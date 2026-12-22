@@ -1,0 +1,1174 @@
+// Full --control command handler surface for apksim-ios-coresim.
+// Zero shell interpolation: every external command uses posix_spawn with explicit argv.
+#import "sim_controls.h"
+
+#import <Foundation/Foundation.h>
+
+#include <crt_externs.h>
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <libproc.h>
+#include <limits.h>
+#include <pthread.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+struct ApksimSimControls {
+  ApksimSimPool *pool;
+  ApksimSimCapture *capture;
+  ApksimSimInput *input;
+  ApksimSimA11y *a11y;
+  ApksimServer *server;
+  ApksimIosAppInfo app_info;
+
+  char state_dir[PATH_MAX];
+  char data_dir[PATH_MAX];
+  char net_proxy[256];
+  char ca_cert_path[PATH_MAX];
+  char appearance[32];
+  char locale[64];
+  char timezone_name[64];
+  char orientation[32];
+  char network_mode[64];
+  char exit_reason[256];
+  double anim_scale;
+
+  // Serializes command execution & mutable control metadata across concurrent connections.
+  pthread_mutex_t cmd_lock;
+
+  // Background `logcat` (`simctl spawn log stream`) subprocess state
+  pthread_mutex_t logcat_lock;
+  pid_t logcat_pid;
+  int logcat_fd;
+  pthread_t logcat_thread;
+  bool logcat_running;
+};
+
+static const char *rest_after_verb(const char *raw_line, const char *verb) {
+  size_t vl = strlen(verb);
+  const char *p = raw_line;
+  while (*p && isspace((unsigned char)*p)) p++;
+  if (strncmp(p, verb, vl) == 0) p += vl;
+  while (*p && isspace((unsigned char)*p)) p++;
+  return p;
+}
+
+static const char *rest_after_two(const char *raw_line, const char *w1, const char *w2) {
+  const char *p = rest_after_verb(raw_line, w1);
+  size_t l2 = strlen(w2);
+  if (strncmp(p, w2, l2) == 0) p += l2;
+  while (*p && isspace((unsigned char)*p)) p++;
+  return p;
+}
+
+// ---- Simulator & App Footprint Measurement ----
+
+static long pid_footprint_bytes(pid_t pid) {
+  if (pid <= 0) return -1;
+  struct rusage_info_v4 ri;
+  memset(&ri, 0, sizeof(ri));
+  if (proc_pid_rusage(pid, RUSAGE_INFO_V4, (rusage_info_t *)&ri) == 0) {
+    return (long)ri.ri_phys_footprint;
+  }
+  return -1;
+}
+
+static bool pid_belongs_to_udid(pid_t pid, const char *udid) {
+  if (pid <= 0 || !udid || !udid[0]) return false;
+  // Inspect process arguments via KERN_PROCARGS2 to see if it runs inside this simulator's UDID.
+  int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid};
+  size_t sz = 0;
+  if (sysctl(mib, 3, NULL, &sz, NULL, 0) != 0 || sz == 0 || sz > 65536) return false;
+  char *buf = (char *)malloc(sz);
+  if (!buf) return false;
+  bool match = false;
+  if (sysctl(mib, 3, buf, &sz, NULL, 0) == 0 && sz > sizeof(int)) {
+    size_t ulen = strlen(udid);
+    for (size_t i = sizeof(int); i + ulen <= sz; i++) {
+      if (buf[i] == udid[0] && memcmp(buf + i, udid, ulen) == 0) {
+        match = true;
+        break;
+      }
+    }
+  }
+  free(buf);
+  return match;
+}
+
+static void measure_memory_mb(const ApksimSimControls *c, long *out_app_mb, long *out_total_mb) {
+  pid_t self = getpid();
+  long self_bytes = pid_footprint_bytes(self);
+  if (self_bytes < 0) self_bytes = 0;
+
+  pid_t app_pid = sim_pool_app_pid(c->pool);
+  long app_bytes = (app_pid > 0) ? pid_footprint_bytes(app_pid) : -1;
+  long total_bytes = self_bytes;
+  const char *udid = sim_pool_udid(c->pool);
+
+  int nbytes = proc_listallpids(NULL, 0);
+  if (nbytes > 0 && udid && udid[0]) {
+    int count = nbytes / (int)sizeof(pid_t) + 64;
+    pid_t *pids = (pid_t *)calloc((size_t)count, sizeof(pid_t));
+    if (pids) {
+      int got = proc_listallpids(pids, count * (int)sizeof(pid_t));
+      int npids = got / (int)sizeof(pid_t);
+
+      // First find launchd_sim for this UDID (if present) so we can also sum its children.
+      pid_t launchd_sim_pid = -1;
+      for (int i = 0; i < npids; i++) {
+        pid_t p = pids[i];
+        if (p <= 0 || p == self) continue;
+        char path[PROC_PIDPATHINFO_MAXSIZE];
+        if (proc_pidpath(p, path, sizeof(path)) > 0 && strstr(path, "launchd_sim") != NULL) {
+          if (pid_belongs_to_udid(p, udid)) {
+            launchd_sim_pid = p;
+            break;
+          }
+        }
+      }
+
+      for (int i = 0; i < npids; i++) {
+        pid_t p = pids[i];
+        if (p <= 0 || p == self) continue;
+        bool include = (p == app_pid || p == launchd_sim_pid);
+        if (!include && launchd_sim_pid > 0) {
+          struct proc_bsdinfo bi;
+          if (proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof(bi)) == (int)sizeof(bi)) {
+            if ((pid_t)bi.pbi_ppid == launchd_sim_pid) include = true;
+          }
+        }
+        if (include) {
+          long b = pid_footprint_bytes(p);
+          if (b > 0) total_bytes += b;
+        }
+      }
+      free(pids);
+    }
+  } else if (app_bytes > 0) {
+    total_bytes += app_bytes;
+  }
+
+  *out_app_mb = (app_bytes >= 0) ? (app_bytes >> 20) : (self_bytes >> 20);
+  *out_total_mb = total_bytes >> 20;
+}
+
+static long long self_cpu_ms(void) {
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+  long long user_ms = (long long)ru.ru_utime.tv_sec * 1000LL + (long long)(ru.ru_utime.tv_usec / 1000);
+  long long sys_ms = (long long)ru.ru_stime.tv_sec * 1000LL + (long long)(ru.ru_stime.tv_usec / 1000);
+  return user_ms + sys_ms;
+}
+
+// ---- Logcat (`simctl spawn log stream`) ----
+
+static void *logcat_reader_thread(void *arg) {
+  ApksimSimControls *c = (ApksimSimControls *)arg;
+  int fd = c->logcat_fd;
+  char buf[4096];
+  for (;;) {
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    if (n <= 0) {
+      if (n < 0 && errno == EINTR) continue;
+      break;
+    }
+    buf[n] = '\0';
+    (void)fwrite(buf, 1, (size_t)n, stderr);
+    fflush(stderr);
+  }
+  return NULL;
+}
+
+static void logcat_stop(ApksimSimControls *c) {
+  pthread_mutex_lock(&c->logcat_lock);
+  if (!c->logcat_running) {
+    pthread_mutex_unlock(&c->logcat_lock);
+    return;
+  }
+  pid_t pid = c->logcat_pid;
+  int fd = c->logcat_fd;
+  pthread_t tid = c->logcat_thread;
+  c->logcat_running = false;
+  c->logcat_pid = -1;
+  c->logcat_fd = -1;
+  pthread_mutex_unlock(&c->logcat_lock);
+
+  if (pid > 0) {
+    kill(pid, SIGTERM);
+    int st = 0;
+    for (int i = 0; i < 20; i++) {
+      if (waitpid(pid, &st, WNOHANG) == pid) break;
+      usleep(25000);
+    }
+    if (waitpid(pid, &st, WNOHANG) == 0) {
+      kill(pid, SIGKILL);
+      while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    }
+  }
+  if (fd >= 0) close(fd);
+  pthread_join(tid, NULL);
+}
+
+static bool logcat_start(ApksimSimControls *c) {
+  pthread_mutex_lock(&c->logcat_lock);
+  if (c->logcat_running) {
+    pthread_mutex_unlock(&c->logcat_lock);
+    return true;
+  }
+
+  int pipefd[2];
+  if (pipe(pipefd) != 0) {
+    pthread_mutex_unlock(&c->logcat_lock);
+    return false;
+  }
+  fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+  fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
+
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_addclose(&actions, pipefd[0]);
+  posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDOUT_FILENO);
+  posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDERR_FILENO);
+  posix_spawn_file_actions_addclose(&actions, pipefd[1]);
+
+  char pred[512];
+  snprintf(pred, sizeof(pred), "processImagePath ENDSWITH \"/%s\"", c->app_info.executable_name);
+
+  const char *argv[] = {
+      "/usr/bin/xcrun", "simctl", "--set", sim_pool_dir(c->pool),
+      "spawn", sim_pool_udid(c->pool),
+      "log", "stream", "--style", "compact", "--predicate", pred, NULL};
+  pid_t pid = -1;
+  int rc = posix_spawnp(&pid, argv[0], &actions, NULL, (char *const *)argv, *_NSGetEnviron());
+  posix_spawn_file_actions_destroy(&actions);
+  close(pipefd[1]);
+
+  if (rc != 0 || pid <= 0) {
+    close(pipefd[0]);
+    pthread_mutex_unlock(&c->logcat_lock);
+    return false;
+  }
+
+  c->logcat_pid = pid;
+  c->logcat_fd = pipefd[0];
+  c->logcat_running = true;
+  if (pthread_create(&c->logcat_thread, NULL, logcat_reader_thread, c) != 0) {
+    kill(pid, SIGTERM);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    close(pipefd[0]);
+    c->logcat_pid = -1;
+    c->logcat_fd = -1;
+    c->logcat_running = false;
+    pthread_mutex_unlock(&c->logcat_lock);
+    return false;
+  }
+  pthread_mutex_unlock(&c->logcat_lock);
+  return true;
+}
+
+// ---- Privacy / Permission Mapping ----
+
+static const char *map_privacy_service(const char *name) {
+  if (!name || !name[0]) return "all";
+  if (strcasecmp(name, "all") == 0) return "all";
+  if (strcasecmp(name, "camera") == 0) return "camera";
+  if (strcasecmp(name, "photos") == 0 || strcasecmp(name, "photos-add") == 0) return "photos";
+  if (strcasecmp(name, "location") == 0) return "location";
+  if (strcasecmp(name, "location-always") == 0) return "location-always";
+  if (strcasecmp(name, "contacts") == 0) return "contacts";
+  if (strcasecmp(name, "calendar") == 0) return "calendar";
+  if (strcasecmp(name, "reminders") == 0) return "reminders";
+  if (strcasecmp(name, "microphone") == 0 || strcasecmp(name, "audio") == 0) return "microphone";
+  if (strcasecmp(name, "motion") == 0) return "motion";
+  if (strcasecmp(name, "media-library") == 0) return "media-library";
+  if (strcasecmp(name, "siri") == 0) return "siri";
+  return name;
+}
+
+// ---- Lifecycle ----
+
+ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
+  if (!cfg || !cfg->pool || !cfg->app_info) return NULL;
+  ApksimSimControls *c = (ApksimSimControls *)calloc(1, sizeof(ApksimSimControls));
+  if (!c) return NULL;
+  c->pool = cfg->pool;
+  c->capture = cfg->capture;
+  c->input = cfg->input;
+  c->a11y = cfg->a11y;
+  c->app_info = *cfg->app_info;
+  if (cfg->state_dir) snprintf(c->state_dir, sizeof(c->state_dir), "%s", cfg->state_dir);
+  if (cfg->net_proxy) snprintf(c->net_proxy, sizeof(c->net_proxy), "%s", cfg->net_proxy);
+  if (cfg->ca_cert_path) snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", cfg->ca_cert_path);
+
+  if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, c->data_dir, sizeof(c->data_dir))) {
+    snprintf(c->data_dir, sizeof(c->data_dir), "%s", sim_pool_dir(c->pool));
+  }
+
+  snprintf(c->appearance, sizeof(c->appearance), "light");
+  snprintf(c->locale, sizeof(c->locale), "en_US");
+  snprintf(c->timezone_name, sizeof(c->timezone_name), "UTC");
+  snprintf(c->orientation, sizeof(c->orientation), "portrait");
+  snprintf(c->network_mode, sizeof(c->network_mode), "online");
+  snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
+  c->anim_scale = 1.0;
+
+  pthread_mutex_init(&c->cmd_lock, NULL);
+  pthread_mutex_init(&c->logcat_lock, NULL);
+  c->logcat_pid = -1;
+  c->logcat_fd = -1;
+  return c;
+}
+
+void sim_controls_set_server(ApksimSimControls *ctrl, ApksimServer *server) {
+  if (ctrl) ctrl->server = server;
+}
+
+void sim_controls_apply_initial(ApksimSimControls *ctrl,
+                                const char *appearance,
+                                const char *locale,
+                                const char *timezone_name,
+                                const char *location,
+                                const char *permissions,
+                                const char *biometrics) {
+  if (!ctrl) return;
+  char reply[256];
+  char *heap = NULL;
+  if (appearance && appearance[0]) {
+    char *av[] = {(char *)"appearance", (char *)appearance};
+    char line[128];
+    snprintf(line, sizeof(line), "appearance %s", appearance);
+    (void)sim_controls_handle_command(ctrl, line, 2, av, reply, sizeof(reply), &heap);
+    free(heap);
+    heap = NULL;
+  }
+  if (locale && locale[0]) {
+    char *av[] = {(char *)"locale", (char *)locale};
+    char line[128];
+    snprintf(line, sizeof(line), "locale %s", locale);
+    (void)sim_controls_handle_command(ctrl, line, 2, av, reply, sizeof(reply), &heap);
+    free(heap);
+    heap = NULL;
+  }
+  if (timezone_name && timezone_name[0]) {
+    char *av[] = {(char *)"timezone", (char *)timezone_name};
+    char line[128];
+    snprintf(line, sizeof(line), "timezone %s", timezone_name);
+    (void)sim_controls_handle_command(ctrl, line, 2, av, reply, sizeof(reply), &heap);
+    free(heap);
+    heap = NULL;
+  }
+  if (location && location[0]) {
+    const char *comma = strchr(location, ',');
+    if (comma) {
+      char lat[64] = {0}, lng[64] = {0};
+      size_t ll = (size_t)(comma - location);
+      if (ll >= sizeof(lat)) ll = sizeof(lat) - 1;
+      memcpy(lat, location, ll);
+      snprintf(lng, sizeof(lng), "%s", comma + 1);
+      char *av[] = {(char *)"location", lat, lng};
+      char line[160];
+      snprintf(line, sizeof(line), "location %s %s", lat, lng);
+      (void)sim_controls_handle_command(ctrl, line, 3, av, reply, sizeof(reply), &heap);
+      free(heap);
+      heap = NULL;
+    }
+  }
+  if (permissions && permissions[0]) {
+    char *av[] = {(char *)"permission", (char *)permissions};
+    char line[128];
+    snprintf(line, sizeof(line), "permission %s", permissions);
+    (void)sim_controls_handle_command(ctrl, line, 2, av, reply, sizeof(reply), &heap);
+    free(heap);
+    heap = NULL;
+  }
+  if (biometrics && biometrics[0]) {
+    char *av[] = {(char *)"biometrics", (char *)biometrics};
+    char line[128];
+    snprintf(line, sizeof(line), "biometrics %s", biometrics);
+    (void)sim_controls_handle_command(ctrl, line, 2, av, reply, sizeof(reply), &heap);
+    free(heap);
+    heap = NULL;
+  }
+}
+
+void sim_controls_request_redraw(void *ctx) {
+  ApksimSimControls *c = (ApksimSimControls *)ctx;
+  if (!c) return;
+  sim_capture_request_redraw(c->capture);
+}
+
+void sim_controls_on_stream_active(void *ctx, bool active) {
+  ApksimSimControls *c = (ApksimSimControls *)ctx;
+  if (!c) return;
+  sim_capture_set_streaming(c->capture, active);
+}
+
+// ---- Main Command Dispatch ----
+
+static int handle_command_locked(ApksimSimControls *c,
+                                 const char *raw_line,
+                                 int argc,
+                                 char **argv,
+                                 char *reply_buf,
+                                 size_t reply_cap,
+                                 char **heap_reply) {
+  const char *cmd = argv[0];
+  const char *udid = sim_pool_udid(c->pool);
+
+  // ---- Lifecycle & status ----
+  if (strcmp(cmd, "stats") == 0) {
+    long app_mb = 0, total_mb = 0;
+    measure_memory_mb(c, &app_mb, &total_mb);
+    int w = sim_capture_width(c->capture);
+    int h = sim_capture_height(c->capture);
+    snprintf(reply_buf, reply_cap,
+             "frames=%llu heapUsedMb=%ld footprintMb=%ld cpuMs=%lld pid=%d data=%s "
+             "width=%d height=%d platform=ios backend=coresim bundleId=%s",
+             (unsigned long long)sim_capture_frame_count(c->capture),
+             app_mb, total_mb, self_cpu_ms(), (int)getpid(),
+             c->data_dir[0] ? c->data_dir : sim_pool_dir(c->pool),
+             w, h, c->app_info.bundle_id);
+    return 0;
+  }
+
+  if (strcmp(cmd, "display") == 0) {
+    int w = sim_capture_width(c->capture);
+    int h = sim_capture_height(c->capture);
+    double sc = sim_capture_scale(c->capture);
+    snprintf(reply_buf, reply_cap, "%dx%d @%.0fx", w, h, sc);
+    return 0;
+  }
+
+  if (strcmp(cmd, "redraw") == 0) {
+    sim_capture_request_redraw(c->capture);
+    if (c->server) apksim_server_force_redraw(c->server);
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  if (strcmp(cmd, "settle") == 0) {
+    int max_ms = (argc > 1) ? atoi(argv[1]) : 5000;
+    int quiet_ms = (argc > 2) ? atoi(argv[2]) : 250;
+    if (sim_capture_wait_settle(c->capture, max_ms, quiet_ms)) {
+      snprintf(reply_buf, reply_cap, "settled");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: not settled within %d ms: framebuffer still updating", max_ms);
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "restart") == 0) {
+    const char *url = (argc > 1) ? argv[1] : NULL;
+    char err[256] = {0};
+    (void)sim_pool_terminate_app(c->pool, c->app_info.bundle_id);
+    if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      sim_capture_request_redraw(c->capture);
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "quit") == 0) {
+    const char *why = rest_after_verb(raw_line, "quit");
+    if (why && why[0]) {
+      snprintf(c->exit_reason, sizeof(c->exit_reason), "%s", why);
+    } else {
+      snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
+    }
+    snprintf(reply_buf, reply_cap, "ok");
+    return 1;
+  }
+
+  // ---- Input synthesis ----
+  if (strcmp(cmd, "tap") == 0) {
+    if (argc < 3) {
+      snprintf(reply_buf, reply_cap, "error: usage: tap X Y");
+      return 0;
+    }
+    char err[256] = {0};
+    if (!sim_input_tap(c->input, atof(argv[1]), atof(argv[2]), err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "touch") == 0) {
+    if (argc < 4) {
+      snprintf(reply_buf, reply_cap, "error: usage: touch down|move|up|cancel X Y");
+      return 0;
+    }
+    ApksimTouchPhase phase = APKSIM_TOUCH_UP;
+    if (strcmp(argv[1], "down") == 0) phase = APKSIM_TOUCH_DOWN;
+    else if (strcmp(argv[1], "move") == 0) phase = APKSIM_TOUCH_MOVE;
+    else if (strcmp(argv[1], "up") == 0) phase = APKSIM_TOUCH_UP;
+    else if (strcmp(argv[1], "cancel") == 0) phase = APKSIM_TOUCH_CANCEL;
+    else {
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    char err[256] = {0};
+    if (!sim_input_touch(c->input, phase, atof(argv[2]), atof(argv[3]), err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "swipe") == 0 || strcmp(cmd, "drag") == 0) {
+    if (argc < 5) {
+      snprintf(reply_buf, reply_cap, "error: usage: %s X1 Y1 X2 Y2 [MS]", cmd);
+      return 0;
+    }
+    int ms = (argc > 5) ? atoi(argv[5]) : 300;
+    bool hold = (strcmp(cmd, "drag") == 0);
+    char err[256] = {0};
+    if (!sim_input_swipe(c->input, atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]),
+                         ms, hold, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "pinch") == 0) {
+    if (argc < 5) {
+      snprintf(reply_buf, reply_cap, "error: usage: pinch CX CY FROM TO [MS]");
+      return 0;
+    }
+    int ms = (argc > 5) ? atoi(argv[5]) : 300;
+    char err[256] = {0};
+    if (!sim_input_pinch(c->input, atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]),
+                         ms, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "wheel") == 0) {
+    if (argc < 4) {
+      snprintf(reply_buf, reply_cap, "error: usage: wheel X Y AMOUNT");
+      return 0;
+    }
+    char err[256] = {0};
+    if (!sim_input_wheel(c->input, atof(argv[1]), atof(argv[2]), atof(argv[3]), err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "type") == 0) {
+    const char *text = rest_after_verb(raw_line, "type");
+    if (!text || !text[0]) {
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    char err[256] = {0};
+    if (!sim_input_type(c->input, text, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "key") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "error: usage: key NAME [COUNT] [ctrl|shift|alt|meta]");
+      return 0;
+    }
+    int count = 1;
+    bool ctrl = false, shift = false, alt = false, meta = false;
+    for (int i = 2; i < argc; i++) {
+      if (isdigit((unsigned char)argv[i][0])) count = atoi(argv[i]);
+      else if (strcasecmp(argv[i], "ctrl") == 0) ctrl = true;
+      else if (strcasecmp(argv[i], "shift") == 0) shift = true;
+      else if (strcasecmp(argv[i], "alt") == 0) alt = true;
+      else if (strcasecmp(argv[i], "meta") == 0 || strcasecmp(argv[i], "cmd") == 0) meta = true;
+    }
+    char err[256] = {0};
+    if (!sim_input_key(c->input, argv[1], count, ctrl, shift, alt, meta, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "home") == 0) {
+    char err[256] = {0};
+    if (!sim_input_home(c->input, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "lock") == 0 || strcmp(cmd, "unlock") == 0) {
+    char err[256] = {0};
+    if (!sim_input_lock(c->input, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "back") == 0) {
+    char err[256] = {0};
+    if (!sim_input_back_swipe(c->input, err, sizeof(err))) {
+      // Best-effort per ios-protocol.md
+      snprintf(reply_buf, reply_cap, "ok");
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "resume") == 0) {
+    const char *args[] = {"launch", udid, c->app_info.bundle_id, NULL};
+    char *out = NULL;
+    int rc = sim_pool_simctl(c->pool, args, 20000, &out);
+    free(out);
+    snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: failed to resume app");
+    return 0;
+  }
+
+  // ---- Screenshots & UI hierarchy ----
+  if (strcmp(cmd, "shot") == 0) {
+    const char *path = NULL;
+    if (argc >= 3 && (strcmp(argv[1], "--display") == 0 || strcmp(argv[1], "--skin") == 0)) {
+      path = argv[2];
+    } else if (argc >= 2) {
+      path = argv[1];
+    }
+    if (!path || !path[0]) {
+      snprintf(reply_buf, reply_cap, "error: usage: shot [--display] FILE.png");
+      return 0;
+    }
+    if (sim_capture_shot(c->capture, path)) {
+      snprintf(reply_buf, reply_cap, "ok");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: screenshot capture failed");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "nodes") == 0) {
+    bool tree = (argc > 1 && strcmp(argv[1], "tree") == 0);
+    bool all = false, ids = false;
+    for (int i = tree ? 2 : 1; i < argc; i++) {
+      if (strcmp(argv[i], "all") == 0) all = true;
+      else if (tree && strcmp(argv[i], "ids") == 0) ids = true;
+    }
+    *heap_reply = sim_a11y_nodes(c->a11y, tree, all, ids);
+    if (!*heap_reply) snprintf(reply_buf, reply_cap, "%s", "");
+    return 0;
+  }
+
+  if (strcmp(cmd, "viewtree") == 0) {
+    char *tree = sim_a11y_viewtree(c->a11y);
+    if (!tree) {
+      snprintf(reply_buf, reply_cap, "(no windows)");
+      return 0;
+    }
+    if (argc >= 2) {
+      FILE *f = fopen(argv[1], "wb");
+      if (!f) {
+        free(tree);
+        snprintf(reply_buf, reply_cap, "error: cannot write %s: %s", argv[1], strerror(errno));
+        return 0;
+      }
+      size_t len = strlen(tree);
+      (void)fwrite(tree, 1, len, f);
+      fclose(f);
+      size_t lines = 0;
+      for (size_t i = 0; i < len; i++) {
+        if (tree[i] == '\n') lines++;
+      }
+      free(tree);
+      snprintf(reply_buf, reply_cap, "ok, %zu lines in %s", lines, argv[1]);
+      return 0;
+    }
+    *heap_reply = tree;
+    return 0;
+  }
+
+  if (strcmp(cmd, "tap-text") == 0) {
+    const char *text = rest_after_verb(raw_line, "tap-text");
+    if (!text || !text[0]) {
+      snprintf(reply_buf, reply_cap, "error: usage: tap-text TEXT");
+      return 0;
+    }
+    int tx = 0, ty = 0;
+    int hit = sim_a11y_tap_text(c->a11y, text, &tx, &ty);
+    if (hit == 0) {
+      snprintf(reply_buf, reply_cap, "not found: %s", text);
+      return 0;
+    }
+    if (hit == 2) {
+      snprintf(reply_buf, reply_cap, "tapped %d,%d", tx, ty);
+      return 0;
+    }
+    char err[256] = {0};
+    if (!sim_input_tap(c->input, (double)tx, (double)ty, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "tapped %d,%d", tx, ty);
+    }
+    return 0;
+  }
+
+  // ---- Device, simulator & network controls ----
+  if (strcmp(cmd, "appearance") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "%s", c->appearance);
+      return 0;
+    }
+    const char *mode = argv[1];
+    if (strcmp(mode, "toggle") == 0) {
+      mode = (strcmp(c->appearance, "dark") == 0) ? "light" : "dark";
+    }
+    if (strcmp(mode, "dark") != 0 && strcmp(mode, "light") != 0) {
+      snprintf(reply_buf, reply_cap, "error: appearance dark|light|toggle");
+      return 0;
+    }
+    const char *args[] = {"ui", udid, "appearance", mode, NULL};
+    char *out = NULL;
+    int rc = sim_pool_simctl(c->pool, args, 15000, &out);
+    free(out);
+    if (rc == 0) {
+      snprintf(c->appearance, sizeof(c->appearance), "%s", mode);
+      sim_capture_request_redraw(c->capture);
+      snprintf(reply_buf, reply_cap, "ok");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: simctl ui appearance %s failed", mode);
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "locale") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "%s", c->locale);
+      return 0;
+    }
+    // Convert BCP-47 hyphen (fr-FR) to AppleLocale underscore (fr_FR).
+    char apple_loc[64];
+    snprintf(apple_loc, sizeof(apple_loc), "%s", argv[1]);
+    for (char *p = apple_loc; *p; p++) {
+      if (*p == '-') *p = '_';
+    }
+    const char *a1[] = {"spawn", udid, "defaults", "write", "-g", "AppleLocale", apple_loc, NULL};
+    char *out = NULL;
+    (void)sim_pool_simctl(c->pool, a1, 15000, &out);
+    free(out);
+    const char *a2[] = {"spawn", udid, "defaults", "write", "-g", "AppleLanguages", "-array", argv[1], NULL};
+    out = NULL;
+    int rc = sim_pool_simctl(c->pool, a2, 15000, &out);
+    free(out);
+    if (rc == 0) {
+      snprintf(c->locale, sizeof(c->locale), "%s", argv[1]);
+      snprintf(reply_buf, reply_cap, "ok");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: failed setting simulator locale");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "timezone") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "%s", c->timezone_name);
+      return 0;
+    }
+    const char *args[] = {"spawn", udid, "defaults", "write", "-g", "AppleTimeZone", argv[1], NULL};
+    char *out = NULL;
+    (void)sim_pool_simctl(c->pool, args, 15000, &out);
+    free(out);
+    snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", argv[1]);
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  if (strcmp(cmd, "location") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "error: usage: location LAT LNG | none");
+      return 0;
+    }
+    if (strcmp(argv[1], "none") == 0 || strcmp(argv[1], "clear") == 0) {
+      const char *args[] = {"location", udid, "clear", NULL};
+      char *out = NULL;
+      int rc = sim_pool_simctl(c->pool, args, 15000, &out);
+      free(out);
+      snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl location clear failed");
+      return 0;
+    }
+    if (argc < 3) {
+      snprintf(reply_buf, reply_cap, "error: usage: location LAT LNG | none");
+      return 0;
+    }
+    char coord[128];
+    snprintf(coord, sizeof(coord), "%s,%s", argv[1], argv[2]);
+    const char *args[] = {"location", udid, "set", coord, NULL};
+    char *out = NULL;
+    int rc = sim_pool_simctl(c->pool, args, 15000, &out);
+    free(out);
+    snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl location set failed");
+    return 0;
+  }
+
+  if (strcmp(cmd, "open") == 0) {
+    const char *url = rest_after_verb(raw_line, "open");
+    if (!url || !url[0]) {
+      snprintf(reply_buf, reply_cap, "error: usage: open URL");
+      return 0;
+    }
+    const char *args[] = {"openurl", udid, url, NULL};
+    char *out = NULL;
+    int rc = sim_pool_simctl(c->pool, args, 20000, &out);
+    if (rc == 0) {
+      sim_capture_request_redraw(c->capture);
+      snprintf(reply_buf, reply_cap, "ok");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: openurl failed: %s", out ? out : "");
+    }
+    free(out);
+    return 0;
+  }
+
+  if (strcmp(cmd, "permission") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "error: usage: permission allow|deny|grant NAME|revoke NAME|reset");
+      return 0;
+    }
+    const char *action = "grant";
+    const char *service = "all";
+    if (strcmp(argv[1], "allow") == 0) {
+      action = "grant";
+      service = "all";
+    } else if (strcmp(argv[1], "deny") == 0) {
+      action = "revoke";
+      service = "all";
+    } else if (strcmp(argv[1], "reset") == 0) {
+      action = "reset";
+      service = (argc > 2) ? map_privacy_service(argv[2]) : "all";
+    } else if (strcmp(argv[1], "grant") == 0) {
+      action = "grant";
+      service = (argc > 2) ? map_privacy_service(argv[2]) : "all";
+    } else if (strcmp(argv[1], "revoke") == 0) {
+      action = "revoke";
+      service = (argc > 2) ? map_privacy_service(argv[2]) : "all";
+    } else {
+      snprintf(reply_buf, reply_cap, "error: permission allow|deny|grant NAME|revoke NAME|reset");
+      return 0;
+    }
+    const char *args[] = {"privacy", udid, action, service, c->app_info.bundle_id, NULL};
+    char *out = NULL;
+    int rc = sim_pool_simctl(c->pool, args, 15000, &out);
+    free(out);
+    // In Apple's simctl, `privacy grant all` omits `location` / `location-always`, so grant
+    // both explicitly when granting/revoking `all`.
+    if (strcmp(service, "all") == 0 && (strcmp(action, "grant") == 0 || strcmp(action, "revoke") == 0)) {
+      const char *loc_args[] = {"privacy", udid, action, "location", c->app_info.bundle_id, NULL};
+      char *loc_out = NULL;
+      (void)sim_pool_simctl(c->pool, loc_args, 15000, &loc_out);
+      free(loc_out);
+      const char *loca_args[] = {"privacy", udid, action, "location-always", c->app_info.bundle_id, NULL};
+      char *loca_out = NULL;
+      (void)sim_pool_simctl(c->pool, loca_args, 15000, &loca_out);
+      free(loca_out);
+    }
+    snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl privacy failed");
+    return 0;
+  }
+
+  if (strcmp(cmd, "biometrics") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "error: usage: biometrics enroll|unenroll|match|nomatch|cancel");
+      return 0;
+    }
+    const char *op = argv[1];
+    if (strcmp(op, "enroll") == 0 || strcmp(op, "enrolled") == 0 ||
+        strcmp(op, "auto") == 0 || strcmp(op, "unenroll") == 0) {
+      const char *val = (strcmp(op, "unenroll") == 0) ? "0" : "1";
+      const char *s1[] = {"spawn", udid, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", val, NULL};
+      char *out = NULL;
+      (void)sim_pool_simctl(c->pool, s1, 10000, &out);
+      free(out);
+      const char *p1[] = {"spawn", udid, "notifyutil", "-p", "com.apple.BiometricKit.enrollmentChanged", NULL};
+      out = NULL;
+      (void)sim_pool_simctl(c->pool, p1, 10000, &out);
+      free(out);
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    if (strcmp(op, "match") == 0 || strcmp(op, "nomatch") == 0) {
+      bool match = (strcmp(op, "match") == 0);
+      // Post both Touch ID (fingerTouch) and Face ID (pearl) simulator Darwin notifications.
+      const char *n_touch = match ? "com.apple.BiometricKit_Sim.fingerTouch.match"
+                                  : "com.apple.BiometricKit_Sim.fingerTouch.nomatch";
+      const char *n_face = match ? "com.apple.BiometricKit_Sim.pearl.match"
+                                 : "com.apple.BiometricKit_Sim.pearl.nomatch";
+      const char *a1[] = {"spawn", udid, "notifyutil", "-p", n_touch, NULL};
+      char *out = NULL;
+      (void)sim_pool_simctl(c->pool, a1, 10000, &out);
+      free(out);
+      const char *a2[] = {"spawn", udid, "notifyutil", "-p", n_face, NULL};
+      out = NULL;
+      (void)sim_pool_simctl(c->pool, a2, 10000, &out);
+      free(out);
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    if (strcmp(op, "cancel") == 0) {
+      const char *a1[] = {"spawn", udid, "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.nomatch", NULL};
+      char *out = NULL;
+      (void)sim_pool_simctl(c->pool, a1, 10000, &out);
+      free(out);
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    snprintf(reply_buf, reply_cap, "error: biometrics enroll|unenroll|match|nomatch|cancel");
+    return 0;
+  }
+
+  if (strcmp(cmd, "clipboard") == 0) {
+    if (argc >= 2 && strcmp(argv[1], "set") == 0) {
+      const char *text = rest_after_two(raw_line, "clipboard", "set");
+      if (sim_input_pbcopy(c->pool, text ? text : "")) {
+        snprintf(reply_buf, reply_cap, "ok");
+      } else {
+        snprintf(reply_buf, reply_cap, "error: simctl pbcopy failed");
+      }
+      return 0;
+    }
+    const char *args[] = {"pbpaste", udid, NULL};
+    char *out = NULL;
+    int rc = sim_pool_simctl(c->pool, args, 10000, &out);
+    if (rc != 0) {
+      free(out);
+      snprintf(reply_buf, reply_cap, "error: simctl pbpaste failed");
+      return 0;
+    }
+    *heap_reply = out ? out : strdup("");
+    return 0;
+  }
+
+  if (strcmp(cmd, "rotate") == 0) {
+    const char *dir = (argc > 1) ? argv[1] : "right";
+    if (strcmp(dir, "portrait") == 0 || strcmp(dir, "landscape") == 0) {
+      snprintf(c->orientation, sizeof(c->orientation), "%s", dir);
+    } else if (strcmp(dir, "left") == 0 || strcmp(dir, "right") == 0) {
+      snprintf(c->orientation, sizeof(c->orientation), "%s",
+               strcmp(c->orientation, "portrait") == 0 ? "landscape" : "portrait");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: rotate left|right|portrait|landscape");
+      return 0;
+    }
+    // Notify simulator SpringBoard of orientation update (best-effort; macOS/iOS version dependent).
+    const char *val = (strcmp(c->orientation, "landscape") == 0) ? "3" : "1";
+    const char *a1[] = {"spawn", udid, "notifyutil", "-s", "com.apple.springboard.orientation", val, NULL};
+    char *out = NULL;
+    (void)sim_pool_simctl(c->pool, a1, 10000, &out);
+    free(out);
+    sim_capture_request_redraw(c->capture);
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  if (strcmp(cmd, "device") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "%s", sim_pool_device_name(c->pool));
+    } else {
+      // Live device type switches require a new simulator UDID; report ok with current note.
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "size") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "%dx%d", sim_capture_width(c->capture), sim_capture_height(c->capture));
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "window") == 0) {
+    if (argc >= 2 && (strcmp(argv[1], "front") == 0 || strcmp(argv[1], "show") == 0)) {
+      snprintf(reply_buf, reply_cap, "error: headless CoreSimulator runner has no local window");
+    } else {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "maxfps") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "%d", sim_capture_max_fps(c->capture));
+    } else {
+      sim_capture_set_max_fps(c->capture, atoi(argv[1]));
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "vsync") == 0) {
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  if (strcmp(cmd, "animscale") == 0) {
+    if (argc >= 2) c->anim_scale = atof(argv[1]);
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  if (strcmp(cmd, "logcat") == 0) {
+    bool off = (argc > 1 && strcmp(argv[1], "off") == 0);
+    if (off) {
+      logcat_stop(c);
+      snprintf(reply_buf, reply_cap, "ok");
+    } else if (logcat_start(c)) {
+      snprintf(reply_buf, reply_cap, "ok");
+    } else {
+      snprintf(reply_buf, reply_cap, "error: failed starting simulator log stream");
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "network") == 0) {
+    if (argc < 2 || strcmp(argv[1], "status") == 0) {
+      snprintf(reply_buf, reply_cap, "mode=%s proxy=%s ca=%s",
+               c->network_mode,
+               c->net_proxy[0] ? c->net_proxy : "none",
+               c->ca_cert_path[0] ? c->ca_cert_path : "none");
+      return 0;
+    }
+    if (strcmp(argv[1], "proxy") == 0 && argc >= 3) {
+      char err[256] = {0};
+      snprintf(c->net_proxy, sizeof(c->net_proxy), "%s", argv[2]);
+      if (!sim_pool_configure_network(c->pool, c->net_proxy, NULL, err, sizeof(err))) {
+        snprintf(reply_buf, reply_cap, "error: %s", err);
+      } else {
+        snprintf(reply_buf, reply_cap, "ok");
+      }
+      return 0;
+    }
+    if (strcmp(argv[1], "ca") == 0 && argc >= 3) {
+      char err[256] = {0};
+      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", argv[2]);
+      if (!sim_pool_configure_network(c->pool, NULL, c->ca_cert_path, err, sizeof(err))) {
+        snprintf(reply_buf, reply_cap, "error: %s", err);
+      } else {
+        snprintf(reply_buf, reply_cap, "ok");
+      }
+      return 0;
+    }
+    snprintf(c->network_mode, sizeof(c->network_mode), "%s", argv[1]);
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  // ---- Beam Container Data Handoff ----
+  if (strcmp(cmd, "export-data") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "error: usage: export-data PATH");
+      return 0;
+    }
+    char container[PATH_MAX] = {0};
+    if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, container, sizeof(container))) {
+      snprintf(reply_buf, reply_cap, "error: cannot resolve app data container for %s", c->app_info.bundle_id);
+      return 0;
+    }
+    uint64_t bytes = 0;
+    char err[256] = {0};
+    if (!apksim_pack_container(container, argv[1], &bytes, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "ok %llu", (unsigned long long)bytes);
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "import-data") == 0) {
+    if (argc < 2) {
+      snprintf(reply_buf, reply_cap, "error: usage: import-data PATH");
+      return 0;
+    }
+    char container[PATH_MAX] = {0};
+    if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, container, sizeof(container))) {
+      snprintf(reply_buf, reply_cap, "error: cannot resolve app data container for %s", c->app_info.bundle_id);
+      return 0;
+    }
+    (void)sim_pool_terminate_app(c->pool, c->app_info.bundle_id);
+    char err[256] = {0};
+    if (!apksim_unpack_container(argv[1], container, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+      return 0;
+    }
+    if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, NULL, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: imported data but relaunch failed: %s", err);
+      return 0;
+    }
+    sim_capture_request_redraw(c->capture);
+    snprintf(reply_buf, reply_cap, "ok");
+    return 0;
+  }
+
+  snprintf(reply_buf, reply_cap, "unknown command: %s", cmd);
+  return 0;
+}
+
+int sim_controls_handle_command(void *ctx,
+                                const char *raw_line,
+                                int argc,
+                                char **argv,
+                                char *reply_buf,
+                                size_t reply_cap,
+                                char **heap_reply) {
+  ApksimSimControls *c = (ApksimSimControls *)ctx;
+  if (!c || argc < 1 || !argv || !argv[0]) {
+    snprintf(reply_buf, reply_cap, "error: empty command");
+    return 0;
+  }
+  if (strcmp(argv[0], "ping") == 0) {
+    snprintf(reply_buf, reply_cap, "pong");
+    return 0;
+  }
+  pthread_mutex_lock(&c->cmd_lock);
+  int rc = handle_command_locked(c, raw_line, argc, argv, reply_buf, reply_cap, heap_reply);
+  pthread_mutex_unlock(&c->cmd_lock);
+  return rc;
+}
+
+const char *sim_controls_exit_reason(const ApksimSimControls *ctrl) {
+  return ctrl ? ctrl->exit_reason : "quit command";
+}
+
+void sim_controls_destroy(ApksimSimControls *ctrl) {
+  if (!ctrl) return;
+  logcat_stop(ctrl);
+  pthread_mutex_destroy(&ctrl->logcat_lock);
+  pthread_mutex_destroy(&ctrl->cmd_lock);
+  free(ctrl);
+}

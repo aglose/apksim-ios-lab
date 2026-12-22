@@ -1,0 +1,252 @@
+# iOS backends, protocol compatibility and proxy bridge
+
+Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
+code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
+
+## Architecture overview
+iOS support keeps the `apksim` name, CLI surface, `--control` TCP protocol, and binary `stream` wire format
+unchanged (`docs/internals/ios-protocol.md`), delegating execution to out-of-process macOS runners while
+reusing the existing Java `serve`, `beam`, `net`, and Python tooling layers:
+
+- **Launcher dispatch (`apksim`):** Detects `.ipa`, `.app`, and `.app.zip` targets without adding forks to the
+  Android warm-launch hot path. Parses `--ios-backend auto|coresim|uikitmac`, `--ios-profile diet|full`,
+  `--ios-device NAME`, `--ios-net-proxy HOST:PORT`, and `--ios-ca-cert PATH` (all rows tracked in
+  `scripts/launch-options.tsv` for `check-launch-options.py`). Exports `APKSIM_ROOT` and `APKSIM_STATE` and
+  `exec`s `APKSIM_IOS_RUNNER` if set, otherwise `work/runtime/apksim-ios-coresim` or
+  `work/runtime/apksim-ios-uikitmac` on Darwin, or exits 2 with a Linux guidance message.
+- **Archive inspection (three consistent parsers):** `scripts/ios_archive.py` (used by `scripts/compat.py`,
+  `scripts/ios_mock_runner.py`, and `scripts/crawl.py`), `dev.apksim.ios.IosArchive` (pure Java, zero extra
+  dependencies, used by `Catalog`/`Serve`), and `native/ios/common/ios_archive.m` (Objective-C, shared by both
+  macOS runners). All three parse XML and Apple binary `bplist00` `Info.plist`, inspect thin 32/64-bit and
+  universal FAT/FAT64 Mach-O headers (`LC_BUILD_VERSION`, `LC_VERSION_MIN_IPHONEOS`, `LC_ENCRYPTION_INFO`,
+  `LC_ENCRYPTION_INFO_64`), enforce zip-slip and symlink-escape checks, and classify `coresim` (unencrypted
+  `simulator` slice), `uikitmac` (unencrypted `arm64` `device` slice), or `unsupported` (FairPlay `cryptid != 0`,
+  missing `arm64`, or non-iOS binary).
+
+## Shared native core (`native/ios/common/`)
+Compiled with `-fobjc-arc` and Mac Catalyst compatibility (`-target arm64-apple-ios15.0-macabi` for the
+`uikitmac` shim, standard macOS arm64 for `coresim` and `uikitmac` launcher): uses `posix_spawn` +
+`*_NSGetEnviron()`, never `NSTask` or AppKit, so both runners share one implementation.
+
+- `ios_protocol.h` / `ios_protocol.c` (pure C): multi-connection loopback `--control` TCP server (`TCP_NODELAY`),
+  `Control.admit` HTTP/CSRF guard (silent close on `HTTP/\d`), `--control-token-file` auth, immediate
+  `[apksim] control port <N>` stderr announcement, `<STATE>/tmp/<PID>/{control.port,launch.info}` discovery
+  files for `ctl.py`, and the exact `FrameStream.java` binary `stream` wire protocol (24-byte big-endian
+  prefix/header, `h264` flag `0`/`1`/`2` settled PNG still, `jpeg`, `key`, `pace MS`, `bitrate KBPS`,
+  `viewport W H` packing, duplicate-frame suppression, and 2× 120 ms post-motion refinements).
+- `ios_encoder.h` / `ios_encoder.m`: VideoToolbox H.264 encoder (adapting `native/h264enc.m` patterns with
+  dynamic bitrate updates and forced keyframes), CoreGraphics/ImageIO JPEG and opaque RGB PNG encoders, and
+  whole-factor BGRA downscaling (`apksim_scale_bgra`).
+- `ios_archive.h` / `ios_archive.m`: shell-free `posix_spawn` helper (`apksim_spawn_exec`), Mach-O inspector,
+  `Info.plist` reader, zip-slip/symlink-safe extractor, and atomic container ZIP packer/unpacker for
+  `export-data` / `import-data`.
+
+## Diet Headless CoreSimulator (`native/ios/coresim/`)
+Builds `work/runtime/apksim-ios-coresim` via `scripts/build-native.sh` on Darwin for `iphonesimulator` bundles.
+All private Apple frameworks (`CoreSimulator`, `SimulatorKit`, `IndigoHID`, `AXPTranslator`) are loaded at run
+time via `dlopen`/`dlsym` or `NSClassFromString` so standard Xcode CLT clang compiles cleanly without private
+SDK headers. All subprocess invocations (`xcrun simctl`) use explicit `posix_spawn` argv arrays (zero shell
+interpolation).
+
+- **Warm pool (`sim_pool.h/.m`):** Reuses a headless simulator under `<STATE>/ios/pool` without launching
+  `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`.
+- **Diet profile (`sim_diet.h/.m`, `--ios-profile diet` default):** Enumerates currently loaded `launchd_sim`
+  jobs once via `simctl spawn <udid> launchctl list` and boots out matching non-essential daemons in parallel
+  (non-fatal per daemon, version-tolerant):
+  - Spotlight & proactive: `corespotlightd`, `spotlightknowledged`, `parsec-fbf`, `parsecd`, `suggestd`,
+    `proactiveeventtrackerd`
+  - Siri & Apple Intelligence/ML: `assistantd`, `assistant_service`, `siriactionsd`, `siriknowledged`,
+    `siriinferenced`, `SiriTTSTrainingAgent`, `intelligenceplatformd`, `intelligencecontextd`,
+    `generativeexperiencesd`, `biomeagent`, `biomed`, `triald`, `duetexpertd`, `contextstored`, `coreduetd`
+  - Photos & media analysis: `photolibraryd`, `photoanalysisd`, `assetsd`, `mediaanalysisd`, `cloudphotod`,
+    `mlruntimed`
+  - iCloud, CloudKit & store sync: `cloudd`, `bird`, `fileproviderd`, `ckdiscretionaryd`, `syncdefaultsd`,
+    `amsaccountsd`, `itunesstored`, `appstored`, `akd`, `ProtectedCloudKeySyncing`
+  - Mail, Messages & PIM: `imagent`, `imtransferagent`, `identityservicesd`, `calaccessd`, `remindd`,
+    `email.maild`, `dataaccess.dataaccessd`, `contactsd`, `AddressBook.ContactsAccountsService`
+  - Widgets, Health, Wallet & misc: `chronod`, `healthd`, `passd`, `homed`, `weatherd`, `newsd`,
+    `tipsd`, `mobiletimerd`, `routined`
+  - Preserved intentionally: `SpringBoard`, `backboardd`, `runningboardd`, `lsd`, `containermanagerd`,
+    `securityd`, `nsurlsessiond`, `mDNSResponder`, `com.apple.geod` (so `MKMapView` tiles and `CLGeocoder`
+    work in diet mode), and accessibility services.
+- **Framebuffer, input, accessibility & controls (`sim_capture`, `sim_input`, `sim_a11y`, `sim_controls`,
+  `main.m`):**
+  - Device selection (`sim_pool.m`) picks from the selected runtime's `supportedDeviceTypes` ranked by model
+    generation (Xcode 26 lists device types newest-first; picking the tail picked incompatible legacy models).
+  - Framebuffer capture probes `SimDeviceIO`'s `ioPorts` (port descriptor, descriptor `state`, consumer, and
+    `SimDeviceFramebufferService`) for `IOSurface` (up to 60–120 fps), falling back automatically to
+    `simctl io <udid> screenshot` if Xcode's private display selectors differ.
+  - Touch (`tap`, `swipe`, `drag`, `pinch`) and keyboard (`type`, `key`, `home`, `lock`) dynamically resolve
+    both legacy `SimDeviceLegacyHIDClient` and Xcode 26's Swift-mangled
+    `SimulatorKit.SimDeviceLegacyHIDClient`, preferring SimulatorKit's `IndigoHIDMessageForMouseNSEvent`
+    (target `0x32`) on Xcode 26 with a fallback to the 24-byte `mach_msg_header_t` + `0xa0`-byte
+    `ApksimIndigoPayload` + 2-payload parent/child `ApksimIndigoTouchMessage` layout (guarded by
+    `_Static_assert`).
+  - `nodes`, `viewtree`, and `tap-text` use the lightweight injected simulator helper dylib
+    (`work/runtime/libapksim_ios_sim_shim.dylib`, built from `sim_shim.m` + `shim_tree.m` + `shim_net.m` for
+    `arm64-apple-ios15.0-simulator` and loaded via `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`) for full live UIKit,
+    SwiftUI (`accessibilityElements` + `accessibilityActivate`), and Compose accessibility trees plus 100%
+    `--ios-net-proxy` interception (including `127.0.0.1` loopback URLs), falling back automatically to
+    `AXPTranslator` (`dlopen`) when injection is unavailable.
+  - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
+    `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for
+    `--ios-ca-cert`, `get_app_container` for `export-data`/`import-data`, `spawn log stream` for `logcat`).
+    `sim_controls_apply_initial()` runs after `sim_pool_install_app()` and **before** `sim_pool_launch_app()`
+    so initial permissions, GPS location, biometrics enrollment, appearance, locale, and timezone are active
+    before the app's first frame.
+
+## Single-process UIKitForMac (`native/ios/uikitmac/`)
+Builds `work/runtime/apksim-ios-uikitmac` (macOS arm64 launcher) and `work/runtime/libapksim_ios_shim.dylib`
+(Mac Catalyst `arm64-apple-ios15.0-macabi` injected dylib) for unencrypted `arm64` `PLATFORM_IOS` `.ipa`
+bundles on Apple Silicon Macs:
+
+- **Wrapper & cache (`wrapper.h/.m`):** Unpacks the `.ipa` via `ios_archive` (with zip-slip protection),
+  creates the macOS iOS-on-Mac `Wrapper/<Name>.app` bundle and `WrappedBundle` symlink inside the app's cache
+  slot keyed by a deterministic input stamp (`v2`).
+- **Mach-O platform rewrite, entitlement sanitization & signing (`codesign.h/.m`):** Reads existing
+  entitlements via `Security.framework` (`SecStaticCodeCreateWithPath`), strips restricted entitlements that
+  fail ad-hoc signing (`aps-environment`, `com.apple.developer.associated-domains`,
+  `com.apple.developer.icloud-*`, foreign `keychain-access-groups`, `application-identifier`), injects
+  `com.apple.security.get-task-allow`, `com.apple.security.cs.disable-library-validation`, and
+  `com.apple.security.cs.allow-dyld-environment-variables`, rewrites `LC_BUILD_VERSION` `PLATFORM_IOS` (2)
+  slices to `PLATFORM_MACCATALYST` (6) across all Mach-O files in the wrapped copy (with `/usr/bin/vtool`
+  fallback for legacy `LC_VERSION_MIN_IPHONEOS` binaries) so SIP-enabled Apple Silicon macOS executes ad-hoc
+  binaries without AMFI `SIGKILL` (exit 137) and matches `libapksim_ios_shim.dylib`'s Catalyst ABI, and
+  ad-hoc signs embedded frameworks, plugins, and the app bundle bottom-up via `posix_spawn("/usr/bin/codesign", ...)`.
+- **Direct launch (`launcher.m`):** Verifies Apple Silicon macOS host, passes configuration via `APKSIM_IOS_*`
+  environment variables (`APKSIM_IOS_SHIM=1`, `APKSIM_IOS_CONTROL`, `APKSIM_IOS_NET_PROXY`,
+  `APKSIM_IOS_CA_CERT`, etc.) and `DYLD_INSERT_LIBRARIES=<runtime>/libapksim_ios_shim.dylib`, forwards stderr
+  so `[apksim] control port N` reaches callers, and cleans up on `SIGINT`/`SIGTERM`.
+- **In-process shim (`shim_init.m`, `shim_capture.m`, `shim_input.m`, `shim_tree.m`, `shim_net.m`,
+  `shim_controls.m`):**
+  - Constructor activates only when `APKSIM_IOS_SHIM=1` (unset immediately so child processes do not re-enter).
+    Performs early LaunchServices check-in (`TransformProcessType` before `main()`) so `runningboardd` does
+    not suspend apps whose early init touches `BGTaskScheduler` / `RunningBoardServices`. Network proxy
+    swizzles, Metal capture hooks, runtime service hooks, and initial locale/timezone install before `main()`;
+    binding the TCP control server is deferred until `UIApplicationDidFinishLaunchingNotification` /
+    `UISceneDidActivateNotification` (after a brief ≤200 ms geometry settle poll, with a 1.5 s fallback) while
+    holding an `NSProcessInfo` activity assertion (`NSActivityUserInitiatedAllowingIdleSystemSleep |
+    NSActivityLatencyCritical`) so macOS RunningBoard's launch-time `Shutdown sockets (ALL)` does not defunct
+    the listening socket.
+  - `shim_capture.m`: `CADisplayLink` renders visible `UIWindow` presentation layers into a reusable BGRA
+    `CGBitmapContext` on the main thread, swizzles `CAMetalLayer` (`nextDrawable`, `framebufferOnly=NO`) and
+    all timed/immediate `MTLCommandBuffer` (`presentDrawable:`, `presentDrawable:atTime:`,
+    `presentDrawable:afterMinimumDuration:`) / `CAMetalDrawable` (`present`, `presentAtTime:`,
+    `presentAfterMinimumDuration:`) selectors to snapshot and composite GPU textures from Metal-backed views
+    (`MTKView`, Compose Multiplatform/Skiko, `MKMapView`), plus `AVPlayer` (`play`/`replaceCurrentItemWithPlayerItem:`)
+    and `AVPlayerLayer` (`AVPlayerItemVideoOutput` → `CVPixelBuffer`) compositing for live H.264/HLS video
+    playback, uses fast FNV-1a pixel hashing for change detection,
+    and feeds `ios_protocol` / `ios_encoder`. Headless / `--window hidden` keeps the `NSWindow` ordered-back at
+    `alpha=0` with `ignoresMouseEvents=YES` (instead of `orderOut:`) so `CADisplayLink` continues driving
+    Compose and Metal redraws.
+  - `shim_input.m`: synthesizes `UITouch`/`UIEvent` via runtime ObjC selector checks (including iOS 26
+    `setWindow:`/`setView:`/`setPhase:`/`setTimestamp:`/`setTapCount:`, `_addGestureRecognizersFromContainer:toTouch:`,
+    direct `UIGestureRecognizer` delivery for Compose Multiplatform `CMPGestureRecognizer`, and
+    `apksim_shim_tree_activate_swiftui_at()` for SwiftUI buttons) plus `UIWindow` hit-test / `UIControl` /
+    `UIScrollView` / `UIResponder` (`UIKeyInput`/`UITextInput`) fallbacks on the main thread.
+  - `shim_tree.m`: walks `UIWindowScene.windows` → `UIView` + `UIAccessibility` (`accessibilityElements` /
+    `automationElements` for SwiftUI and Compose semantics) on the main thread, emitting exact `Nodes.java`
+    and `ViewTree.java` formats for `nodes`, `viewtree`, and `tap-text`.
+  - `shim_net.m`: swizzles `NSURLSessionConfiguration` (`defaultSessionConfiguration`,
+    `ephemeralSessionConfiguration`, `connectionProxyDictionary` using string-literal CFNetwork keys compatible
+    with Mac Catalyst) to route HTTP(S) through `APKSIM_IOS_NET_PROXY` and anchors PEM/DER certs from
+    `APKSIM_IOS_CA_CERT` via `SecTrustSetAnchorCertificates`.
+  - `shim_controls.m`: handles `appearance` (`overrideUserInterfaceStyle`), `open URL`, `clipboard`
+    (`UIPasteboard`), `device`/`size`/`rotate`, `logcat`, `export-data`/`import-data`, `settle`, and `stats`
+    (real Mach `task_vm_info` `phys_footprint`). Interposes `SecItemAdd`/`CopyMatching`/`Update`/`Delete` into
+    a per-slot `0600` `Library/apksim-keychain.plist` (eliminating `-34018` missing-entitlement failures on
+    ad-hoc Catalyst apps while persisting across `export-data`/`import-data`). Installs pure-ObjC-runtime
+    service hooks (via `NSClassFromString`, zero extra `-framework` link deps) for:
+    - **CoreLocation (`CLLocationManager`):** `--location` and `location LAT LNG` deliver simulated GPS updates
+      and authorization status without macOS TCC denial.
+    - **LocalAuthentication (`LAContext`):** `--biometrics enrolled|unenrolled|auto` and
+      `biometrics enroll|unenroll|auto|match|nomatch|cancel` resolve both pending and pre-queued auth prompts.
+    - **CoreBluetooth (`CBCentralManager` / `CBManager`):** `bluetooth on|off|unauthorized|unsupported|status`
+      (alias `ble`) broadcasts live `centralManagerDidUpdateState:` transitions.
+    - **UserNotifications & Push:** `--permissions grant|deny` auto-resolves `UNUserNotificationCenter` auth;
+      `registerForRemoteNotifications` delivers a deterministic 32-byte APNs token; `push JSON|key=val|TITLE BODY`
+      delivers to both `UIApplicationDelegate` and `UNUserNotificationCenterDelegate` (`UNNotification`).
+    - **Camera & Photo Picker:** `camera pattern|image PATH|off|status`, `pick FILE|cancel`, and
+      `AVCaptureDevice` authorization intercept `UIImagePickerController` and `PHPickerViewController`
+      (`NSItemProvider` + `PHPickerResult`) without blocking on macOS modals, and drive live 15 fps synthetic
+      `CVPixelBuffer`/`CMSampleBuffer` frames into `AVCaptureSession` (`AVCaptureVideoDataOutput`) and
+      `AVCaptureVideoPreviewLayer`.
+    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|mag|steps|shake`
+      delivers live sensor samples and `UIEventSubtypeMotionShake`.
+    - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
+      `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
+
+## Standalone network proxy (`dev.apksim.net.StandaloneProxy`)
+Unlike `dev.apksim.net.Net` (static per-JVM state for Android instances), each `StandaloneProxy` owns isolated
+`Conditions`, `Recording` (HAR record/replay), `DeviceCa` root CA (`ca.crt`), `TrafficCounters`, and sockets on
+an ephemeral loopback HTTP/CONNECT port (with upstream HTTPS endpoint identification enabled and offline/refuse
+checked before DNS/loopback checks). `Session` starts one per iOS session when network inspection, conditions,
+or recording is active, passes `--ios-net-proxy 127.0.0.1:<PORT> --ios-ca-cert <ca.crt>` to the runner, and
+routes `network ...` commands to it.
+
+## Serve, Beam and Python tooling compatibility
+- `Catalog`, `Serve`, `Session`, `Beam`, `BeamStore`, `DeviceHandoff`, `SlotPack`, `serve.html`, `compare.html`:
+  catalog `.ipa`/`.app.zip`/`.app` alongside APKs with `"platform": "ios"`, `"iosTarget"`, `"encrypted"`,
+  `"bundleId"`, `"serverSupported"`, and `"beamSupported"`. On Linux without `APKSIM_IOS_RUNNER`, `Serve`
+  catalogs iOS builds and returns structured `beamRequired` guidance so the browser offers **"Run on this Mac"**
+  via `apksim beam`. `SlotPack.packContainer` packs raw top-level `Documents/`, `Library/`, `tmp/` containers
+  for `import-data` handoff before process launch, and `Beam.grantLock` serializes `importing → grants →
+  seedsTaken` handoff state against `sweepBeam()`. `Session.check` allows iOS-safe commands (`home`, `lock`,
+  `biometrics`, `appearance`, `locale`, `location`, `open`, `rotate`, `device`, `network`, etc.) while
+  blocking host-path commands (`shot`, `export-data`, `import-data`).
+- `scripts/ios_mock_runner.py`: stdlib-only Python mock runner implementing the full `ios-protocol.md`
+  `--control` + binary `stream` wire protocol (standards-compliant baseline JFIF JPEG + RGB PNG encoders,
+  optional synthetic Annex B H.264 + flag-2 PNG still mode via `APKSIM_IOS_MOCK_CODEC=h264`, HTTP/CSRF guard,
+  `--control-token-file` auth, `netprobe` proxy verification, container `export-data`/`import-data` with
+  zip-slip validation).
+- `scripts/ctl.py`, `scripts/mcp.py`, `scripts/crawl.py`: lightweight updates to read `launch.info` iOS fields
+  (`platform`, `backend`, `bundleId`), accept `.app` directory bundles alongside files, fall back to `display`
+  when `config` lacks `mBounds`, allow `--ios-backend`/`--ios-profile`/`--ios-device` and `biometrics` in MCP,
+  and skip Android-only `--jvm`/`android_id` flags when crawling iOS bundles.
+
+## What was checked (Linux + Apple Silicon macOS 26.1)
+- **Checked on Apple Silicon macOS 26.1 / Xcode 26.1 (iOS 26.1 runtime, SIP enabled):**
+  - All four native targets (`apksim-ios-coresim`, `apksim-ios-uikitmac`, `libapksim_ios_shim.dylib` with
+    `-target arm64-apple-ios15.0-macabi`, and `libapksim_ios_sim_shim.dylib` with
+    `-target arm64-apple-ios15.0-simulator`) compiled cleanly with `-Wall -Wextra -Werror`.
+  - `native/ios/common/ios_protocol_test.c` passed natively on macOS arm64.
+  - `python3 scripts/ios-macos-e2e-check.py --strict-uikitmac` and `python3 scripts/ios-realworld-e2e-check.py`
+    (SwiftUI + embedded dynamic `SmokeKit.framework` + `URLSession` + `--ios-net-proxy` + `export-data` JSON)
+    both passed back-to-back on real compiled apps:
+    - **`coresim` (diet, iPhone 17 / iOS 26.1):** **direct zero-copy `IOSurface` capture attached** (no
+      `simctl io screenshot` fallback); 43/43 non-essential background daemons booted out (`com.apple.geod`
+      preserved so `MKMapView` vector tiles render live); **in-process `libapksim_ios_sim_shim.dylib` loaded
+      under SIP**, enabling full live SwiftUI/UIKit `viewtree`/`nodes`/`tap-text Increment` and 100%
+      `--ios-net-proxy` interception (`proxy hits: +1` even on loopback `127.0.0.1`); cold first boot +
+      install 32.2–61.3 s; **warm pooled launch 1.22–3.20 s**; `tap` via `IndigoHIDMessageForMouseNSEvent`
+      (`0x32`), `appearance dark`, `biometrics`, `location`, `clipboard`, `export-data` + `import-data`, JPEG
+      stream **5.1–8.0 ms** (89 KB), VideoToolbox H.264 keyframe (64 ms, 4.5 KB Annex B).
+    - **`uikitmac` (single-process `.ipa`, SIP enabled):** `DeviceSmoke.ipa` cold launch **0.63–2.47 s**
+      (11–24 MB `footprintMb`), `RealWorldSwiftUI.ipa` (SwiftUI + dynamic `SmokeKit.framework`) cold launch
+      **0.75–1.61 s** (**28–30 MB `footprintMb`**); `display: 786x1704 @2x` settled on very first query;
+      100% of `URLSession` traffic routed through `--ios-net-proxy` (`proxy hits: +1`); JPEG stream 2.3–2.9 ms
+      (31 KB); VideoToolbox H.264 keyframe 24.3–25.4 ms (2.1 KB Annex B); live UIKit + SwiftUI + Compose
+      Multiplatform/Skiko/Metal + `AVPlayerLayer` + `WKWebView` + `JavaScriptCore` capture, touch, and text
+      input; verified across multi-service test apps (MapKit, CoreLocation, CoreBluetooth,
+      LocalAuthentication, UserNotifications, Push/APNs, `UIImagePickerController` + `PHPickerViewController`,
+      live `AVCaptureSession` `CMSampleBuffer` streaming + preview, CoreMotion/Pedometer, HealthKit,
+      AVAudioSession, WebSocket, Deep Links, Keychain persistence across `export-data`/`import-data`, and live
+      `apksim serve` Chrome streaming at 30 fps H.264).
+  - Remaining macOS 26.1 / Xcode 26.1 caveats:
+    - **CoreSimulator `UNUserNotificationCenter` prompt & BLE:** Apple's `simctl privacy` does not pre-grant
+      `UserNotifications` (first-run alert still requires a `tap`) and Apple's Simulator has no Bluetooth radio
+      (`CBCentralManager` reports `.unsupported`; simulated BLE is available on `uikitmac`).
+    - **Live Chrome `apksim serve` (Linux) → `apksim beam` (macOS):** verified end-to-end on Linux with mock
+      runner + headless Chrome; physical MacBook Chrome Beam smoke check still optional.
+- **Checked on Linux (x86_64 devbox, OpenJDK 25):**
+  - `scripts/ios-native-syntax-check.py`: all 19 `native/ios/` files / 22 macOS + Mac Catalyst units pass
+    `clang -fobjc-arc -Wall -Wextra -Werror` against mock Apple SDK headers + 1:1 C prototype & framework audit.
+  - `native/ios/common/ios_protocol_test.c`: 8/8 pass under `clang -O2 -Werror` and `gcc -fsanitize=address,undefined`.
+  - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
+    `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
+    MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).
+  - `scripts/ios-browser-e2e-check.py` (64/64 in headless Google Chrome via Playwright: live iOS canvas frames,
+    iOS controls, View-only Share sync, upload, Linux→Beam card, Encrypted IPA card, Android regression, and
+    side-by-side `compare.html` divergence — 0 console/page errors).
+  - `IosArchiveCheck` (11/11), `ServeIosCheck` (5/5), `scripts/check-launch-options.py`,
+    `scripts/docs-site.py --no-build --strict`, and 65/65 runnable checks in `scripts/run-quick-checks.py`.

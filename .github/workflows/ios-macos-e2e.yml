@@ -1,0 +1,26 @@
+name: ios-macos-e2e
+
+on:
+  push:
+    branches: [ios-support]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-macos-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-macos-e2e:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Environment summary
+        run: |
+          uname -a
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Run real Apple Silicon iOS E2E
+        run: python3 scripts/ios-macos-e2e-check.py
+      - name: Run Python iOS compat check
+        run: python3 scripts/ios-compat-check.py

@@ -71,6 +71,7 @@ command or issue number, `grep -rn NAME docs/internals docs`.
 - `fold-and-skins.md`: folding devices, skins. `external-binders.md`: `ExternalBinders`.
 - `external-service-trace-note.md`: the Google Play services pilots (`WearablePilot`, `FusedLocationPilot`).
 - `native.md`: the ELF loader and the bionic shim.
+- `ios.md`: macOS iOS backends (diet CoreSimulator, Apple Silicon UIKitForMac), `StandaloneProxy`, and mock runner. `ios-protocol.md`: canonical iOS `--control`, binary `stream`, CLI flags, and archive classification contract.
 - `scripts-docs-ci.md`: every script and what it checks, the documentation site, the CI jobs and legs.
 - `test-app.md`: "The test app", "Test APKs", "Comparing with the emulator".
 - `releases-and-linux.md`: "Releases", "Linux / Docker". `open-work.md`: "Open work", and ideas measured and not kept.
