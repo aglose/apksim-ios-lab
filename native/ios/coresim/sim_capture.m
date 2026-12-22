@@ -21,7 +21,19 @@
 #include <unistd.h>
 
 // Minimal @protocol mirrors for private CoreSimulator/SimulatorKit display ports.
-@protocol ApksimSimDisplayDescriptorProto <NSObject>
+@protocol ApksimSimDisplayRenderableProto <NSObject>
+@optional
+- (id)ioSurface;
+- (id)framebufferSurface;
+- (id)surface;
+- (id)state;
+- (id)backingStore;
+- (void)registerCallbackWithUUID:(NSUUID *)uuid ioSurfaceChangeCallback:(void (^)(id surface))callback;
+- (void)unregisterCallbackWithUUID:(NSUUID *)uuid;
+- (void)registerCallbackWithUUID:(NSUUID *)uuid ioSurfaceChangeCallback:(void (^)(id surface))callback queue:(dispatch_queue_t)queue;
+@end
+
+@protocol ApksimSimDisplayDescriptorProto <ApksimSimDisplayRenderableProto>
 @optional
 - (unsigned short)displayClass;
 - (unsigned int)defaultWidthForDisplay;
@@ -29,27 +41,27 @@
 - (double)mainScreenScale;
 @end
 
-@protocol ApksimSimDisplayRenderableProto <NSObject>
-@optional
-- (id)ioSurface;
-- (id)framebufferSurface;
-- (void)registerCallbackWithUUID:(NSUUID *)uuid ioSurfaceChangeCallback:(void (^)(id surface))callback;
-- (void)unregisterCallbackWithUUID:(NSUUID *)uuid;
-@end
-
-@protocol ApksimSimIOPortProto <NSObject>
+@protocol ApksimSimIOPortProto <ApksimSimDisplayRenderableProto>
 @optional
 - (id<ApksimSimDisplayDescriptorProto>)descriptor;
 - (id<ApksimSimDisplayRenderableProto>)consumer;
-- (id)ioSurface;
-- (id)framebufferSurface;
-- (void)registerCallbackWithUUID:(NSUUID *)uuid ioSurfaceChangeCallback:(void (^)(id surface))callback;
-- (void)unregisterCallbackWithUUID:(NSUUID *)uuid;
+- (id)uuid;
 @end
 
 @protocol ApksimSimDeviceIOProto <NSObject>
 @optional
 - (NSArray *)ioPorts;
+@end
+
+@protocol ApksimSimFramebufferServiceProto <NSObject>
+@optional
++ (id)mainScreenFramebufferServiceForDevice:(id)device error:(NSError **)error;
++ (id)framebufferServiceWithPort:(id)port deviceDimensions:(CGSize)dims scaledDimensions:(CGSize)scaledDims error:(NSError **)error;
+- (id)ioSurface;
+- (id)framebufferSurface;
+- (id)surface;
+- (void)resume;
+- (void)registerClient:(id)client onQueue:(dispatch_queue_t)queue;
 @end
 
 @protocol ApksimSimDeviceForCaptureProto <NSObject>
@@ -144,6 +156,50 @@ static void capture_update_surface(ApksimSimCapture *cap, id surface_obj) {
   pthread_mutex_unlock(&cap->lock);
 }
 
+static BOOL try_bind_renderable(ApksimSimCapture *cap, id obj) {
+  if (!obj) return NO;
+  id<ApksimSimDisplayRenderableProto> target = (id<ApksimSimDisplayRenderableProto>)obj;
+  BOOL matched = NO;
+
+  if ([target respondsToSelector:@selector(ioSurface)]) {
+    id s = [target ioSurface];
+    if (s) {
+      capture_update_surface(cap, s);
+      matched = YES;
+    }
+  }
+  if (!matched && [target respondsToSelector:@selector(framebufferSurface)]) {
+    id s = [target framebufferSurface];
+    if (s) {
+      capture_update_surface(cap, s);
+      matched = YES;
+    }
+  }
+  if (!matched && [target respondsToSelector:@selector(surface)]) {
+    id s = [target surface];
+    if (s) {
+      capture_update_surface(cap, s);
+      matched = YES;
+    }
+  }
+
+  if (!cap->renderable_cf &&
+      [target respondsToSelector:@selector(registerCallbackWithUUID:ioSurfaceChangeCallback:)]) {
+    NSUUID *uuid = [NSUUID UUID];
+    cap->renderable_cf = CFBridgingRetain(target);
+    cap->cb_uuid_cf = CFBridgingRetain(uuid);
+    // Capture raw pointer; unregistered synchronously in sim_capture_destroy before free(cap).
+    ApksimSimCapture *raw_cap = cap;
+    [target registerCallbackWithUUID:uuid
+             ioSurfaceChangeCallback:^(id surf) {
+               capture_update_surface(raw_cap, surf);
+             }];
+    matched = YES;
+  }
+
+  return matched || cap->iosurface_attached;
+}
+
 static void attach_iosurface(ApksimSimCapture *cap) {
   @autoreleasepool {
     const char *simkit_paths[] = {
@@ -174,59 +230,60 @@ static void attach_iosurface(ApksimSimCapture *cap) {
       }
     }
 
-    if (![dev respondsToSelector:@selector(io)]) return;
-    id<ApksimSimDeviceIOProto> io = [dev io];
-    if (!io || ![io respondsToSelector:@selector(ioPorts)]) return;
+    // 1. Inspect SimDeviceIO ioPorts: on Xcode 13-26, SimDisplayIOSurfaceRenderable may live on
+    //    the port's descriptor (SimDisplayDescriptorState), descriptor.state, consumer, or port itself.
+    NSMutableArray<NSString *> *seenClasses = [NSMutableArray array];
+    if ([dev respondsToSelector:@selector(io)]) {
+      id<ApksimSimDeviceIOProto> io = [dev io];
+      if (io && [io respondsToSelector:@selector(ioPorts)]) {
+        NSArray *ports = [io ioPorts];
+        if ([ports isKindOfClass:[NSArray class]]) {
+          for (id port_obj in ports) {
+            id<ApksimSimIOPortProto> port = port_obj;
+            id<ApksimSimDisplayDescriptorProto> desc =
+                [port respondsToSelector:@selector(descriptor)] ? [port descriptor] : nil;
+            if (seenClasses.count < 8) {
+              [seenClasses addObject:[NSString stringWithFormat:@"%@/%@",
+                                                                NSStringFromClass([port_obj class]),
+                                                                desc ? NSStringFromClass([desc class]) : @"nil"]];
+            }
+            if (desc && [desc respondsToSelector:@selector(displayClass)]) {
+              if ([desc displayClass] != 0) continue;
+            }
 
-    NSArray *ports = [io ioPorts];
-    if (![ports isKindOfClass:[NSArray class]]) return;
-
-    for (id port_obj in ports) {
-      id<ApksimSimIOPortProto> port = port_obj;
-      // Prefer main display (displayClass == 0) when descriptor exposes it.
-      if ([port respondsToSelector:@selector(descriptor)]) {
-        id<ApksimSimDisplayDescriptorProto> desc = [port descriptor];
-        if (desc && [desc respondsToSelector:@selector(displayClass)]) {
-          if ([desc displayClass] != 0) continue;
+            if (desc && try_bind_renderable(cap, desc)) break;
+            if (desc && [desc respondsToSelector:@selector(state)]) {
+              if (try_bind_renderable(cap, [desc state])) break;
+            }
+            if (try_bind_renderable(cap, port)) break;
+            if ([port respondsToSelector:@selector(consumer)]) {
+              if (try_bind_renderable(cap, [port consumer])) break;
+            }
+          }
         }
       }
+    }
 
-      id<ApksimSimDisplayRenderableProto> target = nil;
-      if ([port respondsToSelector:@selector(registerCallbackWithUUID:ioSurfaceChangeCallback:)] ||
-          [port respondsToSelector:@selector(ioSurface)] ||
-          [port respondsToSelector:@selector(framebufferSurface)]) {
-        target = (id<ApksimSimDisplayRenderableProto>)port;
-      } else if ([port respondsToSelector:@selector(consumer)]) {
-        id<ApksimSimDisplayRenderableProto> cons = [port consumer];
-        if (cons && ([cons respondsToSelector:@selector(registerCallbackWithUUID:ioSurfaceChangeCallback:)] ||
-                     [cons respondsToSelector:@selector(ioSurface)] ||
-                     [cons respondsToSelector:@selector(framebufferSurface)])) {
-          target = cons;
+    // 2. Fallback: SimulatorKit's SimDeviceFramebufferService when exposed.
+    if (!cap->iosurface_attached && !cap->renderable_cf) {
+      Class fbCls = NSClassFromString(@"SimDeviceFramebufferService");
+      if (fbCls && [fbCls respondsToSelector:@selector(mainScreenFramebufferServiceForDevice:error:)]) {
+        NSError *fbErr = nil;
+        id svc = [(id<ApksimSimFramebufferServiceProto>)fbCls mainScreenFramebufferServiceForDevice:dev
+                                                                                             error:&fbErr];
+        if (svc) {
+          if ([svc respondsToSelector:@selector(resume)]) {
+            [(id<ApksimSimFramebufferServiceProto>)svc resume];
+          }
+          (void)try_bind_renderable(cap, svc);
         }
       }
-      if (!target) continue;
+    }
 
-      if ([target respondsToSelector:@selector(ioSurface)]) {
-        id s = [target ioSurface];
-        if (s) capture_update_surface(cap, s);
-      } else if ([target respondsToSelector:@selector(framebufferSurface)]) {
-        id s = [target framebufferSurface];
-        if (s) capture_update_surface(cap, s);
-      }
-
-      if ([target respondsToSelector:@selector(registerCallbackWithUUID:ioSurfaceChangeCallback:)]) {
-        NSUUID *uuid = [NSUUID UUID];
-        cap->renderable_cf = CFBridgingRetain(target);
-        cap->cb_uuid_cf = CFBridgingRetain(uuid);
-        // Capture raw pointer; unregistered synchronously in sim_capture_destroy before free(cap).
-        ApksimSimCapture *raw_cap = cap;
-        [target registerCallbackWithUUID:uuid
-                 ioSurfaceChangeCallback:^(id surf) {
-                   capture_update_surface(raw_cap, surf);
-                 }];
-      }
-
-      if (cap->iosurface_attached || cap->renderable_cf) break;
+    if (!cap->iosurface_attached && !cap->renderable_cf && seenClasses.count > 0) {
+      fprintf(stderr, "[apksim] coresim capture: ioPorts probed (%s), no IOSurface selector matched\n",
+              [[seenClasses componentsJoinedByString:@", "] UTF8String]);
+      fflush(stderr);
     }
   }
 }

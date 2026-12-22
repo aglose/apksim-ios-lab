@@ -28,11 +28,28 @@
 @protocol ApksimAXPTranslatorProto <NSObject>
 @optional
 + (id)sharedInstance;
+- (void)setBridgeDelegate:(id)delegate;
 - (void)setBridgeTokenDelegate:(id)delegate;
 - (id)frontmostProcessWithbridgeDelegateToken:(NSString *)token;
+- (id)frontmostProcessWithBridgeDelegateToken:(NSString *)token;
+- (id)processFrontMostApp:(id)request;
 - (id)processAttributeRequest:(id)request;
 - (id)sendTranslatorRequest:(id)request;
 - (id)macPlatformElementFromTranslation:(id)translation;
+@end
+
+@protocol ApksimMacPlatformElemProto <NSObject>
+@optional
+- (NSArray *)accessibilityChildren;
+- (NSString *)accessibilityRole;
+- (NSString *)accessibilitySubrole;
+- (NSString *)accessibilityLabel;
+- (NSString *)accessibilityTitle;
+- (id)accessibilityValue;
+- (NSString *)accessibilityIdentifier;
+- (NSString *)accessibilityHelp;
+- (CGRect)accessibilityFrame;
+- (BOOL)isAccessibilityEnabled;
 @end
 
 @protocol ApksimAXPRequestProto <NSObject>
@@ -96,15 +113,26 @@
   return resp;
 }
 
-// Selector invoked by AXPTranslator on bridgeTokenDelegate in macOS 12-15+.
+// Selector invoked by AXPTranslator on bridgeTokenDelegate / bridgeDelegate in macOS 12-26.
 - (id)accessibilityTranslationBridge:(id)translator request:(id)request {
   (void)translator;
+  return [self accessibilityTranslationForwardRequest:request];
+}
+
+- (id)accessibilityTranslationBridge:(id)translator request:(id)request token:(NSString *)token {
+  (void)translator;
+  (void)token;
   return [self accessibilityTranslationForwardRequest:request];
 }
 
 - (id)accessibilityTranslationRootParentWithToken:(NSString *)token {
   (void)token;
   return nil;
+}
+
+- (CGRect)accessibilityTranslationConvertPlatformFrame:(CGRect)rect toContextId:(unsigned int)ctxId {
+  (void)ctxId;
+  return rect;
 }
 @end
 
@@ -171,6 +199,9 @@ ApksimSimA11y *sim_a11y_create(ApksimSimPool *pool, ApksimSimCapture *capture) {
           ApksimSimA11yDelegate *del = [[ApksimSimA11yDelegate alloc] initWithSimDevice:dev queue:q];
           if ([trans respondsToSelector:@selector(setBridgeTokenDelegate:)]) {
             [(id<ApksimAXPTranslatorProto>)trans setBridgeTokenDelegate:del];
+          }
+          if ([trans respondsToSelector:@selector(setBridgeDelegate:)]) {
+            [(id<ApksimAXPTranslatorProto>)trans setBridgeDelegate:del];
           }
           a->translator_cf = CFBridgingRetain(trans);
           a->delegate_cf = CFBridgingRetain(del);
@@ -315,6 +346,67 @@ static void walk_axp_object(ApksimSimA11y *a,
   }
 }
 
+static void walk_mac_platform_elem(id elem,
+                                   int depth,
+                                   double scale,
+                                   NSMutableSet<NSValue *> *visited,
+                                   NSMutableArray<ApksimA11yNodeObj *> *out_nodes) {
+  if (!elem || depth > APKSIM_A11Y_MAX_DEPTH || out_nodes.count >= APKSIM_A11Y_MAX_NODES) return;
+
+  NSValue *ptrKey = [NSValue valueWithPointer:(__bridge const void *)elem];
+  if ([visited containsObject:ptrKey]) return;
+  [visited addObject:ptrKey];
+
+  id<ApksimMacPlatformElemProto> e = (id<ApksimMacPlatformElemProto>)elem;
+  NSString *role = [e respondsToSelector:@selector(accessibilityRole)] ? safe_str([e accessibilityRole]) : @"";
+  NSString *label = [e respondsToSelector:@selector(accessibilityLabel)] ? safe_str([e accessibilityLabel]) : @"";
+  NSString *title = [e respondsToSelector:@selector(accessibilityTitle)] ? safe_str([e accessibilityTitle]) : @"";
+  NSString *val = [e respondsToSelector:@selector(accessibilityValue)] ? safe_str([e accessibilityValue]) : @"";
+  NSString *ident = [e respondsToSelector:@selector(accessibilityIdentifier)] ? safe_str([e accessibilityIdentifier]) : @"";
+  NSString *help = [e respondsToSelector:@selector(accessibilityHelp)] ? safe_str([e accessibilityHelp]) : @"";
+  CGRect frame = [e respondsToSelector:@selector(accessibilityFrame)] ? [e accessibilityFrame] : CGRectZero;
+  BOOL enabled = [e respondsToSelector:@selector(isAccessibilityEnabled)] ? [e isAccessibilityEnabled] : YES;
+
+  NSString *text = label.length > 0 ? label : title;
+  NSString *desc = val;
+  if ([desc isEqualToString:text]) desc = @"";
+
+  ApksimA11yNodeObj *n = [[ApksimA11yNodeObj alloc] init];
+  n.depth = depth;
+  n.nodeIndex = (int)out_nodes.count + 1;
+  n.role = role.length > 0 ? role : @"Element";
+  n.text = text;
+  n.desc = desc;
+  n.hint = help;
+  n.resId = ident;
+  n.left = (int)llround(frame.origin.x * scale);
+  n.top = (int)llround(frame.origin.y * scale);
+  n.right = (int)llround((frame.origin.x + frame.size.width) * scale);
+  n.bottom = (int)llround((frame.origin.y + frame.size.height) * scale);
+
+  NSString *role_low = [n.role lowercaseString];
+  n.clickable = [role_low containsString:@"button"] || [role_low containsString:@"link"] ||
+                [role_low containsString:@"cell"] || [role_low containsString:@"tab"] ||
+                [role_low containsString:@"switch"] || [role_low containsString:@"checkbox"];
+  n.editable = [role_low containsString:@"textfield"] || [role_low containsString:@"textview"] ||
+               [role_low containsString:@"searchfield"] || [role_low containsString:@"textarea"];
+  n.password = [role_low containsString:@"secure"];
+  n.scrollable = [role_low containsString:@"scroll"] || [role_low containsString:@"table"] ||
+                 [role_low containsString:@"collection"];
+  n.enabled = enabled;
+  n.visible = (n.right > n.left && n.bottom > n.top);
+  [out_nodes addObject:n];
+
+  if ([e respondsToSelector:@selector(accessibilityChildren)]) {
+    NSArray *children = [e accessibilityChildren];
+    if ([children isKindOfClass:[NSArray class]]) {
+      for (id ch in children) {
+        walk_mac_platform_elem(ch, depth + 1, scale, visited, out_nodes);
+      }
+    }
+  }
+}
+
 static NSArray<ApksimA11yNodeObj *> *collect_nodes(ApksimSimA11y *a) {
   NSMutableArray<ApksimA11yNodeObj *> *nodes = [NSMutableArray array];
   if (!a || !a->available || !a->translator_cf) return nodes;
@@ -328,10 +420,24 @@ static NSArray<ApksimA11yNodeObj *> *collect_nodes(ApksimSimA11y *a) {
     id root = nil;
     if ([trans respondsToSelector:@selector(frontmostProcessWithbridgeDelegateToken:)]) {
       root = [trans frontmostProcessWithbridgeDelegateToken:token];
+    } else if ([trans respondsToSelector:@selector(frontmostProcessWithBridgeDelegateToken:)]) {
+      root = [trans frontmostProcessWithBridgeDelegateToken:token];
     }
     if (root) {
-      NSMutableSet<NSNumber *> *visited = [NSMutableSet set];
-      walk_axp_object(a, root, 0, scale, visited, nodes);
+      // Primary path (macOS 12-26): convert AXPTranslationObject to AXPMacPlatformElement
+      // and walk standard NSAccessibility children/attributes without hardcoded private attr IDs.
+      if ([trans respondsToSelector:@selector(macPlatformElementFromTranslation:)]) {
+        id macElem = [trans macPlatformElementFromTranslation:root];
+        if (macElem) {
+          NSMutableSet<NSValue *> *seenPtrs = [NSMutableSet set];
+          walk_mac_platform_elem(macElem, 0, scale, seenPtrs, nodes);
+        }
+      }
+      // Fallback: raw AXPTranslatorRequest attribute traversal.
+      if (nodes.count == 0) {
+        NSMutableSet<NSNumber *> *visited = [NSMutableSet set];
+        walk_axp_object(a, root, 0, scale, visited, nodes);
+      }
     }
   }
   return nodes;
@@ -482,6 +588,9 @@ void sim_a11y_destroy(ApksimSimA11y *a11y) {
       id<ApksimAXPTranslatorProto> trans = (__bridge id<ApksimAXPTranslatorProto>)a11y->translator_cf;
       if ([trans respondsToSelector:@selector(setBridgeTokenDelegate:)]) {
         [trans setBridgeTokenDelegate:nil];
+      }
+      if ([trans respondsToSelector:@selector(setBridgeDelegate:)]) {
+        [trans setBridgeDelegate:nil];
       }
     }
     CFRelease(a11y->translator_cf);

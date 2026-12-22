@@ -20,8 +20,8 @@ backend that matches the binary:
 
 | Bundle / Mach-O target | Backend | How it runs | Footprint & startup |
 |---|---|---|---|
-| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots out non-essential `launchd_sim` daemons (`--ios-profile diet`). | ~40–60% lower RAM than full Xcode Simulator; warm pool reuse. |
-| Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, sanitizes restricted entitlements, ad-hoc re-signs, and launches the app as one native macOS process with no `launchd_sim` or `SpringBoard`. | ~60–200 MB RAM, sub-second start. |
+| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots out non-essential `launchd_sim` daemons (`--ios-profile diet`, 44 daemons pruned on iOS 26.1). | ~40–60% lower RAM than full Xcode Simulator; ~3.5–4 s warm pool launch. |
+| Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, rewrites `PLATFORM_IOS` slices to `PLATFORM_MACCATALYST` inside the wrapped copy, sanitizes restricted entitlements, ad-hoc re-signs, and launches as one native macOS process with SIP enabled (no `launchd_sim` or `SpringBoard`). | ~11–16 MB smoke footprint (~60–200 MB typical app), ~0.6 s cold start. |
 | FairPlay-encrypted App Store `.ipa` (`cryptid != 0`) | `unsupported` | Refused with a diagnostic before launch. | — |
 
 Override automatic selection with `--ios-backend coresim` or `--ios-backend uikitmac`.
@@ -45,18 +45,21 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
 ### Single-process UIKitForMac (`--ios-backend uikitmac`)
 
 Requires an **Apple Silicon (`arm64`) Mac** and an **unencrypted** `arm64` `PLATFORM_IOS` build (such as an
-internal development, ad-hoc, or CI archive built without FairPlay encryption).
+internal development, ad-hoc, or CI archive built without FairPlay encryption). Works with macOS SIP enabled.
 
-- **Wrapper & signing:** `apksim-ios-uikitmac` unpacks the `.ipa` into the app's cache slot, builds the macOS
-  `Wrapper/<Name>.app` (`WrappedBundle` symlink) layout, strips restricted entitlements that cannot be ad-hoc
-  signed (such as `aps-environment`, associated domains, iCloud, and foreign keychain access groups), adds
-  `get-task-allow` and `disable-library-validation`, and ad-hoc re-signs embedded frameworks, plugins, and the
-  bundle bottom-up with `/usr/bin/codesign`.
+- **Wrapper, Mach-O rewrite & signing:** `apksim-ios-uikitmac` unpacks the `.ipa` into the app's cache slot,
+  builds the macOS `Wrapper/<Name>.app` (`WrappedBundle` symlink) layout, rewrites `LC_BUILD_VERSION`
+  `PLATFORM_IOS` slices to `PLATFORM_MACCATALYST` across the wrapped copy (with `/usr/bin/vtool` fallback for
+  legacy binaries) so AMFI allows ad-hoc execution under SIP, strips restricted entitlements that cannot be
+  ad-hoc signed (such as `aps-environment`, associated domains, iCloud, and foreign keychain access groups),
+  adds `get-task-allow` and `disable-library-validation`, and ad-hoc re-signs embedded frameworks, plugins,
+  and the bundle bottom-up with `/usr/bin/codesign`.
 - **In-process shim:** Launches the wrapped binary directly with `DYLD_INSERT_LIBRARIES` pointing to
-  `libapksim_ios_shim.dylib` (gated by `APKSIM_IOS_SHIM=1`). The shim serves the `--control` TCP channel and
-  VideoToolbox H.264 / JPEG / settled PNG `stream`, synthesizes `UITouch`/`UIKeyInput` events, walks
-  `UIWindow`/`UIView`/`UIAccessibility` directly on the main thread, swizzles `NSURLSessionConfiguration` to
-  route HTTP(S) through `--ios-net-proxy`, and reports real `task_vm_info` physical footprint in `stats`.
+  `libapksim_ios_shim.dylib` (gated by `APKSIM_IOS_SHIM=1`). The shim installs `NSURLSessionConfiguration`
+  proxy/CA swizzles before `main()`, defers binding the `--control` TCP channel until scene/app launch (so
+  macOS RunningBoard does not defunct the socket), serves VideoToolbox H.264 / JPEG / settled PNG `stream`,
+  synthesizes `UITouch`/`UIKeyInput` events, walks `UIWindow`/`UIView`/`UIAccessibility` directly on the main
+  thread, and reports real `task_vm_info` physical footprint in `stats`.
 
 ## Pre-flight check (`apksim compat`)
 

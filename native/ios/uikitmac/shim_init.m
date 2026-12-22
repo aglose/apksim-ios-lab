@@ -214,6 +214,37 @@ static void start_shim_server_once(void) {
   }
 }
 
+static _Atomic int gShimServerSchedule = 0;
+
+static void schedule_shim_server_after_geometry_settle(void) {
+  int expected = 0;
+  if (!atomic_compare_exchange_strong(&gShimServerSchedule, &expected, 1)) {
+    return;
+  }
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    // Apply initial window state and give macOS Catalyst up to ~200ms to commit
+    // requestGeometryUpdateWithPreferences: so the very first `display` call sees
+    // the phone preset instead of the default macOS scene size.
+    for (int i = 0; i < 10; i++) {
+      __block BOOL settled = NO;
+      dispatch_sync(dispatch_get_main_queue(), ^{
+        apksim_shim_controls_apply_initial_window_state();
+        NSArray<UIWindow *> *wins = apksim_shim_all_windows(NO);
+        UIWindow *primary = apksim_shim_key_window() ?: wins.firstObject;
+        if (primary && primary.bounds.size.width >= 160.0 && primary.bounds.size.width <= 1200.0 &&
+            primary.bounds.size.height >= 160.0) {
+          settled = YES;
+        }
+      });
+      if (settled) break;
+      usleep(20000);  // 20ms
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      start_shim_server_once();
+    });
+  });
+}
+
 __attribute__((constructor))
 static void apksim_ios_shim_init(void) {
   const char *gate = getenv("APKSIM_IOS_SHIM");
@@ -257,10 +288,17 @@ static void apksim_ios_shim_init(void) {
 
     apksim_shim_controls_init(cfg);
 
-    // 3. Observe app/scene activation to apply initial appearance/size/window policy
+    // 3. Observe app/scene lifecycle to apply initial appearance/size/window policy
     //    and bind the control server AFTER RunningBoard's launch-time socket reset
-    //    and UIWindow creation.
+    //    and initial Catalyst geometry resize.
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserverForName:UISceneWillConnectNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification * _Nonnull note) {
+                  (void)note;
+                  apksim_shim_controls_apply_initial_window_state();
+                }];
     [nc addObserverForName:UIApplicationDidFinishLaunchingNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
@@ -268,7 +306,7 @@ static void apksim_ios_shim_init(void) {
                   (void)note;
                   dispatch_async(dispatch_get_main_queue(), ^{
                     apksim_shim_controls_apply_initial_window_state();
-                    start_shim_server_once();
+                    schedule_shim_server_after_geometry_settle();
                   });
                 }];
     [nc addObserverForName:UISceneDidActivateNotification
@@ -277,14 +315,14 @@ static void apksim_ios_shim_init(void) {
                 usingBlock:^(NSNotification * _Nonnull note) {
                   (void)note;
                   apksim_shim_controls_apply_initial_window_state();
-                  start_shim_server_once();
+                  schedule_shim_server_after_geometry_settle();
                 }];
 
     // Fallback in case UIKit activates the scene before observers attach or never posts them.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1500 * NSEC_PER_MSEC)),
                    dispatch_get_main_queue(), ^{
                      apksim_shim_controls_apply_initial_window_state();
-                     start_shim_server_once();
+                     schedule_shim_server_after_geometry_settle();
                    });
   }
 }
