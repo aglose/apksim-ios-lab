@@ -7,6 +7,8 @@
 #include "../common/ios_encoder.h"
 
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
@@ -50,6 +52,150 @@ typedef struct { ApksimMTLOrigin origin; ApksimMTLSize size; } ApksimMTLRegion;
 @end
 
 static const void *kApksimMetalSnapshotKey = &kApksimMetalSnapshotKey;
+static const void *kApksimVideoOutputKey = &kApksimVideoOutputKey;
+static const void *kApksimVideoLastSnapKey = &kApksimVideoLastSnapKey;
+
+@protocol ApksimVideoOutputInit <NSObject>
+- (instancetype)initWithPixelBufferAttributes:(nullable NSDictionary *)pixelBufferAttributes;
+@end
+
+static void attach_video_output_to_item(id item) {
+  if (!item) return;
+  if (objc_getAssociatedObject(item, kApksimVideoOutputKey)) return;
+  Class voCls = NSClassFromString(@"AVPlayerItemVideoOutput");
+  if (!voCls || ![voCls instancesRespondToSelector:@selector(initWithPixelBufferAttributes:)]) return;
+  NSDictionary *attrs = @{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)};
+  id vo = [(id<ApksimVideoOutputInit>)[voCls alloc] initWithPixelBufferAttributes:attrs];
+  SEL selAddOut = NSSelectorFromString(@"addOutput:");
+  if (vo && [item respondsToSelector:selAddOut]) {
+    ((void (*)(id, SEL, id))objc_msgSend)(item, selAddOut, vo);
+    objc_setAssociatedObject(item, kApksimVideoOutputKey, vo, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+}
+
+static void hook_avplayer_capture_classes(void) {
+  static dispatch_once_t avOnce;
+  dispatch_once(&avOnce, ^{
+    Class playerCls = NSClassFromString(@"AVPlayer");
+    if (playerCls) {
+      SEL selPlay = NSSelectorFromString(@"play");
+      Method mPlay = class_getInstanceMethod(playerCls, selPlay);
+      if (mPlay) {
+        IMP origPlay = method_getImplementation(mPlay);
+        IMP newPlay = imp_implementationWithBlock(^(id selfObj) {
+          SEL selItem = NSSelectorFromString(@"currentItem");
+          if ([selfObj respondsToSelector:selItem]) {
+            attach_video_output_to_item(((id (*)(id, SEL))objc_msgSend)(selfObj, selItem));
+          }
+          ((void (*)(id, SEL))origPlay)(selfObj, selPlay);
+        });
+        method_setImplementation(mPlay, newPlay);
+      }
+      SEL selReplace = NSSelectorFromString(@"replaceCurrentItemWithPlayerItem:");
+      Method mRep = class_getInstanceMethod(playerCls, selReplace);
+      if (mRep) {
+        IMP origRep = method_getImplementation(mRep);
+        IMP newRep = imp_implementationWithBlock(^(id selfObj, id item) {
+          attach_video_output_to_item(item);
+          ((void (*)(id, SEL, id))origRep)(selfObj, selReplace, item);
+        });
+        method_setImplementation(mRep, newRep);
+      }
+    }
+  });
+}
+
+static void composite_avplayer_layer(CALayer *layer, CALayer *rootLayer, CGContextRef ctx, CGColorSpaceRef cs) {
+  Class plCls = NSClassFromString(@"AVPlayerLayer");
+  Class voCls = NSClassFromString(@"AVPlayerItemVideoOutput");
+  if (!plCls || !voCls || ![layer isKindOfClass:plCls]) return;
+
+  SEL selPlayer = NSSelectorFromString(@"player");
+  SEL selItem = NSSelectorFromString(@"currentItem");
+  if (![layer respondsToSelector:selPlayer]) return;
+  id player = ((id (*)(id, SEL))objc_msgSend)(layer, selPlayer);
+  id item = (player && [player respondsToSelector:selItem])
+      ? ((id (*)(id, SEL))objc_msgSend)(player, selItem) : nil;
+
+  ApksimMetalSnapshot *snap = objc_getAssociatedObject(layer, kApksimVideoLastSnapKey);
+  if (!snap) {
+    snap = [[ApksimMetalSnapshot alloc] init];
+    objc_setAssociatedObject(layer, kApksimVideoLastSnapKey, snap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+
+  if (item) {
+    attach_video_output_to_item(item);
+    id vo = objc_getAssociatedObject(item, kApksimVideoOutputKey);
+    if (vo) {
+      SEL selCurTime = NSSelectorFromString(@"currentTime");
+      SEL selHasNew = NSSelectorFromString(@"hasNewPixelBufferForItemTime:");
+      SEL selCopyPB = NSSelectorFromString(@"copyPixelBufferForItemTime:itemTimeForDisplay:");
+      if ([item respondsToSelector:selCurTime] && [vo respondsToSelector:selCopyPB]) {
+        CMTime t = ((CMTime (*)(id, SEL))objc_msgSend)(item, selCurTime);
+        BOOL shouldCopy = ![vo respondsToSelector:selHasNew] ||
+            ((BOOL (*)(id, SEL, CMTime))objc_msgSend)(vo, selHasNew, t) ||
+            (snap->pixels == NULL);
+        if (shouldCopy) {
+          CVPixelBufferRef pb = ((CVPixelBufferRef (*)(id, SEL, CMTime, CMTime *))objc_msgSend)(
+              vo, selCopyPB, t, NULL);
+          if (pb) {
+            if (CVPixelBufferLockBaseAddress(pb, 1) == kCVReturnSuccess) {
+              size_t w = CVPixelBufferGetWidth(pb);
+              size_t h = CVPixelBufferGetHeight(pb);
+              size_t srcBpr = CVPixelBufferGetBytesPerRow(pb);
+              uint8_t *src = (uint8_t *)CVPixelBufferGetBaseAddress(pb);
+              if (src && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+                size_t dstBpr = w * 4u;
+                size_t needed = dstBpr * h;
+                os_unfair_lock_lock(&snap->lock);
+                if (!snap->pixels || snap->capacity < needed) {
+                  uint8_t *grown = (uint8_t *)realloc(snap->pixels, needed);
+                  if (grown) { snap->pixels = grown; snap->capacity = needed; }
+                }
+                if (snap->pixels && snap->capacity >= needed) {
+                  for (size_t row = 0; row < h; row++) {
+                    memcpy(snap->pixels + row * dstBpr, src + row * srcBpr, dstBpr);
+                  }
+                  snap->width = (int)w;
+                  snap->height = (int)h;
+                  snap->isBGRA = YES;
+                }
+                os_unfair_lock_unlock(&snap->lock);
+              }
+              CVPixelBufferUnlockBaseAddress(pb, 1);
+            }
+            CVPixelBufferRelease(pb);
+          }
+        }
+      }
+    }
+  }
+
+  os_unfair_lock_lock(&snap->lock);
+  if (snap->pixels && snap->width > 0 && snap->height > 0 && cs) {
+    size_t bpr = (size_t)snap->width * 4u;
+    size_t sz = bpr * (size_t)snap->height;
+    CGBitmapInfo bi = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
+    CGDataProviderRef prov = CGDataProviderCreateWithData(NULL, snap->pixels, sz, NULL);
+    if (prov) {
+      CGImageRef img = CGImageCreate((size_t)snap->width, (size_t)snap->height, 8, 32, bpr,
+                                     cs, bi, prov, NULL, false, kCGRenderingIntentDefault);
+      if (img) {
+        CGRect dst = [rootLayer convertRect:layer.bounds fromLayer:layer];
+        if (!CGRectIsEmpty(dst)) {
+          CGContextSaveGState(ctx);
+          CGContextTranslateCTM(ctx, dst.origin.x, dst.origin.y + dst.size.height);
+          CGContextScaleCTM(ctx, 1.0, -1.0);
+          CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dst.size.width, dst.size.height), img);
+          CGContextRestoreGState(ctx);
+        }
+        CGImageRelease(img);
+      }
+      CGDataProviderRelease(prov);
+    }
+  }
+  os_unfair_lock_unlock(&snap->lock);
+}
 static os_unfair_lock gMetalHookLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableSet<NSString *> *gHookedMetalClasses = nil;
 static IMP gOrigMetalSetFramebufferOnly = NULL;
@@ -273,6 +419,7 @@ static void install_metal_capture_hooks(void) {
 static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGContextRef ctx,
                                       CGColorSpaceRef cs, int depth) {
   if (!layer || layer.hidden || layer.opacity <= 0.001f || depth > 48) return;
+  composite_avplayer_layer(layer, rootLayer, ctx, cs);
   ApksimMetalSnapshot *snap = metal_snapshot_for_layer(layer, NO);
   if (snap) {
     os_unfair_lock_lock(&snap->lock);
@@ -518,10 +665,12 @@ static void ensure_display_link_on_main(BOOL shouldRun) {
 
 void apksim_shim_capture_install_hooks(void) {
   install_metal_capture_hooks();
+  hook_avplayer_capture_classes();
 }
 
 void apksim_shim_capture_init(ApksimServer *server, int maxFps) {
   install_metal_capture_hooks();
+  hook_avplayer_capture_classes();
   atomic_store(&gShutdown, 0);
   os_unfair_lock_lock(&gServerLock);
   gServer = server;

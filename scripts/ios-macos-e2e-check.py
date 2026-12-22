@@ -162,7 +162,23 @@ def build_native_ios_targets():
         common / "ios_protocol.c", common / "ios_encoder.m", common / "ios_archive.m",
     ])
 
-    run(["file", out_dir / "apksim-ios-coresim", out_dir / "apksim-ios-uikitmac", out_dir / "libapksim_ios_shim.dylib"])
+    sim_sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"]).stdout.strip()
+    run([
+        "clang", "-O2", "-fobjc-arc", "-dynamiclib", "-Wall", "-Wextra", "-Werror",
+        "-target", "arm64-apple-ios15.0-simulator",
+        "-isysroot", sim_sdk,
+        "-DAPKSIM_SIM_SHIM_ONLY=1",
+        "-install_name", "@rpath/libapksim_ios_sim_shim.dylib",
+        f"-I{common}",
+        "-framework", "Foundation", "-framework", "UIKit", "-framework", "CoreGraphics",
+        "-framework", "CoreFoundation", "-framework", "Security",
+        "-o", out_dir / "libapksim_ios_sim_shim.dylib",
+        coresim / "sim_shim.m", uikitmac / "shim_tree.m", uikitmac / "shim_net.m",
+    ])
+    run(["codesign", "--force", "--sign", "-", out_dir / "libapksim_ios_sim_shim.dylib"])
+
+    run(["file", out_dir / "apksim-ios-coresim", out_dir / "apksim-ios-uikitmac",
+         out_dir / "libapksim_ios_shim.dylib", out_dir / "libapksim_ios_sim_shim.dylib"])
 
     with tempfile.TemporaryDirectory(prefix="ios-proto-test-") as td:
         bin_path = Path(td) / "ios_protocol_test"

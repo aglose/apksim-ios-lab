@@ -57,9 +57,10 @@ internal development, ad-hoc, or CI archive built without FairPlay encryption). 
   and the bundle bottom-up with `/usr/bin/codesign`.
 - **In-process shim:** Launches the wrapped binary directly with `DYLD_INSERT_LIBRARIES` pointing to
   `libapksim_ios_shim.dylib` (gated by `APKSIM_IOS_SHIM=1`). The shim installs `NSURLSessionConfiguration`
-  proxy/CA swizzles, `CAMetalLayer`/`MTLCommandBuffer` GPU texture capture (for Metal, Skiko/Compose
-  Multiplatform, and `MKMapView`), per-slot Keychain interposition, and pure-runtime service hooks
-  (`CoreLocation`, `LocalAuthentication`, `CoreBluetooth`, `UserNotifications`/Push, `Camera`/`UIImagePickerController`,
+  proxy/CA swizzles, `CAMetalLayer`/`MTLCommandBuffer` and `AVPlayerLayer` GPU capture (for Metal,
+  Skiko/Compose Multiplatform, `MKMapView`, and H.264/HLS video playback), per-slot Keychain interposition,
+  and pure-runtime service hooks (`CoreLocation`, `LocalAuthentication`, `CoreBluetooth`,
+  `UserNotifications`/Push, `AVCaptureSession` + `UIImagePickerController` + `PHPickerViewController`,
   `CoreMotion`/`CMPedometer`, and `HealthKit`) before `main()`, defers binding the `--control` TCP channel
   until scene/app launch (so macOS RunningBoard does not defunct the socket), serves VideoToolbox H.264 / JPEG
   / settled PNG `stream`, synthesizes `UITouch`/`UIKeyInput` events, walks `UIWindow`/`UIView`/`UIAccessibility`

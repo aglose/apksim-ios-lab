@@ -720,8 +720,13 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     int tx = 0, ty = 0;
-    if (!sim_a11y_find_text(c->a11y, text, &tx, &ty)) {
+    int hit = sim_a11y_tap_text(c->a11y, text, &tx, &ty);
+    if (hit == 0) {
       snprintf(reply_buf, reply_cap, "not found: %s", text);
+      return 0;
+    }
+    if (hit == 2) {
+      snprintf(reply_buf, reply_cap, "tapped %d,%d", tx, ty);
       return 0;
     }
     char err[256] = {0};

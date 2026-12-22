@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <mach-o/dyld.h>
 #include <limits.h>
 #include <stdatomic.h>
 #include <stdarg.h>
@@ -40,6 +41,7 @@ struct ApksimSimPool {
   char runtime_name[128];
   char net_proxy[256];
   char ca_cert_path[PATH_MAX];
+  char shim_port_file[PATH_MAX];
   _Atomic int app_pid;
 
   void *cs_dl;
@@ -540,12 +542,12 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
                          size_t err_cap) {
   if (!pool || !bundle_id) return false;
 
-  // Build child environment passing SIMCTL_CHILD_* proxy vars if --ios-net-proxy is active.
+  // Build child environment passing SIMCTL_CHILD_* proxy vars and simulator helper dylib.
   char **env_list = NULL;
   size_t env_count = 0;
   char **orig_env = *_NSGetEnviron();
   while (orig_env && orig_env[env_count]) env_count++;
-  env_list = (char **)calloc(env_count + 8, sizeof(char *));
+  env_list = (char **)calloc(env_count + 16, sizeof(char *));
   if (!env_list) {
     pool_err(err_buf, err_cap, "out of memory");
     return false;
@@ -566,6 +568,37 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
     env_list[idx++] = strdup(tmp);
     snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_APKSIM_IOS_NET_PROXY=%s", pool->net_proxy);
     env_list[idx++] = strdup(tmp);
+  }
+  if (pool->ca_cert_path[0]) {
+    char tmp[PATH_MAX + 64];
+    snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_APKSIM_IOS_CA_CERT=%s", pool->ca_cert_path);
+    env_list[idx++] = strdup(tmp);
+  }
+
+  // Locate libapksim_ios_sim_shim.dylib beside apksim-ios-coresim for in-process UIKit/SwiftUI
+  // accessibility tree inspection and loopback --ios-net-proxy interception.
+  char exe_path[PATH_MAX] = {0};
+  uint32_t exe_sz = (uint32_t)sizeof(exe_path);
+  pool->shim_port_file[0] = '\0';
+  if (_NSGetExecutablePath(exe_path, &exe_sz) == 0) {
+    char *slash = strrchr(exe_path, '/');
+    if (slash) {
+      *slash = '\0';
+      char shim_path[PATH_MAX];
+      snprintf(shim_path, sizeof(shim_path), "%s/libapksim_ios_sim_shim.dylib", exe_path);
+      if (access(shim_path, R_OK) == 0) {
+        snprintf(pool->shim_port_file, sizeof(pool->shim_port_file), "%s/shim-%s.port",
+                 pool->pool_dir, pool->udid);
+        (void)unlink(pool->shim_port_file);
+        char env_dyld[PATH_MAX + 64];
+        snprintf(env_dyld, sizeof(env_dyld), "SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=%s", shim_path);
+        env_list[idx++] = strdup(env_dyld);
+        env_list[idx++] = strdup("SIMCTL_CHILD_APKSIM_SIM_SHIM=1");
+        char env_pf[PATH_MAX + 64];
+        snprintf(env_pf, sizeof(env_pf), "SIMCTL_CHILD_APKSIM_SIM_PORT_FILE=%s", pool->shim_port_file);
+        env_list[idx++] = strdup(env_pf);
+      }
+    }
   }
   env_list[idx] = NULL;
 
@@ -641,6 +674,15 @@ const char *sim_pool_runtime_name(const ApksimSimPool *pool) { return pool ? poo
 pid_t sim_pool_app_pid(const ApksimSimPool *pool) { return pool ? (pid_t)atomic_load(&pool->app_pid) : 0; }
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid) {
   if (pool) atomic_store(&pool->app_pid, (int)pid);
+}
+int sim_pool_shim_port(const ApksimSimPool *pool) {
+  if (!pool || !pool->shim_port_file[0]) return 0;
+  FILE *f = fopen(pool->shim_port_file, "r");
+  if (!f) return 0;
+  int port = 0;
+  if (fscanf(f, "%d", &port) != 1) port = 0;
+  fclose(f);
+  return (port > 0 && port <= 65535) ? port : 0;
 }
 void *sim_pool_sim_device(ApksimSimPool *pool) { return pool ? (void *)pool->sim_device_cf : NULL; }
 

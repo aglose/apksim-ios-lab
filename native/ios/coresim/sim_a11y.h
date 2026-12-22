@@ -29,6 +29,12 @@ char *sim_a11y_viewtree(ApksimSimA11y *a11y);
 // center in device pixels to (*out_x, *out_y). Returns true if found.
 bool sim_a11y_find_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *out_y);
 
+// Queries the in-process simulator shim (when loaded) or AXPTranslator to tap/find text.
+// Returns: 2 = already activated in-process (e.g. SwiftUI accessibilityActivate),
+//          1 = found coordinates (*out_x, *out_y) for HID tap,
+//          0 = not found.
+int sim_a11y_tap_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *out_y);
+
 void sim_a11y_destroy(ApksimSimA11y *a11y);
 
 #ifdef __cplusplus

@@ -82,10 +82,12 @@ interpolation).
     (target `0x32`) on Xcode 26 with a fallback to the 24-byte `mach_msg_header_t` + `0xa0`-byte
     `ApksimIndigoPayload` + 2-payload parent/child `ApksimIndigoTouchMessage` layout (guarded by
     `_Static_assert`).
-  - `nodes`, `viewtree`, and `tap-text` query simulator accessibility via `AXPTranslator` (`dlopen`),
-    registering both `bridgeDelegate` and `bridgeTokenDelegate` and walking
-    `macPlatformElementFromTranslation:` via standard `NSAccessibility` selectors (with an
-    `AXPTranslatorRequest` attribute fallback).
+  - `nodes`, `viewtree`, and `tap-text` use the lightweight injected simulator helper dylib
+    (`work/runtime/libapksim_ios_sim_shim.dylib`, built from `sim_shim.m` + `shim_tree.m` + `shim_net.m` for
+    `arm64-apple-ios15.0-simulator` and loaded via `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`) for full live UIKit,
+    SwiftUI (`accessibilityElements` + `accessibilityActivate`), and Compose accessibility trees plus 100%
+    `--ios-net-proxy` interception (including `127.0.0.1` loopback URLs), falling back automatically to
+    `AXPTranslator` (`dlopen`) when injection is unavailable.
   - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
     `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for
     `--ios-ca-cert`, `get_app_container` for `export-data`/`import-data`, `spawn log stream` for `logcat`).
@@ -131,7 +133,9 @@ bundles on Apple Silicon Macs:
     all timed/immediate `MTLCommandBuffer` (`presentDrawable:`, `presentDrawable:atTime:`,
     `presentDrawable:afterMinimumDuration:`) / `CAMetalDrawable` (`present`, `presentAtTime:`,
     `presentAfterMinimumDuration:`) selectors to snapshot and composite GPU textures from Metal-backed views
-    (`MTKView`, Compose Multiplatform/Skiko, `MKMapView`), uses fast FNV-1a pixel hashing for change detection,
+    (`MTKView`, Compose Multiplatform/Skiko, `MKMapView`), plus `AVPlayer` (`play`/`replaceCurrentItemWithPlayerItem:`)
+    and `AVPlayerLayer` (`AVPlayerItemVideoOutput` → `CVPixelBuffer`) compositing for live H.264/HLS video
+    playback, uses fast FNV-1a pixel hashing for change detection,
     and feeds `ios_protocol` / `ios_encoder`. Headless / `--window hidden` keeps the `NSWindow` ordered-back at
     `alpha=0` with `ignoresMouseEvents=YES` (instead of `orderOut:`) so `CADisplayLink` continues driving
     Compose and Metal redraws.
@@ -163,7 +167,10 @@ bundles on Apple Silicon Macs:
       `registerForRemoteNotifications` delivers a deterministic 32-byte APNs token; `push JSON|key=val|TITLE BODY`
       delivers to both `UIApplicationDelegate` and `UNUserNotificationCenterDelegate` (`UNNotification`).
     - **Camera & Photo Picker:** `camera pattern|image PATH|off|status`, `pick FILE|cancel`, and
-      `AVCaptureDevice` authorization intercept `UIImagePickerController` without blocking on macOS modals.
+      `AVCaptureDevice` authorization intercept `UIImagePickerController` and `PHPickerViewController`
+      (`NSItemProvider` + `PHPickerResult`) without blocking on macOS modals, and drive live 15 fps synthetic
+      `CVPixelBuffer`/`CMSampleBuffer` frames into `AVCaptureSession` (`AVCaptureVideoDataOutput`) and
+      `AVCaptureVideoPreviewLayer`.
     - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|mag|steps|shake`
       delivers live sensor samples and `UIEventSubtypeMotionShake`.
     - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
@@ -199,37 +206,36 @@ routes `network ...` commands to it.
 
 ## What was checked (Linux + Apple Silicon macOS 26.1)
 - **Checked on Apple Silicon macOS 26.1 / Xcode 26.1 (iOS 26.1 runtime, SIP enabled):**
-  - All three native targets (`apksim-ios-coresim`, `apksim-ios-uikitmac`, `libapksim_ios_shim.dylib` with
-    `-target arm64-apple-ios15.0-macabi`) compiled cleanly with `-Wall -Wextra -Werror`.
+  - All four native targets (`apksim-ios-coresim`, `apksim-ios-uikitmac`, `libapksim_ios_shim.dylib` with
+    `-target arm64-apple-ios15.0-macabi`, and `libapksim_ios_sim_shim.dylib` with
+    `-target arm64-apple-ios15.0-simulator`) compiled cleanly with `-Wall -Wextra -Werror`.
   - `native/ios/common/ios_protocol_test.c` passed natively on macOS arm64.
   - `python3 scripts/ios-macos-e2e-check.py --strict-uikitmac` and `python3 scripts/ios-realworld-e2e-check.py`
     (SwiftUI + embedded dynamic `SmokeKit.framework` + `URLSession` + `--ios-net-proxy` + `export-data` JSON)
     both passed back-to-back on real compiled apps:
     - **`coresim` (diet, iPhone 17 / iOS 26.1):** **direct zero-copy `IOSurface` capture attached** (no
       `simctl io screenshot` fallback); 43/43 non-essential background daemons booted out (`com.apple.geod`
-      preserved so `MKMapView` vector tiles render live); cold first boot + install 32.2–61.3 s; **warm pooled
-      launch 1.22–3.20 s**; `tap` via `IndigoHIDMessageForMouseNSEvent` (`0x32`), `appearance dark`,
-      `biometrics`, `location`, `clipboard`, `export-data` + `import-data`, JPEG stream **5.1–8.0 ms** (89 KB),
-      VideoToolbox H.264 keyframe (64 ms, 4.5 KB Annex B); `RealWorldSwiftUI.app.zip` + `SmokeKit.framework`
-      and a 10-service MapKit/CoreLocation/Audio/WebSocket app verified.
+      preserved so `MKMapView` vector tiles render live); **in-process `libapksim_ios_sim_shim.dylib` loaded
+      under SIP**, enabling full live SwiftUI/UIKit `viewtree`/`nodes`/`tap-text Increment` and 100%
+      `--ios-net-proxy` interception (`proxy hits: +1` even on loopback `127.0.0.1`); cold first boot +
+      install 32.2–61.3 s; **warm pooled launch 1.22–3.20 s**; `tap` via `IndigoHIDMessageForMouseNSEvent`
+      (`0x32`), `appearance dark`, `biometrics`, `location`, `clipboard`, `export-data` + `import-data`, JPEG
+      stream **5.1–8.0 ms** (89 KB), VideoToolbox H.264 keyframe (64 ms, 4.5 KB Annex B).
     - **`uikitmac` (single-process `.ipa`, SIP enabled):** `DeviceSmoke.ipa` cold launch **0.63–2.47 s**
       (11–24 MB `footprintMb`), `RealWorldSwiftUI.ipa` (SwiftUI + dynamic `SmokeKit.framework`) cold launch
       **0.75–1.61 s** (**28–30 MB `footprintMb`**); `display: 786x1704 @2x` settled on very first query;
       100% of `URLSession` traffic routed through `--ios-net-proxy` (`proxy hits: +1`); JPEG stream 2.3–2.9 ms
       (31 KB); VideoToolbox H.264 keyframe 24.3–25.4 ms (2.1 KB Annex B); live UIKit + SwiftUI + Compose
-      Multiplatform/Skiko/Metal capture, touch, and text input; verified across multi-service test apps
-      (MapKit, CoreLocation, CoreBluetooth, LocalAuthentication, UserNotifications, Push/APNs, Camera & Photo
-      Picker, CoreMotion/Pedometer, HealthKit, AVAudioSession, WebSocket, Deep Links, Keychain persistence
-      across `export-data`/`import-data`, and live `apksim serve` Chrome streaming at 30 fps H.264).
+      Multiplatform/Skiko/Metal + `AVPlayerLayer` + `WKWebView` + `JavaScriptCore` capture, touch, and text
+      input; verified across multi-service test apps (MapKit, CoreLocation, CoreBluetooth,
+      LocalAuthentication, UserNotifications, Push/APNs, `UIImagePickerController` + `PHPickerViewController`,
+      live `AVCaptureSession` `CMSampleBuffer` streaming + preview, CoreMotion/Pedometer, HealthKit,
+      AVAudioSession, WebSocket, Deep Links, Keychain persistence across `export-data`/`import-data`, and live
+      `apksim serve` Chrome streaming at 30 fps H.264).
   - Remaining macOS 26.1 / Xcode 26.1 caveats:
-    - **CoreSimulator headless accessibility child elements:** XPC to `CoreSimulatorBridge` succeeds (`rc=0`)
-      and returns the `AXApplication` root via `translationApplicationObjectForPid:`, but `CoreSimulatorBridge`
-      logs `Unknown client: CoreSimulatorBridge` and returns empty `AXChildren` headlessly without
-      `Simulator.app`'s accessibility host (whereas `uikitmac` walks the live UIKit + SwiftUI hierarchy directly
-      in-process).
-    - **CoreSimulator `--ios-net-proxy`:** iOS Simulator's CFNetwork/`URLSession` ignores `SIMCTL_CHILD_http_proxy`
-      env vars (unlike `uikitmac`, which swizzles `NSURLSessionConfiguration` in-process and routes 100% of
-      requests through `--ios-net-proxy`).
+    - **CoreSimulator `UNUserNotificationCenter` prompt & BLE:** Apple's `simctl privacy` does not pre-grant
+      `UserNotifications` (first-run alert still requires a `tap`) and Apple's Simulator has no Bluetooth radio
+      (`CBCentralManager` reports `.unsupported`; simulated BLE is available on `uikitmac`).
     - **Live Chrome `apksim serve` (Linux) → `apksim beam` (macOS):** verified end-to-end on Linux with mock
       runner + headless Chrome; physical MacBook Chrome Beam smoke check still optional.
 - **Checked on Linux (x86_64 devbox, OpenJDK 25):**

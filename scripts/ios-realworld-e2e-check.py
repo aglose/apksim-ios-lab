@@ -406,11 +406,10 @@ def exercise_backend(label: str, archive: Path, backend: str, tmp: Path,
 
         vt = ctl_send(port, "viewtree")
         print(f"  viewtree: {vt[:220]}", flush=True)
-        if backend == "uikitmac":
-            assert "SmokeKit-Dynamic-1.0" in vt or "Increment" in vt, f"expected SwiftUI/SmokeKit text in viewtree: {vt}"
-            tap_r = ctl_send(port, "tap-text Increment")
-            print(f"  tap-text Increment: {tap_r}", flush=True)
-            assert tap_r.startswith("tapped "), tap_r
+        assert "SmokeKit-Dynamic-1.0" in vt or "Increment" in vt, f"expected SwiftUI/SmokeKit text in viewtree ({backend}): {vt}"
+        tap_r = ctl_send(port, "tap-text Increment")
+        print(f"  tap-text Increment: {tap_r}", flush=True)
+        assert tap_r.startswith("tapped "), tap_r
 
         # Export container and verify SmokeKit saved realworld_state.json
         exp_zip = tmp / f"{backend}_data.zip"

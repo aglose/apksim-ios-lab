@@ -91,6 +91,22 @@ if [[ "$(uname -s)" == Darwin ]]; then
       "$ROOT/native/ios/common/ios_encoder.m" \
       "$ROOT/native/ios/common/ios_archive.m"
   fi
+  SIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null || true)"
+  if [[ -n "$SIM_SDK" ]]; then
+    clang -O2 -fobjc-arc -dynamiclib -Wall -Wextra -Werror \
+      -target arm64-apple-ios15.0-simulator \
+      -isysroot "$SIM_SDK" \
+      -DAPKSIM_SIM_SHIM_ONLY=1 \
+      -install_name @rpath/libapksim_ios_sim_shim.dylib \
+      -I"$ROOT/native/ios/common" \
+      -framework Foundation -framework UIKit -framework CoreGraphics \
+      -framework CoreFoundation -framework Security \
+      -o "$ROOT/work/runtime/libapksim_ios_sim_shim.dylib.new" \
+      "$ROOT/native/ios/coresim/sim_shim.m" \
+      "$ROOT/native/ios/uikitmac/shim_tree.m" \
+      "$ROOT/native/ios/uikitmac/shim_net.m"
+    codesign --force --sign - "$ROOT/work/runtime/libapksim_ios_sim_shim.dylib.new" >/dev/null 2>&1 || true
+  fi
 fi
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"
 mv -f "$ROOT/work/runtime/apksim-shell.new" "$ROOT/work/runtime/apksim-shell"
@@ -99,6 +115,9 @@ if [[ "$(uname -s)" == Darwin ]]; then
   mv -f "$ROOT/work/runtime/apksim-ios-uikitmac.new" "$ROOT/work/runtime/apksim-ios-uikitmac"
   if [[ -f "$ROOT/work/runtime/libapksim_ios_shim.dylib.new" ]]; then
     mv -f "$ROOT/work/runtime/libapksim_ios_shim.dylib.new" "$ROOT/work/runtime/libapksim_ios_shim.dylib"
+  fi
+  if [[ -f "$ROOT/work/runtime/libapksim_ios_sim_shim.dylib.new" ]]; then
+    mv -f "$ROOT/work/runtime/libapksim_ios_sim_shim.dylib.new" "$ROOT/work/runtime/libapksim_ios_sim_shim.dylib"
   fi
 fi
 # Rename into place, so running instances keep the libraries they mapped.

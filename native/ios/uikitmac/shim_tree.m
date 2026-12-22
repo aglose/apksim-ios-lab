@@ -752,10 +752,14 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
   if (!found) {
     return [NSString stringWithFormat:@"not found: %@", trimmed];
   }
+#ifdef APKSIM_SIM_SHIM_ONLY
+  return [NSString stringWithFormat:@"%@ %d,%d", activated ? @"activated" : @"hidtap", cx, cy];
+#else
   if (!activated) {
     (void)apksim_shim_input_tap(cx, cy);
   }
   return [NSString stringWithFormat:@"tapped %d,%d", cx, cy];
+#endif
 }
 
 static void find_swiftui_a11y_at_point(id el, UIView *hostView, UIWindow *win, CGFloat scale,

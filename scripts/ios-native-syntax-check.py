@@ -1695,11 +1695,14 @@ extern const CFStringRef kCVImageBufferColorPrimaries_ITU_R_709_2;
 extern const CFStringRef kCVImageBufferTransferFunction_ITU_R_709_2;
 extern const CFStringRef kCVImageBufferYCbCrMatrix_ITU_R_709_2;
 
+CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t height, OSType pixelFormatType, CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef *pixelBufferOut);
 CVReturn CVPixelBufferPoolCreatePixelBuffer(CFAllocatorRef allocator, CVPixelBufferPoolRef pixelBufferPool, CVPixelBufferRef *pixelBufferOut);
 CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags lockFlags);
 CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags unlockFlags);
 void *CVPixelBufferGetBaseAddress(CVPixelBufferRef pixelBuffer);
 size_t CVPixelBufferGetBytesPerRow(CVPixelBufferRef pixelBuffer);
+size_t CVPixelBufferGetWidth(CVPixelBufferRef pixelBuffer);
+size_t CVPixelBufferGetHeight(CVPixelBufferRef pixelBuffer);
 void CVPixelBufferRelease(CVPixelBufferRef texture);
 #endif
 """,
@@ -1728,6 +1731,12 @@ typedef struct {
 extern const CMTime kCMTimeInvalid;
 CMTime CMTimeMake(int64_t value, int32_t timescale);
 
+typedef struct {
+    CMTime duration;
+    CMTime presentationTimeStamp;
+    CMTime decodeTimeStamp;
+} CMSampleTimingInfo;
+
 typedef FourCharCode CMVideoCodecType;
 enum { kCMVideoCodecType_H264 = 0x61766331u };
 
@@ -1742,6 +1751,8 @@ Boolean CMSampleBufferDataIsReady(CMSampleBufferRef sbuf);
 CFArrayRef CMSampleBufferGetSampleAttachmentsArray(CMSampleBufferRef sbuf, Boolean createIfNecessary);
 CMFormatDescriptionRef CMSampleBufferGetFormatDescription(CMSampleBufferRef sbuf);
 CMBlockBufferRef CMSampleBufferGetDataBuffer(CMSampleBufferRef sbuf);
+OSStatus CMVideoFormatDescriptionCreateForImageBuffer(CFAllocatorRef allocator, CVImageBufferRef imageBuffer, CMVideoFormatDescriptionRef *formatDescriptionOut);
+OSStatus CMSampleBufferCreateReadyWithImageBuffer(CFAllocatorRef allocator, CVImageBufferRef imageBuffer, CMVideoFormatDescriptionRef formatDescription, const CMSampleTimingInfo *sampleTiming, CMSampleBufferRef *sampleBufferOut);
 OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionRef videoDesc, size_t parameterSetIndex, const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut, int *NALUnitHeaderLengthOut);
 OSStatus CMBlockBufferGetDataPointer(CMBlockBufferRef theBuffer, size_t offset, size_t *lengthAtOffsetOut, size_t *totalLengthOut, char **dataPointerOut);
 OSStatus CMBlockBufferCopyDataBytes(CMBlockBufferRef theSourceBuffer, size_t offsetToData, size_t dataLength, void *destination);
@@ -1884,6 +1895,8 @@ static inline CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum
 @property float speed;
 @property float opacity;
 @property (getter=isHidden) BOOL hidden;
+@property (nullable, strong) id contents;
+@property (copy) NSString *contentsGravity;
 @property (nullable, copy) NSArray<CALayer *> *sublayers;
 - (nullable instancetype)presentationLayer;
 - (void)renderInContext:(CGContextRef)ctx;
@@ -2468,7 +2481,7 @@ def parse_build_native_ios_targets() -> list[dict]:
             "frameworks": frameworks,
             "sources": sources,
             "target": target_m.group(1) if target_m else "arm64-apple-macos15.0",
-            "is_catalyst": "macabi" in s,
+            "is_catalyst": ("macabi" in s or "simulator" in s),
         })
     return targets
 

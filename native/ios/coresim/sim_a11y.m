@@ -8,11 +8,16 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 
+#include <arpa/inet.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <math.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #define APKSIM_A11Y_MAX_DEPTH 48
 #define APKSIM_A11Y_MAX_NODES 2000
@@ -574,7 +579,89 @@ static NSString *flat_tree_val(NSString *s) {
   return m;
 }
 
+static char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd) {
+  if (!pool || !cmd || !cmd[0]) return NULL;
+  int port = sim_pool_shim_port(pool);
+  if (port <= 0) return NULL;
+
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return NULL;
+  struct timeval tv;
+  tv.tv_sec = 2;
+  tv.tv_usec = 0;
+  (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = htons((uint16_t)port);
+  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    close(fd);
+    return NULL;
+  }
+
+  size_t len = strlen(cmd);
+  char *wire = (char *)malloc(len + 2);
+  if (!wire) {
+    close(fd);
+    return NULL;
+  }
+  memcpy(wire, cmd, len);
+  wire[len] = '\n';
+  wire[len + 1] = '\0';
+  size_t off = 0;
+  while (off < len + 1) {
+    ssize_t n = write(fd, wire + off, len + 1 - off);
+    if (n > 0) off += (size_t)n;
+    else if (n < 0 && errno == EINTR) continue;
+    else break;
+  }
+  free(wire);
+
+  size_t cap = 8192, used = 0;
+  char *buf = (char *)malloc(cap);
+  if (!buf) {
+    close(fd);
+    return NULL;
+  }
+  for (;;) {
+    if (used + 4096 > cap) {
+      if (cap >= 4 * 1024 * 1024) break;
+      cap *= 2;
+      char *grown = (char *)realloc(buf, cap);
+      if (!grown) break;
+      buf = grown;
+    }
+    ssize_t n = read(fd, buf + used, cap - 1 - used);
+    if (n > 0) {
+      used += (size_t)n;
+    } else if (n < 0 && errno == EINTR) {
+      continue;
+    } else {
+      break;
+    }
+  }
+  close(fd);
+  buf[used] = '\0';
+  if (used == 0) {
+    free(buf);
+    return NULL;
+  }
+  return buf;
+}
+
 char *sim_a11y_nodes(ApksimSimA11y *a11y, bool tree_mode, bool include_all, bool include_ids) {
+  if (a11y && a11y->pool) {
+    char q[128];
+    snprintf(q, sizeof(q), "nodes%s%s%s",
+             tree_mode ? " tree" : "",
+             include_all ? " all" : "",
+             include_ids ? " ids" : "");
+    char *shim_out = sim_a11y_query_shim(a11y->pool, q);
+    if (shim_out) return shim_out;
+  }
   (void)include_all;
   @autoreleasepool {
     NSArray<ApksimA11yNodeObj *> *nodes = collect_nodes(a11y);
@@ -632,6 +719,10 @@ char *sim_a11y_nodes(ApksimSimA11y *a11y, bool tree_mode, bool include_all, bool
 }
 
 char *sim_a11y_viewtree(ApksimSimA11y *a11y) {
+  if (a11y && a11y->pool) {
+    char *shim_out = sim_a11y_query_shim(a11y->pool, "viewtree");
+    if (shim_out) return shim_out;
+  }
   @autoreleasepool {
     if (!a11y || !a11y->available) {
       return strdup("(accessibility bridge unavailable)\n");
@@ -690,6 +781,36 @@ bool sim_a11y_find_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *
     }
     return false;
   }
+}
+
+int sim_a11y_tap_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *out_y) {
+  if (!a11y || !text || !text[0] || !out_x || !out_y) return 0;
+  if (a11y->pool) {
+    size_t len = strlen(text);
+    char *cmd = (char *)malloc(len + 16);
+    if (cmd) {
+      snprintf(cmd, len + 16, "tap-text %s", text);
+      char *resp = sim_a11y_query_shim(a11y->pool, cmd);
+      free(cmd);
+      if (resp) {
+        int x = 0, y = 0;
+        if (sscanf(resp, "activated %d,%d", &x, &y) == 2) {
+          *out_x = x;
+          *out_y = y;
+          free(resp);
+          return 2;
+        }
+        if (sscanf(resp, "hidtap %d,%d", &x, &y) == 2 || sscanf(resp, "tapped %d,%d", &x, &y) == 2) {
+          *out_x = x;
+          *out_y = y;
+          free(resp);
+          return 1;
+        }
+        free(resp);
+      }
+    }
+  }
+  return sim_a11y_find_text(a11y, text, out_x, out_y) ? 1 : 0;
 }
 
 void sim_a11y_destroy(ApksimSimA11y *a11y) {

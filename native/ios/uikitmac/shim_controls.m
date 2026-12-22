@@ -11,6 +11,8 @@
 #include "../common/ios_archive.h"
 #include "../common/ios_protocol.h"
 
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
 #import <Security/Security.h>
 #import <UIKit/UIKit.h>
@@ -51,6 +53,7 @@ static NSString *gCameraMode = @"pattern";
 static NSString *gCameraImagePath = nil;
 static NSString *gPickedImagePath = nil;
 static id gPendingPicker = nil;
+static BOOL gPendingPickerIsPH = NO;
 static double gAccelX = 0.0, gAccelY = -1.0, gAccelZ = 0.0;
 static double gGyroX = 0.0, gGyroY = 0.0, gGyroZ = 0.0;
 static double gMagX = 0.0, gMagY = 0.0, gMagZ = 0.0;
@@ -85,6 +88,13 @@ static const void *kApksimAccelHandlerKey = &kApksimAccelHandlerKey;
 static const void *kApksimGyroQueueKey = &kApksimGyroQueueKey;
 static const void *kApksimGyroHandlerKey = &kApksimGyroHandlerKey;
 static const void *kApksimPedometerHandlerKey = &kApksimPedometerHandlerKey;
+static const void *kApksimAvOutDelegateKey = &kApksimAvOutDelegateKey;
+static const void *kApksimAvOutQueueKey = &kApksimAvOutQueueKey;
+static const void *kApksimAvSessOutputsKey = &kApksimAvSessOutputsKey;
+static const void *kApksimAvSessPreviewsKey = &kApksimAvSessPreviewsKey;
+static const void *kApksimAvSessRunningKey = &kApksimAvSessRunningKey;
+static const void *kApksimAvSessTimerKey = &kApksimAvSessTimerKey;
+static BOOL gAvCaptureHooksInstalled = NO;
 
 @protocol ApksimCLLocationInit <NSObject>
 - (instancetype)initWithLatitude:(double)latitude longitude:(double)longitude;
@@ -593,41 +603,76 @@ static NSString *svc_deliver_push(NSString *payload) {
   return delivered > 0 ? @"ok" : @"ok (no push delegate registered)";
 }
 
-// Camera & Photo Picker (UIImagePickerController, UIViewController -presentViewController:, AVCaptureDevice)
+// Camera & Photo Picker (UIImagePickerController, PHPickerViewController, AVCaptureSession)
+@protocol ApksimItemProviderInit <NSObject>
+- (instancetype)initWithObject:(id)object;
+@end
+
+@protocol ApksimPHPickerResInit <NSObject>
+- (instancetype)_initWithItemProvider:(id)provider itemIdentifier:(nullable NSString *)identifier;
+@end
+
 typedef void (*ApksimPresentVCIMP)(id, SEL, id, BOOL, dispatch_block_t);
 static ApksimPresentVCIMP gOrigPresentVC = NULL;
+
+static void svc_fill_camera_bgra(uint8_t *buf, size_t bpr, int width, int height, uint64_t frameIdx) {
+  static const uint8_t bars[6][3] = {
+    {235, 64, 52}, {245, 197, 66}, {76, 187, 23},
+    {46, 168, 224}, {140, 82, 255}, {240, 240, 240},
+  };
+  int bandX = (int)((frameIdx * 8u) % (uint64_t)width);
+  for (int y = 0; y < height; y++) {
+    uint8_t *row = buf + (size_t)y * bpr;
+    for (int x = 0; x < width; x++) {
+      int bi = (x * 6) / width;
+      if (bi > 5) bi = 5;
+      size_t off = (size_t)x * 4u;
+      if (x >= bandX && x < bandX + 16 && y >= height / 2 - 12 && y < height / 2 + 12) {
+        row[off + 0] = 255; row[off + 1] = 255; row[off + 2] = 255; row[off + 3] = 255;
+      } else {
+        row[off + 0] = bars[bi][2];  // B
+        row[off + 1] = bars[bi][1];  // G
+        row[off + 2] = bars[bi][0];  // R
+        row[off + 3] = 255;          // A
+      }
+    }
+  }
+}
+
+static CGImageRef svc_make_camera_cgimage(int width, int height, uint64_t frameIdx, NSString *mode, NSString *imgPath) {
+  if ([mode isEqualToString:@"image"] && imgPath.length > 0) {
+    Class uiImgCls = NSClassFromString(@"UIImage");
+    SEL selFromFile = NSSelectorFromString(@"imageWithContentsOfFile:");
+    SEL selCG = NSSelectorFromString(@"CGImage");
+    if (uiImgCls && [uiImgCls respondsToSelector:selFromFile]) {
+      id uiImg = ((id (*)(id, SEL, id))objc_msgSend)(uiImgCls, selFromFile, imgPath);
+      if (uiImg && [uiImg respondsToSelector:selCG]) {
+        CGImageRef cg = ((CGImageRef (*)(id, SEL))objc_msgSend)(uiImg, selCG);
+        if (cg) return (CGImageRef)CFRetain(cg);
+      }
+    }
+  }
+  size_t bpr = (size_t)width * 4u;
+  uint8_t *buf = calloc((size_t)height, bpr);
+  if (!buf) return NULL;
+  svc_fill_camera_bgra(buf, bpr, width, height, frameIdx);
+  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+  CGContextRef ctx = CGBitmapContextCreate(buf, (size_t)width, (size_t)height, 8, bpr, cs,
+                                           kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGImageRef cgImg = ctx ? CGBitmapContextCreateImage(ctx) : NULL;
+  if (ctx) CGContextRelease(ctx);
+  if (cs) CGColorSpaceRelease(cs);
+  free(buf);
+  return cgImg;
+}
 
 static id svc_make_pattern_uiimage(int width, int height) {
   Class uiImgCls = NSClassFromString(@"UIImage");
   SEL selFromCG = NSSelectorFromString(@"imageWithCGImage:");
   if (!uiImgCls || ![uiImgCls respondsToSelector:selFromCG]) return nil;
-  size_t bpr = (size_t)width * 4u;
-  uint8_t *buf = calloc((size_t)height, bpr);
-  if (!buf) return nil;
-  static const uint8_t bars[6][3] = {
-    {235, 64, 52}, {245, 197, 66}, {76, 187, 23},
-    {46, 168, 224}, {140, 82, 255}, {240, 240, 240},
-  };
-  for (int y = 0; y < height; y++) {
-    for (int x = 0; x < width; x++) {
-      int bi = (x * 6) / width;
-      if (bi > 5) bi = 5;
-      size_t off = (size_t)y * bpr + (size_t)x * 4u;
-      buf[off + 0] = bars[bi][2];  // B
-      buf[off + 1] = bars[bi][1];  // G
-      buf[off + 2] = bars[bi][0];  // R
-      buf[off + 3] = 255;          // A
-    }
-  }
-  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-  CGContextRef ctx = CGBitmapContextCreate(buf, (size_t)width, (size_t)height, 8, bpr, cs,
-                                           kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-  CGImageRef cgImg = ctx ? CGBitmapContextCreateImage(ctx) : NULL;
+  CGImageRef cgImg = svc_make_camera_cgimage(width, height, 0, @"pattern", nil);
   id uiImg = cgImg ? ((id (*)(id, SEL, CGImageRef))objc_msgSend)(uiImgCls, selFromCG, cgImg) : nil;
   if (cgImg) CGImageRelease(cgImg);
-  if (ctx) CGContextRelease(ctx);
-  if (cs) CGColorSpaceRelease(cs);
-  free(buf);
   return uiImg;
 }
 
@@ -664,6 +709,34 @@ static void svc_resolve_picker_async(id picker, id image, BOOL cancelled) {
   });
 }
 
+static void svc_resolve_ph_picker_async(id picker, id image, BOOL cancelled) {
+  if (!picker) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![picker respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(picker, selDelegate);
+    if (!del) return;
+    SEL selFinish = NSSelectorFromString(@"picker:didFinishPicking:");
+    if (![del respondsToSelector:selFinish]) return;
+    if (cancelled || !image) {
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selFinish, picker, @[]);
+      return;
+    }
+    Class provCls = NSClassFromString(@"NSItemProvider");
+    Class resCls = NSClassFromString(@"PHPickerResult");
+    id res = nil;
+    if (provCls && resCls &&
+        [provCls instancesRespondToSelector:@selector(initWithObject:)] &&
+        [resCls instancesRespondToSelector:@selector(_initWithItemProvider:itemIdentifier:)]) {
+      id prov = [(id<ApksimItemProviderInit>)[provCls alloc] initWithObject:image];
+      if (prov) {
+        res = [(id<ApksimPHPickerResInit>)[resCls alloc] _initWithItemProvider:prov itemIdentifier:@"apksim-pick"];
+      }
+    }
+    ((void (*)(id, SEL, id, id))objc_msgSend)(del, selFinish, picker, res ? @[res] : @[]);
+  });
+}
+
 static BOOL apksim_picker_isSourceAvailable(id self, SEL _cmd, NSInteger sourceType) {
   (void)self;
   (void)_cmd;
@@ -678,6 +751,23 @@ static BOOL apksim_picker_isSourceAvailable(id self, SEL _cmd, NSInteger sourceT
 
 static void apksim_vc_presentVC(id self, SEL _cmd, id vcToPresent, BOOL animated, dispatch_block_t completion) {
   Class pickerCls = NSClassFromString(@"UIImagePickerController");
+  Class phPickerCls = NSClassFromString(@"PHPickerViewController");
+  if (phPickerCls && [vcToPresent isKindOfClass:phPickerCls]) {
+    os_unfair_lock_lock(&gCtrlLock);
+    NSString *queuedPick = gPickedImagePath;
+    gPickedImagePath = nil;
+    if (!queuedPick) {
+      gPendingPicker = vcToPresent;
+      gPendingPickerIsPH = YES;
+    }
+    os_unfair_lock_unlock(&gCtrlLock);
+    if (completion) completion();
+    if (queuedPick.length > 0) {
+      id img = svc_load_uiimage(queuedPick);
+      svc_resolve_ph_picker_async(vcToPresent, img, img == nil);
+    }
+    return;
+  }
   if (pickerCls && [vcToPresent isKindOfClass:pickerCls]) {
     NSInteger srcType = 0;
     SEL selSrc = NSSelectorFromString(@"sourceType");
@@ -692,6 +782,7 @@ static void apksim_vc_presentVC(id self, SEL _cmd, id vcToPresent, BOOL animated
     NSString *camPath = gCameraImagePath;
     if (!queuedPick && srcType != 1) {
       gPendingPicker = vcToPresent;
+      gPendingPickerIsPH = NO;
     }
     os_unfair_lock_unlock(&gCtrlLock);
 
@@ -713,6 +804,279 @@ static void apksim_vc_presentVC(id self, SEL _cmd, id vcToPresent, BOOL animated
     return;
   }
   if (gOrigPresentVC) gOrigPresentVC(self, _cmd, vcToPresent, animated, completion);
+}
+
+// Live AVCaptureSession / AVCaptureDevice / AVCaptureVideoDataOutput / AVCaptureVideoPreviewLayer hooks
+@interface ApksimWeakBox : NSObject
+@property (nonatomic, weak, nullable) id value;
+@end
+@implementation ApksimWeakBox
+@end
+
+typedef id (*ApksimAvDefDevIMP)(id, SEL, id);
+typedef id (*ApksimAvDefDevTypeIMP)(id, SEL, id, id, NSInteger);
+typedef id (*ApksimAvDevInputClsIMP)(id, SEL, id, NSError * __autoreleasing *);
+typedef void *(*ApksimAvDevInputInitIMP)(void *, SEL, id, NSError * __autoreleasing *);
+typedef void *(*ApksimAvPrevInitIMP)(void *, SEL, id);
+typedef void (*ApksimAvSetSessIMP)(id, SEL, id);
+
+static ApksimAvDefDevIMP gOrigAvDefDev = NULL;
+static ApksimAvDefDevTypeIMP gOrigAvDefDevType = NULL;
+static ApksimAvDevInputClsIMP gOrigAvDevInputCls = NULL;
+static ApksimAvDevInputInitIMP gOrigAvDevInputInit = NULL;
+static ApksimAvPrevInitIMP gOrigAvPrevInit = NULL;
+static ApksimAvSetSessIMP gOrigAvPrevSetSess = NULL;
+
+static id svc_fake_capture_device(void) {
+  static id fakeDev = nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class cls = NSClassFromString(@"AVCaptureDevice");
+    if (cls) fakeDev = [[cls alloc] init];
+  });
+  return fakeDev;
+}
+
+static id apksim_av_defaultDev(id self, SEL _cmd, id mediaType) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL off = [gCameraMode isEqualToString:@"off"];
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (off && [mediaType isKindOfClass:[NSString class]] && [(NSString *)mediaType isEqualToString:@"vide"]) {
+    return nil;
+  }
+  id dev = gOrigAvDefDev ? gOrigAvDefDev(self, _cmd, mediaType) : nil;
+  if (!dev && [mediaType isKindOfClass:[NSString class]] && [(NSString *)mediaType isEqualToString:@"vide"]) {
+    dev = svc_fake_capture_device();
+  }
+  return dev;
+}
+
+static id apksim_av_defaultDevType(id self, SEL _cmd, id devType, id mediaType, NSInteger pos) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL off = [gCameraMode isEqualToString:@"off"];
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (off && [mediaType isKindOfClass:[NSString class]] && [(NSString *)mediaType isEqualToString:@"vide"]) {
+    return nil;
+  }
+  id dev = gOrigAvDefDevType ? gOrigAvDefDevType(self, _cmd, devType, mediaType, pos) : nil;
+  if (!dev && [mediaType isKindOfClass:[NSString class]] && [(NSString *)mediaType isEqualToString:@"vide"]) {
+    dev = svc_fake_capture_device();
+  }
+  return dev;
+}
+
+static id apksim_av_devInputCls(id self, SEL _cmd, id device, NSError * __autoreleasing *error) {
+  id fake = svc_fake_capture_device();
+  if (device && device != fake && gOrigAvDevInputCls) {
+    NSError *tmp = nil;
+    id inp = gOrigAvDevInputCls(self, _cmd, device, &tmp);
+    if (inp) {
+      if (error) *error = nil;
+      return inp;
+    }
+  }
+  if (error) *error = nil;
+  Class cls = NSClassFromString(@"AVCaptureDeviceInput");
+  return cls ? [[cls alloc] init] : nil;
+}
+
+static void *apksim_av_devInputInit(void *rawSelf, SEL _cmd, id device, NSError * __autoreleasing *error) {
+  id fake = svc_fake_capture_device();
+  if (device && device != fake && gOrigAvDevInputInit) {
+    NSError *tmp = nil;
+    void *res = gOrigAvDevInputInit(rawSelf, _cmd, device, &tmp);
+    if (res) {
+      if (error) *error = nil;
+      return res;
+    }
+    Class cls = NSClassFromString(@"AVCaptureDeviceInput");
+    if (error) *error = nil;
+    return cls ? (void *)CFBridgingRetain([[cls alloc] init]) : NULL;
+  }
+  if (error) *error = nil;
+  return rawSelf;
+}
+
+static void svc_av_register_preview(id session, id previewLayer) {
+  if (!session || !previewLayer) return;
+  os_unfair_lock_lock(&gSvcLock);
+  NSHashTable *tbl = objc_getAssociatedObject(session, kApksimAvSessPreviewsKey);
+  if (!tbl) {
+    tbl = [NSHashTable weakObjectsHashTable];
+    objc_setAssociatedObject(session, kApksimAvSessPreviewsKey, tbl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  [tbl addObject:previewLayer];
+  os_unfair_lock_unlock(&gSvcLock);
+}
+
+static void *apksim_av_prevInit(void *rawSelf, SEL _cmd, id session) {
+  void *rawRet = gOrigAvPrevInit ? gOrigAvPrevInit(rawSelf, _cmd, session) : rawSelf;
+  if (rawRet && session) {
+    svc_av_register_preview(session, (__bridge id)rawRet);
+  }
+  return rawRet;
+}
+
+static void apksim_av_prevSetSess(id self, SEL _cmd, id session) {
+  if (gOrigAvPrevSetSess) gOrigAvPrevSetSess(self, _cmd, session);
+  if (session) svc_av_register_preview(session, self);
+}
+
+static void apksim_av_setSampleDelegate(id self, SEL _cmd, id delegate, dispatch_queue_t queue) {
+  (void)_cmd;
+  ApksimWeakBox *box = [[ApksimWeakBox alloc] init];
+  box.value = delegate;
+  objc_setAssociatedObject(self, kApksimAvOutDelegateKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimAvOutQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL apksim_av_canAdd(id self, SEL _cmd, id obj) {
+  (void)self;
+  (void)_cmd;
+  return obj != nil;
+}
+
+static void apksim_av_addInput(id self, SEL _cmd, id input) {
+  (void)self;
+  (void)_cmd;
+  (void)input;
+}
+
+static void apksim_av_addOutput(id self, SEL _cmd, id output) {
+  (void)_cmd;
+  if (!output) return;
+  os_unfair_lock_lock(&gSvcLock);
+  NSMutableArray *outs = objc_getAssociatedObject(self, kApksimAvSessOutputsKey);
+  if (!outs) {
+    outs = [NSMutableArray array];
+    objc_setAssociatedObject(self, kApksimAvSessOutputsKey, outs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  if (![outs containsObject:output]) [outs addObject:output];
+  os_unfair_lock_unlock(&gSvcLock);
+}
+
+static BOOL apksim_av_isRunning(id self, SEL _cmd) {
+  (void)_cmd;
+  NSNumber *num = objc_getAssociatedObject(self, kApksimAvSessRunningKey);
+  return num.boolValue;
+}
+
+static void svc_av_emit_frame(id session, uint64_t frameIdx) {
+  os_unfair_lock_lock(&gCtrlLock);
+  NSString *mode = [gCameraMode copy] ?: @"pattern";
+  NSString *imgPath = [gCameraImagePath copy];
+  os_unfair_lock_unlock(&gCtrlLock);
+  if ([mode isEqualToString:@"off"]) return;
+
+  const int w = 320, h = 240;
+  CGImageRef cgImg = svc_make_camera_cgimage(w, h, frameIdx, mode, imgPath);
+  if (!cgImg) return;
+
+  // 1. Update any attached AVCaptureVideoPreviewLayer.
+  os_unfair_lock_lock(&gSvcLock);
+  NSHashTable *prevTbl = objc_getAssociatedObject(session, kApksimAvSessPreviewsKey);
+  NSArray *previews = prevTbl ? [prevTbl allObjects] : @[];
+  NSMutableArray *outsRaw = objc_getAssociatedObject(session, kApksimAvSessOutputsKey);
+  NSArray *outs = outsRaw ? [outsRaw copy] : @[];
+  os_unfair_lock_unlock(&gSvcLock);
+
+  if (previews.count > 0) {
+    CGImageRef retained = (CGImageRef)CFRetain(cgImg);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      for (CALayer *layer in previews) {
+        layer.contentsGravity = @"resizeAspectFill";
+        layer.contents = (__bridge id)retained;
+      }
+      CGImageRelease(retained);
+    });
+  }
+
+  // 2. Deliver real CVPixelBuffer -> CMSampleBuffer to AVCaptureVideoDataOutput delegates.
+  if (outs.count > 0) {
+    CVPixelBufferRef pb = NULL;
+    CVReturn cr = CVPixelBufferCreate(kCFAllocatorDefault, (size_t)w, (size_t)h,
+                                      kCVPixelFormatType_32BGRA, NULL, &pb);
+    if (cr == kCVReturnSuccess && pb) {
+      if (CVPixelBufferLockBaseAddress(pb, 0) == kCVReturnSuccess) {
+        void *base = CVPixelBufferGetBaseAddress(pb);
+        size_t bpr = CVPixelBufferGetBytesPerRow(pb);
+        if (base && bpr >= (size_t)w * 4u) {
+          CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+          CGContextRef ctx = CGBitmapContextCreate(base, (size_t)w, (size_t)h, 8, bpr, cs,
+                                                   kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+          if (ctx) {
+            CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), cgImg);
+            CGContextRelease(ctx);
+          }
+          if (cs) CGColorSpaceRelease(cs);
+        }
+        CVPixelBufferUnlockBaseAddress(pb, 0);
+      }
+
+      CMVideoFormatDescriptionRef fmt = NULL;
+      if (CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pb, &fmt) == noErr && fmt) {
+        CMSampleTimingInfo timing;
+        timing.duration = CMTimeMake(1, 15);
+        timing.presentationTimeStamp = CMTimeMake((int64_t)frameIdx, 15);
+        timing.decodeTimeStamp = kCMTimeInvalid;
+        CMSampleBufferRef sbuf = NULL;
+        if (CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, pb, fmt, &timing, &sbuf) == noErr && sbuf) {
+          SEL selOut = NSSelectorFromString(@"captureOutput:didOutputSampleBuffer:fromConnection:");
+          for (id outObj in outs) {
+            ApksimWeakBox *box = objc_getAssociatedObject(outObj, kApksimAvOutDelegateKey);
+            id del = box.value;
+            dispatch_queue_t q = objc_getAssociatedObject(outObj, kApksimAvOutQueueKey);
+            if (del && [del respondsToSelector:selOut]) {
+              CFRetain(sbuf);
+              dispatch_queue_t targetQ = q ?: dispatch_get_main_queue();
+              dispatch_async(targetQ, ^{
+                ((void (*)(id, SEL, id, CMSampleBufferRef, id))objc_msgSend)(del, selOut, outObj, sbuf, nil);
+                CFRelease(sbuf);
+              });
+            }
+          }
+          CFRelease(sbuf);
+        }
+        CFRelease(fmt);
+      }
+      CVPixelBufferRelease(pb);
+    }
+  }
+  CGImageRelease(cgImg);
+}
+
+static void apksim_av_startRunning(id self, SEL _cmd) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimAvSessRunningKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  dispatch_source_t old = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
+  if (old) return;
+
+  dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+  if (!timer) return;
+  __weak id weakSess = self;
+  __block uint64_t frameIdx = 0;
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, (uint64_t)(66 * NSEC_PER_MSEC), (uint64_t)(10 * NSEC_PER_MSEC));
+  dispatch_source_set_event_handler(timer, ^{
+    id strongSess = weakSess;
+    if (!strongSess) {
+      dispatch_source_cancel(timer);
+      return;
+    }
+    svc_av_emit_frame(strongSess, frameIdx++);
+  });
+  objc_setAssociatedObject(self, kApksimAvSessTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  dispatch_resume(timer);
+}
+
+static void apksim_av_stopRunning(id self, SEL _cmd) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimAvSessRunningKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  dispatch_source_t timer = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
+  if (timer) {
+    dispatch_source_cancel(timer);
+    objc_setAssociatedObject(self, kApksimAvSessTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+  }
 }
 
 static NSInteger apksim_av_authStatus(id self, SEL _cmd, id mediaType) {
@@ -1234,6 +1598,70 @@ void apksim_shim_controls_install_service_hooks(void) {
       }
       if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"requestAccessForMediaType:completionHandler:")))) {
         (void)method_setImplementation(m, (IMP)apksim_av_requestAccess);
+      }
+    }
+  }
+
+  if (!gAvCaptureHooksInstalled) {
+    Class avDevCls = NSClassFromString(@"AVCaptureDevice");
+    Class avSessCls = NSClassFromString(@"AVCaptureSession");
+    if (avDevCls || avSessCls) {
+      gAvCaptureHooksInstalled = YES;
+      Method m;
+      if (avDevCls) {
+        if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"defaultDeviceWithMediaType:")))) {
+          gOrigAvDefDev = (ApksimAvDefDevIMP)method_setImplementation(m, (IMP)apksim_av_defaultDev);
+        }
+        if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"defaultDeviceWithDeviceType:mediaType:position:")))) {
+          gOrigAvDefDevType = (ApksimAvDefDevTypeIMP)method_setImplementation(m, (IMP)apksim_av_defaultDevType);
+        }
+      }
+      Class avInCls = NSClassFromString(@"AVCaptureDeviceInput");
+      if (avInCls) {
+        if ((m = class_getClassMethod(avInCls, NSSelectorFromString(@"deviceInputWithDevice:error:")))) {
+          gOrigAvDevInputCls = (ApksimAvDevInputClsIMP)method_setImplementation(m, (IMP)apksim_av_devInputCls);
+        }
+        if ((m = class_getInstanceMethod(avInCls, NSSelectorFromString(@"initWithDevice:error:")))) {
+          gOrigAvDevInputInit = (ApksimAvDevInputInitIMP)method_setImplementation(m, (IMP)apksim_av_devInputInit);
+        }
+      }
+      Class avOutCls = NSClassFromString(@"AVCaptureVideoDataOutput");
+      if (avOutCls) {
+        if ((m = class_getInstanceMethod(avOutCls, NSSelectorFromString(@"setSampleBufferDelegate:queue:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_setSampleDelegate);
+        }
+      }
+      Class avPrevCls = NSClassFromString(@"AVCaptureVideoPreviewLayer");
+      if (avPrevCls) {
+        if ((m = class_getInstanceMethod(avPrevCls, NSSelectorFromString(@"initWithSession:")))) {
+          gOrigAvPrevInit = (ApksimAvPrevInitIMP)method_setImplementation(m, (IMP)apksim_av_prevInit);
+        }
+        if ((m = class_getInstanceMethod(avPrevCls, NSSelectorFromString(@"setSession:")))) {
+          gOrigAvPrevSetSess = (ApksimAvSetSessIMP)method_setImplementation(m, (IMP)apksim_av_prevSetSess);
+        }
+      }
+      if (avSessCls) {
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"canAddInput:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_canAdd);
+        }
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"addInput:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_addInput);
+        }
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"canAddOutput:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_canAdd);
+        }
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"addOutput:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_addOutput);
+        }
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"isRunning")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_isRunning);
+        }
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"startRunning")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_startRunning);
+        }
+        if ((m = class_getInstanceMethod(avSessCls, NSSelectorFromString(@"stopRunning")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_stopRunning);
+        }
       }
     }
   }
@@ -2897,9 +3325,14 @@ int apksim_shim_controls_handle(void *ctx,
         os_unfair_lock_lock(&gCtrlLock);
         gPickedImagePath = nil;
         id pending = gPendingPicker;
+        BOOL isPH = gPendingPickerIsPH;
         gPendingPicker = nil;
+        gPendingPickerIsPH = NO;
         os_unfair_lock_unlock(&gCtrlLock);
-        if (pending) svc_resolve_picker_async(pending, nil, YES);
+        if (pending) {
+          if (isPH) svc_resolve_ph_picker_async(pending, nil, YES);
+          else svc_resolve_picker_async(pending, nil, YES);
+        }
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
       }
@@ -2911,12 +3344,15 @@ int apksim_shim_controls_handle(void *ctx,
       }
       os_unfair_lock_lock(&gCtrlLock);
       id pending = gPendingPicker;
+      BOOL isPH = gPendingPickerIsPH;
       gPendingPicker = nil;
+      gPendingPickerIsPH = NO;
       if (!pending) gPickedImagePath = [path copy];
       os_unfair_lock_unlock(&gCtrlLock);
       if (pending) {
         id img = svc_load_uiimage(path);
-        svc_resolve_picker_async(pending, img, img == nil);
+        if (isPH) svc_resolve_ph_picker_async(pending, img, img == nil);
+        else svc_resolve_picker_async(pending, img, img == nil);
       }
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;

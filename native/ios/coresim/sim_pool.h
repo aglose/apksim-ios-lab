@@ -71,6 +71,7 @@ const char *sim_pool_device_name(const ApksimSimPool *pool);
 const char *sim_pool_runtime_name(const ApksimSimPool *pool);
 pid_t sim_pool_app_pid(const ApksimSimPool *pool);
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid);
+int sim_pool_shim_port(const ApksimSimPool *pool);
 
 // Returns a dynamically loaded CoreSimulator `SimDevice` (as opaque void*, owned by pool),
 // or NULL if CoreSimulator.framework could not be loaded on this host.
