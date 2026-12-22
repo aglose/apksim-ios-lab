@@ -32,14 +32,15 @@ SERVER_INFO = {"name": "apksim", "title": "apksim", "version": "1"}
 LAUNCH_OPTIONS = {"--activity", "--build", "--setting", "--feature", "--timezone", "--clock", "--anim-scale", "--serial",
                   "--bluetooth", "--status-bar", "--nav-bar", "--max-fps", "--video", "--audio", "--biometrics", "--camera",
                   "--network-profile", "--wifi", "--cellular", "--wifi-signal", "--device", "--sdcard-file", "--data-file", "--appearance", "--locale", "--font-scale",
-                  "--permissions", "--ui-inspect"}
+                  "--permissions", "--ui-inspect", "--ios-backend", "--ios-profile", "--ios-device"}
 LAUNCH_FLAGS = {"--soft-keyboard", "--no-relaunch-on-exit"}
 # Device controls: setting -> allowed first words/values. Values are checked against SAFE (no spaces, no paths).
 DEVICE = {"appearance": r"dark|light|toggle", "locale": r"[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*",
           "fontscale": r"[0-9.]+|\+|-", "rotate": r"left|right|portrait|landscape",
           "network": r"online|offline|3g|lossy|wifi (on|off|toggle|signal -[0-9]{1,3}|signal level [0-4])|cellular (on|off|toggle)", "permission": r"(allow|deny|reset)|(grant|revoke) [A-Za-z0-9_.]+",
           "timezone": r"[A-Za-z0-9_/+:-]+", "animscale": r"[0-9.]+|toggle", "bluetooth": r"on|off|toggle",
-          "device": r"phone|foldable|tablet|desktop|tv|watch|watch-small|watch-large|pixel-10-pro-fold|galaxy-s25|galaxy-s25-plus|galaxy-s25-ultra|galaxy-a56|galaxy-z-fold7|galaxy-z-flip7|galaxy-z-trifold|[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?", "lock": r"", "unlock": r"",
+          "biometrics": r"enroll|unenroll|match|nomatch|cancel",
+          "device": r"phone|foldable|tablet|desktop|tv|watch|watch-small|watch-large|pixel-10-pro-fold|galaxy-s25|galaxy-s25-plus|galaxy-s25-ultra|galaxy-a56|galaxy-z-fold7|galaxy-z-flip7|galaxy-z-trifold|iphone|iphone-16|iphone-16-pro|iphone-se|ipad|ipad-air|ipad-pro|[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?", "lock": r"", "unlock": r"",
           "home": r"", "resume": r"", "recreate": r"", "process-death": r""}
 KEYS = re.compile(r"^[A-Za-z0-9_]{1,24}$")
 ANSWER_LINES = 30  # most changed nodes an action's answer lists before pointing at `nodes`
@@ -523,8 +524,17 @@ class Server:
         return (bg if r.startswith("settled") else " (not settled: animating)" + bg)
 
     def activity(self, i):
-        a = i.cmd("activity").rsplit(".", 1)[-1]
-        return a
+        a = i.cmd("activity")
+        if a.startswith("unknown command:"):
+            return i.apk
+        return a.rsplit(".", 1)[-1]
+
+    def _read_size(self, i):
+        m = re.search(r"mBounds=Rect\(0, 0 - (\d+), (\d+)\)", i.cmd("config"))
+        if not m:
+            m = re.search(r"(\d+)x(\d+)", i.cmd("display"))
+        if m:
+            i.size = (int(m.group(1)), int(m.group(2)))
 
     def finish_action(self, i, head, before_act, a):
         """The action has already run. Never retry it if its wait or read fails."""
@@ -581,8 +591,9 @@ class Server:
     # --- tools
     def t_launch(self, a):
         apk = os.path.realpath(os.path.expanduser(a.get("apk", "")))
-        if not any(apk == d or apk.startswith(d + os.sep) for d in self.apps) or not os.path.isfile(apk):
-            raise Fail("apk must be a file under the allowed folders: " + ", ".join(self.apps))
+        is_app_bundle = apk.rstrip(os.sep).lower().endswith(".app") and os.path.isfile(os.path.join(apk, "Info.plist"))
+        if not any(apk == d or apk.startswith(d + os.sep) for d in self.apps) or not (os.path.isfile(apk) or is_app_bundle):
+            raise Fail("apk must be a file (or .app bundle) under the allowed folders: " + ", ".join(self.apps))
         if sum(1 for v in self.inst.values() if v.alive()) >= self.max:
             raise Fail("at most %d instances: quit one" % self.max)
         opts = a.get("options", [])
@@ -606,6 +617,10 @@ class Server:
                 v = opts[k + 1]
                 if o == "--camera" and v not in ("off", "fake"):
                     raise Fail("--camera: off or fake")
+                if o == "--ios-backend" and v not in ("auto", "coresim", "uikitmac"):
+                    raise Fail("--ios-backend: auto, coresim, or uikitmac")
+                if o == "--ios-profile" and v not in ("diet", "full"):
+                    raise Fail("--ios-profile: diet or full")
                 if any(ord(c) < 32 for c in v) or (o == "--sdcard-file" and not re.match(r"^/sdcard/[^=]*=(text:|[A-Za-z0-9+/=]+$)", v)) or (
                         o == "--data-file" and not re.match(r"^(files|cache|shared_prefs|databases)/[^=]+=(text:|[A-Za-z0-9+/=]+$)", v)):
                     raise Fail("bad value for " + o)
@@ -620,16 +635,14 @@ class Server:
         self.n += 1
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                              env=env, start_new_session=True)
-        i = Instance("a%d" % self.n, p, os.path.basename(apk))
+        i = Instance("a%d" % self.n, p, os.path.basename(apk.rstrip(os.sep)))
         self.inst[i.id] = i
         try:
             if a.get("window") and self.window:
                 i.cursor = "on"
             i.connect()
             r = i.cmd("settle 20000 300")
-            m = re.search(r"mBounds=Rect\(0, 0 - (\d+), (\d+)\)", i.cmd("config"))
-            if m:
-                i.size = (int(m.group(1)), int(m.group(2)))
+            self._read_size(i)
             added, _, _ = i.tree.update(self.nodes(i))
             shown = [line(n) for n in i.tree.nodes if label(n) or n["click"]]
             act = self.activity(i)
@@ -801,9 +814,7 @@ class Server:
     def t_swipe(self, a):
         i = self.get(a)
         before = self.prepare(i)
-        m = re.search(r"mBounds=Rect\(0, 0 - (\d+), (\d+)\)", i.cmd("config"))
-        if m:
-            i.size = (int(m.group(1)), int(m.group(2)))
+        self._read_size(i)
         w, h = i.size
         d = a.get("direction")
         if d:
@@ -1242,7 +1253,7 @@ def main():
             err(rid, -32603, "internal error")
 
 
-INSTRUCTIONS = ("Drives Android apps on this Mac. launch an APK, then tap/type/key/swipe: each action answers with the "
+INSTRUCTIONS = ("Drives Android (.apk) and iOS (.ipa/.app/.app.zip on macOS) apps. launch an app, then tap/type/key/swipe: each action answers with the "
                 "nodes that changed (+ added, - removed, ~ changed; e3 refs stay the same while a node is on screen), so "
                 "call nodes or screenshot only when you need the whole screen. record save keeps a .apkrec for replay. "
                 "Use until to wait for a selector, read for matching nodes, and steps for a sequence of inputs. "

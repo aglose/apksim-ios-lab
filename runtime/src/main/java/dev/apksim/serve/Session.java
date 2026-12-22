@@ -53,12 +53,15 @@ final class Session {
   private static final long IN_FLIGHT_BYTES = 1 << 20;
   static final List<String> DEVICES = List.of("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "auto", "watch-small", "watch-large", "pixel-10-pro-fold",
       "galaxy-s25", "galaxy-s25-plus", "galaxy-s25-ultra", "galaxy-a56", "galaxy-z-fold7", "galaxy-z-flip7", "galaxy-z-trifold");
+  static final List<String> IOS_DEVICES = List.of("iphone", "iphone-se", "iphone-pro", "iphone-pro-max", "ipad", "ipad-mini", "ipad-pro");
 
   final String id;
   final Catalog.App app;
   final Map<String, String> options;
   final long started = System.currentTimeMillis();
   private final Serve serve;
+  private volatile Catalog.AppMeta appMeta;
+  private volatile dev.apksim.net.StandaloneProxy iosProxy;
   /**
    * The controlling tab's socket. Replaced only by a rejoin after a reload (issue 529, {@link #rejoin}): every use reads
    * the field at that moment, so a message goes to whichever tab controls the session then.
@@ -219,6 +222,7 @@ final class Session {
 
   Session(Serve serve, String id, Catalog.App app, Map<String, String> options, WebSocket ws) {
     this.serve = serve;
+    this.appMeta = serve.catalog.meta(app);
     this.fileKey = serve.beam ? HexFormat.of().formatHex(secureBytes()) : null;
     this.id = id;
     this.app = app;
@@ -324,9 +328,17 @@ final class Session {
   private static final Map<String, String> SAVED_OVER_OWN = Map.of("--appearance", "appearance", "--locale", "locale",
       "--font-scale", "fontscale", "--permissions", "permissions");
 
+  Catalog.AppMeta appMeta() {
+    return appMeta != null ? appMeta : Catalog.AppMeta.ANDROID;
+  }
+
+  boolean isIos() {
+    return appMeta().isIos();
+  }
+
   /** Whether a tab may ask for this device: a built-in one, a size serve was given a name for, or the app's own default. */
   static boolean deviceAllowed(Serve serve, Catalog.App app, String name) {
-    return DEVICES.contains(name) || serve.deviceSizes.containsKey(name) || name.equals(appDevice(app))
+    return DEVICES.contains(name) || IOS_DEVICES.contains(name) || serve.deviceSizes.containsKey(name) || name.equals(appDevice(app))
         || Serve.skins().stream().anyMatch(k -> k.device.equals(name))  // a skin's device (issue 246)
         // On a visitor's own Mac, any device a skin may name: a page's server skin starts there on its device.
         || serve.beam && Catalog.skinDevice(name);
@@ -459,24 +471,27 @@ final class Session {
     // First of all: a download or a cache warm-up would only fail later, on the same missing launcher.
     // Waits for an added app's download; a closed tab or the idle limit stops the wait (not the shared download).
     Path apk = serve.catalog.file(app, what -> ws.sendText("p " + what), () -> ended);
-    if (ended) return;  // the tab left while the APK downloaded
+    if (ended) return;  // the tab left while the app downloaded
     launchApk = apk;
-    // An APK whose cache is being warmed in the background: wait for it (a launch beside it would translate twice).
-    serve.warmer.await(app, apk, what -> ws.sendText("p " + what), () -> ended);
-    if (ended) return;
-    if (!serve.beam) {
-      if (takeover != null) prepareReplay(apk);
-      else prepareKept(apk);
-      // The tab may have left while the APK was read or its kept data unpacked: stop() erased what it saw then, which
-      // was not this slot (named just now). It goes here, then its hold (another session may take the key meanwhile:
-      // it reads the kept pack, not this copy).
-      if (ended) {
-        String seed = seedSlot;
-        if (seed != null && seed.startsWith("ks")) {
-          SlotPack.dropSeed(serve.state, seed, null, this::logLine);
-          serve.releaseSeed(seed);
+    appMeta = serve.catalog.metaOfPath(apk, app.name());
+    if (!isIos()) {
+      // An APK whose cache is being warmed in the background: wait for it (a launch beside it would translate twice).
+      serve.warmer.await(app, apk, what -> ws.sendText("p " + what), () -> ended);
+      if (ended) return;
+      if (!serve.beam) {
+        if (takeover != null) prepareReplay(apk);
+        else prepareKept(apk);
+        // The tab may have left while the APK was read or its kept data unpacked: stop() erased what it saw then, which
+        // was not this slot (named just now). It goes here, then its hold (another session may take the key meanwhile:
+        // it reads the kept pack, not this copy).
+        if (ended) {
+          String seed = seedSlot;
+          if (seed != null && seed.startsWith("ks")) {
+            SlotPack.dropSeed(serve.state, seed, null, this::logLine);
+            serve.releaseSeed(seed);
+          }
+          return;
         }
-        return;
       }
     }
     Files.createDirectories(serve.logs);
@@ -554,8 +569,84 @@ final class Session {
     }
   }
 
-  /** The instance's command line: the launcher, what the session and its app ask for, the APK. */
+  private List<String> iosCommand(Path appFile) throws Exception {
+    String runner = System.getProperty("apksim.iosRunner");
+    if (runner == null || runner.isBlank()) runner = System.getenv("APKSIM_IOS_RUNNER");
+    boolean customRunner = runner != null && !runner.isBlank();
+    List<String> cmd = new ArrayList<>();
+    cmd.add(customRunner ? runner : serve.launcher.toString());
+    cmd.addAll(serve.beam ? List.of("--window", "hidden") : List.of("--headless"));
+    if (seedSlot != null) cmd.addAll(List.of("--data-slots", seedSlot, "--control", "auto"));
+    else cmd.addAll(List.of("--fresh", "--data-slots", serve.home, "--control", "auto"));
+    // The apksim launcher reads APKSIM_STATE from the environment (and rejects --state);
+    // only an external custom runner script expects --state directly on argv.
+    if (customRunner) cmd.addAll(List.of("--state", serve.state.toString()));
+
+    List<String> own = app.launch();
+    String backend = lastOption(own, "--ios-backend", "auto");
+    String profile = lastOption(own, "--ios-profile", "diet");
+    String iosDevice = lastOption(own, "--ios-device", null);
+    cmd.addAll(List.of("--ios-backend", backend));
+    cmd.addAll(List.of("--ios-profile", profile));
+    if (iosDevice != null) cmd.addAll(List.of("--ios-device", iosDevice));
+    else cmd.addAll(List.of("--device", deviceSpec(device)));
+
+    String appearance = options.get("appearance");
+    if ("dark".equals(appearance) || "light".equals(appearance)) cmd.addAll(List.of("--appearance", appearance));
+    String locale = options.get("locale");
+    if (locale != null && locale.matches("[a-z]{2,3}(-[A-Z]{2})?")) cmd.addAll(List.of("--locale", locale));
+    String perms = options.getOrDefault("permissions", "ask");
+    if (perms.equals("grant") || perms.equals("deny")) cmd.addAll(List.of("--permissions", perms));
+
+    String netProfile = serve.noNetwork ? "offline" : lastOption(own, "--network-profile", null);
+    boolean wantProxy = inspecting() || serve.allowRec || serve.noNetwork || netProfile != null;
+    if (wantProxy) {
+      closeIosProxy();
+      dev.apksim.net.StandaloneProxy proxy = dev.apksim.net.StandaloneProxy.start(
+          serve.iosCaDir(),
+          new dev.apksim.net.StandaloneProxy.Options(0, netProfile == null ? "online" : netProfile,
+              null, null, inspecting(), false, inspecting() ? this::onIosProxyEvent : null));
+      this.iosProxy = proxy;
+      cmd.addAll(List.of("--ios-net-proxy", proxy.hostPort()));
+      cmd.addAll(List.of("--ios-ca-cert", proxy.caCertPath().toString()));
+    }
+    if (serve.noNetwork) cmd.add("--no-network");
+    for (int i = 0; i < own.size(); i++) {
+      String o = own.get(i);
+      if (o.equals("--timezone") || o.equals("--biometrics") || o.equals("--max-fps")) {
+        if (i + 1 < own.size()) {
+          cmd.add(o);
+          cmd.add(own.get(++i));
+        }
+      }
+    }
+    cmd.add(appFile.toString());
+    ws.sendText("d {\"skin\":null,\"device\":" + Http.q(device) + ",\"platform\":\"ios\"}");
+    return cmd;
+  }
+
+  private static String lastOption(List<String> list, String flag, String fallback) {
+    int i = list.lastIndexOf(flag);
+    return i >= 0 && i + 1 < list.size() ? list.get(i + 1) : fallback;
+  }
+
+  private void onIosProxyEvent(String jsonLine) {
+    if (ended || jsonLine == null) return;
+    if (jsonLine.length() < 40_000) {
+      ws.sendText("n e " + jsonLine);
+      for (Outbox w : inspectors) w.send("n e " + jsonLine);
+    }
+  }
+
+  private void closeIosProxy() {
+    dev.apksim.net.StandaloneProxy p = iosProxy;
+    iosProxy = null;
+    if (p != null) p.close();
+  }
+
+  /** The instance's command line: the launcher, what the session and its app ask for, the APK or iOS bundle. */
   private List<String> instanceCommand(Path apk) throws Exception {
+    if (isIos()) return iosCommand(apk);
     List<String> cmd;
     if (deviceSerial() != null) {
       // Issue 626: a real device's screen and input, through a bridge that serves the instance's own protocol.
@@ -668,103 +759,157 @@ final class Session {
     if (serve.beam) Files.createDirectories(serve.state.resolve("tmp"));  // a fresh state folder has none yet
     pb.directory(serve.beam ? serve.state.resolve("tmp").toFile() : serve.logs.toFile());
     serve.instanceEnvironment(pb);
+    if (isIos()) pb.environment().put("APKSIM_STATE", serve.state.toString());
     if (deviceSerial() != null) pb.environment().put("APKSIM_BRIDGE_TOKEN", bridgeToken);
     // An app that restarts its own process exits, and this session starts it again (restart(); issue 658).
     pb.environment().remove("APKSIM_RESTART");
     if (deviceSerial() == null) pb.environment().put("APKSIM_RELAUNCH", "session");
     if (restart != null) pb.environment().put("APKSIM_RESTART", restart);
     CompletableFuture<Integer> port = this.port = new CompletableFuture<>();
-    // Under the lifecycle lock: a stop() that came first (idle while a configured URL downloaded) must not leave a
-    // process it never saw.
-    Process started;
-    // exitLock first, as exited() takes them: this process's exit is its own to explain.
-    synchronized (exitLock) {
-      synchronized (this) {
-        if (ended) throw new IOException("the session ended before the app started");
-        exitHandled = false;
-        restartAsked = false;
-        slotSeen = false;
-        started = process = pb.start();
-      }
-    }
-    logReader = Thread.ofVirtual().name("serve-log-" + id).start(() -> readLog(started, port));
-    started.onExit().thenRun(() -> {
-      if (!ended) Thread.ofVirtual().start(() -> exited(started));
-    });
-    int p = port.get(serve.launchTimeoutSeconds, TimeUnit.SECONDS);
-    control = connect(p);
-    // The instance's identity for what serve or the agent does to its process and files (ending it, a beamed one's
-    // caches): the process the kernel says listens on its control port, which Main opens before any app code runs.
-    // Never what it prints: the app's own output could name another process.
-    instancePid = listenerPid(p);
-    if (instancePid <= 0 && !System.getProperty("os.name", "").startsWith("Mac")) {
-      // Neither lsof nor /proc answered: without a standby the launcher execs the JVM, so the process started here is
-      // the instance itself (with one it is the client, which stands in for it until it exits).
-      Process launched;
-      synchronized (this) {
-        launched = process;
-      }
-      if (launched != null) instancePid = launched.pid();
-    }
-    Thread.ofVirtual().name("serve-replies-" + id).start(this::readReplies);
-    // First what the link asked for (its deep link, its orientation), then what the tab sent meanwhile, in order: a
-    // rotation or deep link chosen during startup comes after the link's and stays.
-    List<Map.Entry<String, Consumer<String>>> todo = new ArrayList<>();
-    todo.add(Map.entry("stats", this::onStats));
-    if ("1".equals(options.get("logcat")) && logcatAllowed()) todo.add(Map.entry("logcat on", r -> {}));
-    String open = first ? options.get("open") : null;  // the link's deep link, once: a restarted app starts at its launcher
-    if (open != null && check("open " + open) != null) todo.add(Map.entry("open " + open, r -> ws.sendText("r open: " + r)));
-    String orientation = options.get("orientation");
-    if ("landscape".equals(orientation) || "portrait".equals(orientation)) todo.add(Map.entry("rotate " + orientation, r -> {}));
-    synchronized (replies) {
-      controlOut = new PrintWriter(new java.io.OutputStreamWriter(control.getOutputStream(), StandardCharsets.UTF_8), true);
-      // A hidden tab's one frame a second, asked for before the app was up: not while anyone watches (viewersChanged
-      // sends it when the last viewer leaves).
-      if (viewers != null && viewers.count() > 0) early.removeIf(e -> e.getKey().startsWith("maxfps ") && lowFps(e.getKey()));
-      // Inspector rules the tab sent meanwhile go before everything (issue 445): the instance answers them on the
-      // connection's own thread, but reads one line at a time, and `stats` waits for Host's loop, which runs only after
-      // the app's first activity has started. Taken here, with controlOut set, so none can arrive behind `stats`.
-      List<Map.Entry<String, Consumer<String>>> rules = new ArrayList<>();
-      for (Iterator<Map.Entry<String, Consumer<String>>> it = early.iterator(); it.hasNext(); ) {
-        Map.Entry<String, Consumer<String>> e = it.next();
-        if (e.getKey().startsWith("network rule ") || e.getKey().startsWith("network detail ")) {
-          rules.add(e);
-          it.remove();
+    Path iosSeedZip = (first && isIos() && seedSlot != null) ? prepareIosSeedZip() : null;
+    try {
+      // Under the lifecycle lock: a stop() that came first (idle while a configured URL downloaded) must not leave a
+      // process it never saw.
+      Process started;
+      // exitLock first, as exited() takes them: this process's exit is its own to explain.
+      synchronized (exitLock) {
+        synchronized (this) {
+          if (ended) throw new IOException("the session ended before the app started");
+          exitHandled = false;
+          restartAsked = false;
+          slotSeen = false;
+          started = process = pb.start();
         }
       }
-      // Issue 710: what the app's last instance held, before anything else: the new process's first requests meet it.
-      // Worked out by restartLocked (no file read under this lock).
-      Map.Entry<String, Consumer<String>> k = restart != null ? pendingKept : null;
-      pendingKept = null;
-      if (k != null) rules.add(0, k);
-      todo.addAll(0, rules);
-      todo.addAll(early);
-      early.clear();
-      for (Map.Entry<String, Consumer<String>> e : todo) {
-        replies.add(e.getValue());
-        controlOut.println(e.getKey());
+      logReader = Thread.ofVirtual().name("serve-log-" + id).start(() -> readLog(started, port));
+      started.onExit().thenRun(() -> {
+        if (!ended) Thread.ofVirtual().start(() -> exited(started));
+      });
+      int p = port.get(serve.launchTimeoutSeconds, TimeUnit.SECONDS);
+      control = connect(p);
+      // The instance's identity for what serve or the agent does to its process and files (ending it, a beamed one's
+      // caches): the process the kernel says listens on its control port, which Main opens before any app code runs.
+      // Never what it prints: the app's own output could name another process.
+      instancePid = listenerPid(p);
+      if (instancePid <= 0 && !System.getProperty("os.name", "").startsWith("Mac")) {
+        // Neither lsof nor /proc answered: without a standby the launcher execs the JVM, so the process started here is
+        // the instance itself (with one it is the client, which stands in for it until it exits).
+        Process launched;
+        synchronized (this) {
+          launched = process;
+        }
+        if (launched != null) instancePid = launched.pid();
+      }
+      Thread.ofVirtual().name("serve-replies-" + id).start(this::readReplies);
+      // First what the link asked for (its deep link, its orientation), then what the tab sent meanwhile, in order: a
+      // rotation or deep link chosen during startup comes after the link's and stays.
+      List<Map.Entry<String, Consumer<String>>> todo = new ArrayList<>();
+      todo.add(Map.entry("stats", this::onStats));
+      if ("1".equals(options.get("logcat")) && logcatAllowed()) todo.add(Map.entry("logcat on", r -> {}));
+      String open = first ? options.get("open") : null;  // the link's deep link, once: a restarted app starts at its launcher
+      if (open != null && check("open " + open) != null) todo.add(Map.entry("open " + open, r -> ws.sendText("r open: " + r)));
+      String orientation = options.get("orientation");
+      if ("landscape".equals(orientation) || "portrait".equals(orientation)) todo.add(Map.entry("rotate " + orientation, r -> {}));
+      synchronized (replies) {
+        controlOut = new PrintWriter(new java.io.OutputStreamWriter(control.getOutputStream(), StandardCharsets.UTF_8), true);
+        // A hidden tab's one frame a second, asked for before the app was up: not while anyone watches (viewersChanged
+        // sends it when the last viewer leaves).
+        if (viewers != null && viewers.count() > 0) early.removeIf(e -> e.getKey().startsWith("maxfps ") && lowFps(e.getKey()));
+        // Inspector rules the tab sent meanwhile go before everything (issue 445): the instance answers them on the
+        // connection's own thread, but reads one line at a time, and `stats` waits for Host's loop, which runs only after
+        // the app's first activity has started. Taken here, with controlOut set, so none can arrive behind `stats`.
+        List<Map.Entry<String, Consumer<String>>> rules = new ArrayList<>();
+        for (Iterator<Map.Entry<String, Consumer<String>>> it = early.iterator(); it.hasNext(); ) {
+          Map.Entry<String, Consumer<String>> e = it.next();
+          if (e.getKey().startsWith("network rule ") || e.getKey().startsWith("network detail ")) {
+            rules.add(e);
+            it.remove();
+          }
+        }
+        // Issue 710: what the app's last instance held, before anything else: the new process's first requests meet it.
+        // Worked out by restartLocked (no file read under this lock).
+        Map.Entry<String, Consumer<String>> k = restart != null ? pendingKept : null;
+        pendingKept = null;
+        if (k != null) rules.add(0, k);
+        todo.addAll(0, rules);
+        todo.addAll(early);
+        early.clear();
+        for (Map.Entry<String, Consumer<String>> e : todo) {
+          replies.add(e.getValue());
+          controlOut.println(e.getKey());
+        }
+      }
+      if (fileKey != null) ws.sendText("f " + fileKey);  // the key its file requests carry (beam)
+      if (replaying) {
+        awaitReplay();
+        if (ended) return;
+      }
+      Socket frames = stream = connect(p);
+      // Video (VP9 / H.264) when the tab can decode it and serve allows it; the instance answers which.
+      String wantedCodec = serve.negotiateCodec(options.get("codec"));
+      String ask = !wantedCodec.isEmpty() ? " " + wantedCodec + " " + streamBitrateKbps() : "";
+      // Still frames (flag 2) when the tab can show them: after the bit rate, where an older instance ignores the word.
+      if (!ask.isEmpty() && "1".equals(options.get("still"))) ask += " still";
+      // bars: the tab shows the frames and nothing over them, so the instance draws the system bars into them (issue 738).
+      stream.getOutputStream().write(("stream " + serve.quality + ask + " bars\n").getBytes(StandardCharsets.US_ASCII));
+      controlPort = p;
+      if (iosSeedZip != null) importIosSeed(iosSeedZip);
+      if (!isIos()) {
+        if (inspecting()) watchNetwork(p);
+        if (serve.beam && app.launch().contains("--tab-relay")) watchRelay(p);
+        if (serve.beam && inspecting() && deviceSerial() == null) watchForward(p);  // a device's bridge sends forwards itself: it is no sandbox
+        watchLinks(p);
+        if ("1".equals(options.get("audiostream"))) watchAudio(p);
+      }
+      frameReader = Thread.ofVirtual().name("serve-frames-" + id).start(() -> readFrames(started, frames));
+    } finally {
+      if (iosSeedZip != null) {
+        try {
+          Files.deleteIfExists(iosSeedZip);
+        } catch (IOException ignored) {
+        }
       }
     }
-    if (fileKey != null) ws.sendText("f " + fileKey);  // the key its file requests carry (beam)
-    if (replaying) {
-      awaitReplay();
-      if (ended) return;
+  }
+
+  /**
+   * Packs the unpacked iOS seed slot into a raw container ZIP (top-level {@code Documents/}, {@code Library/},
+   * {@code tmp/}) before launching the runner so the runner cannot race with or overwrite the seed directory.
+   */
+  private Path prepareIosSeedZip() {
+    String bundleId = appMeta().bundleId();
+    if (bundleId == null || bundleId.isEmpty() || seedSlot == null) return null;
+    Path slot = serve.state.resolve("cache/data").resolve(bundleId).resolve(seedSlot + "-0");
+    if (!Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+    Path tmpZip = null;
+    try {
+      Path dir = serve.state.resolve(serve.home + "/handoff");
+      Files.createDirectories(dir);
+      tmpZip = Files.createTempFile(dir, "import-" + id + "-", ".zip");
+      try (var out = Files.newOutputStream(tmpZip)) {
+        SlotPack.packContainer(serve.state, slot, out);
+      }
+      return tmpZip;
+    } catch (IOException | RuntimeException e) {
+      logLine("[serve] iOS import-data prepare failed: " + e.getMessage());
+      if (tmpZip != null) {
+        try {
+          Files.deleteIfExists(tmpZip);
+        } catch (IOException ignored) {
+        }
+      }
+      return null;
     }
-    Socket frames = stream = connect(p);
-    // Video (VP9 / H.264) when the tab can decode it and serve allows it; the instance answers which.
-    String wantedCodec = serve.negotiateCodec(options.get("codec"));
-    String ask = !wantedCodec.isEmpty() ? " " + wantedCodec + " " + streamBitrateKbps() : "";
-    // Still frames (flag 2) when the tab can show them: after the bit rate, where an older instance ignores the word.
-    if (!ask.isEmpty() && "1".equals(options.get("still"))) ask += " still";
-    // bars: the tab shows the frames and nothing over them, so the instance draws the system bars into them (issue 738).
-    stream.getOutputStream().write(("stream " + serve.quality + ask + " bars\n").getBytes(StandardCharsets.US_ASCII));
-    controlPort = p;
-    if (inspecting()) watchNetwork(p);
-    if (serve.beam && app.launch().contains("--tab-relay")) watchRelay(p);
-    if (serve.beam && inspecting() && deviceSerial() == null) watchForward(p);  // a device's bridge sends forwards itself: it is no sandbox
-    watchLinks(p);
-    if ("1".equals(options.get("audiostream"))) watchAudio(p);
-    frameReader = Thread.ofVirtual().name("serve-frames-" + id).start(() -> readFrames(started, frames));
+  }
+
+  /** Sends `import-data PATH` to a freshly started iOS runner when moving data via Beam. */
+  private void importIosSeed(Path tmpZip) {
+    try {
+      String reply = ask("import-data " + tmpZip.toAbsolutePath(), 30_000);
+      logLine("[serve] iOS import-data: " + reply);
+    } catch (IOException | RuntimeException e) {
+      logLine("[serve] iOS import-data failed: " + e.getMessage());
+    }
   }
 
   // ---------------------------------------------------------------- the app's sound for the tab (issue 532)
@@ -783,7 +928,7 @@ final class Session {
    * at the start, or later with `audio stream on`), "off" where the app was launched with `--audio off`.
    */
   String audioStreamState() {
-    if (deviceSerial() != null) return "off";  // issue 626: the device's own sound is not carried yet
+    if (isIos() || deviceSerial() != null) return "off";  // iOS / real-device audio is not carried yet
     // A Mac's tracks play on CoreAudio, the Linux image's run on a virtual clock (issue 545): both are copied. Not with --audio off.
     List<String> l = app.launch();
     int i = l.lastIndexOf("--audio");
@@ -1846,6 +1991,10 @@ final class Session {
    * it), its slot erased as always. The pack is kept until the ticket expires. A tab gets `h {"error"}` when it cannot.
    */
   private void handoff() {
+    if (isIos()) {
+      handoffIos();
+      return;
+    }
     handingOff = true;
     Path slot = dataDir;
     if (slot == null || ended) {
@@ -1915,6 +2064,54 @@ final class Session {
       ws.sendText("h {\"error\":" + Http.q(String.valueOf(e.getMessage())) + "}");
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
+    }
+    stop(null);
+  }
+
+  /** iOS data handoff via `export-data PATH` over the control connection (never exposed to browser tabs directly). */
+  private void handoffIos() {
+    handingOff = true;
+    String bundleId = appMeta().bundleId();
+    if (ended || controlOut == null || bundleId == null || bundleId.isEmpty()) {
+      handingOff = false;
+      ws.sendText("h {\"error\":\"the iOS app has no data container ready to export\"}");
+      return;
+    }
+    synchronized (exitLock) {
+      if (exitHandled) {
+        handingOff = false;
+        ws.sendText("h {\"error\":\"the app is not running\"}");
+        return;
+      }
+      exitHandled = true;
+    }
+    Path rawZip = null;
+    try {
+      Path dir = serve.state.resolve("serve/handoff");
+      Files.createDirectories(dir);
+      byte[] rnd = new byte[12];
+      new java.security.SecureRandom().nextBytes(rnd);
+      String hid = "d" + java.util.HexFormat.of().formatHex(rnd);
+      rawZip = Files.createTempFile(dir, "ios-export-", ".zip");
+      String reply = ask("export-data " + rawZip.toAbsolutePath(), 30_000);
+      if (reply == null || !reply.startsWith("ok")) {
+        throw new IOException("export-data failed: " + reply);
+      }
+      Path zip = dir.resolve(hid + ".zip");
+      SlotPack.wrapContainer(rawZip, zip, bundleId);
+      String sha = serve.catalog.sha256(zip);
+      logLine("[serve] handed off iOS data (" + (Files.size(zip) >> 10) + " KB) to the tab's Mac");
+      ws.sendText("h {\"ticket\":" + Http.q(serve.tickets.mint(hid, sha)) + ",\"size\":" + Files.size(zip) + "}");
+    } catch (IOException | RuntimeException e) {
+      logLine("[serve] could not hand off iOS data: " + e);
+      ws.sendText("h {\"error\":" + Http.q(String.valueOf(e.getMessage())) + "}");
+    } finally {
+      if (rawZip != null) {
+        try {
+          Files.deleteIfExists(rawZip);
+        } catch (IOException ignored) {
+        }
+      }
     }
     stop(null);
   }
@@ -2940,6 +3137,11 @@ final class Session {
       launchKind = null;  // the instance's device command gives the new device its own kind
       wire = "device " + deviceSpec(device);
     }
+    if (isIos() && cmd.startsWith("network ") && iosProxy != null) {
+      String reply = iosProxy.command(cmd);
+      ws.sendText("r network: " + reply);
+      return;
+    }
     String shown = cmd;
     boolean quiet = cmd.startsWith("touch ") || cmd.startsWith("wheel ") || cmd.startsWith("type ") || cmd.startsWith("key ")
         || cmd.startsWith("vsync ") || cmd.startsWith("maxfps ") || cmd.matches("device \\d+x\\d+@.*");  // a Fill tab's sizes, many while it resizes
@@ -3286,6 +3488,7 @@ final class Session {
   }
 
   String shellMode() {
+    if (isIos()) return "off";
     // The full shell only for a session whose start asked for adb, while the owner still allows it (read at each use).
     if (serve.beam) return wantsAdb() ? "full" : "limited";
     return serve.noShell ? "off" : "limited";
@@ -3411,11 +3614,13 @@ final class Session {
     if (text.length() > 4000) return null;
     String t = text.strip();
     if (t.matches("touch (down|move|up|cancel) " + NUM + " " + NUM)) return t;
+    if (t.matches("tap " + NUM + " " + NUM)) return t;
+    if (t.matches("(swipe|drag|pinch) " + NUM + " " + NUM + " " + NUM + " " + NUM + "( [0-9]{1,5})?")) return t;
     if (t.matches("wheel " + NUM + " " + NUM + " " + NUM)) return t;
     if (t.matches("rotary " + NUM)) return t;
     if (t.matches("ambient (on|off)")) return t;
     if (t.matches("key [A-Z0-9_]{1,24}( [1-9])?( (ctrl|shift|alt|meta)){0,4}")) return t;
-    if (t.matches("back|home|resume")) return t;
+    if (t.matches("back|home|resume|lock|unlock")) return t;
     // The tab's display pace (SimWindow.remoteVsync): only how this tab's instance times its frames.
     if (t.matches("vsync [0-9]{4,5} -?[0-9]{1,5}")) {
       // The instance's own limits (SimWindow.remoteVsync): it is not answered, so what it would refuse is refused here.
@@ -3427,10 +3632,13 @@ final class Session {
     if (t.matches("maxfps ([1-9]|[1-9][0-9]|1[01][0-9]|120)")) return t;
     if (t.matches("rotate (left|right|portrait|landscape)")) return t;
     if (t.matches("appearance (dark|light|toggle)")) return t;
-    if (t.matches("device (" + String.join("|", DEVICES) + ")")) return t;
+    if (t.matches("device (" + String.join("|", DEVICES) + "|" + String.join("|", IOS_DEVICES) + ")")) return t;
     if (t.matches("fold (open|half|closed|toggle|angle (1[0-7][0-9]|180|[1-9]?[0-9]))")) return t;
-    if (t.matches("permission (allow|deny)")) return t;
+    if (t.matches("permission (allow|deny|reset|(?:grant|revoke) [A-Za-z0-9_.-]{1,64})")) return t;
+    if (t.matches("biometrics (enroll|unenroll|match|nomatch|cancel)")) return t;
     if (t.matches("locale [a-z]{2,3}(-[A-Z]{2})?")) return t;
+    if (t.matches("timezone [A-Za-z0-9_+-]{1,32}(?:/[A-Za-z0-9_+-]{1,32}){0,3}") && !t.contains("..")) return t;
+    if (t.matches("location (none|-?(?:90(?:\\.0{1,6})?|[0-8]?\\d(?:\\.\\d{1,6})?) -?(?:180(?:\\.0{1,6})?|(?:1[0-7]\\d|[1-9]?\\d)(?:\\.\\d{1,6})?))")) return t;
     if (t.matches("fontscale (0\\.85|1|1\\.0|1\\.15|1\\.3|1\\.5|1\\.8|2|2\\.0)")) return t;
     // Not `audio off` / `video off`: those change the decoder list, so they are launch-only.
     if (t.matches("(?:audio (?:on|mute)|video (?:on|blank))")) return t;
@@ -3449,9 +3657,8 @@ final class Session {
           && u.length() - w[0].length() - w[1].length() - 2 <= 128 && !u.chars().anyMatch(c -> c < 0x20 || c == 0x7f);
       return clear || set ? u : null;
     }
-    // The count of the app's failed requests (NetFailures), whether or not the inspector runs: read only, so no `clear`
-    // (the count is the instance's, which crawl.py and the control channel read too). Answered as `r network: N failed: ...`.
-    if (t.equals("network failures")) return t;
+    // Safe network conditions & status (never record/replay/save with arbitrary host paths).
+    if (t.matches("network (failures|status|online|offline|3g|lossy|reconnect|latency [0-9]{1,5}|bandwidth [0-9]{1,6})")) return t;
     if (t.matches("open [a-zA-Z][a-zA-Z0-9+.-]*:[^\\s\\p{Cntrl}]{1,2000}")) return t;
     // A sign-in the tab hands over (a saved account), found by the fields' labels (Autofill.given), and where it is.
     // Only URL-encoded characters: no space, so it stays one argument. The instance logs its length, never its text.
@@ -3740,6 +3947,7 @@ final class Session {
     closeQuietly(relaywatch);
     closeQuietly(hostwatch);
     closeQuietly(audiowatch);
+    closeIosProxy();
     keepRecordings();
     if (port.isDone() && !port.isCompletedExceptionally()) BRIDGE_TOKENS.remove(port.join(), bridgeToken);
     // The data slot is announced on the instance's output: read it to the end (the process has gone, so the end comes)
@@ -4143,7 +4351,19 @@ final class Session {
     String slotName = dir.getFileName().toString();
     if (!dir.startsWith(serve.state.resolve("cache/data").toAbsolutePath().normalize())
         || !(slotName.startsWith(serve.home + "-") || slotName.matches("(bm|ks)[0-9a-f]{12}-[0-9]+"))) return;  // bm: moved or restored data; ks: kept (serve)
+    if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
     Path lockFile = dir.resolve(".lock");
+    if (!Files.exists(lockFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+      // iOS runners do not create Android's `.lock` inside dataDir: empty/remove the slot directly via folder handles.
+      try {
+        SlotPack.emptyTree(dir, java.util.Set.of(".lock"));
+        SlotPack.deleteTree(dir.resolveSibling(dir.getFileName() + ".device"));
+        if (slotName.matches("(bm|ks)[0-9a-f]{12}-[0-9]+")) SlotPack.deleteTree(dir);
+      } catch (IOException | RuntimeException e) {
+        logLine.accept("[serve] could not erase " + dir + ": " + e);
+      }
+      return;
+    }
     try (FileChannel ch = FileChannel.open(lockFile, StandardOpenOption.WRITE)) {
       FileLock l;
       try {
@@ -4160,6 +4380,8 @@ final class Session {
       l.release();
       // A seed slot's name is used once (kept, moved or restored data): its empty folder would only pile up.
       if (slotName.matches("(bm|ks)[0-9a-f]{12}-[0-9]+")) SlotPack.deleteTree(dir);
+    } catch (java.nio.file.NoSuchFileException e) {
+      // Gone meanwhile (e.g. cleaned by another sweep).
     } catch (IOException | RuntimeException e) {
       logLine.accept("[serve] could not erase " + dir + ": " + e);
     }

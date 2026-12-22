@@ -1,5 +1,6 @@
 package dev.apksim.serve;
 
+import dev.apksim.ios.IosArchive;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,6 +19,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -30,14 +32,31 @@ import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 
 /**
- * The APKs a session can run: the configured ones (`--apps`: folders of APKs, or files listing a path or https URL per
- * line, optionally followed by a name and ` -- ` launch options), uploads, and apps added by URL at run time
- * (`POST /api/apps`). An upload or added app is stored once by content hash (identical ones share apksim's per-APK
- * caches) and reached through an id of its own, random and listed nowhere.
+ * The apps (Android APKs and iOS .ipa/.app.zip/.app bundles) a session can run: the configured ones (`--apps`: folders
+ * of apps, or files listing a path or https URL per line, optionally followed by a name and ` -- ` launch options),
+ * uploads, and apps added by URL at run time (`POST /api/apps`). An upload or added app is stored once by content hash
+ * (identical ones share apksim's per-app caches) and reached through an id of its own, random and listed nowhere.
  */
 final class Catalog {
-  /** `launch`: launch options of this app's own (checked by {@link #launchOptions}), put before the APK. */
+  /** `launch`: launch options of this app's own (checked by {@link #launchOptions}), put before the app target. */
   record App(String id, String name, Path path, String url, boolean uploaded, List<String> launch) {}
+
+  /** Platform metadata inspected from a cataloged or uploaded build. */
+  record AppMeta(
+      String platform,
+      String iosTarget,
+      boolean encrypted,
+      String bundleId,
+      String recommendedBackend,
+      String supportReason) {
+    static final AppMeta ANDROID = new AppMeta("android", null, false, null, null, null);
+
+    boolean isIos() {
+      return "ios".equals(platform);
+    }
+  }
+
+  private static final String STORED_BUILD_REGEX = "[0-9a-f]{64}\\.(?:apk|ipa|app\\.zip)";
 
   /**
    * The launch options an app may carry (catalog lines, URL adds): what an app needs to start (an activity, Build
@@ -49,7 +68,8 @@ final class Catalog {
   static final Set<String> LAUNCH_OPTIONS = Set.of("--activity", "--build", "--setting", "--feature", "--timezone",
       "--clock", "--anim-scale", "--serial", "--bluetooth", "--status-bar", "--nav-bar", "--max-fps", "--video",
       "--audio", "--biometrics", "--camera", "--network-profile", "--wifi", "--cellular", "--wifi-signal", "--device", "--rec", "--sdcard-file", "--data-file", "--broadcast", "--skin",
-      "--device-kind", "--fold", "--sysfs", "--network-host", "--network-trust");
+      "--device-kind", "--fold", "--sysfs", "--network-host", "--network-trust",
+      "--ios-backend", "--ios-profile", "--ios-device");
   /**
    * The addresses a `--network-host` may point at (issue 429): the server's `--network-host-allow` list, or on the agent
    * the Mac's owner's (`apksim beam config allow-host`, read at every check). None by default.
@@ -149,14 +169,18 @@ final class Catalog {
     Files.createDirectories(downloads);
     for (String s : sources) {
       Path p = Path.of(s).toAbsolutePath().normalize();
-      if (Files.isDirectory(p)) {
-        try (DirectoryStream<Path> d = Files.newDirectoryStream(p, "*.apk")) {
-          List<Path> apks = new ArrayList<>();
-          d.forEach(apks::add);
-          apks.sort(null);
-          for (Path apk : apks) add(apk.getFileName().toString(), apk, null, List.of());
+      if (Files.isDirectory(p) && IosArchive.isIosPath(p)) {
+        add(p.getFileName().toString(), p, null, List.of());
+      } else if (Files.isDirectory(p)) {
+        try (DirectoryStream<Path> d = Files.newDirectoryStream(p)) {
+          List<Path> entries = new ArrayList<>();
+          for (Path item : d) {
+            if (isSupportedAppEntry(item)) entries.add(item);
+          }
+          entries.sort(null);
+          for (Path item : entries) add(item.getFileName().toString(), item, null, List.of());
         }
-      } else if (s.endsWith(".apk")) {
+      } else if (isSupportedAppName(s)) {
         add(p.getFileName().toString(), p, null, List.of());
       } else {
         for (String line : Files.readAllLines(p)) {
@@ -182,6 +206,66 @@ final class Catalog {
           else add(name, p.getParent().resolve(where).normalize(), null, launch);
         }
       }
+    }
+  }
+
+  static boolean isSupportedAppName(String name) {
+    if (name == null) return false;
+    String n = name.toLowerCase(Locale.ROOT);
+    return n.endsWith(".apk") || n.endsWith(".apks") || n.endsWith(".xapk") || n.endsWith(".apkm")
+        || IosArchive.isIosName(n);
+  }
+
+  private static boolean isSupportedAppEntry(Path p) {
+    if (p == null || p.getFileName() == null) return false;
+    String n = p.getFileName().toString();
+    if (Files.isDirectory(p)) return IosArchive.isIosPath(p);
+    return Files.isRegularFile(p) && isSupportedAppName(n);
+  }
+
+  private final Map<Path, Object[]> metaCache = new ConcurrentHashMap<>();
+
+  /** Platform and iOS metadata for a catalog entry (cached per path + size + mtime). */
+  AppMeta meta(App a) {
+    if (a == null) return AppMeta.ANDROID;
+    if (a.path() != null && Files.exists(a.path())) {
+      return metaOfPath(a.path(), a.name());
+    }
+    if (IosArchive.isIosName(a.name()) || (a.url() != null && IosArchive.isIosName(a.url()))) {
+      return new AppMeta("ios", "unknown", false, null, "auto", null);
+    }
+    return AppMeta.ANDROID;
+  }
+
+  AppMeta metaOfPath(Path path, String name) {
+    if (path == null || !Files.exists(path)) {
+      return IosArchive.isIosName(name) ? new AppMeta("ios", "unknown", false, null, "auto", null) : AppMeta.ANDROID;
+    }
+    try {
+      String stamp = Files.isDirectory(path)
+          ? "dir:" + Files.getLastModifiedTime(path).toMillis()
+          : Files.size(path) + ":" + Files.getLastModifiedTime(path).toMillis();
+      Object[] cached = metaCache.get(path);
+      if (cached != null && stamp.equals(cached[0])) return (AppMeta) cached[1];
+      AppMeta m = inspectMeta(path, name);
+      if (metaCache.size() > 1024) metaCache.clear();
+      metaCache.put(path, new Object[] {stamp, m});
+      return m;
+    } catch (IOException e) {
+      return inspectMeta(path, name);
+    }
+  }
+
+  private static AppMeta inspectMeta(Path path, String name) {
+    boolean ios = IosArchive.isIosPath(path) || IosArchive.isIosName(name) || IosArchive.isIosZip(path);
+    if (!ios) return AppMeta.ANDROID;
+    try {
+      IosArchive.Info info = IosArchive.inspect(path);
+      return new AppMeta("ios", info.iosTarget(), info.encrypted(),
+          info.bundleId().isEmpty() ? null : info.bundleId(),
+          info.recommendedBackend(), info.supportReason());
+    } catch (IOException e) {
+      return new AppMeta("ios", "unknown", false, null, "unsupported", e.getMessage());
     }
   }
 
@@ -320,6 +404,15 @@ final class Catalog {
       if (o.equals("--rec") && BeamStore.recSetting(v) == null) {
         throw new IOException("--rec takes off, all or flight recorder channels such as input,logcat");
       }
+      if (o.equals("--ios-backend") && !v.matches("auto|coresim|uikitmac")) {
+        throw new IOException("--ios-backend takes auto, coresim or uikitmac");
+      }
+      if (o.equals("--ios-profile") && !v.matches("diet|full")) {
+        throw new IOException("--ios-profile takes diet or full");
+      }
+      if (o.equals("--ios-device") && !v.matches("[A-Za-z0-9 ._()+-]{1,64}")) {
+        throw new IOException("--ios-device takes a plain device name");
+      }
       out.add(o);
       out.add(v);
     }
@@ -383,9 +476,9 @@ final class Catalog {
         return null;
       }
       List<String> lines = Files.readAllLines(ref);
-      if (lines.size() < 2 || !lines.get(0).matches("[0-9a-f]{64}\\.apk")) return null;
+      if (lines.size() < 2 || !lines.get(0).matches(STORED_BUILD_REGEX)) return null;
       Files.setLastModifiedTime(ref, FileTime.fromMillis(System.currentTimeMillis()));  // in use: keep it
-      // And its APK: a session that has just resolved this id is not yet in the session list the sweep asks (APK_GRACE_MILLIS).
+      // And its build: a session that has just resolved this id is not yet in the session list the sweep asks (APK_GRACE_MILLIS).
       try {
         Files.setLastModifiedTime(uploads.resolve(lines.get(0)), FileTime.fromMillis(System.currentTimeMillis()));
       } catch (IOException | RuntimeException e) {
@@ -435,7 +528,7 @@ final class Catalog {
   }
 
   /**
-   * The APK file to launch: downloading a configured URL the first time, or waiting for an added URL still downloading.
+   * The app file or .app directory to launch: downloading a configured URL the first time, or waiting for an added URL still downloading.
    * `progress` hears what is happening ("downloading 40%"), at most once a second.
    */
   Path file(App a, Consumer<String> progress, BooleanSupplier stopped) throws IOException {
@@ -461,8 +554,10 @@ final class Catalog {
       }
     }
     if (a.path() != null) {
-      if (!Files.isRegularFile(a.path())) throw new IOException("no such APK: " + a.name());
-      return a.path();
+      if (Files.isRegularFile(a.path()) || (Files.isDirectory(a.path()) && IosArchive.isIosPath(a.path()))) {
+        return a.path();
+      }
+      throw new IOException("no such app: " + a.name());
     }
     return fetchConfigured(a, progress);
   }
@@ -488,7 +583,8 @@ final class Catalog {
   }
 
   private Path fetchConfigured(App a, Consumer<String> progress) throws IOException {
-    Path to = downloads.resolve(hash(a.url().getBytes(StandardCharsets.UTF_8)).substring(0, 24) + ".apk");
+    String ext = buildExt(a.name() != null ? a.name() : a.url(), null);
+    Path to = downloads.resolve(hash(a.url().getBytes(StandardCharsets.UTF_8)).substring(0, 24) + ext);
     synchronized (this) {
       if (Files.isRegularFile(to)) return to;
       progress.accept("downloading " + a.name());
@@ -663,19 +759,37 @@ final class Catalog {
     return id == null ? null : downloading.get(id);
   }
 
+  private static String buildExt(String name, Path file) {
+    String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+    if (lower.endsWith(".app.zip")) return ".app.zip";
+    if (lower.endsWith(".ipa")) return ".ipa";
+    if (file != null && IosArchive.isIosZip(file)) return ".ipa";
+    return ".apk";
+  }
+
+  private Path existingBuildFile(String sha) {
+    if (sha == null || !sha.matches("[0-9a-f]{64}")) return null;
+    for (String ext : List.of(".apk", ".ipa", ".app.zip")) {
+      Path candidate = uploads.resolve(sha + ext);
+      if (Files.isRegularFile(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return candidate;
+    }
+    return null;
+  }
+
   /**
-   * A new id for the APK stored with this content hash, or null when none is (`apksim beam`: a page that sent this
+   * A new id for the build stored with this content hash, or null when none is (`apksim beam`: a page that sent this
    * build before sends nothing again). Kept by the same rules as an upload's.
    */
   App byHash(String sha256, String name, List<String> launch) throws IOException {
     if (sha256 == null || !sha256.matches("[0-9a-f]{64}")) return null;
-    Path apk = uploads.resolve(sha256 + ".apk");
     String id = newId(), clean = clean(name);
-    StringBuilder ref = new StringBuilder(sha256).append(".apk\n").append(clean).append('\n');
-    for (String o : launch) ref.append(o).append('\n');
+    Path apk;
     synchronized (uploadsLock) {
-      // A regular file only, never through a link: the APK the agent then runs and serves is the one stored here.
-      if (!Files.isRegularFile(apk, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+      // A regular file only, never through a link: the build the agent then runs and serves is the one stored here.
+      apk = existingBuildFile(sha256);
+      if (apk == null) return null;
+      StringBuilder ref = new StringBuilder(apk.getFileName().toString()).append('\n').append(clean).append('\n');
+      for (String o : launch) ref.append(o).append('\n');
       Files.writeString(uploads.resolve(id + ".ref"), ref);
       inUseAgain(sha256);
     }
@@ -685,12 +799,20 @@ final class Catalog {
   private final Map<Path, String[]> sha256s = new ConcurrentHashMap<>();
 
   /**
-   * The SHA-256 of an APK file, as hex (`--allow-beam`: the agent is told it, and checks what it gets against it). A
+   * The SHA-256 of an app build, as hex (`--allow-beam`: the agent is told it, and checks what it gets against it). A
    * stored upload is named by it; any other file's is worked out once per size and modification time.
    */
   String sha256(Path apk) throws IOException {
     String n = apk.getFileName().toString();
-    if (apk.getParent() != null && apk.getParent().equals(uploads) && n.matches("[0-9a-f]{64}\\.apk")) return n.substring(0, 64);
+    if (apk.getParent() != null && apk.getParent().equals(uploads) && n.matches(STORED_BUILD_REGEX)) return n.substring(0, 64);
+    if (Files.isDirectory(apk)) {
+      String stamp = "dir:" + Files.getLastModifiedTime(apk).toMillis();
+      String[] known = sha256s.get(apk);
+      if (known != null && known[0].equals(stamp)) return known[1];
+      String sha = hashDirectory(apk);
+      sha256s.put(apk, new String[] {stamp, sha});
+      return sha;
+    }
     String stamp = Files.size(apk) + ":" + Files.getLastModifiedTime(apk).toMillis();
     String[] known = sha256s.get(apk);
     if (known != null && known[0].equals(stamp)) return known[1];
@@ -701,6 +823,27 @@ final class Catalog {
       String sha = HexFormat.of().formatHex(md.digest());
       sha256s.put(apk, new String[] {stamp, sha});
       return sha;
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static String hashDirectory(Path dir) throws IOException {
+    try {
+      MessageDigest md = MessageDigest.getInstance("SHA-256");
+      List<Path> files;
+      try (var walk = Files.walk(dir)) {
+        files = walk.filter(Files::isRegularFile).sorted().toList();
+      }
+      byte[] buf = new byte[1 << 16];
+      for (Path f : files) {
+        md.update(dir.relativize(f).toString().getBytes(StandardCharsets.UTF_8));
+        md.update((byte) 0);
+        try (InputStream in = Files.newInputStream(f)) {
+          for (int k; (k = in.read(buf)) > 0; ) md.update(buf, 0, k);
+        }
+      }
+      return HexFormat.of().formatHex(md.digest());
     } catch (java.security.NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
@@ -738,7 +881,7 @@ final class Catalog {
     return a;
   }
 
-  /** Folder where content-addressed APKs (`<sha256>.apk`) are stored. */
+  /** Folder where content-addressed builds (`<sha256>.apk|ipa|app.zip`) are stored. */
   Path uploadsDir() {
     return uploads;
   }
@@ -780,11 +923,22 @@ final class Catalog {
       Files.deleteIfExists(tmp);
       throw new IOException("the APK's SHA-256 is " + sha + ", not the " + expectSha256 + " the page named");
     }
-    Path apk = uploads.resolve(sha + ".apk");
-    StringBuilder ref = new StringBuilder(sha).append(".apk\n").append(clean).append('\n');
-    for (String o : launch) ref.append(o).append('\n');
+    String ext = buildExt(clean, tmp);
+    if (!".apk".equals(ext)) {
+      try {
+        IosArchive.inspect(tmp);
+      } catch (IOException e) {
+        Files.deleteIfExists(tmp);
+        throw new IOException("invalid iOS archive: " + e.getMessage(), e);
+      }
+    }
+    Path apk;
     synchronized (uploadsLock) {
-      // The same APK stored already (or by an upload a moment ago): share it.
+      Path existing = existingBuildFile(sha);
+      apk = existing != null ? existing : uploads.resolve(sha + ext);
+      StringBuilder ref = new StringBuilder(apk.getFileName().toString()).append('\n').append(clean).append('\n');
+      for (String o : launch) ref.append(o).append('\n');
+      // The same build stored already (or by an upload a moment ago): share it.
       if (Files.exists(apk)) {
         if (!tmp.equals(apk)) Files.delete(tmp);
       } else {
@@ -939,31 +1093,32 @@ final class Catalog {
 
   // ---------------------------------------------------------------- apksim beam's builds (docs/beam.md)
   //
-  // A build is `<sha256>.apk`. Its file's mtime is when it was last started or stored, and `<sha256>.released` (the
-  // time in ms) when its last session ended; a start or an upload deletes that file again (the clock stops).
+  // A build is `<sha256>.apk` (or `.ipa` / `.app.zip`). Its file's mtime is when it was last started or stored, and
+  // `<sha256>.released` (the time in ms) when its last session ended; a start or an upload deletes that file again.
 
   /** Under uploadsLock: a start or an upload of this build. */
   private void inUseAgain(String sha) throws IOException {
-    Path apk = uploads.resolve(sha + ".apk");
-    if (Files.exists(apk)) Files.setLastModifiedTime(apk, FileTime.fromMillis(System.currentTimeMillis()));
+    Path apk = existingBuildFile(sha);
+    if (apk != null) Files.setLastModifiedTime(apk, FileTime.fromMillis(System.currentTimeMillis()));
     Files.deleteIfExists(uploads.resolve(sha + ".released"));
   }
 
   /** Whether this build is stored here. */
   boolean hasBuild(String sha) {
-    return sha != null && sha.matches("[0-9a-f]{64}") && Files.isRegularFile(uploads.resolve(sha + ".apk"), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    return existingBuildFile(sha) != null;
   }
 
-  /** The stored build's file (it may not exist). */
+  /** The stored build's file (defaults to `<sha>.apk` if none exists yet). */
   Path buildFile(String sha) {
-    return uploads.resolve(sha + ".apk");
+    Path existing = existingBuildFile(sha);
+    return existing != null ? existing : uploads.resolve(sha + ".apk");
   }
 
   /** The SHA-256 a stored build's file is named by, or null for any other file. */
   String buildHash(Path apk) {
     if (apk == null || apk.getParent() == null || !apk.getParent().equals(uploads)) return null;
     String n = apk.getFileName().toString();
-    return n.matches("[0-9a-f]{64}\\.apk") ? n.substring(0, 64) : null;
+    return n.matches(STORED_BUILD_REGEX) ? n.substring(0, 64) : null;
   }
 
   /** A session of this build ended, or a saved session naming it was forgotten: its hold starts now. */
@@ -971,7 +1126,7 @@ final class Catalog {
     if (sha == null || !sha.matches("[0-9a-f]{64}")) return;
     synchronized (uploadsLock) {
       try {
-        if (Files.exists(uploads.resolve(sha + ".apk"))) {
+        if (existingBuildFile(sha) != null) {
           Files.writeString(uploads.resolve(sha + ".released"), Long.toString(System.currentTimeMillis()));
         }
       } catch (IOException e) {
@@ -996,7 +1151,7 @@ final class Catalog {
         d.forEach(all::add);
         for (Path p : all) {
           String n = p.getFileName().toString();
-          if (!n.matches("[0-9a-f]{64}\\.apk")) continue;
+          if (!n.matches(STORED_BUILD_REGEX)) continue;
           String sha = n.substring(0, 64);
           if (kept.test(sha)) continue;
           Path rel = uploads.resolve(sha + ".released");
@@ -1022,9 +1177,9 @@ final class Catalog {
             String apk = lines.isEmpty() ? "" : lines.get(0);
             boolean missing = !Files.exists(uploads.resolve(apk));
             boolean old = Files.getLastModifiedTime(p).toMillis() < now - 24 * 3_600_000L
-                && !(apk.length() == 68 && kept.test(apk.substring(0, 64)));
+                && !(apk.matches(STORED_BUILD_REGEX) && kept.test(apk.substring(0, 64)));
             if (missing || old) Files.delete(p);
-          } else if (n.endsWith(".released") && !Files.exists(uploads.resolve(n.replace(".released", ".apk")))) {
+          } else if (n.endsWith(".released") && existingBuildFile(n.substring(0, n.length() - ".released".length())) == null) {
             Files.deleteIfExists(p);
           } else if (n.endsWith(".part") && Files.getLastModifiedTime(p).toMillis() < now - 3_600_000L) {
             Files.deleteIfExists(p);
@@ -1037,14 +1192,14 @@ final class Catalog {
     return gone;
   }
 
-  /** Deletes uploads not used for this long, and stored APKs no upload refers to any more. */
+  /** Deletes uploads not used for this long, and stored builds no upload refers to any more. */
   void sweep(long maxAgeMillis) {
     sweep(maxAgeMillis, name -> false);
   }
 
   /**
-   * `held`: whether a starting or running session (or a warm-up) uses the stored APK with this file name: it is kept even
-   * with no id naming it (an expired preview's), as a running app may open its APK again (`System.loadLibrary` reads
+   * `held`: whether a starting or running session (or a warm-up) uses the stored build with this file name: it is kept even
+   * with no id naming it (an expired preview's), as a running app may open its build again (`System.loadLibrary` reads
    * it by path); the next sweep after the session has ended deletes it.
    */
   void sweep(long maxAgeMillis, java.util.function.Predicate<String> held) {
@@ -1087,14 +1242,15 @@ final class Catalog {
       }
       for (Path p : all) {
         String n = p.getFileName().toString();
-        if (!n.endsWith(".apk") && !n.endsWith(".part")) continue;  // ids: handled above (and maybe deleted)
-        // An APK no id names (ids and APKs are published together, under the lock this holds); an upload's
+        boolean isBuild = n.matches(STORED_BUILD_REGEX);
+        if (!isBuild && !n.endsWith(".part")) continue;  // ids: handled above (and maybe deleted)
+        // A build no id names (ids and builds are published together, under the lock this holds); an upload's
         // partial file only once it is an hour old (it may still be arriving: uploads are received without the lock).
-        boolean staleApk = n.endsWith(".apk") && !used.contains(n) && !held.test(n)
+        boolean staleBuild = isBuild && !used.contains(n) && !held.test(n)
             && Files.getLastModifiedTime(p).toMillis() < System.currentTimeMillis() - APK_GRACE_MILLIS;
         boolean stalePart = n.endsWith(".part")
             && Files.getLastModifiedTime(p).toMillis() < System.currentTimeMillis() - 3_600_000L;
-        if (staleApk || stalePart) Files.deleteIfExists(p);
+        if (staleBuild || stalePart) Files.deleteIfExists(p);
       }
     } catch (IOException | RuntimeException e) {
       System.err.println("[serve] could not sweep uploads: " + e);

@@ -46,16 +46,27 @@ def instances():
         port = int(open(f).read().strip())
         info = os.path.join(os.path.dirname(f), "launch.info")
         owner = ""
+        bundle_id = ""
+        platform = ""
+        backend = ""
         if os.path.exists(info):
             # Written by the instance: one from a standby has no APK on its command line.
             kv = dict(l.split("=", 1) for l in open(info).read().splitlines() if "=" in l)
             owner = kv.get("owner", "")
-            apk, device = os.path.basename(kv.get("apk", "?")), kv.get("device", "phone")
+            apk = os.path.basename((kv.get("apk") or kv.get("app") or "?").rstrip("/"))
+            device = kv.get("device", "phone")
+            platform = kv.get("platform", "")
+            backend = kv.get("backend", "")
+            bundle_id = kv.get("bundleId", "")
         else:
             cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
-            apk = os.path.basename(cmd[-1]) if cmd else "?"
-            device = next((a.split("=", 1)[1] for a in cmd if a.startswith("-Dapksim.device=")), "phone")
-        found.append((pid, port, apk, device, owner))
+            apk = os.path.basename(cmd[-1].rstrip("/")) if cmd else "?"
+            device = next((a.split("=", 1)[1] for a in cmd if a.startswith(("-Dapksim.device=", "--ios-device="))), None)
+            if device is None and "--ios-device" in cmd:
+                idx = cmd.index("--ios-device")
+                device = cmd[idx + 1] if idx + 1 < len(cmd) else None
+            device = device or "phone"
+        found.append((pid, port, apk, device, owner, platform, backend, bundle_id))
     return sorted(found)
 
 
@@ -138,13 +149,14 @@ def main(argv):
         return data_command(argv)
     live = instances()
     if argv[0] == "list":
-        for pid, port, apk, device, owner in live:
-            print(f"{pid:>7}  port {port:<6} {device:<9} {apk}" + (f"  [{owner}]" if owner else ""))
+        for pid, port, apk, device, owner, platform, backend, _bundle_id in live:
+            tag = f"  [{platform}:{backend}]" if platform == "ios" and backend else (f"  [{platform}]" if platform == "ios" else "")
+            print(f"{pid:>7}  port {port:<6} {device:<9} {apk}" + tag + (f"  [{owner}]" if owner else ""))
         return 0
     sel = None
     if argv[0].startswith("@"):
         sel, argv = argv[0][1:], argv[1:]
-    match = [i for i in live if sel is None or sel in (str(i[0]), str(i[1])) or sel in i[2]]
+    match = [i for i in live if sel is None or sel in (str(i[0]), str(i[1])) or sel in i[2] or (i[7] and sel in i[7])]
     if len(match) != 1:
         print(f"{len(match)} instances match; use ctl.py list and @PID", file=sys.stderr)
         return 2

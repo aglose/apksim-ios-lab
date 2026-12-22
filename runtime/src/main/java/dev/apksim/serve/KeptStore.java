@@ -34,7 +34,7 @@ import javax.crypto.spec.SecretKeySpec;
 final class KeptStore {
   /** Starting with a letter or digit: `.` and `..` would be normalized out of `/api/kept/KEY` by browsers and clients. */
   static final String KEY = "[A-Za-z0-9][A-Za-z0-9._~-]{0,127}";
-  private static final String PACKAGE = "[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+";
+  private static final String PACKAGE = "[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z][A-Za-z0-9_-]*)+";
 
   final Path dir;
   final int max;

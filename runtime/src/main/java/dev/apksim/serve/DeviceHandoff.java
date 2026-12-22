@@ -247,8 +247,14 @@ final class DeviceHandoff {
       System.err.println("apksim beam to-device: no saved session " + o.id() + " (apksim beam saved lists them)");
       return 1;
     }
-    String pkg = rec.get("package") instanceof String s && s.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+") ? s : null;
     String sha = rec.get("sha256") instanceof String h ? h : "";
+    String appName = rec.get("app") instanceof String a ? a : "";
+    if (dev.apksim.ios.IosArchive.isIosName(appName)
+        || (catalog.hasBuild(sha) && dev.apksim.ios.IosArchive.isIosPath(catalog.buildFile(sha)))) {
+      System.err.println("apksim beam to-device: " + o.id() + " is an iOS session (adb handoff is Android-only; use `apksim beam run " + o.id() + "` on macOS)");
+      return 1;
+    }
+    String pkg = rec.get("package") instanceof String s && s.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+") ? s : null;
     Path slot = store.slotOf(rec);
     if (pkg == null || slot == null) {
       System.err.println("apksim beam to-device: the record of " + o.id() + " has no usable package");

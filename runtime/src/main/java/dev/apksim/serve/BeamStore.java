@@ -661,10 +661,14 @@ final class BeamStore {
     }
   }
 
+  private static boolean validAppId(String pkg) {
+    return pkg != null && pkg.matches("[A-Za-z0-9._-]{1,255}") && !pkg.startsWith(".") && !pkg.contains("..");
+  }
+
   /** The saved session's slots (`k<id>-N`, from `run`s side by side) and their `.device` folders. */
   private List<Path> slots(Map<String, Object> rec) throws IOException {
     List<Path> out = new ArrayList<>();
-    if (!(rec.get("package") instanceof String pkg) || !pkg.matches("[A-Za-z0-9._]{1,255}")) return out;
+    if (!(rec.get("package") instanceof String pkg) || !validAppId(pkg)) return out;
     Path dir = dataRoot.resolve(pkg);
     if (!Files.isDirectory(dir)) return out;
     String prefix = "k" + rec.get("id") + "-";
@@ -684,7 +688,7 @@ final class BeamStore {
 
   /** The saved session's first slot (`k<id>-0`), whether or not it exists; null for a record without a usable package. */
   Path slotOf(Map<String, Object> rec) {
-    if (!(rec.get("package") instanceof String pkg) || !pkg.matches("[A-Za-z0-9._]{1,255}")) return null;
+    if (!(rec.get("package") instanceof String pkg) || !validAppId(pkg)) return null;
     if (!(rec.get("id") instanceof String id) || !id.matches("[0-9a-f]{12}")) return null;
     return dataRoot.resolve(pkg).resolve("k" + id + "-0");
   }

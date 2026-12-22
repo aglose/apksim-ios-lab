@@ -238,6 +238,58 @@ public final class Serve {
     this.launcher = root.resolve("apksim");
   }
 
+  /** Whether this host can launch iOS apps directly (macOS, or an explicit APKSIM_IOS_RUNNER test runner). */
+  static boolean localIosSupported() {
+    String runner = System.getProperty("apksim.iosRunner");
+    if (runner == null || runner.isBlank()) runner = System.getenv("APKSIM_IOS_RUNNER");
+    if (runner != null && !runner.isBlank()) return true;
+    return System.getProperty("os.name", "").startsWith("Mac");
+  }
+
+  Path iosCaDir() {
+    return state.resolve(home).resolve("ios-ca");
+  }
+
+  /** JSON suffix fields describing platform, iOS target/encryption/bundleId, and server/beam support. */
+  String appMetaJson(Catalog.App a) {
+    Catalog.AppMeta m = catalog.meta(a);
+    return appMetaJson(m);
+  }
+
+  static String appMetaJson(Catalog.AppMeta m) {
+    if (m == null || !m.isIos()) {
+      return ",\"platform\":\"android\",\"serverSupported\":true,\"beamSupported\":true";
+    }
+    boolean runnable = !m.encrypted() && !"unsupported".equals(m.recommendedBackend());
+    StringBuilder b = new StringBuilder();
+    b.append(",\"platform\":\"ios\"");
+    if (m.iosTarget() != null) b.append(",\"iosTarget\":").append(Http.q(m.iosTarget()));
+    b.append(",\"encrypted\":").append(m.encrypted());
+    if (m.bundleId() != null) b.append(",\"bundleId\":").append(Http.q(m.bundleId()));
+    if (m.recommendedBackend() != null) b.append(",\"iosBackend\":").append(Http.q(m.recommendedBackend()));
+    if (m.supportReason() != null) b.append(",\"supportReason\":").append(Http.q(m.supportReason()));
+    b.append(",\"serverSupported\":").append(runnable && localIosSupported());
+    b.append(",\"beamSupported\":").append(runnable);
+    return b.toString();
+  }
+
+  /** Returns Android manifest package or iOS CFBundleIdentifier for a build file or .app directory. */
+  static String appIdentifier(Path appFile) throws IOException {
+    if (dev.apksim.ios.IosArchive.isIosPath(appFile) || dev.apksim.ios.IosArchive.isIosZip(appFile)) {
+      String bid = dev.apksim.ios.IosArchive.inspect(appFile).bundleId();
+      if (bid == null || bid.isEmpty()) throw new IOException("iOS archive has no CFBundleIdentifier");
+      return bid;
+    }
+    return dev.apksim.ApkCache.manifestPackage(appFile);
+  }
+
+  static String buildContentType(Path file) {
+    if (file != null && (dev.apksim.ios.IosArchive.isIosPath(file) || dev.apksim.ios.IosArchive.isIosZip(file))) {
+      return "application/octet-stream";
+    }
+    return "application/vnd.android.package-archive";
+  }
+
   public static void main(String[] args) throws Exception {
     Path root = Path.of(System.getProperty("apksim.root", ".")).toAbsolutePath().normalize();
     Path state = Path.of(System.getProperty("apksim.state", root.resolve("work").toString())).toAbsolutePath().normalize();
@@ -623,7 +675,9 @@ public final class Serve {
     Crash.sweepRecordings(logs, 7);
     Crash.sweep(logs, 7);  // core files and crash reports an earlier run left, and old logs
     warmer = new Warmer(this);
-    catalog.onReady = warmer::enqueue;
+    catalog.onReady = a -> {
+      if (!catalog.meta(a).isIos()) warmer.enqueue(a);
+    };
     if (!beam) {
       kept = new KeptStore(state.resolve(home + "/kept"), token, keepMax, keepDays != null ? keepDays : 14);
     }
@@ -663,8 +717,9 @@ public final class Serve {
     if (kept != null) dropUnusedSeeds();
     warmStandby();
     boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
-    if (warm.equals("on") || warm.equals("auto") && !mac) warmer.enqueueAll(catalog.listed());
-    else catalog.onReady = null;
+    if (warm.equals("on") || warm.equals("auto") && !mac) {
+      warmer.enqueueAll(catalog.listed().stream().filter(a -> !catalog.meta(a).isIos()).toList());
+    } else catalog.onReady = null;
     ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
       Thread t = new Thread(r, "serve-timer");
       t.setDaemon(true);
@@ -1050,6 +1105,7 @@ public final class Serve {
    */
   List<Path> beamSiblings(String build, String site, Path apk) {
     if (build == null || site == null || site.isEmpty() || apk == null) return List.of();
+    if (dev.apksim.ios.IosArchive.isIosPath(apk) || dev.apksim.ios.IosArchive.isIosZip(apk)) return List.of();
     // Issue 583: a build that already has its own translated classes (and its identity) needs no sibling's, and
     // reading its signers means reading the whole APK, ~1.5 s of every start of a build run before.
     if (hasOwnClasses(beamCache(build))) return List.of();
@@ -1268,9 +1324,10 @@ public final class Serve {
           "Set-Cookie: apksim_token=" + r.param("token") + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000");
       return;
     }
-    // A visitor's agent downloading the APK of the app its page is starting (docs/beam.md, phase 2): the ticket, which
+    // A visitor's agent downloading the build of the app its page is starting (docs/beam.md, phase 2): the ticket, which
     // only a page with the token gets, is the authorization, for that one build and five minutes.
-    if (allowBeam && (r.method().equals("GET") || r.method().equals("HEAD")) && r.path().equals("/api/beam/apk")) {
+    if (allowBeam && (r.method().equals("GET") || r.method().equals("HEAD"))
+        && (r.path().equals("/api/beam/apk") || r.path().equals("/api/beam/app"))) {
       beamDownload(r, r.param("ticket"), out);
       return;
     }
@@ -1304,12 +1361,12 @@ public final class Serve {
     if (allowBeam && r.method().equals("GET") && r.path().equals("/api/beam")) {
       int[] pr = Beam.protocols();  // the page's own (it is this build's)
       Http.json(out, 200, "{\"port\":" + beamPort + ",\"apksim\":" + Http.q(Beam.version(root)) + ",\"protocol\":" + pr[1] + ",\"minProtocol\":" + pr[0]
-          + ",\"offerInstall\":" + offerInstall + "}");
+          + ",\"offerInstall\":" + offerInstall + ",\"iosServerSupported\":" + localIosSupported() + "}");
       return;
     }
-    if (allowBeam && r.method().equals("GET") && r.path().matches("/api/apps/[A-Za-z0-9]{1,40}/(beam|apk)")) {
+    if (allowBeam && r.method().equals("GET") && r.path().matches("/api/apps/[A-Za-z0-9]{1,40}/(beam|apk|app)")) {
       String[] parts = r.path().split("/");
-      beamApp(parts[3], parts[4].equals("apk"), out);
+      beamApp(parts[3], !parts[4].equals("beam"), out);
       return;
     }
     if (r.method().equals("GET") && r.path().startsWith("/api/apps/")) {
@@ -1363,7 +1420,8 @@ public final class Serve {
         StringBuilder b = new StringBuilder("[");
         for (Catalog.App a : catalog.listed()) {
           if (b.length() > 1) b.append(',');
-          b.append("{\"id\":").append(Http.q(a.id())).append(",\"name\":").append(Http.q(a.name())).append('}');
+          b.append("{\"id\":").append(Http.q(a.id())).append(",\"name\":").append(Http.q(a.name()))
+              .append(appMetaJson(a)).append('}');
         }
         Http.json(out, 200, b.append(']').toString());
       }
@@ -1465,7 +1523,7 @@ public final class Serve {
       Catalog.App a = catalog.upload(r.content(), length, name, List.of());
       if (ttl > 0) catalog.expireAt(a.id(), ttl);
       System.err.printf("[serve] upload %s (%d MB)%n", a.name(), Files.size(a.path()) >> 20);
-      Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + "}");
+      Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + appMetaJson(a) + "}");
     } catch (IOException e) {
       Http.text(out, 400, e.getMessage());
     }
@@ -1491,7 +1549,7 @@ public final class Serve {
    * `POST /api/apps` `{"url": "https://...", "name": "...", "headers": {...}, "options": ["--activity", ".Main", ...]}`
    * (`"ttl": SECONDS` too: the id expires then, used or not; `"sha256": HEX`: a build stored already is answered `ready`
    * without a fetch):
-   * serve downloads the APK itself and answers its id at once (docs/serve.md).
+   * serve downloads the app itself and answers its id at once (docs/serve.md).
    */
   private void addApp(Http.Request r, OutputStream out) throws IOException {
     if (r.contentLength() < 0 && !r.chunked()) {
@@ -1539,7 +1597,7 @@ public final class Serve {
       }
       Catalog.App a = catalog.addUrl(url, name, headers, Catalog.launchOptions(given), sha);
       if (ttl > 0) catalog.expireAt(a.id(), ttl);
-      Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + ",\"state\":\""
+      Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + appMetaJson(a) + ",\"state\":\""
           + (a.path() != null ? "ready\",\"sha256\":" + Http.q(catalog.buildHash(a.path())) + "}" : "downloading\"}"));
     } catch (Catalog.Busy e) {
       Http.respond(out, 503, "text/plain; charset=utf-8", (e.getMessage() + "\n").getBytes(StandardCharsets.UTF_8), "Retry-After: 30");
@@ -1749,7 +1807,8 @@ public final class Serve {
     Catalog.Download d = catalog.download(id);
     if (d != null && catalog.expiresAt(id) > 0 && catalog.expiresAt(id) < System.currentTimeMillis()) d = null;  // past its ttl
     if (d != null) {
-      StringBuilder b = new StringBuilder("{\"id\":").append(Http.q(id)).append(",\"name\":").append(Http.q(d.app.name()));
+      StringBuilder b = new StringBuilder("{\"id\":").append(Http.q(id)).append(",\"name\":").append(Http.q(d.app.name()))
+          .append(appMetaJson(d.app));
       if (Session.appDevice(d.app) != null) b.append(",\"device\":").append(Http.q(Session.appDevice(d.app)));
       if (!d.done.isDone()) b.append(",\"state\":\"downloading\"");
       else if (d.done.isCompletedExceptionally()) {
@@ -1776,7 +1835,7 @@ public final class Serve {
       return;
     }
     String detail = warmer.detail(a);
-    Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name())
+    Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + appMetaJson(a)
         + (Session.appDevice(a) != null ? ",\"device\":" + Http.q(Session.appDevice(a)) : "")
         // Its own --device rather than its skin's: a page naming the app's skin to the agent names this device with it.
         + (a.launch().contains("--device") ? ",\"deviceGiven\":true" : "")
@@ -2159,6 +2218,37 @@ public final class Serve {
       ws.close("no such app");
       return;
     }
+    Catalog.AppMeta appMeta = catalog.meta(app);
+    if (appMeta.isIos() && (appMeta.encrypted() || "unsupported".equals(appMeta.recommendedBackend()))) {
+      String why = appMeta.supportReason() != null ? appMeta.supportReason() : "this iOS build cannot be run";
+      if (seed != null) {
+        reopened.remove(seed);
+        reopenedChanged.remove(seed);
+      }
+      SlotPack.dropSeed(state, seed, null, System.err::println);
+      releaseSeed(seed);
+      ws.sendText("e " + Crash.endJson("ios-unsupported", why, null));
+      ws.sendText("x " + why);
+      ws.close("ios unsupported");
+      return;
+    }
+    if (appMeta.isIos() && !localIosSupported()) {
+      String why = "iOS apps run locally on your Mac via apksim beam (this server runs on Linux)";
+      if (seed != null) {
+        reopened.remove(seed);
+        reopenedChanged.remove(seed);
+      }
+      SlotPack.dropSeed(state, seed, null, System.err::println);
+      releaseSeed(seed);
+      ws.sendText("d {\"platform\":\"ios\",\"iosTarget\":" + Http.q(appMeta.iosTarget() == null ? "unknown" : appMeta.iosTarget())
+          + (appMeta.bundleId() != null ? ",\"bundleId\":" + Http.q(appMeta.bundleId()) : "")
+          + ",\"beamRequired\":true,\"allowBeam\":" + allowBeam + ",\"reason\":" + Http.q(why) + "}");
+      ws.sendText("e {\"reason\":\"beam-required\",\"beamRequired\":true,\"platform\":\"ios\",\"allowBeam\":" + allowBeam
+          + ",\"text\":" + Http.q(why) + "}");
+      ws.sendText("x " + why);
+      ws.close("beam required");
+      return;
+    }
     Session.Takeover takeover = null;
     String replay = r.param("replay");
     if (!beam && replay != null) {
@@ -2324,7 +2414,7 @@ public final class Serve {
    * view-only link's key to tell it, or null. Again for a tab that rejoins (issue 529), with `"rejoined":true`.
    */
   private String info(Session x, String shareKey, boolean rejoined) {
-    return "i {\"id\":" + Http.q(x.id) + ",\"app\":" + Http.q(x.app.name()) + (x.deviceSerial() != null ? deviceSizeField(x.deviceSerial()) : ",\"device\":" + Http.q(x.device))
+    return "i {\"id\":" + Http.q(x.id) + ",\"app\":" + Http.q(x.app.name()) + appMetaJson(x.appMeta()) + (x.deviceSerial() != null ? deviceSizeField(x.deviceSerial()) : ",\"device\":" + Http.q(x.device))
         + ",\"idleLimitS\":" + idleSeconds + ",\"logcat\":" + (beam || allowLogcat) + (beam && x.deviceSerial() == null ? ",\"keep\":" + x.keep : "")
         // Issue 626: a session on a real device says so, and which.
         + (x.deviceSerial() != null ? ",\"target\":\"device\",\"targetDevice\":" + deviceInfoJson(x.deviceSerial()) : "")
@@ -2385,10 +2475,47 @@ public final class Serve {
 
   // ---------------------------------------------------------------- beam (docs/beam.md)
 
+  /** If a cataloged iOS bundle is a `.app` directory, packs it into a cached `.app.zip` for HTTP download/Beam. */
+  private Path downloadableBuild(Path file) throws IOException {
+    if (!Files.isDirectory(file)) return file;
+    String dirHash = catalog.sha256(file);
+    Path out = state.resolve(home + "/downloads").resolve("dir-" + dirHash.substring(0, 24) + ".app.zip");
+    if (Files.isRegularFile(out)) return out;
+    Files.createDirectories(out.getParent());
+    Path tmp = Files.createTempFile(out.getParent(), "pack-", ".app.zip.tmp");
+    String rootName = file.getFileName().toString();
+    try {
+      try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(tmp));
+          var walk = Files.walk(file)) {
+        List<Path> entries = walk.sorted().toList();
+        byte[] buf = new byte[1 << 16];
+        for (Path p : entries) {
+          if (p.equals(file)) continue;
+          if (Files.isSymbolicLink(p)) continue;
+          String rel = rootName + "/" + file.relativize(p).toString().replace('\\', '/');
+          if (Files.isDirectory(p)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry(rel + "/"));
+            zos.closeEntry();
+          } else if (Files.isRegularFile(p)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry(rel));
+            try (InputStream in = Files.newInputStream(p)) {
+              for (int n; (n = in.read(buf)) > 0; ) zos.write(buf, 0, n);
+            }
+            zos.closeEntry();
+          }
+        }
+      }
+      Files.move(tmp, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    } finally {
+      Files.deleteIfExists(tmp);
+    }
+    return out;
+  }
+
   /**
    * `--allow-beam`: what the page tells this Mac's agent about an app (`GET /api/apps/ID/beam`: name, size, SHA-256,
-   * launch options), and the APK itself (`/apk`), which the page passes on when the agent does not have it. Only for
-   * an app this token holder could open a session on anyway.
+   * launch options), and the build itself (`/apk` or `/app`), which the page passes on when the agent does not have it.
+   * Only for an app this token holder could open a session on anyway.
    */
   private void beamApp(String id, boolean bytes, OutputStream out) throws IOException {
     Catalog.App a = catalog.find(id);
@@ -2402,13 +2529,13 @@ public final class Serve {
     }
     Path apk;
     try {
-      apk = catalog.file(a, what -> {}, () -> false);
+      apk = downloadableBuild(catalog.file(a, what -> {}, () -> false));
     } catch (IOException e) {
       Http.text(out, 409, e.getMessage());
       return;
     }
     if (bytes) {
-      Http.file(out, apk, "application/vnd.android.package-archive");
+      Http.file(out, apk, buildContentType(apk));
       return;
     }
     // The app's options as the Mac's agent takes them. A --skin is this server's: the Mac may not have it, so it goes as
@@ -2417,12 +2544,15 @@ public final class Serve {
     StringBuilder opts = new StringBuilder("[");
     for (String o : launch) opts.append(opts.length() > 1 ? "," : "").append(Http.q(o));
     String sha = catalog.sha256(apk);
-    Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + ",\"size\":" + Files.size(apk)
+    String wireName = Files.isDirectory(a.path() == null ? apk : a.path()) && a.name().endsWith(".app")
+        ? a.name() + ".zip" : a.name();
+    Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(wireName) + appMetaJson(a)
+        + ",\"size\":" + Files.size(apk)
         + ",\"sha256\":" + Http.q(sha) + ",\"options\":" + opts.append(']') + ",\"ticket\":" + Http.q(tickets.mint(a.id(), sha))
         + ",\"ticketSeconds\":" + tickets.lifetimeSeconds + "}");
   }
 
-  /** `GET`/`HEAD /api/beam/apk?ticket=T`: the APK a valid ticket names, while that app's file is still that build. */
+  /** `GET`/`HEAD /api/beam/apk?ticket=T` (and `/api/beam/app?ticket=T`): the build a valid ticket names, while unchanged. */
   private void beamDownload(Http.Request r, String ticket, OutputStream out) throws IOException {
     String[] t = tickets.check(ticket);
     Catalog.App a = t == null ? null : catalog.find(t[0]);
@@ -2432,7 +2562,7 @@ public final class Serve {
     }
     Path apk;
     try {
-      apk = catalog.file(a, what -> {}, () -> false);
+      apk = downloadableBuild(catalog.file(a, what -> {}, () -> false));
     } catch (IOException e) {
       Http.text(out, 409, e.getMessage());
       return;
@@ -2445,7 +2575,7 @@ public final class Serve {
     if (!head && r.header("range") == null) {
       System.err.printf("[serve] beam: %s downloaded by a visitor's agent%n", a.name());
     }
-    Http.file(out, apk, "application/vnd.android.package-archive", head, r.header("range"),
+    Http.file(out, apk, buildContentType(apk), head, r.header("range"),
         "X-Checksum-Sha256: " + t[1]);
   }
 
@@ -2560,29 +2690,33 @@ public final class Serve {
     Map<String, Object> rec = store.saved(id);
     if (rec == null || !origin.equals(rec.get("site"))) throw new IOException("saved session " + id + " is gone");
     String pkg = String.valueOf(rec.get("package"));
-    if (!pkg.matches("[A-Za-z0-9._]{1,255}")) throw new IOException("saved session " + id + " names no app");
+    if (!pkg.matches("[A-Za-z0-9._-]{1,255}") || pkg.startsWith(".") || pkg.contains("..")) {
+      throw new IOException("saved session " + id + " names no app");
+    }
     if (!reopen) {
       // Not while a tab has it open (an upload grant made before that tab's start reaches here only now): the copy would
       // be of data about to change, and its read would hold the lock that tab's session takes.
       if (savedOpen(id)) throw new IOException("saved session " + id + " is open in another tab on this Mac: close it first");
-      String own = dev.apksim.ApkCache.manifestPackage(apk);
+      String own = appIdentifier(apk);
       if (!pkg.equals(own)) {
         throw new IOException("this build is " + own + ", saved session " + id + " is " + pkg + "'s data: an app starts only on its own");
       }
-      List<String> saved = new ArrayList<>();
-      if (rec.get("signers") instanceof List<?> l) for (Object x : l) saved.add(String.valueOf(x));
-      String savedSha = rec.get("sha256") instanceof String h ? h : "";
-      if (saved.isEmpty() && catalog.hasBuild(savedSha)) saved = ApkSigners.of(catalog.buildFile(savedSha)).certs();
-      if (saved.isEmpty()) throw new IOException("saved session " + id + " does not say who signed its build, and that build is gone");
-      ApkSigners.Signers now;
-      try {
-        now = ApkSigners.of(apk);
-      } catch (IOException e) {
-        throw new IOException("this build's signer cannot be read (" + e.getMessage() + ")");
-      }
-      if (!now.certs().equals(saved)) {
-        throw new IOException("this build is signed by another key than saved session " + id + "'s (an update keeps the app's data"
-            + " only when the same key signs it: debug builds made on different machines have different debug keys)");
+      if (!dev.apksim.ios.IosArchive.isIosPath(apk) && !dev.apksim.ios.IosArchive.isIosZip(apk)) {
+        List<String> saved = new ArrayList<>();
+        if (rec.get("signers") instanceof List<?> l) for (Object x : l) saved.add(String.valueOf(x));
+        String savedSha = rec.get("sha256") instanceof String h ? h : "";
+        if (saved.isEmpty() && catalog.hasBuild(savedSha)) saved = ApkSigners.of(catalog.buildFile(savedSha)).certs();
+        if (saved.isEmpty()) throw new IOException("saved session " + id + " does not say who signed its build, and that build is gone");
+        ApkSigners.Signers now;
+        try {
+          now = ApkSigners.of(apk);
+        } catch (IOException e) {
+          throw new IOException("this build's signer cannot be read (" + e.getMessage() + ")");
+        }
+        if (!now.certs().equals(saved)) {
+          throw new IOException("this build is signed by another key than saved session " + id + "'s (an update keeps the app's data"
+              + " only when the same key signs it: debug builds made on different machines have different debug keys)");
+        }
       }
     }
     Path slot = state.resolve("cache/data").resolve(pkg).resolve("k" + id + "-0");
@@ -2742,7 +2876,7 @@ public final class Serve {
     if (pkg == null) throw new IOException("the data names no app");
     // Only into the build's own app folder: a pack naming another package (the owner's own app, say) would otherwise
     // put a site's files in that app's data folder.
-    String own = dev.apksim.ApkCache.manifestPackage(apk);
+    String own = appIdentifier(apk);
     if (!pkg.equals(own)) throw new IOException("the data is " + pkg + "'s, not this app's (" + own + ")");
     byte[] rnd = new byte[6];
     RANDOM.nextBytes(rnd);
@@ -2814,7 +2948,7 @@ public final class Serve {
       if (o != null && agent.trusted(o)) warmStandbyOnHello();  // only a site the owner trusts may cause a JVM to boot
       int[] pr = Beam.protocols();
       Http.json(out, 200, "{\"apksim\":" + Http.q(Beam.version(root)) + ",\"protocol\":" + pr[1] + ",\"minProtocol\":" + pr[0] + ",\"trusted\":"
-          + (o != null && agent.trusted(o)) + ",\"asking\":" + agent.asking(o) + ",\"switchVersion\":" + versionSwitch.offered() + ",\"switchWhen\":" + Http.q(store.readConfig().switchVersion()) + ",\"relay\":true,\"inspect\":" + Http.q(store.config.inspectNetwork()) + ",\"inspectOptOut\":true,\"max\":" + max + ",\"allowRequest\":[\"forward\",\"loopback\",\"host\"],\"forward\":" + (o != null && agent.trusted(o) ? forwardJson() : "[]") + ",\"adb\":" + store.allowAdbNow() + ",\"devices\":" + Http.q(store.devicesNow() ? "on" : "off") + ",\"devicesInspect\":" + Http.q(store.devicesInspectNow() ? "on" : "off") + ",\"loopback\":" + (o != null && agent.trusted(o) ? store.loopbackNow(port) : List.of()) + ",\"hosts\":" + (o != null && agent.trusted(o) ? hostsJson() : "[]") + ",\"maxBroadcasts\":" + dev.apksim.BroadcastSpec.COUNT_MAX + ",\"rejoinS\":" + rejoinGraceSeconds + ",\"options\":" + Catalog.optionsJson() + "}");
+          + (o != null && agent.trusted(o)) + ",\"asking\":" + agent.asking(o) + ",\"switchVersion\":" + versionSwitch.offered() + ",\"switchWhen\":" + Http.q(store.readConfig().switchVersion()) + ",\"relay\":true,\"ios\":" + localIosSupported() + ",\"inspect\":" + Http.q(store.config.inspectNetwork()) + ",\"inspectOptOut\":true,\"max\":" + max + ",\"allowRequest\":[\"forward\",\"loopback\",\"host\"],\"forward\":" + (o != null && agent.trusted(o) ? forwardJson() : "[]") + ",\"adb\":" + store.allowAdbNow() + ",\"devices\":" + Http.q(store.devicesNow() ? "on" : "off") + ",\"devicesInspect\":" + Http.q(store.devicesInspectNow() ? "on" : "off") + ",\"loopback\":" + (o != null && agent.trusted(o) ? store.loopbackNow(port) : List.of()) + ",\"hosts\":" + (o != null && agent.trusted(o) ? hostsJson() : "[]") + ",\"maxBroadcasts\":" + dev.apksim.BroadcastSpec.COUNT_MAX + ",\"rejoinS\":" + rejoinGraceSeconds + ",\"options\":" + Catalog.optionsJson() + "}");
       return;
     }
     // `apksim beam status` (docs/beam.md, phase 6): to a local tool only, never a page (a browser always sends Origin).
@@ -3492,9 +3626,11 @@ public final class Serve {
 
   private Catalog.App beamFetch(String origin, String from, String ticket, String sha, String name, long size, List<String> launch)
       throws IOException {
-    java.net.URI u = pageAddress(origin, from, "/api/beam/apk");
+    boolean iosRoute = from != null && from.endsWith("/api/beam/app");
+    java.net.URI u = pageAddress(origin, from, iosRoute ? "/api/beam/app" : "/api/beam/apk");
+    boolean acceptOctet = iosRoute || dev.apksim.ios.IosArchive.isIosName(name);
     return beamDownloadApk(origin, u.resolve(u.getRawPath() + "?ticket=" + java.net.URLEncoder.encode(ticket, StandardCharsets.UTF_8)),
-        null, false, sha, name, size, launch);
+        null, acceptOctet, sha, name, size, launch);
   }
 
   /**
@@ -3789,7 +3925,8 @@ public final class Serve {
         }
         if (code != 200) throw new IOException("the server answered " + code);
         String type = resp.headers().firstValue("content-type").orElse("");
-        if (!(type.startsWith("application/vnd.android.package-archive") || anyBinary && type.startsWith("application/octet-stream"))) {
+        boolean iosName = dev.apksim.ios.IosArchive.isIosName(name);
+        if (!(type.startsWith("application/vnd.android.package-archive") || (anyBinary || iosName) && type.startsWith("application/octet-stream"))) {
           throw new IOException("the server sent " + (type.isEmpty() ? "no content type" : type) + ", not an APK");
         }
         long length = resp.headers().firstValueAsLong("content-length").orElse(-1);
