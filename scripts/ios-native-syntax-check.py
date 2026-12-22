@@ -1330,6 +1330,16 @@ extern NSFileAttributeType const NSFileTypeSymbolicLink;
 - (BOOL)setAttributes:(NSDictionary<NSFileAttributeKey, id> *)attributes ofItemAtPath:(NSString *)path error:(NSError * _Nullable * _Nullable)error;
 @end
 
+typedef NS_OPTIONS(uint64_t, NSActivityOptions) {
+    NSActivityIdleDisplaySleepDisabled = (1ULL << 40),
+    NSActivityIdleSystemSleepDisabled = (1ULL << 20),
+    NSActivitySuddenTerminationDisabled = (1ULL << 14),
+    NSActivityAutomaticTerminationDisabled = (1ULL << 15),
+    NSActivityUserInitiated = (0x00FFFFFFULL | NSActivityIdleSystemSleepDisabled),
+    NSActivityUserInitiatedAllowingIdleSystemSleep = (NSActivityUserInitiated & ~NSActivityIdleSystemSleepDisabled),
+    NSActivityLatencyCritical = 0xFF00000000ULL,
+};
+
 @interface NSProcessInfo : NSObject
 @property (class, readonly, strong) NSProcessInfo *processInfo;
 @property (readonly, copy) NSDictionary<NSString *, NSString *> *environment;
@@ -1338,6 +1348,8 @@ extern NSFileAttributeType const NSFileTypeSymbolicLink;
 @property (readonly, copy) NSString *processName;
 @property (readonly) unsigned long long physicalMemory;
 @property (readonly) NSTimeInterval systemUptime;
+- (id<NSObject>)beginActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason;
+- (void)endActivity:(id<NSObject>)activity;
 @end
 
 @interface NSUserDefaults : NSObject

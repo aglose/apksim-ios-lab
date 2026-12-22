@@ -52,14 +52,14 @@ static NSString *compute_input_stamp(NSString *resolvedInput, const ApksimIosApp
     struct stat execSt;
     memset(&execSt, 0, sizeof(execSt));
     (void)stat(info->executable_path, &execSt);
-    return [NSString stringWithFormat:@"v1:dir:%@:%lld:%lld:%s:%s",
+    return [NSString stringWithFormat:@"v2:dir:%@:%lld:%lld:%s:%s",
             resolvedInput,
             (long long)execSt.st_size,
             (long long)execSt.st_mtimespec.tv_sec,
             info->bundle_id,
             info->executable_name];
   }
-  return [NSString stringWithFormat:@"v1:file:%@:%lld:%lld:%s:%s",
+  return [NSString stringWithFormat:@"v2:file:%@:%lld:%lld:%s:%s",
           resolvedInput,
           (long long)st.st_size,
           (long long)st.st_mtimespec.tv_sec,

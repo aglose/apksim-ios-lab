@@ -7,6 +7,9 @@
 #include <crt_externs.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <libkern/OSByteOrder.h>
+#include <mach-o/fat.h>
+#include <mach-o/loader.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +17,13 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifndef PLATFORM_IOS
+#define PLATFORM_IOS 2
+#endif
+#ifndef PLATFORM_MACCATALYST
+#define PLATFORM_MACCATALYST 6
+#endif
 
 static NSString *const kApksimCodesignErrorDomain = @"dev.apksim.ios.uikitmac.codesign";
 
@@ -284,6 +294,166 @@ static NSString *write_temp_entitlements(NSDictionary<NSString *, id> *entitleme
   return path;
 }
 
+// Rewrites LC_BUILD_VERSION platform from PLATFORM_IOS (2) to PLATFORM_MACCATALYST (6)
+// for a single 64-bit Mach-O slice so Apple Silicon macOS with SIP enabled will execute
+// an ad-hoc signed iOS .ipa binary (AMFI rejects ad-hoc PLATFORM_IOS binaries with SIGKILL,
+// whereas ad-hoc PLATFORM_MACCATALYST binaries run natively on Apple Silicon UIKitForMac
+// and match the platform of libapksim_ios_shim.dylib).
+static BOOL patch_macho64_slice(int fd, uint64_t sliceOff, uint64_t sliceSize, BOOL *needsVtoolOut) {
+  if (sliceSize < sizeof(struct mach_header_64)) return NO;
+
+  struct mach_header_64 hdr;
+  if (pread(fd, &hdr, sizeof(hdr), (off_t)sliceOff) != (ssize_t)sizeof(hdr)) return NO;
+  if (hdr.magic != MH_MAGIC_64) return NO;
+  if ((uint64_t)sizeof(hdr) + (uint64_t)hdr.sizeofcmds > sliceSize) return NO;
+
+  uint64_t cmdOff = sliceOff + sizeof(hdr);
+  uint64_t cmdEnd = cmdOff + hdr.sizeofcmds;
+  BOOL patched = NO;
+  BOOL sawBuildVersion = NO;
+  BOOL sawMinIphoneOS = NO;
+
+  for (uint32_t i = 0; i < hdr.ncmds; i++) {
+    if (cmdOff + sizeof(struct load_command) > cmdEnd) break;
+    struct load_command lc;
+    if (pread(fd, &lc, sizeof(lc), (off_t)cmdOff) != (ssize_t)sizeof(lc)) break;
+    if (lc.cmdsize < sizeof(struct load_command) || cmdOff + lc.cmdsize > cmdEnd) break;
+
+    if (lc.cmd == LC_BUILD_VERSION && lc.cmdsize >= sizeof(struct build_version_command)) {
+      sawBuildVersion = YES;
+      struct build_version_command bvc;
+      if (pread(fd, &bvc, sizeof(bvc), (off_t)cmdOff) == (ssize_t)sizeof(bvc)) {
+        if (bvc.platform == PLATFORM_IOS) {
+          bvc.platform = PLATFORM_MACCATALYST;
+          const uint32_t kMinCatalyst = (13u << 16) | (1u << 8);  // 13.1.0
+          if (bvc.minos < kMinCatalyst) bvc.minos = kMinCatalyst;
+          if (bvc.sdk < bvc.minos) bvc.sdk = bvc.minos;
+          if (pwrite(fd, &bvc, sizeof(bvc), (off_t)cmdOff) == (ssize_t)sizeof(bvc)) {
+            patched = YES;
+          }
+        }
+      }
+    } else if (lc.cmd == LC_VERSION_MIN_IPHONEOS) {
+      sawMinIphoneOS = YES;
+    }
+
+    cmdOff += lc.cmdsize;
+  }
+
+  if (!sawBuildVersion && sawMinIphoneOS && needsVtoolOut) {
+    *needsVtoolOut = YES;
+  }
+  return patched;
+}
+
+static BOOL run_vtool_to_maccatalyst(NSString *path) {
+  NSString *tmpPath = [path stringByAppendingFormat:@".vtool-%d-%u", (int)getpid(), arc4random()];
+  const char *argv[] = {
+      "/usr/bin/vtool",
+      "-set-build-version", "maccatalyst", "15.0", "15.0",
+      "-replace",
+      "-output", tmpPath.fileSystemRepresentation,
+      path.fileSystemRepresentation,
+      NULL};
+  pid_t pid = 0;
+  int rc = posix_spawn(&pid, "/usr/bin/vtool", NULL, NULL, (char *const *)argv, *_NSGetEnviron());
+  if (rc != 0) return NO;
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    unlink(tmpPath.fileSystemRepresentation);
+    return NO;
+  }
+  if (rename(tmpPath.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+    unlink(tmpPath.fileSystemRepresentation);
+    return NO;
+  }
+  return YES;
+}
+
+// Inspects a single regular file; if it is a Mach-O containing PLATFORM_IOS slices,
+// rewrites them to PLATFORM_MACCATALYST before ad-hoc code signing.
+static void patch_macho_file_if_ios(NSString *path) {
+  const char *fs = path.fileSystemRepresentation;
+  struct stat st;
+  if (lstat(fs, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < (off_t)sizeof(struct mach_header_64)) {
+    return;
+  }
+
+  int fd = open(fs, O_RDONLY);
+  if (fd < 0) return;
+  uint32_t magic = 0;
+  ssize_t n = pread(fd, &magic, sizeof(magic), 0);
+  close(fd);
+  if (n != (ssize_t)sizeof(magic)) return;
+
+  BOOL isThin64 = (magic == MH_MAGIC_64);
+  BOOL isFat32 = (magic == FAT_MAGIC || magic == FAT_CIGAM);
+  BOOL isFat64 = (magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64);
+  if (!isThin64 && !isFat32 && !isFat64) return;
+
+  BOOL restoredMode = NO;
+  mode_t origMode = st.st_mode & 07777;
+  if ((origMode & S_IWUSR) == 0) {
+    if (chmod(fs, origMode | S_IWUSR) == 0) restoredMode = YES;
+  }
+
+  fd = open(fs, O_RDWR);
+  if (fd < 0) {
+    if (restoredMode) (void)chmod(fs, origMode);
+    return;
+  }
+
+  uint64_t fileSize = (uint64_t)st.st_size;
+  BOOL needsVtool = NO;
+
+  if (isThin64) {
+    (void)patch_macho64_slice(fd, 0, fileSize, &needsVtool);
+  } else {
+    struct fat_header fh;
+    if (pread(fd, &fh, sizeof(fh), 0) == (ssize_t)sizeof(fh)) {
+      uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+      if (nfat > 64) nfat = 64;
+      for (uint32_t i = 0; i < nfat; i++) {
+        uint64_t sOff = 0, sSize = 0;
+        if (isFat32) {
+          struct fat_arch fa;
+          off_t ao = (off_t)(sizeof(fh) + (size_t)i * sizeof(fa));
+          if (pread(fd, &fa, sizeof(fa), ao) != (ssize_t)sizeof(fa)) break;
+          sOff = OSSwapBigToHostInt32(fa.offset);
+          sSize = OSSwapBigToHostInt32(fa.size);
+        } else {
+          struct fat_arch_64 fa64;
+          off_t ao = (off_t)(sizeof(fh) + (size_t)i * sizeof(fa64));
+          if (pread(fd, &fa64, sizeof(fa64), ao) != (ssize_t)sizeof(fa64)) break;
+          sOff = OSSwapBigToHostInt64(fa64.offset);
+          sSize = OSSwapBigToHostInt64(fa64.size);
+        }
+        if (sOff <= fileSize && sSize <= fileSize - sOff) {
+          (void)patch_macho64_slice(fd, sOff, sSize, &needsVtool);
+        }
+      }
+    }
+  }
+  close(fd);
+
+  if (needsVtool) {
+    (void)run_vtool_to_maccatalyst(path);
+  }
+  if (restoredMode) {
+    (void)chmod(fs, origMode);
+  }
+}
+
+static void patch_bundle_machos_for_maccatalyst(NSString *appBundlePath) {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSDirectoryEnumerator<NSString *> *en = [fm enumeratorAtPath:appBundlePath];
+  for (NSString *rel in en) {
+    NSString *full = [appBundlePath stringByAppendingPathComponent:rel];
+    patch_macho_file_if_ios(full);
+  }
+}
+
 // Removes any embedded.mobileprovision files inside appBundlePath (App Store or ad-hoc
 // provisioning profiles conflict with local ad-hoc signatures under AMFI).
 static void strip_mobileprovision_files(NSString *appBundlePath) {
@@ -380,8 +550,11 @@ BOOL apksim_codesign_resign_app_bundle(NSString *appBundlePath, NSError **errorO
   NSDictionary<NSString *, id> *origAppEnt = apksim_codesign_read_entitlements(appBundlePath);
   NSDictionary<NSString *, id> *sanitizedAppEnt = apksim_codesign_sanitize_entitlements(origAppEnt, NO);
 
-  // Strip embedded provisioning profiles that conflict with ad-hoc signing.
+  // Strip embedded provisioning profiles that conflict with ad-hoc signing, and rewrite
+  // PLATFORM_IOS slices to PLATFORM_MACCATALYST so ad-hoc signed binaries launch natively
+  // on Apple Silicon macOS with SIP enabled and accept libapksim_ios_shim.dylib.
   strip_mobileprovision_files(appBundlePath);
+  patch_bundle_machos_for_maccatalyst(appBundlePath);
 
   // Sign nested binaries/frameworks/plugins from deepest to shallowest.
   NSArray<NSString *> *nested = collect_nested_signables(appBundlePath);

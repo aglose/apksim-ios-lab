@@ -57,7 +57,7 @@ typedef struct {
 typedef union {
   ApksimIndigoTouch touch;
   ApksimIndigoButton button;
-  uint8_t raw[128];
+  uint8_t raw[144];
 } ApksimIndigoEvent;
 
 typedef struct {
@@ -68,15 +68,25 @@ typedef struct {
 } ApksimIndigoPayload;
 
 typedef struct {
-  uint32_t innerSize;
-  uint8_t eventType;      // 1=button/keyboard, 2=touch
+  uint32_t mach_header[6];   // 24-byte mach_msg_header_t (filled by SimDeviceLegacyHIDClient)
+  uint32_t innerSize;        // sizeof(ApksimIndigoPayload) == 0xa0 (160)
+  uint8_t eventType;         // payload count: 1=button/keyboard, 2=single-finger touch (parent+child)
   uint8_t reserved[3];
-  uint32_t sequenceNumber;
-  uint32_t field4;
-  uint32_t field5;
   ApksimIndigoPayload payload;
 } ApksimIndigoMessage;
+
+typedef struct {
+  uint32_t mach_header[6];
+  uint32_t innerSize;
+  uint8_t eventType;
+  uint8_t reserved[3];
+  ApksimIndigoPayload payloads[2];
+} ApksimIndigoTouchMessage;
 #pragma pack(pop)
+
+_Static_assert(sizeof(ApksimIndigoPayload) == 0xa0, "IndigoPayload ABI size must be 0xa0");
+_Static_assert(sizeof(ApksimIndigoMessage) == 0xc0, "IndigoMessage ABI size must be 0xc0");
+_Static_assert(sizeof(ApksimIndigoTouchMessage) == 0x160, "IndigoTouchMessage ABI size must be 0x160");
 
 // Optional SimulatorKit helper C entrypoints resolved via dlsym.
 typedef void *(*IndigoButtonFn)(int source, int op, int target);
@@ -138,6 +148,7 @@ ApksimSimInput *sim_input_create(ApksimSimPool *pool, ApksimSimCapture *capture)
 
     void *dev_ptr = sim_pool_sim_device(pool);
     Class hid_cls = NSClassFromString(@"SimDeviceLegacyHIDClient");
+    if (!hid_cls) hid_cls = NSClassFromString(@"SimulatorKit.SimDeviceLegacyHIDClient");
     if (dev_ptr && hid_cls && [hid_cls instancesRespondToSelector:@selector(initWithDevice:error:)]) {
       id dev = (__bridge id)dev_ptr;
       NSError *err = nil;
@@ -213,37 +224,52 @@ static void normalize_coords(const ApksimSimInput *in, double x, double y, doubl
   *ry = ny;
 }
 
-static ApksimIndigoMessage *build_touch_msg(ApksimSimInput *in,
-                                            double rx,
-                                            double ry,
-                                            uint32_t finger,
-                                            ApksimTouchPhase phase) {
-  ApksimIndigoMessage *m = (ApksimIndigoMessage *)calloc(1, sizeof(ApksimIndigoMessage));
+static void *build_touch_msg(ApksimSimInput *in,
+                             double rx,
+                             double ry,
+                             uint32_t finger,
+                             ApksimTouchPhase phase) {
+  (void)in;
+  ApksimIndigoTouchMessage *m = (ApksimIndigoTouchMessage *)calloc(1, sizeof(ApksimIndigoTouchMessage));
   if (!m) return NULL;
-  m->innerSize = (uint32_t)sizeof(ApksimIndigoPayload);
-  m->eventType = 2;  // IndigoEventTypeTouch
-  m->sequenceNumber = ++in->seq;
-  m->payload.field1 = 0x0000000b;
-  m->payload.timestamp = mach_absolute_time();
-  m->payload.field3 = 0x32;  // IndigoTargetDigitizer
+  uint64_t ts = mach_absolute_time();
+  uint32_t touching = (phase == APKSIM_TOUCH_UP) ? 0u : 1u;
+  uint32_t op = (phase == APKSIM_TOUCH_DOWN) ? 1u : ((phase == APKSIM_TOUCH_MOVE) ? 2u : 0u);
 
-  ApksimIndigoTouch *t = &m->payload.event.touch;
-  t->field1 = 0x04;
-  t->field2 = 0x01;
-  t->field3 = 0x02;
-  t->xRatio = rx;
-  t->yRatio = ry;
-  t->field9 = finger;
-  if (phase == APKSIM_TOUCH_DOWN) {
-    t->field10 = 1;  // down
-    t->field11 = 1;  // touching
-  } else if (phase == APKSIM_TOUCH_MOVE) {
-    t->field10 = 2;  // moved
-    t->field11 = 1;  // touching
-  } else {
-    t->field10 = 4;  // up / cancel
-    t->field11 = 0;  // lifted
-  }
+  m->innerSize = (uint32_t)sizeof(ApksimIndigoPayload);
+  m->eventType = 2;  // parent digitizer payload + child finger payload
+
+  // Parent digitizer payload
+  m->payloads[0].field1 = 0x0000000b;
+  m->payloads[0].timestamp = ts;
+  m->payloads[0].field3 = 0;
+  ApksimIndigoTouch *p = &m->payloads[0].event.touch;
+  p->field1 = 0x00400002;
+  p->field2 = 1;
+  p->field3 = 2;
+  p->xRatio = rx;
+  p->yRatio = ry;
+  p->field9 = op;
+  p->field10 = touching;
+  p->field11 = 0x32;  // IndigoTargetDigitizer
+  p->field12 = 1;
+  p->field13 = 2;
+
+  // Child finger payload
+  m->payloads[1].field1 = 0x0000000b;
+  m->payloads[1].timestamp = ts;
+  m->payloads[1].field3 = 0;
+  ApksimIndigoTouch *c = &m->payloads[1].event.touch;
+  c->field1 = 0x00400004;
+  c->field2 = finger;
+  c->field3 = 2;
+  c->xRatio = rx;
+  c->yRatio = ry;
+  c->field9 = op;
+  c->field10 = touching;
+  c->field11 = 0x32;
+  c->field12 = 1;
+  c->field13 = 2;
   return m;
 }
 
@@ -252,7 +278,7 @@ bool sim_input_touch(ApksimSimInput *in, ApksimTouchPhase phase, double x, doubl
   if (!in) return false;
   double rx = 0.0, ry = 0.0;
   normalize_coords(in, x, y, &rx, &ry);
-  ApksimIndigoMessage *m = build_touch_msg(in, rx, ry, 1, phase);
+  void *m = build_touch_msg(in, rx, ry, 1, phase);
   return send_indigo_message(in, m, err_buf, err_cap);
 }
 
@@ -343,7 +369,7 @@ static bool send_hw_button(ApksimSimInput *in, int source, char *err_buf, size_t
       if (m) {
         m->innerSize = (uint32_t)sizeof(ApksimIndigoPayload);
         m->eventType = 1;  // IndigoEventTypeButton
-        m->sequenceNumber = ++in->seq;
+        m->payload.field1 = 2;
         m->payload.timestamp = mach_absolute_time();
         m->payload.event.button.eventSource = (uint32_t)source;
         m->payload.event.button.eventType = (uint32_t)op;
@@ -388,7 +414,7 @@ static bool send_hid_key_event(ApksimSimInput *in, uint32_t hid_code, bool down,
     if (m) {
       m->innerSize = (uint32_t)sizeof(ApksimIndigoPayload);
       m->eventType = 1;
-      m->sequenceNumber = ++in->seq;
+      m->payload.field1 = 2;
       m->payload.timestamp = mach_absolute_time();
       m->payload.event.button.eventSource = 0;  // keyboard
       m->payload.event.button.eventType = (uint32_t)op;

@@ -20,6 +20,9 @@
 
 static ApksimServer *gShimServer = NULL;
 static _Atomic int gShimCleanedUp = 0;
+static _Atomic int gShimServerStarted = 0;
+static ApksimShimConfig *gShimConfig = nil;
+static id<NSObject> gActivityToken = nil;
 
 static NSString *env_string(const char *name) {
   const char *v = getenv(name);
@@ -117,50 +120,27 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
   });
 }
 
-__attribute__((constructor))
-static void apksim_ios_shim_init(void) {
-  const char *gate = getenv("APKSIM_IOS_SHIM");
-  if (!gate || strcmp(gate, "1") != 0) {
+static void start_shim_server_once(void) {
+  int expected = 0;
+  if (!atomic_compare_exchange_strong(&gShimServerStarted, &expected, 1)) {
     return;
   }
-  // Clear gate immediately so child processes spawned by the app never start a second server.
-  unsetenv("APKSIM_IOS_SHIM");
 
   @autoreleasepool {
-    ApksimShimConfig *cfg = [[ApksimShimConfig alloc] init];
-    cfg.dataDir = env_string("APKSIM_IOS_DATA_DIR");
-    cfg.bundleId = env_string("APKSIM_IOS_BUNDLE_ID") ?: [[NSBundle mainBundle] bundleIdentifier];
-    cfg.appPath = env_string("APKSIM_IOS_APP_PATH") ?: [[NSBundle mainBundle] bundlePath];
-    cfg.deviceName = env_string("APKSIM_IOS_DEVICE") ?: @"iPhone";
-    cfg.appearance = env_string("APKSIM_IOS_APPEARANCE");
-    cfg.locale = env_string("APKSIM_IOS_LOCALE");
-    cfg.timezone = env_string("APKSIM_IOS_TIMEZONE");
-    cfg.windowMode = env_string("APKSIM_IOS_WINDOW");
-    cfg.initialShotPath = env_string("APKSIM_IOS_SHOT");
-    cfg.headless = env_bool("APKSIM_IOS_HEADLESS");
-    cfg.exitAfterFirstFrame = env_bool("APKSIM_IOS_EXIT_AFTER_FIRST_FRAME");
-    cfg.maxFps = env_int("APKSIM_IOS_MAX_FPS", 60);
+    ApksimShimConfig *cfg = gShimConfig;
+    if (!cfg) return;
 
-    // 1. Install network proxy & custom CA trust swizzles BEFORE main() initializes NSURLSession.
-    NSString *proxy = env_string("APKSIM_IOS_NET_PROXY");
-    NSString *caCert = env_string("APKSIM_IOS_CA_CERT");
-    BOOL noNetwork = env_bool("APKSIM_IOS_NO_NETWORK");
-    apksim_shim_net_install(proxy, caCert, noNetwork);
-
-    // 2. Apply initial timezone & locale before the app reads them.
-    if (cfg.timezone.length > 0) {
-      NSTimeZone *tz = [NSTimeZone timeZoneWithName:cfg.timezone];
-      if (tz) [NSTimeZone setDefaultTimeZone:tz];
-    }
-    if (cfg.locale.length > 0) {
-      [[NSUserDefaults standardUserDefaults] setObject:@[cfg.locale] forKey:@"AppleLanguages"];
-      [[NSUserDefaults standardUserDefaults] synchronize];
+    // Prevent AppNap / RunningBoard from suspending the process or defuncting sockets
+    // while running headlessly or without user interaction.
+    if (!gActivityToken) {
+      NSActivityOptions opts = NSActivityUserInitiatedAllowingIdleSystemSleep |
+                               NSActivityLatencyCritical;
+      gActivityToken = [[NSProcessInfo processInfo] beginActivityWithOptions:opts
+                                                                      reason:@"apksim control server"];
     }
 
-    apksim_shim_controls_init(cfg);
-
-    // 3. Start the loopback control + binary FrameStream server immediately so
-    //    `[apksim] control port <N>` reaches Serve/Beam/CLI before UIKit finishes booting.
+    // Start the loopback control + binary FrameStream server after RunningBoard's
+    // pre-launch socket teardown has completed and UIKit has initialized the app.
     NSString *controlSpec = env_string("APKSIM_IOS_CONTROL");
     int reqPort = 0;
     if (controlSpec.length > 0 && ![controlSpec isEqualToString:@"auto"]) {
@@ -217,33 +197,10 @@ static void apksim_ios_shim_init(void) {
       pthread_detach(watcher);
     }
 
-    // 4. Observe app/scene activation to apply initial appearance, size, and headless window policy.
-    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    [nc addObserverForName:UIApplicationDidFinishLaunchingNotification
-                    object:nil
-                     queue:[NSOperationQueue mainQueue]
-                usingBlock:^(NSNotification * _Nonnull note) {
-                  (void)note;
-                  apksim_shim_controls_apply_initial_window_state();
-                }];
-    [nc addObserverForName:UISceneDidActivateNotification
-                    object:nil
-                     queue:[NSOperationQueue mainQueue]
-                usingBlock:^(NSNotification * _Nonnull note) {
-                  (void)note;
-                  apksim_shim_controls_apply_initial_window_state();
-                }];
-
-    // Also run one delayed fallback in case UIKit activates the scene before observers attach.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(250 * NSEC_PER_MSEC)),
-                   dispatch_get_main_queue(), ^{
-                     apksim_shim_controls_apply_initial_window_state();
-                   });
-
-    // 5. Handle --shot / --exit-after-first-frame if requested.
+    // Handle --shot / --exit-after-first-frame if requested.
     schedule_first_frame_actions(cfg.initialShotPath, cfg.exitAfterFirstFrame);
 
-    // 6. Optional watchdog timeout (--timeout SECONDS).
+    // Optional watchdog timeout (--timeout SECONDS).
     int timeoutSec = env_int("APKSIM_IOS_TIMEOUT", 0);
     if (timeoutSec > 0) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeoutSec * NSEC_PER_SEC),
@@ -254,5 +211,80 @@ static void apksim_ios_shim_init(void) {
                        _exit(124);
                      });
     }
+  }
+}
+
+__attribute__((constructor))
+static void apksim_ios_shim_init(void) {
+  const char *gate = getenv("APKSIM_IOS_SHIM");
+  if (!gate || strcmp(gate, "1") != 0) {
+    return;
+  }
+  // Clear gate immediately so child processes spawned by the app never start a second server.
+  unsetenv("APKSIM_IOS_SHIM");
+
+  @autoreleasepool {
+    ApksimShimConfig *cfg = [[ApksimShimConfig alloc] init];
+    cfg.dataDir = env_string("APKSIM_IOS_DATA_DIR");
+    cfg.bundleId = env_string("APKSIM_IOS_BUNDLE_ID") ?: [[NSBundle mainBundle] bundleIdentifier];
+    cfg.appPath = env_string("APKSIM_IOS_APP_PATH") ?: [[NSBundle mainBundle] bundlePath];
+    cfg.deviceName = env_string("APKSIM_IOS_DEVICE") ?: @"iPhone";
+    cfg.appearance = env_string("APKSIM_IOS_APPEARANCE");
+    cfg.locale = env_string("APKSIM_IOS_LOCALE");
+    cfg.timezone = env_string("APKSIM_IOS_TIMEZONE");
+    cfg.windowMode = env_string("APKSIM_IOS_WINDOW");
+    cfg.initialShotPath = env_string("APKSIM_IOS_SHOT");
+    cfg.headless = env_bool("APKSIM_IOS_HEADLESS");
+    cfg.exitAfterFirstFrame = env_bool("APKSIM_IOS_EXIT_AFTER_FIRST_FRAME");
+    cfg.maxFps = env_int("APKSIM_IOS_MAX_FPS", 60);
+    gShimConfig = cfg;
+
+    // 1. Install network proxy & custom CA trust swizzles BEFORE main() initializes NSURLSession.
+    NSString *proxy = env_string("APKSIM_IOS_NET_PROXY");
+    NSString *caCert = env_string("APKSIM_IOS_CA_CERT");
+    BOOL noNetwork = env_bool("APKSIM_IOS_NO_NETWORK");
+    apksim_shim_net_install(proxy, caCert, noNetwork);
+
+    // 2. Apply initial timezone & locale before the app reads them.
+    if (cfg.timezone.length > 0) {
+      NSTimeZone *tz = [NSTimeZone timeZoneWithName:cfg.timezone];
+      if (tz) [NSTimeZone setDefaultTimeZone:tz];
+    }
+    if (cfg.locale.length > 0) {
+      [[NSUserDefaults standardUserDefaults] setObject:@[cfg.locale] forKey:@"AppleLanguages"];
+      [[NSUserDefaults standardUserDefaults] synchronize];
+    }
+
+    apksim_shim_controls_init(cfg);
+
+    // 3. Observe app/scene activation to apply initial appearance/size/window policy
+    //    and bind the control server AFTER RunningBoard's launch-time socket reset
+    //    and UIWindow creation.
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserverForName:UIApplicationDidFinishLaunchingNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification * _Nonnull note) {
+                  (void)note;
+                  dispatch_async(dispatch_get_main_queue(), ^{
+                    apksim_shim_controls_apply_initial_window_state();
+                    start_shim_server_once();
+                  });
+                }];
+    [nc addObserverForName:UISceneDidActivateNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification * _Nonnull note) {
+                  (void)note;
+                  apksim_shim_controls_apply_initial_window_state();
+                  start_shim_server_once();
+                }];
+
+    // Fallback in case UIKit activates the scene before observers attach or never posts them.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1500 * NSEC_PER_MSEC)),
+                   dispatch_get_main_queue(), ^{
+                     apksim_shim_controls_apply_initial_window_state();
+                     start_shim_server_once();
+                   });
   }
 }

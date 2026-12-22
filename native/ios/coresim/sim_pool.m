@@ -113,6 +113,46 @@ static NSString *canonical_device_query(const char *requested) {
   return s;
 }
 
+static int device_model_rank(NSString *low) {
+  if ([low hasPrefix:@"iphone "]) {
+    const char *p = [low UTF8String] + 7;
+    if (isdigit((unsigned char)*p)) {
+      int gen = (int)strtol(p, NULL, 10);
+      int bonus = 2;
+      if ([low containsString:@"pro max"] || [low containsString:@"plus"] || [low containsString:@"mini"]) {
+        bonus = 1;
+      } else if ([low containsString:@"pro"]) {
+        bonus = 3;
+      } else if (![low containsString:@"e"]) {
+        bonus = 4;  // Prefer standard non-Max iPhone model of the latest generation.
+      }
+      return gen * 10 + bonus;
+    }
+    return [low containsString:@"se"] ? 1 : 5;
+  }
+  if ([low hasPrefix:@"ipad"]) {
+    // Prefer newer Apple Silicon M-series or higher generation iPads.
+    const char *s = [low UTF8String];
+    const char *m = strstr(s, "(m");
+    if (m && isdigit((unsigned char)m[2])) {
+      return 1000 + (int)strtol(m + 2, NULL, 10) * 10;
+    }
+    const char *a = strstr(s, "(a");
+    if (a && isdigit((unsigned char)a[2])) {
+      return 500 + (int)strtol(a + 2, NULL, 10) * 10;
+    }
+    // Extract "(Nth generation)"
+    for (const char *q = s; *q; q++) {
+      if (*q == '(' && isdigit((unsigned char)q[1])) {
+        int gen = (int)strtol(q + 1, NULL, 10);
+        if (strstr(q, "generation")) return 100 + gen * 10;
+      }
+    }
+    return 10;
+  }
+  return 0;
+}
+
 static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *requested_device,
                                         char *err_buf, size_t err_cap) {
   @autoreleasepool {
@@ -156,25 +196,33 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
     snprintf(pool->runtime_id, sizeof(pool->runtime_id), "%s", [rt_id UTF8String]);
     snprintf(pool->runtime_name, sizeof(pool->runtime_name), "%s", [rt_name UTF8String]);
 
-    // 2. Query available device types.
-    const char *dt_args[] = {"list", "-j", "devicetypes", NULL};
-    char *dt_out = NULL;
-    rc = sim_pool_simctl(pool, dt_args, 30000, &dt_out);
-    NSDictionary *dt_json = (rc == 0) ? parse_json_dict(dt_out) : nil;
-    free(dt_out);
-    if (!dt_json) {
-      pool_err(err_buf, err_cap, "xcrun simctl list devicetypes failed");
-      return false;
+    // 2. Prefer device types explicitly supported by the selected runtime.
+    //    Fall back to `simctl list devicetypes` only if the runtime omits supportedDeviceTypes.
+    NSArray *dts = [best_rt[@"supportedDeviceTypes"] isKindOfClass:[NSArray class]]
+                       ? (NSArray *)best_rt[@"supportedDeviceTypes"]
+                       : nil;
+    if (!dts || [dts count] == 0) {
+      const char *dt_args[] = {"list", "-j", "devicetypes", NULL};
+      char *dt_out = NULL;
+      rc = sim_pool_simctl(pool, dt_args, 30000, &dt_out);
+      NSDictionary *dt_json = (rc == 0) ? parse_json_dict(dt_out) : nil;
+      free(dt_out);
+      if (!dt_json) {
+        pool_err(err_buf, err_cap, "xcrun simctl list devicetypes failed");
+        return false;
+      }
+      dts = dt_json[@"devicetypes"];
     }
 
     NSString *query = canonical_device_query(requested_device);
     NSString *query_low = [query lowercaseString];
     bool want_ipad = [query_low containsString:@"ipad"];
 
-    NSArray *dts = dt_json[@"devicetypes"];
     NSDictionary *exact = nil;
     NSDictionary *prefix = nil;
+    int prefix_rank = -1;
     NSDictionary *fallback = nil;
+    int fallback_rank = -1;
     if ([dts isKindOfClass:[NSArray class]]) {
       for (id item in dts) {
         if (![item isKindOfClass:[NSDictionary class]]) continue;
@@ -183,18 +231,22 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
         NSString *ident = dt[@"identifier"];
         if (![name isKindOfClass:[NSString class]] || ![ident isKindOfClass:[NSString class]]) continue;
         NSString *low = [name lowercaseString];
+        int rank = device_model_rank(low);
 
         if ([low isEqualToString:query_low] || [[ident lowercaseString] isEqualToString:query_low]) {
           exact = dt;
           break;
         }
-        if ([low containsString:query_low]) {
-          prefix = dt;  // Prefer latest matching model (list is oldest -> newest)
+        if ([low containsString:query_low] && rank > prefix_rank) {
+          prefix = dt;
+          prefix_rank = rank;
         }
-        if (want_ipad && [low hasPrefix:@"ipad"]) {
+        if (want_ipad && [low hasPrefix:@"ipad"] && rank > fallback_rank) {
           fallback = dt;
-        } else if (!want_ipad && [low hasPrefix:@"iphone"] && ![low containsString:@"se"]) {
+          fallback_rank = rank;
+        } else if (!want_ipad && [low hasPrefix:@"iphone"] && ![low containsString:@"se"] && rank > fallback_rank) {
           fallback = dt;
+          fallback_rank = rank;
         }
       }
     }

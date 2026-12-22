@@ -353,116 +353,126 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
     print(f"Available iOS runtimes: {[r['name'] for r in ios_runtimes]}", flush=True)
 
     state_dir = tmp / "state-coresim"
+    pool_dir = state_dir / "ios" / "pool"
     env = dict(os.environ)
     env["APKSIM_HOME"] = str(state_dir)
 
-    t0 = time.monotonic()
-    proc = subprocess.Popen(
-        [
-            str(ROOT / "apksim"),
-            "--headless", "--fresh", "--control", "auto",
-            "--ios-backend", "coresim", "--ios-profile", "diet",
-            str(sim_zip),
-        ],
-        cwd=str(ROOT),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
     try:
-        port, _ = wait_for_control_port(proc, timeout=180.0)
-        boot_s = time.monotonic() - t0
-        print(f"CoreSimulator diet runner ready on port {port} in {boot_s:.2f}s", flush=True)
+        t0 = time.monotonic()
+        proc = subprocess.Popen(
+            [
+                str(ROOT / "apksim"),
+                "--headless", "--fresh", "--control", "auto",
+                "--ios-backend", "coresim", "--ios-profile", "diet",
+                str(sim_zip),
+            ],
+            cwd=str(ROOT),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            port, _ = wait_for_control_port(proc, timeout=180.0)
+            boot_s = time.monotonic() - t0
+            print(f"CoreSimulator diet runner ready on port {port} in {boot_s:.2f}s", flush=True)
 
-        assert ctl_send(port, "ping") == "pong"
-        disp = ctl_send(port, "display")
-        print(f"  display: {disp}", flush=True)
-        stats = ctl_send(port, "stats")
-        print(f"  stats: {stats}", flush=True)
+            assert ctl_send(port, "ping") == "pong"
+            disp = ctl_send(port, "display")
+            print(f"  display: {disp}", flush=True)
+            stats = ctl_send(port, "stats")
+            print(f"  stats: {stats}", flush=True)
 
-        # Give UIKit a moment to draw first frame
-        time.sleep(1.0)
-        shot_light = tmp / "coresim_light.png"
-        r = ctl_send(port, f"shot {shot_light}")
-        print(f"  shot light: {r}", flush=True)
-        assert r.startswith("ok") and shot_light.exists() and shot_light.stat().st_size > 1000
-        assert shot_light.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+            # Give UIKit a moment to draw first frame
+            time.sleep(1.0)
+            shot_light = tmp / "coresim_light.png"
+            r = ctl_send(port, f"shot {shot_light}")
+            print(f"  shot light: {r}", flush=True)
+            assert r.startswith("ok") and shot_light.exists() and shot_light.stat().st_size > 1000
+            assert shot_light.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
-        # Binary frame streams (JPEG + VideoToolbox H.264)
-        verify_stream(port, "stream 80", "ok stream", "jpeg")
-        verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")
+            # Binary frame streams (JPEG + VideoToolbox H.264)
+            verify_stream(port, "stream 80", "ok stream", "jpeg")
+            verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")
 
-        # Device controls & UI tree
-        for cmd in [
-            "appearance dark",
-            "appearance",
-            "biometrics enroll",
-            "biometrics match",
-            "location 37.7749 -122.4194",
-            "clipboard set apksim-e2e",
-            "viewtree",
-            "nodes",
-            "tap 130 228",
-        ]:
-            ans = ctl_send(port, cmd)
-            print(f"  {cmd} -> {ans[:160]}", flush=True)
-            assert not ans.startswith("unknown command:"), f"unknown command for {cmd}: {ans}"
+            # Device controls & UI tree
+            for cmd in [
+                "appearance dark",
+                "appearance",
+                "biometrics enroll",
+                "biometrics match",
+                "location 37.7749 -122.4194",
+                "clipboard set apksim-e2e",
+                "viewtree",
+                "nodes",
+                "tap 130 228",
+            ]:
+                ans = ctl_send(port, cmd)
+                print(f"  {cmd} -> {ans[:160]}", flush=True)
+                assert not ans.startswith("unknown command:"), f"unknown command for {cmd}: {ans}"
 
-        # Container export-data / import-data round-trip
-        export_zip = tmp / "coresim_export.zip"
-        exp = ctl_send(port, f"export-data {export_zip}")
-        print(f"  export-data: {exp}", flush=True)
-        assert exp.startswith("ok ") and export_zip.exists(), exp
-        with zipfile.ZipFile(export_zip, "r") as zf:
-            names = zf.namelist()
-            print(f"  exported container entries ({len(names)}): {names[:8]}", flush=True)
-            assert any("smoke_marker.txt" in n for n in names), f"smoke_marker.txt missing from {names}"
-        imp = ctl_send(port, f"import-data {export_zip}")
-        print(f"  import-data: {imp}", flush=True)
-        assert imp.startswith("ok"), imp
+            # Container export-data / import-data round-trip
+            export_zip = tmp / "coresim_export.zip"
+            exp = ctl_send(port, f"export-data {export_zip}")
+            print(f"  export-data: {exp}", flush=True)
+            assert exp.startswith("ok ") and export_zip.exists(), exp
+            with zipfile.ZipFile(export_zip, "r") as zf:
+                names = zf.namelist()
+                print(f"  exported container entries ({len(names)}): {names[:8]}", flush=True)
+                assert any("smoke_marker.txt" in n for n in names), f"smoke_marker.txt missing from {names}"
+            imp = ctl_send(port, f"import-data {export_zip}")
+            print(f"  import-data: {imp}", flush=True)
+            assert imp.startswith("ok"), imp
 
-        q = ctl_send(port, "quit")
-        print(f"  quit: {q}", flush=True)
-        rc = proc.wait(timeout=20.0)
-        assert rc == 0, f"coresim non-zero exit: {rc}"
+            q = ctl_send(port, "quit")
+            print(f"  quit: {q}", flush=True)
+            rc = proc.wait(timeout=20.0)
+            assert rc == 0, f"coresim non-zero exit: {rc}"
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            if proc.stderr:
+                rem = proc.stderr.read()
+                if rem.strip():
+                    print("  [stderr tail]\n" + rem.rstrip(), flush=True)
+
+        # Warm second launch timing on the pooled diet simulator
+        t1 = time.monotonic()
+        proc2 = subprocess.Popen(
+            [
+                str(ROOT / "apksim"),
+                "--headless", "--control", "auto",
+                "--ios-backend", "coresim", "--ios-profile", "diet",
+                str(sim_zip),
+            ],
+            cwd=str(ROOT),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            port2, _ = wait_for_control_port(proc2, timeout=90.0)
+            warm_s = time.monotonic() - t1
+            print(f"CoreSimulator WARM launch ready on port {port2} in {warm_s:.2f}s", flush=True)
+            assert ctl_send(port2, "ping") == "pong"
+            ctl_send(port2, "quit")
+            assert proc2.wait(timeout=20.0) == 0
+        finally:
+            if proc2.poll() is None:
+                proc2.kill()
     finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        if proc.stderr:
-            rem = proc.stderr.read()
-            if rem.strip():
-                print("  [stderr tail]\n" + rem.rstrip(), flush=True)
-
-    # Warm second launch timing on the pooled diet simulator
-    t1 = time.monotonic()
-    proc2 = subprocess.Popen(
-        [
-            str(ROOT / "apksim"),
-            "--headless", "--control", "auto",
-            "--ios-backend", "coresim", "--ios-profile", "diet",
-            str(sim_zip),
-        ],
-        cwd=str(ROOT),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        port2, _ = wait_for_control_port(proc2, timeout=90.0)
-        warm_s = time.monotonic() - t1
-        print(f"CoreSimulator WARM launch ready on port {port2} in {warm_s:.2f}s", flush=True)
-        assert ctl_send(port2, "ping") == "pong"
-        ctl_send(port2, "quit")
-        assert proc2.wait(timeout=20.0) == 0
-    finally:
-        if proc2.poll() is None:
-            proc2.kill()
+        # Shut down and delete the temporary pooled simulator before TemporaryDirectory cleanup,
+        # otherwise simulator daemons keep writing to Library/ during rmtree.
+        if pool_dir.exists():
+            subprocess.run(["xcrun", "simctl", "--set", str(pool_dir), "shutdown", "all"],
+                           capture_output=True, timeout=30)
+            subprocess.run(["xcrun", "simctl", "--set", str(pool_dir), "delete", "all"],
+                           capture_output=True, timeout=30)
 
 
 def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool):

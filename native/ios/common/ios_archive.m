@@ -115,15 +115,14 @@ int apksim_spawn_exec(const char *const *argv,
   }
 
   if (cwd && cwd[0]) {
-#if defined(TARGET_OS_MACCATALYST) && TARGET_OS_MACCATALYST
     typedef int (*addchdir_fn_t)(posix_spawn_file_actions_t *, const char *);
-    addchdir_fn_t addchdir = (addchdir_fn_t)dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np");
+    addchdir_fn_t addchdir = (addchdir_fn_t)dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir");
+    if (!addchdir) {
+      addchdir = (addchdir_fn_t)dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np");
+    }
     if (addchdir) {
       addchdir(&actions, cwd);
     }
-#else
-    posix_spawn_file_actions_addchdir_np(&actions, cwd);
-#endif
   }
 
   char *const *use_env = envp ? (char *const *)envp : *_NSGetEnviron();
