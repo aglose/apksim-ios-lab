@@ -1,0 +1,267 @@
+# iOS runner wire protocol, CLI contract and archive classification
+
+Canonical contract shared by the `apksim` launcher, the macOS iOS runners (`native/ios/common/`, `native/ios/coresim/`, `native/ios/uikitmac/`), the server/beam/proxy layer (`dev.apksim.ios`, `dev.apksim.serve`, `dev.apksim.net`), and the Python tooling (`scripts/ios_archive.py`, `scripts/compat.py`, `scripts/ios_mock_runner.py`, `scripts/mcp.py`, `scripts/ctl.py`, `scripts/drive.py`).
+
+iOS runners speak the exact same loopback `--control` TCP protocol and binary `stream` wire format as the Android runtime (`Control.java`, `FrameStream.java`, `Host.java`, `Session.java`), so `apksim serve`, `apksim beam`, `drive.py`, `ctl.py`, `crawl.py`, and `mcp.py` drive Android and iOS instances identically.
+
+---
+
+## 1. Process startup, discovery and stderr announcements
+
+### Stderr lines
+Runners write structured lifecycle lines to **stderr** (flushed immediately after each line):
+
+- **Control port (required for `--control auto` / `--control 0`, recommended for all `--control` launches):**
+  ```
+  [apksim] control port <PORT>
+  ```
+  `Session.readLog` matches `\[apksim\] control port (\d+)` and blocks startup until this line appears. Emit it as soon as the control `ServerSocket` / listening socket is bound and accepting connections, before waiting on slow app startup.
+- **Data slot (optional, for `Session` slot tracking):**
+  ```
+  [apksim] data slot <PATH> pid <PID>
+  ```
+- **Exit reason (recommended on normal or error exit):**
+  ```
+  [apksim] exit <CODE>: <REASON>
+  ```
+
+### Instance discovery (`scripts/ctl.py`)
+When `APKSIM_STATE` (or `--state DIR`) is provided, the runner creates `<STATE>/tmp/<PID>/` (mode `0700`) and writes:
+
+- `<STATE>/tmp/<PID>/control.port` — decimal port number `<PORT>\n`
+- `<STATE>/tmp/<PID>/launch.info` — `key=value` lines:
+  ```
+  apk=<resolved bundle path>
+  device=<device name>
+  owner=<owner label>
+  platform=ios
+  backend=<coresim|uikitmac|mock>
+  bundleId=<CFBundleIdentifier>
+  ```
+Remove `<STATE>/tmp/<PID>/` on clean exit.
+
+---
+
+## 2. Control TCP channel (`--control`)
+
+- **Transport:** IPv4 loopback (`127.0.0.1` by default, or `--control-bind ADDR`), TCP with `TCP_NODELAY` enabled.
+- **Concurrency:** Accept multiple simultaneous connections (one thread/dispatch queue per connection) so binary `stream` subscribers run concurrently with command connections (`Session` opens at least two connections: one pipelined command socket and one `stream` socket).
+- **HTTP/CSRF guard & authentication (`Control.admit`):**
+  1. Inspect the first line of every new connection.
+  2. If it matches an HTTP request line (`^\s*\S+\s+\S+\s+HTTP/\d.*`), close the connection immediately without sending any bytes.
+  3. If `--control-token-file FILE` was configured (token = file contents stripped; minimum 16 bytes, no whitespace):
+     - The first line MUST be `auth <TOKEN>` (constant-time byte comparison).
+     - On match: reply `ok\n` and proceed to the command loop.
+     - On mismatch: reply `error: this control channel wants \`auth TOKEN\` first (--control-token-file)\n` and close.
+  4. Without a token file: if the first line is `auth` or starts with `auth `, reply `ok\n` and continue; otherwise dispatch the first line directly as a command.
+- **Line framing:**
+  - UTF-8, `\n`-terminated (strip optional `\r`).
+  - Commands are whitespace-delimited tokens (except payload commands like `type TEXT`, `tap-text TEXT`, `clipboard set TEXT`, `quit WHY...` which take the remainder of the line).
+  - **Every command produces exactly one `\n`-terminated reply line**, in strict FIFO order on pipelined connections. Any internal `\r`/`\n` in a reply MUST be collapsed to `; ` (`Control.oneLine`).
+  - Errors reply `error: <reason>` and keep the connection open.
+  - Unknown commands reply `unknown command: <verb>`.
+
+---
+
+## 3. Binary `stream` protocol (exact `FrameStream.java` contract)
+
+Sending a `stream` command switches that TCP connection permanently from line-oriented commands into a binary frame stream until EOF or error.
+
+### 3.1 Request line & handshake
+Request syntax:
+```
+stream [QUALITY] [CODEC [KBPS] [still]] [bars]
+```
+
+Exact token parsing order (matching `Control.java` lines 80–88):
+1. If `args.length > 1` and the last token is `bars`: set `bars = true` and pop the last token. (On iOS, simulator/UIKit status bars are already rendered in the framebuffer; accept `bars` without error.)
+2. If remaining `args.length > 4` and the last token is `still`: set `still = true` and pop the last token. (`still` applies to video codecs only.)
+3. Remaining tokens:
+   - `args[1]` (optional): JPEG `QUALITY` (`10..100`, default `80`).
+   - `args[2]` (optional): `CODEC` — comma-separated preference list (e.g. `h264`, `vp9,h264`, `jpeg`). Pick the first codec supported by this runner; fall back to `jpeg`. (macOS iOS runners support `h264` via VideoToolbox and `jpeg`; Linux mock runner supports `jpeg` and optional synthetic `h264`.)
+   - `args[3]` (optional): `KBPS` — initial target video bitrate in kbps (`100..100000`, default `4000`).
+
+Handshake reply (single ASCII `\n`-terminated line, flushed before any binary bytes):
+- If `CODEC` was omitted: `ok stream\n` (stream sends JPEG).
+- If `CODEC` was supplied: `ok stream <chosen>\n` where `<chosen>` is `h264`, `vp9`, or `jpeg`.
+- On fatal setup error: `error: <reason>\n` and close.
+
+`Session.readFrames` waits for this `\n`-terminated reply before switching the socket to binary reads and before sending control lines (`viewport`, `key`, `pace`, `bitrate`) on the stream socket.
+
+Upon subscribing, immediately trigger a frame capture/encode so a new subscriber on a static screen receives a first frame (video: keyframe) promptly.
+
+### 3.2 Binary frame packet layout (server → client, big-endian)
+Every frame packet consists of a 4-byte length prefix followed by a 20-byte header and variable payload. All integers are **signed big-endian** (network byte order):
+
+| Wire offset | Payload offset (`frame[]`) | Size | Type | Field |
+|---:|---:|---:|---|---|
+| 0 | — | 4 | `int32` BE | `length` = `20 + payload.length` (valid range: `20 .. 67108864` / 64 MiB) |
+| 4 | 0 | 4 | `int32` BE | `headerW` = encoded frame width, or `encodedW \| (deviceW << 16)` when viewport-scaled |
+| 8 | 4 | 4 | `int32` BE | `headerH` = encoded frame height, or `encodedH \| (deviceH << 16)` when viewport-scaled |
+| 12 | 8 | 8 | `int64` BE | `presentMicros` = Unix epoch timestamp in microseconds (`sec * 1_000_000 + usec`) |
+| 20 | 16 | 4 | `int32` BE | `encodeMicros` = encode duration in microseconds |
+| 24 | 20 | `length - 20` | bytes | `payload` (codec-specific, see below) |
+
+### 3.3 Payload formats & frame flags
+- **`jpeg`:** Raw JPEG bytes start directly at `frame[20..]` (no flag byte).
+- **`h264`:**
+  - `frame[20]` = 1-byte flag:
+    - `1` — **Keyframe (IDR):** followed by an Annex B H.264 access unit (`00 00 00 01` start-code delimited SPS, PPS, and IDR slice NALUs; no B-frames / no reordering; Constrained Baseline or High profile, level <= 5.1).
+    - `0` — **Delta frame (P-frame):** followed by an Annex B H.264 access unit.
+    - `2` — **Lossless settled still (PNG):** ONLY sent when the subscriber requested `still`. Followed by an opaque RGB PNG (`\x89PNG\r\n\x1a\n...`) at the video encoder's even dimensions (`encodedW & ~1`, `encodedH & ~1`) with the same `headerW`/`headerH` as the preceding video frame. Emitted once motion stops and refinements complete (~240 ms after last visual change), and suppressed if a newer frame arrived or the subscriber queue is non-empty.
+- **`vp9`:** Same 1-byte flag at `frame[20]` (`1` keyframe, `0` interframe, `2` PNG still if requested) followed by raw VP9 frame or PNG bytes.
+
+### 3.4 Viewport downscaling (`headerW` / `headerH` packing)
+- When a subscriber sends `viewport W H` (`0 0` resets to full resolution), compute whole factor:
+  ```
+  k = min(16, floor(1.05 / min(viewW / deviceW, viewH / deviceH)))
+  ```
+- If `k >= 2` and `deviceW / k >= 2` and `deviceH / k >= 2`:
+  - `encodedW = (deviceW / k) & ~1`, `encodedH = (deviceH / k) & ~1`
+  - `headerW = encodedW | (deviceW << 16)`
+  - `headerH = encodedH | (deviceH << 16)`
+- Otherwise (`k < 2`, or any subscriber has no viewport): encode at full size and leave the upper 16 bits `0`.
+- Input coordinates (`tap`, `touch`, `swipe`, `drag`, `pinch`) ALWAYS remain in full `deviceW x deviceH` device pixels regardless of viewport scaling.
+
+### 3.5 Client → server lines on an active `stream` connection
+ASCII `\n`-terminated lines read concurrently by the server's stream reader thread:
+- `key` *(video only)* — force next encoded frame to be a keyframe (even if pixels are unchanged).
+- `pace MS` *(video only)* — encode at most one new frame per `MS` milliseconds (`0..1000`; `0` disables pacing).
+- `bitrate KBPS` *(video only)* — dynamically update target bitrate (`100..100000`; `0` resets to initial `KBPS`) in place without forcing a keyframe when supported.
+- `viewport W H` *(all codecs)* — set viewer size in device pixels (`0..16384`; `0 0` = full size) and emit a frame at the new size (keyframe for video).
+- Socket EOF closes the subscription and tears down the encoder once no video subscribers remain.
+
+### 3.6 Duplicate suppression & refinements
+- Identical consecutive frames are not re-encoded or re-sent unless a new subscriber needs its first frame, `key` was requested, or `redraw` was received.
+- For `h264`, after motion stops, re-encode the settled frame up to 2 times (at ~120 ms intervals) to sharpen detail, then emit the flag-`2` PNG still if any subscriber requested `still`.
+
+---
+
+## 4. Control commands & replies for iOS runners
+
+All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left).
+
+### Lifecycle, status & streaming helpers
+| Command | Reply | Notes |
+|---|---|---|
+| `ping` | `pong` | Liveness check |
+| `stats` | `frames=<N> heapUsedMb=<N> footprintMb=<N> cpuMs=<N> pid=<PID> data=<DIR> width=<W> height=<H> platform=ios backend=<NAME> bundleId=<ID>` | `Session.onStats` parses `pid=` and `heapUsedMb=` from space-separated `key=value` pairs |
+| `display` | `<W>x<H> @<SCALE>x` | Current screen pixel dimensions and scale factor |
+| `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
+| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
+| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`) |
+| `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
+
+### Input synthesis
+| Command | Reply | Notes |
+|---|---|---|
+| `tap X Y` | `ok` | Single tap at `(X, Y)` |
+| `touch down\|move\|up\|cancel X Y` | `ok` | Low-level pointer events sent by `serve`/`beam` browser tabs |
+| `swipe X1 Y1 X2 Y2 [MS]` | `ok` | Default `300` ms; releases with fling velocity |
+| `drag X1 Y1 X2 Y2 [MS]` | `ok` | Default `300` ms; holds briefly before lift (no fling) |
+| `pinch CX CY FROM TO [MS]` | `ok` | Two-finger pinch centered at `(CX, CY)` |
+| `wheel X Y AMOUNT` | `ok` | Scroll/wheel gesture at `(X, Y)` |
+| `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
+| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`, `DPAD_*`) |
+| `home` | `ok` | iOS Home button / gesture |
+| `lock` / `unlock` | `ok` | Lock/unlock screen |
+| `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
+| `resume` | `ok` | Bring app back to foreground |
+
+### Screenshots & UI hierarchy
+| Command | Reply | Notes |
+|---|---|---|
+| `shot [--display] FILE.png` | `ok` | Captures current screen as PNG to `FILE.png` (never exposed to browser tabs) |
+| `viewtree [FILE]` | `<tree>` or `ok, N lines in <PATH>` | Indented `UIWindow`/`UIView` or accessibility dump (`; `-joined inline; lines in `FILE`) |
+| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `resId="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `tap-text TEXT` | `tapped X,Y` or `not found: TEXT` | Finds first matching node and taps its center |
+
+### Device, simulator & network controls
+| Command | Reply | Notes |
+|---|---|---|
+| `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
+| `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR` |
+| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
+| `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
+| `open URL` | `ok` | Opens deep link / universal link in the running app |
+| `permission allow\|deny\|grant NAME\|revoke NAME\|reset` | `ok` | App privacy permissions (`camera`, `photos`, `location`, `notifications`, etc.) |
+| `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
+| `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
+| `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
+| `device NAME\|WxH[@SCALE]` | `ok` | Device size/profile |
+| `size WxH` | `ok` | Display size in points |
+| `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
+| `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
+| `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
+| `animscale N` | `ok` | Animation speed scale |
+| `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
+| `network [online\|offline\|3g\|lossy\|latency MS\|bandwidth KBPS\|failures\|status\|...]` | `ok` or status | Managed by `StandaloneProxy` when configured, else runner-local |
+
+### Container data handoff (server / beam / CLI only — never allowed from browser tabs)
+| Command | Reply | Notes |
+|---|---|---|
+| `export-data PATH` | `ok <BYTES>` | Packs the app's data container (`Documents/`, `Library/` excluding transient caches, `tmp/`) into a ZIP archive at `PATH` (atomic temp-file write + rename; omits symlinks escaping container) |
+| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), clears old container files, and unpacks `PATH` into the app's data container |
+
+---
+
+## 5. CLI flags, launcher dispatch and environment variables
+
+### Recognized iOS bundle targets
+Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
+- `*.ipa` (ZIP containing `Payload/<Name>.app/`)
+- `*.app` (directory bundle containing `Info.plist`)
+- `*.app.zip` (ZIP containing `<Name>.app/` at root or one folder deep)
+
+### New launcher flags
+| Flag | Values | Default | Purpose |
+|---|---|---|---|
+| `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Backend selection: `auto` inspects Mach-O (`simulator` → `coresim`, unencrypted arm64 `device` on Apple Silicon → `uikitmac`) |
+| `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential `launchd_sim` daemons; `full` keeps all daemons; no-op for `uikitmac`) |
+| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`) |
+| `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
+| `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
+
+### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
+`apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:
+- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux CI with `scripts/ios_mock_runner.py`).
+- Else on **macOS (`Darwin`)**:
+  - `coresim` → `exec "$ROOT/work/runtime/apksim-ios-coresim" <args...> <TARGET>`
+  - `uikitmac` → `exec "$ROOT/work/runtime/apksim-ios-uikitmac" <args...> <TARGET>`
+  - If the binary is missing, exit `2` telling the user to run `scripts/build-native.sh`.
+- Else on **Linux** (and `APKSIM_IOS_RUNNER` unset):
+  - Exit `2` with an actionable message explaining that iOS app execution requires macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds), while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
+
+Arguments passed to the runner include `--state "$STATE"`, any parsed `--ios-*` flags, and any applicable common launch flags (`--control`, `--control-bind`, `--control-token-file`, `--headless`, `--window`, `--fresh`, `--data-slots`, `--device`, `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`, `--no-network`, `--timeout`, `--shot`, `--exit-after-first-frame`), followed by the resolved bundle path `<TARGET>`.
+
+### Internal `uikitmac` shim environment variables
+Because the wrapped iOS binary parses its own `argv`, `apksim-ios-uikitmac` passes configuration to `libapksim_ios_shim.dylib` (loaded via `DYLD_INSERT_LIBRARIES`) through environment variables:
+- `APKSIM_IOS_SHIM=1` (gate so the dylib constructor activates only when launched by `apksim-ios-uikitmac`)
+- `APKSIM_IOS_CONTROL` (`auto` or port number), `APKSIM_IOS_CONTROL_BIND`, `APKSIM_IOS_CONTROL_TOKEN_FILE`
+- `APKSIM_IOS_STATE_DIR`, `APKSIM_IOS_DATA_DIR`, `APKSIM_IOS_BUNDLE_ID`, `APKSIM_IOS_APP_PATH`
+- `APKSIM_IOS_NET_PROXY` (`HOST:PORT`), `APKSIM_IOS_CA_CERT` (PEM path)
+- `APKSIM_IOS_HEADLESS` (`1`/`0`), `APKSIM_IOS_WINDOW`, `APKSIM_IOS_DEVICE`, `APKSIM_IOS_APPEARANCE`, `APKSIM_IOS_LOCALE`, `APKSIM_IOS_TIMEZONE`, `APKSIM_IOS_MAX_FPS`, `APKSIM_IOS_SHOT`, `APKSIM_IOS_EXIT_AFTER_FIRST_FRAME`
+
+---
+
+## 6. Archive inspection & backend classification contract
+
+Shared identically by `scripts/ios_archive.py`, `dev.apksim.ios.IosArchive`, and `native/ios/common/ios_archive.m`:
+
+1. **Bundle discovery & zip-slip security:**
+   - `.app`: directory containing `Info.plist`.
+   - `.ipa`: ZIP containing `Payload/<Name>.app/Info.plist`.
+   - `.app.zip`: ZIP containing `<Name>.app/Info.plist` at top-level or one directory deep.
+   - Reject any ZIP entry with absolute path (`/` or `\`), NUL byte, `..` path component, or symlink whose target is absolute or escapes the bundle root.
+2. **`Info.plist` metadata (XML and `bplist00` binary plist):**
+   - `CFBundleIdentifier` (`bundleId`), `CFBundleDisplayName` / `CFBundleName` (`displayName`), `CFBundleShortVersionString` (`version`), `CFBundleVersion` (`buildVersion`), `CFBundleExecutable` (`executable`), `MinimumOSVersion` (`minOsVersion`), `DTPlatformName` (`dtPlatformName`), `UIDeviceFamily` (`deviceFamilies`).
+3. **Mach-O header inspection (`<App>.app/<CFBundleExecutable>`):**
+   - Supports thin 64-bit (`0xfeedfacf` / `0xcffaedfe`), thin 32-bit (`0xfeedface` / `0xcefaedfe`), universal FAT (`0xcafebabe` / `0xbebafeca`, guarding `nfat_arch <= 64` against Java class files), and FAT64 (`0xcafebabf` / `0xbfbafeca`).
+   - Architectures: `arm64` (`0x0100000c`), `x86_64` (`0x01000007`), `armv7` (`0x0000000c`), `i386` (`0x00000007`).
+   - Platform: `LC_BUILD_VERSION` (`0x32`: `2` = `device` / `PLATFORM_IOS`, `7` = `simulator` / `PLATFORM_IOSSIMULATOR`, `6` = `maccatalyst`, `1` = `macos`), falling back to `LC_VERSION_MIN_IPHONEOS` (`0x25`) + architecture / `DTPlatformName`.
+   - FairPlay encryption: `LC_ENCRYPTION_INFO` (`0x21`) / `LC_ENCRYPTION_INFO_64` (`0x2c`): `cryptid != 0` sets `encrypted = true`.
+4. **Classification (`recommendedBackend`):**
+   - `encrypted == true` → `unsupported` ("FairPlay-encrypted App Store binary (`cryptid != 0`)").
+   - Unencrypted with any `simulator` slice → `coresim`.
+   - Unencrypted `device` with `arm64` slice → `uikitmac` (Apple Silicon macOS single-process UIKitForMac).
+   - Otherwise → `unsupported` with a specific reason (e.g. 32-bit only, missing `arm64` slice, non-iOS platform).
