@@ -1,0 +1,87 @@
+// Headless warm CoreSimulator pool manager under <STATE>/ios/pool.
+// Never opens Simulator.app; uses explicit posix_spawn argv arrays (zero shell).
+#ifndef APKSIM_SIM_POOL_H
+#define APKSIM_SIM_POOL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ApksimSimPool ApksimSimPool;
+
+typedef struct {
+  const char *state_dir;     // Base apksim state directory (pool lives at <state_dir>/ios/pool)
+  const char *device_name;   // Requested device name (e.g. "iPhone 16 Pro", "phone", "tablet", NULL)
+  bool fresh;                // If true, uninstalls previous app data slot before install
+  const char *net_proxy;     // Optional HOST:PORT passed to app env + simulator proxy
+  const char *ca_cert_path;  // Optional PEM root CA installed via simctl keychain
+} ApksimSimPoolConfig;
+
+// Opens or creates a headless pooled simulator matching cfg->device_name and boots it.
+// Returns NULL on failure (writes diagnostic into err_buf).
+ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, size_t err_cap);
+
+// Installs app_bundle_path onto the pooled simulator (uninstalling first if fresh=true).
+bool sim_pool_install_app(ApksimSimPool *pool,
+                          const char *app_bundle_path,
+                          const char *bundle_id,
+                          bool fresh,
+                          char *err_buf,
+                          size_t err_cap);
+
+// Launches bundle_id on the pooled simulator (with proxy env vars if configured).
+// Stores launched app PID internally (0 if unavailable).
+bool sim_pool_launch_app(ApksimSimPool *pool,
+                         const char *bundle_id,
+                         const char *initial_url,
+                         char *err_buf,
+                         size_t err_cap);
+
+// Terminates bundle_id on the pooled simulator (non-fatal if already stopped).
+bool sim_pool_terminate_app(ApksimSimPool *pool, const char *bundle_id);
+
+// Runs `xcrun simctl --set <pool_dir> <args...>` safely via posix_spawn.
+// args must be NULL-terminated (do NOT include "xcrun", "simctl", "--set", pool_dir).
+int sim_pool_simctl(const ApksimSimPool *pool,
+                    const char *const *args,
+                    int timeout_ms,
+                    char **out_text);
+
+// Resolves the app's data container directory via `simctl get_app_container <udid> <bundleId> data`.
+bool sim_pool_app_container(const ApksimSimPool *pool,
+                            const char *bundle_id,
+                            char *out_path,
+                            size_t out_cap);
+
+// Configures CA cert and HTTP proxy on the booted simulator (no-op if neither set).
+bool sim_pool_configure_network(ApksimSimPool *pool,
+                                const char *net_proxy,
+                                const char *ca_cert_path,
+                                char *err_buf,
+                                size_t err_cap);
+
+// Accessors
+const char *sim_pool_dir(const ApksimSimPool *pool);
+const char *sim_pool_udid(const ApksimSimPool *pool);
+const char *sim_pool_device_name(const ApksimSimPool *pool);
+const char *sim_pool_runtime_name(const ApksimSimPool *pool);
+pid_t sim_pool_app_pid(const ApksimSimPool *pool);
+void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid);
+
+// Returns a dynamically loaded CoreSimulator `SimDevice` (as opaque void*, owned by pool),
+// or NULL if CoreSimulator.framework could not be loaded on this host.
+void *sim_pool_sim_device(ApksimSimPool *pool);
+
+// Releases pool handles (leaves the warm pooled simulator booted for fast next launch
+// unless shutdown_sim is true).
+void sim_pool_release(ApksimSimPool *pool, bool shutdown_sim);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // APKSIM_SIM_POOL_H

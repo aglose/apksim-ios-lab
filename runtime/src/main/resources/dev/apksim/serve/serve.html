@@ -105,6 +105,9 @@ dd { font-weight: 550; margin: 0; text-align: right; }
 #getMacState:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #permission[hidden] { display: none; }
 #linkbox[hidden] { display: none; }
+#iosControls { display: flex; flex-direction: column; gap: 9px; }
+#iosBeamCmd { font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; padding: 6px 8px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .hint { color: var(--muted); font-size: 12px; }
 /* Embedded in another page (?embed=1): only the screen and the device controls; controls=0 leaves the screen alone. */
 body.embed header, body.embed .stats, body.embed .hint, body.embed #copyRow, body.embed #linkbox { display: none; }
@@ -151,8 +154,8 @@ body.viewer #screen { cursor: default; }
     apksim
   </h1>
   <select id="app" aria-label="App"><option value="">Choose an app…</option></select>
-  <button id="uploadBtn" title="Upload an APK">Upload APK…</button>
-  <input id="file" type="file" accept=".apk,application/vnd.android.package-archive" hidden>
+  <button id="uploadBtn" title="Upload an APK, .ipa, or .app.zip">Upload…</button>
+  <input id="file" type="file" accept=".apk,.ipa,.zip,application/vnd.android.package-archive" hidden>
   <select id="device" aria-label="Device">
     <option value="phone">Phone</option><option value="foldable">Foldable</option><option value="tablet">Tablet</option>
     <option value="desktop">Desktop</option><option value="tv">TV</option>
@@ -176,8 +179,8 @@ body.viewer #screen { cursor: default; }
   <div id="stage">
     <div id="empty">
       <svg aria-hidden="true" width="88" height="88" viewBox="0 0 40 40"><use href="#app-mark"/></svg>
-      <h2>Run an Android app</h2>
-      <p>Choose an app or upload an APK to the server, then press <strong>Start</strong>. Click, scroll and type directly on the device.</p>
+      <h2>Run an Android or iOS app</h2>
+      <p>Choose an app or upload an APK, .ipa, or .app.zip to the server, then press <strong>Start</strong>. Click, scroll and type directly on the device.</p>
     </div>
     <div id="moveChip" hidden></div>
     <div id="bezel" hidden>
@@ -198,6 +201,13 @@ body.viewer #screen { cursor: default; }
       <div id="getMacState" role="status" aria-live="polite"></div>
       <button id="getMacClose">Not now</button>
     </section>
+    <section class="card" id="iosBeamCard" hidden aria-labelledby="iosBeamTitle">
+      <h2 id="iosBeamTitle">iOS runs locally on your Mac via Beam</h2>
+      <div id="iosBeamBody">This server runs on Linux and cannot execute iOS apps directly. Install or start <code>apksim beam</code> on your Mac to stream this iOS build in this tab:</div>
+      <pre id="iosBeamCmd" tabindex="0" role="region" aria-label="Beam install commands">brew install aglose/apksim/apksim && apksim beam install</pre>
+      <div class="row"><button id="iosBeamCopy">Copy</button><button id="iosBeamGo" class="primary">Run on this Mac</button></div>
+      <div id="iosBeamState" class="hint" role="status" aria-live="polite"></div>
+    </section>
     <div class="card" id="permission" hidden>
       <h2>Permission request</h2>
       <div id="permText"></div>
@@ -213,10 +223,11 @@ body.viewer #screen { cursor: default; }
       </div>
     </div>
     <div class="card">
-      <h2>Device</h2>
+      <h2 id="deviceCardTitle">Device</h2>
       <div class="row">
         <button id="back" title="Back (Esc)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M18 4 5 12l13 8z"/></svg>Back</button>
         <button id="home" title="Home"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0"/></svg>Home</button>
+        <button id="lockBtn" hidden title="Lock screen">Lock</button>
       </div>
       <div class="row">
         <button id="rotl" title="Rotate left"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>Rotate left</button>
@@ -230,6 +241,26 @@ body.viewer #screen { cursor: default; }
         <input id="locale" type="text" placeholder="Locale, e.g. fr-FR" aria-label="Locale">
       </div>
       <div class="row"><input id="url" type="text" placeholder="Deep link URL" aria-label="Deep link"><button id="go" style="flex:0">Open</button></div>
+      <div id="iosControls" hidden>
+        <div class="row">
+          <button id="bioMatch" title="Simulate Face ID / Touch ID match">Face ID Match</button>
+          <button id="bioNomatch" title="Simulate Face ID / Touch ID failure">No Match</button>
+        </div>
+        <div class="row">
+          <input id="locInput" type="text" placeholder="Location: lat lng" aria-label="Simulated GPS location">
+          <button id="locSet" style="flex:0">Set</button>
+        </div>
+        <div class="row">
+          <select id="netCond" aria-label="Network conditions">
+            <option value="online">Network: Online</option>
+            <option value="offline">Network: Offline</option>
+            <option value="3g">Network: 3G</option>
+            <option value="lossy">Network: Lossy</option>
+            <option value="latency 200">Network: +200ms</option>
+            <option value="bandwidth 1000">Network: 1 Mbps</option>
+          </select>
+        </div>
+      </div>
       <div class="row" id="macRow" hidden title="On this Mac (docs/beam.md): the display at the device's size, or the page's own, one pixel per screen pixel; the same display in apksim's own window">
         <select id="fitMode" aria-label="Display size"><option value="device">Device size</option><option value="fill">Fill the page</option></select>
         <button id="showSim" title="Show this session in apksim's window on this Mac">Show in Simulator</button>
@@ -317,10 +348,43 @@ function overlay(text, button, action) {
   $("overlayBtn").textContent = button || "";
   $("overlayBtn").onclick = action || null;
 }
-function addApp(id, name) {
+const appMetaMap = new Map();
+let currentPlatform = "android";
+function applyPlatformUI(meta) {
+  const isIos = !!(meta && meta.platform === "ios");
+  currentPlatform = isIos ? "ios" : "android";
+  document.body.classList.toggle("ios", isIos);
+  $("deviceCardTitle").textContent = isIos ? "iOS Device" : "Device";
+  $("back").hidden = isIos;
+  $("lockBtn").hidden = !isIos;
+  $("fontscale").hidden = isIos;
+  $("iosControls").hidden = !isIos;
+  if (isIos) $("shellCard").hidden = true;
+  const needsBeam = isIos && meta && meta.serverSupported === false && !meta.encrypted && !(beam && beam.ok && $("runOn").value === "mac");
+  if (isIos && meta && meta.encrypted) {
+    $("iosBeamTitle").textContent = "Encrypted App Store .ipa";
+    $("iosBeamBody").textContent = meta.supportReason || "FairPlay-encrypted App Store binaries cannot be executed. Upload an unencrypted .ipa or simulator .app.zip.";
+    $("iosBeamCmd").hidden = true;
+    $("iosBeamCopy").hidden = true;
+    $("iosBeamGo").hidden = true;
+    $("iosBeamCard").hidden = false;
+  } else if (needsBeam) {
+    $("iosBeamTitle").textContent = "iOS runs locally on your Mac via Beam";
+    $("iosBeamBody").textContent = "This server runs on Linux and cannot execute iOS apps directly. Start apksim beam on your Mac to stream this iOS build locally in this tab:";
+    $("iosBeamCmd").hidden = false;
+    $("iosBeamCopy").hidden = false;
+    $("iosBeamGo").hidden = false;
+    $("iosBeamCard").hidden = false;
+  } else {
+    $("iosBeamCard").hidden = true;
+  }
+}
+function addApp(id, name, meta) {
+  if (meta) appMetaMap.set(id, meta);
   if ([...$("app").options].some(o => o.value === id)) return;
   const o = document.createElement("option");
-  o.value = id; o.textContent = name;
+  o.value = id;
+  o.textContent = meta && meta.platform === "ios" ? name + " (iOS)" : name;
   $("app").appendChild(o);
 }
 // Named sizes the server adds (serve --device-size NAME=WxH@density) join the Device menu. state.device stays "" until the
@@ -338,7 +402,8 @@ function setDevice(name) {
 // is offered, and while nothing was chosen and no session runs, shown as what Start will launch (else the Phone).
 // Its promise is what a start waits on for the current app's defaults (its own skin and device) before its query.
 async function offerAppDevice(keepLinked) {  // keepLinked: the page's own link named this size (?device=)
-  if (!state.app) return;
+  if (!state.app) { applyPlatformUI(null); return; }
+  applyPlatformUI(appMetaMap.get(state.app));
   const app = state.app, sel = $("device");
   if (appDefault.app !== app) appDefault = { app: "", skin: "", device: "" };  // the previous app's, until this one's arrive
   const live = () => ws && ws.readyState <= 1 && !ended;
@@ -354,6 +419,9 @@ async function offerAppDevice(keepLinked) {  // keepLinked: the page's own link 
     const r = await fetch(withToken("api/apps/" + encodeURIComponent(app)));
     if (!r.ok || app !== state.app) return;
     const info = await r.json(), d = info.device || "";
+    appMetaMap.set(app, info);
+    if (info.platform === "ios" && info.serverSupported === false && beam && beam.ok) $("runOn").value = "mac";
+    applyPlatformUI(info);
     // The app's own skin (its --skin): the menu shows it while nothing else was chosen.
     appSkinDefault = info.skin || "";
     appDefault = { app, skin: info.skin || "", device: info.deviceGiven ? d : "" };
@@ -389,7 +457,7 @@ async function loadApps() {
   try {
     if (!embed) {
       const r = await fetch(withToken("api/apps"));
-      for (const a of await r.json()) addApp(a.id, a.name);
+      for (const a of await r.json()) addApp(a.id, a.name, a);
     }
   } catch (e) { log("could not list apps: " + e); }
   if (embed && !state.app) $("empty").textContent = "No app: the page embedding this one names it (?app=ID).";
@@ -407,6 +475,11 @@ async function loadApps() {
   await opusReady;
   await beamSetup();
   await loadMacSkins();
+  if (state.app) {
+    const m = appMetaMap.get(state.app);
+    if (m && m.platform === "ios" && m.serverSupported === false && beam.ok) $("runOn").value = "mac";
+    applyPlatformUI(m);
+  }
   if (params.get("takeover") === "1") {
     try {
       takeover = JSON.parse(sessionStorage.getItem("apksim.takeover"));
@@ -428,7 +501,9 @@ function refresh() {
     || waitingStart !== 0 && waitingStart === startGen;
   $("start").disabled = !$("app").value || running;
   $("stop").disabled = !running;
-  for (const id of ["back", "home", "rotl", "rotr", "go", "copy", "keep"]) $(id).disabled = !running;
+  for (const id of ["back", "home", "lockBtn", "rotl", "rotr", "go", "copy", "keep", "bioMatch", "bioNomatch", "locSet", "netCond"]) {
+    if ($(id)) $(id).disabled = !running;
+  }
   versionButton();
 }
 $("app").onchange = () => { state.app = $("app").value; refresh(); offerAppDevice(); };
@@ -441,16 +516,16 @@ $("file").onchange = () => {
   x.setRequestHeader("X-Filename", encodeURIComponent(f.name));  // a header value must be Latin-1
   x.upload.onprogress = e => { if (e.lengthComputable) $("uploadBtn").textContent = "Uploading " + Math.round(100 * e.loaded / e.total) + "%"; };
   x.onload = () => {
-    $("uploadBtn").textContent = "Upload APK…";
+    $("uploadBtn").textContent = "Upload…";
     if (x.status !== 200) { log("upload refused: " + x.responseText.trim()); return; }
     const a = JSON.parse(x.responseText);
-    addApp(a.id, a.name + " (uploaded)");
+    addApp(a.id, a.name + " (uploaded)", a);
     $("app").value = state.app = a.id;
     log("uploaded " + a.name);
     refresh();
     offerAppDevice();
   };
-  x.onerror = () => { $("uploadBtn").textContent = "Upload APK…"; log("upload failed"); };
+  x.onerror = () => { $("uploadBtn").textContent = "Upload…"; log("upload failed"); };
   x.send(f);
   $("file").value = "";
 };
@@ -878,6 +953,7 @@ function onText(t) {
   if (kind === "p") { if (!frameW) overlay(body.charAt(0).toUpperCase() + body.slice(1) + "…"); log(body); }
   else if (kind === "i") {
     const i = JSON.parse(body); log("session " + i.id + ": " + i.app); if (i.device) setDevice(i.device);
+    applyPlatformUI(i);
     // --allow-share: this session's view-only link, for its own tab.
     // Issue 532: a view-only link gets no sound, nor a session whose instance has none to copy; a session taken back
     // after a reload hears from the box as it is now (the server would otherwise keep sending what the page drops).
@@ -897,7 +973,7 @@ function onText(t) {
     $("macRow").hidden = typeof i.keep !== "boolean";
     if (typeof i.keep === "boolean" && prefFit() === "fill") setFill(true);
     // Issue 397: adb shell commands in this session ("limited": am start, am broadcast, settings; "full": any).
-    $("shellCard").hidden = !(i.shell === "limited" || i.shell === "full");
+    $("shellCard").hidden = i.platform === "ios" || !(i.shell === "limited" || i.shell === "full");
     $("shellHint").textContent = i.shell === "full" ? "Any adb shell command, run in this session's app on this Mac."
       : "am start, am broadcast and settings get|put, for this app.";
   }
@@ -914,6 +990,15 @@ function onText(t) {
   }
   else if (kind === "d") {
     const d = JSON.parse(body);
+    if (d.beamRequired) {
+      applyPlatformUI({ platform: "ios", serverSupported: false, iosTarget: d.iosTarget, bundleId: d.bundleId });
+      ended = true;
+      if (ws) ws.beamRequired = true;
+      overlay(d.reason || "iOS apps run locally on your Mac via apksim beam.", "Run on this Mac", () => $("iosBeamGo").click());
+      log(d.reason || "iOS requires apksim beam on macOS");
+      refresh();
+      return;
+    }
     if ("skin" in d) {  // the skin the session started with (the page's, or the app's own): its frame is drawn
       // On this Mac the agent may not have the server's skin (it starts on that skin's device without it): the page
       // still draws the frame it chose, unless the choice was No skin.
@@ -971,6 +1056,7 @@ function onText(t) {
     const busy = ws;
     retryTimer = setTimeout(() => { retryTimer = 0; if (ws === busy) start(); }, 500 * 2 ** fallbackTries++);
   }
+  else if (kind === "x" && ws && ws.beamRequired) { ended = true; refresh(); }
   else if (kind === "x") { ended = true; fallbackTries = 0; overlay(body.charAt(0).toUpperCase() + body.slice(1) + ".", "Start again", start); log(body); refresh(); }
 }
 function stats(s) {
@@ -1774,7 +1860,7 @@ keys.addEventListener("keydown", e => {
   if (e.altKey) mods.push("alt");
   // Shift+Esc leaves the screen for the page's own controls (Tab and Esc otherwise go to the app).
   if (e.key === "Escape" && e.shiftKey) { e.preventDefault(); keys.blur(); $("stop").focus(); return; }
-  if (e.key === "Escape") { send("back"); markInput(); e.preventDefault(); return; }
+  if (e.key === "Escape") { send(currentPlatform === "ios" ? "key ESCAPE" : "back"); markInput(); e.preventDefault(); return; }
   if (KEYS[e.key]) { send("key " + KEYS[e.key] + " 1" + (mods.length ? " " + mods.join(" ") : "")); markInput(); e.preventDefault(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.length === 1 && e.key.toLowerCase() !== "v" && /^[a-z0-9]$/i.test(e.key)) {
     send("key " + e.key.toUpperCase() + " 1 " + mods.join(" "));
@@ -1815,6 +1901,43 @@ keys.addEventListener("compositionend", () => setTimeout(takeText, 0));
 // ---------------------------------------------------------------- device controls
 $("back").onclick = () => { send("back"); markInput(); };
 $("home").onclick = () => { send("home"); onHome = true; overlay("Home screen. Click to return to the app."); };
+$("lockBtn").onclick = () => { send("lock"); markInput(); };
+$("bioMatch").onclick = () => { send("biometrics match"); markInput(); };
+$("bioNomatch").onclick = () => { send("biometrics nomatch"); markInput(); };
+$("locSet").onclick = () => {
+  const raw = $("locInput").value.trim();
+  if (!raw || raw.toLowerCase() === "none") { send("location none"); return; }
+  const parts = raw.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+  if (parts.length !== 2 || isNaN(Number(parts[0])) || isNaN(Number(parts[1]))) {
+    log("location: enter lat lng (e.g. 37.7749 -122.4194) or none");
+    return;
+  }
+  send("location " + parts[0] + " " + parts[1]);
+};
+$("locInput").onkeydown = e => { if (e.key === "Enter") $("locSet").click(); };
+$("netCond").onchange = () => { send("network " + $("netCond").value); };
+$("iosBeamCopy").onclick = async () => {
+  const text = $("iosBeamCmd").textContent;
+  try { await navigator.clipboard.writeText(text); $("iosBeamState").textContent = "Copied. Run in Terminal on your Mac, then click Run on this Mac."; }
+  catch (e) { getSelection().selectAllChildren($("iosBeamCmd")); $("iosBeamState").textContent = "Copy the selected command (⌘C)."; }
+};
+$("iosBeamGo").onclick = async () => {
+  if (!beam.ok && !beam.url) {
+    $("iosBeamState").textContent = "apksim beam connects from Chrome on macOS. Open this page in Chrome on your Mac with apksim beam running.";
+    return;
+  }
+  $("iosBeamState").textContent = "Connecting to apksim beam on this Mac…";
+  const ok = beam.ok || await beamHello(true);
+  if (ok) {
+    $("iosBeamState").textContent = "";
+    $("iosBeamCard").hidden = true;
+    $("runOn").hidden = false;
+    $("runOn").value = "mac";
+    start();
+  } else {
+    $("iosBeamState").textContent = "apksim beam did not answer on this Mac yet. Run the command above in Terminal and try again.";
+  }
+};
 $("overlay").addEventListener("pointerdown", () => { if (onHome) { onHome = false; send("resume"); overlay(null); keys.focus(); } });
 // A square display's frames keep their size after a turn, so nothing else would lay the frame out again.
 $("rotl").onclick = () => { skin.turns = (skin.turns + 3) % 4; send("rotate left"); setTimeout(fit, 400); };
@@ -1919,6 +2042,7 @@ async function beamSetup() {
 }
 const BEAM_ASK = "Allow this site to reach apps on this device (the browser asks), then it runs on this Mac.";
 async function beamHello(asked) {
+  if (!beam.url) return null;
   // What the overlay showed before this one (Stopped and its Start again, the Home screen): put back once the browser has
   // its answer, unless something else replaced this one meanwhile (a frame, a click on Home's overlay).
   const before = asked && !$("overlay").hidden ? [$("overlayText").textContent, $("overlayBtn").hidden ? null : $("overlayBtn").textContent,
@@ -2102,7 +2226,7 @@ async function macGrant(q, gen, say, data) {
   try {
     g = await okJson(fetch(beam.url + "/beam/start", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ protocol: beam.protocol, sha256: info.sha256, name: info.name, size: info.size, options: info.options, ticket: info.ticket,
-        url: new URL("api/beam/apk", location.href).href, ...(data ? { data } : {}),
+        url: new URL(info.platform === "ios" ? "api/beam/app" : "api/beam/apk", location.href).href, ...(data ? { data } : {}),
         ...(beam.inspect && new URLSearchParams(location.search).get("inspect") === "1" ? { inspect: true } : {}),
         ...(new URLSearchParams(location.search).get("inspect") === "0" ? { inspect: false } : {}),
         // Issue 397: an adb device on this Mac's loopback, where its owner allows one (apksim beam config allow-adb on).

@@ -116,6 +116,7 @@ nav:
       - 'Exit Statuses and Timeouts': exit-statuses.md
       - 'Google''s droidsim as the Engine': droidsim-engine.md
       - 'Several Apps at Once': multi-app.md
+      - 'Running iOS Apps': ios.md
       - 'Skins':
           - 'Using Skins': using-skins.md
           - 'Skin Format and Store': skins.md

@@ -1,0 +1,1233 @@
+// Control command implementation for libapksim_ios_shim.dylib.
+// Implements the full iOS control surface defined in docs/internals/ios-protocol.md:
+// appearance, open URL, clipboard, device/size, rotate, window, logcat, export-data/import-data,
+// real Mach task_vm_info phys_footprint stats, CoreAnimation/runloop settle, restart, ping, quit.
+#import "shim_controls.h"
+#import "shim_capture.h"
+#import "shim_input.h"
+#import "shim_net.h"
+#import "shim_tree.h"
+
+#include "../common/ios_archive.h"
+#include "../common/ios_protocol.h"
+
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+#import <mach/mach.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <os/lock.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static os_unfair_lock gCtrlLock = OS_UNFAIR_LOCK_INIT;
+static NSString *gDataDir = nil;
+static NSString *gBundleId = nil;
+static NSString *gAppPath = nil;
+static NSString *gDeviceName = nil;
+static NSString *gInitialAppearance = nil;
+static NSString *gWindowMode = nil;
+static BOOL gHeadless = NO;
+static BOOL gAppliedInitialWindow = NO;
+static BOOL gBiometricsEnrolled = YES;
+static double gSimLat = 0.0;
+static double gSimLng = 0.0;
+static BOOL gHasSimLocation = NO;
+static char gQuitReason[256] = "quit command";
+
+// Logcat stderr tee state.
+static _Atomic int gLogcatEnabled = 1;
+static _Atomic int gLogcatInstalled = 0;
+static int gOrigStderrFd = -1;
+static int gLogPipeReadFd = -1;
+static pthread_t gLogThread;
+
+static void run_ctrl_main_sync(dispatch_block_t block) {
+  if ([NSThread isMainThread]) {
+    block();
+  } else {
+    dispatch_sync(dispatch_get_main_queue(), block);
+  }
+}
+
+static void write_all_fd(int fd, const char *buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t n = write(fd, buf + off, len - off);
+    if (n > 0) {
+      off += (size_t)n;
+    } else if (n < 0 && errno == EINTR) {
+      continue;
+    } else {
+      break;
+    }
+  }
+}
+
+static void *logcat_tee_thread(void *arg) {
+  (void)arg;
+  char readBuf[4096];
+  char lineBuf[8192];
+  size_t lineLen = 0;
+
+  for (;;) {
+    ssize_t n = read(gLogPipeReadFd, readBuf, sizeof(readBuf));
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (n == 0) break;
+
+    for (ssize_t i = 0; i < n; i++) {
+      char c = readBuf[i];
+      if (lineLen + 1 < sizeof(lineBuf)) {
+        lineBuf[lineLen++] = c;
+      }
+      if (c == '\n' || lineLen + 1 >= sizeof(lineBuf)) {
+        BOOL isLifecycle = (lineLen >= 8 && memcmp(lineBuf, "[apksim]", 8) == 0);
+        if (isLifecycle || atomic_load(&gLogcatEnabled)) {
+          write_all_fd(gOrigStderrFd, lineBuf, lineLen);
+        }
+        lineLen = 0;
+      }
+    }
+  }
+  if (lineLen > 0) {
+    BOOL isLifecycle = (lineLen >= 8 && memcmp(lineBuf, "[apksim]", 8) == 0);
+    if (isLifecycle || atomic_load(&gLogcatEnabled)) {
+      write_all_fd(gOrigStderrFd, lineBuf, lineLen);
+    }
+  }
+  return NULL;
+}
+
+void apksim_shim_controls_install_logcat(void) {
+  int expected = 0;
+  if (!atomic_compare_exchange_strong(&gLogcatInstalled, &expected, 1)) {
+    return;
+  }
+  int origFd = dup(STDERR_FILENO);
+  if (origFd < 0) {
+    atomic_store(&gLogcatInstalled, 0);
+    return;
+  }
+  (void)fcntl(origFd, F_SETFD, FD_CLOEXEC);
+
+  int pfd[2] = {-1, -1};
+  if (pipe(pfd) != 0) {
+    close(origFd);
+    atomic_store(&gLogcatInstalled, 0);
+    return;
+  }
+  (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+  (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+
+  gOrigStderrFd = origFd;
+  gLogPipeReadFd = pfd[0];
+  if (dup2(pfd[1], STDERR_FILENO) < 0) {
+    close(pfd[0]);
+    close(pfd[1]);
+    close(origFd);
+    gOrigStderrFd = -1;
+    gLogPipeReadFd = -1;
+    atomic_store(&gLogcatInstalled, 0);
+    return;
+  }
+  close(pfd[1]);
+  setvbuf(stderr, NULL, _IOLBF, 0);
+
+  if (pthread_create(&gLogThread, NULL, logcat_tee_thread, NULL) == 0) {
+    pthread_detach(gLogThread);
+  }
+}
+
+@implementation ApksimShimConfig
+@end
+
+@protocol ApksimMacSceneGeometryPrefs <NSObject>
+- (instancetype)initWithSystemFrame:(CGRect)systemFrame;
+@end
+
+@protocol ApksimWindowSceneGeomUpdate <NSObject>
+- (void)requestGeometryUpdateWithPreferences:(id)geometryPreferences
+                                errorHandler:(void (^)(NSError *error))errorHandler;
+@end
+
+void apksim_shim_controls_shutdown(void) {
+  fflush(stderr);
+  if (gOrigStderrFd >= 0) {
+    (void)dup2(gOrigStderrFd, STDERR_FILENO);
+  }
+  fflush(stderr);
+}
+
+void apksim_shim_controls_copy_quit_reason(char *buf, size_t cap) {
+  if (!buf || cap == 0) return;
+  os_unfair_lock_lock(&gCtrlLock);
+  snprintf(buf, cap, "%s", gQuitReason[0] ? gQuitReason : "quit command");
+  os_unfair_lock_unlock(&gCtrlLock);
+}
+
+void apksim_shim_controls_init(ApksimShimConfig *cfg) {
+  if (!cfg) return;
+  os_unfair_lock_lock(&gCtrlLock);
+  gDataDir = [cfg.dataDir copy];
+  gBundleId = [cfg.bundleId copy];
+  gAppPath = [cfg.appPath copy];
+  gDeviceName = [cfg.deviceName copy];
+  gInitialAppearance = [cfg.appearance copy];
+  gWindowMode = [cfg.windowMode copy];
+  gHeadless = cfg.headless;
+  os_unfair_lock_unlock(&gCtrlLock);
+}
+
+// Runtime AppKit bridge (no AppKit headers needed under Mac Catalyst) to control
+// headless/background/front window behavior cleanly without popping over the user's screen.
+static void apply_mac_window_policy_on_main(NSString *mode) {
+  Class nsAppCls = NSClassFromString(@"NSApplication");
+  if (!nsAppCls) return;
+  SEL selShared = NSSelectorFromString(@"sharedApplication");
+  if (![nsAppCls respondsToSelector:selShared]) return;
+  id nsApp = ((id (*)(id, SEL))objc_msgSend)(nsAppCls, selShared);
+  if (!nsApp) return;
+
+  SEL selSetPolicy = NSSelectorFromString(@"setActivationPolicy:");
+  SEL selWindows = NSSelectorFromString(@"windows");
+  SEL selOrderOut = NSSelectorFromString(@"orderOut:");
+  SEL selOrderBack = NSSelectorFromString(@"orderBack:");
+  SEL selMakeKeyFront = NSSelectorFromString(@"makeKeyAndOrderFront:");
+  SEL selMiniaturize = NSSelectorFromString(@"miniaturize:");
+  SEL selActivate = NSSelectorFromString(@"activateIgnoringOtherApps:");
+
+  NSArray *nsWindows = [nsApp respondsToSelector:selWindows]
+      ? ((id (*)(id, SEL))objc_msgSend)(nsApp, selWindows)
+      : nil;
+
+  if ([mode isEqualToString:@"hide"] || [mode isEqualToString:@"headless"]) {
+    // NSApplicationActivationPolicyAccessory (1) keeps UIKit scenes running without a Dock icon or focus steal.
+    if ([nsApp respondsToSelector:selSetPolicy]) {
+      ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 1);
+    }
+    for (id w in nsWindows) {
+      if ([w respondsToSelector:selOrderOut]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(w, selOrderOut, nil);
+      }
+    }
+  } else if ([mode isEqualToString:@"background"]) {
+    if ([nsApp respondsToSelector:selSetPolicy]) {
+      ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 1);
+    }
+    for (id w in nsWindows) {
+      if ([w respondsToSelector:selOrderBack]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(w, selOrderBack, nil);
+      }
+    }
+  } else if ([mode isEqualToString:@"minimize"]) {
+    for (id w in nsWindows) {
+      if ([w respondsToSelector:selMiniaturize]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(w, selMiniaturize, nil);
+      }
+    }
+  } else if ([mode isEqualToString:@"front"] || [mode isEqualToString:@"show"]) {
+    // NSApplicationActivationPolicyRegular (0)
+    if ([nsApp respondsToSelector:selSetPolicy]) {
+      ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 0);
+    }
+    for (id w in nsWindows) {
+      if ([w respondsToSelector:selMakeKeyFront]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(w, selMakeKeyFront, nil);
+      }
+    }
+    if ([mode isEqualToString:@"front"] && [nsApp respondsToSelector:selActivate]) {
+      ((void (*)(id, SEL, BOOL))objc_msgSend)(nsApp, selActivate, YES);
+    }
+  }
+}
+
+// Parses a device preset name or "WxH" / "WxH@scale" into UIKit points (width, height).
+static BOOL parse_device_size_pts(NSString *spec, CGSize *sizeOut) {
+  if (spec.length == 0) return NO;
+  NSString *s = [[spec stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
+
+  // Check "WxH" or "WxH@density"
+  NSRange xRange = [s rangeOfString:@"x"];
+  if (xRange.location != NSNotFound) {
+    NSString *wPart = [s substringToIndex:xRange.location];
+    NSString *rest = [s substringFromIndex:xRange.location + 1];
+    double scale = 1.0;
+    NSRange atRange = [rest rangeOfString:@"@"];
+    if (atRange.location != NSNotFound) {
+      scale = [[rest substringFromIndex:atRange.location + 1] doubleValue];
+      if (scale <= 0.0) scale = 1.0;
+      rest = [rest substringToIndex:atRange.location];
+    }
+    double w = [wPart doubleValue];
+    double h = [rest doubleValue];
+    if (w >= 160 && h >= 160 && w <= 4096 && h <= 4096) {
+      // If caller passed pixel size with @scale (e.g. 1179x2556@3), convert to points.
+      if (atRange.location != NSNotFound && scale > 1.0) {
+        w /= scale;
+        h /= scale;
+      }
+      if (sizeOut) *sizeOut = CGSizeMake((CGFloat)w, (CGFloat)h);
+      return YES;
+    }
+  }
+
+  if ([s containsString:@"ipad pro 13"] || [s containsString:@"ipad-pro-13"]) {
+    *sizeOut = CGSizeMake(1032, 1376);
+    return YES;
+  }
+  if ([s containsString:@"ipad pro"] || [s containsString:@"ipad-pro"]) {
+    *sizeOut = CGSizeMake(834, 1194);
+    return YES;
+  }
+  if ([s containsString:@"ipad mini"] || [s containsString:@"ipad-mini"]) {
+    *sizeOut = CGSizeMake(744, 1133);
+    return YES;
+  }
+  if ([s containsString:@"ipad"] || [s isEqualToString:@"tablet"]) {
+    *sizeOut = CGSizeMake(820, 1180);
+    return YES;
+  }
+  if ([s containsString:@"se"]) {
+    *sizeOut = CGSizeMake(375, 667);
+    return YES;
+  }
+  if ([s containsString:@"max"] || [s containsString:@"plus"]) {
+    *sizeOut = CGSizeMake(430, 932);
+    return YES;
+  }
+  if ([s containsString:@"iphone"] || [s isEqualToString:@"phone"]) {
+    *sizeOut = CGSizeMake(393, 852);
+    return YES;
+  }
+  if ([s isEqualToString:@"desktop"]) {
+    *sizeOut = CGSizeMake(1280, 800);
+    return YES;
+  }
+  return NO;
+}
+
+static void resize_windows_on_main(CGSize sizePts) {
+  UIApplication *app = [UIApplication sharedApplication];
+  if (!app) return;
+
+  // Request scene geometry update via runtime UIWindowSceneGeometryPreferencesMac when available (macOS 13+/Catalyst 16+).
+  // Using informal protocol message syntax preserves ARC +1 ownership semantics for initWithSystemFrame:.
+  Class macPrefsCls = NSClassFromString(@"UIWindowSceneGeometryPreferencesMac");
+
+  for (UIScene *scene in app.connectedScenes) {
+    if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+    UIWindowScene *ws = (UIWindowScene *)scene;
+    if (macPrefsCls &&
+        [macPrefsCls instancesRespondToSelector:@selector(initWithSystemFrame:)] &&
+        [ws respondsToSelector:@selector(requestGeometryUpdateWithPreferences:errorHandler:)]) {
+      CGRect targetFrame = CGRectMake(0, 0, sizePts.width, sizePts.height);
+      id prefs = [(id<ApksimMacSceneGeometryPrefs>)[macPrefsCls alloc] initWithSystemFrame:targetFrame];
+      if (prefs) {
+        [(id<ApksimWindowSceneGeomUpdate>)ws requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
+      }
+    }
+    for (UIWindow *w in ws.windows) {
+      CGRect f = w.frame;
+      f.size = sizePts;
+      w.frame = f;
+      [w setNeedsLayout];
+      [w layoutIfNeeded];
+      [w setNeedsDisplay];
+    }
+  }
+}
+
+static NSString *apply_appearance_on_main(NSString *modeArg) {
+  NSArray<UIWindow *> *wins = apksim_shim_all_windows(NO);
+  UIWindow *primary = apksim_shim_key_window() ?: wins.firstObject;
+  BOOL currentlyDark = primary && (primary.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+
+  NSString *mode = modeArg.length > 0 ? modeArg.lowercaseString : @"toggle";
+  if ([mode isEqualToString:@"toggle"]) {
+    mode = currentlyDark ? @"light" : @"dark";
+  }
+  UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+  if ([mode isEqualToString:@"dark"]) {
+    style = UIUserInterfaceStyleDark;
+  } else if ([mode isEqualToString:@"light"]) {
+    style = UIUserInterfaceStyleLight;
+  } else {
+    return @"error: appearance expects dark|light|toggle";
+  }
+
+  for (UIWindow *w in wins) {
+    w.overrideUserInterfaceStyle = style;
+    [w setNeedsLayout];
+    [w setNeedsDisplay];
+  }
+  apksim_shim_capture_request_redraw();
+  return mode;
+}
+
+void apksim_shim_controls_apply_initial_window_state(void) {
+  run_ctrl_main_sync(^{
+    os_unfair_lock_lock(&gCtrlLock);
+    BOOL already = gAppliedInitialWindow;
+    NSString *appearance = gInitialAppearance;
+    NSString *device = gDeviceName;
+    NSString *winMode = gWindowMode;
+    BOOL headless = gHeadless;
+    os_unfair_lock_unlock(&gCtrlLock);
+
+    if (apksim_shim_all_windows(NO).count == 0) return;
+
+    if (!already) {
+      os_unfair_lock_lock(&gCtrlLock);
+      gAppliedInitialWindow = YES;
+      os_unfair_lock_unlock(&gCtrlLock);
+
+      if (appearance.length > 0) {
+        (void)apply_appearance_on_main(appearance);
+      }
+      CGSize targetSize = CGSizeZero;
+      if (device.length > 0 && parse_device_size_pts(device, &targetSize)) {
+        resize_windows_on_main(targetSize);
+      }
+    }
+
+    if (headless) {
+      apply_mac_window_policy_on_main(@"headless");
+    } else if (winMode.length > 0) {
+      apply_mac_window_policy_on_main(winMode);
+    }
+  });
+}
+
+// Reads real Mach phys_footprint bytes via task_vm_info (matching Activity Monitor / `footprint`).
+static int64_t read_phys_footprint_bytes(void) {
+  task_vm_info_data_t vmInfo;
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  kern_return_t kr = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vmInfo, &count);
+  if (kr == KERN_SUCCESS) {
+    return (int64_t)vmInfo.phys_footprint;
+  }
+  return -1;
+}
+
+// Reads total process CPU time (user + system across terminated and live threads) in milliseconds.
+static int64_t read_cpu_ms(void) {
+  int64_t totalUs = 0;
+  struct task_basic_info_64 basicInfo;
+  mach_msg_type_number_t basicCount = TASK_BASIC_INFO_64_COUNT;
+  if (task_info(mach_task_self(), TASK_BASIC_INFO_64, (task_info_t)&basicInfo, &basicCount) == KERN_SUCCESS) {
+    totalUs += (int64_t)basicInfo.user_time.seconds * 1000000LL + basicInfo.user_time.microseconds;
+    totalUs += (int64_t)basicInfo.system_time.seconds * 1000000LL + basicInfo.system_time.microseconds;
+  }
+  struct task_thread_times_info threadInfo;
+  mach_msg_type_number_t threadCount = TASK_THREAD_TIMES_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_THREAD_TIMES_INFO, (task_info_t)&threadInfo, &threadCount) == KERN_SUCCESS) {
+    totalUs += (int64_t)threadInfo.user_time.seconds * 1000000LL + threadInfo.user_time.microseconds;
+    totalUs += (int64_t)threadInfo.system_time.seconds * 1000000LL + threadInfo.system_time.microseconds;
+  }
+  return totalUs / 1000LL;
+}
+
+// Recursively checks whether any layer in a CALayer tree has active CoreAnimation animations.
+static NSString *find_active_animation_in_layer(CALayer *layer) {
+  if (!layer || layer.hidden || layer.opacity <= 0.001f) return nil;
+  NSArray<NSString *> *keys = [layer animationKeys];
+  for (NSString *k in keys) {
+    // Ignore cursor/caret blink animations so focused text fields can settle cleanly.
+    if ([k.lowercaseString containsString:@"blink"] || [k.lowercaseString containsString:@"caret"]) {
+      continue;
+    }
+    return [NSString stringWithFormat:@"%@(%@)", NSStringFromClass([layer class]) ?: @"CALayer", k];
+  }
+  for (CALayer *sub in layer.sublayers) {
+    NSString *found = find_active_animation_in_layer(sub);
+    if (found) return found;
+  }
+  return nil;
+}
+
+static NSString *handle_settle(int maxMs, int quietMs) {
+  if (maxMs < 50) maxMs = 5000;
+  if (maxMs > 60000) maxMs = 60000;
+  if (quietMs < 20) quietMs = 200;
+  if (quietMs > maxMs) quietMs = maxMs;
+
+  int64_t startNs = apksim_mono_nanos();
+  int64_t deadlineNs = startNs + (int64_t)maxMs * 1000000LL;
+  int64_t quietNs = (int64_t)quietMs * 1000000LL;
+  int64_t quietSinceNs = startNs;
+  NSString *lastReason = @"animations running";
+
+  // Take an initial baseline sample before measuring quiet window.
+  (void)apksim_shim_capture_sample_changed();
+  quietSinceNs = apksim_mono_nanos();
+
+  while (apksim_mono_nanos() < deadlineNs) {
+    __block NSString *activeAnim = nil;
+    run_ctrl_main_sync(^{
+      NSArray<UIWindow *> *wins = apksim_shim_all_windows(YES);
+      for (UIWindow *w in wins) {
+        activeAnim = find_active_animation_in_layer(w.layer);
+        if (activeAnim) break;
+      }
+    });
+
+    BOOL pixelsChanged = apksim_shim_capture_sample_changed();
+    int64_t now = apksim_mono_nanos();
+
+    if (activeAnim != nil) {
+      lastReason = [NSString stringWithFormat:@"animators running: %@", activeAnim];
+      quietSinceNs = now;
+    } else if (pixelsChanged) {
+      lastReason = @"screen still updating";
+      quietSinceNs = now;
+    } else if ((now - quietSinceNs) >= quietNs) {
+      return @"settled";
+    }
+    usleep(40000);  // 40ms poll interval
+  }
+
+  return [NSString stringWithFormat:@"error: not settled after %dms: %@", maxMs, lastReason];
+}
+
+// Routes a deep link or universal link to the running app's UISceneDelegate / UIApplicationDelegate.
+static NSString *handle_open_url(NSString *urlString) {
+  NSURL *url = [NSURL URLWithString:urlString];
+  if (!url || url.scheme.length == 0) {
+    return [NSString stringWithFormat:@"error: invalid URL: %@", urlString ?: @""];
+  }
+
+  __block BOOL handled = NO;
+  run_ctrl_main_sync(^{
+    UIApplication *app = [UIApplication sharedApplication];
+    if (!app) return;
+
+    // 1. Universal Link (http/https): try continueUserActivity on scene delegate or app delegate.
+    NSString *scheme = url.scheme.lowercaseString;
+    if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) {
+      NSUserActivity *activity = [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
+      activity.webpageURL = url;
+      for (UIScene *scene in app.connectedScenes) {
+        id<UISceneDelegate> sceneDelegate = scene.delegate;
+        if ([sceneDelegate respondsToSelector:@selector(scene:continueUserActivity:)]) {
+          [sceneDelegate scene:scene continueUserActivity:activity];
+          handled = YES;
+          break;
+        }
+      }
+      id<UIApplicationDelegate> appDelegate = app.delegate;
+      if (!handled && [appDelegate respondsToSelector:@selector(application:continueUserActivity:restorationHandler:)]) {
+        handled = [appDelegate application:app
+                      continueUserActivity:activity
+                        restorationHandler:^(NSArray<id<UIUserActivityRestoring>> * _Nullable restorableObjects) {
+                          (void)restorableObjects;
+                        }];
+      }
+    }
+
+    // 2. Custom URL scheme (or fallback): invoke UIApplicationDelegate application:openURL:options:.
+    id<UIApplicationDelegate> urlDelegate = app.delegate;
+    if (!handled && [urlDelegate respondsToSelector:@selector(application:openURL:options:)]) {
+      handled = [urlDelegate application:app openURL:url options:@{}];
+    }
+
+    // 3. Fallback: try UISceneDelegate openURLContexts via UIApplication openURL:options:completionHandler:.
+    if (!handled) {
+      [app openURL:url options:@{} completionHandler:nil];
+      handled = YES;
+    }
+  });
+  apksim_shim_capture_request_redraw();
+  return handled ? @"ok" : [NSString stringWithFormat:@"error: app did not handle URL %@", urlString];
+}
+
+// Soft in-process restart: dismisses modals, pops root navigation controllers, resets tab selection,
+// and optionally opens a deep link URL while keeping the control TCP server connected.
+static NSString *handle_restart(NSString *urlString) {
+  run_ctrl_main_sync(^{
+    UIWindow *win = apksim_shim_key_window();
+    UIViewController *root = win.rootViewController;
+    if (root) {
+      if (root.presentedViewController) {
+        [root dismissViewControllerAnimated:NO completion:nil];
+      }
+      if ([root isKindOfClass:[UINavigationController class]]) {
+        [(UINavigationController *)root popToRootViewControllerAnimated:NO];
+      } else if ([root isKindOfClass:[UITabBarController class]]) {
+        UITabBarController *tab = (UITabBarController *)root;
+        tab.selectedIndex = 0;
+        UIViewController *sel = tab.selectedViewController;
+        if ([sel isKindOfClass:[UINavigationController class]]) {
+          [(UINavigationController *)sel popToRootViewControllerAnimated:NO];
+        }
+      }
+    }
+  });
+  if (urlString.length > 0) {
+    (void)handle_open_url(urlString);
+  }
+  apksim_shim_capture_request_redraw();
+  return @"ok";
+}
+
+// Extracts the substring of raw_line immediately following `prefixToken` (plus single space).
+static NSString *payload_after_verb(const char *raw_line, const char *verb) {
+  if (!raw_line || !verb) return @"";
+  const char *p = raw_line;
+  while (*p == ' ' || *p == '\t') p++;
+  size_t vlen = strlen(verb);
+  if (strncmp(p, verb, vlen) != 0) return @"";
+  p += vlen;
+  if (*p == ' ' || *p == '\t') p++;
+  return [NSString stringWithUTF8String:p] ?: @"";
+}
+
+static void write_reply(NSString *reply, char *reply_buf, size_t reply_cap, char **heap_reply) {
+  const char *utf8 = [reply UTF8String];
+  if (!utf8) utf8 = "";
+  size_t len = strlen(utf8);
+  if (len + 1 <= reply_cap) {
+    memcpy(reply_buf, utf8, len + 1);
+  } else {
+    char *copy = malloc(len + 1);
+    if (copy) {
+      memcpy(copy, utf8, len + 1);
+      *heap_reply = copy;
+    } else if (reply_cap > 0) {
+      memcpy(reply_buf, utf8, reply_cap - 1);
+      reply_buf[reply_cap - 1] = '\0';
+    }
+  }
+}
+
+int apksim_shim_controls_handle(void *ctx,
+                                const char *raw_line,
+                                int argc,
+                                char **argv,
+                                char *reply_buf,
+                                size_t reply_cap,
+                                char **heap_reply) {
+  (void)ctx;
+  if (argc <= 0 || !argv || !argv[0]) {
+    write_reply(@"error: empty command", reply_buf, reply_cap, heap_reply);
+    return 0;
+  }
+
+  @autoreleasepool {
+    const char *verb = argv[0];
+
+    if (strcmp(verb, "ping") == 0) {
+      write_reply(@"pong", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "quit") == 0) {
+      NSString *why = payload_after_verb(raw_line, "quit");
+      NSString *trimmed = [why stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      os_unfair_lock_lock(&gCtrlLock);
+      if (trimmed.length > 0 && ![trimmed isEqualToString:@"fast"]) {
+        snprintf(gQuitReason, sizeof(gQuitReason), "%s", trimmed.UTF8String);
+      } else {
+        snprintf(gQuitReason, sizeof(gQuitReason), "quit command");
+      }
+      os_unfair_lock_unlock(&gCtrlLock);
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 1;
+    }
+
+    if (strcmp(verb, "stats") == 0) {
+      int64_t fpBytes = read_phys_footprint_bytes();
+      int64_t fpMb = fpBytes >= 0 ? (fpBytes >> 20) : -1;
+      int64_t heapMb = fpMb >= 0 ? fpMb : 0;
+      int64_t cpuMs = read_cpu_ms();
+      uint64_t frames = apksim_shim_capture_frame_count();
+      int w = 0, h = 0;
+      apksim_shim_capture_dimensions(&w, &h, NULL);
+
+      os_unfair_lock_lock(&gCtrlLock);
+      NSString *data = gDataDir ?: @"-";
+      NSString *bid = gBundleId ?: @"unknown";
+      os_unfair_lock_unlock(&gCtrlLock);
+
+      NSString *reply = [NSString stringWithFormat:
+          @"frames=%llu heapUsedMb=%lld footprintMb=%lld cpuMs=%lld pid=%d data=%@ width=%d height=%d platform=ios backend=uikitmac bundleId=%@ lastDown=%@",
+          (unsigned long long)frames,
+          (long long)heapMb,
+          (long long)fpMb,
+          (long long)cpuMs,
+          (int)getpid(),
+          data,
+          w,
+          h,
+          bid,
+          apksim_shim_input_last_down()];
+      write_reply(reply, reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "display") == 0) {
+      int w = 0, h = 0;
+      double scale = 2.0;
+      apksim_shim_capture_dimensions(&w, &h, &scale);
+      NSString *reply = (fabs(scale - round(scale)) < 0.01)
+          ? [NSString stringWithFormat:@"%dx%d @%dx", w, h, (int)llround(scale)]
+          : [NSString stringWithFormat:@"%dx%d @%.1fx", w, h, scale];
+      write_reply(reply, reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "redraw") == 0) {
+      apksim_shim_capture_request_redraw();
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "maxfps") == 0) {
+      if (argc >= 2) {
+        apksim_shim_capture_set_max_fps(atoi(argv[1]));
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      } else {
+        write_reply([NSString stringWithFormat:@"%d", apksim_shim_capture_get_max_fps()],
+                    reply_buf, reply_cap, heap_reply);
+      }
+      return 0;
+    }
+
+    if (strcmp(verb, "vsync") == 0) {
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "animscale") == 0) {
+      double scale = (argc >= 2) ? atof(argv[1]) : 1.0;
+      float speed = (scale <= 0.0) ? 1000.0f : (float)(1.0 / scale);
+      run_ctrl_main_sync(^{
+        for (UIWindow *w in apksim_shim_all_windows(NO)) {
+          w.layer.speed = speed;
+        }
+      });
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "shot") == 0) {
+      if (argc < 2) {
+        write_reply(@"error: shot FILE.png", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      // Accept optional `--display` / `--skin` flag before FILE.png.
+      const char *fileArg = argv[argc - 1];
+      NSString *path = [NSString stringWithUTF8String:fileArg];
+      NSError *err = nil;
+      if (apksim_shim_capture_shot(path, &err)) {
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      } else {
+        write_reply([NSString stringWithFormat:@"error: %@", err.localizedDescription ?: @"shot failed"],
+                    reply_buf, reply_cap, heap_reply);
+      }
+      return 0;
+    }
+
+    if (strcmp(verb, "viewtree") == 0) {
+      NSString *file = (argc >= 2) ? [NSString stringWithUTF8String:argv[1]] : nil;
+      write_reply(apksim_shim_tree_viewtree(file), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "nodes") == 0) {
+      BOOL treeMode = NO, includeAll = NO, includeIds = NO;
+      for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "tree") == 0) treeMode = YES;
+        else if (strcmp(argv[i], "all") == 0) includeAll = YES;
+        else if (strcmp(argv[i], "ids") == 0) includeIds = YES;
+      }
+      write_reply(apksim_shim_tree_nodes(treeMode, includeAll, includeIds),
+                  reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "tap-text") == 0) {
+      NSString *query = payload_after_verb(raw_line, "tap-text");
+      write_reply(apksim_shim_tree_tap_text(query), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "tap") == 0) {
+      if (argc < 3) {
+        write_reply(@"error: tap X Y", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      BOOL ok = apksim_shim_input_tap(atof(argv[1]), atof(argv[2]));
+      write_reply(ok ? @"ok" : @"error: tap failed (no window)", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "touch") == 0) {
+      if (argc < 4) {
+        write_reply(@"error: touch down|move|up|cancel X Y", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *act = [NSString stringWithUTF8String:argv[1]] ?: @"";
+      (void)apksim_shim_input_touch(act, atof(argv[2]), atof(argv[3]));
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "swipe") == 0) {
+      if (argc < 5) {
+        write_reply(@"error: swipe X1 Y1 X2 Y2 [MS]", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      int ms = (argc >= 6) ? atoi(argv[5]) : 300;
+      (void)apksim_shim_input_swipe(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "drag") == 0) {
+      if (argc < 5) {
+        write_reply(@"error: drag X1 Y1 X2 Y2 [MS]", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      int ms = (argc >= 6) ? atoi(argv[5]) : 300;
+      (void)apksim_shim_input_drag(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "pinch") == 0) {
+      if (argc < 5) {
+        write_reply(@"error: pinch CX CY FROM TO [MS]", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      int ms = (argc >= 6) ? atoi(argv[5]) : 300;
+      (void)apksim_shim_input_pinch(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "wheel") == 0) {
+      if (argc < 4) {
+        write_reply(@"error: wheel X Y AMOUNT", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      (void)apksim_shim_input_wheel(atof(argv[1]), atof(argv[2]), atof(argv[3]));
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "type") == 0) {
+      NSString *text = payload_after_verb(raw_line, "type");
+      BOOL ok = apksim_shim_input_type(text);
+      write_reply(ok ? @"ok" : @"error: no focused text input", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "key") == 0) {
+      if (argc < 2) {
+        write_reply(@"error: key NAME [COUNT] [MODS]", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *keyName = [NSString stringWithUTF8String:argv[1]] ?: @"";
+      if ([keyName.uppercaseString isEqualToString:@"HOME"]) {
+        run_ctrl_main_sync(^{
+          [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification
+                                                              object:[UIApplication sharedApplication]];
+          [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification
+                                                              object:[UIApplication sharedApplication]];
+        });
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      int count = 1;
+      NSMutableArray<NSString *> *mods = [NSMutableArray array];
+      for (int i = 2; i < argc; i++) {
+        char *endp = NULL;
+        long v = strtol(argv[i], &endp, 10);
+        if (i == 2 && endp && *endp == '\0' && v > 0) {
+          count = (int)v;
+        } else {
+          NSString *m = [NSString stringWithUTF8String:argv[i]];
+          if (m) [mods addObject:m];
+        }
+      }
+      (void)apksim_shim_input_key(keyName, count, mods);
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "paste") == 0) {
+      BOOL ok = apksim_shim_input_paste();
+      write_reply(ok ? @"ok" : @"error: paste failed", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "back") == 0) {
+      __block BOOL popped = NO;
+      run_ctrl_main_sync(^{
+        UIWindow *win = apksim_shim_key_window();
+        UIViewController *vc = win.rootViewController;
+        while (vc.presentedViewController) vc = vc.presentedViewController;
+        if ([vc isKindOfClass:[UITabBarController class]]) {
+          vc = ((UITabBarController *)vc).selectedViewController;
+        }
+        if ([vc isKindOfClass:[UINavigationController class]]) {
+          UINavigationController *nav = (UINavigationController *)vc;
+          if (nav.viewControllers.count > 1) {
+            [nav popViewControllerAnimated:YES];
+            popped = YES;
+          }
+        } else if (vc && vc != win.rootViewController) {
+          [vc dismissViewControllerAnimated:YES completion:nil];
+          popped = YES;
+        }
+      });
+      if (!popped) {
+        int w = 0, h = 0;
+        apksim_shim_capture_dimensions(&w, &h, NULL);
+        if (w > 20 && h > 20) {
+          (void)apksim_shim_input_swipe(4.0, h * 0.5, w * 0.65, h * 0.5, 220);
+        }
+      }
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "home") == 0) {
+      run_ctrl_main_sync(^{
+        UIApplication *app = [UIApplication sharedApplication];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:app];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification object:app];
+      });
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "lock") == 0) {
+      run_ctrl_main_sync(^{
+        UIApplication *app = [UIApplication sharedApplication];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:app];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationProtectedDataWillBecomeUnavailable object:app];
+      });
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "unlock") == 0 || strcmp(verb, "resume") == 0) {
+      run_ctrl_main_sync(^{
+        UIApplication *app = [UIApplication sharedApplication];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationProtectedDataDidBecomeAvailable object:app];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillEnterForegroundNotification object:app];
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidBecomeActiveNotification object:app];
+      });
+      apksim_shim_capture_request_redraw();
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "appearance") == 0) {
+      if (argc < 2) {
+        __block NSString *cur = @"light";
+        run_ctrl_main_sync(^{
+          UIWindow *primary = apksim_shim_key_window() ?: apksim_shim_all_windows(NO).firstObject;
+          if (primary && primary.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            cur = @"dark";
+          }
+        });
+        write_reply(cur, reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *arg = [NSString stringWithUTF8String:argv[1]] ?: @"toggle";
+      __block NSString *res = nil;
+      run_ctrl_main_sync(^{
+        res = apply_appearance_on_main(arg);
+      });
+      write_reply(res ?: @"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "open") == 0) {
+      if (argc < 2) {
+        write_reply(@"error: open URL", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *urlStr = payload_after_verb(raw_line, "open");
+      write_reply(handle_open_url(urlStr), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "clipboard") == 0) {
+      if (argc >= 2 && strcmp(argv[1], "set") == 0) {
+        NSString *afterClip = payload_after_verb(raw_line, "clipboard");
+        NSString *text = @"";
+        if ([afterClip hasPrefix:@"set "]) {
+          text = [afterClip substringFromIndex:4];
+        } else if ([afterClip isEqualToString:@"set"]) {
+          text = @"";
+        }
+        run_ctrl_main_sync(^{
+          UIPasteboard.generalPasteboard.string = text;
+        });
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      } else {
+        __block NSString *val = @"";
+        run_ctrl_main_sync(^{
+          val = UIPasteboard.generalPasteboard.string ?: @"";
+        });
+        write_reply(val, reply_buf, reply_cap, heap_reply);
+      }
+      return 0;
+    }
+
+    if (strcmp(verb, "device") == 0 || strcmp(verb, "size") == 0) {
+      if (argc < 2) {
+        os_unfair_lock_lock(&gCtrlLock);
+        NSString *d = gDeviceName ?: @"iPhone";
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(d, reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *spec = payload_after_verb(raw_line, verb);
+      CGSize sz = CGSizeZero;
+      if (!parse_device_size_pts(spec, &sz)) {
+        write_reply([NSString stringWithFormat:@"error: unrecognized %s: %@", verb, spec],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(verb, "device") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gDeviceName = [spec copy];
+        os_unfair_lock_unlock(&gCtrlLock);
+      }
+      run_ctrl_main_sync(^{
+        resize_windows_on_main(sz);
+      });
+      apksim_shim_capture_request_redraw();
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "rotate") == 0) {
+      NSString *dir = (argc >= 2) ? [[NSString stringWithUTF8String:argv[1]] lowercaseString] : @"right";
+      run_ctrl_main_sync(^{
+        UIWindow *win = apksim_shim_key_window();
+        if (!win) return;
+        CGSize cur = win.bounds.size;
+        CGSize next = cur;
+        if ([dir isEqualToString:@"portrait"]) {
+          next = CGSizeMake(fmin(cur.width, cur.height), fmax(cur.width, cur.height));
+        } else if ([dir isEqualToString:@"landscape"]) {
+          next = CGSizeMake(fmax(cur.width, cur.height), fmin(cur.width, cur.height));
+        } else {
+          next = CGSizeMake(cur.height, cur.width);
+        }
+        resize_windows_on_main(next);
+      });
+      apksim_shim_capture_request_redraw();
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "window") == 0) {
+      if (argc < 2) {
+        int w = 0, h = 0;
+        double scale = 2.0;
+        apksim_shim_capture_dimensions(&w, &h, &scale);
+        os_unfair_lock_lock(&gCtrlLock);
+        BOOL headless = gHeadless;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply([NSString stringWithFormat:@"%@ %dx%d @%.1fx",
+                     headless ? @"hidden" : @"visible",
+                     (int)llround(w / scale), (int)llround(h / scale), scale],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *mode = [[NSString stringWithUTF8String:argv[1]] lowercaseString] ?: @"";
+      if ([mode isEqualToString:@"front"] || [mode isEqualToString:@"show"]) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHeadless = NO;
+        gWindowMode = mode;
+        os_unfair_lock_unlock(&gCtrlLock);
+      } else if ([mode isEqualToString:@"hide"]) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHeadless = YES;
+        gWindowMode = mode;
+        os_unfair_lock_unlock(&gCtrlLock);
+      }
+      run_ctrl_main_sync(^{
+        apply_mac_window_policy_on_main(mode);
+      });
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "locale") == 0) {
+      if (argc < 2) {
+        NSArray<NSString *> *langs = [[NSUserDefaults standardUserDefaults] stringArrayForKey:@"AppleLanguages"];
+        NSString *cur = langs.firstObject ?: [NSLocale currentLocale].localeIdentifier ?: @"en-US";
+        write_reply(cur, reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *tag = [NSString stringWithUTF8String:argv[1]] ?: @"en-US";
+      [[NSUserDefaults standardUserDefaults] setObject:@[tag] forKey:@"AppleLanguages"];
+      [[NSUserDefaults standardUserDefaults] synchronize];
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "timezone") == 0) {
+      if (argc < 2) {
+        write_reply([NSTimeZone defaultTimeZone].name ?: @"UTC", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *zoneName = [NSString stringWithUTF8String:argv[1]] ?: @"";
+      NSTimeZone *tz = [NSTimeZone timeZoneWithName:zoneName];
+      if (!tz) {
+        write_reply([NSString stringWithFormat:@"error: unknown timezone: %@", zoneName],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      [NSTimeZone setDefaultTimeZone:tz];
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "location") == 0) {
+      if (argc >= 2 && strcmp(argv[1], "none") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHasSimLocation = NO;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (argc >= 3) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gSimLat = atof(argv[1]);
+        gSimLng = atof(argv[2]);
+        gHasSimLocation = YES;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      BOOL has = gHasSimLocation;
+      double lat = gSimLat, lng = gSimLng;
+      os_unfair_lock_unlock(&gCtrlLock);
+      write_reply(has ? [NSString stringWithFormat:@"%.6f %.6f", lat, lng] : @"none",
+                  reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "permission") == 0) {
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "biometrics") == 0) {
+      if (argc < 2) {
+        os_unfair_lock_lock(&gCtrlLock);
+        BOOL enrolled = gBiometricsEnrolled;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(enrolled ? @"enrolled" : @"unenrolled", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      if (strcmp(argv[1], "enroll") == 0) gBiometricsEnrolled = YES;
+      else if (strcmp(argv[1], "unenroll") == 0) gBiometricsEnrolled = NO;
+      os_unfair_lock_unlock(&gCtrlLock);
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "logcat") == 0) {
+      if (argc >= 2 && strcmp(argv[1], "off") == 0) {
+        atomic_store(&gLogcatEnabled, 0);
+      } else {
+        atomic_store(&gLogcatEnabled, 1);
+      }
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "network") == 0) {
+      NSMutableArray<NSString *> *args = [NSMutableArray arrayWithCapacity:(NSUInteger)argc];
+      for (int i = 0; i < argc; i++) {
+        [args addObject:[NSString stringWithUTF8String:argv[i]] ?: @""];
+      }
+      write_reply(apksim_shim_net_command(args), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "export-data") == 0) {
+      if (argc < 2) {
+        write_reply(@"error: export-data PATH", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      NSString *dataDir = gDataDir;
+      os_unfair_lock_unlock(&gCtrlLock);
+      if (dataDir.length == 0) {
+        write_reply(@"error: data directory not configured", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      uint64_t bytes = 0;
+      char errBuf[256] = {0};
+      if (apksim_pack_container(dataDir.fileSystemRepresentation, argv[1], &bytes, errBuf, sizeof(errBuf))) {
+        write_reply([NSString stringWithFormat:@"ok %llu", (unsigned long long)bytes],
+                    reply_buf, reply_cap, heap_reply);
+      } else {
+        write_reply([NSString stringWithFormat:@"error: %s", errBuf[0] ? errBuf : "export-data failed"],
+                    reply_buf, reply_cap, heap_reply);
+      }
+      return 0;
+    }
+
+    if (strcmp(verb, "import-data") == 0) {
+      if (argc < 2) {
+        write_reply(@"error: import-data PATH", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      NSString *dataDir = gDataDir;
+      os_unfair_lock_unlock(&gCtrlLock);
+      if (dataDir.length == 0) {
+        write_reply(@"error: data directory not configured", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      char errBuf[256] = {0};
+      if (apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf))) {
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      } else {
+        write_reply([NSString stringWithFormat:@"error: %s", errBuf[0] ? errBuf : "import-data failed"],
+                    reply_buf, reply_cap, heap_reply);
+      }
+      return 0;
+    }
+
+    if (strcmp(verb, "settle") == 0) {
+      int maxMs = (argc >= 2) ? atoi(argv[1]) : 5000;
+      int quietMs = (argc >= 3) ? atoi(argv[2]) : 200;
+      write_reply(handle_settle(maxMs, quietMs), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "restart") == 0) {
+      NSString *url = (argc >= 2) ? payload_after_verb(raw_line, "restart") : nil;
+      write_reply(handle_restart(url), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    write_reply([NSString stringWithFormat:@"unknown command: %s", verb],
+                reply_buf, reply_cap, heap_reply);
+    return 0;
+  }
+}

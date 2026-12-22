@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check one APK against this host without starting apksim or executing app code."""
+"""Check one APK or iOS bundle (.ipa, .app, .app.zip) against this host without executing app code."""
 import argparse
 import importlib.util
 import json
@@ -26,6 +26,7 @@ def sibling(name):
 
 audit = sibling("subsystem-audit")
 so = sibling("so-imports")
+ios_archive = sibling("ios_archive")
 
 
 def framework_stubs():
@@ -234,7 +235,45 @@ def native(z, entries, abi, add):
     return rows
 
 
+def scan_ios(path):
+    info = ios_archive.inspect_archive(path)
+    findings = []
+
+    def add(level, key, message):
+        findings.append(dict(status=LEVELS[level], check=key, message=message))
+
+    arches = ", ".join(info["architectures"]) or "none"
+    add(0, "arch", f"{'Universal' if info['isFat'] else 'Thin'} Mach-O executable ({arches}).")
+
+    if info["encrypted"]:
+        add(2, "encryption", info["reason"])
+    else:
+        add(0, "encryption", "Main executable is unencrypted (cryptid == 0).")
+
+    backend = info["recommendedBackend"]
+    if backend == "coresim":
+        add(0, "backend", f"iOS Simulator build; runs headless on CoreSimulator (--ios-backend coresim, diet profile by default).")
+    elif backend == "uikitmac":
+        add(0, "backend", "Unencrypted arm64 iOS device build; runs single-process on Apple Silicon macOS (--ios-backend uikitmac).")
+    elif not info["encrypted"]:
+        add(2, "backend", info["reason"])
+
+    if info["supported"]:
+        if info["hostSupported"]:
+            add(0, "host", f"This host ({info['hostOS']}/{info['hostArch']}) can run this app locally with --ios-backend {backend}.")
+        elif info["hostNote"]:
+            add(1, "host", info["hostNote"])
+
+    findings.sort(key=lambda f: (-LEVELS.index(f["status"]), f["check"]))
+    result = dict(info)
+    result["findings"] = findings
+    return result
+
+
 def scan(path, abi=ABI):
+    if ios_archive.is_ios_bundle_path(path):
+        return scan_ios(path)
+
     findings = []
 
     def add(level, key, message):
@@ -309,8 +348,8 @@ def printable(value):
 
 def main():
     p = argparse.ArgumentParser(prog="apksim compat", description=__doc__)
-    p.add_argument("--json", action="store_true", help="include per-library results and all missing symbols")
-    p.add_argument("apk")
+    p.add_argument("--json", action="store_true", help="include detailed per-binary results in JSON")
+    p.add_argument("apk", metavar="APP")
     args = p.parse_args()
     try:
         result = scan(args.apk)
@@ -318,6 +357,15 @@ def main():
         p.error(printable(str(exc)))
     if args.json:
         print(json.dumps(result, sort_keys=True))
+    elif result.get("platform") == "ios":
+        min_os = f"min iOS {result['minOsVersion'] or '?'}"
+        arches = ", ".join(result["architectures"]) or "none"
+        print(printable(
+            f"{result['bundleId']} ({result['displayName']})  {min_os}  "
+            f"target {result['iosTarget']}  arch {arches}  backend {result['recommendedBackend']}"
+        ))
+        for f in result["findings"]:
+            print(f"  {f['status']:14} {f['check']}: {printable(f['message'])}")
     else:
         sdk = f"min API {result['minSdk'] or '?'} / target {result['targetSdk'] or '?'}"
         abis = ", ".join(result["abis"]) or "no native code"

@@ -45,6 +45,11 @@ option	value	cli	serve	beam	mcp	note
 --headless	flag	yes	server-only	no: beam runs a hidden window	server-only	
 --health	value	yes	no: reads a host file	no: reads a host file	no: reads a host file	
 --instrument	value	yes	no: test runs only	no: test runs only	no: test runs only	
+--ios-backend	value	yes	yes	yes	yes	iOS runner backend (auto, coresim, uikitmac)
+--ios-ca-cert	value	yes	server-only	server-only	no: names a host file	PEM root CA for standalone iOS network proxy
+--ios-device	value	yes	yes	yes	yes	CoreSimulator device type or iOS window preset
+--ios-net-proxy	value	yes	server-only	server-only	no: names a proxy endpoint	loopback HTTP/CONNECT proxy for iOS sessions
+--ios-profile	value	yes	yes	yes	yes	CoreSimulator daemon profile (diet or full)
 --jvm	value	yes	no: the beam agent's own (its build cache)	server-only	no: changes the JVM	
 --locale	value	yes	yes	yes	yes	as a session option on serve and beam
 --location	value	yes	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; mcp has the `location` command	

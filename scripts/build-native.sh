@@ -41,7 +41,65 @@ clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/ru
 # The system shell (`apksim os`, docs/multi-app.md): several apps' screens in one window, from their shared surfaces.
 clang -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework IOSurface -framework ImageIO \
   -framework CoreText -framework CoreImage -framework UniformTypeIdentifiers -lbsm -o "$ROOT/work/runtime/apksim-shell.new" "$ROOT/native/shell.m" "$ROOT/native/surfaceclient.m"
+# iOS runners (macOS only; docs/internals/ios.md, docs/internals/ios-protocol.md).
+if [[ "$(uname -s)" == Darwin ]]; then
+  # Diet Headless CoreSimulator runner (`--ios-backend coresim`).
+  clang -O2 -fobjc-arc -Wall -Wextra -I"$ROOT/native/ios/common" \
+    -framework Foundation -framework CoreFoundation -framework CoreGraphics \
+    -framework ImageIO -framework IOSurface -framework VideoToolbox \
+    -framework CoreMedia -framework CoreVideo \
+    -o "$ROOT/work/runtime/apksim-ios-coresim.new" \
+    "$ROOT/native/ios/coresim/main.m" \
+    "$ROOT/native/ios/coresim/sim_pool.m" \
+    "$ROOT/native/ios/coresim/sim_diet.m" \
+    "$ROOT/native/ios/coresim/sim_capture.m" \
+    "$ROOT/native/ios/coresim/sim_input.m" \
+    "$ROOT/native/ios/coresim/sim_a11y.m" \
+    "$ROOT/native/ios/coresim/sim_controls.m" \
+    "$ROOT/native/ios/common/ios_protocol.c" \
+    "$ROOT/native/ios/common/ios_encoder.m" \
+    "$ROOT/native/ios/common/ios_archive.m"
+  # Single-process Apple Silicon iOS-on-Mac launcher (`--ios-backend uikitmac`).
+  clang -O2 -fobjc-arc -Wall -Wextra -I"$ROOT/native/ios/common" \
+    -framework Foundation -framework CoreFoundation -framework Security \
+    -o "$ROOT/work/runtime/apksim-ios-uikitmac.new" \
+    "$ROOT/native/ios/uikitmac/launcher.m" \
+    "$ROOT/native/ios/uikitmac/wrapper.m" \
+    "$ROOT/native/ios/uikitmac/codesign.m" \
+    "$ROOT/native/ios/common/ios_archive.m"
+  # In-process UIKitForMac shim injected via DYLD_INSERT_LIBRARIES on Apple Silicon (Mac Catalyst ABI).
+  if [[ "$(uname -m)" == arm64 ]]; then
+    MAC_SDK="$(xcrun --show-sdk-path)"
+    clang -O2 -fobjc-arc -dynamiclib -Wall -Wextra \
+      -target arm64-apple-ios15.0-macabi \
+      -isysroot "$MAC_SDK" \
+      -iframework "$MAC_SDK/System/iOSSupport/System/Library/Frameworks" \
+      -L"$MAC_SDK/System/iOSSupport/usr/lib" \
+      -install_name @rpath/libapksim_ios_shim.dylib \
+      -I"$ROOT/native/ios/common" \
+      -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
+      -framework CoreFoundation -framework Security -framework ImageIO \
+      -framework VideoToolbox -framework CoreMedia -framework CoreVideo \
+      -o "$ROOT/work/runtime/libapksim_ios_shim.dylib.new" \
+      "$ROOT/native/ios/uikitmac/shim_init.m" \
+      "$ROOT/native/ios/uikitmac/shim_capture.m" \
+      "$ROOT/native/ios/uikitmac/shim_input.m" \
+      "$ROOT/native/ios/uikitmac/shim_tree.m" \
+      "$ROOT/native/ios/uikitmac/shim_net.m" \
+      "$ROOT/native/ios/uikitmac/shim_controls.m" \
+      "$ROOT/native/ios/common/ios_protocol.c" \
+      "$ROOT/native/ios/common/ios_encoder.m" \
+      "$ROOT/native/ios/common/ios_archive.m"
+  fi
+fi
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"
 mv -f "$ROOT/work/runtime/apksim-shell.new" "$ROOT/work/runtime/apksim-shell"
+if [[ "$(uname -s)" == Darwin ]]; then
+  mv -f "$ROOT/work/runtime/apksim-ios-coresim.new" "$ROOT/work/runtime/apksim-ios-coresim"
+  mv -f "$ROOT/work/runtime/apksim-ios-uikitmac.new" "$ROOT/work/runtime/apksim-ios-uikitmac"
+  if [[ -f "$ROOT/work/runtime/libapksim_ios_shim.dylib.new" ]]; then
+    mv -f "$ROOT/work/runtime/libapksim_ios_shim.dylib.new" "$ROOT/work/runtime/libapksim_ios_shim.dylib"
+  fi
+fi
 # Rename into place, so running instances keep the libraries they mapped.
 for l in libsimwindow libelfloader libgpushader libvtdecoder libh264enc libsimaudio libaudioenc libstandby libheaptrim libthreadqos libloopback libdevicepaths libsharedsurface; do mv -f "$ROOT/work/runtime/$l.dylib.new" "$ROOT/work/runtime/$l.dylib"; done

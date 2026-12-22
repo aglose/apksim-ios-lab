@@ -1,0 +1,153 @@
+# Running iOS apps with apksim
+
+`apksim` runs unmodified iOS app bundles (`.app`, `.app.zip`, and `.ipa`) on macOS through the same launcher,
+`--control` channel, `apksim serve` browser sessions, `apksim beam` local Mac handoff, network proxy/replay,
+and `apksim mcp` workflows used for Android APKs.
+
+```bash
+apksim MyApp.app.zip
+apksim MyApp.ipa
+apksim compat MyApp.ipa
+```
+
+iOS app execution is **macOS-only**. On Linux, `apksim compat` inspects iOS bundles locally, and `apksim serve`
+can catalog and upload iOS builds so macOS visitors run them locally via `apksim beam`.
+
+## Two macOS backends
+
+By default (`--ios-backend auto`), `apksim` inspects `Info.plist` and the main Mach-O executable and picks the
+backend that matches the binary:
+
+| Bundle / Mach-O target | Backend | How it runs | Footprint & startup |
+|---|---|---|---|
+| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots out non-essential `launchd_sim` daemons (`--ios-profile diet`). | ~40–60% lower RAM than full Xcode Simulator; warm pool reuse. |
+| Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, sanitizes restricted entitlements, ad-hoc re-signs, and launches the app as one native macOS process with no `launchd_sim` or `SpringBoard`. | ~60–200 MB RAM, sub-second start. |
+| FairPlay-encrypted App Store `.ipa` (`cryptid != 0`) | `unsupported` | Refused with a diagnostic before launch. | — |
+
+Override automatic selection with `--ios-backend coresim` or `--ios-backend uikitmac`.
+
+### Diet Headless CoreSimulator (`--ios-backend coresim`)
+
+Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
+
+- **Headless warm pool:** `apksim-ios-coresim` manages its own headless CoreSimulator device set under
+  `<state>/ios/pool` and never launches `Simulator.app`. Passing `--fresh` clears the app's data container
+  without erasing the warm simulator.
+- **Diet profile (`--ios-profile diet`, default):** After booting or reusing a simulator, `apksim` enumerates
+  loaded `launchd_sim` jobs and boots out heavy non-essential background daemons (Spotlight, Siri, Apple
+  Intelligence, Photos analysis, iCloud/CloudKit, Mail/Messages, Widgets, Health, Wallet, Weather, News, Maps)
+  while preserving `SpringBoard`, `backboardd`, `runningboardd`, `lsd`, `containermanagerd`, `securityd`,
+  `nsurlsessiond`, and accessibility services. Use `--ios-profile full` to keep every simulator daemon running.
+- **Capture, input & accessibility:** Attaches to the simulator framebuffer via `IOSurface` (with an automatic
+  fallback to `simctl io screenshot`), injects touch/keyboard events via `IndigoHID`, and queries the
+  accessibility tree via `AXPTranslator`.
+
+### Single-process UIKitForMac (`--ios-backend uikitmac`)
+
+Requires an **Apple Silicon (`arm64`) Mac** and an **unencrypted** `arm64` `PLATFORM_IOS` build (such as an
+internal development, ad-hoc, or CI archive built without FairPlay encryption).
+
+- **Wrapper & signing:** `apksim-ios-uikitmac` unpacks the `.ipa` into the app's cache slot, builds the macOS
+  `Wrapper/<Name>.app` (`WrappedBundle` symlink) layout, strips restricted entitlements that cannot be ad-hoc
+  signed (such as `aps-environment`, associated domains, iCloud, and foreign keychain access groups), adds
+  `get-task-allow` and `disable-library-validation`, and ad-hoc re-signs embedded frameworks, plugins, and the
+  bundle bottom-up with `/usr/bin/codesign`.
+- **In-process shim:** Launches the wrapped binary directly with `DYLD_INSERT_LIBRARIES` pointing to
+  `libapksim_ios_shim.dylib` (gated by `APKSIM_IOS_SHIM=1`). The shim serves the `--control` TCP channel and
+  VideoToolbox H.264 / JPEG / settled PNG `stream`, synthesizes `UITouch`/`UIKeyInput` events, walks
+  `UIWindow`/`UIView`/`UIAccessibility` directly on the main thread, swizzles `NSURLSessionConfiguration` to
+  route HTTP(S) through `--ios-net-proxy`, and reports real `task_vm_info` physical footprint in `stats`.
+
+## Pre-flight check (`apksim compat`)
+
+Inspect any `.ipa`, `.app`, or `.app.zip` on macOS or Linux without launching it:
+
+```bash
+apksim compat MyApp.ipa
+apksim compat --json MyApp.app.zip
+```
+
+`apksim compat` parses `Info.plist` (XML and Apple binary `bplist00`) and thin or universal FAT/FAT64 Mach-O
+headers to report bundle ID, version, minimum iOS version, architectures, simulator vs. device platform,
+FairPlay encryption (`cryptid`), and the recommended backend (`coresim`, `uikitmac`, or `unsupported` with the
+exact reason).
+
+## Launch options
+
+| Option | Values | Default | Notes |
+|---|---|---|---|
+| `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Choose CoreSimulator or Apple Silicon UIKitForMac |
+| `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential daemons) |
+| `--ios-device` | `NAME` | `iPhone 16` | Simulator device type or window preset (e.g. `"iPhone 16 Pro"`, `"iPad Air"`) |
+| `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy from `dev.apksim.net.StandaloneProxy` |
+| `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate trusted for HTTPS interception |
+
+Common `apksim` flags — `--headless`, `--fresh`, `--control auto|PORT`, `--control-token-file`, `--device`,
+`--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`,
+`--no-network`, `--timeout`, `--shot`, and `--exit-after-first-frame` — work alongside the iOS flags.
+
+## Browser previews (`apksim serve`) and Beam (`apksim beam`)
+
+`apksim serve` accepts `.ipa`, `.app.zip`, and `.app` bundles in `--apps` folders and via uploads alongside
+Android APKs:
+
+```bash
+apksim serve --apps ./builds --allow-beam
+```
+
+- **Platform-aware UI:** When a tab opens an iOS app, the browser UI adapts automatically — hiding Android-only
+  controls (`adb shell`, 3-button Android navigation bar) and showing iOS controls (Home, Face ID / Touch ID
+  match/nomatch, Dark/Light appearance, Rotate, Deep Link, Locale, Location, Network conditions, Share, and
+  Compare).
+- **Linux server → Mac Beam flow:** A Linux `apksim serve` host (such as a CI preview server or Cloud Run) can
+  still catalog, upload, and share iOS builds. Its API marks iOS entries with `"serverSupported": false` and
+  `"beamSupported": true`, and the browser guides Mac visitors to launch the build locally with `apksim beam`
+  (**"Run on this Mac"**).
+- **Data container handoff:** Moving a session with its data uses `export-data` and `import-data` over the
+  control channel to pack and unpack the app's `Documents/`, `Library/` (excluding transient caches), and
+  `tmp/` directories safely.
+
+## Network proxy and replay
+
+Out-of-process iOS runners reuse apksim's network engine through `dev.apksim.net.StandaloneProxy` (an isolated
+per-session loopback HTTP/CONNECT proxy supporting HAR recording and offline replay, `DeviceCa` HTTPS MITM,
+and latency/bandwidth/loss/offline conditions):
+
+- In `coresim` mode, passing `--ios-net-proxy` and `--ios-ca-cert` installs the session CA certificate with
+  `simctl keychain add-root-cert` and routes simulator HTTP(S) traffic to the proxy.
+- In `uikitmac` mode, `libapksim_ios_shim.dylib` swizzles `NSURLSessionConfiguration` to point
+  `connectionProxyDictionary` at the proxy and anchors the session CA certificate during TLS trust evaluation.
+- Runtime `network online|offline|3g|lossy|latency MS|bandwidth KBPS|failures|status` commands adjust conditions
+  live.
+
+## Automation, MCP and Linux CI testing
+
+Every iOS runner speaks the same `--control` TCP protocol and binary `stream` wire format as the Android
+runtime, so existing tools work unchanged:
+
+- **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
+  instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
+  `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`,
+  `tap-text`, `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`).
+- **`apksim mcp --apps DIR`** launches `.ipa`, `.app.zip`, and unpacked `.app` bundles, passes safe
+  `--ios-backend` / `--ios-profile` / `--ios-device` options, and drives `tap`, `type`, `swipe`, `nodes`,
+  `screenshot`, and `device` controls including `biometrics`.
+- **Linux CI mock runner (`APKSIM_IOS_RUNNER`):** Setting `APKSIM_IOS_RUNNER=scripts/ios_mock_runner.py` lets
+  Linux CI and local tests exercise the full `apksim` launcher, control channel, binary `stream` frames,
+  `drive.py`, `ctl.py`, `mcp.py`, and `apksim serve` stack against synthetic `.ipa` / `.app.zip` / `.app`
+  fixtures (`scripts/ios-e2e-check.py` and `scripts/ios-compat-check.py`).
+
+## Limitations
+
+- **macOS required for real execution:** Neither CoreSimulator nor UIKitForMac runs on Linux. Linux hosts can
+  run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam` clients, and run protocol tests
+  against `scripts/ios_mock_runner.py`.
+- **No FairPlay-encrypted App Store `.ipa` files:** Binaries with `LC_ENCRYPTION_INFO(_64)` `cryptid != 0`
+  cannot be decrypted or re-signed and are rejected by `apksim compat` and both runners.
+- **UIKitForMac scope:** Requires Apple Silicon (`arm64`) macOS and an unencrypted `arm64` `iphoneos` binary.
+  Apps relying on restricted Apple entitlements (push notifications, iCloud/CloudKit, App Groups tied to a
+  provisioning profile, or hardware-only frameworks such as ARKit/CarPlay) may fail or degrade after
+  entitlement sanitization; use `--ios-backend coresim` with a simulator build for fuller iOS framework
+  behavior.
+- **No XCTest / XCUITest runner yet:** `apksim --instrument` remains Android-only; iOS automation currently
+  uses the control channel, `drive.py`, `ctl.py`, `mcp.py`, and `crawl.py`.

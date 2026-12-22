@@ -1337,8 +1337,22 @@ def scroll_cmd(recs):
     return f"drag {x} {t + (b - t) * 3 // 4} {x} {t + (b - t) // 4} 300"  # no fling: the same scroll every run
 
 
+def _is_ios_bundle(path):
+    low = str(path).rstrip(os.sep).lower()
+    return low.endswith((".ipa", ".app", ".app.zip"))
+
+
+def _is_app_target(path):
+    if os.path.isfile(path):
+        return True
+    return path.rstrip(os.sep).lower().endswith(".app") and os.path.isfile(os.path.join(path, "Info.plist"))
+
+
 def apk_package(apk):
-    """The package an APK's binary manifest names (scripts/subsystem-audit.py's reader)."""
+    """The package an APK's binary manifest names, or the CFBundleIdentifier of an iOS bundle."""
+    if _is_ios_bundle(apk):
+        import ios_archive  # noqa: E402
+        return ios_archive.inspect_archive(apk)["bundleId"]
     import importlib.util, zipfile
     spec = importlib.util.spec_from_file_location("subsystem_audit", os.path.join(os.path.dirname(os.path.abspath(__file__)), "subsystem-audit.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -1717,18 +1731,20 @@ class Explorer:
             self.options += ["--audio", "off"]
         # A walk is batch work: its instances stay at the default priority, as test runs do (ThreadQos), rather than
         # run ahead of everything else on the Mac as an app a person watches does.
-        if not any("apksim.noBoost" in o for o in self.options):
-            self.options += ["--jvm", "-Dapksim.noBoost=true"]
-        if self.explore_fast and not any("apksim.fastTransitions" in o for o in self.options):
-            self.options += ["--jvm", "-Dapksim.fastTransitions=true"]
-        if self.explore_fast and not any("apksim.lazyRaster" in o for o in self.options):
-            self.options += ["--jvm", "-Dapksim.lazyRaster=true"]
+        is_ios = _is_ios_bundle(apk)
+        if not is_ios:
+            if not any("apksim.noBoost" in o for o in self.options):
+                self.options += ["--jvm", "-Dapksim.noBoost=true"]
+            if self.explore_fast and not any("apksim.fastTransitions" in o for o in self.options):
+                self.options += ["--jvm", "-Dapksim.fastTransitions=true"]
+            if self.explore_fast and not any("apksim.lazyRaster" in o for o in self.options):
+                self.options += ["--jvm", "-Dapksim.lazyRaster=true"]
         # One device identity for every instance (the serial and ANDROID_ID come from the slot's name otherwise, and a
         # screen that shows one would differ between instances, and between builds walked on other slots).
         # Not with --keep-data: the prepared slot's own identity is what its sign-in was made under (KeptSlot passes it on).
-        if not args.keep_data and "--serial" not in self.options:
+        if not is_ios and not args.keep_data and "--serial" not in self.options:
             self.options += ["--serial", "CRAWL0000000000"]
-        if not args.keep_data and not any(o.startswith("secure:android_id=") for o in self.options):
+        if not is_ios and not args.keep_data and not any(o.startswith("secure:android_id=") for o in self.options):
             self.options += ["--setting", "secure:android_id=00c0ffee00c0ffee"]
         if not args.keep_data and "--data-slots" not in self.options:
             self.options += ["--data-slots", "crawl"]
@@ -4594,11 +4610,11 @@ def main():
     global TITLES_ARE_IDENTITY
     TITLES_ARE_IDENTITY = args.screen_titles
     apk = os.path.abspath(args.apk)
-    if not os.path.isfile(apk):
-        fail(f"no APK {apk}")
+    if not _is_app_target(apk):
+        fail(f"no APK or iOS bundle {apk}")
     base_apk = os.path.abspath(args.base) if args.base else (apk if args.base_option else None)
-    if base_apk and not os.path.isfile(base_apk):
-        fail(f"no APK {base_apk}")
+    if base_apk and not _is_app_target(base_apk):
+        fail(f"no APK or iOS bundle {base_apk}")
     combos = [] if args.no_captures else matrix_of(args)
     out = os.path.abspath(args.out)
     seed = src_dir = None

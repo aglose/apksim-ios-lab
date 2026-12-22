@@ -273,9 +273,11 @@ final class Beam {
     notifyOwner(origin);
     String what = name == null || name.isBlank() ? "an app" : "“" + name + "”";
     String sz = size > 0 ? " (" + Math.max(1, size >> 20) + " MB)" : "";
+    boolean ios = dev.apksim.ios.IosArchive.isIosName(name);
     String text = origin + " wants to run " + what + sz + " on this Mac.\n\n"
-        + "The page sends the APK here and shows the app in its tab. The app runs in apksim's sandbox and can reach the "
-        + "network this Mac reaches.";
+        + (ios
+            ? "The page sends the iOS build here and shows the app in its tab. The app runs locally on this Mac and can reach the network this Mac reaches."
+            : "The page sends the APK here and shows the app in its tab. The app runs in apksim's sandbox and can reach the network this Mac reaches.");
     // Brought to the front first: a dialog from a process in the background opens behind the window in use.
     String script = "tell current application to activate\ndisplay dialog " + appleScriptString(text) + " with title \"apksim\" buttons {\"Don't Allow\", \"Allow Once\", "
         + "\"Always Allow\"} default button \"Allow Once\" cancel button \"Don't Allow\" with icon caution giving up after 120";
@@ -623,6 +625,8 @@ final class Beam {
     return grant(kind, origin, app, sha256, name, launch, extra, protocol, null);
   }
 
+  private final Object grantLock = new Object();
+
   /** `label`: the page's own tag for the session this grant leads to (a start's `label`, issue 380), or null. */
   String grant(Kind kind, String origin, String app, String sha256, String name, List<String> launch, String extra, int protocol, String label) {
     expire();
@@ -630,23 +634,33 @@ final class Beam {
     byte[] b = new byte[24];
     RANDOM.nextBytes(b);
     String token = HexFormat.of().formatHex(b);
-    grants.put(token, new Grant(kind, origin, app, sha256, name, launch, now + GRANT_MS, extra, protocol, label));
-    if (kind == Kind.SESSION && extra != null) importing.remove(extra);  // the grant owns it now
+    synchronized (grantLock) {
+      grants.put(token, new Grant(kind, origin, app, sha256, name, launch, now + GRANT_MS, extra, protocol, label));
+      if (kind == Kind.SESSION && extra != null) importing.remove(extra);  // the grant owns it now
+    }
     return token;
   }
 
   /** Drops expired grants, and with a session grant the moved data unpacked for it (also every minute, `Serve`). */
   void expire() {
     long now = System.currentTimeMillis();
-    for (var e : List.copyOf(grants.entrySet())) {
-      if (e.getValue().expires < now && grants.remove(e.getKey(), e.getValue())) dropSeed(e.getValue());
+    List<Grant> expired = new java.util.ArrayList<>();
+    synchronized (grantLock) {
+      for (var e : List.copyOf(grants.entrySet())) {
+        if (e.getValue().expires < now && grants.remove(e.getKey(), e.getValue())) expired.add(e.getValue());
+      }
     }
+    for (Grant g : expired) dropSeed(g);
   }
 
   /** Whether a live session grant owns this moved-data slot (the hourly sweep leaves it). */
   boolean ownsSeed(String name) {
-    seedsTaken.values().removeIf(t -> t < System.currentTimeMillis() - 30_000);
-    return importing.contains(name) || seedsTaken.containsKey(name) || grants.values().stream().anyMatch(g -> g.kind == Kind.SESSION && name.equals(g.extra));
+    synchronized (grantLock) {
+      seedsTaken.values().removeIf(t -> t < System.currentTimeMillis() - 30_000);
+      return importing.contains(name)
+          || grants.values().stream().anyMatch(g -> g.kind == Kind.SESSION && name.equals(g.extra))
+          || seedsTaken.containsKey(name);
+    }
   }
 
   private void dropSeed(Grant g) {
@@ -656,41 +670,56 @@ final class Beam {
   /** Whether an unexpired grant names this build (the sweep keeps it: the page is about to use it). */
   boolean holds(String sha256) {
     long now = System.currentTimeMillis();
-    justUsed.values().removeIf(t -> t < now - 30_000);
-    return justUsed.containsKey(sha256) || grants.values().stream().anyMatch(g -> g.expires >= now && sha256.equals(g.sha256));
+    synchronized (grantLock) {
+      justUsed.values().removeIf(t -> t < now - 30_000);
+      return grants.values().stream().anyMatch(g -> g.expires >= now && sha256.equals(g.sha256))
+          || justUsed.containsKey(sha256);
+    }
   }
 
   /** Whether a session is about to start: a grant a page still holds, or one just used. */
   boolean starting() {
     long now = System.currentTimeMillis();
-    justUsed.values().removeIf(t -> t < now - 30_000);
-    return !justUsed.isEmpty() || grants.values().stream().anyMatch(g -> g.expires >= now);
+    synchronized (grantLock) {
+      justUsed.values().removeIf(t -> t < now - 30_000);
+      return grants.values().stream().anyMatch(g -> g.expires >= now) || !justUsed.isEmpty();
+    }
   }
 
   /** The session a grant was used for is registered now: it holds its build itself. */
   void settled(String sha256) {
-    if (sha256 != null) justUsed.remove(sha256);
+    if (sha256 == null) return;
+    synchronized (grantLock) {
+      justUsed.remove(sha256);
+    }
   }
 
   /** The grant for this token if it is of this kind, for this origin and unexpired; used up either way. */
   Grant take(String token, Kind kind, String origin) {
     if (token == null || origin == null) return null;
-    Grant g = grants.get(token);
-    if (g == null) return null;
-    // Marked taken before the grant goes, so a sweep in between still finds an owner for its build and moved data
-    // (removed first, a sweep there saw neither and erased the data the session was about to start with).
-    Long now = System.currentTimeMillis();
-    String seed = g.kind == Kind.SESSION ? g.extra : null;
-    if (g.sha256 != null) justUsed.put(g.sha256, now);
-    if (seed != null) seedsTaken.put(seed, now);
-    if (!grants.remove(token, g)) return null;  // another request took it: its marks are its own
-    if (g.kind != kind || !g.origin.equals(origin) || g.expires < now) {
-      if (g.sha256 != null) justUsed.remove(g.sha256, now);  // unless another take of the build marked it since
-      if (seed != null) seedsTaken.remove(seed, now);
-      dropSeed(g);  // used up, so its moved data has no session to go to
-      return null;
+    Grant drop = null;
+    Grant taken;
+    synchronized (grantLock) {
+      Grant g = grants.get(token);
+      if (g == null) return null;
+      // Marked taken before the grant goes, so a sweep in between still finds an owner for its build and moved data
+      // (removed first, a sweep there saw neither and erased the data the session was about to start with).
+      Long now = System.currentTimeMillis();
+      String seed = g.kind == Kind.SESSION ? g.extra : null;
+      if (g.sha256 != null) justUsed.put(g.sha256, now);
+      if (seed != null) seedsTaken.put(seed, now);
+      if (!grants.remove(token, g)) return null;  // another request took it: its marks are its own
+      if (g.kind != kind || !g.origin.equals(origin) || g.expires < now) {
+        if (g.sha256 != null) justUsed.remove(g.sha256, now);  // unless another take of the build marked it since
+        if (seed != null) seedsTaken.remove(seed, now);
+        drop = g;  // used up, so its moved data has no session to go to
+        taken = null;
+      } else {
+        taken = g;
+      }
     }
-    return g;
+    if (drop != null) dropSeed(drop);
+    return taken;
   }
 
   // ---------------------------------------------------------------- apksim beam trust

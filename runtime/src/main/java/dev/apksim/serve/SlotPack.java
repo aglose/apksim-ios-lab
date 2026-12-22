@@ -106,6 +106,38 @@ public final class SlotPack {
     }
   }
 
+  /**
+   * Zips an unpacked iOS slot directory directly as a raw container archive (top-level {@code Documents/},
+   * {@code Library/}, {@code tmp/}, without a {@code package} entry or {@code slot/} prefix) for the runner's
+   * {@code import-data PATH} control command. Uses {@link SecureDirectoryStream} with {@code NOFOLLOW_LINKS},
+   * matching {@link #pack}.
+   */
+  public static void packContainer(Path state, Path slot, OutputStream out) throws IOException {
+    packContainer(state, slot, out, new Progress());
+  }
+
+  static void packContainer(Path state, Path slot, OutputStream out, Progress progress) throws IOException {
+    Path base = state.toAbsolutePath().normalize();
+    Path rel = base.relativize(slot.toAbsolutePath().normalize());
+    if (rel.getNameCount() < 2 || rel.startsWith("..")) throw new IOException("not a data slot under the state folder");
+    try (DirectoryStream<Path> top = Files.newDirectoryStream(base)) {
+      if (!(top instanceof SecureDirectoryStream<Path> s)) throw new IOException("this system cannot read a folder without following links");
+      List<SecureDirectoryStream<Path>> open = new ArrayList<>();
+      try (ZipOutputStream z = new ZipOutputStream(out)) {
+        SecureDirectoryStream<Path> parent = s;
+        for (Path part : rel.getParent()) {
+          parent = parent.newDirectoryStream(part, LinkOption.NOFOLLOW_LINKS);
+          open.add(parent);
+        }
+        long[] used = {0, 0, 0};
+        String name = rel.getFileName().toString();
+        add(z, parent, name, "", 0, used, progress);
+      } finally {
+        for (SecureDirectoryStream<Path> d : open) d.close();
+      }
+    }
+  }
+
   private static void add(ZipOutputStream z, SecureDirectoryStream<Path> parent, String name, String prefix, int depth, long[] used,
       Progress progress)
       throws IOException {
@@ -144,7 +176,7 @@ public final class SlotPack {
           z.closeEntry();
           add(z, d, n.toString(), entry + "/", depth + 1, used, progress);
         } else if (at.isRegularFile()) {
-          if (depth == 0 && prefix.equals("slot/") && n.toString().equals(".lock")) continue;  // the slot's own lock
+          if (depth == 0 && (prefix.equals("slot/") || prefix.isEmpty()) && n.toString().equals(".lock")) continue;  // the slot's own lock
           if (++used[0] > MAX_FILES) throw new IOException("the app's data has more than " + (MAX_FILES - 1) + " files and folders to move");
           progress.files = used[0];
           progress.openingIn = d;
@@ -184,7 +216,7 @@ public final class SlotPack {
   static final int MAX_PACKAGE = 256;
 
   /**
-   * The package a pack names, or null (a name as Android allows it). It must be the first entry, as {@link #pack}
+   * The package or iOS bundle ID a pack names, or null. It must be the first entry, as {@link #pack}
    * writes it, and short: nothing else is decompressed before {@link #unpack}'s limits apply.
    */
   static String packageOf(Path zip) throws IOException {
@@ -194,7 +226,54 @@ public final class SlotPack {
       byte[] b = z.readNBytes(MAX_PACKAGE + 1);
       if (b.length > MAX_PACKAGE) return null;
       String p = new String(b, java.nio.charset.StandardCharsets.UTF_8).strip();
-      return p.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+") ? p : null;
+      return p.matches("[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z][A-Za-z0-9_-]*)+") ? p : null;
+    }
+  }
+
+  /**
+   * Normalizes an iOS runner's {@code export-data} ZIP into a SlotPack archive (leading {@code package} entry +
+   * {@code slot/...} entries), enforcing {@link #MAX_FILES}, {@link #MAX_BYTES}, and zip-slip rejection.
+   */
+  static void wrapContainer(Path rawZip, Path outZip, String bundleId) throws IOException {
+    if (bundleId == null || !bundleId.matches("[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z][A-Za-z0-9_-]*)+")) {
+      throw new IOException("invalid iOS bundle identifier for handoff");
+    }
+    long total = 0;
+    int count = 1;
+    try (InputStream in = Files.newInputStream(rawZip);
+        ZipInputStream zin = new ZipInputStream(in);
+        OutputStream out = Files.newOutputStream(outZip);
+        ZipOutputStream zout = new ZipOutputStream(out)) {
+      zout.putNextEntry(new ZipEntry("package"));
+      zout.write(bundleId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      zout.closeEntry();
+      byte[] buf = new byte[1 << 16];
+      for (ZipEntry e; (e = zin.getNextEntry()) != null; ) {
+        String name = e.getName();
+        if (name.equals("package")) continue;
+        if (name.isEmpty() || name.startsWith("/") || name.contains("\\") || name.contains("\0")) {
+          throw new IOException("unsafe entry in exported container: " + name);
+        }
+        String trimmed = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+        for (String part : trimmed.split("/", -1)) {
+          if (part.equals("..") || part.equals(".")) throw new IOException("path traversal in exported container: " + name);
+        }
+        if (++count > MAX_FILES) throw new IOException("exported container has more than " + MAX_FILES + " entries");
+        String target = (name.startsWith("slot/") || name.startsWith("device/")) ? name : "slot/" + name;
+        if (target.length() > MAX_NAME) throw new IOException("exported container entry name too long");
+        zout.putNextEntry(new ZipEntry(target));
+        if (!e.isDirectory()) {
+          for (int n; (n = zin.read(buf)) > 0; ) {
+            total += n;
+            if (total > MAX_BYTES) throw new IOException("exported container exceeds " + (MAX_BYTES >> 20) + " MB");
+            zout.write(buf, 0, n);
+          }
+        }
+        zout.closeEntry();
+      }
+    } catch (IOException | RuntimeException e) {
+      Files.deleteIfExists(outZip);
+      throw e instanceof IOException io ? io : new IOException(e);
     }
   }
 

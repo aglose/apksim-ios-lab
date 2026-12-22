@@ -192,10 +192,22 @@ class Side {
     if (kind === "p") { if (!this.w) this.say(body.charAt(0).toUpperCase() + body.slice(1) + "…"); }
     else if (kind === "i") {
       const i = JSON.parse(body); this.sessionId = i.id; this.up = true;
+      this.platform = i.platform || "android";
       if (!this.label) this.name = i.app;
-      $("name" + this.key.toUpperCase()).textContent = this.name;
+      $("name" + this.key.toUpperCase()).textContent = this.name + (this.platform === "ios" ? " (iOS)" : "");
       log(this.key.toUpperCase() + ": session " + i.id + ", " + i.app + " on " + i.device);
       if (i.device) devices(i.device);
+      const anyIos = sides.some(s => s.platform === "ios");
+      const allIos = sides.every(s => s.platform === "ios");
+      $("back").hidden = allIos;
+      $("fontscale").hidden = anyIos;
+    }
+    else if (kind === "d") {
+      const d = JSON.parse(body);
+      if (d.beamRequired) {
+        this.say(d.reason || "iOS apps run locally on your Mac via apksim beam.");
+        log(this.key.toUpperCase() + ": " + (d.reason || "iOS requires apksim beam on macOS"));
+      }
     }
     else if (kind === "c") this.mode = body === "vp9" || body === "h264" ? body : "jpeg";
     else if (kind === "q") { this.ask.hidden = false; this.ask.firstChild.textContent = this.key.toUpperCase() + " asks for: " + body; }
