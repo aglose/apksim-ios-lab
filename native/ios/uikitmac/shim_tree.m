@@ -4,7 +4,57 @@
 #import "shim_tree.h"
 #import "shim_input.h"
 
+#import <objc/message.h>
+#include <dlfcn.h>
 #include <math.h>
+
+static BOOL gCatalystA11yEnabled = NO;
+
+// Enables in-process UIKit/SwiftUI accessibility so _UIHostingView populates its
+// SwiftUI.AccessibilityNode tree (accessibilityElements). Because launcher.m isolates
+// HOME / CFFIXED_USER_HOME into the app's data slot, this never touches host prefs.
+static void ensure_catalyst_a11y_enabled_on_main(void) {
+  if (gCatalystA11yEnabled) return;
+  gCatalystA11yEnabled = YES;
+
+  // 1. Activate process-local AppKit AXEnhancedUserInterface.
+  Class nsAppCls = NSClassFromString(@"NSApplication");
+  if (nsAppCls) {
+    SEL selShared = NSSelectorFromString(@"sharedApplication");
+    if ([nsAppCls respondsToSelector:selShared]) {
+      id nsApp = ((id (*)(id, SEL))objc_msgSend)(nsAppCls, selShared);
+      if (nsApp) {
+        SEL selSetEnh = NSSelectorFromString(@"accessibilitySetEnhancedUserInterfaceAttribute:");
+        SEL selSetVal = NSSelectorFromString(@"accessibilitySetValue:forAttribute:");
+        if ([nsApp respondsToSelector:selSetEnh]) {
+          ((void (*)(id, SEL, id))objc_msgSend)(nsApp, selSetEnh, @YES);
+        } else if ([nsApp respondsToSelector:selSetVal]) {
+          ((void (*)(id, SEL, id, id))objc_msgSend)(nsApp, selSetVal, @YES, @"AXEnhancedUserInterface");
+        }
+      }
+    }
+  }
+
+  // 2. Enable UIKit/SwiftUI application accessibility bridge via libAccessibility.dylib.
+  void *axLib = dlopen("/usr/lib/libAccessibility.dylib", RTLD_LAZY);
+  if (axLib) {
+    typedef void (*AXSSetEnabledFn)(unsigned char);
+    AXSSetEnabledFn setFn = (AXSSetEnabledFn)dlsym(axLib, "_AXSApplicationAccessibilitySetEnabled");
+    if (setFn) {
+      setFn(1);
+    }
+  }
+  UIApplication *app = [UIApplication sharedApplication];
+  SEL selStatus = NSSelectorFromString(@"_accessibilityStatusChanged:");
+  if (app && [app respondsToSelector:selStatus]) {
+    ((void (*)(id, SEL, id))objc_msgSend)(app, selStatus, nil);
+  }
+  [[NSNotificationCenter defaultCenter] postNotificationName:UIAccessibilityVoiceOverStatusDidChangeNotification
+                                                      object:nil];
+
+  // Pump the main runloop briefly once so SwiftUI's AccessibilityBridge builds its nodes.
+  [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
+}
 
 static void run_tree_main_sync(dispatch_block_t block) {
   if ([NSThread isMainThread]) {
@@ -193,7 +243,151 @@ static CGRect pixel_rect_in_window(UIView *v, UIWindow *w, CGFloat scale) {
   return CGRectMake(r.origin.x * scale, r.origin.y * scale, r.size.width * scale, r.size.height * scale);
 }
 
-static void walk_viewtree(UIView *v, UIWindow *win, CGFloat scale, int depth, NSMutableString *out, int *count) {
+// Collects non-UIView accessibility child elements (e.g. SwiftUI AccessibilityNode / UIAccessibilityElement).
+static NSArray *collect_a11y_elements(id container) {
+  if (!container) return nil;
+  if ([container respondsToSelector:@selector(accessibilityElements)]) {
+    id raw = [(NSObject *)container accessibilityElements];
+    if ([raw isKindOfClass:[NSArray class]] && [(NSArray *)raw count] > 0) {
+      return (NSArray *)raw;
+    }
+  }
+  SEL selAuto = NSSelectorFromString(@"automationElements");
+  if ([container respondsToSelector:selAuto]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    id raw = [container performSelector:selAuto];
+#pragma clang diagnostic pop
+    if ([raw isKindOfClass:[NSArray class]] && [(NSArray *)raw count] > 0) {
+      return (NSArray *)raw;
+    }
+  }
+  SEL selUnsorted = NSSelectorFromString(@"_accessibilityNodeChildrenUnsorted");
+  if ([container respondsToSelector:selUnsorted]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    id raw = [container performSelector:selUnsorted];
+#pragma clang diagnostic pop
+    if ([raw isKindOfClass:[NSArray class]] && [(NSArray *)raw count] > 0) {
+      return (NSArray *)raw;
+    }
+  }
+  if ([container respondsToSelector:@selector(accessibilityElementCount)] &&
+      [container respondsToSelector:@selector(accessibilityElementAtIndex:)]) {
+    NSInteger cnt = [(NSObject *)container accessibilityElementCount];
+    if (cnt > 0 && cnt != NSNotFound && cnt <= 2048) {
+      NSMutableArray *arr = [NSMutableArray arrayWithCapacity:(NSUInteger)cnt];
+      for (NSInteger i = 0; i < cnt; i++) {
+        id el = [(NSObject *)container accessibilityElementAtIndex:i];
+        if (el) [arr addObject:el];
+      }
+      if (arr.count > 0) return arr;
+    }
+  }
+  return nil;
+}
+
+static NSString *a11y_elem_string(id el, SEL sel) {
+  if (!el || ![el respondsToSelector:sel]) return @"";
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+  id v = [el performSelector:sel];
+#pragma clang diagnostic pop
+  if ([v isKindOfClass:[NSString class]]) return (NSString *)v;
+  if ([v isKindOfClass:[NSAttributedString class]]) return [(NSAttributedString *)v string] ?: @"";
+  return @"";
+}
+
+static CGRect a11y_elem_pixel_rect(id el, UIView *hostView, UIWindow *win, CGFloat scale) {
+  CGRect pts = CGRectZero;
+  if ([el respondsToSelector:@selector(accessibilityFrameInContainerSpace)]) {
+    CGRect cf = [(UIAccessibilityElement *)el accessibilityFrameInContainerSpace];
+    if (!CGRectIsEmpty(cf) && hostView) {
+      pts = [win convertRect:cf fromView:hostView];
+    }
+  }
+  if (CGRectIsEmpty(pts) && [el respondsToSelector:@selector(accessibilityFrame)]) {
+    CGRect sf = [(NSObject *)el accessibilityFrame];
+    if (!CGRectIsEmpty(sf)) {
+      if (win.screen) {
+        pts = [win convertRect:sf fromCoordinateSpace:win.screen.coordinateSpace];
+      } else {
+        pts = sf;
+      }
+    }
+  }
+  return CGRectMake(pts.origin.x * scale, pts.origin.y * scale,
+                    pts.size.width * scale, pts.size.height * scale);
+}
+
+static NSString *a11y_traits_role(UIAccessibilityTraits traits, id el) {
+  if (traits & UIAccessibilityTraitButton) return @"Button";
+  if (traits & UIAccessibilityTraitLink) return @"Link";
+  if (traits & UIAccessibilityTraitHeader) return @"Header";
+  if (traits & UIAccessibilityTraitSearchField) return @"SearchField";
+  if (traits & UIAccessibilityTraitAdjustable) return @"Slider";
+  if (traits & UIAccessibilityTraitImage) return @"Image";
+  if (traits & UIAccessibilityTraitStaticText) return @"StaticText";
+  return NSStringFromClass([el class]) ?: @"AccessibilityElement";
+}
+
+static void walk_a11y_viewtree(id el, UIView *hostView, UIWindow *win, CGFloat scale,
+                               int depth, NSMutableSet<NSValue *> *seen,
+                               NSMutableString *out, int *count) {
+  if (!el || depth > 48 || *count >= 4000) return;
+  if ([el isKindOfClass:[UIView class]]) return;  // UIViews are walked via subviews.
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
+  if ([seen containsObject:key]) return;
+  [seen addObject:key];
+
+  (*count)++;
+  for (int i = 0; i < depth; i++) [out appendString:@"  "];
+
+  NSString *clsName = NSStringFromClass([el class]) ?: @"AccessibilityElement";
+  [out appendString:clsName];
+
+  NSString *aid = a11y_elem_string(el, @selector(accessibilityIdentifier));
+  if (aid.length > 0) {
+    [out appendFormat:@" #%@", aid];
+  }
+
+  CGRect px = a11y_elem_pixel_rect(el, hostView, win, scale);
+  [out appendFormat:@" @%d,%d %dx%d",
+      (int)llround(px.origin.x), (int)llround(px.origin.y),
+      (int)llround(px.size.width), (int)llround(px.size.height)];
+
+  UIAccessibilityTraits traits = [el respondsToSelector:@selector(accessibilityTraits)]
+      ? [(NSObject *)el accessibilityTraits] : UIAccessibilityTraitNone;
+  if ((traits & UIAccessibilityTraitButton) || (traits & UIAccessibilityTraitLink)) {
+    [out appendString:@" click"];
+  }
+  if (traits & UIAccessibilityTraitNotEnabled) {
+    [out appendString:@" disabled"];
+  }
+
+  NSString *label = a11y_elem_string(el, @selector(accessibilityLabel));
+  NSString *val = a11y_elem_string(el, @selector(accessibilityValue));
+  if (label.length > 0) {
+    [out appendFormat:@" text=\"%@\"", quote_value(label)];
+  }
+  if (val.length > 0 && ![val isEqualToString:label]) {
+    [out appendFormat:@" a11y=\"%@\"", quote_value(val)];
+  }
+  [out appendString:@"\n"];
+
+  NSArray *children = collect_a11y_elements(el);
+  for (id ch in children) {
+    walk_a11y_viewtree(ch, hostView, win, scale, depth + 1, seen, out, count);
+  }
+}
+
+static void walk_viewtree(UIView *v, UIWindow *win, CGFloat scale, int depth,
+                          NSMutableSet<NSValue *> *seen, NSMutableString *out, int *count) {
+  if (!v || depth > 48 || *count >= 4000) return;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
+  if ([seen containsObject:key]) return;
+  [seen addObject:key];
+
   (*count)++;
   for (int i = 0; i < depth; i++) [out appendString:@"  "];
 
@@ -228,13 +422,19 @@ static void walk_viewtree(UIView *v, UIWindow *win, CGFloat scale, int depth, NS
   [out appendString:@"\n"];
 
   for (UIView *sub in v.subviews) {
-    walk_viewtree(sub, win, scale, depth + 1, out, count);
+    walk_viewtree(sub, win, scale, depth + 1, seen, out, count);
+  }
+  // Walk non-UIView accessibility children (SwiftUI Text/Button/etc. inside HostingView).
+  NSArray *a11yChildren = collect_a11y_elements(v);
+  for (id ch in a11yChildren) {
+    walk_a11y_viewtree(ch, v, win, scale, depth + 1, seen, out, count);
   }
 }
 
 NSString *apksim_shim_tree_viewtree(NSString *outFile) {
   __block NSString *tree = nil;
   run_tree_main_sync(^{
+    ensure_catalyst_a11y_enabled_on_main();
     NSArray<UIWindow *> *wins = apksim_shim_all_windows(NO);
     if (wins.count == 0) {
       tree = @"(no windows)\n";
@@ -253,7 +453,8 @@ NSString *apksim_shim_tree_viewtree(NSString *outFile) {
           w.isKeyWindow ? @" focused" : @"",
           w.hidden ? @" hidden" : @""];
       int count = 0;
-      walk_viewtree(w, w, scale, 1, b, &count);
+      NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+      walk_viewtree(w, w, scale, 1, seen, b, &count);
       [b appendFormat:@"  (%d %@)\n", count, count == 1 ? @"view" : @"views"];
     }
     tree = [b copy];
@@ -273,9 +474,74 @@ NSString *apksim_shim_tree_viewtree(NSString *outFile) {
   return [trimmed stringByReplacingOccurrencesOfString:@"\n" withString:@"; "];
 }
 
+static void walk_a11y_nodes(id el, UIView *hostView, UIWindow *win, CGFloat scale, CGRect winPx,
+                            int depth, BOOL treeMode, BOOL includeIds,
+                            NSMutableSet<NSValue *> *seen, int *seqId, NSMutableString *out) {
+  if (!el || depth > 48 || *seqId >= 4000) return;
+  if ([el isKindOfClass:[UIView class]]) return;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
+  if ([seen containsObject:key]) return;
+  [seen addObject:key];
+
+  int myId = ++(*seqId);
+  CGRect px = a11y_elem_pixel_rect(el, hostView, win, scale);
+  int l = (int)llround(px.origin.x);
+  int t = (int)llround(px.origin.y);
+  int r = (int)llround(px.origin.x + px.size.width);
+  int b = (int)llround(px.origin.y + px.size.height);
+
+  NSString *text = a11y_elem_string(el, @selector(accessibilityLabel));
+  NSString *hint = a11y_elem_string(el, @selector(accessibilityHint));
+  NSString *val = a11y_elem_string(el, @selector(accessibilityValue));
+  NSString *desc = (val.length > 0 && ![val isEqualToString:text]) ? val : @"";
+  NSString *resId = a11y_elem_string(el, @selector(accessibilityIdentifier));
+
+  UIAccessibilityTraits traits = [el respondsToSelector:@selector(accessibilityTraits)]
+      ? [(NSObject *)el accessibilityTraits] : UIAccessibilityTraitNone;
+  BOOL clickable = ((traits & UIAccessibilityTraitButton) != 0 || (traits & UIAccessibilityTraitLink) != 0) &&
+                   ((traits & UIAccessibilityTraitNotEnabled) == 0);
+  BOOL offscreen = !CGRectIntersectsRect(px, winPx);
+  BOOL useful = text.length > 0 || hint.length > 0 || desc.length > 0 || resId.length > 0 || clickable;
+
+  if (treeMode) {
+    if (out.length > 0) [out appendString:@"\x1e"];
+    [out appendFormat:@"%d %@ ", depth, NSStringFromClass([el class]) ?: @"AccessibilityElement"];
+    if (includeIds) [out appendFormat:@"id=v%d ", myId];
+    [out appendFormat:@"[%d,%d,%d,%d] ", l, t, r, b];
+    if (clickable) [out appendString:@"clickable "];
+    if (offscreen) [out appendString:@"offscreen "];
+    if (text.length > 0) [out appendFormat:@"text=\"%@\" ", quote_value(text)];
+    if (hint.length > 0) [out appendFormat:@"hint=\"%@\" ", quote_value(hint)];
+    if (desc.length > 0) [out appendFormat:@"desc=\"%@\" ", quote_value(desc)];
+    if (resId.length > 0) [out appendFormat:@"resId=\"%@\" ", quote_value(resId)];
+    [out appendFormat:@"role=\"%@\" ", quote_value(a11y_traits_role(traits, el))];
+    if (clickable) [out appendString:@"actions=\"click\" "];
+  } else if (useful) {
+    [out appendFormat:@"[%d,%d,%d,%d] ", l, t, r, b];
+    if (clickable) [out appendString:@"clickable "];
+    if (offscreen) [out appendString:@"offscreen "];
+    if (text.length > 0) [out appendFormat:@"text=\"%@\" ", quote_value(text)];
+    if (hint.length > 0) [out appendFormat:@"hint=\"%@\" ", quote_value(hint)];
+    if (desc.length > 0) [out appendFormat:@"desc=\"%@\" ", quote_value(desc)];
+    if (resId.length > 0) [out appendFormat:@"resId=\"%@\" ", quote_value(resId)];
+    [out appendFormat:@"role=\"%@\" ", quote_value(a11y_traits_role(traits, el))];
+    if (clickable) [out appendString:@"actions=\"click\" "];
+    [out appendString:@"; "];
+  }
+
+  NSArray *children = collect_a11y_elements(el);
+  for (id ch in children) {
+    walk_a11y_nodes(ch, hostView, win, scale, winPx, depth + 1, treeMode, includeIds, seen, seqId, out);
+  }
+}
+
 static void walk_nodes(UIView *v, UIWindow *win, CGFloat scale, CGRect winPx, int depth,
-                       BOOL treeMode, BOOL includeIds, int *seqId, NSMutableString *out) {
-  if (v.hidden || v.alpha <= 0.001) return;
+                       BOOL treeMode, BOOL includeIds, NSMutableSet<NSValue *> *seen,
+                       int *seqId, NSMutableString *out) {
+  if (!v || v.hidden || v.alpha <= 0.001 || depth > 48 || *seqId >= 4000) return;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
+  if ([seen containsObject:key]) return;
+  [seen addObject:key];
 
   int myId = ++(*seqId);
   CGRect px = pixel_rect_in_window(v, win, scale);
@@ -338,24 +604,68 @@ static void walk_nodes(UIView *v, UIWindow *win, CGFloat scale, CGRect winPx, in
   }
 
   for (UIView *sub in v.subviews) {
-    walk_nodes(sub, win, scale, winPx, depth + 1, treeMode, includeIds, seqId, out);
+    walk_nodes(sub, win, scale, winPx, depth + 1, treeMode, includeIds, seen, seqId, out);
+  }
+  NSArray *a11yChildren = collect_a11y_elements(v);
+  for (id ch in a11yChildren) {
+    walk_a11y_nodes(ch, v, win, scale, winPx, depth + 1, treeMode, includeIds, seen, seqId, out);
   }
 }
 
 NSString *apksim_shim_tree_nodes(BOOL treeMode, BOOL includeAll, BOOL includeIds) {
   __block NSString *result = @"";
   run_tree_main_sync(^{
+    ensure_catalyst_a11y_enabled_on_main();
     NSArray<UIWindow *> *wins = apksim_shim_all_windows(!includeAll);
     NSMutableString *out = [NSMutableString string];
     int seqId = 0;
     for (UIWindow *w in wins) {
       CGFloat scale = apksim_shim_display_scale(w);
       CGRect winPx = CGRectMake(0, 0, w.bounds.size.width * scale, w.bounds.size.height * scale);
-      walk_nodes(w, w, scale, winPx, 0, treeMode, includeIds, &seqId, out);
+      NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+      walk_nodes(w, w, scale, winPx, 0, treeMode, includeIds, seen, &seqId, out);
     }
     result = [out copy];
   });
   return result;
+}
+
+static BOOL a11y_elem_matches_query(id el, NSString *wantLower) {
+  NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+  NSString *label = [a11y_elem_string(el, @selector(accessibilityLabel)) stringByTrimmingCharactersInSet:ws];
+  if (label.length > 0 && [label.lowercaseString isEqualToString:wantLower]) return YES;
+  NSString *val = [a11y_elem_string(el, @selector(accessibilityValue)) stringByTrimmingCharactersInSet:ws];
+  if (val.length > 0 && [val.lowercaseString isEqualToString:wantLower]) return YES;
+  NSString *hint = [a11y_elem_string(el, @selector(accessibilityHint)) stringByTrimmingCharactersInSet:ws];
+  if (hint.length > 0 && [hint.lowercaseString isEqualToString:wantLower]) return YES;
+  NSString *aid = [a11y_elem_string(el, @selector(accessibilityIdentifier)) stringByTrimmingCharactersInSet:ws];
+  if (aid.length > 0 && [aid.lowercaseString isEqualToString:wantLower]) return YES;
+  return NO;
+}
+
+static BOOL find_centre_in_a11y(id el, UIView *hostView, UIWindow *win, CGFloat scale,
+                                NSString *wantLower, int depth, NSMutableSet<NSValue *> *seen,
+                                int *cxOut, int *cyOut) {
+  if (!el || depth > 48 || [el isKindOfClass:[UIView class]]) return NO;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
+  if ([seen containsObject:key]) return NO;
+  [seen addObject:key];
+
+  if (a11y_elem_matches_query(el, wantLower)) {
+    CGRect px = a11y_elem_pixel_rect(el, hostView, win, scale);
+    if (px.size.width > 0.0 && px.size.height > 0.0) {
+      *cxOut = (int)llround(CGRectGetMidX(px));
+      *cyOut = (int)llround(CGRectGetMidY(px));
+      return YES;
+    }
+  }
+  NSArray *children = collect_a11y_elements(el);
+  for (id ch in children) {
+    if (find_centre_in_a11y(ch, hostView, win, scale, wantLower, depth + 1, seen, cxOut, cyOut)) {
+      return YES;
+    }
+  }
+  return NO;
 }
 
 static BOOL view_matches_query(UIView *v, NSString *wantLower) {
@@ -374,8 +684,13 @@ static BOOL view_matches_query(UIView *v, NSString *wantLower) {
   return NO;
 }
 
-static BOOL find_centre_in_view(UIView *v, UIWindow *win, CGFloat scale, NSString *wantLower, int *cxOut, int *cyOut) {
-  if (v.hidden || v.alpha <= 0.001) return NO;
+static BOOL find_centre_in_view(UIView *v, UIWindow *win, CGFloat scale, NSString *wantLower,
+                                int depth, NSMutableSet<NSValue *> *seen, int *cxOut, int *cyOut) {
+  if (!v || v.hidden || v.alpha <= 0.001 || depth > 48) return NO;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
+  if ([seen containsObject:key]) return NO;
+  [seen addObject:key];
+
   if (view_matches_query(v, wantLower)) {
     CGRect px = pixel_rect_in_window(v, win, scale);
     if (px.size.width > 0.0 && px.size.height > 0.0) {
@@ -385,7 +700,11 @@ static BOOL find_centre_in_view(UIView *v, UIWindow *win, CGFloat scale, NSStrin
     }
   }
   for (UIView *sub in v.subviews) {
-    if (find_centre_in_view(sub, win, scale, wantLower, cxOut, cyOut)) return YES;
+    if (find_centre_in_view(sub, win, scale, wantLower, depth + 1, seen, cxOut, cyOut)) return YES;
+  }
+  NSArray *a11yChildren = collect_a11y_elements(v);
+  for (id ch in a11yChildren) {
+    if (find_centre_in_a11y(ch, v, win, scale, wantLower, depth + 1, seen, cxOut, cyOut)) return YES;
   }
   return NO;
 }
@@ -398,11 +717,13 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
   __block BOOL found = NO;
   __block int cx = 0, cy = 0;
   run_tree_main_sync(^{
+    ensure_catalyst_a11y_enabled_on_main();
     NSArray<UIWindow *> *wins = apksim_shim_all_windows(YES);
     // Search topmost windows first so alerts/sheets win over background windows.
     for (UIWindow *w in [wins reverseObjectEnumerator]) {
       CGFloat scale = apksim_shim_display_scale(w);
-      if (find_centre_in_view(w, w, scale, wantLower, &cx, &cy)) {
+      NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+      if (find_centre_in_view(w, w, scale, wantLower, 0, seen, &cx, &cy)) {
         found = YES;
         return;
       }

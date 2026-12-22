@@ -926,7 +926,7 @@ typedef struct {
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained _Nullable [_Nonnull])buffer count:(NSUInteger)len;
 @end
 
-@class NSString, NSError, NSData, NSNumber, NSURL, NSDate, NSNotification, NSTimeZone, NSLocale, NSCharacterSet, NSMutableString, NSMutableData, NSValue, NSIndexPath, NSBundle, NSThread, NSRunLoop, NSFileManager, NSProcessInfo, NSUserDefaults, NSUUID, NSRegularExpression, NSTextCheckingResult, NSURLSession, NSURLSessionConfiguration, NSURLSessionTask, NSURLSessionDataTask, NSURLRequest, NSURLResponse, NSURLAuthenticationChallenge, NSURLCredential, NSURLProtectionSpace, NSPipe, NSTask, NSFileHandle, NSNotificationCenter, NSOperationQueue, NSInvocation, NSMethodSignature, NSUserActivity;
+@class NSString, NSAttributedString, NSError, NSData, NSNumber, NSURL, NSDate, NSNotification, NSTimeZone, NSLocale, NSCharacterSet, NSMutableString, NSMutableData, NSValue, NSIndexPath, NSBundle, NSThread, NSRunLoop, NSFileManager, NSProcessInfo, NSUserDefaults, NSUUID, NSRegularExpression, NSTextCheckingResult, NSURLSession, NSURLSessionConfiguration, NSURLSessionTask, NSURLSessionDataTask, NSURLRequest, NSURLResponse, NSURLAuthenticationChallenge, NSURLCredential, NSURLProtectionSpace, NSPipe, NSTask, NSFileHandle, NSNotificationCenter, NSOperationQueue, NSInvocation, NSMethodSignature, NSUserActivity;
 
 @protocol NSObject
 - (BOOL)isEqual:(nullable id)object;
@@ -1339,6 +1339,10 @@ typedef NS_OPTIONS(uint64_t, NSActivityOptions) {
     NSActivityUserInitiatedAllowingIdleSystemSleep = (NSActivityUserInitiated & ~NSActivityIdleSystemSleepDisabled),
     NSActivityLatencyCritical = 0xFF00000000ULL,
 };
+
+@interface NSAttributedString : NSObject
+@property (readonly, copy) NSString *string;
+@end
 
 @interface NSProcessInfo : NSObject
 @property (class, readonly, strong) NSProcessInfo *processInfo;
@@ -1891,6 +1895,33 @@ extern UIAccessibilityTraits const UIAccessibilityTraitSelected;
 extern UIAccessibilityTraits const UIAccessibilityTraitStaticText;
 extern UIAccessibilityTraits const UIAccessibilityTraitNotEnabled;
 extern UIAccessibilityTraits const UIAccessibilityTraitAdjustable;
+extern NSNotificationName const UIAccessibilityVoiceOverStatusDidChangeNotification;
+
+@protocol UICoordinateSpace <NSObject>
+@property (nonatomic, readonly) CGRect bounds;
+@end
+
+@interface NSObject (UIAccessibilityMock)
+@property (nonatomic, copy, nullable) NSArray *accessibilityElements;
+@property (nonatomic) CGRect accessibilityFrame;
+@property (nonatomic) UIAccessibilityTraits accessibilityTraits;
+@property (nonatomic, copy, nullable) NSString *accessibilityLabel;
+@property (nonatomic, copy, nullable) NSString *accessibilityValue;
+@property (nonatomic, copy, nullable) NSString *accessibilityHint;
+@property (nonatomic, copy, nullable) NSString *accessibilityIdentifier;
+- (NSInteger)accessibilityElementCount;
+- (nullable id)accessibilityElementAtIndex:(NSInteger)index;
+@end
+
+@interface UIAccessibilityElement : NSObject
+@property (nonatomic) CGRect accessibilityFrameInContainerSpace;
+@property (nonatomic) CGRect accessibilityFrame;
+@property (nonatomic, copy, nullable) NSString *accessibilityLabel;
+@property (nonatomic, copy, nullable) NSString *accessibilityValue;
+@property (nonatomic, copy, nullable) NSString *accessibilityHint;
+@property (nonatomic, copy, nullable) NSString *accessibilityIdentifier;
+@property (nonatomic) UIAccessibilityTraits accessibilityTraits;
+@end
 
 typedef NS_ENUM(NSInteger, UIUserInterfaceStyle) {
     UIUserInterfaceStyleUnspecified = 0,
@@ -2010,6 +2041,7 @@ typedef struct UIEdgeInsets {
 @property (nonatomic, readonly) CGRect nativeBounds;
 @property (nonatomic, readonly) CGFloat scale;
 @property (nonatomic, readonly) CGFloat nativeScale;
+@property (nonatomic, readonly) id<UICoordinateSpace> coordinateSpace;
 @end
 
 @interface UISceneSizeRestrictions : NSObject
@@ -2074,6 +2106,7 @@ typedef struct UIEdgeInsets {
 - (CGPoint)convertPoint:(CGPoint)point fromView:(nullable UIView *)view;
 - (CGRect)convertRect:(CGRect)rect toView:(nullable UIView *)view;
 - (CGRect)convertRect:(CGRect)rect fromView:(nullable UIView *)view;
+- (CGRect)convertRect:(CGRect)rect fromCoordinateSpace:(id<UICoordinateSpace>)coordinateSpace;
 - (BOOL)drawViewHierarchyInRect:(CGRect)rect afterScreenUpdates:(BOOL)afterUpdates;
 - (void)layoutIfNeeded;
 - (void)setNeedsLayout;
