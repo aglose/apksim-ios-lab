@@ -5,6 +5,7 @@
 #import "shim_tree.h"
 
 #import <UIKit/UIKit.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <os/lock.h>
@@ -18,6 +19,7 @@ static int gLastDownY = -1;
 // Active touch state for incremental `touch down|move|up|cancel` commands (main thread only).
 static UITouch *gActiveTouch = nil;
 static UIWindow *gActiveWindow = nil;
+static UIView *gActiveHitView = nil;
 static CGPoint gActivePointPts = {0, 0};
 
 static void run_main_sync(dispatch_block_t block) {
@@ -69,58 +71,87 @@ static UIWindow *resolve_window_and_point(double px, double py, CGPoint *ptOut) 
   return win;
 }
 
+// Helper to pick the first selector supported by an object (handles private selector naming across OS versions).
+static SEL pick_selector(id obj, const char *primary, const char *fallback) {
+  SEL s = NSSelectorFromString([NSString stringWithUTF8String:primary]);
+  if ([obj respondsToSelector:s]) return s;
+  if (fallback) {
+    SEL f = NSSelectorFromString([NSString stringWithUTF8String:fallback]);
+    if ([obj respondsToSelector:f]) return f;
+  }
+  return NULL;
+}
+
 // Safely configures a UITouch using runtime-checked selectors (no private headers).
 static UITouch *create_synthetic_touch(UIWindow *window, CGPoint pt, UITouchPhase phase, NSUInteger tapCount) {
   UITouch *touch = [[UITouch alloc] init];
   if (!touch) return nil;
 
-  SEL selWindow = NSSelectorFromString(@"_setWindow:");
-  SEL selView = NSSelectorFromString(@"_setView:");
-  SEL selLoc = NSSelectorFromString(@"_setLocationInWindow:resetPrevious:");
-  SEL selPhase = NSSelectorFromString(@"_setPhase:");
-  SEL selTs = NSSelectorFromString(@"_setTimestamp:");
-  SEL selTap = NSSelectorFromString(@"_setTapCount:");
-  SEL selFirst = NSSelectorFromString(@"_setIsFirstTouchForView:");
-  SEL selTapToClick = NSSelectorFromString(@"_setIsTapToClick:");
+  SEL selWindow = pick_selector(touch, "setWindow:", "_setWindow:");
+  SEL selView = pick_selector(touch, "setView:", "_setView:");
+  SEL selLoc = pick_selector(touch, "_setLocationInWindow:resetPrevious:", NULL);
+  SEL selPhase = pick_selector(touch, "setPhase:", "_setPhase:");
+  SEL selTs = pick_selector(touch, "setTimestamp:", "_setTimestamp:");
+  SEL selInitTs = pick_selector(touch, "setInitialTouchTimestamp:", NULL);
+  SEL selTap = pick_selector(touch, "setTapCount:", "_setTapCount:");
+  SEL selIsTap = pick_selector(touch, "setIsTap:", NULL);
+  SEL selFirst = pick_selector(touch, "_setIsFirstTouchForView:", NULL);
+  SEL selTouchId = pick_selector(touch, "_setTouchIdentifier:", NULL);
+  SEL selPathIdx = pick_selector(touch, "_setPathIndex:", NULL);
+  SEL selPathId = pick_selector(touch, "_setPathIdentity:", NULL);
 
-  if (![touch respondsToSelector:selWindow] ||
-      ![touch respondsToSelector:selLoc] ||
-      ![touch respondsToSelector:selPhase] ||
-      ![touch respondsToSelector:selTs]) {
+  if (!selWindow || !selLoc || !selPhase || !selTs) {
     return nil;
   }
 
   UIView *hit = [window hitTest:pt withEvent:nil] ?: window;
   NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+  static uint32_t sTouchId = 1;
 
   ((void (*)(id, SEL, id))objc_msgSend)(touch, selWindow, window);
-  if ([touch respondsToSelector:selView]) {
+  if (selView) {
     ((void (*)(id, SEL, id))objc_msgSend)(touch, selView, hit);
   }
   ((void (*)(id, SEL, CGPoint, BOOL))objc_msgSend)(touch, selLoc, pt, YES);
   ((void (*)(id, SEL, UITouchPhase))objc_msgSend)(touch, selPhase, phase);
   ((void (*)(id, SEL, NSTimeInterval))objc_msgSend)(touch, selTs, now);
-  if ([touch respondsToSelector:selTap]) {
+  if (selInitTs) {
+    ((void (*)(id, SEL, NSTimeInterval))objc_msgSend)(touch, selInitTs, now);
+  }
+  if (selTap) {
     ((void (*)(id, SEL, NSUInteger))objc_msgSend)(touch, selTap, tapCount);
   }
-  if ([touch respondsToSelector:selFirst]) {
+  if (selIsTap) {
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(touch, selIsTap, tapCount > 0);
+  }
+  if (selFirst) {
     ((void (*)(id, SEL, BOOL))objc_msgSend)(touch, selFirst, YES);
   }
-  if ([touch respondsToSelector:selTapToClick]) {
-    ((void (*)(id, SEL, BOOL))objc_msgSend)(touch, selTapToClick, NO);
+  if (selTouchId) {
+    ((void (*)(id, SEL, uint32_t))objc_msgSend)(touch, selTouchId, ++sTouchId);
+  }
+  if (selPathIdx) {
+    ((void (*)(id, SEL, uint8_t))objc_msgSend)(touch, selPathIdx, 1);
+  }
+  if (selPathId) {
+    ((void (*)(id, SEL, uint8_t))objc_msgSend)(touch, selPathId, 1);
   }
   return touch;
 }
 
-static BOOL update_synthetic_touch(UITouch *touch, CGPoint pt, UITouchPhase phase) {
+static BOOL update_synthetic_touch(UITouch *touch, UIView *hitView, CGPoint pt, UITouchPhase phase) {
   if (!touch) return NO;
-  SEL selLoc = NSSelectorFromString(@"_setLocationInWindow:resetPrevious:");
-  SEL selPhase = NSSelectorFromString(@"_setPhase:");
-  SEL selTs = NSSelectorFromString(@"_setTimestamp:");
-  if (![touch respondsToSelector:selLoc] ||
-      ![touch respondsToSelector:selPhase] ||
-      ![touch respondsToSelector:selTs]) {
+  SEL selLoc = pick_selector(touch, "_setLocationInWindow:resetPrevious:", NULL);
+  SEL selPhase = pick_selector(touch, "setPhase:", "_setPhase:");
+  SEL selTs = pick_selector(touch, "setTimestamp:", "_setTimestamp:");
+  if (!selLoc || !selPhase || !selTs) {
     return NO;
+  }
+  if (hitView && !touch.view) {
+    SEL selView = pick_selector(touch, "setView:", "_setView:");
+    if (selView) {
+      ((void (*)(id, SEL, id))objc_msgSend)(touch, selView, hitView);
+    }
   }
   ((void (*)(id, SEL, CGPoint, BOOL))objc_msgSend)(touch, selLoc, pt, NO);
   ((void (*)(id, SEL, UITouchPhase))objc_msgSend)(touch, selPhase, phase);
@@ -128,7 +159,7 @@ static BOOL update_synthetic_touch(UITouch *touch, CGPoint pt, UITouchPhase phas
   return YES;
 }
 
-static BOOL dispatch_touches_event(NSArray<UITouch *> *touches) {
+static BOOL dispatch_touches_event(NSArray<UITouch *> *touches, UIView *hitView) {
   if (touches.count == 0) return NO;
   UIApplication *app = [UIApplication sharedApplication];
   if (!app) return NO;
@@ -145,13 +176,88 @@ static BOOL dispatch_touches_event(NSArray<UITouch *> *touches) {
     return NO;
   }
 
+  // Capture target view and phase before _clearTouches / sendEvent: (UIKit clears
+  // touch.view when clearing/finishing a UITouchesEvent).
+  UITouch *primary = touches.firstObject;
+  UIView *hit = hitView ?: primary.view;
+  UITouchPhase phase = primary.phase;
+
   ((void (*)(id, SEL))objc_msgSend)(event, selClear);
+  SEL selView = pick_selector(primary, "setView:", "_setView:");
+  SEL selAddGR = NSSelectorFromString(@"_addGestureRecognizersFromContainer:toTouch:");
+  BOOL hasAddGR = [event respondsToSelector:selAddGR];
+
   for (UITouch *t in touches) {
+    if (hit && !t.view && selView) {
+      ((void (*)(id, SEL, id))objc_msgSend)(t, selView, hit);
+    }
     ((void (*)(id, SEL, id, BOOL))objc_msgSend)(event, selAdd, t, NO);
+    if (hasAddGR && hit) {
+      ((void (*)(id, SEL, id, id))objc_msgSend)(event, selAddGR, hit, t);
+    }
   }
   if ([event respondsToSelector:selTs]) {
     ((void (*)(id, SEL, NSTimeInterval))objc_msgSend)(event, selTs, NSProcessInfo.processInfo.systemUptime);
   }
+
+  // Deliver to enabled UIGestureRecognizers BEFORE [app sendEvent:event] (which clears
+  // event.allTouches on UITouchPhaseEnded) while event.allTouches and
+  // touchesForGestureRecognizer: are populated. This drives Compose Multiplatform's
+  // OverlayInputView recognizers, SwiftUI, and custom gesture recognizers headlessly.
+  if (hit) {
+    NSSet<UITouch *> *touchSet = [NSSet setWithArray:touches];
+    for (UIView *v = hit; v != nil; v = v.superview) {
+      NSArray<UIGestureRecognizer *> *grs = [v.gestureRecognizers copy];
+      for (UIGestureRecognizer *gr in grs) {
+        if (!gr.enabled) continue;
+        NSString *grName = NSStringFromClass([gr class]) ?: @"";
+        if ([grName hasPrefix:@"_UI"] || [grName containsString:@"Hover"]) {
+          continue;
+        }
+        if (phase == UITouchPhaseBegan) {
+          [gr touchesBegan:touchSet withEvent:event];
+        } else if (phase == UITouchPhaseMoved) {
+          [gr touchesMoved:touchSet withEvent:event];
+        } else if (phase == UITouchPhaseEnded) {
+          [gr touchesEnded:touchSet withEvent:event];
+        } else if (phase == UITouchPhaseCancelled) {
+          [gr touchesCancelled:touchSet withEvent:event];
+        }
+        NSInteger stAfter = gr.state;
+        // When a recognizer transitions to Began/Changed/Ended outside UIGestureEnvironment,
+        // dispatch its UIKit target-action pairs and reset it on terminal states so subsequent
+        // gestures work cleanly.
+        if (stAfter == UIGestureRecognizerStateBegan ||
+            stAfter == UIGestureRecognizerStateChanged ||
+            stAfter == UIGestureRecognizerStateEnded) {
+          @try {
+            NSArray *targets = [gr valueForKey:@"_targets"];
+            for (id pair in targets) {
+              id target = [pair valueForKey:@"target"];
+              SEL action = NULL;
+              Ivar iv = class_getInstanceVariable([pair class], "_action");
+              if (iv) {
+                action = *(SEL *)((uint8_t *)(__bridge void *)pair + ivar_getOffset(iv));
+              }
+              if (target && action && [target respondsToSelector:action]) {
+                ((void (*)(id, SEL, id))objc_msgSend)(target, action, gr);
+              }
+            }
+          } @catch (NSException *e) {
+            (void)e;
+          }
+        }
+        if (stAfter == UIGestureRecognizerStateEnded ||
+            stAfter == UIGestureRecognizerStateCancelled ||
+            stAfter == UIGestureRecognizerStateFailed) {
+          [gr reset];
+          gr.state = UIGestureRecognizerStatePossible;
+        }
+      }
+    }
+  }
+
+  // Also deliver to UIApplication/UIWindow for UIControl and responder-based views.
   [app sendEvent:event];
   return YES;
 }
@@ -257,18 +363,35 @@ static BOOL fallback_scroll_in_window(UIWindow *window, CGPoint startPt, CGFloat
 BOOL apksim_shim_input_tap(double x, double y) {
   record_last_down(x, y);
   __block BOOL ok = NO;
-  run_main_sync(^{
-    CGPoint pt = CGPointZero;
-    UIWindow *win = resolve_window_and_point(x, y, &pt);
-    if (!win) return;
+  dispatch_sync(gesture_queue(), ^{
+    __block UIWindow *win = nil;
+    __block UIView *hitView = nil;
+    __block CGPoint pt = CGPointZero;
+    __block UITouch *touch = nil;
 
-    UITouch *touch = create_synthetic_touch(win, pt, UITouchPhaseBegan, 1);
-    if (touch && dispatch_touches_event(@[touch])) {
-      update_synthetic_touch(touch, pt, UITouchPhaseEnded);
-      ok = dispatch_touches_event(@[touch]);
-    } else {
-      ok = fallback_tap_in_window(win, pt);
+    run_main_sync(^{
+      win = resolve_window_and_point(x, y, &pt);
+      if (!win) return;
+      touch = create_synthetic_touch(win, pt, UITouchPhaseBegan, 1);
+      if (touch) {
+        hitView = touch.view;
+        ok = dispatch_touches_event(@[touch], hitView);
+      }
+    });
+
+    if (touch && ok) {
+      usleep(35000);  // 35ms realistic press duration across runloop ticks
+      run_main_sync(^{
+        update_synthetic_touch(touch, hitView, pt, UITouchPhaseEnded);
+        ok = dispatch_touches_event(@[touch], hitView);
+      });
+      return;
     }
+
+    run_main_sync(^{
+      if (!win) return;
+      ok = fallback_tap_in_window(win, pt);
+    });
   });
   return ok;
 }
@@ -285,15 +408,17 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
 
     if ([action isEqualToString:@"down"]) {
       if (gActiveTouch) {
-        update_synthetic_touch(gActiveTouch, gActivePointPts, UITouchPhaseCancelled);
-        dispatch_touches_event(@[gActiveTouch]);
+        update_synthetic_touch(gActiveTouch, gActiveHitView, gActivePointPts, UITouchPhaseCancelled);
+        dispatch_touches_event(@[gActiveTouch], gActiveHitView);
         gActiveTouch = nil;
+        gActiveHitView = nil;
       }
       gActiveWindow = win;
       gActivePointPts = pt;
       gActiveTouch = create_synthetic_touch(win, pt, UITouchPhaseBegan, 1);
       if (gActiveTouch) {
-        ok = dispatch_touches_event(@[gActiveTouch]);
+        gActiveHitView = gActiveTouch.view;
+        ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
       } else {
         ok = YES;  // Fallback defers to up.
       }
@@ -301,16 +426,17 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
       CGPoint prev = gActivePointPts;
       gActivePointPts = pt;
       if (gActiveTouch) {
-        update_synthetic_touch(gActiveTouch, pt, UITouchPhaseMoved);
-        ok = dispatch_touches_event(@[gActiveTouch]);
+        update_synthetic_touch(gActiveTouch, gActiveHitView, pt, UITouchPhaseMoved);
+        ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
       } else if (gActiveWindow) {
         ok = fallback_scroll_in_window(gActiveWindow, prev, pt.x - prev.x, pt.y - prev.y);
       }
     } else if ([action isEqualToString:@"up"]) {
       if (gActiveTouch) {
-        update_synthetic_touch(gActiveTouch, pt, UITouchPhaseEnded);
-        ok = dispatch_touches_event(@[gActiveTouch]);
+        update_synthetic_touch(gActiveTouch, gActiveHitView, pt, UITouchPhaseEnded);
+        ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
         gActiveTouch = nil;
+        gActiveHitView = nil;
         gActiveWindow = nil;
       } else {
         ok = fallback_tap_in_window(win, pt);
@@ -318,9 +444,10 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
       }
     } else if ([action isEqualToString:@"cancel"]) {
       if (gActiveTouch) {
-        update_synthetic_touch(gActiveTouch, pt, UITouchPhaseCancelled);
-        ok = dispatch_touches_event(@[gActiveTouch]);
+        update_synthetic_touch(gActiveTouch, gActiveHitView, pt, UITouchPhaseCancelled);
+        ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
         gActiveTouch = nil;
+        gActiveHitView = nil;
       } else {
         ok = YES;
       }
@@ -338,6 +465,7 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
   __block BOOL ok = NO;
   dispatch_sync(gesture_queue(), ^{
     __block UIWindow *win = nil;
+    __block UIView *hitView = nil;
     __block CGPoint startPt = CGPointZero;
     __block CGPoint endPt = CGPointZero;
     __block UITouch *touch = nil;
@@ -349,7 +477,8 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
       endPt = CGPointMake((CGFloat)(x2 / scale), (CGFloat)(y2 / scale));
       touch = create_synthetic_touch(win, startPt, UITouchPhaseBegan, 1);
       if (touch) {
-        ok = dispatch_touches_event(@[touch]);
+        hitView = touch.view;
+        ok = dispatch_touches_event(@[touch], hitView);
       }
     });
 
@@ -373,8 +502,8 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
       CGPoint cur = CGPointMake(startPt.x + (endPt.x - startPt.x) * (CGFloat)t,
                                 startPt.y + (endPt.y - startPt.y) * (CGFloat)t);
       run_main_sync(^{
-        update_synthetic_touch(touch, cur, UITouchPhaseMoved);
-        dispatch_touches_event(@[touch]);
+        update_synthetic_touch(touch, hitView, cur, UITouchPhaseMoved);
+        dispatch_touches_event(@[touch], hitView);
       });
     }
 
@@ -383,15 +512,15 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
       for (int h = 0; h < 8; h++) {
         usleep(15000);  // ~120 ms total hold
         run_main_sync(^{
-          update_synthetic_touch(touch, endPt, UITouchPhaseStationary);
-          dispatch_touches_event(@[touch]);
+          update_synthetic_touch(touch, hitView, endPt, UITouchPhaseStationary);
+          dispatch_touches_event(@[touch], hitView);
         });
       }
     }
 
     run_main_sync(^{
-      update_synthetic_touch(touch, endPt, UITouchPhaseEnded);
-      ok = dispatch_touches_event(@[touch]);
+      update_synthetic_touch(touch, hitView, endPt, UITouchPhaseEnded);
+      ok = dispatch_touches_event(@[touch], hitView);
     });
   });
   return ok;
@@ -413,6 +542,7 @@ BOOL apksim_shim_input_pinch(double cx, double cy, double fromDist, double toDis
   __block BOOL ok = NO;
   dispatch_sync(gesture_queue(), ^{
     __block UIWindow *win = nil;
+    __block UIView *hitView = nil;
     __block CGPoint center = CGPointZero;
     __block CGFloat r0 = 0, r1 = 0;
     __block UITouch *tA = nil;
@@ -429,7 +559,8 @@ BOOL apksim_shim_input_pinch(double cx, double cy, double fromDist, double toDis
       tA = create_synthetic_touch(win, pA, UITouchPhaseBegan, 1);
       tB = create_synthetic_touch(win, pB, UITouchPhaseBegan, 1);
       if (tA && tB) {
-        ok = dispatch_touches_event(@[tA, tB]);
+        hitView = tA.view ?: tB.view;
+        ok = dispatch_touches_event(@[tA, tB], hitView);
       }
     });
 
@@ -446,18 +577,18 @@ BOOL apksim_shim_input_pinch(double cx, double cy, double fromDist, double toDis
       CGPoint pA = CGPointMake(center.x - r, center.y);
       CGPoint pB = CGPointMake(center.x + r, center.y);
       run_main_sync(^{
-        update_synthetic_touch(tA, pA, UITouchPhaseMoved);
-        update_synthetic_touch(tB, pB, UITouchPhaseMoved);
-        dispatch_touches_event(@[tA, tB]);
+        update_synthetic_touch(tA, hitView, pA, UITouchPhaseMoved);
+        update_synthetic_touch(tB, hitView, pB, UITouchPhaseMoved);
+        dispatch_touches_event(@[tA, tB], hitView);
       });
     }
 
     CGPoint eA = CGPointMake(center.x - r1, center.y);
     CGPoint eB = CGPointMake(center.x + r1, center.y);
     run_main_sync(^{
-      update_synthetic_touch(tA, eA, UITouchPhaseEnded);
-      update_synthetic_touch(tB, eB, UITouchPhaseEnded);
-      ok = dispatch_touches_event(@[tA, tB]);
+      update_synthetic_touch(tA, hitView, eA, UITouchPhaseEnded);
+      update_synthetic_touch(tB, hitView, eB, UITouchPhaseEnded);
+      ok = dispatch_touches_event(@[tA, tB], hitView);
     });
   });
   return ok;

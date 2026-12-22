@@ -9,6 +9,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Installs CAMetalLayer / MTLCommandBuffer capture hooks before main() runs.
+void apksim_shim_capture_install_hooks(void);
+
 /// Initializes the capture subsystem with the active ios_protocol server and optional max FPS cap.
 void apksim_shim_capture_init(ApksimServer *server, int maxFps);
 

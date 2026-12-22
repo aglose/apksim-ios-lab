@@ -569,6 +569,7 @@ BOOL class_respondsToSelector(Class _Nullable cls, SEL _Nonnull sel);
 void method_exchangeImplementations(Method _Nonnull m1, Method _Nonnull m2);
 IMP _Nonnull method_getImplementation(Method _Nonnull m);
 IMP _Nonnull method_setImplementation(Method _Nonnull m, IMP _Nonnull imp);
+IMP _Nonnull imp_implementationWithBlock(id _Nonnull block);
 const char * _Nullable method_getTypeEncoding(Method _Nonnull m);
 SEL _Nonnull sel_registerName(const char * _Nonnull str);
 const char * _Nonnull sel_getName(SEL _Nonnull sel);
@@ -1800,7 +1801,12 @@ typedef struct __SecCertificate *SecCertificateRef;
 typedef struct __SecTrust *SecTrustRef;
 typedef struct __SecCode *SecStaticCodeRef;
 typedef uint32_t SecCSFlags;
-enum { errSecSuccess = 0 };
+enum {
+    errSecSuccess = 0,
+    errSecParam = -50,
+    errSecDuplicateItem = -25299,
+    errSecItemNotFound = -25300
+};
 enum {
     kSecCSDefaultFlags = 0,
     kSecCSSigningInformation = 1 << 1
@@ -1808,6 +1814,26 @@ enum {
 
 extern const CFStringRef kSecCodeInfoIdentifier;
 extern const CFStringRef kSecCodeInfoEntitlementsDict;
+extern const CFStringRef kSecClass;
+extern const CFStringRef kSecClassGenericPassword;
+extern const CFStringRef kSecClassInternetPassword;
+extern const CFStringRef kSecClassKey;
+extern const CFStringRef kSecAttrService;
+extern const CFStringRef kSecAttrAccount;
+extern const CFStringRef kSecAttrServer;
+extern const CFStringRef kSecAttrProtocol;
+extern const CFStringRef kSecAttrPort;
+extern const CFStringRef kSecAttrPath;
+extern const CFStringRef kSecAttrLabel;
+extern const CFStringRef kSecAttrApplicationTag;
+extern const CFStringRef kSecAttrGeneric;
+extern const CFStringRef kSecAttrAccessGroup;
+extern const CFStringRef kSecValueData;
+extern const CFStringRef kSecReturnData;
+extern const CFStringRef kSecReturnAttributes;
+extern const CFStringRef kSecMatchLimit;
+extern const CFStringRef kSecMatchLimitOne;
+extern const CFStringRef kSecMatchLimitAll;
 
 SecCertificateRef SecCertificateCreateWithData(CFAllocatorRef allocator, CFDataRef data);
 OSStatus SecTrustSetAnchorCertificates(SecTrustRef trust, CFArrayRef anchorCertificates);
@@ -1815,6 +1841,10 @@ OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean anchorCert
 bool SecTrustEvaluateWithError(SecTrustRef trust, CFErrorRef *error);
 OSStatus SecStaticCodeCreateWithPath(CFURLRef path, SecCSFlags flags, SecStaticCodeRef *staticCode);
 OSStatus SecCodeCopySigningInformation(SecStaticCodeRef code, SecCSFlags flags, CFDictionaryRef *information);
+OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result);
+OSStatus SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result);
+OSStatus SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate);
+OSStatus SecItemDelete(CFDictionaryRef query);
 #endif
 """,
     # ---- QuartzCore.framework ----
@@ -1848,6 +1878,7 @@ static inline CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum
 - (nullable instancetype)presentationLayer;
 - (void)renderInContext:(CGContextRef)ctx;
 - (nullable NSArray<NSString *> *)animationKeys;
+- (CGRect)convertRect:(CGRect)r fromLayer:(nullable CALayer *)l;
 @end
 
 @interface CADisplayLink : NSObject
@@ -1911,6 +1942,7 @@ extern NSNotificationName const UIAccessibilityVoiceOverStatusDidChangeNotificat
 @property (nonatomic, copy, nullable) NSString *accessibilityIdentifier;
 - (NSInteger)accessibilityElementCount;
 - (nullable id)accessibilityElementAtIndex:(NSInteger)index;
+- (BOOL)accessibilityActivate;
 @end
 
 @interface UIAccessibilityElement : NSObject
@@ -2207,7 +2239,18 @@ typedef struct UIEdgeInsets {
 @property (nonatomic) float maximumValue;
 @end
 
+typedef NS_ENUM(NSInteger, UIGestureRecognizerState) {
+    UIGestureRecognizerStatePossible = 0,
+    UIGestureRecognizerStateBegan = 1,
+    UIGestureRecognizerStateChanged = 2,
+    UIGestureRecognizerStateEnded = 3,
+    UIGestureRecognizerStateCancelled = 4,
+    UIGestureRecognizerStateFailed = 5,
+    UIGestureRecognizerStateRecognized = UIGestureRecognizerStateEnded
+};
+
 @interface UIGestureRecognizer : NSObject
+@property (nonatomic, readonly) UIGestureRecognizerState state;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @property (nonatomic, readonly, nullable) UIView *view;
 @end
@@ -2347,6 +2390,25 @@ extern NSNotificationName const UITextViewTextDidChangeNotification;
 
 void UIGraphicsPushContext(CGContextRef context);
 void UIGraphicsPopContext(void);
+
+NS_ASSUME_NONNULL_END
+#endif
+""",
+    "frameworks/UIKit.framework/Headers/UIGestureRecognizerSubclass.h": r"""
+#ifndef _UIGESTURERECOGNIZERSUBCLASS_H_
+#define _UIGESTURERECOGNIZERSUBCLASS_H_
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface UIGestureRecognizer (UIGestureRecognizerProtected)
+@property (nonatomic, readwrite) UIGestureRecognizerState state;
+- (void)reset;
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event;
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event;
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event;
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event;
+@end
 
 NS_ASSUME_NONNULL_END
 #endif

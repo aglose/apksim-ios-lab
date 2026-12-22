@@ -9,11 +9,268 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 #import <os/lock.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+
+// ---- CAMetalLayer / MTKView / Skiko GPU Drawable Capture ----
+// CALayer -renderInContext: skips CAMetalLayer GPU contents. We force framebufferOnly=NO
+// and hook MTLCommandBuffer -presentDrawable: + CAMetalDrawable -present to snapshot the
+// completed MTLTexture bytes (BGRA/RGBA) via -getBytes:bytesPerRow:fromRegion:mipmapLevel:
+// with zero Metal/IOSurface link dependencies and zero Screen Recording permissions.
+typedef struct { NSUInteger x, y, z; } ApksimMTLOrigin;
+typedef struct { NSUInteger width, height, depth; } ApksimMTLSize;
+typedef struct { ApksimMTLOrigin origin; ApksimMTLSize size; } ApksimMTLRegion;
+
+@interface ApksimMetalSnapshot : NSObject {
+ @public
+  os_unfair_lock lock;
+  uint8_t *pixels;
+  size_t capacity;
+  int width;
+  int height;
+  BOOL isBGRA;
+}
+@end
+
+@implementation ApksimMetalSnapshot
+- (instancetype)init {
+  self = [super init];
+  if (self) lock = OS_UNFAIR_LOCK_INIT;
+  return self;
+}
+- (void)dealloc {
+  free(pixels);
+  pixels = NULL;
+}
+@end
+
+static const void *kApksimMetalSnapshotKey = &kApksimMetalSnapshotKey;
+static os_unfair_lock gMetalHookLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableSet<NSString *> *gHookedMetalClasses = nil;
+static IMP gOrigMetalSetFramebufferOnly = NULL;
+static IMP gOrigMetalNextDrawable = NULL;
+
+static ApksimMetalSnapshot *metal_snapshot_for_layer(CALayer *layer, BOOL create) {
+  if (!layer) return nil;
+  ApksimMetalSnapshot *snap = objc_getAssociatedObject(layer, kApksimMetalSnapshotKey);
+  if (!snap && create) {
+    snap = [[ApksimMetalSnapshot alloc] init];
+    objc_setAssociatedObject(layer, kApksimMetalSnapshotKey, snap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  return snap;
+}
+
+static void capture_metal_texture_into_layer(CALayer *layer, id tex) {
+  if (!layer || !tex) return;
+  SEL selW = NSSelectorFromString(@"width");
+  SEL selH = NSSelectorFromString(@"height");
+  SEL selFmt = NSSelectorFromString(@"pixelFormat");
+  SEL selGetBytes = NSSelectorFromString(@"getBytes:bytesPerRow:fromRegion:mipmapLevel:");
+  if (![tex respondsToSelector:selW] || ![tex respondsToSelector:selH] || ![tex respondsToSelector:selGetBytes]) {
+    return;
+  }
+  NSUInteger w = ((NSUInteger (*)(id, SEL))objc_msgSend)(tex, selW);
+  NSUInteger h = ((NSUInteger (*)(id, SEL))objc_msgSend)(tex, selH);
+  if (w == 0 || h == 0 || w > 4096 || h > 4096) return;
+
+  NSUInteger fmt = [tex respondsToSelector:selFmt]
+      ? ((NSUInteger (*)(id, SEL))objc_msgSend)(tex, selFmt) : 80;
+  // MTLPixelFormatRGBA8Unorm=70, RGBA8Unorm_sRGB=71, BGRA8Unorm=80, BGRA8Unorm_sRGB=81
+  BOOL isBGRA = (fmt != 70 && fmt != 71);
+  if (fmt != 70 && fmt != 71 && fmt != 80 && fmt != 81) return;
+
+  ApksimMetalSnapshot *snap = metal_snapshot_for_layer(layer, YES);
+  if (!snap) return;
+
+  size_t bpr = (size_t)w * 4u;
+  size_t needed = bpr * (size_t)h;
+  os_unfair_lock_lock(&snap->lock);
+  if (!snap->pixels || snap->capacity < needed) {
+    uint8_t *grown = (uint8_t *)realloc(snap->pixels, needed);
+    if (!grown) {
+      os_unfair_lock_unlock(&snap->lock);
+      return;
+    }
+    snap->pixels = grown;
+    snap->capacity = needed;
+  }
+  ApksimMTLRegion region = {{0, 0, 0}, {w, h, 1}};
+  ((void (*)(id, SEL, void *, NSUInteger, ApksimMTLRegion, NSUInteger))objc_msgSend)(
+      tex, selGetBytes, snap->pixels, (NSUInteger)bpr, region, 0);
+  snap->width = (int)w;
+  snap->height = (int)h;
+  snap->isBGRA = isBGRA;
+  os_unfair_lock_unlock(&snap->lock);
+}
+
+static void hook_cmd_buffer_class(Class cls) {
+  if (!cls) return;
+  NSString *key = [NSString stringWithFormat:@"cb:%s", class_getName(cls)];
+  os_unfair_lock_lock(&gMetalHookLock);
+  if (!gHookedMetalClasses) gHookedMetalClasses = [NSMutableSet set];
+  if ([gHookedMetalClasses containsObject:key]) {
+    os_unfair_lock_unlock(&gMetalHookLock);
+    return;
+  }
+  [gHookedMetalClasses addObject:key];
+  os_unfair_lock_unlock(&gMetalHookLock);
+
+  SEL selPresent = NSSelectorFromString(@"presentDrawable:");
+  Method m = class_getInstanceMethod(cls, selPresent);
+  if (!m) return;
+  IMP origImp = method_getImplementation(m);
+  IMP newImp = imp_implementationWithBlock(^(id selfObj, id drawable) {
+    if (drawable) {
+      SEL selLayer = NSSelectorFromString(@"layer");
+      SEL selTex = NSSelectorFromString(@"texture");
+      SEL selCompleted = NSSelectorFromString(@"addCompletedHandler:");
+      if ([drawable respondsToSelector:selLayer] && [drawable respondsToSelector:selTex] &&
+          [selfObj respondsToSelector:selCompleted]) {
+        CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(drawable, selLayer);
+        id tex = ((id (*)(id, SEL))objc_msgSend)(drawable, selTex);
+        if (ml && tex) {
+          __weak CALayer *weakLayer = ml;
+          ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(selfObj, selCompleted, ^(id cb) {
+            (void)cb;
+            CALayer *strongLayer = weakLayer;
+            if (strongLayer) capture_metal_texture_into_layer(strongLayer, tex);
+          });
+        }
+      }
+    }
+    ((void (*)(id, SEL, id))origImp)(selfObj, selPresent, drawable);
+  });
+  method_setImplementation(m, newImp);
+}
+
+static void hook_drawable_class(Class cls) {
+  if (!cls) return;
+  NSString *key = [NSString stringWithFormat:@"dr:%s", class_getName(cls)];
+  os_unfair_lock_lock(&gMetalHookLock);
+  if (!gHookedMetalClasses) gHookedMetalClasses = [NSMutableSet set];
+  if ([gHookedMetalClasses containsObject:key]) {
+    os_unfair_lock_unlock(&gMetalHookLock);
+    return;
+  }
+  [gHookedMetalClasses addObject:key];
+  os_unfair_lock_unlock(&gMetalHookLock);
+
+  SEL selPresent = NSSelectorFromString(@"present");
+  Method m = class_getInstanceMethod(cls, selPresent);
+  if (!m) return;
+  IMP origImp = method_getImplementation(m);
+  IMP newImp = imp_implementationWithBlock(^(id selfObj) {
+    SEL selLayer = NSSelectorFromString(@"layer");
+    SEL selTex = NSSelectorFromString(@"texture");
+    if ([selfObj respondsToSelector:selLayer] && [selfObj respondsToSelector:selTex]) {
+      CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(selfObj, selLayer);
+      id tex = ((id (*)(id, SEL))objc_msgSend)(selfObj, selTex);
+      if (ml && tex) capture_metal_texture_into_layer(ml, tex);
+    }
+    ((void (*)(id, SEL))origImp)(selfObj, selPresent);
+  });
+  method_setImplementation(m, newImp);
+}
+
+static void swizzled_metal_set_fb_only(id selfObj, SEL _cmd, BOOL flag) {
+  (void)flag;
+  if (gOrigMetalSetFramebufferOnly) {
+    ((void (*)(id, SEL, BOOL))gOrigMetalSetFramebufferOnly)(selfObj, _cmd, NO);
+  }
+}
+
+static id swizzled_metal_next_drawable(id selfObj, SEL _cmd) {
+  // Ensure framebufferOnly is NO so textures remain CPU-readable on Apple Silicon.
+  if (gOrigMetalSetFramebufferOnly) {
+    ((void (*)(id, SEL, BOOL))gOrigMetalSetFramebufferOnly)(
+        selfObj, NSSelectorFromString(@"setFramebufferOnly:"), NO);
+  }
+  // Lazily hook the concrete MTLCommandBuffer class for this device once.
+  SEL selDev = NSSelectorFromString(@"device");
+  if ([selfObj respondsToSelector:selDev]) {
+    id dev = ((id (*)(id, SEL))objc_msgSend)(selfObj, selDev);
+    if (dev) {
+      static dispatch_once_t cbHookOnce;
+      dispatch_once(&cbHookOnce, ^{
+        SEL selNewQ = NSSelectorFromString(@"newCommandQueue");
+        SEL selCB = NSSelectorFromString(@"commandBuffer");
+        if ([dev respondsToSelector:selNewQ]) {
+          id q = ((id (*)(id, SEL))objc_msgSend)(dev, selNewQ);
+          if (q && [q respondsToSelector:selCB]) {
+            id cb = ((id (*)(id, SEL))objc_msgSend)(q, selCB);
+            if (cb) hook_cmd_buffer_class([cb class]);
+          }
+        }
+      });
+    }
+  }
+  id drawable = gOrigMetalNextDrawable ? ((id (*)(id, SEL))gOrigMetalNextDrawable)(selfObj, _cmd) : nil;
+  if (drawable) {
+    hook_drawable_class([drawable class]);
+  }
+  return drawable;
+}
+
+static void install_metal_capture_hooks(void) {
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class mlCls = NSClassFromString(@"CAMetalLayer");
+    if (!mlCls) return;
+    Method mFb = class_getInstanceMethod(mlCls, NSSelectorFromString(@"setFramebufferOnly:"));
+    if (mFb) {
+      gOrigMetalSetFramebufferOnly = method_getImplementation(mFb);
+      method_setImplementation(mFb, (IMP)swizzled_metal_set_fb_only);
+    }
+    Method mNext = class_getInstanceMethod(mlCls, NSSelectorFromString(@"nextDrawable"));
+    if (mNext) {
+      gOrigMetalNextDrawable = method_getImplementation(mNext);
+      method_setImplementation(mNext, (IMP)swizzled_metal_next_drawable);
+    }
+  });
+}
+
+static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGContextRef ctx,
+                                      CGColorSpaceRef cs, int depth) {
+  if (!layer || layer.hidden || layer.opacity <= 0.001f || depth > 48) return;
+  ApksimMetalSnapshot *snap = metal_snapshot_for_layer(layer, NO);
+  if (snap) {
+    os_unfair_lock_lock(&snap->lock);
+    if (snap->pixels && snap->width > 0 && snap->height > 0 && cs) {
+      size_t bpr = (size_t)snap->width * 4u;
+      size_t sz = bpr * (size_t)snap->height;
+      CGBitmapInfo bi = snap->isBGRA
+          ? ((CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst)
+          : ((CGBitmapInfo)kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+      CGDataProviderRef prov = CGDataProviderCreateWithData(NULL, snap->pixels, sz, NULL);
+      if (prov) {
+        CGImageRef img = CGImageCreate((size_t)snap->width, (size_t)snap->height, 8, 32, bpr,
+                                       cs, bi, prov, NULL, false, kCGRenderingIntentDefault);
+        if (img) {
+          CGRect dst = [rootLayer convertRect:layer.bounds fromLayer:layer];
+          if (!CGRectIsEmpty(dst)) {
+            CGContextSaveGState(ctx);
+            CGContextTranslateCTM(ctx, dst.origin.x, dst.origin.y + dst.size.height);
+            CGContextScaleCTM(ctx, 1.0, -1.0);
+            CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dst.size.width, dst.size.height), img);
+            CGContextRestoreGState(ctx);
+          }
+          CGImageRelease(img);
+        }
+        CGDataProviderRelease(prov);
+      }
+    }
+    os_unfair_lock_unlock(&snap->lock);
+  }
+  NSArray<CALayer *> *subs = [layer.sublayers copy];
+  for (CALayer *sub in subs) {
+    composite_metal_sublayers(sub, rootLayer, ctx, cs, depth + 1);
+  }
+}
 
 @interface ApksimCaptureDriver : NSObject
 @property (nonatomic, strong, nullable) CADisplayLink *displayLink;
@@ -131,6 +388,7 @@ static BOOL render_windows_on_main(int *wOut, int *hOut, double *scaleOut, BOOL 
     }
     CALayer *layer = win.layer.presentationLayer ?: win.layer;
     [layer renderInContext:ctx];
+    composite_metal_sublayers(win.layer, win.layer, ctx, gColorSpace, 0);
     CGContextRestoreGState(ctx);
   }
   CGContextRelease(ctx);
@@ -222,7 +480,12 @@ static void ensure_display_link_on_main(BOOL shouldRun) {
   }
 }
 
+void apksim_shim_capture_install_hooks(void) {
+  install_metal_capture_hooks();
+}
+
 void apksim_shim_capture_init(ApksimServer *server, int maxFps) {
+  install_metal_capture_hooks();
   atomic_store(&gShutdown, 0);
   os_unfair_lock_lock(&gServerLock);
   gServer = server;

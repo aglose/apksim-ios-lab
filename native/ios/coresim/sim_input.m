@@ -89,8 +89,17 @@ _Static_assert(sizeof(ApksimIndigoMessage) == 0xc0, "IndigoMessage ABI size must
 _Static_assert(sizeof(ApksimIndigoTouchMessage) == 0x160, "IndigoTouchMessage ABI size must be 0x160");
 
 // Optional SimulatorKit helper C entrypoints resolved via dlsym.
+typedef struct { double x; double y; } ApksimIndigoPoint;
 typedef void *(*IndigoButtonFn)(int source, int op, int target);
 typedef void *(*IndigoKeyboardFn)(uint32_t keyCode, int op);
+typedef uint32_t (*IndigoTargetForScreenFn)(uint32_t screen);
+typedef void *(*IndigoMouseFn)(const ApksimIndigoPoint *p0,
+                               const ApksimIndigoPoint *p1,
+                               uint32_t target,
+                               uint32_t nsEventType,
+                               uint32_t edge,
+                               double width,
+                               double height);
 
 // Minimal @protocol mirror for SimulatorKit's SimDeviceLegacyHIDClient.
 @protocol ApksimSimLegacyHIDClientProto <NSObject>
@@ -109,6 +118,8 @@ struct ApksimSimInput {
   CFTypeRef hid_client_cf;  // Retained SimDeviceLegacyHIDClient
   IndigoButtonFn fn_button;
   IndigoKeyboardFn fn_keyboard;
+  IndigoMouseFn fn_mouse;
+  IndigoTargetForScreenFn fn_target_screen;
   CFTypeRef send_queue_cf;  // Retained dispatch_queue_t (CFTypeRef for ARC struct safety)
   uint32_t seq;
 };
@@ -144,6 +155,8 @@ ApksimSimInput *sim_input_create(ApksimSimPool *pool, ApksimSimCapture *capture)
     if (in->simkit_dl) {
       in->fn_button = (IndigoButtonFn)dlsym(in->simkit_dl, "IndigoHIDMessageForButton");
       in->fn_keyboard = (IndigoKeyboardFn)dlsym(in->simkit_dl, "IndigoHIDMessageForKeyboardArbitrary");
+      in->fn_mouse = (IndigoMouseFn)dlsym(in->simkit_dl, "IndigoHIDMessageForMouseNSEvent");
+      in->fn_target_screen = (IndigoTargetForScreenFn)dlsym(in->simkit_dl, "IndigoHIDTargetForScreen");
     }
 
     void *dev_ptr = sim_pool_sim_device(pool);
@@ -276,6 +289,27 @@ static void *build_touch_msg(ApksimSimInput *in,
 bool sim_input_touch(ApksimSimInput *in, ApksimTouchPhase phase, double x, double y,
                      char *err_buf, size_t err_cap) {
   if (!in) return false;
+  if (in->fn_mouse) {
+    int w = sim_capture_width(in->capture);
+    int h = sim_capture_height(in->capture);
+    if (w <= 0) w = 1179;
+    if (h <= 0) h = 2556;
+    if (x < 0.0) x = 0.0;
+    if (x > (double)w) x = (double)w;
+    if (y < 0.0) y = 0.0;
+    if (y > (double)h) y = (double)h;
+    // NSEventType: 1=LeftMouseDown, 6=LeftMouseDragged, 2=LeftMouseUp.
+    // SimDeviceLegacyHIDClient expects IndigoTargetDigitizer (0x32) for main screen touch.
+    uint32_t evType = (phase == APKSIM_TOUCH_DOWN) ? 1u : ((phase == APKSIM_TOUCH_MOVE) ? 6u : 2u);
+    uint32_t target = 0x32u;
+    ApksimIndigoPoint pt = {x, y};
+    void *m = in->fn_mouse(&pt, NULL, target, evType, 0u, (double)w, (double)h);
+    if (!m) {
+      // SimulatorKit throttles move events faster than ~16ms by returning NULL.
+      return (phase == APKSIM_TOUCH_MOVE);
+    }
+    return send_indigo_message(in, m, err_buf, err_cap);
+  }
   double rx = 0.0, ry = 0.0;
   normalize_coords(in, x, y, &rx, &ry);
   void *m = build_touch_msg(in, rx, ry, 1, phase);

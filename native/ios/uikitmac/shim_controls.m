@@ -12,6 +12,7 @@
 #include "../common/ios_protocol.h"
 
 #import <QuartzCore/QuartzCore.h>
+#import <Security/Security.h>
 #import <UIKit/UIKit.h>
 #import <mach/mach.h>
 #import <objc/message.h>
@@ -25,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static os_unfair_lock gCtrlLock = OS_UNFAIR_LOCK_INIT;
@@ -48,6 +50,294 @@ static _Atomic int gLogcatInstalled = 0;
 static int gOrigStderrFd = -1;
 static int gLogPipeReadFd = -1;
 static pthread_t gLogThread;
+
+// ---- Per-slot Keychain Interposition (avoids -34018 and macOS Keychain prompts) ----
+// Ad-hoc signed UIKitForMac bundles lack Apple Team ID / keychain-access-groups
+// entitlements (causing errSecMissingEntitlement / -34018 on the data-protection
+// keychain) and legacy macOS Keychain calls would either prompt interactively or
+// pollute the host login keychain. Route app password/key items into a per-data-slot
+// 0600 plist so --fresh, export-data, and import-data isolate and persist them cleanly,
+// while leaving system certificate/trust queries untouched on Security.framework.
+#if defined(__APPLE__)
+#define APKSIM_ERR_SEC_MISSING_ENTITLEMENT ((OSStatus)-34018)
+
+static os_unfair_lock gKcLock = OS_UNFAIR_LOCK_INIT;
+
+static BOOL kc_is_app_item_class(NSDictionary *dict) {
+  id cls = dict[(__bridge NSString *)kSecClass];
+  if (!cls) return NO;
+  return [cls isEqual:(__bridge id)kSecClassGenericPassword] ||
+         [cls isEqual:(__bridge id)kSecClassInternetPassword] ||
+         [cls isEqual:(__bridge id)kSecClassKey];
+}
+
+static NSString *kc_store_path_locked(void) {
+  os_unfair_lock_lock(&gCtrlLock);
+  NSString *dataDir = gDataDir;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (dataDir.length == 0) {
+    const char *envDir = getenv("APKSIM_IOS_DATA_DIR");
+    if (envDir && *envDir) dataDir = [NSString stringWithUTF8String:envDir];
+  }
+  if (dataDir.length == 0) dataDir = NSHomeDirectory();
+  NSString *libDir = [dataDir stringByAppendingPathComponent:@"Library"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:libDir
+                            withIntermediateDirectories:YES
+                                             attributes:@{NSFilePosixPermissions: @(0700)}
+                                                  error:nil];
+  return [libDir stringByAppendingPathComponent:@"apksim-keychain.plist"];
+}
+
+static NSMutableArray<NSMutableDictionary<NSString *, id> *> *kc_load_locked(NSString *path) {
+  NSData *data = [NSData dataWithContentsOfFile:path];
+  if (!data) return [NSMutableArray array];
+  id obj = [NSPropertyListSerialization propertyListWithData:data
+                                                     options:NSPropertyListMutableContainersAndLeaves
+                                                      format:NULL
+                                                       error:nil];
+  if (![obj isKindOfClass:[NSMutableArray class]]) return [NSMutableArray array];
+  return (NSMutableArray *)obj;
+}
+
+static void kc_save_locked(NSString *path, NSArray *items) {
+  NSData *data = [NSPropertyListSerialization dataWithPropertyList:items
+                                                            format:NSPropertyListBinaryFormat_v1_0
+                                                           options:0
+                                                             error:nil];
+  if (!data) return;
+  [data writeToFile:path atomically:YES];
+  (void)chmod(path.fileSystemRepresentation, 0600);
+}
+
+static NSArray<NSString *> *kc_match_keys(void) {
+  static NSArray<NSString *> *keys = nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    keys = @[
+      (__bridge NSString *)kSecClass,
+      (__bridge NSString *)kSecAttrService,
+      (__bridge NSString *)kSecAttrAccount,
+      (__bridge NSString *)kSecAttrServer,
+      (__bridge NSString *)kSecAttrProtocol,
+      (__bridge NSString *)kSecAttrPort,
+      (__bridge NSString *)kSecAttrPath,
+      (__bridge NSString *)kSecAttrLabel,
+      (__bridge NSString *)kSecAttrApplicationTag,
+      (__bridge NSString *)kSecAttrGeneric,
+      (__bridge NSString *)kSecAttrAccessGroup,
+    ];
+  });
+  return keys;
+}
+
+static BOOL kc_item_matches(NSDictionary *item, NSDictionary *query) {
+  for (NSString *k in kc_match_keys()) {
+    id qv = query[k];
+    if (!qv) continue;
+    id iv = item[k];
+    if (!iv || ![iv isEqual:qv]) return NO;
+  }
+  return YES;
+}
+
+static NSMutableDictionary<NSString *, id> *kc_sanitize_record(NSDictionary *src) {
+  NSMutableDictionary<NSString *, id> *rec = [NSMutableDictionary dictionary];
+  for (id k in src) {
+    if (![k isKindOfClass:[NSString class]]) continue;
+    id v = src[k];
+    if ([v isKindOfClass:[NSString class]] || [v isKindOfClass:[NSData class]] ||
+        [v isKindOfClass:[NSNumber class]] || [v isKindOfClass:[NSDate class]]) {
+      rec[(NSString *)k] = v;
+    }
+  }
+  return rec;
+}
+
+static id kc_format_match(NSDictionary *item, NSDictionary *query) {
+  BOOL retData = [query[(__bridge NSString *)kSecReturnData] boolValue];
+  BOOL retAttrs = [query[(__bridge NSString *)kSecReturnAttributes] boolValue];
+  if (retData && !retAttrs) {
+    return item[(__bridge NSString *)kSecValueData] ?: [NSData data];
+  }
+  NSMutableDictionary *d = [item mutableCopy];
+  if (!retData) {
+    [d removeObjectForKey:(__bridge NSString *)kSecValueData];
+  }
+  return d;
+}
+
+static OSStatus kc_local_add(NSDictionary *attrs, CFTypeRef *result) {
+  os_unfair_lock_lock(&gKcLock);
+  NSString *path = kc_store_path_locked();
+  NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
+
+  // Check duplicate by primary identity keys (class + service/server + account/tag).
+  NSMutableDictionary *idQuery = [NSMutableDictionary dictionary];
+  for (NSString *k in @[
+    (__bridge NSString *)kSecClass,
+    (__bridge NSString *)kSecAttrService,
+    (__bridge NSString *)kSecAttrAccount,
+    (__bridge NSString *)kSecAttrServer,
+    (__bridge NSString *)kSecAttrApplicationTag,
+    (__bridge NSString *)kSecAttrAccessGroup,
+  ]) {
+    if (attrs[k]) idQuery[k] = attrs[k];
+  }
+  for (NSDictionary *existing in items) {
+    if (idQuery.count > 0 && kc_item_matches(existing, idQuery)) {
+      os_unfair_lock_unlock(&gKcLock);
+      return errSecDuplicateItem;
+    }
+  }
+
+  NSMutableDictionary<NSString *, id> *rec = kc_sanitize_record(attrs);
+  [items addObject:rec];
+  kc_save_locked(path, items);
+  if (result) {
+    id out = kc_format_match(rec, attrs);
+    *result = out ? CFBridgingRetain(out) : NULL;
+  }
+  os_unfair_lock_unlock(&gKcLock);
+  return errSecSuccess;
+}
+
+static OSStatus kc_local_copy_matching(NSDictionary *q, CFTypeRef *result) {
+  os_unfair_lock_lock(&gKcLock);
+  NSString *path = kc_store_path_locked();
+  NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
+
+  id limit = q[(__bridge NSString *)kSecMatchLimit];
+  BOOL wantAll = [limit isEqual:(__bridge id)kSecMatchLimitAll];
+  NSMutableArray *found = [NSMutableArray array];
+  for (NSDictionary *item in items) {
+    if (kc_item_matches(item, q)) {
+      [found addObject:kc_format_match(item, q)];
+      if (!wantAll) break;
+    }
+  }
+  os_unfair_lock_unlock(&gKcLock);
+
+  if (found.count == 0) return errSecItemNotFound;
+  if (result) {
+    id out = wantAll ? found : found.firstObject;
+    *result = out ? CFBridgingRetain(out) : NULL;
+  }
+  return errSecSuccess;
+}
+
+static OSStatus kc_local_update(NSDictionary *q, NSDictionary *updRaw) {
+  NSDictionary *upd = kc_sanitize_record(updRaw);
+  os_unfair_lock_lock(&gKcLock);
+  NSString *path = kc_store_path_locked();
+  NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
+  BOOL matched = NO;
+  for (NSMutableDictionary *item in items) {
+    if (kc_item_matches(item, q)) {
+      [item addEntriesFromDictionary:upd];
+      matched = YES;
+    }
+  }
+  if (matched) kc_save_locked(path, items);
+  os_unfair_lock_unlock(&gKcLock);
+  return matched ? errSecSuccess : errSecItemNotFound;
+}
+
+static OSStatus kc_local_delete(NSDictionary *q) {
+  os_unfair_lock_lock(&gKcLock);
+  NSString *path = kc_store_path_locked();
+  NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
+  NSUInteger before = items.count;
+  NSMutableArray<NSMutableDictionary<NSString *, id> *> *kept = [NSMutableArray arrayWithCapacity:items.count];
+  for (NSMutableDictionary<NSString *, id> *item in items) {
+    if (!kc_item_matches(item, q)) {
+      [kept addObject:item];
+    }
+  }
+  if (kept.count < before) {
+    kc_save_locked(path, kept);
+  }
+  os_unfair_lock_unlock(&gKcLock);
+  return (kept.count < before) ? errSecSuccess : errSecItemNotFound;
+}
+
+__attribute__((used))
+static OSStatus apksim_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
+  if (!attributes) return errSecParam;
+  @autoreleasepool {
+    NSDictionary *attrs = (__bridge NSDictionary *)attributes;
+    if (kc_is_app_item_class(attrs)) {
+      return kc_local_add(attrs, result);
+    }
+    OSStatus st = SecItemAdd(attributes, result);
+    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) {
+      return kc_local_add(attrs, result);
+    }
+    return st;
+  }
+}
+
+__attribute__((used))
+static OSStatus apksim_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
+  if (!query) return errSecParam;
+  @autoreleasepool {
+    NSDictionary *q = (__bridge NSDictionary *)query;
+    if (kc_is_app_item_class(q)) {
+      return kc_local_copy_matching(q, result);
+    }
+    OSStatus localSt = kc_local_copy_matching(q, result);
+    if (localSt == errSecSuccess) return errSecSuccess;
+    OSStatus st = SecItemCopyMatching(query, result);
+    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
+    return st;
+  }
+}
+
+__attribute__((used))
+static OSStatus apksim_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate) {
+  if (!query || !attributesToUpdate) return errSecParam;
+  @autoreleasepool {
+    NSDictionary *q = (__bridge NSDictionary *)query;
+    NSDictionary *upd = (__bridge NSDictionary *)attributesToUpdate;
+    if (kc_is_app_item_class(q)) {
+      return kc_local_update(q, upd);
+    }
+    OSStatus localSt = kc_local_update(q, upd);
+    if (localSt == errSecSuccess) return errSecSuccess;
+    OSStatus st = SecItemUpdate(query, attributesToUpdate);
+    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
+    return st;
+  }
+}
+
+__attribute__((used))
+static OSStatus apksim_SecItemDelete(CFDictionaryRef query) {
+  if (!query) return errSecParam;
+  @autoreleasepool {
+    NSDictionary *q = (__bridge NSDictionary *)query;
+    if (kc_is_app_item_class(q)) {
+      return kc_local_delete(q);
+    }
+    OSStatus localSt = kc_local_delete(q);
+    if (localSt == errSecSuccess) return errSecSuccess;
+    OSStatus st = SecItemDelete(query);
+    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
+    return st;
+  }
+}
+
+#if defined(__MACH__)
+#define APKSIM_DYLD_INTERPOSE(_replacement, _replacee) \
+  __attribute__((used)) static struct { const void *replacement; const void *replacee; } \
+  _apksim_interpose_##_replacee __attribute__((section("__DATA,__interpose"))) = { \
+    (const void *)(unsigned long)&_replacement, (const void *)(unsigned long)&_replacee \
+  };
+
+APKSIM_DYLD_INTERPOSE(apksim_SecItemAdd, SecItemAdd)
+APKSIM_DYLD_INTERPOSE(apksim_SecItemCopyMatching, SecItemCopyMatching)
+APKSIM_DYLD_INTERPOSE(apksim_SecItemUpdate, SecItemUpdate)
+APKSIM_DYLD_INTERPOSE(apksim_SecItemDelete, SecItemDelete)
+#endif
+#endif
 
 static void run_ctrl_main_sync(dispatch_block_t block) {
   if ([NSThread isMainThread]) {
@@ -205,13 +495,37 @@ static void apply_mac_window_policy_on_main(NSString *mode) {
   SEL selMakeKeyFront = NSSelectorFromString(@"makeKeyAndOrderFront:");
   SEL selMiniaturize = NSSelectorFromString(@"miniaturize:");
   SEL selActivate = NSSelectorFromString(@"activateIgnoringOtherApps:");
+  SEL selSetAlpha = NSSelectorFromString(@"setAlphaValue:");
+  SEL selSetIgnoresMouse = NSSelectorFromString(@"setIgnoresMouseEvents:");
+  SEL selSetBehavior = NSSelectorFromString(@"setCollectionBehavior:");
 
   NSArray *nsWindows = [nsApp respondsToSelector:selWindows]
       ? ((id (*)(id, SEL))objc_msgSend)(nsApp, selWindows)
       : nil;
 
-  if ([mode isEqualToString:@"hide"] || [mode isEqualToString:@"headless"]) {
+  if ([mode isEqualToString:@"headless"]) {
     // NSApplicationActivationPolicyAccessory (1) keeps UIKit scenes running without a Dock icon or focus steal.
+    // Keep the NSWindow ordered-in at alpha=0 + ignoresMouseEvents=YES behind all windows rather than
+    // calling orderOut:, because orderOut: pauses CoreAnimation CADisplayLink (freezing Compose/Metal redraws).
+    if ([nsApp respondsToSelector:selSetPolicy]) {
+      ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 1);
+    }
+    for (id w in nsWindows) {
+      if ([w respondsToSelector:selSetAlpha]) {
+        ((void (*)(id, SEL, CGFloat))objc_msgSend)(w, selSetAlpha, 0.0);
+      }
+      if ([w respondsToSelector:selSetIgnoresMouse]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(w, selSetIgnoresMouse, YES);
+      }
+      if ([w respondsToSelector:selSetBehavior]) {
+        // NSWindowCollectionBehaviorTransient (1<<3) | NSWindowCollectionBehaviorIgnoresCycle (1<<6)
+        ((void (*)(id, SEL, NSUInteger))objc_msgSend)(w, selSetBehavior, (1u << 3) | (1u << 6));
+      }
+      if ([w respondsToSelector:selOrderBack]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(w, selOrderBack, nil);
+      }
+    }
+  } else if ([mode isEqualToString:@"hide"]) {
     if ([nsApp respondsToSelector:selSetPolicy]) {
       ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 1);
     }
@@ -225,6 +539,12 @@ static void apply_mac_window_policy_on_main(NSString *mode) {
       ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 1);
     }
     for (id w in nsWindows) {
+      if ([w respondsToSelector:selSetAlpha]) {
+        ((void (*)(id, SEL, CGFloat))objc_msgSend)(w, selSetAlpha, 1.0);
+      }
+      if ([w respondsToSelector:selSetIgnoresMouse]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(w, selSetIgnoresMouse, NO);
+      }
       if ([w respondsToSelector:selOrderBack]) {
         ((void (*)(id, SEL, id))objc_msgSend)(w, selOrderBack, nil);
       }
@@ -241,6 +561,12 @@ static void apply_mac_window_policy_on_main(NSString *mode) {
       ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)(nsApp, selSetPolicy, 0);
     }
     for (id w in nsWindows) {
+      if ([w respondsToSelector:selSetAlpha]) {
+        ((void (*)(id, SEL, CGFloat))objc_msgSend)(w, selSetAlpha, 1.0);
+      }
+      if ([w respondsToSelector:selSetIgnoresMouse]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(w, selSetIgnoresMouse, NO);
+      }
       if ([w respondsToSelector:selMakeKeyFront]) {
         ((void (*)(id, SEL, id))objc_msgSend)(w, selMakeKeyFront, nil);
       }

@@ -11,8 +11,10 @@
 
 #include "../common/ios_protocol.h"
 
+#include <dlfcn.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -245,6 +247,31 @@ static void schedule_shim_server_after_geometry_settle(void) {
   });
 }
 
+// Registers a posix_spawn'd UIKitForMac process with LaunchServices before main() runs
+// so launchservicesd immediately grants a RunningBoard RoleUserInteractiveNonFocal
+// assertion. Without this, any app that touches RunningBoard-backed frameworks (such as
+// BGTaskScheduler in SwiftUI App.init()) before UIApplicationMain() gets suspended
+// indefinitely by runningboardd ("Suspending task.") mid-handshake.
+static void register_with_launchservices_early(BOOL headless) {
+#if defined(__APPLE__)
+  void *appSvc = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
+                        RTLD_LAZY | RTLD_LOCAL);
+  if (!appSvc) return;
+  typedef struct { uint32_t highLongOfPSN; uint32_t lowLongOfPSN; } ApksimPSN;
+  typedef int32_t (*TransformProcessTypeFn)(const ApksimPSN *psn, uint32_t transformState);
+  TransformProcessTypeFn transformFn = (TransformProcessTypeFn)dlsym(appSvc, "TransformProcessType");
+  if (transformFn) {
+    ApksimPSN psn = {0u, 2u};  // kCurrentProcess = 2
+    // kProcessTransformToUIElementApplication (4) for headless/accessory,
+    // kProcessTransformToForegroundApplication (1) for visible window mode.
+    uint32_t mode = headless ? 4u : 1u;
+    (void)transformFn(&psn, mode);
+  }
+#else
+  (void)headless;
+#endif
+}
+
 __attribute__((constructor))
 static void apksim_ios_shim_init(void) {
   const char *gate = getenv("APKSIM_IOS_SHIM");
@@ -270,11 +297,18 @@ static void apksim_ios_shim_init(void) {
     cfg.maxFps = env_int("APKSIM_IOS_MAX_FPS", 60);
     gShimConfig = cfg;
 
-    // 1. Install network proxy & custom CA trust swizzles BEFORE main() initializes NSURLSession.
+    // 0. Check in with LaunchServices before main() so runningboardd never suspends
+    //    the process if App.init() touches BGTaskScheduler / RunningBoardServices early.
+    register_with_launchservices_early(cfg.headless ||
+                                       [cfg.windowMode isEqualToString:@"hide"] ||
+                                       [cfg.windowMode isEqualToString:@"background"]);
+
+    // 1. Install network proxy/CA and Metal capture hooks BEFORE main() runs.
     NSString *proxy = env_string("APKSIM_IOS_NET_PROXY");
     NSString *caCert = env_string("APKSIM_IOS_CA_CERT");
     BOOL noNetwork = env_bool("APKSIM_IOS_NO_NETWORK");
     apksim_shim_net_install(proxy, caCert, noNetwork);
+    apksim_shim_capture_install_hooks();
 
     // 2. Apply initial timezone & locale before the app reads them.
     if (cfg.timezone.length > 0) {

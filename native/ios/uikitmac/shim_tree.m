@@ -736,9 +736,13 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
         found = YES;
         // For non-UIView SwiftUI accessibility nodes (e.g. SwiftUI.AccessibilityNode buttons),
         // invoking accessibilityActivate directly triggers SwiftUI button actions that do not
-        // dispatch through UIKit UIControl target-action.
+        // dispatch through UIKit UIControl target-action. Other frameworks (e.g. Compose
+        // Multiplatform AccessibilityElement) route through real coordinate touch dispatch.
         if (matchedA11y && [matchedA11y respondsToSelector:@selector(accessibilityActivate)]) {
-          activated = [(id)matchedA11y accessibilityActivate];
+          NSString *clsName = NSStringFromClass([matchedA11y class]) ?: @"";
+          if ([clsName containsString:@"SwiftUI"]) {
+            activated = [(NSObject *)matchedA11y accessibilityActivate];
+          }
         }
         return;
       }
