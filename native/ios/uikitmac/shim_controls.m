@@ -503,7 +503,7 @@ static void apply_mac_window_policy_on_main(NSString *mode) {
       ? ((id (*)(id, SEL))objc_msgSend)(nsApp, selWindows)
       : nil;
 
-  if ([mode isEqualToString:@"headless"]) {
+  if ([mode isEqualToString:@"headless"] || [mode isEqualToString:@"hidden"]) {
     // NSApplicationActivationPolicyAccessory (1) keeps UIKit scenes running without a Dock icon or focus steal.
     // Keep the NSWindow ordered-in at alpha=0 + ignoresMouseEvents=YES behind all windows rather than
     // calling orderOut:, because orderOut: pauses CoreAnimation CADisplayLink (freezing Compose/Metal redraws).

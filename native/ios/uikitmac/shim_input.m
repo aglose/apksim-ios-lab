@@ -21,6 +21,7 @@ static UITouch *gActiveTouch = nil;
 static UIWindow *gActiveWindow = nil;
 static UIView *gActiveHitView = nil;
 static CGPoint gActivePointPts = {0, 0};
+static CGPoint gActiveDownPointPts = {0, 0};
 
 static void run_main_sync(dispatch_block_t block) {
   if ([NSThread isMainThread]) {
@@ -384,6 +385,11 @@ BOOL apksim_shim_input_tap(double x, double y) {
       run_main_sync(^{
         update_synthetic_touch(touch, hitView, pt, UITouchPhaseEnded);
         ok = dispatch_touches_event(@[touch], hitView);
+        // SwiftUI hosting views do not dispatch synthetic UITouches to SwiftUI.Button actions;
+        // activate the SwiftUI accessibility node at (x, y) when the hit view is SwiftUI-hosted.
+        if (hitView && [NSStringFromClass([hitView class]) containsString:@"SwiftUI"]) {
+          (void)apksim_shim_tree_activate_swiftui_at(win, x, y);
+        }
       });
       return;
     }
@@ -415,6 +421,7 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
       }
       gActiveWindow = win;
       gActivePointPts = pt;
+      gActiveDownPointPts = pt;
       gActiveTouch = create_synthetic_touch(win, pt, UITouchPhaseBegan, 1);
       if (gActiveTouch) {
         gActiveHitView = gActiveTouch.view;
@@ -433,8 +440,15 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
       }
     } else if ([action isEqualToString:@"up"]) {
       if (gActiveTouch) {
+        UIView *upHit = gActiveHitView;
+        double moveDist = hypot((double)(pt.x - gActiveDownPointPts.x),
+                                (double)(pt.y - gActiveDownPointPts.y));
         update_synthetic_touch(gActiveTouch, gActiveHitView, pt, UITouchPhaseEnded);
         ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
+        if (moveDist <= 14.0 && upHit &&
+            [NSStringFromClass([upHit class]) containsString:@"SwiftUI"]) {
+          (void)apksim_shim_tree_activate_swiftui_at(win, x, y);
+        }
         gActiveTouch = nil;
         gActiveHitView = nil;
         gActiveWindow = nil;

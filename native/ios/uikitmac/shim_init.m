@@ -301,6 +301,7 @@ static void apksim_ios_shim_init(void) {
     //    the process if App.init() touches BGTaskScheduler / RunningBoardServices early.
     register_with_launchservices_early(cfg.headless ||
                                        [cfg.windowMode isEqualToString:@"hide"] ||
+                                       [cfg.windowMode isEqualToString:@"hidden"] ||
                                        [cfg.windowMode isEqualToString:@"background"]);
 
     // 1. Install network proxy/CA and Metal capture hooks BEFORE main() runs.

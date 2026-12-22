@@ -757,3 +757,75 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
   }
   return [NSString stringWithFormat:@"tapped %d,%d", cx, cy];
 }
+
+static void find_swiftui_a11y_at_point(id el, UIView *hostView, UIWindow *win, CGFloat scale,
+                                       CGPoint ptPx, int depth, NSMutableSet<NSValue *> *seen,
+                                       id __strong *bestElem, double *bestArea, BOOL *bestIsControl) {
+  if (!el || depth > 48 || [el isKindOfClass:[UIView class]]) return;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
+  if ([seen containsObject:key]) return;
+  [seen addObject:key];
+
+  NSString *clsName = NSStringFromClass([el class]) ?: @"";
+  if ([clsName containsString:@"SwiftUI"]) {
+    CGRect r = a11y_elem_pixel_rect(el, hostView, win, scale);
+    if (r.size.width > 0.0 && r.size.height > 0.0 && CGRectContainsPoint(r, ptPx)) {
+      UIAccessibilityTraits traits = [el respondsToSelector:@selector(accessibilityTraits)]
+          ? [(NSObject *)el accessibilityTraits] : UIAccessibilityTraitNone;
+      BOOL disabled = (traits & UIAccessibilityTraitNotEnabled) != 0;
+      BOOL isControl = ((traits & UIAccessibilityTraitButton) != 0 ||
+                        (traits & UIAccessibilityTraitLink) != 0 ||
+                        (traits & UIAccessibilityTraitAdjustable) != 0);
+      double area = (double)r.size.width * (double)r.size.height;
+      if (!disabled && [el respondsToSelector:@selector(accessibilityActivate)]) {
+        if (!*bestElem || (isControl && !*bestIsControl) ||
+            (isControl == *bestIsControl && area < *bestArea)) {
+          *bestElem = el;
+          *bestArea = area;
+          *bestIsControl = isControl;
+        }
+      }
+    }
+  }
+  NSArray *children = collect_a11y_elements(el);
+  for (id ch in children) {
+    find_swiftui_a11y_at_point(ch, hostView, win, scale, ptPx, depth + 1, seen,
+                               bestElem, bestArea, bestIsControl);
+  }
+}
+
+static void walk_views_for_swiftui_at_point(UIView *v, UIWindow *win, CGFloat scale,
+                                            CGPoint ptPx, int depth, NSMutableSet<NSValue *> *seen,
+                                            id __strong *bestElem, double *bestArea, BOOL *bestIsControl) {
+  if (!v || v.hidden || v.alpha <= 0.001 || depth > 48) return;
+  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
+  if ([seen containsObject:key]) return;
+  [seen addObject:key];
+
+  for (UIView *sub in v.subviews) {
+    walk_views_for_swiftui_at_point(sub, win, scale, ptPx, depth + 1, seen,
+                                    bestElem, bestArea, bestIsControl);
+  }
+  NSArray *a11yChildren = collect_a11y_elements(v);
+  for (id ch in a11yChildren) {
+    find_swiftui_a11y_at_point(ch, v, win, scale, ptPx, depth + 1, seen,
+                               bestElem, bestArea, bestIsControl);
+  }
+}
+
+BOOL apksim_shim_tree_activate_swiftui_at(UIWindow *window, double px, double py) {
+  if (!window) return NO;
+  ensure_catalyst_a11y_enabled_on_main();
+  CGFloat scale = apksim_shim_display_scale(window);
+  CGPoint ptPx = CGPointMake((CGFloat)px, (CGFloat)py);
+  NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+  id bestElem = nil;
+  double bestArea = 1e30;
+  BOOL bestIsControl = NO;
+  walk_views_for_swiftui_at_point(window, window, scale, ptPx, 0, seen,
+                                  &bestElem, &bestArea, &bestIsControl);
+  if (bestElem && [bestElem respondsToSelector:@selector(accessibilityActivate)]) {
+    return [(NSObject *)bestElem accessibilityActivate];
+  }
+  return NO;
+}

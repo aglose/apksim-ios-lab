@@ -27,6 +27,10 @@ NSString *apksim_shim_tree_nodes(BOOL treeMode, BOOL includeAll, BOOL includeIds
 /// and taps its center pixel via shim_input. Returns "tapped X,Y" or "not found: TEXT".
 NSString *apksim_shim_tree_tap_text(NSString *query);
 
+/// Invokes `accessibilityActivate` on the deepest interactive SwiftUI accessibility element
+/// containing device-pixel coordinate (px, py) in `window`. Must be called on the main thread.
+BOOL apksim_shim_tree_activate_swiftui_at(UIWindow *window, double px, double py);
+
 NS_ASSUME_NONNULL_END
 
 #endif  // APKSIM_IOS_UIKITMAC_SHIM_TREE_H

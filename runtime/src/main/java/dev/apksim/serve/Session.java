@@ -572,12 +572,15 @@ final class Session {
   private List<String> iosCommand(Path appFile) throws Exception {
     String runner = System.getProperty("apksim.iosRunner");
     if (runner == null || runner.isBlank()) runner = System.getenv("APKSIM_IOS_RUNNER");
+    boolean customRunner = runner != null && !runner.isBlank();
     List<String> cmd = new ArrayList<>();
-    cmd.add(runner != null && !runner.isBlank() ? runner : serve.launcher.toString());
+    cmd.add(customRunner ? runner : serve.launcher.toString());
     cmd.addAll(serve.beam ? List.of("--window", "hidden") : List.of("--headless"));
     if (seedSlot != null) cmd.addAll(List.of("--data-slots", seedSlot, "--control", "auto"));
     else cmd.addAll(List.of("--fresh", "--data-slots", serve.home, "--control", "auto"));
-    cmd.addAll(List.of("--state", serve.state.toString()));
+    // The apksim launcher reads APKSIM_STATE from the environment (and rejects --state);
+    // only an external custom runner script expects --state directly on argv.
+    if (customRunner) cmd.addAll(List.of("--state", serve.state.toString()));
 
     List<String> own = app.launch();
     String backend = lastOption(own, "--ios-backend", "auto");
@@ -756,6 +759,7 @@ final class Session {
     if (serve.beam) Files.createDirectories(serve.state.resolve("tmp"));  // a fresh state folder has none yet
     pb.directory(serve.beam ? serve.state.resolve("tmp").toFile() : serve.logs.toFile());
     serve.instanceEnvironment(pb);
+    if (isIos()) pb.environment().put("APKSIM_STATE", serve.state.toString());
     if (deviceSerial() != null) pb.environment().put("APKSIM_BRIDGE_TOKEN", bridgeToken);
     // An app that restarts its own process exits, and this session starts it again (restart(); issue 658).
     pb.environment().remove("APKSIM_RESTART");
