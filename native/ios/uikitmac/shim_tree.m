@@ -645,7 +645,7 @@ static BOOL a11y_elem_matches_query(id el, NSString *wantLower) {
 
 static BOOL find_centre_in_a11y(id el, UIView *hostView, UIWindow *win, CGFloat scale,
                                 NSString *wantLower, int depth, NSMutableSet<NSValue *> *seen,
-                                int *cxOut, int *cyOut) {
+                                int *cxOut, int *cyOut, id __autoreleasing *matchedA11yOut) {
   if (!el || depth > 48 || [el isKindOfClass:[UIView class]]) return NO;
   NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
   if ([seen containsObject:key]) return NO;
@@ -656,12 +656,14 @@ static BOOL find_centre_in_a11y(id el, UIView *hostView, UIWindow *win, CGFloat 
     if (px.size.width > 0.0 && px.size.height > 0.0) {
       *cxOut = (int)llround(CGRectGetMidX(px));
       *cyOut = (int)llround(CGRectGetMidY(px));
+      if (matchedA11yOut) *matchedA11yOut = el;
       return YES;
     }
   }
   NSArray *children = collect_a11y_elements(el);
   for (id ch in children) {
-    if (find_centre_in_a11y(ch, hostView, win, scale, wantLower, depth + 1, seen, cxOut, cyOut)) {
+    if (find_centre_in_a11y(ch, hostView, win, scale, wantLower, depth + 1, seen,
+                            cxOut, cyOut, matchedA11yOut)) {
       return YES;
     }
   }
@@ -685,7 +687,8 @@ static BOOL view_matches_query(UIView *v, NSString *wantLower) {
 }
 
 static BOOL find_centre_in_view(UIView *v, UIWindow *win, CGFloat scale, NSString *wantLower,
-                                int depth, NSMutableSet<NSValue *> *seen, int *cxOut, int *cyOut) {
+                                int depth, NSMutableSet<NSValue *> *seen, int *cxOut, int *cyOut,
+                                id __autoreleasing *matchedA11yOut) {
   if (!v || v.hidden || v.alpha <= 0.001 || depth > 48) return NO;
   NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
   if ([seen containsObject:key]) return NO;
@@ -700,11 +703,15 @@ static BOOL find_centre_in_view(UIView *v, UIWindow *win, CGFloat scale, NSStrin
     }
   }
   for (UIView *sub in v.subviews) {
-    if (find_centre_in_view(sub, win, scale, wantLower, depth + 1, seen, cxOut, cyOut)) return YES;
+    if (find_centre_in_view(sub, win, scale, wantLower, depth + 1, seen, cxOut, cyOut, matchedA11yOut)) {
+      return YES;
+    }
   }
   NSArray *a11yChildren = collect_a11y_elements(v);
   for (id ch in a11yChildren) {
-    if (find_centre_in_a11y(ch, v, win, scale, wantLower, depth + 1, seen, cxOut, cyOut)) return YES;
+    if (find_centre_in_a11y(ch, v, win, scale, wantLower, depth + 1, seen, cxOut, cyOut, matchedA11yOut)) {
+      return YES;
+    }
   }
   return NO;
 }
@@ -715,6 +722,7 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
   NSString *wantLower = trimmed.lowercaseString;
 
   __block BOOL found = NO;
+  __block BOOL activated = NO;
   __block int cx = 0, cy = 0;
   run_tree_main_sync(^{
     ensure_catalyst_a11y_enabled_on_main();
@@ -723,8 +731,15 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
     for (UIWindow *w in [wins reverseObjectEnumerator]) {
       CGFloat scale = apksim_shim_display_scale(w);
       NSMutableSet<NSValue *> *seen = [NSMutableSet set];
-      if (find_centre_in_view(w, w, scale, wantLower, 0, seen, &cx, &cy)) {
+      id matchedA11y = nil;
+      if (find_centre_in_view(w, w, scale, wantLower, 0, seen, &cx, &cy, &matchedA11y)) {
         found = YES;
+        // For non-UIView SwiftUI accessibility nodes (e.g. SwiftUI.AccessibilityNode buttons),
+        // invoking accessibilityActivate directly triggers SwiftUI button actions that do not
+        // dispatch through UIKit UIControl target-action.
+        if (matchedA11y && [matchedA11y respondsToSelector:@selector(accessibilityActivate)]) {
+          activated = [(id)matchedA11y accessibilityActivate];
+        }
         return;
       }
     }
@@ -733,6 +748,8 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
   if (!found) {
     return [NSString stringWithFormat:@"not found: %@", trimmed];
   }
-  (void)apksim_shim_input_tap(cx, cy);
+  if (!activated) {
+    (void)apksim_shim_input_tap(cx, cy);
+  }
   return [NSString stringWithFormat:@"tapped %d,%d", cx, cy];
 }

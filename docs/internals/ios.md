@@ -167,23 +167,32 @@ routes `network ...` commands to it.
   - All three native targets (`apksim-ios-coresim`, `apksim-ios-uikitmac`, `libapksim_ios_shim.dylib` with
     `-target arm64-apple-ios15.0-macabi`) compiled cleanly with `-Wall -Wextra -Werror`.
   - `native/ios/common/ios_protocol_test.c` passed natively on macOS arm64.
-  - `python3 scripts/ios-macos-e2e-check.py --strict-uikitmac` passed end-to-end on real compiled UIKit
-    `SimSmoke.app.zip` (`coresim`, diet) and `DeviceSmoke.ipa` (`uikitmac`):
-    - **`coresim` (diet, iPhone 17 / iOS 26.1):** 44/44 matched background daemons booted out; cold first boot +
-      install 58.4–78.2 s; warm pooled launch 3.47–4.03 s; `tap 130 228 -> ok`, `appearance dark`,
-      `biometrics`, `location`, `clipboard`, `export-data` (816 B, `Documents/smoke_marker.txt`) + `import-data`,
-      JPEG stream (8.8 ms, 87 KB), VideoToolbox H.264 keyframe (37.6 ms, 4.4 KB Annex B).
-    - **`uikitmac` (single-process `.ipa`, SIP enabled):** isolated cold launch **0.63 s** (1.4–3.1 s right
-      after CoreSimulator teardown, including unpack + Mach-O rewrite + ad-hoc signing + UIKit launch);
-      `footprintMb=11–16 MB` single process; JPEG stream 2.3 ms (30 KB); VideoToolbox H.264 keyframe 25.4 ms
-      (2.1 KB Annex B); live `viewtree` (`UIWindow`/`UILabel`/`UIButton`) and `tap-text Increment -> tapped`.
-  - Known macOS 26.1 / Xcode 26.1 caveats to verify after the latest polish:
-    - Real-world SwiftUI + embedded dynamic framework + `URLSession` proxy test is scripted in
-      `scripts/ios-realworld-e2e-check.py` and needs a run on Apple Silicon macOS.
-    - Re-check `sim_capture.m` (`SimDeviceIO` descriptor/framebuffer probing) and `sim_a11y.m`
-      (`macPlatformElementFromTranslation:` `NSAccessibility` walk) on Xcode 26.1.
-    - Live macOS Chrome `apksim serve` (Linux) → `apksim beam` (macOS) handoff with a real `.ipa`/`.app.zip`
-      still needs a physical MacBook check.
+  - `python3 scripts/ios-macos-e2e-check.py --strict-uikitmac` and `python3 scripts/ios-realworld-e2e-check.py`
+    (SwiftUI + embedded dynamic `SmokeKit.framework` + `URLSession` + `--ios-net-proxy` + `export-data` JSON)
+    both passed back-to-back on real compiled apps:
+    - **`coresim` (diet, iPhone 17 / iOS 26.1):** **direct zero-copy `IOSurface` capture attached** (no
+      `simctl io screenshot` fallback); 44/44 matched background daemons booted out; cold first boot + install
+      32.2–61.3 s; **warm pooled launch 1.22–2.00 s**; `tap 130 228 -> ok`, `appearance dark`, `biometrics`,
+      `location`, `clipboard`, `export-data` + `import-data`, JPEG stream **5.1–8.0 ms** (89 KB), VideoToolbox
+      H.264 keyframe (64 ms, 4.5 KB Annex B); `RealWorldSwiftUI.app.zip` + `SmokeKit.framework` verified.
+    - **`uikitmac` (single-process `.ipa`, SIP enabled):** `DeviceSmoke.ipa` cold launch **0.63–2.47 s**
+      (11–24 MB `footprintMb`), `RealWorldSwiftUI.ipa` (SwiftUI + dynamic `SmokeKit.framework`) cold launch
+      **0.75–1.28 s** (**28–30 MB `footprintMb`**); `display: 786x1704 @2x` settled on very first query;
+      100% of `URLSession` traffic routed through `--ios-net-proxy` (`proxy hits: +1`); JPEG stream 2.3–2.9 ms
+      (31 KB); VideoToolbox H.264 keyframe 24.3–25.4 ms (2.1 KB Annex B); live UIKit + SwiftUI
+      (`accessibilityElements`) `viewtree` and `tap-text Increment` (plus `accessibilityActivate` dispatch for
+      SwiftUI buttons).
+  - Remaining macOS 26.1 / Xcode 26.1 caveats:
+    - **CoreSimulator headless accessibility child elements:** XPC to `CoreSimulatorBridge` succeeds (`rc=0`)
+      and returns the `AXApplication` root via `translationApplicationObjectForPid:`, but `CoreSimulatorBridge`
+      logs `Unknown client: CoreSimulatorBridge` and returns empty `AXChildren` headlessly without
+      `Simulator.app`'s accessibility host (whereas `uikitmac` walks the live UIKit + SwiftUI hierarchy directly
+      in-process).
+    - **CoreSimulator `--ios-net-proxy`:** iOS Simulator's CFNetwork/`URLSession` ignores `SIMCTL_CHILD_http_proxy`
+      env vars (unlike `uikitmac`, which swizzles `NSURLSessionConfiguration` in-process and routes 100% of
+      requests through `--ios-net-proxy`).
+    - **Live Chrome `apksim serve` (Linux) → `apksim beam` (macOS):** verified end-to-end on Linux with mock
+      runner + headless Chrome; physical MacBook Chrome Beam smoke check still optional.
 - **Checked on Linux (x86_64 devbox, OpenJDK 25):**
   - `scripts/ios-native-syntax-check.py`: all 19 `native/ios/` files / 22 macOS + Mac Catalyst units pass
     `clang -fobjc-arc -Wall -Wextra -Werror` against mock Apple SDK headers + 1:1 C prototype & framework audit.
