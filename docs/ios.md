@@ -20,7 +20,7 @@ backend that matches the binary:
 
 | Bundle / Mach-O target | Backend | How it runs | Footprint & startup |
 |---|---|---|---|
-| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots out non-essential `launchd_sim` daemons (`--ios-profile diet`, 44 daemons pruned on iOS 26.1). | ~40–60% lower RAM than full Xcode Simulator; ~3.5–4 s warm pool launch. |
+| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots out non-essential `launchd_sim` daemons (`--ios-profile diet`, 43 daemons pruned on iOS 26.1 while keeping `geod` for MapKit). | ~40–60% lower RAM than full Xcode Simulator; ~1.2–3.2 s warm pool launch. |
 | Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, rewrites `PLATFORM_IOS` slices to `PLATFORM_MACCATALYST` inside the wrapped copy, sanitizes restricted entitlements, ad-hoc re-signs, and launches as one native macOS process with SIP enabled (no `launchd_sim` or `SpringBoard`). | ~11–16 MB smoke footprint (~60–200 MB typical app), ~0.6 s cold start. |
 | FairPlay-encrypted App Store `.ipa` (`cryptid != 0`) | `unsupported` | Refused with a diagnostic before launch. | — |
 
@@ -35,9 +35,10 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   without erasing the warm simulator.
 - **Diet profile (`--ios-profile diet`, default):** After booting or reusing a simulator, `apksim` enumerates
   loaded `launchd_sim` jobs and boots out heavy non-essential background daemons (Spotlight, Siri, Apple
-  Intelligence, Photos analysis, iCloud/CloudKit, Mail/Messages, Widgets, Health, Wallet, Weather, News, Maps)
+  Intelligence, Photos analysis, iCloud/CloudKit, Mail/Messages, Widgets, Health, Wallet, Weather, News)
   while preserving `SpringBoard`, `backboardd`, `runningboardd`, `lsd`, `containermanagerd`, `securityd`,
-  `nsurlsessiond`, and accessibility services. Use `--ios-profile full` to keep every simulator daemon running.
+  `nsurlsessiond`, `geod` (for live MapKit vector tiles and geocoding), and accessibility services. Use
+  `--ios-profile full` to keep every simulator daemon running.
 - **Capture, input & accessibility:** Attaches to the simulator framebuffer via `IOSurface` (with an automatic
   fallback to `simctl io screenshot`), injects touch/keyboard events via `IndigoHID`, and queries the
   accessibility tree via `AXPTranslator`.
@@ -56,10 +57,13 @@ internal development, ad-hoc, or CI archive built without FairPlay encryption). 
   and the bundle bottom-up with `/usr/bin/codesign`.
 - **In-process shim:** Launches the wrapped binary directly with `DYLD_INSERT_LIBRARIES` pointing to
   `libapksim_ios_shim.dylib` (gated by `APKSIM_IOS_SHIM=1`). The shim installs `NSURLSessionConfiguration`
-  proxy/CA swizzles before `main()`, defers binding the `--control` TCP channel until scene/app launch (so
-  macOS RunningBoard does not defunct the socket), serves VideoToolbox H.264 / JPEG / settled PNG `stream`,
-  synthesizes `UITouch`/`UIKeyInput` events, walks `UIWindow`/`UIView`/`UIAccessibility` directly on the main
-  thread, and reports real `task_vm_info` physical footprint in `stats`.
+  proxy/CA swizzles, `CAMetalLayer`/`MTLCommandBuffer` GPU texture capture (for Metal, Skiko/Compose
+  Multiplatform, and `MKMapView`), per-slot Keychain interposition, and pure-runtime service hooks
+  (`CoreLocation`, `LocalAuthentication`, `CoreBluetooth`, `UserNotifications`/Push, `Camera`/`UIImagePickerController`,
+  `CoreMotion`/`CMPedometer`, and `HealthKit`) before `main()`, defers binding the `--control` TCP channel
+  until scene/app launch (so macOS RunningBoard does not defunct the socket), serves VideoToolbox H.264 / JPEG
+  / settled PNG `stream`, synthesizes `UITouch`/`UIKeyInput` events, walks `UIWindow`/`UIView`/`UIAccessibility`
+  directly on the main thread, and reports real `task_vm_info` physical footprint in `stats`.
 
 ## Pre-flight check (`apksim compat`)
 
@@ -130,8 +134,9 @@ runtime, so existing tools work unchanged:
 
 - **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
-  `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`,
-  `tap-text`, `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`).
+  `location`, `open`, `permission`, `biometrics`, `bluetooth`/`ble`, `push`, `pick`, `camera`, `sensor`,
+  `health`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`, `logcat`, `network`, `shot`,
+  `settle`, `restart`, `stats`, `ping`, `quit`).
 - **`apksim mcp --apps DIR`** launches `.ipa`, `.app.zip`, and unpacked `.app` bundles, passes safe
   `--ios-backend` / `--ios-profile` / `--ios-device` options, and drives `tap`, `type`, `swipe`, `nodes`,
   `screenshot`, and `device` controls including `biometrics`.

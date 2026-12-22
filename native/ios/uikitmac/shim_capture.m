@@ -108,6 +108,37 @@ static void capture_metal_texture_into_layer(CALayer *layer, id tex) {
   os_unfair_lock_unlock(&snap->lock);
 }
 
+static void attach_cmd_buffer_capture(id selfObj, id drawable) {
+  if (!selfObj || !drawable) return;
+  SEL selLayer = NSSelectorFromString(@"layer");
+  SEL selTex = NSSelectorFromString(@"texture");
+  SEL selCompleted = NSSelectorFromString(@"addCompletedHandler:");
+  if ([drawable respondsToSelector:selLayer] && [drawable respondsToSelector:selTex] &&
+      [selfObj respondsToSelector:selCompleted]) {
+    CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(drawable, selLayer);
+    id tex = ((id (*)(id, SEL))objc_msgSend)(drawable, selTex);
+    if (ml && tex) {
+      __weak CALayer *weakLayer = ml;
+      ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(selfObj, selCompleted, ^(id cb) {
+        (void)cb;
+        CALayer *strongLayer = weakLayer;
+        if (strongLayer) capture_metal_texture_into_layer(strongLayer, tex);
+      });
+    }
+  }
+}
+
+static void capture_drawable_now(id drawable) {
+  if (!drawable) return;
+  SEL selLayer = NSSelectorFromString(@"layer");
+  SEL selTex = NSSelectorFromString(@"texture");
+  if ([drawable respondsToSelector:selLayer] && [drawable respondsToSelector:selTex]) {
+    CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(drawable, selLayer);
+    id tex = ((id (*)(id, SEL))objc_msgSend)(drawable, selTex);
+    if (ml && tex) capture_metal_texture_into_layer(ml, tex);
+  }
+}
+
 static void hook_cmd_buffer_class(Class cls) {
   if (!cls) return;
   NSString *key = [NSString stringWithFormat:@"cb:%s", class_getName(cls)];
@@ -122,30 +153,27 @@ static void hook_cmd_buffer_class(Class cls) {
 
   SEL selPresent = NSSelectorFromString(@"presentDrawable:");
   Method m = class_getInstanceMethod(cls, selPresent);
-  if (!m) return;
-  IMP origImp = method_getImplementation(m);
-  IMP newImp = imp_implementationWithBlock(^(id selfObj, id drawable) {
-    if (drawable) {
-      SEL selLayer = NSSelectorFromString(@"layer");
-      SEL selTex = NSSelectorFromString(@"texture");
-      SEL selCompleted = NSSelectorFromString(@"addCompletedHandler:");
-      if ([drawable respondsToSelector:selLayer] && [drawable respondsToSelector:selTex] &&
-          [selfObj respondsToSelector:selCompleted]) {
-        CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(drawable, selLayer);
-        id tex = ((id (*)(id, SEL))objc_msgSend)(drawable, selTex);
-        if (ml && tex) {
-          __weak CALayer *weakLayer = ml;
-          ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(selfObj, selCompleted, ^(id cb) {
-            (void)cb;
-            CALayer *strongLayer = weakLayer;
-            if (strongLayer) capture_metal_texture_into_layer(strongLayer, tex);
-          });
-        }
-      }
+  if (m) {
+    IMP origImp = method_getImplementation(m);
+    IMP newImp = imp_implementationWithBlock(^(id selfObj, id drawable) {
+      attach_cmd_buffer_capture(selfObj, drawable);
+      ((void (*)(id, SEL, id))origImp)(selfObj, selPresent, drawable);
+    });
+    method_setImplementation(m, newImp);
+  }
+
+  for (NSString *selName in @[@"presentDrawable:atTime:", @"presentDrawable:afterMinimumDuration:"]) {
+    SEL selTimed = NSSelectorFromString(selName);
+    Method mt = class_getInstanceMethod(cls, selTimed);
+    if (mt) {
+      IMP origImp = method_getImplementation(mt);
+      IMP newImp = imp_implementationWithBlock(^(id selfObj, id drawable, double val) {
+        attach_cmd_buffer_capture(selfObj, drawable);
+        ((void (*)(id, SEL, id, double))origImp)(selfObj, selTimed, drawable, val);
+      });
+      method_setImplementation(mt, newImp);
     }
-    ((void (*)(id, SEL, id))origImp)(selfObj, selPresent, drawable);
-  });
-  method_setImplementation(m, newImp);
+  }
 }
 
 static void hook_drawable_class(Class cls) {
@@ -162,19 +190,27 @@ static void hook_drawable_class(Class cls) {
 
   SEL selPresent = NSSelectorFromString(@"present");
   Method m = class_getInstanceMethod(cls, selPresent);
-  if (!m) return;
-  IMP origImp = method_getImplementation(m);
-  IMP newImp = imp_implementationWithBlock(^(id selfObj) {
-    SEL selLayer = NSSelectorFromString(@"layer");
-    SEL selTex = NSSelectorFromString(@"texture");
-    if ([selfObj respondsToSelector:selLayer] && [selfObj respondsToSelector:selTex]) {
-      CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(selfObj, selLayer);
-      id tex = ((id (*)(id, SEL))objc_msgSend)(selfObj, selTex);
-      if (ml && tex) capture_metal_texture_into_layer(ml, tex);
+  if (m) {
+    IMP origImp = method_getImplementation(m);
+    IMP newImp = imp_implementationWithBlock(^(id selfObj) {
+      capture_drawable_now(selfObj);
+      ((void (*)(id, SEL))origImp)(selfObj, selPresent);
+    });
+    method_setImplementation(m, newImp);
+  }
+
+  for (NSString *selName in @[@"presentAtTime:", @"presentAfterMinimumDuration:"]) {
+    SEL selTimed = NSSelectorFromString(selName);
+    Method mt = class_getInstanceMethod(cls, selTimed);
+    if (mt) {
+      IMP origImp = method_getImplementation(mt);
+      IMP newImp = imp_implementationWithBlock(^(id selfObj, double val) {
+        capture_drawable_now(selfObj);
+        ((void (*)(id, SEL, double))origImp)(selfObj, selTimed, val);
+      });
+      method_setImplementation(mt, newImp);
     }
-    ((void (*)(id, SEL))origImp)(selfObj, selPresent);
-  });
-  method_setImplementation(m, newImp);
+  }
 }
 
 static void swizzled_metal_set_fb_only(id selfObj, SEL _cmd, BOOL flag) {

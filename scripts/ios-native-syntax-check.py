@@ -1392,6 +1392,7 @@ typedef NS_OPTIONS(uint64_t, NSActivityOptions) {
 
 @interface NSOperationQueue : NSObject
 @property (class, readonly, strong) NSOperationQueue *mainQueue;
+- (void)addOperationWithBlock:(void (^)(void))block;
 @end
 
 @interface NSPropertyListSerialization : NSObject

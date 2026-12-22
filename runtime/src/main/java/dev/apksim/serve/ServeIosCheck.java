@@ -273,11 +273,17 @@ public final class ServeIosCheck {
           HttpResponse.BodyHandlers.ofString());
       eq(200, appsResp.statusCode(), "GET /api/apps status");
       String appsBody = appsResp.body();
+      boolean isMac = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
       check(appsBody.contains("\"platform\":\"ios\""), "/api/apps tags ios platform: " + appsBody);
       check(appsBody.contains("\"iosTarget\":\"simulator\""), "/api/apps tags simulator target");
       check(appsBody.contains("\"bundleId\":\"com.example.livesim\""), "/api/apps tags bundleId");
-      check(appsBody.contains("\"serverSupported\":false") && appsBody.contains("\"beamSupported\":true"),
-          "/api/apps reports Linux serverSupported=false, beamSupported=true: " + appsBody);
+      if (isMac) {
+        check(appsBody.contains("\"serverSupported\":true") && appsBody.contains("\"beamSupported\":true"),
+            "/api/apps reports macOS serverSupported=true, beamSupported=true: " + appsBody);
+      } else {
+        check(appsBody.contains("\"serverSupported\":false") && appsBody.contains("\"beamSupported\":true"),
+            "/api/apps reports Linux serverSupported=false, beamSupported=true: " + appsBody);
+      }
 
       @SuppressWarnings("unchecked")
       List<Map<String, Object>> list = (List<Map<String, Object>>) Json.parse(appsBody);
@@ -305,12 +311,14 @@ public final class ServeIosCheck {
         eq(Files.readAllBytes(simIpa).length, dl.body().length, "downloaded IPA byte length matches");
       }
 
-      // Open WS to Linux serve for iOS app -> expect structured beamRequired
-      List<String> wsMsgs = readWsTextMessages(port1, "/ws?app=" + simId, 3);
-      check(wsMsgs.stream().anyMatch(m -> m.startsWith("d ") && m.contains("\"beamRequired\":true")),
-          "WS sends d beamRequired=true on Linux: " + wsMsgs);
-      check(wsMsgs.stream().anyMatch(m -> m.startsWith("e ") && m.contains("\"beam-required\"")),
-          "WS sends e beam-required on Linux: " + wsMsgs);
+      // On Linux (no local macOS runner), opening WS for an iOS app returns structured beamRequired.
+      if (!isMac) {
+        List<String> wsMsgs = readWsTextMessages(port1, "/ws?app=" + simId, 3);
+        check(wsMsgs.stream().anyMatch(m -> m.startsWith("d ") && m.contains("\"beamRequired\":true")),
+            "WS sends d beamRequired=true on Linux: " + wsMsgs);
+        check(wsMsgs.stream().anyMatch(m -> m.startsWith("e ") && m.contains("\"beam-required\"")),
+            "WS sends e beam-required on Linux: " + wsMsgs);
+      }
     } finally {
       p1.destroyForcibly();
       p1.waitFor(5, TimeUnit.SECONDS);

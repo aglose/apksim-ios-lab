@@ -47,9 +47,23 @@ static NSInteger gBleState = 5;  // CBManagerStatePoweredOn (5)
 static double gSimLat = 0.0;
 static double gSimLng = 0.0;
 static BOOL gHasSimLocation = NO;
+static NSString *gCameraMode = @"pattern";
+static NSString *gCameraImagePath = nil;
+static NSString *gPickedImagePath = nil;
+static id gPendingPicker = nil;
+static double gAccelX = 0.0, gAccelY = -1.0, gAccelZ = 0.0;
+static double gGyroX = 0.0, gGyroY = 0.0, gGyroZ = 0.0;
+static double gMagX = 0.0, gMagY = 0.0, gMagZ = 0.0;
+static long long gSimSteps = 1234;
+static double gHealthSteps = 8420.0;
+static double gHealthHeartRate = 72.0;
+static double gHealthActiveEnergy = 450.0;
+static double gHealthDistance = 6200.0;
+static int gHealthAuth = 1;  // 1=authorized, -1=denied
 static char gQuitReason[256] = "quit command";
 
-// ---- Runtime Service Hooks (CoreLocation, LocalAuthentication, CoreBluetooth, UserNotifications) ----
+// ---- Runtime Service Hooks (CoreLocation, LocalAuthentication, CoreBluetooth,
+//      UserNotifications/Push, Camera/PhotoPicker, CoreMotion, HealthKit) ----
 // Pure Objective-C runtime swizzling via NSClassFromString so libapksim_ios_shim.dylib requires
 // zero additional framework link dependencies and imposes zero overhead on apps that do not link them.
 static os_unfair_lock gSvcLock = OS_UNFAIR_LOCK_INIT;
@@ -57,9 +71,20 @@ static BOOL gLocHooksInstalled = NO;
 static BOOL gBioHooksInstalled = NO;
 static BOOL gBleHooksInstalled = NO;
 static BOOL gNotifHooksInstalled = NO;
+static BOOL gPushHooksInstalled = NO;
+static BOOL gCameraHooksInstalled = NO;
+static BOOL gMotionHooksInstalled = NO;
+static BOOL gHealthHooksInstalled = NO;
 static NSHashTable *gLocManagers = nil;
 static NSHashTable *gBleManagers = nil;
+static NSHashTable *gMotionManagers = nil;
+static NSHashTable *gPedometers = nil;
 static const void *kApksimBleQueueKey = &kApksimBleQueueKey;
+static const void *kApksimAccelQueueKey = &kApksimAccelQueueKey;
+static const void *kApksimAccelHandlerKey = &kApksimAccelHandlerKey;
+static const void *kApksimGyroQueueKey = &kApksimGyroQueueKey;
+static const void *kApksimGyroHandlerKey = &kApksimGyroHandlerKey;
+static const void *kApksimPedometerHandlerKey = &kApksimPedometerHandlerKey;
 
 @protocol ApksimCLLocationInit <NSObject>
 - (instancetype)initWithLatitude:(double)latitude longitude:(double)longitude;
@@ -441,6 +466,642 @@ static void apksim_un_requestAuth(id self, SEL _cmd, NSUInteger options, ApksimN
   if (gOrigNotifReqAuth) gOrigNotifReqAuth(self, _cmd, options, completionHandler);
 }
 
+// Push Notifications (UIApplication -registerForRemoteNotifications + push delivery)
+static void apksim_app_registerForRemoteNotifications(id self, SEL _cmd) {
+  (void)_cmd;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIApplication *app = (UIApplication *)self;
+    id del = app.delegate;
+    SEL selDidReg = NSSelectorFromString(@"application:didRegisterForRemoteNotificationsWithDeviceToken:");
+    if (del && [del respondsToSelector:selDidReg]) {
+      uint8_t raw[32];
+      for (size_t i = 0; i < sizeof(raw); i++) raw[i] = (uint8_t)(0xA0u + i);
+      NSData *tok = [NSData dataWithBytes:raw length:sizeof(raw)];
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selDidReg, app, tok);
+    }
+  });
+}
+
+static NSString *svc_deliver_push(NSString *payload) {
+  NSString *trimmed = [payload stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (trimmed.length == 0) {
+    return @"error: usage: push JSON | push key=value... | push TITLE [BODY...]";
+  }
+
+  NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
+  NSString *title = @"";
+  NSString *body = @"";
+
+  if ([trimmed hasPrefix:@"{"]) {
+    NSData *d = [trimmed dataUsingEncoding:NSUTF8StringEncoding];
+    id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    if (![obj isKindOfClass:[NSDictionary class]]) {
+      return @"error: invalid JSON push payload";
+    }
+    [userInfo addEntriesFromDictionary:(NSDictionary *)obj];
+    id aps = userInfo[@"aps"];
+    if ([aps isKindOfClass:[NSDictionary class]]) {
+      id alert = ((NSDictionary *)aps)[@"alert"];
+      if ([alert isKindOfClass:[NSDictionary class]]) {
+        if ([((NSDictionary *)alert)[@"title"] isKindOfClass:[NSString class]]) title = ((NSDictionary *)alert)[@"title"];
+        if ([((NSDictionary *)alert)[@"body"] isKindOfClass:[NSString class]]) body = ((NSDictionary *)alert)[@"body"];
+      } else if ([alert isKindOfClass:[NSString class]]) {
+        body = (NSString *)alert;
+      }
+    }
+  } else {
+    NSArray<NSString *> *parts = [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    BOOL anyKv = NO;
+    for (NSString *tok in parts) {
+      if (tok.length == 0) continue;
+      NSRange eq = [tok rangeOfString:@"="];
+      if (eq.location != NSNotFound && eq.location > 0) {
+        anyKv = YES;
+        NSString *k = [tok substringToIndex:eq.location];
+        NSString *v = [tok substringFromIndex:eq.location + 1];
+        if ([k isEqualToString:@"title"]) title = v;
+        else if ([k isEqualToString:@"body"]) body = v;
+        else userInfo[k] = v;
+      }
+    }
+    if (!anyKv) {
+      NSRange sp = [trimmed rangeOfString:@" "];
+      if (sp.location != NSNotFound) {
+        title = [trimmed substringToIndex:sp.location];
+        body = [[trimmed substringFromIndex:sp.location + 1]
+            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+      } else {
+        title = trimmed;
+      }
+    }
+    if (!userInfo[@"aps"]) {
+      NSMutableDictionary *alert = [NSMutableDictionary dictionary];
+      if (title.length > 0) alert[@"title"] = title;
+      if (body.length > 0) alert[@"body"] = body;
+      userInfo[@"aps"] = @{@"alert": alert};
+    }
+  }
+
+  __block int delivered = 0;
+  dispatch_sync(dispatch_get_main_queue(), ^{
+    UIApplication *app = [UIApplication sharedApplication];
+    id del = app.delegate;
+    SEL selFetch = NSSelectorFromString(@"application:didReceiveRemoteNotification:fetchCompletionHandler:");
+    SEL selLegacy = NSSelectorFromString(@"application:didReceiveRemoteNotification:");
+    if (del && [del respondsToSelector:selFetch]) {
+      void (^done)(NSUInteger) = ^(NSUInteger result) { (void)result; };
+      ((void (*)(id, SEL, id, id, id))objc_msgSend)(del, selFetch, app, userInfo, done);
+      delivered++;
+    } else if (del && [del respondsToSelector:selLegacy]) {
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selLegacy, app, userInfo);
+      delivered++;
+    }
+
+    Class unCenterCls = NSClassFromString(@"UNUserNotificationCenter");
+    Class unContentCls = NSClassFromString(@"UNMutableNotificationContent");
+    Class unReqCls = NSClassFromString(@"UNNotificationRequest");
+    Class unNotifCls = NSClassFromString(@"UNNotification");
+    if (unCenterCls && unContentCls && unReqCls && unNotifCls) {
+      SEL selCurrent = NSSelectorFromString(@"currentNotificationCenter");
+      SEL selDel = NSSelectorFromString(@"delegate");
+      if ([unCenterCls respondsToSelector:selCurrent]) {
+        id center = ((id (*)(id, SEL))objc_msgSend)(unCenterCls, selCurrent);
+        id unDel = (center && [center respondsToSelector:selDel])
+            ? ((id (*)(id, SEL))objc_msgSend)(center, selDel) : nil;
+        SEL selWillPresent = NSSelectorFromString(@"userNotificationCenter:willPresentNotification:withCompletionHandler:");
+        SEL selMakeReq = NSSelectorFromString(@"requestWithIdentifier:content:trigger:");
+        SEL selMakeNotif = NSSelectorFromString(@"notificationWithRequest:date:");
+        if (unDel && [unDel respondsToSelector:selWillPresent] &&
+            [unReqCls respondsToSelector:selMakeReq] &&
+            [unNotifCls respondsToSelector:selMakeNotif]) {
+          id content = [[unContentCls alloc] init];
+          if (title.length > 0) [content setValue:title forKey:@"title"];
+          if (body.length > 0) [content setValue:body forKey:@"body"];
+          [content setValue:userInfo forKey:@"userInfo"];
+          NSString *reqId = [NSUUID UUID].UUIDString;
+          id req = ((id (*)(id, SEL, id, id, id))objc_msgSend)(unReqCls, selMakeReq, reqId, content, nil);
+          id notif = req ? ((id (*)(id, SEL, id, id))objc_msgSend)(unNotifCls, selMakeNotif, req, [NSDate date]) : nil;
+          if (notif) {
+            void (^presentDone)(NSUInteger) = ^(NSUInteger opts) { (void)opts; };
+            ((void (*)(id, SEL, id, id, id))objc_msgSend)(unDel, selWillPresent, center, notif, presentDone);
+            delivered++;
+          }
+        }
+      }
+    }
+  });
+  return delivered > 0 ? @"ok" : @"ok (no push delegate registered)";
+}
+
+// Camera & Photo Picker (UIImagePickerController, UIViewController -presentViewController:, AVCaptureDevice)
+typedef void (*ApksimPresentVCIMP)(id, SEL, id, BOOL, dispatch_block_t);
+static ApksimPresentVCIMP gOrigPresentVC = NULL;
+
+static id svc_make_pattern_uiimage(int width, int height) {
+  Class uiImgCls = NSClassFromString(@"UIImage");
+  SEL selFromCG = NSSelectorFromString(@"imageWithCGImage:");
+  if (!uiImgCls || ![uiImgCls respondsToSelector:selFromCG]) return nil;
+  size_t bpr = (size_t)width * 4u;
+  uint8_t *buf = calloc((size_t)height, bpr);
+  if (!buf) return nil;
+  static const uint8_t bars[6][3] = {
+    {235, 64, 52}, {245, 197, 66}, {76, 187, 23},
+    {46, 168, 224}, {140, 82, 255}, {240, 240, 240},
+  };
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      int bi = (x * 6) / width;
+      if (bi > 5) bi = 5;
+      size_t off = (size_t)y * bpr + (size_t)x * 4u;
+      buf[off + 0] = bars[bi][2];  // B
+      buf[off + 1] = bars[bi][1];  // G
+      buf[off + 2] = bars[bi][0];  // R
+      buf[off + 3] = 255;          // A
+    }
+  }
+  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+  CGContextRef ctx = CGBitmapContextCreate(buf, (size_t)width, (size_t)height, 8, bpr, cs,
+                                           kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGImageRef cgImg = ctx ? CGBitmapContextCreateImage(ctx) : NULL;
+  id uiImg = cgImg ? ((id (*)(id, SEL, CGImageRef))objc_msgSend)(uiImgCls, selFromCG, cgImg) : nil;
+  if (cgImg) CGImageRelease(cgImg);
+  if (ctx) CGContextRelease(ctx);
+  if (cs) CGColorSpaceRelease(cs);
+  free(buf);
+  return uiImg;
+}
+
+static id svc_load_uiimage(NSString *path) {
+  if (path.length == 0) return nil;
+  Class uiImgCls = NSClassFromString(@"UIImage");
+  SEL selFromFile = NSSelectorFromString(@"imageWithContentsOfFile:");
+  if (!uiImgCls || ![uiImgCls respondsToSelector:selFromFile]) return nil;
+  return ((id (*)(id, SEL, id))objc_msgSend)(uiImgCls, selFromFile, path);
+}
+
+static void svc_resolve_picker_async(id picker, id image, BOOL cancelled) {
+  if (!picker) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![picker respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(picker, selDelegate);
+    if (!del) return;
+    if (cancelled || !image) {
+      SEL selCancel = NSSelectorFromString(@"imagePickerControllerDidCancel:");
+      if ([del respondsToSelector:selCancel]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(del, selCancel, picker);
+      }
+      return;
+    }
+    SEL selFinish = NSSelectorFromString(@"imagePickerController:didFinishPickingMediaWithInfo:");
+    if ([del respondsToSelector:selFinish]) {
+      NSDictionary *info = @{
+        @"UIImagePickerControllerOriginalImage": image,
+        @"UIImagePickerControllerMediaType": @"public.image",
+      };
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selFinish, picker, info);
+    }
+  });
+}
+
+static BOOL apksim_picker_isSourceAvailable(id self, SEL _cmd, NSInteger sourceType) {
+  (void)self;
+  (void)_cmd;
+  if (sourceType == 1) {  // UIImagePickerControllerSourceTypeCamera
+    os_unfair_lock_lock(&gCtrlLock);
+    BOOL enabled = ![gCameraMode isEqualToString:@"off"];
+    os_unfair_lock_unlock(&gCtrlLock);
+    return enabled;
+  }
+  return YES;
+}
+
+static void apksim_vc_presentVC(id self, SEL _cmd, id vcToPresent, BOOL animated, dispatch_block_t completion) {
+  Class pickerCls = NSClassFromString(@"UIImagePickerController");
+  if (pickerCls && [vcToPresent isKindOfClass:pickerCls]) {
+    NSInteger srcType = 0;
+    SEL selSrc = NSSelectorFromString(@"sourceType");
+    if ([vcToPresent respondsToSelector:selSrc]) {
+      srcType = ((NSInteger (*)(id, SEL))objc_msgSend)(vcToPresent, selSrc);
+    }
+
+    os_unfair_lock_lock(&gCtrlLock);
+    NSString *queuedPick = gPickedImagePath;
+    gPickedImagePath = nil;
+    NSString *camMode = gCameraMode;
+    NSString *camPath = gCameraImagePath;
+    if (!queuedPick && srcType != 1) {
+      gPendingPicker = vcToPresent;
+    }
+    os_unfair_lock_unlock(&gCtrlLock);
+
+    if (completion) completion();
+
+    if (queuedPick.length > 0) {
+      id img = svc_load_uiimage(queuedPick);
+      svc_resolve_picker_async(vcToPresent, img, img == nil);
+    } else if (srcType == 1) {
+      if ([camMode isEqualToString:@"off"]) {
+        svc_resolve_picker_async(vcToPresent, nil, YES);
+      } else {
+        id img = ([camMode isEqualToString:@"image"] && camPath.length > 0)
+            ? svc_load_uiimage(camPath)
+            : svc_make_pattern_uiimage(320, 240);
+        svc_resolve_picker_async(vcToPresent, img, img == nil);
+      }
+    }
+    return;
+  }
+  if (gOrigPresentVC) gOrigPresentVC(self, _cmd, vcToPresent, animated, completion);
+}
+
+static NSInteger apksim_av_authStatus(id self, SEL _cmd, id mediaType) {
+  (void)self;
+  (void)_cmd;
+  (void)mediaType;
+  os_unfair_lock_lock(&gCtrlLock);
+  int perm = gPermPolicy;
+  os_unfair_lock_unlock(&gCtrlLock);
+  return perm < 0 ? 2 : 3;  // AVAuthorizationStatusDenied(2) / Authorized(3)
+}
+
+typedef void (^ApksimAVAccessBlock)(BOOL granted);
+static void apksim_av_requestAccess(id self, SEL _cmd, id mediaType, ApksimAVAccessBlock handler) {
+  (void)self;
+  (void)_cmd;
+  (void)mediaType;
+  if (!handler) return;
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL granted = (gPermPolicy >= 0);
+  os_unfair_lock_unlock(&gCtrlLock);
+  ApksimAVAccessBlock copy = [handler copy];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    copy(granted);
+  });
+}
+
+// CoreMotion (CMMotionManager, CMPedometer) hooks
+typedef struct { float x; float y; float z; } ApksimFloat3;
+
+@protocol ApksimCMFloat3Init <NSObject>
+- (instancetype)initWithAcceleration:(ApksimFloat3)accel andTimestamp:(double)timestamp;
+- (instancetype)initWithRotationRate:(ApksimFloat3)rate andTimestamp:(double)timestamp;
+@end
+
+typedef void (^ApksimMotionBlock)(id _Nullable data, NSError * _Nullable error);
+
+static id svc_make_accel_data(double x, double y, double z) {
+  Class cls = NSClassFromString(@"CMAccelerometerData");
+  if (!cls || ![cls instancesRespondToSelector:@selector(initWithAcceleration:andTimestamp:)]) return nil;
+  ApksimFloat3 v = {(float)x, (float)y, (float)z};
+  return [(id<ApksimCMFloat3Init>)[cls alloc] initWithAcceleration:v
+                                                      andTimestamp:[NSProcessInfo processInfo].systemUptime];
+}
+
+static id svc_make_gyro_data(double x, double y, double z) {
+  Class cls = NSClassFromString(@"CMGyroData");
+  if (!cls || ![cls instancesRespondToSelector:@selector(initWithRotationRate:andTimestamp:)]) return nil;
+  // CMGyroData's internal initializer takes degrees/sec and converts to rad/sec in -rotationRate.
+  const double radToDeg = 180.0 / M_PI;
+  ApksimFloat3 v = {(float)(x * radToDeg), (float)(y * radToDeg), (float)(z * radToDeg)};
+  return [(id<ApksimCMFloat3Init>)[cls alloc] initWithRotationRate:v
+                                                      andTimestamp:[NSProcessInfo processInfo].systemUptime];
+}
+
+static void svc_set_mrc_ivar_if_nil(id obj, Class cls, const char *name, id val) {
+  if (!obj || !cls || !name || !val) return;
+  Ivar iv = class_getInstanceVariable(cls, name);
+  if (!iv) return;
+  uintptr_t *slot = (uintptr_t *)((uint8_t *)(__bridge void *)obj + ivar_getOffset(iv));
+  if (*slot == 0) {
+    *slot = (uintptr_t)CFBridgingRetain(val);
+  }
+}
+
+static id svc_make_pedometer_data(NSDate *start, NSDate *end, long long steps) {
+  Class cls = NSClassFromString(@"CMPedometerData");
+  if (!cls) return nil;
+  id obj = [[cls alloc] init];
+  if (!obj) return nil;
+  svc_set_mrc_ivar_if_nil(obj, cls, "fStartDate", start ?: [NSDate dateWithTimeIntervalSinceNow:-3600]);
+  svc_set_mrc_ivar_if_nil(obj, cls, "fEndDate", end ?: [NSDate date]);
+  svc_set_mrc_ivar_if_nil(obj, cls, "fNumberOfSteps", @(steps));
+  svc_set_mrc_ivar_if_nil(obj, cls, "fDistance", @((double)steps * 0.75));
+  return obj;
+}
+
+static void svc_dispatch_motion(NSOperationQueue *queue, ApksimMotionBlock handler, id data) {
+  if (!handler || !data) return;
+  if (queue) {
+    [queue addOperationWithBlock:^{
+      handler(data, nil);
+    }];
+  } else {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      handler(data, nil);
+    });
+  }
+}
+
+static void svc_broadcast_accel(double x, double y, double z) {
+  os_unfair_lock_lock(&gSvcLock);
+  NSArray *mgrs = gMotionManagers ? [gMotionManagers allObjects] : @[];
+  os_unfair_lock_unlock(&gSvcLock);
+  id data = svc_make_accel_data(x, y, z);
+  for (id mgr in mgrs) {
+    ApksimMotionBlock h = objc_getAssociatedObject(mgr, kApksimAccelHandlerKey);
+    NSOperationQueue *q = objc_getAssociatedObject(mgr, kApksimAccelQueueKey);
+    if (h) svc_dispatch_motion(q, h, data);
+  }
+}
+
+static void svc_broadcast_gyro(double x, double y, double z) {
+  os_unfair_lock_lock(&gSvcLock);
+  NSArray *mgrs = gMotionManagers ? [gMotionManagers allObjects] : @[];
+  os_unfair_lock_unlock(&gSvcLock);
+  id data = svc_make_gyro_data(x, y, z);
+  for (id mgr in mgrs) {
+    ApksimMotionBlock h = objc_getAssociatedObject(mgr, kApksimGyroHandlerKey);
+    NSOperationQueue *q = objc_getAssociatedObject(mgr, kApksimGyroQueueKey);
+    if (h) svc_dispatch_motion(q, h, data);
+  }
+}
+
+static void svc_broadcast_steps(long long steps) {
+  os_unfair_lock_lock(&gSvcLock);
+  NSArray *peds = gPedometers ? [gPedometers allObjects] : @[];
+  os_unfair_lock_unlock(&gSvcLock);
+  id data = svc_make_pedometer_data(nil, [NSDate date], steps);
+  for (id ped in peds) {
+    ApksimMotionBlock h = objc_getAssociatedObject(ped, kApksimPedometerHandlerKey);
+    if (h && data) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        h(data, nil);
+      });
+    }
+  }
+}
+
+static BOOL apksim_cm_yes(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  return YES;
+}
+
+static NSInteger apksim_cm_authAuthorized(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  return 3;  // CMAuthorizationStatusAuthorized
+}
+
+static id apksim_cm_accelData(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  os_unfair_lock_lock(&gCtrlLock);
+  double x = gAccelX, y = gAccelY, z = gAccelZ;
+  os_unfair_lock_unlock(&gCtrlLock);
+  return svc_make_accel_data(x, y, z);
+}
+
+static id apksim_cm_gyroData(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  os_unfair_lock_lock(&gCtrlLock);
+  double x = gGyroX, y = gGyroY, z = gGyroZ;
+  os_unfair_lock_unlock(&gCtrlLock);
+  return svc_make_gyro_data(x, y, z);
+}
+
+static void apksim_cm_startAccel(id self, SEL _cmd, NSOperationQueue *queue, ApksimMotionBlock handler) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimAccelQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimAccelHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  os_unfair_lock_lock(&gSvcLock);
+  if (!gMotionManagers) gMotionManagers = [NSHashTable weakObjectsHashTable];
+  [gMotionManagers addObject:self];
+  os_unfair_lock_unlock(&gSvcLock);
+  os_unfair_lock_lock(&gCtrlLock);
+  double x = gAccelX, y = gAccelY, z = gAccelZ;
+  os_unfair_lock_unlock(&gCtrlLock);
+  svc_dispatch_motion(queue, handler, svc_make_accel_data(x, y, z));
+}
+
+static void apksim_cm_stopAccel(id self, SEL _cmd) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimAccelHandlerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+}
+
+static void apksim_cm_startGyro(id self, SEL _cmd, NSOperationQueue *queue, ApksimMotionBlock handler) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimGyroQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimGyroHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  os_unfair_lock_lock(&gSvcLock);
+  if (!gMotionManagers) gMotionManagers = [NSHashTable weakObjectsHashTable];
+  [gMotionManagers addObject:self];
+  os_unfair_lock_unlock(&gSvcLock);
+  os_unfair_lock_lock(&gCtrlLock);
+  double x = gGyroX, y = gGyroY, z = gGyroZ;
+  os_unfair_lock_unlock(&gCtrlLock);
+  svc_dispatch_motion(queue, handler, svc_make_gyro_data(x, y, z));
+}
+
+static void apksim_cm_stopGyro(id self, SEL _cmd) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimGyroHandlerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+}
+
+static void apksim_ped_startUpdates(id self, SEL _cmd, NSDate *start, ApksimMotionBlock handler) {
+  (void)_cmd;
+  ApksimMotionBlock copy = [handler copy];
+  objc_setAssociatedObject(self, kApksimPedometerHandlerKey, copy, OBJC_ASSOCIATION_COPY_NONATOMIC);
+  os_unfair_lock_lock(&gSvcLock);
+  if (!gPedometers) gPedometers = [NSHashTable weakObjectsHashTable];
+  [gPedometers addObject:self];
+  os_unfair_lock_unlock(&gSvcLock);
+  os_unfair_lock_lock(&gCtrlLock);
+  long long steps = gSimSteps;
+  os_unfair_lock_unlock(&gCtrlLock);
+  id data = svc_make_pedometer_data(start, [NSDate date], steps);
+  if (copy && data) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      copy(data, nil);
+    });
+  }
+}
+
+static void apksim_ped_query(id self, SEL _cmd, NSDate *start, NSDate *end, ApksimMotionBlock handler) {
+  (void)self;
+  (void)_cmd;
+  if (!handler) return;
+  ApksimMotionBlock copy = [handler copy];
+  os_unfair_lock_lock(&gCtrlLock);
+  long long steps = gSimSteps;
+  os_unfair_lock_unlock(&gCtrlLock);
+  id data = svc_make_pedometer_data(start, end, steps);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    copy(data, nil);
+  });
+}
+
+static void apksim_ped_stop(id self, SEL _cmd) {
+  (void)_cmd;
+  objc_setAssociatedObject(self, kApksimPedometerHandlerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+}
+
+// HealthKit (HKHealthStore) hooks
+@protocol ApksimHKStatsInit <NSObject>
+- (instancetype)initWithDataType:(id)dataType startDate:(NSDate *)startDate endDate:(NSDate *)endDate;
+@end
+
+typedef void (^ApksimHKAuthBlock)(BOOL success, NSError * _Nullable error);
+typedef void (^ApksimHKStatsDoneBlock)(id query, id _Nullable result, NSError * _Nullable error);
+typedef void (^ApksimHKSamplesDoneBlock)(id query, NSArray * _Nullable results, NSError * _Nullable error);
+
+static id svc_hk_quantity_for_type(id objType) {
+  if (!objType) return nil;
+  Class unitCls = NSClassFromString(@"HKUnit");
+  Class qtyCls = NSClassFromString(@"HKQuantity");
+  if (!unitCls || !qtyCls) return nil;
+  SEL selIdent = NSSelectorFromString(@"identifier");
+  NSString *ident = [objType respondsToSelector:selIdent]
+      ? ((id (*)(id, SEL))objc_msgSend)(objType, selIdent) : nil;
+  if (!ident) return nil;
+
+  os_unfair_lock_lock(&gCtrlLock);
+  double steps = gHealthSteps;
+  double hr = gHealthHeartRate;
+  double energy = gHealthActiveEnergy;
+  double dist = gHealthDistance;
+  os_unfair_lock_unlock(&gCtrlLock);
+
+  SEL selUnitStr = NSSelectorFromString(@"unitFromString:");
+  SEL selQty = NSSelectorFromString(@"quantityWithUnit:doubleValue:");
+  if (![unitCls respondsToSelector:selUnitStr] || ![qtyCls respondsToSelector:selQty]) return nil;
+
+  NSString *unitStr = nil;
+  double val = 0.0;
+  if ([ident isEqualToString:@"HKQuantityTypeIdentifierStepCount"]) {
+    unitStr = @"count";
+    val = steps;
+  } else if ([ident isEqualToString:@"HKQuantityTypeIdentifierHeartRate"]) {
+    unitStr = @"count/min";
+    val = hr;
+  } else if ([ident isEqualToString:@"HKQuantityTypeIdentifierActiveEnergyBurned"]) {
+    unitStr = @"kcal";
+    val = energy;
+  } else if ([ident isEqualToString:@"HKQuantityTypeIdentifierDistanceWalkingRunning"]) {
+    unitStr = @"m";
+    val = dist;
+  } else {
+    return nil;
+  }
+
+  id unit = ((id (*)(id, SEL, id))objc_msgSend)(unitCls, selUnitStr, unitStr);
+  if (!unit) return nil;
+  return ((id (*)(id, SEL, id, double))objc_msgSend)(qtyCls, selQty, unit, val);
+}
+
+static BOOL apksim_hk_isAvailable(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  return YES;
+}
+
+static NSInteger apksim_hk_authStatus(id self, SEL _cmd, id objType) {
+  (void)self;
+  (void)_cmd;
+  (void)objType;
+  os_unfair_lock_lock(&gCtrlLock);
+  int auth = gHealthAuth;
+  os_unfair_lock_unlock(&gCtrlLock);
+  return auth < 0 ? 1 : 2;  // HKAuthorizationStatusSharingDenied(1) / SharingAuthorized(2)
+}
+
+static void apksim_hk_requestAuth(id self, SEL _cmd, id typesToShare, id typesToRead, ApksimHKAuthBlock completion) {
+  (void)self;
+  (void)_cmd;
+  (void)typesToShare;
+  (void)typesToRead;
+  if (!completion) return;
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL ok = (gHealthAuth >= 0);
+  os_unfair_lock_unlock(&gCtrlLock);
+  ApksimHKAuthBlock copy = [completion copy];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    copy(ok, nil);
+  });
+}
+
+static void apksim_hk_executeQuery(id self, SEL _cmd, id query) {
+  (void)self;
+  (void)_cmd;
+  if (!query) return;
+
+  SEL selObjType = NSSelectorFromString(@"objectType");
+  SEL selSampleType = NSSelectorFromString(@"sampleType");
+  id qType = [query respondsToSelector:selObjType]
+      ? ((id (*)(id, SEL))objc_msgSend)(query, selObjType) : nil;
+  if (!qType && [query respondsToSelector:selSampleType]) {
+    qType = ((id (*)(id, SEL))objc_msgSend)(query, selSampleType);
+  }
+  NSDate *now = [NSDate date];
+  NSDate *start = [NSDate dateWithTimeIntervalSinceNow:-3600];
+  id qty = svc_hk_quantity_for_type(qType);
+
+  Class statsQueryCls = NSClassFromString(@"HKStatisticsQuery");
+  if (statsQueryCls && [query isKindOfClass:statsQueryCls]) {
+    SEL selComp = NSSelectorFromString(@"completionHandler");
+    ApksimHKStatsDoneBlock comp = [query respondsToSelector:selComp]
+        ? ((ApksimHKStatsDoneBlock (*)(id, SEL))objc_msgSend)(query, selComp) : nil;
+    Class statsCls = NSClassFromString(@"HKStatistics");
+    id stats = nil;
+    if (statsCls && qType && [statsCls instancesRespondToSelector:@selector(initWithDataType:startDate:endDate:)]) {
+      stats = [(id<ApksimHKStatsInit>)[statsCls alloc] initWithDataType:qType startDate:start endDate:now];
+      if (stats && qty) {
+        for (NSString *setter in @[
+          @"setSumQuantity:",
+          @"setAverageQuantity:",
+          @"setMinimumQuantity:",
+          @"setMaximumQuantity:",
+          @"setMostRecentQuantity:",
+        ]) {
+          SEL selSet = NSSelectorFromString(setter);
+          if ([stats respondsToSelector:selSet]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(stats, selSet, qty);
+          }
+        }
+      }
+    }
+    if (comp) {
+      ApksimHKStatsDoneBlock copy = [comp copy];
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        copy(query, stats, nil);
+      });
+    }
+    return;
+  }
+
+  Class sampleQueryCls = NSClassFromString(@"HKSampleQuery");
+  if (sampleQueryCls && [query isKindOfClass:sampleQueryCls]) {
+    SEL selRes = NSSelectorFromString(@"resultHandler");
+    ApksimHKSamplesDoneBlock resHandler = [query respondsToSelector:selRes]
+        ? ((ApksimHKSamplesDoneBlock (*)(id, SEL))objc_msgSend)(query, selRes) : nil;
+    Class qtySampleCls = NSClassFromString(@"HKQuantitySample");
+    SEL selMakeSample = NSSelectorFromString(@"quantitySampleWithType:quantity:startDate:endDate:");
+    id sample = (qtySampleCls && qType && qty && [qtySampleCls respondsToSelector:selMakeSample])
+        ? ((id (*)(id, SEL, id, id, id, id))objc_msgSend)(qtySampleCls, selMakeSample, qType, qty, start, now)
+        : nil;
+    NSArray *arr = sample ? @[sample] : @[];
+    if (resHandler) {
+      ApksimHKSamplesDoneBlock copy = [resHandler copy];
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        copy(query, arr, nil);
+      });
+    }
+    return;
+  }
+}
+
 void apksim_shim_controls_install_service_hooks(void) {
   os_unfair_lock_lock(&gSvcLock);
 
@@ -535,6 +1196,122 @@ void apksim_shim_controls_install_service_hooks(void) {
       Method m = class_getInstanceMethod(unCls, NSSelectorFromString(@"requestAuthorizationWithOptions:completionHandler:"));
       if (m) {
         gOrigNotifReqAuth = (ApksimNotifReqIMP)method_setImplementation(m, (IMP)apksim_un_requestAuth);
+      }
+    }
+  }
+
+  if (!gPushHooksInstalled) {
+    Class appCls = NSClassFromString(@"UIApplication");
+    if (appCls) {
+      gPushHooksInstalled = YES;
+      Method m = class_getInstanceMethod(appCls, NSSelectorFromString(@"registerForRemoteNotifications"));
+      if (m) {
+        (void)method_setImplementation(m, (IMP)apksim_app_registerForRemoteNotifications);
+      }
+    }
+  }
+
+  if (!gCameraHooksInstalled) {
+    Class vcCls = NSClassFromString(@"UIViewController");
+    if (vcCls) {
+      gCameraHooksInstalled = YES;
+      Method m = class_getInstanceMethod(vcCls, NSSelectorFromString(@"presentViewController:animated:completion:"));
+      if (m) {
+        gOrigPresentVC = (ApksimPresentVCIMP)method_setImplementation(m, (IMP)apksim_vc_presentVC);
+      }
+      Class pickerCls = NSClassFromString(@"UIImagePickerController");
+      if (pickerCls) {
+        if ((m = class_getClassMethod(pickerCls, NSSelectorFromString(@"isSourceTypeAvailable:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_picker_isSourceAvailable);
+        }
+      }
+    }
+    Class avCls = NSClassFromString(@"AVCaptureDevice");
+    if (avCls) {
+      Method m;
+      if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"authorizationStatusForMediaType:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_av_authStatus);
+      }
+      if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"requestAccessForMediaType:completionHandler:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_av_requestAccess);
+      }
+    }
+  }
+
+  if (!gMotionHooksInstalled) {
+    Class cmCls = NSClassFromString(@"CMMotionManager");
+    Class pedCls = NSClassFromString(@"CMPedometer");
+    if (cmCls || pedCls) {
+      gMotionHooksInstalled = YES;
+      Method m;
+      if (cmCls) {
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"isAccelerometerAvailable")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_yes);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"isGyroAvailable")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_yes);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"isMagnetometerAvailable")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_yes);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"isDeviceMotionAvailable")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_yes);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"accelerometerData")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_accelData);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"gyroData")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_gyroData);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"startAccelerometerUpdatesToQueue:withHandler:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_startAccel);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"stopAccelerometerUpdates")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_stopAccel);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"startGyroUpdatesToQueue:withHandler:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_startGyro);
+        }
+        if ((m = class_getInstanceMethod(cmCls, NSSelectorFromString(@"stopGyroUpdates")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_stopGyro);
+        }
+      }
+      if (pedCls) {
+        if ((m = class_getClassMethod(pedCls, NSSelectorFromString(@"isStepCountingAvailable")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_yes);
+        }
+        if ((m = class_getClassMethod(pedCls, NSSelectorFromString(@"authorizationStatus")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cm_authAuthorized);
+        }
+        if ((m = class_getInstanceMethod(pedCls, NSSelectorFromString(@"startPedometerUpdatesFromDate:withHandler:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_ped_startUpdates);
+        }
+        if ((m = class_getInstanceMethod(pedCls, NSSelectorFromString(@"queryPedometerDataFromDate:toDate:withHandler:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_ped_query);
+        }
+        if ((m = class_getInstanceMethod(pedCls, NSSelectorFromString(@"stopPedometerUpdates")))) {
+          (void)method_setImplementation(m, (IMP)apksim_ped_stop);
+        }
+      }
+    }
+  }
+
+  if (!gHealthHooksInstalled) {
+    Class hkCls = NSClassFromString(@"HKHealthStore");
+    if (hkCls) {
+      gHealthHooksInstalled = YES;
+      Method m;
+      if ((m = class_getClassMethod(hkCls, NSSelectorFromString(@"isHealthDataAvailable")))) {
+        (void)method_setImplementation(m, (IMP)apksim_hk_isAvailable);
+      }
+      if ((m = class_getInstanceMethod(hkCls, NSSelectorFromString(@"authorizationStatusForType:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_hk_authStatus);
+      }
+      if ((m = class_getInstanceMethod(hkCls, NSSelectorFromString(@"requestAuthorizationToShareTypes:readTypes:completion:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_hk_requestAuth);
+      }
+      if ((m = class_getInstanceMethod(hkCls, NSSelectorFromString(@"executeQuery:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_hk_executeQuery);
       }
     }
   }
@@ -2100,6 +2877,206 @@ int apksim_shim_controls_handle(void *ctx,
       os_unfair_lock_unlock(&gCtrlLock);
       svc_ble_broadcast_state();
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "push") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      NSString *payload = payload_after_verb(raw_line, "push");
+      write_reply(svc_deliver_push(payload), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "pick") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      if (argc < 2) {
+        write_reply(@"error: usage: pick FILE | pick cancel", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "cancel") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gPickedImagePath = nil;
+        id pending = gPendingPicker;
+        gPendingPicker = nil;
+        os_unfair_lock_unlock(&gCtrlLock);
+        if (pending) svc_resolve_picker_async(pending, nil, YES);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *path = payload_after_verb(raw_line, "pick");
+      if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        write_reply([NSString stringWithFormat:@"error: file not found: %@", path],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      id pending = gPendingPicker;
+      gPendingPicker = nil;
+      if (!pending) gPickedImagePath = [path copy];
+      os_unfair_lock_unlock(&gCtrlLock);
+      if (pending) {
+        id img = svc_load_uiimage(path);
+        svc_resolve_picker_async(pending, img, img == nil);
+      }
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "camera") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      if (argc < 2 || strcmp(argv[1], "status") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        NSString *mode = gCameraMode ?: @"pattern";
+        NSString *imgPath = gCameraImagePath;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(imgPath.length > 0 ? [NSString stringWithFormat:@"%@ %@", mode, imgPath] : mode,
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "pattern") == 0 || strcmp(argv[1], "off") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gCameraMode = [NSString stringWithUTF8String:argv[1]];
+        gCameraImagePath = nil;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "image") == 0 && argc >= 3) {
+        NSString *afterCam = payload_after_verb(raw_line, "camera");
+        NSString *imgPath = [afterCam hasPrefix:@"image "] ? [afterCam substringFromIndex:6] : @"";
+        if (![[NSFileManager defaultManager] fileExistsAtPath:imgPath]) {
+          write_reply([NSString stringWithFormat:@"error: file not found: %@", imgPath],
+                      reply_buf, reply_cap, heap_reply);
+          return 0;
+        }
+        os_unfair_lock_lock(&gCtrlLock);
+        gCameraMode = @"image";
+        gCameraImagePath = [imgPath copy];
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      write_reply(@"error: usage: camera pattern|image PATH|off|status", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "sensor") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      if (argc < 2 || strcmp(argv[1], "status") == 0 || strcmp(argv[1], "list") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        NSString *s = [NSString stringWithFormat:@"accel=%.3f,%.3f,%.3f gyro=%.3f,%.3f,%.3f steps=%lld",
+                       gAccelX, gAccelY, gAccelZ, gGyroX, gGyroY, gGyroZ, gSimSteps];
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(s, reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "accel") == 0 && argc >= 5) {
+        double x = atof(argv[2]), y = atof(argv[3]), z = atof(argv[4]);
+        os_unfair_lock_lock(&gCtrlLock);
+        gAccelX = x; gAccelY = y; gAccelZ = z;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_broadcast_accel(x, y, z);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "gyro") == 0 && argc >= 5) {
+        double x = atof(argv[2]), y = atof(argv[3]), z = atof(argv[4]);
+        os_unfair_lock_lock(&gCtrlLock);
+        gGyroX = x; gGyroY = y; gGyroZ = z;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_broadcast_gyro(x, y, z);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "mag") == 0 && argc >= 5) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gMagX = atof(argv[2]); gMagY = atof(argv[3]); gMagZ = atof(argv[4]);
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "steps") == 0 && argc >= 3) {
+        long long steps = atoll(argv[2]);
+        os_unfair_lock_lock(&gCtrlLock);
+        gSimSteps = steps;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_broadcast_steps(steps);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "shake") == 0) {
+        svc_broadcast_accel(2.5, -2.5, 1.5);
+        run_ctrl_main_sync(^{
+          UIWindow *win = apksim_shim_key_window();
+          id target = win.rootViewController ?: (id)win;
+          SEL selMotion = NSSelectorFromString(@"motionEnded:withEvent:");
+          if (target && [target respondsToSelector:selMotion]) {
+            ((void (*)(id, SEL, NSInteger, id))objc_msgSend)(target, selMotion, 1, nil);  // UIEventSubtypeMotionShake
+          }
+        });
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      write_reply(@"error: usage: sensor status|accel X Y Z|gyro X Y Z|mag X Y Z|steps N|shake",
+                  reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "health") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      if (argc < 2 || strcmp(argv[1], "status") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        NSString *s = [NSString stringWithFormat:@"auth=%s steps=%.0f heartRate=%.0f energy=%.0f distance=%.0f",
+                       gHealthAuth < 0 ? "denied" : "granted",
+                       gHealthSteps, gHealthHeartRate, gHealthActiveEnergy, gHealthDistance];
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(s, reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "steps") == 0 && argc >= 3) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHealthSteps = atof(argv[2]);
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if ((strcmp(argv[1], "heart-rate") == 0 || strcmp(argv[1], "heartrate") == 0) && argc >= 3) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHealthHeartRate = atof(argv[2]);
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "energy") == 0 && argc >= 3) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHealthActiveEnergy = atof(argv[2]);
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "distance") == 0 && argc >= 3) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHealthDistance = atof(argv[2]);
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "grant") == 0 || strcmp(argv[1], "allow") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHealthAuth = 1;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "deny") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gHealthAuth = -1;
+        os_unfair_lock_unlock(&gCtrlLock);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      write_reply(@"error: usage: health status|steps N|heart-rate BPM|energy KCAL|distance M|grant|deny",
+                  reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
