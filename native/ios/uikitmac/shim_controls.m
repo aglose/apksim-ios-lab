@@ -39,10 +39,508 @@ static NSString *gWindowMode = nil;
 static BOOL gHeadless = NO;
 static BOOL gAppliedInitialWindow = NO;
 static BOOL gBiometricsEnrolled = YES;
+static BOOL gBiometricsAutoMatch = NO;
+static int gBiometricsQueuedAction = 0;  // 0=none, 1=match, 2=nomatch, 3=cancel
+static NSMutableArray *gBiometricsPendingReplies = nil;
+static int gPermPolicy = 0;  // 0=default, 1=grant/allow, -1=deny
+static NSInteger gBleState = 5;  // CBManagerStatePoweredOn (5)
 static double gSimLat = 0.0;
 static double gSimLng = 0.0;
 static BOOL gHasSimLocation = NO;
 static char gQuitReason[256] = "quit command";
+
+// ---- Runtime Service Hooks (CoreLocation, LocalAuthentication, CoreBluetooth, UserNotifications) ----
+// Pure Objective-C runtime swizzling via NSClassFromString so libapksim_ios_shim.dylib requires
+// zero additional framework link dependencies and imposes zero overhead on apps that do not link them.
+static os_unfair_lock gSvcLock = OS_UNFAIR_LOCK_INIT;
+static BOOL gLocHooksInstalled = NO;
+static BOOL gBioHooksInstalled = NO;
+static BOOL gBleHooksInstalled = NO;
+static BOOL gNotifHooksInstalled = NO;
+static NSHashTable *gLocManagers = nil;
+static NSHashTable *gBleManagers = nil;
+static const void *kApksimBleQueueKey = &kApksimBleQueueKey;
+
+@protocol ApksimCLLocationInit <NSObject>
+- (instancetype)initWithLatitude:(double)latitude longitude:(double)longitude;
+@end
+
+static id svc_make_cl_location(double lat, double lng) {
+  Class clLocCls = NSClassFromString(@"CLLocation");
+  if (!clLocCls) return nil;
+  if (![clLocCls instancesRespondToSelector:@selector(initWithLatitude:longitude:)]) return nil;
+  return [(id<ApksimCLLocationInit>)[clLocCls alloc] initWithLatitude:lat longitude:lng];
+}
+
+static void svc_track_loc_manager(id mgr) {
+  if (!mgr) return;
+  os_unfair_lock_lock(&gSvcLock);
+  if (!gLocManagers) gLocManagers = [NSHashTable weakObjectsHashTable];
+  [gLocManagers addObject:mgr];
+  os_unfair_lock_unlock(&gSvcLock);
+}
+
+static void svc_notify_loc_auth_async(id mgr, int status) {
+  if (!mgr) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![mgr respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(mgr, selDelegate);
+    if (!del) return;
+    SEL selModern = NSSelectorFromString(@"locationManagerDidChangeAuthorization:");
+    SEL selLegacy = NSSelectorFromString(@"locationManager:didChangeAuthorizationStatus:");
+    if ([del respondsToSelector:selModern]) {
+      ((void (*)(id, SEL, id))objc_msgSend)(del, selModern, mgr);
+    } else if ([del respondsToSelector:selLegacy]) {
+      ((void (*)(id, SEL, id, int))objc_msgSend)(del, selLegacy, mgr, status);
+    }
+  });
+}
+
+static void svc_notify_loc_update_async(id mgr, double lat, double lng) {
+  if (!mgr) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    id loc = svc_make_cl_location(lat, lng);
+    if (!loc) return;
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![mgr respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(mgr, selDelegate);
+    if (!del) return;
+    SEL selUpdate = NSSelectorFromString(@"locationManager:didUpdateLocations:");
+    if ([del respondsToSelector:selUpdate]) {
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selUpdate, mgr, @[loc]);
+    }
+  });
+}
+
+static void svc_broadcast_location(double lat, double lng) {
+  os_unfair_lock_lock(&gSvcLock);
+  NSArray *managers = gLocManagers ? [gLocManagers allObjects] : @[];
+  os_unfair_lock_unlock(&gSvcLock);
+  for (id mgr in managers) {
+    svc_notify_loc_update_async(mgr, lat, lng);
+  }
+}
+
+typedef void (*ApksimVoidIdIMP)(id, SEL, id);
+typedef void (*ApksimVoidIMP)(id, SEL);
+typedef int (*ApksimIntIMP)(id, SEL);
+typedef BOOL (*ApksimBoolIMP)(id, SEL);
+typedef id (*ApksimIdIMP)(id, SEL);
+
+static ApksimVoidIdIMP gOrigLocSetDelegate = NULL;
+static ApksimIntIMP gOrigLocClassAuthStatus = NULL;
+static ApksimIntIMP gOrigLocInstAuthStatus = NULL;
+static ApksimBoolIMP gOrigLocServicesEnabled = NULL;
+static ApksimIdIMP gOrigLocGetLocation = NULL;
+static ApksimVoidIMP gOrigLocStartUpdating = NULL;
+static ApksimVoidIMP gOrigLocRequestLocation = NULL;
+static ApksimVoidIMP gOrigLocReqWhenInUse = NULL;
+static ApksimVoidIMP gOrigLocReqAlways = NULL;
+
+static void apksim_cl_setDelegate(id self, SEL _cmd, id delegate) {
+  svc_track_loc_manager(self);
+  if (gOrigLocSetDelegate) gOrigLocSetDelegate(self, _cmd, delegate);
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL active = gHasSimLocation || (gPermPolicy > 0);
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (active && delegate) {
+    svc_notify_loc_auth_async(self, 4);
+  }
+}
+
+static int apksim_cl_classAuthStatus(id self, SEL _cmd) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL sim = gHasSimLocation;
+  int perm = gPermPolicy;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) return 2;  // kCLAuthorizationStatusDenied
+  if (sim || perm > 0) return 4;  // kCLAuthorizationStatusAuthorizedWhenInUse
+  return gOrigLocClassAuthStatus ? gOrigLocClassAuthStatus(self, _cmd) : 0;
+}
+
+static int apksim_cl_instAuthStatus(id self, SEL _cmd) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL sim = gHasSimLocation;
+  int perm = gPermPolicy;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) return 2;
+  if (sim || perm > 0) return 4;
+  return gOrigLocInstAuthStatus ? gOrigLocInstAuthStatus(self, _cmd) : 0;
+}
+
+static BOOL apksim_cl_servicesEnabled(id self, SEL _cmd) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL active = gHasSimLocation || (gPermPolicy > 0);
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (active) return YES;
+  return gOrigLocServicesEnabled ? gOrigLocServicesEnabled(self, _cmd) : NO;
+}
+
+static id apksim_cl_location(id self, SEL _cmd) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL has = gHasSimLocation;
+  double lat = gSimLat, lng = gSimLng;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (has) {
+    return svc_make_cl_location(lat, lng);
+  }
+  return gOrigLocGetLocation ? gOrigLocGetLocation(self, _cmd) : nil;
+}
+
+static void apksim_cl_startUpdating(id self, SEL _cmd) {
+  svc_track_loc_manager(self);
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL has = gHasSimLocation;
+  double lat = gSimLat, lng = gSimLng;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (has) {
+    svc_notify_loc_update_async(self, lat, lng);
+    return;
+  }
+  if (gOrigLocStartUpdating) gOrigLocStartUpdating(self, _cmd);
+}
+
+static void apksim_cl_requestLocation(id self, SEL _cmd) {
+  svc_track_loc_manager(self);
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL has = gHasSimLocation;
+  double lat = gSimLat, lng = gSimLng;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (has) {
+    svc_notify_loc_update_async(self, lat, lng);
+    return;
+  }
+  if (gOrigLocRequestLocation) gOrigLocRequestLocation(self, _cmd);
+}
+
+static void apksim_cl_reqWhenInUse(id self, SEL _cmd) {
+  svc_track_loc_manager(self);
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL has = gHasSimLocation;
+  int perm = gPermPolicy;
+  double lat = gSimLat, lng = gSimLng;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) {
+    svc_notify_loc_auth_async(self, 2);
+    return;
+  }
+  if (has || perm > 0) {
+    svc_notify_loc_auth_async(self, 4);
+    if (has) svc_notify_loc_update_async(self, lat, lng);
+    return;
+  }
+  if (gOrigLocReqWhenInUse) gOrigLocReqWhenInUse(self, _cmd);
+}
+
+static void apksim_cl_reqAlways(id self, SEL _cmd) {
+  svc_track_loc_manager(self);
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL has = gHasSimLocation;
+  int perm = gPermPolicy;
+  double lat = gSimLat, lng = gSimLng;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) {
+    svc_notify_loc_auth_async(self, 2);
+    return;
+  }
+  if (has || perm > 0) {
+    svc_notify_loc_auth_async(self, 3);  // kCLAuthorizationStatusAuthorizedAlways
+    if (has) svc_notify_loc_update_async(self, lat, lng);
+    return;
+  }
+  if (gOrigLocReqAlways) gOrigLocReqAlways(self, _cmd);
+}
+
+// LocalAuthentication (LAContext) hooks
+typedef void (^ApksimBioReplyBlock)(BOOL success, NSError * _Nullable error);
+
+static NSError *svc_bio_error(NSInteger code, NSString *desc) {
+  return [NSError errorWithDomain:@"com.apple.LocalAuthentication"
+                             code:code
+                         userInfo:@{NSLocalizedDescriptionKey: desc ?: @"Biometry error"}];
+}
+
+static void svc_resolve_bio_reply(ApksimBioReplyBlock reply, int action) {
+  if (!reply) return;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    if (action == 1) {
+      reply(YES, nil);
+    } else if (action == 2) {
+      reply(NO, svc_bio_error(-1, @"Authentication failed"));
+    } else if (action == 3) {
+      reply(NO, svc_bio_error(-2, @"User canceled authentication"));
+    } else {
+      reply(NO, svc_bio_error(-7, @"Biometry is not enrolled"));
+    }
+  });
+}
+
+static void svc_flush_pending_bio(int action) {
+  os_unfair_lock_lock(&gCtrlLock);
+  NSArray *pending = gBiometricsPendingReplies.count > 0 ? [gBiometricsPendingReplies copy] : nil;
+  [gBiometricsPendingReplies removeAllObjects];
+  if (!pending) {
+    gBiometricsQueuedAction = action;
+  }
+  os_unfair_lock_unlock(&gCtrlLock);
+  for (ApksimBioReplyBlock blk in pending) {
+    svc_resolve_bio_reply(blk, action);
+  }
+}
+
+static BOOL apksim_la_canEvaluate(id self, SEL _cmd, NSInteger policy, NSError * __autoreleasing *error) {
+  (void)self;
+  (void)_cmd;
+  (void)policy;
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL enrolled = gBiometricsEnrolled;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (enrolled) {
+    if (error) *error = nil;
+    return YES;
+  }
+  if (error) *error = svc_bio_error(-7, @"Biometry is not enrolled");
+  return NO;
+}
+
+static NSInteger apksim_la_biometryType(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL enrolled = gBiometricsEnrolled;
+  os_unfair_lock_unlock(&gCtrlLock);
+  return enrolled ? 2 : 0;  // LABiometryTypeFaceID (2) / None (0)
+}
+
+static void apksim_la_evaluate(id self, SEL _cmd, NSInteger policy, NSString *reason, ApksimBioReplyBlock reply) {
+  (void)self;
+  (void)_cmd;
+  (void)policy;
+  (void)reason;
+  if (!reply) return;
+  ApksimBioReplyBlock copy = [reply copy];
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL enrolled = gBiometricsEnrolled;
+  BOOL autoMatch = gBiometricsAutoMatch;
+  int queued = gBiometricsQueuedAction;
+  gBiometricsQueuedAction = 0;
+  if (enrolled && queued == 0 && !autoMatch) {
+    if (!gBiometricsPendingReplies) gBiometricsPendingReplies = [NSMutableArray array];
+    [gBiometricsPendingReplies addObject:copy];
+    os_unfair_lock_unlock(&gCtrlLock);
+    return;
+  }
+  os_unfair_lock_unlock(&gCtrlLock);
+
+  if (!enrolled) {
+    svc_resolve_bio_reply(copy, 0);
+  } else if (queued != 0) {
+    svc_resolve_bio_reply(copy, queued);
+  } else {
+    svc_resolve_bio_reply(copy, 1);
+  }
+}
+
+// CoreBluetooth (CBCentralManager / CBManager) hooks
+typedef void *(*ApksimCBInitIMP)(void *, SEL, id, id, id);
+static ApksimCBInitIMP gOrigCBInit = NULL;
+
+static void svc_ble_notify_manager_async(id mgr) {
+  if (!mgr) return;
+  id qObj = objc_getAssociatedObject(mgr, kApksimBleQueueKey);
+  dispatch_queue_t q = qObj ? (dispatch_queue_t)qObj : dispatch_get_main_queue();
+  dispatch_async(q, ^{
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![mgr respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(mgr, selDelegate);
+    if (!del) return;
+    SEL selUpdate = NSSelectorFromString(@"centralManagerDidUpdateState:");
+    if ([del respondsToSelector:selUpdate]) {
+      ((void (*)(id, SEL, id))objc_msgSend)(del, selUpdate, mgr);
+    }
+  });
+}
+
+static void svc_ble_broadcast_state(void) {
+  os_unfair_lock_lock(&gSvcLock);
+  NSArray *managers = gBleManagers ? [gBleManagers allObjects] : @[];
+  os_unfair_lock_unlock(&gSvcLock);
+  for (id mgr in managers) {
+    svc_ble_notify_manager_async(mgr);
+  }
+}
+
+static void *apksim_cb_init(void *rawSelf, SEL _cmd, id delegate, id queue, id options) {
+  void *rawRet = gOrigCBInit ? gOrigCBInit(rawSelf, _cmd, delegate, queue, options) : rawSelf;
+  if (rawRet) {
+    id mgr = (__bridge id)rawRet;
+    if (queue) {
+      objc_setAssociatedObject(mgr, kApksimBleQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    os_unfair_lock_lock(&gSvcLock);
+    if (!gBleManagers) gBleManagers = [NSHashTable weakObjectsHashTable];
+    [gBleManagers addObject:mgr];
+    os_unfair_lock_unlock(&gSvcLock);
+    svc_ble_notify_manager_async(mgr);
+  }
+  return rawRet;
+}
+
+static NSInteger apksim_cb_state(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  os_unfair_lock_lock(&gCtrlLock);
+  NSInteger st = gBleState;
+  os_unfair_lock_unlock(&gCtrlLock);
+  return st;
+}
+
+static NSInteger apksim_cb_authorization(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+  os_unfair_lock_lock(&gCtrlLock);
+  NSInteger st = gBleState;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (st == 3) return 2;  // CBManagerAuthorizationDenied
+  if (st == 2) return 1;  // CBManagerAuthorizationRestricted
+  return 3;               // CBManagerAuthorizationAllowedAlways
+}
+
+static void apksim_cb_scan(id self, SEL _cmd, id services, id options) {
+  (void)self;
+  (void)_cmd;
+  (void)services;
+  (void)options;
+}
+
+static void apksim_cb_stopScan(id self, SEL _cmd) {
+  (void)self;
+  (void)_cmd;
+}
+
+// UserNotifications (UNUserNotificationCenter) hooks
+typedef void (^ApksimNotifAuthBlock)(BOOL granted, NSError * _Nullable error);
+typedef void (*ApksimNotifReqIMP)(id, SEL, NSUInteger, ApksimNotifAuthBlock);
+static ApksimNotifReqIMP gOrigNotifReqAuth = NULL;
+
+static void apksim_un_requestAuth(id self, SEL _cmd, NSUInteger options, ApksimNotifAuthBlock completionHandler) {
+  os_unfair_lock_lock(&gCtrlLock);
+  int perm = gPermPolicy;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (perm != 0) {
+    if (completionHandler) {
+      ApksimNotifAuthBlock copy = [completionHandler copy];
+      BOOL granted = (perm > 0);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        copy(granted, nil);
+      });
+    }
+    return;
+  }
+  if (gOrigNotifReqAuth) gOrigNotifReqAuth(self, _cmd, options, completionHandler);
+}
+
+void apksim_shim_controls_install_service_hooks(void) {
+  os_unfair_lock_lock(&gSvcLock);
+
+  if (!gLocHooksInstalled) {
+    Class clCls = NSClassFromString(@"CLLocationManager");
+    if (clCls) {
+      gLocHooksInstalled = YES;
+      Method m;
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"setDelegate:")))) {
+        gOrigLocSetDelegate = (ApksimVoidIdIMP)method_setImplementation(m, (IMP)apksim_cl_setDelegate);
+      }
+      if ((m = class_getClassMethod(clCls, NSSelectorFromString(@"authorizationStatus")))) {
+        gOrigLocClassAuthStatus = (ApksimIntIMP)method_setImplementation(m, (IMP)apksim_cl_classAuthStatus);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"authorizationStatus")))) {
+        gOrigLocInstAuthStatus = (ApksimIntIMP)method_setImplementation(m, (IMP)apksim_cl_instAuthStatus);
+      }
+      if ((m = class_getClassMethod(clCls, NSSelectorFromString(@"locationServicesEnabled")))) {
+        gOrigLocServicesEnabled = (ApksimBoolIMP)method_setImplementation(m, (IMP)apksim_cl_servicesEnabled);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"location")))) {
+        gOrigLocGetLocation = (ApksimIdIMP)method_setImplementation(m, (IMP)apksim_cl_location);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"startUpdatingLocation")))) {
+        gOrigLocStartUpdating = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_startUpdating);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"requestLocation")))) {
+        gOrigLocRequestLocation = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_requestLocation);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"requestWhenInUseAuthorization")))) {
+        gOrigLocReqWhenInUse = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_reqWhenInUse);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"requestAlwaysAuthorization")))) {
+        gOrigLocReqAlways = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_reqAlways);
+      }
+    }
+  }
+
+  if (!gBioHooksInstalled) {
+    Class laCls = NSClassFromString(@"LAContext");
+    if (laCls) {
+      gBioHooksInstalled = YES;
+      Method m;
+      if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"canEvaluatePolicy:error:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_la_canEvaluate);
+      }
+      if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"biometryType")))) {
+        (void)method_setImplementation(m, (IMP)apksim_la_biometryType);
+      }
+      if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"evaluatePolicy:localizedReason:reply:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_la_evaluate);
+      }
+    }
+  }
+
+  if (!gBleHooksInstalled) {
+    Class cbCls = NSClassFromString(@"CBCentralManager");
+    if (cbCls) {
+      gBleHooksInstalled = YES;
+      Method m;
+      if ((m = class_getInstanceMethod(cbCls, NSSelectorFromString(@"initWithDelegate:queue:options:")))) {
+        gOrigCBInit = (ApksimCBInitIMP)method_setImplementation(m, (IMP)apksim_cb_init);
+      }
+      if ((m = class_getInstanceMethod(cbCls, NSSelectorFromString(@"state")))) {
+        (void)method_setImplementation(m, (IMP)apksim_cb_state);
+      }
+      Class cbBase = NSClassFromString(@"CBManager");
+      if (cbBase) {
+        if ((m = class_getInstanceMethod(cbBase, NSSelectorFromString(@"state")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cb_state);
+        }
+        if ((m = class_getClassMethod(cbBase, NSSelectorFromString(@"authorization")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cb_authorization);
+        }
+        if ((m = class_getInstanceMethod(cbBase, NSSelectorFromString(@"authorization")))) {
+          (void)method_setImplementation(m, (IMP)apksim_cb_authorization);
+        }
+      }
+      if ((m = class_getInstanceMethod(cbCls, NSSelectorFromString(@"scanForPeripheralsWithServices:options:")))) {
+        (void)method_setImplementation(m, (IMP)apksim_cb_scan);
+      }
+      if ((m = class_getInstanceMethod(cbCls, NSSelectorFromString(@"stopScan")))) {
+        (void)method_setImplementation(m, (IMP)apksim_cb_stopScan);
+      }
+    }
+  }
+
+  if (!gNotifHooksInstalled) {
+    Class unCls = NSClassFromString(@"UNUserNotificationCenter");
+    if (unCls) {
+      gNotifHooksInstalled = YES;
+      Method m = class_getInstanceMethod(unCls, NSSelectorFromString(@"requestAuthorizationWithOptions:completionHandler:"));
+      if (m) {
+        gOrigNotifReqAuth = (ApksimNotifReqIMP)method_setImplementation(m, (IMP)apksim_un_requestAuth);
+      }
+    }
+  }
+
+  os_unfair_lock_unlock(&gSvcLock);
+}
 
 // Logcat stderr tee state.
 static _Atomic int gLogcatEnabled = 1;
@@ -475,6 +973,43 @@ void apksim_shim_controls_init(ApksimShimConfig *cfg) {
   gInitialAppearance = [cfg.appearance copy];
   gWindowMode = [cfg.windowMode copy];
   gHeadless = cfg.headless;
+
+  if (cfg.location.length > 0) {
+    NSArray<NSString *> *parts = [cfg.location componentsSeparatedByString:@","];
+    if (parts.count < 2) {
+      parts = [cfg.location componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    }
+    if (parts.count >= 2) {
+      gSimLat = [parts[0] doubleValue];
+      gSimLng = [parts[1] doubleValue];
+      gHasSimLocation = YES;
+    }
+  }
+
+  if (cfg.permissions.length > 0) {
+    NSString *p = cfg.permissions.lowercaseString;
+    if ([p isEqualToString:@"grant"] || [p isEqualToString:@"allow"] || [p isEqualToString:@"all"]) {
+      gPermPolicy = 1;
+    } else if ([p isEqualToString:@"deny"] || [p isEqualToString:@"revoke"]) {
+      gPermPolicy = -1;
+    } else {
+      gPermPolicy = 0;
+    }
+  }
+
+  if (cfg.biometrics.length > 0) {
+    NSString *b = cfg.biometrics.lowercaseString;
+    if ([b isEqualToString:@"unenrolled"] || [b isEqualToString:@"unenroll"] || [b isEqualToString:@"none"]) {
+      gBiometricsEnrolled = NO;
+      gBiometricsAutoMatch = NO;
+    } else if ([b isEqualToString:@"auto"] || [b isEqualToString:@"match"]) {
+      gBiometricsEnrolled = YES;
+      gBiometricsAutoMatch = YES;
+    } else if ([b isEqualToString:@"enrolled"] || [b isEqualToString:@"enroll"]) {
+      gBiometricsEnrolled = YES;
+      gBiometricsAutoMatch = NO;
+    }
+  }
   os_unfair_lock_unlock(&gCtrlLock);
 }
 
@@ -1428,6 +1963,7 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "location") == 0) {
+      apksim_shim_controls_install_service_hooks();
       if (argc >= 2 && strcmp(argv[1], "none") == 0) {
         os_unfair_lock_lock(&gCtrlLock);
         gHasSimLocation = NO;
@@ -1436,11 +1972,27 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       if (argc >= 3) {
+        double lat = atof(argv[1]);
+        double lng = atof(argv[2]);
         os_unfair_lock_lock(&gCtrlLock);
-        gSimLat = atof(argv[1]);
-        gSimLng = atof(argv[2]);
+        gSimLat = lat;
+        gSimLng = lng;
         gHasSimLocation = YES;
         os_unfair_lock_unlock(&gCtrlLock);
+        svc_broadcast_location(lat, lng);
+        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (argc == 2 && strchr(argv[1], ',') != NULL) {
+        const char *comma = strchr(argv[1], ',');
+        double lat = atof(argv[1]);
+        double lng = atof(comma + 1);
+        os_unfair_lock_lock(&gCtrlLock);
+        gSimLat = lat;
+        gSimLng = lng;
+        gHasSimLocation = YES;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_broadcast_location(lat, lng);
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
       }
@@ -1454,22 +2006,99 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "permission") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      if (argc >= 2) {
+        os_unfair_lock_lock(&gCtrlLock);
+        if (strcmp(argv[1], "grant") == 0 || strcmp(argv[1], "allow") == 0) {
+          gPermPolicy = 1;
+        } else if (strcmp(argv[1], "deny") == 0 || strcmp(argv[1], "revoke") == 0) {
+          gPermPolicy = -1;
+        } else if (strcmp(argv[1], "reset") == 0) {
+          gPermPolicy = 0;
+        }
+        os_unfair_lock_unlock(&gCtrlLock);
+      }
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
     if (strcmp(verb, "biometrics") == 0) {
+      apksim_shim_controls_install_service_hooks();
       if (argc < 2) {
         os_unfair_lock_lock(&gCtrlLock);
         BOOL enrolled = gBiometricsEnrolled;
+        BOOL autoMatch = gBiometricsAutoMatch;
         os_unfair_lock_unlock(&gCtrlLock);
-        write_reply(enrolled ? @"enrolled" : @"unenrolled", reply_buf, reply_cap, heap_reply);
+        write_reply(!enrolled ? @"unenrolled" : (autoMatch ? @"auto" : @"enrolled"),
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      if (strcmp(argv[1], "enroll") == 0 || strcmp(argv[1], "enrolled") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gBiometricsEnrolled = YES;
+        gBiometricsAutoMatch = NO;
+        os_unfair_lock_unlock(&gCtrlLock);
+      } else if (strcmp(argv[1], "auto") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gBiometricsEnrolled = YES;
+        gBiometricsAutoMatch = YES;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_flush_pending_bio(1);
+      } else if (strcmp(argv[1], "unenroll") == 0 || strcmp(argv[1], "unenrolled") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gBiometricsEnrolled = NO;
+        gBiometricsAutoMatch = NO;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_flush_pending_bio(0);
+      } else if (strcmp(argv[1], "match") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        gBiometricsEnrolled = YES;
+        os_unfair_lock_unlock(&gCtrlLock);
+        svc_flush_pending_bio(1);
+      } else if (strcmp(argv[1], "nomatch") == 0) {
+        svc_flush_pending_bio(2);
+      } else if (strcmp(argv[1], "cancel") == 0) {
+        svc_flush_pending_bio(3);
+      } else {
+        write_reply(@"error: biometrics enroll|unenroll|auto|match|nomatch|cancel",
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
+    if (strcmp(verb, "bluetooth") == 0 || strcmp(verb, "ble") == 0) {
+      apksim_shim_controls_install_service_hooks();
+      if (argc < 2 || strcmp(argv[1], "status") == 0) {
+        os_unfair_lock_lock(&gCtrlLock);
+        NSInteger st = gBleState;
+        os_unfair_lock_unlock(&gCtrlLock);
+        NSString *name = @"unknown";
+        if (st == 5) name = @"on";
+        else if (st == 4) name = @"off";
+        else if (st == 3) name = @"unauthorized";
+        else if (st == 2) name = @"unsupported";
+        else if (st == 1) name = @"resetting";
+        write_reply(name, reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSInteger next = -1;
+      if (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "poweredOn") == 0) next = 5;
+      else if (strcmp(argv[1], "off") == 0 || strcmp(argv[1], "poweredOff") == 0) next = 4;
+      else if (strcmp(argv[1], "unauthorized") == 0) next = 3;
+      else if (strcmp(argv[1], "unsupported") == 0) next = 2;
+      else if (strcmp(argv[1], "resetting") == 0) next = 1;
+      else if (strcmp(argv[1], "unknown") == 0) next = 0;
+      if (next < 0) {
+        write_reply(@"error: bluetooth on|off|unauthorized|unsupported|resetting|unknown|status",
+                    reply_buf, reply_cap, heap_reply);
         return 0;
       }
       os_unfair_lock_lock(&gCtrlLock);
-      if (strcmp(argv[1], "enroll") == 0) gBiometricsEnrolled = YES;
-      else if (strcmp(argv[1], "unenroll") == 0) gBiometricsEnrolled = NO;
+      gBleState = next;
       os_unfair_lock_unlock(&gCtrlLock);
+      svc_ble_broadcast_state();
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
     }

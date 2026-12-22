@@ -192,6 +192,9 @@ int main(int argc, char **argv) {
     NSString *appearance = nil;
     NSString *locale = nil;
     NSString *timezone = nil;
+    NSString *location = nil;
+    NSString *permissions = nil;
+    NSString *biometrics = nil;
     NSString *windowMode = nil;
     NSString *shotPath = nil;
     NSString *maxFps = nil;
@@ -245,11 +248,11 @@ int main(int argc, char **argv) {
       } else if (strcmp(a, "--timezone") == 0 && i + 1 < argc) {
         timezone = [NSString stringWithUTF8String:argv[++i]];
       } else if (strcmp(a, "--location") == 0 && i + 1 < argc) {
-        i++;  // Accepted for CLI parity.
+        location = [NSString stringWithUTF8String:argv[++i]];
       } else if (strcmp(a, "--permissions") == 0 && i + 1 < argc) {
-        i++;
+        permissions = [NSString stringWithUTF8String:argv[++i]];
       } else if (strcmp(a, "--biometrics") == 0 && i + 1 < argc) {
-        i++;
+        biometrics = [NSString stringWithUTF8String:argv[++i]];
       } else if (strcmp(a, "--max-fps") == 0 && i + 1 < argc) {
         maxFps = [NSString stringWithUTF8String:argv[++i]];
       } else if (strcmp(a, "--no-network") == 0) {
@@ -330,6 +333,9 @@ int main(int argc, char **argv) {
     if (appearance.length > 0) envOverrides[@"APKSIM_IOS_APPEARANCE"] = appearance;
     if (locale.length > 0) envOverrides[@"APKSIM_IOS_LOCALE"] = locale;
     if (timezone.length > 0) envOverrides[@"APKSIM_IOS_TIMEZONE"] = timezone;
+    if (location.length > 0) envOverrides[@"APKSIM_IOS_LOCATION"] = location;
+    if (permissions.length > 0) envOverrides[@"APKSIM_IOS_PERMISSIONS"] = permissions;
+    if (biometrics.length > 0) envOverrides[@"APKSIM_IOS_BIOMETRICS"] = biometrics;
     if (windowMode.length > 0) envOverrides[@"APKSIM_IOS_WINDOW"] = windowMode;
     if (shotPath.length > 0) envOverrides[@"APKSIM_IOS_SHOT"] = shotPath;
     if (maxFps.length > 0) envOverrides[@"APKSIM_IOS_MAX_FPS"] = maxFps;

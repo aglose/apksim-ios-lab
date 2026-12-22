@@ -256,24 +256,13 @@ int main(int argc, char **argv) {
       (void)sim_diet_apply(pool, &dr);
     }
 
-    // 4. Install and launch the app on the pooled simulator.
+    // 4. Install the app on the pooled simulator, apply initial permissions/location/biometrics/
+    //    appearance/locale/timezone BEFORE launching so the app observes them on its very first frame.
     if (!sim_pool_install_app(pool, app_info.app_bundle_path, app_info.bundle_id, opt.fresh, err, sizeof(err))) {
       fprintf(stderr, "[apksim] error: %s\n", err);
       sim_pool_release(pool, false);
       apksim_remove_tree(work_dir);
       return 1;
-    }
-    if (!sim_pool_launch_app(pool, app_info.bundle_id, NULL, err, sizeof(err))) {
-      fprintf(stderr, "[apksim] error: %s\n", err);
-      sim_pool_release(pool, false);
-      apksim_remove_tree(work_dir);
-      return 1;
-    }
-
-    char container_dir[PATH_MAX] = {0};
-    if (sim_pool_app_container(pool, app_info.bundle_id, container_dir, sizeof(container_dir))) {
-      fprintf(stderr, "[apksim] data slot %s pid %ld\n", container_dir, (long)getpid());
-      fflush(stderr);
     }
 
     // 5. Initialize capture, input, accessibility, and control dispatcher.
@@ -295,6 +284,24 @@ int main(int argc, char **argv) {
     ApksimSimControls *ctrl = sim_controls_create(&ctrl_cfg);
     sim_controls_apply_initial(ctrl, opt.appearance, opt.locale, opt.timezone_name,
                                opt.location, opt.permissions, opt.biometrics);
+
+    // 6. Launch the app now that initial permissions, location, and biometrics are configured.
+    if (!sim_pool_launch_app(pool, app_info.bundle_id, NULL, err, sizeof(err))) {
+      fprintf(stderr, "[apksim] error: %s\n", err);
+      sim_controls_destroy(ctrl);
+      sim_a11y_destroy(a11y);
+      sim_input_destroy(input);
+      sim_capture_destroy(cap);
+      sim_pool_release(pool, false);
+      apksim_remove_tree(work_dir);
+      return 1;
+    }
+
+    char container_dir[PATH_MAX] = {0};
+    if (sim_pool_app_container(pool, app_info.bundle_id, container_dir, sizeof(container_dir))) {
+      fprintf(stderr, "[apksim] data slot %s pid %ld\n", container_dir, (long)getpid());
+      fflush(stderr);
+    }
 
     // 6. Start loopback --control + binary FrameStream TCP server.
     ApksimControlConfig srv_cfg;

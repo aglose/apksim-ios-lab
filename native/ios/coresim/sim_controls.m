@@ -865,12 +865,12 @@ static int handle_command_locked(ApksimSimControls *c,
     } else if (strcmp(argv[1], "reset") == 0) {
       action = "reset";
       service = (argc > 2) ? map_privacy_service(argv[2]) : "all";
-    } else if (strcmp(argv[1], "grant") == 0 && argc > 2) {
+    } else if (strcmp(argv[1], "grant") == 0) {
       action = "grant";
-      service = map_privacy_service(argv[2]);
-    } else if (strcmp(argv[1], "revoke") == 0 && argc > 2) {
+      service = (argc > 2) ? map_privacy_service(argv[2]) : "all";
+    } else if (strcmp(argv[1], "revoke") == 0) {
       action = "revoke";
-      service = map_privacy_service(argv[2]);
+      service = (argc > 2) ? map_privacy_service(argv[2]) : "all";
     } else {
       snprintf(reply_buf, reply_cap, "error: permission allow|deny|grant NAME|revoke NAME|reset");
       return 0;
@@ -879,6 +879,18 @@ static int handle_command_locked(ApksimSimControls *c,
     char *out = NULL;
     int rc = sim_pool_simctl(c->pool, args, 15000, &out);
     free(out);
+    // In Apple's simctl, `privacy grant all` omits `location` / `location-always`, so grant
+    // both explicitly when granting/revoking `all`.
+    if (strcmp(service, "all") == 0 && (strcmp(action, "grant") == 0 || strcmp(action, "revoke") == 0)) {
+      const char *loc_args[] = {"privacy", udid, action, "location", c->app_info.bundle_id, NULL};
+      char *loc_out = NULL;
+      (void)sim_pool_simctl(c->pool, loc_args, 15000, &loc_out);
+      free(loc_out);
+      const char *loca_args[] = {"privacy", udid, action, "location-always", c->app_info.bundle_id, NULL};
+      char *loca_out = NULL;
+      (void)sim_pool_simctl(c->pool, loca_args, 15000, &loca_out);
+      free(loca_out);
+    }
     snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl privacy failed");
     return 0;
   }
@@ -889,8 +901,9 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *op = argv[1];
-    if (strcmp(op, "enroll") == 0 || strcmp(op, "unenroll") == 0) {
-      const char *val = (strcmp(op, "enroll") == 0) ? "1" : "0";
+    if (strcmp(op, "enroll") == 0 || strcmp(op, "enrolled") == 0 ||
+        strcmp(op, "auto") == 0 || strcmp(op, "unenroll") == 0) {
+      const char *val = (strcmp(op, "unenroll") == 0) ? "0" : "1";
       const char *s1[] = {"spawn", udid, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", val, NULL};
       char *out = NULL;
       (void)sim_pool_simctl(c->pool, s1, 10000, &out);

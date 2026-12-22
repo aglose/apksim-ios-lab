@@ -1042,6 +1042,15 @@ __attribute__((objc_root_class))
 - (void)removeAllObjects;
 @end
 
+@interface NSHashTable<ObjectType> : NSObject <NSFastEnumeration>
+@property (readonly) NSUInteger count;
+@property (readonly, copy) NSArray<ObjectType> *allObjects;
++ (NSHashTable<ObjectType> *)weakObjectsHashTable;
+- (void)addObject:(nullable ObjectType)object;
+- (void)removeObject:(nullable ObjectType)object;
+- (void)removeAllObjects;
+@end
+
 @interface NSDictionary<__covariant KeyType, __covariant ObjectType> : NSObject <NSCopying, NSMutableCopying, NSFastEnumeration>
 @property (readonly) NSUInteger count;
 @property (readonly, copy) NSArray<KeyType> *allKeys;

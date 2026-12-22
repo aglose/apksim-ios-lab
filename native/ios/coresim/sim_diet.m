@@ -1,9 +1,9 @@
 // CoreSimulator diet mode (--ios-profile diet):
 // Inspects loaded launchd_sim jobs via `simctl spawn <udid> launchctl list` and
 // boots out heavy non-essential background daemons in parallel (non-fatal per daemon).
-// Essential UI/app/network/accessibility services (SpringBoard, backboardd, runningboardd,
-// lsd, containermanagerd, securityd, nsurlsessiond, mDNSResponder, accessibility) are
-// deliberately preserved.
+// Essential UI/app/network/accessibility/maps services (SpringBoard, backboardd,
+// runningboardd, lsd, containermanagerd, securityd, nsurlsessiond, mDNSResponder,
+// geod, accessibility) are deliberately preserved.
 #import "sim_diet.h"
 
 #import <Foundation/Foundation.h>
@@ -71,12 +71,12 @@ static const char *const kDietDaemons[] = {
     "com.apple.contactsd",
     "com.apple.AddressBook.ContactsAccountsService",
 
-    // Widgets, Health, Wallet, Home, Maps, News, Weather, Tips
+    // Widgets, Health, Wallet, Home, News, Weather, Tips
+    // (com.apple.geod is intentionally preserved so MKMapView tiles and CLGeocoder work in diet mode)
     "com.apple.chronod",
     "com.apple.healthd",
     "com.apple.passd",
     "com.apple.homed",
-    "com.apple.geod",
     "com.apple.weatherd",
     "com.apple.newsd",
     "com.apple.tipsd",

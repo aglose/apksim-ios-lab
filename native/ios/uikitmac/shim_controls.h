@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *timezone;
 @property (nonatomic, copy, nullable) NSString *windowMode;
 @property (nonatomic, copy, nullable) NSString *initialShotPath;
+@property (nonatomic, copy, nullable) NSString *location;
+@property (nonatomic, copy, nullable) NSString *permissions;
+@property (nonatomic, copy, nullable) NSString *biometrics;
 @property (nonatomic, assign) BOOL headless;
 @property (nonatomic, assign) BOOL exitAfterFirstFrame;
 @property (nonatomic, assign) int maxFps;
@@ -24,6 +27,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Initializes control state from parsed APKSIM_IOS_* environment configuration.
 void apksim_shim_controls_init(ApksimShimConfig * _Nullable cfg);
+
+/// Installs (or retries installing) runtime hooks for CoreLocation, LocalAuthentication,
+/// CoreBluetooth, and UserNotifications if those frameworks are loaded in the process.
+void apksim_shim_controls_install_service_hooks(void);
 
 /// Applies initial appearance, device window geometry, and headless/window policy
 /// once UIKit has created its window scene. Safe to call on main thread.

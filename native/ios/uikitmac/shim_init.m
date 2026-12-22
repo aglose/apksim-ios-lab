@@ -292,6 +292,9 @@ static void apksim_ios_shim_init(void) {
     cfg.timezone = env_string("APKSIM_IOS_TIMEZONE");
     cfg.windowMode = env_string("APKSIM_IOS_WINDOW");
     cfg.initialShotPath = env_string("APKSIM_IOS_SHOT");
+    cfg.location = env_string("APKSIM_IOS_LOCATION");
+    cfg.permissions = env_string("APKSIM_IOS_PERMISSIONS");
+    cfg.biometrics = env_string("APKSIM_IOS_BIOMETRICS");
     cfg.headless = env_bool("APKSIM_IOS_HEADLESS");
     cfg.exitAfterFirstFrame = env_bool("APKSIM_IOS_EXIT_AFTER_FIRST_FRAME");
     cfg.maxFps = env_int("APKSIM_IOS_MAX_FPS", 60);
@@ -322,6 +325,7 @@ static void apksim_ios_shim_init(void) {
     }
 
     apksim_shim_controls_init(cfg);
+    apksim_shim_controls_install_service_hooks();
 
     // 3. Observe app/scene lifecycle to apply initial appearance/size/window policy
     //    and bind the control server AFTER RunningBoard's launch-time socket reset
@@ -332,6 +336,7 @@ static void apksim_ios_shim_init(void) {
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification * _Nonnull note) {
                   (void)note;
+                  apksim_shim_controls_install_service_hooks();
                   apksim_shim_controls_apply_initial_window_state();
                 }];
     [nc addObserverForName:UIApplicationDidFinishLaunchingNotification
@@ -340,6 +345,7 @@ static void apksim_ios_shim_init(void) {
                 usingBlock:^(NSNotification * _Nonnull note) {
                   (void)note;
                   dispatch_async(dispatch_get_main_queue(), ^{
+                    apksim_shim_controls_install_service_hooks();
                     apksim_shim_controls_apply_initial_window_state();
                     schedule_shim_server_after_geometry_settle();
                   });
