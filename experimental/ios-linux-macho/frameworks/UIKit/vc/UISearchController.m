@@ -1,0 +1,116 @@
+#import "../controls/SearchBar_Private.h"
+#import "VC_Private.h"
+
+@interface UISearchController () <ApxSearchBarOwner>
+@end
+// The search bar works where it is (a navigation bar, a table's header); results lie over the controller that searches.
+@implementation UISearchController {
+  UISearchBar *_bar;
+  UIViewController *_results;
+  UIView *_shade;
+  __weak UIViewController *_host;
+  BOOL _hidBar;
+}
+- (instancetype)initWithSearchResultsController:(UIViewController *)results {
+  if ((self = [super initWithNibName:nil bundle:nil])) {
+    _results = results;
+    _obscuresBackgroundDuringPresentation = results != nil;
+    _hidesNavigationBarDuringPresentation = YES;
+    _automaticallyShowsCancelButton = _automaticallyShowsScopeBar = _automaticallyShowsSearchResultsController = YES;
+    _bar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 56)];
+    _bar._apxOwner = self;
+  }
+  return self;
+}
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  return [self initWithSearchResultsController:nil];
+}
+- (UISearchBar *)searchBar { return _bar; }
+- (UIViewController *)searchResultsController { return _results; }
+- (BOOL)dimsBackgroundDuringPresentation { return _obscuresBackgroundDuringPresentation; }
+- (void)setDimsBackgroundDuringPresentation:(BOOL)dims { _obscuresBackgroundDuringPresentation = dims; }
+- (void)setActive:(BOOL)active {
+  if (active == _active) return;
+  if (active) [self _apxActivate];
+  else [self _apxDeactivate];
+}
+- (UIViewController *)_apxFindHost {
+  for (UIResponder *r = _bar; r; r = r.nextResponder)
+    if ([r isKindOfClass:[UIViewController class]]) {
+      if ([r isKindOfClass:[UINavigationController class]]) return ((UINavigationController *)r).topViewController;
+      return (UIViewController *)r;
+    }
+  return nil;
+}
+- (void)_apxActivate {
+  _active = YES;
+  _host = [self _apxFindHost];
+  id<UISearchControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(willPresentSearchController:)]) [d willPresentSearchController:self];
+  if (_automaticallyShowsCancelButton) [_bar setShowsCancelButton:YES animated:YES];
+  if (_automaticallyShowsScopeBar && _bar.scopeButtonTitles.count) _bar.showsScopeBar = YES;
+  [self _apxUpdate];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (self->_active && [d respondsToSelector:@selector(didPresentSearchController:)])
+      [d didPresentSearchController:self];
+  });
+}
+- (void)_apxDeactivate {
+  _active = NO;
+  id<UISearchControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(willDismissSearchController:)]) [d willDismissSearchController:self];
+  if (_automaticallyShowsCancelButton) [_bar setShowsCancelButton:NO animated:YES];
+  if (_automaticallyShowsScopeBar) _bar.showsScopeBar = NO;
+  if (_bar.text.length) _bar.text = @"";
+  [_bar resignFirstResponder];
+  [self _apxUpdate];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!self->_active && [d respondsToSelector:@selector(didDismissSearchController:)])
+      [d didDismissSearchController:self];
+  });
+}
+- (void)setShowsSearchResultsController:(BOOL)shows {
+  _showsSearchResultsController = shows;
+  _automaticallyShowsSearchResultsController = NO;
+  [self _apxShowResults];
+}
+- (void)_apxShowResults {
+  UIViewController *host = _host;
+  BOOL wanted = _active && _results &&
+                (_automaticallyShowsSearchResultsController ? _bar.text.length > 0 : _showsSearchResultsController);
+  UIView *over = host.viewIfLoaded;
+  if (wanted && over && _results->_parent != host) {
+    [host addChildViewController:_results];
+    _results.view.frame = over.bounds;
+    _results.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [over addSubview:_results.view];
+    [_results didMoveToParentViewController:host];
+  } else if (!wanted && _results->_parent) {
+    [_results willMoveToParentViewController:nil];
+    [_results.viewIfLoaded removeFromSuperview];
+    [_results removeFromParentViewController];
+  }
+  BOOL shade = _active && _obscuresBackgroundDuringPresentation && !wanted && over;
+  if (shade && !_shade.superview) {
+    _shade = [[UIView alloc] initWithFrame:over.bounds];
+    _shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.1];
+    _shade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_shade addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                         action:@selector(_apxTappedShade)]];
+    [over addSubview:_shade];
+  } else if (!shade) {
+    [_shade removeFromSuperview];
+    _shade = nil;
+  }
+}
+- (void)_apxTappedShade { self.active = NO; }
+- (void)_apxUpdate {
+  [_searchResultsUpdater updateSearchResultsForSearchController:self];
+  [self _apxShowResults];
+}
+- (void)_apxSearchBarBegan:(UISearchBar *)bar { self.active = YES; }
+- (void)_apxSearchBarChanged:(UISearchBar *)bar {
+  if (_active) [self _apxUpdate];
+}
+- (void)_apxSearchBarCancelled:(UISearchBar *)bar { self.active = NO; }
+@end

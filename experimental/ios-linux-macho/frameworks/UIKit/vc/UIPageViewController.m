@@ -1,0 +1,288 @@
+#import "VC_Private.h"
+
+UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey =
+                                         @"UIPageViewControllerOptionSpineLocationKey",
+                                     UIPageViewControllerOptionInterPageSpacingKey =
+                                         @"UIPageViewControllerOptionInterPageSpacingKey";
+
+// Three places in a paging scroll view, the current page in the middle; after a move the pages are put back around it.
+@interface ApxPageScroller : NSObject <UIScrollViewDelegate>
+@property(nonatomic, weak) UIPageViewController *owner;
+@end
+
+@interface UIPageViewController ()
+- (void)_apxScrolledTo:(double)pages;
+- (void)_apxSettled;
+@end
+@implementation ApxPageScroller
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+  UIPageViewController *p = _owner;
+  double at = p.navigationOrientation == UIPageViewControllerNavigationOrientationVertical
+                  ? s.contentOffset.y / MAX(1, s.bounds.size.height)
+                  : s.contentOffset.x / MAX(1, s.bounds.size.width);
+  if (s.dragging || s.decelerating) [p _apxScrolledTo:at - 1];
+}
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)more {
+  if (!more) [_owner _apxSettled];
+}
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s { [_owner _apxSettled]; }
+@end
+
+@implementation UIPageViewController {
+  ApxPageScroller *_scroller;
+  UIScrollView *_scroll;
+  UIPageControl *_dots;
+  UIViewController *_now, *_before, *_after, *_coming;
+  BOOL _askedAround, _moving;
+  double _gap;
+}
+- (instancetype)initWithTransitionStyle:(UIPageViewControllerTransitionStyle)style
+                  navigationOrientation:(UIPageViewControllerNavigationOrientation)orientation
+                                options:(NSDictionary *)options {
+  if ((self = [super initWithNibName:nil bundle:nil])) {
+    _transitionStyle = style;
+    _navigationOrientation = orientation;
+    _gap = [options[UIPageViewControllerOptionInterPageSpacingKey] doubleValue];
+    [self _apxStart];
+  }
+  return self;
+}
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  return [self initWithTransitionStyle:UIPageViewControllerTransitionStylePageCurl
+                 navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal options:nil];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super initWithCoder:c])) {
+    _transitionStyle = [c decodeIntegerForKey:@"UIPageViewControllerTransitionStyle"];
+    _navigationOrientation = [c decodeIntegerForKey:@"UIPageViewControllerNavigationOrientation"];
+    [self _apxStart];
+  }
+  return self;
+}
+- (void)_apxStart {
+  if (_transitionStyle == UIPageViewControllerTransitionStylePageCurl) {
+    apx_gap("UIPageViewController: pages slide where they would curl");
+    _spineLocation = UIPageViewControllerSpineLocationMin;
+  }
+  _scroller = [[ApxPageScroller alloc] init];
+  _scroller.owner = self;
+}
+- (void)loadView {
+  ApxContainerView *v = [[ApxContainerView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  _scroll = [[UIScrollView alloc] initWithFrame:v.bounds];
+  _scroll.pagingEnabled = YES;
+  _scroll.showsHorizontalScrollIndicator = _scroll.showsVerticalScrollIndicator = NO;
+  _scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  _scroll.delegate = _scroller;
+  _scroll.scrollsToTop = NO;
+  _scroll.bounces = YES;
+  [v addSubview:_scroll];
+  self.view = v;
+}
+- (NSArray<UIGestureRecognizer *> *)gestureRecognizers {
+  [self loadViewIfNeeded];
+  return @[ _scroll.panGestureRecognizer ];
+}
+- (NSArray<UIViewController *> *)viewControllers { return _now ? @[ _now ] : @[]; }
+- (void)setDataSource:(id<UIPageViewControllerDataSource>)source {
+  _dataSource = source;
+  _askedAround = NO;
+  _before = _after = nil;
+  [_view setNeedsLayout];
+}
+
+- (void)setViewControllers:(NSArray<UIViewController *> *)controllers
+                 direction:(UIPageViewControllerNavigationDirection)direction
+                  animated:(BOOL)animated
+                completion:(void (^)(BOOL))completion {
+  if (controllers.count != 1)
+    [NSException
+         raise:NSInvalidArgumentException
+        format:@"The number of view controllers provided (%lu) doesn't match the number required (1) for the requested "
+               @"transition",
+               (unsigned long)controllers.count];
+  UIViewController *to = controllers[0], *from = _now;
+  if (_coming) [self _apxSettled];
+  if (to == from) {
+    if (completion) completion(YES);
+    return;
+  }
+  [self loadViewIfNeeded];
+  [self addChildViewController:to];
+  _now = to;
+  _askedAround = NO;
+  _before = _after = nil;
+  BOOL seen = _appearance == ApxAppeared && from && _view.window;
+  to.view.frame = [self _apxPlace:1];
+  if (!seen) {
+    [_scroll addSubview:to.view];
+    [to didMoveToParentViewController:self];
+    [self _apxLeave:from];
+    [_view setNeedsLayout];
+    if (completion) completion(YES);
+    return;
+  }
+  from->_managed = to->_managed = YES;
+  apx_vc_begin(from, NO, animated);
+  apx_vc_begin(to, YES, animated);
+  BOOL forward = direction == UIPageViewControllerNavigationDirectionForward;
+  _moving = YES;
+  UIView *a = from.view, *b = to.view;
+  [_scroll addSubview:b];
+  ApxTransition *t = [[ApxTransition alloc] init];
+  t.from = from, t.to = to, t.fromView = a, t.toView = b;
+  t.container = _scroll;
+  t.animates = animated;
+  t.duration = 0.3;
+  t.before = ^{ b.frame = [self _apxPlace:forward ? 2 : 0]; };
+  t.animations = ^{
+    b.frame = [self _apxPlace:1];
+    a.frame = [self _apxPlace:forward ? 0 : 2];
+  };
+  t.finished = ^(BOOL done) {
+    self->_moving = NO;
+    [a removeFromSuperview];
+    apx_vc_end(from);
+    apx_vc_end(to);
+    from->_managed = to->_managed = NO;
+    [to didMoveToParentViewController:self];
+    [self _apxLeave:from];
+    [self->_view setNeedsLayout];
+    if (completion) completion(YES);
+  };
+  [t run];
+}
+- (void)_apxLeave:(UIViewController *)vc {
+  if (!vc || vc == _now) return;
+  [vc willMoveToParentViewController:nil];
+  [vc.viewIfLoaded removeFromSuperview];
+  [vc removeFromParentViewController];
+}
+- (CGRect)_apxPlace:(int)slot {
+  CGSize page = _scroll.bounds.size;
+  if (_navigationOrientation == UIPageViewControllerNavigationOrientationVertical)
+    return CGRectMake(0, slot * page.height + _gap / 2, page.width, page.height - _gap);
+  return CGRectMake(slot * page.width + _gap / 2, 0, page.width - _gap, page.height);
+}
+- (void)_apxAskAround {
+  if (_askedAround || !_now) return;
+  _askedAround = YES;
+  id<UIPageViewControllerDataSource> d = _dataSource;
+  _before = d ? [d pageViewController:self viewControllerBeforeViewController:_now] : nil;
+  _after = d ? [d pageViewController:self viewControllerAfterViewController:_now] : nil;
+}
+
+- (void)_apxLayoutContainer {
+  id<UIPageViewControllerDataSource> d = _dataSource;
+  CGRect b = _view.bounds;
+  BOOL vertical = _navigationOrientation == UIPageViewControllerNavigationOrientationVertical;
+  BOOL dots = _transitionStyle == UIPageViewControllerTransitionStyleScroll && !vertical &&
+              [d respondsToSelector:@selector(presentationCountForPageViewController:)] &&
+              [d respondsToSelector:@selector(presentationIndexForPageViewController:)];
+  double below = 0;
+  if (dots) {
+    if (!_dots) {
+      _dots = [[UIPageControl alloc] initWithFrame:CGRectZero];
+      [_dots addTarget:self action:@selector(_apxDotsChanged) forControlEvents:UIControlEventValueChanged];
+      _dots.numberOfPages = [d presentationCountForPageViewController:self];
+      _dots.currentPage = [d presentationIndexForPageViewController:self];
+      [_view addSubview:_dots];
+    }
+    below = 37 + _view.safeAreaInsets.bottom;
+    _dots.frame = CGRectMake(0, b.size.height - below, b.size.width, 37);
+  }
+  if (_coming || _scroll.dragging) return;
+  CGRect f = CGRectMake(-(vertical ? 0 : _gap / 2), -(vertical ? _gap / 2 : 0), b.size.width + (vertical ? 0 : _gap),
+                        b.size.height - below + (vertical ? _gap : 0));
+  if (!CGRectEqualToRect(_scroll.frame, f)) _scroll.frame = f;
+  [self _apxAskAround];
+  [self _apxCentre];
+}
+- (void)_apxCentre {
+  CGSize page = _scroll.bounds.size;
+  BOOL vertical = _navigationOrientation == UIPageViewControllerNavigationOrientationVertical;
+  double one = vertical ? page.height : page.width;
+  // Without a page on a side the scroll view ends there, and bounces.
+  _scroll.contentSize = vertical ? CGSizeMake(page.width, one * 3) : CGSizeMake(one * 3, page.height);
+  double start = _before ? 0 : -one, end = _after ? 0 : -one;
+  _scroll.contentInset = vertical ? UIEdgeInsetsMake(start, 0, end, 0) : UIEdgeInsetsMake(0, start, 0, end);
+  _scroll.contentOffset = vertical ? CGPointMake(0, one) : CGPointMake(one, 0);
+  _scroll.scrollEnabled = _dataSource != nil;
+  if (_now && !_moving) {
+    if (_now.view.superview != _scroll) [_scroll addSubview:_now.view];
+    _now.view.frame = [self _apxPlace:1];
+  }
+}
+
+// ---- Under the finger ----
+
+- (void)_apxScrolledTo:(double)pages {
+  if (_moving || fabs(pages) < 0.001) return;
+  UIViewController *to = pages > 0 ? _after : _before;
+  if (!to || to == _coming) return;
+  if (_coming) [self _apxCancelComing];
+  _coming = to;
+  id<UIPageViewControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(pageViewController:willTransitionToViewControllers:)])
+    [d pageViewController:self willTransitionToViewControllers:@[ to ]];
+  [self addChildViewController:to];
+  _now->_managed = to->_managed = YES;
+  apx_vc_begin(_now, NO, YES);
+  apx_vc_begin(to, YES, YES);
+  to.view.frame = [self _apxPlace:pages > 0 ? 2 : 0];
+  [_scroll addSubview:to.view];
+}
+- (void)_apxCancelComing {
+  UIViewController *to = _coming;
+  _coming = nil;
+  apx_vc_begin(to, NO, YES);
+  apx_vc_begin(_now, YES, YES);
+  [to.view removeFromSuperview];
+  apx_vc_end(to);
+  apx_vc_end(_now);
+  _now->_managed = to->_managed = NO;
+  [to willMoveToParentViewController:nil];
+  [to removeFromParentViewController];
+}
+- (void)_apxSettled {
+  UIViewController *to = _coming, *from = _now;
+  if (!to) return;
+  BOOL vertical = _navigationOrientation == UIPageViewControllerNavigationOrientationVertical;
+  double at = vertical ? _scroll.contentOffset.y / MAX(1, _scroll.bounds.size.height)
+                       : _scroll.contentOffset.x / MAX(1, _scroll.bounds.size.width);
+  BOOL moved = fabs(at - 1) > 0.5;
+  if (moved) {
+    _coming = nil;
+    _now = to;
+    BOOL forward = at > 1;
+    [from.view removeFromSuperview];
+    apx_vc_end(from);
+    apx_vc_end(to);
+    from->_managed = to->_managed = NO;
+    [to didMoveToParentViewController:self];
+    [self _apxLeave:from];
+    _askedAround = NO;
+    if (_dots) _dots.currentPage += forward ? 1 : -1;
+  } else {
+    [self _apxCancelComing];
+  }
+  [self _apxAskAround];
+  [self _apxCentre];
+  id<UIPageViewControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(pageViewController:
+                                      didFinishAnimating:previousViewControllers:transitionCompleted:)])
+    [d pageViewController:self didFinishAnimating:YES previousViewControllers:@[ from ] transitionCompleted:moved];
+}
+- (void)_apxDotsChanged {
+  [self _apxAskAround];
+  NSInteger now = _dots.currentPage, was = [_dataSource presentationIndexForPageViewController:self];
+  UIViewController *to = now >= was ? _after : _before;
+  if (to) [self setViewControllers:@[ to ] direction:now < was animated:YES completion:nil];
+}
+- (NSArray<UIViewController *> *)_apxVisibleChildren { return _now ? @[ _now ] : @[]; }
+- (UIViewController *)_apxTopChild { return _now; }
+- (void)_apxPrepareToAppear {
+  if (_now && _now.view.superview != _scroll) [_scroll addSubview:_now.view];
+}
+@end

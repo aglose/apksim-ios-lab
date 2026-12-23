@@ -33,6 +33,12 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 - (void)_apxLayoutContainer;  // called when its view lays out, before viewDidLayoutSubviews
 - (void)_apxScrolled:(UIScrollView *)scroll;
 - (void)_apxItemChanged;  // a child's navigationItem or tabBarItem changed
+- (void)_apxDidAppear;  // after viewDidAppear:
+- (double)_apxCollapsed;  // how much of a large title scrolling has put away
+- (void)_apxAnimateIn:(ApxTransition *)transition;  // presentation and dismissal that is not the usual slide
+- (void)_apxAnimateOut:(ApxTransition *)transition;
+- (BOOL)_apxHasOwnAnimation;
+- (BOOL)_apxHidesBottomBar;  // hidesBottomBarWhenPushed somewhere in what it shows
 @end
 
 // Appearance callbacks of a controller and the children that come with it. Ending runs children first.
@@ -86,3 +92,8 @@ void apx_perform_segue(UIViewController *vc, NSString *identifier, id sender);
 
 // Tells the watcher (its _apxScrolled:) when the scroll view scrolls: bars that follow it. nil stops.
 void apx_vc_watch_scroll(UIScrollView *scroll, UIViewController *watcher);
+// The scroll view of a controller that a bar at the top (or bottom) lies over; nil when it has none.
+UIScrollView *apx_vc_content_scroll(UIViewController *vc);
+BOOL apx_vc_in_sheet(UIViewController *vc);
+// Where content starts below the bars now: the adjusted top inset less what a collapsed large title gave free.
+double apx_vc_visible_top(UIScrollView *scroll);

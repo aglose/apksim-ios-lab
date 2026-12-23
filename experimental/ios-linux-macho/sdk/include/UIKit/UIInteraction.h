@@ -7,7 +7,7 @@
 - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
                         configurationForMenuAtLocation:(CGPoint)location;
 @end
-@interface UIContextMenuInteraction : NSObject
+@interface UIContextMenuInteraction : NSObject <UIInteraction>
 @property (nonatomic, weak, readonly) id<UIContextMenuInteractionDelegate> delegate;
 @property (nonatomic, weak, readonly) UIView *view;
 - (instancetype)initWithDelegate:(id<UIContextMenuInteractionDelegate>)delegate;
