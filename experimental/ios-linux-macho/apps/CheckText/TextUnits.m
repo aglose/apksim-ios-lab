@@ -60,7 +60,33 @@
 }
 @end
 
+// A bill: the prices end at one stop, a word is centred on another, and the points of a column stand below each other.
+static void check_tabs(void) {
+  NSMutableParagraphStyle *stops = [[NSMutableParagraphStyle alloc] init];
+  NSDictionary *points = @{NSTabColumnTerminatorsAttributeName : [NSTextTab columnTerminatorsForLocale:nil]};
+  stops.tabStops = @[
+    [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentCenter location:100 options:@{}],
+    [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:200 options:@{}],
+    [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:250 options:points]
+  ];
+  NSDictionary *style = @{NSFontAttributeName : [UIFont systemFontOfSize:12], NSParagraphStyleAttributeName : stops};
+  NSTextStorage *text = [[NSTextStorage alloc] initWithString:@"Tea\tcup\t2,50\t1.255\n" attributes:style];
+  NSLayoutManager *manager = [[NSLayoutManager alloc] init];
+  NSTextContainer *box = [[NSTextContainer alloc] initWithSize:CGSizeMake(300, CGFLOAT_MAX)];
+  box.lineFragmentPadding = 0;
+  [manager addTextContainer:box];
+  [text addLayoutManager:manager];
+  CGRect (^of)(NSString *) = ^(NSString *part) {
+    return [manager boundingRectForGlyphRange:[text.string rangeOfString:part] inTextContainer:box];
+  };
+  NEAR(CGRectGetMinX(of(@"Tea")), 0);
+  NEAR(CGRectGetMidX(of(@"cup")), 100);
+  NEAR(CGRectGetMaxX(of(@"2,50")), 200);
+  NEAR(CGRectGetMinX(of(@".255")), 250);
+}
+
 void check_textkit(void) {
+  check_tabs();
   UIFont *font = [UIFont systemFontOfSize:17];
   NSDictionary *style = @{NSFontAttributeName : font};
   NSTextStorage *text = [[NSTextStorage alloc] initWithString:@"One two three four five six seven" attributes:style];

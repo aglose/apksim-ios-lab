@@ -321,12 +321,17 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   return is_ideographic(p) || is_ideographic(c);
 }
 
-- (CGFloat)tabFrom_:(CGFloat)x style:(NSParagraphStyle *)style {
+// The width of the tab at i, which begins at x: to the next stop, less what stands before the stop of what follows.
+- (CGFloat)tab_:(NSUInteger)i from:(CGFloat)x to:(NSUInteger)end style:(NSParagraphStyle *)style {
   for (NSTextTab *stop in style.tabStops)
     if (stop.location > x + SLOP) {
-      if (stop.alignment != NSTextAlignmentLeft && stop.alignment != NSTextAlignmentNatural)
-        apx_gap("NSTextTab: every tab stop aligns left");
-      return stop.location - x;
+      bool centred = stop.alignment == NSTextAlignmentCenter;
+      if (!centred && stop.alignment != NSTextAlignmentRight) return stop.location - x;
+      NSCharacterSet *ends = stop.options[NSTabColumnTerminatorsAttributeName];  // the point of a column of numbers
+      CGFloat width = 0;
+      for (NSUInteger k = i + 1; k < end && _text[k] != '\t' && ![ends characterIsMember:_text[k]]; k++)
+        width += _advance[k];
+      return fmax(0, stop.location - x - (centred ? width / 2 : width));
     }
   CGFloat step = style.defaultTabInterval > 0 ? style.defaultTabInterval : 28;
   return (floor(x / step + SLOP) + 1) * step - x;
@@ -461,7 +466,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       NSUInteger i = at, breakAt = at, stop = end;
       bool overflow = false;
       for (; i < end; i++) {
-        if (_text[i] == '\t' && !_secure) _advance[i] = [self tabFrom_:left + x style:style];
+        if (_text[i] == '\t' && !_secure) _advance[i] = [self tab_:i from:left + x to:end style:style];
         if (i > at && [self canBreakBefore_:i]) breakAt = i, lastX = x;
         x += _advance[i];
         if (x <= room + SLOP || is_space(_text[i]) || _inside[i]) continue;
@@ -584,7 +589,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   static const uint16_t dots = 0x2026;
   CGFloat whole = 0;
   for (NSUInteger i = l->start; i < end; i++) {
-    if (_text[i] == '\t' && !_secure) _advance[i] = [self tabFrom_:l->x + whole style:style];
+    if (_text[i] == '\t' && !_secure) _advance[i] = [self tab_:i from:l->x + whole to:end style:style];
     whole += _advance[i];
   }
   _cut = YES;
