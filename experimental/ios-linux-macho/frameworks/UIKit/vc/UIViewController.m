@@ -21,6 +21,7 @@ void apx_vc_begin(UIViewController *vc, BOOL appearing, BOOL animated) {
   } else {
     [vc viewWillDisappear:animated];
   }
+  if (vc->_appearance == (appearing ? ApxDisappearing : ApxAppearing)) return;  // it has turned round there
   if (!vc.shouldAutomaticallyForwardAppearanceMethods) return;
   for (UIViewController *child in [vc _apxVisibleChildren])
     if (!child->_managed) apx_vc_begin(child, appearing, animated);
@@ -390,7 +391,7 @@ void apx_vc_status_bar_changed(void) {}
       [self willAnimateRotationToInterfaceOrientation:to duration:turn.duration];
     } completion:^(id context) { [self didRotateFromInterfaceOrientation:from]; }];
   }
-  for (UIViewController *child in _children) {
+  for (UIViewController *child in [_children copy]) {  // one may leave when it hears of it
     CGSize old = child->_view ? child->_view.bounds.size : CGSizeZero, now = [self sizeForChildContentContainer:child
                                                                                         withParentContainerSize:size];
     if (!CGSizeEqualToSize(old, now)) [child viewWillTransitionToSize:now withTransitionCoordinator:coordinator];
@@ -398,7 +399,7 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (void)willTransitionToTraitCollection:(UITraitCollection *)traits
               withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-  for (UIViewController *child in _children)
+  for (UIViewController *child in [_children copy])
     [child willTransitionToTraitCollection:traits withTransitionCoordinator:coordinator];
 }
 - (UIEdgeInsets)additionalSafeAreaInsets { return _extraInsets; }
@@ -618,9 +619,11 @@ void apx_vc_status_bar_changed(void) {}
 // ---- Presenting ----
 
 - (id<UIViewControllerTransitioningDelegate>)transitioningDelegate { return _transitioningDelegate; }
+// Also while it is being told that it no longer is: the presentation controller is needed until then.
+- (BOOL)_apxIsPresented { return _presenting || (_presentationController && _presentationController->_container); }
 - (void)setTransitioningDelegate:(id<UIViewControllerTransitioningDelegate>)delegate {
   _transitioningDelegate = delegate;
-  if (!_presenting && _modalPresentationStyle == UIModalPresentationCustom) _presentationController = nil;
+  if (![self _apxIsPresented] && _modalPresentationStyle == UIModalPresentationCustom) _presentationController = nil;
 }
 
 - (void)presentViewController:(UIViewController *)vc animated:(BOOL)animated completion:(void (^)(void))completion {
@@ -643,7 +646,7 @@ void apx_vc_status_bar_changed(void) {}
 - (void)setModalPresentationStyle:(UIModalPresentationStyle)style {
   if (style == _modalPresentationStyle) return;
   _modalPresentationStyle = style;
-  if (!_presenting) _presentationController = nil;
+  if (![self _apxIsPresented]) _presentationController = nil;
 }
 - (UIPresentationController *)presentationController {
   if (!_presentationController) {
@@ -677,8 +680,10 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
   for (UIViewController *p = self; p; p = p->_parent) {
-    if (p->_transition) return p->_transition;
-    if (p->_presenting && p->_presenting->_transition) return p->_presenting->_transition;
+    // One that has ended is there until all have heard of it.
+    if (p->_transition && !p->_transition._apxDone) return p->_transition;
+    ApxTransition *t = p->_presenting ? p->_presenting->_transition : nil;
+    if (t && !t._apxDone) return t;
   }
   return nil;
 }

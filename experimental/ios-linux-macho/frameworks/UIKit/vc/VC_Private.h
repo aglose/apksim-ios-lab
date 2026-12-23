@@ -74,6 +74,7 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
 @property(nonatomic) UIInterfaceOrientation turnsFrom, turnsTo;  // of the device; 0: it does not turn
 - (void)run;
 - (void)finishNow;
+- (BOOL)_apxStarting;  // it is still being set up
 - (void)follow;  // the change is made already: only what was asked to run alongside
 // For UIPercentDrivenInteractiveTransition.
 - (void)_apxScrub;                 // starts the animator with time standing still
@@ -96,6 +97,7 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
   CGRect _placeFrame;
   CGSize _placeSize;  // of the superview, then
   NSArray<NSLayoutConstraint *> *_placeConstraints;
+  enum { ApxNothing, ApxDismissed, ApxCalledOff } _untold;  // how it ended, until it has heard so
 }
 - (void)_apxLayout;
 - (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting;

@@ -399,8 +399,8 @@ static void end_presentation(UIPresentationController *pc, UIViewController *vc)
   pc->_placeConstraints = nil;
   pc->_container = nil;
   pc->_presentingVC = nil;
-  if (vc.modalPresentationStyle != UIModalPresentationCustom && vc->_presentationController == pc)
-    vc->_presentationController = nil;
+  BOOL own = vc.modalPresentationStyle == UIModalPresentationCustom && pc->_style == UIModalPresentationCustom;
+  if (!own && vc->_presentationController == pc) vc->_presentationController = nil;
 }
 static UIPresentationController *keeper_of_view(UIViewController *vc) {
   UIPresentationController *pc = vc->_presented ? vc->_presented->_presentationController : nil;
@@ -419,6 +419,67 @@ void apx_vc_loses_place(UIViewController *vc) {
 
 static NSString *name_of(UIViewController *vc) { return [NSString stringWithFormat:@"<%@: %p>", [vc class], vc]; }
 
+// Code of the app runs all through a transition (viewDidLoad, delegates, callbacks, completions) and may ask for the next
+// one there. So presenter->_transition is set from before the first of these calls until after the last, but for the
+// completion: meanwhile the place is taken, and a dismissal waits for the next turn.
+
+static void finish(ApxTransition *t) {
+  if (!t._apxStarting) [t finishNow];  // its parts are not all there: it would be over with nobody told
+}
+// Ends those that run on a controller and above it. After that all has to be read anew. While one is being set up, neither
+// it nor what is below it can end.
+static void finish_from(UIViewController *presenter) {
+  for (UIViewController *p = presenter; p; p = p->_presented)
+    if (p->_transition._apxStarting) return;
+  for (UIViewController *p = presenter; p; p = p->_presented) finish(p->_transition);
+}
+static BOOL in_transition(UIViewController *presenter) {
+  for (UIViewController *p = presenter; p; p = p->_presented)
+    if (p->_transition) return YES;
+  return NO;
+}
+// What it presents has gone. This comes before the app hears of it: what it presents then finds the place free.
+static void take_off(UIViewController *presenter) {
+  UIViewController *vc = presenter->_presented;
+  presenter->_transition = nil;
+  presenter->_presented = nil;
+  if (vc) vc->_presenting = nil, vc->_beingPresented = NO;
+}
+// Then what has gone hears of it. It may be presented again in any of these calls, or before them: apx_present does what
+// is left of this first, and the end that was going through here finds another container, or none.
+static void leave(UIPresentationController *pc, UIViewController *vc, UIView *container, BOOL animated) {
+  BOOL (^left)(void) = ^BOOL { return !container || pc->_container != container; };
+  if (left()) return;
+  vc->_managed = YES;
+  apx_vc_begin(vc, NO, animated);
+  if (left()) return;
+  [pc.presentedView removeFromSuperview];
+  [container removeFromSuperview];
+  apx_vc_end(vc);
+  if (left()) return;
+  vc->_managed = NO;
+  vc->_beingDismissed = NO;
+  int untold = pc->_untold;
+  pc->_untold = ApxNothing;
+  if (untold == ApxDismissed) [pc dismissalTransitionDidEnd:YES];
+  if (untold == ApxCalledOff) [pc presentationTransitionDidEnd:NO];
+  if (left()) return;
+  end_presentation(pc, vc);
+  vc->_view.transform = CGAffineTransformIdentity;
+  vc->_view.alpha = 1;
+}
+static BOOL is_leaving(UIViewController *vc) {
+  return !vc->_presenting && vc->_presentationController && vc->_presentationController->_container;
+}
+// Its dismissal, or that of one below it, is over, and it is about to be taken off.
+static BOOL has_left(UIViewController *vc) {
+  for (; vc->_beingDismissed; vc = vc->_presenting) {
+    ApxTransition *t = vc->_presenting ? vc->_presenting->_transition : nil;
+    if (!vc->_presenting || (t._apxDone && !t.transitionWasCancelled)) return YES;
+  }
+  return NO;
+}
+
 void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, void (^completion)(void)) {
   if (!vc)
     [NSException raise:NSInvalidArgumentException
@@ -426,7 +487,11 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   if (vc == source)
     [NSException raise:NSInvalidArgumentException
                 format:@"Application tried to present modally a view controller %@ on itself.", name_of(vc)];
-  if (vc->_presenting && !vc->_beingDismissed)
+  // One that is on its way out has gone before it comes again. What hears of that may present it too.
+  BOOL was_leaving = vc->_beingDismissed || is_leaving(vc);
+  for (UIViewController *p = vc->_presenting; p && vc->_beingDismissed; p = p->_presenting) finish_from(p);
+  if (is_leaving(vc)) leave(vc->_presentationController, vc, vc->_presentationController->_container, NO);
+  if (vc->_presenting && !was_leaving)
     [NSException
          raise:NSInvalidArgumentException
         format:@"Application tried to present modally a view controller %@ that is already being presented by %@.",
@@ -447,7 +512,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
       }
   UIViewController *busy = presenter->_presented;
   if (busy && busy->_beingDismissed) {
-    [presenter->_transition finishNow];
+    finish_from(presenter);
     busy = presenter->_presented;
   }
   if (busy) {
@@ -455,14 +520,32 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
           name_of(presenter), name_of(source), name_of(busy));
     return;
   }
-  if (!presenter->_view.window) {
+  if (vc->_presenting && !vc->_beingDismissed) {
+    NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) which is already being presented by %@.", name_of(vc),
+          name_of(presenter), name_of(source), name_of(vc->_presenting));
+    return;
+  }
+  if (!presenter->_view.window || has_left(presenter)) {
     NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) whose view is not in the window hierarchy.",
           name_of(vc), name_of(presenter), name_of(source));
     return;
   }
-  [presenter->_transition finishNow];
-
+  if (vc->_presenting) {  // its dismissal elsewhere is still being set up
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!vc->_presenting || vc->_beingDismissed) apx_present(vc, source, animated, completion);
+    });
+    return;
+  }
   UIPresentationController *pc = vc->_presentationController;
+  ApxTransition *t = [[ApxTransition alloc] init];
+  t.from = presenter, t.to = vc;
+  t.animates = animated;
+  presenter->_transition = t;
+  presenter->_presented = vc;
+  vc->_presenting = presenter;
+  vc->_beingPresented = YES;
+  vc->_managed = YES;
+
   if ([pc isKindOfClass:[UIPopoverPresentationController class]]) {
     id<UIPopoverPresentationControllerDelegate> d = (id)pc.delegate;
     UIModalPresentationStyle adapted = UIModalPresentationPageSheet;
@@ -504,11 +587,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   if (in_context) [room insertSubview:container aboveSubview:presenter->_view];
   else [room addSubview:container];
 
-  presenter->_presented = vc;
-  vc->_presenting = presenter;
   apx_input_view_changed(nil);
-  vc->_beingPresented = YES;
-  vc->_managed = YES;
   UIView *view = pc.presentedView;  // viewDidLoad
   BOOL removes = pc.shouldRemovePresentersView;
   BOOL was_managed = presenter->_managed;
@@ -517,11 +596,8 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
     keep_view(pc, presenter->_view);
   }
 
-  ApxTransition *t = [[ApxTransition alloc] init];
-  t.from = presenter, t.to = vc;
   t.fromView = removes ? presenter->_view : nil, t.toView = view;
   t.container = container;
-  t.animates = animated;
   t.style = pc->_style;
   t.fromStart = t.fromEnd = presenter->_view.frame;
   id<UIViewControllerTransitioningDelegate> d = vc.transitioningDelegate;
@@ -532,7 +608,6 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
                                              sourceController:source];
   if (t.animator && [d respondsToSelector:@selector(interactionControllerForPresentation:)])
     t.interactor = [d interactionControllerForPresentation:t.animator];
-  presenter->_transition = t;
 
   [pc presentationTransitionWillBegin];
   if (removes) apx_vc_begin(presenter, NO, animated);
@@ -559,17 +634,18 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
     t.duration = 0.4;
   }
   t.finished = ^(BOOL completed) {
-    if (presenter->_transition == t || !completed) presenter->_transition = nil;
+    if (presenter->_transition != t) return;  // it went with its presenter
     if (!completed) {
-      vc->_beingPresented = NO;
       if (removes) put_view_back(pc, presenter);  // an animator may have put it among its own views, which go now
       [container removeFromSuperview];
-      apx_vc_begin(vc, NO, animated), apx_vc_end(vc);
-      if (removes) apx_vc_begin(presenter, YES, animated), apx_vc_end(presenter);
-      presenter->_presented = nil, vc->_presenting = nil;
-      vc->_managed = NO, presenter->_managed = was_managed;
-      [pc presentationTransitionDidEnd:NO];
-      end_presentation(pc, vc);
+      pc->_untold = ApxCalledOff;
+      take_off(presenter);
+      presenter->_managed = was_managed;
+      apx_vc_begin(vc, NO, animated);
+      if (pc->_container == container) apx_vc_end(vc);
+      // Unless another one covers it already.
+      if (removes && !apx_vc_view_is_away(presenter)) apx_vc_begin(presenter, YES, animated), apx_vc_end(presenter);
+      leave(pc, vc, container, animated);
       return;
     }
     if (view.superview != container) [container addSubview:view];
@@ -579,6 +655,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
     vc->_beingPresented = NO;
     if (removes) apx_vc_end(presenter);
     vc->_managed = NO;
+    presenter->_transition = nil;
     [container setNeedsLayout];
     if (completion) completion();
   };
@@ -588,19 +665,22 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
 void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void)) {
   UIViewController *vc = presenter ? presenter->_presented : nil;
   if (!vc || vc->_beingDismissed) return;
-  [presenter->_transition finishNow];
-  if (presenter->_presented != vc) return;
-  // What the presented controller presents goes too: the top one is what the user sees leaving.
-  UIViewController *top = vc;
-  while (top->_presented) {
-    [top->_transition finishNow];
-    if (!top->_presented) break;  // it was on its way out
-    top = top->_presented;
+  finish_from(presenter);
+  [vc->_presentationController.containerView.window endEditing:YES];
+  if (presenter->_presented != vc || vc->_beingDismissed) return;
+  if (in_transition(presenter)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (presenter->_presented == vc) apx_dismiss(presenter, animated, completion);
+    });
+    return;
   }
+  // What the presented controller presents goes too: the top one is what the user sees leaving.
+  NSMutableArray<UIViewController *> *leaving = [NSMutableArray array];
+  for (UIViewController *p = vc; p; p = p->_presented) [leaving addObject:p];
+  for (UIViewController *p in leaving) p->_beingDismissed = YES;
+  UIViewController *top = leaving.lastObject;
   UIPresentationController *pc = vc->_presentationController, *top_pc = top->_presentationController;
-  UIView *container = pc->_container, *view = top_pc.presentedView;
-  [container.window endEditing:YES];
-  vc->_beingDismissed = top->_beingDismissed = YES;
+  UIView *view = top_pc.presentedView;
   top->_managed = YES;
   apx_input_view_changed(nil);
   BOOL kept = pc->_keepsView, removed = kept && put_view_back(pc, presenter);
@@ -611,12 +691,12 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   t.animates = animated;
   t.style = top_pc->_style;
   t.fromStart = view.frame, t.toStart = t.toEnd = presenter->_view.frame;
+  presenter->_transition = t;
   id<UIViewControllerTransitioningDelegate> d = top.transitioningDelegate;
   if (animated && [d respondsToSelector:@selector(animationControllerForDismissedController:)])
     t.animator = [d animationControllerForDismissedController:top];
   if (t.animator && [d respondsToSelector:@selector(interactionControllerForDismissal:)])
     t.interactor = [d interactionControllerForDismissal:t.animator];
-  presenter->_transition = t;
 
   [top_pc dismissalTransitionWillBegin];
   if (top_pc != pc) [pc dismissalTransitionWillBegin];
@@ -639,9 +719,12 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
     t.duration = 0.35;
   }
   t.finished = ^(BOOL completed) {
-    presenter->_transition = nil;
+    if (presenter->_transition != t) {  // they went with their presenter
+      if (completed && completion) completion();
+      return;
+    }
     if (!completed) {
-      vc->_beingDismissed = top->_beingDismissed = NO;
+      for (UIViewController *p in leaving) p->_beingDismissed = NO;
       apx_vc_begin(top, YES, animated), apx_vc_end(top);
       if (removed) {
         apx_vc_begin(presenter, NO, animated);
@@ -650,27 +733,27 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
       }
       top->_managed = NO;
       [top_pc dismissalTransitionDidEnd:NO];
+      presenter->_transition = nil;
       return;
     }
-    if (kept) put_view_back(pc, presenter);
-    if (removed) apx_vc_end(presenter);
-    if (kept) presenter->_managed = NO;
+    // One may have presented something on its way out: that ends first.
     NSMutableArray<UIViewController *> *gone = [NSMutableArray array];
-    for (UIViewController *p = vc; p; p = p->_presented) [gone addObject:p];
-    for (UIViewController *p in gone.reverseObjectEnumerator) {
-      UIPresentationController *c = p->_presentationController;
-      [p->_presentationController.presentedView removeFromSuperview];
-      [c->_container removeFromSuperview];
-      if (p == top) apx_vc_end(p);
-      p->_presenting->_presented = nil;
-      p->_presenting = nil;
-      p->_managed = NO;
-      p->_beingDismissed = NO;
-      [c dismissalTransitionDidEnd:YES];
-      end_presentation(c, p);
-      p->_view.transform = CGAffineTransformIdentity;
-      p->_view.alpha = 1;
+    for (UIViewController *p = vc; p; p = p->_presented) {
+      finish(p->_transition);
+      [gone addObject:p];
     }
+    NSMutableArray<void (^)(void)> *rest = [NSMutableArray array];
+    for (UIViewController *p in gone) {
+      UIPresentationController *c = p->_presentationController;
+      UIView *place = c->_container;
+      c->_untold = ApxDismissed;
+      [rest addObject:^{ leave(c, p, place, NO); }];
+    }
+    if (kept) put_view_back(pc, presenter), presenter->_managed = NO;
+    take_off(presenter);
+    for (UIViewController *p in gone) take_off(p);
+    if (removed) apx_vc_end(presenter);
+    for (void (^leaves)(void) in rest.reverseObjectEnumerator) leaves();
     if (completion) completion();
   };
   [t run];
