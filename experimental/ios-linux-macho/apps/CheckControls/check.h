@@ -32,6 +32,9 @@ extern int failures, checks;
 NSString *raised(void (^block)(void));           // the name of the exception a block raises, nil when it raises none
 NSString *paths(NSArray<NSIndexPath *> *paths);  // "0.1 0.2"
 void tables(UIWindow *window);
+void controls(UIWindow *window);
+void controllers(UIWindow *window);
+UIViewController *panel(void);
 
 // A data source of arrays of strings and a delegate that writes down what it is told.
 @interface List : NSObject <UITableViewDataSource, UITableViewDelegate>

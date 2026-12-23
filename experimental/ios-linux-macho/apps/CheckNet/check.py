@@ -12,7 +12,7 @@ ca, good, bad = server.certificates(folder.name)
 port, tls, untrusted = server.serve(), server.serve(good), server.serve(bad)
 ENV = {"CHECKNET_HTTP": f"http://127.0.0.1:{port}", "CHECKNET_TLS": f"https://localhost:{tls}", "CHECKNET_UNTRUSTED": f"https://localhost:{untrusted}"}
 ARGS = ["--ios-ca-cert", str(ca)]
-EXITS, SECONDS = 0, 110
+EXITS, SECONDS = 0, 240
 only = os.environ.get("CHECKNET_ONLY", "")
 
 

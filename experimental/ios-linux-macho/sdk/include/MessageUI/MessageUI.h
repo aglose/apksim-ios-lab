@@ -1,7 +1,8 @@
 #ifndef APX_MESSAGEUI_H
 #define APX_MESSAGEUI_H
 #import <UIKit/UIKit.h>
-// This phone has no mail account and no SIM card: canSendMail and canSendText are NO, and the controllers have nothing to show.
+// This phone has no mail account and no SIM card: canSendMail and canSendText are NO, and the controllers have nothing
+// to show.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const MFMailComposeErrorDomain;
 typedef NS_ENUM(NSInteger, MFMailComposeResult) {
@@ -10,7 +11,10 @@ typedef NS_ENUM(NSInteger, MFMailComposeResult) {
   MFMailComposeResultSent,
   MFMailComposeResultFailed,
 };
-typedef NS_ENUM(NSInteger, MFMailComposeErrorCode) { MFMailComposeErrorCodeSaveFailed, MFMailComposeErrorCodeSendFailed };
+typedef NS_ENUM(NSInteger, MFMailComposeErrorCode) {
+  MFMailComposeErrorCodeSaveFailed,
+  MFMailComposeErrorCodeSendFailed
+};
 @class MFMailComposeViewController, MFMessageComposeViewController;
 @protocol MFMailComposeViewControllerDelegate <NSObject>
 @optional
@@ -37,7 +41,8 @@ typedef NS_ENUM(NSInteger, MessageComposeResult) {
 FOUNDATION_EXPORT NSString *const MFMessageComposeViewControllerTextMessageAvailabilityDidChangeNotification;
 FOUNDATION_EXPORT NSString *const MFMessageComposeViewControllerTextMessageAvailabilityKey;
 @protocol MFMessageComposeViewControllerDelegate <NSObject>
-- (void)messageComposeViewController:(MFMessageComposeViewController *)controller didFinishWithResult:(MessageComposeResult)result;
+- (void)messageComposeViewController:(MFMessageComposeViewController *)controller
+                 didFinishWithResult:(MessageComposeResult)result;
 @end
 @interface MFMessageComposeViewController : UINavigationController
 + (BOOL)canSendText;

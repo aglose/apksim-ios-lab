@@ -1,7 +1,8 @@
 #import <CoreTelephony/CoreTelephony.h>
 #define T(name) NSString *const CTRadioAccessTechnology##name = @"CTRadioAccessTechnology" #name;
-T(GPRS) T(Edge) T(WCDMA) T(HSDPA) T(HSUPA) T(CDMA1x) T(LTE) T(NR) T(NRNSA)
-NSNotificationName const CTServiceRadioAccessTechnologyDidChangeNotification = @"CTServiceRadioAccessTechnologyDidChangeNotification";
+T(GPRS)
+T(Edge) T(WCDMA) T(HSDPA) T(HSUPA) T(CDMA1x) T(LTE) T(NR) T(NRNSA) NSNotificationName const
+    CTServiceRadioAccessTechnologyDidChangeNotification = @"CTServiceRadioAccessTechnologyDidChangeNotification";
 @implementation CTCarrier
 @end
 @implementation CTTelephonyNetworkInfo

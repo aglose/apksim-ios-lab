@@ -40,7 +40,8 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
 - (void)answer {
   apx_log("StoreKit: there is no store here, so every product identifier is invalid");
   id<SKProductsRequestDelegate> d = self.delegate;
-  [d productsRequest:self didReceiveResponse:[[SKProductsResponse alloc] initApxInvalid:_identifiers.allObjects ?: @[]]];
+  [d productsRequest:self
+      didReceiveResponse:[[SKProductsResponse alloc] initApxInvalid:_identifiers.allObjects ?: @[]]];
   [self finish];
 }
 @end
@@ -49,7 +50,8 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
 - (void)answer {
   NSError *e = [NSError errorWithDomain:SKErrorDomain code:SKErrorUnknown
                                userInfo:@{NSLocalizedDescriptionKey : @"Cannot connect to iTunes Store"}];
-  if ([self.delegate respondsToSelector:@selector(request:didFailWithError:)]) [self.delegate request:self didFailWithError:e];
+  if ([self.delegate respondsToSelector:@selector(request:didFailWithError:)])
+    [self.delegate request:self didFailWithError:e];
 }
 @end
 
@@ -108,7 +110,8 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
 - (void)addTransactionObserver:(id<SKPaymentTransactionObserver>)observer { [_observers addObject:observer]; }
 - (void)removeTransactionObserver:(id<SKPaymentTransactionObserver>)observer { [_observers removeObject:observer]; }
 - (void)tell:(SKPaymentTransaction *)t {
-  for (id<SKPaymentTransactionObserver> o in self.transactionObservers) [o paymentQueue:self updatedTransactions:@[ t ]];
+  for (id<SKPaymentTransactionObserver> o in self.transactionObservers)
+    [o paymentQueue:self updatedTransactions:@[ t ]];
 }
 - (void)addPayment:(SKPayment *)payment {
   if (!payment.productIdentifier)
@@ -132,7 +135,8 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
   [_transactions removeObject:t];
   ApxOnMain(^{
     for (id<SKPaymentTransactionObserver> o in self.transactionObservers)
-      if ([o respondsToSelector:@selector(paymentQueue:removedTransactions:)]) [o paymentQueue:self removedTransactions:@[ t ]];
+      if ([o respondsToSelector:@selector(paymentQueue:removedTransactions:)])
+        [o paymentQueue:self removedTransactions:@[ t ]];
   });
 }
 - (void)restoreCompletedTransactionsWithApplicationUsername:(NSString *)name { [self restoreCompletedTransactions]; }
@@ -161,6 +165,8 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
 }
 - (void)loadProductWithParameters:(NSDictionary *)parameters completionBlock:(void (^)(BOOL, NSError *))block {
   if (block)
-    ApxAfter(0.1, ^{ block(NO, [NSError errorWithDomain:SKErrorDomain code:SKErrorStoreProductNotAvailable userInfo:nil]); });
+    ApxAfter(0.1, ^{
+      block(NO, [NSError errorWithDomain:SKErrorDomain code:SKErrorStoreProductNotAvailable userInfo:nil]);
+    });
 }
 @end

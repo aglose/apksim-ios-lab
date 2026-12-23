@@ -65,7 +65,9 @@ static BOOL refuse(NSError **error, EKErrorCode code, NSString *why) {
 static NSString *serviceOf(EKEntityType type) { return type == EKEntityTypeReminder ? @"reminders" : @"calendar"; }
 + (EKAuthorizationStatus)authorizationStatusForEntityType:(EKEntityType)type {
   NSInteger a = ApxPermission(serviceOf(type));
-  return !a ? EKAuthorizationStatusNotDetermined : a > 0 ? EKAuthorizationStatusFullAccess : EKAuthorizationStatusDenied;
+  return !a      ? EKAuthorizationStatusNotDetermined
+         : a > 0 ? EKAuthorizationStatusFullAccess
+                 : EKAuthorizationStatusDenied;
 }
 - (void)requestAccessToEntityType:(EKEntityType)type completion:(EKEventStoreRequestAccessCompletionHandler)completion {
   BOOL reminders = type == EKEntityTypeReminder;
@@ -118,7 +120,8 @@ static NSString *serviceOf(EKEntityType type) { return type == EKEntityTypeRemin
   return refuse(error, EKErrorInternalFailure, @"Reminders cannot be saved here.");
 }
 - (NSPredicate *)predicateForRemindersInCalendars:(NSArray *)calendars { return [NSPredicate predicateWithValue:NO]; }
-- (id)fetchRemindersMatchingPredicate:(NSPredicate *)predicate completion:(void (^)(NSArray<EKReminder *> *))completion {
+- (id)fetchRemindersMatchingPredicate:(NSPredicate *)predicate
+                           completion:(void (^)(NSArray<EKReminder *> *))completion {
   dispatch_async(dispatch_get_global_queue(0, 0), ^{ completion(@[]); });
   return [NSObject new];
 }

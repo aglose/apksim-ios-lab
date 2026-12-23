@@ -117,7 +117,7 @@ static const double kIndexWidth = 15, kIndexStep = 14.5;
   if ([d respondsToSelector:@selector(tableView:titleForDeleteConfirmationButtonForRowAtIndexPath:)])
     title = [d tableView:self titleForDeleteConfirmationButtonForRowAtIndexPath:path];
   UIContextualAction *delete = [UIContextualAction
-      contextualActionWithStyle:UIContextualActionStyleDestructive title:title ?: @"Delete"
+      contextualActionWithStyle:UIContextualActionStyleDestructive title:title ?: apx_kit_string(@"Delete")
                         handler:^(UIContextualAction *action, UIView *view, void (^done)(BOOL)) {
                           [self _apxCommit:UITableViewCellEditingStyleDelete at:path];
                           done(YES);

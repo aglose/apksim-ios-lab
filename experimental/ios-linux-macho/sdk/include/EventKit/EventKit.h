@@ -81,7 +81,8 @@ typedef void (^EKEventStoreRequestAccessCompletionHandler)(BOOL granted, NSError
 FOUNDATION_EXPORT NSString *const EKEventStoreChangedNotification;
 @interface EKEventStore : NSObject
 + (EKAuthorizationStatus)authorizationStatusForEntityType:(EKEntityType)entityType;
-- (void)requestAccessToEntityType:(EKEntityType)entityType completion:(EKEventStoreRequestAccessCompletionHandler)completion;
+- (void)requestAccessToEntityType:(EKEntityType)entityType
+                       completion:(EKEventStoreRequestAccessCompletionHandler)completion;
 - (void)requestFullAccessToEventsWithCompletion:(EKEventStoreRequestAccessCompletionHandler)completion;
 - (void)requestWriteOnlyAccessToEventsWithCompletion:(EKEventStoreRequestAccessCompletionHandler)completion;
 - (void)requestFullAccessToRemindersWithCompletion:(EKEventStoreRequestAccessCompletionHandler)completion;
@@ -101,7 +102,8 @@ FOUNDATION_EXPORT NSString *const EKEventStoreChangedNotification;
                                        calendars:(nullable NSArray<EKCalendar *> *)calendars;
 - (BOOL)saveReminder:(EKReminder *)reminder commit:(BOOL)commit error:(NSError **)error;
 - (NSPredicate *)predicateForRemindersInCalendars:(nullable NSArray<EKCalendar *> *)calendars;
-- (id)fetchRemindersMatchingPredicate:(NSPredicate *)predicate completion:(void (^)(NSArray<EKReminder *> *_Nullable reminders))completion;
+- (id)fetchRemindersMatchingPredicate:(NSPredicate *)predicate
+                           completion:(void (^)(NSArray<EKReminder *> *_Nullable reminders))completion;
 - (BOOL)commit:(NSError **)error;
 - (void)reset;
 @end

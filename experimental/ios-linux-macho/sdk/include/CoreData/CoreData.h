@@ -4,9 +4,10 @@
 // Core Data is not implemented: these are its names, stores fail to load with an error, and the runner reports a gap.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const NSSQLiteStoreType, *const NSBinaryStoreType, *const NSInMemoryStoreType;
-FOUNDATION_EXPORT NSString *const NSMigratePersistentStoresAutomaticallyOption, *const NSInferMappingModelAutomaticallyOption;
-FOUNDATION_EXPORT NSNotificationName const NSManagedObjectContextDidSaveNotification, NSManagedObjectContextWillSaveNotification,
-    NSManagedObjectContextObjectsDidChangeNotification;
+FOUNDATION_EXPORT NSString *const NSMigratePersistentStoresAutomaticallyOption,
+    *const NSInferMappingModelAutomaticallyOption;
+FOUNDATION_EXPORT NSNotificationName const NSManagedObjectContextDidSaveNotification,
+    NSManagedObjectContextWillSaveNotification, NSManagedObjectContextObjectsDidChangeNotification;
 FOUNDATION_EXPORT NSString *const NSInsertedObjectsKey, *const NSUpdatedObjectsKey, *const NSDeletedObjectsKey;
 enum {
   NSCoreDataError = 134060,
@@ -16,7 +17,8 @@ enum {
 };
 @class NSManagedObject, NSManagedObjectContext, NSManagedObjectModel, NSPersistentStoreCoordinator;
 @interface NSEntityDescription : NSObject
-+ (nullable NSEntityDescription *)entityForName:(NSString *)entityName inManagedObjectContext:(NSManagedObjectContext *)context;
++ (nullable NSEntityDescription *)entityForName:(NSString *)entityName
+                         inManagedObjectContext:(NSManagedObjectContext *)context;
 + (__kindof NSManagedObject *)insertNewObjectForEntityForName:(NSString *)entityName
                                        inManagedObjectContext:(NSManagedObjectContext *)context;
 @property (nullable, copy) NSString *name;
@@ -77,8 +79,8 @@ typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
 - (void)rollback;
 - (BOOL)save:(NSError **)error;
 @end
-FOUNDATION_EXPORT id NSErrorMergePolicy, NSMergeByPropertyObjectTrumpMergePolicy, NSMergeByPropertyStoreTrumpMergePolicy,
-    NSOverwriteMergePolicy, NSRollbackMergePolicy;
+FOUNDATION_EXPORT id NSErrorMergePolicy, NSMergeByPropertyObjectTrumpMergePolicy,
+    NSMergeByPropertyStoreTrumpMergePolicy, NSOverwriteMergePolicy, NSRollbackMergePolicy;
 @interface NSPersistentStoreDescription : NSObject <NSCopying>
 + (instancetype)persistentStoreDescriptionWithURL:(NSURL *)URL;
 - (instancetype)initWithURL:(NSURL *)url;

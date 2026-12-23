@@ -23,6 +23,7 @@
   UIViewContentMode _contentMode;
   UIViewAutoresizing _autoresizing;
   UIUserInterfaceStyle _overrideStyle, _shownStyle;
+  UITraitCollection *_told;  // the traits it was made with, or was last told of
   UIViewTintAdjustmentMode _tintMode;
   UISemanticContentAttribute _semantic;
   id _apxLayoutState;
@@ -84,6 +85,9 @@ UIEdgeInsets ApxScreenSafeArea(void);
 extern UIInterfaceOrientation ApxOrientation;
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
+int ApxScreenResize(const char *spec);  // the same for a running app
+// UIKit/vc: tells the windows' controllers, while the screen is still the old one. Call the result after the change.
+void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInterfaceOrientation to))(void);
 const char *ApxScreenDeviceName(void);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);

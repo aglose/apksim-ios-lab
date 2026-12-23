@@ -6,20 +6,25 @@ NSString *const CNErrorDomain = @"CNErrorDomain";
 NSString *const CNContactStoreDidChangeNotification = @"CNContactStoreDidChangeNotification";
 // Every key is the property's name.
 #define KEYS(K) \
-  K(Identifier, identifier) K(NamePrefix, namePrefix) K(GivenName, givenName) K(MiddleName, middleName) \
-  K(FamilyName, familyName) K(NameSuffix, nameSuffix) K(Nickname, nickname) K(OrganizationName, organizationName) \
-  K(DepartmentName, departmentName) K(JobTitle, jobTitle) K(Birthday, birthday) K(Note, note) K(ImageData, imageData) \
-  K(ThumbnailImageData, thumbnailImageData) K(ImageDataAvailable, imageDataAvailable) K(Type, contactType) \
-  K(PhoneNumbers, phoneNumbers) K(EmailAddresses, emailAddresses) K(PostalAddresses, postalAddresses) K(UrlAddresses, urlAddresses)
+  K(Identifier, identifier) \
+  K(NamePrefix, namePrefix) K(GivenName, givenName) K(MiddleName, middleName) K(FamilyName, familyName) \
+      K(NameSuffix, nameSuffix) K(Nickname, nickname) K(OrganizationName, organizationName) \
+          K(DepartmentName, departmentName) K(JobTitle, jobTitle) K(Birthday, birthday) K(Note, note) \
+              K(ImageData, imageData) K(ThumbnailImageData, thumbnailImageData) \
+                  K(ImageDataAvailable, imageDataAvailable) K(Type, contactType) K(PhoneNumbers, phoneNumbers) \
+                      K(EmailAddresses, emailAddresses) K(PostalAddresses, postalAddresses) \
+                          K(UrlAddresses, urlAddresses)
 #define K(name, property) NSString *const CNContact##name##Key = @#property;
 KEYS(K)
 #undef K
-NSString *const CNLabelHome = @"_$!<Home>!$_", *const CNLabelWork = @"_$!<Work>!$_", *const CNLabelOther = @"_$!<Other>!$_",
-         *const CNLabelPhoneNumberiPhone = @"iPhone", *const CNLabelPhoneNumberMobile = @"_$!<Mobile>!$_",
-         *const CNLabelPhoneNumberMain = @"_$!<Main>!$_";
+NSString *const CNLabelHome = @"_$!<Home>!$_", *const CNLabelWork = @"_$!<Work>!$_",
+                *const CNLabelOther = @"_$!<Other>!$_", *const CNLabelPhoneNumberiPhone = @"iPhone",
+                *const CNLabelPhoneNumberMobile = @"_$!<Mobile>!$_", *const CNLabelPhoneNumberMain = @"_$!<Main>!$_";
 
 @implementation CNLabeledValue
-+ (instancetype)labeledValueWithLabel:(NSString *)label value:(id)value { return [[self alloc] initWithLabel:label value:value]; }
++ (instancetype)labeledValueWithLabel:(NSString *)label value:(id)value {
+  return [[self alloc] initWithLabel:label value:value];
+}
 - (instancetype)initWithLabel:(NSString *)label value:(id)value {
   if ((self = [super init])) {
     _identifier = [NSUUID UUID].UUIDString;
@@ -93,31 +98,35 @@ NSString *const CNLabelHome = @"_$!<Home>!$_", *const CNLabelWork = @"_$!<Work>!
 - (NSString *)identifier { return _values[@"identifier"]; }
 - (CNContactType)contactType { return [_values[@"contactType"] integerValue]; }
 #define TEXT(name) - (NSString *)name { return _values[@#name] ?: @""; }
-TEXT(namePrefix) TEXT(givenName) TEXT(middleName) TEXT(familyName) TEXT(nameSuffix) TEXT(nickname) TEXT(organizationName)
-TEXT(departmentName) TEXT(jobTitle) TEXT(note)
+TEXT(namePrefix)
+    TEXT(givenName) TEXT(middleName) TEXT(familyName) TEXT(nameSuffix) TEXT(nickname) TEXT(organizationName)
+        TEXT(departmentName) TEXT(jobTitle) TEXT(note)
 #define LIST(name) - (NSArray *)name { return _values[@#name] ?: @[]; }
-LIST(phoneNumbers) LIST(emailAddresses) LIST(postalAddresses) LIST(urlAddresses)
-- (NSData *)imageData { return _values[@"imageData"]; }
+            LIST(phoneNumbers) LIST(emailAddresses) LIST(postalAddresses) LIST(urlAddresses) -
+    (NSData *)imageData { return _values[@"imageData"]; }
 - (NSData *)thumbnailImageData { return _values[@"imageData"]; }
 - (BOOL)imageDataAvailable { return _values[@"imageData"] != nil; }
 - (NSDateComponents *)birthday { return _values[@"birthday"]; }
 - (BOOL)isKeyAvailable:(NSString *)key { return YES; }
 - (BOOL)areKeysAvailable:(NSArray *)keys { return YES; }
 + (NSPredicate *)predicateForContactsMatchingName:(NSString *)name { return [NSPredicate predicateWithValue:NO]; }
-+ (NSPredicate *)predicateForContactsWithIdentifiers:(NSArray *)identifiers { return [NSPredicate predicateWithValue:NO]; }
++ (NSPredicate *)predicateForContactsWithIdentifiers:(NSArray *)identifiers {
+  return [NSPredicate predicateWithValue:NO];
+}
 @end
 @implementation CNMutableContact
-@dynamic contactType, namePrefix, givenName, middleName, familyName, nameSuffix, nickname, organizationName, departmentName, jobTitle,
-    note, imageData, phoneNumbers, emailAddresses, postalAddresses, urlAddresses, birthday;
+@dynamic contactType, namePrefix, givenName, middleName, familyName, nameSuffix, nickname, organizationName,
+    departmentName, jobTitle, note, imageData, phoneNumbers, emailAddresses, postalAddresses, urlAddresses, birthday;
 - (void)setContactType:(CNContactType)type { _values[@"contactType"] = @(type); }
 #define SET(Setter, type, key) - (void)set##Setter:(type)v { _values[@#key] = [v copy]; }
-SET(NamePrefix, NSString *, namePrefix) SET(GivenName, NSString *, givenName) SET(MiddleName, NSString *, middleName)
-SET(FamilyName, NSString *, familyName) SET(NameSuffix, NSString *, nameSuffix) SET(Nickname, NSString *, nickname)
-SET(OrganizationName, NSString *, organizationName) SET(DepartmentName, NSString *, departmentName) SET(JobTitle, NSString *, jobTitle)
-SET(Note, NSString *, note) SET(ImageData, NSData *, imageData) SET(PhoneNumbers, NSArray *, phoneNumbers)
-SET(EmailAddresses, NSArray *, emailAddresses) SET(PostalAddresses, NSArray *, postalAddresses)
-SET(UrlAddresses, NSArray *, urlAddresses) SET(Birthday, NSDateComponents *, birthday)
-@end
+SET(NamePrefix, NSString *, namePrefix)
+SET(GivenName, NSString *, givenName) SET(MiddleName, NSString *, middleName) SET(FamilyName, NSString *, familyName)
+    SET(NameSuffix, NSString *, nameSuffix) SET(Nickname, NSString *, nickname)
+        SET(OrganizationName, NSString *, organizationName) SET(DepartmentName, NSString *, departmentName)
+            SET(JobTitle, NSString *, jobTitle) SET(Note, NSString *, note) SET(ImageData, NSData *, imageData)
+                SET(PhoneNumbers, NSArray *, phoneNumbers) SET(EmailAddresses, NSArray *, emailAddresses)
+                    SET(PostalAddresses, NSArray *, postalAddresses) SET(UrlAddresses, NSArray *, urlAddresses)
+                        SET(Birthday, NSDateComponents *, birthday) @end
 
 @implementation CNContactFormatter
 + (id<CNKeyDescriptor>)descriptorForRequiredKeysForStyle:(CNContactFormatterStyle)style { return @"apx.name"; }
@@ -128,8 +137,12 @@ SET(UrlAddresses, NSArray *, urlAddresses) SET(Birthday, NSDateComponents *, bir
     if (s.length) [parts addObject:s];
   return parts.count ? [parts componentsJoinedByString:@" "] : c.organizationName.length ? c.organizationName : nil;
 }
-- (NSString *)stringFromContact:(CNContact *)contact { return [CNContactFormatter stringFromContact:contact style:_style]; }
-- (NSString *)stringForObjectValue:(id)o { return [o isKindOfClass:[CNContact class]] ? [self stringFromContact:o] : nil; }
+- (NSString *)stringFromContact:(CNContact *)contact {
+  return [CNContactFormatter stringFromContact:contact style:_style];
+}
+- (NSString *)stringForObjectValue:(id)o {
+  return [o isKindOfClass:[CNContact class]] ? [self stringFromContact:o] : nil;
+}
 @end
 @implementation CNContactFetchRequest
 - (instancetype)initWithKeysToFetch:(NSArray *)keys {
@@ -153,7 +166,9 @@ static BOOL refuse(NSError **error, CNErrorCode code, NSString *why) {
 @implementation CNContactStore
 + (CNAuthorizationStatus)authorizationStatusForEntityType:(CNEntityType)type {
   NSInteger a = ApxPermission(@"contacts");
-  return !a ? CNAuthorizationStatusNotDetermined : a > 0 ? CNAuthorizationStatusAuthorized : CNAuthorizationStatusDenied;
+  return !a      ? CNAuthorizationStatusNotDetermined
+         : a > 0 ? CNAuthorizationStatusAuthorized
+                 : CNAuthorizationStatusDenied;
 }
 - (void)requestAccessForEntityType:(CNEntityType)type completionHandler:(void (^)(BOOL, NSError *))handler {
   ApxPermissionAskSimple(@"contacts", @"NSContactsUsageDescription", @"Access Your Contacts", ^(NSInteger a) {
@@ -163,10 +178,13 @@ static BOOL refuse(NSError **error, CNErrorCode code, NSString *why) {
   });
 }
 - (BOOL)allowed:(NSError **)error {
-  if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized) return YES;
+  if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized)
+    return YES;
   return refuse(error, CNErrorCodeAuthorizationDenied, @"Access Denied");
 }
-- (NSArray *)unifiedContactsMatchingPredicate:(NSPredicate *)predicate keysToFetch:(NSArray *)keys error:(NSError **)error {
+- (NSArray *)unifiedContactsMatchingPredicate:(NSPredicate *)predicate
+                                  keysToFetch:(NSArray *)keys
+                                        error:(NSError **)error {
   return [self allowed:error] ? @[] : nil;
 }
 - (CNContact *)unifiedContactWithIdentifier:(NSString *)identifier keysToFetch:(NSArray *)keys error:(NSError **)error {

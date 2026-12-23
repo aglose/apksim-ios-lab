@@ -47,8 +47,9 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
             modifiedSince:(NSDate *)date
         completionHandler:(void (^)(void))completionHandler;
 @end
-FOUNDATION_EXPORT NSString *const WKWebsiteDataTypeDiskCache, *const WKWebsiteDataTypeMemoryCache, *const WKWebsiteDataTypeCookies,
-    *const WKWebsiteDataTypeLocalStorage, *const WKWebsiteDataTypeSessionStorage;
+FOUNDATION_EXPORT NSString *const WKWebsiteDataTypeDiskCache,
+    *const WKWebsiteDataTypeMemoryCache, *const WKWebsiteDataTypeCookies, *const WKWebsiteDataTypeLocalStorage,
+                                                                              *const WKWebsiteDataTypeSessionStorage;
 typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
   WKUserScriptInjectionTimeAtDocumentStart,
   WKUserScriptInjectionTimeAtDocumentEnd,
@@ -73,7 +74,8 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 @property (nonatomic, readonly, copy) NSString *name;
 @end
 @protocol WKScriptMessageHandler <NSObject>
-- (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message;
+- (void)userContentController:(WKUserContentController *)userContentController
+      didReceiveScriptMessage:(WKScriptMessage *)message;
 @end
 @interface WKUserContentController : NSObject
 @property (nonatomic, readonly, copy) NSArray<WKUserScript *> *userScripts;
@@ -130,7 +132,10 @@ typedef NS_ENUM(NSInteger, WKNavigationType) {
 @property (nonatomic, readonly) BOOL canShowMIMEType;
 @end
 typedef NS_ENUM(NSInteger, WKNavigationActionPolicy) { WKNavigationActionPolicyCancel, WKNavigationActionPolicyAllow };
-typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) { WKNavigationResponsePolicyCancel, WKNavigationResponsePolicyAllow };
+typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
+  WKNavigationResponsePolicyCancel,
+  WKNavigationResponsePolicyAllow
+};
 @protocol WKNavigationDelegate <NSObject>
 @optional
 - (void)webView:(WKWebView *)webView
@@ -144,13 +149,16 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) { WKNavigationResponsePol
     decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse
                       decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler;
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(null_unspecified WKNavigation *)navigation;
-- (void)webView:(WKWebView *)webView didReceiveServerRedirectForProvisionalNavigation:(null_unspecified WKNavigation *)navigation;
+- (void)webView:(WKWebView *)webView
+    didReceiveServerRedirectForProvisionalNavigation:(null_unspecified WKNavigation *)navigation;
 - (void)webView:(WKWebView *)webView
     didFailProvisionalNavigation:(null_unspecified WKNavigation *)navigation
                        withError:(NSError *)error;
 - (void)webView:(WKWebView *)webView didCommitNavigation:(null_unspecified WKNavigation *)navigation;
 - (void)webView:(WKWebView *)webView didFinishNavigation:(null_unspecified WKNavigation *)navigation;
-- (void)webView:(WKWebView *)webView didFailNavigation:(null_unspecified WKNavigation *)navigation withError:(NSError *)error;
+- (void)webView:(WKWebView *)webView
+    didFailNavigation:(null_unspecified WKNavigation *)navigation
+            withError:(NSError *)error;
 - (void)webView:(WKWebView *)webView
     didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
                     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition,

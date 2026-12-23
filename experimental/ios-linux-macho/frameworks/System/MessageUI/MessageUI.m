@@ -4,7 +4,8 @@
 NSErrorDomain const MFMailComposeErrorDomain = @"MFMailComposeErrorDomain";
 NSString *const MFMessageComposeViewControllerTextMessageAvailabilityDidChangeNotification =
     @"MFMessageComposeViewControllerTextMessageAvailabilityDidChangeNotification";
-NSString *const MFMessageComposeViewControllerTextMessageAvailabilityKey = @"MFMessageComposeViewControllerTextMessageAvailabilityKey";
+NSString *const MFMessageComposeViewControllerTextMessageAvailabilityKey =
+    @"MFMessageComposeViewControllerTextMessageAvailabilityKey";
 
 // Without an account there is no controller: init gives nil on iOS too.
 @implementation MFMailComposeViewController

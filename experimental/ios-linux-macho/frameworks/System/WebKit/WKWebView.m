@@ -1,0 +1,414 @@
+// A web view that shows the text of its page: UIKit's reader of HTML makes an attributed string, a text view draws it.
+// Loading, its order of delegate calls, the back-forward list and the observable properties are WebKit's.
+#import "WebKit_Private.h"
+
+static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL *url) {
+  NSMutableDictionary *info = [@{NSLocalizedDescriptionKey : why} mutableCopy];
+  if (url) info[NSURLErrorFailingURLErrorKey] = url;
+  return [NSError errorWithDomain:domain code:code userInfo:info];
+}
+
+@interface WKWebView () <UITextViewDelegate>
+@property (nonatomic, readwrite, copy) NSString *title;
+@property (nonatomic, readwrite, copy) NSURL *URL;
+@property (nonatomic, readwrite, getter=isLoading) BOOL loading;
+@property (nonatomic, readwrite) double estimatedProgress;
+@property (nonatomic, readwrite) BOOL canGoBack, canGoForward;
+@end
+@implementation WKWebView {
+  UITextView *_text;
+  WKNavigation *_navigation;  // the one that loads
+  NSURLSessionDataTask *_task;
+  NSURLSession *_session;
+  NSString *_source;
+  CGFloat _width;  // for which _text was measured
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+  return [self initWithFrame:frame configuration:[WKWebViewConfiguration new]];
+}
+- (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
+  if ((self = [super initWithFrame:frame])) {
+    _configuration = [configuration copy];
+    [self _webStart];
+  }
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) {
+    _configuration = [WKWebViewConfiguration new];
+    [self _webStart];
+  }
+  return self;
+}
+- (void)_webStart {
+  _backForwardList = [WKBackForwardList new];
+  _allowsLinkPreview = YES;
+  self.backgroundColor = UIColor.whiteColor;
+  self.clipsToBounds = YES;
+  _scrollView = [[UIScrollView alloc] initWithFrame:self.bounds];
+  _scrollView.alwaysBounceVertical = YES;
+  _text = [[UITextView alloc] initWithFrame:self.bounds];
+  _text.editable = NO;
+  _text.scrollEnabled = NO;
+  _text.backgroundColor = UIColor.clearColor;
+  _text.delegate = self;
+  _text.textContainerInset = UIEdgeInsetsMake(8, 3, 8, 3);  // and the container's 5: a page's margin of 8
+  [_scrollView addSubview:_text];
+  [self addSubview:_scrollView];
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  _scrollView.frame = self.bounds;
+  if (_width != self.bounds.size.width) [self _webMeasure];
+}
+- (void)_webMeasure {
+  _width = self.bounds.size.width;
+  if (_width <= 0) return;
+  CGFloat height = _text.attributedText.length ? ceil([_text sizeThatFits:CGSizeMake(_width, CGFLOAT_MAX)].height) : 0;
+  _text.frame = CGRectMake(0, 0, _width, height);
+  _scrollView.contentSize = CGSizeMake(_width, height);
+}
+
+// ---- Loading ----
+- (WKFrameInfo *)_webFrame {
+  WKFrameInfo *f = [WKFrameInfo new];
+  f.mainFrame = YES;
+  f.webView = self;
+  f.request = [NSURLRequest requestWithURL:_URL ?: [NSURL URLWithString:@"about:blank"]];
+  return f;
+}
+// `index` is where in the back-forward list the page goes: -1 for a new one after the current one.
+- (WKNavigation *)_webLoad:(WKBackForwardListItem *)item type:(WKNavigationType)type index:(NSInteger)index {
+  [self _webCancel];
+  WKNavigation *n = _navigation = [WKNavigation new];
+  if (type != WKNavigationTypeLinkActivated) [self _webBegin:item];
+  WKNavigationAction *action = [WKNavigationAction new];
+  action.navigationType = type;
+  action.request = item.request;
+  action.sourceFrame = action.targetFrame = [self _webFrame];
+  void (^decided)(WKNavigationActionPolicy) = ^(WKNavigationActionPolicy policy) {
+    if (self->_navigation != n) return;
+    if (policy == WKNavigationActionPolicyAllow) [self _webFetch:item navigation:n index:index];
+    else [self _webStop];
+  };
+  ApxOnMain(^{
+    if (self->_navigation != n) return;
+    id<WKNavigationDelegate> d = self->_navigationDelegate;
+    if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)])
+      [d webView:self decidePolicyForNavigationAction:action preferences:self->_configuration.defaultWebpagePreferences
+          decisionHandler:^(WKNavigationActionPolicy policy, WKWebpagePreferences *p) { decided(policy); }];
+    else if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationAction:decisionHandler:)])
+      [d webView:self decidePolicyForNavigationAction:action decisionHandler:decided];
+    else decided(WKNavigationActionPolicyAllow);
+  });
+  return n;
+}
+- (void)_webBegin:(WKBackForwardListItem *)item {
+  self.URL = item.URL;
+  self.loading = YES;
+  self.estimatedProgress = 0.1;
+}
+- (void)_webStop {
+  _navigation = nil;
+  _task = nil;
+  self.loading = NO;
+  NSURL *shown = _backForwardList.currentItem.URL;
+  if (![_URL isEqual:shown]) self.URL = shown;
+}
+- (void)_webCancel {
+  [_task cancel];
+  _task = nil;
+  _navigation = nil;
+}
+- (void)_webFail:(NSError *)error navigation:(WKNavigation *)n {
+  if (_navigation != n) return;
+  [self _webStop];
+  apx_log([@"WKWebView: " stringByAppendingString:error.localizedDescription].UTF8String);
+  if ([_navigationDelegate respondsToSelector:@selector(webView:didFailProvisionalNavigation:withError:)])
+    [_navigationDelegate webView:self didFailProvisionalNavigation:n withError:error];
+}
+- (void)_webFetch:(WKBackForwardListItem *)item navigation:(WKNavigation *)n index:(NSInteger)index {
+  if (!_loading) [self _webBegin:item];
+  id<WKNavigationDelegate> d = _navigationDelegate;
+  if ([d respondsToSelector:@selector(webView:didStartProvisionalNavigation:)])
+    [d webView:self didStartProvisionalNavigation:n];
+  if (_navigation != n) return;
+  NSURL *url = item.URL;
+  NSString *scheme = url.scheme.lowercaseString;
+  if (item.data || !url || [scheme isEqual:@"about"]) {
+    ApxOnMain(^{
+      [self _webCommit:item data:item.data ?: [NSData data] type:item.type encoding:item.encoding navigation:n
+                 index:index];
+    });
+    return;
+  }
+  if (url.isFileURL) {
+    NSError *error = nil;
+    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&error];
+    NSString *type = [UTType typeWithFilenameExtension:url.pathExtension].preferredMIMEType ?: @"text/plain";
+    ApxOnMain(^{
+      if (!data)
+        [self _webFail:web_error(NSURLErrorDomain, NSURLErrorFileDoesNotExist,
+                                 @"The requested URL was not found on this server.", url)
+            navigation:n];
+      else [self _webCommit:item data:data type:type encoding:0 navigation:n index:index];
+    });
+    return;
+  }
+  if (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"]) {
+    ApxOnMain(^{
+      [self _webFail:web_error(NSURLErrorDomain, NSURLErrorUnsupportedURL, @"unsupported URL", url) navigation:n];
+    });
+    return;
+  }
+  NSMutableURLRequest *request = [item.request mutableCopy];
+  if (_customUserAgent) [request setValue:_customUserAgent forHTTPHeaderField:@"User-Agent"];
+  if (!_session)
+    _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
+  __weak WKWebView *weak = self;
+  _task =
+      [_session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        ApxOnMain(^{ [weak _webAnswer:response data:data error:error item:item navigation:n index:index]; });
+      }];
+  [_task resume];
+}
+- (void)_webAnswer:(NSURLResponse *)response
+              data:(NSData *)data
+             error:(NSError *)error
+              item:(WKBackForwardListItem *)item
+        navigation:(WKNavigation *)n
+             index:(NSInteger)index {
+  if (_navigation != n) return;
+  if (!response || error) {
+    [self _webFail:error ?: web_error(NSURLErrorDomain, NSURLErrorUnknown, @"unknown error", item.URL) navigation:n];
+    return;
+  }
+  if (response.URL && ![response.URL isEqual:item.URL]) {
+    item.URL = response.URL;
+    self.URL = response.URL;
+    if ([_navigationDelegate respondsToSelector:@selector(webView:didReceiveServerRedirectForProvisionalNavigation:)])
+      [_navigationDelegate webView:self didReceiveServerRedirectForProvisionalNavigation:n];
+  }
+  WKNavigationResponse *r = [WKNavigationResponse new];
+  r.forMainFrame = YES;
+  r.response = response;
+  NSString *type = response.MIMEType ?: @"text/html";
+  r.canShowMIMEType =
+      [type hasPrefix:@"text/"] || [type hasPrefix:@"image/"] || [type hasSuffix:@"json"] || [type hasSuffix:@"xml"];
+  void (^decided)(WKNavigationResponsePolicy) = ^(WKNavigationResponsePolicy policy) {
+    if (policy == WKNavigationResponsePolicyAllow)
+      [self _webCommit:item data:data type:type encoding:[self _webEncoding:response.textEncodingName] navigation:n
+                 index:index];
+    else [self _webFail:web_error(@"WebKitErrorDomain", 102, @"Frame load interrupted", item.URL) navigation:n];
+  };
+  if ([_navigationDelegate respondsToSelector:@selector(webView:decidePolicyForNavigationResponse:decisionHandler:)])
+    [_navigationDelegate webView:self decidePolicyForNavigationResponse:r decisionHandler:decided];
+  else decided(r.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
+}
+- (NSStringEncoding)_webEncoding:(NSString *)name {
+  if (!name.length) return 0;
+  CFStringEncoding e = CFStringConvertIANACharSetNameToEncoding((__bridge CFStringRef)name);
+  return e == kCFStringEncodingInvalidId ? 0 : CFStringConvertEncodingToNSStringEncoding(e);
+}
+- (void)_webCommit:(WKBackForwardListItem *)item
+              data:(NSData *)data
+              type:(NSString *)type
+          encoding:(NSStringEncoding)encoding
+        navigation:(WKNavigation *)n
+             index:(NSInteger)index {
+  if (_navigation != n) return;
+  WKBackForwardList *list = _backForwardList;
+  if (index < 0) {
+    NSUInteger from = list.index + 1;
+    [list.items removeObjectsInRange:NSMakeRange(from, list.items.count - from)];
+    [list.items addObject:item];
+    index = from;
+  }
+  list.index = index;
+  self.estimatedProgress = 0.5;
+  if (self.title.length) self.title = @"";
+  if ([_navigationDelegate respondsToSelector:@selector(webView:didCommitNavigation:)])
+    [_navigationDelegate webView:self didCommitNavigation:n];
+  self.canGoBack = list.backItem != nil;
+  self.canGoForward = list.forwardItem != nil;
+  [self _webShow:data type:type ?: @"text/html" encoding:encoding];
+  item.title = self.title;
+  if (_navigation != n) return;
+  _navigation = nil;
+  _task = nil;
+  self.estimatedProgress = 1;
+  self.loading = NO;
+  if ([_navigationDelegate respondsToSelector:@selector(webView:didFinishNavigation:)])
+    [_navigationDelegate webView:self didFinishNavigation:n];
+}
+
+// ---- The page ----
+- (void)_webShow:(NSData *)data type:(NSString *)type encoding:(NSStringEncoding)encoding {
+  apx_gap("WKWebView shows the text of pages (no style sheets, scripts, images or forms)");
+  NSDictionary *plain =
+      @{NSFontAttributeName : [UIFont fontWithName:@"Courier" size:13] ?: [UIFont systemFontOfSize:13]};
+  NSAttributedString *text = nil;
+  _source = @"";
+  if ([type hasPrefix:@"image/"]) {
+    UIImage *image = [UIImage imageWithData:data];
+    if (image) {
+      NSTextAttachment *a = [NSTextAttachment new];
+      a.image = image;
+      CGFloat width = MAX(1, self.bounds.size.width - 16), scale = MIN(1, width / image.size.width);
+      a.bounds = CGRectMake(0, 0, image.size.width * scale, image.size.height * scale);
+      text = [NSAttributedString attributedStringWithAttachment:a];
+    }
+  } else {
+    if (encoding) _source = [[NSString alloc] initWithData:data encoding:encoding];
+    if (!_source.length) _source = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!_source) _source = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] ?: @"";
+    if ([type rangeOfString:@"html"].length) {
+      NSDictionary *options = @{
+        NSDocumentTypeDocumentOption : NSHTMLTextDocumentType,
+        NSCharacterEncodingDocumentOption : @(NSUTF8StringEncoding)
+      };
+      text = [[NSAttributedString alloc] initWithData:[_source dataUsingEncoding:NSUTF8StringEncoding]
+                                              options:options
+                                   documentAttributes:nil
+                                                error:nil];
+      text = [self _webLarger:text];
+      NSString *title = [self _webTitle];
+      if (title.length) self.title = title;
+    } else {
+      text = [[NSAttributedString alloc] initWithString:_source attributes:plain];
+    }
+  }
+  _text.attributedText = text ?: [NSAttributedString new];
+  [_scrollView
+      setContentOffset:CGPointMake(-_scrollView.adjustedContentInset.left, -_scrollView.adjustedContentInset.top)];
+  [self _webMeasure];
+}
+// The reader's text is 12 points, as UIKit's; a web page's is 16.
+- (NSAttributedString *)_webLarger:(NSAttributedString *)text {
+  NSMutableAttributedString *larger = [text mutableCopy];
+  [text enumerateAttribute:NSFontAttributeName
+                   inRange:NSMakeRange(0, text.length)
+                   options:0
+                usingBlock:^(UIFont *font, NSRange range, BOOL *stop) {
+                  UIFont *f = [font fontWithSize:font.pointSize * 4 / 3];
+                  if (f) [larger addAttribute:NSFontAttributeName value:f range:range];
+                }];
+  return larger;
+}
+- (NSString *)_webTitle {
+  NSRange open = [_source rangeOfString:@"<title" options:NSCaseInsensitiveSearch];
+  if (!open.length) return nil;
+  NSRange rest = NSMakeRange(NSMaxRange(open), _source.length - NSMaxRange(open));
+  NSRange start = [_source rangeOfString:@">" options:0 range:rest];
+  NSRange end = [_source rangeOfString:@"</title" options:NSCaseInsensitiveSearch range:rest];
+  if (!start.length || !end.length || end.location < start.location) return nil;
+  NSString *raw = [_source substringWithRange:NSMakeRange(start.location + 1, end.location - start.location - 1)];
+  // The reader of HTML knows the character references.
+  NSData *data = [[NSString stringWithFormat:@"<p>%@</p>", raw] dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *options = @{
+    NSDocumentTypeDocumentOption : NSHTMLTextDocumentType,
+    NSCharacterEncodingDocumentOption : @(NSUTF8StringEncoding)
+  };
+  NSString *text =
+      [[NSAttributedString alloc] initWithData:data options:options documentAttributes:nil error:nil].string;
+  return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+- (BOOL)textView:(UITextView *)view
+    shouldInteractWithURL:(NSURL *)url
+                  inRange:(NSRange)range
+              interaction:(UITextItemInteraction)how {
+  if (how != UITextItemInteractionInvokeDefaultAction) return NO;
+  NSURL *target = [NSURL URLWithString:url.relativeString relativeToURL:_URL].absoluteURL ?: url;
+  WKBackForwardListItem *item = [self _webItem:[NSURLRequest requestWithURL:target]];
+  [self _webLoad:item type:WKNavigationTypeLinkActivated index:-1];
+  return NO;
+}
+
+// ---- What apps call ----
+- (WKBackForwardListItem *)_webItem:(NSURLRequest *)request {
+  WKBackForwardListItem *item = [WKBackForwardListItem new];
+  item.request = request;
+  item.URL = item.initialURL = request.URL;
+  return item;
+}
+- (WKNavigation *)loadRequest:(NSURLRequest *)request {
+  return [self _webLoad:[self _webItem:request] type:WKNavigationTypeOther index:-1];
+}
+- (WKNavigation *)loadFileURL:(NSURL *)url allowingReadAccessToURL:(NSURL *)readAccess {
+  if (!url.isFileURL) [NSException raise:NSInvalidArgumentException format:@"%@ is not a file URL", url];
+  if (!readAccess.isFileURL) [NSException raise:NSInvalidArgumentException format:@"%@ is not a file URL", readAccess];
+  return [self loadRequest:[NSURLRequest requestWithURL:url]];
+}
+- (WKNavigation *)loadHTMLString:(NSString *)html baseURL:(NSURL *)base {
+  return [self loadData:[html ?: @"" dataUsingEncoding:NSUTF8StringEncoding]
+                   MIMEType:@"text/html"
+      characterEncodingName:@"utf-8"
+                    baseURL:base ?: [NSURL URLWithString:@"about:blank"]];
+}
+- (WKNavigation *)loadData:(NSData *)data
+                  MIMEType:(NSString *)type
+     characterEncodingName:(NSString *)encoding
+                   baseURL:(NSURL *)base {
+  WKBackForwardListItem *item =
+      [self _webItem:[NSURLRequest requestWithURL:base ?: [NSURL URLWithString:@"about:blank"]]];
+  item.data = data ?: [NSData data];
+  item.type = type;
+  item.encoding = [self _webEncoding:encoding];
+  return [self _webLoad:item type:WKNavigationTypeOther index:-1];
+}
+- (WKNavigation *)goToBackForwardListItem:(WKBackForwardListItem *)item {
+  NSUInteger i = [_backForwardList.items indexOfObjectIdenticalTo:item];
+  return i == NSNotFound ? nil : [self _webLoad:item type:WKNavigationTypeBackForward index:i];
+}
+- (WKNavigation *)goBack {
+  WKBackForwardListItem *item = _backForwardList.backItem;
+  return item ? [self goToBackForwardListItem:item] : nil;
+}
+- (WKNavigation *)goForward {
+  WKBackForwardListItem *item = _backForwardList.forwardItem;
+  return item ? [self goToBackForwardListItem:item] : nil;
+}
+- (WKNavigation *)reload {
+  WKBackForwardListItem *item = _backForwardList.currentItem;
+  return item ? [self _webLoad:item type:WKNavigationTypeReload index:_backForwardList.index] : nil;
+}
+- (WKNavigation *)reloadFromOrigin { return [self reload]; }
+- (void)stopLoading {
+  WKNavigation *n = _navigation;
+  if (!n) return;
+  NSURL *url = _URL;
+  [_task cancel];
+  ApxOnMain(^{ [self _webFail:web_error(NSURLErrorDomain, NSURLErrorCancelled, @"cancelled", url) navigation:n]; });
+}
+- (BOOL)hasOnlySecureContent { return [_URL.scheme.lowercaseString isEqual:@"https"]; }
++ (BOOL)handlesURLScheme:(NSString *)scheme {
+  return [@[ @"http", @"https", @"file", @"about", @"data", @"blob", @"javascript", @"ftp" ]
+      containsObject:scheme.lowercaseString ?: @""];
+}
+// The questions about a page that need no script engine, as apps ask them.
+- (id)_webValueOf:(NSString *)script {
+  NSString *s = [script stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  while ([s hasSuffix:@";"]) s = [s substringToIndex:s.length - 1];
+  if ([s hasSuffix:@".toString()"]) s = [s substringToIndex:s.length - 11];
+  if ([s isEqual:@"document.title"]) return self.title ?: @"";
+  if ([s isEqual:@"document.readyState"]) return _loading ? @"loading" : @"complete";
+  if ([s isEqual:@"document.documentElement.outerHTML"]) return _source ?: @"";
+  if ([s isEqual:@"document.body.innerText"] || [s isEqual:@"document.body.textContent"]) return _text.text ?: @"";
+  if ([s isEqual:@"window.location.href"] || [s isEqual:@"document.URL"]) return _URL.absoluteString ?: @"about:blank";
+  for (NSString *element in @[ @"document.body.", @"document.documentElement." ])
+    if ([s isEqual:[element stringByAppendingString:@"scrollHeight"]] ||
+        [s isEqual:[element stringByAppendingString:@"offsetHeight"]])
+      return @(_scrollView.contentSize.height);
+  return nil;
+}
+- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))completion {
+  id value = [self _webValueOf:script];
+  if (!value) apx_gap("-[WKWebView evaluateJavaScript:completionHandler:] (there is no script engine)");
+  if (!completion) return;
+  NSError *error =
+      value ? nil
+            : web_error(WKErrorDomain, WKErrorJavaScriptExceptionOccurred, @"A JavaScript exception occurred", nil);
+  ApxOnMain(^{ completion(value, error); });
+}
+- (void)dealloc { [_session invalidateAndCancel]; }
+@end

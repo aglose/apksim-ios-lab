@@ -125,7 +125,8 @@ typedef void (^CMPedometerHandler)(CMPedometerData *_Nullable pedometerData, NSE
                                toDate:(NSDate *)end
                               toQueue:(NSOperationQueue *)queue
                           withHandler:(void (^)(NSArray<CMMotionActivity *> *_Nullable, NSError *_Nullable))handler;
-- (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMMotionActivity *_Nullable))handler;
+- (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue
+                        withHandler:(void (^)(CMMotionActivity *_Nullable))handler;
 - (void)stopActivityUpdates;
 @end
 @interface CMAltitudeData : CMLogItem
