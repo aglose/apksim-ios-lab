@@ -404,7 +404,7 @@ CIImage *apx_ci_blur(CIImage *image, double sigma, BOOL box) {
   [self render:image toBitmap:data.mutableBytes rowBytes:(ptrdiff_t)row bounds:rect format:kCIFormatRGBA8 colorSpace:space];
   CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-  CGImageRef out = CGImageCreate((size_t)t.w, (size_t)t.h, 8, 32, row, rgb, kCGImageAlphaPremultipliedLast, provider, NULL, true, kCGRenderingIntentDefault);
+  CGImageRef out = CGImageCreate((size_t)t.w, (size_t)t.h, 8, 32, row, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast, provider, NULL, true, kCGRenderingIntentDefault);
   CGColorSpaceRelease(rgb);
   CGDataProviderRelease(provider);
   return out;
