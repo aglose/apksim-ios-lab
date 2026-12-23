@@ -102,6 +102,53 @@ static NSMutableArray *gReports;
 static void changed(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags flags, void *info) {
   [(__bridge NSMutableArray *)info addObject:@(flags)];
 }
+static void counted(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags flags, void *info) { ++*(int *)info; }
+static __weak id gInfo;
+static BOOL gInfoThere;
+static void last(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags flags, void *info) {
+  CHECK(SCNetworkReachabilitySetCallback(target, NULL, NULL));
+  gInfoThere = gInfo != nil;
+}
+// A report that is on its way when the target is unscheduled does not arrive: usual code frees `info` right after that.
+static void unscheduled(void) {
+  static int calls;
+  CFRunLoopRef loop = CFRunLoopGetCurrent();
+  dispatch_queue_t queue = dispatch_queue_create("reports", NULL);
+  SCNetworkReachabilityContext context = {0, &calls, NULL, NULL, NULL};
+  SCNetworkReachabilityRef r = SCNetworkReachabilityCreateWithName(NULL, "example.com");
+  CHECK(SCNetworkReachabilitySetCallback(r, counted, &context));
+  for (int again = 0; again < 2; again++) {  // scheduled anew at once, one report comes and not two
+    calls = 0;
+    CHECK(SCNetworkReachabilityScheduleWithRunLoop(r, loop, kCFRunLoopDefaultMode));
+    CHECK(SCNetworkReachabilityUnscheduleFromRunLoop(r, loop, kCFRunLoopDefaultMode));
+    if (again) CHECK(SCNetworkReachabilityScheduleWithRunLoop(r, loop, kCFRunLoopDefaultMode));
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+    INT(calls, again);
+    INT(SCNetworkReachabilityUnscheduleFromRunLoop(r, loop, kCFRunLoopDefaultMode), again);
+    calls = 0;
+    dispatch_suspend(queue);
+    CHECK(SCNetworkReachabilitySetDispatchQueue(r, queue));
+    CHECK(SCNetworkReachabilitySetDispatchQueue(r, NULL));
+    if (again) CHECK(SCNetworkReachabilitySetDispatchQueue(r, queue));
+    dispatch_resume(queue);
+    dispatch_sync(queue, ^{});
+    INT(calls, again);
+    CHECK(SCNetworkReachabilitySetDispatchQueue(r, NULL));
+  }
+  // `info` stays for the whole call, also when that takes the callback away.
+  @autoreleasepool {
+    NSMutableArray *info = [NSMutableArray array];
+    gInfo = info;
+    SCNetworkReachabilityContext retained = {0, (__bridge void *)info, CFRetain, CFRelease, NULL};
+    CHECK(SCNetworkReachabilitySetCallback(r, last, &retained));
+  }
+  CHECK(gInfo != nil);
+  CHECK(SCNetworkReachabilitySetDispatchQueue(r, queue));
+  dispatch_sync(queue, ^{});
+  CHECK(gInfoThere && !gInfo);
+  CHECK(SCNetworkReachabilitySetDispatchQueue(r, NULL));
+  CFRelease(r);
+}
 void check_reachability(void) {
   struct sockaddr_in any = {.sin_len = sizeof any, .sin_family = AF_INET}, loop = any;
   loop.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -123,6 +170,7 @@ void check_reachability(void) {
   SAME(@(inet_ntop(AF_INET6, &six, text, sizeof text)), @"2001:db8::1:0:0:1");
   SAME(@(inet_ntoa(loop.sin_addr)), @"127.0.0.1");
   CHECK(!CNCopyCurrentNetworkInfo(CFSTR("en0")));
+  unscheduled();
 
   static SCNetworkReachabilityRef watched;
   static nw_path_monitor_t monitor;
