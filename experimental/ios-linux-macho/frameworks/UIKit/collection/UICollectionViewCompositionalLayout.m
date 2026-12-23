@@ -585,9 +585,15 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
   }
   p = _head[S];
   UITraitCollection *traits = v.traitCollection;
+  BOOL swipes = NO;
   for (ApxSolvedSection *t in _sections) {
     if (t->_index) p += _configuration.interSectionSpacing;
     NSCollectionLayoutSection *c = t->_section;
+    if (S && c->_list) {
+      p += [c->_list _apxSpaceAbove:t->_index];
+      swipes |= [c->_list _apxSwipes];
+      if (!t->_index) [v _apxSuggestBackground:c->_list.backgroundColor];
+    }
     NSDirectionalEdgeInsets own = c.contentInsets, outer = [self _apxInsetsOf:c.contentInsetsReference];
     t->_outer[0] = outer.leading, t->_outer[1] = outer.trailing;
     if (!S) t->_outer[0] = outer.top, t->_outer[1] = outer.bottom;
@@ -622,6 +628,7 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
     if (sideways) [self _apxMakeArea:t deep:deep scroll:S];
     else t->_area = nil;
   }
+  [v _apxSwipesNeeded:swipes];
   _total[S] = p + _tail[S];
   _total[X] = whole[X];
   if (held && !_ask) {
@@ -659,6 +666,9 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
   t->_area = a;
 }
 - (CGSize)collectionViewContentSize { return CGSizeMake(_total[0], _total[1]); }
+- (UICollectionLayoutListConfiguration *)_apxListOf:(NSInteger)section {
+  return section >= 0 && section < (NSInteger)_sections.count ? _sections[section]->_section->_list : nil;
+}
 
 // ---- Attributes ----
 

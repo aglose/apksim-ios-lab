@@ -51,5 +51,8 @@ double apx_length(ApxDim dim, const double room[2]);
 @end
 
 @interface UICollectionLayoutListConfiguration (ApxList)
+// item -1: a header or footer
 - (void)_apxDress:(UICollectionViewLayoutAttributes *)a item:(NSInteger)item of:(NSInteger)count section:(NSInteger)section;
+- (double)_apxSpaceAbove:(NSInteger)section;
+- (BOOL)_apxSwipes;
 @end
