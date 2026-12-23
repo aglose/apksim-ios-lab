@@ -56,6 +56,8 @@ def check(app):
     app.expect(bottom - top > 700, f"the canvas from {top} to {bottom}")
     y1, y2, y3 = top + 100, top + 300, top + 500
     app.shot("empty")
+    w, h = app.pixels()[:2]
+    app.expect(min(app.pixel(w // 2, h - 60)) >= 240, "the white view does not reach under the toolbar")
     expect_pixel(app, 300, y1, WHITE, "empty canvas")
 
     # A line and a curve, in two colours.

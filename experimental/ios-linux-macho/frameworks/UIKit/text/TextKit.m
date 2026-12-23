@@ -42,7 +42,9 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
 
 - (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)string {
   [super replaceCharactersInRange:range withString:string];
-  [self edited:NSTextStorageEditedCharacters range:range changeInLength:(NSInteger)string.length - (NSInteger)range.length];
+  [self edited:NSTextStorageEditedCharacters
+               range:range
+      changeInLength:(NSInteger)string.length - (NSInteger)range.length];
 }
 - (void)setAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes range:(NSRange)range {
   [super setAttributes:attributes range:range];
@@ -434,7 +436,9 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
                                                @"Range or index out of bounds"];
   ApxTextSlot *slot = [self _apxSlotAt:index];
   ApxTextLine *line = NSLocationInRange(index, slot.range) ? [self _apxLineOf:index in:slot] : nil;
-  if (range) *range = line ? NSMakeRange(line.range.location + slot.range.location, line.range.length) : NSMakeRange(NSNotFound, 0);
+  if (range)
+    *range =
+        line ? NSMakeRange(line.range.location + slot.range.location, line.range.length) : NSMakeRange(NSNotFound, 0);
   return line ? fragment(line, slot, used) : CGRectZero;
 }
 - (CGRect)lineFragmentRectForGlyphAtIndex:(NSUInteger)index effectiveRange:(NSRangePointer)range {
@@ -559,7 +563,8 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   all.location += slot.range.location;
   return all;
 }
-- (NSRange)glyphRangeForBoundingRectWithoutAdditionalLayout:(CGRect)bounds inTextContainer:(NSTextContainer *)container {
+- (NSRange)glyphRangeForBoundingRectWithoutAdditionalLayout:(CGRect)bounds
+                                            inTextContainer:(NSTextContainer *)container {
   return [self glyphRangeForBoundingRect:bounds inTextContainer:container];
 }
 - (NSUInteger)characterIndexForPoint:(CGPoint)point
@@ -582,20 +587,25 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   // The insertion point nearest to it, then the character on the side of the point.
   double y = CGRectGetMidY(lines[low].rect);
   NSUInteger at = [l closestIndexToPoint:CGPointMake(point.x, y)];
-  BOOL before = at > line.location && (at >= NSMaxRange(line) || point.x < [l caretRectForIndex:at].origin.x);
+  CGFloat caret = [l caretRectForIndex:at].origin.x;
+  BOOL rtl = [l rightToLeftAtIndex:at < NSMaxRange(line) ? at : NSMaxRange(line) - 1];
+  BOOL before = at > line.location && (at >= NSMaxRange(line) || (rtl ? point.x > caret : point.x < caret));
   NSString *text = _textStorage.string;
   NSUInteger start = slot.range.location;
   NSRange c = [text rangeOfComposedCharacterSequenceAtIndex:MIN(start + at - (before ? 1 : 0), text.length - 1)];
   if (fraction) {
     CGRect r = [l rectsForRange:NSMakeRange(c.location - start, c.length)].firstObject.CGRectValue;
     *fraction = r.size.width > 0 ? MAX(0, MIN(1, (point.x - r.origin.x) / r.size.width)) : 0;
+    if (rtl && r.size.width > 0) *fraction = 1 - *fraction;
   }
   return c.location;
 }
 - (NSUInteger)glyphIndexForPoint:(CGPoint)point
                   inTextContainer:(NSTextContainer *)container
     fractionOfDistanceThroughGlyph:(CGFloat *)fraction {
-  return [self characterIndexForPoint:point inTextContainer:container fractionOfDistanceBetweenInsertionPoints:fraction];
+  return [self characterIndexForPoint:point
+                               inTextContainer:container
+      fractionOfDistanceBetweenInsertionPoints:fraction];
 }
 - (NSUInteger)glyphIndexForPoint:(CGPoint)point inTextContainer:(NSTextContainer *)container {
   return [self characterIndexForPoint:point inTextContainer:container fractionOfDistanceBetweenInsertionPoints:NULL];

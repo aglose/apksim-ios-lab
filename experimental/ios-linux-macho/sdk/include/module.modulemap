@@ -15,6 +15,7 @@ module CoreAudioTypes [system] { umbrella header "CoreAudioTypes/CoreAudioTypes.
 module CoreData [system] { umbrella header "CoreData/CoreData.h" export * module * { export * } }
 module CoreFoundation [system] { umbrella header "CoreFoundation/CoreFoundation.h" export * module * { export * } }
 module CoreGraphics [system] { umbrella header "CoreGraphics/CoreGraphics.h" export * module * { export * } }
+module CoreImage [system] { umbrella header "CoreImage/CoreImage.h" export * module * { export * } }
 module CoreLocation [system] { umbrella header "CoreLocation/CoreLocation.h" export * module * { export * } }
 module CoreMedia [system] { umbrella header "CoreMedia/CoreMedia.h" export * module * { export * } }
 module CoreMotion [system] { umbrella header "CoreMotion/CoreMotion.h" export * module * { export * } }
@@ -78,12 +79,14 @@ module Darwin [system] {
   module iconv { header "iconv.h" export * }
   module ifaddrs { header "ifaddrs.h" export * }
   module inttypes { header "inttypes.h" export * }
+  module langinfo { header "langinfo.h" export * }
   module libgen { header "libgen.h" export * }
   module limits { header "limits.h" export * }
   module locale { header "locale.h" export * }
   module math { header "math.h" export * }
   module memory { header "memory.h" export * }
   module netdb { header "netdb.h" export * }
+  module nl_types { header "nl_types.h" export * }
   module poll { header "poll.h" export * }
   module pthread { header "pthread.h" export * }
   module pwd { header "pwd.h" export * }

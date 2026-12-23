@@ -347,11 +347,20 @@ static double sf_tracking(double size) {
 }
 
 static int is_mark(uint32_t c) {
-  return (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5BD) ||
-         (c >= 0x64B && c <= 0x65F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) ||
+  return (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5BD) || c == 0x5BF ||
+         c == 0x5C1 || c == 0x5C2 || c == 0x5C4 || c == 0x5C5 || c == 0x5C7 || (c >= 0x610 && c <= 0x61A) ||
+         (c >= 0x64B && c <= 0x65F) || c == 0x670 || (c >= 0x6D6 && c <= 0x6DC) || (c >= 0x6DF && c <= 0x6E4) ||
+         c == 0x6E7 || c == 0x6E8 || (c >= 0x6EA && c <= 0x6ED) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) ||
          (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE20 && c <= 0xFE2F) || c == 0xE31 || (c >= 0xE34 && c <= 0xE3A) ||
          (c >= 0xE47 && c <= 0xE4E);
 }
+
+static int is_arabic(uint32_t c) {
+  return (c >= 0x600 && c <= 0x6FF) || (c >= 0x750 && c <= 0x77F) || (c >= 0xFB50 && c <= 0xFDFF) ||
+         (c >= 0xFE70 && c <= 0xFEFE);
+}
+// The Arabic of DejaVu Sans is taller than a line in San Francisco: an alef with hamza would lose its hamza in labels.
+#define ARABIC_SCALE 0.93
 
 // Characters that take no space and show nothing.
 static int is_invisible(uint32_t c) {
@@ -484,6 +493,7 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
   double gsize = size * f->scale, track = f->kind == KIND_SYSTEM ? sf_tracking(size) * size : 0;
   int joined = 0;  // the previous character was a zero-width joiner inside an emoji sequence
   int prev = -1;   // the glyph a combining mark goes on
+  double prev_track = 0;
   int prev_emoji = 0;
   for (size_t i = 0; i < n;) {
     size_t at = i;
@@ -506,10 +516,13 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
     const Glyph *g = glyph_for(f, cut, c, emoji);
     Placed *p = &out[count];
     *p = (Placed){.at = at, .file = g->file, .gid = g->gid, .size = g->file < 0 ? size : gsize, .ch = c};
+    int arabic = is_arabic(c);
+    double spacing = arabic ? 0 : track;  // its letters touch
+    if (arabic && g->file >= 0 && g->file != f->primary) p->size *= ARABIC_SCALE;
     if (is_mark(c)) {
       double w = (g->right - g->left) * p->size;
       if (prev >= 0)
-        p->x = out[prev].x + (out[prev].advance - track) / 2 - w / 2 - g->left * p->size;
+        p->x = out[prev].x + (out[prev].advance - prev_track) / 2 - w / 2 - g->left * p->size;
       else
         p->x = x - g->left * p->size;
       count++;
@@ -524,12 +537,13 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
     } else if (f->tabular && c >= '0' && c <= '9') {
       double want = f->digit * p->size;
       p->x += (want - p->advance) / 2;
-      p->advance = want + track;
+      p->advance = want + spacing;
     } else {
-      p->advance += track;
+      p->advance += spacing;
     }
     x += p->advance;
     prev = count++;
+    prev_track = spacing;
     prev_emoji = emoji;
   }
   *width = x;

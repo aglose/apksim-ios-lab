@@ -10,7 +10,7 @@
   CGSize shift;
   UIView *view;
   UILabel *label;
-  UIImageView *picture;
+  UIImageView *picture, *fill;
 }
 @end
 @implementation ApxSegment
@@ -37,9 +37,11 @@
 @implementation UISegmentedControl {
   NSMutableArray<ApxSegment *> *_all;
   UIView *_plate;
-  NSMutableArray<UIView *> *_lines;
+  NSMutableArray<UIImageView *> *_lines;
   NSMutableDictionary<NSNumber *, NSDictionary *> *_attributes;
   NSInteger _pressed;
+  NSMutableDictionary<NSNumber *, UIImage *> *_fills;     // the app's own look, by state
+  NSMutableDictionary<NSString *, UIImage *> *_dividers;  // by the states to the left and right
 }
 - (void)_apxSetUp {
   _all = [NSMutableArray array];
@@ -221,17 +223,44 @@
   [self _apxContentChanged];
 }
 - (NSDictionary *)titleTextAttributesForState:(UIControlState)state { return _attributes[@(state)]; }
+// Images of the app's own replace the whole look: no plate, no rounded corners.
 - (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(NSInteger)metrics {
-  if (image && image.size.width > 1) apx_gap("-[UISegmentedControl setBackgroundImage:forState:barMetrics:]");
-  if (state == UIControlStateNormal)
-    self.backgroundColor = image ? UIColor.clearColor : UIColor.tertiarySystemFillColor;
+  if (metrics != UIBarMetricsDefault) return;
+  if (!_fills) _fills = [NSMutableDictionary dictionary];
+  if (image) _fills[@(state)] = image;
+  else [_fills removeObjectForKey:@(state)];
+  BOOL own = _fills.count > 0;
+  if (state == UIControlStateNormal || !own) {
+    self.backgroundColor = own ? UIColor.clearColor : UIColor.tertiarySystemFillColor;
+    self.layer.cornerRadius = own ? 0 : 9;
+  }
+  [self setNeedsLayout];
+}
+- (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(NSInteger)metrics {
+  return metrics == UIBarMetricsDefault ? _fills[@(state)] : nil;
+}
+static NSString *between(UIControlState left, UIControlState right) {
+  return [NSString stringWithFormat:@"%lu,%lu", (unsigned long)left, (unsigned long)right];
 }
 - (void)setDividerImage:(UIImage *)image
     forLeftSegmentState:(UIControlState)left
       rightSegmentState:(UIControlState)right
              barMetrics:(NSInteger)metrics {
-  if (image && image.size.width > 1)
-    apx_gap("-[UISegmentedControl setDividerImage:forLeftSegmentState:rightSegmentState:barMetrics:]");
+  if (metrics != UIBarMetricsDefault) return;
+  if (!_dividers) _dividers = [NSMutableDictionary dictionary];
+  if (image) _dividers[between(left, right)] = image;
+  else [_dividers removeObjectForKey:between(left, right)];
+  [self setNeedsLayout];
+}
+- (UIImage *)dividerImageForLeftSegmentState:(UIControlState)left
+                           rightSegmentState:(UIControlState)right
+                                  barMetrics:(NSInteger)metrics {
+  return metrics == UIBarMetricsDefault ? _dividers[between(left, right)] : nil;
+}
+- (UIImage *)_apxFillOf:(ApxSegment *)s on:(BOOL)on {
+  UIImage *normal = _fills[@(UIControlStateNormal)];
+  if (s->disabled || !self.enabled) return _fills[@(UIControlStateDisabled)] ?: normal;
+  return on ? _fills[@(UIControlStateSelected)] ?: _fills[@(UIControlStateHighlighted)] ?: normal : normal;
 }
 
 - (NSDictionary *)_apxAttributes:(BOOL)on enabled:(BOOL)enabled {
@@ -294,7 +323,8 @@
   CGRect frames[n + 1];
   [self _apxFrames:frames];
   NSInteger shown = _momentary ? _pressed : _selectedSegmentIndex;
-  _plate.hidden = shown < 0;
+  BOOL own = _fills.count > 0;
+  _plate.hidden = shown < 0 || own;
   _plate.backgroundColor =
       _selectedSegmentTintColor ?: [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
         return t.userInterfaceStyle == UIUserInterfaceStyleDark
@@ -303,8 +333,7 @@
       }];
   if (shown >= 0) _plate.frame = CGRectInset(frames[shown], 2, 2);
   while (_lines.count + 1 < n) {
-    UIView *line = [[UIView alloc] initWithFrame:CGRectZero];
-    line.backgroundColor = UIColor.separatorColor;
+    UIImageView *line = [[UIImageView alloc] initWithFrame:CGRectZero];
     line.userInteractionEnabled = NO;
     [self insertSubview:line atIndex:0];
     [_lines addObject:line];
@@ -312,14 +341,28 @@
   for (NSUInteger i = 0; i < _lines.count; i++) {
     BOOL there = i + 1 < n && shown != (NSInteger)i && shown != (NSInteger)i + 1;
     _lines[i].hidden = !there;
-    if (there)
-      _lines[i].frame = CGRectMake(MAX(frames[i].origin.x, frames[i + 1].origin.x), 7, 1, self.bounds.size.height - 14);
+    double x = i + 1 < n ? MAX(frames[i].origin.x, frames[i + 1].origin.x) : 0;
+    UIImage *image = nil;
+    if (_dividers.count && i + 1 < n) {
+      UIControlState left = shown == (NSInteger)i ? UIControlStateSelected : UIControlStateNormal,
+                     right = shown == (NSInteger)i + 1 ? UIControlStateSelected : UIControlStateNormal;
+      image = _dividers[between(left, right)] ?: _dividers[between(0, 0)];
+      _lines[i].hidden = NO;
+    }
+    _lines[i].image = image;
+    _lines[i].backgroundColor = image || _dividers.count ? nil : UIColor.separatorColor;
+    if (image) _lines[i].frame = CGRectMake(x - image.size.width / 2, 0, image.size.width, self.bounds.size.height);
+    else if (there) _lines[i].frame = CGRectMake(x, 7, 1, self.bounds.size.height - 14);
+    if (image) [self bringSubviewToFront:_lines[i]];
   }
   for (NSUInteger i = 0; i < n; i++) {
     ApxSegment *s = _all[i];
     BOOL on = (NSInteger)i == shown, enabled = !s->disabled && self.enabled;
     s->view.frame = frames[i];
     ((ApxSegmentView *)s->view).on = (NSInteger)i == _selectedSegmentIndex;
+    if (own && !s->fill) [s->view insertSubview:s->fill = [[UIImageView alloc] initWithFrame:CGRectZero] atIndex:0];
+    s->fill.frame = s->view.bounds;
+    s->fill.image = own ? [self _apxFillOf:s on:on] : nil;
     CGRect inside = CGRectOffset(s->view.bounds, s->shift.width, s->shift.height);
     NSDictionary *a = [self _apxAttributes:on enabled:enabled];
     s->label.hidden = s->image != nil;

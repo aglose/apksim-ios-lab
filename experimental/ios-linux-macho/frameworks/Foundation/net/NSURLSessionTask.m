@@ -291,7 +291,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
     if (![r valueForHTTPHeaderField:name]) [r setValue:[extra[k] description] forHTTPHeaderField:name];
   }
   _current = [r copy];
-  _expectSend = r.HTTPBody.length;
+  _expectSend = r.HTTPBodyStream ? [self _apxStreamLength] : (int64_t)r.HTTPBody.length;
   _progress = [NSProgress discreteProgressWithTotalUnitCount:-1];
   __weak NSURLSessionTask *weak = self;
   _progress.cancellationHandler = ^{ [weak cancel]; };
@@ -310,7 +310,12 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   struct stat st;
   if (data) _expectSend = data.length;
   else if (file && !stat(file.fileSystemRepresentation, &st)) _expectSend = st.st_size;
-  else if (streamed) _expectSend = NSURLSessionTransferSizeUnknown;
+  else if (streamed) _expectSend = [self _apxStreamLength];
+}
+// Only the request's own Content-Length tells what a stream has.
+- (int64_t)_apxStreamLength {
+  NSString *given = [_current valueForHTTPHeaderField:@"Content-Length"];
+  return given.length ? given.longLongValue : NSURLSessionTransferSizeUnknown;
 }
 - (void)_setResume:(NSDictionary *)info {
   NSString *path = info[@"NSURLSessionResumeInfoTempFileName"];

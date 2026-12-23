@@ -36,7 +36,8 @@ void check_strings(void) {
   SAME(@"Straße".uppercaseString, @"STRASSE");
   SAME(@"ÀÉ".lowercaseString, @"àé");
   SAME(@"hello big-world it's".capitalizedString, @"Hello Big-World It's");
-  NSLocale *turkish = [NSLocale localeWithLocaleIdentifier:@"tr_TR"], *dutch = [NSLocale localeWithLocaleIdentifier:@"nl_NL"];
+  NSLocale *turkish = [NSLocale localeWithLocaleIdentifier:@"tr_TR"],
+           *dutch = [NSLocale localeWithLocaleIdentifier:@"nl_NL"];
   SAME([@"istanbul ılık" uppercaseStringWithLocale:turkish], @"\u0130STANBUL ILIK");
   SAME([@"\u0130STANBUL ILIK" lowercaseStringWithLocale:turkish], @"istanbul ılık");
   SAME([@"izmir DIŞ" capitalizedStringWithLocale:turkish], @"\u0130zmir Dış");

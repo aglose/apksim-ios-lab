@@ -168,9 +168,13 @@ SYMBOLS(shortStandaloneQuarterSymbols, setShortStandaloneQuarterSymbols, nShortA
 - (void)setPMSymbol:(NSString *)s { _pm = [s copy]; }
 
 // ---- Formatting ----
-static void put_number(APXBuf *b, long v, int width) {
+static void put_number(APXBuf *b, int loc, long v, int width) {
   char s[32];
-  APXBufAscii(b, s, snprintf(s, sizeof s, "%0*ld", width, v));
+  int n = snprintf(s, sizeof s, "%0*ld", width, v);
+  unichar zero = APXZeroDigit(loc);
+  if (zero == '0') APXBufAscii(b, s, n);
+  else
+    for (int i = 0; i < n; i++) APXBufChar(b, s[i] == '-' ? '-' : zero + s[i] - '0');
 }
 static void put_offset(APXBuf *b, int offset, BOOL colon, BOOL minutes, BOOL seconds) {
   int a = abs(offset);
@@ -229,17 +233,17 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
       return YES;
     case 'y': case 'U': case 'r': {
       long y = f->year > 0 ? f->year : 1 - f->year;
-      put_number(b, n == 2 ? y % 100 : y, n);
+      put_number(b, loc, n == 2 ? y % 100 : y, n);
       return YES;
     }
-    case 'u': put_number(b, f->year, n); return YES;
+    case 'u': put_number(b, loc, f->year, n); return YES;
     case 'Y': case 'w': case 'W': {
       NSCalendar *cal = [calendar copy];
       cal.timeZone = zone;
       NSDateComponents *w =
           [cal components:NSCalendarUnitWeekOfYear | NSCalendarUnitWeekOfMonth | NSCalendarUnitYearForWeekOfYear
                  fromDate:[NSDate dateWithTimeIntervalSinceReferenceDate:t]];
-      put_number(b,
+      put_number(b, loc,
                  c == 'w'   ? w.weekOfYear
                  : c == 'W' ? w.weekOfMonth
                  : n == 2   ? w.yearForWeekOfYear % 100
@@ -249,8 +253,8 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     }
     case 'Q': case 'q': {
       int q = (f->month - 1) / 3;
-      if (n <= 2) put_number(b, q + 1, n);
-      else if (n == 5) put_number(b, q + 1, 1);
+      if (n <= 2) put_number(b, loc, q + 1, n);
+      else if (n == 5) put_number(b, loc, q + 1, 1);
       else
         [self apx_put:loc names:c == 'Q' ? (n == 4 ? nQuarter : nShortQuarter)
                                 : n == 4 ? nAloneQuarter
@@ -260,7 +264,7 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
       return YES;
     }
     case 'M': case 'L':
-      if (n <= 2) put_number(b, f->month, n);
+      if (n <= 2) put_number(b, loc, f->month, n);
       else
         [self apx_put:loc names:(c == 'M' ? nMonth : nAloneMonth) + (n == 4   ? 0
                                                                      : n == 3 ? 1
@@ -268,13 +272,13 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
                 index:f->month - 1
                  into:b];
       return YES;
-    case 'd': put_number(b, f->day, n); return YES;
-    case 'D': put_number(b, f->days - APXDaysFromDate(f->year, 1, 1) + 1, n); return YES;
-    case 'F': put_number(b, (f->day - 1) / 7 + 1, n); return YES;
-    case 'g': put_number(b, f->days + 40587, n); return YES;
+    case 'd': put_number(b, loc, f->day, n); return YES;
+    case 'D': put_number(b, loc, f->days - APXDaysFromDate(f->year, 1, 1) + 1, n); return YES;
+    case 'F': put_number(b, loc, (f->day - 1) / 7 + 1, n); return YES;
+    case 'g': put_number(b, loc, f->days + 40587, n); return YES;
     case 'e': case 'c':
       if (n <= 2) {
-        put_number(b, APXFloorMod(f->weekday - (long)calendar.firstWeekday, 7) + 1, c == 'c' ? 1 : n);
+        put_number(b, loc, APXFloorMod(f->weekday - (long)calendar.firstWeekday, 7) + 1, c == 'c' ? 1 : n);
         return YES;
       }  // fall through
     case 'E':
@@ -305,22 +309,22 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
       else APXBufUTF8(b, s, strlen(s));
       return YES;
     }
-    case 'h': put_number(b, f->hour % 12 ?: 12, n); return YES;
-    case 'H': put_number(b, f->hour, n); return YES;
-    case 'k': put_number(b, f->hour ?: 24, n); return YES;
-    case 'K': put_number(b, f->hour % 12, n); return YES;
-    case 'm': put_number(b, f->minute, n); return YES;
-    case 's': put_number(b, f->second, n); return YES;
+    case 'h': put_number(b, loc, f->hour % 12 ?: 12, n); return YES;
+    case 'H': put_number(b, loc, f->hour, n); return YES;
+    case 'k': put_number(b, loc, f->hour ?: 24, n); return YES;
+    case 'K': put_number(b, loc, f->hour % 12, n); return YES;
+    case 'm': put_number(b, loc, f->minute, n); return YES;
+    case 's': put_number(b, loc, f->second, n); return YES;
     case 'S': {
       // Milliseconds are all there is: further digits are zero. A date a hair below its millisecond counts as it.
       int ms = (int)MIN(floor((t - floor(t)) * 1000 + 1e-4), 999);
-      char digits[4];
-      snprintf(digits, sizeof digits, "%03d", ms);
-      for (int i = 0; i < n; i++) APXBufAscii(b, i < 3 ? digits + i : "0", 1);
+      if (n < 3) ms /= n == 1 ? 100 : 10;
+      put_number(b, loc, ms, MIN(n, 3));
+      for (int i = 3; i < n; i++) put_number(b, loc, 0, 1);
       return YES;
     }
     case 'A':
-      put_number(b, (f->hour * 3600L + f->minute * 60 + f->second) * 1000 + f->nanosecond / 1000000, n);
+      put_number(b, loc, (f->hour * 3600L + f->minute * 60 + f->second) * 1000 + f->nanosecond / 1000000, n);
       return YES;
     case 'Z':
       if (n == 4) APXBufStr(b, APXZoneGMT(loc, f->offset, 'l'));
@@ -462,10 +466,9 @@ static BOOL read_digits(const APXStr *s, NSUInteger *at, NSUInteger most, long *
   NSUInteger i = *at, n = 0;
   long v = 0;
   for (; i < s->n && n < most; i++, n++) {
-    uint32_t c = APXAt(s, i);
-    if (c >= 0xff10 && c <= 0xff19) c = c - 0xff10 + '0';
-    if (c < '0' || c > '9') break;
-    v = MIN(v * 10 + (long)c - '0', 100000000000000000L);
+    int digit = APXDigitValue(APXAt(s, i));
+    if (digit < 0) break;
+    v = MIN(v * 10 + digit, 100000000000000000L);
   }
   if (count) *count = n;
   if (!n) return NO;

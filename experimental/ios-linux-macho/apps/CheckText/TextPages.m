@@ -21,7 +21,10 @@
 - (void)textViewDidChangeSelection:(UITextView *)v {
   event(@"at %lu,%lu", (unsigned long)v.selectedRange.location, (unsigned long)v.selectedRange.length);
 }
-- (BOOL)textView:(UITextView *)v shouldInteractWithURL:(NSURL *)url inRange:(NSRange)r interaction:(UITextItemInteraction)i {
+- (BOOL)textView:(UITextView *)v
+    shouldInteractWithURL:(NSURL *)url
+                  inRange:(NSRange)r
+              interaction:(UITextItemInteraction)i {
   event(@"link %@ %@", url.absoluteString, [v.text substringWithRange:r]);
   return NO;
 }
@@ -37,7 +40,9 @@ static void keep(UIView *view, id object) { objc_setAssociatedObject(view, "kept
   v.accessibilityIdentifier = @"editor";
   v.layer.borderWidth = 1;
   UIToolbar *bar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
-  bar.items = @[ [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:v action:@selector(resignFirstResponder)] ];
+  bar.items = @[ [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                               target:v
+                                                               action:@selector(resignFirstResponder)] ];
   v.inputAccessoryView = bar;
   v.delegate = d;
   keep(v, d);
@@ -61,6 +66,43 @@ static void keep(UIView *view, id object) { objc_setAssociatedObject(view, "kept
     [v.widthAnchor constraintEqualToConstant:200],
     [v.bottomAnchor constraintEqualToAnchor:self.page.keyboardLayoutGuide.topAnchor constant:-8],
   ]];
+}
+// A chat's composer: the accessory of the controller itself, as high as the text in it.
+- (void)showDock {
+  UIView *dock = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 50)];
+  dock.autoresizingMask = UIViewAutoresizingFlexibleHeight;
+  dock.backgroundColor = UIColor.secondarySystemBackgroundColor;
+  dock.accessibilityIdentifier = @"dock";
+  UITextView *v = [[UITextView alloc] init];
+  v.font = [UIFont systemFontOfSize:17];
+  v.scrollEnabled = NO;
+  v.accessibilityIdentifier = @"docked";
+  v.translatesAutoresizingMaskIntoConstraints = NO;
+  CTEditor *d = [[CTEditor alloc] init];
+  v.delegate = d;
+  keep(v, d);
+  [dock addSubview:v];
+  UILayoutGuide *safe = dock.safeAreaLayoutGuide;
+  [NSLayoutConstraint activateConstraints:@[
+    [v.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+    [v.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+    [v.topAnchor constraintEqualToAnchor:dock.topAnchor constant:8],
+    [v.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+  ]];
+  self.dock = dock;
+  [self becomeFirstResponder];
+  UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+  b.frame = CGRectMake(20, 20, 200, 40);
+  [b setTitle:@"Present" forState:UIControlStateNormal];
+  __weak CTPagesController *weak = self;
+  [b addAction:[UIAction actionWithHandler:^(UIAction *a) {
+       UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Above" message:nil
+                                                               preferredStyle:UIAlertControllerStyleActionSheet];
+       [alert addAction:[UIAlertAction actionWithTitle:@"Fine" style:UIAlertActionStyleCancel handler:nil]];
+       [weak presentViewController:alert animated:YES completion:nil];
+     }]
+      forControlEvents:UIControlEventTouchUpInside];
+  [self.page addSubview:b];
 }
 - (void)showLinks {
   CTEditor *d = [[CTEditor alloc] init];

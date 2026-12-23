@@ -1,5 +1,5 @@
-// The text view: a scroll view over one container of a TextKit stack. What is on screen (and a little around it) is drawn
-// by one subview, so an app's own drawRect: of the text view shows below the text, as on iOS.
+// The text view: a scroll view over one container of a TextKit stack. What is on screen (and a little around it) is
+// drawn by one subview, so an app's own drawRect: of the text view shows below the text, as on iOS.
 #import "TextEditing_Private.h"
 #import "UIKit/gfx/UIFont_Private.h"
 #import "TextKit_Private.h"
@@ -189,7 +189,9 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
 - (UIFont *)font { return [self _apxStyle:NSFontAttributeName]; }
 - (void)setFont:(UIFont *)font { [self _apxSet:NSFontAttributeName value:font]; }
 - (UIColor *)textColor { return [self _apxStyle:NSForegroundColorAttributeName]; }
-- (void)setTextColor:(UIColor *)color { [self _apxSet:NSForegroundColorAttributeName value:color ?: UIColor.labelColor]; }
+- (void)setTextColor:(UIColor *)color {
+  [self _apxSet:NSForegroundColorAttributeName value:color ?: UIColor.labelColor];
+}
 - (NSTextAlignment)textAlignment {
   NSParagraphStyle *p = [self _apxStyle:NSParagraphStyleAttributeName];
   return p ? p.alignment : NSTextAlignmentNatural;
@@ -212,7 +214,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
                        inRange:NSMakeRange(0, _storage.length)
                        options:0
                     usingBlock:^(NSParagraphStyle *p, NSRange range, BOOL *stop) {
-                      [self->_storage addAttribute:NSParagraphStyleAttributeName value:aligned(p, alignment) range:range];
+                      [self->_storage addAttribute:NSParagraphStyleAttributeName
+                                             value:aligned(p, alignment)
+                                             range:range];
                     }];
   [_storage endEditing];
   [self _apxTextChanged];
@@ -222,7 +226,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (_typing && NSEqualRanges(range, _sel)) return _typing;
   if (!_storage.length) return [self _apxFilled:_plain];
   // As the first character that goes away, or as the one before.
-  return [self _apxAttributesAt:range.length || !range.location ? MIN(range.location, _storage.length - 1) : range.location - 1];
+  return [self
+      _apxAttributesAt:range.length || !range.location ? MIN(range.location, _storage.length - 1) : range.location - 1];
 }
 - (void)setTypingAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes {
   if (_storage.length) _typing = [attributes copy];
@@ -338,7 +343,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (CGSize)intrinsicContentSize {
   return self.scrollEnabled ? CGSizeMake(UIViewNoIntrinsicMetric, UIViewNoIntrinsicMetric) : [self _apxSizeForWidth:0];
 }
-- (CGFloat)_apxFirstBaseline { return _textContainerInset.top + [_layoutManager _apxLayoutFor:_container].firstBaseline; }
+- (CGFloat)_apxFirstBaseline {
+  return _textContainerInset.top + [_layoutManager _apxLayoutFor:_container].firstBaseline;
+}
 - (CGFloat)_apxLastBaseline {
   ApxTextLayout *l = [_layoutManager _apxLayoutFor:_container];
   return _textContainerInset.bottom + l.usedSize.height - l.lastBaseline;
@@ -430,9 +437,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (NSString *)_apxPasted:(NSString *)text { return text; }
 - (void)_apxReplace:(NSRange)range with:(id)text {
   range = [self _apxClamp:range];
-  NSAttributedString *new = [text isKindOfClass:[NSAttributedString class]]
-                                ? text
-                                : [[NSAttributedString alloc] initWithString:text attributes:[self _apxTypingFor:range]];
+  NSAttributedString *new = text;
+  if (![text isKindOfClass:[NSAttributedString class]])
+    new = [[NSAttributedString alloc] initWithString:text attributes:[self _apxTypingFor:range]];
   [self _apxRecord:range length:new.length];
   [self _apxSwap:range with:new];
 }
@@ -536,7 +543,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (self.isFirstResponder) return YES;
   if (!self.window || ![self canBecomeFirstResponder]) return NO;
   id<UITextViewDelegate> d = [self _apxDelegate];
-  if (_editable && [d respondsToSelector:@selector(textViewShouldBeginEditing:)] && ![d textViewShouldBeginEditing:self])
+  if (_editable && [d respondsToSelector:@selector(textViewShouldBeginEditing:)] &&
+      ![d textViewShouldBeginEditing:self])
     return NO;
   return [super becomeFirstResponder];
 }
@@ -612,7 +620,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (g == _press || _editable || _sel.length || _tap->_count > 1) return YES;
   CGPoint p = [g locationInView:self];
   NSRange range;
-  return [self _apxTarget:p key:NSLinkAttributeName range:&range] || [self _apxTarget:p key:NSAttachmentAttributeName range:&range];
+  return [self _apxTarget:p key:NSLinkAttributeName range:&range] || [self _apxTarget:p
+                                                                                  key:NSAttachmentAttributeName
+                                                                                range:&range];
 }
 - (NSUInteger)_apxWordEdge:(CGPoint)p {  // where a tap puts the caret: at the nearer end of a word
   NSUInteger at = ((ApxTextPosition *)[self closestPositionToPoint:p]).index;
@@ -700,7 +710,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
                     usingBlock:^(id link, NSRange range, BOOL *stop) {
                       NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
                       NSString *all = self->_storage.string;
-                      for (; range.length && [space characterIsMember:[all characterAtIndex:range.location]]; range.length--)
+                      for (; range.length && [space characterIsMember:[all characterAtIndex:range.location]];
+                           range.length--)
                         range.location++;
                       if (!link || !range.length) return;
                       UIAccessibilityElement *e = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:self];
@@ -712,9 +723,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   return links.count ? links : nil;
 }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p; frame = %@; text = '%@'; contentOffset: %@; contentSize: %@>", [self class],
-                                    self, NSStringFromCGRect(self.frame), self.text, NSStringFromCGPoint(self.contentOffset),
-                                    NSStringFromCGSize([super contentSize])];
+  return [NSString stringWithFormat:@"<%@: %p; frame = %@; text = '%@'; contentOffset: %@; contentSize: %@>",
+                                    [self class], self, NSStringFromCGRect(self.frame), self.text,
+                                    NSStringFromCGPoint(self.contentOffset), NSStringFromCGSize([super contentSize])];
 }
 
 #include "TextInput.inc.h"

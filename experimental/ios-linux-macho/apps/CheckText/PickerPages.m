@@ -6,15 +6,21 @@ static void keep(UIView *view, id object) { objc_setAssociatedObject(view, "kept
 @interface CTFruit : NSObject <UIPickerViewDataSource, UIPickerViewDelegate>
 @end
 @implementation CTFruit
-- (NSArray *)names { return [@"Apple Banana Cherry Date Elderberry Fig Grape Honeydew Imbe Jackfruit Kiwi Lemon" componentsSeparatedByString:@" "]; }
+- (NSArray *)names {
+  return [@"Apple Banana Cherry Date Elderberry Fig Grape Honeydew Imbe Jackfruit Kiwi Lemon"
+      componentsSeparatedByString:@" "];
+}
 - (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)v { return 3; }
 - (NSInteger)pickerView:(UIPickerView *)v numberOfRowsInComponent:(NSInteger)c { return c == 2 ? 3 : 12; }
 - (UIView *)pickerView:(UIPickerView *)v viewForRow:(NSInteger)r forComponent:(NSInteger)c reusingView:(UIView *)old {
   UILabel *l = (UILabel *)old ?: [[UILabel alloc] init];
   l.font = [UIFont systemFontOfSize:19];
   l.textAlignment = NSTextAlignmentCenter;
-  l.textColor = c == 2 ? @[ UIColor.systemRedColor, UIColor.systemGreenColor, UIColor.systemBlueColor ][(NSUInteger)r] : UIColor.labelColor;
-  l.text = c == 0 ? self.names[(NSUInteger)r] : c == 1 ? [NSString stringWithFormat:@"%ld kg", (long)r + 1] : @[ @"red", @"green", @"blue" ][(NSUInteger)r];
+  l.textColor = c == 2 ? @[ UIColor.systemRedColor, UIColor.systemGreenColor, UIColor.systemBlueColor ][(NSUInteger)r]
+                       : UIColor.labelColor;
+  l.text = c == 0   ? self.names[(NSUInteger)r]
+           : c == 1 ? [NSString stringWithFormat:@"%ld kg", (long)r + 1]
+                    : @[ @"red", @"green", @"blue" ][(NSUInteger)r];
   return l;
 }
 - (void)pickerView:(UIPickerView *)v didSelectRow:(NSInteger)r inComponent:(NSInteger)c {
@@ -56,6 +62,14 @@ static NSDate *day(NSInteger year, NSInteger month, NSInteger day, NSInteger hou
   [b addAction:[UIAction actionWithHandler:^(UIAction *a) { [v selectRow:10 inComponent:0 animated:YES]; }]
       forControlEvents:UIControlEventTouchUpInside];
   [self.page addSubview:b];
+  UIPickerView *keys = [[UIPickerView alloc] init];  // instead of the keyboard
+  keys.accessibilityIdentifier = @"keys";
+  keys.dataSource = fruit;
+  UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 290, 300, 40)];
+  field.borderStyle = UITextBorderStyleRoundedRect;
+  field.accessibilityIdentifier = @"field";
+  field.inputView = keys;
+  [self.page addSubview:field];
 }
 - (UIDatePicker *)picker:(UIDatePickerMode)mode style:(UIDatePickerStyle)style at:(CGFloat)y {
   CTDates *dates = [[CTDates alloc] init];

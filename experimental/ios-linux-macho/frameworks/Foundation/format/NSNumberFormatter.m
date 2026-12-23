@@ -505,19 +505,18 @@ static Digits digits_of(NSNumber *n) {
   if (!shown && !fraction) shown = 1;
   if (whole > maxInt) shown = (int)maxInt;
   int size = self.usesGroupingSeparator ? (int)self.groupingSize : 0, size2 = (int)self.secondaryGroupingSize ?: size;
+  unichar zero = APXZeroDigit(_loc);
   const char *least_grouped = APXLoc(_loc, "n.mgd");
   if (size && shown < size + (least_grouped ? atoi(least_grouped) : 1)) size = 0;
   for (int i = shown; i > 0; i--) {  // the digit with weight 10^(i-1)
     int k = x->point - i;
-    char c = k < 0 || k >= x->n ? '0' : x->d[k];
-    APXBufAscii(&b, &c, 1);
+    APXBufChar(&b, k < 0 || k >= x->n ? zero : zero + x->d[k] - '0');
     if (size && i > size && (i - 1 - size) % size2 == 0 && i - 1 >= size) APXBufStr(&b, group);
   }
   if (fraction || self.alwaysShowsDecimalSeparator) APXBufStr(&b, point);
   for (int i = 0; i < fraction; i++) {
     int k = x->point + i;
-    char c = k < 0 || k >= x->n ? '0' : x->d[k];
-    APXBufAscii(&b, &c, 1);
+    APXBufChar(&b, k < 0 || k >= x->n ? zero : zero + x->d[k] - '0');
   }
   return APXBufString(&b);
 }
@@ -536,8 +535,9 @@ static Digits digits_of(NSNumber *n) {
            mode);
   if (m.n && m.point > before) m.point--, exponent++;
   NSString *mantissa = [self apx_plain:&m point:point group:@""];
-  return [NSString stringWithFormat:@"%@%@%@%0*d", mantissa, self.exponentSymbol, exponent < 0 ? self.minusSign : @"",
-                                    MAX(_plus.minExponent, 1), abs(exponent)];
+  NSString *power = [NSString stringWithFormat:@"%0*d", MAX(_plus.minExponent, 1), abs(exponent)];
+  return [NSString stringWithFormat:@"%@%@%@%@", mantissa, self.exponentSymbol, exponent < 0 ? self.minusSign : @"",
+                                    APXLocalDigits(_loc, power)];
 }
 
 - (NSString *)stringFromNumber:(NSNumber *)number {
@@ -616,17 +616,22 @@ static Digits digits_of(NSNumber *n) {
 
 // ---- Parsing ----
 static BOOL is_space(unichar c) { return APXIsWhitespace(c, NO); }
-// Length of text at i, spaces of any kind being alike; -1 when it is not there.
+static BOOL is_mark(unichar c) { return c == 0x200e || c == 0x200f || c == 0x61c; }  // of direction: nobody types them
+static BOOL digit_at(const APXStr *s, NSUInteger i) { return i < s->n && APXDigitValue(APXAt(s, i)) >= 0; }
+// Length of text at i, spaces of any kind being alike and marks of direction left out; -1 when it is not there.
 static long match(const APXStr *s, NSUInteger i, NSString *text) {
   if (!text.length) return 0;
   APXStr t = APXStrOpen(text);
-  NSUInteger k = 0;
-  for (; k < t.n && i + k < s->n; k++) {
-    unichar a = APXAt(&t, k), b = APXAt(s, i + k);
+  NSUInteger k = 0, j = i;
+  for (;; k++, j++) {
+    while (k < t.n && is_mark(APXAt(&t, k))) k++;
+    while (j < s->n && is_mark(APXAt(s, j))) j++;
+    if (k >= t.n || j >= s->n) break;
+    unichar a = APXAt(&t, k), b = APXAt(s, j);
     BOOL dashes = (a == '-' || a == 0x2212) && (b == '-' || b == 0x2212);
     if (a != b && !dashes && !(is_space(a) && is_space(b))) break;
   }
-  long r = k == t.n ? (long)k : -1;
+  long r = k >= t.n ? (long)(j - i) : -1;
   APXStrClose(&t);
   return r;
 }
@@ -668,9 +673,9 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
   if (negative) text[n++] = '-';
   for (; i < s->n && n < 380;) {
     uint32_t c = APXAt(s, i);
-    if (c >= 0xff10 && c <= 0xff19) c = c - 0xff10 + '0';
-    if (c >= '0' && c <= '9') {
-      text[n++] = (char)c, any = YES, i++;
+    int digit = APXDigitValue(c);
+    if (digit >= 0) {
+      text[n++] = (char)('0' + digit), any = YES, i++;
       continue;
     }
     long k;
@@ -679,8 +684,7 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
       continue;
     }
     // A separator counts only between digits.
-    if (grouping && !fraction && any && (k = match(s, i, group)) > 0 && i + k < s->n &&
-        isdigit(MIN(APXAt(s, i + k), 127))) {
+    if (grouping && !fraction && any && (k = match(s, i, group)) > 0 && digit_at(s, i + k)) {
       i += k;
       continue;
     }
@@ -782,15 +786,15 @@ int APXPluralOfFormatted(int loc, double v, NSString *text, NSString *point) {
   long f = 0, t = 0, whole = 0;
   int visible = 0, trimmed = 0;
   for (NSUInteger i = 0; i < (at.length ? at.location : text.length); i++) {
-    unichar c = [text characterAtIndex:i];
-    if (c >= '0' && c <= '9') whole = (whole * 10 + c - '0') % 1000000000000000L;
+    int digit = APXDigitValue([text characterAtIndex:i]);
+    if (digit >= 0) whole = (whole * 10 + digit) % 1000000000000000L;
   }
   double scale = 1, shown = whole;
   for (NSUInteger i = NSMaxRange(at); at.length && i < text.length && visible < 15; i++) {
-    unichar c = [text characterAtIndex:i];
-    if (c < '0' || c > '9') break;
-    f = f * 10 + c - '0', visible++, scale /= 10;
-    if (c != '0') t = f, trimmed = visible;
+    int digit = APXDigitValue([text characterAtIndex:i]);
+    if (digit < 0) break;
+    f = f * 10 + digit, visible++, scale /= 10;
+    if (digit) t = f, trimmed = visible;
   }
   shown += f * scale;
   return apx_plural_cardinal(APXPluralLang(loc), shown, whole, visible, trimmed, f, t);

@@ -281,6 +281,9 @@ def check(app):
     server.stories[99] = {"id": 99, "title": "Fog closes the airport", "image": "/img/99.png", "published_at": None}
     scroll_to("Couldn\u2019t load more. Tap to retry.", 12)
     app.shot("page-failed")
+    a, b, c, d = app.find("Couldn\u2019t load more. Tap to retry.").rect
+    app.expect(abs(a + c - width) <= 2 * scale, f"the footer is at {a, b, c, d}")
+    app.expect(len(app.region(width * 0.25, b, width * 0.75, d)) > 3, "the footer's text is not on the screen")
     server.ids.insert(0, 99)
     app.tap_text("Couldn\u2019t load more. Tap to retry.")
     app.wait_text("37 unread articles")  # 20 and 20 less the one that came twice, 2 of them read

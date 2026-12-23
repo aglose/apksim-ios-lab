@@ -3,6 +3,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
+#import <CoreImage/CIColor.h>
 @class UIImage, UITraitCollection;
 
 @interface UIColor : NSObject <NSSecureCoding, NSCopying>
@@ -11,6 +12,7 @@
 + (UIColor *)colorWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha;
 + (UIColor *)colorWithDisplayP3Red:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha;
 + (UIColor *)colorWithCGColor:(CGColorRef)cgColor;
++ (UIColor *)colorWithCIColor:(CIColor *)ciColor;
 + (UIColor *)colorWithPatternImage:(UIImage *)image;
 + (UIColor *)colorWithDynamicProvider:(UIColor * (^)(UITraitCollection *traitCollection))dynamicProvider;
 + (UIColor *)colorNamed:(NSString *)name;
@@ -22,6 +24,7 @@
 - (UIColor *)initWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha;
 - (UIColor *)initWithDisplayP3Red:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha;
 - (UIColor *)initWithCGColor:(CGColorRef)cgColor;
+- (UIColor *)initWithCIColor:(CIColor *)ciColor;
 - (UIColor *)initWithPatternImage:(UIImage *)image;
 - (UIColor *)initWithDynamicProvider:(UIColor * (^)(UITraitCollection *traitCollection))dynamicProvider;
 
@@ -38,6 +41,7 @@
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha;
 - (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traitCollection;
 @property(nonatomic, readonly) CGColorRef CGColor;
+@property(nonatomic, readonly) CIColor *CIColor;  // raises for a color that was not made from one
 - (CGColorRef)CGColor NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;  // ARC keeps the owner alive while it is used
 @end
 
@@ -60,5 +64,8 @@
 @property(class, nonatomic, readonly) UIColor *groupTableViewBackgroundColor;
 @property(class, nonatomic, readonly) UIColor *viewFlipsideBackgroundColor, *scrollViewTexturedBackgroundColor;
 @property(class, nonatomic, readonly) UIColor *underPageBackgroundColor;
+@end
+@interface CIColor (UIKitAdditions)
+- (instancetype)initWithColor:(UIColor *)color;
 @end
 #endif

@@ -15,7 +15,6 @@ static const double kEditWidth = 38, kReorderWidth = 36;
 
 - (void)_apxSetUp {
   _contentView = [[UIView alloc] initWithFrame:self.bounds];
-  _contentView.layoutMargins = UIEdgeInsetsMake(11, 16, 11, 16);
   [self addSubview:_contentView];
   _selectionStyle = UITableViewCellSelectionStyleDefault;
   _shouldIndentWhileEditing = YES;
@@ -23,6 +22,7 @@ static const double kEditWidth = 38, kReorderWidth = 36;
   _indentationWidth = 10;
   _margin = 16;
   _needsConfiguration = YES;
+  [self _apxGiveMargins];
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
   if ((self = [super initWithFrame:CGRectMake(0, 0, 320, 44)])) {
@@ -59,9 +59,15 @@ static const double kEditWidth = 38, kReorderWidth = 36;
   return self;
 }
 - (void)_apxSetReuseIdentifier:(NSString *)identifier { _reuseIdentifier = [identifier copy]; }
+// The content view's margins: smaller towards an accessory, which has room of its own.
+- (void)_apxGiveMargins {
+  BOOL accessory = _editing ? _editingAccessoryType || _editingAccessoryView : _accessoryType || _accessoryView;
+  NSDirectionalEdgeInsets m = NSDirectionalEdgeInsetsMake(11, _margin, 11, accessory ? 8 : _margin);
+  [_contentView _apxChangeMargins:_givenMargins to:m];
+  _givenMargins = m;
+}
 - (void)_apxTableChanged {
-  UIEdgeInsets m = UIEdgeInsetsMake(11, _margin, 11, _margin);
-  if (!UIEdgeInsetsEqualToEdgeInsets(_contentView.layoutMargins, m)) _contentView.layoutMargins = m;
+  [self _apxGiveMargins];
   [self setNeedsLayout];
 }
 - (void)setBackgroundColor:(UIColor *)color {
@@ -359,6 +365,7 @@ static CGSize size_of(UIView *v) {
         withHorizontalFittingPriority:(UILayoutPriority)across
               verticalFittingPriority:(UILayoutPriority)down {
   [self _apxConfigure];
+  [self _apxGiveMargins];
   if (size.width <= 0)
     return [super systemLayoutSizeFittingSize:size withHorizontalFittingPriority:across verticalFittingPriority:down];
   double x, w, h = 0;
@@ -489,6 +496,7 @@ static CGSize size_of(UIView *v) {
 }
 - (void)layoutSubviews {
   [self _apxConfigure];
+  [self _apxGiveMargins];
   CGRect b = self.bounds;
   double line = [self _apxLine], x, w;
   UIView *accessory = [self _apxAccessory];
@@ -513,8 +521,10 @@ static CGSize size_of(UIView *v) {
 
   BOOL closing = _grouped && _last;
   UIEdgeInsets i = self.separatorInset;
-  if (!_ownInset && _imageView.image && !_configured) i.left = CGRectGetMinX(_textLabel.frame);
+  if (!_ownInset && _imageView.image && !_configured)
+    i.left = rtl ? f.size.width - CGRectGetMaxX(_textLabel.frame) : CGRectGetMinX(_textLabel.frame);
   if ([self _apxShowsEdit]) i.left += kEditWidth;
+  if (rtl) i = UIEdgeInsetsMake(i.top, i.right, i.bottom, i.left);  // the left inset is the leading one
   double left = closing ? 0 : i.left + _safe.left, right = closing ? 0 : i.right + _safe.right;
   _line = [self _apxLine:_line shown:_lines && !(closing && _corners)
                    frame:CGRectMake(left, b.size.height - line, MAX(0, b.size.width - left - right), line)];

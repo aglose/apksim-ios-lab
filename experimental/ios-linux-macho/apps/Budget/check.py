@@ -189,6 +189,8 @@ def other_region(app):
     app.settle()
     app.wait_text("€2,502.55")
     app.shot("9-landscape")
+    # Beside the notch, a section's title starts where the texts of its rows do.
+    app.expect(app.wait_text("CATEGORIES").rect[0] == app.wait_text("Rent (100%)").rect[0] > 100, "the title is not above the rows")
 
 
 def check(app):
