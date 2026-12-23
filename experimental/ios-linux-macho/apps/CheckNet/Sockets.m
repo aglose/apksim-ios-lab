@@ -168,6 +168,55 @@ void CheckSockets(void) {
   OK(Wait(5, ^{ return (BOOL)(turns == 5); }));
   EQI(all, 100000);
   OK(most <= 30000);
+
+  // A barrier runs after what was asked before it and before what was asked after it, also when the close was asked for already.
+  NSMutableString *order = [NSMutableString string];
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  channel = dispatch_io_create(DISPATCH_IO_STREAM, pair[1], queue, ^(int error) { [order appendFormat:@"closed %d", error]; });
+  for (int i = 0; i < 2; i++) {
+    dispatch_io_read(channel, 0, 2, queue, ^(bool done, dispatch_data_t data, int error) {
+      if (done) [order appendFormat:@"%.*s ", (int)((NSData *)data).length, (const char *)((NSData *)data).bytes];
+    });
+    dispatch_io_barrier(channel, ^{
+      BOOL there = dispatch_io_get_descriptor(channel) >= 0;
+      dispatch_async(queue, ^{ [order appendString:there ? @"| " : @"none "]; });
+    });
+  }
+  dispatch_io_close(channel, 0);
+  Wait(0.2, ^{ return NO; });
+  write(pair[0], "abcd", 4);
+  OK(Wait(5, ^{ return [order hasSuffix:@"closed 0"]; }));
+  EQ(order, @"ab | cd | closed 0");
+  close(pair[0]);
+  close(pair[1]);
+
+  // The channel of a file that is not there: its cleanup handler hears why, and so does whoever asks something of it.
+  [order setString:@""];
+  channel = dispatch_io_create_with_path(DISPATCH_IO_STREAM, "/nowhere/file", O_RDONLY, 0, queue, ^(int error) { [order appendFormat:@"cleanup %d ", error]; });
+  OK(channel != nil);
+  if (channel) dispatch_io_read(channel, 0, SIZE_MAX, queue, ^(bool done, dispatch_data_t data, int error) { [order appendFormat:@"%d %d ", done, error]; });
+  OK(Wait(5, ^{ return (BOOL)([order containsString:@"cleanup 2"] && [order containsString:@"1 2 "]); }));
+
+  // A low water mark of SIZE_MAX asks for all in one piece, however it arrives.
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  channel = dispatch_io_create(DISPATCH_IO_STREAM, pair[1], queue, ^(int error) { turns++; });
+  dispatch_io_set_low_water(channel, SIZE_MAX);
+  __block int calls = 0;
+  turns = 0;
+  dispatch_io_read(channel, 0, 6, queue, ^(bool done, dispatch_data_t data, int error) {
+    calls++;
+    if (done) text = [[NSString alloc] initWithData:(NSData *)data encoding:NSUTF8StringEncoding];
+  });
+  for (int i = 0; i < 3; i++) {
+    write(pair[0], &"ababab"[i * 2], 2);
+    Wait(0.1, ^{ return NO; });
+  }
+  dispatch_io_close(channel, 0);
+  OK(Wait(5, ^{ return (BOOL)(turns == 1); }));
+  EQI(calls, 1);
+  EQ(text, @"ababab");
+  close(pair[0]);
+  close(pair[1]);
 }
 
 // ---- CFNetwork's messages, and what CFURL takes apart ----

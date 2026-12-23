@@ -19,7 +19,9 @@ enum { CHUNK = 1 << 16 };
   dispatch_queue_t _queue;
   void (^_cleanup)(int);
   size_t _low, _high;
-  atomic_bool _closed, _stopped;
+  int _error;                     // it could not be made: what is asked of it fails with that
+  BOOL _finished;                 // the descriptor is not its any more
+  atomic_bool _closed, _stopped;  // _closed: set on _order, so what was asked before the call of dispatch_io_close is not refused
   dispatch_group_t _busy;
   dispatch_queue_t _order;  // of its operations and barriers
 }
@@ -122,7 +124,8 @@ static void deliver(__APXTransfer *t, bool done, dispatch_data_t data, int error
       map = dispatch_data_create_map(t->_data, &bytes, &size);
       n = t->_offset < 0 ? write(_fd, bytes, size) : pwrite(_fd, bytes, size, t->_offset);
     } else {
-      size_t most = MIN(t->_left, c ? MIN(c->_high, CHUNK) : CHUNK);
+      size_t most = MIN(t->_left, CHUNK), have = t->_data ? dispatch_data_get_size(t->_data) : 0;
+      if (c) most = MIN(most, c->_high > have ? c->_high - have : 1);
       void *bytes = malloc(most);
       n = t->_offset < 0 ? read(_fd, bytes, most) : pread(_fd, bytes, most, t->_offset);
       if (n > 0) {
@@ -140,7 +143,7 @@ static void deliver(__APXTransfer *t, bool done, dispatch_data_t data, int error
         [self end:t error:0];
         continue;
       }
-      if (!writes && t->_data) deliver(t, false, t->_data, 0), t->_data = nil;
+      if (!writes && t->_data && dispatch_data_get_size(t->_data) >= c->_low) deliver(t, false, t->_data, 0), t->_data = nil;
       dispatch_source_t wait = dispatch_source_create(writes ? DISPATCH_SOURCE_TYPE_WRITE : DISPATCH_SOURCE_TYPE_READ, (uintptr_t)_fd, 0, _work);
       dispatch_source_set_event_handler(wait, ^{
         dispatch_source_cancel(self->_wait[writes]);
@@ -194,60 +197,60 @@ void dispatch_write(dispatch_fd_t fd, dispatch_data_t data, dispatch_queue_t que
 
 @implementation __APXChannel
 - (void)finish {
+  if (_finished) return;
+  _finished = YES;
   void (^cleanup)(int) = _cleanup;
   _cleanup = nil;
   if (_file) file_leave(_file);
-  _file = nil;
   if (cleanup) dispatch_async(_queue, ^{ cleanup(0); });
 }
 - (void)dealloc { [self finish]; }  // its operations hold it, so all are over
 @end
 
-static dispatch_io_t channel(dispatch_io_type_t type, __APXFile *file, dispatch_queue_t queue, void (^cleanup)(int)) {
+static __APXChannel *channel(dispatch_io_type_t type, __APXFile *file, dispatch_queue_t queue, void (^cleanup)(int)) {
   __APXChannel *c = [__APXChannel new];
   c->_type = type, c->_file = file, c->_queue = queue ?: dispatch_get_global_queue(0, 0), c->_cleanup = [cleanup copy], c->_high = SIZE_MAX;
   c->_busy = dispatch_group_create();
   c->_order = dispatch_queue_create("com.apple.libdispatch-io.channelq", NULL);
   return c;
 }
+// There is a channel all the same: the cleanup handler is called at once, and the handlers of its operations get the error too.
+static dispatch_io_t failed(dispatch_io_type_t type, dispatch_queue_t queue, void (^cleanup)(int), int error) {
+  __APXChannel *c = channel(type, nil, queue, nil);
+  c->_error = error;
+  if (cleanup) dispatch_async(c->_queue, ^{ cleanup(error); });
+  return c;
+}
 dispatch_io_t dispatch_io_create(dispatch_io_type_t type, dispatch_fd_t fd, dispatch_queue_t queue, void (^cleanup)(int)) {
   if (type != DISPATCH_IO_STREAM && type != DISPATCH_IO_RANDOM) return nil;
-  if (fcntl(fd, F_GETFL) < 0) {
-    int error = errno;
-    if (cleanup) dispatch_async(queue, ^{ cleanup(error); });
-    return nil;
-  }
+  if (fcntl(fd, F_GETFL) < 0) return failed(type, queue, cleanup, errno);
   return channel(type, file_enter(fd), queue, cleanup);
 }
 dispatch_io_t dispatch_io_create_with_path(dispatch_io_type_t type, const char *path, int flags, mode_t mode, dispatch_queue_t queue, void (^cleanup)(int)) {
-  if (path[0] != '/') return nil;
+  if ((type != DISPATCH_IO_STREAM && type != DISPATCH_IO_RANDOM) || !path || path[0] != '/') return nil;
   int fd = open(path, flags | O_CLOEXEC, mode);
-  if (fd < 0) {
-    int error = errno;
-    if (cleanup) dispatch_async(queue, ^{ cleanup(error); });
-    return nil;
-  }
+  if (fd < 0) return failed(type, queue, cleanup, errno);
   return dispatch_io_create(type, fd, queue, ^(int error) {
     close(fd);
     if (cleanup) cleanup(error);
   });
 }
 dispatch_io_t dispatch_io_create_with_io(dispatch_io_type_t type, dispatch_io_t io, dispatch_queue_t queue, void (^cleanup)(int)) {
-  __APXFile *file = ((__APXChannel *)io)->_file;
-  return file ? channel(type, file_enter(file->_fd), queue, ^(int error) {
+  if (type != DISPATCH_IO_STREAM && type != DISPATCH_IO_RANDOM) return nil;
+  __APXChannel *from = (__APXChannel *)io;
+  if (from->_error || atomic_load(&from->_closed)) return failed(type, queue, cleanup, from->_error ?: ECANCELED);
+  return channel(type, file_enter(from->_file->_fd), queue, ^(int error) {
     (void)io;  // which so keeps the descriptor open
     if (cleanup) cleanup(error);
-  }) : nil;
+  });
 }
 static void start(__APXChannel *c, __APXTransfer *t) {
-  if (atomic_load(&c->_closed)) {
-    deliver(t, true, t->_writes ? t->_data : nil, ECANCELED);
-    return;
-  }
   t->_channel = c;
-  dispatch_group_enter(c->_busy);
-  __APXFile *file = c->_file;
-  dispatch_async(c->_order, ^{ [file start:t]; });
+  dispatch_async(c->_order, ^{
+    if (c->_error || atomic_load(&c->_closed)) return deliver(t, true, t->_writes ? t->_data : nil, c->_error ?: ECANCELED);
+    dispatch_group_enter(c->_busy);  // here: a barrier before it does not wait for it
+    [c->_file start:t];
+  });
 }
 void dispatch_io_read(dispatch_io_t io, off_t offset, size_t length, dispatch_queue_t queue, dispatch_io_handler_t handler) {
   __APXChannel *c = (__APXChannel *)io;
@@ -270,13 +273,20 @@ void dispatch_io_close(dispatch_io_t io, dispatch_io_close_flags_t flags) {
     atomic_store(&c->_stopped, true);
     [c->_file look];
   }
-  if (atomic_exchange(&c->_closed, true)) return;
-  dispatch_async(c->_order, ^{ dispatch_group_notify(c->_busy, c->_order, ^{ [c finish]; }); });
+  dispatch_async(c->_order, ^{
+    if (!atomic_exchange(&c->_closed, true)) dispatch_group_notify(c->_busy, c->_order, ^{ [c finish]; });
+  });
 }
-void dispatch_io_set_high_water(dispatch_io_t io, size_t n) { ((__APXChannel *)io)->_high = MAX(n, 1); }
-void dispatch_io_set_low_water(dispatch_io_t io, size_t n) { ((__APXChannel *)io)->_low = n; }
+void dispatch_io_set_high_water(dispatch_io_t io, size_t n) {
+  __APXChannel *c = (__APXChannel *)io;
+  c->_high = MAX(n, 1), c->_low = MIN(c->_low, c->_high);
+}
+void dispatch_io_set_low_water(dispatch_io_t io, size_t n) {
+  __APXChannel *c = (__APXChannel *)io;
+  c->_low = n, c->_high = MAX(c->_high, n);
+}
 void dispatch_io_set_interval(dispatch_io_t io, uint64_t interval, dispatch_io_interval_flags_t flags) {}  // what comes is handed out at once
 dispatch_fd_t dispatch_io_get_descriptor(dispatch_io_t io) {
   __APXChannel *c = (__APXChannel *)io;
-  return atomic_load(&c->_closed) || !c->_file ? -1 : c->_file->_fd;
+  return atomic_load(&c->_closed) || atomic_load(&c->_stopped) || !c->_file ? -1 : c->_file->_fd;
 }
