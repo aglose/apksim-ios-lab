@@ -31,10 +31,23 @@ NS_ASSUME_NONNULL_BEGIN
                         options:(NSEnumerationOptions)opts
                      usingBlock:(void(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))block;
 - (NSUInteger)indexPassingTest:(BOOL(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))predicate;
+- (NSUInteger)indexWithOptions:(NSEnumerationOptions)opts
+                   passingTest:(BOOL(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))predicate;
+- (NSUInteger)indexInRange:(NSRange)range
+                   options:(NSEnumerationOptions)opts
+               passingTest:(BOOL(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))predicate;
+- (NSIndexSet *)indexesWithOptions:(NSEnumerationOptions)opts
+                       passingTest:(BOOL(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))predicate;
+- (NSIndexSet *)indexesInRange:(NSRange)range
+                       options:(NSEnumerationOptions)opts
+                   passingTest:(BOOL(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))predicate;
 - (NSIndexSet *)indexesPassingTest:(BOOL(NS_NOESCAPE ^)(NSUInteger idx, BOOL *stop))predicate;
 - (void)enumerateRangesUsingBlock:(void(NS_NOESCAPE ^)(NSRange range, BOOL *stop))block;
 - (void)enumerateRangesWithOptions:(NSEnumerationOptions)opts
                         usingBlock:(void(NS_NOESCAPE ^)(NSRange range, BOOL *stop))block;
+- (void)enumerateRangesInRange:(NSRange)range
+                       options:(NSEnumerationOptions)opts
+                    usingBlock:(void(NS_NOESCAPE ^)(NSRange range, BOOL *stop))block;
 @end
 @interface NSMutableIndexSet : NSIndexSet
 - (void)addIndexes:(NSIndexSet *)indexSet;
