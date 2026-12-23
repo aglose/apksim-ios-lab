@@ -3,28 +3,44 @@
 module AVFAudio [system] { umbrella header "AVFAudio/AVFAudio.h" export * module * { export * } }
 module AVFoundation [system] { umbrella header "AVFoundation/AVFoundation.h" export * module * { export * } }
 module AVKit [system] { umbrella header "AVKit/AVKit.h" export * module * { export * } }
+module Accelerate [system] { umbrella header "Accelerate/Accelerate.h" export * module * { export * } }
+module AdSupport [system] { umbrella header "AdSupport/AdSupport.h" export * module * { export * } }
+module AppTrackingTransparency [system] { umbrella header "AppTrackingTransparency/AppTrackingTransparency.h" export * module * { export * } }
 module AudioToolbox [system] { umbrella header "AudioToolbox/AudioToolbox.h" export * module * { export * } }
 module CommonCrypto [system] { umbrella header "CommonCrypto/CommonCrypto.h" export * module * { export * } }
+module Contacts [system] { umbrella header "Contacts/Contacts.h" export * module * { export * } }
+module ContactsUI [system] { umbrella header "ContactsUI/ContactsUI.h" export * module * { export * } }
 module CoreAudio [system] { umbrella header "CoreAudio/CoreAudio.h" export * module * { export * } }
 module CoreAudioTypes [system] { umbrella header "CoreAudioTypes/CoreAudioTypes.h" export * module * { export * } }
+module CoreData [system] { umbrella header "CoreData/CoreData.h" export * module * { export * } }
 module CoreFoundation [system] { umbrella header "CoreFoundation/CoreFoundation.h" export * module * { export * } }
 module CoreGraphics [system] { umbrella header "CoreGraphics/CoreGraphics.h" export * module * { export * } }
 module CoreLocation [system] { umbrella header "CoreLocation/CoreLocation.h" export * module * { export * } }
 module CoreMedia [system] { umbrella header "CoreMedia/CoreMedia.h" export * module * { export * } }
+module CoreMotion [system] { umbrella header "CoreMotion/CoreMotion.h" export * module * { export * } }
 module CoreServices [system] { umbrella header "CoreServices/CoreServices.h" export * module * { export * } }
+module CoreTelephony [system] { umbrella header "CoreTelephony/CoreTelephony.h" export * module * { export * } }
 module CoreText [system] { umbrella header "CoreText/CoreText.h" export * module * { export * } }
 module CoreVideo [system] { umbrella header "CoreVideo/CoreVideo.h" export * module * { export * } }
+module EventKit [system] { umbrella header "EventKit/EventKit.h" export * module * { export * } }
 module Foundation [system] { umbrella header "Foundation/Foundation.h" export * module * { export * } }
 module ImageIO [system] { umbrella header "ImageIO/ImageIO.h" export * module * { export * } }
 module LocalAuthentication [system] { umbrella header "LocalAuthentication/LocalAuthentication.h" export * module * { export * } }
+module MapKit [system] { umbrella header "MapKit/MapKit.h" export * module * { export * } }
+module MessageUI [system] { umbrella header "MessageUI/MessageUI.h" export * module * { export * } }
 module MobileCoreServices [system] { umbrella header "MobileCoreServices/MobileCoreServices.h" export * module * { export * } }
 module Network [system] { umbrella header "Network/Network.h" export * module * { export * } }
+module Photos [system] { umbrella header "Photos/Photos.h" export * module * { export * } }
+module PhotosUI [system] { umbrella header "PhotosUI/PhotosUI.h" export * module * { export * } }
 module QuartzCore [system] { umbrella header "QuartzCore/QuartzCore.h" export * module * { export * } }
+module SafariServices [system] { umbrella header "SafariServices/SafariServices.h" export * module * { export * } }
 module Security [system] { umbrella header "Security/Security.h" export * module * { export * } }
+module StoreKit [system] { umbrella header "StoreKit/StoreKit.h" export * module * { export * } }
 module SystemConfiguration [system] { umbrella header "SystemConfiguration/SystemConfiguration.h" export * module * { export * } }
 module UIKit [system] { umbrella header "UIKit/UIKit.h" export * module * { export * } }
 module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers/UniformTypeIdentifiers.h" export * module * { export * } }
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
+module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }
 module ObjectiveC [system] {
   module objc { header "objc/objc.h" export * }
   module NSObjCRuntime { header "objc/NSObjCRuntime.h" export * }
