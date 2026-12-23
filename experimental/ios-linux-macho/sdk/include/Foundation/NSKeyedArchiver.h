@@ -39,6 +39,10 @@ FOUNDATION_EXPORT NSString *const NSKeyedArchiveRootObjectKey;
                                                 objectsOfClass:(Class)valueCls
                                                       fromData:(NSData *)data
                                                          error:(NSError **)error;
++ (nullable NSDictionary *)unarchivedDictionaryWithKeysOfClasses:(NSSet<Class> *)keyClasses
+                                                objectsOfClasses:(NSSet<Class> *)valueClasses
+                                                        fromData:(NSData *)data
+                                                           error:(NSError **)error;
 - (instancetype)init;
 - (instancetype)initForReadingWithData:(NSData *)data;
 + (nullable id)unarchiveObjectWithData:(NSData *)data;
@@ -57,6 +61,9 @@ FOUNDATION_EXPORT NSString *const NSKeyedArchiveRootObjectKey;
 @optional
 - (nullable id)archiver:(NSKeyedArchiver *)archiver willEncodeObject:(id)object;
 - (void)archiver:(NSKeyedArchiver *)archiver didEncodeObject:(nullable id)object;
+- (void)archiver:(NSKeyedArchiver *)archiver
+    willReplaceObject:(nullable id)object
+           withObject:(nullable id)newObject;
 - (void)archiverWillFinish:(NSKeyedArchiver *)archiver;
 - (void)archiverDidFinish:(NSKeyedArchiver *)archiver;
 @end
@@ -66,6 +73,7 @@ FOUNDATION_EXPORT NSString *const NSKeyedArchiveRootObjectKey;
     cannotDecodeObjectOfClassName:(NSString *)name
                   originalClasses:(NSArray<NSString *> *)classNames;
 - (nullable id)unarchiver:(NSKeyedUnarchiver *)unarchiver didDecodeObject:(nullable id)object;
+- (void)unarchiver:(NSKeyedUnarchiver *)unarchiver willReplaceObject:(id)object withObject:(id)newObject;
 - (void)unarchiverWillFinish:(NSKeyedUnarchiver *)unarchiver;
 - (void)unarchiverDidFinish:(NSKeyedUnarchiver *)unarchiver;
 @end

@@ -27,6 +27,7 @@
 #include <Foundation/NSAttributedString.h>
 #include <Foundation/NSAutoreleasePool.h>
 #include <Foundation/NSBundle.h>
+#include <Foundation/NSByteOrder.h>
 #include <Foundation/NSByteCountFormatter.h>
 #include <Foundation/NSCache.h>
 #include <Foundation/NSCalendar.h>
@@ -70,6 +71,8 @@
 #include <Foundation/NSOperation.h>
 #include <Foundation/NSOrderedSet.h>
 #include <Foundation/NSPathUtilities.h>
+#include <Foundation/NSPersonNameComponents.h>
+#include <Foundation/NSPersonNameComponentsFormatter.h>
 #include <Foundation/NSPointerArray.h>
 #include <Foundation/NSPointerFunctions.h>
 #include <Foundation/NSPredicate.h>

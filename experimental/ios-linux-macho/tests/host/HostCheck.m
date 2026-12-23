@@ -68,8 +68,24 @@ static int sum(int n, ...) { va_list ap; va_start(ap, n); int t = 0; while (n--)
 - (void)unused {}
 @end
 
+// __ARCLite__, which Xcode linked into every app that supported old systems: a class that only the list of classes with
+// +load names, with a vtable pointer that is not 0.
+typedef struct RawClass { const struct RawClass *isa, *super; const void *cache, *vtable; const void *data; } RawClass;
+typedef struct { unsigned flags, start, size, reserved; const void *ivar_layout; const char *name; const void *methods, *protocols, *ivars, *weak_layout, *properties; } RawRO;
+extern const RawClass NSObjectClass __asm__("_OBJC_CLASS_$_NSObject"), NSObjectMeta __asm__("_OBJC_METACLASS_$_NSObject");
+extern char emptyCache __asm__("__objc_empty_cache"), emptyVtable __asm__("__objc_empty_vtable");
+static int raw_loads;
+static void rawLoad(id self, SEL s) { raw_loads++; }
+static struct { unsigned entsize, count; struct { const char *name, *types; void *imp; } m[1]; } raw_methods = {24, 1, {{"load", "v16@0:8", rawLoad}}};
+static const RawRO raw_meta_ro = {1, 40, 40, 0, 0, "OnlyInLoadList", &raw_methods}, raw_ro = {0, 8, 8, 0, 0, "OnlyInLoadList"};
+static RawClass raw_meta = {&NSObjectMeta, &NSObjectMeta, &emptyCache, &emptyVtable, &raw_meta_ro};
+static RawClass raw_class = {&raw_meta, &NSObjectClass, &emptyCache, &emptyVtable, &raw_ro};
+__attribute__((used, section("__DATA,__objc_nlclslist,regular,no_dead_strip"))) static RawClass *raw_entry = &raw_class;
+
 static void objects(void) {
   CHECK(loads == 1);
+  CHECK(raw_loads == 1);
+  CHECK(objc_getClass("OnlyInLoadList") == (__bridge Class)(void *)&raw_class);
   CHECK(inits == 0);
   Derived *d = [Derived new];
   CHECK(inits == 1);

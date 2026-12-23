@@ -1,0 +1,538 @@
+#import "../controls/Bars_Private.h"
+#import "VC_Private.h"
+
+const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
+
+@interface UINavigationController () {
+ @public
+  NSMutableArray<UIViewController *> *_stack;
+  NSArray<UIViewController *> *_shownStack;  // the stack when _shown was put on screen
+  UIViewController *_shown;
+  UIView *_content;
+  ApxTransition *_move;
+  BOOL _pending, _pendingAnimated, _barHidden, _toolbarHidden, _toldWill, _toldDid;
+  UIEdgeInsets _leavingInsets;
+  double _collapsed;
+  UIScreenEdgePanGestureRecognizer *_edgePan;
+  id _gate;
+}
+- (BOOL)_apxBackVisible;
+@end
+
+// The default delegate of the edge swipe: only while there is a back button.
+@interface ApxPopGate : NSObject <UIGestureRecognizerDelegate>
+@property(nonatomic, weak) UINavigationController *owner;
+@end
+@implementation ApxPopGate
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return [_owner _apxBackVisible]; }
+@end
+
+static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>", [vc class], vc]; }
+
+@implementation UINavigationController {
+  UINavigationBar *_bar;
+  UIToolbar *_tools;
+}
+
+- (void)_apxBuildWithBar:(Class)bar toolbar:(Class)toolbar {
+  _stack = [NSMutableArray array];
+  _toolbarHidden = YES;
+  _bar = [[bar ?: [UINavigationBar class] alloc]
+      initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 44)];
+  _bar.delegate = self;
+  if (toolbar) _tools = [[toolbar alloc] initWithFrame:CGRectZero];
+  __weak UINavigationController *weak = self;
+  [_bar _apxSetBack:^{
+    UINavigationController *nav = weak;
+    if (nav && [nav navigationBar:nav->_bar shouldPopItem:nav->_bar.topItem]) [nav popViewControllerAnimated:YES];
+  }];
+}
+- (instancetype)initWithNavigationBarClass:(Class)bar toolbarClass:(Class)toolbar {
+  if ((self = [super initWithNibName:nil bundle:nil])) [self _apxBuildWithBar:bar toolbar:toolbar];
+  return self;
+}
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  if ((self = [super initWithNibName:nib bundle:bundle])) [self _apxBuildWithBar:nil toolbar:nil];
+  return self;
+}
+- (instancetype)initWithRootViewController:(UIViewController *)root {
+  if ((self = [self initWithNibName:nil bundle:nil])) [self pushViewController:root animated:NO];
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super initWithCoder:c])) {
+    [self _apxBuildWithBar:nil toolbar:nil];
+    UINavigationBar *bar = [c decodeObjectForKey:@"UINavigationBar"];
+    if (bar) {
+      _bar = bar;
+      _bar.delegate = self;
+      __weak UINavigationController *weak = self;
+      [_bar _apxSetBack:^{ [weak popViewControllerAnimated:YES]; }];
+    }
+    UIToolbar *tools = [c decodeObjectForKey:@"UIToolbar"];
+    if (tools) _tools = tools;
+    _barHidden = [c decodeBoolForKey:@"UINavigationBarHidden"];
+    _toolbarHidden = ![c containsValueForKey:@"UIToolbarShown"] || ![c decodeBoolForKey:@"UIToolbarShown"];
+    NSArray *children = [c decodeObjectForKey:@"UIViewControllers"] ?: [c decodeObjectForKey:@"UIChildViewControllers"];
+    if (children.count) [self setViewControllers:children animated:NO];
+  }
+  return self;
+}
+
+- (void)loadView {
+  ApxContainerView *v = [[ApxContainerView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  v.clipsToBounds = YES;
+  _content = [[UIView alloc] initWithFrame:v.bounds];
+  _content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  [v addSubview:_content];
+  [v addSubview:_bar];
+  if (_tools) [v addSubview:_tools];
+  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxEdgePan:)];
+  _edgePan.edges = apx_right_to_left(v) ? UIRectEdgeRight : UIRectEdgeLeft;
+  ApxPopGate *gate = [[ApxPopGate alloc] init];
+  gate.owner = self;
+  _gate = gate;
+  _edgePan.delegate = gate;
+  [v addGestureRecognizer:_edgePan];
+  self.view = v;
+}
+
+// ---- The stack ----
+
+- (NSArray<UIViewController *> *)viewControllers { return [_stack copy]; }
+- (NSArray<UIViewController *> *)childViewControllers { return [_stack copy]; }
+- (UIViewController *)topViewController { return _stack.lastObject; }
+- (UIViewController *)visibleViewController {
+  UIViewController *vc = _presented && !_presented->_beingDismissed ? _presented : _stack.lastObject;
+  if (vc && vc == _stack.lastObject && vc->_presented) vc = vc->_presented;
+  return [vc isKindOfClass:[UINavigationController class]] ? ((UINavigationController *)vc).visibleViewController : vc;
+}
+- (void)setViewControllers:(NSArray<UIViewController *> *)controllers {
+  [self setViewControllers:controllers animated:NO];
+}
+- (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated {
+  NSArray<UIViewController *> *old = [_stack copy];
+  for (UIViewController *vc in controllers)
+    if ([vc isKindOfClass:[UINavigationController class]])
+      [NSException raise:NSInvalidArgumentException format:@"Pushing a navigation controller is not supported"];
+  for (UIViewController *vc in old)
+    if (![controllers containsObject:vc]) [vc willMoveToParentViewController:nil];
+  _stack = [controllers mutableCopy] ?: [NSMutableArray array];
+  for (UIViewController *vc in _stack)
+    if (![old containsObject:vc]) {
+      [self addChildViewController:vc];
+      vc->_movingToParent = YES;
+    }
+  NSMutableArray *order = [_stack mutableCopy];
+  for (UIViewController *vc in _children)
+    if (![_stack containsObject:vc]) [order addObject:vc];
+  _children = order;
+  [self _apxStackChanged:animated];
+}
+- (void)pushViewController:(UIViewController *)vc animated:(BOOL)animated {
+  if (!vc)
+    [NSException raise:NSInvalidArgumentException
+                format:@"Application tried to push a nil view controller on target %@.", name_of(self)];
+  if ([vc isKindOfClass:[UINavigationController class]])
+    [NSException raise:NSInvalidArgumentException format:@"Pushing a navigation controller is not supported"];
+  if ([_stack containsObject:vc])
+    [NSException
+         raise:NSInvalidArgumentException
+        format:
+            @"%@ is pushing the same view controller instance (%@) more than once which is not supported and is most "
+            @"likely an error in the application",
+            name_of(self), name_of(vc)];
+  [self setViewControllers:[_stack arrayByAddingObject:vc] animated:animated];
+}
+- (UIViewController *)popViewControllerAnimated:(BOOL)animated {
+  if (_stack.count < 2) return nil;
+  UIViewController *top = _stack.lastObject;
+  [self setViewControllers:[_stack subarrayWithRange:NSMakeRange(0, _stack.count - 1)] animated:animated];
+  return top;
+}
+- (NSArray<UIViewController *> *)popToViewController:(UIViewController *)vc animated:(BOOL)animated {
+  NSUInteger at = [_stack indexOfObjectIdenticalTo:vc];
+  if (at == NSNotFound)
+    [NSException raise:NSInternalInconsistencyException
+                format:@"Tried to pop to a view controller that doesn't exist."];
+  if (at + 1 == _stack.count) return @[];
+  NSArray *gone = [_stack subarrayWithRange:NSMakeRange(at + 1, _stack.count - at - 1)];
+  [self setViewControllers:[_stack subarrayWithRange:NSMakeRange(0, at + 1)] animated:animated];
+  return gone;
+}
+- (NSArray<UIViewController *> *)popToRootViewControllerAnimated:(BOOL)animated {
+  return _stack.count ? [self popToViewController:_stack[0] animated:animated] : nil;
+}
+- (void)showViewController:(UIViewController *)vc sender:(id)sender { [self pushViewController:vc animated:YES]; }
+
+// Moves run with the next layout pass, so what the caller sets on the controller after pushing it still counts.
+- (void)_apxStackChanged:(BOOL)animated {
+  [super _apxItemChanged];
+  _pendingAnimated = _pending ? _pendingAnimated || animated : animated;
+  _pending = YES;
+  if (!_view) {
+    [self _apxSettleParents];
+    return;
+  }
+  [_view setNeedsLayout];
+}
+- (void)_apxSettleParents {
+  for (UIViewController *vc in [_children copy])
+    if (![_stack containsObject:vc] && vc != _shown) {
+      vc->_movingFromParent = NO;
+      [vc removeFromParentViewController];
+    }
+}
+
+- (void)_apxSyncItems {
+  NSMutableArray *items = [NSMutableArray arrayWithCapacity:_stack.count];
+  for (UIViewController *vc in _stack) [items addObject:vc.navigationItem];
+  if (![_bar.items isEqualToArray:items]) [_bar setItems:items animated:NO];
+}
+
+- (void)_apxStartPending {
+  if (!_pending || !_view) return;
+  _pending = NO;
+  UIViewController *to = _stack.lastObject, *from = _shown;
+  if (_move) [_move finishNow], from = _shown;
+  [to loadViewIfNeeded];
+  [self _apxSyncItems];
+  if (to == from) {
+    [self _apxStackShown:nil];
+    [self.tabBarController _apxItemChanged];
+    return;
+  }
+  if (!from || !to || from->_appearance == ApxDisappeared || from->_appearance == ApxDisappearing) {
+    // Out of sight, or the first one: it appears with this container, or through the window hooks.
+    [from.viewIfLoaded removeFromSuperview];
+    _shown = to;
+    if (to) {
+      to->_view.frame = [self _apxFrameFor:to];
+      [_content addSubview:to->_view];
+    }
+    [self _apxStackShown:nil];
+    [self.tabBarController _apxItemChanged];
+    return;
+  }
+
+  BOOL animated = _pendingAnimated && _appearance == ApxAppeared && _view.window != nil && to != nil;
+  UINavigationControllerOperation op =
+      [_shownStack containsObject:to] ? UINavigationControllerOperationPop : UINavigationControllerOperationPush;
+  _leavingInsets = from->_view.safeAreaInsets;
+  ApxTransition *t = [[ApxTransition alloc] init];
+  _move = t;
+  t.from = from, t.to = to;
+  t.fromView = from->_view, t.toView = to->_view;
+  t.container = _content;
+  t.animates = animated;
+  t.fromStart = from->_view.frame;
+  id<UINavigationControllerDelegate> d = _delegate;
+  if (animated && [d respondsToSelector:@selector(navigationController:
+                                            animationControllerForOperation:fromViewController:toViewController:)])
+    t.animator = [d navigationController:self
+         animationControllerForOperation:op
+                      fromViewController:from
+                        toViewController:to];
+  if (t.animator && [d respondsToSelector:@selector(navigationController:interactionControllerForAnimationController:)])
+    t.interactor = [d navigationController:self interactionControllerForAnimationController:t.animator];
+
+  from->_managed = to->_managed = YES;
+  from->_movingFromParent = ![_stack containsObject:from];
+  apx_vc_begin(from, NO, animated);
+  apx_vc_begin(to, YES, animated);
+  if ([d respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
+    [d navigationController:self willShowViewController:to animated:animated];
+  [self.tabBarController _apxItemChanged];
+
+  UIView *a = from->_view, *b = to->_view;
+  CGRect end = [self _apxFrameFor:to], start = end, away = a.frame;
+  double w = _content.bounds.size.width, side = apx_right_to_left(_view) ? -1 : 1;
+  start.origin.x += side * (op == UINavigationControllerOperationPush ? w : -0.3 * w);
+  away.origin.x += side * (op == UINavigationControllerOperationPush ? -0.3 * w : w);
+  t.toStart = start, t.toEnd = end, t.fromEnd = away;
+  UIView *tabs = self.tabBarController.viewIfLoaded;
+  if (!t.animator) {
+    b.frame = end;
+    if (op == UINavigationControllerOperationPush) [_content addSubview:b];
+    else [_content insertSubview:b belowSubview:a];
+    t.before = ^{
+      [b layoutIfNeeded];
+      b.frame = start;
+    };
+    t.animations = ^{
+      a.frame = away;
+      b.frame = end;
+      [self _apxLayoutBars];
+      [tabs layoutIfNeeded];
+    };
+  }
+  t.finished = ^(BOOL completed) {
+    self->_move = nil;
+    if (completed) {
+      self->_shown = to;
+      if (b.superview != self->_content) [self->_content addSubview:b];
+      b.transform = CGAffineTransformIdentity;
+      b.frame = [self _apxFrameFor:to];
+      [a removeFromSuperview];
+      a.transform = CGAffineTransformIdentity;
+      a.frame = b.frame;
+      apx_vc_end(from);
+      apx_vc_end(to);
+    } else {
+      // A cancelled pop puts the stack back.
+      apx_vc_begin(to, NO, animated);
+      apx_vc_begin(from, YES, animated);
+      [b removeFromSuperview];
+      apx_vc_end(to);
+      apx_vc_end(from);
+      self->_stack = [self->_shownStack mutableCopy];
+      for (UIViewController *vc in self->_stack)
+        if (vc->_parent != self) [self addChildViewController:vc];
+      [self _apxSyncItems];
+    }
+    from->_managed = to->_managed = NO;
+    [self _apxStackShown:completed ? to : nil];
+    [self->_view setNeedsLayout];
+    if (completed && [d respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
+      [d navigationController:self didShowViewController:to animated:animated];
+  };
+  [t run];
+}
+- (void)_apxStackShown:(UIViewController *)shown {
+  _shownStack = [_stack copy];
+  for (UIViewController *vc in _stack)
+    if (vc->_movingToParent) {
+      vc->_movingToParent = NO;
+      [vc didMoveToParentViewController:self];
+    }
+  [self _apxSettleParents];
+  UIScrollView *scroll = _shown ? apx_vc_content_scroll(_shown) : nil;
+  apx_vc_watch_scroll(scroll, self);
+  apx_vc_status_bar_changed();
+}
+
+- (NSArray<UIViewController *> *)_apxVisibleChildren { return _shown ? @[ _shown ] : @[]; }
+- (void)_apxPrepareToAppear { [self _apxStartPending]; }
+- (void)_apxDidAppear {
+  if (_toldDid || !_shown) return;
+  _toldDid = YES;
+  id<UINavigationControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
+    [d navigationController:self didShowViewController:_shown animated:NO];
+}
+- (UIViewController *)_apxTopChild { return _stack.lastObject; }
+- (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
+  if (_pending && _appearance == ApxAppeared) [self _apxStartPending];
+  return _move ?: [super transitionCoordinator];
+}
+
+// ---- Layout ----
+
+- (double)_apxStatusHeight { return apx_vc_in_sheet(self) ? 0 : _view.safeAreaInsets.top; }
+- (double)_apxCollapsed { return _collapsed; }
+- (UISearchBar *)_apxSearchBar { return _stack.lastObject.navigationItem.searchController.searchBar; }
+- (double)_apxPaletteHeight { return [self _apxSearchBar] ? 52 : 0; }
+// How much of the top the bar covers when its large title is all there.
+- (double)_apxBarBottom {
+  if (_barHidden) return 0;
+  double row = (apx_vc_in_sheet(self) ? 56 : 44) + (_bar.topItem.prompt.length ? 30 : 0);
+  return [self _apxStatusHeight] + row + [_bar _apxLargeTitleHeight] + [self _apxPaletteHeight];
+}
+- (double)_apxToolsHeight { return _toolbarHidden ? 0 : 44; }
+- (CGRect)_apxFrameFor:(UIViewController *)vc {
+  CGRect b = _content.bounds;
+  UIRectEdge edges = vc.edgesForExtendedLayout;
+  BOOL opaque = !vc.extendedLayoutIncludesOpaqueBars;
+  double top = !_barHidden && (!(edges & UIRectEdgeTop) || (!_bar.translucent && opaque)) ? [self _apxBarBottom] : 0;
+  double bottom = !_toolbarHidden && (!(edges & UIRectEdgeBottom) || (!_tools.translucent && opaque))
+                      ? _view.safeAreaInsets.bottom + 44 : 0;
+  return CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top - bottom));
+}
+- (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)i {
+  if (_move && child == _move.from) return _leavingInsets;
+  CGRect f = [self _apxFrameFor:child];
+  if (!_barHidden) i.top = MAX(0, [self _apxBarBottom] - f.origin.y);
+  if (!_toolbarHidden)
+    i.bottom = MAX(0, _view.safeAreaInsets.bottom + 44 - (_view.bounds.size.height - CGRectGetMaxY(f)));
+  return i;
+}
+- (void)_apxLayoutBars {
+  CGRect b = _view.bounds;
+  double status = [self _apxStatusHeight], palette = [self _apxPaletteHeight], full = [_bar _apxLargeTitleHeight];
+  _bar._apxInSheet = apx_vc_in_sheet(self);
+  UIScrollView *scroll = _shown ? apx_vc_content_scroll(_stack.lastObject) : nil;
+  double moved = scroll && !_move ? scroll.contentOffset.y + scroll.adjustedContentInset.top : 0;
+  _collapsed = MAX(0, MIN(full, moved));
+  double large = full > 0 ? MAX(0, full - moved) : 0;
+  [_bar _apxSetScrolled:moved > full + 0.5 large:large];
+  double row = (_bar._apxInSheet ? 56 : 44) + (_bar.topItem.prompt.length ? 30 : 0);
+  double height = row + large + palette;
+  CGRect f = CGRectMake(0, _barHidden ? -height : status, b.size.width, height);
+  if (!CGRectEqualToRect(_bar.frame, f)) _bar.frame = f;
+  _bar.alpha = _barHidden && !UIView.inheritedAnimationDuration ? 0 : 1;
+  _bar.hidden = NO;
+  _bar.userInteractionEnabled = !_barHidden;
+  _bar.accessibilityElementsHidden = _barHidden;
+  UISearchBar *search = [self _apxSearchBar];
+  for (UIView *old in _bar.subviews)
+    if ([old isKindOfClass:[UISearchBar class]] && old != search && old != _bar.topItem.titleView)
+      [old removeFromSuperview];
+  if (search && search != _bar.topItem.titleView) {
+    if (search.superview != _bar) [_bar addSubview:search];
+    search.frame = CGRectMake(0, height - palette, b.size.width, palette);
+  }
+  if (!_toolbarHidden || _tools.superview) {
+    if (!_tools) _tools = [[UIToolbar alloc] initWithFrame:CGRectZero];
+    if (!_tools.superview) [_view addSubview:_tools];
+    NSArray *items = _stack.lastObject.toolbarItems;
+    if (_tools.items != items && ![_tools.items isEqualToArray:items ?: @[]]) _tools.items = items;
+    double y = _toolbarHidden ? b.size.height : b.size.height - _view.safeAreaInsets.bottom - 44;
+    _tools.frame = CGRectMake(0, y, b.size.width, 44);
+    _tools.hidden = _toolbarHidden && !UIView.inheritedAnimationDuration;
+  }
+}
+- (void)_apxLayoutContainer {
+  [self _apxStartPending];
+  _content.frame = _view.bounds;
+  UIViewController *vc = _shown;
+  if (!_move && vc) {
+    apx_vc_watch_scroll(apx_vc_content_scroll(vc), self);
+    CGRect f = [self _apxFrameFor:vc];
+    if (!CGRectEqualToRect(vc->_view.frame, f)) vc->_view.frame = f;
+    [vc->_view _apxInvalidateSafeArea];
+    if (!_toldWill && _appearance == ApxAppearing) {
+      _toldWill = YES;
+      id<UINavigationControllerDelegate> d = _delegate;
+      if ([d respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
+        [d navigationController:self willShowViewController:vc animated:NO];
+    }
+  } else if (_move.to) {
+    [_move.to->_view _apxInvalidateSafeArea];
+  }
+  [self _apxLayoutBars];
+}
+- (void)_apxScrolled:(UIScrollView *)scroll {
+  if (!_move && !_pending && _view.window) [self _apxLayoutBars];
+}
+- (void)_apxItemChanged { [_view setNeedsLayout]; }
+
+// ---- Bars ----
+
+- (UINavigationBar *)navigationBar { return _bar; }
+- (BOOL)isNavigationBarHidden { return _barHidden; }
+- (void)setNavigationBarHidden:(BOOL)hidden { [self setNavigationBarHidden:hidden animated:NO]; }
+- (void)_apxRelayout:(BOOL)animated {
+  if (!_view) return;
+  [_view setNeedsLayout];
+  if (!animated || _move || _pending || _appearance != ApxAppeared) return;
+  [UIView animateWithDuration:UINavigationControllerHideShowBarDuration animations:^{ [self->_view layoutIfNeeded]; }
+                   completion:^(BOOL finished) { [self _apxLayoutBars]; }];
+}
+- (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated {
+  if (hidden == _barHidden) return;
+  _barHidden = hidden;
+  [self _apxRelayout:animated];
+  apx_vc_status_bar_changed();
+}
+- (UIToolbar *)toolbar {
+  if (!_tools) _tools = [[UIToolbar alloc] initWithFrame:CGRectZero];
+  return _tools;
+}
+- (BOOL)isToolbarHidden { return _toolbarHidden; }
+- (void)setToolbarHidden:(BOOL)hidden { [self setToolbarHidden:hidden animated:NO]; }
+- (void)setToolbarHidden:(BOOL)hidden animated:(BOOL)animated {
+  if (hidden == _toolbarHidden) return;
+  _toolbarHidden = hidden;
+  [self _apxRelayout:animated];
+}
+- (void)setHidesBarsOnSwipe:(BOOL)hides {
+  _hidesBarsOnSwipe = hides;
+  if (hides) apx_gap("-[UINavigationController setHidesBarsOnSwipe:]");
+}
+- (void)setHidesBarsOnTap:(BOOL)hides {
+  _hidesBarsOnTap = hides;
+  if (hides) apx_gap("-[UINavigationController setHidesBarsOnTap:]");
+}
+- (void)setHidesBarsWhenKeyboardAppears:(BOOL)hides {
+  _hidesBarsWhenKeyboardAppears = hides;
+  if (hides) apx_gap("-[UINavigationController setHidesBarsWhenKeyboardAppears:]");
+}
+- (UIPanGestureRecognizer *)barHideOnSwipeGestureRecognizer {
+  static char key;
+  UIPanGestureRecognizer *g = objc_getAssociatedObject(self, &key);
+  if (!g)
+    objc_setAssociatedObject(self, &key, g = [[UIPanGestureRecognizer alloc] init], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  return g;
+}
+- (UITapGestureRecognizer *)barHideOnTapGestureRecognizer {
+  static char key;
+  UITapGestureRecognizer *g = objc_getAssociatedObject(self, &key);
+  if (!g)
+    objc_setAssociatedObject(self, &key, g = [[UITapGestureRecognizer alloc] init], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  return g;
+}
+- (BOOL)navigationBar:(UINavigationBar *)bar shouldPushItem:(UINavigationItem *)item { return YES; }
+- (BOOL)navigationBar:(UINavigationBar *)bar shouldPopItem:(UINavigationItem *)item { return YES; }
+- (void)navigationBar:(UINavigationBar *)bar didPushItem:(UINavigationItem *)item {}
+- (void)navigationBar:(UINavigationBar *)bar didPopItem:(UINavigationItem *)item {}
+- (UIBarPosition)positionForBar:(id<UIBarPositioning>)bar { return UIBarPositionTopAttached; }
+
+// ---- Going back ----
+
+- (BOOL)_apxBackVisible {
+  UINavigationItem *item = _stack.lastObject.navigationItem;
+  return _stack.count > 1 && !_barHidden && !item.hidesBackButton &&
+         (!item.leftBarButtonItems.count || item.leftItemsSupplementBackButton);
+}
+- (UIGestureRecognizer *)interactivePopGestureRecognizer {
+  [self loadViewIfNeeded];
+  return _edgePan;
+}
+// The pop runs when the finger lifts, not under it.
+- (void)_apxEdgePan:(UIScreenEdgePanGestureRecognizer *)pan {
+  if (pan.state != UIGestureRecognizerStateEnded || _stack.count < 2) return;
+  double w = _view.bounds.size.width,
+         x = fabs([pan translationInView:_view].x) + fabs([pan velocityInView:_view].x) * 0.2;
+  if (x > w / 2) [self popViewControllerAnimated:YES];
+}
+- (BOOL)_apxBack {
+  if (_stack.count < 2) return [super _apxBack];
+  UIViewController *top = _stack.lastObject;
+  UINavigationItem *item = top.navigationItem;
+  BOOL gesture = _edgePan.enabled && _edgePan.delegate != _gate;
+  if ([self _apxBackVisible]) {
+    if (![self navigationBar:_bar shouldPopItem:item]) return YES;
+    [self popViewControllerAnimated:YES];
+    return YES;
+  }
+  UIBarButtonItem *own = item.leftBarButtonItems.firstObject;
+  if (own.enabled && (own.action || own.primaryAction)) {
+    // The app's own back button.
+    if (own.primaryAction) [own.primaryAction _apxPerformWithSender:own];
+    else [UIApplication.sharedApplication sendAction:own.action to:own.target from:own forEvent:nil];
+    return YES;
+  }
+  if (!gesture && !_barHidden) return NO;
+  [self popViewControllerAnimated:YES];
+  return YES;
+}
+- (BOOL)_apxHidesBottomBar {
+  for (UIViewController *vc in _stack)
+    if (vc.hidesBottomBarWhenPushed) return YES;
+  return NO;
+}
+
+// ---- Status bar and orientation ----
+
+- (UIViewController *)childViewControllerForStatusBarStyle { return _barHidden ? _stack.lastObject : nil; }
+- (UIViewController *)childViewControllerForStatusBarHidden { return _stack.lastObject; }
+- (UIStatusBarStyle)preferredStatusBarStyle {
+  return _bar.barStyle == UIBarStyleDefault ? UIStatusBarStyleDefault : UIStatusBarStyleLightContent;
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+  id<UINavigationControllerDelegate> d = _delegate;
+  return [d respondsToSelector:@selector(navigationControllerSupportedInterfaceOrientations:)]
+             ? [d navigationControllerSupportedInterfaceOrientations:self] : [super supportedInterfaceOrientations];
+}
+@end

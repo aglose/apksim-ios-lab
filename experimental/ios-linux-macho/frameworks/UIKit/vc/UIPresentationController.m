@@ -1,0 +1,659 @@
+#import "VC_Private.h"
+
+UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierMedium =
+    @"com.apple.UIKit.medium", UISheetPresentationControllerDetentIdentifierLarge = @"com.apple.UIKit.large";
+const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528860e+38;
+
+// Fills the window (or the context's view) above what is presented from. Touches beside the presented view are its own.
+@interface ApxPresentationView : UIView
+@property(nonatomic, weak) UIPresentationController *owner;
+@end
+@implementation ApxPresentationView
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  [_owner containerViewWillLayoutSubviews];
+  [_owner _apxLayout];
+  [_owner containerViewDidLayoutSubviews];
+}
+@end
+
+@implementation UIPresentationController
+@synthesize delegate = _delegate;
+- (instancetype)initWithPresentedViewController:(UIViewController *)presented
+                       presentingViewController:(UIViewController *)presenting {
+  if ((self = [super init])) {
+    _presentedVC = presented;
+    _presentingVC = presenting;
+    _style = UIModalPresentationCustom;
+  }
+  return self;
+}
+- (UIViewController *)presentedViewController { return _presentedVC; }
+- (UIViewController *)presentingViewController { return _presentingVC ?: _presentedVC.presentingViewController; }
+- (UIModalPresentationStyle)presentationStyle { return _style; }
+- (UIModalPresentationStyle)adaptivePresentationStyle { return UIModalPresentationNone; }
+- (UIView *)containerView { return _container; }
+- (UIView *)presentedView { return _presentedVC.view; }
+- (CGRect)frameOfPresentedViewInContainerView { return _container.bounds; }
+- (BOOL)shouldPresentInFullscreen { return YES; }
+- (BOOL)shouldRemovePresentersView {
+  return _style == UIModalPresentationFullScreen || _style == UIModalPresentationCurrentContext;
+}
+- (void)containerViewWillLayoutSubviews {}
+- (void)containerViewDidLayoutSubviews {}
+- (void)presentationTransitionWillBegin {}
+- (void)presentationTransitionDidEnd:(BOOL)completed {}
+- (void)dismissalTransitionWillBegin {}
+- (void)dismissalTransitionDidEnd:(BOOL)completed {}
+- (void)_apxLayout {
+  UIViewController *presented = _presentedVC, *presenting = self.presentingViewController;
+  if (!presented || presented->_transition || (presenting && presenting->_transition)) return;
+  CGRect f = self.frameOfPresentedViewInContainerView;
+  UIView *view = self.presentedView;
+  if (view.superview == _container && !CGRectEqualToRect(view.frame, f) && CGAffineTransformIsIdentity(view.transform))
+    view.frame = f;
+}
+- (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting {}
+- (BOOL)_apxUserDismiss {
+  if (self.shouldRemovePresentersView || _style == UIModalPresentationOverFullScreen ||
+      _style == UIModalPresentationOverCurrentContext || _style == UIModalPresentationCustom) {
+    // Nothing on iOS closes these but the app: `back` says so by doing nothing.
+    return NO;
+  }
+  id<UIAdaptivePresentationControllerDelegate> d = _delegate;
+  if (_presentedVC.modalInPresentation || ([d respondsToSelector:@selector(presentationControllerShouldDismiss:)] &&
+                                           ![d presentationControllerShouldDismiss:self])) {
+    if ([d respondsToSelector:@selector(presentationControllerDidAttemptToDismiss:)])
+      [d presentationControllerDidAttemptToDismiss:self];
+    return NO;
+  }
+  if ([d respondsToSelector:@selector(presentationControllerWillDismiss:)]) [d presentationControllerWillDismiss:self];
+  apx_dismiss(_presentedVC.presentingViewController, YES, ^{
+    if ([d respondsToSelector:@selector(presentationControllerDidDismiss:)]) [d presentationControllerDidDismiss:self];
+  });
+  return YES;
+}
+// UIContentContainer
+- (CGSize)preferredContentSize { return _presentedVC.preferredContentSize; }
+- (void)preferredContentSizeDidChangeForChildContentContainer:(id<UIContentContainer>)container {
+  [_container setNeedsLayout];
+}
+- (CGSize)sizeForChildContentContainer:(id<UIContentContainer>)container withParentContainerSize:(CGSize)size {
+  return size;
+}
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
+  [_presentedVC viewWillTransitionToSize:size withTransitionCoordinator:c];
+}
+- (void)willTransitionToTraitCollection:(UITraitCollection *)traits
+              withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
+  [_presentedVC willTransitionToTraitCollection:traits withTransitionCoordinator:c];
+}
+@end
+
+// ---- Sheets ----
+
+@interface UISheetPresentationControllerDetent () {
+ @public
+  CGFloat (^_resolver)(id<UISheetPresentationControllerDetentResolutionContext>);
+}
+@end
+@implementation UISheetPresentationControllerDetent
++ (instancetype)customDetentWithIdentifier:(UISheetPresentationControllerDetentIdentifier)identifier
+                                  resolver:
+                                      (CGFloat (^)(id<UISheetPresentationControllerDetentResolutionContext>))resolver {
+  UISheetPresentationControllerDetent *d = [[self alloc] init];
+  static NSUInteger next;
+  d->_identifier =
+      [identifier copy] ?: [NSString stringWithFormat:@"com.apple.UIKit.custom.%lu", (unsigned long)++next];
+  d->_resolver = [resolver copy];
+  return d;
+}
++ (instancetype)mediumDetent {
+  return [self customDetentWithIdentifier:UISheetPresentationControllerDetentIdentifierMedium
+                                 resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> c) {
+    return c.maximumDetentValue / 2;
+  }];
+}
++ (instancetype)largeDetent {
+  return [self customDetentWithIdentifier:UISheetPresentationControllerDetentIdentifierLarge
+                                 resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> c) {
+    return c.maximumDetentValue;
+  }];
+}
+@end
+@interface ApxDetentContext : NSObject <UISheetPresentationControllerDetentResolutionContext>
+@property(nonatomic) CGFloat maximumDetentValue;
+@property(nonatomic, strong) UITraitCollection *containerTraitCollection;
+@end
+@implementation ApxDetentContext
+@end
+
+@implementation UISheetPresentationController {
+  UIView *_dim, *_grabber;
+  UIPanGestureRecognizer *_pan;
+  double _panStart;
+  UIScrollView *_scroll;
+  BOOL _dragging;
+}
+@dynamic delegate;
+- (instancetype)initWithPresentedViewController:(UIViewController *)presented
+                       presentingViewController:(UIViewController *)presenting {
+  if ((self = [super initWithPresentedViewController:presented presentingViewController:presenting])) {
+    _style = UIModalPresentationPageSheet;
+    _detents = @[ [UISheetPresentationControllerDetent largeDetent] ];
+    _preferredCornerRadius = UISheetPresentationControllerAutomaticDimension;
+    _prefersScrollingExpandsWhenScrolledToEdge = YES;
+  }
+  return self;
+}
+- (BOOL)shouldRemovePresentersView { return NO; }
+- (double)_apxTop { return MAX(_container.safeAreaInsets.top, 0) + 10; }
+- (CGFloat)_apxHeightOf:(UISheetPresentationControllerDetent *)detent {
+  CGRect b = _container.bounds;
+  double bottom = _container.safeAreaInsets.bottom;
+  ApxDetentContext *c = [[ApxDetentContext alloc] init];
+  c.maximumDetentValue = b.size.height - [self _apxTop] - bottom;  // detents do not count the bottom safe area
+  c.containerTraitCollection = _container.traitCollection;
+  double h = detent->_resolver(c);
+  return MIN(h, c.maximumDetentValue) + bottom;
+}
+- (UISheetPresentationControllerDetent *)_apxDetent {
+  UISheetPresentationControllerDetent *smallest = nil;
+  for (UISheetPresentationControllerDetent *d in _detents) {
+    if ([d.identifier isEqualToString:_selectedDetentIdentifier]) return d;
+    if (!smallest || [self _apxHeightOf:d] < [self _apxHeightOf:smallest]) smallest = d;
+  }
+  return smallest ?: [UISheetPresentationControllerDetent largeDetent];
+}
+- (CGRect)frameOfPresentedViewInContainerView {
+  CGRect b = _container.bounds;
+  if (b.size.width > b.size.height && !_prefersEdgeAttachedInCompactHeight)
+    return b;  // full screen when height is compact
+  double h = [self _apxHeightOf:[self _apxDetent]];
+  return CGRectMake(0, b.size.height - h, b.size.width, h);
+}
+- (BOOL)_apxUndimmed {
+  if (!_largestUndimmedDetentIdentifier) return NO;
+  for (UISheetPresentationControllerDetent *d in _detents)
+    if ([d.identifier isEqualToString:_largestUndimmedDetentIdentifier])
+      return [self _apxHeightOf:[self _apxDetent]] <= [self _apxHeightOf:d];
+  return NO;
+}
+- (void)_apxWillTransition:(ApxTransition *)t presenting:(BOOL)presenting {
+  if (presenting && !_dim) {
+    _dim = [[UIView alloc] initWithFrame:_container.bounds];
+    _dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.2];
+    _dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                       action:@selector(_apxTappedOutside)]];
+    [_container insertSubview:_dim atIndex:0];
+    _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxPan:)];
+    _pan.delegate = (id<UIGestureRecognizerDelegate>)self;
+    [self.presentedView addGestureRecognizer:_pan];
+    UIView *view = self.presentedView;
+    view.layer.cornerRadius =
+        _preferredCornerRadius == UISheetPresentationControllerAutomaticDimension ? 10 : _preferredCornerRadius;
+    view.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    view.clipsToBounds = YES;
+    [self _apxShowGrabber];
+  }
+  UIView *dim = _dim;
+  BOOL dark = presenting && ![self _apxUndimmed];
+  if (presenting) dim.alpha = 0;
+  dim.userInteractionEnabled = dark;
+  [t
+      animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        dim.alpha = dark ? 1 : 0;
+      }
+                      completion:nil];
+}
+- (void)_apxShowGrabber {
+  if (!_prefersGrabberVisible) {
+    [_grabber removeFromSuperview];
+    _grabber = nil;
+    return;
+  }
+  UIView *view = self.presentedView;
+  if (!_grabber) {
+    _grabber = [[UIView alloc] initWithFrame:CGRectMake((view.bounds.size.width - 36) / 2, 5, 36, 5)];
+    _grabber.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    _grabber.backgroundColor = UIColor.tertiaryLabelColor;
+    _grabber.layer.cornerRadius = 2.5;
+    _grabber.userInteractionEnabled = NO;
+    [view addSubview:_grabber];
+  }
+}
+- (void)setPrefersGrabberVisible:(BOOL)visible {
+  _prefersGrabberVisible = visible;
+  if (_container) [self _apxShowGrabber];
+}
+- (void)_apxLayout {
+  if (_dragging) return;
+  [super _apxLayout];
+  if (_grabber) [self.presentedView bringSubviewToFront:_grabber];
+}
+- (void)_apxChanged {
+  if (!_container) return;
+  BOOL dark = ![self _apxUndimmed];
+  _dim.alpha = dark ? 1 : 0;
+  _dim.userInteractionEnabled = dark;
+  self.presentedView.frame = self.frameOfPresentedViewInContainerView;
+  [self.presentedView layoutIfNeeded];
+}
+- (void)setDetents:(NSArray<UISheetPresentationControllerDetent *> *)detents {
+  if (!detents.count) [NSException raise:NSInvalidArgumentException format:@"A sheet must have at least one detent"];
+  _detents = [detents copy];
+  [self _apxChanged];
+}
+- (void)setSelectedDetentIdentifier:(UISheetPresentationControllerDetentIdentifier)identifier {
+  _selectedDetentIdentifier = [identifier copy];
+  [self _apxChanged];
+}
+- (void)animateChanges:(void(NS_NOESCAPE ^)(void))changes {
+  [UIView animateWithDuration:0.3 animations:changes];
+}
+- (void)invalidateDetents { [self _apxChanged]; }
+- (void)_apxTappedOutside { [self _apxUserDismiss]; }
+
+// The sheet follows the finger down; released far or fast enough it goes, or to the nearest detent. Over a scroll view
+// that is a drag only when it starts at the top, downwards.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
+  if (recognizer != _pan) return YES;
+  CGPoint v = [_pan velocityInView:_container], d = [_pan translationInView:_container];
+  if (fabs(v.y) < fabs(v.x) || fabs(d.y) < fabs(d.x)) return NO;
+  BOOL down = d.y > 0 || (d.y == 0 && v.y > 0);
+  UIView *hit = [self.presentedView hitTest:[_pan locationInView:self.presentedView] withEvent:nil];
+  _scroll = nil;
+  for (UIView *view = hit; view && view != self.presentedView.superview; view = view.superview) {
+    if ([view isKindOfClass:[UIControl class]] && ![view isKindOfClass:[UIButton class]]) return NO;
+    if (![view isKindOfClass:[UIScrollView class]] || !((UIScrollView *)view).scrollEnabled) continue;
+    UIScrollView *s = (UIScrollView *)view;
+    BOOL scrolls =
+        s.contentSize.height + s.adjustedContentInset.top + s.adjustedContentInset.bottom > s.bounds.size.height;
+    if (scrolls && (!down || s.contentOffset.y > -s.adjustedContentInset.top + 0.5)) return NO;
+    _scroll = s;
+  }
+  return down || _detents.count > 1;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)b {
+  return [b.view isKindOfClass:[UIScrollView class]] && [b isKindOfClass:[UIPanGestureRecognizer class]];
+}
+- (void)_apxPan:(UIPanGestureRecognizer *)pan {
+  UIView *view = self.presentedView;
+  CGRect rest = self.frameOfPresentedViewInContainerView;
+  double dy = [pan translationInView:_container].y;
+  switch (pan.state) {
+    case UIGestureRecognizerStateBegan: _dragging = YES; break;
+    case UIGestureRecognizerStateChanged: {
+      double y = MAX([self _apxTop], rest.origin.y + (dy < 0 && _detents.count < 2 ? 0 : dy));
+      if (_presentedVC.modalInPresentation && dy > 0) y = rest.origin.y + dy / 4;
+      CGRect f = rest;
+      f.origin.y = y;
+      if (y < rest.origin.y) f.size.height = _container.bounds.size.height - y;
+      view.frame = f;
+      break;
+    }
+    case UIGestureRecognizerStateEnded: case UIGestureRecognizerStateCancelled: {
+      _dragging = NO;
+      double speed = [pan velocityInView:_container].y;
+      double height = _container.bounds.size.height - (rest.origin.y + dy) - speed * 0.2, nearest = 0;
+      UISheetPresentationControllerDetent *best = nil;
+      for (UISheetPresentationControllerDetent *d in _detents) {
+        double h = [self _apxHeightOf:d];
+        if (!best || fabs(h - height) < fabs(nearest - height)) best = d, nearest = h;
+      }
+      double smallest = [self _apxHeightOf:_detents[0]];
+      for (UISheetPresentationControllerDetent *d in _detents) smallest = MIN(smallest, [self _apxHeightOf:d]);
+      if (pan.state == UIGestureRecognizerStateEnded && height < smallest / 2 && dy > 0 && [self _apxUserDismiss])
+        return;
+      BOOL changed = _detents.count > 1 && ![best.identifier isEqualToString:[self _apxDetent].identifier];
+      if (changed) _selectedDetentIdentifier = best.identifier;
+      [UIView animateWithDuration:0.25 animations:^{ [self _apxChanged]; }];
+      id<UISheetPresentationControllerDelegate> d = (id)self.delegate;
+      if (changed && [d respondsToSelector:@selector(sheetPresentationControllerDidChangeSelectedDetentIdentifier:)])
+        [d sheetPresentationControllerDidChangeSelectedDetentIdentifier:self];
+      break;
+    }
+    default: _dragging = NO; break;
+  }
+}
+@end
+
+@implementation UIPopoverPresentationController
+@dynamic delegate;
+- (instancetype)initWithPresentedViewController:(UIViewController *)presented
+                       presentingViewController:(UIViewController *)presenting {
+  if ((self = [super initWithPresentedViewController:presented presentingViewController:presenting])) {
+    _style = UIModalPresentationPopover;
+    _permittedArrowDirections = UIPopoverArrowDirectionAny;
+    _arrowDirection = UIPopoverArrowDirectionUnknown;
+    _sourceRect = CGRectNull;
+  }
+  return self;
+}
+- (BOOL)shouldRemovePresentersView { return NO; }
+// Only when the delegate keeps a popover on an iPhone; without that it is a sheet (apx_present).
+- (CGRect)frameOfPresentedViewInContainerView {
+  CGRect b = UIEdgeInsetsInsetRect(_container.bounds, _container.safeAreaInsets);
+  CGSize want = _presentedVC.preferredContentSize;
+  if (want.width <= 0 || want.height <= 0) want = CGSizeMake(320, 480);
+  want.width = MIN(want.width, b.size.width - 20), want.height = MIN(want.height, b.size.height - 20);
+  UIView *source = _sourceView ?: [_barButtonItem valueForKey:@"_apxView"];
+  CGRect s = source ? [source convertRect:CGRectIsNull(_sourceRect) ? source.bounds : _sourceRect toView:_container]
+                    : CGRectMake(CGRectGetMidX(b), CGRectGetMidY(b), 0, 0);
+  double x = MAX(CGRectGetMinX(b) + 10, MIN(CGRectGetMidX(s) - want.width / 2, CGRectGetMaxX(b) - 10 - want.width));
+  double y = CGRectGetMaxY(s) + 13;
+  if (y + want.height > CGRectGetMaxY(b)) y = MAX(CGRectGetMinY(b), CGRectGetMinY(s) - 13 - want.height);
+  return CGRectMake(x, y, want.width, want.height);
+}
+- (void)_apxWillTransition:(ApxTransition *)t presenting:(BOOL)presenting {
+  if (!presenting) return;
+  self.presentedView.layer.cornerRadius = 13;
+  self.presentedView.clipsToBounds = YES;
+  UIView *outside = [[UIView alloc] initWithFrame:_container.bounds];
+  outside.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  [outside addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxUserDismiss)]];
+  [_container insertSubview:outside atIndex:0];
+}
+@end
+
+// ---- Presenting and dismissing ----
+
+static BOOL is_compact(void) { return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone; }
+
+// The style that is really used: automatic is a page sheet, and on an iPhone form sheets and popovers are page sheets
+// too.
+static UIModalPresentationStyle effective_style(UIViewController *vc) {
+  UIModalPresentationStyle s = vc.modalPresentationStyle;
+  if ([vc isKindOfClass:[UIAlertController class]]) return UIModalPresentationOverFullScreen;
+  if (s == UIModalPresentationAutomatic) return UIModalPresentationPageSheet;
+  if (is_compact() && s == UIModalPresentationFormSheet) return UIModalPresentationPageSheet;
+  return s;
+}
+
+UIPresentationController *apx_alert_presentation(UIViewController *alert, UIViewController *presenting);
+
+UIPresentationController *apx_make_presentation(UIViewController *vc, UIViewController *presenting,
+                                                UIViewController *source) {
+  UIModalPresentationStyle style = effective_style(vc);
+  if ([vc isKindOfClass:[UIAlertController class]]) return apx_alert_presentation(vc, presenting);
+  if (style == UIModalPresentationCustom) {
+    id<UIViewControllerTransitioningDelegate> d = vc.transitioningDelegate;
+    UIPresentationController *own = nil;
+    if ([d respondsToSelector:@selector(presentationControllerForPresentedViewController:
+                                                                presentingViewController:sourceViewController:)])
+      own = [d presentationControllerForPresentedViewController:vc
+                                       presentingViewController:presenting
+                                           sourceViewController:source];
+    if (own) return own;
+  }
+  Class kind = style == UIModalPresentationPageSheet || style == UIModalPresentationFormSheet
+                   ? [UISheetPresentationController class]
+               : style == UIModalPresentationPopover ? [UIPopoverPresentationController class]
+                                                     : [UIPresentationController class];
+  UIPresentationController *c = [[kind alloc] initWithPresentedViewController:vc presentingViewController:presenting];
+  c->_style = style;
+  return c;
+}
+
+static NSString *name_of(UIViewController *vc) { return [NSString stringWithFormat:@"<%@: %p>", [vc class], vc]; }
+
+void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, void (^completion)(void)) {
+  if (!vc)
+    [NSException raise:NSInvalidArgumentException
+                format:@"Application tried to present a nil modal view controller on target %@.", source];
+  if (vc == source)
+    [NSException raise:NSInvalidArgumentException
+                format:@"Application tried to present modally a view controller %@ on itself.", name_of(vc)];
+  if (vc->_presenting && !vc->_beingDismissed)
+    [NSException
+         raise:NSInvalidArgumentException
+        format:@"Application tried to present modally a view controller %@ that is already being presented by %@.",
+               name_of(vc), name_of(vc->_presenting)];
+  if (vc->_parent)
+    [NSException
+         raise:NSInvalidArgumentException
+        format:@"Application tried to present modally a view controller %@ that has a parent view controller %@.",
+               name_of(vc), name_of(vc->_parent)];
+
+  UIModalPresentationStyle style = effective_style(vc);
+  UIViewController *presenter = apx_vc_root(source);
+  if (style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext)
+    for (UIViewController *p = source; p; p = p->_parent)
+      if (p.definesPresentationContext || !p->_parent) {
+        presenter = p;
+        break;
+      }
+  UIViewController *busy = presenter->_presented;
+  if (busy && busy->_beingDismissed) {
+    [presenter->_transition finishNow];
+    busy = presenter->_presented;
+  }
+  if (busy) {
+    NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) which is already presenting %@.", name_of(vc),
+          name_of(presenter), name_of(source), name_of(busy));
+    return;
+  }
+  if (!presenter->_view.window) {
+    NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) whose view is not in the window hierarchy.",
+          name_of(vc), name_of(presenter), name_of(source));
+    return;
+  }
+  [presenter->_transition finishNow];
+
+  UIPresentationController *pc = vc->_presentationController;
+  if ([pc isKindOfClass:[UIPopoverPresentationController class]]) {
+    id<UIPopoverPresentationControllerDelegate> d = (id)pc.delegate;
+    UIModalPresentationStyle adapted = UIModalPresentationPageSheet;
+    if ([d respondsToSelector:@selector(adaptivePresentationStyleForPresentationController:traitCollection:)])
+      adapted = [d adaptivePresentationStyleForPresentationController:pc traitCollection:presenter.traitCollection];
+    else if ([d respondsToSelector:@selector(adaptivePresentationStyleForPresentationController:)])
+      adapted = [d adaptivePresentationStyleForPresentationController:pc];
+    if (adapted == UIModalPresentationNone || !is_compact()) {
+      if ([d respondsToSelector:@selector(prepareForPopoverPresentation:)]) [d prepareForPopoverPresentation:(id)pc];
+    } else {
+      UIPresentationController *sheet;
+      if (adapted == UIModalPresentationPageSheet || adapted == UIModalPresentationFormSheet ||
+          adapted == UIModalPresentationAutomatic) {
+        sheet = [[UISheetPresentationController alloc] initWithPresentedViewController:vc
+                                                              presentingViewController:presenter];
+      } else {
+        sheet = [[UIPresentationController alloc] initWithPresentedViewController:vc
+                                                         presentingViewController:presenter];
+        sheet->_style = adapted;
+      }
+      sheet.delegate = pc.delegate;
+      vc->_presentationController = pc = sheet;
+    }
+  }
+  if (!pc) vc->_presentationController = pc = apx_make_presentation(vc, presenter, source);
+  pc->_presentingVC = presenter;
+
+  // The keyboard goes with the field it types into.
+  UIView *top = presenter->_view.window;
+  [top endEditing:YES];
+
+  BOOL in_context = style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext;
+  UIView *room = in_context && presenter->_view.superview ? presenter->_view.superview : top;
+  ApxPresentationView *container =
+      [[ApxPresentationView alloc] initWithFrame:in_context ? presenter->_view.frame : top.bounds];
+  container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  container.owner = pc;
+  pc->_container = container;
+  if (in_context) [room insertSubview:container aboveSubview:presenter->_view];
+  else [room addSubview:container];
+
+  presenter->_presented = vc;
+  vc->_presenting = presenter;
+  vc->_beingPresented = YES;
+  vc->_managed = YES;
+  UIView *view = pc.presentedView;  // viewDidLoad
+  BOOL removes = pc.shouldRemovePresentersView;
+  BOOL was_managed = presenter->_managed;
+  if (removes) presenter->_managed = YES;
+
+  ApxTransition *t = [[ApxTransition alloc] init];
+  t.from = presenter, t.to = vc;
+  t.fromView = removes ? presenter->_view : nil, t.toView = view;
+  t.container = container;
+  t.animates = animated;
+  t.style = pc->_style;
+  t.fromStart = t.fromEnd = presenter->_view.frame;
+  id<UIViewControllerTransitioningDelegate> d = vc.transitioningDelegate;
+  if (animated && [d respondsToSelector:@selector(animationControllerForPresentedController:
+                                                                       presentingController:sourceController:)])
+    t.animator = [d animationControllerForPresentedController:vc
+                                         presentingController:presenter
+                                             sourceController:source];
+  if (t.animator && [d respondsToSelector:@selector(interactionControllerForPresentation:)])
+    t.interactor = [d interactionControllerForPresentation:t.animator];
+  presenter->_transition = t;
+
+  [pc presentationTransitionWillBegin];
+  if (removes) apx_vc_begin(presenter, NO, animated);
+  apx_vc_begin(vc, YES, animated);
+  CGRect end = pc.frameOfPresentedViewInContainerView, start = end;
+  start.origin.y = CGRectGetMaxY(container.bounds);
+  t.toEnd = end;
+  if (!t.animator || !animated) {
+    view.frame = end;
+    [container addSubview:view];
+  }
+  [pc _apxWillTransition:t presenting:YES];
+  if (!t.animator) {
+    if ([vc _apxHasOwnAnimation]) {
+      [vc _apxAnimateIn:t];
+    } else if (vc.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
+               [pc isKindOfClass:[UIPopoverPresentationController class]]) {
+      t.before = ^{ view.alpha = 0; };
+      t.animations = ^{ view.alpha = 1; };
+    } else {
+      t.before = ^{ view.frame = start; [view layoutIfNeeded]; };
+      t.animations = ^{ view.frame = end; };
+    }
+    t.duration = 0.4;
+  }
+  t.finished = ^(BOOL completed) {
+    if (presenter->_transition == t || !completed) presenter->_transition = nil;
+    vc->_beingPresented = NO;
+    if (!completed) {
+      [container removeFromSuperview];
+      apx_vc_begin(vc, NO, animated), apx_vc_end(vc);
+      if (removes) apx_vc_begin(presenter, YES, animated), apx_vc_end(presenter);
+      presenter->_presented = nil, vc->_presenting = nil;
+      vc->_managed = NO, presenter->_managed = was_managed;
+      [pc presentationTransitionDidEnd:NO];
+      return;
+    }
+    if (view.superview != container) [container addSubview:view];
+    [pc presentationTransitionDidEnd:YES];
+    if (removes) [presenter->_view removeFromSuperview];
+    apx_vc_end(vc);
+    if (removes) apx_vc_end(presenter);
+    vc->_managed = NO;
+    [container setNeedsLayout];
+    if (completion) completion();
+  };
+  [t run];
+}
+
+void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void)) {
+  UIViewController *vc = presenter ? presenter->_presented : nil;
+  if (!vc || vc->_beingDismissed) return;
+  [presenter->_transition finishNow];
+  if (presenter->_presented != vc) return;
+  // What the presented controller presents goes too: the top one is what the user sees leaving.
+  UIViewController *top = vc;
+  while (top->_presented) {
+    [top->_transition finishNow];
+    top = top->_presented;
+  }
+  UIPresentationController *pc = vc->_presentationController, *top_pc = top->_presentationController;
+  UIView *container = pc->_container, *view = top_pc.presentedView;
+  [container.window endEditing:YES];
+  BOOL removed = NO;
+  for (UIViewController *p = vc; p; p = p->_presented) removed |= p->_presentationController.shouldRemovePresentersView;
+  removed &= !presenter->_view.window;
+  vc->_beingDismissed = top->_beingDismissed = YES;
+  top->_managed = YES;
+  if (removed) {
+    // Put the presenter's view back where it was: a window's root, or a child in its container.
+    presenter->_managed = YES;
+    UIView *below = container;
+    [below.superview insertSubview:presenter->_view belowSubview:below];
+    presenter->_view.frame = container.frame;
+  }
+  ApxTransition *t = [[ApxTransition alloc] init];
+  t.from = top, t.to = presenter;
+  t.fromView = view, t.toView = removed ? presenter->_view : nil;
+  t.container = top_pc->_container;
+  t.animates = animated;
+  t.style = top_pc->_style;
+  t.fromStart = view.frame, t.toStart = t.toEnd = presenter->_view.frame;
+  id<UIViewControllerTransitioningDelegate> d = top.transitioningDelegate;
+  if (animated && [d respondsToSelector:@selector(animationControllerForDismissedController:)])
+    t.animator = [d animationControllerForDismissedController:top];
+  if (t.animator && [d respondsToSelector:@selector(interactionControllerForDismissal:)])
+    t.interactor = [d interactionControllerForDismissal:t.animator];
+  presenter->_transition = t;
+
+  [top_pc dismissalTransitionWillBegin];
+  if (top_pc != pc) [pc dismissalTransitionWillBegin];
+  apx_vc_begin(top, NO, animated);
+  if (removed) apx_vc_begin(presenter, YES, animated);
+  [top_pc _apxWillTransition:t presenting:NO];
+  // Presentations in between go at once.
+  if (top != vc) {
+    pc->_container.hidden = !pc.shouldRemovePresentersView && animated ? NO : pc->_container.hidden;
+  }
+  CGRect end = view.frame;
+  end.origin.y = top_pc->_container.bounds.size.height;
+  t.fromEnd = end;
+  if (!t.animator) {
+    if ([top _apxHasOwnAnimation]) [top _apxAnimateOut:t];
+    else if (top.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
+             [top_pc isKindOfClass:[UIPopoverPresentationController class]])
+      t.animations = ^{ view.alpha = 0; };
+    else t.animations = ^{ view.frame = end; };
+    t.duration = 0.35;
+  }
+  t.finished = ^(BOOL completed) {
+    presenter->_transition = nil;
+    vc->_beingDismissed = top->_beingDismissed = NO;
+    if (!completed) {
+      apx_vc_begin(top, YES, animated), apx_vc_end(top);
+      if (removed) {
+        apx_vc_begin(presenter, NO, animated);
+        [presenter->_view removeFromSuperview];
+        apx_vc_end(presenter);
+      }
+      top->_managed = NO;
+      [top_pc dismissalTransitionDidEnd:NO];
+      return;
+    }
+    vc->_beingDismissed = YES;
+    if (removed) apx_vc_end(presenter);
+    if (presenter->_managed && removed) presenter->_managed = NO;
+    NSMutableArray<UIViewController *> *gone = [NSMutableArray array];
+    for (UIViewController *p = vc; p; p = p->_presented) [gone addObject:p];
+    for (UIViewController *p in gone.reverseObjectEnumerator) {
+      UIPresentationController *c = p->_presentationController;
+      [p->_presentationController.presentedView removeFromSuperview];
+      [c->_container removeFromSuperview];
+      if (p == top) apx_vc_end(p);
+      p->_presenting->_presented = nil;
+      p->_presenting = nil;
+      p->_managed = NO;
+      p->_beingDismissed = NO;
+      [c dismissalTransitionDidEnd:YES];
+      c->_container = nil;
+      c->_presentingVC = nil;
+      if (p.modalPresentationStyle != UIModalPresentationCustom && p->_presentationController == c)
+        p->_presentationController = nil;
+      p->_view.transform = CGAffineTransformIdentity;
+      p->_view.alpha = 1;
+    }
+    if (completion) completion();
+  };
+  [t run];
+}
