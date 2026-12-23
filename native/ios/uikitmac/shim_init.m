@@ -349,10 +349,7 @@ static void apksim_ios_shim_init(void) {
       NSTimeZone *tz = [NSTimeZone timeZoneWithName:cfg.timezone];
       if (tz) [NSTimeZone setDefaultTimeZone:tz];
     }
-    if (cfg.locale.length > 0) {
-      [[NSUserDefaults standardUserDefaults] setObject:@[cfg.locale] forKey:@"AppleLanguages"];
-      [[NSUserDefaults standardUserDefaults] synchronize];
-    }
+    apksim_shim_controls_apply_launch_locale(cfg.locale);
 
     apksim_shim_controls_init(cfg);
     apksim_shim_controls_install_service_hooks();

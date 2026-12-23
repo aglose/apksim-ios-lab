@@ -78,10 +78,11 @@ interpolation).
 - **Framebuffer, input, accessibility & controls (`sim_capture`, `sim_input`, `sim_a11y`, `sim_controls`,
   `main.m`):**
   - Device selection (`sim_pool.m`) picks from the selected runtime's `supportedDeviceTypes` ranked by model
-    generation (Xcode 26 lists device types newest-first; picking the tail picked incompatible legacy models).
+    generation (Xcode 26 lists device types newest-first; picking the tail picked incompatible legacy models). A name
+    matches a type that has all its words (`iphone-pro`, `ipad-mini`), and plain `iphone` is the newest standard model.
   - Framebuffer capture probes `SimDeviceIO`'s `ioPorts` (port descriptor, descriptor `state`, consumer, and
     `SimDeviceFramebufferService`) for `IOSurface` (up to 60–120 fps), falling back automatically to
-    `simctl io <udid> screenshot` if Xcode's private display selectors differ.
+    `simctl io <udid> screenshot` if Xcode's private display selectors differ. `settle` then compares screenshots.
   - Touch (`tap`, `swipe`, `drag`, `pinch`) and keyboard (`type`, `key`, `home`, `lock`) dynamically resolve
     both legacy `SimDeviceLegacyHIDClient` and Xcode 26's Swift-mangled
     `SimulatorKit.SimDeviceLegacyHIDClient`, preferring SimulatorKit's `IndigoHIDMessageForMouseNSEvent`
@@ -99,7 +100,8 @@ interpolation).
     `--ios-ca-cert`, `get_app_container` for `export-data`/`import-data`, `spawn log stream` for `logcat`).
     `sim_controls_apply_initial()` runs after `sim_pool_install_app()` and **before** `sim_pool_launch_app()`
     so initial permissions, GPS location, biometrics enrollment, appearance, locale, and timezone are active
-    before the app's first frame.
+    before the app's first frame. A simulator has no time zone of its own: the zone is `SIMCTL_CHILD_TZ` at each launch.
+  - No mechanism is known here for `rotate` to landscape and `biometrics cancel`, so both answer an error.
   - At exit `apksim_server_destroy()` waits 4 s for commands that are still running. When it returns false one still
     uses the controls, the capture and the pool: `main.m` stops `logcat` and the app and calls `_exit()` with the run's
     status instead of freeing them.
@@ -167,9 +169,13 @@ bundles on Apple Silicon Macs:
     `APKSIM_IOS_CA_CERT` via `SecTrustSetAnchorCertificates`.
   - `shim_controls.m`: handles `appearance` (`overrideUserInterfaceStyle`), `open URL`, `clipboard`
     (`UIPasteboard`), `device`/`size`/`rotate`, `logcat`, `export-data`/`import-data`, `settle`, and `stats`
-    (real Mach `task_vm_info` `phys_footprint`). Interposes `SecItemAdd`/`CopyMatching`/`Update`/`Delete` into
-    a per-slot `0600` `Library/apksim-keychain.plist` (eliminating `-34018` missing-entitlement failures on
-    ad-hoc Catalyst apps while persisting across `export-data`/`import-data`). Installs pure-ObjC-runtime
+    (real Mach `task_vm_info` `phys_footprint`). `open` calls the scene delegate's `scene:openURLContexts:`, else the
+    application delegate; `home`, `lock` and `resume` call the delegates' lifecycle methods and post the notifications,
+    while UIKit's own state stays active. stderr goes through a pipe that a thread filters for `logcat`: a handler for
+    `SIGABRT`, `SIGTRAP` and `SIGILL`, where the app has none, writes the rest of it out before the process dies.
+    Interposes `SecItemAdd`/`CopyMatching`/`Update`/`Delete` into a per-slot `0600` `Library/apksim-keychain.plist`
+    (eliminating `-34018` missing-entitlement failures on ad-hoc Catalyst apps while persisting across
+    `export-data`/`import-data`). Installs pure-ObjC-runtime
     service hooks (via `NSClassFromString`, zero extra `-framework` link deps) for:
     - **CoreLocation (`CLLocationManager`):** `--location` and `location LAT LNG` deliver simulated GPS updates
       and authorization status without macOS TCC denial.
@@ -291,7 +297,8 @@ routes `network ...` commands to it.
     cannot finish, deep folders on a 512 KB stack, the choice among several apps and fat headers against
     `ios_archive.py`, and 8000 mutated files under AddressSanitizer and UBSan.
   - `scripts/ios-shim-exit-check.py`: the exit status and line of `--timeout`, `quit` and the app's own `exit()`, with
-    the functions of `shim_init.m` that decide it and the real control server.
+    the functions of `shim_init.m` that decide it and the real control server; and, with those of `shim_controls.m`,
+    that what an app prints to stderr before it aborts, traps or quits comes out.
   - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
     `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
     MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).
@@ -307,4 +314,8 @@ routes `network ...` commands to it.
   an `error: ...` reply, require the app's counter to go up for `tap-text` and for a `tap` at the button's pixels,
   require the saved count and the proxy hit on both backends, and read a runner's output for as long as it runs.
   Without `--strict-uikitmac` only an app that macOS kills at its start (status 137), or that runs and never brings up
-  its control port, is tolerated, and the last line then says `uikitmac NOT CHECKED`. This logic was driven on Linux against the mock runner only.
+  its control port, is tolerated, and the last line then says `uikitmac NOT CHECKED`. This logic was driven on Linux against the mock runner only. Some controls of the
+  runners were written from Apple's documentation alone and need a look there: on `coresim` the time zone (an app that
+  prints `TimeZone.current`), `unlock` after `lock`, `animscale 0`, `settle` on the screenshot fallback and a closed
+  terminal; on `uikitmac` `open` with SwiftUI's `onOpenURL`, `home` and `resume` with `scenePhase`, `--locale fr-FR`
+  with a formatted date, and the message of a `fatalError`.

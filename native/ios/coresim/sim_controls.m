@@ -36,10 +36,8 @@ struct ApksimSimControls {
   char appearance[32];
   char locale[64];
   char timezone_name[64];
-  char orientation[32];
   char network_mode[64];
   char exit_reason[256];
-  double anim_scale;
   bool locked;
 
   // Serializes command execution & mutable control metadata across concurrent connections.
@@ -68,6 +66,43 @@ static const char *rest_after_two(const char *raw_line, const char *w1, const ch
   if (strncmp(p, w2, l2) == 0) p += l2;
   while (*p && isspace((unsigned char)*p)) p++;
   return p;
+}
+
+// The path a command names: the rest of its line, as the state folder of an installed release has a space in it
+// (~/Library/Application Support/apksim). `shot` can have an option before it.
+static const char *path_arg(const char *raw_line) {
+  const char *p = raw_line + strcspn(raw_line, " \t");
+  p += strspn(p, " \t");
+  size_t word = strcspn(p, " \t");
+  if ((word == 9 && strncmp(p, "--display", 9) == 0) || (word == 6 && strncmp(p, "--skin", 6) == 0)) {
+    p += word;
+    p += strspn(p, " \t");
+  }
+  return p;
+}
+
+// The lines of a `viewtree` as one, with "; " between them, in place of [lines]. The control server joins a reply's lines
+// too, but drops the spaces after each line break, and those say which view a view is in.
+static char *join_lines(char *lines) {
+  size_t len = strlen(lines), breaks = 0;
+  while (len > 0 && lines[len - 1] == '\n') len--;
+  for (size_t i = 0; i < len; i++) {
+    if (lines[i] == '\n') breaks++;
+  }
+  char *joined = (char *)malloc(len + breaks + 1);
+  if (!joined) return lines;
+  char *out = joined;
+  for (size_t i = 0; i < len; i++) {
+    if (lines[i] == '\n') {
+      *out++ = ';';
+      *out++ = ' ';
+    } else {
+      *out++ = lines[i];
+    }
+  }
+  *out = '\0';
+  free(lines);
+  return joined;
 }
 
 // ---- Simulator & App Footprint Measurement ----
@@ -337,11 +372,9 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
 
   snprintf(c->appearance, sizeof(c->appearance), "light");
   snprintf(c->locale, sizeof(c->locale), "en_US");
-  snprintf(c->timezone_name, sizeof(c->timezone_name), "UTC");
-  snprintf(c->orientation, sizeof(c->orientation), "portrait");
+  snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", [NSTimeZone systemTimeZone].name.UTF8String ?: "UTC");
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
-  c->anim_scale = 1.0;
 
   pthread_mutex_init(&c->cmd_lock, NULL);
   pthread_mutex_init(&c->logcat_lock, NULL);
@@ -396,9 +429,6 @@ void sim_controls_apply_initial(ApksimSimControls *ctrl,
   }
   if (timezone_name && timezone_name[0]) {
     apply_one(ctrl, "timezone", timezone_name, NULL);
-  } else if (sim_pool_state(ctrl->pool, APKSIM_SIM_TIMEZONE)) {
-    const char *args[] = {"spawn", sim_pool_udid(ctrl->pool), "defaults", "delete", "-g", "AppleTimeZone", NULL};
-    if (simctl_ok(ctrl, args, 15000)) sim_pool_set_state(ctrl->pool, APKSIM_SIM_TIMEZONE, false);
   }
   if (location && location[0]) {
     const char *comma = strchr(location, ',');
@@ -434,11 +464,41 @@ void sim_controls_on_stream_active(void *ctx, bool active) {
 
 // ---- Main Command Dispatch ----
 
+// Undoes `lock`. A simulator has no passcode: one press of Home wakes it to its lock screen and the next dismisses
+// that. SpringBoard publishes whether it did.
+static bool unlock_device(ApksimSimControls *c, char *err, size_t err_cap) {
+  if (!c->locked) return true;
+  for (int press = 0; press < 2; press++) {
+    if (!sim_input_home(c->input, err, err_cap)) return false;
+    sleep(1);
+  }
+  const char *args[] = {"spawn", sim_pool_udid(c->pool), "notifyutil", "-g", "com.apple.springboard.lockstate", NULL};
+  char *out = NULL;
+  int rc = sim_pool_simctl(c->pool, args, 10000, &out);
+  const char *state = (rc == 0 && out) ? strstr(out, "lockstate ") : NULL;
+  c->locked = !state || atoi(state + strlen("lockstate ")) != 0;
+  free(out);
+  if (c->locked) snprintf(err, err_cap, "the simulator is still at its lock screen");
+  return !c->locked;
+}
+
 static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t err_cap) {
   if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) return false;
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   sim_capture_request_redraw(c->capture);
   return true;
+}
+
+static bool is_timezone(const char *zone) {
+  @autoreleasepool {
+    NSString *name = [NSString stringWithUTF8String:zone];
+    return name && [NSTimeZone timeZoneWithName:name] != nil;
+  }
+}
+
+static bool app_running(const ApksimSimControls *c) {
+  pid_t pid = sim_pool_app_pid(c->pool);
+  return pid > 0 && kill(pid, 0) == 0;
 }
 
 // Has the running app's shim apply a `network` command. The hooks it needs go in only when the app
@@ -499,7 +559,8 @@ static int handle_command_locked(ApksimSimControls *c,
     if (sim_capture_wait_settle(c->capture, max_ms, quiet_ms)) {
       snprintf(reply_buf, reply_cap, "settled");
     } else {
-      snprintf(reply_buf, reply_cap, "error: not settled within %d ms: framebuffer still updating", max_ms);
+      snprintf(reply_buf, reply_cap, "error: not settled within %d ms: the screen still changes or cannot be read",
+               max_ms);
     }
     return 0;
   }
@@ -652,7 +713,7 @@ static int handle_command_locked(ApksimSimControls *c,
 
   if (strcmp(cmd, "home") == 0) {
     char err[256] = {0};
-    if (!sim_input_home(c->input, err, sizeof(err))) {
+    if (!unlock_device(c, err, sizeof(err)) || !sim_input_home(c->input, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
       snprintf(reply_buf, reply_cap, "ok");
@@ -660,14 +721,12 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
-  if (strcmp(cmd, "lock") == 0 || strcmp(cmd, "unlock") == 0) {
-    // Both press the same button, which toggles.
-    bool lock = strcmp(cmd, "lock") == 0;
+  if (strcmp(cmd, "lock") == 0) {
     char err[256] = {0};
-    if (lock != c->locked && !sim_input_lock(c->input, err, sizeof(err))) {
+    if (!c->locked && !sim_input_lock(c->input, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
-      c->locked = lock;
+      c->locked = true;
       snprintf(reply_buf, reply_cap, "ok");
     }
     return 0;
@@ -684,7 +743,17 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
-  if (strcmp(cmd, "resume") == 0) {
+  if (strcmp(cmd, "resume") == 0 || strcmp(cmd, "unlock") == 0) {
+    // Unlocking can end on the home screen, so the app is brought to the front after it too.
+    if (!c->locked && strcmp(cmd, "unlock") == 0) {
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    char unlock_err[256] = {0};
+    if (!unlock_device(c, unlock_err, sizeof(unlock_err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", unlock_err);
+      return 0;
+    }
     // An app that ended has to start again with the environment (shim, proxy) of a launch.
     pid_t app_pid = sim_pool_app_pid(c->pool);
     if (app_pid > 0 && kill(app_pid, 0) != 0) {
@@ -706,13 +775,8 @@ static int handle_command_locked(ApksimSimControls *c,
 
   // ---- Screenshots & UI hierarchy ----
   if (strcmp(cmd, "shot") == 0) {
-    const char *path = NULL;
-    if (argc >= 3 && (strcmp(argv[1], "--display") == 0 || strcmp(argv[1], "--skin") == 0)) {
-      path = argv[2];
-    } else if (argc >= 2) {
-      path = argv[1];
-    }
-    if (!path || !path[0]) {
+    const char *path = path_arg(raw_line);
+    if (!path[0]) {
       snprintf(reply_buf, reply_cap, "error: usage: shot [--display] FILE.png");
       return 0;
     }
@@ -754,10 +818,11 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     if (argc >= 2) {
-      FILE *f = fopen(argv[1], "wb");
+      const char *path = path_arg(raw_line);
+      FILE *f = fopen(path, "wb");
       if (!f) {
         free(tree);
-        snprintf(reply_buf, reply_cap, "error: cannot write %s: %s", argv[1], strerror(errno));
+        snprintf(reply_buf, reply_cap, "error: cannot write %s: %s", path, strerror(errno));
         return 0;
       }
       size_t len = strlen(tree);
@@ -768,10 +833,10 @@ static int handle_command_locked(ApksimSimControls *c,
         if (tree[i] == '\n') lines++;
       }
       free(tree);
-      snprintf(reply_buf, reply_cap, "ok, %zu lines in %s", lines, argv[1]);
+      snprintf(reply_buf, reply_cap, "ok, %zu lines in %s", lines, path);
       return 0;
     }
-    *heap_reply = tree;
+    *heap_reply = join_lines(tree);
     return 0;
   }
 
@@ -858,14 +923,14 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "%s", c->timezone_name);
       return 0;
     }
-    const char *args[] = {"spawn", udid, "defaults", "write", "-g", "AppleTimeZone", argv[1], NULL};
-    sim_pool_set_state(c->pool, APKSIM_SIM_TIMEZONE, true);
-    if (simctl_ok(c, args, 15000)) {
-      snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", argv[1]);
-      snprintf(reply_buf, reply_cap, "ok");
-    } else {
-      snprintf(reply_buf, reply_cap, "error: failed setting simulator time zone");
+    if (!is_timezone(argv[1])) {
+      snprintf(reply_buf, reply_cap, "error: unknown time zone: %s", argv[1]);
+      return 0;
     }
+    snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", argv[1]);
+    sim_pool_set_timezone(c->pool, c->timezone_name);
+    snprintf(reply_buf, reply_cap, "%s",
+             app_running(c) ? "error: the running app keeps its time zone: `restart` applies it" : "ok");
     return 0;
   }
 
@@ -991,8 +1056,9 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     if (strcmp(op, "cancel") == 0) {
-      const char *a1[] = {"spawn", udid, "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.nomatch", NULL};
-      snprintf(reply_buf, reply_cap, "%s", simctl_ok(c, a1, 10000) ? "ok" : "error: simctl spawn notifyutil failed");
+      // A simulator can be sent a match and a non-match only, and a non-match leaves the prompt up.
+      snprintf(reply_buf, reply_cap,
+               "error: biometrics cancel: coresim cannot cancel the prompt, tap its Cancel button");
       return 0;
     }
     snprintf(reply_buf, reply_cap, "error: biometrics enroll|unenroll|match|nomatch|cancel");
@@ -1023,30 +1089,21 @@ static int handle_command_locked(ApksimSimControls *c,
 
   if (strcmp(cmd, "rotate") == 0) {
     const char *dir = (argc > 1) ? argv[1] : "right";
-    if (strcmp(dir, "portrait") == 0 || strcmp(dir, "landscape") == 0) {
-      snprintf(c->orientation, sizeof(c->orientation), "%s", dir);
-    } else if (strcmp(dir, "left") == 0 || strcmp(dir, "right") == 0) {
-      snprintf(c->orientation, sizeof(c->orientation), "%s",
-               strcmp(c->orientation, "portrait") == 0 ? "landscape" : "portrait");
+    if (strcmp(dir, "portrait") == 0) {
+      snprintf(reply_buf, reply_cap, "ok");
+    } else if (strcmp(dir, "landscape") == 0 || strcmp(dir, "left") == 0 || strcmp(dir, "right") == 0) {
+      snprintf(reply_buf, reply_cap, "error: rotate: coresim cannot rotate the simulator, it stays in portrait");
     } else {
       snprintf(reply_buf, reply_cap, "error: rotate left|right|portrait|landscape");
-      return 0;
     }
-    // Notify simulator SpringBoard of orientation update (best-effort; macOS/iOS version dependent).
-    const char *val = (strcmp(c->orientation, "landscape") == 0) ? "3" : "1";
-    const char *a1[] = {"spawn", udid, "notifyutil", "-s", "com.apple.springboard.orientation", val, NULL};
-    char *out = NULL;
-    (void)sim_pool_simctl(c->pool, a1, 10000, &out);
-    free(out);
-    sim_capture_request_redraw(c->capture);
-    snprintf(reply_buf, reply_cap, "ok");
     return 0;
   }
 
   if (strcmp(cmd, "device") == 0) {
     if (argc < 2) {
       snprintf(reply_buf, reply_cap, "%s", sim_pool_device_name(c->pool));
-    } else if (strcasecmp(rest_after_verb(raw_line, "device"), sim_pool_device_name(c->pool)) == 0) {
+    } else if (strcasecmp(rest_after_verb(raw_line, "device"), sim_pool_device_name(c->pool)) == 0 ||
+               strcasecmp(rest_after_verb(raw_line, "device"), sim_pool_requested_name(c->pool)) == 0) {
       snprintf(reply_buf, reply_cap, "ok");
     } else {
       snprintf(reply_buf, reply_cap, "error: this simulator is an %s: relaunch with --ios-device to use another",
@@ -1089,8 +1146,19 @@ static int handle_command_locked(ApksimSimControls *c,
   }
 
   if (strcmp(cmd, "animscale") == 0) {
-    if (argc >= 2) c->anim_scale = atof(argv[1]);
-    snprintf(reply_buf, reply_cap, "ok");
+    char *end = NULL;
+    double scale = (argc > 1) ? strtod(argv[1], &end) : 0;
+    if (argc < 2 || end == argv[1] || *end) {
+      snprintf(reply_buf, reply_cap, "error: usage: animscale N");
+      return 0;
+    }
+    char line[64];
+    snprintf(line, sizeof(line), "animscale %g", scale);
+    char *live = sim_a11y_query_shim(c->pool, line);
+    bool ok = live && strcmp(live, "ok") == 0;
+    free(live);
+    snprintf(reply_buf, reply_cap, "%s",
+             ok ? "ok" : "error: animscale needs the library in the app, which does not answer");
     return 0;
   }
 
@@ -1134,7 +1202,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     if (strcmp(argv[1], "ca") == 0 && argc >= 3) {
       char err[256] = {0};
-      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", argv[2]);
+      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", rest_after_two(raw_line, "network", "ca"));
       if (!sim_pool_configure_network(c->pool, NULL, c->ca_cert_path, err, sizeof(err))) {
         snprintf(reply_buf, reply_cap, "error: %s", err);
       } else {
@@ -1169,7 +1237,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     uint64_t bytes = 0;
     char err[256] = {0};
-    if (!apksim_pack_container(container, argv[1], &bytes, err, sizeof(err))) {
+    if (!apksim_pack_container(container, path_arg(raw_line), &bytes, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
       snprintf(reply_buf, reply_cap, "ok %llu", (unsigned long long)bytes);
@@ -1189,7 +1257,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     (void)sim_pool_terminate_app(c->pool, c->app_info.bundle_id);
     char err[256] = {0};
-    bool unpacked = apksim_unpack_container(argv[1], container, err, sizeof(err));
+    bool unpacked = apksim_unpack_container(path_arg(raw_line), container, err, sizeof(err));
     char launch_err[256] = {0};
     bool launched = launch_app(c, NULL, launch_err, sizeof(launch_err));
     if (!unpacked) {
@@ -1239,7 +1307,8 @@ void sim_controls_stop_logcat(ApksimSimControls *ctrl) {
 void sim_controls_destroy(ApksimSimControls *ctrl) {
   if (!ctrl) return;
   logcat_stop(ctrl);
-  if (ctrl->locked) (void)sim_input_lock(ctrl->input, NULL, 0);  // the next run gets this simulator
+  char err[256] = {0};
+  (void)unlock_device(ctrl, err, sizeof(err));  // the next run gets this simulator
   pthread_mutex_destroy(&ctrl->logcat_lock);
   pthread_mutex_destroy(&ctrl->cmd_lock);
   free(ctrl);

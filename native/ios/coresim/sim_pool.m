@@ -43,11 +43,13 @@ struct ApksimSimPool {
   char pool_dir[PATH_MAX];
   char udid[128];
   char device_name[128];
+  char requested_name[128];  // the name asked for, such as "iphone-se", when a device type has it
   char device_type_id[256];
   char runtime_id[256];
   char runtime_name[128];
   char net_proxy[256];
   char ca_cert_path[PATH_MAX];
+  char timezone[64];
   char shim_port_file[PATH_MAX];
   _Atomic int app_pid;
   bool offline;
@@ -147,7 +149,7 @@ static int device_model_rank(NSString *low) {
         bonus = 1;
       } else if ([low containsString:@"pro"]) {
         bonus = 3;
-      } else if (![low containsString:@"e"]) {
+      } else if (![[low substringFromIndex:7] containsString:@"e"]) {
         bonus = 4;  // Prefer standard non-Max iPhone model of the latest generation.
       }
       return gen * 10 + bonus;
@@ -175,6 +177,25 @@ static int device_model_rank(NSString *low) {
     return 10;
   }
   return 0;
+}
+
+static NSArray<NSString *> *words_of(NSString *low) {
+  NSCharacterSet *between = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
+  NSMutableArray<NSString *> *words = [NSMutableArray array];
+  for (NSString *word in [low componentsSeparatedByCharactersInSet:between]) {
+    if (word.length > 0) [words addObject:word];
+  }
+  return words;
+}
+
+// Whether the device type's name has every word of the query: "iphone-pro" is an "iPhone 17 Pro".
+static bool name_has_words(NSString *low, NSString *query_low) {
+  NSArray<NSString *> *have = words_of(low);
+  NSArray<NSString *> *want = words_of(query_low);
+  for (NSString *word in want) {
+    if (![have containsObject:word]) return false;
+  }
+  return want.count > 0;
 }
 
 static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *requested_device,
@@ -240,11 +261,12 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
 
     NSString *query = canonical_device_query(requested_device);
     NSString *query_low = [query lowercaseString];
+    NSString *query_spaced = [query_low stringByReplacingOccurrencesOfString:@"-" withString:@" "];
     bool want_ipad = [query_low containsString:@"ipad"];
 
     NSDictionary *exact = nil;
-    NSDictionary *prefix = nil;
-    int prefix_rank = -1;
+    NSDictionary *matched = nil;
+    int matched_rank = -1;
     NSDictionary *fallback = nil;
     int fallback_rank = -1;
     if ([dts isKindOfClass:[NSArray class]]) {
@@ -257,13 +279,14 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
         NSString *low = [name lowercaseString];
         int rank = device_model_rank(low);
 
-        if ([low isEqualToString:query_low] || [[ident lowercaseString] isEqualToString:query_low]) {
+        if ([low isEqualToString:query_low] || [low isEqualToString:query_spaced] ||
+            [[ident lowercaseString] isEqualToString:query_low]) {
           exact = dt;
           break;
         }
-        if ([low containsString:query_low] && rank > prefix_rank) {
-          prefix = dt;
-          prefix_rank = rank;
+        if (name_has_words(low, query_low) && rank > matched_rank) {
+          matched = dt;
+          matched_rank = rank;
         }
         if (want_ipad && [low hasPrefix:@"ipad"] && rank > fallback_rank) {
           fallback = dt;
@@ -274,7 +297,7 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
         }
       }
     }
-    NSDictionary *chosen = exact ? exact : (prefix ? prefix : fallback);
+    NSDictionary *chosen = exact ? exact : (matched ? matched : fallback);
     if (!chosen) {
       pool_err(err_buf, err_cap, "no matching CoreSimulator device type for '%s'",
                requested_device ? requested_device : "iPhone");
@@ -285,6 +308,14 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
              [(NSString *)chosen[@"identifier"] UTF8String]);
     snprintf(pool->device_name, sizeof(pool->device_name), "%s",
              [(NSString *)chosen[@"name"] UTF8String]);
+    // The names of Android devices come here too, so a name no device type has is a warning.
+    if (exact || matched) {
+      snprintf(pool->requested_name, sizeof(pool->requested_name), "%s", requested_device ? requested_device : "");
+    } else {
+      fprintf(stderr, "[apksim] warning: no simulator device type is called '%s': using %s\n",
+              requested_device ? requested_device : "iPhone", pool->device_name);
+      fflush(stderr);
+    }
     return true;
   }
 }
@@ -646,6 +677,10 @@ bool sim_pool_install_app(ApksimSimPool *pool,
   return true;
 }
 
+void sim_pool_set_timezone(ApksimSimPool *pool, const char *zone) {
+  if (pool) snprintf(pool->timezone, sizeof(pool->timezone), "%s", zone);
+}
+
 bool sim_pool_launch_app(ApksimSimPool *pool,
                          const char *bundle_id,
                          const char *initial_url,
@@ -683,6 +718,11 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
   if (pool->ca_cert_path[0]) {
     char tmp[PATH_MAX + 64];
     snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_APKSIM_IOS_CA_CERT=%s", pool->ca_cert_path);
+    env_list[idx++] = strdup(tmp);
+  }
+  if (pool->timezone[0]) {
+    char tmp[96];
+    snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_TZ=%s", pool->timezone);
     env_list[idx++] = strdup(tmp);
   }
   if (pool->offline) env_list[idx++] = strdup("SIMCTL_CHILD_APKSIM_IOS_NO_NETWORK=1");
@@ -785,6 +825,7 @@ bool sim_pool_offline(const ApksimSimPool *pool) { return pool && pool->offline;
 const char *sim_pool_dir(const ApksimSimPool *pool) { return pool ? pool->pool_dir : ""; }
 const char *sim_pool_udid(const ApksimSimPool *pool) { return pool ? pool->udid : ""; }
 const char *sim_pool_device_name(const ApksimSimPool *pool) { return pool ? pool->device_name : "iPhone"; }
+const char *sim_pool_requested_name(const ApksimSimPool *pool) { return pool ? pool->requested_name : ""; }
 const char *sim_pool_runtime_name(const ApksimSimPool *pool) { return pool ? pool->runtime_name : ""; }
 pid_t sim_pool_app_pid(const ApksimSimPool *pool) { return pool ? (pid_t)atomic_load(&pool->app_pid) : 0; }
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid) {

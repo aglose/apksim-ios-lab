@@ -3,10 +3,13 @@
 
 Stopping the control server wakes the thread that waits for `quit`, so the thread that ends the process and that one
 race. This cuts the functions that decide it out of native/ios/uikitmac/shim_init.m, builds them with the real
-ios_protocol.c and stand-ins for the UIKit side, and ends a process in each way. Needs clang.
+ios_protocol.c and stand-ins for the UIKit side, and ends a process in each way. The same with shim_controls.m's
+stderr, which a thread of the process writes on: what an app prints before it aborts, traps or quits has to come out.
+Needs clang.
 """
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -14,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SHIM = ROOT / "native/ios/uikitmac/shim_init.m"
+CONTROLS = ROOT / "native/ios/uikitmac/shim_controls.m"
 
 HARNESS = r"""
 #include "ios_protocol.h"
@@ -64,14 +68,70 @@ int main(int argc, char **argv) {
 """
 
 
-def cut(text: str) -> str:
-    out = []
-    for name in ("shim_cleanup_once", "cleanup_at_exit", "end_app", "shutdown_watcher_thread"):
-        m = re.search(rf"^static [^\n;]*\b{name}\([^\n]*\{{\n.*?^\}}\n", text, re.M | re.S)
+# The app side of the stderr check: many lines at once, the last without a newline, and then the end.
+STDERR_HARNESS = r"""
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+typedef signed char BOOL;
+static _Atomic int gLogcatEnabled = 1;
+static _Atomic int gLogcatInstalled = 0;
+static int gOrigStderrFd = -1;
+static int gLogPipeReadFd = -1;
+static pthread_t gLogThread;
+static _Atomic int gLogDrained = 0;
+@CUT@
+static void own_handler(int sig) { (void)sig; _exit(42); }
+int main(int argc, char **argv) {
+  (void)argc;
+  if (!strcmp(argv[1], "handler")) signal(SIGABRT, own_handler);
+  apksim_shim_controls_install_logcat();
+  for (int i = 0; i < 200; i++) fprintf(stderr, "line %d\n", i);
+  fprintf(stderr, "why it ends");
+  fflush(stderr);
+  if (!strcmp(argv[1], "trap")) raise(SIGTRAP);
+  if (!strcmp(argv[1], "quit")) { apksim_shim_controls_shutdown(); _exit(0); }
+  abort();
+}
+"""
+
+
+def cut(source: Path, names: "tuple[str, ...]") -> str:
+    text, out = source.read_text(encoding="utf-8"), []
+    for name in names:
+        m = re.search(rf"^(?:static|void) [^\n;]*\b{name}\([^\n]*\{{\n.*?^\}}\n", text, re.M | re.S)
         if not m:
-            raise SystemExit(f"ios-shim-exit-check: {name} is not in {SHIM.name}")
+            raise SystemExit(f"ios-shim-exit-check: {name} is not in {source.name}")
         out.append(m.group(0))
     return "\n".join(out)
+
+
+def check_stderr(td: str) -> int:
+    failed = 0
+    src, exe = Path(td, "stderr.c"), Path(td, "stderr")
+    functions = ("write_all_fd", "logcat_tee_thread", "drain_logcat", "on_abort_signal", "install_abort_handlers",
+                 "apksim_shim_controls_install_logcat", "apksim_shim_controls_shutdown")
+    src.write_text(STDERR_HARNESS.replace("@CUT@", cut(CONTROLS, functions)), encoding="utf-8")
+    subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-pthread", str(src), "-o", str(exe)], check=True)
+    for how, status, complete in (("abort", -signal.SIGABRT, True), ("trap", -signal.SIGTRAP, True), ("quit", 0, True),
+                                  ("handler", 42, False)):  # a handler the app has stays, whatever it loses
+        bad = []
+        for _ in range(20):
+            r = subprocess.run([str(exe), how], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+            lines = r.stderr.split("\n")
+            if r.returncode != status or complete and (len(lines) != 201 or lines[-1] != "why it ends"):
+                bad.append(f"status {r.returncode}, {len(lines)} lines, the last {lines[-1]!r}")
+        print(f"{'FAIL' if bad else 'ok  '} stderr, {how}: {20 - len(bad)}/20 end with {status}"
+              + (" and every line" if complete else "") + (f" ({bad[0]})" if bad else ""))
+        failed += bool(bad)
+    return failed
 
 
 def main() -> int:
@@ -81,7 +141,8 @@ def main() -> int:
     failed = 0
     with tempfile.TemporaryDirectory(prefix="apksim-ios-shim-exit-") as td:
         src, exe = Path(td, "t.c"), Path(td, "t")
-        src.write_text(HARNESS.replace("@CUT@", cut(SHIM.read_text(encoding="utf-8"))), encoding="utf-8")
+        functions = ("shim_cleanup_once", "cleanup_at_exit", "end_app", "shutdown_watcher_thread")
+        src.write_text(HARNESS.replace("@CUT@", cut(SHIM, functions)), encoding="utf-8")
         common = ROOT / "native/ios/common"
         # No frame is pushed, so the encoder only has to be there.
         encoder = Path(td, "encoder.c")
@@ -99,6 +160,7 @@ def main() -> int:
                     bad.append(f"status {r.returncode}, {lines}")
             print(f"{'FAIL' if bad else 'ok  '} {how}: {rounds - len(bad)}/{rounds} end with {status}" + (f" ({bad[0]})" if bad else ""))
             failed += bool(bad)
+        failed += check_stderr(td)
     print(f"ios-shim-exit-check: {'FAILED' if failed else 'PASS'}")
     return 1 if failed else 0
 

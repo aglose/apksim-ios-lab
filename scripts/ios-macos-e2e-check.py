@@ -317,6 +317,14 @@ def wait_for_node(port: int, text: str, timeout: float = 10.0) -> tuple:
         time.sleep(0.25)
 
 
+def check_viewtree(port: int, path: Path):
+    """The indentation, which says which view a view is in, is in the one-line reply as well as in the lines of a file."""
+    reply = ctl_ok(port, "viewtree")
+    assert "Increment" in reply and ";   " in reply, reply[:400]
+    assert ctl_ok(port, f"viewtree {path}").startswith("ok, ")
+    assert "\n  " in path.read_text(encoding="utf-8"), path
+
+
 def check_buttons(port: int):
     """The app reacts: an accessibility tap and a tap at the button's pixels each count once."""
     l, t, r, b = wait_for_node(port, "Increment")
@@ -488,7 +496,7 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
             ctl_ok(port, "location 37.7749 -122.4194")
             ctl_ok(port, "clipboard set apksim-e2e")
             assert ctl_ok(port, "clipboard").strip() == "apksim-e2e"
-            assert "Increment" in ctl_ok(port, "viewtree")
+            check_viewtree(port, tmp / "coresim_views.txt")
             check_buttons(port)
 
             check_data_round_trip(port, tmp / "coresim_export.zip")
@@ -536,7 +544,7 @@ def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool) -> bool:
         assert shot_path.stat().st_size > 200
         assert shot_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
-        assert "Increment" in ctl_ok(port, "viewtree")
+        check_viewtree(port, tmp / "uikitmac_views.txt")
         check_buttons(port)
         verify_stream(port, "stream 80", "ok stream", "jpeg")
         verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")

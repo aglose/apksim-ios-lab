@@ -23,7 +23,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1856,6 +1858,7 @@ static _Atomic int gLogcatInstalled = 0;
 static int gOrigStderrFd = -1;
 static int gLogPipeReadFd = -1;
 static pthread_t gLogThread;
+static _Atomic int gLogDrained = 0;  // the tee thread has written all there was
 
 // ---- Per-slot Keychain Interposition (avoids -34018 and macOS Keychain prompts) ----
 // Ad-hoc signed UIKitForMac bundles lack Apple Team ID / keychain-access-groups
@@ -2355,7 +2358,33 @@ static void *logcat_tee_thread(void *arg) {
       write_all_fd(gOrigStderrFd, lineBuf, lineLen);
     }
   }
+  atomic_store(&gLogDrained, 1);
   return NULL;
+}
+
+// Gives stderr back, which closes the pipe, and waits a little for the tee thread to write what is still in it. A
+// signal handler calls it: only async-signal-safe functions.
+static void drain_logcat(void) {
+  if (gOrigStderrFd < 0) return;
+  (void)dup2(gOrigStderrFd, STDERR_FILENO);
+  for (int i = 0; i < 100 && !atomic_load(&gLogDrained); i++) (void)poll(NULL, 0, 2);
+}
+
+// An uncaught exception and a Swift fatalError print why and then abort or trap: the reason is in the pipe when the
+// process dies, and so is the thread that would write it.
+static void on_abort_signal(int sig) {
+  drain_logcat();
+  (void)signal(sig, SIG_DFL);
+  (void)raise(sig);
+}
+
+// Not for SIGSEGV and SIGBUS, which print nothing first: a stack overflow leaves a handler no stack to run on.
+static void install_abort_handlers(void) {
+  const int signals[] = {SIGABRT, SIGTRAP, SIGILL};
+  for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+    struct sigaction act;
+    if (sigaction(signals[i], NULL, &act) == 0 && act.sa_handler == SIG_DFL) (void)signal(signals[i], on_abort_signal);
+  }
 }
 
 void apksim_shim_controls_install_logcat(void) {
@@ -2395,6 +2424,7 @@ void apksim_shim_controls_install_logcat(void) {
 
   if (pthread_create(&gLogThread, NULL, logcat_tee_thread, NULL) == 0) {
     pthread_detach(gLogThread);
+    install_abort_handlers();
   }
 }
 
@@ -2410,12 +2440,30 @@ void apksim_shim_controls_install_logcat(void) {
                                 errorHandler:(void (^)(NSError *error))errorHandler;
 @end
 
+// In the app's own defaults, so in its data slot: marks a locale that came from --locale.
+static NSString *const kLaunchLocaleKey = @"apksim.launchLocale";
+
+// AppleLanguages chooses the translations, AppleLocale the region: how dates and numbers are written.
+static void write_locale(NSString *tag) {
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  [defaults setObject:@[tag] forKey:@"AppleLanguages"];
+  [defaults setObject:[tag stringByReplacingOccurrencesOfString:@"-" withString:@"_"] forKey:@"AppleLocale"];
+}
+
+void apksim_shim_controls_apply_launch_locale(NSString *tag) {
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if (tag.length > 0) {
+    write_locale(tag);
+    [defaults setBool:YES forKey:kLaunchLocaleKey];
+  } else if ([defaults boolForKey:kLaunchLocaleKey]) {
+    for (NSString *key in @[@"AppleLanguages", @"AppleLocale", kLaunchLocaleKey]) [defaults removeObjectForKey:key];
+  }
+  [defaults synchronize];
+}
+
 void apksim_shim_controls_shutdown(void) {
   fflush(stderr);
-  if (gOrigStderrFd >= 0) {
-    (void)dup2(gOrigStderrFd, STDERR_FILENO);
-  }
-  fflush(stderr);
+  drain_logcat();
 }
 
 void apksim_shim_controls_copy_quit_reason(char *buf, size_t cap) {
@@ -2858,6 +2906,20 @@ static NSString *handle_settle(int maxMs, int quietMs) {
   return [NSString stringWithFormat:@"error: not settled after %dms: %@", maxMs, lastReason];
 }
 
+// What UIKit hands a scene's delegate with a URL. It has no public initializer, so this answers its two properties.
+@interface ApksimOpenURLContext : UIOpenURLContext
+@property (nonatomic, copy) NSURL *apksimURL;
+@end
+
+@implementation ApksimOpenURLContext
+- (NSURL *)URL {
+  return self.apksimURL;
+}
+- (UISceneOpenURLOptions *)options {
+  return [UISceneOpenURLOptions alloc];
+}
+@end
+
 // Routes a deep link or universal link to the running app's UISceneDelegate / UIApplicationDelegate.
 static NSString *handle_open_url(NSString *urlString) {
   NSURL *url = [NSURL URLWithString:urlString];
@@ -2866,8 +2928,6 @@ static NSString *handle_open_url(NSString *urlString) {
   }
 
   __block BOOL handled = NO;
-  __block BOOL viaSystem = NO, systemOpened = NO;
-  dispatch_semaphore_t answered = dispatch_semaphore_create(0);
   run_ctrl_main_sync(^{
     UIApplication *app = [UIApplication sharedApplication];
     if (!app) return;
@@ -2895,58 +2955,88 @@ static NSString *handle_open_url(NSString *urlString) {
       }
     }
 
-    // 2. Custom URL scheme (or fallback): invoke UIApplicationDelegate application:openURL:options:.
+    // 2. The scene's delegate, as UIKit does for an app with scenes. Not UIApplication's openURL:, which gives the URL
+    // to macOS: that opens it in a browser, or in another app.
+    if (!handled) {
+      ApksimOpenURLContext *context = [ApksimOpenURLContext alloc];
+      context.apksimURL = url;
+      for (UIScene *scene in app.connectedScenes) {
+        id<UISceneDelegate> sceneDelegate = scene.delegate;
+        if ([sceneDelegate respondsToSelector:@selector(scene:openURLContexts:)]) {
+          [sceneDelegate scene:scene openURLContexts:[NSSet setWithObject:context]];
+          handled = YES;
+          break;
+        }
+      }
+    }
+
+    // 3. The application's delegate, for an app without scenes.
     id<UIApplicationDelegate> urlDelegate = app.delegate;
     if (!handled && [urlDelegate respondsToSelector:@selector(application:openURL:options:)]) {
       handled = [urlDelegate application:app openURL:url options:@{}];
     }
-
-    // 3. Fallback: try UISceneDelegate openURLContexts via UIApplication openURL:options:completionHandler:.
-    if (!handled) {
-      viaSystem = YES;
-      [app openURL:url options:@{} completionHandler:^(BOOL success) {
-        systemOpened = success;
-        dispatch_semaphore_signal(answered);
-      }];
-    }
   });
-  if (viaSystem) {
-    // The answer comes on the main queue. None within 5 s is not a refusal.
-    handled = [NSThread isMainThread] ||
-              dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC))) != 0 ||
-              systemOpened;
-  }
   apksim_shim_capture_request_redraw();
   return handled ? @"ok" : [NSString stringWithFormat:@"error: app did not handle URL %@", urlString];
 }
 
-// Soft in-process restart: dismisses modals, pops root navigation controllers, resets tab selection,
-// and optionally opens a deep link URL while keeping the control TCP server connected.
-static NSString *handle_restart(NSString *urlString) {
-  run_ctrl_main_sync(^{
-    UIWindow *win = apksim_shim_key_window();
-    UIViewController *root = win.rootViewController;
-    if (root) {
-      if (root.presentedViewController) {
-        [root dismissViewControllerAnimated:NO completion:nil];
-      }
-      if ([root isKindOfClass:[UINavigationController class]]) {
-        [(UINavigationController *)root popToRootViewControllerAnimated:NO];
-      } else if ([root isKindOfClass:[UITabBarController class]]) {
-        UITabBarController *tab = (UITabBarController *)root;
-        tab.selectedIndex = 0;
-        UIViewController *sel = tab.selectedViewController;
-        if ([sel isKindOfClass:[UINavigationController class]]) {
-          [(UINavigationController *)sel popToRootViewControllerAnimated:NO];
-        }
-      }
+// One step of a scene's or the app's way to the background or back: the delegates of the scenes, or the application's
+// when the app has no scenes, then the notifications of both. UIKit calls a delegate itself, not by the notification.
+static void lifecycle_step_on_main(SEL sceneSel, NSNotificationName sceneNote, SEL appSel, NSNotificationName appNote) {
+  UIApplication *app = [UIApplication sharedApplication];
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  BOOL hasScenes = NO;
+  for (UIScene *scene in app.connectedScenes) {
+    id sceneDelegate = scene.delegate;
+    if (!sceneDelegate) continue;
+    hasScenes = YES;
+    if ([sceneDelegate respondsToSelector:sceneSel]) {
+      ((void (*)(id, SEL, id))objc_msgSend)(sceneDelegate, sceneSel, scene);
     }
-  });
-  if (urlString.length > 0) {
-    return handle_open_url(urlString);
+    [center postNotificationName:sceneNote object:scene];
   }
-  apksim_shim_capture_request_redraw();
-  return @"ok";
+  id appDelegate = app.delegate;
+  if (!hasScenes && [appDelegate respondsToSelector:appSel]) {
+    ((void (*)(id, SEL, id))objc_msgSend)(appDelegate, appSel, app);
+  }
+  [center postNotificationName:appNote object:app];
+}
+
+// Tells the app that it went to the background, or came back. Its window stays as it is, and so does applicationState.
+static void set_background_on_main(BOOL background) {
+  static BOOL inBackground = NO;
+  if (inBackground == background) return;
+  inBackground = background;
+  if (background) {
+    lifecycle_step_on_main(@selector(sceneWillResignActive:), UISceneWillDeactivateNotification,
+                           @selector(applicationWillResignActive:), UIApplicationWillResignActiveNotification);
+    lifecycle_step_on_main(@selector(sceneDidEnterBackground:), UISceneDidEnterBackgroundNotification,
+                           @selector(applicationDidEnterBackground:), UIApplicationDidEnterBackgroundNotification);
+  } else {
+    lifecycle_step_on_main(@selector(sceneWillEnterForeground:), UISceneWillEnterForegroundNotification,
+                           @selector(applicationWillEnterForeground:), UIApplicationWillEnterForegroundNotification);
+    lifecycle_step_on_main(@selector(sceneDidBecomeActive:), UISceneDidActivateNotification,
+                           @selector(applicationDidBecomeActive:), UIApplicationDidBecomeActiveNotification);
+  }
+}
+
+// Tells the app that the device was locked, or unlocked. There are no scene methods for it.
+static void set_protected_data_on_main(BOOL available) {
+  static BOOL isAvailable = YES;
+  if (isAvailable == available) return;
+  isAvailable = available;
+  UIApplication *app = [UIApplication sharedApplication];
+  id<UIApplicationDelegate> appDelegate = app.delegate;
+  if (available) {
+    if ([appDelegate respondsToSelector:@selector(applicationProtectedDataDidBecomeAvailable:)]) {
+      [appDelegate applicationProtectedDataDidBecomeAvailable:app];
+    }
+  } else if ([appDelegate respondsToSelector:@selector(applicationProtectedDataWillBecomeUnavailable:)]) {
+    [appDelegate applicationProtectedDataWillBecomeUnavailable:app];
+  }
+  [[NSNotificationCenter defaultCenter] postNotificationName:available ? UIApplicationProtectedDataDidBecomeAvailable
+                                                                       : UIApplicationProtectedDataWillBecomeUnavailable
+                                                      object:app];
 }
 
 // Extracts the substring of raw_line immediately following `prefixToken` (plus single space).
@@ -2958,6 +3048,19 @@ static NSString *payload_after_verb(const char *raw_line, const char *verb) {
   if (strncmp(p, verb, vlen) != 0) return @"";
   p += vlen;
   if (*p == ' ' || *p == '\t') p++;
+  return [NSString stringWithUTF8String:p] ?: @"";
+}
+
+// The path a command names: the rest of its line, as the state folder of an installed release has a space in it
+// (~/Library/Application Support/apksim). `shot` can have an option before it.
+static NSString *path_arg(const char *raw_line) {
+  const char *p = raw_line + strcspn(raw_line, " \t");
+  p += strspn(p, " \t");
+  size_t word = strcspn(p, " \t");
+  if ((word == 9 && strncmp(p, "--display", 9) == 0) || (word == 6 && strncmp(p, "--skin", 6) == 0)) {
+    p += word;
+    p += strspn(p, " \t");
+  }
   return [NSString stringWithUTF8String:p] ?: @"";
 }
 
@@ -3152,13 +3255,11 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "shot") == 0) {
-      if (argc < 2) {
+      NSString *path = path_arg(raw_line);
+      if (path.length == 0) {
         write_reply(@"error: shot FILE.png", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      // Accept optional `--display` / `--skin` flag before FILE.png.
-      const char *fileArg = argv[argc - 1];
-      NSString *path = [NSString stringWithUTF8String:fileArg];
       NSError *err = nil;
       if (apksim_shim_capture_shot(path, &err)) {
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
@@ -3175,7 +3276,7 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "viewtree") == 0) {
-      NSString *file = (argc >= 2) ? [NSString stringWithUTF8String:argv[1]] : nil;
+      NSString *file = (argc >= 2) ? path_arg(raw_line) : nil;
       write_reply(apksim_shim_tree_viewtree(file), reply_buf, reply_cap, heap_reply);
       return 0;
     }
@@ -3278,10 +3379,7 @@ int apksim_shim_controls_handle(void *ctx,
       NSString *keyName = [NSString stringWithUTF8String:argv[1]] ?: @"";
       if ([keyName.uppercaseString isEqualToString:@"HOME"]) {
         run_ctrl_main_sync(^{
-          [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification
-                                                              object:[UIApplication sharedApplication]];
-          [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification
-                                                              object:[UIApplication sharedApplication]];
+          set_background_on_main(YES);
         });
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
@@ -3342,9 +3440,7 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "home") == 0) {
       run_ctrl_main_sync(^{
-        UIApplication *app = [UIApplication sharedApplication];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification object:app];
+        set_background_on_main(YES);
       });
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3352,9 +3448,8 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "lock") == 0) {
       run_ctrl_main_sync(^{
-        UIApplication *app = [UIApplication sharedApplication];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationProtectedDataWillBecomeUnavailable object:app];
+        set_background_on_main(YES);
+        set_protected_data_on_main(NO);
       });
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3362,10 +3457,8 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "unlock") == 0 || strcmp(verb, "resume") == 0) {
       run_ctrl_main_sync(^{
-        UIApplication *app = [UIApplication sharedApplication];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationProtectedDataDidBecomeAvailable object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillEnterForegroundNotification object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidBecomeActiveNotification object:app];
+        set_protected_data_on_main(YES);
+        set_background_on_main(NO);
       });
       apksim_shim_capture_request_redraw();
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
@@ -3527,7 +3620,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       NSString *tag = [NSString stringWithUTF8String:argv[1]] ?: @"en-US";
-      [[NSUserDefaults standardUserDefaults] setObject:@[tag] forKey:@"AppleLanguages"];
+      write_locale(tag);
+      [[NSUserDefaults standardUserDefaults] removeObjectForKey:kLaunchLocaleKey];
       [[NSUserDefaults standardUserDefaults] synchronize];
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3963,7 +4057,8 @@ int apksim_shim_controls_handle(void *ctx,
       }
       uint64_t bytes = 0;
       char errBuf[256] = {0};
-      if (apksim_pack_container(dataDir.fileSystemRepresentation, argv[1], &bytes, errBuf, sizeof(errBuf))) {
+      NSString *path = path_arg(raw_line);
+      if (apksim_pack_container(dataDir.fileSystemRepresentation, path.UTF8String, &bytes, errBuf, sizeof(errBuf))) {
         write_reply([NSString stringWithFormat:@"ok %llu", (unsigned long long)bytes],
                     reply_buf, reply_cap, heap_reply);
       } else {
@@ -3986,9 +4081,10 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       char errBuf[256] = {0};
+      NSString *path = path_arg(raw_line);
       // A SecItem write that read the plist before the import and saves after it would put the old records back.
       os_unfair_lock_lock(&gKcLock);
-      BOOL unpacked = apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf));
+      BOOL unpacked = apksim_unpack_container(path.UTF8String, dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf));
       os_unfair_lock_unlock(&gKcLock);
       if (unpacked) {
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
@@ -4007,8 +4103,11 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "restart") == 0) {
-      NSString *url = (argc >= 2) ? payload_after_verb(raw_line, "restart") : nil;
-      write_reply(handle_restart(url), reply_buf, reply_cap, heap_reply);
+      // The app shares this process, so starting it again would end the connections, and macOS closes the sockets a
+      // process has when RunningBoard registers it (shim_init.m), so they cannot be handed to the next one.
+      write_reply(@"error: uikitmac cannot relaunch the app and keep its connections: quit, then launch it again on "
+                   "the same data slot",
+                  reply_buf, reply_cap, heap_reply);
       return 0;
     }
 

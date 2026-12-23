@@ -212,8 +212,11 @@ def test_direct_runner(tmp, sim_zip):
             check(data == b"", "HTTP/CSRF guard closes silently with 0 bytes")
 
         # Drive commands via scripts/drive.py
-        shot_path = os.path.join(tmp, "shot.png")
-        vt_path = os.path.join(tmp, "viewtree.txt")
+        # An installed release keeps its state in a folder with a space (~/Library/Application Support/apksim).
+        out_dir = os.path.join(tmp, "Application Support")
+        os.makedirs(out_dir)
+        shot_path = os.path.join(out_dir, "shot.png")
+        vt_path = os.path.join(out_dir, "viewtree.txt")
         rc, out, err = run_drive(
             port,
             "ping",
@@ -240,7 +243,7 @@ def test_direct_runner(tmp, sim_zip):
             "logcat on",
             "network 3g",
             "settle",
-            f"shot {shot_path}",
+            f"shot --display {shot_path}",
         )
         check(rc == 0, f"drive.py exited 0 (stderr={err.strip()!r})")
         check("ping -> pong" in out, "drive.py ping -> pong")
@@ -263,7 +266,7 @@ def test_direct_runner(tmp, sim_zip):
         check((pw, ph) == (1206, 2622), f"shot PNG dimensions match iphone-16-pro ({pw}x{ph})")
 
         # Export-data / import-data round-trip + zip-slip rejection
-        export_zip = os.path.join(tmp, "exported-data.zip")
+        export_zip = os.path.join(out_dir, "exported-data.zip")
         r_exp = send_ctl(port, f"export-data {export_zip}")
         check(r_exp.startswith("ok ") and os.path.isfile(export_zip), f"export-data packed container ({r_exp})")
         with zipfile.ZipFile(export_zip) as zf:
@@ -513,11 +516,22 @@ def test_mcp_native_verbs(tmp, dir_app):
         proc.stdin.close()
         proc.wait(timeout=10)
 
-    out = os.path.join(tmp, "crawl-native")
-    r = subprocess.run([sys.executable, CRAWL, dir_app, "--out", out, "--max-screens", "3", "--max-seconds", "20"],
-                       capture_output=True, text=True, env=env, timeout=90)
-    ids = [x["id"] for x in json.load(open(os.path.join(out, "crawl.json")))["screens"]] if r.returncode == 0 else r.stderr[-400:]
-    check(r.returncode == 0 and ids and all(re.fullmatch(r"(Main|Details)ViewController-[0-9a-f]+", x) for x in ids), f"crawl.py (native verbs) screen ids ({ids})")
+    # uikitmac cannot `restart` its app: the crawl launches it again, for the sweep's offline case with no network.
+    for backend in ("coresim", "uikitmac"):
+        out = os.path.join(tmp, f"crawl-native-{backend}")
+        r = subprocess.run([sys.executable, CRAWL, dir_app, "--out", out, "--max-screens", "3", "--max-seconds", "40",
+                            "--start", "demo://item/7", "--sweep", "offline", "--", "--ios-backend", backend],
+                           capture_output=True, text=True, env=env, timeout=90)
+        if r.returncode == 0:
+            with open(os.path.join(out, "crawl.json")) as f:
+                doc = json.load(f)
+            ids = [x["id"] for x in doc["screens"]]
+            check(doc["sweep"]["checked"] == len(ids) and not doc["findings"],
+                  f"crawl.py (native verbs, {backend}) opened each screen offline ({doc['sweep']['checked']} cases)")
+        else:
+            ids = (r.stdout + r.stderr)[-400:]
+        check(r.returncode == 0 and ids and all(re.fullmatch(r"(Main|Details)ViewController-[0-9a-f]+", x) for x in ids),
+              f"crawl.py (native verbs, {backend}) screen ids ({ids})")
 
 
 # ------------------------------------------------------------------ test 5: Serve/Catalog E2E (if built with iOS support)

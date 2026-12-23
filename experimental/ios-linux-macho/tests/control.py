@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """`restart`: the runner replaces its process, and what is connected to it must not notice, except for the app's fresh start.
 And `import-data`, which must not lose the app's data.
+A path in a command is the rest of its line, spaces and all.
 
   tests/control.py [APP.ipa]        in the arm64 image (../run-dev.sh --exec python3 tests/control.py)
 """
@@ -91,6 +92,18 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         b("locale de_DE")
         b("location 3,4")
         before = {c: b(c) for c in ("display", "gaps")}
+        # A path is the rest of its line: an installed release's state folder has a space in it.
+        folder = tmp / "a  folder"
+        folder.mkdir()
+        for command, start in (("shot", b"\x89PNG"), ("shot --display", b"\x89PNG"), ("viewtree", b"window 0"),
+                               ("export-data", b"PK")):
+            path = folder / (command + " file")
+            reply = b(f"{command} {path}")
+            check(reply.startswith("ok") and path.is_file() and path.read_bytes().startswith(start),
+                  f"{command} PATH, with spaces", reply)
+        beside = sorted(p.name for p in tmp.glob("a*"))
+        check(beside == [folder.name], "and nothing was written beside the folder", beside)
+        check(b("shot --display").startswith("error: usage"), "shot without a path is refused")
 
         for turn in (1, 2):
             since = time.time()
@@ -111,8 +124,11 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         check((data / "Documents" / "kept.txt").read_text() == "kept", "the app's data is kept, even with --fresh")
         check(f"data={data} " in late("stats") + " ", "the data slot is the same", late("stats"))
         check(f"pid={proc.pid} " in late("stats"), "the process is the same", late("stats"))
-        second = subprocess.run([RUNNER, "--state", tmp / "state", "--exit-after-first-frame", IPA], capture_output=True, text=True, timeout=90)
+        image = folder / "first shot.png"
+        second = subprocess.run([RUNNER, "--state", tmp / "state", "--exit-after-first-frame", "--shot", image, IPA],
+                                capture_output=True, text=True, timeout=90)
         check(f"data slot {data}-2 " in second.stderr, "the slot is still locked against a second instance", second.stderr[:300])
+        check(second.returncode == 0 and image.is_file(), "--shot PATH, with spaces", second.stderr[-300:])
         # `serve` and `mcp.py --fresh` give their instances slots, so that they never empty what the owner's own launches keep.
         slots, first = tmp / "state/cache/data" / data.name, None
         for name, want in (("serve", "serve-0"), ("serve", "serve-1"), (f"{tmp}/folder", None)):

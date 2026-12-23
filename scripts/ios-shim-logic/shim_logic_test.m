@@ -97,6 +97,8 @@ static void test_replies(NSString *dir) {
   NSString *want = [NSString stringWithFormat:@"ok, %lu lines in %@", (unsigned long)lines, file];
   CHECK([reply isEqualToString:want], @"%@", reply);
   CHECK([text rangeOfString:@"hunter2"].location == NSNotFound, @"viewtree shows a password");
+  CHECK([apksim_shim_tree_viewtree_lines() isEqualToString:text], @"the lines are not those of viewtree FILE");
+  CHECK([apksim_shim_tree_viewtree(nil) rangeOfString:@"\n"].location == NSNotFound, @"the reply is not one line");
 }
 
 static void test_deep_and_cyclic(void) {

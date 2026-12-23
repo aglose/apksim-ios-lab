@@ -57,6 +57,8 @@ Remove `<STATE>/tmp/<PID>/` on clean exit.
 - **Line framing:**
   - UTF-8, `\n`-terminated (strip optional `\r`).
   - Commands are whitespace-delimited tokens (except payload commands like `type TEXT`, `tap-text TEXT`, `clipboard set TEXT`, `quit WHY...` which take the remainder of the line).
+  - A path is the remainder of its line too (`shot`, `viewtree`, `export-data`, `import-data`, `pick`, `camera image`,
+    `network ca`), as the state folder of an installed release has a space in it (`~/Library/Application Support/apksim`).
   - **Every command produces exactly one `\n`-terminated reply line**, in strict FIFO order on pipelined connections. Any internal `\r`/`\n` in a reply MUST be collapsed to `; ` (`Control.oneLine`).
   - Errors reply `error: <reason>` and keep the connection open.
   - A command line holds at most 256 KB (`APKSIM_MAX_LINE_LEN`). A longer one is dropped up to its newline and answered
@@ -151,7 +153,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `display` | `<W>x<H> @<SCALE>x` | Current screen pixel dimensions and scale factor |
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
 | `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
-| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept: the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn |
+| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept: the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn. `uikitmac` cannot, as the app shares its process: it answers an error (`crawl.py` then quits it and launches it again, with `--no-network` for a sweep's offline case) |
 | `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 
@@ -167,8 +169,8 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
 | `paste` | `ok` | Types the pasteboard's text into the focused field. `uikitmac` and `linux` |
 | `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
-| `home` | `ok` | iOS Home button / gesture |
-| `lock` / `unlock` | `ok` | Lock/unlock screen |
+| `home` | `ok` | iOS Home button / gesture. A Mac app's window has no Home, so `uikitmac` tells the app only: `home`, `lock`, `unlock` and `resume` call the methods of the scene delegates (or the application delegate) and post the notifications, while the window stays visible and `applicationState` active |
+| `lock` / `unlock` | `ok` | Lock/unlock screen. On `coresim`, `unlock`, `home` and `resume` dismiss the lock screen, and answer an error when it stays |
 | `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
 | `resume` | `ok` | Bring app back to foreground |
 
@@ -185,21 +187,21 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
-| `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR` |
-| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
+| `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR`: the language and the region's formats. An app reads them when it starts: on `coresim` with `restart`, on `uikitmac` with the next launch on the same data slot |
+| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
-| `open URL` | `ok` | Opens deep link / universal link in the running app |
+| `open URL` | `ok` | Opens deep link / universal link in the running app. `uikitmac` hands it to the app's scene delegate, else to its application delegate, and answers an error when neither takes it; it never leaves it to macOS, which would open a browser or another app |
 | `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
-| `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
+| `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation. `cancel` is an error on `coresim`: a simulator has a match and a non-match only |
 | `bluetooth on\|off\|unauthorized\|unsupported\|status` (`ble`), `push JSON\|KEY=VALUE\|TITLE BODY`, `pick FILE\|cancel`, `camera pattern\|image PATH\|off\|status`, `sensor accel\|gyro\|steps\|shake`, `health steps\|heart-rate\|energy\|distance\|grant\|deny` | `ok`, the status or `error: ...` | `uikitmac` only (ios.md, "service hooks") |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
-| `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
-| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name only, and an error to any other (`--ios-device` chooses it) |
+| `rotate left\|right\|portrait\|landscape` | `ok` or `error: ...` | Device orientation. `coresim` cannot rotate its simulator: only `portrait` is `ok` there |
+| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name and to the name it was asked for (`iphone-se`), and an error to any other (`--ios-device` chooses it) |
 | `size WxH` | `ok` or `error: ...` | Display size in points, on `uikitmac`; `coresim` answers an error |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
 | `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
-| `animscale N` | `ok` | Animation speed scale |
+| `animscale N` | `ok` | Animation speed scale, `0` for (nearly) none. It is set on the app's windows of the moment: not on one opened later, nor after `restart`. On `coresim` the injected shim sets it, and the reply is an error when that does not answer |
 | `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
 | `network [status\|online\|offline\|proxy HOST:PORT\|proxy off]` | `ok`, the status or `error: ...` | What a runner applies itself. The conditions (`3g`, `lossy`, `latency MS`, `bandwidth KBPS`, `failures`, ...) are `StandaloneProxy`'s: `apksim serve` hands every `network` command to it when a session has one, and a runner answers an error to them. On `coresim`, `offline` and `proxy` need the hooks an app gets at launch when a network option is given; without them the reply is an error and `restart` applies the change |
 
@@ -207,7 +209,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `export-data PATH` | `ok <BYTES>` | Packs the app's data container (`Documents/`, `Library/` excluding transient caches, `tmp/`) into a ZIP archive at `PATH` (atomic temp-file write + rename; omits symlinks escaping container) |
-| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`; an archive with none of the three at its top is refused. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data |
+| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`; an archive with none of the three at its top is refused. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data. `coresim` ends the app before it and launches it after. `uikitmac` replaces the folders under the running app, which keeps what it has read and the files it has open: quit it, then launch it again on the same data slot. `serve` sends none to a runner that started its app in the slot the data is in |
 
 ---
 
@@ -224,7 +226,7 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 |---|---|---|---|
 | `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Backend selection: `auto` inspects Mach-O (`simulator` → `coresim`, unencrypted arm64 `device` on Apple Silicon → `uikitmac`) |
 | `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential `launchd_sim` daemons; `full` keeps all daemons; no-op for `uikitmac`) |
-| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`) |
+| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`). `coresim` takes the newest device type that has every word of the name (`iphone-pro`, `ipad-mini`), and warns when none has |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
 

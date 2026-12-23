@@ -325,8 +325,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   headers), `ios-encoder-linux-check.py` (builds `native/ios/common/ios_encoder_linux.c` and decodes its JPEGs and PNGs;
   needs zlib's headers and Pillow, `djpeg` or `ffmpeg`), `ios-shim-logic-check.py` (the `uikitmac` shim's input, tree and
   capture logic on GNUstep, with the small UIKit in `ios-shim-logic/`; needs clang, `gobjc`, `libgnustep-base-dev` and
-  `libblocksruntime-dev`), `ios-shim-exit-check.py` (the status and exit line a `uikitmac` app's process ends with;
-  needs clang), `ios-archive-check.py` (`native/ios/common/ios_archive.m` on hostile and mutated archives, under the
+  `libblocksruntime-dev`), `ios-shim-exit-check.py` (the status and exit line a `uikitmac` app's process ends
+  with, and its last lines on stderr; needs clang), `ios-archive-check.py` (`native/ios/common/ios_archive.m` on hostile and mutated archives, under the
   sanitizers; needs clang, `zip` and `unzip`): all five in `run-quick-checks.py` on Linux, where a missing tool or
   package is a failure, not a skip; ios.md "What was checked" has the other `ios-*` scripts,
   `hooks/` (`pre-push`: no direct pushes to main; `pre-commit`/`pre-push` run `check-private`, see "Git and pull

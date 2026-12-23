@@ -947,10 +947,8 @@ final class Session {
    * {@code tmp/}) before launching the runner so the runner cannot race with or overwrite the seed directory.
    */
   private Path prepareIosSeedZip() {
-    String bundleId = appMeta().bundleId();
-    if (bundleId == null || bundleId.isEmpty() || seedSlot == null) return null;
-    Path slot = serve.state.resolve("cache/data").resolve(bundleId).resolve(seedSlot + "-0");
-    if (!Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+    Path slot = iosSeedSlot();
+    if (slot == null || !Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
     Path tmpZip = null;
     try {
       Path dir = serve.state.resolve(serve.home + "/handoff");
@@ -972,9 +970,33 @@ final class Session {
     }
   }
 
+  /** The folder the data that was moved here was unpacked into, or null without any. */
+  private Path iosSeedSlot() {
+    String bundleId = appMeta().bundleId();
+    if (bundleId == null || bundleId.isEmpty() || seedSlot == null) return null;
+    return serve.state.resolve("cache/data").resolve(bundleId).resolve(seedSlot + "-0");
+  }
+
+  /** Whether the runner whose `stats` these are has the seed slot as its app's data container. */
+  private boolean runsInSeedSlot(String stats) {
+    Matcher data = Pattern.compile("(?:^| )data=(.+?) width=").matcher(stats);
+    Path slot = iosSeedSlot();
+    try {
+      return slot != null && data.find() && Files.isSameFile(Path.of(data.group(1)), slot);
+    } catch (IOException | java.nio.file.InvalidPathException e) {
+      return false;
+    }
+  }
+
   /** Sends `import-data PATH` to a freshly started iOS runner when moving data via Beam. */
   private void importIosSeed(Path tmpZip) {
     try {
+      // A runner that takes --data-slots started its app in the seed slot itself. An import would put the copy made
+      // before the launch over what the app has written since, under the files it has open.
+      if (runsInSeedSlot(ask("stats", 30_000))) {
+        logLine("[serve] iOS data: the app started in the slot it was moved to");
+        return;
+      }
       String reply = ask("import-data " + tmpZip.toAbsolutePath(), 30_000);
       if (reply == null || !reply.startsWith("ok")) throw new IOException(String.valueOf(reply));
       logLine("[serve] iOS import-data: " + reply);

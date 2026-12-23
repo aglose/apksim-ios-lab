@@ -1175,6 +1175,7 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 @property (class, readonly, copy) NSCharacterSet *newlineCharacterSet;
 @property (class, readonly, copy) NSCharacterSet *alphanumericCharacterSet;
 + (NSCharacterSet *)characterSetWithCharactersInString:(NSString *)aString;
+@property (readonly, copy) NSCharacterSet *invertedSet;
 @end
 
 @interface NSNumber : NSObject <NSCopying>
@@ -1400,6 +1401,8 @@ typedef NS_OPTIONS(uint64_t, NSActivityOptions) {
 - (void)setObject:(nullable id)value forKey:(NSString *)defaultName;
 - (void)removeObjectForKey:(NSString *)defaultName;
 - (BOOL)synchronize;
+- (void)setBool:(BOOL)value forKey:(NSString *)defaultName;
+- (BOOL)boolForKey:(NSString *)defaultName;
 @end
 
 @interface NSNotification : NSObject
@@ -2177,14 +2180,38 @@ typedef struct UIEdgeInsets {
 @protocol UIUserActivityRestoring <NSObject>
 @end
 
+@interface UISceneOpenURLOptions : NSObject
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, nullable) NSString *sourceApplication;
+@property (nonatomic, readonly) BOOL openInPlace;
+@end
+
+@interface UIOpenURLContext : NSObject
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly, strong) UISceneOpenURLOptions *options;
+@end
+
 @protocol UISceneDelegate <NSObject>
 @optional
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;
-- (void)scene:(UIScene *)scene openURLContexts:(NSSet *)URLContexts;
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts;
+- (void)sceneDidBecomeActive:(UIScene *)scene;
+- (void)sceneWillResignActive:(UIScene *)scene;
+- (void)sceneWillEnterForeground:(UIScene *)scene;
+- (void)sceneDidEnterBackground:(UIScene *)scene;
 @end
 
 @protocol UIApplicationDelegate <NSObject>
 @optional
+- (void)applicationDidBecomeActive:(UIApplication *)application;
+- (void)applicationWillResignActive:(UIApplication *)application;
+- (void)applicationWillEnterForeground:(UIApplication *)application;
+- (void)applicationDidEnterBackground:(UIApplication *)application;
+- (void)applicationProtectedDataWillBecomeUnavailable:(UIApplication *)application;
+- (void)applicationProtectedDataDidBecomeAvailable:(UIApplication *)application;
 - (BOOL)application:(UIApplication *)application openURL:(NSURL *)url options:(NSDictionary<NSString *, id> *)options;
 - (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity restorationHandler:(void (^)(NSArray<id<UIUserActivityRestoring>> * _Nullable restorableObjects))restorationHandler;
 @end
@@ -2484,6 +2511,9 @@ extern NSNotificationName const UIApplicationProtectedDataWillBecomeUnavailable;
 extern NSNotificationName const UIApplicationProtectedDataDidBecomeAvailable;
 extern NSNotificationName const UISceneWillConnectNotification;
 extern NSNotificationName const UISceneDidActivateNotification;
+extern NSNotificationName const UISceneWillDeactivateNotification;
+extern NSNotificationName const UISceneWillEnterForegroundNotification;
+extern NSNotificationName const UISceneDidEnterBackgroundNotification;
 extern NSNotificationName const UIWindowDidBecomeVisibleNotification;
 extern NSNotificationName const UIWindowDidBecomeKeyNotification;
 extern NSNotificationName const UITextFieldTextDidChangeNotification;

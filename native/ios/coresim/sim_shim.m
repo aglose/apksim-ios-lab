@@ -7,6 +7,7 @@
 //      over an ephemeral loopback TCP port so headless coresim has full AXChildren parity with
 //      uikitmac even when CoreSimulatorBridge runs without Simulator.app.
 #import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
 #import "../uikitmac/shim_net.h"
@@ -73,7 +74,8 @@ static NSString *sim_handle_line(NSString *raw) {
   if (line.length == 0) return @"error: empty";
   if ([line isEqualToString:@"ping"]) return @"pong";
   if ([line isEqualToString:@"viewtree"]) {
-    return apksim_shim_tree_viewtree(nil) ?: @"";
+    // In lines, as `viewtree FILE` writes them: sim_controls.m joins those of a reply.
+    return apksim_shim_tree_viewtree_lines() ?: @"";
   }
   if ([line isEqualToString:@"activity"]) return sim_handle_activity();
   if ([line isEqualToString:@"nodes"] || [line hasPrefix:@"nodes "]) {
@@ -90,6 +92,14 @@ static NSString *sim_handle_line(NSString *raw) {
   if ([line hasPrefix:@"tap-text "]) {
     NSString *query = [line substringFromIndex:9];
     return apksim_shim_tree_tap_text(query) ?: @"not found";
+  }
+  if ([line hasPrefix:@"animscale "]) {
+    double scale = [line substringFromIndex:10].doubleValue;
+    float speed = (scale <= 0.0) ? 1000.0f : (float)(1.0 / scale);  // as in uikitmac/shim_controls.m
+    dispatch_sync(dispatch_get_main_queue(), ^{
+      for (UIWindow *w in apksim_shim_all_windows(NO)) w.layer.speed = speed;
+    });
+    return @"ok";
   }
   if ([line isEqualToString:@"network"] || [line hasPrefix:@"network "]) {
     NSArray<NSString *> *parts = [line componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
