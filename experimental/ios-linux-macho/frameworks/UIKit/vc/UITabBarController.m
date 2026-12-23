@@ -93,19 +93,19 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
         [vc->_view removeFromSuperview];
         _shown = nil;
       }
-      [vc removeFromParentViewController];
+      [vc _apxLeaveParent];
     }
   NSArray *old = _tabs;
   _tabs = [controllers copy];
   for (UIViewController *vc in _tabs) {
     BOOL added = ![old containsObject:vc];
-    [self addChildViewController:vc];
+    [self _apxAddChild:vc];
     if (added) [vc didMoveToParentViewController:self];
   }
   if ([self _apxOverflows]) {
     [self moreNavigationController];
     if (_more.parentViewController != self) {
-      [self addChildViewController:_more];
+      [self _apxAddChild:_more];
       [_more didMoveToParentViewController:self];
     }
     [_moreList.viewIfLoaded setNeedsLayout];
@@ -115,6 +115,18 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   NSUInteger at = selected ? [_tabs indexOfObjectIdenticalTo:selected] : NSNotFound;
   if (at == NSNotFound) at = _tabs.count ? MIN(_index == NSNotFound ? 0 : _index, _tabs.count - 1) : NSNotFound;
   [self _apxSelect:at animator:nil];
+}
+// A child is a tab: many apps make theirs in this way.
+- (void)addChildViewController:(UIViewController *)child {
+  if (!child || [_tabs containsObject:child]) [self _apxAddChild:child];
+  else self.viewControllers = [_tabs ?: @[] arrayByAddingObject:child];
+}
+- (BOOL)_apxLetGoOf:(UIViewController *)child {
+  if (![_tabs containsObject:child]) return NO;
+  NSMutableArray *rest = [_tabs mutableCopy];
+  [rest removeObjectIdenticalTo:child];
+  self.viewControllers = rest;
+  return YES;
 }
 - (void)_apxSyncItems {
   NSMutableArray *items = [NSMutableArray array];
@@ -168,7 +180,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   _emptiedRoot = nil;
   for (UIViewController *vc in _tabs)
     if (vc.parentViewController != self) {
-      [self addChildViewController:vc];
+      [self _apxAddChild:vc];
       [vc didMoveToParentViewController:self];
     }
 }

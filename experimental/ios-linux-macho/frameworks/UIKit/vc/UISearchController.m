@@ -81,7 +81,7 @@
                 (_automaticallyShowsSearchResultsController ? _bar.text.length > 0 : _showsSearchResultsController);
   UIView *over = host.viewIfLoaded;
   if (wanted && over && _results.parentViewController != host) {
-    [host addChildViewController:_results];
+    [host _apxAddChild:_results];
     _results.view.frame = over.bounds;
     _results.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [over addSubview:_results.view];
@@ -89,7 +89,7 @@
   } else if (!wanted && _results.parentViewController) {
     [_results willMoveToParentViewController:nil];
     [_results.viewIfLoaded removeFromSuperview];
-    [_results removeFromParentViewController];
+    [_results _apxLeaveParent];
   }
   BOOL shade = _active && _obscuresBackgroundDuringPresentation && !wanted && over;
   if (shade && !_shade.superview) {

@@ -482,7 +482,8 @@ void apx_vc_status_bar_changed(void) {}
 - (BOOL)shouldAutomaticallyForwardAppearanceMethods { return YES; }
 - (void)willMoveToParentViewController:(UIViewController *)parent {}
 - (void)didMoveToParentViewController:(UIViewController *)parent {}
-- (void)addChildViewController:(UIViewController *)child {
+- (void)addChildViewController:(UIViewController *)child { [self _apxAddChild:child]; }
+- (void)_apxAddChild:(UIViewController *)child {
   if (!child) return;
   if (child == self || [self _apxHasAncestor:child])
     [NSException raise:NSInvalidArgumentException
@@ -507,6 +508,10 @@ void apx_vc_status_bar_changed(void) {}
   return NO;
 }
 - (void)removeFromParentViewController {
+  if (![_parent _apxLetGoOf:self]) [self _apxLeaveParent];
+}
+- (BOOL)_apxLetGoOf:(UIViewController *)child { return NO; }
+- (void)_apxLeaveParent {
   UIViewController *old = _parent;
   if (!old) return;
   UIViewController *keep = self;
@@ -514,8 +519,7 @@ void apx_vc_status_bar_changed(void) {}
   [old->_children removeObjectIdenticalTo:self];
   [keep didMoveToParentViewController:nil];
 }
-// By their views, also in the containers of UIKit: apps give those children of their own beside the one they show, such
-// as a player above the tabs.
+// By their views, also in the containers of UIKit: an app may give those a child of its own beside the one they show.
 - (NSArray<UIViewController *> *)_apxVisibleChildren {
   NSMutableArray *found = [NSMutableArray array];
   for (UIViewController *child in _children)

@@ -28,6 +28,9 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
   id _storyboardSource;  // what a storyboard keeps about the scene: its view's nib, its segues
 }
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)inherited;  // containers with bars
+- (void)_apxAddChild:(UIViewController *)child;  // containment alone; the public methods also go to the list of tabs or the stack
+- (void)_apxLeaveParent;
+- (BOOL)_apxLetGoOf:(UIViewController *)child;  // YES: it was on such a list, and has left with its place there
 - (NSArray<UIViewController *> *)_apxVisibleChildren;  // those that appear and disappear with it
 - (void)_apxPrepareToAppear;  // containers put the visible child's view in place
 - (UIViewController *)_apxTopChild;  // the child the user sees in front

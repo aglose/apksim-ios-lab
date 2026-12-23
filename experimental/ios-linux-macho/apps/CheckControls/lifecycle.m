@@ -560,7 +560,7 @@ static void hidden(UIWindow *w) {
   take();
 }
 
-// A child of the app's own in one of UIKit's containers, a player above the tabs, is seen when the container is. The
+// A child of the app's own in one of UIKit's containers, a player above the pages, is seen when the container is. The
 // container has a page A in it.
 static void beside(UIWindow *w, UIViewController *container, NSString *kind) {
   UIWindow *second = [[UIWindow alloc] initWithFrame:w.bounds];
@@ -606,10 +606,6 @@ static void beside(UIWindow *w, UIViewController *container, NSString *kind) {
   take();
 }
 static void besides(UIWindow *w) {
-  UITabBarController *tabs = [UITabBarController new];
-  tabs.viewControllers = @[ [Page named:@"A"], [Page named:@"B"] ];
-  beside(w, tabs, @"tabs");
-  beside(w, [[UINavigationController alloc] initWithRootViewController:[Page named:@"A"]], @"a stack");
   UIPageViewController *p =
       [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
                                       navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
@@ -619,7 +615,65 @@ static void besides(UIWindow *w) {
   beside(w, p, @"pages");
 }
 
+// Many apps make their tabs, or the first controller of a stack, with addChildViewController:.
+@interface Tabs : UITabBarController
+@end
+@implementation Tabs
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  for (NSString *name in @[ @"A", @"B", @"C" ]) {
+    UINavigationController *nav = [[UINavigationController alloc] init];
+    [nav addChildViewController:[Page named:name]];
+    nav.tabBarItem.title = name;
+    [self addChildViewController:nav];
+  }
+}
+@end
+static void byChildren(UIWindow *w) {
+  Tabs *tabs = [Tabs new];
+  w.rootViewController = nil;
+  take();
+  w.rootViewController = tabs;
+  spin(0.2);
+  CHECK([[tabs.tabBar.items valueForKey:@"title"] isEqual:(@[ @"A", @"B", @"C" ])], "children are tabs", "%s",
+        [[tabs.tabBar.items valueForKey:@"title"] description].UTF8String);
+  CHECK([tabs.childViewControllers isEqual:tabs.viewControllers] && tabs.selectedIndex == 0, "and the first is selected",
+        "%lu", (unsigned long)tabs.selectedIndex);
+  SAME(take(), @"A.willMove B.willMove C.willMove A.load A.didMove A.+will A.+did", "of three stacks one is shown");
+  UINavigationController *nav = tabs.viewControllers[0], *second = tabs.viewControllers[1];
+  Page *a = (Page *)nav.topViewController, *d = [Page named:@"D"], *e = [Page named:@"E"];
+  CHECK(nav.viewControllers.count == 1 && a.view.window == w, "its view is on the screen", "it is not");
+  [nav pushViewController:d animated:NO];
+  spin(0.1);
+  [nav addChildViewController:e];
+  spin(0.1);
+  CHECK(nav.topViewController == e && e.view.window == w && !a.view.window, "another child is pushed", "it is not");
+  take();
+  // One that leaves its parent is off the stack, wherever it was; the usual way to skip a step on the way back.
+  [d removeFromParentViewController];
+  spin(0.1);
+  CHECK([nav.viewControllers isEqual:(@[ a, e ])] && !d.parentViewController, "a child is off the stack", "%s",
+        nav.viewControllers.description.UTF8String);
+  SAME(take(), @"D.willLeave D.didLeave", "and what is shown stays");
+  [e removeFromParentViewController];
+  spin(0.1);
+  CHECK(nav.topViewController == a && a.view.window == w && !e.parentViewController, "nor is the top one", "%s",
+        nav.viewControllers.description.UTF8String);
+  take();
+  tabs.selectedIndex = 1;
+  spin(0.1);
+  [nav removeFromParentViewController];
+  spin(0.1);
+  CHECK(tabs.viewControllers.count == 2 && tabs.tabBar.items.count == 2 && !nav.parentViewController, "a tab goes",
+        "%s", tabs.viewControllers.description.UTF8String);
+  CHECK(tabs.selectedViewController == second && tabs.selectedIndex == 0, "the selected one stays", "%lu",
+        (unsigned long)tabs.selectedIndex);
+  root(w, @"R");
+  take();
+}
+
 void lifecycle(UIWindow *w) {
+  byChildren(w);
   returning(w);
   calledOff(w);
   pages(w);

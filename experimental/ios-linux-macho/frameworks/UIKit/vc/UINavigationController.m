@@ -144,7 +144,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _stack = [controllers mutableCopy] ?: [NSMutableArray array];
   for (UIViewController *vc in _stack)
     if (![old containsObject:vc]) {
-      [self addChildViewController:vc];
+      [self _apxAddChild:vc];
       vc->_movingToParent = YES;
     }
   NSMutableArray *order = [_stack mutableCopy];
@@ -188,6 +188,18 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   return _stack.count ? [self popToViewController:_stack[0] animated:animated] : nil;
 }
 - (void)showViewController:(UIViewController *)vc sender:(id)sender { [self pushViewController:vc animated:YES]; }
+// A child is on the stack: apps make the first one in this way too.
+- (void)addChildViewController:(UIViewController *)child {
+  if (!child || [_stack containsObject:child] || [child isKindOfClass:[UINavigationController class]]) [self _apxAddChild:child];
+  else [self pushViewController:child animated:NO];
+}
+- (BOOL)_apxLetGoOf:(UIViewController *)child {
+  if (![_stack containsObject:child]) return NO;
+  NSMutableArray *rest = [_stack mutableCopy];
+  [rest removeObjectIdenticalTo:child];
+  self.viewControllers = rest;
+  return YES;
+}
 
 // Moves run with the next layout pass, so what the caller sets on the controller after pushing it still counts.
 - (void)_apxStackChanged:(BOOL)animated {
@@ -204,7 +216,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   for (UIViewController *vc in [_children copy])
     if (![_stack containsObject:vc] && vc != _shown) {
       vc->_movingFromParent = vc->_movingToParent = NO;  // it may never have got here: a push that was cancelled
-      [vc removeFromParentViewController];
+      [vc _apxLeaveParent];
     }
 }
 
@@ -314,7 +326,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
       apx_vc_end(from);
       self->_stack = [self->_shownStack mutableCopy];
       for (UIViewController *vc in self->_stack)
-        if (vc->_parent != self) [self addChildViewController:vc];
+        if (vc->_parent != self) [self _apxAddChild:vc];
       [self _apxSyncItems];
     }
     from->_managed = to->_managed = NO;
