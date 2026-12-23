@@ -77,6 +77,7 @@ int main(int argc, char **argv) {
     core_text();
     right_to_left();
     images();
+    filters();
   }
   printf("%d checks, %d failed\n", checks, failures);
   fflush(stdout);

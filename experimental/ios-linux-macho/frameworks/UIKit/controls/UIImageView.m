@@ -37,6 +37,10 @@
   if (image == _image) return;
   CGSize old = [self intrinsicContentSize];
   _image = image;
+  if (!_animationImages.count) {  // the frames of an image run by themselves, and end with it
+    [_timer invalidate], _timer = nil, _frame = 0;
+    if (image.images.count && self.window) [self startAnimating];
+  }
   if (!CGSizeEqualToSize(old, [self intrinsicContentSize])) [self invalidateIntrinsicContentSize];
   [self _apxShow];
 }
@@ -146,7 +150,7 @@
                                                  : count / 30.0;
   _frame = 0;
   __weak UIImageView *weak = self;
-  _timer = [NSTimer scheduledTimerWithTimeInterval:length / count repeats:YES block:^(NSTimer *timer) {
+  _timer = [NSTimer timerWithTimeInterval:length / count repeats:YES block:^(NSTimer *timer) {
     UIImageView *view = weak;
     if (!view) return [timer invalidate];
     view->_frame++;
@@ -154,6 +158,7 @@
       return [view stopAnimating];
     [view _apxShow];
   }];
+  [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];  // it goes on while something scrolls
   [self _apxShow];
 }
 - (void)stopAnimating {

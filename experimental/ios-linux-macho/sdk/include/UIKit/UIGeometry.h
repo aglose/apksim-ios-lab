@@ -3,9 +3,9 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
-typedef struct UIEdgeInsets { CGFloat top, left, bottom, right; } UIEdgeInsets;
-typedef struct NSDirectionalEdgeInsets { CGFloat top, leading, bottom, trailing; } NSDirectionalEdgeInsets;
-typedef struct UIOffset { CGFloat horizontal, vertical; } UIOffset;
+typedef struct NS_BOXABLE UIEdgeInsets { CGFloat top, left, bottom, right; } UIEdgeInsets;
+typedef struct NS_BOXABLE NSDirectionalEdgeInsets { CGFloat top, leading, bottom, trailing; } NSDirectionalEdgeInsets;
+typedef struct NS_BOXABLE UIOffset { CGFloat horizontal, vertical; } UIOffset;
 typedef NS_OPTIONS(NSUInteger, UIRectEdge) {
   UIRectEdgeNone = 0,
   UIRectEdgeTop = 1 << 0,

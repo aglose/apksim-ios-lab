@@ -2,7 +2,7 @@
 #define CATRANSFORM3D_H
 #include <CoreGraphics/CoreGraphics.h>
 #include <QuartzCore/CABase.h>
-typedef struct CATransform3D {
+typedef struct CG_BOXABLE CATransform3D {
   CGFloat m11, m12, m13, m14;
   CGFloat m21, m22, m23, m24;
   CGFloat m31, m32, m33, m34;

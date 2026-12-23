@@ -272,11 +272,11 @@ def build_app(folder):
         if rc:
             sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
 
-    embedded, static = [], list(third.link) if third else []
+    embedded, static = [], []
 
     def embed(name, objects):
         dylib = stage / "Frameworks" / f"{name}.framework" / name
-        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded, *(third.link if third else []))
+        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded)
         with (dylib.parent / "Info.plist").open("wb") as f:
             plistlib.dump({"CFBundleExecutable": name, "CFBundleName": name, "CFBundlePackageType": "FMWK",
                            "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{name}"}, f, fmt=plistlib.FMT_BINARY)
