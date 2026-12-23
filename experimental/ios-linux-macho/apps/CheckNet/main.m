@@ -48,7 +48,5 @@ int main(int argc, char **argv) {
     bad += gFailures;
   }
   printf("%s: %d checks, %d failed\n", bad ? "FAILED" : "OK", total, bad);
-  fflush(stdout);
-  if (getenv("CHECKNET_HTTP") && !bad) [[NSRunLoop mainRunLoop] run];  // for check.py to ask for gaps and to quit
   return bad ? 1 : 0;
 }
