@@ -2,6 +2,7 @@
 #include "Check.h"
 #include <alloca.h>
 #include <copyfile.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <inttypes.h>
@@ -410,6 +411,108 @@ static void signals(void) {
   CHECK(sigdelset(&w.set, NSIG) == -1 && sigismember(&w.set, -1) == -1);
   signal(SIGUSR1, SIG_DFL);
 }
+// Signals for another thread, which has them for itself. Without the mask or the handler they would end the process.
+typedef struct { sigset_t set; int got, more; _Atomic int step; int pipe[2]; ssize_t red; int error; } Target;
+static _Atomic pthread_t interrupted;
+static void on_interrupt(int sig) { interrupted = pthread_self(); signalled = sig; }
+static _Bool reached(Target *t, int step) {
+  for (int i = 0; i < 2000 && t->step < step; i++) usleep(5000);
+  return t->step >= step;
+}
+static void *busy_first(void *p) {  // in sigwait only after the signals were sent
+  Target *t = p;
+  t->step = 1;
+  while (t->step < 2) usleep(1000);
+  sigwait(&t->set, &t->got);
+  sigwait(&t->set, &t->more);
+  return NULL;
+}
+static void *reads_pipe(void *p) {
+  Target *t = p;
+  char c;
+  t->step = 1;
+  t->red = read(t->pipe[0], &c, 1);
+  t->error = errno;
+  t->step = 2;
+  return NULL;
+}
+static long kept_below(long n) {  // for a while, below the stack pointer, where iOS lets a function keep 128 bytes
+  __asm__("str %0, [sp, #-16]\n mov x9, #500\n 1: subs x9, x9, #1\n b.ne 1b\n ldr %0, [sp, #-16]"
+          : "+r"(n) : : "x9", "cc", "memory");
+  return n;
+}
+static void *keeps_below(void *p) {
+  Target *t = p;
+  t->more = 0;
+  t->step = 1;
+  for (long n = 0; t->step < 2; n++) t->more += kept_below(n) != n;
+  return NULL;
+}
+static void *exits_in_handler(void *p) { ((Target *)p)->step = 1; for (;;) usleep(1000); }
+static void on_exit_thread(int sig) { pthread_exit((void *)(intptr_t)sig); }
+static void signals_for_threads(void) {
+  static Target t;
+  sigset_t old, pending;
+  pthread_t thread = NULL;
+  signalled = 0;
+  sigemptyset(&t.set);
+  sigaddset(&t.set, SIGUSR1);
+  sigaddset(&t.set, SIGUSR2);
+  // To a thread that has them blocked, at once after its start and before it waits; they are pending for it alone.
+  CHECK(!pthread_sigmask(SIG_BLOCK, &t.set, &old) && !pthread_create(&thread, NULL, busy_first, &t));
+  CHECK(!pthread_kill(thread, SIGUSR1) && reached(&t, 1) && !pthread_kill(thread, SIGUSR2));
+  CHECK(!sigpending(&pending) && !pending);
+  t.step = 2;
+  CHECK(!pthread_join(thread, NULL) && t.got + t.more == SIGUSR1 + SIGUSR2);
+  // To the process, of whose threads none takes it: GCD's do not either.
+  dispatch_semaphore_t sent = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ kill(getpid(), SIGUSR1); dispatch_semaphore_signal(sent); });
+  dispatch_semaphore_wait(sent, DISPATCH_TIME_FOREVER);
+  CHECK(!sigpending(&pending) && pending == 1u << (SIGUSR1 - 1) && !sigwait(&t.set, &t.got) && t.got == SIGUSR1);
+  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  // The main thread takes it: its handler runs there.
+  signal(SIGUSR1, on_interrupt);
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ kill(getpid(), SIGUSR1); });
+  for (int i = 0; i < 2000 && !signalled; i++) usleep(5000);
+  CHECK(signalled == SIGUSR1 && interrupted == pthread_self());
+  // A handler runs in the thread that the signal is for, and a call that waits there ends, without SA_RESTART.
+  struct sigaction act = {.sa_handler = on_interrupt};
+  t.step = 0;
+  CHECK(!pipe(t.pipe) && !sigaction(SIGUSR1, &act, NULL));
+  CHECK(!pthread_create(&thread, NULL, reads_pipe, &t) && reached(&t, 1));
+  for (int i = 0; i < 1000 && t.step < 2; i++) { pthread_kill(thread, SIGUSR1); usleep(10000); }
+  CHECK(t.step == 2 && t.red == -1 && t.error == EINTR && interrupted == thread);
+  if (t.step < 2) write(t.pipe[1], "", 1);
+  // One that is ignored is nothing to a thread, and one with SA_RESTART does not end the call.
+  signal(SIGUSR1, SIG_IGN);
+  signal(SIGUSR2, on_interrupt);
+  pthread_join(thread, NULL);
+  t.step = signalled = 0;
+  CHECK(!pthread_create(&thread, NULL, reads_pipe, &t) && reached(&t, 1) && !pthread_kill(thread, SIGUSR1));
+  usleep(20000);
+  CHECK(!pthread_kill(thread, SIGUSR2));
+  for (int i = 0; i < 2000 && !signalled; i++) usleep(5000);
+  CHECK(signalled == SIGUSR2 && interrupted == thread && t.step == 1);
+  CHECK(write(t.pipe[1], "", 1) == 1 && !pthread_join(thread, NULL) && t.red == 1);
+  // Many at once leave the thread's own work and its stack alone.
+  t.step = 0;
+  signal(SIGUSR1, on_interrupt);
+  CHECK(!pthread_create(&thread, NULL, keeps_below, &t) && reached(&t, 1));
+  int refused = 0;
+  for (int i = 0; i < 5000; i++) refused += pthread_kill(thread, i & 1 ? SIGUSR1 : SIGUSR2) != 0;
+  t.step = 2;
+  CHECK(!pthread_join(thread, NULL) && !refused && !t.more);
+  // A handler may end its thread.
+  void *result = NULL;
+  t.step = 0;
+  signal(SIGUSR1, on_exit_thread);
+  CHECK(!pthread_create(&thread, NULL, exits_in_handler, &t) && reached(&t, 1) && !pthread_kill(thread, SIGUSR1));
+  CHECK(!pthread_join(thread, &result) && result == (void *)SIGUSR1);
+  close(t.pipe[0]);
+  close(t.pipe[1]);
+  signal(SIGUSR1, SIG_DFL);
+  signal(SIGUSR2, SIG_DFL);
+}
 static void posix(void) {
   volatile int kept = 1; double volatile d = 1.5;
   int how = setjmp(place);
@@ -490,6 +593,7 @@ int main(void) {
   threads();
   images();
   signals();
+  signals_for_threads();
   posix();
   logging();
   atexit(ended);

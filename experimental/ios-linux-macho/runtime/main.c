@@ -242,9 +242,6 @@ static bool report_main_thread(void) {
 }
 
 void apx_install_crash_handler(void) {
-  stack_t s = {.ss_size = 1 << 18};
-  s.ss_sp = mmap(NULL, s.ss_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  sigaltstack(&s, NULL);
   struct sigaction a = {.sa_sigaction = on_crash, .sa_flags = SA_SIGINFO | SA_ONSTACK};
   int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
   for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &a, NULL);
@@ -252,6 +249,8 @@ void apx_install_crash_handler(void) {
   main_thread = pthread_self();
   sem_init(&main_reported, 0, 0);
   struct sigaction w = {.sa_sigaction = on_where, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+  sigaddset(&w.sa_mask, SIGRTMIN);  // system.c's, which take the stack in use for a handler's
+  sigaddset(&w.sa_mask, SIGRTMIN + 1);
   sigaction(SIGUSR2, &w, NULL);
 }
 static sigset_t end_signals;
@@ -743,6 +742,7 @@ int main(int argc, char **argv) {
     cfg.port = (int)port;
   }
 
+  apx_signals_init();
   apx_install_crash_handler();
   sigemptyset(&end_signals);
   sigaddset(&end_signals, SIGINT);

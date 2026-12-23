@@ -392,17 +392,57 @@ static int sh_getrusage(int who, struct rusage *out) {
 }
 
 // ---- Signals ----
-// The runner reports crashes itself, so an app's handler does not replace that. It runs when the app raises the signal, and
-// sigaction gives it back, as crash reporters that call the one before theirs expect.
+// The runner reports crashes itself, so an app's handler does not replace that. It runs when the app sends the signal,
+// and sigaction gives it back, as crash reporters that call the one before theirs expect.
+//
+// Masks and sigwait, too, are about the signals that the app sends itself; on iOS nobody else sends it any. Linux's own
+// mask stays as the runner needs it, whose threads take SIGINT, SIGTERM, SIGHUP and SIGUSR2.
+//
+// A signal for another thread is noted in its entry here, and SIGRTMIN has that thread look; or SIGRTMIN + 1, after
+// which waiting calls go on (SA_RESTART). These two run on a stack of their own: Linux would put them right below the
+// thread's stack pointer, where iOS lets code keep 128 bytes.
 typedef struct { void *handler; uint32_t mask; int32_t flags; } DarwinSigaction;
+typedef struct SignalThread {
+  pthread_t id;
+  uint32_t mask, mine, awaited;  // blocked by the thread; pending for it alone; what it is in sigwait for
+  void *stack;
+  void *(*fn)(void *), *arg;
+  struct SignalThread *next;
+} SignalThread;
+enum { SIGNAL_STACK = 1 << 18 };
+static const uint32_t UNBLOCKABLE = 1u << 8 | 1u << 16;  // SIGKILL, SIGSTOP
+// What GCD's threads block: all but these two, SIGPIPE, SIGPROF and what an instruction of the thread itself can raise.
+static const uint32_t GCD_MASK = ~(0x1fd8u | 1u << 16 | 1u << 26);
+static __thread SignalThread *me;  // NULL: a thread of GCD's or of the runner's, with the mask above
+static pthread_mutex_t handlers_lock = PTHREAD_MUTEX_INITIALIZER;  // for the next four, and for all entries
 static DarwinSigaction handlers[32];
-static pthread_mutex_t handlers_lock = PTHREAD_MUTEX_INITIALIZER;
+static SignalThread *threads;      // newest first
+static uint32_t pending;           // for the process
+static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
+static pthread_key_t leaving;
+
+static void deliveries(int how, sigset_t *was) {
+  sigset_t both;
+  sigemptyset(&both);
+  sigaddset(&both, SIGRTMIN);
+  sigaddset(&both, SIGRTMIN + 1);
+  pthread_sigmask(how, &both, was);
+}
+static void lock_signals(sigset_t *was) {  // what comes meanwhile waits, because it needs the lock too
+  deliveries(SIG_BLOCK, was);
+  pthread_mutex_lock(&handlers_lock);
+}
+static void unlock_signals(const sigset_t *was) {
+  pthread_mutex_unlock(&handlers_lock);
+  pthread_sigmask(SIG_SETMASK, was, NULL);
+}
 static int sh_sigaction(int sig, const DarwinSigaction *act, DarwinSigaction *old) {
   if (sig < 1 || sig > 31 || (act && (sig == 9 || sig == 17))) { errno = EINVAL; return -1; }  // SIGKILL, SIGSTOP
-  pthread_mutex_lock(&handlers_lock);
+  sigset_t held;
+  lock_signals(&held);
   DarwinSigaction was = handlers[sig];
   if (act) handlers[sig] = *act;
-  pthread_mutex_unlock(&handlers_lock);
+  unlock_signals(&held);
   if (old) *old = was;
   return 0;
 }
@@ -416,6 +456,7 @@ static int signal_of(int d) {
                                  SIGPROF, SIGWINCH, 0, SIGUSR1, SIGUSR2};
   return d >= 0 && d < 32 && (host[d] || !d) ? host[d] : -1;
 }
+static uint32_t bit_of(int sig) { return sig > 0 && sig < 32 ? 1u << (sig - 1) : 0; }
 static bool handled(int sig) {  // by the app's own handler, called here and now
   DarwinSigaction h;
   if (sig < 1 || sig > 31 || sh_sigaction(sig, NULL, &h) || !h.handler) return false;
@@ -427,70 +468,188 @@ static bool handled(int sig) {  // by the app's own handler, called here and now
   else ((void (*)(int))h.handler)(sig);
   return true;
 }
-// Masks and sigwait, too, are about the signals that the app sends itself; on iOS nobody else sends it any. Linux's own
-// mask stays as the runner needs it, whose threads take SIGINT, SIGTERM, SIGHUP and SIGUSR2.
-static uint32_t pending;                       // for the process; this and the next two with handlers_lock
-static int waiters[32];                        // threads in sigwait, by signal
-static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
-static __thread uint32_t mask, mine;           // blocked by the thread; pending for it alone
-static const uint32_t UNBLOCKABLE = 1u << 8 | 1u << 16;  // SIGKILL, SIGSTOP
-uint32_t *apx_signal_mask(void) { return &mask; }
-static uint32_t bit_of(int sig) { return sig > 0 && sig < 32 ? 1u << (sig - 1) : 0; }
-static bool kept_for_waiter(int sig, bool blocked) {  // for a thread that waits for it, or for when nobody blocks it
-  if (!bit_of(sig)) return false;
-  pthread_mutex_lock(&handlers_lock);
-  bool kept = blocked || waiters[sig];
-  if (kept) { pending |= bit_of(sig); pthread_cond_broadcast(&arrived); }
-  pthread_mutex_unlock(&handlers_lock);
-  return kept;
-}
-static int take(uint32_t set) {  // the first of these that is pending, or 0; with handlers_lock
-  uint32_t ready = (mine | pending) & set;
+static int take(uint32_t set) {  // the first of these that is pending for the thread, or 0; with handlers_lock
+  uint32_t ready = (me->mine | pending) & set;
   if (!ready) return 0;
   uint32_t bit = ready & -ready;
-  if (mine & bit) mine &= ~bit;
+  if (me->mine & bit) me->mine &= ~bit;
   else pending &= ~bit;
   return __builtin_ctz(bit) + 1;
 }
-static int sh_raise(int sig) {
-  if (mask & bit_of(sig)) { mine |= bit_of(sig); return 0; }
-  return handled(sig) ? 0 : raise(signal_of(sig));
-}
-static int sh_kill(int pid, int sig) {
-  if (pid == getpid() && (kept_for_waiter(sig, mask & bit_of(sig)) || handled(sig))) return 0;
-  return kill(pid, signal_of(sig));
-}
-static int sh_pthread_kill(pthread_t t, int sig) {
-  if (pthread_equal(t, pthread_self())) return sh_raise(sig) ? apx_to_darwin(errno) : 0;
-  return kept_for_waiter(sig, false) ? 0 : apx_to_darwin(pthread_kill(t, signal_of(sig)));
-}
-static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {
-  uint32_t was = mask;
-  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
-  if (set) mask = (how == 1 ? was | *set : how == 2 ? was & ~*set : *set) & ~UNBLOCKABLE;
-  if (old) *old = was;
-  for (int sig = 1; set && sig;) {  // those that waited for this
-    pthread_mutex_lock(&handlers_lock);
-    sig = take(~mask);
-    pthread_mutex_unlock(&handlers_lock);
+static void take_unblocked(void) {
+  for (int sig = 1; sig;) {
+    sigset_t was;
+    lock_signals(&was);
+    sig = take(~me->mask);
+    unlock_signals(&was);
     if (sig && !handled(sig)) raise(signal_of(sig));
   }
+}
+static void on_delivery(int sig, siginfo_t *info, void *context) {
+  (void)sig; (void)info;
+  uint64_t sp = ((const ucontext_t *)context)->uc_mcontext.sp;
+  if (sp - (uint64_t)me->stack < SIGNAL_STACK) return;  // inside a handler: take_unblocked goes on after it
+  int saved = errno;
+  deliveries(SIG_UNBLOCK, NULL);  // now, because a handler may leave with longjmp
+  take_unblocked();
+  errno = saved;
+}
+
+static void enter(SignalThread *t) {  // the calling thread's entry
+  stack_t s = {.ss_size = SIGNAL_STACK};
+  s.ss_sp = t->stack = mmap(NULL, SIGNAL_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  sigaltstack(&s, NULL);
+  pthread_setspecific(leaving, t);
+  me = t;
+  deliveries(SIG_UNBLOCK, NULL);
+}
+static void leave(void *entry) {  // at the thread's end, also after pthread_exit
+  SignalThread *t = entry;
+  sigset_t was;
+  lock_signals(&was);
+  SignalThread **at = &threads;
+  while (*at != t) at = &(*at)->next;
+  *at = t->next;
+  unlock_signals(&was);
+  stack_t none = {.ss_flags = SS_DISABLE};
+  sigaltstack(&none, NULL);
+  munmap(t->stack, SIGNAL_STACK);
+  me = NULL;
+  free(t);
+}
+static void need_entry(void) {
+  if (me) return;
+  SignalThread *t = calloc(1, sizeof *t);
+  t->id = pthread_self();
+  t->mask = GCD_MASK;
+  enter(t);
+  sigset_t was;
+  lock_signals(&was);
+  t->next = threads;
+  threads = t;
+  unlock_signals(&was);
+}
+static void *thread_main(void *entry) {
+  SignalThread *t = entry;
+  enter(t);
+  return t->fn(t->arg);
+}
+int apx_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+  SignalThread *t = calloc(1, sizeof *t);
+  *t = (SignalThread){.mask = me ? me->mask : GCD_MASK, .fn = fn, .arg = arg};
+  sigset_t was;
+  lock_signals(&was);  // others may send it signals as soon as they know of it
+  int error = pthread_create(thread, attr, thread_main, t);
+  if (!error) {
+    t->id = *thread;
+    t->next = threads;
+    threads = t;
+  }
+  unlock_signals(&was);
+  if (error) free(t);
+  return error;
+}
+void apx_signals_init(void) {
+  pthread_key_create(&leaving, leave);
+  struct sigaction a = {.sa_sigaction = on_delivery, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+  sigaddset(&a.sa_mask, SIGRTMIN);  // one at a time: Linux queues these, and would put them all on the stack at once
+  sigaddset(&a.sa_mask, SIGRTMIN + 1);
+  sigaction(SIGRTMIN, &a, NULL);
+  a.sa_flags |= SA_RESTART;
+  sigaction(SIGRTMIN + 1, &a, NULL);
+  need_entry();
+  me->mask = 0;
+}
+
+static int send_to(SignalThread *t, int sig) {  // with handlers_lock
+  void *handler = handlers[sig].handler;
+  bool waits = (t->mask | t->awaited) & bit_of(sig);
+  if (!waits && !handler) return pthread_kill(t->id, signal_of(sig));
+  if (!waits && handler == (void *)1) return 0;  // SIG_IGN
+  t->mine |= bit_of(sig);
+  pthread_cond_broadcast(&arrived);
+  if (!waits) pthread_kill(t->id, handlers[sig].flags & 2 ? SIGRTMIN + 1 : SIGRTMIN);  // fails when enough are queued
+  return 0;
+}
+static int sh_raise(int sig) {
+  // On a GCD thread that keeps the mask it came with, the handler runs all the same: the app did not ask for that mask.
+  if (!me || me->mask == GCD_MASK || !(me->mask & bit_of(sig))) return handled(sig) ? 0 : raise(signal_of(sig));
+  sigset_t was;
+  lock_signals(&was);
+  me->mine |= bit_of(sig);
+  unlock_signals(&was);
+  return 0;
+}
+static int sh_kill(int pid, int sig) {
+  uint32_t bit = bit_of(sig);
+  if (pid != getpid() || !bit) return kill(pid, signal_of(sig));
+  // The calling thread takes it if it can, or else the oldest that can: the main thread, mostly.
+  bool mine = !((me ? me->mask : GCD_MASK) & bit), awaited = false, done;
+  SignalThread *other = NULL;
+  sigset_t was;
+  lock_signals(&was);
+  for (SignalThread *t = threads; t; t = t->next) {
+    awaited |= (t->awaited & bit) != 0;
+    if (!(t->mask & bit)) other = t;
+  }
+  if ((done = awaited || (!mine && !other))) {
+    pending |= bit;
+    pthread_cond_broadcast(&arrived);
+  } else if (!mine && handlers[sig].handler) {
+    done = !send_to(other, sig);
+  }
+  unlock_signals(&was);
+  return done || (mine && handled(sig)) ? 0 : kill(pid, signal_of(sig));
+}
+static int sh_pthread_kill(pthread_t thread, int sig) {
+  if (pthread_equal(thread, pthread_self())) return sh_raise(sig) ? apx_to_darwin(errno) : 0;
+  sigset_t was;
+  lock_signals(&was);
+  SignalThread *t = threads;
+  while (t && !pthread_equal(t->id, thread)) t = t->next;
+  // One without an entry never takes what it blocks.
+  int error = t && bit_of(sig) ? send_to(t, sig) : pthread_kill(thread, bit_of(sig) & GCD_MASK ? 0 : signal_of(sig));
+  unlock_signals(&was);
+  return apx_to_darwin(error);
+}
+static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {
+  uint32_t mask = me ? me->mask : GCD_MASK, now = mask;
+  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
+  if (set) now = (how == 1 ? mask | *set : how == 2 ? mask & ~*set : *set) & ~UNBLOCKABLE;
+  if (old) *old = mask;
+  if (now == mask) return 0;
+  need_entry();
+  sigset_t was;
+  lock_signals(&was);
+  me->mask = now;
+  unlock_signals(&was);
+  take_unblocked();
   return 0;
 }
 static int sh_sigwait(const uint32_t *set, int *out) {
   uint32_t of = *set & ~UNBLOCKABLE;
-  pthread_mutex_lock(&handlers_lock);
-  for (int i = 1; i < 32; i++) waiters[i] += (of & bit_of(i)) != 0;
-  while (!(*out = take(of))) pthread_cond_wait(&arrived, &handlers_lock);
-  for (int i = 1; i < 32; i++) waiters[i] -= (of & bit_of(i)) != 0;
-  pthread_mutex_unlock(&handlers_lock);
+  need_entry();
+  sigset_t was;
+  lock_signals(&was);
+  me->awaited = of;
+  while (!(*out = take(of))) {
+    if (!(me->mine & ~me->mask)) { pthread_cond_wait(&arrived, &handlers_lock); continue; }
+    me->awaited = 0;
+    unlock_signals(&was);
+    take_unblocked();  // others have handlers that run meanwhile
+    lock_signals(&was);
+    me->awaited = of;
+  }
+  me->awaited = 0;
+  unlock_signals(&was);
   return 0;
 }
 static int sh_sigaltstack(const void *stack, uint64_t *old) { (void)stack; if (old) { old[0] = old[1] = 0; old[2] = 4; } return 0; }  // SS_DISABLE
 static int sh_sigpending(uint32_t *set) {
-  pthread_mutex_lock(&handlers_lock);
-  *set = mine | pending;
-  pthread_mutex_unlock(&handlers_lock);
+  sigset_t was;
+  lock_signals(&was);
+  *set = pending | (me ? me->mine : 0);
+  unlock_signals(&was);
   return 0;
 }
 static int sh_sigemptyset(uint32_t *set) { *set = 0; return 0; }

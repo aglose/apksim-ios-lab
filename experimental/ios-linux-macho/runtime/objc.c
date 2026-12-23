@@ -1750,7 +1750,7 @@ void apx_objc_init(void) {
   pthread_mutexattr_init(&a);
   pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&rt_lock, &a);
-  pthread_key_create(&pool_key, (void (*)(void *))apx_autorelease_thread_exit);  // the process's first key: an app never sees 0
+  pthread_key_create(&pool_key, (void (*)(void *))apx_autorelease_thread_exit);  // before the app's: none of them is 0
 }
 
 extern void objc_msgSendSuper(void), objc_msgSendSuper2(void);

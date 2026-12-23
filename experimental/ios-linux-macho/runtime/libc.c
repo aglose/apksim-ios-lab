@@ -549,23 +549,22 @@ static int sh_attr_setdetachstate(DarwinAttr *a, int state) { a->detached = stat
 static int sh_attr_setstacksize(DarwinAttr *a, size_t n) { a->stack = n; return 0; }
 static int sh_attr_getstacksize(const DarwinAttr *a, size_t *n) { *n = a->stack ? a->stack : 512 << 10; return 0; }
 static int sh_attr_getdetachstate(const DarwinAttr *a, int *state) { *state = a->detached ? 2 : 1; return 0; }
-typedef struct { void *(*fn)(void *); void *arg; uint32_t signal_mask; } Start;
+typedef struct { void *(*fn)(void *); void *arg; } Start;
 static void *thread_main(void *p) {
   Start s = *(Start *)p;
   free(p);
-  *apx_signal_mask() = s.signal_mask;
   void *r = s.fn(s.arg);
   apx_autorelease_thread_exit();
   return r;
 }
 static int sh_pthread_create(pthread_t *t, const DarwinAttr *attr, void *(*fn)(void *), void *arg) {
   Start *s = malloc(sizeof *s);
-  *s = (Start){fn, arg, *apx_signal_mask()};
+  *s = (Start){fn, arg};
   pthread_attr_t a;
   pthread_attr_init(&a);
   if (attr && attr->detached) pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
   if (attr && attr->stack) pthread_attr_setstacksize(&a, attr->stack < 262144 ? 262144 : attr->stack);
-  int r = pthread_create(t, &a, thread_main, s);
+  int r = apx_thread_create(t, &a, thread_main, s);
   pthread_attr_destroy(&a);
   if (r) free(s);
   return to_darwin(r);
