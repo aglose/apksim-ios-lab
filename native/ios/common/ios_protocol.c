@@ -135,6 +135,12 @@ static bool write_text_file(const char *path, const char *text) {
   return ok;
 }
 
+// Not isspace(): in macOS UTF-8 locales (an app may call setlocale) that is true for 0x85 and 0xA0, the last bytes of
+// characters such as U+00E0, so `type` text lost half a character.
+static bool is_space(char c) {
+  return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
 // Constant-time byte comparison for --control-token-file authentication.
 static bool const_time_eq(const char *a, size_t alen, const char *b, size_t blen) {
   if (alen != blen) return false;
@@ -148,15 +154,15 @@ static bool const_time_eq(const char *a, size_t alen, const char *b, size_t blen
 // Matches Control.looksLikeHttp: ^\s*\S+\s+\S+\s+HTTP/\d.*
 static bool looks_like_http(const char *line) {
   const char *p = line;
-  while (*p && isspace((unsigned char)*p)) p++;
+  while (*p && is_space(*p)) p++;
   if (!*p) return false;
-  while (*p && !isspace((unsigned char)*p)) p++;  // method
-  if (!*p || !isspace((unsigned char)*p)) return false;
-  while (*p && isspace((unsigned char)*p)) p++;
+  while (*p && !is_space(*p)) p++;  // method
+  if (!*p || !is_space(*p)) return false;
+  while (*p && is_space(*p)) p++;
   if (!*p) return false;
-  while (*p && !isspace((unsigned char)*p)) p++;  // path
-  if (!*p || !isspace((unsigned char)*p)) return false;
-  while (*p && isspace((unsigned char)*p)) p++;
+  while (*p && !is_space(*p)) p++;  // path
+  if (!*p || !is_space(*p)) return false;
+  while (*p && is_space(*p)) p++;
   return strncmp(p, "HTTP/", 5) == 0 && isdigit((unsigned char)p[5]);
 }
 
@@ -174,9 +180,9 @@ char *apksim_sanitize_one_line(const char *src) {
   if (!has_br) return strdup(src);
 
   size_t start = 0;
-  while (start < len && isspace((unsigned char)src[start])) start++;
+  while (start < len && is_space(src[start])) start++;
   size_t end = len;
-  while (end > start && isspace((unsigned char)src[end - 1])) end--;
+  while (end > start && is_space(src[end - 1])) end--;
 
   // Worst case: every '\n' expands to "; " (2 bytes).
   char *out = (char *)malloc((end - start) * 2 + 1);
@@ -213,9 +219,9 @@ static char *read_token_file(const char *path) {
   buf[n] = '\0';
 
   size_t start = 0;
-  while (start < n && isspace((unsigned char)buf[start])) start++;
+  while (start < n && is_space(buf[start])) start++;
   size_t end = n;
-  while (end > start && isspace((unsigned char)buf[end - 1])) end--;
+  while (end > start && is_space(buf[end - 1])) end--;
 
   size_t tlen = end - start;
   if (tlen < 16) {
@@ -223,7 +229,7 @@ static char *read_token_file(const char *path) {
     return NULL;
   }
   for (size_t i = start; i < end; i++) {
-    if (isspace((unsigned char)buf[i])) {
+    if (is_space(buf[i])) {
       fprintf(stderr, "[apksim] control token in %s must not contain whitespace\n", path);
       return NULL;
     }
@@ -253,7 +259,9 @@ static void ctrl_reader_init(CtrlReader *r, int fd, const _Atomic bool *running_
 }
 
 // Reads one '\n'-terminated line (stripping trailing '\r'), returning malloc'd string or NULL on EOF/error/shutdown.
-static char *ctrl_reader_readline(CtrlReader *r, size_t max_len) {
+// A longer line is read to its end, but only its first max_len bytes are returned and *truncated is set.
+static char *ctrl_reader_readline(CtrlReader *r, size_t max_len, bool *truncated) {
+  *truncated = false;
   size_t cap = 256;
   size_t out_len = 0;
   char *out = (char *)malloc(cap);
@@ -280,6 +288,8 @@ static char *ctrl_reader_readline(CtrlReader *r, size_t max_len) {
           cap = ncap;
         }
         out[out_len++] = (char)c;
+      } else {
+        *truncated = true;
       }
     }
     for (;;) {
@@ -1198,13 +1208,14 @@ static void *stream_eof_thread(void *arg) {
   ApksimServer *srv = s->srv;
 
   for (;;) {
-    char *line = ctrl_reader_readline(&ctx->reader, 128);
+    bool truncated = false;
+    char *line = ctrl_reader_readline(&ctx->reader, 128, &truncated);
     if (!line) break;
     // Trim leading/trailing spaces
     char *p = line;
-    while (*p && isspace((unsigned char)*p)) p++;
+    while (*p && is_space(*p)) p++;
     size_t len = strlen(p);
-    while (len > 0 && isspace((unsigned char)p[len - 1])) p[--len] = '\0';
+    while (len > 0 && is_space(p[len - 1])) p[--len] = '\0';
 
     if (s->is_video && strcmp(p, "key") == 0) {
       want_key(srv);
@@ -1284,9 +1295,9 @@ static const char *pick_codec(ApksimServer *srv, const char *requested) {
 
   char *saveptr = NULL;
   for (char *tok = strtok_r(buf, ",", &saveptr); tok; tok = strtok_r(NULL, ",", &saveptr)) {
-    while (*tok && isspace((unsigned char)*tok)) tok++;
+    while (*tok && is_space(*tok)) tok++;
     size_t l = strlen(tok);
-    while (l > 0 && isspace((unsigned char)tok[l - 1])) tok[--l] = '\0';
+    while (l > 0 && is_space(tok[l - 1])) tok[--l] = '\0';
     if (active_copy[0]) {
       if (strcmp(tok, active_copy) == 0) return "h264";
     } else {
@@ -1473,10 +1484,10 @@ static int split_tokens(char *buf, char **argv, int max_args) {
   int argc = 0;
   char *p = buf;
   while (*p && argc < max_args) {
-    while (*p && isspace((unsigned char)*p)) p++;
+    while (*p && is_space(*p)) p++;
     if (!*p) break;
     argv[argc++] = p;
-    while (*p && !isspace((unsigned char)*p)) p++;
+    while (*p && !is_space(*p)) p++;
     if (*p) *p++ = '\0';
   }
   return argc;
@@ -1499,19 +1510,21 @@ static void *conn_thread(void *arg) {
 
   bool first = true;
   for (;;) {
-    char *line = ctrl_reader_readline(&reader, APKSIM_MAX_LINE_LEN);
+    bool truncated = false;
+    char *line = ctrl_reader_readline(&reader, APKSIM_MAX_LINE_LEN, &truncated);
     if (!line) break;
 
     if (first) {
       first = false;
-      if (looks_like_http(line)) {
+      // A cut-off first line may be an HTTP request whose `HTTP/1.1` came after a very long URL.
+      if (truncated || looks_like_http(line)) {
         free(line);
         break;  // Refuse HTTP silently (CSRF protection)
       }
       char *trimmed = line;
-      while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
+      while (*trimmed && is_space(*trimmed)) trimmed++;
       size_t tlen = strlen(trimmed);
-      while (tlen > 0 && isspace((unsigned char)trimmed[tlen - 1])) trimmed[--tlen] = '\0';
+      while (tlen > 0 && is_space(trimmed[tlen - 1])) trimmed[--tlen] = '\0';
 
       bool is_auth = (strcmp(trimmed, "auth") == 0 || strncmp(trimmed, "auth ", 5) == 0);
       if (srv->token) {
@@ -1523,7 +1536,7 @@ static void *conn_thread(void *arg) {
           break;
         }
         const char *given = (tlen > 4) ? (trimmed + 4) : "";
-        while (*given && isspace((unsigned char)*given)) given++;
+        while (*given && is_space(*given)) given++;
         if (!const_time_eq(given, strlen(given), srv->token, strlen(srv->token))) {
           static const char kErr[] =
               "error: this control channel wants `auth TOKEN` first (--control-token-file)\n";
@@ -1541,11 +1554,19 @@ static void *conn_thread(void *arg) {
       }
     }
 
+    if (truncated) {
+      free(line);
+      char err[80];
+      int en = snprintf(err, sizeof(err), "error: command line longer than %d bytes\n", APKSIM_MAX_LINE_LEN);
+      if (send_all(fd, &srv->running_flag, err, (size_t)en) != 0) break;
+      continue;
+    }
+
     // Trim raw line
     char *raw = line;
-    while (*raw && isspace((unsigned char)*raw)) raw++;
+    while (*raw && is_space(*raw)) raw++;
     size_t rlen = strlen(raw);
-    while (rlen > 0 && isspace((unsigned char)raw[rlen - 1])) raw[--rlen] = '\0';
+    while (rlen > 0 && is_space(raw[rlen - 1])) raw[--rlen] = '\0';
 
     if (rlen == 0) {
       free(line);
@@ -1679,6 +1700,12 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
   if (cfg->token_file && cfg->token_file[0]) {
     tok = read_token_file(cfg->token_file);
     if (!tok) return NULL;
+  }
+
+  if (cfg->port < 0 || cfg->port > 65535) {
+    fprintf(stderr, "[apksim] invalid control port: %d\n", cfg->port);
+    free(tok);
+    return NULL;
   }
 
   int sfd = socket(AF_INET, SOCK_STREAM, 0);
