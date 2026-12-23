@@ -503,9 +503,11 @@ def test_mcp_native_verbs(tmp, dir_app):
         txt, bad = tool("tap", text="Increment")
         check(not bad and "Count: 1" in txt, "mcp (native verbs) tap Increment updated Count: 1")
         for name, args in (("tap", {"text": "Increment", "until": "text=Never"}), ("device", {"setting": "fontscale", "value": "1.3"}),
-                           ("inspect", {}), ("activity", {}), ("record", {"action": "start"})):
+                           ("inspect", {}), ("record", {"action": "start"})):
             txt, bad = tool(name, **args)
             check(bad and "not supported by instance" in txt, f"mcp (native verbs) {name} {args} fails as unsupported ({txt.splitlines()[0]!r})")
+        txt, bad = tool("activity")
+        check(not bad and txt.strip().endswith("ViewController"), f"mcp (native verbs) activity names the view controller ({txt!r})")
         tool("quit")
     finally:
         proc.stdin.close()
@@ -515,7 +517,7 @@ def test_mcp_native_verbs(tmp, dir_app):
     r = subprocess.run([sys.executable, CRAWL, dir_app, "--out", out, "--max-screens", "3", "--max-seconds", "20"],
                        capture_output=True, text=True, env=env, timeout=90)
     ids = [x["id"] for x in json.load(open(os.path.join(out, "crawl.json")))["screens"]] if r.returncode == 0 else r.stderr[-400:]
-    check(r.returncode == 0 and ids and all(re.fullmatch(r"app-[0-9a-f]+", x) for x in ids), f"crawl.py (native verbs) screen ids ({ids})")
+    check(r.returncode == 0 and ids and all(re.fullmatch(r"(Main|Details)ViewController-[0-9a-f]+", x) for x in ids), f"crawl.py (native verbs) screen ids ({ids})")
 
 
 # ------------------------------------------------------------------ test 5: Serve/Catalog E2E (if built with iOS support)
