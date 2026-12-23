@@ -45,6 +45,8 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @property (nonatomic, readonly) NSString *calendarIdentifier;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, readonly) BOOL allowsContentModifications;
+@property (nonatomic, readonly, getter=isSubscribed) BOOL subscribed;
+@property (nonatomic, readonly, getter=isImmutable) BOOL immutable;
 @property (nonatomic, nullable) CGColorRef CGColor;
 @end
 @interface EKAlarm : EKObject <NSCopying>
@@ -69,6 +71,7 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @property (nonatomic, readonly, null_unspecified) NSString *eventIdentifier;
 @property (nonatomic, getter=isAllDay) BOOL allDay;
 @property (nonatomic, copy, null_unspecified) NSDate *startDate;
+@property (nonatomic, readonly, null_unspecified) NSDate *occurrenceDate;
 @property (nonatomic, copy, null_unspecified) NSDate *endDate;
 @end
 @interface EKReminder : EKCalendarItem

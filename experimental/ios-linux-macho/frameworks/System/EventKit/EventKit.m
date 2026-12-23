@@ -52,6 +52,7 @@ NSString *const EKEventStoreChangedNotification = @"EKEventStoreChangedNotificat
 @end
 @implementation EKEvent
 + (EKEvent *)eventWithEventStore:(EKEventStore *)store { return [self new]; }
+- (NSDate *)occurrenceDate { return self.startDate; }  // there are no events that repeat
 @end
 @implementation EKReminder
 + (EKReminder *)reminderWithEventStore:(EKEventStore *)store { return [self new]; }
