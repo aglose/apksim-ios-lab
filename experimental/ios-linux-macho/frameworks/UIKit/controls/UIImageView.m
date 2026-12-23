@@ -156,6 +156,8 @@
     view->_frame++;
     if (view->_animationRepeatCount > 0 && view->_frame >= count * (NSUInteger)view->_animationRepeatCount)
       return [view stopAnimating];
+    for (UIView *v = view; v; v = v.superview)
+      if (v.hidden) return;  // `settle` does not wait for pictures that nobody sees
     [view _apxShow];
   }];
   [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];  // it goes on while something scrolls

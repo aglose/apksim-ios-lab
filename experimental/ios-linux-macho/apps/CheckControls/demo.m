@@ -12,6 +12,11 @@
   _status = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 40)];
   _status.textAlignment = NSTextAlignmentCenter;
   _status.text = @"ready";
+  UIImageView *wheel = [UIImageView new];  // it runs before it is wanted, and check.py's settle() does not wait for it
+  wheel.animationImages = @[ [UIImage systemImageNamed:@"star"], [UIImage systemImageNamed:@"star.fill"] ];
+  wheel.hidden = YES;
+  [wheel startAnimating];
+  [_status addSubview:wheel];
   self.tableView.tableHeaderView = _status;
   self.navigationItem.rightBarButtonItem = self.editButtonItem;
   __weak Demo *me = self;
