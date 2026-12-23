@@ -155,13 +155,20 @@ static NSURL *secure(NSString *path) {
 @property int asked;
 @property NSURLSessionAuthChallengeDisposition answer;
 @property(strong) NSURLSessionTask *cancels;  // instead of an answer
+@property(copy) NSURLCredential * (^credential)(SecTrustRef);  // another one than for the trust
+@property OSStatus status;  // what the app's own look at the trust said
 @end
 @implementation Doorman
 - (void)URLSession:(NSURLSession *)s didReceiveChallenge:(NSURLAuthenticationChallenge *)c
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
   self.asked++;
+  SecTrustRef trust = c.protectionSpace.serverTrust;
+  CFErrorRef error = NULL;
+  self.status = SecTrustEvaluateWithError(trust, &error) ? errSecSuccess : (OSStatus)CFErrorGetCode(error);
+  if (error) CFRelease(error);
   if (self.cancels) [self.cancels cancel];
-  else done(self.answer, self.answer ? nil : [NSURLCredential credentialForTrust:c.protectionSpace.serverTrust]);
+  else if (self.credential) done(self.answer, self.credential(trust));
+  else done(self.answer, self.answer ? nil : [NSURLCredential credentialForTrust:trust]);
 }
 @end
 void CheckRefused(void) {
@@ -195,6 +202,59 @@ void CheckRefused(void) {
     EQI(doorman.asked, 1);  // one that was accepted stays open
     EQI(get(fresh(), counter).text.intValue, before + 2);
   }
+}
+
+// ---- A server that only the app trusts ----
+static NSURL *untrusted(NSString *host, NSString *path) {
+  NSURLComponents *u = [NSURLComponents componentsWithString:[env("CHECKNET_UNTRUSTED") stringByAppendingString:path]];
+  if (host) u.host = host;
+  return u.URL;
+}
+void CheckOwnTrust(void) {
+  Doorman *doorman = [Doorman new];
+  NSURLSession *s = with(doorman);
+  int before = get(fresh(), @"/count/own").text.intValue;
+  // Only a credential for the trust lets it in; anything else leaves the system's refusal, and no request is sent.
+  doorman.answer = NSURLSessionAuthChallengePerformDefaultHandling;
+  EQI(get(s, untrusted(nil, @"/own")).error.code, NSURLErrorServerCertificateUntrusted);
+  EQI(doorman.asked, 1);
+  EQI(doorman.status, errSecNotTrusted);
+  doorman.answer = NSURLSessionAuthChallengeUseCredential;
+  doorman.credential = ^NSURLCredential *(SecTrustRef t) { return nil; };
+  EQI(get(s, untrusted(nil, @"/own")).error.code, NSURLErrorServerCertificateUntrusted);
+  doorman.credential = ^(SecTrustRef t) {
+    return [NSURLCredential credentialWithUser:@"a" password:@"b" persistence:NSURLCredentialPersistenceNone];
+  };
+  EQI(get(s, untrusted(nil, @"/own")).error.code, NSURLErrorServerCertificateUntrusted);
+  doorman.answer = NSURLSessionAuthChallengeCancelAuthenticationChallenge;
+  EQI(get(s, untrusted(nil, @"/own")).error.code, NSURLErrorCancelled);
+  EQI(doorman.asked, 4);
+  EQI(get(fresh(), @"/count/own").text.intValue, before);
+  doorman.answer = NSURLSessionAuthChallengeUseCredential;
+  doorman.credential = nil;
+  EQ(get(s, untrusted(nil, @"/text")).text, @"hello");
+  EQI(doorman.asked, 5);
+  // The body goes out once, also one from a stream, which cannot be read twice.
+  NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:untrusted(nil, @"/echo")];
+  r.HTTPMethod = @"POST";
+  r.HTTPBodyStream = [NSInputStream inputStreamWithData:[@"a stream" dataUsingEncoding:NSUTF8StringEncoding]];
+  EQ(get(s, r).json[@"body"], @"a stream");
+  EQI(doorman.asked, 5);  // over the connection that is still open
+  // It holds for this session alone.
+  EQI(get(fresh(), untrusted(nil, @"/text")).error.code, NSURLErrorServerCertificateUntrusted);
+  Doorman *other = [Doorman new];
+  other.answer = NSURLSessionAuthChallengePerformDefaultHandling;
+  EQI(get(with(other), untrusted(nil, @"/text")).error.code, NSURLErrorServerCertificateUntrusted);
+  EQI(get(with(other), secure(@"/text")).response.statusCode, 200);
+  EQI(other.status, errSecSuccess);
+}
+// Through the proxy, which knows the names. App Transport Security: only allowed.test has an exception in Info.plist.
+void CheckOwnTrustByName(void) {
+  Doorman *doorman = [Doorman new];
+  EQ(get(with(doorman), untrusted(@"allowed.test", @"/text")).text, @"hello");
+  EQI(doorman.asked, 1);
+  EQI(get(with(doorman), untrusted(@"other.test", @"/text")).error.code, NSURLErrorServerCertificateUntrusted);
+  EQI(doorman.asked, 1);
 }
 
 // ---- NSURLConnection ----

@@ -53,12 +53,12 @@ static __APXTrust *trustIn(NSArray *certificates, id policies) {
   t->_policies = !policies || [policies isKindOfClass:[NSArray class]] ? policies : @[ policies ];
   return t;
 }
-CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host) {
+CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host, BOOL verified) {
   if ([host hasSuffix:@"."]) host = [host substringToIndex:host.length - 1];
   NSMutableArray *chain = [NSMutableArray array];
   for (NSData *d in certificates) [chain addObject:certificate(d)];
   __APXTrust *t = trustIn(chain, policy(YES, host));
-  t->_connected = YES;
+  t->_connected = verified;
   return CFBridgingRetain(t);
 }
 OSStatus SecTrustCreateWithCertificates(CFTypeRef certificates, CFTypeRef policies, SecTrustRef *trust) {

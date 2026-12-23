@@ -37,8 +37,9 @@ static NSString *acceptLanguage(void) {
   return out.count ? [out componentsJoinedByString:@","] : @"en-US,en;q=0.9";
 }
 
-// App Transport Security: whether Info.plist lets this http: URL load. Addresses, .local and names without a dot always may.
-static BOOL mayLoadCleartext(NSURL *url) {
+// App Transport Security: whether Info.plist lets this http: URL load, or an https: one whose certificate only the app
+// itself accepts. Addresses, .local and names without a dot always may.
+static BOOL mayLoadInsecurely(NSURL *url) {
   NSString *host = url.host.lowercaseString;
   if (![host containsString:@"."] || [host hasSuffix:@".local"] || [host containsString:@":"]) return YES;
   if (![host rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789."].invertedSet].length) return YES;
@@ -258,6 +259,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   BOOL _retry, _discard, _dropBody;
   int64_t _discarded;
   NSInteger _failures, _loadError;
+  int _untrusted;  // the error of a certificate that did not pass, while the delegate is asked about it
   BOOL _guessed;  // _credential was sent unasked, because this server took it before
   NSURLCredential *_credential, *_digest;
   NSURLProtectionSpace *_space;
@@ -1006,7 +1008,7 @@ static NSString *originOf(NSURL *u) {
   NSURLSessionConfiguration *config = [_session _apxConfig];
   BOOL secure = [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame, usable = NO, only = NO;
   if (!url.host.length) return APXURLError(NSURLErrorBadURL, url);
-  if (!secure && !mayLoadCleartext(url)) {
+  if (!secure && !mayLoadInsecurely(url)) {
     NSLog(@"App Transport Security has blocked a cleartext HTTP connection to %@ since it is insecure. Use HTTPS instead or add this "
           @"domain to Exception Domains in your Info.plist.", url.host);
     return APXURLError(NSURLErrorAppTransportSecurityRequiresSecureConnection, url);
@@ -1072,6 +1074,20 @@ static NSString *originOf(NSURL *u) {
     }
     char text[256];
     int code = apx_http_stream(&q, &s, &_cancelled, text, sizeof text);
+    BOOL own = s.trust && code < NSURLErrorSecureConnectionFailed && code >= NSURLErrorServerCertificateNotYetValid;
+    if (own && !mayLoadInsecurely(url)) {
+      NSLog(@"App Transport Security does not let the app itself accept the certificate of %@: that takes an exception in Info.plist.", url.host);
+    } else if (own && !_cancelled) {
+      // A certificate that the system does not trust. Nothing has been sent, and the delegate may accept it.
+      _untrusted = code;
+      s.unverified = 1;
+      code = apx_http_stream(&q, &s, &_cancelled, NULL, 0);
+      if (_loadError == _untrusted) {
+        code = (int)_loadError;
+        _loadError = 0;
+      }
+      _untrusted = 0;
+    }
     if (_bodyStream) [_bodyStream close];
     if (_cancelled || _loadError) return nil;
     if (_retry) continue;
@@ -1208,8 +1224,8 @@ static NSString *originOf(NSURL *u) {
   *credential = with;
   return ok;
 }
-// The connection was verified already: a delegate can only refuse it, and to reject the protection space is to refuse
-// it, as there is no other to try.
+// To reject the protection space is to refuse the connection, as there is no other to try. One that was verified is
+// taken unless the delegate refuses it, and one that was not only when the delegate says that it trusts it.
 - (int)_apxGotCertificates:(const char *const *)pem count:(int)count {
   NSURL *url = _current.URL;
   NSMutableArray *chain = [NSMutableArray array];
@@ -1217,15 +1233,18 @@ static NSString *originOf(NSURL *u) {
     NSData *der = derOf(pem[i]);
     if (der) [chain addObject:der];
   }
-  NSURLProtectionSpace *space = [[NSURLProtectionSpace alloc] _initApxWithTrust:chain host:url.host port:[self _apxPortOf:url]];
+  NSURLProtectionSpace *space = [[NSURLProtectionSpace alloc] _initApxWithTrust:chain verified:!_untrusted host:url.host port:[self _apxPortOf:url]];
   NSURLAuthenticationChallenge *c = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:space proposedCredential:nil
       previousFailureCount:0 failureResponse:nil error:nil sender:nil];
   NSURLSessionAuthChallengeDisposition answer = NSURLSessionAuthChallengePerformDefaultHandling;
   NSURLCredential *credential = nil;
   if (![self _apxAnswer:c into:&answer credential:&credential]) return 1;
-  if (answer != NSURLSessionAuthChallengeCancelAuthenticationChallenge &&
-      answer != NSURLSessionAuthChallengeRejectProtectionSpace) return 0;
-  _loadError = NSURLErrorCancelled;
+  if (answer != NSURLSessionAuthChallengeCancelAuthenticationChallenge && answer != NSURLSessionAuthChallengeRejectProtectionSpace) {
+    if (!_untrusted || (answer == NSURLSessionAuthChallengeUseCredential && [credential _apxIsForTrust])) return 0;
+    _loadError = _untrusted;
+  } else {
+    _loadError = NSURLErrorCancelled;
+  }
   return 1;
 }
 // 1: send the request again. 0: the 401 is the answer. -1: the delegate cancelled.

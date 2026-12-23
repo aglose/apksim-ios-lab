@@ -106,6 +106,7 @@ typedef struct {
   // certificate first. The rest is a claim: apx_trust_check finds the path. After an answer other than 0 the connection
   // is not used again.
   int (*trust)(void *ctx, const char *const *pem, int count);
+  int unverified;   // 1: the certificate is not checked: trust, which must be there, is all that keeps a connection out
   // The response's header lines, "\n"-separated, the status line first.
   int (*response)(void *ctx, int status, const char *headers);
   int (*data)(void *ctx, const uint8_t *bytes, size_t n);  // decoded (gzip and so on)

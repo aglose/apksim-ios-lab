@@ -153,13 +153,18 @@ static int on_connected(void *u, char *ip, char *local, int port, int lport) {
   struct curl_certinfo *info = NULL;
   curl_easy_getinfo(t->curl, CURLINFO_APPCONNECT_TIME_T, &handshake);
   curl_easy_getinfo(t->curl, CURLINFO_CERTINFO, &info);
-  if (!handshake || !info) return CURL_PREREQFUNC_OK;
+  if (!handshake && t->s->unverified) {  // only a connection that is open since trust accepted it goes without
+    long made = 1;
+    curl_easy_getinfo(t->curl, CURLINFO_NUM_CONNECTS, &made);
+    if (made) return CURL_PREREQFUNC_ABORT;
+  }
+  if (!handshake || (!info && !t->s->unverified)) return CURL_PREREQFUNC_OK;
   const char *pem[16];
   int count = 0;
-  for (int i = 0; i < info->num_of_certs && count < 16; i++)
+  for (int i = 0; info && i < info->num_of_certs && count < 16; i++)
     for (struct curl_slist *l = info->certinfo[i]; l; l = l->next)
       if (!strncmp(l->data, "Cert:", 5)) { pem[count++] = l->data + 5; break; }
-  t->refused = check(t, t->s->trust(t->s->ctx, pem, count));
+  t->refused = !count && t->s->unverified ? 1 : check(t, t->s->trust(t->s->ctx, pem, count));
   return t->refused ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
 }
 
@@ -274,6 +279,10 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
     SET(SSL_SESSIONID_CACHE, 0L);  // a resumed session brings no certificates
     SET(PREREQFUNCTION, on_connected);
     SET(PREREQDATA, &t);
+    if (s->unverified) {
+      SET(SSL_VERIFYPEER, 0L);
+      SET(SSL_VERIFYHOST, 0L);
+    }
   }
 
   CURLM *multi = take_multi(s->connections);

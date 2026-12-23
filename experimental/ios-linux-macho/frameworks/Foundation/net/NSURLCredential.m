@@ -33,6 +33,7 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
   return [[self alloc] initWithUser:u password:pw persistence:p];
 }
 + (NSURLCredential *)credentialForTrust:(SecTrustRef)trust { return [[self alloc] initWithTrust:trust]; }
+- (BOOL)_apxIsForTrust { return _trust != nil; }
 - (NSURLCredentialPersistence)persistence { return _persistence; }
 - (NSString *)user { return _user; }
 - (NSString *)password { return _password; }
@@ -74,9 +75,9 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
   }
   return self;
 }
-- (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates host:(NSString *)host port:(NSInteger)port {
+- (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates verified:(BOOL)verified host:(NSString *)host port:(NSInteger)port {
   self = [self initWithHost:host port:port protocol:@"https" realm:nil authenticationMethod:NSURLAuthenticationMethodServerTrust];
-  if (self) _trust = CFBridgingRelease(APXTrustCreate(certificates, host));
+  if (self) _trust = CFBridgingRelease(APXTrustCreate(certificates, host, verified));
   return self;
 }
 - (NSString *)host { return _host; }

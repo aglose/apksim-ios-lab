@@ -245,6 +245,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     def do_CONNECT(self):
         self.seen.append(f"CONNECT {self.path}")
         host, port = self.path.rsplit(":", 1)
+        host = "localhost" if host.endswith(".test") else host
         with socket.create_connection((host, int(port))) as there:
             self.send_response(200, "Connection established")
             self.end_headers()

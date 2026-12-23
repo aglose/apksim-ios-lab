@@ -131,6 +131,9 @@ and latency/bandwidth/loss/offline conditions):
   `simctl keychain add-root-cert` and routes simulator HTTP(S) traffic to the proxy.
 - In `uikitmac` mode, `libapksim_ios_shim.dylib` swizzles `NSURLSessionConfiguration` to point
   `connectionProxyDictionary` at the proxy and anchors the session CA certificate during TLS trust evaluation.
+- The Linux runner checks servers against the system's certificate authorities and the one from `--ios-ca-cert`. A server
+  that fails gets in only as on iOS: the app's delegate answers the challenge with a credential for its trust, and App
+  Transport Security has an exception for the host (addresses, `.local` and names without a dot need none).
 - In a session of `apksim serve` or `apksim beam`, `network 3g|lossy|latency MS|bandwidth KBPS|failures` change the
   conditions live. A runner by itself knows `network status|online|offline|proxy HOST:PORT|proxy off` and answers an
   error to the others.

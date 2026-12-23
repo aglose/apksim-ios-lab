@@ -25,6 +25,9 @@ NSDate *APXHTTPDate(NSString *s);
 @interface NSHTTPCookieStorage ()
 - (instancetype)_initApxInMemory;
 @end
+@interface NSURLCredential ()
+- (BOOL)_apxIsForTrust;
+@end
 @interface NSURLCredentialStorage ()
 - (instancetype)_initApxInMemory;
 @end
@@ -33,10 +36,11 @@ NSDate *APXHTTPDate(NSString *s);
 @end
 
 @interface NSURLProtectionSpace ()
-- (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates host:(NSString *)host port:(NSInteger)port;
+- (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates verified:(BOOL)verified host:(NSString *)host port:(NSInteger)port;
 @end
 
-CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host) CF_RETURNS_RETAINED;  // DER, the server's first
+// DER, the server's first. verified: the connection's own check has passed.
+CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host, BOOL verified) CF_RETURNS_RETAINED;
 
 // Fresh: usable as it is. Stale: only after the server agreed.
 typedef NS_ENUM(int, APXFreshness) { APXStale, APXFresh };

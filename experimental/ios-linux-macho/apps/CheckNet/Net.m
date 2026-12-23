@@ -604,7 +604,8 @@ void CheckTLS(void) {
   EQI(trust.asked, 1);
   EQI(get(s, good).response.statusCode, 200);
   EQI(trust.asked, 1);  // the connection is still open
-  EQI(get(s, bad).error.code, NSURLErrorServerCertificateUntrusted);  // the delegate cannot allow it here
+  EQ(get(s, bad).text, @"hello");  // the delegate takes them all
+  EQI(trust.asked, 2);
   trust.refuse = YES;
   s = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:trust delegateQueue:nil];
   EQI(get(s, good).error.code, NSURLErrorCancelled);
@@ -707,6 +708,7 @@ void CheckProxy(void) {
   EQ(get(fresh(), [NSURL URLWithString:@"http://allowed.test/through?a=b"]).text, @"from the proxy");
   EQI(get(fresh(), [NSURL URLWithString:[env("CHECKNET_TLS") stringByAppendingString:@"/echo"]]).response.statusCode, 200);
   EQI(get(fresh(), [NSURL URLWithString:[env("CHECKNET_UNTRUSTED") stringByAppendingString:@"/text"]]).error.code, NSURLErrorServerCertificateUntrusted);
+  CheckOwnTrustByName();
 }
 
 // ---- Streams, handles and pipes ----
