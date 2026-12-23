@@ -106,6 +106,7 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
   NSIndexPath *_path;
   BOOL _grouped, _first, _last, _lines, _canMove, _wantsSelect, _ownInset, _ownBackground;
   double _margin, _shift;     // side margin; how far a swipe moved the content
+  NSDirectionalEdgeInsets _givenMargins;  // what the content view has from here, unless the app sets others
   UIEdgeInsets _safe, _tableInset;
   UIColor *_lineColor;
   ApxSwipeActions *_actions;
@@ -122,6 +123,7 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
  @package
   BOOL _grouped, _footer, _titled;
   double _margin;
+  UIEdgeInsets _safe;
 }
 - (void)_apxSetTitle:(NSString *)title;
 - (double)_apxHeightFor:(double)width;  // 0: its content does not say

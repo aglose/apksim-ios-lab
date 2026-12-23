@@ -33,6 +33,8 @@ UIImage *apx_glyph(ApxGlyph glyph, CGFloat size);
 NSString *apx_kit_string(NSString *english);
 
 @interface UIView (ApxControls)
+// Sets the margins if it has the old ones, or none of its own: what an app has set stays.
+- (void)_apxChangeMargins:(NSDirectionalEdgeInsets)old to:(NSDirectionalEdgeInsets)margins;
 - (BOOL)_apxWasSet:(NSString *)setter;  // set by the app itself: an appearance proxy leaves it alone
 @end
 // Applies the UIAppearance proxies once, before the view first gets a window or a bar shows the item (UIAppearance.m).

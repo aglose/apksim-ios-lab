@@ -404,8 +404,7 @@ static id from_nib(id nib) {
 - (void)_apxDress:(UITableViewCell *)c at:(NSIndexPath *)path {
   ApxTableSection *s = _sections[path.section];
   BOOL grouped = _style != UITableViewStylePlain;
-  UIEdgeInsets safe = _insetsContentViewsToSafeArea && _style != UITableViewStyleInsetGrouped ? self.safeAreaInsets
-                                                                                             : UIEdgeInsetsZero;
+  UIEdgeInsets safe = [self _apxContentSafeArea];
   c->_table = self;
   c->_path = path;
   c->_grouped = grouped;
@@ -639,6 +638,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
     UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
     h->_grouped = _style != UITableViewStylePlain, h->_footer = footer;
     h->_margin = [self _apxMargin];
+    h->_safe = [self _apxContentSafeArea];
     // Pinned plain headers cover the rows below them.
     if (!h->_grouped && !h.backgroundColor && !h.backgroundView && !h.backgroundConfiguration)
       h.backgroundColor = self.backgroundColor;
@@ -694,7 +694,17 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [self _apxDrop:s->footerView section:i footer:YES];
   s->headerView = s->footerView = nil;
 }
+- (UIEdgeInsets)_apxContentSafeArea {
+  return _insetsContentViewsToSafeArea && _style != UITableViewStyleInsetGrouped ? self.safeAreaInsets : UIEdgeInsetsZero;
+}
 - (void)_apxPut:(UIView *)v at:(CGRect)f section:(NSInteger)i footer:(BOOL)footer {
+  UITableViewHeaderFooterView *h = [self _apxHeaderView:v];
+  UIEdgeInsets safe = [self _apxContentSafeArea];
+  double margin = [self _apxMargin];
+  if (h && (h->_margin != margin || !UIEdgeInsetsEqualToEdgeInsets(h->_safe, safe))) {
+    h->_margin = margin, h->_safe = safe;
+    [h setNeedsLayout];
+  }
   if (!CGRectEqualToRect(v.frame, f)) v.frame = f;
   if (v.superview == self) return;
   id<UITableViewDelegate> d = self.delegate;
