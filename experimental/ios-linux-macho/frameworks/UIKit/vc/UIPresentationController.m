@@ -445,6 +445,14 @@ static void take_off(UIViewController *presenter) {
   presenter->_presented = nil;
   if (vc) vc->_presenting = nil, vc->_beingPresented = NO;
 }
+// Its dismissal, or that of one below it, is over, and it is about to be taken off.
+static BOOL has_left(UIViewController *vc) {
+  for (; vc->_beingDismissed; vc = vc->_presenting) {
+    ApxTransition *t = vc->_presenting ? vc->_presenting->_transition : nil;
+    if (!vc->_presenting || (t._apxDone && !t.transitionWasCancelled)) return YES;
+  }
+  return NO;
+}
 
 void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, void (^completion)(void)) {
   if (!vc)
@@ -484,7 +492,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
           name_of(presenter), name_of(source), name_of(busy));
     return;
   }
-  if (!presenter->_view.window || (presenter->_beingDismissed && !presenter->_presenting)) {
+  if (!presenter->_view.window || has_left(presenter)) {
     NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) whose view is not in the window hierarchy.",
           name_of(vc), name_of(presenter), name_of(source));
     return;

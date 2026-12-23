@@ -856,11 +856,17 @@ static void middle(UIWindow *w) {
   early(3, ^(Busy *a, Busy *x, Busy *y) {
     [a presentViewController:x animated:YES completion:^{ go(a, YES); }];
   });
+  __block Busy *late;
   early(2, ^(Busy *a, Busy *x, Busy *y) {
+    late = y;
     [a presentViewController:x animated:YES completion:nil];
     [a dismissViewControllerAnimated:YES completion:^{ show(a, y, UIModalPresentationFullScreen, YES); }];
   });
-  CHECK(!up, "one that came too late", "%d", up);
+  CHECK(!up && !late.viewLoaded, "one that came too late", "%d", up);
+  take();
+  present(w.rootViewController, late, UIModalPresentationPageSheet, NO);
+  SAME(take(), @"Y.load Y.+will Y.+did", "it comes another time");
+  dismiss(w.rootViewController, NO);
 }
 // On its way out from one place, and wanted in another.
 static void elsewhere(UIWindow *w) {
