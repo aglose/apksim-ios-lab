@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib), libc++ (Mach-O dylib) and test apps (.ipa).
+"""Builds the Linux iOS runner: host (ELF, arm64), frameworks, libc++ and Swift's libraries (Mach-O dylibs) and test apps (.ipa).
 
-  build.py [host] [frameworks] [cxx] [apps] [thirdparty] [APP...]   default: host, frameworks and apps; a folder name builds only that app
+  build.py [host] [frameworks] [cxx] [swift] [apps] [thirdparty] [APP...]
+           default: all but thirdparty, 1.2 GB to download the first time; a folder's name builds only that app
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
+swift       swift/build.py: Swift's libraries and overlays -> build/swift/lib, from sources that swift/fetch.py gets.
 apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
             NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
             Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
             Swift files (*.swift) are compiled with the libraries of swift/build.py, a module for the app and one for each framework.
             SWIFTFLAGS: more options for them, -Onone for a debug build. <Name>-Bridging-Header.h: what they see of the app's C.
+            LDFLAGS with `-framework UIKit`: Swift's side of UIKit is linked as Xcode does it, from the framework.
+            Those of swift/fixtures/, which Xcode builds, are built here too if SwiftUI is not in them.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
             Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
 thirdparty  thirdparty/apps/<Name>/, apps that use well-known open-source libraries, which thirdparty/fetch.py fetches into
@@ -194,6 +198,7 @@ def build_frameworks():
 def load(path):
     spec = importlib.util.spec_from_file_location(f"{path.parent.name}_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -253,11 +258,28 @@ def third_party():
     return libraries
 
 
+def app_info(folder):
+    """An app's Info.plist: what the folder has. For a fixture whose rest Xcode writes, with that."""
+    path, name = folder / "Info.plist", folder.name
+    info = plistlib.loads(path.read_bytes()) if path.exists() else {}
+    if folder.parent.name == "fixtures":
+        info = {"CFBundleExecutable": name, "CFBundleIdentifier": f"dev.apksim.fixtures.{name}", "CFBundleName": name, "CFBundlePackageType": "APPL",
+                "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0", "MinimumOSVersion": "15.0", "UILaunchScreen": {}, **info}
+    return info
+
+
+def fixtures():
+    """The folders of swift/fixtures that need nothing beyond what is built here."""
+    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData|Combine)\b", re.M)
+    folders = [p for p in sorted((HERE / "swift" / "fixtures").glob("*")) if (p / "App.swift").exists()]
+    return {p.name: p for p in folders if not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
+
+
 def build_app(folder):
     name = folder.name
     third = third_party().Parts(sys.modules[__name__], folder) if folder.parent.parent.name == "thirdparty" else None
     srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".mm", ".c") and "Resources" not in p.parts) + (third.sources if third else [])
-    info = plistlib.loads((folder / "Info.plist").read_bytes())
+    info = app_info(folder)
     arc = [] if (folder / "NO_ARC").exists() else ["-fobjc-arc"]
     incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
     pch = sorted(folder.rglob("*.pch")) + (third.pch if third else [])
@@ -288,7 +310,7 @@ def build_app(folder):
                 swift[part] = compiler.app(part.name, own, made, flags_file.read_text().split() if flags_file.exists() else [])
         incs.append(str(made))
         key += stamp(sorted(made.glob("*.h")))
-        cxx += ["-L", OUT / "swift" / "lib"]  # the object names what it needs
+        cxx += ["-L", OUT / "swift" / "lib", "-F", OUT / "swift" / "frameworks"]  # the object names what it needs
     objs = dict(zip(srcs, compile_all(srcs, OUT / "appobj" / name, flags, key)))
     stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
@@ -341,7 +363,7 @@ def build_app(folder):
 
 
 def main():
-    args = sys.argv[1:] or ["host", "frameworks", "apps"]
+    args = sys.argv[1:] or ["host", "frameworks", "cxx", "swift", "apps"]
     OUT.mkdir(parents=True, exist_ok=True)
     if "host" in args:
         build_host()
@@ -349,12 +371,15 @@ def main():
         build_frameworks()
     if "cxx" in args:
         build_cxx()
+    if "swift" in args:
+        load(HERE / "swift" / "build.py").main([])
     known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
+    known.update(fixtures())
     third = {p.name: p for p in sorted((HERE / "thirdparty" / "apps").glob("*")) if (p / "Info.plist").exists()}
     chosen = [p for n, p in [*known.items(), *third.items()] if n in args or ("thirdparty" if n in third else "apps") in args]
     known.update(third)
     for a in args:
-        if a not in ("host", "frameworks", "cxx", "apps", "thirdparty") and a not in known:
+        if a not in ("host", "frameworks", "cxx", "swift", "apps", "thirdparty") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
         if folder.name not in args and not (OUT / "swift" / "lib" / "libswiftCore.dylib").exists() and any(folder.rglob("*.swift")):
