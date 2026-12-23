@@ -2,6 +2,7 @@
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -98,12 +99,17 @@ def check(app):
     app.wait_text("127.0.0.1 shouted: anybody there?")
     app.keep("chat")
 
-    # In the background the web servers stop, and listen again afterwards.
+    # In the background the web servers stop, and listen again afterwards. GCDWebServer goes on for a second after its last
+    # request: each try is one, so they are further apart.
     app.cmd("home")
-    try:
-        app.expect(not ask(base + "/"), "nobody listens in the background")
-    except urllib.error.URLError:
-        pass
+    for _ in range(5):
+        try:
+            ask(base + "/")
+        except urllib.error.URLError:
+            break
+        time.sleep(2)
+    else:
+        app.expect(False, "nobody listens in the background")
     app.cmd("resume")
     files = app.wait_for("the server", lambda: [s for s in app.log if "files on " in s][1:])[0].split()[-1]
     app.expect(ask(f"http://127.0.0.1:{files}/")[0] == 200, "the server is back")
