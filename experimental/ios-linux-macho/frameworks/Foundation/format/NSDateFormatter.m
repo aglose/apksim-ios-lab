@@ -400,7 +400,7 @@ static BOOL read_digits(const APXStr *s, NSUInteger *at, NSUInteger most, long *
     uint32_t c = APXAt(s, i);
     if (c >= 0xff10 && c <= 0xff19) c = c - 0xff10 + '0';
     if (c < '0' || c > '9') break;
-    v = MIN(v * 10 + (long)c - '0', 1000000000000L);
+    v = MIN(v * 10 + (long)c - '0', 100000000000000000L);
   }
   if (count) *count = n;
   if (!n) return NO;
@@ -598,8 +598,8 @@ static BOOL read_offset(const APXStr *s, NSUInteger *at, int *offset) {
     case 'm': r->minute = v; break;
     case 's': r->second = v; break;
     case 'S': {
-      r->fraction = v;
-      for (NSUInteger k = 0; k < count; k++) r->fraction /= 10;
+      for (; count > 3; count--) v /= 10;  // milliseconds are kept, as ICU does
+      r->fraction = v / pow(10, count);
       break;
     }
     case 'A': r->hour = v / 3600000, r->minute = v / 60000 % 60, r->second = v / 1000 % 60, r->fraction = v % 1000 / 1000.0; break;

@@ -77,6 +77,13 @@ FOUNDATION_EXPORT NSString *APXDataDir(void);  // the app container, as NSHomeDi
 // The text of an object inside a container's or a property list's -description: quoted when it is a string that needs it.
 FOUNDATION_EXPORT NSString *APXNestedDescription(id object, id _Nullable locale, NSUInteger indent);
 
+// CFDictionarySetValue: a key that is not a string is kept, not copied.
+FOUNDATION_EXPORT void APXDictionarySet(NSMutableDictionary *d, id key, id value);
+// A deep copy of a property list, +1. mutable: the containers; leaves: strings and data as well. nil: not one.
+FOUNDATION_EXPORT id _Nullable APXPlistCopy(id plist, BOOL mutable, BOOL leaves) NS_RETURNS_RETAINED;
+
+FOUNDATION_EXPORT NSArray<NSString *> *APXCallSymbols(NSArray<NSNumber *> *_Nullable addresses);
+
 // What each public class with constant data is matched by.
 @interface __NSCFConstantString : NSConstantString
 @end

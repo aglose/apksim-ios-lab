@@ -87,6 +87,17 @@ const char *APXPluralForm(const char *forms, int category, int kind, char *buf, 
   return buf;
 }
 
+const char *APXUnitForms(int loc, char width, const char *unit) {
+  const char *forms = NULL;
+  for (const char *w = strchr("nsl", width); !forms && w && *w; w++) forms = APXLocF(loc, "u.%c.%s", *w, unit);
+  return forms;
+}
+NSString *APXUnitString(int loc, char width, const char *unit, int category, NSString *number) {
+  char buf[96];
+  const char *pattern = APXPluralForm(APXUnitForms(loc, width, unit), category, 0, buf, sizeof buf);
+  return pattern ? APXPattern(pattern, number, nil) : nil;
+}
+
 void APXBufPattern(APXBuf *b, const char *p, NSString *a0, NSString *a1) {
   while (*p) {
     if (p[0] == '{' && p[1] && p[2] == '}') {
