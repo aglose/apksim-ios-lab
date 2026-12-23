@@ -149,16 +149,22 @@ static NSString *variant(NSString *path) {
   NSString *key = [NSString stringWithFormat:@"%@/%g/%d/%g", name, size, weight, scale];
   UIImage *image = [cache objectForKey:key];
   if (!image) {
+    NSString *drawn = name;
     if (aspect == 0) {
       apx_gap([NSString stringWithFormat:@"+[UIImage systemImageNamed:]: no drawing for \"%@\"", name].UTF8String);
-      aspect = 1;
+      NSRange badge = [name rangeOfString:@".badge"];
+      if (badge.length) {  // without its badge it still says what it is about
+        drawn = [[name substringToIndex:badge.location] stringByAppendingString:[name hasSuffix:@".fill"] ? @".fill" : @""];
+        aspect = ApxSymbolAspect(drawn);
+      }
+      if (aspect == 0) drawn = name, aspect = 1;
     }
     // A symbol's image is a little taller than its font's size.
     CGFloat h = ceil(size * 1.18 * scale) / scale;
     CGSize box = CGSizeMake(ceil(h * aspect * scale) / scale, h);
     CGContextRef c = ApxCreateImageContext(box, NO, scale);
     if (!c) return nil;
-    ApxDrawSymbol(c, name, CGRectMake(0, 0, box.width, box.height), weight);
+    ApxDrawSymbol(c, drawn, CGRectMake(0, 0, box.width, box.height), weight);
     CGImageRef cg = CGBitmapContextCreateImage(c);
     image = [[UIImage alloc] initWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
     CGImageRelease(cg);
