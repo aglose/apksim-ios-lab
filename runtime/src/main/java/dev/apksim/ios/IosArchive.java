@@ -63,7 +63,7 @@ public final class IosArchive {
   private static final int FAT_MAGIC = 0xcafebabe;
   private static final int FAT_CIGAM = 0xbebafeca;
   private static final int FAT_MAGIC_64 = 0xcafebabf;
-  private static final int FAT_CIGAM_64 = 0xbfbabeca;
+  private static final int FAT_CIGAM_64 = 0xbfbafeca;
 
   // CPU types
   private static final int CPU_TYPE_X86 = 7;
@@ -353,7 +353,8 @@ public final class IosArchive {
       }
     } else {
       backend = "unsupported";
-      reason = "could not determine iOS target platform from Mach-O or Info.plist";
+      reason = macho.targets().isEmpty() ? "could not determine iOS target platform from Mach-O or Info.plist"
+          : "built for " + String.join(", ", macho.targets()) + ", not for iPhone or iPad";
     }
     return new Info(bundleId, displayName, shortVersion, bundleVersion, executable, minOs, dtPlatform,
         List.copyOf(families), List.copyOf(macho.architectures()), iosTarget, macho.encrypted(), backend, reason);
@@ -362,8 +363,9 @@ public final class IosArchive {
   private static String resolveTarget(MachOInfo macho, String dtPlatform) {
     if (macho.targets().contains("simulator")) return "simulator";
     if (macho.targets().contains("device")) return "device";
+    if (!macho.targets().isEmpty()) return "unknown";  // it says which platform it is for: not iOS
     String dt = dtPlatform.toLowerCase(Locale.ROOT);
-    if (dt.contains("simulator")) return "simulator";
+    if (dt.equals("iphonesimulator")) return "simulator";
     if (dt.equals("iphoneos")) return "device";
     if (macho.architectures().contains("x86_64") || macho.architectures().contains("i386")) return "simulator";
     return "unknown";
@@ -506,11 +508,11 @@ public final class IosArchive {
     if (ncmds < 0 || ncmds > 4096 || sizeofcmds < 0) return;
 
     int cmdPos = off + headerSize;
-    int cmdEnd = Math.min(off + len, cmdPos + sizeofcmds);
+    int cmdEnd = cmdPos + Math.min(off + len - cmdPos, sizeofcmds);
     for (int i = 0; i < ncmds && cmdPos + 8 <= cmdEnd; i++) {
       int cmd = bb.getInt(cmdPos);
       int cmdsize = bb.getInt(cmdPos + 4);
-      if (cmdsize < 8 || cmdPos + cmdsize > off + len) break;
+      if (cmdsize < 8 || cmdsize > off + len - cmdPos) break;
       if (cmd == LC_BUILD_VERSION && cmdsize >= 12) {
         int platform = bb.getInt(cmdPos + 8);
         String mapped = mapBuildPlatform(platform);
@@ -528,8 +530,11 @@ public final class IosArchive {
 
   private static String mapBuildPlatform(int platform) {
     return switch (platform) {
-      case PLATFORM_IOSSIMULATOR, PLATFORM_TVOSSIMULATOR, PLATFORM_WATCHOSSIMULATOR, PLATFORM_VISIONOSSIMULATOR -> "simulator";
-      case PLATFORM_IOS, PLATFORM_TVOS, PLATFORM_WATCHOS, PLATFORM_VISIONOS -> "device";
+      case PLATFORM_IOSSIMULATOR -> "simulator";
+      case PLATFORM_IOS -> "device";
+      case PLATFORM_TVOS, PLATFORM_TVOSSIMULATOR -> "tvos";
+      case PLATFORM_WATCHOS, PLATFORM_WATCHOSSIMULATOR -> "watchos";
+      case PLATFORM_VISIONOS, PLATFORM_VISIONOSSIMULATOR -> "visionos";
       case PLATFORM_MACCATALYST -> "maccatalyst";
       case PLATFORM_MACOS -> "macos";
       default -> null;
@@ -578,6 +583,7 @@ public final class IosArchive {
       DocumentBuilder db = dbf.newDocumentBuilder();
       // Apple XML plists declare <!DOCTYPE plist ...>; answer with an empty DTD so nothing touches disk or network.
       db.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
+      db.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());  // the default prints to stderr besides throwing
       Document doc = db.parse(new ByteArrayInputStream(bytes));
       Element root = doc.getDocumentElement();
       if (root == null || !"plist".equals(root.getTagName())) {
@@ -661,6 +667,11 @@ public final class IosArchive {
     private static final int MAX_DEPTH = 32;
 
     private final byte[] data;
+    /** Each object as read, by its index: a value several others share is read once. */
+    private Object[] objects;
+    private boolean[] reading;
+    /** What objects may still take of the file: laid over one another, a small file's would add up to any size. */
+    private long budget;
     private int offsetIntSize;
     private int objectRefSize;
     private long numObjects;
@@ -689,9 +700,12 @@ public final class IosArchive {
         throw new IOException("invalid binary plist top object: " + topObject);
       }
       long tableBytes = numObjects * offsetIntSize;
-      if (offsetTableOffset < 8 || offsetTableOffset + tableBytes > trailer) {
+      if (offsetTableOffset < 8 || offsetTableOffset > trailer - tableBytes) {
         throw new IOException("binary plist offset table out of bounds");
       }
+      objects = new Object[(int) numObjects];
+      reading = new boolean[(int) numObjects];
+      budget = offsetTableOffset;
       return readObject((int) topObject, 0);
     }
 
@@ -714,6 +728,20 @@ public final class IosArchive {
     private Object readObject(int index, int depth) throws IOException {
       if (depth > MAX_DEPTH) throw new IOException("binary plist nesting too deep");
       int off = objectOffset(index);
+      if (objects[index] != null) return objects[index];
+      if (reading[index]) throw new IOException("binary plist object " + index + " holds itself");
+      reading[index] = true;
+      Object o = readObjectAt(off, depth);
+      reading[index] = false;
+      return objects[index] = o;
+    }
+
+    private void take(long bytes) throws IOException {
+      budget -= bytes;
+      if (budget < 0) throw new IOException("binary plist objects overlap");
+    }
+
+    private Object readObjectAt(int off, int depth) throws IOException {
       int marker = data[off] & 0xff;
       int type = (marker >>> 4) & 0x0f;
       int info = marker & 0x0f;
@@ -747,6 +775,7 @@ public final class IosArchive {
           int len = checkCount(lenAndPos[0]);
           int pos = (int) lenAndPos[1];
           if (pos + len > offsetTableOffset) throw new IOException("binary plist data out of bounds");
+          take(len);
           byte[] out = new byte[len];
           System.arraycopy(data, pos, out, 0, len);
           yield out;
@@ -756,6 +785,7 @@ public final class IosArchive {
           int len = checkCount(lenAndPos[0]);
           int pos = (int) lenAndPos[1];
           if (pos + len > offsetTableOffset) throw new IOException("binary plist ASCII string out of bounds");
+          take(len);
           yield new String(data, pos, len, StandardCharsets.ISO_8859_1);
         }
         case 0x6 -> {
@@ -766,6 +796,7 @@ public final class IosArchive {
           if (byteLen > MAX_PLIST_BYTES || pos + byteLen > offsetTableOffset) {
             throw new IOException("binary plist UTF-16 string out of bounds");
           }
+          take(byteLen);
           yield new String(data, pos, (int) byteLen, StandardCharsets.UTF_16BE);
         }
         case 0x8 -> {
@@ -780,6 +811,7 @@ public final class IosArchive {
           if (pos + (long) count * objectRefSize > offsetTableOffset) {
             throw new IOException("binary plist array out of bounds");
           }
+          take((long) count * objectRefSize);
           List<Object> arr = new ArrayList<>(Math.min(count, 1024));
           for (int i = 0; i < count; i++) {
             int ref = (int) readUnsignedIntBe(data, pos + i * objectRefSize, objectRefSize);
@@ -795,6 +827,7 @@ public final class IosArchive {
           if (pos + refsBytes > offsetTableOffset) {
             throw new IOException("binary plist dict out of bounds");
           }
+          take(refsBytes);
           Map<String, Object> map = new LinkedHashMap<>();
           int valBase = pos + count * objectRefSize;
           for (int i = 0; i < count; i++) {
@@ -802,7 +835,7 @@ public final class IosArchive {
             int valRef = (int) readUnsignedIntBe(data, valBase + i * objectRefSize, objectRefSize);
             Object k = readObject(keyRef, depth + 1);
             Object v = readObject(valRef, depth + 1);
-            if (k != null) map.put(String.valueOf(k), v);
+            if (k instanceof String key) map.put(key, v);
           }
           yield map;
         }
