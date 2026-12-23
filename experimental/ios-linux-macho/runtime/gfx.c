@@ -23,6 +23,7 @@
 #include FT_TRUETYPE_TABLES_H
 // After stdio.h, which it needs.
 #include <jpeglib.h>
+#include <png.h>
 
 // Drawing text as an outline (stroked text, clipping to text) is not part of apx.h's first contract.
 // SYMBOLS-BEGIN
@@ -809,6 +810,39 @@ static cairo_surface_t *decode_png(const uint8_t *bytes, size_t len) {
   if (memcmp(bytes + 12, "IHDR", 4) || !size_ok(be32(bytes + 16), be32(bytes + 20))) return NULL;
   Reader r = {bytes, bytes + len};
   return to_argb(cairo_image_surface_create_from_png_stream(read_bytes, &r));
+}
+
+static void png_from(png_structp png, png_bytep out, size_t n) {
+  if (read_bytes(png_get_io_ptr(png), out, (unsigned)n)) png_error(png, "cut short");
+}
+static void png_quiet(png_structp png, png_const_charp message) { (void)png, (void)message; }
+int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, size_t h) {
+  if (len < 33 || memcmp(bytes, "\x89PNG\r\n\x1a\n", 8) || memcmp(bytes + 12, "IHDR", 4)) return 0;
+  png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, png_quiet);
+  png_infop info = png ? png_create_info_struct(png) : NULL;
+  uint8_t **volatile rows = info ? malloc(h * sizeof *rows) : NULL;
+  volatile int ok = 0;
+  Reader r = {bytes, bytes + len};
+  if (rows && !setjmp(png_jmpbuf(png))) {
+    png_set_read_fn(png, &r, png_from);
+    png_read_info(png, info);
+    if (png_get_image_width(png, info) == w && png_get_image_height(png, info) == h) {
+      png_set_expand(png);  // palettes, few bits and a transparent colour
+      png_set_strip_16(png);
+      png_set_gray_to_rgb(png);
+      png_set_filler(png, 255, PNG_FILLER_AFTER);
+      png_set_interlace_handling(png);
+      png_read_update_info(png, info);
+      for (size_t y = 0; y < h; y++) rows[y] = rgba + y * w * 4;
+      if (png_get_rowbytes(png, info) == w * 4) {
+        png_read_image(png, rows);
+        ok = 1;
+      }
+    }
+  }
+  free(rows);
+  if (png) png_destroy_read_struct(&png, &info, NULL);
+  return ok;
 }
 
 typedef struct {

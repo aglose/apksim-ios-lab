@@ -90,6 +90,7 @@ void CGDataConsumerRelease(CGDataConsumerRef c) { [(id)c release]; }
   if (swapped) cairo_surface_destroy(swapped);
   [space release];
   [provider release];
+  [file release];
   [parent release];
   [type release];
   free(decode);
@@ -183,6 +184,8 @@ static CGImageRef decode_file(CGDataProviderRef provider, NSString *type) {
   // What ImageIO says of a decoded file: RGBA in that order, not premultiplied; the bytes are made when asked for.
   obj(image)->bitmapInfo = (CGBitmapInfo)(opaque(s) ? kCGImageAlphaNoneSkipLast : kCGImageAlphaLast);
   obj(image)->type = [type copy];
+  if ([type isEqualToString:@"public.png"] && obj(image)->bitmapInfo == (CGBitmapInfo)kCGImageAlphaLast)
+    obj(image)->file = [p retain];
   return image;
 }
 CGImageRef CGImageCreateWithPNGDataProvider(CGDataProviderRef p, const CGFloat *decode, bool interpolate,
@@ -385,6 +388,8 @@ static ApxCGDataProvider *make_provider(ApxCGImage *i) {
   int stride = cairo_image_surface_get_stride(s);
   NSMutableData *data = [NSMutableData dataWithLength:i->bytesPerRow * h];
   uint8_t *to = [data mutableBytes];
+  if (i->file && apx_png_straight(i->file->bytes, i->file->size, to, w, h))
+    return (ApxCGDataProvider *)CGDataProviderCreateWithCFData((CFDataRef)data);
   bool rgba = !(i->bitmapInfo & kCGBitmapByteOrder32Little),
        straight = (i->bitmapInfo & kCGBitmapAlphaInfoMask) == kCGImageAlphaLast;
   for (size_t y = 0; y < h; y++) {

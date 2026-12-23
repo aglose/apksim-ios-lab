@@ -113,8 +113,8 @@ def build_host():
     key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")))
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
-    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpcre2-16",
-                    "-lz", "-lm", "-ldl", "-lpthread"])
+    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
+                    "-lpcre2-16", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)
     if rc:

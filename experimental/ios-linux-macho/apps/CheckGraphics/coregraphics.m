@@ -284,6 +284,19 @@ static void images_in_cg(void) {
   NSData *copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(image)));
   CHECK(copy.length == 16 && !memcmp(copy.bytes, bytes, 16), "CGDataProviderCopyData", "%lu bytes",
         (unsigned long)copy.length);
+  // Two pixels of a palette, the first a fifth opaque: the bytes of a file are what is in it, not what a premultiplied
+  // image has left of that.
+  NSString *file = @"iVBORw0KGgoAAAANSUhEUgAAAAIAAAABAQMAAADO7O3JAAAABlBMVEXIZDIBAgPEsZ2+AAAAAnRSTlMy/7bhdsQA"
+                    "AAAKSURBVHicY3AAAABCAEEpN/TvAAAAAElFTkSuQmCC";
+  NSData *png = [[NSData alloc] initWithBase64EncodedString:file options:0];
+  CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)png);
+  CGImageRef clear = CGImageCreateWithPNGDataProvider(from, NULL, false, kCGRenderingIntentDefault);
+  copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(clear)));
+  CHECK(CGImageGetAlphaInfo(clear) == kCGImageAlphaLast && copy.length == 8 &&
+            !memcmp(copy.bytes, (uint8_t[]){200, 100, 50, 50, 1, 2, 3, 255}, 8),
+        "the bytes of a PNG", "%s", copy.description.UTF8String);
+  CGImageRelease(clear);
+  CGDataProviderRelease(from);
 
   // a snapshot does not change with the context
   CGImageRef shot = CGBitmapContextCreateImage(c);
