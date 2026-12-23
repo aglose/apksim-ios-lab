@@ -1,0 +1,98 @@
+#ifndef APX_CFSTRING_H
+#define APX_CFSTRING_H
+#include <CoreFoundation/CFArray.h>
+#include <CoreFoundation/CFBase.h>
+#include <CoreFoundation/CFData.h>
+#include <CoreFoundation/CFDictionary.h>
+typedef UInt32 CFStringEncoding;
+enum {
+  kCFStringEncodingMacRoman = 0,
+  kCFStringEncodingWindowsLatin1 = 0x0500,
+  kCFStringEncodingISOLatin1 = 0x0201,
+  kCFStringEncodingASCII = 0x0600,
+  kCFStringEncodingUnicode = 0x0100,
+  kCFStringEncodingUTF8 = 0x08000100,
+  kCFStringEncodingUTF16 = 0x0100,
+  kCFStringEncodingUTF16BE = 0x10000100,
+  kCFStringEncodingUTF16LE = 0x14000100,
+  kCFStringEncodingUTF32 = 0x0c000100,
+  kCFStringEncodingUTF32BE = 0x18000100,
+  kCFStringEncodingUTF32LE = 0x1c000100
+};
+#define kCFStringEncodingInvalidId (0xffffffffU)
+typedef CFOptionFlags CFStringCompareFlags;
+enum {
+  kCFCompareCaseInsensitive = 1,
+  kCFCompareBackwards = 4,
+  kCFCompareAnchored = 8,
+  kCFCompareNonliteral = 16,
+  kCFCompareLocalized = 32,
+  kCFCompareNumerically = 64,
+  kCFCompareDiacriticInsensitive = 128,
+  kCFCompareWidthInsensitive = 256,
+  kCFCompareForcedOrdering = 512
+};
+typedef enum : CFIndex {
+  kCFStringNormalizationFormD = 0,
+  kCFStringNormalizationFormKD,
+  kCFStringNormalizationFormC,
+  kCFStringNormalizationFormKC
+} CFStringNormalizationForm;
+CF_EXTERN_C_BEGIN
+#define CFSTR(cStr) ((CFStringRef)__builtin___CFStringMakeConstantString("" cStr ""))
+extern const CFStringRef kCFStringTransformToLatin, kCFStringTransformStripCombiningMarks,
+    kCFStringTransformStripDiacritics;
+CFTypeID CFStringGetTypeID(void);
+CFStringRef CFStringCreateWithCString(CFAllocatorRef alloc, const char *cStr, CFStringEncoding encoding);
+CFStringRef CFStringCreateWithBytes(CFAllocatorRef alloc, const UInt8 *bytes, CFIndex numBytes, CFStringEncoding encoding,
+                                    Boolean isExternalRepresentation);
+CFStringRef CFStringCreateWithCharacters(CFAllocatorRef alloc, const UniChar *chars, CFIndex numChars);
+CFStringRef CFStringCreateWithSubstring(CFAllocatorRef alloc, CFStringRef str, CFRange range);
+CFStringRef CFStringCreateCopy(CFAllocatorRef alloc, CFStringRef theString);
+CFStringRef CFStringCreateWithFormat(CFAllocatorRef alloc, CFDictionaryRef formatOptions, CFStringRef format, ...);
+CFStringRef CFStringCreateWithFormatAndArguments(CFAllocatorRef alloc, CFDictionaryRef formatOptions, CFStringRef format,
+                                                 va_list arguments);
+CFMutableStringRef CFStringCreateMutable(CFAllocatorRef alloc, CFIndex maxLength);
+CFMutableStringRef CFStringCreateMutableCopy(CFAllocatorRef alloc, CFIndex maxLength, CFStringRef theString);
+CFIndex CFStringGetLength(CFStringRef theString);
+UniChar CFStringGetCharacterAtIndex(CFStringRef theString, CFIndex idx);
+void CFStringGetCharacters(CFStringRef theString, CFRange range, UniChar *buffer);
+Boolean CFStringGetCString(CFStringRef theString, char *buffer, CFIndex bufferSize, CFStringEncoding encoding);
+const char *CFStringGetCStringPtr(CFStringRef theString, CFStringEncoding encoding);
+const UniChar *CFStringGetCharactersPtr(CFStringRef theString);
+CFIndex CFStringGetBytes(CFStringRef theString, CFRange range, CFStringEncoding encoding, UInt8 lossByte,
+                         Boolean isExternalRepresentation, UInt8 *buffer, CFIndex maxBufLen, CFIndex *usedBufLen);
+CFDataRef CFStringCreateExternalRepresentation(CFAllocatorRef alloc, CFStringRef theString, CFStringEncoding encoding,
+                                               UInt8 lossByte);
+CFStringRef CFStringCreateFromExternalRepresentation(CFAllocatorRef alloc, CFDataRef data, CFStringEncoding encoding);
+CFIndex CFStringGetMaximumSizeForEncoding(CFIndex length, CFStringEncoding encoding);
+SInt32 CFStringGetIntValue(CFStringRef str);
+double CFStringGetDoubleValue(CFStringRef str);
+CFComparisonResult CFStringCompare(CFStringRef theString1, CFStringRef theString2, CFStringCompareFlags compareOptions);
+CFRange CFStringFind(CFStringRef theString, CFStringRef stringToFind, CFStringCompareFlags compareOptions);
+Boolean CFStringHasPrefix(CFStringRef theString, CFStringRef prefix);
+Boolean CFStringHasSuffix(CFStringRef theString, CFStringRef suffix);
+CFRange CFStringGetRangeOfComposedCharactersAtIndex(CFStringRef theString, CFIndex theIndex);
+CFStringRef CFStringCreateByCombiningStrings(CFAllocatorRef alloc, CFArrayRef theArray, CFStringRef separatorString);
+CFArrayRef CFStringCreateArrayBySeparatingStrings(CFAllocatorRef alloc, CFStringRef theString, CFStringRef separatorString);
+void CFStringAppend(CFMutableStringRef theString, CFStringRef appendedString);
+void CFStringAppendCharacters(CFMutableStringRef theString, const UniChar *chars, CFIndex numChars);
+void CFStringAppendCString(CFMutableStringRef theString, const char *cStr, CFStringEncoding encoding);
+void CFStringAppendFormat(CFMutableStringRef theString, CFDictionaryRef formatOptions, CFStringRef format, ...);
+void CFStringInsert(CFMutableStringRef str, CFIndex idx, CFStringRef insertedStr);
+void CFStringDelete(CFMutableStringRef theString, CFRange range);
+void CFStringReplace(CFMutableStringRef theString, CFRange range, CFStringRef replacement);
+void CFStringReplaceAll(CFMutableStringRef theString, CFStringRef replacement);
+CFIndex CFStringFindAndReplace(CFMutableStringRef theString, CFStringRef stringToFind, CFStringRef replacementString,
+                               CFRange rangeToSearch, CFStringCompareFlags compareOptions);
+void CFStringTrimWhitespace(CFMutableStringRef theString);
+void CFStringLowercase(CFMutableStringRef theString, const void *locale);
+void CFStringUppercase(CFMutableStringRef theString, const void *locale);
+void CFStringNormalize(CFMutableStringRef theString, CFStringNormalizationForm theForm);
+Boolean CFStringTransform(CFMutableStringRef string, CFRange *range, CFStringRef transform, Boolean reverse);
+unsigned long CFStringConvertEncodingToNSStringEncoding(CFStringEncoding encoding);
+CFStringEncoding CFStringConvertNSStringEncodingToEncoding(unsigned long encoding);
+CFStringEncoding CFStringConvertIANACharSetNameToEncoding(CFStringRef theString);
+CFStringRef CFStringConvertEncodingToIANACharSetName(CFStringEncoding encoding);
+CF_EXTERN_C_END
+#endif

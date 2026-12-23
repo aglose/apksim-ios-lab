@@ -34,7 +34,7 @@ if SCRIPTS_DIR not in sys.path:
 
 # APKSIM_IOS_MOCK_NATIVE=1 answers as the native runners do: these verbs, which only this mock implements, are unknown.
 NATIVE_VERBS = os.environ.get("APKSIM_IOS_MOCK_NATIVE") == "1"
-MOCK_ONLY_VERBS = {"claim", "config", "activity", "events", "ui-tree", "ui", "mode", "fontscale", "clock", "a11y",
+MOCK_ONLY_VERBS = {"claim", "config", "events", "ui-tree", "ui", "mode", "fontscale", "clock", "a11y",
                    "autofill", "deps", "netprobe"}
 
 
@@ -1028,7 +1028,8 @@ class MockIosRunner:
                     f"locale={self.locale} fontScale={self.fontscale} orientation={self.orientation}"
                 )
             if verb == "activity":
-                return f"{self.bundle_id}.{self.screen}"
+                # The native runners name the top view controller's class.
+                return self.screen if NATIVE_VERBS else f"{self.bundle_id}.{self.screen}"
             if verb == "redraw":
                 self._bump_frame("redraw")
                 return "ok"

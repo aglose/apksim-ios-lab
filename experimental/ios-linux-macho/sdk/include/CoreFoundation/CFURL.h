@@ -1,0 +1,30 @@
+#ifndef APX_CFURL_H
+#define APX_CFURL_H
+#include <CoreFoundation/CFString.h>
+typedef const struct CF_BRIDGED_TYPE(NSURL) __CFURL *CFURLRef;
+typedef enum : CFIndex { kCFURLPOSIXPathStyle = 0, kCFURLHFSPathStyle, kCFURLWindowsPathStyle } CFURLPathStyle;
+CF_EXTERN_C_BEGIN
+CFTypeID CFURLGetTypeID(void);
+CFURLRef CFURLCreateWithString(CFAllocatorRef allocator, CFStringRef URLString, CFURLRef baseURL);
+CFURLRef CFURLCreateWithBytes(CFAllocatorRef allocator, const UInt8 *URLBytes, CFIndex length, CFStringEncoding encoding,
+                              CFURLRef baseURL);
+CFURLRef CFURLCreateWithFileSystemPath(CFAllocatorRef allocator, CFStringRef filePath, CFURLPathStyle pathStyle,
+                                       Boolean isDirectory);
+CFURLRef CFURLCreateFromFileSystemRepresentation(CFAllocatorRef allocator, const UInt8 *buffer, CFIndex bufLen,
+                                                 Boolean isDirectory);
+Boolean CFURLGetFileSystemRepresentation(CFURLRef url, Boolean resolveAgainstBase, UInt8 *buffer, CFIndex maxBufLen);
+CFURLRef CFURLCopyAbsoluteURL(CFURLRef relativeURL);
+CFStringRef CFURLGetString(CFURLRef anURL);
+CFStringRef CFURLCopyScheme(CFURLRef anURL);
+CFStringRef CFURLCopyHostName(CFURLRef anURL);
+CFStringRef CFURLCopyPath(CFURLRef anURL);
+CFStringRef CFURLCopyFileSystemPath(CFURLRef anURL, CFURLPathStyle pathStyle);
+CFStringRef CFURLCopyLastPathComponent(CFURLRef url);
+CFStringRef CFURLCopyPathExtension(CFURLRef url);
+CFURLRef CFURLCreateCopyAppendingPathComponent(CFAllocatorRef allocator, CFURLRef url, CFStringRef pathComponent,
+                                               Boolean isDirectory);
+CFStringRef CFURLCreateStringByAddingPercentEscapes(CFAllocatorRef allocator, CFStringRef originalString,
+                                                    CFStringRef charactersToLeaveUnescaped,
+                                                    CFStringRef legalURLCharactersToBeEscaped, CFStringEncoding encoding);
+CF_EXTERN_C_END
+#endif

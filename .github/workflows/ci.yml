@@ -191,6 +191,10 @@ jobs:
         uses: ./.github/actions/linux-build
         with:
           test-app: 'false'
+      - name: Packages of the iOS checks (GNUstep, zlib, Pillow)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gobjc libgnustep-base-dev libblocksruntime-dev zlib1g-dev python3-pil
       - name: Quick checks
         run: python3 scripts/run-quick-checks.py -j 4
 
