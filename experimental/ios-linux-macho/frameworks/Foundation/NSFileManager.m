@@ -107,8 +107,7 @@ static NSDate *date_of(struct timespec t) {
   NSDate *date = [attrs objectForKey:NSFileModificationDate];
   if (date) {
     extern int apx_set_mtime(const char *path, double seconds);  // runtime/foundation.c
-    int err = apx_set_mtime(FS(path), [date timeIntervalSince1970]);
-    if (err) return fail(err, path, YES, error);
+    if (apx_set_mtime(FS(path), [date timeIntervalSince1970])) return fail(errno, path, YES, error);
   }
   return YES;  // protection classes and dates of creation do not exist here
 }
@@ -116,8 +115,7 @@ static NSDate *date_of(struct timespec t) {
   CHECK_PATH(path);
   extern int apx_disk_space(const char *path, uint64_t out[4]);
   uint64_t n[4];  // bytes, free bytes, nodes, free nodes
-  int err = apx_disk_space(FS(path), n);
-  if (err) { fail(err, path, NO, error); return nil; }
+  if (apx_disk_space(FS(path), n)) { fail(errno, path, NO, error); return nil; }
   return @{NSFileSystemSize : @(n[0]), NSFileSystemFreeSize : @(n[1]), NSFileSystemNodes : @(n[2]), NSFileSystemFreeNodes : @(n[3]),
            NSFileSystemNumber : @1};
 }

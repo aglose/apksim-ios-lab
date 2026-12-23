@@ -8,15 +8,18 @@
 #include <sys/statvfs.h>
 #include "host.h"
 
-int apx_darwin_errno(int err);
-// Both return 0 or an errno, in Darwin's numbers.
+// Resolved by name, as all apx_ functions are; build.py reads them here.
+// SYMBOLS-BEGIN X(apx_set_mtime) X(apx_disk_space) X(apx_loop_observe)
+// SYMBOLS-END
+
+// Both return 0, or -1 with errno set.
 int apx_set_mtime(const char *path, double seconds) {
   struct timespec t[2] = {{0, UTIME_OMIT}, {(time_t)floor(seconds), (long)((seconds - floor(seconds)) * 1e9)}};
-  return utimensat(AT_FDCWD, path, t, 0) ? errno : 0;
+  return utimensat(AT_FDCWD, path, t, 0);
 }
 int apx_disk_space(const char *path, uint64_t out[4]) {
   struct statvfs s;
-  if (statvfs(path, &s)) return errno;
+  if (statvfs(path, &s)) return -1;
   out[0] = (uint64_t)s.f_blocks * s.f_frsize;
   out[1] = (uint64_t)s.f_bavail * s.f_frsize;
   out[2] = s.f_files;
