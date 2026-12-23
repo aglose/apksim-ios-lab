@@ -115,7 +115,7 @@ static void objects(void) {
   CHECK(a && c && !strcmp(sel_getName(method_getName(a)), "more"));
   unsigned n = 0;
   objc_property_t *props = class_copyPropertyList([Base class], &n);
-  CHECK(n == 4 && !strcmp(property_getName(props[0]), "count"));
+  CHECK(n == 8 && !strcmp(property_getName(props[0]), "count") && !strcmp(property_getName(props[4]), "hash"));  // Shape is an NSObject
   free(props);
   static char key;
   objc_setAssociatedObject(d, &key, m, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
