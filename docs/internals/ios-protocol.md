@@ -59,6 +59,8 @@ Remove `<STATE>/tmp/<PID>/` on clean exit.
   - Commands are whitespace-delimited tokens (except payload commands like `type TEXT`, `tap-text TEXT`, `clipboard set TEXT`, `quit WHY...` which take the remainder of the line).
   - **Every command produces exactly one `\n`-terminated reply line**, in strict FIFO order on pipelined connections. Any internal `\r`/`\n` in a reply MUST be collapsed to `; ` (`Control.oneLine`).
   - Errors reply `error: <reason>` and keep the connection open.
+  - A command line holds at most 256 KB (`APKSIM_MAX_LINE_LEN`). A longer one is dropped up to its newline and answered
+    `error: command line longer than 262144 bytes`; as a connection's first line it closes the connection without a reply.
   - Unknown commands reply `unknown command: <verb>`.
 
 ---
@@ -174,7 +176,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `shot [--display] FILE.png` | `ok` | Captures current screen as PNG to `FILE.png` (never exposed to browser tabs) |
 | `viewtree [FILE]` | `<tree>` or `ok, N lines in <PATH>` | Indented `UIWindow`/`UIView` or accessibility dump (`; `-joined inline; lines in `FILE`) |
 | `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `id="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
-| `activity` | `<CLASS>` or `none` | `uikitmac` only: class of the view controller on top (presented, navigation top, selected tab); `none` without a window. `crawl.py` makes its screen ids from it |
+| `activity` | `<CLASS>` or `none` | Class of the view controller on top (presented, navigation top, selected tab); `none` without a window. `crawl.py` makes its screen ids from it. `coresim` asks its injected shim: `none` once the app has ended, `unknown command: activity` when the app runs and the shim does not answer |
 | `tap-text TEXT` | `tapped X,Y` or `not found: TEXT` | Finds first matching node and taps its center |
 
 ### Device, simulator & network controls
@@ -189,14 +191,14 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
-| `device NAME\|WxH[@SCALE]` | `ok` | Device size/profile |
-| `size WxH` | `ok` | Display size in points |
+| `device NAME\|WxH[@SCALE]` | `ok` | Device size/profile. `coresim`: `ok` for the name it already has, else `error: this simulator is an NAME: relaunch with --ios-device to use another` |
+| `size WxH` | `ok` | Display size in points. `coresim`: `error: a simulator's size is fixed: relaunch with --ios-device` |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
 | `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
 | `animscale N` | `ok` | Animation speed scale |
 | `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
-| `network [online\|offline\|3g\|lossy\|latency MS\|bandwidth KBPS\|failures\|status\|...]` | `ok` or status | Managed by `StandaloneProxy` when configured, else runner-local |
+| `network [online\|offline\|3g\|lossy\|latency MS\|bandwidth KBPS\|failures\|status\|...]` | `ok` or status | Managed by `StandaloneProxy` when configured, else runner-local. `coresim` itself has only `status`, `proxy`, `ca`, `online` and `offline`; a condition is `error: network X needs apksim's proxy: ...`. `offline` and `proxy` need the hooks an app gets at launch with a network option, else `error: the running app has no network hooks: ...` until `restart` |
 
 ### Container data handoff (server / beam / CLI only — never allowed from browser tabs)
 | Command | Reply | Notes |

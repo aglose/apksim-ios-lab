@@ -37,6 +37,11 @@ Compiled with `-fobjc-arc` and Mac Catalyst compatibility (`-target arm64-apple-
 - `ios_encoder.h` / `ios_encoder.m`: VideoToolbox H.264 encoder (adapting `native/h264enc.m` patterns with
   dynamic bitrate updates and forced keyframes), CoreGraphics/ImageIO JPEG and opaque RGB PNG encoders, and
   whole-factor BGRA downscaling (`apksim_scale_bgra`).
+- `ios_encoder_linux.c` (C, libc + libm + zlib): the same header without Apple's frameworks, for a runner built on
+  Linux: baseline JPEG, PNG and the downscale. It has no H.264, so `ios_protocol.c` answers every codec list with
+  `jpeg`. `build-native.sh` does not build it and `ios-native-syntax-check.py` leaves `*_linux.c` out.
+- `ios_protocol_test.c`, `ios_encoder_linux_test.c`: the C tests of the two, run by `run-quick-checks.py` and
+  `scripts/ios-encoder-linux-check.py`.
 - `ios_archive.h` / `ios_archive.m`: shell-free `posix_spawn` helper (`apksim_spawn_exec`), Mach-O inspector,
   `Info.plist` reader, zip-slip/symlink-safe extractor, and atomic container ZIP packer/unpacker for
   `export-data` / `import-data`.
@@ -49,7 +54,8 @@ SDK headers. All subprocess invocations (`xcrun simctl`) use explicit `posix_spa
 interpolation).
 
 - **Warm pool (`sim_pool.h/.m`):** Reuses a headless simulator under `<STATE>/ios/pool` without launching
-  `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`.
+  `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`. A run holds a `flock` on
+  `run-<udid>.lock` there for as long as it uses the simulator, so two runs never share one.
 - **Diet profile (`sim_diet.h/.m`, `--ios-profile diet` default):** Enumerates currently loaded `launchd_sim`
   jobs once via `simctl spawn <udid> launchctl list` and boots out matching non-essential daemons in parallel
   (non-fatal per daemon, version-tolerant):
@@ -82,18 +88,21 @@ interpolation).
     (target `0x32`) on Xcode 26 with a fallback to the 24-byte `mach_msg_header_t` + `0xa0`-byte
     `ApksimIndigoPayload` + 2-payload parent/child `ApksimIndigoTouchMessage` layout (guarded by
     `_Static_assert`).
-  - `nodes`, `viewtree`, and `tap-text` use the lightweight injected simulator helper dylib
+  - `nodes`, `viewtree`, `activity`, and `tap-text` use the lightweight injected simulator helper dylib
     (`work/runtime/libapksim_ios_sim_shim.dylib`, built from `sim_shim.m` + `shim_tree.m` + `shim_net.m` for
     `arm64-apple-ios15.0-simulator` and loaded via `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`) for full live UIKit,
     SwiftUI (`accessibilityElements` + `accessibilityActivate`), and Compose accessibility trees plus 100%
     `--ios-net-proxy` interception (including `127.0.0.1` loopback URLs), falling back automatically to
-    `AXPTranslator` (`dlopen`) when injection is unavailable.
+    `AXPTranslator` (`dlopen`) when injection is unavailable (`activity` has no such fallback).
   - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
     `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for
     `--ios-ca-cert`, `get_app_container` for `export-data`/`import-data`, `spawn log stream` for `logcat`).
     `sim_controls_apply_initial()` runs after `sim_pool_install_app()` and **before** `sim_pool_launch_app()`
     so initial permissions, GPS location, biometrics enrollment, appearance, locale, and timezone are active
     before the app's first frame.
+  - At exit `apksim_server_destroy()` waits 4 s for commands that are still running. When it returns false one still
+    uses the controls, the capture and the pool: `main.m` stops `logcat` and the app and calls `_exit()` with the run's
+    status instead of freeing them.
 
 ## Single-process UIKitForMac (`native/ios/uikitmac/`)
 Builds `work/runtime/apksim-ios-uikitmac` (macOS arm64 launcher) and `work/runtime/libapksim_ios_shim.dylib`
@@ -199,7 +208,8 @@ routes `network ...` commands to it.
   optional synthetic Annex B H.264 + flag-2 PNG still mode via `APKSIM_IOS_MOCK_CODEC=h264`, HTTP/CSRF guard,
   `--control-token-file` auth, `netprobe` proxy verification, container `export-data`/`import-data` with
   zip-slip validation). `APKSIM_IOS_MOCK_NATIVE=1` makes it answer as the native runners do: `unknown command: X` for
-  the Android-only verbs they lack (`config`, `activity`, `clock`, `a11y`, `rec` and others), and `resId=` in `nodes`.
+  the Android-only verbs they lack (`config`, `clock`, `a11y`, `rec` and others), and `resId=` in `nodes`. It does so
+  for `activity` too, which both runners have by now.
 - `scripts/ios_archive.py`: the launcher's and `apksim compat`'s parser. A password, an unknown ZIP version or method,
   a bad stream, or an entry over its limit (4 MiB for a plist, 4 KiB for a symlink, 1 GiB for the executable) is one
   line on standard error and exit 2.
@@ -250,6 +260,11 @@ routes `network ...` commands to it.
     prototype & framework audit, a list of functions a target calls and does not define, and a comparison of the sources
     that `ios-macos-e2e-check.py` compiles with those of `build-native.sh`.
   - `native/ios/common/ios_protocol_test.c`: 8/8 pass under `clang -O2 -Werror` and `gcc -fsanitize=address,undefined`.
+  - `scripts/ios-encoder-linux-check.py`: decodes what `ios_encoder_linux.c` encodes and runs `ios_protocol.c` over it,
+    under the address and undefined sanitizers.
+  - `scripts/ios-shim-logic-check.py`: `shim_input.m` and `shim_tree.m` run against `scripts/ios-shim-logic/` (the UIKit
+    they use, small, on GNUstep Base), their replies read with `crawl.py`'s and `mcp.py`'s parsers; from
+    `shim_capture.m` the frame hash and the wide pixel formats. Capture and the private touch SPI need a Mac.
   - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
     `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
     MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).
