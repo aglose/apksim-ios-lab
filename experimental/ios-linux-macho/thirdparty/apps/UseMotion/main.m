@@ -86,6 +86,7 @@
 @end
 @implementation PopScreen {
   UIView *_box;
+  CGPoint _held;  // where the box was when the finger took it
   UILabel *_count;
   CGFloat _highest;
   NSMutableArray *_events;
@@ -182,10 +183,12 @@
   self.state.text = @"home";
 }
 - (void)drag:(UIPanGestureRecognizer *)g {
-  if (g.state == UIGestureRecognizerStateBegan) [_box.layer pop_removeAllAnimations];
+  if (g.state == UIGestureRecognizerStateBegan) {
+    [_box.layer pop_removeAllAnimations];
+    _held = _box.center;
+  }
   CGPoint by = [g translationInView:self.view];
-  _box.center = CGPointMake(_box.center.x + by.x, _box.center.y + by.y);
-  [g setTranslation:CGPointZero inView:self.view];
+  _box.center = CGPointMake(_held.x + by.x, _held.y + by.y);
   if (g.state != UIGestureRecognizerStateEnded) return;
   CGFloat from = _box.center.x;
   POPDecayAnimation *a = [POPDecayAnimation animationWithPropertyNamed:kPOPLayerPositionX];

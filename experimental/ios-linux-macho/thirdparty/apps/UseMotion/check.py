@@ -1,4 +1,5 @@
-"""Lottie: frames as the JSON describes them, a value callback, playing, its example's screens; pop: springs, decays, own properties."""
+"""Lottie: frames as the JSON describes them, a value callback, playing, its example's screens; pop: springs, decays, its
+own properties."""
 import json
 import math
 import re
@@ -6,7 +7,7 @@ import zipfile
 
 
 def eased(keys, frame):
-    """The value of an After Effects property at a frame: between two keys, its cubic Bezier curve of time and progress."""
+    """The value of a property at a frame: between two keys, its cubic Bezier curve of time and progress."""
     for a, b in zip(keys, keys[1:]):
         if frame <= b["t"]:
             one = lambda v: v[0] if isinstance(v, list) else v
@@ -42,7 +43,8 @@ def check(app):
                 px = round(left + scale * (x + dx * math.cos(turn) - dy * math.sin(turn)))
                 py = round(top + scale * (y + dx * math.sin(turn) + dy * math.cos(turn)))
                 got = tuple(rows[py][px * ch:px * ch + 3])
-                app.expect(all(abs(g - c) < 4 for g, c in zip(got, want)), f"frame {frame}, corner {sx} {sy}: {got}, not {want}")
+                app.expect(all(abs(g - c) < 4 for g, c in zip(got, want)),
+                           f"frame {frame}, corner {sx} {sy}: {got}, not {want}")
 
     square_at(0, (110, 0, 230))
     for frame in (12, 24, 36):
@@ -59,7 +61,8 @@ def check(app):
     app.wait_text("played 1, too short 0", 20)
     app.tap_text("Logo")
     app.settle()
-    app.expect(app.pixel(70 * scale, top + 370 * scale) == (0, 210, 193), "the logo's background is a solid layer")
+    # Its JSON fills the background with 0, 0.82, 0.76.
+    app.expect(app.pixel(70 * scale, top + 370 * scale) == (0, 209, 194), "the logo's background")
     colours = app.region(60 * scale, top + 420 * scale, 330 * scale, top + 580 * scale)
     app.expect(colours.get((255, 255, 255), 0) > 500 and colours.get((0, 122, 135), 0) > 500, "the letters of the logo")
     app.shot("logo")
@@ -76,7 +79,8 @@ def check(app):
     app.wait_text("500 points")
     app.settle()
     l, t, r, b = app.wait_text("box").rect
-    app.expect(app.pixel((l + r) / 2, (t + b) / 2) == (0, 0, 255) and app.pixel(l + 4, t + 4) == (255, 255, 255), "blue and round")
+    app.expect(app.pixel((l + r) / 2, (t + b) / 2) == (0, 0, 255) and app.pixel(l + 4, t + 4) == (255, 255, 255),
+               "blue and round")
     app.tap_text("Shrink")
     app.wait_text("shrunk to 0.50", 20)
     small = app.wait_text("box").rect

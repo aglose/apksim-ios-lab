@@ -1,4 +1,5 @@
-"""YYKit: its parts without a screen, labels that Core Text lays out, its text view, and its demo's feeds; TTTAttributedLabel."""
+"""YYKit: its parts without a screen, labels that Core Text lays out, its text view, and its demo's feeds;
+TTTAttributedLabel."""
 import re
 import time
 
@@ -25,7 +26,7 @@ def labels(app, scale):
     app.tap(left + 82 * scale, top + 14 * scale)
     app.wait_text("tapped HERE")
 
-    # Columns from the right: the text is in the middle, and the first column is five characters high, not as long as a line.
+    # Columns from the right: the text is in the middle, and the first column is five characters high.
     l, t, r, b = node(app, "columns").rect
     ink = [app.region(l + (r - l) * i // 10, t, l + (r - l) * (i + 1) // 10, b).get((0, 0, 0), 0) for i in range(10)]
     app.expect(not any(ink[:2] + ink[8:]) and all(ink[3:7]), f"six columns: {ink}")
@@ -55,23 +56,25 @@ def editing(app):
     app.wait_text(re.compile("Hi"))
     for _ in range(2):
         app.cmd("tap 60 262")
+    app.tap_text("Select All")
     app.wait_text("Cut")
     app.shot("editing")
     app.cmd("tap-text Cut")
+    app.no_text(re.compile("Hi"))
     app.cmd("back")
     app.wait_text("Text Attributes 1")
     time.sleep(1)
     back(app)
 
 
-def feeds(app):
+def feeds(app, scale):
     app.tap_text("Feeds")
     app.wait_text("Weibo")
     app.cmd("tap-text Weibo")
     app.wait_text(re.compile(r"loaded:\d\d"), 30)
     app.settle()
     app.shot("weibo")
-    rows = [n.rect for n in app.nodes() if n.text and len(n.text) > 60]
+    rows = [n.rect for n in app.nodes() if n.role == "YYLabel" and len(n.desc) > 40 and n.rect[0] == round(12 * scale)]
     app.expect(rows and all(a[3] <= b[1] for a, b in zip(rows, rows[1:])), f"texts below each other: {rows}")
     for _ in range(3):
         app.cmd("swipe 393 1300 393 400 200")
@@ -103,4 +106,4 @@ def check(app):
     back(app)
     labels(app, scale)
     editing(app)
-    feeds(app)
+    feeds(app, scale)
