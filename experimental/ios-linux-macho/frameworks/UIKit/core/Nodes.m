@@ -100,11 +100,11 @@ static NSString *traitRole(UIAccessibilityTraits t) {
   return nil;
 }
 static NSString *roleOf(UIView *v) {
+  if ([v isKindOfClass:[UISwitch class]]) return @"Switch";  // it has the button trait
   NSString *r = traitRole(v.accessibilityTraits);
   if (r) return r;
   if ([v isKindOfClass:[UIButton class]]) return @"Button";
   if ([v isKindOfClass:[UITextField class]] || [v isKindOfClass:[UITextView class]]) return @"EditText";
-  if ([v isKindOfClass:[UISwitch class]]) return @"Switch";
   if ([v isKindOfClass:[UISlider class]]) return @"Slider";
   if ([v isKindOfClass:[UILabel class]]) return @"TextView";
   if ([v isKindOfClass:[UIImageView class]]) return @"ImageView";
