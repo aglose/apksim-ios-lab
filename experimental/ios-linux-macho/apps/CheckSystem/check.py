@@ -212,7 +212,16 @@ def pages(app):
 def atlas(app):
     app.tap_text("Map")
     app.settle()
+    app.tap(196, 399)  # the pin
+    app.wait_text("France")
     app.shot("9-map")
+    at = len(app.log)
+    app.tap_text("More Info")
+    app.wait_for("the accessory", lambda: any("accessory Paris" in s for s in app.log[at:]))
+    app.cmd("swipe 200 600 200 400 300")
+    app.settle()
+    app.tap(196, 199)
+    app.wait_text("France")
 
 
 def check(app):
