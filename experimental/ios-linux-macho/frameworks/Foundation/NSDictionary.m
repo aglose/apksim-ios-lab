@@ -51,12 +51,15 @@ static void clear(APXTable *t) {
   APX_EACH(&old, e) { [e->key release]; [e->value release]; }
   APXTableFree(&old);
 }
-static void fill(id self, APXTable *t, const id __unsafe_unretained *objects, const id __unsafe_unretained *keys, NSUInteger n) {
+static void fill(id self, APXTable *t, const id __unsafe_unretained *objects, const id __unsafe_unretained *keys,
+                 NSUInteger n) {
   APXTableReserve(t, n);
   for (NSUInteger i = 0; i < n; i++) {
     if (!keys[i] || !objects[i])
-      APXRaise(NSInvalidArgumentException, @"*** -[%s initWithObjects:forKeys:count:]: attempt to insert nil object from %s[%lu]",
-               self ? object_getClassName(self) : "__NSPlaceholderDictionary", keys[i] ? "objects" : "keys", (unsigned long)i);
+      APXRaise(NSInvalidArgumentException,
+               @"*** -[%s initWithObjects:forKeys:count:]: attempt to insert nil object from %s[%lu]",
+               self ? object_getClassName(self) : "__NSPlaceholderDictionary", keys[i] ? "objects" : "keys",
+               (unsigned long)i);
     set(t, keys[i], objects[i]);
   }
 }
@@ -96,7 +99,9 @@ NSEnumerator *APXTableEnumerator(id owner, APXTable *t, BOOL values) {
 @implementation __NSPlaceholderDictionary
 + (void)load { apx_class_set_immortal(self); }
 - (id)init { return (id)&empty; }
-- (id)initWithObjects:(const id __unsafe_unretained[])objects forKeys:(const id<NSCopying> __unsafe_unretained[])keys count:(NSUInteger)n {
+- (id)initWithObjects:(const id __unsafe_unretained[])objects
+              forKeys:(const id<NSCopying> __unsafe_unretained[])keys
+                count:(NSUInteger)n {
   return make(objects, keys, n);
 }
 - (NSUInteger)count { return 0; }
@@ -107,7 +112,9 @@ NSEnumerator *APXTableEnumerator(id owner, APXTable *t, BOOL values) {
 - (id)objectForKey:(id)key { return nil; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (NSEnumerator *)keyEnumerator { return [[NSArray array] objectEnumerator]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return 0;
 }
 @end
@@ -136,13 +143,16 @@ STORED
 STORED
 - (id)init { return self; }
 - (id)initWithCapacity:(NSUInteger)n { return self; }
-- (id)initWithObjects:(const id __unsafe_unretained[])objects forKeys:(const id<NSCopying> __unsafe_unretained[])keys count:(NSUInteger)n {
+- (id)initWithObjects:(const id __unsafe_unretained[])objects
+              forKeys:(const id<NSCopying> __unsafe_unretained[])keys
+                count:(NSUInteger)n {
   fill(self, &_t, objects, keys, n);
   return self;
 }
 - (void)setObject:(id)o forKey:(id)key {
   if (!key) APXRaise(NSInvalidArgumentException, @"*** %@: key cannot be nil", APXMethodName(self, _cmd));
-  if (!o) APXRaise(NSInvalidArgumentException, @"*** %@: object cannot be nil (key: %@)", APXMethodName(self, _cmd), key);
+  if (!o)
+    APXRaise(NSInvalidArgumentException, @"*** %@: object cannot be nil (key: %@)", APXMethodName(self, _cmd), key);
   set(&_t, key, o);
 }
 - (void)removeObjectForKey:(id)key {
@@ -157,7 +167,8 @@ STORED
 - (void)removeAllObjects { clear(&_t); }
 @end
 void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
-  APXTable *t = *(const void **)d == dict_m && ![key isKindOfClass:[NSString class]] ? &((__NSDictionaryM *)d)->_t : NULL;
+  APXTable *t =
+      *(const void **)d == dict_m && ![key isKindOfClass:[NSString class]] ? &((__NSDictionaryM *)d)->_t : NULL;
   if (!t || !key || !value) { [d setObject:value forKey:key]; return; }
   APXEntry *e = APXTableFind(t, key, [key hash]);
   if (e) { id old = e->value; e->value = [value retain]; [old release]; }
@@ -188,7 +199,9 @@ void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
 }
 - (NSEnumerator *)keyEnumerator { return [[NSArray arrayWithObjects:_keys count:_count] objectEnumerator]; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   static unsigned long never;
   if (s->state) return 0;
   s->state = 1;
@@ -198,13 +211,16 @@ void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
 }
 @end
 
-#define ABSTRACT { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+#define ABSTRACT \
+  { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
 @implementation NSDictionary
 + (id)allocWithZone:(NSZone *)zone {
   return self == [NSDictionary class] ? (id)&placeholder : class_createInstance(self, 0);
 }
 - (id)init { return [super init]; }
-- (id)initWithObjects:(const id __unsafe_unretained[])objects forKeys:(const id<NSCopying> __unsafe_unretained[])keys count:(NSUInteger)n {
+- (id)initWithObjects:(const id __unsafe_unretained[])objects
+              forKeys:(const id<NSCopying> __unsafe_unretained[])keys
+                count:(NSUInteger)n {
   return [super init];
 }
 - (NSUInteger)count ABSTRACT
@@ -219,7 +235,9 @@ void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
   return d;
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableDictionary alloc] initWithDictionary:self]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   if (!s->state) s->extra[0] = (unsigned long)[self keyEnumerator];
   NSUInteger got = [(NSEnumerator *)s->extra[0] countByEnumeratingWithState:s objects:b count:n];
   return got;
@@ -243,24 +261,27 @@ void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
 + (id)dictionaryWithObject:(id)o forKey:(id)key {
   return [[[self alloc] initWithObjects:&o forKeys:&key count:1] autorelease];
 }
-+ (id)dictionaryWithObjects:(const id __unsafe_unretained[])o forKeys:(const id<NSCopying> __unsafe_unretained[])k count:(NSUInteger)n {
++ (id)dictionaryWithObjects:(const id __unsafe_unretained[])o
+                    forKeys:(const id<NSCopying> __unsafe_unretained[])k
+                      count:(NSUInteger)n {
   return [[[self alloc] initWithObjects:o forKeys:k count:n] autorelease];
 }
 // "value, key, value, key, nil" into two halves of one array
-#define PAIRS(first, list, count, body) \
-  NSUInteger count = 0; \
-  va_list args; \
-  va_start(args, first); \
-  for (id o = first; o; o = va_arg(args, id)) count++; \
-  va_end(args); \
-  if (count % 2) APXRaise(NSInvalidArgumentException, @"*** %@: missing key for the last value", APXMethodName(self, _cmd)); \
-  count /= 2; \
-  id __unsafe_unretained *list = malloc((count * 2 + 1) * sizeof(id)); \
-  NSUInteger at = 0; \
-  va_start(args, first); \
-  for (id o = first; o; o = va_arg(args, id), at++) list[at / 2 + (at % 2) * count] = o; \
-  va_end(args); \
-  body; \
+#define PAIRS(first, list, count, body)                                                                         \
+  NSUInteger count = 0;                                                                                         \
+  va_list args;                                                                                                 \
+  va_start(args, first);                                                                                        \
+  for (id o = first; o; o = va_arg(args, id)) count++;                                                          \
+  va_end(args);                                                                                                 \
+  if (count % 2)                                                                                                \
+    APXRaise(NSInvalidArgumentException, @"*** %@: missing key for the last value", APXMethodName(self, _cmd)); \
+  count /= 2;                                                                                                   \
+  id __unsafe_unretained *list = malloc((count * 2 + 1) * sizeof(id));                                          \
+  NSUInteger at = 0;                                                                                            \
+  va_start(args, first);                                                                                        \
+  for (id o = first; o; o = va_arg(args, id), at++) list[at / 2 + (at % 2) * count] = o;                        \
+  va_end(args);                                                                                                 \
+  body;                                                                                                         \
   free(list)
 + (id)dictionaryWithObjectsAndKeys:(id)first, ... {
   id d;
@@ -272,7 +293,9 @@ void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
   return self;
 }
 + (id)dictionaryWithDictionary:(NSDictionary *)d { return [[[self alloc] initWithDictionary:d] autorelease]; }
-+ (id)dictionaryWithObjects:(NSArray *)o forKeys:(NSArray *)k { return [[[self alloc] initWithObjects:o forKeys:k] autorelease]; }
++ (id)dictionaryWithObjects:(NSArray *)o forKeys:(NSArray *)k {
+  return [[[self alloc] initWithObjects:o forKeys:k] autorelease];
+}
 - (id)initWithDictionary:(NSDictionary *)d { return [self initWithDictionary:d copyItems:NO]; }
 - (id)initWithDictionary:(NSDictionary *)d copyItems:(BOOL)copy {
   NSUInteger n = [d count];
@@ -299,8 +322,11 @@ void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
   return self;
 }
 static NSDictionary *plist_file(NSData *data, BOOL mutable, NSError **error) {
-  id p = data ? [NSPropertyListSerialization propertyListWithData:data options:mutable ? NSPropertyListMutableContainers : 0
-                                                           format:NULL error:error] : nil;
+  id p = data ? [NSPropertyListSerialization propertyListWithData:data
+                                                          options:mutable ? NSPropertyListMutableContainers : 0
+                                                           format:NULL
+                                                            error:error]
+              : nil;
   return [p isKindOfClass:[NSDictionary class]] ? p : nil;
 }
 - (id)initWithContentsOfURL:(NSURL *)url error:(NSError **)error {
@@ -320,16 +346,20 @@ static NSDictionary *plist_file(NSData *data, BOOL mutable, NSError **error) {
 + (id)dictionaryWithContentsOfFile:(NSString *)path { return [[[self alloc] initWithContentsOfFile:path] autorelease]; }
 + (id)dictionaryWithContentsOfURL:(NSURL *)url { return [[[self alloc] initWithContentsOfURL:url] autorelease]; }
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)atomically {
-  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL];
+  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0
+                                                          error:NULL];
   return d && [d writeToFile:path atomically:atomically];
 }
-- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)atomically { return [self writeToFile:[url path] atomically:atomically]; }
+- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)atomically {
+  return [self writeToFile:[url path] atomically:atomically];
+}
 + (id)sharedKeySetForKeys:(NSArray *)keys { return keys; }
 @end
 
 @implementation NSDictionary (NSExtendedDictionary)
 - (BOOL)writeToURL:(NSURL *)url error:(NSError **)error {
-  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0 error:error];
+  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0
+                                                          error:error];
   return d && [d writeToURL:url options:NSDataWritingAtomic error:error];
 }
 - (id)objectForKeyedSubscript:(id)key { return [self objectForKey:key]; }
@@ -422,12 +452,14 @@ static NSArray *half(NSDictionary *d, BOOL values) {
   BOOL stop = NO;
   for (id k in self) { block(k, [self objectForKey:k], &stop); if (stop) break; }
 }
-- (void)enumerateKeysAndObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void(NS_NOESCAPE ^)(id, id, BOOL *))block {
+- (void)enumerateKeysAndObjectsWithOptions:(NSEnumerationOptions)opts
+                                usingBlock:(void(NS_NOESCAPE ^)(id, id, BOOL *))block {
   [self enumerateKeysAndObjectsUsingBlock:block];
 }
 - (NSArray *)keysSortedByValueUsingSelector:(SEL)sel {
   return [[self allKeys] sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
-    return (NSComparisonResult)((NSInteger(*)(id, SEL, id))objc_msgSend)([self objectForKey:a], sel, [self objectForKey:b]);
+    return (NSComparisonResult)((NSInteger(*)(id, SEL, id))objc_msgSend)([self objectForKey:a], sel,
+                                                                         [self objectForKey:b]);
   }];
 }
 - (NSArray *)keysSortedByValueUsingComparator:(NSComparator NS_NOESCAPE)c {
@@ -456,7 +488,9 @@ static NSArray *half(NSDictionary *d, BOOL values) {
 - (id)init { return [super init]; }
 - (id)initWithCapacity:(NSUInteger)n { return [self init]; }
 - (id)initWithCoder:(NSCoder *)c { return [super initWithCoder:c]; }
-- (id)initWithObjects:(const id __unsafe_unretained[])objects forKeys:(const id<NSCopying> __unsafe_unretained[])keys count:(NSUInteger)n {
+- (id)initWithObjects:(const id __unsafe_unretained[])objects
+              forKeys:(const id<NSCopying> __unsafe_unretained[])keys
+                count:(NSUInteger)n {
   if ((self = [self init])) for (NSUInteger i = 0; i < n; i++) [self setObject:objects[i] forKey:keys[i]];
   return self;
 }
@@ -466,7 +500,8 @@ static NSArray *half(NSDictionary *d, BOOL values) {
 @implementation NSMutableDictionary (NSExtendedMutableDictionary)
 - (void)addEntriesFromDictionary:(NSDictionary *)other {
   if (other && ![other isKindOfClass:[NSDictionary class]])
-    APXRaise(NSInvalidArgumentException, @"*** %@: dictionary argument is not an NSDictionary", APXMethodName(self, _cmd));
+    APXRaise(NSInvalidArgumentException, @"*** %@: dictionary argument is not an NSDictionary",
+             APXMethodName(self, _cmd));
   if (other != self) for (id k in other) [self setObject:[other objectForKey:k] forKey:k];
 }
 - (void)removeAllObjects { for (id k in [self allKeys]) [self removeObjectForKey:k]; }
@@ -502,7 +537,8 @@ static BOOL plain(const APXStr *s) {
 }
 NSString *APXNestedDescription(id o, id locale, NSUInteger level) {
   // With its own indentation, though it follows something on the line: "key =     {", as on iOS.
-  if ([o isKindOfClass:[NSArray class]] || [o isKindOfClass:[NSDictionary class]]) return [o descriptionWithLocale:locale indent:level];
+  if ([o isKindOfClass:[NSArray class]] || [o isKindOfClass:[NSDictionary class]])
+    return [o descriptionWithLocale:locale indent:level];
   NSString *text = [o respondsToSelector:@selector(descriptionWithLocale:)] && locale ? [o descriptionWithLocale:locale]
                                                                                      : [o description];
   APXStr s = APXStrOpen(text);

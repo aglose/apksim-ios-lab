@@ -42,7 +42,8 @@ static id about_to_throw(id thrown) {
   return thrown;
 }
 static void mutated(id collection) {
-  APXRaise(NSGenericException, @"*** Collection <%s: %p> was mutated while being enumerated.", object_getClassName(collection), collection);
+  APXRaise(NSGenericException, @"*** Collection <%s: %p> was mutated while being enumerated.",
+           object_getClassName(collection), collection);
 }
 + (void)load {
   objc_setUncaughtExceptionHandler(uncaught);
@@ -177,26 +178,32 @@ static NSString *cocoa_description(NSInteger code, NSDictionary *info) {
                                                 "view it.", name]
                   : @"The file couldn’t be opened because you don’t have permission to view it.";
     case NSFileReadCorruptFileError: case NSPropertyListReadCorruptError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened because it isn’t in the correct format.",
-                                               name]
+      return name ? [NSString
+                        stringWithFormat:@"The file “%@” couldn’t be opened because it isn’t in the correct format.",
+                                         name]
                   : @"The data couldn’t be read because it isn’t in the correct format.";
     case NSFileReadUnknownError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened.", name] : @"The file couldn’t be opened.";
+      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened.", name]
+                  : @"The file couldn’t be opened.";
     case NSFileReadInapplicableStringEncodingError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened using the specified text encoding.", name]
+      return name ? [NSString
+                        stringWithFormat:@"The file “%@” couldn’t be opened using the specified text encoding.", name]
                   : @"The file couldn’t be opened using the specified text encoding.";
     case NSFileWriteNoPermissionError:
-      return name ? [NSString stringWithFormat:@"You don’t have permission to save the file “%@” in the folder “%@”.", name,
-                                               folder]
+      return name ? [NSString stringWithFormat:@"You don’t have permission to save the file “%@” in the folder “%@”.",
+                                               name, folder]
                   : @"You don’t have permission to save the file.";
     case NSFileWriteFileExistsError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be saved in the folder “%@” because a file with the "
-                                                "same name already exists.", name, folder]
+      return name ? [NSString
+                        stringWithFormat:@"The file “%@” couldn’t be saved in the folder “%@” because a file with the "
+                                          "same name already exists.",
+                                         name, folder]
                   : @"The file couldn’t be saved because a file with the same name already exists.";
     case NSFileWriteUnknownError: case NSFileWriteOutOfSpaceError: case NSFileWriteVolumeReadOnlyError:
       return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be saved in the folder “%@”.", name, folder]
                   : @"The file couldn’t be saved.";
-    case NSPropertyListWriteInvalidError: return @"The data couldn’t be written because it isn’t in the correct format.";
+    case NSPropertyListWriteInvalidError:
+      return @"The data couldn’t be written because it isn’t in the correct format.";
     case NSCoderReadCorruptError: return @"The data couldn’t be read because it isn’t in the correct format.";
     case NSCoderValueNotFoundError: return @"The data couldn’t be read because it is missing.";
     case NSUserCancelledError: return @"The operation was cancelled.";
@@ -228,34 +235,34 @@ static NSString *cocoa_description(NSInteger code, NSDictionary *info) {
   return [[[self alloc] initWithDomain:domain code:code userInfo:info] autorelease];
 }
 - (NSDictionary *)userInfo { return _userInfo ?: [NSDictionary dictionary]; }
-- (id)valueNamed:(NSString *)key {
+- (id)_apxValueNamed:(NSString *)key {
   id v = [_userInfo objectForKey:key];
   if (v || !providers || !_domain) return v;
   id (^provider)(NSError *, NSString *) = [NSError userInfoValueProviderForDomain:_domain];
   return provider ? provider(self, key) : nil;
 }
 - (NSString *)localizedDescription {
-  NSString *s = [self valueNamed:NSLocalizedDescriptionKey];
+  NSString *s = [self _apxValueNamed:NSLocalizedDescriptionKey];
   if (s) return s;
-  NSString *reason = [self localizedFailureReason], *failure = [self valueNamed:NSLocalizedFailureErrorKey];
+  NSString *reason = [self localizedFailureReason], *failure = [self _apxValueNamed:NSLocalizedFailureErrorKey];
   if (failure) return reason ? [NSString stringWithFormat:@"%@ %@", failure, reason] : failure;
-  if ([_domain isEqualToString:NSCocoaErrorDomain] && ![self valueNamed:NSLocalizedFailureReasonErrorKey] &&
+  if ([_domain isEqualToString:NSCocoaErrorDomain] && ![self _apxValueNamed:NSLocalizedFailureReasonErrorKey] &&
       (s = cocoa_description(_code, _userInfo)))
     return s;
   if (reason) return [NSString stringWithFormat:@"The operation couldn’t be completed. %@", reason];
   return [NSString stringWithFormat:@"The operation couldn’t be completed. (%@ error %ld.)", _domain, (long)_code];
 }
 - (NSString *)localizedFailureReason {
-  NSString *s = [self valueNamed:NSLocalizedFailureReasonErrorKey];
+  NSString *s = [self _apxValueNamed:NSLocalizedFailureReasonErrorKey];
   if (s) return s;
   if ([_domain isEqualToString:NSCocoaErrorDomain]) return cocoa_reason(_code);
   if ([_domain isEqualToString:NSPOSIXErrorDomain]) return [NSString stringWithUTF8String:strerror((int)_code)];
   return nil;
 }
-- (NSString *)localizedRecoverySuggestion { return [self valueNamed:NSLocalizedRecoverySuggestionErrorKey]; }
-- (NSArray *)localizedRecoveryOptions { return [self valueNamed:NSLocalizedRecoveryOptionsErrorKey]; }
-- (id)recoveryAttempter { return [self valueNamed:NSRecoveryAttempterErrorKey]; }
-- (NSString *)helpAnchor { return [self valueNamed:NSHelpAnchorErrorKey]; }
+- (NSString *)localizedRecoverySuggestion { return [self _apxValueNamed:NSLocalizedRecoverySuggestionErrorKey]; }
+- (NSArray *)localizedRecoveryOptions { return [self _apxValueNamed:NSLocalizedRecoveryOptionsErrorKey]; }
+- (id)recoveryAttempter { return [self _apxValueNamed:NSRecoveryAttempterErrorKey]; }
+- (NSString *)helpAnchor { return [self _apxValueNamed:NSHelpAnchorErrorKey]; }
 - (NSArray *)underlyingErrors {
   NSMutableArray *all = [NSMutableArray array];
   id one = [_userInfo objectForKey:NSUnderlyingErrorKey];
@@ -277,7 +284,7 @@ static NSString *cocoa_description(NSInteger code, NSDictionary *info) {
 - (NSString *)description {
   APXBuf b = {0};
   APXBufStr(&b, [NSString stringWithFormat:@"Error Domain=%@ Code=%ld", _domain, (long)_code]);
-  NSString *text = [self valueNamed:NSLocalizedDescriptionKey];
+  NSString *text = [self _apxValueNamed:NSLocalizedDescriptionKey];
   NSMutableDictionary *rest = [[_userInfo mutableCopy] autorelease];
   [rest removeObjectForKey:NSLocalizedDescriptionKey];
   if (text) APXBufStr(&b, [NSString stringWithFormat:@" \"%@\"", text]);
@@ -323,7 +330,10 @@ NSError *APXPosixError(int err, NSString *path, BOOL writing) {
   switch (err) {
     case ENOENT: code = writing ? NSFileNoSuchFileError : NSFileReadNoSuchFileError; break;
     case EACCES: case EPERM: code = writing ? NSFileWriteNoPermissionError : NSFileReadNoPermissionError; break;
-    case ENAMETOOLONG: case EINVAL: code = writing ? NSFileWriteInvalidFileNameError : NSFileReadInvalidFileNameError; break;
+    case ENAMETOOLONG:
+    case EINVAL:
+      code = writing ? NSFileWriteInvalidFileNameError : NSFileReadInvalidFileNameError;
+      break;
     case EEXIST: code = NSFileWriteFileExistsError; break;
     case ENOSPC: case EDQUOT: code = NSFileWriteOutOfSpaceError; break;
     case EROFS: code = NSFileWriteVolumeReadOnlyError; break;

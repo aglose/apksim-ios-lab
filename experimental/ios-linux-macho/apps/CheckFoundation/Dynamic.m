@@ -8,8 +8,20 @@ typedef struct { int n; float f; } Mixed;
 @interface Callee : NSObject
 @end
 @implementation Callee
-- (NSString *)many:(char)a :(short)b :(int)c :(long)d :(float)e :(double)f :(BOOL)g :(id)h :(Pair)p :(Big)big :(unsigned char)last :(int)onStack {
-  return F(@"%d %d %d %ld %g %g %d %@ %g,%g %ld,%ld,%ld %d %d", a, b, c, d, e, f, g, h, p.x, p.y, big.a, big.b, big.c, last, onStack);
+- (NSString *)many:(char)
+                 a:(short)b
+                  :(int)c
+                  :(long)d
+                  :(float)e
+                  :(double)f
+                  :(BOOL)g
+                  :(id)h
+                  :(Pair)p
+                  :(Big)big
+                  :(unsigned char)last
+                  :(int)onStack {
+  return F(@"%d %d %d %ld %g %g %d %@ %g,%g %ld,%ld,%ld %d %d", a, b, c, d, e, f, g, h, p.x, p.y, big.a, big.b, big.c,
+           last, onStack);
 }
 - (Pair)pair:(double)x { return (Pair){x, x + 1}; }
 - (Big)big:(long)x { return (Big){x, x * 2, x * 3}; }
@@ -24,7 +36,9 @@ typedef struct { int n; float f; } Mixed;
 @property int seen;
 @end
 @implementation Forwarder
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { return [super methodSignatureForSelector:s] ?: [self.target methodSignatureForSelector:s]; }
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
+  return [super methodSignatureForSelector:s] ?: [self.target methodSignatureForSelector:s];
+}
 - (void)forwardInvocation:(NSInvocation *)i { self.seen++; [i invokeWithTarget:self.target]; }
 @end
 @interface Redirector : NSObject
@@ -53,7 +67,15 @@ void check_invocation(void) {
   CHECK(!strcmp([sig getArgumentTypeAtIndex:4], "{Pair=dd}") && !strcmp(sig.methodReturnType, "d"));
   THROWS(NSInvalidArgumentException, [sig getArgumentTypeAtIndex:5]);
   NSInvocation *i = invocation(c, @selector(many::::::::::::));
-  char a = -1; short b = -2; int n = 3, last = 77; long d = 1L << 40; float e = 1.5f; double f = 2.25; BOOL g = YES; id h = @"obj"; Pair p = {8, 9};
+  char a = -1;
+  short b = -2;
+  int n = 3, last = 77;
+  long d = 1L << 40;
+  float e = 1.5f;
+  double f = 2.25;
+  BOOL g = YES;
+  id h = @"obj";
+  Pair p = {8, 9};
   Big big = {1, 2, 3}; unsigned char u = 200;
   void *args[] = {&a, &b, &n, &d, &e, &f, &g, &h, &p, &big, &u, &last};
   for (int k = 0; k < 12; k++) [i setArgument:args[k] atIndex:k + 2];
@@ -180,7 +202,9 @@ void check_kvc(void) {
   THROWS(@"NSUnknownKeyException", [p valueForKey:@"nothing"]);
   THROWS(@"NSUnknownKeyException", [p setValue:@1 forKey:@"nothing"]);
   @try { [p valueForKey:@"nothing"]; } @catch (NSException *e) {
-    SAME(e.reason, F(@"[<Person %p> valueForUndefinedKey:]: this class is not key value coding-compliant for the key nothing.", p));
+    SAME(e.reason,
+         F(@"[<Person %p> valueForUndefinedKey:]: this class is not key value coding-compliant for the key nothing.",
+           p));
   }
   THROWS(NSInvalidArgumentException, [p setValue:nil forKey:@"age"]);
   p.address = [Address new];
@@ -207,7 +231,9 @@ void check_kvc(void) {
   SAME([all valueForKeyPath:@"@count"], @2);
   SAME([all valueForKey:@"@count"], @2);
   SAME(([@[ @1, @2, @2 ] valueForKeyPath:@"@sum.self"]), @5);
-  SAME(([[@[ @1, @2, @2 ] valueForKeyPath:@"@distinctUnionOfObjects.self"] sortedArrayUsingSelector:@selector(compare:)]), (@[ @1, @2 ]));
+  SAME(([[@[ @1, @2, @2 ] valueForKeyPath:@"@distinctUnionOfObjects.self"]
+           sortedArrayUsingSelector:@selector(compare:)]),
+       (@[ @1, @2 ]));
   SAME(([@[ @[ p ], @[ q ] ] valueForKeyPath:@"@unionOfArrays.name"]), (@[ @"Ann", @"Bob" ]));
   SAME([p valueForKeyPath:@"friends.name"], (@[ @"Bob", [NSNull null] ]));
   SAME([p valueForKeyPath:@"friends.@count"], @2);
@@ -233,13 +259,20 @@ void check_kvc(void) {
 @end
 @implementation Watcher
 - (instancetype)init { if ((self = [super init])) _seen = [NSMutableArray array]; return self; }
-- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+- (void)observeValueForKeyPath:(NSString *)path
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
   self.context = context;
   NSMutableString *s = [NSMutableString stringWithString:path];
-  for (NSString *k in @[ NSKeyValueChangeKindKey, NSKeyValueChangeOldKey, NSKeyValueChangeNewKey, NSKeyValueChangeIndexesKey, NSKeyValueChangeNotificationIsPriorKey ]) {
+  for (NSString *k in @[
+         NSKeyValueChangeKindKey, NSKeyValueChangeOldKey, NSKeyValueChangeNewKey, NSKeyValueChangeIndexesKey,
+         NSKeyValueChangeNotificationIsPriorKey
+       ]) {
     id v = change[k];
     if ([v isKindOfClass:[NSIndexSet class]]) v = @([v firstIndex]);
-    if ([v isKindOfClass:[NSArray class]]) v = F(@"[%@]", [[v valueForKey:@"description"] componentsJoinedByString:@","]);
+    if ([v isKindOfClass:[NSArray class]])
+      v = F(@"[%@]", [[v valueForKey:@"description"] componentsJoinedByString:@","]);
     if (v) [s appendFormat:@" %@=%@", k, v];
   }
   [self.seen addObject:s];
@@ -250,16 +283,31 @@ void check_kvc(void) {
 @property(nonatomic) int value;
 @end
 @implementation Manual
-+ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key { return ![key isEqual:@"value"] && [super automaticallyNotifiesObserversForKey:key]; }
-- (void)setValue:(int)v { if (v == _value) return; [self willChangeValueForKey:@"value"]; _value = v; [self didChangeValueForKey:@"value"]; }
++ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
+  return ![key isEqual:@"value"] && [super automaticallyNotifiesObserversForKey:key];
+}
+- (void)setValue:(int)v {
+  if (v == _value) return;
+  [self willChangeValueForKey:@"value"];
+  _value = v;
+  [self didChangeValueForKey:@"value"];
+}
 @end
 @interface Selfish : NSObject
 @property int n;
 @property int got;
 @end
 @implementation Selfish
-- (instancetype)init { if ((self = [super init])) [self addObserver:self forKeyPath:@"n" options:0 context:NULL]; return self; }
-- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context { _got++; }
+- (instancetype)init {
+  if ((self = [super init])) [self addObserver:self forKeyPath:@"n" options:0 context:NULL];
+  return self;
+}
+- (void)observeValueForKeyPath:(NSString *)path
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
+  _got++;
+}
 - (void)dealloc { [self removeObserver:self forKeyPath:@"n"]; }
 @end
 void check_kvo(void) {
@@ -286,11 +334,15 @@ void check_kvo(void) {
   SAME([w take], @"");
   CHECK(object_getClass(p) == [Person class]);
   THROWS(NSRangeException, [p removeObserver:w forKeyPath:@"name"]);
-  for (NSString *key in @[ @"age", @"happy", @"span", @"weight" ]) [p addObserver:w forKeyPath:key options:NSKeyValueObservingOptionNew context:NULL];
+  for (NSString *key in @[ @"age", @"happy", @"span", @"weight" ])
+    [p addObserver:w forKeyPath:key options:NSKeyValueObservingOptionNew context:NULL];
   p.age = 5; p.happy = YES; p.span = NSMakeRange(1, 2); p.weight = 2.5;
-  SAME([w take], F(@"age kind=1 new=5; happy kind=1 new=1; span kind=1 new=%@; weight kind=1 new=2.5", [NSValue valueWithRange:NSMakeRange(1, 2)]));
+  SAME([w take], F(@"age kind=1 new=5; happy kind=1 new=1; span kind=1 new=%@; weight kind=1 new=2.5",
+                   [NSValue valueWithRange:NSMakeRange(1, 2)]));
   for (NSString *key in @[ @"age", @"happy", @"span", @"weight" ]) [p removeObserver:w forKeyPath:key];
-  [p addObserver:w forKeyPath:@"age" options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew | NSKeyValueObservingOptionPrior context:NULL];
+  [p addObserver:w forKeyPath:@"age"
+         options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew | NSKeyValueObservingOptionPrior
+         context:NULL];
   p.age = 6;
   SAME([w take], @"age kind=1 new=5; age kind=1 notificationIsPrior=1; age kind=1 new=6");
   [p removeObserver:w forKeyPath:@"age"];
@@ -309,7 +361,8 @@ void check_kvo(void) {
   p.address = other;
   old.city = @"x";
   other.city = @"Paris";
-  SAME([w take], @"address.city kind=1 old=Rome new=Oslo; address.city kind=1 old=Oslo new=Bern; address.city kind=1 old=Bern new=Paris");
+  SAME([w take], @"address.city kind=1 old=Rome new=Oslo; address.city kind=1 old=Oslo new=Bern; address.city kind=1 "
+                 @"old=Bern new=Paris");
   [p removeObserver:w forKeyPath:@"address.city"];
   CHECK(object_getClass(other) == [Address class]);
   p.friends = @[ @1, @2 ];
@@ -318,7 +371,8 @@ void check_kvo(void) {
   [m addObject:@3];
   [m removeObjectAtIndex:0];
   m[0] = @9;
-  SAME([w take], @"friends kind=2 new=[3] indexes=2; friends kind=3 old=[1] indexes=0; friends kind=4 old=[2] new=[9] indexes=0");
+  SAME([w take],
+       @"friends kind=2 new=[3] indexes=2; friends kind=3 old=[1] indexes=0; friends kind=4 old=[2] new=[9] indexes=0");
   SAME(p.friends, (@[ @9, @3 ]));
   [p removeObserver:w forKeyPath:@"friends"];
   Manual *man = [Manual new];
@@ -332,6 +386,9 @@ void check_kvo(void) {
     s.n = 1;
     INT(s.got, 1);
   }
-  THROWS(NSInternalInconsistencyException, ({ [p addObserver:p forKeyPath:@"age" options:0 context:NULL]; p.age = 1; }));
+  THROWS(NSInternalInconsistencyException, ({
+           [p addObserver:p forKeyPath:@"age" options:0 context:NULL];
+           p.age = 1;
+         }));
   [p removeObserver:p forKeyPath:@"age"];
 }

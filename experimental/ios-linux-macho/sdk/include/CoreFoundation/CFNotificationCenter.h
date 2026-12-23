@@ -15,8 +15,9 @@ enum {
 CF_EXTERN_C_BEGIN
 CFNotificationCenterRef CFNotificationCenterGetLocalCenter(void);
 CFNotificationCenterRef CFNotificationCenterGetDarwinNotifyCenter(void);
-void CFNotificationCenterAddObserver(CFNotificationCenterRef center, const void *observer, CFNotificationCallback callBack,
-                                     CFStringRef name, const void *object, CFNotificationSuspensionBehavior behavior);
+void CFNotificationCenterAddObserver(CFNotificationCenterRef center, const void *observer,
+                                     CFNotificationCallback callBack, CFStringRef name, const void *object,
+                                     CFNotificationSuspensionBehavior behavior);
 void CFNotificationCenterRemoveObserver(CFNotificationCenterRef center, const void *observer, CFNotificationName name,
                                         const void *object);
 void CFNotificationCenterRemoveEveryObserver(CFNotificationCenterRef center, const void *observer);
