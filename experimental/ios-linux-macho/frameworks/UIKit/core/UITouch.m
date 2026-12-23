@@ -244,6 +244,20 @@ UIScrollView *ApxScrollViewAround(UIView *view) {
 static BOOL undecided(UIGestureRecognizer *g) {
   return g->_state == UIGestureRecognizerStatePossible && (g->_wanted || g->_touches.count || [g _apxBetweenTouches]);
 }
+// A recognizer of the app's own kind says itself when it has failed: with no finger down it may wait for another stroke
+// of a figure, or the second tap. Recognizers of its touches that need it to fail wait for that. Views are not kept
+// waiting, and nor is `settle`, because many of these recognizers only watch the touches and never decide.
+static BOOL decidesItself(UIGestureRecognizer *g) {
+  if ([g isMemberOfClass:[UIGestureRecognizer class]]) return NO;
+  Class kinds[] = {[UITapGestureRecognizer class],   [UILongPressGestureRecognizer class],
+                   [UIPanGestureRecognizer class],   [UISwipeGestureRecognizer class],
+                   [UIPinchGestureRecognizer class], [UIRotationGestureRecognizer class],
+                   [UIHoverGestureRecognizer class]};
+  for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+    if ([g isKindOfClass:kinds[i]]) return NO;
+  }
+  return YES;
+}
 // Whether the view has to wait for what its touch is told next.
 static BOOL blocked(UITouch *t, UITouchPhase phase) {
   if (phase == UITouchPhaseBegan) {
@@ -371,6 +385,13 @@ static BOOL mustWait(UIGestureRecognizer *g, UIGestureRecognizer *o) {
          ([e respondsToSelector:@selector(gestureRecognizer:shouldBeRequiredToFailByGestureRecognizer:)] &&
           [e gestureRecognizer:o shouldBeRequiredToFailByGestureRecognizer:g]);
 }
+// Whether `o`, one of the app's own kind, still has to decide about a touch of `g`'s. If it waits since another touch,
+// `g` has nothing to wait for. Two that both wait with no finger down have let go of their touches (forgetOldTouches),
+// which were the same if they belong to one view.
+static BOOL stillDecides(UIGestureRecognizer *o, UIGestureRecognizer *g) {
+  return o->_state == UIGestureRecognizerStatePossible && decidesItself(o) &&
+         (share(g, o) || (!g->_seen.count && g->_view == o->_view));
+}
 static void fail(UIGestureRecognizer *g) {
   g->_wanted = 0;
   g->_state = UIGestureRecognizerStateFailed;
@@ -396,7 +417,8 @@ static void tryRecognise(UIGestureRecognizer *g) {
     }
   }
   for (UIGestureRecognizer *o in all) {
-    if (o != g && undecided(o) && mustWait(g, o) && ![o->_waitsFor containsObject:g]) return;
+    BOOL open = undecided(o) || stillDecides(o, g);
+    if (o != g && open && mustWait(g, o) && ![o->_waitsFor containsObject:g]) return;
   }
   g->_state = g->_wanted;
   g->_wanted = 0;
@@ -441,6 +463,25 @@ static void leave(UIGestureRecognizer *g) {
   g->_wanted = 0;
   g->_asked = g->_recognised = NO;
 }
+// A recognizer that waits, perhaps without an end, does not keep the touches that are over, and with them their views.
+// It still needs those that another one has to decide about.
+static void forgetOldTouches(void) {
+  for (UIGestureRecognizer *g in [gActive copy]) {
+    if (g->_touches.count || g->_wanted || g->_state != UIGestureRecognizerStatePossible || !decidesItself(g)) continue;
+    if (!g->_view) {
+      leave(g);
+      [g reset];
+      continue;
+    }
+    for (UITouch *t in [g->_seen copy]) {
+      BOOL needed = [gTouches indexOfObjectIdenticalTo:t] != NSNotFound;
+      for (UIGestureRecognizer *o in t->_recognizers) needed |= o != g && undecided(o);
+      if (needed) continue;
+      [t->_recognizers removeObjectIdenticalTo:g];
+      [g->_seen removeObjectIdenticalTo:t];
+    }
+  }
+}
 void ApxGesturesProcess(void) {
   if (gDelivering) return;
   gDelivering++;
@@ -451,7 +492,7 @@ void ApxGesturesProcess(void) {
       if (g->_wanted) {
         tryRecognise(g);
         changed |= !g->_wanted;
-      } else if (!g->_touches.count && ![g _apxBetweenTouches]) {
+      } else if (!g->_touches.count && ![g _apxBetweenTouches] && !decidesItself(g)) {
         fail(g);
         changed = YES;
       }
@@ -476,6 +517,7 @@ void ApxGesturesProcess(void) {
   }
   gDelivering--;
   flushViews();
+  forgetOldTouches();
 }
 void ApxGestureForget(UIGestureRecognizer *g) {
   if ([gActive indexOfObjectIdenticalTo:g] == NSNotFound) return;
@@ -520,7 +562,8 @@ static void findRecognizers(UITouch *t) {
       [g->_touches addObject:t];
       [g->_seen addObject:t];
       if (!gActive) gActive = [NSMutableArray array];
-      if ([gActive indexOfObjectIdenticalTo:g] == NSNotFound) [gActive addObject:g];
+      [gActive removeObjectIdenticalTo:g];  // one that is there since an earlier touch comes after deeper ones too
+      [gActive addObject:g];
     }
   }
 }
@@ -636,7 +679,7 @@ static UITouch *begin(const ApxFinger *f, double now) {
 }
 void ApxTouchesSend(const ApxFinger *fingers, int count) {
   UIApplication *app = [UIApplication sharedApplication];
-  if (app.ignoringInteractionEvents) return;
+  BOOL ignoring = app.ignoringInteractionEvents;
   double now = ApxTouchNow();
   if (!gTouches) gTouches = [NSMutableArray array];
   if (!gEvent) gEvent = [UIEvent new];
@@ -650,7 +693,7 @@ void ApxTouchesSend(const ApxFinger *fingers, int count) {
     const ApxFinger *f = &fingers[i];
     UITouch *t = touchFor(f->id);
     if (f->phase == UITouchPhaseBegan) {
-      if (t) continue;
+      if (t || ignoring) continue;
       t = begin(f, now);
       if (!t) continue;
       [gTouches addObject:t];
@@ -658,11 +701,13 @@ void ApxTouchesSend(const ApxFinger *fingers, int count) {
       continue;
     }
     if (!t) continue;
-    if (f->phase == UITouchPhaseMoved && CGPointEqualToPoint(f->at, t->_at)) continue;
+    if (f->phase == UITouchPhaseMoved && (ignoring || CGPointEqualToPoint(f->at, t->_at))) continue;
     t->_before = t->_at;
     t->_at = f->at;
     t->_time = now;
-    t->_phase = f->phase;
+    // While the app ignores events nothing starts and nothing moves, but the views and recognizers that have the finger
+    // still have to hear that it is gone.
+    t->_phase = ignoring ? UITouchPhaseCancelled : f->phase;
     if (hypot(t->_at.x - t->_downAt.x, t->_at.y - t->_downAt.y) > 45) t->_taps = 0;
     any = YES;
   }

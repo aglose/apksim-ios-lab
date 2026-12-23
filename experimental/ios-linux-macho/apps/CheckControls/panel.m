@@ -1,6 +1,34 @@
 // Controls for check.py to work with a finger; what they tell their targets shows at the top.
 #import "check.h"
 
+// A table with a row that check.py swipes open, and leaves open when it goes back.
+@interface Opened : UITableView
+@end
+@implementation Opened
+- (void)dealloc {
+  printf("opened table gone\n");
+  fflush(stdout);
+}
+@end
+@interface Opener : UIViewController <UITableViewDataSource>
+@end
+@implementation Opener
+- (void)loadView {
+  Opened *t = [[Opened alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+  t.dataSource = self;
+  self.view = t;
+}
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 3; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
+  UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+  c.textLabel.text = [NSString stringWithFormat:@"Open %ld", (long)p.row];
+  return c;
+}
+- (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)style
+    forRowAtIndexPath:(NSIndexPath *)p {
+}
+@end
+
 @interface Panel : UIViewController <UITextFieldDelegate, UIGestureRecognizerDelegate>
 @end
 @implementation Panel {
@@ -22,6 +50,11 @@
   self.view.backgroundColor = UIColor.systemBackgroundColor;
   _status = [[UILabel alloc] init];
   _status.text = @"nothing yet";
+  __weak Panel *weak = self;
+  UIAction *open = [UIAction actionWithTitle:@"Rows to open" image:nil identifier:nil handler:^(UIAction *a) {
+    [weak.navigationController pushViewController:[[Opener alloc] init] animated:YES];
+  }];
+  self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithPrimaryAction:open];
   _stack = [[UIStackView alloc] initWithArrangedSubviews:@[ _status ]];
   _stack.axis = UILayoutConstraintAxisVertical;
   _stack.alignment = UIStackViewAlignmentLeading;

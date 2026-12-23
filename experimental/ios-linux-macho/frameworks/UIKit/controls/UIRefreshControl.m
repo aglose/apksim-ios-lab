@@ -62,6 +62,20 @@ static const double kHeight = 60, kPull = 110;
   else i.top -= _added, _added = 0;
   s.contentInset = i;
 }
+// Gives the room above the content back. YES when the content was there and is on its way up.
+- (BOOL)_apxLetGo {
+  UIScrollView *s = [self _apxScrollView];
+  double rest = -s.adjustedContentInset.top + (_holding ? _added : 0);
+  BOOL back = s && s.contentOffset.y < rest && !s.dragging;
+  [self _apxHold:NO];
+  if (back) [s setContentOffset:CGPointMake(s.contentOffset.x, rest) animated:s.window != nil];
+  return back;
+}
+// Taken away or replaced while it refreshes.
+- (void)willMoveToSuperview:(UIView *)view {
+  [super willMoveToSuperview:view];
+  if (_holding && view != self.superview) [self _apxLetGo];
+}
 - (void)beginRefreshing {
   if (_refreshing) return;
   _refreshing = YES;
@@ -75,12 +89,7 @@ static const double kHeight = 60, kPull = 110;
   _refreshing = NO;
   _fired = NO;
   [_spinner stopAnimating];
-  UIScrollView *s = [self _apxScrollView];
-  double rest = -s.adjustedContentInset.top + (_holding ? _added : 0);
-  BOOL back = s && s.contentOffset.y < rest && !s.dragging;
-  [self _apxHold:NO];
-  if (back) [s setContentOffset:CGPointMake(s.contentOffset.x, rest) animated:s.window != nil];
-  if (!back) self.alpha = 0;
+  if (![self _apxLetGo]) self.alpha = 0;
 }
 // Called by the scroll view as its offset changes, and when the finger lifts.
 - (void)_apxScrollViewDidScroll:(UIScrollView *)s {

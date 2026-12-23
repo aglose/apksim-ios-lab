@@ -43,6 +43,7 @@
   NSMutableDictionary<NSNumber *, UIImage *> *_fills;     // the app's own look, by state
   NSMutableDictionary<NSString *, UIImage *> *_dividers;  // by the states to the left and right
 }
+- (BOOL)_apxActsOnTap { return YES; }
 - (void)_apxSetUp {
   _all = [NSMutableArray array];
   _lines = [NSMutableArray array];

@@ -1,5 +1,6 @@
 // What check.py plays gestures on. Each screen prints what it is told.
 #import "check.h"
+#import <UIKit/UIGestureRecognizerSubclass.h>
 
 static NSString *stateName(UIGestureRecognizerState s) {
   return @[ @"possible", @"began", @"changed", @"ended", @"cancelled", @"failed" ][s];
@@ -25,6 +26,60 @@ static NSString *stateName(UIGestureRecognizerState s) {
 - (void)touchesMoved:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"moved" touches:t]; }
 - (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"ended" touches:t]; }
 - (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"cancelled" touches:t]; }
+@end
+
+// Ends its part in the middle of a touch.
+@interface Leaver : Touched
+@end
+@implementation Leaver
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  [super touchesBegan:t withEvent:e];
+  if ([self.name isEqualToString:@"off"]) self.userInteractionEnabled = NO;
+  else [self removeFromSuperview];
+}
+@end
+
+// Recognizers of an app's own kind. This one takes two strokes, however long it is between them.
+@interface Strokes : UIGestureRecognizer {
+  int _done;
+}
+@end
+@implementation Strokes
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  if (++_done == 2) self.state = UIGestureRecognizerStateRecognized;
+}
+- (void)reset {
+  [super reset];
+  _done = 0;
+}
+@end
+// This one gives up some time after the finger is gone.
+@interface Late : UIGestureRecognizer
+@end
+@implementation Late
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  [self performSelector:@selector(giveUp) withObject:nil afterDelay:0.2];
+}
+- (void)giveUp {
+  event(@"late gives up");
+  self.state = UIGestureRecognizerStateFailed;
+}
+@end
+// This one recognises a tap shortly after the finger is gone.
+@interface Delayed : UIGestureRecognizer
+@end
+@implementation Delayed
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  [self performSelector:@selector(recognise) withObject:nil afterDelay:0.05];
+}
+- (void)recognise { self.state = UIGestureRecognizerStateRecognized; }
+@end
+// And this one only watches.
+@interface Watcher : UIGestureRecognizer
+@end
+@implementation Watcher
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { event(@"watched"); }
+- (void)dealloc { event(@"watcher freed"); }
 @end
 
 @interface Screen : UIViewController <UIGestureRecognizerDelegate, UIScrollViewDelegate>
@@ -85,6 +140,18 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [self pad:@"many" at:CGRectMake(50, 400, 200, 200) color:[UIColor orangeColor]].multipleTouchEnabled = YES;
 }
 
+// Two views that end their part when they are touched, each in front of another.
+- (void)leavingScreen {
+  int y = 100;
+  for (NSString *name in @[ @"off", @"gone" ]) {
+    [self pad:[@"under " stringByAppendingString:name] at:CGRectMake(50, y, 200, 200) color:[UIColor yellowColor]];
+    Leaver *v = [[Leaver alloc] initWithFrame:CGRectMake(50, y, 200, 200)];
+    v.name = name;
+    [self.view addSubview:v];
+    y += 250;
+  }
+}
+
 // ---- Gestures ----
 - (UIGestureRecognizer *)add:(Class)kind to:(UIView *)v name:(NSString *)name {
   UIGestureRecognizer *g = [[kind alloc] initWithTarget:self action:@selector(gesture:)];
@@ -138,6 +205,12 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [self.view addSubview:card];
   [self add:[UITapGestureRecognizer class] to:card name:@"card"];
   [self button:@"Inside" at:CGRectMake(50, 50, 100, 50) in:card];
+  UIControl *plain = [[UIControl alloc] initWithFrame:CGRectMake(200, 50, 80, 50)];
+  plain.backgroundColor = [UIColor grayColor];
+  [plain addTarget:self action:@selector(down:) forControlEvents:UIControlEventTouchDown];
+  [plain addTarget:self action:@selector(upIn:) forControlEvents:UIControlEventTouchUpInside];
+  [plain addTarget:self action:@selector(cancel:) forControlEvents:UIControlEventTouchCancel];
+  [card addSubview:plain];
   UIView *both = [[UIView alloc] initWithFrame:CGRectMake(50, 450, 300, 300)];
   both.backgroundColor = [UIColor greenColor];
   [self.view addSubview:both];
@@ -147,6 +220,55 @@ static NSString *stateName(UIGestureRecognizerState s) {
   inner.backgroundColor = [UIColor redColor];
   [both addSubview:inner];
   [self add:[UIPanGestureRecognizer class] to:inner name:@"inner"];
+}
+
+// Every control in views that recognise taps, swipes and pans themselves.
+- (void)defaultsScreen {
+  UIView *card = [[UIView alloc] initWithFrame:CGRectMake(20, 80, 350, 400)];
+  card.backgroundColor = [UIColor yellowColor];
+  [self.view addSubview:card];
+  [self add:[UITapGestureRecognizer class] to:card name:@"card"];
+  [self add:[UISwipeGestureRecognizer class] to:card name:@"swipe"];
+  UISegmentedControl *parts = [[UISegmentedControl alloc] initWithItems:@[ @"A", @"B" ]];
+  UIPageControl *pages = [UIPageControl new];
+  pages.numberOfPages = 3;
+  UITextField *field = [UITextField new];
+  [field addTarget:self action:@selector(editing:) forControlEvents:UIControlEventEditingDidBegin];
+  UIView *all[] = {[UISwitch new], [UIStepper new], parts, pages, field, [UISlider new]};
+  for (int i = 0; i < 6; i++) {
+    all[i].frame = CGRectMake(20, 20 + i * 60, i == 1 ? 94 : 200, 40);
+    if (all[i] != field)
+      [(UIControl *)all[i] addTarget:self action:@selector(turned:) forControlEvents:UIControlEventValueChanged];
+    [card addSubview:all[i]];
+  }
+  UIView *pan = [[UIView alloc] initWithFrame:CGRectMake(20, 500, 350, 200)];
+  pan.backgroundColor = [UIColor greenColor];
+  [self.view addSubview:pan];
+  [self add:[UIPanGestureRecognizer class] to:pan name:@"pan"];
+  UISwitch *other = [[UISwitch alloc] initWithFrame:CGRectMake(20, 20, 0, 0)];
+  [other addTarget:self action:@selector(turned:) forControlEvents:UIControlEventValueChanged];
+  [pan addSubview:other];
+}
+- (void)turned:(UIControl *)c { event(@"%@", [c class]); }
+- (void)ownScreen {
+  [self add:[Strokes class] to:[self pad:@"strokes" at:CGRectMake(0, 60, 190, 190) color:[UIColor yellowColor]]
+         name:@"two strokes"];
+  Touched *wait = [self pad:@"wait" at:CGRectMake(200, 60, 190, 190) color:[UIColor orangeColor]];
+  [[self add:[UITapGestureRecognizer class] to:wait name:@"tap"]
+      requireGestureRecognizerToFail:[self add:[Late class] to:wait name:@"late"]];
+  Touched *watched = [self pad:@"watched" at:CGRectMake(0, 260, 190, 190) color:[UIColor greenColor]];
+  UIGestureRecognizer *watcher = [self add:[Watcher class] to:watched name:@"watcher"];
+  [self button:@"Under" at:CGRectMake(20, 20, 100, 50) in:watched];
+  Touched *beside = [self pad:@"beside" at:CGRectMake(200, 260, 190, 190) color:[UIColor cyanColor]];
+  [[self add:[UITapGestureRecognizer class] to:beside name:@"tap beside"] requireGestureRecognizerToFail:watcher];
+  Touched *around = [self pad:@"around" at:CGRectMake(0, 460, 390, 190) color:[UIColor magentaColor]];
+  [self add:[Strokes class] to:around name:@"two strokes around"];
+  Touched *inner = [self pad:@"inner" at:CGRectMake(200, 0, 190, 190) color:[UIColor lightGrayColor]];
+  [around addSubview:inner];
+  [self add:[UITapGestureRecognizer class] to:inner name:@"tap inside"];
+  Touched *both = [self pad:@"both" at:CGRectMake(0, 660, 390, 190) color:[UIColor yellowColor]];
+  [[self add:[Delayed class] to:both name:@"delayed"]
+      requireGestureRecognizerToFail:[self add:[Late class] to:both name:@"late"]];
 }
 
 // ---- Scrolling ----

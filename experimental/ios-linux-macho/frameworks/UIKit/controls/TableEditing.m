@@ -116,10 +116,11 @@ static const double kIndexWidth = 15, kIndexStep = 14.5;
   NSString *title = nil;
   if ([d respondsToSelector:@selector(tableView:titleForDeleteConfirmationButtonForRowAtIndexPath:)])
     title = [d tableView:self titleForDeleteConfirmationButtonForRowAtIndexPath:path];
+  __weak UITableView *weak = self;  // its cell keeps the action for as long as the row is open
   UIContextualAction *delete = [UIContextualAction
       contextualActionWithStyle:UIContextualActionStyleDestructive title:title ?: apx_kit_string(@"Delete")
                         handler:^(UIContextualAction *action, UIView *view, void (^done)(BOOL)) {
-                          [self _apxCommit:UITableViewCellEditingStyleDelete at:path];
+                          [weak _apxCommit:UITableViewCellEditingStyleDelete at:path];
                           done(YES);
                         }];
   return [UISwipeActionsConfiguration configurationWithActions:@[ delete ]];

@@ -121,6 +121,17 @@ def controls(app, width):
     app.wait_text("nothing yet")
     app.settle()
     app.shot("controls")
+
+    # A row that is open when its screen goes away does not keep the table.
+    app.tap_text("Rows to open")
+    y = row(app, "Open 1")[1]
+    app.cmd(f"drag {width * 3 // 4} {y} {width // 2} {y} 300")
+    app.settle()
+    app.wait_text("Delete")
+    app.cmd("back")
+    app.wait_text("nothing yet")
+    app.wait_for("the end of the table", lambda: "opened table gone" in app.log)
+
     app.tap(*row(app, "power"))
     app.wait_text("power on")
     l, t, r, b = node(app, "level").rect

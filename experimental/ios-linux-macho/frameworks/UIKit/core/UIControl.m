@@ -257,9 +257,12 @@
   self.highlighted = NO;
   [self _apxSend:UIControlEventTouchCancel for:event];
 }
-// Tapping a control works also when a view around it recognises taps.
+- (BOOL)_apxActsOnTap {
+  return NO;
+}
+// Tapping a button works also when a view around it recognises taps.
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
-  if (g.view != self && self.enabled && [g isKindOfClass:[UITapGestureRecognizer class]]) {
+  if (g.view != self && self.enabled && [self _apxActsOnTap] && [g isKindOfClass:[UITapGestureRecognizer class]]) {
     UITapGestureRecognizer *tap = (UITapGestureRecognizer *)g;
     return tap.numberOfTapsRequired != 1 || tap.numberOfTouchesRequired != 1;
   }

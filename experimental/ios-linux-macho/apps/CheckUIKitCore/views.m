@@ -337,6 +337,15 @@ static void drawing(void) {
   PIXEL(shown.layer, 10, 10, 255, 0, 0, 255, "drawViewHierarchyInRect:");
   UIView *copy = [v snapshotViewAfterScreenUpdates:YES];
   RECT(copy.frame, 0, 0, 60, 40, "size of a snapshot");
+  UIView *mask = [[UIView alloc] initWithFrame:CGRectMake(20, 0, 40, 40)];
+  mask.backgroundColor = [UIColor whiteColor];
+  v.maskView = nil;  // none before either
+  v.maskView = mask;
+  CHECK(v.maskView == mask && v.layer.mask == mask.layer, "maskView", "not the layer's mask");
+  PIXEL(v.layer, 10, 10, 0, 0, 0, 0, "outside the mask");
+  v.maskView = nil;
+  CHECK(!v.maskView && !v.layer.mask, "no maskView any more", "there is one");
+  PIXEL(v.layer, 10, 10, 255, 0, 0, 255, "without the mask");
 }
 
 @interface Styled : UIView

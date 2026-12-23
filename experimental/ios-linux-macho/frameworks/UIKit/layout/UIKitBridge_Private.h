@@ -14,6 +14,11 @@
 // safeAreaInsetsDidChange and apx_layout_insets_changed where it differs.
 - (void)_apxInvalidateSafeArea;
 @end
+@interface UIControl (ApxBridge)
+// YES when a tap is what the control is there for: the tap recognizers of the views around it leave it alone. The kit's
+// buttons and text fields say so; an app's own subclass of UIControl does not, and there the recognizer gets the tap.
+- (BOOL)_apxActsOnTap;
+@end
 
 // ---- Layout pass (called by core) -----------------------------------------------------------------------------------
 // Core's order for one view that needs layout: controller viewWillLayoutSubviews, [view layoutSubviews], controller

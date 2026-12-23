@@ -262,6 +262,54 @@ static void labels(void) {
         v.intrinsicContentSize.width);
 }
 
+static NSString *look(UIListContentView *v) {
+  NSMutableString *all = [NSMutableString string];
+  for (UIView *s in v.subviews) {
+    if (s.hidden) continue;
+    if ([s isKindOfClass:[UIImageView class]]) {
+      UIColor *tint = s.tintColor;
+      [all appendFormat:@"image %@ radius %g\n", [tint isEqual:v.tintColor] ? @"as around it" : tint.description,
+                        s.layer.cornerRadius];
+      continue;
+    }
+    UILabel *l = (UILabel *)s;
+    [all appendFormat:@"%@ lines %ld break %ld align %ld fits %d %g\n", l.attributedText, (long)l.numberOfLines,
+                      (long)l.lineBreakMode, (long)l.textAlignment, l.adjustsFontSizeToFitWidth, l.minimumScaleFactor];
+  }
+  return all;
+}
+// A cell used again shows nothing of the configuration before.
+static void contents(void) {
+  UIListContentConfiguration *plain = [UIListContentConfiguration subtitleCellConfiguration];
+  plain.text = @"plain";
+  plain.secondaryText = @"below";
+  plain.image = [UIImage systemImageNamed:@"star"];
+  NSString *want = look((id)[plain makeContentView]);
+  UIListContentConfiguration *odd = [plain copy], *rich = [plain copy];
+  odd.imageProperties.tintColor = UIColor.redColor;
+  odd.imageProperties.cornerRadius = 5;
+  for (UIListContentTextProperties *p in @[ odd.textProperties, odd.secondaryTextProperties ]) {
+    p.font = [UIFont boldSystemFontOfSize:30];
+    p.color = UIColor.greenColor;
+    p.alignment = UIListContentTextAlignmentCenter;
+    p.lineBreakMode = NSLineBreakByTruncatingHead;
+    p.numberOfLines = 3;
+    p.adjustsFontSizeToFitWidth = YES;
+    p.minimumScaleFactor = 0.5;
+    p.transform = UIListContentTextTransformUppercase;
+  }
+  rich.attributedText = rich.secondaryAttributedText = [[NSAttributedString alloc] initWithString:@"rich" attributes:@{
+    NSFontAttributeName : [UIFont boldSystemFontOfSize:30], NSForegroundColorAttributeName : UIColor.redColor,
+    NSUnderlineStyleAttributeName : @1
+  }];
+  for (UIListContentConfiguration *before in @[ odd, rich ]) {
+    UIListContentView *v = (id)[before makeContentView];
+    CHECK(![look(v) isEqual:want], "a configuration shows", "it does not");
+    v.configuration = plain;
+    SAME(look(v), want, "a content view used again");
+  }
+}
+
 // The colour, as RRGGBBAA, at a point of what a view and its subviews draw.
 static unsigned color(UIView *v, double x, double y) {
   [v layoutIfNeeded];
@@ -374,5 +422,6 @@ void controls(UIWindow *w) {
   fields(w);
   labels();
   frames(w);
+  contents();
   skins(w);
 }

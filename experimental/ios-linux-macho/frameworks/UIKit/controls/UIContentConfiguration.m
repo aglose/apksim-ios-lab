@@ -209,7 +209,7 @@ static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColo
   _picture.hidden = !c.image;
   _picture.image = c.image;
   _picture.layer.cornerRadius = c.imageProperties.cornerRadius;
-  if (c.imageProperties.tintColor) _picture.tintColor = c.imageProperties.tintColor;
+  _picture.tintColor = c.imageProperties.tintColor;  // nil too: the view may be another row's, used again
   [self invalidateIntrinsicContentSize];
   [self setNeedsLayout];
 }
