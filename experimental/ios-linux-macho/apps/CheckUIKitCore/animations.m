@@ -364,6 +364,7 @@ static void stalls(void) {
   dispatch_source_set_timer(source, dispatch_time(DISPATCH_TIME_NOW, 0), 20 * NSEC_PER_MSEC, 0);
   dispatch_source_set_event_handler(source, ^{ sourced++; });
   dispatch_resume(source);
+  usleep(150000);  // more than the difference between the first and the second
   [CATransaction flush];
   usleep(600000);
   int links = t.ticks, timers = fired, sources = sourced;
