@@ -7,16 +7,12 @@
 #import <UIKit/UIKitDefines.h>
 #import <UIKit/UIResponder.h>
 #import <UIKit/UITraitCollection.h>
-#if __has_include(<UIKit/UIAppearance.h>)
-#import <UIKit/UIAppearance.h>
-#else
-@protocol UIAppearance <NSObject>
-@end
-@protocol UIAppearanceContainer <NSObject>
-@end
-#endif
 @class UIColor, UIImage, UIGestureRecognizer, UIWindow, UIView, UIViewController, UIScreen, UIMotionEffect;
-@protocol UIFocusEnvironment, UIInteraction;
+@protocol UIInteraction <NSObject>
+@property(nonatomic, readonly, weak) __kindof UIView *view;
+- (void)willMoveToView:(UIView *)view;
+- (void)didMoveToView:(UIView *)view;
+@end
 
 typedef NS_ENUM(NSInteger, UIViewAnimationCurve) {
   UIViewAnimationCurveEaseInOut, UIViewAnimationCurveEaseIn, UIViewAnimationCurveEaseOut, UIViewAnimationCurveLinear
@@ -81,8 +77,7 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 @property(readonly, nonatomic) CGRect bounds;
 @end
 
-@interface UIView : UIResponder <NSCoding, UIAppearance, UIAppearanceContainer, UITraitEnvironment, UICoordinateSpace,
-                                 CALayerDelegate>
+@interface UIView : UIResponder <NSCoding, UITraitEnvironment, UICoordinateSpace, CALayerDelegate>
 @property(class, nonatomic, readonly) Class layerClass;
 - (instancetype)initWithFrame:(CGRect)frame NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
@@ -285,7 +280,6 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 - (void)encodeRestorableStateWithCoder:(NSCoder *)coder;
 - (void)decodeRestorableStateWithCoder:(NSCoder *)coder;
 @end
-#if __has_include(<UIKit/UIViewAutoLayout.h>)
+#import <UIKit/UIAppearance.h>
 #import <UIKit/UIViewAutoLayout.h>
-#endif
 #endif
