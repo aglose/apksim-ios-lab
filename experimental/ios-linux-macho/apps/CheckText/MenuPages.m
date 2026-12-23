@@ -149,8 +149,46 @@
 }
 @end
 
+// A view that asks for the menu of whatever in it was pressed.
+@interface CTBox : UIView
+@end
+@implementation CTBox
+- (void)pressed:(UILongPressGestureRecognizer *)press {
+  if (press.state != UIGestureRecognizerStateBegan) return;
+  UIEditMenuInteraction *menu = (UIEditMenuInteraction *)self.interactions.firstObject;
+  CGPoint at = [press locationInView:self];
+  [menu presentEditMenuWithConfiguration:[UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:at]];
+}
+@end
+
 @implementation CTPagesController (Menu)
 - (void)showNewer {
+  UITextField *draft = [[UITextField alloc] initWithFrame:CGRectMake(20, 20, 300, 40)];
+  draft.borderStyle = UITextBorderStyleRoundedRect;
+  draft.accessibilityIdentifier = @"draft";
+  [self.page addSubview:draft];
+  CTBox *box = [[CTBox alloc] initWithFrame:CGRectMake(20, 200, 300, 60)];
+  box.backgroundColor = UIColor.secondarySystemBackgroundColor;
+  [box addInteraction:[[UIEditMenuInteraction alloc] initWithDelegate:nil]];
+  [box addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:box action:@selector(pressed:)]];
+  CTTag *inner = [[CTTag alloc] initWithFrame:CGRectMake(10, 10, 120, 40)];
+  inner.text = @"An inner bubble";
+  inner.userInteractionEnabled = YES;
+  [box addSubview:inner];
+  [self.page addSubview:box];
+  UITextView *said = [[UITextView alloc] initWithFrame:CGRectMake(20, 330, 200, 40)];
+  said.text = @"what was said";
+  said.editable = NO;
+  UIEditMenuInteraction *menu = [[UIEditMenuInteraction alloc] initWithDelegate:nil];
+  [said addInteraction:menu];
+  [self.page addSubview:said];
+  UIButton *ask = [UIButton buttonWithType:UIButtonTypeSystem];
+  ask.frame = CGRectMake(230, 330, 100, 40);
+  [ask setTitle:@"Ask it" forState:UIControlStateNormal];
+  UIEditMenuConfiguration *c = [UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:CGPointMake(50, 5)];
+  [ask addAction:[UIAction actionWithHandler:^(UIAction *a) { [menu presentEditMenuWithConfiguration:c]; }]
+      forControlEvents:UIControlEventTouchUpInside];
+  [self.page addSubview:ask];
   CTNewTag *tag = [[CTNewTag alloc] initWithFrame:CGRectMake(120, 120, 120, 40)];
   tag.text = @"A new bubble";
   tag.userInteractionEnabled = YES;

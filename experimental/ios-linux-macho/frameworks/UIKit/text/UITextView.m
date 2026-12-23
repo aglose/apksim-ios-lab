@@ -448,6 +448,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   return ![d respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)] ||
          [d textView:self shouldChangeTextInRange:range replacementText:text];
 }
+- (BOOL)_apxMayEdit { return _editable; }
+- (BOOL)_apxMaySelect { return _selectable; }
 - (NSString *)_apxPasted:(NSString *)text { return text; }
 - (void)_apxReplace:(NSRange)range with:(id)text {
   range = [self _apxClamp:range];

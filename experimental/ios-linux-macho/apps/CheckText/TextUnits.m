@@ -397,6 +397,31 @@ void check_text_view(UIView *place) {
   UITextSelectionRect *whole = [v selectionRectsForRange:slow].firstObject;
   CHECK(whole.rect.size.width > 20 && !whole.isVertical);
 
+  // Only to be read: what is selected can be copied, and nothing in the edit menu changes the text.
+  v.text = @"terms of use";
+  UIPasteboard.generalPasteboard.string = @"kept";
+  BOOL (^can)(SEL) = ^BOOL(SEL action) { return [v canPerformAction:action withSender:nil]; };
+  v.selectedRange = NSMakeRange(0, 5);
+  CHECK(can(@selector(copy:)) && can(@selector(cut:)) && can(@selector(paste:)) && can(@selector(delete:)));
+  v.editable = NO;
+  CHECK(can(@selector(copy:)) && can(@selector(selectAll:)));
+  CHECK(!can(@selector(cut:)));
+  CHECK(!can(@selector(paste:)));
+  CHECK(!can(@selector(delete:)));
+  [v paste:nil];
+  SAME(v.text, @"terms of use");
+  v.selectedRange = NSMakeRange(0, 5);
+  [v delete:nil];
+  SAME(v.text, @"terms of use");
+  v.selectedRange = NSMakeRange(0, 5);
+  [v cut:nil];
+  SAME(v.text, @"terms of use");
+  SAME(UIPasteboard.generalPasteboard.string, @"kept");
+  v.selectable = NO;
+  v.selectedRange = NSMakeRange(0, 0);
+  CHECK(!can(@selector(select:)) && !can(@selector(selectAll:)));
+  v.editable = v.selectable = YES;
+
   // Not scrolling: as high as its text.
   UITextView *grows = [[UITextView alloc] init];
   grows.font = font;
