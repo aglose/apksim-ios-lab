@@ -965,3 +965,16 @@ static NSData *writeBinary(id root) {
   return v;
 }
 @end
+
+@implementation NSString (NSExtendedStringPropertyListParsing)
+- (id)propertyList {
+  NSError *e = nil;
+  id v = [NSPropertyListSerialization propertyListWithData:[self dataUsingEncoding:NSUTF8StringEncoding] options:0 format:NULL error:&e];
+  if (!v) [NSException raise:NSParseErrorException format:@"*** -[NSString propertyList]: %@", e.userInfo[NSDebugDescriptionErrorKey]];
+  return v;
+}
+- (NSDictionary *)propertyListFromStringsFileFormat {
+  id v = [NSPropertyListSerialization propertyListWithData:[self dataUsingEncoding:NSUTF8StringEncoding] options:0 format:NULL error:NULL];
+  return [v isKindOfClass:[NSDictionary class]] ? v : nil;
+}
+@end
