@@ -189,7 +189,7 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
   if (out >= 0) close(out);
   return err;
 }
-- (int)copy:(NSString *)from to:(NSString *)to {
+- (int)_apxCopy:(NSString *)from to:(NSString *)to {
   struct stat st, there;
   if (lstat(FS(from), &st)) return errno;
   if ([_delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtPath:toPath:)] &&
@@ -208,14 +208,14 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
   if (!names) return err;
   if (mkdir(FS(to), st.st_mode & 0777)) return errno;
   for (NSString *name in names)
-    if ((err = [self copy:[from stringByAppendingPathComponent:name] to:[to stringByAppendingPathComponent:name]])) return err;
+    if ((err = [self _apxCopy:[from stringByAppendingPathComponent:name] to:[to stringByAppendingPathComponent:name]])) return err;
   return 0;
 }
 - (BOOL)copyItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
   if (!from || !to) APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd), from ? "destination path" : "source path");
   struct stat st;
   if (lstat(FS(from), &st)) return fail(errno, from, NO, error);
-  int err = [self copy:from to:to];
+  int err = [self _apxCopy:from to:to];
   return err ? fail(err, err == EEXIST ? to : from, YES, error) : YES;
 }
 - (BOOL)moveItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
@@ -227,7 +227,7 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
   if (!lstat(FS(to), &st)) return fail(EEXIST, to, YES, error);
   if (!rename(FS(from), FS(to))) return YES;
   if (errno != EXDEV) return fail(errno, from, YES, error);
-  int err = [self copy:from to:to];
+  int err = [self _apxCopy:from to:to];
   return err ? fail(err, from, YES, error) : [self removeItemAtPath:from error:error];
 }
 - (BOOL)linkItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
@@ -377,15 +377,15 @@ static int remove_all(NSString *path) {
   [_handler release];
   [super dealloc];
 }
-- (NSString *)currentPath { return [_root stringByAppendingPathComponent:_current]; }
+- (NSString *)_apxCurrentPath { return [_root stringByAppendingPathComponent:_current]; }
 - (id)nextObject {
   if (_enter && !_skip && !_stopped) {  // go into the folder that was returned last
     int err;
-    NSArray *names = names_in([self currentPath], &err);
+    NSArray *names = names_in([self _apxCurrentPath], &err);
     if (names) {
       [_levels addObject:[[[[names reverseObjectEnumerator] allObjects] mutableCopy] autorelease]];
       [_prefixes addObject:_current];
-    } else if (_handler && !_handler([NSURL fileURLWithPath:[self currentPath]], APXPosixError(err, [self currentPath], NO))) {
+    } else if (_handler && !_handler([NSURL fileURLWithPath:[self _apxCurrentPath]], APXPosixError(err, [self _apxCurrentPath], NO))) {
       _stopped = YES;
     }
   }
@@ -404,7 +404,7 @@ static int remove_all(NSString *path) {
     [_current release];
     _current = [[[_prefixes lastObject] stringByAppendingPathComponent:name] retain];
     struct stat st;
-    NSString *path = [self currentPath];
+    NSString *path = [self _apxCurrentPath];
     BOOL dir = !lstat(FS(path), &st) && S_ISDIR(st.st_mode);
     BOOL package = [@[@"app", @"bundle", @"framework"] containsObject:[name pathExtension]];
     _enter = dir && !(_options & NSDirectoryEnumerationSkipsSubdirectoryDescendants) &&
@@ -413,7 +413,7 @@ static int remove_all(NSString *path) {
   }
   return nil;
 }
-- (NSDictionary *)fileAttributes { return _current ? [[NSFileManager defaultManager] attributesOfItemAtPath:[self currentPath] error:NULL] : nil; }
+- (NSDictionary *)fileAttributes { return _current ? [[NSFileManager defaultManager] attributesOfItemAtPath:[self _apxCurrentPath] error:NULL] : nil; }
 - (NSDictionary *)directoryAttributes { return [[NSFileManager defaultManager] attributesOfItemAtPath:_root error:NULL]; }
 - (void)skipDescendents { _skip = YES; }
 - (NSUInteger)level { return _level; }

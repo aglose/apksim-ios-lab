@@ -229,14 +229,14 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
   return [[self now] countByEnumeratingWithState:s objects:b count:n];
 }
-- (IMP)own:(SEL)sel { return class_getMethodImplementation([_target class], sel); }
-- (void)change:(NSKeyValueChange)kind at:(NSUInteger)i by:(void (^)(NSMutableArray *))edit direct:(SEL)sel object:(id)o {
+- (IMP)_apxOwn:(SEL)sel { return class_getMethodImplementation([_target class], sel); }
+- (void)_apxChange:(NSKeyValueChange)kind at:(NSUInteger)i by:(void (^)(NSMutableArray *))edit direct:(SEL)sel object:(id)o {
   NSIndexSet *set = [NSIndexSet indexSetWithIndex:i];
   BOOL tell = [[_target class] automaticallyNotifiesObserversForKey:_key];
   if (tell) [_target willChange:kind valuesAtIndexes:set forKey:_key];
-  if (sel && kind == NSKeyValueChangeInsertion) ((void (*)(id, SEL, id, NSUInteger))[self own:sel])(_target, sel, o, i);
-  else if (sel && kind == NSKeyValueChangeRemoval) ((void (*)(id, SEL, NSUInteger))[self own:sel])(_target, sel, i);
-  else if (sel) ((void (*)(id, SEL, NSUInteger, id))[self own:sel])(_target, sel, i, o);
+  if (sel && kind == NSKeyValueChangeInsertion) ((void (*)(id, SEL, id, NSUInteger))[self _apxOwn:sel])(_target, sel, o, i);
+  else if (sel && kind == NSKeyValueChangeRemoval) ((void (*)(id, SEL, NSUInteger))[self _apxOwn:sel])(_target, sel, i);
+  else if (sel) ((void (*)(id, SEL, NSUInteger, id))[self _apxOwn:sel])(_target, sel, i, o);
   else {
     NSMutableArray *copy = [NSMutableArray arrayWithArray:[self now] ?: @[]];
     edit(copy);
@@ -245,13 +245,13 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
   if (tell) [_target didChange:kind valuesAtIndexes:set forKey:_key];
 }
 - (void)insertObject:(id)o atIndex:(NSUInteger)i {
-  [self change:NSKeyValueChangeInsertion at:i by:^(NSMutableArray *a) { [a insertObject:o atIndex:i]; } direct:_insert object:o];
+  [self _apxChange:NSKeyValueChangeInsertion at:i by:^(NSMutableArray *a) { [a insertObject:o atIndex:i]; } direct:_insert object:o];
 }
 - (void)removeObjectAtIndex:(NSUInteger)i {
-  [self change:NSKeyValueChangeRemoval at:i by:^(NSMutableArray *a) { [a removeObjectAtIndex:i]; } direct:_remove object:nil];
+  [self _apxChange:NSKeyValueChangeRemoval at:i by:^(NSMutableArray *a) { [a removeObjectAtIndex:i]; } direct:_remove object:nil];
 }
 - (void)replaceObjectAtIndex:(NSUInteger)i withObject:(id)o {
-  [self change:NSKeyValueChangeReplacement at:i by:^(NSMutableArray *a) { [a replaceObjectAtIndex:i withObject:o]; } direct:_replace
+  [self _apxChange:NSKeyValueChangeReplacement at:i by:^(NSMutableArray *a) { [a replaceObjectAtIndex:i withObject:o]; } direct:_replace
         object:o];
 }
 @end
@@ -268,7 +268,7 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 - (NSUInteger)count { return [[self now] count]; }
 - (id)member:(id)o { return [[self now] member:o]; }
 - (NSEnumerator *)objectEnumerator { return [[self now] objectEnumerator]; }
-- (void)change:(NSKeyValueSetMutationKind)kind object:(id)o direct:(SEL)sel {
+- (void)_apxChange:(NSKeyValueSetMutationKind)kind object:(id)o direct:(SEL)sel {
   NSSet *objects = [NSSet setWithObject:o];
   BOOL tell = [[_target class] automaticallyNotifiesObserversForKey:_key];
   if (tell) [_target willChangeValueForKey:_key withSetMutation:kind usingObjects:objects];
@@ -281,8 +281,8 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
   }
   if (tell) [_target didChangeValueForKey:_key withSetMutation:kind usingObjects:objects];
 }
-- (void)addObject:(id)o { [self change:NSKeyValueUnionSetMutation object:o direct:_add]; }
-- (void)removeObject:(id)o { [self change:NSKeyValueMinusSetMutation object:o direct:_remove]; }
+- (void)addObject:(id)o { [self _apxChange:NSKeyValueUnionSetMutation object:o direct:_add]; }
+- (void)removeObject:(id)o { [self _apxChange:NSKeyValueMinusSetMutation object:o direct:_remove]; }
 @end
 
 static id collection_proxy(id o, const Access *a) {

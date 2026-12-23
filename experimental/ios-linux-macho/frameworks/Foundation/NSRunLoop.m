@@ -140,7 +140,7 @@ NSRunLoop *APXRunLoopOfThread(NSThread *t) {
 - (CFRunLoopRef)getCFRunLoop { return (CFRunLoopRef)self; }
 - (NSRunLoopMode)currentMode { return _mode ?: _main ? NSDefaultRunLoopMode : nil; }
 
-- (void)wake {
+- (void)_apxWake {
   if (_main) { _wakes++; apx_run_loop_wake(); return; }
   pthread_mutex_lock(&_lock);
   _wakes++;
@@ -167,7 +167,7 @@ static void release_later(void *t) { [(id)t release]; }
   pthread_mutex_unlock(&_lock);
   if (_main) t->_host = apx_timer_start(t->_at, t->_interval, fire_from_host, t);
 }
-- (void)drop:(NSTimer *)t {
+- (void)_apxDrop:(NSTimer *)t {
   if (t->_loop != self) return;
   t->_loop = nil;
   t->_modes = 0;
@@ -182,14 +182,14 @@ static void release_later(void *t) { [(id)t release]; }
   if (_main && !apx_is_main_thread()) apx_main_async(release_later, t);  // the main thread may be about to fire it
   else [t autorelease];
 }
-- (void)moved:(NSTimer *)t {  // its time changed
+- (void)_apxMoved:(NSTimer *)t {  // its time changed
   t->_held = NO;
-  if (!_main) { [self wake]; return; }
+  if (!_main) { [self _apxWake]; return; }
   apx_timer_stop(t->_host);
   t->_host = apx_timer_start(t->_at, t->_interval, fire_from_host, t);
 }
 - (void)addPort:(NSPort *)port forMode:(NSRunLoopMode)mode { _ports++; }
-- (void)removePort:(NSPort *)port forMode:(NSRunLoopMode)mode { if (_ports) _ports--; [self wake]; }
+- (void)removePort:(NSPort *)port forMode:(NSRunLoopMode)mode { if (_ports) _ports--; [self _apxWake]; }
 - (NSDate *)limitDateForMode:(NSRunLoopMode)mode {
   if (is_empty(self, mode_bit(mode))) return nil;
   double next = INFINITY;
@@ -489,7 +489,7 @@ static NSTimer *schedule(NSTimer *t) { [[NSRunLoop currentRunLoop] addTimer:t fo
   if (_invalid) return;
   _invalid = YES;
   [[self retain] autorelease];
-  [_loop drop:self];
+  [_loop _apxDrop:self];
   id target = _target, info = _info;
   void (^block)(NSTimer *) = _block;
   _target = _info = nil;
@@ -506,7 +506,7 @@ static NSTimer *schedule(NSTimer *t) { [[NSRunLoop currentRunLoop] addTimer:t fo
 - (NSDate *)fireDate { return [NSDate dateWithTimeIntervalSinceNow:_at - apx_now()]; }
 - (void)setFireDate:(NSDate *)date {
   _at = apx_now() + MIN([date timeIntervalSinceNow], 1e10);
-  if (!_invalid) [_loop moved:self];
+  if (!_invalid) [_loop _apxMoved:self];
 }
 @end
 
@@ -583,10 +583,10 @@ CFRunLoopRunResult CFRunLoopRunInMode(CFRunLoopMode mode, CFTimeInterval seconds
   return run([NSRunLoop currentRunLoop], (NSString *)mode, seconds > 0 ? apx_now() + MIN(seconds, 1e9) : 0, once);
 }
 Boolean CFRunLoopIsWaiting(CFRunLoopRef rl) { return ((NSRunLoop *)rl)->_waiting; }
-void CFRunLoopWakeUp(CFRunLoopRef rl) { [(NSRunLoop *)rl wake]; }
+void CFRunLoopWakeUp(CFRunLoopRef rl) { [(NSRunLoop *)rl _apxWake]; }
 void CFRunLoopStop(CFRunLoopRef rl) {
   ((NSRunLoop *)rl)->_stops++;
-  [(NSRunLoop *)rl wake];
+  [(NSRunLoop *)rl _apxWake];
 }
 static NSArray *modes_of(CFTypeRef mode) {  // a mode or an array of them
   return !mode ? nil : [(id)mode isKindOfClass:[NSArray class]] ? (NSArray *)mode : @[ (NSString *)mode ];
@@ -719,7 +719,7 @@ void CFRunLoopAddTimer(CFRunLoopRef rl, CFRunLoopTimerRef t, CFRunLoopMode mode)
 }
 void CFRunLoopRemoveTimer(CFRunLoopRef rl, CFRunLoopTimerRef ref, CFRunLoopMode mode) {
   NSTimer *t = (NSTimer *)ref;
-  if (t->_loop == (NSRunLoop *)rl && !(t->_modes = without(t->_modes, mode))) [(NSRunLoop *)rl drop:t];
+  if (t->_loop == (NSRunLoop *)rl && !(t->_modes = without(t->_modes, mode))) [(NSRunLoop *)rl _apxDrop:t];
 }
 Boolean CFRunLoopContainsTimer(CFRunLoopRef rl, CFRunLoopTimerRef ref, CFRunLoopMode mode) {
   NSTimer *t = (NSTimer *)ref;
