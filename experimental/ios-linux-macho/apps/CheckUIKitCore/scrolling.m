@@ -46,6 +46,18 @@ static void refreshing(void) {
     s.refreshControl = nil;
   }
   [s removeFromSuperview];
+
+  // One that ends while it refreshes does so quietly.
+  Scrolled *d = [Scrolled new];
+  @autoreleasepool {
+    UIScrollView *ends = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
+    ends.contentSize = CGSizeMake(300, 2000);
+    ends.refreshControl = [UIRefreshControl new];
+    [ends.refreshControl beginRefreshing];
+    ends.contentOffset = CGPointMake(0, -100);
+    ends.delegate = d;
+  }
+  CHECK(d.scrolls == 0, "the end of a scroll view that refreshes", "told %d times", d.scrolls);
 }
 
 // Views that follow a scroll view observe its contentOffset, so every change has to go through the setter.

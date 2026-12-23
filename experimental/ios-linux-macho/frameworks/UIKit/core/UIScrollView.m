@@ -111,6 +111,7 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
   ApxScrollPan *_pan;
   UIPinchGestureRecognizer *_pinch;
   UIRefreshControl *_refresh;
+  __weak UIRefreshControl *_pulled;  // that one, or one an app added as a subview, as all did before iOS 10
   CADisplayLink *_link;
   double _startTime;
   Axis _x, _y;
@@ -144,6 +145,7 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
 }
 static void hold_loop(BOOL on);
 - (void)dealloc {
+  _scrollDelegate = nil;  // subviews that leave it now may still move the content, and nobody is told of that
   [_link invalidate];
   if (_holdsLoop) hold_loop(NO);
 }
@@ -196,7 +198,7 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   }
   if (CGPointEqualToPoint(old.origin, b.origin)) return;
   [self setNeedsLayout];
-  [_refresh _apxScrollViewDidScroll:self];
+  [self._apxPulled _apxScrollViewDidScroll:self];
   id<UIScrollViewDelegate> d = _scrollDelegate;
   if ([d respondsToSelector:@selector(scrollViewDidScroll:)]) [d scrollViewDidScroll:self];
   if (_draggingNow || _deceleratingNow || _animatingNow) [self _apxShowBars];
@@ -492,6 +494,13 @@ static CGPoint inside(CGPoint p, CGRect r) {
   _refresh = control;
   if (control) [self insertSubview:(UIView *)control atIndex:0];
 }
+- (void)_apxPulls:(UIRefreshControl *)control {
+  _pulled = control;
+}
+- (UIRefreshControl *)_apxPulled {
+  UIRefreshControl *r = _pulled;
+  return ((UIView *)r).superview == self ? r : nil;
+}
 - (BOOL)touchesShouldBegin:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event inContentView:(UIView *)view {
   return YES;
 }
@@ -676,7 +685,7 @@ static double page(double from, double now, double v, double size, double low, d
   if ([d respondsToSelector:@selector(scrollViewDidEndDragging:willDecelerate:)]) {
     [d scrollViewDidEndDragging:self willDecelerate:goes];
   }
-  [_refresh _apxScrollViewDidEndDragging:self];
+  [self._apxPulled _apxScrollViewDidEndDragging:self];
   if (!goes || _draggingNow || _animatingNow) {
     if (!goes) [self _apxFadeBars];
     [self _apxHoldLoop];

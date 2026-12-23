@@ -268,6 +268,9 @@ def check(app):
     screen(app, "room")
     same("room at the top while something loads", events(app, f"swipe {px(200, 200, 200, 600)} 300"),
          ["loads at -60", "loaded at 0"])
+    screen(app, "pulled")
+    same("pull to refresh, twice", [events(app, f"swipe {px(200, 200, 200, 600)} 300") for _ in range(2)],
+         [["refreshes 1"]] * 2)
     screen(app, "pages")
     page = events(app, f"swipe {px(300, 400, 150, 400)} 150")
     same("a page", page[-1:], ["at 393,0"])

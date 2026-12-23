@@ -379,6 +379,19 @@ static NSString *stateName(UIGestureRecognizerState s) {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
   s.delegate = _helper = [Room new];
 }
+// A refresh control that is only a subview, in a screen that has no table view controller: before iOS 10 there was no
+// other way.
+- (void)pulledScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
+  s.delegate = nil;
+  UIRefreshControl *r = [UIRefreshControl new];
+  [r addTarget:self action:@selector(refresh:) forControlEvents:UIControlEventValueChanged];
+  [s addSubview:r];
+}
+- (void)refresh:(UIRefreshControl *)r {
+  event(@"refreshes %d", r.refreshing);
+  [r performSelector:@selector(endRefreshing) withObject:nil afterDelay:0.1];
+}
 - (void)pagesScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];
   s.pagingEnabled = YES;
