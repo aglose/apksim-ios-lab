@@ -183,7 +183,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   apx_vc_begin(from, NO, animated);
   apx_vc_begin(to, YES, animated);
   BOOL forward = direction == UIPageViewControllerNavigationDirectionForward;
-  UIView *a = from.view, *b = to.view;
+  UIView *a = apx_vc_gather(from), *b = to.view;
   [_scroll addSubview:b];
   ApxTransition *t = _move = [[ApxTransition alloc] init];
   t.from = from, t.to = to, t.fromView = a, t.toView = b;
@@ -198,10 +198,10 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   t.finished = ^(BOOL done) {
     self->_changing++;
     self->_move = nil;
-    [a removeFromSuperview];
+    [apx_vc_gather(from) removeFromSuperview];
     apx_vc_end(from);
-    apx_vc_end(to);
-    from->_managed = to->_managed = NO;
+    apx_vc_arrive(to);
+    apx_vc_release(from), apx_vc_release(to);
     [to didMoveToParentViewController:self];
     [self _apxLeave:from];
     [self->_view setNeedsLayout];
@@ -213,7 +213,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 - (void)_apxLeave:(UIViewController *)vc {
   if (!vc || vc == _now) return;
   [vc willMoveToParentViewController:nil];
-  [vc.viewIfLoaded removeFromSuperview];
+  [apx_vc_gather(vc) removeFromSuperview];
   [vc removeFromParentViewController];
 }
 - (CGRect)_apxPlace:(int)slot {
@@ -264,10 +264,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   _scroll.contentInset = vertical ? UIEdgeInsetsMake(start, 0, end, 0) : UIEdgeInsetsMake(0, start, 0, end);
   [_scroll setContentOffset:vertical ? CGPointMake(0, one) : CGPointMake(one, 0) animated:NO];  // which also stops it
   _scroll.scrollEnabled = _dataSource != nil;
-  if (_now && !_move) {
-    if (_now.view.superview != _scroll) [_scroll addSubview:_now.view];
-    _now.view.frame = [self _apxPlace:1];
-  }
+  if (_now && !_move) apx_vc_show(_now, _scroll, [self _apxPlace:1]);
 }
 
 // ---- Under the finger ----
@@ -300,11 +297,11 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   if (to->_parent != self) return;  // only the delegate has heard of it, and does not want it
   _changing++;
   apx_vc_begin(to, NO, YES);
-  apx_vc_begin(_now, YES, YES);
-  [to.view removeFromSuperview];
+  if (!apx_vc_is_covered(_now)) apx_vc_begin(_now, YES, YES);
+  [apx_vc_gather(to) removeFromSuperview];
   apx_vc_end(to);
-  apx_vc_end(_now);
-  _now->_managed = to->_managed = NO;
+  apx_vc_arrive(_now);
+  apx_vc_release(_now), apx_vc_release(to);
   [to willMoveToParentViewController:nil];
   [to removeFromParentViewController];
   [self _apxChanged];
@@ -325,10 +322,10 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     _coming = nil;
     _now = to;
     BOOL forward = at > 1;
-    [from.view removeFromSuperview];
+    [apx_vc_gather(from) removeFromSuperview];
     apx_vc_end(from);
-    apx_vc_end(to);
-    from->_managed = to->_managed = NO;
+    apx_vc_arrive(to);
+    apx_vc_release(from), apx_vc_release(to);
     [to didMoveToParentViewController:self];
     [self _apxLeave:from];
     _askedAround = NO;
@@ -359,6 +356,6 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 }
 - (UIViewController *)_apxTopChild { return _now; }
 - (void)_apxPrepareToAppear {
-  if (_now && _now.view.superview != _scroll) [_scroll addSubview:_now.view];
+  if (_now) apx_vc_show(_now, _scroll, [self _apxPlace:1]);
 }
 @end

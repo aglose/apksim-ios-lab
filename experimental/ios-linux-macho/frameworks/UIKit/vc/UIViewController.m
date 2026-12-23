@@ -51,6 +51,12 @@ void apx_vc_end(UIViewController *vc) {
   }
 }
 
+void apx_vc_arrive(UIViewController *vc) {
+  UIWindow *window = vc->_view.window;
+  if (!window || window.hidden) apx_vc_begin(vc, NO, NO);
+  apx_vc_end(vc);
+}
+
 UIViewController *apx_vc_root(UIViewController *vc) {
   while (vc->_parent) vc = vc->_parent;
   return vc;
@@ -402,13 +408,19 @@ void apx_vc_status_bar_changed(void) {}
   for (UIViewController *child in [_children copy]) {  // one may leave when it hears of it
     CGSize old = child->_view ? child->_view.bounds.size : CGSizeZero, now = [self sizeForChildContentContainer:child
                                                                                         withParentContainerSize:size];
-    if (!CGSizeEqualToSize(old, now)) [child viewWillTransitionToSize:now withTransitionCoordinator:coordinator];
+    if (CGSizeEqualToSize(old, now)) continue;
+    UIPresentationController *pc = apx_vc_in_context(child);
+    [child viewWillTransitionToSize:now withTransitionCoordinator:coordinator];
+    [pc viewWillTransitionToSize:now withTransitionCoordinator:coordinator];
   }
 }
 - (void)willTransitionToTraitCollection:(UITraitCollection *)traits
               withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-  for (UIViewController *child in [_children copy])
+  for (UIViewController *child in [_children copy]) {
+    UIPresentationController *pc = apx_vc_in_context(child);
     [child willTransitionToTraitCollection:traits withTransitionCoordinator:coordinator];
+    [pc willTransitionToTraitCollection:traits withTransitionCoordinator:coordinator];
+  }
 }
 - (UIEdgeInsets)additionalSafeAreaInsets { return _extraInsets; }
 - (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets {
@@ -521,6 +533,7 @@ void apx_vc_status_bar_changed(void) {}
     [_children addObject:child];
     return;
   }
+  apx_vc_gone_first(child);  // the end of its dismissal would take its view away again
   [child willMoveToParentViewController:self];
   if (child->_parent) {
     UIViewController *old = child->_parent;
@@ -543,6 +556,7 @@ void apx_vc_status_bar_changed(void) {}
   UIViewController *old = _parent;
   if (!old) return;
   UIViewController *keep = self;
+  apx_vc_context_ends(self);  // nobody would bring that back
   _parent = nil;
   [old->_children removeObjectIdenticalTo:self];
   [keep didMoveToParentViewController:nil];
@@ -575,22 +589,31 @@ void apx_vc_status_bar_changed(void) {}
                        from, to];
   BOOL animated = duration > 0, forward = self.shouldAutomaticallyForwardAppearanceMethods;
   from->_managed = to->_managed = YES;
-  if (forward) apx_vc_begin(from, NO, animated), apx_vc_begin(to, YES, animated);
-  UIView *container = from.view.superview;
+  if (forward) {
+    apx_vc_begin(from, NO, animated);
+    if (!apx_vc_is_covered(to)) apx_vc_begin(to, YES, animated);
+  }
+  UIView *container = apx_vc_is_covered(from) ? apx_vc_in_context(from)->_container.superview : from.view.superview;
+  void (^add)(void) = ^{
+    CGRect frame = to.view.frame;
+    [container addSubview:apx_vc_gather(to)];
+    apx_vc_show(to, container, frame);
+  };
   void (^done)(BOOL) = ^(BOOL finished) {
-    [from.view removeFromSuperview];
-    if (forward) apx_vc_end(from), apx_vc_end(to);
-    from->_managed = to->_managed = NO;
+    [apx_vc_gather(from) removeFromSuperview];
+    apx_vc_place(to, to.view.frame);  // the app may have moved it
+    if (forward) apx_vc_end(from), apx_vc_arrive(to);
+    apx_vc_release(from), apx_vc_release(to);
     if (completion) completion(finished);
   };
   if (options & (7 << 20) && animated) {
     [UIView transitionWithView:container duration:duration options:options animations:^{
-      [container addSubview:to.view];
+      add();
       if (animations) animations();
     } completion:done];
     return;
   }
-  [container addSubview:to.view];
+  add();
   [UIView animateWithDuration:duration delay:0 options:options animations:animations ?: ^{} completion:done];
 }
 

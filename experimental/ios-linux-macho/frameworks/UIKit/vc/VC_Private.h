@@ -53,7 +53,20 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 // Appearance callbacks of a controller and the children that come with it. Ending runs children first.
 void apx_vc_begin(UIViewController *vc, BOOL appearing, BOOL animated);
 void apx_vc_end(UIViewController *vc);
+// The end of a move for one that stays: it goes at once when its container has left the screen meanwhile.
+void apx_vc_arrive(UIViewController *vc);
+void apx_vc_release(UIViewController *vc);  // the end of _managed, unless a presentation has its view
 UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
+
+// A container's child with what it presents in its own context (ContextPresentation.m). For any other child this is about
+// its view alone.
+UIPresentationController *apx_vc_in_context(UIViewController *vc);  // of what it presents there, or nil
+BOOL apx_vc_is_covered(UIViewController *vc);  // that is there in place of the child's view: the child does not appear
+ApxAppearance apx_vc_seen(UIViewController *vc);  // of the one that is seen there
+UIView *apx_vc_gather(UIViewController *vc);  // all in one view, to be moved or taken out
+void apx_vc_place(UIViewController *vc, CGRect frame);
+void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame);  // puts it in there, each by itself again
+void apx_vc_context_ends(UIViewController *vc);
 
 // The root view of a container: lays out its controller's bars and children in layoutSubviews.
 __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContainerView : UIView
@@ -98,6 +111,8 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
   CGRect _placeFrame;
   CGSize _placeSize;  // of the superview, then
   NSArray<NSLayoutConstraint *> *_placeConstraints;
+  BOOL _inContext;  // the container is beside the presenter's view, not in the window
+  UIView *_wrapper;  // has the container while the child is away
   enum { ApxNothing, ApxDismissed, ApxCalledOff } _untold;  // how it ended, until it has heard so
 }
 - (void)_apxLayout;
@@ -106,6 +121,7 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
 @end
 void apx_present(UIViewController *presented, UIViewController *source, BOOL animated, void (^completion)(void));
 void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void));
+void apx_vc_gone_first(UIViewController *vc);  // ends its dismissal, if it is on its way out
 
 UIPresentationController *apx_make_presentation(UIViewController *presented, UIViewController *presenting,
                                                 UIViewController *source);

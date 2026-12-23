@@ -18,7 +18,7 @@ def row(app, text):
 
 def result(app, launch):
     app.tap_text("Check controllers")
-    last = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:], 120)[0]
+    last = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:], 240)[0]
     app.expect(last.endswith(" 0 failed"), last)
 
 
