@@ -86,6 +86,71 @@ static void turning(UIWindow *w) {
   FRAME(s.viewControllers[0].view, 0, 0, w.bounds.size.width, w.bounds.size.height, "over the whole width");
 }
 
+// Columns become one stack and columns again: what one of them presents in its own context is there each time.
+static void narrowing(UIWindow *w) {
+  for (int how = 0; how < 12; how++) {
+    BOOL covers = how & 1, presents = !(how & 2);
+    int kind = how / 4;  // columns by their names, a list with the detail itself, one with its navigation controller
+    if (covers && !presents) continue;
+    UIViewController *outer = page(@"Outer"), *list = page(@"List"), *detail = page(@"Detail"), *y = page(@"Presented");
+    UINavigationController *all = [[UINavigationController alloc] initWithRootViewController:list];
+    UISplitViewController *s = [[UISplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+    if (kind) {
+      s = [[UISplitViewController alloc] init];
+      s.viewControllers = @[ all, kind == 1 ? detail : [[UINavigationController alloc] initWithRootViewController:detail] ];
+    } else {
+      [all setViewControllers:@[] animated:NO];
+      [s setViewController:list forColumn:UISplitViewControllerColumnPrimary];
+      [s setViewController:detail forColumn:UISplitViewControllerColumnSecondary];
+    }
+    s.preferredDisplayMode = UISplitViewControllerDisplayModeOneBesideSecondary;
+    [outer addChildViewController:s];
+    s.view.frame = outer.view.bounds;
+    [outer.view addSubview:s.view];
+    [s didMoveToParentViewController:outer];
+    void (^width)(UIUserInterfaceSizeClass) = ^(UIUserInterfaceSizeClass c) {
+      [outer setOverrideTraitCollection:[UITraitCollection traitCollectionWithHorizontalSizeClass:c]
+                 forChildViewController:s];
+      until(^{ return (BOOL)(s.collapsed == (c == UIUserInterfaceSizeClassCompact)); });
+      spin(0.1);
+      [w layoutIfNeeded];
+    };
+    w.rootViewController = outer;
+    width(UIUserInterfaceSizeClassRegular);
+    until(^{ return (BOOL)(detail.view.window != nil); });
+    spin(0.1);
+    // It fills the detail column, or the stack.
+    BOOL (^there)(UIViewController *) = ^BOOL(UIViewController *vc) {
+      CGRect f = [vc.view convertRect:vc.view.bounds toView:w], all = w.bounds;
+      double left = s.collapsed ? 0 : s.primaryColumnWidth + 1 / UIScreen.mainScreen.scale;
+      UIView *hit = [w hitTest:CGPointMake(CGRectGetMidX(f), CGRectGetMidY(f)) withEvent:nil];
+      return vc.view.window && CGRectEqualToRect(f, CGRectMake(left, 0, all.size.width - left, all.size.height)) &&
+             [hit isDescendantOfView:vc.view];
+    };
+    UIViewController *top = presents ? y : detail;
+    detail.definesPresentationContext = YES;
+    if (presents) {
+      y.modalPresentationStyle = covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext;
+      [detail presentViewController:y animated:NO completion:nil];
+      until(^{ return (BOOL)(y.view.window && !y.isBeingPresented); });
+    }
+    for (int times = 0; times < 2; times++) {
+      width(UIUserInterfaceSizeClassCompact);
+      CHECK(there(top) && !list.view.window, "one stack, with the detail and what it presents", "%d %d", how, times);
+      width(UIUserInterfaceSizeClassRegular);
+      CHECK(there(top) && list.view.window, "columns, with the same", "%d %d: %d %g", how, times,
+            top.view.window != nil, top.view.bounds.size.width);
+    }
+    if (!presents) continue;
+    CHECK(detail.presentedViewController == y && (detail.view.window != nil) == !covers, "it was never dismissed", "%d",
+          how);
+    [detail dismissViewControllerAnimated:NO completion:nil];
+    until(^{ return (BOOL)!detail.presentedViewController; });
+    spin(0.05);
+    CHECK(there(detail) && !y.view.window, "until the app does", "%d", how);
+  }
+}
+
 // What a column presents in its own context lies in its place, also after a layout, and goes and comes with it.
 static void presenting(UIWindow *w, UISplitViewController *s, UIViewController *column, BOOL hides) {
   column.definesPresentationContext = YES;
@@ -186,6 +251,7 @@ static void tablet(UIWindow *w) {
 void split(UIWindow *w) {
   if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) tablet(w);
   else phone(w), turning(w);
+  narrowing(w);
 }
 
 UIViewController *splitDemo(void) {

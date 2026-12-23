@@ -18,6 +18,7 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
   BOOL _appearAnimated, _saidAppearing;
   BOOL _managed;  // its container (or a presentation) runs its appearance callbacks, not the window hooks
   BOOL _beingPresented, _beingDismissed, _movingToParent, _movingFromParent;
+  BOOL _removed;  // by the app, with -removeFromParentViewController, from a parent that lets it go when its move is over
   BOOL _loadingView;
   UIPresentationController *_presentationController;
   ApxTransition *_transition;  // running with this controller as container or presenter
@@ -32,6 +33,7 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 - (void)_apxAddChild:(UIViewController *)child;  // containment alone; the public methods also go to the list of tabs or the stack
 - (void)_apxLeaveParent;
 - (BOOL)_apxLetGoOf:(UIViewController *)child;  // YES: it was on such a list, and has left with its place there
+- (BOOL)_apxPlacesChildren;  // a container of UIKit, which puts their views in place
 - (NSArray<UIViewController *> *)_apxVisibleChildren;  // those that appear and disappear with it
 - (void)_apxPrepareToAppear;  // containers put the visible child's view in place
 - (UIViewController *)_apxTopChild;  // the child the user sees in front
@@ -66,7 +68,15 @@ ApxAppearance apx_vc_seen(UIViewController *vc);  // of the one that is seen the
 UIView *apx_vc_gather(UIViewController *vc);  // all in one view, to be moved or taken out
 void apx_vc_place(UIViewController *vc, CGRect frame);
 void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame);  // puts it in there, each by itself again
+void apx_vc_take_out(UIViewController *vc, UIView *room, BOOL leaves);  // unless another container has it by now
+// A child that is popped, or is no tab any more, ends what it presents there. One that the app removes from its parent
+// may only be on its way to another, or come back: it goes on presenting, out of sight.
 void apx_vc_context_ends(UIViewController *vc);
+void apx_vc_context_leaves(UIViewController *vc);
+void apx_vc_context_follows(UIViewController *vc);  // to where the child's view is, in a container of the app's own
+void apx_vc_view_moved(UIViewController *vc);  // into a window, or out of it
+void apx_vc_finish_presentations(UIViewController *vc);
+void apx_vc_present_beside(UIViewController *vc);  // where its view is now, or in its place
 
 // The root view of a container: lays out its controller's bars and children in layoutSubviews.
 __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContainerView : UIView

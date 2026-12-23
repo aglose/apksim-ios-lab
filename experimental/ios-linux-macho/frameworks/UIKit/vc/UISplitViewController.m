@@ -121,6 +121,7 @@ enum {
   _controllers = [controllers copy];
   [self _apxChanged];
 }
+- (BOOL)_apxPlacesChildren { return YES; }
 - (void)_apxLeave:(UIViewController *)child {
   if (child.parentViewController != self) return;
   [child willMoveToParentViewController:nil];
@@ -219,9 +220,8 @@ enum {
     _main = main;
     if (main) {
       [self addChildViewController:main];
-      main.view.frame = _view.bounds;
+      apx_vc_show(main, _view, _view.bounds);
       main.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-      [_view addSubview:main.view];
       [main didMoveToParentViewController:self];
     }
   }
@@ -272,6 +272,11 @@ enum {
     UIViewController *vc = [self _apxShownAt:c];
     if (!vc) continue;
     if (vc.parentViewController != self) {
+      // One without a navigation controller of its own was pushed as it is.
+      UINavigationController *nav = vc.navigationController;
+      NSMutableArray *rest = [nav.viewControllers mutableCopy];
+      [rest removeObjectIdenticalTo:vc];
+      if (rest.count && rest.count < nav.viewControllers.count) [nav setViewControllers:rest animated:NO];
       [self addChildViewController:vc];
       [vc didMoveToParentViewController:self];
     }

@@ -96,6 +96,7 @@ void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
 void apx_view_did_move_to_window(UIView *view) {
   UIViewController *vc = view._apxViewController;
   if (!vc) return;
+  if (vc->_presented) apx_vc_view_moved(vc);
   if (view.window) say_appearing(vc);
   if (vc->_managed || left_to_app(vc)) return;
   ApxAppearance want = view.window ? ApxAppearing : ApxDisappearing;
@@ -528,6 +529,7 @@ void apx_vc_status_bar_changed(void) {}
   if (child == self || [self _apxHasAncestor:child])
     [NSException raise:NSInvalidArgumentException
                 format:@"A view controller cannot be added as a child of itself or its descendant: %@", child];
+  child->_removed = NO;
   if (child->_parent == self) {
     [_children removeObjectIdenticalTo:child];
     [_children addObject:child];
@@ -542,6 +544,7 @@ void apx_vc_status_bar_changed(void) {}
   }
   [_children addObject:child];
   child->_parent = self;
+  apx_vc_context_follows(child);
 }
 - (BOOL)_apxHasAncestor:(UIViewController *)vc {
   for (UIViewController *p = _parent; p; p = p->_parent)
@@ -549,14 +552,18 @@ void apx_vc_status_bar_changed(void) {}
   return NO;
 }
 - (void)removeFromParentViewController {
+  _removed = _parent != nil;
   if (![_parent _apxLetGoOf:self]) [self _apxLeaveParent];
 }
+- (BOOL)_apxPlacesChildren { return NO; }
 - (BOOL)_apxLetGoOf:(UIViewController *)child { return NO; }
 - (void)_apxLeaveParent {
   UIViewController *old = _parent;
   if (!old) return;
   UIViewController *keep = self;
-  apx_vc_context_ends(self);  // nobody would bring that back
+  if (_removed) apx_vc_context_leaves(self);
+  else apx_vc_context_ends(self);
+  _removed = NO;
   _parent = nil;
   [old->_children removeObjectIdenticalTo:self];
   [keep didMoveToParentViewController:nil];
@@ -600,7 +607,7 @@ void apx_vc_status_bar_changed(void) {}
     apx_vc_show(to, container, frame);
   };
   void (^done)(BOOL) = ^(BOOL finished) {
-    [apx_vc_gather(from) removeFromSuperview];
+    apx_vc_take_out(from, container, NO);
     apx_vc_place(to, to.view.frame);  // the app may have moved it
     if (forward) apx_vc_end(from), apx_vc_arrive(to);
     apx_vc_release(from), apx_vc_release(to);

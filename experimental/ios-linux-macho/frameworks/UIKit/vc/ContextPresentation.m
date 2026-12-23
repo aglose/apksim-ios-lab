@@ -84,10 +84,58 @@ void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame) {
   apx_vc_place(vc, frame);
 }
 
+void apx_vc_take_out(UIViewController *vc, UIView *room, BOOL leaves) {
+  if (leaves && !vc->_removed) apx_vc_context_ends(vc);
+  UIPresentationController *pc = apx_vc_in_context(vc);
+  if ([vc->_view isDescendantOfView:room] || (pc && [pc->_container isDescendantOfView:room]))
+    [apx_vc_gather(vc) removeFromSuperview];
+}
+
+// ---- A child that leaves its parent ----
+
 void apx_vc_context_ends(UIViewController *vc) {
   UIPresentationController *pc = apx_vc_in_context(vc);
   if (!pc) return;
-  [pc->_container removeFromSuperview];
+  UIView *box = pc->_container, *wrapper = wrapper_of(vc);
+  if (apx_vc_is_covered(vc)) [vc->_view removeFromSuperview];
   apx_vc_loses_place(vc);
+  // It is dismissed before its views go: what it hears of that is that it is being dismissed.
   apx_dismiss(vc, NO, nil);
+  [box removeFromSuperview];
+  if (!wrapper.subviews.count) [wrapper removeFromSuperview];
+}
+
+void apx_vc_context_leaves(UIViewController *vc) {
+  UIPresentationController *pc = apx_vc_in_context(vc);
+  if (!pc) return;
+  if (!vc->_presented->_beingDismissed) apx_vc_finish_presentations(vc);
+  if (apx_vc_in_context(vc) != pc) return;
+  UIView *box = pc->_container, *wrapper = wrapper_of(vc);
+  // If the child's view lies there still, either it goes when that does, or both stay.
+  if (wrapper || vc->_presented->_beingDismissed || vc->_view.superview != box.superview)
+    [wrapper ?: box removeFromSuperview];
+  apx_vc_loses_place(vc);
+}
+
+// The containers of UIKit see to both views themselves. With one of the app's own, which knows only the child's, what
+// that presents has to go after it. One that had no parent when it began to present is not a child.
+static BOOL follows(UIViewController *vc) {
+  UIPresentationController *pc = apx_vc_in_context(vc);
+  return pc && !pc->_presentingVC && !vc->_transition && !vc->_presented->_beingDismissed &&
+         ![vc->_parent _apxPlacesChildren] && vc->_view.superview != pc->_container.superview;
+}
+// In the next turn: the app gives the view its frame, or constraints, right after it has put it there.
+void apx_vc_context_follows(UIViewController *vc) {
+  if (!apx_vc_in_context(vc)) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!vc->_view.window || !follows(vc)) return;
+    [vc->_view.window layoutIfNeeded];
+    if (vc->_view.window && follows(vc)) apx_vc_present_beside(vc);
+  });
+}
+void apx_vc_view_moved(UIViewController *vc) {
+  if (!follows(vc)) return;
+  UIPresentationController *pc = apx_vc_in_context(vc);
+  if (vc->_view.window) apx_vc_context_follows(vc);
+  else if (!pc->_keepsView) [pc->_container removeFromSuperview];
 }

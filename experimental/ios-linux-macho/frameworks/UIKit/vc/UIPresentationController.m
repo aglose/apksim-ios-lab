@@ -402,6 +402,15 @@ static void end_presentation(UIPresentationController *pc, UIViewController *vc)
   BOOL own = vc.modalPresentationStyle == UIModalPresentationCustom && pc->_style == UIModalPresentationCustom;
   if (!own && vc->_presentationController == pc) vc->_presentationController = nil;
 }
+void apx_vc_present_beside(UIViewController *vc) {
+  UIPresentationController *pc = vc->_presented->_presentationController;
+  UIView *view = vc->_view;
+  pc->_container.frame = view.frame;
+  [view.superview insertSubview:pc->_container aboveSubview:view];
+  if (!pc->_keepsView) return;
+  keep_view(pc, view);
+  [view removeFromSuperview];
+}
 static UIPresentationController *keeper_of_view(UIViewController *vc) {
   UIPresentationController *pc = vc->_presented ? vc->_presented->_presentationController : nil;
   return pc && pc->_keepsView ? pc : nil;
@@ -434,6 +443,7 @@ static void finish_from(UIViewController *presenter) {
     if (p->_transition._apxStarting) return;
   for (UIViewController *p = presenter; p; p = p->_presented) finish(p->_transition);
 }
+void apx_vc_finish_presentations(UIViewController *vc) { finish_from(vc); }
 static BOOL in_transition(UIViewController *presenter) {
   for (UIViewController *p = presenter; p; p = p->_presented)
     if (p->_transition) return YES;

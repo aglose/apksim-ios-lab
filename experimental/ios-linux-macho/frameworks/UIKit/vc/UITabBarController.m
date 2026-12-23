@@ -112,7 +112,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
       }
       if (vc == _shown) {
         _shown = nil;
-        [apx_vc_gather(vc) removeFromSuperview];
+        apx_vc_take_out(vc, _content, YES);
       }
       [vc _apxLeaveParent];
     }
@@ -142,6 +142,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (!child || [_tabs containsObject:child]) [self _apxAddChild:child];
   else self.viewControllers = [_tabs ?: @[] arrayByAddingObject:child];
 }
+- (BOOL)_apxPlacesChildren { return YES; }
 - (BOOL)_apxLetGoOf:(UIViewController *)child {
   if (![_tabs containsObject:child]) return NO;
   NSMutableArray *rest = [_tabs mutableCopy];
@@ -286,7 +287,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   apx_vc_place(to, [self _apxFrameFor:to]);
   void (^done)(BOOL) = ^(BOOL completed) {
     apx_vc_show(to, self->_content, view.frame);
-    [apx_vc_gather(from) removeFromSuperview];
+    apx_vc_take_out(from, self->_content, from->_parent == self && ![self->_tabs containsObject:from]);
     apx_vc_end(from);
     apx_vc_arrive(to);
     apx_vc_release(from), apx_vc_release(to);

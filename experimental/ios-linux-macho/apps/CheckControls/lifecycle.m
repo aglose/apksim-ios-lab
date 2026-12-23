@@ -1925,12 +1925,16 @@ static void poppedOff(UIWindow *w) {
     __weak Page *gone;
     __weak Page *went;
     __weak Page *above;
+    __block int told = 0;
     Page *a = [Page named:@"A"];
     UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
     w.rootViewController = n;
     until(^{ return [heard containsObject:@"A.+did"]; });
     @autoreleasepool {
-      Page *b = gone = [Page named:@"B"], *y = went = [Page named:@"Y"], *z = above = [Page named:@"Z"], *p = b;
+      Eager *e = eager(@"Y");
+      __weak Eager *weak = e;
+      e.at[@"-will"] = e.at[@"-did"] = ^{ told += weak.beingDismissed; };
+      Page *b = gone = [Page named:@"B"], *y = went = e, *z = above = [Page named:@"Z"], *p = b;
       [n pushViewController:b animated:NO];
       until(^{ return [heard containsObject:@"B.+did"]; });
       if (more == 2) {
@@ -1950,8 +1954,9 @@ static void poppedOff(UIWindow *w) {
       THERE((@[ a, b, y, z ]), @[ a ], "one is popped with what it presents", @"%d", how);
       CHECK(seen(a) && w.subviews.count == 1, "and does not leave it behind", "%d", how);
       CHECK(more == 2 || !b.presentedViewController, "it no longer presents", "%d", how);
-      p = b = y = z = nil;
+      p = b = y = z = e = nil;
     }
+    CHECK(more || told == 2, "which hears that it is dismissed", "%d: %d", how, told);
     until(^{ return (BOOL)(!gone && !went && !above); });
     CHECK(!gone && !went && !above, "and all are freed", "%d: %d %d %d", how, gone != nil, went != nil, above != nil);
     take();
@@ -1973,14 +1978,15 @@ static void poppedOff(UIWindow *w) {
     [c removeFromParentViewController];
     spin(0.1);
     SHOWS(r, (@[ r, c, y ]), "a child leaves with what it presents", @"%d", covers);
-    CHECK(seen(r) && !r.view.subviews.count && !c.presentedViewController, "and ends it", "%d", covers);
+    CHECK(seen(r) && !r.view.subviews.count && c.presentedViewController == y, "which may be for another place", "%d",
+          covers);
     Page *a = [Page named:@"A"];
     UITabBarController *t = [UITabBarController new];
     t.viewControllers = @[ c, a ];
     take();
     w.rootViewController = t;
-    until(^{ return [heard containsObject:@"C.+did"]; });
-    present(c, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
+    until(^{ return [heard containsObject:@"Y.+did"]; });
+    CHECK(seen(y), "as a tab it still presents it", "%d", covers);
     startWith(covers ? @[ y ] : @[ c, y ]);
     t.viewControllers = @[ a ];
     until(^{ return [heard containsObject:@"A.+did"]; });
@@ -2022,6 +2028,128 @@ static void poppedOff(UIWindow *w) {
 }
 
 // What the container does to the place of a child counts for what the child presents, there or away.
+// The app takes a child out of one container and gives it to another, or back: what it presents comes with it.
+static void given(UIWindow *w) {
+  for (NSString *kind in @[ @"none", @"stack", @"tabs", @"pages", @"own" ])
+    for (int how = 0; how < 16; how++) {
+      BOOL covers = how & 1, back = how & 2;
+      int way = how / 4;  // leaves and is given away at once, or later; its view goes last; it does not leave first
+      BOOL own = [kind isEqual:@"none"];
+      if ((!own && way > 1) || (back && (!own || way == 3))) continue;
+      NSString *which = [NSString stringWithFormat:@"%@ %d", kind, how];
+      Page *r = root(w, @"R"), *c = [Page named:@"C"], *y = [Page named:@"Y"], *b = [Page named:@"B"],
+           *p = [Page named:@"P"], *q = back ? p : [Page named:@"Q"];
+      void (^put)(Page *, UIViewController *) = ^(Page *into, UIViewController *vc) {
+        [into addChildViewController:vc];
+        [into.view addSubview:vc.view];
+        vc.view.frame = into.view.bounds;
+        [vc didMoveToParentViewController:into];
+      };
+      put(r, p);
+      p.view.frame = CGRectMake(0, 0, w.bounds.size.width, 300);
+      put(p, c);
+      if (!back) put(r, q);
+      if (!back) q.view.frame = CGRectMake(0, 300, w.bounds.size.width, 400);
+      c.definesPresentationContext = YES;
+      spin(0.05);
+      present(c, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
+      NSArray *here = covers ? @[ y ] : @[ c, y ], *all = @[ c, y ];
+      startWith(here);
+      if (way != 3) {
+        [c willMoveToParentViewController:nil];
+        if (way != 2) [c.view removeFromSuperview];
+        [c removeFromParentViewController];
+        if (way == 2) [c.view removeFromSuperview];
+        if (way == 1) {
+          THERE(all, @[], "a child is taken with what it presents", @"%@", which);
+          CHECK(!p.view.subviews.count && c.presentedViewController == y && !y.beingDismissed, "and keeps it", "%s",
+                which.UTF8String);
+        }
+      }
+      UIView *room = q.view;
+      if (own) {
+        put(q, c);
+      } else {
+        Moves go = moves(kind, c, b, nil);
+        put(q, go.container);
+        room = go.container.view;
+      }
+      spin(0.05);
+      THERE(all, here, "a child is given to another container", @"%@", which);
+      CHECK(c.presentedViewController == y && [y.view isDescendantOfView:room] && (back || !p.view.subviews.count),
+            "with what it presents", "%s", which.UTF8String);
+      if (own) {
+        CHECK(room.subviews.count == here.count && [y.view isDescendantOfView:room.subviews.lastObject],
+              "which lies on it", "%s: %lu", which.UTF8String, (unsigned long)room.subviews.count);
+        FRAME(y.view.superview, 0, 0, room.bounds.size.width, room.bounds.size.height, "in its new place");
+      }
+      startWith(here);
+      dismiss(c, NO);
+      THERE(all, @[ c ], "and then without it", @"%@", which);
+      if (own) FRAME(c.view, 0, 0, room.bounds.size.width, room.bounds.size.height, "it stays there");
+      take();
+    }
+
+  // Pages come and go: one that is turned back to presents what it did.
+  for (int how = 0; how < 6; how++) {
+    BOOL covers = how & 1;
+    int way = how / 2;  // set, set with animation, turned
+    Page *a = [Page named:@"A"], *b = [Page named:@"B"], *y = [Page named:@"Y"];
+    a.definesPresentationContext = YES;
+    Moves go = moves(@"pages", a, b, nil);
+    w.rootViewController = go.container;
+    until(^{ return [heard containsObject:@"A.+did"]; });
+    spin(0.05);
+    present(a, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
+    UIScrollView *s = (UIScrollView *)y.view.superview.superview;
+    NSArray *here = covers ? @[ y ] : @[ a, y ], *all = @[ a, b, y ];
+    startWith(here);
+    for (int back = 0; back < 2; back++) {
+      if (way < 2) (back ? go.back : go.there)(way);
+      else drag(s, back ? -0.8 : 0.8), letGo(s);
+      until(^{ return (BOOL)(go.container.childViewControllers.count == 1); });
+      THERE(all, (back ? here : @[ b ]), "a page is turned, and back", @"%d %d", how, back);
+    }
+    CHECK(seen(y) && a.presentedViewController == y, "and presents what it did", "%d", how);
+    dismiss(a, NO);
+    THERE(all, @[ a ], "until that is dismissed", @"%d", how);
+    take();
+  }
+
+  // One stack gives a page to another while it is popped, and is late to notice.
+  for (int how = 0; how < 12; how++) {
+    BOOL covers = how & 1, presents = !(how & 2);
+    int way = how / 4;  // before the pop begins, while it runs, in the same turn with the other one laid out first
+    if (!presents && covers) continue;
+    Page *r = root(w, @"R"), *a = [Page named:@"A"], *b = [Page named:@"B"], *y = [Page named:@"Y"];
+    UINavigationController *one = [[UINavigationController alloc] initWithRootViewController:a],
+                           *two = [[UINavigationController alloc] init];
+    double half = w.bounds.size.height / 2;
+    for (UINavigationController *n in @[ one, two ]) {
+      [r addChildViewController:n];
+      n.view.frame = CGRectMake(0, n == one ? 0 : half, w.bounds.size.width, half);
+      [r.view addSubview:n.view];
+      [n didMoveToParentViewController:r];
+    }
+    [one pushViewController:b animated:NO];
+    until(^{ return [heard containsObject:@"B.+did"]; });
+    b.definesPresentationContext = YES;
+    if (presents) present(b, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
+    NSArray *here = !presents ? @[ b ] : covers ? @[ y ] : @[ b, y ];
+    startWith(here);
+    [one popViewControllerAnimated:way == 1];
+    if (way == 1) spin(0.05);
+    [two setViewControllers:@[ b ] animated:NO];
+    if (way == 2) [two.view layoutIfNeeded];
+    until(^{ return (BOOL)!one.transitionCoordinator; });
+    THERE((@[ a, b, y ]), [here arrayByAddingObject:a], "one stack gives a page to another", @"%d", how);
+    UIViewController *top = here.lastObject;
+    CHECK([top.view isDescendantOfView:two.view] && b.presentedViewController == (presents ? y : nil),
+          "and it is there", "%d", how);
+    take();
+  }
+}
+
 static void placed(UIWindow *w) {
   for (int how = 0; how < 8; how++) {
     BOOL covers = how & 1, away = how & 2, stack = how & 4;
@@ -2114,6 +2242,7 @@ static void together(UIWindow *w) {
   taken(w);
   inContext(w);
   poppedOff(w);
+  given(w);
   placed(w);
   both(w);
   root(w, @"R");
