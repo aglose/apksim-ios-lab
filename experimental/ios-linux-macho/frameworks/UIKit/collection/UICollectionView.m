@@ -203,6 +203,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)_apxPrepare {
   _preparing = YES;
   [_layout prepareLayout];
+  [_layout _apxComplete];
   _preparing = NO;
   _ready = YES;
 }

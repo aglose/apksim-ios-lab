@@ -208,6 +208,7 @@ static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath 
 }
 
 - (void)prepareLayout {}
+- (void)_apxComplete {}
 - (NSArray *)layoutAttributesForElementsInRect:(CGRect)rect { return nil; }
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path { return nil; }
 - (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind
