@@ -1,0 +1,922 @@
+// Text and images for the frameworks (apx.h "Text" and "Images"): FreeType measures, cairo draws, cairo/libpng, zlib and
+// libjpeg decode and encode.
+//
+// The system font is Inter, sized and spaced to stand in for San Francisco: scaled so that its capitals are as tall as
+// SF Pro's, and tracked per size as SF Pro is. Widths of ordinary labels come out within about 1% of iOS, so text wraps
+// and truncates where it does on a device.
+#include "apx.h"
+
+#include <cairo-ft.h>
+#include <cairo.h>
+#include <dirent.h>
+#include <ft2build.h>
+#include <math.h>
+#include <pthread.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <zlib.h>
+#include FT_FREETYPE_H
+#include FT_ADVANCES_H
+#include FT_TRUETYPE_TABLES_H
+// After stdio.h, which it needs.
+#include <jpeglib.h>
+
+// Drawing text as an outline (stroked text, clipping to text) is not part of apx.h's first contract.
+// SYMBOLS-BEGIN
+// X(apx_text_path)
+// SYMBOLS-END
+void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
+
+// One lock for FreeType, the font index and the glyph caches. cairo draws from faces of its own (see cairo_face).
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static FT_Library ft;
+
+// ---- Font files ----
+
+typedef struct {
+  char *path, *family;
+  int face_index;
+  int weight, italic, mono, color, symbol;
+  int opened;  // family and the rest are known
+  int failed;
+  FT_Face face;               // for measuring
+  cairo_font_face_t *cairo;   // for drawing, over a face of its own
+} File;
+
+static File *files;
+static int file_count, file_cap, scanned;
+
+static int is_font_name(const char *name) {
+  const char *dot = strrchr(name, '.');
+  return dot && (!strcasecmp(dot, ".ttf") || !strcasecmp(dot, ".otf") || !strcasecmp(dot, ".ttc") || !strcasecmp(dot, ".otc"));
+}
+
+static int add_file(const char *path, int face_index) {
+  for (int i = 0; i < file_count; i++)
+    if (files[i].face_index == face_index && !strcmp(files[i].path, path)) return i;
+  if (file_count == file_cap) {
+    file_cap = file_cap ? file_cap * 2 : 128;
+    files = realloc(files, file_cap * sizeof *files);
+    if (!files) abort();
+  }
+  files[file_count] = (File){.path = strdup(path), .face_index = face_index};
+  return file_count++;
+}
+
+static void scan_dir(const char *dir, int depth) {
+  DIR *d = opendir(dir);
+  if (!d) return;
+  struct dirent *e;
+  while ((e = readdir(d)) && file_count < 4000) {
+    if (e->d_name[0] == '.') continue;
+    char path[4096];
+    if (snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= (int)sizeof path) continue;
+    struct stat st;
+    if (stat(path, &st)) continue;
+    if (S_ISDIR(st.st_mode)) {
+      if (depth < 8) scan_dir(path, depth + 1);
+    } else if (is_font_name(e->d_name)) {
+      add_file(path, 0);
+    }
+  }
+  closedir(d);
+}
+
+static int by_path(const void *a, const void *b) { return strcmp(((const File *)a)->path, ((const File *)b)->path); }
+
+static void scan_fonts(void) {
+  if (scanned) return;
+  scanned = 1;
+  if (!ft && FT_Init_FreeType(&ft)) {
+    apx_log("gfx: FreeType failed to start");
+    return;
+  }
+  const char *dir = apx_param("fontsDir");
+  if (dir) scan_dir(dir, 0);
+  int own = file_count;
+  scan_dir("/usr/share/fonts", 0);
+  scan_dir("/usr/local/share/fonts", 0);
+  // readdir's order differs between machines; fallback must not. fontsDir stays first.
+  qsort(files, own, sizeof *files, by_path);
+  qsort(files + own, file_count - own, sizeof *files, by_path);
+  if (!file_count) apx_log("gfx: no font files found in fontsDir or /usr/share/fonts: text will be boxes");
+}
+
+static void describe(File *f) {
+  if (f->opened) return;
+  f->opened = 1;
+  if (!ft || FT_New_Face(ft, f->path, f->face_index, &f->face)) {
+    f->face = NULL;
+    f->failed = 1;
+    return;
+  }
+  FT_Select_Charmap(f->face, FT_ENCODING_UNICODE);
+  f->family = strdup(f->face->family_name ? f->face->family_name : "");
+  f->italic = (f->face->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
+  f->mono = FT_IS_FIXED_WIDTH(f->face) != 0;
+  f->color = FT_HAS_COLOR(f->face) != 0;
+  f->symbol = f->color || strcasestr(f->family, "emoji") || strcasestr(f->family, "symbol");
+  TT_OS2 *os2 = FT_Get_Sfnt_Table(f->face, FT_SFNT_OS2);
+  f->weight = os2 && os2->usWeightClass >= 100 && os2->usWeightClass <= 1000 ? os2->usWeightClass
+              : (f->face->style_flags & FT_STYLE_FLAG_BOLD)                  ? 700
+                                                                             : 400;
+}
+
+static FT_Face face_of(int i) {
+  describe(&files[i]);
+  return files[i].face;
+}
+
+static cairo_font_face_t *cairo_face(int i) {
+  File *f = &files[i];
+  if (f->cairo || f->failed) return f->cairo;
+  FT_Face face;
+  if (!ft || FT_New_Face(ft, f->path, f->face_index, &face)) {
+    f->failed = 1;
+    return NULL;
+  }
+  // The face lives as long as the process: cairo's scaled fonts keep using it after every reference we could drop.
+  f->cairo = cairo_ft_font_face_create_for_ft_face(face, FT_LOAD_NO_HINTING);
+  return f->cairo;
+}
+
+static const char *base_name(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash ? slash + 1 : path;
+}
+
+static int file_named(const char *name) {
+  for (int i = 0; i < file_count; i++)
+    if (!strcasecmp(base_name(files[i].path), name)) return i;
+  return -1;
+}
+
+// The best file of a family: right slant first, then the nearest weight.
+static int file_in_family(const char *family, int weight, int italic) {
+  int best = -1, best_score = 1 << 30;
+  for (int i = 0; i < file_count; i++) {
+    describe(&files[i]);
+    if (files[i].failed || strcasecmp(files[i].family, family)) continue;
+    int score = abs(files[i].weight - weight) + (files[i].italic != italic ? 5000 : 0);
+    if (score < best_score) best = i, best_score = score;
+  }
+  return best;
+}
+
+// ---- Fonts ----
+
+enum { KIND_PLAIN, KIND_SYSTEM, KIND_MONO };
+#define SF_ASCENT 0.9521484375
+#define SF_DESCENT 0.2412109375
+#define SF_CAP 0.70458984375
+#define SF_X 0.5263671875
+#define SF_MONO_ADVANCE 0.6181640625
+
+typedef struct {
+  uint32_t key;    // code point + 1, and the emoji-presentation bit; 0 = free
+  int16_t file;    // -1: no font has it
+  uint16_t gid;
+  float advance;   // em of the face, unscaled
+  float left, right;  // ink, em
+} Glyph;
+
+struct ApxFont {
+  char *family;
+  int weight, italic, kind, tabular;
+  int primary, display;  // file indexes; display: the cut for 20 pt and up, or -1
+  double scale;          // glyph size per point of font size
+  double cap, x;         // of the primary face, em
+  double digit;          // widest digit, em
+  int slant;             // italic asked for, upright file
+  struct ApxFont *next;
+  Glyph *glyphs[2];      // for primary and display
+  int cap_[2], used_[2];
+};
+
+static ApxFont *fonts;
+
+static double glyph_top(FT_Face face, uint32_t ch) {
+  FT_UInt gid = FT_Get_Char_Index(face, ch);
+  if (!gid || FT_Load_Glyph(face, gid, FT_LOAD_NO_SCALE | FT_LOAD_NO_BITMAP)) return 0;
+  return (double)face->glyph->metrics.horiBearingY / (face->units_per_EM ? face->units_per_EM : 1000);
+}
+
+static int any_sans(int weight, int italic) {
+  static const char *const names[] = {"Inter", "DejaVu Sans", "Liberation Sans", "Noto Sans", "FreeSans"};
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    int f = file_in_family(names[i], weight, italic);
+    if (f >= 0) return f;
+  }
+  for (int i = 0; i < file_count; i++) {
+    describe(&files[i]);
+    if (!files[i].failed && !files[i].symbol) return i;
+  }
+  return -1;
+}
+
+static int inter(const char *cut, int weight, int italic) {
+  static const char *const names[] = {"Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"};
+  int step = (weight + 50) / 100 - 1;
+  step = step < 0 ? 0 : step > 8 ? 8 : step;
+  char name[64];
+  if (italic && step == 3)
+    snprintf(name, sizeof name, "%s-Italic.otf", cut);
+  else
+    snprintf(name, sizeof name, "%s-%s%s.otf", cut, names[step], italic ? "Italic" : "");
+  int f = file_named(name);
+  if (f < 0) {
+    strcpy(strrchr(name, '.'), ".ttf");
+    f = file_named(name);
+  }
+  return f;
+}
+
+ApxFont *apx_font(const char *family, int weight, int italic) {
+  if (!family) family = "system";
+  weight = weight < 100 ? 100 : weight > 1000 ? 1000 : weight;
+  italic = italic != 0;
+  pthread_mutex_lock(&lock);
+  for (ApxFont *f = fonts; f; f = f->next)
+    if (f->weight == weight && f->italic == italic && !strcmp(f->family, family)) {
+      pthread_mutex_unlock(&lock);
+      return f;
+    }
+  scan_fonts();
+  ApxFont *f = calloc(1, sizeof *f);
+  if (!f) abort();
+  f->family = strdup(family);
+  f->weight = weight;
+  f->italic = italic;
+  f->display = -1;
+  f->primary = -1;
+  f->scale = 1;
+  if (!strcmp(family, "system") || !strcmp(family, "system-tabular")) {
+    f->kind = KIND_SYSTEM;
+    f->tabular = family[6] != 0;
+    f->primary = inter("Inter", weight, italic);
+    f->display = inter("InterDisplay", weight, italic);
+  } else if (!strcmp(family, "monospace")) {
+    static const char *const names[] = {"DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"};
+    f->kind = KIND_MONO;
+    for (int i = 0; i < 3 && f->primary < 0; i++) f->primary = file_in_family(names[i], weight, italic);
+  } else if (family[0] == '/') {
+    // A font file of the app's own (UIAppFonts); "path#2" is the third face of a collection.
+    char *path = strdup(family), *hash = strrchr(path, '#');
+    int index = 0;
+    if (hash) *hash = 0, index = atoi(hash + 1);
+    int before = file_count, i = add_file(path, index);
+    if (face_of(i))
+      f->primary = i;
+    else if (i == before)
+      file_count--, free(files[i].path);
+    free(path);
+  } else {
+    f->primary = file_in_family(family, weight, italic);
+  }
+  if (f->primary < 0) f->primary = any_sans(weight, italic);
+  FT_Face face = f->primary >= 0 ? face_of(f->primary) : NULL;
+  if (face) {
+    f->slant = italic && !files[f->primary].italic;
+    TT_OS2 *os2 = FT_Get_Sfnt_Table(face, FT_SFNT_OS2);
+    double em = face->units_per_EM ? face->units_per_EM : 1000;
+    f->cap = os2 && os2->version != 0xFFFF && os2->version >= 2 && os2->sCapHeight > 0 ? os2->sCapHeight / em : glyph_top(face, 'H');
+    f->x = os2 && os2->version != 0xFFFF && os2->version >= 2 && os2->sxHeight > 0 ? os2->sxHeight / em : glyph_top(face, 'x');
+    if (f->kind != KIND_PLAIN && f->cap > 0.3) f->scale = SF_CAP / f->cap;
+    for (int c = '0'; c <= '9'; c++) {
+      FT_Fixed adv;
+      if (!FT_Get_Advance(face, FT_Get_Char_Index(face, c), FT_LOAD_NO_SCALE, &adv)) f->digit = fmax(f->digit, adv / em);
+    }
+  }
+  f->next = fonts;
+  fonts = f;
+  pthread_mutex_unlock(&lock);
+  return f;
+}
+
+void apx_font_metrics(ApxFont *f, double size, double out[5]) {
+  double ascent = SF_ASCENT, descent = SF_DESCENT, leading = 0, cap = SF_CAP, x = SF_X;
+  if (f && f->kind == KIND_PLAIN) {
+    pthread_mutex_lock(&lock);
+    FT_Face face = f->primary >= 0 ? face_of(f->primary) : NULL;
+    if (face && face->units_per_EM) {
+      double em = face->units_per_EM;
+      ascent = face->ascender / em;
+      descent = -face->descender / em;
+      TT_HoriHeader *hhea = FT_Get_Sfnt_Table(face, FT_SFNT_HHEA);
+      leading = hhea && hhea->Line_Gap > 0 ? hhea->Line_Gap / em : 0;
+      cap = f->cap;
+      x = f->x;
+    }
+    pthread_mutex_unlock(&lock);
+  }
+  out[0] = ascent * size;
+  out[1] = descent * size;
+  out[2] = leading * size;
+  out[3] = cap * size;
+  out[4] = x * size;
+}
+
+// ---- Characters to glyphs ----
+
+// SF Pro's spacing per size, relative to scaled Inter (em): SF's published tracking table, shifted so that 17 pt is 0.
+static double sf_tracking(double size) {
+  static const float t[][2] = {{6, .0653f}, {7, .0582f}, {8, .0516f}, {9, .0442f}, {10, .0373f}, {11, .0308f}, {12, .0253f},
+                               {13, .0191f}, {14, .0146f}, {15, .0100f}, {16, .0059f}, {17, 0}, {19.99f, .0016f},
+                               {20, .0400f}, {22, .0340f}, {24, .0270f}, {26, .0200f}, {28, .0136f}, {34, .0120f},
+                               {40, .0100f}, {48, .0080f}, {64, 0}};
+  enum { N = sizeof t / sizeof *t };
+  if (size <= t[0][0]) return t[0][1];
+  for (int i = 1; i < N; i++)
+    if (size < t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (size - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+  return t[N - 1][1];
+}
+
+static int is_mark(uint32_t c) {
+  return (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5BD) || (c >= 0x64B && c <= 0x65F) ||
+         (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE20 && c <= 0xFE2F) ||
+         c == 0xE31 || (c >= 0xE34 && c <= 0xE3A) || (c >= 0xE47 && c <= 0xE4E);
+}
+
+// Characters that take no space and show nothing.
+static int is_invisible(uint32_t c) {
+  return c < 0x20 || (c >= 0x7F && c < 0xA0) || c == 0xAD || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) ||
+         (c >= 0x2060 && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0xFFFC || (c >= 0xE0000 && c <= 0xE0FFF);
+}
+
+// Emoji unless a text-style selector follows (Unicode's Emoji_Presentation).
+static int is_emoji(uint32_t c) {
+  static const uint16_t bmp[][2] = {{0x231A, 0x231B}, {0x23E9, 0x23EC}, {0x23F0, 0x23F0}, {0x23F3, 0x23F3}, {0x25FD, 0x25FE},
+    {0x2614, 0x2615}, {0x2648, 0x2653}, {0x267F, 0x267F}, {0x2693, 0x2693}, {0x26A1, 0x26A1}, {0x26AA, 0x26AB}, {0x26BD, 0x26BE},
+    {0x26C4, 0x26C5}, {0x26CE, 0x26CE}, {0x26D4, 0x26D4}, {0x26EA, 0x26EA}, {0x26F2, 0x26F3}, {0x26F5, 0x26F5}, {0x26FA, 0x26FA},
+    {0x26FD, 0x26FD}, {0x2705, 0x2705}, {0x270A, 0x270B}, {0x2728, 0x2728}, {0x274C, 0x274C}, {0x274E, 0x274E}, {0x2753, 0x2755},
+    {0x2757, 0x2757}, {0x2795, 0x2797}, {0x27B0, 0x27B0}, {0x27BF, 0x27BF}, {0x2B1B, 0x2B1C}, {0x2B50, 0x2B50}, {0x2B55, 0x2B55}};
+  if (c >= 0x1F1E6 && c <= 0x1FAFF) return 1;
+  if (c == 0x1F004 || c == 0x1F0CF || c == 0x1F18E || (c >= 0x1F191 && c <= 0x1F19A)) return 1;
+  if (c < 0x231A || c > 0x2B55) return 0;
+  for (size_t i = 0; i < sizeof bmp / sizeof *bmp; i++)
+    if (c >= bmp[i][0] && c <= bmp[i][1]) return 1;
+  return 0;
+}
+
+static int has_glyph(int file, uint32_t c) {
+  FT_Face face = file >= 0 ? face_of(file) : NULL;
+  return face && FT_Get_Char_Index(face, c) != 0;
+}
+
+static int fallback_file(ApxFont *f, uint32_t c, int emoji) {
+  int first = -1;
+  if (emoji)
+    for (int i = 0; i < file_count; i++) {
+      describe(&files[i]);
+      if (files[i].symbol && has_glyph(i, c)) {
+        if (files[i].color) return i;
+        if (first < 0) first = i;
+      }
+    }
+  if (first >= 0) return first;
+  if (f->kind == KIND_MONO) {
+    first = file_in_family("DejaVu Sans Mono", f->weight, f->italic);
+    if (has_glyph(first, c)) return first;
+  }
+  first = file_in_family("DejaVu Sans", f->weight, f->italic);
+  if (has_glyph(first, c)) return first;
+  // Anything that has it, upright regular text faces before the rest.
+  int best = -1, best_score = 1 << 30;
+  for (int i = 0; i < file_count; i++) {
+    describe(&files[i]);
+    if (files[i].failed || !has_glyph(i, c)) continue;
+    int score = abs(files[i].weight - f->weight) + (files[i].italic != f->italic ? 1000 : 0) + (files[i].mono ? 200 : 0) + (files[i].symbol ? 100 : 0);
+    if (score < best_score) best = i, best_score = score;
+  }
+  return best;
+}
+
+static Glyph *find_slot(Glyph *table, int cap, uint32_t key) {
+  uint32_t i = (key * 2654435761u) & (cap - 1);
+  while (table[i].key && table[i].key != key) i = (i + 1) & (cap - 1);
+  return &table[i];
+}
+
+static const Glyph *glyph_for(ApxFont *f, int cut, uint32_t c, int emoji) {
+  if (!f->glyphs[cut]) {
+    f->cap_[cut] = 256;
+    f->glyphs[cut] = calloc(256, sizeof(Glyph));
+    if (!f->glyphs[cut]) abort();
+  }
+  uint32_t key = (c + 1) | (emoji ? 0x1000000u : 0);
+  Glyph *g = find_slot(f->glyphs[cut], f->cap_[cut], key);
+  if (g->key) return g;
+  if (f->used_[cut] * 4 >= f->cap_[cut] * 3) {
+    int cap = f->cap_[cut] * 2;
+    Glyph *bigger = calloc(cap, sizeof(Glyph));
+    if (!bigger) abort();
+    for (int i = 0; i < f->cap_[cut]; i++)
+      if (f->glyphs[cut][i].key) *find_slot(bigger, cap, f->glyphs[cut][i].key) = f->glyphs[cut][i];
+    free(f->glyphs[cut]);
+    f->glyphs[cut] = bigger;
+    f->cap_[cut] = cap;
+    g = find_slot(bigger, cap, key);
+  }
+  int own = cut ? f->display : f->primary, file = own;
+  if (emoji || !has_glyph(own, c)) {
+    file = fallback_file(f, c, emoji);
+    if (file < 0 && has_glyph(own, c)) file = own;
+  }
+  *g = (Glyph){.key = key, .file = -1, .advance = 0.6f, .right = 0.6f};
+  f->used_[cut]++;
+  FT_Face face = file >= 0 ? face_of(file) : NULL;
+  if (!face) return g;
+  FT_UInt gid = FT_Get_Char_Index(face, c);
+  double em = face->units_per_EM ? face->units_per_EM : 1000;
+  FT_Fixed adv;
+  if (FT_IS_SCALABLE(face) && !FT_Get_Advance(face, gid, FT_LOAD_NO_SCALE, &adv)) {
+    g->advance = adv / em;
+    g->right = g->advance;
+    if (is_mark(c) && !FT_Load_Glyph(face, gid, FT_LOAD_NO_SCALE | FT_LOAD_NO_BITMAP)) {
+      g->left = face->glyph->metrics.horiBearingX / em;
+      g->right = g->left + face->glyph->metrics.width / em;
+    }
+  } else if (face->num_fixed_sizes > 0 && !FT_Select_Size(face, 0) && !FT_Load_Glyph(face, gid, FT_LOAD_COLOR)) {
+    // Bitmap-only colour fonts: advance of the first strike per its pixel size.
+    g->advance = face->glyph->advance.x / 64.0 / fmax(1, face->size->metrics.y_ppem);
+    g->right = g->advance;
+  } else {
+    g->advance = 1.2f;
+  }
+  g->file = file;
+  g->gid = gid;
+  return g;
+}
+
+typedef struct {
+  double x, advance;
+  size_t at;       // UTF-16 index
+  int file, gid;   // file -1: a box
+  double size;     // of the glyph, in user space
+  uint32_t ch;
+} Placed;
+
+// Places text on one line. out has room for n entries; returns their number, total width in *width.
+static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Placed *out, double *width) {
+  size_t count = 0;
+  double x = 0;
+  int cut = f->display >= 0 && size >= 20 ? 1 : 0;
+  double gsize = size * f->scale, track = f->kind == KIND_SYSTEM ? sf_tracking(size) * size : 0;
+  int joined = 0;  // the previous character was a zero-width joiner inside an emoji sequence
+  int prev = -1;   // the glyph a combining mark goes on
+  int prev_emoji = 0;
+  for (size_t i = 0; i < n;) {
+    size_t at = i;
+    uint32_t c = text[i++];
+    if (c >= 0xD800 && c < 0xDC00 && i < n && text[i] >= 0xDC00 && text[i] < 0xE000)
+      c = 0x10000 + ((c - 0xD800) << 10) + (text[i++] - 0xDC00);
+    else if (c >= 0xD800 && c < 0xE000)
+      c = 0xFFFD;
+    if (is_invisible(c)) {
+      if (c == 0x200D && prev_emoji) joined = 1;
+      continue;
+    }
+    if (joined) {  // the rest of a ZWJ sequence: iOS shows one picture, we show its first
+      joined = 0;
+      continue;
+    }
+    if (prev_emoji && c >= 0x1F3FB && c <= 0x1F3FF) continue;  // skin tone
+    int vs15 = i < n && text[i] == 0xFE0E, vs16 = i < n && text[i] == 0xFE0F;
+    int emoji = (is_emoji(c) && !vs15) || vs16;
+    const Glyph *g = glyph_for(f, cut, c, emoji);
+    Placed *p = &out[count];
+    *p = (Placed){.at = at, .file = g->file, .gid = g->gid, .size = g->file < 0 ? size : gsize, .ch = c};
+    if (is_mark(c)) {
+      double w = (g->right - g->left) * p->size;
+      if (prev >= 0)
+        p->x = out[prev].x + (out[prev].advance - track) / 2 - w / 2 - g->left * p->size;
+      else
+        p->x = x - g->left * p->size;
+      count++;
+      continue;
+    }
+    p->x = x;
+    p->advance = g->advance * p->size;
+    if (f->kind == KIND_MONO && g->file == f->primary) {
+      double want = SF_MONO_ADVANCE * size;
+      p->x += (want - p->advance) / 2;
+      p->advance = want;
+    } else if (f->tabular && c >= '0' && c <= '9') {
+      double want = f->digit * p->size;
+      p->x += (want - p->advance) / 2;
+      p->advance = want + track;
+    } else {
+      p->advance += track;
+    }
+    x += p->advance;
+    prev = count++;
+    prev_emoji = emoji;
+  }
+  *width = x;
+  return count;
+}
+
+#define STACK_GLYPHS 128
+
+double apx_text_width(ApxFont *f, double size, const uint16_t *text, size_t n, double *advances) {
+  if (!f || !n || !(size > 0)) {
+    if (advances) memset(advances, 0, n * sizeof *advances);
+    return 0;
+  }
+  Placed local[STACK_GLYPHS], *placed = n <= STACK_GLYPHS ? local : malloc(n * sizeof *placed);
+  if (!placed) abort();
+  double width;
+  pthread_mutex_lock(&lock);
+  size_t count = shape(f, size, text, n, placed, &width);
+  pthread_mutex_unlock(&lock);
+  if (advances) {
+    memset(advances, 0, n * sizeof *advances);
+    for (size_t i = 0; i < count; i++) advances[placed[i].at] = placed[i].advance;
+  }
+  if (placed != local) free(placed);
+  return width;
+}
+
+static void box(cairo_t *cr, double size, double x, double baseline) {
+  double w = size * 0.6, line = fmax(size / 20, 0.5), inset = size * 0.06;
+  cairo_new_path(cr);
+  cairo_rectangle(cr, x + inset, baseline - size * 0.7, w - 2 * inset, size * 0.7);
+  cairo_rectangle(cr, x + inset + line, baseline - size * 0.7 + line, w - 2 * inset - 2 * line, size * 0.7 - 2 * line);
+}
+
+static cairo_font_options_t *font_options(void) {
+  static cairo_font_options_t *options;
+  if (!options) {
+    cairo_font_options_t *o = cairo_font_options_create();
+    cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY);
+    cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_NONE);
+    cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF);
+    options = o;
+  }
+  return options;
+}
+
+static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text, size_t n, double x, double baseline, int path) {
+  if (!cr || !f || !n || !(size > 0) || !isfinite(x) || !isfinite(baseline)) return;
+  Placed local[STACK_GLYPHS], *placed = n <= STACK_GLYPHS ? local : malloc(n * sizeof *placed);
+  cairo_glyph_t run[STACK_GLYPHS];
+  if (!placed) abort();
+  double width;
+  pthread_mutex_lock(&lock);
+  size_t count = shape(f, size, text, n, placed, &width);
+  for (size_t i = 0; i < count; i++)
+    if (placed[i].file >= 0 && !cairo_face(placed[i].file)) placed[i].file = -1;
+  cairo_font_options_t *options = font_options();
+  pthread_mutex_unlock(&lock);
+
+  cairo_save(cr);
+  if (!path) cairo_new_path(cr);
+  cairo_set_font_options(cr, options);
+  for (size_t i = 0; i < count;) {
+    if (placed[i].file < 0) {
+      if (path) {
+        cairo_rectangle(cr, x + placed[i].x, baseline - size * 0.7, size * 0.5, size * 0.7);
+      } else {
+        cairo_fill_rule_t rule = cairo_get_fill_rule(cr);
+        box(cr, size, x + placed[i].x, baseline);
+        cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+        cairo_fill(cr);
+        cairo_set_fill_rule(cr, rule);
+      }
+      i++;
+      continue;
+    }
+    int file = placed[i].file, k = 0;
+    double gsize = placed[i].size;
+    for (; i < count && k < STACK_GLYPHS && placed[i].file == file && placed[i].size == gsize; i++, k++)
+      run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline};
+    cairo_matrix_t m;
+    cairo_matrix_init_scale(&m, gsize, gsize);
+    if (f->slant && !files[file].italic && !files[file].color) m.xy = -0.21 * gsize;
+    cairo_set_font_face(cr, files[file].cairo);
+    cairo_set_font_matrix(cr, &m);
+    if (path)
+      cairo_glyph_path(cr, run, k);
+    else
+      cairo_show_glyphs(cr, run, k);
+  }
+  if (!path) {
+    cairo_new_path(cr);
+    cairo_restore(cr);
+  } else {
+    // Keep the path, which cairo_restore does (the path is not part of the saved state).
+    cairo_restore(cr);
+  }
+  if (placed != local) free(placed);
+}
+
+void apx_text_draw(void *cr, ApxFont *f, double size, const uint16_t *text, size_t n, double x, double baseline) {
+  text_out(cr, f, size, text, n, x, baseline, 0);
+}
+
+void apx_text_path(void *cr, ApxFont *f, double size, const uint16_t *text, size_t n, double x, double baseline) {
+  text_out(cr, f, size, text, n, x, baseline, 1);
+}
+
+// ---- Images ----
+
+// Beyond this an image is refused rather than decoded: a few bytes can claim any size.
+#define MAX_PIXELS (100u << 20)
+#define MAX_SIDE 32767
+
+static int size_ok(uint32_t w, uint32_t h) { return w && h && w <= MAX_SIDE && h <= MAX_SIDE && (uint64_t)w * h <= MAX_PIXELS; }
+
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+
+typedef struct { const uint8_t *at, *end; } Reader;
+
+static cairo_status_t read_bytes(void *ctx, unsigned char *out, unsigned n) {
+  Reader *r = ctx;
+  if ((size_t)(r->end - r->at) < n) return CAIRO_STATUS_READ_ERROR;
+  memcpy(out, r->at, n);
+  r->at += n;
+  return CAIRO_STATUS_SUCCESS;
+}
+
+static cairo_surface_t *to_argb(cairo_surface_t *s) {
+  if (cairo_surface_status(s)) {
+    cairo_surface_destroy(s);
+    return NULL;
+  }
+  cairo_format_t format = cairo_image_surface_get_format(s);
+  if (format == CAIRO_FORMAT_ARGB32) return s;
+  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s);
+  cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_t *cr = cairo_create(out);
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  cairo_set_source_surface(cr, s, 0, 0);
+  cairo_paint(cr);
+  int bad = cairo_status(cr);
+  cairo_destroy(cr);
+  cairo_surface_destroy(s);
+  if (bad) {
+    cairo_surface_destroy(out);
+    return NULL;
+  }
+  return out;
+}
+
+static uint8_t paeth(int a, int b, int c) {
+  int p = a + b - c, pa = abs(p - a), pb = abs(p - b), pc = abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+
+static int unfilter(uint8_t *row, const uint8_t *above, size_t n, int bpp, int filter) {
+  for (size_t i = 0; i < n; i++) {
+    int a = i >= (size_t)bpp ? row[i - bpp] : 0, b = above ? above[i] : 0, c = above && i >= (size_t)bpp ? above[i - bpp] : 0;
+    switch (filter) {
+      case 0: return 1;
+      case 1: row[i] += a; break;
+      case 2: row[i] += b; break;
+      case 3: row[i] += (a + b) / 2; break;
+      case 4: row[i] += paeth(a, b, c); break;
+      default: return 0;
+    }
+  }
+  return 1;
+}
+
+// The PNGs Xcode puts in an app ("pngcrush -iphone"): a CgBI chunk first, deflate data without its zlib wrapper, and for
+// 8-bit colour the channels as BGR(A), already premultiplied. No standard decoder reads them.
+static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
+  uint32_t w = 0, h = 0;
+  int depth = 0, type = 0, interlace = 0;
+  z_stream z = {0};
+  uint8_t *raw = NULL;
+  size_t raw_len = 0;
+  int started = 0, ended = 0;
+  cairo_surface_t *surface = NULL;
+  for (size_t at = 8; at + 12 <= len && !ended;) {
+    uint32_t n = be32(bytes + at);
+    const uint8_t *tag = bytes + at + 4, *data = bytes + at + 8;
+    if (n > len - at - 12) break;
+    if (!memcmp(tag, "IHDR", 4) && n >= 13 && !raw) {
+      w = be32(data), h = be32(data + 4), depth = data[8], type = data[9], interlace = data[12];
+      if (!size_ok(w, h) || depth != 8 || (type != 2 && type != 6) || interlace > 1) {
+        apx_gap("image: CgBI PNG that is not 8-bit RGB(A)");
+        return NULL;
+      }
+      // Interlaced: seven passes, whose rows add at most h filter bytes each time over.
+      raw_len = ((size_t)w * (type == 6 ? 4 : 3) + 1) * h + (interlace ? (size_t)h * 2 + 16 : 0) + (interlace ? 16u * 4 * 7 : 0);
+      raw = calloc(1, raw_len);
+      if (!raw || inflateInit2(&z, -15) != Z_OK) goto done;
+      started = 1;
+      z.next_out = raw;
+      z.avail_out = raw_len > UINT32_MAX ? UINT32_MAX : raw_len;
+    } else if (!memcmp(tag, "IDAT", 4) && raw) {
+      z.next_in = (Bytef *)data;
+      z.avail_in = n;
+      int rc = inflate(&z, Z_NO_FLUSH);
+      if (rc != Z_OK && rc != Z_STREAM_END && rc != Z_BUF_ERROR) goto done;
+    } else if (!memcmp(tag, "IEND", 4)) {
+      ended = 1;
+    }
+    at += 12 + (size_t)n;
+  }
+  if (!raw || !z.total_out) goto done;
+  surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  if (cairo_surface_status(surface)) {
+    cairo_surface_destroy(surface);
+    surface = NULL;
+    goto done;
+  }
+  uint8_t *out = cairo_image_surface_get_data(surface);
+  int stride = cairo_image_surface_get_stride(surface), bpp = type == 6 ? 4 : 3;
+  static const uint8_t x0[] = {0, 4, 0, 2, 0, 1, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1}, dx[] = {8, 8, 4, 4, 2, 2, 1}, dy[] = {8, 8, 8, 4, 4, 2, 2};
+  uint8_t *in = raw, *end = raw + z.total_out;
+  for (int pass = 0; pass < (interlace ? 7 : 1); pass++) {
+    uint32_t sx = interlace ? x0[pass] : 0, sy = interlace ? y0[pass] : 0, ix = interlace ? dx[pass] : 1, iy = interlace ? dy[pass] : 1;
+    if (sx >= w || sy >= h) continue;
+    size_t row = (size_t)((w - sx + ix - 1) / ix) * bpp;
+    const uint8_t *above = NULL;
+    for (uint32_t y = sy; y < h; y += iy) {
+      if ((size_t)(end - in) < row + 1 || !unfilter(in + 1, above, row, bpp, in[0])) goto drawn;  // cut short: keep what there is
+      above = in + 1;
+      const uint8_t *p = in + 1;
+      for (uint32_t x = sx; x < w; x += ix, p += bpp) {
+        uint8_t *q = out + (size_t)y * stride + (size_t)x * 4;
+        uint8_t a = bpp == 4 ? p[3] : 255;
+        // cairo requires colour <= alpha in premultiplied pixels.
+        q[0] = p[0] < a ? p[0] : a, q[1] = p[1] < a ? p[1] : a, q[2] = p[2] < a ? p[2] : a, q[3] = a;
+      }
+      in += row + 1;
+    }
+  }
+drawn:
+  cairo_surface_mark_dirty(surface);
+done:
+  if (started) inflateEnd(&z);
+  free(raw);
+  return surface;
+}
+
+static cairo_surface_t *decode_png(const uint8_t *bytes, size_t len) {
+  if (len < 33) return NULL;
+  if (!memcmp(bytes + 12, "CgBI", 4)) return decode_cgbi(bytes, len);
+  if (memcmp(bytes + 12, "IHDR", 4) || !size_ok(be32(bytes + 16), be32(bytes + 20))) return NULL;
+  Reader r = {bytes, bytes + len};
+  return to_argb(cairo_image_surface_create_from_png_stream(read_bytes, &r));
+}
+
+typedef struct {
+  struct jpeg_error_mgr base;
+  jmp_buf jump;
+} JpegError;
+
+static void jpeg_fail(j_common_ptr c) { longjmp(((JpegError *)c->err)->jump, 1); }
+static void jpeg_quiet(j_common_ptr c) { (void)c; }
+static void jpeg_message(j_common_ptr c, int level) {
+  (void)level;
+  c->err->num_warnings++;
+}
+
+static cairo_surface_t *decode_jpeg(const uint8_t *bytes, size_t len) {
+  struct jpeg_decompress_struct c;
+  JpegError err;
+  cairo_surface_t *volatile surface = NULL;
+  uint8_t *volatile cmyk = NULL;
+  c.err = jpeg_std_error(&err.base);
+  err.base.error_exit = jpeg_fail;
+  err.base.output_message = jpeg_quiet;
+  err.base.emit_message = jpeg_message;
+  if (setjmp(err.jump)) {
+    jpeg_destroy_decompress(&c);
+    if (surface) cairo_surface_destroy(surface);
+    free(cmyk);
+    return NULL;
+  }
+  jpeg_create_decompress(&c);
+  c.mem->max_memory_to_use = 512l << 20;
+  jpeg_mem_src(&c, bytes, len);
+  jpeg_read_header(&c, TRUE);
+  if (!size_ok(c.image_width, c.image_height)) longjmp(err.jump, 1);
+  int four = c.jpeg_color_space == JCS_CMYK || c.jpeg_color_space == JCS_YCCK;
+  c.out_color_space = four ? JCS_CMYK : JCS_EXT_BGRA;
+  c.buffered_image = c.progressive_mode;  // to count scans: a small file can ask for thousands of passes over a large image
+  jpeg_start_decompress(&c);
+  if (c.buffered_image) {
+    int rc;
+    do {
+      rc = jpeg_consume_input(&c);
+      if (c.input_scan_number > 200) longjmp(err.jump, 1);
+    } while (rc != JPEG_REACHED_EOI && rc != JPEG_SUSPENDED);
+    jpeg_start_output(&c, c.input_scan_number);
+  }
+  surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, c.output_width, c.output_height);
+  if (cairo_surface_status(surface)) longjmp(err.jump, 1);
+  uint8_t *out = cairo_image_surface_get_data(surface);
+  int stride = cairo_image_surface_get_stride(surface);
+  if (four && !(cmyk = malloc((size_t)c.output_width * 4))) longjmp(err.jump, 1);
+  while (c.output_scanline < c.output_height) {
+    uint8_t *row = out + (size_t)c.output_scanline * stride;
+    JSAMPROW into = four ? cmyk : row;
+    jpeg_read_scanlines(&c, &into, 1);
+    if (four)
+      for (uint32_t x = 0; x < c.output_width; x++) {
+        const uint8_t *p = cmyk + x * 4;
+        int inverted = c.saw_Adobe_marker, k = inverted ? p[3] : 255 - p[3];  // Adobe writes CMYK upside down
+        for (int i = 0; i < 3; i++) row[x * 4 + 2 - i] = (inverted ? p[i] : 255 - p[i]) * k / 255;
+        row[x * 4 + 3] = 255;
+      }
+  }
+  if (c.buffered_image) jpeg_finish_output(&c);
+  jpeg_destroy_decompress(&c);
+  free(cmyk);
+  cairo_surface_mark_dirty(surface);
+  return surface;
+}
+
+void *apx_image_decode(const uint8_t *bytes, size_t len) {
+  if (!bytes || len < 4) return NULL;
+  if (len >= 8 && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8)) return decode_png(bytes, len);
+  if (bytes[0] == 0xFF && bytes[1] == 0xD8) return decode_jpeg(bytes, len);
+  return NULL;
+}
+
+typedef struct {
+  uint8_t *data;
+  size_t len, cap;
+} Writer;
+
+static cairo_status_t write_bytes(void *ctx, const unsigned char *data, unsigned n) {
+  Writer *w = ctx;
+  if (w->len + n > w->cap) {
+    size_t cap = (w->len + n) * 2;
+    uint8_t *bigger = realloc(w->data, cap);
+    if (!bigger) return CAIRO_STATUS_NO_MEMORY;
+    w->data = bigger;
+    w->cap = cap;
+  }
+  memcpy(w->data + w->len, data, n);
+  w->len += n;
+  return CAIRO_STATUS_SUCCESS;
+}
+
+uint8_t *apx_image_encode_png(void *surface, size_t *len) {
+  Writer w = {0};
+  *len = 0;
+  if (!surface) return NULL;
+  cairo_surface_flush(surface);
+  if (cairo_surface_write_to_png_stream(surface, write_bytes, &w)) {
+    free(w.data);
+    return NULL;
+  }
+  *len = w.len;
+  return w.data;
+}
+
+uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len) {
+  *len = 0;
+  if (!surface || cairo_image_surface_get_format(surface) > CAIRO_FORMAT_RGB24) return NULL;
+  cairo_surface_flush(surface);
+  const uint8_t *data = cairo_image_surface_get_data(surface);
+  int w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
+  int stride = cairo_image_surface_get_stride(surface), opaque = cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24;
+  if (!data || w <= 0 || h <= 0 || w > 65500 || h > 65500) return NULL;
+  struct jpeg_compress_struct c;
+  JpegError err;
+  unsigned char *out = NULL;
+  unsigned long out_len = 0;
+  uint8_t *row = malloc((size_t)w * 4);
+  if (!row) return NULL;
+  c.err = jpeg_std_error(&err.base);
+  err.base.error_exit = jpeg_fail;
+  err.base.output_message = jpeg_quiet;
+  if (setjmp(err.jump)) {
+    jpeg_destroy_compress(&c);
+    free(row);
+    free(out);
+    return NULL;
+  }
+  jpeg_create_compress(&c);
+  jpeg_mem_dest(&c, &out, &out_len);
+  c.image_width = w;
+  c.image_height = h;
+  c.input_components = 4;
+  c.in_color_space = JCS_EXT_BGRX;
+  jpeg_set_defaults(&c);
+  jpeg_set_quality(&c, quality < 1 ? 1 : quality > 100 ? 100 : quality, TRUE);
+  jpeg_start_compress(&c, TRUE);
+  for (int y = 0; y < h; y++) {
+    const uint8_t *in = data + (size_t)y * stride;
+    for (int x = 0; x < w; x++, in += 4) {  // transparency becomes white, as UIImageJPEGRepresentation makes it
+      int white = opaque ? 0 : 255 - in[3];
+      for (int i = 0; i < 3; i++) row[x * 4 + i] = in[i] + white > 255 ? 255 : in[i] + white;
+    }
+    JSAMPROW r = row;
+    jpeg_write_scanlines(&c, &r, 1);
+  }
+  jpeg_finish_compress(&c);
+  jpeg_destroy_compress(&c);
+  free(row);
+  *len = out_len;
+  return out;
+}
