@@ -45,7 +45,12 @@ enum { kAlertRename = 1, kAlertDelete };
 
 - (void)rebuildRows {
   self.title = entry_.vehicle;
-  NSString *cost = [NSString stringWithFormat:@"%@ €", [entry_.cost descriptionWithLocale:[NSLocale currentLocale]]];
+  NSNumberFormatter *money = [[NSNumberFormatter alloc] init];
+  [money setNumberStyle:NSNumberFormatterDecimalStyle];
+  [money setMinimumFractionDigits:2];
+  [money setMaximumFractionDigits:2];
+  NSString *cost = [NSString stringWithFormat:@"%@ €", [money stringFromNumber:entry_.cost]];
+  [money release];
   NSMutableArray *rows = [NSMutableArray array];
   [rows addObject:[NSArray arrayWithObjects:@"Distance", [NSString stringWithFormat:@"%.0f km", entry_.distance], nil]];
   [rows addObject:[NSArray arrayWithObjects:@"Fuel", [NSString localizedStringWithFormat:@"%.2f l", entry_.litres], nil]];
