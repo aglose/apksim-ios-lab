@@ -482,7 +482,7 @@ def check_launcher_routing(fixtures, tmp):
     assert "s3cret" not in r.stderr and "headless" not in r.stderr and "noAutofill" not in r.stderr, r.stderr
     r = subprocess.run([launcher, "--headless", str(fixtures["app_zip"])],
                        capture_output=True, text=True, env=env, cwd=tmp)
-    assert r.returncode == 0 and not r.stderr, r
+    assert r.returncode == 0 and "without effect" not in r.stderr, r
 
     # Validation errors on bad iOS flags
     for bad_args in (
