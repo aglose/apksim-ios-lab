@@ -247,6 +247,8 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
 
 // ---- Runtime functions with strings ----
 double NSFoundationVersionNumber = 2143.0;
+// Read by the ARC support library in apps for iOS 8 and older: it replaces methods of a system that looks too old for ARC.
+double kCFCoreFoundationVersionNumber = 2143.0;
 NSString *NSStringFromSelector(SEL s) { return s ? [NSString stringWithUTF8String:sel_getName(s)] : nil; }
 SEL NSSelectorFromString(NSString *s) { return s ? sel_registerName([s UTF8String]) : NULL; }
 NSString *NSStringFromClass(Class c) { return c ? [NSString stringWithUTF8String:class_getName(c)] : nil; }

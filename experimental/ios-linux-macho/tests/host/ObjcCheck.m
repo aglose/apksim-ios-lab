@@ -306,6 +306,27 @@ static void made_classes(void) {
   CHECK(objc_getClass("KVO_Who") == k && !objc_allocateClassPair([NSObject class], "Who", 0));
 }
 
+// A class that is laid out in memory as the compiler does it. In apps for iOS 8 and older, a support library patches a
+// system that lacks this function.
+extern Class objc_readClassPair(Class, const void *info);
+typedef struct { uint32_t flags, start, size, reserved; const void *layout; const char *name; const void *lists[5]; } RawInfo;
+typedef struct { const void *isa, *super, *cache, *table; const RawInfo *info; } RawClass;
+static int raw_answer(id self, SEL _cmd) { return 7; }
+static void read_classes(void) {
+  static struct { uint32_t entsize, count; const char *name, *types; IMP imp; } methods = {24, 1, "rawAnswer", "i@:", (IMP)raw_answer};
+  static const RawInfo info = {0, 8, 8, 0, NULL, "RawPair", {&methods}}, meta_info = {1, 40, 40, 0, NULL, "RawPair", {NULL}};
+  static RawClass meta, raw;
+  meta = (RawClass){(__bridge void *)object_getClass(object_getClass([Who class])), (__bridge void *)object_getClass([Who class]), NULL, NULL, &meta_info};
+  raw = (RawClass){&meta, (__bridge void *)[Who class], NULL, NULL, &info};
+  const uint32_t image[2] = {0, 64};
+  CHECK(!objc_getClass("RawPair") && !objc_readClassPair(nil, image));
+  Class c = objc_readClassPair((__bridge Class)(void *)&raw, image);
+  CHECK(c == (__bridge Class)(void *)&raw && objc_getClass("RawPair") == c && class_getSuperclass(c) == [Who class]);
+  id o = [c new];
+  CHECK([(Who *)o who] == 3 && ((int (*)(id, SEL))objc_msgSend)(o, sel_registerName("rawAnswer")) == 7);
+  CHECK(!objc_readClassPair(c, image));  // the name is taken
+}
+
 // ---- Ivars ----
 static int gone;
 @interface Mortal : NSObject @end
@@ -562,6 +583,7 @@ int main(void) {
   returns();
   swizzling();
   made_classes();
+  read_classes();
   ivars();
   types();
   blocks();
