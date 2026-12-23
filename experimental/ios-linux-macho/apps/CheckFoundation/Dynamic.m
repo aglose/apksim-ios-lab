@@ -212,6 +212,56 @@ void check_invocation(void) {
 @end
 @implementation Bare
 @end
+// Collections with accessors and no setter. What it keeps is not what it shows: each object is in an array of its own.
+@interface Wrapped : NSObject {
+  @public
+  NSMutableArray *_items, *_steps;
+  NSMutableSet *_tags;
+}
+@property(readonly) NSArray *items;
+@property(readonly) NSOrderedSet *steps;
+@property(readonly) NSSet *tags;
+@end
+@implementation Wrapped
+- (instancetype)init {
+  if ((self = [super init])) _items = [NSMutableArray new], _steps = [NSMutableArray new], _tags = [NSMutableSet new];
+  return self;
+}
+- (NSArray *)items { return [_items valueForKeyPath:@"@unionOfArrays.self"]; }
+- (void)insertObject:(id)o inItemsAtIndex:(NSUInteger)i { [_items insertObject:@[ o ] atIndex:i]; }
+- (void)removeObjectFromItemsAtIndex:(NSUInteger)i { [_items removeObjectAtIndex:i]; }
+- (NSOrderedSet *)steps { return [NSOrderedSet orderedSetWithArray:[_steps valueForKeyPath:@"@unionOfArrays.self"]]; }
+- (void)insertObject:(id)o inStepsAtIndex:(NSUInteger)i { [_steps insertObject:@[ o ] atIndex:i]; }
+- (void)removeObjectFromStepsAtIndex:(NSUInteger)i { [_steps removeObjectAtIndex:i]; }
+- (NSSet *)tags { return [_tags valueForKeyPath:@"@distinctUnionOfSets.self"]; }
+- (void)addTagsObject:(id)o { [_tags addObject:[NSSet setWithObject:o]]; }
+- (void)removeTagsObject:(id)o { [_tags removeObject:[NSSet setWithObject:o]]; }
+@end
+static void check_accessors(void) {
+  Wrapped *w = [Wrapped new];
+  NSMutableArray *m = [w mutableArrayValueForKey:@"items"];
+  [m addObjectsFromArray:@[ @1, @2, @3 ]];
+  SAME(m[0], @1);
+  INT([m indexOfObject:@2], 1);
+  [m removeObject:@2];
+  SAME(w->_items, (@[ @[ @1 ], @[ @3 ] ]));
+  m[1] = @4;  // there is no accessor to replace: one goes and one comes
+  SAME(w->_items, (@[ @[ @1 ], @[ @4 ] ]));
+  SAME(m, (@[ @1, @4 ]));
+  NSMutableOrderedSet *o = [w mutableOrderedSetValueForKey:@"steps"];
+  [o addObjectsFromArray:@[ @1, @2, @1 ]];
+  CHECK(o.count == 2 && [o containsObject:@2] && [o indexOfObject:@2] == 1);
+  [o removeObject:@1];
+  o[0] = @5;
+  SAME(w->_steps, (@[ @[ @5 ] ]));
+  NSMutableSet *s = [w mutableSetValueForKey:@"tags"];
+  [s addObject:@1];
+  [s addObject:@2];
+  CHECK(s.count == 2 && [s containsObject:@1]);
+  [s removeObject:@1];
+  SAME(s.allObjects, @[ @2 ]);
+  SAME(w->_tags, [NSSet setWithObject:[NSSet setWithObject:@2]]);
+}
 static void check_variables(void) {
   Bare *b = [Bare new];
   NSMutableArray *list = b->_list = [NSMutableArray arrayWithObjects:@1, @2, nil];
@@ -346,6 +396,7 @@ void check_kvc(void) {
   [[p mutableArrayValueForKey:@"friends"] removeObjectAtIndex:1];
   INT(p.friends.count, 1);
   check_variables();
+  check_accessors();
 }
 
 // ---- KVO ----
@@ -541,6 +592,12 @@ void check_kvo(void) {
   [[bare mutableOrderedSetValueForKey:@"row"] removeObject:@1];
   SAME([w take], @"row kind=2 new=[2] indexes=1; row kind=3 old=[1] indexes=0");
   for (NSString *key in @[ @"list", @"group", @"row" ]) [bare removeObserver:w forKeyPath:key];
+  Wrapped *wrapped = [Wrapped new];
+  [[wrapped mutableArrayValueForKey:@"items"] addObject:@1];
+  [wrapped addObserver:w forKeyPath:@"items" options:BOTH context:NULL];
+  [wrapped mutableArrayValueForKey:@"items"][0] = @2;
+  SAME([w take], @"items kind=3 old=[1] indexes=0; items kind=2 new=[2] indexes=0");
+  [wrapped removeObserver:w forKeyPath:@"items"];
   check_shapes();
   Manual *man = [Manual new];
   [man addObserver:w forKeyPath:@"value" options:BOTH context:NULL];

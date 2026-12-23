@@ -215,8 +215,8 @@ static void set_by_method(id o, SEL sel, IMP imp, const char *t, id value) {
 @end
 
 // What -mutableArrayValueForKey: returns. It changes the property through its indexed accessors when it has them, else
-// by setting a changed copy; without a setter it changes the object in the instance variable. Observers hear which
-// indexes changed.
+// by setting a changed copy; both read it through the getter, which may show something else than is kept. Without a
+// setter it reads and changes the object in the instance variable. Observers hear which indexes changed.
 @interface NSKeyValueMutableArray : NSMutableArray {
   @package
   id _target;
@@ -240,7 +240,7 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 }
 @implementation NSKeyValueMutableArray
 - (void)dealloc { [_target release]; [_key release]; [super dealloc]; }
-- (NSArray *)now { return variable(_target, _key, _kind) ?: [_target valueForKey:_key]; }
+- (NSArray *)now { return (_insert ? nil : variable(_target, _key, _kind)) ?: [_target valueForKey:_key]; }
 - (NSUInteger)count { return [[self now] count]; }
 - (id)objectAtIndex:(NSUInteger)i { return [[self now] objectAtIndex:i]; }
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
@@ -279,6 +279,12 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
             object:nil];
 }
 - (void)replaceObjectAtIndex:(NSUInteger)i withObject:(id)o {
+  if (_insert && !_replace) {  // the accessor for it is optional
+    [[o retain] autorelease];
+    [self removeObjectAtIndex:i];
+    [self insertObject:o atIndex:i];
+    return;
+  }
   [self _apxChange:NSKeyValueChangeReplacement at:i by:^(NSMutableArray *a) { [a replaceObjectAtIndex:i withObject:o]; }
             direct:_replace
             object:o];
@@ -293,7 +299,7 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 @end
 @implementation NSKeyValueMutableSet
 - (void)dealloc { [_target release]; [_key release]; [super dealloc]; }
-- (NSSet *)now { return variable(_target, _key, [NSMutableSet class]) ?: [_target valueForKey:_key]; }
+- (NSSet *)now { return (_add ? nil : variable(_target, _key, [NSMutableSet class])) ?: [_target valueForKey:_key]; }
 - (NSUInteger)count { return [[self now] count]; }
 - (id)member:(id)o { return [[self now] member:o]; }
 - (NSEnumerator *)objectEnumerator { return [[self now] objectEnumerator]; }
