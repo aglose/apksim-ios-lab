@@ -374,6 +374,9 @@ static const char *text_of(id object, const char *property) {
 }
 static void (*_Atomic uncaught)(id);
 static void *objc_setUncaughtExceptionHandler(void (*h)(id)) { return (void *)atomic_exchange(&uncaught, h); }
+// Sees every exception as it is thrown, and says which one to throw: Foundation notes the call stack there.
+static id (*_Atomic preprocessor)(id);
+static void *objc_setExceptionPreprocessor(id (*h)(id)) { return (void *)atomic_exchange(&preprocessor, h); }
 static _Noreturn void terminate(Thrown *t) {
   static __thread int nested;  // the handler or -reason may throw as well: then that exception is reported
   id e = t->object;
@@ -400,7 +403,8 @@ static _Noreturn void raise_thrown(Thrown *t) {
 _Noreturn void objc_exception_throw(id object) {
   Thrown *t = calloc(1, sizeof *t);
   if (!t) apx_fail(134, "out of memory for an exception");
-  t->object = objc_retain(object);
+  id (*first)(id) = atomic_load(&preprocessor);
+  t->object = objc_retain(first ? first(object) : object);
   t->unwind.exception_class = OURS;
   t->depth = return_addresses(t->stack, sizeof t->stack / sizeof *t->stack);
   raise_thrown(t);
@@ -441,6 +445,6 @@ const ApxSym apx_syms_eh[] = {
     // SYMBOLS-BEGIN
     {"___objc_personality_v0", (void *)objc_personality_v0}, {"__Unwind_Resume", (void *)_Unwind_Resume},
     X(objc_exception_throw) X(objc_exception_rethrow) X(objc_begin_catch) X(objc_end_catch) X(objc_terminate)
-    X(objc_setUncaughtExceptionHandler) {"_objc_ehtype_vtable", ehtype_vtable}, {"_OBJC_EHTYPE_id", &ehtype_id},
+    X(objc_setUncaughtExceptionHandler) X(objc_setExceptionPreprocessor) {"_objc_ehtype_vtable", ehtype_vtable}, {"_OBJC_EHTYPE_id", &ehtype_id},
     // SYMBOLS-END
     {NULL, NULL}};

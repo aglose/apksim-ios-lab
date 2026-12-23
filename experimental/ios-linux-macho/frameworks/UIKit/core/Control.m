@@ -141,45 +141,21 @@ static char *cmdKey(int argc, char **argv) {
   if (argc < 2) return errorOf(@"key NAME [COUNT] [ctrl|shift|alt|meta]");
   int count = 1, i = 2;
   if (argc > 2 && atoi(argv[2]) > 0) count = MIN(500, atoi(argv[i++]));
-  BOOL shift = NO, command = NO;
+  UIKeyModifierFlags flags = 0;
   for (; i < argc; i++) {
-    if (!strcasecmp(argv[i], "shift")) shift = YES;
-    if (!strcasecmp(argv[i], "ctrl") || !strcasecmp(argv[i], "meta") || !strcasecmp(argv[i], "cmd")) command = YES;
+    if (!strcasecmp(argv[i], "shift")) flags |= UIKeyModifierShift;
+    if (!strcasecmp(argv[i], "ctrl")) flags |= UIKeyModifierControl;
+    if (!strcasecmp(argv[i], "alt")) flags |= UIKeyModifierAlternate;
+    if (!strcasecmp(argv[i], "meta") || !strcasecmp(argv[i], "cmd")) flags |= UIKeyModifierCommand;
   }
-  const char *name = argv[1];
-  if (!strcasecmp(name, "HOME")) {
+  if (!strcasecmp(argv[1], "HOME")) {
     ApxAppBackground();
     return ok();
   }
-  UIResponder *r = ApxFirstResponder();
-  if (!r) return errorOf(@"no focused text input");
-  BOOL letter = strlen(name) == 1;
-  if (command && letter) {
-    char c = name[0] | 32;
-    SEL s = c == 'a' ? @selector(selectAll:) : c == 'c' ? @selector(copy:) : c == 'v' ? @selector(paste:)
-            : c == 'x' ? @selector(cut:) : c == 'z' ? @selector(undo:) : NULL;
-    if (s == @selector(undo:)) [r.undoManager undo];
-    else if (s) [[UIApplication sharedApplication] sendAction:s to:nil from:nil forEvent:nil];
-    return ok();
-  }
-  if (!strcasecmp(name, "ESCAPE") || !strcasecmp(name, "ESC")) {
-    [r resignFirstResponder];
-    return ok();
-  }
-  NSString *text = nil;
-  if (!strcasecmp(name, "DEL") || !strcasecmp(name, "BACKSPACE") || !strcasecmp(name, "DELETE")) text = @"\b";
-  else if (!strcasecmp(name, "ENTER") || !strcasecmp(name, "RETURN")) text = @"\n";
-  else if (!strcasecmp(name, "SPACE")) text = @" ";
-  else if (!strcasecmp(name, "TAB")) text = @"\t";
-  else if (letter) {
-    text = [NSString stringWithUTF8String:name];
-    text = shift ? text.uppercaseString : text.lowercaseString;
-  }
-  if (!text) return errorOf([NSString stringWithFormat:@"no key %s", name]);
   for (int n = 0; n < count; n++) {
-    r = ApxFirstResponder();
-    if (!r) break;
-    if (!apx_type_text(r, text)) return errorOf(@"no focused text input");
+    int used = ApxKeyPress(argv[1], flags);
+    if (used < 0) return errorOf([NSString stringWithFormat:@"no key %s", argv[1]]);
+    if (!used) return errorOf(@"no focused text input");
   }
   return ok();
 }
@@ -269,7 +245,20 @@ static char *cmdClipboard(const char *raw, int argc, char **argv) {
 }
 static char *setParameter(const char *key, const char *value) {
   apx_set_param(key, value);
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"ApxParameterDidChange"
+                                                      object:[NSString stringWithUTF8String:key]];
   return ok();
+}
+static char *cmdNetwork(int argc, char **argv) {
+  const char *off = apx_param("noNetwork"), *proxy = apx_param("proxy"), *what = argc > 1 ? argv[1] : "status";
+  if (!strcmp(what, "status")) {
+    if (off && *off == '1') return strdup("offline");
+    return strdup([NSString stringWithFormat:proxy && *proxy ? @"online, proxy %s" : @"online", proxy].UTF8String);
+  }
+  if (!strcmp(what, "online")) return setParameter("noNetwork", NULL);
+  if (!strcmp(what, "offline")) return setParameter("noNetwork", "1");
+  if (!strcmp(what, "proxy") && argc > 2) return setParameter("proxy", strcmp(argv[2], "off") ? argv[2] : NULL);
+  return errorOf(@"network [status|online|offline|proxy HOST:PORT|proxy off]");
 }
 
 char *ApxControlCommand(const char *raw, int argc, char **argv) {
@@ -379,6 +368,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
   if (IS("permission")) return argc > 1 ? setParameter("permissions", rest(raw, 1)) : errorOf(@"permission allow|deny");
   if (IS("biometrics")) return argc > 1 ? setParameter("biometrics", rest(raw, 1)) : errorOf(@"biometrics match");
+  if (IS("network")) return cmdNetwork(argc, argv);
   if (IS("window") || IS("vsync")) return ok();  // there is no window and no display to keep pace with
 #undef IS
   return NULL;

@@ -27,6 +27,7 @@
 #include <Foundation/NSAttributedString.h>
 #include <Foundation/NSAutoreleasePool.h>
 #include <Foundation/NSBundle.h>
+#include <Foundation/NSByteOrder.h>
 #include <Foundation/NSByteCountFormatter.h>
 #include <Foundation/NSCache.h>
 #include <Foundation/NSCalendar.h>
@@ -36,9 +37,11 @@
 #include <Foundation/NSDate.h>
 #include <Foundation/NSDateComponentsFormatter.h>
 #include <Foundation/NSDateFormatter.h>
+#include <Foundation/NSDateIntervalFormatter.h>
 #include <Foundation/NSDecimalNumber.h>
 #include <Foundation/NSDictionary.h>
 #include <Foundation/NSEnumerator.h>
+#include <Foundation/NSEnergyFormatter.h>
 #include <Foundation/NSError.h>
 #include <Foundation/NSException.h>
 #include <Foundation/NSFileHandle.h>
@@ -54,9 +57,13 @@
 #include <Foundation/NSKeyedArchiver.h>
 #include <Foundation/NSKeyValueCoding.h>
 #include <Foundation/NSKeyValueObserving.h>
+#include <Foundation/NSLengthFormatter.h>
 #include <Foundation/NSLocale.h>
 #include <Foundation/NSLock.h>
 #include <Foundation/NSMapTable.h>
+#include <Foundation/NSMassFormatter.h>
+#include <Foundation/NSMeasurement.h>
+#include <Foundation/NSMeasurementFormatter.h>
 #include <Foundation/NSMethodSignature.h>
 #include <Foundation/NSNotification.h>
 #include <Foundation/NSNull.h>
@@ -64,6 +71,8 @@
 #include <Foundation/NSOperation.h>
 #include <Foundation/NSOrderedSet.h>
 #include <Foundation/NSPathUtilities.h>
+#include <Foundation/NSPersonNameComponents.h>
+#include <Foundation/NSPersonNameComponentsFormatter.h>
 #include <Foundation/NSPointerArray.h>
 #include <Foundation/NSPointerFunctions.h>
 #include <Foundation/NSPredicate.h>
@@ -85,6 +94,7 @@
 #include <Foundation/NSTimer.h>
 #include <Foundation/NSTimeZone.h>
 #include <Foundation/NSUndoManager.h>
+#include <Foundation/NSUnit.h>
 #include <Foundation/NSURL.h>
 #include <Foundation/NSURLAuthenticationChallenge.h>
 #include <Foundation/NSURLCache.h>

@@ -9,6 +9,7 @@
 #import <UIKit/UIOrientation.h>
 #import <UIKit/UIResponder.h>
 #import <UIKit/UIEvent.h>
+#import <UIKit/UIKey.h>
 #import <UIKit/UITouch.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIView.h>
@@ -52,4 +53,7 @@
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/NSStringDrawing.h>
 #import <UIKit/UIKitControls.h>
+#import <UIKit/UICommand.h>
+#import <UIKit/UIKeyCommand.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 #endif

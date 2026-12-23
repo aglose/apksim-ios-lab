@@ -81,5 +81,7 @@
 
 UIKIT_EXTERN NSString *const UIKeyInputUpArrow, *const UIKeyInputDownArrow, *const UIKeyInputLeftArrow,
     *const UIKeyInputRightArrow, *const UIKeyInputEscape, *const UIKeyInputPageUp, *const UIKeyInputPageDown,
-    *const UIKeyInputHome, *const UIKeyInputEnd, *const UIKeyInputDelete;
+    *const UIKeyInputHome, *const UIKeyInputEnd, *const UIKeyInputDelete, *const UIKeyInputF1, *const UIKeyInputF2,
+    *const UIKeyInputF3, *const UIKeyInputF4, *const UIKeyInputF5, *const UIKeyInputF6, *const UIKeyInputF7,
+    *const UIKeyInputF8, *const UIKeyInputF9, *const UIKeyInputF10, *const UIKeyInputF11, *const UIKeyInputF12;
 #endif

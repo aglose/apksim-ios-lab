@@ -15,3 +15,8 @@ NSString *Raises(void (^block)(void));  // the exception's name, or nil
 void CheckURL(void);
 void CheckJSON(void);
 void CheckPlist(void);
+void CheckArchive(void);
+void CheckCollections(void);
+void CheckRegex(void);
+void CheckPredicate(void);
+void CheckXML(void);

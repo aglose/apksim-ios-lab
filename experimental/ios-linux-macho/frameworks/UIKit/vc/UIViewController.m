@@ -214,7 +214,8 @@ void apx_vc_status_bar_changed(void) {}
 - (void)dealloc {
   for (UIViewController *child in _children) child->_parent = nil;
   if (_presented) _presented->_presenting = nil;
-  if (_view._apxViewController == self) _view._apxViewController = nil;
+  // Not asked of the view: its getter would retain and autorelease self, which is going away.
+  if (_ownsView) _view._apxViewController = nil;
 }
 
 // ---- The view ----
@@ -227,8 +228,11 @@ void apx_vc_status_bar_changed(void) {}
 - (BOOL)isViewLoaded { return _view != nil; }
 - (void)setView:(UIView *)view {
   if (view == _view) return;
-  if (_view._apxViewController == self) _view._apxViewController = nil;
+  if (_ownsView) _view._apxViewController = nil;
+  UIViewController *other = view._apxViewController;
+  if (other) other->_ownsView = NO;
   _view = view;
+  _ownsView = view != nil;
   view._apxViewController = self;
   if (view) [view setNeedsLayout];
 }

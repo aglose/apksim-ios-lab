@@ -28,7 +28,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property(readonly, copy) NSString *undoActionName;
 @property(readonly, copy) NSString *redoActionName;
 - (void)setActionName:(NSString *)actionName;
+- (void)setActionIsDiscardable:(BOOL)discardable;
+@property(readonly) BOOL undoActionIsDiscardable;
+@property(readonly) BOOL redoActionIsDiscardable;
+@property(readonly, copy) NSString *undoMenuItemTitle;
+@property(readonly, copy) NSString *redoMenuItemTitle;
+- (NSString *)undoMenuTitleForUndoActionName:(NSString *)actionName;
+- (NSString *)redoMenuTitleForUndoActionName:(NSString *)actionName;
 @end
+FOUNDATION_EXPORT NSString *const NSUndoManagerGroupIsDiscardableKey;
+static const NSUInteger NSUndoCloseGroupingRunLoopOrdering = 350000;
 FOUNDATION_EXPORT NSNotificationName const NSUndoManagerCheckpointNotification, NSUndoManagerWillUndoChangeNotification,
     NSUndoManagerWillRedoChangeNotification, NSUndoManagerDidUndoChangeNotification,
     NSUndoManagerDidRedoChangeNotification, NSUndoManagerDidOpenUndoGroupNotification,

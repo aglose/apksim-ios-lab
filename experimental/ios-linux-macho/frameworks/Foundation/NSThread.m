@@ -1,5 +1,6 @@
 // NSThread, the locks, performing selectors on threads. APX_NO_ARC
 #import "Foundation_Private.h"
+#import "ApxLoop.h"
 #include <objc/message.h>
 #include <pthread.h>
 #include <time.h>
@@ -12,6 +13,18 @@ NSNotificationName const NSWillBecomeMultiThreadedNotification = @"NSWillBecomeM
 
 extern void pthread_exit(void *) __attribute__((noreturn));
 
+NSArray *APXCallSymbols(NSArray *addresses) {  // "0   App   0x0000000104c3a1b0 -[Foo bar] + 24"
+  NSMutableArray *a = [NSMutableArray array];
+  for (NSNumber *n in addresses) {
+    char text[512] = "";
+    apx_symbolize((const void *)[n unsignedLongValue], text, sizeof text);
+    char *tick = strchr(text, '`');
+    if (tick) *tick = 0;
+    [a addObject:[NSString stringWithFormat:@"%-4lu%-35s 0x%016lx %s", (unsigned long)[a count], tick ? text : "???",
+                                            [n unsignedLongValue], tick ? tick + 1 : text]];
+  }
+  return a;
+}
 @implementation NSThread {
   id _target, _argument;
   SEL _selector;
@@ -163,12 +176,7 @@ static void *run_thread(void *t) {
   }
   return a;
 }
-+ (NSArray *)callStackSymbols {
-  NSMutableArray *a = [NSMutableArray array];
-  for (NSNumber *n in [self callStackReturnAddresses])
-    [a addObject:[NSString stringWithFormat:@"%-4lu???  0x%016lx", (unsigned long)[a count], [n unsignedLongValue]]];
-  return a;
-}
++ (NSArray *)callStackSymbols { return APXCallSymbols([self callStackReturnAddresses]); }
 - (NSString *)description {
   return [NSString stringWithFormat:@"<%@: %p>{number = %d, name = %@}", [self class], self, _main ? 1 : 2, _main ? @"main" : _name];
 }
@@ -179,21 +187,19 @@ static void *run_thread(void *t) {
   [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait];
 }
 - (void)performSelectorOnMainThread:(SEL)sel withObject:(id)arg waitUntilDone:(BOOL)wait modes:(NSArray *)modes {
-  [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait];
+  [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait modes:modes];
+}
+- (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait {
+  [self performSelector:sel onThread:thread withObject:arg waitUntilDone:wait modes:@[ NSRunLoopCommonModes ]];
 }
 - (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait modes:(NSArray *)modes {
-  [self performSelector:sel onThread:thread withObject:arg waitUntilDone:wait];
-}
-extern NSRunLoop *APXRunLoopOfThread(NSThread *t);
-- (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait {
   if (wait && thread == [NSThread currentThread]) { ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); return; }
+  if (![modes count]) return;
   dispatch_semaphore_t done = wait ? dispatch_semaphore_create(0) : NULL;
-  void (^work)(void) = ^{
+  APXRunLoopPerform(APXRunLoopOfThread(thread), modes, YES, ^{
     ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg);
     if (wait) dispatch_semaphore_signal(done);
-  };
-  if ([thread isMainThread]) dispatch_async(dispatch_get_main_queue(), work);
-  else [APXRunLoopOfThread(thread) performBlock:work];
+  });
   if (!wait) return;
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
   [(id)done release];

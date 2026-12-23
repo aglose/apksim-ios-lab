@@ -73,6 +73,19 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 + (NSExpression *)expressionForVariable:(NSString *)string;
 + (NSExpression *)expressionForKeyPath:(NSString *)keyPath;
 + (NSExpression *)expressionForFunction:(NSString *)name arguments:(NSArray *)parameters;
++ (NSExpression *)expressionForFunction:(NSExpression *)target
+                           selectorName:(NSString *)name
+                              arguments:(nullable NSArray *)parameters;
++ (NSExpression *)expressionForUnionSet:(NSExpression *)left with:(NSExpression *)right;
++ (NSExpression *)expressionForIntersectSet:(NSExpression *)left with:(NSExpression *)right;
++ (NSExpression *)expressionForMinusSet:(NSExpression *)left with:(NSExpression *)right;
++ (NSExpression *)expressionForSubquery:(NSExpression *)expression
+                  usingIteratorVariable:(NSString *)variable
+                              predicate:(NSPredicate *)predicate;
++ (NSExpression *)expressionForConditional:(NSPredicate *)predicate
+                            trueExpression:(NSExpression *)trueExpression
+                           falseExpression:(NSExpression *)falseExpression;
++ (NSExpression *)expressionForAnyKey;
 + (NSExpression *)expressionForAggregate:(NSArray<NSExpression *> *)subexpressions;
 + (NSExpression *)expressionForBlock:(id _Nullable (^)(id _Nullable evaluatedObject, NSArray<NSExpression *> *expressions,
                                                        NSMutableDictionary *_Nullable context))block
@@ -87,6 +100,12 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 @property(readonly, copy) NSExpression *operand;
 @property(nullable, readonly, copy) NSArray<NSExpression *> *arguments;
 @property(readonly, retain) id collection;
+@property(readonly, copy) NSPredicate *predicate;
+@property(readonly, copy) NSExpression *leftExpression;
+@property(readonly, copy) NSExpression *rightExpression;
+@property(readonly, copy) NSExpression *trueExpression;
+@property(readonly, copy) NSExpression *falseExpression;
+@property(readonly, copy) id _Nullable (^expressionBlock)(id _Nullable, NSArray<NSExpression *> *_Nullable, NSMutableDictionary *_Nullable);
 - (nullable id)expressionValueWithObject:(nullable id)object context:(nullable NSMutableDictionary *)context;
 - (void)allowEvaluation;
 @end

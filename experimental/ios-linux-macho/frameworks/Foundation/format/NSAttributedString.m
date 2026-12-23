@@ -488,6 +488,26 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 - (unichar)characterAtIndex:(NSUInteger)index { return [_owner.string characterAtIndex:index]; }
 - (void)getCharacters:(unichar *)buffer range:(NSRange)range { [_owner.string getCharacters:buffer range:range]; }
 - (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)string { [_owner replaceCharactersInRange:range withString:string]; }
+// Each occurrence apart, so that what is around them keeps its attributes.
+- (NSUInteger)replaceOccurrencesOfString:(NSString *)target
+                              withString:(NSString *)with
+                                 options:(NSStringCompareOptions)options
+                                   range:(NSRange)range {
+  if (!target.length || !with || options & (NSRegularExpressionSearch | NSAnchoredSearch))
+    return [super replaceOccurrencesOfString:target withString:with options:options range:range];
+  NSUInteger count = 0;
+  [_owner beginEditing];
+  for (;; count++) {
+    NSRange found = [_owner.string rangeOfString:target options:options & ~(NSUInteger)NSBackwardsSearch range:range];
+    if (!found.length) break;
+    [_owner replaceCharactersInRange:found withString:with];
+    NSUInteger end = NSMaxRange(range) - found.length;
+    range.location = found.location, range.length = end - found.location;
+    range.location += with.length;
+  }
+  [_owner endEditing];
+  return count;
+}
 @end
 
 // ---- CFAttributedString ----

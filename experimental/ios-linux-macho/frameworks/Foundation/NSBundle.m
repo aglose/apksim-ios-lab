@@ -165,7 +165,7 @@ static NSBundle *main_bundle;
 // The image that has an address, from the segments of the loaded ones.
 struct header { uint32_t magic, cpu, sub, type, ncmds, size, flags, reserved; };
 struct segment { uint32_t cmd, size; char name[16]; uint64_t addr, vmsize, offset, filesize; };
-static const char *image_of(const void *address) {
+const char *APXImageOf(const void *address) {
   for (uint32_t i = 0, n = _dyld_image_count(); i < n; i++) {
     const struct header *h = _dyld_get_image_header(i);
     intptr_t slide = _dyld_get_image_vmaddr_slide(i);
@@ -186,7 +186,7 @@ static NSString *framework_folder(NSString *executable) {
 }
 + (NSBundle *)bundleForClass:(Class)c {
   for (; c; c = class_getSuperclass(c)) {
-    const char *image = image_of(c);
+    const char *image = APXImageOf(c);
     if (!image) continue;  // made at run time
     NSString *path = [NSString stringWithUTF8String:image], *dir = framework_folder(path);
     if (dir) return [self at:dir];
