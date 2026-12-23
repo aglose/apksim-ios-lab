@@ -95,6 +95,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send("welcome")
             else:
                 self.send("who?", 401, [("WWW-Authenticate", 'Basic realm="Check"')])
+        elif name == "authorization":
+            self.send(self.headers.get("Authorization", "none"))
+        elif name == "bearer":
+            self.send("who?", 401, [("WWW-Authenticate", 'Bearer error="invalid_token"')])
         elif name == "digest":
             self.digest()
         elif name == "drop":
