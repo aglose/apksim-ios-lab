@@ -349,7 +349,7 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
 
   snprintf(c->appearance, sizeof(c->appearance), "light");
   snprintf(c->locale, sizeof(c->locale), "en_US");
-  snprintf(c->timezone_name, sizeof(c->timezone_name), "UTC");
+  snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", [NSTimeZone systemTimeZone].name.UTF8String ?: "UTC");
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
   c->anim_scale = 1.0;
@@ -407,9 +407,6 @@ void sim_controls_apply_initial(ApksimSimControls *ctrl,
   }
   if (timezone_name && timezone_name[0]) {
     apply_one(ctrl, "timezone", timezone_name, NULL);
-  } else if (sim_pool_state(ctrl->pool, APKSIM_SIM_TIMEZONE)) {
-    const char *args[] = {"spawn", sim_pool_udid(ctrl->pool), "defaults", "delete", "-g", "AppleTimeZone", NULL};
-    if (simctl_ok(ctrl, args, 15000)) sim_pool_set_state(ctrl->pool, APKSIM_SIM_TIMEZONE, false);
   }
   if (location && location[0]) {
     const char *comma = strchr(location, ',');
@@ -450,6 +447,18 @@ static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t 
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   sim_capture_request_redraw(c->capture);
   return true;
+}
+
+static bool is_timezone(const char *zone) {
+  @autoreleasepool {
+    NSString *name = [NSString stringWithUTF8String:zone];
+    return name && [NSTimeZone timeZoneWithName:name] != nil;
+  }
+}
+
+static bool app_running(const ApksimSimControls *c) {
+  pid_t pid = sim_pool_app_pid(c->pool);
+  return pid > 0 && kill(pid, 0) == 0;
 }
 
 // Has the running app's shim apply a `network` command. The hooks it needs go in only when the app
@@ -865,14 +874,14 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "%s", c->timezone_name);
       return 0;
     }
-    const char *args[] = {"spawn", udid, "defaults", "write", "-g", "AppleTimeZone", argv[1], NULL};
-    sim_pool_set_state(c->pool, APKSIM_SIM_TIMEZONE, true);
-    if (simctl_ok(c, args, 15000)) {
-      snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", argv[1]);
-      snprintf(reply_buf, reply_cap, "ok");
-    } else {
-      snprintf(reply_buf, reply_cap, "error: failed setting simulator time zone");
+    if (!is_timezone(argv[1])) {
+      snprintf(reply_buf, reply_cap, "error: unknown time zone: %s", argv[1]);
+      return 0;
     }
+    snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", argv[1]);
+    sim_pool_set_timezone(c->pool, c->timezone_name);
+    snprintf(reply_buf, reply_cap, "%s",
+             app_running(c) ? "error: the running app keeps its time zone: `restart` applies it" : "ok");
     return 0;
   }
 

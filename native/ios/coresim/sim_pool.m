@@ -49,6 +49,7 @@ struct ApksimSimPool {
   char runtime_name[128];
   char net_proxy[256];
   char ca_cert_path[PATH_MAX];
+  char timezone[64];
   char shim_port_file[PATH_MAX];
   _Atomic int app_pid;
   bool offline;
@@ -676,6 +677,10 @@ bool sim_pool_install_app(ApksimSimPool *pool,
   return true;
 }
 
+void sim_pool_set_timezone(ApksimSimPool *pool, const char *zone) {
+  if (pool) snprintf(pool->timezone, sizeof(pool->timezone), "%s", zone);
+}
+
 bool sim_pool_launch_app(ApksimSimPool *pool,
                          const char *bundle_id,
                          const char *initial_url,
@@ -713,6 +718,11 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
   if (pool->ca_cert_path[0]) {
     char tmp[PATH_MAX + 64];
     snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_APKSIM_IOS_CA_CERT=%s", pool->ca_cert_path);
+    env_list[idx++] = strdup(tmp);
+  }
+  if (pool->timezone[0]) {
+    char tmp[96];
+    snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_TZ=%s", pool->timezone);
     env_list[idx++] = strdup(tmp);
   }
   if (pool->offline) env_list[idx++] = strdup("SIMCTL_CHILD_APKSIM_IOS_NO_NETWORK=1");

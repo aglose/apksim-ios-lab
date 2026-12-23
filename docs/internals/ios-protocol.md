@@ -186,7 +186,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
 | `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR` |
-| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
+| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
 | `open URL` | `ok` | Opens deep link / universal link in the running app |
 | `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |

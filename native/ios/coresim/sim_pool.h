@@ -31,7 +31,6 @@ enum {
   APKSIM_SIM_PROXY = 1u << 2,
   APKSIM_SIM_APPEARANCE = 1u << 3,
   APKSIM_SIM_LOCALE = 1u << 4,
-  APKSIM_SIM_TIMEZONE = 1u << 5,
   APKSIM_SIM_LOCATION = 1u << 6,
   APKSIM_SIM_BIOMETRICS = 1u << 7,
 };
@@ -50,6 +49,10 @@ bool sim_pool_install_app(ApksimSimPool *pool,
                           bool fresh,
                           char *err_buf,
                           size_t err_cap);
+
+// The IANA zone the app starts in from its next launch on. A simulator has no time zone of its own: an app takes the
+// Mac's, unless TZ is in its environment.
+void sim_pool_set_timezone(ApksimSimPool *pool, const char *zone);
 
 // Launches bundle_id on the pooled simulator (with proxy env vars if configured).
 // Stores launched app PID internally (0 if unavailable).
