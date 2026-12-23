@@ -43,7 +43,7 @@ typedef struct ApxImage {
   const uint8_t *symtab, *strtab;  // in the file mapping, for backtraces
   uint32_t nsyms, strsize;
   struct ApxImage *deps[256];
-  int ndeps;
+  int ndeps, gnu_cxx;         // gnu_cxx: libstdc++ is dependency number..., 0: not needed
   ApxSect classlist, nlclslist, catlist, catlist2, nlcatlist, protolist, protorefs, selrefs, imageinfo;
   ApxSect mod_init, init_offsets, tlv, tlv_data, tlv_bss;
   ApxSect unwind_info, eh_frame;
