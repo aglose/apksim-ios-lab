@@ -62,7 +62,7 @@ typedef struct { void *ss_sp; size_t ss_size; int ss_flags; } stack_t;
 __BEGIN_DECLS
 sig_t signal(int, sig_t);
 int raise(int), kill(pid_t, int), pthread_kill(pthread_t, int), sigaction(int, const struct sigaction *__restrict, struct sigaction *__restrict), sigaltstack(const stack_t *__restrict, stack_t *__restrict);
-int sigprocmask(int, const sigset_t *__restrict, sigset_t *__restrict), pthread_sigmask(int, const sigset_t *, sigset_t *), sigpending(sigset_t *);
+int sigprocmask(int, const sigset_t *__restrict, sigset_t *__restrict), pthread_sigmask(int, const sigset_t *, sigset_t *), sigpending(sigset_t *), sigwait(const sigset_t *__restrict, int *__restrict);
 int sigemptyset(sigset_t *), sigfillset(sigset_t *), sigaddset(sigset_t *, int), sigdelset(sigset_t *, int), sigismember(const sigset_t *, int);
 __END_DECLS
 #endif

@@ -112,6 +112,7 @@ void apx_images_added(void);   // tells _dyld_register_func_for_add_image's call
 ApxImage *apx_image_by_index(uint32_t i);  // in dyld's order, the app's executable first
 int apx_wide_mask(int c, unsigned long mask);   // the ctype bits of a character past ASCII, in the current locale
 int apx_wide_lower(int c), apx_wide_upper(int c);
+uint32_t *apx_signal_mask(void);  // the calling thread's, in Darwin's numbers: a new thread has its maker's
 
 // ---- Main loop and GCD (dispatch.c) ----
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject

@@ -217,7 +217,7 @@ const ApxSym apx_syms_libs[] = {
     X(semaphore_create) X(semaphore_destroy) X(semaphore_signal) X(semaphore_wait) X(semaphore_timedwait)
     X(srandomdev) X(jrand48) X(seed48) X(lcong48) X(ecvt) X(fcvt) X(gcvt) X(toascii) X(putenv) X(getloadavg) X(nice) X(tempnam) X(tmpnam) X(mktemp)
     X(mkfifo) X(ttyname) X(ftok) X(shmget) X(shmat) X(shmdt) X(utime) X(setbuffer) X(getdtablesize) X(ftrylockfile)
-    X(getopt) X(getopt_long) X(getopt_long_only) X(wcwidth) X(wcswidth) X(sigwait) {"_optarg", &optarg}, {"_optind", &optind}, {"_opterr", &opterr}, {"_optopt", &optopt},
+    X(getopt) X(getopt_long) X(getopt_long_only) X(wcwidth) X(wcswidth) {"_optarg", &optarg}, {"_optind", &optind}, {"_opterr", &opterr}, {"_optopt", &optopt},
     X(wait) X(waitpid) X(wait3) X(wait4) X(setuid) X(setgid) X(seteuid) X(setegid) X(setpgid) X(setsid) X(getlogin) X(getlogin_r)
     AS("_htonl", swap32), AS("_ntohl", swap32), AS("_htons", swap16), AS("_ntohs", swap16),
     // SYMBOLS-END

@@ -365,6 +365,36 @@ static _Atomic int signalled;
 static void on_signal(int sig) { signalled = sig; }
 static void on_info(int sig, siginfo_t *info, void *context) { signalled = info->si_signo * 100 + (context != NULL); }
 __attribute__((noinline, noreturn)) static void jump(int with) { longjmp(place, with); }
+typedef struct { sigset_t set; int got[3]; long canary; _Atomic int count; } Waited;
+static void *wait_for_signals(void *p) {
+  Waited *w = p;
+  for (int i = 0; i < 2; i++) { w->got[0] = sigwait(&w->set, w->got + 1 + i); w->count++; }
+  return NULL;
+}
+static _Bool counted(Waited *w, int n) { for (int i = 0; i < 1000 && w->count < n; i++) usleep(5000); return w->count == n; }
+static void signals(void) {
+  // A thread that waits for signals gets Darwin's numbers, of a mask of 4 bytes, and before a handler does.
+  static Waited w;
+  signalled = 0;
+  w.canary = -1;
+  sigset_t old, pending;
+  pthread_t t;
+  CHECK(!sigemptyset(&w.set) && !sigaddset(&w.set, SIGUSR1) && !sigaddset(&w.set, SIGBUS) && !sigaddset(&w.set, SIGURG));
+  CHECK(signal(SIGUSR1, on_signal) != SIG_ERR && !pthread_sigmask(SIG_BLOCK, &w.set, &old));
+  CHECK(!pthread_create(&t, NULL, wait_for_signals, &w));
+  CHECK(!kill(getpid(), SIGUSR1) && counted(&w, 1) && w.got[0] == 0 && w.got[1] == SIGUSR1 && signalled == 0);
+  CHECK(!pthread_kill(t, SIGBUS) && counted(&w, 2) && w.got[2] == SIGBUS && w.canary == -1);
+  if (w.count == 2) pthread_join(t, NULL);
+  // Blocked, it is pending; unblocked, it comes.
+  CHECK(!raise(SIGUSR1) && !signalled && !sigpending(&pending) && pending == 1u << (SIGUSR1 - 1));
+  CHECK(!pthread_sigmask(SIG_SETMASK, &old, NULL) && signalled == SIGUSR1 && !sigpending(&pending) && !pending);
+  int got = 0;
+  CHECK(!pthread_sigmask(SIG_BLOCK, &w.set, NULL) && !kill(getpid(), SIGURG) && !sigwait(&w.set, &got) && got == SIGURG);
+  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  errno = 0;
+  CHECK(sigaddset(&w.set, 0) == -1 && errno == EINVAL && sigdelset(&w.set, NSIG) == -1 && sigismember(&w.set, -1) == -1);
+  signal(SIGUSR1, SIG_DFL);
+}
 static void posix(void) {
   volatile int kept = 1; double volatile d = 1.5;
   int how = setjmp(place);
@@ -444,6 +474,7 @@ int main(void) {
   maths();
   threads();
   images();
+  signals();
   posix();
   logging();
   atexit(ended);

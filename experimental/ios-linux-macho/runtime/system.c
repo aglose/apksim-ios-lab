@@ -420,23 +420,76 @@ static bool handled(int sig) {  // by the app's own handler, called here and now
   else ((void (*)(int))h.handler)(sig);
   return true;
 }
-static int sh_raise(int sig) { return handled(sig) ? 0 : raise(signal_of(sig)); }
-static int sh_kill(int pid, int sig) { return pid == getpid() && handled(sig) ? 0 : kill(pid, signal_of(sig)); }
-static int sh_pthread_kill(pthread_t t, int sig) { return pthread_equal(t, pthread_self()) && handled(sig) ? 0 : apx_to_darwin(pthread_kill(t, signal_of(sig))); }
-static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {  // kept only to be given back
-  static __thread uint32_t mask;
+// Masks and sigwait, too, are about the signals that the app sends itself; on iOS nobody else sends it any. Linux's own mask
+// stays as the runner needs it, whose threads take SIGINT, SIGTERM, SIGHUP and SIGUSR2.
+static uint32_t pending;                       // for the process; this and the next two with handlers_lock
+static int waiters[32];                        // threads in sigwait, by signal
+static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
+static __thread uint32_t mask, mine;           // blocked by the thread; pending for it alone
+static const uint32_t UNBLOCKABLE = 1u << 8 | 1u << 16;  // SIGKILL, SIGSTOP
+uint32_t *apx_signal_mask(void) { return &mask; }
+static uint32_t bit_of(int sig) { return sig > 0 && sig < 32 ? 1u << (sig - 1) : 0; }
+static bool kept_for_waiter(int sig, bool blocked) {  // for a thread that waits for it, or for when nobody blocks it
+  if (!bit_of(sig)) return false;
+  pthread_mutex_lock(&handlers_lock);
+  bool kept = blocked || waiters[sig];
+  if (kept) { pending |= bit_of(sig); pthread_cond_broadcast(&arrived); }
+  pthread_mutex_unlock(&handlers_lock);
+  return kept;
+}
+static int take(uint32_t set) {  // the first of these that is pending, or 0; with handlers_lock
+  uint32_t ready = (mine | pending) & set;
+  if (!ready) return 0;
+  uint32_t bit = ready & -ready;
+  if (mine & bit) mine &= ~bit;
+  else pending &= ~bit;
+  return __builtin_ctz(bit) + 1;
+}
+static int sh_raise(int sig) {
+  if (mask & bit_of(sig)) { mine |= bit_of(sig); return 0; }
+  return handled(sig) ? 0 : raise(signal_of(sig));
+}
+static int sh_kill(int pid, int sig) {
+  if (pid == getpid() && (kept_for_waiter(sig, mask & bit_of(sig)) || handled(sig))) return 0;
+  return kill(pid, signal_of(sig));
+}
+static int sh_pthread_kill(pthread_t t, int sig) {
+  if (pthread_equal(t, pthread_self())) return sh_raise(sig) ? apx_to_darwin(errno) : 0;
+  return kept_for_waiter(sig, false) ? 0 : apx_to_darwin(pthread_kill(t, signal_of(sig)));
+}
+static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {
   uint32_t was = mask;
-  if (set) mask = how == 1 ? was | *set : how == 2 ? was & ~*set : *set;  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
+  if (set) mask = (how == 1 ? was | *set : how == 2 ? was & ~*set : *set) & ~UNBLOCKABLE;  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
   if (old) *old = was;
+  for (int sig = 1; set && sig;) {  // those that waited for this
+    pthread_mutex_lock(&handlers_lock);
+    sig = take(~mask);
+    pthread_mutex_unlock(&handlers_lock);
+    if (sig && !handled(sig)) raise(signal_of(sig));
+  }
+  return 0;
+}
+static int sh_sigwait(const uint32_t *set, int *out) {
+  uint32_t of = *set & ~UNBLOCKABLE;
+  pthread_mutex_lock(&handlers_lock);
+  for (int i = 1; i < 32; i++) waiters[i] += (of & bit_of(i)) != 0;
+  while (!(*out = take(of))) pthread_cond_wait(&arrived, &handlers_lock);
+  for (int i = 1; i < 32; i++) waiters[i] -= (of & bit_of(i)) != 0;
+  pthread_mutex_unlock(&handlers_lock);
   return 0;
 }
 static int sh_sigaltstack(const void *stack, uint64_t *old) { (void)stack; if (old) { old[0] = old[1] = 0; old[2] = 4; } return 0; }  // SS_DISABLE
-static int sh_sigpending(uint32_t *set) { *set = 0; return 0; }
+static int sh_sigpending(uint32_t *set) {
+  pthread_mutex_lock(&handlers_lock);
+  *set = mine | pending;
+  pthread_mutex_unlock(&handlers_lock);
+  return 0;
+}
 static int sh_sigemptyset(uint32_t *set) { *set = 0; return 0; }
 static int sh_sigfillset(uint32_t *set) { *set = ~0u; return 0; }
-static int sh_sigaddset(uint32_t *set, int sig) { *set |= 1u << (sig - 1); return 0; }
-static int sh_sigdelset(uint32_t *set, int sig) { *set &= ~(1u << (sig - 1)); return 0; }
-static int sh_sigismember(const uint32_t *set, int sig) { return *set >> (sig - 1) & 1; }
+static int sh_sigaddset(uint32_t *set, int sig) { *set |= bit_of(sig); return bit_of(sig) ? 0 : refuse(EINVAL); }
+static int sh_sigdelset(uint32_t *set, int sig) { *set &= ~bit_of(sig); return bit_of(sig) ? 0 : refuse(EINVAL); }
+static int sh_sigismember(const uint32_t *set, int sig) { return bit_of(sig) ? (*set & bit_of(sig)) != 0 : refuse(EINVAL); }
 static const char *sh_strsignal(int sig) { return strsignal(signal_of(sig)); }
 // An app may not start processes. A missing function returns 0, which fork's caller would take for being the child.
 static int not_permitted(void) { errno = EPERM; return -1; }
@@ -750,7 +803,7 @@ const ApxSym apx_syms_system[] = {
     // limits, process, user
     AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
     AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),
-    AS("_sigprocmask", sh_sigmask), AS("_pthread_sigmask", sh_sigmask), AS("_sigaltstack", sh_sigaltstack), AS("_sigpending", sh_sigpending),
+    AS("_sigprocmask", sh_sigmask), AS("_pthread_sigmask", sh_sigmask), AS("_sigaltstack", sh_sigaltstack), AS("_sigpending", sh_sigpending), AS("_sigwait", sh_sigwait),
     AS("_sigemptyset", sh_sigemptyset), AS("_sigfillset", sh_sigfillset), AS("_sigaddset", sh_sigaddset), AS("_sigdelset", sh_sigdelset),
     AS("_sigismember", sh_sigismember), AS("_siginterrupt", zero), AS("_strsignal", sh_strsignal), AS("_fork", not_permitted),
     AS("_vfork", not_permitted), AS("_execv", not_permitted), AS("_execve", not_permitted), AS("_execvp", not_permitted), AS("_execl", not_permitted),
