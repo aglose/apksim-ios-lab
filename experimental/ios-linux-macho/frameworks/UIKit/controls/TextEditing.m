@@ -1,6 +1,7 @@
 // Positions and ranges of text inputs, the keyboard's state and notifications, and the `type` command.
 #import "Controls_Private.h"
 #import "TextEditing_Private.h"
+#include <objc/runtime.h>
 
 @implementation UITextPosition
 @end
@@ -202,9 +203,15 @@ static void update_keyboard(UIResponder *responder) {
       height = input.bounds.size.height;
       if (height <= 0) height = [input systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height;
       if (height <= 0) height = 260;
-      if (input.autoresizingMask & UIViewAutoresizingFlexibleHeight || [input isKindOfClass:[UIPickerView class]] ||
-          [input isKindOfClass:[UIDatePicker class]])
-        height += safe;
+      // These reach over the home indicator. Shown before, their height has that part already.
+      static char heights;  // @[ its own, as shown ]
+      NSArray<NSNumber *> *was = objc_getAssociatedObject(input, &heights);
+      if (was || input.autoresizingMask & UIViewAutoresizingFlexibleHeight ||
+          [input isKindOfClass:[UIPickerView class]] || [input isKindOfClass:[UIDatePicker class]]) {
+        double own = was && was[1].doubleValue == height ? was[0].doubleValue : height;
+        height = own + safe;
+        objc_setAssociatedObject(input, &heights, @[ @(own), @(height) ], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      }
     }
     if (accessory) extra = accessory_height(accessory, window, height);
   }
@@ -215,6 +222,8 @@ static void update_keyboard(UIResponder *responder) {
   shown_accessory = wants ? accessory : nil;
   if (shown_input) place(shown_input, CGRectMake(0, bottom - height, screen.size.width, height), window);
   if (shown_accessory) place(shown_accessory, CGRectMake(0, bottom - total, screen.size.width, extra), window);
+  // place() set the mask, which has to say the same when the accessory is shown the next time.
+  if (accessory_fits) shown_accessory.autoresizingMask |= UIViewAutoresizingFlexibleHeight;
   apx_fitting_accessory = accessory_fits ? shown_accessory : nil;
   apx_accessory_stale = NO;
   if (total == before) return;
