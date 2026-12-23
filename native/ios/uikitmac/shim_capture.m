@@ -436,10 +436,30 @@ static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGCont
         if (img) {
           CGRect dst = [rootLayer convertRect:layer.bounds fromLayer:layer];
           if (!CGRectIsEmpty(dst)) {
+            BOOL bottomOriginTexture = NO;
+            SEL selGeoFlip = NSSelectorFromString(@"isGeometryFlipped");
+            if ([layer respondsToSelector:selGeoFlip] &&
+                ((BOOL (*)(id, SEL))objc_msgSend)(layer, selGeoFlip)) {
+              bottomOriginTexture = YES;
+            }
+            if (!bottomOriginTexture) {
+              Class skViewCls = NSClassFromString(@"SKView");
+              SEL selDel = NSSelectorFromString(@"delegate");
+              if (skViewCls && [layer respondsToSelector:selDel]) {
+                id del = ((id (*)(id, SEL))objc_msgSend)(layer, selDel);
+                if (del && [del isKindOfClass:skViewCls]) {
+                  bottomOriginTexture = YES;
+                }
+              }
+            }
             CGContextSaveGState(ctx);
-            CGContextTranslateCTM(ctx, dst.origin.x, dst.origin.y + dst.size.height);
-            CGContextScaleCTM(ctx, 1.0, -1.0);
-            CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dst.size.width, dst.size.height), img);
+            if (bottomOriginTexture) {
+              CGContextDrawImage(ctx, dst, img);
+            } else {
+              CGContextTranslateCTM(ctx, dst.origin.x, dst.origin.y + dst.size.height);
+              CGContextScaleCTM(ctx, 1.0, -1.0);
+              CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dst.size.width, dst.size.height), img);
+            }
             CGContextRestoreGState(ctx);
           }
           CGImageRelease(img);

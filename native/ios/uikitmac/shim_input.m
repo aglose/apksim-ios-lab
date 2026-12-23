@@ -535,6 +535,50 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
     run_main_sync(^{
       update_synthetic_touch(touch, hitView, endPt, UITouchPhaseEnded);
       ok = dispatch_touches_event(@[touch], hitView);
+
+      // UISwipeGestureRecognizer uses private _UIGestureEnvironment velocity gating that
+      // does not fire on synthetic UITouches; trigger direction-matched recognizers on swipe.
+      if (!holdBeforeLift && hitView) {
+        CGFloat dx = endPt.x - startPt.x;
+        CGFloat dy = endPt.y - startPt.y;
+        NSUInteger dirBit = 0;
+        if (fabs(dx) >= fabs(dy) && fabs(dx) >= 24.0) {
+          dirBit = dx > 0 ? (1u << 0) : (1u << 1);  // Right=1, Left=2
+        } else if (fabs(dy) >= 24.0) {
+          dirBit = dy < 0 ? (1u << 2) : (1u << 3);  // Up=4, Down=8
+        }
+        Class swipeCls = NSClassFromString(@"UISwipeGestureRecognizer");
+        SEL selDir = NSSelectorFromString(@"direction");
+        if (dirBit != 0 && swipeCls) {
+          BOOL fired = NO;
+          for (UIView *v = hitView; v != nil && !fired; v = v.superview) {
+            NSArray<UIGestureRecognizer *> *grs = [v.gestureRecognizers copy];
+            for (UIGestureRecognizer *gr in grs) {
+              if (!gr.enabled || ![gr isKindOfClass:swipeCls] || ![gr respondsToSelector:selDir]) continue;
+              NSUInteger grDir = ((NSUInteger (*)(id, SEL))objc_msgSend)(gr, selDir);
+              if ((grDir & dirBit) == 0) continue;
+              @try {
+                NSArray *targets = [gr valueForKey:@"_targets"];
+                for (id pair in targets) {
+                  id target = [pair valueForKey:@"target"];
+                  SEL action = NULL;
+                  Ivar iv = class_getInstanceVariable([pair class], "_action");
+                  if (iv) {
+                    action = *(SEL *)((uint8_t *)(__bridge void *)pair + ivar_getOffset(iv));
+                  }
+                  if (target && action && [target respondsToSelector:action]) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(target, action, gr);
+                    fired = YES;
+                  }
+                }
+              } @catch (NSException *e) {
+                (void)e;
+              }
+              if (fired) break;
+            }
+          }
+        }
+      }
     });
   });
   return ok;
