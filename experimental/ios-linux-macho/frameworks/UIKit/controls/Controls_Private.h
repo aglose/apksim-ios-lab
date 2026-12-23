@@ -29,6 +29,8 @@ typedef NS_ENUM(NSInteger, ApxGlyph) {
   ApxGlyphMore,
 };
 UIImage *apx_glyph(ApxGlyph glyph, CGFloat size);
+// A word of the kit's own ("Cancel") in the app's language, or as it is when there is no translation (KitStrings.m).
+NSString *apx_kit_string(NSString *english);
 
 @interface UIView (ApxControls)
 - (BOOL)_apxWasSet:(NSString *)setter;  // set by the app itself: an appearance proxy leaves it alone
