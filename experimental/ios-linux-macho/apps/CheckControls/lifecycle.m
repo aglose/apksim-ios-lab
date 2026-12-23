@@ -162,6 +162,7 @@ static void returning(UIWindow *w) {
 @interface Mover : NSObject <UIViewControllerAnimatedTransitioning, UIViewControllerTransitioningDelegate,
                              UINavigationControllerDelegate>
 @property(nonatomic) BOOL callsOff;
+@property(nonatomic) UINavigationControllerOperation operation;  // what it was last asked for
 @property(nonatomic, strong) UIPercentDrivenInteractiveTransition *finger;
 @end
 @implementation Mover
@@ -202,6 +203,7 @@ static void returning(UIWindow *w) {
                                   animationControllerForOperation:(UINavigationControllerOperation)operation
                                                fromViewController:(UIViewController *)from
                                                  toViewController:(UIViewController *)to {
+  _operation = operation;
   return self;
 }
 - (id<UIViewControllerInteractiveTransitioning>)navigationController:(UINavigationController *)n
@@ -264,7 +266,7 @@ static void calledOff(UIWindow *w) {
   [n popViewControllerAnimated:YES];
   [w layoutIfNeeded];
   n.viewControllers = @[ r, f ];
-  until(^{ return [heard containsObject:@"F.+did"]; });
+  until(^{ return [heard containsObject:@"F.didMove"]; });
   spin(0.05);
   CHECK(n.topViewController == f && f.view.window && !f.isMovingFromParentViewController, "a pop that is taken back",
         "it moves");
@@ -826,6 +828,88 @@ static void tabsMeanwhile(UIWindow *w) {
   take();
 }
 
+// The stack changes at a callback, and the move is asked for at once: helpers with a completion read the coordinator.
+static void stackMeanwhile(UIWindow *w) {
+  for (NSString *when in @[ @"B.load", @"A.-will", @"B.+will", @"A.-did", @"B.+did" ])
+    for (int how = 0; how < 4; how++) {
+      BOOL animated = how & 1, replaces = how & 2;
+      Eager *a = eager(@"A"), *b = eager(@"B");
+      Page *x = [Page named:@"X"];
+      UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+      w.rootViewController = n;
+      until(^{ return [heard containsObject:@"A.+did"]; });
+      take();
+      [heard addObjectsFromArray:@[ @"A.+will", @"A.+did" ]];
+      ([when hasPrefix:@"A"] ? a : b).at[[when substringFromIndex:2]] = ^{
+        if (replaces) [n setViewControllers:@[ a, x ] animated:animated];
+        else [n popViewControllerAnimated:animated];
+        (void)n.transitionCoordinator;
+        [n.view layoutIfNeeded];
+      };
+      [n pushViewController:b animated:animated];
+      Page *want = replaces ? x : a;
+      until(^{ return (BOOL)(want.viewIfLoaded.window && !b.parentViewController && !n.transitionCoordinator); });
+      spin(0.05);
+      SHOWS(want, (@[ a, b, x ]), "the stack changes in a callback", @"at %@, %d %d", when, animated, replaces);
+      CHECK(n.topViewController == want && !b.parentViewController && !n.transitionCoordinator, "and nothing is left",
+            "at %s, %d %d: %s", when.UTF8String, animated, replaces, n.viewControllers.description.UTF8String);
+      CHECK(![when isEqual:@"B.load"] || ![heard containsObject:@"B.+will"],
+            "one that takes itself off the stack in its viewDidLoad does not appear", "it does");
+      take();
+    }
+
+  // One that has been pushed while another was on its way leaves the stack before its turn comes.
+  Mover *mover = [Mover new];
+  Eager *a = eager(@"A"), *b = eager(@"B");
+  Page *c = [Page named:@"C"];
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+  void (^start)(NSArray *) = ^(NSArray *stack) {
+    n.viewControllers = stack;
+    spin(0.15);
+    take();
+    for (Page *p in stack) [heard addObjectsFromArray:@[ [p.name stringByAppendingString:@".+will"],
+                                                         [p.name stringByAppendingString:@".+did"] ]];
+  };
+  w.rootViewController = n;
+  start(@[ a ]);
+  __weak Eager *weak = b;
+  b.at[@"+did"] = ^{ n.viewControllers = @[ a, weak ]; };
+  [n pushViewController:b animated:YES];
+  [w layoutIfNeeded];
+  [n pushViewController:c animated:YES];
+  spin(0.6);
+  CHECK(!c.viewLoaded && !c.parentViewController, "one that is off the stack again is not shown", "%s",
+        [heard componentsJoinedByString:@" "].UTF8String);
+  SHOWS(b, (@[ a, b, c ]), "the one below it is", @"");
+
+  // What is pushed from a viewDidAppear: is still to come: it is pushed, not popped to, and arrives when it is there.
+  n.delegate = mover;
+  start(@[ a ]);
+  __block BOOL coming = NO;
+  Eager *d = eager(@"D");
+  d.at[@"+will"] = ^{ coming = d.isMovingToParentViewController; };
+  b.at[@"+did"] = ^{ [n pushViewController:d animated:YES]; };
+  [n pushViewController:b animated:YES];
+  until(^{ return [heard containsObject:@"D.didMove"]; });
+  CHECK(mover.operation == UINavigationControllerOperationPush && coming, "a push from viewDidAppear:", "%ld %d",
+        (long)mover.operation, coming);
+  SAME([[heard subarrayWithRange:NSMakeRange(heard.count - 2, 2)] componentsJoinedByString:@" "], @"D.+did D.didMove",
+       "which arrives when it is there");
+
+  // A pop that is called off has put the stack back when its controllers hear of it.
+  start(@[ a, b ]);
+  mover.callsOff = YES;
+  b.at[@"+did"] = ^{
+    mover.callsOff = NO;
+    [n pushViewController:c animated:NO];
+  };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"C.+did"]; });
+  CHECK([n.viewControllers isEqual:(@[ a, b, c ])] && c.view.window, "a push after a pop that was called off", "%s",
+        n.viewControllers.description.UTF8String);
+  take();
+}
+
 void lifecycle(UIWindow *w) {
   byChildren(w);
   returning(w);
@@ -836,4 +920,5 @@ void lifecycle(UIWindow *w) {
   hidden(w);
   besides(w);
   tabsMeanwhile(w);
+  stackMeanwhile(w);
 }
