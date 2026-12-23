@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Fetches what the Swift libraries are built with: swift.org's toolchain for Linux, and the sources of the same release.
+
+  swift/fetch.py DEST     unpacks into DEST what is not there: toolchain/ (3.2 GB), swift-src/ and string-processing/
+
+Nothing of it is kept in this repository. $APKSIM_SWIFT_HOME names a folder that has some of the three already; the rest
+goes to DEST. An archive is used only if its checksum is the one below. Needs only Python.
+"""
+import hashlib
+import os
+import pathlib
+import platform
+import shutil
+import sys
+import tarfile
+import tempfile
+import urllib.request
+
+VERSION = "6.2.4"
+TAG = f"swift-{VERSION}-RELEASE"
+# name: (address, SHA-256, a file that says it is there, what of the archive is unpacked)
+PARTS = {
+    "toolchain": (f"https://download.swift.org/swift-{VERSION}-release/ubuntu2404/{TAG}/{TAG}-ubuntu24.04.tar.gz",
+                  "15608c4fa0364ef906014343d81639cf58169e8a40de2b2d3503c3f35a8bb66d", "usr/bin/swift-frontend", ("usr/",)),
+    "swift-src": (f"https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/{TAG}",
+                  "3b29b8aecfd6f401a2f46b28947850a53ac1cda46e54380fbd6d391c4f718fad", "stdlib/public/core/Algorithm.swift",
+                  ("stdlib/", "include/", "lib/Demangling/", "lib/Threading/", "utils/", "test/abi/", "Runtimes/", "LICENSE.txt")),
+    "string-processing": (f"https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/refs/tags/{TAG}",
+                          "b0ab328fe9f80f08b71ee6c5e81c7c3a001c5d924b207b5a16d8027815ba1998", "Sources/_RegexParser/Regex/Parse/Parse.swift",
+                          ("Sources/", "LICENSE.txt")),
+}
+
+
+def fetch_part(name, to):
+    url, want, probe, wanted = PARTS[name]
+    if name == "toolchain" and platform.machine() != "x86_64":
+        sys.exit(f"swift/fetch.py: the pinned toolchain is for x86_64; on {platform.machine()} build the Swift libraries "
+                 "elsewhere (they do not depend on the machine that builds them)")
+    to.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=to.parent) as t:
+        archive, h = pathlib.Path(t) / "archive", hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=60) as r, archive.open("wb") as f:
+            while block := r.read(1 << 20):
+                h.update(block)
+                f.write(block)
+        if h.hexdigest() != want:
+            sys.exit(f"swift/fetch.py: {url}: its SHA-256 is {h.hexdigest()}, not {want}")
+        fresh = pathlib.Path(t) / "new"
+        with tarfile.open(archive) as tar:
+            members = []
+            for m in tar:
+                m.name = m.name.split("/", 1)[-1]
+                if m.name.startswith(wanted):
+                    if m.islnk():
+                        m.linkname = m.linkname.split("/", 1)[-1]
+                    members.append(m)
+            tar.extractall(fresh, members, filter="tar")
+        if to.exists():
+            shutil.rmtree(to)
+        fresh.rename(to)
+    if not (to / probe).exists():
+        sys.exit(f"swift/fetch.py: {url} has no {probe}")
+    print(f"fetched {name} {VERSION} into {to}", flush=True)
+
+
+def fetch(dest, names=tuple(PARTS)):
+    """The folder of each part."""
+    home, out = os.environ.get("APKSIM_SWIFT_HOME"), {}
+    for name in names:
+        places = [pathlib.Path(p) / name for p in (home, dest) if p]
+        there = [p for p in places if (p / PARTS[name][2]).exists()]
+        if not there:
+            fetch_part(name, places[-1])
+        out[name] = (there or places[-1:])[0].resolve()
+    return out
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    fetch(pathlib.Path(sys.argv[1]))

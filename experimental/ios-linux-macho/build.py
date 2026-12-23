@@ -270,6 +270,15 @@ def build_app(folder):
             out += ["-I", i]
         return out + (third.flags if third else [])
 
+    swift_srcs = sorted(p for p in folder.rglob("*.swift") if "Resources" not in p.parts)
+    swift = []
+    if swift_srcs:  # first, since it makes the header for the Objective-C files
+        more_flags = (folder / "SWIFTFLAGS").read_text().split() if (folder / "SWIFTFLAGS").exists() else []
+        made = OUT / "appswift" / name
+        swift = [load(HERE / "swift" / "build.py").Build().app(name, swift_srcs, made, more_flags)]
+        incs.append(str(made))
+        key += stamp(sorted(made.glob("*.h")))
+        cxx += ["-L", OUT / "swift" / "lib"]  # the object names what it needs
     objs = dict(zip(srcs, compile_all(srcs, OUT / "appobj" / name, flags, key)))
     stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
@@ -301,7 +310,7 @@ def build_app(folder):
             shutil.copytree(p, (embedded[-1].parent if framework else stage) / p.name)
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
         embed(d.name, [objs.pop(p) for p in srcs if d in p.parents])
-    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *static, *embedded)
+    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *swift, *static, *embedded)
     with (stage / "Info.plist").open("wb") as f:
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
     res = folder / "Resources"
