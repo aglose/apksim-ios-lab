@@ -81,6 +81,7 @@ ObjcClass *objc_lookUpClass(const char *name);
 void *apx_class_symbol(const char *name, bool meta);  // a class the frameworks lack: a stand-in that logs its use
 id objc_retain(id obj);
 void objc_release(id obj);
+int apx_try_retain(id obj);  // 0: its last reference is gone. Whoever calls it keeps the memory from going meanwhile
 id objc_autorelease(id obj);
 void *objc_autoreleasePoolPush(void);
 void objc_autoreleasePoolPop(void *token);

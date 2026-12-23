@@ -1,6 +1,7 @@
 // Grand Central Dispatch beyond what HostCheck.m covers: target queues, inactive and suspended queues, sources, block objects,
 // times, and what runs in a nested run loop.
 #include "Check.h"
+#include <fcntl.h>
 
 double apx_now(void);  // runtime/apx.h
 int apx_run_loop(double until, int once);
@@ -171,6 +172,116 @@ static void sources(void) {
   CHECK(ticks == 1);
   dispatch_source_cancel(t);
 }
+static void timers(void) {
+  // Set again, a timer forgets the events of before, one whose handler is queued already too.
+  dispatch_queue_t q = serial("timers");
+  __block int ticks = 0;
+  __block uintptr_t data = 9;
+  dispatch_source_t t = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+  __unsafe_unretained dispatch_source_t t_ = t;
+  dispatch_source_set_event_handler(t, ^{ ticks++; data = dispatch_source_get_data(t_); });
+  for (int suspended = 0; suspended < 2; suspended++) {
+    dispatch_suspend(q);
+    dispatch_source_set_timer(t, DISPATCH_TIME_NOW, DISPATCH_TIME_FOREVER, 0);
+    if (!suspended) dispatch_resume(t);
+    usleep(20000);  // it fires, and its queue holds the handler back
+    if (suspended) dispatch_suspend(t);
+    dispatch_source_set_timer(t, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_SEC), DISPATCH_TIME_FOREVER, 0);
+    if (suspended) dispatch_resume(t);
+    dispatch_resume(q);
+    usleep(5000);
+    dispatch_sync(q, ^{});
+    CHECK(ticks == 0);
+  }
+  dispatch_source_set_timer(t, DISPATCH_TIME_NOW, DISPATCH_TIME_FOREVER, 0);  // and goes on with the new ones
+  for (int i = 0; i < 400 && !ticks; i++) usleep(5000);
+  usleep(5000);
+  dispatch_sync(q, ^{});
+  CHECK(ticks == 1 && data == 1);
+  // FOREVER is an interval for one event; 0 is one of a nanosecond, which has as many as there is time for.
+  dispatch_source_set_timer(t, DISPATCH_TIME_NOW, 0, 0);
+  for (int i = 0; i < 400 && ticks < 5; i++) usleep(5000);
+  dispatch_source_cancel(t);
+  dispatch_sync(q, ^{});
+  CHECK(ticks >= 5);
+}
+static void regular_files(void) {
+  // A file is always ready to poll; the source is for what is left to read.
+  dispatch_queue_t q = serial("files");
+  char path[] = "/tmp/apksim-gcd-XXXXXX";
+  int fd = mkstemp(path), out = open(path, O_WRONLY | O_APPEND);
+  unlink(path);
+  CHECK(write(out, "0123456789", 10) == 10);
+  __block int events = 0;
+  static uintptr_t seen[8];
+  dispatch_source_t r = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, fd, 0, q);
+  __unsafe_unretained dispatch_source_t r_ = r;
+  dispatch_source_set_event_handler(r, ^{
+    char b[4];
+    if (events < 8) seen[events] = dispatch_source_get_data(r_);
+    events++;
+    if (read(fd, b, 4) < 0) events = 1000;
+  });
+  dispatch_resume(r);
+  for (int i = 0; i < 200 && events < 3; i++) usleep(5000);
+  usleep(100000);
+  dispatch_sync(q, ^{});
+  CHECK(events == 3 && seen[0] == 10 && seen[1] == 6 && seen[2] == 2);
+  CHECK(write(out, "abc", 3) == 3);  // it grows
+  for (int i = 0; i < 400 && events < 4; i++) usleep(5000);
+  dispatch_sync(q, ^{});
+  CHECK(events == 4 && seen[3] == 3);
+  lseek(fd, -1, SEEK_END);  // or is read again
+  for (int i = 0; i < 400 && events < 5; i++) usleep(5000);
+  dispatch_sync(q, ^{});
+  CHECK(events == 5 && seen[4] == 1);
+  dispatch_group_t g = dispatch_group_create();
+  dispatch_group_enter(g);
+  dispatch_source_set_cancel_handler(r, ^{ close(fd); dispatch_group_leave(g); });
+  dispatch_source_cancel(r);
+  CHECK(dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0);
+  close(out);
+}
+static void *on_a_thread(void *p) {
+  *(_Bool *)p = dispatch_get_current_queue() == dispatch_get_global_queue(0, 0);
+  return NULL;
+}
+static void current_queue(void) {
+  dispatch_queue_t q = serial("current"), c = dispatch_queue_create("current", DISPATCH_QUEUE_CONCURRENT), global = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+  dispatch_group_t g = dispatch_group_create();
+  __block _Atomic int right = 0;
+  dispatch_queue_t all[] = {q, c, global};
+  for (int i = 0; i < 3; i++) {
+    __unsafe_unretained dispatch_queue_t it = all[i];
+    dispatch_group_async(g, it, ^{ right += dispatch_get_current_queue() == it && dispatch_get_current_queue() == it; });
+    dispatch_sync(it, ^{ right += dispatch_get_current_queue() == it; });
+  }
+  dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+  CHECK(right == 6 && dispatch_get_current_queue() == dispatch_get_main_queue());
+  // The guard that it was used for.
+  __block int worked = 0;
+  dispatch_block_t work = ^{ worked++; };
+  dispatch_sync(q, ^{ if (dispatch_get_current_queue() == q) work(); else dispatch_sync(q, work); });
+  CHECK(worked == 1);
+  pthread_t t;
+  _Bool other = 0;
+  pthread_create(&t, NULL, on_a_thread, &other);
+  pthread_join(t, NULL);
+  CHECK(other);
+  // Let go of while its last block runs, it is still one object, which can be used.
+  __block int same = 0;
+  @autoreleasepool {
+    dispatch_queue_t last = serial("last");
+    dispatch_group_async(g, last, ^{
+      usleep(20000);
+      dispatch_queue_t a = dispatch_get_current_queue(), b = dispatch_get_current_queue();
+      same = a == b && !strcmp(dispatch_queue_get_label(a), "last");
+      dispatch_group_async(g, a, ^{ same++; });
+    });
+  }
+  dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+  CHECK(same == 2);
+}
 static void set_seven(void *p) { *(int *)p = 7; }
 static void add_index(void *p, size_t i) { atomic_fetch_add((_Atomic long *)p, (long)i); }
 static void functions(void) {
@@ -315,6 +426,9 @@ int main(void) {
   inactive();
   times();
   sources();
+  timers();
+  regular_files();
+  current_queue();
   functions();
   with_functions();
   block_objects();

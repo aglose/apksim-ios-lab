@@ -268,6 +268,25 @@ static void short_lived(void) {
   CHECK(ran == THREADS * 300 * 3);
 }
 
+// ---- Block objects cancelled at the moment they end ----
+static void cancelled(void) {
+  dispatch_queue_t q = dispatch_queue_create("stress.cancel", NULL);
+  static _Atomic int running;
+  int lost = 0;
+  double end = now_ms() + 800;
+  for (int i = 0; now_ms() < end; i++) @autoreleasepool {
+    running = 0;
+    dispatch_block_t b = dispatch_block_create(0, ^{ running = 1; });
+    dispatch_async(q, b);
+    while (!running) {}
+    for (volatile int wait = i % 64; wait; wait--) {}
+    dispatch_block_cancel(b);
+    dispatch_sync(q, ^{});
+    lost += !dispatch_block_testcancel(b);
+  }
+  CHECK(lost == 0);
+}
+
 #define TIMED(f) do { double t_ = now_ms(); f(); printf("%s: %.0f ms\n", #f, now_ms() - t_); fflush(stdout); } while (0)
 int main(void) {
   TIMED(swizzled);
@@ -279,6 +298,7 @@ int main(void) {
   TIMED(hierarchy);
   TIMED(blocked);
   TIMED(timers);
+  TIMED(cancelled);
   main_timers();
   dispatch_main();
 }
