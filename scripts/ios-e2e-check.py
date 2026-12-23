@@ -499,7 +499,7 @@ def test_mcp_native_verbs(tmp, dir_app):
         txt, bad = tool("launch", apk=dir_app)
         check(not bad and "Increment" in txt, "mcp (native verbs) launched the app")
         txt, bad = tool("nodes")
-        check(not bad and '"Increment" click' in txt and "resId" not in txt, f"mcp (native verbs) labels hold the text alone ({txt!r})")
+        check(not bad and '"Increment" click' in txt and "increment_button" not in txt, f"mcp (native verbs) labels hold the text alone ({txt!r})")
         txt, bad = tool("tap", text="Increment")
         check(not bad and "Count: 1" in txt, "mcp (native verbs) tap Increment updated Count: 1")
         for name, args in (("tap", {"text": "Increment", "until": "text=Never"}), ("device", {"setting": "fontscale", "value": "1.3"}),

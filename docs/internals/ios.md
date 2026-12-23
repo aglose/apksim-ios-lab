@@ -227,8 +227,8 @@ routes `network ...` commands to it.
   optional synthetic Annex B H.264 + flag-2 PNG still mode via `APKSIM_IOS_MOCK_CODEC=h264`, HTTP/CSRF guard,
   `--control-token-file` auth, `netprobe` proxy verification, container `export-data`/`import-data` with
   zip-slip validation). `APKSIM_IOS_MOCK_NATIVE=1` makes it answer as the native runners do: `unknown command: X` for
-  the Android-only verbs they lack (`config`, `clock`, `a11y`, `rec` and others), no `resId=` in `nodes`, and a view
-  controller's class for `activity`.
+  the Android-only verbs they lack (`config`, `clock`, `a11y`, `rec` and others), and a view controller's class for
+  `activity`.
 - `scripts/ios_archive.py`: the launcher's and `apksim compat`'s parser. A password, an unknown ZIP version or method,
   a bad stream, or an entry over its limit (4 MiB for a plist, 4 KiB for a symlink, 1 GiB for the executable) is one
   line on standard error and exit 2.
@@ -306,5 +306,5 @@ routes `network ...` commands to it.
 - **Tightened since, and not yet run on a Mac:** `ios-macos-e2e-check.py` and `ios-realworld-e2e-check.py` now fail on
   an `error: ...` reply, require the app's counter to go up for `tap-text` and for a `tap` at the button's pixels,
   require the saved count and the proxy hit on both backends, and read a runner's output for as long as it runs.
-  Without `--strict-uikitmac` only an app that never brought up its control port is tolerated, and the last line then
-  says `uikitmac NOT CHECKED`. This logic was driven on Linux against the mock runner only.
+  Without `--strict-uikitmac` only an app that macOS kills at its start (status 137), or that runs and never brings up
+  its control port, is tolerated, and the last line then says `uikitmac NOT CHECKED`. This logic was driven on Linux against the mock runner only.

@@ -287,8 +287,8 @@ class App:
 
     # ---- End ----
     def gaps(self):
-        r = self.raw("gaps")
-        return set() if r == "none" else set(r.split("; "))
+        """What the app used and the runner does not implement, in this launch and in the earlier ones; also after its end."""
+        return {line.split("gap: ", 1)[1] for line in self.log if "[apksim] gap: " in line}
 
     def quit(self):
         self.cmd("quit")
