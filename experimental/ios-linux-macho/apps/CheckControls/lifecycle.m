@@ -1,8 +1,27 @@
-// Pages and their dots, a controller's own style.
+// Pages and their dots, a controller's own style, children that come and go.
 #import "check.h"
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
 
+static void present(UIViewController *from, UIViewController *vc, UIModalPresentationStyle style, BOOL animated) {
+  __block BOOL done = NO;
+  vc.modalPresentationStyle = style;
+  [from presentViewController:vc animated:animated completion:^{ done = YES; }];
+  CHECK(until(^{ return done; }), "a presentation ends", "%s", vc.title.UTF8String);
+}
+static void dismiss(UIViewController *presenter, BOOL animated) {
+  __block BOOL done = NO;
+  [presenter dismissViewControllerAnimated:animated completion:^{ done = YES; }];
+  CHECK(until(^{ return done; }), "a dismissal ends", "%s", presenter.title.UTF8String);
+}
+static Page *root(UIWindow *w, NSString *name) {
+  Page *p = [Page named:name];
+  w.rootViewController = p;
+  NSString *there = [name stringByAppendingString:@".+did"];
+  until(^{ return [heard containsObject:there]; });
+  take();
+  return p;
+}
 // A data source that counts how often it is asked.
 @interface Album : NSObject <UIPageViewControllerDataSource>
 @property(nonatomic, strong) NSArray<UIViewController *> *pages;
@@ -119,7 +138,61 @@ static void styles(UIWindow *w) {
   take();
 }
 
+// A child under a parent that is there already: it has appeared once the turn's layout is done.
+static void children(UIWindow *w) {
+  Page *r = root(w, @"R"), *k = [Page named:@"K"];
+  (void)k.view;
+  take();
+  void (^add)(void) = ^{
+    [r addChildViewController:k];
+    [r.view addSubview:k.view];
+    [k say:@"added"];
+    k.view.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+      [k.view.topAnchor constraintEqualToAnchor:r.view.topAnchor constant:100],
+      [k.view.leadingAnchor constraintEqualToAnchor:r.view.leadingAnchor constant:40],
+      [k.view.widthAnchor constraintEqualToConstant:200],
+      [k.view.heightAnchor constraintEqualToConstant:80],
+    ]];
+    [k didMoveToParentViewController:r];
+  };
+  void (^take_out)(void) = ^{
+    [k willMoveToParentViewController:nil];
+    [k.view removeFromSuperview];
+    [k removeFromParentViewController];
+  };
+  add();
+  until(^{ return [heard containsObject:@"K.+did"]; });
+  SAME(take(), @"K.willMove K.+will K.added K.didMove K.+did", "a child has appeared after the turn it is added in");
+  CHECK(CGRectEqualToRect(k.seen, CGRectMake(40, 100, 200, 80)), "in the place its constraints give it", "%g %g %g %g",
+        k.seen.origin.x, k.seen.origin.y, k.seen.size.width, k.seen.size.height);
+  take_out();
+  SAME(take(), @"K.willLeave K.-will K.-did K.didLeave", "it leaves at once");
+  add();
+  take_out();
+  spin(0.1);
+  SAME(take(), @"K.willMove K.+will K.added K.didMove K.willLeave K.-will K.-did K.didLeave",
+       "one that leaves in the same turn has not appeared");
+  add();
+  take_out();
+  add();
+  spin(0.1);
+  CHECK([take() hasSuffix:@"K.didLeave K.willMove K.+will K.added K.didMove K.+did"], "and is back in that turn", "no");
+
+  // Taken out of a parent that is itself on its way out.
+  Page *full = [Page named:@"F"];
+  full.modalPresentationStyle = UIModalPresentationFullScreen;
+  [r presentViewController:full animated:YES completion:nil];
+  [heard removeAllObjects];
+  take_out();
+  SAME(take(), @"K.willLeave K.-did K.didLeave", "a child leaves a parent that disappears");
+  until(^{ return [heard containsObject:@"R.-did"]; });
+  dismiss(r, NO);
+  take();
+}
+
 void lifecycle(UIWindow *w) {
   pages(w);
   styles(w);
+  children(w);
 }

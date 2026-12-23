@@ -59,6 +59,20 @@ static BOOL left_to_app(UIViewController *vc) {
   return vc->_parent && !vc->_parent.shouldAutomaticallyForwardAppearanceMethods;
 }
 
+// On iOS a controller has appeared after the layout pass of the turn in which its view came to the window: constraints
+// and frames that are set right after addSubview: are in effect by then.
+static void end_after_layout(UIViewController *vc) {
+  [vc->_view.window setNeedsLayout];
+  BOOL (^waits)(void) = ^BOOL {
+    return vc->_appearance == ApxAppearing && !vc->_managed && vc->_view.window;
+  };
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!waits()) return;
+    [vc->_view.window layoutIfNeeded];
+    if (waits()) apx_vc_end(vc);
+  });
+}
+
 void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
   if (window) apx_apply_appearance(view);
   UIViewController *vc = view._apxViewController;
@@ -74,15 +88,11 @@ void apx_view_did_move_to_window(UIView *view) {
   if (vc->_managed || left_to_app(vc)) return;
   ApxAppearance want = view.window ? ApxAppearing : ApxDisappearing;
   if (vc->_appearance != want) return;
-  if (vc->_parent && vc->_parent->_appearance == want) return;  // ends with its parent
-  if (want == ApxDisappearing || view.superview != view.window) return apx_vc_end(vc);
-  // A window's root controller has appeared once the window was laid out.
-  [vc.view.window setNeedsLayout];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if (vc->_appearance != ApxAppearing || vc->_managed || !vc->_view.window) return;
-    [vc->_view.window layoutIfNeeded];
-    apx_vc_end(vc);
-  });
+  // It ends with its parent, unless it is taken out of one that is still there and may let go of it before its own end.
+  UIViewController *parent = vc->_parent;
+  if (parent && parent->_appearance == want && (want == ApxAppearing || !parent->_view.window)) return;
+  if (want == ApxDisappearing) apx_vc_end(vc);
+  else end_after_layout(vc);
 }
 
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited) {
