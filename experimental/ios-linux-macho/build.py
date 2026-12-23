@@ -212,7 +212,7 @@ def main():
         build_host()
     if "frameworks" in args:
         build_frameworks()
-    known = {p.name: p for p in sorted((HERE / "apps").iterdir()) if (p / "Info.plist").exists()}
+    known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
     chosen = known.values() if "apps" in args else [known[a] for a in args if a in known]
     for a in args:
         if a not in ("host", "frameworks", "apps") and a not in known:
