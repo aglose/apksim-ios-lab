@@ -166,7 +166,7 @@ HEIGHT(setSectionHeaderTopPadding, _sectionHeaderTopPadding)
 
 // ---- Counts and heights ----
 
-- (double)_apxMargin { return self.bounds.size.width >= 414 ? 20 : 16; }
+- (double)_apxMargin { return apx_side_margin(self.bounds.size.width); }
 - (double)_apxSide {  // how far rows are from the sides
   if (_style != UITableViewStyleInsetGrouped) return 0;
   UIEdgeInsets s = self.safeAreaInsets;
@@ -612,7 +612,9 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
     _cells[p].frame = f;
   }
   b = self.bounds;
-  b.origin.y += moved;
+  double least = -self.adjustedContentInset.top;
+  if (b.origin.y <= least + 0.01) return;  // a table at its top stays there
+  b.origin.y = MAX(least, b.origin.y + moved);
   self.bounds = b;
 }
 
