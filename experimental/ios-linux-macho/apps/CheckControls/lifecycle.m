@@ -862,6 +862,26 @@ static void middle(UIWindow *w) {
   });
   CHECK(!up, "one that came too late", "%d", up);
 }
+// On its way out from one place, and wanted in another.
+static void elsewhere(UIWindow *w) {
+  NSArray<Busy *> *all = stack(w, @[ @"A", @"B" ]);
+  Busy *r = all[0], *b = all[2], *k = [Busy named:@"K"];
+  [r addChildViewController:k];
+  k.view.frame = CGRectMake(0, 100, 200, 200);
+  [r.view addSubview:k.view];
+  [k didMoveToParentViewController:r];
+  k.definesPresentationContext = YES;
+  spin(0.1);
+  go(r, YES);
+  show(k, b, UIModalPresentationCurrentContext, NO);
+  CHECK(down == 1, "it has gone from the first when it comes", "%d", down);
+  until(^{ return (BOOL)(up == 1); });
+  spin(0.5);
+  CHECK(k.presentedViewController == b && b.view.window && b.presentingViewController == k && !all[1].view.window,
+        "and is in the second", "%s", b.presentingViewController.title.UTF8String);
+  go(k, NO);
+  alone(w, all, 2, "and goes from there");
+}
 
 // While a transition is being set up nothing else takes its place.
 static void refused(UIWindow *w) {
@@ -918,6 +938,65 @@ static void inUse(UIWindow *w) {
   alone(w, all, 1, "two presented for one field");
   CHECK(up == 1 && !x.viewLoaded, "one has come", "%d", up);
 }
+
+// At the end of a transition the place is free before the app hears of it.
+static void next(UIWindow *w) {
+  NSArray<Busy *> *all = [stack(w, @[]) arrayByAddingObjectsFromArray:@[ [Busy named:@"A"], [Busy named:@"X"] ]];
+  Busy *r = all[0], *a = all[1], *x = all[2];
+  present(r, a, UIModalPresentationFullScreen, NO);
+  take();
+  [r when:@"+did" do:^{ show(r, x, UIModalPresentationFullScreen, NO); }];
+  go(r, NO);
+  CHECK(until(^{ return (BOOL)(up == 1); }) && r.presentedViewController == x && x.view.window && !r.view.window,
+        "the presenter presents when it is back", "%s", r.presentedViewController.title.UTF8String);
+  SAME(take(), @"A.-will R.+will R.+did X.load R.-will X.+will A.-did X.+did R.-did", "the next one");
+  go(r, NO);
+  alone(w, all, 2, "the next one goes");
+
+  present(r, a, UIModalPresentationPageSheet, NO);
+  [a when:@"-did" do:^{ show(r, x, UIModalPresentationPageSheet, NO); }];
+  up = down = 0;
+  go(r, NO);
+  CHECK(until(^{ return (BOOL)(up == 1); }) && r.presentedViewController == x, "a sheet presents when it is gone", "%s",
+        r.presentedViewController.title.UTF8String);
+  go(r, NO);
+  alone(w, all, 2, "that goes too");
+
+  // Not from the one that has gone, though its view is still there.
+  present(r, a, UIModalPresentationFullScreen, NO);
+  [r when:@"+did" do:^{ show(a, x, UIModalPresentationPageSheet, NO); }];
+  up = down = 0;
+  go(r, NO);
+  alone(w, all, 1, "the last one presents nothing more");
+  CHECK(!up, "it is refused", "%d", up);
+}
+static void again(UIWindow *w) {
+  NSArray<Busy *> *all = [stack(w, @[]) arrayByAddingObject:[Busy named:@"A"]];
+  Busy *r = all[0], *a = all[1];
+  present(r, a, UIModalPresentationFullScreen, NO);
+  take();
+  [r when:@"+did" do:^{ show(r, a, UIModalPresentationPageSheet, NO); }];
+  go(r, NO);
+  until(^{ return (BOOL)(up == 1); });
+  CHECK(r.presentedViewController == a && a.sheetPresentationController.containerView, "the same one again", "%s",
+        r.presentedViewController.title.UTF8String);
+  SAME(take(), @"A.-will R.+will R.+did A.-did A.+will A.+did", "after it has gone");
+  go(r, NO);
+  alone(w, all, 2, "the same one goes again");
+}
+static void calledOffThere(UIWindow *w) {
+  NSArray<Busy *> *all = [stack(w, @[]) arrayByAddingObjectsFromArray:@[ [Busy named:@"A"], [Busy named:@"X"] ]];
+  Busy *r = all[0], *a = all[1], *x = all[2];
+  Mover *mover = [Mover new];
+  mover.callsOff = YES;
+  a.transitioningDelegate = mover;
+  [r when:@"+did" do:^{ show(r, x, UIModalPresentationFullScreen, NO); }];
+  show(r, a, UIModalPresentationFullScreen, YES);
+  CHECK(until(^{ return (BOOL)(up == 1); }) && r.presentedViewController == x && !r.view.window,
+        "another one when a presentation is called off", "%s", r.presentedViewController.title.UTF8String);
+  go(r, NO);
+  alone(w, all, 1, "it goes");
+}
 static void whenThere(UIWindow *w) {
   NSArray<Busy *> *all = [stack(w, @[]) arrayByAddingObject:[Busy named:@"A"]];
   Busy *r = all[0], *a = all[1];
@@ -962,10 +1041,14 @@ static void meanwhile(UIWindow *w) {
   briefly(w);
   edited(w);
   middle(w);
+  elsewhere(w);
   refused(w);
   closesItself(w);
   nothingToShow(w);
   inUse(w);
+  next(w);
+  again(w);
+  calledOffThere(w);
   whenThere(w);
   leaves(w);
   root(w, @"R");

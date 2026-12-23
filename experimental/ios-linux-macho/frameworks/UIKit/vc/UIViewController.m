@@ -618,9 +618,11 @@ void apx_vc_status_bar_changed(void) {}
 // ---- Presenting ----
 
 - (id<UIViewControllerTransitioningDelegate>)transitioningDelegate { return _transitioningDelegate; }
+// Also while it is being told that it no longer is: the presentation controller is needed until then.
+- (BOOL)_apxIsPresented { return _presenting || (_presentationController && _presentationController->_container); }
 - (void)setTransitioningDelegate:(id<UIViewControllerTransitioningDelegate>)delegate {
   _transitioningDelegate = delegate;
-  if (!_presenting && _modalPresentationStyle == UIModalPresentationCustom) _presentationController = nil;
+  if (![self _apxIsPresented] && _modalPresentationStyle == UIModalPresentationCustom) _presentationController = nil;
 }
 
 - (void)presentViewController:(UIViewController *)vc animated:(BOOL)animated completion:(void (^)(void))completion {
@@ -643,7 +645,7 @@ void apx_vc_status_bar_changed(void) {}
 - (void)setModalPresentationStyle:(UIModalPresentationStyle)style {
   if (style == _modalPresentationStyle) return;
   _modalPresentationStyle = style;
-  if (!_presenting) _presentationController = nil;
+  if (![self _apxIsPresented]) _presentationController = nil;
 }
 - (UIPresentationController *)presentationController {
   if (!_presentationController) {
