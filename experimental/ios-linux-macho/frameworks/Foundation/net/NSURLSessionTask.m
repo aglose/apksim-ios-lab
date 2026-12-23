@@ -373,7 +373,8 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [self didChangeValueForKey:@"state"];
 }
 
-- (void)resume {
+- (void)resume { [self _apxResume]; }
+- (void)_apxResume {
   if (_engine) return [_engine resume];
   [_cond lock];
   BOOL running = !_done && !_cancelled && _suspends > 0 && --_suspends == 0, first = running && !_started;
