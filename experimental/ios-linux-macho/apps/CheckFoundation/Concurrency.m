@@ -470,6 +470,30 @@ static void check_thread_ends(void) {
     if (what != -1) { INT(what, -1); break; }
   }
   INT(d->done, 0);
+  // Its owner lets go of what was to be called meanwhile: the exception names it all the same.
+  h = [Holder new];
+  [h->thread start];
+  Job *has = [Job new];
+  has->_job = [Job new];
+  CFTypeRef job = (__bridge CFTypeRef)has->_job;
+  long count = CFGetRetainCount(job);
+  NSThread *ends = h->thread;
+  __block NSString *reason;
+  __block _Atomic BOOL told = NO;
+  jobsGone = 0;
+  [NSThread detachNewThreadWithBlock:^{
+    @try {
+      [has->_job performSelector:@selector(finish:) onThread:ends withObject:nil waitUntilDone:YES];
+    } @catch (NSException *e) { reason = e.reason; }
+    told = YES;
+  }];
+  until(^BOOL { return CFGetRetainCount(job) > count; });
+  has->_job = nil;
+  dispatch_semaphore_signal(h->go);
+  until(^BOOL { return told; });
+  INT(jobsGone, 1);
+  SAME(reason, @"*** -[Job performSelector:onThread:withObject:waitUntilDone:modes:]: "
+                "target thread exited while waiting for the perform");
   // Whoever waits goes on when the method raises, or ends the thread.
   h = [Holder new];
   h->thread = [[NSThread alloc] initWithTarget:h selector:@selector(loop) object:nil];

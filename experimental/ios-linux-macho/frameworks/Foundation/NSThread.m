@@ -246,6 +246,7 @@ static void *run_thread(void *t) {
     return;
   }
   __block BOOL begun = NO;
+  NSString *name = APXMethodName(self, _cmd);  // now: self may be gone after the wait
   dispatch_semaphore_t gone = dispatch_semaphore_create(0);
   _APXWaitedPerform *p = [[_APXWaitedPerform alloc] init];
   p->_target = [self retain];
@@ -260,8 +261,7 @@ static void *run_thread(void *t) {
   dispatch_semaphore_wait(gone, DISPATCH_TIME_FOREVER);
   [(id)gone release];
   if (!begun)
-    APXRaise(NSDestinationInvalidException, @"*** %@: target thread exited while waiting for the perform",
-             APXMethodName(self, _cmd));
+    APXRaise(NSDestinationInvalidException, @"*** %@: target thread exited while waiting for the perform", name);
 }
 - (void)performSelectorInBackground:(SEL)sel withObject:(id)arg {
   [NSThread detachNewThreadSelector:sel toTarget:self withObject:arg];
