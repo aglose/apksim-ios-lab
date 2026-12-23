@@ -106,7 +106,17 @@ typedef NS_ENUM(NSInteger, Slot) {
       UIImage *image = [content valueForKey:@"image"], *background = [content valueForKey:@"backgroundImage"];
       if (image) [self setImage:image forState:s];
       if (background) [self setBackgroundImage:background forState:s];
+      NSAttributedString *rich = [content valueForKey:@"attributedTitle"];
+      if (rich) [self setAttributedTitle:rich forState:s];
+      UIImageSymbolConfiguration *symbol = [content valueForKey:@"symbolConfiguration"];
+      if (symbol) [self setPreferredSymbolConfiguration:symbol forImageInState:s];
     }
+    if ([c containsValueForKey:@"UIContentEdgeInsets"]) self.contentEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIContentEdgeInsets"];
+    if ([c containsValueForKey:@"UIImageEdgeInsets"]) self.imageEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIImageEdgeInsets"];
+    if ([c containsValueForKey:@"UITitleEdgeInsets"]) self.titleEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UITitleEdgeInsets"];
+    if ([c containsValueForKey:@"UILineBreakMode"]) self.titleLabel.lineBreakMode = [c decodeIntegerForKey:@"UILineBreakMode"];
+    UIButtonConfiguration *configuration = [c decodeObjectForKey:@"UIButtonConfiguration"];
+    if (configuration) self.configuration = configuration;
   }
   return self;
 }
