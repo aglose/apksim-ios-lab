@@ -21,6 +21,9 @@ GAPS = {
     "class SceneOfTomorrowView",
     "-[SceneOfTomorrowView setAllowsCameraControl:]",
     "class TomorrowViewController",
+    "class SceneOfTomorrow",
+    "-[SceneOfTomorrow backgroundColor]",
+    "-[OwnScene backgroundColor]",
 }
 
 

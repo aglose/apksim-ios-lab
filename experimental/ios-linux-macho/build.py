@@ -141,7 +141,7 @@ def host_symbols():
     if twice:
         sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
     names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
-    names.update(["_apx_set_forward_handler", "_apx_invoke"])  # sdk/include/objc/objc-internal.h
+    names.update(["_apx_set_forward_handler", "_apx_invoke", "_apx_class_missing"])  # sdk/include/objc/objc-internal.h
     return names
 
 

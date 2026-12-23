@@ -23,6 +23,13 @@ extern CFDictionaryRef UTTypeCopyDeclaration(CFStringRef type);
 @interface SceneOfTomorrowView : UIView
 @property(nonatomic) BOOL allowsCameraControl;
 @end
+@interface SceneOfTomorrow : NSObject
+@property(nonatomic, readonly) UIColor *backgroundColor;
+@end
+@interface OwnScene : SceneOfTomorrow
+@end
+@implementation OwnScene
+@end
 @interface TomorrowViewController : UIViewController
 @end
 @interface OwnTomorrowView : SceneOfTomorrowView
@@ -96,4 +103,6 @@ void check_constants(void) {
   [scene addSubview:own];
   CHECK(screen.subviews.firstObject == scene && CGRectEqualToRect(own.frame, CGRectMake(1, 2, 3, 4)) && own.mark == 5);
   CHECK([TomorrowViewController new].view.subviews.count == 0);
+  // A message that other classes know is no mistake of the app when it goes to the stand-in.
+  CHECK(![SceneOfTomorrow new].backgroundColor && ![OwnScene new].backgroundColor);
 }

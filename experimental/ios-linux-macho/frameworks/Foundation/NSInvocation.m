@@ -295,6 +295,7 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 // missing from this Foundation.
 static BOOL wrong_receiver(Class c, SEL sel) {
   Class first = c;
+  if (apx_class_missing(c)) return NO;
   if (c == [NSObject class]) return YES;  // and nothing else: whatever it does not know, it does not know on iOS either
   while (c && (!APXImageOf(c) || !strstr(APXImageOf(c), "ApksimKit"))) c = class_getSuperclass(c);
   if (c != [NSObject class]) {

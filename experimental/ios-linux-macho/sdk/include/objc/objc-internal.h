@@ -25,6 +25,7 @@ objc_exception_preprocessor objc_setExceptionPreprocessor(objc_exception_preproc
 // caller's stack arguments. The handler returns 1 if it dealt with the message and stored the result back in x/q.
 typedef struct { uint64_t x[10]; __uint128_t q[8]; uint8_t *sp; } ApxCallFrame;
 void apx_set_forward_handler(int (*handler)(id self, SEL sel, ApxCallFrame *frame));
+int apx_class_missing(Class);  // a stand-in for a class that the frameworks lack, or a subclass of one
 // Calls fn with the frame's registers and stack_len bytes from sp as stack arguments; results are stored back.
 void apx_invoke(void *fn, ApxCallFrame *frame, size_t stack_len);
 __END_DECLS

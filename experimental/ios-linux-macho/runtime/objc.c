@@ -517,6 +517,11 @@ static void stand_in_place(ObjcClass *cls) {
   cls->isa->super = base->isa;
   cls->isa->isa = cls_NSObject->isa;
 }
+// Is the class such a stand-in, or made from one?
+int apx_class_missing(ObjcClass *c) {
+  for (; c; c = c->super) if (c->rt && c->rt->flags & RT_MISSING) return 1;
+  return 0;
+}
 void *apx_class_symbol(const char *name, bool meta) {
   ObjcClass *c = objc_lookUpClass(name);
   if (!c) {
