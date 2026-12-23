@@ -8,6 +8,15 @@ NSString *const PHImageErrorKey = @"PHImageErrorKey", *const PHImageResultIsDegr
                 *const PHImageCancelledKey = @"PHImageCancelledKey",
                 *const PHImageResultIsInCloudKey = @"PHImageResultIsInCloudKey",
                 *const PHImageResultRequestIDKey = @"PHImageResultRequestIDKey";
+NSString *const PHLivePhotoInfoErrorKey = @"PHLivePhotoInfoErrorKey",
+                *const PHLivePhotoInfoIsDegradedKey = @"PHLivePhotoInfoIsDegradedKey",
+                *const PHLivePhotoInfoCancelledKey = @"PHLivePhotoInfoCancelledKey",
+                *const PHLivePhotoShouldRenderAtPlaybackTime = @"PHLivePhotoShouldRenderAtPlaybackTime",
+                *const PHContentEditingInputErrorKey = @"PHContentEditingInputErrorKey",
+                *const PHContentEditingInputCancelledKey = @"PHContentEditingInputCancelledKey",
+                *const PHContentEditingInputResultIsInCloudKey = @"PHContentEditingInputResultIsInCloudKey",
+                *const PHLocalIdentifiersErrorKey = @"PHLocalIdentifiersErrorKey",
+                *const PHLocalIdentifierNotFound = @"PHLocalIdentifierNotFound";
 
 @implementation PHObject
 - (id)copyWithZone:(NSZone *)zone { return self; }

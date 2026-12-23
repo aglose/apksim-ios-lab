@@ -152,6 +152,19 @@ NSString *const MKLaunchOptionsDirectionsModeKey = @"MKLaunchOptionsDirectionsMo
                 *const MKLaunchOptionsDirectionsModeDriving = @"MKLaunchOptionsDirectionsModeDriving",
                 *const MKLaunchOptionsDirectionsModeWalking = @"MKLaunchOptionsDirectionsModeWalking",
                 *const MKLaunchOptionsDirectionsModeDefault = @"MKLaunchOptionsDirectionsModeDefault";
+NSString *const MKLaunchOptionsCameraKey = @"MKLaunchOptionsCameraKey",
+                *const MKLaunchOptionsShowsTrafficKey = @"MKLaunchOptionsShowsTrafficKey",
+                *const MKLaunchOptionsDirectionsModeTransit = @"MKLaunchOptionsDirectionsModeTransit";
+NSString *const MKMapItemTypeIdentifier = @"com.apple.mapkit.map-item",
+                *const MKMapViewDefaultClusterAnnotationViewReuseIdentifier =
+                    @"MKMapViewDefaultClusterAnnotationViewReuseIdentifier";
+NSString *const MKAnnotationCalloutInfoDidChangeNotification = @"MKAnnotationCalloutInfoDidChangeNotification";
+#define POI(name) MKPointOfInterestCategory const MKPointOfInterestCategory##name = @"MKPOICategory" #name;
+POI(Airport) POI(AmusementPark) POI(Aquarium) POI(ATM) POI(Bakery) POI(Bank) POI(Beach) POI(Brewery) POI(Cafe)
+POI(Campground) POI(CarRental) POI(EVCharger) POI(FireStation) POI(FitnessCenter) POI(FoodMarket) POI(GasStation)
+POI(Hospital) POI(Hotel) POI(Laundry) POI(Library) POI(Marina) POI(MovieTheater) POI(Museum) POI(NationalPark)
+POI(Nightlife) POI(Park) POI(Parking) POI(Pharmacy) POI(Police) POI(PostOffice) POI(PublicTransport) POI(Restaurant)
+POI(Restroom) POI(School) POI(Stadium) POI(Store) POI(Theater) POI(University) POI(Winery) POI(Zoo)
 @implementation MKPlacemark {
   CLLocationCoordinate2D _coordinate;
 }

@@ -84,9 +84,11 @@ static NSProgress *finished(void) {
 }
 - (NSData *)_apxDataOf:(NSString *)type {
   if ([_object isKindOfClass:[NSData class]]) return _object;
-  if ([_object isKindOfClass:[NSURL class]])
-    return _type && [_object isFileURL] ? [NSData dataWithContentsOfURL:_object]
-                                        : [[_object absoluteString] dataUsingEncoding:NSUTF8StringEncoding];
+  if ([_object isKindOfClass:[NSURL class]]) {
+    BOOL link = !_type || [[UTType typeWithIdentifier:_type] conformsToType:UTTypeURL];  // or it names a file of _type
+    return link || ![_object isFileURL] ? [[_object absoluteString] dataUsingEncoding:NSUTF8StringEncoding]
+                                        : [NSData dataWithContentsOfURL:_object];
+  }
   if ([_object isKindOfClass:[NSAttributedString class]])
     return [[_object string] dataUsingEncoding:NSUTF8StringEncoding];
   if ([_object isKindOfClass:[NSString class]]) return [_object dataUsingEncoding:NSUTF8StringEncoding];

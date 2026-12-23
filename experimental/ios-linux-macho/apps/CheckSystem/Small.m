@@ -48,6 +48,11 @@ void check_types(void) {
   CHECK([own conformsToType:UTTypeJSON] && [own conformsToType:UTTypeText] && !own.isPublicType);
   SAME([UTType typeWithMIMEType:@"application/x-sketchy"], own);
   SAME([UTType exportedTypeWithIdentifier:@"dev.apksim.sketch"], own);
+  // Tags do not care for capitals, neither the app's nor those asked for.
+  SAME([UTType typeWithFilenameExtension:@"myBoard"].identifier, @"dev.apksim.board");
+  SAME([UTType typeWithFilenameExtension:@"MYBOARD"].identifier, @"dev.apksim.board");
+  SAME([UTType typeWithMIMEType:@"application/vnd.Board+Data"].identifier, @"dev.apksim.board");
+  SAME([UTType typeWithMIMEType:@"application/vnd.board+data"].preferredFilenameExtension, @"myBoard");
 
   NSString *made =
       CFBridgingRelease(UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, CFSTR("png"), NULL));
@@ -129,6 +134,34 @@ void check_absent(void) {
   [item loadObjectOfClass:[NSString class] completionHandler:^(id o, NSError *e) { loaded = o ?: e; }];
   WAIT(loaded);
   SAME(loaded, @"text");
+
+  // As a link a file is its address, as anything else its bytes.
+  NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"bytes.txt"]];
+  [@"bytes" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  for (NSString *type in @[ @"public.file-url", @"public.url", @"public.plain-text" ]) {
+    item = [[NSItemProvider alloc] initWithItem:file typeIdentifier:type];
+    loaded = nil;
+    [item loadDataRepresentationForTypeIdentifier:type
+                                completionHandler:^(NSData *d, NSError *e) { loaded = d ?: (id)e; }];
+    WAIT(loaded);
+    NSString *text = [loaded isKindOfClass:[NSData class]] ? [[NSString alloc] initWithData:loaded encoding:4] : nil;
+    SAME(text, [type hasSuffix:@"url"] ? file.absoluteString : @"bytes");
+  }
+}
+
+static id again(id<NSSecureCoding> o) {  // archived and read
+  NSError *error = nil;
+  NSData *d = [NSKeyedArchiver archivedDataWithRootObject:o requiringSecureCoding:YES error:&error];
+  id read = d ? [NSKeyedUnarchiver unarchivedObjectOfClass:[(id)o class] fromData:d error:&error] : nil;
+  return read ?: error;
+}
+static NSString *rights(void) {
+  return F(@"photos %d add %d calendar %d reminders %d contacts %d",
+           (int)[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite],
+           (int)[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelAddOnly],
+           (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent],
+           (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeReminder],
+           (int)[CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts]);
 }
 
 @interface Picks : NSObject <PHPickerViewControllerDelegate, CNContactPickerDelegate, SFSafariViewControllerDelegate>
@@ -169,6 +202,22 @@ void check_libraries(void) {
   SAME([CNLabeledValue localizedStringForLabel:CNLabelHome], @"home");
   SAME(copy.nickname, @"");
   SAME(CNContactGivenNameKey, @"givenName");
+  SAME([ada copy], ada);
+  CHECK(![copy isEqual:ada]);
+  INT([[ada copy] hash], ada.hash);
+  SAME(again(copy), copy);
+  CNMutablePostalAddress *home = [CNMutablePostalAddress new];
+  home.street = @"12 St James's Square";
+  home.city = @"London";
+  CNPostalAddress *there = [home copy];
+  SAME(there, home);
+  INT(there.hash, home.hash);
+  SAME(((CNPostalAddress *)again(there)).city, @"London");
+  home.city = @"Paris";
+  CHECK(![there isEqual:home]);
+  CNLabeledValue *labeled = [CNLabeledValue labeledValueWithLabel:CNLabelWork value:there];
+  SAME(again(labeled), labeled);
+  CHECK(![labeled isEqual:[CNLabeledValue labeledValueWithLabel:CNLabelWork value:there]]);  // of another identifier
 
   EKEventStore *store = [EKEventStore new];
   EKEvent *event = [EKEvent eventWithEventStore:store];
@@ -193,6 +242,15 @@ void check_libraries(void) {
       status(F(@"calendar %d %d", granted, (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent]));
     }];
   });
+  void (^told)(BOOL, NSError *) = ^(BOOL granted, NSError *e) { status(F(@"%d %@", granted, rights())); };
+  button(@"Add event", ^{ [store requestWriteOnlyAccessToEventsWithCompletion:told]; });
+  button(@"All events", ^{ [store requestFullAccessToEventsWithCompletion:told]; });
+  button(@"Reminders", ^{ [store requestFullAccessToRemindersWithCompletion:told]; });
+  button(@"Add photo", ^{
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly
+                                               handler:^(PHAuthorizationStatus s) { told(s > 2, nil); }];
+  });
+  button(@"Rights", ^{ status(rights()); });
   button(@"Track", ^{
     [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus s) {
       BOOL zeros = [ASIdentifierManager.sharedManager.advertisingIdentifier.UUIDString hasPrefix:@"00000000-"];
@@ -236,4 +294,36 @@ void check_accelerate(void) {
   NEAR(re[1], 8, 1e-5);
   NEAR(re[0] + im[0] + re[2] + im[2] + re[3] + im[3] + im[1], 0, 1e-5);
   vDSP_destroy_fftsetup(setup);
+
+  // A box of three over 0, 90, 90 (in every channel): what each style makes of the pixel outside.
+  uint8_t row[12] = {0, 0, 0, 0, 90, 90, 90, 90, 90, 90, 90, 90}, made[12];
+  vImage_Buffer from = {row, 1, 3, 12}, to = {made, 1, 3, 12};
+  struct { vImage_Flags style; int want[3]; } boxes[] = {{kvImageEdgeExtend, {30, 60, 90}},
+                                                         {kvImageBackgroundColorFill, {33, 60, 63}},
+                                                         {kvImageTruncateKernel, {45, 60, 90}},
+                                                         {kvImageCopyInPlace, {0, 60, 90}}};
+  uint8_t ten[4] = {10, 10, 10, 10};
+  for (int i = 0; i < 4; i++) {
+    INT(vImageBoxConvolve_ARGB8888(&from, &to, NULL, 0, 0, 1, 3, ten, boxes[i].style), kvImageNoError);
+    for (int x = 0; x < 3; x++) INT(made[4 * x + 2], boxes[i].want[x]);
+  }
+
+  // One pixel of 16 bits, gray and alpha, in both byte orders: nothing is written beyond it.
+  uint8_t white[4] = {0, 0, 0, 255};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB(), gray = CGColorSpaceCreateDeviceGray();
+  CGContextRef context = CGBitmapContextCreate(white, 1, 1, 8, 4, rgb, kCGImageAlphaPremultipliedLast);
+  CGImageRef black = CGBitmapContextCreateImage(context);
+  for (int little = 0; little < 2; little++) {
+    uint8_t pixel[4] = {7, 7, 7, 7};
+    vImage_Buffer one = {pixel, 1, 1, 2};
+    vImage_CGImageFormat format = {
+        .bitsPerComponent = 8, .bitsPerPixel = 16, .colorSpace = gray,
+        .bitmapInfo = (CGBitmapInfo)kCGImageAlphaLast | (little ? kCGBitmapByteOrder16Little : 0)};
+    INT(vImageBuffer_InitWithCGImage(&one, &format, NULL, black, kvImageNoAllocate), kvImageNoError);
+    SAME(hex(pixel, 4), little ? @"ff000707" : @"00ff0707");
+  }
+  CGImageRelease(black);
+  CGContextRelease(context);
+  CGColorSpaceRelease(gray);
+  CGColorSpaceRelease(rgb);
 }

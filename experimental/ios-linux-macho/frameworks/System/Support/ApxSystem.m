@@ -80,17 +80,21 @@ void ApxStoreWrite(NSString *name, id plist) {
 // ---- Permissions ----
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSNumber *> *gAnswers;  // service, or "*" for all, to answer
-static char *gApplied;  // the parameter's value that is already in gAnswers
 static NSArray *kServices(void) {
   return @[ @"location", @"camera", @"microphone", @"notifications", @"photos", @"contacts", @"calendar", @"reminders",
-            @"tracking", @"motion", @"speech" ];
+            @"tracking", @"motion", @"speech", @"photos-add", @"calendar-add" ];
+}
+static void save(void) {
+  NSMutableDictionary *kept = [gAnswers mutableCopy];
+  for (NSString *service in gAnswers)
+    if ([gAnswers[service] integerValue] == ApxPermissionThisTime) [kept removeObjectForKey:service];
+  ApxStoreWrite(@"permissions", kept);
 }
 static void applyParameter(void) {  // with the lock held
   if (!gAnswers) gAnswers = ApxStoreRead(@"permissions") ?: [NSMutableDictionary dictionary];
   const char *p = apx_param("permissions");
-  if (!p || (gApplied && !strcmp(p, gApplied))) return;
-  free(gApplied);
-  gApplied = strdup(p);
+  if (!p) return;
+  apx_set_param("permissions", NULL);  // each is applied once: the answers are saved, and `restart` keeps parameters
   for (NSString *one in [@(p) componentsSeparatedByString:@","]) {
     NSMutableArray<NSString *> *words = [[one componentsSeparatedByString:@" "] mutableCopy];
     [words removeObject:@""];
@@ -107,13 +111,18 @@ static void applyParameter(void) {  // with the lock held
     } else if ([name isEqualToString:@"all"]) {
       [gAnswers removeAllObjects];
       if (!reset) gAnswers[@"*"] = yes ? @1 : @-1;
-    } else if (reset) {
-      gAnswers[name] = @0;
     } else {
-      gAnswers[name] = yes ? @1 : @-1;
+      gAnswers[name] = reset ? @0 : yes ? @1 : @-1;
+      NSString *add = [name stringByAppendingString:@"-add"];  // a question of its own, which `name` answers too
+      if ([kServices() containsObject:add]) gAnswers[add] = gAnswers[name];
     }
   }
-  ApxStoreWrite(@"permissions", gAnswers);
+  save();
+}
+void ApxPermissionApply(void) {
+  os_unfair_lock_lock(&gLock);
+  applyParameter();
+  os_unfair_lock_unlock(&gLock);
 }
 NSInteger ApxPermission(NSString *service) {
   os_unfair_lock_lock(&gLock);
@@ -126,7 +135,7 @@ void ApxPermissionSet(NSString *service, NSInteger answer) {
   os_unfair_lock_lock(&gLock);
   applyParameter();
   gAnswers[service] = @(answer);
-  ApxStoreWrite(@"permissions", gAnswers);
+  save();
   os_unfair_lock_unlock(&gLock);
 }
 void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message,

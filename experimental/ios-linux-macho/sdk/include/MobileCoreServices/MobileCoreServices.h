@@ -20,7 +20,14 @@ extern const CFStringRef
     kUTTypeAppleProtectedMPEG4Audio, kUTTypeWaveformAudio, kUTTypeAudioInterchangeFileFormat, kUTTypeMIDIAudio,
     kUTTypePlaylist, kUTTypeM3UPlaylist, kUTTypeZipArchive, kUTTypeGNUZipArchive, kUTTypeBzip2Archive,
     kUTTypeElectronicPublication, kUTTypeSpreadsheet, kUTTypePresentation, kUTTypeDatabase, kUTTypeFont,
-    kUTTypeBookmark, kUTTypeInternetLocation, kUTTypeLog, kUTType3DContent, kUTTypeDiskImage;
+    kUTTypeBookmark, kUTTypeInternetLocation, kUTTypeLog, kUTType3DContent, kUTTypeDiskImage,
+    kUTTypeAliasFile, kUTTypeMountPoint, kUTTypeURLBookmarkData, kUTTypeCPlusPlusSource,
+    kUTTypeObjectiveCPlusPlusSource, kUTTypeCPlusPlusHeader, kUTTypeAssemblyLanguageSource, kUTTypePerlScript,
+    kUTTypeRubyScript, kUTTypePHPScript, kUTTypeAppleScript, kUTTypeOSAScript, kUTTypeOSAScriptBundle,
+    kUTTypeWebArchive, kUTTypeAppleProtectedMPEG4Video, kUTTypePKCS12, kUTTypeX509Certificate, kUTTypePluginBundle,
+    kUTTypeSpotlightImporter, kUTTypeQuickLookGenerator, kUTTypeXPCService, kUTTypeUnixExecutable,
+    kUTTypeSystemPreferencesPane, kUTTypeWindowsExecutable, kUTTypeJavaSource, kUTTypeJavaClass, kUTTypeJavaArchive,
+    kUTTypeJPEG2000, kUTTypeQuickTimeImage, kUTTypeAliasRecord, kUTTypeTXNTextAndMultimediaData;
 Boolean UTTypeEqual(CFStringRef type1, CFStringRef type2);
 Boolean UTTypeConformsTo(CFStringRef type, CFStringRef conformsToType);
 CFStringRef UTTypeCreatePreferredIdentifierForTag(CFStringRef tagClass, CFStringRef tag, CFStringRef conformingToType);

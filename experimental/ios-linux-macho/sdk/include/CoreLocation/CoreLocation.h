@@ -26,7 +26,7 @@ FOUNDATION_EXPORT CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDe
                                                                     CLLocationDegrees longitude);
 
 // ---- Errors ----
-FOUNDATION_EXPORT NSErrorDomain const kCLErrorDomain;
+FOUNDATION_EXPORT NSErrorDomain const kCLErrorDomain, CLLocationPushServiceErrorDomain;
 FOUNDATION_EXPORT NSString *const kCLErrorUserInfoAlternateRegionKey;
 typedef NS_ENUM(NSInteger, CLError) {
   kCLErrorLocationUnknown = 0,

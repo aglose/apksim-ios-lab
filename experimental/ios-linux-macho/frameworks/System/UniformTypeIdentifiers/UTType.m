@@ -101,6 +101,37 @@ const CFStringRef kUTTypeInternetLocation = CFSTR("com.apple.internet-location")
 const CFStringRef kUTTypeLog = CFSTR("public.log");
 const CFStringRef kUTType3DContent = CFSTR("public.3d-content");
 const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
+const CFStringRef kUTTypeAliasFile = CFSTR("com.apple.alias-file");
+const CFStringRef kUTTypeMountPoint = CFSTR("com.apple.mount-point");
+const CFStringRef kUTTypeURLBookmarkData = CFSTR("com.apple.bookmark");
+const CFStringRef kUTTypeCPlusPlusSource = CFSTR("public.c-plus-plus-source");
+const CFStringRef kUTTypeObjectiveCPlusPlusSource = CFSTR("public.objective-c-plus-plus-source");
+const CFStringRef kUTTypeCPlusPlusHeader = CFSTR("public.c-plus-plus-header");
+const CFStringRef kUTTypeAssemblyLanguageSource = CFSTR("public.assembly-source");
+const CFStringRef kUTTypePerlScript = CFSTR("public.perl-script");
+const CFStringRef kUTTypeRubyScript = CFSTR("public.ruby-script");
+const CFStringRef kUTTypePHPScript = CFSTR("public.php-script");
+const CFStringRef kUTTypeAppleScript = CFSTR("com.apple.applescript.text");
+const CFStringRef kUTTypeOSAScript = CFSTR("com.apple.applescript.script");
+const CFStringRef kUTTypeOSAScriptBundle = CFSTR("com.apple.applescript.script-bundle");
+const CFStringRef kUTTypeWebArchive = CFSTR("com.apple.webarchive");
+const CFStringRef kUTTypeAppleProtectedMPEG4Video = CFSTR("com.apple.protected-mpeg-4-video");
+const CFStringRef kUTTypePKCS12 = CFSTR("com.rsa.pkcs-12");
+const CFStringRef kUTTypeX509Certificate = CFSTR("public.x509-certificate");
+const CFStringRef kUTTypePluginBundle = CFSTR("com.apple.plugin");
+const CFStringRef kUTTypeSpotlightImporter = CFSTR("com.apple.metadata-importer");
+const CFStringRef kUTTypeQuickLookGenerator = CFSTR("com.apple.quicklook-generator");
+const CFStringRef kUTTypeXPCService = CFSTR("com.apple.xpc-service");
+const CFStringRef kUTTypeUnixExecutable = CFSTR("public.unix-executable");
+const CFStringRef kUTTypeSystemPreferencesPane = CFSTR("com.apple.systempreference.prefpane");
+const CFStringRef kUTTypeWindowsExecutable = CFSTR("com.microsoft.windows-executable");
+const CFStringRef kUTTypeJavaSource = CFSTR("com.sun.java-source");
+const CFStringRef kUTTypeJavaClass = CFSTR("com.sun.java-class");
+const CFStringRef kUTTypeJavaArchive = CFSTR("com.sun.java-archive");
+const CFStringRef kUTTypeJPEG2000 = CFSTR("public.jpeg-2000");
+const CFStringRef kUTTypeQuickTimeImage = CFSTR("com.apple.quicktime-image");
+const CFStringRef kUTTypeAliasRecord = CFSTR("com.apple.alias-record");
+const CFStringRef kUTTypeTXNTextAndMultimediaData = CFSTR("com.apple.txn.text-multimedia-data");
 
 // identifier, file name extensions, MIME types, what it conforms to, description, constant
 #define TYPES(T) \
@@ -244,6 +275,53 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("public.3d-content", "", "", "public.content", "3D content", UTType3DContent) \
   T("com.pixar.universal-scene-description-mobile", "usdz", "model/vnd.usdz+zip", "public.data,public.3d-content", \
     "USDZ package", UTTypeUSDZ) \
+  T("com.apple.alias-file", "", "", "public.data,com.apple.resolvable", "alias", UTTypeAliasFile) \
+  T("com.apple.mount-point", "", "", "com.apple.resolvable", "mount point", UTTypeMountPoint) \
+  T("com.apple.bookmark", "", "", "public.data,com.apple.resolvable", "bookmark data", UTTypeURLBookmarkData) \
+  T("public.c-plus-plus-source", "cpp,cp,cc,cxx,c++", "", "public.source-code", "C++ source code", \
+    UTTypeCPlusPlusSource) \
+  T("public.objective-c-plus-plus-source", "mm", "", "public.source-code", "Objective-C++ source code", \
+    UTTypeObjectiveCPlusPlusSource) \
+  T("public.c-plus-plus-header", "hpp,hh,hxx,h++", "", "public.source-code", "C++ header", UTTypeCPlusPlusHeader) \
+  T("public.assembly-source", "s", "", "public.source-code", "assembly source code", UTTypeAssemblyLanguageSource) \
+  T("public.make-source", "mk,mak", "", "public.script", "Makefile", UTTypeMakefile) \
+  T("public.perl-script", "pl,pm", "text/x-perl-script", "public.shell-script", "Perl script", UTTypePerlScript) \
+  T("public.ruby-script", "rb,rbw", "text/x-ruby-script", "public.shell-script", "Ruby script", UTTypeRubyScript) \
+  T("public.php-script", "php,php3,php4,phtml", "text/php,text/x-php-script,application/php", \
+    "public.shell-script", "PHP script", UTTypePHPScript) \
+  T("com.apple.applescript.text", "applescript", "", "public.script", "AppleScript text", UTTypeAppleScript) \
+  T("com.apple.applescript.script", "scpt", "", "public.data,public.script", "AppleScript script", UTTypeOSAScript) \
+  T("com.apple.applescript.script-bundle", "scptd", "", \
+    "com.apple.bundle,com.apple.package,public.script", "AppleScript bundle", UTTypeOSAScriptBundle) \
+  T("com.apple.webarchive", "webarchive", "application/x-webarchive", \
+    "public.data,public.composite-content", "web archive", UTTypeWebArchive) \
+  T("com.pixar.universal-scene-description", "usd,usda,usdc", "", "public.data,public.3d-content", "USD file", \
+    UTTypeUSD) \
+  T("com.apple.reality", "reality", "", "public.data", "Reality file", UTTypeRealityFile) \
+  T("com.apple.scenekit.scene", "scn", "", "public.data,public.3d-content", "SceneKit scene", UTTypeSceneKitScene) \
+  T("com.apple.arobject", "arobject", "", "public.data", "AR reference object", UTTypeARReferenceObject) \
+  T("com.apple.haptics.ahap", "ahap", "", "public.data", "haptic pattern", UTTypeAHAP) \
+  T("com.apple.protected-mpeg-4-video", "", "", "public.movie", "protected MPEG-4 video", \
+    UTTypeAppleProtectedMPEG4Video) \
+  T("com.apple.archive", "aar", "", "public.data,public.archive", "Apple Archive", UTTypeAppleArchive) \
+  T("com.microsoft.internet-shortcut", "url", "", "public.data,com.apple.internet-location", "internet shortcut", \
+    UTTypeInternetShortcut) \
+  T("com.rsa.pkcs-12", "p12,pfx", "application/x-pkcs12", "public.data", "PKCS #12 data", UTTypePKCS12) \
+  T("public.x509-certificate", "cer,crt,der", "application/x-x509-ca-cert,application/pkix-cert", \
+    "public.data", "X.509 certificate", UTTypeX509Certificate) \
+  T("com.apple.plugin", "plugin", "", "com.apple.bundle,com.apple.package", "plug-in", UTTypePluginBundle) \
+  T("com.apple.metadata-importer", "mdimporter", "", "com.apple.bundle", "Spotlight importer", \
+    UTTypeSpotlightImporter) \
+  T("com.apple.quicklook-generator", "qlgenerator", "", "com.apple.bundle", "Quick Look generator", \
+    UTTypeQuickLookGenerator) \
+  T("com.apple.xpc-service", "xpc", "", "com.apple.bundle,com.apple.package", "XPC service", UTTypeXPCService) \
+  T("com.apple.application-and-system-extension", "appex", "", "com.apple.xpc-service", "application extension", \
+    UTTypeApplicationExtension) \
+  T("public.unix-executable", "", "", "public.data,public.executable", "Unix executable", UTTypeUnixExecutable) \
+  T("com.microsoft.windows-executable", "exe", "application/x-msdownload", \
+    "public.data,public.executable", "Windows executable", UTTypeEXE) \
+  T("com.apple.systempreference.prefpane", "prefPane", "", "com.apple.bundle,com.apple.package", "preference pane", \
+    UTTypeSystemPreferencesPane) \
   T("com.apple.disk-image", "dmg", "application/x-apple-diskimage", "public.data,public.archive", "disk image", \
     UTTypeDiskImage)
 
@@ -273,6 +351,16 @@ VARIABLE(UTTypePlaylist) VARIABLE(UTTypeM3UPlaylist) VARIABLE(UTTypeZIP) VARIABL
 VARIABLE(UTTypeEPUB) VARIABLE(UTTypeSpreadsheet) VARIABLE(UTTypePresentation) VARIABLE(UTTypeDatabase)
 VARIABLE(UTTypeFont) VARIABLE(UTTypeBookmark) VARIABLE(UTTypeInternetLocation) VARIABLE(UTTypeLog)
 VARIABLE(UTType3DContent) VARIABLE(UTTypeUSDZ) VARIABLE(UTTypeDiskImage)
+VARIABLE(UTTypeAliasFile) VARIABLE(UTTypeMountPoint) VARIABLE(UTTypeURLBookmarkData) VARIABLE(UTTypeCPlusPlusSource)
+VARIABLE(UTTypeObjectiveCPlusPlusSource) VARIABLE(UTTypeCPlusPlusHeader) VARIABLE(UTTypeAssemblyLanguageSource)
+VARIABLE(UTTypeMakefile) VARIABLE(UTTypePerlScript) VARIABLE(UTTypeRubyScript) VARIABLE(UTTypePHPScript)
+VARIABLE(UTTypeAppleScript) VARIABLE(UTTypeOSAScript) VARIABLE(UTTypeOSAScriptBundle) VARIABLE(UTTypeWebArchive)
+VARIABLE(UTTypeUSD) VARIABLE(UTTypeRealityFile) VARIABLE(UTTypeSceneKitScene) VARIABLE(UTTypeARReferenceObject)
+VARIABLE(UTTypeAHAP) VARIABLE(UTTypeAppleProtectedMPEG4Video) VARIABLE(UTTypeAppleArchive)
+VARIABLE(UTTypeInternetShortcut) VARIABLE(UTTypePKCS12) VARIABLE(UTTypeX509Certificate) VARIABLE(UTTypePluginBundle)
+VARIABLE(UTTypeSpotlightImporter) VARIABLE(UTTypeQuickLookGenerator) VARIABLE(UTTypeXPCService)
+VARIABLE(UTTypeApplicationExtension) VARIABLE(UTTypeUnixExecutable) VARIABLE(UTTypeEXE)
+VARIABLE(UTTypeSystemPreferencesPane)
 typedef struct { const char *identifier, *extensions, *mimes, *parents, *text; __strong UTType **constant; } Row;
 static UTType *apx__;  // for a row without a constant
 static const Row rows[] = {
@@ -318,6 +406,12 @@ static NSString *decoded(NSString *identifier) {
     [d appendBytes:&b length:1];
   }
   return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+}
+
+static BOOL hasTag(NSArray<NSString *> *tags, NSString *tag) {  // an Info.plist may spell them with capitals
+  for (NSString *one in tags)
+    if ([one isKindOfClass:[NSString class]] && [one caseInsensitiveCompare:tag] == NSOrderedSame) return YES;
+  return NO;
 }
 
 @implementation UTType {
@@ -390,13 +484,13 @@ static void declareAppTypes(void) {
 + (NSArray<UTType *> *)typesWithTag:(NSString *)tag tagClass:(NSString *)tagClass conformingToType:(UTType *)supertype {
   declareAppTypes();
   BOOL mime = [tagClass isEqual:UTTagClassMIMEType];
-  tag = tag.lowercaseString;
   if (!tag.length) return @[];
   NSMutableArray *found = [NSMutableArray array];
   for (UTType *t in gOrder)
-    if ([mime ? t._apxMimes : t._apxExtensions containsObject:tag] && (!supertype || [t conformsToType:supertype]))
+    if (hasTag(mime ? t._apxMimes : t._apxExtensions, tag) && (!supertype || [t conformsToType:supertype]))
       [found addObject:t];
   if (found.count) return found;
+  tag = tag.lowercaseString;
   UTType *made = [self _apxUndeclared:encoded(tag, tagClass, supertype) parent:supertype];
   if (mime) made->_mimes = @[ tag ];
   else made->_extensions = @[ tag ];

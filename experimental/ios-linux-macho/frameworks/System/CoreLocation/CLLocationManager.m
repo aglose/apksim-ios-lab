@@ -4,9 +4,8 @@
 #import "ApxSystem_Private.h"
 #include "UIKitCore_Private.h"
 
-static NSString *const kService = @"location";  // answers: 1 while the app is used, 2 always, 3 this time only
+static NSString *const kService = @"location";  // answers: 1 while the app is used, 2 always, ApxPermissionThisTime
 static NSHashTable<CLLocationManager *> *gManagers;
-static BOOL gOnce;       // allowed until the app ends
 static BOOL gAskedMore;  // the question about "always" comes once
 
 static CLLocation *place(void) {
@@ -23,9 +22,9 @@ static CLLocation *place(void) {
 static CLAuthorizationStatus authorization(void) {
   switch (ApxPermission(kService)) {
     case -1: return kCLAuthorizationStatusDenied;
-    case 1: case 3: return kCLAuthorizationStatusAuthorizedWhenInUse;
+    case 1: case ApxPermissionThisTime: return kCLAuthorizationStatusAuthorizedWhenInUse;
     case 2: return kCLAuthorizationStatusAuthorizedAlways;
-    default: return gOnce ? kCLAuthorizationStatusAuthorizedWhenInUse : kCLAuthorizationStatusNotDetermined;
+    default: return kCLAuthorizationStatusNotDetermined;
   }
 }
 static BOOL allowed(void) { return authorization() >= kCLAuthorizationStatusAuthorizedAlways; }
@@ -81,7 +80,9 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)_apxTellAuthorization {
   CLAuthorizationStatus before = _lastStatus;
   if (authorization() == before) return;
+  BOOL wanted = _updating || _once || _significant;
   [self _apxSendAuthorization];
+  if (!wanted) return;  // what the delegate has just started delivers by itself
   if (before != kCLAuthorizationStatusAuthorizedWhenInUse && before != kCLAuthorizationStatusAuthorizedAlways)
     [self _apxDeliver:YES];
   else if (!allowed()) [self _apxDeliver:YES];
@@ -110,14 +111,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 }
 - (void)_apxAskWithMessage:(NSString *)message {
   ApxPermissionAsk(kService, nil, [NSString stringWithFormat:@"Allow “%@” to use your location?", ApxAppName()],
-                   message, @[ @"Allow Once", @"Allow While Using App", @"Don’t Allow" ], @[ @3, @1, @-1 ],
-                   ^(NSInteger answer) {
-                     if (answer == 3) {
-                       gOnce = YES;
-                       ApxPermissionSet(kService, 0);  // the next launch asks again
-                     }
-                     [CLLocationManager _apxChanged:NO];
-                   });
+                   message, @[ @"Allow Once", @"Allow While Using App", @"Don’t Allow" ],
+                   @[ @(ApxPermissionThisTime), @1, @-1 ], ^(NSInteger answer) { [CLLocationManager _apxChanged:NO]; });
 }
 - (void)requestWhenInUseAuthorization {
   if (authorization() != kCLAuthorizationStatusNotDetermined) return;
@@ -132,7 +127,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   if (!text) return;
   if (now == kCLAuthorizationStatusNotDetermined) {
     [self _apxAskWithMessage:text];
-  } else if (!gOnce && !gAskedMore) {
+  } else if (ApxPermission(kService) != ApxPermissionThisTime && !gAskedMore) {
     gAskedMore = YES;
     ApxSystemAlert(
         [NSString stringWithFormat:@"Allow “%@” to also use your location even when you are not using the app?",

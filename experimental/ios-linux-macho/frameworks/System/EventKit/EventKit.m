@@ -64,26 +64,39 @@ static BOOL refuse(NSError **error, EKErrorCode code, NSString *why) {
 @implementation EKEventStore
 static NSString *serviceOf(EKEntityType type) { return type == EKEntityTypeReminder ? @"reminders" : @"calendar"; }
 + (EKAuthorizationStatus)authorizationStatusForEntityType:(EKEntityType)type {
-  NSInteger a = ApxPermission(serviceOf(type));
-  return !a      ? EKAuthorizationStatusNotDetermined
-         : a > 0 ? EKAuthorizationStatusFullAccess
-                 : EKAuthorizationStatusDenied;
+  NSInteger all = ApxPermission(serviceOf(type)), add = type == EKEntityTypeEvent ? ApxPermission(@"calendar-add") : 0;
+  return all > 0       ? EKAuthorizationStatusFullAccess
+         : add > 0     ? EKAuthorizationStatusWriteOnly
+         : all || add  ? EKAuthorizationStatusDenied
+                       : EKAuthorizationStatusNotDetermined;
+}
+// The right to add events is a question of its own, and who has it may still be asked for the rest.
+static void ask(EKEntityType type, BOOL add, NSString *usageKey,
+                EKEventStoreRequestAccessCompletionHandler completion) {
+  void (^done)(NSInteger) = ^(NSInteger a) {
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{ if (completion) completion(a > 0, nil); });
+  };
+  EKAuthorizationStatus now = [EKEventStore authorizationStatusForEntityType:type];
+  if (add && now != EKAuthorizationStatusNotDetermined) done(now == EKAuthorizationStatusDenied ? -1 : 1);
+  else if (now == EKAuthorizationStatusDenied) done(-1);
+  else
+    ApxPermissionAskSimple(add ? @"calendar-add" : serviceOf(type), usageKey,
+                           add                            ? @"Add to Your Calendar"
+                           : type == EKEntityTypeReminder ? @"Access Your Reminders"
+                                                          : @"Access Your Calendar", done);
 }
 - (void)requestAccessToEntityType:(EKEntityType)type completion:(EKEventStoreRequestAccessCompletionHandler)completion {
-  BOOL reminders = type == EKEntityTypeReminder;
-  ApxPermissionAskSimple(serviceOf(type), reminders ? @"NSRemindersUsageDescription" : @"NSCalendarsUsageDescription",
-                         reminders ? @"Access Your Reminders" : @"Access Your Calendar", ^(NSInteger a) {
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{ if (completion) completion(a > 0, nil); });
-  });
+  NSString *usageKey = type == EKEntityTypeReminder ? @"NSRemindersUsageDescription" : @"NSCalendarsUsageDescription";
+  ask(type, NO, usageKey, completion);
 }
 - (void)requestFullAccessToEventsWithCompletion:(EKEventStoreRequestAccessCompletionHandler)completion {
-  [self requestAccessToEntityType:EKEntityTypeEvent completion:completion];
+  ask(EKEntityTypeEvent, NO, @"NSCalendarsFullAccessUsageDescription", completion);
 }
 - (void)requestWriteOnlyAccessToEventsWithCompletion:(EKEventStoreRequestAccessCompletionHandler)completion {
-  [self requestAccessToEntityType:EKEntityTypeEvent completion:completion];
+  ask(EKEntityTypeEvent, YES, @"NSCalendarsWriteOnlyAccessUsageDescription", completion);
 }
 - (void)requestFullAccessToRemindersWithCompletion:(EKEventStoreRequestAccessCompletionHandler)completion {
-  [self requestAccessToEntityType:EKEntityTypeReminder completion:completion];
+  ask(EKEntityTypeReminder, NO, @"NSRemindersFullAccessUsageDescription", completion);
 }
 - (NSArray *)sources { return @[]; }
 - (NSArray *)calendarsForEntityType:(EKEntityType)type { return @[]; }

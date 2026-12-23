@@ -40,6 +40,8 @@ typedef NS_ENUM(NSInteger, MessageComposeResult) {
 };
 FOUNDATION_EXPORT NSString *const MFMessageComposeViewControllerTextMessageAvailabilityDidChangeNotification;
 FOUNDATION_EXPORT NSString *const MFMessageComposeViewControllerTextMessageAvailabilityKey;
+FOUNDATION_EXPORT NSString *const MFMessageComposeViewControllerAttachmentURL,
+    *const MFMessageComposeViewControllerAttachmentAlternateFilename;
 @protocol MFMessageComposeViewControllerDelegate <NSObject>
 - (void)messageComposeViewController:(MFMessageComposeViewController *)controller
                  didFinishWithResult:(MessageComposeResult)result;

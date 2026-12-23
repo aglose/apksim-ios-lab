@@ -23,6 +23,12 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
     return kvImageInvalidEdgeStyle;
   if (x0 + dest->width > src->width || y0 + dest->height > src->height) return kvImageRoiLargerThanInputBuffer;
   if (fill && !background) return kvImageNullPointerArgument;
+  int cut = !fill && (flags & kvImageTruncateKernel), copy = !fill && (flags & kvImageCopyInPlace);
+  static const uint8_t none[4];
+  if (cut) {  // what is outside adds nothing, and is not counted below
+    fill = 1;
+    background = none;
+  }
   long w = (long)src->width, h = (long)src->height, rx = kw / 2, ry = kh / 2;
   uint32_t(*column)[4] = calloc((size_t)w, sizeof *column);
   size_t bytes = (size_t)dest->width * 4;
@@ -49,13 +55,16 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
       ADD((long)y0 + y + ry, +);
       ADD((long)y0 + y - ry - 1, -);
     }
+    long row = (long)y0 + y, rows = clamp(row + ry, h - 1) - clamp(row - ry, h - 1) + 1;
     uint64_t sum[4] = {0, 0, 0, 0};
     for (long x = (long)x0 - rx; x <= (long)x0 + rx; x++)
       for (int c = 0; c < 4; c++) sum[c] += COLUMN(x)[c];
     uint8_t *q = out ? out + (size_t)y * bytes : ROW(dest, y);
     const uint8_t *same = ROW(src, (long)y0 + y) + 4 * x0;
     for (long x = (long)x0; x < (long)(x0 + dest->width); x++, q += 4, same += 4) {
-      for (int c = 0; c < 4; c++) q[c] = (uint8_t)((sum[c] + area / 2) / area);
+      if (cut) area = (uint64_t)rows * (uint64_t)(clamp(x + rx, w - 1) - clamp(x - rx, w - 1) + 1);
+      if (copy && (row < ry || row + ry >= h || x < rx || x + rx >= w)) memcpy(q, same, 4);
+      else for (int c = 0; c < 4; c++) q[c] = (uint8_t)((sum[c] + area / 2) / area);
       if (flags & kvImageLeaveAlphaUnchanged) q[0] = same[0];
       const uint32_t *in = COLUMN(x + rx + 1), *gone = COLUMN(x - rx);
       for (int c = 0; c < 4; c++) sum[c] += (uint64_t)in[c] - gone[c];

@@ -13,7 +13,8 @@ vImage_Error vImageBuffer_Init(vImage_Buffer *b, vImagePixelCount height, vImage
   return b->data ? kvImageNoError : kvImageMemoryAllocationError;
 }
 
-typedef struct { int channels, alpha, color, premultiplied, bytes, swapped; } Layout;  // where alpha and the first color are; -1: none
+// Where alpha and the first color are; -1: none. A byte that is at n in the big-endian pixel is at n ^ swapped.
+typedef struct { int channels, alpha, color, premultiplied, bytes, swapped; } Layout;
 static bool layout(const vImage_CGImageFormat *f, Layout *l) {
   CGImageAlphaInfo a = f->bitmapInfo & kCGBitmapAlphaInfoMask;
   uint32_t order = f->bitmapInfo & kCGBitmapByteOrderMask;
@@ -21,25 +22,19 @@ static bool layout(const vImage_CGImageFormat *f, Layout *l) {
   l->bytes = (int)f->bitsPerComponent / 8;
   l->channels = l->bytes ? (int)(f->bitsPerPixel / f->bitsPerComponent) : 0;
   l->premultiplied = a == kCGImageAlphaPremultipliedFirst || a == kCGImageAlphaPremultipliedLast;
-  l->swapped = order == kCGBitmapByteOrder32Little || order == kCGBitmapByteOrder16Little;
+  l->swapped = order == kCGBitmapByteOrder32Little ? 3 : order == kCGBitmapByteOrder16Little ? 1 : 0;
   int colors = a == kCGImageAlphaOnly ? 0 : gray ? 1 : 3;
   l->alpha = a == kCGImageAlphaOnly || first ? 0 : a == kCGImageAlphaLast || a == kCGImageAlphaPremultipliedLast ? colors : -1;
   l->color = !colors ? -1 : first || a == kCGImageAlphaNoneSkipFirst ? 1 : 0;
   return (l->bytes == 1 || l->bytes == 2 || (l->bytes == 4 && f->bitmapInfo & kCGBitmapFloatComponents)) && f->bitsPerPixel % f->bitsPerComponent == 0 &&
-         l->channels <= 4 && l->channels >= colors + (l->alpha >= 0) && (order != kCGBitmapByteOrder32Little || l->bytes * l->channels == 4 || l->bytes == 4);
+         l->channels <= 4 && l->channels >= colors + (l->alpha >= 0) && l->bytes * l->channels % (l->swapped + 1) == 0;
 }
 static void put(uint8_t *pixel, const Layout *l, int channel, float v) {
-  if (l->bytes == 1) pixel[l->swapped ? 3 - channel : channel] = (uint8_t)(v * 255 + 0.5f);
-  else if (l->bytes == 2) {
-    uint16_t u = (uint16_t)(v * 65535 + 0.5f);
-    if (!l->swapped) u = __builtin_bswap16(u);
-    memcpy(pixel + channel * 2, &u, 2);
-  } else {
-    uint32_t u;
-    memcpy(&u, &v, 4);
-    if (!l->swapped) u = __builtin_bswap32(u);
-    memcpy(pixel + channel * 4, &u, 4);
-  }
+  uint32_t u;
+  if (l->bytes == 4) memcpy(&u, &v, 4);
+  else u = (uint32_t)(v * (l->bytes == 1 ? 255 : 65535) + 0.5f);
+  for (int i = 0; i < l->bytes; i++)
+    pixel[(channel * l->bytes + i) ^ l->swapped] = (uint8_t)(u >> 8 * (l->bytes - 1 - i));
 }
 vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *b, vImage_CGImageFormat *f, const CGFloat *background, CGImageRef image, vImage_Flags flags) {
   if (!b || !f || !image) return kvImageNullPointerArgument;

@@ -67,12 +67,29 @@ void check_location(void) {
   status(F(@"location error %ld", (long)error.code));
 }
 @end
+// Starts when it may, as most apps do.
+@interface Starter : Finder
+@end
+@implementation Starter
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager {
+  if (manager.authorizationStatus == kCLAuthorizationStatusAuthorizedWhenInUse) [manager startUpdatingLocation];
+}
+- (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
+  fprintf(stderr, "started\n");
+  status(@"started");
+}
+@end
 void check_finder(void) {
   static Finder *finder;
   button(@"Where", ^{
     finder = [Finder new];
     [finder.manager requestWhenInUseAuthorization];
     [finder.manager startUpdatingLocation];
+  });
+  button(@"Start", ^{
+    [finder.manager stopUpdatingLocation];
+    finder = [Starter new];
+    [finder.manager requestWhenInUseAuthorization];
   });
   button(@"Once", ^{
     [finder.manager stopUpdatingLocation];

@@ -4,9 +4,10 @@
 
 @interface Pages : NSObject <WKNavigationDelegate, WKUIDelegate>
 @property (nonatomic) NSMutableArray *said;
-@property (nonatomic) WKNavigation *last;
+@property (nonatomic) WKNavigation *last, *failed;
 @property (nonatomic) NSError *error;
 @property (nonatomic) BOOL refuse;
+@property (nonatomic, copy) void (^started)(void);  // done once, at the next start
 @end
 @implementation Pages
 - (void)webView:(WKWebView *)w
@@ -20,6 +21,9 @@
 }
 - (void)webView:(WKWebView *)w didStartProvisionalNavigation:(WKNavigation *)n {
   [_said addObject:F(@"start %d", w.loading)];
+  void (^started)(void) = _started;
+  _started = nil;
+  if (started) started();
 }
 - (void)webView:(WKWebView *)w didCommitNavigation:(WKNavigation *)n { [_said addObject:@"commit"]; }
 - (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
@@ -27,7 +31,7 @@
   [_said addObject:F(@"finish %d", w.loading)];
 }
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
-  _last = n;
+  _last = _failed = n;
   _error = e;
   [_said addObject:@"fail"];
 }
@@ -98,6 +102,65 @@ void check_web(void) {
   INT(pages.error.code, NSURLErrorCannotConnectToHost);
   SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
   CHECK(!web.loading);
+
+  // Another #place in the page: the policy is asked, and then only the address and the list change.
+  NSURL *place = [NSURL URLWithString:@"https://example.com/dir/one.html#two"];
+  [pages.said removeAllObjects];
+  [web loadRequest:[NSURLRequest requestWithURL:place]];
+  WAIT(web.canGoBack);
+  SAME(web.URL, place);
+  SAME(web.title, @"Tom & J");
+  CHECK(!web.loading && !web.canGoForward);
+  CHECK([web goBack] != nil);
+  WAIT(!web.canGoBack);
+  SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
+  SAME([pages.said componentsJoinedByString:@"|"], @"policy -1 https://example.com/dir/one.html#two");
+  [web evaluateJavaScript:@"document.body.innerText" completionHandler:^(id v, NSError *e) { got = v ?: e; }];
+  WAIT([got isKindOfClass:[NSString class]]);
+  CHECK([got containsString:@"Text with a link"]);
+
+  // A load that another one replaces fails, and the page and the address are the other one's.
+  UITextView *text = web.scrollView.subviews.firstObject;
+  void (^tap)(NSString *) = ^(NSString *link) {
+    [text.delegate textView:text
+        shouldInteractWithURL:[NSURL URLWithString:link]
+                      inRange:NSMakeRange(0, 1)
+                  interaction:UITextItemInteractionInvokeDefaultAction];
+  };
+  NSURLRequest *nobody = [NSURLRequest requestWithURL:[NSURL URLWithString:@"http://127.0.0.1:9/"]];
+  NSString *plain = [NSURL fileURLWithPath:file].absoluteString;
+  [pages.said removeAllObjects];
+  pages.error = nil;
+  pages.started = ^{ tap(plain); };
+  WKNavigation *replaced = [web loadRequest:nobody];
+  WAIT([pages.said.lastObject isEqual:@"finish 0"]);
+  CHECK(pages.failed == replaced);
+  INT(pages.error.code, NSURLErrorCancelled);
+  SAME([pages.said componentsJoinedByString:@"|"],
+       F(@"policy -1 http://127.0.0.1:9/|start 1|fail|policy 0 %@|start 1|commit|finish 0", plain));
+  SAME(web.URL.absoluteString, plain);
+
+  // A link belongs to the page that is shown, not to the one that still loads.
+  CHECK([web goBack] != nil);
+  WAIT(!web.canGoBack && !web.loading);
+  [pages.said removeAllObjects];
+  pages.started = ^{
+    pages.refuse = YES;
+    tap(@"two.html");
+  };
+  [web loadRequest:nobody];
+  WAIT(!web.loading);
+  pages.refuse = NO;
+  CHECK([pages.said containsObject:@"policy 0 https://example.com/dir/two.html"]);
+  SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
+  WAIT([pages.said containsObject:@"fail"]);
+
+  // One that has not started has nothing to report.
+  [pages.said removeAllObjects];
+  [web loadRequest:nobody];
+  [web stopLoading];
+  WAIT(!web.loading);
+  CHECK(![pages.said containsObject:@"fail"]);
   [web removeObserver:pages forKeyPath:@"title"];
   [web removeFromSuperview];
 
@@ -192,6 +255,66 @@ void check_map(void) {
   NEAR(line.coordinate.longitude, 2.355, 1e-6);
   [map addOverlay:line];
   CHECK([[map rendererForOverlay:line] isKindOfClass:[MKPolylineRenderer class]]);
+
+  // Beyond 180° the world goes on with its other side.
+  NEAR(MKCoordinateForMapPoint(MKMapPointMake(MKMapSizeWorld.width * 1.25, 0)).longitude, -90, 1e-9);
+  NEAR(MKCoordinateForMapPoint(MKMapPointMake(MKMapSizeWorld.width, 0)).longitude, 180, 0);
+  MKMapView *date = [[MKMapView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
+  date.region = MKCoordinateRegionMake(CLLocationCoordinate2DMake(0, 179), MKCoordinateSpanMake(4, 6));
+  [date layoutIfNeeded];
+  MKPointAnnotation *east = [[MKPointAnnotation alloc] initWithCoordinate:CLLocationCoordinate2DMake(0, -179)];
+  [date addAnnotation:east];
+  CHECK(![date viewForAnnotation:east].hidden);
+  NEAR([date viewForAnnotation:east].center.x, 250, 0.01);
+  NEAR([date convertPoint:CGPointMake(250, 200) toCoordinateFromView:date].longitude, -179, 1e-6);
+  NEAR([date convertCoordinate:east.coordinate toPointToView:date].x, 250, 0.01);
+  MKMapRect moved = date.visibleMapRect;
+  moved.origin.x += 2 * MKMapSizeWorld.width / 360;
+  date.visibleMapRect = moved;
+  NEAR(date.centerCoordinate.longitude, -179, 1e-6);
+  NEAR(date.region.span.longitudeDelta, 6, 1e-9);
+  SAME(thrown(^{ date.region = date.region; }), nil);
+  NEAR([date viewForAnnotation:east].center.x, 150, 0.01);
+
+  // An overlay from the other side is drawn, and by a delegate that came after it.
+  MKPolyline *equator =
+      [MKPolyline polylineWithCoordinates:(CLLocationCoordinate2D[]){{0, 179}, {0, 179.9}} count:2];
+  [date addOverlay:equator];
+  SAME([date rendererForOverlay:equator], nil);
+  date.delegate = atlas;
+  uint8_t pixels[300 * 4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef line200 = CGBitmapContextCreate(pixels, 300, 1, 8, sizeof pixels, rgb, kCGImageAlphaPremultipliedLast);
+  CGContextTranslateCTM(line200, 0, 201);  // the row at 200 from the top
+  CGContextScaleCTM(line200, 1, -1);
+  [root().view addSubview:date];
+  [date.subviews.firstObject.layer setNeedsDisplay];
+  [date.layer renderInContext:line200];
+  [date removeFromSuperview];
+  CHECK([[date rendererForOverlay:equator] isKindOfClass:[MKPolylineRenderer class]]);
+  SAME(hex(pixels + 4 * 70, 4), @"0000ffff");  // 2 to 1.1 degrees west of the middle: 50 to 95
+  CHECK(![hex(pixels + 4 * 120, 4) isEqual:@"0000ffff"]);
+  CGContextRelease(line200);
+  CGColorSpaceRelease(rgb);
+
+  // Near a pole, before there is a size.
+  MKMapView *north = [MKMapView new];
+  north.region = MKCoordinateRegionMake(CLLocationCoordinate2DMake(87, 0), MKCoordinateSpanMake(1, 1));
+  CHECK(north.region.span.latitudeDelta >= 0);
+  SAME(thrown(^{ north.region = north.region; }), nil);
+
+  // A callout takes touches only where it is seen.
+  [map selectAnnotation:tower animated:NO];
+  UIView *pin = [map viewForAnnotation:tower];
+  CGPoint above = CGPointMake(150, pin.frame.origin.y - 20);
+  CHECK([[map hitTest:above withEvent:nil] isDescendantOfView:pin]);
+  map.hidden = YES;
+  SAME([map hitTest:above withEvent:nil], nil);
+  map.hidden = NO;
+  map.centerCoordinate = CLLocationCoordinate2DMake(0, 0);
+  CHECK(pin.hidden && ![[map hitTest:above withEvent:nil] isDescendantOfView:pin]);
+  map.centerCoordinate = paris;
+  [map deselectAnnotation:tower animated:NO];
 
   button(@"Map", ^{
     UIViewController *vc = [UIViewController new];

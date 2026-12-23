@@ -134,6 +134,10 @@ static const PHImageRequestID PHInvalidImageRequestID = 0;
 FOUNDATION_EXPORT CGSize const PHImageManagerMaximumSize;
 FOUNDATION_EXPORT NSString *const PHImageErrorKey, *const PHImageResultIsDegradedKey, *const PHImageCancelledKey,
     *const PHImageResultIsInCloudKey, *const PHImageResultRequestIDKey;
+FOUNDATION_EXPORT NSString *const PHLivePhotoInfoErrorKey, *const PHLivePhotoInfoIsDegradedKey,
+    *const PHLivePhotoInfoCancelledKey, *const PHLivePhotoShouldRenderAtPlaybackTime,
+    *const PHContentEditingInputErrorKey, *const PHContentEditingInputCancelledKey,
+    *const PHContentEditingInputResultIsInCloudKey, *const PHLocalIdentifiersErrorKey, *const PHLocalIdentifierNotFound;
 @interface PHImageRequestOptions : NSObject <NSCopying>
 @property (nonatomic) PHImageRequestOptionsDeliveryMode deliveryMode;
 @property (nonatomic) PHImageRequestOptionsResizeMode resizeMode;

@@ -12,6 +12,11 @@ FOUNDATION_EXPORT NSString *const CTRadioAccessTechnologyGPRS,
                                                             *const CTRadioAccessTechnologyNR,
                                                                 *const CTRadioAccessTechnologyNRNSA;
 FOUNDATION_EXPORT NSNotificationName const CTServiceRadioAccessTechnologyDidChangeNotification;
+FOUNDATION_EXPORT NSString *const CTRadioAccessTechnologyCDMAEVDORev0, *const CTRadioAccessTechnologyCDMAEVDORevA,
+    *const CTRadioAccessTechnologyCDMAEVDORevB, *const CTRadioAccessTechnologyeHRPD;
+FOUNDATION_EXPORT NSString *const CTCallStateDialing, *const CTCallStateIncoming, *const CTCallStateConnected,
+    *const CTCallStateDisconnected;
+FOUNDATION_EXPORT NSNotificationName const CTRadioAccessTechnologyDidChangeNotification, CTSubscriberTokenRefreshed;
 @interface CTCarrier : NSObject
 @property (nonatomic, readonly, nullable) NSString *carrierName;
 @property (nonatomic, readonly, nullable) NSString *mobileCountryCode;

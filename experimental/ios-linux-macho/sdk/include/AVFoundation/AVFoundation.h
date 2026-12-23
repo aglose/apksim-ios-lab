@@ -324,4 +324,5 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 @property (nonatomic, readonly, nullable) AVCaptureConnection *connection;
 @end
 NS_ASSUME_NONNULL_END
+#import <AVFoundation/AVConstants.h>
 #endif

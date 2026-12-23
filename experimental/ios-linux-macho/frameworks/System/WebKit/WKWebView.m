@@ -8,6 +8,8 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
   return [NSError errorWithDomain:domain code:code userInfo:info];
 }
 
+static NSString *without_place(NSURL *url) { return [url.absoluteString componentsSeparatedByString:@"#"].firstObject; }
+
 @interface WKWebView () <UITextViewDelegate>
 @property (nonatomic, readwrite, copy) NSString *title;
 @property (nonatomic, readwrite, copy) NSURL *URL;
@@ -18,6 +20,7 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
 @implementation WKWebView {
   UITextView *_text;
   WKNavigation *_navigation;  // the one that loads
+  enum { ApxWebAsked, ApxWebStarted, ApxWebCommitted } _told;  // what its delegate has heard of it
   NSURLSessionDataTask *_task;
   NSURLSession *_session;
   NSString *_source;
@@ -81,15 +84,31 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
 - (WKNavigation *)_apxWebLoad:(WKBackForwardListItem *)item type:(WKNavigationType)type index:(NSInteger)index {
   [self _apxWebCancel];
   WKNavigation *n = _navigation = [WKNavigation new];
-  if (type != WKNavigationTypeLinkActivated) [self _apxWebBegin:item];
+  WKBackForwardListItem *shown = _backForwardList.currentItem;
+  if (index < 0 && !item.data && [item.URL.absoluteString containsString:@"#"] &&
+      [without_place(item.URL) isEqual:without_place(shown.URL)]) {
+    item._apxPage = shown._apxPage;
+    item.data = shown.data;
+    item.type = shown.type;
+    item._apxEncoding = shown._apxEncoding;
+  }
+  BOOL here = item != shown && item._apxPage && item._apxPage == shown._apxPage;
+  if (here && index >= 0) {
+    ApxOnMain(^{
+      if (self->_navigation == n) [self _apxWebMove:item index:index];
+    });
+    return n;
+  }
+  if (type != WKNavigationTypeLinkActivated && !here) [self _apxWebBegin:item];
   WKNavigationAction *action = [WKNavigationAction new];
   action.navigationType = type;
   action.request = item.request;
   action.sourceFrame = action.targetFrame = [self _apxWebFrame];
   void (^decided)(WKNavigationActionPolicy) = ^(WKNavigationActionPolicy policy) {
     if (self->_navigation != n) return;
-    if (policy == WKNavigationActionPolicyAllow) [self _apxWebFetch:item navigation:n index:index];
-    else [self _apxWebStop];
+    if (policy != WKNavigationActionPolicyAllow) [self _apxWebStop];
+    else if (here) [self _apxWebMove:item index:index];
+    else [self _apxWebFetch:item navigation:n index:index];
   };
   ApxOnMain(^{
     if (self->_navigation != n) return;
@@ -108,6 +127,23 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
   self.loading = YES;
   self.estimatedProgress = 0.1;
 }
+// To another #place in the page that is shown: nothing loads, and the delegate hears nothing.
+- (void)_apxWebMove:(WKBackForwardListItem *)item index:(NSInteger)index {
+  if (index >= 0 || ![item.URL isEqual:_backForwardList.currentItem.URL]) [self _apxWebList:item index:index];
+  item.title = self.title;
+  [self _apxWebStop];
+  [self _apxWebArrows];
+}
+- (void)_apxWebList:(WKBackForwardListItem *)item index:(NSInteger)index {
+  WKBackForwardList *list = _backForwardList;
+  if (index < 0) {
+    NSUInteger from = list.index + 1;
+    [list.items removeObjectsInRange:NSMakeRange(from, list.items.count - from)];
+    [list.items addObject:item];
+    index = from;
+  }
+  list.index = index;
+}
 - (void)_apxWebStop {
   _navigation = nil;
   _task = nil;
@@ -115,10 +151,29 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
   NSURL *shown = _backForwardList.currentItem.URL;
   if (![_URL isEqual:shown]) self.URL = shown;
 }
+- (void)_apxWebArrows {
+  BOOL back = _backForwardList.backItem != nil, forward = _backForwardList.forwardItem != nil;
+  if (_canGoBack != back) self.canGoBack = back;
+  if (_canGoForward != forward) self.canGoForward = forward;
+}
+// Another navigation takes the place of this one, whose end the delegate still waits for if it has heard of the start.
 - (void)_apxWebCancel {
+  WKNavigation *n = _navigation;
+  if (n && _told != ApxWebAsked) {
+    BOOL committed = _told == ApxWebCommitted;
+    NSError *error = web_error(NSURLErrorDomain, NSURLErrorCancelled, @"cancelled", _URL);
+    ApxOnMain(^{
+      id<WKNavigationDelegate> d = self->_navigationDelegate;
+      if (!committed && [d respondsToSelector:@selector(webView:didFailProvisionalNavigation:withError:)])
+        [d webView:self didFailProvisionalNavigation:n withError:error];
+      if (committed && [d respondsToSelector:@selector(webView:didFailNavigation:withError:)])
+        [d webView:self didFailNavigation:n withError:error];
+    });
+  }
   [_task cancel];
   _task = nil;
   _navigation = nil;
+  _told = ApxWebAsked;
 }
 - (void)_apxWebFail:(NSError *)error navigation:(WKNavigation *)n {
   if (_navigation != n) return;
@@ -128,7 +183,8 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
     [_navigationDelegate webView:self didFailProvisionalNavigation:n withError:error];
 }
 - (void)_apxWebFetch:(WKBackForwardListItem *)item navigation:(WKNavigation *)n index:(NSInteger)index {
-  if (!_loading) [self _apxWebBegin:item];
+  if (!_loading || ![_URL isEqual:item.URL]) [self _apxWebBegin:item];
+  _told = ApxWebStarted;
   id<WKNavigationDelegate> d = _navigationDelegate;
   if ([d respondsToSelector:@selector(webView:didStartProvisionalNavigation:)])
     [d webView:self didStartProvisionalNavigation:n];
@@ -217,20 +273,14 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
         navigation:(WKNavigation *)n
              index:(NSInteger)index {
   if (_navigation != n) return;
-  WKBackForwardList *list = _backForwardList;
-  if (index < 0) {
-    NSUInteger from = list.index + 1;
-    [list.items removeObjectsInRange:NSMakeRange(from, list.items.count - from)];
-    [list.items addObject:item];
-    index = from;
-  }
-  list.index = index;
+  _told = ApxWebCommitted;
+  if (!item._apxPage) item._apxPage = [NSObject new];
+  [self _apxWebList:item index:index];
   self.estimatedProgress = 0.5;
   if (self.title.length) self.title = @"";
   if ([_navigationDelegate respondsToSelector:@selector(webView:didCommitNavigation:)])
     [_navigationDelegate webView:self didCommitNavigation:n];
-  self.canGoBack = list.backItem != nil;
-  self.canGoForward = list.forwardItem != nil;
+  [self _apxWebArrows];
   [self _apxWebShow:data type:type ?: @"text/html" encoding:encoding];
   item.title = self.title;
   if (_navigation != n) return;
@@ -318,7 +368,8 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
                   inRange:(NSRange)range
               interaction:(UITextItemInteraction)how {
   if (how != UITextItemInteractionInvokeDefaultAction) return NO;
-  NSURL *target = [NSURL URLWithString:url.relativeString relativeToURL:_URL].absoluteURL ?: url;
+  NSURL *page = _backForwardList.currentItem.URL ?: _URL;  // _URL may be of another one, which still loads
+  NSURL *target = [NSURL URLWithString:url.relativeString relativeToURL:page].absoluteURL ?: url;
   WKBackForwardListItem *item = [self _apxWebItem:[NSURLRequest requestWithURL:target]];
   [self _apxWebLoad:item type:WKNavigationTypeLinkActivated index:-1];
   return NO;
@@ -376,9 +427,13 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
 - (void)stopLoading {
   WKNavigation *n = _navigation;
   if (!n) return;
-  NSURL *url = _URL;
+  if (_told == ApxWebAsked) {
+    [self _apxWebStop];  // there is no start to report an end of
+    return;
+  }
+  NSError *error = web_error(NSURLErrorDomain, NSURLErrorCancelled, @"cancelled", _URL);
   [_task cancel];
-  ApxOnMain(^{ [self _apxWebFail:web_error(NSURLErrorDomain, NSURLErrorCancelled, @"cancelled", url) navigation:n]; });
+  ApxOnMain(^{ [self _apxWebFail:error navigation:n]; });
 }
 - (BOOL)hasOnlySecureContent { return [_URL.scheme.lowercaseString isEqual:@"https"]; }
 + (BOOL)handlesURLScheme:(NSString *)scheme {

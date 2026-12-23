@@ -3,6 +3,46 @@
 
 NSErrorDomain const SKErrorDomain = @"SKErrorDomain";
 NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
+NSString *const SKStoreProductParameterAffiliateToken = @"at", *const SKStoreProductParameterCampaignToken = @"ct",
+                *const SKStoreProductParameterProviderToken = @"pt",
+                *const SKStoreProductParameterAdvertisingPartnerToken = @"advp",
+                *const SKStoreProductParameterCustomProductPageIdentifier = @"ppid",
+                *const SKStoreProductParameterProductIdentifier = @"SKStoreProductParameterProductIdentifier",
+                *const SKStoreProductParameterAdNetworkAttributionSignature =
+                    @"SKStoreProductParameterAdNetworkAttributionSignature",
+                *const SKStoreProductParameterAdNetworkCampaignIdentifier =
+                    @"SKStoreProductParameterAdNetworkCampaignIdentifier",
+                *const SKStoreProductParameterAdNetworkIdentifier = @"SKStoreProductParameterAdNetworkIdentifier",
+                *const SKStoreProductParameterAdNetworkNonce = @"SKStoreProductParameterAdNetworkNonce",
+                *const SKStoreProductParameterAdNetworkSourceAppStoreIdentifier =
+                    @"SKStoreProductParameterAdNetworkSourceAppStoreIdentifier",
+                *const SKStoreProductParameterAdNetworkSourceIdentifier =
+                    @"SKStoreProductParameterAdNetworkSourceIdentifier",
+                *const SKStoreProductParameterAdNetworkTimestamp = @"SKStoreProductParameterAdNetworkTimestamp",
+                *const SKStoreProductParameterAdNetworkVersion = @"SKStoreProductParameterAdNetworkVersion";
+NSString *const SKReceiptPropertyIsExpired = @"SKReceiptPropertyIsExpired",
+                *const SKReceiptPropertyIsRevoked = @"SKReceiptPropertyIsRevoked",
+                *const SKReceiptPropertyIsVolumePurchase = @"SKReceiptPropertyIsVolumePurchase";
+NSString *const SKAdNetworkCoarseConversionValueHigh = @"high",
+                *const SKAdNetworkCoarseConversionValueMedium = @"medium",
+                *const SKAdNetworkCoarseConversionValueLow = @"low";
+NSString *const SKCloudServiceSetupOptionsActionKey = @"SKCloudServiceSetupOptionsActionKey",
+                *const SKCloudServiceSetupOptionsAffiliateTokenKey = @"SKCloudServiceSetupOptionsAffiliateTokenKey",
+                *const SKCloudServiceSetupOptionsCampaignTokenKey = @"SKCloudServiceSetupOptionsCampaignTokenKey",
+                *const SKCloudServiceSetupOptionsITunesItemIdentifierKey =
+                    @"SKCloudServiceSetupOptionsITunesItemIdentifierKey",
+                *const SKCloudServiceSetupOptionsMessageIdentifierKey =
+                    @"SKCloudServiceSetupOptionsMessageIdentifierKey",
+                *const SKCloudServiceSetupActionSubscribe = @"SKCloudServiceSetupActionSubscribe",
+                *const SKCloudServiceSetupMessageIdentifierAddMusic = @"SKCloudServiceSetupMessageIdentifierAddMusic",
+                *const SKCloudServiceSetupMessageIdentifierConnect = @"SKCloudServiceSetupMessageIdentifierConnect",
+                *const SKCloudServiceSetupMessageIdentifierJoin = @"SKCloudServiceSetupMessageIdentifierJoin",
+                *const SKCloudServiceSetupMessageIdentifierPlayMusic = @"SKCloudServiceSetupMessageIdentifierPlayMusic";
+NSString *const SKStorefrontCountryCodeDidChangeNotification = @"SKStorefrontCountryCodeDidChangeNotification",
+                *const SKStorefrontIdentifierDidChangeNotification = @"SKStorefrontIdentifierDidChangeNotification",
+                *const SKCloudServiceCapabilitiesDidChangeNotification =
+                    @"SKCloudServiceCapabilitiesDidChangeNotification";
+NSString *const SKANErrorDomain = @"SKANErrorDomain";
 
 @implementation SKProduct
 @end

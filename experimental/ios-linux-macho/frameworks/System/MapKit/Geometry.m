@@ -12,8 +12,9 @@ MKMapPoint MKMapPointForCoordinate(CLLocationCoordinate2D c) {
   return (MKMapPoint){(c.longitude + 180) / 360 * WORLD, MIN(1, MAX(0, y)) * WORLD};
 }
 CLLocationCoordinate2D MKCoordinateForMapPoint(MKMapPoint p) {
-  double y = (0.5 - p.y / WORLD) * 2 * M_PI;
-  return CLLocationCoordinate2DMake(90 - 360 * atan(exp(-y)) / M_PI, p.x / WORLD * 360 - 180);
+  double y = (0.5 - p.y / WORLD) * 2 * M_PI, x = p.x / WORLD;
+  if (x < 0 || x > 1) x -= floor(x);  // a rectangle may go on across 180°: once around is the same place
+  return CLLocationCoordinate2DMake(90 - 360 * atan(exp(-y)) / M_PI, x * 360 - 180);
 }
 CLLocationDistance MKMetersPerMapPointAtLatitude(CLLocationDegrees latitude) {
   return 2 * M_PI * EARTH * cos(latitude * M_PI / 180) / WORLD;
@@ -36,13 +37,13 @@ MKCoordinateRegion MKCoordinateRegionForMapRect(MKMapRect r) {
   CLLocationCoordinate2D b =
       MKCoordinateForMapPoint((MKMapPoint){r.origin.x + r.size.width, r.origin.y + r.size.height});
   CLLocationCoordinate2D middle = MKCoordinateForMapPoint(apx_middle(r));
-  return MKCoordinateRegionMake(middle, MKCoordinateSpanMake(a.latitude - b.latitude, b.longitude - a.longitude));
+  return MKCoordinateRegionMake(middle, MKCoordinateSpanMake(a.latitude - b.latitude, r.size.width / WORLD * 360));
 }
 MKMapRect apx_rect_of_region(MKCoordinateRegion region) {
   double lat = region.center.latitude, up = region.span.latitudeDelta / 2, side = region.span.longitudeDelta / 2;
-  MKMapPoint a = MKMapPointForCoordinate(CLLocationCoordinate2DMake(MIN(85, lat + up), region.center.longitude));
-  MKMapPoint b = MKMapPointForCoordinate(CLLocationCoordinate2DMake(MAX(-85, lat - up), region.center.longitude));
-  double half = side / 360 * WORLD;
+  MKMapPoint a = MKMapPointForCoordinate(CLLocationCoordinate2DMake(MIN(90, lat + up), region.center.longitude));
+  MKMapPoint b = MKMapPointForCoordinate(CLLocationCoordinate2DMake(MAX(-90, lat - up), region.center.longitude));
+  double half = side / 360 * WORLD;  // y ends near 85°, for a, b and what is beyond them alike
   return (MKMapRect){{a.x - half, a.y}, {2 * half, b.y - a.y}};
 }
 BOOL MKMapRectIsNull(MKMapRect r) { return isinf(r.origin.x) || isinf(r.origin.y); }

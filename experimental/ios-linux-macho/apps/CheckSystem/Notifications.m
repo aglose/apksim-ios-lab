@@ -1,4 +1,5 @@
 #import "Check.h"
+#import <CoreLocation/CoreLocation.h>
 #import <UserNotifications/UserNotifications.h>
 
 @interface Center : NSObject <UNUserNotificationCenterDelegate>
@@ -137,6 +138,21 @@ void check_notifications(void) {
       [UNCalendarNotificationTrigger triggerWithDateMatchingComponents:components(2099, 9) repeats:NO];
   SAME([NSCalendar.currentCalendar dateFromComponents:components(2099, 9)], future.nextTriggerDate);
 
+  CLCircularRegion *shop = [[CLCircularRegion alloc] initWithCenter:CLLocationCoordinate2DMake(1.5, -2.5) radius:80
+                                                         identifier:@"shop"];
+  shop.notifyOnExit = NO;
+  UNLocationNotificationTrigger *near = [UNLocationNotificationTrigger triggerWithRegion:shop repeats:YES];
+  void (^same)(UNNotificationTrigger *) = ^(UNNotificationTrigger *read) {
+    CLCircularRegion *r = [read isKindOfClass:[UNLocationNotificationTrigger class]]
+                              ? (CLCircularRegion *)((UNLocationNotificationTrigger *)read).region : nil;
+    SAME(r.identifier, @"shop");
+    NEAR(r.center.longitude, -2.5, 0);
+    NEAR(r.radius, 80, 0);
+    CHECK(r.notifyOnEntry && !r.notifyOnExit && read.repeats);
+  };
+  NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:near requiringSecureCoding:YES error:NULL];
+  same([NSKeyedUnarchiver unarchivedObjectOfClass:[UNLocationNotificationTrigger class] fromData:archive error:NULL]);
+
   if ([NSUserDefaults.standardUserDefaults boolForKey:@"second"]) {  // after check.py's relaunch
     INT(settings().authorizationStatus, UNAuthorizationStatusAuthorized);
     NSArray<UNNotificationRequest *> *all = pending();
@@ -176,12 +192,27 @@ void check_notifications(void) {
             .code,
         UNErrorCodeNotificationInvalidNoDate);
     SAME([pending() valueForKeyPath:@"content.title"], (@[ @"Far", @"Daily" ]));
+    SAME(add(@"near", content(@"Near"), near), nil);
+    same(pending().lastObject.trigger);
+    [center removePendingNotificationRequestsWithIdentifiers:@[ @"near" ]];
     status(@"scheduled");
   });
   button(@"Soon", ^{
     SAME(add(@"soon", content(@"Meeting"), [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:1 repeats:NO]),
          nil);
     INT(pending().count, 3);
+  });
+  button(@"Drop", ^{  // goes while its answer is being written
+    SAME(add(@"soon", content(@"Meeting"), [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:1 repeats:NO]),
+         nil);
+    static BOOL dropped;  // one button, pressed once
+    NSNotificationCenter *all = NSNotificationCenter.defaultCenter;
+    [all addObserverForName:UIKeyboardDidShowNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+      if (!dropped) [center removeAllDeliveredNotifications];
+      dropped = YES;
+    }];
+    [all addObserverForName:UIKeyboardDidHideNotification object:nil queue:nil
+                 usingBlock:^(NSNotification *n) { status(@"keyboard gone"); }];
   });
   button(@"Miss", ^{
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"second"];

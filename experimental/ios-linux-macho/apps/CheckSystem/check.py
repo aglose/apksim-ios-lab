@@ -13,6 +13,11 @@ GAPS = {
     "WKWebView shows the text of pages (no style sheets, scripts, images or forms)",
     "-[WKWebView evaluateJavaScript:completionHandler:] (there is no script engine)",
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
+    "UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)",
+    "constant AVCaptureDeviceTypeOfTomorrow",  # Constants.m: what the loader makes of a name that nothing defines
+    "constant CNLabelOfTomorrow",
+    "constant UTTypeOfTomorrow",
+    "function UTTypeCopyDeclaration",
 }
 
 
@@ -78,6 +83,14 @@ def notifications(app):
     app.tap_text("Send")
     app.wait_text(re.compile("^REPLY value on my way"))
 
+    app.tap_text("Drop")
+    title = app.wait_text("Meeting")
+    app.settle()
+    app.cmd(f"tap {title.rect[0] + 20} {title.rect[1] + 10} 800")
+    app.settle()
+    app.tap_text("Reply")
+    app.wait_text("keyboard gone")
+
     app.tap_text("Miss")
     app.wait_text("leave now")
     app.quit()
@@ -139,6 +152,19 @@ def location(app):
     app.tap_text("Once")
     app.wait_text("location error 1")
 
+    # "Allow Once" is an answer that a command takes back, and an app that starts when it may gets one place.
+    app.cmd("permission reset location")
+    at = len(app.log)
+    app.tap_text("Start")
+    app.tap_text("Allow Once")
+    app.wait_text("started")
+    app.settle()
+    app.expect(app.log[at:].count("started") == 1, "the same place came more than once")
+    app.cmd("permission reset location")
+    app.tap_text("Start")
+    app.wait_text("Allow “System” to use your location?")
+    app.tap_text("Don’t Allow")
+
 
 def network(app):
     app.cmd("network offline")
@@ -177,6 +203,7 @@ def libraries(app):
     app.wait_text("To plan")
     app.tap_text("Allow")
     app.wait_text("calendar 1 3")
+    rights(app)
     app.tap_text("Track")
     app.wait_text(re.compile("^Allow “System” to track your activity"))
     app.tap_text("Allow")
@@ -189,6 +216,45 @@ def libraries(app):
     app.wait_text("No Contacts")
     app.tap_text("Cancel")
     app.wait_text("no contact")
+
+
+def rights(app):
+    """Commands one after the other, the same one again, and the rights to add only."""
+    def now(photos, add, calendar, reminders, contacts):
+        app.tap_text("Rights")
+        app.wait_text(f"photos {photos} add {add} calendar {calendar} reminders {reminders} contacts {contacts}")
+    now(4, 3, 3, 0, 2)
+    app.cmd("permission reset photos")
+    app.cmd("permission allow contacts")
+    app.cmd("permission reset calendar")
+    now(0, 0, 0, 0, 3)
+
+    app.tap_text("Add photo")
+    app.wait_text("To keep one")
+    app.tap_text("Allow")
+    app.wait_text("1 photos 0 add 3 calendar 0 reminders 0 contacts 3")
+    app.cmd("permission reset photos")
+    now(0, 0, 0, 0, 3)
+
+    app.tap_text("Add event")
+    app.wait_text("To add to it")
+    app.tap_text("Allow")
+    app.wait_text("1 photos 0 add 0 calendar 4 reminders 0 contacts 3")
+    app.tap_text("All events")
+    app.wait_text("To see it all")
+    app.tap_text("Allow")
+    app.wait_text("1 photos 0 add 0 calendar 3 reminders 0 contacts 3")
+    app.cmd("permission reset calendar")
+    app.cmd("permission reset calendar")
+    app.tap_text("Reminders")
+    app.wait_text("To remind you")
+    app.tap_text("Allow")
+    app.wait_text("1 photos 0 add 0 calendar 0 reminders 3 contacts 3")
+    app.cmd("permission deny calendar")
+    app.tap_text("Add event")
+    app.wait_text("0 photos 0 add 0 calendar 2 reminders 3 contacts 3")
+    app.cmd("permission deny photos, deny contacts")
+    now(2, 2, 2, 3, 2)
 
 
 def pages(app):

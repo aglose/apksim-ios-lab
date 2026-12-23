@@ -6,6 +6,15 @@ NSString *const WKWebsiteDataTypeDiskCache = @"WKWebsiteDataTypeDiskCache",
                 *const WKWebsiteDataTypeCookies = @"WKWebsiteDataTypeCookies",
                 *const WKWebsiteDataTypeLocalStorage = @"WKWebsiteDataTypeLocalStorage",
                 *const WKWebsiteDataTypeSessionStorage = @"WKWebsiteDataTypeSessionStorage";
+NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
+                *const WKWebsiteDataTypeFileSystem = @"WKWebsiteDataTypeFileSystem",
+                *const WKWebsiteDataTypeHashSalt = @"WKWebsiteDataTypeHashSalt",
+                *const WKWebsiteDataTypeIndexedDBDatabases = @"WKWebsiteDataTypeIndexedDBDatabases",
+                *const WKWebsiteDataTypeMediaKeys = @"WKWebsiteDataTypeMediaKeys",
+                *const WKWebsiteDataTypeOfflineWebApplicationCache = @"WKWebsiteDataTypeOfflineWebApplicationCache",
+                *const WKWebsiteDataTypeSearchFieldRecentSearches = @"WKWebsiteDataTypeSearchFieldRecentSearches",
+                *const WKWebsiteDataTypeServiceWorkerRegistrations = @"WKWebsiteDataTypeServiceWorkerRegistrations",
+                *const WKWebsiteDataTypeWebSQLDatabases = @"WKWebsiteDataTypeWebSQLDatabases";
 
 @implementation WKPreferences
 - (instancetype)init {
@@ -54,7 +63,11 @@ NSString *const WKWebsiteDataTypeDiskCache = @"WKWebsiteDataTypeDiskCache",
 }
 + (NSSet *)allWebsiteDataTypes {
   return [NSSet setWithObjects:WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeCookies,
-                               WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeSessionStorage, nil];
+                               WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeSessionStorage,
+                               WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeFileSystem, WKWebsiteDataTypeHashSalt,
+                               WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeMediaKeys,
+                               WKWebsiteDataTypeOfflineWebApplicationCache, WKWebsiteDataTypeSearchFieldRecentSearches,
+                               WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeWebSQLDatabases, nil];
 }
 - (void)fetchDataRecordsOfTypes:(NSSet *)types
               completionHandler:(void (^)(NSArray<WKWebsiteDataRecord *> *))completion {

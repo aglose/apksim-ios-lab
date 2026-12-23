@@ -1,0 +1,77 @@
+// Constants that an app names without having the thing: a missing one is no crash at the first set it is put into.
+#import "Check.h"
+#import <AVFoundation/AVFoundation.h>
+#import <Contacts/Contacts.h>
+#import <CoreTelephony/CoreTelephony.h>
+#import <MapKit/MapKit.h>
+#import <MessageUI/MessageUI.h>
+#import <MobileCoreServices/MobileCoreServices.h>
+#import <Photos/Photos.h>
+#import <SafariServices/SafariServices.h>
+#import <StoreKit/StoreKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <WebKit/WebKit.h>
+
+// GameController has no header in this SDK.
+extern NSString *const GCInputDirectionPad, *const GCInputDirectionalDpad, *const GCInputXboxPaddleOne,
+    *const GCHapticsLocalityDefault, *const GCProductCategoryDualSense;
+// Nothing defines these (LDFLAGS lets them pass), so the loader answers for them: as for a name of a later iOS.
+extern AVCaptureDeviceType const AVCaptureDeviceTypeOfTomorrow;
+extern NSString *const CNLabelOfTomorrow;
+extern UTType *const UTTypeOfTomorrow;
+extern CFDictionaryRef UTTypeCopyDeclaration(CFStringRef type);
+
+void check_constants(void) {
+  NSArray *cameras = @[
+    AVCaptureDeviceTypeBuiltInTripleCamera, AVCaptureDeviceTypeBuiltInDualWideCamera,
+    AVCaptureDeviceTypeBuiltInLiDARDepthCamera, AVCaptureDeviceTypeExternal, AVCaptureDeviceTypeContinuityCamera
+  ];
+  SAME(cameras.firstObject, @"AVCaptureDeviceTypeBuiltInTripleCamera");
+  INT([NSSet setWithArray:cameras].count, 5);
+  NSSet *codes = [NSSet setWithObjects:AVMetadataObjectTypeITF14Code, AVMetadataObjectTypeInterleaved2of5Code,
+                                       AVMetadataObjectTypeCode39Mod43Code, AVMetadataObjectTypeCodabarCode,
+                                       AVMetadataObjectTypeMicroQRCode, AVMetadataObjectTypeGS1DataBarCode, nil];
+  INT(codes.count, 6);
+  CHECK([codes containsObject:@"org.gs1.ITF14"] && [codes containsObject:@"org.ansi.Interleaved2of5"]);
+  SAME(AVCaptureSessionPreset352x288, @"AVCaptureSessionPreset352x288");
+  SAME(AVCaptureSessionPresetInputPriority, @"AVCaptureSessionPresetInputPriority");
+  SAME(AVAudioSessionPortCarAudio, @"CarAudio");
+  SAME(AVFileTypeHEIC, @"public.heic");
+  SAME((@{AVVideoCodecKey : AVVideoCodecTypeHEVC})[AVVideoCodecKey], @"hvc1");
+  NEAR(AVCoreAnimationBeginTimeAtZero, 0, 1e-99);
+
+  SAME(GCInputDirectionPad, @"Direction Pad");
+  SAME(GCInputDirectionalDpad, GCInputDirectionPad);
+  SAME(GCInputXboxPaddleOne, @"Paddle 1");
+  CHECK(GCHapticsLocalityDefault.length && GCProductCategoryDualSense.length);
+
+  NSDictionary *generations = @{
+    CTRadioAccessTechnologyCDMAEVDORev0 : @3, CTRadioAccessTechnologyCDMAEVDORevA : @3,
+    CTRadioAccessTechnologyCDMAEVDORevB : @3, CTRadioAccessTechnologyeHRPD : @3, CTRadioAccessTechnologyLTE : @4
+  };
+  INT(generations.count, 5);
+  SAME(generations[@"CTRadioAccessTechnologyeHRPD"], @3);
+  SAME(CTRadioAccessTechnologyDidChangeNotification, @"CTRadioAccessTechnologyDidChangeNotification");
+
+  SAME(CNContactPhoneticFamilyNameKey, @"phoneticFamilyName");
+  SAME([CNLabeledValue localizedStringForLabel:CNLabelContactRelationSister], @"sister");
+  SAME(CNPostalAddressCityKey, @"city");
+  CHECK([MKPointOfInterestCategoryCafe isEqual:@"MKPOICategoryCafe"] && MKLaunchOptionsCameraKey.length);
+  CHECK(MFMessageComposeViewControllerAttachmentURL.length && PHLivePhotoInfoErrorKey.length);
+  CHECK(SKStoreProductParameterCampaignToken.length && SFErrorDomain.length);
+  CHECK([[WKWebsiteDataStore allWebsiteDataTypes] containsObject:WKWebsiteDataTypeIndexedDBDatabases]);
+
+  for (UTType *type in @[
+         UTTypeAliasFile, UTTypeMakefile, UTTypePerlScript, UTTypeRubyScript, UTTypePKCS12, UTTypeAppleScript, UTTypeEXE
+       ])
+    SAME([UTType typeWithIdentifier:type.identifier], type);
+  SAME([UTType typeWithFilenameExtension:@"cpp"], UTTypeCPlusPlusSource);
+  SAME([UTType typeWithFilenameExtension:@"cer"], UTTypeX509Certificate);
+  CHECK([UTTypeCPlusPlusSource conformsToType:UTTypeSourceCode] && [UTTypeUSD conformsToType:UTType3DContent]);
+  SAME((__bridge NSString *)kUTTypePKCS12, UTTypePKCS12.identifier);
+
+  SAME(AVCaptureDeviceTypeOfTomorrow, @"AVCaptureDeviceTypeOfTomorrow");
+  SAME(CNLabelOfTomorrow, @"CNLabelOfTomorrow");
+  SAME((@[ UTTypeOfTomorrow, UTTypePNG ]).firstObject, UTTypeData);
+  CHECK(UTTypeCopyDeclaration(kUTTypePNG) == NULL);  // a function stays one
+}

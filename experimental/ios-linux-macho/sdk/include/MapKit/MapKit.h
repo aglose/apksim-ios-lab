@@ -260,6 +260,25 @@ typedef NS_ENUM(NSUInteger, MKErrorCode) {
 FOUNDATION_EXPORT NSString *const MKLaunchOptionsDirectionsModeKey, *const MKLaunchOptionsMapTypeKey,
     *const MKLaunchOptionsMapCenterKey, *const MKLaunchOptionsMapSpanKey, *const MKLaunchOptionsDirectionsModeDriving,
     *const MKLaunchOptionsDirectionsModeWalking, *const MKLaunchOptionsDirectionsModeDefault;
+FOUNDATION_EXPORT NSString *const MKLaunchOptionsCameraKey, *const MKLaunchOptionsShowsTrafficKey,
+    *const MKLaunchOptionsDirectionsModeTransit;
+FOUNDATION_EXPORT NSString *const MKMapItemTypeIdentifier, *const MKMapViewDefaultClusterAnnotationViewReuseIdentifier;
+FOUNDATION_EXPORT NSNotificationName const MKAnnotationCalloutInfoDidChangeNotification;
+typedef NSString *MKPointOfInterestCategory NS_TYPED_ENUM;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryAirport,
+    MKPointOfInterestCategoryAmusementPark, MKPointOfInterestCategoryAquarium, MKPointOfInterestCategoryATM,
+    MKPointOfInterestCategoryBakery, MKPointOfInterestCategoryBank, MKPointOfInterestCategoryBeach,
+    MKPointOfInterestCategoryBrewery, MKPointOfInterestCategoryCafe, MKPointOfInterestCategoryCampground,
+    MKPointOfInterestCategoryCarRental, MKPointOfInterestCategoryEVCharger, MKPointOfInterestCategoryFireStation,
+    MKPointOfInterestCategoryFitnessCenter, MKPointOfInterestCategoryFoodMarket, MKPointOfInterestCategoryGasStation,
+    MKPointOfInterestCategoryHospital, MKPointOfInterestCategoryHotel, MKPointOfInterestCategoryLaundry,
+    MKPointOfInterestCategoryLibrary, MKPointOfInterestCategoryMarina, MKPointOfInterestCategoryMovieTheater,
+    MKPointOfInterestCategoryMuseum, MKPointOfInterestCategoryNationalPark, MKPointOfInterestCategoryNightlife,
+    MKPointOfInterestCategoryPark, MKPointOfInterestCategoryParking, MKPointOfInterestCategoryPharmacy,
+    MKPointOfInterestCategoryPolice, MKPointOfInterestCategoryPostOffice, MKPointOfInterestCategoryPublicTransport,
+    MKPointOfInterestCategoryRestaurant, MKPointOfInterestCategoryRestroom, MKPointOfInterestCategorySchool,
+    MKPointOfInterestCategoryStadium, MKPointOfInterestCategoryStore, MKPointOfInterestCategoryTheater,
+    MKPointOfInterestCategoryUniversity, MKPointOfInterestCategoryWinery, MKPointOfInterestCategoryZoo;
 @interface MKMapItem : NSObject
 @property (nonatomic, readonly) MKPlacemark *placemark;
 @property (nonatomic, readonly) BOOL isCurrentLocation;
