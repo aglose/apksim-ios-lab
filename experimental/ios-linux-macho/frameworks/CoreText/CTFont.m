@@ -105,8 +105,12 @@ CTFontRef CTFontCreateCopyWithSymbolicTraits(CTFontRef f, CGFloat size, const CG
   return d ? give([UIFont fontWithDescriptor:d size:size > 0 ? size : font(f).pointSize], m) : NULL;
 }
 CTFontRef CTFontCreateForString(CTFontRef f, CFStringRef string, CFRange range) {
-  return f ? CFRetain(f) : NULL;
-}  // glyphs of other fonts are found when drawing
+  if (!f || !string) return f ? CFRetain(f) : NULL;
+  NSString *s = (__bridge NSString *)string;
+  NSRange all = NSIntersectionRange(NSMakeRange(0, s.length), NSMakeRange(range.location, range.length));
+  ApxFontFace *own = font(f)._apxFace, *other = [own faceForCharacters:[s substringWithRange:all]];
+  return other == own ? CFRetain(f) : GIVE(CTFontRef, [UIFont _apxFontWithFace:other size:font(f).pointSize]);
+}
 CTFontRef CTFontCreateWithGraphicsFont(CGFontRef g, CGFloat size, const CGAffineTransform *m, CTFontDescriptorRef d) {
   NSString *name = CFBridgingRelease(CGFontCopyPostScriptName(g));
   return name ? CTFontCreateWithName((__bridge CFStringRef)name, size, m) : NULL;
@@ -143,27 +147,76 @@ unsigned CTFontGetUnitsPerEm(CTFontRef f) { return f ? 2048 : 0; }
 
 // ---- Glyphs ----
 
+// A glyph is its character: the host finds the font's own number for it when it measures and draws. What takes more than
+// one UTF-16 unit has one of the numbers of surrogates, which are no characters: its place in `longer`.
+enum { FIRST_LONGER = 0xD800, MOST_LONGER = 0x800, LONGEST = 40 };
+static NSMutableArray<NSString *> *longer;
+
+CGGlyph ApxCTGlyphOf(NSString *text) {
+  static NSMutableDictionary<NSString *, NSNumber *> *numbers;
+  unichar c = [text characterAtIndex:0];
+  if (text.length == 1) return (c & 0xF800) == 0xD800 ? 0 : c;
+  if (text.length > LONGEST) return 0;
+  @synchronized([UIFont class]) {
+    if (!longer) longer = [NSMutableArray array], numbers = [NSMutableDictionary dictionary];
+    NSNumber *known = numbers[text];
+    if (known) return known.unsignedShortValue;
+    if (longer.count == MOST_LONGER) {
+      apx_gap("Core Text: glyphs of more than 2048 characters beyond U+FFFF");
+      return 0;
+    }
+    CGGlyph g = FIRST_LONGER + longer.count;
+    [longer addObject:[text copy]];
+    numbers[text] = @(g);
+    return g;
+  }
+}
+static size_t characters(CGGlyph g, UniChar out[LONGEST]) {  // 0 for glyph 0
+  out[0] = g;
+  if ((g & 0xF800) != FIRST_LONGER) return g != 0;
+  @synchronized([UIFont class]) {
+    NSString *text = g - FIRST_LONGER < longer.count ? longer[g - FIRST_LONGER] : nil;
+    [text getCharacters:out range:NSMakeRange(0, text.length)];
+    return text.length;
+  }
+}
+
+int apx_font_has(ApxFont *font, uint32_t c);
 bool CTFontGetGlyphsForCharacters(CTFontRef f, const UniChar text[], CGGlyph glyphs[], CFIndex n) {
-  memcpy(glyphs, text, n * sizeof *glyphs);
-  return true;
+  bool all = f != NULL;
+  for (CFIndex i = 0; i < n; i++) {
+    UniChar units[2] = {text[i], i + 1 < n ? text[i + 1] : 0};
+    bool pair = (units[0] & 0xFC00) == 0xD800 && (units[1] & 0xFC00) == 0xDC00;
+    uint32_t c = pair ? 0x10000 + ((units[0] - 0xD800) << 10) + (units[1] - 0xDC00) : units[0];
+    bool has = f && apx_font_has(font(f)._apxFace->font, c);
+    glyphs[i] = !has ? 0 : pair ? ApxCTGlyphOf([NSString stringWithCharacters:units length:2]) : units[0];
+    all &= glyphs[i] != 0;
+    if (pair) glyphs[++i] = 0;
+  }
+  return all;
 }
 double CTFontGetAdvancesForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGSize advances[],
                                   CFIndex n) {
   if (!f || n <= 0) return 0;
-  double *each = malloc(n * sizeof *each),
-         width = apx_text_width(font(f)._apxFace->font, font(f).pointSize, glyphs, n, each);
-  for (CFIndex i = 0; advances && i < n; i++) advances[i] = CGSizeMake(each[i], 0);
-  free(each);
+  double width = 0;
+  for (CFIndex i = 0; i < n; i++) {
+    UniChar text[LONGEST];
+    double w = apx_text_width(font(f)._apxFace->font, font(f).pointSize, text, characters(glyphs[i], text), NULL);
+    if (advances) advances[i] = CGSizeMake(w, 0);
+    width += w;
+  }
   return width;
 }
 void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
 CGPathRef CTFontCreatePathForGlyph(CTFontRef f, CGGlyph glyph, const CGAffineTransform *m) {
-  if (!f) return NULL;
+  UniChar text[LONGEST];
+  size_t n = characters(glyph, text);
+  if (!f || !n) return NULL;
   cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
   cairo_t *cr = cairo_create(s);
   CGAffineTransform up = CGAffineTransformMakeScale(1, -1);  // glyphs have y up
   if (m) up = CGAffineTransformConcat(up, *m);
-  apx_text_path(cr, font(f)._apxFace->font, font(f).pointSize, &glyph, 1, 0, 0);
+  apx_text_path(cr, font(f)._apxFace->font, font(f).pointSize, text, n, 0, 0);
   cairo_path_t *all = cairo_copy_path(cr);
   CGMutablePathRef p = CGPathCreateMutable();
   for (int i = 0; i < all->num_data; i += all->data[i].header.length) {
@@ -199,11 +252,14 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
   if (!f || !c) return;
   CGPoint keep = CGContextGetTextPosition(c);
   for (size_t i = 0; i < n; i++) {
+    UniChar text[LONGEST];
+    size_t units = characters(glyphs[i], text);
+    if (!units) continue;
     CGPoint p = CGPointApplyAffineTransform(at[i], CGContextGetTextMatrix(c));
     CGContextSaveGState(c);
     CGAffineTransform m = CGContextGetTextMatrix(c);
     CGContextSetTextPosition(c, p.x, p.y);
-    ApxCGContextShowText(c, font(f)._apxFace->font, font(f).pointSize, &glyphs[i], 1);
+    ApxCGContextShowText(c, font(f)._apxFace->font, font(f).pointSize, text, units);
     CGContextSetTextMatrix(c, m);
     CGContextRestoreGState(c);
   }

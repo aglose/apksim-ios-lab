@@ -48,6 +48,74 @@ static void fonts(void) {
   CFRelease(system);
 }
 
+// A character beyond U+FFFF is one glyph; one that the font lacks is none, and another font has it.
+static void glyphs(void) {
+  id keep = CFBridgingRelease(CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 40, NULL));
+  CTFontRef system = (__bridge CTFontRef)keep;
+  CFStringRef text = CFSTR("a\U0001F600b");
+  UniChar units[4];
+  CGGlyph g[4] = {9, 9, 9, 9};
+  CFStringGetCharacters(text, CFRangeMake(0, 4), units);
+  CHECK(!CTFontGetGlyphsForCharacters(system, units, g, 4) && g[0] && !g[1] && !g[2] && g[3],
+        "glyphs of a text with an emoji the font lacks", "%d %d %d %d", g[0], g[1], g[2], g[3]);
+  UniChar none = 0xE123;  // for private use
+  CHECK(!CTFontGetGlyphsForCharacters(system, &none, g, 1) && !g[0], "the glyph of a character the font lacks", "%d",
+        g[0]);
+
+  id same = CFBridgingRelease(CTFontCreateForString(system, text, CFRangeMake(0, 1)));
+  CHECK(same == keep, "CTFontCreateForString: the font itself", "another");
+  id other = CFBridgingRelease(CTFontCreateForString(system, text, CFRangeMake(0, 4)));
+  CTFontRef emoji = (__bridge CTFontRef)other;
+  CHECK(other != keep && CTFontGetSize(emoji) == 40, "CTFontCreateForString: another font for the emoji", "%g",
+        CTFontGetSize(emoji));
+  CHECK(CTFontGetGlyphsForCharacters(emoji, units + 1, g, 2) && g[0] && !g[1], "glyphs of an emoji in its font",
+        "%d %d", g[0], g[1]);
+  CGSize advances[2];
+  CGFloat width = [@"\U0001F600" sizeWithAttributes:@{NSFontAttributeName : other}].width;
+  NEAR(CTFontGetAdvancesForGlyphs(emoji, kCTFontOrientationDefault, g, advances, 2), width, 0.01, "an emoji's advance");
+  NEAR(advances[1].width, 0, 0, "no advance for the second half");
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(NULL, 120, 60, 8, 0, rgb,
+                                         (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(rgb);
+  CTFontDrawGlyphs(emoji, g, (CGPoint[]){{10, 15}, {70, 15}}, 2, c);
+  CGRect r = ink(c);
+  CHECK(r.origin.x >= 9 && CGRectGetMaxX(r) < 65 && r.size.width > 30 && r.size.height > 30, "an emoji is drawn once",
+        "%g...%g, %g high", r.origin.x, CGRectGetMaxX(r), r.size.height);
+  Px p = at(c, (int)CGRectGetMidX(r), (int)(60 - CGRectGetMidY(r)));
+  CHECK(p.a == 255 && p.b > p.r + 60, "an emoji is drawn in colour", "%d,%d,%d,%d", p.b, p.g, p.r, p.a);  // BGRA
+  CGContextRelease(c);
+
+  // A run's glyphs, drawn one by one, give what drawing the line gives.
+  UIFont *f = [UIFont systemFontOfSize:20];
+  CTLineRef l = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)styled(
+      @"a\U0001F1EB\U0001F1F7b\U0001F468\u200D\U0001F469\u200D\U0001F467\u2764\uFE0F", f));
+  CGContextRef whole = bitmap(120, 40), single = bitmap(120, 40);
+  CGContextSetTextPosition(whole, 5, 10);
+  CTLineDraw(l, whole);
+  for (id run in (__bridge NSArray *)CTLineGetGlyphRuns(l)) {
+    CGGlyph all[32];
+    CGPoint places[32];
+    CFIndex n = MIN(CTRunGetGlyphCount((__bridge CTRunRef)run), 32);
+    CTRunGetGlyphs((__bridge CTRunRef)run, CFRangeMake(0, n), all);
+    CTRunGetPositions((__bridge CTRunRef)run, CFRangeMake(0, n), places);
+    for (CFIndex i = 0; i < n; i++) places[i].x += 5, places[i].y += 10;
+    CTFontDrawGlyphs((__bridge CTFontRef)f, all, places, n, single);
+  }
+  int differ = 0;
+  for (int y = 0; y < 40; y++)
+    for (int x = 0; x < 120; x++) {
+      Px a = at(whole, x, y), b = at(single, x, y);
+      differ += abs(a.r - b.r) > 40 || abs(a.g - b.g) > 40 || abs(a.b - b.b) > 40 || abs(a.a - b.a) > 40;
+    }
+  CHECK(differ < 20 && ink(whole).size.width > 80, "a run's glyphs drawn one by one", "%d pixels differ", differ);
+  CGRect box = CTLineGetImageBounds(l, NULL), drawn = ink(whole);
+  NEAR(CGRectGetMaxX(box) + 5, CGRectGetMaxX(drawn), 2.5, "CTLineGetImageBounds of a line that ends with an emoji");
+  CGContextRelease(whole);
+  CGContextRelease(single);
+  CFRelease(l);
+}
+
 static void line(void) {
   id f = CFBridgingRelease(CTFontCreateWithName(CFSTR("Courier"), 10, NULL));
   CTLineRef l = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)styled(@"Hello  ", f));
@@ -188,6 +256,7 @@ static void html(void) {
 
 void core_text(void) {
   fonts();
+  glyphs();
   line();
   frame();
   html();

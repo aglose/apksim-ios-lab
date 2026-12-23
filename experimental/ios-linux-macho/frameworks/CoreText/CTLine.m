@@ -139,6 +139,19 @@ CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   if (options & kCTLineBoundsExcludeTypographicLeading) g = 0;
   return CGRectMake(0, -d, w, a + d + g);
 }
+// The glyphs of characters, in their order. What shows as one emoji is one glyph, and 0 for the rest of its units.
+CGGlyph ApxCTGlyphOf(NSString *text);
+static void glyphs_of(ApxTextLayout *l, NSRange range, CGGlyph out[]) {
+  [l getCharacters:out range:range];
+  NSString *s = l.attributedString.string;
+  for (NSUInteger i = 0; i < range.length; i++) {
+    if ((out[i] & 0xF800) != 0xD800 && (i + 1 == range.length || out[i + 1] != 0xFE0F)) continue;
+    NSUInteger at = range.location + i, end = NSMaxRange([s rangeOfComposedCharacterSequenceAtIndex:at]);
+    end = MIN(end, NSMaxRange(range));
+    out[i] = ApxCTGlyphOf([s substringWithRange:NSMakeRange(at, end - at)]);
+    while (++at < end) out[++i] = 0;
+  }
+}
 CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {  // the ink, taken from the outlines
   if (!l) return CGRectNull;
   CGRect all = CGRectNull;
@@ -146,11 +159,12 @@ CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {  // the ink, taken fr
     ApxCTRun *r = each;
     CTFontRef f =
         (__bridge CTFontRef)(r->attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]);
-    for (NSUInteger i = r->range.location; i < NSMaxRange(r->range); i++) {
-      CGGlyph g;
-      [ln(l)->layout getCharacters:&g range:NSMakeRange(i, 1)];
-      CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g, NULL, 1);
-      CGFloat x = [[ln(l)->layout rectsForRange:NSMakeRange(i, 1)].firstObject CGRectValue].origin.x - left_of(ln(l));
+    NSMutableData *glyphs = [NSMutableData dataWithLength:r->range.length * sizeof(CGGlyph)];
+    CGGlyph *g = glyphs.mutableBytes;
+    glyphs_of(ln(l)->layout, r->range, g);
+    for (NSUInteger i = 0; i < r->range.length; i++) {
+      CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g[i], NULL, 1);
+      CGFloat x = [[ln(l)->layout rectsForRange:NSMakeRange(r->range.location + i, 1)].firstObject CGRectValue].origin.x - left_of(ln(l));
       if (!CGRectIsEmpty(box)) all = CGRectUnion(all, CGRectOffset(box, x, 0));
     }
   }
@@ -266,7 +280,7 @@ static CGFloat width_of(ApxCTRun *r, NSRange p) {
 }
 void CTRunGetGlyphs(CTRunRef r, CFRange range, CGGlyph buffer[]) {
   NSRange p = part(r, range);
-  [rn(r)->line->layout getCharacters:buffer range:p];
+  glyphs_of(rn(r)->line->layout, p, buffer);
   for (NSUInteger i = 0; rn(r)->rtl && i < p.length / 2; i++) {
     CGGlyph g = buffer[i];
     buffer[i] = buffer[p.length - 1 - i];

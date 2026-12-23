@@ -25,11 +25,14 @@
 // After stdio.h, which it needs.
 #include <jpeglib.h>
 
-// Drawing text as an outline (stroked text, clipping to text) is not part of apx.h's first contract.
+// Drawing text as an outline (stroked text, clipping to text) and which font has a character are not part of apx.h's
+// first contract.
 // SYMBOLS-BEGIN
-// X(apx_text_path)
+// X(apx_text_path) X(apx_font_has) X(apx_font_fallback)
 // SYMBOLS-END
 void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
+int apx_font_has(ApxFont *font, uint32_t c);
+int apx_font_fallback(ApxFont *font, const uint16_t *text, size_t n, char *name, size_t room);
 
 // One lock for FreeType, the font index and the glyph caches. cairo draws from faces of its own (see cairo_face).
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -486,6 +489,10 @@ static uint32_t peek(const uint16_t *text, size_t n, size_t i) { return i < n ? 
 static int is_regional(uint32_t c) { return c >= 0x1F1E6 && c <= 0x1F1FF; }
 static int is_tone(uint32_t c) { return c >= 0x1F3FB && c <= 0x1F3FF; }
 
+static int shows_as_emoji(uint32_t c, uint32_t next) {
+  return (is_emoji(c) && next != 0xFE0E) || next == 0xFE0F || (c >= 0x2600 && c < 0x2800 && is_tone(next));
+}
+
 #define SEQUENCE 16
 // The characters that show as one picture with the emoji `c`, which ends before *i: a pair of regional indicators; or
 // an emoji with its skin tone, keycap or tags, and those joined to it by U+200D. Moves *i behind them. Selectors are
@@ -606,8 +613,7 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
     size_t at = i;
     uint32_t c = next_char(text, n, &i);
     if (is_invisible(c)) continue;
-    int vs15 = i < n && text[i] == 0xFE0E, vs16 = i < n && text[i] == 0xFE0F;
-    int emoji = (is_emoji(c) && !vs15) || vs16 || (c >= 0x2600 && c < 0x2800 && is_tone(peek(text, n, i)));
+    int emoji = shows_as_emoji(c, peek(text, n, i));
     uint32_t chars[SEQUENCE];
     int many = emoji ? sequence(text, n, c, &i, chars) : 1, shown = many;
     const Glyph *g = emoji ? glyph_for_sequence(f, cut, chars, &shown) : glyph_for(f, cut, c, 0, 0);
@@ -651,6 +657,29 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
   }
   *width = x;
   return count;
+}
+
+// Whether the font's own file has a character.
+int apx_font_has(ApxFont *f, uint32_t c) {
+  pthread_mutex_lock(&lock);
+  int has = f && has_glyph(f->primary, c);
+  pthread_mutex_unlock(&lock);
+  return has;
+}
+
+// The font that shows the first of the characters that f itself does not show, as a family for apx_font. 0 when f shows
+// them all, or no other does.
+int apx_font_fallback(ApxFont *f, const uint16_t *text, size_t n, char *name, size_t room) {
+  int found = 0;
+  pthread_mutex_lock(&lock);
+  for (size_t i = 0; f && i < n && !found;) {
+    uint32_t c = next_char(text, n, &i);
+    int file = is_invisible(c) ? -1 : glyph_for(f, 0, c, shows_as_emoji(c, peek(text, n, i)), 0)->file;
+    if (file >= 0 && file != f->primary)
+      found = snprintf(name, room, "%s#%d", files[file].path, files[file].face_index) < (int)room;
+  }
+  pthread_mutex_unlock(&lock);
+  return found;
 }
 
 #define STACK_GLYPHS 128
