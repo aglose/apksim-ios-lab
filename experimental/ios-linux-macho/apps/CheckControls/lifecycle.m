@@ -1,6 +1,7 @@
 // Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide,
 // children beside a container's own, callbacks that change what is shown.
 #import "check.h"
+#import <objc/runtime.h>
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
 
@@ -910,6 +911,107 @@ static void stackMeanwhile(UIWindow *w) {
   take();
 }
 
+// Pages, with a finger on them: the scroll view says so, and is moved by hand.
+@interface Held : UIScrollView
+@end
+static BOOL holding;
+@implementation Held
+- (BOOL)isDragging { return holding; }
+@end
+@interface Book : Album <UIPageViewControllerDelegate>
+@property(nonatomic, copy) void (^will)(void);
+@property(nonatomic) int turns, done, undone;
+@end
+@implementation Book
+- (NSInteger)presentationCountForPageViewController:(UIPageViewController *)p { return 0; }
+- (void)pageViewController:(UIPageViewController *)p willTransitionToViewControllers:(NSArray *)to {
+  _turns++;
+  if (_will) _will();
+}
+- (void)pageViewController:(UIPageViewController *)p didFinishAnimating:(BOOL)finished
+    previousViewControllers:(NSArray *)before transitionCompleted:(BOOL)completed {
+  if (completed) _done++;
+  else _undone++;
+}
+@end
+static void pagesMeanwhile(UIWindow *w) {
+  for (NSString *when in @[ @"will", @"A.-will", @"B.load", @"B.+will", @"A.-did", @"B.+did" ])
+    for (int how = 0; how < 4; how++) {
+      BOOL animated = how & 1, finger = how & 2;
+      if (!finger && [when isEqual:@"will"]) continue;  // the delegate hears only of what the user does
+      Eager *a = eager(@"A"), *b = eager(@"B"), *c = eager(@"C");
+      Book *book = [Book new];
+      book.pages = @[ a, b, c ];
+      UIPageViewController *p =
+          [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                          navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                        options:nil];
+      p.dataSource = book;
+      p.delegate = book;
+      void (^set)(Page *, BOOL) = ^(Page *page, BOOL moves) {
+        [p setViewControllers:@[ page ] direction:UIPageViewControllerNavigationDirectionForward animated:moves
+                   completion:nil];
+      };
+      set(a, NO);
+      w.rootViewController = p;
+      until(^{ return [heard containsObject:@"A.+did"]; });
+      spin(0.05);
+      take();
+      [heard addObjectsFromArray:@[ @"A.+will", @"A.+did" ]];
+      __block BOOL says = NO;
+      void (^back)(void) = ^{
+        set(a, animated);
+        says = p.viewControllers[0] == a;
+      };
+      if (![when isEqual:@"will"]) ([when hasPrefix:@"A"] ? a : b).at[[when substringFromIndex:2]] = back;
+      else book.will = back;
+      if (finger) {
+        UIScrollView *s = (UIScrollView *)a.view.superview;
+        object_setClass(s, [Held class]);
+        double wide = s.bounds.size.width;
+        holding = YES;
+        for (int i = 1; i <= 8; i++) [s setContentOffset:CGPointMake(s.contentOffset.x + wide / 10, 0)];
+        holding = NO;
+        [s.delegate scrollViewDidEndDragging:s willDecelerate:NO];
+      } else {
+        set(b, YES);
+      }
+      until(^{ return (BOOL)(a.view.window && !b.parentViewController); });
+      spin(0.05);
+      SHOWS(a, (@[ a, b, c ]), "another page is set in a callback", @"at %@, %d %d", when, animated, finger);
+      CHECK(says && p.viewControllers[0] == a && p.childViewControllers.count == 1 && !b.parentViewController,
+            "and is the one there", "at %s, %d %d: %s", when.UTF8String, animated, finger,
+            p.childViewControllers.description.UTF8String);
+      if ([when isEqual:@"will"])
+        CHECK(book.turns == 1 && book.done == 0 && book.undone == 1 && !b.viewLoaded,
+              "a move that is forbidden does not begin", "%d %d %d", book.turns, book.done, book.undone);
+      take();
+    }
+
+  // Another one is set before a page has arrived.
+  Page *a = [Page named:@"A"], *b = [Page named:@"B"];
+  UIPageViewController *p =
+      [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                      navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                    options:nil];
+  void (^set)(Page *) = ^(Page *page) {
+    [p setViewControllers:@[ page ] direction:UIPageViewControllerNavigationDirectionForward animated:YES
+               completion:^(BOOL finished) { [page say:@"set"]; }];
+  };
+  set(a);
+  w.rootViewController = p;
+  until(^{ return [heard containsObject:@"A.+did"]; });
+  take();
+  set(b);
+  spin(0.1);
+  set(a);
+  CHECK(a.view.window && a.parentViewController == p, "the way back begins at once", "no");
+  until(^{ return [heard containsObject:@"A.set"]; });
+  SAME(take(), @"B.willMove B.load A.-will B.+will A.-did B.+did B.didMove A.willLeave A.didLeave B.set "
+               @"A.willMove B.-will A.+will B.-did A.+did A.didMove B.willLeave B.didLeave A.set",
+       "a page that is on its way gets there first");
+}
+
 void lifecycle(UIWindow *w) {
   byChildren(w);
   returning(w);
@@ -921,4 +1023,5 @@ void lifecycle(UIWindow *w) {
   besides(w);
   tabsMeanwhile(w);
   stackMeanwhile(w);
+  pagesMeanwhile(w);
 }
