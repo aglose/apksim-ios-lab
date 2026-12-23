@@ -20,6 +20,7 @@ enum {
   kCFStringEncodingUTF32LE = 0x1c000100
 };
 #define kCFStringEncodingInvalidId (0xffffffffU)
+#define kCFStringEncodingInvalidId (0xffffffffU)
 typedef CFOptionFlags CFStringCompareFlags;
 enum {
   kCFCompareCaseInsensitive = 1,
@@ -41,11 +42,18 @@ typedef enum : CFIndex {
 CF_EXTERN_C_BEGIN
 #define CFSTR(cStr) ((CFStringRef)__builtin___CFStringMakeConstantString("" cStr ""))
 extern const CFStringRef kCFStringTransformToLatin, kCFStringTransformStripCombiningMarks,
-    kCFStringTransformStripDiacritics;
+    kCFStringTransformStripDiacritics, kCFStringTransformFullwidthHalfwidth, kCFStringTransformToXMLHex,
+    kCFStringTransformToUnicodeName;
 CFTypeID CFStringGetTypeID(void);
 CFStringRef CFStringCreateWithCString(CFAllocatorRef alloc, const char *cStr, CFStringEncoding encoding);
 CFStringRef CFStringCreateWithBytes(CFAllocatorRef alloc, const UInt8 *bytes, CFIndex numBytes, CFStringEncoding encoding,
                                     Boolean isExternalRepresentation);
+CFStringRef CFStringCreateWithBytesNoCopy(CFAllocatorRef alloc, const UInt8 *bytes, CFIndex numBytes, CFStringEncoding encoding,
+                                          Boolean isExternalRepresentation, CFAllocatorRef contentsDeallocator);
+CFStringRef CFStringCreateWithCStringNoCopy(CFAllocatorRef alloc, const char *cStr, CFStringEncoding encoding,
+                                            CFAllocatorRef contentsDeallocator);
+CFStringRef CFStringCreateWithCharactersNoCopy(CFAllocatorRef alloc, const UniChar *chars, CFIndex numChars,
+                                               CFAllocatorRef contentsDeallocator);
 CFStringRef CFStringCreateWithCharacters(CFAllocatorRef alloc, const UniChar *chars, CFIndex numChars);
 CFStringRef CFStringCreateWithSubstring(CFAllocatorRef alloc, CFStringRef str, CFRange range);
 CFStringRef CFStringCreateCopy(CFAllocatorRef alloc, CFStringRef theString);
@@ -75,6 +83,13 @@ Boolean CFStringHasSuffix(CFStringRef theString, CFStringRef suffix);
 CFRange CFStringGetRangeOfComposedCharactersAtIndex(CFStringRef theString, CFIndex theIndex);
 CFStringRef CFStringCreateByCombiningStrings(CFAllocatorRef alloc, CFArrayRef theArray, CFStringRef separatorString);
 CFArrayRef CFStringCreateArrayBySeparatingStrings(CFAllocatorRef alloc, CFStringRef theString, CFStringRef separatorString);
+CFComparisonResult CFStringCompareWithOptions(CFStringRef theString1, CFStringRef theString2, CFRange rangeToCompare,
+                                              CFStringCompareFlags compareOptions);
+Boolean CFStringFindWithOptions(CFStringRef theString, CFStringRef stringToFind, CFRange rangeToSearch,
+                                CFStringCompareFlags searchOptions, CFRange *result);
+CFStringEncoding CFStringGetFastestEncoding(CFStringRef theString);
+CFStringEncoding CFStringGetSystemEncoding(void);
+Boolean CFStringIsEncodingAvailable(CFStringEncoding encoding);
 void CFStringAppend(CFMutableStringRef theString, CFStringRef appendedString);
 void CFStringAppendCharacters(CFMutableStringRef theString, const UniChar *chars, CFIndex numChars);
 void CFStringAppendCString(CFMutableStringRef theString, const char *cStr, CFStringEncoding encoding);
@@ -86,6 +101,8 @@ void CFStringReplaceAll(CFMutableStringRef theString, CFStringRef replacement);
 CFIndex CFStringFindAndReplace(CFMutableStringRef theString, CFStringRef stringToFind, CFStringRef replacementString,
                                CFRange rangeToSearch, CFStringCompareFlags compareOptions);
 void CFStringTrimWhitespace(CFMutableStringRef theString);
+void CFStringTrim(CFMutableStringRef theString, CFStringRef trimString);
+void CFStringCapitalize(CFMutableStringRef theString, const void *locale);
 void CFStringLowercase(CFMutableStringRef theString, const void *locale);
 void CFStringUppercase(CFMutableStringRef theString, const void *locale);
 void CFStringNormalize(CFMutableStringRef theString, CFStringNormalizationForm theForm);

@@ -266,7 +266,26 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 }
 @end
 
-// A message without a method: only a class that forwards deals with it; otherwise the runtime reports it.
+// Is it the app's mistake, so that iOS would throw? It is when another class has the method, and this one is the app's own
+// down to NSObject or one of the value classes, which are complete here. Anything else may be missing from this Foundation.
+static BOOL wrong_receiver(Class c, SEL sel) {
+  Class first = c;
+  while (c && (!APXImageOf(c) || !strstr(APXImageOf(c), "ApksimKit"))) c = class_getSuperclass(c);
+  if (c != [NSObject class]) {
+    static const char *const complete[] = {"NSString", "NSNumber", "NSArray", "NSDictionary", "NSSet", "NSData", "NSDate", "NSNull"};
+    BOOL value = NO;
+    for (Class k = first; k; k = class_getSuperclass(k))
+      for (unsigned i = 0; i < sizeof complete / sizeof *complete; i++) value |= !strcmp(class_getName(k), complete[i]);
+    if (!value) return NO;
+  }
+  unsigned n = 0;
+  Class *all = objc_copyClassList(&n);
+  BOOL known = NO;
+  for (unsigned i = 0; i < n && !known; i++) known = class_getInstanceMethod(all[i], sel) != NULL;
+  free(all);
+  return known;
+}
+// A message without a method: a class that forwards deals with it; otherwise the runtime reports a gap and answers 0.
 static int forward(id self, SEL sel, ApxCallFrame *f) {
   static IMP plain, proxy;
   if (!plain) {
@@ -275,7 +294,9 @@ static int forward(id self, SEL sel, ApxCallFrame *f) {
   }
   Class c = object_getClass(self);
   if (!class_respondsToSelector(c, @selector(forwardInvocation:))) return 0;
+  Class named = class_isMetaClass(c) ? (Class)self : c;
   IMP imp = class_getMethodImplementation(c, @selector(forwardInvocation:));
+  if (imp == plain && wrong_receiver(named, sel)) [self doesNotRecognizeSelector:sel];
   if (imp == plain || imp == proxy) return 0;
   NSMethodSignature *sig = [self methodSignatureForSelector:sel];
   if (!sig) return 0;
