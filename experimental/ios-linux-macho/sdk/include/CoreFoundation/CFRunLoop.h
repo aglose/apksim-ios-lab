@@ -58,11 +58,13 @@ void CFRunLoopStop(CFRunLoopRef rl);
 void CFRunLoopAddCommonMode(CFRunLoopRef rl, CFRunLoopMode mode);
 #ifdef __BLOCKS__
 void CFRunLoopPerformBlock(CFRunLoopRef rl, CFTypeRef mode, void (^block)(void));
-CFRunLoopObserverRef CFRunLoopObserverCreateWithHandler(CFAllocatorRef allocator, CFOptionFlags activities, Boolean repeats,
-                                                        CFIndex order,
-                                                        void (^block)(CFRunLoopObserverRef observer, CFRunLoopActivity a));
-CFRunLoopTimerRef CFRunLoopTimerCreateWithHandler(CFAllocatorRef allocator, CFAbsoluteTime fireDate, CFTimeInterval interval,
-                                                  CFOptionFlags flags, CFIndex order, void (^block)(CFRunLoopTimerRef timer));
+CFRunLoopObserverRef CFRunLoopObserverCreateWithHandler(CFAllocatorRef allocator, CFOptionFlags activities,
+                                                        Boolean repeats, CFIndex order,
+                                                        void (^block)(CFRunLoopObserverRef observer,
+                                                                      CFRunLoopActivity a));
+CFRunLoopTimerRef CFRunLoopTimerCreateWithHandler(CFAllocatorRef allocator, CFAbsoluteTime fireDate,
+                                                  CFTimeInterval interval, CFOptionFlags flags, CFIndex order,
+                                                  void (^block)(CFRunLoopTimerRef timer));
 #endif
 CFRunLoopObserverRef CFRunLoopObserverCreate(CFAllocatorRef allocator, CFOptionFlags activities, Boolean repeats,
                                              CFIndex order, CFRunLoopObserverCallBack callout,

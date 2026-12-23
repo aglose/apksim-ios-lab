@@ -42,10 +42,9 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
     _borderStyle = [c decodeIntegerForKey:@"UIBorderStyle"];
     self.placeholder = [c decodeObjectForKey:@"UIPlaceholder"];
     self.text = [c decodeObjectForKey:@"UIText"];
-    _secureTextEntry = [c decodeBoolForKey:@"UISecureTextEntry"];
     _clearButtonMode = [c decodeIntegerForKey:@"UIClearButtonMode"];
-    _keyboardType = [c decodeIntegerForKey:@"UIKeyboardType"];
-    _returnKeyType = [c decodeIntegerForKey:@"UIReturnKeyType"];
+    self.clearsOnBeginEditing = [c decodeBoolForKey:@"UIClearsOnBeginEditing"];
+    apx_nib_decode_text_traits(self, c);
     self.delegate = [c decodeObjectForKey:@"UIDelegate"];
   }
   return self;

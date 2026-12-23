@@ -245,7 +245,8 @@ NAMED(newlineCharacterSet, newline)
   char all[128];
   int n = 0;
   for (int c = 0; c < 128; c++)
-    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c && strchr(punctuation, c))) all[n++] = c;
+    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c && strchr(punctuation, c)))
+      all[n++] = c;
   return [self characterSetWithCharactersInString:APXStringASCII(all, n)];
 }
 @end

@@ -250,12 +250,12 @@ static void extra_height(Build *b, int index, double k, BOOL last, Expr *e) {
 }
 
 // Adds k * (attribute of the item). content: the edges of a scroll view as its content sees them.
-static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL content, Expr *e) {
+// rtl: the direction of the view that holds the constraint, for both of its sides.
+static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL content, BOOL rtl, Expr *e) {
   BOOL guide = b->items[index].guide;
   UIView *view = guide ? ((UILayoutGuide *)b->items[index].obj)->_owner : b->items[index].obj;
   if (a == NSLayoutAttributeLeading || a == NSLayoutAttributeTrailing || a == NSLayoutAttributeLeadingMargin ||
       a == NSLayoutAttributeTrailingMargin) {
-    BOOL rtl = view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     switch (a) {
       case NSLayoutAttributeLeading: a = rtl ? NSLayoutAttributeRight : NSLayoutAttributeLeft; break;
       case NSLayoutAttributeTrailing: a = rtl ? NSLayoutAttributeLeft : NSLayoutAttributeRight; break;
@@ -299,7 +299,7 @@ static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL c
       BOOL last = a == NSLayoutAttributeLastBaseline;
       UIView *base = guide ? nil : (last ? view.viewForLastBaselineLayout : view.viewForFirstBaselineLayout) ?: view;
       if (base && base != view && apx_state(base)->build == b->id && [base isDescendantOfView:view]) {
-        attribute(b, apx_state(base)->item, a, k, NO, e);
+        attribute(b, apx_state(base)->item, a, k, NO, rtl, e);
       } else if (last) {
         part(b, index, 1, k, e), part(b, index, 3, k, e);
         e->c -= k * [view _apxLastBaseline];
@@ -317,12 +317,18 @@ static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL c
 
 static void relation_terms(Build *b, const Relation *r, Expr *e) {
   NSLayoutConstraint *k = r->k;
+  BOOL rtl = k->_installedOn.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+  NSLayoutAttribute a = k->_attribute1;
+  BOOL leading = a == NSLayoutAttributeLeading || a == NSLayoutAttributeTrailing || a == NSLayoutAttributeLeadingMargin ||
+                 a == NSLayoutAttributeTrailingMargin;
+  // From right to left a distance after the leading edge goes to the left.
+  double way = rtl && leading ? -1 : 1;
   e->n = 0;
   e->c = -k->_constant;
-  attribute(b, r->first, k->_attribute1, 1, k->_content1, e);
-  if (r->minus1 >= 0) attribute(b, r->minus1, k->_minus1->_attribute, -1, NO, e);
-  if (r->second >= 0) attribute(b, r->second, k->_attribute2, -k->_multiplier, k->_content2, e);
-  if (r->minus2 >= 0) attribute(b, r->minus2, k->_minus2->_attribute, k->_multiplier, NO, e);
+  attribute(b, r->first, a, way, k->_content1, rtl, e);
+  if (r->minus1 >= 0) attribute(b, r->minus1, k->_minus1->_attribute, -way, NO, rtl, e);
+  if (r->second >= 0) attribute(b, r->second, k->_attribute2, -k->_multiplier * way, k->_content2, rtl, e);
+  if (r->minus2 >= 0) attribute(b, r->minus2, k->_minus2->_attribute, k->_multiplier * way, NO, rtl, e);
 }
 
 // The variables of one item along an axis, in terms of its parent's (made before it).
@@ -700,6 +706,7 @@ static void solve_engine(ApxEngine *e) {
     BOOL again = NO;
     for (int i = 0; i < b.n; i++) {
       Item *it = &b.items[i];
+      if (i == 0) continue;  // the host itself: its state holds its place in the engine around it, if any
       double *rect = it->guide ? ((UILayoutGuide *)it->obj)->_rect : apx_state(it->obj)->rect;
       for (int q = 0; q < 4; q++) rect[q] = value(&b, i, q);
       if (it->guide) {

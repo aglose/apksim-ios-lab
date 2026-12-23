@@ -26,10 +26,13 @@ void CheckUndo(void) {
   OK(!u.canUndo && !u.canRedo && u.groupsByEvent && u.undoRegistrationEnabled);
   EQ(u.undoMenuItemTitle, @"Undo");
   NSMutableArray *posted = [NSMutableArray array];
-  id token = [NSNotificationCenter.defaultCenter addObserverForName:nil object:u queue:nil usingBlock:^(NSNotification *n) {
-    if (![n.name isEqualToString:NSUndoManagerCheckpointNotification])
-      [posted addObject:[[n.name stringByReplacingOccurrencesOfString:@"NSUndoManager" withString:@""] stringByReplacingOccurrencesOfString:@"Notification" withString:@""]];
-  }];
+  id token =
+      [NSNotificationCenter.defaultCenter addObserverForName:nil object:u queue:nil usingBlock:^(NSNotification *n) {
+        if (![n.name isEqualToString:NSUndoManagerCheckpointNotification])
+          [posted addObject:[[n.name stringByReplacingOccurrencesOfString:@"NSUndoManager" withString:@""]
+                                stringByReplacingOccurrencesOfString:@"Notification"
+                                                          withString:@""]];
+      }];
   // Everything of one turn of the run loop is undone at once.
   [c add:@1];
   [c add:@2];

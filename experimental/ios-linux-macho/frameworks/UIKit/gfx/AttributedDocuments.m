@@ -31,8 +31,10 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
 @implementation ApxHtmlStyle
 - (id)copyWithZone:(NSZone *)zone {
   ApxHtmlStyle *s = [[ApxHtmlStyle alloc] init];
-  s->tag = tag, s->block = block, s->family = family, s->link = link, s->size = size, s->raise = raise, s->weight = weight, s->italic = italic;
-  s->underline = underline, s->strike = strike, s->pre = pre, s->color = color, s->back = back, s->align = align, s->depth = depth, s->item = item;
+  s->tag = tag, s->block = block, s->family = family, s->link = link, s->size = size, s->raise = raise,
+  s->weight = weight, s->italic = italic;
+  s->underline = underline, s->strike = strike, s->pre = pre, s->color = color, s->back = back, s->align = align,
+  s->depth = depth, s->item = item;
   return s;
 }
 @end
@@ -52,10 +54,32 @@ static UIColor *color_named(NSString *s) {
   static NSDictionary *names;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    names = @{@"black" : @0x000000, @"white" : @0xFFFFFF, @"red" : @0xFF0000, @"green" : @0x008000, @"blue" : @0x0000FF, @"yellow" : @0xFFFF00,
-              @"gray" : @0x808080, @"grey" : @0x808080, @"orange" : @0xFFA500, @"purple" : @0x800080, @"lime" : @0x00FF00, @"navy" : @0x000080,
-              @"teal" : @0x008080, @"silver" : @0xC0C0C0, @"maroon" : @0x800000, @"olive" : @0x808000, @"aqua" : @0x00FFFF, @"cyan" : @0x00FFFF,
-              @"fuchsia" : @0xFF00FF, @"magenta" : @0xFF00FF, @"pink" : @0xFFC0CB, @"brown" : @0xA52A2A, @"darkgray" : @0xA9A9A9, @"lightgray" : @0xD3D3D3};
+    names = @{
+      @"black" : @0x000000,
+      @"white" : @0xFFFFFF,
+      @"red" : @0xFF0000,
+      @"green" : @0x008000,
+      @"blue" : @0x0000FF,
+      @"yellow" : @0xFFFF00,
+      @"gray" : @0x808080,
+      @"grey" : @0x808080,
+      @"orange" : @0xFFA500,
+      @"purple" : @0x800080,
+      @"lime" : @0x00FF00,
+      @"navy" : @0x000080,
+      @"teal" : @0x008080,
+      @"silver" : @0xC0C0C0,
+      @"maroon" : @0x800000,
+      @"olive" : @0x808000,
+      @"aqua" : @0x00FFFF,
+      @"cyan" : @0x00FFFF,
+      @"fuchsia" : @0xFF00FF,
+      @"magenta" : @0xFF00FF,
+      @"pink" : @0xFFC0CB,
+      @"brown" : @0xA52A2A,
+      @"darkgray" : @0xA9A9A9,
+      @"lightgray" : @0xD3D3D3
+    };
   });
   unsigned v = 0;
   NSNumber *known = names[s];
@@ -85,7 +109,8 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
     if (!colon.length) continue;
     NSCharacterSet *blank = [NSCharacterSet whitespaceAndNewlineCharacterSet];
     NSString *key = [[each substringToIndex:colon.location] stringByTrimmingCharactersInSet:blank].lowercaseString;
-    NSString *value = [[each substringFromIndex:colon.location + 1] stringByTrimmingCharactersInSet:blank], *low = value.lowercaseString;
+    NSString *value = [[each substringFromIndex:colon.location + 1] stringByTrimmingCharactersInSet:blank],
+             *low = value.lowercaseString;
     if ([key isEqualToString:@"color"]) {
       s->color = color_named(value) ?: s->color;
     } else if ([key isEqualToString:@"background-color"] || [key isEqualToString:@"background"]) {
@@ -97,15 +122,20 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
       NSString *first = [value componentsSeparatedByString:@","].firstObject;
       s->family = [first stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" '\"\n"]];
     } else if ([key isEqualToString:@"font-weight"]) {
-      s->weight = [low hasPrefix:@"bold"] ? 700 : [low isEqualToString:@"normal"] ? 400 : value.intValue >= 100 ? value.intValue : s->weight;
+      s->weight = [low hasPrefix:@"bold"]           ? 700
+                  : [low isEqualToString:@"normal"] ? 400
+                  : value.intValue >= 100           ? value.intValue
+                                                    : s->weight;
     } else if ([key isEqualToString:@"font-style"]) {
       s->italic = [low isEqualToString:@"italic"] || [low isEqualToString:@"oblique"];
     } else if ([key hasPrefix:@"text-decoration"]) {
       s->underline = [low rangeOfString:@"underline"].length > 0;
       s->strike = [low rangeOfString:@"line-through"].length > 0;
     } else if ([key isEqualToString:@"text-align"]) {
-      s->align = [low isEqualToString:@"center"] ? NSTextAlignmentCenter : [low isEqualToString:@"right"] ? NSTextAlignmentRight
-                 : [low isEqualToString:@"justify"] ? NSTextAlignmentJustified : NSTextAlignmentLeft;
+      s->align = [low isEqualToString:@"center"]    ? NSTextAlignmentCenter
+                 : [low isEqualToString:@"right"]   ? NSTextAlignmentRight
+                 : [low isEqualToString:@"justify"] ? NSTextAlignmentJustified
+                                                    : NSTextAlignmentLeft;
     }
   }
 }
@@ -114,7 +144,8 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
   UIFont *f = nil;
   if (s->family) {
     NSString *low = s->family.lowercaseString;
-    if ([low hasPrefix:@"-apple-system"] || [low hasPrefix:@".sf"] || [low isEqualToString:@"system-ui"]) f = [UIFont systemFontOfSize:s->size];
+    if ([low hasPrefix:@"-apple-system"] || [low hasPrefix:@".sf"] || [low isEqualToString:@"system-ui"])
+      f = [UIFont systemFontOfSize:s->size];
     else f = [UIFont fontWithName:s->family size:s->size];
   }
   if (!f) f = [UIFont fontWithName:@"Times New Roman" size:s->size] ?: [UIFont systemFontOfSize:s->size];
@@ -147,7 +178,9 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
   return a;
 }
 - (void)put:(NSString *)text {
-  if (text.length) [_out appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:[self attributesFor:_stack.lastObject]]];
+  if (text.length)
+    [_out appendAttributedString:[[NSAttributedString alloc] initWithString:text
+                                                                 attributes:[self attributesFor:_stack.lastObject]]];
 }
 - (void)endLine {  // a block starts or ends: what is there closes its line
   if (!_start && [_out.string hasSuffix:@" "]) [_out deleteCharactersInRange:NSMakeRange(_out.length - 1, 1)];
@@ -184,10 +217,34 @@ static NSString *entities(NSString *s) {
   static NSDictionary *names;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    names = @{@"amp" : @"&", @"lt" : @"<", @"gt" : @">", @"quot" : @"\"", @"apos" : @"'", @"nbsp" : @"\u00A0", @"copy" : @"\u00A9", @"reg" : @"\u00AE",
-              @"trade" : @"\u2122", @"hellip" : @"\u2026", @"mdash" : @"\u2014", @"ndash" : @"\u2013", @"lsquo" : @"\u2018", @"rsquo" : @"\u2019",
-              @"ldquo" : @"\u201C", @"rdquo" : @"\u201D", @"bull" : @"\u2022", @"euro" : @"\u20AC", @"pound" : @"\u00A3", @"deg" : @"\u00B0",
-              @"times" : @"\u00D7", @"middot" : @"\u00B7", @"laquo" : @"\u00AB", @"raquo" : @"\u00BB", @"yen" : @"\u00A5", @"cent" : @"\u00A2"};
+    names = @{
+      @"amp" : @"&",
+      @"lt" : @"<",
+      @"gt" : @">",
+      @"quot" : @"\"",
+      @"apos" : @"'",
+      @"nbsp" : @"\u00A0",
+      @"copy" : @"\u00A9",
+      @"reg" : @"\u00AE",
+      @"trade" : @"\u2122",
+      @"hellip" : @"\u2026",
+      @"mdash" : @"\u2014",
+      @"ndash" : @"\u2013",
+      @"lsquo" : @"\u2018",
+      @"rsquo" : @"\u2019",
+      @"ldquo" : @"\u201C",
+      @"rdquo" : @"\u201D",
+      @"bull" : @"\u2022",
+      @"euro" : @"\u20AC",
+      @"pound" : @"\u00A3",
+      @"deg" : @"\u00B0",
+      @"times" : @"\u00D7",
+      @"middot" : @"\u00B7",
+      @"laquo" : @"\u00AB",
+      @"raquo" : @"\u00BB",
+      @"yen" : @"\u00A5",
+      @"cent" : @"\u00A2"
+    };
   });
   NSMutableString *out = [NSMutableString string];
   NSUInteger i = 0;
@@ -197,11 +254,14 @@ static NSString *entities(NSString *s) {
     [out appendString:[s substringWithRange:NSMakeRange(i, amp.location - i)]];
     NSUInteger from = amp.location + 1, room = MIN((NSUInteger)10, s.length - from);
     NSRange semi = [s rangeOfString:@";" options:0 range:NSMakeRange(from, room)];
-    NSString *name = semi.length ? [s substringWithRange:NSMakeRange(from, semi.location - from)] : nil, *is = name ? names[name] : nil;
+    NSString *name = semi.length ? [s substringWithRange:NSMakeRange(from, semi.location - from)] : nil,
+             *is = name ? names[name] : nil;
     if (!is && [name hasPrefix:@"#"] && name.length > 1) {
       bool hex = [name hasPrefix:@"#x"] || [name hasPrefix:@"#X"];
       uint32_t c = (uint32_t)strtoul([name substringFromIndex:hex ? 2 : 1].UTF8String, NULL, hex ? 16 : 10);
-      if (c >= 0x10000 && c < 0x110000) is = [NSString stringWithFormat:@"%C%C", (unichar)(0xD800 + ((c - 0x10000) >> 10)), (unichar)(0xDC00 + (c & 0x3FF))];
+      if (c >= 0x10000 && c < 0x110000)
+        is = [NSString
+            stringWithFormat:@"%C%C", (unichar)(0xD800 + ((c - 0x10000) >> 10)), (unichar)(0xDC00 + (c & 0x3FF))];
       else if (c && c < 0x10000) is = [NSString stringWithFormat:@"%C", (unichar)c];
     }
     [out appendString:is ?: @"&"];
@@ -243,11 +303,16 @@ static NSDictionary *attributes_of(NSString *s) {  // of a tag: name="value"
     NSRange open = [rule rangeOfString:@"{"];
     if (!open.length) continue;
     for (NSString *one in [[rule substringToIndex:open.location] componentsSeparatedByString:@","])
-      [_rules addObject:@[ [one stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]], [rule substringFromIndex:open.location + 1] ]];
+      [_rules addObject:@[
+        [one stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]],
+        [rule substringFromIndex:open.location + 1]
+      ]];
   }
 }
 
-static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NSString stringWithFormat:@" %@ ", t]].length > 0; }
+static bool one_of(NSString *t, NSString *list) {
+  return [list rangeOfString:[NSString stringWithFormat:@" %@ ", t]].length > 0;
+}
 #define BLOCKS @" p div h1 h2 h3 h4 h5 h6 ul ol li blockquote pre section article table tr "
 #define EMPTY @" br img hr meta link input "
 
@@ -361,7 +426,9 @@ static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NS
     NSString *t = (blank.length ? [inside substringToIndex:blank.location] : inside).lowercaseString;
     if (!t.length || [t hasPrefix:@"!"] || [t hasPrefix:@"?"]) continue;
     if (!closing && one_of(t, @" style script title ")) {
-      NSRange close = [html rangeOfString:[@"</" stringByAppendingString:t] options:NSCaseInsensitiveSearch range:NSMakeRange(i, n - i)];
+      NSRange close = [html rangeOfString:[@"</" stringByAppendingString:t]
+                                  options:NSCaseInsensitiveSearch
+                                    range:NSMakeRange(i, n - i)];
       NSUInteger stop = close.length ? close.location : n;
       if ([t isEqualToString:@"style"]) {
         [self sheet:[html substringWithRange:NSMakeRange(i, stop - i)]];
@@ -386,18 +453,30 @@ static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NS
                        error:(NSError **)error {
   NSString *type = options[NSDocumentTypeDocumentOption];
   const char *b = data.bytes;
-  if (!type) type = data.length > 5 && !strncmp(b, "{\\rtf", 5) ? NSRTFTextDocumentType : data.length && b[0] == '<' ? NSHTMLTextDocumentType : NSPlainTextDocumentType;
+  if (!type)
+    type = data.length > 5 && !strncmp(b, "{\\rtf", 5) ? NSRTFTextDocumentType
+           : data.length && b[0] == '<'                ? NSHTMLTextDocumentType
+                                                       : NSPlainTextDocumentType;
   if (!data || [type isEqualToString:NSRTFTextDocumentType] || [type isEqualToString:NSRTFDTextDocumentType]) {
     if (data) apx_gap("-[NSAttributedString initWithData:options:documentAttributes:error:]: RTF");
-    if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:65806 userInfo:nil];  // NSTextReadInapplicableDocumentTypeError
+    if (error)
+      *error = [NSError errorWithDomain:NSCocoaErrorDomain
+                                   code:65806
+                               userInfo:nil];  // NSTextReadInapplicableDocumentTypeError
     return nil;
   }
   NSNumber *encoding = options[NSCharacterEncodingDocumentOption];
   // Without an encoding, HTML is Latin-1 on iOS, which every app learns to avoid: valid UTF-8 is read as that here.
-  NSString *text = [[NSString alloc] initWithData:data encoding:encoding ? encoding.unsignedIntegerValue : NSUTF8StringEncoding]
+  NSString *text = [[NSString alloc] initWithData:data
+                                         encoding:encoding ? encoding.unsignedIntegerValue : NSUTF8StringEncoding]
                        ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
-  if (found) *found = @{NSDocumentTypeDocumentAttribute : type, NSCharacterEncodingDocumentAttribute : encoding ?: @(NSUTF8StringEncoding)};
-  if (![type isEqualToString:NSHTMLTextDocumentType]) return [self initWithString:text ?: @"" attributes:options[NSDefaultAttributesDocumentOption]];
+  if (found)
+    *found = @{
+      NSDocumentTypeDocumentAttribute : type,
+      NSCharacterEncodingDocumentAttribute : encoding ?: @(NSUTF8StringEncoding)
+    };
+  if (![type isEqualToString:NSHTMLTextDocumentType])
+    return [self initWithString:text ?: @"" attributes:options[NSDefaultAttributesDocumentOption]];
   return [self initWithAttributedString:[[[ApxHtmlReader alloc] init] read:text ?: @""]];
 }
 @end

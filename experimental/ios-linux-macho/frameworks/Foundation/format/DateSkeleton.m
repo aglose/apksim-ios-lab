@@ -1,9 +1,26 @@
-// Patterns from templates ("yMMMdjmm"), by the matching rules of UTS 35 "Matching skeletons": the closest of the locale's
-// available formats, its field widths adjusted to those asked for; a date and a time half are matched apart when no format
-// has both.
+// Patterns from templates ("yMMMdjmm"), by the matching rules of UTS 35 "Matching skeletons": the closest of the
+// locale's available formats, its field widths adjusted to those asked for; a date and a time half are matched apart
+// when no format has both.
 #import "DateSkeleton.h"
 
-enum { ERA, YEAR, QUARTER, MONTH, WEEK, WEEK_OF_MONTH, WEEKDAY, DAY, DAY_OF_YEAR, ORDINAL, PERIOD, HOUR, MINUTE, SECOND, FRACTION, ZONE };
+enum {
+  ERA,
+  YEAR,
+  QUARTER,
+  MONTH,
+  WEEK,
+  WEEK_OF_MONTH,
+  WEEKDAY,
+  DAY,
+  DAY_OF_YEAR,
+  ORDINAL,
+  PERIOD,
+  HOUR,
+  MINUTE,
+  SECOND,
+  FRACTION,
+  ZONE
+};
 #define DATE_FIELDS ((1 << PERIOD) - 1)
 #define MISSING 0x1000
 #define EXTRA 0x10000
@@ -128,7 +145,8 @@ static NSData *candidates(int loc) {
       Candidate c = {APXLocF(loc, "%c.%c", k[0], k[1]), {{0}, {0}}, NO};
       c.skeleton = read_skeleton(c.pattern);
       BOOL known = NO;
-      for (NSUInteger i = 0; i < d.length / sizeof c && !known; i++) known = same_base(&c.skeleton, &((const Candidate *)d.bytes)[i].skeleton);
+      for (NSUInteger i = 0; i < d.length / sizeof c && !known; i++)
+        known = same_base(&c.skeleton, &((const Candidate *)d.bytes)[i].skeleton);
       if (!known) [d appendBytes:&c length:sizeof c];
     }
     cache[@(loc)] = d;
@@ -157,8 +175,9 @@ static Candidate best_match(int loc, const Skeleton *want, int mask, int *missin
   return found;
 }
 
-// The found pattern with the widths of the wanted skeleton.
-static NSString *adjust(int loc, const Candidate *found, const Skeleton *want, int mask, BOOL fraction) {
+// The found pattern with the widths of the wanted skeleton; hours, minutes and seconds keep the locale's.
+static NSString *adjust(int loc, const Candidate *found, const Skeleton *want, int mask, BOOL fraction,
+                        BOOL twoDigits) {
   APXBuf b = {0};
   const char *p = found->pattern;
   BOOL quoted = NO;
@@ -181,9 +200,9 @@ static NSString *adjust(int loc, const Candidate *found, const Skeleton *want, i
       char asked = want->c[f];
       int size = asked == 'E' && want->n[f] < 3 ? 3 : want->n[f];
       width = size;
-      if (f == MINUTE || f == SECOND) {
-        width = n;
-      } else if (f != HOUR && asked != 'c' && asked != 'e' && found->listed) {
+      if (f == MINUTE || f == SECOND || f == HOUR) {
+        width = f == HOUR && twoDigits ? MAX(n, 2) : n;
+      } else if (asked != 'c' && asked != 'e' && found->listed) {
         const Skeleton *s = &found->skeleton;
         BOOL names = kind_of(c, n) < 0, listedNames = s->c[f] && kind_of(s->c[f], s->n[f]) < 0;
         if (!s->c[f] || s->n[f] == size || names != listedNames) width = n;
@@ -201,17 +220,20 @@ static NSString *adjust(int loc, const Candidate *found, const Skeleton *want, i
   return APXBufString(&b);
 }
 
-static NSString *half(int loc, const Skeleton *want, int mask) {
+static NSString *half(int loc, const Skeleton *want, int mask, BOOL twoDigits) {
   mask &= fields_in(want);
   if (!mask) return nil;
   int missing, d;
   BOOL fraction = mask >> FRACTION & 1 && mask >> SECOND & 1;
   if (fraction) mask &= ~(1 << FRACTION);
   Candidate found = best_match(loc, want, mask, &missing, &d);
-  NSString *out = adjust(loc, &found, want, mask, fraction);
+  NSString *out = adjust(loc, &found, want, mask, fraction, twoDigits);
   // What the closest format lacks is appended.
-  static const char *const names[] = {"Era", "Year", "Quarter", "Month", "Week", "Week", "Day-Of-Week", "Day", "Day", "Day-Of-Week", NULL, "Hour", "Minute", "Second", NULL, "Timezone"};
-  static const char *const units[] = {NULL, "year", "quarter", "month", "week", "week", "day", "day", "day", "day", NULL, "hour", "minute", "second", NULL, NULL};
+  static const char *const names[] = {"Era",         "Year",   "Quarter", "Month",       "Week", "Week",
+                                      "Day-Of-Week", "Day",    "Day",     "Day-Of-Week", NULL,   "Hour",
+                                      "Minute",      "Second", NULL,      "Timezone"};
+  static const char *const units[] = {NULL,  "year", "quarter", "month", "week",   "week",   "day", "day",
+                                      "day", "day",  NULL,      "hour",  "minute", "second", NULL,  NULL};
   while (missing) {
     int now;
     Candidate more = best_match(loc, want, missing, &now, &d);
@@ -219,10 +241,11 @@ static NSString *half(int loc, const Skeleton *want, int mask) {
     int f = __builtin_ctz(missing & ~now);
     const char *append = names[f] ? APXLocF(loc, "a.%s", names[f]) : NULL;
     if (!append) append = "{0} {1}";
-    NSString *extra = adjust(loc, &more, want, missing & ~now, NO);
+    NSString *extra = adjust(loc, &more, want, missing & ~now, NO, twoDigits);
     const char *name = strstr(append, "{2}") && units[f] ? APXLocF(loc, "r.%s.l", units[f]) : NULL;
     NSString *text = [NSString stringWithUTF8String:append];
-    if (name) text = [text stringByReplacingOccurrencesOfString:@"{2}" withString:[NSString stringWithFormat:@"'%s'", name]];
+    if (name)
+      text = [text stringByReplacingOccurrencesOfString:@"{2}" withString:[NSString stringWithFormat:@"'%s'", name]];
     out = APXPattern(text.UTF8String, out, extra);
     missing = now;
   }
@@ -231,9 +254,14 @@ static NSString *half(int loc, const Skeleton *want, int mask) {
 
 char APXPreferredHour(NSLocale *locale) {
   NSString *hours = [NSLocale componentsFromLocaleIdentifier:locale.localeIdentifier ?: @""][@"hours"];
-  if (hours) return [hours isEqualToString:@"h12"] ? 'h' : [hours isEqualToString:@"h11"] ? 'K' : [hours isEqualToString:@"h24"] ? 'k' : 'H';
+  if (hours)
+    return [hours isEqualToString:@"h12"]   ? 'h'
+           : [hours isEqualToString:@"h11"] ? 'K'
+           : [hours isEqualToString:@"h24"] ? 'k'
+                                            : 'H';
   const char *region = APXLocaleRegion(locale);
-  const char *v = APXLocF(0, "hc.%s_%s", APXLocaleLanguage(locale), region) ?: APXRootData("hc", region) ?: APXRootData("hc", "001");
+  const char *v = APXLocF(0, "hc.%s_%s", APXLocaleLanguage(locale), region);
+  if (!v) v = APXRootData("hc", region) ?: APXRootData("hc", "001");
   return v ? *v : 'H';
 }
 
@@ -247,10 +275,10 @@ NSString *APXPatternForTemplate(NSString *template, NSLocale *locale) {
     NSString *known = cache[key];
     if (known) return known;
   }
-  // j: the region's hour; J: the same without am and pm; C: with the region's day periods.
+  // j: the region's hour, jj: in two digits; J: the same without am and pm; C: with the region's day periods.
   char text[128];
   int n = 0, loc = APXLocaleIndex(locale);
-  BOOL bare = NO;
+  BOOL bare = NO, twoDigits = strstr(template.UTF8String, "jj") || strstr(template.UTF8String, "JJ");
   for (const char *p = template.UTF8String; *p && n < 120; p++) {
     if (*p == 'j' || *p == 'J' || *p == 'C') {
       bare |= *p == 'J';
@@ -267,9 +295,10 @@ NSString *APXPatternForTemplate(NSString *template, NSLocale *locale) {
   if (!fields_in(&want)) {
     out = @"";
   } else if (!missing && d < MISSING) {
-    out = adjust(loc, &all, &want, 0xffff, NO);
+    out = adjust(loc, &all, &want, 0xffff, NO, twoDigits);
   } else {
-    NSString *date = half(loc, &want, DATE_FIELDS), *time = half(loc, &want, 0xffff & ~DATE_FIELDS);
+    NSString *date = half(loc, &want, DATE_FIELDS, twoDigits),
+             *time = half(loc, &want, 0xffff & ~DATE_FIELDS, twoDigits);
     if (date && time) {
       int month = want.c[MONTH] ? want.n[MONTH] : 0;
       const char *glue = APXLocF(loc, "g.%c", month == 4 ? (want.c[WEEKDAY] ? 'F' : 'L') : month == 3 ? 'M' : 'S');

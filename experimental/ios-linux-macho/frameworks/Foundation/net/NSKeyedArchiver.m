@@ -126,16 +126,16 @@ static NSString *doublesText(const double *v, int count) {
 - (NSString *)classNameForClass:(Class)cls { return _names[NSStringFromClass(cls)]; }
 
 - (BOOL)allowsKeyedCoding { return YES; }
-- (void)fail:(NSString *)text {
+- (void)_apxFail:(NSString *)text {
   if (!_quiet) APXRaise(NSInvalidArchiveOperationException, @"%@", text);
   if (!_failure) _failure = APXCocoaError(NSCoderInvalidValueError, text);
 }
 
-- (__APXArchiverUID *)append:(id)value {
+- (__APXArchiverUID *)_apxAppend:(id)value {
   [_objects addObject:value];
   return [__APXArchiverUID uid:(uint32_t)_objects.count - 1];
 }
-- (__APXArchiverUID *)classEntry:(Class)cls {
+- (__APXArchiverUID *)_apxClassEntry:(Class)cls {
   NSString *real = NSStringFromClass(cls), *name = [self classNameForClass:cls] ?: [[self class] classNameForClass:cls] ?: real;
   __APXArchiverUID *known = _classes[real];
   if (known) return known;
@@ -144,10 +144,10 @@ static NSString *doublesText(const double *v, int count) {
   NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObjectsAndKeys:name, @"$classname", chain, @"$classes", nil];
   NSArray *hints = [cls classFallbacksForKeyedArchiver];
   if (hints.count) entry[@"$classhints"] = hints;
-  return _classes[real] = [self append:entry];
+  return _classes[real] = [self _apxAppend:entry];
 }
 // What stands for the object: a reference, after its first time through encodeWithCoder:.
-- (__APXArchiverUID *)reference:(id)object {
+- (__APXArchiverUID *)_apxReference:(id)object {
   if (!object) return [__APXArchiverUID uid:0];
   __APXArchiverUID *known = [_references objectForKey:object];
   if (known) return known;
@@ -170,58 +170,58 @@ static NSString *doublesText(const double *v, int count) {
     __APXArchiverUID *same = _strings[object];
     if (!same) {
       NSString *s = [object copy];
-      same = _strings[s] = [self append:s];
+      same = _strings[s] = [self _apxAppend:s];
     }
     [_references setObject:same forKey:object];
     return same;
   }
   if (cls == [NSNumber class] || cls == [NSData class]) {
-    known = [self append:[object copy]];
+    known = [self _apxAppend:[object copy]];
     [_references setObject:known forKey:object];
     return known;
   }
   if (_requiresSecureCoding && !isSecure(cls)) {
-    [self fail:[NSString stringWithFormat:@"This decoder will only decode classes that adopt NSSecureCoding. Class '%@' does not adopt it.", cls]];
+    [self _apxFail:[NSString stringWithFormat:@"This decoder will only decode classes that adopt NSSecureCoding. Class '%@' does not adopt it.", cls]];
     return [__APXArchiverUID uid:0];
   }
   if (_quiet && ![object respondsToSelector:@selector(encodeWithCoder:)]) {
-    [self fail:[NSString stringWithFormat:@"-[%@ encodeWithCoder:]: unrecognized selector sent to instance %p", cls, object]];
+    [self _apxFail:[NSString stringWithFormat:@"-[%@ encodeWithCoder:]: unrecognized selector sent to instance %p", cls, object]];
     return [__APXArchiverUID uid:0];
   }
   NSMutableDictionary *entry = [NSMutableDictionary dictionary], *outer = _current;
-  known = [self append:entry];
+  known = [self _apxAppend:entry];
   [_references setObject:known forKey:object];
   NSUInteger next = _next;
   id encoding = _encoding;
   _current = entry;
   _encoding = object;
   _next = 0;
-  if (cls == [NSValue class]) [self encodeValue:object];
+  if (cls == [NSValue class]) [self _apxEncodeValue:object];
   else [object encodeWithCoder:self];
   _current = outer;
   _encoding = encoding;
   _next = next;
-  entry[@"$class"] = [self classEntry:cls];
+  entry[@"$class"] = [self _apxClassEntry:cls];
   if ([_delegate respondsToSelector:@selector(archiver:didEncodeObject:)]) [_delegate archiver:self didEncodeObject:object];
   return known;
 }
-- (void)encodeValue:(NSValue *)v {
+- (void)_apxEncodeValue:(NSValue *)v {
   int special = specialOf(v.objCType);
   double d[4];
-  if (!special) return [self fail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver encodeValueOfObjCType:at:]: this archiver cannot encode "
+  if (!special) return [self _apxFail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver encodeValueOfObjCType:at:]: this archiver cannot encode "
                                                              @"structs (%s)", v.objCType]];
   _current[@"NS.special"] = @(special);
   if (special == 4) {
     NSRange r = v.rangeValue;
-    _current[@"NS.rangeval.location"] = [self reference:@(r.location)];
-    _current[@"NS.rangeval.length"] = [self reference:@(r.length)];
+    _current[@"NS.rangeval.location"] = [self _apxReference:@(r.location)];
+    _current[@"NS.rangeval.length"] = [self _apxReference:@(r.length)];
     return;
   }
   [v getValue:d size:special == 3 ? 32 : 16];
-  _current[specialKeys[special]] = [self reference:doublesText(d, special == 3 ? 4 : 2)];
+  _current[specialKeys[special]] = [self _apxReference:doublesText(d, special == 3 ? 4 : 2)];
 }
 
-- (void)put:(id)value forKey:(NSString *)key {
+- (void)_apxPut:(id)value forKey:(NSString *)key {
   if (!key) APXRaise(NSInvalidArgumentException, @"*** -[NSKeyedArchiver encodeObject:forKey:]: nil key");
   if (_encoded) APXRaise(NSInvalidArchiveOperationException, @"*** -[NSKeyedArchiver encodeObject:forKey:]: archive already finished, cannot encode anything more");
   if (value) _current[escaped(key)] = value;
@@ -229,33 +229,33 @@ static NSString *doublesText(const double *v, int count) {
 - (void)encodeObject:(id)o forKey:(NSString *)key {
   if (isCollection(_encoding) && [o isKindOfClass:[NSArray class]] && ([key isEqualToString:@"NS.objects"] || [key isEqualToString:@"NS.keys"])) {
     NSMutableArray *all = [NSMutableArray arrayWithCapacity:[o count]];
-    for (id item in o) [all addObject:[self reference:item]];
-    return [self put:all forKey:key];
+    for (id item in o) [all addObject:[self _apxReference:item]];
+    return [self _apxPut:all forKey:key];
   }
   if (([key isEqualToString:@"NS.string"] && [_encoding isKindOfClass:[NSString class]]) ||
-      ([key isEqualToString:@"NS.data"] && [_encoding isKindOfClass:[NSData class]])) return [self put:[o copy] forKey:key];
-  [self put:[self reference:o] forKey:key];
+      ([key isEqualToString:@"NS.data"] && [_encoding isKindOfClass:[NSData class]])) return [self _apxPut:[o copy] forKey:key];
+  [self _apxPut:[self _apxReference:o] forKey:key];
 }
 - (void)encodeConditionalObject:(id)o forKey:(NSString *)key {
   if (!o || [_references objectForKey:o]) return [self encodeObject:o forKey:key];
-  [self put:[__APXArchiverUID uid:0] forKey:key];
+  [self _apxPut:[__APXArchiverUID uid:0] forKey:key];
   __APXConditional *c = [__APXConditional new];
   c->_in = _current;
   c->_key = escaped(key);
   c->_object = o;
   [_conditional addObject:c];
 }
-- (void)encodeBool:(BOOL)v forKey:(NSString *)key { [self put:@(v) forKey:key]; }
-- (void)encodeInt:(int)v forKey:(NSString *)key { [self put:@(v) forKey:key]; }
-- (void)encodeInt32:(int32_t)v forKey:(NSString *)key { [self put:@(v) forKey:key]; }
-- (void)encodeInt64:(int64_t)v forKey:(NSString *)key { [self put:@(v) forKey:key]; }
-- (void)encodeFloat:(float)v forKey:(NSString *)key { [self put:@(v) forKey:key]; }
-- (void)encodeDouble:(double)v forKey:(NSString *)key { [self put:@(v) forKey:key]; }
-- (void)encodeBytes:(const uint8_t *)p length:(NSUInteger)n forKey:(NSString *)key { [self put:[NSData dataWithBytes:p length:n] forKey:key]; }
+- (void)encodeBool:(BOOL)v forKey:(NSString *)key { [self _apxPut:@(v) forKey:key]; }
+- (void)encodeInt:(int)v forKey:(NSString *)key { [self _apxPut:@(v) forKey:key]; }
+- (void)encodeInt32:(int32_t)v forKey:(NSString *)key { [self _apxPut:@(v) forKey:key]; }
+- (void)encodeInt64:(int64_t)v forKey:(NSString *)key { [self _apxPut:@(v) forKey:key]; }
+- (void)encodeFloat:(float)v forKey:(NSString *)key { [self _apxPut:@(v) forKey:key]; }
+- (void)encodeDouble:(double)v forKey:(NSString *)key { [self _apxPut:@(v) forKey:key]; }
+- (void)encodeBytes:(const uint8_t *)p length:(NSUInteger)n forKey:(NSString *)key { [self _apxPut:[NSData dataWithBytes:p length:n] forKey:key]; }
 
 // Without a key, values are numbered.
-- (void)putNext:(id)value { _current[[NSString stringWithFormat:@"$%lu", (unsigned long)_next++]] = value; }
-- (void)encodeObject:(id)o { [self putNext:[self reference:o]]; }
+- (void)_apxPutNext:(id)value { _current[[NSString stringWithFormat:@"$%lu", (unsigned long)_next++]] = value; }
+- (void)encodeObject:(id)o { [self _apxPutNext:[self _apxReference:o]]; }
 - (void)encodeConditionalObject:(id)o { [self encodeObject:o]; }
 - (void)encodeDataObject:(NSData *)d { [self encodeObject:d]; }
 - (void)encodeValueOfObjCType:(const char *)type at:(const void *)p {
@@ -264,9 +264,9 @@ static NSString *doublesText(const double *v, int count) {
     case ':': return [self encodeObject:NSStringFromSelector(*(SEL const *)p)];
     case '*': return [self encodeObject:*(char *const *)p ? @(*(char *const *)p) : nil];
     case '{': case '(': case '[': case '^':
-      return [self fail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver encodeValueOfObjCType:at:]: this archiver cannot encode structs (%s)", type]];
-    case 'B': return [self putNext:@(*(const BOOL *)p)];
-    default: [self putNext:[[NSNumber alloc] initWithBytes:p objCType:type]];
+      return [self _apxFail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver encodeValueOfObjCType:at:]: this archiver cannot encode structs (%s)", type]];
+    case 'B': return [self _apxPutNext:@(*(const BOOL *)p)];
+    default: [self _apxPutNext:[[NSNumber alloc] initWithBytes:p objCType:type]];
   }
 }
 
@@ -281,7 +281,7 @@ static NSString *doublesText(const double *v, int count) {
   NSError *error = nil;
   _encoded = [NSPropertyListSerialization dataWithPropertyList:all format:_outputFormat options:0 error:&error];
   if (!_encoded) {
-    [self fail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver finishEncoding]: %@", error]];
+    [self _apxFail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver finishEncoding]: %@", error]];
     _encoded = [NSData data];
   }
   [_out setData:_encoded];
@@ -309,7 +309,7 @@ static NSString *doublesText(const double *v, int count) {
 }
 @synthesize delegate = _delegate, requiresSecureCoding = _requiresSecureCoding, decodingFailurePolicy = _policy;
 
-- (NSString *)load:(NSData *)data {  // what is wrong with it, or nil
+- (NSString *)_apxLoad:(NSData *)data {  // what is wrong with it, or nil
   NSDictionary *all = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
   if (![all isKindOfClass:[NSDictionary class]]) return @"the data is not in the correct format";
   if (![all[@"$objects"] isKindOfClass:[NSArray class]] || ![all[@"$top"] isKindOfClass:[NSDictionary class]] ||
@@ -325,7 +325,7 @@ static NSString *doublesText(const double *v, int count) {
   if (!(self = [super init])) return nil;
   _requiresSecureCoding = YES;
   _policy = NSDecodingFailurePolicySetErrorAndReturn;
-  NSString *wrong = [self load:data];
+  NSString *wrong = [self _apxLoad:data];
   if (!wrong) return self;
   APXSetError(error, APXCocoaError(NSCoderReadCorruptError, [NSString stringWithFormat:@"*** -[NSKeyedUnarchiver _initForReadingFromData:error:"
                                                                                         @"throwLegacyExceptions:]: %@", wrong]));
@@ -333,7 +333,7 @@ static NSString *doublesText(const double *v, int count) {
 }
 - (instancetype)initForReadingWithData:(NSData *)data {
   if (!(self = [super init])) return nil;
-  if ([self load:data]) {
+  if ([self _apxLoad:data]) {
     const uint8_t *b = data.bytes;
     NSMutableString *head = [NSMutableString string];
     for (NSUInteger i = 0; i < 8 && i < data.length; i++) [head appendFormat:@"0x%x%@", b[i], i == 7 || i == data.length - 1 ? @"" : @", "];
@@ -403,7 +403,7 @@ static NSString *doublesText(const double *v, int count) {
   if (_policy == NSDecodingFailurePolicyRaiseException) return [super failWithError:error];
   if (!_error) _error = error;
 }
-- (void)fail:(NSString *)format, ... {
+- (void)_apxFail:(NSString *)format, ... {
   va_list args;
   va_start(args, format);
   NSString *text = [[NSString alloc] initWithFormat:format arguments:args];
@@ -416,19 +416,19 @@ static BOOL isPlist(Class c) {
   for (int i = 0; i < 6; i++) if ([c isSubclassOfClass:all[i]]) return YES;
   return NO;
 }
-- (BOOL)allow:(Class)cls key:(NSString *)key {
+- (BOOL)_apxAllow:(Class)cls key:(NSString *)key {
   if (!_requiresSecureCoding) return YES;
   for (Class c in _allowed) if ([cls isSubclassOfClass:c]) return YES;
   if (_decoding && [key hasPrefix:@"NS."] && isPlist(cls)) return YES;  // iOS lets these pass inside a collection
-  [self fail:@"value for key '%@' was of unexpected class '%@'.\nAllowed classes are:\n %@", key, cls, _allowed];
+  [self _apxFail:@"value for key '%@' was of unexpected class '%@'.\nAllowed classes are:\n %@", key, cls, _allowed];
   return NO;
 }
-- (Class)classOf:(NSDictionary *)entry key:(NSString *)key {
+- (Class)_apxClassOf:(NSDictionary *)entry key:(NSString *)key {
   __APXArchiverUID *u = entry[@"$class"];
   NSDictionary *info = [u isKindOfClass:[__APXArchiverUID class]] && u->_value < _objects.count ? _objects[u->_value] : nil;
   NSString *name = [info isKindOfClass:[NSDictionary class]] ? info[@"$classname"] : nil;
   if (![name isKindOfClass:[NSString class]]) {
-    [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the object for key (%@) has no class", key];
+    [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the object for key (%@) has no class", key];
     return Nil;
   }
   Class cls = [self classForClassName:name] ?: [[self class] classForClassName:name] ?: NSClassFromString(name);
@@ -438,13 +438,13 @@ static BOOL isPlist(Class c) {
   if (!cls && [hints isKindOfClass:[NSArray class]])
     for (NSString *h in hints) if (!cls && [h isKindOfClass:[NSString class]]) cls = NSClassFromString(h);
   if (!cls)
-    [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: cannot decode object of class (%@) for key (%@) because no class named \"%@\" was "
+    [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: cannot decode object of class (%@) for key (%@) because no class named \"%@\" was "
                @"found; the class needs to be defined in source code or linked in from a library (ensure the class is part of the correct "
                @"target). If the class was renamed, use setClassName:forClass: to add a class translation mapping to NSKeyedUnarchiver",
                name, key, name];
   return cls ? [cls classForKeyedUnarchiver] : Nil;
 }
-- (id)decodeValue {
+- (id)_apxDecodeValue {
   int special = [self decodeIntForKey:@"NS.special"];
   if (special == 4) {
     NSNumber *at = [self decodeObjectForKey:@"NS.rangeval.location"], *n = [self decodeObjectForKey:@"NS.rangeval.length"];
@@ -461,49 +461,49 @@ static BOOL isPlist(Class c) {
       if (i == count) return [NSValue valueWithBytes:d objCType:specialTypes[special]];
     }
   }
-  [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: an NSValue of an unknown kind (%d)", special];
+  [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: an NSValue of an unknown kind (%d)", special];
   return nil;
 }
-- (id)objectFor:(__APXArchiverUID *)reference key:(NSString *)key {
+- (id)_apxObjectFor:(__APXArchiverUID *)reference key:(NSString *)key {
   uint32_t uid = reference->_value;
   if (uid >= _objects.count) {
-    [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) refers to an object that is not there", key];
+    [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) refers to an object that is not there", key];
     return nil;
   }
   id raw = _objects[uid], known = _done[@(uid)];
   if (!uid || [raw isEqual:@"$null"]) return nil;
   if (known) {
     if ([_underWay containsIndex:uid]) {
-      [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) contains itself", key];
+      [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) contains itself", key];
       return nil;
     }
-    return [self allow:[known class] key:key] ? known : nil;
+    return [self _apxAllow:[known class] key:key] ? known : nil;
   }
   if (![raw isKindOfClass:[NSDictionary class]]) {
     BOOL plain = [raw isKindOfClass:[NSString class]] || [raw isKindOfClass:[NSNumber class]] || [raw isKindOfClass:[NSData class]];
-    if (!plain) [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) is damaged", key];
-    else if ([self allow:[raw class] key:key]) {
+    if (!plain) [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) is damaged", key];
+    else if ([self _apxAllow:[raw class] key:key]) {
       _done[@(uid)] = raw;
       return raw;
     }
     return nil;
   }
-  Class cls = [self classOf:raw key:key];
-  if (!cls || ![self allow:cls key:key]) return nil;
+  Class cls = [self _apxClassOf:raw key:key];
+  if (!cls || ![self _apxAllow:cls key:key]) return nil;
   if (_requiresSecureCoding && !isSecure(cls)) {
-    [self fail:@"This decoder will only decode classes that adopt NSSecureCoding. Class '%@' does not adopt it.", cls];
+    [self _apxFail:@"This decoder will only decode classes that adopt NSSecureCoding. Class '%@' does not adopt it.", cls];
     return nil;
   }
   BOOL foundation = [cls isSubclassOfClass:[NSNumber class]] && cls != [NSDecimalNumber class];
   if (foundation || ![cls instancesRespondToSelector:@selector(initWithCoder:)]) {
-    [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: an object of class (%@) for key (%@) cannot be decoded", cls, key];
+    [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: an object of class (%@) for key (%@) cannot be decoded", cls, key];
     return nil;
   }
   char here;
   if (!_stack) _stack = &here;
   if (_stack - &here > (NSThread.isMainThread ? 6 << 20 : 300 << 10)) {
     _stack = NULL;
-    [self fail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the objects are nested too deeply"];
+    [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the objects are nested too deeply"];
     return nil;
   }
   BOOL outermost = _stack == &here;
@@ -522,7 +522,7 @@ static BOOL isPlist(Class c) {
   if (cls == [NSValue class]) {
     NSSet *allowed = _allowed;
     _allowed = [NSSet setWithObjects:[NSString class], [NSNumber class], nil];
-    o = [self decodeValue];
+    o = [self _apxDecodeValue];
     _allowed = allowed;
   } else {
     // Its own references to itself get the new object; a collection cannot be used before it is filled.
@@ -550,20 +550,20 @@ static BOOL isPlist(Class c) {
   return o;
 }
 
-- (id)valueFor:(NSString *)key { return _error || !key ? nil : _current[escaped(key)]; }
-- (BOOL)containsValueForKey:(NSString *)key { return [self valueFor:key] != nil; }
-- (id)decode:(id)value key:(NSString *)key {
-  if ([value isKindOfClass:[__APXArchiverUID class]]) return [self objectFor:value key:key];
+- (id)_apxValueFor:(NSString *)key { return _error || !key ? nil : _current[escaped(key)]; }
+- (BOOL)containsValueForKey:(NSString *)key { return [self _apxValueFor:key] != nil; }
+- (id)_apxDecode:(id)value key:(NSString *)key {
+  if ([value isKindOfClass:[__APXArchiverUID class]]) return [self _apxObjectFor:value key:key];
   if ([value isKindOfClass:[NSArray class]] && _decoding) {
     NSMutableArray *all = [NSMutableArray arrayWithCapacity:[value count]];
     for (id item in value) {
-      id o = _error || ![item isKindOfClass:[__APXArchiverUID class]] ? nil : [self objectFor:item key:key];
-      if (!o && !_error) [self fail:@"*** -[%@ initWithCoder:]: decoded nil for an object of key (%@)", _decoding, key];
+      id o = _error || ![item isKindOfClass:[__APXArchiverUID class]] ? nil : [self _apxObjectFor:item key:key];
+      if (!o && !_error) [self _apxFail:@"*** -[%@ initWithCoder:]: decoded nil for an object of key (%@)", _decoding, key];
       if (o) [all addObject:o];
     }
     if (_paired >= 0 && all.count != (NSUInteger)_paired && !_error)
-      [self fail:@"*** -[NSDictionary initWithCoder:]: count of keys differs from count of objects"];
-    if (_error) return [self filler];
+      [self _apxFail:@"*** -[NSDictionary initWithCoder:]: count of keys differs from count of objects"];
+    if (_error) return [self _apxFiller];
     _paired = all.count;
     return all;
   }
@@ -573,68 +573,68 @@ static BOOL isPlist(Class c) {
   return nil;
 }
 // After an error the result is dropped, but a dictionary still wants as many keys as objects.
-- (NSArray *)filler {
+- (NSArray *)_apxFiller {
   NSMutableArray *a = [NSMutableArray array];
   if (_paired < 0) _paired = 0;
   for (NSInteger i = 0; i < _paired; i++) [a addObject:NSNull.null];
   return a;
 }
 - (id)decodeObjectForKey:(NSString *)key {
-  id value = [self valueFor:key];
+  id value = [self _apxValueFor:key];
   if (_decoding && ([key isEqualToString:@"NS.keys"] || [key isEqualToString:@"NS.objects"]) && ![value isKindOfClass:[NSArray class]]) {
-    if ((value || _paired > 0) && !_error) [self fail:@"*** -[%@ initWithCoder:]: the value for key (%@) is damaged", _decoding, key];
-    return [self filler];
+    if ((value || _paired > 0) && !_error) [self _apxFail:@"*** -[%@ initWithCoder:]: the value for key (%@) is damaged", _decoding, key];
+    return [self _apxFiller];
   }
-  return [self decode:value key:key];
+  return [self _apxDecode:value key:key];
 }
 - (id)decodeObjectOfClasses:(NSSet<Class> *)classes forKey:(NSString *)key {
-  id value = [self valueFor:key];
+  id value = [self _apxValueFor:key];
   if (!value) return nil;
   NSSet *outer = _allowed;
   Class decoding = _decoding;
   _allowed = [classes copy] ?: [NSSet set];
   _decoding = Nil;
-  id o = [self decode:value key:key];
+  id o = [self _apxDecode:value key:key];
   _allowed = outer;
   _decoding = decoding;
   return o;
 }
 
-- (NSNumber *)numberFor:(NSString *)key as:(const char *)kind {
-  id v = [self valueFor:key];
+- (NSNumber *)_apxNumberFor:(NSString *)key as:(const char *)kind {
+  id v = [self _apxValueFor:key];
   if (!v || [v isKindOfClass:[NSNumber class]]) return v;
-  [self fail:@"*** -[NSKeyedUnarchiver decode%sForKey:]: value for key (%@) is not %s", kind, key,
+  [self _apxFail:@"*** -[NSKeyedUnarchiver decode%sForKey:]: value for key (%@) is not %s", kind, key,
              *kind == 'B' ? "a boolean" : *kind == 'I' ? "an integer number" : "a float or double number"];
   return nil;
 }
-- (BOOL)decodeBoolForKey:(NSString *)k { return [self numberFor:k as:"Bool"].boolValue; }
-- (int64_t)decodeInt64ForKey:(NSString *)k { return [self numberFor:k as:"Int64"].longLongValue; }
+- (BOOL)decodeBoolForKey:(NSString *)k { return [self _apxNumberFor:k as:"Bool"].boolValue; }
+- (int64_t)decodeInt64ForKey:(NSString *)k { return [self _apxNumberFor:k as:"Int64"].longLongValue; }
 - (int32_t)decodeInt32ForKey:(NSString *)k {
-  long long v = [self numberFor:k as:"Int32"].longLongValue;
+  long long v = [self _apxNumberFor:k as:"Int32"].longLongValue;
   if (v == (int32_t)v) return (int32_t)v;
-  [self fail:@"*** -[NSKeyedUnarchiver decodeInt32ForKey:]: value (%lld) for key (%@) too large to fit in 32-bit integer", v, k];
+  [self _apxFail:@"*** -[NSKeyedUnarchiver decodeInt32ForKey:]: value (%lld) for key (%@) too large to fit in 32-bit integer", v, k];
   return 0;
 }
 - (int)decodeIntForKey:(NSString *)k { return [self decodeInt32ForKey:k]; }
-- (float)decodeFloatForKey:(NSString *)k { return [self numberFor:k as:"Float"].floatValue; }
-- (double)decodeDoubleForKey:(NSString *)k { return [self numberFor:k as:"Double"].doubleValue; }
+- (float)decodeFloatForKey:(NSString *)k { return [self _apxNumberFor:k as:"Float"].floatValue; }
+- (double)decodeDoubleForKey:(NSString *)k { return [self _apxNumberFor:k as:"Double"].doubleValue; }
 - (const uint8_t *)decodeBytesForKey:(NSString *)k returnedLength:(NSUInteger *)n {
-  NSData *d = [self valueFor:k];
+  NSData *d = [self _apxValueFor:k];
   if (n) *n = 0;
   if (!d) return NULL;
   if ([d isKindOfClass:[__APXArchiverUID class]] && ((__APXArchiverUID *)d)->_value < _objects.count) d = _objects[((__APXArchiverUID *)d)->_value];
   if (![d isKindOfClass:[NSData class]]) {
-    [self fail:@"*** -[NSKeyedUnarchiver decodeBytesForKey:returnedLength:]: value for key (%@) is not bytes", k];
+    [self _apxFail:@"*** -[NSKeyedUnarchiver decodeBytesForKey:returnedLength:]: value for key (%@) is not bytes", k];
     return NULL;
   }
   if (n) *n = d.length;
   return d.bytes;  // the archive keeps them
 }
 
-- (id)nextValue { return _error ? nil : _current[[NSString stringWithFormat:@"$%lu", (unsigned long)_next++]]; }
+- (id)_apxNextValue { return _error ? nil : _current[[NSString stringWithFormat:@"$%lu", (unsigned long)_next++]]; }
 - (id)decodeObject {
-  id v = [self nextValue];
-  return [v isKindOfClass:[__APXArchiverUID class]] ? [self objectFor:v key:@"$"] : nil;
+  id v = [self _apxNextValue];
+  return [v isKindOfClass:[__APXArchiverUID class]] ? [self _apxObjectFor:v key:@"$"] : nil;
 }
 - (NSData *)decodeDataObject {
   NSData *d = [self decodeObject];
@@ -642,7 +642,7 @@ static BOOL isPlist(Class c) {
 }
 - (void)decodeValueOfObjCType:(const char *)type at:(void *)p size:(NSUInteger)size {
   NSUInteger need = strchr("{([^", *type) ? 0 : APXTypeSize(type, NULL, NULL);
-  if (!need || need > size) return [self fail:@"*** -[NSKeyedUnarchiver decodeValueOfObjCType:at:]: this unarchiver cannot decode (%s)", type];
+  if (!need || need > size) return [self _apxFail:@"*** -[NSKeyedUnarchiver decodeValueOfObjCType:at:]: this unarchiver cannot decode (%s)", type];
   if (*type == '@') {
     *(void **)p = (void *)CFBridgingRetain([self decodeObject]);  // the caller's, as always with this method
     return;
@@ -655,7 +655,7 @@ static BOOL isPlist(Class c) {
     else *(char **)p = s ? strdup(s.UTF8String) : NULL;
     return;
   }
-  NSNumber *n = [self nextValue];
+  NSNumber *n = [self _apxNextValue];
   if (![n isKindOfClass:[NSNumber class]]) n = @0;
   long long i = n.longLongValue;
   double d = n.doubleValue;

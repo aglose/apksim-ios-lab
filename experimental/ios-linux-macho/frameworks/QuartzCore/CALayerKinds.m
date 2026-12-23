@@ -125,6 +125,12 @@ COPIED(NSArray<NSNumber *> *, lineDashPattern, LineDashPattern)
 - (BOOL)_apxHasOwnContent {
   return _path != NULL;
 }
+- (CGRect)_apxContentReach {
+  if (!_path) return self.bounds;
+  double line = 0;
+  if (_strokeColor && _lineWidth > 0) line = _lineWidth * ([_lineJoin isEqualToString:kCALineJoinMiter] ? fmax(2, _miterLimit) : 2) / 2;
+  return CGRectUnion(self.bounds, CGRectInset(CGPathGetBoundingBox(_path), -line, -line));
+}
 // Leaves in cr only the part of its path between two fractions of its length.
 static void trimPath(cairo_t *cr, double from, double to) {
   cairo_path_t *flat = cairo_copy_path_flat(cr);

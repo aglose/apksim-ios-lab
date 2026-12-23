@@ -38,6 +38,7 @@
 }
 - (void)_apxAccessoryTapped:(UITableViewCell *)cell {
   id<UITableViewDelegate> d = self.delegate;
+  if (cell->_path) apx_cell_segue(cell, YES);
   if (cell->_path && [d respondsToSelector:@selector(tableView:accessoryButtonTappedForRowWithIndexPath:)])
     [d tableView:self accessoryButtonTappedForRowWithIndexPath:cell->_path];
 }

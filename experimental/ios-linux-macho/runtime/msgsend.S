@@ -334,6 +334,14 @@ FUNC apx_va_\name
     VARIADIC snprintf_chk, x5
     VARIADIC fprintf_chk, x3
     VARIADIC printf_chk, x2
+    VARIADIC scanf, x1
+    VARIADIC snprintf_l, x4
+    VARIADIC sprintf_l, x3
+    VARIADIC fprintf_l, x3
+    VARIADIC asprintf_l, x3
+    VARIADIC sscanf_l, x3
+    VARIADIC syslog, x2
+    VARIADIC sem_open, x2
 
 // setjmp/longjmp for Darwin's 192-byte jmp_buf (glibc's is larger). No signal mask.
 FUNC apx_setjmp

@@ -38,7 +38,9 @@ typedef NS_ENUM(NSInteger, NSProcessInfoThermalState) {
 @property(readonly) NSTimeInterval systemUptime;
 - (id<NSObject>)beginActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason;
 - (void)endActivity:(id<NSObject>)activity;
-- (void)performActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason usingBlock:(void (^)(void))block;
+- (void)performActivityWithOptions:(NSActivityOptions)options
+                            reason:(NSString *)reason
+                        usingBlock:(void (^)(void))block;
 - (void)performExpiringActivityWithReason:(NSString *)reason usingBlock:(void (^)(BOOL expired))block;
 @property(readonly) NSProcessInfoThermalState thermalState;
 @property(readonly, getter=isLowPowerModeEnabled) BOOL lowPowerModeEnabled;

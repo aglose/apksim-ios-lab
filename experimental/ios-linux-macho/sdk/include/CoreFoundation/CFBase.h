@@ -73,7 +73,11 @@ typedef const struct CF_BRIDGED_TYPE(NSString) __CFString *CFStringRef;
 typedef struct CF_BRIDGED_MUTABLE_TYPE(NSMutableString) __CFString *CFMutableStringRef;
 typedef CFTypeRef CFPropertyListRef;
 // The underlying types are part of the ABI: a compiled app reads these results as 64-bit values.
-typedef enum : CFIndex { kCFCompareLessThan = -1L, kCFCompareEqualTo = 0, kCFCompareGreaterThan = 1 } CFComparisonResult;
+typedef enum : CFIndex {
+  kCFCompareLessThan = -1L,
+  kCFCompareEqualTo = 0,
+  kCFCompareGreaterThan = 1
+} CFComparisonResult;
 typedef CFComparisonResult (*CFComparatorFunction)(const void *val1, const void *val2, void *context);
 enum { kCFNotFound = -1 };
 typedef struct { CFIndex location, length; } CFRange;

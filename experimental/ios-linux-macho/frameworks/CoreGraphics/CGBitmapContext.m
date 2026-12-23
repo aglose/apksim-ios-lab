@@ -1,7 +1,8 @@
 // Bitmap contexts, CGLayer and CGFont. APX_NO_ARC
 //
-// cairo draws in BGRA. Memory in that order it uses directly; RGBA too, with red and blue exchanged in every source it is
-// given (ApxCGContext.swapped); other formats have a surface beside them that is converted before and after each drawing.
+// cairo draws in BGRA. Memory in that order it uses directly; RGBA too, with red and blue exchanged in every source it
+// is given (ApxCGContext.swapped); other formats have a surface beside them that is converted before and after each
+// drawing.
 #import "CGInternal.h"
 #include <math.h>
 #include <stdlib.h>
@@ -15,13 +16,14 @@ static int bits_per_pixel(size_t bpc, CGColorSpaceModel model, CGImageAlphaInfo 
   if (model != kCGColorSpaceModelRGB) return 0;
   if (bpc == 5) return alpha == kCGImageAlphaNoneSkipFirst ? 16 : 0;
   if (bpc != 8) return 0;
-  return alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaPremultipliedLast || alpha == kCGImageAlphaNoneSkipFirst ||
-                 alpha == kCGImageAlphaNoneSkipLast
+  return alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaPremultipliedLast ||
+                 alpha == kCGImageAlphaNoneSkipFirst || alpha == kCGImageAlphaNoneSkipLast
              ? 32
              : 0;
 }
 
-CGContextRef CGBitmapContextCreateWithData(void *data, size_t width, size_t height, size_t bpc, size_t bpr, CGColorSpaceRef space, uint32_t info,
+CGContextRef CGBitmapContextCreateWithData(void *data, size_t width, size_t height, size_t bpc, size_t bpr,
+                                           CGColorSpaceRef space, uint32_t info,
                                            CGBitmapContextReleaseDataCallback release, void *releaseInfo) {
   CGImageAlphaInfo alpha = (CGImageAlphaInfo)(info & kCGBitmapAlphaInfoMask);
   uint32_t order = info & kCGBitmapByteOrderMask;
@@ -61,7 +63,8 @@ CGContextRef CGBitmapContextCreateWithData(void *data, size_t width, size_t heig
   int format = CAIRO_FORMAT_ARGB32;
   bool direct = false;
   if (bpp == 32) {
-    bool first = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaNoneSkipFirst, little = order == kCGBitmapByteOrder32Little;
+    bool first = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaNoneSkipFirst,
+         little = order == kCGBitmapByteOrder32Little;
     direct = first == little;  // BGRA, or RGBA
     c->swapped = direct && !first;
     if (alpha == kCGImageAlphaNoneSkipFirst || alpha == kCGImageAlphaNoneSkipLast) format = CAIRO_FORMAT_RGB24;
@@ -91,7 +94,8 @@ CGContextRef CGBitmapContextCreateWithData(void *data, size_t width, size_t heig
   return (CGContextRef)c;
 }
 
-CGContextRef CGBitmapContextCreate(void *data, size_t width, size_t height, size_t bpc, size_t bpr, CGColorSpaceRef space, uint32_t info) {
+CGContextRef CGBitmapContextCreate(void *data, size_t width, size_t height, size_t bpc, size_t bpr,
+                                   CGColorSpaceRef space, uint32_t info) {
   return CGBitmapContextCreateWithData(data, width, height, bpc, bpr, space, info, NULL, NULL);
 }
 
@@ -100,7 +104,8 @@ static void offsets(uint32_t info, int out[4]) {
   CGImageAlphaInfo alpha = (CGImageAlphaInfo)(info & kCGBitmapAlphaInfoMask);
   bool first = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaNoneSkipFirst;
   int order[4] = {first ? 0 : 3, first ? 1 : 0, first ? 2 : 1, first ? 3 : 2};
-  for (int i = 0; i < 4; i++) out[i] = (info & kCGBitmapByteOrderMask) == kCGBitmapByteOrder32Little ? 3 - order[i] : order[i];
+  for (int i = 0; i < 4; i++)
+    out[i] = (info & kCGBitmapByteOrderMask) == kCGBitmapByteOrder32Little ? 3 - order[i] : order[i];
 }
 
 void ApxBitmapLoad(ApxCGContext *c) {
@@ -188,8 +193,9 @@ CGImageRef CGBitmapContextCreateImage(CGContextRef ref) {
   NSData *bytes = [[NSData alloc] initWithBytes:c->data length:c->bytesPerRow * c->height];
   CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef)bytes);
   CGColorSpaceRef gray = c->space ? NULL : CGColorSpaceCreateDeviceGray();
-  CGImageRef image = CGImageCreate(c->width, c->height, c->bitsPerComponent, c->bitsPerPixel, c->bytesPerRow, gray ? gray : (CGColorSpaceRef)c->space,
-                                   (CGBitmapInfo)c->bitmapInfo, provider, NULL, true, kCGRenderingIntentDefault);
+  CGImageRef image = CGImageCreate(c->width, c->height, c->bitsPerComponent, c->bitsPerPixel, c->bytesPerRow,
+                                   gray ? gray : (CGColorSpaceRef)c->space, (CGBitmapInfo)c->bitmapInfo, provider, NULL,
+                                   true, kCGRenderingIntentDefault);
   CGColorSpaceRelease(gray);
   CGDataProviderRelease(provider);
   [bytes release];
@@ -207,7 +213,9 @@ size_t CGBitmapContextGetHeight(CGContextRef c) { return bitmap(c) ? obj(c)->hei
 size_t CGBitmapContextGetBitsPerComponent(CGContextRef c) { return bitmap(c) ? obj(c)->bitsPerComponent : 0; }
 size_t CGBitmapContextGetBitsPerPixel(CGContextRef c) { return bitmap(c) ? obj(c)->bitsPerPixel : 0; }
 size_t CGBitmapContextGetBytesPerRow(CGContextRef c) { return bitmap(c) ? obj(c)->bytesPerRow : 0; }
-CGColorSpaceRef CGBitmapContextGetColorSpace(CGContextRef c) { return bitmap(c) ? (CGColorSpaceRef)obj(c)->space : NULL; }
+CGColorSpaceRef CGBitmapContextGetColorSpace(CGContextRef c) {
+  return bitmap(c) ? (CGColorSpaceRef)obj(c)->space : NULL;
+}
 CGImageAlphaInfo CGBitmapContextGetAlphaInfo(CGContextRef c) {
   return (CGImageAlphaInfo)(bitmap(c) ? obj(c)->bitmapInfo & kCGBitmapAlphaInfoMask : 0);
 }

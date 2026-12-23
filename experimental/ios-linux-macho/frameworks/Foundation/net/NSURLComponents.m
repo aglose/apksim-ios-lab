@@ -70,7 +70,7 @@
 }
 
 // The text, and where each component went.
-- (NSString *)build:(APXURLRanges *)r {
+- (NSString *)_apxBuild:(APXURLRanges *)r {
   const NSRange none = {NSNotFound, 0};
   *r = (APXURLRanges){none, none, none, none, none, none, none, none, NO};
   BOOL authority = _user || _password || _host || _port;
@@ -118,7 +118,7 @@
 }
 - (NSString *)string {
   APXURLRanges r;
-  return [[self build:&r] copy];
+  return [[self _apxBuild:&r] copy];
 }
 - (NSURL *)URL {
   NSString *s = self.string;
@@ -128,7 +128,7 @@
   NSString *s = self.string;
   return s ? [[NSURL alloc] initWithString:s relativeToURL:base] : nil;
 }
-#define RANGE(getter, field) - (NSRange)getter { APXURLRanges r; [self build:&r]; return r.field; }
+#define RANGE(getter, field) - (NSRange)getter { APXURLRanges r; [self _apxBuild:&r]; return r.field; }
 RANGE(rangeOfScheme, scheme) RANGE(rangeOfUser, user) RANGE(rangeOfPassword, password) RANGE(rangeOfHost, host)
 RANGE(rangeOfPort, port) RANGE(rangeOfPath, path) RANGE(rangeOfQuery, query) RANGE(rangeOfFragment, fragment)
 
@@ -176,7 +176,7 @@ COMPONENT(fragment, setFragment, percentEncodedFragment, setPercentEncodedFragme
 - (NSString *)encodedHost { return _host; }
 - (void)setEncodedHost:(NSString *)h { self.percentEncodedHost = h; }
 
-- (NSArray<NSURLQueryItem *> *)itemsDecoded:(BOOL)decode {
+- (NSArray<NSURLQueryItem *> *)_apxItemsDecoded:(BOOL)decode {
   if (!_query) return nil;
   if (!_query.length) return @[];
   NSMutableArray *items = [NSMutableArray array];
@@ -192,8 +192,8 @@ COMPONENT(fragment, setFragment, percentEncodedFragment, setPercentEncodedFragme
   }
   return items;
 }
-- (NSArray<NSURLQueryItem *> *)queryItems { return [self itemsDecoded:YES]; }
-- (NSArray<NSURLQueryItem *> *)percentEncodedQueryItems { return [self itemsDecoded:NO]; }
+- (NSArray<NSURLQueryItem *> *)queryItems { return [self _apxItemsDecoded:YES]; }
+- (NSArray<NSURLQueryItem *> *)percentEncodedQueryItems { return [self _apxItemsDecoded:NO]; }
 - (void)setQueryItems:(NSArray<NSURLQueryItem *> *)items {
   if (!items) { _query = nil; return; }
   NSMutableArray *parts = [NSMutableArray array];

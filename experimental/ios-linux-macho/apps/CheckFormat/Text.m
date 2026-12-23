@@ -9,20 +9,24 @@ void CheckSets(void) {
   OK([digits characterIsMember:'7']);
   OK([digits characterIsMember:0x0665]);  // Arabic five
   OK(![digits characterIsMember:0x00bd]);
-  NSCharacterSet *white = NSCharacterSet.whitespaceCharacterSet, *lines = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+  NSCharacterSet *white = NSCharacterSet.whitespaceCharacterSet,
+                 *lines = NSCharacterSet.whitespaceAndNewlineCharacterSet;
   OK([white characterIsMember:' '] && [white characterIsMember:'\t'] && [white characterIsMember:0xa0]);
   OK(![white characterIsMember:'\n']);
   OK([lines characterIsMember:'\n'] && [lines characterIsMember:0x2028]);
   OK([NSCharacterSet.newlineCharacterSet characterIsMember:0x85]);
-  OK([NSCharacterSet.punctuationCharacterSet characterIsMember:'-'] && ![NSCharacterSet.punctuationCharacterSet characterIsMember:'+']);
-  OK([NSCharacterSet.symbolCharacterSet characterIsMember:'+'] && [NSCharacterSet.symbolCharacterSet characterIsMember:'$']);
+  OK([NSCharacterSet.punctuationCharacterSet characterIsMember:'-'] &&
+     ![NSCharacterSet.punctuationCharacterSet characterIsMember:'+']);
+  OK([NSCharacterSet.symbolCharacterSet characterIsMember:'+'] &&
+     [NSCharacterSet.symbolCharacterSet characterIsMember:'$']);
   OK([letters longCharacterIsMember:0x1d400]);
   OK([NSCharacterSet.symbolCharacterSet longCharacterIsMember:0x1f600]);
   NSCharacterSet *vowels = [NSCharacterSet characterSetWithCharactersInString:@"aeiou😀"];
   OK([vowels characterIsMember:'e'] && ![vowels characterIsMember:'b']);
   OK([vowels longCharacterIsMember:0x1f600] && ![vowels longCharacterIsMember:0x1f601]);
   OK([vowels.invertedSet characterIsMember:'b'] && ![vowels.invertedSet characterIsMember:'a']);
-  OK([[NSCharacterSet characterSetWithRange:NSMakeRange('0', 10)] isEqual:[NSCharacterSet characterSetWithCharactersInString:@"9876543210"]]);
+  OK([[NSCharacterSet characterSetWithRange:NSMakeRange('0', 10)]
+      isEqual:[NSCharacterSet characterSetWithCharactersInString:@"9876543210"]]);
   NSMutableCharacterSet *m = [NSMutableCharacterSet characterSetWithCharactersInString:@"abc"];
   [m addCharactersInString:@"xyz"];
   [m removeCharactersInRange:NSMakeRange('b', 1)];
@@ -35,8 +39,10 @@ void CheckSets(void) {
   OK([m isSupersetOfSet:NSCharacterSet.uppercaseLetterCharacterSet] && ![m isSupersetOfSet:letters]);
   EQ([@"  hello \n" stringByTrimmingCharactersInSet:lines], @"hello");
   EQ([@"a1b22c" componentsSeparatedByCharactersInSet:digits], @[@"a", @"b", @"", @"c"]);
-  EQ([@"100% sure/ok é" stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet], @"100%25%20sure/ok%20%C3%A9");
-  OK(![NSCharacterSet.URLHostAllowedCharacterSet characterIsMember:'/'] && [NSCharacterSet.URLPathAllowedCharacterSet characterIsMember:'/']);
+  EQ([@"100% sure/ok é" stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet],
+     @"100%25%20sure/ok%20%C3%A9");
+  OK(![NSCharacterSet.URLHostAllowedCharacterSet characterIsMember:'/'] &&
+     [NSCharacterSet.URLPathAllowedCharacterSet characterIsMember:'/']);
   OK([[letters copy] isEqual:letters]);
 }
 
@@ -68,7 +74,8 @@ void CheckIndexes(void) {
   [s enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) { [seen addObject:@(i)]; }];
   EQ(seen, @[@2, @4, @8]);
   [seen removeAllObjects];
-  [s enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange r, BOOL *stop) { [seen addObject:NSStringFromRange(r)]; }];
+  [s enumerateRangesWithOptions:NSEnumerationReverse
+                     usingBlock:^(NSRange r, BOOL *stop) { [seen addObject:NSStringFromRange(r)]; }];
   EQ(seen, @[@"{8, 1}", @"{4, 1}", @"{2, 1}"]);
   NSArray *five = @[@"a", @"b", @"c", @"d", @"e"];
   EQ([five objectsAtIndexes:[s indexesPassingTest:^BOOL(NSUInteger i, BOOL *stop) { return i < 5; }]], @[@"c", @"e"]);
@@ -81,7 +88,8 @@ void CheckIndexes(void) {
   EQN(p.row, 3);
   EQN(p.item, 3);
   EQN(p.length, 2);
-  OK([p isEqual:[NSIndexPath indexPathForItem:3 inSection:1]] && p.hash == [NSIndexPath indexPathForItem:3 inSection:1].hash);
+  OK([p isEqual:[NSIndexPath indexPathForItem:3 inSection:1]] &&
+     p.hash == [NSIndexPath indexPathForItem:3 inSection:1].hash);
   EQN([p compare:[NSIndexPath indexPathForRow:0 inSection:2]], NSOrderedAscending);
   EQN([[p indexPathByAddingIndex:7] indexAtPosition:2], 7);
   EQ([[p indexPathByAddingIndex:7] indexPathByRemovingLastIndex], p);
@@ -102,11 +110,14 @@ void CheckIndexes(void) {
 
 static NSString *Runs(NSAttributedString *s) {
   NSMutableArray *out = [NSMutableArray array];
-  [s enumerateAttributesInRange:NSMakeRange(0, s.length) options:0 usingBlock:^(NSDictionary *a, NSRange r, BOOL *stop) {
-    NSMutableArray *pairs = [NSMutableArray array];
-    for (NSString *k in [a.allKeys sortedArrayUsingSelector:@selector(compare:)]) [pairs addObject:[NSString stringWithFormat:@"%@=%@", k, a[k]]];
-    [out addObject:[NSString stringWithFormat:@"%@[%@]", [s.string substringWithRange:r], [pairs componentsJoinedByString:@","]]];
-  }];
+  [s enumerateAttributesInRange:NSMakeRange(0, s.length) options:0
+                     usingBlock:^(NSDictionary *a, NSRange r, BOOL *stop) {
+                       NSMutableArray *pairs = [NSMutableArray array];
+                       for (NSString *k in [a.allKeys sortedArrayUsingSelector:@selector(compare:)])
+                         [pairs addObject:[NSString stringWithFormat:@"%@=%@", k, a[k]]];
+                       [out addObject:[NSString stringWithFormat:@"%@[%@]", [s.string substringWithRange:r],
+                                                                 [pairs componentsJoinedByString:@","]]];
+                     }];
   return [out componentsJoinedByString:@"|"];
 }
 
@@ -122,7 +133,9 @@ static NSString *Runs(NSAttributedString *s) {
   return self;
 }
 - (NSString *)string { return _inner.string; }
-- (NSDictionary *)attributesAtIndex:(NSUInteger)i effectiveRange:(NSRangePointer)r { return [_inner attributesAtIndex:i effectiveRange:r]; }
+- (NSDictionary *)attributesAtIndex:(NSUInteger)i effectiveRange:(NSRangePointer)r {
+  return [_inner attributesAtIndex:i effectiveRange:r];
+}
 - (void)replaceCharactersInRange:(NSRange)r withString:(NSString *)s {
   _edits++;
   [_inner replaceCharactersInRange:r withString:s];
@@ -189,7 +202,8 @@ static void RandomEdits(void) {
       for (NSUInteger i = 0; i < n; i++) [model insertObject:look atIndex:at];
     } else {
       NSNumber *v = @(1 + next(2));
-      NSMutableAttributedString *piece = [[NSMutableAttributedString alloc] initWithString:@"xyz" attributes:@{@"v" : v}];
+      NSMutableAttributedString *piece = [[NSMutableAttributedString alloc] initWithString:@"xyz"
+                                                                                attributes:@{@"v": v}];
       [piece removeAttribute:@"v" range:NSMakeRange(1, 1)];
       [a replaceCharactersInRange:range withAttributedString:piece];
       [model removeObjectsInRange:range];
@@ -232,9 +246,8 @@ void CheckAttributed(void) {
   }];
   EQ(seen, @[@"-{0, 4}", @"v{4, 3}", @"-{7, 6}"]);
   [seen removeAllObjects];
-  [s enumerateAttribute:@"k" inRange:NSMakeRange(2, 8) options:NSAttributedStringEnumerationReverse usingBlock:^(id v, NSRange range, BOOL *stop) {
-    [seen addObject:NSStringFromRange(range)];
-  }];
+  [s enumerateAttribute:@"k" inRange:NSMakeRange(2, 8) options:NSAttributedStringEnumerationReverse
+             usingBlock:^(id v, NSRange range, BOOL *stop) { [seen addObject:NSStringFromRange(range)]; }];
   EQ(seen, @[@"{7, 3}", @"{4, 3}", @"{2, 2}"]);
   // A block may change what it is given.
   [s enumerateAttribute:@"k" inRange:NSMakeRange(0, s.length) options:0 usingBlock:^(id v, NSRange range, BOOL *stop) {
@@ -251,7 +264,8 @@ void CheckAttributed(void) {
   EQ([[NSAttributedString alloc] initWithString:@"Hi" attributes:@{@"k" : @"v"}].description, @"Hi{\n    k = v;\n}");
   EQ(Raises(^{ [copy attributesAtIndex:99 effectiveRange:NULL]; }), NSRangeException);
   EQ(Raises(^{ [s addAttribute:@"k" value:@1 range:NSMakeRange(10, 99)]; }), NSRangeException);
-  EQ(Raises(^{ (void)[[NSAttributedString alloc] initWithString:(NSString *_Nonnull)nil]; }), NSInvalidArgumentException);
+  EQ(Raises(^{ (void)[[NSAttributedString alloc] initWithString:(NSString *_Nonnull)nil]; }),
+     NSInvalidArgumentException);
 }
 
 void CheckScanner(void) {
@@ -285,7 +299,8 @@ void CheckScanner(void) {
   s = [NSScanner scannerWithString:@"a b"];
   s.charactersToBeSkipped = nil;
   s.caseSensitive = YES;
-  OK(![s scanString:@"A" intoString:NULL] && [s scanString:@"a" intoString:NULL] && ![s scanString:@"b" intoString:NULL]);
+  OK(![s scanString:@"A" intoString:NULL] && [s scanString:@"a" intoString:NULL] &&
+     ![s scanString:@"b" intoString:NULL]);
   OK([s scanString:@" b" intoString:NULL]);
   s = [NSScanner scannerWithString:@"3,25 .5 1. x"];
   s.locale = Locale(@"de_DE");
