@@ -94,7 +94,14 @@ CHECKS = [
                             "native/ios/common/ios_protocol.c native/ios/common/ios_protocol_test.c -lm -o \"$d/t\" && \"$d/t\""]),
 ]
 if sys.platform.startswith("linux"):  # against stand-in SDK headers; a Mac compiles them with the real ones
-    CHECKS.append(("iOS native sources", [sys.executable, "scripts/ios-native-syntax-check.py"]))
+    CHECKS += [
+        ("iOS native sources", [sys.executable, "scripts/ios-native-syntax-check.py"]),
+        # These two need packages (ci.yml's quick-checks installs them) and fail without them.
+        ("iOS encoder for Linux", [sys.executable, "scripts/ios-encoder-linux-check.py"]),
+        # clang links with the newest GCC's folder, and libobjc is only in the one gobjc is for.
+        ("iOS shim logic", ["bash", "-c", "LIBRARY_PATH=$(dirname \"$(gcc -print-file-name=libobjc.so)\") "
+                            f"exec {sys.executable} scripts/ios-shim-logic-check.py"]),
+    ]
 
 
 def run_one(item):
