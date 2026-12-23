@@ -427,10 +427,11 @@ static void exceptions(void) {
   CHECK(closed == 11);
 
   thrown = freed = 0;
-  double t = apx_now();
+  uint64_t t = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);  // of this thread: other work on the machine does not count
   CHECK(throw_often((void *)100000) == (void *)100000);
-  printf("100000 exceptions through 4 frames: %.0f ms\n", (apx_now() - t) * 1000);
-  CHECK(freed == 100000 && apx_now() - t < 40);
+  double ms = (double)(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t) / 1e6;
+  printf("100000 exceptions through 4 frames: %.0f ms\n", ms);
+  CHECK(freed == 100000 && ms < 40000);
 }
 static void on_uncaught(id e) { printf("handler got %s\n", [[(NSException *)e name] UTF8String]); fflush(stdout); }
 static void uncaught(const char *how) {

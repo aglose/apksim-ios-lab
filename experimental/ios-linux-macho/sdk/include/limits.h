@@ -3,6 +3,8 @@
 #ifndef APX_LIMITS_H
 #define APX_LIMITS_H
 #include <sys/syslimits.h>
+#undef MB_LEN_MAX
+#define MB_LEN_MAX 6
 #define SSIZE_MAX LONG_MAX
 #define SIZE_T_MAX ULONG_MAX
 #define UQUAD_MAX ULLONG_MAX
