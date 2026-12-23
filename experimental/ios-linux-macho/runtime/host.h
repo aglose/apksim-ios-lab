@@ -62,6 +62,7 @@ ApxImage *apx_image_load(const char *path, bool is_app);
 void apx_image_run_initializers(ApxImage *img);
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap);  // dlopen; NULL and the reason
 ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **start);  // dladdr
+void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size);  // getsectiondata
 void *apx_image_export(ApxImage *img, const char *symbol);
 void *apx_sqlite(const char *name);  // libs.c
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere

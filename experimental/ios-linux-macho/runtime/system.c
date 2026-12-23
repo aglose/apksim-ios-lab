@@ -924,6 +924,7 @@ static void *in_image(const MachHeader *h, const char *segment, const char *sect
   uint64_t at = find_section(h, segment, section, size);
   return at ? (void *)(at + (uint64_t)img->slide) : NULL;
 }
+void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size) { return in_image((MachHeader *)img->text, segment, section, size); }
 static void *getsectiondata(const MachHeader *h, const char *segment, const char *section, unsigned long *size) { return section ? in_image(h, segment, section, size) : NULL; }
 static void *getsegmentdata(const MachHeader *h, const char *segment, unsigned long *size) { return in_image(h, segment, NULL, size); }
 static uint64_t getsectdata(const char *segment, const char *section, unsigned long *size) {  // of the executable; the caller adds its slide

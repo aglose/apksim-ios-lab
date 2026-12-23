@@ -177,7 +177,10 @@ static void put_function(Tables *t, uint32_t enc, uint64_t from, uint64_t to) { 
   bool frame = (enc & MODE) == FRAME;
   if (!frame && (enc & MODE) != FRAMELESS) return;  // no unwind information
   static const uint8_t head[] = {1, 0x78, 30};      // offsets count 8 bytes downwards; x30 holds the return address
-  static const uint8_t in_frame[] = {0x0c, 29, 16, 0x80 | 29, 2, 0x80 | 30, 1}, no_frame[] = {0x0c, 31, 0};  // def_cfa, offset
+  // def_cfa, offset. An asynchronous Swift function marks the frame that it is in with bit 60 of the saved x29, which is not
+  // part of the address: x29 is what lies at CFA - 16 without it (val_expression: lit16 minus deref const8u and).
+  static const uint8_t in_frame[] = {0x0c, 29, 16, 0x80 | 30, 1, 0x16, 29, 13, 0x40, 0x1c, 0x06, 0x0e, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xef, 0x1a};
+  static const uint8_t no_frame[] = {0x0c, 31, 0};
   uint32_t *cie = &t->cies[frame + (lsda ? 2 : 0)];
   if (!*cie) *cie = put_cie(t, head, sizeof head, lsda, frame ? in_frame : no_frame, frame ? sizeof in_frame : sizeof no_frame) + 1;
   uint8_t ops[64];

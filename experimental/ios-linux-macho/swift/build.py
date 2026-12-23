@@ -46,7 +46,8 @@ DEFINES = ["SWIFT_RUNTIME", "SWIFT_OBJC_INTEROP=1", "SWIFT_LIBRARY_EVOLUTION=1",
            "SWIFT_STDLIB_OVERRIDABLE_RETAIN_RELEASE", "SWIFT_STDLIB_SUPPORT_BACK_DEPLOYMENT", "SWIFT_STDLIB_CONCURRENCY_TRACING=0",
            "SWIFT_RUNTIME_OS_VERSIONING", "SWIFT_SUPPORT_OLD_MANGLING", "SWIFT_INLINE_NAMESPACE=__runtime",
            "SWIFT_CONCURRENCY_ENABLE_DISPATCH=1", "SWIFT_CONCURRENCY_USES_DISPATCH=1", 'SWIFT_ARCH="arm64"', 'SWIFT_LIB_SUBDIR="iphoneos"',
-           "LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1", "__STDC_WANT_LIB_EXT1__=1", "NDEBUG"]
+           "LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1", "__STDC_WANT_LIB_EXT1__=1", "NDEBUG",
+           "SWIFT_HAVE_CRASHREPORTERCLIENT=1"]
 SWIFT_DEFINES = ["SWIFT_ENABLE_REFLECTION", "SWIFT_RUNTIME_OS_VERSIONING", "SWIFT_STDLIB_HAS_COMMANDLINE", "SWIFT_STDLIB_HAS_STDIN",
                  "SWIFT_STDLIB_HAS_ENVIRON", "SWIFT_STDLIB_ENABLE_VECTOR_TYPES", "SWIFT_STDLIB_ENABLE_UNICODE_DATA",
                  "SWIFT_STDLIB_OVERRIDABLE_RETAIN_RELEASE", "SWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY", "SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION",
@@ -275,7 +276,7 @@ class Build:
                                           self.public / "CommandLineSupport" / "CommandLine.cpp"]
         cpp += [stubs / n for n in dict.fromkeys(self.listed(stubs / "CMakeLists.txt", r"^\s+([\w/]+\.(?:cpp|mm|m))\)?\s*$"))]
         cpp += [self.gyb(stubs / "SwiftNativeNSXXXBase.mm.gyb")]
-        cpp += [lib / "Demangling" / n for n in self.listed(lib / "Demangling" / "CMakeLists.txt", r"^\s+(\w+\.cpp)\)?\s*$")]
+        cpp += [lib / "Demangling" / n for n in self.listed(lib / "Demangling" / "CMakeLists.txt", r"^\s+(\w+\.cpp)\)?\s*$") if n != "CrashReporter.cpp"]  # the runtime has it too
         cpp += [lib / "Threading" / n for n in ("Errors.cpp", "ThreadSanitizer.cpp")]
         cpp += [self.public / "LLVMSupport" / n for n in self.listed(self.public / "LLVMSupport" / "CMakeLists.txt", r"^\s+(\w+\.cpp)\s*$")]
         cpp += sorted((HERE / "support").glob("core*"))
