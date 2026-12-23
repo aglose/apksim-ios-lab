@@ -156,10 +156,17 @@ def main():
                 (t / f).write_bytes(z.read(f"Payload/{f}.app/{f}"))
                 fixtures.append(t / f)
         (t / "Fat").write_bytes(struct.pack(">7I", 0xcafebabe, 1, 0x0100000c, 0, 4096, len(thin), 12).ljust(4096, b"\0") + thin)
-        for q in sorted((ROOT / "build" / "apps").glob("*.ipa"))[:2]:  # linked with chained fixups, where the fixtures may not be
+        # Built here: two apps with chained fixups, and a library in the form older Xcodes linked, whichever the fixtures have.
+        alone = 0
+        for q in sorted((ROOT / "build" / "apps").glob("*.ipa")):
             with zipfile.ZipFile(q) as z:
-                (t / q.stem).write_bytes(z.read(f"Payload/{q.stem}.app/{q.stem}"))
-                fixtures.append(t / q.stem)
+                libs = [n for n in z.namelist() if ".app/Frameworks/" in n and n.endswith(".framework/Base")]
+                if not any(".app/Frameworks/" in n for n in z.namelist()) and alone < 2:
+                    libs = [f"Payload/{q.stem}.app/{q.stem}"]  # an app with frameworks does not load without its bundle
+                    alone += 1
+                for n in libs:
+                    (t / f"{q.stem}-binary").write_bytes(z.read(n))
+                    fixtures.append(t / f"{q.stem}-binary")
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             list(pool.map(mutated, [rng.randrange(1 << 40) for _ in range(count // 10)]))
             # In runs of 2000: a loaded image keeps its file mapped, and thousands of mappings make each new one slow.
