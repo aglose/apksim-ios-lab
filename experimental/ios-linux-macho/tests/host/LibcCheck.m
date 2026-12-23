@@ -356,6 +356,8 @@ __attribute__((noinline)) static void images(void) {
   free(names);
 }
 
+uintptr_t _objc_rootRetainCount(id);
+extern char _os_activity_none[64];
 static void logging(void) {
 #define LOG(...) do { char buf_[__builtin_os_log_format_buffer_size(__VA_ARGS__)]; __builtin_os_log_format(buf_, __VA_ARGS__); \
     _os_log_impl(&__dso_handle, os_log_create("dev.apksim", "check"), 0, FIRST(__VA_ARGS__, 0), (uint8_t *)buf_, sizeof buf_); } while (0)
@@ -365,6 +367,10 @@ static void logging(void) {
   LOG("log2 %d %m %d", 1, 3);
   LOG("log3 %{public}s %{private}d %llu %5.1f %%", "p", -4, 1ull << 40, 2.25);
   LOG("log4 %{public, mask.hash}s %d", "masked", 9);
+  os_log_t mine = os_log_create("dev.apksim", "check"), other = os_log_create("dev.apksim", "other");
+  CHECK(mine == os_log_create("dev.apksim", "check") && mine != other);
+  // Static objects have no count in front of them, where it would be another variable.
+  CHECK(_objc_rootRetainCount(OS_LOG_DEFAULT) == UINTPTR_MAX && _objc_rootRetainCount((__bridge id)(void *)_os_activity_none) == UINTPTR_MAX);
 }
 
 // ---- POSIX that the SDK declares ----

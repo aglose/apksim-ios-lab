@@ -351,14 +351,16 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
     }
     return YES;
   }
-  if (IS(NSURLContentModificationDateKey) || IS(NSURLCreationDateKey)) {
-    NSString *attr = IS(NSURLCreationDateKey) ? NSFileCreationDate : NSFileModificationDate;
-    return [NSFileManager.defaultManager setAttributes:@{attr : value} ofItemAtPath:self.path error:error];
-  }
-  if (IS(NSURLContentAccessDateKey)) {
+  if (IS(NSURLCreationDateKey))
+    return [NSFileManager.defaultManager setAttributes:@{NSFileCreationDate : value}
+                                          ofItemAtPath:self.path
+                                                 error:error];
+  if (IS(NSURLContentModificationDateKey) || IS(NSURLContentAccessDateKey)) {
     double t = [value timeIntervalSince1970];
-    struct timespec both[2] = {{(time_t)floor(t), (long)((t - floor(t)) * 1e9)}, st.st_mtimespec};
-    if (!utimensat(AT_FDCWD, self.fileSystemRepresentation, both, 0)) return YES;
+    struct timespec both[] = {{.tv_nsec = UTIME_OMIT}, {.tv_nsec = UTIME_OMIT}};  // access, modification
+    both[IS(NSURLContentModificationDateKey)] = (struct timespec){(time_t)floor(t), (long)((t - floor(t)) * 1e9)};
+    // Of a link, as they are read: not of what it leads to.
+    if (!utimensat(AT_FDCWD, self.fileSystemRepresentation, both, AT_SYMLINK_NOFOLLOW)) return YES;
     APXSetError(error, [self _apxNoSuchFile]);
     return NO;
   }

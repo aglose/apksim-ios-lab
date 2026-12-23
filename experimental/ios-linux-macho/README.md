@@ -57,7 +57,8 @@ still put it into an array or a set.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
 - `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
   smaller system frameworks. Apps bind to it as they would to Apple's. `UIKit/resources/` reads asset catalogs
-  (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards; `tests/resources.py` feeds the readers damaged files.
+  (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards, `ImageIO/` GIF and PNG files, whose frames are
+  decoded when they are asked for; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
 - `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
   `std::string` layout, 64-bit `long double`). `fetch.py` gets the sources from Ubuntu's package archive and checks them;
   they are not in this repository. The runner loads the library, from beside its executable, for the first image that links

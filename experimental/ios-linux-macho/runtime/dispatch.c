@@ -250,7 +250,7 @@ static Object *object(ObjcClass *cls, void *impl) {
 }
 static void object_dealloc(Object *o, SEL sel) { (void)sel; drop(o->impl); object_dispose(o); }
 #define IMPL(type, o) ((type *)((Object *)(o))->impl)
-ObjcClass *apx_os_object_class(void) { return cls_other; }
+ObjcClass *apx_os_object_class(void) { return cls_other; }  // of static objects and of such that stay, so nothing counts them
 
 // ---- Queues ----
 typedef struct Waiter { pthread_cond_t cond; bool go; } Waiter;
@@ -1446,6 +1446,7 @@ void apx_dispatch_init(void) {
   apx_class_set_immortal(empty);
   data_empty.isa = empty;
   apx_class_set_immortal(cls_static);
+  apx_class_set_immortal(cls_other);
   apx_main_queue.isa = cls_static;
   apx_main_queue.impl = queue_new("com.apple.main-thread", false);
   apx_main_queue.impl->main = true;

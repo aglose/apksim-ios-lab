@@ -10,21 +10,23 @@ NSArray<CALayer *> *(*ApxCARoots)(void);
 void (*ApxCAPrepareLayout)(CALayer *root);
 void (*ApxCADidCommit)(void);
 
+int ApxCAUnmet;
+
 static int gScheduled, gCommitting, gNeedsRender;
 static int gOnlyEndless;  // a spinner or a caret moved: worth a frame, but the screen counts as settled
 static ApxTimer *gTimer;
 static NSMutableArray<CADisplayLink *> *gLinks;
 
 static void runCommit(void *unused) {
-  gScheduled = 0;
+  __atomic_store_n(&gScheduled, 0, __ATOMIC_SEQ_CST);
   @autoreleasepool {
     ApxCACommit();
   }
 }
 void ApxCASetDirty(void) {
   gNeedsRender = 1;
-  if (gScheduled) return;
-  gScheduled = 1;
+  // Another thread that makes a tree of layers comes here as well.
+  if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
 }
 void ApxCANeedsRender(void) { gNeedsRender = 1; }
@@ -65,6 +67,13 @@ void ApxCAFrameNow(void) {
   updateTimer();
 }
 
+void ApxCACountUnmet(int by) { __atomic_add_fetch(&ApxCAUnmet, by, __ATOMIC_SEQ_CST); }
+static void meet(CALayer *l) {
+  [l _apxMet];
+  for (CALayer *s in l->_sublayers) meet(s);
+  if (l->_mask) meet(l->_mask);
+}
+
 void ApxCACommit(void) {
   if (gCommitting) return;
   gCommitting = 1;
@@ -83,6 +92,9 @@ void ApxCACommit(void) {
     if (!again) break;
   }
   ApxLayersCommitted();
+  if (__atomic_load_n(&ApxCAUnmet, __ATOMIC_SEQ_CST)) {
+    for (CALayer *r in roots) meet(r);
+  }
   ApxAnimationsCommit(apx_now());
   ApxTransactionFlushImplicit();
   updateTimer();

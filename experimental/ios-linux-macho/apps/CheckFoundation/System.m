@@ -73,6 +73,10 @@ void check_notifications(void) {
 }
 
 static NSString *path(NSString *name) { return [NSTemporaryDirectory() stringByAppendingPathComponent:name]; }
+static NSArray *dates(NSURL *u) {
+  NSArray *keys = @[ NSURLContentAccessDateKey, NSURLContentModificationDateKey ];
+  return [[u resourceValuesForKeys:keys error:NULL] objectsForKeys:keys notFoundMarker:NSNull.null];
+}
 void check_files(void) {
   NSFileManager *f = NSFileManager.defaultManager;
   NSError *e = nil;
@@ -146,6 +150,18 @@ void check_files(void) {
   CHECK([f createSymbolicLinkAtPath:path(@"link") withDestinationPath:path(@"a.txt") error:&e]);
   SAME([f destinationOfSymbolicLinkAtPath:path(@"link") error:&e], path(@"a.txt"));
   SAME([NSString stringWithContentsOfFile:path(@"link") encoding:NSUTF8StringEncoding error:&e], @"one");
+  // The dates of a link are its own, and each is set without the other.
+  for (NSString *name in @[ @"link", @"d/x" ]) {
+    NSURL *it = [NSURL fileURLWithPath:path(name)];
+    NSDate *read = [then dateByAddingTimeInterval:86400.5], *was = nil;
+    NSDate *target = [f attributesOfItemAtPath:path(@"a.txt") error:&e].fileModificationDate;
+    CHECK([it getResourceValue:&was forKey:NSURLContentModificationDateKey error:&e]);
+    CHECK([it setResourceValue:read forKey:NSURLContentAccessDateKey error:&e]);
+    SAME(dates(it), (@[ read, was ]));
+    CHECK([it setResourceValue:then forKey:NSURLContentModificationDateKey error:&e]);
+    SAME(dates(it), (@[ read, then ]));
+    SAME([f attributesOfItemAtPath:path(@"a.txt") error:&e].fileModificationDate, target);
+  }
   CHECK([f removeItemAtPath:path(@"d") error:&e] && ![f fileExistsAtPath:path(@"d/e")]);
   CHECK(![f removeItemAtPath:path(@"d") error:&e] && e.code == NSFileNoSuchFileError);
   SAME(e.localizedDescription, @"“d” couldn’t be removed.");

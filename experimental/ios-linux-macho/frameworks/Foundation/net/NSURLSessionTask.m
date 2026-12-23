@@ -1053,8 +1053,11 @@ static NSString *originOf(NSURL *u) {
     for (NSUInteger i = 0; i < lines.count; i++) list[i] = lines[i].UTF8String;
     list[lines.count] = NULL;
     q.headers = list;
-    s.connections = secure && [self _apxTrustDelegate] ? [_session _apxConnections] : 0;
-    if (s.connections) s.trust = on_trust;
+    id asked = secure ? [self _apxTrustDelegate] : nil;
+    if (asked && (s.connections = [_session _apxConnections])) {
+      s.trust = on_trust;
+      if (asked != _session.delegate) s.connections = [_session _apxConnectionsOf:asked];
+    }
     NSString *user = _digest.user, *password = _digest.password, *proxy = nil;
     s.user = user.UTF8String;
     s.password = password.UTF8String;
@@ -1081,6 +1084,7 @@ static NSString *originOf(NSURL *u) {
       // A certificate that the system does not trust. Nothing has been sent, and the delegate may accept it.
       _untrusted = code;
       s.unverified = 1;
+      s.connections = [_session _apxConnectionsOf:asked];
       code = apx_http_stream(&q, &s, &_cancelled, NULL, 0);
       if (_loadError == _untrusted) {
         code = (int)_loadError;

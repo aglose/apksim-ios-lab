@@ -130,16 +130,26 @@ int apx_fd_wait(int fd, int writing, int timeout_ms);  // poll: 1 when it can be
 
 // ---- Certificates (runtime/trust.c, libcrypto) ----
 enum { APX_TRUST_CHAIN = 16 };
+enum { APX_TRUST_ANY, APX_TRUST_CLIENT, APX_TRUST_SERVER };  // what the first certificate has to be for
 typedef struct {
   const uint8_t *certificates, *anchors;  // DER, one after the other, the server's own first
   const size_t *lengths, *anchor_lengths;
-  int count, anchor_count, system, tls;   // system: its CAs count too; tls: must be for a server
-  const char *host;                       // NULL: any
-  double when;                            // seconds since 1970
+  int count, anchor_count, system, purpose;  // system: its CAs count too
+  const char *host;                          // NULL: any
+  double when;                               // seconds since 1970
 } ApxTrust;
-// 0, or libcrypto's X509_V_ERR_*; -1: no libcrypto here. chain: the path that was built from the server's own certificate, as far as it got when
-// there is an error, at most APX_TRUST_CHAIN certificates; free() it.
-int apx_trust_check(const ApxTrust *trust, uint8_t **chain, size_t *lengths, int *count);
+// What can be wrong, as bits: libcrypto's X509_V_ERR_* and, from 120 on, what only Apple asks for. Those of the first
+// certificate and those of the ones above it. UNKNOWN: it could not be checked, so there may be anything.
+enum { APX_TRUST_NO_PURPOSE = 120, APX_TRUST_TOO_LONG = 121, APX_TRUST_UNKNOWN = 122 };
+typedef struct { uint64_t own[2], above[2]; } ApxTrustErrors;
+typedef struct {
+  ApxTrustErrors errors;
+  // The path that was built from the first certificate, as far as each was signed by the next; free(certificates).
+  uint8_t *certificates;
+  size_t lengths[APX_TRUST_CHAIN];
+  int count;
+} ApxTrustPath;
+int apx_trust_check(const ApxTrust *trust, ApxTrustPath *path);  // 0: no libcrypto here
 
 // ---- Regular expressions (runtime/regex.c, PCRE2) ----
 typedef struct ApxRegex ApxRegex;  // may be used by several threads at once

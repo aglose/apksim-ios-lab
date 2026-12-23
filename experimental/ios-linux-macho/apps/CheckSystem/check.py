@@ -91,6 +91,13 @@ def notifications(app):
     app.tap_text("Reply")
     app.wait_text("keyboard gone")
 
+
+def another_launch(app):
+    """What is kept, and "Allow Once", which is not: the app asks again, also when a command answered for the rest."""
+    app.cmd("permission deny all, allow notifications, reset location")
+    app.tap_text("Start")
+    app.tap_text("Allow Once")
+    app.wait_text("started")
     app.tap_text("Miss")
     app.wait_text("leave now")
     app.quit()
@@ -98,6 +105,9 @@ def notifications(app):
     after = len(app.log)
     app.launch()
     assertions(app, after)
+    app.tap_text("Start")
+    app.wait_text("Allow “System” to use your location?")
+    app.tap_text("Don’t Allow")
 
 
 def face(app):
@@ -303,5 +313,6 @@ def check(app):
     libraries(app)
     pages(app)
     notifications(app)
+    another_launch(app)
     atlas(app)
     failed(app)

@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
       {"cfnetwork", CheckCFNetwork}, {"http", CheckHTTP}, {"connected", CheckSocketStreams},
       {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS},
       {"trust", CheckTrust}, {"redirects", CheckRedirects}, {"cookies", CheckCookies}, {"refused", CheckRefused}, {"own", CheckOwnTrust},
-      {"connection", CheckConnection}, {"slots", CheckSlots}, {"offline", CheckOffline}, {"proxy", CheckProxy}};
+      {"old trust", CheckOldTrust}, {"connection", CheckConnection}, {"slots", CheckSlots}, {"offline", CheckOffline}, {"proxy", CheckProxy}};
   const char *only = getenv("CHECKNET_ONLY");
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
