@@ -1,6 +1,7 @@
 // Scrolling: contentOffset is the origin of the bounds. A finger moves it directly; what follows is computed from the
 // time since the finger went up (friction, then a critically damped spring at the edges) by a display link.
 #import "UIKitCore_Private.h"
+#import "ApxLoop.h"
 #include <math.h>
 
 const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNormal = 0.998, UIScrollViewDecelerationRateFast = 0.99;
@@ -121,7 +122,7 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
   CALayer *_bars[2];  // down, across
   unsigned _bounces : 1, _bounceX : 1, _bounceY : 1, _lockable : 1, _paging : 1, _off : 1, _hideV : 1, _hideH : 1,
       _noDelay : 1, _noCancel : 1, _trackingNow : 1, _draggingNow : 1, _deceleratingNow : 1, _animatingNow : 1,
-      _zoomingNow : 1, _noZoomBounce : 1, _insetting : 1, _noTop : 1, _zoomBounce : 1;
+      _zoomingNow : 1, _noZoomBounce : 1, _insetting : 1, _noTop : 1, _zoomBounce : 1, _holdsLoop : 1;
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
@@ -140,8 +141,23 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
   if ((self = [super initWithCoder:coder])) apx_nib_decode_scroll_view(self, coder);
   return self;
 }
+static void hold_loop(BOOL on);
 - (void)dealloc {
   [_link invalidate];
+  if (_holdsLoop) hold_loop(NO);
+}
+// While any scroll view follows a finger or slows down, the main loop is in the tracking mode: default timers wait.
+static void hold_loop(BOOL on) {
+  static int scrolling;
+  int was = scrolling;
+  scrolling += on ? 1 : -1;
+  if (!was != !scrolling) APXRunLoopTracking(on);
+}
+- (void)_apxHoldLoop {
+  BOOL on = (_draggingNow || _deceleratingNow) && _window;
+  if (on == _holdsLoop) return;
+  _holdsLoop = on;
+  hold_loop(on);
 }
 static void apxRound(UIScrollView *s, CGPoint *p) {
   double scale = s->_layer->_v.contentsScale;
@@ -517,6 +533,7 @@ static double unbanded(double x, double low, double high, double size) {
       [self _apxStop];
       _startTime = 1;
       _draggingNow = 1;
+      [self _apxHoldLoop];
       _lock = _lockable && across && down ? (fabs(moved.x) > fabs(moved.y) * 1.7   ? 1
                                              : fabs(moved.y) > fabs(moved.x) * 1.7 ? 2
                                                                                    : 0)
@@ -611,6 +628,7 @@ static double page(double from, double now, double v, double size, double low, d
   [_refresh _apxScrollViewDidEndDragging:self];
   if (!goes || _draggingNow || _animatingNow) {
     if (!goes) [self _apxFadeBars];
+    [self _apxHoldLoop];
     return;
   }
   _deceleratingNow = 1;
@@ -633,6 +651,7 @@ static double page(double from, double now, double v, double size, double low, d
   _link = nil;
   if (_animatingNow || _deceleratingNow) [self _apxFadeBars];
   _animatingNow = _deceleratingNow = 0;
+  [self _apxHoldLoop];
 }
 - (void)_apxFrame {
   id<UIScrollViewDelegate> d = _scrollDelegate;
@@ -690,6 +709,7 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
 - (void)didMoveToWindow {
   [super didMoveToWindow];
   if (!_window) [self _apxStop];
+  [self _apxHoldLoop];
 }
 - (void)scrollRectToVisible:(CGRect)rect animated:(BOOL)animated {
   CGRect b = UIEdgeInsetsInsetRect(self.bounds, _adjusted), r = [self _apxRange];

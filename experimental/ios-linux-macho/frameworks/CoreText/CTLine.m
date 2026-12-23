@@ -21,6 +21,7 @@
  @public
   ApxCTLine *line;
   NSRange range;  // in the layout's text
+  BOOL rtl;       // its glyphs are in the order of the line, from the last character to the first
   NSDictionary *attributes;
 }
 @end
@@ -75,6 +76,11 @@ static ApxCTLine *line_of(ApxTextLayout *layout, NSUInteger i, NSUInteger shift)
   l->line = layout.lines[i];
   l->shift = shift;
   return l;
+}
+// The line's left edge in the layout: a right-to-left line begins with its trailing white space.
+static CGFloat left_of(ApxCTLine *l) {
+  CGFloat x = l->line.usedRect.origin.x;
+  return l->line.rightToLeft ? x - CTLineGetTrailingWhitespaceWidth((__bridge CTLineRef)l) : x;
 }
 static ApxCTLine *whole_line(NSAttributedString *text, NSUInteger shift) {
   // One line whatever it holds: newlines are characters without width.
@@ -138,13 +144,13 @@ CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {  // the ink, taken fr
   CGRect all = CGRectNull;
   for (id each in (__bridge NSArray *)CTLineGetGlyphRuns(l)) {
     ApxCTRun *r = each;
-    NSString *s = ln(l)->layout.attributedString.string;
     CTFontRef f =
         (__bridge CTFontRef)(r->attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]);
     for (NSUInteger i = r->range.location; i < NSMaxRange(r->range); i++) {
-      CGGlyph g = [s characterAtIndex:i];
+      CGGlyph g;
+      [ln(l)->layout getCharacters:&g range:NSMakeRange(i, 1)];
       CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g, NULL, 1);
-      CGFloat x = [ln(l)->layout caretRectForIndex:i].origin.x - ln(l)->line.usedRect.origin.x;
+      CGFloat x = [[ln(l)->layout rectsForRange:NSMakeRange(i, 1)].firstObject CGRectValue].origin.x - left_of(ln(l));
       if (!CGRectIsEmpty(box)) all = CGRectUnion(all, CGRectOffset(box, x, 0));
     }
   }
@@ -158,7 +164,7 @@ double CTLineGetPenOffsetForFlush(CTLineRef l, CGFloat factor, double width) {
 CFIndex CTLineGetStringIndexForPosition(CTLineRef ref, CGPoint p) {
   if (!ref) return kCFNotFound;
   ApxCTLine *l = ln(ref);
-  return [l->layout closestIndexToPoint:CGPointMake(p.x + l->line.usedRect.origin.x, CGRectGetMidY(l->line.rect))] +
+  return [l->layout closestIndexToPoint:CGPointMake(p.x + left_of(l), CGRectGetMidY(l->line.rect))] +
          l->shift;
 }
 CGFloat CTLineGetOffsetForStringIndex(CTLineRef ref, CFIndex index, CGFloat *secondary) {
@@ -167,9 +173,12 @@ CGFloat CTLineGetOffsetForStringIndex(CTLineRef ref, CFIndex index, CGFloat *sec
     ApxCTLine *l = ln(ref);
     NSRange r = l->line.range;
     NSUInteger i = index < (CFIndex)l->shift ? 0 : index - l->shift;
-    x = i >= NSMaxRange(r) ? CTLineGetTypographicBounds(ref, NULL, NULL, NULL)
-        : i <= r.location  ? 0
-                           : [l->layout caretRectForIndex:i].origin.x - l->line.usedRect.origin.x;
+    bool first = i <= r.location, last = i >= NSMaxRange(r);
+    if (r.length && [l->layout rightToLeftAtIndex:first ? r.location : last ? NSMaxRange(r) - 1 : i]) first = last = false;
+    x = last && l->line.rightToLeft ? 0
+        : last                      ? CTLineGetTypographicBounds(ref, NULL, NULL, NULL)
+        : first                     ? 0
+                                    : [l->layout caretRectForIndex:i].origin.x - left_of(l);
   }
   if (secondary) *secondary = x;
   return x;
@@ -182,7 +191,7 @@ void CTLineDraw(CTLineRef ref, CGContextRef c) {
   CGContextSaveGState(c);
   CGContextTranslateCTM(c, p.x, p.y);
   CGContextConcatCTM(c, CGAffineTransformMake(m.a, m.b, m.c, m.d, 0, 0));
-  draw(c, l->layout, l->line.range, CGPointMake(-l->line.usedRect.origin.x, l->line.baseline));
+  draw(c, l->layout, l->line.range, CGPointMake(-left_of(l), l->line.baseline));
   CGContextRestoreGState(c);
   CGContextSetTextPosition(c, p.x + CTLineGetTypographicBounds(ref, NULL, NULL, NULL), p.y);
 }
@@ -190,6 +199,13 @@ void CTLineDraw(CTLineRef ref, CGContextRef c) {
 // ---- Runs ----
 
 CFTypeID CTRunGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCTRun class]; }
+static CGFloat x_of(ApxCTRun *r, NSUInteger i) {  // left edge of the character
+  ApxCTLine *l = r->line;
+  if (i >= NSMaxRange(l->line.range)) return CTLineGetTypographicBounds((__bridge CTLineRef)l, NULL, NULL, NULL);
+  if ([l->layout rightToLeftAtIndex:i])
+    return [l->layout rectsForRange:NSMakeRange(i, 1)].firstObject.CGRectValue.origin.x - left_of(l);
+  return [l->layout caretRectForIndex:i].origin.x - left_of(l);
+}
 CFArrayRef CTLineGetGlyphRuns(CTLineRef ref) {
   if (!ref) return NULL;
   ApxCTLine *l = ln(ref);
@@ -201,13 +217,21 @@ CFArrayRef CTLineGetGlyphRuns(CTLineRef ref) {
       ApxCTRun *r = [[ApxCTRun alloc] init];
       NSRange range;
       r->attributes = [l->layout.attributedString attributesAtIndex:i effectiveRange:&range];
-      r->range = NSIntersectionRange(range, whole);
+      r->range = NSMakeRange(i, MIN(NSMaxRange(range), NSMaxRange(whole)) - i);  // the attributes may begin earlier
+      r->rtl = [l->layout rightToLeftAtIndex:i];
+      for (NSUInteger k = i + 1; k < NSMaxRange(r->range); k++)
+        if ([l->layout rightToLeftAtIndex:k] != r->rtl) r->range.length = k - i;
       ApxCTLine *owner = [[ApxCTLine alloc] init];  // without the runs: no cycle
       owner->layout = l->layout, owner->line = l->line, owner->shift = l->shift;
       r->line = owner;
       [all addObject:r];
       i = NSMaxRange(r->range);
     }
+    // Runs are in order from left to right, whatever the text's.
+    [all sortWithOptions:NSSortStable usingComparator:^(ApxCTRun *a, ApxCTRun *b) {
+      CGFloat x = x_of(a, a->range.location), y = x_of(b, b->range.location);
+      return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
+    }];
     l->runs = all;
     return (__bridge CFArrayRef)all;
   }
@@ -217,35 +241,49 @@ CFIndex CTLineGetGlyphCount(CTLineRef l) {
 }
 CFIndex CTRunGetGlyphCount(CTRunRef r) { return r ? rn(r)->range.length : 0; }
 CFDictionaryRef CTRunGetAttributes(CTRunRef r) { return r ? (__bridge CFDictionaryRef)rn(r)->attributes : NULL; }
-CTRunStatus CTRunGetStatus(CTRunRef r) { return kCTRunStatusNoStatus; }
+CTRunStatus CTRunGetStatus(CTRunRef r) {
+  return r && rn(r)->rtl ? kCTRunStatusRightToLeft : kCTRunStatusNoStatus;
+}
 CFRange CTRunGetStringRange(CTRunRef r) {
   return r ? CFRangeMake(rn(r)->range.location + rn(r)->line->shift, rn(r)->range.length) : CFRangeMake(0, 0);
 }
-static NSRange part(CTRunRef r, CFRange range) {  // length 0 means to the end
+// The characters of a range of glyphs; length 0 means to the end.
+static NSRange part(CTRunRef r, CFRange range) {
   NSRange all = rn(r)->range;
-  return NSIntersectionRange(
+  NSRange p = NSIntersectionRange(
       all, NSMakeRange(all.location + range.location, range.length ? range.length : all.length - range.location));
+  if (rn(r)->rtl) p.location = all.location + NSMaxRange(all) - NSMaxRange(p);
+  return p;
 }
-static CGFloat x_of(ApxCTRun *r, NSUInteger i) {
-  ApxCTLine *l = r->line;
-  if (i >= NSMaxRange(l->line.range)) return CTLineGetTypographicBounds((__bridge CTLineRef)l, NULL, NULL, NULL);
-  return [l->layout caretRectForIndex:i].origin.x - l->line.usedRect.origin.x;
+static NSUInteger nth(CTRunRef r, NSRange p, NSUInteger i) {  // the character of a part's glyph
+  return rn(r)->rtl ? NSMaxRange(p) - 1 - i : p.location + i;
+}
+static CGFloat width_of(ApxCTRun *r, NSRange p) {
+  CGFloat w = 0;
+  for (NSValue *v in [r->line->layout rectsForRange:p]) w += v.CGRectValue.size.width;
+  return w;
 }
 void CTRunGetGlyphs(CTRunRef r, CFRange range, CGGlyph buffer[]) {
-  [rn(r)->line->layout.attributedString.string getCharacters:buffer range:part(r, range)];
+  NSRange p = part(r, range);
+  [rn(r)->line->layout getCharacters:buffer range:p];
+  for (NSUInteger i = 0; rn(r)->rtl && i < p.length / 2; i++) {
+    CGGlyph g = buffer[i];
+    buffer[i] = buffer[p.length - 1 - i];
+    buffer[p.length - 1 - i] = g;
+  }
 }
 void CTRunGetPositions(CTRunRef r, CFRange range, CGPoint buffer[]) {
   NSRange p = part(r, range);
-  for (NSUInteger i = 0; i < p.length; i++) buffer[i] = CGPointMake(x_of(rn(r), p.location + i), 0);
+  for (NSUInteger i = 0; i < p.length; i++) buffer[i] = CGPointMake(x_of(rn(r), nth(r, p, i)), 0);
 }
 void CTRunGetAdvances(CTRunRef r, CFRange range, CGSize buffer[]) {
   NSRange p = part(r, range);
   for (NSUInteger i = 0; i < p.length; i++)
-    buffer[i] = CGSizeMake(x_of(rn(r), p.location + i + 1) - x_of(rn(r), p.location + i), 0);
+    buffer[i] = CGSizeMake(width_of(rn(r), NSMakeRange(nth(r, p, i), 1)), 0);
 }
 void CTRunGetStringIndices(CTRunRef r, CFRange range, CFIndex buffer[]) {
   NSRange p = part(r, range);
-  for (NSUInteger i = 0; i < p.length; i++) buffer[i] = p.location + i + rn(r)->line->shift;
+  for (NSUInteger i = 0; i < p.length; i++) buffer[i] = nth(r, p, i) + rn(r)->line->shift;
 }
 double CTRunGetTypographicBounds(CTRunRef r, CFRange range, CGFloat *ascent, CGFloat *descent, CGFloat *leading) {
   if (!r) return 0;
@@ -254,13 +292,13 @@ double CTRunGetTypographicBounds(CTRunRef r, CFRange range, CGFloat *ascent, CGF
   if (descent) *descent = -f.descender;
   if (leading) *leading = f.leading;
   NSRange p = part(r, range);
-  return x_of(rn(r), NSMaxRange(p)) - x_of(rn(r), p.location);
+  return width_of(rn(r), p);
 }
 void CTRunDraw(CTRunRef ref, CGContextRef c, CFRange range) {
   if (!ref || !c) return;
   ApxCTLine *l = rn(ref)->line;
   CGPoint p = CGContextGetTextPosition(c);
-  draw(c, l->layout, part(ref, range), CGPointMake(p.x - l->line.usedRect.origin.x, p.y + l->line.baseline));
+  draw(c, l->layout, part(ref, range), CGPointMake(p.x - left_of(l), p.y + l->line.baseline));
 }
 
 // ---- Frames ----
@@ -332,7 +370,7 @@ void CTFrameGetLineOrigins(CTFrameRef f, CFRange range, CGPoint origins[]) {  //
   NSUInteger n = fr(f)->lines.count, end = range.length ? range.location + range.length : n;
   for (NSUInteger i = range.location; i < end && i < n; i++) {
     ApxTextLine *l = fr(f)->layout.lines[i];
-    origins[i - range.location] = CGPointMake(l.usedRect.origin.x, fr(f)->box.size.height - l.baseline);
+    origins[i - range.location] = CGPointMake(left_of(fr(f)->lines[i]), fr(f)->box.size.height - l.baseline);
   }
 }
 void CTFrameDraw(CTFrameRef f, CGContextRef c) {

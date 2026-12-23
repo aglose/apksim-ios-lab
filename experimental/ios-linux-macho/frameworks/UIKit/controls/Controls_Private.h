@@ -11,6 +11,8 @@ CGSize apx_ceil_size(CGSize size);
 CGRect apx_content_rect(CGSize content, CGRect bounds, UIViewContentMode mode);
 // NSTextAlignmentNatural and leading/trailing resolved for a view.
 BOOL apx_right_to_left(UIView *view);
+// The system's side margin for a width: what controllers' views, bars and tables have.
+static inline double apx_side_margin(double width) { return width >= 414 ? 20 : 16; }
 // An image of a symbol by name for the controls' own marks (checkmark, chevron...), drawn as strokes in a square of the
 // given size; a template image. Independent of what +[UIImage systemImageNamed:] knows.
 typedef NS_ENUM(NSInteger, ApxGlyph) {

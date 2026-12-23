@@ -164,7 +164,11 @@ static NSString *const kTextScaleKey = @"TextScale";
         attachment.image = self.heroImage;
         attachment.bounds = (CGRect){CGPointZero, self.heroImage.size};
         [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+        NSUInteger start = text.length;
         [text appendAttributedString:[NSAttributedString attributedStringWithAttachment:attachment]];
+        NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+        style.paragraphSpacing = 14;
+        [text addAttribute:NSParagraphStyleAttributeName value:style range:NSMakeRange(start, text.length - start)];
     }
     for (RDRBlock *block in article.body) {
         switch (block.kind) {

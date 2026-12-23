@@ -66,6 +66,8 @@ UIViewController *apx_vc_top(UIWindow *window);
 // After the first responder changed (either may be nil): shows or hides the keyboard, its notifications, the input
 // accessory view and inputView.
 void apx_first_responder_changed(UIResponder *before, UIResponder *now);
+// Whose inputAccessoryView a responder is in, or nil when it is not in the one that is shown.
+UIResponder *apx_accessory_owner(UIResponder *responder);
 // The `type` command: types into the first responder like the keyboard does, delegate callbacks included ("\n" =
 // return,
 // "\b" = delete). 0 when it takes no text.

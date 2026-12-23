@@ -272,11 +272,14 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
   _backdrop.backgroundColor = back;
   UIEdgeInsets safe = self.safeAreaInsets;
   double scope = _showsScopeBar && _scopes ? 44 : 0, top = _prompt.length ? 19 : 0, side = 8;
-  if ([self.superview isKindOfClass:[UINavigationBar class]]) side = 16;
+  // Below the title of a navigation bar it keeps to the top; as the title itself it is in the middle.
+  UINavigationBar *bar = [self.superview isKindOfClass:[UINavigationBar class]] ? (UINavigationBar *)self.superview : nil;
+  for (UINavigationItem *i in bar.items) if (i.titleView == self) bar = nil;
+  if (bar) side = apx_side_margin(b.size.width);
   _promptLabel.frame = CGRectMake(8, 4, b.size.width - 16, top ? 15 : 0);
   double row = b.size.height - scope - top, h = MIN(36, row), left = safe.left + side,
          right = b.size.width - safe.right - side;
-  if ([self.superview isKindOfClass:[UINavigationBar class]]) row = MIN(row, 38);
+  if (bar) row = MIN(row, 38);
   if (_showsCancelButton) {
     double w = _cancel.intrinsicContentSize.width;
     _cancel.frame = CGRectMake(right - w, top + (row - 36) / 2, w, 36);

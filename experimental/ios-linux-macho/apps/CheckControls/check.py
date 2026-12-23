@@ -13,10 +13,14 @@ def row(app, text):
     return (l + r) // 2, (t + b) // 2
 
 
-def check(app):
+def result(app, launch):
     app.tap_text("Check controllers")
-    last = app.wait_for("the result", lambda: next((s for s in app.log if s.endswith(" failed")), None), 60)
+    last = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:], 60)[0]
     app.expect(last.endswith(" 0 failed"), last)
+
+
+def check(app):
+    result(app, 0)
     width = app.pixels()[0]
 
     # Selection, by the text, by the empty part of a row, and not at the end of a scroll.
@@ -83,6 +87,33 @@ def check(app):
     app.wait_text("Edit")
 
     controls(app, width)
+
+    app.relaunch("--device", "iPad")
+    result(app, 1)
+    columns(app)
+
+
+def columns(app):
+    """On an iPad held upright the list is out of sight: a button shows it over the rest, a tap beside it hides it."""
+    app.wait_text("Nothing chosen")
+    app.settle()
+    app.no_text("Alpha")
+    app.tap_text("Show Sidebar")
+    app.wait_text("Alpha")
+    app.settle()
+    app.shot("overlay")
+    width, height = app.pixels()[:2]
+    app.tap(width - 40, height // 2)
+    app.no_text("Alpha")
+    app.settle()
+    app.cmd("rotate landscape")
+    app.wait_text("Alpha")
+    app.settle()
+    app.shot("columns")
+    text = node(app, "Nothing chosen").rect
+    app.expect(text[0] > app.pixels()[0] // 2, "the rest is beside the list")
+    app.tap_text("Show Sidebar")
+    app.no_text("Alpha")
 
 
 def controls(app, width):

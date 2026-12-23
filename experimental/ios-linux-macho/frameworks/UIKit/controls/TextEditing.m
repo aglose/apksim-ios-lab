@@ -153,6 +153,7 @@ static void place(UIView *view, CGRect frame, UIWindow *window) {
 static BOOL inside(UIResponder *responder, UIView *view) {
   return view && [responder isKindOfClass:[UIView class]] && [(UIView *)responder isDescendantOfView:view];
 }
+UIResponder *apx_accessory_owner(UIResponder *responder) { return inside(responder, shown_accessory) ? accessory_owner : nil; }
 // The responder's own, or the next one's up the chain, such as a view controller's for the text fields in it.
 static UIView *find_accessory(UIResponder *responder) {
   if (inside(responder, shown_accessory)) return shown_accessory;
@@ -280,7 +281,7 @@ void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
     // From one field straight to the next the keyboard stays: wait to see whether another one takes over.
     settling = YES;
     // The accessory stays when a view inside of it resigns: its owner takes over again.
-    UIResponder *owner = inside(before, shown_accessory) ? accessory_owner : nil;
+    UIResponder *owner = apx_accessory_owner(before);
     dispatch_async(dispatch_get_main_queue(), ^{
       settling = NO;
       if (!current && on_screen(owner)) [owner becomeFirstResponder];
