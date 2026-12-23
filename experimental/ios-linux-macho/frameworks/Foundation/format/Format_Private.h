@@ -64,8 +64,5 @@ FOUNDATION_EXPORT NSString *_Nullable APXSpell(int loc, const char *rules, NSNum
 @interface NSCalendar ()
 - (NSDate *)apx_adding:(long)n unit:(NSCalendarUnit)unit to:(NSDate *)date;
 @end
-@interface NSDateFormatter ()
-+ (NSString *)apx_patternForSkeleton:(NSString *)skeleton locale:(NSLocale *)locale;
-@end
 NS_ASSUME_NONNULL_END
 #endif

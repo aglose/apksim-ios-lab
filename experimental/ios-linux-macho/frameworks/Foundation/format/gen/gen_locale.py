@@ -58,7 +58,7 @@ volume-fluid-ounce-imperial volume-tablespoon volume-teaspoon volume-quart-imper
 DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 WIDTH = {"wide": "w", "abbreviated": "a", "short": "s", "narrow": "n"}
 STYLE = {"full": "F", "long": "L", "medium": "M", "short": "S"}
-# What iOS shows differently from CLDR 43: "at" joins a medium date and a time as well.
+# What iOS shows differently from CLDR 43: "at" joins a medium date and a time as well, and the halves of a template.
 MEDIUM_GLUE = {"en", "en-001", "en-GB", "en-AU", "en-CA", "en-IN", "en-IE", "en-NZ", "en-ZA"}
 
 
@@ -116,8 +116,9 @@ def collect(loc):
         out[f"d.{s}"] = pattern(g["dateFormats"][style])
         out[f"t.{s}"] = pattern(g["timeFormats"][style])
         out[f"g.{s}"] = pattern((at if style in ("full", "long") else dt)[style])
+        out[f"h.{s}"] = pattern(dt[style])
     if loc in MEDIUM_GLUE:
-        out["g.M"] = out["g.L"]
+        out["g.M"] = out["h.F"] = out["h.L"] = out["h.M"] = out["g.L"]
     for k, v in dt["availableFormats"].items():
         if "-count-" in k:
             k, count = k.split("-count-")
