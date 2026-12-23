@@ -635,6 +635,11 @@ static void releaseFirstResponder(UIView *v) {
   _marginsSet = _marginsAreDirectional = 1;
   [self _apxMarginsChanged];
 }
+- (void)_apxChangeMargins:(NSDirectionalEdgeInsets)old to:(NSDirectionalEdgeInsets)m {
+  UIEdgeInsets was = UIEdgeInsetsMake(old.top, old.leading, old.bottom, old.trailing);
+  if (_marginsSet && !(_marginsAreDirectional && UIEdgeInsetsEqualToEdgeInsets(_margins, was))) return;
+  if (!_marginsSet || !NSDirectionalEdgeInsetsEqualToDirectionalEdgeInsets(old, m)) self.directionalLayoutMargins = m;
+}
 - (BOOL)preservesSuperviewLayoutMargins {
   return _preservesMargins;
 }
