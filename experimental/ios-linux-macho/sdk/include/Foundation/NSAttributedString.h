@@ -38,6 +38,7 @@ typedef NS_OPTIONS(NSUInteger, NSAttributedStringEnumerationOptions) {
                    inRange:(NSRange)enumerationRange
                    options:(NSAttributedStringEnumerationOptions)opts
                 usingBlock:(void(NS_NOESCAPE ^)(id _Nullable value, NSRange range, BOOL *stop))block;
++ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format, ...;
 @end
 @interface NSMutableAttributedString : NSAttributedString
 - (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)str;
