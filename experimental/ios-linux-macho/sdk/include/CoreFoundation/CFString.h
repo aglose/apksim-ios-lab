@@ -40,6 +40,7 @@ typedef enum : CFIndex {
   kCFStringNormalizationFormKC
 } CFStringNormalizationForm;
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 #define CFSTR(cStr) ((CFStringRef)__builtin___CFStringMakeConstantString("" cStr ""))
 extern const CFStringRef kCFStringTransformToLatin, kCFStringTransformStripCombiningMarks,
     kCFStringTransformStripDiacritics, kCFStringTransformFullwidthHalfwidth, kCFStringTransformToXMLHex,
@@ -113,5 +114,6 @@ unsigned long CFStringConvertEncodingToNSStringEncoding(CFStringEncoding encodin
 CFStringEncoding CFStringConvertNSStringEncodingToEncoding(unsigned long encoding);
 CFStringEncoding CFStringConvertIANACharSetNameToEncoding(CFStringRef theString);
 CFStringRef CFStringConvertEncodingToIANACharSetName(CFStringEncoding encoding);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif
