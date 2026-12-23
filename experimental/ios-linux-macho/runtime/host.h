@@ -95,6 +95,7 @@ void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObjec
 // ---- Thunks (thunks.c): executable stubs that carry one pointer ----
 void *apx_thunk_block(void *block);        // an IMP that calls the block with (self, args...)
 void *apx_thunk_block_get(void *imp);      // the block of such an IMP, or NULL
+void *apx_thunk_block_take(void *imp);     // the same, and the IMP must not be called again
 void *apx_thunk_missing(const char *name);  // a function that logs name as a gap and returns 0
 
 // ---- Gaps, crashes (main.c) ----

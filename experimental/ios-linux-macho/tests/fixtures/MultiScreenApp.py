@@ -4,7 +4,7 @@
 def check(app):
     app.wait_text("Tasks: 2")
     app.wait_text("1. Load ARM64 Mach-O")
-    app.tap_text("New task title")
+    app.tap_text("New task title...")
     app.type("Ship Linux IPA")
     app.tap_text("Add")
     app.wait_text("Tasks: 3")

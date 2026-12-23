@@ -6,6 +6,7 @@
 typedef double CGFloat;
 #define CGFLOAT_TYPE double
 #define CGFLOAT_IS_DOUBLE 1
+#define CGFLOAT_DEFINED 1
 #define CGFLOAT_MIN 2.2250738585072014e-308
 #define CGFLOAT_MAX 1.7976931348623157e+308
 #define CGFLOAT_EPSILON 2.2204460492503131e-16
@@ -15,4 +16,23 @@ typedef double CGFloat;
 #define CG_EXTERN extern
 #endif
 #define CG_INLINE static inline
+#define CG_AVAILABLE_STARTING(...)
+// Functions declared between these two follow the Create/Copy/Get naming rule, so ARC lets their results be cast to
+// object types without __bridge, as with Apple's audited headers.
+#define CG_BEGIN_AUDITED _Pragma("clang arc_cf_code_audited begin")
+#define CG_END_AUDITED _Pragma("clang arc_cf_code_audited end")
+typedef struct CGColor *CGColorRef;
+typedef struct CGColorSpace *CGColorSpaceRef;
+typedef struct CGContext *CGContextRef;
+typedef struct CGDataConsumer *CGDataConsumerRef;
+typedef struct CGDataProvider *CGDataProviderRef;
+typedef struct CGFont *CGFontRef;
+typedef struct CGFunction *CGFunctionRef;
+typedef struct CGGradient *CGGradientRef;
+typedef struct CGImage *CGImageRef;
+typedef struct CGLayer *CGLayerRef;
+typedef struct CGPath *CGMutablePathRef;
+typedef const struct CGPath *CGPathRef;
+typedef struct CGPattern *CGPatternRef;
+typedef struct CGShading *CGShadingRef;
 #endif

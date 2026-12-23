@@ -1,0 +1,46 @@
+// What the other parts of the kit may use of CoreGraphics beyond Apple's API. CGContext draws with cairo; a CGContextRef is
+// an object (as every CG type here), so CFRetain, ARC bridging and NSArray work on all of them.
+#ifndef CGPRIVATE_H
+#define CGPRIVATE_H
+#include <CoreGraphics/CoreGraphics.h>
+#include "CGCairo.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+// A context over an existing cairo context, whose user space must have y down (a cairo surface's own space, scaled).
+// scale: device pixels per point, for hairlines and shadows. cr is referenced, its state is left as it was on release.
+CGContextRef ApxCGContextCreateWithCairo(cairo_t *cr, CGFloat scale);
+// Makes the current CTM the one shadows and patterns are relative to: UIKit's flipped, scaled coordinates.
+void ApxCGContextSetBase(CGContextRef c);
+// A colour that tiles an image at scale pixels per point.
+CGColorRef ApxCGColorCreateWithPatternImage(CGImageRef image, CGFloat scale);
+// The state's fill colour, borrowed.
+CGColorRef ApxCGContextGetFillColor(CGContextRef c);
+// The cairo context behind a CGContext, with the CTM and clip of the CGContext applied. Pair every call with a cairo_save/
+// cairo_restore around what you change.
+cairo_t *ApxCGContextGetCairo(CGContextRef c);
+// An image's pixels as a cairo surface (ARGB32, or A8 for a mask), decoded on first use and kept. Borrowed: do not destroy.
+cairo_surface_t *ApxCGImageGetSurface(CGImageRef image);
+// An image over a cairo ARGB32 surface, which it references: do not draw into the surface afterwards.
+CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface);
+// Colour as unpremultiplied sRGB. A pattern colour gives its average as an opaque grey and returns false.
+bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]);
+// Sets cr's source to the colour or pattern.
+void ApxCairoSetSource(cairo_t *cr, CGColorRef color);
+// Appends path to cr's current path.
+void ApxCairoAddPath(cairo_t *cr, CGPathRef path);
+// One run of text of one font with the state's fill (or stroke) colour, shadow, alpha and blend mode. For y-down contexts;
+// (x, baseline) in user space. spacing: added after every character.
+struct ApxFont;
+void ApxCGContextDrawText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
+                          CGFloat baseline, CGFloat spacing, bool stroke);
+// The same at the text matrix, y up, moving the text position: for Core Text.
+void ApxCGContextShowText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n);
+// Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
+void ApxBlurA8(cairo_surface_t *surface, double sigma);
+// CoreAnimation's and UIBezierPath's rounded rectangle, radii clamped to half the size.
+void ApxCairoAddRoundedRect(cairo_t *cr, CGRect rect, CGFloat radius);
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,0 +1,319 @@
+// Controllers whose whole work is done by others: table and collection controllers, and the system screens a runner
+// without a system cannot offer, as placeholders that can be dismissed.
+#import "VC_Private.h"
+
+@implementation UITableViewController {
+  UITableView *_table;
+  UIRefreshControl *_refresh;
+  UITableViewStyle _style;
+  BOOL _appearedOnce;
+}
+- (instancetype)initWithStyle:(UITableViewStyle)style {
+  if ((self = [super initWithNibName:nil bundle:nil])) _style = style, _clearsSelectionOnViewWillAppear = YES;
+  return self;
+}
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  if ((self = [super initWithNibName:nib bundle:bundle])) _clearsSelectionOnViewWillAppear = YES;
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super initWithCoder:c]))
+    _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
+                                       [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
+  return self;
+}
+- (void)loadView {
+  if (apx_load_controller_nib(self)) {
+    if (!_table && [_view isKindOfClass:[UITableView class]]) self.tableView = (UITableView *)_view;
+    return;
+  }
+  UITableView *t = [[UITableView alloc] initWithFrame:UIScreen.mainScreen.bounds style:_style];
+  t.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  self.tableView = t;
+  self.view = t;
+}
+- (UITableView *)tableView {
+  if (!_table && [self.view isKindOfClass:[UITableView class]]) self.tableView = (UITableView *)self.view;
+  return _table;
+}
+- (void)setTableView:(UITableView *)table {
+  if (table == _table) return;
+  _table = table;
+  if (!table.dataSource) table.dataSource = self;
+  if (!table.delegate) table.delegate = self;
+  if (_refresh) table.refreshControl = _refresh;
+  if (!_view || [_view isKindOfClass:[UITableView class]]) self.view = table;
+}
+- (UIRefreshControl *)refreshControl { return _refresh; }
+- (void)setRefreshControl:(UIRefreshControl *)control {
+  _refresh = control;
+  _table.refreshControl = control;
+}
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  UITableView *t = _table;
+  if (!_appearedOnce) {
+    _appearedOnce = YES;
+    [t reloadData];
+  }
+  if (_clearsSelectionOnViewWillAppear)
+    for (NSIndexPath *p in t.indexPathsForSelectedRows) [t deselectRowAtIndexPath:p animated:animated];
+}
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  [_table flashScrollIndicators];
+}
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+  [super setEditing:editing animated:animated];
+  [_table setEditing:editing animated:animated];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 1; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 0; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+  [NSException raise:NSInternalInconsistencyException
+              format:@"-[%@ tableView:cellForRowAtIndexPath:] is not implemented", [self class]];
+  return nil;
+}
+@end
+
+@implementation UICollectionViewController {
+  UICollectionViewLayout *_layout;
+  UICollectionView *_collection;
+}
+- (instancetype)initWithCollectionViewLayout:(UICollectionViewLayout *)layout {
+  if ((self = [super initWithNibName:nil bundle:nil])) _layout = layout, _clearsSelectionOnViewWillAppear = YES;
+  return self;
+}
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  if ((self = [super initWithNibName:nib bundle:bundle])) _clearsSelectionOnViewWillAppear = YES;
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super initWithCoder:c]))
+    _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
+                                       [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
+  return self;
+}
+- (void)loadView {
+  if (apx_load_controller_nib(self)) {
+    if (!_collection && [_view isKindOfClass:[UICollectionView class]]) self.collectionView = (UICollectionView *)_view;
+    return;
+  }
+  if (!_layout)
+    [NSException raise:NSInvalidArgumentException
+                format:@"UICollectionView must be initialized with a non-nil layout parameter"];
+  UICollectionView *c = [[UICollectionView alloc] initWithFrame:UIScreen.mainScreen.bounds
+                                           collectionViewLayout:_layout];
+  c.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  c.backgroundColor = UIColor.systemBackgroundColor;
+  UIView *v = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  v.autoresizingMask = c.autoresizingMask;
+  self.view = v;
+  self.collectionView = c;
+}
+- (UICollectionView *)collectionView {
+  [self loadViewIfNeeded];
+  return _collection;
+}
+- (void)setCollectionView:(UICollectionView *)collection {
+  if (collection == _collection) return;
+  if (_collection != _view) [_collection removeFromSuperview];
+  _collection = collection;
+  if (!collection.dataSource) collection.dataSource = self;
+  if (!collection.delegate) collection.delegate = self;
+  if (_view && collection != _view) {
+    collection.frame = _view.bounds;
+    [_view addSubview:collection];
+  }
+}
+- (UICollectionViewLayout *)collectionViewLayout { return _collection.collectionViewLayout ?: _layout; }
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  if (_clearsSelectionOnViewWillAppear)
+    for (NSIndexPath *p in _collection.indexPathsForSelectedItems)
+      [_collection deselectItemAtIndexPath:p animated:animated];
+}
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 1; }
+- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section { return 0; }
+- (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
+  [NSException raise:NSInternalInconsistencyException
+              format:@"-[%@ collectionView:cellForItemAtIndexPath:] is not implemented", [self class]];
+  return nil;
+}
+@end
+
+// ---- Sharing ----
+
+UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.PostToFacebook",
+                     UIActivityTypePostToTwitter = @"com.apple.UIKit.activity.PostToTwitter",
+                     UIActivityTypeMessage = @"com.apple.UIKit.activity.Message",
+                     UIActivityTypeMail = @"com.apple.UIKit.activity.Mail",
+                     UIActivityTypePrint = @"com.apple.UIKit.activity.Print",
+                     UIActivityTypeCopyToPasteboard = @"com.apple.UIKit.activity.CopyToPasteboard",
+                     UIActivityTypeAssignToContact = @"com.apple.UIKit.activity.AssignToContact",
+                     UIActivityTypeSaveToCameraRoll = @"com.apple.UIKit.activity.SaveToCameraRoll",
+                     UIActivityTypeAddToReadingList = @"com.apple.UIKit.activity.AddToReadingList",
+                     UIActivityTypeAirDrop = @"com.apple.UIKit.activity.AirDrop";
+
+@implementation UIActivity
++ (UIActivityCategory)activityCategory { return UIActivityCategoryAction; }
+- (UIActivityType)activityType { return nil; }
+- (NSString *)activityTitle { return nil; }
+- (UIImage *)activityImage { return nil; }
+- (BOOL)canPerformWithActivityItems:(NSArray *)items { return NO; }
+- (void)prepareWithActivityItems:(NSArray *)items {}
+- (void)performActivity {}
+- (void)activityDidFinish:(BOOL)completed {}
+@end
+
+// Items as text rows, "Copy", the app's own activities and a close button.
+@implementation UIActivityViewController {
+  NSArray *_items;
+  NSArray<UIActivity *> *_activities;
+  BOOL _said;
+}
+- (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {
+  if ((self = [super initWithNibName:nil bundle:nil])) {
+    _items = [items copy];
+    NSMutableArray *can = [NSMutableArray array];
+    for (UIActivity *a in activities)
+      if ([a canPerformWithActivityItems:items]) [can addObject:a];
+    _activities = can;
+  }
+  return self;
+}
+- (id)_apxValue:(id)item type:(UIActivityType)type {
+  return [item conformsToProtocol:@protocol(UIActivityItemSource)]
+             ? [item activityViewController:self itemForActivityType:type]
+             : item;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  apx_gap(
+      "UIActivityViewController: a sheet with the items, Copy and the app's own activities; nothing else to share to");
+  self.view.backgroundColor = UIColor.systemBackgroundColor;
+  UIStackView *stack = [[UIStackView alloc] init];
+  stack.axis = UILayoutConstraintAxisVertical;
+  stack.spacing = 12;
+  stack.translatesAutoresizingMaskIntoConstraints = NO;
+  for (id item in _items) {
+    id shown = [item conformsToProtocol:@protocol(UIActivityItemSource)]
+                   ? [item activityViewControllerPlaceholderItem:self]
+                   : item;
+    UILabel *l = [[UILabel alloc] init];
+    l.numberOfLines = 3;
+    l.text = [shown isKindOfClass:[NSURL class]] ? [shown absoluteString]
+             : [shown isKindOfClass:[UIImage class]] ? @"Image" : [shown description];
+    [stack addArrangedSubview:l];
+  }
+  void (^add)(NSString *, SEL, NSInteger) = ^(NSString *title, SEL action, NSInteger tag) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [b setTitle:title forState:UIControlStateNormal];
+    b.tag = tag;
+    [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:b];
+  };
+  if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard]) add(@"Copy", @selector(_apxCopy), 0);
+  for (NSUInteger i = 0; i < _activities.count; i++)
+    add(_activities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
+  add(@"Close", @selector(_apxClose), 0);
+  [self.view addSubview:stack];
+  UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+  [NSLayoutConstraint activateConstraints:@[
+    [stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:24],
+    [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+    [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+  ]];
+}
+- (void)_apxEnd:(UIActivityType)type completed:(BOOL)completed {
+  if (_said) return;
+  _said = YES;
+  UIActivityViewControllerCompletionWithItemsHandler handler = _completionWithItemsHandler;
+  [self dismissViewControllerAnimated:YES completion:^{ if (handler) handler(type, completed, nil, nil); }];
+}
+- (void)viewDidDisappear:(BOOL)animated {
+  [super viewDidDisappear:animated];
+  if (_said) return;
+  _said = YES;
+  if (_completionWithItemsHandler) _completionWithItemsHandler(nil, NO, nil, nil);
+}
+- (void)_apxClose { [self _apxEnd:nil completed:NO]; }
+- (void)_apxCopy {
+  for (id item in _items) {
+    id value = [self _apxValue:item type:UIActivityTypeCopyToPasteboard];
+    if ([value isKindOfClass:[NSString class]]) UIPasteboard.generalPasteboard.string = value;
+    else if ([value isKindOfClass:[NSURL class]]) UIPasteboard.generalPasteboard.URL = value;
+    else if ([value isKindOfClass:[UIImage class]]) UIPasteboard.generalPasteboard.image = value;
+  }
+  [self _apxEnd:UIActivityTypeCopyToPasteboard completed:YES];
+}
+- (void)_apxOwn:(UIButton *)button {
+  UIActivity *a = _activities[(NSUInteger)button.tag];
+  NSMutableArray *values = [NSMutableArray array];
+  for (id item in _items) {
+    id value = [self _apxValue:item type:a.activityType];
+    if (value) [values addObject:value];
+  }
+  [a prepareWithActivityItems:values];
+  [a performActivity];
+  [self _apxEnd:a.activityType completed:YES];
+}
+@end
+
+// ---- Photos ----
+
+UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType = @"UIImagePickerControllerMediaType",
+    UIImagePickerControllerOriginalImage = @"UIImagePickerControllerOriginalImage",
+    UIImagePickerControllerEditedImage = @"UIImagePickerControllerEditedImage",
+    UIImagePickerControllerCropRect = @"UIImagePickerControllerCropRect",
+    UIImagePickerControllerMediaURL = @"UIImagePickerControllerMediaURL",
+    UIImagePickerControllerReferenceURL = @"UIImagePickerControllerReferenceURL",
+    UIImagePickerControllerMediaMetadata = @"UIImagePickerControllerMediaMetadata",
+    UIImagePickerControllerImageURL = @"UIImagePickerControllerImageURL";
+
+@implementation UIImagePickerController
+@dynamic delegate;
++ (BOOL)isSourceTypeAvailable:(UIImagePickerControllerSourceType)type {
+  return type != UIImagePickerControllerSourceTypeCamera;
+}
++ (NSArray<NSString *> *)availableMediaTypesForSourceType:(UIImagePickerControllerSourceType)type {
+  return [self isSourceTypeAvailable:type] ? @[ @"public.image" ] : nil;
+}
++ (BOOL)isCameraDeviceAvailable:(UIImagePickerControllerCameraDevice)device { return NO; }
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  if ((self = [super initWithNibName:nib bundle:bundle])) {
+    _mediaTypes = @[ @"public.image" ];
+    UIViewController *empty = [[UIViewController alloc] init];
+    empty.title = @"Photos";
+    empty.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
+                                                      target:self
+                                                      action:@selector(_apxCancel)];
+    [self pushViewController:empty animated:NO];
+  }
+  return self;
+}
+- (void)setSourceType:(UIImagePickerControllerSourceType)type {
+  if (type == UIImagePickerControllerSourceTypeCamera)
+    [NSException raise:NSInvalidArgumentException format:@"Source type 1 not available"];
+  _sourceType = type;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  apx_gap("UIImagePickerController: there is no photo library, only Cancel");
+  self.topViewController.view.backgroundColor = UIColor.systemBackgroundColor;
+  UILabel *l = [[UILabel alloc] init];
+  l.text = @"No Photos";
+  l.textColor = UIColor.secondaryLabelColor;
+  l.translatesAutoresizingMaskIntoConstraints = NO;
+  UIView *v = self.topViewController.view;
+  [v addSubview:l];
+  [l.centerXAnchor constraintEqualToAnchor:v.centerXAnchor].active = YES;
+  [l.centerYAnchor constraintEqualToAnchor:v.centerYAnchor].active = YES;
+}
+- (void)_apxCancel {
+  id<UIImagePickerControllerDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(imagePickerControllerDidCancel:)]) [d imagePickerControllerDidCancel:self];
+  else [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end

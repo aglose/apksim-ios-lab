@@ -1,0 +1,705 @@
+#import "VC_Private.h"
+
+NSNotificationName const UIViewControllerShowDetailTargetDidChangeNotification =
+    @"UIViewControllerShowDetailTargetDidChangeNotification";
+NSExceptionName const UIViewControllerHierarchyInconsistencyException =
+    @"UIViewControllerHierarchyInconsistencyException";
+
+// ---- Appearance ----
+
+void apx_vc_begin(UIViewController *vc, BOOL appearing, BOOL animated) {
+  ApxAppearance s = vc->_appearance;
+  if (appearing ? s == ApxAppearing || s == ApxAppeared : s == ApxDisappearing || s == ApxDisappeared) return;
+  vc->_appearance = appearing ? ApxAppearing : ApxDisappearing;
+  vc->_appearAnimated = animated;
+  vc->_saidAppearing = NO;
+  if (appearing) {
+    [vc loadViewIfNeeded];
+    [vc viewWillAppear:animated];
+    [vc _apxPrepareToAppear];
+  } else {
+    [vc viewWillDisappear:animated];
+  }
+  if (!vc.shouldAutomaticallyForwardAppearanceMethods) return;
+  for (UIViewController *child in [vc _apxVisibleChildren])
+    if (!child->_managed) apx_vc_begin(child, appearing, animated);
+}
+
+static void say_appearing(UIViewController *vc) {
+  if (vc->_saidAppearing || vc->_appearance != ApxAppearing) return;
+  vc->_saidAppearing = YES;
+  [vc viewIsAppearing:vc->_appearAnimated];
+}
+
+void apx_vc_end(UIViewController *vc) {
+  ApxAppearance s = vc->_appearance;
+  if (s != ApxAppearing && s != ApxDisappearing) return;
+  say_appearing(vc);
+  if (vc.shouldAutomaticallyForwardAppearanceMethods)
+    for (UIViewController *child in [vc->_children copy])
+      if (!child->_managed && child->_appearance == s) apx_vc_end(child);
+  if (vc->_appearance != s) return;
+  if (s == ApxAppearing) {
+    vc->_appearance = ApxAppeared;
+    [vc viewDidAppear:vc->_appearAnimated];
+    [vc _apxDidAppear];
+  } else {
+    vc->_appearance = ApxDisappeared;
+    [vc viewDidDisappear:vc->_appearAnimated];
+  }
+}
+
+UIViewController *apx_vc_root(UIViewController *vc) {
+  while (vc->_parent) vc = vc->_parent;
+  return vc;
+}
+
+static BOOL left_to_app(UIViewController *vc) {
+  return vc->_parent && !vc->_parent.shouldAutomaticallyForwardAppearanceMethods;
+}
+
+void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
+  if (window) apx_apply_appearance(view);
+  UIViewController *vc = view._apxViewController;
+  if (!vc || vc->_managed || left_to_app(vc) || (window != nil) == (view.window != nil)) return;
+  UIViewController *parent = vc->_parent;
+  apx_vc_begin(vc, window != nil, parent && parent->_appearance == ApxAppearing && parent->_appearAnimated);
+}
+
+void apx_view_did_move_to_window(UIView *view) {
+  UIViewController *vc = view._apxViewController;
+  if (!vc) return;
+  if (view.window) say_appearing(vc);
+  if (vc->_managed || left_to_app(vc)) return;
+  ApxAppearance want = view.window ? ApxAppearing : ApxDisappearing;
+  if (vc->_appearance != want) return;
+  if (vc->_parent && vc->_parent->_appearance == want) return;  // ends with its parent
+  if (want == ApxDisappearing || view.superview != view.window) return apx_vc_end(vc);
+  // A window's root controller has appeared once the window was laid out.
+  [vc.view.window setNeedsLayout];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (vc->_appearance != ApxAppearing || vc->_managed || !vc->_view.window) return;
+    [vc->_view.window layoutIfNeeded];
+    apx_vc_end(vc);
+  });
+}
+
+UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited) {
+  UIEdgeInsets i = vc->_parent ? [vc->_parent _apxInsetsForChild:vc inherited:inherited] : inherited;
+  UIEdgeInsets more = vc.additionalSafeAreaInsets;
+  return UIEdgeInsetsMake(i.top + more.top, i.left + more.left, i.bottom + more.bottom, i.right + more.right);
+}
+
+UIViewController *apx_vc_top(UIWindow *window) {
+  UIViewController *vc = window.rootViewController;
+  while (vc) {
+    UIViewController *next = vc->_presented && !vc->_presented->_beingDismissed ? vc->_presented : [vc _apxTopChild];
+    if (!next) break;
+    vc = next;
+  }
+  return vc;
+}
+
+int apx_vc_back(UIWindow *window) {
+  for (UIViewController *vc = apx_vc_top(window); vc; vc = vc->_parent ?: vc->_presenting)
+    if ([vc _apxBack]) return 1;
+  return 0;
+}
+
+// ---- Scroll views that bars follow ----
+
+static char kWatcher;
+static BOOL watching;
+@interface ApxWeakVC : NSObject {
+ @public
+  __weak UIViewController *vc;
+}
+@end
+@implementation ApxWeakVC
+@end
+void apx_vc_watch_scroll(UIScrollView *scroll, UIViewController *watcher) {
+  if (!scroll) return;
+  ApxWeakVC *box = nil;
+  if (watcher) {
+    watching = YES;
+    box = [[ApxWeakVC alloc] init];
+    box->vc = watcher;
+  }
+  objc_setAssociatedObject(scroll, &kWatcher, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+void apx_vc_scrolled(UIView *view) {
+  if (!watching) return;
+  ApxWeakVC *box = objc_getAssociatedObject(view, &kWatcher);
+  if (box) [box->vc _apxScrolled:(UIScrollView *)view];
+}
+
+double apx_vc_visible_top(UIScrollView *scroll) {
+  double top = scroll.adjustedContentInset.top;
+  ApxWeakVC *box = watching ? objc_getAssociatedObject(scroll, &kWatcher) : nil;
+  UIViewController *vc = box ? box->vc : nil;
+  return top - vc._apxCollapsed;
+}
+static UIScrollView *first_scroll(UIView *view, int depth) {
+  if ([view isKindOfClass:[UIScrollView class]]) return (UIScrollView *)view;
+  if (depth <= 0) return nil;
+  for (UIView *sub in view.subviews) {
+    if (sub.hidden) continue;
+    UIScrollView *found = first_scroll(sub, depth - 1);
+    if (found && [found convertRect:found.bounds toView:view].origin.y <= view.safeAreaInsets.top + 1) return found;
+  }
+  return nil;
+}
+UIScrollView *apx_vc_content_scroll(UIViewController *vc) {
+  UIScrollView *own = [vc contentScrollViewForEdge:NSDirectionalRectEdgeTop];
+  return own ?: vc->_view ? first_scroll(vc->_view, 2) : nil;
+}
+BOOL apx_vc_in_sheet(UIViewController *vc) {
+  vc = apx_vc_root(vc);
+  return vc->_presenting && [vc->_presentationController isKindOfClass:[UISheetPresentationController class]] &&
+         vc->_view.window && vc->_view.safeAreaInsets.top == 0;
+}
+
+// ---- UIViewController ----
+
+@implementation UIViewController {
+  NSString *_title;
+  UIBarButtonItem *_editButton;
+  BOOL _editing;
+  UIEdgeInsets _extraInsets;
+  __weak UIScrollView *_contentScroll;
+  NSMutableDictionary *_childTraits;
+  BOOL _viewRespectsSystemMinimumLayoutMargins, _hidesBottomBarWhenPushed;
+  NSArray<UIBarButtonItem *> *_toolbarItems;
+  __weak id<UIViewControllerTransitioningDelegate> _transitioningDelegate;
+}
+@synthesize preferredContentSize = _preferredContentSize;
+
+- (void)_apxSetUp {
+  _modalPresentationStyle = UIModalPresentationAutomatic;
+  _edgesForExtendedLayout = UIRectEdgeAll;
+  _automaticallyAdjustsScrollViewInsets = YES;
+  _viewRespectsSystemMinimumLayoutMargins = YES;
+  _restoresFocusAfterTransition = YES;
+  _children = [NSMutableArray array];
+}
+- (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
+  if ((self = [super init])) {
+    [self _apxSetUp];
+    _nib = [nib copy];
+    _bundle = bundle;
+  }
+  return self;
+}
+- (instancetype)init { return [self initWithNibName:nil bundle:nil]; }
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super init])) {
+    [self _apxSetUp];
+    _nib = [[c decodeObjectForKey:@"UINibName"] copy];
+    _title = [[c decodeObjectForKey:@"UITitle"] copy];
+    _navigationItem = [c decodeObjectForKey:@"UINavigationItem"];
+    _tabBarItem = [c decodeObjectForKey:@"UITabBarItem"];
+    if ([c containsValueForKey:@"UIModalPresentationStyle"])
+      _modalPresentationStyle = [c decodeIntegerForKey:@"UIModalPresentationStyle"];
+    _modalTransitionStyle = [c decodeIntegerForKey:@"UIModalTransitionStyle"];
+    _hidesBottomBarWhenPushed = [c decodeBoolForKey:@"UIHidesBottomBarWhenPushed"];
+    UIView *view = [c decodeObjectForKey:@"UIView"];
+    if (view) self.view = view;
+  }
+  return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UIViewController encodeWithCoder:]"); }
+- (void)dealloc {
+  for (UIViewController *child in _children) child->_parent = nil;
+  if (_presented) _presented->_presenting = nil;
+  // Not asked of the view: its getter would retain and autorelease self, which is going away.
+  if (_ownsView) _view._apxViewController = nil;
+}
+
+// ---- The view ----
+
+- (UIView *)view {
+  [self loadViewIfNeeded];
+  return _view;
+}
+- (UIView *)viewIfLoaded { return _view; }
+- (BOOL)isViewLoaded { return _view != nil; }
+- (void)setView:(UIView *)view {
+  if (view == _view) return;
+  if (_ownsView) _view._apxViewController = nil;
+  UIViewController *other = view._apxViewController;
+  if (other) other->_ownsView = NO;
+  _view = view;
+  _ownsView = view != nil;
+  view._apxViewController = self;
+  if (view) [view setNeedsLayout];
+}
+- (void)loadViewIfNeeded {
+  if (_view) return;
+  [self loadView];
+  if (!_view) {
+    if (_nib || _storyboardSource)
+      [NSException raise:NSInternalInconsistencyException
+                  format:@"-[UIViewController _loadViewFromNibNamed:bundle:] loaded the \"%@\" nib but the view outlet "
+                         @"was not set.",
+                         _nib];
+    return;
+  }
+  [self viewDidLoad];
+}
+- (void)loadView {
+  if (apx_load_controller_nib(self)) return;
+  UIView *v = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  self.view = v;
+}
+- (NSString *)nibName { return _nib; }
+- (NSBundle *)nibBundle { return _bundle; }
+- (UIStoryboard *)storyboard { return _storyboard; }
+- (void)viewDidLoad {}
+- (void)viewWillAppear:(BOOL)animated {}
+- (void)viewIsAppearing:(BOOL)animated {}
+- (void)viewDidAppear:(BOOL)animated {}
+- (void)viewWillDisappear:(BOOL)animated {}
+- (void)viewDidDisappear:(BOOL)animated {}
+- (void)viewWillLayoutSubviews {}
+- (void)viewDidLayoutSubviews {}
+- (void)updateViewConstraints { [self.view updateConstraints]; }
+- (void)didReceiveMemoryWarning {}
+
+// ---- Responder chain and traits ----
+
+- (UIResponder *)nextResponder { return _view.superview; }
+- (UITraitCollection *)traitCollection {
+  UITraitCollection *t = _view.window ? _view.traitCollection
+                         : _parent    ? _parent.traitCollection
+                                      : UIScreen.mainScreen.traitCollection;
+  if (_overrideUserInterfaceStyle && t.userInterfaceStyle != _overrideUserInterfaceStyle)
+    t = [UITraitCollection traitCollectionWithTraitsFromCollections:@[
+      t, [UITraitCollection traitCollectionWithUserInterfaceStyle:_overrideUserInterfaceStyle]
+    ]];
+  return t;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {}
+- (void)setOverrideUserInterfaceStyle:(UIUserInterfaceStyle)style {
+  _overrideUserInterfaceStyle = style;
+  self.view.overrideUserInterfaceStyle = style;
+}
+- (UIUserInterfaceStyle)preferredUserInterfaceStyle { return UIUserInterfaceStyleUnspecified; }
+- (void)setOverrideTraitCollection:(UITraitCollection *)traits forChildViewController:(UIViewController *)child {
+  apx_gap("-[UIViewController setOverrideTraitCollection:forChildViewController:]: kept, only the style is applied");
+  if (!_childTraits) _childTraits = [NSMutableDictionary dictionary];
+  NSValue *key = [NSValue valueWithNonretainedObject:child];
+  if (traits) _childTraits[key] = traits;
+  else [_childTraits removeObjectForKey:key];
+  if (traits.userInterfaceStyle) child.overrideUserInterfaceStyle = traits.userInterfaceStyle;
+}
+- (UITraitCollection *)overrideTraitCollectionForChildViewController:(UIViewController *)child {
+  return _childTraits[[NSValue valueWithNonretainedObject:child]];
+}
+
+// ---- Layout ----
+
+- (void)setPreferredContentSize:(CGSize)size {
+  if (CGSizeEqualToSize(size, _preferredContentSize)) return;
+  _preferredContentSize = size;
+  if (_parent) [_parent preferredContentSizeDidChangeForChildContentContainer:self];
+  if (_presentationController && _presenting)
+    [_presentationController preferredContentSizeDidChangeForChildContentContainer:self];
+}
+- (void)preferredContentSizeDidChangeForChildContentContainer:(id<UIContentContainer>)container {}
+- (CGSize)sizeForChildContentContainer:(id<UIContentContainer>)container withParentContainerSize:(CGSize)size {
+  return size;
+}
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  for (UIViewController *child in _children) {
+    CGSize old = child->_view ? child->_view.bounds.size : CGSizeZero, now = [self sizeForChildContentContainer:child
+                                                                                        withParentContainerSize:size];
+    if (!CGSizeEqualToSize(old, now)) [child viewWillTransitionToSize:now withTransitionCoordinator:coordinator];
+  }
+}
+- (void)willTransitionToTraitCollection:(UITraitCollection *)traits
+              withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  for (UIViewController *child in _children)
+    [child willTransitionToTraitCollection:traits withTransitionCoordinator:coordinator];
+}
+- (UIEdgeInsets)additionalSafeAreaInsets { return _extraInsets; }
+- (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets {
+  if (UIEdgeInsetsEqualToEdgeInsets(insets, _extraInsets)) return;
+  _extraInsets = insets;
+  [_view _apxInvalidateSafeArea];
+}
+- (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)inherited { return inherited; }
+- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins {
+  double side = _view.bounds.size.width >= 414 ? 20 : 16;
+  return NSDirectionalEdgeInsetsMake(0, side, 0, side);
+}
+- (void)viewLayoutMarginsDidChange {}
+- (void)viewSafeAreaInsetsDidChange {}
+- (id<UILayoutSupport>)topLayoutGuide { return apx_layout_support(self, NO); }
+- (id<UILayoutSupport>)bottomLayoutGuide { return apx_layout_support(self, YES); }
+- (void)setContentScrollView:(UIScrollView *)scroll forEdge:(NSDirectionalRectEdge)edge {
+  if (edge & NSDirectionalRectEdgeTop) _contentScroll = scroll;
+  [_parent _apxItemChanged];
+}
+- (UIScrollView *)contentScrollViewForEdge:(NSDirectionalRectEdge)edge { return _contentScroll; }
+- (void)_apxLayoutContainer {}
+- (void)_apxScrolled:(UIScrollView *)scroll {}
+
+- (BOOL)viewRespectsSystemMinimumLayoutMargins { return _viewRespectsSystemMinimumLayoutMargins; }
+- (void)setViewRespectsSystemMinimumLayoutMargins:(BOOL)value { _viewRespectsSystemMinimumLayoutMargins = value; }
+
+// ---- Items, title, editing ----
+
+- (BOOL)hidesBottomBarWhenPushed { return _hidesBottomBarWhenPushed; }
+- (void)setHidesBottomBarWhenPushed:(BOOL)hides { _hidesBottomBarWhenPushed = hides; }
+- (NSArray<UIBarButtonItem *> *)toolbarItems { return _toolbarItems; }
+
+- (NSString *)title { return _title; }
+- (void)setTitle:(NSString *)title {
+  _title = [title copy];
+  self.navigationItem.title = _title;
+  if (_tabBarItem || [_parent isKindOfClass:[UITabBarController class]]) self.tabBarItem.title = _title;
+}
+- (UINavigationItem *)navigationItem {
+  if (!_navigationItem) _navigationItem = [[UINavigationItem alloc] initWithTitle:_title];
+  return _navigationItem;
+}
+- (UITabBarItem *)tabBarItem {
+  if (!_tabBarItem) {
+    // A navigation controller without an item of its own shows its first controller's.
+    if ([self isKindOfClass:[UINavigationController class]] && _children.count) {
+      UIViewController *first = _children[0];
+      if (first->_tabBarItem) return first->_tabBarItem;
+    }
+    NSString *title = _title;
+    if (!title && [self isKindOfClass:[UINavigationController class]] && _children.count) title = _children[0].title;
+    _tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:nil tag:0];
+  }
+  return _tabBarItem;
+}
+- (void)setTabBarItem:(UITabBarItem *)item {
+  _tabBarItem = item;
+  [self.tabBarController _apxItemChanged];
+}
+- (void)_apxItemChanged {}
+- (void)_apxDidAppear {}
+- (double)_apxCollapsed { return 0; }
+- (void)_apxAnimateIn:(ApxTransition *)transition {}
+- (void)_apxAnimateOut:(ApxTransition *)transition {}
+- (BOOL)_apxHasOwnAnimation { return NO; }
+- (BOOL)_apxHidesBottomBar { return self.hidesBottomBarWhenPushed; }
+- (void)setToolbarItems:(NSArray<UIBarButtonItem *> *)items { [self setToolbarItems:items animated:NO]; }
+- (void)setToolbarItems:(NSArray<UIBarButtonItem *> *)items animated:(BOOL)animated {
+  _toolbarItems = [items copy];
+  [_parent _apxItemChanged];
+}
+- (BOOL)isEditing { return _editing; }
+- (void)setEditing:(BOOL)editing { [self setEditing:editing animated:NO]; }
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+  _editing = editing;
+  [self _apxUpdateEditButton];
+}
+- (void)_apxUpdateEditButton {
+  _editButton.title = _editing ? @"Done" : @"Edit";
+  _editButton.style = _editing ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
+}
+- (UIBarButtonItem *)editButtonItem {
+  if (!_editButton) {
+    _editButton = [[UIBarButtonItem alloc] initWithTitle:@"Edit"
+                                                   style:UIBarButtonItemStylePlain
+                                                  target:self
+                                                  action:@selector(_apxToggleEditing)];
+    [self _apxUpdateEditButton];
+  }
+  return _editButton;
+}
+- (void)_apxToggleEditing { [self setEditing:!self.editing animated:YES]; }
+
+// ---- Containment ----
+
+- (UIViewController *)parentViewController { return _parent; }
+- (NSArray<UIViewController *> *)childViewControllers { return [_children copy]; }
+- (BOOL)shouldAutomaticallyForwardAppearanceMethods { return YES; }
+- (void)willMoveToParentViewController:(UIViewController *)parent {}
+- (void)didMoveToParentViewController:(UIViewController *)parent {}
+- (void)addChildViewController:(UIViewController *)child {
+  if (!child) return;
+  if (child == self || [self _apxHasAncestor:child])
+    [NSException raise:NSInvalidArgumentException
+                format:@"A view controller cannot be added as a child of itself or its descendant: %@", child];
+  if (child->_parent == self) {
+    [_children removeObjectIdenticalTo:child];
+    [_children addObject:child];
+    return;
+  }
+  [child willMoveToParentViewController:self];
+  if (child->_parent) {
+    UIViewController *old = child->_parent;
+    child->_parent = nil;
+    [old->_children removeObjectIdenticalTo:child];
+  }
+  [_children addObject:child];
+  child->_parent = self;
+}
+- (BOOL)_apxHasAncestor:(UIViewController *)vc {
+  for (UIViewController *p = _parent; p; p = p->_parent)
+    if (p == vc) return YES;
+  return NO;
+}
+- (void)removeFromParentViewController {
+  UIViewController *old = _parent;
+  if (!old) return;
+  UIViewController *keep = self;
+  _parent = nil;
+  [old->_children removeObjectIdenticalTo:self];
+  [keep didMoveToParentViewController:nil];
+}
+- (NSArray<UIViewController *> *)_apxVisibleChildren {
+  NSMutableArray *found = [NSMutableArray array];
+  for (UIViewController *child in _children)
+    if (child->_view && [child->_view isDescendantOfView:_view]) [found addObject:child];
+  return found;
+}
+- (void)_apxPrepareToAppear {}
+- (UIViewController *)_apxTopChild { return nil; }
+- (void)beginAppearanceTransition:(BOOL)appearing animated:(BOOL)animated {
+  _managed = YES;
+  apx_vc_begin(self, appearing, animated);
+}
+- (void)endAppearanceTransition {
+  apx_vc_end(self);
+  _managed = NO;
+}
+- (void)transitionFromViewController:(UIViewController *)from toViewController:(UIViewController *)to
+                            duration:(NSTimeInterval)duration options:(UIViewAnimationOptions)options
+                          animations:(void (^)(void))animations completion:(void (^)(BOOL))completion {
+  if (from->_parent != self || to->_parent != self)
+    [NSException raise:NSInvalidArgumentException
+                format:@"Children view controllers %@ and %@ must have a common parent view controller when calling "
+                       @"-[UIViewController "
+                       @"transitionFromViewController:toViewController:duration:options:animations:completion:]",
+                       from, to];
+  BOOL animated = duration > 0, forward = self.shouldAutomaticallyForwardAppearanceMethods;
+  from->_managed = to->_managed = YES;
+  if (forward) apx_vc_begin(from, NO, animated), apx_vc_begin(to, YES, animated);
+  UIView *container = from.view.superview;
+  void (^done)(BOOL) = ^(BOOL finished) {
+    [from.view removeFromSuperview];
+    if (forward) apx_vc_end(from), apx_vc_end(to);
+    from->_managed = to->_managed = NO;
+    if (completion) completion(finished);
+  };
+  if (options & (7 << 20) && animated) {
+    [UIView transitionWithView:container duration:duration options:options animations:^{
+      [container addSubview:to.view];
+      if (animations) animations();
+    } completion:done];
+    return;
+  }
+  [container addSubview:to.view];
+  [UIView animateWithDuration:duration delay:0 options:options animations:animations ?: ^{} completion:done];
+}
+
+// ---- Relations ----
+
+- (UIViewController *)_apxNearest:(Class)kind {
+  for (UIViewController *p = _parent; p; p = p->_parent)
+    if ([p isKindOfClass:kind]) return p;
+  return nil;
+}
+- (UINavigationController *)navigationController {
+  return (UINavigationController *)[self _apxNearest:[UINavigationController class]];
+}
+- (UITabBarController *)tabBarController { return (UITabBarController *)[self _apxNearest:[UITabBarController class]]; }
+- (UISplitViewController *)splitViewController {
+  return (UISplitViewController *)[self _apxNearest:[UISplitViewController class]];
+}
+- (UISearchController *)searchDisplayController { return nil; }
+- (UIViewController *)presentedViewController {
+  for (UIViewController *p = self; p; p = p->_parent)
+    if (p->_presented) return p->_presented;
+  return nil;
+}
+- (UIViewController *)presentingViewController {
+  for (UIViewController *p = self; p; p = p->_parent)
+    if (p->_presenting) return p->_presenting;
+  return nil;
+}
+- (BOOL)isBeingPresented { return _beingPresented; }
+- (BOOL)isBeingDismissed { return _beingDismissed; }
+- (BOOL)isMovingToParentViewController { return _movingToParent; }
+- (BOOL)isMovingFromParentViewController { return _movingFromParent; }
+
+// ---- Presenting ----
+
+- (id<UIViewControllerTransitioningDelegate>)transitioningDelegate { return _transitioningDelegate; }
+- (void)setTransitioningDelegate:(id<UIViewControllerTransitioningDelegate>)delegate {
+  _transitioningDelegate = delegate;
+  if (!_presenting && _modalPresentationStyle == UIModalPresentationCustom) _presentationController = nil;
+}
+
+- (void)presentViewController:(UIViewController *)vc animated:(BOOL)animated completion:(void (^)(void))completion {
+  apx_present(vc, self, animated, completion);
+}
+- (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion {
+  UIViewController *presenter = nil;
+  for (UIViewController *p = self; p && !presenter; p = p->_parent)
+    if (p->_presented) presenter = p;
+  if (!presenter) presenter = self.presentingViewController;
+  if (!presenter) {
+    if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+    return;
+  }
+  // Asked of the presenter itself or of what it presents: either way what it presents goes, with all above it.
+  apx_dismiss(presenter, animated, completion);
+}
+- (void)setModalPresentationStyle:(UIModalPresentationStyle)style {
+  if (style == _modalPresentationStyle) return;
+  _modalPresentationStyle = style;
+  if (!_presenting) _presentationController = nil;
+}
+- (UIPresentationController *)presentationController {
+  if (!_presentationController) {
+    if (!_presenting && _parent) return _parent.presentationController;
+    _presentationController = apx_make_presentation(self, nil, nil);
+  }
+  return _presentationController;
+}
+- (UIPresentationController *)activePresentationController {
+  for (UIViewController *p = self; p; p = p->_parent)
+    if (p->_presenting) return p->_presentationController;
+  return nil;
+}
+- (UIPopoverPresentationController *)popoverPresentationController {
+  UIPresentationController *c = self.presentationController;
+  if ([c isKindOfClass:[UIPopoverPresentationController class]]) return (UIPopoverPresentationController *)c;
+  // Asked of an action sheet (or anything else) for an iPad's sake: an object to configure that an iPhone ignores.
+  static char key;
+  if (![self isKindOfClass:[UIAlertController class]] && ![self isKindOfClass:[UIActivityViewController class]])
+    return nil;
+  c = objc_getAssociatedObject(self, &key);
+  if (!c) {
+    c = [[UIPopoverPresentationController alloc] initWithPresentedViewController:self presentingViewController:nil];
+    objc_setAssociatedObject(self, &key, c, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  return (UIPopoverPresentationController *)c;
+}
+- (UISheetPresentationController *)sheetPresentationController {
+  UIPresentationController *c = self.presentationController;
+  return [c isKindOfClass:[UISheetPresentationController class]] ? (UISheetPresentationController *)c : nil;
+}
+- (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
+  for (UIViewController *p = self; p; p = p->_parent) {
+    if (p->_transition) return p->_transition;
+    if (p->_presenting && p->_presenting->_transition) return p->_presenting->_transition;
+  }
+  return nil;
+}
+
+// "Back" dismisses what may be swiped away, as the gesture would, and goes up from there.
+- (BOOL)_apxBack {
+  if (!_presenting || _beingDismissed) return NO;
+  if (_presentationController && [_presentationController _apxUserDismiss]) return YES;
+  if (_presentationController->_style != UIModalPresentationFullScreen) return YES;  // it answered no
+  return NO;
+}
+
+// ---- Showing by context ----
+
+- (UIViewController *)targetViewControllerForAction:(SEL)action sender:(id)sender {
+  IMP base = class_getMethodImplementation([UIViewController class], action);
+  for (UIViewController *p = _parent; p; p = p->_parent)
+    if ([p respondsToSelector:action] && class_getMethodImplementation(object_getClass(p), action) != base) return p;
+  return nil;
+}
+- (void)showViewController:(UIViewController *)vc sender:(id)sender {
+  UIViewController *target = [self targetViewControllerForAction:_cmd sender:sender];
+  if (target) [target showViewController:vc sender:sender];
+  else [self presentViewController:vc animated:YES completion:nil];
+}
+- (void)showDetailViewController:(UIViewController *)vc sender:(id)sender {
+  UIViewController *target = [self targetViewControllerForAction:_cmd sender:sender];
+  if (target) [target showDetailViewController:vc sender:sender];
+  else [self presentViewController:vc animated:YES completion:nil];
+}
+
+// ---- Status bar, home indicator, orientation ----
+
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleDefault; }
+- (BOOL)prefersStatusBarHidden { return NO; }
+- (UIStatusBarAnimation)preferredStatusBarUpdateAnimation { return UIStatusBarAnimationFade; }
+- (void)setNeedsStatusBarAppearanceUpdate { apx_vc_status_bar_changed(); }
+- (UIViewController *)childViewControllerForStatusBarStyle { return nil; }
+- (UIViewController *)childViewControllerForStatusBarHidden { return nil; }
+- (UIViewController *)childViewControllerForHomeIndicatorAutoHidden { return nil; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return NO; }
+- (void)setNeedsUpdateOfHomeIndicatorAutoHidden {}
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeNone; }
+- (void)setNeedsUpdateOfScreenEdgesDeferringSystemGestures {}
++ (void)attemptRotationToDeviceOrientation {}
+- (void)setNeedsUpdateOfSupportedInterfaceOrientations {}
+- (BOOL)shouldAutorotate { return YES; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationPortrait; }
+- (UIInterfaceOrientation)interfaceOrientation {
+  CGSize s = UIScreen.mainScreen.bounds.size;
+  return s.width > s.height ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait;
+}
+
+// ---- Segues ----
+
+- (void)performSegueWithIdentifier:(NSString *)identifier sender:(id)sender {
+  apx_perform_segue(self, identifier, sender);
+}
+- (BOOL)shouldPerformSegueWithIdentifier:(NSString *)identifier sender:(id)sender { return YES; }
+- (void)prepareForSegue:(UIStoryboardSegue *)segue sender:(id)sender {}
+@end
+
+UIStatusBarStyle apx_vc_status_bar_style(UIWindow *window) {
+  UIViewController *vc = window.rootViewController;
+  while (vc && vc->_presented && (vc->_presented->_presentationController.shouldRemovePresentersView ||
+                            vc->_presented.modalPresentationCapturesStatusBarAppearance))
+    vc = vc->_presented;
+  for (UIViewController *child; vc && (child = vc.childViewControllerForStatusBarStyle);) vc = child;
+  return vc ? vc.preferredStatusBarStyle : UIStatusBarStyleDefault;
+}
+int apx_vc_status_bar_hidden(UIWindow *window) {
+  UIViewController *vc = window.rootViewController;
+  while (vc && vc->_presented && vc->_presented->_presentationController.shouldRemovePresentersView)
+    vc = vc->_presented;
+  for (UIViewController *child; vc && (child = vc.childViewControllerForStatusBarHidden);) vc = child;
+  return vc.prefersStatusBarHidden;
+}
+
+// ---- topLayoutGuide, bottomLayoutGuide ----
+
+@interface ApxLayoutSupport : UILayoutGuide <UILayoutSupport>
+@property(nonatomic) BOOL bottom;
+@end
+@implementation ApxLayoutSupport
+- (CGFloat)length {
+  UIEdgeInsets i = self.owningView.safeAreaInsets;
+  return _bottom ? i.bottom : i.top;
+}
+@end
+id<UILayoutSupport> apx_layout_support(UIViewController *vc, BOOL bottom) {
+  static char keys[2];
+  ApxLayoutSupport *g = objc_getAssociatedObject(vc, &keys[bottom]);
+  if (g) return g;
+  UIView *view = vc.view;
+  g = [[ApxLayoutSupport alloc] init];
+  g.bottom = bottom;
+  [view addLayoutGuide:g];
+  UILayoutGuide *safe = view.safeAreaLayoutGuide;
+  [NSLayoutConstraint activateConstraints:@[
+    [g.leadingAnchor constraintEqualToAnchor:view.leadingAnchor],
+    [g.widthAnchor constraintEqualToConstant:0],
+    bottom ? [g.bottomAnchor constraintEqualToAnchor:view.bottomAnchor]
+           : [g.topAnchor constraintEqualToAnchor:view.topAnchor],
+    bottom ? [g.topAnchor constraintEqualToAnchor:safe.bottomAnchor]
+           : [g.bottomAnchor constraintEqualToAnchor:safe.topAnchor],
+  ]];
+  objc_setAssociatedObject(vc, &keys[bottom], g, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  return g;
+}
