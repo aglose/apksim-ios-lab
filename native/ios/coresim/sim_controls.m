@@ -1034,8 +1034,9 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     if (strcmp(op, "cancel") == 0) {
-      const char *a1[] = {"spawn", udid, "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.nomatch", NULL};
-      snprintf(reply_buf, reply_cap, "%s", simctl_ok(c, a1, 10000) ? "ok" : "error: simctl spawn notifyutil failed");
+      // A simulator can be sent a match and a non-match only, and a non-match leaves the prompt up.
+      snprintf(reply_buf, reply_cap,
+               "error: biometrics cancel: coresim cannot cancel the prompt, tap its Cancel button");
       return 0;
     }
     snprintf(reply_buf, reply_cap, "error: biometrics enroll|unenroll|match|nomatch|cancel");
