@@ -2,13 +2,15 @@
 #import <objc/message.h>
 #include <math.h>
 
-@interface ApxTarget : NSObject {
+// Apple's names for the class, its parts and the array they are in: apps find a recognizer's target with key-value coding,
+// to give a recognizer of their own the same one.
+@interface UIGestureRecognizerTarget : NSObject {
  @package
-  __weak id _object;
+  __weak id _target;
   SEL _action;
 }
 @end
-@implementation ApxTarget
+@implementation UIGestureRecognizerTarget
 @end
 
 @implementation UIGestureRecognizer
@@ -31,23 +33,23 @@
 }
 - (void)addTarget:(id)target action:(SEL)action {
   if (!target || !action) return;
-  for (ApxTarget *t in _targets) {
-    if (t->_object == target && t->_action == action) return;
+  for (UIGestureRecognizerTarget *t in _targets) {
+    if (t->_target == target && t->_action == action) return;
   }
-  ApxTarget *t = [ApxTarget new];
-  t->_object = target;
+  UIGestureRecognizerTarget *t = [UIGestureRecognizerTarget new];
+  t->_target = target;
   t->_action = action;
   if (!_targets) _targets = [NSMutableArray array];
   [_targets addObject:t];
 }
 - (void)removeTarget:(id)target action:(SEL)action {
-  for (ApxTarget *t in [_targets copy]) {
-    if ((!target || t->_object == target) && (!action || t->_action == action)) [_targets removeObjectIdenticalTo:t];
+  for (UIGestureRecognizerTarget *t in [_targets copy]) {
+    if ((!target || t->_target == target) && (!action || t->_action == action)) [_targets removeObjectIdenticalTo:t];
   }
 }
 - (void)_apxFire {
-  for (ApxTarget *t in [_targets copy]) {
-    id object = t->_object;
+  for (UIGestureRecognizerTarget *t in [_targets copy]) {
+    id object = t->_target;
     if (object) ((void (*)(id, SEL, id))objc_msgSend)(object, t->_action, self);
   }
 }

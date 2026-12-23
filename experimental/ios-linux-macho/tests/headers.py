@@ -18,7 +18,7 @@ LLVM = "/usr/lib/llvm-18/bin/"
 SDK = HERE / "sdk" / "include"
 # Called by the Objective-C runtime or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
 KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "allowsWeakReference", "retainWeakReference", "forward::", "_cfTypeID",
-         "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:",
+         "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:", "_isTransitioning",
          "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:"}
 
 

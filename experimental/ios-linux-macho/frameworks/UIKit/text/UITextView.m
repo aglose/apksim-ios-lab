@@ -115,7 +115,8 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   }
   return self;
 }
-- (id<UITextViewDelegate>)_apxDelegate { return (id<UITextViewDelegate>)[super delegate]; }
+// By the getter, as iOS does: subclasses with a placeholder override it to hear of every change.
+- (id<UITextViewDelegate>)_apxDelegate { return self.delegate; }
 
 - (NSTextContainer *)textContainer { return _container; }
 - (NSLayoutManager *)layoutManager { return _layoutManager; }
@@ -136,6 +137,10 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   if (!a[NSFontAttributeName]) a[NSFontAttributeName] = [UIFont fontWithName:@"Helvetica" size:12];
   if (!a[NSForegroundColorAttributeName]) a[NSForegroundColorAttributeName] = UIColor.labelColor;
   return a;
+}
+- (void)setFindInteractionEnabled:(BOOL)enabled {
+  _findInteractionEnabled = enabled;
+  if (enabled) apx_gap("UITextView.findInteractionEnabled: there is no panel to find text with");
 }
 - (NSString *)text { return [_storage.string copy]; }
 - (void)setText:(NSString *)text {

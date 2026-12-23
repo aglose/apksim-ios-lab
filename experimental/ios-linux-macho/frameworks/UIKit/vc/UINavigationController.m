@@ -22,14 +22,17 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
   BOOL _tookTools, _wasCompact;
 }
 - (BOOL)_apxBackVisible;
+- (void)_apxEdgePan:(UIPanGestureRecognizer *)pan;
 @end
 
-// The default delegate of the edge swipe: only while there is a back button.
+// The target of the edge swipe and its default delegate: only while there is a back button. Apps give a pan recognizer of
+// their own this target and its action, by the names they have on iOS, to go back with a swipe from anywhere.
 @interface ApxPopGate : NSObject <UIGestureRecognizerDelegate>
 @property(nonatomic, weak) UINavigationController *owner;
 @end
 @implementation ApxPopGate
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return [_owner _apxBackVisible]; }
+- (void)handleNavigationTransition:(UIPanGestureRecognizer *)pan { [_owner _apxEdgePan:pan]; }
 @end
 
 // Of the gestures that hide the bars: they work beside those of the content, but not on controls and bars.
@@ -110,10 +113,10 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [v addSubview:_content];
   [v addSubview:_bar];
   if (_tools) [v addSubview:_tools];
-  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxEdgePan:)];
-  _edgePan.edges = apx_right_to_left(v) ? UIRectEdgeRight : UIRectEdgeLeft;
   ApxPopGate *gate = [[ApxPopGate alloc] init];
   gate.owner = self;
+  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:gate action:@selector(handleNavigationTransition:)];
+  _edgePan.edges = apx_right_to_left(v) ? UIRectEdgeRight : UIRectEdgeLeft;
   _gate = gate;
   _edgePan.delegate = gate;
   [v addGestureRecognizer:_edgePan];
@@ -421,8 +424,6 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   double height = [_bar _apxRowHeight] + large + palette;
   CGRect f = CGRectMake(0, _barHidden ? -height : status, b.size.width, height);
   if (!CGRectEqualToRect(_bar.frame, f)) _bar.frame = f;
-  _bar.alpha = _barHidden && !UIView.inheritedAnimationDuration ? 0 : 1;
-  _bar.hidden = NO;
   _bar.userInteractionEnabled = !_barHidden;
   _bar.accessibilityElementsHidden = _barHidden;
   UISearchBar *search = [self _apxSearchBar];
@@ -483,6 +484,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated {
   if (hidden == _barHidden) return;
   _barHidden = hidden;
+  if (!hidden) _bar.hidden = NO;  // else what the app does to the bar's hidden and alpha stays
   [self _apxRelayout:animated];
   apx_vc_status_bar_changed();
 }
@@ -596,7 +598,8 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [self loadViewIfNeeded];
   return _edgePan;
 }
-- (void)_apxEdgePan:(UIScreenEdgePanGestureRecognizer *)pan {
+- (BOOL)_isTransitioning { return _move != nil; }  // what apps ask for before they let such a swipe begin
+- (void)_apxEdgePan:(UIPanGestureRecognizer *)pan {
   double w = MAX(_view.bounds.size.width, 1), side = apx_right_to_left(_view) ? -1 : 1,
          x = side * [pan translationInView:_view].x, v = side * [pan velocityInView:_view].x;
   UIPercentDrivenInteractiveTransition *pop = _edgePop;
