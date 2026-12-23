@@ -117,7 +117,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 - (UICellConfigurationState *)configurationState {
   UICellConfigurationState *s = [[UICellConfigurationState alloc] init];
   s.selected = _selected, s.highlighted = _highlighted, s.disabled = !self.userInteractionEnabled;
-  s.editing = _collection.editing, s.expanded = _expanded;
+  s.editing = _attributes && [_collection _apxEdits:_attributes->_indexPath], s.expanded = _expanded;
   return s;
 }
 - (void)setNeedsUpdateConfiguration {

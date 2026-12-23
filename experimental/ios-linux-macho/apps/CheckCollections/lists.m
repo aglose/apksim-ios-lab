@@ -4,6 +4,12 @@
 typedef UICollectionViewDiffableDataSource<NSString *, NSString *> Data;
 typedef NSDiffableDataSourceSectionSnapshot<NSString *> Outline;
 
+@interface Refuses : NSObject <UICollectionViewDelegate>
+@end
+@implementation Refuses
+- (BOOL)collectionView:(UICollectionView *)v canEditItemAtIndexPath:(NSIndexPath *)p { return p.item != 2; }
+@end
+
 static UICollectionView *list(UICollectionLayoutListConfiguration *c, NSArray *counts,
                               void (^dress)(UICollectionViewListCell *cell, NSIndexPath *p)) {
   Source *s = [Source counts:counts];
@@ -163,6 +169,14 @@ static void accessories(void) {
   RECT(c.contentView.frame, 76, 0, 172, 44);
   SAME(lines(v, 0, 2), @"92-320");
   CHECK(c.configurationState.editing);
+  Refuses *no = [[Refuses alloc] init];
+  v.editing = NO;
+  v.delegate = no;
+  v.editing = YES;
+  [v layoutIfNeeded];
+  CHECK(cell(v, 0, 1).configurationState.editing && !cell(v, 0, 2).configurationState.editing);
+  RECT(cell(v, 0, 2).contentView.frame, 0, 0, 286, 44);
+  v.delegate = nil;
   v.editing = NO;
   [v layoutIfNeeded];
   RECT(cell(v, 0, 2).contentView.frame, 0, 0, 286, 44);
