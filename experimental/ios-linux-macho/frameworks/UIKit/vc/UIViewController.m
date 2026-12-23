@@ -78,6 +78,9 @@ void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
   UIViewController *vc = view._apxViewController;
   if (!vc || vc->_managed || left_to_app(vc) || (window != nil) == (view.window != nil)) return;
   UIViewController *parent = vc->_parent;
+  // In the view of a controller that has not appeared yet, it appears when that one does: the presenter of a dismissal
+  // whose view is back already.
+  if (window && parent && parent->_appearance == ApxDisappeared && [view isDescendantOfView:parent->_view]) return;
   apx_vc_begin(vc, window != nil, parent && parent->_appearance == ApxAppearing && parent->_appearAnimated);
 }
 

@@ -1,4 +1,4 @@
-// Pages and their dots, a controller's own style, children that come and go.
+// Views that come back after a presentation, pages and their dots, a controller's own style, children that come and go.
 #import "check.h"
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
@@ -22,6 +22,123 @@ static Page *root(UIWindow *w, NSString *name) {
   take();
   return p;
 }
+static void turn(UIWindow *w, UIInterfaceOrientationMask to, BOOL wide) {
+  [w.windowScene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc]
+                                                          initWithInterfaceOrientations:to]
+                                         errorHandler:nil];
+  CHECK(until(^{ return (BOOL)((w.bounds.size.width > w.bounds.size.height) == wide); }), "the screen turns", "no");
+  spin(0.4);
+}
+
+// What covers all of a controller takes its view out of the window, and puts it back where it was.
+static void returning(UIWindow *w) {
+  Page *r = root(w, @"R"), *s = [Page named:@"S"], *full = [Page named:@"F"];
+  NSUInteger before = w.subviews.count;
+  present(r, s, UIModalPresentationPageSheet, NO);
+  UIView *room = s.view.superview;
+  NSUInteger at = [room.subviews indexOfObject:s.view];
+  CGRect frame = s.view.frame;
+  present(s, full, UIModalPresentationFullScreen, NO);
+  CHECK(!s.view.window && r.view.window, "a full screen takes the sheet away", "no");
+  dismiss(s, NO);
+  CHECK(s.view.superview == room && [room.subviews indexOfObject:s.view] == at, "a sheet is back in its container",
+        "it is in %s", s.view.superview.description.UTF8String);
+  FRAME(s.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "with its frame");
+  CHECK(CGRectGetMinY(frame) > 0, "which leaves room at the top", "%g", CGRectGetMinY(frame));
+
+  // A sheet has all of a screen on its side, and is a sheet again when that turns back.
+  present(s, full, UIModalPresentationFullScreen, NO);
+  turn(w, UIInterfaceOrientationMaskLandscapeRight, YES);
+  dismiss(s, NO);
+  FRAME(s.view, 0, 0, room.bounds.size.width, room.bounds.size.height, "back on a screen that has turned");
+  turn(w, UIInterfaceOrientationMaskPortrait, NO);
+  [w layoutIfNeeded];
+  FRAME(s.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "and turned back");
+
+  Page *upper = [Page named:@"U"];
+  present(s, upper, UIModalPresentationPageSheet, NO);
+  present(upper, full, UIModalPresentationFullScreen, NO);
+  dismiss(upper, NO);
+  CHECK(upper.view.superview != room && upper.view.superview != w && s.view.superview == room, "a sheet over a sheet",
+        "no");
+  FRAME(upper.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "has its frame back too");
+
+  // All at once: nothing of them stays.
+  take();
+  present(upper, full, UIModalPresentationFullScreen, NO);
+  dismiss(r, NO);
+  CHECK(!s.view.superview && !upper.view.superview && !full.view.superview && w.subviews.count == before,
+        "all gone together", "%lu views in the window", (unsigned long)w.subviews.count);
+  take();
+  present(r, s, UIModalPresentationPageSheet, NO);
+  SAME(take(), @"S.+will S.+did", "the sheet once more");
+  FRAME(s.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "in its place");
+  dismiss(r, NO);
+
+  // In the context of a child that constraints hold in its place, between other views.
+  Page *c = [Page named:@"C"], *over = [Page named:@"O"];
+  UIView *under = [UIView new], *above = [UIView new];
+  UIView *box = [[UIView alloc] initWithFrame:CGRectMake(20, 60, 300, 400)];
+  box.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+  [r.view addSubview:box];
+  [r addChildViewController:c];
+  for (UIView *v in @[ under, c.view, above ]) [box addSubview:v];
+  c.view.translatesAutoresizingMaskIntoConstraints = NO;
+  [NSLayoutConstraint activateConstraints:@[
+    [c.view.topAnchor constraintEqualToAnchor:box.topAnchor constant:30],
+    [c.view.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:10],
+    [c.view.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-10],
+    [c.view.heightAnchor constraintEqualToConstant:200],
+  ]];
+  [c didMoveToParentViewController:r];
+  c.definesPresentationContext = YES;
+  spin(0.1);
+  FRAME(c.view, 10, 30, 280, 200, "a child in a box");
+  take();
+  present(c, over, UIModalPresentationCurrentContext, NO);
+  CGRect covers = [over.view convertRect:over.view.bounds toView:box];
+  CHECK(!c.view.window && CGRectEqualToRect(covers, CGRectMake(10, 30, 280, 200)), "is covered by what it presents",
+        "%g %g %g %g", covers.origin.x, covers.origin.y, covers.size.width, covers.size.height);
+  dismiss(c, NO);
+  SAME(take(), @"O.load C.-will O.+will O.+did C.-did O.-will C.+will C.+did O.-did", "in its context only");
+  CHECK(c.view.superview == box && [box.subviews indexOfObject:c.view] == 1, "and is back between its neighbours",
+        "%lu", (unsigned long)[box.subviews indexOfObject:c.view]);
+  [w layoutIfNeeded];
+  FRAME(c.view, 10, 30, 280, 200, "where its constraints put it");
+  present(c, over, UIModalPresentationCurrentContext, NO);
+  box.frame = CGRectMake(20, 60, 340, 400);
+  dismiss(c, NO);
+  [w layoutIfNeeded];
+  FRAME(c.view, 10, 30, 320, 200, "also when the box has grown");
+
+  // A controller that has no parent, whose view the app put somewhere.
+  Page *loose = [Page named:@"L"];
+  loose.view.frame = CGRectMake(5, 240, 100, 50);
+  loose.view.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+  [box insertSubview:loose.view atIndex:0];
+  spin(0.1);
+  present(loose, full, UIModalPresentationFullScreen, NO);
+  box.frame = CGRectMake(20, 60, 300, 400);
+  dismiss(loose, NO);
+  CHECK(loose.view.superview == box && [box.subviews indexOfObject:loose.view] == 0, "a controller without a parent",
+        "it is in %s", loose.view.superview.description.UTF8String);
+  FRAME(loose.view, 5, 240, 60, 50, "has followed the box");
+
+  // Another root has the window: the old one stays away.
+  Page *late = [Page named:@"N"];
+  present(r, full, UIModalPresentationFullScreen, NO);
+  w.rootViewController = late;
+  dismiss(r, NO);
+  CHECK(!r.view.window && late.view.window == w, "a root that was replaced does not come back", "it does");
+  w.rootViewController = r;
+  present(r, full, UIModalPresentationFullScreen, NO);
+  w.rootViewController = late;
+  w.rootViewController = r;
+  dismiss(r, NO);
+  CHECK(r.view.superview == w && !late.view.window, "until it is the root again", "no");
+  take();
+}
+
 // A data source that counts how often it is asked.
 @interface Album : NSObject <UIPageViewControllerDataSource>
 @property(nonatomic, strong) NSArray<UIViewController *> *pages;
@@ -192,6 +309,7 @@ static void children(UIWindow *w) {
 }
 
 void lifecycle(UIWindow *w) {
+  returning(w);
   pages(w);
   styles(w);
   children(w);

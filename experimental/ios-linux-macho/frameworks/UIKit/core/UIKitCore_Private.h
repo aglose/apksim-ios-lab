@@ -40,6 +40,7 @@
 @end
 BOOL ApxViewClassDraws(Class c);
 UIView *ApxViewOfLayer(CALayer *layer);
+void ApxAutoresize(UIView *view, CGSize before, CGSize after);  // its superview changed from one size to the other
 
 // ---- Animations (UIView+Animation.m) ----
 typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpring;  // mass > 0: explicit parameters

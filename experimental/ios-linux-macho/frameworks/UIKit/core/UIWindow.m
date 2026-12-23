@@ -202,10 +202,12 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   UIView *oldView = old.viewIfLoaded;
   _rootController = controller;
   if (oldView.superview == self) [oldView removeFromSuperview];
+  else if (old) apx_vc_loses_place(old);
   // On a device the view is loaded when the window is shown.
   if (!self.hidden) [self _apxLoadRoot];
 }
 - (void)_apxLoadRoot {
+  if (_rootController && apx_vc_view_is_away(_rootController)) return;
   UIView *v = _rootController.view;
   if (!v || v.superview == self) return;
   v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
