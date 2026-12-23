@@ -123,6 +123,9 @@
 @end
 
 // ---- Comparisons ----
+@interface NSComparisonPredicate ()
+@property(atomic) NSArray *compiled;  // the text of the last pattern and its expression
+@end
 @implementation NSComparisonPredicate {
   NSExpression *_left, *_right;
   NSComparisonPredicateModifier _modifier;
@@ -197,7 +200,7 @@ static BOOL contains(id collection, id x, NSComparisonPredicateOptions o, NSStri
   return NO;
 }
 // LIKE's ? and *, with \ before one that means itself
-static BOOL like(NSString *s, NSString *pattern, NSComparisonPredicateOptions o) {
+static NSString *patternOfLike(NSString *pattern) {
   NSMutableString *re = [NSMutableString string];
   for (NSUInteger i = 0; i < pattern.length; i++) {
     unichar c = [pattern characterAtIndex:i];
@@ -208,19 +211,24 @@ static BOOL like(NSString *s, NSString *pattern, NSComparisonPredicateOptions o)
       [re appendString:[NSRegularExpression escapedPatternForString:[pattern substringWithRange:NSMakeRange(i, 1)]]];
     }
   }
-  return matches(s, re, o, NSRegularExpressionDotMatchesLineSeparators);
+  return re;
 }
-static BOOL matches(NSString *s, NSString *pattern, NSComparisonPredicateOptions o, NSRegularExpressionOptions options) {
-  if (o & NSDiacriticInsensitivePredicateOption) {
-    s = [s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:nil];
-    pattern = [pattern stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:nil];
+- (BOOL)matches:(NSString *)s pattern:(NSString *)given {
+  if (_options & NSDiacriticInsensitivePredicateOption) s = [s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:nil];
+  // The same pattern for every object, mostly: its expression is kept. Predicates are used by several threads at once.
+  NSArray *compiled = self.compiled;
+  if (![compiled.firstObject isEqual:given]) {
+    BOOL like = _type == NSLikePredicateOperatorType;
+    NSString *pattern = like ? patternOfLike(given) : given;
+    if (_options & NSDiacriticInsensitivePredicateOption) pattern = [pattern stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:nil];
+    NSRegularExpressionOptions options = like ? NSRegularExpressionDotMatchesLineSeparators : 0;
+    if (_options & NSCaseInsensitivePredicateOption) options |= NSRegularExpressionCaseInsensitive;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:[NSString stringWithFormat:@"\\A(?:%@)\\z", pattern] options:options error:NULL];
+    if (!re) APXRaise(NSInvalidArgumentException, @"Can't do regex matching, reason: (Can't open pattern U_REGEX_RULE_SYNTAX (string %@, pattern %@, "
+                                                  @"case %d, canon %d))", s, pattern, (int)(_options & 1), (int)(_options >> 1 & 1));
+    self.compiled = compiled = @[ [given copy], re ];
   }
-  if (o & NSCaseInsensitivePredicateOption) options |= NSRegularExpressionCaseInsensitive;
-  NSString *whole = [NSString stringWithFormat:@"\\A(?:%@)\\z", pattern];
-  NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:whole options:options error:NULL];
-  if (!re) APXRaise(NSInvalidArgumentException, @"Can't do regex matching, reason: (Can't open pattern U_REGEX_RULE_SYNTAX (string %@, pattern %@, "
-                                                @"case %d, canon %d))", s, pattern, (int)(o & 1), (int)(o >> 1 & 1));
-  return [re firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
+  return [compiled[1] firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
 }
 - (BOOL)compare:(id)a with:(id)b {
   if (a == NSNull.null) a = nil;
@@ -238,7 +246,7 @@ static BOOL matches(NSString *s, NSString *pattern, NSComparisonPredicateOptions
     case NSMatchesPredicateOperatorType: case NSLikePredicateOperatorType:
       if (!a || !b) return NO;
       if (!isString(a) || !isString(b)) APXRaise(NSInvalidArgumentException, @"Can't do regex matching on object %@.", isString(a) ? b : a);
-      return _type == NSLikePredicateOperatorType ? like(a, b, _options) : matches(a, b, _options, 0);
+      return [self matches:a pattern:b];
     case NSBeginsWithPredicateOperatorType: case NSEndsWithPredicateOperatorType: {
       if (!a || !b) return NO;
       if (!isString(a) || !isString(b))
