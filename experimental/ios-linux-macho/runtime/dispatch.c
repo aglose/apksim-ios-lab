@@ -10,8 +10,6 @@
 #include <time.h>
 #include <unistd.h>
 
-extern void apx_autorelease_thread_exit(void);
-
 static struct timespec abs_time(double t) {
   if (t > 4e9) t = 4e9;
   if (t < 0) t = 0;
@@ -31,42 +29,69 @@ static void cond_init(pthread_cond_t *c) {
   pthread_condattr_destroy(&a);
 }
 
+// ---- What is due when ----
+typedef struct { double at; uint64_t order; void *what; } Due;  // equal times go by order
+typedef struct { Due *v; size_t n, cap; } Heap;  // v[1] to v[n], each due no later than the two at twice its index
+static bool sooner(const Due *a, const Due *b) { return a->at < b->at || (a->at == b->at && a->order < b->order); }
+static void heap_place(Heap *h, size_t i, Due d) {  // puts it at i, or where the order wants it instead
+  for (size_t up; i > 1 && sooner(&d, &h->v[up = i / 2]); i = up) h->v[i] = h->v[up];
+  for (size_t down; (down = 2 * i) <= h->n; i = down) {
+    if (down < h->n && sooner(&h->v[down + 1], &h->v[down])) down++;
+    if (!sooner(&h->v[down], &d)) break;
+    h->v[i] = h->v[down];
+  }
+  h->v[i] = d;
+}
+static void heap_add(Heap *h, Due d) {
+  if (h->n + 1 >= h->cap) h->v = realloc(h->v, (h->cap = h->cap ? h->cap * 2 : 64) * sizeof *h->v);
+  h->n++;
+  heap_place(h, h->n, d);
+}
+static void *heap_take(Heap *h, size_t i) {
+  void *what = h->v[i].what;
+  Due last = h->v[h->n--];
+  if (i <= h->n) heap_place(h, i, last);
+  return what;
+}
+
 // ---- Main loop ----
-typedef struct Item { struct Item *next; apx_fn fn; void *ctx; } Item;
-typedef struct Timer { struct Timer *next; uintptr_t id; double fire_at, interval; apx_fn fn; void *ctx; } Timer;
+typedef struct Item { struct Item *next; apx_fn fn; void *ctx; bool gcd; } Item;  // gcd: of the main queue
+typedef struct { uintptr_t id; double interval; apx_fn fn; void *ctx; } Timer;
 static pthread_mutex_t main_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t main_cond;
 static pthread_t main_thread;
 static Item *items, **items_tail = &items;
-static Timer *timers;
+static Heap timers;
 static uintptr_t next_timer = 1;
 static unsigned wakes;
+static int in_main_queue;  // main thread only: a block of the main queue is running
 
 int apx_is_main_thread(void) { return pthread_equal(pthread_self(), main_thread); }
-void apx_main_async(apx_fn fn, void *ctx) {
+static void main_push(apx_fn fn, void *ctx, bool gcd) {
   Item *i = malloc(sizeof *i);
-  *i = (Item){NULL, fn, ctx};
+  *i = (Item){NULL, fn, ctx, gcd};
   pthread_mutex_lock(&main_lock);
   *items_tail = i;
   items_tail = &i->next;
   pthread_cond_signal(&main_cond);
   pthread_mutex_unlock(&main_lock);
 }
+void apx_main_async(apx_fn fn, void *ctx) { main_push(fn, ctx, false); }
 // The handle is a number that is never used twice, so stopping a timer that already fired or was stopped does nothing.
 ApxTimer *apx_timer_start(double fire_at, double interval, apx_fn fn, void *ctx) {
   Timer *t = malloc(sizeof *t);
   pthread_mutex_lock(&main_lock);
-  *t = (Timer){timers, next_timer++, fire_at, interval, fn, ctx};
-  timers = t;
-  uintptr_t handle = t->id;
+  uintptr_t handle = next_timer++;
+  *t = (Timer){handle, interval, fn, ctx};
+  heap_add(&timers, (Due){fire_at, handle, t});
   pthread_cond_signal(&main_cond);
   pthread_mutex_unlock(&main_lock);
   return (ApxTimer *)handle;
 }
 void apx_timer_stop(ApxTimer *handle) {
   pthread_mutex_lock(&main_lock);
-  for (Timer **p = &timers; *p; p = &(*p)->next)
-    if ((*p)->id == (uintptr_t)handle) { Timer *t = *p; *p = t->next; free(t); break; }
+  for (size_t i = 1; i <= timers.n; i++)
+    if (timers.v[i].order == (uintptr_t)handle) { free(heap_take(&timers, i)); break; }
   pthread_mutex_unlock(&main_lock);
 }
 void apx_run_loop_wake(void) {
@@ -80,7 +105,7 @@ int apx_loop_pending(double horizon) {
   double limit = apx_now() + horizon;
   pthread_mutex_lock(&main_lock);
   int busy = items != NULL;
-  for (Timer *t = timers; t && !busy; t = t->next) busy = t->interval <= 0 && t->fire_at <= limit;
+  for (size_t i = 1; i <= timers.n && !busy; i++) busy = timers.v[i].at <= limit && ((Timer *)timers.v[i].what)->interval <= 0;
   pthread_mutex_unlock(&main_lock);
   return busy;
 }
@@ -96,31 +121,34 @@ int apx_run_loop(double until, int once) {
   for (;;) {
     double now = apx_now(), next = until;
     int before = handled;
-    Timer **due = NULL;
-    for (Timer **p = &timers; *p; p = &(*p)->next) {
-      if ((*p)->fire_at <= now) { if (!due || (*p)->fire_at < (*due)->fire_at || ((*p)->fire_at == (*due)->fire_at && (*p)->id < (*due)->id)) due = p; }
-      else if ((*p)->fire_at < next) next = (*p)->fire_at;
-    }
-    if (due) {
-      Timer *t = *due;
+    if (timers.n && timers.v[1].at <= now) {
+      Due d = timers.v[1];
+      Timer *t = heap_take(&timers, 1);
       apx_fn fn = t->fn;
       void *ctx = t->ctx;
       if (t->interval > 0) {
-        t->fire_at += t->interval;
-        if (t->fire_at <= now) t->fire_at = now + t->interval - fmod(now - t->fire_at, t->interval);  // missed ones are dropped
-      } else { *due = t->next; free(t); }
+        d.at += t->interval;
+        if (d.at <= now) d.at = now + t->interval - fmod(now - d.at, t->interval);  // missed ones are dropped
+        heap_add(&timers, d);
+      } else free(t);
       pthread_mutex_unlock(&main_lock);
       run(fn, ctx);
       pthread_mutex_lock(&main_lock);
       handled++;
       if (once) break;
     }
-    Item *i = items;
+    // The main queue is serial: a run loop run inside one of its blocks leaves the others for later, as on iOS.
+    Item **at = &items;
+    while (*at && (*at)->gcd && in_main_queue) at = &(*at)->next;
+    Item *i = *at;
     if (i) {
-      if (!(items = i->next)) items_tail = &items;
+      if (!(*at = i->next)) items_tail = at;
+      bool gcd = i->gcd;
+      in_main_queue += gcd;
       pthread_mutex_unlock(&main_lock);
       run(i->fn, i->ctx);
       free(i);
+      in_main_queue -= gcd;
       pthread_mutex_lock(&main_lock);
       handled++;
       if (once) break;
@@ -128,6 +156,7 @@ int apx_run_loop(double until, int once) {
     if (handled != before) { if (apx_now() >= until) break; continue; }
     if (once && wakes != seen) break;
     if (apx_now() >= until) break;
+    if (timers.n && timers.v[1].at < next) next = timers.v[1].at;
     if (next == INFINITY) pthread_cond_wait(&main_cond, &main_lock);
     else { struct timespec ts = abs_time(next); pthread_cond_timedwait(&main_cond, &main_lock, &ts); }
   }
@@ -170,7 +199,7 @@ typedef struct Work {
   void *ctx;
   struct Group *group;
   Waiter *waiter;    // a dispatch_sync caller, which runs the work itself
-  bool barrier;
+  bool barrier, borrowed;  // borrowed: a dispatch_sync, whose caller owns the block and the autoreleased objects
 } Work;
 typedef struct Specific { struct Specific *next; const void *key; void *value; apx_fn destroy; } Specific;
 typedef struct Queue {
@@ -178,17 +207,24 @@ typedef struct Queue {
   pthread_mutex_t lock;
   char *label;
   bool concurrent, main, global;
+  uint8_t qos, slot;  // QOS_CLASS_* or 0; which global queue this is
+  int8_t relative;
   Work *head, **tail;
   int running, suspended;
   bool barrier;      // the one running is a barrier
+  bool inactive;     // made so, and not yet activated: suspended once
   Specific *specifics;
-  struct Queue *target;
+  struct Queue *_Atomic target;  // NULL: a global queue
   void *context;
   apx_fn finalizer;
 } Queue;
 struct { void *isa; Queue *impl; char pad[48]; } apx_main_queue;
-static char queue_attr_concurrent[64];
-static Object global_queues[4];
+typedef struct { void *isa; bool concurrent, inactive; uint8_t qos; int8_t relative; char pad[48]; } Attr;  // apps retain them
+static Attr queue_attr_concurrent = {.concurrent = true};
+enum { GLOBAL_QUEUES = 5 };
+static const struct { uint8_t qos; const char *name; } globals[GLOBAL_QUEUES] = {{0x21, "user-interactive"}, {0x19, "user-initiated"}, {0x15, "default"}, {0x11, "utility"}, {0x09, "background"}};
+static Object global_queues[GLOBAL_QUEUES];
+#define DEFAULT_QUEUE IMPL(Queue, &global_queues[2])
 
 typedef struct Frame { struct Frame *up; Queue *q; } Frame;
 static __thread Frame *frame;
@@ -215,67 +251,95 @@ static Queue *queue_new(const char *label, bool concurrent) {
   q->tail = &q->head;
   return q;
 }
-static Object *dispatch_queue_create(const char *label, void *attr) { return object(cls_queue, queue_new(label, attr == queue_attr_concurrent)); }
-static Object *dispatch_queue_create_with_target(const char *label, void *attr, Object *target) {
-  Object *o = dispatch_queue_create(label, attr);
-  if (target) IMPL(Queue, o)->target = hold(IMPL(Queue, target));
-  return o;
+static Object *queue_create(const char *label, const Attr *attr, Queue *target) {
+  Queue *q = queue_new(label, attr && attr->concurrent);
+  if (attr) { q->qos = attr->qos; q->relative = attr->relative; q->suspended = q->inactive = attr->inactive; }
+  if (target && !target->global) q->target = hold(target);
+  return object(cls_queue, q);
 }
-static void *dispatch_queue_attr_make_with_qos_class(void *attr, unsigned qos, int rel) { (void)qos; (void)rel; return attr; }
-static void *attr_same(void *attr) { return attr; }
+static Object *dispatch_queue_create(const char *label, const Attr *attr) { return queue_create(label, attr, NULL); }
+static Object *dispatch_queue_create_with_target(const char *label, const Attr *attr, Object *target) {
+  return queue_create(label, attr, target ? IMPL(Queue, target) : NULL);
+}
+static Attr *attr_copy(const Attr *from) {  // kept for good, as Apple's are
+  Attr *a = calloc(1, sizeof *a);
+  if (from) *a = *from;
+  a->isa = cls_static;
+  return a;
+}
+static Attr *dispatch_queue_attr_make_with_qos_class(const Attr *from, unsigned qos, int rel) {
+  static Attr made[2][2][64][16];  // by kind and class: apps make them over and over
+  if (qos > 0x3f || rel > 0 || rel < -15) return (Attr *)from;
+  Attr *a = &made[from && from->concurrent][from && from->inactive][qos][-rel];
+  *a = (Attr){.isa = cls_static, .concurrent = from && from->concurrent, .inactive = from && from->inactive, .qos = (uint8_t)qos, .relative = (int8_t)rel};
+  return a;
+}
+static Attr *dispatch_queue_attr_make_initially_inactive(const Attr *from) { Attr *a = attr_copy(from); a->inactive = true; return a; }
+static Attr *dispatch_queue_attr_make_with_autorelease_frequency(const Attr *from, unsigned long how) { (void)how; return (Attr *)from; }
 static Object *dispatch_get_global_queue(intptr_t id, uintptr_t flags) {
   (void)flags;
-  return &global_queues[id == 2 || id == 0x21 || id == 0x19 ? 0 : id == 0 || id == 0x15 ? 1 : id == -2 || id == 0x11 ? 2 : 3];
+  uint8_t qos = id == 2 ? 0x19 : id == 0 ? 0x15 : id == -2 ? 0x11 : id < 0 ? 0x09 : (uint8_t)id;
+  for (int i = 0; i < GLOBAL_QUEUES; i++) if (globals[i].qos <= qos) return &global_queues[i];
+  return &global_queues[GLOBAL_QUEUES - 1];
 }
 static const char *dispatch_queue_get_label(Object *o) { Queue *q = o ? IMPL(Queue, o) : current_queue(); return q ? q->label : ""; }
 
-// Worker threads: started when nobody is idle, up to a limit, and gone after a few idle seconds.
-enum { MAX_WORKERS = 64 };
+// Worker threads: started when nobody is idle, and gone after a few idle seconds. As on iOS, work of the global queues and of
+// concurrent ones takes 64 threads at most, and each serial queue may have one more, so that queues whose blocks wait for
+// each other do not run out.
+enum { NORMAL, OVERCOMMIT, POOLS, MAX_NORMAL = 64, MAX_WORKERS = 512 };
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t pool_cond;
-static Work *pool_head, **pool_tail = &pool_head;
-static int workers, idle, pooled;
+static struct { Work *head, **tail; int queued, running; } pools[POOLS] = {{.tail = &pools[0].head}, {.tail = &pools[1].head}};
+static int workers, idle;
 static void work_run(Work *w);
 
+static int startable(void) {  // how much of what is queued may have a thread now
+  int room = MAX_NORMAL - pools[NORMAL].running;
+  return pools[OVERCOMMIT].queued + (pools[NORMAL].queued < room ? pools[NORMAL].queued : room);
+}
 static void *worker(void *arg) {
   (void)arg;
   pthread_setname_np(pthread_self(), "dispatch");
   pthread_mutex_lock(&pool_lock);
   for (;;) {
-    while (!pool_head) {
+    while (!startable()) {
       struct timespec ts = abs_time(apx_now() + 5);
       idle++;
       int r = pthread_cond_timedwait(&pool_cond, &pool_lock, &ts);
       idle--;
-      if (r == ETIMEDOUT && !pool_head) {
+      if (r == ETIMEDOUT && !startable()) {
         workers--;
         pthread_mutex_unlock(&pool_lock);
-        apx_autorelease_thread_exit();
         return NULL;
       }
     }
-    Work *w = pool_head;
-    if (!(pool_head = w->next)) pool_tail = &pool_head;
-    pooled--;
+    typeof(&pools[0]) p = &pools[pools[OVERCOMMIT].queued ? OVERCOMMIT : NORMAL];
+    Work *w = p->head;
+    if (!(p->head = w->next)) p->tail = &p->head;
+    p->queued--;
+    p->running++;
     pthread_mutex_unlock(&pool_lock);
     work_run(w);
     pthread_mutex_lock(&pool_lock);
+    p->running--;
   }
 }
-static void pool_submit(Work *w) {
+static void pool_submit(int pool, Work *w) {
   w->next = NULL;
   pthread_mutex_lock(&pool_lock);
-  *pool_tail = w;
-  pool_tail = &w->next;
-  pooled++;
-  if (pooled > idle && workers < MAX_WORKERS) {
+  *pools[pool].tail = w;
+  pools[pool].tail = &w->next;
+  pools[pool].queued++;
+  if (startable() > idle && workers < MAX_WORKERS) {
     pthread_t t;
     pthread_attr_t a;
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 1 << 20);
-    if (!pthread_create(&t, &a, worker, NULL)) workers++;
-    else if (!workers) apx_fail(134, "cannot start a worker thread: %s", strerror(errno));
+    int error = pthread_create(&t, &a, worker, NULL);
+    if (!error) workers++;
+    else if (!workers) apx_fail(134, "cannot start a worker thread: %s", strerror(error));
     pthread_attr_destroy(&a);
   }
   pthread_cond_signal(&pool_cond);
@@ -286,10 +350,15 @@ static void group_leave_impl(struct Group *g);
 static void call(Queue *q, Work *w) {
   Frame f = {frame, q};
   frame = &f;
-  void *pool = objc_autoreleasePoolPush();
+  void *pool = w->borrowed ? NULL : objc_autoreleasePoolPush();
   if (w->block) CALL_BLOCK(w->block);
   else w->fn(w->ctx);
-  objc_autoreleasePoolPop(pool);
+  if (!w->borrowed) {
+    // What the block captured goes before the queue moves on: the next block may rely on that.
+    _Block_release(w->block);
+    w->block = NULL;
+    objc_autoreleasePoolPop(pool);
+  }
   frame = f.up;
 }
 // What may start now, given what runs: everything up to the next barrier on a concurrent queue, one at a time on a serial one.
@@ -303,7 +372,19 @@ static void queue_admit(Queue *q, Work ***tail) {
     else { w->next = NULL; **tail = w; *tail = &w->next; }
   }
 }
-static void start(Work *ready) { for (Work *n; ready; ready = n) { n = ready->next; pool_submit(ready); } }
+static void enqueue(Queue *q, Work *w);
+static Work *work_fn(apx_fn fn, void *ctx) { Work *w = calloc(1, sizeof *w); w->fn = fn; w->ctx = ctx; return w; }
+static void run_admitted(void *w) { work_run(w); }
+// Work that its queue admits runs as work of the queue's target, so that queues with a common serial target take turns, and
+// those that target the main queue run there.
+static void start(Work *ready) {
+  for (Work *n; ready; ready = n) {
+    n = ready->next;
+    Queue *q = ready->queue, *target = atomic_load(&q->target);
+    if (target) enqueue(target, work_fn(run_admitted, ready));
+    else pool_submit(q->concurrent ? NORMAL : OVERCOMMIT, ready);
+  }
+}
 static void queue_done(Queue *q) {
   Work *ready = NULL, **tail = &ready;
   pthread_mutex_lock(&q->lock);
@@ -328,8 +409,8 @@ static void work_run(Work *w) {
 static void work_main(void *p) { Work *w = p; call(w->queue, w); work_free(w); }
 static void enqueue(Queue *q, Work *w) {
   w->queue = hold(q);
-  if (q->main) { apx_main_async(work_main, w); return; }
-  if (q->global) { pool_submit(w); return; }
+  if (q->main) { main_push(work_main, w, true); return; }
+  if (q->global) { pool_submit(NORMAL, w); return; }
   Work *ready = NULL, **tail = &ready;
   pthread_mutex_lock(&q->lock);
   w->next = NULL;
@@ -345,7 +426,6 @@ static Work *work_block(const void *block) {
   w->block = _Block_copy(block);
   return w;
 }
-static Work *work_fn(apx_fn fn, void *ctx) { Work *w = calloc(1, sizeof *w); w->fn = fn; w->ctx = ctx; return w; }
 static Queue *checked(Object *o) { if (!o) apx_fail(134, "dispatch was given a NULL queue"); return IMPL(Queue, o); }
 
 static void dispatch_async(Object *q, void *block) { enqueue(checked(q), work_block(block)); }
@@ -362,15 +442,18 @@ static void main_sync(void *p) {
   pthread_cond_signal(&s->wait.cond);
   pthread_mutex_unlock(&s->lock);
 }
-static void sync_work(Object *o, Work *w) {
-  Queue *q = checked(o);
+static void sync_work(Queue *q, Work *w);
+typedef struct { Queue *q; Work *w; } Admitted;
+static void call_admitted(void *p) { Admitted *a = p; call(a->q, a->w); }
+static void sync_work(Queue *q, Work *w) {
+  w->borrowed = true;
   if (q->global) { call(q, w); return; }
   if (on_queue(q) && (!q->concurrent || w->barrier))
     apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: dispatch_sync called on queue \"%s\" already owned by current thread", q->label);
   if (q->main) {
     MainSync s = {.w = w, .lock = PTHREAD_MUTEX_INITIALIZER};
     cond_init(&s.wait.cond);
-    apx_main_async(main_sync, &s);
+    main_push(main_sync, &s, true);
     pthread_mutex_lock(&s.lock);
     while (!s.wait.go) pthread_cond_wait(&s.wait.cond, &s.lock);
     pthread_mutex_unlock(&s.lock);
@@ -390,12 +473,24 @@ static void sync_work(Object *o, Work *w) {
   while (!me.go) pthread_cond_wait(&me.cond, &q->lock);
   pthread_mutex_unlock(&q->lock);
   pthread_cond_destroy(&me.cond);
-  call(q, w);
+  Queue *target = atomic_load(&q->target);
+  if (target) {  // its turn there too; on the main thread, if that is where the chain ends
+    Admitted a = {q, w};
+    Work outer = {.fn = call_admitted, .ctx = &a};
+    sync_work(target, &outer);
+  } else call(q, w);
   queue_done(q);
 }
-static void dispatch_sync(Object *q, void *block) { Work w = {.block = block}; hold(checked(q)); Queue *k = IMPL(Queue, q); sync_work(q, &w); drop(k); }
-static void dispatch_sync_f(Object *q, void *ctx, apx_fn fn) { Work w = {.fn = fn, .ctx = ctx}; sync_work(q, &w); }
-static void dispatch_barrier_sync(Object *q, void *block) { Work w = {.block = block, .barrier = true}; sync_work(q, &w); }
+static void sync_on(Object *o, Work w) {
+  Queue *q = hold(checked(o));  // the work may release the queue
+  if (!w.block && !w.fn) apx_fail(134, "dispatch was given a NULL block");
+  sync_work(q, &w);
+  drop(q);
+}
+static void dispatch_sync(Object *q, void *block) { sync_on(q, (Work){.block = block}); }
+static void dispatch_sync_f(Object *q, void *ctx, apx_fn fn) { sync_on(q, (Work){.fn = fn, .ctx = ctx}); }
+static void dispatch_barrier_sync(Object *q, void *block) { sync_on(q, (Work){.block = block, .barrier = true}); }
+static void dispatch_barrier_sync_f(Object *q, void *ctx, apx_fn fn) { sync_on(q, (Work){.fn = fn, .ctx = ctx, .barrier = true}); }
 
 static void dispatch_queue_set_specific(Object *o, const void *key, void *value, apx_fn destroy) {
   Queue *q = checked(o);
@@ -424,80 +519,77 @@ static void assert_queue(Object *o) {
 static void assert_queue_not(Object *o) {
   if (on_queue(checked(o))) apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: Assertion failed: Block was not expected to execute on queue [%s]", IMPL(Queue, o)->label);
 }
+struct Source;
+static void source_set_queue(struct Source *s, Queue *q);
 static void dispatch_set_target_queue(Object *o, Object *target) {
-  if (((Object *)o)->isa != cls_queue) return;
-  Queue *q = IMPL(Queue, o), *old = q->target;
-  q->target = target ? hold(IMPL(Queue, target)) : NULL;
-  drop(old);
+  Queue *t = target ? IMPL(Queue, target) : NULL;
+  if (o->isa == cls_source) { source_set_queue(o->impl, t ? t : DEFAULT_QUEUE); return; }
+  if (o->isa != cls_queue) return;
+  Queue *q = IMPL(Queue, o);
+  for (Queue *up = t; up; up = up->target) if (up == q) apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: Cycle in target queues");
+  // The old one stays for as long as the process does: another thread may be about to hand it work, and apps set targets once.
+  atomic_store(&q->target, t && !t->global ? hold(t) : NULL);
 }
 
 // ---- Timers for dispatch_after and timer sources: one thread that hands due work to its queue ----
-struct Source;
-typedef struct Alarm { struct Alarm *next; double at; Queue *queue; Work *work; struct Source *source; } Alarm;
+typedef struct { Queue *queue; Work *work; struct Source *source; } Alarm;  // the work for its queue, or the source to fire
 static pthread_mutex_t alarm_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t alarm_cond;
-static Alarm *alarms;
+static Heap alarms;
+static uint64_t alarm_order;  // equal times run first come, first served
 static bool alarm_thread;
-static void source_fire(struct Source *s);
+static void source_fire(struct Source *s, double at);
 
 static void *alarm_main(void *arg) {
   (void)arg;
   pthread_setname_np(pthread_self(), "dispatch-timers");
   pthread_mutex_lock(&alarm_lock);
   for (;;) {
-    double now = apx_now(), next = INFINITY;
-    Alarm **due = NULL;
-    for (Alarm **p = &alarms; *p; p = &(*p)->next) {
-      if ((*p)->at <= now) { if (!due || (*p)->at < (*due)->at) due = p; }
-      else if ((*p)->at < next) next = (*p)->at;
-    }
-    if (due) {
-      Alarm *a = *due;
-      *due = a->next;
-      pthread_mutex_unlock(&alarm_lock);
-      if (a->source) source_fire(a->source);
-      else { enqueue(a->queue, a->work); drop(a->queue); }
-      drop(a->source);
-      free(a);
-      pthread_mutex_lock(&alarm_lock);
+    if (!alarms.n) { pthread_cond_wait(&alarm_cond, &alarm_lock); continue; }
+    double at = alarms.v[1].at;
+    if (at > apx_now()) {
+      struct timespec ts = abs_time(at);
+      pthread_cond_timedwait(&alarm_cond, &alarm_lock, &ts);
       continue;
     }
-    if (next == INFINITY) pthread_cond_wait(&alarm_cond, &alarm_lock);
-    else { struct timespec ts = abs_time(next); pthread_cond_timedwait(&alarm_cond, &alarm_lock, &ts); }
+    Alarm *a = heap_take(&alarms, 1);
+    pthread_mutex_unlock(&alarm_lock);
+    if (a->source) source_fire(a->source, at);
+    else { enqueue(a->queue, a->work); drop(a->queue); }
+    drop(a->source);
+    free(a);
+    pthread_mutex_lock(&alarm_lock);
   }
   return NULL;
 }
-static void alarm_add(Alarm a) {
-  Alarm *n = malloc(sizeof *n);
-  *n = a;
-  n->next = NULL;
+static void alarm_add(double at, Alarm a) {
+  Alarm *kept = malloc(sizeof *kept);
+  *kept = a;
   pthread_mutex_lock(&alarm_lock);
-  // Kept in order of arrival, so that equal times run first come, first served.
-  Alarm **p = &alarms;
-  while (*p) p = &(*p)->next;
-  *p = n;
+  heap_add(&alarms, (Due){at, alarm_order++, kept});
   if (!alarm_thread) {
     pthread_t t;
     if (pthread_create(&t, NULL, alarm_main, NULL)) apx_fail(134, "cannot start the timer thread");
     pthread_detach(t);
     alarm_thread = true;
   }
-  pthread_cond_signal(&alarm_cond);
+  if (alarms.v[1].what == kept) pthread_cond_signal(&alarm_cond);
   pthread_mutex_unlock(&alarm_lock);
 }
 static void alarm_remove(struct Source *s) {
+  int found = 0;
   pthread_mutex_lock(&alarm_lock);
-  for (Alarm **p = &alarms; *p;) {
-    if ((*p)->source == s) { Alarm *a = *p; *p = a->next; drop(s); free(a); }
-    else p = &(*p)->next;
-  }
+  for (size_t i = 1; i <= alarms.n; i++)
+    if (((Alarm *)alarms.v[i].what)->source == s) { free(heap_take(&alarms, i)); found++; i = 0; }
   pthread_mutex_unlock(&alarm_lock);
+  while (found--) drop(s);
 }
 
 // A dispatch_time_t is nanoseconds of uptime, or minus the nanoseconds since 1970 for a wall time.
 static int64_t wall_ns(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 static uint64_t dispatch_time(uint64_t base, int64_t delta) {
   if (base == ~0ull) return base;
+  if (base == ~1ull) base = (uint64_t)-wall_ns();  // DISPATCH_WALLTIME_NOW
   if ((int64_t)base < 0) { int64_t w = -(int64_t)base + delta; return w > 1 ? (uint64_t)-w : ~0ull; }
   int64_t t = base ? (int64_t)base : (int64_t)(apx_now() * 1e9);
   if (delta > 0 && t > INT64_MAX - delta) return ~0ull;
@@ -510,16 +602,18 @@ static uint64_t dispatch_walltime(const struct timespec *t, int64_t delta) {
 }
 static double when(uint64_t t) {  // on apx_now()'s clock
   if (t == ~0ull) return INFINITY;
-  if (!t) return apx_now();
+  if (!t || t == ~1ull) return apx_now();
   if ((int64_t)t < 0) return apx_now() + (double)(-(int64_t)t - wall_ns()) / 1e9;
   return (double)t / 1e9;
 }
+static void main_due(void *w) { enqueue(main_impl(), w); }
 static void after(uint64_t t, Object *o, Work *w) {
   Queue *q = checked(o);
   double at = when(t);
   if (at == INFINITY) { w->queue = hold(q); work_free(w); return; }
-  if (q->main) { w->queue = hold(q); apx_timer_start(at, 0, work_main, w); return; }  // a main-loop timer, which `settle` sees
-  alarm_add((Alarm){.at = at, .queue = hold(q), .work = w});
+  if (at <= apx_now()) { enqueue(q, w); return; }
+  if (q->main) { apx_timer_start(at, 0, main_due, w); return; }  // a main-loop timer, which `settle` sees
+  alarm_add(at, (Alarm){.queue = hold(q), .work = w});
 }
 static void dispatch_after(uint64_t t, Object *q, void *block) { after(t, q, work_block(block)); }
 static void dispatch_after_f(uint64_t t, Object *q, void *ctx, apx_fn fn) { after(t, q, work_fn(fn, ctx)); }
@@ -528,15 +622,17 @@ static void dispatch_after_f(uint64_t t, Object *q, void *ctx, apx_fn fn) { afte
 typedef struct Source {
   Counted c;
   pthread_mutex_t lock;
-  int kind;  // 0 timer, 1 data add, 2 data or, 3 not supported
+  enum { TIMER, DATA_ADD, DATA_OR, DATA_REPLACE, UNSUPPORTED } kind;
   Queue *queue;
   void *handler, *cancel_handler, *registration;
   apx_fn handler_f, cancel_f;
   void *context;
   int suspended;
-  bool cancelled, cancel_sent, queued, armed;
+  bool inactive;  // not yet activated or resumed: suspended once
+  bool cancelled, cancel_sent, busy, armed;  // busy: one of its handlers is queued or running, and they never overlap
   double interval, next_at;
   uint64_t pending, data;
+  uintptr_t handle, mask;
 } Source;
 static char source_timer[64], source_add[64], source_or[64], source_replace[64];
 static void source_destroy(void *p) {
@@ -552,24 +648,33 @@ static void source_dealloc(Object *o, SEL sel) {
   s->cancelled = true;
   pthread_mutex_unlock(&s->lock);
   alarm_remove(s);
+  // A block that is part of the source may be running, so it is not touched here: the last reference releases it.
   drop(s);
   object_dispose(o);
 }
 static Object *dispatch_source_create(const void *type, uintptr_t handle, uintptr_t mask, Object *queue) {
-  (void)handle; (void)mask;
   Source *s = counted(sizeof *s, source_destroy);
   pthread_mutex_init(&s->lock, NULL);
-  s->kind = type == source_timer ? 0 : type == source_add ? 1 : type == source_or ? 2 : 3;
-  if (s->kind == 3) apx_gap("dispatch_source_create for a kind other than timer or data");
-  s->queue = hold(queue ? IMPL(Queue, queue) : IMPL(Queue, &global_queues[1]));
-  s->suspended = 1;
+  s->handle = handle;
+  s->mask = mask;
+  s->kind = type == source_timer ? TIMER : type == source_add ? DATA_ADD : type == source_or ? DATA_OR : type == source_replace ? DATA_REPLACE : UNSUPPORTED;
+  if (s->kind == UNSUPPORTED) apx_gap("dispatch_source_create for a kind other than timer or data");
+  s->queue = hold(queue ? IMPL(Queue, queue) : DEFAULT_QUEUE);
+  s->suspended = s->inactive = 1;
   s->next_at = INFINITY;
   return object(cls_source, s);
+}
+static void source_next(Source *s);
+static void source_ended(Source *s) {
+  pthread_mutex_lock(&s->lock);
+  s->busy = false;
+  source_next(s);
+  pthread_mutex_unlock(&s->lock);
+  drop(s);
 }
 static void source_event(void *p) {
   Source *s = p;
   pthread_mutex_lock(&s->lock);
-  s->queued = false;
   bool ok = !s->cancelled && !s->suspended;
   if (ok) { s->data = s->pending; s->pending = 0; }
   void *b = ok && s->handler ? _Block_copy(s->handler) : NULL;
@@ -577,20 +682,55 @@ static void source_event(void *p) {
   pthread_mutex_unlock(&s->lock);
   if (b) { CALL_BLOCK(b); _Block_release(b); }
   else if (f) f(s->context);
-  drop(s);
+  source_ended(s);
 }
-static void source_queue(Source *s) {  // lock held
-  if (!s->pending || s->queued || s->suspended || s->cancelled) return;
-  s->queued = true;
-  enqueue(s->queue, work_fn(source_event, hold(s)));
+static void source_registered(void *p) {
+  Source *s = p;
+  pthread_mutex_lock(&s->lock);
+  void *b = s->registration;
+  s->registration = NULL;
+  bool ok = !s->cancelled;
+  pthread_mutex_unlock(&s->lock);
+  if (b && ok) CALL_BLOCK(b);
+  _Block_release(b);
+  source_ended(s);
+}
+static void source_cancelled(void *p) {
+  Source *s = p;
+  pthread_mutex_lock(&s->lock);
+  void *h = s->handler, *c = s->cancel_handler;
+  s->handler = s->cancel_handler = NULL;
+  pthread_mutex_unlock(&s->lock);
+  if (c) CALL_BLOCK(c);
+  else if (s->cancel_f) s->cancel_f(s->context);
+  _Block_release(c);
+  _Block_release(h);
+  drop(s);  // busy to the end: nothing follows
+}
+// Queues the handler whose turn it is. lock held
+static void source_next(Source *s) {
+  if (s->busy || s->suspended || s->cancel_sent) return;
+  apx_fn fn = s->cancelled ? source_cancelled : s->registration ? source_registered : s->pending ? source_event : NULL;
+  if (!fn) return;
+  s->busy = true;
+  s->cancel_sent = s->cancelled;
+  enqueue(s->queue, work_fn(fn, hold(s)));
+}
+static void source_set_queue(Source *s, Queue *q) {
+  pthread_mutex_lock(&s->lock);
+  Queue *old = s->queue;
+  s->queue = hold(q);
+  pthread_mutex_unlock(&s->lock);
+  drop(old);
 }
 static void source_arm(Source *s) {  // lock held
   if (s->kind || s->armed || s->suspended || s->cancelled || s->next_at == INFINITY) return;
   s->armed = true;
-  alarm_add((Alarm){.at = s->next_at, .source = hold(s)});
+  alarm_add(s->next_at, (Alarm){.source = hold(s)});
 }
-static void source_fire(Source *s) {
+static void source_fire(Source *s, double at) {
   pthread_mutex_lock(&s->lock);
+  if (at != s->next_at) { pthread_mutex_unlock(&s->lock); return; }  // rescheduled meanwhile, which armed it anew
   s->armed = false;
   double now = apx_now();
   if (!s->cancelled && s->next_at <= now) {
@@ -600,7 +740,7 @@ static void source_fire(Source *s) {
       s->pending += (uint64_t)missed;
       s->next_at += (missed + 1) * s->interval;
     } else s->next_at = INFINITY;
-    source_queue(s);
+    source_next(s);
   }
   source_arm(s);
   pthread_mutex_unlock(&s->lock);
@@ -630,35 +770,23 @@ static void dispatch_source_set_cancel_handler(Object *o, void *b) { Source *s =
 static void dispatch_source_set_registration_handler(Object *o, void *b) { Source *s = IMPL(Source, o); set_block(s, &s->registration, b); }
 static void dispatch_source_set_event_handler_f(Object *o, apx_fn f) { IMPL(Source, o)->handler_f = f; }
 static void dispatch_source_set_cancel_handler_f(Object *o, apx_fn f) { IMPL(Source, o)->cancel_f = f; }
-static void source_cancelled(void *p) {
-  Source *s = p;
-  pthread_mutex_lock(&s->lock);
-  void *h = s->handler, *c = s->cancel_handler;
-  s->handler = s->cancel_handler = NULL;
-  pthread_mutex_unlock(&s->lock);
-  if (c) CALL_BLOCK(c);
-  else if (s->cancel_f) s->cancel_f(s->context);
-  _Block_release(c);
-  _Block_release(h);
-  drop(s);
-}
 static void dispatch_source_cancel(Object *o) {
   Source *s = IMPL(Source, o);
   alarm_remove(s);
   pthread_mutex_lock(&s->lock);
   s->cancelled = true;
-  bool send = !s->cancel_sent && !s->suspended;
-  if (send) s->cancel_sent = true;
+  source_next(s);
   pthread_mutex_unlock(&s->lock);
-  if (send) enqueue(s->queue, work_fn(source_cancelled, hold(s)));
 }
 static intptr_t dispatch_source_testcancel(Object *o) { return IMPL(Source, o)->cancelled; }
 static uintptr_t dispatch_source_get_data(Object *o) { return IMPL(Source, o)->data; }
+static uintptr_t dispatch_source_get_handle(Object *o) { return IMPL(Source, o)->handle; }
+static uintptr_t dispatch_source_get_mask(Object *o) { return IMPL(Source, o)->mask; }
 static void dispatch_source_merge_data(Object *o, uintptr_t v) {
   Source *s = IMPL(Source, o);
   pthread_mutex_lock(&s->lock);
-  s->pending = s->kind == 2 ? s->pending | v : s->pending + v;
-  source_queue(s);
+  s->pending = s->kind == DATA_OR ? s->pending | v : s->kind == DATA_REPLACE ? v : s->pending + v;
+  source_next(s);
   pthread_mutex_unlock(&s->lock);
 }
 
@@ -666,33 +794,32 @@ static void resume_source(Source *s) {
   pthread_mutex_lock(&s->lock);
   if (s->suspended <= 0) apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: Over-resume of an object");
   s->suspended--;
-  bool active = !s->suspended, send = active && s->cancelled && !s->cancel_sent;
-  if (send) s->cancel_sent = true;
-  if (active) { source_queue(s); source_arm(s); }
-  void *reg = active ? s->registration : NULL;
-  if (reg) s->registration = NULL;
+  s->inactive = false;
+  source_next(s);
+  source_arm(s);
   pthread_mutex_unlock(&s->lock);
-  if (send) enqueue(s->queue, work_fn(source_cancelled, hold(s)));
-  if (reg) { Work *w = calloc(1, sizeof *w); w->block = reg; enqueue(s->queue, w); }
 }
-static void dispatch_resume(Object *o) {
-  if (o->isa == cls_source) { resume_source(IMPL(Source, o)); return; }
-  if (o->isa != cls_queue) return;
-  Queue *q = IMPL(Queue, o);
+static void resume_queue(Queue *q) {
   Work *ready = NULL, **tail = &ready;
   pthread_mutex_lock(&q->lock);
   if (q->suspended <= 0) apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: Over-resume of an object");
   q->suspended--;
+  q->inactive = false;
   queue_admit(q, &tail);
   pthread_mutex_unlock(&q->lock);
   start(ready);
+}
+static void dispatch_resume(Object *o) {
+  if (o->isa == cls_source) resume_source(IMPL(Source, o));
+  else if (o->isa == cls_queue) resume_queue(IMPL(Queue, o));
 }
 static void dispatch_suspend(Object *o) {
   if (o->isa == cls_source) { Source *s = IMPL(Source, o); pthread_mutex_lock(&s->lock); s->suspended++; pthread_mutex_unlock(&s->lock); }
   else if (o->isa == cls_queue) { Queue *q = IMPL(Queue, o); pthread_mutex_lock(&q->lock); q->suspended++; pthread_mutex_unlock(&q->lock); }
 }
 static void dispatch_activate(Object *o) {  // starts an inactive object; no effect on an active one
-  if (o->isa == cls_source && IMPL(Source, o)->suspended == 1) resume_source(IMPL(Source, o));
+  if (o->isa == cls_source && IMPL(Source, o)->inactive) resume_source(IMPL(Source, o));
+  else if (o->isa == cls_queue && IMPL(Queue, o)->inactive) resume_queue(IMPL(Queue, o));
 }
 
 // ---- Groups ----
@@ -786,12 +913,13 @@ static intptr_t dispatch_semaphore_wait(Object *o, uint64_t t) {
 // ---- once, apply, blocks ----
 static pthread_mutex_t once_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t once_cond = PTHREAD_COND_INITIALIZER;
-static void once(_Atomic long *p, void *block, apx_fn fn, void *ctx) {
+static void once(_Atomic long *p, void *block, apx_fn fn, void *ctx) {  // *p: 0, the thread that runs it, or ~0
   if (atomic_load(p) == ~0l) return;
+  if (atomic_load(p) == gettid()) apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: trying to lock recursively: dispatch_once inside its own block");
   pthread_mutex_lock(&once_lock);
-  while (atomic_load(p) == 1) pthread_cond_wait(&once_cond, &once_lock);
+  while (atomic_load(p) != ~0l && atomic_load(p)) pthread_cond_wait(&once_cond, &once_lock);
   if (atomic_load(p) == ~0l) { pthread_mutex_unlock(&once_lock); return; }
-  atomic_store(p, 1);
+  atomic_store(p, gettid());
   pthread_mutex_unlock(&once_lock);
   if (block) CALL_BLOCK(block);
   else fn(ctx);
@@ -803,12 +931,13 @@ static void once(_Atomic long *p, void *block, apx_fn fn, void *ctx) {
 static void dispatch_once(_Atomic long *p, void *block) { once(p, block, NULL, NULL); }
 static void dispatch_once_f(_Atomic long *p, void *ctx, apx_fn fn) { once(p, NULL, fn, ctx); }
 
-typedef struct { Counted c; pthread_mutex_t lock; pthread_cond_t cond; atomic_size_t next, done; size_t n; void *block; Queue *q; } Apply;
+typedef struct { Counted c; pthread_mutex_t lock; pthread_cond_t cond; atomic_size_t next, done; size_t n; void *block; void (*fn)(void *, size_t); void *ctx; Queue *q; int helpers; } Apply;
 static void apply_destroy(void *p) { Apply *a = p; pthread_mutex_destroy(&a->lock); pthread_cond_destroy(&a->cond); }
 static void apply_run(void *p) {
   Apply *a = p;
   for (size_t i; (i = atomic_fetch_add(&a->next, 1)) < a->n;) {
-    ((void (*)(void *, size_t))(void *)((ApxBlock *)a->block)->invoke)(a->block, i);
+    if (a->fn) a->fn(a->ctx, i);
+    else ((void (*)(void *, size_t))(void *)((ApxBlock *)a->block)->invoke)(a->block, i);
     if (atomic_fetch_add(&a->done, 1) + 1 == a->n) {
       pthread_mutex_lock(&a->lock);
       pthread_cond_signal(&a->cond);
@@ -816,26 +945,43 @@ static void apply_run(void *p) {
     }
   }
 }
-static void apply_help(void *p) { apply_run(p); drop(p); }
-static void dispatch_apply(size_t n, Object *o, void *block) {
-  Queue *q = o ? IMPL(Queue, o) : IMPL(Queue, &global_queues[1]);
+static void apply_help(void *p) {
+  Apply *a = p;
+  Frame f = {frame, a->q};
+  frame = &f;
+  apply_run(a);
+  frame = f.up;
+  drop(a);
+}
+static void apply_all(void *p) {  // as work of its queue, which so counts it: a barrier waits for all of it
+  Apply *a = p;
+  for (int i = 0; i < a->helpers; i++) enqueue(DEFAULT_QUEUE, work_fn(apply_help, hold(a)));
+  apply_run(a);  // the caller works too, so this ends even when every worker is taken; a late helper finds no index left
+  pthread_mutex_lock(&a->lock);
+  while (atomic_load(&a->done) < a->n) pthread_cond_wait(&a->cond, &a->lock);
+  pthread_mutex_unlock(&a->lock);
+}
+static void apply(size_t n, Object *o, void *block, void (*fn)(void *, size_t), void *ctx) {
+  Queue *q = o ? IMPL(Queue, o) : DEFAULT_QUEUE;
   if (!n) return;
+  bool wide = true;
+  for (Queue *up = q; up; up = up->target) wide &= up->concurrent;
   long cpus = sysconf(_SC_NPROCESSORS_ONLN);
   Apply *a = counted(sizeof *a, apply_destroy);
   pthread_mutex_init(&a->lock, NULL);
   cond_init(&a->cond);
   a->n = n;
   a->block = block;
-  if (q->concurrent || q->global)
-    for (long i = 1; i < cpus && (size_t)i < n; i++) enqueue(IMPL(Queue, &global_queues[1]), work_fn(apply_help, hold(a)));
-  // The caller works too, so this ends even when every worker is taken. A late helper finds no index left.
-  if (q->concurrent || q->global || on_queue(q)) apply_run(a);
-  else { Work w = {.fn = apply_run, .ctx = a}; Object tmp = {cls_queue, q}; sync_work(&tmp, &w); }
-  pthread_mutex_lock(&a->lock);
-  while (atomic_load(&a->done) < n) pthread_cond_wait(&a->cond, &a->lock);
-  pthread_mutex_unlock(&a->lock);
+  a->fn = fn;
+  a->ctx = ctx;
+  a->q = q;  // the caller's until every index is done, and later helpers only compare it
+  if (wide) a->helpers = (int)((size_t)cpus < n ? (size_t)cpus : n) - 1;
+  if (on_queue(q)) apply_all(a);
+  else sync_work(q, &(Work){.fn = apply_all, .ctx = a});
   drop(a);
 }
+static void dispatch_apply(size_t n, Object *q, void *block) { apply(n, q, block, NULL, NULL); }
+static void dispatch_apply_f(size_t n, Object *q, void *ctx, void (*fn)(void *, size_t)) { apply(n, q, NULL, fn, ctx); }
 
 // A block made by dispatch_block_create wraps the original with a state that can be cancelled and waited for.
 typedef struct { Counted c; atomic_int cancelled; Object *group; } BlockState;
@@ -877,11 +1023,19 @@ static void dispatch_set_context(Object *o, void *ctx) {
 }
 static void *dispatch_get_context(Object *o) { return o->isa == cls_source ? IMPL(Source, o)->context : o->isa == cls_queue || o->isa == cls_static ? IMPL(Queue, o)->context : NULL; }
 static void dispatch_set_finalizer_f(Object *o, apx_fn fn) { if (o->isa == cls_queue) IMPL(Queue, o)->finalizer = fn; }
-static unsigned dispatch_queue_get_qos_class(Object *o, int *rel) { (void)o; if (rel) *rel = 0; return 0x15; }
-static unsigned qos_class_self(void) { return apx_is_main_thread() ? 0x21 : 0x15; }
+static unsigned dispatch_queue_get_qos_class(Object *o, int *rel) {
+  Queue *q = checked(o);
+  if (rel) *rel = q->relative;
+  return q->qos;
+}
+static unsigned qos_class_self(void) {
+  for (Frame *f = frame; f; f = f->up) if (f->q->qos) return f->q->qos;
+  return apx_is_main_thread() ? 0x21 : 0x15;
+}
+static unsigned qos_class_main(void) { return 0x21; }
 static Object *dispatch_get_current_queue(void) {
   Queue *q = current_queue();
-  return !q || q->main ? (Object *)&apx_main_queue : q->global ? &global_queues[1] : objc_autorelease(object(cls_queue, hold(q)));
+  return !q || q->main ? (Object *)&apx_main_queue : q->global ? &global_queues[q->slot] : objc_autorelease(object(cls_queue, hold(q)));
 }
 
 void apx_dispatch_early_init(void) {
@@ -904,41 +1058,46 @@ void apx_dispatch_init(void) {
   apx_main_queue.isa = cls_static;
   apx_main_queue.impl = queue_new("com.apple.main-thread", false);
   apx_main_queue.impl->main = true;
-  static const char *const labels[] = {"user-initiated", "default", "utility", "background"};
-  for (int i = 0; i < 4; i++) {
+  apx_main_queue.impl->qos = 0x21;
+  queue_attr_concurrent.isa = cls_static;
+  for (int i = 0; i < GLOBAL_QUEUES; i++) {
     char label[64];
-    snprintf(label, sizeof label, "com.apple.root.%s-qos", labels[i]);
+    snprintf(label, sizeof label, "com.apple.root.%s-qos", globals[i].name);
     global_queues[i] = (Object){cls_static, queue_new(label, true)};
-    IMPL(Queue, &global_queues[i])->global = true;
+    Queue *q = IMPL(Queue, &global_queues[i]);
+    q->global = true;
+    q->slot = (uint8_t)i;
+    q->qos = globals[i].qos;
   }
 }
 
 #define AS(name, fn) {name, (void *)fn}
 const ApxSym apx_syms_dispatch[] = {
     // SYMBOLS-BEGIN
-    {"__dispatch_main_q", &apx_main_queue}, {"__dispatch_queue_attr_concurrent", queue_attr_concurrent},
+    {"__dispatch_main_q", &apx_main_queue}, {"__dispatch_queue_attr_concurrent", &queue_attr_concurrent},
     {"__dispatch_source_type_timer", source_timer}, {"__dispatch_source_type_data_add", source_add},
     {"__dispatch_source_type_data_or", source_or}, {"__dispatch_source_type_data_replace", source_replace},
     X(dispatch_queue_create) AS("_dispatch_queue_create_with_target$V2", dispatch_queue_create_with_target),
     AS("_dispatch_queue_create_with_target", dispatch_queue_create_with_target),
-    X(dispatch_queue_attr_make_with_qos_class) AS("_dispatch_queue_attr_make_initially_inactive", attr_same),
-    AS("_dispatch_queue_attr_make_with_autorelease_frequency", attr_same),
+    X(dispatch_queue_attr_make_with_qos_class) X(dispatch_queue_attr_make_initially_inactive)
+    X(dispatch_queue_attr_make_with_autorelease_frequency)
     X(dispatch_get_global_queue) X(dispatch_queue_get_label) X(dispatch_async) X(dispatch_async_f) X(dispatch_sync) X(dispatch_sync_f)
     X(dispatch_barrier_async) X(dispatch_barrier_async_f) X(dispatch_barrier_sync)
+    X(dispatch_barrier_sync_f) AS("_dispatch_async_and_wait_f", dispatch_sync_f), AS("_dispatch_barrier_async_and_wait_f", dispatch_barrier_sync_f),
     AS("_dispatch_async_and_wait", dispatch_sync), AS("_dispatch_barrier_async_and_wait", dispatch_barrier_sync),
     X(dispatch_queue_set_specific) X(dispatch_queue_get_specific) X(dispatch_get_specific) X(dispatch_set_target_queue)
     AS("_dispatch_assert_queue$V2", assert_queue), AS("_dispatch_assert_queue_not$V2", assert_queue_not),
     AS("_dispatch_assert_queue_barrier", assert_queue), AS("_dispatch_assert_queue", assert_queue), AS("_dispatch_assert_queue_not", assert_queue_not),
-    X(dispatch_time) X(dispatch_walltime) X(dispatch_after) X(dispatch_after_f) X(dispatch_once) X(dispatch_once_f) X(dispatch_apply)
+    X(dispatch_time) X(dispatch_walltime) X(dispatch_after) X(dispatch_after_f) X(dispatch_once) X(dispatch_once_f) X(dispatch_apply) X(dispatch_apply_f)
     X(dispatch_group_create) X(dispatch_group_enter) X(dispatch_group_leave) X(dispatch_group_async) X(dispatch_group_async_f)
     X(dispatch_group_notify) X(dispatch_group_notify_f) X(dispatch_group_wait)
     X(dispatch_semaphore_create) X(dispatch_semaphore_signal) X(dispatch_semaphore_wait)
     X(dispatch_source_create) X(dispatch_source_set_timer) X(dispatch_source_set_event_handler) X(dispatch_source_set_event_handler_f)
     X(dispatch_source_set_cancel_handler) X(dispatch_source_set_cancel_handler_f) X(dispatch_source_set_registration_handler)
-    X(dispatch_source_cancel) X(dispatch_source_testcancel) X(dispatch_source_get_data) X(dispatch_source_merge_data)
+    X(dispatch_source_cancel) X(dispatch_source_testcancel) X(dispatch_source_get_data) X(dispatch_source_get_handle) X(dispatch_source_get_mask) X(dispatch_source_merge_data)
     X(dispatch_resume) X(dispatch_suspend) X(dispatch_activate) AS("_dispatch_retain", objc_retain), AS("_dispatch_release", objc_release),
     X(dispatch_set_context) X(dispatch_get_context) X(dispatch_set_finalizer_f) X(dispatch_queue_get_qos_class) X(qos_class_self)
-    AS("_qos_class_main", qos_class_self), X(dispatch_get_current_queue) AS("_dispatch_main", apx_run_loop_forever),
+    X(qos_class_main) X(dispatch_get_current_queue) AS("_dispatch_main", apx_run_loop_forever),
     X(dispatch_block_create) X(dispatch_block_create_with_qos_class) X(dispatch_block_cancel) X(dispatch_block_testcancel)
     X(dispatch_block_wait) X(dispatch_block_notify) X(dispatch_block_perform)
     // SYMBOLS-END

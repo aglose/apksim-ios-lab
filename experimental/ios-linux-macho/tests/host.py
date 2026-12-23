@@ -13,10 +13,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE.parent / "build"))
 DIR = OUT / "host-check"
 # Each is an app of its own: tests/host/NAME.m, run to the end. APX_NO_ARC in the file: compiled without ARC.
-CHECKS = ["ObjcCheck", "MemoryCheck"]
+CHECKS = ["ObjcCheck", "MemoryCheck", "GcdCheck", "StressCheck"]
 # Misuse that ends an app on iOS too: the check, its HOSTCHECK_CRASH, what the report says.
 CRASHES = [
     ("MemoryCheck", "weak", "Cannot form weak reference to instance"),
+    ("GcdCheck", "once", "dispatch_once"),
+    ("GcdCheck", "target", "dispatch_sync called on queue"),
 ]
 
 
