@@ -10,7 +10,7 @@ RUN python3 build.py frameworks apps
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 ca-certificates fonts-inter fonts-dejavu-core python3 \
+    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 ca-certificates fonts-inter fonts-dejavu-core python3 tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS dev
