@@ -494,7 +494,8 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   if (_tookTools) [self setToolbarHidden:gone animated:animated];
 }
 - (void)_apxBarSwiped:(UIPanGestureRecognizer *)pan {
-  if (!_hidesBarsOnSwipe || (pan.state != UIGestureRecognizerStateChanged && pan.state != UIGestureRecognizerStateEnded))
+  if (!_hidesBarsOnSwipe ||
+      (pan.state != UIGestureRecognizerStateChanged && pan.state != UIGestureRecognizerStateEnded))
     return;
   CGPoint t = [pan translationInView:_view];
   if (fabs(t.y) < 24 || fabs(t.y) < fabs(t.x)) return;
@@ -521,7 +522,8 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (void)_apxWatchForBars {
   if (!_view) return;
   if (_hidesBarsOnSwipe) [_view addGestureRecognizer:self.barHideOnSwipeGestureRecognizer];
-  if (_hidesBarsOnTap || _hidesBarsWhenVerticallyCompact) [_view addGestureRecognizer:self.barHideOnTapGestureRecognizer];
+  if (_hidesBarsOnTap || _hidesBarsWhenVerticallyCompact)
+    [_view addGestureRecognizer:self.barHideOnTapGestureRecognizer];
   [self _apxFollowCompact];
 }
 - (void)setHidesBarsOnSwipe:(BOOL)hides {

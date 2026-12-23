@@ -2,10 +2,11 @@
 #include <math.h>
 #include <stdio.h>
 extern int failures, checks;
-#define CHECK(ok, name, ...) \
-  do { \
-    checks++; \
-    if (!(ok)) failures++, printf("FAIL %s: ", name), printf(__VA_ARGS__), printf(" (%s:%d)\n", __FILE_NAME__, __LINE__); \
+#define CHECK(ok, name, ...)                                                                                     \
+  do {                                                                                                           \
+    checks++;                                                                                                    \
+    if (!(ok))                                                                                                   \
+      failures++, printf("FAIL %s: ", name), printf(__VA_ARGS__), printf(" (%s:%d)\n", __FILE_NAME__, __LINE__); \
   } while (0)
 #define NEAR(got, want, by, name) \
   do { \

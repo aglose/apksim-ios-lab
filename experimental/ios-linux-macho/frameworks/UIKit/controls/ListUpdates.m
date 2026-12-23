@@ -61,9 +61,10 @@
   if (before)
     [self _fail:[NSString stringWithFormat:@"attempt to %@ %@ %ld from section %ld which only contains %ld %@s before "
                                            @"the update", verb, _noun, (long)p.item, (long)p.section, n, _noun]];
-  [self _fail:[NSString stringWithFormat:@"attempt to %@ %@ %ld into section %ld, but there are only %ld %@s in section "
-                                         @"%ld after the update", verb, _noun, (long)p.item, (long)p.section, n, _noun,
-                                         (long)p.section]];
+  [self
+      _fail:[NSString stringWithFormat:@"attempt to %@ %@ %ld into section %ld, but there are only %ld %@s in section "
+                                       @"%ld after the update",
+                                       verb, _noun, (long)p.item, (long)p.section, n, _noun, (long)p.section]];
 }
 
 - (void)resolveFrom:(NSArray<NSNumber *> *)before to:(NSArray<NSNumber *> *)after {
@@ -90,11 +91,14 @@
   }
   NSInteger in = _insertedSections.count, out = _deletedSections.count;
   if (now != old + in - out)
-    [self _fail:[NSString stringWithFormat:
-                     @"Invalid update: invalid number of sections. The number of sections contained in the %@ after the "
-                     @"update (%ld) must be equal to the number of sections contained in the %@ before the update "
-                     @"(%ld), plus or minus the number of sections inserted or deleted (%ld inserted, %ld deleted).",
-                     _view, (long)now, _view, (long)old, (long)in, (long)out]];
+    [self
+        _fail:
+            [NSString
+                stringWithFormat:
+                    @"Invalid update: invalid number of sections. The number of sections contained in the %@ after the "
+                    @"update (%ld) must be equal to the number of sections contained in the %@ before the update "
+                    @"(%ld), plus or minus the number of sections inserted or deleted (%ld inserted, %ld deleted).",
+                    _view, (long)now, _view, (long)old, (long)in, (long)out]];
   [_insertedSections enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
     [self _checkSection:i verb:@"insert" count:now when:@"after"];
   }];
@@ -139,13 +143,14 @@
     long was = before[i].integerValue, is = after[s].integerValue;
     if (is == was - gone[i] - left[i] + come[s] + entered[s]) continue;
     wrong = [NSString
-        stringWithFormat:@"Invalid update: invalid number of %@s in section %ld. The number of %@s contained in an existing "
-                         @"section after the update (%ld) must be equal to the number of %@s contained in that section "
-                         @"before the update (%ld), plus or minus the number of %@s inserted or deleted from that section "
-                         @"(%ld inserted, %ld deleted) and plus or minus the number of %@s moved into or out of that "
-                         @"section (%ld moved in, %ld moved out).",
-                         _noun, (long)s, _noun, is, _noun, was, _noun, (long)come[s], (long)gone[i], _noun,
-                         (long)entered[s], (long)left[i]];
+        stringWithFormat:
+            @"Invalid update: invalid number of %@s in section %ld. The number of %@s contained in an existing "
+            @"section after the update (%ld) must be equal to the number of %@s contained in that section "
+            @"before the update (%ld), plus or minus the number of %@s inserted or deleted from that section "
+            @"(%ld inserted, %ld deleted) and plus or minus the number of %@s moved into or out of that "
+            @"section (%ld moved in, %ld moved out).",
+            _noun, (long)s, _noun, is, _noun, was, _noun, (long)come[s], (long)gone[i], _noun, (long)entered[s],
+            (long)left[i]];
   }
   free(gone), free(left), free(come), free(entered);
   // A place that does not exist is the clearer message, but only when the numbers agree does iOS get that far.

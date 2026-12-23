@@ -167,7 +167,8 @@ static void more(UIWindow *w) {
   until(^{ return (BOOL)(all[4].viewIfLoaded.window != nil); });
   CHECK(all[4].view.window && t.selectedViewController == all[4] && t.selectedIndex == 4, "one that has no tab", "%lu",
         (unsigned long)t.selectedIndex);
-  CHECK(all[4].navigationController == t.moreNavigationController && all[4].tabBarController == t, "is under More", "no");
+  CHECK(all[4].navigationController == t.moreNavigationController && all[4].tabBarController == t, "is under More",
+        "no");
   CHECK(t.tabBar.selectedItem == t.tabBar.items[4], "whose tab is on", "no");
   t.selectedIndex = 5;
   UINavigationController *six = (UINavigationController *)all[5];
@@ -183,7 +184,8 @@ static void more(UIWindow *w) {
   CHECK(six.viewControllers.count == 1 && six.parentViewController == t && all[4].parentViewController == t,
         "all are back where they came from", "%lu", (unsigned long)six.viewControllers.count);
   t.viewControllers = [all subarrayWithRange:NSMakeRange(0, 3)];
-  CHECK(t.tabBar.items.count == 3 && t.selectedIndex < 3, "three tabs without More", "%lu", (unsigned long)t.selectedIndex);
+  CHECK(t.tabBar.items.count == 3 && t.selectedIndex < 3, "three tabs without More", "%lu",
+        (unsigned long)t.selectedIndex);
 }
 
 void controllers(UIWindow *w) {
