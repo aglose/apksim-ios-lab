@@ -43,9 +43,9 @@ static const double kMargin = 16, kLow = 44;
 - (void)_apxApply:(UICollectionViewLayoutAttributes *)a {
   struct ApxListPlace was = [self _apxPlace], now = a->_list;
   [super _apxApply:a];
-  if (was.inList == now.inList && was.appearance == now.appearance && was.header == now.header && was.footer == now.footer &&
-      was.first == now.first && was.last == now.last && was.line == now.line && was.topLine == now.topLine &&
-      was.lineLeading == now.lineLeading && was.lineTrailing == now.lineTrailing)
+  if (was.inList == now.inList && was.appearance == now.appearance && was.header == now.header &&
+      was.footer == now.footer && was.first == now.first && was.last == now.last && was.line == now.line &&
+      was.topLine == now.topLine && was.lineLeading == now.lineLeading && was.lineTrailing == now.lineTrailing)
     return;
   [self setNeedsUpdateConfiguration];
 }
@@ -56,7 +56,8 @@ static const double kMargin = 16, kLow = 44;
 
 - (UIListContentConfiguration *)defaultContentConfiguration {
   struct ApxListPlace p = [self _apxPlace];
-  BOOL plain = p.appearance == UICollectionLayoutListAppearancePlain, side = p.appearance >= UICollectionLayoutListAppearanceSidebar;
+  BOOL plain = p.appearance == UICollectionLayoutListAppearancePlain,
+       side = p.appearance >= UICollectionLayoutListAppearanceSidebar;
   if (p.header)
     return side ? [UIListContentConfiguration sidebarHeaderConfiguration]
            : plain ? [UIListContentConfiguration plainHeaderConfiguration]
@@ -76,12 +77,14 @@ static const double kMargin = 16, kLow = 44;
 }
 - (UIBackgroundConfiguration *)defaultBackgroundConfiguration {
   struct ApxListPlace p = [self _apxPlace];
-  if (!p.inList || p.appearance >= UICollectionLayoutListAppearanceSidebar) return [UIBackgroundConfiguration clearConfiguration];
+  if (!p.inList || p.appearance >= UICollectionLayoutListAppearanceSidebar)
+    return [UIBackgroundConfiguration clearConfiguration];
   BOOL plain = p.appearance == UICollectionLayoutListAppearancePlain;
   if (p.header || p.footer)
     return plain ? [UIBackgroundConfiguration listPlainHeaderFooterConfiguration]
                  : [UIBackgroundConfiguration listGroupedHeaderFooterConfiguration];
-  return plain ? [UIBackgroundConfiguration listPlainCellConfiguration] : [UIBackgroundConfiguration listGroupedCellConfiguration];
+  return plain ? [UIBackgroundConfiguration listPlainCellConfiguration]
+               : [UIBackgroundConfiguration listGroupedCellConfiguration];
 }
 - (void)_apxFill:(UICellConfigurationState *)state {
   struct ApxListPlace p = [self _apxPlace];
@@ -89,7 +92,8 @@ static const double kMargin = 16, kLow = 44;
   UIBackgroundConfiguration *c = [self defaultBackgroundConfiguration];
   BOOL side = p.appearance >= UICollectionLayoutListAppearanceSidebar, chosen = self.selectedBackgroundView != nil;
   if (side) c.cornerRadius = 10;
-  if ((state.selected || state.highlighted) && !chosen && !p.header && !p.footer) c.backgroundColor = UIColor.systemGray4Color;
+  if ((state.selected || state.highlighted) && !chosen && !p.header && !p.footer)
+    c.backgroundColor = UIColor.systemGray4Color;
   [super setBackgroundConfiguration:c];
 }
 
@@ -118,7 +122,8 @@ static const double kMargin = 16, kLow = 44;
   return s;
 }
 static void place(NSMutableArray<UICellAccessory *> *side, UICellAccessory *a) {
-  UICellAccessoryPosition where = [a isKindOfClass:[UICellAccessoryCustomView class]] ? ((UICellAccessoryCustomView *)a).position : nil;
+  UICellAccessoryPosition where =
+      [a isKindOfClass:[UICellAccessoryCustomView class]] ? ((UICellAccessoryCustomView *)a).position : nil;
   NSUInteger i = where ? where([side copy]) : side.count;
   [side insertObject:a atIndex:MIN(i, side.count)];
 }
@@ -139,7 +144,8 @@ static void place(NSMutableArray<UICellAccessory *> *side, UICellAccessory *a) {
   }
   _leading = before.count;
   [before addObjectsFromArray:after];
-  NSMutableArray<ApxShownAccessory *> *old = [_marks mutableCopy] ?: [NSMutableArray array], *now = [NSMutableArray array];
+  NSMutableArray<ApxShownAccessory *> *old = [_marks mutableCopy] ?: [NSMutableArray array],
+                                      *now = [NSMutableArray array];
   for (UICellAccessory *a in before) {
     BOOL own = [a isKindOfClass:[UICellAccessoryCustomView class]];
     ApxShownAccessory *m = [[ApxShownAccessory alloc] init], *like = nil;
@@ -208,26 +214,31 @@ static void place(NSMutableArray<UICellAccessory *> *side, UICellAccessory *a) {
 
 // ---- Places ----
 
-static double width_of(UIView *v) { return v.bounds.size.width > 0 ? v.bounds.size.width : [v sizeThatFits:CGSizeZero].width; }
+static double width_of(UIView *v) {
+  return v.bounds.size.width > 0 ? v.bounds.size.width : [v sizeThatFits:CGSizeZero].width;
+}
 static void set_margins(UIView *content, const double margins[2]) {
-  // The margins are all of the cell's making: the layout keeps cells clear of the safe area already, and content that is
-  // swiped aside must not make room for what it crosses.
+  // The margins are all of the cell's making: the layout keeps cells clear of the safe area already, and content that
+  // is swiped aside must not make room for what it crosses.
   if (content.insetsLayoutMarginsFromSafeArea) content.insetsLayoutMarginsFromSafeArea = NO;
   if (content.preservesSuperviewLayoutMargins) content.preservesSuperviewLayoutMargins = NO;
-  NSDirectionalEdgeInsets m = NSDirectionalEdgeInsetsMake(11, margins[0], 11, margins[1]), was = content.directionalLayoutMargins;
+  NSDirectionalEdgeInsets m = NSDirectionalEdgeInsetsMake(11, margins[0], 11, margins[1]),
+                          was = content.directionalLayoutMargins;
   if (memcmp(&m, &was, sizeof m)) content.directionalLayoutMargins = m;
 }
 // What the accessories leave for the content view, and the margins in it.
 - (void)_apxContent:(double[2])from margins:(double[2])margins {
   double indent = _indentationLevel * _indentationWidth;
   double x = kMargin + (_indentsAccessories ? indent : 0), end = 0;
-  for (NSUInteger i = 0; i < _leading; i++) x += [_marks[i]->_accessory _apxWidth:width_of(_marks[i]->_view)] + (i ? kMargin : 0);
+  for (NSUInteger i = 0; i < _leading; i++)
+    x += [_marks[i]->_accessory _apxWidth:width_of(_marks[i]->_view)] + (i ? kMargin : 0);
   for (NSUInteger i = _leading; i < _marks.count; i++) {
     double w = [_marks[i]->_accessory _apxWidth:width_of(_marks[i]->_view)];
     end += w + (i > _leading ? 10 : kMargin);
   }
   from[0] = _leading ? x : 0, from[1] = end;
-  margins[0] = (_leading ? kMargin : x) + (_indentsAccessories ? 0 : indent), margins[1] = _marks.count > _leading ? 8 : kMargin;
+  margins[0] = (_leading ? kMargin : x) + (_indentsAccessories ? 0 : indent),
+  margins[1] = _marks.count > _leading ? 8 : kMargin;
 }
 - (CGSize)_apxSizeFor:(CGSize)size width:(BOOL)fitsWidth height:(BOOL)fitsHeight {
   [self _apxConfigure];
@@ -236,10 +247,12 @@ static void set_margins(UIView *content, const double margins[2]) {
   UIView *content = self.contentView;
   set_margins(content, margins);
   double beside = from[0] + from[1];
-  CGSize s = apx_fitting_size(content, nil, CGSizeMake(MAX(0, size.width - beside), size.height), fitsWidth, fitsHeight);
+  CGSize s =
+      apx_fitting_size(content, nil, CGSizeMake(MAX(0, size.width - beside), size.height), fitsWidth, fitsHeight);
   s.width = fitsWidth ? s.width + beside : size.width;
   struct ApxListPlace p = [self _apxPlace];
-  if (fitsHeight && !p.header && !p.footer && [content isKindOfClass:[UIListContentView class]]) s.height = MAX(kLow, s.height);
+  if (fitsHeight && !p.header && !p.footer && [content isKindOfClass:[UIListContentView class]])
+    s.height = MAX(kLow, s.height);
   return s;
 }
 - (UILayoutGuide *)separatorLayoutGuide {
@@ -342,7 +355,8 @@ static void set_margins(UIView *content, const double margins[2]) {
     [_buttons removeFromSuperview];
     _buttons = actions;
     if (actions) {
-      actions.frame = CGRectMake(apx_right_to_left(self) == actions.leading ? self.bounds.size.width : 0, 0, 0, self.bounds.size.height);
+      actions.frame = CGRectMake(apx_right_to_left(self) == actions.leading ? self.bounds.size.width : 0, 0, 0,
+                                 self.bounds.size.height);
       [self addSubview:actions];
     }
   }

@@ -1,4 +1,4 @@
-// What a compositional layout is described with. The values are plain; UICollectionViewCompositionalLayout.m reads them.
+// What a compositional layout is described with: plain values for UICollectionViewCompositionalLayout.m.
 #import "Compositional_Private.h"
 
 @implementation NSCollectionLayoutDimension {
@@ -29,7 +29,8 @@ static NSCollectionLayoutDimension *dimension(Class c, int type, double value) {
   return d.type == _dim.type && d.value == _dim.value;
 }
 - (NSString *)description {
-  static NSString *const names[] = {@"containerWidthFactor", @"containerHeightFactor", @"absolute", @"estimated", @"uniform"};
+  static NSString *const names[] = {@"containerWidthFactor", @"containerHeightFactor", @"absolute", @"estimated",
+                                    @"uniform"};
   return [NSString stringWithFormat:@"%@: %g", names[_dim.type], _dim.value];
 }
 @end
@@ -41,7 +42,8 @@ double apx_length(ApxDim d, const double room[2]) {
 }
 
 @implementation NSCollectionLayoutSize
-+ (instancetype)sizeWithWidthDimension:(NSCollectionLayoutDimension *)w heightDimension:(NSCollectionLayoutDimension *)h {
++ (instancetype)sizeWithWidthDimension:(NSCollectionLayoutDimension *)w
+                       heightDimension:(NSCollectionLayoutDimension *)h {
   NSCollectionLayoutSize *s = [[self alloc] init];
   s->_widthDimension = w, s->_heightDimension = h;
   return s;
@@ -54,7 +56,8 @@ double apx_length(ApxDim d, const double room[2]) {
          [((NSCollectionLayoutSize *)o)->_heightDimension isEqual:_heightDimension];
 }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p; width=%@; height=%@>", [self class], self, _widthDimension, _heightDimension];
+  return [NSString
+      stringWithFormat:@"<%@: %p; width=%@; height=%@>", [self class], self, _widthDimension, _heightDimension];
 }
 @end
 
@@ -72,7 +75,8 @@ double apx_length(ApxDim d, const double room[2]) {
 - (BOOL)isFixedSpacing { return !_isFlexibleSpacing; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)o {
-  return [o isKindOfClass:[NSCollectionLayoutSpacing class]] && ((NSCollectionLayoutSpacing *)o)->_spacing == _spacing &&
+  return [o isKindOfClass:[NSCollectionLayoutSpacing class]] &&
+         ((NSCollectionLayoutSpacing *)o)->_spacing == _spacing &&
          ((NSCollectionLayoutSpacing *)o)->_isFlexibleSpacing == _isFlexibleSpacing;
 }
 - (NSUInteger)hash { return (NSUInteger)(_spacing * 1000) * 2 + _isFlexibleSpacing; }
@@ -111,7 +115,9 @@ static ApxGap gap(NSCollectionLayoutSpacing *s) { return (ApxGap){s.isFlexibleSp
 
 @implementation NSCollectionLayoutItem
 @synthesize layoutSize = _layoutSize, supplementaryItems = _supplementaryItems;
-+ (instancetype)itemWithLayoutSize:(NSCollectionLayoutSize *)size { return [self itemWithLayoutSize:size supplementaryItems:@[]]; }
++ (instancetype)itemWithLayoutSize:(NSCollectionLayoutSize *)size {
+  return [self itemWithLayoutSize:size supplementaryItems:@[]];
+}
 + (instancetype)itemWithLayoutSize:(NSCollectionLayoutSize *)size
                 supplementaryItems:(NSArray<NSCollectionLayoutSupplementaryItem *> *)extras {
   NSCollectionLayoutItem *i = [[self alloc] init];
@@ -162,7 +168,10 @@ static ApxGap gap(NSCollectionLayoutSpacing *s) { return (ApxGap){s.isFlexibleSp
 @implementation NSCollectionLayoutBoundarySupplementaryItem
 + (instancetype)boundarySupplementaryItemWithLayoutSize:(NSCollectionLayoutSize *)size elementKind:(NSString *)kind
                                               alignment:(NSRectAlignment)alignment {
-  return [self boundarySupplementaryItemWithLayoutSize:size elementKind:kind alignment:alignment absoluteOffset:CGPointZero];
+  return [self boundarySupplementaryItemWithLayoutSize:size
+                                           elementKind:kind
+                                             alignment:alignment
+                                        absoluteOffset:CGPointZero];
 }
 + (instancetype)boundarySupplementaryItemWithLayoutSize:(NSCollectionLayoutSize *)size elementKind:(NSString *)kind
                                               alignment:(NSRectAlignment)alignment absoluteOffset:(CGPoint)offset {
@@ -215,10 +224,11 @@ static ApxGap gap(NSCollectionLayoutSpacing *s) { return (ApxGap){s.isFlexibleSp
   NSCollectionLayoutGroupCustomItemProvider _provider;
 }
 @dynamic supplementaryItems;
-static NSCollectionLayoutGroup *group(Class c, NSCollectionLayoutSize *size, NSArray *subitems, int axis, NSInteger count,
-                                      BOOL equal) {
+static NSCollectionLayoutGroup *group(Class c, NSCollectionLayoutSize *size, NSArray *subitems, int axis,
+                                      NSInteger count, BOOL equal) {
   if (!subitems.count)
-    [NSException raise:NSInternalInconsistencyException format:@"NSCollectionLayoutGroup must have at least one subitem"];
+    [NSException raise:NSInternalInconsistencyException
+                format:@"NSCollectionLayoutGroup must have at least one subitem"];
   if (count < 0 || (equal && !count))
     [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: count > 0"];
   NSCollectionLayoutGroup *g = [c itemWithLayoutSize:size];
@@ -258,7 +268,9 @@ static NSCollectionLayoutGroup *group(Class c, NSCollectionLayoutSize *size, NSA
   return g;
 }
 - (NSArray<NSCollectionLayoutSupplementaryItem *> *)supplementaryItems { return _supplementaryItems; }
-- (void)setSupplementaryItems:(NSArray<NSCollectionLayoutSupplementaryItem *> *)items { _supplementaryItems = [items copy]; }
+- (void)setSupplementaryItems:(NSArray<NSCollectionLayoutSupplementaryItem *> *)items {
+  _supplementaryItems = [items copy];
+}
 - (id)copyWithZone:(NSZone *)zone {
   NSCollectionLayoutGroup *g = [super copyWithZone:zone];
   g->_subitems = _subitems, g->_interItemSpacing = _interItemSpacing, g->_provider = _provider;
@@ -276,7 +288,10 @@ static NSCollectionLayoutGroup *group(Class c, NSCollectionLayoutSize *size, NSA
   for (int i = 0; i < n->childCount; i++) [_subitems[i] _apxCompile:&n->children[i]];
 }
 - (NSString *)visualDescription {
-  NSMutableString *s = [NSMutableString stringWithFormat:@"%@ group %@", _provider ? @"custom" : _axis ? @"vertical" : @"horizontal",
+  NSMutableString *s = [NSMutableString stringWithFormat:@"%@ group %@",
+                                                         _provider ? @"custom"
+                                                         : _axis   ? @"vertical"
+                                                                   : @"horizontal",
                                                          self.layoutSize];
   for (NSCollectionLayoutItem *i in _subitems) [s appendFormat:@"\n  %@", i.layoutSize];
   return s;
@@ -306,7 +321,8 @@ void apx_free_node(ApxNode *n) {
 
 @implementation NSCollectionLayoutSection
 + (instancetype)sectionWithGroup:(NSCollectionLayoutGroup *)group {
-  if (!group) [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: group != nil"];
+  if (!group)
+    [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: group != nil"];
   NSCollectionLayoutSection *s = [[self alloc] init];
   s->_group = group;
   s->_supplementariesFollowContentInsets = YES;

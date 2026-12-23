@@ -10,7 +10,8 @@ static NSDiffableDataSourceSnapshot *two(void) {
 static NSString *text(NSDiffableDataSourceSnapshot *s) {
   NSMutableArray *all = [NSMutableArray array];
   for (id section in s.sectionIdentifiers)
-    [all addObject:F(@"%@:%@", section, [[s itemIdentifiersInSectionWithIdentifier:section] componentsJoinedByString:@","])];
+    [all addObject:F(@"%@:%@", section,
+                     [[s itemIdentifiersInSectionWithIdentifier:section] componentsJoinedByString:@","])];
   return [all componentsJoinedByString:@" "];
 }
 

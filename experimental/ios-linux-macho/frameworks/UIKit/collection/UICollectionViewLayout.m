@@ -147,7 +147,8 @@ NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKind
   if (!_items) _items = [NSMutableArray array];
   [_items addObjectsFromArray:paths];
 }
-static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath *> *> *__strong *all, NSString *kind, NSArray *paths) {
+static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath *> *> *__strong *all, NSString *kind,
+                     NSArray *paths) {
   if (!*all) *all = [NSMutableDictionary dictionary];
   if (!(*all)[kind]) (*all)[kind] = [NSMutableArray array];
   [(*all)[kind] addObjectsFromArray:paths];

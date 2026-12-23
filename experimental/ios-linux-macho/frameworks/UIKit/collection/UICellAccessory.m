@@ -34,7 +34,9 @@ const CGFloat UICellAccessoryStandardDimension = -1;  // -[UICellAccessory _apxW
 - (double)_apxWidth:(double)own {
   return _reservedLayoutWidth == UICellAccessoryStandardDimension ? 28 : MAX(_reservedLayoutWidth, own);
 }
-- (UIView *)_apxView:(UIView *)old state:(UICellConfigurationState *)state cell:(UICollectionViewListCell *)cell { return nil; }
+- (UIView *)_apxView:(UIView *)old state:(UICellConfigurationState *)state cell:(UICollectionViewListCell *)cell {
+  return nil;
+}
 - (void (^)(void))_apxAction { return nil; }
 - (NSString *)_apxLabel { return nil; }
 // A mark in an image view: the last one is used again, so that it does not blink when the state changes.
@@ -192,7 +194,8 @@ UICellAccessoryPosition UICellAccessoryPositionAfterAccessoryOfClass(Class of) {
 }
 @implementation UICellAccessoryCustomView
 - (instancetype)initWithCustomView:(UIView *)view placement:(UICellAccessoryPlacement)placement {
-  if (!view) [NSException raise:NSInvalidArgumentException format:@"Invalid parameter not satisfying: customView != nil"];
+  if (!view)
+    [NSException raise:NSInvalidArgumentException format:@"Invalid parameter not satisfying: customView != nil"];
   if ((self = [super init])) _customView = view, _placement = placement;
   return self;
 }
