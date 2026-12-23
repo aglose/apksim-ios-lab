@@ -20,6 +20,7 @@
 #include <dirent.h>
 #include <time.h>
 #include <unistd.h>
+#include "apx.h"
 
 @protocol NSObject @end
 @interface NSObject <NSObject> { Class isa; }
@@ -255,6 +256,174 @@ static void libc(void) {
   dispatch_apply(8, dispatch_get_global_queue(0, 0), ^(size_t i) { for (int k = 0; k < 2000; k++) { os_unfair_lock_lock(&lock); total++; os_unfair_lock_unlock(&lock); } });
   CHECK(total == 16000);
 }
+// ---- Exceptions ----
+__attribute__((objc_exception)) @interface NSException : NSObject
++ (instancetype)exceptionWithName:(NSString *)name reason:(NSString *)reason;
+- (NSString *)name; - (NSString *)reason;
+@end
+static _Atomic int thrown, freed;
+@interface Range : NSException @end
+@implementation Range
++ (instancetype)make { thrown++; return [self exceptionWithName:@"NSRangeException" reason:@"index 5 beyond bounds [0 .. 2]"]; }
+- (void)dealloc { freed++; }
+@end
+@interface Narrow : Range @end
+@implementation Narrow @end
+@interface Plain : NSObject @end  // no NSException, and no objc_exception attribute
+@implementation Plain @end
+__attribute__((objc_exception)) @interface AbsentException : NSObject @end  // declared by an SDK, missing in the kit
+
+static char trace[64];
+static void mark(char c) { size_t n = strlen(trace); trace[n] = c; trace[n + 1] = 0; }
+static __attribute__((noinline)) void throw_range(void) { @throw [Range make]; }
+static __attribute__((noinline)) void throw_plain(void) { @throw [Plain new]; }
+#define ALL_SAVED "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15"
+// Every frame saves the registers that belong to its caller, then overwrites them.
+static __attribute__((noinline)) void spoil(int depth, void (*last)(void)) {
+  __asm__ volatile("mov x19, #-1\n mov x20, x19\n mov x21, x19\n mov x22, x19\n mov x23, x19\n mov x24, x19\n mov x25, x19\n mov x26, x19\n"
+                   "mov x27, x19\n mov x28, x19\n fmov d8, x19\n fmov d9, x19\n fmov d10, x19\n fmov d11, x19\n fmov d12, x19\n fmov d13, x19\n"
+                   "fmov d14, x19\n fmov d15, x19" ::: ALL_SAVED);
+  if (depth) spoil(depth - 1, last);
+  else last();
+  __asm__ volatile("" ::: ALL_SAVED);
+}
+// A frame that compact unwind information cannot describe, so that the linker keeps its DWARF.
+extern void odd_frame(void (*fn)(void));
+__asm__(".text\n.p2align 2\n_odd_frame:\n .cfi_startproc\n sub sp, sp, #64\n .cfi_def_cfa_offset 64\n str x30, [sp, #8]\n .cfi_offset w30, -56\n"
+        " str x21, [sp, #32]\n .cfi_offset w21, -32\n str d11, [sp, #48]\n .cfi_offset b11, -16\n mov x21, #-1\n fmov d11, #1.0\n blr x0\n"
+        " ldr x30, [sp, #8]\n ldr x21, [sp, #32]\n ldr d11, [sp, #48]\n add sp, sp, #64\n .cfi_def_cfa_offset 0\n ret\n .cfi_endproc\n");
+static void nothing(void) {}
+static void through_odd(void) { odd_frame(throw_range); }
+static __attribute__((noinline)) double keep(long s, void (*fn)(void)) {  // more live values than there are saved registers
+  long a = s * 3, b = s * 5, c = s * 7, d = s * 11, e = s * 13, f = s * 17, g = s * 19, h = s * 23;
+  double t = (double)s, i = t * 1.5, j = t * 2.5, k = t * 3.5, l = t * 4.5, m = t * 5.5, n = t * 6.5, o = t * 7.5, p = t * 8.5;
+  __asm__ volatile("" : "+r"(a), "+r"(b), "+r"(c), "+r"(d), "+r"(e), "+r"(f), "+r"(g), "+r"(h), "+w"(i), "+w"(j), "+w"(k), "+w"(l), "+w"(m), "+w"(n), "+w"(o), "+w"(p));
+  int caught = 0;
+  @try { spoil(3, fn); } @catch (Range *x) { caught = 1; }
+  return caught + (double)(a ^ b << 1 ^ c << 2 ^ d << 3 ^ e << 4 ^ f << 5 ^ g << 6 ^ h << 7) + i / j + k / l * 3 + m / n * 5 + o / p * 7 + (i + j * 2 + k * 3 + l * 4 + m * 5 + n * 6 + o * 7 + p * 8);
+}
+static const char *kind(void (*fn)(void)) {
+  @try { fn(); }
+  @catch (AbsentException *e) { return "absent"; }
+  @catch (Narrow *e) { return "narrow"; }
+  @catch (Range *e) { return [e.name UTF8String]; }
+  @catch (NSException *e) { return "exception"; }
+  @catch (id e) { return "id"; }
+  return "none";
+}
+static __attribute__((noinline)) void owner(void) { Base *a = [Base new], *b = [Base new]; a.child = b; throw_range(); [a more]; }
+static void *throw_often(void *n) {
+  long ok = 0;
+  for (long i = 0; i < (long)n; i++) @autoreleasepool { @try { spoil(2, throw_range); } @catch (Range *e) { ok += e != nil; } }
+  return (void *)ok;
+}
+@interface Fragile : NSObject + (int)value; @end
+@implementation Fragile
++ (void)initialize { throw_range(); }
++ (int)value { return 7; }
+@end
+@interface Bomb : NSObject @end
+@implementation Bomb
+- (void)dealloc { throw_plain(); }
+@end
+static void throw_twice(void) { Bomb *b = [Bomb new]; throw_range(); (void)[b class]; }
+static int refuse(id self, SEL sel, ApxCallFrame *f) { throw_range(); return 1; }
+static void run_throw(void *ctx) { throw_range(); }
+extern int cxx_quiet(int n);
+extern void cxx_through(void (*fn)(void), int *closed);
+
+static void exceptions(void) {
+  // First, so that the images' tables are registered by several threads at once.
+  pthread_t threads[8];
+  for (int i = 0; i < 8; i++) pthread_create(&threads[i], NULL, throw_often, (void *)2000);
+  for (int i = 0; i < 8; i++) { void *ok; pthread_join(threads[i], &ok); CHECK(ok == (void *)2000); }
+  CHECK(thrown == 16000 && freed == 16000);
+
+  CHECK(keep(1234567, throw_range) == keep(1234567, nothing) + 1);
+  CHECK(keep(7654321, through_odd) == keep(7654321, nothing) + 1);
+
+  trace[0] = 0;
+  @try {
+    mark('a');
+    @try { mark('b'); throw_range(); mark('!'); } @finally { mark('c'); }
+    mark('!');
+  } @catch (NSException *e) { mark('d'); } @finally { mark('e'); }
+  @try { mark('f'); } @catch (id e) { mark('!'); } @finally { mark('g'); }
+  CHECK(!strcmp(trace, "abcdefg"));
+
+  CHECK(!strcmp(kind(throw_range), "NSRangeException") && !strcmp(kind(throw_plain), "id") && !strcmp(kind(nothing), "none"));
+  CHECK(!strcmp(kind((void *)imp_implementationWithBlock(^{ @throw [Narrow make]; })), "narrow"));
+  CHECK(!strcmp(kind((void *)imp_implementationWithBlock(^{ @throw [NSException exceptionWithName:@"a" reason:nil]; })), "exception"));
+
+  thrown = freed = 0;
+  @autoreleasepool {
+    NSException *first = [Range make], *second = [Narrow make];
+    int steps = 0;
+    @try {
+      @try { @throw first; }
+      @catch (NSException *e) {
+        CHECK(e == first);
+        @try { @throw second; } @catch (Narrow *n) { CHECK(n == second); steps++; }
+        @try { @throw e; } @catch (NSException *same) { CHECK(same == first); steps++; }
+        @try { @throw; } @catch (NSException *same) { CHECK(same == first); steps++; }
+        @throw;
+      }
+    } @catch (NSException *e) { CHECK(e == first); steps++; }
+    @try { @try { @throw first; } @catch (NSException *e) { @throw second; } @finally { steps++; } } @catch (NSException *e) { CHECK(e == second); steps++; }
+    @try { @try { throw_range(); } @catch (Plain *e) { CHECK(!"caught by the wrong class"); } } @catch (...) { steps++; }
+    CHECK(steps == 7);
+  }
+  CHECK(thrown == 3 && freed == 3);
+
+  Base *lock = [Base new];
+  @try { @synchronized(lock) { @synchronized(lock) { throw_range(); } } } @catch (NSException *e) {}
+  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ @synchronized(lock) { dispatch_semaphore_signal(sem); } });
+  CHECK(dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0);
+
+  deallocs = 0;
+  @try { owner(); } @catch (NSException *e) { CHECK(deallocs == 2); }
+
+  // Through the host's own frames.
+  int got = 0;
+  @try { [Fragile value]; } @catch (Range *e) { got++; }
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ if ([Fragile value] == 7) dispatch_semaphore_signal(sem); });
+  CHECK(dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0);
+  apx_set_forward_handler(refuse);
+  @try { [(Base *)[Doc new] more]; } @catch (Range *e) { got++; }
+  apx_set_forward_handler(NULL);
+  ApxCallFrame frame = {.x = {3}};
+  @try { apx_invoke((void *)through_odd, &frame, 0); } @catch (Range *e) { got++; }
+  int v[] = {5, 3, 9, 1};
+  @try { qsort_b(v, 4, sizeof *v, ^(const void *x, const void *y) { throw_range(); return 0; }); } @catch (Range *e) { got++; }
+  apx_timer_start(0, 0, run_throw, NULL);
+  @try { apx_run_loop(apx_now() + 10, 0); } @catch (Range *e) { got++; }
+  apx_main_async(run_throw, NULL);
+  @try { apx_run_loop(apx_now() + 10, 0); } @catch (Range *e) { got++; }
+  __block int inside = 0;
+  dispatch_sync(dispatch_get_global_queue(0, 0), ^{ @try { throw_range(); } @catch (Range *e) { inside++; } });
+  dispatch_apply(50, dispatch_get_global_queue(0, 0), ^(size_t i) { @try { throw_range(); } @catch (Range *e) { @synchronized(lock) { inside++; } } });
+  CHECK(got == 6 && inside == 51);
+
+  int closed = 0;
+  CHECK(cxx_quiet(4) == 5);
+  @try { cxx_through(throw_range, &closed); } @catch (Range *e) { closed += 10; }
+  CHECK(closed == 11);
+
+  thrown = freed = 0;
+  double t = apx_now();
+  CHECK(throw_often((void *)100000) == (void *)100000);
+  printf("100000 exceptions through 4 frames: %.0f ms\n", (apx_now() - t) * 1000);
+  CHECK(freed == 100000 && apx_now() - t < 40);
+}
+static void on_uncaught(id e) { printf("handler got %s\n", [[(NSException *)e name] UTF8String]); fflush(stdout); }
+static void uncaught(const char *how) {
+  if (!strcmp(how, "throw")) { objc_setUncaughtExceptionHandler(on_uncaught); spoil(2, throw_range); }
+  if (!strcmp(how, "throw-finally")) @try { throw_range(); } @finally { printf("finally ran\n"); fflush(stdout); }
+  if (!strcmp(how, "throw-queue")) @try { dispatch_sync(dispatch_queue_create("q", NULL), ^{ throw_range(); }); } @catch (id e) { printf("not on iOS\n"); }
+  if (!strcmp(how, "throw-cleanup")) @try { throw_twice(); } @catch (id e) { printf("not on iOS\n"); }
+  if (!strcmp(how, "throw-thread")) { dispatch_async(dispatch_get_global_queue(0, 0), ^{ throw_plain(); }); sleep(20); }
+}
 static void done(void) {
   printf("host check: %d passed, %d failed\n", passed, failed);
   fflush(stdout);
@@ -296,7 +465,9 @@ int main(int argc, char **argv) {
   if (crash && !strcmp(crash, "assert")) __assert_rtn("main", "HostCheck.m", 1, "0 == 1");
   if (crash && !strcmp(crash, "sync")) dispatch_sync(dispatch_get_main_queue(), ^{});
   if (crash && !strcmp(crash, "hang")) for (;;) usleep(1000);
+  if (crash) uncaught(crash);
   @autoreleasepool { objects(); }
+  @autoreleasepool { exceptions(); }
   memory();
   gcd();
   libc();

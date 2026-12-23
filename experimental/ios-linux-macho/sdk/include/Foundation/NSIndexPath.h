@@ -13,6 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSUInteger)indexAtPosition:(NSUInteger)position;
 @property(readonly) NSUInteger length;
 - (void)getIndexes:(NSUInteger *)indexes range:(NSRange)positionRange;
+- (void)getIndexes:(NSUInteger *)indexes;
 - (NSComparisonResult)compare:(NSIndexPath *)otherObject;
 @end
 // UIKit's categories (UITableView.h and UICollectionView.h on iOS); they live here with the class.

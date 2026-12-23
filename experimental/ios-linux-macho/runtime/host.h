@@ -49,7 +49,6 @@ ApxImage *apx_image_load(const char *path, bool is_app);
 void apx_image_run_initializers(ApxImage *img);
 void *apx_image_export(ApxImage *img, const char *symbol);
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
-void apx_symbolize(const void *pc, char *out, size_t cap);
 void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));
 extern int apx_argc;
 extern char **apx_argv;
@@ -76,10 +75,19 @@ id class_createInstance(ObjcClass *cls, size_t extra);
 ObjcClass *objc_allocateClassPair(ObjcClass *super, const char *name, size_t extra);
 void objc_registerClassPair(ObjcClass *cls);
 int class_addMethod(ObjcClass *cls, SEL sel, void *imp, const char *types);
+int class_respondsToSelector(ObjcClass *cls, SEL sel);
+ObjcClass *class_getSuperclass(ObjcClass *cls);
+ObjcClass *object_getClass(id obj);
+const char *object_getClassName(id obj);
 id object_dispose(id obj);
 extern void *objc_msgSend(id self, SEL sel, ...);
 typedef struct { void *isa; int flags, reserved; void (*invoke)(void *, ...); void *descriptor; } ApxBlock;
 #define CALL_BLOCK(b) ((void (*)(void *))((ApxBlock *)(b))->invoke)(b)
+
+// ---- Exceptions (eh.c) ----
+void *apx_ehtype_symbol(const char *name);  // _OBJC_EHTYPE_$_NAME, for an image that expects it of the frameworks
+// Calls fn(a, b), which may not throw past here: such an exception ends the process, as libdispatch does on iOS.
+void apx_callout(void *fn, void *a, size_t b);  // msgsend.S
 
 // ---- Main loop and GCD (dispatch.c) ----
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject

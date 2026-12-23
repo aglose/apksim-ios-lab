@@ -34,6 +34,7 @@ static struct { const void *isa; } placeholder = {placeholder_class};
 @interface __NSArray0 : NSArray
 @end
 static struct { const void *isa; } empty = {empty_class};
+const id __NSArray0__ = (id)&empty;  // what clang refers to for @[]
 
 // The three storage classes start alike: count, items.
 typedef struct { const void *isa; NSUInteger count; id __unsafe_unretained *items; } Layout;

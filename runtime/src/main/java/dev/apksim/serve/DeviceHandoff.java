@@ -249,7 +249,7 @@ final class DeviceHandoff {
     }
     String sha = rec.get("sha256") instanceof String h ? h : "";
     String appName = rec.get("app") instanceof String a ? a : "";
-    if (dev.apksim.ios.IosArchive.isIosName(appName)
+    if (dev.apksim.ios.IosArchive.isIosArchiveName(appName)
         || (catalog.hasBuild(sha) && dev.apksim.ios.IosArchive.isIosPath(catalog.buildFile(sha)))) {
       System.err.println("apksim beam to-device: " + o.id() + " is an iOS session (adb handoff is Android-only; use `apksim beam run " + o.id() + "` on macOS)");
       return 1;

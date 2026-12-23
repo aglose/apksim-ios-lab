@@ -16,6 +16,8 @@ void apx_log(const char *line);  // one line to stderr, prefixed
 // Something an app used that is not implemented. Logged once per name and listed by the `gaps` control command, which
 // the app tests assert on: call it rather than silently doing nothing.
 void apx_gap(const char *what);
+// "Image`symbol + offset" of a code address, for call stacks.
+void apx_symbolize(const void *pc, char *out, size_t cap);
 
 // ---- Launch parameters ----
 // Keys: bundlePath, bundleId, execName, dataDir (the app container: Documents, Library, tmp), locale, timezone,

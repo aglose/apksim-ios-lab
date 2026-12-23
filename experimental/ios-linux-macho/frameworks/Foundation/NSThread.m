@@ -10,6 +10,8 @@ NSNotificationName const NSWillBecomeMultiThreadedNotification = @"NSWillBecomeM
     NSDidBecomeSingleThreadedNotification = @"NSDidBecomeSingleThreadedNotification",
     NSThreadWillExitNotification = @"NSThreadWillExitNotification";
 
+extern void pthread_exit(void *) __attribute__((noreturn));
+
 @implementation NSThread {
   id _target, _argument;
   SEL _selector;

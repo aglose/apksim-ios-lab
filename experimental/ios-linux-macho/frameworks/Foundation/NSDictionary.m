@@ -27,6 +27,7 @@ extern const char empty_class[] __asm__("_OBJC_CLASS_$___NSDictionary0");
 extern const char dict_i[] __asm__("_OBJC_CLASS_$___NSDictionaryI");
 extern const char dict_m[] __asm__("_OBJC_CLASS_$___NSDictionaryM");
 static struct { const void *isa; } placeholder = {placeholder_class}, empty = {empty_class};
+const id __NSDictionary0__ = (id)&empty;  // what clang refers to for @{}
 
 static APXTable *table_of(id d) {  // NULL for constants, the empty one and an app's subclass
   const void *isa = *(void **)d;

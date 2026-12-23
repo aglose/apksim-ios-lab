@@ -736,6 +736,17 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
+  if (strcmp(cmd, "activity") == 0) {
+    *heap_reply = sim_a11y_query_shim(c->pool, "activity");
+    if (!*heap_reply) {
+      pid_t app_pid = sim_pool_app_pid(c->pool);
+      bool ended = app_pid > 0 && kill(app_pid, 0) != 0;
+      // Without the shim there is no such command, and crawl.py has a name for screens that lack one.
+      snprintf(reply_buf, reply_cap, "%s", ended ? "none" : "unknown command: activity");
+    }
+    return 0;
+  }
+
   if (strcmp(cmd, "viewtree") == 0) {
     char *tree = sim_a11y_viewtree(c->a11y);
     if (!tree) {
@@ -1219,6 +1230,10 @@ int sim_controls_handle_command(void *ctx,
 
 const char *sim_controls_exit_reason(const ApksimSimControls *ctrl) {
   return ctrl ? ctrl->exit_reason : "quit command";
+}
+
+void sim_controls_stop_logcat(ApksimSimControls *ctrl) {
+  if (ctrl) logcat_stop(ctrl);
 }
 
 void sim_controls_destroy(ApksimSimControls *ctrl) {

@@ -20,9 +20,10 @@ typedef struct { uint32_t strx; uint8_t type, sect; uint16_t desc; uint64_t valu
 ApxImage *apx_images[256];
 int apx_image_count;
 
-typedef struct { const char *path; const uint8_t *file; size_t size; ApxImage *img; Segment seg[32]; int nseg; } Load;
+typedef struct Load { const char *path; const uint8_t *file; size_t size; ApxImage *img; Segment seg[32]; int nseg; struct Load *up; } Load;
 
 static __thread const char *loading;
+static Load *current;  // the image being loaded, whose `up` is the one that needs it
 #define BAD(...) apx_fail(1, __VA_ARGS__)
 static const uint8_t *file_range(Load *l, uint64_t off, uint64_t len) {
   if (off > l->size || len > l->size - off) BAD("%s: damaged: offset %llu+%llu is past the end of the file", l->path, (unsigned long long)off, (unsigned long long)len);
@@ -57,8 +58,8 @@ static int64_t sleb(const uint8_t **p, const uint8_t *end) {
 }
 
 void *apx_image_export(ApxImage *img, const char *symbol) {
+  if (!img->exports || !img->exports_size) return NULL;
   const uint8_t *start = img->exports, *end = start + img->exports_size, *p = start;
-  if (!start || !img->exports_size) return NULL;
   const char *s = symbol;
   for (int depth = 0; depth < 4096; depth++) {
     uint64_t terminal = uleb(&p, end);
@@ -168,6 +169,7 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
   if (!strncmp(name, "_OBJC_CLASS_$_", 14)) return apx_class_symbol(name + 14, false);
   if (!strncmp(name, "_OBJC_METACLASS_$_", 18)) return apx_class_symbol(name + 18, true);
+  if (!strncmp(name, "_OBJC_EHTYPE_$_", 15)) return apx_ehtype_symbol(name + 15);
   if (!img->is_app) {
     char line[300];
     snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", name + 1);
@@ -290,6 +292,7 @@ static void rebase_opcodes(Load *l, const uint8_t *p, const uint8_t *end) {
       case 0x80: count = uleb(&p, end); skip = uleb(&p, end); break;
       default: BAD("%s: unknown rebase opcode %#x", l->path, op);
     }
+    if (count > l->img->vm_size / 8) BAD("%s: damaged dyld info", l->path);
     for (; count; count--, off += 8 + skip) *info_slot(l, seg, off) += (uint64_t)l->img->slide;
   }
 }
@@ -328,6 +331,7 @@ static void bind_opcodes(Load *l, const uint8_t *p, const uint8_t *end, bool laz
       case 0xc0: count = uleb(&p, end); skip = uleb(&p, end); break;
       default: BAD("%s: unknown bind opcode %#x", l->path, op);
     }
+    if (count > l->img->vm_size / 8) BAD("%s: damaged dyld info", l->path);
     for (; count; count--, off += 8 + skip) {
       uint64_t *slot = info_slot(l, seg, off);
       if (addr) *slot = (uint64_t)addr + (uint64_t)addend;
@@ -391,6 +395,11 @@ static char *dependency_path(const char *name, const char *loader) {
   return out;
 }
 
+#ifdef APX_FUZZ
+void apx_load_reset(void);
+void apx_load_reset(void) { current = NULL; }
+#endif
+
 ApxImage *apx_image_load(const char *path, bool is_app) {
   char *real = realpath(path, NULL);
   if (!real) BAD("cannot open %s", path);
@@ -405,6 +414,10 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   if (l.file == MAP_FAILED) BAD("cannot map %s", path);
   const char *before = loading;
   loading = real;
+  for (Load *u = current; u; u = u->up)
+    if (!strcmp(u->path, real)) BAD("%s and %s need each other, which is not supported", current->path, real);
+  l.up = current;
+  current = &l;
 
   uint32_t magic;
   memcpy(&magic, l.file, 4);
@@ -464,7 +477,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       if ((uint64_t)s.nsects * sizeof(Section) > cmd[1] - sizeof s) BAD("%s: damaged segment", real);
       if (l.nseg == 32) BAD("%s has too many segments", real);
       l.seg[l.nseg++] = s;
-      if (strncmp(s.segname, "__PAGEZERO", 16) && s.vmsize) {
+      if (strncmp(s.segname, "__PAGEZERO", 16) && (s.vmsize || s.filesize)) {
         if (s.vmaddr + s.vmsize < s.vmaddr || s.filesize > s.vmsize) BAD("%s: damaged segment", real);
         if (s.filesize) file_range(&l, s.fileoff, s.filesize);
         if (s.vmaddr < lo) lo = s.vmaddr;
@@ -500,7 +513,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       if (platform != 2 && platform != 7) BAD("%s is not an iOS binary (platform %u)", img->name, platform);
     }
   });
-  if (lo >= hi || hi - lo > (1ull << 32)) BAD("%s: damaged: no usable segments", real);
+  if (lo >= hi || hi - lo < 4096 || hi - lo > (1ull << 32)) BAD("%s: damaged: no usable segments", real);
   img->min_vm = lo;
   img->vm_size = hi - lo;
   img->base = mmap(NULL, img->vm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -562,7 +575,10 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   int index = apx_image_count;
   if (img->tlv.size) {
     img->tlv_size = img->tlv_data.size + img->tlv_bss.size;
-    if (img->tlv_data.addr && img->tlv_bss.addr) img->tlv_size = (size_t)(img->tlv_bss.addr + img->tlv_bss.size - img->tlv_data.addr);
+    if (img->tlv_data.addr && img->tlv_bss.addr) {
+      if (img->tlv_bss.addr < img->tlv_data.addr + img->tlv_data.size) BAD("%s: damaged thread-local sections", real);
+      img->tlv_size = (size_t)(img->tlv_bss.addr + img->tlv_bss.size - img->tlv_data.addr);
+    }
     pthread_key_create(&img->tlv_key, free);
     extern void apx_tlv_get(void);
     TlvDescriptor *d = (TlvDescriptor *)img->tlv.addr;
@@ -574,6 +590,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   }
   apx_images[apx_image_count++] = img;
   loading = before;
+  current = l.up;
   apx_objc_add_image(img);
   return img;
 }
@@ -606,7 +623,11 @@ void apx_symbolize(const void *pc, char *out, size_t cap) {
       best = n.value;
       name = (const char *)img->strtab + n.strx;
     }
-    if (name) snprintf(out, cap, "%s`%s + %llu", img->name, *name == '_' ? name + 1 : name, (unsigned long long)(vm - best));
+    if (name) {
+      if (*name == '_') name++;
+      int left = (int)((const char *)img->strtab + img->strsize - name);
+      snprintf(out, cap, "%s`%.*s + %llu", img->name, left, name, (unsigned long long)(vm - best));
+    }
     else snprintf(out, cap, "%s + %#llx", img->name, (unsigned long long)(vm - img->min_vm));
     return;
   }
