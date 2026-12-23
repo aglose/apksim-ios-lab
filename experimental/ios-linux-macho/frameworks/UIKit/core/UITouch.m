@@ -459,7 +459,7 @@ static void leave(UIGestureRecognizer *g) {
   [g->_seen removeAllObjects];
   [g->_touches removeAllObjects];
   [gActive removeObjectIdenticalTo:g];
-  g->_state = UIGestureRecognizerStatePossible;
+  g->_state = g->_told = UIGestureRecognizerStatePossible;
   g->_wanted = 0;
   g->_asked = g->_recognised = NO;
 }
@@ -502,7 +502,7 @@ void ApxGesturesProcess(void) {
     for (NSArray *a in actions) {
       UIGestureRecognizer *g = a[0];
       UIGestureRecognizerState after = g->_state;
-      g->_state = [a[1] integerValue];
+      [g _apxTellState:[a[1] integerValue]];
       [g _apxFire];
       if (g->_state == [a[1] integerValue]) g->_state = after;
       changed = YES;
@@ -522,7 +522,7 @@ void ApxGesturesProcess(void) {
 void ApxGestureForget(UIGestureRecognizer *g) {
   if ([gActive indexOfObjectIdenticalTo:g] == NSNotFound) return;
   if (g->_state == UIGestureRecognizerStateBegan || g->_state == UIGestureRecognizerStateChanged) {
-    g->_state = UIGestureRecognizerStateCancelled;
+    [g _apxTellState:UIGestureRecognizerStateCancelled];
     [g _apxFire];
   }
   leave(g);

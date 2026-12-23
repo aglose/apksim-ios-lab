@@ -47,6 +47,14 @@
     if ((!target || t->_target == target) && (!action || t->_action == action)) [_targets removeObjectIdenticalTo:t];
   }
 }
+// Views for pull to refresh observe the state of a scroll view's pan, to know when the finger lets go.
++ (BOOL)automaticallyNotifiesObserversOfState { return NO; }
+- (void)_apxTellState:(UIGestureRecognizerState)state {
+  _state = _told;
+  [self willChangeValueForKey:@"state"];
+  _state = _told = state;
+  [self didChangeValueForKey:@"state"];
+}
 - (void)_apxFire {
   for (UIGestureRecognizerTarget *t in [_targets copy]) {
     id object = t->_target;
@@ -409,6 +417,11 @@ static CGPoint traceVelocity(const Trace *t, double now) {
   if (dt < 0.001) return CGPointZero;
   return CGPointMake((t->p[last].x - t->p[first].x) / dt, (t->p[last].y - t->p[first].y) / dt);
 }
+// An app that starts the count again at each move, as with setTranslation:CGPointZero, still asks for the velocity when the
+// finger leaves: the points so far count from the new start.
+static void traceFrom(Trace *t, double times, CGPoint by) {
+  for (int i = 0; i < t->n; i++) t->p[i] = CGPointMake(t->p[i].x * times + by.x, t->p[i].y * times + by.y);
+}
 
 @implementation UIPanGestureRecognizer {
   Trace _trace;
@@ -488,10 +501,10 @@ static CGPoint vectorFrom(UIView *view, CGPoint d) {
   return vectorIn(view, [self _apxTotal]);
 }
 - (void)setTranslation:(CGPoint)translation inView:(UIView *)view {
+  CGPoint was = [self _apxTotal];
   _covered = vectorFrom(view, translation);
   _from = _now;
-  _trace.n = 0;
-  traceAdd(&_trace, ApxTouchNow(), _covered);
+  traceFrom(&_trace, 1, CGPointMake(_covered.x - was.x, _covered.y - was.y));
 }
 - (CGPoint)velocityInView:(UIView *)view {
   return vectorIn(view, traceVelocity(&_trace, ApxTouchNow()));
@@ -576,9 +589,9 @@ static double angleOf(NSArray<UITouch *> *t) { return atan2(t[1]->_at.y - t[0]->
   return _scale;
 }
 - (void)setScale:(CGFloat)scale {
+  traceFrom(&_trace, _scale > 0 ? scale / _scale : 1, CGPointZero);
   _scale = _base = scale;
   if (_touches.count >= 2) _start = distanceOf(_touches);
-  _trace.n = 0;
 }
 - (CGFloat)velocity {
   return traceVelocity(&_trace, ApxTouchNow()).x;
@@ -628,8 +641,8 @@ static double angleOf(NSArray<UITouch *> *t) { return atan2(t[1]->_at.y - t[0]->
   return _rotation;
 }
 - (void)setRotation:(CGFloat)rotation {
+  traceFrom(&_trace, 1, CGPointMake(rotation - _rotation, 0));
   _rotation = rotation;
-  _trace.n = 0;
 }
 - (CGFloat)velocity {
   return traceVelocity(&_trace, ApxTouchNow()).x;

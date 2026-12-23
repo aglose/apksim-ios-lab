@@ -202,12 +202,14 @@ void ApxTouchTimerStop(ApxTouchTimer **timer);  // and sets it to NULL
   NSMutableArray<UITouch *> *_seen;          // since the last reset
   CGPoint _lastAt;                           // centre of the touches, screen points
   NSHashTable<UIGestureRecognizer *> *_waitsFor;  // requireGestureRecognizerToFail:
+  UIGestureRecognizerState _told;  // the last one that observers heard of
   BOOL _enabled, _cancels, _delaysBegan, _delaysEnded, _exclusive, _asked, _recognised;
   NSArray<NSNumber *> *_types, *_pressTypes;
   NSString *_name;
 }
 // No touch is down but it may still recognise: a double tap between its taps.
 - (BOOL)_apxBetweenTouches;
+- (void)_apxTellState:(UIGestureRecognizerState)state;  // sets it, and those who observe it hear of it
 - (void)_apxFire;  // the actions, with the state as it is
 @end
 void ApxGestureSetState(UIGestureRecognizer *g, UIGestureRecognizerState state);

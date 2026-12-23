@@ -511,6 +511,41 @@ static NSString *stateName(UIGestureRecognizerState s) {
 }
 @end
 
+// Moves a view as many apps do: the translation starts again at 0 after each step, and the velocity decides at the end.
+@interface Thrown : UIViewController
+@end
+@implementation Thrown {
+  UIPanGestureRecognizer *_pan;
+  NSMutableArray *_states;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = UIColor.whiteColor;
+  UIView *card = [[UIView alloc] initWithFrame:CGRectMake(50, 300, 100, 100)];
+  card.backgroundColor = UIColor.redColor;
+  [self.view addSubview:card];
+  _states = [NSMutableArray array];
+  _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(moved:)];
+  [card addGestureRecognizer:_pan];
+  [_pan addObserver:self forKeyPath:@"state" options:NSKeyValueObservingOptionNew context:NULL];
+}
+- (void)dealloc { [_pan removeObserver:self forKeyPath:@"state"]; }
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+  NSNumber *state = change[NSKeyValueChangeNewKey];
+  if (![_states.lastObject isEqual:state] && _pan.state == state.integerValue) [_states addObject:state];
+}
+- (void)moved:(UIPanGestureRecognizer *)pan {
+  CGPoint by = [pan translationInView:self.view];
+  pan.view.center = CGPointMake(pan.view.center.x + by.x, pan.view.center.y + by.y);
+  [pan setTranslation:CGPointZero inView:self.view];
+  if (pan.state != UIGestureRecognizerStateEnded) return;
+  CGPoint v = [pan velocityInView:self.view];
+  event(@"at %d, %s, observed %@", (int)pan.view.center.x, v.x > 100 && fabs(v.y) < 20 ? "fast" : "still",
+        [_states componentsJoinedByString:@" "]);
+  [_states removeAllObjects];
+}
+@end
+
 // Which way the screen may be held is the word of the window's controller or of one that covers it all, not of their children.
 @interface Wide : UIViewController
 @end
@@ -567,6 +602,7 @@ static NSString *stateName(UIGestureRecognizerState s) {
 
 UIViewController *screenNamed(NSString *name) {
   if ([name isEqualToString:@"upright"]) return [Upright new];
+  if ([name isEqualToString:@"thrown"]) return [Thrown new];
   Screen *s = [Screen new];
   s.name = name;
   return s;
