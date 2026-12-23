@@ -143,7 +143,7 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
     cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
     CGRect reach = v->bounds;
     for (CALayer *s in layer->_sublayers) {
-      if (!s->_v.hidden) reach = CGRectUnion(reach, CGRectApplyAffineTransform(s->_v.bounds, ApxLayerToParent(s)));
+      if (!s->_v.hidden) reach = CGRectUnion(reach, ApxLayerRectToParent(s, s->_v.bounds));
     }
     shape = CGRectIntersection(reach, CGRectInset(CGRectMake(x0, y0, x1 - x0, y1 - y0), -4 * sigma, -4 * sigma));
   }
@@ -343,7 +343,7 @@ static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
     r = [p _apxContentReach];
   }
   if (CGRectIsNull(r) || CGRectIsInfinite(r)) return NO;
-  *reach = CGRectInset(CGRectApplyAffineTransform(r, ApxLayerToParent(p)), -1, -1);
+  *reach = CGRectInset(ApxLayerRectToParent(p, r), -1, -1);
   return YES;
 }
 
@@ -391,10 +391,128 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   drawParts(pen, layer, p, alpha);
 }
 
+// ---- Perspective: the layer and what is in it are drawn flat, and that picture is mapped onto the screen ----
+// What a layer covers, in its own coordinates, with sublayers and shadows that reach out of it.
+static CGRect treeReach(Pen *pen, CALayer *layer, CALayer *p) {
+  const ApxLayerValues *v = &p->_v;
+  CGRect r = v->bounds;
+  if (v->masksToBounds) return r;
+  r = CGRectUnion(r, [p _apxContentReach]);
+  for (CALayer *s in layer->_sublayers) {
+    CALayer *q = pen->presentation ? ApxLayerForRender(s, pen->now) : s;
+    if (!q->_v.hidden) r = CGRectUnion(r, ApxLayerRectToParent(q, treeReach(pen, s, q)));
+  }
+  if (v->shadowOpacity > 0) {
+    if (p->_shadowPath) r = CGRectUnion(r, CGPathGetBoundingBox(p->_shadowPath));
+    double d = 3 * v->shadowRadius;
+    r = CGRectUnion(r, CGRectInset(CGRectOffset(r, v->shadowOffset.width, v->shadowOffset.height), -d, -d));
+  }
+  return r;
+}
+// Paints `from` through `m`, which leads from its pixels to those of `to`. Both are premultiplied ARGB.
+static void warp(cairo_surface_t *from, cairo_surface_t *to, CATransform3D m) {
+  CATransform3D n = CATransform3DInvert(m);
+  const uint8_t *src = cairo_image_surface_get_data(from);
+  uint8_t *dst = cairo_image_surface_get_data(to);
+  int sw = cairo_image_surface_get_width(from), sh = cairo_image_surface_get_height(from);
+  int ss = cairo_image_surface_get_stride(from), ds = cairo_image_surface_get_stride(to);
+  int w = cairo_image_surface_get_width(to), h = cairo_image_surface_get_height(to);
+  for (int j = 0; j < h; j++) {
+    uint32_t *out = (uint32_t *)(dst + (size_t)j * ds);
+    for (int i = 0; i < w; i++) {
+      double x = i + 0.5, y = j + 0.5, k = x * n.m14 + y * n.m24 + n.m44;
+      if (k <= 1e-9) continue;  // behind the eye
+      double u = (x * n.m11 + y * n.m21 + n.m41) / k - 0.5, v = (x * n.m12 + y * n.m22 + n.m42) / k - 0.5;
+      if (!(u >= 0 && v >= 0 && u < sw - 1 && v < sh - 1)) continue;  // the outermost pixels are empty
+      int a = (int)u, b = (int)v;
+      uint32_t fu = (uint32_t)((u - a) * 256), fv = (uint32_t)((v - b) * 256);
+      const uint32_t *p = (const uint32_t *)(src + (size_t)b * ss) + a, *q = p + ss / 4;
+      uint32_t w00 = (256 - fu) * (256 - fv), w01 = fu * (256 - fv), w10 = (256 - fu) * fv, w11 = fu * fv, pixel = 0;
+      for (int c = 0; c < 32; c += 8) {
+        uint32_t above = (p[0] >> c & 255) * w00 + (p[1] >> c & 255) * w01;
+        uint32_t below = (q[0] >> c & 255) * w10 + (q[1] >> c & 255) * w11;
+        pixel |= (above + below + 32768) >> 16 << c;
+      }
+      out[i] = pixel;
+    }
+  }
+  cairo_surface_mark_dirty(to);
+}
+// The box around the projected corners, as far as they are in front of the eye.
+static CGRect projectedBox(CATransform3D m, CGRect r) {
+  double x[4], y[4], w[4], near = 1e-3, x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+  for (int i = 0; i < 4; i++) {
+    double u = r.origin.x + (i == 1 || i == 2) * r.size.width, v = r.origin.y + (i > 1) * r.size.height;
+    x[i] = u * m.m11 + v * m.m21 + m.m41;
+    y[i] = u * m.m12 + v * m.m22 + m.m42;
+    w[i] = u * m.m14 + v * m.m24 + m.m44;
+  }
+  for (int i = 0; i < 4; i++) {
+    int j = (i + 1) % 4;
+    double f = (w[i] < near) != (w[j] < near) ? (near - w[i]) / (w[j] - w[i]) : 0;  // where the side goes behind it
+    for (int k = 0; k < 2; k++) {
+      double at = k ? f : 0, d = w[i] + (w[j] - w[i]) * at;
+      if (d < near * 0.999) continue;
+      double px = (x[i] + (x[j] - x[i]) * at) / d, py = (y[i] + (y[j] - y[i]) * at) / d;
+      x0 = fmin(x0, px), x1 = fmax(x1, px), y0 = fmin(y0, py), y1 = fmax(y1, py);
+    }
+  }
+  return x0 > x1 ? CGRectNull : CGRectMake(x0, y0, x1 - x0, y1 - y0);
+}
+static void drawInPerspective(Pen *pen, CALayer *layer, CALayer *p, CATransform3D m, double alpha) {
+  // A negative determinant turns the outline round: the back is what is seen.
+  double det = m.m11 * (m.m22 * m.m44 - m.m24 * m.m42) - m.m12 * (m.m21 * m.m44 - m.m24 * m.m41) +
+               m.m14 * (m.m21 * m.m42 - m.m22 * m.m41);
+  if (fabs(det) < 1e-9 || (!p->_v.doubleSided && det < 0)) return;
+  CGRect r = treeReach(pen, layer, p);
+  if (CGRectIsNull(r) || CGRectIsInfinite(r) || CGRectIsEmpty(r)) return;
+  cairo_t *cr = pen->cr;
+  cairo_matrix_t c;
+  cairo_get_matrix(cr, &c);
+  m = CATransform3DConcat(m, CATransform3DMakeAffineTransform((CGAffineTransform){c.xx, c.yx, c.xy, c.yy, c.x0, c.y0}));
+  cairo_save(cr);
+  cairo_identity_matrix(cr);
+  double x0, y0, x1, y1;
+  cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+  CGRect box = CGRectIntersection(CGRectInset(projectedBox(m, r), -1, -1), CGRectMake(x0, y0, x1 - x0, y1 - y0));
+  if (!CGRectIsNull(box) && !CGRectIsEmpty(box)) {
+    box = CGRectIntegral(box);
+    double scale = sqrt(fabs(c.xx * c.yy - c.xy * c.yx)) * 1.5;  // the near parts are larger than the layer
+    scale = fmin(scale, 4096 / fmax(r.size.width, r.size.height));
+    int w = (int)ceil(r.size.width * scale) + 2, h = (int)ceil(r.size.height * scale) + 2;
+    cairo_surface_t *flat = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    cairo_surface_t *seen = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)box.size.width, (int)box.size.height);
+    Pen inner = {cairo_create(flat), pen->now, pen->presentation};
+    cairo_rectangle(inner.cr, 1, 1, w - 2, h - 2);
+    cairo_clip(inner.cr);
+    cairo_translate(inner.cr, 1, 1);
+    cairo_scale(inner.cr, scale, scale);
+    cairo_translate(inner.cr, -r.origin.x, -r.origin.y);
+    drawBody(&inner, layer, p, 1);
+    cairo_destroy(inner.cr);
+    cairo_surface_flush(flat);
+    CATransform3D t = CATransform3DMakeTranslation(-1, -1, 0);
+    t = CATransform3DConcat(t, CATransform3DMakeScale(1 / scale, 1 / scale, 1));
+    t = CATransform3DConcat(t, CATransform3DMakeTranslation(r.origin.x, r.origin.y, 0));
+    t = CATransform3DConcat(CATransform3DConcat(t, m), CATransform3DMakeTranslation(-box.origin.x, -box.origin.y, 0));
+    warp(flat, seen, t);
+    cairo_set_source_surface(cr, seen, box.origin.x, box.origin.y);
+    cairo_paint_with_alpha(cr, alpha);
+    cairo_surface_destroy(flat);
+    cairo_surface_destroy(seen);
+  }
+  cairo_restore(cr);
+}
+
 static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
   CALayer *p = pen->presentation ? ApxLayerForRender(layer, pen->now) : layer;
   const ApxLayerValues *v = &p->_v;
   if (v->hidden || v->opacity <= 0.001) return;
+  CATransform3D deep;
+  if (ApxLayerPerspective(p, &deep)) {
+    drawInPerspective(pen, layer, p, deep, alpha * v->opacity);
+    return;
+  }
   CGAffineTransform t = ApxLayerToParent(p);
   double det = t.a * t.d - t.b * t.c;
   if (fabs(det) < 1e-9 || (!v->doubleSided && det < 0)) return;
