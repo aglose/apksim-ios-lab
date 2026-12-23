@@ -38,12 +38,21 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
 }
 - (UIDeviceOrientation)orientation {
   // Of the interface's orientations the sideways ones have the opposite name.
-  switch (ApxOrientation) {
+  switch (ApxDeviceTurned ?: ApxOrientation) {
     case UIInterfaceOrientationLandscapeLeft: return UIDeviceOrientationLandscapeRight;
     case UIInterfaceOrientationLandscapeRight: return UIDeviceOrientationLandscapeLeft;
     case UIInterfaceOrientationPortraitUpsideDown: return UIDeviceOrientationPortraitUpsideDown;
     default: return UIDeviceOrientationPortrait;
   }
+}
+// The way to turn the screen before iOS 16: a video player's button for the whole screen sets the "orientation" of the device
+// with key-value coding. It is called with values of the interface's orientation, which means the same as the device's of
+// that value. The controllers have to allow it.
+- (void)setOrientation:(UIDeviceOrientation)orientation {
+  if (orientation < UIDeviceOrientationPortrait || orientation > UIDeviceOrientationLandscapeRight) return;
+  ApxDeviceTurned = (UIInterfaceOrientation)orientation;
+  apx_log("an app turns the screen with UIDevice.orientation: devices with iOS 16 and later no longer do that");
+  ApxFollowDevice();
 }
 - (NSUUID *)identifierForVendor {
   if (_vendor) return _vendor;

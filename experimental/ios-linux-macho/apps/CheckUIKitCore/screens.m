@@ -436,7 +436,62 @@ static NSString *stateName(UIGestureRecognizerState s) {
 }
 @end
 
+// Which way the screen may be held is the word of the window's controller or of one that covers it all, not of their children.
+@interface Wide : UIViewController
+@end
+@implementation Wide
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = UIColor.blackColor;
+  [self.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(away)]];
+}
+- (void)away { [self dismissViewControllerAnimated:YES completion:^{ event(@"wide is gone"); }]; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
+@end
+@interface Upright : UIViewController
+@end
+@implementation Upright {
+  BOOL _free;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = UIColor.whiteColor;
+  Wide *child = [Wide new];
+  [self addChildViewController:child];
+  child.view.frame = CGRectMake(0, 600, 100, 100);
+  [self.view addSubview:child.view];
+  [child didMoveToParentViewController:self];
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(held) name:UIDeviceOrientationDidChangeNotification
+                                           object:nil];
+}
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  event(@"upright %dx%d", (int)self.view.bounds.size.width, (int)self.view.bounds.size.height);
+}
+- (void)held { event(@"held %ld", (long)UIDevice.currentDevice.orientation); }
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e {
+  double y = [touches.anyObject locationInView:nil].y;
+  if (y < 200) {
+    Wide *wide = [Wide new];
+    wide.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:wide animated:YES completion:nil];
+  } else if (y < 300) {  // a player's button for the whole screen, before iOS 16
+    _free = YES;
+    [UIDevice.currentDevice setValue:@(UIInterfaceOrientationLandscapeRight) forKey:@"orientation"];
+    [UIViewController attemptRotationToDeviceOrientation];
+  } else {
+    _free = NO;
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
+  }
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+  return _free ? UIInterfaceOrientationMaskAllButUpsideDown : UIInterfaceOrientationMaskPortrait;
+}
+@end
+
 UIViewController *screenNamed(NSString *name) {
+  if ([name isEqualToString:@"upright"]) return [Upright new];
   Screen *s = [Screen new];
   s.name = name;
   return s;

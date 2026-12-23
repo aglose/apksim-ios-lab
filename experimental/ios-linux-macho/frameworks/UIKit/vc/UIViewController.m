@@ -140,6 +140,17 @@ UIViewController *apx_vc_top(UIWindow *window) {
   return vc;
 }
 
+UIViewController *apx_vc_that_turns(UIWindow *window) {
+  UIViewController *found = window.rootViewController;
+  for (UIViewController *vc = found; vc; vc = [vc _apxTopChild])
+    for (; vc->_presented && !vc->_presented->_beingDismissed; ) {
+      vc = vc->_presented;
+      UIModalPresentationStyle style = vc.presentationController->_style;
+      if (style == UIModalPresentationFullScreen || style == UIModalPresentationOverFullScreen) found = vc;
+    }
+  return found;
+}
+
 int apx_vc_back(UIWindow *window) {
   for (UIViewController *vc = apx_vc_top(window); vc; vc = vc->_parent ?: vc->_presenting)
     if ([vc _apxBack]) return 1;
@@ -606,6 +617,7 @@ void apx_vc_status_bar_changed(void) {}
 
 - (void)presentViewController:(UIViewController *)vc animated:(BOOL)animated completion:(void (^)(void))completion {
   apx_present(vc, self, animated, completion);
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowTop(); });
 }
 - (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion {
   UIViewController *presenter = nil;
@@ -618,6 +630,7 @@ void apx_vc_status_bar_changed(void) {}
   }
   // Asked of the presenter itself or of what it presents: either way what it presents goes, with all above it.
   apx_dismiss(presenter, animated, completion);
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowTop(); });
 }
 - (void)setModalPresentationStyle:(UIModalPresentationStyle)style {
   if (style == _modalPresentationStyle) return;
@@ -702,8 +715,10 @@ void apx_vc_status_bar_changed(void) {}
 - (void)setNeedsUpdateOfHomeIndicatorAutoHidden {}
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeNone; }
 - (void)setNeedsUpdateOfScreenEdgesDeferringSystemGestures {}
-+ (void)attemptRotationToDeviceOrientation {}
-- (void)setNeedsUpdateOfSupportedInterfaceOrientations {}
++ (void)attemptRotationToDeviceOrientation { ApxFollowDevice(); }
+- (void)setNeedsUpdateOfSupportedInterfaceOrientations {
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowDevice(); });
+}
 - (BOOL)shouldAutorotate { return YES; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationPortrait; }

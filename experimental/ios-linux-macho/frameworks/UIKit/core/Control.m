@@ -190,7 +190,7 @@ static char *cmdViewTree(const char *file) {
   return strdup(s.UTF8String);
 }
 static char *cmdRotate(const char *to) {
-  UIInterfaceOrientation now = ApxOrientation, next = now;
+  UIInterfaceOrientation now = ApxDeviceTurned ?: ApxOrientation, next = now;
   // The four orientations in the order the device goes through when it is turned to the left.
   const UIInterfaceOrientation round[] = {UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight,
                                           UIInterfaceOrientationPortraitUpsideDown,
@@ -202,12 +202,14 @@ static char *cmdRotate(const char *to) {
     next = UIInterfaceOrientationIsLandscape(now) ? now : UIInterfaceOrientationLandscapeRight;
   else if (!strcmp(to, "left") || !strcmp(to, "right")) next = round[(at + (to[0] == 'l' ? 1 : 3)) % 4];
   else return errorOf(@"rotate left|right|portrait|landscape");
-  UIWindow *w = ApxMainWindow();
-  UIInterfaceOrientationMask allowed = [[UIApplication sharedApplication] supportedInterfaceOrientationsForWindow:w];
-  UIViewController *top = apx_vc_top(w);
-  if (top) allowed &= top.supportedInterfaceOrientations;
-  if (allowed & (1 << next)) ApxScreenRotate(next);
-  else apx_log("the app does not support this orientation: as on a device, it stays as it is");
+  if (ApxOrientationAllowed(next)) {
+    ApxScreenRotate(next);
+    return ok();
+  }
+  apx_log("the app does not support this orientation: as on a device, it stays as it is");
+  ApxDeviceTurned = next;  // which it hears of: some players then turn a view of their own
+  [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
+                                                      object:[UIDevice currentDevice]];
   return ok();
 }
 static char *resize(NSString *spec) {

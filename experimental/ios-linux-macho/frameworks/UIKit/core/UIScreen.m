@@ -33,7 +33,7 @@ static const Model kModels[] = {
 
 static Model gModel = {"iPhone 16", 393, 852, 59, 34, NO};
 static double gScale = 2;
-UIInterfaceOrientation ApxOrientation = UIInterfaceOrientationPortrait;
+UIInterfaceOrientation ApxOrientation = UIInterfaceOrientationPortrait, ApxDeviceTurned = UIInterfaceOrientationUnknown;
 static UITraitCollection *gTraits;
 static UIUserInterfaceStyle gStyle;
 static NSString *gTextSize;
@@ -171,8 +171,34 @@ static BOOL changeScreen(BOOL (^change)(void)) {
   changed();
   return YES;
 }
-void ApxScreenRotate(UIInterfaceOrientation to) {
+static BOOL gForced;  // the interface is not as the device is held, for the sake of a controller that wants it so
+static void turn(UIInterfaceOrientation to, BOOL forced) {
+  gForced = forced;
   if (to != ApxOrientation) changeScreen(^BOOL { ApxOrientation = to; return YES; });
+}
+void ApxScreenRotate(UIInterfaceOrientation to) {
+  ApxDeviceTurned = to;
+  turn(to, NO);
+}
+BOOL ApxOrientationAllowed(UIInterfaceOrientation to) {
+  UIWindow *w = ApxMainWindow();
+  UIInterfaceOrientationMask allowed = [[UIApplication sharedApplication] supportedInterfaceOrientationsForWindow:w];
+  UIViewController *decides = apx_vc_that_turns(w);
+  if (decides) allowed &= decides.supportedInterfaceOrientations;
+  return (allowed & (1 << to)) != 0;
+}
+void ApxFollowDevice(void) {
+  if (!ApxDeviceTurned) ApxDeviceTurned = ApxOrientation;
+  if (ApxOrientationAllowed(ApxDeviceTurned)) return turn(ApxDeviceTurned, NO);
+  if (ApxOrientationAllowed(ApxOrientation)) return;
+  const UIInterfaceOrientation all[] = {apx_vc_that_turns(ApxMainWindow()).preferredInterfaceOrientationForPresentation,
+                                        UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight,
+                                        UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationPortraitUpsideDown};
+  for (int i = 0; i < 5; i++)
+    if (all[i] && ApxOrientationAllowed(all[i])) return turn(all[i], YES);
+}
+void ApxFollowTop(void) {
+  if (gForced || !ApxOrientationAllowed(ApxOrientation)) ApxFollowDevice();
 }
 int ApxScreenResize(const char *spec) { return changeScreen(^BOOL { return ApxScreenSetSize(spec) != 0; }); }
 

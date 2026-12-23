@@ -73,6 +73,9 @@ void apx_vc_loses_place(UIViewController *vc);  // it does not: another root has
 int apx_vc_back(UIWindow *window);
 // The top visible controller of the window, through presentations, navigation and tabs.
 UIViewController *apx_vc_top(UIWindow *window);
+// The one whose supportedInterfaceOrientations count: the root, or what is presented over the whole screen. Containers do
+// not ask their children, unless the app overrides them to do so.
+UIViewController *apx_vc_that_turns(UIWindow *window);
 
 // ---- First responder and typing (called by core) --------------------------------------------------------------------
 // After the first responder changed (either may be nil): shows or hides the keyboard, its notifications, the input

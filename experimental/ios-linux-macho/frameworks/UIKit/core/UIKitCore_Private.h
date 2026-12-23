@@ -86,6 +86,10 @@ UIEdgeInsets ApxScreenSafeArea(void);
 extern UIInterfaceOrientation ApxOrientation;
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
+extern UIInterfaceOrientation ApxDeviceTurned;  // how the device is held, which the interface follows when it may
+BOOL ApxOrientationAllowed(UIInterfaceOrientation to);  // by the app and the controller on top
+void ApxFollowDevice(void);  // turns the interface as the device is held, or to what is allowed now
+void ApxFollowTop(void);     // another controller fills the screen: the interface turns if that one needs it, and back after it
 int ApxScreenResize(const char *spec);  // the same for a running app
 // UIKit/vc: tells the windows' controllers, while the screen is still the old one. Call the result after the change.
 void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInterfaceOrientation to))(void);
