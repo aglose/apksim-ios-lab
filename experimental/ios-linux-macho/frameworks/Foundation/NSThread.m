@@ -207,12 +207,18 @@ static void *run_thread(void *t) {
                   modes:(NSArray *)modes {
   if (wait && thread == [NSThread currentThread]) { ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); return; }
   if (![modes count]) return;
-  dispatch_semaphore_t done = wait ? dispatch_semaphore_create(0) : NULL;
+  if (!wait) {
+    APXRunLoopPerform(APXRunLoopOfThread(thread), modes, YES, ^{ ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); });
+    return;
+  }
+  // The block goes after the caller has woken, who may be in the -dealloc of one of these: __block, so that it does not
+  // retain them. The caller has them for as long as it waits.
+  __block id target = self, with = arg;
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
   APXRunLoopPerform(APXRunLoopOfThread(thread), modes, YES, ^{
-    ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg);
-    if (wait) dispatch_semaphore_signal(done);
+    ((void (*)(id, SEL, id))objc_msgSend)(target, sel, with);
+    dispatch_semaphore_signal(done);
   });
-  if (!wait) return;
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
   [(id)done release];
 }

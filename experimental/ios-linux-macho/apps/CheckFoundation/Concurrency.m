@@ -285,6 +285,14 @@ void check_threads(void) {
   [t start];
   [d performSelector:@selector(take:) onThread:t withObject:@"a" waitUntilDone:YES];
   CHECK(d->done == 1 && d->main == 0 && d->on == t && [d->on.name isEqual:@"worker"]);
+  // Who has waited finds nothing held any more: GCDAsyncSocket waits like this in its -dealloc.
+  NSObject *one = [NSObject new];
+  long count = CFGetRetainCount((__bridge CFTypeRef)one), held = 0;
+  for (int i = 0; i < 2000; i++) {
+    [one performSelector:@selector(isEqual:) onThread:t withObject:one waitUntilDone:YES];
+    held += CFGetRetainCount((__bridge CFTypeRef)one) != count;
+  }
+  INT(held, 0);
   [d performSelector:@selector(quit) onThread:t withObject:nil waitUntilDone:NO];
   until(^{ return t.finished; });
   CHECK(t.finished && d->done == 100);
