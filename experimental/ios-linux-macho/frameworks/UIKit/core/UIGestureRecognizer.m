@@ -26,8 +26,8 @@
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  apx_gap("-[UIGestureRecognizer initWithCoder:]: nibs");
-  return [self initWithTarget:nil action:NULL];
+  if ((self = [self initWithTarget:nil action:NULL])) apx_nib_decode_gesture(self, coder);
+  return self;
 }
 - (void)addTarget:(id)target action:(SEL)action {
   if (!target || !action) return;
