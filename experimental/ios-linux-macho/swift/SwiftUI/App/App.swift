@@ -1,0 +1,168 @@
+// App: how one starts. The delegate of UIKit is ours, and hands on to the app's own (`UIApplicationDelegateAdaptor`) what it answers to.
+#if canImport(UIKit)
+import CoreGraphics
+import Foundation
+import UIKit
+
+@MainActor @preconcurrency public protocol App {
+  associatedtype Body: Scene
+  @SceneBuilder var body: Body { get }
+  init()
+}
+extension App {
+  public static func main() {
+    _ApxAppRunner.shared = _ApxAppTree(Self())
+    exit(UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(_ApxAppDelegate.self)))
+  }
+}
+
+/// The running app without its type.
+class _ApxAppRunner {
+  nonisolated(unsafe) static var shared: _ApxAppRunner!
+  /// `scenePhase` and what else a scene gives to its views.
+  var environment = EnvironmentValues()
+  var phase = ScenePhase.background { didSet { if phase != oldValue { environment.scenePhase = phase; environmentChanged() } } }
+  private(set) var controllers: [_ApxWindowController] = []
+  func environmentChanged() {}
+  /// The window group that a new window shows.
+  var windows: [_ApxWindowPart] { [] }
+
+  func show(in window: UIWindow) {
+    guard let part = windows.first else { _apxGap("an app without a WindowGroup"); return }
+    let c = _ApxWindowController(rootView: part.content(), environment: environment)
+    controllers.append(c)
+    window.rootViewController = c
+    window.makeKeyAndVisible()
+  }
+  func contentChanged() { if let part = windows.first { for c in controllers { c.show(part.content(), environment) } } }
+  func open(_ url: URL) { for c in controllers { c.host?.visit { ($0 as? _ApxEventNode)?.open?(url) } } }
+  func `continue`(_ a: NSUserActivity) { for c in controllers { c.host?.visit { if let n = $0 as? _ApxEventNode, n.activity == a.activityType { n.go?(a) } } } }
+}
+/// The content of a window. Not a UIHostingController<AnyView> of another kind: an app that looks for one finds it.
+final class _ApxWindowController: UIHostingController<AnyView> {
+  convenience init(rootView: AnyView, environment: EnvironmentValues) { self.init(rootView: rootView); given = environment }
+  func show(_ v: AnyView, _ e: EnvironmentValues) { given = e; rootView = v }
+}
+
+/// Runs the app's body, and the scenes', when their state changes. They have nodes like a view's, in a host without a screen.
+final class _ApxAppTree<A: App>: _ApxAppRunner {
+  private let app: A, nowhere = UIView(), host: _ApxHost
+  private var root: _ApxPartNode!, scene: _ApxPartNode?
+  init(_ a: A) {
+    app = a
+    host = _ApxHost(nowhere, _ApxUIKit.shared, bounds: { .zero })
+    super.init()
+    root = _ApxPartNode(_ApxContext(environment: environment, host: host))
+    root.changed = { [unowned self] in self.run() }
+    environment.scenePhase = phase
+    run()
+  }
+  private func run() {
+    var a = app
+    root.context.environment = environment; root.slots.context.environment = environment
+    _apxAttachProperties(of: &a, root.slots)
+    scene = A.Body._apxPart(_apxTracking(root.slots) { a.body }, scene, root.context)
+    contentChanged()
+  }
+  override func environmentChanged() { run() }
+  override var windows: [_ApxWindowPart] { scene.map(_apxWindows) ?? [] }
+}
+private func _apxWindows(_ n: _ApxPartNode) -> [_ApxWindowPart] { if let w = n as? _ApxWindowPart { return [w] }; return n.children.flatMap(_apxWindows) }
+
+// MARK: Delegates
+
+@propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty {
+  public init(_ delegateType: DelegateType.Type = DelegateType.self) { if _ApxAppDelegate.own == nil { _ApxAppDelegate.own = delegateType.init() } }
+  public var wrappedValue: DelegateType { _ApxAppDelegate.own as! DelegateType }
+  public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) {}
+}
+extension UIApplicationDelegateAdaptor where DelegateType: ObservableObject {
+  public init(_ delegateType: DelegateType.Type = DelegateType.self) { if _ApxAppDelegate.own == nil { _ApxAppDelegate.own = delegateType.init() } }
+  public var projectedValue: ObservedObject<DelegateType>.Wrapper { ObservedObject.Wrapper(root: wrappedValue) }
+}
+
+final class _ApxAppDelegate: UIResponder, UIApplicationDelegate {
+  /// The app's.
+  nonisolated(unsafe) static var own: (NSObject & UIApplicationDelegate)?
+  private var own: (NSObject & UIApplicationDelegate)? { _ApxAppDelegate.own }
+  var window: UIWindow?
+
+  // What this class does not have goes to the app's. UIKit asks by `responds(to:)`, and Foundation forwards.
+  override func responds(to s: Selector!) -> Bool { super.responds(to: s) || own?.responds(to: s) == true }
+  override func forwardingTarget(for s: Selector!) -> Any? { own?.responds(to: s) == true ? own : super.forwardingTarget(for: s) }
+
+  func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    let opens = own?.application?(app, didFinishLaunchingWithOptions: o) ?? true
+    let c = NotificationCenter.default
+    func on(_ n: Notification.Name, _ p: ScenePhase) { c.addObserver(forName: n, object: nil, queue: nil) { _ in _ApxAppRunner.shared.phase = p } }
+    on(UIApplication.didBecomeActiveNotification, .active)
+    on(UIApplication.willResignActiveNotification, .inactive)
+    on(UIApplication.willEnterForegroundNotification, .inactive)
+    on(UIApplication.didEnterBackgroundNotification, .background)
+    // An app without a scene manifest is started without scenes by this UIKit. UNDOCUMENTED: a phone gives it one all the same.
+    if Bundle.main.object(forInfoDictionaryKey: "UIApplicationSceneManifest") == nil {
+      let w = UIWindow(frame: UIScreen.main.bounds)
+      window = w
+      _ApxAppRunner.shared.show(in: w)
+    }
+    return opens
+  }
+  func application(_ app: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let c = own?.application?(app, configurationForConnecting: s, options: options) ?? UISceneConfiguration(name: nil, sessionRole: s.role)
+    _ApxSceneDelegate.ownClass = c.delegateClass
+    c.delegateClass = _ApxSceneDelegate.self
+    return c
+  }
+  func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+    let taken = own?.application?(app, open: url, options: options) ?? false
+    _ApxAppRunner.shared.open(url); return taken || true
+  }
+  func application(_ app: UIApplication, continue a: NSUserActivity, restorationHandler h: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool {
+    _ = own?.application?(app, continue: a, restorationHandler: h)
+    _ApxAppRunner.shared.continue(a); return true
+  }
+}
+final class _ApxSceneDelegate: UIResponder, UIWindowSceneDelegate {
+  nonisolated(unsafe) static var ownClass: AnyClass?
+  private let own = (_ApxSceneDelegate.ownClass as? (UIResponder & UIWindowSceneDelegate).Type)?.init()
+  var window: UIWindow?
+  override func responds(to s: Selector!) -> Bool { super.responds(to: s) || own?.responds(to: s) == true }
+  override func forwardingTarget(for s: Selector!) -> Any? { own?.responds(to: s) == true ? own : super.forwardingTarget(for: s) }
+
+  func scene(_ scene: UIScene, willConnectTo s: UISceneSession, options o: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
+    let w = UIWindow(windowScene: scene)
+    window = w
+    _ApxAppRunner.shared.show(in: w)
+    own?.scene?(scene, willConnectTo: s, options: o)
+    for c in o.urlContexts { _ApxAppRunner.shared.open(c.url) }
+    for a in o.userActivities { _ApxAppRunner.shared.continue(a) }
+  }
+  func scene(_ scene: UIScene, openURLContexts c: Set<UIOpenURLContext>) {
+    own?.scene?(scene, openURLContexts: c)
+    for c in c { _ApxAppRunner.shared.open(c.url) }
+  }
+  func scene(_ scene: UIScene, continue a: NSUserActivity) {
+    own?.scene?(scene, continue: a)
+    _ApxAppRunner.shared.continue(a)
+  }
+}
+
+// MARK: What an app is opened with
+
+struct _ApxEventModifier: ViewModifier {
+  typealias Body = Never
+  var open: ((URL) -> Void)?, activity: String?, go: ((NSUserActivity) -> Void)?
+  static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = old as? _ApxEventNode ?? _ApxEventNode(cx)
+    n.context = cx; n.open = m.open; n.activity = m.activity; n.go = m.go
+    n.only(c, cx); return n
+  }
+}
+/// UNDOCUMENTED: with several handlers on the screen each is called.
+final class _ApxEventNode: _ApxNode { var open: ((URL) -> Void)?, activity: String?, go: ((NSUserActivity) -> Void)? }
+extension View {
+  nonisolated public func onOpenURL(perform action: @escaping (URL) -> Void) -> some View { modifier(_ApxEventModifier(open: action)) }
+  nonisolated public func onContinueUserActivity(_ activityType: String, perform action: @escaping (NSUserActivity) -> Void) -> some View { modifier(_ApxEventModifier(activity: activityType, go: action)) }
+}
+#endif
