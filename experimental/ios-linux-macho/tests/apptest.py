@@ -156,7 +156,7 @@ class App:
 
     def nodes(self):
         out = []
-        for line in self.raw("nodes").split("; "):
+        for line in re.split(r"; (?=\[)", self.raw("nodes")):  # a text can hold "; " too
             m = re.search(r"\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\]", line)
             if not m:
                 continue
