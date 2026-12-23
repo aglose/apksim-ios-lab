@@ -86,14 +86,17 @@ static void detach(_APXObservance *w) {
 @end
 
 // ---- The subclass ----
-static Class original(id self, SEL cmd) { return class_getSuperclass(object_getClass(self)); }
-static BOOL is_notifying(id self, SEL cmd) { return YES; }
-// self's class may be a further subclass (never on iOS either): the one below the made one is what counts.
-static IMP own(id self, SEL sel) {
-  Class c = object_getClass(self);
-  while (!notifying(c)) c = class_getSuperclass(c);
-  return class_getMethodImplementation(class_getSuperclass(c), sel);
+// The class that the object has for the app: below the made one. It is asked for while the object is in use, and by then
+// the last observer may have gone, with a notice or on another thread, and the made class with it. Self's class may be
+// a further subclass (never on iOS either).
+static Class original_class(id self) {
+  Class now = object_getClass(self), c = now;
+  while (c && !notifying(c)) c = class_getSuperclass(c);
+  return c ? class_getSuperclass(c) : now;
 }
+static Class original(id self, SEL cmd) { return original_class(self); }
+static BOOL is_notifying(id self, SEL cmd) { return YES; }
+static IMP own(id self, SEL sel) { return class_getMethodImplementation(original_class(self), sel); }
 #define TELLING(type) \
   imp_implementationWithBlock(^(id self, type v) { \
     [self willChangeValueForKey:key]; \
