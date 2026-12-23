@@ -1,7 +1,11 @@
 // HTTP(S) for NSURLSession, on libcurl. Redirects, cookies, the cache and the callbacks' order are Foundation's business
 // (frameworks/Foundation/net). TLS is always verified: against the system's CAs and the one of --ios-ca-cert.
 #include <curl/curl.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <strings.h>
+#include <unistd.h>
 
 #include "host.h"
 
@@ -398,4 +402,14 @@ void apx_worker(apx_fn fn, void *ctx) {
   pthread_attr_setstacksize(&a, 1 << 20);
   if (pthread_create(&t, &a, run, j)) apx_fail(134, "cannot start a network thread");
   pthread_attr_destroy(&a);
+}
+int apx_pipe(int fd[2]) {
+  if (pipe(fd)) return -1;
+  for (int i = 0; i < 2; i++) fcntl(fd[i], F_SETFD, FD_CLOEXEC);
+  return 0;
+}
+int apx_fd_wait(int fd, int writing, int timeout_ms) {
+  struct pollfd p = {fd, writing ? POLLOUT : POLLIN, 0};
+  int n = poll(&p, 1, timeout_ms);
+  return n < 0 ? (errno == EINTR ? 0 : -1) : p.revents & POLLNVAL ? -1 : n;
 }

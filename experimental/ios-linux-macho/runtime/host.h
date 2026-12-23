@@ -13,7 +13,7 @@
 // ---- Host symbol tables: names as a Mach-O import spells them (leading underscore) ----
 typedef struct { const char *name; void *addr; } ApxSym;
 #define X(n) {"_" #n, (void *)n},
-extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[];
+extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[], apx_syms_system[];
 
 // ---- Mach-O images (macho.c) ----
 typedef struct { uint8_t *addr; size_t size; } ApxSect;

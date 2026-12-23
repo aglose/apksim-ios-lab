@@ -141,7 +141,10 @@ static void spell(const Rules *r, const RuleSet *set, double v, APXBuf *out, int
     if (kind ? rule->kind == kind : rule->kind == 0 && rule->base <= v) found = rule;
     if (kind && found) break;
   }
-  if (!found && kind == '.') return spell(r, set, floor(v + 0.5), out, depth + 1);
+  if (!found && kind == '.') {  // by the rule for the nearest integer, which may hand the fraction on
+    for (int i = 0; i < set->count; i++)
+      if (set->rules[i].kind == 0 && set->rules[i].base <= floor(v + 0.5)) found = &set->rules[i];
+  }
   if (!found && kind == '-') {
     APXBufAscii(out, "-", 1);
     return spell(r, set, -v, out, depth + 1);

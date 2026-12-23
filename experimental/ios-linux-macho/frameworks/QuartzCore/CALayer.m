@@ -959,6 +959,9 @@ static BOOL isCairoOrder(CGContextRef ctx) {
 - (BOOL)_apxHasOwnContent {
   return NO;
 }
+- (CGRect)_apxContentReach {
+  return _v.bounds;
+}
 
 // ---- Actions ----
 - (id<CAAction>)actionForKey:(NSString *)event {
