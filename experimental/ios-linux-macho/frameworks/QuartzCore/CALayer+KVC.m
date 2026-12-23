@@ -284,6 +284,18 @@ id ApxLayerValue(CALayer *layer, NSString *path) {
   id value = get(layer, key, sub);
   return value || (!sub && mayBeNil(key)) ? value : [layer valueForKeyPath:path];
 }
+// What an animation starts from or goes to: no colour fades like a clear one.
+id ApxLayerValueToAnimate(CALayer *layer, NSString *path) {
+  id value = ApxLayerValue(layer, path);
+  if (value || !layer || !mayBeNil(path) || keyCode(path) == kShadowPath) return value;
+  static CGColorRef clear;
+  if (!clear) {
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    clear = CGColorCreate(rgb, (CGFloat[]){0, 0, 0, 0});
+    CGColorSpaceRelease(rgb);
+  }
+  return (__bridge id)clear;
+}
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
   NSString *sub, *key = splitPath(path, &sub);
   if (!set(layer, key, sub, value)) [layer setValue:value forKeyPath:path];

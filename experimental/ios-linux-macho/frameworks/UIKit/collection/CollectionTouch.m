@@ -65,6 +65,7 @@
         [d collectionView:self didDeselectItemAtIndexPath:p];
     }
   [self _apxSelect:path];
+  apx_cell_segue([self cellForItemAtIndexPath:path], NO);
   if ([d respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
     [d collectionView:self didSelectItemAtIndexPath:path];
   if (self.editing || ![d respondsToSelector:@selector(collectionView:performPrimaryActionForItemAtIndexPath:)]) return;
@@ -316,13 +317,13 @@
   _area = area;
   if (!CGRectEqualToRect(self.frame, area->_frame)) self.frame = area->_frame;
   if (!CGSizeEqualToSize(self.contentSize, area->_content)) self.contentSize = area->_content;
-  self.alwaysBounceHorizontal = !area->_down && area->_bounces;
-  self.alwaysBounceVertical = area->_down && area->_bounces;
+  self.alwaysBounceHorizontal = !area->_down && area->_always;
+  self.alwaysBounceVertical = area->_down && area->_always;
   self.bounces = area->_bounces;
   self.pagingEnabled = area->_paging == UICollectionLayoutSectionOrthogonalScrollingBehaviorPaging;
   self.decelerationRate =
       area->_paging > UICollectionLayoutSectionOrthogonalScrollingBehaviorContinuous ? UIScrollViewDecelerationRateFast
-                                                                                     : UIScrollViewDecelerationRateNormal;
+                                                                                     : area->_rate;
   if (!self.dragging && !self.decelerating && !CGPointEqualToPoint(self.contentOffset, area->_offset))
     self.contentOffset = area->_offset;
   _placing = NO;

@@ -284,8 +284,8 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UINavigationItem *back = self.backItem;
   UINavigationItemBackButtonDisplayMode mode = back.backButtonDisplayMode;
   if (mode == UINavigationItemBackButtonDisplayModeMinimal) return @"";
-  if (mode == UINavigationItemBackButtonDisplayModeGeneric) return @"Back";
-  return back.backButtonTitle ?: back.backBarButtonItem.title ?: back.title.length ? back.title : @"Back";
+  if (mode == UINavigationItemBackButtonDisplayModeGeneric) return apx_kit_string(@"Back");
+  return back.backButtonTitle ?: back.backBarButtonItem.title ?: back.title.length ? back.title : apx_kit_string(@"Back");
 }
 - (UIButton *)_apxBackButton:(UINavigationBarAppearance *)look room:(double)room {
   if (!_back) {
@@ -300,13 +300,13 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   a[NSFontAttributeName] = [UIFont systemFontOfSize:17];
   a[NSForegroundColorAttributeName] = self.backItem.backBarButtonItem.tintColor ?: self.tintColor;
   [a addEntriesFromDictionary:look.backButtonAppearance.normal.titleTextAttributes ?: @{}];
-  for (NSString *title in @[ full, @"Back", @"" ]) {
+  for (NSString *title in @[ full, apx_kit_string(@"Back"), @"" ]) {
     if (title.length > full.length && title.length) continue;
     [_back setAttributedTitle:title.length ? [[NSAttributedString alloc] initWithString:title attributes:a] : nil
                      forState:UIControlStateNormal];
     if (_back.intrinsicContentSize.width <= room) break;
   }
-  _back.accessibilityLabel = full.length ? full : @"Back";
+  _back.accessibilityLabel = full.length ? full : apx_kit_string(@"Back");
   return _back;
 }
 

@@ -13,6 +13,7 @@ enum {
   CFNotificationSuspensionBehaviorDeliverImmediately = 4
 };
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 CFNotificationCenterRef CFNotificationCenterGetLocalCenter(void);
 CFNotificationCenterRef CFNotificationCenterGetDarwinNotifyCenter(void);
 void CFNotificationCenterAddObserver(CFNotificationCenterRef center, const void *observer,
@@ -23,5 +24,6 @@ void CFNotificationCenterRemoveObserver(CFNotificationCenterRef center, const vo
 void CFNotificationCenterRemoveEveryObserver(CFNotificationCenterRef center, const void *observer);
 void CFNotificationCenterPostNotification(CFNotificationCenterRef center, CFNotificationName name, const void *object,
                                           CFDictionaryRef userInfo, Boolean deliverImmediately);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

@@ -294,7 +294,8 @@ static BOOL same(NSString *s, NSString *wanted) {
 static BOOL reveal(UIView *v, CGRect r) {
   BOOL moved = NO;
   // An element inside the view itself, such as a link of a text view.
-  if ([v isKindOfClass:[UIScrollView class]] && !CGRectContainsRect(v.bounds, r)) moved = [(UIScrollView *)v _apxRevealRect:r];
+  if ([v isKindOfClass:[UIScrollView class]] && !CGRectContainsRect(v.bounds, r))
+    moved = [(UIScrollView *)v _apxRevealRect:r];
   for (UIScrollView *s = ApxScrollViewAround(v); s; s = ApxScrollViewAround(s)) {
     moved |= [s _apxRevealRect:[v convertRect:r toView:s]];
   }

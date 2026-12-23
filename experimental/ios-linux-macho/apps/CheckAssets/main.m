@@ -98,14 +98,17 @@ static NSString *rgba(UIColor *color) {
 
   NSDataAsset *data = [[NSDataAsset alloc] initWithName:@"stickers"];
   NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data.data options:0 error:NULL] : nil;
-  note(@"data", [NSString stringWithFormat:@"%@ %@", data.typeIdentifier, [json[@"names"] componentsJoinedByString:@"+"]]);
+  note(@"data",
+       [NSString stringWithFormat:@"%@ %@", data.typeIdentifier, [json[@"names"] componentsJoinedByString:@"+"]]);
   NSData *motto = [[NSDataAsset alloc] initWithName:@"motto"].data;
   note(@"motto", [[NSString alloc] initWithData:motto ?: [NSData data] encoding:NSUTF8StringEncoding]);
 
-  BOOL none = ![UIImage imageNamed:@"nothing"] && ![UIColor colorNamed:@"nothing"] && ![[NSDataAsset alloc] initWithName:@"nothing"] &&
-              ![UIImage imageNamed:@"Accent"] && ![UIColor colorNamed:@"flag"];
+  BOOL none = ![UIImage imageNamed:@"nothing"] && ![UIColor colorNamed:@"nothing"] &&
+              ![[NSDataAsset alloc] initWithName:@"nothing"] && ![UIImage imageNamed:@"Accent"] &&
+              ![UIColor colorNamed:@"flag"];
   note(@"unknown names", none ? @"nil" : @"found?");
-  note(@"nib", [NSString stringWithFormat:@"mood %@, heart %@", self.mood.image ? @"yes" : @"no", self.heart.image ? @"yes" : @"no"]);
+  note(@"nib", [NSString stringWithFormat:@"mood %@, heart %@", self.mood.image ? @"yes" : @"no",
+                                          self.heart.image ? @"yes" : @"no"]);
   _notes.text = [lines componentsJoinedByString:@"\n"];
 }
 
@@ -121,9 +124,12 @@ static NSString *rgba(UIColor *color) {
 @property (nonatomic, strong) UIWindow *window;
 @end
 @implementation SceneDelegate
-- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)options {
   // The storyboard of the manifest has made the window.
-  if (![self.window.rootViewController isKindOfClass:[ShelfViewController class]]) NSLog(@"FAIL: no window from the storyboard");
+  if (![self.window.rootViewController isKindOfClass:[ShelfViewController class]])
+    NSLog(@"FAIL: no window from the storyboard");
 }
 @end
 

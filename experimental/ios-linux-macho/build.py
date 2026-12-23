@@ -189,7 +189,7 @@ CXX_SRC = pathlib.Path(os.environ.get("APKSIM_LLVM_SRC", OUT / "cxx-src"))
 
 
 def cxx_flags(std="c++20"):
-    """For C++ and Objective-C++ against our libc++: before MACHO, whose SDK the C headers in cxx/include complete."""
+    """For C++ and Objective-C++ against our libc++: before MACHO, as libc++'s headers wrap the SDK's."""
     return [f"-std={std}", "-nostdinc++", "-isystem", CXX / "config", "-isystem", CXX_SRC / "libcxx" / "include",
             "-isystem", CXX_SRC / "libcxxabi" / "include", "-isystem", CXX / "include", "-Drestrict=__restrict"]
 
@@ -202,7 +202,8 @@ def build_cxx():
     # What CMakeLists.txt in both folders lists for Apple's platforms. operator new and delete are libc++abi's.
     skip = {"new.cpp", "tz.cpp", "tzdb_list.cpp", "int128_builtins.cpp", "cxa_noexception.cpp", "cxa_thread_atexit.cpp"}
     srcs = [p for d in (lib, lib / "filesystem", lib / "ryu", abi) for p in sorted(d.glob("*.cpp")) if p.name not in skip]
-    key = stamp([p for p in [*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *SDK.rglob("*.h")]]) + fetch.SHA256
+    c = [p for d in ("", "sys", "mach", "mach-o") for p in (SDK / d).glob("*.h")]  # all that the Dockerfile's cxx stage has of the SDK
+    key = stamp([*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *c]) + fetch.SHA256
 
     def flags(src):
         own = ["-D_LIBCXXABI_BUILDING_LIBRARY"] if src.parent == abi else ["-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES"]

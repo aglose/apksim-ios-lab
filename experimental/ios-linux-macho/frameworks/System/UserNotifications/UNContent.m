@@ -35,7 +35,9 @@ static UNNotificationSound *sound(NSString *kind, NSString *name, float volume) 
 + (instancetype)soundNamed:(NSString *)name { return sound(@"alert", name, 1); }
 + (instancetype)ringtoneSoundNamed:(NSString *)name { return sound(@"ringtone", name, 1); }
 + (instancetype)criticalSoundNamed:(NSString *)name { return sound(@"critical", name, 1); }
-+ (instancetype)criticalSoundNamed:(NSString *)name withAudioVolume:(float)volume { return sound(@"critical", name, volume); }
++ (instancetype)criticalSoundNamed:(NSString *)name withAudioVolume:(float)volume {
+  return sound(@"critical", name, volume);
+}
 @end
 
 @implementation UNNotificationAttachment
@@ -55,19 +57,34 @@ APX_PLIST_VALUE
                                    error:(NSError **)error {
   static NSDictionary *types;
   if (!types)
-    types = @{@"png" : @"public.png", @"jpg" : @"public.jpeg", @"jpeg" : @"public.jpeg", @"gif" : @"com.compuserve.gif",
-              @"aif" : @"public.aiff-audio", @"aiff" : @"public.aiff-audio", @"wav" : @"com.microsoft.waveform-audio",
-              @"mp3" : @"public.mp3", @"m4a" : @"public.mpeg-4-audio", @"mp4" : @"public.mpeg-4", @"m4v" : @"com.apple.m4v-video",
-              @"mpg" : @"public.mpeg", @"mpeg" : @"public.mpeg", @"mov" : @"com.apple.quicktime-movie", @"avi" : @"public.avi"};
+    types = @{
+      @"png" : @"public.png",
+      @"jpg" : @"public.jpeg",
+      @"jpeg" : @"public.jpeg",
+      @"gif" : @"com.compuserve.gif",
+      @"aif" : @"public.aiff-audio",
+      @"aiff" : @"public.aiff-audio",
+      @"wav" : @"com.microsoft.waveform-audio",
+      @"mp3" : @"public.mp3",
+      @"m4a" : @"public.mpeg-4-audio",
+      @"mp4" : @"public.mpeg-4",
+      @"m4v" : @"com.apple.m4v-video",
+      @"mpg" : @"public.mpeg",
+      @"mpeg" : @"public.mpeg",
+      @"mov" : @"com.apple.quicktime-movie",
+      @"avi" : @"public.avi"
+    };
   NSInteger code = 0;
-  NSString *type = options[UNNotificationAttachmentOptionsTypeHintKey] ?: types[URL.pathExtension.lowercaseString ?: @""];
+  NSString *type =
+      options[UNNotificationAttachmentOptionsTypeHintKey] ?: types[URL.pathExtension.lowercaseString ?: @""];
   BOOL folder = NO;
   if (!URL.isFileURL || ![[NSFileManager defaultManager] fileExistsAtPath:URL.path isDirectory:&folder] || folder)
     code = UNErrorCodeAttachmentInvalidURL;
   else if (!type)
     code = UNErrorCodeAttachmentUnrecognizedType;
   if (code) {
-    NSString *text = code == UNErrorCodeAttachmentInvalidURL ? @"Invalid attachment file URL" : @"Unrecognized attachment file type";
+    NSString *text =
+        code == UNErrorCodeAttachmentInvalidURL ? @"Invalid attachment file URL" : @"Unrecognized attachment file type";
     if (error) *error = [NSError errorWithDomain:UNErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : text}];
     return nil;
   }
@@ -140,7 +157,8 @@ APX_PLIST_VALUE_BUT_COPY
 - (instancetype)initWithApxPlist:(NSDictionary *)d {
   if ((self = [self init])) {
     NSMutableArray *attachments = [NSMutableArray array];
-    for (NSDictionary *a in d[@"attachments"]) [attachments addObject:[[UNNotificationAttachment alloc] initWithApxPlist:a]];
+    for (NSDictionary *a in d[@"attachments"])
+      [attachments addObject:[[UNNotificationAttachment alloc] initWithApxPlist:a]];
     _attachments = attachments;
     _badge = d[@"badge"];
     _body = d[@"body"] ?: @"";
@@ -178,8 +196,9 @@ APX_PLIST_VALUE_BUT_COPY
 - (NSString *)filterCriteria { return _filterCriteria; }
 @end
 @implementation UNMutableNotificationContent
-@dynamic attachments, badge, body, categoryIdentifier, launchImageName, sound, subtitle, threadIdentifier, title, userInfo,
-    summaryArgument, summaryArgumentCount, targetContentIdentifier, interruptionLevel, relevanceScore, filterCriteria;
+@dynamic attachments, badge, body, categoryIdentifier, launchImageName, sound, subtitle, threadIdentifier, title,
+    userInfo, summaryArgument, summaryArgumentCount, targetContentIdentifier, interruptionLevel, relevanceScore,
+    filterCriteria;
 - (void)setAttachments:(NSArray<UNNotificationAttachment *> *)v { _attachments = [v copy] ?: @[]; }
 - (void)setBadge:(NSNumber *)v { _badge = [v copy]; }
 - (void)setBody:(NSString *)v { _body = [v copy] ?: @""; }
@@ -225,13 +244,21 @@ APX_PLIST_VALUE_BUT_COPY
 @end
 
 // ---- Triggers ----
-static const struct { __unsafe_unretained NSString *name; NSCalendarUnit unit; } kUnits[] = {
-    {@"era", NSCalendarUnitEra}, {@"year", NSCalendarUnitYear}, {@"month", NSCalendarUnitMonth}, {@"day", NSCalendarUnitDay},
-    {@"hour", NSCalendarUnitHour}, {@"minute", NSCalendarUnitMinute}, {@"second", NSCalendarUnitSecond},
-    {@"nanosecond", NSCalendarUnitNanosecond}, {@"weekday", NSCalendarUnitWeekday},
-    {@"weekdayOrdinal", NSCalendarUnitWeekdayOrdinal}, {@"quarter", NSCalendarUnitQuarter},
-    {@"weekOfMonth", NSCalendarUnitWeekOfMonth}, {@"weekOfYear", NSCalendarUnitWeekOfYear},
-    {@"yearForWeekOfYear", NSCalendarUnitYearForWeekOfYear}};
+static const struct { __unsafe_unretained NSString *name; NSCalendarUnit unit;
+} kUnits[] = {{@"era", NSCalendarUnitEra},
+              {@"year", NSCalendarUnitYear},
+              {@"month", NSCalendarUnitMonth},
+              {@"day", NSCalendarUnitDay},
+              {@"hour", NSCalendarUnitHour},
+              {@"minute", NSCalendarUnitMinute},
+              {@"second", NSCalendarUnitSecond},
+              {@"nanosecond", NSCalendarUnitNanosecond},
+              {@"weekday", NSCalendarUnitWeekday},
+              {@"weekdayOrdinal", NSCalendarUnitWeekdayOrdinal},
+              {@"quarter", NSCalendarUnitQuarter},
+              {@"weekOfMonth", NSCalendarUnitWeekOfMonth},
+              {@"weekOfYear", NSCalendarUnitWeekOfYear},
+              {@"yearForWeekOfYear", NSCalendarUnitYearForWeekOfYear}};
 enum { UnitCount = sizeof kUnits / sizeof *kUnits };
 
 @implementation UNNotificationTrigger
@@ -254,8 +281,10 @@ APX_PLIST_VALUE
 @end
 @implementation UNTimeIntervalNotificationTrigger
 + (instancetype)triggerWithTimeInterval:(NSTimeInterval)seconds repeats:(BOOL)repeats {
-  if (!(seconds > 0)) [NSException raise:NSInternalInconsistencyException format:@"time interval must be greater than 0"];
-  if (repeats && seconds < 60) [NSException raise:NSInternalInconsistencyException format:@"time interval must be at least 60 if repeating"];
+  if (!(seconds > 0))
+    [NSException raise:NSInternalInconsistencyException format:@"time interval must be greater than 0"];
+  if (repeats && seconds < 60)
+    [NSException raise:NSInternalInconsistencyException format:@"time interval must be at least 60 if repeating"];
   return [[self alloc] initWithApxPlist:@{@"seconds" : @(seconds), @"repeats" : @(repeats)}];
 }
 - (NSDictionary *)_apxPlist {
@@ -276,7 +305,8 @@ APX_PLIST_VALUE
 @end
 @implementation UNCalendarNotificationTrigger
 + (instancetype)triggerWithDateMatchingComponents:(NSDateComponents *)components repeats:(BOOL)repeats {
-  if (!components) [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: dateComponents"];
+  if (!components)
+    [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: dateComponents"];
   UNCalendarNotificationTrigger *t = [[self alloc] initWithApxPlist:@{@"repeats" : @(repeats)}];
   t->_dateComponents = [components copy];
   return t;
@@ -334,8 +364,10 @@ APX_PLIST_VALUE
 + (instancetype)requestWithIdentifier:(NSString *)identifier
                               content:(UNNotificationContent *)content
                               trigger:(UNNotificationTrigger *)trigger {
-  if (!identifier) [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: identifier != nil"];
-  if (!content) [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: content != nil"];
+  if (!identifier)
+    [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: identifier != nil"];
+  if (!content)
+    [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: content != nil"];
   UNNotificationRequest *r = [[self alloc] initWithApxPlist:nil];
   r->_identifier = [identifier copy];
   r->_content = [content copy];
@@ -414,7 +446,9 @@ APX_PLIST_VALUE
   if ((self = [super init])) _plist = [d copy];
   return self;
 }
-+ (instancetype)iconWithTemplateImageName:(NSString *)name { return [[self alloc] initWithApxPlist:@{@"template" : name}]; }
++ (instancetype)iconWithTemplateImageName:(NSString *)name {
+  return [[self alloc] initWithApxPlist:@{@"template" : name}];
+}
 + (instancetype)iconWithSystemImageName:(NSString *)name { return [[self alloc] initWithApxPlist:@{@"system" : name}]; }
 @end
 
@@ -434,7 +468,9 @@ APX_PLIST_VALUE
   a->_icon = icon;
   return a;
 }
-+ (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title options:(UNNotificationActionOptions)options {
++ (instancetype)actionWithIdentifier:(NSString *)identifier
+                               title:(NSString *)title
+                             options:(UNNotificationActionOptions)options {
   return [self _apxAction:identifier title:title options:options icon:nil];
 }
 + (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title
@@ -506,25 +542,36 @@ APX_PLIST_VALUE
                      intentIdentifiers:(NSArray<NSString *> *)intents
          hiddenPreviewsBodyPlaceholder:(NSString *)placeholder
                                options:(UNNotificationCategoryOptions)options {
-  return [self categoryWithIdentifier:identifier actions:actions intentIdentifiers:intents hiddenPreviewsBodyPlaceholder:placeholder
-                categorySummaryFormat:nil options:options];
+  return [self categoryWithIdentifier:identifier actions:actions intentIdentifiers:intents
+        hiddenPreviewsBodyPlaceholder:placeholder
+                categorySummaryFormat:nil
+                              options:options];
 }
 + (instancetype)categoryWithIdentifier:(NSString *)identifier
                                actions:(NSArray<UNNotificationAction *> *)actions
                      intentIdentifiers:(NSArray<NSString *> *)intents
                                options:(UNNotificationCategoryOptions)options {
-  return [self categoryWithIdentifier:identifier actions:actions intentIdentifiers:intents hiddenPreviewsBodyPlaceholder:nil
-                categorySummaryFormat:nil options:options];
+  return [self categoryWithIdentifier:identifier actions:actions intentIdentifiers:intents
+        hiddenPreviewsBodyPlaceholder:nil
+                categorySummaryFormat:nil
+                              options:options];
 }
 - (NSDictionary *)_apxPlist {
-  return @{@"id" : _identifier, @"actions" : plists(_actions), @"intents" : _intentIdentifiers, @"options" : @(_options),
-           @"placeholder" : _hiddenPreviewsBodyPlaceholder, @"format" : _categorySummaryFormat};
+  return @{
+    @"id" : _identifier,
+    @"actions" : plists(_actions),
+    @"intents" : _intentIdentifiers,
+    @"options" : @(_options),
+    @"placeholder" : _hiddenPreviewsBodyPlaceholder,
+    @"format" : _categorySummaryFormat
+  };
 }
 - (instancetype)initWithApxPlist:(NSDictionary *)d {
   if ((self = [super init]) && d) {
     NSMutableArray *actions = [NSMutableArray array];
     for (NSDictionary *a in d[@"actions"])
-      [actions addObject:[[a[@"button"] ? [UNTextInputNotificationAction class] : [UNNotificationAction class] alloc] initWithApxPlist:a]];
+      [actions addObject:[[a[@"button"] ? [UNTextInputNotificationAction class] : [UNNotificationAction class] alloc]
+                             initWithApxPlist:a]];
     _identifier = d[@"id"];
     _actions = actions;
     _intentIdentifiers = d[@"intents"];
