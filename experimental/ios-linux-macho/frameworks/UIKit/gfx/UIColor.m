@@ -3,13 +3,14 @@
 #import <UIKit/UIImage.h>
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
+#import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
 
 typedef UIColor * (^Provider)(UITraitCollection *);
 
 // UIKit/resources/Catalog.m: the colour of the bundle's Assets.car, nil when it has none of that name.
-UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *traits) __attribute__((weak_import));
+UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *traits);
 
 @implementation UIColor {
   CGColorRef _cg;       // nil for a dynamic colour
@@ -86,7 +87,7 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
 + (UIColor *)colorWithDynamicProvider:(Provider)provider { return [[self alloc] initWithDynamicProvider:provider]; }
 + (UIColor *)colorNamed:(NSString *)name { return [self colorNamed:name inBundle:nil compatibleWithTraitCollection:nil]; }
 + (UIColor *)colorNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits {
-  return name && apx_catalog_color ? apx_catalog_color(name, bundle, traits) : nil;
+  return name ? apx_catalog_color(name, bundle, traits) : nil;
 }
 
 // ---- Dynamic colours ----
