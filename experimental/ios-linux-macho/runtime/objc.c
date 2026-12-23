@@ -1666,8 +1666,9 @@ static id objc_opt_self(id o) {  // Swift asks this of a class to have it initia
   SELECTOR(s, "self");
   return ((id(*)(id, SEL))objc_msgSend)(o, s);
 }
-// A class that Swift lays out at run time is referred to by a stub {0, 1, function that makes the class}, with bit 0 set in the
-// reference. Categories that name the stub wait here for the class.
+// A class that Swift lays out at run time is referred to by a stub {1, function that makes the class}: the 1 where a class has
+// its isa. A reference in compiled code has bit 0 set too. Categories that name the stub wait here for the class.
+static bool is_stub(const void *cls) { return cls && (((uintptr_t)cls & 1) || (*(const uintptr_t *)cls >= 1 && *(const uintptr_t *)cls < 16)); }
 typedef struct Stub { struct Stub *next; void *stub; ObjcClass *cls; PtrList *categories; } Stub;
 static Stub *stubs;
 static Stub *stub_entry(void *stub) {
@@ -1678,7 +1679,7 @@ static Stub *stub_entry(void *stub) {
 }
 static ObjcClass *stub_class(void *tagged) {
   ObjcClass **stub = (ObjcClass **)((uintptr_t)tagged & ~1ul);
-  ObjcClass *cls = ((ObjcClass *(*)(void *, void *))stub[2])(stub, NULL);
+  ObjcClass *cls = ((ObjcClass *(*)(void *, void *))stub[1])(stub, NULL);
   realize(cls);
   return cls;
 }
@@ -1885,7 +1886,7 @@ void apx_objc_add_image(ApxImage *img) {
     Category **c = (Category **)cats[k].addr;
     for (size_t i = 0; i < cats[k].size / 8; i++) {
       void *tagged = (uint8_t *)c[i] + (cprops ? CLASS_PROPERTIES : 0);
-      if ((uintptr_t)c[i]->cls & 1) {
+      if (is_stub(c[i]->cls)) {
         Stub *s = stub_entry((void *)((uintptr_t)c[i]->cls & ~1ul));
         if (!s->cls) { append(&s->categories, tagged); continue; }
         attach_category(s->cls, tagged);

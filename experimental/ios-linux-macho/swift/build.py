@@ -347,25 +347,26 @@ class Build:
 
     # ---- Apps (build.py) ----
     def app(self, module, sources, out, flags=()):
-        """An app's Swift code as Xcode compiles it: one object file, and MODULE-Swift.h for its Objective-C code."""
+        """The Swift code of an app or of a framework in it as Xcode compiles it: one object file, MODULE.swiftmodule for the
+        modules after it, and MODULE-Swift.h for Objective-C code."""
         sources, bridge = sorted(sources), sorted(h for p in {s.parent for s in sources} for h in p.glob("*-Bridging-Header.h"))
         out.mkdir(parents=True, exist_ok=True)
         obj, header = out / f"{module}.swift.o", out / f"{module}-Swift.h"
         optimize = [] if any(str(f).startswith("-O") for f in flags) else ["-O"]
         cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, *optimize, "-wmo", "-module-name", module,
-               "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES,
+               "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES, "-I", out,
                "-I", self.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                "-disable-autolinking-runtime-compatibility-concurrency",
                "-Xcc", "-fmodules-validate-system-headers", *[x for h in bridge for x in ("-import-objc-header", h)],
                *(["-parse-as-library"] if all(s.name != "main.swift" for s in sources) else []), *flags,
-               "-emit-objc-header-path", header, "-o", obj, *sources]
+               "-emit-module-path", out / f"{module}.swiftmodule", "-emit-objc-header-path", header, "-o", obj, *sources]
         for f in ("_Concurrency", "_StringProcessing"):
             if not (MODULES / f"{f}.swiftmodule").exists():
                 cmd[2:2] = ["-disable-implicit-concurrency-module-import" if f == "_Concurrency" else "-disable-implicit-string-processing-module-import"]
         step, key, rules = f"app-{module}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
         if not self.fresh(step, key, obj, header):
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
-            self.done(step, key, rules)
+            self.done(step, key, rules, [out / f"{module}.swiftmodule"])
         return obj
 
 
