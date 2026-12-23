@@ -218,8 +218,9 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     kind = kind_of(data);
     movie = kind == GIF || kind == PNG ? ApxMovieRead(data.bytes, data.length) : NULL;
     if (!images) images = [NSMutableDictionary dictionary], kept = [NSMutableArray array];
+    // Without memory for its list, a movie has fewer frames than the images that were kept of the one before it.
     for (NSNumber *i in [kept copy])
-      if (!more || !before || !before->frames[i.intValue].whole) [self forget:i];
+      if (!more || !before || i.intValue >= before->count || !before->frames[i.intValue].whole) [self forget:i];
     if (more && before && movie) ApxMovieGoOn(movie, before);
     ApxMovieFree(before);
   }
