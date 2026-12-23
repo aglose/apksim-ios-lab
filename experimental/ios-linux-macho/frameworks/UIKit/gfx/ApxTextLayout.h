@@ -19,6 +19,7 @@
 @property(nonatomic, readonly) CGRect rect;           // the whole line fragment: layout width by line height
 @property(nonatomic, readonly) CGRect usedRect;       // where the text is, after alignment
 @property(nonatomic, readonly) CGFloat baseline;      // y
+@property(nonatomic, readonly) CGFloat ascent, descent;  // of its tallest text, both positive
 @property(nonatomic, readonly) BOOL truncated;
 @end
 

@@ -253,6 +253,7 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
   f->display = -1;
   f->primary = -1;
   f->scale = 1;
+  double fixed = 0;
   if (!strcmp(family, "system") || !strcmp(family, "system-tabular")) {
     f->kind = KIND_SYSTEM;
     f->tabular = family[6] != 0;
@@ -273,6 +274,11 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
     else if (i == before)
       file_count--, free(files[i].path);
     free(path);
+  } else if (!strncmp(family, "Courier", 7)) {
+    // Texts laid out in columns count on its advance, 1229/2048 em.
+    static const char *const names[] = {"Courier New", "Liberation Mono", "Cousine", "DejaVu Sans Mono"};
+    for (int i = 0; i < 4 && f->primary < 0; i++) f->primary = file_in_family(names[i], weight, italic);
+    fixed = 1229 / 2048.0;
   } else {
     f->primary = file_in_family(family, weight, italic);
   }
@@ -289,6 +295,7 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
       FT_Fixed adv;
       if (!FT_Get_Advance(face, FT_Get_Char_Index(face, c), FT_LOAD_NO_SCALE, &adv)) f->digit = fmax(f->digit, adv / em);
     }
+    if (fixed > 0 && FT_IS_FIXED_WIDTH(face) && f->digit > 0) f->scale = fixed / f->digit;
   }
   f->next = fonts;
   fonts = f;
