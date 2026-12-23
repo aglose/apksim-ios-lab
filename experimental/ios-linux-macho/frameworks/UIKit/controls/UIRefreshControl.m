@@ -67,8 +67,8 @@ static const double kHeight = 60, kPull = 110;
   UIScrollView *s = [self _apxScrollView];
   double rest = -s.adjustedContentInset.top + (_holding ? _added : 0);
   BOOL back = s && s.contentOffset.y < rest && !s.dragging;
-  [self _apxHold:NO];
   if (back) [s setContentOffset:CGPointMake(s.contentOffset.x, rest) animated:s.window != nil];
+  [self _apxHold:NO];  // after it: content on its way is not moved to the edge at once
   return back;
 }
 // Taken away or replaced while it refreshes.

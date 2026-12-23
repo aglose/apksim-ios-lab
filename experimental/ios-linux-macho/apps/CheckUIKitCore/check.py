@@ -257,6 +257,17 @@ def check(app):
     app.wait_for("the timers' count", lambda: any("while scrolling" in e for e in printed(app, start)))
     same("a default timer waits while one of the common modes goes on",
          [e for e in printed(app, start) if "while" in e], ["while scrolling: default 0, common yes"])
+    screen(app, "followed")
+    same("a scroll view is followed", events(app, f"swipe {px(200, 600, 200, 300)} 200"),
+         [f"{how}: told often, observed as often, set as often" for how in ("dragged", "flicked")])
+    screen(app, "endless")
+    slow = events(app, f"drag {px(200, 650, 200, 150)} 400")
+    app.expect(len(slow) == 1 and 470 < int(slow[0].split()[2]) <= 500, f"a drag goes on after a jump: {slow}")
+    fast = events(app, f"swipe {px(200, 650, 200, 250)} 100")
+    app.expect(len(fast) == 2 and int(fast[1].split()[1]) - int(fast[0].split()[2]) > 700, f"so does a flick: {fast}")
+    screen(app, "room")
+    same("room at the top while something loads", events(app, f"swipe {px(200, 200, 200, 600)} 300"),
+         ["loads at -60", "loaded at 0"])
     screen(app, "pages")
     page = events(app, f"swipe {px(300, 400, 150, 400)} 150")
     same("a page", page[-1:], ["at 393,0"])

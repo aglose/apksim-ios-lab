@@ -214,10 +214,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   if (self.decelerating) return [self _apxFollow:CGPointZero];
   if (self.tracking || self.dragging || (content.width >= was.width && content.height >= was.height)) return;
   UIEdgeInsets in = self.adjustedContentInset;
-  CGRect b = self.bounds, old = b;
-  b.origin.x = MIN(b.origin.x, MAX(-in.left, content.width + in.right - b.size.width));
-  b.origin.y = MIN(b.origin.y, MAX(-in.top, content.height + in.bottom - b.size.height));
-  if (!CGPointEqualToPoint(b.origin, old.origin)) self.bounds = b;
+  CGRect b = self.bounds;
+  [self _apxSetOffset:CGPointMake(MIN(b.origin.x, MAX(-in.left, content.width + in.right - b.size.width)),
+                                  MIN(b.origin.y, MAX(-in.top, content.height + in.bottom - b.size.height)))];
 }
 - (void)_apxValidate {
   [self _apxLoadCounts];
@@ -1077,8 +1076,7 @@ static double to_place(double low, double high, double start, double end, double
             : [_layout targetContentOffsetForProposedContentOffset:p];
   }
   void (^changes)(void) = ^{
-    CGRect b = self.bounds;
-    if (!CGPointEqualToPoint(p, was)) self.bounds = (CGRect){p, b.size};
+    if (!CGPointEqualToPoint(p, was)) [self _apxSetOffset:p];
     self.contentSize = content;
     [self _apxUpdateSight];
     [leaving enumerateObjectsUsingBlock:^(UICollectionReusableView *v, NSUInteger i, BOOL *stop) {

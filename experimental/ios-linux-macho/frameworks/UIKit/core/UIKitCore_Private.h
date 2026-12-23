@@ -227,6 +227,7 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 // The content grew or moved while the view may be on its way: scrolls by that much, and a drag or a flick goes on from
 // there, to the edges of the content as it is now.
 - (void)_apxFollow:(CGPoint)by;
+- (void)_apxSetOffset:(CGPoint)offset;  // the runner moves it, and not the app
 @end
 
 // ---- Accessibility and nodes ----

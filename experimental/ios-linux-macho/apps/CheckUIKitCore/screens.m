@@ -82,11 +82,69 @@ static NSString *stateName(UIGestureRecognizerState s) {
 - (void)dealloc { event(@"watcher freed"); }
 @end
 
+// Three ways to hear that a scroll view moves: its delegate, an observer of contentOffset, an override of its setter.
+@interface Followed : UIScrollView <UIScrollViewDelegate> {
+  int _told, _observed, _set;
+}
+@end
+@implementation Followed
+- (void)setContentOffset:(CGPoint)p {
+  _set++;
+  [super setContentOffset:p];
+}
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)o change:(NSDictionary *)change context:(void *)context {
+  _observed++;
+}
+- (void)scrollViewDidScroll:(UIScrollView *)s { _told++; }
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)d { [self say:@"dragged"]; }
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s { [self say:@"flicked"]; }
+- (void)say:(NSString *)how {
+  event(@"%@: told %@, observed %@, set %@", how, _told > 3 ? @"often" : @"no",
+        _observed >= _told ? @"as often" : @"less", _set >= _told ? @"as often" : @"less");
+  _told = _observed = _set = 0;
+}
+@end
+
+// Goes back by 1000 points whenever it comes near its end, which looks the same: scrolling without an end.
+@interface Endless : NSObject <UIScrollViewDelegate>
+@end
+@implementation Endless {
+  int _jumps;
+}
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+  if (s.contentOffset.y < 2000) return;
+  _jumps++;
+  s.contentOffset = CGPointMake(0, s.contentOffset.y - 1000);
+}
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)d {
+  event(@"let go %d", (int)s.contentOffset.y + 1000 * _jumps - 1800);
+}
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
+  event(@"rests %d", (int)s.contentOffset.y + 1000 * _jumps - 1800);
+}
+@end
+
+// Pull to refresh as apps wrote it before there was UIRefreshControl: room at the top while it loads.
+@interface Room : NSObject <UIScrollViewDelegate>
+@end
+@implementation Room
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)d {
+  if (s.contentOffset.y < -60) s.contentInset = UIEdgeInsetsMake(60, 0, 0, 0);
+}
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
+  event(@"loads at %g", s.contentOffset.y);
+  [UIView animateWithDuration:0.1 animations:^{ s.contentInset = UIEdgeInsetsZero; }
+                   completion:^(BOOL finished) { event(@"loaded at %g", s.contentOffset.y); }];
+}
+@end
+
 @interface Screen : UIViewController <UIGestureRecognizerDelegate, UIScrollViewDelegate>
 @property(copy, nonatomic) NSString *name;
 @property(nonatomic) BOOL together;
 @end
-@implementation Screen
+@implementation Screen {
+  id _helper;
+}
 - (Touched *)pad:(NSString *)name at:(CGRect)frame color:(UIColor *)color {
   Touched *v = [[Touched alloc] initWithFrame:frame];
   v.name = name;
@@ -303,6 +361,23 @@ static NSString *stateName(UIGestureRecognizerState s) {
     }];
     [[NSRunLoop mainRunLoop] addTimer:t forMode:i ? NSRunLoopCommonModes : NSDefaultRunLoopMode];
   }
+}
+- (void)followedScreen {
+  Followed *s = [[Followed alloc] initWithFrame:CGRectMake(0, 100, 393, 600)];
+  s.contentSize = CGSizeMake(393, 3000);
+  s.delegate = s;
+  s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  [s addObserver:s forKeyPath:@"contentOffset" options:0 context:nil];
+  [self.view addSubview:s];
+}
+- (void)endlessScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 4000)];
+  s.contentOffset = CGPointMake(0, 1800);
+  s.delegate = _helper = [Endless new];
+}
+- (void)roomScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
+  s.delegate = _helper = [Room new];
 }
 - (void)pagesScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];

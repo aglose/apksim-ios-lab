@@ -122,7 +122,8 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
   CALayer *_bars[2];  // down, across
   unsigned _bounces : 1, _bounceX : 1, _bounceY : 1, _lockable : 1, _paging : 1, _off : 1, _hideV : 1, _hideH : 1,
       _noDelay : 1, _noCancel : 1, _trackingNow : 1, _draggingNow : 1, _deceleratingNow : 1, _animatingNow : 1,
-      _zoomingNow : 1, _noZoomBounce : 1, _insetting : 1, _noTop : 1, _zoomBounce : 1, _holdsLoop : 1;
+      _zoomingNow : 1, _noZoomBounce : 1, _insetting : 1, _noTop : 1, _zoomBounce : 1, _holdsLoop : 1,
+      _moving : 1;
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
@@ -200,20 +201,30 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   if ([d respondsToSelector:@selector(scrollViewDidScroll:)]) [d scrollViewDidScroll:self];
   if (_draggingNow || _deceleratingNow || _animatingNow) [self _apxShowBars];
 }
+// Every move of the view goes through the property's setter: apps observe contentOffset to follow a finger, and
+// subclasses override setContentOffset: for the same.
 - (void)_apxSetOffset:(CGPoint)p {
-  CGRect b = self.bounds;
-  if (CGPointEqualToPoint(b.origin, p)) return;
-  b.origin = p;
-  self.bounds = b;
+  if (CGPointEqualToPoint(self.contentOffset, p)) return;
+  _moving = 1;
+  self.contentOffset = p;
+  _moving = 0;
 }
 - (void)setContentOffset:(CGPoint)p {
-  [self setContentOffset:p animated:NO];
+  BOOL own = _moving;  // not what an app sets from its scrollViewDidScroll:
+  _moving = 0;
+  CGRect b = self.bounds;
+  CGPoint by = CGPointMake(p.x - b.origin.x, p.y - b.origin.y);
+  if (CGPointEqualToPoint(b.origin, p)) return;
+  if (!own && _animatingNow) [self _apxStop];
+  b.origin = p;
+  self.bounds = b;
+  if (!own) [self _apxFollowed:by];
 }
 - (void)setContentOffset:(CGPoint)p animated:(BOOL)animated {
   if (!_draggingNow) [self _apxStop];
   if (!animated || !_window || ApxAnimScale <= 0 || ![UIView areAnimationsEnabled]) {
     BOOL moved = !CGPointEqualToPoint(p, self.contentOffset);
-    [self _apxSetOffset:p];
+    self.contentOffset = p;
     if (animated && moved) dispatch_async(dispatch_get_main_queue(), ^{ [self _apxAnimationOver]; });
     return;
   }
@@ -242,9 +253,17 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
 }
 - (void)setContentInset:(UIEdgeInsets)inset {
   if (UIEdgeInsetsEqualToEdgeInsets(inset, _inset)) return;
+  UIEdgeInsets before = _adjusted;
   _inset = inset;
   [self _apxAdjust:NO];
-  if (!_deceleratingNow) [self _apxKeepInside];
+  if (_deceleratingNow) return [self _apxFollowed:CGPointZero];  // a refresh makes room while the content springs back
+  [self _apxKeepInside];
+  if (_draggingNow || _animatingNow || _zoomingNow) return;
+  // Room that was made at the top or on the left goes away with what the app showed in it.
+  CGPoint o = self.contentOffset;
+  if (_adjusted.top < before.top) o.y = fmax(o.y, 0 - _adjusted.top);
+  if (_adjusted.left < before.left) o.x = fmax(o.x, 0 - _adjusted.left);
+  [self _apxSetOffset:o];
 }
 - (UIEdgeInsets)adjustedContentInset {
   return _adjusted;
@@ -632,6 +651,8 @@ static double page(double from, double now, double v, double size, double low, d
     return;
   }
   _deceleratingNow = 1;
+  _startTime = apx_now();
+  if (!CGRectEqualToRect(r, [self _apxRange])) [self _apxFollowed:CGPointZero];  // the insets changed since
   if ([d respondsToSelector:@selector(scrollViewWillBeginDecelerating:)]) [d scrollViewWillBeginDecelerating:self];
   if (_deceleratingNow) [self _apxRun];
 }
@@ -690,20 +711,26 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   } else {
     a->from = x;
     a->velocity = speed;
-    a->target = fmin(high, fmax(low, a->target + by));
+    a->target = x < low ? low : x > high ? high : fmin(high, fmax(low, a->target + by));
   }
 }
 - (void)_apxFollow:(CGPoint)by {
+  CGPoint o = self.contentOffset;
+  [self _apxSetOffset:CGPointMake(o.x + by.x, o.y + by.y)];
+  [self _apxFollowed:by];
+}
+// The view was moved by that much under a finger or on its way, and goes on from there: a view without an end jumps
+// back to its middle like that.
+- (void)_apxFollowed:(CGPoint)by {
   double t = ApxAnimScale > 0 ? (apx_now() - _startTime) / ApxAnimScale : 1e6;
-  CGRect b = CGRectOffset(self.bounds, by.x, by.y);
   _dragFrom = CGPointMake(_dragFrom.x + by.x, _dragFrom.y + by.y);
   _animateFrom = CGPointMake(_animateFrom.x + by.x, _animateFrom.y + by.y);
   _animateTo = CGPointMake(_animateTo.x + by.x, _animateTo.y + by.y);
-  if (!CGPointEqualToPoint(by, CGPointZero)) self.bounds = b;
   if (!_deceleratingNow) return;
   CGRect r = [self _apxRange];
-  axisFollow(&_x, t, _springRate, b.origin.x, by.x, CGRectGetMinX(r), CGRectGetMaxX(r), _bounces);
-  axisFollow(&_y, t, _springRate, b.origin.y, by.y, CGRectGetMinY(r), CGRectGetMaxY(r), _bounces);
+  CGPoint o = self.contentOffset;
+  axisFollow(&_x, t, _springRate, o.x, by.x, CGRectGetMinX(r), CGRectGetMaxX(r), _bounces);
+  axisFollow(&_y, t, _springRate, o.y, by.y, CGRectGetMinY(r), CGRectGetMaxY(r), _bounces);
   _startTime = apx_now();
 }
 - (void)didMoveToWindow {
