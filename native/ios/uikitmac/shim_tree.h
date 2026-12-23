@@ -20,6 +20,9 @@ CGFloat apksim_shim_display_scale(UIWindow * _Nullable window);
 /// has. Must be called on the main thread.
 CGPoint apksim_shim_window_offset(UIWindow * _Nullable window);
 
+/// All windows and views, one a line.
+NSString *apksim_shim_tree_viewtree_lines(void);
+
 /// Handles `viewtree [FILE]`: walks all windows and views on the main thread.
 /// When outFile is non-nil, writes multiline output to outFile and returns "ok, N lines in PATH".
 NSString *apksim_shim_tree_viewtree(NSString * _Nullable outFile);

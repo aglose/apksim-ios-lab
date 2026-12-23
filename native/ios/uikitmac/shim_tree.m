@@ -478,7 +478,7 @@ static void walk_viewtree(UIView *v, UIWindow *win, CGFloat scale, int depth,
   }
 }
 
-NSString *apksim_shim_tree_viewtree(NSString *outFile) {
+NSString *apksim_shim_tree_viewtree_lines(void) {
   __block NSString *tree = nil;
   run_tree_main_sync(^{
     ensure_catalyst_a11y_enabled_on_main();
@@ -506,7 +506,11 @@ NSString *apksim_shim_tree_viewtree(NSString *outFile) {
     }
     tree = [b copy];
   });
+  return tree;
+}
 
+NSString *apksim_shim_tree_viewtree(NSString *outFile) {
+  NSString *tree = apksim_shim_tree_viewtree_lines();
   if (outFile.length > 0) {
     NSError *err = nil;
     if (![tree writeToFile:outFile atomically:YES encoding:NSUTF8StringEncoding error:&err]) {
