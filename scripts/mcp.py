@@ -104,6 +104,10 @@ def parse_nodes(raw):
                 inside[0]["click"], inside[0]["tap"], inside[0]["box"] = True, ((l + r) // 2, (t + b) // 2), n["b"]
                 inside[0]["field"] = inside[0]["field"] or n["field"]
                 drop.add(i)
+        elif n["click"]:  # a UIButton and the label it draws: one thing to tap
+            l, t, r, b = n["b"]
+            drop.update(j for j, c in enumerate(out) if j != i and not (c["click"] or c["field"]) and label(c) == label(n) and (
+                c["b"][0] >= l and c["b"][1] >= t and c["b"][2] <= r and c["b"][3] <= b))
     return [n for i, n in enumerate(out) if i not in drop]
 
 
