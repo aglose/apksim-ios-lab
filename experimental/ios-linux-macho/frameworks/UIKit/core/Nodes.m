@@ -170,8 +170,13 @@ static void elementNodes(id e, int depth, Walk *w, NSHashTable *seen, NSMutableS
   }
   for (id c in ApxAccessibilityElementsOf(e)) elementNodes(c, depth + 1, w, seen, out);
 }
+// A view that is fading out is transparent already by its alpha, and still to be seen: a toast is there until it is gone.
+static BOOL shows(UIView *v) {
+  if (v.hidden) return NO;
+  return v.alpha > 0.001 || (v.layer.animationKeys.count && v.layer.presentationLayer.opacity > 0.01);
+}
 static void viewNodes(UIView *v, int depth, Walk *w, NSHashTable *seen, NSMutableString *out) {
-  if (v.hidden || v.alpha <= 0.001 || depth > DEPTH || w->count >= LIMIT) return;
+  if (!shows(v) || depth > DEPTH || w->count >= LIMIT) return;
   int number = ++w->count;
   CGRect r = screenRect(v);
   NSString *text = textOf(v), *hint = hintOf(v), *desc = labelOf(v, text),
