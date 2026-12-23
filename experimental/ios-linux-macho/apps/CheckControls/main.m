@@ -24,6 +24,10 @@ NSString *raised(void (^block)(void)) {
   tables(self.window);
   controls(self.window);
   // The rest waits for turns of the run loop, which need the app to have started: check.py says when.
+  if (!getenv("CHECK_CONTROLLERS")) {  // tests/monkey.py plays on what they leave
+    self.window.rootViewController = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? splitDemo() : demo();
+    return YES;
+  }
   UIButton *start = [UIButton buttonWithType:UIButtonTypeSystem];
   [start setTitle:@"Check controllers" forState:UIControlStateNormal];
   start.frame = CGRectMake(20, 300, 300, 50);
