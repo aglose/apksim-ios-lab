@@ -352,6 +352,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)i {
   if (_move && child == _move.from) return _leavingInsets;
   CGRect f = [self _apxFrameFor:child];
+  i.left = _content.safeAreaInsets.left, i.right = _content.safeAreaInsets.right;  // also while it slides in
   if (!_barHidden) i.top = MAX(0, [self _apxBarBottom] - f.origin.y);
   if (!_toolbarHidden)
     i.bottom = MAX(0, _view.safeAreaInsets.bottom + 44 - (_view.bounds.size.height - CGRectGetMaxY(f)));
