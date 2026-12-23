@@ -272,7 +272,7 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
   _backdrop.backgroundColor = back;
   UIEdgeInsets safe = self.safeAreaInsets;
   double scope = _showsScopeBar && _scopes ? 44 : 0, top = _prompt.length ? 19 : 0, side = 8;
-  if ([self.superview isKindOfClass:[UINavigationBar class]]) side = 16;
+  if ([self.superview isKindOfClass:[UINavigationBar class]]) side = apx_side_margin(b.size.width);
   _promptLabel.frame = CGRectMake(8, 4, b.size.width - 16, top ? 15 : 0);
   double row = b.size.height - scope - top, h = MIN(36, row), left = safe.left + side,
          right = b.size.width - safe.right - side;

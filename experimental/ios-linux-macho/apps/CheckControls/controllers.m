@@ -188,10 +188,163 @@ static void more(UIWindow *w) {
         (unsigned long)t.selectedIndex);
 }
 
+// A popover that stays one on the phone: a bubble that points at its source.
+@interface Keeper : NSObject <UIPopoverPresentationControllerDelegate>
+@end
+@implementation Keeper
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)c
+                                                               traitCollection:(UITraitCollection *)traits {
+  return UIModalPresentationNone;
+}
+@end
+static void popovers(UIWindow *w) {
+  Page *a = [Page named:@"A"];
+  w.rootViewController = a;
+  until(^{ return (BOOL)[heard containsObject:@"A.+did"]; });
+  Keeper *keeper = [Keeper new];
+  UIView *source = [[UIView alloc] initWithFrame:CGRectMake(150, 200, 60, 30)];
+  [a.view addSubview:source];
+  // Above and below there is room; the source near the lower edge is pointed at from above.
+  for (int low = 0; low < 2; low++) {
+    source.frame = CGRectMake(150, low ? 740 : 200, 60, 30);
+    Page *p = [Page named:@"P"];
+    p.preferredContentSize = CGSizeMake(260, 80);
+    p.modalPresentationStyle = UIModalPresentationPopover;
+    p.popoverPresentationController.sourceView = source;
+    p.popoverPresentationController.sourceRect = source.bounds;
+    p.popoverPresentationController.delegate = keeper;
+    __block BOOL done = NO;
+    [a presentViewController:p animated:NO completion:^{ done = YES; }];
+    until(^{ return done; });
+    UIPopoverPresentationController *c = p.popoverPresentationController;
+    CHECK(c.arrowDirection == (low ? UIPopoverArrowDirectionDown : UIPopoverArrowDirectionUp), "the arrow", "%lu",
+          (unsigned long)c.arrowDirection);
+    CHECK(c.presentedView != p.view && [p.view isDescendantOfView:c.presentedView], "a bubble around the view", "no");
+    [c.presentedView layoutIfNeeded];
+    UIEdgeInsets i = p.view.safeAreaInsets;
+    double arrow = low ? i.bottom : i.top;
+    CHECK(arrow > 5 && (low ? i.top : i.bottom) == 0, "the arrow is outside the safe area", "%g %g", i.top, i.bottom);
+    CGRect inner = [p.view convertRect:UIEdgeInsetsInsetRect(p.view.bounds, i) toView:a.view];
+    CHECK(inner.size.width == 260 && inner.size.height == 80, "the preferred size without the arrow", "%g %g",
+          inner.size.width, inner.size.height);
+    NEAR(CGRectGetMidX(inner), 180, 0.01, "centred on its source");
+    done = NO;
+    [a dismissViewControllerAnimated:NO completion:^{ done = YES; }];
+    until(^{ return done; });
+  }
+  // From a bar's button.
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+  w.rootViewController = n;
+  a.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"More" style:UIBarButtonItemStylePlain
+                                                                        target:nil
+                                                                        action:nil];
+  [w layoutIfNeeded];
+  Page *p = [Page named:@"P"];
+  p.preferredContentSize = CGSizeMake(200, 80);
+  p.modalPresentationStyle = UIModalPresentationPopover;
+  p.popoverPresentationController.barButtonItem = a.navigationItem.rightBarButtonItem;
+  p.popoverPresentationController.delegate = keeper;
+  __block BOOL done = NO;
+  [a presentViewController:p animated:NO completion:^{ done = YES; }];
+  until(^{ return done; });
+  CGRect f = [p.view convertRect:p.view.bounds toView:w];
+  CHECK(f.origin.y > 80 && f.origin.y < 110 && CGRectGetMaxX(f) == 393 - 10, "below a bar's button", "%g %g",
+        f.origin.y, CGRectGetMaxX(f));
+  done = NO;
+  [a dismissViewControllerAnimated:NO completion:^{ done = YES; }];
+  until(^{ return done; });
+  take();
+}
+
+// A bar that reads from right to left.
+static void mirrored(UIWindow *w) {
+  UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 200, 393, 44)];
+  UINavigationItem *first = [[UINavigationItem alloc] initWithTitle:@"First"],
+                   *second = [[UINavigationItem alloc] initWithTitle:@"Second"];
+  UIView *left = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 20)],
+         *right = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 70, 20)];
+  first.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:left];
+  first.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:right];
+  bar.items = @[ first ];
+  [w.rootViewController.view addSubview:bar];
+  [bar layoutIfNeeded];
+  NEAR(left.frame.origin.x, 16, 0, "a bar's left item");
+  NEAR(CGRectGetMaxX(right.frame), 393 - 16, 0, "and its right item");
+  bar.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+  [bar setNeedsLayout];
+  [bar layoutIfNeeded];
+  NEAR(CGRectGetMaxX(left.frame), 393 - 16, 0, "the left item leads, on the right");
+  NEAR(right.frame.origin.x, 16, 0, "the right item trails, on the left");
+  bar.items = @[ first, second ];
+  [bar layoutIfNeeded];
+  UIView *back = nil;
+  for (UIView *v in bar.subviews)
+    if ([v isKindOfClass:[UIButton class]]) back = v;
+  CHECK(CGRectGetMaxX(back.frame) == 393 - 8, "the back button is on the right", "%g", CGRectGetMaxX(back.frame));
+  [bar removeFromSuperview];
+}
+
+// How far the text of a label lies from its left and right edges.
+static void ink(UILabel *l, double *left, double *right) {
+  int w = l.bounds.size.width, h = l.bounds.size.height;
+  uint8_t *p = calloc(w * h, 4);
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(p, w, h, 8, w * 4, rgb, kCGImageAlphaPremultipliedLast);
+  UIGraphicsPushContext(c);
+  [l drawTextInRect:l.bounds];
+  UIGraphicsPopContext();
+  *left = w, *right = w;
+  for (int i = 0; i < w * h; i++)
+    if (p[i * 4 + 3] > 60) *left = MIN(*left, i % w), *right = MIN(*right, w - 1 - i % w);
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  free(p);
+}
+static void alignment(void) {
+  UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+  double left, right;
+  l.text = @"Vase";
+  ink(l, &left, &right);
+  CHECK(left < 5 && right > 100, "natural alignment", "%g %g", left, right);
+  l.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+  ink(l, &left, &right);
+  CHECK(right < 5 && left > 100, "natural alignment right to left", "%g %g", left, right);
+  l.attributedText = [[NSAttributedString alloc]
+      initWithString:@"Vase"
+          attributes:@{NSParagraphStyleAttributeName : [[NSMutableParagraphStyle alloc] init]}];
+  ink(l, &left, &right);
+  CHECK(right < 5 && left > 100, "of a text with its own paragraph style too", "%g %g", left, right);
+  l.textAlignment = NSTextAlignmentLeft;
+  ink(l, &left, &right);
+  CHECK(left < 5 && right > 100, "left is left", "%g %g", left, right);
+}
+
+// Which of two views in a row gives way when nothing is said about it.
+static void hugging(UIWindow *w) {
+  for (UIControl *c in @[ [UIStepper new], [UISwitch new] ]) {
+    UILabel *label = [UILabel new];
+    label.text = @"1";
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[ label, c ]];
+    row.frame = CGRectMake(0, 0, 300, 40);
+    [w.rootViewController.view addSubview:row];
+    [row layoutIfNeeded];
+    NEAR(label.frame.size.width, 300 - c.intrinsicContentSize.width, 0.01, "the label gives way, not the control");
+    [row removeFromSuperview];
+  }
+  UIProgressView *p = [UIProgressView new];
+  CHECK([p contentHuggingPriorityForAxis:UILayoutConstraintAxisVertical] == 750 &&
+            [p contentHuggingPriorityForAxis:UILayoutConstraintAxisHorizontal] == 250,
+        "a progress view keeps its height", "no");
+}
+
 void controllers(UIWindow *w) {
   heard = [NSMutableArray array];
   loading(w);
   containers(w);
   modals(w);
   more(w);
+  popovers(w);
+  mirrored(w);
+  alignment();
+  hugging(w);
 }

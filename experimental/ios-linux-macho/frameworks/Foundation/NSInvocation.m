@@ -1,6 +1,5 @@
 // NSMethodSignature, NSInvocation and message forwarding, by the arm64 calling convention. APX_NO_ARC
 #import "Foundation_Private.h"
-#include <ctype.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 
@@ -92,9 +91,7 @@ static Place place_of(const char *type) {
     const char *next = end;
     while (end > t + 1 && end[-1] >= '0' && end[-1] <= '9') end--;  // it is behind the offset too
     starts[count++] = out;
-    size_t length = (size_t)(end - t);
-    while (length > 1 && isdigit((unsigned char)t[length - 1])) length--;  // the offset behind it
-    memcpy(out, t, length);
+    memcpy(out, t, (size_t)(end - t));
     if (count == 1) for (const char *q = t; q < end && strchr("rnNoORV", *q); q++) if (*q == 'V') _oneway = YES;
     out += end - t + 1;
     t = next;
@@ -130,8 +127,9 @@ static Place place_of(const char *type) {
 - (NSUInteger)numberOfArguments { return _count; }
 - (const char *)getArgumentTypeAtIndex:(NSUInteger)i {
   if (i >= _count)
-    APXRaise(NSInvalidArgumentException, @"-[NSMethodSignature getArgumentTypeAtIndex:]: index (%lu) out of bounds [0, %ld]",
-             (unsigned long)i, (long)_count - 1);
+    APXRaise(NSInvalidArgumentException,
+             @"-[NSMethodSignature getArgumentTypeAtIndex:]: index (%lu) out of bounds [0, %ld]", (unsigned long)i,
+             (long)_count - 1);
   return _args[i].text;
 }
 - (NSUInteger)frameLength { return 224; }
@@ -282,9 +280,9 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 }
 @end
 
-// Is it the app's mistake, so that iOS would throw? It is when another class has the method or nobody knows it, and this
-// one is the app's own down to NSObject or one of the value classes, which are complete here. Anything else may be missing
-// from this Foundation.
+// Is it the app's mistake, so that iOS would throw? It is when another class has the method or nobody knows it, and
+// this one is the app's own down to NSObject or one of the value classes, which are complete here. Anything else may be
+// missing from this Foundation.
 static BOOL wrong_receiver(Class c, SEL sel) {
   Class first = c;
   if (c == [NSObject class]) return YES;  // and nothing else: whatever it does not know, it does not know on iOS either
@@ -297,8 +295,8 @@ static BOOL wrong_receiver(Class c, SEL sel) {
       for (unsigned i = 0; i < sizeof complete / sizeof *complete; i++) value |= !strcmp(class_getName(k), complete[i]);
     if (!value) return NO;
   }
-  // A selector made from text at run time, that no image mentions: no SDK header promised it to the app. The private ones
-  // (with an underscore) may still exist on a phone.
+  // A selector made from text at run time, that no image mentions: no SDK header promised it to the app. The private
+  // ones (with an underscore) may still exist on a phone.
   const char *name = sel_getName(sel);
   if (*name != '_' && !APXImageOf(name)) return YES;
   unsigned n = 0;

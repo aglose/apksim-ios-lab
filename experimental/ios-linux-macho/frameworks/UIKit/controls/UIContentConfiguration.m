@@ -126,7 +126,10 @@ static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColo
 + (instancetype)sidebarCellConfiguration { return [self cellConfiguration]; }
 + (instancetype)sidebarHeaderConfiguration { return [self plainHeaderConfiguration]; }
 - (instancetype)init {
-  if ((self = [super init])) _directionalLayoutMargins = NSDirectionalEdgeInsetsMake(11, 0, 11, 8);
+  if ((self = [super init])) {
+    _directionalLayoutMargins = NSDirectionalEdgeInsetsMake(11, 0, 11, 8);
+    _axesPreservingSuperviewLayoutMargins = UIAxisHorizontal;
+  }
   return self;
 }
 - (id)copyWithZone:(NSZone *)zone {
@@ -136,6 +139,7 @@ static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColo
   c->_image = _image, c->_text = _text, c->_secondaryText = _secondaryText;
   c->_attributedText = _attributedText, c->_secondaryAttributedText = _secondaryAttributedText;
   c->_directionalLayoutMargins = _directionalLayoutMargins;
+  c->_axesPreservingSuperviewLayoutMargins = _axesPreservingSuperviewLayoutMargins;
   c->_prefersSideBySideTextAndSecondaryText = _prefersSideBySideTextAndSecondaryText;
   c->_imageToTextPadding = _imageToTextPadding;
   c->_textToSecondaryTextHorizontalPadding = _textToSecondaryTextHorizontalPadding;
@@ -217,11 +221,15 @@ static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColo
   if (most.height > 0) k = MIN(k, most.height / s.height);
   return CGSizeMake(s.width * k, s.height * k);
 }
-// Places everything for a width and answers the height. The leading edge follows the cell's layout margins.
+// Places everything for a width and answers the height. The sides follow the cell's layout margins where those are
+// larger, unless the configuration says that they are not to.
 - (double)_apxPlace:(double)width height:(double)height move:(BOOL)move {
   UIListContentConfiguration *c = _configuration;
   NSDirectionalEdgeInsets m = c.directionalLayoutMargins, own = self.directionalLayoutMargins;
-  double left = MAX(m.leading, own.leading), right = MAX(m.trailing, 0), x = left;
+  UIAxis keeps = c.axesPreservingSuperviewLayoutMargins;
+  if (keeps & UIAxisHorizontal) m.leading = MAX(m.leading, own.leading), m.trailing = MAX(m.trailing, own.trailing);
+  if (keeps & UIAxisVertical) m.top = MAX(m.top, own.top), m.bottom = MAX(m.bottom, own.bottom);
+  double left = m.leading, right = m.trailing, x = left;
   CGSize picture = [self _apxPictureSize];
   double room = MAX(picture.width, c.imageProperties.reservedLayoutSize.width);
   if (c.image) x += MAX(room, 0) + c.imageToTextPadding;

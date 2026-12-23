@@ -18,6 +18,7 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   NSString *_name;      // of a system colour
   UIColor *_resolved[4];  // by style and level, so that -CGColor's result lives as long as the colour
   UIImage *_pattern;
+  CIColor *_ci;
 }
 
 - (instancetype)initWithSpace_:(CFStringRef)name components:(const CGFloat *)c {
@@ -83,6 +84,16 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
 }
 + (UIColor *)colorWithDisplayP3Red:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
   return [[self alloc] initWithDisplayP3Red:red green:green blue:blue alpha:alpha];
+}
+- (UIColor *)initWithCIColor:(CIColor *)c {
+  self = [self initWithRed:c.red green:c.green blue:c.blue alpha:c.alpha];
+  _ci = c;
+  return self;
+}
++ (UIColor *)colorWithCIColor:(CIColor *)c { return [[self alloc] initWithCIColor:c]; }
+- (CIColor *)CIColor {
+  if (!_ci) [NSException raise:NSInvalidArgumentException format:@"*** -CIColor not defined for the UIColor %@; need to first convert colorspace.", self];
+  return _ci;
 }
 + (UIColor *)colorWithCGColor:(CGColorRef)cgColor { return [[self alloc] initWithCGColor:cgColor]; }
 + (UIColor *)colorWithPatternImage:(UIImage *)image { return [[self alloc] initWithPatternImage:image]; }
@@ -339,3 +350,7 @@ SYSTEM(scrollViewTexturedBackgroundColor, S(110, 113, 120, 1), S(110, 113, 120, 
 SYSTEM(underPageBackgroundColor, S(110, 113, 120, 1), S(45, 45, 45, 1))
 @end
 #pragma clang diagnostic pop
+
+@implementation CIColor (UIKitAdditions)
+- (instancetype)initWithColor:(UIColor *)color { return [self initWithCGColor:color.CGColor]; }
+@end

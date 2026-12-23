@@ -387,7 +387,7 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   checkFinite(self, "position", p.x, p.y, 0, 0);
   id<CAAction> action = willChange(self, @"position");
   _v.position = p;
-  if (_view && !_model) ApxViewLayerGeometryChanged(_view, _v.bounds, NO);
+  if (_view && !_model && !_movesFirst) ApxViewLayerGeometryChanged(_view, _v.bounds, NO);
   didChange(self, @"position", action);
 }
 #define VALUE(type, name, Name, same)                \
@@ -501,7 +501,11 @@ BOOL_VALUE(shouldRasterize, shouldRasterize, ShouldRasterize)
     r = CGRectApplyAffineTransform(r, t);
     p = CGPointMake(f.origin.x - r.origin.x, f.origin.y - r.origin.y);
   }
+  // The view hears of the new position together with the new size: safe areas and the like must not follow a frame that
+  // never was.
+  _movesFirst = !CGRectEqualToRect(b, _v.bounds);
   self.position = p;
+  _movesFirst = 0;
   self.bounds = b;
 }
 - (CGFloat)contentsScale {

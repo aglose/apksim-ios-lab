@@ -67,6 +67,7 @@ typedef NS_ENUM(NSInteger, UIListContentTextTransform) {
 @property (nonatomic, copy) NSAttributedString *attributedText, *secondaryAttributedText;
 @property (nonatomic, readonly) UIListContentTextProperties *textProperties, *secondaryTextProperties;
 @property (nonatomic) NSDirectionalEdgeInsets directionalLayoutMargins;
+@property (nonatomic) UIAxis axesPreservingSuperviewLayoutMargins;
 @property (nonatomic) BOOL prefersSideBySideTextAndSecondaryText;
 @property (nonatomic) CGFloat imageToTextPadding, textToSecondaryTextHorizontalPadding, textToSecondaryTextVerticalPadding;
 @end

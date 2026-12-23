@@ -533,6 +533,7 @@ CGColorSpaceRef CGImageGetColorSpace(CGImageRef i) { return i ? (CGColorSpaceRef
 CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef i) {
   return (CGImageAlphaInfo)(i ? obj(i)->bitmapInfo & kCGBitmapAlphaInfoMask : 0);
 }
+CGImagePixelFormatInfo CGImageGetPixelFormatInfo(CGImageRef i) { return (CGImagePixelFormatInfo)(CGImageGetBitmapInfo(i) & kCGImagePixelFormatMask); }
 CGBitmapInfo CGImageGetBitmapInfo(CGImageRef i) { return i ? obj(i)->bitmapInfo : (CGBitmapInfo)0; }
 CGImageByteOrderInfo CGImageGetByteOrderInfo(CGImageRef i) {
   return (CGImageByteOrderInfo)(i ? obj(i)->bitmapInfo & kCGBitmapByteOrderMask : 0);

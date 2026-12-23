@@ -396,12 +396,13 @@ static void didMoveTree(UIView *v, UIWindow *w) {
 }
 static UIWindow *windowFor(UIView *v) { return [v isKindOfClass:[UIWindow class]] ? (UIWindow *)v : v->_window; }
 
-// The keyboard goes with the view that has it.
+// The keyboard goes with the view that has it, with the view of a controller that has it, and with that of a controller
+// whose accessory view has it.
 static void releaseFirstResponder(UIView *v) {
   UIWindow *w = v->_window;
   UIResponder *r = w ? w->_firstResponder : nil;
-  for (UIResponder *x = r; x; x = x.nextResponder) {
-    if (x != v) continue;
+  for (UIResponder *x = apx_accessory_owner(r) ?: r; x; x = x.nextResponder) {
+    if (x != v && (!v->_controller || x != v->_controller)) continue;
     [r resignFirstResponder];
     if (w->_firstResponder == r) {
       w->_firstResponder = nil;
@@ -634,6 +635,11 @@ static void releaseFirstResponder(UIView *v) {
   _margins = UIEdgeInsetsMake(m.top, m.leading, m.bottom, m.trailing);
   _marginsSet = _marginsAreDirectional = 1;
   [self _apxMarginsChanged];
+}
+- (void)_apxChangeMargins:(NSDirectionalEdgeInsets)old to:(NSDirectionalEdgeInsets)m {
+  UIEdgeInsets was = UIEdgeInsetsMake(old.top, old.leading, old.bottom, old.trailing);
+  if (_marginsSet && !(_marginsAreDirectional && UIEdgeInsetsEqualToEdgeInsets(_margins, was))) return;
+  if (!_marginsSet || !NSDirectionalEdgeInsetsEqualToDirectionalEdgeInsets(old, m)) self.directionalLayoutMargins = m;
 }
 - (BOOL)preservesSuperviewLayoutMargins {
   return _preservesMargins;
