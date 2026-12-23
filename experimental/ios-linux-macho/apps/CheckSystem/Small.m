@@ -14,6 +14,7 @@
 #import <SafariServices/SafariServices.h>
 #import <StoreKit/StoreKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <stdatomic.h>
 #include <mach/mach.h>
 
 // NSValue's structures of UIKit and Core Graphics in an archive.
@@ -100,6 +101,33 @@ static vm_size_t mapped(void) {
   mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT;
   INT(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &n), KERN_SUCCESS);
   return info.virtual_size;
+}
+// What is worked out when it is first asked for, asked for by many threads at once. It has to be the app's first part.
+void check_first(void) {
+  enum { N = 8 };
+  __block atomic_int ready = 0;
+  dispatch_group_t all = dispatch_group_create();
+  NSMutableArray *ids = [NSMutableArray array];
+  for (int i = 0; i < N; i++) {
+    dispatch_group_enter(all);
+    [NSThread detachNewThreadWithBlock:^{
+      ready++;
+      while (ready < N) {}
+      @autoreleasepool {
+        NSUUID *mine = UIDevice.currentDevice.identifierForVendor;
+        for (NSString *tag in @[ @"none", @"nor-this" ]) {  // each goes through every type there is
+          [UTType typeWithFilenameExtension:tag];
+          [UTType typeWithMIMEType:tag];
+        }
+        [UTTypePNG conformsToType:UTTypeAudio];
+        @synchronized(ids) { [ids addObject:mine]; }
+      }
+      dispatch_group_leave(all);
+    }];
+  }
+  dispatch_group_wait(all, DISPATCH_TIME_FOREVER);
+  INT([NSSet setWithArray:ids].count, 1);
+  INT(ids.count, N);
 }
 void check_threads(void) {
   long long least = LLONG_MAX;  // of a few rounds: other threads map something too

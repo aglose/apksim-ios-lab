@@ -199,7 +199,7 @@ static void ended(NSOperation *op) {
 }
 - (NSOperationQueuePriority)queuePriority { return _priority; }
 - (void)setQueuePriority:(NSOperationQueuePriority)p { _priority = p; }
-- (void (^)(void))completionBlock { return [[_completion retain] autorelease]; }
+- (void (^)(void))completionBlock { LOCK; id block = [[_completion retain] autorelease]; UNLOCK; return block; }
 - (void)setCompletionBlock:(void (^)(void))block {
   LOCK;
   [_completion autorelease];
@@ -210,8 +210,8 @@ static void ended(NSOperation *op) {
 - (void)setThreadPriority:(double)p { _threadPriority = p; }
 - (NSQualityOfService)qualityOfService { return _qos; }
 - (void)setQualityOfService:(NSQualityOfService)q { _qos = q; }
-- (NSString *)name { return _name; }
-- (void)setName:(NSString *)name { [_name autorelease]; _name = [name copy]; }
+- (NSString *)name { LOCK; NSString *name = [[_name retain] autorelease]; UNLOCK; return name; }
+- (void)setName:(NSString *)name { LOCK; [_name autorelease]; _name = [name copy]; UNLOCK; }
 - (NSString *)description {
   return [NSString stringWithFormat:@"<%@: %p; state = %s>", [self class], self, [self isCancelled] ? "cancelled"
           : [self isFinished] ? "finished" : [self isExecuting] ? "executing" : [self isReady] ? "ready" : "waiting"];
@@ -420,8 +420,13 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
   [self didChangeValueForKey:@"suspended"];
   if (!s) [self apxNext];
 }
-- (NSString *)name { return _name ?: [NSString stringWithFormat:@"NSOperationQueue %p", self]; }
-- (void)setName:(NSString *)name { [_name autorelease]; _name = [name copy]; }
+- (NSString *)name {
+  LOCK;
+  NSString *name = [[_name retain] autorelease];
+  UNLOCK;
+  return name ?: [NSString stringWithFormat:@"NSOperationQueue %p", self];
+}
+- (void)setName:(NSString *)name { LOCK; [_name autorelease]; _name = [name copy]; UNLOCK; }
 - (NSQualityOfService)qualityOfService { return _isMain ? NSQualityOfServiceUserInteractive : _qos; }
 - (void)setQualityOfService:(NSQualityOfService)q { _qos = q; }
 - (dispatch_queue_t)underlyingQueue { return _under; }

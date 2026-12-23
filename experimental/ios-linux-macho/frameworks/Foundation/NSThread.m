@@ -173,10 +173,14 @@ static void *run_thread(void *t) {
 - (void)setQualityOfService:(NSQualityOfService)q { _qos = q; }
 - (NSUInteger)stackSize { return _stack; }
 - (void)setStackSize:(NSUInteger)n { _stack = n; }
-- (NSString *)name { return _name ?: _main ? @"main" : @""; }
+- (NSString *)name {
+  @synchronized(self) { return [[_name retain] autorelease] ?: _main ? @"main" : @""; }
+}
 - (void)setName:(NSString *)name {
-  [_name autorelease];
-  _name = [name copy];
+  @synchronized(self) {
+    [_name autorelease];
+    _name = [name copy];
+  }
   if (!_main && name && [NSThread currentThread] == self) pthread_setname_np([name UTF8String]);
 }
 // Return addresses from the chain of frame records, which arm64 code always keeps.

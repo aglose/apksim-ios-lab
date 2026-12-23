@@ -451,17 +451,25 @@ static void declareAppTypes(void) {
       }
   });
 }
+// Filled in when first asked for, by any thread: without the lock two of them would, and the second let the first one's
+// array go while that is still in use.
 - (NSArray *)_apxExtensions {
-  return _extensions
-             ?: (_extensions = _row ? split(_row->extensions)
-                                    : strings(_plist[@"UTTypeTagSpecification"][UTTagClassFilenameExtension]));
+  @synchronized(self) {
+    return _extensions
+               ?: (_extensions = _row ? split(_row->extensions)
+                                      : strings(_plist[@"UTTypeTagSpecification"][UTTagClassFilenameExtension]));
+  }
 }
 - (NSArray *)_apxMimes {
-  return _mimes
-             ?: (_mimes = _row ? split(_row->mimes) : strings(_plist[@"UTTypeTagSpecification"][UTTagClassMIMEType]));
+  @synchronized(self) {
+    return _mimes
+               ?: (_mimes = _row ? split(_row->mimes) : strings(_plist[@"UTTypeTagSpecification"][UTTagClassMIMEType]));
+  }
 }
 - (NSArray *)_apxParents {
-  return _parents ?: (_parents = _row ? split(_row->parents) : strings(_plist[@"UTTypeConformsTo"]));
+  @synchronized(self) {
+    return _parents ?: (_parents = _row ? split(_row->parents) : strings(_plist[@"UTTypeConformsTo"]));
+  }
 }
 + (instancetype)_apxUndeclared:(NSString *)identifier parent:(UTType *)parent {
   UTType *t = [self new];

@@ -55,17 +55,19 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
   ApxFollowDevice();
 }
 - (NSUUID *)identifierForVendor {
-  if (_vendor) return _vendor;
-  NSString *file = nil;
-  const char *dir = apx_param("dataDir");
-  if (dir) file = [[NSString stringWithUTF8String:dir] stringByAppendingPathComponent:@"Library/.vendor-id"];
-  NSString *saved = file ? [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL] : nil;
-  _vendor = saved ? [[NSUUID alloc] initWithUUIDString:saved] : nil;
-  if (!_vendor) {
-    _vendor = [NSUUID UUID];
-    if (file) [_vendor.UUIDString writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  @synchronized(self) {  // two threads that ask first would each make one up
+    if (_vendor) return _vendor;
+    NSString *file = nil;
+    const char *dir = apx_param("dataDir");
+    if (dir) file = [[NSString stringWithUTF8String:dir] stringByAppendingPathComponent:@"Library/.vendor-id"];
+    NSString *saved = file ? [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL] : nil;
+    _vendor = saved ? [[NSUUID alloc] initWithUUIDString:saved] : nil;
+    if (!_vendor) {
+      _vendor = [NSUUID UUID];
+      if (file) [_vendor.UUIDString writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+    return _vendor;
   }
-  return _vendor;
 }
 - (BOOL)isGeneratingDeviceOrientationNotifications {
   return _orientationUsers > 0;
