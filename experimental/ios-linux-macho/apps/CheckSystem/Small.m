@@ -294,4 +294,36 @@ void check_accelerate(void) {
   NEAR(re[1], 8, 1e-5);
   NEAR(re[0] + im[0] + re[2] + im[2] + re[3] + im[3] + im[1], 0, 1e-5);
   vDSP_destroy_fftsetup(setup);
+
+  // A box of three over 0, 90, 90 (in every channel): what each style makes of the pixel outside.
+  uint8_t row[12] = {0, 0, 0, 0, 90, 90, 90, 90, 90, 90, 90, 90}, made[12];
+  vImage_Buffer from = {row, 1, 3, 12}, to = {made, 1, 3, 12};
+  struct { vImage_Flags style; int want[3]; } boxes[] = {{kvImageEdgeExtend, {30, 60, 90}},
+                                                         {kvImageBackgroundColorFill, {33, 60, 63}},
+                                                         {kvImageTruncateKernel, {45, 60, 90}},
+                                                         {kvImageCopyInPlace, {0, 60, 90}}};
+  uint8_t ten[4] = {10, 10, 10, 10};
+  for (int i = 0; i < 4; i++) {
+    INT(vImageBoxConvolve_ARGB8888(&from, &to, NULL, 0, 0, 1, 3, ten, boxes[i].style), kvImageNoError);
+    for (int x = 0; x < 3; x++) INT(made[4 * x + 2], boxes[i].want[x]);
+  }
+
+  // One pixel of 16 bits, gray and alpha, in both byte orders: nothing is written beyond it.
+  uint8_t white[4] = {0, 0, 0, 255};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB(), gray = CGColorSpaceCreateDeviceGray();
+  CGContextRef context = CGBitmapContextCreate(white, 1, 1, 8, 4, rgb, kCGImageAlphaPremultipliedLast);
+  CGImageRef black = CGBitmapContextCreateImage(context);
+  for (int little = 0; little < 2; little++) {
+    uint8_t pixel[4] = {7, 7, 7, 7};
+    vImage_Buffer one = {pixel, 1, 1, 2};
+    vImage_CGImageFormat format = {
+        .bitsPerComponent = 8, .bitsPerPixel = 16, .colorSpace = gray,
+        .bitmapInfo = (CGBitmapInfo)kCGImageAlphaLast | (little ? kCGBitmapByteOrder16Little : 0)};
+    INT(vImageBuffer_InitWithCGImage(&one, &format, NULL, black, kvImageNoAllocate), kvImageNoError);
+    SAME(hex(pixel, 4), little ? @"ff000707" : @"00ff0707");
+  }
+  CGImageRelease(black);
+  CGContextRelease(context);
+  CGColorSpaceRelease(gray);
+  CGColorSpaceRelease(rgb);
 }
