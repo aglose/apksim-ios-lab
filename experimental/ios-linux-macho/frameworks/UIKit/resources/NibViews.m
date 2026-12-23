@@ -26,7 +26,8 @@ void apx_nib_decode_view(UIView *v, NSCoder *c) {
   if (HAS(@"UIAutoresizeSubviews")) v.autoresizesSubviews = [c decodeBoolForKey:@"UIAutoresizeSubviews"];
   if (HAS(@"UIContentMode")) v.contentMode = [c decodeIntegerForKey:@"UIContentMode"];
   v.opaque = [c decodeBoolForKey:@"UIOpaque"];  // left out when it is not
-  if (HAS(@"UIClearsContextBeforeDrawing")) v.clearsContextBeforeDrawing = [c decodeBoolForKey:@"UIClearsContextBeforeDrawing"];
+  if (HAS(@"UIClearsContextBeforeDrawing"))
+    v.clearsContextBeforeDrawing = [c decodeBoolForKey:@"UIClearsContextBeforeDrawing"];
   v.clipsToBounds = [c decodeBoolForKey:@"UIClipsToBounds"];
   if ([c decodeBoolForKey:@"UIHidden"]) v.hidden = YES;
   if (HAS(@"UIAlpha")) v.alpha = [c decodeDoubleForKey:@"UIAlpha"];
@@ -61,8 +62,10 @@ void apx_nib_decode_view(UIView *v, NSCoder *c) {
     if ([g isKindOfClass:[UILayoutGuide class]] && !g.owningView) [v addLayoutGuide:g];
   for (id g in [c decodeObjectForKey:@"UIGestureRecognizers"])
     if ([g isKindOfClass:[UIGestureRecognizer class]]) [v addGestureRecognizer:g];
-  for (NSLayoutConstraint *k in [c decodeObjectForKey:@"UIViewAutolayoutConstraints"])
-    if ([k isKindOfClass:[NSLayoutConstraint class]]) apx_nib_install(k, v);
+  NSArray *constraints = [c decodeObjectForKey:@"UIViewAutolayoutConstraints"];
+  NSSet *unwanted = [c isKindOfClass:[ApxNibDecoder class]] ? ((ApxNibDecoder *)c)->_unwanted : nil;
+  for (NSLayoutConstraint *k in constraints)
+    if ([k isKindOfClass:[NSLayoutConstraint class]] && ![unwanted containsObject:k]) apx_nib_install(k, v);
 }
 
 @implementation UIControl (ApxNib)
@@ -75,8 +78,10 @@ void apx_nib_decode_control(UIControl *v, NSCoder *c) {
   if ([c decodeBoolForKey:@"UIDisabled"]) v.enabled = NO;
   if ([c decodeBoolForKey:@"UISelected"]) v.selected = YES;
   if ([c decodeBoolForKey:@"UIHighlighted"]) v.highlighted = YES;
-  if (HAS(@"UIContentHorizontalAlignment")) v.contentHorizontalAlignment = [c decodeIntegerForKey:@"UIContentHorizontalAlignment"];
-  if (HAS(@"UIContentVerticalAlignment")) v.contentVerticalAlignment = [c decodeIntegerForKey:@"UIContentVerticalAlignment"];
+  if (HAS(@"UIContentHorizontalAlignment"))
+    v.contentHorizontalAlignment = [c decodeIntegerForKey:@"UIContentHorizontalAlignment"];
+  if (HAS(@"UIContentVerticalAlignment"))
+    v.contentVerticalAlignment = [c decodeIntegerForKey:@"UIContentVerticalAlignment"];
 }
 
 void apx_nib_decode_scroll_view(UIScrollView *v, NSCoder *c) {
@@ -101,7 +106,8 @@ void apx_nib_decode_scroll_view(UIScrollView *v, NSCoder *c) {
   REAL(minimumZoomScale, @"UIMinimumZoomScale");
   REAL(maximumZoomScale, @"UIMaximumZoomScale");
   if (HAS(@"UIContentInset")) v.contentInset = [c decodeUIEdgeInsetsForKey:@"UIContentInset"];
-  if (HAS(@"UIScrollIndicatorInsets")) v.scrollIndicatorInsets = [c decodeUIEdgeInsetsForKey:@"UIScrollIndicatorInsets"];
+  if (HAS(@"UIScrollIndicatorInsets"))
+    v.scrollIndicatorInsets = [c decodeUIEdgeInsetsForKey:@"UIScrollIndicatorInsets"];
   if (HAS(@"UIContentSize")) v.contentSize = [c decodeCGSizeForKey:@"UIContentSize"];
 }
 
@@ -116,7 +122,7 @@ void apx_nib_decode_text_traits(NSObject<UITextInputTraits> *v, NSCoder *c) {
   NUMBER(keyboardAppearance, @"UIKeyboardAppearance");
   NUMBER(returnKeyType, @"UIReturnKeyType");
   FLAG(enablesReturnKeyAutomatically, @"UIEnablesReturnKeyAutomatically");
-  FLAG(secureTextEntry, @"UISecureTextEntry");
+  if ([c decodeBoolForKey:@"UISecureTextEntry"]) v.secureTextEntry = YES;
   NSString *kind = [c decodeObjectForKey:@"UITextContentType"];
   if (kind) v.textContentType = kind;
 }
@@ -132,6 +138,7 @@ void apx_nib_decode_prototypes(UIView *list, NSCoder *c) {
   each_object(c, ^(NSString *key, id value) {
     if (![value isKindOfClass:[NSDictionary class]]) return;
     for (NSString *name in value) {
+      if ([name containsString:@"/"]) continue;  // a header or footer of a collection view, which reads those itself
       id o = value[name];
       if ([o isKindOfClass:[UINib class]]) nibs[name] = o;
       else if ([o isKindOfClass:[NSDictionary class]]) objects[name] = o;
@@ -139,7 +146,8 @@ void apx_nib_decode_prototypes(UIView *list, NSCoder *c) {
   });
   for (NSString *name in nibs) {
     [nibs[name] _apxKeepObjects:objects[name]];
-    if ([list isKindOfClass:[UITableView class]]) [(UITableView *)list registerNib:nibs[name] forCellReuseIdentifier:name];
+    if ([list isKindOfClass:[UITableView class]])
+      [(UITableView *)list registerNib:nibs[name] forCellReuseIdentifier:name];
     else if ([list isKindOfClass:[UICollectionView class]])
       [(UICollectionView *)list registerNib:nibs[name] forCellWithReuseIdentifier:name];
   }
@@ -197,7 +205,8 @@ void apx_nib_decode_prototypes(UIView *list, NSCoder *c) {
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super init])) {
     each_object(c, ^(NSString *key, id value) {
-      if ([value isKindOfClass:[NSArray class]] && [[value firstObject] isKindOfClass:[UITableViewSection class]]) _sections = value;
+      if ([value isKindOfClass:[NSArray class]] && [[value firstObject] isKindOfClass:[UITableViewSection class]])
+        _sections = value;
     });
   }
   return self;

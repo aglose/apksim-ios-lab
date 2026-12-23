@@ -56,7 +56,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 @implementation UICollectionViewCell {
   UIView<UIContentView> *_configured;  // the content view, when a configuration made it
   UIView *_fill;
-  BOOL _needsConfiguration, _configuring, _ownBackground;
+  BOOL _needsConfiguration, _configuring, _expanded;
 }
 @synthesize contentView = _contentView;
 - (void)_apxSetUp {
@@ -114,7 +114,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 - (UICellConfigurationState *)configurationState {
   UICellConfigurationState *s = [[UICellConfigurationState alloc] init];
   s.selected = _selected, s.highlighted = _highlighted, s.disabled = !self.userInteractionEnabled;
-  s.editing = _collection.editing;
+  s.editing = _collection.editing, s.expanded = _expanded;
   return s;
 }
 - (void)setNeedsUpdateConfiguration {
@@ -125,8 +125,16 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
   if (!_needsConfiguration || _configuring) return;
   _needsConfiguration = NO;
   _configuring = YES;
-  [self updateConfigurationUsingState:self.configurationState];
+  UICellConfigurationState *state = self.configurationState;
+  [self updateConfigurationUsingState:state];
+  [self _apxDressFor:state];
   _configuring = NO;
+}
+- (void)_apxDressFor:(UICellConfigurationState *)state {}
+- (void)_apxChanged {
+  if (_configuring) return [self setNeedsLayout];
+  [self setNeedsUpdateConfiguration];
+  [_collection _apxRefit:self];
 }
 - (void)updateConfigurationUsingState:(UICellConfigurationState *)state {
   if (_automaticallyUpdatesContentConfiguration && _contentConfiguration)
@@ -245,5 +253,13 @@ static void light(UIView *v, BOOL on) {
   l.borderWidth = c.strokeColor ? c.strokeWidth : 0;
   l.borderColor = [(c.strokeColor ?: self.tintColor) resolvedColorWithTraitCollection:self.traitCollection].CGColor;
 }
-- (void)_apxSetShift:(double)shift actions:(ApxSwipeActions *)actions {}
+- (void)_apxPlaceFill:(double)shift {
+  _backgroundView.frame = _selectedBackgroundView.frame = CGRectOffset(self.bounds, shift, 0);
+  if (shift) _fill.frame = CGRectOffset(_fill.frame, shift, 0);
+}
+- (void)_apxSetExpanded:(BOOL)expanded {
+  if (expanded == _expanded) return;
+  _expanded = expanded;
+  [self setNeedsUpdateConfiguration];
+}
 @end

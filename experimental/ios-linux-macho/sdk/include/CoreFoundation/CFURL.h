@@ -4,6 +4,7 @@
 typedef const struct CF_BRIDGED_TYPE(NSURL) __CFURL *CFURLRef;
 typedef enum : CFIndex { kCFURLPOSIXPathStyle = 0, kCFURLHFSPathStyle, kCFURLWindowsPathStyle } CFURLPathStyle;
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 CFTypeID CFURLGetTypeID(void);
 CFURLRef CFURLCreateWithString(CFAllocatorRef allocator, CFStringRef URLString, CFURLRef baseURL);
 CFURLRef CFURLCreateWithBytes(CFAllocatorRef allocator, const UInt8 *URLBytes, CFIndex length, CFStringEncoding encoding,
@@ -26,5 +27,6 @@ CFURLRef CFURLCreateCopyAppendingPathComponent(CFAllocatorRef allocator, CFURLRe
 CFStringRef CFURLCreateStringByAddingPercentEscapes(CFAllocatorRef allocator, CFStringRef originalString,
                                                     CFStringRef charactersToLeaveUnescaped,
                                                     CFStringRef legalURLCharactersToBeEscaped, CFStringEncoding encoding);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

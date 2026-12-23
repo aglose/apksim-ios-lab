@@ -1,5 +1,9 @@
 #import "VC_Private.h"
 
+@interface UIView (ApxTraits)
+- (void)_apxTraitsChanged:(UITraitCollection *)previous;
+@end
+
 NSNotificationName const UIViewControllerShowDetailTargetDidChangeNotification =
     @"UIViewControllerShowDetailTargetDidChangeNotification";
 NSExceptionName const UIViewControllerHierarchyInconsistencyException =
@@ -169,7 +173,8 @@ void apx_vc_status_bar_changed(void) {}
   BOOL _editing;
   UIEdgeInsets _extraInsets;
   __weak UIScrollView *_contentScroll;
-  NSMutableDictionary *_childTraits;
+  UITraitCollection *_traitsForParent;
+  __weak UIViewController *_traitsParent;  // who set them; they count while it is the parent
   BOOL _viewRespectsSystemMinimumLayoutMargins, _hidesBottomBarWhenPushed;
   NSArray<UIBarButtonItem *> *_toolbarItems;
   __weak id<UIViewControllerTransitioningDelegate> _transitioningDelegate;
@@ -276,6 +281,8 @@ void apx_vc_status_bar_changed(void) {}
   UITraitCollection *t = _view.window ? _view.traitCollection
                          : _parent    ? _parent.traitCollection
                                       : UIScreen.mainScreen.traitCollection;
+  UITraitCollection *own = _view.window ? nil : apx_vc_override_traits(self);
+  if (own) t = [UITraitCollection traitCollectionWithTraitsFromCollections:@[ t, own ]];
   if (_overrideUserInterfaceStyle && t.userInterfaceStyle != _overrideUserInterfaceStyle)
     t = [UITraitCollection traitCollectionWithTraitsFromCollections:@[
       t, [UITraitCollection traitCollectionWithUserInterfaceStyle:_overrideUserInterfaceStyle]
@@ -289,15 +296,14 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (UIUserInterfaceStyle)preferredUserInterfaceStyle { return UIUserInterfaceStyleUnspecified; }
 - (void)setOverrideTraitCollection:(UITraitCollection *)traits forChildViewController:(UIViewController *)child {
-  apx_gap("-[UIViewController setOverrideTraitCollection:forChildViewController:]: kept, only the style is applied");
-  if (!_childTraits) _childTraits = [NSMutableDictionary dictionary];
-  NSValue *key = [NSValue valueWithNonretainedObject:child];
-  if (traits) _childTraits[key] = traits;
-  else [_childTraits removeObjectForKey:key];
-  if (traits.userInterfaceStyle) child.overrideUserInterfaceStyle = traits.userInterfaceStyle;
+  if (!child) return;
+  if (traits) apx_vc_overrides_traits = YES;
+  child->_traitsForParent = traits;
+  child->_traitsParent = self;
+  if (child.viewIfLoaded.window) [child->_view _apxTraitsChanged:child->_view.traitCollection];
 }
 - (UITraitCollection *)overrideTraitCollectionForChildViewController:(UIViewController *)child {
-  return _childTraits[[NSValue valueWithNonretainedObject:child]];
+  return child && child->_traitsParent == self ? child->_traitsForParent : nil;
 }
 
 // ---- Layout ----
@@ -313,8 +319,19 @@ void apx_vc_status_bar_changed(void) {}
 - (CGSize)sizeForChildContentContainer:(id<UIContentContainer>)container withParentContainerSize:(CGSize)size {
   return size;
 }
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration {}
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration {}
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)from {}
 - (void)viewWillTransitionToSize:(CGSize)size
        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  ApxTransition *turn = [(id)coordinator isKindOfClass:[ApxTransition class]] ? (ApxTransition *)coordinator : nil;
+  if (turn.turnsTo) {
+    UIInterfaceOrientation to = turn.turnsTo, from = turn.turnsFrom;
+    [self willRotateToInterfaceOrientation:to duration:turn.duration];
+    [turn animateAlongsideTransition:^(id context) {
+      [self willAnimateRotationToInterfaceOrientation:to duration:turn.duration];
+    } completion:^(id context) { [self didRotateFromInterfaceOrientation:from]; }];
+  }
   for (UIViewController *child in _children) {
     CGSize old = child->_view ? child->_view.bounds.size : CGSizeZero, now = [self sizeForChildContentContainer:child
                                                                                         withParentContainerSize:size];
@@ -404,7 +421,7 @@ void apx_vc_status_bar_changed(void) {}
   [self _apxUpdateEditButton];
 }
 - (void)_apxUpdateEditButton {
-  _editButton.title = _editing ? @"Done" : @"Edit";
+  _editButton.title = apx_kit_string(_editing ? @"Done" : @"Edit");
   _editButton.style = _editing ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 }
 - (UIBarButtonItem *)editButtonItem {
@@ -658,6 +675,11 @@ void apx_vc_status_bar_changed(void) {}
 - (BOOL)shouldPerformSegueWithIdentifier:(NSString *)identifier sender:(id)sender { return YES; }
 - (void)prepareForSegue:(UIStoryboardSegue *)segue sender:(id)sender {}
 @end
+
+BOOL apx_vc_overrides_traits;
+UITraitCollection *apx_vc_override_traits(UIViewController *vc) {
+  return vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+}
 
 UIStatusBarStyle apx_vc_status_bar_style(UIWindow *window) {
   UIViewController *vc = window.rootViewController;

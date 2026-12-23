@@ -37,6 +37,7 @@ BOOL same(id a, id b) { return a == b || [a isEqual:b]; }
     [self.contentView addSubview:v];
     _width = [v.widthAnchor constraintEqualToConstant:10];
     _height = [v.heightAnchor constraintEqualToConstant:10];
+    _height.priority = UILayoutPriorityRequired - 1;  // the layout may give more
     [NSLayoutConstraint activateConstraints:@[
       _width, _height, [v.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
       [v.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
@@ -185,6 +186,9 @@ static void area(const char *name, void (*run)(void)) {
     area("view", check_view);
     area("updates", check_updates);
     area("layouts", check_layouts);
+    area("compositional", check_compositional);
+    area("diffable", check_diffable);
+    area("lists", check_lists);
     [UIView setAnimationsEnabled:YES];
     printf("%d checks, %d failed\n", checks, failures);
     fflush(stdout);

@@ -1,0 +1,172 @@
+#import <StoreKit/StoreKit.h>
+#import "ApxSystem_Private.h"
+
+NSErrorDomain const SKErrorDomain = @"SKErrorDomain";
+NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
+
+@implementation SKProduct
+@end
+@implementation SKRequest {
+  id _answer;
+}
+- (void)answer {}  // on the main thread
+- (void)start {
+  __weak SKRequest *weak = self;
+  ApxCancel(_answer);
+  _answer = ApxAfter(0.1, ^{ [weak answer]; });
+}
+- (void)cancel { ApxCancel(_answer); }
+- (void)finish {
+  if ([_delegate respondsToSelector:@selector(requestDidFinish:)]) [_delegate requestDidFinish:self];
+}
+@end
+@implementation SKProductsResponse
+- (instancetype)initApxInvalid:(NSArray *)identifiers {
+  if ((self = [super init])) {
+    _products = @[];
+    _invalidProductIdentifiers = identifiers;
+  }
+  return self;
+}
+@end
+@implementation SKProductsRequest {
+  NSSet *_identifiers;
+}
+@dynamic delegate;
+- (instancetype)initWithProductIdentifiers:(NSSet *)identifiers {
+  if ((self = [super init])) _identifiers = [identifiers copy];
+  return self;
+}
+- (void)answer {
+  apx_log("StoreKit: there is no store here, so every product identifier is invalid");
+  id<SKProductsRequestDelegate> d = self.delegate;
+  [d productsRequest:self
+      didReceiveResponse:[[SKProductsResponse alloc] initApxInvalid:_identifiers.allObjects ?: @[]]];
+  [self finish];
+}
+@end
+@implementation SKReceiptRefreshRequest
+- (instancetype)initWithReceiptProperties:(NSDictionary *)properties { return [super init]; }
+- (void)answer {
+  NSError *e = [NSError errorWithDomain:SKErrorDomain code:SKErrorUnknown
+                               userInfo:@{NSLocalizedDescriptionKey : @"Cannot connect to iTunes Store"}];
+  if ([self.delegate respondsToSelector:@selector(request:didFailWithError:)])
+    [self.delegate request:self didFailWithError:e];
+}
+@end
+
+@interface SKPayment ()
+@property (nonatomic, copy, readwrite) NSString *productIdentifier;
+@property (nonatomic, copy, readwrite) NSString *applicationUsername;
+@property (nonatomic, readwrite) NSInteger quantity;
+@end
+@implementation SKPayment
++ (instancetype)paymentWithProduct:(SKProduct *)product {
+  SKPayment *p = [self new];
+  p.productIdentifier = product.productIdentifier ?: @"";
+  return p;
+}
+- (instancetype)init {
+  if ((self = [super init])) _quantity = 1;
+  return self;
+}
+- (id)as:(Class)type {
+  SKPayment *p = [type new];
+  p.productIdentifier = _productIdentifier;
+  p.applicationUsername = _applicationUsername;
+  p.quantity = _quantity;
+  return p;
+}
+- (id)copyWithZone:(NSZone *)zone { return [self as:[SKPayment class]]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self as:[SKMutablePayment class]]; }
+@end
+@implementation SKMutablePayment
+@dynamic productIdentifier, applicationUsername, quantity;
+@end
+@interface SKPaymentTransaction ()
+@property (nonatomic, readwrite) SKPayment *payment;
+@property (nonatomic, readwrite) NSError *error;
+@property (nonatomic, readwrite) SKPaymentTransactionState transactionState;
+@end
+@implementation SKPaymentTransaction
+@end
+@implementation SKPaymentQueue {
+  NSMutableArray *_transactions;
+  NSHashTable *_observers;
+}
++ (instancetype)defaultQueue {
+  static SKPaymentQueue *queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    queue = [self new];
+    queue->_transactions = [NSMutableArray array];
+    queue->_observers = [NSHashTable weakObjectsHashTable];
+  });
+  return queue;
+}
++ (BOOL)canMakePayments { return YES; }
+- (NSArray *)transactions { return [_transactions copy]; }
+- (NSArray *)transactionObservers { return _observers.allObjects; }
+- (void)addTransactionObserver:(id<SKPaymentTransactionObserver>)observer { [_observers addObject:observer]; }
+- (void)removeTransactionObserver:(id<SKPaymentTransactionObserver>)observer { [_observers removeObject:observer]; }
+- (void)tell:(SKPaymentTransaction *)t {
+  for (id<SKPaymentTransactionObserver> o in self.transactionObservers)
+    [o paymentQueue:self updatedTransactions:@[ t ]];
+}
+- (void)addPayment:(SKPayment *)payment {
+  if (!payment.productIdentifier)
+    [NSException raise:NSInvalidArgumentException format:@"Invalid product identifier: (null)"];
+  apx_gap("StoreKit: payments (they fail)");
+  SKPaymentTransaction *t = [SKPaymentTransaction new];
+  t.payment = [payment copy];
+  [_transactions addObject:t];
+  ApxOnMain(^{ [self tell:t]; });
+  ApxAfter(0.5, ^{
+    t.transactionState = SKPaymentTransactionStateFailed;
+    t.error = [NSError errorWithDomain:SKErrorDomain code:SKErrorUnknown
+                              userInfo:@{NSLocalizedDescriptionKey : @"Cannot connect to iTunes Store"}];
+    [self tell:t];
+  });
+}
+- (void)finishTransaction:(SKPaymentTransaction *)t {
+  if (t.transactionState == SKPaymentTransactionStatePurchasing)
+    [NSException raise:NSInvalidArgumentException format:@"Cannot finish a purchasing transaction"];
+  if (![_transactions containsObject:t]) return;
+  [_transactions removeObject:t];
+  ApxOnMain(^{
+    for (id<SKPaymentTransactionObserver> o in self.transactionObservers)
+      if ([o respondsToSelector:@selector(paymentQueue:removedTransactions:)])
+        [o paymentQueue:self removedTransactions:@[ t ]];
+  });
+}
+- (void)restoreCompletedTransactionsWithApplicationUsername:(NSString *)name { [self restoreCompletedTransactions]; }
+- (void)restoreCompletedTransactions {  // nothing was ever bought
+  ApxAfter(0.1, ^{
+    for (id<SKPaymentTransactionObserver> o in self.transactionObservers)
+      if ([o respondsToSelector:@selector(paymentQueueRestoreCompletedTransactionsFinished:)])
+        [o paymentQueueRestoreCompletedTransactionsFinished:self];
+  });
+}
+@end
+// iOS decides by itself whether it asks, and tells nobody. Here it never does.
+@implementation SKStoreReviewController
++ (void)requestReview { apx_log("SKStoreReviewController: a review was requested"); }
++ (void)requestReviewInScene:(UIWindowScene *)scene { [self requestReview]; }
+@end
+@implementation SKStoreProductViewController
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  __weak SKStoreProductViewController *weak = self;
+  ApxPlaceholder(self, @"App Store", @"Cancel", nil, @"The App Store is not available here.", ^{
+    id<SKStoreProductViewControllerDelegate> d = weak.delegate;
+    if ([d respondsToSelector:@selector(productViewControllerDidFinish:)]) [d productViewControllerDidFinish:weak];
+    else ApxDismiss(weak);
+  });
+}
+- (void)loadProductWithParameters:(NSDictionary *)parameters completionBlock:(void (^)(BOOL, NSError *))block {
+  if (block)
+    ApxAfter(0.1, ^{
+      block(NO, [NSError errorWithDomain:SKErrorDomain code:SKErrorStoreProductNotAvailable userInfo:nil]);
+    });
+}
+@end

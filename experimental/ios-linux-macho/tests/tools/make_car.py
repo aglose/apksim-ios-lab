@@ -11,12 +11,13 @@ In an app's apps/<Name>/resources.py (see "Test resources" in build.py):
         c.data("config", b"{}", uti="public.json")
         c.write(app)
 
-Methods of compression: raw rle zip lzvn lzfse palette deepmap2 deepmap2-palette. LZFSE's own entropy coding is not written
-here (its streams hold LZVN blocks), so only real catalogs test that part of the decoder.
+Methods of compression: raw rle zip lzvn lzfse palette deepmap2 deepmap2-palette. LZFSE's own entropy coding is not
+written here (its streams hold LZVN blocks), so only real catalogs test that part of the decoder.
 
     make_car.py FILE.car...      prints names and renditions
-    make_car.py --check FILE...  reads each catalog, writes it again and compares: the writer knows all that the reader found
+    make_car.py --check FILE...  reads each catalog, writes it again and compares: does the writer know it all?
 """
+
 import collections
 import pathlib
 import struct
@@ -66,7 +67,11 @@ class Store:
             struct.pack(">IB", i, len(n)) + n.encode() for n, i in self.names.items())
         at_names = len(out)
         out += names
-        table = struct.pack(">I", len(index)) + b"".join(struct.pack(">II", *e) for e in index) + struct.pack(">III", 0, 0, 0)
+        table = (
+            struct.pack(">I", len(index))
+            + b"".join(struct.pack(">II", *e) for e in index)
+            + struct.pack(">III", 0, 0, 0)
+        )
         at_table = len(out)
         out += table
         out[:32] = b"BOMStore" + struct.pack(">6I", 1, len(self.blocks), at_table, len(table), at_names, len(names))
@@ -79,7 +84,9 @@ class Reader:
             raise Bad("not a BOM store")
         _, _, table, _, names, _ = struct.unpack_from(">6I", b, 8)
         self.b = b
-        self.index = [struct.unpack_from(">II", b, table + 4 + 8 * i) for i in range(struct.unpack_from(">I", b, table)[0])]
+        self.index = [
+            struct.unpack_from(">II", b, table + 4 + 8 * i) for i in range(struct.unpack_from(">I", b, table)[0])
+        ]
         self.names, p = {}, names + 4
         for _ in range(struct.unpack_from(">I", b, names)[0]):
             i, n = struct.unpack_from(">IB", b, p)
@@ -225,8 +232,14 @@ def compress(rows, stride, method, size, chunks):
     def part(some):
         if number in (0, 2, 3, 4):
             flat = b"".join(r.ljust(stride, b"\0") for r in some)
-            return {0: lambda: flat, 2: lambda: zlib.compress(flat, 9), 3: lambda: lzvn(flat), 4: lambda: lzfse(flat)}[number]()
-        return rle(some, size) if number == 1 else palette(some) if number == 8 else deepmap2(some, method.endswith("palette"))
+            return {0: lambda: flat, 2: lambda: zlib.compress(flat, 9), 3: lambda: lzvn(flat), 4: lambda: lzfse(flat)}[
+                number
+            ]()
+        return (
+            rle(some, size)
+            if number == 1
+            else palette(some) if number == 8 else deepmap2(some, method.endswith("palette"))
+        )
     if not chunks:
         body = part(rows)
         return b"MLEC" + struct.pack("<III", 0, number, len(body)) + body
@@ -239,9 +252,14 @@ def compress(rows, stride, method, size, chunks):
 
 
 # ---- Catalogs ----
-TOKENS = {n: i for i, n in enumerate("look element part size direction placeholder value appearance dim1 dim2 state layer scale "
-                                     "localization presentation idiom subtype identifier value2 state2 width height memory graphics "
-                                     "gamut target weight glyph".split())}
+TOKENS = {
+    n: i
+    for i, n in enumerate(
+        "look element part size direction placeholder value appearance dim1 dim2 state layer scale "
+        "localization presentation idiom subtype identifier value2 state2 width height memory graphics "
+        "gamut target weight glyph".split()
+    )
+}
 KEY = ["appearance", "localization", "scale", "idiom", "subtype", "width", "height", "identifier", "element", "part"]
 IDIOMS = {None: 0, "phone": 1, "pad": 2}
 CLASSES = {None: 0, "compact": 1, "regular": 2}
@@ -263,8 +281,16 @@ def picture(width, height, at):
 
 def record(name, layout, data, width=0, height=0, scale=1, kind=b"\0\0\0\0", flags=0, space=1, tags=()):
     tags = b"".join(struct.pack("<II", t, len(v)) + v for t, v in tags)
-    return b"ISTC" + struct.pack("<IIIII", 1, flags, width, height, scale * 100) + kind[::-1] + struct.pack(
-        "<IIHH", space, 0, layout, 0) + name.encode()[:127].ljust(128, b"\0") + struct.pack("<IIII", len(tags), 1, 0, len(data)) + tags + data
+    return (
+        b"ISTC"
+        + struct.pack("<IIIII", 1, flags, width, height, scale * 100)
+        + kind[::-1]
+        + struct.pack("<IIHH", space, 0, layout, 0)
+        + name.encode()[:127].ljust(128, b"\0")
+        + struct.pack("<IIII", len(tags), 1, 0, len(data))
+        + tags
+        + data
+    )
 
 
 class Catalog:
@@ -314,33 +340,70 @@ class Catalog:
         """An image kept as its file: JPEG, PDF or SVG."""
         body = b"DWAR" + struct.pack("<II", 0, len(data)) + data
         vector = kind in ("PDF", "SVG")
-        self._add(name, IMAGE, record(f"{name}.{kind.lower()}", 9 if vector else 12, body, width, height, scale, kind.ljust(4).encode(),
-                                      4 if vector else 0), dark, scale=scale)
+        self._add(
+            name,
+            IMAGE,
+            record(
+                f"{name}.{kind.lower()}",
+                9 if vector else 12,
+                body,
+                width,
+                height,
+                scale,
+                kind.ljust(4).encode(),
+                4 if vector else 0,
+            ),
+            dark,
+            scale=scale,
+        )
 
     def color(self, name, rgba, dark=None, space=1, idiom=None):
         for components, is_dark in ((rgba, False), (dark, True)):
             if components:
-                body = b"RLOC" + struct.pack("<IBBHI", 1, space, 0, 0, len(components)) + struct.pack(f"<{len(components)}d", *components)
+                body = (
+                    b"RLOC"
+                    + struct.pack("<IBBHI", 1, space, 0, 0, len(components))
+                    + struct.pack(f"<{len(components)}d", *components)
+                )
                 self._add(name, COLOR, record(name, 1009, body), is_dark, idiom=IDIOMS[idiom])
 
     def data(self, name, data, uti="public.data", packed=False, idiom=None):
         body = lzfse(data) if packed else data
         kind = uti.encode() + b"\0"
-        self._add(name, IMAGE, record(name, 1000, b"DWAR" + struct.pack("<II", int(packed), len(body)) + body, kind=b"DATA",
-                                      tags=[(1005, struct.pack("<II", len(kind), 0) + kind)]), idiom=IDIOMS[idiom])
+        self._add(
+            name,
+            IMAGE,
+            record(
+                name,
+                1000,
+                b"DWAR" + struct.pack("<II", int(packed), len(body)) + body,
+                kind=b"DATA",
+                tags=[(1005, struct.pack("<II", len(kind), 0) + kind)],
+            ),
+            idiom=IDIOMS[idiom],
+        )
 
     def model(self):
         entries = lambda pairs: b"".join(struct.pack("<HH", TOKENS[k], v) for k, v in pairs)
         facets = {n: struct.pack("<HHH", 0, 0, 3) + entries([("element", 85), ("part", part), ("identifier", i)])
                   for n, (part, i) in self.facets.items()}
-        header = b"RATC" + struct.pack("<IIII", 970, 17, 0, len(self.renditions)) + b"tests/tools/make_car.py".ljust(384, b"\0") + \
-            bytes(16) + struct.pack("<IIII", 0, 2, 1, 2)
-        return {"CARHEADER": header, "KEYFORMAT": b"tmfk" + struct.pack("<II", 0, len(KEY)) + struct.pack(
-                    f"<{len(KEY)}I", *(TOKENS[k] for k in KEY)),
-                "FACETKEYS": sorted((n.encode(), v) for n, v in facets.items()),
-                "RENDITIONS": sorted(self.renditions),
-                "APPEARANCEKEYS": [(b"UIAppearanceAny", struct.pack("<H", 0)), (b"UIAppearanceDark", struct.pack("<H", 1))],
-                "LOCALIZATIONKEYS": sorted((n.encode(), struct.pack("<H", i + 1)) for i, n in enumerate(self.languages))}
+        header = (
+            b"RATC"
+            + struct.pack("<IIII", 970, 17, 0, len(self.renditions))
+            + b"tests/tools/make_car.py".ljust(384, b"\0")
+            + bytes(16)
+            + struct.pack("<IIII", 0, 2, 1, 2)
+        )
+        return {
+            "CARHEADER": header,
+            "KEYFORMAT": b"tmfk"
+            + struct.pack("<II", 0, len(KEY))
+            + struct.pack(f"<{len(KEY)}I", *(TOKENS[k] for k in KEY)),
+            "FACETKEYS": sorted((n.encode(), v) for n, v in facets.items()),
+            "RENDITIONS": sorted(self.renditions),
+            "APPEARANCEKEYS": [(b"UIAppearanceAny", struct.pack("<H", 0)), (b"UIAppearanceDark", struct.pack("<H", 1))],
+            "LOCALIZATIONKEYS": sorted((n.encode(), struct.pack("<H", i + 1)) for i, n in enumerate(self.languages)),
+        }
 
     def bytes(self):
         return write(self.model(), self.page)
@@ -395,9 +458,16 @@ def dump(model):
         layout = struct.unpack_from("<H", value, 36)[0]
         data = value[184 + struct.unpack_from("<I", value, 168)[0]:]
         how = struct.unpack_from("<I", data, 8)[0] if data[:4] == b"MLEC" else ""
-        print(names.get(k.get("identifier"), "?"), {a: b for a, b in k.items() if b and a not in ("identifier", "element")},
-              f"{w}x{h}@{scale / 100:g}", value[24:28][::-1].decode("latin1"), f"layout {layout} flags {flags:#x}",
-              data[:4].decode("latin1"), how, len(data))
+        print(
+            names.get(k.get("identifier"), "?"),
+            {a: b for a, b in k.items() if b and a not in ("identifier", "element")},
+            f"{w}x{h}@{scale / 100:g}",
+            value[24:28][::-1].decode("latin1"),
+            f"layout {layout} flags {flags:#x}",
+            data[:4].decode("latin1"),
+            how,
+            len(data),
+        )
 
 
 def main():
@@ -412,7 +482,9 @@ def main():
             again = read(write(model))
             if again != model:
                 raise Bad("differs when written again: " + ", ".join(k for k in model if again.get(k) != model[k]))
-            print(f"{path}: {len(model['FACETKEYS'])} names, {len(model['RENDITIONS'])} renditions read and written again")
+            print(
+                f"{path}: {len(model['FACETKEYS'])} names, {len(model['RENDITIONS'])} renditions read and written again"
+            )
         except (Bad, struct.error, IndexError, KeyError) as e:
             bad += 1
             print(f"{path}: {type(e).__name__} {e}")

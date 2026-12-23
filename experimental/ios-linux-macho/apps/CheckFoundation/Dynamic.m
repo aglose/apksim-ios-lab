@@ -66,13 +66,6 @@ void check_invocation(void) {
   INT(sig.methodReturnLength, 8);
   CHECK(!strcmp([sig getArgumentTypeAtIndex:4], "{Pair=dd}") && !strcmp(sig.methodReturnType, "d"));
   THROWS(NSInvalidArgumentException, [sig getArgumentTypeAtIndex:5]);
-  sig = [NSMethodSignature
-      signatureWithObjCTypes:"d44@?0@\"NSString\"8i16r*20{Pair=dd}28"];  // a compiler's: with offsets
-  CHECK(!strcmp(sig.methodReturnType, @encode(double)) && !strcmp([sig getArgumentTypeAtIndex:0], "@?") &&
-        !strcmp([sig getArgumentTypeAtIndex:1], "@\"NSString\""));
-  CHECK(!strcmp([sig getArgumentTypeAtIndex:2], @encode(int)) &&
-        !strcmp([sig getArgumentTypeAtIndex:3], @encode(const char *)) &&
-        !strcmp([sig getArgumentTypeAtIndex:4], "{Pair=dd}"));
   sig = [NSMethodSignature signatureWithObjCTypes:"d48@?0@\"NSString\"8i16{Pair=dd}20r*36^{Pair}44"];
   INT(sig.numberOfArguments, 6);
   SAME(@(sig.methodReturnType), @"d");

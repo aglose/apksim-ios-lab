@@ -4,13 +4,16 @@ const CLLocationDistance kCLDistanceFilterNone = -1, CLLocationDistanceMax = __D
 const NSTimeInterval CLTimeIntervalMax = __DBL_MAX__;
 const CLLocationDegrees kCLHeadingFilterNone = -1;
 const CLLocationAccuracy kCLLocationAccuracyBestForNavigation = -2, kCLLocationAccuracyBest = -1,
-    kCLLocationAccuracyNearestTenMeters = 10, kCLLocationAccuracyHundredMeters = 100, kCLLocationAccuracyKilometer = 1000,
-    kCLLocationAccuracyThreeKilometers = 3000, kCLLocationAccuracyReduced = __DBL_MAX__;
+                         kCLLocationAccuracyNearestTenMeters = 10, kCLLocationAccuracyHundredMeters = 100,
+                         kCLLocationAccuracyKilometer = 1000, kCLLocationAccuracyThreeKilometers = 3000,
+                         kCLLocationAccuracyReduced = __DBL_MAX__;
 const CLLocationCoordinate2D kCLLocationCoordinate2DInvalid = {-180, -180};
 NSErrorDomain const kCLErrorDomain = @"kCLErrorDomain";
 NSString *const kCLErrorUserInfoAlternateRegionKey = @"AlternateRegion";
 
-BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D c) { return fabs(c.latitude) <= 90 && fabs(c.longitude) <= 180; }
+BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D c) {
+  return fabs(c.latitude) <= 90 && fabs(c.longitude) <= 180;
+}
 CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude) {
   return (CLLocationCoordinate2D){latitude, longitude};
 }
@@ -33,9 +36,12 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
     lambda = L + (1 - C) * f * sinAlpha * (sigma + C * sinSigma * (cosM + C * cosSigma * (2 * cosM * cosM - 1)));
     if (fabs(lambda - before) > 1e-12) continue;
     double k = cos2 * (a * a - b * b) / (b * b);
-    double A = 1 + k / 16384 * (4096 + k * (-768 + k * (320 - 175 * k))), B = k / 1024 * (256 + k * (-128 + k * (74 - 47 * k)));
-    double delta = B * sinSigma * (cosM + B / 4 * (cosSigma * (2 * cosM * cosM - 1) -
-                                                   B / 6 * cosM * (4 * sinSigma * sinSigma - 3) * (4 * cosM * cosM - 3)));
+    double A = 1 + k / 16384 * (4096 + k * (-768 + k * (320 - 175 * k))),
+           B = k / 1024 * (256 + k * (-128 + k * (74 - 47 * k)));
+    double delta = B * sinSigma *
+                   (cosM + B / 4 *
+                               (cosSigma * (2 * cosM * cosM - 1) -
+                                B / 6 * cosM * (4 * sinSigma * sinSigma - 3) * (4 * cosM * cosM - 3)));
     return b * A * (sigma - delta);
   }
   // Nearly opposite points, where the iteration has no end: on the sphere.
@@ -64,7 +70,8 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
                 horizontalAccuracy:(CLLocationAccuracy)h
                   verticalAccuracy:(CLLocationAccuracy)v
                          timestamp:(NSDate *)timestamp {
-  return [self initWithCoordinate:coordinate altitude:altitude horizontalAccuracy:h verticalAccuracy:v course:-1 speed:-1
+  return [self initWithCoordinate:coordinate altitude:altitude horizontalAccuracy:h verticalAccuracy:v course:-1
+                            speed:-1
                         timestamp:timestamp];
 }
 - (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
@@ -93,7 +100,8 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)c {
-  double v[] = {_coordinate.latitude, _coordinate.longitude, _altitude, _horizontalAccuracy, _verticalAccuracy, _course, _speed};
+  double v[] = {
+      _coordinate.latitude, _coordinate.longitude, _altitude, _horizontalAccuracy, _verticalAccuracy, _course, _speed};
   static NSString *const keys[] = {@"lat", @"lon", @"altitude", @"hAccuracy", @"vAccuracy", @"course", @"speed"};
   for (int i = 0; i < 7; i++) [c encodeDouble:v[i] forKey:keys[i]];
   [c encodeObject:_timestamp forKey:@"timestamp"];
@@ -101,15 +109,19 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 - (instancetype)initWithCoder:(NSCoder *)c {
   CLLocationCoordinate2D p = {[c decodeDoubleForKey:@"lat"], [c decodeDoubleForKey:@"lon"]};
   return [self initWithCoordinate:p altitude:[c decodeDoubleForKey:@"altitude"]
-               horizontalAccuracy:[c decodeDoubleForKey:@"hAccuracy"] verticalAccuracy:[c decodeDoubleForKey:@"vAccuracy"]
-                           course:[c decodeDoubleForKey:@"course"] speed:[c decodeDoubleForKey:@"speed"]
+               horizontalAccuracy:[c decodeDoubleForKey:@"hAccuracy"]
+                 verticalAccuracy:[c decodeDoubleForKey:@"vAccuracy"]
+                           course:[c decodeDoubleForKey:@"course"]
+                            speed:[c decodeDoubleForKey:@"speed"]
                         timestamp:[c decodeObjectOfClass:[NSDate class] forKey:@"timestamp"]];
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%+.8f,%+.8f> +/- %.2fm (speed %.2f mps / course %.2f) @ %@", _coordinate.latitude,
-          _coordinate.longitude, _horizontalAccuracy, _speed, _course,
-          [NSDateFormatter localizedStringFromDate:_timestamp dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterFullStyle]];
+  return [NSString stringWithFormat:@"<%+.8f,%+.8f> +/- %.2fm (speed %.2f mps / course %.2f) @ %@",
+                                    _coordinate.latitude, _coordinate.longitude, _horizontalAccuracy, _speed, _course,
+                                    [NSDateFormatter localizedStringFromDate:_timestamp
+                                                                   dateStyle:NSDateFormatterShortStyle
+                                                                   timeStyle:NSDateFormatterFullStyle]];
 }
 @end
 
@@ -153,11 +165,15 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
   r->_notifyOnExit = _notifyOnExit;
   return r;
 }
-- (BOOL)isEqual:(id)o { return [o isKindOfClass:[CLRegion class]] && [((CLRegion *)o).identifier isEqualToString:_identifier]; }
+- (BOOL)isEqual:(id)o {
+  return [o isKindOfClass:[CLRegion class]] && [((CLRegion *)o).identifier isEqualToString:_identifier];
+}
 - (NSUInteger)hash { return _identifier.hash; }
 @end
 @implementation CLCircularRegion
-- (instancetype)initWithCenter:(CLLocationCoordinate2D)center radius:(CLLocationDistance)radius identifier:(NSString *)identifier {
+- (instancetype)initWithCenter:(CLLocationCoordinate2D)center
+                        radius:(CLLocationDistance)radius
+                    identifier:(NSString *)identifier {
   if ((self = [super init])) {
     _center = center;
     _radius = radius;
@@ -186,8 +202,8 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 }
 - (BOOL)containsCoordinate:(CLLocationCoordinate2D)c { return distance(_center, c) <= _radius; }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"CLCircularRegion (identifier:'%@', center:<%+.8f,%+.8f>, radius:%.2fm)", _identifier,
-          _center.latitude, _center.longitude, _radius];
+  return [NSString stringWithFormat:@"CLCircularRegion (identifier:'%@', center:<%+.8f,%+.8f>, radius:%.2fm)",
+                                    _identifier, _center.latitude, _center.longitude, _radius];
 }
 @end
 
@@ -199,9 +215,11 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
   return self;
 }
 + (NSArray<NSString *> *)keys {
-  return @[ @"location", @"region", @"timeZone", @"name", @"thoroughfare", @"subThoroughfare", @"locality", @"subLocality",
-            @"administrativeArea", @"subAdministrativeArea", @"postalCode", @"ISOcountryCode", @"country", @"inlandWater",
-            @"ocean", @"areasOfInterest" ];
+  return @[
+    @"location", @"region", @"timeZone", @"name", @"thoroughfare", @"subThoroughfare", @"locality", @"subLocality",
+    @"administrativeArea", @"subAdministrativeArea", @"postalCode", @"ISOcountryCode", @"country", @"inlandWater",
+    @"ocean", @"areasOfInterest"
+  ];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)c {
@@ -209,7 +227,8 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super init])) {
-    NSSet *all = [NSSet setWithObjects:[CLLocation class], [CLRegion class], [NSTimeZone class], [NSString class], [NSArray class], nil];
+    NSSet *all = [NSSet setWithObjects:[CLLocation class], [CLRegion class], [NSTimeZone class], [NSString class],
+                                       [NSArray class], nil];
     for (NSString *key in [CLPlacemark keys]) [self setValue:[c decodeObjectOfClasses:all forKey:key] forKey:key];
   }
   return self;

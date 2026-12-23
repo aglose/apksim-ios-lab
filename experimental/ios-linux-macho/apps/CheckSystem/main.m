@@ -1,7 +1,8 @@
 #import "Check.h"
 
 #define PARTS(X) X(names) X(collation) X(notifications) X(crypto) X(keychain) X(certificates) X(face) \
-  X(location) X(finder) X(reachability) X(audio) X(media)
+  X(location) X(finder) X(reachability) X(audio) X(media) \
+  X(types) X(absent) X(libraries) X(accelerate) X(web) X(map)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 
@@ -84,7 +85,8 @@ void button(NSString *title, void (^action)(void)) {
   gScreen = [Screen new];
   self.window.rootViewController = gScreen;
   [self.window makeKeyAndVisible];
-  [self performSelector:@selector(run) withObject:nil afterDelay:0];  // the main queue does not run inside its own blocks
+  [self performSelector:@selector(run) withObject:nil
+             afterDelay:0];  // the main queue does not run inside its own blocks
   return YES;
 }
 - (void)run {

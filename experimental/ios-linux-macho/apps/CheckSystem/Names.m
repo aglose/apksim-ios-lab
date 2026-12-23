@@ -59,7 +59,8 @@ void check_names(void) {
 }
 
 static NSInteger section(NSString *name) {
-  return [UILocalizedIndexedCollation.currentCollation sectionForObject:[Person named:name] collationStringSelector:@selector(name)];
+  return [UILocalizedIndexedCollation.currentCollation sectionForObject:[Person named:name]
+                                                collationStringSelector:@selector(name)];
 }
 void check_collation(void) {
   UILocalizedIndexedCollation *c = UILocalizedIndexedCollation.currentCollation;
@@ -80,7 +81,9 @@ void check_collation(void) {
   INT(section(@"3rd Street Garage"), 26);
   INT(section(@""), 26);
   INT(section(@"(none)"), 26);
-  NSArray *people = @[ [Person named:@"Émile"], [Person named:@"zoe"], [Person named:@"Eva"], [Person named:@"adam"], [Person named:@"Bea"] ];
+  NSArray *people = @[
+    [Person named:@"Émile"], [Person named:@"zoe"], [Person named:@"Eva"], [Person named:@"adam"], [Person named:@"Bea"]
+  ];
   SAME([[c sortedArrayFromArray:people collationStringSelector:@selector(name)] valueForKey:@"name"],
        (@[ @"adam", @"Bea", @"Émile", @"Eva", @"zoe" ]));
   SAME(UITextContentTypeName, @"name");

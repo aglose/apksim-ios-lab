@@ -56,7 +56,7 @@ NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKind
   a->_center = _center, a->_size = _size, a->_transform3D = _transform3D, a->_alpha = _alpha, a->_zIndex = _zIndex;
   a->_indexPath = _indexPath, a->_category = _category, a->_kind = _kind, a->_hidden = _hidden, a->_turned = _turned;
   a->_fitsWidth = _fitsWidth, a->_fitsHeight = _fitsHeight, a->_ofItem = _ofItem, a->_area = _area, a->_list = _list;
-  a->_fill = _fill;
+  a->_fill = _fill, a->_lineColor = _lineColor;
   return a;
 }
 - (BOOL)isEqual:(id)other {
@@ -69,7 +69,9 @@ NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKind
   if ((a->_turned || _turned) && !CATransform3DEqualToTransform(a->_transform3D, _transform3D)) return NO;
   struct ApxListPlace *p = &_list, *q = &a->_list;
   if (p->inList != q->inList || p->first != q->first || p->last != q->last || p->line != q->line ||
-      p->header != q->header || p->lineLeading != q->lineLeading || p->lineTrailing != q->lineTrailing)
+      p->topLine != q->topLine || p->header != q->header || p->footer != q->footer || p->appearance != q->appearance ||
+      p->lineLeading != q->lineLeading || p->lineTrailing != q->lineTrailing || p->topLeading != q->topLeading ||
+      p->topTrailing != q->topTrailing || a->_lineColor != _lineColor)
     return NO;
   return (a->_indexPath == _indexPath || [a->_indexPath isEqual:_indexPath]) &&
          (a->_kind == _kind || [a->_kind isEqualToString:_kind]);
@@ -329,6 +331,10 @@ static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath 
       return;
     }
     ApxElementKey *k = key;
+    if (k->_path.length < 2) {
+      now[k] = size;
+      return;
+    }
     NSInteger s = [u sectionAfter:k->_path.section];
     if (s == NSNotFound || [u reloadsSection:k->_path.section]) return;
     NSIndexPath *p = k->_path.section == s ? k->_path : [NSIndexPath indexPathForItem:k->_path.item inSection:s];
@@ -340,4 +346,5 @@ static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath 
 - (void)_apxAreaScrolled:(NSInteger)section {}
 - (void)_apxInsetsChanged {}
 - (void)_apxAttached {}
+- (UICollectionLayoutListConfiguration *)_apxListOf:(NSInteger)section { return nil; }
 @end

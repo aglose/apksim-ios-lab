@@ -1,0 +1,202 @@
+#import "Check.h"
+#import <MapKit/MapKit.h>
+#import <WebKit/WebKit.h>
+
+@interface Pages : NSObject <WKNavigationDelegate, WKUIDelegate>
+@property (nonatomic) NSMutableArray *said;
+@property (nonatomic) WKNavigation *last;
+@property (nonatomic) NSError *error;
+@property (nonatomic) BOOL refuse;
+@end
+@implementation Pages
+- (void)webView:(WKWebView *)w
+    decidePolicyForNavigationAction:(WKNavigationAction *)a
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))h {
+  [_said addObject:F(@"policy %d %@", (int)a.navigationType, a.request.URL.absoluteString)];
+  h(_refuse ? WKNavigationActionPolicyCancel : WKNavigationActionPolicyAllow);
+  if (!_refuse) return;
+  [root() dismissViewControllerAnimated:NO completion:nil];
+  status(_said.lastObject);
+}
+- (void)webView:(WKWebView *)w didStartProvisionalNavigation:(WKNavigation *)n {
+  [_said addObject:F(@"start %d", w.loading)];
+}
+- (void)webView:(WKWebView *)w didCommitNavigation:(WKNavigation *)n { [_said addObject:@"commit"]; }
+- (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
+  _last = n;
+  [_said addObject:F(@"finish %d", w.loading)];
+}
+- (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
+  _last = n;
+  _error = e;
+  [_said addObject:@"fail"];
+}
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)o change:(NSDictionary *)change context:(void *)context {
+  id v = [o valueForKey:path];
+  if ([v length]) [_said addObject:F(@"%@ %@", path, v)];
+}
+@end
+void check_web(void) {
+  static Pages *pages;
+  pages = [Pages new];
+  pages.said = [NSMutableArray array];
+  WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 20, 320, 160)
+                                      configuration:[WKWebViewConfiguration new]];
+  web.navigationDelegate = pages;
+  [root().view addSubview:web];
+  [web addObserver:pages forKeyPath:@"title" options:0 context:NULL];
+  CHECK(!web.loading && !web.canGoBack && web.URL == nil);
+  WKNavigation *n =
+      [web loadHTMLString:@"<html><head><title>Tom &amp; J</title><style>b{}</style></head><body><h1>One</h1>"
+                          @"<p>Text with <a href='two.html'>a link</a></p></body></html>"
+                  baseURL:[NSURL URLWithString:@"https://example.com/dir/one.html"]];
+  CHECK(web.loading);
+  WAIT(pages.last);
+  CHECK(pages.last == n);
+  SAME([pages.said componentsJoinedByString:@"|"],
+       @"policy -1 https://example.com/dir/one.html|start 1|commit|title Tom & J|finish 0");
+  NEAR(web.estimatedProgress, 1, 0);
+  SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
+  __block id got = nil;
+  [web evaluateJavaScript:@"document.title" completionHandler:^(id v, NSError *e) { got = v ?: e; }];
+  WAIT(got);
+  SAME(got, @"Tom & J");
+  got = nil;
+  [web evaluateJavaScript:@"document.body.innerText" completionHandler:^(id v, NSError *e) { got = v ?: e; }];
+  WAIT(got);
+  CHECK([got isKindOfClass:[NSString class]] && [got containsString:@"Text with a link"] &&
+        ![got containsString:@"b{}"]);
+  got = nil;
+  [web evaluateJavaScript:@"f(1)" completionHandler:^(id v, NSError *e) { got = v ?: e; }];
+  WAIT(got);
+  CHECK([got isKindOfClass:[NSError class]] && [got code] == WKErrorJavaScriptExceptionOccurred &&
+        [[got domain] isEqual:WKErrorDomain]);
+
+  // A file, then back.
+  NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:@"page.txt"];
+  [@"plain <b>" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  pages.last = nil;
+  [web loadFileURL:[NSURL fileURLWithPath:file] allowingReadAccessToURL:[NSURL fileURLWithPath:NSTemporaryDirectory()]];
+  WAIT(pages.last);
+  CHECK(web.canGoBack && !web.canGoForward);
+  INT(web.backForwardList.backList.count, 1);
+  SAME(web.backForwardList.backItem.title, @"Tom & J");
+  pages.last = nil;
+  [pages.said removeAllObjects];
+  CHECK([web goBack] != nil);
+  WAIT(pages.last);
+  CHECK(!web.canGoBack && web.canGoForward);
+  SAME(pages.said.firstObject, @"policy 2 https://example.com/dir/one.html");
+  SAME(web.title, @"Tom & J");
+
+  // Nobody answers there, and the page that was there stays.
+  pages.last = nil;
+  [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"http://127.0.0.1:9/"]]];
+  WAIT(pages.last);
+  SAME(pages.said.lastObject, @"fail");
+  SAME(pages.error.domain, NSURLErrorDomain);
+  INT(pages.error.code, NSURLErrorCannotConnectToHost);
+  SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
+  CHECK(!web.loading);
+  [web removeObserver:pages forKeyPath:@"title"];
+  [web removeFromSuperview];
+
+  button(@"Web", ^{
+    pages.refuse = YES;
+    [pages.said removeAllObjects];
+    UIViewController *vc = [UIViewController new];
+    vc.view = web;
+    [root() presentViewController:vc animated:YES completion:nil];
+  });
+}
+
+@interface Atlas : NSObject <MKMapViewDelegate>
+@property (nonatomic) NSMutableArray *said;
+@end
+@implementation Atlas
+- (MKAnnotationView *)mapView:(MKMapView *)map viewForAnnotation:(id<MKAnnotation>)a {
+  if ([a isKindOfClass:[MKUserLocation class]]) return nil;
+  MKAnnotationView *v = [map dequeueReusableAnnotationViewWithIdentifier:@"pin"];
+  [_said addObject:v ? @"reused" : @"new"];
+  if (!v) v = [[MKPinAnnotationView alloc] initWithAnnotation:a reuseIdentifier:@"pin"];
+  v.annotation = a;
+  v.canShowCallout = YES;
+  v.rightCalloutAccessoryView = [UIButton buttonWithType:UIButtonTypeDetailDisclosure];
+  v.rightCalloutAccessoryView.accessibilityLabel = @"Details";
+  return v;
+}
+- (void)mapView:(MKMapView *)map regionDidChangeAnimated:(BOOL)animated { [_said addObject:@"region"]; }
+- (void)mapView:(MKMapView *)map didSelectAnnotationView:(MKAnnotationView *)v {
+  [_said addObject:F(@"selected %@", v.annotation.title)];
+}
+- (void)mapView:(MKMapView *)map annotationView:(MKAnnotationView *)v calloutAccessoryControlTapped:(UIControl *)c {
+  NSLog(@"accessory %@", v.annotation.title);
+}
+- (MKOverlayRenderer *)mapView:(MKMapView *)map rendererForOverlay:(id<MKOverlay>)o {
+  MKPolylineRenderer *r = [[MKPolylineRenderer alloc] initWithPolyline:o];
+  r.strokeColor = UIColor.blueColor;
+  r.lineWidth = 3;
+  return r;
+}
+@end
+void check_map(void) {
+  NEAR(MKMapSizeWorld.width, 268435456, 0);
+  MKMapPoint middle = MKMapPointForCoordinate(CLLocationCoordinate2DMake(0, 0));
+  NEAR(middle.x, 134217728, 1e-6);
+  NEAR(middle.y, 134217728, 1e-6);
+  CLLocationCoordinate2D paris = {48.8566, 2.3522}, back = MKCoordinateForMapPoint(MKMapPointForCoordinate(paris));
+  NEAR(back.latitude, paris.latitude, 1e-9);
+  NEAR(back.longitude, paris.longitude, 1e-9);
+  NEAR(MKMetersPerMapPointAtLatitude(0), 0.1493, 1e-4);
+  NEAR(MKMetersPerMapPointAtLatitude(60) * 2, MKMetersPerMapPointAtLatitude(0), 1e-9);
+  MKCoordinateRegion near = MKCoordinateRegionMakeWithDistance(paris, 2000, 1000);
+  NEAR(near.span.latitudeDelta, 2000 / 111200.0, 2e-5);
+  NEAR(near.span.longitudeDelta, 1000 / (111320 * cos(paris.latitude * M_PI / 180)), 5e-5);
+  MKMapRect joined = MKMapRectUnion(MKMapRectMake(0, 0, 2, 2), MKMapRectMake(5, 6, 1, 1));
+  NEAR(joined.size.width, 6, 0);
+  NEAR(joined.size.height, 7, 0);
+  CHECK(MKMapRectIsNull(MKMapRectNull) && !MKMapRectIsNull(joined));
+  SAME(thrown(^{
+         [[MKMapView new]
+             setRegion:MKCoordinateRegionMake(CLLocationCoordinate2DMake(100, 0), MKCoordinateSpanMake(1, 1))];
+       }), NSInvalidArgumentException);
+
+  static Atlas *atlas;
+  atlas = [Atlas new];
+  atlas.said = [NSMutableArray array];
+  MKMapView *map = [[MKMapView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
+  map.region = MKCoordinateRegionMake(paris, MKCoordinateSpanMake(0.02, 0.1));
+  map.delegate = atlas;
+  [map layoutIfNeeded];
+  NEAR(map.region.center.latitude, paris.latitude, 1e-4);
+  NEAR(map.region.span.longitudeDelta, 0.1, 1e-9);
+  CHECK(map.region.span.latitudeDelta > 0.08);  // grown to the shape of the view
+  CGPoint p = [map convertCoordinate:map.centerCoordinate toPointToView:map];
+  NEAR(p.x, 150, 1e-3);
+  NEAR(p.y, 200, 1e-3);
+  NEAR([map convertPoint:CGPointMake(0, 200) toCoordinateFromView:map].longitude, paris.longitude - 0.05, 1e-6);
+
+  MKPointAnnotation *tower = [[MKPointAnnotation alloc] initWithCoordinate:paris title:@"Paris" subtitle:@"France"];
+  [atlas.said removeAllObjects];
+  [map addAnnotation:tower];
+  NEAR([map viewForAnnotation:tower].center.x, 150, 0.01);
+  [map removeAnnotation:tower];
+  [map addAnnotation:tower];
+  INT(map.annotations.count, 1);
+  [map selectAnnotation:tower animated:NO];
+  SAME(map.selectedAnnotations.firstObject, tower);
+  SAME([atlas.said componentsJoinedByString:@", "], @"new, reused, selected Paris");
+  [map deselectAnnotation:tower animated:NO];
+  CLLocationCoordinate2D way[] = {{48.84, 2.32}, {48.87, 2.33}, {48.86, 2.39}};
+  MKPolyline *line = [MKPolyline polylineWithCoordinates:way count:3];
+  NEAR(line.coordinate.longitude, 2.355, 1e-6);
+  [map addOverlay:line];
+  CHECK([[map rendererForOverlay:line] isKindOfClass:[MKPolylineRenderer class]]);
+
+  button(@"Map", ^{
+    UIViewController *vc = [UIViewController new];
+    vc.view = map;
+    vc.modalPresentationStyle = UIModalPresentationFullScreen;
+    [root() presentViewController:vc animated:NO completion:nil];
+  });
+}

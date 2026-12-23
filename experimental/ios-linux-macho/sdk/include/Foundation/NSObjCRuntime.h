@@ -27,27 +27,15 @@
 #define NS_HEADER_AUDIT_BEGIN(...) NS_ASSUME_NONNULL_BEGIN
 #define NS_HEADER_AUDIT_END(...) NS_ASSUME_NONNULL_END
 
-#define __APX_NS_ENUM_GET(_1, _2, NAME, ...) NAME
-#define __APX_NS_ENUM_NAMED(_type, _name) enum __attribute__((enum_extensibility(open))) _name : _type _name; \
-  enum _name : _type
-#define __APX_NS_ENUM_ANON(_type) enum __attribute__((enum_extensibility(open))) : _type
-#define NS_ENUM(...) __APX_NS_ENUM_GET(__VA_ARGS__, __APX_NS_ENUM_NAMED, __APX_NS_ENUM_ANON)(__VA_ARGS__)
-#define NS_CLOSED_ENUM(_type, _name) enum __attribute__((enum_extensibility(closed))) _name : _type _name; \
-  enum _name : _type
-#ifdef __cplusplus
-#define NS_OPTIONS(_type, _name) _type _name; enum __attribute__((flag_enum, enum_extensibility(open))) : _type
-#else
-#define NS_OPTIONS(_type, _name) enum __attribute__((flag_enum, enum_extensibility(open))) _name : _type _name; \
-  enum _name : _type
-#endif
+#define NS_ENUM CF_ENUM
+#define NS_CLOSED_ENUM CF_CLOSED_ENUM
+#define NS_OPTIONS CF_OPTIONS
 #define NS_ERROR_ENUM(_domain, _name) enum __attribute__((enum_extensibility(open))) _name : NSInteger _name; \
   enum _name : NSInteger
 #define NS_STRING_ENUM
 #define NS_EXTENSIBLE_STRING_ENUM
 #define NS_TYPED_ENUM
 #define NS_TYPED_EXTENSIBLE_ENUM
-#define CF_ENUM NS_ENUM
-#define CF_OPTIONS NS_OPTIONS
 
 #define NS_DESIGNATED_INITIALIZER __attribute__((objc_designated_initializer))
 #define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel(0, 1)))

@@ -1,9 +1,10 @@
 #ifndef APX_DISPATCH_DISPATCH_H
 #define APX_DISPATCH_DISPATCH_H
-#include <objc/objc.h>
+#include <os/object.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/cdefs.h>
+#include <sys/qos.h>
 #include <sys/types.h>
 #include <time.h>
 #ifdef __OBJC__
@@ -19,13 +20,13 @@ APX_DISPATCH_DECL(dispatch_group);
 APX_DISPATCH_DECL(dispatch_semaphore);
 APX_DISPATCH_DECL(dispatch_source);
 APX_DISPATCH_DECL(dispatch_data);
+APX_DISPATCH_DECL(dispatch_queue_attr);
 typedef dispatch_queue_t dispatch_queue_global_t, dispatch_queue_main_t, dispatch_queue_serial_t, dispatch_queue_concurrent_t;
-typedef void *dispatch_queue_attr_t;
 typedef void (^dispatch_block_t)(void);
 typedef void (*dispatch_function_t)(void *);
 typedef uint64_t dispatch_time_t;
 typedef long dispatch_once_t;
-typedef unsigned dispatch_qos_class_t;
+typedef qos_class_t dispatch_qos_class_t;
 typedef const struct dispatch_source_type_s *dispatch_source_type_t;
 #define DISPATCH_TIME_NOW 0ull
 #define DISPATCH_TIME_FOREVER (~0ull)
@@ -38,14 +39,12 @@ typedef const struct dispatch_source_type_s *dispatch_source_type_t;
 #define DISPATCH_QUEUE_PRIORITY_DEFAULT 0
 #define DISPATCH_QUEUE_PRIORITY_LOW (-2)
 #define DISPATCH_QUEUE_PRIORITY_BACKGROUND (-32768)
-#define QOS_CLASS_USER_INTERACTIVE 0x21
-#define QOS_CLASS_USER_INITIATED 0x19
-#define QOS_CLASS_DEFAULT 0x15
-#define QOS_CLASS_UTILITY 0x11
-#define QOS_CLASS_BACKGROUND 0x09
-#define QOS_CLASS_UNSPECIFIED 0
 #define DISPATCH_QUEUE_SERIAL ((dispatch_queue_attr_t)0)
-#define DISPATCH_QUEUE_CONCURRENT ((dispatch_queue_attr_t)&_dispatch_queue_attr_concurrent)
+#ifdef __OBJC__
+#define DISPATCH_QUEUE_CONCURRENT ((__bridge dispatch_queue_attr_t)(void *)&_dispatch_queue_attr_concurrent)
+#else
+#define DISPATCH_QUEUE_CONCURRENT ((dispatch_queue_attr_t)(void *)&_dispatch_queue_attr_concurrent)
+#endif
 #define DISPATCH_SOURCE_TYPE_TIMER ((dispatch_source_type_t)&_dispatch_source_type_timer)
 #define DISPATCH_SOURCE_TYPE_DATA_ADD ((dispatch_source_type_t)&_dispatch_source_type_data_add)
 #define DISPATCH_SOURCE_TYPE_DATA_OR ((dispatch_source_type_t)&_dispatch_source_type_data_or)
@@ -132,7 +131,8 @@ void dispatch_assert_queue(dispatch_queue_t) __asm__("_dispatch_assert_queue$V2"
 void dispatch_source_set_registration_handler(dispatch_source_t, dispatch_block_t), dispatch_source_merge_data(dispatch_source_t, uintptr_t);
 uintptr_t dispatch_source_get_data(dispatch_source_t), dispatch_source_get_handle(dispatch_source_t), dispatch_source_get_mask(dispatch_source_t);
 dispatch_block_t dispatch_block_create_with_qos_class(unsigned long flags, dispatch_qos_class_t, int, dispatch_block_t) __attribute__((ns_returns_retained));
-dispatch_qos_class_t dispatch_queue_get_qos_class(dispatch_queue_t, int *), qos_class_self(void), qos_class_main(void);
+dispatch_qos_class_t dispatch_queue_get_qos_class(dispatch_queue_t, int *);
+dispatch_queue_t dispatch_get_current_queue(void) __attribute__((deprecated)) __attribute__((ns_returns_autoreleased));
 // Bytes in pieces.
 typedef bool (^dispatch_data_applier_t)(dispatch_data_t region, size_t offset, const void *buffer, size_t size);
 extern struct dispatch_data_s { char apx_opaque[64]; } _dispatch_data_empty;

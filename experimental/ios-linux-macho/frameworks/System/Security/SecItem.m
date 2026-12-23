@@ -21,7 +21,9 @@
          [((__APXAccessControl *)o)->_protection isEqual:_protection];
 }
 - (NSUInteger)hash { return _protection.hash ^ _flags; }
-- (NSString *)description { return [NSString stringWithFormat:@"<SecAccessControlRef: %@;flags(%lu)>", _protection, _flags]; }
+- (NSString *)description {
+  return [NSString stringWithFormat:@"<SecAccessControlRef: %@;flags(%lu)>", _protection, _flags];
+}
 @end
 CFTypeID SecAccessControlGetTypeID(void) { return (CFTypeID)(__bridge void *)[__APXAccessControl class]; }
 static NSSet *protections(void) {
@@ -32,7 +34,8 @@ SecAccessControlRef SecAccessControlCreateWithFlags(CFAllocatorRef allocator, CF
   if (error) *error = NULL;
   if (![protections() containsObject:(__bridge id)protection ?: @""]) {
     if (error)
-      *error = (CFErrorRef)CFBridgingRetain([NSError errorWithDomain:NSOSStatusErrorDomain code:errSecParam userInfo:nil]);
+      *error = (CFErrorRef)CFBridgingRetain([NSError errorWithDomain:NSOSStatusErrorDomain code:errSecParam
+                                                            userInfo:nil]);
     return NULL;
   }
   __APXAccessControl *a = [__APXAccessControl new];
@@ -52,14 +55,17 @@ static NSDictionary<NSString *, NSArray<NSSet *> *> *classes(void) {  // name: [
       @"genp" : @"acct svce|desc icmt crtr type scrp invi nega cusi prot gena",
       @"inet" : @"acct sdmn srvr ptcl atyp port path|desc icmt crtr type scrp invi nega cusi prot",
       @"cert" : @"ctyp issr slnr|cenc subj skid pkhh alis",
-      @"keys" : @"kcls klbl atag crtr type bsiz esiz|perm priv modi sens asen extr next encr decr drve sign vrfy wrap unwp "
-                @"snrc vyrc",
-      @"idnt" : @"ctyp issr slnr|cenc subj skid pkhh kcls klbl atag type bsiz esiz perm encr decr drve sign vrfy wrap unwp",
+      @"keys" :
+          @"kcls klbl atag crtr type bsiz esiz|perm priv modi sens asen extr next encr decr drve sign vrfy wrap unwp "
+          @"snrc vyrc",
+      @"idnt" :
+          @"ctyp issr slnr|cenc subj skid pkhh kcls klbl atag type bsiz esiz perm encr decr drve sign vrfy wrap unwp",
     };
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     for (NSString *name in text) {
       NSArray *halves = [text[name] componentsSeparatedByString:@"|"];
-      NSMutableSet *unique = [NSMutableSet setWithArray:[halves[0] componentsSeparatedByString:@" "]], *every = [unique mutableCopy];
+      NSMutableSet *unique = [NSMutableSet setWithArray:[halves[0] componentsSeparatedByString:@" "]],
+                   *every = [unique mutableCopy];
       [unique addObjectsFromArray:@[ @"agrp", @"sync" ]];
       [every addObjectsFromArray:[halves[1] componentsSeparatedByString:@" "]];
       [every addObjectsFromArray:[kCommon componentsSeparatedByString:@" "]];
@@ -71,7 +77,8 @@ static NSDictionary<NSString *, NSArray<NSSet *> *> *classes(void) {  // name: [
 }
 
 // ---- Storage ----
-// An item is a dictionary of its attributes, v_Data, class, rowid and what an app does not see: accf, the flags of accc.
+// An item is a dictionary of its attributes, v_Data, class, rowid and what an app does not see: accf, the flags of
+// accc.
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableArray<NSMutableDictionary *> *gItems;
 static long long gNextRow;
@@ -126,7 +133,8 @@ static Query parse(CFDictionaryRef dictionary, BOOL hasClass) {
   q.reference = d[S(kSecValuePersistentRef)];
   q.kind = d[S(kSecClass)];
   if (hasClass && !q.kind && [q.reference isKindOfClass:[NSData class]] && q.reference.length == 12)
-    q.kind = [[NSString alloc] initWithData:[q.reference subdataWithRange:NSMakeRange(0, 4)] encoding:NSASCIIStringEncoding];
+    q.kind = [[NSString alloc] initWithData:[q.reference subdataWithRange:NSMakeRange(0, 4)]
+                                   encoding:NSASCIIStringEncoding];
   NSSet *known = classes()[q.kind ?: @""][1];
   if (hasClass && !known) {
     q.status = q.kind ? errSecNoSuchClass : errSecParam;
@@ -156,7 +164,8 @@ static Query parse(CFDictionaryRef dictionary, BOOL hasClass) {
       else if ([key isEqual:S(kSecMatchItemList)]) q.itemList = v;
       else apx_gap("SecItem: the kSecMatch keys for certificates (policy, issuers, subject, date, trust)");
     } else if ([key hasPrefix:@"u_"] || [key isEqual:S(kSecUseDataProtectionKeychain)]) {
-      if ([v isEqual:S(kSecUseAuthenticationUIFail)] || ([key isEqual:S(kSecUseNoAuthenticationUI)] && yes(v))) q.silent = YES;
+      if ([v isEqual:S(kSecUseAuthenticationUIFail)] || ([key isEqual:S(kSecUseNoAuthenticationUI)] && yes(v)))
+        q.silent = YES;
       if ([v isEqual:S(kSecUseAuthenticationUISkip)]) q.silent = q.skips = YES;
     } else if ([key isEqual:S(kSecValueData)]) {
       if ([v isKindOfClass:[NSData class]]) q.data = v;
@@ -287,8 +296,9 @@ OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
 static OSStatus unlock(Query *q, NSArray<NSDictionary *> *found) {
   BOOL asks = NO;
   for (NSDictionary *item in found)
-    asks = asks || ([item[@"accf"] unsignedLongValue] & (kSecAccessControlUserPresence | kSecAccessControlBiometryAny |
-                                                          kSecAccessControlBiometryCurrentSet | kSecAccessControlDevicePasscode));
+    asks = asks || ([item[@"accf"] unsignedLongValue] &
+                    (kSecAccessControlUserPresence | kSecAccessControlBiometryAny |
+                     kSecAccessControlBiometryCurrentSet | kSecAccessControlDevicePasscode));
   if (!asks || !q->wantsData) return errSecSuccess;
   if (q->silent) return errSecInteractionNotAllowed;
   switch (ApxBiometricsWait()) {
@@ -310,7 +320,8 @@ OSStatus SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
   for (NSDictionary *item in found) [copies addObject:[item copy]];
   os_unfair_lock_unlock(&gLock);
   if (q.skips) {
-    for (NSDictionary *item in [copies copy]) if ([item[@"accf"] unsignedLongValue]) [copies removeObjectIdenticalTo:item];
+    for (NSDictionary *item in [copies copy])
+      if ([item[@"accf"] unsignedLongValue]) [copies removeObjectIdenticalTo:item];
   }
   if (!copies.count) return errSecItemNotFound;
   OSStatus status = unlock(&q, copies);

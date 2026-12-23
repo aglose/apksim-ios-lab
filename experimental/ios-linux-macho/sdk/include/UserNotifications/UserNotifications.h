@@ -207,8 +207,10 @@ FOUNDATION_EXPORT NSString *const UNNotificationDefaultActionIdentifier, *const 
 @property (nonatomic, readonly, copy, nullable) UNNotificationActionIcon *icon;
 + (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title
                              options:(UNNotificationActionOptions)options;
-+ (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title
-                             options:(UNNotificationActionOptions)options icon:(nullable UNNotificationActionIcon *)icon;
++ (instancetype)actionWithIdentifier:(NSString *)identifier
+                               title:(NSString *)title
+                             options:(UNNotificationActionOptions)options
+                                icon:(nullable UNNotificationActionIcon *)icon;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 @interface UNTextInputNotificationAction : UNNotificationAction
@@ -251,9 +253,9 @@ FOUNDATION_EXPORT NSString *const UNNotificationDefaultActionIdentifier, *const 
 // ---- The centre ----
 @interface UNNotificationSettings : NSObject <NSCopying, NSSecureCoding>
 @property (nonatomic, readonly) UNAuthorizationStatus authorizationStatus;
-@property (nonatomic, readonly) UNNotificationSetting soundSetting, badgeSetting, alertSetting, notificationCenterSetting,
-    lockScreenSetting, carPlaySetting, criticalAlertSetting, announcementSetting, timeSensitiveSetting,
-    scheduledDeliverySetting, directMessagesSetting;
+@property (nonatomic, readonly) UNNotificationSetting soundSetting, badgeSetting, alertSetting,
+    notificationCenterSetting, lockScreenSetting, carPlaySetting, criticalAlertSetting, announcementSetting,
+    timeSensitiveSetting, scheduledDeliverySetting, directMessagesSetting;
 @property (nonatomic, readonly) UNAlertStyle alertStyle;
 @property (nonatomic, readonly) UNShowPreviewsSetting showPreviewsSetting;
 @property (nonatomic, readonly) BOOL providesAppNotificationSettings;
@@ -267,14 +269,17 @@ FOUNDATION_EXPORT NSString *const UNNotificationDefaultActionIdentifier, *const 
 - (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options
                       completionHandler:(void (^)(BOOL granted, NSError *_Nullable error))completionHandler;
 - (void)setNotificationCategories:(NSSet<UNNotificationCategory *> *)categories;
-- (void)getNotificationCategoriesWithCompletionHandler:(void (^)(NSSet<UNNotificationCategory *> *categories))completionHandler;
+- (void)getNotificationCategoriesWithCompletionHandler:
+    (void (^)(NSSet<UNNotificationCategory *> *categories))completionHandler;
 - (void)getNotificationSettingsWithCompletionHandler:(void (^)(UNNotificationSettings *settings))completionHandler;
 - (void)addNotificationRequest:(UNNotificationRequest *)request
          withCompletionHandler:(nullable void (^)(NSError *_Nullable error))completionHandler;
-- (void)getPendingNotificationRequestsWithCompletionHandler:(void (^)(NSArray<UNNotificationRequest *> *requests))completionHandler;
+- (void)getPendingNotificationRequestsWithCompletionHandler:
+    (void (^)(NSArray<UNNotificationRequest *> *requests))completionHandler;
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString *> *)identifiers;
 - (void)removeAllPendingNotificationRequests;
-- (void)getDeliveredNotificationsWithCompletionHandler:(void (^)(NSArray<UNNotification *> *notifications))completionHandler;
+- (void)getDeliveredNotificationsWithCompletionHandler:
+    (void (^)(NSArray<UNNotification *> *notifications))completionHandler;
 - (void)removeDeliveredNotificationsWithIdentifiers:(NSArray<NSString *> *)identifiers;
 - (void)removeAllDeliveredNotifications;
 - (void)setBadgeCount:(NSInteger)newBadgeCount

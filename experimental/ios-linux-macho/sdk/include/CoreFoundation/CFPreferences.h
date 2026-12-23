@@ -3,6 +3,7 @@
 #include <CoreFoundation/CFArray.h>
 #include <CoreFoundation/CFString.h>
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 extern const CFStringRef kCFPreferencesCurrentApplication, kCFPreferencesAnyApplication,
     kCFPreferencesCurrentUser, kCFPreferencesAnyUser, kCFPreferencesCurrentHost, kCFPreferencesAnyHost;
 CFPropertyListRef CFPreferencesCopyAppValue(CFStringRef key, CFStringRef applicationID);
@@ -13,5 +14,6 @@ Boolean CFPreferencesGetAppBooleanValue(CFStringRef key, CFStringRef application
                                         Boolean *keyExistsAndHasValidFormat);
 CFIndex CFPreferencesGetAppIntegerValue(CFStringRef key, CFStringRef applicationID,
                                         Boolean *keyExistsAndHasValidFormat);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

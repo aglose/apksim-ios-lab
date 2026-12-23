@@ -85,6 +85,11 @@ __END_DECLS
 #define EILSEQ 92
 #define ENOATTR 93
 #define EBADMSG 94
+#define EMULTIHOP 95
+#define ENODATA 96
+#define ENOLINK 97
+#define ENOSR 98
+#define ENOSTR 99
 #define EPROTO 100
 #define ETIME 101
 #define EOPNOTSUPP 102

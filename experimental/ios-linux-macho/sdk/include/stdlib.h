@@ -8,8 +8,10 @@
 typedef struct { int quot, rem; } div_t;
 typedef struct { long quot, rem; } ldiv_t;
 typedef struct { long long quot, rem; } lldiv_t;
-#define MB_CUR_MAX 4
+#define MB_CUR_MAX __mb_cur_max
 __BEGIN_DECLS
+extern int __mb_cur_max;
+long double strtold(const char *__restrict, char **__restrict);
 void *malloc(size_t), *calloc(size_t, size_t), *realloc(void *, size_t), *reallocf(void *, size_t);
 void free(void *);
 void abort(void) __attribute__((noreturn)), exit(int) __attribute__((noreturn)), _Exit(int) __attribute__((noreturn));
@@ -42,6 +44,8 @@ char *initstate(unsigned, char *, size_t), *setstate(const char *);
 void qsort_r(void *, size_t, size_t, void *, int (*)(void *, const void *, const void *));
 lldiv_t lldiv(long long, long long);
 size_t malloc_size(const void *);
+const char *getprogname(void);
+void setprogname(const char *);
 __END_DECLS
 #define alloca(n) __builtin_alloca(n)
 #endif

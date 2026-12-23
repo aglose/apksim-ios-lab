@@ -22,10 +22,16 @@ NSString *raised(void (^block)(void)) {
   self.window.rootViewController = [[UIViewController alloc] init];
   [self.window makeKeyAndVisible];
   tables(self.window);
+  controls(self.window);
+  // These wait for turns of the run loop, which need the app to have started.
+  [self performSelector:@selector(rest) withObject:nil afterDelay:0];
+  return YES;
+}
+- (void)rest {
+  controllers(self.window);
   self.window.rootViewController = demo();
   printf("%s CheckControls: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
   fflush(stdout);
-  return YES;
 }
 @end
 

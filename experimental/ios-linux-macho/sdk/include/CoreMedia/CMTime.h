@@ -12,7 +12,8 @@ enum {
   kCMTimeFlags_PositiveInfinity = 1UL << 2,
   kCMTimeFlags_NegativeInfinity = 1UL << 3,
   kCMTimeFlags_Indefinite = 1UL << 4,
-  kCMTimeFlags_ImpliedValueFlagsMask = kCMTimeFlags_PositiveInfinity | kCMTimeFlags_NegativeInfinity | kCMTimeFlags_Indefinite,
+  kCMTimeFlags_ImpliedValueFlagsMask =
+      kCMTimeFlags_PositiveInfinity | kCMTimeFlags_NegativeInfinity | kCMTimeFlags_Indefinite,
 };
 typedef struct {
   CMTimeValue value;
@@ -35,16 +36,20 @@ enum {
 };
 #define CMTIME_IS_VALID(t) ((Boolean)(((t).flags & kCMTimeFlags_Valid) != 0))
 #define CMTIME_IS_INVALID(t) (!CMTIME_IS_VALID(t))
-#define CMTIME_IS_POSITIVE_INFINITY(t) ((Boolean)(CMTIME_IS_VALID(t) && ((t).flags & kCMTimeFlags_PositiveInfinity) != 0))
-#define CMTIME_IS_NEGATIVE_INFINITY(t) ((Boolean)(CMTIME_IS_VALID(t) && ((t).flags & kCMTimeFlags_NegativeInfinity) != 0))
+#define CMTIME_IS_POSITIVE_INFINITY(t) \
+  ((Boolean)(CMTIME_IS_VALID(t) && ((t).flags & kCMTimeFlags_PositiveInfinity) != 0))
+#define CMTIME_IS_NEGATIVE_INFINITY(t) \
+  ((Boolean)(CMTIME_IS_VALID(t) && ((t).flags & kCMTimeFlags_NegativeInfinity) != 0))
 #define CMTIME_IS_INDEFINITE(t) ((Boolean)(CMTIME_IS_VALID(t) && ((t).flags & kCMTimeFlags_Indefinite) != 0))
 #define CMTIME_IS_NUMERIC(t) \
   ((Boolean)(((t).flags & (kCMTimeFlags_Valid | kCMTimeFlags_ImpliedValueFlagsMask)) == kCMTimeFlags_Valid))
 #define CMTIME_HAS_BEEN_ROUNDED(t) ((Boolean)(CMTIME_IS_NUMERIC(t) && ((t).flags & kCMTimeFlags_HasBeenRounded) != 0))
 #define CMTIME_COMPARE_INLINE(a, comparator, b) ((Boolean)(CMTimeCompare(a, b) comparator 0))
 #define CMTIMERANGE_IS_VALID(r) \
-  ((Boolean)(CMTIME_IS_VALID((r).start) && CMTIME_IS_VALID((r).duration) && (r).duration.epoch == 0 && (r).duration.value >= 0))
-#define CMTIMERANGE_IS_EMPTY(r) ((Boolean)(CMTIMERANGE_IS_VALID(r) && CMTIME_COMPARE_INLINE((r).duration, ==, kCMTimeZero)))
+  ((Boolean)(CMTIME_IS_VALID((r).start) && CMTIME_IS_VALID((r).duration) && (r).duration.epoch == 0 && \
+             (r).duration.value >= 0))
+#define CMTIMERANGE_IS_EMPTY(r) \
+  ((Boolean)(CMTIMERANGE_IS_VALID(r) && CMTIME_COMPARE_INLINE((r).duration, ==, kCMTimeZero)))
 CF_EXTERN_C_BEGIN
 extern const CMTime kCMTimeInvalid, kCMTimeIndefinite, kCMTimePositiveInfinity, kCMTimeNegativeInfinity, kCMTimeZero;
 extern const CMTimeRange kCMTimeRangeZero, kCMTimeRangeInvalid;

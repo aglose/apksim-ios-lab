@@ -65,11 +65,21 @@ static AVAudioPlayer *player(NSData *d) { return [[AVAudioPlayer alloc] initWith
 @property(nonatomic) NSMutableArray *heard;
 @end
 @implementation Listener
-- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)p successfully:(BOOL)flag { [_heard addObject:flag ? @"finished" : @"failed"]; }
-- (void)speechSynthesizer:(AVSpeechSynthesizer *)s didStartSpeechUtterance:(AVSpeechUtterance *)u { [_heard addObject:@"start"]; }
-- (void)speechSynthesizer:(AVSpeechSynthesizer *)s didFinishSpeechUtterance:(AVSpeechUtterance *)u { [_heard addObject:@"end"]; }
-- (void)speechSynthesizer:(AVSpeechSynthesizer *)s didCancelSpeechUtterance:(AVSpeechUtterance *)u { [_heard addObject:@"cancel"]; }
-- (void)speechSynthesizer:(AVSpeechSynthesizer *)s willSpeakRangeOfSpeechString:(NSRange)r utterance:(AVSpeechUtterance *)u {
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)p successfully:(BOOL)flag {
+  [_heard addObject:flag ? @"finished" : @"failed"];
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)s didStartSpeechUtterance:(AVSpeechUtterance *)u {
+  [_heard addObject:@"start"];
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)s didFinishSpeechUtterance:(AVSpeechUtterance *)u {
+  [_heard addObject:@"end"];
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)s didCancelSpeechUtterance:(AVSpeechUtterance *)u {
+  [_heard addObject:@"cancel"];
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)s
+    willSpeakRangeOfSpeechString:(NSRange)r
+                       utterance:(AVSpeechUtterance *)u {
   [_heard addObject:[u.speechString substringWithRange:r]];
 }
 @end
@@ -81,7 +91,8 @@ void check_audio(void) {
   AVAudioSession *session = [AVAudioSession sharedInstance];
   SAME(session.category, @"AVAudioSessionCategorySoloAmbient");
   NSError *error = nil;
-  CHECK([session setCategory:AVAudioSessionCategoryPlayback error:&error] && !error && [session setActive:YES error:NULL]);
+  CHECK([session setCategory:AVAudioSessionCategoryPlayback error:&error] && !error &&
+        [session setActive:YES error:NULL]);
   CHECK(![session setCategory:@"Loud" error:&error]);
   INT(error.code, -50);
   SAME(session.category, AVAudioSessionCategoryPlayback);
@@ -98,7 +109,8 @@ void check_audio(void) {
   p = player(mp3());
   NEAR(p.duration, 100 * 1152 / 44100.0, 1e-9);
   INT([p.settings[AVFormatIDKey] unsignedIntValue], kAudioFormatMPEGLayer3);
-  CHECK(![[AVAudioPlayer alloc] initWithData:[@"this is no sound at all" dataUsingEncoding:NSUTF8StringEncoding] error:&error]);
+  CHECK(![[AVAudioPlayer alloc] initWithData:[@"this is no sound at all" dataUsingEncoding:NSUTF8StringEncoding]
+                                       error:&error]);
   INT(error.code, kAudioFileUnsupportedFileTypeError);
   SAME(error.domain, NSOSStatusErrorDomain);
 

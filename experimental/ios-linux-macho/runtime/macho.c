@@ -106,8 +106,12 @@ static uint64_t hash_name(const char *s) {
 }
 static void *host_symbol(const char *name) {
   if (!host_table) {
+#ifdef APX_FUZZ
+    const ApxSym *const tables[] = {apx_syms_objc};  // tests/loader_fuzz.c has no more of the host
+#else
     const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx,
                                     apx_syms_sockets, apx_syms_libs};
+#endif
     enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
     for (int t = 0; t < TABLES; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
@@ -179,6 +183,8 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!a && ordinal == -3) a = coalesced(img, name);
   if (!a) a = apx_find_symbol(name);
   if (!a) a = apx_image_export(img, name);  // not in the list yet
+  if (!a && ordinal > 0 && ordinal == img->gnu_cxx)
+    BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, name + 1);
   if (a || weak) return a;
   if (!strcmp(name, "__tlv_bootstrap")) { extern void apx_tlv_get(void); return (void *)apx_tlv_get; }
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
@@ -210,7 +216,7 @@ static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
   FixupsHeader h;
   memcpy(&h, fx, sizeof h);
   if (h.symbols_format) BAD("%s: compressed fixup symbols are not supported", l->path);
-  NEED(h.imports_format >= 1 && h.imports_format <= 3 && h.symbols < size);
+  NEED(h.imports_format >= 1 && h.imports_format <= 3 && h.symbols <= size);  // without imports there are no names
   size_t entry = h.imports_format == 1 ? 4 : h.imports_format == 2 ? 8 : 16;
   NEED(IN(h.imports, (uint64_t)h.imports_count * entry));
   const char *syms = (const char *)fx + h.symbols;
@@ -581,6 +587,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
         if (cmd[0] != LC_LOAD_WEAK_DYLIB) swift = strdup(last ? last + 1 : name);
       } else if (is_app && is_cxx(name)) {
         cxx = true;
+      } else if (!strncmp(name, "/usr/lib/libstdc++.6.", 21)) {
+        img->gnu_cxx = slot + 1;
       } else {
         char *dep = is_app ? dependency_path(name, real) : NULL;
         if (dep) {

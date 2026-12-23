@@ -26,9 +26,10 @@
 @property (nonatomic, weak) IBOutlet UITextField *field;
 @end
 
-@interface CardViewController : UIViewController
+@interface CardViewController : UIViewController {
+  __weak IBOutlet UILabel *line;  // as before properties
+}
 @property (nonatomic, copy) NSString *message;
-@property (nonatomic, weak) IBOutlet UILabel *line;
 @end
 
 @interface HelpViewController : UIViewController

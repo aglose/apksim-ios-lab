@@ -1,6 +1,6 @@
-// The container is a BOM store: numbered blocks, some named, and B-trees of blocks (big endian). CARHEADER, KEYFORMAT and
-// the values inside trees are little endian. A name (FACETKEYS) gives an identifier; every variant of the asset is a
-// record in RENDITIONS whose key holds one 16-bit value for each attribute listed in KEYFORMAT.
+// The container is a BOM store: numbered blocks, some named, and B-trees of blocks (big endian). CARHEADER, KEYFORMAT
+// and the values inside trees are little endian. A name (FACETKEYS) gives an identifier; every variant of the asset is
+// a record in RENDITIONS whose key holds one 16-bit value for each attribute listed in KEYFORMAT.
 #include "ApxCar.h"
 
 #include <math.h>
@@ -55,9 +55,13 @@ struct ApxCar {
   unsigned next_atlas;
 };
 
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+static uint32_t be32(const uint8_t *p) {
+  return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
 static uint32_t be16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t le32(const uint8_t *p) {
+  return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
 static uint32_t le16(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8); }
 
 static double led(const uint8_t *p) {
@@ -88,8 +92,8 @@ static Span named(const ApxCar *c, const char *name) {
   return (Span){0};
 }
 
-// Calls fn for each entry of a tree, leaf by leaf. The number of leaves visited is bounded by the number of blocks, so a
-// chain of leaves that loops ends.
+// Calls fn for each entry of a tree, leaf by leaf. The number of leaves visited is bounded by the number of blocks, so
+// a chain of leaves that loops ends.
 static int each(const ApxCar *c, const char *name, int (*fn)(void *ctx, uint32_t key, Span value), void *ctx) {
   Span t = named(c, name);
   if (t.n < 20 || memcmp(t.p, "tree", 4)) return 0;
@@ -173,7 +177,8 @@ static int add_appearance(void *ctx, uint32_t key, Span value) {
   if (is_text(name, "UIAppearanceDark")) c->dark = id;
   if (is_text(name, "UIAppearanceLight")) c->light = id;
   if (is_text(name, "UIAppearanceHighContrastDark")) c->contrast_dark = id;
-  if (is_text(name, "UIAppearanceHighContrastLight") || is_text(name, "UIAppearanceHighContrastAny")) c->contrast_light = id;
+  if (is_text(name, "UIAppearanceHighContrastLight") || is_text(name, "UIAppearanceHighContrastAny"))
+    c->contrast_light = id;
   return 1;
 }
 
@@ -341,6 +346,10 @@ static ApxCarKind kind_of(const Record *r) {
   return APX_CAR_BITMAP;
 }
 
+static uint64_t add_rank(uint64_t s, int bits, uint64_t value) {
+  uint64_t most = (1u << bits) - 1;
+  return s << bits | (value > most ? most : value);
+}
 static uint64_t score(const ApxCar *c, const Rendition *r, const Facet *f, ApxCarWant want, const ApxCarTraits *t) {
   const uint16_t *k = r->key;
   Record rec;
@@ -355,7 +364,7 @@ static uint64_t score(const ApxCar *c, const Rendition *r, const Facet *f, ApxCa
   int high = rank_class(k[K_HEIGHT_CLASS], t->height_class);
   if (idiom < 0 || wide < 0 || high < 0) return UINT64_MAX;
   uint64_t s = 0;
-#define ADD(bits, value) s = s << (bits) | ((uint64_t)(value) > (1u << (bits)) - 1 ? (1u << (bits)) - 1 : (uint64_t)(value))
+#define ADD(bits, value) s = add_rank(s, bits, (uint64_t)(value))
   ADD(2, k[K_ELEMENT] != f->element);
   ADD(6, rank_language(c, k[K_LOCALIZATION], t));
   ADD(4, rank_appearance(c, k[K_APPEARANCE], t));
@@ -629,7 +638,8 @@ static int deepmap_planes(Decoder *d, const uint8_t *b, size_t n, uint32_t x0, u
   size_t pixels = (size_t)w * h, channels = d->components == 2 ? 1 : 3;
   if (n < pixels + h + 2 * pixels * channels) return 0;
   const uint8_t *alpha = b, *filter = b + pixels, *top = filter + h, *low = top + pixels * channels;
-  int32_t *lines = calloc((size_t)w * channels * 2, sizeof *lines), *above = lines, *line = lines + (size_t)w * channels;
+  int32_t *lines = calloc((size_t)w * channels * 2, sizeof *lines), *above = lines,
+          *line = lines + (size_t)w * channels;
   if (!lines) return 0;
   for (uint32_t y = 0; y < h; y++) {
     uint8_t *to = d->out + 4 * ((size_t)d->width * (y0 + y) + x0);
@@ -682,7 +692,8 @@ static int deepmap_planes(Decoder *d, const uint8_t *b, size_t n, uint32_t x0, u
 }
 
 // One compressed rectangle: its size, then its bytes. Returns what it used of p, 0 for damage.
-static size_t deepmap_part(Decoder *d, const uint8_t *p, size_t n, int method, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+static size_t deepmap_part(Decoder *d, const uint8_t *p, size_t n, int method, uint32_t x, uint32_t y, uint32_t w,
+                           uint32_t h) {
   if (n < 4 || !w || !h) return 0;
   size_t size = le32(p), pixels = (size_t)w * h;
   if (size > n - 4) return 0;
@@ -697,8 +708,8 @@ static size_t deepmap_part(Decoder *d, const uint8_t *p, size_t n, int method, u
 }
 
 // The first version's palette tile: alpha, then the indices. The table has no alpha.
-static size_t deepmap_indexed(Decoder *d, const uint8_t *p, size_t n, const uint8_t *colors, size_t count, uint32_t x, uint32_t y,
-                              uint32_t w, uint32_t h) {
+static size_t deepmap_indexed(Decoder *d, const uint8_t *p, size_t n, const uint8_t *colors, size_t count, uint32_t x,
+                              uint32_t y, uint32_t w, uint32_t h) {
   size_t pixels = (size_t)w * h;
   if (n < 4 || le32(p) > n - 4) return 0;
   uint8_t *b = scratch(d, pixels * 2 + 64);
@@ -928,7 +939,8 @@ uint8_t *apx_car_pixels(ApxCar *c, const ApxCarAsset *a, const char **why) {
   *why = out ? NULL : "out of memory";
   // The rectangle's origin is at the bottom left.
   for (uint32_t i = 0; out && i < h; i++) {
-    memcpy(out + 4 * (size_t)w * i, use->pixels + 4 * ((size_t)atlas.width * (atlas.height - y - h + i) + x), 4 * (size_t)w);
+    memcpy(out + 4 * (size_t)w * i, use->pixels + 4 * ((size_t)atlas.width * (atlas.height - y - h + i) + x),
+           4 * (size_t)w);
   }
   return out;
 }

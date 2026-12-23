@@ -6,20 +6,25 @@
 
 #define K(type, name) type const name = @ #name;
 NSErrorDomain const AVFoundationErrorDomain = @"AVFoundationErrorDomain";
-K(NSString *, AVErrorDeviceKey) K(NSString *, AVErrorTimeKey) K(NSString *, AVErrorMediaTypeKey)
-K(NSString *, AVURLAssetPreferPreciseDurationAndTimingKey)
-K(NSNotificationName, AVPlayerItemTimeJumpedNotification) K(NSNotificationName, AVPlayerItemDidPlayToEndTimeNotification)
-K(NSNotificationName, AVPlayerItemFailedToPlayToEndTimeNotification) K(NSNotificationName, AVPlayerItemPlaybackStalledNotification)
-K(NSNotificationName, AVPlayerItemNewAccessLogEntryNotification) K(NSNotificationName, AVPlayerItemNewErrorLogEntryNotification)
-K(NSString *, AVPlayerItemFailedToPlayToEndTimeErrorKey)
-K(AVLayerVideoGravity, AVLayerVideoGravityResize) K(AVLayerVideoGravity, AVLayerVideoGravityResizeAspect)
-K(AVLayerVideoGravity, AVLayerVideoGravityResizeAspectFill)
-AVMediaType const AVMediaTypeVideo = @"vide", AVMediaTypeAudio = @"soun", AVMediaTypeText = @"text", AVMediaTypeMetadata = @"meta",
-                  AVMediaTypeMuxed = @"muxx";
+K(NSString *, AVErrorDeviceKey)
+K(NSString *, AVErrorTimeKey) K(NSString *, AVErrorMediaTypeKey)
+    K(NSString *, AVURLAssetPreferPreciseDurationAndTimingKey) K(NSNotificationName, AVPlayerItemTimeJumpedNotification)
+        K(NSNotificationName, AVPlayerItemDidPlayToEndTimeNotification)
+            K(NSNotificationName, AVPlayerItemFailedToPlayToEndTimeNotification)
+                K(NSNotificationName, AVPlayerItemPlaybackStalledNotification)
+                    K(NSNotificationName, AVPlayerItemNewAccessLogEntryNotification)
+                        K(NSNotificationName, AVPlayerItemNewErrorLogEntryNotification)
+                            K(NSString *, AVPlayerItemFailedToPlayToEndTimeErrorKey)
+                                K(AVLayerVideoGravity, AVLayerVideoGravityResize)
+                                    K(AVLayerVideoGravity, AVLayerVideoGravityResizeAspect)
+                                        K(AVLayerVideoGravity, AVLayerVideoGravityResizeAspectFill) AVMediaType const
+    AVMediaTypeVideo = @"vide",
+    AVMediaTypeAudio = @"soun", AVMediaTypeText = @"text", AVMediaTypeMetadata = @"meta", AVMediaTypeMuxed = @"muxx";
 AVFileType const AVFileTypeQuickTimeMovie = @"com.apple.quicktime-movie", AVFileTypeMPEG4 = @"public.mpeg-4",
                  AVFileTypeAppleM4A = @"com.apple.m4a-audio", AVFileTypeAppleM4V = @"com.apple.m4v-video",
-                 AVFileTypeWAVE = @"com.microsoft.waveform-audio", AVFileTypeCoreAudioFormat = @"com.apple.coreaudio-format",
-                 AVFileTypeAIFF = @"public.aiff-audio", AVFileTypeMPEGLayer3 = @"public.mp3";
+                 AVFileTypeWAVE = @"com.microsoft.waveform-audio",
+                 AVFileTypeCoreAudioFormat = @"com.apple.coreaudio-format", AVFileTypeAIFF = @"public.aiff-audio",
+                 AVFileTypeMPEGLayer3 = @"public.mp3";
 
 CGRect AVMakeRectWithAspectRatioInsideRect(CGSize ratio, CGRect r) {
   if (ratio.width <= 0 || ratio.height <= 0) return CGRectMake(CGRectGetMidX(r), CGRectGetMidY(r), 0, 0);
@@ -34,7 +39,9 @@ static NSError *failure(NSInteger code, NSString *what, NSString *why) {
     NSUnderlyingErrorKey : [NSError errorWithDomain:NSOSStatusErrorDomain code:-12909 userInfo:nil]
   }];
 }
-static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized, @"Cannot Open", @"This media format is not supported."); }
+static NSError *cannotOpen(void) {
+  return failure(AVErrorFileFormatNotRecognized, @"Cannot Open", @"This media format is not supported.");
+}
 
 // ---- Assets ----
 @implementation AVAssetTrack
@@ -62,16 +69,21 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
   ApxAudioInfo _info;
   BOOL _read, _sound;
 }
-+ (instancetype)URLAssetWithURL:(NSURL *)url options:(NSDictionary *)options { return [[self alloc] initWithURL:url options:options]; }
++ (instancetype)URLAssetWithURL:(NSURL *)url options:(NSDictionary *)options {
+  return [[self alloc] initWithURL:url options:options];
+}
 - (instancetype)initWithURL:(NSURL *)url options:(NSDictionary *)options {
-  if (!url) [NSException raise:NSInvalidArgumentException format:@"*** -[AVURLAsset initWithURL:options:]: invalid parameter not satisfying: URL"];
+  if (!url)
+    [NSException raise:NSInvalidArgumentException
+                format:@"*** -[AVURLAsset initWithURL:options:]: invalid parameter not satisfying: URL"];
   if ((self = [super init])) _URL = [url copy];
   return self;
 }
 - (BOOL)sound {  // reads the file the first time; one from the network is not fetched
   @synchronized(self) {
     if (!_read) {
-      NSData *data = _URL.isFileURL ? [NSData dataWithContentsOfURL:_URL options:NSDataReadingMappedIfSafe error:NULL] : nil;
+      NSData *data =
+          _URL.isFileURL ? [NSData dataWithContentsOfURL:_URL options:NSDataReadingMappedIfSafe error:NULL] : nil;
       _sound = data && !ApxAudioRead(data, &_info);
       _read = YES;
     }
@@ -103,10 +115,12 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
   if (error) *error = cannotOpen();
   return NULL;
 }
-- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)times completionHandler:(AVAssetImageGeneratorCompletionHandler)handler {
+- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)times
+                             completionHandler:(AVAssetImageGeneratorCompletionHandler)handler {
   gap();
   dispatch_async(dispatch_get_global_queue(0, 0), ^{
-    for (NSValue *time in times) handler(time.CMTimeValue, NULL, kCMTimeInvalid, AVAssetImageGeneratorFailed, cannotOpen());
+    for (NSValue *time in times)
+      handler(time.CMTimeValue, NULL, kCMTimeInvalid, AVAssetImageGeneratorFailed, cannotOpen());
   });
 }
 - (void)cancelAllCGImageGeneration {}
@@ -121,9 +135,13 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
 }
 + (instancetype)playerItemWithURL:(NSURL *)url { return [[self alloc] initWithURL:url]; }
 + (instancetype)playerItemWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
-+ (instancetype)playerItemWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys { return [[self alloc] initWithAsset:asset]; }
++ (instancetype)playerItemWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys {
+  return [[self alloc] initWithAsset:asset];
+}
 - (instancetype)initWithURL:(NSURL *)url { return [self initWithAsset:[AVAsset assetWithURL:url]]; }
-- (instancetype)initWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys { return [self initWithAsset:asset]; }
+- (instancetype)initWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys {
+  return [self initWithAsset:asset];
+}
 - (instancetype)initWithAsset:(AVAsset *)asset {
   if ((self = [super init])) _asset = asset;
   return self;
@@ -172,7 +190,8 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
 }
 - (void)setRate:(float)rate {
   _rate = rate;
-  AVPlayerTimeControlStatus status = rate == 0 ? AVPlayerTimeControlStatusPaused : AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+  AVPlayerTimeControlStatus status =
+      rate == 0 ? AVPlayerTimeControlStatusPaused : AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
   if (status == _timeControlStatus) return;
   [self willChangeValueForKey:@"timeControlStatus"];
   _timeControlStatus = status;
@@ -191,12 +210,21 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
 - (void)seekToTime:(CMTime)time {}
 - (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL))done { ApxOnMain(^{ done(NO); }); }
 - (void)seekToTime:(CMTime)time toleranceBefore:(CMTime)before toleranceAfter:(CMTime)after {}
-- (void)seekToTime:(CMTime)time toleranceBefore:(CMTime)before toleranceAfter:(CMTime)after completionHandler:(void (^)(BOOL))done {
+- (void)seekToTime:(CMTime)time
+      toleranceBefore:(CMTime)before
+       toleranceAfter:(CMTime)after
+    completionHandler:(void (^)(BOOL))done {
   ApxOnMain(^{ done(NO); });
 }
 // Time never passes in an item that failed, so an observer is a token and nothing else.
-- (id)addPeriodicTimeObserverForInterval:(CMTime)interval queue:(dispatch_queue_t)queue usingBlock:(void (^)(CMTime))block { return [NSObject new]; }
-- (id)addBoundaryTimeObserverForTimes:(NSArray *)times queue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block { return [NSObject new]; }
+- (id)addPeriodicTimeObserverForInterval:(CMTime)interval
+                                   queue:(dispatch_queue_t)queue
+                              usingBlock:(void (^)(CMTime))block {
+  return [NSObject new];
+}
+- (id)addBoundaryTimeObserverForTimes:(NSArray *)times queue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block {
+  return [NSObject new];
+}
 - (void)removeTimeObserver:(id)observer {}
 @end
 @implementation AVQueuePlayer {
@@ -222,7 +250,8 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
 }
 - (void)insertItem:(AVPlayerItem *)item afterItem:(AVPlayerItem *)after {
   if (![self canInsertItem:item afterItem:after])
-    [NSException raise:NSInvalidArgumentException format:@"An AVPlayerItem cannot be inserted into a player more than once"];
+    [NSException raise:NSInvalidArgumentException
+                format:@"An AVPlayerItem cannot be inserted into a player more than once"];
   [_items insertObject:item atIndex:after ? [_items indexOfObject:after] + 1 : _items.count];
   [self show];
 }

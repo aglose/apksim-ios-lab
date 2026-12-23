@@ -1,0 +1,48 @@
+// The words of the kit's own controls, in the language that the app is shown in (as on iOS, one of its localizations).
+#import "Controls_Private.h"
+
+enum { LANGUAGES = 6 };
+static NSString *const languages[LANGUAGES] = {@"de", @"fr", @"es", @"it", @"nl", @"ja"};
+static NSString *const words[][LANGUAGES + 1] = {
+  {@"Done", @"Fertig", @"OK", @"OK", @"Fine", @"Gereed", @"完了"},
+  {@"Cancel", @"Abbrechen", @"Annuler", @"Cancelar", @"Annulla", @"Annuleer", @"キャンセル"},
+  {@"Edit", @"Bearbeiten", @"Modifier", @"Editar", @"Modifica", @"Wijzig", @"編集"},
+  {@"Save", @"Sichern", @"Enregistrer", @"Guardar", @"Salva", @"Bewaar", @"保存"},
+  {@"Add", @"Hinzufügen", @"Ajouter", @"Añadir", @"Aggiungi", @"Voeg toe", @"追加"},
+  {@"Undo", @"Widerrufen", @"Annuler", @"Deshacer", @"Annulla", @"Herstel", @"取り消す"},
+  {@"Redo", @"Wiederholen", @"Rétablir", @"Rehacer", @"Ripristina", @"Opnieuw", @"やり直す"},
+  {@"Search", @"Suchen", @"Rechercher", @"Buscar", @"Cerca", @"Zoek", @"検索"},
+  {@"Delete", @"Löschen", @"Supprimer", @"Eliminar", @"Elimina", @"Verwijder", @"削除"},
+  {@"Copy", @"Kopieren", @"Copier", @"Copiar", @"Copia", @"Kopieer", @"コピー"},
+  {@"Clear text", @"Text löschen", @"Effacer le texte", @"Borrar texto", @"Cancella testo", @"Wis tekst", @"テキストを消去"},
+  {@"Back", @"Zurück", @"Retour", @"Atrás", @"Indietro", @"Terug", @"戻る"},
+  {@"More", @"Mehr", @"Plus", @"Más", @"Altro", @"Meer", @"その他"},
+  {@"Close", @"Schließen", @"Fermer", @"Cerrar", @"Chiudi", @"Sluit", @"閉じる"},
+  {@"Share", @"Teilen", @"Partager", @"Compartir", @"Condividi", @"Deel", @"共有"},
+  {@"Reply", @"Antworten", @"Répondre", @"Responder", @"Rispondi", @"Antwoord", @"返信"},
+  {@"Refresh", @"Aktualisieren", @"Actualiser", @"Actualizar", @"Aggiorna", @"Vernieuw", @"更新"},
+  {@"Stop", @"Stopp", @"Arrêter", @"Detener", @"Interrompi", @"Stop", @"停止"},
+  {@"Camera", @"Kamera", @"Appareil photo", @"Cámara", @"Fotocamera", @"Camera", @"カメラ"},
+  {@"Bookmarks", @"Lesezeichen", @"Signets", @"Marcadores", @"Segnalibri", @"Bladwijzers", @"ブックマーク"},
+  {@"Favorites", @"Favoriten", @"Favoris", @"Favoritos", @"Preferiti", @"Favorieten", @"よく使う項目"},
+  {@"Contacts", @"Kontakte", @"Contacts", @"Contactos", @"Contatti", @"Contacten", @"連絡先"},
+  {@"History", @"Verlauf", @"Historique", @"Historial", @"Cronologia", @"Geschiedenis", @"履歴"},
+  {@"Password", @"Passwort", @"Mot de passe", @"Contraseña", @"Password", @"Wachtwoord", @"パスワード"},
+  {@"Time", @"Uhrzeit", @"Heure", @"Hora", @"Ora", @"Tijd", @"時刻"},
+  {@"Previous Month", @"Vorheriger Monat", @"Mois précédent", @"Mes anterior", @"Mese precedente", @"Vorige maand", @"前の月"},
+  {@"Next Month", @"Nächster Monat", @"Mois suivant", @"Mes siguiente", @"Mese successivo", @"Volgende maand", @"次の月"},
+};
+
+NSString *apx_kit_string(NSString *english) {
+  static int language = -2;
+  if (language == -2) {
+    language = -1;
+    NSString *code = [NSBundle.mainBundle.preferredLocalizations.firstObject componentsSeparatedByString:@"-"].firstObject;
+    for (int i = 0; i < LANGUAGES; i++)
+      if ([[code componentsSeparatedByString:@"_"].firstObject isEqualToString:languages[i]]) language = i;
+  }
+  if (language < 0 || !english) return english;
+  for (NSUInteger i = 0; i < sizeof words / sizeof *words; i++)
+    if ([words[i][0] isEqualToString:english]) return words[i][language + 1];
+  return english;
+}

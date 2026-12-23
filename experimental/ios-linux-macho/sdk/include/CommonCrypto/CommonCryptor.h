@@ -43,7 +43,15 @@ enum {
   kCCBlockSizeRC2 = 8,
   kCCBlockSizeBlowfish = 8,
 };
-enum { kCCModeECB = 1, kCCModeCBC = 2, kCCModeCFB = 3, kCCModeCTR = 4, kCCModeOFB = 7, kCCModeRC4 = 9, kCCModeCFB8 = 10 };
+enum {
+  kCCModeECB = 1,
+  kCCModeCBC = 2,
+  kCCModeCFB = 3,
+  kCCModeCTR = 4,
+  kCCModeOFB = 7,
+  kCCModeRC4 = 9,
+  kCCModeCFB8 = 10
+};
 typedef uint32_t CCMode;
 enum { ccNoPadding = 0, ccPKCS7Padding = 1 };
 typedef uint32_t CCPadding;
@@ -53,15 +61,16 @@ __BEGIN_DECLS
 CCCryptorStatus CCCryptorCreate(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength,
                                 const void *iv, CCCryptorRef *cryptorRef);
 CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm alg, CCPadding padding, const void *iv,
-                                        const void *key, size_t keyLength, const void *tweak, size_t tweakLength, int numRounds,
-                                        CCModeOptions options, CCCryptorRef *cryptorRef);
+                                        const void *key, size_t keyLength, const void *tweak, size_t tweakLength,
+                                        int numRounds, CCModeOptions options, CCCryptorRef *cryptorRef);
 CCCryptorStatus CCCryptorRelease(CCCryptorRef cryptorRef);
 CCCryptorStatus CCCryptorUpdate(CCCryptorRef cryptorRef, const void *dataIn, size_t dataInLength, void *dataOut,
                                 size_t dataOutAvailable, size_t *dataOutMoved);
 CCCryptorStatus CCCryptorFinal(CCCryptorRef cryptorRef, void *dataOut, size_t dataOutAvailable, size_t *dataOutMoved);
 size_t CCCryptorGetOutputLength(CCCryptorRef cryptorRef, size_t inputLength, bool final);
 CCCryptorStatus CCCryptorReset(CCCryptorRef cryptorRef, const void *iv);
-CCCryptorStatus CCCrypt(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength, const void *iv,
-                        const void *dataIn, size_t dataInLength, void *dataOut, size_t dataOutAvailable, size_t *dataOutMoved);
+CCCryptorStatus CCCrypt(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength,
+                        const void *iv, const void *dataIn, size_t dataInLength, void *dataOut, size_t dataOutAvailable,
+                        size_t *dataOutMoved);
 __END_DECLS
 #endif

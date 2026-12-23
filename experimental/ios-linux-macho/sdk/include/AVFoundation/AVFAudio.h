@@ -3,9 +3,13 @@
 #import <AVFoundation/AVBase.h>
 #import <CoreAudioTypes/CoreAudioTypes.h>
 NS_ASSUME_NONNULL_BEGIN
-FOUNDATION_EXPORT NSString *const AVFormatIDKey, *const AVSampleRateKey, *const AVNumberOfChannelsKey, *const AVLinearPCMBitDepthKey,
-    *const AVLinearPCMIsBigEndianKey, *const AVLinearPCMIsFloatKey, *const AVLinearPCMIsNonInterleaved, *const AVEncoderAudioQualityKey,
-    *const AVEncoderBitRateKey;
+FOUNDATION_EXPORT NSString *const AVFormatIDKey,
+    *const AVSampleRateKey, *const AVNumberOfChannelsKey, *const AVLinearPCMBitDepthKey,
+                                                              *const AVLinearPCMIsBigEndianKey,
+                                                                  *const AVLinearPCMIsFloatKey,
+                                                                      *const AVLinearPCMIsNonInterleaved,
+                                                                          *const AVEncoderAudioQualityKey,
+                                                                              *const AVEncoderBitRateKey;
 typedef NS_ENUM(NSInteger, AVAudioQuality) {
   AVAudioQualityMin = 0,
   AVAudioQualityLow = 0x20,
@@ -17,15 +21,18 @@ typedef NS_ENUM(NSInteger, AVAudioQuality) {
 // ---- Session ----
 typedef NSString *AVAudioSessionCategory NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVAudioSessionCategory const AVAudioSessionCategoryAmbient, AVAudioSessionCategorySoloAmbient,
-    AVAudioSessionCategoryPlayback, AVAudioSessionCategoryRecord, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute;
+    AVAudioSessionCategoryPlayback, AVAudioSessionCategoryRecord, AVAudioSessionCategoryPlayAndRecord,
+    AVAudioSessionCategoryMultiRoute;
 typedef NSString *AVAudioSessionMode NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVAudioSessionMode const AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat, AVAudioSessionModeGameChat,
-    AVAudioSessionModeVideoRecording, AVAudioSessionModeMeasurement, AVAudioSessionModeMoviePlayback, AVAudioSessionModeVideoChat,
-    AVAudioSessionModeSpokenAudio, AVAudioSessionModeVoicePrompt;
+FOUNDATION_EXPORT AVAudioSessionMode const AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat,
+    AVAudioSessionModeGameChat, AVAudioSessionModeVideoRecording, AVAudioSessionModeMeasurement,
+    AVAudioSessionModeMoviePlayback, AVAudioSessionModeVideoChat, AVAudioSessionModeSpokenAudio,
+    AVAudioSessionModeVoicePrompt;
 typedef NSString *AVAudioSessionPort NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVAudioSessionPort const AVAudioSessionPortBuiltInMic, AVAudioSessionPortHeadsetMic, AVAudioSessionPortLineOut,
-    AVAudioSessionPortHeadphones, AVAudioSessionPortBluetoothA2DP, AVAudioSessionPortBuiltInReceiver, AVAudioSessionPortBuiltInSpeaker,
-    AVAudioSessionPortHDMI, AVAudioSessionPortAirPlay, AVAudioSessionPortBluetoothLE, AVAudioSessionPortBluetoothHFP;
+FOUNDATION_EXPORT AVAudioSessionPort const AVAudioSessionPortBuiltInMic, AVAudioSessionPortHeadsetMic,
+    AVAudioSessionPortLineOut, AVAudioSessionPortHeadphones, AVAudioSessionPortBluetoothA2DP,
+    AVAudioSessionPortBuiltInReceiver, AVAudioSessionPortBuiltInSpeaker, AVAudioSessionPortHDMI,
+    AVAudioSessionPortAirPlay, AVAudioSessionPortBluetoothLE, AVAudioSessionPortBluetoothHFP;
 typedef NS_OPTIONS(NSUInteger, AVAudioSessionCategoryOptions) {
   AVAudioSessionCategoryOptionMixWithOthers = 0x1,
   AVAudioSessionCategoryOptionDuckOthers = 0x2,
@@ -35,7 +42,9 @@ typedef NS_OPTIONS(NSUInteger, AVAudioSessionCategoryOptions) {
   AVAudioSessionCategoryOptionAllowBluetoothA2DP = 0x20,
   AVAudioSessionCategoryOptionAllowAirPlay = 0x40,
 };
-typedef NS_OPTIONS(NSUInteger, AVAudioSessionSetActiveOptions) { AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation = 1 };
+typedef NS_OPTIONS(NSUInteger, AVAudioSessionSetActiveOptions) {
+  AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation = 1
+};
 typedef NS_ENUM(NSUInteger, AVAudioSessionPortOverride) {
   AVAudioSessionPortOverrideNone = 0,
   AVAudioSessionPortOverrideSpeaker = 'spkr',
@@ -57,9 +66,9 @@ typedef NS_ENUM(NSUInteger, AVAudioSessionRouteChangeReason) {
   AVAudioSessionRouteChangeReasonCategoryChange = 3,
   AVAudioSessionRouteChangeReasonOverride = 4,
 };
-FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification, AVAudioSessionRouteChangeNotification,
-    AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification,
-    AVAudioSessionSilenceSecondaryAudioHintNotification;
+FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification,
+    AVAudioSessionRouteChangeNotification, AVAudioSessionMediaServicesWereLostNotification,
+    AVAudioSessionMediaServicesWereResetNotification, AVAudioSessionSilenceSecondaryAudioHintNotification;
 FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAudioSessionInterruptionOptionKey,
     *const AVAudioSessionRouteChangeReasonKey, *const AVAudioSessionRouteChangePreviousRouteKey;
 @interface AVAudioSessionPortDescription : NSObject
@@ -79,7 +88,9 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 @property (readonly) NSArray<AVAudioSessionCategory> *availableCategories;
 @property (readonly) NSArray<AVAudioSessionMode> *availableModes;
 - (BOOL)setCategory:(AVAudioSessionCategory)category error:(NSError **)outError;
-- (BOOL)setCategory:(AVAudioSessionCategory)category withOptions:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
+- (BOOL)setCategory:(AVAudioSessionCategory)category
+        withOptions:(AVAudioSessionCategoryOptions)options
+              error:(NSError **)outError;
 - (BOOL)setCategory:(AVAudioSessionCategory)category
                mode:(AVAudioSessionMode)mode
             options:(AVAudioSessionCategoryOptions)options
@@ -117,8 +128,12 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 @interface AVAudioPlayer : NSObject
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url error:(NSError **)outError;
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError **)outError;
-- (nullable instancetype)initWithContentsOfURL:(NSURL *)url fileTypeHint:(nullable NSString *)utiString error:(NSError **)outError;
-- (nullable instancetype)initWithData:(NSData *)data fileTypeHint:(nullable NSString *)utiString error:(NSError **)outError;
+- (nullable instancetype)initWithContentsOfURL:(NSURL *)url
+                                  fileTypeHint:(nullable NSString *)utiString
+                                         error:(NSError **)outError;
+- (nullable instancetype)initWithData:(NSData *)data
+                         fileTypeHint:(nullable NSString *)utiString
+                                error:(NSError **)outError;
 - (BOOL)prepareToPlay;
 - (BOOL)play;
 - (BOOL)playAtTime:(NSTimeInterval)time;
@@ -153,7 +168,9 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 - (void)audioRecorderEncodeErrorDidOccur:(AVAudioRecorder *)recorder error:(nullable NSError *)error;
 @end
 @interface AVAudioRecorder : NSObject
-- (nullable instancetype)initWithURL:(NSURL *)url settings:(NSDictionary<NSString *, id> *)settings error:(NSError **)outError;
+- (nullable instancetype)initWithURL:(NSURL *)url
+                            settings:(NSDictionary<NSString *, id> *)settings
+                               error:(NSError **)outError;
 - (BOOL)prepareToRecord;
 - (BOOL)record;
 - (BOOL)recordForDuration:(NSTimeInterval)duration;
@@ -177,7 +194,8 @@ typedef NS_ENUM(NSInteger, AVSpeechSynthesisVoiceQuality) {
   AVSpeechSynthesisVoiceQualityDefault = 1,
   AVSpeechSynthesisVoiceQualityEnhanced,
 };
-FOUNDATION_EXPORT const float AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate;
+FOUNDATION_EXPORT const float AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceMaximumSpeechRate,
+    AVSpeechUtteranceDefaultSpeechRate;
 FOUNDATION_EXPORT NSString *const AVSpeechSynthesisVoiceIdentifierAlex;
 @interface AVSpeechSynthesisVoice : NSObject <NSSecureCoding>
 + (NSArray<AVSpeechSynthesisVoice *> *)speechVoices;
