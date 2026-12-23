@@ -2558,8 +2558,13 @@ public final class Serve {
     StringBuilder opts = new StringBuilder("[");
     for (String o : launch) opts.append(opts.length() > 1 ? "," : "").append(Http.q(o));
     String sha = catalog.sha256(apk);
-    String wireName = Files.isDirectory(a.path() == null ? apk : a.path()) && a.name().endsWith(".app")
-        ? a.name() + ".zip" : a.name();
+    String wireName = a.name();
+    if (catalog.metaOfPath(apk, wireName).isIos() && !dev.apksim.ios.IosArchive.isIosArchiveName(wireName)) {
+      // The agent takes an iOS build only under an iOS archive's name (Session.start), of at most 80 characters.
+      String ext = apk.toString().endsWith(".ipa") ? ".ipa" : ".app.zip";
+      wireName = (wireName.endsWith(".app") ? wireName.substring(0, wireName.length() - 4) : wireName);
+      wireName = wireName.substring(0, Math.min(wireName.length(), 72)) + ext;
+    }
     Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(wireName) + appMetaJson(a)
         + ",\"size\":" + Files.size(apk)
         + ",\"sha256\":" + Http.q(sha) + ",\"options\":" + opts.append(']') + ",\"ticket\":" + Http.q(tickets.mint(a.id(), sha))

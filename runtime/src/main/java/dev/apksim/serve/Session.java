@@ -478,6 +478,10 @@ final class Session {
       // Known only now for a build that has just been downloaded: Serve asks this of the others before the session.
       String why = appMeta.encrypted() || "unsupported".equals(appMeta.recommendedBackend())
           ? appMeta.supportReason() != null ? appMeta.supportReason() : "this iOS build cannot be run" : null;
+      // The Mac's owner was asked by the name the page gave, and told that an app not named as iOS's runs in the sandbox.
+      if (why == null && serve.beam && !dev.apksim.ios.IosArchive.isIosArchiveName(app.name())) {
+        why = "the page named this iOS build " + app.name() + ": it runs here only under a name ending in .ipa or .app.zip";
+      }
       if (why == null && !Serve.localIosSupported()) serve.offerBeam(ws, appMeta);
       if (why != null || !Serve.localIosSupported()) {
         stop(why != null ? "ios-unsupported" : "beam-required", why != null ? why : Serve.IOS_NEEDS_MAC);

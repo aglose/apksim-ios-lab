@@ -675,6 +675,10 @@ public final class ServeIosCheck {
           if (said.stream().noneMatch(m -> m.startsWith("d ") && m.contains("\"beamRequired\":true"))) {
             wrong.add("a build that turns out to be iOS's is not offered to the Mac: " + said);
           }
+          // The Mac's agent runs an iOS build only under a name its owner can tell it by.
+          String offer = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/apps/"
+              + appId(port, "Nightly") + "/beam")).build(), HttpResponse.BodyHandlers.ofString()).body();
+          if (!offer.contains("\"name\":\"Nightly.ipa\"")) wrong.add("an iOS build goes to the Mac without saying so: " + offer);
         } finally {
           endServe(serve);
         }

@@ -527,6 +527,21 @@ def test_serve_beam_and_handoff(tmp, sim_zip, dev_ipa):
         check(st_bs1b == 200 and g1b.get("via") == "cache" and "token" in g1b,
               f"second beam start for DeviceApp.ipa served from cache (via={g1b.get('via')})")
 
+        # The owner is asked about the name the page gives, and told that an Android app runs in the sandbox: an iOS
+        # build, which does not, must not run under an Android app's name.
+        st_as, _, b_as = http_req(gp, "POST", "/beam/start", origin=S, body=dict(start_ipa, name="Harmless.apk"))
+        g_as = json.loads(b_as) if st_as == 200 else {}
+        said, frames = [b_as.decode(errors="replace")], 0
+        if "token" in g_as:
+            ws_as = WsClient(gp, f"/ws?app={g_as['app']}&token={g_as['token']}&codec=jpeg&protocol=3", origin=S)
+            try:
+                ws_as.pump(12, until=lambda: len(ws_as.frames) >= 1 or any(t.startswith("x ") for t in ws_as.texts))
+                said, frames = ws_as.texts, len(ws_as.frames)
+            finally:
+                ws_as.close()
+        check(frames == 0 and any("iOS" in t for t in said),
+              f"an iOS build sent as Harmless.apk is refused ({frames} frames, {said[-1][:160]!r})")
+
         # 1e. "With its data" handoff E2E on SimApp.app.zip:
         #     Start on Serve -> mutate UI + write sentinel file into container -> send `handoff`
         #     -> beam agent fetches /api/beam/data -> target runner receives `import-data` -> verify!
