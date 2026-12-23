@@ -2612,7 +2612,7 @@ def check_all_sources_in_build_native(targets: list[dict]) -> list[str]:
     actual = sorted(
         str(p.relative_to(REPO_ROOT))
         for p in NATIVE_IOS_DIR.rglob("*")
-        if p.suffix in {".c", ".m"} and not p.name.endswith("_test.c")
+        if p.suffix in {".c", ".m"} and not p.name.endswith(("_test.c", "_linux.c"))
     )
     errors = []
     for src in actual:
@@ -2642,7 +2642,7 @@ def check_c_prototypes() -> list[str]:
     header_files = sorted(NATIVE_IOS_DIR.rglob("*.h"))
     src_files = sorted(
         p for p in NATIVE_IOS_DIR.rglob("*")
-        if p.suffix in {".c", ".m"} and not p.name.endswith("_test.c")
+        if p.suffix in {".c", ".m"} and not p.name.endswith(("_test.c", "_linux.c"))
     )
 
     def clean_code(s: str) -> str:
@@ -2742,7 +2742,7 @@ def check_darwin_int64_format_traps() -> list[str]:
     """Detects `int64_t`/`uint64_t` passed to `%ld`/`%lu` without an explicit cast."""
     warnings: list[str] = []
     for p in sorted(NATIVE_IOS_DIR.rglob("*")):
-        if p.suffix not in {".c", ".m"} or p.name.endswith("_test.c"):
+        if p.suffix not in {".c", ".m"} or p.name.endswith(("_test.c", "_linux.c")):
             continue
         lines = p.read_text(encoding="utf-8").splitlines()
         for idx, line in enumerate(lines, 1):

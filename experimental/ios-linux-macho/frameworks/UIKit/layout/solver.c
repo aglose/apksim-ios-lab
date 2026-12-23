@@ -3,9 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Every row reads: basic = c + sum(k * nonbasic). Free symbols (positions) may take any value; the others (sizes, slacks,
-// errors) are >= 0, and so is the constant of each row whose basic symbol is one of them. Rows with such a basic symbol
-// never contain free symbols, because a new row is solved for a free symbol whenever it has one.
+// Every row reads: basic = c + sum(k * nonbasic). Free symbols (positions) may take any value; the others (sizes,
+// slacks, errors) are >= 0, and so is the constant of each row whose basic symbol is one of them. Rows with such a
+// basic symbol never contain free symbols, because a new row is solved for a free symbol whenever it has one.
 enum { FREE, NONNEG, MARKER };
 #define EPS 1e-9
 #define FEAS 1e-3  // points: a contradiction smaller than this is rounding
@@ -54,7 +54,8 @@ void ls_free(LSolver *s) {
   if (!s) return;
   for (int i = 0; i < s->nsym; i++) free(s->cols[i].rows);
   for (int i = 0; i < s->nrows; i++) free(s->rows[i].t);
-  free(s->kind), free(s->row_of), free(s->tag_of), free(s->cols), free(s->rows), free(s->spare), free(s->levels), free(s->tmp);
+  free(s->kind), free(s->row_of), free(s->tag_of), free(s->cols), free(s->rows), free(s->spare), free(s->levels),
+      free(s->tmp);
   free(s->conflict), free(s);
 }
 
@@ -142,8 +143,8 @@ static void row_drop_term(Row *r, int at) {
   r->n--;
 }
 
-// Makes the nonbasic symbol var basic in row r, whose basic symbol (if any) becomes nonbasic, and replaces var by that row
-// everywhere else.
+// Makes the nonbasic symbol var basic in row r, whose basic symbol (if any) becomes nonbasic, and replaces var by that
+// row everywhere else.
 static void pivot(LSolver *s, int r, int var) {
   Row *row = &s->rows[r];
   int at = row_find(row, var), old = row->basic;
@@ -248,7 +249,8 @@ static int satisfy(LSolver *s, int r, int tag) {
     int alone = 1;
     for (int j = 0; alone && j < s->cols[v].n; j++) {
       int o = s->cols[v].rows[j];
-      if (o != r && s->rows[o].basic >= 0 && s->kind[s->rows[o].basic] != FREE && row_find(&s->rows[o], v) >= 0) alone = 0;
+      if (o != r && s->rows[o].basic >= 0 && s->kind[s->rows[o].basic] != FREE && row_find(&s->rows[o], v) >= 0)
+        alone = 0;
     }
     if (alone) return pivot(s, r, v), 1;
   }

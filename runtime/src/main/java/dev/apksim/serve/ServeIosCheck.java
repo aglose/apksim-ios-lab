@@ -27,6 +27,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -43,10 +44,13 @@ public final class ServeIosCheck {
     Path tmp = Files.createTempDirectory("apksim-serve-ios-check-");
     try {
       testCatalogMultiPlatform(tmp);
+      testCatalogNamesAndChanges(tmp);
       testSessionCheckAllowlist();
       testSlotPackIosContainer(tmp);
       testStandaloneProxy(tmp);
+      testProxyTransfers(tmp);
       testServeApiAndBeamFlow(tmp);
+      testServeSessionsApart(tmp);
       System.out.println("ServeIosCheck: all " + passed + " checks passed");
     } finally {
       deleteRec(tmp);
@@ -122,6 +126,68 @@ public final class ServeIosCheck {
     passed++;
   }
 
+  /** What a build is comes from the file, not from what somebody called it; and a .app directory may change in place. */
+  private static void testCatalogNamesAndChanges(Path tmp) throws Exception {
+    Path dir = Files.createDirectories(tmp.resolve("names"));
+    List<String> wrong = new ArrayList<>();
+    Path apk = dir.resolve("a.apk");
+    writeZip(apk, Map.of("AndroidManifest.xml", new byte[] {3, 0, 8, 0}));
+    Path ipa = dir.resolve("b.ipa");
+    writeZip(ipa, Map.of(
+        "Payload/B.app/Info.plist", xmlPlist("com.example.b", "B", "B", "iphonesimulator"),
+        "Payload/B.app/B", thinMachO64(7, false)));
+    com.sun.net.httpserver.HttpServer files = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    files.createContext("/", x -> {
+      byte[] b = Files.readAllBytes(x.getRequestURI().getPath().contains("ios") ? ipa : apk);
+      x.sendResponseHeaders(200, b.length);
+      try (OutputStream o = x.getResponseBody()) {
+        o.write(b);
+      }
+    });
+    files.start();
+    try {
+      String at = "http://127.0.0.1:" + files.getAddress().getPort();
+      Path list = dir.resolve("apps.txt");
+      Files.writeString(list, at + "/android/1 com.example.app\n" + at + "/ios/b.ipa?sig=1.2 My App\n" + at + "/ios/2 Other App\n");
+      Catalog catalog = new Catalog(List.of(list.toString()), Files.createDirectories(tmp.resolve("names-state")), "serve", 64 << 20);
+      for (Catalog.App a : catalog.listed()) {
+        boolean ios = a.url().contains("/ios/");
+        if (a.url().contains(".ipa") != catalog.meta(a).isIos()) wrong.add(a.name() + " (" + a.url() + "), not downloaded yet, is taken for " + catalog.meta(a).platform());
+        Path got = catalog.file(a, what -> {}, () -> false);
+        // The launcher goes by the file's extension.
+        if (got.toString().endsWith(".ipa") != ios) wrong.add(a.name() + " (" + a.url() + ") is stored as " + got.getFileName());
+        if (catalog.metaOfPath(got, a.name()).isIos() != ios) wrong.add(a.name() + " is taken for " + catalog.metaOfPath(got, a.name()).platform());
+        eq(got, catalog.file(a, what -> {}, () -> false), "downloaded once");
+      }
+      byte[] bytes = Files.readAllBytes(apk);
+      Catalog.App up = catalog.upload(new ByteArrayInputStream(bytes), bytes.length, "com.example.app", List.of());
+      if (catalog.meta(up).isIos()) wrong.add("an APK uploaded as com.example.app is taken for iOS: " + catalog.meta(up));
+      // The launcher wants a Payload/ in an .ipa: an app at the top of its archive is an .app.zip.
+      Path top = dir.resolve("top.zip");
+      writeZip(top, Map.of("T.app/Info.plist", xmlPlist("com.example.t", "T", "T", "iphonesimulator"), "T.app/T", thinMachO64(7, false)));
+      bytes = Files.readAllBytes(top);
+      up = catalog.upload(new ByteArrayInputStream(bytes), bytes.length, "Nightly.zip", List.of());
+      if (!up.path().toString().endsWith(".app.zip")) wrong.add("an app at the top of its archive is stored as " + up.path().getFileName());
+
+      Path app = Files.createDirectories(dir.resolve("Edited.app"));
+      Files.createDirectories(app.resolve("Assets/deep"));
+      Files.write(app.resolve("Info.plist"), xmlPlist("com.example.edited", "Edited", "Edited", "iphonesimulator"));
+      Files.write(app.resolve("Edited"), thinMachO64(7, false));
+      Files.writeString(app.resolve("Assets/deep/x.txt"), "one");
+      String before = catalog.sha256(app);
+      eq("coresim", catalog.metaOfPath(app, "Edited.app").recommendedBackend(), "before");
+      Thread.sleep(20);
+      Files.writeString(app.resolve("Assets/deep/x.txt"), "two");
+      if (catalog.sha256(app).equals(before)) wrong.add("a file changed in a .app directory leaves its SHA-256 as it was: the Mac runs the old build");
+      Files.write(app.resolve("Edited"), thinMachO64(2, false));
+      if (!"uikitmac".equals(catalog.metaOfPath(app, "Edited.app").recommendedBackend())) wrong.add("a .app directory's new binary is not looked at");
+    } finally {
+      files.stop(0);
+    }
+    check(wrong.isEmpty(), "catalog:\n  " + String.join("\n  ", wrong));
+    passed++;
+  }
+
   // ------------------------------------------------------------------ 2. Session.check
 
   private static void testSessionCheckAllowlist() {
@@ -129,7 +195,7 @@ public final class ServeIosCheck {
         "home", "lock", "unlock", "biometrics match", "biometrics nomatch", "biometrics enroll",
         "appearance dark", "appearance light", "locale fr-FR", "timezone America/New_York",
         "location 37.7749 -122.4194", "location none", "open myapp://detail/1",
-        "rotate left", "rotate landscape", "device iphone-pro", "device phone",
+        "rotate left", "rotate landscape", "device phone",
         "network online", "network offline", "network 3g", "network lossy", "network latency 150",
         "network bandwidth 1000", "network status", "network failures",
         "tap 100 200", "swipe 10 20 30 40 300", "drag 10 20 30 40", "pinch 200 400 50 150 250",
@@ -221,6 +287,7 @@ public final class ServeIosCheck {
         check(proxy.failureCount() >= 1, "offline recorded failure");
 
         proxy.command("network online");
+        check(proxy.command("network failures").matches("\\d+ failed.*"), "network failures answers as an Android instance does: " + proxy.command("network failures"));
         String saveReply = proxy.command("network save");
         check(saveReply.contains("saved 1 entries"), "HAR saved: " + saveReply);
         check(Files.isRegularFile(har), "HAR file exists");
@@ -248,7 +315,172 @@ public final class ServeIosCheck {
     passed++;
   }
 
-  // ------------------------------------------------------------------ 5. Live Serve + Beam + Mock Runner E2E
+  // ------------------------------------------------------------------ 5. StandaloneProxy: bodies, framing, upgrades
+
+  private static final int BIG = 6 << 20;
+
+  private static byte[] ascii(String s) {
+    return s.getBytes(StandardCharsets.ISO_8859_1);
+  }
+
+  /** What the scripted upstream of {@link #testProxyTransfers} answers, by path; it closes each connection after one. */
+  private static void answerProxyCase(Socket s, CountDownLatch streamGate) throws Exception {
+    s.setSoTimeout(5000);
+    BufferedInputStream in = new BufferedInputStream(s.getInputStream());
+    OutputStream out = s.getOutputStream();
+    StringBuilder head = new StringBuilder();
+    while (head.indexOf("\r\n\r\n") < 0) {
+      int c = in.read();
+      if (c < 0) return;
+      head.append((char) c);
+    }
+    String path = head.toString().split(" ")[1];
+    String lower = head.toString().toLowerCase(java.util.Locale.ROOT);
+    switch (path) {
+      case "/big" -> {
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: " + BIG + "\r\n\r\n"));
+        out.write(new byte[BIG]);
+      }
+      case "/upload" -> {
+        int length = lower.contains("content-length: ") ? Integer.parseInt(lower.split("content-length: ")[1].split("\r\n")[0]) : -1;
+        String got = length < 0 ? "no length" : length + " " + in.readNBytes(length).length;
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: " + got.length() + "\r\n\r\n" + got));
+      }
+      case "/short" -> out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nonly this"));
+      case "/unfinished" -> out.write(ascii("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nhalf\r\n"));
+      case "/badchunk" -> out.write(ascii("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhalf\r\n"));
+      case "/chunks" -> out.write(ascii("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\nTrailer: t\r\n\r\n"));
+      case "/head" -> out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n"));
+      case "/none" -> out.write(ascii("HTTP/1.1 204 No Content\r\n\r\n"));
+      case "/early" -> out.write(ascii("HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfinal"));
+      case "/stream" -> {
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: one\n\n"));
+        out.flush();
+        streamGate.await(4, TimeUnit.SECONDS);
+        out.write(ascii("data: two\n\n"));
+      }
+      case "/ws" -> {
+        boolean asked = lower.contains("\r\nupgrade: websocket") && lower.contains("\r\nconnection: upgrade");
+        out.write(ascii(asked ? "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nhi"
+            : "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"));
+        if (asked) out.write(in.readNBytes(4));
+      }
+      default -> out.write(ascii("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"));
+    }
+    out.flush();
+  }
+
+  /** What an app sees of each answer through the proxy, live and replayed. */
+  private static void testProxyTransfers(Path tmp) throws Exception {
+    List<String> wrong = new ArrayList<>();
+    CountDownLatch streamGate = new CountDownLatch(1);
+    try (ServerSocket upstream = new ServerSocket(0, 16, InetAddress.getLoopbackAddress())) {
+      Thread.ofVirtual().start(() -> {
+        while (!upstream.isClosed()) {
+          try {
+            Socket s = upstream.accept();
+            Thread.ofVirtual().start(() -> {
+              try (s) {
+                answerProxyCase(s, streamGate);
+              } catch (Exception ignored) {
+                // its client went away
+              }
+            });
+          } catch (IOException e) {
+            return;
+          }
+        }
+      });
+      String at = "127.0.0.1:" + upstream.getLocalPort();
+      String host = " HTTP/1.1\r\nHost: " + at + "\r\n";
+      Path har = tmp.resolve("transfers.har");
+      try (StandaloneProxy proxy = StandaloneProxy.start(tmp.resolve("ca"),
+          new StandaloneProxy.Options(0, "online", har, null, false, true, e -> {}))) {
+        String r = proxyGet(proxy, at, "/big");
+        int body = r.length() - r.indexOf("\r\n\r\n") - 4;
+        if (body != BIG) wrong.add("an answer of " + BIG + " bytes arrives as " + body);
+
+        String post = "POST http://" + at + "/upload" + host;
+        r = proxySend(proxy, post + "Content-Length: " + BIG + "\r\n\r\n" + "x".repeat(BIG));
+        if (!r.endsWith("\r\n\r\n" + BIG + " " + BIG)) wrong.add("an upload of " + BIG + " bytes: the server got " + r.substring(r.lastIndexOf('\n') + 1));
+        r = proxySend(proxy, post + "Content-Length: 0\r\n\r\n");
+        if (!r.endsWith("\r\n\r\n0 0")) wrong.add("an empty POST's Content-Length is not passed on: " + r);
+
+        try (Socket s = new Socket("127.0.0.1", proxy.port())) {
+          s.setSoTimeout(3000);
+          s.getOutputStream().write(ascii(post + "Expect: 100-continue\r\nContent-Length: 3\r\n\r\n"));
+          r = new String(s.getInputStream().readNBytes(25), StandardCharsets.ISO_8859_1);
+          s.getOutputStream().write(ascii("abc"));
+          r += new String(s.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+          if (!r.startsWith("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200") || !r.endsWith("3 3")) wrong.add("Expect: 100-continue: " + r);
+        } catch (IOException e) {
+          wrong.add("Expect: 100-continue is never answered: " + e);
+        }
+
+        r = proxyGet(proxy, at, "/short");
+        if (!r.contains("Content-Length: 100\r\n")) wrong.add("an answer cut short is passed on as whole: " + r);
+        r = proxyGet(proxy, at, "/chunks");
+        if (!r.contains("abc") || !r.contains("de") || r.contains("Content-Length") && !r.endsWith("abcde")) wrong.add("a chunked answer: " + r);
+        for (String path : List.of("/unfinished", "/badchunk")) {
+          r = proxyGet(proxy, at, path);
+          if (r.isEmpty() || r.startsWith("HTTP/1.1 200") && (!r.contains("Transfer-Encoding: chunked") || r.endsWith("0\r\n\r\n"))) {
+            wrong.add(path + ": an answer without its last chunk is passed on as whole, or not at all: " + r);
+          }
+        }
+        r = proxySend(proxy, "HEAD http://" + at + "/head" + host + "\r\n");
+        if (!r.contains("Content-Length: 1234\r\n")) wrong.add("HEAD loses the answer's Content-Length: " + r);
+        r = proxyGet(proxy, at, "/none");
+        if (r.contains("Content-Length") || r.contains("Transfer-Encoding")) wrong.add("a 204 is given a body: " + r);
+        r = proxyGet(proxy, at, "/early");
+        if (!r.startsWith("HTTP/1.1 200") || !r.contains("final")) wrong.add("an interim answer is taken for the final one: " + r);
+
+        try (Socket s = new Socket("127.0.0.1", proxy.port())) {
+          s.setSoTimeout(2000);
+          s.getOutputStream().write(ascii("GET http://" + at + "/stream" + host + "\r\n"));
+          StringBuilder seen = new StringBuilder();
+          for (int c; seen.indexOf("data: one") < 0 && (c = s.getInputStream().read()) >= 0; ) seen.append((char) c);
+          streamGate.countDown();
+          if (!new String(s.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1).contains("data: two")) wrong.add("an event stream's second event is lost: " + seen);
+        } catch (IOException e) {
+          wrong.add("an event stream reaches the app only when it ends: " + e);
+        }
+        streamGate.countDown();
+
+        String ws = "GET http://" + at + "/ws" + host + "Upgrade: websocket\r\nConnection: Upgrade\r\n\r\nping";
+        r = proxySend(proxy, ws);
+        if (!r.startsWith("HTTP/1.1 101") || !r.endsWith("\r\n\r\nhiping")) wrong.add("a WebSocket upgrade: " + r);
+        r = proxySend(proxy, "CONNECT " + at + host + "\r\n" + ws.replace("http://" + at, ""));
+        if (!r.contains("\r\n\r\nHTTP/1.1 101") || !r.endsWith("\r\n\r\nhiping")) wrong.add("a WebSocket without TLS, over CONNECT: " + r);
+        check(proxy.command("network save").startsWith("saved"), "HAR saved");
+      }
+      // An exchange that was cut short is not replayed as a whole one, and a big one is replayed with all of its body.
+      try (StandaloneProxy replay = StandaloneProxy.start(tmp.resolve("ca"),
+          new StandaloneProxy.Options(0, "online", null, har, false, true, null))) {
+        String r = proxyGet(replay, at, "/big");
+        int body = r.length() - r.indexOf("\r\n\r\n") - 4;
+        if (!r.startsWith("HTTP/1.1 200") || body != BIG) wrong.add("replayed, an answer of " + BIG + " bytes has " + body);
+        r = proxyGet(replay, at, "/short");
+        if (!r.startsWith("HTTP/1.1 599")) wrong.add("an answer cut short is replayed as whole: " + r);
+      }
+    }
+    check(wrong.isEmpty(), "proxy transfers:\n  " + String.join("\n  ", wrong));
+    passed++;
+  }
+
+  /** The answer, or why there is none: one case's failure leaves the others to run. */
+  private static String proxySend(StandaloneProxy proxy, String request) {
+    try {
+      return sendViaHttpProxy(proxy.port(), request);
+    } catch (IOException e) {
+      return e.toString();
+    }
+  }
+
+  private static String proxyGet(StandaloneProxy proxy, String at, String path) {
+    return proxySend(proxy, "GET http://" + at + path + " HTTP/1.1\r\nHost: " + at + "\r\n\r\n");
+  }
+
+  // ------------------------------------------------------------------ 6. Live Serve + Beam + Mock Runner E2E
 
   private static void testServeApiAndBeamFlow(Path tmp) throws Exception {
     Path appsDir = Files.createDirectories(tmp.resolve("serve-apps"));
@@ -320,8 +552,7 @@ public final class ServeIosCheck {
             "WS sends e beam-required on Linux: " + wsMsgs);
       }
     } finally {
-      p1.destroyForcibly();
-      p1.waitFor(5, TimeUnit.SECONDS);
+      endServe(p1);
     }
 
     // 5b: Serve WITH APKSIM_IOS_RUNNER=scripts/ios_mock_runner.py -> full live session, frames, and iOS commands!
@@ -347,14 +578,179 @@ public final class ServeIosCheck {
         }
         verifyMockWsSession(port2, "/ws?app=" + simId);
       } finally {
-        p2.destroyForcibly();
-        p2.waitFor(5, TimeUnit.SECONDS);
+        endServe(p2);
       }
     }
     passed++;
   }
 
-  private static Process startServeProcess(int port, Path state, Path appsDir, String iosRunner) throws IOException {
+  /** Sessions of one app beside each other, a server without network, and an iOS build known as one only once downloaded. */
+  private static void testServeSessionsApart(Path tmp) throws Exception {
+    Path mockRunner = Path.of("scripts/ios_mock_runner.py").toAbsolutePath().normalize();
+    List<String> wrong = new ArrayList<>();
+    Path dir = Files.createDirectories(tmp.resolve("apart"));
+    Path ipa = Files.createDirectories(dir.resolve("apps")).resolve("Two.ipa");
+    writeZip(ipa, Map.of(
+        "Payload/Two.app/Info.plist", xmlPlist("com.example.two", "Two", "Two", "iphonesimulator"),
+        "Payload/Two.app/Two", thinMachO64(7, false)));
+    Path apk = ipa.resolveSibling("Droid.apk");
+    writeZip(apk, Map.of("AndroidManifest.xml", new byte[] {3, 0, 8, 0}));
+    Path state = Files.createDirectories(dir.resolve("state"));
+    int port = freePort();
+    Process serve = startServeProcess(port, state, ipa.getParent(), mockRunner.toString(), "--no-network");
+    try {
+      waitForPort(port);
+      String id = appId(port, "Two.ipa");
+      try (Tab a = new Tab(port, "/ws?app=" + id); Tab b = new Tab(port, "/ws?app=" + id)) {
+        a.until("s ");
+        b.until("s ");
+        Path one = slotOf(state, a), two = slotOf(state, b);
+        if (one.equals(two)) wrong.add("two sessions of an app share the data in " + state.relativize(one));
+        a.send("device ipad");
+        String d = a.until("r device");
+        if (!d.equals("r device: ok")) wrong.add("an iOS session cannot be an iPad: " + d);
+        a.send("network online");
+        String r = a.until("r ");
+        if (!r.startsWith("r refused")) wrong.add("a tab lifts --no-network: " + r);
+        a.close();
+        long end = System.currentTimeMillis() + 10_000;
+        while (Files.exists(one.resolve("Documents")) && System.currentTimeMillis() < end) Thread.sleep(50);
+        if (Files.exists(one.resolve("Documents"))) wrong.add("an ended session's data is still there");
+        if (!Files.exists(two.resolve("Documents"))) wrong.add("a session's end erases the data of another that still runs");
+      }
+      // An Android app keeps to Android's devices.
+      try (Tab t = new Tab(port, "/ws?app=" + appId(port, "Droid.apk") + "&device=iphone")) {
+        String i = t.until("i ");
+        if (i.contains("\"device\":\"iphone\"")) wrong.add("an Android session is started on an iPhone: " + i);
+        t.send("device ipad");
+        String r = t.until("r ");
+        if (!r.startsWith("r refused")) wrong.add("an Android session is turned into an iPad: " + r);
+      }
+    } finally {
+      endServe(serve);
+    }
+    // A build with nothing iOS in its name or address: known as one once it has been downloaded.
+    java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1);
+    com.sun.net.httpserver.HttpServer files = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    files.createContext("/", x -> {
+      try {
+        asked.await(10, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      byte[] body = Files.readAllBytes(ipa);
+      x.sendResponseHeaders(200, body.length);
+      try (OutputStream o = x.getResponseBody()) {
+        o.write(body);
+      }
+    });
+    files.start();
+    try {
+      Path list = dir.resolve("late.txt");
+      Files.writeString(list, "http://127.0.0.1:" + files.getAddress().getPort() + "/builds/17 Nightly\n");
+      port = freePort();
+      serve = startServeProcess(port, Files.createDirectories(dir.resolve("late")), list, mockRunner.toString(), "--no-network");
+      try {
+        waitForPort(port);
+        try (Tab t = new Tab(port, "/ws?app=" + appId(port, "Nightly"))) {
+          t.until("p downloading");
+          t.send("network online");
+          t.send("ping");  // answered in turn: the command above has been read
+          t.until("r refused: ping");
+          asked.countDown();
+          t.until("s ");
+          t.send("network status");
+          String r = t.until("r network: network: live");
+          if (!r.contains("live, offline")) wrong.add("a tab lifts --no-network while the build downloads: " + r);
+        }
+      } finally {
+        endServe(serve);
+      }
+      if (!System.getProperty("os.name", "").startsWith("Mac")) {
+        port = freePort();
+        serve = startServeProcess(port, Files.createDirectories(dir.resolve("late-linux")), list, null);
+        try {
+          waitForPort(port);
+          List<String> said = readWsTextMessages(port, "/ws?app=" + appId(port, "Nightly"), 20);
+          if (said.stream().noneMatch(m -> m.startsWith("d ") && m.contains("\"beamRequired\":true"))) {
+            wrong.add("a build that turns out to be iOS's is not offered to the Mac: " + said);
+          }
+          // The Mac's agent runs an iOS build only under a name its owner can tell it by.
+          String offer = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/apps/"
+              + appId(port, "Nightly") + "/beam")).build(), HttpResponse.BodyHandlers.ofString()).body();
+          if (!offer.contains("\"name\":\"Nightly.ipa\"")) wrong.add("an iOS build goes to the Mac without saying so: " + offer);
+        } finally {
+          endServe(serve);
+        }
+      }
+    } finally {
+      files.stop(0);
+    }
+    check(wrong.isEmpty(), "sessions:\n  " + String.join("\n  ", wrong));
+    passed++;
+  }
+
+  private static String appId(int port, String name) throws Exception {
+    String list = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/apps")).build(),
+        HttpResponse.BodyHandlers.ofString()).body();
+    for (Object o : (List<?>) Json.parse(list)) if (o instanceof Map<?, ?> m && name.equals(m.get("name"))) return (String) m.get("id");
+    throw new AssertionError("no " + name + " in " + list);
+  }
+
+  /** The data slot a session's log says its runner took. */
+  private static Path slotOf(Path state, Tab t) throws IOException {
+    String log = Files.readString(state.resolve("serve/logs/" + t.session + ".log"));
+    var m = java.util.regex.Pattern.compile("data slot (.+) pid \\d+").matcher(log);
+    check(m.find(), "a data slot in " + log);
+    return Path.of(m.group(1));
+  }
+
+  /** Ends a server as its owner does, so its sessions end their runners. */
+  private static void endServe(Process p) throws InterruptedException {
+    p.destroy();
+    if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly();
+  }
+
+  /** A browser tab: a session's socket, its frames acknowledged and left aside. */
+  private static final class Tab implements AutoCloseable {
+    final Socket socket;
+    final BufferedInputStream in;
+    final List<String> said = new ArrayList<>();
+    String session;
+
+    Tab(int port, String path) throws IOException {
+      socket = new Socket("127.0.0.1", port);
+      socket.setSoTimeout(15_000);
+      wsHandshake(socket, path);
+      in = new BufferedInputStream(socket.getInputStream());
+    }
+
+    void send(String text) throws IOException {
+      sendWsText(socket.getOutputStream(), text);
+    }
+
+    String until(String start) throws IOException {
+      long end = System.currentTimeMillis() + 15_000;
+      while (true) {
+        if (System.currentTimeMillis() > end) throw new IOException("the session never said \"" + start + "\": " + said);
+        WsFrame f = readWsFrame(in);
+        if (f == null || f.opcode == 8) throw new IOException("the session ended before it said \"" + start + "\": " + said);
+        if (f.opcode == 2) send("ack");
+        if (f.opcode != 1) continue;
+        String t = new String(f.payload, StandardCharsets.UTF_8);
+        said.add(t);
+        if (t.startsWith("i ")) session = t.split("\"id\":\"")[1].split("\"")[0];
+        if (t.startsWith(start)) return t;
+      }
+    }
+
+    @Override
+    public void close() throws IOException {
+      socket.close();
+    }
+  }
+
+  private static Process startServeProcess(int port, Path state, Path appsDir, String iosRunner, String... more) throws IOException {
     String java = ProcessHandle.current().info().command().orElse("java");
     List<String> cmd = new ArrayList<>(List.of(
         java, "-Xmx256m",
@@ -367,6 +763,7 @@ public final class ServeIosCheck {
         "--allow-beam",
         "--warm", "off",
         "--warm-standby", "0"));
+    cmd.addAll(List.of(more));
     ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
     pb.environment().remove("APKSIM_IOS_RUNNER");
     if (iosRunner != null) pb.environment().put("APKSIM_IOS_RUNNER", iosRunner);

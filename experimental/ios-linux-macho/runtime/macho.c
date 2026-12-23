@@ -57,8 +57,8 @@ static int64_t sleb(const uint8_t **p, const uint8_t *end) {
 }
 
 void *apx_image_export(ApxImage *img, const char *symbol) {
+  if (!img->exports || !img->exports_size) return NULL;
   const uint8_t *start = img->exports, *end = start + img->exports_size, *p = start;
-  if (!start || !img->exports_size) return NULL;
   const char *s = symbol;
   for (int depth = 0; depth < 4096; depth++) {
     uint64_t terminal = uleb(&p, end);

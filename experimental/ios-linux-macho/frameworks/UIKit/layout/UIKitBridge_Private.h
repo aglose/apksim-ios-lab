@@ -1,5 +1,5 @@
-// The private seam between UIKit/core (UIView, UIWindow, UIResponder, UIScrollView, the control commands) and the rest of
-// UIKit: Auto Layout (layout/), view controllers (vc/) and controls (controls/). Core calls the apx_* functions and
+// The private seam between UIKit/core (UIView, UIWindow, UIResponder, UIScrollView, the control commands) and the rest
+// of UIKit: Auto Layout (layout/), view controllers (vc/) and controls (controls/). Core calls the apx_* functions and
 // implements the "offered by core" methods; layout/, vc/ and controls/ implement the functions.
 #import <UIKit/UIKit.h>
 
@@ -19,11 +19,12 @@
 // Core's order for one view that needs layout: controller viewWillLayoutSubviews, [view layoutSubviews], controller
 // viewDidLayoutSubviews (controller = _apxViewController, when set).
 //
-// First thing in -layoutIfNeeded (receiver = root) and in the per-frame layout pass of each window: runs updateConstraints
-// where it is needed (children first), solves, and calls setNeedsLayout on the superviews of what will move.
+// First thing in -layoutIfNeeded (receiver = root) and in the per-frame layout pass of each window: runs
+// updateConstraints where it is needed (children first), solves, and calls setNeedsLayout on the superviews of what
+// will move.
 void apx_layout_prepare(UIView *root);
-// The body of -[UIView layoutSubviews] itself (so [super layoutSubviews] places the constrained subviews): sets the frames
-// of view's direct subviews through setBounds:/setCenter:.
+// The body of -[UIView layoutSubviews] itself (so [super layoutSubviews] places the constrained subviews): sets the
+// frames of view's direct subviews through setBounds:/setCenter:.
 void apx_layout_subviews(UIView *view);
 
 // ---- Hierarchy and geometry (called by core) ------------------------------------------------------------------------
@@ -35,6 +36,8 @@ void apx_layout_insets_changed(UIView *view);
 void apx_layout_will_remove(UIView *view);
 // After view got a new superview.
 void apx_layout_did_add(UIView *view);
+// After view.hidden changed: stack views leave hidden views out.
+void apx_layout_hidden_changed(UIView *view);
 // For every view of a subtree whose window changes: right before its willMoveToWindow:, and right before its
 // didMoveToWindow. Drives appearance callbacks of controllers' views and the UIAppearance proxies.
 void apx_view_will_move_to_window(UIView *view, UIWindow *window);
@@ -44,7 +47,8 @@ void apx_view_did_move_to_window(UIView *view);
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the
 // controller's additionalSafeAreaInsets and what its container's bars cover.
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
-// The `back` control command: dismisses the top presentation or pops the visible navigation stack. 1 if it did something.
+// The `back` control command: dismisses the top presentation or pops the visible navigation stack. 1 if it did
+// something.
 int apx_vc_back(UIWindow *window);
 // The top visible controller of the window, through presentations, navigation and tabs.
 UIViewController *apx_vc_top(UIWindow *window);
@@ -53,17 +57,19 @@ UIViewController *apx_vc_top(UIWindow *window);
 // After the first responder changed (either may be nil): shows or hides the keyboard, its notifications, the input
 // accessory view and inputView.
 void apx_first_responder_changed(UIResponder *before, UIResponder *now);
-// The `type` command: types into the first responder like the keyboard does, delegate callbacks included ("\n" = return,
+// The `type` command: types into the first responder like the keyboard does, delegate callbacks included ("\n" =
+// return,
 // "\b" = delete). 0 when it takes no text.
 int apx_type_text(UIResponder *responder, NSString *text);
 
 // UIView methods that layout/UIView+AutoLayout.m implements, so core must not (declared in <UIKit/UIViewAutoLayout.h>):
-//   constraints, addConstraint(s):, removeConstraint(s):, translatesAutoresizingMaskIntoConstraints, setNeedsUpdateConstraints,
-//   needsUpdateConstraints, updateConstraintsIfNeeded, updateConstraints, +requiresConstraintBasedLayout, intrinsicContentSize,
-//   invalidateIntrinsicContentSize, contentHuggingPriority..., contentCompressionResistance..., systemLayoutSizeFittingSize...,
-//   alignmentRectInsets, alignmentRectForFrame:, frameForAlignmentRect:, viewFor(First|Last)BaselineLayout, all *Anchor
-//   properties, layoutGuides, addLayoutGuide:, removeLayoutGuide:, layoutMarginsGuide, readableContentGuide, safeAreaLayoutGuide,
-//   keyboardLayoutGuide, hasAmbiguousLayout, constraintsAffectingLayoutForAxis:, exerciseAmbiguityInLayout, and
+//   constraints, addConstraint(s):, removeConstraint(s):, translatesAutoresizingMaskIntoConstraints,
+//   setNeedsUpdateConstraints, needsUpdateConstraints, updateConstraintsIfNeeded, updateConstraints,
+//   +requiresConstraintBasedLayout, intrinsicContentSize, invalidateIntrinsicContentSize, contentHuggingPriority...,
+//   contentCompressionResistance..., systemLayoutSizeFittingSize..., alignmentRectInsets, alignmentRectForFrame:,
+//   frameForAlignmentRect:, viewFor(First|Last)BaselineLayout, all *Anchor properties, layoutGuides, addLayoutGuide:,
+//   removeLayoutGuide:, layoutMarginsGuide, readableContentGuide, safeAreaLayoutGuide, keyboardLayoutGuide,
+//   hasAmbiguousLayout, constraintsAffectingLayoutForAxis:, exerciseAmbiguityInLayout, and
 //   -[UIScrollView contentLayoutGuide] / frameLayoutGuide.
 // Core keeps layoutMargins, directionalLayoutMargins, preservesSuperviewLayoutMargins, insetsLayoutMarginsFromSafeArea,
 // safeAreaInsets, safeAreaInsetsDidChange, layoutMarginsDidChange, autoresizingMask, sizeThatFits:, sizeToFit.

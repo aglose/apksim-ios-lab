@@ -4,14 +4,6 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIKitDefines.h>
-typedef NS_OPTIONS(NSUInteger, UIRectCorner) {
-  UIRectCornerTopLeft = 1 << 0,
-  UIRectCornerTopRight = 1 << 1,
-  UIRectCornerBottomLeft = 1 << 2,
-  UIRectCornerBottomRight = 1 << 3,
-  UIRectCornerAllCorners = ~0UL,
-};
-
 @interface UIBezierPath : NSObject <NSCopying, NSSecureCoding>
 + (instancetype)bezierPath;
 + (instancetype)bezierPathWithRect:(CGRect)rect;
