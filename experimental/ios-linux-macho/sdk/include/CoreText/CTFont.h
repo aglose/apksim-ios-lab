@@ -59,7 +59,8 @@ CG_EXTERN CGFloat CTFontGetUnderlineThickness(CTFontRef font);
 CG_EXTERN CGFloat CTFontGetSlantAngle(CTFontRef font);
 CG_EXTERN unsigned CTFontGetUnitsPerEm(CTFontRef font);
 // Glyphs here are UTF-16 units: they come from CTFontGetGlyphsForCharacters and mean something only to these functions.
-CG_EXTERN bool CTFontGetGlyphsForCharacters(CTFontRef font, const UniChar characters[], CGGlyph glyphs[], CFIndex count);
+CG_EXTERN bool CTFontGetGlyphsForCharacters(CTFontRef font, const UniChar characters[], CGGlyph glyphs[],
+                                            CFIndex count);
 CG_EXTERN double CTFontGetAdvancesForGlyphs(CTFontRef font, CTFontOrientation orientation, const CGGlyph glyphs[],
                                             CGSize advances[], CFIndex count);
 CG_EXTERN CGRect CTFontGetBoundingRectsForGlyphs(CTFontRef font, CTFontOrientation orientation, const CGGlyph glyphs[],
