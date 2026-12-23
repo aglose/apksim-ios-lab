@@ -1,11 +1,25 @@
 #import "Bars_Private.h"
 
-@interface ApxTabButton : UIControl
+// iOS's names for a tab and its picture, and like there the tabs are the bar's subviews: tab bars of an app's own move them
+// to make room for a button in the middle, and animate the picture.
+@interface UITabBarSwappableImageView : UIImageView
+@end
+@implementation UITabBarSwappableImageView
+@end
+@interface UITabBarButtonLabel : UILabel
+@end
+@implementation UITabBarButtonLabel
+@end
+@interface _UIBadgeView : UILabel
+@end
+@implementation _UIBadgeView
+@end
+@interface UITabBarButton : UIControl
 @property(nonatomic, weak) UITabBarItem *item;
 @property(nonatomic, strong) UIImageView *icon;
 @property(nonatomic, strong) UILabel *title, *badge;
 @end
-@implementation ApxTabButton
+@implementation UITabBarButton
 - (BOOL)_apxActsOnTap { return YES; }
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityLabel { return _item.accessibilityLabel ?: _item.title; }
@@ -15,14 +29,23 @@
   return UIAccessibilityTraitButton | (self.selected ? UIAccessibilityTraitSelected : 0) |
          (self.enabled ? 0 : UIAccessibilityTraitNotEnabled);
 }
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  double w = self.bounds.size.width, h = _title.intrinsicContentSize.height;
+  UIOffset shift = _item.titlePositionAdjustment;
+  BOOL both = _item.title.length > 0;
+  _icon.frame = UIEdgeInsetsInsetRect(CGRectMake(0, both ? 3 : 5, w, both ? 30 : 38), _item.imageInsets);
+  _title.frame = CGRectMake(shift.horizontal, apx_pixel(41 - h / 2 + shift.vertical), w, h);
+  if (_badge) _badge.frame = CGRectMake(w / 2 + 4, 2, MAX(18, _badge.intrinsicContentSize.width + 10), 18);
+}
 @end
 
 @interface UITabBar () <ApxBar>
 @end
 @implementation UITabBar {
   NSArray<UITabBarItem *> *_all;
-  NSMutableArray<ApxTabButton *> *_buttons;
-  ApxBarBackground *_backdrop;
+  NSMutableArray<UITabBarButton *> *_buttons;
+  _UIBarBackground *_backdrop;
   __weak UITabBarItem *_chosen;
   BOOL _notUnder;  // no content under it: the scroll edge appearance
 }
@@ -30,7 +53,7 @@
 - (void)_apxSetUp {
   _translucent = YES;
   _standardAppearance = [[UITabBarAppearance alloc] init];
-  _backdrop = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
+  _backdrop = [[_UIBarBackground alloc] initWithFrame:CGRectZero];
   _buttons = [NSMutableArray array];
   [self addSubview:_backdrop];
 }
@@ -60,10 +83,10 @@
     [_buttons removeLastObject];
   }
   while (_buttons.count < _all.count) {
-    ApxTabButton *b = [[ApxTabButton alloc] initWithFrame:CGRectZero];
-    b.icon = [[UIImageView alloc] initWithFrame:CGRectZero];
+    UITabBarButton *b = [[UITabBarButton alloc] initWithFrame:CGRectZero];
+    b.icon = [[UITabBarSwappableImageView alloc] initWithFrame:CGRectZero];
     b.icon.contentMode = UIViewContentModeCenter;
-    b.title = [[UILabel alloc] initWithFrame:CGRectZero];
+    b.title = [[UITabBarButtonLabel alloc] initWithFrame:CGRectZero];
     b.title.textAlignment = NSTextAlignmentCenter;
     [b addSubview:b.icon];
     [b addSubview:b.title];
@@ -73,12 +96,18 @@
   }
   [self setNeedsLayout];
 }
+- (UIView *)_apxViewOf:(UITabBarItem *)item {
+  [self layoutIfNeeded];
+  for (UITabBarButton *b in _buttons)
+    if (b.item == item) return b;
+  return nil;
+}
 - (UITabBarItem *)selectedItem { return _chosen; }
 - (void)setSelectedItem:(UITabBarItem *)item {
   _chosen = item;
   [self setNeedsLayout];
 }
-- (void)_apxTapped:(ApxTabButton *)button {
+- (void)_apxTapped:(UITabBarButton *)button {
   UITabBarItem *item = button.item;
   if (!item) return;
   id<UITabBarDelegate> d = _delegate;
@@ -149,7 +178,7 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
   BOOL rtl = apx_right_to_left(self);
   UITabBarItem *chosen = _chosen;
   for (NSUInteger i = 0; i < n; i++) {
-    ApxTabButton *button = _buttons[i];
+    UITabBarButton *button = _buttons[i];
     UITabBarItem *item = _all[i];
     BOOL on = item == chosen;
     apx_apply_item_appearance(item, self);
@@ -171,18 +200,11 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
                                        ?: @{}];
     button.title.attributedText =
         item.title.length ? [[NSAttributedString alloc] initWithString:item.title attributes:text] : nil;
-    CGRect inside = button.bounds;
-    CGSize title = button.title.intrinsicContentSize;
-    UIOffset shift = item.titlePositionAdjustment;
-    BOOL both = item.title.length > 0;
-    button.icon.frame =
-        UIEdgeInsetsInsetRect(CGRectMake(0, both ? 3 : 5, inside.size.width, both ? 30 : 38), item.imageInsets);
-    button.title.frame = CGRectMake(shift.horizontal, apx_pixel(41 - title.height / 2 + shift.vertical),
-                                    inside.size.width, title.height);
     [self _apxBadge:button look:state];
+    [button setNeedsLayout];
   }
 }
-- (void)_apxBadge:(ApxTabButton *)button look:(UITabBarItemStateAppearance *)look {
+- (void)_apxBadge:(UITabBarButton *)button look:(UITabBarItemStateAppearance *)look {
   NSString *value = button.item.badgeValue;
   if (!value) {
     [button.badge removeFromSuperview];
@@ -190,7 +212,7 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
     return;
   }
   if (!button.badge) {
-    button.badge = [[UILabel alloc] initWithFrame:CGRectZero];
+    button.badge = [[_UIBadgeView alloc] initWithFrame:CGRectZero];
     button.badge.font = [UIFont systemFontOfSize:13];
     button.badge.textAlignment = NSTextAlignmentCenter;
     button.badge.clipsToBounds = YES;
@@ -200,7 +222,5 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
   button.badge.textColor = UIColor.whiteColor;
   button.badge.backgroundColor = button.item.badgeColor ?: look.badgeBackgroundColor ?: UIColor.systemRedColor;
   button.badge.text = value;
-  double w = MAX(18, button.badge.intrinsicContentSize.width + 10);
-  button.badge.frame = CGRectMake(CGRectGetMidX(button.bounds) + 4, 2, w, 18);
 }
 @end

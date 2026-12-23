@@ -4,14 +4,14 @@
 @end
 @implementation UIToolbar {
   NSArray<UIBarButtonItem *> *_all;
-  ApxBarBackground *_backdrop;
+  _UIBarBackground *_backdrop;
   UIImage *_background, *_shadow;
 }
 @dynamic tintColor;
 - (void)_apxSetUp {
   _translucent = YES;
   _standardAppearance = [[UIToolbarAppearance alloc] init];
-  _backdrop = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
+  _backdrop = [[_UIBarBackground alloc] initWithFrame:CGRectZero];
   [self addSubview:_backdrop];
 }
 - (instancetype)initWithFrame:(CGRect)frame {

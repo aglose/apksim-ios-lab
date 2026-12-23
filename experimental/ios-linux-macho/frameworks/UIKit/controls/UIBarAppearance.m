@@ -154,41 +154,49 @@
 }
 @end
 
-@implementation ApxBarBackground {
+@interface _UIBarBackgroundShadowView : UIImageView
+@end
+@implementation _UIBarBackgroundShadowView
+@end
+@implementation _UIBarBackground {
+  UIView *_paint;
   UIVisualEffectView *_effect;
-  UIView *_line;
-  UIImageView *_picture;
+  UIImageView *_line, *_picture;
   BOOL _bottom;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) {
     self.userInteractionEnabled = NO;
+    _paint = [[UIView alloc] initWithFrame:CGRectZero];
     _effect = [[UIVisualEffectView alloc] initWithEffect:nil];
-    _picture = [[UIImageView alloc] initWithFrame:CGRectZero];
-    _picture.clipsToBounds = YES;
-    _line = [[UIView alloc] initWithFrame:CGRectZero];
+    _line = [[_UIBarBackgroundShadowView alloc] initWithFrame:CGRectZero];
+    [self addSubview:_paint];
     [self addSubview:_effect];
-    [self addSubview:_picture];
     [self addSubview:_line];
   }
   return self;
 }
+// What apps change by themselves stays: the background's own colour and alpha, and whether its line is hidden.
 - (void)showAppearance:(UIBarAppearance *)a hairlineAtBottom:(BOOL)bottom {
   _bottom = bottom;
   _effect.effect = a.backgroundEffect;
   _effect.hidden = !a.backgroundEffect;
-  self.backgroundColor = a.backgroundColor;
+  _paint.backgroundColor = a.backgroundColor;
+  if (a.backgroundImage && !_picture) {  // not before: apps take the first image view that is less than a point high for the line
+    _picture = [[UIImageView alloc] initWithFrame:self.bounds];
+    _picture.clipsToBounds = YES;
+    [self insertSubview:_picture aboveSubview:_effect];
+  }
   _picture.image = a.backgroundImage;
   _picture.contentMode = a ? a.backgroundImageContentMode : UIViewContentModeScaleToFill;
   _picture.hidden = !a.backgroundImage;
   _line.backgroundColor = a.shadowImage ? [UIColor colorWithPatternImage:a.shadowImage] : a.shadowColor;
-  _line.hidden = !a.shadowColor && !a.shadowImage;
   [self setNeedsLayout];
 }
 - (void)layoutSubviews {
   [super layoutSubviews];
   CGRect b = self.bounds;
-  _effect.frame = _picture.frame = b;
+  _paint.frame = _effect.frame = _picture.frame = b;
   double h = 1 / (UIScreen.mainScreen.scale ?: 1);
   _line.frame = CGRectMake(0, _bottom ? b.size.height : -h, b.size.width, h);
 }

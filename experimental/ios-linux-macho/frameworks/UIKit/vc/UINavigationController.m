@@ -62,10 +62,13 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (void)_apxBuildWithBar:(Class)bar toolbar:(Class)toolbar {
   _stack = [NSMutableArray array];
   _toolbarHidden = YES;
-  _bar = [[bar ?: [UINavigationBar class] alloc]
-      initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 44)];
-  _bar.delegate = self;
+  [self _apxTakeBar:[[bar ?: [UINavigationBar class] alloc]
+                        initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 44)]];
   if (toolbar) _tools = [[toolbar alloc] initWithFrame:CGRectZero];
+}
+- (void)_apxTakeBar:(UINavigationBar *)bar {
+  _bar = bar;
+  _bar.delegate = self;
   __weak UINavigationController *weak = self;
   [_bar _apxSetBack:^{
     UINavigationController *nav = weak;
@@ -88,12 +91,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   if ((self = [super initWithCoder:c])) {
     [self _apxBuildWithBar:nil toolbar:nil];
     UINavigationBar *bar = [c decodeObjectForKey:@"UINavigationBar"];
-    if (bar) {
-      _bar = bar;
-      _bar.delegate = self;
-      __weak UINavigationController *weak = self;
-      [_bar _apxSetBack:^{ [weak popViewControllerAnimated:YES]; }];
-    }
+    if (bar) [self _apxTakeBar:bar];
     UIToolbar *tools = [c decodeObjectForKey:@"UIToolbar"];
     if (tools) _tools = tools;
     _barHidden = [c decodeBoolForKey:@"UINavigationBarHidden"];
@@ -472,6 +470,18 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 // ---- Bars ----
 
 - (UINavigationBar *)navigationBar { return _bar; }
+// The property is read-only, and yet many apps put in a bar of their own class, with key-value coding.
+- (void)_setNavigationBar:(UINavigationBar *)bar {
+  if (!bar || bar == _bar) return;
+  UINavigationBar *old = _bar;
+  old.delegate = nil;
+  [old setItems:@[] animated:NO];
+  [self _apxTakeBar:bar];
+  if (_view) [_view insertSubview:_bar aboveSubview:_content];
+  [old removeFromSuperview];
+  [self _apxSyncItems];
+  [_view setNeedsLayout];
+}
 - (BOOL)isNavigationBarHidden { return _barHidden; }
 - (void)setNavigationBarHidden:(BOOL)hidden { [self setNavigationBarHidden:hidden animated:NO]; }
 - (void)_apxRelayout:(BOOL)animated {

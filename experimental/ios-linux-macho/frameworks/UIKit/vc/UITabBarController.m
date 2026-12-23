@@ -79,6 +79,18 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 // ---- Tabs ----
 
 - (UITabBar *)tabBar { return _bar; }
+// The property is read-only, and yet many apps put in a bar of their own class, with key-value coding.
+- (void)_setTabBar:(UITabBar *)bar {
+  if (!bar || bar == _bar) return;
+  UITabBar *old = _bar;
+  _bar = bar;
+  if (!_bar.delegate) _bar.delegate = self;
+  old.items = nil;
+  if (_view) [_view insertSubview:_bar aboveSubview:_content];
+  [old removeFromSuperview];
+  [self _apxSyncItems];
+  [_view setNeedsLayout];
+}
 - (NSArray<UIViewController *> *)viewControllers { return _tabs; }
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers {
   [self setViewControllers:controllers animated:NO];

@@ -96,7 +96,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 
 @implementation UINavigationBar {
   NSMutableArray<UINavigationItem *> *_items;
-  ApxBarBackground *_backdrop;
+  _UIBarBackground *_backdrop;
   UILabel *_titleLabel, *_largeLabel, *_promptLabel;
   UIView *_largeClip;
   UIButton *_back;
@@ -114,7 +114,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   _items = [NSMutableArray array];
   _translucent = YES;
   _standardAppearance = [[UINavigationBarAppearance alloc] init];
-  _backdrop = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
+  _backdrop = [[_UIBarBackground alloc] initWithFrame:CGRectZero];
   [self addSubview:_backdrop];
   _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
   _titleLabel.textAlignment = NSTextAlignmentCenter;

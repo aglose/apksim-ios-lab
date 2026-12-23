@@ -404,6 +404,10 @@ CHANGE(UIImage *, setSelectedImage, _selectedImage)
 }
 - (UIImage *)finishedSelectedImage { return _selectedImage; }
 - (UIImage *)finishedUnselectedImage { return self.image; }
+- (UIView *)view {  // as a bar button item's: apps ask for it with key-value coding
+  UIView *bar = _owner;
+  return [bar isKindOfClass:[UITabBar class]] ? [(UITabBar *)bar _apxViewOf:self] : nil;
+}
 CHANGE(UIColor *, setBadgeColor, _badgeColor)
 - (void)setBadgeValue:(NSString *)value {
   _badgeValue = [value copy];
