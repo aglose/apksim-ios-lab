@@ -31,7 +31,7 @@
 // Items on a stair, with a badge behind the first.
 @interface Stair : UICollectionViewLayout
 @property(nonatomic) NSMutableArray<NSString *> *log;
-@property(nonatomic) BOOL follows;
+@property(nonatomic) BOOL follows, keeps;
 @property(nonatomic) CGSize seen;
 @end
 @implementation Stair {
@@ -42,6 +42,7 @@
   [super prepareLayout];
   [_log addObject:@"prepare"];
   _seen = self.collectionView.bounds.size;
+  if (_keeps) return;
   _items = [NSMutableArray array];
   for (NSInteger i = 0; i < [self.collectionView numberOfItemsInSection:0]; i++) {
     TiltAttributes *a = [TiltAttributes layoutAttributesForCellWithIndexPath:P(0, i)];
@@ -165,6 +166,15 @@ void check_layouts(void) {
   CHECK([calls containsObject:@"update 0 none 0.9"]);
   CHECK([calls indexOfObject:@"prepare"] < [calls indexOfObject:@"update 1 0.1 none"]);
   CHECK([calls indexOfObject:@"finalize"] != NSNotFound);
+
+  // The same attributes, changed in place.
+  TiltAttributes *mine = (TiltAttributes *)[l layoutAttributesForItemAtIndexPath:P(0, 0)];
+  l.keeps = YES;
+  mine.center = CGPointMake(60, 70);
+  [l invalidateLayout];
+  [v layoutIfNeeded];
+  REAL([v cellForItemAtIndexPath:P(0, 0)].center.y, 70);
+  l.keeps = NO;
 
   // Another layout for the same items.
   UICollectionViewFlowLayout *f = [[UICollectionViewFlowLayout alloc] init];

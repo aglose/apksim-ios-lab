@@ -303,11 +303,15 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if (!a->_hidden && CGRectIntersectsRect(a.frame, rect)) [found addObject:a];
   return found;
 }
-// Mirrored, when the layout wants that in right-to-left interfaces.
+// As the view keeps it: a copy when the layout is an app's, which may change its attributes in place later, and
+// mirrored when it wants that in right-to-left interfaces.
 - (UICollectionViewLayoutAttributes *)_apxTurned:(UICollectionViewLayoutAttributes *)a {
-  if (!a || !self._apxMirrors) return a;
+  BOOL mirrors = self._apxMirrors;
+  Class c = [_layout class];
+  BOOL ours = c == [UICollectionViewFlowLayout class] || c == [UICollectionViewCompositionalLayout class];
+  if (!a || (!mirrors && ours)) return a;
   a = [a copy];
-  a->_center.x = _layout.collectionViewContentSize.width - a->_center.x;
+  if (mirrors) a->_center.x = _layout.collectionViewContentSize.width - a->_center.x;
   return a;
 }
 - (UICollectionViewLayoutAttributes *)_apxPlaceOf:(id)key {
