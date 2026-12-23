@@ -1,10 +1,11 @@
 // URL loading against server.py. Expected values are what iOS gives.
-#import "Check.h"
+#import "Net.h"
+#import <Security/Security.h>
 #include <stdlib.h>
 
-static NSString *env(const char *name) { return getenv(name) ? @(getenv(name)) : nil; }
-static NSURL *at(NSString *path) { return [NSURL URLWithString:[env("CHECKNET_HTTP") stringByAppendingString:path]]; }
-static BOOL Wait(double seconds, BOOL (^done)(void)) {
+NSString *env(const char *name) { return getenv(name) ? @(getenv(name)) : nil; }
+NSURL *at(NSString *path) { return [NSURL URLWithString:[env("CHECKNET_HTTP") stringByAppendingString:path]]; }
+BOOL Wait(double seconds, BOOL (^done)(void)) {
   NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
   while (!done()) {
     if (end.timeIntervalSinceNow < 0) return NO;
@@ -12,19 +13,11 @@ static BOOL Wait(double seconds, BOOL (^done)(void)) {
   }
   return YES;
 }
-@interface Answer : NSObject
-@property(strong) NSData *data;
-@property(strong) NSHTTPURLResponse *response;
-@property(strong) NSError *error;
-@property(readonly) NSString *text;
-@property(readonly) id json;
-@property BOOL done;
-@end
 @implementation Answer
 - (NSString *)text { return self.data ? [[NSString alloc] initWithData:self.data encoding:NSUTF8StringEncoding] : nil; }
 - (id)json { return self.data ? [NSJSONSerialization JSONObjectWithData:self.data options:0 error:NULL] : nil; }
 @end
-static Answer *get(NSURLSession *s, id what) {
+Answer *get(NSURLSession *s, id what) {
   Answer *a = [Answer new];
   NSURLRequest *r = [what isKindOfClass:[NSURLRequest class]] ? what : [NSURLRequest requestWithURL:[what isKindOfClass:[NSURL class]] ? what : at(what)];
   [[s dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *response, NSError *e) {
@@ -36,13 +29,15 @@ static Answer *get(NSURLSession *s, id what) {
   if (!Wait(20, ^{ return a.done; })) Report("Net.m", __LINE__, @"no answer", [what description]);
   return a;
 }
-static NSMutableURLRequest *request(NSString *path, NSString *method, NSString *body) {
+NSMutableURLRequest *request(NSString *path, NSString *method, NSString *body) {
   NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:at(path)];
   r.HTTPMethod = method;
   r.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
   return r;
 }
-static NSURLSession *fresh(void) { return [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration]; }
+NSURLSession *fresh(void) {
+  return [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
+}
 
 // ---- Completion handlers ----
 void CheckHTTP(void) {

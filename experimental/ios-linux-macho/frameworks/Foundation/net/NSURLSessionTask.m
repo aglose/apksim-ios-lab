@@ -725,8 +725,21 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     if (_cancelled) return APXURLError(NSURLErrorCancelled, request.URL);
     if (_loadError) return APXURLError(_loadError, request.URL);
     if (error || !_next) return error;
+    if (![self _apxMayFollow:_next.URL from:builtin == NSNotFound ? request.URL : nil])
+      return APXURLError(NSURLErrorUnsupportedURL, _next.URL);
     [self _apxSetCurrent:_next];
   }
+}
+// Where a redirection may lead. A server sends an app to other web addresses only: files, data: and the like are the
+// app's own to open. An app's protocol (`own` is the address it was loading) may also use its own scheme and those of
+// the app's other protocols; when it passes on what a server said, a file must not come of that either.
+- (BOOL)_apxMayFollow:(NSURL *)to from:(NSURL *)own {
+  NSString *scheme = to.scheme.lowercaseString;
+  if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) return YES;
+  if (!own || !scheme) return NO;
+  if ([scheme isEqualToString:own.scheme.lowercaseString]) return YES;
+  for (Class c in APXBuiltinProtocols()) if ([c canInitWithRequest:[NSURLRequest requestWithURL:to]]) return NO;
+  return YES;  // nobody loads what no protocol knows
 }
 - (BOOL)_apxIsBackground { return [_session _apxConfig].identifier != nil; }
 
