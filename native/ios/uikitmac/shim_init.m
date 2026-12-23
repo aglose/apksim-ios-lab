@@ -12,7 +12,9 @@
 #include "../common/ios_protocol.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -56,6 +58,19 @@ static void shim_cleanup_once(void) {
     apksim_server_destroy(srv);
   }
   apksim_shim_controls_shutdown();
+}
+
+// With the launcher gone (killed, not asked to stop) nobody is left who could end an app without a window. Asks the
+// pid it had, as a debugger that attaches becomes the parent.
+static void *launcher_watcher_thread(void *arg) {
+  pid_t launcher = (pid_t)(intptr_t)arg;
+  while (kill(launcher, 0) == 0 || errno != ESRCH) sleep(1);
+  // The cleanup waits for connections, one of which can be waiting for a main thread that does not answer.
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ _exit(130); });
+  shim_cleanup_once();
+  _exit(130);
+  return NULL;
 }
 
 static void on_request_redraw(void *ctx) {
@@ -176,9 +191,11 @@ static void start_shim_server_once(void) {
 
     gShimServer = apksim_server_start(&ctrlCfg, &backend);
     if (!gShimServer) {
-      fprintf(stderr, "[apksim] uikitmac shim: failed to start control server\n");
+      // Nobody could drive, see or stop the app.
+      fprintf(stderr, "[apksim] exit 2: cannot start the control server (port %s)\n",
+              controlSpec.length > 0 ? controlSpec.UTF8String : "auto");
       fflush(stderr);
-      return;
+      _exit(2);
     }
 
     if (cfg.dataDir.length > 0) {
@@ -280,6 +297,12 @@ static void apksim_ios_shim_init(void) {
   }
   // Clear gate immediately so child processes spawned by the app never start a second server.
   unsetenv("APKSIM_IOS_SHIM");
+
+  pid_t launcher = getppid();
+  pthread_t watcher;
+  if (launcher > 1 && pthread_create(&watcher, NULL, launcher_watcher_thread, (void *)(intptr_t)launcher) == 0) {
+    pthread_detach(watcher);
+  }
 
   @autoreleasepool {
     ApksimShimConfig *cfg = [[ApksimShimConfig alloc] init];
