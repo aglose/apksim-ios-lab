@@ -66,10 +66,8 @@
 }
 @end
 
-@implementation UIListContentConfiguration {
- @package
-  int _kind;  // for what a state changes
-}
+@implementation UIListContentConfiguration
+@synthesize text = _text, secondaryText = _secondaryText;
 static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColor *color, double size2,
                                         UIColor *color2) {
   UIListContentConfiguration *c = [[UIListContentConfiguration alloc] init];
