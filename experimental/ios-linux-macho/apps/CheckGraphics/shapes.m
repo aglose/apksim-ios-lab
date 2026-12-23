@@ -182,6 +182,85 @@ static void names(void) {
         "the family list has the names of today", "it does not");
 }
 
+// How far the ink of a letter leans to the right from its foot to its head, in pixels.
+static double lean(CGContextRef c, int w, int h) {
+  double first = -1, last = -1;
+  for (int y = 0; y < h; y++) {
+    double ink = 0, sum = 0;
+    for (int x = 0; x < w; x++) {
+      int a = at(c, x, y).a;
+      ink += a, sum += a * x;
+    }
+    if (ink > 200) last = sum / ink, first = first < 0 ? last : first;
+  }
+  CGContextRelease(c);
+  return first - last;
+}
+// Chinese text is slanted by a font's matrix, because its fonts have no italics.
+static void slanted(void) {
+  CGAffineTransform m = CGAffineTransformMake(1, 0, 0.5, 1, 0, 0);
+  UIFontDescriptor *d = [UIFontDescriptor fontDescriptorWithName:@"Helvetica" matrix:m];
+  UIFont *f = [UIFont fontWithDescriptor:d size:40], *upright = [UIFont fontWithName:@"Helvetica" size:40];
+  CHECK(d.matrix.c == 0.5 && f.fontDescriptor.matrix.c == 0.5 && [f fontWithSize:12].fontDescriptor.matrix.c == 0.5 &&
+            CGAffineTransformIsIdentity(upright.fontDescriptor.matrix) && ![f isEqual:upright] &&
+            CTFontGetMatrix((__bridge CTFontRef)f).c == 0.5,
+        "a font keeps its matrix", "%g", f.fontDescriptor.matrix.c);
+  NEAR([@"l" sizeWithAttributes:@{NSFontAttributeName : f}].width,
+       [@"l" sizeWithAttributes:@{NSFontAttributeName : upright}].width, 0.01, "and its letters their widths");
+  double leans[3];
+  for (int i = 0; i < 3; i++) {
+    CGContextRef c = bitmap(60, 60);
+    CTFontRef made = CTFontCreateWithName(CFSTR("Helvetica"), 40, i ? &m : NULL);
+    if (i < 2) {
+      CGGlyph l = 'l';
+      CTFontDrawGlyphs(made, &l, &(CGPoint){10, 15}, 1, c);
+    } else {
+      CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc]
+          initWithString:@"l" attributes:@{NSFontAttributeName : (__bridge id)made}]);
+      CGContextSetTextPosition(c, 10, 15);
+      CTLineDraw(line, c);
+      CFRelease(line);
+    }
+    CFRelease(made);
+    leans[i] = lean(c, 60, 60);
+  }
+  NEAR(leans[0], 0, 0.1, "an upright letter");
+  NEAR(leans[1], 14.5, 1.5, "a slanted glyph");
+  NEAR(leans[2], leans[1], 0.3, "a slanted line");
+}
+
+// A label with an outline: a subclass sets the mode and has the label draw the text again.
+@interface Outlined : UILabel
+@end
+@implementation Outlined
+- (void)drawTextInRect:(CGRect)rect {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSetTextDrawingMode(c, kCGTextStroke);
+  CGContextSetLineWidth(c, 2);
+  [super drawTextInRect:rect];
+}
+@end
+static void outlined(void) {
+  Px middle[2];
+  int red[2] = {0, 0};
+  for (int i = 0; i < 2; i++) {
+    UILabel *l = [[i ? [Outlined class] : [UILabel class] alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+    l.font = [UIFont boldSystemFontOfSize:90];
+    l.textAlignment = NSTextAlignmentCenter;
+    l.textColor = UIColor.redColor;
+    l.text = @"I";
+    CGContextRef c = bitmap(100, 100);
+    [l.layer renderInContext:c];
+    middle[i] = at(c, 50, 50);
+    for (int x = 0; x < 100; x++) red[i] += at(c, x, 50).a > 100 && at(c, x, 50).r > 200;
+    CGContextRelease(c);
+  }
+  PIXEL(middle[0], 255, 0, 0, 255, 1, "a letter is filled");
+  PIXEL(middle[1], 0, 0, 0, 0, 1, "one with an outline is not");
+  CHECK(red[1] >= 3 && red[1] <= 6 && red[0] > 2 * red[1], "its outline has the text's colour", "%d of %d", red[1],
+        red[0]);
+}
+
 static int links(void) {  // whether Core Text draws a link in blue: it knows no links
   CTLineRef l = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)
       courier(@"HHHH", @{NSLinkAttributeName : @"x:", NSForegroundColorAttributeName : UIColor.redColor}));
@@ -201,6 +280,8 @@ static int links(void) {  // whether Core Text draws a link in blue: it knows no
 }
 
 void shapes(void) {
+  slanted();
+  outlined();
   delegates();
   tokens();
   paths();

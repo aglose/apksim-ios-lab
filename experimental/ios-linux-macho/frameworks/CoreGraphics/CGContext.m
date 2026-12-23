@@ -1155,6 +1155,13 @@ CGPoint CGContextGetTextPosition(CGContextRef c) {
 void CGContextSetTextMatrix(CGContextRef ref, CGAffineTransform t) { STATE(ref); c->textMatrix = t; }
 CGAffineTransform CGContextGetTextMatrix(CGContextRef c) { return c ? obj(c)->textMatrix : CGAffineTransformIdentity; }
 void CGContextSetTextDrawingMode(CGContextRef ref, CGTextDrawingMode v) { STATE(ref); g->textMode = v; }
+void ApxCGContextGetTextMode(CGContextRef ref, bool *fill, bool *stroke) {
+  CGTextDrawingMode mode = ref ? obj(ref)->g->textMode : kCGTextFill;
+  *fill = mode == kCGTextFill || mode == kCGTextFillStroke || mode == kCGTextFillClip || mode == kCGTextFillStrokeClip;
+  *stroke =
+      mode == kCGTextStroke || mode == kCGTextFillStroke || mode == kCGTextStrokeClip || mode == kCGTextFillStrokeClip;
+  if (mode >= kCGTextFillClip) apx_gap("CGContextSetTextDrawingMode: clipping to text");
+}
 void CGContextSetFont(CGContextRef ref, CGFontRef v) {
   STATE(ref);
   [(id)v retain];
@@ -1175,12 +1182,8 @@ void CGContextSelectFont(CGContextRef ref, const char *name, CGFloat size, CGTex
 void ApxCGContextShowText(CGContextRef ref, ApxFont *font, CGFloat size, const uint16_t *text, size_t n) {
   STATE(ref);
   if (!font || !n) return;
-  CGTextDrawingMode mode = g->textMode;
-  bool fill =
-      mode == kCGTextFill || mode == kCGTextFillStroke || mode == kCGTextFillClip || mode == kCGTextFillStrokeClip;
-  bool stroke =
-      mode == kCGTextStroke || mode == kCGTextFillStroke || mode == kCGTextStrokeClip || mode == kCGTextFillStrokeClip;
-  if (mode >= kCGTextFillClip) apx_gap("CGContextSetTextDrawingMode: clipping to text");
+  bool fill, stroke;
+  ApxCGContextGetTextMode(ref, &fill, &stroke);
   double width = apx_text_width(font, size, text, n, NULL);
   CGRect box =
       CGRectApplyAffineTransform(CGRectMake(-size, -size, width + g->spacing * n + 2 * size, 3 * size), c->textMatrix);

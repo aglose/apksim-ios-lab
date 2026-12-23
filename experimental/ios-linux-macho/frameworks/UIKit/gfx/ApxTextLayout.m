@@ -880,7 +880,15 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     CGContextSetStrokeColorWithColor(
         c, override ? color : color_of(a[NSStrokeColorAttributeName], [UIColor colorWithCGColor:color]));
   }
-  CGFloat slant = [a[NSObliquenessAttributeName] doubleValue];
+  // Without a stroke width in the text, the context says how: labels with an outline set its mode and line width, and
+  // give the outline's colour as the text's.
+  bool fills = stroke <= 0, strokes = stroke != 0;
+  if (!strokes) {
+    ApxCGContextGetTextMode(c, &fills, &strokes);
+    if (strokes) CGContextSetStrokeColorWithColor(c, color);
+  }
+  UIFont *given = a[NSFontAttributeName];
+  CGFloat slant = [a[NSObliquenessAttributeName] doubleValue] + (given ? given._apxMatrix.c : 0);
   if ([a[NSExpansionAttributeName] doubleValue] != 0) apx_gap("NSExpansionAttributeName: text keeps its width");
   if ([a[NSTextEffectAttributeName] isKindOfClass:[NSString class]])
     apx_gap("NSTextEffectAttributeName: no letterpress");
@@ -888,8 +896,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   static const uint16_t dot = 0x2022, ellipsis = 0x2026;
 #define PUT(text, n, at) \
   do { \
-    if (stroke <= 0) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, false); \
-    if (stroke != 0) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, true); \
+    if (fills) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, false); \
+    if (strokes) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, true); \
   } while (0)
   if (slant != 0) {
     CGContextSaveGState(c);

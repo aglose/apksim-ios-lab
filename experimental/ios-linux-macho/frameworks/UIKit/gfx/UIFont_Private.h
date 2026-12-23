@@ -4,6 +4,8 @@
 @interface UIFont (Apx)
 + (UIFont *)_apxFontWithFace:(ApxFontFace *)face size:(CGFloat)size;
 @property(nonatomic, readonly) ApxFontFace *_apxFace;
+@property(nonatomic, readonly) CGAffineTransform _apxMatrix;
+- (UIFont *)_apxWithMatrix:(CGAffineTransform)matrix;
 @end
 // Text that follows the size category (adjustsFontForContentSizeCategory): fonts of a text style or of UIFontMetrics
 // get the size that the traits ask for, others stay.

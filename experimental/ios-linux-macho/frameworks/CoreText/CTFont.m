@@ -91,8 +91,7 @@ CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef d) {
 
 CFTypeID CTFontGetTypeID(void) { return (CFTypeID)(__bridge void *)[UIFont class]; }
 static CTFontRef give(UIFont *f, const CGAffineTransform *m) CF_RETURNS_RETAINED {
-  if (m && !CGAffineTransformIsIdentity(*m)) apx_gap("CTFontCreate: the font's matrix");
-  return GIVE(CTFontRef, f);
+  return GIVE(CTFontRef, m ? [f _apxWithMatrix:*m] : f);
 }
 CTFontRef CTFontCreateWithName(CFStringRef name, CGFloat size, const CGAffineTransform *m) {
   if (size == 0) size = 12;
@@ -148,7 +147,7 @@ CFTypeRef CTFontCopyAttribute(CTFontRef f, CFStringRef key) {
   return f ? GIVE(CFTypeRef, [font(f).fontDescriptor objectForKey:(__bridge NSString *)key]) : NULL;
 }
 CGFloat CTFontGetSize(CTFontRef f) { return font(f).pointSize; }
-CGAffineTransform CTFontGetMatrix(CTFontRef f) { return CGAffineTransformIdentity; }
+CGAffineTransform CTFontGetMatrix(CTFontRef f) { return f ? font(f)._apxMatrix : CGAffineTransformIdentity; }
 CTFontSymbolicTraits CTFontGetSymbolicTraits(CTFontRef f) {
   return (CTFontSymbolicTraits)font(f).fontDescriptor.symbolicTraits;
 }
@@ -343,6 +342,7 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
     CGPoint p = CGPointApplyAffineTransform(at[i], CGContextGetTextMatrix(c));
     CGContextSaveGState(c);
     CGAffineTransform m = CGContextGetTextMatrix(c);
+    CGContextSetTextMatrix(c, CGAffineTransformConcat(font(f)._apxMatrix, m));
     CGContextSetTextPosition(c, p.x, p.y);
     ApxCGContextShowText(c, font(f)._apxFace->font, font(f).pointSize, text, units);
     CGContextSetTextMatrix(c, m);
