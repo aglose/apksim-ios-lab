@@ -23,7 +23,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1856,6 +1858,7 @@ static _Atomic int gLogcatInstalled = 0;
 static int gOrigStderrFd = -1;
 static int gLogPipeReadFd = -1;
 static pthread_t gLogThread;
+static _Atomic int gLogDrained = 0;  // the tee thread has written all there was
 
 // ---- Per-slot Keychain Interposition (avoids -34018 and macOS Keychain prompts) ----
 // Ad-hoc signed UIKitForMac bundles lack Apple Team ID / keychain-access-groups
@@ -2355,7 +2358,33 @@ static void *logcat_tee_thread(void *arg) {
       write_all_fd(gOrigStderrFd, lineBuf, lineLen);
     }
   }
+  atomic_store(&gLogDrained, 1);
   return NULL;
+}
+
+// Gives stderr back, which closes the pipe, and waits a little for the tee thread to write what is still in it. A
+// signal handler calls it: only async-signal-safe functions.
+static void drain_logcat(void) {
+  if (gOrigStderrFd < 0) return;
+  (void)dup2(gOrigStderrFd, STDERR_FILENO);
+  for (int i = 0; i < 100 && !atomic_load(&gLogDrained); i++) (void)poll(NULL, 0, 2);
+}
+
+// An uncaught exception and a Swift fatalError print why and then abort or trap: the reason is in the pipe when the
+// process dies, and so is the thread that would write it.
+static void on_abort_signal(int sig) {
+  drain_logcat();
+  (void)signal(sig, SIG_DFL);
+  (void)raise(sig);
+}
+
+// Not for SIGSEGV and SIGBUS, which print nothing first: a stack overflow leaves a handler no stack to run on.
+static void install_abort_handlers(void) {
+  const int signals[] = {SIGABRT, SIGTRAP, SIGILL};
+  for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+    struct sigaction act;
+    if (sigaction(signals[i], NULL, &act) == 0 && act.sa_handler == SIG_DFL) (void)signal(signals[i], on_abort_signal);
+  }
 }
 
 void apksim_shim_controls_install_logcat(void) {
@@ -2395,6 +2424,7 @@ void apksim_shim_controls_install_logcat(void) {
 
   if (pthread_create(&gLogThread, NULL, logcat_tee_thread, NULL) == 0) {
     pthread_detach(gLogThread);
+    install_abort_handlers();
   }
 }
 
@@ -2433,10 +2463,7 @@ void apksim_shim_controls_apply_launch_locale(NSString *tag) {
 
 void apksim_shim_controls_shutdown(void) {
   fflush(stderr);
-  if (gOrigStderrFd >= 0) {
-    (void)dup2(gOrigStderrFd, STDERR_FILENO);
-  }
-  fflush(stderr);
+  drain_logcat();
 }
 
 void apksim_shim_controls_copy_quit_reason(char *buf, size_t cap) {

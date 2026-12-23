@@ -291,7 +291,8 @@ routes `network ...` commands to it.
     cannot finish, deep folders on a 512 KB stack, the choice among several apps and fat headers against
     `ios_archive.py`, and 8000 mutated files under AddressSanitizer and UBSan.
   - `scripts/ios-shim-exit-check.py`: the exit status and line of `--timeout`, `quit` and the app's own `exit()`, with
-    the functions of `shim_init.m` that decide it and the real control server.
+    the functions of `shim_init.m` that decide it and the real control server; and, with those of `shim_controls.m`,
+    that what an app prints to stderr before it aborts, traps or quits comes out.
   - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
     `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
     MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).
