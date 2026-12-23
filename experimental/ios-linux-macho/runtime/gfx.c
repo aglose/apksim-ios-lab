@@ -797,7 +797,10 @@ void apx_text_path(void *cr, ApxFont *f, double size, const uint16_t *text, size
 #define MAX_SIDE 32767
 
 static int size_ok(uint32_t w, uint32_t h) {
-  return w && h && w <= MAX_SIDE && h <= MAX_SIDE && (uint64_t)w * h <= MAX_PIXELS;
+  if (!w || !h) return 0;
+  if (w <= MAX_SIDE && h <= MAX_SIDE && (uint64_t)w * h <= MAX_PIXELS) return 1;
+  apx_gap("image: a side of more than 32767 pixels, or more than 100 million of them");  // as ImageIO.m says it
+  return 0;
 }
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -872,7 +875,8 @@ static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
     if (n > len - at - 12) break;
     if (!memcmp(tag, "IHDR", 4) && n >= 13 && !raw) {
       w = be32(data), h = be32(data + 4), depth = data[8], type = data[9], interlace = data[12];
-      if (!size_ok(w, h) || depth != 8 || (type != 2 && type != 6) || interlace > 1) {
+      if (!size_ok(w, h)) return NULL;
+      if (depth != 8 || (type != 2 && type != 6) || interlace > 1) {
         apx_gap("image: CgBI PNG that is not 8-bit RGB(A)");
         return NULL;
       }
