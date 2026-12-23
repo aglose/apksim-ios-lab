@@ -98,6 +98,7 @@ static BOOL in_mode(NSRunLoop *l, uint32_t modes, uint32_t mode) {
   return modes & mode || (modes & COMMON && l->_common & mode);
 }
 static BOOL active(NSRunLoop *l, uint32_t modes) { return in_mode(l, modes, l->_running ?: DEFAULT); }
+static void drop_performs(NSRunLoop *l);
 - (id)init {
   if ((self = [super init])) {
     pthread_mutex_init(&_lock, NULL);
@@ -111,6 +112,7 @@ static BOOL active(NSRunLoop *l, uint32_t modes) { return in_mode(l, modes, l->_
   return self;
 }
 - (void)dealloc {
+  drop_performs(self);
   for (NSTimer *t in _timers) t->_loop = nil;
   for (__CFRunLoopSource *s in _sources) s->_loop = nil;
   for (__CFRunLoopObserver *o in _observers) o->_loop = nil;
@@ -533,12 +535,13 @@ static NSTimer *schedule(NSTimer *t) { [[NSRunLoop currentRunLoop] addTimer:t fo
   @package
   id _target, _arg;
   SEL _selector;
-  NSTimer *_timer;
+  NSTimer *_timer;   // which keeps this until it fires or is invalidated
+  NSRunLoop *_loop;  // not retained: when it goes, so do its requests
 }
 @end
 static NSMutableArray *delayed;  // under its class's lock
 @implementation _APXDelayedPerform
-- (void)dealloc { [_target release]; [_arg release]; [super dealloc]; }
+- (void)dealloc { [_target release]; [_arg release]; [_timer release]; [super dealloc]; }
 - (void)go:(NSTimer *)t {
   @synchronized([_APXDelayedPerform class]) { [delayed removeObjectIdenticalTo:self]; }
   ((void (*)(id, SEL, id))objc_msgSend)(_target, _selector, _arg);
@@ -554,24 +557,24 @@ static NSMutableArray *delayed;  // under its class's lock
   p->_target = [self retain];
   p->_arg = [arg retain];
   p->_selector = sel;
+  p->_loop = [NSRunLoop currentRunLoop];
+  p->_timer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:MAX(delay, 0)] interval:0 target:p
+                                       selector:@selector(go:) userInfo:nil repeats:NO];
   @synchronized([_APXDelayedPerform class]) {
     if (!delayed) delayed = [[NSMutableArray alloc] init];
     [delayed addObject:p];
   }
-  NSTimer *t = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:MAX(delay, 0)] interval:0 target:p
-                                        selector:@selector(go:) userInfo:nil repeats:NO];
-  p->_timer = t;
-  for (NSString *mode in modes) [[NSRunLoop currentRunLoop] addTimer:t forMode:mode];
-  [t release];
+  for (NSString *mode in modes) [p->_loop addTimer:p->_timer forMode:mode];
   [p release];
 }
-static void cancel(id target, SEL sel, id arg) {
+// Only the requests of this run loop: each one is cancelled on the thread that made it.
+static void cancel(NSRunLoop *loop, id target, SEL sel, id arg) {  // target nil: all of them
   NSMutableArray *found = nil;
   @synchronized([_APXDelayedPerform class]) {
     for (NSUInteger i = [delayed count]; i--;) {
       _APXDelayedPerform *p = [delayed objectAtIndex:i];
-      if (p->_target != target || (sel && (p->_selector != sel || (p->_arg != arg && ![p->_arg isEqual:arg]))))
-        continue;
+      if (p->_loop != loop || (target && p->_target != target)) continue;
+      if (sel && (p->_selector != sel || (p->_arg != arg && ![p->_arg isEqual:arg]))) continue;
       if (!found) found = [NSMutableArray array];
       [found addObject:p];
       [delayed removeObjectAtIndex:i];
@@ -579,10 +582,13 @@ static void cancel(id target, SEL sel, id arg) {
   }
   for (_APXDelayedPerform *p in found) [p->_timer invalidate];
 }
+static void drop_performs(NSRunLoop *l) { cancel(l, nil, NULL, nil); }
 + (void)cancelPreviousPerformRequestsWithTarget:(id)target selector:(SEL)sel object:(id)arg {
-  cancel(target, sel, arg);
+  if (target) cancel([NSRunLoop currentRunLoop], target, sel, arg);
 }
-+ (void)cancelPreviousPerformRequestsWithTarget:(id)target { cancel(target, NULL, nil); }
++ (void)cancelPreviousPerformRequestsWithTarget:(id)target {
+  if (target) cancel([NSRunLoop currentRunLoop], target, NULL, nil);
+}
 @end
 
 // ---- CFRunLoop ----

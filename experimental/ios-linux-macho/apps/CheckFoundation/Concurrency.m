@@ -95,6 +95,32 @@ void check_loop(void) {
   [NSObject cancelPreviousPerformRequestsWithTarget:d];
   spin(0.02);
   INT(d->done, 1);
+  // A thread that ends without running its loop takes its requests along, and what they hold.
+  __weak Doer *left;
+  @autoreleasepool {
+    Doer *asked = [Doer new];
+    left = asked;
+    NSThread *thread = [[NSThread alloc] initWithBlock:^{
+      for (int i = 0; i < 50; i++) [asked performSelector:@selector(take:) withObject:@(i) afterDelay:0];
+      [d performSelector:@selector(take:) withObject:@"never" afterDelay:0];
+    }];
+    [thread start];
+    until(^{ return thread.finished; });
+  }
+  until(^BOOL { return left == nil; });
+  CHECK(left == nil);
+  // Another thread's requests are not this one's to cancel.
+  [d performSelector:@selector(take:) withObject:@"mine" afterDelay:0];
+  __block BOOL over = NO;
+  [NSThread detachNewThreadWithBlock:^{
+    [NSObject cancelPreviousPerformRequestsWithTarget:d];
+    over = YES;
+  }];
+  until(^{ return over; });
+  spin(0.02);
+  SAME(d->order.lastObject, @"mine");
+  [NSObject cancelPreviousPerformRequestsWithTarget:d];
+  INT(d->done, 2);
   // Modes
   NSRunLoopMode mine = @"dev.apksim.mode";
   CHECK(![NSRunLoop.mainRunLoop runMode:mine beforeDate:NSDate.distantFuture]);  // nothing in it
