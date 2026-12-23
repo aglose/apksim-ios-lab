@@ -1,4 +1,5 @@
 #import <UserNotifications/UserNotifications.h>
+#import <UIKit/UIUserNotificationSettings.h>
 #import "ApxSystem_Private.h"
 
 // Every value of this framework to and from a property list: what it is copied, compared, archived and saved by.
@@ -69,3 +70,17 @@
 void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
                    void (^chosen)(NSString *action, NSString *text));
 void ApxBannerWithdraw(NSArray<NSString *> *identifiers);  // nil: any
+
+// ---- UILocalNotification and UIUserNotificationSettings ----
+@interface ApxLocalTrigger : UNNotificationTrigger {
+ @package
+  NSDictionary *_notification;
+}
+@end
+// To the app's delegate, when the request is of a UILocalNotification. No action: it came while the app is active.
+BOOL ApxTellLocalNotification(UNNotificationRequest *request, NSString *action, NSString *text);
+@interface UNUserNotificationCenter (ApxLocal)
+- (NSArray<UNNotificationRequest *> *)_apxPendingRequests;
+- (UNAuthorizationOptions)_apxAllowed;
+@property (nonatomic, strong, setter=_apxSetSettings:) UIUserNotificationSettings *_apxSettings;
+@end

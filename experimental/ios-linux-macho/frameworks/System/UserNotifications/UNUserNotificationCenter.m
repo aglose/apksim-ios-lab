@@ -81,6 +81,7 @@ enum { MaxPending = 64 };
   UNAuthorizationOptions _asked;
   NSSet<UNNotificationCategory *> *_categories;
   NSTimer *_timer;  // main thread
+  UIUserNotificationSettings *_settings;
 }
 + (UNUserNotificationCenter *)currentNotificationCenter {
   static UNUserNotificationCenter *shared;
@@ -153,6 +154,11 @@ enum { MaxPending = 64 };
                                              UNAuthorizationStatusAuthorized, UNAuthorizationStatusProvisional};
   return of[ApxPermission(@"notifications") + 1];
 }
+- (UNAuthorizationOptions)_apxAllowed {
+  return [self _apxStatus] >= UNAuthorizationStatusAuthorized ? _asked ?: AllOptions : 0;
+}
+- (UIUserNotificationSettings *)_apxSettings { return _settings; }
+- (void)_apxSetSettings:(UIUserNotificationSettings *)settings { _settings = settings; }
 - (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options
                       completionHandler:(void (^)(BOOL, NSError *))done {
   os_unfair_lock_lock(&_lock);
@@ -262,6 +268,13 @@ enum { MaxPending = 64 };
       latest = p;
   [_pending removeObjectIdenticalTo:latest];
 }
+- (NSArray<UNNotificationRequest *> *)_apxPendingRequests {
+  NSMutableArray *all = [NSMutableArray array];
+  os_unfair_lock_lock(&_lock);
+  for (ApxPending *p in _pending) [all addObject:p->_request];
+  os_unfair_lock_unlock(&_lock);
+  return all;
+}
 - (void)getPendingNotificationRequestsWithCompletionHandler:(void (^)(NSArray<UNNotificationRequest *> *))done {
   dispatch_async(_callouts, ^{
     NSMutableArray *all = [NSMutableArray array];
@@ -355,6 +368,7 @@ enum { MaxPending = 64 };
   }
   // In the foreground nothing shows unless the delegate says so.
   id<UNUserNotificationCenterDelegate> d = self.delegate;
+  if (!d && ApxTellLocalNotification(request, nil, nil)) return;
   if (![d respondsToSelector:@selector(userNotificationCenter:willPresentNotification:withCompletionHandler:)]) return;
   __block BOOL answered = NO;
   [d userNotificationCenter:self willPresentNotification:n
@@ -398,6 +412,7 @@ enum { MaxPending = 64 };
     if ([a.identifier isEqualToString:action]) opens = (a.options & UNNotificationActionOptionForeground) != 0;
   void (^tell)(void) = ^{
     id<UNUserNotificationCenterDelegate> d = self.delegate;
+    if (!d && ApxTellLocalNotification(n.request, action, text)) return;
     if (![d respondsToSelector:@selector(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)])
       return;
     [d userNotificationCenter:self

@@ -5,7 +5,8 @@
 #import <UIKit/UIInterface.h>
 #import <UIKit/UIResponder.h>
 @class UIWindow, UIView, UIViewController, UIApplication, UIScene, UISceneSession, UISceneConfiguration,
-    UISceneConnectionOptions, UISceneActivationRequestOptions, UIApplicationShortcutItem, UIUserNotificationSettings;
+    UISceneConnectionOptions, UISceneActivationRequestOptions, UIApplicationShortcutItem, UIUserNotificationSettings,
+    UILocalNotification;
 @protocol UIApplicationDelegate;
 typedef NS_ENUM(NSInteger, UIApplicationState) {
   UIApplicationStateActive, UIApplicationStateInactive, UIApplicationStateBackground
@@ -32,6 +33,10 @@ UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum,
 @interface UIResponder (UIUserActivityRestoring) <UIUserActivityRestoring>
 @end
 
+typedef NS_OPTIONS(NSUInteger, UIRemoteNotificationType) {
+  UIRemoteNotificationTypeNone = 0, UIRemoteNotificationTypeBadge = 1 << 0, UIRemoteNotificationTypeSound = 1 << 1,
+  UIRemoteNotificationTypeAlert = 1 << 2, UIRemoteNotificationTypeNewsstandContentAvailability = 1 << 3,
+};
 @interface UIApplication : UIResponder
 @property(class, nonatomic, readonly) UIApplication *sharedApplication;
 @property(nonatomic, assign) id<UIApplicationDelegate> delegate;
@@ -54,6 +59,7 @@ UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum,
 @property(nonatomic, getter=isStatusBarHidden) BOOL statusBarHidden;
 - (void)setStatusBarHidden:(BOOL)hidden withAnimation:(UIStatusBarAnimation)animation;
 @property(nonatomic) UIInterfaceOrientation statusBarOrientation;
+- (void)setStatusBarOrientation:(UIInterfaceOrientation)interfaceOrientation animated:(BOOL)animated;
 - (UIInterfaceOrientationMask)supportedInterfaceOrientationsForWindow:(UIWindow *)window;
 @property(nonatomic, readonly) NSTimeInterval statusBarOrientationAnimationDuration;
 @property(nonatomic, readonly) CGRect statusBarFrame;
@@ -85,6 +91,9 @@ UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum,
 - (void)unregisterForRemoteNotifications;
 @property(nonatomic, readonly, getter=isRegisteredForRemoteNotifications) BOOL registeredForRemoteNotifications;
 - (void)registerUserNotificationSettings:(UIUserNotificationSettings *)notificationSettings;
+@property(nonatomic, readonly) UIUserNotificationSettings *currentUserNotificationSettings;
+- (void)registerForRemoteNotificationTypes:(UIRemoteNotificationType)types;
+@property(nonatomic, readonly) UIRemoteNotificationType enabledRemoteNotificationTypes;
 - (void)beginReceivingRemoteControlEvents;
 - (void)endReceivingRemoteControlEvents;
 @property(nonatomic, copy) NSArray<UIApplicationShortcutItem *> *shortcutItems;
@@ -117,6 +126,18 @@ UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum,
 - (void)application:(UIApplication *)application
     didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken;
 - (void)application:(UIApplication *)application didFailToRegisterForRemoteNotificationsWithError:(NSError *)error;
+- (void)application:(UIApplication *)application
+    didRegisterUserNotificationSettings:(UIUserNotificationSettings *)notificationSettings;
+- (void)application:(UIApplication *)application didReceiveLocalNotification:(UILocalNotification *)notification;
+- (void)application:(UIApplication *)application
+    handleActionWithIdentifier:(NSString *)identifier
+          forLocalNotification:(UILocalNotification *)notification
+             completionHandler:(void (^)(void))completionHandler;
+- (void)application:(UIApplication *)application
+    handleActionWithIdentifier:(NSString *)identifier
+          forLocalNotification:(UILocalNotification *)notification
+              withResponseInfo:(NSDictionary *)responseInfo
+             completionHandler:(void (^)(void))completionHandler;
 - (void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo;
 - (void)application:(UIApplication *)application
     didReceiveRemoteNotification:(NSDictionary *)userInfo

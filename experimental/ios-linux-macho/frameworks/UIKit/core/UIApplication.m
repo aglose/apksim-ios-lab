@@ -210,6 +210,8 @@ static id no_status_bar(void) {
 }
 - (void)setStatusBarOrientation:(UIInterfaceOrientation)orientation {
 }
+- (void)setStatusBarOrientation:(UIInterfaceOrientation)orientation animated:(BOOL)animated {
+}
 - (NSTimeInterval)statusBarOrientationAnimationDuration {
   return 0.3;
 }
@@ -332,8 +334,6 @@ static BOOL systemScheme(NSString *scheme) {
 }
 - (BOOL)isRegisteredForRemoteNotifications {
   return NO;
-}
-- (void)registerUserNotificationSettings:(UIUserNotificationSettings *)settings {
 }
 - (void)beginReceivingRemoteControlEvents {
 }
