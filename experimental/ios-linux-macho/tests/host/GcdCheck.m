@@ -175,6 +175,27 @@ static void sources(void) {
   CHECK(ticks == 1);
   dispatch_source_cancel(t);
 }
+// What the other handlers captured is gone when the cancel handler runs: that may tell another thread that all of it is over.
+static void cancelled(void) {
+  dispatch_queue_t q = serial("cancelled");
+  for (int registered = 0; registered < 2; registered++) {
+    gone = 0;
+    __block int before = -1;
+    dispatch_semaphore_t over = dispatch_semaphore_create(0);
+    dispatch_source_t t = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+    @autoreleasepool {
+      Tracked *one = [Tracked new], *two = [Tracked new];
+      dispatch_source_set_event_handler(t, ^{ (void)one; });
+      dispatch_source_set_registration_handler(t, ^{ (void)two; });
+    }
+    dispatch_source_set_cancel_handler(t, ^{ before = gone; dispatch_semaphore_signal(over); });
+    if (registered) dispatch_resume(t);
+    dispatch_sync(q, ^{});
+    dispatch_source_cancel(t);
+    if (!registered) dispatch_resume(t);
+    CHECK(dispatch_semaphore_wait(over, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && before == 2);
+  }
+}
 static void timers(void) {
   // Set again, a timer forgets the events of before, one whose handler is queued already too.
   dispatch_queue_t q = serial("timers");
@@ -445,6 +466,7 @@ int main(void) {
   inactive();
   times();
   sources();
+  cancelled();
   timers();
   woken();
   regular_files();
