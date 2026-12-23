@@ -33,7 +33,18 @@ PARTS = {
     "string-processing": (f"https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/refs/tags/{TAG}",
                           "b0ab328fe9f80f08b71ee6c5e81c7c3a001c5d924b207b5a16d8027815ba1998", "Sources/_RegexParser/Regex/Parse/Parse.swift",
                           ("Sources/", "LICENSE.txt")),
+    # What foundation.py builds Foundation's Swift side from.
+    "swift-foundation": (f"https://codeload.github.com/swiftlang/swift-foundation/tar.gz/refs/tags/{TAG}",
+                         "74cab7e91cf083465720f9c82dc57b659ec744d1ceba5964a0fdc4a3134f4687", "Sources/FoundationEssentials/Data/Data.swift",
+                         ("Sources/", "Tests/", "LICENSE.md", "NOTICE.txt")),
+    "foundation-icu": (f"https://codeload.github.com/swiftlang/swift-foundation-icu/tar.gz/refs/tags/{TAG}",
+                       "ab52bcc8638ec3a88c6931838fcf101e0153a7c67ac359c91a7038a939acce93", "icuSources/common/icu_packaged_data.cpp",
+                       ("icuSources/", "LICENSE.md")),
+    "swift-collections": ("https://codeload.github.com/apple/swift-collections/tar.gz/refs/tags/1.1.4",
+                          "41f15c8768f726c0cd4f4b0c63eea7b241c11260b82c33f0b1f4bb8737cabe43", "Sources/OrderedCollections/OrderedSet/OrderedSet.swift",
+                          ("Sources/", "LICENSE.txt")),
 }
+CORE = ("toolchain", "swift-src", "string-processing")
 
 
 def fetch_part(name, to):
@@ -68,7 +79,7 @@ def fetch_part(name, to):
     print(f"fetched {name} {VERSION} into {to}", flush=True)
 
 
-def fetch(dest, names=tuple(PARTS)):
+def fetch(dest, names=CORE):
     """The folder of each part."""
     home, out = os.environ.get("APKSIM_SWIFT_HOME"), {}
     for name in names:

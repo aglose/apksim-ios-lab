@@ -33,6 +33,7 @@ def load(path, name):
 
 b = load(TOP / "build.py", "runner_build")
 fetch = load(HERE / "fetch.py", "swift_fetch")
+foundation = load(HERE / "foundation.py", "swift_foundation")
 OUT = b.OUT / "swift"
 LIB, MODULES, GEN = OUT / "lib", OUT / "modules", OUT / "gen"
 MIN_IOS = "15.0"
@@ -96,8 +97,12 @@ class Build:
         b.load(b.CXX / "fetch.py").fetch(b.CXX_SRC)
         for d in (LIB, MODULES, GEN, OUT / "keys"):
             d.mkdir(parents=True, exist_ok=True)
-        self.seen = {}
+        self.seen, self.gen_dir, self.digest_of = {}, GEN, digest
         self.generate()
+
+    def part(self, name):
+        """A folder of sources that only some libraries need."""
+        return fetch.fetch(OUT / "from", (name,))[name]
 
     # ---- Generated sources ----
     def generate(self):
@@ -237,7 +242,7 @@ class Build:
         if not self.fresh(module, key, obj, out):
             obj.parent.mkdir(parents=True, exist_ok=True)
             print(f"compiling {module}", flush=True)
-            listed, rules = self.write(OUT / "obj" / f"{module}.files", "\n".join(map(str, sources)) + "\n"), obj.with_suffix(".d")
+            listed, rules = self.write(OUT / "obj" / f"{module}.files", "".join(f'"{s}"\n' if " " in str(s) else f"{s}\n" for s in sources)), obj.with_suffix(".d")
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules, f"@{listed}")
             self.done(module, key, rules, [out])
         return obj
@@ -347,6 +352,12 @@ class Build:
                          ["-parse-stdlib", "-strict-memory-safety", "-enable-experimental-feature", "AllowUnsafeAttribute"], stdlib=False)
         self.link("swiftDistributed", [obj, *self.native("swiftDistributed", [folder / "DistributedActor.cpp"])], ["swiftCore", "swift_Concurrency"])
 
+    def icu(self):
+        foundation.icu(self)
+
+    def foundation(self):
+        foundation.build(self)
+
     # ---- Apps (build.py) ----
     def app(self, module, sources, out, flags=()):
         """The Swift code of an app or of a framework in it as Xcode compiles it: one object file, MODULE.swiftmodule for the
@@ -372,16 +383,16 @@ class Build:
         return obj
 
 
-LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed"]
+LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed", "foundation"]
 
 
 def main():
     wanted = sys.argv[1:] or LIBRARIES
     for w in wanted:
-        if w not in LIBRARIES:
+        if w not in LIBRARIES and w != "icu":
             sys.exit(f"swift/build.py: no library {w}; there are: {' '.join(LIBRARIES)}")
     build = Build()
-    for name in LIBRARIES:
+    for name in ["icu", *LIBRARIES]:
         if name in wanted:
             getattr(build, name)()
 

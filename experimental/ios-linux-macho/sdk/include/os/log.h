@@ -35,7 +35,7 @@ typedef enum : uint8_t {
     os_log_type_t type_ = (os_log_type_t)(type); \
     if (os_log_type_enabled(log_, type_)) { \
       __attribute__((aligned(16))) uint8_t buf_[__builtin_os_log_format_buffer_size(format, ##__VA_ARGS__)]; \
-      _os_log_impl(&__dso_handle, log_, type_, format, __builtin_os_log_format(buf_, format, ##__VA_ARGS__), (uint32_t)sizeof(buf_)); \
+      _os_log_impl(&__dso_handle, log_, type_, format, (uint8_t *)__builtin_os_log_format(buf_, format, ##__VA_ARGS__), (uint32_t)sizeof(buf_)); \
     } \
   })
 #define os_log(log, ...) os_log_with_type(log, OS_LOG_TYPE_DEFAULT, __VA_ARGS__)

@@ -322,6 +322,9 @@ static void *sh_mmap(void *a, size_t n, int prot, int flags, int fd, off_t off) 
   return mmap(a, n, prot, f, fd, off);
 }
 static int sh_msync(void *a, size_t n, int flags) { return msync(a, n, (flags & 3) | (flags & 0x10 ? MS_SYNC : 0)); }
+static int sh_posix_madvise(void *a, size_t n, int advice) {  // DONTNEED is a hint on Darwin, and loses the pages on Linux
+  return advice >= 0 && advice <= 3 ? posix_madvise(a, n, advice) : advice == 4 ? 0 : EINVAL;
+}
 static int sh_madvise(void *a, size_t n, int advice) {
   if (advice == 5 || advice == 7) { madvise(a, n, MADV_FREE); return 0; }  // MADV_FREE and FREE_REUSABLE: private memory only
   if (advice >= 0 && advice <= 3) return madvise(a, n, advice);
@@ -1049,7 +1052,7 @@ const ApxSym apx_syms_libc[] = {
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_fstatat", sh_fstatat), AS("_mkdir", sh_mkdir),
     AS("_chmod", sh_chmod), AS("_opendir", sh_opendir), AS("_readdir", sh_readdir), AS("_closedir", sh_closedir),
     AS("_rewinddir", sh_rewinddir), AS("_dirfd", sh_dirfd), AS("_telldir", sh_telldir), AS("_seekdir", sh_seekdir), AS("_fdopendir", sh_fdopendir),
-    AS("_readdir_r", sh_readdir_r), AS("_alphasort", sh_alphasort), AS("_scandir", sh_scandir), AS("_mmap", sh_mmap), X(munmap) X(mprotect) AS("_madvise", sh_madvise), AS("_msync", sh_msync),
+    AS("_readdir_r", sh_readdir_r), AS("_alphasort", sh_alphasort), AS("_scandir", sh_scandir), AS("_mmap", sh_mmap), X(munmap) X(mprotect) AS("_madvise", sh_madvise), AS("_posix_madvise", sh_posix_madvise), AS("_msync", sh_msync),
     AS("_sysconf", sh_sysconf), X(getpagesize) {"_vm_page_size", &vm_page_size}, X(flock)
     // process
     X(getpid) X(getppid) X(getuid) X(geteuid) X(getgid) X(getegid) AS("__exit", sh_quick_exit), X(usleep) X(sleep)
