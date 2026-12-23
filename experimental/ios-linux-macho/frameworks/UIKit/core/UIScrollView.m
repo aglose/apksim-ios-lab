@@ -80,11 +80,12 @@ static void axisStart(Axis *a, double x, double v, double low, double high, doub
     a->target = edge;
   }
 }
-static double axisAt(Axis *a, double t, double spring, BOOL *done) {
+static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speedNow) {
   double speed = 0;
+  *speedNow = 0;
   if (a->mode == 0) return a->from;
   if (a->mode == 1 && t < a->hit) {
-    speed = a->velocity * exp(-a->rate * t);
+    speed = *speedNow = a->velocity * exp(-a->rate * t);
     if (fabs(speed) >= 12) {
       *done = NO;
       return a->from + (a->velocity - speed) / a->rate;
@@ -93,6 +94,7 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done) {
   }
   double d = a->mode == 1 ? springAt(0, a->hitSpeed, spring, t - a->hit, &speed)
                           : springAt(a->from - a->target, a->velocity, spring, t, &speed);
+  *speedNow = speed;
   if (fabs(d) < 0.3 && fabs(speed) < 10) return a->target;
   *done = NO;
   return a->target + d;
@@ -640,12 +642,38 @@ static double page(double from, double now, double v, double size, double low, d
     return;
   }
   BOOL done = YES;
-  CGPoint p = CGPointMake(axisAt(&_x, t, _springRate, &done), axisAt(&_y, t, _springRate, &done));
+  double speed;
+  CGPoint p = CGPointMake(axisAt(&_x, t, _springRate, &done, &speed), axisAt(&_y, t, _springRate, &done, &speed));
   apxRound(self, &p);
   [self _apxSetOffset:p];
   if (!done || !_deceleratingNow) return;
   [self _apxStop];
   if ([d respondsToSelector:@selector(scrollViewDidEndDecelerating:)]) [d scrollViewDidEndDecelerating:self];
+}
+static void axisFollow(Axis *a, double t, double spring, double x, double by, double low, double high, BOOL bounces) {
+  BOOL done;
+  double speed;
+  axisAt(a, t, spring, &done, &speed);
+  if (a->mode == 1) {
+    axisStart(a, x, speed, low, high, exp(-a->rate / 1000), bounces);
+  } else {
+    a->from = x;
+    a->velocity = speed;
+    a->target = fmin(high, fmax(low, a->target + by));
+  }
+}
+- (void)_apxFollow:(CGPoint)by {
+  double t = ApxAnimScale > 0 ? (apx_now() - _startTime) / ApxAnimScale : 1e6;
+  CGRect b = CGRectOffset(self.bounds, by.x, by.y);
+  _dragFrom = CGPointMake(_dragFrom.x + by.x, _dragFrom.y + by.y);
+  _animateFrom = CGPointMake(_animateFrom.x + by.x, _animateFrom.y + by.y);
+  _animateTo = CGPointMake(_animateTo.x + by.x, _animateTo.y + by.y);
+  if (!CGPointEqualToPoint(by, CGPointZero)) self.bounds = b;
+  if (!_deceleratingNow) return;
+  CGRect r = [self _apxRange];
+  axisFollow(&_x, t, _springRate, b.origin.x, by.x, CGRectGetMinX(r), CGRectGetMaxX(r), _bounces);
+  axisFollow(&_y, t, _springRate, b.origin.y, by.y, CGRectGetMinY(r), CGRectGetMaxY(r), _bounces);
+  _startTime = apx_now();
 }
 - (void)didMoveToWindow {
   [super didMoveToWindow];

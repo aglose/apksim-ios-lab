@@ -329,6 +329,10 @@ static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath 
       return;
     }
     ApxElementKey *k = key;
+    if (k->_path.length < 2) {
+      now[k] = size;
+      return;
+    }
     NSInteger s = [u sectionAfter:k->_path.section];
     if (s == NSNotFound || [u reloadsSection:k->_path.section]) return;
     NSIndexPath *p = k->_path.section == s ? k->_path : [NSIndexPath indexPathForItem:k->_path.item inSection:s];
