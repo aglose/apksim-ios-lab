@@ -101,6 +101,7 @@ void ApxCGContextSetBase(CGContextRef c) {
   if (c) obj(c)->start = obj(c)->g->ctm;
 }
 
+CGColorRef ApxCGContextGetFillColor(CGContextRef c) { return c ? (CGColorRef)obj(c)->g->fill : NULL; }
 cairo_t *ApxCGContextGetCairo(CGContextRef c) { return c ? obj(c)->cr : NULL; }
 
 CGContextRef CGContextRetain(CGContextRef c) { return (CGContextRef)[(id)c retain]; }

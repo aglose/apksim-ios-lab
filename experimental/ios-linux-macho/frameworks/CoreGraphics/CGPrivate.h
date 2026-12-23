@@ -14,6 +14,8 @@ CGContextRef ApxCGContextCreateWithCairo(cairo_t *cr, CGFloat scale);
 void ApxCGContextSetBase(CGContextRef c);
 // A colour that tiles an image at scale pixels per point.
 CGColorRef ApxCGColorCreateWithPatternImage(CGImageRef image, CGFloat scale);
+// The state's fill colour, borrowed.
+CGColorRef ApxCGContextGetFillColor(CGContextRef c);
 // The cairo context behind a CGContext, with the CTM and clip of the CGContext applied. Pair every call with a cairo_save/
 // cairo_restore around what you change.
 cairo_t *ApxCGContextGetCairo(CGContextRef c);

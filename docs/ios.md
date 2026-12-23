@@ -113,6 +113,9 @@ apksim serve --apps ./builds --allow-beam
   still catalog, upload, and share iOS builds. Its API marks iOS entries with `"serverSupported": false` and
   `"beamSupported": true`, and the browser guides Mac visitors to launch the build locally with `apksim beam`
   (**"Run on this Mac"**).
+- **No sandbox for a beamed iOS app:** a beamed APK runs in the beam sandbox (docs/beam.md); an iOS build runs as an
+  ordinary Mac process with the access of whoever started the agent, and the consent prompt says so. "Always Allow" for
+  a site covers its iOS builds too: choose it only for a site whose builds you would open on this Mac anyway.
 - **Data container handoff:** Moving a session with its data uses `export-data` and `import-data` over the
   control channel to pack and unpack the app's `Documents/`, `Library/` (excluding transient caches), and
   `tmp/` directories safely.
