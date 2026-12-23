@@ -27,9 +27,9 @@ typedef NS_ENUM(NSInteger, UIGraphicsImageRendererFormatRange) {
 - (instancetype)initWithSize:(CGSize)size;
 - (instancetype)initWithSize:(CGSize)size format:(UIGraphicsImageRendererFormat *)format;
 - (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsImageRendererFormat *)format;
-- (UIImage *)imageWithActions:(UIGraphicsImageDrawingActions)actions;
-- (NSData *)PNGDataWithActions:(UIGraphicsImageDrawingActions)actions;
-- (NSData *)JPEGDataWithCompressionQuality:(CGFloat)compressionQuality actions:(UIGraphicsImageDrawingActions)actions;
+- (UIImage *)imageWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
+- (NSData *)PNGDataWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
+- (NSData *)JPEGDataWithCompressionQuality:(CGFloat)compressionQuality actions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
 @end
 NS_ASSUME_NONNULL_END
 #endif

@@ -112,7 +112,7 @@ static BOOL refuse(NSError **error) {
 - (instancetype)init { return [self initWithConcurrencyType:NSPrivateQueueConcurrencyType]; }
 - (BOOL)hasChanges { return NO; }
 - (void)performBlock:(void (^)(void))block { dispatch_async(_queue ?: dispatch_get_main_queue(), block); }
-- (void)performBlockAndWait:(void (^)(void))block { block(); }  // nothing is kept, so there is nothing to protect
+- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block { block(); }  // nothing is kept, so there is nothing to protect
 - (NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error {
   refuse(error);
   return nil;

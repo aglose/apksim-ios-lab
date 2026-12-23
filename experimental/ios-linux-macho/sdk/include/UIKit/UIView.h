@@ -209,7 +209,7 @@ NS_SWIFT_UI_ACTOR
 + (void)setAnimationTransition:(UIViewAnimationTransition)transition forView:(UIView *)view cache:(BOOL)cache;
 + (void)setAnimationsEnabled:(BOOL)enabled;
 @property(class, nonatomic, readonly) BOOL areAnimationsEnabled;
-+ (void)performWithoutAnimation:(void (^)(void))actionsWithoutAnimation;
++ (void)performWithoutAnimation:(NS_NOESCAPE void (^)(void))actionsWithoutAnimation;
 @property(class, nonatomic, readonly) NSTimeInterval inheritedAnimationDuration;
 @end
 
@@ -254,7 +254,7 @@ NS_SWIFT_UI_ACTOR
                     completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)modifyAnimationsWithRepeatCount:(CGFloat)count
                            autoreverses:(BOOL)autoreverses
-                             animations:(void (^)(void))animations;
+                             animations:(NS_NOESCAPE void (^)(void))animations;
 @end
 @interface UIView (UIViewKeyframeAnimations)
 + (void)animateKeyframesWithDuration:(NSTimeInterval)duration

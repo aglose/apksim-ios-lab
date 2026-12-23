@@ -209,7 +209,7 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
 + (void)setCurrentTraitCollection:(UITraitCollection *)t {
   ApxSwapTraits(t);
 }
-- (void)performAsCurrentTraitCollection:(void (^)(void))actions {
+- (void)performAsCurrentTraitCollection:(NS_NOESCAPE void (^)(void))actions {
   UITraitCollection *before = ApxSwapTraits(self);
   actions();
   ApxSwapTraits(before);

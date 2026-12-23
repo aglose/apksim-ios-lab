@@ -64,7 +64,7 @@ CG_EXTERN bool CGPathContainsPoint(CGPathRef path, const CGAffineTransform *_Nul
 CG_EXTERN void CGPathApply(CGPathRef path, void *_Nullable info, CGPathApplierFunction _Nullable function)
     CF_SWIFT_NAME(CGPath.apply(self:info:function:));
 #ifdef __BLOCKS__
-CG_EXTERN void CGPathApplyWithBlock(CGPathRef path, CGPathApplyBlock block) CF_SWIFT_NAME(CGPath.applyWithBlock(self:_:));
+CG_EXTERN void CGPathApplyWithBlock(CGPathRef path, CGPathApplyBlock CF_NOESCAPE block) CF_SWIFT_NAME(CGPath.applyWithBlock(self:_:));
 #endif
 CG_END_AUDITED
 #endif

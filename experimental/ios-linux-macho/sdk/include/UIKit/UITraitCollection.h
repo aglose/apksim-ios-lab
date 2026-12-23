@@ -55,7 +55,7 @@ typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
 + (UITraitCollection *)traitCollectionWithActiveAppearance:(UIUserInterfaceActiveAppearance)appearance;
 @property(nonatomic, readonly) UIUserInterfaceActiveAppearance activeAppearance;
 @property(class, nonatomic, strong) UITraitCollection *currentTraitCollection;
-- (void)performAsCurrentTraitCollection:(void (^)(void))actions;
+- (void)performAsCurrentTraitCollection:(NS_NOESCAPE void (^)(void))actions NS_SWIFT_NAME(performAsCurrent(_:));
 - (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(nullable UITraitCollection *)traitCollection
     NS_SWIFT_NAME(hasDifferentColorAppearance(comparedTo:));
 @end

@@ -84,7 +84,7 @@ typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
 @property (nonatomic) BOOL automaticallyMergesChangesFromParent;
 @property id mergePolicy;
 - (void)performBlock:(void (^)(void))block NS_SWIFT_NAME(perform(_:));
-- (void)performBlockAndWait:(void (^)(void))block;
+- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block;
 - (nullable NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error;
 - (NSUInteger)countForFetchRequest:(NSFetchRequest *)request error:(NSError **)error
     __attribute__((swift_error(nonnull_error)));

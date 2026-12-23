@@ -6,7 +6,7 @@
 // fail.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const PHPhotosErrorDomain;
-typedef NS_ENUM(NSInteger, PHPhotosError) {
+typedef NS_ERROR_ENUM(PHPhotosErrorDomain, PHPhotosError) {
   PHPhotosErrorInternalError = -1,
   PHPhotosErrorUserCancelled = 3072,
   PHPhotosErrorLibraryVolumeOffline = 3114,

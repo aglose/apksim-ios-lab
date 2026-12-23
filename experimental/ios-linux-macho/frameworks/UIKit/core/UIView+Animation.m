@@ -340,7 +340,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   ApxAnimState *s = ApxAnimCurrent();
   return !gDisabled && (!s || s->_enabled);
 }
-+ (void)performWithoutAnimation:(void (^)(void))block {
++ (void)performWithoutAnimation:(NS_NOESCAPE void (^)(void))block {
   ApxAnimState *s = [ApxAnimState new];
   run(s, block);
 }
@@ -484,7 +484,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
 }
 + (void)modifyAnimationsWithRepeatCount:(CGFloat)count
                            autoreverses:(BOOL)autoreverses
-                             animations:(void (^)(void))animations {
+                             animations:(NS_NOESCAPE void (^)(void))animations {
   ApxAnimState *s = ApxAnimCurrent();
   if (!s) {
     if (animations) animations();
