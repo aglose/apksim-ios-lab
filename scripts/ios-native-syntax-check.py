@@ -1826,9 +1826,11 @@ CVPixelBufferPoolRef VTCompressionSessionGetPixelBufferPool(VTCompressionSession
 typedef struct __SecCertificate *SecCertificateRef;
 typedef struct __SecTrust *SecTrustRef;
 typedef struct __SecCode *SecStaticCodeRef;
+typedef struct __SecKey *SecKeyRef;
 typedef uint32_t SecCSFlags;
 enum {
     errSecSuccess = 0,
+    errSecIO = -36,
     errSecParam = -50,
     errSecDuplicateItem = -25299,
     errSecItemNotFound = -25300
@@ -1854,9 +1856,21 @@ extern const CFStringRef kSecAttrLabel;
 extern const CFStringRef kSecAttrApplicationTag;
 extern const CFStringRef kSecAttrGeneric;
 extern const CFStringRef kSecAttrAccessGroup;
+extern const CFStringRef kSecAttrSecurityDomain;
+extern const CFStringRef kSecAttrAuthenticationType;
+extern const CFStringRef kSecAttrApplicationLabel;
+extern const CFStringRef kSecAttrKeyClass;
+extern const CFStringRef kSecAttrKeyType;
+extern const CFStringRef kSecAttrKeySizeInBits;
+extern const CFStringRef kSecAttrSynchronizable;
+extern const CFStringRef kSecAttrSynchronizableAny;
 extern const CFStringRef kSecValueData;
+extern const CFStringRef kSecValueRef;
+extern const CFStringRef kSecValuePersistentRef;
 extern const CFStringRef kSecReturnData;
 extern const CFStringRef kSecReturnAttributes;
+extern const CFStringRef kSecReturnRef;
+extern const CFStringRef kSecReturnPersistentRef;
 extern const CFStringRef kSecMatchLimit;
 extern const CFStringRef kSecMatchLimitOne;
 extern const CFStringRef kSecMatchLimitAll;
@@ -1867,6 +1881,10 @@ OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean anchorCert
 bool SecTrustEvaluateWithError(SecTrustRef trust, CFErrorRef *error);
 OSStatus SecStaticCodeCreateWithPath(CFURLRef path, SecCSFlags flags, SecStaticCodeRef *staticCode);
 OSStatus SecCodeCopySigningInformation(SecStaticCodeRef code, SecCSFlags flags, CFDictionaryRef *information);
+CFTypeID SecKeyGetTypeID(void);
+SecKeyRef SecKeyCreateWithData(CFDataRef keyData, CFDictionaryRef attributes, CFErrorRef *error);
+CFDataRef SecKeyCopyExternalRepresentation(SecKeyRef key, CFErrorRef *error);
+CFDictionaryRef SecKeyCopyAttributes(SecKeyRef key);
 OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result);
 OSStatus SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result);
 OSStatus SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate);

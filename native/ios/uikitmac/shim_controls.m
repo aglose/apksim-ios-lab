@@ -1802,14 +1802,29 @@ static NSMutableArray<NSMutableDictionary<NSString *, id> *> *kc_load_locked(NSS
   return (NSMutableArray *)obj;
 }
 
-static void kc_save_locked(NSString *path, NSArray *items) {
+static BOOL kc_save_locked(NSString *path, NSArray *items) {
   NSData *data = [NSPropertyListSerialization dataWithPropertyList:items
                                                             format:NSPropertyListBinaryFormat_v1_0
                                                            options:0
                                                              error:nil];
-  if (!data) return;
-  [data writeToFile:path atomically:YES];
-  (void)chmod(path.fileSystemRepresentation, 0600);
+  if (!data) return NO;
+  // Created 0600 before the rename: -writeToFile:atomically: leaves the file at the umask's mode until a later chmod.
+  NSString *tmp = [path stringByAppendingString:@".tmp"];
+  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0) return NO;
+  const uint8_t *bytes = (const uint8_t *)data.bytes;
+  size_t off = 0, len = (size_t)data.length;
+  while (off < len) {
+    ssize_t n = write(fd, bytes + off, len - off);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    off += (size_t)n;
+  }
+  BOOL ok = (off == len);
+  if (close(fd) != 0) ok = NO;
+  if (ok && rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) != 0) ok = NO;
+  if (!ok) (void)unlink(tmp.fileSystemRepresentation);
+  return ok;
 }
 
 static NSArray<NSString *> *kc_match_keys(void) {
@@ -1824,23 +1839,95 @@ static NSArray<NSString *> *kc_match_keys(void) {
       (__bridge NSString *)kSecAttrProtocol,
       (__bridge NSString *)kSecAttrPort,
       (__bridge NSString *)kSecAttrPath,
+      (__bridge NSString *)kSecAttrSecurityDomain,
+      (__bridge NSString *)kSecAttrAuthenticationType,
       (__bridge NSString *)kSecAttrLabel,
       (__bridge NSString *)kSecAttrApplicationTag,
+      (__bridge NSString *)kSecAttrApplicationLabel,
       (__bridge NSString *)kSecAttrGeneric,
       (__bridge NSString *)kSecAttrAccessGroup,
+      (__bridge NSString *)kSecValuePersistentRef,
     ];
   });
   return keys;
+}
+
+// An absent attribute and an empty one ("" or 0) are the same value in the real keychain's tables.
+static BOOL kc_is_blank(id v) {
+  if (!v) return YES;
+  if ([v isKindOfClass:[NSString class]]) return [(NSString *)v length] == 0;
+  if ([v isKindOfClass:[NSData class]]) return [(NSData *)v length] == 0;
+  if ([v isKindOfClass:[NSNumber class]]) return [(NSNumber *)v doubleValue] == 0.0;
+  return NO;
+}
+
+static BOOL kc_value_equal(id a, id b) {
+  if (a && b) {
+    if ([a isEqual:b]) return YES;
+    // SecKeyCopyAttributes may give as a number what the kSecAttrKeyType and kSecAttrKeyClass constants are as a string.
+    if ([a isKindOfClass:[NSNumber class]] != [b isKindOfClass:[NSNumber class]] &&
+        [[a description] isEqualToString:[b description]]) {
+      return YES;
+    }
+  }
+  return kc_is_blank(a) && kc_is_blank(b);
+}
+
+static BOOL kc_same_sync(id itemSync, id otherSync) {
+  return (!kc_is_blank(itemSync)) == (!kc_is_blank(otherSync));
 }
 
 static BOOL kc_item_matches(NSDictionary *item, NSDictionary *query) {
   for (NSString *k in kc_match_keys()) {
     id qv = query[k];
     if (!qv) continue;
-    id iv = item[k];
-    if (!iv || ![iv isEqual:qv]) return NO;
+    if (!kc_value_equal(item[k], qv)) return NO;
   }
-  return YES;
+  // Key type and class only rule an item out when the stored item has them: raw kSecValueData adds may not.
+  for (NSString *k in @[(__bridge NSString *)kSecAttrKeyType, (__bridge NSString *)kSecAttrKeyClass]) {
+    id qv = query[k], iv = item[k];
+    if (qv && iv && !kc_value_equal(iv, qv)) return NO;
+  }
+  // A query without kSecAttrSynchronizable means the items that are not synchronizable.
+  id qSync = query[(__bridge NSString *)kSecAttrSynchronizable];
+  if (query[(__bridge NSString *)kSecValuePersistentRef] ||
+      [qSync isEqual:(__bridge id)kSecAttrSynchronizableAny]) {
+    return YES;
+  }
+  return kc_same_sync(item[(__bridge NSString *)kSecAttrSynchronizable], qSync);
+}
+
+// Whether two records have the same primary key, the condition for errSecDuplicateItem.
+static BOOL kc_same_identity(NSDictionary *existing, NSDictionary *rec) {
+  NSArray<NSString *> *keys = nil;
+  if ([rec[(__bridge NSString *)kSecClass] isEqual:(__bridge id)kSecClassKey]) {
+    keys = @[
+      (__bridge NSString *)kSecClass,
+      (__bridge NSString *)kSecAttrApplicationTag,
+      (__bridge NSString *)kSecAttrApplicationLabel,
+      (__bridge NSString *)kSecAttrKeyClass,
+      (__bridge NSString *)kSecAttrKeyType,
+    ];
+  } else {
+    keys = @[
+      (__bridge NSString *)kSecClass,
+      (__bridge NSString *)kSecAttrService,
+      (__bridge NSString *)kSecAttrAccount,
+      (__bridge NSString *)kSecAttrServer,
+      (__bridge NSString *)kSecAttrProtocol,
+      (__bridge NSString *)kSecAttrPort,
+      (__bridge NSString *)kSecAttrPath,
+      (__bridge NSString *)kSecAttrSecurityDomain,
+      (__bridge NSString *)kSecAttrAuthenticationType,
+    ];
+  }
+  for (NSString *k in keys) {
+    if (!kc_value_equal(existing[k], rec[k])) return NO;
+  }
+  id group = rec[(__bridge NSString *)kSecAttrAccessGroup];
+  if (group && !kc_value_equal(existing[(__bridge NSString *)kSecAttrAccessGroup], group)) return NO;
+  return kc_same_sync(existing[(__bridge NSString *)kSecAttrSynchronizable],
+                      rec[(__bridge NSString *)kSecAttrSynchronizable]);
 }
 
 static NSMutableDictionary<NSString *, id> *kc_sanitize_record(NSDictionary *src) {
@@ -1856,80 +1943,136 @@ static NSMutableDictionary<NSString *, id> *kc_sanitize_record(NSDictionary *src
   return rec;
 }
 
+// Stores a SecKeyRef as its external representation. NO for a ref a plist cannot hold: a certificate,
+// an identity, or a key whose bytes cannot be read.
+static BOOL kc_store_value_ref(NSMutableDictionary<NSString *, id> *rec, id ref) {
+  if (CFGetTypeID((__bridge CFTypeRef)ref) != SecKeyGetTypeID()) return NO;
+  NSData *bytes = CFBridgingRelease(SecKeyCopyExternalRepresentation((__bridge SecKeyRef)ref, NULL));
+  if (!bytes) return NO;
+  rec[(__bridge NSString *)kSecClass] = (__bridge NSString *)kSecClassKey;
+  rec[(__bridge NSString *)kSecValueData] = bytes;
+  NSDictionary *keyAttrs = CFBridgingRelease(SecKeyCopyAttributes((__bridge SecKeyRef)ref));
+  NSDictionary *plain = kc_sanitize_record(keyAttrs ?: @{});
+  for (NSString *k in @[
+    (__bridge NSString *)kSecAttrKeyType,
+    (__bridge NSString *)kSecAttrKeyClass,
+    (__bridge NSString *)kSecAttrKeySizeInBits,
+    (__bridge NSString *)kSecAttrApplicationLabel,
+  ]) {
+    if (!rec[k] && plain[k]) rec[k] = plain[k];
+  }
+  return YES;
+}
+
+static id kc_key_ref(NSDictionary *item) {
+  NSData *bytes = item[(__bridge NSString *)kSecValueData];
+  if (!bytes || ![item[(__bridge NSString *)kSecClass] isEqual:(__bridge id)kSecClassKey]) return nil;
+  NSMutableDictionary *attrs = [NSMutableDictionary dictionary];
+  for (NSString *k in @[
+    (__bridge NSString *)kSecAttrKeyType,
+    (__bridge NSString *)kSecAttrKeyClass,
+    (__bridge NSString *)kSecAttrKeySizeInBits,
+  ]) {
+    if (item[k]) attrs[k] = item[k];
+  }
+  return CFBridgingRelease(SecKeyCreateWithData((__bridge CFDataRef)bytes, (__bridge CFDictionaryRef)attrs, NULL));
+}
+
+// nil when the query asks for nothing the item has, as the real calls leave *result alone without a kSecReturn* key.
 static id kc_format_match(NSDictionary *item, NSDictionary *query) {
+  NSString *kData = (__bridge NSString *)kSecValueData;
+  NSString *kPref = (__bridge NSString *)kSecValuePersistentRef;
   BOOL retData = [query[(__bridge NSString *)kSecReturnData] boolValue];
   BOOL retAttrs = [query[(__bridge NSString *)kSecReturnAttributes] boolValue];
-  if (retData && !retAttrs) {
-    return item[(__bridge NSString *)kSecValueData] ?: [NSData data];
+  BOOL retPref = [query[(__bridge NSString *)kSecReturnPersistentRef] boolValue];
+  id ref = [query[(__bridge NSString *)kSecReturnRef] boolValue] ? kc_key_ref(item) : nil;
+  if (!retAttrs) {
+    int kinds = (retData ? 1 : 0) + (retPref ? 1 : 0) + (ref ? 1 : 0);
+    if (kinds == 0) return nil;
+    if (kinds == 1) return ref ?: (retPref ? item[kPref] : (item[kData] ?: [NSData data]));
   }
-  NSMutableDictionary *d = [item mutableCopy];
-  if (!retData) {
-    [d removeObjectForKey:(__bridge NSString *)kSecValueData];
-  }
+  NSMutableDictionary *d = retAttrs ? [item mutableCopy] : [NSMutableDictionary dictionary];
+  [d removeObjectForKey:kData];
+  [d removeObjectForKey:kPref];
+  if (retData && item[kData]) d[kData] = item[kData];
+  if (retPref && item[kPref]) d[kPref] = item[kPref];
+  if (ref) d[(__bridge NSString *)kSecValueRef] = ref;
   return d;
 }
 
+static NSData *kc_new_persistent_ref(void) {
+  return [[NSUUID UUID].UUIDString dataUsingEncoding:NSUTF8StringEncoding];
+}
+
 static OSStatus kc_local_add(NSDictionary *attrs, CFTypeRef *result) {
+  NSMutableDictionary<NSString *, id> *rec = kc_sanitize_record(attrs);
+  id ref = attrs[(__bridge NSString *)kSecValueRef];
+  if (ref && !kc_store_value_ref(rec, ref)) return APKSIM_ERR_SEC_MISSING_ENTITLEMENT;
+  rec[(__bridge NSString *)kSecValuePersistentRef] = kc_new_persistent_ref();
+
   os_unfair_lock_lock(&gKcLock);
   NSString *path = kc_store_path_locked();
   NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
-
-  // Check duplicate by primary identity keys (class + service/server + account/tag).
-  NSMutableDictionary *idQuery = [NSMutableDictionary dictionary];
-  for (NSString *k in @[
-    (__bridge NSString *)kSecClass,
-    (__bridge NSString *)kSecAttrService,
-    (__bridge NSString *)kSecAttrAccount,
-    (__bridge NSString *)kSecAttrServer,
-    (__bridge NSString *)kSecAttrApplicationTag,
-    (__bridge NSString *)kSecAttrAccessGroup,
-  ]) {
-    if (attrs[k]) idQuery[k] = attrs[k];
-  }
   for (NSDictionary *existing in items) {
-    if (idQuery.count > 0 && kc_item_matches(existing, idQuery)) {
+    if (kc_same_identity(existing, rec)) {
       os_unfair_lock_unlock(&gKcLock);
       return errSecDuplicateItem;
     }
   }
-
-  NSMutableDictionary<NSString *, id> *rec = kc_sanitize_record(attrs);
   [items addObject:rec];
-  kc_save_locked(path, items);
+  BOOL saved = kc_save_locked(path, items);
+  os_unfair_lock_unlock(&gKcLock);
+  if (!saved) return errSecIO;
   if (result) {
     id out = kc_format_match(rec, attrs);
     *result = out ? CFBridgingRetain(out) : NULL;
   }
-  os_unfair_lock_unlock(&gKcLock);
   return errSecSuccess;
 }
 
 static OSStatus kc_local_copy_matching(NSDictionary *q, CFTypeRef *result) {
+  id limit = q[(__bridge NSString *)kSecMatchLimit];
+  NSUInteger max = 1;
+  if ([limit isEqual:(__bridge id)kSecMatchLimitAll]) {
+    max = NSUIntegerMax;
+  } else if ([limit isKindOfClass:[NSNumber class]] && [limit integerValue] > 1) {
+    max = [limit unsignedIntegerValue];
+  }
+  BOOL wantPref = [q[(__bridge NSString *)kSecReturnPersistentRef] boolValue];
+
   os_unfair_lock_lock(&gKcLock);
   NSString *path = kc_store_path_locked();
   NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
-
-  id limit = q[(__bridge NSString *)kSecMatchLimit];
-  BOOL wantAll = [limit isEqual:(__bridge id)kSecMatchLimitAll];
-  NSMutableArray *found = [NSMutableArray array];
-  for (NSDictionary *item in items) {
-    if (kc_item_matches(item, q)) {
-      [found addObject:kc_format_match(item, q)];
-      if (!wantAll) break;
+  NSMutableArray<NSDictionary *> *matches = [NSMutableArray array];
+  BOOL addedPref = NO;
+  for (NSMutableDictionary<NSString *, id> *item in items) {
+    if (!kc_item_matches(item, q)) continue;
+    if (wantPref && !item[(__bridge NSString *)kSecValuePersistentRef]) {
+      item[(__bridge NSString *)kSecValuePersistentRef] = kc_new_persistent_ref();
+      addedPref = YES;
     }
+    [matches addObject:item];
+    if (matches.count >= max) break;
   }
+  if (addedPref) (void)kc_save_locked(path, items);
   os_unfair_lock_unlock(&gKcLock);
 
-  if (found.count == 0) return errSecItemNotFound;
+  if (matches.count == 0) return errSecItemNotFound;
   if (result) {
-    id out = wantAll ? found : found.firstObject;
+    NSMutableArray *found = [NSMutableArray array];
+    for (NSDictionary *item in matches) {
+      id one = kc_format_match(item, q);
+      if (one) [found addObject:one];
+    }
+    id out = (max > 1 && found.count > 0) ? found : found.firstObject;
     *result = out ? CFBridgingRetain(out) : NULL;
   }
   return errSecSuccess;
 }
 
 static OSStatus kc_local_update(NSDictionary *q, NSDictionary *updRaw) {
-  NSDictionary *upd = kc_sanitize_record(updRaw);
+  NSMutableDictionary<NSString *, id> *upd = kc_sanitize_record(updRaw);
+  [upd removeObjectForKey:(__bridge NSString *)kSecValuePersistentRef];
   os_unfair_lock_lock(&gKcLock);
   NSString *path = kc_store_path_locked();
   NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
@@ -1940,9 +2083,10 @@ static OSStatus kc_local_update(NSDictionary *q, NSDictionary *updRaw) {
       matched = YES;
     }
   }
-  if (matched) kc_save_locked(path, items);
+  BOOL saved = !matched || kc_save_locked(path, items);
   os_unfair_lock_unlock(&gKcLock);
-  return matched ? errSecSuccess : errSecItemNotFound;
+  if (!matched) return errSecItemNotFound;
+  return saved ? errSecSuccess : errSecIO;
 }
 
 static OSStatus kc_local_delete(NSDictionary *q) {
@@ -1956,11 +2100,23 @@ static OSStatus kc_local_delete(NSDictionary *q) {
       [kept addObject:item];
     }
   }
-  if (kept.count < before) {
-    kc_save_locked(path, kept);
-  }
+  BOOL matched = kept.count < before;
+  BOOL saved = !matched || kc_save_locked(path, kept);
   os_unfair_lock_unlock(&gKcLock);
-  return (kept.count < before) ? errSecSuccess : errSecItemNotFound;
+  if (!matched) return errSecItemNotFound;
+  return saved ? errSecSuccess : errSecIO;
+}
+
+// The query to run against the local records, or nil when it cannot be about one of them. A query with neither a class
+// nor a ref would match every record, so it is left to Security.framework, which refuses it.
+static NSDictionary *kc_local_query(NSDictionary *q) {
+  id ref = q[(__bridge NSString *)kSecValueRef];
+  if (!ref) {
+    return (q[(__bridge NSString *)kSecClass] || q[(__bridge NSString *)kSecValuePersistentRef]) ? q : nil;
+  }
+  NSMutableDictionary<NSString *, id> *byKey = [q mutableCopy];
+  if (!kc_store_value_ref(byKey, ref) || !byKey[(__bridge NSString *)kSecAttrApplicationLabel]) return nil;
+  return byKey;
 }
 
 __attribute__((used))
@@ -1972,7 +2128,8 @@ static OSStatus apksim_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result)
       return kc_local_add(attrs, result);
     }
     OSStatus st = SecItemAdd(attributes, result);
-    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) {
+    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT &&
+        (attrs[(__bridge NSString *)kSecClass] || attrs[(__bridge NSString *)kSecValueRef])) {
       return kc_local_add(attrs, result);
     }
     return st;
@@ -1984,10 +2141,9 @@ static OSStatus apksim_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *res
   if (!query) return errSecParam;
   @autoreleasepool {
     NSDictionary *q = (__bridge NSDictionary *)query;
-    if (kc_is_app_item_class(q)) {
-      return kc_local_copy_matching(q, result);
-    }
-    OSStatus localSt = kc_local_copy_matching(q, result);
+    NSDictionary *local = kc_local_query(q);
+    OSStatus localSt = local ? kc_local_copy_matching(local, result) : errSecItemNotFound;
+    if (kc_is_app_item_class(q)) return localSt;
     if (localSt == errSecSuccess) return errSecSuccess;
     OSStatus st = SecItemCopyMatching(query, result);
     if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
@@ -2001,10 +2157,9 @@ static OSStatus apksim_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attr
   @autoreleasepool {
     NSDictionary *q = (__bridge NSDictionary *)query;
     NSDictionary *upd = (__bridge NSDictionary *)attributesToUpdate;
-    if (kc_is_app_item_class(q)) {
-      return kc_local_update(q, upd);
-    }
-    OSStatus localSt = kc_local_update(q, upd);
+    NSDictionary *local = kc_local_query(q);
+    OSStatus localSt = local ? kc_local_update(local, upd) : errSecItemNotFound;
+    if (kc_is_app_item_class(q)) return localSt;
     if (localSt == errSecSuccess) return errSecSuccess;
     OSStatus st = SecItemUpdate(query, attributesToUpdate);
     if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
@@ -2017,10 +2172,9 @@ static OSStatus apksim_SecItemDelete(CFDictionaryRef query) {
   if (!query) return errSecParam;
   @autoreleasepool {
     NSDictionary *q = (__bridge NSDictionary *)query;
-    if (kc_is_app_item_class(q)) {
-      return kc_local_delete(q);
-    }
-    OSStatus localSt = kc_local_delete(q);
+    NSDictionary *local = kc_local_query(q);
+    OSStatus localSt = local ? kc_local_delete(local) : errSecItemNotFound;
+    if (kc_is_app_item_class(q)) return localSt;
     if (localSt == errSecSuccess) return errSecSuccess;
     OSStatus st = SecItemDelete(query);
     if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
@@ -3608,7 +3762,11 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       char errBuf[256] = {0};
-      if (apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf))) {
+      // A SecItem write that read the plist before the import and saves after it would put the old records back.
+      os_unfair_lock_lock(&gKcLock);
+      BOOL unpacked = apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf));
+      os_unfair_lock_unlock(&gKcLock);
+      if (unpacked) {
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       } else {
         write_reply([NSString stringWithFormat:@"error: %s", errBuf[0] ? errBuf : "import-data failed"],
