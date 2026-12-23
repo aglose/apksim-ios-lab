@@ -44,11 +44,13 @@ public final class ServeIosCheck {
     Path tmp = Files.createTempDirectory("apksim-serve-ios-check-");
     try {
       testCatalogMultiPlatform(tmp);
+      testCatalogNamesAndChanges(tmp);
       testSessionCheckAllowlist();
       testSlotPackIosContainer(tmp);
       testStandaloneProxy(tmp);
       testProxyTransfers(tmp);
       testServeApiAndBeamFlow(tmp);
+      testServeSessionsApart(tmp);
       System.out.println("ServeIosCheck: all " + passed + " checks passed");
     } finally {
       deleteRec(tmp);
@@ -124,6 +126,68 @@ public final class ServeIosCheck {
     passed++;
   }
 
+  /** What a build is comes from the file, not from what somebody called it; and a .app directory may change in place. */
+  private static void testCatalogNamesAndChanges(Path tmp) throws Exception {
+    Path dir = Files.createDirectories(tmp.resolve("names"));
+    List<String> wrong = new ArrayList<>();
+    Path apk = dir.resolve("a.apk");
+    writeZip(apk, Map.of("AndroidManifest.xml", new byte[] {3, 0, 8, 0}));
+    Path ipa = dir.resolve("b.ipa");
+    writeZip(ipa, Map.of(
+        "Payload/B.app/Info.plist", xmlPlist("com.example.b", "B", "B", "iphonesimulator"),
+        "Payload/B.app/B", thinMachO64(7, false)));
+    com.sun.net.httpserver.HttpServer files = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    files.createContext("/", x -> {
+      byte[] b = Files.readAllBytes(x.getRequestURI().getPath().contains("ios") ? ipa : apk);
+      x.sendResponseHeaders(200, b.length);
+      try (OutputStream o = x.getResponseBody()) {
+        o.write(b);
+      }
+    });
+    files.start();
+    try {
+      String at = "http://127.0.0.1:" + files.getAddress().getPort();
+      Path list = dir.resolve("apps.txt");
+      Files.writeString(list, at + "/android/1 com.example.app\n" + at + "/ios/b.ipa?sig=1.2 My App\n" + at + "/ios/2 Other App\n");
+      Catalog catalog = new Catalog(List.of(list.toString()), Files.createDirectories(tmp.resolve("names-state")), "serve", 64 << 20);
+      for (Catalog.App a : catalog.listed()) {
+        boolean ios = a.url().contains("/ios/");
+        if (a.url().contains(".ipa") != catalog.meta(a).isIos()) wrong.add(a.name() + " (" + a.url() + "), not downloaded yet, is taken for " + catalog.meta(a).platform());
+        Path got = catalog.file(a, what -> {}, () -> false);
+        // The launcher goes by the file's extension.
+        if (got.toString().endsWith(".ipa") != ios) wrong.add(a.name() + " (" + a.url() + ") is stored as " + got.getFileName());
+        if (catalog.metaOfPath(got, a.name()).isIos() != ios) wrong.add(a.name() + " is taken for " + catalog.metaOfPath(got, a.name()).platform());
+        eq(got, catalog.file(a, what -> {}, () -> false), "downloaded once");
+      }
+      byte[] bytes = Files.readAllBytes(apk);
+      Catalog.App up = catalog.upload(new ByteArrayInputStream(bytes), bytes.length, "com.example.app", List.of());
+      if (catalog.meta(up).isIos()) wrong.add("an APK uploaded as com.example.app is taken for iOS: " + catalog.meta(up));
+      // The launcher wants a Payload/ in an .ipa: an app at the top of its archive is an .app.zip.
+      Path top = dir.resolve("top.zip");
+      writeZip(top, Map.of("T.app/Info.plist", xmlPlist("com.example.t", "T", "T", "iphonesimulator"), "T.app/T", thinMachO64(7, false)));
+      bytes = Files.readAllBytes(top);
+      up = catalog.upload(new ByteArrayInputStream(bytes), bytes.length, "Nightly.zip", List.of());
+      if (!up.path().toString().endsWith(".app.zip")) wrong.add("an app at the top of its archive is stored as " + up.path().getFileName());
+
+      Path app = Files.createDirectories(dir.resolve("Edited.app"));
+      Files.createDirectories(app.resolve("Assets/deep"));
+      Files.write(app.resolve("Info.plist"), xmlPlist("com.example.edited", "Edited", "Edited", "iphonesimulator"));
+      Files.write(app.resolve("Edited"), thinMachO64(7, false));
+      Files.writeString(app.resolve("Assets/deep/x.txt"), "one");
+      String before = catalog.sha256(app);
+      eq("coresim", catalog.metaOfPath(app, "Edited.app").recommendedBackend(), "before");
+      Thread.sleep(20);
+      Files.writeString(app.resolve("Assets/deep/x.txt"), "two");
+      if (catalog.sha256(app).equals(before)) wrong.add("a file changed in a .app directory leaves its SHA-256 as it was: the Mac runs the old build");
+      Files.write(app.resolve("Edited"), thinMachO64(2, false));
+      if (!"uikitmac".equals(catalog.metaOfPath(app, "Edited.app").recommendedBackend())) wrong.add("a .app directory's new binary is not looked at");
+    } finally {
+      files.stop(0);
+    }
+    check(wrong.isEmpty(), "catalog:\n  " + String.join("\n  ", wrong));
+    passed++;
+  }
+
   // ------------------------------------------------------------------ 2. Session.check
 
   private static void testSessionCheckAllowlist() {
@@ -131,7 +195,7 @@ public final class ServeIosCheck {
         "home", "lock", "unlock", "biometrics match", "biometrics nomatch", "biometrics enroll",
         "appearance dark", "appearance light", "locale fr-FR", "timezone America/New_York",
         "location 37.7749 -122.4194", "location none", "open myapp://detail/1",
-        "rotate left", "rotate landscape", "device iphone-pro", "device phone",
+        "rotate left", "rotate landscape", "device phone",
         "network online", "network offline", "network 3g", "network lossy", "network latency 150",
         "network bandwidth 1000", "network status", "network failures",
         "tap 100 200", "swipe 10 20 30 40 300", "drag 10 20 30 40", "pinch 200 400 50 150 250",
@@ -223,6 +287,7 @@ public final class ServeIosCheck {
         check(proxy.failureCount() >= 1, "offline recorded failure");
 
         proxy.command("network online");
+        check(proxy.command("network failures").matches("\\d+ failed.*"), "network failures answers as an Android instance does: " + proxy.command("network failures"));
         String saveReply = proxy.command("network save");
         check(saveReply.contains("saved 1 entries"), "HAR saved: " + saveReply);
         check(Files.isRegularFile(har), "HAR file exists");
@@ -487,8 +552,7 @@ public final class ServeIosCheck {
             "WS sends e beam-required on Linux: " + wsMsgs);
       }
     } finally {
-      p1.destroyForcibly();
-      p1.waitFor(5, TimeUnit.SECONDS);
+      endServe(p1);
     }
 
     // 5b: Serve WITH APKSIM_IOS_RUNNER=scripts/ios_mock_runner.py -> full live session, frames, and iOS commands!
@@ -514,14 +578,175 @@ public final class ServeIosCheck {
         }
         verifyMockWsSession(port2, "/ws?app=" + simId);
       } finally {
-        p2.destroyForcibly();
-        p2.waitFor(5, TimeUnit.SECONDS);
+        endServe(p2);
       }
     }
     passed++;
   }
 
-  private static Process startServeProcess(int port, Path state, Path appsDir, String iosRunner) throws IOException {
+  /** Sessions of one app beside each other, a server without network, and an iOS build known as one only once downloaded. */
+  private static void testServeSessionsApart(Path tmp) throws Exception {
+    Path mockRunner = Path.of("scripts/ios_mock_runner.py").toAbsolutePath().normalize();
+    List<String> wrong = new ArrayList<>();
+    Path dir = Files.createDirectories(tmp.resolve("apart"));
+    Path ipa = Files.createDirectories(dir.resolve("apps")).resolve("Two.ipa");
+    writeZip(ipa, Map.of(
+        "Payload/Two.app/Info.plist", xmlPlist("com.example.two", "Two", "Two", "iphonesimulator"),
+        "Payload/Two.app/Two", thinMachO64(7, false)));
+    Path apk = ipa.resolveSibling("Droid.apk");
+    writeZip(apk, Map.of("AndroidManifest.xml", new byte[] {3, 0, 8, 0}));
+    Path state = Files.createDirectories(dir.resolve("state"));
+    int port = freePort();
+    Process serve = startServeProcess(port, state, ipa.getParent(), mockRunner.toString(), "--no-network");
+    try {
+      waitForPort(port);
+      String id = appId(port, "Two.ipa");
+      try (Tab a = new Tab(port, "/ws?app=" + id); Tab b = new Tab(port, "/ws?app=" + id)) {
+        a.until("s ");
+        b.until("s ");
+        Path one = slotOf(state, a), two = slotOf(state, b);
+        if (one.equals(two)) wrong.add("two sessions of an app share the data in " + state.relativize(one));
+        a.send("device ipad");
+        String d = a.until("r device");
+        if (!d.equals("r device: ok")) wrong.add("an iOS session cannot be an iPad: " + d);
+        a.send("network online");
+        String r = a.until("r ");
+        if (!r.startsWith("r refused")) wrong.add("a tab lifts --no-network: " + r);
+        a.close();
+        long end = System.currentTimeMillis() + 10_000;
+        while (Files.exists(one.resolve("Documents")) && System.currentTimeMillis() < end) Thread.sleep(50);
+        if (Files.exists(one.resolve("Documents"))) wrong.add("an ended session's data is still there");
+        if (!Files.exists(two.resolve("Documents"))) wrong.add("a session's end erases the data of another that still runs");
+      }
+      // An Android app keeps to Android's devices.
+      try (Tab t = new Tab(port, "/ws?app=" + appId(port, "Droid.apk") + "&device=iphone")) {
+        String i = t.until("i ");
+        if (i.contains("\"device\":\"iphone\"")) wrong.add("an Android session is started on an iPhone: " + i);
+        t.send("device ipad");
+        String r = t.until("r ");
+        if (!r.startsWith("r refused")) wrong.add("an Android session is turned into an iPad: " + r);
+      }
+    } finally {
+      endServe(serve);
+    }
+    // A build with nothing iOS in its name or address: known as one once it has been downloaded.
+    java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1);
+    com.sun.net.httpserver.HttpServer files = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    files.createContext("/", x -> {
+      try {
+        asked.await(10, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      byte[] body = Files.readAllBytes(ipa);
+      x.sendResponseHeaders(200, body.length);
+      try (OutputStream o = x.getResponseBody()) {
+        o.write(body);
+      }
+    });
+    files.start();
+    try {
+      Path list = dir.resolve("late.txt");
+      Files.writeString(list, "http://127.0.0.1:" + files.getAddress().getPort() + "/builds/17 Nightly\n");
+      port = freePort();
+      serve = startServeProcess(port, Files.createDirectories(dir.resolve("late")), list, mockRunner.toString(), "--no-network");
+      try {
+        waitForPort(port);
+        try (Tab t = new Tab(port, "/ws?app=" + appId(port, "Nightly"))) {
+          t.until("p downloading");
+          t.send("network online");
+          t.send("ping");  // answered in turn: the command above has been read
+          t.until("r refused: ping");
+          asked.countDown();
+          t.until("s ");
+          t.send("network status");
+          String r = t.until("r network: network: live");
+          if (!r.contains("live, offline")) wrong.add("a tab lifts --no-network while the build downloads: " + r);
+        }
+      } finally {
+        endServe(serve);
+      }
+      if (!System.getProperty("os.name", "").startsWith("Mac")) {
+        port = freePort();
+        serve = startServeProcess(port, Files.createDirectories(dir.resolve("late-linux")), list, null);
+        try {
+          waitForPort(port);
+          List<String> said = readWsTextMessages(port, "/ws?app=" + appId(port, "Nightly"), 20);
+          if (said.stream().noneMatch(m -> m.startsWith("d ") && m.contains("\"beamRequired\":true"))) {
+            wrong.add("a build that turns out to be iOS's is not offered to the Mac: " + said);
+          }
+        } finally {
+          endServe(serve);
+        }
+      }
+    } finally {
+      files.stop(0);
+    }
+    check(wrong.isEmpty(), "sessions:\n  " + String.join("\n  ", wrong));
+    passed++;
+  }
+
+  private static String appId(int port, String name) throws Exception {
+    String list = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/apps")).build(),
+        HttpResponse.BodyHandlers.ofString()).body();
+    for (Object o : (List<?>) Json.parse(list)) if (o instanceof Map<?, ?> m && name.equals(m.get("name"))) return (String) m.get("id");
+    throw new AssertionError("no " + name + " in " + list);
+  }
+
+  /** The data slot a session's log says its runner took. */
+  private static Path slotOf(Path state, Tab t) throws IOException {
+    String log = Files.readString(state.resolve("serve/logs/" + t.session + ".log"));
+    var m = java.util.regex.Pattern.compile("data slot (.+) pid \\d+").matcher(log);
+    check(m.find(), "a data slot in " + log);
+    return Path.of(m.group(1));
+  }
+
+  /** Ends a server as its owner does, so its sessions end their runners. */
+  private static void endServe(Process p) throws InterruptedException {
+    p.destroy();
+    if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly();
+  }
+
+  /** A browser tab: a session's socket, its frames acknowledged and left aside. */
+  private static final class Tab implements AutoCloseable {
+    final Socket socket;
+    final BufferedInputStream in;
+    final List<String> said = new ArrayList<>();
+    String session;
+
+    Tab(int port, String path) throws IOException {
+      socket = new Socket("127.0.0.1", port);
+      socket.setSoTimeout(15_000);
+      wsHandshake(socket, path);
+      in = new BufferedInputStream(socket.getInputStream());
+    }
+
+    void send(String text) throws IOException {
+      sendWsText(socket.getOutputStream(), text);
+    }
+
+    String until(String start) throws IOException {
+      long end = System.currentTimeMillis() + 15_000;
+      while (true) {
+        if (System.currentTimeMillis() > end) throw new IOException("the session never said \"" + start + "\": " + said);
+        WsFrame f = readWsFrame(in);
+        if (f == null || f.opcode == 8) throw new IOException("the session ended before it said \"" + start + "\": " + said);
+        if (f.opcode == 2) send("ack");
+        if (f.opcode != 1) continue;
+        String t = new String(f.payload, StandardCharsets.UTF_8);
+        said.add(t);
+        if (t.startsWith("i ")) session = t.split("\"id\":\"")[1].split("\"")[0];
+        if (t.startsWith(start)) return t;
+      }
+    }
+
+    @Override
+    public void close() throws IOException {
+      socket.close();
+    }
+  }
+
+  private static Process startServeProcess(int port, Path state, Path appsDir, String iosRunner, String... more) throws IOException {
     String java = ProcessHandle.current().info().command().orElse("java");
     List<String> cmd = new ArrayList<>(List.of(
         java, "-Xmx256m",
@@ -534,6 +759,7 @@ public final class ServeIosCheck {
         "--allow-beam",
         "--warm", "off",
         "--warm-standby", "0"));
+    cmd.addAll(List.of(more));
     ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
     pb.environment().remove("APKSIM_IOS_RUNNER");
     if (iosRunner != null) pb.environment().put("APKSIM_IOS_RUNNER", iosRunner);

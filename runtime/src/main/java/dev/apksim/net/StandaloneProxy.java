@@ -94,7 +94,9 @@ public final class StandaloneProxy implements Closeable {
   private volatile boolean closed;
 
   private StandaloneProxy(Path caDir, Options opt) throws IOException {
-    this.ca = DeviceCa.ensure(caDir);
+    synchronized (StandaloneProxy.class) {  // sessions share the folder: two that make its CA at once mix up its files
+      this.ca = DeviceCa.ensure(caDir);
+    }
     this.caCertPath = caDir.resolve("ca.crt").toAbsolutePath().normalize();
     this.allowLoopback = opt.allowLoopback();
     this.onEvent = opt.onEvent();
@@ -194,7 +196,7 @@ public final class StandaloneProxy implements Closeable {
           failures.clear();
           failureCount.set(0);
         }
-        yield "network: " + reply;
+        yield reply;
       }
       case "unmatched" -> {
         boolean clear = start + 1 < parts.length && parts[start + 1].equals("clear");
