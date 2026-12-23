@@ -998,7 +998,8 @@ static NSString *originOf(NSURL *u) {
   if (only) return APXURLError(NSURLErrorResourceUnavailable, url);
   NSDictionary *had = [cached.response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)cached.response).allHeaderFields : nil;
   _revalidating = had[@"ETag"] || had[@"Last-Modified"] ? cached : nil;
-  _credential = [_session _credentialForOrigin:originOf(url)];
+  // What the app itself put into the header goes first.
+  _credential = [request valueForHTTPHeaderField:@"Authorization"] ? nil : [_session _credentialForOrigin:originOf(url)];
   _space = _credential ? [[NSURLProtectionSpace alloc] initWithHost:url.host port:[self _apxPortOf:url] protocol:url.scheme realm:nil
                                                authenticationMethod:NSURLAuthenticationMethodHTTPBasic] : nil;
   _digest = nil;

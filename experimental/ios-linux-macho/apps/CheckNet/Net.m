@@ -284,6 +284,10 @@ void CheckState(void) {
   EQI(a.response.statusCode, 200);
   EQ(a.text, @"welcome");
   EQ(login.log, (@[@"HTTPBasic Check 0"]));
+  EQ([get(s, @"/echo").json[@"headers"][@"authorization"] substringToIndex:6], @"Basic ");  // unasked, once it was good
+  r = request(@"/echo", @"GET", nil);
+  [r setValue:@"Bearer x" forHTTPHeaderField:@"Authorization"];
+  EQ(get(s, r).json[@"headers"][@"authorization"], @"Bearer x");
   login.credential = [NSURLCredential credentialWithUser:@"user" password:@"secret" persistence:NSURLCredentialPersistenceNone];
   EQ(get(s, @"/digest").text, @"digested");
   EQ(login.log.lastObject, @"HTTPDigest Digest realm 0");
