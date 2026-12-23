@@ -12,6 +12,18 @@ NSNotificationName const NSWillBecomeMultiThreadedNotification = @"NSWillBecomeM
 
 extern void pthread_exit(void *) __attribute__((noreturn));
 
+NSArray *APXCallSymbols(NSArray *addresses) {  // "0   App   0x0000000104c3a1b0 -[Foo bar] + 24"
+  NSMutableArray *a = [NSMutableArray array];
+  for (NSNumber *n in addresses) {
+    char text[512] = "";
+    apx_symbolize((const void *)[n unsignedLongValue], text, sizeof text);
+    char *tick = strchr(text, '`');
+    if (tick) *tick = 0;
+    [a addObject:[NSString stringWithFormat:@"%-4lu%-35s 0x%016lx %s", (unsigned long)[a count], tick ? text : "???",
+                                            [n unsignedLongValue], tick ? tick + 1 : text]];
+  }
+  return a;
+}
 @implementation NSThread {
   id _target, _argument;
   SEL _selector;
@@ -163,12 +175,7 @@ static void *run_thread(void *t) {
   }
   return a;
 }
-+ (NSArray *)callStackSymbols {
-  NSMutableArray *a = [NSMutableArray array];
-  for (NSNumber *n in [self callStackReturnAddresses])
-    [a addObject:[NSString stringWithFormat:@"%-4lu???  0x%016lx", (unsigned long)[a count], [n unsignedLongValue]]];
-  return a;
-}
++ (NSArray *)callStackSymbols { return APXCallSymbols([self callStackReturnAddresses]); }
 - (NSString *)description {
   return [NSString stringWithFormat:@"<%@: %p>{number = %d, name = %@}", [self class], self, _main ? 1 : 2, _main ? @"main" : _name];
 }

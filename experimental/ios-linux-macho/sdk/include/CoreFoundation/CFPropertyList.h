@@ -14,5 +14,8 @@ CFDataRef CFPropertyListCreateData(CFAllocatorRef allocator, CFPropertyListRef p
                                    CFOptionFlags options, CFErrorRef *error);
 CFPropertyListRef CFPropertyListCreateWithData(CFAllocatorRef allocator, CFDataRef data, CFOptionFlags options,
                                                CFPropertyListFormat *format, CFErrorRef *error);
+CFPropertyListRef CFPropertyListCreateDeepCopy(CFAllocatorRef allocator, CFPropertyListRef propertyList,
+                                               CFOptionFlags mutabilityOption);
+Boolean CFPropertyListIsValid(CFPropertyListRef plist, CFPropertyListFormat format);
 CF_EXTERN_C_END
 #endif
