@@ -2548,6 +2548,21 @@ def check_all_sources_in_build_native(targets: list[dict]) -> list[str]:
     return errors
 
 
+def check_e2e_builds_the_same(targets: list[dict]) -> list[str]:
+    """ios-macos-e2e-check.py compiles the targets itself (no JDK, -Werror): the same sources as build-native.sh."""
+    text = (REPO_ROOT / "scripts" / "ios-macos-e2e-check.py").read_text(encoding="utf-8")
+    builds = {}
+    for block in re.findall(r'run\(\[\s*"clang",(.*?)\n    \]\)', text, re.S):
+        out = re.search(r'"-o", out_dir / "([^"]+)"', block)
+        if out:
+            builds[out.group(1)] = {f"native/ios/{d}/{f}" for d, f in re.findall(r'\b(\w+) / "([^"]+\.[cm])"', block)}
+    return [
+        f"scripts/ios-macos-e2e-check.py builds {t['name']} from other sources than build-native.sh: "
+        f"{sorted(builds.get(t['name'], set()) ^ set(t['sources']))}"
+        for t in targets if builds.get(t["name"]) != set(t["sources"])
+    ]
+
+
 def check_c_prototypes() -> list[str]:
     """Verifies every exported C function prototype in native/ios/**/*.h has a matching definition."""
     errors: list[str] = []
@@ -2757,6 +2772,7 @@ def main() -> int:
     all_errors: list[str] = []
 
     all_errors.extend(check_all_sources_in_build_native(targets))
+    all_errors.extend(check_e2e_builds_the_same(targets))
     all_errors.extend(check_target_frameworks(targets))
     all_errors.extend(check_c_prototypes())
     all_errors.extend(check_darwin_int64_format_traps())
