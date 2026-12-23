@@ -64,6 +64,8 @@
 #include <Foundation/NSOperation.h>
 #include <Foundation/NSOrderedSet.h>
 #include <Foundation/NSPathUtilities.h>
+#include <Foundation/NSPersonNameComponents.h>
+#include <Foundation/NSPersonNameComponentsFormatter.h>
 #include <Foundation/NSPointerArray.h>
 #include <Foundation/NSPointerFunctions.h>
 #include <Foundation/NSPredicate.h>
