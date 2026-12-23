@@ -18,8 +18,9 @@ UITransitionContextViewKey const UITransitionContextFromViewKey = @"UITransition
 
 @implementation ApxTransition {
   NSMutableArray *_alongside, *_completions, *_changes;
-  BOOL _done, _running, _cancelled;
+  BOOL _done, _running, _cancelled, _scrubbed;
   CGFloat _percent;
+  NSMutableArray<void (^)(void)> *_undo;  // what the alongside animations of an interactive transition changed
 }
 - (instancetype)init {
   if ((self = [super init])) {
@@ -42,14 +43,18 @@ UITransitionContextViewKey const UITransitionContextFromViewKey = @"UITransition
   _running = YES;
   BOOL animates = _animates && UIView.areAnimationsEnabled && _container.window;
   _animates = animates;
-  if (_animator && animates) {
-    _duration = [_animator transitionDuration:self];
+  if ((_animator || _interactor) && animates) {
+    if (_animator) _duration = [_animator transitionDuration:self];
     // Callers add their alongside animations right after push or present returns: start on the next turn of the loop,
     // but the animator itself now, as it may set up views.
     if (_interactor) [_interactor startInteractiveTransition:self];
     else [_animator animateTransition:self];
     dispatch_async(dispatch_get_main_queue(), ^{
       if (self->_done) return;
+      if (self->_scrubbed) {
+        [self _apxScrubAlongside];
+        return;
+      }
       [UIView animateWithDuration:self->_duration animations:^{ [self _apxRunAlongside]; }];
     });
     return;
@@ -78,10 +83,93 @@ UITransitionContextViewKey const UITransitionContextFromViewKey = @"UITransition
   [self completeTransition:YES];
 }
 
+// ---- Under a finger: the time of the container's layer stands still but for what _apxSeek: and _apxFlow: do ----
+
+- (BOOL)_apxDone { return _done; }
+// Animations that are added while time stands still begin at the time it shows: at the very start, then.
+- (void)_apxAtStart:(void (^)(void))block {
+  CALayer *l = _container.layer;
+  double at = l.timeOffset;
+  l.timeOffset = 0;
+  block();
+  [CATransaction flush];
+  l.timeOffset = at;
+}
+- (void)_apxScrub {
+  _scrubbed = YES;
+  CALayer *l = _container.layer;
+  l.speed = 0;
+  l.beginTime = 0;
+  if (_before) [UIView performWithoutAnimation:_before];
+  [self _apxAtStart:^{
+    if (self->_animator) {
+      [self->_animator animateTransition:self];
+      return;
+    }
+    [UIView animateWithDuration:self->_duration delay:0
+                        options:UIViewAnimationOptionCurveLinear | UIViewAnimationOptionAllowUserInteraction
+                     animations:self->_animations ?: ^{}
+                     completion:^(BOOL finished) { [self completeTransition:!self->_cancelled]; }];
+  }];
+}
+- (void)_apxScrubAlongside {
+  // A transition that is cancelled takes back what it changed beside the two views, which are the animator's.
+  _undo = [NSMutableArray array];
+  NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:_container];
+  for (NSUInteger i = 0; i < views.count; i++) {
+    UIView *v = views[i];
+    if (v == _fromView || v == _toView || v == _from.viewIfLoaded || v == _to.viewIfLoaded) continue;
+    if (i) {
+      CGFloat alpha = v.alpha;
+      CGPoint center = v.center;
+      CGRect bounds = v.bounds;
+      CGAffineTransform transform = v.transform;
+      UIColor *color = v.backgroundColor;
+      [_undo addObject:^{
+        if (v.alpha != alpha) v.alpha = alpha;
+        if (!CGPointEqualToPoint(v.center, center)) v.center = center;
+        if (!CGRectEqualToRect(v.bounds, bounds)) v.bounds = bounds;
+        if (!CGAffineTransformEqualToTransform(v.transform, transform)) v.transform = transform;
+        if (v.backgroundColor != color && ![v.backgroundColor isEqual:color]) v.backgroundColor = color;
+      }];
+    }
+    [views addObjectsFromArray:v.subviews];
+  }
+  [self _apxAtStart:^{
+    [UIView animateWithDuration:self->_duration delay:0 options:UIViewAnimationOptionCurveLinear
+                     animations:^{ [self _apxRunAlongside]; } completion:nil];
+  }];
+}
+- (void)_apxSeek:(double)percent {
+  // Not quite to the end, where the animations would be over with the finger still down.
+  if (_scrubbed && !_done) _container.layer.timeOffset = MIN(percent, 0.999) * _duration;
+}
+- (void)_apxFlow:(double)speed {
+  if (!_scrubbed || _done) return;
+  CALayer *l = _container.layer;
+  l.beginTime = [l.superlayer convertTime:CACurrentMediaTime() fromLayer:nil];
+  l.speed = speed;
+}
+static void remove_animations(CALayer *l) {
+  for (CALayer *s in [l.sublayers copy]) remove_animations(s);
+  [l removeAllAnimations];
+}
+- (void)_apxRewound {
+  if (_done) return;
+  remove_animations(_container.layer);  // which ends them, and so the animator says that the transition is complete
+}
+
 - (void)completeTransition:(BOOL)completed {
   if (_done) return;
   _done = YES;
   _cancelled = !completed;
+  if (_scrubbed) {
+    CALayer *l = _container.layer;
+    l.speed = 1;
+    l.timeOffset = l.beginTime = 0;
+    if (!completed) [UIView performWithoutAnimation:^{ for (void (^undo)(void) in self->_undo) undo(); }];
+    _undo = nil;
+  }
   [self _apxRunAlongside];
   if ([_animator respondsToSelector:@selector(animationEnded:)]) [_animator animationEnded:completed];
   void (^finished)(BOOL) = _finished;
@@ -146,38 +234,70 @@ UITransitionContextViewKey const UITransitionContextFromViewKey = @"UITransition
 }
 @end
 
-// The finger does not scrub the animation: it runs from the start once the interaction finishes, and not at all when it
-// is cancelled.
+// Drives the animations of the animator by the time of the container's layer, as iOS does.
 @implementation UIPercentDrivenInteractiveTransition {
   ApxTransition *_context;
+  CADisplayLink *_back;
+  double _last;
 }
 - (instancetype)init {
-  if ((self = [super init])) _completionSpeed = 1;
+  if ((self = [super init])) {
+    _completionSpeed = 1;
+    _wantsInteractiveStart = YES;
+  }
   return self;
 }
 - (CGFloat)duration { return _context.transitionDuration; }
 - (void)startInteractiveTransition:(id<UIViewControllerContextTransitioning>)context {
-  apx_gap("UIPercentDrivenInteractiveTransition: the transition runs when the interaction ends, not under the finger");
   _context = (ApxTransition *)context;
+  _percentComplete = 0;
+  if (!_wantsInteractiveStart) {
+    ApxTransition *c = _context;
+    _context = nil;
+    c.interactor = nil;
+    [c.animator animateTransition:c];
+    return;
+  }
+  [_context _apxScrub];
 }
 - (void)updateInteractiveTransition:(CGFloat)percent {
+  if (_back) return;
   _percentComplete = MAX(0, MIN(1, percent));
   [_context updateInteractiveTransition:_percentComplete];
+  [_context _apxSeek:_percentComplete];
+}
+- (void)pauseInteractiveTransition {
+  apx_gap("-[UIPercentDrivenInteractiveTransition pauseInteractiveTransition]: a running transition runs on");
 }
 - (void)finishInteractiveTransition {
   ApxTransition *c = _context;
+  if (!c || _back) return;
   _context = nil;
-  if (!c) return;
   c.interactor = nil;
   [c finishInteractiveTransition];
-  [c.animator animateTransition:c];
+  [c _apxFlow:_completionSpeed > 0 ? _completionSpeed : 1];
 }
 - (void)cancelInteractiveTransition {
+  if (!_context || _back) return;
+  _context.interactor = nil;
+  [_context cancelInteractiveTransition];
+  _last = CACurrentMediaTime();
+  _back = [CADisplayLink displayLinkWithTarget:self selector:@selector(_apxBack:)];
+  [_back addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+- (void)_apxBack:(CADisplayLink *)link {
+  double now = CACurrentMediaTime(), d = MAX(_context.duration, 1e-3);
+  _percentComplete -= (now - _last) / d * (_completionSpeed > 0 ? _completionSpeed : 1);
+  _last = now;
+  if (_percentComplete > 0 && !_context._apxDone) {
+    [_context _apxSeek:_percentComplete];
+    return;
+  }
+  _percentComplete = 0;
   ApxTransition *c = _context;
   _context = nil;
-  if (!c) return;
-  c.interactor = nil;
-  [c cancelInteractiveTransition];
-  [c completeTransition:NO];
+  [_back invalidate];
+  _back = nil;
+  [c _apxRewound];
 }
 @end

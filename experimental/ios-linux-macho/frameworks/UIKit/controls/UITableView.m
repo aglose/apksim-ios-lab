@@ -505,13 +505,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [self _apxLoadIfNeeded];
   if (_swiped && self.dragging) [self _apxCloseSwipe];
   if (!_indexLoaded) [self _apxReloadIndex];
-  if (_rowsDirty) {  // nothing on the screen can be trusted
-    NSDictionary *old = _cells;
-    _cells = [NSMutableDictionary dictionary];
-    for (NSIndexPath *p in old) [self _apxRecycle:old[p] from:p shown:YES];
-    [self _apxEmptyReady];
-    _rowsDirty = NO;
-  }
+  [self _apxDropRows];
   [self _apxPlace];
   if (_dressAll) {
     _dressAll = NO;
@@ -525,6 +519,14 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [self _apxLayoutIndex];
   _laying = NO;
   [self _apxPrefetch];
+}
+- (void)_apxDropRows {  // after reloadData no cell on the screen can be trusted
+  if (!_rowsDirty) return;
+  _rowsDirty = NO;
+  NSDictionary *old = _cells;
+  _cells = [NSMutableDictionary dictionary];
+  for (NSIndexPath *p in old) [self _apxRecycle:old[p] from:p shown:YES];
+  [self _apxEmptyReady];
 }
 - (void)_apxEmptyReady {
   NSDictionary *ready = _ready;
@@ -1190,7 +1192,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   if (_swiped) [self _apxCloseSwipe];
   [self _apxStopDrag];
   _indexLoaded = NO;
-  if (_rowsDirty) [self _apxLayoutRows];  // reloadData came just before, and nothing was shown since
+  [self _apxDropRows];  // reloadData came just before: no rows for it, as the data is the new one already
   NSMutableArray *before = [NSMutableArray array];
   for (ApxTableSection *s in _sections) [before addObject:@(s->rows)];
   NSArray<NSNumber *> *after = counts(self);
