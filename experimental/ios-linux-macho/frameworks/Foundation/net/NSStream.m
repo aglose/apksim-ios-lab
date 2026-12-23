@@ -186,6 +186,11 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   } else if (_pipe) {
     __APXStreamPipe *p = _pipe;
     [p->_lock lock];
+    if (!p->_bytes.length && !p->_writerClosed && !p->_failure) {
+      p->_asked = max;
+      p->_there = NO;
+      [p->_socket moved];
+    }
     while (!p->_bytes.length && !p->_writerClosed && !p->_failure) [p->_lock wait];
     n = p->_bytes.length || !p->_failure ? MIN(max, p->_bytes.length) : -1;
     if (n > 0) {
@@ -220,7 +225,7 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   if (_data) return _offset < _data.length;
   if (_pipe) {
     [_pipe->_lock lock];
-    BOOL any = _pipe->_bytes.length > 0;
+    BOOL any = _pipe->_bytes.length > 0 || _pipe->_there;
     [_pipe->_lock unlock];
     return any;
   }
@@ -239,7 +244,7 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   BOOL end = _status == NSStreamStatusAtEnd || (_data && _offset >= _data.length);
   if (_pipe && !end) {
     [_pipe->_lock lock];
-    BOOL empty = !_pipe->_bytes.length;
+    BOOL empty = !_pipe->_bytes.length && !_pipe->_there;
     end = empty && _pipe->_writerClosed;
     [_pipe->_lock unlock];
     if (empty && !end) return NSStreamEventNone;

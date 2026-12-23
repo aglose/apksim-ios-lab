@@ -4,6 +4,7 @@
 #import <CoreFoundation/CFSocket.h>
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -130,6 +131,19 @@ void CheckSockets(void) {
   });
   OK(Wait(5, ^{ return (BOOL)(turns == 2); }));
   EQ(text, @"written");
+  // The descriptor is as it was when the handler runs, which may close it: its number is soon another socket's.
+  const int other = pair[1];
+  __block int changed = 0;
+  dispatch_semaphore_t read = dispatch_semaphore_create(0);
+  for (int i = 0; i < 200; i++) {
+    write(pair[0], "x", 1);
+    dispatch_read(other, SIZE_MAX, dispatch_get_global_queue(0, 0), ^(dispatch_data_t data, int error) {
+      if (fcntl(other, F_GETFL) & O_NONBLOCK) changed++;
+      dispatch_semaphore_signal(read);
+    });
+    if (dispatch_semaphore_wait(read, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) OK(!"read");
+  }
+  EQI(changed, 0);
   close(pair[0]);
   dispatch_read(pair[1], SIZE_MAX, queue, ^(dispatch_data_t data, int error) {
     EQI(dispatch_data_get_size(data), 0);
@@ -332,4 +346,26 @@ void CheckSocketStreams(void) {
   CFWriteStreamClose(out);
   CFRelease(in);
   CFRelease(out);
+
+  // On a socket of the app's own the streams take only what they are asked for: GCDAsyncSocket opens such a pair to hear
+  // of the end, and reads the socket itself.
+  int two[2];
+  char bytes[8] = "";
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFStreamCreatePairWithSocket(NULL, two[0], &in, &out);
+  OK(CFReadStreamOpen(in) && CFWriteStreamOpen(out));
+  EQI(write(two[1], "abcdef", 6), 6);
+  OK(Wait(5, ^BOOL { return CFReadStreamHasBytesAvailable(in); }));
+  EQI(read(two[0], bytes, 2), 2);
+  EQI(CFReadStreamRead(in, (UInt8 *)bytes + 2, 2), 2);
+  EQI(read(two[0], bytes + 4, 4), 2);
+  EQ(@(bytes), @"abcdef");
+  close(two[1]);
+  EQI(CFReadStreamRead(in, (UInt8 *)bytes, 1), 0);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusAtEnd);
+  CFReadStreamClose(in);
+  CFWriteStreamClose(out);
+  CFRelease(in);
+  CFRelease(out);
+  close(two[0]);
 }

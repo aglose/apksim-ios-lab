@@ -239,6 +239,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       }
       if (settings && !_tls && !failure) {
         failure = [self startTLS:settings];
+        if (in) in->_there = NO;
         moved = YES;
       }
       if (!open && !failure) {
@@ -250,6 +251,29 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
         if (!pending || apx_now() - leftAt > 5) break;
       }
       size_t space = !in || in->_readerClosed || ended || failure ? 0 : in->_capacity - MIN(in->_bytes.length, in->_capacity);
+      // A socket that the app gave may be read by the app as well (GCDAsyncSocket only wants to hear of its end): what
+      // nobody has asked these streams for stays in it.
+      BOOL watch = NO;
+      if (space && !_host && !_tls) {
+        [in->_lock lock];
+        space = MIN(space, in->_asked);
+        watch = !space && !in->_there;
+        [in->_lock unlock];
+      }
+      if (watch) {
+        char c;
+        long n = plain(recv(_fd, &c, 1, MSG_PEEK));
+        if (n == -2) failure = posix(ECONNRESET);
+        if (n >= 0) {
+          moved = YES;
+          [in->_lock lock];
+          if (n) in->_there = YES;
+          else in->_writerClosed = ended = YES;
+          [in->_lock broadcast];
+          [in->_lock unlock];
+          [in->_input _apxWake];
+        }
+      }
       if (space) {
         long got = [self receive:room length:MIN(space, ROOM)];
         if (got == -2) failure = posix(ECONNRESET);
@@ -258,6 +282,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
           [in->_lock lock];
           if (got) [in->_bytes appendBytes:room length:(NSUInteger)got];
           else in->_writerClosed = ended = YES;
+          in->_asked = 0;
           [in->_lock broadcast];
           [in->_lock unlock];
           [in->_input _apxWake];
@@ -265,8 +290,8 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       }
       if (moved || failure) continue;
       in = out = nil;
-      struct pollfd p[2] = {{_wake[0], POLLIN, 0}, {_fd, (short)((space ? POLLIN : 0) | (pending ? POLLOUT : 0)), 0}};
-      poll(p, space || pending ? 2 : 1, leftAt ? 100 : -1);
+      struct pollfd p[2] = {{_wake[0], POLLIN, 0}, {_fd, (short)((space || watch ? POLLIN : 0) | (pending ? POLLOUT : 0)), 0}};
+      poll(p, space || watch || pending ? 2 : 1, leftAt ? 100 : -1);
     }
   }
   free(room);

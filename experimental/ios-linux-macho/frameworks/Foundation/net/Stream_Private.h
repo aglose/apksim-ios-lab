@@ -16,6 +16,8 @@
   __APXSocketStreams *_socket;
   BOOL _connecting;   // the socket is not open yet
   NSError *_failure;  // of the socket
+  BOOL _there;        // a socket of the app has something to read, and it is still in the socket
+  NSUInteger _asked;  // what a call of read:maxLength: waits for, of such a socket
 }
 - (instancetype)initWithCapacity:(NSUInteger)capacity;
 - (void)leave:(BOOL)writer;
