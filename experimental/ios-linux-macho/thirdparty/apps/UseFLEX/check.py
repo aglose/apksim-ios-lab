@@ -10,6 +10,8 @@ ARGS = ["--locale", "en_US", "--timezone", "UTC"]
 GAPS = [f"class SCN{n}" for n in ("View", "Scene", "Node", "Material", "Shape", "GeometrySource", "GeometryElement", "Geometry", "Text")]
 # What it asks before it shows a text file in a text view.
 GAPS += ["WKWebView shows the text of pages (no style sheets, scripts, images or forms)"]
+# Its button "Unsafe Explore" takes any number for an object, and says that this may crash the app.
+OWN_CRASHES = ["-[UITableViewController(FLEXAddressExploration) tryExploreAddress:safely:]"]
 
 
 def png(width, height, colour):

@@ -10,6 +10,7 @@ An app's test is apps/<Name>/check.py with a function `check(app)`; tests/run.py
     app.shot("after-add")               keeps a screenshot as build/shots/<Name>-after-add.png
     app.relaunch()                      quits and starts again with the same data
     GAPS = {"function CGFoo"}           module-level: gaps the app is known to hit; any other gap fails the test
+    OWN_CRASHES = ["-[Foo bar:]"]       module-level: methods of the app that crash on a device too; tests/monkey.py lets it end in one
     ARGS = ["--locale", "de_DE"]        module-level: extra runner options
 """
 import os
