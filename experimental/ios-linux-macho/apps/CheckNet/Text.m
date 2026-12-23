@@ -298,6 +298,29 @@ static NSString *xmlData(NSData *d, BOOL namespaces, int abortAt) {
 }
 static NSString *xml(NSString *s) { return xmlData([s dataUsingEncoding:NSUTF8StringEncoding], NO, 0); }
 
+// Reads where the parser is in every element, as an app does that keeps the lines for its messages.
+@interface Lines : NSObject <NSXMLParserDelegate>
+@property BOOL reads;
+@property(strong) NSMutableString *log;  // or, when it is there, what each element says
+@property long elements, wrong;
+@end
+@implementation Lines
+- (void)parser:(NSXMLParser *)p didStartElement:(NSString *)n namespaceURI:(NSString *)u qualifiedName:(NSString *)q
+    attributes:(NSDictionary *)a {
+  self.elements++;
+  if (self.log) [self.log appendFormat:@"%@ %ld:%ld, ", n, (long)p.lineNumber, (long)p.columnNumber];
+  else if (self.reads) self.wrong += p.lineNumber != self.elements;
+}
+- (void)parser:(NSXMLParser *)p foundCharacters:(NSString *)s { if (self.log) (void)p.lineNumber; }
+@end
+static double secondsOf(NSData *d, Lines *lines) {
+  NSXMLParser *p = [[NSXMLParser alloc] initWithData:d];
+  p.delegate = lines;
+  NSDate *start = [NSDate date];
+  OK([p parse]);
+  return -start.timeIntervalSinceNow;
+}
+
 void CheckXML(void) {
   EQ(xml(@"<a/>"), @"{<a></a>}");
   EQ(xml(@"<?xml version='1.0' encoding='UTF-8'?>\n<!-- c -->\n<a x='1' y=\"&lt;2&#65;\"><b>t &amp; u</b>\n</a>\n"),
@@ -340,6 +363,25 @@ void CheckXML(void) {
   OK(![p parse]);
   EQ(p.parserError.domain, NSXMLParserErrorDomain);
   EQI(p.lineNumber, 3);
+  Lines *lines = [Lines new];
+  lines.log = [NSMutableString string];
+  NSString *entities = @"<!DOCTYPE a [<!ENTITY w '\n\n<i/>\n'>]>\n<a>\n <b/>&w;\r\n&w;<c/>\n\n<d/></a>";
+  secondsOf([entities dataUsingEncoding:NSUTF8StringEncoding], lines);
+  EQ(lines.log, @"a 5:4, b 6:6, i 6:9, i 7:4, c 7:8, d 9:5, ");
+  lines.log = nil;
+  NSMutableString *many = [NSMutableString stringWithString:@"<a>\n"];
+  for (int i = 0; i < 12000; i++) [many appendString:@"<b>some text in the middle of the line</b><!-- and more -->\n"];
+  [many appendString:@"</a>"];
+  NSData *file = [many dataUsingEncoding:NSUTF8StringEncoding];
+  double without = secondsOf(file, lines);
+  lines.reads = YES;
+  lines.elements = 0;
+  double reading = secondsOf(file, lines);
+  EQI(lines.elements, 12001);
+  EQI(lines.wrong, 0);
+  if (reading > without * 4 + 0.5)
+    Report(__FILE__, __LINE__, @"lineNumber takes longer the further on it is",
+           [NSString stringWithFormat:@"%f s, not %f", reading, without]);
 
   NSData *seed = [@"<?xml version='1.0'?><!DOCTYPE a [<!ENTITY w 'x<b/>'>]><a k='&w;1' xmlns:n='u'><n:b>&w; t &#65;</n:b><![CDATA[q]]><!-- c --><?p d?></a>"
       dataUsingEncoding:NSUTF8StringEncoding];
