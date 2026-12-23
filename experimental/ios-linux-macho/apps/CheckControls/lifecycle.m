@@ -1011,6 +1011,25 @@ static void whenThere(UIWindow *w) {
   SAME(take(), @"A.load R.-will A.+will A.+did R.-did A.-will R.+will R.+did A.-did", "one after the other");
 }
 
+// A push from the callback of another one, which is asked for at once: the last one is on top.
+static void pushed(UIWindow *w) {
+  Busy *a = [Busy named:@"A"], *b = [Busy named:@"B"], *c = [Busy named:@"C"];
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+  take();
+  w.rootViewController = n;
+  until(^{ return [heard containsObject:@"A.+did"]; });
+  [b when:@"+will" do:^{
+    [n pushViewController:c animated:YES];
+    [n.view layoutIfNeeded];
+  }];
+  [n pushViewController:b animated:YES];
+  spin(1);
+  UIView *hit = [w hitTest:CGPointMake(CGRectGetMidX(w.bounds), CGRectGetMidY(w.bounds)) withEvent:nil];
+  CHECK(n.topViewController == c && [hit isDescendantOfView:c.view], "the last one pushed is seen", "%s",
+        hit.description.UTF8String);
+  take();
+}
+
 // Children that leave when they hear that the screen turns.
 static void leaves(UIWindow *w) {
   Busy *r = stack(w, @[])[0], *k = [Busy named:@"K"], *l = [Busy named:@"L"], *m = [Busy named:@"M"];
@@ -1050,6 +1069,7 @@ static void meanwhile(UIWindow *w) {
   again(w);
   calledOffThere(w);
   whenThere(w);
+  pushed(w);
   leaves(w);
   root(w, @"R");
 }

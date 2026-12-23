@@ -423,12 +423,15 @@ static NSString *name_of(UIViewController *vc) { return [NSString stringWithForm
 // one there. So presenter->_transition is set from before the first of these calls until after the last, but for the
 // completion: meanwhile the place is taken, and a dismissal waits for the next turn.
 
+static void finish(ApxTransition *t) {
+  if (!t._apxStarting) [t finishNow];  // its parts are not all there: it would be over with nobody told
+}
 // Ends those that run on a controller and above it. After that all has to be read anew. While one is being set up, neither
 // it nor what is below it can end.
 static void finish_from(UIViewController *presenter) {
   for (UIViewController *p = presenter; p; p = p->_presented)
     if (p->_transition._apxStarting) return;
-  for (UIViewController *p = presenter; p; p = p->_presented) [p->_transition finishNow];
+  for (UIViewController *p = presenter; p; p = p->_presented) finish(p->_transition);
 }
 static BOOL in_transition(UIViewController *presenter) {
   for (UIViewController *p = presenter; p; p = p->_presented)
@@ -691,7 +694,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
     // One may have presented something on its way out: that ends first.
     NSMutableArray<UIViewController *> *gone = [NSMutableArray array];
     for (UIViewController *p = vc; p; p = p->_presented) {
-      [p->_transition finishNow];
+      finish(p->_transition);
       [gone addObject:p];
     }
     if (kept) put_view_back(pc, presenter), presenter->_managed = NO;
