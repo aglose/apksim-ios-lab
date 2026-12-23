@@ -180,9 +180,50 @@ static void core_text_runs(void) {
   CFRelease(line);
 }
 
+// Any mixture of letters, marks, numbers, spaces, isolates and emoji, broken, cut and aligned in every way: characters
+// fill their line, in whatever order, and points and carets stay in the text.
+static void random_texts(void) {
+  NSArray *pieces = @[
+    @"a", @"Bc", @" ", @"  ", @"\u05D0", @"\u05D1\u05B7", @"\u0644\u0627", @"\u0628", @"\u0645\u064E", @"12", @"\u0663",
+    @".", @"(", @")", @"\n", @"\t", @"\u2067", @"\u2069", @"\u200F", @"\U0001F600", @"\u200C", @"-", @"\u2028"
+  ];
+  unsigned seed = 7;
+  int wrong = 0;
+  UIGraphicsBeginImageContextWithOptions(CGSizeMake(80, 60), NO, 1);
+  for (int k = 0; k < 400 && wrong < 5; k++) {
+    NSMutableString *s = [NSMutableString string];
+    for (int n = rand_r(&seed) % 24; n >= 0; n--) [s appendString:pieces[rand_r(&seed) % pieces.count]];
+    CGFloat width = rand_r(&seed) % 3 ? 20 + rand_r(&seed) % 120 : 0;
+    ApxTextLayout *l = layout(s, (NSWritingDirection)(rand_r(&seed) % 3) - 1, rand_r(&seed) % 5, width);
+    l.maximumNumberOfLines = rand_r(&seed) % 3;
+    l.truncation = rand_r(&seed) % 6;
+    [l drawAtPoint:CGPointZero];
+    [l drawRange:NSMakeRange(rand_r(&seed) % s.length, 3) atPoint:CGPointZero color:[UIColor redColor]];
+    for (ApxTextLine *line in l.lines) {
+      CGFloat filled = 0;
+      NSUInteger end = NSMaxRange(line.range), text = NSMaxRange(line.visibleRange);
+      for (NSValue *v in [l rectsForRange:line.visibleRange]) filled += v.CGRectValue.size.width;
+      bool whole = !line.truncated && fabs(filled - line.usedRect.size.width) > 0.02;
+      NSUInteger at = [l closestIndexToPoint:CGPointMake(rand_r(&seed) % 100, CGRectGetMidY(line.rect))];
+      bool astray = at < line.range.location || at > end;
+      for (NSUInteger i = line.range.location; i < text && !line.truncated; i++) {
+        CGFloat x = [l caretRectForIndex:i].origin.x - line.usedRect.origin.x;
+        if (x < -0.02 || x > line.usedRect.size.width + 0.02) astray = true;
+      }
+      if (!whole && !astray) continue;
+      wrong++;
+      printf("random text %d: %s, %g of %g\n", k, astray ? "a caret outside" : "a line not filled", filled,
+             line.usedRect.size.width);
+    }
+  }
+  UIGraphicsEndImageContext();
+  CHECK(!wrong, "random texts", "%d wrong", wrong);
+}
+
 void right_to_left(void) {
   order();
   arabic();
   places();
   core_text_runs();
+  random_texts();
 }
