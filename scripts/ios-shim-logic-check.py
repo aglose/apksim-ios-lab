@@ -167,12 +167,14 @@ def main() -> int:
         # GCC's runtime takes array[i] for pointer arithmetic.
         tree = (args.shim / "shim_tree.m").read_text(encoding="utf-8").replace("wins[i]", "[wins objectAtIndex:i]")
         (t / "shim_tree.m").write_text(tree, encoding="utf-8")
+        # /usr/include/GNUstep, or in the folder of the architecture (Ubuntu 26.04).
+        gnustep = subprocess.run([config, "--variable=GNUSTEP_SYSTEM_HEADERS"], capture_output=True, text=True).stdout.strip()
         gcc_objc = subprocess.run(["gcc", "-print-file-name=include"], capture_output=True, text=True).stdout.strip()
         subprocess.run(
             [clang, "-O1", "-g", "-w", "-fblocks", "-fobjc-runtime=gcc", "-fexceptions", "-fobjc-exceptions",
              "-D_NATIVE_OBJC_EXCEPTIONS", "-DGNUSTEP", "-DGNUSTEP_BASE_LIBRARY=1", "-DGNU_RUNTIME=1",
              "-fconstant-string-class=NSConstantString", "-I", str(inc), "-I", str(TESTS), "-I", str(args.shim),
-             "-I/usr/include/GNUstep", "-idirafter", gcc_objc,
+             f"-I{gnustep or '/usr/include/GNUstep'}", "-idirafter", gcc_objc,
              str(args.shim / "shim_input.m"), str(t / "shim_tree.m"),
              str(TESTS / "mini_uikit.m"), str(TESTS / "shim_logic_test.m"),
              "-rdynamic", "-lgnustep-base", "-lobjc", "-lBlocksRuntime", "-lm", "-lpthread", "-o", str(t / "shim")],

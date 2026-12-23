@@ -2825,6 +2825,8 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
                 "-Wall",
                 "-Wextra",
                 "-Werror",
+                # Newer clangs have this in -Wextra. Every method_setImplementation needs such a cast to and from IMP.
+                "-Wno-unknown-warning-option", "-Wno-cast-function-type-mismatch",
                 "-Wstrict-prototypes",
                 "-Wformat=2",
                 "-Wno-format-nonliteral",
