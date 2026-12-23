@@ -1,3 +1,2 @@
-def check(app):
-    last = app.wait_for("the result", lambda: next((s for s in app.log if s.endswith(" failed")), None), 60)
-    app.expect(last.endswith(" 0 failed"), last)
+"""Auto Layout, stack views and table layout: main.m checks itself and ends with the result."""
+EXITS = 0
