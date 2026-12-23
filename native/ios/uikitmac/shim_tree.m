@@ -263,6 +263,7 @@ static BOOL view_is_scrollable(UIView *v) {
 }
 
 static NSString *view_role(UIView *v) {
+  if ([v isKindOfClass:[UISwitch class]]) return @"Switch";  // UIKit gives a switch the button trait too
   UIAccessibilityTraits traits = v.accessibilityTraits;
   if (traits & UIAccessibilityTraitButton) return @"Button";
   if (traits & UIAccessibilityTraitLink) return @"Link";
@@ -274,7 +275,6 @@ static NSString *view_role(UIView *v) {
 
   if ([v isKindOfClass:[UIButton class]]) return @"Button";
   if ([v isKindOfClass:[UITextField class]] || [v isKindOfClass:[UITextView class]]) return @"EditText";
-  if ([v isKindOfClass:[UISwitch class]]) return @"Switch";
   if ([v isKindOfClass:[UISlider class]]) return @"Slider";
   if ([v isKindOfClass:[UILabel class]]) return @"TextView";
   if ([v isKindOfClass:[UIImageView class]]) return @"ImageView";
