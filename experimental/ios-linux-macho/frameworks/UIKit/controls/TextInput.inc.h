@@ -10,6 +10,8 @@
 //                                                  it and tells the delegate and observers, without asking first
 //   - (void)_apxSelect:(NSRange)r;                 moves the selection and tells the delegate
 //   - (BOOL)_apxMayReplace:(NSRange)r with:(NSString *)text;   asks the delegate
+//   - (BOOL)_apxMayEdit;                           NO: the text is only to be read, whatever the delegate says
+//   - (BOOL)_apxMaySelect;                         NO: nor can the user select in it
 - (UITextInputTraits *)textInputTraits { return _traits ?: (_traits = [[UITextInputTraits alloc] init]); }
 - (BOOL)hasText { return [self _apxString].length > 0; }
 - (void)insertText:(NSString *)text { [self _apxReplace:_sel with:text ?: @""]; }
@@ -141,7 +143,7 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
 }
 
 - (void)_apxEdit:(NSRange)range with:(NSString *)text {
-  if ([self _apxMayReplace:range with:text]) [self _apxReplace:range with:text];
+  if ([self _apxMayEdit] && [self _apxMayReplace:range with:text]) [self _apxReplace:range with:text];
 }
 // The edit menu at the selection.
 - (void)_apxShowMenu {
@@ -155,11 +157,12 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   });
 }
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
-  if (action == @selector(paste:)) return UIPasteboard.generalPasteboard.hasStrings;
-  if (action == @selector(copy:) || action == @selector(cut:)) return _sel.length > 0 && !self.secureTextEntry;
-  if (action == @selector(delete:)) return _sel.length > 0;
-  if (action == @selector(select:)) return !_sel.length && [self hasText];
-  if (action == @selector(selectAll:)) return _sel.length < [self _apxString].length;
+  if (action == @selector(paste:)) return [self _apxMayEdit] && UIPasteboard.generalPasteboard.hasStrings;
+  if (action == @selector(copy:)) return _sel.length > 0 && !self.secureTextEntry;
+  if (action == @selector(cut:)) return [self _apxMayEdit] && _sel.length > 0 && !self.secureTextEntry;
+  if (action == @selector(delete:)) return [self _apxMayEdit] && _sel.length > 0;
+  if (action == @selector(select:)) return [self _apxMaySelect] && !_sel.length && [self hasText];
+  if (action == @selector(selectAll:)) return [self _apxMaySelect] && _sel.length < [self _apxString].length;
   return [super canPerformAction:action withSender:sender];
 }
 - (void)copy:(id)sender {
@@ -167,6 +170,7 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
     UIPasteboard.generalPasteboard.string = [[self _apxString] substringWithRange:_sel];
 }
 - (void)cut:(id)sender {
+  if (![self _apxMayEdit]) return;
   [self copy:sender];
   [self delete:sender];
 }

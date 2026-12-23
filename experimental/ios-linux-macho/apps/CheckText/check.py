@@ -125,6 +125,13 @@ def links(app):
     app.settle()
     app.tap_text("the end")  # scrolls to it
     events(app, "link https://example.com/end the end")
+    app.expect(app.cmd("clipboard"), "nothing to paste")
+    press(app, node(app, "page"))
+    app.wait_text("Copy")
+    app.shot("edit-menu-of-read-only-text")
+    for item in ("Cut", "Paste", "Delete"):  # the text is only to be read
+        app.no_text(item)
+    app.tap_text("Copy")
 
 
 def press(app, n):

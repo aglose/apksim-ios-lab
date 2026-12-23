@@ -229,6 +229,8 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   return ![d respondsToSelector:@selector(textField:shouldChangeCharactersInRange:replacementString:)] ||
          [d textField:self shouldChangeCharactersInRange:range replacementString:text];
 }
+- (BOOL)_apxMayEdit { return YES; }
+- (BOOL)_apxMaySelect { return YES; }
 - (NSString *)_apxPasted:(NSString *)text { return [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "]; }
 - (void)_apxTellSelection {
   id<UITextFieldDelegate> d = _delegate;
