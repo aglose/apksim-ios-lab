@@ -58,8 +58,13 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
 }
 - (UITextPosition *)positionFromPosition:(UITextPosition *)position inDirection:(UITextLayoutDirection)direction
                                   offset:(NSInteger)offset {
-  if (direction == UITextLayoutDirectionLeft) return [self positionFromPosition:position offset:-offset];
-  if (direction == UITextLayoutDirectionRight) return [self positionFromPosition:position offset:offset];
+  if (!position) return nil;
+  if (direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionRight) {
+    NSUInteger at = position_index(position), end = [self _apxString].length;
+    BOOL back = direction == UITextLayoutDirectionLeft;
+    if (end && [[self _apxLaidOut] rightToLeftAtIndex:MIN(at, end - 1)]) back = !back;
+    return [self positionFromPosition:position offset:back ? -offset : offset];
+  }
   CGRect caret = [self caretRectForPosition:position];
   double dy = caret.size.height * offset * (direction == UITextLayoutDirectionUp ? -1 : 1);
   return [self closestPositionToPoint:CGPointMake(CGRectGetMidX(caret), CGRectGetMidY(caret) + dy)];

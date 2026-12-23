@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
     colors_and_fonts();
     text();
     core_text();
+    right_to_left();
     images();
   }
   printf("%d checks, %d failed\n", checks, failures);
