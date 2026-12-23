@@ -1,6 +1,7 @@
 #ifndef APX_NSBYTECOUNTFORMATTER_H
 #define APX_NSBYTECOUNTFORMATTER_H
 #include <Foundation/NSFormatter.h>
+#include <Foundation/NSMeasurement.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(NSUInteger, NSByteCountFormatterUnits) {
   NSByteCountFormatterUseDefault = 0,
@@ -24,6 +25,9 @@ typedef NS_ENUM(NSInteger, NSByteCountFormatterCountStyle) {
 @interface NSByteCountFormatter : NSFormatter
 + (NSString *)stringFromByteCount:(long long)byteCount countStyle:(NSByteCountFormatterCountStyle)countStyle;
 - (NSString *)stringFromByteCount:(long long)byteCount;
++ (NSString *)stringFromMeasurement:(NSMeasurement<NSUnitInformationStorage *> *)measurement
+                         countStyle:(NSByteCountFormatterCountStyle)countStyle;
+- (NSString *)stringFromMeasurement:(NSMeasurement<NSUnitInformationStorage *> *)measurement;
 @property NSByteCountFormatterUnits allowedUnits;
 @property NSByteCountFormatterCountStyle countStyle;
 @property BOOL allowsNonnumericFormatting;
