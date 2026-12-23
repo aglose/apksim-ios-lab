@@ -1229,7 +1229,15 @@ void apx_objc_add_image(ApxImage *img) {
   SEL *sels = (SEL *)img->selrefs.addr;
   for (size_t i = 0; i < img->selrefs.size / 8; i++) sels[i] = sel_intern(sels[i], false);
   ObjcClass **cl = (ObjcClass **)img->classlist.addr;
-  for (size_t i = 0; i < img->classlist.size / 8; i++) add_class(cl[i], img);
+  size_t classes_n = img->classlist.size / 8;
+  for (size_t i = 0; i < classes_n; i++) add_class(cl[i], img);
+  // __ARCLite__, which Xcode linked into every app that supported old systems, is only in the list of those with +load.
+  ObjcClass **nl = (ObjcClass **)img->nlclslist.addr;
+  for (size_t i = 0; i < img->nlclslist.size / 8; i++) {
+    size_t k = 0;
+    while (k < classes_n && cl[k] != nl[i]) k++;
+    if (k == classes_n) add_class(nl[i], img);
+  }
   if (!cls_NSObject && (cls_NSObject = objc_lookUpClass("NSObject"))) {
     cls_Protocol = objc_lookUpClass("Protocol");
     ObjcClass *base = objc_lookUpClass("NSBlock");
