@@ -1,7 +1,12 @@
 // Rule-based number formats (RBNF, UTS 35 part 3): numbers in words and ordinals, from CLDR's rules.
 #import "Format_Private.h"
 
-typedef struct { double base; double divisor; const char *body; char kind; } Rule;  // kind: 0 a number, '-' -x, '.' x.x, 'I' Inf, 'N' NaN
+typedef struct {
+  double base;
+  double divisor;
+  const char *body;
+  char kind;
+} Rule;  // kind: 0 a number, '-' -x, '.' x.x, 'I' Inf, 'N' NaN
 typedef struct { char name[64]; Rule *rules; int count; } RuleSet;
 typedef struct { RuleSet *sets; int count; int loc; } Rules;
 
@@ -72,7 +77,8 @@ static void put_decimal(const Rules *r, double v, const char *pattern, size_t n,
 #define RIGHT "\xe2\x86\x92"  // →
 
 static void apply(const Rules *r, const RuleSet *set, const Rule *rule, double v, APXBuf *out, int depth) {
-  double whole = rule->kind == 0 ? floor(v / rule->divisor) : floor(v), rest = rule->kind == 0 ? fmod(v, rule->divisor) : v;
+  double whole = rule->kind == 0 ? floor(v / rule->divisor) : floor(v),
+         rest = rule->kind == 0 ? fmod(v, rule->divisor) : v;
   const char *p = rule->body;
   while (*p) {
     if (*p == '[') {  // left out for an even multiple
@@ -85,7 +91,7 @@ static void apply(const Rules *r, const RuleSet *set, const Rule *rule, double v
       BOOL ordinal = p[2] == 'o';
       const char *end = strstr(p, ")$");
       int c = ordinal ? apx_plural_ordinal(APXLangOfData(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0)
-                      : apx_plural_cardinal(APXLangOfData(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0);
+                      : apx_plural_cardinal(APXPluralLang(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0);
       for (int pass = 0; pass < 2; pass++) {
         char want[16];
         int n = snprintf(want, sizeof want, "%s{", pass ? "other" : APXPluralNames[c]);
@@ -141,15 +147,18 @@ static void spell(const Rules *r, const RuleSet *set, double v, APXBuf *out, int
     if (kind ? rule->kind == kind : rule->kind == 0 && rule->base <= v) found = rule;
     if (kind && found) break;
   }
-  if (!found && kind == '.') return spell(r, set, floor(v + 0.5), out, depth + 1);
+  if (!found && kind == '.') {  // by the rule for the nearest integer, which may hand the fraction on
+    for (int i = 0; i < set->count; i++)
+      if (set->rules[i].kind == 0 && set->rules[i].base <= floor(v + 0.5)) found = &set->rules[i];
+  }
   if (!found && kind == '-') {
     APXBufAscii(out, "-", 1);
     return spell(r, set, -v, out, depth + 1);
   }
   if (!found) return;
   // "one hundred", not "ten hundred-zero": an even multiple goes by the rule before, when this one's base is not one.
-  if (!kind && found > set->rules && fmod(v, found->divisor) == 0 && fmod(found->base, found->divisor) != 0 && strstr(found->body, RIGHT) &&
-      found[-1].kind == 0)
+  if (!kind && found > set->rules && fmod(v, found->divisor) == 0 && fmod(found->base, found->divisor) != 0 &&
+      strstr(found->body, RIGHT) && found[-1].kind == 0)
     found--;
   apply(r, set, found, v, out, depth);
 }

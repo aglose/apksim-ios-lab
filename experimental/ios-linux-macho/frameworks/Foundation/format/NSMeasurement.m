@@ -27,7 +27,8 @@
 - (instancetype)initWithCoefficient:(double)coefficient { return [self initWithCoefficient:coefficient constant:0]; }
 - (instancetype)init { return [self initWithCoefficient:1 constant:0]; }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  return [self initWithCoefficient:[coder decodeDoubleForKey:@"NS.coefficient"] constant:[coder decodeDoubleForKey:@"NS.constant"]];
+  return [self initWithCoefficient:[coder decodeDoubleForKey:@"NS.coefficient"]
+                          constant:[coder decodeDoubleForKey:@"NS.constant"]];
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
   [coder encodeDouble:_coefficient forKey:@"NS.coefficient"];
@@ -58,7 +59,8 @@
 - (double)baseUnitValueFromValue:(double)value { return _reciprocal / value; }
 - (double)valueFromBaseUnitValue:(double)value { return _reciprocal / value; }
 - (BOOL)isEqual:(id)object {
-  return [object isKindOfClass:[NSUnitConverterReciprocal class]] && ((NSUnitConverterReciprocal *)object)->_reciprocal == _reciprocal;
+  return [object isKindOfClass:[NSUnitConverterReciprocal class]] &&
+         ((NSUnitConverterReciprocal *)object)->_reciprocal == _reciprocal;
 }
 - (NSUInteger)hash { return @(_reciprocal).hash; }
 @end
@@ -77,7 +79,8 @@
 - (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:_symbol forKey:@"NS.symbol"]; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)object {
-  return object == self || ([object isKindOfClass:[NSUnit class]] && [((NSUnit *)object)->_symbol isEqualToString:_symbol]);
+  return object == self ||
+         ([object isKindOfClass:[NSUnit class]] && [((NSUnit *)object)->_symbol isEqualToString:_symbol]);
 }
 - (NSUInteger)hash { return _symbol.hash; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p> %@", [self class], self, _symbol]; }
@@ -102,7 +105,8 @@
 }
 - (NSUnitConverter *)converter { return _converter; }
 + (instancetype)baseUnit {
-  APXRaise(NSInvalidArgumentException, @"*** You must override baseUnit in your class %@ to define its base unit.", self);
+  APXRaise(NSInvalidArgumentException, @"*** You must override baseUnit in your class %@ to define its base unit.",
+           self);
 }
 - (BOOL)isEqual:(id)object {
   if (object == self) return YES;
@@ -135,7 +139,9 @@ static id apx_unit(Class cls, NSString *symbol, double factor, double constant, 
   }
 #include "Units.inc"
 
-const char *APXUnitName(NSUnit *unit) { return [unit isKindOfClass:[NSDimension class]] ? ((NSDimension *)unit)->_cldr : NULL; }
+const char *APXUnitName(NSUnit *unit) {
+  return [unit isKindOfClass:[NSDimension class]] ? ((NSDimension *)unit)->_cldr : NULL;
+}
 
 @implementation NSMeasurement {
   NSUnit *_unit;
@@ -148,7 +154,8 @@ const char *APXUnitName(NSUnit *unit) { return [unit isKindOfClass:[NSDimension 
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  return [self initWithDoubleValue:[coder decodeDoubleForKey:@"NS.value"] unit:[coder decodeObjectOfClass:[NSUnit class] forKey:@"NS.unit"]];
+  return [self initWithDoubleValue:[coder decodeDoubleForKey:@"NS.value"]
+                              unit:[coder decodeObjectOfClass:[NSUnit class] forKey:@"NS.unit"]];
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
   [coder encodeDouble:_value forKey:@"NS.value"];
@@ -169,20 +176,26 @@ static Class dimension(NSUnit *unit) {
   Class mine = dimension(_unit);
   return mine ? dimension(unit) == mine : [unit isEqual:_unit];
 }
-static double base_value(NSMeasurement *m) { return [((NSDimension *)m->_unit).converter baseUnitValueFromValue:m->_value]; }
+static double base_value(NSMeasurement *m) {
+  return [((NSDimension *)m->_unit).converter baseUnitValueFromValue:m->_value];
+}
 - (NSMeasurement *)measurementByConvertingToUnit:(NSUnit *)unit {
   if ([unit isEqual:_unit]) return [[NSMeasurement alloc] initWithDoubleValue:_value unit:unit];
   if (![self canBeConvertedToUnit:unit])
-    APXRaise(NSInvalidArgumentException, @"Cannot convert measurements of differing unit types! self: %@ unit: %@", [_unit class],
-             [unit class]);
-  return [[NSMeasurement alloc] initWithDoubleValue:[((NSDimension *)unit).converter valueFromBaseUnitValue:base_value(self)] unit:unit];
+    APXRaise(NSInvalidArgumentException, @"Cannot convert measurements of differing unit types! self: %@ unit: %@",
+             [_unit class], [unit class]);
+  return [[NSMeasurement alloc]
+      initWithDoubleValue:[((NSDimension *)unit).converter valueFromBaseUnitValue:base_value(self)]
+                     unit:unit];
 }
 - (NSMeasurement *)apx_add:(NSMeasurement *)other sign:(int)sign {
-  if ([other->_unit isEqual:_unit]) return [[NSMeasurement alloc] initWithDoubleValue:_value + sign * other->_value unit:_unit];
+  if ([other->_unit isEqual:_unit])
+    return [[NSMeasurement alloc] initWithDoubleValue:_value + sign * other->_value unit:_unit];
   if (![self canBeConvertedToUnit:other->_unit])
     APXRaise(NSInvalidArgumentException, @"Cannot %@ measurements of differing unit types! self: %@ measurement: %@",
              sign > 0 ? @"add" : @"subtract", [_unit class], [other->_unit class]);
-  return [[NSMeasurement alloc] initWithDoubleValue:base_value(self) + sign * base_value(other) unit:[dimension(_unit) baseUnit]];
+  return [[NSMeasurement alloc] initWithDoubleValue:base_value(self) + sign * base_value(other)
+                                               unit:[dimension(_unit) baseUnit]];
 }
 - (NSMeasurement *)measurementByAddingMeasurement:(NSMeasurement *)other { return [self apx_add:other sign:1]; }
 - (NSMeasurement *)measurementBySubtractingMeasurement:(NSMeasurement *)other { return [self apx_add:other sign:-1]; }

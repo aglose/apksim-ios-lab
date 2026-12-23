@@ -1,5 +1,5 @@
-// What the other parts of the kit may use of CoreGraphics beyond Apple's API. CGContext draws with cairo; a CGContextRef is
-// an object (as every CG type here), so CFRetain, ARC bridging and NSArray work on all of them.
+// What the other parts of the kit may use of CoreGraphics beyond Apple's API. CGContext draws with cairo; a
+// CGContextRef is an object (as every CG type here), so CFRetain, ARC bridging and NSArray work on all of them.
 #ifndef CGPRIVATE_H
 #define CGPRIVATE_H
 #include <CoreGraphics/CoreGraphics.h>
@@ -16,10 +16,11 @@ void ApxCGContextSetBase(CGContextRef c);
 CGColorRef ApxCGColorCreateWithPatternImage(CGImageRef image, CGFloat scale);
 // The state's fill colour, borrowed.
 CGColorRef ApxCGContextGetFillColor(CGContextRef c);
-// The cairo context behind a CGContext, with the CTM and clip of the CGContext applied. Pair every call with a cairo_save/
-// cairo_restore around what you change.
+// The cairo context behind a CGContext, with the CTM and clip of the CGContext applied. Pair every call with a
+// cairo_save/ cairo_restore around what you change.
 cairo_t *ApxCGContextGetCairo(CGContextRef c);
-// An image's pixels as a cairo surface (ARGB32, or A8 for a mask), decoded on first use and kept. Borrowed: do not destroy.
+// An image's pixels as a cairo surface (ARGB32, or A8 for a mask), decoded on first use and kept. Borrowed: do not
+// destroy.
 cairo_surface_t *ApxCGImageGetSurface(CGImageRef image);
 // An image over a cairo ARGB32 surface, which it references: do not draw into the surface afterwards.
 CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface);
@@ -29,8 +30,8 @@ bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]);
 void ApxCairoSetSource(cairo_t *cr, CGColorRef color);
 // Appends path to cr's current path.
 void ApxCairoAddPath(cairo_t *cr, CGPathRef path);
-// One run of text of one font with the state's fill (or stroke) colour, shadow, alpha and blend mode. For y-down contexts;
-// (x, baseline) in user space. spacing: added after every character.
+// One run of text of one font with the state's fill (or stroke) colour, shadow, alpha and blend mode. For y-down
+// contexts; (x, baseline) in user space. spacing: added after every character.
 struct ApxFont;
 void ApxCGContextDrawText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
                           CGFloat baseline, CGFloat spacing, bool stroke);

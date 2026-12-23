@@ -50,7 +50,7 @@
 #define CF_OPTIONS NS_OPTIONS
 
 #define NS_DESIGNATED_INITIALIZER __attribute__((objc_designated_initializer))
-#define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel))
+#define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel(0, 1)))
 #define NS_FORMAT_FUNCTION(F, A) __attribute__((format(__NSString__, F, A)))
 #define NS_FORMAT_ARGUMENT(A) __attribute__((format_arg(A)))
 #define NS_REQUIRES_SUPER __attribute__((objc_requires_super))
@@ -70,7 +70,8 @@
 #define NS_DIRECT
 #define NS_DIRECT_MEMBERS
 #if __has_feature(objc_arc)
-#define NS_AUTOMATED_REFCOUNT_UNAVAILABLE __attribute__((unavailable("not available in automatic reference counting mode")))
+#define NS_AUTOMATED_REFCOUNT_UNAVAILABLE \
+  __attribute__((unavailable("not available in automatic reference counting mode")))
 #else
 #define NS_AUTOMATED_REFCOUNT_UNAVAILABLE
 #endif

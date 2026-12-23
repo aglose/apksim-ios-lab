@@ -72,7 +72,7 @@ static NSMethodSignature *signature_for(Class c, SEL sel, BOOL instance) {
 - (NSUInteger)hash { return (NSUInteger)self; }
 + (NSUInteger)hash { return (NSUInteger)self; }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%s: %p>", object_getClassName([self class] ? self : nil), self];
+  return [NSString stringWithFormat:@"<%s: %p>", class_getName([self class]), self];
 }
 - (NSString *)debugDescription { return [self description]; }
 + (NSString *)description { return NSStringFromClass(self); }
@@ -168,7 +168,9 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
   objc_autoreleasePoolPop(token);
 }
 - (oneway void)release { [self drain]; }
-- (id)retain { APXRaise(NSInvalidArgumentException, @"*** -[NSAutoreleasePool retain]: Cannot retain an autorelease pool"); }
+- (id)retain {
+  APXRaise(NSInvalidArgumentException, @"*** -[NSAutoreleasePool retain]: Cannot retain an autorelease pool");
+}
 - (id)autorelease {
   APXRaise(NSInvalidArgumentException, @"*** -[NSAutoreleasePool autorelease]: Cannot autorelease an autorelease pool");
 }
@@ -217,7 +219,7 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
   return ((id(*)(id, SEL, id, id))objc_msgSend)(self, sel, a, b);
 }
 // Questions about the object go to what it stands for, so a mock or a weak proxy answers as its target does.
-- (BOOL)ask:(SEL)question with:(void *)argument {
+- (BOOL)_apxAsk:(SEL)question with:(void *)argument {
   NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes:"B24@0:8:16"];
   NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
   [inv setSelector:question];
@@ -228,10 +230,10 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
   [inv getReturnValue:&r];
   return r;
 }
-- (BOOL)isKindOfClass:(Class)c { return [self ask:_cmd with:&c]; }
-- (BOOL)isMemberOfClass:(Class)c { return [self ask:_cmd with:&c]; }
-- (BOOL)conformsToProtocol:(Protocol *)p { return [self ask:_cmd with:&p]; }
-- (BOOL)respondsToSelector:(SEL)sel { return [self ask:_cmd with:&sel]; }
+- (BOOL)isKindOfClass:(Class)c { return [self _apxAsk:_cmd with:&c]; }
+- (BOOL)isMemberOfClass:(Class)c { return [self _apxAsk:_cmd with:&c]; }
+- (BOOL)conformsToProtocol:(Protocol *)p { return [self _apxAsk:_cmd with:&p]; }
+- (BOOL)respondsToSelector:(SEL)sel { return [self _apxAsk:_cmd with:&sel]; }
 - (void)doesNotRecognizeSelector:(SEL)sel {
   APXRaise(NSInvalidArgumentException, @"*** -[%s %s] called!", object_getClassName(self), sel_getName(sel));
 }

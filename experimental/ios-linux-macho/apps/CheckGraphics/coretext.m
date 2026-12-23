@@ -6,7 +6,8 @@ static NSAttributedString *styled(NSString *s, id font) {
   return [[NSAttributedString alloc] initWithString:s attributes:@{(__bridge NSString *)kCTFontAttributeName : font}];
 }
 static CGRect ink(CGContextRef c) {  // from the bottom left
-  int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1, w = (int)CGBitmapContextGetWidth(c), h = (int)CGBitmapContextGetHeight(c);
+  int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1, w = (int)CGBitmapContextGetWidth(c),
+      h = (int)CGBitmapContextGetHeight(c);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++)
       if (at(c, x, y).a > 100) x0 = MIN(x0, x), y0 = MIN(y0, h - y - 1), x1 = MAX(x1, x), y1 = MAX(y1, h - y - 1);
@@ -23,8 +24,10 @@ static void fonts(void) {
   CHECK([keep isKindOfClass:[UIFont class]], "a CTFont is a UIFont", "%s", object_getClassName(keep));
   CGGlyph glyphs[2];
   CGSize advances[2];
-  CHECK(CTFontGetGlyphsForCharacters(f, (const UniChar[]){'a', 'b'}, glyphs, 2), "CTFontGetGlyphsForCharacters", "failed");
-  NEAR(CTFontGetAdvancesForGlyphs(f, kCTFontOrientationDefault, glyphs, advances, 2), 12, 0.02, "CTFontGetAdvancesForGlyphs");
+  CHECK(CTFontGetGlyphsForCharacters(f, (const UniChar[]){'a', 'b'}, glyphs, 2), "CTFontGetGlyphsForCharacters",
+        "failed");
+  NEAR(CTFontGetAdvancesForGlyphs(f, kCTFontOrientationDefault, glyphs, advances, 2), 12, 0.02,
+       "CTFontGetAdvancesForGlyphs");
   NEAR(advances[1].width, 6, 0.01, "advance of one glyph");
 
   CTFontRef system = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 100, NULL);
@@ -54,7 +57,8 @@ static void line(void) {
   NEAR(a, 7.539, 0.01, "a line's ascent");
   NEAR(d, 2.461, 0.01, "a line's descent");
   NEAR(CTLineGetOffsetForStringIndex(l, 2, NULL), 12, 0.03, "CTLineGetOffsetForStringIndex");
-  CHECK(CTLineGetStringIndexForPosition(l, CGPointMake(13, 0)) == 2, "CTLineGetStringIndexForPosition", "%ld", (long)CTLineGetStringIndexForPosition(l, CGPointMake(13, 0)));
+  CHECK(CTLineGetStringIndexForPosition(l, CGPointMake(13, 0)) == 2, "CTLineGetStringIndexForPosition", "%ld",
+        (long)CTLineGetStringIndexForPosition(l, CGPointMake(13, 0)));
   CHECK(CTLineGetGlyphCount(l) == 7, "CTLineGetGlyphCount", "%ld", (long)CTLineGetGlyphCount(l));
   CFRelease(l);
 
@@ -66,8 +70,10 @@ static void line(void) {
   if (runs.count == 2) {
     CTRunRef r = (__bridge CTRunRef)runs[1];
     CFRange range = CTRunGetStringRange(r);
-    CHECK(range.location == 1 && range.length == 2, "CTRunGetStringRange", "%ld %ld", (long)range.location, (long)range.length);
-    CHECK(CFDictionaryGetValue(CTRunGetAttributes(r), (__bridge const void *)@"mine"), "CTRunGetAttributes", "not there");
+    CHECK(range.location == 1 && range.length == 2, "CTRunGetStringRange", "%ld %ld", (long)range.location,
+          (long)range.length);
+    CHECK(CFDictionaryGetValue(CTRunGetAttributes(r), (__bridge const void *)@"mine"), "CTRunGetAttributes",
+          "not there");
     CGPoint at[2];
     CTRunGetPositions(r, CFRangeMake(0, 0), at);
     NEAR(at[1].x, 12, 0.03, "CTRunGetPositions");
@@ -88,12 +94,17 @@ static void line(void) {
   CGContextRelease(c);
   CFRelease(l);
 
-  CTTypesetterRef t = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)styled(@"Hello brave world", f));
-  CHECK(CTTypesetterSuggestLineBreak(t, 0, 67) == 12, "CTTypesetterSuggestLineBreak", "%ld", (long)CTTypesetterSuggestLineBreak(t, 0, 67));
-  CHECK(CTTypesetterSuggestLineBreak(t, 12, 67) == 5, "CTTypesetterSuggestLineBreak from the middle", "%ld", (long)CTTypesetterSuggestLineBreak(t, 12, 67));
-  CHECK(CTTypesetterSuggestClusterBreak(t, 0, 50) == 8, "CTTypesetterSuggestClusterBreak", "%ld", (long)CTTypesetterSuggestClusterBreak(t, 0, 50));
+  CTTypesetterRef t =
+      CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)styled(@"Hello brave world", f));
+  CHECK(CTTypesetterSuggestLineBreak(t, 0, 67) == 12, "CTTypesetterSuggestLineBreak", "%ld",
+        (long)CTTypesetterSuggestLineBreak(t, 0, 67));
+  CHECK(CTTypesetterSuggestLineBreak(t, 12, 67) == 5, "CTTypesetterSuggestLineBreak from the middle", "%ld",
+        (long)CTTypesetterSuggestLineBreak(t, 12, 67));
+  CHECK(CTTypesetterSuggestClusterBreak(t, 0, 50) == 8, "CTTypesetterSuggestClusterBreak", "%ld",
+        (long)CTTypesetterSuggestClusterBreak(t, 0, 50));
   l = CTTypesetterCreateLine(t, CFRangeMake(12, 5));
-  CHECK(CTLineGetStringRange(l).location == 12, "CTLineGetStringRange of a typesetter's line", "%ld", (long)CTLineGetStringRange(l).location);
+  CHECK(CTLineGetStringRange(l).location == 12, "CTLineGetStringRange of a typesetter's line", "%ld",
+        (long)CTLineGetStringRange(l).location);
   CFRelease(l);
   CFRelease(t);
 }
@@ -103,9 +114,11 @@ static void frame(void) {
   CTParagraphStyleSetting setting = {kCTParagraphStyleSpecifierAlignment, sizeof right, &right};
   CTParagraphStyleRef style = CTParagraphStyleCreate(&setting, 1);
   CTTextAlignment back = 99;
-  CHECK(CTParagraphStyleGetValueForSpecifier(style, kCTParagraphStyleSpecifierAlignment, sizeof back, &back) && back == right,
+  CHECK(CTParagraphStyleGetValueForSpecifier(style, kCTParagraphStyleSpecifierAlignment, sizeof back, &back) &&
+            back == right,
         "CTParagraphStyle alignment", "%d", back);
-  CHECK([(__bridge NSParagraphStyle *)style alignment] == NSTextAlignmentRight, "a CTParagraphStyle is an NSParagraphStyle", "not right");
+  CHECK([(__bridge NSParagraphStyle *)style alignment] == NSTextAlignmentRight,
+        "a CTParagraphStyle is an NSParagraphStyle", "not right");
   UIFont *f = [UIFont fontWithName:@"Courier" size:10];
   NSMutableAttributedString *s = [styled(@"Hello brave new world", f) mutableCopy];
   CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)s);
@@ -121,16 +134,19 @@ static void frame(void) {
   CFRelease(frame);
   path = CGPathCreateWithRect(CGRectMake(0, 0, 67, 11), NULL);
   frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
-  CHECK(CTFrameGetVisibleStringRange(frame).length == 12, "text that does not fit is left out", "%ld", (long)CTFrameGetVisibleStringRange(frame).length);
+  CHECK(CTFrameGetVisibleStringRange(frame).length == 12, "text that does not fit is left out", "%ld",
+        (long)CTFrameGetVisibleStringRange(frame).length);
   CGContextRef c = bitmap(70, 40);
   CTFrameDraw(frame, c);
   CGRect r = ink(c);
-  CHECK(r.origin.y >= 0 && CGRectGetMaxY(r) <= 12, "CTFrameDraw draws in the box", "%g to %g", r.origin.y, CGRectGetMaxY(r));
+  CHECK(r.origin.y >= 0 && CGRectGetMaxY(r) <= 12, "CTFrameDraw draws in the box", "%g to %g", r.origin.y,
+        CGRectGetMaxY(r));
   CGContextRelease(c);
   CGPathRelease(path);
   CFRelease(frame);
   CFRange fit = {0};
-  CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL, CGSizeMake(67, CGFLOAT_MAX), &fit);
+  CGSize size =
+      CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL, CGSizeMake(67, CGFLOAT_MAX), &fit);
   NEAR(size.height, 20, 1, "suggested height");
   CHECK(fit.length == 21, "the range that fits", "%ld", (long)fit.length);
   CFRelease(setter);
@@ -138,16 +154,23 @@ static void frame(void) {
 }
 
 static void html(void) {
-  NSString *source = @"<html><head><style>.x{color:#00ff00}</style></head><body><p>One <b>two</b> &amp;\n  <i class='x'>three</i></p>"
-                     @"<p>A<br>B</p><ul><li>item</li></ul><a href=\"https://example.com\">link</a></body></html>";
+  NSString *source =
+      @"<html><head><style>.x{color:#00ff00}</style></head><body><p>One <b>two</b> &amp;\n  <i class='x'>three</i></p>"
+      @"<p>A<br>B</p><ul><li>item</li></ul><a href=\"https://example.com\">link</a></body></html>";
   NSError *error = nil;
-  NSAttributedString *s = [[NSAttributedString alloc] initWithData:[source dataUsingEncoding:NSUTF8StringEncoding]
-                                                          options:@{NSDocumentTypeDocumentAttribute : NSHTMLTextDocumentType,
-                                                                    NSCharacterEncodingDocumentAttribute : @(NSUTF8StringEncoding)}
-                                               documentAttributes:nil error:&error];
+  NSAttributedString *s =
+      [[NSAttributedString alloc] initWithData:[source dataUsingEncoding:NSUTF8StringEncoding]
+                                       options:@{
+                                         NSDocumentTypeDocumentAttribute : NSHTMLTextDocumentType,
+                                         NSCharacterEncodingDocumentAttribute : @(NSUTF8StringEncoding)
+                                       }
+                            documentAttributes:nil
+                                         error:&error];
   SAME(s.string, @"One two & three\nA\u2028B\n\t\u2022\titem\nlink", "text of an HTML string");
   if (s.length < 15) return;
-  UIFont *b = [s attribute:NSFontAttributeName atIndex:5 effectiveRange:NULL], *r = [s attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+  UIFont *b = [s attribute:NSFontAttributeName atIndex:5 effectiveRange:NULL], *r = [s attribute:NSFontAttributeName
+                                                                                          atIndex:0
+                                                                                   effectiveRange:NULL];
   CHECK(b.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold, "<b> is bold", "it is not");
   CHECK(!(r.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold), "text before <b> is not bold", "it is");
   NEAR(r.pointSize, 12, 0, "HTML text without a size is 12 point");
@@ -155,7 +178,11 @@ static void html(void) {
   CGFloat rr = 0, g = 0, bb = 0;
   [green getRed:&rr green:&g blue:&bb alpha:NULL];
   CHECK(g == 1 && !rr && !bb, "colour from a class", "%g %g %g", rr, g, bb);
-  NSAttributedString *bad = [[NSAttributedString alloc] initWithData:[@"{\\rtf1 x}" dataUsingEncoding:NSUTF8StringEncoding] options:@{} documentAttributes:nil error:&error];
+  NSAttributedString *bad =
+      [[NSAttributedString alloc] initWithData:[@"{\\rtf1 x}" dataUsingEncoding:NSUTF8StringEncoding]
+                                       options:@{}
+                            documentAttributes:nil
+                                         error:&error];
   CHECK(!bad && error, "RTF is refused with an error", "it is not");
 }
 

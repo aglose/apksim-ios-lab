@@ -9,7 +9,9 @@ CFPropertyListRef CFPreferencesCopyAppValue(CFStringRef key, CFStringRef applica
 void CFPreferencesSetAppValue(CFStringRef key, CFPropertyListRef value, CFStringRef applicationID);
 CFArrayRef CFPreferencesCopyKeyList(CFStringRef applicationID, CFStringRef userName, CFStringRef hostName);
 Boolean CFPreferencesAppSynchronize(CFStringRef applicationID);
-Boolean CFPreferencesGetAppBooleanValue(CFStringRef key, CFStringRef applicationID, Boolean *keyExistsAndHasValidFormat);
-CFIndex CFPreferencesGetAppIntegerValue(CFStringRef key, CFStringRef applicationID, Boolean *keyExistsAndHasValidFormat);
+Boolean CFPreferencesGetAppBooleanValue(CFStringRef key, CFStringRef applicationID,
+                                        Boolean *keyExistsAndHasValidFormat);
+CFIndex CFPreferencesGetAppIntegerValue(CFStringRef key, CFStringRef applicationID,
+                                        Boolean *keyExistsAndHasValidFormat);
 CF_EXTERN_C_END
 #endif

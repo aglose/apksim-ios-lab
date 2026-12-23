@@ -125,14 +125,17 @@ void ApxViewLayerGeometryChanged(id object, CGRect old, BOOL boundsChanged) {
 - (instancetype)init {
   return [self initWithFrame:CGRectZero];
 }
+- (void)_apxStart {
+  _interaction = _resizesSubviews = _clearsContext = 1;
+  _margins = UIEdgeInsetsMake(8, 8, 8, 8);
+  _layer = [[[[self class] layerClass] alloc] init];
+  _layer->_v.contentsScale = _layer->_v.rasterizationScale = [UIScreen mainScreen].scale;
+  _layer->_v.opaque = 1;
+  _layer.delegate = self;
+}
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super init])) {
-    _interaction = _resizesSubviews = _clearsContext = 1;
-    _margins = UIEdgeInsetsMake(8, 8, 8, 8);
-    _layer = [[[[self class] layerClass] alloc] init];
-    _layer->_v.contentsScale = _layer->_v.rasterizationScale = [UIScreen mainScreen].scale;
-    _layer->_v.opaque = 1;
-    _layer.delegate = self;
+    [self _apxStart];
     if (!CGRectEqualToRect(frame, CGRectZero)) _layer.frame = frame;
     if (ApxViewClassDraws([self class])) [_layer setNeedsDisplay];
   }
@@ -141,8 +144,12 @@ void ApxViewLayerGeometryChanged(id object, CGRect old, BOOL boundsChanged) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  apx_gap("-[UIView initWithCoder:]: nibs and archived views");
-  return [self initWithFrame:CGRectZero];
+  if ((self = [super init])) {
+    [self _apxStart];
+    apx_nib_decode_view(self, coder);
+    if (ApxViewClassDraws([self class])) [_layer setNeedsDisplay];
+  }
+  return self;
 }
 #pragma clang diagnostic pop
 - (void)encodeWithCoder:(NSCoder *)coder {
@@ -540,10 +547,11 @@ static void releaseFirstResponder(UIView *v) {
   UIEdgeInsets s = [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
   if (noInsets(s)) return s;
   CGRect f = self.frame, b = up->_layer->_v.bounds;
-  return UIEdgeInsetsMake(fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))),
-                          fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))),
-                          fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))),
-                          fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))));
+  // An edge where nothing covers the superview stays 0, however far this view reaches past it (a page on its way in).
+  return UIEdgeInsetsMake(s.top > 0 ? fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))) : 0,
+                          s.left > 0 ? fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))) : 0,
+                          s.bottom > 0 ? fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))) : 0,
+                          s.right > 0 ? fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))) : 0);
 }
 - (void)_apxSafeAreaFromParent {
   UIEdgeInsets now = [self _apxInheritedSafeArea];

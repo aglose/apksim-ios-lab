@@ -508,7 +508,8 @@ COLOR(shadowColor, ShadowColor)
   didChange(self, @"shadowPath", action);
 }
 - (id)contents {
-  return _contents;
+  if (_contents || !_backing) return _contents;
+  return CFBridgingRelease(ApxCGImageCreateWithSurface(_backing));  // what was drawn, which another layer may show too
 }
 - (void)setContents:(id)contents {
   if (contents == _contents && !_backing) return;
@@ -916,14 +917,42 @@ void ApxCADisplayTree(CALayer *l) {
   id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(drawLayer:inContext:)]) [d drawLayer:self inContext:ctx];
 }
+// Layers are drawn with cairo, in its byte order. A bitmap with another one gets a picture of what was drawn.
+static BOOL isCairoOrder(CGContextRef ctx) {
+  if (!CGBitmapContextGetWidth(ctx)) return YES;  // not a bitmap: made around a cairo context
+  uint32_t info = CGBitmapContextGetBitmapInfo(ctx), alpha = info & kCGBitmapAlphaInfoMask;
+  return CGBitmapContextGetBitsPerPixel(ctx) == 32 && CGBitmapContextGetBitsPerComponent(ctx) == 8 &&
+         (info & kCGBitmapByteOrderMask) == kCGBitmapByteOrder32Little &&
+         (alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaNoneSkipFirst);
+}
 - (void)renderInContext:(CGContextRef)ctx {
   if (!ctx) return;
   ApxCADisplayTree(_model ?: self);
   cairo_t *cr = ApxCGContextGetCairo(ctx);
   CGAffineTransform m = CGContextGetCTM(ctx);
-  cairo_save(cr);
-  ApxCARenderLayer(self, cr, sqrt(fabs(m.a * m.d - m.b * m.c)), NO);
-  cairo_restore(cr);
+  double scale = sqrt(fabs(m.a * m.d - m.b * m.c));
+  if (isCairoOrder(ctx)) {
+    cairo_save(cr);
+    ApxCARenderLayer(self, cr, scale, NO);
+    cairo_restore(cr);
+    return;
+  }
+  cairo_matrix_t user;
+  cairo_get_matrix(cr, &user);
+  int w = (int)CGBitmapContextGetWidth(ctx), h = (int)CGBitmapContextGetHeight(ctx);
+  cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_t *own = cairo_create(surface);
+  cairo_set_matrix(own, &user);
+  ApxCARenderLayer(self, own, scale, NO);
+  cairo_destroy(own);
+  cairo_surface_flush(surface);
+  CGImageRef image = ApxCGImageCreateWithSurface(surface);
+  cairo_surface_destroy(surface);
+  CGContextSaveGState(ctx);
+  CGContextConcatCTM(ctx, CGAffineTransformInvert(m));
+  CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image);
+  CGContextRestoreGState(ctx);
+  CGImageRelease(image);
 }
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
 }

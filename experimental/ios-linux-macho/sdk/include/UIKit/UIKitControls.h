@@ -16,6 +16,8 @@
 #import <UIKit/UIButtonConfiguration.h>
 #import <UIKit/UIButton.h>
 #import <UIKit/UITextField.h>
+#import <UIKit/NSTextContainer.h>
+#import <UIKit/NSLayoutManager.h>
 #import <UIKit/UITextView.h>
 #import <UIKit/UISwitch.h>
 #import <UIKit/UISlider.h>
@@ -52,6 +54,8 @@
 #import <UIKit/UINavigationController.h>
 #import <UIKit/UITabBarController.h>
 #import <UIKit/UIAlertController.h>
+#import <UIKit/UIAlertView.h>
+#import <UIKit/UIActionSheet.h>
 #import <UIKit/UIPageViewController.h>
 #import <UIKit/UISplitViewController.h>
 #import <UIKit/UISearchController.h>
@@ -61,3 +65,4 @@
 #import <UIKit/UIImagePickerController.h>
 #import <UIKit/UIStoryboard.h>
 #import <UIKit/UINib.h>
+#import <UIKit/NSDataAsset.h>

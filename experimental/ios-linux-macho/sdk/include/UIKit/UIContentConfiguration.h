@@ -26,16 +26,24 @@
 @property (nonatomic, getter=isSwiped) BOOL swiped;
 @property (nonatomic, getter=isReordering) BOOL reordering;
 @end
+typedef NS_ENUM(NSInteger, UIListContentTextAlignment) {
+  UIListContentTextAlignmentNatural, UIListContentTextAlignmentCenter, UIListContentTextAlignmentJustified,
+};
+typedef NS_ENUM(NSInteger, UIListContentTextTransform) {
+  UIListContentTextTransformNone, UIListContentTextTransformUppercase, UIListContentTextTransformLowercase,
+  UIListContentTextTransformCapitalized,
+};
 @interface UIListContentTextProperties : NSObject <NSCopying>
 @property (nonatomic, strong) UIFont *font;
 @property (nonatomic, strong) UIColor *color;
-@property (nonatomic) NSInteger alignment;
+@property (nonatomic) UIListContentTextAlignment alignment;
 @property (nonatomic) NSLineBreakMode lineBreakMode;
 @property (nonatomic) NSInteger numberOfLines;
 @property (nonatomic) BOOL adjustsFontSizeToFitWidth;
 @property (nonatomic) CGFloat minimumScaleFactor;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
-@property (nonatomic) NSInteger transform;
+@property (nonatomic) BOOL showsExpansionTextWhenTruncated;
+@property (nonatomic) UIListContentTextTransform transform;
 @end
 @interface UIListContentImageProperties : NSObject <NSCopying>
 @property (nonatomic, copy) UIImageSymbolConfiguration *preferredSymbolConfiguration;

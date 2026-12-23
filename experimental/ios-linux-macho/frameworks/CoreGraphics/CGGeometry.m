@@ -32,7 +32,8 @@ bool CGRectEqualToRect(CGRect a, CGRect b) {
   if (CGRectIsNull(a) || CGRectIsNull(b)) return CGRectIsNull(a) && CGRectIsNull(b);
   a = CGRectStandardize(a);
   b = CGRectStandardize(b);
-  return a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.size.width == b.size.width && a.size.height == b.size.height;
+  return a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.size.width == b.size.width &&
+         a.size.height == b.size.height;
 }
 
 CGRect CGRectIntegral(CGRect r) {
@@ -78,12 +79,13 @@ CGRect CGRectIntersection(CGRect a, CGRect b) {
 
 bool CGRectIntersectsRect(CGRect a, CGRect b) {
   if (CGRectIsNull(a) || CGRectIsNull(b)) return false;
-  return CGRectGetMinX(a) < CGRectGetMaxX(b) && CGRectGetMinX(b) < CGRectGetMaxX(a) && CGRectGetMinY(a) < CGRectGetMaxY(b) &&
-         CGRectGetMinY(b) < CGRectGetMaxY(a);
+  return CGRectGetMinX(a) < CGRectGetMaxX(b) && CGRectGetMinX(b) < CGRectGetMaxX(a) &&
+         CGRectGetMinY(a) < CGRectGetMaxY(b) && CGRectGetMinY(b) < CGRectGetMaxY(a);
 }
 
 bool CGRectContainsPoint(CGRect r, CGPoint p) {
-  return !CGRectIsNull(r) && p.x >= CGRectGetMinX(r) && p.x < CGRectGetMaxX(r) && p.y >= CGRectGetMinY(r) && p.y < CGRectGetMaxY(r);
+  return !CGRectIsNull(r) && p.x >= CGRectGetMinX(r) && p.x < CGRectGetMaxX(r) && p.y >= CGRectGetMinY(r) &&
+         p.y < CGRectGetMaxY(r);
 }
 
 bool CGRectContainsRect(CGRect a, CGRect b) { return CGRectEqualToRect(CGRectUnion(a, b), a); }
@@ -113,11 +115,13 @@ CFDictionaryRef CGPointCreateDictionaryRepresentation(CGPoint p) {
   return (CFDictionaryRef)[[NSDictionary alloc] initWithObjectsAndKeys:num(p.x), @"X", num(p.y), @"Y", nil];
 }
 CFDictionaryRef CGSizeCreateDictionaryRepresentation(CGSize s) {
-  return (CFDictionaryRef)[[NSDictionary alloc] initWithObjectsAndKeys:num(s.width), @"Width", num(s.height), @"Height", nil];
+  return (CFDictionaryRef)
+      [[NSDictionary alloc] initWithObjectsAndKeys:num(s.width), @"Width", num(s.height), @"Height", nil];
 }
 CFDictionaryRef CGRectCreateDictionaryRepresentation(CGRect r) {
-  return (CFDictionaryRef)[[NSDictionary alloc] initWithObjectsAndKeys:num(r.origin.x), @"X", num(r.origin.y), @"Y", num(r.size.width),
-                                                                       @"Width", num(r.size.height), @"Height", nil];
+  return (CFDictionaryRef)
+      [[NSDictionary alloc] initWithObjectsAndKeys:num(r.origin.x), @"X", num(r.origin.y), @"Y", num(r.size.width),
+                                                   @"Width", num(r.size.height), @"Height", nil];
 }
 static bool get(CFDictionaryRef d, NSString *key, CGFloat *out) {
   id v = [(NSDictionary *)d objectForKey:key];
@@ -125,7 +129,9 @@ static bool get(CFDictionaryRef d, NSString *key, CGFloat *out) {
   *out = [v doubleValue];
   return true;
 }
-bool CGPointMakeWithDictionaryRepresentation(CFDictionaryRef d, CGPoint *p) { return get(d, @"X", &p->x) && get(d, @"Y", &p->y); }
+bool CGPointMakeWithDictionaryRepresentation(CFDictionaryRef d, CGPoint *p) {
+  return get(d, @"X", &p->x) && get(d, @"Y", &p->y);
+}
 bool CGSizeMakeWithDictionaryRepresentation(CFDictionaryRef d, CGSize *s) {
   return get(d, @"Width", &s->width) && get(d, @"Height", &s->height);
 }
@@ -136,7 +142,9 @@ bool CGRectMakeWithDictionaryRepresentation(CFDictionaryRef d, CGRect *r) {
 CGAffineTransform CGAffineTransformMake(CGFloat a, CGFloat b, CGFloat c, CGFloat d, CGFloat tx, CGFloat ty) {
   return (CGAffineTransform){a, b, c, d, tx, ty};
 }
-CGAffineTransform CGAffineTransformMakeTranslation(CGFloat tx, CGFloat ty) { return (CGAffineTransform){1, 0, 0, 1, tx, ty}; }
+CGAffineTransform CGAffineTransformMakeTranslation(CGFloat tx, CGFloat ty) {
+  return (CGAffineTransform){1, 0, 0, 1, tx, ty};
+}
 CGAffineTransform CGAffineTransformMakeScale(CGFloat sx, CGFloat sy) { return (CGAffineTransform){sx, 0, 0, sy, 0, 0}; }
 CGAffineTransform CGAffineTransformMakeRotation(CGFloat angle) {
   CGFloat s = sin(angle), c = cos(angle);
@@ -145,10 +153,12 @@ CGAffineTransform CGAffineTransformMakeRotation(CGFloat angle) {
 bool CGAffineTransformEqualToTransform(CGAffineTransform t, CGAffineTransform u) {
   return t.a == u.a && t.b == u.b && t.c == u.c && t.d == u.d && t.tx == u.tx && t.ty == u.ty;
 }
-bool CGAffineTransformIsIdentity(CGAffineTransform t) { return CGAffineTransformEqualToTransform(t, CGAffineTransformIdentity); }
+bool CGAffineTransformIsIdentity(CGAffineTransform t) {
+  return CGAffineTransformEqualToTransform(t, CGAffineTransformIdentity);
+}
 CGAffineTransform CGAffineTransformConcat(CGAffineTransform t, CGAffineTransform u) {
-  return (CGAffineTransform){t.a * u.a + t.b * u.c,         t.a * u.b + t.b * u.d,         t.c * u.a + t.d * u.c, t.c * u.b + t.d * u.d,
-                             t.tx * u.a + t.ty * u.c + u.tx, t.tx * u.b + t.ty * u.d + u.ty};
+  return (CGAffineTransform){t.a * u.a + t.b * u.c, t.a * u.b + t.b * u.d,          t.c * u.a + t.d * u.c,
+                             t.c * u.b + t.d * u.d, t.tx * u.a + t.ty * u.c + u.tx, t.tx * u.b + t.ty * u.d + u.ty};
 }
 CGAffineTransform CGAffineTransformTranslate(CGAffineTransform t, CGFloat tx, CGFloat ty) {
   return CGAffineTransformConcat(CGAffineTransformMakeTranslation(tx, ty), t);
@@ -162,7 +172,8 @@ CGAffineTransform CGAffineTransformRotate(CGAffineTransform t, CGFloat angle) {
 CGAffineTransform CGAffineTransformInvert(CGAffineTransform t) {
   CGFloat det = t.a * t.d - t.b * t.c;
   if (det == 0 || !isfinite(det)) return t;
-  return (CGAffineTransform){t.d / det, -t.b / det, -t.c / det, t.a / det, (t.c * t.ty - t.d * t.tx) / det, (t.b * t.tx - t.a * t.ty) / det};
+  return (CGAffineTransform){
+      t.d / det, -t.b / det, -t.c / det, t.a / det, (t.c * t.ty - t.d * t.tx) / det, (t.b * t.tx - t.a * t.ty) / det};
 }
 CGPoint CGPointApplyAffineTransform(CGPoint p, CGAffineTransform t) {
   return CGPointMake(t.a * p.x + t.c * p.y + t.tx, t.b * p.x + t.d * p.y + t.ty);

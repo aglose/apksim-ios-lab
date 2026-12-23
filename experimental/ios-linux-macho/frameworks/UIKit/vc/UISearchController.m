@@ -9,7 +9,6 @@
   UIViewController *_results;
   UIView *_shade;
   __weak UIViewController *_host;
-  BOOL _hidBar;
 }
 - (instancetype)initWithSearchResultsController:(UIViewController *)results {
   if ((self = [super initWithNibName:nil bundle:nil])) {
@@ -49,6 +48,7 @@
   if ([d respondsToSelector:@selector(willPresentSearchController:)]) [d willPresentSearchController:self];
   if (_automaticallyShowsCancelButton) [_bar setShowsCancelButton:YES animated:YES];
   if (_automaticallyShowsScopeBar && _bar.scopeButtonTitles.count) _bar.showsScopeBar = YES;
+  [_host.navigationController _apxRelayout:YES];
   [self _apxUpdate];
   dispatch_async(dispatch_get_main_queue(), ^{
     if (self->_active && [d respondsToSelector:@selector(didPresentSearchController:)])
@@ -61,6 +61,7 @@
   if ([d respondsToSelector:@selector(willDismissSearchController:)]) [d willDismissSearchController:self];
   if (_automaticallyShowsCancelButton) [_bar setShowsCancelButton:NO animated:YES];
   if (_automaticallyShowsScopeBar) _bar.showsScopeBar = NO;
+  [_host.navigationController _apxRelayout:YES];
   if (_bar.text.length) _bar.text = @"";
   [_bar resignFirstResponder];
   [self _apxUpdate];

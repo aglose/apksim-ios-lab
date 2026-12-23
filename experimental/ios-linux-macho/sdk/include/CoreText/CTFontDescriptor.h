@@ -12,6 +12,14 @@ typedef enum CTFontSymbolicTraits : uint32_t {
   kCTFontTraitMonoSpace = 1 << 10,
   kCTFontTraitVertical = 1 << 11,
   kCTFontTraitUIOptimized = 1 << 12,
+  // The names up to iOS 5, which older sources still use.
+  kCTFontItalicTrait = kCTFontTraitItalic,
+  kCTFontBoldTrait = kCTFontTraitBold,
+  kCTFontExpandedTrait = kCTFontTraitExpanded,
+  kCTFontCondensedTrait = kCTFontTraitCondensed,
+  kCTFontMonoSpaceTrait = kCTFontTraitMonoSpace,
+  kCTFontVerticalTrait = kCTFontTraitVertical,
+  kCTFontUIOptimizedTrait = kCTFontTraitUIOptimized,
 } CTFontSymbolicTraits;
 CG_EXTERN const CFStringRef kCTFontURLAttribute;
 CG_EXTERN const CFStringRef kCTFontNameAttribute;
@@ -30,7 +38,8 @@ CG_EXTERN const CFStringRef kCTFontSlantTrait;
 CG_EXTERN CFTypeID CTFontDescriptorGetTypeID(void);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithNameAndSize(CFStringRef name, CGFloat size);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attributes);
-CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef original, CFDictionaryRef attributes);
+CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef original,
+                                                                       CFDictionaryRef attributes);
 CG_EXTERN CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute);
 CG_EXTERN CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef descriptor);
 CG_END_AUDITED

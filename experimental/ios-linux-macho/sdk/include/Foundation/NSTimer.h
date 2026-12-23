@@ -5,7 +5,9 @@
 NS_ASSUME_NONNULL_BEGIN
 @interface NSTimer : NSObject
 + (NSTimer *)timerWithTimeInterval:(NSTimeInterval)ti invocation:(NSInvocation *)invocation repeats:(BOOL)yesOrNo;
-+ (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)ti invocation:(NSInvocation *)invocation repeats:(BOOL)yesOrNo;
++ (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)ti
+                                 invocation:(NSInvocation *)invocation
+                                    repeats:(BOOL)yesOrNo;
 + (NSTimer *)timerWithTimeInterval:(NSTimeInterval)ti
                             target:(id)aTarget
                           selector:(SEL)aSelector
