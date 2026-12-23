@@ -249,6 +249,45 @@ COPIED(NSString *, type, Type)
 - (BOOL)_apxHasOwnContent {
   return _colors.count > 0;
 }
+// Where a stop is: as given, or evenly spread, and never before the one that precedes it.
+- (double)_apxPlaceOf:(NSUInteger)i after:(double)last {
+  NSUInteger n = _colors.count;
+  double at = i < _locations.count ? _locations[i].doubleValue : n > 1 ? (double)i / (n - 1) : 0;
+  return fmin(1, fmax(last, at));
+}
+// The colours go round the start point, clockwise from the direction of the end point: thin wedges of one colour each,
+// in the unit square.
+- (void)_apxDrawConeInCairo:(cairo_t *)cr alpha:(double)alpha {
+  enum { STEPS = 360 };
+  NSUInteger n = _colors.count, next = 0;
+  double from = atan2(_endPoint.y - _startPoint.y, _endPoint.x - _startPoint.x);
+  double far = 2 * (2 + fabs(_startPoint.x) + fabs(_startPoint.y)), at[2] = {0, 0};
+  CGFloat c[2][4] = {{0}};
+  cairo_rectangle(cr, 0, 0, 1, 1);
+  cairo_clip(cr);
+  cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);  // so that no seam shows between two of them
+  for (int i = 0; i < STEPS; i++) {
+    double t = (i + 0.5) / STEPS;
+    while (next < n && (!next || at[1] < t)) {
+      at[0] = at[1];
+      memcpy(c[0], c[1], sizeof c[0]);
+      at[1] = [self _apxPlaceOf:next after:at[0]];
+      ApxCGColorGetRGBA((__bridge CGColorRef)_colors[next], c[1]);
+      if (!next++) memcpy(c[0], c[1], sizeof c[0]);
+    }
+    double f = at[1] > at[0] ? fmin(1, (t - at[0]) / (at[1] - at[0])) : 1, a = c[0][3] + (c[1][3] - c[0][3]) * f, q[3];
+    for (int j = 0; j < 3; j++) q[j] = (c[0][j] * c[0][3] * (1 - f) + c[1][j] * c[1][3] * f) / (a > 0 ? a : 1);
+    cairo_set_source_rgba(cr, q[0], q[1], q[2], a * alpha);
+    cairo_new_path(cr);
+    cairo_move_to(cr, _startPoint.x, _startPoint.y);
+    for (int side = 0; side < 2; side++) {
+      double angle = from + 2 * M_PI * (i + side) / STEPS;
+      cairo_line_to(cr, _startPoint.x + far * cos(angle), _startPoint.y + far * sin(angle));
+    }
+    cairo_fill(cr);
+  }
+  cairo_new_path(cr);
+}
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
   NSUInteger n = _colors.count;
   if (!n) return;
@@ -260,7 +299,10 @@ COPIED(NSString *, type, Type)
   cairo_pattern_t *g;
   CGPoint s = _startPoint, e = _endPoint;
   BOOL radial = [_type isEqualToString:kCAGradientLayerRadial];
-  if ([_type isEqualToString:kCAGradientLayerConic]) apx_gap("CAGradientLayer: conic, drawn as axial");
+  if ([_type isEqualToString:kCAGradientLayerConic]) {
+    [self _apxDrawConeInCairo:cr alpha:alpha];
+    return;
+  }
   if (radial) {
     double rx = fabs(e.x - s.x), ry = fabs(e.y - s.y);
     if (rx <= 0) rx = 1e-6;
@@ -276,8 +318,7 @@ COPIED(NSString *, type, Type)
   double at[2] = {0, 0};
   CGFloat c[2][4];
   for (NSUInteger i = 0; i < n; i++) {
-    at[1] = i < _locations.count ? _locations[i].doubleValue : n > 1 ? (double)i / (n - 1) : 0;
-    at[1] = fmin(1, fmax(at[0], at[1]));
+    at[1] = [self _apxPlaceOf:i after:at[0]];
     ApxCGColorGetRGBA((__bridge CGColorRef)_colors[i], c[1]);
     c[1][3] *= alpha;
     if (i && c[0][3] != c[1][3]) {
