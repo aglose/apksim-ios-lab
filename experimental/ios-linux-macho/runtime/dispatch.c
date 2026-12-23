@@ -57,12 +57,13 @@ static void *heap_take(Heap *h, size_t i) {
 }
 
 // ---- Main loop ----
-typedef struct Item { struct Item *next; apx_fn fn; void *ctx; bool gcd; } Item;  // gcd: of the main queue
+typedef struct Item { struct Item *next; apx_fn fn; void *ctx; unsigned long order; bool gcd; } Item;  // gcd: of the main queue
 typedef struct { uintptr_t id; double interval; apx_fn fn; void *ctx; } Timer;
 static pthread_mutex_t main_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t main_cond;
 static pthread_t main_thread;
 static Item *items, **items_tail = &items;
+static unsigned long next_item = 1;
 static Heap timers;
 static uintptr_t next_timer = 1;
 static unsigned wakes;
@@ -71,8 +72,8 @@ static int in_main_queue;  // main thread only: a block of the main queue is run
 int apx_is_main_thread(void) { return pthread_equal(pthread_self(), main_thread); }
 static void main_push(apx_fn fn, void *ctx, bool gcd) {
   Item *i = malloc(sizeof *i);
-  *i = (Item){NULL, fn, ctx, gcd};
   pthread_mutex_lock(&main_lock);
+  *i = (Item){NULL, fn, ctx, next_item++, gcd};
   *items_tail = i;
   items_tail = &i->next;
   pthread_cond_signal(&main_cond);
@@ -129,6 +130,35 @@ static Item **runnable(void) {
   while (*at && (*at)->gcd && in_main_queue) at = &(*at)->next;
   return *at ? at : NULL;
 }
+// Both with main_lock held, which they let go of meanwhile.
+static void run_timer(double now) {  // the first one, which is due
+  Due d = timers.v[1];
+  Timer *t = heap_take(&timers, 1);
+  apx_fn fn = t->fn;
+  void *ctx = t->ctx;
+  if (t->interval > 0) {
+    d.at += t->interval;
+    if (d.at <= now) d.at = now + t->interval - fmod(now - d.at, t->interval);  // missed ones are dropped
+    heap_add(&timers, d);
+  } else free(t);
+  pthread_mutex_unlock(&main_lock);
+  run(fn, ctx);
+  pthread_mutex_lock(&main_lock);
+}
+static void run_item(Item **at) {
+  Item *i = *at;
+  if (!(*at = i->next)) items_tail = at;
+  bool gcd = i->gcd;
+  in_main_queue += gcd;
+  main_blocks += gcd;
+  pthread_mutex_unlock(&main_lock);
+  apx_fn fn = i->fn;
+  void *ctx = i->ctx;
+  free(i);  // first: an exception may leave the loop (not one of a block of the main queue, see call)
+  run(fn, ctx);
+  in_main_queue -= gcd;
+  pthread_mutex_lock(&main_lock);
+}
 int apx_run_loop(double until, int once) {
   int handled = 0;
   pthread_mutex_lock(&main_lock);
@@ -137,35 +167,13 @@ int apx_run_loop(double until, int once) {
     double now = apx_now(), next = until;
     int before = handled;
     if (timers.n && timers.v[1].at <= now) {
-      Due d = timers.v[1];
-      Timer *t = heap_take(&timers, 1);
-      apx_fn fn = t->fn;
-      void *ctx = t->ctx;
-      if (t->interval > 0) {
-        d.at += t->interval;
-        if (d.at <= now) d.at = now + t->interval - fmod(now - d.at, t->interval);  // missed ones are dropped
-        heap_add(&timers, d);
-      } else free(t);
-      pthread_mutex_unlock(&main_lock);
-      run(fn, ctx);
-      pthread_mutex_lock(&main_lock);
+      run_timer(now);
       handled++;
       if (once) break;
     }
     Item **at = runnable();
     if (at) {
-      Item *i = *at;
-      if (!(*at = i->next)) items_tail = at;
-      bool gcd = i->gcd;
-      in_main_queue += gcd;
-      main_blocks += gcd;
-      pthread_mutex_unlock(&main_lock);
-      apx_fn fn = i->fn;
-      void *ctx = i->ctx;
-      free(i);  // first: an exception may leave the loop (not one of a block of the main queue, see call)
-      run(fn, ctx);
-      in_main_queue -= gcd;
-      pthread_mutex_lock(&main_lock);
+      run_item(at);
       handled++;
       if (once) break;
     }
@@ -189,6 +197,19 @@ int apx_run_loop(double until, int once) {
       pthread_mutex_lock(&main_lock);
     }
   }
+  pthread_mutex_unlock(&main_lock);
+  return handled;
+}
+// One pass of a run loop, without waiting: every timer and item that was ready when it began. A run whose time is over on a
+// busy machine still gets a whole one: else the frame timer, which is due again by then, would keep the rest out.
+int apx_run_loop_pass(void) {
+  int handled = 0;
+  pthread_mutex_lock(&main_lock);
+  double now = apx_now();
+  uintptr_t newest_timer = next_timer;
+  unsigned long newest_item = next_item;
+  for (; timers.n && timers.v[1].at <= now && timers.v[1].order < newest_timer; handled++) run_timer(now);
+  for (Item **at; (at = runnable()) && (*at)->order < newest_item; handled++) run_item(at);
   pthread_mutex_unlock(&main_lock);
   return handled;
 }
