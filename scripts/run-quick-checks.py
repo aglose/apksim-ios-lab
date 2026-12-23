@@ -96,7 +96,9 @@ CHECKS = [
 if sys.platform.startswith("linux"):  # against stand-in SDK headers; a Mac compiles them with the real ones
     CHECKS += [
         ("iOS native sources", [sys.executable, "scripts/ios-native-syntax-check.py"]),
-        # These two need packages (ci.yml's quick-checks installs them) and fail without them.
+        # These need clang, zip, unzip and packages that ci.yml's quick-checks installs, and fail without them.
+        ("iOS app's exit", [sys.executable, "scripts/ios-shim-exit-check.py"]),
+        ("iOS archives, hostile ones", [sys.executable, "scripts/ios-archive-check.py"]),
         ("iOS encoder for Linux", [sys.executable, "scripts/ios-encoder-linux-check.py"]),
         # clang links with the newest GCC's folder, and libobjc is only in the one gobjc is for.
         ("iOS shim logic", ["bash", "-c", "LIBRARY_PATH=$(dirname \"$(gcc -print-file-name=libobjc.so)\") "
