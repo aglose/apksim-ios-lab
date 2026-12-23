@@ -193,6 +193,7 @@ static void update_keyboard(UIResponder *responder) {
     if (above && !above.beingDismissed) from_here = nil;
   }
   UIView *input = from_here.inputView, *accessory = find_accessory(from_here);
+  BOOL accessory_fitted = accessory_fits;  // the one shown until now
   BOOL wants = keys || input || accessory;
   double height = 0, extra = 0;
   if (wants) {
@@ -211,7 +212,10 @@ static void update_keyboard(UIResponder *responder) {
   }
   double total = height + extra, bottom = CGRectGetMaxY(screen), before = shown_height;
   if (shown_input && shown_input != input) [shown_input removeFromSuperview];
-  if (shown_accessory && shown_accessory != accessory) [shown_accessory removeFromSuperview];
+  if (shown_accessory && shown_accessory != accessory) {
+    [shown_accessory removeFromSuperview];
+    if (accessory_fitted) shown_accessory.autoresizingMask |= UIViewAutoresizingFlexibleHeight;  // for when it comes back
+  }
   shown_input = wants ? input : nil;
   shown_accessory = wants ? accessory : nil;
   if (shown_input) place(shown_input, CGRectMake(0, bottom - height, screen.size.width, height), window);
