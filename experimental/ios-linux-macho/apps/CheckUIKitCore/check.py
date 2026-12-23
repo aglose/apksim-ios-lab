@@ -265,6 +265,10 @@ def check(app):
     app.expect(len(slow) == 1 and 470 < int(slow[0].split()[2]) <= 500, f"a drag goes on after a jump: {slow}")
     fast = events(app, f"swipe {px(200, 650, 200, 250)} 100")
     app.expect(len(fast) == 2 and int(fast[1].split()[1]) - int(fast[0].split()[2]) > 700, f"so does a flick: {fast}")
+    screen(app, "endlessEarly")
+    fast = events(app, f"swipe {px(200, 650, 200, 450)} 200")
+    app.expect(len(fast) == 2 and 100 < int(fast[1].split()[1]) - int(fast[0].split()[2]) < 1000,
+               f"and one that jumps when the finger lets go: {fast}")
     screen(app, "room")
     same("room at the top while something loads", events(app, f"swipe {px(200, 200, 200, 600)} 300"),
          ["loads at -60", "loaded at 0"])

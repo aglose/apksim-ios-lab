@@ -693,7 +693,9 @@ static double page(double from, double now, double v, double size, double low, d
   }
   _deceleratingNow = 1;
   _startTime = apx_now();
-  if (!CGRectEqualToRect(r, [self _apxRange])) [self _apxFollowed:CGPointZero];  // the insets changed since
+  CGPoint now = self.contentOffset;  // the app may have moved it meanwhile, or changed the insets
+  if (!CGPointEqualToPoint(now, o) || !CGRectEqualToRect(r, [self _apxRange]))
+    [self _apxFollowed:CGPointMake(now.x - o.x, now.y - o.y)];
   if ([d respondsToSelector:@selector(scrollViewWillBeginDecelerating:)]) [d scrollViewWillBeginDecelerating:self];
   if (_deceleratingNow) [self _apxRun];
 }
@@ -722,11 +724,13 @@ static double page(double from, double now, double v, double size, double low, d
     double u = fmin(1, t / PAN_ANIMATION), e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
     CGPoint p = CGPointMake(_animateFrom.x + (_animateTo.x - _animateFrom.x) * e,
                             _animateFrom.y + (_animateTo.y - _animateFrom.y) * e);
-    if (u < 1) apxRound(self, &p);
-    else p = _animateTo;
-    [self _apxSetOffset:p];
-    if (u < 1 || !_animatingNow) return;
-    [self _apxStop];
+    apxRound(self, &p);
+    BOOL there = u >= 1 || CGPointEqualToPoint(p, _animateTo);
+    CADisplayLink *link = _link;
+    [self _apxSetOffset:there ? _animateTo : p];
+    if (!there) return;
+    // It has ended, also when the app moved the view on as it got there, or began another one.
+    if (_link == link) [self _apxStop];
     [self _apxAnimationOver];
     return;
   }

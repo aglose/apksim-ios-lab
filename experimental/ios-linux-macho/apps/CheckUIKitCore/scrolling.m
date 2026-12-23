@@ -102,6 +102,37 @@ static void observing(void) {
   [holder removeFromSuperview];
 }
 
+// A row of pages without an end: the last looks like the first, and it jumps there as soon as it is in sight.
+@interface Carousel : NSObject <UIScrollViewDelegate>
+@end
+@implementation Carousel
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+  if (s.contentOffset.x >= 600) s.contentOffset = CGPointZero;
+}
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s {
+  [Calls add:[NSString stringWithFormat:@"ended at %g", s.contentOffset.x]];
+  if (s.contentOffset.x == 0) [s setContentOffset:CGPointMake(300, 0) animated:YES];
+}
+@end
+static void turning(void) {
+  Carousel *d = [Carousel new];
+  UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 200)];
+  s.contentSize = CGSizeMake(900, 200);
+  s.contentOffset = CGPointMake(300, 0);
+  s.delegate = d;
+  [stage addSubview:s];
+  [Calls take];
+  [s setContentOffset:CGPointMake(600, 0) animated:YES];
+  __block NSString *all = @"";
+  spinUntil(^{
+    all = [all stringByAppendingString:[Calls take]];
+    return [all containsString:@"300"];
+  });
+  CHECK([all containsString:@"ended at 0"] && s.contentOffset.x == 300,
+        "an animated scroll ends, also when the app moves on from its end", "%s", all.UTF8String);
+  [s removeFromSuperview];
+}
+
 void scrolling(void) {
   UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
   CHECK(s.clipsToBounds && s.scrollEnabled && s.bounces && !s.pagingEnabled && !s.alwaysBounceVertical &&
@@ -177,6 +208,7 @@ void scrolling(void) {
 
   refreshing();
   observing();
+  turning();
 
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
   s.contentInset = UIEdgeInsetsZero;
