@@ -94,10 +94,27 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 @interface UINavigationBar () <ApxBar>
 @end
 
+// The title, the back button and the items are in a view of this name. Apps look for it to set its margins, which are how
+// far from the edges the buttons are: since iOS 11 a negative space no longer moves them.
+@interface _UINavigationBarContentView : UIView
+@end
+@implementation _UINavigationBarContentView
+- (void)layoutMarginsDidChange {
+  [super layoutMarginsDidChange];
+  [self.superview setNeedsLayout];
+}
+@end
+@interface _UINavigationBarLargeTitleView : UIView
+@end
+@implementation _UINavigationBarLargeTitleView
+@end
+
 @implementation UINavigationBar {
   NSMutableArray<UINavigationItem *> *_items;
   _UIBarBackground *_backdrop;
   UILabel *_titleLabel, *_largeLabel, *_promptLabel;
+  _UINavigationBarContentView *_content;
+  double _side;  // the margin that the bar gave it
   UIView *_largeClip;
   UIButton *_back;
   UIBarButtonItem *_noBackItem;  // stands for the item that the app has not given, to take the appearance of items
@@ -119,7 +136,10 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
   _titleLabel.textAlignment = NSTextAlignmentCenter;
   _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
-  [self addSubview:_titleLabel];
+  _content = [[_UINavigationBarContentView alloc] initWithFrame:CGRectZero];
+  _content.insetsLayoutMarginsFromSafeArea = NO;
+  [_content addSubview:_titleLabel];
+  [self addSubview:_content];
   _large = -1;
   _placed = [NSMutableSet set];
 }
@@ -367,10 +387,15 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   double side = apx_side_margin(b.size.width);
   _promptLabel.frame = CGRectMake(side, 6, b.size.width - 2 * side, prompt ? 18 : 0);
 
+  _content.frame = CGRectMake(0, 0, b.size.width, CGRectGetMaxY(area));
+  if (side != _side) _content.layoutMargins = UIEdgeInsetsMake(0, side, 0, side), _side = side;
+  UIEdgeInsets margins = _content.layoutMargins;
+  if (rtl) margins = UIEdgeInsetsMake(margins.top, margins.right, margins.bottom, margins.left);
+
   NSMutableSet<UIView *> *now = [NSMutableSet set];
-  double left = CGRectGetMinX(area) + side, right = CGRectGetMaxX(area) - side;
+  double left = CGRectGetMinX(area) + margins.left, right = CGRectGetMaxX(area) - margins.right;
   NSArray<UIBarButtonItem *> *lefts = item.leftBarButtonItems, *rights = item.rightBarButtonItems;
-  right = apx_place_items(self, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
+  right = apx_place_items(self, _content, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
   BOOL back = _items.count > 1 && !item.hidesBackButton && (!lefts.count || item.leftItemsSupplementBackButton);
   if (back) {
     double title_width = MIN([self _apxTitleWidth:look], area.size.width / 2);
@@ -379,11 +404,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     button.frame = CGRectMake(CGRectGetMinX(area) + 8, CGRectGetMidY(area) - 22, MAX(size.width, 44), 44);
     button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
     button.titleEdgeInsets = rtl ? UIEdgeInsetsMake(0, -2, 0, 2) : UIEdgeInsetsMake(0, 2, 0, -2);
-    if (button.superview != self) [self addSubview:button];
+    if (button.superview != _content) [_content addSubview:button];
     [now addObject:button];
     left = CGRectGetMaxX(button.frame) + 8;
   }
-  left = apx_place_items(self, lefts, look.buttonAppearance, look.doneButtonAppearance, left, NO, area);
+  left = apx_place_items(self, _content, lefts, look.buttonAppearance, look.doneButtonAppearance, left, NO, area);
   for (UIBarButtonItem *i in lefts ?: @[]) if (i.view) [now addObject:i.view];
   for (UIBarButtonItem *i in rights ?: @[]) if (i.view) [now addObject:i.view];
 
@@ -402,7 +427,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     double x = MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width));
     title.bounds = CGRectMake(0, 0, size.width, size.height);
     title.center = CGPointMake(apx_pixel(x + size.width / 2), apx_pixel(CGRectGetMidY(area)));
-    if (title.superview != self) [self addSubview:title];
+    if (title.superview != _content) [_content addSubview:title];
     [now addObject:title];
     title.alpha = inline_title ? 1 : 0;
   } else {
@@ -419,13 +444,13 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   _titleLabel.hidden = title != nil || !item.title.length || !inline_title;
 
   if (full > 0 && !_largeLabel) {
-    _largeClip = [[UIView alloc] initWithFrame:CGRectZero];
+    _largeClip = [[_UINavigationBarLargeTitleView alloc] initWithFrame:CGRectZero];
     _largeClip.clipsToBounds = YES;
     _largeClip.userInteractionEnabled = NO;
     _largeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _largeLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     [_largeClip addSubview:_largeLabel];
-    [self addSubview:_largeClip];
+    [self insertSubview:_largeClip belowSubview:_content];
   }
   if (_largeLabel) {
     [self _apxStyle:_largeLabel text:item.title font:[UIFont systemFontOfSize:34 weight:UIFontWeightBold]
@@ -442,7 +467,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     _largeLabel.center = CGPointMake(b.size.width - _largeLabel.center.x, _largeLabel.center.y);
   }
   for (UIView *view in _placed)
-    if (![now containsObject:view] && view.superview == self) [view removeFromSuperview];
+    if (![now containsObject:view] && view.superview == _content) [view removeFromSuperview];
   _placed = now;
   for (UIView *view in now)
     if (view != title) view.alpha = _searching ? 0 : 1;
@@ -466,6 +491,6 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 }
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
   UIView *hit = [super hitTest:point withEvent:event];
-  return hit == _backdrop ? self : hit;
+  return hit == _backdrop || hit == _content ? self : hit;
 }
 @end

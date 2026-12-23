@@ -328,7 +328,8 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
 }
 @end
 
-double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButtonItemAppearance *plain,
+// The bar has the items' style; the view that they are put into has the bar's coordinates.
+double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *items, UIBarButtonItemAppearance *plain,
                        UIBarButtonItemAppearance *done, double x, BOOL from_right, CGRect area) {
   BOOL first = YES;
   for (UIBarButtonItem *item in items) {
@@ -354,7 +355,7 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
     first = NO;
     if (from_right) x -= size.width;
     CGRect f = CGRectMake(apx_pixel(x), apx_pixel(CGRectGetMidY(area) - size.height / 2), size.width, size.height);
-    if (view.superview != bar) [bar addSubview:view];
+    if (view.superview != into) [into addSubview:view];
     if (view.translatesAutoresizingMaskIntoConstraints) {
       view.frame = f;
     } else {

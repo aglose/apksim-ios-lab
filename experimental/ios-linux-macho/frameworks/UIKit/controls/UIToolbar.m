@@ -111,7 +111,7 @@ CHANGE(UIToolbarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
       w = i.width;
       after = NO;
     } else if (!i.hidden) {
-      apx_place_items(self, @[ i ], look.buttonAppearance, look.doneButtonAppearance, 0, NO, area);
+      apx_place_items(self, self, @[ i ], look.buttonAppearance, look.doneButtonAppearance, 0, NO, area);
       w = i.view.bounds.size.width;
       if (after) fixed += 8;
       after = YES;
