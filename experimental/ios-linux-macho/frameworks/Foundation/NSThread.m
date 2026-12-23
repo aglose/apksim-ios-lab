@@ -180,7 +180,10 @@ static void *run_thread(void *t) {
   }
   return a;
 }
-+ (NSArray *)callStackSymbols { return APXCallSymbols([self callStackReturnAddresses]); }
++ (NSArray *)callStackSymbols {  // from the caller on: apps read the caller's own caller at index 1
+  NSArray *all = [self callStackReturnAddresses];
+  return APXCallSymbols([all subarrayWithRange:NSMakeRange(1, all.count - 1)]);
+}
 - (NSString *)description {
   return [NSString
       stringWithFormat:@"<%@: %p>{number = %d, name = %@}", [self class], self, _main ? 1 : 2, _main ? @"main" : _name];

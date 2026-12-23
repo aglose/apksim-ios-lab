@@ -338,7 +338,7 @@ void check_threads(void) {
   [cl unlock];
   NSThread.currentThread.threadDictionary[@"k"] = @1;
   SAME(NSThread.currentThread.threadDictionary[@"k"], @1);
-  CHECK(!NSThread.isMainThread || [NSThread callStackSymbols].count > 0);
+  CHECK([[NSThread callStackSymbols].firstObject containsString:@"CheckFoundation "]);  // the caller, not the method itself
 }
 
 @interface Slow : NSOperation { BOOL _on, _over; }
