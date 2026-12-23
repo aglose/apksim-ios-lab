@@ -161,6 +161,23 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
   defaults.set(["a": [1, 2]], forKey: "nested")
   expect(defaults.dictionary(forKey: "nested") as? [String: [Int]], ["a": [1, 2]])
   expect(IndexPath(row: 2, section: 1).section, 1)
+  var rows = IndexSet([1, 2, 3, 7])
+  expect(rows.rangeView.map { $0.lowerBound * 10 + $0.count }, [13, 71])
+  rows.insert(integersIn: 5..<7)
+  expect(Array(rows), [1, 2, 3, 5, 6, 7])
+  expect(rows.rangeView(of: 2...5).map(\.count), [2, 1])
+  expect(rows.integerGreaterThan(3), 5)
+  expect(rows.contains(4), false)
+  expect((rows as NSIndexSet).count, 6)
+  let names = NSSet(array: ["b", "a", "c"]) as! Set<String>  // goes on as the NSSet that it is
+  expect(names.sorted(), ["a", "b", "c"])
+  let views = hide(NSSet(array: [UIView(), UIView()])) as! Set<UIView>
+  expect(views.first != nil, true)
+  expect(Array(views).count, 2)
+  expect(views.contains(views.first!), true)
+  let table = hide(NSDictionary(dictionary: ["k": 1, "l": 2])) as! [String: Int]
+  expect(table.values.sorted(), [1, 2])
+  expect(table.filter { $0.key == "l" }.first?.value, 2)
   let info: [AnyHashable: Any] = Notification(name: .init("n"), object: nil, userInfo: ["k": CGSize(width: 1, height: 2)]).userInfo!
   expect(info["k"] as? CGSize, CGSize(width: 1, height: 2))
   let archived = try! NSKeyedArchiver.archivedData(withRootObject: ["x": UIColor.red] as NSDictionary, requiringSecureCoding: false)

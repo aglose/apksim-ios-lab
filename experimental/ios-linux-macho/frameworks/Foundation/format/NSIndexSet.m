@@ -120,6 +120,16 @@ static void remove_range(NSIndexSet *s, NSRange r) {
 }
 
 - (NSUInteger)count { return _total; }
+// Swift's IndexSet reads the ranges with these.
+- (NSUInteger)rangeCount { return _n; }
+- (NSRange)rangeAtIndex:(NSUInteger)i {
+  if (i >= _n) APXRaise(NSRangeException, @"*** %@: index %lu beyond bounds", APXMethodName(self, _cmd), (unsigned long)i);
+  return _ranges[i];
+}
+- (NSUInteger)_indexOfRangeContainingIndex:(NSUInteger)value {
+  NSUInteger i = find(self, value);
+  return i < _n && _ranges[i].location <= value ? i : NSNotFound;
+}
 - (NSUInteger)firstIndex { return _n ? _ranges[0].location : NSNotFound; }
 - (NSUInteger)lastIndex { return _n ? NSMaxRange(_ranges[_n - 1]) - 1 : NSNotFound; }
 - (NSUInteger)indexGreaterThanOrEqualToIndex:(NSUInteger)value {
