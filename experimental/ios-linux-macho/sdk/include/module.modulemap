@@ -36,16 +36,19 @@ module Dispatch [system] { header "dispatch/dispatch.h" export * }
 module os [system] {
   module lock { header "os/lock.h" export * }
   module log { header "os/log.h" export * }
+  module object { header "os/object.h" export * }
   module proc { header "os/proc.h" export * }
   module signpost { header "os/signpost.h" export * }
   export *
 }
+module notify [system] { header "notify.h" header "notify_keys.h" export * }
 module SQLite3 [system] { header "sqlite3.h" export * }
 module Darwin [system] {
   module Availability { header "Availability.h" export * }
   module Block { header "Block.h" export * }
   module TargetConditionals { header "TargetConditionals.h" export * }
   module alloca { header "alloca.h" export * }
+  module asl { header "asl.h" export * }
   module assert { header "assert.h" export * }
   module copyfile { header "copyfile.h" export * }
   module ctype { header "ctype.h" export * }
@@ -78,7 +81,6 @@ module Darwin [system] {
   module string { header "string.h" export * }
   module strings { header "strings.h" export * }
   module syslog { header "syslog.h" export * }
-  module tgmath { header "tgmath.h" export * }
   module time { header "time.h" export * }
   module unistd { header "unistd.h" export * }
   module wchar { header "wchar.h" export * }
@@ -109,6 +111,7 @@ module Darwin [system] {
   module sys_mount { header "sys/mount.h" export * }
   module sys_param { header "sys/param.h" export * }
   module sys_poll { header "sys/poll.h" export * }
+  module sys_qos { header "sys/qos.h" export * }
   module sys_resource { header "sys/resource.h" export * }
   module sys_select { header "sys/select.h" export * }
   module sys_socket { header "sys/socket.h" export * }

@@ -195,6 +195,20 @@ static int statfs_out(int r, const struct statfs *s, DarwinStatfs *d) {
 }
 static int sh_statfs(const char *p, DarwinStatfs *d) { struct statfs s; return statfs_out(statfs(p, &s), &s, d); }
 static int sh_fstatfs(int fd, DarwinStatfs *d) { struct statfs s; return statfs_out(fstatfs(fd, &s), &s, d); }
+// What an app sees mounted: the read-only system and the volume with its data. NULL asks for the number.
+static int sh_getfsstat(DarwinStatfs *d, int bytes, int how) {
+  (void)how;
+  int n = d ? bytes / (int)sizeof *d : 2;
+  for (int i = 0; d && i < n && i < 2; i++) {
+    if (sh_statfs("/", d + i)) return -1;
+    if (!i) { strcpy(d->on, "/"); strcpy(d->from, "/dev/disk0s1s1"); d->flags |= 1; }
+  }
+  return n < 2 ? n : 2;
+}
+static const char *program;
+static const char *sh_getprogname(void) { return program ?: apx_param("execName") ?: ""; }
+static void sh_setprogname(const char *name) { program = strdup(name); }
+static int sh_getmntinfo(DarwinStatfs **d, int how) { static DarwinStatfs all[2]; *d = all; return sh_getfsstat(all, sizeof all, how); }
 typedef struct { uint64_t bsize, frsize; uint32_t blocks, bfree, bavail, files, ffree, favail; uint64_t fsid, flag, namemax; } DarwinStatvfs;
 
 typedef struct { int64_t sec; int32_t usec, pad; } DarwinTimeval;  // apps leave the padding as it was
@@ -642,7 +656,9 @@ const ApxSym apx_syms_system[] = {
     // files
     AS("_getxattr", sh_getxattr), AS("_fgetxattr", sh_fgetxattr), AS("_setxattr", sh_setxattr), AS("_fsetxattr", sh_fsetxattr),
     AS("_removexattr", sh_removexattr), AS("_fremovexattr", sh_fremovexattr), AS("_listxattr", sh_listxattr), AS("_flistxattr", sh_flistxattr),
-    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_utimes", sh_utimes),
+    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_getfsstat", sh_getfsstat), AS("_getmntinfo", sh_getmntinfo),
+    AS("_getprogname", sh_getprogname), AS("_setprogname", sh_setprogname),
+    AS("_utimes", sh_utimes),
     AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens),
     AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
     X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)

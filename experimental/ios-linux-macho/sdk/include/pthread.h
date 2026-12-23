@@ -1,6 +1,7 @@
 #ifndef APX_PTHREAD_H
 #define APX_PTHREAD_H
 #include <sched.h>
+#include <sys/qos.h>
 #include <time.h>
 // Darwin's sizes: the host keeps its own object behind the first bytes, made on first use.
 typedef struct { long __sig; char __opaque[56]; } pthread_mutex_t, pthread_attr_t;

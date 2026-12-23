@@ -34,6 +34,9 @@ typedef double double_t;
 #define isnormal(x) __builtin_isnormal(x)
 #define isgreater(x, y) __builtin_isgreater(x, y)
 #define isless(x, y) __builtin_isless(x, y)
+#define isgreaterequal(x, y) __builtin_isgreaterequal(x, y)
+#define islessequal(x, y) __builtin_islessequal(x, y)
+#define islessgreater(x, y) __builtin_islessgreater(x, y)
 #define isunordered(x, y) __builtin_isunordered(x, y)
 __BEGIN_DECLS
 double acos(double); float acosf(float);

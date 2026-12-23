@@ -38,6 +38,19 @@
 #define CF_SWIFT_NAME(...)
 #define CF_REFINED_FOR_SWIFT
 #define CF_NOESCAPE __attribute__((noescape))
+#define __APX_CF_ENUM_GET(_1, _2, NAME, ...) NAME
+#define __APX_CF_ENUM_NAMED(_type, _name) enum __attribute__((enum_extensibility(open))) _name : _type _name; \
+  enum _name : _type
+#define __APX_CF_ENUM_ANON(_type) enum __attribute__((enum_extensibility(open))) : _type
+#define CF_ENUM(...) __APX_CF_ENUM_GET(__VA_ARGS__, __APX_CF_ENUM_NAMED, __APX_CF_ENUM_ANON)(__VA_ARGS__)
+#define CF_CLOSED_ENUM(_type, _name) enum __attribute__((enum_extensibility(closed))) _name : _type _name; \
+  enum _name : _type
+#ifdef __cplusplus
+#define CF_OPTIONS(_type, _name) _type _name; enum __attribute__((flag_enum, enum_extensibility(open))) : _type
+#else
+#define CF_OPTIONS(_type, _name) enum __attribute__((flag_enum, enum_extensibility(open))) _name : _type _name; \
+  enum _name : _type
+#endif
 #define CF_AVAILABLE_IOS(...)
 #define CF_DEPRECATED_IOS(...)
 
@@ -62,7 +75,7 @@ typedef unsigned long UniCharCount;
 #define TRUE 1
 #define FALSE 0
 #endif
-enum { noErr = 0 };
+enum { noErr = 0, kNilOptions = 0 };
 
 typedef unsigned long CFTypeID;
 typedef unsigned long CFOptionFlags;
