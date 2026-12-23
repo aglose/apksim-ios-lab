@@ -139,17 +139,27 @@ CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   if (options & kCTLineBoundsExcludeTypographicLeading) g = 0;
   return CGRectMake(0, -d, w, a + d + g);
 }
-// The glyphs of characters, in their order. What shows as one emoji is one glyph, and 0 for the rest of its units.
+// The glyphs of characters of a run, in their order. What shows as one emoji is one glyph, at the first of its units,
+// and 0 for the rest of them, also when `range` has only some of its units.
 CGGlyph ApxCTGlyphOf(NSString *text);
-static void glyphs_of(ApxTextLayout *l, NSRange range, CGGlyph out[]) {
+static void glyphs_of(ApxCTRun *r, NSRange range, CGGlyph out[]) {
+  if (!range.length) return;
+  ApxTextLayout *l = r->line->layout;
   [l getCharacters:out range:range];
   NSString *s = l.attributedString.string;
-  for (NSUInteger i = 0; i < range.length; i++) {
-    if ((out[i] & 0xF800) != 0xD800 && (i + 1 == range.length || out[i + 1] != 0xFE0F)) continue;
-    NSUInteger at = range.location + i, end = NSMaxRange([s rangeOfComposedCharacterSequenceAtIndex:at]);
-    end = MIN(end, NSMaxRange(range));
-    out[i] = ApxCTGlyphOf([s substringWithRange:NSMakeRange(at, end - at)]);
-    while (++at < end) out[++i] = 0;
+  NSUInteger first = range.location, last = NSMaxRange(range), end = NSMaxRange(r->range);
+  // The range may begin in the middle of an emoji. What begins before the run is drawn apart, so it has its own glyph.
+  NSUInteger i = MAX([s rangeOfComposedCharacterSequenceAtIndex:first].location, r->range.location);
+  while (i < last) {
+    NSUInteger at = i++;
+    // It has a character beyond U+FFFF, which may come second as a skin tone does, or asks for a picture with U+FE0F.
+    BOOL far = ([s characterAtIndex:at] & 0xF800) == 0xD800;
+    unichar next = i < end ? [s characterAtIndex:i] : 0;
+    if (!far && (next & 0xF800) != 0xD800 && next != 0xFE0F) continue;
+    i = MIN(NSMaxRange([s rangeOfComposedCharacterSequenceAtIndex:at]), end);
+    if (!far && i == at + 1) continue;  // a character by itself, with an emoji after it
+    if (at >= first) out[at - first] = ApxCTGlyphOf([s substringWithRange:NSMakeRange(at, i - at)]);
+    for (NSUInteger k = MAX(at + 1, first); k < MIN(i, last); k++) out[k - first] = 0;
   }
 }
 CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {  // the ink, taken from the outlines
@@ -161,7 +171,7 @@ CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {  // the ink, taken fr
         (__bridge CTFontRef)(r->attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]);
     NSMutableData *glyphs = [NSMutableData dataWithLength:r->range.length * sizeof(CGGlyph)];
     CGGlyph *g = glyphs.mutableBytes;
-    glyphs_of(ln(l)->layout, r->range, g);
+    glyphs_of(r, r->range, g);
     for (NSUInteger i = 0; i < r->range.length; i++) {
       CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g[i], NULL, 1);
       NSValue *at = [ln(l)->layout rectsForRange:NSMakeRange(r->range.location + i, 1)].firstObject;
@@ -281,7 +291,7 @@ static CGFloat width_of(ApxCTRun *r, NSRange p) {
 }
 void CTRunGetGlyphs(CTRunRef r, CFRange range, CGGlyph buffer[]) {
   NSRange p = part(r, range);
-  glyphs_of(rn(r)->line->layout, p, buffer);
+  glyphs_of(rn(r), p, buffer);
   for (NSUInteger i = 0; rn(r)->rtl && i < p.length / 2; i++) {
     CGGlyph g = buffer[i];
     buffer[i] = buffer[p.length - 1 - i];
