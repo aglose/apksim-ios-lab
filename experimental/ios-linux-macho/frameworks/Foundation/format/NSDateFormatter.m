@@ -136,9 +136,9 @@ SYMBOLS(quarterSymbols, setQuarterSymbols, nQuarter)
 SYMBOLS(shortQuarterSymbols, setShortQuarterSymbols, nShortQuarter)
 SYMBOLS(standaloneQuarterSymbols, setStandaloneQuarterSymbols, nAloneQuarter)
 SYMBOLS(shortStandaloneQuarterSymbols, setShortStandaloneQuarterSymbols, nShortAloneQuarter)
-- (NSString *)AMSymbol { return _am ?: APXLocString(APXLocaleIndex(self.locale), "P.fa.am"); }
+- (NSString *)AMSymbol { return _am ?: APXLocString(APXLocaleIndex(self.locale), "P.fw.am"); }
 - (void)setAMSymbol:(NSString *)s { _am = [s copy]; }
-- (NSString *)PMSymbol { return _pm ?: APXLocString(APXLocaleIndex(self.locale), "P.fa.pm"); }
+- (NSString *)PMSymbol { return _pm ?: APXLocString(APXLocaleIndex(self.locale), "P.fw.pm"); }
 - (void)setPMSymbol:(NSString *)s { _pm = [s copy]; }
 
 // ---- Formatting ----
@@ -163,7 +163,7 @@ static void put_offset(APXBuf *b, int offset, BOOL colon, BOOL minutes, BOOL sec
   APXBufUTF8(b, s, strlen(s));
 }
 
-// "in the afternoon", "noon": b (noon only) and B.
+// "in the afternoon", "noon": b (noon only) and B. Never "midnight", which does not say of which day; ICU leaves it out as well.
 static const char *day_period(int loc, char field, int width, const APXFields *f, BOOL onTheHour) {
   char w = width == 4 ? 'w' : width == 5 ? 'n' : 'a';
   const char *rules = APXRootData("dp", APXLangOfData(loc)), *name = NULL;
@@ -173,11 +173,11 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     if (sscanf(p, "%15s %d %d", period, &from, &to) != 3) break;
     BOOL point = from == to;
     BOOL in = point ? onTheHour && f->hour == from % 24 : from < to ? f->hour >= from && f->hour < to : f->hour >= from || f->hour < to;
-    if (in && (field == 'B' || (point && from == 12)) && (name = APXLocF(loc, "P.f%c.%s", w, period))) return name;
+    if (in && (point ? from == 12 : field == 'B') && (name = APXLocF(loc, "P.f%c.%s", w, period))) return name;
     p = strchr(p, ';');
     if (p) p++;
   }
-  return APXLocF(loc, "P.f%c.%s", w, f->hour < 12 ? "am" : "pm");
+  return APXLocF(loc, "P.f%c.%s", field == 'b' && w == 'a' ? 'w' : w, f->hour < 12 ? "am" : "pm");
 }
 
 - (BOOL)apx_put:(APXBuf *)b field:(char)c width:(int)n fields:(const APXFields *)f time:(double)t pattern:(const APXStr *)pattern
@@ -243,7 +243,7 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
       BOOL sharp = (!minutes || !f->minute) && (!seconds || !f->second);
       NSString *own = f->hour < 12 ? _am : _pm;
       if (c != 'a' && (c == 'B' || (sharp && f->hour == 12))) own = nil;
-      const char *s = c == 'a' ? APXLocF(loc, "P.f%c.%s", n == 4 ? 'w' : n == 5 ? 'n' : 'a', f->hour < 12 ? "am" : "pm")
+      const char *s = c == 'a' ? APXLocF(loc, "P.f%c.%s", n == 5 ? 'n' : 'w', f->hour < 12 ? "am" : "pm")
                                : day_period(loc, c, n, f, sharp);
       if (own) APXBufStr(b, own);
       else APXBufUTF8(b, s, strlen(s));
@@ -385,6 +385,7 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
 typedef struct {
   long era, year, month, day, hour, half, minute, second, weekday, dayOfYear, week, weekYear;  // LONG_MIN: not given
   double fraction;
+  uint32_t periods;  // bit h: the day period read is the hour's
   BOOL hasOffset, twelve, shortYear;
   int offset;
 } Parsed;
@@ -558,13 +559,18 @@ static BOOL read_offset(const APXStr *s, NSUInteger *at, int *offset) {
       int loc = APXLocaleIndex(self.locale);
       names = YES, slot = &r->half;
       NSArray *tiny = n == 5 ? @[APXLocString(loc, "P.fn.am"), APXLocString(loc, "P.fn.pm")] : @[];
-      r->half = match_list(s, &i, @[@[self.AMSymbol, self.PMSymbol], @[APXLocString(loc, "P.fw.am"), APXLocString(loc, "P.fw.pm")], tiny]);
-      if (r->half < 0 && c != 'a') {
-        const APXFields noon = {.hour = 12};
-        const char *name = day_period(loc, c, (int)n, &noon, YES);
-        NSUInteger k = match_name(s, i, [NSString stringWithUTF8String:name]);
-        if (k) i += k, r->half = 1;
-      }
+      NSUInteger longest = 0;
+      r->periods = 0;
+      if (c != 'a')
+        for (int h = 0; h < 48; h++) {  // each hour's name, and its name on the hour
+          const APXFields f = {.hour = h % 24};
+          NSUInteger k = match_name(s, i, [NSString stringWithUTF8String:day_period(loc, c, (int)n, &f, h >= 24)]);
+          if (!k || k < longest) continue;
+          if (k > longest) r->periods = 0;
+          longest = k, r->periods |= 1u << h % 24;
+        }
+      if (longest) i += longest, r->half = 0;
+      else r->half = match_list(s, &i, @[@[self.AMSymbol, self.PMSymbol], @[APXLocString(loc, "P.fa.am"), APXLocString(loc, "P.fa.pm")], tiny]);
       break;
     }
     case 'z': case 'Z': case 'O': case 'v': case 'V': case 'X': case 'x': {
@@ -617,7 +623,7 @@ static BOOL is_numeric(char c, NSUInteger n) {
 - (NSDate *)apx_dateFrom:(const APXStr *)s range:(NSRange *)used {
   Parsed r;
   for (size_t i = 0; i < offsetof(Parsed, fraction) / sizeof(long); i++) ((long *)&r)[i] = LONG_MIN;
-  r.fraction = 0, r.hasOffset = r.twelve = r.shortYear = NO, r.offset = 0;
+  r.fraction = 0, r.periods = 0, r.hasOffset = r.twelve = r.shortYear = NO, r.offset = 0;
   NSTimeZone *zone = nil;
   NSString *format = self.dateFormat;
   APXStr p = APXStrOpen(format);
@@ -685,7 +691,7 @@ static BOOL is_numeric(char c, NSUInteger n) {
   long day = GIVEN(day) ? r->day : GIVEN(year) || GIVEN(month) ? 1 : base.day;
   long hour = GIVEN(hour) ? r->hour : 0, minute = GIVEN(minute) ? r->minute : 0, second = GIVEN(second) ? r->second : 0;
   if (_defaultDate && !GIVEN(hour) && !GIVEN(minute)) hour = base.hour, minute = base.minute, second = base.second;
-  if (r->twelve && r->half == 1) hour += 12;
+  if (r->twelve && (r->periods ? !(r->periods >> hour & 1) && r->periods >> (hour + 12) & 1 : r->half == 1)) hour += 12;
   if (!_lenient && (month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59)) return nil;
   if (!_lenient && day > APXDaysInMonth(year, (int)month)) return nil;
   year += APXFloorDiv(month - 1, 12);

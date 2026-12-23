@@ -364,7 +364,7 @@ static void emit(APXBytes *b, id o, NSJSONWritingOptions opt, int level) {
     int kind = APXNumberValue(o, &i, &u, &d);
     if (kind == 'q') snprintf(s, sizeof s, "%lld", i);
     else if (kind == 'Q') snprintf(s, sizeof s, "%llu", u);
-    else APXFormatDouble(s, d);
+    else snprintf(s, sizeof s, "%.17g", d);  // iOS's: 0.1 is 0.10000000000000001
     APXBytesCStr(b, s);
   } else if ([o isKindOfClass:[NSArray class]]) {
     APXBytesByte(b, '[');

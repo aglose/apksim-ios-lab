@@ -125,6 +125,8 @@ void check_format(void) {
   SAME(F(@"%@", (@[ @"a", @"b c", @1 ])), @"(\n    a,\n    \"b c\",\n    1\n)");
   SAME(F(@"%@", @{@"k" : @"v"}), @"{\n    k = v;\n}");
   SAME(F(@"%@", @[ @[ @1 ] ]), @"(\n        (\n        1\n    )\n)");
+  SAME(F(@"%@", @{@"k" : @{@"x" : @[ @1.5, @"é\"" ]}}),
+       @"{\n    k =     {\n        x =         (\n            \"1.5\",\n            \"\\U00e9\\\"\"\n        );\n    };\n}");
   SAME(([NSString localizedStringWithFormat:@"%d", 1234]), @"1,234");
   SAME(F(@"%@", [NSNull null]), @"<null>");
   SAME(([[NSString alloc] initWithFormat:@"%d" locale:[NSLocale localeWithLocaleIdentifier:@"en_US"], 1234567]), @"1,234,567");
@@ -139,7 +141,8 @@ void check_numbers(void) {
         !strcmp(@(1.5f).objCType, "f") && !strcmp([NSNumber numberWithUnsignedInt:1].objCType, "q"));
   SAME(@(0.1).stringValue, @"0.1");
   SAME(@(0.1f).stringValue, @"0.1");
-  SAME(@(1e20).stringValue, @"100000000000000000000");
+  SAME(@(1e20).stringValue, @"1e+20");
+  SAME(@(16777216.0f).stringValue, @"1.677722e+07");
   SAME(@(1e22).stringValue, @"1e+22");
   SAME(@(1.0).stringValue, @"1");
   SAME(@(-0.5).stringValue, @"-0.5");

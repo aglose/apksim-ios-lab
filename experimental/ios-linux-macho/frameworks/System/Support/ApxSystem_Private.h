@@ -1,0 +1,38 @@
+// What the smaller frameworks share: permission answers, files in the app's container, alerts of the system.
+#ifndef APX_SYSTEM_PRIVATE_H
+#define APX_SYSTEM_PRIVATE_H
+#import <UIKit/UIKit.h>
+#include "apx.h"
+#include "Foundation_Private.h"
+
+NSString *ApxAppName(void);  // as the system's alerts call the app
+NSString *ApxUsage(NSString *key);  // an Info.plist text such as NSCameraUsageDescription, or nil
+void ApxOnMain(void (^block)(void));  // always later, never at once
+
+// ---- Files ----
+// A property list in <container>/Library/.apksim, which goes away with the app's data.
+id ApxStoreRead(NSString *name);
+void ApxStoreWrite(NSString *name, id plist);  // nil removes it
+
+// ---- Permissions ----
+// Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion, speech.
+// The answer: 0 not asked yet, -1 no, 1 yes, others as the service defines them. --permissions and the `permission` command come first, then what the
+// user chose in an earlier alert.
+NSInteger ApxPermission(NSString *service);
+void ApxPermissionSet(NSString *service, NSInteger answer);
+// Asks if there is no answer yet. `done` runs on the main thread, later. Info.plist needs a text under usageKey (nil:
+// needs none); without it the app ends, as on a device.
+void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message, NSArray<NSString *> *buttons,
+                      NSArray<NSNumber *> *answers, void (^done)(NSInteger answer));
+// The usual two buttons.
+void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *what, void (^done)(NSInteger answer));
+
+// ---- System windows ----
+// Above the app's own windows and never the key window. The app is inactive while a system alert is up.
+@interface ApxSystemWindow : UIWindow
+@end
+void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *buttons, void (^done)(NSInteger index));
+
+// Calls `changed` on the main thread when a launch parameter gets another value through a control command.
+void ApxParameterObserve(NSString *key, void (^changed)(void));
+#endif

@@ -79,7 +79,7 @@ void check_objects(void) {
   }
   INT(freed, 1);
   CHECK(weak == nil);
-  @autoreleasepool { id __autoreleasing a = [Tracked new]; (void)a; INT(freed, 1); }
+  @autoreleasepool { id __autoreleasing a = [Tracked new]; INT(freed, 1); CHECK([a isKindOfClass:[Tracked class]]); }
   INT(freed, 2);
   INT(loaded, 1);
   INT(initialized, 0);

@@ -55,6 +55,7 @@ CFRunLoopRunResult CFRunLoopRunInMode(CFRunLoopMode mode, CFTimeInterval seconds
 Boolean CFRunLoopIsWaiting(CFRunLoopRef rl);
 void CFRunLoopWakeUp(CFRunLoopRef rl);
 void CFRunLoopStop(CFRunLoopRef rl);
+void CFRunLoopAddCommonMode(CFRunLoopRef rl, CFRunLoopMode mode);
 #ifdef __BLOCKS__
 void CFRunLoopPerformBlock(CFRunLoopRef rl, CFTypeRef mode, void (^block)(void));
 CFRunLoopObserverRef CFRunLoopObserverCreateWithHandler(CFAllocatorRef allocator, CFOptionFlags activities, Boolean repeats,
@@ -69,12 +70,17 @@ CFRunLoopObserverRef CFRunLoopObserverCreate(CFAllocatorRef allocator, CFOptionF
 void CFRunLoopAddObserver(CFRunLoopRef rl, CFRunLoopObserverRef observer, CFRunLoopMode mode);
 void CFRunLoopRemoveObserver(CFRunLoopRef rl, CFRunLoopObserverRef observer, CFRunLoopMode mode);
 Boolean CFRunLoopContainsObserver(CFRunLoopRef rl, CFRunLoopObserverRef observer, CFRunLoopMode mode);
+CFOptionFlags CFRunLoopObserverGetActivities(CFRunLoopObserverRef observer);
+Boolean CFRunLoopObserverDoesRepeat(CFRunLoopObserverRef observer);
+CFIndex CFRunLoopObserverGetOrder(CFRunLoopObserverRef observer);
 void CFRunLoopObserverInvalidate(CFRunLoopObserverRef observer);
 Boolean CFRunLoopObserverIsValid(CFRunLoopObserverRef observer);
 CFRunLoopSourceRef CFRunLoopSourceCreate(CFAllocatorRef allocator, CFIndex order, CFRunLoopSourceContext *context);
 void CFRunLoopAddSource(CFRunLoopRef rl, CFRunLoopSourceRef source, CFRunLoopMode mode);
 void CFRunLoopRemoveSource(CFRunLoopRef rl, CFRunLoopSourceRef source, CFRunLoopMode mode);
 Boolean CFRunLoopContainsSource(CFRunLoopRef rl, CFRunLoopSourceRef source, CFRunLoopMode mode);
+CFIndex CFRunLoopSourceGetOrder(CFRunLoopSourceRef source);
+void CFRunLoopSourceGetContext(CFRunLoopSourceRef source, CFRunLoopSourceContext *context);
 void CFRunLoopSourceSignal(CFRunLoopSourceRef source);
 void CFRunLoopSourceInvalidate(CFRunLoopSourceRef source);
 Boolean CFRunLoopSourceIsValid(CFRunLoopSourceRef source);
@@ -83,6 +89,12 @@ CFRunLoopTimerRef CFRunLoopTimerCreate(CFAllocatorRef allocator, CFAbsoluteTime 
                                        CFRunLoopTimerContext *context);
 void CFRunLoopAddTimer(CFRunLoopRef rl, CFRunLoopTimerRef timer, CFRunLoopMode mode);
 void CFRunLoopRemoveTimer(CFRunLoopRef rl, CFRunLoopTimerRef timer, CFRunLoopMode mode);
+Boolean CFRunLoopContainsTimer(CFRunLoopRef rl, CFRunLoopTimerRef timer, CFRunLoopMode mode);
+CFTimeInterval CFRunLoopTimerGetInterval(CFRunLoopTimerRef timer);
+Boolean CFRunLoopTimerDoesRepeat(CFRunLoopTimerRef timer);
+CFTimeInterval CFRunLoopTimerGetTolerance(CFRunLoopTimerRef timer);
+void CFRunLoopTimerSetTolerance(CFRunLoopTimerRef timer, CFTimeInterval tolerance);
+void CFRunLoopTimerGetContext(CFRunLoopTimerRef timer, CFRunLoopTimerContext *context);
 void CFRunLoopTimerInvalidate(CFRunLoopTimerRef timer);
 Boolean CFRunLoopTimerIsValid(CFRunLoopTimerRef timer);
 void CFRunLoopTimerSetNextFireDate(CFRunLoopTimerRef timer, CFAbsoluteTime fireDate);

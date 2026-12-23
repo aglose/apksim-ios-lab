@@ -201,10 +201,11 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
   char t[40];
   APXBufAscii(&b, t, (NSUInteger)snprintf(t, sizeof t, "{length = %lu, bytes = 0x", (unsigned long)n));
   if (!n) { APXBufFree(&b); return @"{length = 0, bytes = 0x}"; }
+  // "d3d997af 967d1f43 b405374a 13394d2f ... 28f10282 14af515f ": the first 16 and the last 8 of more than 24 bytes.
   for (NSUInteger i = 0; i < n; i++) {
-    if (n > 24 && i == 16) { APXBufAscii(&b, " ... ", 5); i = n - 8; }
-    else if (i && i % 4 == 0 && !(n > 24 && i >= n - 8 && (i - (n - 8)) % 4)) APXBufAscii(&b, " ", n > 24 && i > 16 && i == n - 8 ? 0 : 1);
+    if (n > 24 && i == 16) { APXBufAscii(&b, "... ", 4); i = n - 8; }
     APXBufAscii(&b, t, (NSUInteger)snprintf(t, sizeof t, "%02x", p[i]));
+    if (n > 24 && (i < 16 ? i % 4 == 3 : (n - i) % 4 == 1)) APXBufAscii(&b, " ", 1);
   }
   APXBufAscii(&b, "}", 1);
   return APXBufString(&b);

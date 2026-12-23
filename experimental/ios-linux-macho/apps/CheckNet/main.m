@@ -27,7 +27,9 @@ NSString *Raises(void (^block)(void)) {
 }
 
 int main(int argc, char **argv) {
-  static const struct { const char *name; void (*run)(void); } groups[] = {{"url", CheckURL}, {"json", CheckJSON}, {"plist", CheckPlist}};
+  static const struct { const char *name; void (*run)(void); } groups[] = {{"url", CheckURL}, {"json", CheckJSON}, {"plist", CheckPlist},
+      {"archive", CheckArchive}, {"collections", CheckCollections}, {"regex", CheckRegex},
+      {"predicate", CheckPredicate}, {"xml", CheckXML}};
   const char *only = getenv("CHECKNET_ONLY");
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {

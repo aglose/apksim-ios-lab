@@ -85,7 +85,7 @@ static void apply(const Rules *r, const RuleSet *set, const Rule *rule, double v
       BOOL ordinal = p[2] == 'o';
       const char *end = strstr(p, ")$");
       int c = ordinal ? apx_plural_ordinal(APXLangOfData(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0)
-                      : apx_plural_cardinal(APXLangOfData(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0);
+                      : apx_plural_cardinal(APXPluralLang(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0);
       for (int pass = 0; pass < 2; pass++) {
         char want[16];
         int n = snprintf(want, sizeof want, "%s{", pass ? "other" : APXPluralNames[c]);
