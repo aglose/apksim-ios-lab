@@ -113,8 +113,9 @@ void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInter
   return ^{ for (ApxTransition *t in all) [t follow]; };
 }
 
+- (BOOL)_apxStarting { return !_running && !_done; }
 - (void)finishNow {
-  if (_done) return;
+  if (_done || !_running) return;  // its parts are not all there: it would be over with nobody told
   if (_animations) [UIView performWithoutAnimation:_animations];
   [self completeTransition:YES];
 }

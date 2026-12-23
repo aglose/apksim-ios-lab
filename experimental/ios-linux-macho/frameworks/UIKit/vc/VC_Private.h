@@ -73,7 +73,8 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
 @property(nonatomic, copy) void (^finished)(BOOL completed);
 @property(nonatomic) UIInterfaceOrientation turnsFrom, turnsTo;  // of the device; 0: it does not turn
 - (void)run;
-- (void)finishNow;
+- (void)finishNow;  // nothing when it does not run yet
+- (BOOL)_apxStarting;  // it is still being set up
 - (void)follow;  // the change is made already: only what was asked to run alongside
 // For UIPercentDrivenInteractiveTransition.
 - (void)_apxScrub;                 // starts the animator with time standing still

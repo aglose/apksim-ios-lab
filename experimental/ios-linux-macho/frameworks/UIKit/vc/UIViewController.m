@@ -677,8 +677,10 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
   for (UIViewController *p = self; p; p = p->_parent) {
-    if (p->_transition) return p->_transition;
-    if (p->_presenting && p->_presenting->_transition) return p->_presenting->_transition;
+    // One that has ended is there until all have heard of it.
+    if (p->_transition && !p->_transition._apxDone) return p->_transition;
+    ApxTransition *t = p->_presenting ? p->_presenting->_transition : nil;
+    if (t && !t._apxDone) return t;
   }
   return nil;
 }
