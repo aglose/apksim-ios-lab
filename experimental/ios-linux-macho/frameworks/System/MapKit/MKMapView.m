@@ -32,6 +32,15 @@ NSString *const MKMapViewDefaultAnnotationViewReuseIdentifier = @"MKMapViewDefau
   self.bounds = view.frame = (CGRect){CGPointZero, image.size};
 }
 - (void)setSelected:(BOOL)selected { [self setSelected:selected animated:NO]; }
+// The callout's own parts are read while it is open.
+- (BOOL)isAccessibilityElement { return !_apxCallout; }
+- (NSString *)accessibilityLabel {
+  NSString *own = [super accessibilityLabel];
+  if (own) return own;
+  NSString *title = [_annotation respondsToSelector:@selector(title)] ? _annotation.title : nil;
+  NSString *subtitle = [_annotation respondsToSelector:@selector(subtitle)] ? _annotation.subtitle : nil;
+  return title.length && subtitle.length ? [NSString stringWithFormat:@"%@, %@", title, subtitle] : title ?: subtitle;
+}
 - (void)setSelected:(BOOL)selected animated:(BOOL)animated { _selected = selected; }
 @end
 @implementation MKPinAnnotationView

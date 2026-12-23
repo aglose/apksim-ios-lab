@@ -212,16 +212,20 @@ def pages(app):
 def atlas(app):
     app.tap_text("Map")
     app.settle()
-    app.tap(196, 399)  # the pin
+    app.tap_text("Paris, France")  # the pin
     app.wait_text("France")
     app.shot("9-map")
     at = len(app.log)
-    app.tap_text("More Info")
+    app.tap_text("Details")
     app.wait_for("the accessory", lambda: any("accessory Paris" in s for s in app.log[at:]))
-    app.cmd("swipe 200 600 200 400 300")
+    before = app.wait_text("France").rect
+    app.cmd("swipe 200 1200 200 900 300")
     app.settle()
-    app.tap(196, 199)
-    app.wait_text("France")
+    after = app.wait_text("France").rect
+    app.expect(after[0] == before[0] and before[1] - 340 < after[1] < before[1] - 240, f"the pin went from {before} to {after}")
+    app.shot("10-map-moved")
+    app.tap(100, 1500)
+    app.no_text("France")
 
 
 def check(app):

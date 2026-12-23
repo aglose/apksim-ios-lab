@@ -122,6 +122,7 @@ void check_web(void) {
   v.annotation = a;
   v.canShowCallout = YES;
   v.rightCalloutAccessoryView = [UIButton buttonWithType:UIButtonTypeDetailDisclosure];
+  v.rightCalloutAccessoryView.accessibilityLabel = @"Details";
   return v;
 }
 - (void)mapView:(MKMapView *)map regionDidChangeAnimated:(BOOL)animated { [_said addObject:@"region"]; }
