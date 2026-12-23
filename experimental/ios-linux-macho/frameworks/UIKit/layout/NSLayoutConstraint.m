@@ -291,10 +291,15 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
 - (NSUInteger)hash { return ((NSUInteger)(__bridge void *)_item >> 4) * 31 + (NSUInteger)_attribute; }
 - (id)item { return _item; }
 - (NSString *)name { return attribute_name(_attribute); }
-- (BOOL)hasAmbiguousLayout { return NO; }
+- (BOOL)hasAmbiguousLayout {
+  id item = _item;
+  return item && !_minus && apx_layout_ambiguous(item, [item isKindOfClass:[UILayoutGuide class]], _attribute);
+}
 - (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayout {
-  apx_gap("-[NSLayoutAnchor constraintsAffectingLayout]");
-  return @[];
+  id item = _item;
+  if (!item || _minus) return @[];
+  BOOL guide = [item isKindOfClass:[UILayoutGuide class]];
+  return apx_layout_affecting(item, guide, _attribute, apx_layout_axis(_attribute));
 }
 - (NSString *)description {
   return [NSString
@@ -478,10 +483,9 @@ static const CGFloat kSystemSpacing = 8;
   return CGRectMake(x, y, apx_pixel(_rect[0] + _rect[2] - px + o.x) - x, apx_pixel(_rect[1] + _rect[3] - py + o.y) - y);
 }
 - (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayoutForAxis:(UILayoutConstraintAxis)axis {
-  apx_gap("-[UILayoutGuide constraintsAffectingLayoutForAxis:]");
-  return @[];
+  return apx_layout_affecting(self, YES, NSLayoutAttributeNotAnAttribute, (int)axis);
 }
-- (BOOL)hasAmbiguousLayout { return NO; }
+- (BOOL)hasAmbiguousLayout { return apx_layout_ambiguous(self, YES, NSLayoutAttributeNotAnAttribute); }
 #define ANCHOR(name, which, type) \
   - (type *)name { return [type _apxAnchorWithItem:self attribute:which]; }
 ANCHOR(leadingAnchor, NSLayoutAttributeLeading, NSLayoutXAxisAnchor)
@@ -500,14 +504,27 @@ ANCHOR(heightAnchor, NSLayoutAttributeHeight, NSLayoutDimension)
 }
 @end
 
-@implementation UITrackingLayoutGuide
-- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(NSUInteger)edge {
-  apx_gap("-[UITrackingLayoutGuide setConstraints:activeWhenNearEdge:]");
+// The keyboard here is always docked: near the bottom edge and away from the others.
+@implementation UITrackingLayoutGuide {
+  NSMutableDictionary<NSNumber *, NSArray<NSLayoutConstraint *> *> *_tracked;  // by edges; negative: away from them
 }
-- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenAwayFromEdge:(NSUInteger)edge {
-  apx_gap("-[UITrackingLayoutGuide setConstraints:activeWhenAwayFromEdge:]");
+- (void)_apxTrack:(NSArray<NSLayoutConstraint *> *)constraints as:(NSInteger)key active:(BOOL)active {
+  if (!_tracked) _tracked = [NSMutableDictionary dictionary];
+  [NSLayoutConstraint deactivateConstraints:_tracked[@(key)] ?: @[]];
+  _tracked[@(key)] = constraints.count ? [constraints copy] : nil;
+  if (active) [NSLayoutConstraint activateConstraints:constraints];
+  else [NSLayoutConstraint deactivateConstraints:constraints];
 }
-- (void)removeAllTrackedConstraints {}
+- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(NSDirectionalRectEdge)edge {
+  [self _apxTrack:constraints as:(NSInteger)edge active:edge && !(edge & ~(NSUInteger)NSDirectionalRectEdgeBottom)];
+}
+- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenAwayFromEdge:(NSDirectionalRectEdge)edge {
+  [self _apxTrack:constraints as:-(NSInteger)edge active:!(edge & NSDirectionalRectEdgeBottom)];
+}
+- (void)removeAllTrackedConstraints {
+  for (NSArray *all in _tracked.allValues) [NSLayoutConstraint deactivateConstraints:all];
+  _tracked = nil;
+}
 @end
 @implementation UIKeyboardLayoutGuide
 - (instancetype)init {
