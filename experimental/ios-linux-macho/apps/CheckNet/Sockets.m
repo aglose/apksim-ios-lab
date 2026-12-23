@@ -604,7 +604,13 @@ static void later_tls(void) {
   for (int round = 0; round < 20; round++) {
     CFReadStreamRef r;
     CFWriteStreamRef w;
-    CFStreamCreatePairWithSocketToHost(NULL, CFSTR("localhost"), port, &r, &w);
+    int own = round % 4 < 2 ? -1 : socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = local4((int)port);
+    if (own < 0) CFStreamCreatePairWithSocketToHost(NULL, CFSTR("localhost"), port, &r, &w);
+    else {
+      EQI(connect(own, (struct sockaddr *)&a, sizeof a), 0);
+      CFStreamCreatePairWithSocket(NULL, own, &r, &w);
+    }
     NSInputStream *in = CFBridgingRelease(r);
     NSOutputStream *out = CFBridgingRelease(w);
     uint8_t got[16] = {0};
@@ -625,6 +631,7 @@ static void later_tls(void) {
     EQ(@((char *)got), @"secret");
     [in close];
     [out close];
+    if (own >= 0) close(own);
     if (n < 0) break;
   }
 }
@@ -684,6 +691,94 @@ static void write_and_go(void) {
   EQI(all_of(two[1]).length, wrote);
   close(two[1]);
 }
+static NSData *there(int fd) {  // what can be read of it without waiting
+  NSMutableData *all = [NSMutableData data];
+  char some[4096];
+  struct pollfd p = {fd, POLLIN, 0};
+  ssize_t n;
+  while (poll(&p, 1, 0) > 0 && (n = read(fd, some, sizeof some)) > 0) [all appendBytes:some length:(NSUInteger)n];
+  return all;
+}
+@interface Filler : NSObject <NSStreamDelegate> {
+ @public
+  NSOutputStream *_out;
+  NSMutableData *_wrote;
+}
+@end
+@implementation Filler
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e {
+  uint8_t some[10000];
+  if (e != NSStreamEventHasSpaceAvailable || _wrote.length >= 1000000) return;
+  memset(some, (int)(_wrote.length / 1000 % 251), sizeof some);
+  NSInteger n = [_out write:some maxLength:sizeof some];
+  OK(n > 0);
+  if (n > 0) [_wrote appendBytes:some length:(NSUInteger)n];
+}
+@end
+// What a write took is in the socket when it returns, for the app goes on with a descriptor that it gave: it writes to it
+// itself, shuts it down, or closes it, and its number is then another file's.
+static void own_descriptor(void) {
+  int two[2], next[2];
+  for (int round = 0; round < 40; round++) {
+    OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocket(NULL, two[0], NULL, &w);
+    OK(CFWriteStreamOpen(w));
+    EQI(CFWriteStreamWrite(w, (const UInt8 *)"stream", 6), 6);
+    if (round % 2) send(two[0], "+own", 4, 0);
+    CFWriteStreamClose(w);
+    CFRelease(w);
+    if (round % 2) shutdown(two[0], SHUT_WR);
+    close(two[0]);
+    OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, next));
+    NSString *got = all_of(two[1]), *want = round % 2 ? @"stream+own" : @"stream";
+    EQ(got, want);
+    EQI(there(next[0]).length + there(next[1]).length, 0);
+    close(two[1]);
+    close(next[0]);
+    close(next[1]);
+    if (![got isEqual:want]) break;
+  }
+
+  // There is space when the socket has some, and an event tells so. This thread reads too: a write that waited would not end.
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFWriteStreamRef w;
+  CFStreamCreatePairWithSocket(NULL, two[0], NULL, &w);
+  Filler *f = [Filler new];
+  NSOutputStream *out = f->_out = CFBridgingRelease(w);
+  f->_wrote = [NSMutableData data];
+  out.delegate = f;
+  [out scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+  [out open];
+  NSMutableData *got = [NSMutableData data];
+  for (int i = 0; i < 100 && got.length < 1000000; i++) {
+    Wait(0.1, ^{ return NO; });
+    [got appendData:there(two[1])];
+    if (got.length != f->_wrote.length) break;
+  }
+  EQI(got.length, f->_wrote.length);
+  OK(got.length >= 1000000 && [got isEqual:f->_wrote]);
+  [out removeFromRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+
+  // A write that waits for space ends when the peer reads, and when another thread closes the stream.
+  for (int closes = 0; closes < 2; closes++) {
+    uint8_t some[1000] = {0};
+    const uint8_t *bytes = some;
+    NSUInteger filled = 0;
+    while (Wait(0.2, ^{ return out.hasSpaceAvailable; }) && filled < 1000000) filled += (NSUInteger)[out write:some maxLength:sizeof some];
+    __block atomic_int wrote = 0;
+    atomic_int *said = &wrote;
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{ atomic_store(said, (int)[out write:bytes maxLength:sizeof some]); });
+    Wait(0.2, ^{ return NO; });
+    EQI(atomic_load(said), 0);
+    if (closes) [out close];
+    else EQI(there(two[1]).length >= filled, YES);
+    OK(Wait(5, ^{ return (BOOL)(atomic_load(said) != 0); }));
+    EQI(atomic_load(said), closes ? -1 : (int)sizeof some);
+  }
+  close(two[0]);
+  close(two[1]);
+}
 // A call that waits returns when another thread closes the stream.
 static void closed_by_another(void) {
   int two[2];
@@ -718,6 +813,7 @@ void CheckSocketStreams(void) {
   plain_streams();
   later_tls();
   write_and_go();
+  own_descriptor();
   closed_by_another();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";

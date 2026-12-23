@@ -58,8 +58,10 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
  @public
   NSString *_host;
   NSInteger _port;
-  int _fd;
-  BOOL _closes;
+  int _given;       // the descriptor that the app knows, which may be its own to use and to close
+  int _fd;          // another one of the same socket, for these streams, from when they are opened until the thread ends
+  BOOL _closes;     // _given goes with the streams
+  BOOL _secure;     // TLS is wanted or in force
   int _wake[2];
   atomic_bool _started, _told;
   __weak __APXStreamPipe *_in;
@@ -73,7 +75,7 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 }
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port fd:(int)fd {
   if (!(self = [super init])) return nil;
-  _host = [host copy], _port = port, _fd = fd, _closes = host != nil;
+  _host = [host copy], _port = port, _given = fd, _fd = -1, _closes = host != nil;
   _properties = [NSMutableDictionary dictionary];
   if (host) _properties[KEY(kCFStreamPropertySocketRemoteHostName)] = _host, _properties[KEY(kCFStreamPropertySocketRemotePortNumber)] = @(port);
   apx_pipe(_wake);
@@ -81,13 +83,13 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 }
 - (void)dealloc {
   apx_tls_close(_tls);
-  if (_fd >= 0 && _closes) close(_fd);
+  if (_given >= 0 && _closes) close(_given);
   close(_wake[0]);
   close(_wake[1]);
 }
 - (id)propertyForKey:(NSString *)key {
   @synchronized(self) {
-    if ([key isEqualToString:KEY(kCFStreamPropertySocketNativeHandle)]) return _fd >= 0 ? [NSData dataWithBytes:&_fd length:sizeof _fd] : nil;
+    if ([key isEqualToString:KEY(kCFStreamPropertySocketNativeHandle)]) return _given >= 0 ? [NSData dataWithBytes:&_given length:sizeof _given] : nil;
     if ([key isEqualToString:KEY(kCFStreamPropertySSLPeerTrust)]) return _trust;
     return _properties[key];
   }
@@ -95,6 +97,7 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 // What the app writes from now on goes out after the handshake, and only what is there already goes out as it is.
 - (void)want:(NSDictionary *)settings {
   __APXStreamPipe *out = _out;
+  if (settings || _wanted) _secure = settings != nil;
   if (out && !_wanted != !settings) {
     [out->_lock lock];
     out->_plain = settings ? out->_bytes.length : NSNotFound;
@@ -126,8 +129,11 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 static void run(void *ctx) {
   @autoreleasepool { [(__bridge_transfer __APXSocketStreams *)ctx run]; }
 }
+static int another(int fd) { return fcntl(fd, F_DUPFD_CLOEXEC, 0); }
 - (void)open {
-  if (!atomic_exchange(&_started, true)) apx_worker(run, (void *)CFBridgingRetain(self));
+  if (atomic_exchange(&_started, true)) return;
+  if (_given >= 0) _fd = another(_given);
+  apx_worker(run, (void *)CFBridgingRetain(self));
 }
 - (void)takeWake {
   char c[8];
@@ -164,7 +170,7 @@ static BOOL left(__APXStreamPipe *in, __APXStreamPipe *out) { return (!in || in-
       } else if (n < 1 || apx_now() > until) error = ETIMEDOUT;
     }
     if (!error) {
-      @synchronized(self) { _fd = fd; }
+      @synchronized(self) { _given = fd, _fd = another(fd); }
       break;
     }
     close(fd);
@@ -203,6 +209,22 @@ static void got_chain(void *ctx, const char *const *pem, int count) {
 static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == EINTR ? -1 : -2; }
 - (long)receive:(uint8_t *)to length:(size_t)n { return _tls ? apx_tls_recv(_tls, to, n) : plain(recv(_fd, to, n, 0)); }
 - (long)send:(const uint8_t *)from length:(size_t)n { return _tls ? apx_tls_send(_tls, from, n) : plain(send(_fd, from, n, 0)); }
+// On iOS the bytes that a write took are in the socket when it returns. An app that keeps the descriptor sees the difference:
+// it writes to it as well, shuts it down or closes it.
+- (BOOL)direct { return !_closes && !_secure; }
+- (NSInteger)write:(const uint8_t *)bytes length:(NSUInteger)n to:(__APXStreamPipe *)out {
+  long sent = [self send:bytes length:n];
+  if (sent == -2) out->_failure = posix(EPIPE);
+  else if (![self writable]) {
+    out->_full = YES;
+    [self moved];  // the thread waits for space
+  }
+  return sent;
+}
+- (BOOL)writable {
+  struct pollfd p = {_fd, POLLOUT, 0};
+  return poll(&p, 1, 0) > 0;
+}
 
 - (void)tell:(NSError *)failure {  // the socket is open, or lost
   for (__APXStreamPipe *p in @[ _in ?: (id)NSNull.null, _out ?: (id)NSNull.null ]) {
@@ -249,7 +271,15 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
           [out->_output _apxWake];
         }
       }
-      BOOL pending = out && out->_bytes.length;
+      if (out && out->_full && [self writable]) {
+        moved = YES;
+        [out->_lock lock];
+        out->_full = NO;
+        [out->_lock broadcast];
+        [out->_lock unlock];
+        [out->_output _apxWake];
+      }
+      BOOL pending = out && out->_bytes.length, full = out && out->_full;
       NSDictionary *settings = nil;
       @synchronized(self) {
         if (_wanted && !(out && out->_plain)) {
@@ -310,8 +340,8 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       }
       if (moved || failure) continue;
       in = out = nil;
-      struct pollfd p[2] = {{_wake[0], POLLIN, 0}, {_fd, (short)((space || watch ? POLLIN : 0) | (pending ? POLLOUT : 0)), 0}};
-      poll(p, space || watch || pending ? 2 : 1, leftAt ? 100 : -1);
+      struct pollfd p[2] = {{_wake[0], POLLIN, 0}, {_fd, (short)((space || watch ? POLLIN : 0) | (pending || full ? POLLOUT : 0)), 0}};
+      poll(p, space || watch || pending || full ? 2 : 1, leftAt ? 100 : -1);
     }
   }
   free(room);
@@ -319,8 +349,9 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
   @synchronized(self) {
     apx_tls_close(_tls);
     _tls = NULL;
-    if (_closes && _fd >= 0) close(_fd);
-    if (_closes) _fd = -1;
+    if (_fd >= 0) close(_fd);
+    if (_given >= 0 && _closes) close(_given), _given = -1;
+    _fd = -1;
     _over = YES;
     _rest = nil;
   }
@@ -335,8 +366,11 @@ void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in
   NSInputStream *i = [[NSInputStream alloc] _initApxWithPipe:from];
   NSOutputStream *o = [[NSOutputStream alloc] _initApxWithPipe:to];
   from->_input = i, to->_output = o, s->_in = from, s->_out = to;
+  // One that nobody asked for is closed: the connection does not wait for it to go.
   if (in) *in = i;
+  else [i close];
   if (out) *out = o;
+  else [o close];
 }
 
 @implementation NSStream (NSSocketStreamCreationExtensions)
