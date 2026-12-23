@@ -43,7 +43,7 @@ typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
   AVAssetImageGeneratorSucceeded,
   AVAssetImageGeneratorFailed,
   AVAssetImageGeneratorCancelled,
-};
+} NS_SWIFT_NAME(AVAssetImageGenerator.Result);
 typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef _Nullable image,
                                                        CMTime actualTime, AVAssetImageGeneratorResult result,
                                                        NSError *_Nullable error);
@@ -68,7 +68,7 @@ typedef NS_ENUM(NSInteger, AVPlayerItemStatus) {
   AVPlayerItemStatusUnknown = 0,
   AVPlayerItemStatusReadyToPlay = 1,
   AVPlayerItemStatusFailed = 2,
-};
+} NS_SWIFT_NAME(AVPlayerItem.Status);
 FOUNDATION_EXPORT NSNotificationName const AVPlayerItemTimeJumpedNotification, AVPlayerItemDidPlayToEndTimeNotification,
     AVPlayerItemFailedToPlayToEndTimeNotification, AVPlayerItemPlaybackStalledNotification,
     AVPlayerItemNewAccessLogEntryNotification, AVPlayerItemNewErrorLogEntryNotification;
@@ -93,17 +93,18 @@ FOUNDATION_EXPORT NSString *const AVPlayerItemFailedToPlayToEndTimeErrorKey;
 - (CMTime)currentTime;
 - (void)seekToTime:(CMTime)time completionHandler:(nullable void (^)(BOOL finished))completionHandler;
 @end
-typedef NS_ENUM(NSInteger, AVPlayerStatus) { AVPlayerStatusUnknown, AVPlayerStatusReadyToPlay, AVPlayerStatusFailed };
+typedef NS_ENUM(NSInteger, AVPlayerStatus) { AVPlayerStatusUnknown, AVPlayerStatusReadyToPlay, AVPlayerStatusFailed }
+    NS_SWIFT_NAME(AVPlayer.Status);
 typedef NS_ENUM(NSInteger, AVPlayerTimeControlStatus) {
   AVPlayerTimeControlStatusPaused,
   AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate,
   AVPlayerTimeControlStatusPlaying,
-};
+} NS_SWIFT_NAME(AVPlayer.TimeControlStatus);
 typedef NS_ENUM(NSInteger, AVPlayerActionAtItemEnd) {
   AVPlayerActionAtItemEndAdvance,
   AVPlayerActionAtItemEndPause,
   AVPlayerActionAtItemEndNone,
-};
+} NS_SWIFT_NAME(AVPlayer.ActionAtItemEnd);
 @interface AVPlayer : NSObject
 + (instancetype)playerWithURL:(NSURL *)URL;
 + (instancetype)playerWithPlayerItem:(nullable AVPlayerItem *)item;
@@ -167,34 +168,48 @@ typedef NS_ENUM(NSInteger, AVCaptureDevicePosition) {
   AVCaptureDevicePositionUnspecified = 0,
   AVCaptureDevicePositionBack = 1,
   AVCaptureDevicePositionFront = 2,
-};
-typedef NS_ENUM(NSInteger, AVCaptureFlashMode) { AVCaptureFlashModeOff, AVCaptureFlashModeOn, AVCaptureFlashModeAuto };
-typedef NS_ENUM(NSInteger, AVCaptureTorchMode) { AVCaptureTorchModeOff, AVCaptureTorchModeOn, AVCaptureTorchModeAuto };
+} NS_SWIFT_NAME(AVCaptureDevice.Position);
+typedef NS_ENUM(NSInteger, AVCaptureFlashMode) { AVCaptureFlashModeOff, AVCaptureFlashModeOn, AVCaptureFlashModeAuto }
+    NS_SWIFT_NAME(AVCaptureDevice.FlashMode);
+typedef NS_ENUM(NSInteger, AVCaptureTorchMode) { AVCaptureTorchModeOff, AVCaptureTorchModeOn, AVCaptureTorchModeAuto }
+    NS_SWIFT_NAME(AVCaptureDevice.TorchMode);
 typedef NS_ENUM(NSInteger, AVCaptureFocusMode) {
   AVCaptureFocusModeLocked,
   AVCaptureFocusModeAutoFocus,
   AVCaptureFocusModeContinuousAutoFocus,
-};
+} NS_SWIFT_NAME(AVCaptureDevice.FocusMode);
 typedef NS_ENUM(NSInteger, AVCaptureVideoOrientation) {
   AVCaptureVideoOrientationPortrait = 1,
   AVCaptureVideoOrientationPortraitUpsideDown = 2,
   AVCaptureVideoOrientationLandscapeRight = 3,
   AVCaptureVideoOrientationLandscapeLeft = 4,
 };
-typedef NSString *AVCaptureDeviceType NS_TYPED_ENUM;
+typedef NSString *AVCaptureDeviceType NS_TYPED_ENUM NS_SWIFT_NAME(AVCaptureDevice.DeviceType);
 FOUNDATION_EXPORT AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInWideAngleCamera,
     AVCaptureDeviceTypeBuiltInTelephotoCamera, AVCaptureDeviceTypeBuiltInUltraWideCamera,
     AVCaptureDeviceTypeBuiltInDualCamera, AVCaptureDeviceTypeBuiltInTrueDepthCamera,
     AVCaptureDeviceTypeBuiltInMicrophone;
-typedef NSString *AVCaptureSessionPreset NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetPhoto, AVCaptureSessionPresetHigh,
-    AVCaptureSessionPresetMedium, AVCaptureSessionPresetLow, AVCaptureSessionPreset640x480,
-    AVCaptureSessionPreset1280x720, AVCaptureSessionPreset1920x1080, AVCaptureSessionPreset3840x2160;
-typedef NSString *AVMetadataObjectType NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeQRCode, AVMetadataObjectTypeEAN13Code,
-    AVMetadataObjectTypeEAN8Code, AVMetadataObjectTypeUPCECode, AVMetadataObjectTypeCode39Code,
-    AVMetadataObjectTypeCode93Code, AVMetadataObjectTypeCode128Code, AVMetadataObjectTypePDF417Code,
-    AVMetadataObjectTypeAztecCode, AVMetadataObjectTypeDataMatrixCode, AVMetadataObjectTypeFace;
+typedef NSString *AVCaptureSessionPreset NS_TYPED_ENUM NS_SWIFT_NAME(AVCaptureSession.Preset);
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetPhoto;
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetHigh;
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetMedium;
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetLow;
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPreset640x480 NS_SWIFT_NAME(vga640x480);
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPreset1280x720 NS_SWIFT_NAME(hd1280x720);
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPreset1920x1080 NS_SWIFT_NAME(hd1920x1080);
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPreset3840x2160 NS_SWIFT_NAME(hd4K3840x2160);
+typedef NSString *AVMetadataObjectType NS_TYPED_ENUM NS_SWIFT_NAME(AVMetadataObject.ObjectType);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeQRCode NS_SWIFT_NAME(qr);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeEAN13Code NS_SWIFT_NAME(ean13);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeEAN8Code NS_SWIFT_NAME(ean8);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeUPCECode NS_SWIFT_NAME(upce);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeCode39Code NS_SWIFT_NAME(code39);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeCode93Code NS_SWIFT_NAME(code93);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeCode128Code NS_SWIFT_NAME(code128);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypePDF417Code NS_SWIFT_NAME(pdf417);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeAztecCode NS_SWIFT_NAME(aztec);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeDataMatrixCode NS_SWIFT_NAME(dataMatrix);
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeFace;
 FOUNDATION_EXPORT NSNotificationName const AVCaptureSessionRuntimeErrorNotification,
     AVCaptureSessionDidStartRunningNotification, AVCaptureSessionDidStopRunningNotification,
     AVCaptureSessionWasInterruptedNotification, AVCaptureSessionInterruptionEndedNotification;
@@ -202,13 +217,14 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 @interface AVCaptureDevice : NSObject
 + (NSArray<AVCaptureDevice *> *)devices;
 + (NSArray<AVCaptureDevice *> *)devicesWithMediaType:(AVMediaType)mediaType;
-+ (nullable AVCaptureDevice *)defaultDeviceWithMediaType:(AVMediaType)mediaType;
++ (nullable AVCaptureDevice *)defaultDeviceWithMediaType:(AVMediaType)mediaType NS_SWIFT_NAME(default(for:));
 + (nullable AVCaptureDevice *)defaultDeviceWithDeviceType:(AVCaptureDeviceType)deviceType
                                                 mediaType:(nullable AVMediaType)mediaType
-                                                 position:(AVCaptureDevicePosition)position;
+                                                 position:(AVCaptureDevicePosition)position NS_SWIFT_NAME(default(_:for:position:));
 + (nullable AVCaptureDevice *)deviceWithUniqueID:(NSString *)deviceUniqueID;
-+ (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType;
-+ (void)requestAccessForMediaType:(AVMediaType)mediaType completionHandler:(void (^)(BOOL granted))handler;
++ (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType NS_SWIFT_NAME(authorizationStatus(for:));
++ (void)requestAccessForMediaType:(AVMediaType)mediaType completionHandler:(void (^)(BOOL granted))handler
+    NS_SWIFT_NAME(requestAccess(for:completionHandler:));
 @property (nonatomic, readonly) NSString *uniqueID;
 @property (nonatomic, readonly) NSString *localizedName;
 @property (nonatomic, readonly) AVCaptureDevicePosition position;
@@ -222,6 +238,7 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 - (BOOL)isTorchModeSupported:(AVCaptureTorchMode)mode;
 - (BOOL)isFocusModeSupported:(AVCaptureFocusMode)mode;
 @end
+NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 @interface AVCaptureDeviceDiscoverySession : NSObject
 + (instancetype)discoverySessionWithDeviceTypes:(NSArray<AVCaptureDeviceType> *)deviceTypes
                                       mediaType:(nullable AVMediaType)mediaType
@@ -287,7 +304,7 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 + (instancetype)photoSettings;
 @property (nonatomic) AVCaptureFlashMode flashMode;
 @end
-@class AVCapturePhotoOutput;
+@class AVCapturePhotoOutput, AVCaptureDevice;
 @protocol AVCapturePhotoCaptureDelegate <NSObject>
 @optional
 - (void)captureOutput:(AVCapturePhotoOutput *)output
@@ -297,6 +314,9 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 @interface AVCapturePhotoOutput : AVCaptureOutput  // capturing raises, as without an active video connection
 - (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings
                         delegate:(id<AVCapturePhotoCaptureDelegate>)delegate;
+@property (nonatomic, readonly) NSArray<NSNumber *> *supportedFlashModes NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly) NSArray<NSNumber *> *availablePhotoPixelFormatTypes NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly) NSArray<NSNumber *> *availableRawPhotoPixelFormatTypes NS_REFINED_FOR_SWIFT;
 @end
 @interface AVCaptureSession : NSObject
 - (BOOL)canSetSessionPreset:(AVCaptureSessionPreset)preset;

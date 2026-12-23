@@ -207,8 +207,8 @@ static const double kEditWidth = 38, kReorderWidth = 36;
 - (void)setContentConfiguration:(id<UIContentConfiguration>)c {
   id<UIContentConfiguration> old = _contentConfiguration;
   _contentConfiguration = [(id)c copy];
-  if (c && _configured && [(id)c class] == [(id)old class]) {
-    _configured.configuration = _contentConfiguration;
+  if (c && _configured && apx_same_kind(c, old)) {
+    apx_configure(_configured, _contentConfiguration);
   } else {
     [_configured removeFromSuperview];
     _configured = nil;

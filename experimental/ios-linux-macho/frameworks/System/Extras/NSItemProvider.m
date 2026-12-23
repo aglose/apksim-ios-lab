@@ -63,7 +63,7 @@ static NSProgress *finished(void) {
   p.completedUnitCount = 1;
   return p;
 }
-- (NSProgress *)loadObjectOfClass:(Class)type completionHandler:(void (^)(id, NSError *))completion {
+- (NSProgress *)loadObjectOfClass:(Class)type completionHandler:(void (^)(__kindof id<NSItemProviderReading>, NSError *))completion {
   id object = _object;
   dispatch_async(dispatch_get_global_queue(0, 0), ^{
     if ([object isKindOfClass:type]) {
@@ -101,8 +101,10 @@ static NSProgress *finished(void) {
   void (^answer)(NSData *, NSError *) = ^(NSData *data, NSError *error) {
     completion(data, data ? nil : error ?: failure(NSItemProviderItemUnavailableError, @"Cannot load representation of this type."));
   };
-  BOOL has = [self hasItemConformingToTypeIdentifier:type];
-  if (has && [_object respondsToSelector:@selector(loadDataWithTypeIdentifier:forItemProviderCompletionHandler:)])
+  BOOL has = [self hasItemConformingToTypeIdentifier:type], ours = NO;
+  for (Class c in @[ [NSData class], [NSURL class], [NSString class], [NSAttributedString class], [UIImage class] ])
+    ours |= [_object isKindOfClass:c];
+  if (has && !ours && [_object respondsToSelector:@selector(loadDataWithTypeIdentifier:forItemProviderCompletionHandler:)])
     return [_object loadDataWithTypeIdentifier:type forItemProviderCompletionHandler:answer];
   dispatch_async(dispatch_get_global_queue(0, 0), ^{ answer(has ? [self _apxDataOf:type] : nil, nil); });
   return finished();

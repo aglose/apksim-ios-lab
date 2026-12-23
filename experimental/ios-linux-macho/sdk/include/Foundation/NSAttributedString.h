@@ -3,7 +3,7 @@
 #include <Foundation/NSDictionary.h>
 #include <Foundation/NSString.h>
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSAttributedStringKey;
+typedef NSString *NSAttributedStringKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(NSAttributedString.Key);
 typedef NS_OPTIONS(NSUInteger, NSAttributedStringEnumerationOptions) {
   NSAttributedStringEnumerationReverse = (1UL << 1),
   NSAttributedStringEnumerationLongestEffectiveRangeNotRequired = (1UL << 20)

@@ -42,6 +42,7 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
   _selection = [NSMutableArray array];
   _rowHeight = _sectionHeaderHeight = _sectionFooterHeight = UITableViewAutomaticDimension;
   _estimatedRowHeight = _estimatedSectionHeaderHeight = _estimatedSectionFooterHeight = UITableViewAutomaticDimension;
+  _selfSizingInvalidation = UITableViewSelfSizingInvalidationEnabled;
   _sectionHeaderTopPadding = UITableViewAutomaticDimension;
   _separatorInset = UIEdgeInsetsMake(0, -1, 0, 0);
   _separatorStyle = UITableViewCellSeparatorStyleSingleLine;

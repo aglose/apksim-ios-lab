@@ -3,6 +3,7 @@
 
 UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierMedium =
     @"com.apple.UIKit.medium", UISheetPresentationControllerDetentIdentifierLarge = @"com.apple.UIKit.large";
+const CGFloat UISheetPresentationControllerDetentInactive = CGFLOAT_MAX;
 const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528860e+38;
 
 // Fills the window (or the context's view) above what is presented from. Touches beside the presented view are its own.
@@ -149,18 +150,25 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 }
 - (BOOL)shouldRemovePresentersView { return NO; }
 - (double)_apxTop { return MAX(_container.safeAreaInsets.top, 0) + 10; }
-- (CGFloat)_apxHeightOf:(UISheetPresentationControllerDetent *)detent {
+- (NSArray<UISheetPresentationControllerDetent *> *)_apxActive {
+  return [_detents filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(UISheetPresentationControllerDetent *d, id b) {
+    return [self _apxResolve:d] != UISheetPresentationControllerDetentInactive;
+  }]];
+}
+- (CGFloat)_apxResolve:(UISheetPresentationControllerDetent *)detent {
   CGRect b = _container.bounds;
-  double bottom = _container.safeAreaInsets.bottom;
   ApxDetentContext *c = [[ApxDetentContext alloc] init];
-  c.maximumDetentValue = b.size.height - [self _apxTop] - bottom;  // detents do not count the bottom safe area
+  c.maximumDetentValue = b.size.height - [self _apxTop] - _container.safeAreaInsets.bottom;  // which detents do not count
   c.containerTraitCollection = _container.traitCollection;
-  double h = detent->_resolver(c);
-  return MIN(h, c.maximumDetentValue) + bottom;
+  return detent->_resolver(c);
+}
+- (CGFloat)_apxHeightOf:(UISheetPresentationControllerDetent *)detent {
+  double bottom = _container.safeAreaInsets.bottom, most = _container.bounds.size.height - [self _apxTop] - bottom;
+  return MIN([self _apxResolve:detent], most) + bottom;
 }
 - (UISheetPresentationControllerDetent *)_apxDetent {
   UISheetPresentationControllerDetent *smallest = nil;
-  for (UISheetPresentationControllerDetent *d in _detents) {
+  for (UISheetPresentationControllerDetent *d in [self _apxActive]) {
     if ([d.identifier isEqualToString:_selectedDetentIdentifier]) return d;
     if (!smallest || [self _apxHeightOf:d] < [self _apxHeightOf:smallest]) smallest = d;
   }
@@ -175,7 +183,7 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 }
 - (BOOL)_apxUndimmed {
   if (!_largestUndimmedDetentIdentifier) return NO;
-  for (UISheetPresentationControllerDetent *d in _detents)
+  for (UISheetPresentationControllerDetent *d in [self _apxActive])
     if ([d.identifier isEqualToString:_largestUndimmedDetentIdentifier])
       return [self _apxHeightOf:[self _apxDetent]] <= [self _apxHeightOf:d];
   return NO;
@@ -299,12 +307,12 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
       double speed = [pan velocityInView:_container].y;
       double height = _container.bounds.size.height - (rest.origin.y + dy) - speed * 0.2, nearest = 0;
       UISheetPresentationControllerDetent *best = nil;
-      for (UISheetPresentationControllerDetent *d in _detents) {
+      for (UISheetPresentationControllerDetent *d in [self _apxActive]) {
         double h = [self _apxHeightOf:d];
         if (!best || fabs(h - height) < fabs(nearest - height)) best = d, nearest = h;
       }
       double smallest = [self _apxHeightOf:_detents[0]];
-      for (UISheetPresentationControllerDetent *d in _detents) smallest = MIN(smallest, [self _apxHeightOf:d]);
+      for (UISheetPresentationControllerDetent *d in [self _apxActive]) smallest = MIN(smallest, [self _apxHeightOf:d]);
       if (pan.state == UIGestureRecognizerStateEnded && height < smallest / 2 && dy > 0 && [self _apxUserDismiss])
         return;
       BOOL changed = _detents.count > 1 && ![best.identifier isEqualToString:[self _apxDetent].identifier];

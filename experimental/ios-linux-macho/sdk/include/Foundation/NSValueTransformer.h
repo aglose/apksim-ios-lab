@@ -3,7 +3,7 @@
 #import <Foundation/NSObject.h>
 @class NSArray<ObjectType>, NSString;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSValueTransformerName;
+typedef NSString *NSValueTransformerName NS_TYPED_EXTENSIBLE_ENUM;
 FOUNDATION_EXPORT NSValueTransformerName const NSNegateBooleanTransformerName, NSIsNilTransformerName, NSIsNotNilTransformerName,
     NSUnarchiveFromDataTransformerName, NSKeyedUnarchiveFromDataTransformerName, NSSecureUnarchiveFromDataTransformerName;
 @interface NSValueTransformer : NSObject

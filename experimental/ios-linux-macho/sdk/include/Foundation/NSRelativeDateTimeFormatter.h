@@ -6,13 +6,14 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, NSRelativeDateTimeFormatterStyle) {
   NSRelativeDateTimeFormatterStyleNumeric = 0,
   NSRelativeDateTimeFormatterStyleNamed,
-};
+} NS_SWIFT_NAME(RelativeDateTimeFormatter.DateTimeStyle);
 typedef NS_ENUM(NSInteger, NSRelativeDateTimeFormatterUnitsStyle) {
   NSRelativeDateTimeFormatterUnitsStyleFull = 0,
   NSRelativeDateTimeFormatterUnitsStyleSpellOut,
   NSRelativeDateTimeFormatterUnitsStyleShort,
   NSRelativeDateTimeFormatterUnitsStyleAbbreviated,
-};
+} NS_SWIFT_NAME(RelativeDateTimeFormatter.UnitsStyle);
+NS_SWIFT_NAME(RelativeDateTimeFormatter)
 @interface NSRelativeDateTimeFormatter : NSFormatter
 @property NSRelativeDateTimeFormatterStyle dateTimeStyle;
 @property NSRelativeDateTimeFormatterUnitsStyle unitsStyle;
@@ -23,6 +24,7 @@ typedef NS_ENUM(NSInteger, NSRelativeDateTimeFormatterUnitsStyle) {
 - (NSString *)localizedStringFromTimeInterval:(NSTimeInterval)timeInterval;
 - (NSString *)localizedStringForDate:(NSDate *)date relativeToDate:(NSDate *)referenceDate;
 @end
+NS_SWIFT_NAME(ListFormatter)
 @interface NSListFormatter : NSFormatter
 @property(null_resettable, copy) NSLocale *locale;
 @property(nullable, copy) NSFormatter *itemFormatter;

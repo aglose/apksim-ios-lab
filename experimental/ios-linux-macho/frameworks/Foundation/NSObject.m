@@ -257,6 +257,10 @@ NSString *NSStringFromProtocol(Protocol *p) { return p ? [NSString stringWithUTF
 Protocol *NSProtocolFromString(NSString *s) { return s ? objc_getProtocol([s UTF8String]) : nil; }
 NSZone *NSDefaultMallocZone(void) { return NULL; }
 NSUInteger NSPageSize(void) { return 16384; }
+NSUInteger NSLogPageSize(void) { return 14; }
+NSUInteger NSRoundUpToMultipleOfPageSize(NSUInteger bytes) { return (bytes + 16383) & ~(NSUInteger)16383; }
+NSUInteger NSRoundDownToMultipleOfPageSize(NSUInteger bytes) { return bytes & ~(NSUInteger)16383; }
+void NSCopyMemoryPages(const void *source, void *dest, NSUInteger bytes) { memmove(dest, source, bytes); }
 id NSAllocateObject(Class c, NSUInteger extra, NSZone *zone) { return c ? class_createInstance(c, extra) : nil; }
 void NSDeallocateObject(id o) { object_dispose(o); }
 

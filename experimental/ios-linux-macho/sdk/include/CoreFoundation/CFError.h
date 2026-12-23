@@ -2,7 +2,7 @@
 #define APX_CFERROR_H
 #include <CoreFoundation/CFDictionary.h>
 typedef struct CF_BRIDGED_TYPE(NSError) __CFError *CFErrorRef;
-typedef CFStringRef CFErrorDomain;
+typedef CFStringRef CFErrorDomain CF_TYPED_EXTENSIBLE_ENUM;
 CF_EXTERN_C_BEGIN
 CF_IMPLICIT_BRIDGING_ENABLED
 extern const CFErrorDomain kCFErrorDomainPOSIX, kCFErrorDomainOSStatus, kCFErrorDomainMach, kCFErrorDomainCocoa;

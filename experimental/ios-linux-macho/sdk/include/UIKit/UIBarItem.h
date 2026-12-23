@@ -6,21 +6,27 @@
 #import <UIKit/UIAppearance.h>
 #import <UIKit/UIBarCommon.h>
 #import <UIKit/UIMenu.h>
+NS_ASSUME_NONNULL_BEGIN
+@class UITabBarAppearance;
+NS_SWIFT_UI_ACTOR
 @interface UIBarItem : NSObject <NSCoding>
 @property (nonatomic, getter=isEnabled) BOOL enabled;
-@property (nonatomic, copy) NSString *title;
-@property (nonatomic, strong) UIImage *image, *landscapeImagePhone, *largeContentSizeImage;
-@property (nonatomic) UIEdgeInsets imageInsets, landscapeImagePhoneInsets;
+@property(nonatomic, copy, nullable) NSString *title;
+@property(nonatomic, strong, nullable) UIImage *image;
+@property(nonatomic, strong, nullable) UIImage *landscapeImagePhone;
+@property(nonatomic, strong, nullable) UIImage *largeContentSizeImage;
+@property (nonatomic) UIEdgeInsets imageInsets;
+@property (nonatomic) UIEdgeInsets landscapeImagePhoneInsets;
 @property (nonatomic) NSInteger tag;
 @property (nonatomic, copy) NSString *accessibilityIdentifier;
-- (void)setTitleTextAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes forState:(UIControlState)state;
-- (NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(UIControlState)state;
+- (void)setTitleTextAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attributes forState:(UIControlState)state;
+- (nullable NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(UIControlState)state;
 @end
 @interface UIBarItem (UIAppearance) <UIAppearance>
 @end
 typedef NS_ENUM(NSInteger, UIBarButtonItemStyle) {
   UIBarButtonItemStylePlain, UIBarButtonItemStyleBordered, UIBarButtonItemStyleDone,
-};
+} NS_SWIFT_NAME(UIBarButtonItem.Style);
 typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
   UIBarButtonSystemItemDone, UIBarButtonSystemItemCancel, UIBarButtonSystemItemEdit, UIBarButtonSystemItemSave,
   UIBarButtonSystemItemAdd, UIBarButtonSystemItemFlexibleSpace, UIBarButtonSystemItemFixedSpace, UIBarButtonSystemItemCompose,
@@ -29,39 +35,42 @@ typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
   UIBarButtonSystemItemTrash, UIBarButtonSystemItemPlay, UIBarButtonSystemItemPause, UIBarButtonSystemItemRewind,
   UIBarButtonSystemItemFastForward, UIBarButtonSystemItemUndo, UIBarButtonSystemItemRedo, UIBarButtonSystemItemPageCurl,
   UIBarButtonSystemItemClose,
-};
+} NS_SWIFT_NAME(UIBarButtonItem.SystemItem);
+NS_SWIFT_UI_ACTOR
 @interface UIBarButtonItem : UIBarItem
 - (instancetype)init;
-- (instancetype)initWithImage:(UIImage *)image style:(UIBarButtonItemStyle)style target:(id)target action:(SEL)action;
-- (instancetype)initWithImage:(UIImage *)image landscapeImagePhone:(UIImage *)landscapeImagePhone
-                        style:(UIBarButtonItemStyle)style target:(id)target action:(SEL)action;
-- (instancetype)initWithTitle:(NSString *)title style:(UIBarButtonItemStyle)style target:(id)target action:(SEL)action;
-- (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)systemItem target:(id)target action:(SEL)action;
+- (instancetype)initWithImage:(nullable UIImage *)image style:(UIBarButtonItemStyle)style target:(nullable id)target action:(nullable SEL)action;
+- (instancetype)initWithImage:(nullable UIImage *)image landscapeImagePhone:(nullable UIImage *)landscapeImagePhone
+                        style:(UIBarButtonItemStyle)style target:(nullable id)target action:(nullable SEL)action;
+- (instancetype)initWithTitle:(nullable NSString *)title style:(UIBarButtonItemStyle)style target:(nullable id)target action:(nullable SEL)action;
+- (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)systemItem target:(nullable id)target action:(nullable SEL)action;
 - (instancetype)initWithCustomView:(UIView *)customView;
-- (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)systemItem primaryAction:(UIAction *)primaryAction;
-- (instancetype)initWithPrimaryAction:(UIAction *)primaryAction;
-- (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)systemItem menu:(UIMenu *)menu;
-- (instancetype)initWithTitle:(NSString *)title menu:(UIMenu *)menu;
-- (instancetype)initWithImage:(UIImage *)image menu:(UIMenu *)menu;
-- (instancetype)initWithPrimaryAction:(UIAction *)primaryAction menu:(UIMenu *)menu;
-+ (instancetype)fixedSpaceItemOfWidth:(CGFloat)width;
-+ (instancetype)flexibleSpaceItem;
+- (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)systemItem primaryAction:(nullable UIAction *)primaryAction NS_SWIFT_NAME(init(__systemItem:primaryAction:));
+- (instancetype)initWithPrimaryAction:(nullable UIAction *)primaryAction NS_SWIFT_NAME(init(__primaryAction:));
+- (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)systemItem menu:(nullable UIMenu *)menu
+    NS_SWIFT_NAME(init(__systemItem:menu:));
+- (instancetype)initWithTitle:(nullable NSString *)title menu:(nullable UIMenu *)menu NS_SWIFT_NAME(init(__title:menu:));
+- (instancetype)initWithImage:(nullable UIImage *)image menu:(nullable UIMenu *)menu NS_SWIFT_NAME(init(__image:menu:));
+- (instancetype)initWithPrimaryAction:(nullable UIAction *)primaryAction menu:(nullable UIMenu *)menu
+    NS_SWIFT_NAME(init(__primaryAction:menu:));
++ (instancetype)fixedSpaceItemOfWidth:(CGFloat)width NS_SWIFT_NAME(fixedSpace(_:));
++ (instancetype)flexibleSpaceItem NS_SWIFT_NAME(flexibleSpace());
 @property (nonatomic) UIBarButtonItemStyle style;
 @property (nonatomic) CGFloat width;
-@property (nonatomic, copy) NSSet<NSString *> *possibleTitles;
-@property (nonatomic, strong) UIView *customView;
+@property(nonatomic, copy, nullable) NSSet<NSString *> *possibleTitles;
+@property(nonatomic, strong, nullable) UIView *customView;
 @property (nonatomic) SEL action;
-@property (nonatomic, weak) id target;
-@property (nonatomic, copy) UIAction *primaryAction;
-@property (nonatomic, copy) UIMenu *menu;
+@property (nonatomic, weak, nullable) id target;
+@property(nonatomic, copy, nullable) UIAction *primaryAction;
+@property(nonatomic, copy, nullable) UIMenu *menu;
 @property (nonatomic, getter=isSelected) BOOL selected;
 @property (nonatomic, getter=isHidden) BOOL hidden;
-@property (nonatomic, strong) UIColor *tintColor;
-- (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
-- (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
-- (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state style:(UIBarButtonItemStyle)style
+@property(nonatomic, strong, nullable) UIColor *tintColor;
+- (void)setBackgroundImage:(nullable UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
+- (nullable UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
+- (void)setBackgroundImage:(nullable UIImage *)image forState:(UIControlState)state style:(UIBarButtonItemStyle)style
                 barMetrics:(UIBarMetrics)barMetrics;
-- (UIImage *)backgroundImageForState:(UIControlState)state style:(UIBarButtonItemStyle)style barMetrics:(UIBarMetrics)barMetrics;
+- (nullable UIImage *)backgroundImageForState:(UIControlState)state style:(UIBarButtonItemStyle)style barMetrics:(UIBarMetrics)barMetrics;
 - (void)setBackgroundVerticalPositionAdjustment:(CGFloat)adjustment forBarMetrics:(UIBarMetrics)barMetrics;
 - (CGFloat)backgroundVerticalPositionAdjustmentForBarMetrics:(UIBarMetrics)barMetrics;
 - (void)setTitlePositionAdjustment:(UIOffset)adjustment forBarMetrics:(UIBarMetrics)barMetrics;
@@ -69,32 +78,36 @@ typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
 - (void)setBackButtonBackgroundVerticalPositionAdjustment:(CGFloat)adjustment forBarMetrics:(UIBarMetrics)barMetrics;
 - (CGFloat)backButtonBackgroundVerticalPositionAdjustmentForBarMetrics:(UIBarMetrics)barMetrics;
 - (UIOffset)backButtonTitlePositionAdjustmentForBarMetrics:(UIBarMetrics)barMetrics;
-- (UIImage *)backButtonBackgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
+- (nullable UIImage *)backButtonBackgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
 - (void)setBackButtonTitlePositionAdjustment:(UIOffset)adjustment forBarMetrics:(UIBarMetrics)barMetrics;
-- (void)setBackButtonBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
+- (void)setBackButtonBackgroundImage:(nullable UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UIBarButtonItemGroup : NSObject
 @property (nonatomic, readwrite, copy) NSArray<UIBarButtonItem *> *barButtonItems;
-@property (nonatomic, readwrite, strong) UIBarButtonItem *representativeItem;
+@property(nonatomic, readwrite, strong, nullable) UIBarButtonItem *representativeItem;
 - (instancetype)initWithBarButtonItems:(NSArray<UIBarButtonItem *> *)barButtonItems
-                    representativeItem:(UIBarButtonItem *)representativeItem;
+                    representativeItem:(nullable UIBarButtonItem *)representativeItem;
 @end
 typedef NS_ENUM(NSInteger, UITabBarSystemItem) {
   UITabBarSystemItemMore, UITabBarSystemItemFavorites, UITabBarSystemItemFeatured, UITabBarSystemItemTopRated,
   UITabBarSystemItemRecents, UITabBarSystemItemContacts, UITabBarSystemItemHistory, UITabBarSystemItemBookmarks,
   UITabBarSystemItemSearch, UITabBarSystemItemDownloads, UITabBarSystemItemMostRecent, UITabBarSystemItemMostViewed,
-};
+} NS_SWIFT_NAME(UITabBarItem.SystemItem);
+NS_SWIFT_UI_ACTOR
 @interface UITabBarItem : UIBarItem
-- (instancetype)initWithTitle:(NSString *)title image:(UIImage *)image tag:(NSInteger)tag;
-- (instancetype)initWithTitle:(NSString *)title image:(UIImage *)image selectedImage:(UIImage *)selectedImage;
+- (instancetype)initWithTitle:(nullable NSString *)title image:(nullable UIImage *)image tag:(NSInteger)tag;
+- (instancetype)initWithTitle:(nullable NSString *)title image:(nullable UIImage *)image selectedImage:(nullable UIImage *)selectedImage;
 - (instancetype)initWithTabBarSystemItem:(UITabBarSystemItem)systemItem tag:(NSInteger)tag;
-@property (nonatomic, strong) UIImage *selectedImage;
-@property (nonatomic, copy) NSString *badgeValue;
-@property (nonatomic, copy) UIColor *badgeColor;
+@property(nonatomic, strong, nullable) UIImage *selectedImage;
+@property(nonatomic, copy, nullable) NSString *badgeValue;
+@property(nonatomic, copy, nullable) UIColor *badgeColor;
 @property (nonatomic) UIOffset titlePositionAdjustment;
-- (void)setFinishedSelectedImage:(UIImage *)selectedImage withFinishedUnselectedImage:(UIImage *)unselectedImage;
-- (UIImage *)finishedSelectedImage;
-- (UIImage *)finishedUnselectedImage;
-@property (nonatomic, copy) id standardAppearance, scrollEdgeAppearance;
+- (void)setFinishedSelectedImage:(nullable UIImage *)selectedImage withFinishedUnselectedImage:(nullable UIImage *)unselectedImage;
+- (nullable UIImage *)finishedSelectedImage;
+- (nullable UIImage *)finishedUnselectedImage;
+@property(nonatomic, copy, nullable) UITabBarAppearance *standardAppearance;
+@property(nonatomic, copy, nullable) UITabBarAppearance *scrollEdgeAppearance;
 @end
+NS_ASSUME_NONNULL_END
 #endif

@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIKitDefines.h>
+NS_ASSUME_NONNULL_BEGIN
 @interface UIBezierPath : NSObject <NSCopying, NSSecureCoding>
 + (instancetype)bezierPath;
 + (instancetype)bezierPathWithRect:(CGRect)rect;
@@ -42,12 +43,13 @@
 @property(nonatomic) CGFloat miterLimit;
 @property(nonatomic) CGFloat flatness;
 @property(nonatomic) BOOL usesEvenOddFillRule;
-- (void)setLineDash:(const CGFloat *)pattern count:(NSInteger)count phase:(CGFloat)phase;
-- (void)getLineDash:(CGFloat *)pattern count:(NSInteger *)count phase:(CGFloat *)phase;
+- (void)setLineDash:(nullable const CGFloat *)pattern count:(NSInteger)count phase:(CGFloat)phase;
+- (void)getLineDash:(nullable CGFloat *)pattern count:(nullable NSInteger *)count phase:(nullable CGFloat *)phase;
 - (void)fill;
 - (void)stroke;
 - (void)fillWithBlendMode:(CGBlendMode)blendMode alpha:(CGFloat)alpha;
 - (void)strokeWithBlendMode:(CGBlendMode)blendMode alpha:(CGFloat)alpha;
 - (void)addClip;
 @end
+NS_ASSUME_NONNULL_END
 #endif

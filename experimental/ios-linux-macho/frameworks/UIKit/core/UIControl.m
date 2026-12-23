@@ -27,6 +27,8 @@
   BOOL _disabled, _selectedNow, _highlightedNow, _trackingNow, _inside, _contextMenu, _menuIsPrimary;
 }
 @synthesize toolTip = _toolTip, contextMenuInteractionEnabled = _contextMenu, showsMenuAsPrimaryAction = _menuIsPrimary;
+- (instancetype)initWithFrame:(CGRect)frame { return [super initWithFrame:frame]; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super initWithCoder:coder]; }
 - (instancetype)initWithFrame:(CGRect)frame primaryAction:(UIAction *)action {
   if ((self = [self initWithFrame:frame]) && action) {
     [self addAction:action forControlEvents:UIControlEventPrimaryActionTriggered];

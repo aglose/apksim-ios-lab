@@ -105,6 +105,7 @@ struct __double2 __sincos_stret(double), __sincospi_stret(double);
 double lgamma_r(double, int *), __sinpi(double), __cospi(double), __tanpi(double), __exp10(double), remquo(double, double, int *);
 float lgammaf_r(float, int *), __sinpif(float), __cospif(float), __tanpif(float), __exp10f(float), remquof(float, float, int *);
 int ilogb(double), ilogbf(float);
+double j0(double), j1(double), jn(int, double), y0(double), y1(double), yn(int, double);
 long double fabsl(long double), sqrtl(long double), floorl(long double), ceill(long double), roundl(long double), powl(long double, long double), fmodl(long double, long double), fminl(long double, long double), fmaxl(long double, long double), logl(long double), expl(long double);
 long double acosl(long double), asinl(long double), atanl(long double), cosl(long double), sinl(long double), tanl(long double), acoshl(long double), asinhl(long double), atanhl(long double), coshl(long double), sinhl(long double), tanhl(long double), exp2l(long double), expm1l(long double), log10l(long double), log2l(long double), log1pl(long double), logbl(long double), cbrtl(long double), erfl(long double), erfcl(long double), lgammal(long double), tgammal(long double), nearbyintl(long double), rintl(long double), truncl(long double);
 long double atan2l(long double, long double), hypotl(long double, long double), remainderl(long double, long double), copysignl(long double, long double), fdiml(long double, long double), nextafterl(long double, long double);

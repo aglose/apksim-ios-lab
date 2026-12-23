@@ -1,6 +1,7 @@
 #ifndef APX_CFBASE_H
 #define APX_CFBASE_H
 #include <AvailabilityMacros.h>
+#include <MacTypes.h>
 #include <TargetConditionals.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -36,8 +37,13 @@
 #define CF_ASSUME_NONNULL_END _Pragma("clang assume_nonnull end")
 #define CF_FORMAT_FUNCTION(F, A) __attribute__((format(CFString, F, A)))
 #define CF_FORMAT_ARGUMENT(A) __attribute__((format_arg(A)))
-#define CF_SWIFT_NAME(...)
-#define CF_REFINED_FOR_SWIFT
+#define CF_SWIFT_NAME(_name) __attribute__((swift_name(#_name)))
+#define CF_SWIFT_UNAVAILABLE(_msg) __attribute__((availability(swift, unavailable, message = _msg)))
+#define CF_REFINED_FOR_SWIFT __attribute__((swift_private))
+#define CF_TYPED_ENUM __attribute__((swift_newtype(enum)))
+#define CF_TYPED_EXTENSIBLE_ENUM __attribute__((swift_newtype(struct)))
+#define CF_STRING_ENUM CF_TYPED_ENUM
+#define CF_EXTENSIBLE_STRING_ENUM CF_TYPED_EXTENSIBLE_ENUM
 #define CF_NOESCAPE __attribute__((noescape))
 #define __APX_CF_ENUM_GET(_1, _2, NAME, ...) NAME
 #define __APX_CF_ENUM_NAMED(_type, _name) enum __attribute__((enum_extensibility(open))) _name : _type _name; \
@@ -55,31 +61,6 @@
 #define CF_AVAILABLE_IOS(...)
 #define CF_DEPRECATED_IOS(...)
 
-typedef unsigned char Boolean;
-typedef uint8_t UInt8;
-typedef int8_t SInt8;
-typedef uint16_t UInt16;
-typedef int16_t SInt16;
-typedef uint32_t UInt32;
-typedef int32_t SInt32;
-typedef uint64_t UInt64;
-typedef int64_t SInt64;
-typedef float Float32;
-typedef double Float64;
-typedef SInt32 OSStatus;
-typedef SInt16 OSErr;
-typedef UInt32 FourCharCode, OSType;
-typedef UInt16 UniChar;
-typedef UInt8 UTF8Char;
-typedef UInt16 UTF16Char;
-typedef UInt32 UTF32Char;
-typedef unsigned long UniCharCount;
-#ifndef TRUE
-#define TRUE 1
-#define FALSE 0
-#endif
-enum { noErr = 0, kNilOptions = 0 };
-
 typedef unsigned long CFTypeID;
 typedef unsigned long CFOptionFlags;
 typedef unsigned long CFHashCode;
@@ -89,11 +70,11 @@ typedef const struct CF_BRIDGED_TYPE(NSString) __CFString *CFStringRef;
 typedef struct CF_BRIDGED_MUTABLE_TYPE(NSMutableString) __CFString *CFMutableStringRef;
 typedef CFTypeRef CFPropertyListRef;
 // The underlying types are part of the ABI: a compiled app reads these results as 64-bit values.
-typedef enum : CFIndex {
+typedef CF_ENUM(CFIndex, CFComparisonResult) {
   kCFCompareLessThan = -1L,
   kCFCompareEqualTo = 0,
   kCFCompareGreaterThan = 1
-} CFComparisonResult;
+};
 typedef CFComparisonResult (*CFComparatorFunction)(const void *val1, const void *val2, void *context);
 enum { kCFNotFound = -1 };
 typedef struct { CFIndex location, length; } CFRange;

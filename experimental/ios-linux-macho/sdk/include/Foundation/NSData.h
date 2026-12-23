@@ -30,11 +30,11 @@ typedef NS_OPTIONS(NSUInteger, NSDataBase64EncodingOptions) {
 };
 typedef NS_OPTIONS(NSUInteger, NSDataBase64DecodingOptions) { NSDataBase64DecodingIgnoreUnknownCharacters = 1UL << 0 };
 typedef NS_ENUM(NSInteger, NSDataCompressionAlgorithm) {
-  NSDataCompressionAlgorithmLZFSE = 0,
-  NSDataCompressionAlgorithmLZ4,
-  NSDataCompressionAlgorithmLZMA,
+  NSDataCompressionAlgorithmLZFSE NS_SWIFT_NAME(lzfse) = 0,
+  NSDataCompressionAlgorithmLZ4 NS_SWIFT_NAME(lz4),
+  NSDataCompressionAlgorithmLZMA NS_SWIFT_NAME(lzma),
   NSDataCompressionAlgorithmZlib
-};
+} NS_SWIFT_NAME(NSData.CompressionAlgorithm);
 
 @interface NSData : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
 @property(readonly) NSUInteger length;

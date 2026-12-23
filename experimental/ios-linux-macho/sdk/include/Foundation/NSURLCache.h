@@ -27,7 +27,7 @@ typedef NS_ENUM(NSUInteger, NSURLCacheStoragePolicy) {
                               diskPath:(nullable NSString *)path;
 - (instancetype)initWithMemoryCapacity:(NSUInteger)memoryCapacity
                           diskCapacity:(NSUInteger)diskCapacity
-                          directoryURL:(nullable NSURL *)directoryURL;
+                          directoryURL:(nullable NSURL *)directoryURL NS_REFINED_FOR_SWIFT;
 - (nullable NSCachedURLResponse *)cachedResponseForRequest:(NSURLRequest *)request;
 - (void)storeCachedResponse:(NSCachedURLResponse *)cachedResponse forRequest:(NSURLRequest *)request;
 - (void)removeCachedResponseForRequest:(NSURLRequest *)request;

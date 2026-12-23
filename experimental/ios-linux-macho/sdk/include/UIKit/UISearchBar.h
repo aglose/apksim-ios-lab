@@ -2,11 +2,13 @@
 #define APX_UISEARCHBAR_H
 #import <UIKit/UIBarCommon.h>
 #import <UIKit/UITextField.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UISearchBar;
 typedef NS_ENUM(NSInteger, UISearchBarIcon) {
   UISearchBarIconSearch, UISearchBarIconClear, UISearchBarIconBookmark, UISearchBarIconResultsList,
-};
-typedef NS_ENUM(NSUInteger, UISearchBarStyle) { UISearchBarStyleDefault, UISearchBarStyleProminent, UISearchBarStyleMinimal };
+} NS_SWIFT_NAME(UISearchBar.Icon);
+typedef NS_ENUM(NSUInteger, UISearchBarStyle) { UISearchBarStyleDefault, UISearchBarStyleProminent, UISearchBarStyleMinimal } NS_SWIFT_NAME(UISearchBar.Style);
+NS_SWIFT_UI_ACTOR
 @protocol UISearchBarDelegate <UIBarPositioningDelegate>
 @optional
 - (BOOL)searchBarShouldBeginEditing:(UISearchBar *)searchBar;
@@ -21,30 +23,38 @@ typedef NS_ENUM(NSUInteger, UISearchBarStyle) { UISearchBarStyleDefault, UISearc
 - (void)searchBarResultsListButtonClicked:(UISearchBar *)searchBar;
 - (void)searchBar:(UISearchBar *)searchBar selectedScopeButtonIndexDidChange:(NSInteger)selectedScope;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UISearchTextField : UITextField
 @end
+NS_SWIFT_UI_ACTOR
 @interface UISearchBar : UIView <UIBarPositioning, UITextInputTraits>
 @property (nonatomic) UIBarStyle barStyle;
-@property (nonatomic, weak) id<UISearchBarDelegate> delegate;
-@property (nonatomic, copy) NSString *text, *prompt, *placeholder;
-@property (nonatomic) BOOL showsBookmarkButton, showsCancelButton, showsSearchResultsButton;
+@property (nonatomic, weak, nullable) id<UISearchBarDelegate> delegate;
+@property(nonatomic, copy, nullable) NSString *text;
+@property(nonatomic, copy, nullable) NSString *prompt;
+@property(nonatomic, copy, nullable) NSString *placeholder;
+@property (nonatomic) BOOL showsBookmarkButton;
+@property (nonatomic) BOOL showsCancelButton;
+@property (nonatomic) BOOL showsSearchResultsButton;
 @property (nonatomic, getter=isSearchResultsButtonSelected) BOOL searchResultsButtonSelected;
 - (void)setShowsCancelButton:(BOOL)showsCancelButton animated:(BOOL)animated;
 @property (nonatomic, readonly) UISearchTextField *searchTextField;
-@property (nonatomic, strong) UIColor *tintColor, *barTintColor;
+@property(nonatomic, strong, null_resettable) UIColor *tintColor;
+@property(nonatomic, strong, nullable) UIColor *barTintColor;
 @property (nonatomic) UISearchBarStyle searchBarStyle;
 @property (nonatomic, getter=isTranslucent) BOOL translucent;
-@property (nonatomic, copy) NSArray<NSString *> *scopeButtonTitles;
+@property(nonatomic, copy, nullable) NSArray<NSString *> *scopeButtonTitles;
 @property (nonatomic) NSInteger selectedScopeButtonIndex;
 @property (nonatomic) BOOL showsScopeBar;
-@property (nonatomic, readwrite, strong) UIView *inputAccessoryView;
-@property (nonatomic, strong) UIImage *backgroundImage, *scopeBarBackgroundImage;
+@property(nonatomic, readwrite, strong, nullable) UIView *inputAccessoryView;
+@property(nonatomic, strong, nullable) UIImage *backgroundImage;
+@property(nonatomic, strong, nullable) UIImage *scopeBarBackgroundImage;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
-- (void)setImage:(UIImage *)iconImage forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state;
+- (void)setImage:(nullable UIImage *)iconImage forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state;
 - (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon;
 - (UIOffset)positionAdjustmentForSearchBarIcon:(UISearchBarIcon)icon;
 @property (nonatomic) UIOffset searchTextPositionAdjustment;
-- (void)setSearchFieldBackgroundImage:(UIImage *)backgroundImage forState:(UIControlState)state;
+- (void)setSearchFieldBackgroundImage:(nullable UIImage *)backgroundImage forState:(UIControlState)state;
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
 @property (nonatomic) UITextAutocorrectionType autocorrectionType;
 @property (nonatomic) UITextSpellCheckingType spellCheckingType;
@@ -58,4 +68,5 @@ typedef NS_ENUM(NSUInteger, UISearchBarStyle) { UISearchBarStyleDefault, UISearc
 @property (nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
 @property (nonatomic, copy) UITextContentType textContentType;
 @end
+NS_ASSUME_NONNULL_END
 #endif

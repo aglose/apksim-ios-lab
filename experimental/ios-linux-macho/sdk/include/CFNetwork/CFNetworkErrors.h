@@ -1,6 +1,7 @@
 #ifndef APX_CFNETWORKERRORS_H
 #define APX_CFNETWORKERRORS_H
 #include <CoreFoundation/CoreFoundation.h>
+CF_ASSUME_NONNULL_BEGIN
 CF_EXTERN_C_BEGIN
 extern const CFStringRef kCFErrorDomainCFNetwork;
 extern const SInt32 kCFStreamErrorDomainNetDB, kCFStreamErrorDomainSystemConfiguration, kCFStreamErrorDomainNetServices, kCFStreamErrorDomainHTTP;
@@ -19,4 +20,5 @@ typedef CF_ENUM(int, CFNetworkErrors) {
   kCFURLErrorSecureConnectionFailed = -1200,
   kCFURLErrorServerCertificateUntrusted = -1202
 };
+CF_ASSUME_NONNULL_END
 #endif

@@ -44,9 +44,9 @@ typedef NS_ENUM(NSUInteger, NSCompoundPredicateType) { NSNotPredicateType = 0, N
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 @property(readonly) NSCompoundPredicateType compoundPredicateType;
 @property(readonly, copy) NSArray *subpredicates;
-+ (NSCompoundPredicate *)andPredicateWithSubpredicates:(NSArray<NSPredicate *> *)subpredicates;
-+ (NSCompoundPredicate *)orPredicateWithSubpredicates:(NSArray<NSPredicate *> *)subpredicates;
-+ (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate;
++ (NSCompoundPredicate *)andPredicateWithSubpredicates:(NSArray<NSPredicate *> *)subpredicates NS_SWIFT_NAME(init(andPredicateWithSubpredicates:));
++ (NSCompoundPredicate *)orPredicateWithSubpredicates:(NSArray<NSPredicate *> *)subpredicates NS_SWIFT_NAME(init(orPredicateWithSubpredicates:));
++ (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate NS_SWIFT_NAME(init(notPredicateWithSubpredicate:));
 @end
 
 typedef NS_ENUM(NSUInteger, NSExpressionType) {

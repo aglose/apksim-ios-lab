@@ -3,32 +3,32 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 typedef const struct __CTParagraphStyle *CTParagraphStyleRef;  // an NSParagraphStyle
-typedef enum CTTextAlignment : uint8_t {
-  kCTTextAlignmentLeft = 0,
-  kCTTextAlignmentRight = 1,
-  kCTTextAlignmentCenter = 2,
-  kCTTextAlignmentJustified = 3,
-  kCTTextAlignmentNatural = 4,
-  kCTLeftTextAlignment = kCTTextAlignmentLeft,
-  kCTRightTextAlignment = kCTTextAlignmentRight,
-  kCTCenterTextAlignment = kCTTextAlignmentCenter,
-  kCTJustifiedTextAlignment = kCTTextAlignmentJustified,
-  kCTNaturalTextAlignment = kCTTextAlignmentNatural,
-} CTTextAlignment;
-typedef enum CTLineBreakMode : uint8_t {
+typedef CF_ENUM(uint8_t, CTTextAlignment) {
+  kCTTextAlignmentLeft CF_SWIFT_NAME(left) = 0,
+  kCTTextAlignmentRight CF_SWIFT_NAME(right) = 1,
+  kCTTextAlignmentCenter CF_SWIFT_NAME(center) = 2,
+  kCTTextAlignmentJustified CF_SWIFT_NAME(justified) = 3,
+  kCTTextAlignmentNatural CF_SWIFT_NAME(natural) = 4,
+  kCTLeftTextAlignment CF_SWIFT_UNAVAILABLE("Use CTTextAlignment.left") = kCTTextAlignmentLeft,
+  kCTRightTextAlignment CF_SWIFT_UNAVAILABLE("Use CTTextAlignment.right") = kCTTextAlignmentRight,
+  kCTCenterTextAlignment CF_SWIFT_UNAVAILABLE("Use CTTextAlignment.center") = kCTTextAlignmentCenter,
+  kCTJustifiedTextAlignment CF_SWIFT_UNAVAILABLE("Use CTTextAlignment.justified") = kCTTextAlignmentJustified,
+  kCTNaturalTextAlignment CF_SWIFT_UNAVAILABLE("Use CTTextAlignment.natural") = kCTTextAlignmentNatural,
+};
+typedef CF_ENUM(uint8_t, CTLineBreakMode) {
   kCTLineBreakByWordWrapping = 0,
   kCTLineBreakByCharWrapping = 1,
   kCTLineBreakByClipping = 2,
   kCTLineBreakByTruncatingHead = 3,
   kCTLineBreakByTruncatingTail = 4,
   kCTLineBreakByTruncatingMiddle = 5,
-} CTLineBreakMode;
-typedef enum CTWritingDirection : int8_t {
+};
+typedef CF_ENUM(int8_t, CTWritingDirection) {
   kCTWritingDirectionNatural = -1,
   kCTWritingDirectionLeftToRight = 0,
   kCTWritingDirectionRightToLeft = 1,
-} CTWritingDirection;
-typedef enum CTParagraphStyleSpecifier : uint32_t {
+};
+typedef CF_ENUM(uint32_t, CTParagraphStyleSpecifier) {
   kCTParagraphStyleSpecifierAlignment = 0,
   kCTParagraphStyleSpecifierFirstLineHeadIndent = 1,
   kCTParagraphStyleSpecifierHeadIndent = 2,
@@ -48,15 +48,15 @@ typedef enum CTParagraphStyleSpecifier : uint32_t {
   kCTParagraphStyleSpecifierLineSpacingAdjustment = 16,
   kCTParagraphStyleSpecifierLineBoundsOptions = 17,
   kCTParagraphStyleSpecifierCount,
-} CTParagraphStyleSpecifier;
+};
 typedef struct CTParagraphStyleSetting {
   CTParagraphStyleSpecifier spec;
   size_t valueSize;
-  const void *value;
+  const void *_Nonnull value;
 } CTParagraphStyleSetting;
 CG_BEGIN_AUDITED
 CG_EXTERN CFTypeID CTParagraphStyleGetTypeID(void);
-CG_EXTERN CTParagraphStyleRef CTParagraphStyleCreate(const CTParagraphStyleSetting *settings, size_t settingCount);
+CG_EXTERN CTParagraphStyleRef CTParagraphStyleCreate(const CTParagraphStyleSetting *_Nullable settings, size_t settingCount);
 CG_EXTERN CTParagraphStyleRef CTParagraphStyleCreateCopy(CTParagraphStyleRef paragraphStyle);
 CG_EXTERN bool CTParagraphStyleGetValueForSpecifier(CTParagraphStyleRef paragraphStyle, CTParagraphStyleSpecifier spec,
                                                     size_t valueBufferSize, void *valueBuffer);

@@ -3,14 +3,15 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIView.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UICubicTimingParameters, UISpringTimingParameters;
 typedef NS_ENUM(NSInteger, UITimingCurveType) {
   UITimingCurveTypeBuiltin, UITimingCurveTypeCubic, UITimingCurveTypeSpring, UITimingCurveTypeComposed
 };
 @protocol UITimingCurveProvider <NSCoding, NSCopying>
 @property(nonatomic, readonly) UITimingCurveType timingCurveType;
-@property(nonatomic, readonly) UICubicTimingParameters *cubicTimingParameters;
-@property(nonatomic, readonly) UISpringTimingParameters *springTimingParameters;
+@property(nonatomic, readonly, nullable) UICubicTimingParameters *cubicTimingParameters;
+@property(nonatomic, readonly, nullable) UISpringTimingParameters *springTimingParameters;
 @end
 @interface UICubicTimingParameters : NSObject <UITimingCurveProvider>
 @property(nonatomic, readonly) UIViewAnimationCurve animationCurve;
@@ -30,4 +31,5 @@ typedef NS_ENUM(NSInteger, UITimingCurveType) {
 - (instancetype)initWithDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce initialVelocity:(CGVector)velocity;
 - (instancetype)initWithDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce;
 @end
+NS_ASSUME_NONNULL_END
 #endif

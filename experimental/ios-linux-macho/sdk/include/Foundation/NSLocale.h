@@ -3,7 +3,7 @@
 #include <Foundation/NSString.h>
 @class NSCalendar;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSLocaleKey;
+typedef NSString *NSLocaleKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(NSLocale.Key);
 typedef NS_ENUM(NSUInteger, NSLocaleLanguageDirection) {
   NSLocaleLanguageDirectionUnknown = 0,
   NSLocaleLanguageDirectionLeftToRight,

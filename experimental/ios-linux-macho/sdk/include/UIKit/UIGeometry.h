@@ -3,9 +3,12 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
+NS_ASSUME_NONNULL_BEGIN
+@class NSCoder;  // for the names below, which Swift looks up in this module
 typedef struct NS_BOXABLE UIEdgeInsets { CGFloat top, left, bottom, right; } UIEdgeInsets;
 typedef struct NS_BOXABLE NSDirectionalEdgeInsets { CGFloat top, leading, bottom, trailing; } NSDirectionalEdgeInsets;
 typedef struct NS_BOXABLE UIOffset { CGFloat horizontal, vertical; } UIOffset;
+typedef struct NS_BOXABLE UIFloatRange { CGFloat minimum, maximum; } UIFloatRange;
 typedef NS_OPTIONS(NSUInteger, UIRectEdge) {
   UIRectEdgeNone = 0,
   UIRectEdgeTop = 1 << 0,
@@ -30,9 +33,19 @@ typedef NS_ENUM(NSInteger, NSRectAlignment) {
   NSRectAlignmentBottomLeading, NSRectAlignmentBottom, NSRectAlignmentBottomTrailing, NSRectAlignmentTrailing,
   NSRectAlignmentTopTrailing
 };
-UIKIT_EXTERN const UIEdgeInsets UIEdgeInsetsZero;
-UIKIT_EXTERN const NSDirectionalEdgeInsets NSDirectionalEdgeInsetsZero;
-UIKIT_EXTERN const UIOffset UIOffsetZero;
+UIKIT_EXTERN const UIEdgeInsets UIEdgeInsetsZero NS_SWIFT_NAME(UIEdgeInsets.zero);
+UIKIT_EXTERN const NSDirectionalEdgeInsets NSDirectionalEdgeInsetsZero NS_SWIFT_NAME(NSDirectionalEdgeInsets.zero);
+UIKIT_EXTERN const UIOffset UIOffsetZero NS_SWIFT_NAME(UIOffset.zero);
+UIKIT_EXTERN const UIFloatRange UIFloatRangeZero NS_SWIFT_NAME(UIFloatRange.zero);
+UIKIT_EXTERN const UIFloatRange UIFloatRangeInfinite NS_SWIFT_NAME(UIFloatRange.infinite);
+UIKIT_EXTERN BOOL UIFloatRangeIsInfinite(UIFloatRange range) NS_SWIFT_NAME(getter:UIFloatRange.isInfinite(self:));
+UIKIT_STATIC_INLINE UIFloatRange UIFloatRangeMake(CGFloat minimum, CGFloat maximum) {
+  UIFloatRange r = {minimum, maximum};
+  return r;
+}
+UIKIT_STATIC_INLINE BOOL UIFloatRangeIsEqualToRange(UIFloatRange a, UIFloatRange b) {
+  return a.minimum == b.minimum && a.maximum == b.maximum;
+}
 UIKIT_STATIC_INLINE UIEdgeInsets UIEdgeInsetsMake(CGFloat top, CGFloat left, CGFloat bottom, CGFloat right) {
   UIEdgeInsets i = {top, left, bottom, right};
   return i;
@@ -63,22 +76,23 @@ UIKIT_STATIC_INLINE BOOL NSDirectionalEdgeInsetsEqualToDirectionalEdgeInsets(NSD
 UIKIT_STATIC_INLINE BOOL UIOffsetEqualToOffset(UIOffset a, UIOffset b) {
   return a.horizontal == b.horizontal && a.vertical == b.vertical;
 }
-UIKIT_EXTERN NSString *NSStringFromCGPoint(CGPoint point);
-UIKIT_EXTERN NSString *NSStringFromCGVector(CGVector vector);
-UIKIT_EXTERN NSString *NSStringFromCGSize(CGSize size);
-UIKIT_EXTERN NSString *NSStringFromCGRect(CGRect rect);
-UIKIT_EXTERN NSString *NSStringFromCGAffineTransform(CGAffineTransform transform);
-UIKIT_EXTERN NSString *NSStringFromUIEdgeInsets(UIEdgeInsets insets);
-UIKIT_EXTERN NSString *NSStringFromDirectionalEdgeInsets(NSDirectionalEdgeInsets insets);
-UIKIT_EXTERN NSString *NSStringFromUIOffset(UIOffset offset);
-UIKIT_EXTERN CGPoint CGPointFromString(NSString *string);
-UIKIT_EXTERN CGVector CGVectorFromString(NSString *string);
-UIKIT_EXTERN CGSize CGSizeFromString(NSString *string);
-UIKIT_EXTERN CGRect CGRectFromString(NSString *string);
-UIKIT_EXTERN CGAffineTransform CGAffineTransformFromString(NSString *string);
-UIKIT_EXTERN UIEdgeInsets UIEdgeInsetsFromString(NSString *string);
-UIKIT_EXTERN NSDirectionalEdgeInsets NSDirectionalEdgeInsetsFromString(NSString *string);
-UIKIT_EXTERN UIOffset UIOffsetFromString(NSString *string);
+UIKIT_EXTERN NSString *NSStringFromCGPoint(CGPoint point) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromCGVector(CGVector vector) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromCGSize(CGSize size) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromCGRect(CGRect rect) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromCGAffineTransform(CGAffineTransform transform) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromUIEdgeInsets(UIEdgeInsets insets) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromDirectionalEdgeInsets(NSDirectionalEdgeInsets insets) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN NSString *NSStringFromUIOffset(UIOffset offset) NS_SWIFT_NAME(NSCoder.string(for:));
+UIKIT_EXTERN CGPoint CGPointFromString(NSString *string) NS_SWIFT_NAME(NSCoder.cgPoint(for:));
+UIKIT_EXTERN CGVector CGVectorFromString(NSString *string) NS_SWIFT_NAME(NSCoder.cgVector(for:));
+UIKIT_EXTERN CGSize CGSizeFromString(NSString *string) NS_SWIFT_NAME(NSCoder.cgSize(for:));
+UIKIT_EXTERN CGRect CGRectFromString(NSString *string) NS_SWIFT_NAME(NSCoder.cgRect(for:));
+UIKIT_EXTERN CGAffineTransform CGAffineTransformFromString(NSString *string) NS_SWIFT_NAME(NSCoder.cgAffineTransform(for:));
+UIKIT_EXTERN UIEdgeInsets UIEdgeInsetsFromString(NSString *string) NS_SWIFT_NAME(NSCoder.uiEdgeInsets(for:));
+UIKIT_EXTERN NSDirectionalEdgeInsets NSDirectionalEdgeInsetsFromString(NSString *string)
+    NS_SWIFT_NAME(NSCoder.nsDirectionalEdgeInsets(for:));
+UIKIT_EXTERN UIOffset UIOffsetFromString(NSString *string) NS_SWIFT_NAME(NSCoder.uiOffset(for:));
 @interface NSValue (NSValueUIGeometryExtensions)
 + (NSValue *)valueWithCGPoint:(CGPoint)point;
 + (NSValue *)valueWithCGVector:(CGVector)vector;
@@ -109,4 +123,5 @@ UIKIT_EXTERN UIOffset UIOffsetFromString(NSString *string);
 - (CGAffineTransform)decodeCGAffineTransformForKey:(NSString *)key;
 - (UIEdgeInsets)decodeUIEdgeInsetsForKey:(NSString *)key;
 @end
+NS_ASSUME_NONNULL_END
 #endif

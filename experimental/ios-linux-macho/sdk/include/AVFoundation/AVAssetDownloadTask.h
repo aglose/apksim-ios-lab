@@ -2,6 +2,7 @@
 #define APX_AVASSETDOWNLOADTASK_H
 #import <AVFoundation/AVAsset.h>
 #import <Foundation/NSURLSession.h>
+NS_ASSUME_NONNULL_BEGIN
 // Downloads of HTTP Live Streams. The runner makes none.
 @interface AVAssetDownloadTask : NSURLSessionTask
 @property(nonatomic, readonly) AVURLAsset *URLAsset;
@@ -23,4 +24,5 @@
                                       assetArtworkData:(NSData *)artworkData
                                                options:(NSDictionary<NSString *, id> *)options;
 @end
+NS_ASSUME_NONNULL_END
 #endif

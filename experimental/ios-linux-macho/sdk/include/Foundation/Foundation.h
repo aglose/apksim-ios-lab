@@ -55,6 +55,7 @@
 #include <Foundation/NSIndexSet.h>
 #include <Foundation/NSInvocation.h>
 #include <Foundation/NSISO8601DateFormatter.h>
+#include <Foundation/NSItemProvider.h>
 #include <Foundation/NSJSONSerialization.h>
 #include <Foundation/NSKeyedArchiver.h>
 #include <Foundation/NSKeyValueCoding.h>

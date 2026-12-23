@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <objc/NSObject.h>
 #include <objc/message.h>
 #include <objc/objc-internal.h>
 #include <objc/runtime.h>
@@ -22,11 +23,6 @@
 #include <unistd.h>
 #include "apx.h"
 
-@protocol NSObject @end
-@interface NSObject <NSObject> { Class isa; }
-+ (instancetype)alloc; + (instancetype)new; + (Class)class; + (Class)superclass; + (BOOL)respondsToSelector:(SEL)s;
-- (instancetype)init; - (Class)class; - (BOOL)isKindOfClass:(Class)c; - (BOOL)respondsToSelector:(SEL)s; - (id)copy;
-@end
 @interface NSString : NSObject - (const char *)UTF8String; - (unsigned long)length; @end
 static int failed, passed;
 #define CHECK(...) do { if (__VA_ARGS__) passed++; else { failed++; printf("FAIL %s:%d %s\n", __func__, __LINE__, #__VA_ARGS__); } } while (0)
@@ -119,7 +115,7 @@ static void objects(void) {
   CHECK(a && c && !strcmp(sel_getName(method_getName(a)), "more"));
   unsigned n = 0;
   objc_property_t *props = class_copyPropertyList([Base class], &n);
-  CHECK(n == 4 && !strcmp(property_getName(props[0]), "count"));
+  CHECK(n == 8 && !strcmp(property_getName(props[0]), "count") && !strcmp(property_getName(props[4]), "hash"));  // Shape is an NSObject
   free(props);
   static char key;
   objc_setAssociatedObject(d, &key, m, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

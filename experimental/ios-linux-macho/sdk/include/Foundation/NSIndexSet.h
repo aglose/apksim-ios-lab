@@ -11,7 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithIndexSet:(NSIndexSet *)indexSet NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithIndex:(NSUInteger)value;
 - (BOOL)isEqualToIndexSet:(NSIndexSet *)indexSet;
-@property(readonly) NSUInteger count, firstIndex, lastIndex;
+@property(readonly) NSUInteger count;
+@property(readonly) NSUInteger firstIndex;
+@property(readonly) NSUInteger lastIndex;
 - (NSUInteger)indexGreaterThanIndex:(NSUInteger)value;
 - (NSUInteger)indexLessThanIndex:(NSUInteger)value;
 - (NSUInteger)indexGreaterThanOrEqualToIndex:(NSUInteger)value;

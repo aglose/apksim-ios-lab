@@ -49,12 +49,16 @@ module ObjectiveC [system] {
   module objc { header "objc/objc.h" export * }
   module auto { header "objc/objc-auto.h" export * }
   module NSObjCRuntime { header "objc/NSObjCRuntime.h" export * }
+  module NSObject { requires objc header "objc/NSObject.h" export * }
+  module Protocol { requires objc header "objc/Protocol.h" export * }
   module runtime { header "objc/runtime.h" export * }
+  module objc_sync { header "objc/objc-sync.h" export * }
   module message { header "objc/message.h" export * }
   export *
 }
 module Dispatch [system] { header "dispatch/dispatch.h" export * }
 module os [system] {
+  module base { header "os/base.h" export * }
   module lock { header "os/_lock.h" export * }  // the declarations are in Darwin, where Swift's libraries look for them
   module log { header "os/log.h" export * }
   module object { header "os/object.h" export * }
@@ -71,6 +75,7 @@ module Darwin [system] {
   module AvailabilityVersions { header "AvailabilityVersions.h" export * }
   module Block { header "Block.h" export * }
   module TargetConditionals { header "TargetConditionals.h" export * }
+  module MacTypes { header "MacTypes.h" export * }
   module alloca { header "alloca.h" export * }
   module asl { header "asl.h" export * }
   module assert { header "assert.h" export * }
@@ -158,6 +163,7 @@ module Darwin [system] {
   module sys_uio { header "sys/uio.h" export * }
   module sys_un { header "sys/un.h" export * }
   module sys_utsname { header "sys/utsname.h" export * }
+  module uuid { header "uuid/uuid.h" export * }
   module sys_xattr { header "sys/xattr.h" export * }
   export *
 }

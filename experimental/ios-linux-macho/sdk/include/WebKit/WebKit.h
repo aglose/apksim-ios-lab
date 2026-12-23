@@ -69,11 +69,11 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 @interface WKFrameInfo : NSObject <NSCopying>
 @property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
 @property (nonatomic, readonly, copy) NSURLRequest *request;
-@property (nonatomic, readonly, weak) WKWebView *webView;
+@property (nonatomic, readonly, weak, nullable) WKWebView *webView;
 @end
 @interface WKScriptMessage : NSObject
 @property (nonatomic, readonly, copy) id body;
-@property (nonatomic, readonly, weak) WKWebView *webView;
+@property (nonatomic, readonly, weak, nullable) WKWebView *webView;
 @property (nonatomic, readonly, copy) WKFrameInfo *frameInfo;
 @property (nonatomic, readonly, copy) NSString *name;
 @end
@@ -202,7 +202,7 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
 @property (nullable, nonatomic, weak) id<WKNavigationDelegate> navigationDelegate;
 @property (nullable, nonatomic, weak) id<WKUIDelegate> UIDelegate;
 @property (nonatomic, readonly) WKBackForwardList *backForwardList;
-- (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration;
+- (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration NS_DESIGNATED_INITIALIZER;
 - (nullable WKNavigation *)loadRequest:(NSURLRequest *)request;
 - (nullable WKNavigation *)loadFileURL:(NSURL *)URL allowingReadAccessToURL:(NSURL *)readAccessURL;
 - (nullable WKNavigation *)loadHTMLString:(NSString *)string baseURL:(nullable NSURL *)baseURL;

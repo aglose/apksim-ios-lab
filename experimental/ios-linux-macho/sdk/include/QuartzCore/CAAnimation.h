@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <QuartzCore/CALayer.h>
 #import <QuartzCore/CAMediaTimingFunction.h>
+NS_ASSUME_NONNULL_BEGIN
 @class CAAnimation;
 @protocol CAAnimationDelegate <NSObject>
 @optional
@@ -16,15 +17,15 @@ typedef NSString *CATransitionSubtype NS_TYPED_ENUM;
 typedef NSString *CAValueFunctionName NS_TYPED_ENUM;
 typedef struct CAFrameRateRange { float minimum, maximum, preferred; } CAFrameRateRange;
 CA_EXTERN const CAFrameRateRange CAFrameRateRangeDefault;
-CA_EXTERN CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum, float preferred);
+CA_EXTERN CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum, float preferred) NS_REFINED_FOR_SWIFT;
 CA_EXTERN BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange range, CAFrameRateRange other);
 
 @interface CAAnimation : NSObject <NSSecureCoding, NSCopying, CAMediaTiming, CAAction>
 + (instancetype)animation;
-+ (id)defaultValueForKey:(NSString *)key;
++ (nullable id)defaultValueForKey:(NSString *)key;
 - (BOOL)shouldArchiveValueForKey:(NSString *)key;
-@property(strong) CAMediaTimingFunction *timingFunction;
-@property(strong) id<CAAnimationDelegate> delegate;
+@property(strong, nullable) CAMediaTimingFunction *timingFunction;
+@property(strong, nullable) id<CAAnimationDelegate> delegate;
 @property(getter=isRemovedOnCompletion) BOOL removedOnCompletion;
 @property CAFrameRateRange preferredFrameRateRange;
 @end
@@ -35,26 +36,28 @@ CA_EXTERN BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange range, CAFrameRat
 @end
 
 @interface CAPropertyAnimation : CAAnimation
-+ (instancetype)animationWithKeyPath:(NSString *)path;
-@property(copy) NSString *keyPath;
++ (instancetype)animationWithKeyPath:(nullable NSString *)path;
+@property(copy, nullable) NSString *keyPath;
 @property(getter=isAdditive) BOOL additive;
 @property(getter=isCumulative) BOOL cumulative;
-@property(strong) CAValueFunction *valueFunction;
+@property(strong, nullable) CAValueFunction *valueFunction;
 @end
 
 @interface CABasicAnimation : CAPropertyAnimation
-@property(strong) id fromValue;
-@property(strong) id toValue;
-@property(strong) id byValue;
+@property(strong, nullable) id fromValue;
+@property(strong, nullable) id toValue;
+@property(strong, nullable) id byValue;
 @end
 
 @interface CAKeyframeAnimation : CAPropertyAnimation
-@property(copy) NSArray *values;
-@property CGPathRef path;
-@property(copy) NSArray<NSNumber *> *keyTimes;
-@property(copy) NSArray<CAMediaTimingFunction *> *timingFunctions;
+@property(copy, nullable) NSArray *values;
+@property(nullable)CGPathRef path;
+@property(copy, nullable) NSArray<NSNumber *> *keyTimes;
+@property(copy, nullable) NSArray<CAMediaTimingFunction *> *timingFunctions;
 @property(copy) CAAnimationCalculationMode calculationMode;
-@property(copy) NSArray<NSNumber *> *tensionValues, *continuityValues, *biasValues;
+@property(copy, nullable) NSArray<NSNumber *> *tensionValues;
+@property(copy, nullable) NSArray<NSNumber *> *continuityValues;
+@property(copy, nullable) NSArray<NSNumber *> *biasValues;
 @property(copy) CAAnimationRotationMode rotationMode;
 @end
 
@@ -78,7 +81,7 @@ CA_EXTERN BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange range, CAFrameRat
 @end
 
 @interface CAAnimationGroup : CAAnimation
-@property(copy) NSArray<CAAnimation *> *animations;
+@property(copy, nullable) NSArray<CAAnimation *> *animations;
 @end
 
 CA_EXTERN CAAnimationCalculationMode const kCAAnimationLinear, kCAAnimationDiscrete, kCAAnimationPaced,
@@ -90,4 +93,5 @@ CA_EXTERN CATransitionSubtype const kCATransitionFromRight, kCATransitionFromLef
 CA_EXTERN CAValueFunctionName const kCAValueFunctionRotateX, kCAValueFunctionRotateY, kCAValueFunctionRotateZ,
     kCAValueFunctionScale, kCAValueFunctionScaleX, kCAValueFunctionScaleY, kCAValueFunctionScaleZ,
     kCAValueFunctionTranslate, kCAValueFunctionTranslateX, kCAValueFunctionTranslateY, kCAValueFunctionTranslateZ;
+NS_ASSUME_NONNULL_END
 #endif

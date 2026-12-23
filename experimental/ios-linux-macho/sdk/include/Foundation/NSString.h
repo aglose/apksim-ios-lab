@@ -56,7 +56,7 @@ typedef NS_OPTIONS(NSUInteger, NSStringEnumerationOptions) {
   NSStringEnumerationSubstringNotRequired = 1UL << 9,
   NSStringEnumerationLocalized = 1UL << 10
 };
-typedef NSString *NSStringTransform;
+typedef NSString *NSStringTransform NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(StringTransform);
 FOUNDATION_EXPORT NSStringTransform const NSStringTransformToLatin, NSStringTransformStripCombiningMarks,
     NSStringTransformStripDiacritics, NSStringTransformFullwidthToHalfwidth;
 

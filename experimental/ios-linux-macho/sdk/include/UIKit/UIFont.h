@@ -1,6 +1,7 @@
 #ifndef UIFONT_H
 #define UIFONT_H
 #import <UIKit/UIFontDescriptor.h>
+NS_ASSUME_NONNULL_BEGIN
 UIKIT_EXTERN const UIFontWeight UIFontWeightUltraLight, UIFontWeightThin, UIFontWeightLight, UIFontWeightRegular,
     UIFontWeightMedium, UIFontWeightSemibold, UIFontWeightBold, UIFontWeightHeavy, UIFontWeightBlack;
 UIKIT_EXTERN const UIFontWidth UIFontWidthCondensed, UIFontWidthStandard, UIFontWidthExpanded, UIFontWidthCompressed;
@@ -8,8 +9,8 @@ UIKIT_EXTERN const UIFontWidth UIFontWidthCondensed, UIFontWidthStandard, UIFont
 @interface UIFont : NSObject <NSCopying, NSSecureCoding>
 + (UIFont *)preferredFontForTextStyle:(UIFontTextStyle)style;
 + (UIFont *)preferredFontForTextStyle:(UIFontTextStyle)style
-        compatibleWithTraitCollection:(UITraitCollection *)traitCollection;
-+ (UIFont *)fontWithName:(NSString *)fontName size:(CGFloat)fontSize;
+        compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection;
++ (nullable UIFont *)fontWithName:(NSString *)fontName size:(CGFloat)fontSize;
 @property(class, nonatomic, readonly) NSArray<NSString *> *familyNames;
 + (NSArray<NSString *> *)fontNamesForFamilyName:(NSString *)familyName;
 + (UIFont *)systemFontOfSize:(CGFloat)fontSize;
@@ -31,7 +32,11 @@ UIKIT_EXTERN const UIFontWidth UIFontWidthCondensed, UIFontWidthStandard, UIFont
 @property(nonatomic, readonly) CGFloat lineHeight;
 @property(nonatomic, readonly) CGFloat leading;
 @property(nonatomic, readonly) UIFontDescriptor *fontDescriptor;
-@property(class, nonatomic, readonly) CGFloat labelFontSize, buttonFontSize, smallSystemFontSize, systemFontSize;
+@property(class, nonatomic, readonly) CGFloat labelFontSize;
+@property(class, nonatomic, readonly) CGFloat buttonFontSize;
+@property(class, nonatomic, readonly) CGFloat smallSystemFontSize;
+@property(class, nonatomic, readonly) CGFloat systemFontSize;
 @end
+NS_ASSUME_NONNULL_END
 #import <UIKit/UIFontMetrics.h>
 #endif

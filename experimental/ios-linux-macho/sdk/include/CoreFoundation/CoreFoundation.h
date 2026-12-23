@@ -1,5 +1,7 @@
 #ifndef APX_COREFOUNDATION_H
 #define APX_COREFOUNDATION_H
+#include <limits.h>
+#include <math.h>
 #include <CoreFoundation/CFBase.h>
 #include <CoreFoundation/CFArray.h>
 #include <CoreFoundation/CFAttributedString.h>

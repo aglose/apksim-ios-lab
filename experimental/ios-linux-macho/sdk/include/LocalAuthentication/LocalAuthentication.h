@@ -27,11 +27,11 @@ typedef NS_ENUM(NSInteger, LAPolicy) {
   LAPolicyDeviceOwnerAuthentication = 2,
 };
 typedef NS_ENUM(NSInteger, LABiometryType) {
-  LABiometryTypeNone = 0,
-  LABiometryNone = 0,
-  LABiometryTypeTouchID = 1,
-  LABiometryTypeFaceID = 2,
-  LABiometryTypeOpticID = 4,
+  LABiometryTypeNone NS_SWIFT_NAME(none) = 0,
+  LABiometryNone NS_SWIFT_UNAVAILABLE("Use LABiometryType.none") = 0,
+  LABiometryTypeTouchID NS_SWIFT_NAME(touchID) = 1,
+  LABiometryTypeFaceID NS_SWIFT_NAME(faceID) = 2,
+  LABiometryTypeOpticID NS_SWIFT_NAME(opticID) = 4,
 };
 typedef NS_ENUM(NSInteger, LACredentialType) { LACredentialTypeApplicationPassword = 0 };
 typedef NS_ENUM(NSInteger, LAAccessControlOperation) {
@@ -52,7 +52,7 @@ FOUNDATION_EXPORT const NSTimeInterval LATouchIDAuthenticationMaximumAllowableRe
 @property (nonatomic, readonly) LABiometryType biometryType;
 @property (nonatomic, nullable, readonly) NSData *evaluatedPolicyDomainState;
 @property (nonatomic, nullable) NSNumber *maxBiometryFailures;
-- (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError *__autoreleasing *_Nullable)error;
+- (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError *__autoreleasing *_Nullable)error __attribute__((swift_error(none)));
 - (void)evaluatePolicy:(LAPolicy)policy
        localizedReason:(NSString *)localizedReason
                  reply:(void (^)(BOOL success, NSError *_Nullable error))reply;

@@ -4,6 +4,8 @@
 #import <UIKit/UIResponder.h>
 #import <UIKit/UIView.h>
 #import <UIKit/NSText.h>
+NS_ASSUME_NONNULL_BEGIN
+NS_SWIFT_UI_ACTOR
 @protocol UIKeyInput <UITextInputTraits>
 @property (nonatomic, readonly) BOOL hasText;
 - (void)insertText:(NSString *)text;
@@ -13,7 +15,7 @@ typedef NS_ENUM(NSInteger, UITextStorageDirection) { UITextStorageDirectionForwa
 typedef NS_ENUM(NSInteger, UITextLayoutDirection) {
   UITextLayoutDirectionRight = 2, UITextLayoutDirectionLeft, UITextLayoutDirectionUp, UITextLayoutDirectionDown,
 };
-typedef NSInteger UITextDirection;
+typedef NSInteger UITextDirection NS_TYPED_EXTENSIBLE_ENUM;
 typedef NSWritingDirection UITextWritingDirection;  // the names before iOS 9
 #define UITextWritingDirectionNatural NSWritingDirectionNatural
 #define UITextWritingDirectionLeftToRight NSWritingDirectionLeftToRight
@@ -22,72 +24,83 @@ typedef NS_ENUM(NSInteger, UITextGranularity) {
   UITextGranularityCharacter, UITextGranularityWord, UITextGranularitySentence, UITextGranularityParagraph,
   UITextGranularityLine, UITextGranularityDocument,
 };
+NS_SWIFT_UI_ACTOR
 @interface UITextPosition : NSObject
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextRange : NSObject
 @property (nonatomic, readonly, getter=isEmpty) BOOL empty;
-@property (nonatomic, readonly) UITextPosition *start, *end;
+@property (nonatomic, readonly) UITextPosition *start;
+@property (nonatomic, readonly) UITextPosition *end;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextSelectionRect : NSObject
 @property (nonatomic, readonly) CGRect rect;
 @property (nonatomic, readonly) NSWritingDirection writingDirection;
-@property (nonatomic, readonly) BOOL containsStart, containsEnd, isVertical;
+@property (nonatomic, readonly) BOOL containsStart;
+@property (nonatomic, readonly) BOOL containsEnd;
+@property (nonatomic, readonly) BOOL isVertical;
 @end
 @class UITextInputStringTokenizer;
 @protocol UITextInput, UITextInputTokenizer;
+NS_SWIFT_UI_ACTOR
 @protocol UITextInputDelegate <NSObject>
-- (void)selectionWillChange:(id<UITextInput>)textInput;
-- (void)selectionDidChange:(id<UITextInput>)textInput;
-- (void)textWillChange:(id<UITextInput>)textInput;
-- (void)textDidChange:(id<UITextInput>)textInput;
+- (void)selectionWillChange:(nullable id<UITextInput>)textInput;
+- (void)selectionDidChange:(nullable id<UITextInput>)textInput;
+- (void)textWillChange:(nullable id<UITextInput>)textInput;
+- (void)textDidChange:(nullable id<UITextInput>)textInput;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UITextInputTokenizer <NSObject>
-- (UITextRange *)rangeEnclosingPosition:(UITextPosition *)position withGranularity:(UITextGranularity)granularity
+- (nullable UITextRange *)rangeEnclosingPosition:(UITextPosition *)position withGranularity:(UITextGranularity)granularity
                             inDirection:(UITextDirection)direction;
 - (BOOL)isPosition:(UITextPosition *)position atBoundary:(UITextGranularity)granularity
        inDirection:(UITextDirection)direction;
-- (UITextPosition *)positionFromPosition:(UITextPosition *)position toBoundary:(UITextGranularity)granularity
+- (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position toBoundary:(UITextGranularity)granularity
                              inDirection:(UITextDirection)direction;
 - (BOOL)isPosition:(UITextPosition *)position withinTextUnit:(UITextGranularity)granularity
        inDirection:(UITextDirection)direction;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextInputStringTokenizer : NSObject <UITextInputTokenizer>
 - (instancetype)initWithTextInput:(UIResponder<UITextInput> *)textInput;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UITextInput <UIKeyInput>
-- (NSString *)textInRange:(UITextRange *)range;
+- (nullable NSString *)textInRange:(UITextRange *)range;
 - (void)replaceRange:(UITextRange *)range withText:(NSString *)text;
-@property (readwrite, copy) UITextRange *selectedTextRange;
-@property (nonatomic, readonly) UITextRange *markedTextRange;
-@property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *markedTextStyle;
-- (void)setMarkedText:(NSString *)markedText selectedRange:(NSRange)selectedRange;
+@property(readwrite, copy, nullable) UITextRange *selectedTextRange;
+@property(nonatomic, readonly, nullable) UITextRange *markedTextRange;
+@property(nonatomic, copy, nullable) NSDictionary<NSAttributedStringKey, id> *markedTextStyle;
+- (void)setMarkedText:(nullable NSString *)markedText selectedRange:(NSRange)selectedRange;
 - (void)unmarkText;
-@property (nonatomic, readonly) UITextPosition *beginningOfDocument, *endOfDocument;
-- (UITextRange *)textRangeFromPosition:(UITextPosition *)fromPosition toPosition:(UITextPosition *)toPosition;
-- (UITextPosition *)positionFromPosition:(UITextPosition *)position offset:(NSInteger)offset;
-- (UITextPosition *)positionFromPosition:(UITextPosition *)position inDirection:(UITextLayoutDirection)direction
+@property (nonatomic, readonly) UITextPosition *beginningOfDocument;
+@property (nonatomic, readonly) UITextPosition *endOfDocument;
+- (nullable UITextRange *)textRangeFromPosition:(UITextPosition *)fromPosition toPosition:(UITextPosition *)toPosition;
+- (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position offset:(NSInteger)offset;
+- (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position inDirection:(UITextLayoutDirection)direction
                                   offset:(NSInteger)offset;
 - (NSComparisonResult)comparePosition:(UITextPosition *)position toPosition:(UITextPosition *)other;
 - (NSInteger)offsetFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)toPosition;
-@property (nonatomic, weak) id<UITextInputDelegate> inputDelegate;
+@property (nonatomic, weak, nullable) id<UITextInputDelegate> inputDelegate;
 @property (nonatomic, readonly) id<UITextInputTokenizer> tokenizer;
 - (CGRect)firstRectForRange:(UITextRange *)range;
 - (CGRect)caretRectForPosition:(UITextPosition *)position;
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range;
-- (UITextPosition *)closestPositionToPoint:(CGPoint)point;
-- (UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range;
-- (UITextRange *)characterRangeAtPoint:(CGPoint)point;
-- (UITextPosition *)positionWithinRange:(UITextRange *)range farthestInDirection:(UITextLayoutDirection)direction;
-- (UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
+- (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point;
+- (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range;
+- (nullable UITextRange *)characterRangeAtPoint:(CGPoint)point;
+- (nullable UITextPosition *)positionWithinRange:(UITextRange *)range farthestInDirection:(UITextLayoutDirection)direction;
+- (nullable UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
                                        inDirection:(UITextLayoutDirection)direction;
 - (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
                                           inDirection:(UITextStorageDirection)direction;
 - (void)setBaseWritingDirection:(NSWritingDirection)writingDirection forRange:(UITextRange *)range;
 @optional
 - (BOOL)shouldChangeTextInRange:(UITextRange *)range replacementText:(NSString *)text;
-- (NSDictionary<NSAttributedStringKey, id> *)textStylingAtPosition:(UITextPosition *)position
+- (nullable NSDictionary<NSAttributedStringKey, id> *)textStylingAtPosition:(UITextPosition *)position
                                                        inDirection:(UITextStorageDirection)direction;
-- (UITextPosition *)positionWithinRange:(UITextRange *)range atCharacterOffset:(NSInteger)offset;
+- (nullable UITextPosition *)positionWithinRange:(UITextRange *)range atCharacterOffset:(NSInteger)offset;
 - (NSInteger)characterOffsetOfPosition:(UITextPosition *)position withinRange:(UITextRange *)range;
 @property (nonatomic, readonly) __kindof UIView *textInputView;
 @property (nonatomic) UITextStorageDirection selectionAffinity;
@@ -95,12 +108,15 @@ typedef NS_ENUM(NSInteger, UITextGranularity) {
 - (void)updateFloatingCursorAtPoint:(CGPoint)point;
 - (void)endFloatingCursor;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextInputAssistantItem : NSObject
 @property (nonatomic) BOOL allowsHidingShortcuts;
-@property (nonatomic, copy) NSArray *leadingBarButtonGroups, *trailingBarButtonGroups;
+@property (nonatomic, copy) NSArray *leadingBarButtonGroups;
+@property (nonatomic, copy) NSArray *trailingBarButtonGroups;
 @end
 typedef NS_ENUM(NSInteger, UITextItemInteraction) {
   UITextItemInteractionInvokeDefaultAction, UITextItemInteractionPresentActions, UITextItemInteractionPreview,
 };
 @protocol UITextDraggable, UITextDroppable, UIEditMenuInteractionAnimating;
+NS_ASSUME_NONNULL_END
 #endif

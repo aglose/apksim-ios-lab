@@ -1,10 +1,12 @@
 #ifndef APX_UIATTACHMENTBEHAVIOR_H
 #define APX_UIATTACHMENTBEHAVIOR_H
 #import <UIKit/UIDynamicBehavior.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, UIAttachmentBehaviorType) {
   UIAttachmentBehaviorTypeItems,
   UIAttachmentBehaviorTypeAnchor
-};
+} NS_SWIFT_NAME(UIAttachmentBehavior.AttachmentType);
+NS_SWIFT_UI_ACTOR
 @interface UIAttachmentBehavior : UIDynamicBehavior
 - (instancetype)initWithItem:(id<UIDynamicItem>)item attachedToAnchor:(CGPoint)point;
 - (instancetype)initWithItem:(id<UIDynamicItem>)item
@@ -28,6 +30,9 @@ typedef NS_ENUM(NSInteger, UIAttachmentBehaviorType) {
 @property(nonatomic, readonly, copy) NSArray<id<UIDynamicItem>> *items;
 @property(readonly, nonatomic) UIAttachmentBehaviorType attachedBehaviorType;
 @property(readwrite, nonatomic) CGPoint anchorPoint;
-@property(readwrite, nonatomic) CGFloat length, damping, frequency;
+@property(readwrite, nonatomic) CGFloat length;
+@property(readwrite, nonatomic) CGFloat damping;
+@property(readwrite, nonatomic) CGFloat frequency;
 @end
+NS_ASSUME_NONNULL_END
 #endif

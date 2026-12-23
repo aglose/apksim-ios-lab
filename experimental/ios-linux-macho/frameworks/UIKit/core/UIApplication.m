@@ -52,7 +52,7 @@ UIApplicationExtensionPointIdentifier const UIApplicationKeyboardExtensionPointI
     @"com.apple.keyboard-service";
 
 @implementation UIApplicationShortcutIcon
-+ (instancetype)iconWithType:(NSInteger)type {
++ (instancetype)iconWithType:(UIApplicationShortcutIconType)type {
   return [self new];
 }
 + (instancetype)iconWithTemplateImageName:(NSString *)name {

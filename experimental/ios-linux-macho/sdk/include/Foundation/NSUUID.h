@@ -1,7 +1,7 @@
 #ifndef APX_NSUUID_H
 #define APX_NSUUID_H
 #include <Foundation/NSObject.h>
-typedef unsigned char uuid_t[16];
+#include <uuid/uuid.h>
 NS_ASSUME_NONNULL_BEGIN
 @interface NSUUID : NSObject <NSCopying, NSSecureCoding>
 + (instancetype)UUID;

@@ -1,6 +1,7 @@
 #ifndef APX_UIGESTURERECOGNIZERSUBCLASS_H
 #define APX_UIGESTURERECOGNIZERSUBCLASS_H
 #import <UIKit/UIGestureRecognizer.h>
+NS_ASSUME_NONNULL_BEGIN
 @interface UIGestureRecognizer (UIGestureRecognizerProtected)
 @property(nonatomic, readwrite) UIGestureRecognizerState state;
 - (void)ignoreTouch:(UITouch *)touch forEvent:(UIEvent *)event;
@@ -21,4 +22,5 @@
 - (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event;
 - (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event;
 @end
+NS_ASSUME_NONNULL_END
 #endif

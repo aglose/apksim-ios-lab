@@ -1,7 +1,7 @@
 #ifndef APX_NSNOTIFICATION_H
 #define APX_NSNOTIFICATION_H
 #include <Foundation/NSObject.h>
-typedef NSString *NSNotificationName;
+typedef NSString *NSNotificationName NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(NSNotification.Name);
 @class NSString, NSDictionary, NSOperationQueue, NSArray<ObjectType>;
 NS_ASSUME_NONNULL_BEGIN
 @interface NSNotification : NSObject <NSCopying, NSCoding>

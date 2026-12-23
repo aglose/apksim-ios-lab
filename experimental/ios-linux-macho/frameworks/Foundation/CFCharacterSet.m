@@ -39,6 +39,14 @@ CFMutableCharacterSetRef CFCharacterSetCreateMutableCopy(CFAllocatorRef a, CFCha
   return (CFMutableCharacterSetRef)KEEP([set(s) mutableCopy]);
 }
 CFCharacterSetRef CFCharacterSetCreateCopy(CFAllocatorRef a, CFCharacterSetRef s) { return KEEP([set(s) copy]); }
+CFCharacterSetRef CFCharacterSetCreateWithBitmapRepresentation(CFAllocatorRef a, CFDataRef data) {
+  return KEEP([NSCharacterSet characterSetWithBitmapRepresentation:(__bridge NSData *)data]);
+}
+CFDataRef CFCharacterSetCreateBitmapRepresentation(CFAllocatorRef a, CFCharacterSetRef s) { return KEEP(set(s).bitmapRepresentation); }
+Boolean CFCharacterSetIsSupersetOfSet(CFCharacterSetRef s, CFCharacterSetRef other) { return [set(s) isSupersetOfSet:set(other)]; }
+Boolean CFCharacterSetHasMemberInPlane(CFCharacterSetRef s, CFIndex plane) {
+  return plane >= 0 && plane <= 16 && [set(s) hasMemberInPlane:(uint8_t)plane];
+}
 Boolean CFCharacterSetIsCharacterMember(CFCharacterSetRef s, UniChar c) { return [set(s) characterIsMember:c]; }
 Boolean CFCharacterSetIsLongCharacterMember(CFCharacterSetRef s, UTF32Char c) {
   return [set(s) longCharacterIsMember:c];

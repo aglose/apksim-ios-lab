@@ -3,6 +3,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIGraphicsRenderer, UITraitCollection;
 @interface UIGraphicsRendererFormat : NSObject <NSCopying>
 + (instancetype)defaultFormat;
@@ -27,4 +28,5 @@
 @property(nonatomic, readonly) __kindof UIGraphicsRendererFormat *format;
 @property(nonatomic, readonly) BOOL allowsImageOutput;
 @end
+NS_ASSUME_NONNULL_END
 #endif

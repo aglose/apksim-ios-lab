@@ -2,7 +2,9 @@
 #define APX_UISEARCHCONTROLLER_H
 #import <UIKit/UIViewController.h>
 #import <UIKit/UISearchBar.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UISearchController;
+NS_SWIFT_UI_ACTOR
 @protocol UISearchControllerDelegate <NSObject>
 @optional
 - (void)willPresentSearchController:(UISearchController *)searchController;
@@ -11,20 +13,27 @@
 - (void)didDismissSearchController:(UISearchController *)searchController;
 - (void)presentSearchController:(UISearchController *)searchController;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UISearchResultsUpdating <NSObject>
 @required
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UISearchController : UIViewController
-- (instancetype)initWithSearchResultsController:(UIViewController *)searchResultsController;
-@property (nonatomic, weak) id<UISearchResultsUpdating> searchResultsUpdater;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithSearchResultsController:(nullable UIViewController *)searchResultsController NS_DESIGNATED_INITIALIZER;
+@property (nonatomic, weak, nullable) id<UISearchResultsUpdating> searchResultsUpdater;
 @property (nonatomic, getter=isActive) BOOL active;
-@property (nonatomic, weak) id<UISearchControllerDelegate> delegate;
-@property (nonatomic) BOOL dimsBackgroundDuringPresentation, obscuresBackgroundDuringPresentation;
+@property (nonatomic, weak, nullable) id<UISearchControllerDelegate> delegate;
+@property (nonatomic) BOOL dimsBackgroundDuringPresentation;
+@property (nonatomic) BOOL obscuresBackgroundDuringPresentation;
 @property (nonatomic) BOOL hidesNavigationBarDuringPresentation;
-@property (nonatomic, readonly) UIViewController *searchResultsController;
+@property(nonatomic, readonly, nullable) UIViewController *searchResultsController;
 @property (nonatomic, readonly) UISearchBar *searchBar;
-@property (nonatomic) BOOL automaticallyShowsSearchResultsController, showsSearchResultsController, automaticallyShowsCancelButton,
-    automaticallyShowsScopeBar;
+@property (nonatomic) BOOL automaticallyShowsSearchResultsController;
+@property (nonatomic) BOOL showsSearchResultsController;
+@property (nonatomic) BOOL automaticallyShowsCancelButton;
+@property (nonatomic) BOOL automaticallyShowsScopeBar;
 @end
+NS_ASSUME_NONNULL_END
 #endif

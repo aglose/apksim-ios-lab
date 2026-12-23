@@ -47,7 +47,10 @@
   UICollectionViewDiffableDataSourceCellProvider _provider;
   NSDiffableDataSourceSnapshot *_now;
   NSMutableDictionary<id, NSDiffableDataSourceSectionSnapshot *> *_outlines;  // by section, where the app gave one
+  __weak id<UICollectionViewDataSource> _front;  // the data source of Swift that has this one, which the view asks
 }
+- (void)_apxSetFront:(id<UICollectionViewDataSource>)front { _front = front; }
+- (id<UICollectionViewDataSource>)_apxFront { return _front ?: self; }
 - (instancetype)initWithCollectionView:(UICollectionView *)view
                           cellProvider:(UICollectionViewDiffableDataSourceCellProvider)provider {
   if ((self = [super init])) {
@@ -78,7 +81,7 @@
   }
   UICollectionView *v = _view;
   NSDiffableDataSourceSnapshot *before = _now;
-  if (!before.numberOfSections || v.dataSource != self)
+  if (!before.numberOfSections || v.dataSource != [self _apxFront])
     return [self applySnapshotUsingReloadData:snapshot completion:completion];
   ApxSnapshotDiff *d = [snapshot _apxDiffFrom:before];
   void (^after)(BOOL) = ^(BOOL finished) {
@@ -113,7 +116,7 @@
 - (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot *)snapshot completion:(void (^)(void))completion {
   [self _apxKeep:snapshot];
   UICollectionView *v = _view;
-  if (v.dataSource == self) [v reloadData];
+  if (v.dataSource == [self _apxFront]) [v reloadData];
   if (completion) dispatch_async(dispatch_get_main_queue(), completion);
 }
 - (void)_apxKeep:(NSDiffableDataSourceSnapshot *)snapshot {

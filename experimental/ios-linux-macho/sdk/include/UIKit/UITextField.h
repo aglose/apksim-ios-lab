@@ -5,16 +5,18 @@
 #import <UIKit/UIFont.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/UITextInput.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UITextField, UIMenu, UIMenuElement;
 typedef NS_ENUM(NSInteger, UITextBorderStyle) {
   UITextBorderStyleNone, UITextBorderStyleLine, UITextBorderStyleBezel, UITextBorderStyleRoundedRect,
-};
+} NS_SWIFT_NAME(UITextField.BorderStyle);
 typedef NS_ENUM(NSInteger, UITextFieldViewMode) {
   UITextFieldViewModeNever, UITextFieldViewModeWhileEditing, UITextFieldViewModeUnlessEditing, UITextFieldViewModeAlways,
-};
+} NS_SWIFT_NAME(UITextField.ViewMode);
 typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
   UITextFieldDidEndEditingReasonCommitted, UITextFieldDidEndEditingReasonCancelled,
-};
+} NS_SWIFT_NAME(UITextField.DidEndEditingReason);
+NS_SWIFT_UI_ACTOR
 @protocol UITextFieldDelegate <NSObject>
 @optional
 - (BOOL)textFieldShouldBeginEditing:(UITextField *)textField;
@@ -26,37 +28,39 @@ typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
 - (void)textFieldDidChangeSelection:(UITextField *)textField;
 - (BOOL)textFieldShouldClear:(UITextField *)textField;
 - (BOOL)textFieldShouldReturn:(UITextField *)textField;
-- (UIMenu *)textField:(UITextField *)textField editMenuForCharactersInRange:(NSRange)range
+- (nullable UIMenu *)textField:(UITextField *)textField editMenuForCharactersInRange:(NSRange)range
      suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions;
 - (void)textField:(UITextField *)textField willPresentEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 - (void)textField:(UITextField *)textField willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextField : UIControl <UITextInput, NSCoding>
-@property (nonatomic, copy) NSString *text;
-@property (nonatomic, copy) NSAttributedString *attributedText;
-@property (nonatomic, strong) UIColor *textColor;
-@property (nonatomic, strong) UIFont *font;
+@property(nonatomic, copy, nullable) NSString *text;
+@property(nonatomic, copy, nullable) NSAttributedString *attributedText;
+@property(nonatomic, strong, nullable) UIColor *textColor;
+@property(nonatomic, strong, nullable) UIFont *font;
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) UITextBorderStyle borderStyle;
 @property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *defaultTextAttributes;
-@property (nonatomic, copy) NSString *placeholder;
-@property (nonatomic, copy) NSAttributedString *attributedPlaceholder;
+@property(nonatomic, copy, nullable) NSString *placeholder;
+@property(nonatomic, copy, nullable) NSAttributedString *attributedPlaceholder;
 @property (nonatomic) BOOL clearsOnBeginEditing;
 @property (nonatomic) BOOL adjustsFontSizeToFitWidth;
 @property (nonatomic) CGFloat minimumFontSize;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
-@property (nonatomic, weak) id<UITextFieldDelegate> delegate;
-@property (nonatomic, strong) UIImage *background, *disabledBackground;
+@property (nonatomic, weak, nullable) id<UITextFieldDelegate> delegate;
+@property(nonatomic, strong, nullable) UIImage *background;
+@property(nonatomic, strong, nullable) UIImage *disabledBackground;
 @property (nonatomic, readonly, getter=isEditing) BOOL editing;
 @property (nonatomic) BOOL allowsEditingTextAttributes;
-@property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *typingAttributes;
+@property(nonatomic, copy, nullable) NSDictionary<NSAttributedStringKey, id> *typingAttributes;
 @property (nonatomic) UITextFieldViewMode clearButtonMode;
-@property (nonatomic, strong) UIView *leftView;
+@property(nonatomic, strong, nullable) UIView *leftView;
 @property (nonatomic) UITextFieldViewMode leftViewMode;
-@property (nonatomic, strong) UIView *rightView;
+@property(nonatomic, strong, nullable) UIView *rightView;
 @property (nonatomic) UITextFieldViewMode rightViewMode;
-@property (readwrite, strong) UIView *inputView;
-@property (readwrite, strong) UIView *inputAccessoryView;
+@property(readwrite, strong, nullable) UIView *inputView;
+@property(readwrite, strong, nullable) UIView *inputAccessoryView;
 @property (nonatomic) BOOL clearsOnInsertion;
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
 @property (nonatomic) UITextAutocorrectionType autocorrectionType;
@@ -71,7 +75,7 @@ typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
 @property (nonatomic) BOOL enablesReturnKeyAutomatically;
 @property (nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
 @property (nonatomic, copy) UITextContentType textContentType;
-@property (nonatomic, copy) UITextInputPasswordRules *passwordRules;
+@property(nonatomic, copy, nullable) UITextInputPasswordRules *passwordRules;
 - (CGRect)borderRectForBounds:(CGRect)bounds;
 - (CGRect)textRectForBounds:(CGRect)bounds;
 - (CGRect)placeholderRectForBounds:(CGRect)bounds;
@@ -85,7 +89,9 @@ typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
 @interface UIView (UITextFieldEndEditing)
 - (BOOL)endEditing:(BOOL)force;
 @end
-UIKIT_EXTERN NSNotificationName const UITextFieldTextDidBeginEditingNotification, UITextFieldTextDidEndEditingNotification,
-    UITextFieldTextDidChangeNotification;
-UIKIT_EXTERN NSString *const UITextFieldDidEndEditingReasonKey;
+UIKIT_EXTERN NSNotificationName const UITextFieldTextDidBeginEditingNotification NS_SWIFT_NAME(UITextField.textDidBeginEditingNotification);
+UIKIT_EXTERN NSNotificationName const UITextFieldTextDidEndEditingNotification NS_SWIFT_NAME(UITextField.textDidEndEditingNotification);
+UIKIT_EXTERN NSNotificationName const UITextFieldTextDidChangeNotification NS_SWIFT_NAME(UITextField.textDidChangeNotification);
+UIKIT_EXTERN NSString *const UITextFieldDidEndEditingReasonKey NS_SWIFT_NAME(UITextField.didEndEditingReasonUserInfoKey);
+NS_ASSUME_NONNULL_END
 #endif

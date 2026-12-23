@@ -6,12 +6,12 @@
 #include <Foundation/NSSortDescriptor.h>
 #include <Foundation/NSURL.h>
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSHTTPCookiePropertyKey;
+typedef NSString *NSHTTPCookiePropertyKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(HTTPCookiePropertyKey);
 FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieName, NSHTTPCookieValue, NSHTTPCookieOriginURL,
     NSHTTPCookieVersion, NSHTTPCookieDomain, NSHTTPCookiePath, NSHTTPCookieSecure, NSHTTPCookieExpires,
     NSHTTPCookieComment, NSHTTPCookieCommentURL, NSHTTPCookieDiscard, NSHTTPCookieMaximumAge, NSHTTPCookiePort,
     NSHTTPCookieSameSitePolicy;
-typedef NSString *NSHTTPCookieStringPolicy;
+typedef NSString *NSHTTPCookieStringPolicy NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(HTTPCookieStringPolicy);
 FOUNDATION_EXPORT NSHTTPCookieStringPolicy const NSHTTPCookieSameSiteLax, NSHTTPCookieSameSiteStrict;
 @class NSURLSessionTask;
 @interface NSHTTPCookie : NSObject

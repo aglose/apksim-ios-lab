@@ -46,6 +46,15 @@ void apx_forbidden_key(NSString *class_name, NSString *key);
 void apx_apply_appearance(UIView *view);
 void apx_apply_item_appearance(UIBarItem *item, UIView *bar);
 
+BOOL apx_same_properties(NSObject *a, id b);  // for isEqual:
+// A configuration that is a value of Swift comes in an object of the overlay, which knows its type and its view.
+@interface NSObject (ApxSwiftConfiguration)
+- (BOOL)_apxIsLike:(id<UIContentConfiguration>)other;
+- (void)_apxPutInto:(UIView *)view;
+@end
+BOOL apx_same_kind(id<UIContentConfiguration> a, id<UIContentConfiguration> b);
+void apx_configure(UIView<UIContentView> *view, id<UIContentConfiguration> configuration);
+
 @interface UIAction (ApxPerform)
 - (void)_apxPerformWithSender:(id)sender;
 @end

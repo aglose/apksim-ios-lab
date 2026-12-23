@@ -5,6 +5,8 @@
 const UIEdgeInsets UIEdgeInsetsZero = {0, 0, 0, 0};
 const NSDirectionalEdgeInsets NSDirectionalEdgeInsetsZero = {0, 0, 0, 0};
 const UIOffset UIOffsetZero = {0, 0};
+const UIFloatRange UIFloatRangeZero = {0, 0}, UIFloatRangeInfinite = {-INFINITY, INFINITY};
+BOOL UIFloatRangeIsInfinite(UIFloatRange range) { return isinf(range.minimum) && isinf(range.maximum); }
 
 NSString *NSStringFromCGPoint(CGPoint p) { return [NSString stringWithFormat:@"{%.17g, %.17g}", p.x, p.y]; }
 NSString *NSStringFromCGVector(CGVector v) { return [NSString stringWithFormat:@"{%.17g, %.17g}", v.dx, v.dy]; }

@@ -5,7 +5,7 @@
 @class NSData, NSRunLoop, NSString, NSURL, NSHost;
 @protocol NSStreamDelegate;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSStreamPropertyKey;
+typedef NSString *NSStreamPropertyKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(Stream.PropertyKey);
 typedef NS_ENUM(NSUInteger, NSStreamStatus) {
   NSStreamStatusNotOpen = 0,
   NSStreamStatusOpening = 1,
