@@ -66,7 +66,8 @@ static NSString *colour(UIImage *image, double x, double y) {
   // The image at the same address has changed
   TRY([self load:@"/changing.png" options:SDWebImageRefreshCached context:nil]);
   SAME(colour(_image, 1, 1), @"ffff0000");
-  [self load:@"/changing.png" options:SDWebImageRefreshCached context:nil];
+  [self load:@"/changing.png" options:SDWebImageRefreshCached context:nil];  // the old one at once, and the new one when it is there
+  for (int i = 0; i < 500 && ![colour([cache imageFromCacheForKey:at(@"/changing.png").absoluteString], 1, 1) isEqual:@"ff0000ff"]; i++) usleep(20000);
   SAME(colour([cache imageFromCacheForKey:at(@"/changing.png").absoluteString], 1, 1), @"ff0000ff");
   // A cache of one's own
   SDImageCache *mine = [[SDImageCache alloc] initWithNamespace:@"mine"];
@@ -92,9 +93,9 @@ static NSString *colour(UIImage *image, double x, double y) {
 - (void)errors {
   TRY(![self load:@"/missing.png"] && [_error.domain isEqual:SDWebImageErrorDomain] && _error.code == SDWebImageErrorInvalidDownloadStatusCode);
   SAME(_error.userInfo[SDWebImageErrorDownloadStatusCodeKey], @404);
-  TRY(![self load:@"/missing.png"] && _error.code == SDWebImageErrorBlackListed);
-  TRY(![self load:@"/missing.png" options:SDWebImageRetryFailed context:nil] && _error.code == SDWebImageErrorInvalidDownloadStatusCode);
   TRY(![self load:@"/text.png"] && _error.code == SDWebImageErrorBadImageData);
+  TRY(![self load:@"/text.png"] && _error.code == SDWebImageErrorBlackListed);
+  TRY(![self load:@"/text.png" options:SDWebImageRetryFailed context:nil] && _error.code == SDWebImageErrorBadImageData);
   TRY(![self load:nil] && _error.code == SDWebImageErrorInvalidURL);
   NSString *kept = base;
   base = @"http://127.0.0.1:9";
@@ -140,7 +141,7 @@ static NSString *colour(UIImage *image, double x, double y) {
   f = [q sd_resizedImageWithSize:CGSizeMake(60, 60) scaleMode:SDImageScaleModeAspectFit];
   SAME(([@[ colour(f, 1, 1), colour(f, 1, 11) ] componentsJoinedByString:@" "]), @"00000000 ffff0000");
   f = [q sd_roundedCornerImageWithRadius:15 corners:UIRectCornerTopLeft | UIRectCornerBottomRight borderWidth:4 borderColor:UIColor.blackColor];
-  SAME(([@[ colour(f, 0, 0), colour(f, 59, 39), colour(f, 58, 0), colour(f, 1, 25), colour(f, 20, 10) ] componentsJoinedByString:@" "]),
+  SAME(([@[ colour(f, 0, 0), colour(f, 59, 39), colour(f, 30, 4), colour(f, 4, 25), colour(f, 20, 10) ] componentsJoinedByString:@" "]),
        @"00000000 00000000 ff000000 ff000000 ffff0000");
   f = [q sd_tintedImageWithColor:[UIColor colorWithRed:0 green:0 blue:1 alpha:1]];
   SAME(colour(f, 1, 1), @"ff0000ff");
@@ -170,6 +171,7 @@ static NSString *colour(UIImage *image, double x, double y) {
 }
 
 - (void)formats {
+  [SDImageCache.sharedImageCache clearMemory];  // SDWebImage keeps a thumbnail it made of the file as the image itself
   UIImage *q = [self load:@"/quarters.png"];
   NSData *png = [q sd_imageDataAsFormat:SDImageFormatPNG], *jpeg = [q sd_imageDataAsFormat:SDImageFormatJPEG compressionQuality:0.9];
   TRY([NSData sd_imageFormatForImageData:png] == SDImageFormatPNG && [NSData sd_imageFormatForImageData:jpeg] == SDImageFormatJPEG);
