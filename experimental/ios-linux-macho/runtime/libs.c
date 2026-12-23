@@ -145,15 +145,6 @@ static void sh_globfree(DarwinGlob *d) {
   d->paths = NULL;
   d->count = 0;
 }
-static char *sh_nl_langinfo(int item) {
-  static const nl_item from[] = {CODESET, D_T_FMT, D_FMT, T_FMT, T_FMT_AMPM, AM_STR, PM_STR};
-  if (item >= 0 && item < 7) return nl_langinfo(from[item]);
-  if (item >= 7 && item < 14) return nl_langinfo(DAY_1 + item - 7);
-  if (item >= 14 && item < 21) return nl_langinfo(ABDAY_1 + item - 14);
-  if (item >= 21 && item < 33) return nl_langinfo(MON_1 + item - 21);
-  if (item >= 33 && item < 45) return nl_langinfo(ABMON_1 + item - 33);
-  return nl_langinfo(item == 50 ? RADIXCHAR : item == 51 ? THOUSEP : item == 52 ? YESEXPR : item == 53 ? NOEXPR : item == 56 ? CRNCYSTR : -1);
-}
 
 // ---- Mach semaphores: a port name is 0x5e000000 and an index ----
 enum { SEMAPHORES = 4096, SEM_NAME = 0x5e000000, KERN_OK = 0, KERN_INVALID_NAME = 15, KERN_SHORTAGE = 6, KERN_TIMED_OUT = 49, KERN_ABORTED = 14 };
@@ -221,18 +212,17 @@ const ApxSym apx_syms_libs[] = {
     AS("_nextafterl", nextafter), AS("_nexttowardl", nextafter), AS("_remainderl", remainder), AS("_remquol", remquo),
     AS("_scalblnl", scalbln), AS("_scalbnl", scalbn), AS("_tgammal", tgamma),
     X(nan) X(nanf) X(scalbln) X(scalblnf) AS("_nexttoward", nextafter), X(j0) X(j1) X(jn) X(y0) X(y1) X(yn) X(scalb) X(significand) X(drem)
-    AS("___exp10", exp10), AS("___exp10f", exp10f),
     X(cabs) X(cabsf) X(carg) X(cargf) X(conj) X(conjf) X(cexp) X(cexpf) X(clog) X(clogf) X(cpow) X(cpowf) X(csqrt) X(csqrtf) X(csin) X(csinf) X(ccos) X(ccosf)
     X(ctan) X(ctanf) X(csinh) X(csinhf) X(ccosh) X(ccoshf) X(ctanh) X(ctanhf) X(creal) X(crealf) X(cimag) X(cimagf)
     X(feclearexcept) X(feraiseexcept) X(fetestexcept) X(fegetround) X(fesetround) AS("_fegetenv", sh_fegetenv), AS("_fesetenv", sh_fesetenv),
     AS("_feholdexcept", sh_feholdexcept), AS("_feupdateenv", sh_feupdateenv), {"__FE_DFL_ENV", &default_env},
-    X(tsearch) X(tfind) X(tdelete) X(twalk) X(hcreate) X(hdestroy) X(hsearch) X(lfind) X(lsearch) X(insque) X(remque) X(swab)
-    AS("_fnmatch", sh_fnmatch), AS("_glob", sh_glob), AS("_glob$INODE64", sh_glob), AS("_globfree", sh_globfree), AS("_nl_langinfo", sh_nl_langinfo),
+    X(tsearch) X(tfind) X(tdelete) X(twalk) X(hcreate) X(hdestroy) X(hsearch) X(lfind) X(lsearch) X(insque) X(remque)
+    AS("_fnmatch", sh_fnmatch), AS("_glob", sh_glob), AS("_glob$INODE64", sh_glob), AS("_globfree", sh_globfree),
     X(semaphore_create) X(semaphore_destroy) X(semaphore_signal) X(semaphore_wait) X(semaphore_timedwait)
     X(srandomdev) X(jrand48) X(seed48) X(lcong48) X(ecvt) X(fcvt) X(gcvt) X(toascii) X(putenv) X(getloadavg) X(nice) X(tempnam) X(tmpnam) X(mktemp)
     X(mkfifo) X(ttyname) X(ftok) X(shmget) X(shmat) X(shmdt) X(utime) X(setbuffer) X(getdtablesize) X(ftrylockfile)
     X(getopt) X(getopt_long) X(getopt_long_only) {"_optarg", &optarg}, {"_optind", &optind}, {"_opterr", &opterr}, {"_optopt", &optopt},
-    X(wait) X(waitpid) X(wait3) X(wait4) X(setuid) X(setgid) X(seteuid) X(setegid) X(setpgid) X(setsid) X(getpgid) X(getlogin) X(getlogin_r)
+    X(wait) X(waitpid) X(wait3) X(wait4) X(setuid) X(setgid) X(seteuid) X(setegid) X(setpgid) X(setsid) X(getlogin) X(getlogin_r)
     AS("_htonl", swap32), AS("_ntohl", swap32), AS("_htons", swap16), AS("_ntohs", swap16),
     // SYMBOLS-END
     {NULL, NULL}};

@@ -117,6 +117,7 @@ def build_host():
         print(text, file=sys.stderr)
     if rc:
         sys.exit("build.py: host link failed")
+    host_symbols()  # stops at a name in two tables
     print(f"built {exe}")
 
 
