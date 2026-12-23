@@ -67,8 +67,7 @@ static NSString *const CellID = @"Layer";
     content.text = layer.name;
     content.textProperties.font = active ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:17];
     content.textProperties.color = active ? self.view.tintColor : UIColor.labelColor;
-    NSUInteger count = layer.strokes.count;
-    content.secondaryText = count == 1 ? @"1 stroke" : [NSString stringWithFormat:@"%lu strokes", (unsigned long)count];
+    content.secondaryText = layer.strokeCountText;
     content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
     cell.contentConfiguration = content;
 

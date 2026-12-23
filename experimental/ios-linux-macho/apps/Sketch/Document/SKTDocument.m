@@ -37,6 +37,11 @@ NSString *const SKTChangedRectKey = @"rect";
 
 - (NSArray<SKTStroke *> *)strokes { return [self.mutableStrokes copy]; }
 
+- (NSString *)strokeCountText {
+    NSUInteger count = self.mutableStrokes.count;
+    return count == 1 ? @"1 stroke" : [NSString stringWithFormat:@"%lu strokes", (unsigned long)count];
+}
+
 @end
 
 @implementation SKTSticker

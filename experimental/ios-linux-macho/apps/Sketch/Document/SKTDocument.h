@@ -12,6 +12,7 @@ extern NSString *const SKTChangedRectKey;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, getter=isVisible) BOOL visible;
 @property (nonatomic, readonly) NSArray<SKTStroke *> *strokes;
+@property (nonatomic, readonly) NSString *strokeCountText;  // "1 stroke", "2 strokes"
 - (instancetype)initWithName:(NSString *)name;
 @end
 

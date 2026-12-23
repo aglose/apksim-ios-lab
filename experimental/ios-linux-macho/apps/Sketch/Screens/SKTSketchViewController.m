@@ -120,7 +120,7 @@
 
 - (void)documentChanged:(NSNotification *)note {
     SKTLayer *layer = self.document.activeLayer;
-    self.statusLabel.text = [NSString stringWithFormat:@"%@: %lu strokes", layer.name, (unsigned long)layer.strokes.count];
+    self.statusLabel.text = [NSString stringWithFormat:@"%@: %@", layer.name, layer.strokeCountText];
     [self updateStickers];
     [self updateItems];
 }
