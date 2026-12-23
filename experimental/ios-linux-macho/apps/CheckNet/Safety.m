@@ -195,3 +195,241 @@ void CheckRefused(void) {
     EQI(get(fresh(), counter).text.intValue, before + 2);
   }
 }
+
+// ---- NSURLConnection ----
+static NSString *methodOf(NSURLProtectionSpace *p) {
+  return [p.authenticationMethod substringFromIndex:@"NSURLAuthenticationMethod".length];
+}
+@interface Old : NSObject
+@property(strong) NSMutableString *log;
+@property(strong) NSMutableData *data;
+@property(strong) NSError *error;
+@property(strong) NSHTTPURLResponse *response;
+@property(strong) NSURLCredential *credential;
+@property(copy) NSURLRequest * (^choose)(NSURLRequest *, NSURLResponse *);
+@property BOOL done, refuse, uncached, twice;
+@property(strong) NSURLAuthenticationChallenge *challenge;
+@end
+@implementation Old
+- (instancetype)init {
+  if ((self = [super init])) {
+    _log = [NSMutableString string];
+    _data = [NSMutableData data];
+  }
+  return self;
+}
+- (void)say:(NSString *)s {
+  OK(NSThread.isMainThread);
+  if (![self.log hasSuffix:[s stringByAppendingString:@" "]]) [self.log appendFormat:@"%@ ", s];
+}
+- (NSURLRequest *)connection:(NSURLConnection *)c willSendRequest:(NSURLRequest *)r
+            redirectResponse:(NSURLResponse *)from {
+  long status = from ? (long)((NSHTTPURLResponse *)from).statusCode : 0;
+  [self say:[NSString stringWithFormat:@"send%ld:%@", status, r.URL.path]];
+  return self.choose ? self.choose(r, from) : r;
+}
+- (void)connection:(NSURLConnection *)c didSendBodyData:(NSInteger)n totalBytesWritten:(NSInteger)written
+    totalBytesExpectedToWrite:(NSInteger)all {
+  [self say:[NSString stringWithFormat:@"sent%ld", (long)all]];
+}
+- (void)connection:(NSURLConnection *)c didReceiveResponse:(NSURLResponse *)r {
+  [self say:@"response"];
+  self.response = (NSHTTPURLResponse *)r;
+}
+- (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)d {
+  [self say:@"data"];
+  [self.data appendData:d];
+}
+- (NSCachedURLResponse *)connection:(NSURLConnection *)c willCacheResponse:(NSCachedURLResponse *)r {
+  [self say:@"cache"];
+  return self.uncached ? nil : r;
+}
+- (void)connectionDidFinishLoading:(NSURLConnection *)c {
+  [self say:@"finish"];
+  self.done = YES;
+}
+- (void)connection:(NSURLConnection *)c didFailWithError:(NSError *)e {
+  [self say:[NSString stringWithFormat:@"error%ld", (long)e.code]];
+  self.error = e;
+  self.done = YES;
+}
+- (void)answer:(NSURLAuthenticationChallenge *)c {
+  NSURLProtectionSpace *p = c.protectionSpace;
+  [self say:[NSString stringWithFormat:@"%@%ld", methodOf(p), (long)c.previousFailureCount]];
+  self.challenge = c;
+  NSURLCredential *with = c.previousFailureCount ? nil : self.credential;
+  if (p.serverTrust) with = [NSURLCredential credentialForTrust:p.serverTrust];
+  if (self.refuse) [c.sender cancelAuthenticationChallenge:c];
+  else if (with) [c.sender useCredential:with forAuthenticationChallenge:c];
+  else [c.sender continueWithoutCredentialForAuthenticationChallenge:c];
+  if (self.twice) [c.sender cancelAuthenticationChallenge:c];  // the first one counts
+}
+@end
+@interface OldModern : Old
+@end
+@implementation OldModern
+- (void)connection:(NSURLConnection *)c willSendRequestForAuthenticationChallenge:(NSURLAuthenticationChallenge *)what {
+  [self answer:what];
+}
+- (BOOL)connection:(NSURLConnection *)c canAuthenticateAgainstProtectionSpace:(NSURLProtectionSpace *)p {
+  [self say:@"wrong"];  // nobody asks for less when there is more
+  return NO;
+}
+@end
+@interface OldPair : Old
+@property BOOL cannot;
+@end
+@implementation OldPair
+- (BOOL)connection:(NSURLConnection *)c canAuthenticateAgainstProtectionSpace:(NSURLProtectionSpace *)p {
+  [self say:[@"can" stringByAppendingString:methodOf(p)]];
+  return !self.cannot;
+}
+- (void)connection:(NSURLConnection *)c didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
+  [self answer:challenge];
+}
+@end
+@interface OldLast : Old  // without canAuthenticate...: asked about passwords, not about trust
+@property BOOL noStorage;
+@end
+@implementation OldLast
+- (void)connection:(NSURLConnection *)c didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
+  [self answer:challenge];
+}
+- (BOOL)connectionShouldUseCredentialStorage:(NSURLConnection *)c {
+  [self say:@"storage"];
+  return !self.noStorage;
+}
+@end
+static void run(Old *old, id what) {
+  [old.log setString:@""];
+  old.data.length = 0;
+  old.error = nil;
+  old.response = nil;
+  old.done = NO;
+  if ([what isKindOfClass:[NSString class]]) what = at(what);
+  NSURLRequest *r = [what isKindOfClass:[NSURL class]] ? [NSURLRequest requestWithURL:what] : what;
+  __unused NSURLConnection *c = [NSURLConnection connectionWithRequest:r delegate:old];
+  if (!Wait(10, ^{ return old.done; })) Report("Safety.m", __LINE__, @"the connection did not end", old.log);
+}
+static NSString *text(Old *old) { return [[NSString alloc] initWithData:old.data encoding:NSUTF8StringEncoding]; }
+
+void CheckConnection(void) {
+  Old *old = [Old new];
+  run(old, @"/redirect/2");
+  EQ(old.log, @"send0:/redirect/2 send302:/redirect/1 send302:/text response data finish ");
+  EQ(text(old), @"hello");
+  old.choose = ^(NSURLRequest *r, NSURLResponse *from) { return from ? nil : r; };
+  run(old, @"/redirect/1");  // the redirect itself is the answer
+  EQ(old.log, @"send0:/redirect/1 send302:/text response data finish ");
+  EQI(old.response.statusCode, 302);
+  old.choose = ^(NSURLRequest *r, NSURLResponse *from) {
+    NSMutableURLRequest *more = [r mutableCopy];
+    [more setValue:from ? @"second" : @"first" forHTTPHeaderField:from ? @"X-Two" : @"X-One"];
+    return (NSURLRequest *)more;
+  };
+  run(old, redirectTo(@"/echo"));
+  NSDictionary *echo = [NSJSONSerialization JSONObjectWithData:old.data options:0 error:NULL];
+  EQ(echo[@"headers"][@"x-one"], @"first");
+  EQ(echo[@"headers"][@"x-two"], @"second");
+  old.choose = nil;
+  run(old, redirectTo(@"file:///etc/passwd"));
+  EQI(old.error.code, NSURLErrorUnsupportedURL);
+  run(old, request(@"/text", @"POST", @"twelve bytes"));
+  EQ(old.log, @"send0:/text sent12 response data finish ");
+
+  [NSURLCache.sharedURLCache removeAllCachedResponses];
+  old.uncached = YES;
+  run(old, @"/cached/old");
+  EQ(old.log, @"send0:/cached/old response data cache finish ");
+  old.uncached = NO;
+  run(old, @"/cached/old");
+  EQ(text(old), @"copy 2");
+  run(old, @"/cached/old");
+  EQ(text(old), @"copy 2");
+  [NSURLCache.sharedURLCache removeAllCachedResponses];
+
+  // Passwords
+  NSURLCredentialPersistence none = NSURLCredentialPersistenceNone;
+  NSURLCredential *right = [NSURLCredential credentialWithUser:@"user" password:@"pa:ss" persistence:none];
+  NSURLCredential *wrong = [NSURLCredential credentialWithUser:@"user" password:@"wrong" persistence:none];
+  run(old, @"/auth");  // nobody to ask
+  EQI(old.response.statusCode, 401);
+  old = [OldModern new];
+  old.credential = right;
+  old.twice = YES;
+  run(old, @"/auth");
+  EQ(old.log, @"send0:/auth HTTPBasic0 response data finish ");
+  EQ(text(old), @"welcome");
+  old.credential = wrong;
+  run(old, @"/auth");
+  EQ(old.log, @"send0:/auth HTTPBasic0 HTTPBasic1 response data finish ");
+  EQI(old.response.statusCode, 401);
+  old.refuse = YES;
+  run(old, @"/auth");
+  EQ(old.log, @"send0:/auth HTTPBasic0 error-1012 ");
+  EQ(old.error.domain, NSURLErrorDomain);
+  EQ(old.error.userInfo[NSURLErrorFailingURLStringErrorKey], at(@"/auth").absoluteString);
+  OldPair *pair = [OldPair new];
+  pair.credential = right;
+  run(pair, @"/auth");
+  EQ(pair.log, @"send0:/auth canHTTPBasic HTTPBasic0 response data finish ");
+  EQ(text(pair), @"welcome");
+  pair.cannot = YES;
+  run(pair, @"/auth");
+  EQ(pair.log, @"send0:/auth canHTTPBasic response data finish ");
+  EQI(pair.response.statusCode, 401);
+
+  // The certificate: what the app refuses gets no request.
+  int before = get(fresh(), @"/count/pinned").text.intValue;
+  old = [OldModern new];
+  old.refuse = YES;
+  run(old, secure(@"/pinned"));
+  EQ(old.log, @"send0:/pinned ServerTrust0 error-1012 ");
+  pair.refuse = YES;
+  pair.cannot = NO;
+  run(pair, secure(@"/pinned"));
+  EQ(pair.log, @"send0:/pinned canServerTrust ServerTrust0 error-1012 ");
+  OK(SecTrustGetCertificateCount(pair.challenge.protectionSpace.serverTrust) == 2);
+  EQI(get(fresh(), @"/count/pinned").text.intValue, before);
+  old.refuse = pair.refuse = NO;
+  run(old, secure(@"/text"));
+  EQ(old.log, @"send0:/text ServerTrust0 response data finish ");
+  run(pair, secure(@"/text"));
+  EQ(pair.log, @"send0:/text canServerTrust ServerTrust0 response data finish ");
+  pair.cannot = YES;  // the system decides
+  run(pair, secure(@"/text"));
+  EQ(pair.log, @"send0:/text canServerTrust response data finish ");
+
+  // Without canAuthenticate...; and the stored password, which is not used when the delegate says so.
+  OldLast *last = [OldLast new];
+  run(last, secure(@"/text"));
+  EQ(last.log, @"send0:/text storage response data finish ");
+  last.credential = wrong;
+  run(last, @"/auth");
+  EQ(last.log, @"send0:/auth storage HTTPBasic0 HTTPBasic1 response data finish ");
+  NSURLProtectionSpace *space = last.challenge.protectionSpace;
+  [NSURLCredentialStorage.sharedCredentialStorage setDefaultCredential:right forProtectionSpace:space];
+  EQ([NSURLCredentialStorage.sharedCredentialStorage defaultCredentialForProtectionSpace:space], right);
+  run(last, @"/auth");
+  EQ(last.challenge.proposedCredential, right);
+  last.noStorage = YES;
+  run(last, @"/auth");
+  EQ(last.challenge.proposedCredential, nil);
+  [NSURLCredentialStorage.sharedCredentialStorage removeCredential:right forProtectionSpace:space];
+
+  // Until it is told to start, nothing happens; and once cancelled, nothing more.
+  old = [Old new];
+  NSURLRequest *plain = request(@"/text", @"GET", nil);
+  NSURLConnection *c = [[NSURLConnection alloc] initWithRequest:plain delegate:old startImmediately:NO];
+  EQ(c.currentRequest.URL, at(@"/text"));
+  Wait(0.3, ^{ return NO; });
+  EQ(old.log, @"");
+  [c start];
+  OK(Wait(10, ^{ return old.done; }));
+  EQ(text(old), @"hello");
+  old = [Old new];
+  c = [NSURLConnection connectionWithRequest:request(@"/text", @"GET", nil) delegate:old];
+  [c cancel];
+  Wait(0.3, ^{ return NO; });
+  EQ(old.log, @"");
+}

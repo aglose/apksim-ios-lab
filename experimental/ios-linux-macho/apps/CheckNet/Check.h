@@ -31,5 +31,6 @@ void CheckTrust(void);
 void CheckRedirects(void);
 void CheckCookies(void);
 void CheckRefused(void);
+void CheckConnection(void);
 void CheckOffline(void);
 void CheckProxy(void);
