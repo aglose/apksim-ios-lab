@@ -14,7 +14,8 @@
 }
 - (CFTypeID)_cfTypeID { return CGPathGetTypeID(); }
 - (BOOL)isEqual:(id)other {
-  return other == self || ([other isKindOfClass:[ApxCGPath class]] && CGPathEqualToPath((CGPathRef)self, (CGPathRef)other));
+  return other == self ||
+         ([other isKindOfClass:[ApxCGPath class]] && CGPathEqualToPath((CGPathRef)self, (CGPathRef)other));
 }
 - (NSUInteger)hash { return count * 31 + (pointCount ? (NSUInteger)(long)points[pointCount - 1].x : 0); }
 @end
@@ -72,8 +73,12 @@ static ApxCGPath *copy(CGPathRef path, const CGAffineTransform *m, bool isMutabl
   return p;
 }
 
-CGPathRef CGPathCreateCopy(CGPathRef p) { return !p || !obj(p)->isMutable ? CGPathRetain(p) : (CGPathRef)copy(p, NULL, false); }
-CGPathRef CGPathCreateCopyByTransformingPath(CGPathRef p, const CGAffineTransform *m) { return (CGPathRef)copy(p, m, false); }
+CGPathRef CGPathCreateCopy(CGPathRef p) {
+  return !p || !obj(p)->isMutable ? CGPathRetain(p) : (CGPathRef)copy(p, NULL, false);
+}
+CGPathRef CGPathCreateCopyByTransformingPath(CGPathRef p, const CGAffineTransform *m) {
+  return (CGPathRef)copy(p, m, false);
+}
 CGMutablePathRef CGPathCreateMutableCopy(CGPathRef p) { return (CGMutablePathRef)copy(p, NULL, true); }
 CGMutablePathRef CGPathCreateMutableCopyByTransformingPath(CGPathRef p, const CGAffineTransform *m) {
   return (CGMutablePathRef)copy(p, m, true);
@@ -133,21 +138,23 @@ void CGPathAddLineToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloa
   reopen(obj(p));
   add(obj(p), kCGPathElementAddLineToPoint, &q);
 }
-void CGPathAddQuadCurveToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloat cx, CGFloat cy, CGFloat x, CGFloat y) {
+void CGPathAddQuadCurveToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloat cx, CGFloat cy, CGFloat x,
+                               CGFloat y) {
   if (!ready(p)) return;
   CGPoint q[2] = {map(m, cx, cy), map(m, x, y)};
   reopen(obj(p));
   add(obj(p), kCGPathElementAddQuadCurveToPoint, q);
 }
-void CGPathAddCurveToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloat ax, CGFloat ay, CGFloat bx, CGFloat by, CGFloat x,
-                           CGFloat y) {
+void CGPathAddCurveToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloat ax, CGFloat ay, CGFloat bx,
+                           CGFloat by, CGFloat x, CGFloat y) {
   if (!ready(p)) return;
   CGPoint q[3] = {map(m, ax, ay), map(m, bx, by), map(m, x, y)};
   reopen(obj(p));
   add(obj(p), kCGPathElementAddCurveToPoint, q);
 }
 void CGPathCloseSubpath(CGMutablePathRef p) {
-  if (ready(p) && obj(p)->types[obj(p)->count - 1] != kCGPathElementCloseSubpath) add(obj(p), kCGPathElementCloseSubpath, NULL);
+  if (ready(p) && obj(p)->types[obj(p)->count - 1] != kCGPathElementCloseSubpath)
+    add(obj(p), kCGPathElementCloseSubpath, NULL);
 }
 
 void CGPathAddRect(CGMutablePathRef p, const CGAffineTransform *m, CGRect r) {
@@ -176,7 +183,8 @@ void CGPathAddRoundedRect(CGMutablePathRef p, const CGAffineTransform *m, CGRect
     CGPathAddRect(p, m, r);
     return;
   }
-  CGFloat x0 = r.origin.x, y0 = r.origin.y, x1 = x0 + r.size.width, y1 = y0 + r.size.height, kw = w * (1 - KAPPA), kh = h * (1 - KAPPA);
+  CGFloat x0 = r.origin.x, y0 = r.origin.y, x1 = x0 + r.size.width, y1 = y0 + r.size.height, kw = w * (1 - KAPPA),
+          kh = h * (1 - KAPPA);
   CGPathMoveToPoint(p, m, x1, (y0 + y1) / 2);
   CGPathAddLineToPoint(p, m, x1, y1 - h);
   CGPathAddCurveToPoint(p, m, x1, y1 - kh, x1 - kw, y1, x1 - w, y1);
@@ -192,7 +200,8 @@ void CGPathAddRoundedRect(CGMutablePathRef p, const CGAffineTransform *m, CGRect
 void CGPathAddEllipseInRect(CGMutablePathRef p, const CGAffineTransform *m, CGRect r) {
   if (!p || CGRectIsNull(r)) return;
   r = CGRectStandardize(r);
-  CGFloat rx = r.size.width / 2, ry = r.size.height / 2, cx = r.origin.x + rx, cy = r.origin.y + ry, kx = rx * KAPPA, ky = ry * KAPPA;
+  CGFloat rx = r.size.width / 2, ry = r.size.height / 2, cx = r.origin.x + rx, cy = r.origin.y + ry, kx = rx * KAPPA,
+          ky = ry * KAPPA;
   CGPathMoveToPoint(p, m, cx + rx, cy);
   CGPathAddCurveToPoint(p, m, cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
   CGPathAddCurveToPoint(p, m, cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
@@ -201,7 +210,8 @@ void CGPathAddEllipseInRect(CGMutablePathRef p, const CGAffineTransform *m, CGRe
   CGPathCloseSubpath(p);
 }
 
-void CGPathAddRelativeArc(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x, CGFloat y, CGFloat radius, CGFloat a, CGFloat delta) {
+void CGPathAddRelativeArc(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x, CGFloat y, CGFloat radius,
+                          CGFloat a, CGFloat delta) {
   if (!p || !isfinite(a) || !isfinite(delta)) return;
   CGFloat sx = x + radius * cos(a), sy = y + radius * sin(a);
   if (obj(p)->count) CGPathAddLineToPoint(p, m, sx, sy); else CGPathMoveToPoint(p, m, sx, sy);
@@ -213,12 +223,13 @@ void CGPathAddRelativeArc(CGMutablePathRef p, const CGAffineTransform *m, CGFloa
   CGFloat step = delta / n, k = 4.0 / 3 * tan(step / 4) * radius;
   for (int i = 0; i < n; i++, a += step) {
     CGFloat b = a + step, c0 = cos(a), s0 = sin(a), c1 = cos(b), s1 = sin(b);
-    CGPathAddCurveToPoint(p, m, x + radius * c0 - k * s0, y + radius * s0 + k * c0, x + radius * c1 + k * s1, y + radius * s1 - k * c1,
-                          x + radius * c1, y + radius * s1);
+    CGPathAddCurveToPoint(p, m, x + radius * c0 - k * s0, y + radius * s0 + k * c0, x + radius * c1 + k * s1,
+                          y + radius * s1 - k * c1, x + radius * c1, y + radius * s1);
   }
 }
 
-void CGPathAddArc(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x, CGFloat y, CGFloat radius, CGFloat a, CGFloat b, bool clockwise) {
+void CGPathAddArc(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x, CGFloat y, CGFloat radius, CGFloat a,
+                  CGFloat b, bool clockwise) {
   if (!isfinite(a) || !isfinite(b)) return;
   // clockwise is as seen with y up: angles going down.
   CGFloat delta = b - a;
@@ -228,7 +239,8 @@ void CGPathAddArc(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x, CGF
   CGPathAddRelativeArc(p, m, x, y, radius, a, delta);
 }
 
-void CGPathAddArcToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat radius) {
+void CGPathAddArcToPoint(CGMutablePathRef p, const CGAffineTransform *m, CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2,
+                         CGFloat radius) {
   if (!ready(p)) return;
   CGPoint s = obj(p)->current;
   if (m) s = CGPointApplyAffineTransform(s, CGAffineTransformInvert(*m));
@@ -277,8 +289,10 @@ bool CGPathIsRect(CGPathRef path, CGRect *rect) {
   if ((p->count != 5 && p->count != 4) || p->types[0] != kCGPathElementMoveToPoint) return false;
   for (int i = 1; i < 4; i++)
     if (p->types[i] != kCGPathElementAddLineToPoint) return false;
-  if (p->count == 5 && p->types[4] == kCGPathElementAddLineToPoint && !CGPointEqualToPoint(p->points[4], p->points[0])) return false;
-  if (p->count == 5 && p->types[4] > kCGPathElementAddLineToPoint && p->types[4] != kCGPathElementCloseSubpath) return false;
+  if (p->count == 5 && p->types[4] == kCGPathElementAddLineToPoint && !CGPointEqualToPoint(p->points[4], p->points[0]))
+    return false;
+  if (p->count == 5 && p->types[4] > kCGPathElementAddLineToPoint && p->types[4] != kCGPathElementCloseSubpath)
+    return false;
   const CGPoint *q = p->points;
   bool a = q[0].y == q[1].y && q[1].x == q[2].x && q[2].y == q[3].y && q[3].x == q[0].x;
   bool b = q[0].x == q[1].x && q[1].y == q[2].y && q[2].x == q[3].x && q[3].y == q[0].y;
@@ -322,7 +336,8 @@ CGRect CGPathGetPathBoundingBox(CGPathRef path) {
       CGPoint c[3];
       if (n == 2) raise(q, from, c); else memcpy(c, q, sizeof c);
       for (int axis = 0; axis < 2; axis++) {
-        CGFloat p0 = axis ? from.y : from.x, p1 = axis ? c[0].y : c[0].x, p2 = axis ? c[1].y : c[1].x, p3 = axis ? c[2].y : c[2].x;
+        CGFloat p0 = axis ? from.y : from.x, p1 = axis ? c[0].y : c[0].x, p2 = axis ? c[1].y : c[1].x,
+                p3 = axis ? c[2].y : c[2].x;
         CGFloat A = -p0 + 3 * p1 - 3 * p2 + p3, B = 2 * (p0 - 2 * p1 + p2), C = p1 - p0, roots[2];
         int k = 0;
         if (fabs(A) < 1e-12) {
@@ -399,7 +414,8 @@ static Lines flatten(ApxCGPath *p) {
       } else {
         CGPoint c[3];
         if (n == 2) raise(q, from, c); else memcpy(c, q, sizeof c);
-        CGFloat span = hypot(c[0].x - from.x, c[0].y - from.y) + hypot(c[1].x - c[0].x, c[1].y - c[0].y) + hypot(c[2].x - c[1].x, c[2].y - c[1].y);
+        CGFloat span = hypot(c[0].x - from.x, c[0].y - from.y) + hypot(c[1].x - c[0].x, c[1].y - c[0].y) +
+                       hypot(c[2].x - c[1].x, c[2].y - c[1].y);
         int steps = (int)fmin(200, fmax(8, 3 * sqrt(span)));
         for (int k = 1; k < steps; k++) {
           CGFloat t = (CGFloat)k / steps;
@@ -439,8 +455,8 @@ bool CGPathContainsPoint(CGPathRef path, const CGAffineTransform *m, CGPoint pt,
   return eo ? crossings & 1 : winding != 0;
 }
 
-// The outline is a union of pieces (one quadrilateral per segment, one shape per join and cap), all wound the same way, so
-// filling it with the winding rule, clipping to it and hit testing are right. Its element list is not Apple's.
+// The outline is a union of pieces (one quadrilateral per segment, one shape per join and cap), all wound the same way,
+// so filling it with the winding rule, clipping to it and hit testing are right. Its element list is not Apple's.
 static void piece(CGMutablePathRef out, const CGAffineTransform *m, CGPoint *p, int n) {
   CGFloat area = 0;
   for (int i = 0; i < n; i++) area += p[i].x * p[(i + 1) % n].y - p[(i + 1) % n].x * p[i].y;
@@ -455,7 +471,8 @@ static void piece(CGMutablePathRef out, const CGAffineTransform *m, CGPoint *p, 
   CGPathCloseSubpath(out);
 }
 
-static void stroke_line(CGMutablePathRef out, const CGAffineTransform *m, const Line *l, CGFloat r, CGLineCap cap, CGLineJoin join, CGFloat miter) {
+static void stroke_line(CGMutablePathRef out, const CGAffineTransform *m, const Line *l, CGFloat r, CGLineCap cap,
+                        CGLineJoin join, CGFloat miter) {
   size_t n = l->n, segments = l->closed && n > 1 ? n : n - 1;
   if (n == 1) {
     CGPoint c = l->p[0];
@@ -474,7 +491,10 @@ static void stroke_line(CGMutablePathRef out, const CGAffineTransform *m, const 
       if (first) a1 = CGPointMake(a.x - dx * r, a.y - dy * r);
       if (last) b1 = CGPointMake(b.x + dx * r, b.y + dy * r);
     }
-    CGPoint quad[4] = {{a1.x - dy * r, a1.y + dx * r}, {b1.x - dy * r, b1.y + dx * r}, {b1.x + dy * r, b1.y - dx * r}, {a1.x + dy * r, a1.y - dx * r}};
+    CGPoint quad[4] = {{a1.x - dy * r, a1.y + dx * r},
+                       {b1.x - dy * r, b1.y + dx * r},
+                       {b1.x + dy * r, b1.y - dx * r},
+                       {a1.x + dy * r, a1.y - dx * r}};
     piece(out, m, quad, 4);
     if (cap == kCGLineCapRound && first) CGPathAddEllipseInRect(out, m, CGRectMake(a.x - r, a.y - r, 2 * r, 2 * r));
     if (cap == kCGLineCapRound && last) CGPathAddEllipseInRect(out, m, CGRectMake(b.x - r, b.y - r, 2 * r, 2 * r));
@@ -502,7 +522,8 @@ static void stroke_line(CGMutablePathRef out, const CGAffineTransform *m, const 
   }
 }
 
-CGPathRef CGPathCreateCopyByStrokingPath(CGPathRef path, const CGAffineTransform *m, CGFloat width, CGLineCap cap, CGLineJoin join, CGFloat miter) {
+CGPathRef CGPathCreateCopyByStrokingPath(CGPathRef path, const CGAffineTransform *m, CGFloat width, CGLineCap cap,
+                                         CGLineJoin join, CGFloat miter) {
   if (!path) return NULL;
   CGMutablePathRef out = CGPathCreateMutable();
   Lines all = flatten(obj(path));
@@ -511,7 +532,8 @@ CGPathRef CGPathCreateCopyByStrokingPath(CGPathRef path, const CGAffineTransform
   return frozen(out);
 }
 
-CGPathRef CGPathCreateCopyByDashingPath(CGPathRef path, const CGAffineTransform *m, CGFloat phase, const CGFloat *lengths, size_t count) {
+CGPathRef CGPathCreateCopyByDashingPath(CGPathRef path, const CGAffineTransform *m, CGFloat phase,
+                                        const CGFloat *lengths, size_t count) {
   if (!path) return NULL;
   CGFloat total = 0;
   for (size_t i = 0; i < count; i++) total += fabs(lengths[i]);

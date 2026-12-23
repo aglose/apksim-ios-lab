@@ -17,8 +17,15 @@ enum { CAIRO_PATH_MOVE_TO, CAIRO_PATH_LINE_TO, CAIRO_PATH_CURVE_TO, CAIRO_PATH_C
 enum { CAIRO_FORMAT_ARGB32, CAIRO_FORMAT_RGB24, CAIRO_FORMAT_A8 };
 enum { CAIRO_CONTENT_COLOR = 0x1000, CAIRO_CONTENT_ALPHA = 0x2000, CAIRO_CONTENT_COLOR_ALPHA = 0x3000 };
 enum { CAIRO_FILL_RULE_WINDING, CAIRO_FILL_RULE_EVEN_ODD };
-enum { CAIRO_ANTIALIAS_DEFAULT, CAIRO_ANTIALIAS_NONE, CAIRO_ANTIALIAS_GRAY, CAIRO_ANTIALIAS_SUBPIXEL, CAIRO_ANTIALIAS_FAST,
-       CAIRO_ANTIALIAS_GOOD, CAIRO_ANTIALIAS_BEST };
+enum {
+  CAIRO_ANTIALIAS_DEFAULT,
+  CAIRO_ANTIALIAS_NONE,
+  CAIRO_ANTIALIAS_GRAY,
+  CAIRO_ANTIALIAS_SUBPIXEL,
+  CAIRO_ANTIALIAS_FAST,
+  CAIRO_ANTIALIAS_GOOD,
+  CAIRO_ANTIALIAS_BEST
+};
 enum { CAIRO_EXTEND_NONE, CAIRO_EXTEND_REPEAT, CAIRO_EXTEND_REFLECT, CAIRO_EXTEND_PAD };
 enum { CAIRO_FILTER_FAST, CAIRO_FILTER_GOOD, CAIRO_FILTER_BEST, CAIRO_FILTER_NEAREST, CAIRO_FILTER_BILINEAR };
 enum {
@@ -36,9 +43,11 @@ extern void cairo_destroy(cairo_t *);
 extern int cairo_status(cairo_t *);
 extern void cairo_save(cairo_t *), cairo_restore(cairo_t *);
 extern cairo_surface_t *cairo_get_target(cairo_t *), *cairo_get_group_target(cairo_t *);
-extern void cairo_push_group(cairo_t *), cairo_push_group_with_content(cairo_t *, int), cairo_pop_group_to_source(cairo_t *);
+extern void cairo_push_group(cairo_t *), cairo_push_group_with_content(cairo_t *, int),
+    cairo_pop_group_to_source(cairo_t *);
 extern cairo_pattern_t *cairo_pop_group(cairo_t *);
-extern void cairo_set_operator(cairo_t *, int), cairo_set_antialias(cairo_t *, int), cairo_set_fill_rule(cairo_t *, int);
+extern void cairo_set_operator(cairo_t *, int), cairo_set_antialias(cairo_t *, int),
+    cairo_set_fill_rule(cairo_t *, int);
 extern int cairo_get_operator(cairo_t *);
 extern void cairo_set_source(cairo_t *, cairo_pattern_t *);
 extern cairo_pattern_t *cairo_get_source(cairo_t *);
@@ -48,7 +57,8 @@ extern void cairo_set_source_surface(cairo_t *, cairo_surface_t *, double, doubl
 extern void cairo_set_tolerance(cairo_t *, double), cairo_set_line_width(cairo_t *, double);
 extern void cairo_set_line_cap(cairo_t *, int), cairo_set_line_join(cairo_t *, int);
 extern void cairo_set_dash(cairo_t *, const double *, int, double), cairo_set_miter_limit(cairo_t *, double);
-extern void cairo_translate(cairo_t *, double, double), cairo_scale(cairo_t *, double, double), cairo_rotate(cairo_t *, double);
+extern void cairo_translate(cairo_t *, double, double), cairo_scale(cairo_t *, double, double),
+    cairo_rotate(cairo_t *, double);
 extern void cairo_transform(cairo_t *, const cairo_matrix_t *), cairo_set_matrix(cairo_t *, const cairo_matrix_t *);
 extern void cairo_get_matrix(cairo_t *, cairo_matrix_t *), cairo_identity_matrix(cairo_t *);
 extern void cairo_new_path(cairo_t *), cairo_new_sub_path(cairo_t *), cairo_close_path(cairo_t *);
@@ -61,7 +71,8 @@ extern void cairo_path_extents(cairo_t *, double *, double *, double *, double *
 extern int cairo_has_current_point(cairo_t *);
 extern void cairo_paint(cairo_t *), cairo_paint_with_alpha(cairo_t *, double);
 extern void cairo_mask(cairo_t *, cairo_pattern_t *), cairo_mask_surface(cairo_t *, cairo_surface_t *, double, double);
-extern void cairo_stroke(cairo_t *), cairo_stroke_preserve(cairo_t *), cairo_fill(cairo_t *), cairo_fill_preserve(cairo_t *);
+extern void cairo_stroke(cairo_t *), cairo_stroke_preserve(cairo_t *), cairo_fill(cairo_t *),
+    cairo_fill_preserve(cairo_t *);
 extern int cairo_in_fill(cairo_t *, double, double), cairo_in_stroke(cairo_t *, double, double);
 extern void cairo_stroke_extents(cairo_t *, double *, double *, double *, double *);
 extern void cairo_fill_extents(cairo_t *, double *, double *, double *, double *);
@@ -80,8 +91,10 @@ extern cairo_surface_t *cairo_surface_create_for_rectangle(cairo_surface_t *, do
 extern cairo_surface_t *cairo_recording_surface_create(int, const cairo_rectangle_t *);
 extern void cairo_recording_surface_ink_extents(cairo_surface_t *, double *, double *, double *, double *);
 extern cairo_surface_t *cairo_surface_reference(cairo_surface_t *);
-extern void cairo_surface_destroy(cairo_surface_t *), cairo_surface_flush(cairo_surface_t *), cairo_surface_finish(cairo_surface_t *);
-extern void cairo_surface_mark_dirty(cairo_surface_t *), cairo_surface_mark_dirty_rectangle(cairo_surface_t *, int, int, int, int);
+extern void cairo_surface_destroy(cairo_surface_t *), cairo_surface_flush(cairo_surface_t *),
+    cairo_surface_finish(cairo_surface_t *);
+extern void cairo_surface_mark_dirty(cairo_surface_t *),
+    cairo_surface_mark_dirty_rectangle(cairo_surface_t *, int, int, int, int);
 extern int cairo_surface_status(cairo_surface_t *), cairo_surface_get_type(cairo_surface_t *);
 extern void cairo_surface_set_device_offset(cairo_surface_t *, double, double);
 extern void cairo_surface_get_device_offset(cairo_surface_t *, double *, double *);
@@ -91,18 +104,22 @@ extern cairo_pattern_t *cairo_pattern_create_linear(double, double, double, doub
 extern cairo_pattern_t *cairo_pattern_create_radial(double, double, double, double, double, double);
 extern cairo_pattern_t *cairo_pattern_create_mesh(void);
 extern void cairo_mesh_pattern_begin_patch(cairo_pattern_t *), cairo_mesh_pattern_end_patch(cairo_pattern_t *);
-extern void cairo_mesh_pattern_move_to(cairo_pattern_t *, double, double), cairo_mesh_pattern_line_to(cairo_pattern_t *, double, double);
+extern void cairo_mesh_pattern_move_to(cairo_pattern_t *, double, double),
+    cairo_mesh_pattern_line_to(cairo_pattern_t *, double, double);
 extern void cairo_mesh_pattern_curve_to(cairo_pattern_t *, double, double, double, double, double, double);
 extern void cairo_mesh_pattern_set_corner_color_rgba(cairo_pattern_t *, unsigned, double, double, double, double);
 extern cairo_pattern_t *cairo_pattern_reference(cairo_pattern_t *);
-extern void cairo_pattern_destroy(cairo_pattern_t *), cairo_pattern_set_matrix(cairo_pattern_t *, const cairo_matrix_t *);
+extern void cairo_pattern_destroy(cairo_pattern_t *),
+    cairo_pattern_set_matrix(cairo_pattern_t *, const cairo_matrix_t *);
 extern void cairo_pattern_set_extend(cairo_pattern_t *, int), cairo_pattern_set_filter(cairo_pattern_t *, int);
 extern void cairo_pattern_add_color_stop_rgba(cairo_pattern_t *, double, double, double, double, double);
 extern void cairo_matrix_init(cairo_matrix_t *, double, double, double, double, double, double);
-extern void cairo_matrix_init_translate(cairo_matrix_t *, double, double), cairo_matrix_init_scale(cairo_matrix_t *, double, double);
+extern void cairo_matrix_init_translate(cairo_matrix_t *, double, double),
+    cairo_matrix_init_scale(cairo_matrix_t *, double, double);
 extern void cairo_matrix_multiply(cairo_matrix_t *, const cairo_matrix_t *, const cairo_matrix_t *);
 extern int cairo_matrix_invert(cairo_matrix_t *);
 extern void cairo_matrix_transform_point(const cairo_matrix_t *, double *, double *);
-extern void cairo_user_to_device(cairo_t *, double *, double *), cairo_user_to_device_distance(cairo_t *, double *, double *);
+extern void cairo_user_to_device(cairo_t *, double *, double *),
+    cairo_user_to_device_distance(cairo_t *, double *, double *);
 extern void cairo_device_to_user(cairo_t *, double *, double *);
 #endif

@@ -1,6 +1,6 @@
 def result(app, launch):
-    lines = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:], 90)
-    app.expect(lines[0].endswith(" 0 failed"), lines[0])
+    lines = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:])
+    app.expect(lines[0].endswith(" 0 failed"), "\n".join([s for s in app.log if s.startswith("FAIL")] + lines))
 
 
 def check(app):

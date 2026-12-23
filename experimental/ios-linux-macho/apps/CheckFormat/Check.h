@@ -26,4 +26,5 @@ NSDate *At(NSString *local, NSString *zone);  // "2023-07-04 15:08:09"
 void CheckSets(void), CheckIndexes(void), CheckAttributed(void), CheckScanner(void), CheckDecimal(void), CheckNumbers(void),
     CheckSpelling(void), CheckBytes(void), CheckZones(void), CheckLocales(void), CheckCalendar(void), CheckSearch(void),
     CheckDateFormat(void), CheckTemplates(void), CheckParsing(void), CheckISO(void), CheckRelative(void), CheckDurations(void),
-    CheckIntervals(void), CheckMeasurements(void), CheckProgress(void), CheckUndo(void);
+    CheckIntervals(void), CheckMeasurements(void), CheckNumberTable(void), CheckDateTable(void), CheckRelativeTable(void),
+    CheckUnitTable(void), CheckProgress(void), CheckUndo(void), CheckArchive(void), CheckThreads(void);

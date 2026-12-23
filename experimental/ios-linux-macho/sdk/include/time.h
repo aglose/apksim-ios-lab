@@ -13,9 +13,14 @@ time_t time(time_t *), mktime(struct tm *), timegm(struct tm *);
 clock_t clock(void);
 double difftime(time_t, time_t);
 struct tm *gmtime(const time_t *), *localtime(const time_t *), *gmtime_r(const time_t *, struct tm *), *localtime_r(const time_t *, struct tm *);
-size_t strftime(char *restrict, size_t, const char *restrict, const struct tm *restrict);
+size_t strftime(char *__restrict, size_t, const char *__restrict, const struct tm *__restrict);
 int nanosleep(const struct timespec *, struct timespec *), clock_gettime(clockid_t, struct timespec *);
 uint64_t clock_gettime_nsec_np(clockid_t);
 void tzset(void);
+char *asctime(const struct tm *), *ctime(const time_t *), *asctime_r(const struct tm *__restrict, char *__restrict), *ctime_r(const time_t *, char *), *strptime(const char *__restrict, const char *__restrict, struct tm *__restrict);
+int clock_getres(clockid_t, struct timespec *);
+extern char *tzname[];
+extern long timezone;
+extern int daylight;
 __END_DECLS
 #endif

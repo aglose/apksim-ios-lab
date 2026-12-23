@@ -44,23 +44,31 @@ typedef struct {
 @end
 @implementation ApxTextLine
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<ApxTextLine %@ baseline %g%s>", NSStringFromRange(_range), _baseline, _truncated ? " truncated" : ""];
+  return [NSString stringWithFormat:@"<ApxTextLine %@ baseline %g%s>", NSStringFromRange(_range), _baseline,
+                                    _truncated ? " truncated" : ""];
 }
 @end
 
 // ---- Characters ----
 
-static bool is_space(uint16_t c) { return c == ' ' || c == '\t' || (c >= 0x2000 && c <= 0x200B && c != 0x2007) || c == 0x3000 || c == 0x1680; }
-static bool is_newline(uint16_t c) { return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 || c == 0x85 || c == '\f' || c == '\v'; }
-static bool is_glue(uint16_t c) { return c == 0xA0 || c == 0x202F || c == 0x2007 || c == 0x2060 || c == 0xFEFF || c == 0x200D; }
+static bool is_space(uint16_t c) {
+  return c == ' ' || c == '\t' || (c >= 0x2000 && c <= 0x200B && c != 0x2007) || c == 0x3000 || c == 0x1680;
+}
+static bool is_newline(uint16_t c) {
+  return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 || c == 0x85 || c == '\f' || c == '\v';
+}
+static bool is_glue(uint16_t c) {
+  return c == 0xA0 || c == 0x202F || c == 0x2007 || c == 0x2060 || c == 0xFEFF || c == 0x200D;
+}
 static bool is_letter(uint32_t c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c < 0x2000 && c != 0xD7 && c != 0xF7);
 }
 // Scripts written without spaces, and emoji: lines break between any two of them.
 static bool is_ideographic(uint32_t c) {
-  return (c >= 0x2E80 && c <= 0x303F) || (c >= 0x3040 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0xA000 && c <= 0xA4CF) ||
-         (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF) ||
-         (c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x20000 && c <= 0x3FFFD) || c == 0xFFFC;
+  return (c >= 0x2E80 && c <= 0x303F) || (c >= 0x3040 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
+         (c >= 0xA000 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) ||
+         (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x1F000 && c <= 0x1FAFF) ||
+         (c >= 0x20000 && c <= 0x3FFFD) || c == 0xFFFC;
 }
 static bool in(uint32_t c, const uint16_t *set) {
   for (; *set; set++)
@@ -68,20 +76,25 @@ static bool in(uint32_t c, const uint16_t *set) {
   return false;
 }
 static bool closes(uint32_t c) {  // never first on a line
-  static const uint16_t set[] = {'!', ',', '.', ':', ';', '?', ')', ']', '}', '%', 0x2019, 0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D,
-                                 0x300F, 0x3011, 0x3015, 0x301C, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
-                                 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FB, 0x30FC, 0xFF01, 0xFF09,
-                                 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D, 0};
+  static const uint16_t set[] = {'!',    ',',    '.',    ':',    ';',    '?',    ')',    ']',    '}',    '%',    0x2019,
+                                 0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015,
+                                 0x301C, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
+                                 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FB,
+                                 0x30FC, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D, 0};
   return in(c, set);
 }
 static bool opens(uint32_t c) {  // never last
-  static const uint16_t set[] = {'(', '[', '{', 0x2018, 0x201C, 0x3008, 0x300A, 0x300C, 0x300E, 0x3010, 0x3014, 0xFF08, 0xFF3B, 0xFF5B, 0};
+  static const uint16_t set[] = {'(',    '[',    '{',    0x2018, 0x201C, 0x3008, 0x300A, 0x300C,
+                                 0x300E, 0x3010, 0x3014, 0xFF08, 0xFF3B, 0xFF5B, 0};
   return in(c, set);
 }
-static bool is_rtl(uint16_t c) { return (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFE); }
+static bool is_rtl(uint16_t c) {
+  return (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFE);
+}
 
 static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
-  if ((t[i] & 0xFC00) == 0xD800 && i + 1 < n && (t[i + 1] & 0xFC00) == 0xDC00) return 0x10000 + ((t[i] & 0x3FF) << 10) + (t[i + 1] & 0x3FF);
+  if ((t[i] & 0xFC00) == 0xD800 && i + 1 < n && (t[i + 1] & 0xFC00) == 0xDC00)
+    return 0x10000 + ((t[i] & 0x3FF) << 10) + (t[i + 1] & 0x3FF);
   return t[i];
 }
 
@@ -210,7 +223,9 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       for (NSUInteger k = from; k < to; k++) {
         uint16_t c = _text[k];
         bool low = (c & 0xFC00) == 0xDC00 && k > 0 && (_text[k - 1] & 0xFC00) == 0xD800;
-        _inside[k] = k > 0 && (low || (_advance[k] == 0 && c >= 0x300 && c != 0x200B && !is_newline(_text[k - 1]) && !is_newline(c)));
+        _inside[k] =
+            k > 0 &&
+            (low || (_advance[k] == 0 && c >= 0x300 && c != 0x200B && !is_newline(_text[k - 1]) && !is_newline(c)));
         if (_inside[k] || is_newline(c)) _advance[k] = 0;
         else if (c == '\t' && !_secure) _advance[k] = 0;  // known when the line is laid out
         else _advance[k] = (_secure ? bullet : _advance[k]) + r->kern;
@@ -249,7 +264,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
 - (CGFloat)tabFrom_:(CGFloat)x style:(NSParagraphStyle *)style {
   for (NSTextTab *stop in style.tabStops)
     if (stop.location > x + SLOP) {
-      if (stop.alignment != NSTextAlignmentLeft && stop.alignment != NSTextAlignmentNatural) apx_gap("NSTextTab: every tab stop aligns left");
+      if (stop.alignment != NSTextAlignmentLeft && stop.alignment != NSTextAlignmentNatural)
+        apx_gap("NSTextTab: every tab stop aligns left");
       return stop.location - x;
     }
   CGFloat step = style.defaultTabInterval > 0 ? style.defaultTabInterval : 28;
@@ -300,7 +316,10 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
 }
 
 - (NSParagraphStyle *)styleAt_:(NSUInteger)i {
-  NSParagraphStyle *s = _runCount && i <= _length ? _runs[[self runAt_:i < _length ? i : _length - 1]].attributes[NSParagraphStyleAttributeName] : nil;
+  NSParagraphStyle *s =
+      _runCount && i <= _length
+          ? _runs[[self runAt_:i < _length ? i : _length - 1]].attributes[NSParagraphStyleAttributeName]
+          : nil;
   return s ?: [NSParagraphStyle defaultParagraphStyle];
 }
 
@@ -322,7 +341,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (end + 1 < _length && _text[end] == '\r' && _text[end + 1] == '\n') next = end + 2;
     bool sameParagraph = end < _length && _text[end] == 0x2028;
     NSParagraphStyle *style = [self styleAt_:start];
-    if (style.hyphenationFactor > 0 || style.usesDefaultHyphenation) apx_gap("NSParagraphStyle.hyphenationFactor: words are not hyphenated");
+    if (style.hyphenationFactor > 0 || style.usesDefaultHyphenation)
+      apx_gap("NSParagraphStyle.hyphenationFactor: words are not hyphenated");
     bool oneLine = _paragraphLineBreakModes && style.lineBreakMode >= NSLineBreakByClipping;
     bool byCharacter = style.lineBreakMode == NSLineBreakByCharWrapping || _truncation == NSLineBreakByCharWrapping;
     if (start > 0) y += style.paragraphSpacingBefore;
@@ -422,8 +442,14 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   l->full = fmin(x, fmax(room, l->width));
 }
 
-// Shortens [l->start, end) to the room with an ellipsis. force: there is more text than this, so an ellipsis even if it fits.
-- (void)cut_:(Line *)l room:(CGFloat)room style:(NSParagraphStyle *)style mode:(NSLineBreakMode)mode paragraphEnd:(NSUInteger)end force:(BOOL)force {
+// Shortens [l->start, end) to the room with an ellipsis. force: there is more text than this, so an ellipsis even if it
+// fits.
+- (void)cut_:(Line *)l
+            room:(CGFloat)room
+           style:(NSParagraphStyle *)style
+            mode:(NSLineBreakMode)mode
+    paragraphEnd:(NSUInteger)end
+           force:(BOOL)force {
   static const uint16_t dots = 0x2026;
   CGFloat whole = 0;
   for (NSUInteger i = l->start; i < end; i++) {
@@ -458,7 +484,9 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   }
   CGFloat available = fmax(room - ellipsis, 0), head = 0, tail = 0;
   NSUInteger from = l->start, to = end;
-  CGFloat headRoom = mode == NSLineBreakByTruncatingTail ? available : mode == NSLineBreakByTruncatingHead ? 0 : available / 2;
+  CGFloat headRoom = mode == NSLineBreakByTruncatingTail   ? available
+                     : mode == NSLineBreakByTruncatingHead ? 0
+                                                           : available / 2;
   while (from < end && head + _advance[from] <= headRoom + SLOP) head += _advance[from++];
   while (from > l->start && _inside[from]) from--;  // the cluster did not fit whole
   if (mode != NSLineBreakByTruncatingTail) {
@@ -614,11 +642,18 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
 }
 
 // Characters [from, to) of one run and one line, which start at x.
-- (void)drawRun_:(Run *)r from:(NSUInteger)from to:(NSUInteger)to x:(CGFloat)x baseline:(CGFloat)y color:(UIColor *)override dots:(BOOL)dots {
+- (void)drawRun_:(Run *)r
+            from:(NSUInteger)from
+              to:(NSUInteger)to
+               x:(CGFloat)x
+        baseline:(CGFloat)y
+           color:(UIColor *)override
+            dots:(BOOL)dots {
   CGContextRef c = UIGraphicsGetCurrentContext();
   NSDictionary *a = r->attributes;
   BOOL link = a[NSLinkAttributeName] && !_plainLinks;
-  id own = link ? [UIColor linkColor] : a[NSForegroundColorAttributeName] ?: a[@"CTForegroundColor"];  // Core Text's: a CGColor
+  // Core Text's attribute has a CGColor.
+  id own = link ? [UIColor linkColor] : a[NSForegroundColorAttributeName] ?: a[@"CTForegroundColor"];
   CGColorRef color = override ? override.CGColor : own ? color_of(own, nil) : [UIColor blackColor].CGColor;
   y -= r->raise;
   CGContextSaveGState(c);
@@ -627,7 +662,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     CGContextSetShadowWithColor(c, shadow.shadowOffset, shadow.shadowBlurRadius, color_of(shadow.shadowColor, nil));
   CGContextSetFillColorWithColor(c, color);
   if (r->attachment && !dots) {
-    CGRect at = CGRectMake(x + r->attachment.lineLayoutPadding + r->box.origin.x, y - CGRectGetMaxY(r->box), r->box.size.width, r->box.size.height);
+    CGRect at = CGRectMake(x + r->attachment.lineLayoutPadding + r->box.origin.x, y - CGRectGetMaxY(r->box),
+                           r->box.size.width, r->box.size.height);
     ApxDrawImage(r->attachment.image, at, [UIColor colorWithCGColor:color]);
     CGContextRestoreGState(c);
     return;
@@ -635,11 +671,13 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   CGFloat stroke = [a[NSStrokeWidthAttributeName] doubleValue];
   if (stroke != 0) {
     CGContextSetLineWidth(c, fabs(stroke) * r->size / 100);
-    CGContextSetStrokeColorWithColor(c, override ? color : color_of(a[NSStrokeColorAttributeName], [UIColor colorWithCGColor:color]));
+    CGContextSetStrokeColorWithColor(
+        c, override ? color : color_of(a[NSStrokeColorAttributeName], [UIColor colorWithCGColor:color]));
   }
   CGFloat slant = [a[NSObliquenessAttributeName] doubleValue];
   if ([a[NSExpansionAttributeName] doubleValue] != 0) apx_gap("NSExpansionAttributeName: text keeps its width");
-  if ([a[NSTextEffectAttributeName] isKindOfClass:[NSString class]]) apx_gap("NSTextEffectAttributeName: no letterpress");
+  if ([a[NSTextEffectAttributeName] isKindOfClass:[NSString class]])
+    apx_gap("NSTextEffectAttributeName: no letterpress");
   CGFloat x1 = x;
   static const uint16_t dot = 0x2022, ellipsis = 0x2026;
 #define PUT(text, n, at) \
@@ -675,7 +713,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   }
 #undef PUT
   if (slant != 0) CGContextRestoreGState(c);
-  NSInteger under = [a[NSUnderlineStyleAttributeName] integerValue], through = [a[NSStrikethroughStyleAttributeName] integerValue];
+  NSInteger under = [a[NSUnderlineStyleAttributeName] integerValue],
+            through = [a[NSStrikethroughStyleAttributeName] integerValue];
   if (link && !under) under = NSUnderlineStyleSingle;
   for (int k = 0; k < 2; k++) {
     NSInteger style = k ? through : under;
@@ -713,7 +752,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     for (NSUInteger limit; i < r->end && i < l->drawn; i = limit) {
       if (!dotsDone && i >= l->cutStart) {
         dotsDone = true;
-        if (l->cutStart < hi && l->cutEnd > lo) piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
+        if (l->cutStart < hi && l->cutEnd > lo)
+          piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
         x += l->ellipsis;
         i = limit = l->cutEnd;
         while (k + 1 < _runCount && i >= _runs[k].end) k++;
@@ -737,7 +777,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     }
     if (i >= l->drawn) break;
   }
-  if (!dotsDone && l->cutStart < hi && l->cutEnd > lo) piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
+  if (!dotsDone && l->cutStart < hi && l->cutEnd > lo)
+    piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
 }
 
 - (void)drawAtPoint:(CGPoint)origin { [self drawRange:NSMakeRange(0, NSUIntegerMax / 2) atPoint:origin color:nil]; }
@@ -860,7 +901,9 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (index == _length && index > 0 && index > l->start && is_newline(_text[index - 1])) {
     NSParagraphStyle *style = [self styleAt_:_length - 1];
     CGFloat width = _size.width > 0 && _size.width < UNLIMITED ? _size.width : _usedWidth;
-    CGFloat x = style.alignment == NSTextAlignmentCenter ? width / 2 : style.alignment == NSTextAlignmentRight ? width : style.firstLineHeadIndent;
+    CGFloat x = style.alignment == NSTextAlignmentCenter  ? width / 2
+                : style.alignment == NSTextAlignmentRight ? width
+                                                          : style.firstLineHeadIndent;
     return CGRectMake(x, l->top + l->height + style.lineSpacing + style.paragraphSpacing, 0, height);
   }
   CGFloat x = [self xOf_:index in:l];
@@ -874,7 +917,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (!range.length) return all;
   for (NSUInteger i = [self lineIndexForCharacterIndex:range.location]; i < _lineCount && _lines[i].start < end; i++) {
     Line *l = &_lines[i];
-    CGFloat x0 = [self xOf_:range.location > l->start ? range.location : l->start in:l], x1 = [self xOf_:end < l->end ? end : l->end in:l];
+    CGFloat x0 = [self xOf_:range.location > l->start ? range.location : l->start in:l],
+            x1 = [self xOf_:end < l->end ? end : l->end in:l];
     [all addObject:[NSValue valueWithCGRect:CGRectMake(x0, l->top, x1 - x0, l->height)]];
   }
   return all;

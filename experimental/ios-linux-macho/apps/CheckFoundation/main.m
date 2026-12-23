@@ -1,4 +1,5 @@
 #import "Check.h"
+#import <UIKit/UIKit.h>
 int checks, failures;
 void report(BOOL ok, const char *file, int line, const char *what, NSString *detail) {
   @synchronized([NSObject class]) {
@@ -27,7 +28,23 @@ static void run(const Area *a, int count) {
     fflush(stdout);
   }
 }
-int main(void) {
+// The driver wants a window: the result is in it.
+@interface Result : UIResponder <UIApplicationDelegate>
+@property(strong, nonatomic) UIWindow *window;
+@end
+@implementation Result
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+  self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  self.window.rootViewController = [UIViewController new];
+  UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, 80, 300, 30)];
+  label.text = F(@"%d checks, %d failed", checks, failures);
+  [self.window.rootViewController.view addSubview:label];
+  [self.window makeKeyAndVisible];
+  if (failures) [NSTimer scheduledTimerWithTimeInterval:10 repeats:NO block:^(NSTimer *t) { exit(1); }];  // the driver has read the log
+  return YES;
+}
+@end
+int main(int argc, char **argv) {
   static const Area first[] = {
       {"objects", check_objects}, {"strings", check_strings}, {"format", check_format}, {"numbers", check_numbers},
       {"collections", check_collections}, {"data", check_data}, {"errors", check_errors}, {"invocation", check_invocation},
@@ -43,7 +60,5 @@ int main(void) {
   }
   printf("%d checks, %d failed\n", checks, failures);
   fflush(stdout);
-  if (failures) exit(1);
-  [[NSRunLoop mainRunLoop] run];  // for the test to ask for gaps
-  return 0;
+  return UIApplicationMain(argc, argv, nil, @"Result");
 }

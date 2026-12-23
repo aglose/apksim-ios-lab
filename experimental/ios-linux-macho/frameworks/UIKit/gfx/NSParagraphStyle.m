@@ -31,7 +31,9 @@ NSTextEffectStyle const NSTextEffectLetterpressStyle = @"_UIKitNewLetterpressSty
 NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerminatorsAttributeName";
 
 @implementation NSTextTab
-- (instancetype)initWithTextAlignment:(NSTextAlignment)alignment location:(CGFloat)location options:(NSDictionary *)options {
+- (instancetype)initWithTextAlignment:(NSTextAlignment)alignment
+                             location:(CGFloat)location
+                              options:(NSDictionary *)options {
   if ((self = [super init])) {
     _alignment = alignment;
     _location = location;
@@ -41,7 +43,8 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)o {
-  return [o isKindOfClass:[NSTextTab class]] && ((NSTextTab *)o).location == _location && ((NSTextTab *)o).alignment == _alignment;
+  return [o isKindOfClass:[NSTextTab class]] && ((NSTextTab *)o).location == _location &&
+         ((NSTextTab *)o).alignment == _alignment;
 }
 - (NSUInteger)hash { return (NSUInteger)_location; }
 + (BOOL)supportsSecureCoding { return YES; }
@@ -50,7 +53,9 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
   [coder encodeDouble:_location forKey:@"NSLocation"];
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  return [self initWithTextAlignment:[coder decodeIntegerForKey:@"NSAlignment"] location:[coder decodeDoubleForKey:@"NSLocation"] options:nil];
+  return [self initWithTextAlignment:[coder decodeIntegerForKey:@"NSAlignment"]
+                            location:[coder decodeDoubleForKey:@"NSLocation"]
+                             options:nil];
 }
 @end
 
@@ -98,7 +103,8 @@ SCALARS(X)
     static dispatch_once_t once;
     dispatch_once(&once, ^{
       NSMutableArray *all = [NSMutableArray array];
-      for (int i = 1; i <= 12; i++) [all addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:28 * i options:nil]];
+      for (int i = 1; i <= 12; i++)
+        [all addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:28 * i options:nil]];
       stops = [all copy];
     });
     _tabStops = stops;
@@ -143,12 +149,18 @@ SCALARS(X)
 #undef X
   return _tabStops == o->_tabStops || [_tabStops isEqual:o->_tabStops];
 }
-- (NSUInteger)hash { return _alignment + 7 * _lineBreakMode + 31 * (NSUInteger)(long)_lineSpacing + 127 * (NSUInteger)(long)_paragraphSpacing; }
+- (NSUInteger)hash {
+  return _alignment + 7 * _lineBreakMode + 31 * (NSUInteger)(long)_lineSpacing +
+         127 * (NSUInteger)(long)_paragraphSpacing;
+}
 - (NSString *)description {
-  return [NSString stringWithFormat:@"Alignment %d, LineSpacing %g, ParagraphSpacing %g, ParagraphSpacingBefore %g, HeadIndent %g, TailIndent %g, "
-                                    @"FirstLineHeadIndent %g, LineHeight %g/%g, LineHeightMultiple %g, LineBreakMode %d",
-                                    (int)_alignment, _lineSpacing, _paragraphSpacing, _paragraphSpacingBefore, _headIndent, _tailIndent,
-                                    _firstLineHeadIndent, _minimumLineHeight, _maximumLineHeight, _lineHeightMultiple, (int)_lineBreakMode];
+  return
+      [NSString stringWithFormat:@"Alignment %d, LineSpacing %g, ParagraphSpacing %g, ParagraphSpacingBefore %g, "
+                                 @"HeadIndent %g, TailIndent %g, "
+                                 @"FirstLineHeadIndent %g, LineHeight %g/%g, LineHeightMultiple %g, LineBreakMode %d",
+                                 (int)_alignment, _lineSpacing, _paragraphSpacing, _paragraphSpacingBefore, _headIndent,
+                                 _tailIndent, _firstLineHeadIndent, _minimumLineHeight, _maximumLineHeight,
+                                 _lineHeightMultiple, (int)_lineBreakMode];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)coder {
@@ -162,22 +174,25 @@ SCALARS(X)
 #define X(type, name, setter, coding) _##name = (type)[coder decode##coding##ForKey:@"" #name];
   SCALARS(X)
 #undef X
-  _tabStops = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextTab class], nil] forKey:@"NSTabStops"];
+  _tabStops = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextTab class], nil]
+                                    forKey:@"NSTabStops"];
   return self;
 }
 @end
 
 @implementation NSMutableParagraphStyle
-@dynamic lineSpacing, paragraphSpacing, alignment, headIndent, tailIndent, firstLineHeadIndent, minimumLineHeight, maximumLineHeight, lineBreakMode,
-    baseWritingDirection, lineHeightMultiple, paragraphSpacingBefore, hyphenationFactor, usesDefaultHyphenation, tabStops, defaultTabInterval,
-    allowsDefaultTighteningForTruncation, lineBreakStrategy;
+@dynamic lineSpacing, paragraphSpacing, alignment, headIndent, tailIndent, firstLineHeadIndent, minimumLineHeight,
+    maximumLineHeight, lineBreakMode, baseWritingDirection, lineHeightMultiple, paragraphSpacingBefore,
+    hyphenationFactor, usesDefaultHyphenation, tabStops, defaultTabInterval, allowsDefaultTighteningForTruncation,
+    lineBreakStrategy;
 #define X(type, name, setter, coding) \
   -(void)setter : (type)v { _##name = v; }
 SCALARS(X)
 #undef X
 - (void)setTabStops:(NSArray<NSTextTab *> *)stops { _tabStops = [stops copy]; }
 - (void)addTabStop:(NSTextTab *)stop {
-  _tabStops = [[(_tabStops ?: @[]) arrayByAddingObject:stop] sortedArrayUsingComparator:^NSComparisonResult(NSTextTab *a, NSTextTab *b) {
+  _tabStops = [[(_tabStops ?: @[]) arrayByAddingObject:stop] sortedArrayUsingComparator:^NSComparisonResult(
+                                                                 NSTextTab *a, NSTextTab *b) {
     return a.location < b.location ? NSOrderedAscending : a.location > b.location ? NSOrderedDescending : NSOrderedSame;
   }];
 }

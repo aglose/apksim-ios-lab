@@ -38,7 +38,7 @@ static uint8_t *vm_range(ApxImage *img, uint64_t vm, uint64_t len) {
 // ---- Symbols ----
 static uint64_t uleb(const uint8_t **p, const uint8_t *end) {
   uint64_t v = 0;
-  for (int shift = 0; *p < end; shift += 7) {
+  for (unsigned shift = 0; *p < end; shift += 7) {
     uint8_t b = *(*p)++;
     if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
     if (!(b & 0x80)) return v;
@@ -46,13 +46,13 @@ static uint64_t uleb(const uint8_t **p, const uint8_t *end) {
   BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
 }
 static int64_t sleb(const uint8_t **p, const uint8_t *end) {
-  int64_t v = 0;
-  int shift = 0;
+  uint64_t v = 0;
+  unsigned shift = 0;
   while (*p < end) {
     uint8_t b = *(*p)++;
-    if (shift < 64) v |= (int64_t)(b & 0x7f) << shift;
+    if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
     shift += 7;
-    if (!(b & 0x80)) return shift < 64 && (b & 0x40) ? v | -(1LL << shift) : v;
+    if (!(b & 0x80)) return (int64_t)(shift < 64 && (b & 0x40) ? v | ~0ULL << shift : v);
   }
   BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
 }
@@ -105,12 +105,13 @@ static uint64_t hash_name(const char *s) {
 }
 static void *host_symbol(const char *name) {
   if (!host_table) {
-    const ApxSym *tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh};
+    const ApxSym *tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system};
+    enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
-    for (int t = 0; t < 4; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
+    for (int t = 0; t < TABLES; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
     for (host_cap = 1024; host_cap < n * 2;) host_cap *= 2;
     host_table = calloc(host_cap, sizeof *host_table);
-    for (int t = 0; t < 4; t++)
+    for (int t = 0; t < TABLES; t++)
       for (const ApxSym *s = tables[t]; s->name; s++) {
         size_t i = hash_name(s->name) & (host_cap - 1);
         while (host_table[i] && strcmp(host_table[i]->name, s->name)) i = (i + 1) & (host_cap - 1);
@@ -621,7 +622,7 @@ ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **star
     for (uint32_t k = 0; k < img->nsyms; k++) {
       Nlist n;
       memcpy(&n, img->symtab + k * sizeof n, sizeof n);
-      if ((n.type & 0xe0) || (n.type & 0xe) != 0xe || n.value > vm || n.value < best || n.strx >= img->strsize) continue;
+      if ((n.type & 0xe0) || (n.type & 0xe) != 0xe || n.value > vm || n.value < best || n.value < img->min_vm || n.strx >= img->strsize) continue;
       const char *name = (const char *)img->strtab + n.strx;
       if (!memchr(name, 0, img->strsize - n.strx)) continue;
       best = n.value;

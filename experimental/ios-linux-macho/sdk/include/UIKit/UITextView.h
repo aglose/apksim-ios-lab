@@ -11,7 +11,7 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
   UIDataDetectorTypeFlightNumber = 1 << 5, UIDataDetectorTypeLookupSuggestion = 1 << 6, UIDataDetectorTypeNone = 0,
   UIDataDetectorTypeAll = NSUIntegerMax,
 };
-@class UITextView, NSTextAttachment;
+@class UITextView, NSTextAttachment, UIMenu, UIMenuElement;
 @protocol UITextViewDelegate <NSObject, UIScrollViewDelegate>
 @optional
 - (BOOL)textViewShouldBeginEditing:(UITextView *)textView;
@@ -23,8 +23,15 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
 - (void)textViewDidChangeSelection:(UITextView *)textView;
 - (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange
      interaction:(UITextItemInteraction)interaction;
+- (BOOL)textView:(UITextView *)textView shouldInteractWithTextAttachment:(NSTextAttachment *)textAttachment
+         inRange:(NSRange)characterRange interaction:(UITextItemInteraction)interaction;
+- (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange;
+- (BOOL)textView:(UITextView *)textView shouldInteractWithTextAttachment:(NSTextAttachment *)textAttachment
+         inRange:(NSRange)characterRange;
+- (UIMenu *)textView:(UITextView *)textView editMenuForTextInRange:(NSRange)range
+    suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions;
 @end
-@interface UITextView : UIScrollView <UITextInput>
+@interface UITextView : UIScrollView <UITextInput, NSCoding>
 - (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer;
 - (instancetype)initWithFrame:(CGRect)frame;
 + (instancetype)textViewUsingTextLayoutManager:(BOOL)usingTextLayoutManager;
