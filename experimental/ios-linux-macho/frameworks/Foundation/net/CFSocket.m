@@ -13,7 +13,7 @@ enum { READS = 3 };  // reading, accepting or data: one of them
 
 @interface __APXSocket : NSObject {
  @package
-  int _fd;
+  int _fd;  // @synchronized(self); -1 once invalid, for its number may be another file's then
   CFOptionFlags _types, _flags, _enabled;
   CFSocketCallBack _callback;
   CFSocketContext _context;
@@ -50,6 +50,7 @@ static void let_go(CFSocketContext c) {
     _source = NULL;
   }
   if (_flags & kCFSocketCloseOnInvalidate) close(_fd);
+  _fd = -1;
   CFSocketContext was = _context;
   _context.info = NULL;
   return was;
@@ -107,7 +108,11 @@ static int type_of(int fd) {
   getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &n);
   return type;
 }
-// What is done with the descriptor is done under the lock: once the socket was invalidated, its number may be another file's.
+// What is done with the descriptor is done under the lock. A call that may wait cannot keep that, and uses (and closes) another
+// descriptor of the same socket; -1 when the socket is invalid.
+static int another(__APXSocket *s) {
+  @synchronized(s) { return fcntl(s->_fd, F_DUPFD_CLOEXEC, 0); }
+}
 - (BOOL)connected:(SInt32 *)error {  // YES: just now, or it failed
   @synchronized(self) {
     if (!_valid || _connected || !(_types & kCFSocketConnectCallBack)) return NO;
@@ -185,17 +190,21 @@ CFSocketRef CFSocketCreate(CFAllocatorRef a, SInt32 family, SInt32 type, SInt32 
 }
 CFSocketError CFSocketSetAddress(CFSocketRef ref, CFDataRef address) {
   __APXSocket *s = K(ref);
-  if (!address || bind(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address))) return kCFSocketError;
-  return type_of(s->_fd) == SOCK_STREAM && listen(s->_fd, 256) ? kCFSocketError : kCFSocketSuccess;
+  @synchronized(s) {
+    if (!address || bind(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address))) return kCFSocketError;
+    return type_of(s->_fd) == SOCK_STREAM && listen(s->_fd, 256) ? kCFSocketError : kCFSocketSuccess;
+  }
 }
 CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTimeInterval timeout) {
   __APXSocket *s = K(ref);
-  if (!address) return kCFSocketError;
-  int flags = fcntl(s->_fd, F_GETFL);
-  fcntl(s->_fd, F_SETFL, flags | O_NONBLOCK);
-  int r = connect(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address)), error = r ? errno : 0;
+  int fd = address ? another(s) : -1;
+  if (fd < 0) return kCFSocketError;
+  int flags = fcntl(fd, F_GETFL);
+  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  int r = connect(fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address)), error = r ? errno : 0;
   if (timeout < 0) {  // in the background: the connect callback says how it went, and the socket stays as it is
-    fcntl(s->_fd, F_SETFL, flags);
+    fcntl(fd, F_SETFL, flags);
+    close(fd);
     if (error == EINPROGRESS) @synchronized(s) {
       s->_connected = NO;  // another attempt may have failed before
       [s look];
@@ -203,14 +212,15 @@ CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTim
     return r && error != EINPROGRESS ? kCFSocketError : kCFSocketSuccess;
   }
   if (error == EINPROGRESS) {
-    struct pollfd p = {s->_fd, POLLOUT, 0};
+    struct pollfd p = {fd, POLLOUT, 0};
     if (poll(&p, 1, (int)MIN(timeout * 1000, 1e9)) <= 0) error = ETIMEDOUT;
     else {
       socklen_t n = sizeof error;
-      getsockopt(s->_fd, SOL_SOCKET, SO_ERROR, &error, &n);
+      getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &n);
     }
   }
-  fcntl(s->_fd, F_SETFL, flags);
+  fcntl(fd, F_SETFL, flags);
+  close(fd);
   if (error != ETIMEDOUT) s->_connected = YES;  // what the caller is told here, no callback says again
   return !error ? kCFSocketSuccess : error == ETIMEDOUT ? kCFSocketTimeout : kCFSocketError;
 }
@@ -220,8 +230,12 @@ void CFSocketInvalidate(CFSocketRef s) {
   let_go(c);
 }
 Boolean CFSocketIsValid(CFSocketRef s) { return K(s)->_valid; }
-CFDataRef CFSocketCopyAddress(CFSocketRef s) { return (CFDataRef)CFBridgingRetain(address_of(getsockname, K(s)->_fd)); }
-CFDataRef CFSocketCopyPeerAddress(CFSocketRef s) { return (CFDataRef)CFBridgingRetain(address_of(getpeername, K(s)->_fd)); }
+CFDataRef CFSocketCopyAddress(CFSocketRef s) {
+  @synchronized(K(s)) { return (CFDataRef)CFBridgingRetain(address_of(getsockname, K(s)->_fd)); }
+}
+CFDataRef CFSocketCopyPeerAddress(CFSocketRef s) {
+  @synchronized(K(s)) { return (CFDataRef)CFBridgingRetain(address_of(getpeername, K(s)->_fd)); }
+}
 void CFSocketGetContext(CFSocketRef s, CFSocketContext *context) { @synchronized(K(s)) { *context = K(s)->_context; } }
 CFSocketNativeHandle CFSocketGetNative(CFSocketRef s) { return K(s)->_fd; }
 CFOptionFlags CFSocketGetSocketFlags(CFSocketRef s) { return K(s)->_flags; }
@@ -234,10 +248,16 @@ void CFSocketEnableCallBacks(CFSocketRef s, CFOptionFlags types) {
   }
 }
 CFSocketError CFSocketSendData(CFSocketRef s, CFDataRef address, CFDataRef data, CFTimeInterval timeout) {
-  struct pollfd p = {K(s)->_fd, POLLOUT, 0};
-  if (timeout > 0 && poll(&p, 1, (int)MIN(timeout * 1000, 1e9)) <= 0) return kCFSocketTimeout;
+  int fd = another(K(s));
+  if (fd < 0) return kCFSocketError;
+  struct pollfd p = {fd, POLLOUT, 0};
+  if (timeout > 0 && poll(&p, 1, (int)MIN(timeout * 1000, 1e9)) <= 0) {
+    close(fd);
+    return kCFSocketTimeout;
+  }
   const struct sockaddr *to = address ? (const struct sockaddr *)CFDataGetBytePtr(address) : NULL;
-  ssize_t n = sendto(K(s)->_fd, CFDataGetBytePtr(data), (size_t)CFDataGetLength(data), 0, to, address ? (socklen_t)CFDataGetLength(address) : 0);
+  ssize_t n = sendto(fd, CFDataGetBytePtr(data), (size_t)CFDataGetLength(data), 0, to, address ? (socklen_t)CFDataGetLength(address) : 0);
+  close(fd);
   return n < 0 ? kCFSocketError : kCFSocketSuccess;
 }
 

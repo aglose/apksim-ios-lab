@@ -152,6 +152,49 @@ static void empty_datagram(void) {
   CFSocketInvalidate(s);
   CFRelease(s);
 }
+// An invalid socket has no descriptor: what is asked of it does not reach the file that has the number now.
+static void no_descriptor(void) {
+  int two[2], next[2];
+  char some[8];
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFSocketRef s = CFSocketCreateWithNative(NULL, two[0], kCFSocketNoCallBack, on_event, NULL);
+  EQI(CFSocketGetNative(s), two[0]);
+  EQI(CFSocketSendData(s, NULL, (__bridge CFDataRef)bytes(@"ping"), 5), kCFSocketSuccess);
+  EQI(recv(two[1], some, sizeof some, 0), 4);
+  CFSocketInvalidate(s);
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, next));
+  EQI(next[0], two[0]);
+  for (int timeout = 0; timeout < 2; timeout++) EQI(CFSocketSendData(s, NULL, (__bridge CFDataRef)bytes(@"stray"), timeout), kCFSocketError);
+  EQI(recv(next[1], some, sizeof some, MSG_DONTWAIT), -1);
+  EQI(CFSocketGetNative(s), -1);
+  EQ(CFBridgingRelease(CFSocketCopyAddress(s)), nil);
+  EQ(CFBridgingRelease(CFSocketCopyPeerAddress(s)), nil);
+  CFRelease(s);
+  close(two[1]);
+  close(next[0]);
+  close(next[1]);
+
+  // Nor is that one bound or connected
+  struct sockaddr_in a = local4(0), there = local4(0);
+  int listener = socket(AF_INET, SOCK_STREAM, 0);
+  socklen_t n = sizeof there;
+  bind(listener, (struct sockaddr *)&there, sizeof there);
+  listen(listener, 8);
+  getsockname(listener, (struct sockaddr *)&there, &n);
+  s = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, kCFSocketNoCallBack, on_event, NULL);
+  int fd = CFSocketGetNative(s);
+  CFSocketInvalidate(s);
+  EQI(socket(AF_INET, SOCK_STREAM, 0), fd);
+  EQI(CFSocketConnectToAddress(s, (__bridge CFDataRef)[NSData dataWithBytes:&there length:n], 5), kCFSocketError);
+  EQI(getpeername(fd, (struct sockaddr *)&there, &n), -1);
+  EQI(CFSocketSetAddress(s, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketError);
+  n = sizeof a;
+  EQI(getsockname(fd, (struct sockaddr *)&a, &n), 0);
+  EQI(a.sin_port, 0);
+  CFRelease(s);
+  close(fd);
+  close(listener);
+}
 static __weak id kept_info;
 static BOOL info_there;
 static void on_last(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
@@ -267,6 +310,7 @@ void CheckSockets(void) {
   CFRelease(listener);
   source_first();
   empty_datagram();
+  no_descriptor();
   invalidated();
 
   // dispatch_read and dispatch_write hand over what there is, and at the end nothing
