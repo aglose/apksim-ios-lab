@@ -221,7 +221,7 @@ def check(app):
     swipe(app, RIGHT)
     app.wait_text("Game over")
     same(app, game, "when the game is lost")
-    x1, y1, x2, y2 = by_id(app, "cell-15").rect
+    x1, y1, x2, y2 = by_id(app, "cell-3-3").rect
     app.expect(not near(app.pixel(x1 + 16, y1 + 16), rgb(TILE[256])), "the last tile is not under the veil")
     app.shot("over")
     app.tap_text("Undo")
