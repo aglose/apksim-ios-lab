@@ -183,6 +183,8 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!a && ordinal == -3) a = coalesced(img, name);
   if (!a) a = apx_find_symbol(name);
   if (!a) a = apx_image_export(img, name);  // not in the list yet
+  if (!a && ordinal > 0 && ordinal == img->gnu_cxx)
+    BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, name + 1);
   if (a || weak) return a;
   if (!strcmp(name, "__tlv_bootstrap")) { extern void apx_tlv_get(void); return (void *)apx_tlv_get; }
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
@@ -585,6 +587,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
         if (cmd[0] != LC_LOAD_WEAK_DYLIB) swift = strdup(last ? last + 1 : name);
       } else if (is_app && is_cxx(name)) {
         cxx = true;
+      } else if (!strncmp(name, "/usr/lib/libstdc++.6.", 21)) {
+        img->gnu_cxx = slot + 1;
       } else {
         char *dep = is_app ? dependency_path(name, real) : NULL;
         if (dep) {
