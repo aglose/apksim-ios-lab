@@ -8,10 +8,13 @@ host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-l
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 apps        apps/<Name>/**/*.{m,c,mm} + Info.plist + other files -> build/apps/<Name>.ipa
+            Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
+            Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
 """
 import concurrent.futures
 import hashlib
+import importlib.util
 import os
 import pathlib
 import platform
@@ -164,6 +167,13 @@ def build_frameworks():
     print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
 
 
+def load(path):
+    spec = importlib.util.spec_from_file_location(f"{path.parent.name}_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def build_app(folder):
     name = folder.name
     srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".c") and "Resources" not in p.parts)
@@ -196,6 +206,8 @@ def build_app(folder):
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
+    if (folder / "resources.py").exists():
+        load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"))
     ipa = OUT / "apps" / f"{name}.ipa"
     ipa.parent.mkdir(parents=True, exist_ok=True)
     tmp = ipa.with_suffix(".tmp")
