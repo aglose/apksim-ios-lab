@@ -770,6 +770,47 @@ void CheckStreams(void) {
   NSMutableData *got = [NSMutableData data];
   for (NSInteger n; (n = [from read:buffer maxLength:16]) > 0;) [got appendBytes:buffer length:n];
   EQ(([[NSString alloc] initWithData:got encoding:NSUTF8StringEncoding]), @"a long text that does not fit");
+  // An end that is let go without close is closed, and the other one does not wait for it.
+  for (int reads = 0; reads < 2; reads++) {
+    __block NSInteger last = -2;
+    @autoreleasepool {
+      NSInputStream *i;
+      NSOutputStream *o;
+      [NSStream getBoundStreamsWithBufferSize:4 inputStream:&i outputStream:&o];
+      [i open];
+      [o open];
+      EQI([o write:(const uint8_t *)"1234" maxLength:4], 4);
+      if (reads) dispatch_async(dispatch_get_global_queue(0, 0), ^{
+        uint8_t bytes[4];
+        EQI([i read:bytes maxLength:4], 4);
+        last = [i read:bytes maxLength:4];
+      });
+      else dispatch_async(dispatch_get_global_queue(0, 0), ^{ last = [o write:(const uint8_t *)"5" maxLength:1]; });
+      Wait(0.2, ^{ return NO; });
+      EQI(last, -2);  // it waits
+    }
+    OK(Wait(3, ^{ return (BOOL)(last != -2); }));
+    EQI(last, reads ? 0 : -1);
+  }
+  // The same for one that waits in a run loop
+  log = [StreamLog new];
+  log.log = [NSMutableString string];
+  @autoreleasepool {
+    NSInputStream *i;
+    [NSStream getBoundStreamsWithBufferSize:1 inputStream:&i outputStream:&to];
+    [i open];
+    [to open];
+    EQI([to write:(const uint8_t *)"1" maxLength:1], 1);
+    to.delegate = log;
+    [to scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+    Wait(0.2, ^{ return NO; });
+    EQ(log.log, @"1 ");
+  }
+  BOOL told = Wait(3, ^{ return [log.log isEqual:@"1 4 "]; });  // there is room, for a write that hears the truth
+  OK(told);
+  if (told) EQI([to write:(const uint8_t *)"2" maxLength:1], -1);
+  OK(Wait(3, ^{ return [log.log isEqual:@"1 4 8 "]; }));
+  [to close];
 
   // Handles
   EQI([NSFileHandle fileHandleForReadingAtPath:@"/none"], nil);
