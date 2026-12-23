@@ -39,6 +39,7 @@
   BOOL dirty, solving;
   unsigned solution;
   CGSize size;  // the host's size it was solved for
+  NSMutableDictionary<NSString *, NSLayoutConstraint *> *doubts;  // conflicts that may end with the margins
 }
 @end
 
