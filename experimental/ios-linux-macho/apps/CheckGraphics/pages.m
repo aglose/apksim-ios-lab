@@ -3,7 +3,23 @@
 #import <Accelerate/Accelerate.h>
 #import <CoreText/CoreText.h>
 #import <UIKit/UIKit.h>
+#include <zlib.h>
 
+// What page n of a PDF file draws: the data of the page's stream.
+static NSString *drawing(NSData *file, int n) {
+  NSData *start = [@"stream\n" dataUsingEncoding:NSASCIIStringEncoding];
+  for (NSUInteger from = 0; from < file.length;) {
+    NSRange r = [file rangeOfData:start options:0 range:NSMakeRange(from, file.length - from)];
+    if (r.location == NSNotFound) break;
+    from = NSMaxRange(r);
+    char text[4096] = "";
+    uLongf size = sizeof text - 1;
+    if (uncompress((Bytef *)text, &size, (const Bytef *)file.bytes + from, file.length - from) != Z_OK) continue;
+    text[size] = 0;
+    if (strstr(text, " cm") && !n--) return [NSString stringWithUTF8String:text];
+  }
+  return nil;
+}
 static int count(NSData *in, const char *what) {
   int n = 0;
   NSUInteger from = 0;
@@ -34,6 +50,27 @@ static void documents(void) {
   CHECK(count(data, "/Type /Page ") == 2 && count(data, "0 0 300 200"), "its pages and their size", "%d",
         count(data, "/Type /Page "));
 
+  // Pages of different sizes, as a file of pictures has them, each with its origin at the bottom left. The file is
+  // there when the context is closed.
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"pages.pdf"]];
+  c = CGPDFContextCreateWithURL((__bridge CFURLRef)url, &box, NULL);
+  CGRect high = CGRectMake(0, 0, 200, 400);
+  for (int i = 0; i < 2; i++) {
+    CGContextBeginPage(c, i ? &high : &box);
+    CGContextSaveGState(c);  // never restored
+    CGContextFillRect(c, CGRectMake(10, 10, 50, 50));
+    CGContextTranslateCTM(c, 500, 500);
+    CGContextEndPage(c);
+  }
+  CGPDFContextClose(c);
+  NSData *file = [NSData dataWithContentsOfURL:url];
+  CGContextRelease(c);
+  NSString *first = drawing(file, 0), *second = drawing(file, 1);
+  CHECK([first containsString:@"0 200 cm"] && [first containsString:@"10 140 50 50 re"], "a PDF page's origin", "%s",
+        first.UTF8String);
+  CHECK([second containsString:@"0 400 cm"] && [second containsString:@"10 340 50 50 re"],
+        "that of a page of another size", "%s", second.UTF8String);
+
   UIGraphicsPDFRenderer *renderer = [[UIGraphicsPDFRenderer alloc] initWithBounds:CGRectMake(0, 0, 612, 792)];
   NSData *drawn = [renderer PDFDataWithActions:^(UIGraphicsPDFRendererContext *page) {
     [page beginPage];
@@ -46,9 +83,12 @@ static void documents(void) {
   UIGraphicsBeginPDFPage();
   CGRect page = UIGraphicsGetPDFContextBounds();
   UIGraphicsBeginPDFPageWithInfo(CGRectMake(0, 0, 100, 100), nil);
+  UIRectFill(CGRectMake(5, 5, 20, 30));
   UIGraphicsEndPDFContext();
   RECT(page, 0, 0, 612, 792, 0, "a PDF page without a size is a letter");
   CHECK(count(data, "/Type /Page ") == 2, "UIGraphicsBeginPDFPage", "%d", count(data, "/Type /Page "));
+  second = drawing(data, 1);
+  CHECK([second containsString:@"5 5 20 30 re"], "UIKit counts from the top of every page", "%s", second.UTF8String);
 }
 
 static void glyphs(void) {

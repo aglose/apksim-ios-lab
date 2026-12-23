@@ -145,8 +145,7 @@ void UIGraphicsBeginPDFPageWithInfo(CGRect bounds, NSDictionary *info) {
   NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:info];
   all[(__bridge id)kCGPDFContextMediaBox] = [NSData dataWithBytes:&gPage length:sizeof gPage];
   CGPDFContextBeginPage(c, (__bridge CFDictionaryRef)all);
-  // From the first page's height, which the context counts from, to the top of this one.
-  CGContextTranslateCTM(c, 0, CGRectGetMaxY(gPageDefault));
+  CGContextTranslateCTM(c, 0, CGRectGetMinY(gPage) + CGRectGetMaxY(gPage));
   CGContextScaleCTM(c, 1, -1);
   ApxCGContextSetBase(c);
 }

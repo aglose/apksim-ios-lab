@@ -18,18 +18,20 @@ const CFStringRef kCGPDFContextOwnerPassword = CFSTR("kCGPDFContextOwnerPassword
   cairo_surface_t *surface;
   CGRect box;
   bool open, page;
+  ApxGState *outer;  // of the document, below that of the open page
 }
 @end
 static void close_pdf(ApxCGPDF *p) {
   if (!p->open) return;
   p->open = false;
   cairo_surface_finish(p->surface);  // the last bytes go to the consumer
+  CGDataConsumerRelease(p->consumer);  // which writes a file when it goes: apps read it before they release the context
+  p->consumer = NULL;
 }
 @implementation ApxCGPDF
 - (void)dealloc {
   close_pdf(self);
   cairo_surface_destroy(surface);
-  CGDataConsumerRelease(consumer);
   [super dealloc];
 }
 @end
@@ -79,17 +81,23 @@ void CGPDFContextBeginPage(CGContextRef ref, CFDictionaryRef info) {
   CGRect box = p->box;
   NSData *own = [(NSDictionary *)info objectForKey:(id)kCGPDFContextMediaBox];
   if ([own isKindOfClass:[NSData class]] && [own length] == sizeof box) [own getBytes:&box length:sizeof box];
+  box = CGRectStandardize(box);
   cairo_pdf_surface_set_size(p->surface, box.size.width, box.size.height);
-  // Every page begins with a new graphics state.
+  // Every page counts from the bottom left of its own box, and begins with a new graphics state.
+  ApxCGContext *c = (ApxCGContext *)ref;
+  p->outer = c->g;
   CGContextSaveGState(ref);
+  cairo_matrix_init(&c->base, 1, 0, 0, -1, -box.origin.x, CGRectGetMaxY(box));
+  CGContextConcatCTM(ref, CGAffineTransformIdentity);  // for cairo's matrix
   p->page = true;
 }
 void CGPDFContextEndPage(CGContextRef ref) {
   ApxCGPDF *p = pdf_of(ref);
   if (!p || !p->page) return;
   p->page = false;
-  CGContextRestoreGState(ref);
-  cairo_show_page(((ApxCGContext *)ref)->cr);
+  ApxCGContext *c = (ApxCGContext *)ref;
+  while (c->g != p->outer && c->g->next) CGContextRestoreGState(ref);  // also what the page has left on the stack
+  cairo_show_page(c->cr);
 }
 void CGContextBeginPage(CGContextRef c, const CGRect *box) {
   NSData *own = box ? [NSData dataWithBytes:box length:sizeof *box] : nil;
