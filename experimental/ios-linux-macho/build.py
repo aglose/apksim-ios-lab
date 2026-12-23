@@ -88,7 +88,7 @@ def build_host():
     srcs += [common / "ios_protocol.c"]
     if (common / "ios_encoder_linux.c").exists():
         srcs.append(common / "ios_encoder_linux.c")
-    base = ["-O2", "-g", "-std=gnu11", "-Wall", "-Wextra", "-fPIC", "-funwind-tables", "-D_GNU_SOURCE",
+    base = ["-O2", "-g", "-std=gnu11", "-Wall", "-Wextra", "-fPIC", "-fexceptions", "-D_GNU_SOURCE",
             "-I", HERE / "runtime", "-I", common]
     if platform.machine() in ("aarch64", "arm64"):
         cc, extra = [os.environ.get("CC", "cc")], []
@@ -136,10 +136,12 @@ def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
     key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h"]])
 
+    # The parts' private headers, by name alone.
+    private = [x for d in sorted({h.parent for h in (HERE / "frameworks").rglob("*.h")}) for x in ("-iquote", d)]
     def flags(src):
         arc = "-fno-objc-arc" if b"APX_NO_ARC" in src.read_bytes() else "-fobjc-arc"
         return [tool("clang"), *MACHO, *([arc] if src.suffix == ".m" else []), "-I", HERE / "runtime",
-                "-I", HERE / "frameworks"]
+                "-I", HERE / "frameworks", *private]
 
     objs = compile_all(srcs, OUT / "frameworks", flags, key)
     lib = OUT / "ApksimKit.dylib"

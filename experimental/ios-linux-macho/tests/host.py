@@ -6,6 +6,7 @@
 """
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -22,6 +23,9 @@ CRASHES = [
 ]
 
 
+RANGE = "*** Terminating app due to uncaught exception 'NSRangeException', reason: 'index 5 beyond bounds [0 .. 2]'"
+
+
 def build():
     sys.path.insert(0, str(HERE.parent))
     import build as b
@@ -29,15 +33,22 @@ def build():
     app.mkdir(parents=True, exist_ok=True)
     tbd = DIR / "host.tbd"
     names = sorted(b.host_symbols() | {"_OBJC_CLASS_$_NSObject", "_OBJC_METACLASS_$_NSObject", "_OBJC_CLASS_$_NSString",
-                                       "___CFConstantStringClassReference"})
+                                       "___CFConstantStringClassReference",
+                                       "_OBJC_CLASS_$_NSException", "_OBJC_METACLASS_$_NSException", "_OBJC_EHTYPE_$_NSException",
+                                       # On iOS, but not here:
+                                       "_OBJC_EHTYPE_$_AbsentException", "___gxx_personality_v0", "___cxa_allocate_exception", "___cxa_throw",
+                                       "___cxa_begin_catch", "___cxa_end_catch", "__ZTIi", "__ZSt9terminatev"})
     tbd.write_text("--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\ninstall-name:    '/usr/lib/libobjc.A.dylib'\n"
                    "exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ " + ", ".join(f"'{n}'" for n in names) + " ]\n...\n")
-    cc = [b.tool("clang"), *b.MACHO, "-Wno-objc-root-class", "-Wno-objc-protocol-method-implementation"]
+    cc = [b.tool("clang"), *b.MACHO, "-Wno-objc-root-class", "-Wno-objc-protocol-method-implementation", "-I", HERE.parent / "runtime"]
     link = [b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-fixup_chains"]
     for cmd in ([*cc, "-fno-objc-arc", "-c", HERE / "host" / "MiniKit.m", "-o", DIR / "MiniKit.o"],
-                [*cc, "-fobjc-arc", "-c", HERE / "host" / "HostCheck.m", "-o", DIR / "HostCheck.o"],
+                [*cc, "-fobjc-arc", "-fobjc-arc-exceptions", "-c", HERE / "host" / "HostCheck.m", "-o", DIR / "HostCheck.o"],
+                [*cc, "-c", HERE / "host" / "Cxx.cpp", "-o", DIR / "Cxx.o"],
                 [*link, "-dylib", "-undefined", "dynamic_lookup", "-install_name", "/usr/lib/libobjc.A.dylib", "-o", DIR / "MiniKit.dylib", DIR / "MiniKit.o"],
-                [*link, "-e", "_main", "-o", app / "HostCheck", DIR / "HostCheck.o", tbd]):
+                [*cc, "-fno-objc-arc", "-c", HERE / "host" / "Fixture.m", "-o", DIR / "Fixture.o"],
+                [*link, "-dylib", "-undefined", "dynamic_lookup", "-install_name", "/usr/lib/libobjc.A.dylib", "-o", DIR / "FixtureKit.dylib", DIR / "MiniKit.o", DIR / "Fixture.o"],
+                [*link, "-e", "_main", "-o", app / "HostCheck", DIR / "HostCheck.o", DIR / "Cxx.o", tbd]):
         subprocess.run([str(c) for c in cmd], check=True)
     for name in CHECKS:
         # What the host lacks is bound at launch, as for a real app: a gap, and a check that fails.
@@ -54,8 +65,8 @@ def build():
     print(f"built {app}")
 
 
-def launch(*args, app="HostCheck", **env):
-    r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "60", *args, DIR / f"{app}.app"], text=True, errors="replace",
+def launch(*args, app=DIR / "HostCheck.app", **env):
+    r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "60", *args, app], text=True, errors="replace",
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "APKSIM_IOS_KIT": str(DIR / "MiniKit.dylib"), **env})
     return r.returncode, r.stdout
 
@@ -71,22 +82,31 @@ def run():
             print(text)
 
     rc, text = launch()
-    check("runtime, GCD and C library", rc == 0 and " 0 failed" in text and "exit 0: the app called exit" in text, f"status {rc}\n{text}")
+    check("runtime, exceptions, GCD and C library", rc == 0 and " 0 failed" in text and "exit 0: the app called exit" in text, f"status {rc}\n{text}")
     if "-v" in sys.argv:
         print(text)
     for name in CHECKS:
-        rc, text = launch(app=name)
+        rc, text = launch(app=DIR / f"{name}.app")
         check(name, rc == 0 and " 0 failed" in text and "gap:" not in text, f"status {rc}\n{text}")
     for name, kind, wants in CRASHES:
-        rc, text = launch(app=name, HOSTCHECK_CRASH=kind)
+        rc, text = launch(app=DIR / f"{name}.app", HOSTCHECK_CRASH=kind)
         check(f"{name}: {kind}", rc == 134 and wants in text, f"status {rc}, wanted 134 and {wants}\n{text}")
     for kind, status, wants in (("null", 134, ["native crash: Segmentation fault in HostCheck`main", "#1"]),
                                 ("selector", 0, ["gap: -[Doc neverHeardOf]", "known gaps in this run"]),
                                 ("assert", 134, ["Assertion failed: (0 == 1), function main, file HostCheck.m, line 1."]),
                                 ("sync", 134, ["dispatch_sync called on queue"]),
-                                ("hang", 124, ["exit 124: --timeout 1 reached"])):
+                                ("throw", 134, ["handler got NSRangeException\n", RANGE, "HostCheck`throw_range", "HostCheck`main"]),
+                                ("throw-finally", 134, ["finally ran\n", "first throw call stack", RANGE, "HostCheck`throw_range"]),
+                                ("throw-queue", 134, [RANGE, "HostCheck`throw_range"]),
+                                ("throw-cleanup", 134, ["uncaught exception of class 'Plain'", "HostCheck`-[Bomb dealloc]"]),
+                                ("throw-thread", 134, ["uncaught exception of class 'Plain'", "HostCheck`throw_plain"]),
+                                ("hang", 124, ["the main thread is busy at:", "HostCheck`main", "exit 124: --timeout 1 reached with the main thread busy"])):
         rc, text = launch(*(["--timeout", "1"] if kind == "hang" else []), HOSTCHECK_CRASH=kind)
         check(kind, rc == status and all(w in text for w in wants), f"status {rc}, wanted {status} and {wants}\n{text}")
+    for name, throws in (("DemoApp", 30), ("MultiScreenApp", 50)):
+        rc, text = launch(app=HERE.parent / "fixtures" / f"{name}.ipa", APKSIM_IOS_KIT=str(DIR / "FixtureKit.dylib"))
+        m = re.search(r"fixture: (\d+) exceptions, \d+ methods returned, 0 lost a register", text)
+        check(f"exceptions through {name}, built by Xcode" + (f" ({m[0]})" if m else ""), rc == 0 and m and int(m[1]) >= throws, f"status {rc}\n{text}")
     sys.exit(1 if bad else 0)
 
 

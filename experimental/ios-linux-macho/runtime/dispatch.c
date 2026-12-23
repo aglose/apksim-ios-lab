@@ -100,6 +100,9 @@ void apx_run_loop_wake(void) {
   pthread_cond_signal(&main_cond);
   pthread_mutex_unlock(&main_lock);
 }
+// Run loop observers (frameworks/Foundation/ApxLoop.h): fn(1) before the main loop waits, fn(0) after.
+static void (*loop_observer)(int waiting);
+void apx_loop_observe(void (*fn)(int waiting)) { loop_observer = fn; }
 // Whether something is queued or a one-shot timer falls due within `horizon` seconds: `settle` waits for those.
 int apx_loop_pending(double horizon) {
   double limit = apx_now() + horizon;
@@ -113,6 +116,14 @@ static void run(apx_fn fn, void *ctx) {
   void *pool = objc_autoreleasePoolPush();
   fn(ctx);
   objc_autoreleasePoolPop(pool);
+}
+static void observe(void *waiting) { if (loop_observer) loop_observer(waiting != NULL); }
+// Where the first item that may run now hangs, or NULL. The main queue is serial: a run loop run inside one of its blocks
+// leaves the others for later, as on iOS.
+static Item **runnable(void) {
+  Item **at = &items;
+  while (*at && (*at)->gcd && in_main_queue) at = &(*at)->next;
+  return *at ? at : NULL;
 }
 int apx_run_loop(double until, int once) {
   int handled = 0;
@@ -137,17 +148,17 @@ int apx_run_loop(double until, int once) {
       handled++;
       if (once) break;
     }
-    // The main queue is serial: a run loop run inside one of its blocks leaves the others for later, as on iOS.
-    Item **at = &items;
-    while (*at && (*at)->gcd && in_main_queue) at = &(*at)->next;
-    Item *i = *at;
-    if (i) {
+    Item **at = runnable();
+    if (at) {
+      Item *i = *at;
       if (!(*at = i->next)) items_tail = at;
       bool gcd = i->gcd;
       in_main_queue += gcd;
       pthread_mutex_unlock(&main_lock);
-      run(i->fn, i->ctx);
-      free(i);
+      apx_fn fn = i->fn;
+      void *ctx = i->ctx;
+      free(i);  // first: an exception may leave the loop (not one of a block of the main queue, see call)
+      run(fn, ctx);
       in_main_queue -= gcd;
       pthread_mutex_lock(&main_lock);
       handled++;
@@ -156,9 +167,22 @@ int apx_run_loop(double until, int once) {
     if (handled != before) { if (apx_now() >= until) break; continue; }
     if (once && wakes != seen) break;
     if (apx_now() >= until) break;
+    if (loop_observer) {
+      unsigned woken = wakes;
+      uintptr_t newest = next_timer;
+      pthread_mutex_unlock(&main_lock);
+      run(observe, (void *)1);
+      pthread_mutex_lock(&main_lock);
+      if (runnable() || woken != wakes || newest != next_timer) continue;  // it made something to do
+    }
     if (timers.n && timers.v[1].at < next) next = timers.v[1].at;
     if (next == INFINITY) pthread_cond_wait(&main_cond, &main_lock);
     else { struct timespec ts = abs_time(next); pthread_cond_timedwait(&main_cond, &main_lock, &ts); }
+    if (loop_observer) {
+      pthread_mutex_unlock(&main_lock);
+      run(observe, NULL);
+      pthread_mutex_lock(&main_lock);
+    }
   }
   pthread_mutex_unlock(&main_lock);
   return handled;
@@ -351,8 +375,8 @@ static void call(Queue *q, Work *w) {
   Frame f = {frame, q};
   frame = &f;
   void *pool = w->borrowed ? NULL : objc_autoreleasePoolPush();
-  if (w->block) CALL_BLOCK(w->block);
-  else w->fn(w->ctx);
+  if (w->block) apx_callout((void *)((ApxBlock *)w->block)->invoke, w->block, 0);
+  else apx_callout((void *)w->fn, w->ctx, 0);
   if (!w->borrowed) {
     // What the block captured goes before the queue moves on: the next block may rely on that.
     _Block_release(w->block);
@@ -921,8 +945,8 @@ static void once(_Atomic long *p, void *block, apx_fn fn, void *ctx) {  // *p: 0
   if (atomic_load(p) == ~0l) { pthread_mutex_unlock(&once_lock); return; }
   atomic_store(p, gettid());
   pthread_mutex_unlock(&once_lock);
-  if (block) CALL_BLOCK(block);
-  else fn(ctx);
+  if (block) apx_callout((void *)((ApxBlock *)block)->invoke, block, 0);
+  else apx_callout((void *)fn, ctx, 0);
   pthread_mutex_lock(&once_lock);
   atomic_store(p, ~0l);
   pthread_cond_broadcast(&once_cond);
@@ -936,8 +960,8 @@ static void apply_destroy(void *p) { Apply *a = p; pthread_mutex_destroy(&a->loc
 static void apply_run(void *p) {
   Apply *a = p;
   for (size_t i; (i = atomic_fetch_add(&a->next, 1)) < a->n;) {
-    if (a->fn) a->fn(a->ctx, i);
-    else ((void (*)(void *, size_t))(void *)((ApxBlock *)a->block)->invoke)(a->block, i);
+    if (a->fn) apx_callout((void *)a->fn, a->ctx, i);
+    else apx_callout((void *)((ApxBlock *)a->block)->invoke, a->block, i);
     if (atomic_fetch_add(&a->done, 1) + 1 == a->n) {
       pthread_mutex_lock(&a->lock);
       pthread_cond_signal(&a->cond);

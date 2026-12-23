@@ -16,6 +16,8 @@ void apx_log(const char *line);  // one line to stderr, prefixed
 // Something an app used that is not implemented. Logged once per name and listed by the `gaps` control command, which
 // the app tests assert on: call it rather than silently doing nothing.
 void apx_gap(const char *what);
+// "Image`symbol + offset" of a code address, for call stacks.
+void apx_symbolize(const void *pc, char *out, size_t cap);
 
 // ---- Launch parameters ----
 // Keys: bundlePath, bundleId, execName, dataDir (the app container: Documents, Library, tmp), locale, timezone,
@@ -47,7 +49,7 @@ typedef struct {
   char *(*command)(const char *raw, int argc, char **argv);
   // Lays out and draws the windows into premultiplied BGRA (cairo ARGB32), device pixels.
   void (*render)(uint8_t *pixels, int width, int height, int stride);
-  int (*needs_render)(void);  // something changed since the last render
+  int (*needs_render)(void);  // 1: something changed since the last render; 2: only an endless animation (a spinner) moved
   int (*busy)(void);          // an animation, a gesture or a transition is running (for `settle`)
   void (*screen_size)(int *width, int *height, double *scale);  // current device pixels, after rotation
 } ApxUI;
