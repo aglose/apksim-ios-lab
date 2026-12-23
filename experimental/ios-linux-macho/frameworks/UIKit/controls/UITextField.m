@@ -393,6 +393,10 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   return ([self _apxWanted].height - f.lineHeight) / 2 + f.ascender;
 }
 - (CGFloat)_apxLastBaseline { return [self _apxWanted].height - [self _apxFirstBaseline]; }
+- (CGFloat)_apxTextPlace {
+  UIControlContentVerticalAlignment a = self.contentVerticalAlignment;
+  return a == UIControlContentVerticalAlignmentTop ? 0 : a == UIControlContentVerticalAlignmentBottom ? 1 : 0.5;
+}
 
 // ---- Layout and drawing ----
 

@@ -651,6 +651,11 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   double title = _titleLabel.intrinsicContentSize.height;
   return (self.intrinsicContentSize.height - title) / 2 + [_titleLabel _apxLastBaseline];
 }
+- (CGFloat)_apxTextPlace {
+  UIControlContentVerticalAlignment a = self.contentVerticalAlignment;
+  if (!_titleLabel.text.length) return -1;
+  return a == UIControlContentVerticalAlignmentTop ? 0 : a == UIControlContentVerticalAlignmentBottom ? 1 : 0.5;
+}
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityLabel {
   return [super accessibilityLabel] ?: _titleLabel.text.length ? _titleLabel.text : _imageView.image.accessibilityLabel;
