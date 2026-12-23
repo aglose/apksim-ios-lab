@@ -27,6 +27,11 @@ CFURLRef CFURLCreateCopyAppendingPathComponent(CFAllocatorRef allocator, CFURLRe
 CFStringRef CFURLCreateStringByAddingPercentEscapes(CFAllocatorRef allocator, CFStringRef originalString,
                                                     CFStringRef charactersToLeaveUnescaped,
                                                     CFStringRef legalURLCharactersToBeEscaped, CFStringEncoding encoding);
+CFStringRef CFURLCreateStringByReplacingPercentEscapes(CFAllocatorRef allocator, CFStringRef originalString,
+                                                       CFStringRef charactersToLeaveEscaped);
+CFStringRef CFURLCreateStringByReplacingPercentEscapesUsingEncoding(CFAllocatorRef allocator, CFStringRef origString,
+                                                                    CFStringRef charsToLeaveEscaped,
+                                                                    CFStringEncoding encoding);
 CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

@@ -50,12 +50,28 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
   NSRegularExpression *_expression;
   NSURL *_URL;
   NSString *_phone;
+  NSDate *_date;
+  NSTimeZone *_zone;
+  double _duration;
+  NSDictionary *_components;
 }
 @end
 @interface NSRegularExpression ()
 - (NSUInteger)_apxGroupNamed:(NSString *)name;  // NSNotFound when there is none
 @end
 
+// Of an address or a flight.
+NSTextCheckingKey const NSTextCheckingNameKey = @"Name";
+NSTextCheckingKey const NSTextCheckingJobTitleKey = @"JobTitle";
+NSTextCheckingKey const NSTextCheckingOrganizationKey = @"Organization";
+NSTextCheckingKey const NSTextCheckingStreetKey = @"Street";
+NSTextCheckingKey const NSTextCheckingCityKey = @"City";
+NSTextCheckingKey const NSTextCheckingStateKey = @"State";
+NSTextCheckingKey const NSTextCheckingZIPKey = @"ZIP";
+NSTextCheckingKey const NSTextCheckingCountryKey = @"Country";
+NSTextCheckingKey const NSTextCheckingPhoneKey = @"Phone";
+NSTextCheckingKey const NSTextCheckingAirlineKey = @"Airline";
+NSTextCheckingKey const NSTextCheckingFlightKey = @"Flight";
 @implementation NSTextCheckingResult
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)dealloc { free(_ranges); }
@@ -88,6 +104,37 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
   r->_phone = [phone copy];
   return r;
 }
++ (NSTextCheckingResult *)dateCheckingResultWithRange:(NSRange)range date:(NSDate *)date {
+  NSTextCheckingResult *r = [self new];
+  r->_type = NSTextCheckingTypeDate;
+  r->_count = 1;
+  r->_range = range;
+  r->_date = [date copy];
+  return r;
+}
++ (NSTextCheckingResult *)dateCheckingResultWithRange:(NSRange)range
+                                                 date:(NSDate *)date
+                                             timeZone:(NSTimeZone *)zone
+                                             duration:(double)duration {
+  NSTextCheckingResult *r = [self dateCheckingResultWithRange:range date:date];
+  r->_zone = [zone copy];
+  r->_duration = duration;
+  return r;
+}
++ (NSTextCheckingResult *)addressCheckingResultWithRange:(NSRange)range components:(NSDictionary *)components {
+  NSTextCheckingResult *r = [self new];
+  r->_type = NSTextCheckingTypeAddress;
+  r->_count = 1;
+  r->_range = range;
+  r->_components = [components copy];
+  return r;
+}
++ (NSTextCheckingResult *)transitInformationCheckingResultWithRange:(NSRange)range
+                                                         components:(NSDictionary *)components {
+  NSTextCheckingResult *r = [self addressCheckingResultWithRange:range components:components];
+  r->_type = NSTextCheckingTypeTransitInformation;
+  return r;
+}
 - (NSTextCheckingType)resultType { return _type; }
 - (NSRange)range { return _range; }
 - (NSUInteger)numberOfRanges { return _count; }
@@ -102,11 +149,11 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
 - (NSRegularExpression *)regularExpression { return _expression; }
 - (NSURL *)URL { return _URL; }
 - (NSString *)phoneNumber { return _phone; }
-- (NSDate *)date { return nil; }
-- (NSTimeZone *)timeZone { return nil; }
-- (double)duration { return 0; }
-- (NSDictionary *)components { return nil; }
-- (NSDictionary *)addressComponents { return nil; }
+- (NSDate *)date { return _date; }
+- (NSTimeZone *)timeZone { return _zone; }
+- (double)duration { return _duration; }
+- (NSDictionary *)components { return _components; }
+- (NSDictionary *)addressComponents { return _type == NSTextCheckingTypeAddress ? _components : nil; }
 - (NSTextCheckingResult *)resultByAdjustingRangesWithOffset:(NSInteger)offset {
   NSTextCheckingResult *r = [NSTextCheckingResult new];
   r->_type = _type;
@@ -114,6 +161,10 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
   r->_expression = _expression;
   r->_URL = _URL;
   r->_phone = _phone;
+  r->_date = _date;
+  r->_zone = _zone;
+  r->_duration = _duration;
+  r->_components = _components;
   r->_range = _range;
   if (_ranges) r->_ranges = malloc(_count * sizeof(NSRange));
   for (NSUInteger i = 0; i < _count; i++) {
@@ -134,6 +185,9 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
   if (![o isKindOfClass:[NSTextCheckingResult class]]) return NO;
   NSTextCheckingResult *r = o;
   if (_type != r->_type || _count != r->_count || (_URL != r->_URL && ![_URL isEqual:r->_URL]) || (_phone != r->_phone && ![_phone isEqual:r->_phone]))
+    return NO;
+  if ((_date != r->_date && ![_date isEqual:r->_date]) ||
+      (_components != r->_components && ![_components isEqual:r->_components]))
     return NO;
   for (NSUInteger i = 0; i < _count; i++) if (!NSEqualRanges([self rangeAtIndex:i], [r rangeAtIndex:i])) return NO;
   return _expression == r->_expression || [_expression isEqual:r->_expression];

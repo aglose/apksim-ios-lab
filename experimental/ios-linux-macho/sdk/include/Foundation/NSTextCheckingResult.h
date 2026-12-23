@@ -17,6 +17,10 @@ typedef NS_OPTIONS(uint64_t, NSTextCheckingType) {
 };
 enum { NSTextCheckingAllTypes = 0xffffffffffffffffULL };
 typedef NSString *NSTextCheckingKey;
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingNameKey, NSTextCheckingJobTitleKey,
+    NSTextCheckingOrganizationKey, NSTextCheckingStreetKey, NSTextCheckingCityKey, NSTextCheckingStateKey,
+    NSTextCheckingZIPKey, NSTextCheckingCountryKey, NSTextCheckingPhoneKey, NSTextCheckingAirlineKey,
+    NSTextCheckingFlightKey;
 typedef uint64_t NSTextCheckingTypes;
 @interface NSTextCheckingResult : NSObject <NSCopying, NSSecureCoding>
 @property(readonly) NSTextCheckingType resultType;
@@ -38,6 +42,16 @@ typedef uint64_t NSTextCheckingTypes;
                                                   regularExpression:(NSRegularExpression *)regularExpression;
 + (NSTextCheckingResult *)linkCheckingResultWithRange:(NSRange)range URL:(NSURL *)url;
 + (NSTextCheckingResult *)phoneNumberCheckingResultWithRange:(NSRange)range phoneNumber:(NSString *)phoneNumber;
++ (NSTextCheckingResult *)dateCheckingResultWithRange:(NSRange)range date:(NSDate *)date;
++ (NSTextCheckingResult *)dateCheckingResultWithRange:(NSRange)range
+                                                 date:(NSDate *)date
+                                             timeZone:(NSTimeZone *)timeZone
+                                             duration:(double)duration;
++ (NSTextCheckingResult *)addressCheckingResultWithRange:(NSRange)range
+                                              components:(NSDictionary<NSTextCheckingKey, NSString *> *)components;
++ (NSTextCheckingResult *)transitInformationCheckingResultWithRange:(NSRange)range
+                                                         components:
+                                                             (NSDictionary<NSTextCheckingKey, NSString *> *)components;
 @end
 NS_ASSUME_NONNULL_END
 #endif

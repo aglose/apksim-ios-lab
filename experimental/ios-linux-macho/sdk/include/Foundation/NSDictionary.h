@@ -31,6 +31,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)getObjects:(ObjectType _Nonnull __unsafe_unretained[_Nullable])objects
            andKeys:(KeyType _Nonnull __unsafe_unretained[_Nullable])keys
              count:(NSUInteger)count;
+- (void)getObjects:(ObjectType _Nonnull __unsafe_unretained[_Nullable])objects
+           andKeys:(KeyType _Nonnull __unsafe_unretained[_Nullable])keys;
 - (nullable ObjectType)objectForKeyedSubscript:(KeyType)key;
 - (void)enumerateKeysAndObjectsUsingBlock:(void(NS_NOESCAPE ^)(KeyType key, ObjectType obj, BOOL *stop))block;
 - (void)enumerateKeysAndObjectsWithOptions:(NSEnumerationOptions)opts

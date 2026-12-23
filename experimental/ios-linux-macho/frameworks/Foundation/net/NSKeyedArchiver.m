@@ -29,24 +29,28 @@ static BOOL isCollection(id o) {
 static BOOL isSecure(Class c) {
   return [c conformsToProtocol:@protocol(NSSecureCoding)] && [c respondsToSelector:@selector(supportsSecureCoding)] && [c supportsSecureCoding];
 }
-// NSValue's structures: the CG ones as text.
-static int specialOf(const char *type) {
-  if (!strncmp(type, "{CGPoint", 8)) return 1;
-  if (!strncmp(type, "{CGSize", 7)) return 2;
-  if (!strncmp(type, "{CGRect", 7)) return 3;
-  if (!strncmp(type, "{_NSRange", 9)) return 4;
-  return 0;
+// NSValue's structures of doubles: how each is marked and named in an archive. How iOS marks the last three is
+// written down nowhere: those marks are our own.
+typedef struct { int special, count; const char *type; NSString *__unsafe_unretained key; } Special;
+static const Special specials[] = {
+  {1, 2, "{CGPoint=dd}", @"NS.pointval"}, {2, 2, "{CGSize=dd}", @"NS.sizeval"},
+  {3, 4, "{CGRect={CGPoint=dd}{CGSize=dd}}", @"NS.rectval"}, {12, 4, "{UIEdgeInsets=dddd}", @"NS.edgeval"},
+  {101, 6, "{CGAffineTransform=dddddd}", @"NS.atval"}, {102, 2, "{UIOffset=dd}", @"NS.offsetval"},
+};
+static NSString *const edges[] = {@"NS.edgeval.top", @"NS.edgeval.left", @"NS.edgeval.bottom", @"NS.edgeval.right"};
+static const Special *specialOf(const char *type, int special) {
+  for (size_t i = 0; i < sizeof specials / sizeof *specials; i++) {
+    const Special *s = &specials[i];
+    if (type ? !strncmp(type, s->type, strcspn(s->type, "=") + 1) : special == s->special) return s;
+  }
+  return NULL;
 }
-static NSString *const specialKeys[] = {nil, @"NS.pointval", @"NS.sizeval", @"NS.rectval"};
-static const char *const specialTypes[] = {NULL, "{CGPoint=dd}", "{CGSize=dd}", "{CGRect={CGPoint=dd}{CGSize=dd}}"};
 static NSString *doublesText(const double *v, int count) {
-  char a[40], b[40], c[40], d[40];
-  APXFormatDouble(a, v[0]);
-  APXFormatDouble(b, v[1]);
-  if (count == 2) return [NSString stringWithFormat:@"{%s, %s}", a, b];
-  APXFormatDouble(c, v[2]);
-  APXFormatDouble(d, v[3]);
-  return [NSString stringWithFormat:@"{{%s, %s}, {%s, %s}}", a, b, c, d];
+  char t[6][40];
+  for (int i = 0; i < count; i++) APXFormatDouble(t[i], v[i]);
+  if (count == 2) return [NSString stringWithFormat:@"{%s, %s}", t[0], t[1]];
+  if (count == 6) return [NSString stringWithFormat:@"[%s, %s, %s, %s, %s, %s]", t[0], t[1], t[2], t[3], t[4], t[5]];
+  return [NSString stringWithFormat:@"{{%s, %s}, {%s, %s}}", t[0], t[1], t[2], t[3]];
 }
 
 // ---- Writing ----
@@ -206,19 +210,24 @@ static NSString *doublesText(const double *v, int count) {
   return known;
 }
 - (void)_apxEncodeValue:(NSValue *)v {
-  int special = specialOf(v.objCType);
-  double d[4];
-  if (!special) return [self _apxFail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver encodeValueOfObjCType:at:]: this archiver cannot encode "
-                                                             @"structs (%s)", v.objCType]];
-  _current[@"NS.special"] = @(special);
-  if (special == 4) {
+  BOOL range = !strncmp(v.objCType, "{_NSRange", 9);
+  const Special *s = specialOf(v.objCType, 0);
+  double d[6];
+  if (!s && !range)
+    return [self
+        _apxFail:[NSString stringWithFormat:@"*** -[NSKeyedArchiver encodeValueOfObjCType:at:]: this archiver cannot "
+                                            @"encode structs (%s)",
+                                            v.objCType]];
+  _current[@"NS.special"] = @(range ? 4 : s->special);
+  if (range) {
     NSRange r = v.rangeValue;
     _current[@"NS.rangeval.location"] = [self _apxReference:@(r.location)];
     _current[@"NS.rangeval.length"] = [self _apxReference:@(r.length)];
     return;
   }
-  [v getValue:d size:special == 3 ? 32 : 16];
-  _current[specialKeys[special]] = [self _apxReference:doublesText(d, special == 3 ? 4 : 2)];
+  [v getValue:d size:(NSUInteger)s->count * sizeof(double)];
+  if (s->special == 12) for (int i = 0; i < 4; i++) _current[edges[i]] = @(d[i]);
+  else _current[s->key] = [self _apxReference:doublesText(d, s->count)];
 }
 
 - (void)_apxPut:(id)value forKey:(NSString *)key {
@@ -446,19 +455,25 @@ static BOOL isPlist(Class c) {
 }
 - (id)_apxDecodeValue {
   int special = [self decodeIntForKey:@"NS.special"];
+  const Special *s = specialOf(NULL, special);
+  double d[6] = {0};
   if (special == 4) {
     NSNumber *at = [self decodeObjectForKey:@"NS.rangeval.location"], *n = [self decodeObjectForKey:@"NS.rangeval.length"];
     if ([at isKindOfClass:[NSNumber class]] && [n isKindOfClass:[NSNumber class]])
       return [NSValue valueWithRange:NSMakeRange(at.unsignedLongValue, n.unsignedLongValue)];
-  } else if (special >= 1 && special <= 3) {
-    NSString *text = [self decodeObjectForKey:specialKeys[special]];
-    double d[4] = {0};
-    int count = special == 3 ? 4 : 2, i = 0;
+  } else if (special == 12) {
+    for (int i = 0; i < 4; i++) d[i] = [self decodeDoubleForKey:edges[i]];
+    return [NSValue valueWithBytes:d objCType:s->type];
+  } else if (s) {
+    NSString *text = [self decodeObjectForKey:s->key];
+    int i = 0;
     if ([text isKindOfClass:[NSString class]]) {
       for (NSString *part in [text componentsSeparatedByString:@","]) {
-        if (i < count) d[i++] = [part stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"{} "]].doubleValue;
+        if (i < s->count)
+          d[i++] = [part stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"{}[] "]]
+                       .doubleValue;
       }
-      if (i == count) return [NSValue valueWithBytes:d objCType:specialTypes[special]];
+      if (i == s->count) return [NSValue valueWithBytes:d objCType:s->type];
     }
   }
   [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: an NSValue of an unknown kind (%d)", special];

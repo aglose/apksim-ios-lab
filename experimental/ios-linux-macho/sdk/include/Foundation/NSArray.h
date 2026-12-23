@@ -43,6 +43,12 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 - (NSArray<ObjectType> *)sortedArrayUsingFunction:(NSInteger(NS_NOESCAPE *)(ObjectType, ObjectType,
                                                                             void *_Nullable))comparator
                                           context:(nullable void *)context;
+// The hint only saves time: an array that differs little from the one it was asked of is sorted the same with it.
+@property(readonly, copy) NSData *sortedArrayHint;
+- (NSArray<ObjectType> *)sortedArrayUsingFunction:(NSInteger(NS_NOESCAPE *)(ObjectType, ObjectType,
+                                                                            void *_Nullable))comparator
+                                          context:(nullable void *)context
+                                             hint:(nullable NSData *)hint;
 - (NSArray<ObjectType> *)sortedArrayUsingSelector:(SEL)comparator;
 - (NSArray<ObjectType> *)subarrayWithRange:(NSRange)range;
 - (BOOL)writeToURL:(NSURL *)url error:(NSError **)error;
@@ -65,6 +71,8 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 - (NSIndexSet *)indexesOfObjectsPassingTest:(BOOL(NS_NOESCAPE ^)(ObjectType obj, NSUInteger idx, BOOL *stop))predicate;
 - (NSIndexSet *)indexesOfObjectsWithOptions:(NSEnumerationOptions)opts
                                 passingTest:(BOOL(NS_NOESCAPE ^)(ObjectType obj, NSUInteger idx, BOOL *stop))predicate;
+- (NSIndexSet *)indexesOfObjectsAtIndexes:(NSIndexSet *)s options:(NSEnumerationOptions)opts
+                              passingTest:(BOOL(NS_NOESCAPE ^)(ObjectType obj, NSUInteger idx, BOOL *stop))predicate;
 - (NSArray<ObjectType> *)sortedArrayUsingComparator:(NSComparator NS_NOESCAPE)cmptr;
 - (NSArray<ObjectType> *)sortedArrayWithOptions:(NSSortOptions)opts usingComparator:(NSComparator NS_NOESCAPE)cmptr;
 - (NSUInteger)indexOfObject:(ObjectType)obj

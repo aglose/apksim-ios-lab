@@ -363,6 +363,9 @@ static NSDictionary *plist_file(NSData *data, BOOL mutable, NSError **error) {
   return d && [d writeToURL:url options:NSDataWritingAtomic error:error];
 }
 - (id)objectForKeyedSubscript:(id)key { return [self objectForKey:key]; }
+- (void)getObjects:(id __unsafe_unretained[])objects andKeys:(id __unsafe_unretained[])keys {
+  [self getObjects:objects andKeys:keys count:[self count]];
+}
 - (void)getObjects:(id __unsafe_unretained[])objects andKeys:(id __unsafe_unretained[])keys count:(NSUInteger)max {
   NSUInteger i = 0;
   APXTable *t = table_of(self);

@@ -2,6 +2,7 @@
 #import "Net_Private.h"
 #import <CoreFoundation/CFPropertyList.h>
 #import <CoreFoundation/CFURL.h>
+#include <ctype.h>
 
 #define U(ref) ((__bridge NSURL *)(ref))
 #define S(ref) ((__bridge NSString *)(ref))
@@ -63,6 +64,32 @@ CFStringRef CFURLCreateStringByAddingPercentEscapes(CFAllocatorRef a, CFStringRe
     APXBytesByte(&out, digits[c & 15]);
   }
   return KEEP(APXBytesNSString(&out));
+}
+
+// No characters to leave: every escape is replaced; NULL for them: none is. NULL comes back for bytes that are no text.
+CFStringRef CFURLCreateStringByReplacingPercentEscapesUsingEncoding(CFAllocatorRef a, CFStringRef original,
+                                                                    CFStringRef leave, CFStringEncoding encoding) {
+  if (!original) return NULL;
+  if (!leave) return KEEP([S(original) copy]);
+  NSStringEncoding e = CFStringConvertEncodingToNSStringEncoding(encoding);
+  NSData *d = [S(original) dataUsingEncoding:e];
+  if (!d) return NULL;
+  const uint8_t *p = d.bytes;
+  NSMutableData *out = [NSMutableData dataWithCapacity:d.length];
+  for (NSUInteger i = 0; i < d.length; i++) {
+    uint8_t c = p[i];
+    if (c == '%' && i + 2 < d.length && isxdigit(p[i + 1]) && isxdigit(p[i + 2])) {
+      uint8_t was = (uint8_t)(digittoint(p[i + 1]) << 4 | digittoint(p[i + 2]));
+      if (was >= 128 || [S(leave) rangeOfString:[NSString stringWithFormat:@"%c", was]].location == NSNotFound)
+        c = was, i += 2;
+    }
+    [out appendBytes:&c length:1];
+  }
+  NSString *s = [[NSString alloc] initWithData:out encoding:e];
+  return s ? KEEP(s) : NULL;
+}
+CFStringRef CFURLCreateStringByReplacingPercentEscapes(CFAllocatorRef a, CFStringRef original, CFStringRef leave) {
+  return CFURLCreateStringByReplacingPercentEscapesUsingEncoding(a, original, leave, kCFStringEncodingUTF8);
 }
 
 static void giveError(CFErrorRef *out, NSError *e) { if (out) *out = e ? (CFErrorRef)CFBridgingRetain(e) : NULL; }

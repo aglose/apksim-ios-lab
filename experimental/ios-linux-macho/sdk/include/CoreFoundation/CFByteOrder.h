@@ -2,6 +2,7 @@
 #define APX_CFBYTEORDER_H
 #include <CoreFoundation/CFBase.h>
 // All inline, as in the iOS SDK: nothing here is a symbol of the framework. arm64 is little-endian.
+#include <libkern/OSByteOrder.h>
 enum __CFByteOrder { CFByteOrderUnknown, CFByteOrderLittleEndian, CFByteOrderBigEndian };
 typedef CFIndex CFByteOrder;
 typedef struct { uint32_t v; } CFSwappedFloat32;

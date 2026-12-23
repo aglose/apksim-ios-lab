@@ -69,6 +69,8 @@ typedef SInt32 OSStatus;
 typedef SInt16 OSErr;
 typedef UInt32 FourCharCode, OSType;
 typedef UInt16 UniChar;
+typedef UInt8 UTF8Char;
+typedef UInt16 UTF16Char;
 typedef UInt32 UTF32Char;
 typedef unsigned long UniCharCount;
 #ifndef TRUE
@@ -98,6 +100,7 @@ CF_INLINE CFRange CFRangeMake(CFIndex loc, CFIndex len) { CFRange r = {loc, len}
 typedef const struct CF_BRIDGED_TYPE(id) __CFAllocator *CFAllocatorRef;
 typedef const struct CF_BRIDGED_TYPE(NSNull) __CFNull *CFNullRef;
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 extern double kCFCoreFoundationVersionNumber;
 extern const CFAllocatorRef kCFAllocatorDefault, kCFAllocatorSystemDefault, kCFAllocatorMalloc, kCFAllocatorNull;
 extern const CFNullRef kCFNull;
@@ -118,5 +121,6 @@ CFTypeID CFAllocatorGetTypeID(void);
 void *CFAllocatorAllocate(CFAllocatorRef allocator, CFIndex size, CFOptionFlags hint);
 void *CFAllocatorReallocate(CFAllocatorRef allocator, void *ptr, CFIndex newsize, CFOptionFlags hint);
 void CFAllocatorDeallocate(CFAllocatorRef allocator, void *ptr);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif
