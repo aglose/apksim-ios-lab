@@ -1,4 +1,4 @@
-// Views that come back after a presentation, pages and their dots, a controller's own style, children that come and go.
+// Views that come back after a presentation, flags of what was called off, pages and their dots, styles, children.
 #import "check.h"
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
@@ -137,6 +137,164 @@ static void returning(UIWindow *w) {
   dismiss(r, NO);
   CHECK(r.view.superview == w && !late.view.window, "until it is the root again", "no");
   take();
+}
+
+// Moves the views itself, as animators do; the interactor calls it off half way when asked to.
+@interface Mover : NSObject <UIViewControllerAnimatedTransitioning, UIViewControllerTransitioningDelegate,
+                             UINavigationControllerDelegate>
+@property(nonatomic) BOOL callsOff;
+@property(nonatomic, strong) UIPercentDrivenInteractiveTransition *finger;
+@end
+@implementation Mover
+- (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context { return 0.1; }
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
+  UIView *room = context.containerView, *from = [context viewForKey:UITransitionContextFromViewKey],
+         *to = [context viewForKey:UITransitionContextToViewKey];
+  if (from) [room addSubview:from];
+  if (to) [room addSubview:to];
+  to.alpha = 0;
+  [UIView animateWithDuration:0.1 animations:^{ to.alpha = 1; } completion:^(BOOL finished) {
+    to.alpha = 1;
+    [context completeTransition:!context.transitionWasCancelled];
+  }];
+}
+- (id<UIViewControllerInteractiveTransitioning>)start {
+  if (!_callsOff) return nil;
+  UIPercentDrivenInteractiveTransition *finger = _finger = [UIPercentDrivenInteractiveTransition new];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [finger updateInteractiveTransition:0.4];
+    [finger cancelInteractiveTransition];
+  });
+  return finger;
+}
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)vc
+                                                                  presentingController:(UIViewController *)presenter
+                                                                      sourceController:(UIViewController *)source {
+  return self;
+}
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)vc {
+  return self;
+}
+- (id<UIViewControllerInteractiveTransitioning>)interactionControllerForPresentation:(id)animator {
+  return [self start];
+}
+- (id<UIViewControllerInteractiveTransitioning>)interactionControllerForDismissal:(id)animator { return [self start]; }
+- (id<UIViewControllerAnimatedTransitioning>)navigationController:(UINavigationController *)n
+                                  animationControllerForOperation:(UINavigationControllerOperation)operation
+                                               fromViewController:(UIViewController *)from
+                                                 toViewController:(UIViewController *)to {
+  return self;
+}
+- (id<UIViewControllerInteractiveTransitioning>)navigationController:(UINavigationController *)n
+                         interactionControllerForAnimationController:(id)animator {
+  return [self start];
+}
+@end
+
+// Writes down with each callback what the controller says about where it comes from or goes to.
+@interface Flagged : Page
+@end
+@implementation Flagged
+- (void)say:(NSString *)what {
+  NSMutableString *flags = [NSMutableString string];
+  if (self.isMovingToParentViewController) [flags appendString:@"to"];
+  if (self.isMovingFromParentViewController) [flags appendString:@"from"];
+  if (self.isBeingPresented) [flags appendString:@"up"];
+  if (self.isBeingDismissed) [flags appendString:@"down"];
+  [super say:flags.length ? [NSString stringWithFormat:@"%@(%@)", what, flags] : what];
+}
+@end
+
+static void calledOff(UIWindow *w) {
+  Page *r = [Page named:@"R"];
+  Flagged *f = [Flagged named:@"F"];
+  (void)f.view;
+  Mover *mover = [Mover new];
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:r];
+  w.rootViewController = n;
+  until(^{ return [heard containsObject:@"R.+did"]; });
+  n.delegate = mover;
+  take();
+
+  // A push that is called off, then one that is not.
+  mover.callsOff = YES;
+  [n pushViewController:f animated:YES];
+  CHECK(until(^{ return [heard containsObject:@"R.+did"]; }), "a cancelled push ends", "%s", take().UTF8String);
+  spin(0.05);
+  CHECK(n.topViewController == r && !f.parentViewController, "with the old screen", "no");
+  CHECK(!f.isMovingToParentViewController, "a controller that was not pushed comes from nowhere", "it moves");
+  take();
+  mover.callsOff = NO;
+  [n pushViewController:f animated:YES];
+  until(^{ return [heard containsObject:@"F.didMove"]; });
+  SAME(take(), @"F.willMove R.-will F.+will(to) R.-did F.+did(to) F.didMove", "a push");
+
+  mover.callsOff = YES;
+  [n popViewControllerAnimated:YES];
+  CHECK(until(^{ return [heard containsObject:@"F.+did"]; }), "a cancelled pop ends", "%s", take().UTF8String);
+  spin(0.05);
+  SAME(take(), @"F.willLeave F.-will(from) R.+will R.-will F.+will R.-did F.+did", "a cancelled pop");
+  CHECK(n.topViewController == f && f.view.window && !f.isMovingFromParentViewController, "leaves the top where it is",
+        "it moves");
+  mover.callsOff = NO;
+  Page *cover = [Page named:@"M"];
+  present(n, cover, UIModalPresentationFullScreen, NO);
+  dismiss(n, NO);
+  SAME(take(), @"M.load F.-will M.+will M.+did F.-did M.-will F.+will F.+did M.-did", "a screen over it says so");
+  // On its way out, and put back before it is gone.
+  [n popViewControllerAnimated:YES];
+  [w layoutIfNeeded];
+  n.viewControllers = @[ r, f ];
+  until(^{ return [heard containsObject:@"F.+did"]; });
+  spin(0.05);
+  CHECK(n.topViewController == f && f.view.window && !f.isMovingFromParentViewController, "a pop that is taken back",
+        "it moves");
+  take();
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"F.didLeave"]; });
+  SAME(take(), @"F.willLeave F.-will(from) R.+will F.-did(from) R.+did F.didLeave", "a pop");
+  n.delegate = nil;
+
+  // Presentations: called off on the way up and on the way down. The presenter's view comes out of the animator's.
+  r = root(w, @"R");
+  UIView *beside = [UIView new];
+  beside.userInteractionEnabled = NO;
+  [w addSubview:beside];
+  f = [Flagged named:@"F"];
+  f.transitioningDelegate = mover;
+  f.modalPresentationStyle = UIModalPresentationFullScreen;
+  mover.callsOff = YES;
+  [r presentViewController:f animated:YES completion:nil];
+  UIPresentationController *before = f.presentationController;
+  CHECK(until(^{ return [heard containsObject:@"R.+did"]; }), "a cancelled presentation ends", "%s", take().UTF8String);
+  SAME(take(), @"F.load(up) R.-will F.+will(up) F.-will F.-did R.+will R.+did", "a cancelled presentation");
+  CHECK(!r.presentedViewController && !f.isBeingPresented && !before.containerView, "leaves nothing", "it does");
+  CHECK(r.view.superview == w && r.view.window == w && w.subviews.lastObject == beside, "the presenter's view is back",
+        "%s", w.subviews.description.UTF8String);
+  mover.callsOff = NO;
+  present(r, f, UIModalPresentationFullScreen, YES);
+  SAME(take(), @"R.-will F.+will(up) F.+did(up) R.-did", "a presentation");
+  mover.callsOff = YES;
+  [r dismissViewControllerAnimated:YES completion:nil];
+  CHECK(until(^{ return [heard containsObject:@"R.-did"]; }), "a cancelled dismissal ends", "%s", take().UTF8String);
+  SAME(take(), @"F.-will(down) R.+will F.+will F.+did R.-will R.-did", "a cancelled dismissal");
+  CHECK(r.presentedViewController == f && f.view.window && !r.view.window && !f.isBeingDismissed, "leaves it there",
+        "no");
+  mover.callsOff = NO;
+  dismiss(r, YES);
+  SAME(take(), @"F.-will(down) R.+will R.+did F.-did(down)", "a dismissal");
+  CHECK(r.view.superview == w && CGRectEqualToRect(r.view.frame, w.bounds) && w.subviews.lastObject == beside,
+        "the presenter's view is back from the animator's container", "it is in %s",
+        r.view.superview.description.UTF8String);
+  [beside removeFromSuperview];
+  // Of several that go together the top one is what the user sees leave.
+  Page *s = [Page named:@"S"];
+  f = [Flagged named:@"F"];
+  present(r, s, UIModalPresentationPageSheet, NO);
+  present(s, f, UIModalPresentationPageSheet, NO);
+  take();
+  dismiss(r, NO);
+  SAME(take(), @"F.-will(down) F.-did(down) S.-will S.-did", "a dismissal of two");
 }
 
 // A data source that counts how often it is asked.
@@ -310,6 +468,7 @@ static void children(UIWindow *w) {
 
 void lifecycle(UIWindow *w) {
   returning(w);
+  calledOff(w);
   pages(w);
   styles(w);
   children(w);

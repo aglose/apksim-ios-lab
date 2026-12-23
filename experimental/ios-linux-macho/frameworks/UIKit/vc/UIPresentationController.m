@@ -389,7 +389,7 @@ static BOOL put_view_back(UIPresentationController *pc, UIViewController *presen
     if ([k _apxCommon]) k.active = YES;
   return view.window != nil;
 }
-// The presentation is over.
+// The presentation is over, or did not come about.
 static void end_presentation(UIPresentationController *pc, UIViewController *vc) {
   pc->_keepsView = NO;
   pc->_place = nil;
@@ -557,8 +557,8 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   }
   t.finished = ^(BOOL completed) {
     if (presenter->_transition == t || !completed) presenter->_transition = nil;
-    vc->_beingPresented = NO;
     if (!completed) {
+      vc->_beingPresented = NO;
       if (removes) put_view_back(pc, presenter);  // an animator may have put it among its own views, which go now
       [container removeFromSuperview];
       apx_vc_begin(vc, NO, animated), apx_vc_end(vc);
@@ -573,6 +573,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
     [pc presentationTransitionDidEnd:YES];
     if (removes) [presenter->_view removeFromSuperview];
     apx_vc_end(vc);
+    vc->_beingPresented = NO;
     if (removes) apx_vc_end(presenter);
     vc->_managed = NO;
     [container setNeedsLayout];
@@ -635,8 +636,8 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   }
   t.finished = ^(BOOL completed) {
     presenter->_transition = nil;
-    vc->_beingDismissed = top->_beingDismissed = NO;
     if (!completed) {
+      vc->_beingDismissed = top->_beingDismissed = NO;
       apx_vc_begin(top, YES, animated), apx_vc_end(top);
       if (removed) {
         apx_vc_begin(presenter, NO, animated);
@@ -647,7 +648,6 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
       [top_pc dismissalTransitionDidEnd:NO];
       return;
     }
-    vc->_beingDismissed = YES;
     if (kept) put_view_back(pc, presenter);
     if (removed) apx_vc_end(presenter);
     if (kept) presenter->_managed = NO;
