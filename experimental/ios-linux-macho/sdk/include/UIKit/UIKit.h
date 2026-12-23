@@ -52,4 +52,5 @@
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/NSStringDrawing.h>
 #import <UIKit/UIKitControls.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 #endif
