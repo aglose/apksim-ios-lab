@@ -11,7 +11,6 @@
 #include <fnmatch.h>
 #include <getopt.h>
 #include <glob.h>
-#include <langinfo.h>
 #include <math.h>
 #include <search.h>
 #include <semaphore.h>
@@ -94,18 +93,13 @@ void *apx_sqlite(const char *name) {
   return dlsym(lib, name);
 }
 #define SQL(result, name, ...) ((result (*)(__VA_ARGS__))apx_sqlite(#name))
-static void va(va_list *out, char *ap) {  // from Darwin's, a pointer to 8-byte slots
-  struct { void *stack, *gr_top, *vr_top; int gr_offs, vr_offs; } v = {ap, NULL, NULL, 0, 0};
-  _Static_assert(sizeof v == sizeof(va_list), "AAPCS64 va_list");
-  memcpy(out, &v, sizeof v);
-}
-char *sh_sqlite3_mprintf(const char *f, char *ap) { va_list l; va(&l, ap); return SQL(char *, sqlite3_vmprintf, const char *, va_list)(f, l); }
+char *sh_sqlite3_mprintf(const char *f, char *ap) { va_list l; apx_to_va(&l, ap); return SQL(char *, sqlite3_vmprintf, const char *, va_list)(f, l); }
 char *sh_sqlite3_snprintf(int n, char *to, const char *f, char *ap) {
   va_list l;
-  va(&l, ap);
+  apx_to_va(&l, ap);
   return SQL(char *, sqlite3_vsnprintf, int, char *, const char *, va_list)(n, to, f, l);
 }
-void sh_sqlite3_str_appendf(void *s, const char *f, char *ap) { va_list l; va(&l, ap); SQL(void, sqlite3_str_vappendf, void *, const char *, va_list)(s, f, l); }
+void sh_sqlite3_str_appendf(void *s, const char *f, char *ap) { va_list l; apx_to_va(&l, ap); SQL(void, sqlite3_str_vappendf, void *, const char *, va_list)(s, f, l); }
 void sh_sqlite3_log(int code, const char *f, char *ap) {
   char *text = sh_sqlite3_mprintf(f, ap);
   SQL(void, sqlite3_log, int, const char *, ...)(code, "%s", text);
