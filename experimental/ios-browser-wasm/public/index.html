@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>apksim iOS Browser Simulator Prototype (WASM + Mach-O Inspector)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>apksim iOS Browser Prototype</h1>
+      <span class="badge">wasm32 CoreGraphics</span>
+      <span class="badge badge-dim" id="beam-badge">Beam Bridge: Local-Only</span>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btn-appearance" title="Toggle Dark/Light">Dark / Light</button>
+      <button class="btn" id="btn-rotate" title="Rotate Portrait/Landscape">Rotate</button>
+      <button class="btn" id="btn-inspect-nodes" title="Overlay UIKit accessibility bounds">Inspect Nodes</button>
+      <button class="btn btn-primary" id="btn-shot" title="Download PNG screenshot">Shot PNG</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Column: Live WASM iPhone Simulator -->
+    <section class="panel phone-panel">
+      <div class="panel-header">
+        <h2>Live iOS Framebuffer</h2>
+        <span class="meta" id="display-meta">390×844 · portrait · dark · 0 fps</span>
+      </div>
+
+      <div class="stage">
+        <div class="bezel" id="bezel">
+          <canvas id="sim-canvas" width="390" height="844"></canvas>
+          <canvas id="overlay-canvas" width="390" height="844"></canvas>
+        </div>
+      </div>
+
+      <div class="shot-preview" id="shot-preview" hidden>
+        <div class="shot-preview-head">
+          <span id="shot-preview-label">Latest screenshot</span>
+          <a id="shot-download-link" download="ios-sim-shot.png">Download PNG</a>
+        </div>
+        <img id="shot-img" alt="Simulator screenshot" />
+      </div>
+    </section>
+
+    <!-- Right Column: Control Console + Client-Side .ipa/.app.zip Inspector -->
+    <div class="right-col">
+      <!-- apksim Control Console -->
+      <section class="panel console-panel">
+        <div class="panel-header">
+          <h2>apksim Control Console</h2>
+          <span class="meta">100% in-browser WASM + HTTP /api/control mirror</span>
+        </div>
+
+        <div class="quick-chips" id="quick-chips">
+          <button class="chip" data-cmd="ping">ping</button>
+          <button class="chip" data-cmd="stats">stats</button>
+          <button class="chip" data-cmd="display">display</button>
+          <button class="chip" data-cmd="nodes">nodes</button>
+          <button class="chip" data-cmd="viewtree">viewtree</button>
+          <button class="chip" data-cmd="tap-text +1 Increment">tap-text +1 Increment</button>
+          <button class="chip" data-cmd="tap-text Maps">tap-text Maps</button>
+          <button class="chip" data-cmd="location 35.6762 139.6503">location Tokyo</button>
+          <button class="chip" data-cmd="tap-text Health">tap-text Health</button>
+          <button class="chip" data-cmd="sensor steps 8420">sensor steps 8420</button>
+          <button class="chip" data-cmd="health steps 9150">health steps 9150</button>
+          <button class="chip" data-cmd="tap-text Push">tap-text Push</button>
+          <button class="chip" data-cmd="biometrics match">biometrics match</button>
+          <button class="chip" data-cmd="biometrics nomatch">biometrics nomatch</button>
+          <button class="chip" data-cmd="bluetooth off">bluetooth off</button>
+          <button class="chip" data-cmd="push Release Ready">push Release Ready</button>
+          <button class="chip" data-cmd="appearance light">appearance light</button>
+          <button class="chip" data-cmd="rotate">rotate</button>
+          <button class="chip" data-cmd="shot">shot</button>
+        </div>
+
+        <pre class="console-log" id="console-log"></pre>
+
+        <form class="console-form" id="console-form">
+          <span class="prompt">$</span>
+          <input id="console-input" type="text" autocomplete="off" placeholder="Enter apksim command (e.g. tap-text Maps, location 37.7749 -122.4194, viewtree)..." />
+          <button class="btn btn-primary" type="submit">Run</button>
+        </form>
+      </section>
+
+      <!-- Client-Side Mach-O & Info.plist Inspector -->
+      <section class="panel inspector-panel">
+        <div class="panel-header">
+          <h2>Client-Side .ipa / .app.zip Mach-O &amp; Info.plist Inspector</h2>
+          <span class="meta">Zero upload — parsed locally in browser</span>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <p>Drop a <code>.ipa</code> or <code>.app.zip</code> here, or <label class="file-link"><input id="file-input" type="file" accept=".ipa,.zip" hidden />choose a file</label></p>
+          <div class="sample-row">
+            <span>Or test synthetic artifacts:</span>
+            <button class="chip" data-sample="ipa-arm64-unencrypted">Unencrypted arm64 .ipa</button>
+            <button class="chip" data-sample="app-simulator-fat">Simulator FAT .app.zip</button>
+            <button class="chip" data-sample="ipa-encrypted">FairPlay cryptid=1 .ipa</button>
+            <button class="chip" data-sample="wasm-bundle">WASM UIKit Bundle</button>
+          </div>
+        </div>
+
+        <div class="inspector-result" id="inspector-result">
+          <p class="empty-hint">Select a synthetic sample or drop an .ipa/.app.zip to inspect ZIP layout, XML / binary <code>bplist00</code> Info.plist, Thin/FAT Mach-O slices, platform, and FairPlay <code>cryptid</code>.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
