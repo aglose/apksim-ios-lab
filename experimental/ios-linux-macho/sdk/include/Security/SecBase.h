@@ -42,6 +42,7 @@ enum {
   errSecInternalError = -26276,
   errSecMissingEntitlement = -34018,
   errSecCertificateExpired = -67818,
+  errSecCertificateNotValidYet = -67819,
   errSecNotTrusted = -67843,
   errSecHostNameMismatch = -67602,
 };
