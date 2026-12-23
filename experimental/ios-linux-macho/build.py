@@ -204,8 +204,7 @@ def cxx_flags(std="c++20"):
 
 
 def build_cxx():
-    sys.path.insert(0, str(CXX))
-    import fetch
+    fetch = load(CXX / "fetch.py")  # not imported: thirdparty/ has one of that name as well
     fetch.fetch(CXX_SRC)
     lib, abi = CXX_SRC / "libcxx" / "src", CXX_SRC / "libcxxabi" / "src"
     # What CMakeLists.txt in both folders lists for Apple's platforms. operator new and delete are libc++abi's.
