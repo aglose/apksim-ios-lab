@@ -40,8 +40,7 @@ def run(name, path, ipa):
             app.quit()
         elif not app.ended:
             raise Failure(f"the app ended by itself, with status {app.proc.poll()}:\n{app.tail()}")
-        # From the log and not from `gaps`: that one forgets with each relaunch, and cannot be asked once the app has ended.
-        extra = {line.split("gap: ", 1)[1] for line in app.log if "[apksim] gap: " in line} - set(m.get("GAPS", ()))
+        extra = app.gaps() - set(m.get("GAPS", ()))
         if extra:
             raise Failure("used what the runner does not implement: " + ", ".join(sorted(extra)))
         ok = True
