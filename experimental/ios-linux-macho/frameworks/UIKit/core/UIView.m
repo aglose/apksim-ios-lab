@@ -401,10 +401,12 @@ static void didMoveTree(UIView *v, UIWindow *w) {
     if (s->_superview == v) didMoveTree(s, w);
   }
 }
-// The view of a tree that has just come into a window and was the last to ask for becoming first responder before.
-static void lastToAsk(UIView *v, UIView **last) {
-  if (v->_askedForFirst > (*last ? (*last)->_askedForFirst : 0)) *last = v;
-  for (UIView *s in v->_subviews) lastToAsk(s, last);
+// The view of a tree that has just come into a window and was the last to ask for becoming first responder before. What
+// they asked is answered with that: when the tree leaves and comes again, nobody has asked.
+static void lastToAsk(UIView *v, UIView **last, NSUInteger *when) {
+  if (v->_askedForFirst > *when) *last = v, *when = v->_askedForFirst;
+  v->_askedForFirst = 0;
+  for (UIView *s in v->_subviews) lastToAsk(s, last, when);
 }
 - (void)_apxSetWindow:(UIWindow *)w {  // a window's own subtree
   assignWindow(self, w);
@@ -474,11 +476,9 @@ static void releaseFirstResponder(UIView *v) {
   if (view->_superview == self) [self didAddSubview:view];
   if (from != to && to && view->_window == to) {
     UIView *asked = nil;
-    lastToAsk(view, &asked);
-    if (asked) {
-      asked->_askedForFirst = 0;
-      [asked becomeFirstResponder];
-    }
+    NSUInteger when = 0;
+    lastToAsk(view, &asked, &when);
+    [asked becomeFirstResponder];
   }
 }
 - (void)_apxPlaceLayerOf:(UIView *)view at:(NSUInteger)index {
