@@ -408,6 +408,7 @@ typedef struct {
   _Atomic int cmd_count;
   _Atomic int active_now;
   _Atomic int inactive_delay_ms;  // on_stream_active(false) takes this long to act
+  _Atomic int hang_state;         // the `hang` command: 1 while it runs, until set to 2; 3 once it has returned
 } TestBackendCtx;
 
 static int test_handle_command(void *ctx,
@@ -444,6 +445,13 @@ static int test_handle_command(void *ctx,
     memset(big, 'x', n);
     big[n] = '\0';
     *heap_reply = big;
+    return 0;
+  }
+  if (argc >= 1 && strcmp(argv[0], "hang") == 0) {
+    atomic_store(&b->hang_state, 1);
+    while (atomic_load(&b->hang_state) != 2) usleep(5000);
+    snprintf(reply_buf, reply_cap, "ok");
+    atomic_store(&b->hang_state, 3);
     return 0;
   }
   if (argc >= 1 && strcmp(argv[0], "quit") == 0) {
@@ -1252,10 +1260,44 @@ static void test_destroy_with_unread_replies(void) {
   CHECK(before > 0 && before < 64);  // it is blocked on a full socket, not done
 
   int64_t t0 = apksim_mono_nanos();
-  apksim_server_destroy(srv);
+  CHECK(apksim_server_destroy(srv));
   CHECK((apksim_mono_nanos() - t0) / 1000000LL < 2000);
   close(stuck);
   printf("PASS test_destroy_with_unread_replies\n");
+}
+
+// A command that never returns (uikitmac: a dispatch_sync to a main thread that hangs) kept destroy waiting forever, so
+// neither `quit` nor --timeout ended the process. It now gives up, and leaves the server to the command's thread.
+static void test_destroy_with_hung_command(void) {
+  static TestBackendCtx bctx;  // outlives the test, as the connection's thread does
+  static ApksimServer *srv;
+  srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  int viewer = connect_loopback(apksim_server_port(srv));
+  char line[64];
+  send_str(viewer, "stream 80 h264 4000 still\n");
+  CHECK(recv_line_timeout(viewer, line, sizeof(line), 2000) > 0);
+  int hung = connect_loopback(apksim_server_port(srv));
+  send_str(hung, "hang\nping\n");
+  for (int i = 0; i < 200 && atomic_load(&bctx.hang_state) != 1; i++) usleep(10000);
+  CHECK_EQ_INT(atomic_load(&bctx.hang_state), 1);
+
+  int64_t t0 = apksim_mono_nanos();
+  CHECK(!apksim_server_destroy(srv));
+  int64_t ms = (apksim_mono_nanos() - t0) / 1000000LL;
+  CHECK(ms >= 3000 && ms < 5000);  // under the 5 s apksim serve gives a runner to quit
+
+  // The command returns after all: its thread still has a server to finish on, and runs nothing more.
+  int before = atomic_load(&bctx.cmd_count);
+  atomic_store(&bctx.hang_state, 2);
+  CHECK(recv_line_timeout(hung, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "ok");
+  uint8_t b = 0;
+  CHECK(recv(hung, &b, 1, 0) <= 0);
+  CHECK_EQ_INT(atomic_load(&bctx.cmd_count), before);
+  close(hung);
+  close(viewer);
+  printf("PASS test_destroy_with_hung_command (gave up after %lldms)\n", (long long)ms);
 }
 
 // Lines were cut at 256 KB and the rest dropped: a browser's `POST /<long path> HTTP/1.1` lost its HTTP/1.1 and passed
@@ -1410,6 +1452,7 @@ int main(void) {
   test_stream_active_after_reconnect();
   test_viewport_during_encode();
   test_destroy_with_unread_replies();
+  test_destroy_with_hung_command();
   test_overlong_lines();
   test_jpeg_without_h264();
   test_stream_defaults();

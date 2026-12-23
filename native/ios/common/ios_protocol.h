@@ -85,9 +85,10 @@ void apksim_server_wait(ApksimServer *srv);
 // Safe to call from any thread or after a signal flag triggers.
 void apksim_server_stop(ApksimServer *srv);
 
-// Stops (if not already stopped), joins threads, and frees srv. Waits for a handle_command call still running (with no
-// time limit) and for threads inside apksim_server_wait() or apksim_server_stop().
-void apksim_server_destroy(ApksimServer *srv);
+// Stops (if not already stopped), joins threads, and frees srv. Waits for a handle_command call still running and for
+// threads inside apksim_server_wait() or apksim_server_stop(), 4 s at most. Returns false if one was still there: srv is
+// then not freed, and the backend's ctx is still in use, so the caller should exit without freeing that either.
+bool apksim_server_destroy(ApksimServer *srv);
 
 // Utility clocks and formatting helpers shared by runners.
 int64_t apksim_epoch_micros(void);

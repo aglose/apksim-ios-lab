@@ -29,6 +29,7 @@
 #define APKSIM_RETRY_MS 200
 #define APKSIM_MAX_LINE_LEN (256 * 1024)
 #define APKSIM_CTRL_BUF_SZ 4096
+#define APKSIM_DESTROY_WAIT_MS 4000  // under the 5 s Session gives a runner to quit
 
 // ---- Clocks & Helpers ----
 
@@ -1513,6 +1514,10 @@ static void *conn_thread(void *arg) {
     bool truncated = false;
     char *line = ctrl_reader_readline(&reader, APKSIM_MAX_LINE_LEN, &truncated);
     if (!line) break;
+    if (!atomic_load(&srv->running_flag)) {  // lines already buffered must not run once destroy may have given up on us
+      free(line);
+      break;
+    }
 
     if (first) {
       first = false;
@@ -1956,8 +1961,8 @@ void apksim_server_stop(ApksimServer *srv) {
   pthread_mutex_unlock(&srv->state_lock);
 }
 
-void apksim_server_destroy(ApksimServer *srv) {
-  if (!srv) return;
+bool apksim_server_destroy(ApksimServer *srv) {
+  if (!srv) return true;
   apksim_server_stop(srv);
 
   if (srv->accept_started) pthread_join(srv->accept_thread, NULL);
@@ -1968,8 +1973,16 @@ void apksim_server_destroy(ApksimServer *srv) {
   if (srv->encoder_started) pthread_join(srv->encoder_thread, NULL);
   if (srv->still_started) pthread_join(srv->still_thread, NULL);
 
+  int64_t give_up = apksim_mono_nanos() + (int64_t)APKSIM_DESTROY_WAIT_MS * 1000000LL;
   pthread_mutex_lock(&srv->state_lock);
   while (srv->active_conns > 0 || srv->api_calls > 0) {
+    if (apksim_mono_nanos() >= give_up) {
+      pthread_mutex_unlock(&srv->state_lock);
+      fprintf(stderr, "[apksim] a control command is still running after %d ms: stopping without it\n",
+              APKSIM_DESTROY_WAIT_MS);
+      fflush(stderr);
+      return false;
+    }
     struct timespec dl = realtime_after_ms(200);
     (void)pthread_cond_timedwait(&srv->stop_cond, &srv->state_lock, &dl);
   }
@@ -1988,4 +2001,5 @@ void apksim_server_destroy(ApksimServer *srv) {
   pthread_cond_destroy(&srv->stop_cond);
   pthread_mutex_destroy(&srv->state_lock);
   free(srv);
+  return true;
 }
