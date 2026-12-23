@@ -987,7 +987,8 @@ static void dispatch_source_set_timer(Object *o, uint64_t start_at, uint64_t int
   s->armed = false;
   s->pending = 0;
   s->next_at = when(start_at);
-  s->interval = (int64_t)interval < 0 ? 0 : (double)(interval < 1000 ? 1000 : interval) / 1e9;  // 0 is a nanosecond on iOS
+  // An interval of 0 is one of a nanosecond on iOS; FOREVER is for one event.
+  s->interval = (int64_t)interval < 0 ? 0 : (double)(interval < 1000 ? 1000 : interval) / 1e9;
   source_arm(s);
   pthread_mutex_unlock(&s->lock);
 }
@@ -1428,7 +1429,8 @@ void apx_dispatch_init(void) {
   const char *names[] = {"OS_dispatch_queue", "OS_dispatch_queue_static", "OS_dispatch_group", "OS_dispatch_semaphore", "OS_dispatch_source", "OS_object"};
   for (int i = 0; i < 6; i++) {
     *classes[i] = objc_allocateClassPair(root, names[i], 0);
-    if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), !i ? (void *)queue_dealloc : i == 4 ? (void *)source_dealloc : (void *)object_dealloc, "v16@0:8");
+    void *dealloc = !i ? (void *)queue_dealloc : i == 4 ? (void *)source_dealloc : (void *)object_dealloc;
+    if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), dealloc, "v16@0:8");
     objc_registerClassPair(*classes[i]);
   }
   ObjcClass *data = objc_lookUpClass("NSData"), *empty;  // the tests' small kit has none

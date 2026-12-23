@@ -171,10 +171,12 @@ static void copies(void) {
   // A clone has everything the file has, and does not replace another file.
   int clone[] = {COPYFILE_CLONE, COPYFILE_CLONE_FORCE, COPYFILE_ALL};
   for (int i = 0; i < 3; i++) {
-    CHECK(copyfile(a, b, NULL, clone[i]) == 0 && holds(b, "0123456789") && getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
+    CHECK(copyfile(a, b, NULL, clone[i]) == 0 && holds(b, "0123456789"));
+    CHECK(getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
     CHECK(stat(b, &st) == 0 && (st.st_mode & 07777) == 0440 && st.st_mtimespec.tv_sec == 2000);
     errno = 0;
-    CHECK(i == 2 || (copyfile(put("copy-c", "other"), b, NULL, clone[i]) == -1 && errno == EEXIST && holds(b, "0123456789")));
+    put("copy-c", "other");
+    CHECK(i == 2 || (copyfile(c, b, NULL, clone[i]) == -1 && errno == EEXIST && holds(b, "0123456789")));
     CHECK(unlink(b) == 0);
   }
   CHECK(clonefile(a, b, 0) == 0 && holds(b, "0123456789") && getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
@@ -190,12 +192,16 @@ static void copies(void) {
   // Links: the target's contents or the link itself.
   put("copy-c", "a longer text than that");
   CHECK(copyfile(b, c, NULL, COPYFILE_ALL) == 0 && holds(c, "0123456789") && lstat(c, &st) == 0 && S_ISREG(st.st_mode));
-  CHECK(copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC | COPYFILE_UNLINK) == 0 && lstat(c, &st) == 0 && S_ISLNK(st.st_mode));
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC | COPYFILE_UNLINK) == 0);
+  CHECK(lstat(c, &st) == 0 && S_ISLNK(st.st_mode));
   CHECK(copyfile(put("copy-d", "new"), c, NULL, COPYFILE_DATA | COPYFILE_NOFOLLOW_DST) == -1 && holds(a, "0123456789"));
-  CHECK(copyfile(in_dir("copy-d"), c, NULL, COPYFILE_DATA | COPYFILE_UNLINK) == 0 && holds(a, "0123456789") && holds(c, "new"));
+  CHECK(copyfile(in_dir("copy-d"), c, NULL, COPYFILE_DATA | COPYFILE_UNLINK) == 0);
+  CHECK(holds(a, "0123456789") && holds(c, "new"));
   // Moved, looked at only.
-  CHECK(copyfile(c, b, NULL, COPYFILE_ALL | COPYFILE_MOVE | COPYFILE_UNLINK) == 0 && holds(b, "new") && access(c, F_OK) == -1 && holds(a, "0123456789"));
-  CHECK(copyfile(a, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == COPYFILE_XATTR && copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == 0 && access(c, F_OK) == -1);
+  CHECK(copyfile(c, b, NULL, COPYFILE_ALL | COPYFILE_MOVE | COPYFILE_UNLINK) == 0);
+  CHECK(holds(b, "new") && access(c, F_OK) == -1 && holds(a, "0123456789"));
+  CHECK(copyfile(a, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == COPYFILE_XATTR);
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == 0 && access(c, F_OK) == -1);
   errno = 0;
   CHECK(copyfile(NULL, c, NULL, COPYFILE_ALL) == -1 && errno == EINVAL);
   CHECK(copyfile(a, c, NULL, COPYFILE_DATA | COPYFILE_PACK) == -1 && errno == ENOTSUP && access(c, F_OK) == -1);
@@ -204,10 +210,13 @@ static void copies(void) {
   CHECK(mkdir(c, 0750) == 0 && mkdir(in_dir("copy-c/sub"), 0700) == 0 && symlink("one", in_dir("copy-c/link")) == 0);
   put("copy-c/one", "1");
   put("copy-c/sub/two", "2");
-  CHECK(copyfile(c, in_dir("copy-e"), NULL, COPYFILE_ALL) == 0 && access(in_dir("copy-e/one"), F_OK) == -1 && stat(in_dir("copy-e"), &st) == 0 && (st.st_mode & 07777) == 0750);
+  CHECK(copyfile(c, in_dir("copy-e"), NULL, COPYFILE_ALL) == 0 && access(in_dir("copy-e/one"), F_OK) == -1);
+  CHECK(stat(in_dir("copy-e"), &st) == 0 && (st.st_mode & 07777) == 0750);
   strcpy(inner, in_dir("copy-c/sub/copy"));
-  CHECK(copyfile(c, inner, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0 && holds(in_dir("copy-c/sub/copy/sub/two"), "2") && access(in_dir("copy-c/sub/copy/sub/copy"), F_OK) == -1);
-  CHECK(clonefile(c, in_dir("copy-f"), 0) == 0 && holds(in_dir("copy-f/sub/copy/one"), "1") && lstat(in_dir("copy-f/link"), &st) == 0 && S_ISLNK(st.st_mode));
+  CHECK(copyfile(c, inner, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0);
+  CHECK(holds(in_dir("copy-c/sub/copy/sub/two"), "2") && access(in_dir("copy-c/sub/copy/sub/copy"), F_OK) == -1);
+  CHECK(clonefile(c, in_dir("copy-f"), 0) == 0 && holds(in_dir("copy-f/sub/copy/one"), "1"));
+  CHECK(lstat(in_dir("copy-f/link"), &st) == 0 && S_ISLNK(st.st_mode));
   CHECK(clonefile(c, in_dir("copy-f"), 0) == -1 && errno == EEXIST);
 }
 
@@ -371,7 +380,10 @@ static void *wait_for_signals(void *p) {
   for (int i = 0; i < 2; i++) { w->got[0] = sigwait(&w->set, w->got + 1 + i); w->count++; }
   return NULL;
 }
-static _Bool counted(Waited *w, int n) { for (int i = 0; i < 1000 && w->count < n; i++) usleep(5000); return w->count == n; }
+static _Bool counted(Waited *w, int n) {
+  for (int i = 0; i < 1000 && w->count < n; i++) usleep(5000);
+  return w->count == n;
+}
 static void signals(void) {
   // A thread that waits for signals gets Darwin's numbers, of a mask of 4 bytes, and before a handler does.
   static Waited w;
@@ -379,7 +391,8 @@ static void signals(void) {
   w.canary = -1;
   sigset_t old, pending;
   pthread_t t;
-  CHECK(!sigemptyset(&w.set) && !sigaddset(&w.set, SIGUSR1) && !sigaddset(&w.set, SIGBUS) && !sigaddset(&w.set, SIGURG));
+  CHECK(!sigemptyset(&w.set) && !sigaddset(&w.set, SIGUSR1));
+  CHECK(!sigaddset(&w.set, SIGBUS) && !sigaddset(&w.set, SIGURG));
   CHECK(signal(SIGUSR1, on_signal) != SIG_ERR && !pthread_sigmask(SIG_BLOCK, &w.set, &old));
   CHECK(!pthread_create(&t, NULL, wait_for_signals, &w));
   CHECK(!kill(getpid(), SIGUSR1) && counted(&w, 1) && w.got[0] == 0 && w.got[1] == SIGUSR1 && signalled == 0);
@@ -389,10 +402,12 @@ static void signals(void) {
   CHECK(!raise(SIGUSR1) && !signalled && !sigpending(&pending) && pending == 1u << (SIGUSR1 - 1));
   CHECK(!pthread_sigmask(SIG_SETMASK, &old, NULL) && signalled == SIGUSR1 && !sigpending(&pending) && !pending);
   int got = 0;
-  CHECK(!pthread_sigmask(SIG_BLOCK, &w.set, NULL) && !kill(getpid(), SIGURG) && !sigwait(&w.set, &got) && got == SIGURG);
+  CHECK(!pthread_sigmask(SIG_BLOCK, &w.set, NULL) && !kill(getpid(), SIGURG));
+  CHECK(!sigwait(&w.set, &got) && got == SIGURG);
   pthread_sigmask(SIG_SETMASK, &old, NULL);
   errno = 0;
-  CHECK(sigaddset(&w.set, 0) == -1 && errno == EINVAL && sigdelset(&w.set, NSIG) == -1 && sigismember(&w.set, -1) == -1);
+  CHECK(sigaddset(&w.set, 0) == -1 && errno == EINVAL);
+  CHECK(sigdelset(&w.set, NSIG) == -1 && sigismember(&w.set, -1) == -1);
   signal(SIGUSR1, SIG_DFL);
 }
 static void posix(void) {

@@ -58,8 +58,8 @@ static int64_t sleb(const uint8_t **p, const uint8_t *end) {
   BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
 }
 
-// The symbol that an export of another name stands for, which may be one again. Names that stand for each other have no end:
-// a chain gives up at 16, and a file whose chains branch at every image is damaged.
+// The symbol that an export of another name stands for, which may be one again. Names that stand for each other have no
+// end: a chain gives up at 16, and a file whose chains branch at every image is damaged.
 static __thread int following, followed;
 static void *follow(ApxImage *img, const char *other) {
   if (!following) followed = 0;
@@ -409,8 +409,8 @@ static void note_section(ApxImage *img, const Section *s) {
 }
 
 static bool exists(const char *p) { return !access(p, R_OK); }
-// The file at `rest` below the folder, or NULL. A path that goes up (@loader_path/../Other.framework/Other) must still end in
-// the bundle.
+// The file at `rest` below the folder, or NULL. A path that goes up (@loader_path/../Other.framework/Other) must still
+// end in the bundle.
 static char *file_below(const char *folder, const char *rest, const char *bundle) {
   char *out = NULL;
   if (asprintf(&out, "%s%s", folder, rest) < 0) return NULL;

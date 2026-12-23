@@ -262,12 +262,14 @@ static int copy_data(int in, int out) {
 }
 // copyfile(3) and clonefile(2). There are no access control lists, no packed (AppleDouble) files and no owner to copy.
 enum {
-  COPY_STAT = 1 << 1, COPY_XATTR = 1 << 2, COPY_DATA = 1 << 3, COPY_ALL = 15, COPY_RECURSIVE = 1 << 15, COPY_CHECK = 1 << 16,
-  COPY_EXCL = 1 << 17, COPY_NOFOLLOW_SRC = 1 << 18, COPY_NOFOLLOW_DST = 1 << 19, COPY_MOVE = 1 << 20, COPY_UNLINK = 1 << 21,
-  COPY_PACKED = 3 << 22, COPY_CLONE = 1 << 24, COPY_CLONE_FORCE = 1 << 25
+  COPY_STAT = 1 << 1, COPY_XATTR = 1 << 2, COPY_DATA = 1 << 3, COPY_ALL = 15, COPY_RECURSIVE = 1 << 15,
+  COPY_CHECK = 1 << 16, COPY_EXCL = 1 << 17, COPY_NOFOLLOW_SRC = 1 << 18, COPY_NOFOLLOW_DST = 1 << 19,
+  COPY_MOVE = 1 << 20, COPY_UNLINK = 1 << 21, COPY_PACKED = 3 << 22, COPY_CLONE = 1 << 24, COPY_CLONE_FORCE = 1 << 25
 };
 static int refuse(int e) { errno = e; return -1; }
-static bool same_file(const struct stat *a, const struct stat *b) { return a->st_dev == b->st_dev && a->st_ino == b->st_ino; }
+static bool same_file(const struct stat *a, const struct stat *b) {
+  return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
 static int copy_attrs(int in, int out) {
   char all[65536], v[65536];
   ssize_t n = flistxattr(in, all, sizeof all);
@@ -302,7 +304,8 @@ static int copy_items(const char *from, const char *to, uint32_t flags, const st
   for (struct dirent *e; !r && (e = readdir(d));) {
     if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
     char *a = NULL, *b = NULL;
-    if (asprintf(&a, "%s/%s", from, e->d_name) < 0 || asprintf(&b, "%s/%s", to, e->d_name) < 0) apx_fail(134, "out of memory");
+    if (asprintf(&a, "%s/%s", from, e->d_name) < 0 || asprintf(&b, "%s/%s", to, e->d_name) < 0)
+      apx_fail(134, "out of memory");
     r = copy_item(a, b, flags, top);
     int saved = errno;
     free(a);
@@ -323,9 +326,9 @@ static int copy_item(const char *from, const char *to, uint32_t flags, const str
   bool exists = !(flags & COPY_UNLINK || S_ISLNK(st.st_mode) ? lstat : stat)(to, &there);
   if (exists && same_file(&st, &there)) return flags & COPY_EXCL && !(flags & COPY_UNLINK) ? refuse(EEXIST) : 0;
   bool whole = S_ISDIR(st.st_mode) && flags & (COPY_RECURSIVE | COPY_CLONE_FORCE);
-  if (whole && exists && !(flags & COPY_EXCL)) return refuse(EOPNOTSUPP);  // on iOS it would go into that folder, or not
+  if (whole && exists && !(flags & COPY_EXCL)) return refuse(EOPNOTSUPP);  // iOS merges the two in some way
   if (flags & COPY_UNLINK && remove(to) && errno != ENOENT) return -1;
-  mode_t mode = (st.st_mode & 07777) | (flags & COPY_STAT ? S_IWUSR : 0);  // attributes need it; the mode is set after them
+  mode_t mode = (st.st_mode & 07777) | (flags & COPY_STAT ? S_IWUSR : 0);  // for attributes; set right after them
   if (S_ISLNK(st.st_mode)) {
     char target[PATH_MAX] = "";
     if (readlink(from, target, sizeof target - 1) < 0 || symlink(target, to)) return -1;
@@ -335,9 +338,12 @@ static int copy_item(const char *from, const char *to, uint32_t flags, const str
     int in = open(from, O_RDONLY | O_CLOEXEC), out = -1, r = -1;
     int follow = flags & COPY_NOFOLLOW_DST ? O_NOFOLLOW : 0;
     if (in < 0) return -1;
-    if (!S_ISDIR(st.st_mode)) out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | follow | (flags & COPY_EXCL ? O_EXCL : 0), mode);
-    else if (!mkdir(to, mode | S_IRWXU) || (errno == EEXIST && !(flags & COPY_EXCL))) out = open(to, O_RDONLY | O_DIRECTORY | O_CLOEXEC | follow);
-    if (out >= 0 && !fstat(out, &there) && !(whole && copy_items(from, to, flags, top ? top : &there))) r = fcopyfile(in, out, NULL, flags);
+    if (!S_ISDIR(st.st_mode))
+      out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | follow | (flags & COPY_EXCL ? O_EXCL : 0), mode);
+    else if (!mkdir(to, mode | S_IRWXU) || (errno == EEXIST && !(flags & COPY_EXCL)))
+      out = open(to, O_RDONLY | O_DIRECTORY | O_CLOEXEC | follow);
+    if (out >= 0 && !fstat(out, &there) && !(whole && copy_items(from, to, flags, top ? top : &there)))
+      r = fcopyfile(in, out, NULL, flags);
     int e = errno;
     close(in);
     if (out >= 0 && close(out) && !r) return -1;  // some file systems report a full disk here
@@ -349,7 +355,8 @@ static int copy_item(const char *from, const char *to, uint32_t flags, const str
 static int copyfile(const char *from, const char *to, void *state, uint32_t flags) {
   (void)state;
   if (!from || (!to && !(flags & COPY_CHECK))) return refuse(EINVAL);
-  if (flags & COPY_CHECK) return flags & COPY_XATTR && sh_listxattr(from, NULL, 0, flags & COPY_NOFOLLOW_SRC ? 1 : 0) > 0 ? COPY_XATTR : 0;
+  if (flags & COPY_CHECK)
+    return flags & COPY_XATTR && sh_listxattr(from, NULL, 0, flags & COPY_NOFOLLOW_SRC ? 1 : 0) > 0 ? COPY_XATTR : 0;
   if (flags & COPY_RECURSIVE && flags & (COPY_MOVE | COPY_UNLINK | COPY_PACKED)) return refuse(EINVAL);
   if (flags & COPY_PACKED) return refuse(EOPNOTSUPP);
   if (flags & (COPY_CLONE | COPY_CLONE_FORCE)) flags |= COPY_ALL | COPY_EXCL | COPY_NOFOLLOW_SRC;
@@ -420,8 +427,8 @@ static bool handled(int sig) {  // by the app's own handler, called here and now
   else ((void (*)(int))h.handler)(sig);
   return true;
 }
-// Masks and sigwait, too, are about the signals that the app sends itself; on iOS nobody else sends it any. Linux's own mask
-// stays as the runner needs it, whose threads take SIGINT, SIGTERM, SIGHUP and SIGUSR2.
+// Masks and sigwait, too, are about the signals that the app sends itself; on iOS nobody else sends it any. Linux's own
+// mask stays as the runner needs it, whose threads take SIGINT, SIGTERM, SIGHUP and SIGUSR2.
 static uint32_t pending;                       // for the process; this and the next two with handlers_lock
 static int waiters[32];                        // threads in sigwait, by signal
 static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
@@ -459,7 +466,8 @@ static int sh_pthread_kill(pthread_t t, int sig) {
 }
 static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {
   uint32_t was = mask;
-  if (set) mask = (how == 1 ? was | *set : how == 2 ? was & ~*set : *set) & ~UNBLOCKABLE;  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
+  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
+  if (set) mask = (how == 1 ? was | *set : how == 2 ? was & ~*set : *set) & ~UNBLOCKABLE;
   if (old) *old = was;
   for (int sig = 1; set && sig;) {  // those that waited for this
     pthread_mutex_lock(&handlers_lock);
@@ -489,7 +497,9 @@ static int sh_sigemptyset(uint32_t *set) { *set = 0; return 0; }
 static int sh_sigfillset(uint32_t *set) { *set = ~0u; return 0; }
 static int sh_sigaddset(uint32_t *set, int sig) { *set |= bit_of(sig); return bit_of(sig) ? 0 : refuse(EINVAL); }
 static int sh_sigdelset(uint32_t *set, int sig) { *set &= ~bit_of(sig); return bit_of(sig) ? 0 : refuse(EINVAL); }
-static int sh_sigismember(const uint32_t *set, int sig) { return bit_of(sig) ? (*set & bit_of(sig)) != 0 : refuse(EINVAL); }
+static int sh_sigismember(const uint32_t *set, int sig) {
+  return bit_of(sig) ? (*set & bit_of(sig)) != 0 : refuse(EINVAL);
+}
 static const char *sh_strsignal(int sig) { return strsignal(signal_of(sig)); }
 // An app may not start processes. A missing function returns 0, which fork's caller would take for being the child.
 static int not_permitted(void) { errno = EPERM; return -1; }
@@ -803,7 +813,8 @@ const ApxSym apx_syms_system[] = {
     // limits, process, user
     AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
     AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),
-    AS("_sigprocmask", sh_sigmask), AS("_pthread_sigmask", sh_sigmask), AS("_sigaltstack", sh_sigaltstack), AS("_sigpending", sh_sigpending), AS("_sigwait", sh_sigwait),
+    AS("_sigprocmask", sh_sigmask), AS("_pthread_sigmask", sh_sigmask), AS("_sigaltstack", sh_sigaltstack), AS("_sigpending", sh_sigpending),
+    AS("_sigwait", sh_sigwait),
     AS("_sigemptyset", sh_sigemptyset), AS("_sigfillset", sh_sigfillset), AS("_sigaddset", sh_sigaddset), AS("_sigdelset", sh_sigdelset),
     AS("_sigismember", sh_sigismember), AS("_siginterrupt", zero), AS("_strsignal", sh_strsignal), AS("_fork", not_permitted),
     AS("_vfork", not_permitted), AS("_execv", not_permitted), AS("_execve", not_permitted), AS("_execvp", not_permitted), AS("_execl", not_permitted),

@@ -256,20 +256,23 @@ static void woken(void) {
   }
   CHECK(ended);
   double start = apx_now();
-  CHECK(apx_run_loop_since(apx_run_loop_wakes(), start + 0.01, 1) || apx_now() - start >= 0.01);  // one before it does not
+  // One before the look does not.
+  CHECK(apx_run_loop_since(apx_run_loop_wakes(), start + 0.01, 1) || apx_now() - start >= 0.01);
 }
 static void *on_a_thread(void *p) {
   *(_Bool *)p = dispatch_get_current_queue() == dispatch_get_global_queue(0, 0);
   return NULL;
 }
 static void current_queue(void) {
-  dispatch_queue_t q = serial("current"), c = dispatch_queue_create("current", DISPATCH_QUEUE_CONCURRENT), global = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+  dispatch_queue_t q = serial("current"), c = dispatch_queue_create("current", DISPATCH_QUEUE_CONCURRENT);
   dispatch_group_t g = dispatch_group_create();
   __block _Atomic int right = 0;
-  dispatch_queue_t all[] = {q, c, global};
+  dispatch_queue_t all[] = {q, c, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0)};
   for (int i = 0; i < 3; i++) {
     __unsafe_unretained dispatch_queue_t it = all[i];
-    dispatch_group_async(g, it, ^{ right += dispatch_get_current_queue() == it && dispatch_get_current_queue() == it; });
+    dispatch_group_async(g, it, ^{
+      right += dispatch_get_current_queue() == it && dispatch_get_current_queue() == it;
+    });
     dispatch_sync(it, ^{ right += dispatch_get_current_queue() == it; });
   }
   dispatch_group_wait(g, DISPATCH_TIME_FOREVER);

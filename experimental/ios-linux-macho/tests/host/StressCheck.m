@@ -296,7 +296,10 @@ void *cairo_image_surface_create(int format, int width, int height), *cairo_crea
 void cairo_destroy(void *cr), cairo_surface_destroy(void *surface);
 static void fonts(void) {
   glob_t found;
-  if (glob("/usr/share/fonts/truetype/*/*.ttf", 0, NULL, &found) || !found.gl_pathc) { printf("no font files to open\n"); return; }
+  if (glob("/usr/share/fonts/truetype/*/*.ttf", 0, NULL, &found) || !found.gl_pathc) {
+    printf("no font files to open\n");
+    return;
+  }
   ApxFont *font = apx_font("system", 400, 0);
   uint16_t text[64];
   for (int i = 0; i < 64; i++) text[i] = i & 1 ? 0x2603 : 'A';  // from two fonts, so that each letter is drawn alone

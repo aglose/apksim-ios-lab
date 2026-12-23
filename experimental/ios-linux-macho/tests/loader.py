@@ -81,11 +81,13 @@ def main():
                 ("..", [("../evil", b"x", F)], "unsafe path"), ("inner ..", [("a/../../evil", b"x", F)], "unsafe path"),
                 ("absolute", [("/evil", b"x", F)], "unsafe path"), ("absolute link", [("l", b"/etc", L)], "outside"),
                 ("escaping link", [("a/l", b"../../x", L)], "outside"), ("through a link", [("l", b".", L), ("l", b"x", F)], "twice"),
-                ("down through a link", [("d", b"..", L)], "outside"), ("twice", [("a", b"1", F), ("a", b"2", F)], "twice"),
+                ("down through a link", [("d", b"..", L)], "outside"),
+                ("twice", [("a", b"1", F), ("a", b"2", F)], "twice"),
                 # ".." means the folder above what a link points at, not the one above the link.
                 ("up after a link", [("A", b".", L), ("B", b"A/..", L), ("B/evil", b"x", F)], "outside"),
                 ("up after a folder", [("a/b/f", b"x", F), ("l", b"a/b/../..", L)], "outside"),
-                ("a link made through a link", [("A", b".", L), ("A/x", b"..", L), ("x/evil", b"x", F)], "not a folder"),
+                ("a link made through a link", [("A", b".", L), ("A/x", b"..", L), ("x/evil", b"x", F)],
+                 "not a folder"),
                 ("a file through a link", [("a/f", b"x", F), ("l", b"a", L), ("l/g", b"x", F)], "not a folder"),
                 ("a folder through a link", [("a/l", b"..", L), ("a/l/b/", b"", 0o40755)], "not a folder"),
                 ("a link in ./", [("./l", b"..", L)], "outside"), ("a link in a//", [("a//l", b"../..", L)], "outside"),
@@ -119,7 +121,11 @@ def main():
 
         # Importing replaces three folders, or none of them.
         def tree(at):
-            return {str(p.relative_to(at)): os.readlink(p) if p.is_symlink() else p.is_file() and p.read_bytes() for p in at.rglob("*")}
+            return {str(p.relative_to(at)): os.readlink(p) if p.is_symlink() else p.is_file() and p.read_bytes()
+                    for p in at.rglob("*")}
+
+        def below(files, *folders):
+            return {k: v for k, v in files.items() if k.startswith(folders)}
 
         def import_(entries, *fails):
             box = t / f"box{next(n)}"
@@ -129,7 +135,8 @@ def main():
             return rc, text, tree(box), before
         new = [("Documents/new", b"new", F), ("tmp/", b"", 0o40755)]
         rc, text, now, before = import_(new)
-        check("import what there is", rc == 0 and now == {"Documents": False, "Documents/new": b"new", "Library": False, "tmp": False}, f"{text} {now}")
+        check("import what there is", rc == 0 and now == {"Documents": False, "Documents/new": b"new", "Library": False,
+                                                          "tmp": False}, f"{text} {now}")
         for what, entries, message in (
                 ("another archive", [("Payload/A.app/A", b"x", F)], "not an app container"),
                 ("a container in a folder", [("backup/Documents/new", b"new", F)], "not an app container"),
@@ -144,8 +151,8 @@ def main():
         rc, text, now, before = import_(new, 4, 7)  # Library's successor, and then the way back of Documents
         kept = {k.split("/old/", 1)[1]: v for k, v in now.items() if "/old/" in k}
         check("import: what cannot be put back is kept", rc == 1 and "the old data is in" in text and
-              kept == {k: v for k, v in before.items() if k.startswith("Documents")} and
-              {k: v for k, v in now.items() if k.startswith(("Library", "tmp"))} == {k: v for k, v in before.items() if k.startswith(("Library", "tmp"))}, f"{text} {now}")
+              kept == below(before, "Documents") and
+              below(now, "Library", "tmp") == below(before, "Library", "tmp"), f"{text} {now}")
 
         # Property lists.
         d = {"Before": [1, {"Name": "inner"}], "Name": "Ünï & <x>", "Long": "y" * 300, "Number": 5, "After": {"Name": "later"}}
@@ -189,7 +196,7 @@ def main():
             rc, text = segment(*args)
             check(what, rc == 1 and "damaged" in text, text)
 
-        # A library with nothing but re-exports and one import: `names` is the table of names, which the import's begins.
+        # A library with nothing but re-exports and one import: `names` is the table of names, and starts with its name.
         def library(exports, names=b"\0"):
             nodes, trie = {}, b""
             for _ in range(3):  # until the offsets fit
@@ -200,13 +207,17 @@ def main():
                     trie += bytes([len(node)]) + node + b"\0"
             fixups = struct.pack("<7I", 0, 28, 32, 36, 1, 1, 0) + struct.pack("<2I", 0, 0xfe) + names
             fixups += b"\0" * (-len(fixups) % 8)
-            segments = b"".join(struct.pack("<2I16s4Q4I", 0x19, 72, name, at, 0x4000, at, size, 5, 5, 0, 0)
-                                for name, at, size in ((b"__TEXT", 0, 0x4000), (b"__LINKEDIT", 0x4000, len(fixups + trie))))
-            cmds = segments + struct.pack("<4I", 0x80000034, 16, 0x4000, len(fixups)) + struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
+            cmds = b""
+            for name, at, size in ((b"__TEXT", 0, 0x4000), (b"__LINKEDIT", 0x4000, len(fixups + trie))):
+                cmds += struct.pack("<2I16s4Q4I", 0x19, 72, name, at, 0x4000, at, size, 5, 5, 0, 0)
+            cmds += struct.pack("<4I", 0x80000034, 16, 0x4000, len(fixups))
+            cmds += struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
+            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 4, len(cmds), 0, 0)
             p = t / "library"
-            p.write_bytes((struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 4, len(cmds), 0, 0) + cmds).ljust(0x4000, b"\0") + fixups + trie)
+            p.write_bytes((header + cmds).ljust(0x4000, b"\0") + fixups + trie)
             return run("macho", 1, 1, p)
-        for what, exports, found in (("a name of its own", {b"_main": b""}, True), ("another name", {b"_main": b"_a", b"_a": b"_b", b"_b": b""}, True),
+        for what, exports, found in (("a name of its own", {b"_main": b""}, True),
+                                     ("another name", {b"_main": b"_a", b"_a": b"_b", b"_b": b""}, True),
                                      ("two names of each other", {b"_main": b"_a", b"_a": b"_main"}, False),
                                      ("names of each other", {b"_main": b"_a", b"_a": b"_b", b"_b": b"_a"}, False)):
             rc, text = library(exports)

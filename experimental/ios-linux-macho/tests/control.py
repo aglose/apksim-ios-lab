@@ -80,10 +80,12 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
             z.writestr("saved/Documents/other.txt", "other")
         check(b(f"export-data {saved}").startswith("ok "), "export-data")
         got = b(f"import-data {wrong}")
-        check(got.startswith("error: not an app container") and (data / "Documents" / "kept.txt").exists(), "import-data of another archive changes nothing", got)
-        (data / "Documents" / "kept.txt").write_text("changed since")
+        kept = data / "Documents" / "kept.txt"
+        check(got.startswith("error: not an app container") and kept.exists(),
+              "import-data of another archive changes nothing", got)
+        kept.write_text("changed since")
         got = b(f"import-data {saved}")
-        check(got == "ok" and (data / "Documents" / "kept.txt").read_text() == "kept" and (data / "Library" / "Caches").is_dir() and
+        check(got == "ok" and kept.read_text() == "kept" and (data / "Library" / "Caches").is_dir() and
               not list(data.glob(".import*")), "import-data brings the data back", got)
         b("appearance dark")
         b("locale de_DE")

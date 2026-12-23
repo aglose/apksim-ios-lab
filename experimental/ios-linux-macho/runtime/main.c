@@ -458,7 +458,8 @@ static void save_defaults(void) {
 }
 static const char *const container[] = {"Documents", "Library", "tmp", NULL};
 static int make_container(const char *data) {  // the folders that iOS gives every app
-  static const char *const dirs[] = {"Documents", "Library/Preferences", "Library/Caches", "Library/Application Support", "tmp"};
+  static const char *const dirs[] = {"Documents", "Library/Preferences", "Library/Caches",
+                                     "Library/Application Support", "tmp"};
   char path[PATH_MAX];
   for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
     snprintf(path, sizeof path, "%s/%s", data, dirs[i]);
