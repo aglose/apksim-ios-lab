@@ -110,7 +110,7 @@ class App:
         self.tmp = tempfile.TemporaryDirectory(prefix="apksim-ios-")
         self.data = pathlib.Path(data or self.tmp.name) / "data"
         self.env = {**os.environ, **(env or {})}
-        self.log, self.proc, self.sock, self.exits = [], None, None, exits
+        self.log, self.proc, self.sock, self.exits, self.earlier_gaps = [], None, None, exits, set()
         try:
             self.launch()
         except BaseException as e:
@@ -287,10 +287,12 @@ class App:
 
     # ---- End ----
     def gaps(self):
+        """What the app used and the runner does not implement, in this launch and in the earlier ones."""
         r = self.raw("gaps")
-        return set() if r == "none" else set(r.split("; "))
+        return self.earlier_gaps | (set() if r == "none" else set(r.split("; ")))
 
     def quit(self):
+        self.earlier_gaps = self.gaps()
         self.cmd("quit")
         try:
             status = self.proc.wait(15 * SLOW)
