@@ -53,7 +53,7 @@ typedef NS_ENUM(NSInteger, UIImageRenderingMode) {
 - (instancetype)initWithCGImage:(CGImageRef)cgImage scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
 @property(nonatomic, readonly) CGSize size;
 @property(nonatomic, readonly) CGImageRef CGImage;
-- (CGImageRef)CGImage NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;
+- (CGImageRef)CGImage NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;  // ARC keeps the owner alive while it is used
 @property(nonatomic, readonly) UIImageOrientation imageOrientation;
 @property(nonatomic, readonly) CGFloat scale;
 @property(nonatomic, readonly, getter=isSymbolImage) BOOL symbolImage;

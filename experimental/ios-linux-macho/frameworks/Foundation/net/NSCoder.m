@@ -36,6 +36,7 @@ static void abstract(id self, SEL cmd) {
   for (NSUInteger i = 0; i < count; i++) [self decodeValueOfObjCType:type at:(char *)p + i * size size:size];
 }
 - (void)decodeValueOfObjCType:(const char *)type at:(void *)p { [self decodeValueOfObjCType:type at:p size:APXTypeSize(type, NULL, NULL)]; }
+- (void)encodeBycopyObject:(id)o { [self encodeObject:o]; }
 - (void)encodePropertyList:(id)p { [self encodeObject:p]; }
 - (id)decodePropertyList { return [self decodeObject]; }
 - (unsigned)systemVersion { return 2000; }
