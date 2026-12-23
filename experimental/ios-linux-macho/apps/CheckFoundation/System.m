@@ -96,6 +96,21 @@ void check_files(void) {
   CHECK([@"one" writeToFile:path(@"a.txt") atomically:YES encoding:NSUTF8StringEncoding error:&e] && !e);
   SAME([NSString stringWithContentsOfFile:path(@"a.txt") encoding:NSUTF8StringEncoding error:&e], @"one");
   SAME([NSData dataWithContentsOfFile:path(@"a.txt")], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
+  // Apps take the bytes of a text file for a C string: FLEX does.
+  NSData *text = [NSMutableData dataWithLength:39];
+  [text writeToFile:path(@"text") atomically:NO];
+  int unended = 0;
+  for (int i = 0; i < 50; i++) {
+    volatile char *used[20];  // volatile: or the compiler leaves all this out
+    for (int k = 0; k < 20; k++) {
+      used[k] = malloc(40);
+      for (int b = 0; b < 40; b++) used[k][b] = 'x';
+    }
+    for (int k = 0; k < 20; k++) free((void *)used[k]);
+    unended += ((const char *)[NSData dataWithContentsOfFile:path(@"text")].bytes)[39] != 0;
+  }
+  INT(unended, 0);
+  [NSFileManager.defaultManager removeItemAtPath:path(@"text") error:NULL];
   // pathForResource:ofType: gave nothing: apps look at the result.
   NSString *none = nil;
   NSURL *nowhere = nil;

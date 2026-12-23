@@ -102,6 +102,7 @@ static NSData *read_file(NSString *path, NSError **error) {
       if (got <= 0) break;
       n += (NSUInteger)got;
     }
+    p[n] = 0;  // not part of the data, but there are apps that read on until they find one
   }
   if (fd >= 0) close(fd);
   if (err) {
