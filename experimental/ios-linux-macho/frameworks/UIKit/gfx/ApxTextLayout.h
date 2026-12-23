@@ -81,8 +81,8 @@
 - (NSUInteger)lineIndexForCharacterIndex:(NSUInteger)index;
 
 // ---- Right-to-left text ----
-// The order on a line is that of the Unicode bidirectional algorithm, Arabic letters are joined, and a lam with its alef
-// is one character for carets and hits.
+// The order on a line is that of the Unicode bidirectional algorithm, Arabic letters are joined, and a lam with its
+// alef is one character for carets and hits.
 - (BOOL)rightToLeftAtIndex:(NSUInteger)index;
 // What is drawn for the characters: joined letters, turned brackets.
 - (void)getCharacters:(uint16_t *)out range:(NSRange)range;

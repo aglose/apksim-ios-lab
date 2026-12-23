@@ -74,9 +74,9 @@ emoji, Chinese and Japanese too. Text in a script without a font shows as boxes:
 algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
 must have (DejaVu Sans does); other scripts that need shaping, such as Devanagari, are drawn letter by letter.
 
-Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21 languages; others fall back to English
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
-and `apps/CheckFormat/expect.js` what ICU 73 formats in 21 locales, for CheckFormat to compare with. Where iOS is known to
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 24 locales, for CheckFormat to compare with. Where iOS is known to
 differ from CLDR (English medium dates joined with "at"), both say so.
 
 ## Work on it

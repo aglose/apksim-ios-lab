@@ -182,7 +182,7 @@ NSString *APXZoneGMT(int loc, int offset, char width) {
   else if (m || s) [t appendFormat:@"%d%s%02d", h, separator, m];
   else [t appendFormat:@"%d", h];
   if (s) [t appendFormat:@"%s%02d", separator, s];
-  return APXPattern(APXLoc(loc, "z.gmt"), t, nil);
+  return APXPattern(APXLoc(loc, "z.gmt"), APXLocalDigits(loc, t), nil);
 }
 
 static const char *canonical_zone(NSTimeZone *z) {

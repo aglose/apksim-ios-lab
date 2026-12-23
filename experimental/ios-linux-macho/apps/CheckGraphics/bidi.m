@@ -1,6 +1,6 @@
-// Text that reads from right to left: its order on the line (the examples of the Unicode bidirectional algorithm, UAX #9,
-// where capitals stand for right-to-left letters), the joined shapes of Arabic, and carets, selections and Core Text's
-// runs in it.
+// Text that reads from right to left: its order on the line (the examples of the Unicode bidirectional algorithm,
+// UAX #9, where capitals stand for right-to-left letters), the joined shapes of Arabic, and carets, selections and Core
+// Text's runs in it.
 #import "../../frameworks/UIKit/gfx/ApxTextLayout.h"
 #import "check.h"
 #import <CoreText/CoreText.h>
@@ -76,7 +76,7 @@ static void arabic(void) {
   SAME(drawn(@"\u0628 \u0628"), @"\uFE8F \uFE8F", "a space does");
   SAME(drawn(@"\u0628\u200C\u0628"), @"\uFE8F\uFE8F", "a zero-width non-joiner does");
   SAME(drawn(@"\u067E\u06CC"), @"\uFBFD\uFB58", "Persian letters");
-  NSMutableAttributedString *two = [layout(@"\u0628\u0628", -1, NSTextAlignmentNatural, 0).attributedString mutableCopy];
+  NSMutableAttributedString *two = [layout(@"\u0628\u0628", -1, 0, 0).attributedString mutableCopy];
   [two addAttribute:NSForegroundColorAttributeName value:[UIColor redColor] range:NSMakeRange(1, 1)];
   SAME(seen([[ApxTextLayout alloc] initWithAttributedString:two size:CGSizeZero]), @"\uFE90\uFE91",
        "letters of two colours are joined");
@@ -117,7 +117,8 @@ static void places(void) {
         (unsigned long)[l closestIndexToPoint:CGPointMake(5, 5)]);
   CHECK([l characterIndexAtPoint:CGPointMake(199, 5)] == 0, "characterIndexAtPoint:", "%lu",
         (unsigned long)[l characterIndexAtPoint:CGPointMake(199, 5)]);
-  NEAR(layout(word, natural, NSTextAlignmentLeft, 200).lines[0].usedRect.origin.x, 0, 0.01, "left alignment stays left");
+  used = layout(word, natural, NSTextAlignmentLeft, 200).lines[0].usedRect;
+  NEAR(used.origin.x, 0, 0.01, "left alignment stays left");
   l = layout([word stringByAppendingString:@"  "], natural, NSTextAlignmentNatural, 200);
   NEAR(CGRectGetMaxX(l.lines[0].usedRect), 200, 0.01, "trailing spaces hang over the left edge");
   CHECK([l caretRectForIndex:5].origin.x < l.lines[0].usedRect.origin.x - 5, "and the caret goes with them", "%g",
@@ -143,14 +144,16 @@ static void places(void) {
   CHECK(CGRectGetMaxX(box(l, cut)) <= box(l, cut - 1).origin.x + 0.01, "its ellipsis is at the left", "%g",
         box(l, cut).origin.x);
 
-  l = layout(hebrew(@"ABC DEF"), natural, NSTextAlignmentNatural, [layout(hebrew(@"ABC DE"), natural, 0, 0) usedSize].width);
+  CGFloat less = [layout(hebrew(@"ABC DE"), natural, 0, 0) usedSize].width;
+  l = layout(hebrew(@"ABC DEF"), natural, NSTextAlignmentNatural, less);
   CHECK(l.lines.count == 2 && box(l, 0).origin.y < box(l, 4).origin.y, "lines are broken in reading order", "%lu lines",
         (unsigned long)l.lines.count);
 }
 
 static void core_text_runs(void) {
-  NSAttributedString *s = [[NSAttributedString alloc] initWithString:hebrew(@"ab CDE 12")
-                                                          attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:20]}];
+  NSAttributedString *s =
+      [[NSAttributedString alloc] initWithString:hebrew(@"ab CDE 12")
+                                      attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:20]}];
   CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)s);
   NSArray *runs = (__bridge NSArray *)CTLineGetGlyphRuns(line);
   // "ab 12 EDC"
@@ -168,7 +171,8 @@ static void core_text_runs(void) {
     NEAR(at[0].x, x, 0.01, "a run begins where the one before ends");
     x += CTRunGetTypographicBounds(r, CFRangeMake(0, 0), NULL, NULL, NULL);
     if (i == 2) {
-      CHECK(indexes[0] == 6 && indexes[3] == 3, "a right-to-left run's glyphs go left to right", "%ld", (long)indexes[0]);
+      CHECK(indexes[0] == 6 && indexes[3] == 3, "a right-to-left run's glyphs go left to right", "%ld",
+            (long)indexes[0]);
       CHECK(at[0].x < at[1].x && at[1].x < at[2].x, "and so do their positions", "%g %g", at[0].x, at[1].x);
     }
   }

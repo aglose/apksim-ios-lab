@@ -84,7 +84,8 @@ static bool closes(uint32_t c) {  // never first on a line
                                  0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015,
                                  0x301C, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
                                  0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FB,
-                                 0x30FC, 0x060C, 0x061B, 0x061F, 0x06D4, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D, 0};
+                                 0x30FC, 0x060C, 0x061B, 0x061F, 0x06D4, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B,
+                                 0xFF1F, 0xFF3D, 0xFF5D, 0};
   return in(c, set);
 }
 static bool opens(uint32_t c) {  // never last
@@ -103,8 +104,8 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
   uint16_t *_text;
   double *_advance;  // of a composed character at its first unit, 0 at the others
   bool *_inside;     // not the first unit of a composed character
-  // Only for text that has right-to-left characters or is to be read that way; NULL otherwise, and then none of the code
-  // for it runs.
+  // Only for text that has right-to-left characters or is to be read that way; NULL otherwise, and then none of the
+  // code for it runs.
   uint16_t *_shaped;  // the text with joined Arabic letters
   uint8_t *_level;    // UAX #9's embedding level, with 0x80 when the paragraph reads right to left
   double *_left;      // left edge of every character on its line
@@ -978,7 +979,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
 // Left edge of the character at index in the line; the ellipsis stands for every character it replaces.
 - (CGFloat)xOf_:(NSUInteger)index in:(Line *)l {
   if (_level && l->end > l->start)
-    return index < l->end ? [self edge_:MAX(index, l->start) in:l after:false] : [self edge_:l->end - 1 in:l after:true];
+    return [self edge_:MAX(MIN(index, l->end - 1), l->start) in:l after:index >= l->end];
   CGFloat x = l->x;
   bool dots = l->ellipsis > 0;
   for (NSUInteger i = l->start; i < index && i < l->end; i++) {
@@ -1078,7 +1079,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (index == _length && index > 0 && index > l->start && is_newline(_text[index - 1])) {
     NSParagraphStyle *style = [self styleAt_:_length - 1];
     CGFloat width = _size.width > 0 && _size.width < UNLIMITED ? _size.width : _usedWidth;
-    bool rtl = style.baseWritingDirection == NSWritingDirectionRightToLeft, natural = style.alignment > NSTextAlignmentRight;
+    bool rtl = style.baseWritingDirection == NSWritingDirectionRightToLeft;
+    bool natural = style.alignment > NSTextAlignmentRight;
     CGFloat x = style.alignment == NSTextAlignmentCenter  ? width / 2
                 : natural && rtl                          ? width - style.firstLineHeadIndent
                 : style.alignment == NSTextAlignmentRight ? width
@@ -1108,7 +1110,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (!spans) abort();
   int count = 0;
   for (NSUInteger i = from; i < to; i++) {
-    CGFloat a = [self edge_:i in:l after:false], b = [self edge_:i in:l after:true], left = fmin(a, b), right = fmax(a, b);
+    CGFloat a = [self edge_:i in:l after:false], b = [self edge_:i in:l after:true];
+    CGFloat left = fmin(a, b), right = fmax(a, b);
     int k = 0;  // insertion into spans in order; text gives few of them
     while (k < count && spans[k][1] < left - SLOP) k++;
     int last = k;
