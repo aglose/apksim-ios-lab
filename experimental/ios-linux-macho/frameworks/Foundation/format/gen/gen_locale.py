@@ -432,8 +432,8 @@ def main():
         out.append("};")
     out.append("const char apx_loc_pool[] =")
     line = ""
-    for s in pool:
-        piece = c_string(s) + "\\0"
+    for s, after in zip(pool, pool[1:] + [""]):
+        piece = c_string(s) + ("\\000" if after[:1].isdigit() else "\\0")  # "\\01" would be one character
         while piece:
             room = 116 - len(line)
             if len(piece) <= room:

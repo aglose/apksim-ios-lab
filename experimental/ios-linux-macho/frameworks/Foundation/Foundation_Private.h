@@ -64,7 +64,7 @@ FOUNDATION_EXPORT BOOL APXIsBool(id _Nullable n);  // one of the two boolean sin
 // 'q' (signed, in *i), 'Q' (above INT64_MAX, in *u) or 'd' (in *d); the pointers may be NULL. Any NSNumber.
 FOUNDATION_EXPORT int APXNumberValue(NSNumber *n, long long *_Nullable i, unsigned long long *_Nullable u,
                                      double *_Nullable d);
-FOUNDATION_EXPORT NSString *APXDoubleString(double d);  // shortest text that reads back, as -[NSNumber stringValue]
+FOUNDATION_EXPORT NSString *APXDoubleString(double d);  // shortest text that reads back
 // Size of a type encoding; *align as well. 0 for void or something unknown.
 FOUNDATION_EXPORT NSUInteger APXTypeSize(const char *type, NSUInteger *_Nullable align, const char *_Nonnull *_Nullable end);
 
@@ -73,6 +73,7 @@ FOUNDATION_EXPORT NSUInteger APXTypeSize(const char *type, NSUInteger *_Nullable
 FOUNDATION_EXPORT void *APXAutoreleasedBytes(NSUInteger size) __attribute__((returns_nonnull));
 FOUNDATION_EXPORT NSError *APXPosixError(int err, NSString *_Nullable path, BOOL writing);  // NSCocoaErrorDomain
 FOUNDATION_EXPORT NSError *APXCocoaError(NSInteger code, NSString *_Nullable debugDescription);
+FOUNDATION_EXPORT const char *_Nullable APXImageOf(const void *address);  // the path of the loaded image it lies in
 FOUNDATION_EXPORT NSString *APXDataDir(void);  // the app container, as NSHomeDirectory
 // The text of an object inside a container's or a property list's -description: quoted when it is a string that needs it.
 FOUNDATION_EXPORT NSString *APXNestedDescription(id object, id _Nullable locale, NSUInteger indent);
