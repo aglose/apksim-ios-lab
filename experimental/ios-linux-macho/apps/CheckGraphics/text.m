@@ -28,7 +28,7 @@ static void metrics(void) {
   NEAR([@"a\nb" sizeWithAttributes:with(f17)].height, 2 * 20.287, 0.02, "height of two lines");
   NEAR(width(@"a b", f17), width(@"a", f17) + width(@" ", f17) + width(@"b", f17), 0.01, "widths add up");
   NEAR([@"" sizeWithAttributes:with(f17)].width, 0, 0, "empty string");
-  NEAR(width(@"\U0001F468\u200D\U0001F469\u200D\U0001F467", f17), width(@"\U0001F600", f17), 0.5, "a family is one emoji wide");
+  NEAR(width(@"\U0001F468\u200D\U0001F469\u200D\U0001F467", f17), width(@"\U0001F468", f17), 0.5, "a family is one emoji wide");
   NEAR(width(@"e\u0301", f17), width(@"e", f17), 0.01, "combining accents take no room");
   NSDictionary *spaced = @{NSFontAttributeName : f17, NSKernAttributeName : @2};
   NEAR([@"abc" sizeWithAttributes:spaced].width, width(@"abc", f17) + 6, 0.01, "kern is added after every character");
