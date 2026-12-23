@@ -1,0 +1,359 @@
+// Arrays, dictionaries, sets, data, and the CoreFoundation side of them.
+#import "Check.h"
+@interface Key : NSObject
+@property int n;
+@end
+@implementation Key
++ (id)n:(int)n { Key *k = [Key new]; k.n = n; return k; }
+- (BOOL)isEqual:(id)o { return [o isKindOfClass:[Key class]] && [o n] == self.n; }
+- (NSUInteger)hash { return (NSUInteger)self.n % 3; }  // many collisions
+- (id)copyWithZone:(NSZone *)z { return self; }
+@end
+static NSString *join(id<NSFastEnumeration> c) {
+  NSMutableArray *a = [NSMutableArray array];
+  for (id o in c) [a addObject:[o description]];
+  return [a componentsJoinedByString:@" "];
+}
+
+static void check_differences(void);
+void check_collections(void) {
+  NSArray *a = @[ @3, @1, @2 ];
+  INT(a.count, 3);
+  SAME(a[0], @3);
+  SAME(a.lastObject, @2);
+  SAME(@[].firstObject, nil);
+  CHECK(@[] == @[] && [@[] isEqual:[NSMutableArray array]]);
+  THROWS(NSRangeException, a[3]);
+  @try { (void)a[3]; } @catch (NSException *e) { CHECK([e.reason containsString:@"index 3 beyond bounds [0 .. 2]"]); }
+  THROWS(NSInvalidArgumentException, ({ id none = nil; @[ @1, none ]; }));
+  SAME([a sortedArrayUsingSelector:@selector(compare:)], (@[ @1, @2, @3 ]));
+  SAME([a sortedArrayUsingComparator:^(id x, id y) { return [y compare:x]; }], (@[ @3, @2, @1 ]));
+  SAME([a sortedArrayUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"self" ascending:YES] ]],
+       (@[ @1, @2, @3 ]));
+  INT([a indexOfObject:@1], 1);
+  INT([a indexOfObject:@9], NSNotFound);
+  CHECK([a containsObject:@2]);
+  SAME([a componentsJoinedByString:@"-"], @"3-1-2");
+  SAME([a subarrayWithRange:NSMakeRange(1, 2)], (@[ @1, @2 ]));
+  SAME([a arrayByAddingObject:@4], (@[ @3, @1, @2, @4 ]));
+  SAME(join(a.reverseObjectEnumerator), @"2 1 3");
+  SAME(a.reverseObjectEnumerator.allObjects, (@[ @2, @1, @3 ]));
+  INT([a indexOfObjectPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) { return [o intValue] == 2; }], 2);
+  INT(([@[ @1, @3, @5 ] indexOfObject:@4 inSortedRange:NSMakeRange(0, 3) options:NSBinarySearchingInsertionIndex
+                      usingComparator:^(id x, id y) { return [x compare:y]; }]), 2);
+  SAME([a objectsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 2)]], (@[ @3, @1 ]));
+  SAME(([NSArray arrayWithObjects:@1, @2, nil]), (@[ @1, @2 ]));
+  __block int steps = 0;
+  [a enumerateObjectsUsingBlock:^(id o, NSUInteger i, BOOL *stop) { steps++; *stop = i == 1; }];
+  INT(steps, 2);
+  CHECK([a copy] == a && [a mutableCopy] != a && [[a mutableCopy] isEqual:a]);
+  NSMutableArray *m = [a mutableCopy];
+  [m insertObject:@0 atIndex:0];
+  [m addObject:@9];
+  [m removeObjectAtIndex:1];
+  [m replaceObjectAtIndex:0 withObject:@7];
+  [m exchangeObjectAtIndex:0 withObjectAtIndex:3];
+  SAME(m, (@[ @9, @1, @2, @7 ]));
+  [m sortUsingComparator:^(id x, id y) { return [x compare:y]; }];
+  SAME(m, (@[ @1, @2, @7, @9 ]));
+  [m removeObject:@7];
+  [m removeObjectsInRange:NSMakeRange(0, 1)];
+  [m insertObjects:@[ @5, @6 ] atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)]];
+  SAME(m, (@[ @2, @5, @6, @9 ]));
+  m[4] = @10;
+  SAME(m.lastObject, @10);
+  THROWS(NSRangeException, m[6] = @1);
+  THROWS(NSRangeException, [m removeObjectAtIndex:5]);
+  THROWS(NSInvalidArgumentException, [m addObject:(id _Nonnull)nil]);
+  [m removeAllObjects];
+  [m removeLastObject];
+  INT(m.count, 0);
+  for (int i = 0; i < 1000; i++) [m insertObject:@(i) atIndex:m.count / 2];
+  INT(m.count, 1000);
+  CHECK([m[500] isEqual:@0] || [m[499] isEqual:@0] || [m containsObject:@0]);
+  // A sort keeps equal ones in their order.
+  NSMutableArray *pairs = [NSMutableArray array];
+  for (int i = 0; i < 300; i++) [pairs addObject:@[ @(i % 7), @(i) ]];
+  [pairs sortUsingComparator:^(id x, id y) { return [x[0] compare:y[0]]; }];
+  BOOL stable = YES;
+  for (int i = 1; i < 300; i++)
+    if ([pairs[i][0] isEqual:pairs[i - 1][0]] && [pairs[i][1] intValue] < [pairs[i - 1][1] intValue]) stable = NO;
+  CHECK(stable);
+  INT(([@[ @1, @2, @3 ] differenceFromArray:@[ @2, @4 ]].insertions.count), 2);
+
+  NSDictionary *d = @{@"a" : @1, @"b" : @2};
+  INT(d.count, 2);
+  SAME(d[@"a"], @1);
+  SAME(d[@"z"], nil);
+  SAME([d.allKeys sortedArrayUsingSelector:@selector(compare:)], (@[ @"a", @"b" ]));
+  SAME([d allKeysForObject:@2], @[ @"b" ]);
+  CHECK([d isEqual:(@{@"b" : @2, @"a" : @1})] && d.hash == (@{@"b" : @2, @"a" : @1}).hash);
+  SAME([d keysSortedByValueUsingComparator:^(id x, id y) { return [y compare:x]; }], (@[ @"b", @"a" ]));
+  SAME(([d objectsForKeys:@[ @"b", @"x" ] notFoundMarker:@0]), (@[ @2, @0 ]));
+  SAME(([NSDictionary dictionaryWithObjectsAndKeys:@1, @"a", @2, @"b", nil]), d);
+  THROWS(NSInvalidArgumentException, ({ id none = nil; @{@"a" : none}; }));
+  NSMutableDictionary *md = [d mutableCopy];
+  md[@"c"] = @3;
+  md[@"a"] = nil;
+  [md removeObjectForKey:@"nothing"];
+  SAME(md, (@{@"b" : @2, @"c" : @3}));
+  THROWS(NSInvalidArgumentException, [md setObject:(id _Nonnull)nil forKey:@"x"]);
+  NSMutableString *key = [NSMutableString stringWithString:@"k"];
+  md[key] = @4;
+  [key appendString:@"2"];
+  SAME(md[@"k"], @4);
+  for (int i = 0; i < 500; i++) md[[Key n:i]] = @(i);
+  for (int i = 0; i < 500; i += 2) [md removeObjectForKey:[Key n:i]];
+  INT(md.count, 253);
+  SAME(md[[Key n:251]], @251);
+  SAME(md[[Key n:250]], nil);
+  THROWS(NSGenericException, ({ for (id k in md) [md removeObjectForKey:k]; }));
+
+  NSSet *s = [NSSet setWithObjects:@1, @2, @2, nil];
+  INT(s.count, 2);
+  CHECK([s containsObject:@1] && [s isEqual:([NSSet setWithArray:@[ @2, @1 ]])] && [[s member:@2] isEqual:@2]);
+  NSMutableSet *ms = [s mutableCopy];
+  [ms unionSet:[NSSet setWithObject:@3]];
+  [ms minusSet:[NSSet setWithObject:@1]];
+  [ms intersectSet:([NSSet setWithObjects:@3, @4, nil])];
+  SAME(ms, [NSSet setWithObject:@3]);
+  CHECK([ms isSubsetOfSet:([NSSet setWithObjects:@3, @4, nil])] && ![ms intersectsSet:s]);
+  NSCountedSet *cs = [NSCountedSet setWithArray:@[ @"a", @"a", @"b" ]];
+  INT([cs countForObject:@"a"], 2);
+  [cs removeObject:@"a"];
+  CHECK([cs containsObject:@"a"] && cs.count == 2);
+  NSMutableOrderedSet *os = [NSMutableOrderedSet orderedSetWithArray:@[ @3, @1, @3, @2 ]];
+  SAME(os.array, (@[ @3, @1, @2 ]));
+  [os insertObject:@9 atIndex:1];
+  [os removeObject:@3];
+  SAME(os.array, (@[ @9, @1, @2 ]));
+  INT([os indexOfObject:@2], 2);
+  NSMapTable *weak = [NSMapTable strongToWeakObjectsMapTable];
+  @autoreleasepool { id o = [NSObject new]; [weak setObject:o forKey:@"k"]; CHECK([weak objectForKey:@"k"] == o); }
+  SAME([weak objectForKey:@"k"], nil);
+  check_differences();
+  NSHashTable *h = [NSHashTable weakObjectsHashTable];
+  @autoreleasepool { [h addObject:[NSObject new]]; }
+  INT(h.allObjects.count, 0);
+}
+
+static NSString *told(id<NSFastEnumeration> changes) {
+  NSMutableArray *a = [NSMutableArray array];
+  for (NSOrderedCollectionChange *c in changes) {
+    NSString *move = c.associatedIndex == NSNotFound ? @"" : F(@">%lu", (unsigned long)c.associatedIndex);
+    [a addObject:F(@"%@%lu%@%@", c.changeType == NSCollectionChangeInsert ? @"+" : @"-", (unsigned long)c.index,
+                   c.object ?: @"", move)];
+  }
+  return [a componentsJoinedByString:@" "];
+}
+static void check_differences(void) {
+  NSArray *old = @[ @"a", @"b", @"c", @"d", @"e" ], *new = @[ @"x", @"b", @"e", @"d", @"y" ];
+  NSOrderedCollectionDifference *d = [new differenceFromArray:old];
+  // In the order to apply it in: removals from the end, then insertions from the start.
+  NSMutableArray *rows = [old mutableCopy];
+  NSUInteger last = NSNotFound, seen = 0;
+  BOOL inserting = NO, ordered = YES;
+  for (NSOrderedCollectionChange *c in d) {
+    seen++;
+    if (c.changeType == NSCollectionChangeRemove) {
+      ordered &= !inserting && c.index < last;
+      [rows removeObjectAtIndex:c.index];
+    } else {
+      ordered &= !inserting || c.index > last;
+      inserting = YES;
+      [rows insertObject:c.object atIndex:c.index];
+    }
+    last = c.index;
+  }
+  CHECK(ordered && seen == d.insertions.count + d.removals.count && seen == 6);
+  SAME(rows, new);
+  SAME([old arrayByApplyingDifference:d], new);
+  SAME([new arrayByApplyingDifference:d.inverseDifference], old);
+  CHECK(d.hasChanges && ![old differenceFromArray:old].hasChanges && [told([old differenceFromArray:old]) isEqual:@""]);
+  SAME(told([@[ @"b", @"a" ] differenceFromArray:@[ @"a", @"b" ]
+                                     withOptions:NSOrderedCollectionDifferenceCalculationInferMoves])
+                   .length > 0
+           ? @"moves"
+           : @"",
+       @"moves");
+  d = [@[ @"b", @"c", @"a" ] differenceFromArray:@[ @"a", @"b", @"c" ]
+                                     withOptions:NSOrderedCollectionDifferenceCalculationInferMoves];
+  SAME(told(d), @"-0a>2 +2a>0");
+  enum {
+    OMIT = NSOrderedCollectionDifferenceCalculationOmitInsertedObjects |
+           NSOrderedCollectionDifferenceCalculationOmitRemovedObjects
+  };
+  SAME(told([@[ @"b", @"c" ] differenceFromArray:@[ @"a", @"b" ] withOptions:OMIT]), @"-0 +1");
+  d = [@[ @"A", @"c" ] differenceFromArray:@[ @"a", @"b" ] withOptions:0
+                      usingEquivalenceTest:^(id x, id y) { return (BOOL) ![x caseInsensitiveCompare:y]; }];
+  SAME(told(d), @"-1b +1c");
+  NSOrderedCollectionChange *one = [NSOrderedCollectionChange changeWithObject:@"z" type:NSCollectionChangeInsert
+                                                                         index:3];
+  THROWS(NSInvalidArgumentException, [[NSOrderedCollectionDifference alloc] initWithChanges:@[ one, one ]]);
+  SAME(told([[NSOrderedCollectionDifference alloc] initWithInsertIndexes:[NSIndexSet indexSetWithIndex:1]
+                                                         insertedObjects:@[ @"i" ]
+                                                           removeIndexes:[NSIndexSet indexSetWithIndex:4]
+                                                          removedObjects:nil
+                                                       additionalChanges:@[ one ]]),
+       @"-4 +1i +3z");
+}
+void check_data(void) {
+  NSData *d = [NSData dataWithBytes:"hello" length:5];
+  INT(d.length, 5);
+  SAME(d, [@"hello" dataUsingEncoding:NSUTF8StringEncoding]);
+  SAME(d.description, @"{length = 5, bytes = 0x68656c6c6f}");
+  SAME([[NSData dataWithBytes:"0123456789abcdef0123456789" length:26] description],
+       @"{length = 26, bytes = 0x30313233 34353637 38396162 63646566 ... 32333435 36373839 }");
+  SAME([d base64EncodedStringWithOptions:0], @"aGVsbG8=");
+  SAME([[NSData alloc] initWithBase64EncodedString:@"aGVsbG8=" options:0], d);
+  SAME([[NSData alloc] initWithBase64EncodedString:@"aGVs bG8=" options:0], nil);
+  SAME([[NSData alloc] initWithBase64EncodedString:@"aGVs\nbG8=" options:NSDataBase64DecodingIgnoreUnknownCharacters],
+       d);
+  SAME([d subdataWithRange:NSMakeRange(1, 3)], [NSData dataWithBytes:"ell" length:3]);
+  RANGE([d rangeOfData:[NSData dataWithBytes:"l" length:1] options:NSDataSearchBackwards range:NSMakeRange(0, 5)], 3,
+        1);
+  THROWS(NSRangeException, [d subdataWithRange:NSMakeRange(3, 3)]);
+  NSMutableData *m = [d mutableCopy];
+  [m appendBytes:" you" length:4];
+  [m replaceBytesInRange:NSMakeRange(0, 1) withBytes:"JJ" length:2];
+  SAME([[NSString alloc] initWithData:m encoding:NSUTF8StringEncoding], @"JJello you");
+  m.length = 12;
+  INT(((const char *)m.bytes)[11], 0);
+  [m resetBytesInRange:NSMakeRange(0, 2)];
+  INT(((const char *)m.bytes)[1], 0);
+}
+
+// ---- CoreFoundation ----
+static int kept, dropped;
+static const void *count_retain(CFAllocatorRef a, const void *v) { kept++; return v; }
+static void count_release(CFAllocatorRef a, const void *v) { dropped++; }
+static Boolean same_text(const void *a, const void *b) { return !strcmp(a, b); }
+static CFHashCode text_hash(const void *p) {
+  CFHashCode h = 5381;
+  for (const char *s = p; *s; s++) h = h * 33 + (unsigned char)*s;
+  return h;
+}
+static CFComparisonResult by_number(const void *a, const void *b, void *context) {
+  ++*(int *)context;
+  return a < b ? kCFCompareLessThan : a > b ? kCFCompareGreaterThan : kCFCompareEqualTo;
+}
+static void add_up(const void *key, const void *value, void *sum) { *(long *)sum += (long)value; }
+void check_core(void) {
+  CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+  CFArrayAppendValue(a, CFSTR("x"));
+  CFArrayInsertValueAtIndex(a, 0, CFSTR("y"));
+  SAME((__bridge id)a, (@[ @"y", @"x" ]));
+  INT(CFArrayGetCount(a), 2);
+  INT(CFArrayGetFirstIndexOfValue(a, CFRangeMake(0, 2), CFSTR("x")), 1);
+  INT(CFArrayGetFirstIndexOfValue(a, CFRangeMake(0, 1), CFSTR("x")), kCFNotFound);
+  INT(CFGetTypeID(a), CFArrayGetTypeID());
+  CFRelease(a);
+  CFMutableArrayRef raw = CFArrayCreateMutable(NULL, 0, NULL);
+  for (long i = 0; i < 20; i++) CFArrayAppendValue(raw, (void *)((i * 7) % 20));
+  int compared = 0;
+  CFArraySortValues(raw, CFRangeMake(0, 20), by_number, &compared);
+  BOOL sorted = YES;
+  for (long i = 0; i < 20; i++) if ((long)CFArrayGetValueAtIndex(raw, i) != i) sorted = NO;
+  CHECK(sorted && compared > 10);
+  CFArrayRemoveValueAtIndex(raw, 0);
+  CHECK(CFArrayContainsValue(raw, CFRangeMake(0, 19), (void *)5) &&
+        !CFArrayContainsValue(raw, CFRangeMake(0, 19), NULL));
+  CFRelease(raw);
+  CFArrayCallBacks counting = {0, count_retain, count_release, NULL, NULL};
+  raw = CFArrayCreateMutable(NULL, 0, &counting);
+  CFArrayAppendValue(raw, "one");
+  CFArrayAppendValue(raw, "two");
+  CFArraySetValueAtIndex(raw, 0, "three");
+  CHECK(kept == 3 && dropped == 1);
+  CFRelease(raw);
+  INT(dropped, 3);
+  CFDictionaryKeyCallBacks texts = {0, NULL, NULL, NULL, same_text, text_hash};
+  CFMutableDictionaryRef d = CFDictionaryCreateMutable(NULL, 0, &texts, NULL);
+  char keys[100][8];
+  for (long i = 0; i < 100; i++) { snprintf(keys[i], 8, "k%ld", i); CFDictionarySetValue(d, keys[i], (void *)i); }
+  INT(CFDictionaryGetCount(d), 100);
+  char look[] = "k57";
+  INT((long)CFDictionaryGetValue(d, look), 57);
+  const void *zero = "unset";
+  CHECK(CFDictionaryGetValueIfPresent(d, "k0", &zero) && zero == NULL &&
+        !CFDictionaryGetValueIfPresent(d, "none", NULL));
+  long sum = 0;
+  CFDictionaryApplyFunction(d, add_up, &sum);
+  INT(sum, 4950);
+  CFDictionaryRemoveValue(d, look);
+  CHECK(!CFDictionaryContainsKey(d, "k57") && CFDictionaryGetCount(d) == 99);
+  CFDictionaryAddValue(d, "k1", (void *)1000);
+  INT((long)CFDictionaryGetValue(d, "k1"), 1);
+  CFDictionaryReplaceValue(d, "k1", (void *)1000);
+  INT((long)CFDictionaryGetValue(d, "k1"), 1000);
+  CFRelease(d);
+  d = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  NSObject *plain = [NSObject new];  // cannot be copied: a CF dictionary keeps it
+  CFDictionarySetValue(d, (__bridge void *)plain, CFSTR("v"));
+  SAME((__bridge id)CFDictionaryGetValue(d, (__bridge void *)plain), @"v");
+  INT(CFGetTypeID(d), CFDictionaryGetTypeID());
+  CFRelease(d);
+  CFMutableSetRef set = CFSetCreateMutable(NULL, 0, NULL);
+  for (long i = 1; i < 50; i++) CFSetAddValue(set, (void *)(i % 10 + 1));
+  INT(CFSetGetCount(set), 10);
+  CFSetRemoveValue(set, (void *)3);
+  CHECK(!CFSetContainsValue(set, (void *)3) && CFSetContainsValue(set, (void *)4));
+  CFRelease(set);
+
+  CFStringRef s = CFStringCreateWithCString(NULL, "h\xC3\xA9llo", kCFStringEncodingUTF8);
+  INT(CFStringGetLength(s), 5);
+  char buf[16];
+  CHECK(CFStringGetCString(s, buf, 16, kCFStringEncodingUTF8) && !strcmp(buf, "h\xC3\xA9llo") &&
+        !CFStringGetCString(s, buf, 4, kCFStringEncodingUTF8));
+  CFIndex used;
+  UInt8 bytes[16];
+  INT(CFStringGetBytes(s, CFRangeMake(0, 5), kCFStringEncodingASCII, '?', false, bytes, 16, &used), 5);
+  CHECK(used == 5 && !memcmp(bytes, "h?llo", 5));
+  INT(CFStringGetBytes(s, CFRangeMake(0, 5), kCFStringEncodingASCII, 0, false, bytes, 16, &used), 1);
+  INT(CFStringGetBytes(s, CFRangeMake(0, 5), kCFStringEncodingUTF8, 0, false, bytes, 2, &used), 1);
+  CFRange r = CFStringFind(s, CFSTR("LLO"), kCFCompareCaseInsensitive);
+  CHECK(r.location == 2 && r.length == 3 && CFStringFind(s, CFSTR("z"), 0).location == kCFNotFound);
+  INT(CFStringCompare(CFSTR("a10"), CFSTR("a9"), kCFCompareNumerically), kCFCompareGreaterThan);
+  CFRelease(s);
+  s = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@-%d"), CFSTR("n"), 5);
+  SAME((__bridge id)s, @"n-5");
+  CHECK(!strcmp(CFStringGetCStringPtr(s, kCFStringEncodingASCII) ?: "n-5", "n-5"));
+  CFRelease(s);
+  CFMutableStringRef m = CFStringCreateMutable(NULL, 0);
+  CFStringAppend(m, CFSTR("  abc "));
+  CFStringAppendFormat(m, NULL, CFSTR("%d"), 7);
+  CFStringTrimWhitespace(m);
+  CFStringUppercase(m, NULL);
+  INT(CFStringFindAndReplace(m, CFSTR("B"), CFSTR("--"), CFRangeMake(0, CFStringGetLength(m)), 0), 1);
+  SAME((__bridge id)m, @"A--C 7");
+  CFRelease(m);
+  INT(CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingUTF8), NSUTF8StringEncoding);
+  INT(CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingUTF16LE), NSUTF16LittleEndianStringEncoding);
+  INT(CFStringConvertNSStringEncodingToEncoding(NSISOLatin1StringEncoding), kCFStringEncodingISOLatin1);
+  INT(CFStringConvertIANACharSetNameToEncoding(CFSTR("UTF-8")), kCFStringEncodingUTF8);
+
+  int i = -300, back = 0;
+  CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &i);
+  CHECK(CFNumberGetValue(n, kCFNumberIntType, &back) && back == -300 && CFNumberGetType(n) == kCFNumberSInt32Type);
+  char small;
+  CHECK(!CFNumberGetValue(n, kCFNumberCharType, &small));
+  SAME((__bridge id)n, @-300);
+  CFRelease(n);
+  CHECK(CFGetTypeID(kCFBooleanTrue) == CFBooleanGetTypeID() && CFBooleanGetValue(kCFBooleanTrue) &&
+        CFGetTypeID((__bridge CFTypeRef) @1) == CFNumberGetTypeID());
+  CHECK(kCFNull == (__bridge CFNullRef)[NSNull null] &&
+        CFEqual(CFSTR("a"), (__bridge CFTypeRef)[NSMutableString stringWithString:@"a"]));
+  CFUUIDRef u = CFUUIDCreateFromString(NULL, CFSTR("68753A44-4D6F-1226-9C60-0050E4C00067"));
+  SAME(CFBridgingRelease(CFUUIDCreateString(NULL, u)), @"68753A44-4D6F-1226-9C60-0050E4C00067");
+  INT(CFUUIDGetUUIDBytes(u).byte1, 0x75);
+  CFRelease(u);
+  CFDataRef data = CFDataCreate(NULL, (const UInt8 *)"abc", 3);
+  CHECK(CFDataGetLength(data) == 3 && CFDataGetBytePtr(data)[2] == 'c');
+  CFRelease(data);
+  INT(CFSwapInt32HostToBig(0x01020304), 0x04030201);
+  INT(CFSwapInt32HostToLittle(0x01020304), 0x01020304);
+  id object = [NSObject new];
+  CFTypeRef held = CFBridgingRetain(object);
+  INT(CFGetRetainCount(held), 2);
+  CFRelease(held);
+}

@@ -2,24 +2,8 @@
 // made at run time, introspection, blocks and properties.
 #include "Check.h"
 
-IMP class_getMethodImplementation(Class, SEL);
-void _objc_msgForward(void);
-Protocol *__unsafe_unretained *protocol_copyProtocolList(Protocol *, unsigned *);
-objc_property_t protocol_getProperty(Protocol *, const char *, BOOL, BOOL);
-const char *_protocol_getMethodTypeEncoding(Protocol *, SEL, BOOL, BOOL);
-Protocol *objc_allocateProtocol(const char *);
-void objc_registerProtocol(Protocol *), protocol_addProtocol(Protocol *, Protocol *), protocol_addMethodDescription(Protocol *, SEL, const char *, BOOL, BOOL);
-BOOL class_addProperty(Class, const char *, const objc_property_attribute_t *, unsigned);
-void class_replaceProperty(Class, const char *, const objc_property_attribute_t *, unsigned);
-objc_property_attribute_t *property_copyAttributeList(objc_property_t, unsigned *);
-void method_getArgumentType(Method, unsigned, char *, size_t), method_getReturnType(Method, char *, size_t);
-struct objc_method_description *method_getDescription(Method);
+const char *_protocol_getMethodTypeEncoding(Protocol *, SEL, BOOL, BOOL), *_Block_signature(const void *);
 void *object_getIndexedIvars(id);
-const char *class_getImageName(Class), **objc_copyClassNamesForImage(const char *, unsigned *), **objc_copyImageNames(unsigned *);
-Ivar class_getClassVariable(Class, const char *);
-const uint8_t *class_getIvarLayout(Class);
-Class objc_getRequiredClass(const char *);
-const char *_Block_signature(const void *);
 
 // ---- +load ----
 static const char *order[16];
@@ -482,6 +466,93 @@ static void images(void) {
   CHECK(class_getSuperclass(object_getClass([NSObject class])) == [NSObject class] && !class_getSuperclass([NSObject class]));
 }
 
+// ---- The rarer functions of <objc/runtime.h> ----
+@interface Below : NSObject - (int)level; @end
+@implementation Below - (int)level { return 1; } @end
+@interface Other : NSObject - (int)level; - (int)only; @end
+@implementation Other - (int)level { return 2; } - (int)only { return 7; } @end
+@interface Moved : Below - (int)up; @end
+@implementation Moved - (int)up { return [super level]; } @end
+@interface Pair : NSObject { @public id strong; __weak id weak; __unsafe_unretained id plain; int n; } @end
+@implementation Pair @end
+static BOOL make_class(const char *name, Class *out) {
+  if (strcmp(name, "MadeOnDemand")) return NO;
+  Class c = objc_allocateClassPair(objc_getClass("NSObject"), name, 0);
+  objc_registerClassPair(c);
+  *out = c;
+  return YES;
+}
+id copy_object(id o, size_t extra) __asm__("_object_copy") __attribute__((ns_returns_retained));
+static void rare(void) {
+  CHECK(object_isClass([Below class]) && object_isClass(object_getClass([Below class])) && !object_isClass([Below new]) && !object_isClass(nil));
+  CHECK(class_getVersion([Below class]) == 0);
+  class_setVersion([Below class], 3);
+  CHECK(class_getVersion([Below class]) == 3);
+
+  Moved *m = [Moved new];
+  CHECK([m level] == 1 && [m up] == 1 && ![m respondsToSelector:@selector(only)]);
+  CHECK(class_setSuperclass([Moved class], [Other class]) == [Below class]);
+  // [super level] goes by the class's own superclass, which has changed; the method caches must follow.
+  CHECK([m level] == 2 && [m up] == 2 && [m respondsToSelector:@selector(only)] && [m isKindOfClass:[Other class]] && ![m isKindOfClass:[Below class]]);
+
+  Class twin = objc_duplicateClass([Below class], "BelowTwin", 0);
+  CHECK(twin && objc_getClass("BelowTwin") == twin && class_getSuperclass(twin) == class_getSuperclass([Below class]));
+  id t = class_createInstance(twin, 0);
+  method_setImplementation(class_getInstanceMethod(twin, @selector(level)), imp_implementationWithBlock((id)^int(id self) { return 9; }));
+  CHECK([(Below *)t level] == 9 && [[Below new] level] == 1);  // methods of its own
+
+  id a = [NSObject new], b = [NSObject new];
+  Pair *p = [Pair new];
+  p->strong = a; p->weak = b; p->plain = b; p->n = 5;
+  uintptr_t before = _objc_rootRetainCount(a);
+  @autoreleasepool {
+    Pair *q = copy_object(p, 0);
+    CHECK(q != p && q->strong == a && q->weak == b && q->plain == b && q->n == 5 && _objc_rootRetainCount(a) >= before + 1);
+    b = nil;
+    CHECK(q->weak == nil && p->weak == nil);
+  }
+  CHECK(_objc_rootRetainCount(a) == before);
+
+  objc_hook_getClass old;
+  CHECK(!objc_getClass("MadeOnDemand"));
+  objc_setHook_getClass(make_class, &old);
+  CHECK(!strcmp(class_getName(objc_getClass("MadeOnDemand")), "MadeOnDemand") && !objc_getClass("StillNone"));
+  objc_setHook_getClass(old, &old);
+
+  Protocol *made = objc_allocateProtocol("MadeWithProperties");
+  objc_property_attribute_t at[] = {{"T", "i"}, {"R", ""}};
+  protocol_addProperty(made, "count", at, 2, YES, YES);
+  protocol_addProperty(made, "shared", at, 2, YES, NO);
+  objc_registerProtocol(made);
+  unsigned n = 0;
+  objc_property_t *l = protocol_copyPropertyList2(made, &n, YES, NO);
+  CHECK(n == 1 && !strcmp(property_getName(l[0]), "shared") && !strcmp(property_getAttributes(l[0]), "Ti,R"));
+  free(l);
+  l = protocol_copyPropertyList(made, &n);
+  CHECK(n == 1 && !strcmp(property_getName(l[0]), "count"));
+  free(l);
+
+  Class weak = objc_allocateClassPair([NSObject class], "WithLayouts", 0);
+  class_addIvar(weak, "a", 8, 3, "@");
+  class_addIvar(weak, "b", 8, 3, "@");
+  class_setIvarLayout(weak, (const uint8_t *)"\x01");
+  class_setWeakIvarLayout(weak, (const uint8_t *)"\x11");
+  objc_registerClassPair(weak);
+  CHECK(!strcmp((const char *)class_getWeakIvarLayout(weak), "\x11"));
+  id w = class_createInstance(weak, 0), value = [NSObject new];
+  before = _objc_rootRetainCount(value);
+  object_setIvar(w, class_getInstanceVariable(weak, "a"), value);
+  CHECK(_objc_rootRetainCount(value) == before + 1);
+  @autoreleasepool { object_setIvar(w, class_getInstanceVariable(weak, "a"), nil); object_setIvar(w, class_getInstanceVariable(weak, "b"), value); }
+  CHECK(_objc_rootRetainCount(value) == before);
+  value = nil;
+  CHECK(object_getIvar(w, class_getInstanceVariable(weak, "b")) == nil);
+
+  __block int seen = 0;
+  objc_enumerateClasses(NULL, "Bel", nil, [NSObject class], ^(Class c, BOOL *stop) { seen += c == [Below class] ? 1 : 100; });
+  CHECK(seen == 1);
+}
+
 int main(void) {
   load_order();
   categories();
@@ -496,5 +567,6 @@ int main(void) {
   blocks();
   associated();
   images();
+  rare();
   done();
 }

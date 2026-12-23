@@ -2,6 +2,7 @@
 #ifndef UIKITCORE_PRIVATE_H
 #define UIKITCORE_PRIVATE_H
 #import <UIKit/UIKit.h>
+#import "Resources_Private.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #include "../../QuartzCore/QuartzCore_Private.h"
 #include "../layout/UIKitBridge_Private.h"
@@ -29,6 +30,7 @@
   unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
       _preservesMargins : 1, _ignoreSafeAreaInMargins : 1, _marginsSet : 1, _marginsAreDirectional : 1, _tintSeen : 1;
 }
+- (void)_apxStart;  // before a frame or a nib says anything; both ways of making a view call it
 - (void)_apxSetWindow:(UIWindow *)window;
 - (void)_apxTraitsChanged:(UITraitCollection *)previous;
 - (void)_apxTintChanged;
@@ -211,6 +213,8 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 - (void)_apxWheel:(CGPoint)delta;
 - (BOOL)_apxRevealRect:(CGRect)rect;  // jumps so that rect (own coordinates) is visible; YES when it moved
 - (UIEdgeInsets)_apxSafeAreaLeftForContent;
+// Where a flick ends, before the delegate is asked: for collection views, whose layouts have a say. Velocity per ms.
+- (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity;
 @end
 
 // ---- Accessibility and nodes ----

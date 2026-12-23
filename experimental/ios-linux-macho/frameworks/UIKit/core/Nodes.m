@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+@interface UIPickerView (ApxWheels)
+- (BOOL)_apxRevealRow:(NSString *)title;
+@end
+
 #define DEPTH 256
 #define LIMIT 4000
 
@@ -289,6 +293,8 @@ static BOOL same(NSString *s, NSString *wanted) {
 // Scrolls every scroll view around the view until the rect (the view's coordinates) shows.
 static BOOL reveal(UIView *v, CGRect r) {
   BOOL moved = NO;
+  // An element inside the view itself, such as a link of a text view.
+  if ([v isKindOfClass:[UIScrollView class]] && !CGRectContainsRect(v.bounds, r)) moved = [(UIScrollView *)v _apxRevealRect:r];
   for (UIScrollView *s = ApxScrollViewAround(v); s; s = ApxScrollViewAround(s)) {
     moved |= [s _apxRevealRect:[v convertRect:r toView:s]];
   }
@@ -311,7 +317,7 @@ static BOOL centre(UIView *host, CGRect local, CGPoint *at) {
   for (int attempt = 0; attempt < 2; attempt++) {
     CGRect px = scaled([host convertRect:local toCoordinateSpace:space]), part = CGRectIntersection(px, screen);
     // What scrolls and clips around it cuts away.
-    for (UIView *v = host->_superview; v && !CGRectIsNull(part); v = v->_superview) {
+    for (UIView *v = host; v && !CGRectIsNull(part); v = v->_superview) {
       if (v.clipsToBounds) part = CGRectIntersection(part, screenRect(v));
     }
     BOOL shows = !CGRectIsNull(part) && part.size.width > 0 && part.size.height > 0;
@@ -350,12 +356,24 @@ static BOOL findView(UIView *v, NSString *wanted, int depth, NSHashTable *seen, 
   }
   return NO;
 }
+// Rows of a picker's wheel exist only while they show: turns to one of that name.
+static BOOL turnWheel(UIView *v, NSString *wanted, int depth) {
+  if (v.hidden || v.alpha <= 0.001 || depth > DEPTH) return NO;
+  if ([v isKindOfClass:[UIPickerView class]] && [(UIPickerView *)v _apxRevealRow:wanted]) return YES;
+  for (UIView *s in v.subviews) {
+    if (turnWheel(s, wanted, depth + 1)) return YES;
+  }
+  return NO;
+}
 BOOL ApxFindText(NSString *text, CGPoint *at) {
   NSString *wanted =
       [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
   if (!wanted.length) return NO;
   for (UIWindow *w in ApxWindows.reverseObjectEnumerator.allObjects) {
     if (w.alpha > 0.001 && findView(w, wanted, 0, newSeen(), at)) return YES;
+  }
+  for (UIWindow *w in ApxWindows.reverseObjectEnumerator.allObjects) {
+    if (turnWheel(w, wanted, 0)) return findView(w, wanted, 0, newSeen(), at);
   }
   return NO;
 }

@@ -13,8 +13,9 @@ typedef struct CGPatternCallbacks {
 } CGPatternCallbacks;
 CG_BEGIN_AUDITED
 CG_EXTERN CFTypeID CGPatternGetTypeID(void);
-CG_EXTERN CGPatternRef CGPatternCreate(void *info, CGRect bounds, CGAffineTransform matrix, CGFloat xStep, CGFloat yStep,
-                                       CGPatternTiling tiling, bool isColored, const CGPatternCallbacks *callbacks);
+CG_EXTERN CGPatternRef CGPatternCreate(void *info, CGRect bounds, CGAffineTransform matrix, CGFloat xStep,
+                                       CGFloat yStep, CGPatternTiling tiling, bool isColored,
+                                       const CGPatternCallbacks *callbacks);
 CG_EXTERN CGPatternRef CGPatternRetain(CGPatternRef pattern);
 CG_EXTERN void CGPatternRelease(CGPatternRef pattern);
 CG_END_AUDITED

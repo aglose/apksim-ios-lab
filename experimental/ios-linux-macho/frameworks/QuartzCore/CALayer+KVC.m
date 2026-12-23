@@ -273,10 +273,16 @@ static NSString *splitPath(NSString *path, NSString **sub) {
   return [path substringToIndex:dot.location];
 }
 
+// Colours and the shadow's path may be nil, which NSObject would turn into a value that holds a null pointer.
+static BOOL mayBeNil(NSString *key) {
+  int code = keyCode(key);
+  return code == kBackground || code == kBorderColor || code == kShadowColor || code == kShadowPath;
+}
 id ApxLayerValue(CALayer *layer, NSString *path) {
   if (!layer || !path) return nil;
   NSString *sub, *key = splitPath(path, &sub);
-  return get(layer, key, sub) ?: [layer valueForKeyPath:path];
+  id value = get(layer, key, sub);
+  return value || (!sub && mayBeNil(key)) ? value : [layer valueForKeyPath:path];
 }
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
   NSString *sub, *key = splitPath(path, &sub);
@@ -285,7 +291,8 @@ void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
 
 @implementation CALayer (KVC)
 - (id)valueForKey:(NSString *)key {
-  return get(self, key, nil) ?: [super valueForKey:key];
+  id value = get(self, key, nil);
+  return value || mayBeNil(key) ? value : [super valueForKey:key];
 }
 - (void)setValue:(id)value forKey:(NSString *)key {
   if (!set(self, key, nil, value)) [super setValue:value forKey:key];

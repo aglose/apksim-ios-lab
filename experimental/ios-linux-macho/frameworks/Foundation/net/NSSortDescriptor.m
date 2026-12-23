@@ -8,7 +8,7 @@
   NSComparator _comparator;
 }
 + (BOOL)supportsSecureCoding { return YES; }
-- (instancetype)initWithKey:(NSString *)key ascending:(BOOL)ascending selector:(SEL)selector comparator:(NSComparator)comparator {
+- (instancetype)_initApxWithKey:(NSString *)key ascending:(BOOL)ascending selector:(SEL)selector comparator:(NSComparator)comparator {
   if ((self = [super init])) {
     _key = [key copy];
     _ascending = ascending;
@@ -19,10 +19,10 @@
 }
 - (instancetype)initWithKey:(NSString *)key ascending:(BOOL)ascending { return [self initWithKey:key ascending:ascending selector:@selector(compare:)]; }
 - (instancetype)initWithKey:(NSString *)key ascending:(BOOL)ascending selector:(SEL)selector {
-  return [self initWithKey:key ascending:ascending selector:selector ?: @selector(compare:) comparator:nil];
+  return [self _initApxWithKey:key ascending:ascending selector:selector ?: @selector(compare:) comparator:nil];
 }
 - (instancetype)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)c {
-  return [self initWithKey:key ascending:ascending selector:NULL comparator:c];
+  return [self _initApxWithKey:key ascending:ascending selector:NULL comparator:c];
 }
 - (instancetype)init { return [self initWithKey:nil ascending:YES]; }
 + (instancetype)sortDescriptorWithKey:(NSString *)key ascending:(BOOL)a { return [[self alloc] initWithKey:key ascending:a]; }
@@ -38,7 +38,7 @@
   SEL s = _selector;
   return ^NSComparisonResult(id a, id b) { return ((NSComparisonResult(*)(id, SEL, id))objc_msgSend)(a, s, b); };
 }
-- (id)reversedSortDescriptor { return [[[self class] alloc] initWithKey:_key ascending:!_ascending selector:_selector comparator:_comparator]; }
+- (id)reversedSortDescriptor { return [[[self class] alloc] _initApxWithKey:_key ascending:!_ascending selector:_selector comparator:_comparator]; }
 - (void)allowEvaluation {}
 
 - (NSComparisonResult)compareObject:(id)a toObject:(id)b {

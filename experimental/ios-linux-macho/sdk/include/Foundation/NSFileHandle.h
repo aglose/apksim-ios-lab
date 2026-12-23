@@ -1,7 +1,8 @@
 #ifndef APX_NSFILEHANDLE_H
 #define APX_NSFILEHANDLE_H
 #include <Foundation/NSObject.h>
-@class NSString, NSData, NSError, NSURL;
+#include <Foundation/NSRunLoop.h>
+@class NSString, NSData, NSError, NSURL, NSArray<ObjectType>;
 NS_ASSUME_NONNULL_BEGIN
 @interface NSFileHandle : NSObject
 @property(readonly, copy) NSData *availableData;
@@ -16,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable instancetype)fileHandleForUpdatingAtPath:(NSString *)path;
 + (nullable instancetype)fileHandleForReadingFromURL:(NSURL *)url error:(NSError **)error;
 + (nullable instancetype)fileHandleForWritingToURL:(NSURL *)url error:(NSError **)error;
++ (nullable instancetype)fileHandleForUpdatingURL:(NSURL *)url error:(NSError **)error;
 - (nullable NSData *)readDataToEndOfFileAndReturnError:(NSError **)error;
 - (nullable NSData *)readDataUpToLength:(NSUInteger)length error:(NSError **)error;
 - (BOOL)writeData:(NSData *)data error:(NSError **)error;
@@ -35,6 +37,24 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)synchronizeFile;
 - (void)closeFile;
 @property(readonly) int fileDescriptor;
+@property(nullable, copy) void (^readabilityHandler)(NSFileHandle *);
+@property(nullable, copy) void (^writeabilityHandler)(NSFileHandle *);
+- (void)readInBackgroundAndNotifyForModes:(nullable NSArray<NSRunLoopMode> *)modes;
+- (void)readInBackgroundAndNotify;
+- (void)readToEndOfFileInBackgroundAndNotifyForModes:(nullable NSArray<NSRunLoopMode> *)modes;
+- (void)readToEndOfFileInBackgroundAndNotify;
+- (void)waitForDataInBackgroundAndNotifyForModes:(nullable NSArray<NSRunLoopMode> *)modes;
+- (void)waitForDataInBackgroundAndNotify;
 @end
+@interface NSPipe : NSObject
+@property(readonly, retain) NSFileHandle *fileHandleForReading;
+@property(readonly, retain) NSFileHandle *fileHandleForWriting;
++ (NSPipe *)pipe;
+@end
+FOUNDATION_EXPORT NSString *const NSFileHandleOperationException;
+FOUNDATION_EXPORT NSString *const NSFileHandleReadCompletionNotification;
+FOUNDATION_EXPORT NSString *const NSFileHandleReadToEndOfFileCompletionNotification;
+FOUNDATION_EXPORT NSString *const NSFileHandleDataAvailableNotification;
+FOUNDATION_EXPORT NSString *const NSFileHandleNotificationDataItem;
 NS_ASSUME_NONNULL_END
 #endif

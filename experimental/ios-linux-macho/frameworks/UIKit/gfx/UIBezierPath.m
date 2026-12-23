@@ -42,16 +42,20 @@
   return p;
 }
 + (instancetype)bezierPathWithRoundedRect:(CGRect)rect cornerRadius:(CGFloat)radius {
-  return [self bezierPathWithRoundedRect:rect byRoundingCorners:UIRectCornerAllCorners cornerRadii:CGSizeMake(radius, radius)];
+  return [self bezierPathWithRoundedRect:rect
+                       byRoundingCorners:UIRectCornerAllCorners
+                             cornerRadii:CGSizeMake(radius, radius)];
 }
-+ (instancetype)bezierPathWithRoundedRect:(CGRect)rect byRoundingCorners:(UIRectCorner)corners cornerRadii:(CGSize)radii {
++ (instancetype)bezierPathWithRoundedRect:(CGRect)rect
+                        byRoundingCorners:(UIRectCorner)corners
+                              cornerRadii:(CGSize)radii {
   UIBezierPath *p = [[self alloc] init];
   CGMutablePathRef path = p->_path;
   rect = CGRectStandardize(rect);
   CGFloat r = fmax(0, fmin(radii.width, fmin(rect.size.width, rect.size.height) / 2)), k = r * (1 - 0.5522847498307936);
   CGFloat x0 = CGRectGetMinX(rect), y0 = CGRectGetMinY(rect), x1 = CGRectGetMaxX(rect), y1 = CGRectGetMaxY(rect);
-  CGFloat tl = corners & UIRectCornerTopLeft ? r : 0, tr = corners & UIRectCornerTopRight ? r : 0, bl = corners & UIRectCornerBottomLeft ? r : 0,
-          br = corners & UIRectCornerBottomRight ? r : 0;
+  CGFloat tl = corners & UIRectCornerTopLeft ? r : 0, tr = corners & UIRectCornerTopRight ? r : 0,
+          bl = corners & UIRectCornerBottomLeft ? r : 0, br = corners & UIRectCornerBottomRight ? r : 0;
   CGPathMoveToPoint(path, NULL, x0 + tl, y0);
   CGPathAddLineToPoint(path, NULL, x1 - tr, y0);
   if (tr > 0) CGPathAddCurveToPoint(path, NULL, x1 - k, y0, x1, y0 + k, x1, y0 + r);
@@ -64,7 +68,11 @@
   CGPathCloseSubpath(path);
   return p;
 }
-+ (instancetype)bezierPathWithArcCenter:(CGPoint)center radius:(CGFloat)radius startAngle:(CGFloat)a endAngle:(CGFloat)b clockwise:(BOOL)clockwise {
++ (instancetype)bezierPathWithArcCenter:(CGPoint)center
+                                 radius:(CGFloat)radius
+                             startAngle:(CGFloat)a
+                               endAngle:(CGFloat)b
+                              clockwise:(BOOL)clockwise {
   UIBezierPath *p = [[self alloc] init];
   [p addArcWithCenter:center radius:radius startAngle:a endAngle:b clockwise:clockwise];
   return p;
@@ -76,7 +84,7 @@
 }
 - (CGPathRef)CGPath {
   if (!_shared) _shared = CGPathCreateCopy(_path);
-  return _shared;
+  return (CGPathRef)CFAutorelease(CGPathRetain(_shared));  // apps keep it longer than the bezier path
 }
 - (void)setCGPath:(CGPathRef)path {
   CGMutablePathRef copy = path ? CGPathCreateMutableCopy(path) : CGPathCreateMutable();
@@ -88,8 +96,14 @@
 - (void)addCurveToPoint:(CGPoint)p controlPoint1:(CGPoint)a controlPoint2:(CGPoint)b {
   CGPathAddCurveToPoint([self edit_], NULL, a.x, a.y, b.x, b.y, p.x, p.y);
 }
-- (void)addQuadCurveToPoint:(CGPoint)p controlPoint:(CGPoint)c { CGPathAddQuadCurveToPoint([self edit_], NULL, c.x, c.y, p.x, p.y); }
-- (void)addArcWithCenter:(CGPoint)c radius:(CGFloat)r startAngle:(CGFloat)a endAngle:(CGFloat)b clockwise:(BOOL)clockwise {
+- (void)addQuadCurveToPoint:(CGPoint)p controlPoint:(CGPoint)c {
+  CGPathAddQuadCurveToPoint([self edit_], NULL, c.x, c.y, p.x, p.y);
+}
+- (void)addArcWithCenter:(CGPoint)c
+                  radius:(CGFloat)r
+              startAngle:(CGFloat)a
+                endAngle:(CGFloat)b
+               clockwise:(BOOL)clockwise {
   // Clockwise on the screen, where y goes down, is Core Graphics' counterclockwise.
   CGPathAddArc([self edit_], NULL, c.x, c.y, r, a, b, !clockwise);
 }
@@ -114,7 +128,10 @@ static void collect(void *info, const CGPathElement *e) {
   Pieces *all = info;
   Piece *p = &all->at[all->n++];
   p->type = e->type;
-  int n = e->type == kCGPathElementCloseSubpath ? 0 : e->type == kCGPathElementAddCurveToPoint ? 3 : e->type == kCGPathElementAddQuadCurveToPoint ? 2 : 1;
+  int n = e->type == kCGPathElementCloseSubpath          ? 0
+          : e->type == kCGPathElementAddCurveToPoint     ? 3
+          : e->type == kCGPathElementAddQuadCurveToPoint ? 2
+                                                         : 1;
   for (int i = 0; i < n; i++) p->p[i] = e->points[i];
 }
 static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
@@ -140,7 +157,8 @@ static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
       if (!moved) [out moveToPoint:p->p[last[p->type]]], moved = true;
       if (i == start) break;
       CGPoint to = all.at[i - 1].p[last[all.at[i - 1].type]];
-      if (p->type == kCGPathElementAddCurveToPoint) [out addCurveToPoint:to controlPoint1:p->p[1] controlPoint2:p->p[0]];
+      if (p->type == kCGPathElementAddCurveToPoint)
+        [out addCurveToPoint:to controlPoint1:p->p[1] controlPoint2:p->p[0]];
       else if (p->type == kCGPathElementAddQuadCurveToPoint) [out addQuadCurveToPoint:to controlPoint:p->p[0]];
       else [out addLineToPoint:to];
     }
@@ -187,12 +205,16 @@ static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
   CGContextDrawPath(c, mode);
   CGContextRestoreGState(c);
 }
-- (void)fill { [self paint_:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:kCGBlendModeNormal alpha:1 set:NO]; }
+- (void)fill {
+  [self paint_:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:kCGBlendModeNormal alpha:1 set:NO];
+}
 - (void)stroke { [self paint_:kCGPathStroke blend:kCGBlendModeNormal alpha:1 set:NO]; }
 - (void)fillWithBlendMode:(CGBlendMode)mode alpha:(CGFloat)alpha {
   [self paint_:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:mode alpha:alpha set:YES];
 }
-- (void)strokeWithBlendMode:(CGBlendMode)mode alpha:(CGFloat)alpha { [self paint_:kCGPathStroke blend:mode alpha:alpha set:YES]; }
+- (void)strokeWithBlendMode:(CGBlendMode)mode alpha:(CGFloat)alpha {
+  [self paint_:kCGPathStroke blend:mode alpha:alpha set:YES];
+}
 - (void)addClip {
   CGContextRef c = UIGraphicsGetCurrentContext();
   CGContextBeginPath(c);
@@ -216,8 +238,9 @@ static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
   if (object == self) return YES;
   if (![object isKindOfClass:[UIBezierPath class]]) return NO;
   UIBezierPath *o = object;
-  return CGPathEqualToPath(_path, o->_path) && _lineWidth == o->_lineWidth && _usesEvenOddFillRule == o->_usesEvenOddFillRule &&
-         _lineCapStyle == o->_lineCapStyle && _lineJoinStyle == o->_lineJoinStyle;
+  return CGPathEqualToPath(_path, o->_path) && _lineWidth == o->_lineWidth &&
+         _usesEvenOddFillRule == o->_usesEvenOddFillRule && _lineCapStyle == o->_lineCapStyle &&
+         _lineJoinStyle == o->_lineJoinStyle;
 }
 - (NSUInteger)hash { return [(__bridge id)_path hash]; }
 + (BOOL)supportsSecureCoding { return YES; }
@@ -241,7 +264,8 @@ static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
     if (p->type == kCGPathElementMoveToPoint) [self moveToPoint:p->p[0]];
     if (p->type == kCGPathElementAddLineToPoint) [self addLineToPoint:p->p[0]];
     if (p->type == kCGPathElementAddQuadCurveToPoint) [self addQuadCurveToPoint:p->p[1] controlPoint:p->p[0]];
-    if (p->type == kCGPathElementAddCurveToPoint) [self addCurveToPoint:p->p[2] controlPoint1:p->p[0] controlPoint2:p->p[1]];
+    if (p->type == kCGPathElementAddCurveToPoint)
+      [self addCurveToPoint:p->p[2] controlPoint1:p->p[0] controlPoint2:p->p[1]];
     if (p->type == kCGPathElementCloseSubpath) [self closePath];
   }
   _lineWidth = [coder decodeDoubleForKey:@"UIBezierPathLineWidth"];

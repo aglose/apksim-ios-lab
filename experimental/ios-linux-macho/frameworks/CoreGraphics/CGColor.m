@@ -21,7 +21,9 @@
          (o->base == base || [o->base isEqual:base]);
 }
 - (NSUInteger)hash { return model * 31 + gamut; }
-- (NSString *)description { return [NSString stringWithFormat:@"<CGColorSpace %p> (%@)", (void *)self, name ? name : @"device"]; }
+- (NSString *)description {
+  return [NSString stringWithFormat:@"<CGColorSpace %p> (%@)", (void *)self, name ? name : @"device"];
+}
 @end
 
 const CFStringRef kCGColorSpaceSRGB = CFSTR("kCGColorSpaceSRGB");
@@ -78,7 +80,12 @@ CGColorSpaceRef CGColorSpaceCreateWithName(CFStringRef cfname) {
     if (!s) {
       bool gray = [name rangeOfString:@"Gray"].length > 0, cmyk = [name rangeOfString:@"CMYK"].length > 0;
       int gamut = [name rangeOfString:@"P3"].length ? 1 : [name rangeOfString:@"Linear"].length ? 2 : 0;
-      s = make_space(gray ? kCGColorSpaceModelMonochrome : cmyk ? kCGColorSpaceModelCMYK : kCGColorSpaceModelRGB, gray ? 1 : cmyk ? 4 : 3,
+      s = make_space(gray   ? kCGColorSpaceModelMonochrome
+                     : cmyk ? kCGColorSpaceModelCMYK
+                            : kCGColorSpaceModelRGB,
+                     gray   ? 1
+                     : cmyk ? 4
+                            : 3,
                      name, gamut);
       [spaces setObject:s forKey:name];
       [s release];
@@ -94,10 +101,16 @@ CGColorSpaceRef CGColorSpaceCreatePattern(CGColorSpaceRef base) {
 CGColorSpaceRef CGColorSpaceRetain(CGColorSpaceRef s) { return (CGColorSpaceRef)[(id)s retain]; }
 void CGColorSpaceRelease(CGColorSpaceRef s) { [(id)s release]; }
 CFStringRef CGColorSpaceGetName(CGColorSpaceRef s) { return s ? (CFStringRef)((ApxCGColorSpace *)s)->name : NULL; }
-CFStringRef CGColorSpaceCopyName(CGColorSpaceRef s) { return s ? (CFStringRef)[((ApxCGColorSpace *)s)->name copy] : NULL; }
+CFStringRef CGColorSpaceCopyName(CGColorSpaceRef s) {
+  return s ? (CFStringRef)[((ApxCGColorSpace *)s)->name copy] : NULL;
+}
 size_t CGColorSpaceGetNumberOfComponents(CGColorSpaceRef s) { return s ? ((ApxCGColorSpace *)s)->components : 0; }
-CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef s) { return s ? ((ApxCGColorSpace *)s)->model : kCGColorSpaceModelUnknown; }
-CGColorSpaceRef CGColorSpaceGetBaseColorSpace(CGColorSpaceRef s) { return s ? (CGColorSpaceRef)((ApxCGColorSpace *)s)->base : NULL; }
+CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef s) {
+  return s ? ((ApxCGColorSpace *)s)->model : kCGColorSpaceModelUnknown;
+}
+CGColorSpaceRef CGColorSpaceGetBaseColorSpace(CGColorSpaceRef s) {
+  return s ? (CGColorSpaceRef)((ApxCGColorSpace *)s)->base : NULL;
+}
 bool CGColorSpaceIsWideGamutRGB(CGColorSpaceRef s) { return s && ((ApxCGColorSpace *)s)->gamut == 1; }
 bool CGColorSpaceSupportsOutput(CGColorSpaceRef s) { return CGColorSpaceGetModel(s) <= kCGColorSpaceModelCMYK; }
 
@@ -143,7 +156,8 @@ static void to_srgb(ApxCGColorSpace *s, const CGFloat *c, CGFloat out[4]) {
 }
 - (CFTypeID)_cfTypeID { return CGColorGetTypeID(); }
 - (BOOL)isEqual:(id)other {
-  return other == self || ([other isKindOfClass:[ApxCGColor class]] && CGColorEqualToColor((CGColorRef)self, (CGColorRef)other));
+  return other == self ||
+         ([other isKindOfClass:[ApxCGColor class]] && CGColorEqualToColor((CGColorRef)self, (CGColorRef)other));
 }
 - (NSUInteger)hash {
   NSUInteger h = 0;
@@ -174,14 +188,18 @@ static CGColorRef named(CFStringRef name, const CGFloat *components) {
   CGColorSpaceRelease(s);
   return c;
 }
-CGColorRef CGColorCreateGenericGray(CGFloat gray, CGFloat alpha) { return named(kCGColorSpaceGenericGray, (CGFloat[]){gray, alpha}); }
+CGColorRef CGColorCreateGenericGray(CGFloat gray, CGFloat alpha) {
+  return named(kCGColorSpaceGenericGray, (CGFloat[]){gray, alpha});
+}
 CGColorRef CGColorCreateGenericGrayGamma2_2(CGFloat gray, CGFloat alpha) {
   return named(kCGColorSpaceGenericGrayGamma2_2, (CGFloat[]){gray, alpha});
 }
 CGColorRef CGColorCreateGenericRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
   return named(kCGColorSpaceGenericRGB, (CGFloat[]){r, g, b, a});
 }
-CGColorRef CGColorCreateSRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) { return named(kCGColorSpaceSRGB, (CGFloat[]){r, g, b, a}); }
+CGColorRef CGColorCreateSRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+  return named(kCGColorSpaceSRGB, (CGFloat[]){r, g, b, a});
+}
 CGColorRef CGColorCreateGenericCMYK(CGFloat c, CGFloat m, CGFloat y, CGFloat k, CGFloat a) {
   return named(kCGColorSpaceGenericCMYK, (CGFloat[]){c, m, y, k, a});
 }
@@ -245,7 +263,8 @@ bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]) {
   return !c->pattern;
 }
 
-CGColorRef CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef space, CGColorRenderingIntent intent, CGColorRef color, CFDictionaryRef options) {
+CGColorRef CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef space, CGColorRenderingIntent intent,
+                                                   CGColorRef color, CFDictionaryRef options) {
   if (!space || !color || ((ApxCGColor *)color)->pattern) return NULL;
   if ([(id)space isEqual:((ApxCGColor *)color)->space]) return CGColorRetain(color);
   CGFloat c[5];
@@ -289,8 +308,8 @@ CGColorRef CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef space, CGColo
 @end
 
 CFTypeID CGPatternGetTypeID(void) { return (CFTypeID)[ApxCGPattern class]; }
-CGPatternRef CGPatternCreate(void *info, CGRect bounds, CGAffineTransform matrix, CGFloat xStep, CGFloat yStep, CGPatternTiling tiling,
-                             bool isColored, const CGPatternCallbacks *callbacks) {
+CGPatternRef CGPatternCreate(void *info, CGRect bounds, CGAffineTransform matrix, CGFloat xStep, CGFloat yStep,
+                             CGPatternTiling tiling, bool isColored, const CGPatternCallbacks *callbacks) {
   if (!callbacks || !callbacks->drawPattern) return NULL;
   ApxCGPattern *p = [[ApxCGPattern alloc] init];
   p->info = info;
@@ -377,7 +396,8 @@ static void sort_stops(ApxCGGradient *g) {  // stable: equal locations are a har
   }
 }
 
-CGGradientRef CGGradientCreateWithColorComponents(CGColorSpaceRef space, const CGFloat *components, const CGFloat *locations, size_t count) {
+CGGradientRef CGGradientCreateWithColorComponents(CGColorSpaceRef space, const CGFloat *components,
+                                                  const CGFloat *locations, size_t count) {
   if (!space || !components || !count) return NULL;
   ApxCGGradient *g = [[ApxCGGradient alloc] init];
   size_t n = CGColorSpaceGetNumberOfComponents(space) + 1;
@@ -430,14 +450,15 @@ static CGShadingRef make_shading(CGColorSpaceRef space, CGFunctionRef function, 
   }
   return (CGShadingRef)s;
 }
-CGShadingRef CGShadingCreateAxial(CGColorSpaceRef space, CGPoint start, CGPoint end, CGFunctionRef function, bool extendStart, bool extendEnd) {
+CGShadingRef CGShadingCreateAxial(CGColorSpaceRef space, CGPoint start, CGPoint end, CGFunctionRef function,
+                                  bool extendStart, bool extendEnd) {
   CGShadingRef ref = make_shading(space, function, extendStart, extendEnd);
   ApxCGShading *s = (ApxCGShading *)ref;
   if (s) s->start = start, s->end = end;
   return ref;
 }
-CGShadingRef CGShadingCreateRadial(CGColorSpaceRef space, CGPoint start, CGFloat r0, CGPoint end, CGFloat r1, CGFunctionRef function,
-                                   bool extendStart, bool extendEnd) {
+CGShadingRef CGShadingCreateRadial(CGColorSpaceRef space, CGPoint start, CGFloat r0, CGPoint end, CGFloat r1,
+                                   CGFunctionRef function, bool extendStart, bool extendEnd) {
   CGShadingRef ref = make_shading(space, function, extendStart, extendEnd);
   ApxCGShading *s = (ApxCGShading *)ref;
   if (s) s->radial = true, s->start = start, s->end = end, s->startRadius = r0, s->endRadius = r1;

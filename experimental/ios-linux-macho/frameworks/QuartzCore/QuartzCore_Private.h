@@ -59,6 +59,8 @@ typedef struct {
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;
 // YES when _apxDrawContentInCairo: draws something, so group opacity is needed with a background or a border.
 - (BOOL)_apxHasOwnContent;
+// Everything _apxDrawContentInCairo: can reach: the bounds, or a shape's path with its line.
+- (CGRect)_apxContentReach;
 @end
 
 @interface CAAnimation () {

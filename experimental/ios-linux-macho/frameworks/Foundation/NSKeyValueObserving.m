@@ -1,11 +1,12 @@
-// Key-value observing. An observed object gets a subclass made for it ("NSKVONotifying_X"), whose setters tell of changes.
-// APX_NO_ARC
+// Key-value observing. An observed object gets a subclass made for it ("NSKVONotifying_X"), whose setters tell of
+// changes. APX_NO_ARC
 #import "KVO_Private.h"
 #include <objc/message.h>
 #include <pthread.h>
 
-NSKeyValueChangeKey const NSKeyValueChangeKindKey = @"kind", NSKeyValueChangeNewKey = @"new", NSKeyValueChangeOldKey = @"old",
-    NSKeyValueChangeIndexesKey = @"indexes", NSKeyValueChangeNotificationIsPriorKey = @"notificationIsPrior";
+NSKeyValueChangeKey const NSKeyValueChangeKindKey = @"kind", NSKeyValueChangeNewKey = @"new",
+                          NSKeyValueChangeOldKey = @"old", NSKeyValueChangeIndexesKey = @"indexes",
+                          NSKeyValueChangeNotificationIsPriorKey = @"notificationIsPrior";
 
 // One -addObserver:...: an observer of a path from an object. It has a node on every object along the path, and on what
 // the keys of the path depend on; a change at any node is a change of the whole.
@@ -55,7 +56,9 @@ static const char info_key;
 
 static BOOL notifying(Class c) { return !strncmp(class_getName(c), "NSKVONotifying_", 15); }
 BOOL APXIsObserved(id o) { return o && notifying(object_getClass(o)); }
-static NSKeyValueObservationInfo *info_of(id o) { return APXIsObserved(o) ? objc_getAssociatedObject(o, &info_key) : nil; }
+static NSKeyValueObservationInfo *info_of(id o) {
+  return APXIsObserved(o) ? objc_getAssociatedObject(o, &info_key) : nil;
+}
 
 static void detach(_APXObservance *w) {
   for (_APXObservedKey *n in w->_nodes) {
@@ -142,7 +145,8 @@ static void watch_accessors(Class c, NSString *key) {
   }
 #define NAME(format) NSSelectorFromString([NSString stringWithFormat:format, cap])
   SEL insert = NAME(@"insertObject:in%@AtIndex:"), remove = NAME(@"removeObjectFrom%@AtIndex:");
-  SEL replace = NAME(@"replaceObjectIn%@AtIndex:withObject:"), many = NAME(@"insert%@:atIndexes:"), less = NAME(@"remove%@AtIndexes:");
+  SEL replace = NAME(@"replaceObjectIn%@AtIndex:withObject:"), many = NAME(@"insert%@:atIndexes:"),
+      less = NAME(@"remove%@AtIndexes:");
   SEL add = NAME(@"add%@Object:"), drop = NAME(@"remove%@Object:");
 #define INDEXED(kind, set, call) \
   NSIndexSet *at = set; \
@@ -150,13 +154,16 @@ static void watch_accessors(Class c, NSString *key) {
   call; \
   [self didChange:kind valuesAtIndexes:at forKey:key]
   override(c, insert, ^(id self, id o, NSUInteger i) {
-    INDEXED(NSKeyValueChangeInsertion, [NSIndexSet indexSetWithIndex:i], ((void (*)(id, SEL, id, NSUInteger))own(self, insert))(self, insert, o, i));
+    INDEXED(NSKeyValueChangeInsertion, [NSIndexSet indexSetWithIndex:i],
+            ((void (*)(id, SEL, id, NSUInteger))own(self, insert))(self, insert, o, i));
   });
   override(c, remove, ^(id self, NSUInteger i) {
-    INDEXED(NSKeyValueChangeRemoval, [NSIndexSet indexSetWithIndex:i], ((void (*)(id, SEL, NSUInteger))own(self, remove))(self, remove, i));
+    INDEXED(NSKeyValueChangeRemoval, [NSIndexSet indexSetWithIndex:i],
+            ((void (*)(id, SEL, NSUInteger))own(self, remove))(self, remove, i));
   });
   override(c, replace, ^(id self, NSUInteger i, id o) {
-    INDEXED(NSKeyValueChangeReplacement, [NSIndexSet indexSetWithIndex:i], ((void (*)(id, SEL, NSUInteger, id))own(self, replace))(self, replace, i, o));
+    INDEXED(NSKeyValueChangeReplacement, [NSIndexSet indexSetWithIndex:i],
+            ((void (*)(id, SEL, NSUInteger, id))own(self, replace))(self, replace, i, o));
   });
   override(c, many, ^(id self, id o, NSIndexSet *set) {
     INDEXED(NSKeyValueChangeInsertion, set, ((void (*)(id, SEL, id, id))own(self, many))(self, many, o, set));
@@ -199,7 +206,8 @@ static NSKeyValueObservationInfo *start_observing(id o, NSString *key) {
   if (!keys) [watched setObject:keys = [NSMutableSet set] forKey:id_of];
   if (![keys containsObject:key]) {
     [keys addObject:key];
-    if ([key length] && [[class_getSuperclass(c) class] automaticallyNotifiesObserversForKey:key]) watch_accessors(c, key);
+    if ([key length] && [[class_getSuperclass(c) class] automaticallyNotifiesObserversForKey:key])
+      watch_accessors(c, key);
   }
   NSKeyValueObservationInfo *info = objc_getAssociatedObject(o, &info_key);
   if (!info) {
@@ -229,7 +237,10 @@ static void attach(_APXObservance *w, id o, NSString *path, int depth) {
   [n release];
   if (o != w->_object) w->_moves = YES;
   for (NSString *other in [[o class] keyPathsForValuesAffectingValueForKey:key]) attach(w, o, other, depth + 1);
-  if (dot.length && ![key hasPrefix:@"@"]) { w->_moves = YES; attach(w, [o valueForKey:key], [path substringFromIndex:dot.location + 1], depth + 1); }
+  if (dot.length && ![key hasPrefix:@"@"]) {
+    w->_moves = YES;
+    attach(w, [o valueForKey:key], [path substringFromIndex:dot.location + 1], depth + 1);
+  }
 }
 
 // ---- Changes under way, per thread ----
@@ -249,7 +260,9 @@ static void notify(_APXObservance *w, NSDictionary *change) {
   if (w->_gone) return;
   [w->_observer observeValueForKeyPath:w->_path ofObject:w->_object change:change context:w->_context];
 }
-static id at_indexes(id object, NSString *key, NSIndexSet *set) { return [[object valueForKey:key] objectsAtIndexes:set]; }
+static id at_indexes(id object, NSString *key, NSIndexSet *set) {
+  return [[object valueForKey:key] objectsAtIndexes:set];
+}
 static void will(id self, NSString *key, NSKeyValueChange kind, NSIndexSet *indexes, NSSet *old_set, NSSet *new_set) {
   NSKeyValueObservationInfo *info = info_of(self);
   if (!info || !key) return;
@@ -260,7 +273,8 @@ static void will(id self, NSString *key, NSKeyValueChange kind, NSIndexSet *inde
   c->wholes = [[NSMutableArray alloc] init];
   LOCK;
   for (_APXObservedKey *n in info->_keys)
-    if ([n->_key isEqualToString:key] && [c->wholes indexOfObjectIdenticalTo:n->_whole] == NSNotFound) [c->wholes addObject:n->_whole];
+    if ([n->_key isEqualToString:key] && [c->wholes indexOfObjectIdenticalTo:n->_whole] == NSNotFound)
+      [c->wholes addObject:n->_whole];
   UNLOCK;
   c->olds = [[NSMutableArray alloc] init];
   c->next = pthread_getspecific(changes_key);
@@ -272,10 +286,12 @@ static void will(id self, NSString *key, NSKeyValueChange kind, NSIndexSet *inde
     if (mine && indexes) [d setObject:indexes forKey:NSKeyValueChangeIndexesKey];
     if (w->_options & NSKeyValueObservingOptionOld) {
       if (!mine) [d setObject:value_of(w) forKey:NSKeyValueChangeOldKey];
-      else if (indexes && kind != NSKeyValueChangeInsertion) [d setObject:at_indexes(self, key, indexes) ?: @[] forKey:NSKeyValueChangeOldKey];
+      else if (indexes && kind != NSKeyValueChangeInsertion)
+        [d setObject:at_indexes(self, key, indexes) ?: @[] forKey:NSKeyValueChangeOldKey];
       else if (old_set) [d setObject:old_set forKey:NSKeyValueChangeOldKey];
     }
-    if (mine && new_set && w->_options & NSKeyValueObservingOptionNew) [d setObject:new_set forKey:NSKeyValueChangeNewKey];
+    if (mine && new_set && w->_options & NSKeyValueObservingOptionNew)
+      [d setObject:new_set forKey:NSKeyValueChangeNewKey];
     [c->olds addObject:d];
     if (w->_options & NSKeyValueObservingOptionPrior) {
       NSMutableDictionary *prior = [NSMutableDictionary dictionaryWithDictionary:d];
@@ -311,7 +327,8 @@ static void did(id self, NSString *key) {
       NSInteger kind = [[d objectForKey:NSKeyValueChangeKindKey] integerValue];
       NSIndexSet *set = [d objectForKey:NSKeyValueChangeIndexesKey];
       if (kind == NSKeyValueChangeSetting) [d setObject:value_of(w) forKey:NSKeyValueChangeNewKey];
-      else if (set && kind != NSKeyValueChangeRemoval) [d setObject:at_indexes(self, key, set) ?: @[] forKey:NSKeyValueChangeNewKey];
+      else if (set && kind != NSKeyValueChangeRemoval)
+        [d setObject:at_indexes(self, key, set) ?: @[] forKey:NSKeyValueChangeNewKey];
     }
     notify(w, d);
   }
@@ -328,16 +345,34 @@ static void did(id self, NSString *key) {
 - (void)willChange:(NSKeyValueChange)kind valuesAtIndexes:(NSIndexSet *)indexes forKey:(NSString *)key {
   will(self, key, kind, indexes, nil, nil);
 }
-- (void)didChange:(NSKeyValueChange)kind valuesAtIndexes:(NSIndexSet *)indexes forKey:(NSString *)key { did(self, key); }
-- (void)willChangeValueForKey:(NSString *)key withSetMutation:(NSKeyValueSetMutationKind)kind usingObjects:(NSSet *)objects {
+- (void)didChange:(NSKeyValueChange)kind valuesAtIndexes:(NSIndexSet *)indexes forKey:(NSString *)key {
+  did(self, key);
+}
+- (void)willChangeValueForKey:(NSString *)key
+              withSetMutation:(NSKeyValueSetMutationKind)kind
+                 usingObjects:(NSSet *)objects {
   if (!APXIsObserved(self)) return;
   NSMutableSet *now = [NSMutableSet setWithSet:[self valueForKey:key] ?: [NSSet set]], *gone = nil, *come = nil;
-  if (kind == NSKeyValueUnionSetMutation || kind == NSKeyValueSetSetMutation) { come = [NSMutableSet setWithSet:objects]; [come minusSet:now]; }
+  if (kind == NSKeyValueUnionSetMutation || kind == NSKeyValueSetSetMutation) {
+    come = [NSMutableSet setWithSet:objects];
+    [come minusSet:now];
+  }
   if (kind == NSKeyValueMinusSetMutation) { gone = [NSMutableSet setWithSet:objects]; [gone intersectSet:now]; }
-  if (kind == NSKeyValueIntersectSetMutation || kind == NSKeyValueSetSetMutation) { gone = now; [gone minusSet:objects]; }
-  will(self, key, come && gone ? NSKeyValueChangeReplacement : come ? NSKeyValueChangeInsertion : NSKeyValueChangeRemoval, nil, gone, come);
+  if (kind == NSKeyValueIntersectSetMutation || kind == NSKeyValueSetSetMutation) {
+    gone = now;
+    [gone minusSet:objects];
+  }
+  will(self, key,
+       come && gone ? NSKeyValueChangeReplacement
+       : come       ? NSKeyValueChangeInsertion
+                    : NSKeyValueChangeRemoval,
+       nil, gone, come);
 }
-- (void)didChangeValueForKey:(NSString *)key withSetMutation:(NSKeyValueSetMutationKind)kind usingObjects:(NSSet *)objects { did(self, key); }
+- (void)didChangeValueForKey:(NSString *)key
+             withSetMutation:(NSKeyValueSetMutationKind)kind
+                usingObjects:(NSSet *)objects {
+  did(self, key);
+}
 @end
 
 @implementation NSObject (NSKeyValueObserverRegistration)
@@ -352,7 +387,8 @@ static void did(id self, NSString *key) {
   w->_context = context;
   w->_nodes = [[NSMutableArray alloc] init];
   if (options & NSKeyValueObservingOptionInitial) {
-    NSMutableDictionary *d = [NSMutableDictionary dictionaryWithObject:@(NSKeyValueChangeSetting) forKey:NSKeyValueChangeKindKey];
+    NSMutableDictionary *d = [NSMutableDictionary dictionaryWithObject:@(NSKeyValueChangeSetting)
+                                                                forKey:NSKeyValueChangeKindKey];
     if (options & NSKeyValueObservingOptionNew) [d setObject:value_of(w) forKey:NSKeyValueChangeNewKey];
     notify(w, d);
   }
@@ -366,7 +402,7 @@ static BOOL remove_observer(id self, id observer, NSString *path, void *context,
   LOCK;
   NSKeyValueObservationInfo *info = info_of(self);
   BOOL found = NO;
-  for (NSUInteger i = [info->_starts count]; info && i--;) {
+  for (NSUInteger i = info ? [info->_starts count] : 0; i--;) {
     _APXObservance *w = [info->_starts objectAtIndex:i];
     if (w->_observer != observer || ![w->_path isEqualToString:path] || (!any && w->_context != context)) continue;
     [[w retain] autorelease];
@@ -383,21 +419,29 @@ static BOOL remove_observer(id self, id observer, NSString *path, void *context,
   UNLOCK;
   return found;
 }
-- (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)path { [self apxRemove:observer path:path context:NULL any:YES]; }
+- (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)path {
+  [self apxRemove:observer path:path context:NULL any:YES];
+}
 - (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)path context:(void *)context {
   [self apxRemove:observer path:path context:context any:NO];
 }
 - (void)apxRemove:(NSObject *)observer path:(NSString *)path context:(void *)context any:(BOOL)any {
   if (remove_observer(self, observer, path, context, any)) return;
-  APXRaise(NSRangeException, @"Cannot remove an observer <%@ %p> for the key path \"%@\" from <%@ %p> because it is not registered as "
-                             "an observer.", NSStringFromClass([observer class]), observer, path, NSStringFromClass([self class]), self);
+  APXRaise(NSRangeException,
+           @"Cannot remove an observer <%@ %p> for the key path \"%@\" from <%@ %p> because it is not registered as "
+            "an observer.",
+           NSStringFromClass([observer class]), observer, path, NSStringFromClass([self class]), self);
 }
 @end
 
 @implementation NSObject (NSKeyValueObserving)
-- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-  APXRaise(NSInternalInconsistencyException, @"<%@: %p>: An -observeValueForKeyPath:ofObject:change:context: message was received but "
-                                             "not handled.\nKey path: %@\nObserved object: %@\nChange: %@\nContext: %p",
+- (void)observeValueForKeyPath:(NSString *)path
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
+  APXRaise(NSInternalInconsistencyException,
+           @"<%@: %p>: An -observeValueForKeyPath:ofObject:change:context: message was received but "
+            "not handled.\nKey path: %@\nObserved object: %@\nChange: %@\nContext: %p",
            NSStringFromClass([self class]), self, path, object, change, context);
 }
 @end
@@ -405,14 +449,16 @@ static BOOL remove_observer(id self, id observer, NSString *path, void *context,
 @implementation NSObject (NSKeyValueObservingCustomization)
 + (NSSet *)keyPathsForValuesAffectingValueForKey:(NSString *)key {
   if (![key length]) return [NSSet set];
-  SEL sel = NSSelectorFromString([NSString stringWithFormat:@"keyPathsForValuesAffecting%@%@", [[key substringToIndex:1] uppercaseString],
+  SEL sel = NSSelectorFromString([NSString stringWithFormat:@"keyPathsForValuesAffecting%@%@",
+                                                            [[key substringToIndex:1] uppercaseString],
                                                             [key substringFromIndex:1]]);
   return class_getClassMethod(self, sel) ? ((NSSet * (*)(id, SEL)) objc_msgSend)(self, sel) : [NSSet set];
 }
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
   if (![key length]) return YES;
   SEL sel = NSSelectorFromString([NSString stringWithFormat:@"automaticallyNotifiesObserversOf%@%@",
-                                                            [[key substringToIndex:1] uppercaseString], [key substringFromIndex:1]]);
+                                                            [[key substringToIndex:1] uppercaseString],
+                                                            [key substringFromIndex:1]]);
   return class_getClassMethod(self, sel) ? ((BOOL(*)(id, SEL))objc_msgSend)(self, sel) : YES;
 }
 - (void *)observationInfo { return info_of(self); }

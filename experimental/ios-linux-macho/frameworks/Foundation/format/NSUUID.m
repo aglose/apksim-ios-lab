@@ -26,7 +26,10 @@
       if (c != '-') return nil;
       continue;
     }
-    int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    int v = c >= '0' && c <= '9'   ? c - '0'
+            : c >= 'a' && c <= 'f' ? c - 'a' + 10
+            : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                   : -1;
     if (v < 0) return nil;
     _bytes[digits / 2] = _bytes[digits / 2] << 4 | v;
     digits++;
@@ -57,7 +60,8 @@
   return c < 0 ? NSOrderedAscending : c ? NSOrderedDescending : NSOrderedSame;
 }
 - (BOOL)isEqual:(id)object {
-  return object == self || ([object isKindOfClass:[NSUUID class]] && !memcmp(_bytes, ((NSUUID *)object)->_bytes, sizeof _bytes));
+  return object == self ||
+         ([object isKindOfClass:[NSUUID class]] && !memcmp(_bytes, ((NSUUID *)object)->_bytes, sizeof _bytes));
 }
 - (NSUInteger)hash {
   NSUInteger h[2];

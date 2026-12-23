@@ -29,18 +29,18 @@ static NSMutableSet *excluded;  // paths an app excluded from backups; there is 
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)dealloc { free(_fsr); }
 
-- (instancetype)initWithString:(NSString *)s base:(NSURL *)base encode:(BOOL)encode {
+- (instancetype)_initApxWithString:(NSString *)s base:(NSURL *)base encode:(BOOL)encode {
   if (!s || !(self = [super init])) return nil;
   _string = APXURLParse(s, encode, &_r);
   if (!_string) return nil;
   if (base && _r.scheme.location == NSNotFound) _base = base.absoluteURL;
   return self;
 }
-- (instancetype)init { return [self initWithString:@"" base:nil encode:NO]; }
-- (instancetype)initWithString:(NSString *)s { return [self initWithString:s base:nil encode:YES]; }
-- (instancetype)initWithString:(NSString *)s relativeToURL:(NSURL *)b { return [self initWithString:s base:b encode:YES]; }
+- (instancetype)init { return [self _initApxWithString:@"" base:nil encode:NO]; }
+- (instancetype)initWithString:(NSString *)s { return [self _initApxWithString:s base:nil encode:YES]; }
+- (instancetype)initWithString:(NSString *)s relativeToURL:(NSURL *)b { return [self _initApxWithString:s base:b encode:YES]; }
 - (instancetype)initWithString:(NSString *)s encodingInvalidCharacters:(BOOL)e {
-  return [self initWithString:s base:nil encode:e];
+  return [self _initApxWithString:s base:nil encode:e];
 }
 + (instancetype)URLWithString:(NSString *)s { return [[self alloc] initWithString:s]; }
 + (instancetype)URLWithString:(NSString *)s relativeToURL:(NSURL *)b { return [[self alloc] initWithString:s relativeToURL:b]; }
@@ -58,11 +58,11 @@ static BOOL isDirectoryPath(NSString *path) {
   return stat(path.UTF8String, &st) == 0 && S_ISDIR(st.st_mode);
 }
 // dir: 0 no, 1 yes, -1 look at the disk
-- (instancetype)initWithPath:(NSString *)path dir:(int)dir base:(NSURL *)base cmd:(SEL)cmd {
+- (instancetype)_initApxWithPath:(NSString *)path dir:(int)dir base:(NSURL *)base cmd:(SEL)cmd {
   if (!path) APXRaise(NSInvalidArgumentException, @"%@: nil string parameter", APXMethodName(self, cmd));
   BOOL absolute = [path hasPrefix:@"/"];
   if (absolute) base = nil;
-  else if (!base) base = [[NSURL alloc] initWithPath:currentDirectory() dir:1 base:nil cmd:cmd];
+  else if (!base) base = [[NSURL alloc] _initApxWithPath:currentDirectory() dir:1 base:nil cmd:cmd];
   NSUInteger n = path.length;
   if (dir && n && [path characterAtIndex:n - 1] == '/') dir = 1;
   while (n > 1 && [path characterAtIndex:n - 1] == '/') n--;
@@ -73,16 +73,16 @@ static BOOL isDirectoryPath(NSString *path) {
   else if (!n) text = @".";
   else if ([[text componentsSeparatedByString:@"/"].firstObject containsString:@":"]) text = [@"./" stringByAppendingString:text];
   if (dir && ![text hasSuffix:@"/"]) text = [text stringByAppendingString:@"/"];
-  return [self initWithString:text base:base encode:NO];
+  return [self _initApxWithString:text base:base encode:NO];
 }
 - (instancetype)initFileURLWithPath:(NSString *)p isDirectory:(BOOL)d relativeToURL:(NSURL *)b {
-  return [self initWithPath:p dir:d ? 1 : 0 base:b cmd:_cmd];
+  return [self _initApxWithPath:p dir:d ? 1 : 0 base:b cmd:_cmd];
 }
-- (instancetype)initFileURLWithPath:(NSString *)p relativeToURL:(NSURL *)b { return [self initWithPath:p dir:-1 base:b cmd:_cmd]; }
+- (instancetype)initFileURLWithPath:(NSString *)p relativeToURL:(NSURL *)b { return [self _initApxWithPath:p dir:-1 base:b cmd:_cmd]; }
 - (instancetype)initFileURLWithPath:(NSString *)p isDirectory:(BOOL)d {
-  return [self initWithPath:p dir:d ? 1 : 0 base:nil cmd:_cmd];
+  return [self _initApxWithPath:p dir:d ? 1 : 0 base:nil cmd:_cmd];
 }
-- (instancetype)initFileURLWithPath:(NSString *)p { return [self initWithPath:p dir:-1 base:nil cmd:_cmd]; }
+- (instancetype)initFileURLWithPath:(NSString *)p { return [self _initApxWithPath:p dir:-1 base:nil cmd:_cmd]; }
 - (instancetype)initFileURLWithFileSystemRepresentation:(const char *)p isDirectory:(BOOL)d relativeToURL:(NSURL *)b {
   return [self initFileURLWithPath:[NSString stringWithUTF8String:p] isDirectory:d relativeToURL:b];
 }
@@ -179,7 +179,7 @@ static NSString *removeDots(NSString *path) {
   if (HAS(fragment)) [t appendFormat:@"#%@", PART(fragment)];
   return t;
 }
-- (NSURL *)absoluteURL { return _base ? [[NSURL alloc] initWithString:self.absoluteString base:nil encode:NO] : self; }
+- (NSURL *)absoluteURL { return _base ? [[NSURL alloc] _initApxWithString:self.absoluteString base:nil encode:NO] : self; }
 - (NSString *)relativeString { return _string; }
 - (NSURL *)baseURL { return _base; }
 - (NSData *)dataRepresentation { return [_string dataUsingEncoding:NSUTF8StringEncoding]; }
@@ -252,23 +252,23 @@ static NSString *trimmedPath(NSString *path) {
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSString *s = [c decodeObjectOfClass:[NSString class] forKey:@"NS.relative"];
-  return [self initWithString:s base:[c decodeObjectOfClass:[NSURL class] forKey:@"NS.base"] encode:NO];
+  return [self _initApxWithString:s base:[c decodeObjectOfClass:[NSURL class] forKey:@"NS.base"] encode:NO];
 }
 
 // The same URL with another (encoded) path.
-- (NSURL *)withPath:(NSString *)path {
+- (NSURL *)_apxWithPath:(NSString *)path {
   if (path.length && _r.authority && ![path hasPrefix:@"/"]) path = [@"/" stringByAppendingString:path];
   NSString *s = [_string stringByReplacingCharactersInRange:_r.path withString:path];
-  return [[NSURL alloc] initWithString:s base:_base encode:NO];
+  return [[NSURL alloc] _initApxWithString:s base:_base encode:NO];
 }
-- (NSURL *)standardizedURL { return self.isOpaque ? self : [self withPath:removeDots(PART(path))]; }
+- (NSURL *)standardizedURL { return self.isOpaque ? self : [self _apxWithPath:removeDots(PART(path))]; }
 - (NSURL *)filePathURL { return self.isFileURL ? self : nil; }
 - (NSURL *)fileReferenceURL { return self.isFileURL && access(self.fileSystemRepresentation, F_OK) == 0 ? self : nil; }
 - (BOOL)startAccessingSecurityScopedResource { return self.isFileURL; }
 - (void)stopAccessingSecurityScopedResource {}
 
 // ---- Resource values ----
-- (NSError *)noSuchFile {
+- (NSError *)_apxNoSuchFile {
   NSMutableDictionary *info = [NSMutableDictionary dictionary];
   info[NSURLErrorKey] = self;
   info[NSFilePathErrorKey] = self.path;
@@ -277,11 +277,11 @@ static NSString *trimmedPath(NSString *path) {
 }
 - (BOOL)checkResourceIsReachableAndReturnError:(NSError **)error {
   if (self.isFileURL && access(self.fileSystemRepresentation, F_OK) == 0) return YES;
-  APXSetError(error, [self noSuchFile]);
+  APXSetError(error, [self _apxNoSuchFile]);
   return NO;
 }
 static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSince1970:t.tv_sec + t.tv_nsec / 1e9]; }
-- (id)valueFor:(NSURLResourceKey)key stat:(const struct stat *)st {
+- (id)_apxValueFor:(NSURLResourceKey)key stat:(const struct stat *)st {
 #define IS(k) [key isEqualToString:k]
   if (IS(NSURLNameKey) || IS(NSURLLocalizedNameKey)) return self.lastPathComponent;
   if (IS(NSURLPathKey)) return self.path;
@@ -317,21 +317,21 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   struct stat st;
   *value = nil;
   if (!self.isFileURL || lstat(self.fileSystemRepresentation, &st)) {
-    APXSetError(error, [self noSuchFile]);
+    APXSetError(error, [self _apxNoSuchFile]);
     return NO;
   }
-  *value = [self valueFor:key stat:&st];
+  *value = [self _apxValueFor:key stat:&st];
   return YES;
 }
 - (NSDictionary *)resourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys error:(NSError **)error {
   struct stat st;
   if (!self.isFileURL || lstat(self.fileSystemRepresentation, &st)) {
-    APXSetError(error, [self noSuchFile]);
+    APXSetError(error, [self _apxNoSuchFile]);
     return nil;
   }
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
   for (NSURLResourceKey k in keys) {
-    id v = [self valueFor:k stat:&st];
+    id v = [self _apxValueFor:k stat:&st];
     if (v) d[k] = v;
   }
   return d;
@@ -339,7 +339,7 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
 - (BOOL)setResourceValue:(id)value forKey:(NSURLResourceKey)key error:(NSError **)error {
   struct stat st;
   if (!self.isFileURL || lstat(self.fileSystemRepresentation, &st)) {
-    APXSetError(error, [self noSuchFile]);
+    APXSetError(error, [self _apxNoSuchFile]);
     return NO;
   }
   if (IS(NSURLIsExcludedFromBackupKey)) {
@@ -393,62 +393,62 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
 @end
 
 @implementation NSURL (NSURLPathUtilities)
-- (NSString *)encodedPath { return PART(path); }
+- (NSString *)_apxEncodedPath { return PART(path); }
 - (NSArray<NSString *> *)pathComponents { return self.path.pathComponents; }
 - (NSString *)lastPathComponent { return self.path.lastPathComponent; }
 - (NSString *)pathExtension { return self.path.pathExtension; }
 
 - (NSURL *)URLByAppendingPathComponent:(NSString *)c {
   NSURL *u = [self URLByAppendingPathComponent:c isDirectory:[c hasSuffix:@"/"]];
-  if (u.isFileURL && !u.hasDirectoryPath && isDirectoryPath(u.path)) u = [u withPath:[u.encodedPath stringByAppendingString:@"/"]];
+  if (u.isFileURL && !u.hasDirectoryPath && isDirectoryPath(u.path)) u = [u _apxWithPath:[u._apxEncodedPath stringByAppendingString:@"/"]];
   return u;
 }
 - (NSURL *)URLByAppendingPathComponent:(NSString *)c isDirectory:(BOOL)dir {
   if (!c) APXRaise(NSInvalidArgumentException, @"%@: component, components, or pathExtension cannot be nil.", APXMethodName(self, _cmd));
   if (self.isOpaque) return nil;
-  NSString *path = self.encodedPath, *add = APXPercentEncode(c, APXURLFilePath, NO);
-  if (!path.length && _base) path = _base.encodedPath;
+  NSString *path = self._apxEncodedPath, *add = APXPercentEncode(c, APXURLFilePath, NO);
+  if (!path.length && _base) path = _base._apxEncodedPath;
   BOOL slash = [path hasSuffix:@"/"];
   while ([add hasPrefix:@"/"] && (slash || path.length)) add = [add substringFromIndex:1];
   if (!slash && (path.length || _r.authority) && ![add hasPrefix:@"/"]) path = [path stringByAppendingString:@"/"];
   path = [path stringByAppendingString:add];
   if (!dir) while (path.length > 1 && add.length && [path hasSuffix:@"/"]) path = [path substringToIndex:path.length - 1];
   else if (![path hasSuffix:@"/"]) path = [path stringByAppendingString:@"/"];
-  return [self withPath:path];
+  return [self _apxWithPath:path];
 }
 - (NSURL *)URLByDeletingLastPathComponent {
   if (self.isOpaque) return nil;
-  NSString *path = self.encodedPath;
+  NSString *path = self._apxEncodedPath;
   NSUInteger n = path.length;
-  if (!n) return _r.authority ? self : [self withPath:@"../"];
+  if (!n) return _r.authority ? self : [self _apxWithPath:@"../"];
   while (n > 1 && [path characterAtIndex:n - 1] == '/') n--;
   NSString *body = [path substringToIndex:n];
   NSRange slash = [body rangeOfString:@"/" options:NSBackwardsSearch];
   NSString *last = slash.length ? [body substringFromIndex:NSMaxRange(slash)] : body;
   if (!last.length || [last isEqualToString:@".."] || [last isEqualToString:@"."]) {
     NSString *up = [body hasSuffix:@"/"] ? body : [body stringByAppendingString:@"/"];
-    return [self withPath:[up stringByAppendingString:@"../"]];
+    return [self _apxWithPath:[up stringByAppendingString:@"../"]];
   }
-  return [self withPath:slash.length ? [body substringToIndex:NSMaxRange(slash)] : @"./"];
+  return [self _apxWithPath:slash.length ? [body substringToIndex:NSMaxRange(slash)] : @"./"];
 }
 - (NSURL *)URLByAppendingPathExtension:(NSString *)ext {
   if (!ext) APXRaise(NSInvalidArgumentException, @"%@: component, components, or pathExtension cannot be nil.", APXMethodName(self, _cmd));
   if (self.isOpaque) return nil;
-  NSString *path = self.encodedPath;
+  NSString *path = self._apxEncodedPath;
   NSUInteger n = path.length;
   while (n && [path characterAtIndex:n - 1] == '/') n--;
   if (!n || !ext.length || [ext containsString:@"/"]) return self;
   NSString *add = [@"." stringByAppendingString:APXPercentEncode(ext, APXURLFilePath, NO)];
-  return [self withPath:[NSString stringWithFormat:@"%@%@%@", [path substringToIndex:n], add, n < path.length ? @"/" : @""]];
+  return [self _apxWithPath:[NSString stringWithFormat:@"%@%@%@", [path substringToIndex:n], add, n < path.length ? @"/" : @""]];
 }
 - (NSURL *)URLByDeletingPathExtension {
   if (self.isOpaque) return nil;
-  NSString *path = self.encodedPath;
+  NSString *path = self._apxEncodedPath;
   NSUInteger n = path.length;
   while (n && [path characterAtIndex:n - 1] == '/') n--;
   NSString *body = [path substringToIndex:n], *cut = body.stringByDeletingPathExtension;
   if (!n || cut.length == n) return self;
-  return [self withPath:n < path.length ? [cut stringByAppendingString:@"/"] : cut];
+  return [self _apxWithPath:n < path.length ? [cut stringByAppendingString:@"/"] : cut];
 }
 - (NSURL *)URLByStandardizingPath {
   if (!self.isFileURL) return self.standardizedURL;

@@ -67,31 +67,45 @@
   [super setEditing:editing animated:animated];
   [_table setEditing:editing animated:animated];
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 1; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 0; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {
+  id<ApxStaticTable> fixed = apx_static_table(self);
+  return fixed ? [fixed sections] : 1;
+}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+  return [apx_static_table(self) rowsInSection:section];
+}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *cell = [apx_static_table(self) cellAt:path];
+  if (cell) return cell;
   [NSException raise:NSInternalInconsistencyException
               format:@"-[%@ tableView:cellForRowAtIndexPath:] is not implemented", [self class]];
   return nil;
 }
 @end
 
+@interface UICollectionView (ApxController)
+- (void)_apxStandardMovement:(BOOL)on;  // items move after a long press, when the data source can move them
+@end
 @implementation UICollectionViewController {
   UICollectionViewLayout *_layout;
   UICollectionView *_collection;
 }
 - (instancetype)initWithCollectionViewLayout:(UICollectionViewLayout *)layout {
-  if ((self = [super initWithNibName:nil bundle:nil])) _layout = layout, _clearsSelectionOnViewWillAppear = YES;
+  if ((self = [super initWithNibName:nil bundle:nil]))
+    _layout = layout, _clearsSelectionOnViewWillAppear = _installsStandardGestureForInteractiveMovement = YES;
   return self;
 }
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
-  if ((self = [super initWithNibName:nib bundle:bundle])) _clearsSelectionOnViewWillAppear = YES;
+  if ((self = [super initWithNibName:nib bundle:bundle]))
+    _clearsSelectionOnViewWillAppear = _installsStandardGestureForInteractiveMovement = YES;
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  if ((self = [super initWithCoder:c]))
+  if ((self = [super initWithCoder:c])) {
     _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
                                        [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
+    _installsStandardGestureForInteractiveMovement = YES;
+  }
   return self;
 }
 - (void)loadView {
@@ -132,6 +146,7 @@
   if (_clearsSelectionOnViewWillAppear)
     for (NSIndexPath *p in _collection.indexPathsForSelectedItems)
       [_collection deselectItemAtIndexPath:p animated:animated];
+  [_collection _apxStandardMovement:_installsStandardGestureForInteractiveMovement];
 }
 - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 1; }
 - (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section { return 0; }

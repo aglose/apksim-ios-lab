@@ -66,7 +66,8 @@ FOUNDATION_EXPORT int APXNumberValue(NSNumber *n, long long *_Nullable i, unsign
                                      double *_Nullable d);
 FOUNDATION_EXPORT NSString *APXDoubleString(double d);  // shortest text that reads back
 // Size of a type encoding; *align as well. 0 for void or something unknown.
-FOUNDATION_EXPORT NSUInteger APXTypeSize(const char *type, NSUInteger *_Nullable align, const char *_Nonnull *_Nullable end);
+FOUNDATION_EXPORT NSUInteger APXTypeSize(const char *type, NSUInteger *_Nullable align,
+                                         const char *_Nonnull *_Nullable end);
 
 // ---- Other ----
 // Memory that lives as long as the current autorelease pool.
@@ -75,7 +76,8 @@ FOUNDATION_EXPORT NSError *APXPosixError(int err, NSString *_Nullable path, BOOL
 FOUNDATION_EXPORT NSError *APXCocoaError(NSInteger code, NSString *_Nullable debugDescription);
 FOUNDATION_EXPORT const char *_Nullable APXImageOf(const void *address);  // the path of the loaded image it lies in
 FOUNDATION_EXPORT NSString *APXDataDir(void);  // the app container, as NSHomeDirectory
-// The text of an object inside a container's or a property list's -description: quoted when it is a string that needs it.
+// The text of an object inside a container's or a property list's -description: quoted when it is a string that needs
+// it.
 FOUNDATION_EXPORT NSString *APXNestedDescription(id object, id _Nullable locale, NSUInteger indent);
 
 // CFDictionarySetValue: a key that is not a string is kept, not copied.

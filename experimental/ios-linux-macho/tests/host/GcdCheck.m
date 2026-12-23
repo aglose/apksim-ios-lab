@@ -258,6 +258,48 @@ static void on_main(void) {
   });
 }
 
+static void add_one(void *n) { atomic_fetch_add((_Atomic int *)n, 1); }
+static void add_ten(void *n) { atomic_fetch_add((_Atomic int *)n, 10); }
+static void add_place(void *n, size_t i) { atomic_fetch_add((_Atomic int *)n, (int)i); }
+static void with_functions(void) {  // what C files use, with the counts they keep themselves
+  static _Atomic int n;
+  dispatch_queue_t q = dispatch_queue_create("f", DISPATCH_QUEUE_CONCURRENT), global = dispatch_get_global_queue(0, 0);
+  dispatch_group_t group = dispatch_group_create();
+  for (int i = 0; i < 20; i++) dispatch_group_async_f(group, q, &n, add_one);
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  CHECK(n == 20);
+  dispatch_semaphore_t up = dispatch_semaphore_create(0);
+  dispatch_group_enter(group);
+  dispatch_group_notify_f(group, q, &n, add_ten);
+  dispatch_group_notify(group, q, ^{ dispatch_barrier_async(q, ^{ dispatch_semaphore_signal(up); }); });
+  CHECK(n == 20);
+  dispatch_group_leave(group);
+  dispatch_semaphore_wait(up, DISPATCH_TIME_FOREVER);
+  CHECK(n == 30);
+  dispatch_barrier_async_f(q, &n, add_ten);
+  dispatch_barrier_sync_f(q, &n, add_one);
+  CHECK(n == 41);
+  dispatch_apply_f(5, global, &n, add_place);
+  CHECK(n == 51);
+  dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_MSEC), q, &n, add_one);
+  static dispatch_once_t once;
+  dispatch_once_f(&once, &n, add_ten);
+  dispatch_once_f(&once, &n, add_ten);
+  CHECK(n == 61);
+  for (int i = 0; i < 200 && n != 62; i++) usleep(10000);
+  CHECK(n == 62);
+  static _Atomic int ended;
+  @autoreleasepool {
+    dispatch_queue_t mine = dispatch_queue_create("ended", NULL);
+    dispatch_set_context(mine, (void *)&ended);
+    dispatch_set_finalizer_f(mine, add_one);
+    dispatch_async(mine, ^{ usleep(20000); });  // the queue lives until its work is done
+  }
+  CHECK(ended == 0);
+  for (int i = 0; i < 200 && !ended; i++) usleep(10000);
+  CHECK(ended == 1);
+}
+
 int main(void) {
   if (crash_wanted("once")) {
     static dispatch_once_t token;
@@ -274,6 +316,7 @@ int main(void) {
   times();
   sources();
   functions();
+  with_functions();
   block_objects();
   on_main();
   dispatch_main();

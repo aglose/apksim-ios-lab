@@ -82,7 +82,13 @@
     [self _apxSetUp];
     for (id s in [c decodeObjectForKey:@"UISegments"]) {
       NSString *title = [s valueForKey:@"_apxNibTitle"];
-      [self insertSegmentWithTitle:title ?: @"" atIndex:_all.count animated:NO];
+      UIImage *image = [s valueForKey:@"_apxNibImage"];
+      NSUInteger at = _all.count;
+      if (image) [self insertSegmentWithImage:image atIndex:at animated:NO];
+      else [self insertSegmentWithTitle:title ?: @"" atIndex:at animated:NO];
+      if ([[s valueForKey:@"_apxNibDisabled"] boolValue]) [self setEnabled:NO forSegmentAtIndex:at];
+      double width = [[s valueForKey:@"_apxNibWidth"] doubleValue];
+      if (width > 0) [self setWidth:width forSegmentAtIndex:at];
     }
     if ([c containsValueForKey:@"UISelectedSegmentIndex"])
       _selectedSegmentIndex = [c decodeIntegerForKey:@"UISelectedSegmentIndex"];
@@ -91,7 +97,7 @@
   return self;
 }
 
-- (void)_apxInsert:(ApxSegment *)s at:(NSUInteger)index {
+- (void)_apxInsertSegment:(ApxSegment *)s at:(NSUInteger)index {
   ApxSegmentView *v = [[ApxSegmentView alloc] initWithFrame:CGRectZero];
   v.segment = s;
   v.userInteractionEnabled = NO;
@@ -116,19 +122,19 @@
 - (void)insertSegmentWithTitle:(NSString *)title atIndex:(NSUInteger)index animated:(BOOL)animated {
   ApxSegment *s = [[ApxSegment alloc] init];
   s->title = [title copy];
-  [self _apxInsert:s at:index];
+  [self _apxInsertSegment:s at:index];
 }
 - (void)insertSegmentWithImage:(UIImage *)image atIndex:(NSUInteger)index animated:(BOOL)animated {
   ApxSegment *s = [[ApxSegment alloc] init];
   s->image = image;
-  [self _apxInsert:s at:index];
+  [self _apxInsertSegment:s at:index];
 }
 - (void)insertSegmentWithAction:(UIAction *)action atIndex:(NSUInteger)index animated:(BOOL)animated {
   ApxSegment *s = [[ApxSegment alloc] init];
   s->action = action;
   s->title = action.image ? nil : action.title;
   s->image = action.image;
-  [self _apxInsert:s at:index];
+  [self _apxInsertSegment:s at:index];
 }
 - (void)removeSegmentAtIndex:(NSUInteger)index animated:(BOOL)animated {
   if (!_all.count) return;

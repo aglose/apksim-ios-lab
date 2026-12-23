@@ -12,7 +12,12 @@
 @end
 @implementation Animal { @public NSInteger _made; }
 - (NSString *)speak { return [@"I am " stringByAppendingString:self.name ?: @"nobody"]; }
-- (id)copyWithZone:(NSZone *)zone { Animal *a = [[[self class] allocWithZone:zone] init]; a.name = self.name; a->_copies = _copies + 1; return a; }
+- (id)copyWithZone:(NSZone *)zone {
+  Animal *a = [[[self class] allocWithZone:zone] init];
+  a.name = self.name;
+  a->_copies = _copies + 1;
+  return a;
+}
 @end
 @interface Dog : Animal
 @end
@@ -48,8 +53,10 @@ void check_objects(void) {
   d.name = @"Rex";
   CHECK([d isKindOfClass:[Animal class]] && [d isMemberOfClass:[Dog class]] && ![d isMemberOfClass:[Animal class]]);
   CHECK([Dog isSubclassOfClass:[Animal class]] && ![Animal isSubclassOfClass:[Dog class]]);
-  CHECK([d conformsToProtocol:@protocol(Speaks)] && [Dog conformsToProtocol:@protocol(NSCopying)] && ![d conformsToProtocol:@protocol(NSCoding)]);
-  CHECK([d respondsToSelector:@selector(speak)] && ![d respondsToSelector:@selector(shout)] && [Dog instancesRespondToSelector:@selector(first:second:)]);
+  CHECK([d conformsToProtocol:@protocol(Speaks)] && [Dog conformsToProtocol:@protocol(NSCopying)] &&
+        ![d conformsToProtocol:@protocol(NSCoding)]);
+  CHECK([d respondsToSelector:@selector(speak)] && ![d respondsToSelector:@selector(shout)] &&
+        [Dog instancesRespondToSelector:@selector(first:second:)]);
   SAME([d performSelector:@selector(speak)], @"I am Rex");
   SAME([d performSelector:@selector(first:second:) withObject:@1 withObject:@2], @"1+2");
   Dog *copy = [d copy];
@@ -60,12 +67,16 @@ void check_objects(void) {
   CHECK(NSClassFromString(@"Dog") == [Dog class] && NSClassFromString(@"NoSuchClass") == Nil);
   CHECK(NSSelectorFromString(@"speak") == @selector(speak));
   SAME(NSStringFromProtocol(@protocol(Speaks)), @"Speaks");
-  CHECK(NSProtocolFromString(@"Speaks") == @protocol(Speaks) || [NSProtocolFromString(@"Speaks") isEqual:@protocol(Speaks)]);
+  CHECK(NSProtocolFromString(@"Speaks") == @protocol(Speaks) ||
+        [NSProtocolFromString(@"Speaks") isEqual:@protocol(Speaks)]);
   CHECK([Dog superclass] == [Animal class] && [d superclass] == [Animal class]);
   THROWS(NSInvalidArgumentException, [(id)d objectAtIndex:3]);
+  THROWS(NSInvalidArgumentException, [d performSelector:NSSelectorFromString(@"madeUpAtRunTime")]);
+  THROWS(NSInvalidArgumentException, [NSClassFromString(@"NSObject") performSelector:NSSelectorFromString(@"madeUpAtRunTime")]);
   @try { [(id)d objectAtIndex:3]; } @catch (NSException *e) {
     SAME(e.reason, F(@"-[Dog objectAtIndex:]: unrecognized selector sent to instance %p", d));
-    CHECK(e.callStackSymbols.count > 2 && [[e.callStackSymbols componentsJoinedByString:@"\n"] containsString:@"check_objects"]);
+    CHECK(e.callStackSymbols.count > 2 &&
+          [[e.callStackSymbols componentsJoinedByString:@"\n"] containsString:@"check_objects"]);
   }
   @try { [(id)[Dog class] objectAtIndex:3]; } @catch (NSException *e) {
     SAME(e.reason, F(@"+[Dog objectAtIndex:]: unrecognized selector sent to class %p", [Dog class]));
@@ -104,13 +115,16 @@ void check_objects(void) {
   CHECK([d methodForSelector:@selector(speak)] == [Animal instanceMethodForSelector:@selector(speak)] && m);
 }
 void check_errors(void) {
-  NSError *e = [NSError errorWithDomain:@"Shop" code:7 userInfo:@{NSLocalizedDescriptionKey : @"Sold out", NSLocalizedFailureReasonErrorKey : @"Why"}];
+  NSError *e =
+      [NSError errorWithDomain:@"Shop" code:7
+                      userInfo:@{NSLocalizedDescriptionKey : @"Sold out", NSLocalizedFailureReasonErrorKey : @"Why"}];
   SAME(e.domain, @"Shop");
   INT(e.code, 7);
   SAME(e.localizedDescription, @"Sold out");
   SAME(e.localizedFailureReason, @"Why");
   SAME(e, [NSError errorWithDomain:@"Shop" code:7 userInfo:e.userInfo]);
-  SAME([NSError errorWithDomain:@"Shop" code:7 userInfo:nil].localizedDescription, @"The operation couldn’t be completed. (Shop error 7.)");
+  SAME([NSError errorWithDomain:@"Shop" code:7 userInfo:nil].localizedDescription,
+       @"The operation couldn’t be completed. (Shop error 7.)");
   SAME([NSError errorWithDomain:@"Shop" code:7 userInfo:nil].description, @"Error Domain=Shop Code=7 \"(null)\"");
   SAME([NSError errorWithDomain:NSPOSIXErrorDomain code:2 userInfo:nil].localizedDescription,
        @"The operation couldn’t be completed. No such file or directory");

@@ -123,17 +123,19 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done) {
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
-- (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [super initWithFrame:frame])) {
-    _bounces = 1;
-    _rate = UIScrollViewDecelerationRateNormal;
-    _zoom = _minZoom = _maxZoom = 1;
-    _autoBars = YES;
-    self.clipsToBounds = YES;
-    _pan = [[ApxScrollPan alloc] initWithTarget:self action:@selector(_apxPan:)];
-    _pan.delegate = self;
-    [self addGestureRecognizer:_pan];
-  }
+- (void)_apxStart {
+  [super _apxStart];
+  _bounces = 1;
+  _rate = UIScrollViewDecelerationRateNormal;
+  _zoom = _minZoom = _maxZoom = 1;
+  _autoBars = YES;
+  self.clipsToBounds = YES;
+  _pan = [[ApxScrollPan alloc] initWithTarget:self action:@selector(_apxPan:)];
+  _pan.delegate = self;
+  [self addGestureRecognizer:_pan];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) apx_nib_decode_scroll_view(self, coder);
   return self;
 }
 - (void)dealloc {
@@ -559,6 +561,9 @@ static double unbanded(double x, double low, double high, double size) {
     default: return;
   }
 }
+- (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity {
+  return target;
+}
 static double page(double from, double now, double v, double size, double low, double high) {
   if (size <= 0) return now;
   double at = (now - low) / size, start = round((from - low) / size), p = round(at);
@@ -580,7 +585,7 @@ static double page(double from, double now, double v, double size, double low, d
     if (r.size.width > 0) target.x = page(_dragFrom.x, o.x, v.x, size.width, CGRectGetMinX(r), CGRectGetMaxX(r));
     if (r.size.height > 0) target.y = page(_dragFrom.y, o.y, v.y, size.height, CGRectGetMinY(r), CGRectGetMaxY(r));
   }
-  CGPoint wanted = target;
+  CGPoint wanted = [self _apxTargetOffset:target velocity:CGPointMake(v.x / 1000, v.y / 1000)];
   if ([d respondsToSelector:@selector(scrollViewWillEndDragging:withVelocity:targetContentOffset:)]) {
     [d scrollViewWillEndDragging:self withVelocity:CGPointMake(v.x / 1000, v.y / 1000) targetContentOffset:&wanted];
   }

@@ -6,16 +6,17 @@
 //   CGSize fits = l.usedSize;
 //   [l drawAtPoint:rect.origin];
 //
-// Coordinates are UIKit's: points, y down, origin at the layout's top left. Ranges and indexes are UTF-16 offsets into the
-// attributed string. Laid out on first use; changing a property lays out again. One object is for one thread at a time,
-// different objects may be used on different threads. Text without NSFontAttributeName is in defaultFont.
+// Coordinates are UIKit's: points, y down, origin at the layout's top left. Ranges and indexes are UTF-16 offsets into
+// the attributed string. Laid out on first use; changing a property lays out again. One object is for one thread at a
+// time, different objects may be used on different threads. Text without NSFontAttributeName is in defaultFont.
 #import <UIKit/NSAttributedString.h>
 #import <UIKit/UIFont.h>
 @class UIColor;
 
 @interface ApxTextLine : NSObject
 @property(nonatomic, readonly) NSRange range;         // characters of the line, with its trailing space and newline
-@property(nonatomic, readonly) NSRange visibleRange;  // without them; for a truncated line, those not under the ellipsis
+@property(nonatomic, readonly)
+    NSRange visibleRange;  // without them; for a truncated line, those not under the ellipsis
 @property(nonatomic, readonly) CGRect rect;           // the whole line fragment: layout width by line height
 @property(nonatomic, readonly) CGRect usedRect;       // where the text is, after alignment
 @property(nonatomic, readonly) CGFloat baseline;      // y
@@ -28,14 +29,15 @@
 - (instancetype)initWithAttributedString:(NSAttributedString *)string size:(CGSize)size;
 @property(nonatomic, copy) NSAttributedString *attributedString;
 @property(nonatomic) CGSize size;
-// For text without NSFontAttributeName, for the empty string and for the empty line after a last newline. nil (default) =
-// Helvetica 12 for text, as on iOS, and the last character's font for that empty line.
+// For text without NSFontAttributeName, for the empty string and for the empty line after a last newline. nil (default)
+// = Helvetica 12 for text, as on iOS, and the last character's font for that empty line.
 @property(nonatomic, strong) UIFont *defaultFont;
 // YES: a string that ends with a newline has one more, empty line (UITextView). Default NO, as UILabel and
 // NSStringDrawing measure.
 @property(nonatomic) BOOL lineAfterLastNewline;
-// Text with NSLinkAttributeName is drawn blue and underlined whatever its other attributes say (UILabel, NSStringDrawing).
-// YES leaves it as its attributes are, for UITextView, which applies linkTextAttributes itself. Default NO.
+// Text with NSLinkAttributeName is drawn blue and underlined whatever its other attributes say (UILabel,
+// NSStringDrawing). YES leaves it as its attributes are, for UITextView, which applies linkTextAttributes itself.
+// Default NO.
 @property(nonatomic) BOOL plainLinks;
 @property(nonatomic) NSInteger maximumNumberOfLines;  // 0 = no limit
 // What happens to text that does not fit in maximumNumberOfLines (or in the height, with limitsToHeight):
@@ -61,7 +63,8 @@
 
 // ---- Drawing, in the current UIGraphics context ----
 - (void)drawAtPoint:(CGPoint)origin;
-// Only what is in the range: the selection's text in another colour, or one link's highlight. color nil = the text's own.
+// Only what is in the range: the selection's text in another colour, or one link's highlight. color nil = the text's
+// own.
 - (void)drawRange:(NSRange)range atPoint:(CGPoint)origin color:(UIColor *)color;
 
 // ---- Index and position ----
@@ -69,8 +72,8 @@
 - (NSUInteger)closestIndexToPoint:(CGPoint)point;
 // The character whose glyph is under the point, NSNotFound beside or below the text (link taps).
 - (NSUInteger)characterIndexAtPoint:(CGPoint)point;
-// Caret of zero width before the character at index (index == length: after the last one, on a line of its own below when
-// that is a newline).
+// Caret of zero width before the character at index (index == length: after the last one, on a line of its own below
+// when that is a newline).
 - (CGRect)caretRectForIndex:(NSUInteger)index;
 // One rect per line the range touches (selection highlight).
 - (NSArray<NSValue *> *)rectsForRange:(NSRange)range;

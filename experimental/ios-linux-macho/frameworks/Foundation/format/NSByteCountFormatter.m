@@ -11,9 +11,12 @@ static const char letters[] = " KMGTPEZY";
 }
 - (id)copyWithZone:(NSZone *)zone {
   NSByteCountFormatter *f = [[[self class] alloc] init];
-  f->_allowedUnits = _allowedUnits, f->_countStyle = _countStyle, f->_allowsNonnumericFormatting = _allowsNonnumericFormatting;
-  f->_includesUnit = _includesUnit, f->_includesCount = _includesCount, f->_includesActualByteCount = _includesActualByteCount;
-  f->_adaptive = _adaptive, f->_zeroPadsFractionDigits = _zeroPadsFractionDigits, f->_formattingContext = _formattingContext;
+  f->_allowedUnits = _allowedUnits, f->_countStyle = _countStyle,
+  f->_allowsNonnumericFormatting = _allowsNonnumericFormatting;
+  f->_includesUnit = _includesUnit, f->_includesCount = _includesCount,
+  f->_includesActualByteCount = _includesActualByteCount;
+  f->_adaptive = _adaptive, f->_zeroPadsFractionDigits = _zeroPadsFractionDigits,
+  f->_formattingContext = _formattingContext;
   return f;
 }
 + (NSString *)stringFromByteCount:(long long)count countStyle:(NSByteCountFormatterCountStyle)style {
@@ -43,7 +46,9 @@ static NSString *with_unit(int loc, int unit, int category, NSString *number) {
 - (NSString *)stringFromByteCount:(long long)count {
   NSLocale *locale = NSLocale.currentLocale;
   int loc = APXLocaleIndex(locale);
-  double base = _countStyle == NSByteCountFormatterCountStyleMemory || _countStyle == NSByteCountFormatterCountStyleBinary ? 1024 : 1000;
+  double base =
+      _countStyle == NSByteCountFormatterCountStyleMemory || _countStyle == NSByteCountFormatterCountStyleBinary ? 1024
+                                                                                                                 : 1000;
   NSByteCountFormatterUnits allowed = _allowedUnits ?: NSByteCountFormatterUseAll;
   double size = fabs((double)count), value = size;
   int unit = -1, fraction = 0;
@@ -60,8 +65,8 @@ static NSString *with_unit(int loc, int unit, int category, NSString *number) {
   if (!size && _allowsNonnumericFormatting) {
     NSString *zero = APXSpell(loc, "R.s", @0);
     if (zero.length > 1)
-      return with_unit(loc, _allowedUnits != NSByteCountFormatterUseBytes, apx_plural_cardinal(APXLangOfData(loc), 0, 0, 0, 0, 0, 0),
-                       APXCapitalizeFirst(zero));
+      return with_unit(loc, _allowedUnits != NSByteCountFormatterUseBytes,
+                       apx_plural_cardinal(APXPluralLang(loc), 0, 0, 0, 0, 0, 0), APXCapitalizeFirst(zero));
   }
   if (!size && !_allowedUnits) unit = 1;
   double shown = size;
@@ -74,18 +79,21 @@ static NSString *with_unit(int loc, int unit, int category, NSString *number) {
   if (_zeroPadsFractionDigits) f.minimumFractionDigits = fraction;
   NSString *number = [f stringFromNumber:@(count < 0 ? -shown : shown)];
   int category = APXPluralOfFormatted(loc, shown, number, f.decimalSeparator);
-  if (!_includesCount) return [with_unit(loc, unit, category, @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+  if (!_includesCount)
+    return [with_unit(loc, unit, category, @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
   if (!_includesUnit) return number;
   NSString *text = with_unit(loc, unit, category, number);
   if (_includesActualByteCount && unit) {
     f.maximumFractionDigits = 0;
-    int c = apx_plural_cardinal(APXLangOfData(loc), size, (long)size, 0, 0, 0, 0);
+    int c = apx_plural_cardinal(APXPluralLang(loc), size, (long)size, 0, 0, 0, 0);
     text = [NSString stringWithFormat:@"%@ (%@)", text, with_unit(loc, 0, c, [f stringFromNumber:@(count)])];
   }
   return text;
 }
 - (NSString *)stringFromMeasurement:(NSMeasurement *)measurement {
-  return [self stringFromByteCount:llround([measurement measurementByConvertingToUnit:NSUnitInformationStorage.bytes].doubleValue)];
+  return [self
+      stringFromByteCount:llround(
+                              [measurement measurementByConvertingToUnit:NSUnitInformationStorage.bytes].doubleValue)];
 }
 + (NSString *)stringFromMeasurement:(NSMeasurement *)measurement countStyle:(NSByteCountFormatterCountStyle)style {
   NSByteCountFormatter *f = [NSByteCountFormatter new];

@@ -331,6 +331,21 @@ static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t
   cairo_paint_with_alpha(cr, alpha);
 }
 
+// Where a mask can let something through, in the masked layer's coordinates. NO: it takes more than its own picture to say.
+static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
+  CALayer *p = pen->presentation ? ApxLayerForRender(mask, pen->now) : mask;
+  CGRect r = p->_v.bounds;
+  if (!p->_v.masksToBounds) {
+    NSString *g = p->_contentsGravity;
+    if (mask->_sublayers.count || p->_v.shadowOpacity > 0) return NO;
+    if (surfaceOf(p) && g && ![g isEqualToString:kCAGravityResize]) return NO;
+    r = [p _apxContentReach];
+  }
+  if (CGRectIsNull(r) || CGRectIsInfinite(r)) return NO;
+  *reach = CGRectInset(CGRectApplyAffineTransform(r, ApxLayerToParent(p)), -1, -1);
+  return YES;
+}
+
 static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_t *cr = pen->cr;
   CALayer *mask = p->_mask;
@@ -338,6 +353,11 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   CATransition *t = pen->presentation && layer->_anims.count ? ApxLayerTransition(layer, pen->now, &u) : nil;
   if (mask) {
     if (mask->_v.hidden) return;
+    CGRect reach;
+    if (maskReach(pen, mask, &reach)) {  // keeps the groups small
+      cairo_rectangle(cr, reach.origin.x, reach.origin.y, reach.size.width, reach.size.height);
+      cairo_clip(cr);
+    }
     cairo_push_group(cr);
     if (t) drawTransition(pen, layer, p, t, u, 1);
     else drawParts(pen, layer, p, 1);

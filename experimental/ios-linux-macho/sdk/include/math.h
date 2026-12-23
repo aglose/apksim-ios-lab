@@ -18,6 +18,23 @@
 #define isinf(x) __builtin_isinf(x)
 #define isfinite(x) __builtin_isfinite(x)
 #define signbit(x) __builtin_signbit(x)
+typedef float float_t;
+typedef double double_t;
+#define M_LOG2E 1.44269504088896340736
+#define M_LOG10E 0.434294481903251827651
+#define M_2_PI 0.636619772367581343076
+#define M_2_SQRTPI 1.12837916709551257390
+#define MAXFLOAT 0x1.fffffep+127f
+#define FP_NAN 1
+#define FP_INFINITE 2
+#define FP_ZERO 3
+#define FP_NORMAL 4
+#define FP_SUBNORMAL 5
+#define fpclassify(x) __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, x)
+#define isnormal(x) __builtin_isnormal(x)
+#define isgreater(x, y) __builtin_isgreater(x, y)
+#define isless(x, y) __builtin_isless(x, y)
+#define isunordered(x, y) __builtin_isunordered(x, y)
 __BEGIN_DECLS
 double acos(double); float acosf(float);
 double asin(double); float asinf(float);
@@ -71,5 +88,9 @@ long lround(double), lrint(double), lroundf(float), lrintf(float);
 long long llround(double), llrint(double), llroundf(float), llrintf(float);
 struct __double2 { double __sinval, __cosval; };
 struct __double2 __sincos_stret(double), __sincospi_stret(double);
+double lgamma_r(double, int *), __sinpi(double), __cospi(double), __tanpi(double), __exp10(double), remquo(double, double, int *);
+float lgammaf_r(float, int *), __sinpif(float), __cospif(float), __tanpif(float), __exp10f(float), remquof(float, float, int *);
+int ilogb(double), ilogbf(float);
+long double fabsl(long double), sqrtl(long double), floorl(long double), ceill(long double), roundl(long double), powl(long double, long double), fmodl(long double, long double), fminl(long double, long double), fmaxl(long double, long double), logl(long double), expl(long double);
 __END_DECLS
 #endif

@@ -54,6 +54,7 @@
     self.showsCancelButton = [c decodeBoolForKey:@"UIShowsCancelButton"];
     self.scopeButtonTitles = [c decodeObjectForKey:@"UIScopeButtonTitles"];
     self.showsScopeBar = [c decodeBoolForKey:@"UIShowsScopeBar"];
+    apx_nib_decode_text_traits(self, c);
   }
   return self;
 }
