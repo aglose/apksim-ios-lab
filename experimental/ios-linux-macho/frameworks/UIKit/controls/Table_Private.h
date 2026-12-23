@@ -15,6 +15,18 @@ double apx_content_height(UIView *content, UIView *configured, double width);
 - (void)performFirst;
 @end
 
+UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *actions, NSIndexPath *path);
+
+// The letters at the right edge.
+@interface ApxTableIndex : UIView {
+ @package
+  __weak UITableView *_table;
+  NSArray<NSString *> *_titles;
+  UIColor *_color, *_restColor, *_trackingColor;
+  NSInteger _at;
+}
+@end
+
 @interface ApxTableSection : NSObject {
  @package
   NSInteger rows;
@@ -26,6 +38,10 @@ double apx_content_height(UIView *content, UIView *configured, double width);
   UIView *headerView, *footerView;  // while they are on the screen
 }
 - (instancetype)initWithRows:(NSInteger)rows;
+@end
+
+@interface UIScrollView (ApxTable)  // core/UIScrollView.m
+- (void)_apxAnimationOver;         // an animated change of the offset has arrived
 @end
 
 @interface UITableView () {
@@ -45,11 +61,13 @@ double apx_content_height(UIView *content, UIView *configured, double width);
   int _updateDepth;
   ApxListUpdates *_updates;
   // Editing (TableEditing.m)
-  NSIndexPath *_swiped, *_moving, *_movingTo;
+  NSIndexPath *_swiped, *_moving, *_proposed, *_movingTo;
   UIPanGestureRecognizer *_swipe;
-  UILongPressGestureRecognizer *_press;
   double _swipeFrom, _dragY;
-  UIView *_index;
+  UIGestureRecognizer *_dragger;
+  CADisplayLink *_dragLink;
+  ApxTableIndex *_index;
+  BOOL _indexLoaded;
   NSIndexPath *_prefetched;  // the last row the data source was asked to prepare
 }
 - (void)_apxLoadIfNeeded;
@@ -60,14 +78,17 @@ double apx_content_height(UIView *content, UIView *configured, double width);
 - (CGRect)_apxRect:(NSIndexPath *)path;
 - (void)_apxDress:(UITableViewCell *)cell at:(NSIndexPath *)path;
 - (void)_apxRestyle;                         // dresses what is on the screen again
-- (void)_apxMove:(NSIndexPath *)from to:(NSIndexPath *)to;  // after the data source was told
 @end
 @interface UITableView (ApxEditing)  // TableEditing.m
 - (void)_apxSetUpEditing;
 - (void)_apxCloseSwipe;
 - (void)_apxDressEditing:(UITableViewCell *)cell at:(NSIndexPath *)path;
+- (double)_apxAside:(NSIndexPath *)path;     // how far a row makes room for the one being dragged
+- (void)_apxStopDrag;
 - (void)_apxLayoutIndex;
 - (void)_apxReloadIndex;
+- (double)_apxIndexRoom;
+- (void)_apxIndexed:(NSInteger)title;
 @end
 
 @interface UITableView (ApxCells)

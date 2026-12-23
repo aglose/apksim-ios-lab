@@ -307,6 +307,7 @@ CHANGE(setShowsReorderControl, BOOL, _showsReorderControl)
   if (detail) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeDetailDisclosure];
     b.frame = CGRectMake(0, 0, 24, 44);
+    b.accessibilityLabel = @"More Info";
     [b addTarget:self action:@selector(_apxAccessoryTapped) forControlEvents:UIControlEventTouchUpInside];
     [mark addSubview:b];
     x = type == UITableViewCellAccessoryDetailDisclosureButton ? 32 : 24;
@@ -418,42 +419,51 @@ static CGSize size_of(UIView *v) {
   v.backgroundColor = fill;
   return v;
 }
+- (void)_apxMakeEditSign:(CGRect)frame {
+  BOOL adds = _editStyle == UITableViewCellEditingStyleInsert, made = !_edit;
+  UIImage *image = _wantsSelect ? (_selected ? apx_glyph(ApxGlyphCheck, 13) : nil)
+                                : apx_glyph(adds ? ApxGlyphPlus : ApxGlyphMinus, 13);
+  UIColor *fill = _wantsSelect ? (_selected ? self.tintColor : nil)
+                               : adds ? UIColor.systemGreenColor : UIColor.systemRedColor;
+  _edit = [self _apxSign:_edit image:image color:UIColor.whiteColor fill:fill];
+  _edit.layer.cornerRadius = 11;
+  _edit.layer.borderWidth = _wantsSelect && !_selected ? 1.5 : 0;
+  _edit.layer.borderColor = UIColor.tertiaryLabelColor.CGColor;
+  _edit.userInteractionEnabled = !_wantsSelect;
+  _edit.isAccessibilityElement = !_wantsSelect;
+  _edit.accessibilityLabel = _wantsSelect ? nil : adds ? @"Insert" : @"Remove";
+  _edit.accessibilityTraits = UIAccessibilityTraitButton;
+  if (!made) return;
+  [_edit addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSignTapped)]];
+  _edit.frame = CGRectOffset(frame, -38, 0);
+}
+- (void)_apxMakeReorderSign:(CGRect)frame {
+  BOOL made = !_reorder;
+  _reorder = [self _apxSign:_reorder image:apx_glyph(ApxGlyphReorder, 22) color:UIColor.tertiaryLabelColor fill:nil];
+  if (!made) return;
+  _reorder.frame = CGRectOffset(frame, kReorderWidth, 0);
+  _reorder.userInteractionEnabled = YES;
+  _reorder.isAccessibilityElement = YES;
+  _reorder.accessibilityLabel = @"Reorder";
+  UILongPressGestureRecognizer *g = [[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                                                  action:@selector(_apxDragged:)];
+  g.minimumPressDuration = 0;
+  [_reorder addGestureRecognizer:g];
+}
+// Only their places are animated: they slide in.
 - (void)_apxPlaceSigns:(CGRect)b {
   if ([self _apxShowsEdit]) {
-    BOOL adds = _editStyle == UITableViewCellEditingStyleInsert, made = !_edit;
-    UIImage *image = _wantsSelect ? (_selected ? apx_glyph(ApxGlyphCheck, 13) : nil)
-                                  : apx_glyph(adds ? ApxGlyphPlus : ApxGlyphMinus, 13);
-    UIColor *fill = _wantsSelect ? (_selected ? self.tintColor : nil)
-                                 : adds ? UIColor.systemGreenColor : UIColor.systemRedColor;
-    _edit = [self _apxSign:_edit image:image color:UIColor.whiteColor fill:fill];
-    _edit.layer.cornerRadius = 11;
-    _edit.layer.borderWidth = _wantsSelect && !_selected ? 1.5 : 0;
-    _edit.layer.borderColor = UIColor.tertiaryLabelColor.CGColor;
-    _edit.userInteractionEnabled = !_wantsSelect;
-    _edit.isAccessibilityElement = !_wantsSelect;
-    _edit.accessibilityLabel = _wantsSelect ? nil : adds ? @"Insert" : @"Remove";
-    _edit.accessibilityTraits = UIAccessibilityTraitButton;
-    if (made)
-      [_edit addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                          action:@selector(_apxSignTapped)]];
-    _edit.frame = CGRectMake(_safe.left + 16 + _shift, apx_pixel(b.size.height / 2 - 11), 22, 22);
+    CGRect f = CGRectMake(_safe.left + 16 + _shift, apx_pixel(b.size.height / 2 - 11), 22, 22);
+    [UIView performWithoutAnimation:^{ [self _apxMakeEditSign:f]; }];
+    _edit.frame = f;
   } else if (_edit) {
     [_edit removeFromSuperview];
     _edit = nil;
   }
   if ([self _apxMoves]) {
-    BOOL made = !_reorder;
-    _reorder = [self _apxSign:_reorder image:apx_glyph(ApxGlyphReorder, 22) color:UIColor.tertiaryLabelColor fill:nil];
-    if (made) {
-      _reorder.userInteractionEnabled = YES;
-      _reorder.isAccessibilityElement = YES;
-      _reorder.accessibilityLabel = @"Reorder";
-      UILongPressGestureRecognizer *g = [[UILongPressGestureRecognizer alloc] initWithTarget:self
-                                                                                      action:@selector(_apxDragged:)];
-      g.minimumPressDuration = 0;
-      [_reorder addGestureRecognizer:g];
-    }
-    _reorder.frame = CGRectMake(b.size.width - _safe.right - kReorderWidth - 4, 0, kReorderWidth, b.size.height);
+    CGRect f = CGRectMake(b.size.width - _safe.right - kReorderWidth - 4, 0, kReorderWidth, b.size.height);
+    [UIView performWithoutAnimation:^{ [self _apxMakeReorderSign:f]; }];
+    _reorder.frame = f;
   } else if (_reorder) {
     [_reorder removeFromSuperview];
     _reorder = nil;
