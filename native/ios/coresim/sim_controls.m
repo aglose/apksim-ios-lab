@@ -442,6 +442,24 @@ void sim_controls_on_stream_active(void *ctx, bool active) {
 
 // ---- Main Command Dispatch ----
 
+// Undoes `lock`. A simulator has no passcode: one press of Home wakes it to its lock screen and the next dismisses
+// that. SpringBoard publishes whether it did.
+static bool unlock_device(ApksimSimControls *c, char *err, size_t err_cap) {
+  if (!c->locked) return true;
+  for (int press = 0; press < 2; press++) {
+    if (!sim_input_home(c->input, err, err_cap)) return false;
+    sleep(1);
+  }
+  const char *args[] = {"spawn", sim_pool_udid(c->pool), "notifyutil", "-g", "com.apple.springboard.lockstate", NULL};
+  char *out = NULL;
+  int rc = sim_pool_simctl(c->pool, args, 10000, &out);
+  const char *state = (rc == 0 && out) ? strstr(out, "lockstate ") : NULL;
+  c->locked = !state || atoi(state + strlen("lockstate ")) != 0;
+  free(out);
+  if (c->locked) snprintf(err, err_cap, "the simulator is still at its lock screen");
+  return !c->locked;
+}
+
 static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t err_cap) {
   if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) return false;
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
@@ -673,7 +691,7 @@ static int handle_command_locked(ApksimSimControls *c,
 
   if (strcmp(cmd, "home") == 0) {
     char err[256] = {0};
-    if (!sim_input_home(c->input, err, sizeof(err))) {
+    if (!unlock_device(c, err, sizeof(err)) || !sim_input_home(c->input, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
       snprintf(reply_buf, reply_cap, "ok");
@@ -681,14 +699,12 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
-  if (strcmp(cmd, "lock") == 0 || strcmp(cmd, "unlock") == 0) {
-    // Both press the same button, which toggles.
-    bool lock = strcmp(cmd, "lock") == 0;
+  if (strcmp(cmd, "lock") == 0) {
     char err[256] = {0};
-    if (lock != c->locked && !sim_input_lock(c->input, err, sizeof(err))) {
+    if (!c->locked && !sim_input_lock(c->input, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
-      c->locked = lock;
+      c->locked = true;
       snprintf(reply_buf, reply_cap, "ok");
     }
     return 0;
@@ -705,7 +721,17 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
-  if (strcmp(cmd, "resume") == 0) {
+  if (strcmp(cmd, "resume") == 0 || strcmp(cmd, "unlock") == 0) {
+    // Unlocking can end on the home screen, so the app is brought to the front after it too.
+    if (!c->locked && strcmp(cmd, "unlock") == 0) {
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    char unlock_err[256] = {0};
+    if (!unlock_device(c, unlock_err, sizeof(unlock_err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", unlock_err);
+      return 0;
+    }
     // An app that ended has to start again with the environment (shim, proxy) of a launch.
     pid_t app_pid = sim_pool_app_pid(c->pool);
     if (app_pid > 0 && kill(app_pid, 0) != 0) {
@@ -1247,7 +1273,8 @@ void sim_controls_stop_logcat(ApksimSimControls *ctrl) {
 void sim_controls_destroy(ApksimSimControls *ctrl) {
   if (!ctrl) return;
   logcat_stop(ctrl);
-  if (ctrl->locked) (void)sim_input_lock(ctrl->input, NULL, 0);  // the next run gets this simulator
+  char err[256] = {0};
+  (void)unlock_device(ctrl, err, sizeof(err));  // the next run gets this simulator
   pthread_mutex_destroy(&ctrl->logcat_lock);
   pthread_mutex_destroy(&ctrl->cmd_lock);
   free(ctrl);

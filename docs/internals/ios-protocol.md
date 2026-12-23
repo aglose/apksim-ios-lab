@@ -168,7 +168,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
 | `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
 | `home` | `ok` | iOS Home button / gesture |
-| `lock` / `unlock` | `ok` | Lock/unlock screen |
+| `lock` / `unlock` | `ok` | Lock/unlock screen. On `coresim`, `unlock`, `home` and `resume` dismiss the lock screen, and answer an error when it stays |
 | `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
 | `resume` | `ok` | Bring app back to foreground |
 
