@@ -12,11 +12,23 @@ static int keyCode(NSString *key) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     codes = @{
-      @"bounds" : @(kBounds), @"position" : @(kPosition), @"frame" : @(kFrame), @"anchorPoint" : @(kAnchor),
-      @"contentsRect" : @(kContentsRect), @"contentsCenter" : @(kContentsCenter), @"shadowOffset" : @(kShadowOffset),
-      @"transform" : @(kTransform), @"sublayerTransform" : @(kSublayer), @"opacity" : @(kOpacity),
-      @"cornerRadius" : @(kCornerRadius), @"zPosition" : @(kZ), @"hidden" : @(kHidden), @"backgroundColor" : @(kBackground),
-      @"borderColor" : @(kBorderColor), @"shadowColor" : @(kShadowColor), @"shadowPath" : @(kShadowPath),
+      @"bounds" : @(kBounds),
+      @"position" : @(kPosition),
+      @"frame" : @(kFrame),
+      @"anchorPoint" : @(kAnchor),
+      @"contentsRect" : @(kContentsRect),
+      @"contentsCenter" : @(kContentsCenter),
+      @"shadowOffset" : @(kShadowOffset),
+      @"transform" : @(kTransform),
+      @"sublayerTransform" : @(kSublayer),
+      @"opacity" : @(kOpacity),
+      @"cornerRadius" : @(kCornerRadius),
+      @"zPosition" : @(kZ),
+      @"hidden" : @(kHidden),
+      @"backgroundColor" : @(kBackground),
+      @"borderColor" : @(kBorderColor),
+      @"shadowColor" : @(kShadowColor),
+      @"shadowPath" : @(kShadowPath),
       @"borderWidth" : @(kBorderWidth)
     };
   });
@@ -60,7 +72,11 @@ static CATransform3D join(Parts p) {
 // The part that "rotation.z", "scale", "translation.x"... names; axis -1 is the whole.
 static double *part(Parts *p, NSString *sub, int *axis) {
   NSArray *w = [sub componentsSeparatedByString:@"."];
-  *axis = w.count < 2 ? -1 : [w[1] isEqualToString:@"x"] ? 0 : [w[1] isEqualToString:@"y"] ? 1 : [w[1] isEqualToString:@"z"] ? 2 : -2;
+  *axis = w.count < 2                   ? -1
+          : [w[1] isEqualToString:@"x"] ? 0
+          : [w[1] isEqualToString:@"y"] ? 1
+          : [w[1] isEqualToString:@"z"] ? 2
+                                        : -2;
   if (*axis == -2) return NULL;
   if ([w[0] isEqualToString:@"rotation"]) return p->r;
   if ([w[0] isEqualToString:@"scale"]) return p->s;
@@ -191,7 +207,10 @@ static BOOL set(CALayer *l, NSString *key, NSString *sub, id value) {
     case kFrame:
     case kContentsRect:
     case kContentsCenter:
-      r = code == kBounds ? v->bounds : code == kFrame ? l.frame : code == kContentsRect ? v->contentsRect : v->contentsCenter;
+      r = code == kBounds         ? v->bounds
+          : code == kFrame        ? l.frame
+          : code == kContentsRect ? v->contentsRect
+                                  : v->contentsCenter;
       if (!rectSet(&r, sub, value)) return NO;
       if (code == kBounds) l.bounds = r;
       else if (code == kFrame) l.frame = r;

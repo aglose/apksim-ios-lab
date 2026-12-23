@@ -119,7 +119,8 @@ static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alp
   for (int j = 0; j < 3; j++) {
     for (int i = 0; i < 3; i++) {
       drawPart(cr, s, CGRectMake(src.origin.x + sx[i], src.origin.y + sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j]),
-               CGRectMake(dst.origin.x + dx[i], dst.origin.y + dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]), alpha, filter);
+               CGRectMake(dst.origin.x + dx[i], dst.origin.y + dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]), alpha,
+               filter);
     }
   }
 }
@@ -387,7 +388,8 @@ static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
     cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
     CGRect b = v->bounds;
     BOOL free = !v->masksToBounds && ([p _apxHasOwnContent] || p->_shadowPath);
-    if (!free && (b.origin.x - d >= x1 || b.origin.y - d >= y1 || CGRectGetMaxX(b) + d <= x0 || CGRectGetMaxY(b) + d <= y0)) {
+    if (!free &&
+        (b.origin.x - d >= x1 || b.origin.y - d >= y1 || CGRectGetMaxX(b) + d <= x0 || CGRectGetMaxY(b) + d <= y0)) {
       cairo_restore(cr);
       return;
     }

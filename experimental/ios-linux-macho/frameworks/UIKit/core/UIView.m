@@ -537,7 +537,8 @@ static void releaseFirstResponder(UIView *v) {
 - (UIEdgeInsets)_apxInheritedSafeArea {
   UIView *up = _superview;
   if (!up) return UIEdgeInsetsZero;
-  UIEdgeInsets s = [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
+  UIEdgeInsets s =
+      [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
   if (noInsets(s)) return s;
   CGRect f = self.frame, b = up->_layer->_v.bounds;
   return UIEdgeInsetsMake(fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))),
@@ -794,7 +795,8 @@ static void releaseFirstResponder(UIView *v) {
   apx_layout_geometry_changed(self);
   [self setNeedsLayout];
 }
-+ (UIUserInterfaceLayoutDirection)userInterfaceLayoutDirectionForSemanticContentAttribute:(UISemanticContentAttribute)a {
++ (UIUserInterfaceLayoutDirection)userInterfaceLayoutDirectionForSemanticContentAttribute:
+    (UISemanticContentAttribute)a {
   UIUserInterfaceLayoutDirection d = ApxMainTraits().layoutDirection == UITraitEnvironmentLayoutDirectionRightToLeft
                                          ? UIUserInterfaceLayoutDirectionRightToLeft
                                          : UIUserInterfaceLayoutDirectionLeftToRight;
@@ -868,7 +870,8 @@ static void releaseFirstResponder(UIView *v) {
   [all addObject:r];
   return r;
 }
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits withHandler:(UITraitChangeHandler)handler {
+- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
+                                             withHandler:(UITraitChangeHandler)handler {
   ApxTraitRegistration *r = [ApxTraitRegistration new];
   r->_handler = [handler copy];
   return [self _apxRegister:r];
@@ -968,7 +971,8 @@ static void releaseFirstResponder(UIView *v) {
   return v;
 }
 - (UIView *)snapshotViewAfterScreenUpdates:(BOOL)afterUpdates {
-  UIView *v = [self resizableSnapshotViewFromRect:self.bounds afterScreenUpdates:afterUpdates withCapInsets:UIEdgeInsetsZero];
+  UIView *v = [self resizableSnapshotViewFromRect:self.bounds afterScreenUpdates:afterUpdates
+                                    withCapInsets:UIEdgeInsetsZero];
   return v;
 }
 - (BOOL)drawViewHierarchyInRect:(CGRect)rect afterScreenUpdates:(BOOL)afterUpdates {
@@ -991,8 +995,8 @@ static void releaseFirstResponder(UIView *v) {
 
 - (NSString *)description {
   CGRect f = self.frame;
-  NSMutableString *s = [NSMutableString stringWithFormat:@"<%@: %p; frame = (%g %g; %g %g)", [self class], self, f.origin.x,
-                                                         f.origin.y, f.size.width, f.size.height];
+  NSMutableString *s = [NSMutableString stringWithFormat:@"<%@: %p; frame = (%g %g; %g %g)", [self class], self,
+                                                         f.origin.x, f.origin.y, f.size.width, f.size.height];
   if (_layer->_v.masksToBounds) [s appendString:@"; clipsToBounds = YES"];
   if (_layer->_v.opacity < 1) [s appendFormat:@"; alpha = %g", _layer->_v.opacity];
   if (_layer->_v.hidden) [s appendString:@"; hidden = YES"];

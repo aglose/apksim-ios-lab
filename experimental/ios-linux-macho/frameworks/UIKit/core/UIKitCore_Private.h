@@ -73,7 +73,7 @@ typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpr
 ApxAnimState *ApxAnimCurrent(void);
 void ApxAnimPush(ApxAnimState *s);
 void ApxAnimPop(void);  // completes at once (next turn) when nothing was animated
-CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a);
+CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a, CALayer *layer);
 
 // ---- Traits and screen ----
 UITraitCollection *ApxMainTraits(void);

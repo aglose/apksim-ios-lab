@@ -105,7 +105,8 @@ static NSString *stateName(UIGestureRecognizerState s) {
     [more appendFormat:@" %.2f", ((UIRotationGestureRecognizer *)g).rotation];
   event(@"%@ %@%@", g.name, stateName(g.state), more);
 }
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
   return _together;
 }
 - (void)gesturesScreen {
@@ -195,6 +196,24 @@ static NSString *stateName(UIGestureRecognizerState s) {
   event(@"at %d,%d", (int)round(s.contentOffset.x), (int)round(s.contentOffset.y));
 }
 
+- (void)spinnerScreen {
+  UIActivityIndicatorView *v =
+      [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+  v.center = CGPointMake(110, 110);
+  [self.view addSubview:v];
+  [v startAnimating];
+  UIButton *b = [self button:@"Move" at:CGRectMake(50, 300, 100, 50) in:self.view];
+  [b addTarget:self action:@selector(move:) forControlEvents:UIControlEventTouchUpInside];
+  [b removeTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+}
+- (void)move:(UIButton *)b {
+  event(@"animating");
+  NSDate *began = [NSDate date];
+  [UIView animateWithDuration:1 delay:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    b.superview.subviews.firstObject.alpha = 1.5 - b.superview.subviews.firstObject.alpha;
+  } completion:^(BOOL f) { event(@"moved %.2f", -began.timeIntervalSinceNow); }];
+}
+
 // ---- Keys ----
 - (void)keysScreen {
   UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 100, 350, 40)];
@@ -210,7 +229,8 @@ static NSString *stateName(UIGestureRecognizerState s) {
 - (void)done:(UITextField *)f { event(@"field done"); }
 - (NSArray<UIKeyCommand *> *)keyCommands {
   if (![_name isEqualToString:@"keys"]) return nil;
-  UIKeyCommand *down = [UIKeyCommand keyCommandWithInput:UIKeyInputDownArrow modifierFlags:0 action:@selector(command:)];
+  UIKeyCommand *down = [UIKeyCommand keyCommandWithInput:UIKeyInputDownArrow modifierFlags:0
+                                                  action:@selector(command:)];
   down.wantsPriorityOverSystemBehavior = YES;
   return @[ [UIKeyCommand keyCommandWithInput:UIKeyInputUpArrow modifierFlags:0 action:@selector(command:)], down,
             [UIKeyCommand keyCommandWithInput:@"n" modifierFlags:UIKeyModifierCommand action:@selector(command:)] ];
@@ -254,7 +274,8 @@ static NSString *stateName(UIGestureRecognizerState s) {
   if (![_name isEqualToString:@"turn"]) return;
   CGSize s = self.view.bounds.size;
   UIEdgeInsets i = self.view.safeAreaInsets;
-  event(@"size %dx%d safe %d,%d,%d,%d", (int)s.width, (int)s.height, (int)i.top, (int)i.left, (int)i.bottom, (int)i.right);
+  event(@"size %dx%d safe %d,%d,%d,%d", (int)s.width, (int)s.height, (int)i.top, (int)i.left, (int)i.bottom,
+        (int)i.right);
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
 @end

@@ -18,7 +18,8 @@ static NSString *quoted(NSString *v) {
 // In a `nodes tree` record tabs separate fields and \x1e records.
 static NSString *flat(NSString *v) {
   if (!v.length) return @"";
-  for (NSString *sep in @[ @"\t", @"\n", @"\r", @"\x1e" ]) v = [v stringByReplacingOccurrencesOfString:sep withString:@" "];
+  for (NSString *sep in @[ @"\t", @"\n", @"\r", @"\x1e" ])
+    v = [v stringByReplacingOccurrencesOfString:sep withString:@" "];
   return v;
 }
 static double pixels(void) {
@@ -82,7 +83,9 @@ static BOOL clickable(UIView *v) {
   if (v.accessibilityTraits & (UIAccessibilityTraitButton | UIAccessibilityTraitLink)) return YES;
   return has(v, [UITapGestureRecognizer class]);
 }
-static BOOL longClickable(UIView *v) { return v.userInteractionEnabled && has(v, [UILongPressGestureRecognizer class]); }
+static BOOL longClickable(UIView *v) {
+  return v.userInteractionEnabled && has(v, [UILongPressGestureRecognizer class]);
+}
 static BOOL scrollable(UIView *v) {
   if (![v isKindOfClass:[UIScrollView class]]) return NO;
   UIScrollView *s = (UIScrollView *)v;
@@ -120,11 +123,11 @@ static char *copied(NSString *s) { return strdup(s.UTF8String ?: ""); }
 // ---- nodes ----
 typedef struct { BOOL tree, ids; int count; CGRect screen; } Walk;
 
-static void record(NSMutableString *out, int depth, id e, NSString *identifier, NSString *flags, CGRect r, NSString *text,
-                   NSString *desc, NSString *hint, int number) {
-  [out appendFormat:@"%d\t%@\t%@\t%@\t%d,%d,%d,%d\t%@\t%@\t%@", depth, NSStringFromClass([e class]), flat(identifier), flags,
-                    (int)llround(CGRectGetMinX(r)), (int)llround(CGRectGetMinY(r)), (int)llround(CGRectGetMaxX(r)),
-                    (int)llround(CGRectGetMaxY(r)), flat(text), flat(desc), flat(hint)];
+static void record(NSMutableString *out, int depth, id e, NSString *identifier, NSString *flags, CGRect r,
+                   NSString *text, NSString *desc, NSString *hint, int number) {
+  [out appendFormat:@"%d\t%@\t%@\t%@\t%d,%d,%d,%d\t%@\t%@\t%@", depth, NSStringFromClass([e class]), flat(identifier),
+                    flags, (int)llround(CGRectGetMinX(r)), (int)llround(CGRectGetMinY(r)),
+                    (int)llround(CGRectGetMaxX(r)), (int)llround(CGRectGetMaxY(r)), flat(text), flat(desc), flat(hint)];
   if (number) [out appendFormat:@"\tv%d", number];
   [out appendString:@"\x1e"];
 }
@@ -140,7 +143,8 @@ static void elementNodes(id e, int depth, Walk *w, NSHashTable *seen, NSMutableS
   [seen addObject:e];
   int number = ++w->count;
   CGRect r = elementRect(e);
-  NSString *text = [e accessibilityLabel] ?: @"", *hint = [e accessibilityHint] ?: @"", *value = [e accessibilityValue] ?: @"";
+  NSString *text = [e accessibilityLabel] ?: @"", *hint = [e accessibilityHint] ?: @"",
+           *value = [e accessibilityValue] ?: @"";
   NSString *desc = [value isEqualToString:text] ? @"" : value, *identifier = identifierOf(e);
   UIAccessibilityTraits t = [e accessibilityTraits];
   BOOL off = (t & UIAccessibilityTraitNotEnabled) != 0, away = !CGRectIntersectsRect(r, w->screen);
@@ -166,7 +170,8 @@ static void viewNodes(UIView *v, int depth, Walk *w, NSHashTable *seen, NSMutabl
   if (v.hidden || v.alpha <= 0.001 || depth > DEPTH || w->count >= LIMIT) return;
   int number = ++w->count;
   CGRect r = screenRect(v);
-  NSString *text = textOf(v), *hint = hintOf(v), *desc = labelOf(v, text), *identifier = v.accessibilityIdentifier ?: @"";
+  NSString *text = textOf(v), *hint = hintOf(v), *desc = labelOf(v, text),
+           *identifier = v.accessibilityIdentifier ?: @"";
   BOOL edit = editable(v), pass = secret(v), click = clickable(v), hold = longClickable(v), scroll = scrollable(v);
   BOOL away = !CGRectIntersectsRect(r, w->screen);
   if (w->tree) {
@@ -174,11 +179,13 @@ static void viewNodes(UIView *v, int depth, Walk *w, NSHashTable *seen, NSMutabl
     BOOL off = [v isKindOfClass:[UIControl class]] && !((UIControl *)v).enabled;
     // Readers skip what is under a record that is not visible; a view that does not clip can have visible subviews.
     BOOL visible = !away || (!v.clipsToBounds && v->_subviews.count > 0);
-    NSString *flags = [NSString stringWithFormat:@"%s%s%s%s%s%s%s%s%s", click ? "c" : "", hold ? "l" : "", edit ? "e" : "",
-                                                 isSwitch ? "k" : "", isSwitch && ((UISwitch *)v).on ? "K" : "",
-                                                 scroll ? "s" : "", pass ? "p" : "", off ? "d" : "", visible ? "v" : ""];
+    NSString *flags =
+        [NSString stringWithFormat:@"%s%s%s%s%s%s%s%s%s", click ? "c" : "", hold ? "l" : "", edit ? "e" : "",
+                                   isSwitch ? "k" : "", isSwitch && ((UISwitch *)v).on ? "K" : "", scroll ? "s" : "",
+                                   pass ? "p" : "", off ? "d" : "", visible ? "v" : ""];
     record(out, depth, v, identifier, flags, r, pass ? @"" : text, desc, hint, w->ids ? number : 0);
-  } else if (text.length || hint.length || desc.length || identifier.length || edit || click || v.isAccessibilityElement) {
+  } else if (text.length || hint.length || desc.length || identifier.length || edit || click ||
+             v.isAccessibilityElement) {
     appendRect(out, r);
     if (edit) [out appendString:pass ? @"password-field " : @"field "];
     if (click) [out appendString:@"clickable "];
@@ -200,8 +207,9 @@ static void viewNodes(UIView *v, int depth, Walk *w, NSHashTable *seen, NSMutabl
   for (id e in ApxAccessibilityElementsOf(v)) elementNodes(e, depth + 1, w, seen, out);
 }
 static NSHashTable *newSeen(void) {
-  return [[NSHashTable alloc] initWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
-                                     capacity:64];
+  return
+      [[NSHashTable alloc] initWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+                                  capacity:64];
 }
 char *ApxNodes(int tree, int all, int ids) {
   NSMutableString *out = [NSMutableString string];
@@ -287,7 +295,8 @@ static BOOL reveal(UIView *v, CGRect r) {
   if (moved) ApxCACommit();
   return moved;
 }
-static BOOL covered(CGPoint at, UIView *v) {  // something else than the view, its insides or what it is in gets a tap there
+static BOOL covered(CGPoint at,
+                    UIView *v) {  // something else than the view, its insides or what it is in gets a tap there
   double k = pixels();
   CGPoint p = CGPointMake(at.x / k, at.y / k);
   for (UIWindow *w in ApxWindows.reverseObjectEnumerator) {
@@ -315,8 +324,8 @@ static BOOL centre(UIView *host, CGRect local, CGPoint *at) {
 static BOOL findElement(id e, UIView *host, NSString *wanted, int depth, NSHashTable *seen, CGPoint *at) {
   if (depth > DEPTH || [e isKindOfClass:[UIView class]] || [seen containsObject:e]) return NO;
   [seen addObject:e];
-  if (same([e accessibilityLabel], wanted) || same([e accessibilityValue], wanted) || same([e accessibilityHint], wanted) ||
-      same(identifierOf(e), wanted)) {
+  if (same([e accessibilityLabel], wanted) || same([e accessibilityValue], wanted) ||
+      same([e accessibilityHint], wanted) || same(identifierOf(e), wanted)) {
     CGRect local = [host convertRect:[e accessibilityFrame] fromCoordinateSpace:[UIScreen mainScreen].coordinateSpace];
     if (centre(host, local, at)) return YES;
   }
