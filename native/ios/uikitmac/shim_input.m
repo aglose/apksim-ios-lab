@@ -388,7 +388,7 @@ BOOL apksim_shim_input_tap(double x, double y) {
         // SwiftUI hosting views do not dispatch synthetic UITouches to SwiftUI.Button actions;
         // activate the SwiftUI accessibility node at (x, y) when the hit view is SwiftUI-hosted.
         if (hitView && [NSStringFromClass([hitView class]) containsString:@"SwiftUI"]) {
-          (void)apksim_shim_tree_activate_swiftui_at(win, x, y);
+          (void)apksim_shim_tree_activate_swiftui_at(win, hitView, x, y);
         }
       });
       return;
@@ -447,7 +447,7 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
         ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
         if (moveDist <= 14.0 && upHit &&
             [NSStringFromClass([upHit class]) containsString:@"SwiftUI"]) {
-          (void)apksim_shim_tree_activate_swiftui_at(win, x, y);
+          (void)apksim_shim_tree_activate_swiftui_at(win, upHit, x, y);
         }
         gActiveTouch = nil;
         gActiveHitView = nil;

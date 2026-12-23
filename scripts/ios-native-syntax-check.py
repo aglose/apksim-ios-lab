@@ -856,6 +856,12 @@ static inline NSRange NSMakeRange(NSUInteger loc, NSUInteger len) {
     NSRange r = {loc, len};
     return r;
 }
+static inline NSUInteger NSMaxRange(NSRange range) { return range.location + range.length; }
+
+typedef NS_OPTIONS(NSUInteger, NSSortOptions) {
+    NSSortConcurrent = (1UL << 0),
+    NSSortStable = (1UL << 4)
+};
 
 typedef NS_ENUM(NSInteger, NSComparisonResult) {
     NSOrderedAscending = -1L,
@@ -1005,10 +1011,15 @@ __attribute__((objc_root_class))
 - (NSEnumerator<ObjectType> *)objectEnumerator;
 - (NSEnumerator<ObjectType> *)reverseObjectEnumerator;
 - (NSArray<ObjectType> *)sortedArrayUsingComparator:(NSComparisonResult (^)(ObjectType obj1, ObjectType obj2))cmptr;
+- (NSArray<ObjectType> *)sortedArrayWithOptions:(NSSortOptions)opts usingComparator:(NSComparisonResult (^)(ObjectType obj1, ObjectType obj2))cmptr;
 - (NSArray<ObjectType> *)arrayByAddingObject:(ObjectType)anObject;
 - (NSArray<ObjectType> *)arrayByAddingObjectsFromArray:(NSArray<ObjectType> *)otherArray;
 - (NSArray<ObjectType> *)subarrayWithRange:(NSRange)range;
 - (NSString *)componentsJoinedByString:(NSString *)separator;
+@end
+
+@interface NSEnumerator<ObjectType> (NSExtendedEnumerator)
+@property (readonly, copy) NSArray<ObjectType> *allObjects;
 @end
 
 @interface NSMutableArray<ObjectType> : NSArray<ObjectType>
@@ -1042,10 +1053,18 @@ __attribute__((objc_root_class))
 - (void)removeAllObjects;
 @end
 
+typedef NS_OPTIONS(NSUInteger, NSPointerFunctionsOptions) {
+    NSPointerFunctionsStrongMemory = (0UL << 0),
+    NSPointerFunctionsObjectPersonality = (0UL << 8),
+    NSPointerFunctionsObjectPointerPersonality = (2UL << 8)
+};
+
 @interface NSHashTable<ObjectType> : NSObject <NSFastEnumeration>
 @property (readonly) NSUInteger count;
 @property (readonly, copy) NSArray<ObjectType> *allObjects;
 + (NSHashTable<ObjectType> *)weakObjectsHashTable;
+- (instancetype)initWithOptions:(NSPointerFunctionsOptions)options capacity:(NSUInteger)initialCapacity;
+- (BOOL)containsObject:(nullable ObjectType)anObject;
 - (void)addObject:(nullable ObjectType)object;
 - (void)removeObject:(nullable ObjectType)object;
 - (void)removeAllObjects;
@@ -1120,6 +1139,7 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 - (BOOL)hasSuffix:(NSString *)str;
 - (BOOL)containsString:(NSString *)str;
 - (BOOL)localizedCaseInsensitiveContainsString:(NSString *)str;
+- (NSRange)rangeOfComposedCharacterSequenceAtIndex:(NSUInteger)index;
 - (NSRange)rangeOfString:(NSString *)searchString;
 - (NSRange)rangeOfString:(NSString *)searchString options:(NSStringCompareOptions)mask;
 - (NSString *)substringFromIndex:(NSUInteger)from;
@@ -1536,6 +1556,12 @@ typedef struct CGSize CGSize;
 struct CGRect { CGPoint origin; CGSize size; };
 typedef struct CGRect CGRect;
 
+typedef struct CGAffineTransform { CGFloat a, b, c, d, tx, ty; } CGAffineTransform;
+static inline CGAffineTransform CGAffineTransformMake(CGFloat a, CGFloat b, CGFloat c, CGFloat d, CGFloat tx, CGFloat ty) {
+    CGAffineTransform t = {a, b, c, d, tx, ty};
+    return t;
+}
+
 extern const CGPoint CGPointZero;
 extern const CGSize CGSizeZero;
 extern const CGRect CGRectZero;
@@ -1558,6 +1584,7 @@ static inline bool CGRectContainsPoint(CGRect r, CGPoint p) {
     return p.x >= r.origin.x && p.x <= r.origin.x + r.size.width && p.y >= r.origin.y && p.y <= r.origin.y + r.size.height;
 }
 CGRect CGRectIntersection(CGRect r1, CGRect r2);
+CGRect CGRectUnion(CGRect r1, CGRect r2);
 bool CGRectIntersectsRect(CGRect r1, CGRect r2);
 
 typedef struct CGColorSpace *CGColorSpaceRef;
@@ -1615,6 +1642,8 @@ void CGContextSaveGState(CGContextRef c);
 void CGContextRestoreGState(CGContextRef c);
 void CGContextScaleCTM(CGContextRef c, CGFloat sx, CGFloat sy);
 void CGContextTranslateCTM(CGContextRef c, CGFloat tx, CGFloat ty);
+void CGContextConcatCTM(CGContextRef c, CGAffineTransform transform);
+void CGContextClipToRect(CGContextRef c, CGRect rect);
 void CGContextClearRect(CGContextRef c, CGRect rect);
 void CGContextSetRGBFillColor(CGContextRef c, CGFloat r, CGFloat g, CGFloat b, CGFloat a);
 void CGContextFillRect(CGContextRef c, CGRect rect);
@@ -1907,6 +1936,10 @@ static inline CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum
 - (void)renderInContext:(CGContextRef)ctx;
 - (nullable NSArray<NSString *> *)animationKeys;
 - (CGRect)convertRect:(CGRect)r fromLayer:(nullable CALayer *)l;
+- (CGPoint)convertPoint:(CGPoint)p fromLayer:(nullable CALayer *)l;
+@property CGFloat zPosition;
+@property BOOL masksToBounds;
+@property (getter=isOpaque) BOOL opaque;
 @end
 
 @interface CADisplayLink : NSObject
@@ -2001,7 +2034,8 @@ typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
     UIControlEventTouchUpInside = 1 << 6,
     UIControlEventValueChanged = 1 << 12,
     UIControlEventPrimaryActionTriggered = 1 << 13,
-    UIControlEventEditingChanged = 1 << 17
+    UIControlEventEditingChanged = 1 << 17,
+    UIControlEventEditingDidEndOnExit = 1 << 19
 };
 
 typedef NS_ENUM(NSInteger, UITouchPhase) {
@@ -2060,9 +2094,20 @@ typedef NS_ENUM(NSInteger, UIInterfaceOrientation) {
 - (void)deleteBackward;
 @end
 
+@interface UITextPosition : NSObject
+@end
+
+@interface UITextRange : NSObject
+@property (nonatomic, readonly) UITextPosition *start;
+@property (nonatomic, readonly) UITextPosition *end;
+@property (nonatomic, readonly, getter=isEmpty) BOOL empty;
+@end
+
 @protocol UITextInput <UIKeyInput>
 @optional
 @property (nullable, readwrite, copy) UITextRange *selectedTextRange;
+@property (nonatomic, readonly) UITextPosition *beginningOfDocument;
+- (NSInteger)offsetFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)toPosition;
 - (nullable NSString *)textInRange:(UITextRange *)range;
 - (void)replaceRange:(UITextRange *)range withText:(NSString *)text;
 @end
@@ -2145,6 +2190,7 @@ typedef struct UIEdgeInsets {
 @property (nonatomic, getter=isHidden) BOOL hidden;
 @property (nonatomic) CGFloat alpha;
 @property (nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
+@property (nonatomic) BOOL clipsToBounds;
 @property (nonatomic, readonly, strong) CALayer *layer;
 @property (nonatomic, readonly, nullable) UIView *superview;
 @property (nonatomic, readonly, copy) NSArray<UIView *> *subviews;
@@ -2193,6 +2239,7 @@ typedef struct UIEdgeInsets {
 @property (nonatomic, readonly, nullable) UIView *viewIfLoaded;
 @property (nonatomic, copy, nullable) NSString *title;
 @property (nonatomic, readonly, nullable) UIViewController *presentedViewController;
+@property (nonatomic, readonly, nullable, weak) UIViewController *parentViewController;
 @property (nonatomic, readonly, nullable) UINavigationController *navigationController;
 @property (nonatomic, readonly) NSArray<UIViewController *> *childViewControllers;
 - (void)dismissViewControllerAnimated:(BOOL)flag completion:(void (^ _Nullable)(void))completion;
@@ -2241,6 +2288,12 @@ typedef struct UIEdgeInsets {
 @protocol UITextFieldDelegate <NSObject>
 @optional
 - (BOOL)textFieldShouldReturn:(UITextField *)textField;
+- (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string;
+@end
+
+@protocol UITextViewDelegate <NSObject>
+@optional
+- (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text;
 @end
 
 @interface UITextField : UIControl <UITextInput>
