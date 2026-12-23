@@ -890,7 +890,7 @@ static int sh_dlclose(void *h) { (void)h; return 0; }
 typedef struct OsLog { void *isa; const char *subsystem, *category; struct OsLog *next; } OsLog;
 static OsLog os_log_default;
 static void *os_log_create(const char *subsystem, const char *category) {
-  extern ObjcClass *apx_os_object_class(void);
+  extern ObjcClass *apx_os_log_class(void);
   static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
   static OsLog *all;  // the same log for the same names, and it is never freed, as on iOS
   if (!subsystem) subsystem = "";
@@ -899,7 +899,7 @@ static void *os_log_create(const char *subsystem, const char *category) {
   OsLog *l = all;
   while (l && (strcmp(l->subsystem, subsystem) || strcmp(l->category, category))) l = l->next;
   if (!l) {
-    l = (OsLog *)class_createInstance(apx_os_object_class(), sizeof *l - sizeof(void *));
+    l = (OsLog *)class_createInstance(apx_os_log_class(), sizeof *l - sizeof(void *));
     l->subsystem = strdup(subsystem);
     l->category = strdup(category);
     l->next = all;
@@ -1129,8 +1129,8 @@ const ApxSym apx_syms_libc[] = {
     // SYMBOLS-END
     {NULL, NULL}};
 void apx_libc_init(void) {
-  extern ObjcClass *apx_os_object_class(void);
+  extern ObjcClass *apx_os_log_class(void);
   extern void apx_system_init(void);
-  os_log_default.isa = apx_os_object_class();
+  os_log_default.isa = apx_os_log_class();
   apx_system_init();
 }

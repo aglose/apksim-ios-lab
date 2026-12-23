@@ -12,6 +12,7 @@
 enum { CHUNK = 1 << 16 };
 @class __APXFile;
 
+__attribute__((objc_runtime_name("OS_dispatch_io")))  // Swift's DispatchIO
 @interface __APXChannel : NSObject <OS_dispatch_io> {
  @package
   dispatch_io_type_t _type;
