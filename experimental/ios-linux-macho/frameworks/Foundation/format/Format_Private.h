@@ -32,8 +32,8 @@ FOUNDATION_EXPORT int APXZoneOffset(NSTimeZone *zone, NSTimeInterval reference, 
 
 // ---- Locale data ----
 // Keys: M.<form><width>.<1-12> months, D.<form><width>.<0-6> days, Q quarters, P day periods (form f = in a date, s = alone;
-// width w a s n), E.<w|a|n>.<0|1> eras; d.X t.X date and time patterns by style (X = F L M S), g.X how both join, h.X how a
-// skeleton's halves join, s.<skeleton>, a.<field>, i.<skeleton>.<field> intervals; r.<unit>.<l|s|n>.* relative times;
+// width w a s n), E.<w|a|n>.<0|1> eras; d.X t.X date and time patterns by style (X = F L M S), g.X how both join, h.M the
+// same for an interval of times, s.<skeleton>, a.<field>, i.<skeleton>.<field> intervals; r.<unit>.<l|s|n>.* relative times;
 // n.* number symbols and patterns, c.s c.a c.n currency symbol, narrow symbol, names; l.* lists; q.* quotes; u.<l|s|n>.* units;
 // L T S names of languages, regions, scripts; z.* time zones; R.s R.o number spelling rules. "root" has data by region.
 FOUNDATION_EXPORT const char *_Nullable APXLoc(int loc, const char *key);  // NULL when there is none
@@ -43,7 +43,8 @@ FOUNDATION_EXPORT const char *_Nullable APXRootData(const char *table, const cha
 FOUNDATION_EXPORT int APXLocaleIndex(NSLocale *_Nullable locale);  // the data to use; nil: the current locale's
 FOUNDATION_EXPORT const char *APXLocaleLanguage(NSLocale *_Nullable locale);
 FOUNDATION_EXPORT const char *APXLocaleRegion(NSLocale *_Nullable locale);  // "" when the locale names none and has no likely one
-FOUNDATION_EXPORT const char *APXLangOfData(int loc);  // for the plural rules
+FOUNDATION_EXPORT const char *APXLangOfData(int loc);
+FOUNDATION_EXPORT const char *APXPluralLang(int loc);  // for apx_plural_cardinal
 // The form of a "|"-separated list of plural forms ("name|1{0} day|o{0} days") for a number; NULL when there is none.
 // kind 0: by category (0...5); 'p' or 'd' (display name): that part. Copies into buf.
 FOUNDATION_EXPORT const char *_Nullable APXPluralForm(const char *_Nullable forms, int category, int kind, char *buf, size_t size);

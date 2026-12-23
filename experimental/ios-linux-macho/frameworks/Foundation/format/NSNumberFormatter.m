@@ -748,5 +748,5 @@ int APXPluralOfFormatted(int loc, double v, NSString *text, NSString *point) {
     if (c != '0') t = f, trimmed = visible;
   }
   shown += f * scale;
-  return apx_plural_cardinal(APXLangOfData(loc), shown, whole, visible, trimmed, f, t);
+  return apx_plural_cardinal(APXPluralLang(loc), shown, whole, visible, trimmed, f, t);
 }
