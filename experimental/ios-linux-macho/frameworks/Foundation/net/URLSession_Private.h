@@ -16,6 +16,8 @@
 // share none of these on iOS, unless it was given one. 0 is what everybody shares, where nobody is asked.
 - (int64_t)_apxConnections;
 - (void)_apxSetConnections:(int64_t)number;
+// The same for requests that ask this delegate alone: what one has let in says nothing about what another would.
+- (int64_t)_apxConnectionsOf:(id)delegate;
 // The Authorization header that a protection space on this origin accepted before.
 - (NSURLCredential *)_apxCredentialForOrigin:(NSString *)origin;
 - (void)_apxSetCredential:(NSURLCredential *)credential forOrigin:(NSString *)origin;

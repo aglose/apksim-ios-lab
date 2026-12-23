@@ -33,6 +33,7 @@ void CheckCookies(void);
 void CheckRefused(void);
 void CheckOwnTrust(void);
 void CheckOwnTrustByName(void);
+void CheckOldTrust(void);
 void CheckConnection(void);
 void CheckSlots(void);
 void CheckOffline(void);
