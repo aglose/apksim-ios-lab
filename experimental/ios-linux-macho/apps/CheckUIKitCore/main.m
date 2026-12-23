@@ -1,5 +1,5 @@
-// UIKit's core: views, layers, animations, scroll views and the application, checked from inside; then the screens that
-// check.py plays gestures on, whose events are printed. Expected values are what iOS does.
+// UIKit's core: views, layers, animations, scroll views and the application, checked from inside (checkcore://run);
+// then the screens that check.py plays gestures on, whose events are printed. Expected values are what iOS does.
 #import "check.h"
 #include <stdarg.h>
 #include <stdlib.h>
@@ -17,9 +17,39 @@ void event(NSString *format, ...) {
   printf("ev: %s\n", s.UTF8String);
   fflush(stdout);
 }
-void spin(double seconds) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
-BOOL spinUntil(double seconds, BOOL (^done)(void)) {
-  NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+void spin(double seconds) {
+  __block BOOL turned = NO;
+  dispatch_async(dispatch_get_main_queue(), ^{ turned = YES; });
+  do {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+    seconds = 0.01;
+  } while (!turned);
+}
+static double gFrozen;
+static void clockOf(CALayer *l, float speed, double offset) {
+  [CATransaction flush];
+  l.speed = speed;
+  l.timeOffset = offset;
+  [CATransaction flush];
+}
+void freeze(void) {
+  gFrozen = [stage.layer convertTime:CACurrentMediaTime() fromLayer:nil];
+  clockOf(stage.layer, 0, gFrozen);
+}
+void at(double seconds) { clockOf(stage.layer, 0, gFrozen + seconds); }
+static BOOL moves(CALayer *l) {
+  for (NSString *key in l.animationKeys)
+    if ([l animationForKey:key].removedOnCompletion) return YES;
+  for (CALayer *s in l.sublayers)
+    if (moves(s)) return YES;
+  return NO;
+}
+void thaw(void) {
+  clockOf(stage.layer, 1, 1000);
+  spinUntil(^{ return (BOOL)!moves(stage.layer); });
+}
+BOOL spinUntil(BOOL (^done)(void)) {
+  NSDate *end = [NSDate dateWithTimeIntervalSinceNow:20];
   while (!done()) {
     if (end.timeIntervalSinceNow < 0) return NO;
     spin(0.01);
@@ -88,16 +118,14 @@ static NSMutableArray<NSString *> *gCalls;
   [window makeKeyAndVisible];
   return YES;
 }
-- (void)applicationDidBecomeActive:(UIApplication *)app {
-  [self say:@"active"];
-  if (gLaunch) [self performSelector:@selector(run) withObject:nil afterDelay:0];
-}
+- (void)applicationDidBecomeActive:(UIApplication *)app { [self say:@"active"]; }
 - (void)applicationWillResignActive:(UIApplication *)app { [self say:@"resign"]; }
 - (void)applicationDidEnterBackground:(UIApplication *)app { [self say:@"background"]; }
 - (void)applicationWillEnterForeground:(UIApplication *)app { [self say:@"foreground"]; }
 - (void)applicationWillTerminate:(UIApplication *)app { [self say:@"terminate"]; }
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
   if ([url.host isEqualToString:@"sync"]) event(@"sync%@", url.path);
+  else if ([url.host isEqualToString:@"run"]) [self performSelector:@selector(run) withObject:nil afterDelay:0];
   else if ([url.host isEqualToString:@"screen"]) window.rootViewController = screenNamed(url.lastPathComponent);
   else event(@"open %@", url.absoluteString);
   return YES;
@@ -109,12 +137,14 @@ static NSMutableArray<NSString *> *gCalls;
       {"layers", layers}, {"animations", animations}, {"scrolling", scrolling}};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
     @autoreleasepool {
+      double began = CACurrentMediaTime();
       stage = [[UIView alloc] initWithFrame:window.bounds];
       [window.rootViewController.view addSubview:stage];
       [Calls take];
       int before = failures, count = checks;
       all[i].run();
-      printf("%s %s: %d checks\n", failures > before ? "FAIL" : "PASS", all[i].name, checks - count);
+      printf("%s %s: %d checks, %.1f s\n", failures > before ? "FAIL" : "PASS", all[i].name, checks - count,
+             CACurrentMediaTime() - began);
       fflush(stdout);
       [stage removeFromSuperview];
     }

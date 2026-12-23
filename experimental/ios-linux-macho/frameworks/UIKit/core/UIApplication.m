@@ -18,7 +18,8 @@ NSNotificationName const
     UIApplicationDidReceiveMemoryWarningNotification = @"UIApplicationDidReceiveMemoryWarningNotification",
     UIApplicationWillTerminateNotification = @"UIApplicationWillTerminateNotification",
     UIApplicationSignificantTimeChangeNotification = @"UIApplicationSignificantTimeChangeNotification",
-    UIApplicationWillChangeStatusBarOrientationNotification = @"UIApplicationWillChangeStatusBarOrientationNotification",
+    UIApplicationWillChangeStatusBarOrientationNotification =
+        @"UIApplicationWillChangeStatusBarOrientationNotification",
     UIApplicationDidChangeStatusBarOrientationNotification = @"UIApplicationDidChangeStatusBarOrientationNotification",
     UIApplicationWillChangeStatusBarFrameNotification = @"UIApplicationWillChangeStatusBarFrameNotification",
     UIApplicationDidChangeStatusBarFrameNotification = @"UIApplicationDidChangeStatusBarFrameNotification",
@@ -47,7 +48,8 @@ UIApplicationOpenURLOptionsKey const
     UIApplicationOpenURLOptionsOpenInPlaceKey = @"UIApplicationOpenURLOptionsOpenInPlaceKey";
 UIApplicationOpenExternalURLOptionsKey const UIApplicationOpenURLOptionUniversalLinksOnly =
     @"UIApplicationOpenURLOptionUniversalLinksOnly";
-UIApplicationExtensionPointIdentifier const UIApplicationKeyboardExtensionPointIdentifier = @"com.apple.keyboard-service";
+UIApplicationExtensionPointIdentifier const UIApplicationKeyboardExtensionPointIdentifier =
+    @"com.apple.keyboard-service";
 
 @implementation UIApplicationShortcutIcon
 + (instancetype)iconWithType:(NSInteger)type {
@@ -113,7 +115,8 @@ static void post(NSString *name) {
   return gApp;
 }
 - (instancetype)init {
-  if (gApp) [NSException raise:NSInternalInconsistencyException format:@"There can only be one UIApplication instance."];
+  if (gApp)
+    [NSException raise:NSInternalInconsistencyException format:@"There can only be one UIApplication instance."];
   if ((self = [super init])) {
     gApp = self;
     _shakes = YES;
@@ -157,7 +160,8 @@ static void post(NSString *name) {
   if (!action) return NO;
   if (!target) {
     target = [ApxFirstResponder() targetForAction:action withSender:sender];
-    if (!target && [sender isKindOfClass:[UIResponder class]]) target = [sender targetForAction:action withSender:sender];
+    if (!target && [sender isKindOfClass:[UIResponder class]])
+      target = [sender targetForAction:action withSender:sender];
     if (!target) target = [self targetForAction:action withSender:sender];
     if (!target && [_delegate respondsToSelector:action]) target = _delegate;
   }
@@ -242,8 +246,9 @@ static BOOL ownScheme(NSString *scheme) {
 }
 // Schemes some app of the system answers.
 static BOOL systemScheme(NSString *scheme) {
-  return scheme && [@[ @"http", @"https", @"mailto", @"tel", @"sms", @"facetime", @"app-settings", @"itms-apps", @"maps" ]
-                       containsObject:scheme.lowercaseString];
+  return scheme &&
+         [@[ @"http", @"https", @"mailto", @"tel", @"sms", @"facetime", @"app-settings", @"itms-apps", @"maps" ]
+             containsObject:scheme.lowercaseString];
 }
 - (BOOL)canOpenURL:(NSURL *)url {
   return ownScheme(url.scheme) || systemScheme(url.scheme);
@@ -378,7 +383,8 @@ static void activate(void) {
 void ApxAppResignActive(void) {
   if (gState != UIApplicationStateActive) return;
   id<UIApplicationDelegate> d = gApp.delegate;
-  if (!ApxSceneStep(UISceneWillDeactivateNotification) && [d respondsToSelector:@selector(applicationWillResignActive:)]) {
+  if (!ApxSceneStep(UISceneWillDeactivateNotification) &&
+      [d respondsToSelector:@selector(applicationWillResignActive:)]) {
     [d applicationWillResignActive:gApp];
   }
   post(UIApplicationWillResignActiveNotification);
@@ -528,7 +534,8 @@ int UIApplicationMain(int argc, char *argv[], NSString *principal, NSString *del
       Class d = NSClassFromString(delegateName);
       if (!d) {
         [NSException raise:NSInternalInconsistencyException format:@"Unable to instantiate the UIApplication delegate "
-                                                                    "instance. No class named %@ is loaded.", delegateName];
+                                                                    "instance. No class named %@ is loaded.",
+                                                                   delegateName];
       }
       if (d == c) app.delegate = (id<UIApplicationDelegate>)app;
       else [app _apxKeepDelegate:[[d alloc] init]];

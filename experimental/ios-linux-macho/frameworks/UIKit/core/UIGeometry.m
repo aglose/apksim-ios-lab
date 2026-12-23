@@ -10,7 +10,8 @@ NSString *NSStringFromCGPoint(CGPoint p) { return [NSString stringWithFormat:@"{
 NSString *NSStringFromCGVector(CGVector v) { return [NSString stringWithFormat:@"{%.17g, %.17g}", v.dx, v.dy]; }
 NSString *NSStringFromCGSize(CGSize s) { return [NSString stringWithFormat:@"{%.17g, %.17g}", s.width, s.height]; }
 NSString *NSStringFromCGRect(CGRect r) {
-  return [NSString stringWithFormat:@"{{%.17g, %.17g}, {%.17g, %.17g}}", r.origin.x, r.origin.y, r.size.width, r.size.height];
+  return [NSString
+      stringWithFormat:@"{{%.17g, %.17g}, {%.17g, %.17g}}", r.origin.x, r.origin.y, r.size.width, r.size.height];
 }
 NSString *NSStringFromCGAffineTransform(CGAffineTransform t) {
   return [NSString stringWithFormat:@"[%.17g, %.17g, %.17g, %.17g, %.17g, %.17g]", t.a, t.b, t.c, t.d, t.tx, t.ty];
