@@ -37,7 +37,8 @@ static NSString *plural(NSString *language, unsigned long long n) {
   BOOL teens = m100 >= 11 && m100 <= 14, few = m10 >= 2 && m10 <= 4 && !(m100 >= 12 && m100 <= 14);
 #define IS(x) (!strncmp(l, x, 2) && (!l[2] || l[2] == '-' || l[2] == '_'))
   if (IS("ja") || IS("zh") || IS("ko") || IS("vi") || IS("th") || IS("id") || IS("ms")) return @"other";
-  if (IS("fr") || (IS("pt") && !strstr(l, "pt-pt")) || IS("hi") || IS("bn") || IS("fa")) return n <= 1 ? @"one" : @"other";
+  if (IS("fr") || (IS("pt") && !strstr(l, "pt-pt")) || IS("hi") || IS("bn") || IS("fa"))
+    return n <= 1 ? @"one" : @"other";
   if (IS("ru") || IS("uk") || IS("be"))
     return m10 == 1 && m100 != 11 ? @"one" : few ? @"few" : @"many";
   if (IS("sr") || IS("hr") || IS("bs")) return m10 == 1 && m100 != 11 ? @"one" : few ? @"few" : @"other";
@@ -46,7 +47,11 @@ static NSString *plural(NSString *language, unsigned long long n) {
   if (IS("lt")) return m100 >= 11 && m100 <= 19 ? @"other" : m10 == 1 ? @"one" : m10 ? @"few" : @"other";
   if (IS("lv")) return !m10 || (m100 >= 11 && m100 <= 19) ? @"zero" : m10 == 1 ? @"one" : @"other";
   if (IS("ro")) return n == 1 ? @"one" : !n || (m100 >= 1 && m100 <= 19) ? @"few" : @"other";
-  if (IS("ar")) return n < 3 ? (n ? n == 1 ? @"one" : @"two" : @"zero") : m100 >= 3 && m100 <= 10 ? @"few" : m100 >= 11 ? @"many" : @"other";
+  if (IS("ar"))
+    return n < 3                     ? (n ? n == 1 ? @"one" : @"two" : @"zero")
+           : m100 >= 3 && m100 <= 10 ? @"few"
+           : m100 >= 11              ? @"many"
+                                     : @"other";
   if (IS("he")) return n == 1 ? @"one" : n == 2 ? @"two" : @"other";
   if (IS("sl")) return m100 == 1 ? @"one" : m100 == 2 ? @"two" : m100 == 3 || m100 == 4 ? @"few" : @"other";
   if (IS("is") || IS("mk")) return m10 == 1 && m100 != 11 ? @"one" : @"other";
@@ -55,7 +60,8 @@ static NSString *plural(NSString *language, unsigned long long n) {
 }
 // Writes `format` with every conversion numbered and every %#@name@ replaced by its variant. next: the next argument;
 // fixed: the argument all conversions without a number refer to (inside a variant), or -1.
-static void expand(APXBuf *b, __NSLocalizedString *s, NSString *format, int *next, int fixed, const int64_t *args, int depth) {
+static void expand(APXBuf *b, __NSLocalizedString *s, NSString *format, int *next, int fixed, const int64_t *args,
+                   int depth) {
   APXStr f = APXStrOpen(format);
   for (NSUInteger i = 0; i < f.n; i++) {
     uint16_t c = APXAt(&f, i);
@@ -63,7 +69,10 @@ static void expand(APXBuf *b, __NSLocalizedString *s, NSString *format, int *nex
     if (APXAt(&f, i + 1) == '%') { APXBufAscii(b, "%%", 2); i++; continue; }
     NSUInteger j = i + 1, digits = 0;
     int number = 0;
-    while (j < f.n && APXAt(&f, j) >= '0' && APXAt(&f, j) <= '9') { number = number * 10 + APXAt(&f, j++) - '0'; digits++; }
+    while (j < f.n && APXAt(&f, j) >= '0' && APXAt(&f, j) <= '9') {
+      number = number * 10 + APXAt(&f, j++) - '0';
+      digits++;
+    }
     BOOL numbered = digits && j < f.n && APXAt(&f, j) == '$';
     if (numbered) j++;
     else j = i + 1;
@@ -72,7 +81,8 @@ static void expand(APXBuf *b, __NSLocalizedString *s, NSString *format, int *nex
     if (j + 1 < f.n && APXAt(&f, j) == '#' && APXAt(&f, j + 1) == '@') {
       NSRange end = [format rangeOfString:@"@" options:NSLiteralSearch range:NSMakeRange(j + 2, f.n - j - 2)];
       if (end.location != NSNotFound) {
-        NSDictionary *v = [s->_config objectForKey:[format substringWithRange:NSMakeRange(j + 2, end.location - j - 2)]];
+        NSDictionary *v =
+            [s->_config objectForKey:[format substringWithRange:NSMakeRange(j + 2, end.location - j - 2)]];
         NSString *type = [v objectForKey:@"NSStringFormatValueTypeKey"] ?: @"d", *variant = nil;
         if ([[v objectForKey:@"NSStringFormatSpecTypeKey"] isEqual:@"NSStringDeviceSpecificRuleType"]) {
           variant = [v objectForKey:@"iphone"];
@@ -83,7 +93,10 @@ static void expand(APXBuf *b, __NSLocalizedString *s, NSString *format, int *nex
           else if ([type isEqualToString:@"@"]) n = [(NSNumber *)(void *)n longLongValue];
           else if (![type hasPrefix:@"l"] && ![type hasPrefix:@"q"] && ![type hasPrefix:@"z"]) n = (int32_t)n;
           if (!n) variant = [v objectForKey:@"zero"];
-          if (!variant) variant = [v objectForKey:n == -1 && [type hasSuffix:@"f"] ? @"other" : plural(s->_language, (unsigned long long)llabs(n))];
+          if (!variant)
+            variant =
+                [v objectForKey:n == -1 && [type hasSuffix:@"f"] ? @"other"
+                                                                 : plural(s->_language, (unsigned long long)llabs(n))];
         }
         if (!variant) variant = [v objectForKey:@"other"];
         if (variant && depth < 8) expand(b, s, variant, next, arg, args, depth + 1);
@@ -193,7 +206,8 @@ static NSString *framework_folder(NSString *executable) {
     if ([path hasPrefix:[[self mainBundle] bundlePath]] || ![[path lastPathComponent] hasPrefix:@"ApksimKit"]) break;
     const char *name = class_getName(c);
     BOOL ui = !strncmp(name, "UI", 2) || !strncmp(name, "_UI", 3);
-    return [self _apxAt:ui ? @"/System/Library/Frameworks/UIKit.framework" : @"/System/Library/Frameworks/Foundation.framework"];
+    return [self
+        _apxAt:ui ? @"/System/Library/Frameworks/UIKit.framework" : @"/System/Library/Frameworks/Foundation.framework"];
   }
   return [self mainBundle];
 }
@@ -234,7 +248,10 @@ static NSString *framework_folder(NSString *executable) {
                    [[_path lastPathComponent] stringByDeletingPathExtension];
   return [self pathForAuxiliaryExecutable:name];
 }
-- (NSURL *)executableURL { NSString *p = [self executablePath]; return p ? [NSURL fileURLWithPath:p isDirectory:NO] : nil; }
+- (NSURL *)executableURL {
+  NSString *p = [self executablePath];
+  return p ? [NSURL fileURLWithPath:p isDirectory:NO] : nil;
+}
 - (NSString *)pathForAuxiliaryExecutable:(NSString *)name {
   NSString *p = [_path stringByAppendingPathComponent:name];
   return access([p fileSystemRepresentation], F_OK) ? nil : p;
@@ -251,7 +268,8 @@ static NSString *framework_folder(NSString *executable) {
   if (_loaded) return YES;
   NSString *p = [self executablePath];
   if (p && dlopen([p fileSystemRepresentation], 1)) return _loaded = YES;
-  if (error) *error = APXCocoaError(p ? NSExecutableNotLoadableError : NSFileNoSuchFileError, p ? @(dlerror() ?: "") : nil);
+  if (error)
+    *error = APXCocoaError(p ? NSExecutableNotLoadableError : NSFileNoSuchFileError, p ? @(dlerror() ?: "") : nil);
   return NO;
 }
 
@@ -290,7 +308,8 @@ static NSString *framework_folder(NSString *executable) {
       NSMutableArray *a = [NSMutableArray array];
       for (NSString *name in [[self _apxFolder:@""] allObjects])
         if ([[name pathExtension] isEqualToString:@"lproj"]) [a addObject:[name stringByDeletingPathExtension]];
-      for (NSString *name in [[self infoDictionary] objectForKey:@"CFBundleLocalizations"]) if (![a containsObject:name]) [a addObject:name];
+      for (NSString *name in [[self infoDictionary] objectForKey:@"CFBundleLocalizations"])
+        if (![a containsObject:name]) [a addObject:name];
       _localizations = [[a sortedArrayUsingSelector:@selector(compare:)] copy];
     }
   }
@@ -299,12 +318,25 @@ static NSString *framework_folder(NSString *executable) {
 - (NSString *)developmentLocalization { return [[self infoDictionary] objectForKey:@"CFBundleDevelopmentRegion"]; }
 static NSString *normal(NSString *language) {
   static NSDictionary *old;
-  if (!old) old = [@{@"english" : @"en", @"french" : @"fr", @"german" : @"de", @"spanish" : @"es", @"italian" : @"it",
-                     @"japanese" : @"ja", @"dutch" : @"nl", @"zh-cn" : @"zh-hans", @"zh-tw" : @"zh-hant", @"zh-hk" : @"zh-hant-hk"} copy];
+  if (!old)
+    old = [@{
+      @"english" : @"en",
+      @"french" : @"fr",
+      @"german" : @"de",
+      @"spanish" : @"es",
+      @"italian" : @"it",
+      @"japanese" : @"ja",
+      @"dutch" : @"nl",
+      @"zh-cn" : @"zh-hans",
+      @"zh-tw" : @"zh-hant",
+      @"zh-hk" : @"zh-hant-hk"
+    } copy];
   NSString *s = [[language stringByReplacingOccurrencesOfString:@"_" withString:@"-"] lowercaseString];
   return [old objectForKey:s] ?: s;
 }
-+ (NSArray *)preferredLocalizationsFromArray:(NSArray *)have { return [self preferredLocalizationsFromArray:have forPreferences:nil]; }
++ (NSArray *)preferredLocalizationsFromArray:(NSArray *)have {
+  return [self preferredLocalizationsFromArray:have forPreferences:nil];
+}
 + (NSArray *)preferredLocalizationsFromArray:(NSArray *)have forPreferences:(NSArray *)wanted {
   if (!wanted) wanted = [[NSUserDefaults standardUserDefaults] stringArrayForKey:@"AppleLanguages"];
   for (NSString *want in wanted) {
@@ -319,7 +351,8 @@ static NSString *normal(NSString *language) {
     if (![found count]) {  // another region's variety of the language, but not another script's
       NSString *language = [[normal(want) componentsSeparatedByString:@"-"] firstObject];
       for (NSString *h in have) {
-        if (![normal(h) hasPrefix:[language stringByAppendingString:@"-"]] || [language isEqualToString:@"zh"]) continue;
+        if (![normal(h) hasPrefix:[language stringByAppendingString:@"-"]] || [language isEqualToString:@"zh"])
+          continue;
         [found addObject:h];
         break;
       }
@@ -385,7 +418,10 @@ static NSString *normal(NSString *language) {
 - (NSString *)_apxLook:(NSString *)name type:(NSString *)ext in:(NSString *)sub localization:(NSString *)only {
   if ([ext hasPrefix:@"."]) ext = [ext substringFromIndex:1];
   NSString *inner = [name stringByDeletingLastPathComponent];
-  if ([inner length]) { sub = [sub length] ? [sub stringByAppendingPathComponent:inner] : inner; name = [name lastPathComponent]; }
+  if ([inner length]) {
+    sub = [sub length] ? [sub stringByAppendingPathComponent:inner] : inner;
+    name = [name lastPathComponent];
+  }
   if (![ext length] && [name length]) { ext = [name pathExtension]; name = [name stringByDeletingPathExtension]; }
   for (NSString *place in [self _apxPlaces:sub localization:only]) {
     NSSet *names = [self _apxFolder:place];
@@ -393,7 +429,8 @@ static NSString *normal(NSString *language) {
     NSString *found = nil;
     if ([name length]) {
       NSString *full = [ext length] ? [NSString stringWithFormat:@"%@.%@", name, ext] : name;
-      NSString *phone = [ext length] ? [NSString stringWithFormat:@"%@~iphone.%@", name, ext] : [name stringByAppendingString:@"~iphone"];
+      NSString *phone = [ext length] ? [NSString stringWithFormat:@"%@~iphone.%@", name, ext]
+                                     : [name stringByAppendingString:@"~iphone"];
       found = [names member:phone] ?: [names member:full];
     } else {
       for (NSString *n in [[names allObjects] sortedArrayUsingSelector:@selector(compare:)])
@@ -403,22 +440,32 @@ static NSString *normal(NSString *language) {
   }
   return nil;
 }
-- (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext { return [self _apxLook:name type:ext in:nil localization:nil]; }
+- (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext {
+  return [self _apxLook:name type:ext in:nil localization:nil];
+}
 - (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)sub {
   return [self _apxLook:name type:ext in:sub localization:nil];
 }
-- (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)sub forLocalization:(NSString *)l {
+- (NSString *)pathForResource:(NSString *)name
+                       ofType:(NSString *)ext
+                  inDirectory:(NSString *)sub
+              forLocalization:(NSString *)l {
   return [self _apxLook:name type:ext in:sub localization:l];
 }
 + (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)path {
   return [[self bundleWithPath:path] pathForResource:name ofType:ext];
 }
 static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path] : nil; }
-- (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext { return url_of([self pathForResource:name ofType:ext]); }
+- (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext {
+  return url_of([self pathForResource:name ofType:ext]);
+}
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)sub {
   return url_of([self pathForResource:name ofType:ext inDirectory:sub]);
 }
-- (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)sub localization:(NSString *)l {
+- (NSURL *)URLForResource:(NSString *)name
+            withExtension:(NSString *)ext
+             subdirectory:(NSString *)sub
+             localization:(NSString *)l {
   return url_of([self _apxLook:name type:ext in:sub localization:l]);
 }
 - (NSArray *)pathsForResourcesOfType:(NSString *)ext inDirectory:(NSString *)sub {
@@ -479,14 +526,18 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
 @end
 
 // ---- CFBundle ----
-const CFStringRef kCFBundleInfoDictionaryVersionKey = (CFStringRef)@"CFBundleInfoDictionaryVersion",
-                  kCFBundleExecutableKey = (CFStringRef)@"CFBundleExecutable",
-                  kCFBundleIdentifierKey = (CFStringRef)@"CFBundleIdentifier", kCFBundleVersionKey = (CFStringRef)@"CFBundleVersion",
-                  kCFBundleDevelopmentRegionKey = (CFStringRef)@"CFBundleDevelopmentRegion",
-                  kCFBundleNameKey = (CFStringRef)@"CFBundleName", kCFBundleLocalizationsKey = (CFStringRef)@"CFBundleLocalizations";
+const CFStringRef kCFBundleInfoDictionaryVersionKey = (CFStringRef) @"CFBundleInfoDictionaryVersion",
+                  kCFBundleExecutableKey = (CFStringRef) @"CFBundleExecutable",
+                  kCFBundleIdentifierKey = (CFStringRef) @"CFBundleIdentifier",
+                  kCFBundleVersionKey = (CFStringRef) @"CFBundleVersion",
+                  kCFBundleDevelopmentRegionKey = (CFStringRef) @"CFBundleDevelopmentRegion",
+                  kCFBundleNameKey = (CFStringRef) @"CFBundleName",
+                  kCFBundleLocalizationsKey = (CFStringRef) @"CFBundleLocalizations";
 #define B(b) ((NSBundle *)(b))
 CFBundleRef CFBundleGetMainBundle(void) { return (CFBundleRef)[NSBundle mainBundle]; }
-CFBundleRef CFBundleGetBundleWithIdentifier(CFStringRef name) { return (CFBundleRef)[NSBundle bundleWithIdentifier:(NSString *)name]; }
+CFBundleRef CFBundleGetBundleWithIdentifier(CFStringRef name) {
+  return (CFBundleRef)[NSBundle bundleWithIdentifier:(NSString *)name];
+}
 CFTypeRef CFBundleGetValueForInfoDictionaryKey(CFBundleRef b, CFStringRef key) {
   return (CFTypeRef)[B(b) objectForInfoDictionaryKey:(NSString *)key];
 }
@@ -495,8 +546,10 @@ CFStringRef CFBundleGetIdentifier(CFBundleRef b) { return (CFStringRef)[B(b) bun
 CFURLRef CFBundleCopyBundleURL(CFBundleRef b) { return (CFURLRef)[[B(b) bundleURL] retain]; }
 CFURLRef CFBundleCopyResourcesDirectoryURL(CFBundleRef b) { return (CFURLRef)[[B(b) resourceURL] retain]; }
 CFURLRef CFBundleCopyResourceURL(CFBundleRef b, CFStringRef name, CFStringRef type, CFStringRef sub) {
-  return (CFURLRef)[[B(b) URLForResource:(NSString *)name withExtension:(NSString *)type subdirectory:(NSString *)sub] retain];
+  return (CFURLRef)[[B(b) URLForResource:(NSString *)name withExtension:(NSString *)type
+                            subdirectory:(NSString *)sub] retain];
 }
 CFStringRef CFBundleCopyLocalizedString(CFBundleRef b, CFStringRef key, CFStringRef value, CFStringRef table) {
-  return (CFStringRef)[[B(b) localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)table] copy];
+  return (CFStringRef)[[B(b) localizedStringForKey:(NSString *)key value:(NSString *)value
+                                             table:(NSString *)table] copy];
 }

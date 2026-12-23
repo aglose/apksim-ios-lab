@@ -10,9 +10,10 @@ int apx_run_loop_pass(void);  // all that is ready now, without waiting; how man
 #import <Foundation/Foundation.h>
 FOUNDATION_EXPORT NSRunLoop *APXRunLoopOfThread(NSThread *t);
 // source: a run that ends after one source ends after this block.
-FOUNDATION_EXPORT void APXRunLoopPerform(NSRunLoop *loop, NSArray<NSRunLoopMode> *modes, BOOL source, void (^block)(void));
-// For UIKit, on the main thread: a scroll view starts or stops following a finger or slowing down. Meanwhile the main loop is
-// in UITrackingRunLoopMode, where timers of the default mode wait, as on iOS.
+FOUNDATION_EXPORT void APXRunLoopPerform(NSRunLoop *loop, NSArray<NSRunLoopMode> *modes, BOOL source,
+                                         void (^block)(void));
+// For UIKit, on the main thread: a scroll view starts or stops following a finger or slowing down. Meanwhile the main
+// loop is in UITrackingRunLoopMode, where timers of the default mode wait, as on iOS.
 FOUNDATION_EXPORT void APXRunLoopTracking(BOOL on);
 #endif
 #endif

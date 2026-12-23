@@ -1,6 +1,6 @@
-// NSRunLoop, NSTimer, delayed performing and CFRunLoop. The main thread's loop is the host's (runtime/dispatch.c); other
-// threads have a small one of their own. A mode is a bit; what is due in another mode than the running one waits for its
-// own, except that GCD's main queue runs in every mode of the main loop. APX_NO_ARC
+// NSRunLoop, NSTimer, delayed performing and CFRunLoop. The main thread's loop is the host's (runtime/dispatch.c);
+// other threads have a small one of their own. A mode is a bit; what is due in another mode than the running one waits
+// for its own, except that GCD's main queue runs in every mode of the main loop. APX_NO_ARC
 #import "Foundation_Private.h"
 #import "ApxLoop.h"
 #include <objc/message.h>
@@ -68,7 +68,9 @@ static uint32_t mode_bit(NSString *mode) {
   static NSMutableArray *names;
   if (!mode || mode == NSDefaultRunLoopMode) return DEFAULT;
   @synchronized([NSRunLoop class]) {
-    if (!names) names = [[NSMutableArray alloc] initWithObjects:NSDefaultRunLoopMode, NSRunLoopCommonModes, @"UITrackingRunLoopMode", nil];
+    if (!names)
+      names = [[NSMutableArray alloc]
+          initWithObjects:NSDefaultRunLoopMode, NSRunLoopCommonModes, @"UITrackingRunLoopMode", nil];
     NSUInteger i = [names indexOfObject:mode];
     if (i == NSNotFound) { i = [names count]; [names addObject:[[mode copy] autorelease]]; }
     if (i > 31) APXRaise(NSInternalInconsistencyException, @"*** more than 32 run loop modes");
@@ -92,7 +94,9 @@ static uint32_t mode_bits(NSArray *modes) {
   BOOL _waiting, _told, _served;  // told: of this turn's timers and sources; served: a source, in this turn
   NSString *_mode;
 }
-static BOOL in_mode(NSRunLoop *l, uint32_t modes, uint32_t mode) { return modes & mode || (modes & COMMON && l->_common & mode); }
+static BOOL in_mode(NSRunLoop *l, uint32_t modes, uint32_t mode) {
+  return modes & mode || (modes & COMMON && l->_common & mode);
+}
 static BOOL active(NSRunLoop *l, uint32_t modes) { return in_mode(l, modes, l->_running ?: DEFAULT); }
 - (id)init {
   if ((self = [super init])) {
@@ -136,7 +140,9 @@ NSRunLoop *APXRunLoopOfThread(NSThread *t) {
     return loop;
   }
 }
-+ (NSRunLoop *)currentRunLoop { return apx_is_main_thread() ? [self mainRunLoop] : APXRunLoopOfThread([NSThread currentThread]); }
++ (NSRunLoop *)currentRunLoop {
+  return apx_is_main_thread() ? [self mainRunLoop] : APXRunLoopOfThread([NSThread currentThread]);
+}
 - (CFRunLoopRef)getCFRunLoop { return (CFRunLoopRef)self; }
 - (NSRunLoopMode)currentMode { return _mode ?: _main ? NSDefaultRunLoopMode : nil; }
 
@@ -414,7 +420,12 @@ static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL o
 
 // ---- NSTimer ----
 @implementation NSTimer
-- (id)initWithFireDate:(NSDate *)date interval:(NSTimeInterval)ti target:(id)t selector:(SEL)s userInfo:(id)ui repeats:(BOOL)rep {
+- (id)initWithFireDate:(NSDate *)date
+              interval:(NSTimeInterval)ti
+                target:(id)t
+              selector:(SEL)s
+              userInfo:(id)ui
+               repeats:(BOOL)rep {
   if (!date) APXRaise(NSInvalidArgumentException, @"*** %@: date cannot be nil", APXMethodName(self, _cmd));
   if ((self = [super init])) {
     _at = apx_now() + [date timeIntervalSinceNow];
@@ -427,10 +438,13 @@ static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL o
 }
 - (id)initWithFireDate:(NSDate *)date interval:(NSTimeInterval)ti repeats:(BOOL)rep block:(void (^)(NSTimer *))block {
   if (!block) APXRaise(NSInvalidArgumentException, @"*** %@: block cannot be nil", APXMethodName(self, _cmd));
-  if ((self = [self initWithFireDate:date interval:ti target:(id _Nonnull)nil selector:(SEL _Nonnull)NULL userInfo:nil repeats:rep])) _block = [block copy];
+  if ((self = [self initWithFireDate:date interval:ti target:(id _Nonnull)nil selector:(SEL _Nonnull)NULL userInfo:nil
+                             repeats:rep]))
+    _block = [block copy];
   return self;
 }
-static NSTimer *make_timer(NSTimeInterval ti, id target, SEL sel, id info, void (^block)(NSTimer *), NSInvocation *inv, BOOL rep) {
+static NSTimer *make_timer(NSTimeInterval ti, id target, SEL sel, id info, void (^block)(NSTimer *), NSInvocation *inv,
+                           BOOL rep) {
   NSDate *date = [NSDate dateWithTimeIntervalSinceNow:MAX(ti, 0.0001)];
   NSTimer *t = [[NSTimer alloc] initWithFireDate:date interval:ti target:target selector:sel userInfo:info repeats:rep];
   t->_block = [block copy];
@@ -448,7 +462,11 @@ static NSTimer *schedule(NSTimer *t) { [[NSRunLoop currentRunLoop] addTimer:t fo
 + (NSTimer *)timerWithTimeInterval:(NSTimeInterval)ti target:(id)t selector:(SEL)s userInfo:(id)ui repeats:(BOOL)r {
   return make_timer(ti, t, s, ui, nil, nil, r);
 }
-+ (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)ti target:(id)t selector:(SEL)s userInfo:(id)ui repeats:(BOOL)r {
++ (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)ti
+                                     target:(id)t
+                                   selector:(SEL)s
+                                   userInfo:(id)ui
+                                    repeats:(BOOL)r {
   return schedule(make_timer(ti, t, s, ui, nil, nil, r));
 }
 + (NSTimer *)timerWithTimeInterval:(NSTimeInterval)ti repeats:(BOOL)r block:(void (^)(NSTimer *))block {
@@ -552,7 +570,8 @@ static void cancel(id target, SEL sel, id arg) {
   @synchronized([_APXDelayedPerform class]) {
     for (NSUInteger i = [delayed count]; i--;) {
       _APXDelayedPerform *p = [delayed objectAtIndex:i];
-      if (p->_target != target || (sel && (p->_selector != sel || (p->_arg != arg && ![p->_arg isEqual:arg])))) continue;
+      if (p->_target != target || (sel && (p->_selector != sel || (p->_arg != arg && ![p->_arg isEqual:arg]))))
+        continue;
       if (!found) found = [NSMutableArray array];
       [found addObject:p];
       [delayed removeObjectAtIndex:i];
@@ -560,7 +579,9 @@ static void cancel(id target, SEL sel, id arg) {
   }
   for (_APXDelayedPerform *p in found) [p->_timer invalidate];
 }
-+ (void)cancelPreviousPerformRequestsWithTarget:(id)target selector:(SEL)sel object:(id)arg { cancel(target, sel, arg); }
++ (void)cancelPreviousPerformRequestsWithTarget:(id)target selector:(SEL)sel object:(id)arg {
+  cancel(target, sel, arg);
+}
 + (void)cancelPreviousPerformRequestsWithTarget:(id)target { cancel(target, NULL, nil); }
 @end
 
@@ -569,7 +590,11 @@ static void cancel(id target, SEL sel, id arg) {
 - (void)dealloc { if (_context.release && _context.info) _context.release(_context.info); [super dealloc]; }
 @end
 @implementation __CFRunLoopObserver
-- (void)dealloc { [_block release]; if (_context.release && _context.info) _context.release(_context.info); [super dealloc]; }
+- (void)dealloc {
+  [_block release];
+  if (_context.release && _context.info) _context.release(_context.info);
+  [super dealloc];
+}
 @end
 CFRunLoopRef CFRunLoopGetCurrent(void) { return (CFRunLoopRef)[NSRunLoop currentRunLoop]; }
 CFRunLoopRef CFRunLoopGetMain(void) { return (CFRunLoopRef)[NSRunLoop mainRunLoop]; }
@@ -594,10 +619,12 @@ static NSArray *modes_of(CFTypeRef mode) {  // a mode or an array of them
 void CFRunLoopPerformBlock(CFRunLoopRef rl, CFTypeRef mode, void (^block)(void)) {
   APXRunLoopPerform((NSRunLoop *)rl, modes_of(mode), NO, block);
 }
-void CFRunLoopAddCommonMode(CFRunLoopRef rl, CFRunLoopMode mode) { ((NSRunLoop *)rl)->_common |= mode_bit((NSString *)mode); }
+void CFRunLoopAddCommonMode(CFRunLoopRef rl, CFRunLoopMode mode) {
+  ((NSRunLoop *)rl)->_common |= mode_bit((NSString *)mode);
+}
 
-static CFRunLoopObserverRef make_observer(CFOptionFlags what, Boolean repeats, CFIndex order, CFRunLoopObserverCallBack fn,
-                                          CFRunLoopObserverContext *ctx, id block) {
+static CFRunLoopObserverRef make_observer(CFOptionFlags what, Boolean repeats, CFIndex order,
+                                          CFRunLoopObserverCallBack fn, CFRunLoopObserverContext *ctx, id block) {
   __CFRunLoopObserver *o = [[__CFRunLoopObserver alloc] init];
   o->_activities = what;
   o->_repeats = repeats;
@@ -607,7 +634,8 @@ static CFRunLoopObserverRef make_observer(CFOptionFlags what, Boolean repeats, C
   if (ctx) { o->_context = *ctx; if (ctx->retain && ctx->info) o->_context.info = (void *)ctx->retain(ctx->info); }
   return (CFRunLoopObserverRef)o;
 }
-CFRunLoopObserverRef CFRunLoopObserverCreateWithHandler(CFAllocatorRef a, CFOptionFlags what, Boolean repeats, CFIndex order,
+CFRunLoopObserverRef CFRunLoopObserverCreateWithHandler(CFAllocatorRef a, CFOptionFlags what, Boolean repeats,
+                                                        CFIndex order,
                                                         void (^block)(CFRunLoopObserverRef, CFRunLoopActivity)) {
   return make_observer(what, repeats, order, NULL, NULL, block);
 }
@@ -634,7 +662,8 @@ void CFRunLoopRemoveObserver(CFRunLoopRef rl, CFRunLoopObserverRef ref, CFRunLoo
 }
 Boolean CFRunLoopContainsObserver(CFRunLoopRef rl, CFRunLoopObserverRef o, CFRunLoopMode mode) {
   NSRunLoop *l = (NSRunLoop *)rl;
-  return [l->_observers indexOfObjectIdenticalTo:(id)o] != NSNotFound && in_mode(l, ((__CFRunLoopObserver *)o)->_modes, mode_bit((NSString *)mode));
+  return [l->_observers indexOfObjectIdenticalTo:(id)o] != NSNotFound &&
+         in_mode(l, ((__CFRunLoopObserver *)o)->_modes, mode_bit((NSString *)mode));
 }
 CFOptionFlags CFRunLoopObserverGetActivities(CFRunLoopObserverRef o) { return ((__CFRunLoopObserver *)o)->_activities; }
 CFIndex CFRunLoopObserverGetOrder(CFRunLoopObserverRef o) { return ((__CFRunLoopObserver *)o)->_order; }
@@ -681,14 +710,17 @@ Boolean CFRunLoopContainsSource(CFRunLoopRef rl, CFRunLoopSourceRef source, CFRu
   __CFRunLoopSource *s = (__CFRunLoopSource *)source;
   return s->_loop == (NSRunLoop *)rl && in_mode(s->_loop, s->_modes, mode_bit((NSString *)mode));
 }
-void CFRunLoopSourceSignal(CFRunLoopSourceRef source) {  // the loop looks at it on its next turn; CFRunLoopWakeUp brings that
+void CFRunLoopSourceSignal(
+    CFRunLoopSourceRef source) {  // the loop looks at it on its next turn; CFRunLoopWakeUp brings that
   __CFRunLoopSource *s = (__CFRunLoopSource *)source;
   if (s->_invalid) return;
   s->_signalled = YES;
   if (s->_loop && s->_loop->_main) apx_main_async(main_sources, NULL);
 }
 CFIndex CFRunLoopSourceGetOrder(CFRunLoopSourceRef s) { return ((__CFRunLoopSource *)s)->_order; }
-void CFRunLoopSourceGetContext(CFRunLoopSourceRef s, CFRunLoopSourceContext *out) { *out = ((__CFRunLoopSource *)s)->_context; }
+void CFRunLoopSourceGetContext(CFRunLoopSourceRef s, CFRunLoopSourceContext *out) {
+  *out = ((__CFRunLoopSource *)s)->_context;
+}
 void CFRunLoopSourceInvalidate(CFRunLoopSourceRef source) {
   __CFRunLoopSource *s = (__CFRunLoopSource *)source;
   if (s->_invalid) return;
@@ -698,11 +730,14 @@ void CFRunLoopSourceInvalidate(CFRunLoopSourceRef source) {
 Boolean CFRunLoopSourceIsValid(CFRunLoopSourceRef s) { return !((__CFRunLoopSource *)s)->_invalid; }
 
 static NSTimer *cf_timer(CFAbsoluteTime at, CFTimeInterval interval) {
-  return [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceReferenceDate:at] interval:interval target:(id _Nonnull)nil
-                                  selector:(SEL _Nonnull)NULL userInfo:nil repeats:interval > 0];
+  return [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceReferenceDate:at] interval:interval
+                                    target:(id _Nonnull)nil
+                                  selector:(SEL _Nonnull)NULL
+                                  userInfo:nil
+                                   repeats:interval > 0];
 }
-CFRunLoopTimerRef CFRunLoopTimerCreateWithHandler(CFAllocatorRef a, CFAbsoluteTime at, CFTimeInterval interval, CFOptionFlags f,
-                                                  CFIndex order, void (^block)(CFRunLoopTimerRef)) {
+CFRunLoopTimerRef CFRunLoopTimerCreateWithHandler(CFAllocatorRef a, CFAbsoluteTime at, CFTimeInterval interval,
+                                                  CFOptionFlags f, CFIndex order, void (^block)(CFRunLoopTimerRef)) {
   NSTimer *t = cf_timer(at, interval);
   t->_block = (id)[block copy];
   return (CFRunLoopTimerRef)t;
@@ -735,4 +770,6 @@ Boolean CFRunLoopTimerIsValid(CFRunLoopTimerRef t) { return [(NSTimer *)t isVali
 void CFRunLoopTimerSetNextFireDate(CFRunLoopTimerRef t, CFAbsoluteTime at) {
   [(NSTimer *)t setFireDate:[NSDate dateWithTimeIntervalSinceReferenceDate:at]];
 }
-CFAbsoluteTime CFRunLoopTimerGetNextFireDate(CFRunLoopTimerRef t) { return [[(NSTimer *)t fireDate] timeIntervalSinceReferenceDate]; }
+CFAbsoluteTime CFRunLoopTimerGetNextFireDate(CFRunLoopTimerRef t) {
+  return [[(NSTimer *)t fireDate] timeIntervalSinceReferenceDate];
+}

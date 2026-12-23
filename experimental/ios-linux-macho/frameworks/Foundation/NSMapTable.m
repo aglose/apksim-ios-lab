@@ -8,7 +8,8 @@ static Mode mode_of(NSPointerFunctionsOptions o) {
   NSUInteger memory = o & 0xFF, personality = o & 0xFF00;
   Mode m = {.weak = memory == NSPointerFunctionsWeakMemory, .retains = memory == NSPointerFunctionsStrongMemory};
   m.objects = personality == NSPointerFunctionsObjectPersonality;
-  if (personality != NSPointerFunctionsObjectPersonality && personality != NSPointerFunctionsObjectPointerPersonality) m.retains = NO;
+  if (personality != NSPointerFunctionsObjectPersonality && personality != NSPointerFunctionsObjectPointerPersonality)
+    m.retains = NO;
   m.copies = (o & NSPointerFunctionsCopyIn) != 0;
   m.integers = personality == NSPointerFunctionsIntegerPersonality;
   return m;
@@ -46,7 +47,10 @@ static void clear_slot(Table *t, Slot *s) {
 // Whether the slot still has both its objects; a dead one is cleared on the way.
 static BOOL alive(Table *t, Slot *s) {
   if (s->state != USED) return NO;
-  if ((s->key.weak && !objc_loadWeak(s->key.weak)) || (s->value.weak && !objc_loadWeak(s->value.weak))) { clear_slot(t, s); return NO; }
+  if ((s->key.weak && !objc_loadWeak(s->key.weak)) || (s->value.weak && !objc_loadWeak(s->value.weak))) {
+    clear_slot(t, s);
+    return NO;
+  }
   return YES;
 }
 static Slot *find(Table *t, void *key) {
@@ -132,15 +136,20 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   return [[[self alloc] initWithKeyOptions:k valueOptions:v capacity:0] autorelease];
 }
 + (NSMapTable *)strongToStrongObjectsMapTable { return [self mapTableWithKeyOptions:0 valueOptions:0]; }
-+ (NSMapTable *)weakToStrongObjectsMapTable { return [self mapTableWithKeyOptions:NSMapTableWeakMemory valueOptions:0]; }
-+ (NSMapTable *)strongToWeakObjectsMapTable { return [self mapTableWithKeyOptions:0 valueOptions:NSMapTableWeakMemory]; }
++ (NSMapTable *)weakToStrongObjectsMapTable {
+  return [self mapTableWithKeyOptions:NSMapTableWeakMemory valueOptions:0];
+}
++ (NSMapTable *)strongToWeakObjectsMapTable {
+  return [self mapTableWithKeyOptions:0 valueOptions:NSMapTableWeakMemory];
+}
 + (NSMapTable *)weakToWeakObjectsMapTable {
   return [self mapTableWithKeyOptions:NSMapTableWeakMemory valueOptions:NSMapTableWeakMemory];
 }
 - (void)dealloc { empty(&_t); [super dealloc]; }
 - (id)objectForKey:(id)key { Slot *s = find(&_t, key); return s ? (id)load(s->value) : nil; }
 - (void)setObject:(id)o forKey:(id)key {
-  if (!key && !_t.k.integers) APXRaise(NSInvalidArgumentException, @"*** %@: key cannot be nil", APXMethodName(self, _cmd));
+  if (!key && !_t.k.integers)
+    APXRaise(NSInvalidArgumentException, @"*** %@: key cannot be nil", APXMethodName(self, _cmd));
   put(&_t, key, o);
 }
 - (void)removeObjectForKey:(id)key { Slot *s = find(&_t, key); if (s) clear_slot(&_t, s); }
@@ -155,7 +164,8 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
 }
 - (id)copyWithZone:(NSZone *)zone {
   NSMapTable *m = [[NSMapTable alloc] initWithKeyOptions:_ko valueOptions:_vo capacity:0];
-  for (NSUInteger i = 0; i < _t.size; i++) if (alive(&_t, _t.s + i)) put(&m->_t, load(_t.s[i].key), load(_t.s[i].value));
+  for (NSUInteger i = 0; i < _t.size; i++)
+    if (alive(&_t, _t.s + i)) put(&m->_t, load(_t.s[i].key), load(_t.s[i].value));
   return m;
 }
 - (BOOL)isEqual:(id)o {
@@ -164,7 +174,9 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   return [[self dictionaryRepresentation] isEqual:[(NSMapTable *)o dictionaryRepresentation]];
 }
 - (NSUInteger)hash { return [self count]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return enumerate(&_t, s, b, n);
 }
 - (NSString *)description {
@@ -182,7 +194,9 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   if ((self = [super init])) { _t.k = mode_of(_o = o); }
   return self;
 }
-+ (NSHashTable *)hashTableWithOptions:(NSPointerFunctionsOptions)o { return [[[self alloc] initWithOptions:o capacity:0] autorelease]; }
++ (NSHashTable *)hashTableWithOptions:(NSPointerFunctionsOptions)o {
+  return [[[self alloc] initWithOptions:o capacity:0] autorelease];
+}
 + (NSHashTable *)weakObjectsHashTable { return [self hashTableWithOptions:NSHashTableWeakMemory]; }
 - (void)dealloc { empty(&_t); [super dealloc]; }
 - (NSUInteger)count { return count(&_t); }
@@ -195,12 +209,25 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
 - (id)anyObject { return [list(&_t, NO) firstObject]; }
 - (NSEnumerator *)objectEnumerator { return [list(&_t, NO) objectEnumerator]; }
 - (NSSet *)setRepresentation { return [NSSet setWithArray:list(&_t, NO)]; }
-- (BOOL)intersectsHashTable:(NSHashTable *)other { for (id o in [self allObjects]) if ([other containsObject:o]) return YES; return NO; }
-- (BOOL)isSubsetOfHashTable:(NSHashTable *)other { for (id o in [self allObjects]) if (![other containsObject:o]) return NO; return YES; }
-- (BOOL)isEqualToHashTable:(NSHashTable *)other { return [other count] == [self count] && [self isSubsetOfHashTable:other]; }
+- (BOOL)intersectsHashTable:(NSHashTable *)other {
+  for (id o in [self allObjects])
+    if ([other containsObject:o]) return YES;
+  return NO;
+}
+- (BOOL)isSubsetOfHashTable:(NSHashTable *)other {
+  for (id o in [self allObjects])
+    if (![other containsObject:o]) return NO;
+  return YES;
+}
+- (BOOL)isEqualToHashTable:(NSHashTable *)other {
+  return [other count] == [self count] && [self isSubsetOfHashTable:other];
+}
 - (BOOL)isEqual:(id)o { return o == self || ([o isKindOfClass:[NSHashTable class]] && [self isEqualToHashTable:o]); }
 - (NSUInteger)hash { return [self count]; }
-- (void)intersectHashTable:(NSHashTable *)other { for (id o in [self allObjects]) if (![other containsObject:o]) [self removeObject:o]; }
+- (void)intersectHashTable:(NSHashTable *)other {
+  for (id o in [self allObjects])
+    if (![other containsObject:o]) [self removeObject:o];
+}
 - (void)unionHashTable:(NSHashTable *)other { for (id o in [other allObjects]) [self addObject:o]; }
 - (void)minusHashTable:(NSHashTable *)other { for (id o in [other allObjects]) [self removeObject:o]; }
 - (id)copyWithZone:(NSZone *)zone {
@@ -208,7 +235,9 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   for (id o in [self allObjects]) [h addObject:o];
   return h;
 }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return enumerate(&_t, s, b, n);
 }
 - (NSString *)description {
@@ -220,10 +249,19 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
 }
 @end
 
-@implementation NSPointerArray { @package Ref *_refs; NSUInteger _count, _room; Mode _mode; NSPointerFunctionsOptions _o; unsigned long _mutations; }
+@implementation NSPointerArray {
+ @package
+  Ref *_refs;
+  NSUInteger _count, _room;
+  Mode _mode;
+  NSPointerFunctionsOptions _o;
+  unsigned long _mutations;
+}
 - (id)init { return [self initWithOptions:0]; }
 - (id)initWithOptions:(NSPointerFunctionsOptions)o { if ((self = [super init])) _mode = mode_of(_o = o); return self; }
-+ (NSPointerArray *)pointerArrayWithOptions:(NSPointerFunctionsOptions)o { return [[[self alloc] initWithOptions:o] autorelease]; }
++ (NSPointerArray *)pointerArrayWithOptions:(NSPointerFunctionsOptions)o {
+  return [[[self alloc] initWithOptions:o] autorelease];
+}
 + (NSPointerArray *)strongObjectsPointerArray { return [self pointerArrayWithOptions:0]; }
 + (NSPointerArray *)weakObjectsPointerArray { return [self pointerArrayWithOptions:NSPointerFunctionsWeakMemory]; }
 - (void)dealloc { [self setCount:0]; free(_refs); [super dealloc]; }
@@ -234,9 +272,10 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   while (_count < n) _refs[_count++] = (Ref){NULL, NULL};
   _mutations++;
 }
-#define BOUND(i, n) \
-  if ((i) >= (n)) APXRaise(NSInvalidArgumentException, @"*** %@: attempt to access pointer at index %lu beyond bounds %lu", \
-                           APXMethodName(self, _cmd), (unsigned long)(i), (unsigned long)(n))
+#define BOUND(i, n)                                                                                         \
+  if ((i) >= (n))                                                                                           \
+  APXRaise(NSInvalidArgumentException, @"*** %@: attempt to access pointer at index %lu beyond bounds %lu", \
+           APXMethodName(self, _cmd), (unsigned long)(i), (unsigned long)(n))
 - (void *)pointerAtIndex:(NSUInteger)i { BOUND(i, _count); return load(_refs[i]); }
 - (void)addPointer:(void *)p { [self insertPointer:p atIndex:_count]; }
 - (void)insertPointer:(void *)p atIndex:(NSUInteger)i {
@@ -269,7 +308,9 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   for (NSUInteger i = 0; i < _count; i++) [a addPointer:load(_refs[i])];
   return a;
 }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   NSUInteger got = 0;
   for (; s->state < _count && got < n; s->state++) b[got++] = (id)load(_refs[s->state]);
   s->itemsPtr = b;

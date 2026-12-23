@@ -40,7 +40,8 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 @property(nullable, nonatomic, readonly) ObjectType lastObject;
 - (NSEnumerator<ObjectType> *)objectEnumerator;
 - (NSEnumerator<ObjectType> *)reverseObjectEnumerator;
-- (NSArray<ObjectType> *)sortedArrayUsingFunction:(NSInteger(NS_NOESCAPE *)(ObjectType, ObjectType, void *_Nullable))comparator
+- (NSArray<ObjectType> *)sortedArrayUsingFunction:(NSInteger(NS_NOESCAPE *)(ObjectType, ObjectType,
+                                                                            void *_Nullable))comparator
                                           context:(nullable void *)context;
 - (NSArray<ObjectType> *)sortedArrayUsingSelector:(SEL)comparator;
 - (NSArray<ObjectType> *)subarrayWithRange:(NSRange)range;
@@ -112,7 +113,9 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 - (void)removeObjectIdenticalTo:(ObjectType)anObject;
 - (void)removeObjectsInArray:(NSArray<ObjectType> *)otherArray;
 - (void)removeObjectsInRange:(NSRange)range;
-- (void)replaceObjectsInRange:(NSRange)range withObjectsFromArray:(NSArray<ObjectType> *)otherArray range:(NSRange)otherRange;
+- (void)replaceObjectsInRange:(NSRange)range
+         withObjectsFromArray:(NSArray<ObjectType> *)otherArray
+                        range:(NSRange)otherRange;
 - (void)replaceObjectsInRange:(NSRange)range withObjectsFromArray:(NSArray<ObjectType> *)otherArray;
 - (void)setArray:(NSArray<ObjectType> *)otherArray;
 - (void)sortUsingFunction:(NSInteger(NS_NOESCAPE *)(ObjectType, ObjectType, void *_Nullable))compare

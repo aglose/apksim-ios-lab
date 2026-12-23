@@ -1,5 +1,6 @@
-// CFArray, CFDictionary and CFSet. With the callbacks for CF types they are the ordinary Foundation collections. With other
-// callbacks, or none, they hold bare pointers: classes of their own, which work as Foundation collections too. APX_NO_ARC
+// CFArray, CFDictionary and CFSet. With the callbacks for CF types they are the ordinary Foundation collections. With
+// other callbacks, or none, they hold bare pointers: classes of their own, which work as Foundation collections too.
+// APX_NO_ARC
 #import "Foundation_Private.h"
 
 static const void *keep(CFAllocatorRef a, const void *v) { return CFRetain(v); }
@@ -7,7 +8,8 @@ static const void *keep_copy(CFAllocatorRef a, const void *v) { return [(id)v co
 static void drop(CFAllocatorRef a, const void *v) { CFRelease(v); }
 const CFArrayCallBacks kCFTypeArrayCallBacks = {0, keep, drop, CFCopyDescription, CFEqual};
 const CFDictionaryKeyCallBacks kCFTypeDictionaryKeyCallBacks = {0, keep, drop, CFCopyDescription, CFEqual, CFHash};
-const CFDictionaryKeyCallBacks kCFCopyStringDictionaryKeyCallBacks = {0, keep_copy, drop, CFCopyDescription, CFEqual, CFHash};
+const CFDictionaryKeyCallBacks kCFCopyStringDictionaryKeyCallBacks = {0,       keep_copy, drop, CFCopyDescription,
+                                                                      CFEqual, CFHash};
 const CFDictionaryValueCallBacks kCFTypeDictionaryValueCallBacks = {0, keep, drop, CFCopyDescription, CFEqual};
 const CFSetCallBacks kCFTypeSetCallBacks = {0, keep, drop, CFCopyDescription, CFEqual, CFHash};
 const CFSetCallBacks kCFCopyStringSetCallBacks = {0, keep_copy, drop, CFCopyDescription, CFEqual, CFHash};
@@ -37,7 +39,9 @@ static NSString *text_of(CFStringRef (*describe)(const void *), const void *v) {
 }
 - (NSUInteger)count { return _n; }
 static void check(__NSCFArray *a, SEL cmd, NSUInteger i, NSUInteger n) {
-  if (i >= n) APXRaise(NSRangeException, @"*** %@: index (%lu) beyond bounds (%lu)", APXMethodName(a, cmd), (unsigned long)i, (unsigned long)n);
+  if (i >= n)
+    APXRaise(NSRangeException, @"*** %@: index (%lu) beyond bounds (%lu)", APXMethodName(a, cmd), (unsigned long)i,
+             (unsigned long)n);
 }
 - (id)objectAtIndex:(NSUInteger)i { check(self, _cmd, i, _n); return (id)_v[i]; }
 - (id)objectAtIndexedSubscript:(NSUInteger)i { check(self, _cmd, i, _n); return (id)_v[i]; }
@@ -64,7 +68,9 @@ static void check(__NSCFArray *a, SEL cmd, NSUInteger i, NSUInteger n) {
   _v[i] = KEEP(_cb, (const void *)o);
   DROP(_cb, old);
 }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   if (s->state) return 0;
   s->state = 1;
   s->itemsPtr = (id __unsafe_unretained *)(void *)_v;
@@ -82,7 +88,8 @@ static void check(__NSCFArray *a, SEL cmd, NSUInteger i, NSUInteger n) {
 - (id)mutableCopyWithZone:(NSZone *)zone { return [self copyWithZone:zone]; }
 - (NSString *)description {
   NSMutableString *s = [NSMutableString stringWithString:@"(\n"];
-  for (NSUInteger i = 0; i < _n; i++) [s appendFormat:@"    %@%s\n", text_of(_cb.copyDescription, _v[i]), i + 1 < _n ? "," : ""];
+  for (NSUInteger i = 0; i < _n; i++)
+    [s appendFormat:@"    %@%s\n", text_of(_cb.copyDescription, _v[i]), i + 1 < _n ? "," : ""];
   [s appendString:@")"];
   return s;
 }
@@ -100,7 +107,8 @@ CFMutableArrayRef CFArrayCreateMutable(CFAllocatorRef al, CFIndex capacity, cons
   return (CFMutableArrayRef)a;
 }
 CFArrayRef CFArrayCreate(CFAllocatorRef al, const void **v, CFIndex n, const CFArrayCallBacks *cb) {
-  if (cb && cb->retain == keep) return (CFArrayRef)[[NSArray alloc] initWithObjects:(const id *)(void *)v count:(NSUInteger)n];
+  if (cb && cb->retain == keep)
+    return (CFArrayRef)[[NSArray alloc] initWithObjects:(const id *)(void *)v count:(NSUInteger)n];
   CFMutableArrayRef a = CFArrayCreateMutable(al, n, cb);
   for (CFIndex i = 0; i < n; i++) CFArrayAppendValue(a, v[i]);
   return a;
@@ -110,7 +118,9 @@ CFMutableArrayRef CFArrayCreateMutableCopy(CFAllocatorRef al, CFIndex capacity, 
   return (CFMutableArrayRef)[(NSArray *)a mutableCopy];
 }
 CFIndex CFArrayGetCount(CFArrayRef a) { return (CFIndex)[(NSArray *)a count]; }
-const void *CFArrayGetValueAtIndex(CFArrayRef a, CFIndex i) { return (const void *)[(NSArray *)a objectAtIndex:(NSUInteger)i]; }
+const void *CFArrayGetValueAtIndex(CFArrayRef a, CFIndex i) {
+  return (const void *)[(NSArray *)a objectAtIndex:(NSUInteger)i];
+}
 void CFArrayGetValues(CFArrayRef a, CFRange r, const void **out) {
   for (CFIndex i = 0; i < r.length; i++) out[i] = CFArrayGetValueAtIndex(a, r.location + i);
 }
@@ -135,14 +145,20 @@ CFIndex CFArrayGetCountOfValue(CFArrayRef a, CFRange r, const void *v) {
   for (CFIndex i = r.location; i < r.location + r.length; i++) n += same_at(a, i, v);
   return n;
 }
-Boolean CFArrayContainsValue(CFArrayRef a, CFRange r, const void *v) { return CFArrayGetFirstIndexOfValue(a, r, v) != kCFNotFound; }
+Boolean CFArrayContainsValue(CFArrayRef a, CFRange r, const void *v) {
+  return CFArrayGetFirstIndexOfValue(a, r, v) != kCFNotFound;
+}
 void CFArrayAppendValue(CFMutableArrayRef a, const void *v) { [(NSMutableArray *)a addObject:(id)v]; }
-void CFArrayInsertValueAtIndex(CFMutableArrayRef a, CFIndex i, const void *v) { [(NSMutableArray *)a insertObject:(id)v atIndex:(NSUInteger)i]; }
+void CFArrayInsertValueAtIndex(CFMutableArrayRef a, CFIndex i, const void *v) {
+  [(NSMutableArray *)a insertObject:(id)v atIndex:(NSUInteger)i];
+}
 void CFArraySetValueAtIndex(CFMutableArrayRef a, CFIndex i, const void *v) {
   if (i == CFArrayGetCount(a)) CFArrayAppendValue(a, v);
   else [(NSMutableArray *)a replaceObjectAtIndex:(NSUInteger)i withObject:(id)v];
 }
-void CFArrayRemoveValueAtIndex(CFMutableArrayRef a, CFIndex i) { [(NSMutableArray *)a removeObjectAtIndex:(NSUInteger)i]; }
+void CFArrayRemoveValueAtIndex(CFMutableArrayRef a, CFIndex i) {
+  [(NSMutableArray *)a removeObjectAtIndex:(NSUInteger)i];
+}
 void CFArrayRemoveAllValues(CFMutableArrayRef a) { [(NSMutableArray *)a removeAllObjects]; }
 void CFArrayAppendArray(CFMutableArrayRef a, CFArrayRef other, CFRange r) {
   for (CFIndex i = 0; i < r.length; i++) CFArrayAppendValue(a, CFArrayGetValueAtIndex(other, r.location + i));
@@ -290,7 +306,9 @@ static NSEnumerator *enumerator(id owner, Cells *t) {
 - (NSUInteger)count { return _t.n; }
 - (id)objectForKey:(id)k { Cell *c = *find(&_t, k); return c ? (id)c->value : nil; }
 - (NSEnumerator *)keyEnumerator { return enumerator(self, &_t); }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return enumerate(&_t, s, b, n);
 }
 - (void)setObject:(id)o forKey:(id)k {
@@ -308,7 +326,8 @@ static NSEnumerator *enumerator(id owner, Cells *t) {
 - (id)mutableCopyWithZone:(NSZone *)zone { return [self copyWithZone:zone]; }
 - (NSString *)description {
   NSMutableString *s = [NSMutableString stringWithString:@"{\n"];
-  EACH_CELL(&_t, c) [s appendFormat:@"    %@ = %@;\n", text_of(_t.key.copyDescription, c->key), text_of(_t.value.copyDescription, c->value)];
+  EACH_CELL(&_t, c)[s appendFormat:@"    %@ = %@;\n", text_of(_t.key.copyDescription, c->key),
+                                   text_of(_t.value.copyDescription, c->value)];
   [s appendString:@"}"];
   return s;
 }
@@ -336,12 +355,16 @@ CFDictionaryRef CFDictionaryCreate(CFAllocatorRef al, const void **keys, const v
   CFRelease(d);
   return copy;
 }
-CFDictionaryRef CFDictionaryCreateCopy(CFAllocatorRef al, CFDictionaryRef d) { return (CFDictionaryRef)[(NSDictionary *)d copy]; }
+CFDictionaryRef CFDictionaryCreateCopy(CFAllocatorRef al, CFDictionaryRef d) {
+  return (CFDictionaryRef)[(NSDictionary *)d copy];
+}
 CFMutableDictionaryRef CFDictionaryCreateMutableCopy(CFAllocatorRef al, CFIndex capacity, CFDictionaryRef d) {
   return (CFMutableDictionaryRef)[(NSDictionary *)d mutableCopy];
 }
 CFIndex CFDictionaryGetCount(CFDictionaryRef d) { return (CFIndex)[(NSDictionary *)d count]; }
-const void *CFDictionaryGetValue(CFDictionaryRef d, const void *k) { return (const void *)[(NSDictionary *)d objectForKey:(id)k]; }
+const void *CFDictionaryGetValue(CFDictionaryRef d, const void *k) {
+  return (const void *)[(NSDictionary *)d objectForKey:(id)k];
+}
 Boolean CFDictionaryGetValueIfPresent(CFDictionaryRef d, const void *k, const void **out) {
   __NSCFDictionary *raw = raw_dictionary(d);
   Cell *c = raw ? *find(&raw->_t, k) : NULL;  // its value may be NULL
@@ -385,9 +408,15 @@ void CFDictionarySetValue(CFMutableDictionaryRef d, const void *k, const void *v
   if (raw_dictionary(d)) [(NSMutableDictionary *)d setObject:(id)v forKey:(id)k];
   else APXDictionarySet((NSMutableDictionary *)d, (id)k, (id)v);
 }
-void CFDictionaryAddValue(CFMutableDictionaryRef d, const void *k, const void *v) { if (!CFDictionaryContainsKey(d, k)) CFDictionarySetValue(d, k, v); }
-void CFDictionaryReplaceValue(CFMutableDictionaryRef d, const void *k, const void *v) { if (CFDictionaryContainsKey(d, k)) CFDictionarySetValue(d, k, v); }
-void CFDictionaryRemoveValue(CFMutableDictionaryRef d, const void *k) { [(NSMutableDictionary *)d removeObjectForKey:(id)k]; }
+void CFDictionaryAddValue(CFMutableDictionaryRef d, const void *k, const void *v) {
+  if (!CFDictionaryContainsKey(d, k)) CFDictionarySetValue(d, k, v);
+}
+void CFDictionaryReplaceValue(CFMutableDictionaryRef d, const void *k, const void *v) {
+  if (CFDictionaryContainsKey(d, k)) CFDictionarySetValue(d, k, v);
+}
+void CFDictionaryRemoveValue(CFMutableDictionaryRef d, const void *k) {
+  [(NSMutableDictionary *)d removeObjectForKey:(id)k];
+}
 void CFDictionaryRemoveAllValues(CFMutableDictionaryRef d) { [(NSMutableDictionary *)d removeAllObjects]; }
 
 // ---- Sets ----
@@ -402,7 +431,9 @@ void CFDictionaryRemoveAllValues(CFMutableDictionaryRef d) { [(NSMutableDictiona
 - (NSUInteger)count { return _t.n; }
 - (id)member:(id)o { Cell *c = *find(&_t, o); return c ? (id)c->key : nil; }
 - (NSEnumerator *)objectEnumerator { return enumerator(self, &_t); }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return enumerate(&_t, s, b, n);
 }
 - (void)addObject:(id)o { if (!*find(&_t, o)) put(&_t, o, NULL); }
@@ -435,7 +466,9 @@ CFSetRef CFSetCreate(CFAllocatorRef al, const void **v, CFIndex n, const CFSetCa
   return copy;
 }
 CFSetRef CFSetCreateCopy(CFAllocatorRef al, CFSetRef s) { return (CFSetRef)[(NSSet *)s copy]; }
-CFMutableSetRef CFSetCreateMutableCopy(CFAllocatorRef al, CFIndex capacity, CFSetRef s) { return (CFMutableSetRef)[(NSSet *)s mutableCopy]; }
+CFMutableSetRef CFSetCreateMutableCopy(CFAllocatorRef al, CFIndex capacity, CFSetRef s) {
+  return (CFMutableSetRef)[(NSSet *)s mutableCopy];
+}
 CFIndex CFSetGetCount(CFSetRef s) { return (CFIndex)[(NSSet *)s count]; }
 const void *CFSetGetValue(CFSetRef s, const void *v) { return (const void *)[(NSSet *)s member:(id)v]; }
 Boolean CFSetGetValueIfPresent(CFSetRef s, const void *v, const void **out) {
@@ -445,7 +478,9 @@ Boolean CFSetGetValueIfPresent(CFSetRef s, const void *v, const void **out) {
 }
 Boolean CFSetContainsValue(CFSetRef s, const void *v) { return CFSetGetValue(s, v) != NULL; }
 void CFSetGetValues(CFSetRef s, const void **out) { for (id o in (NSSet *)s) *out++ = (const void *)o; }
-void CFSetApplyFunction(CFSetRef s, CFSetApplierFunction f, void *context) { for (id o in (NSSet *)s) f((const void *)o, context); }
+void CFSetApplyFunction(CFSetRef s, CFSetApplierFunction f, void *context) {
+  for (id o in (NSSet *)s) f((const void *)o, context);
+}
 void CFSetAddValue(CFMutableSetRef s, const void *v) { [(NSMutableSet *)s addObject:(id)v]; }
 void CFSetReplaceValue(CFMutableSetRef s, const void *v) {
   if (!CFSetContainsValue(s, v)) return;
