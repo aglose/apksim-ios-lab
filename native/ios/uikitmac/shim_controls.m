@@ -2410,6 +2410,27 @@ void apksim_shim_controls_install_logcat(void) {
                                 errorHandler:(void (^)(NSError *error))errorHandler;
 @end
 
+// In the app's own defaults, so in its data slot: marks a locale that came from --locale.
+static NSString *const kLaunchLocaleKey = @"apksim.launchLocale";
+
+// AppleLanguages chooses the translations, AppleLocale the region: how dates and numbers are written.
+static void write_locale(NSString *tag) {
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  [defaults setObject:@[tag] forKey:@"AppleLanguages"];
+  [defaults setObject:[tag stringByReplacingOccurrencesOfString:@"-" withString:@"_"] forKey:@"AppleLocale"];
+}
+
+void apksim_shim_controls_apply_launch_locale(NSString *tag) {
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if (tag.length > 0) {
+    write_locale(tag);
+    [defaults setBool:YES forKey:kLaunchLocaleKey];
+  } else if ([defaults boolForKey:kLaunchLocaleKey]) {
+    for (NSString *key in @[@"AppleLanguages", @"AppleLocale", kLaunchLocaleKey]) [defaults removeObjectForKey:key];
+  }
+  [defaults synchronize];
+}
+
 void apksim_shim_controls_shutdown(void) {
   fflush(stderr);
   if (gOrigStderrFd >= 0) {
@@ -3572,7 +3593,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       NSString *tag = [NSString stringWithUTF8String:argv[1]] ?: @"en-US";
-      [[NSUserDefaults standardUserDefaults] setObject:@[tag] forKey:@"AppleLanguages"];
+      write_locale(tag);
+      [[NSUserDefaults standardUserDefaults] removeObjectForKey:kLaunchLocaleKey];
       [[NSUserDefaults standardUserDefaults] synchronize];
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;

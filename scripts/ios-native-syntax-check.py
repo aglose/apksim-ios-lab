@@ -1401,6 +1401,8 @@ typedef NS_OPTIONS(uint64_t, NSActivityOptions) {
 - (void)setObject:(nullable id)value forKey:(NSString *)defaultName;
 - (void)removeObjectForKey:(NSString *)defaultName;
 - (BOOL)synchronize;
+- (void)setBool:(BOOL)value forKey:(NSString *)defaultName;
+- (BOOL)boolForKey:(NSString *)defaultName;
 @end
 
 @interface NSNotification : NSObject
