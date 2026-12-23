@@ -40,7 +40,9 @@ KEY(kCGImagePropertyExifDictionary, "{Exif}");
 KEY(kCGImagePropertyTIFFDictionary, "{TIFF}");
 KEY(kCGImagePropertyGPSDictionary, "{GPS}");
 KEY(kCGImagePropertyJFIFDictionary, "{JFIF}");
+KEY(kCGImagePropertyJFIFIsProgressive, "IsProgressive");
 KEY(kCGImagePropertyPNGDictionary, "{PNG}");
+KEY(kCGImagePropertyPNGInterlaceType, "InterlaceType");
 KEY(kCGImagePropertyGIFDictionary, "{GIF}");
 KEY(kCGImagePropertyGIFLoopCount, "LoopCount");
 KEY(kCGImagePropertyGIFDelayTime, "DelayTime");
@@ -100,19 +102,21 @@ static int jpeg_orientation(const uint8_t *b, size_t n) {
   return 1;
 }
 
-// The size from the first bytes of a file, for one that is still being loaded.
-static bool size_of(NSData *data, Kind kind, int *w, int *h) {
+// The size from the first bytes of a file, for one that is still being loaded, and whether it comes in several passes.
+static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *by_and_by) {
   const uint8_t *b = data.bytes;
   size_t n = data.length;
 #define BE16(p) (b[p] << 8 | b[(p) + 1])
   if (kind == PNG && n >= 24 && !memcmp(b + 12, "IHDR", 4)) {
     *w = BE16(16) << 16 | BE16(18), *h = BE16(20) << 16 | BE16(22);
+    *by_and_by = n > 28 && b[28];  // Adam7
     return true;
   }
   for (size_t p = 2; kind == JPEG && p + 9 <= n && b[p] == 0xFF; p += 2 + (size_t)BE16(p + 2)) {
     int m = b[p + 1];
     if (m < 0xC0 || m > 0xCF || m == 0xC4 || m == 0xC8 || m == 0xCC) continue;
     *h = BE16(p + 5), *w = BE16(p + 7);
+    *by_and_by = m == 0xC2;
     return true;
   }
   if (kind == GIF && n >= 10) *w = b[6] | b[7] << 8, *h = b[8] | b[9] << 8;
@@ -279,8 +283,9 @@ CFDictionaryRef CGImageSourceCopyProperties(CGImageSourceRef s, CFDictionaryRef 
 CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {
   CGImageRef image = s ? [src(s) imageAt:index] : NULL;
   int w, h;
+  bool by_and_by = false, sized = s && size_of(src(s)->data, src(s)->kind, &w, &h, &by_and_by);
   if (!image)
-    return s && !index && size_of(src(s)->data, src(s)->kind, &w, &h)
+    return !index && sized
                ? (__bridge_retained CFDictionaryRef) @{(__bridge id)kCGImagePropertyPixelWidth : @(w), (__bridge id)kCGImagePropertyPixelHeight : @(h)}
                : NULL;
   ApxCGImageSource *o = src(s);
@@ -299,6 +304,10 @@ CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t in
       d[(__bridge id)kCGImagePropertyTIFFDictionary] = @{(__bridge id)kCGImagePropertyTIFFOrientation : @(turn)};
     }
   }
+  if (o->kind == PNG)
+    d[(__bridge id)kCGImagePropertyPNGDictionary] = @{(__bridge id)kCGImagePropertyPNGInterlaceType : @(by_and_by)};
+  if (o->kind == JPEG && by_and_by)
+    d[(__bridge id)kCGImagePropertyJFIFDictionary] = @{(__bridge id)kCGImagePropertyJFIFIsProgressive : @YES};
   if (o->gif) {
     double delay = o->gif->frames[index].delay;
     d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = @{

@@ -243,6 +243,8 @@ void check_libraries(void) {
   INT([PHAsset fetchAssetsWithOptions:nil].count, 0);
   SAME([PHAsset fetchAssetsWithMediaType:PHAssetMediaTypeImage options:nil].firstObject, nil);
 
+  if ([PHPhotoLibrary authorizationStatus] == PHAuthorizationStatusNotDetermined)
+    INT([ALAssetsLibrary authorizationStatus], ALAuthorizationStatusNotDetermined);
   button(@"Photos", ^{
     [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelReadWrite handler:^(PHAuthorizationStatus s) {
       status(F(@"photos %d main %d old %d", (int)s, NSThread.isMainThread, (int)[PHPhotoLibrary authorizationStatus]));
