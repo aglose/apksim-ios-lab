@@ -202,6 +202,13 @@ def reminders(app):
     app.tap_text("Agenda")
     app.wait_text(re.compile("ago$", re.I))  # it opens as it was left
 
+    # Commands that come before the app asks count one by one, also after the app has ended.
+    app.cmd("permission deny notifications")
+    app.cmd("permission deny camera")
+    app.relaunch()
+    app.tap_text("Reminders")
+    app.wait_text(re.compile("^Notifications are turned off"))
+
 
 def check(app):
     month_grid(app)

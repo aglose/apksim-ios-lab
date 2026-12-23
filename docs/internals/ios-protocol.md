@@ -187,7 +187,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
 | `open URL` | `ok` | Opens deep link / universal link in the running app |
-| `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
+| `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has; the Linux runner: also `photos`, `contacts`, `calendar`, `reminders`, `tracking`, `motion`, `speech`, and `photos-add` and `calendar-add` for the right to add only |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |

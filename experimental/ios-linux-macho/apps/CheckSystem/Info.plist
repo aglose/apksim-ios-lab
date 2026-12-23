@@ -15,6 +15,10 @@
   <key>NSPhotoLibraryUsageDescription</key><string>To look at them</string>
   <key>NSContactsUsageDescription</key><string>To call them</string>
   <key>NSCalendarsUsageDescription</key><string>To plan</string>
+  <key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>To add to it</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>To see it all</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>To remind you</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>To keep one</string>
   <key>NSUserTrackingUsageDescription</key><string>For better ads</string>
   <key>UTExportedTypeDeclarations</key>
   <array>

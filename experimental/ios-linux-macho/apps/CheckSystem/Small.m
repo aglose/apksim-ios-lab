@@ -129,6 +129,13 @@ void check_absent(void) {
   [item loadObjectOfClass:[NSString class] completionHandler:^(id o, NSError *e) { loaded = o ?: e; }];
   WAIT(loaded);
   SAME(loaded, @"text");
+static NSString *rights(void) {
+  return F(@"photos %d add %d calendar %d reminders %d contacts %d",
+           (int)[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite],
+           (int)[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelAddOnly],
+           (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent],
+           (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeReminder],
+           (int)[CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts]);
 }
 
 @interface Picks : NSObject <PHPickerViewControllerDelegate, CNContactPickerDelegate, SFSafariViewControllerDelegate>
@@ -193,6 +200,15 @@ void check_libraries(void) {
       status(F(@"calendar %d %d", granted, (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent]));
     }];
   });
+  void (^told)(BOOL, NSError *) = ^(BOOL granted, NSError *e) { status(F(@"%d %@", granted, rights())); };
+  button(@"Add event", ^{ [store requestWriteOnlyAccessToEventsWithCompletion:told]; });
+  button(@"All events", ^{ [store requestFullAccessToEventsWithCompletion:told]; });
+  button(@"Reminders", ^{ [store requestFullAccessToRemindersWithCompletion:told]; });
+  button(@"Add photo", ^{
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly
+                                               handler:^(PHAuthorizationStatus s) { told(s > 2, nil); }];
+  });
+  button(@"Rights", ^{ status(rights()); });
   button(@"Track", ^{
     [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus s) {
       BOOL zeros = [ASIdentifierManager.sharedManager.advertisingIdentifier.UUIDString hasPrefix:@"00000000-"];

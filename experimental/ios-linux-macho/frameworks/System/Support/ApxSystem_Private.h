@@ -20,10 +20,12 @@ void ApxStoreWrite(NSString *name, id plist);  // nil removes it
 
 // ---- Permissions ----
 // Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
-// speech. The answer: 0 not asked yet, -1 no, 1 yes, others as the service defines them. --permissions and the
-// `permission` command come first, then what the user chose in an earlier alert.
+// speech; photos-add and calendar-add for the right to add only. The answer: 0 not asked yet, -1 no, 1 yes, others as
+// the service defines them. The last of --permissions, a `permission` command and the user's choice in an alert counts.
+enum { ApxPermissionThisTime = 3 };  // yes, and the next launch asks again
 NSInteger ApxPermission(NSString *service);
 void ApxPermissionSet(NSString *service, NSInteger answer);
+void ApxPermissionApply(void);  // takes in what the parameter says, before another command replaces it
 // Asks if there is no answer yet. `done` runs on the main thread, later. Info.plist needs a text under usageKey (nil:
 // needs none); without it the app ends, as on a device.
 void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message,

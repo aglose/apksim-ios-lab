@@ -1,6 +1,8 @@
 // The commands of the control channel that concern the app, and the kit's side of the host (ApxUI). A gesture is played
 // by this thread in a nested run of the main loop: the app goes on drawing, and the reply comes when it is over.
 #import "UIKitCore_Private.h"
+#import "ApxSystem_Private.h"
+#import "Biometrics_Private.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -365,8 +367,19 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   // Read by the frameworks that need them.
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
-  if (IS("permission")) return argc > 1 ? setParameter("permissions", rest(raw, 1)) : errorOf(@"permission allow|deny");
-  if (IS("biometrics")) return argc > 1 ? setParameter("biometrics", rest(raw, 1)) : errorOf(@"biometrics match");
+  if (IS("permission")) {
+    if (argc < 2) return errorOf(@"permission allow|deny");
+    // Each command adds to those before it, and --permissions to what was saved, also if nobody has asked yet.
+    ApxPermissionApply();
+    char *reply = setParameter("permissions", rest(raw, 1));
+    ApxPermissionApply();
+    return reply;
+  }
+  if (IS("biometrics")) {
+    if (argc < 2) return errorOf(@"biometrics match");
+    ApxBiometricsEnrolled();  // --biometrics comes first, also if nobody has asked yet
+    return setParameter("biometrics", rest(raw, 1));
+  }
   if (IS("network")) return cmdNetwork(argc, argv);
   if (IS("window") || IS("vsync")) return ok();  // there is no window and no display to keep pace with
 #undef IS
