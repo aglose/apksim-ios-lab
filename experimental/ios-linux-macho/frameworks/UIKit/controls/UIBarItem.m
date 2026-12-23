@@ -88,6 +88,10 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
   return CGRectContainsPoint(CGRectInset(self.bounds, -8, -8), p);
 }
+- (CGRect)backgroundRectForBounds:(CGRect)bounds {
+  UIBarButtonItem *item = _item;
+  return item ? CGRectOffset(bounds, 0, item->_fillShift) : bounds;
+}
 @end
 
 @implementation UIBarButtonItem
@@ -209,6 +213,32 @@ static NSMutableDictionary *filled(NSMutableDictionary *all, UIImage *image, UIC
 - (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)metrics {
   return metrics == UIBarMetricsDefault ? _fills[@(state)] : nil;
 }
+- (void)setBackgroundImage:(UIImage *)image
+                  forState:(UIControlState)state
+                     style:(UIBarButtonItemStyle)style
+                barMetrics:(UIBarMetrics)metrics {
+  if (_styleFills[@(style)][@(state)] == image) return;
+  if (!_styleFills) _styleFills = [NSMutableDictionary dictionary];
+  _styleFills[@(style)] = filled(_styleFills[@(style)], image, state, metrics);
+  [self _apxChanged];
+}
+- (UIImage *)backgroundImageForState:(UIControlState)state
+                               style:(UIBarButtonItemStyle)style
+                          barMetrics:(UIBarMetrics)metrics {
+  return metrics == UIBarMetricsDefault ? _styleFills[@(style)][@(state)] : nil;
+}
+// Bars have one height here, so only the metrics of that one count.
+#define SHIFT(type, setter, getter, ivar, none)                   \
+  -(void)setter : (type)shift forBarMetrics : (UIBarMetrics)m {   \
+    if (m != UIBarMetricsDefault) return;                         \
+    ivar = shift;                                                 \
+    [self _apxChanged];                                           \
+  }                                                               \
+  -(type)getter : (UIBarMetrics)m { return m == UIBarMetricsDefault ? ivar : none; }
+SHIFT(UIOffset, setTitlePositionAdjustment, titlePositionAdjustmentForBarMetrics, _titleShift, UIOffsetZero)
+SHIFT(CGFloat, setBackgroundVerticalPositionAdjustment, backgroundVerticalPositionAdjustmentForBarMetrics, _fillShift, 0)
+SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBackgroundVerticalPositionAdjustmentForBarMetrics,
+      _backFillShift, 0)
 - (void)setBackButtonTitlePositionAdjustment:(UIOffset)adjustment forBarMetrics:(UIBarMetrics)metrics {
   if (metrics != UIBarMetricsDefault || UIOffsetEqualToOffset(adjustment, _backShift)) return;
   _backShift = adjustment;
@@ -267,6 +297,9 @@ static NSMutableDictionary *filled(NSMutableDictionary *all, UIImage *image, UIC
   }
   [b setImage:image forState:UIControlStateNormal];
   for (NSNumber *state in _fills) [b setBackgroundImage:_fills[state] forState:state.unsignedIntegerValue];
+  NSDictionary<NSNumber *, UIImage *> *styled = _styleFills[@(_style)];
+  for (NSNumber *state in styled) [b setBackgroundImage:styled[state] forState:state.unsignedIntegerValue];
+  b.titleEdgeInsets = UIEdgeInsetsMake(_titleShift.vertical, _titleShift.horizontal, -_titleShift.vertical, -_titleShift.horizontal);
   b.tintColor = _tintColor;
   b.enabled = self.enabled;
   b.selected = _selected;
@@ -364,6 +397,13 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
   return self;
 }
 CHANGE(UIImage *, setSelectedImage, _selectedImage)
+// How iOS 5 and 6 took a tab's images. They are shown as they are, not tinted; iOS 7 has said so with rendering modes since.
+- (void)setFinishedSelectedImage:(UIImage *)selected withFinishedUnselectedImage:(UIImage *)unselected {
+  self.image = [unselected imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+  self.selectedImage = [selected imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+- (UIImage *)finishedSelectedImage { return _selectedImage; }
+- (UIImage *)finishedUnselectedImage { return self.image; }
 CHANGE(UIColor *, setBadgeColor, _badgeColor)
 - (void)setBadgeValue:(NSString *)value {
   _badgeValue = [value copy];

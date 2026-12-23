@@ -29,6 +29,10 @@ typedef NS_ENUM(NSInteger, UIDeviceBatteryState) {
 @property(nonatomic, readonly) UIUserInterfaceIdiom userInterfaceIdiom;
 - (void)playInputClick;
 @end
+@protocol UIInputViewAudioFeedback <NSObject>
+@optional
+@property(nonatomic, readonly) BOOL enableInputClicksWhenVisible;
+@end
 static inline UIUserInterfaceIdiom UI_USER_INTERFACE_IDIOM(void) { return UIDevice.currentDevice.userInterfaceIdiom; }
 UIKIT_EXTERN NSNotificationName const UIDeviceOrientationDidChangeNotification,
     UIDeviceBatteryStateDidChangeNotification, UIDeviceBatteryLevelDidChangeNotification,

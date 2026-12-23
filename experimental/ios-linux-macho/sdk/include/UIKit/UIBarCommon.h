@@ -12,6 +12,10 @@ typedef NS_ENUM(NSInteger, UIBarMetrics) {
 typedef NS_ENUM(NSInteger, UIBarPosition) {
   UIBarPositionAny = 0, UIBarPositionBottom = 1, UIBarPositionTop = 2, UIBarPositionTopAttached = 3,
 };
+#define UIToolbarPosition UIBarPosition  // its name before iOS 7
+#define UIToolbarPositionAny UIBarPositionAny
+#define UIToolbarPositionBottom UIBarPositionBottom
+#define UIToolbarPositionTop UIBarPositionTop
 @protocol UIBarPositioning <NSObject>
 @property (nonatomic, readonly) UIBarPosition barPosition;
 @end

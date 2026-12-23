@@ -30,6 +30,8 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
          inRange:(NSRange)characterRange;
 - (UIMenu *)textView:(UITextView *)textView editMenuForTextInRange:(NSRange)range
     suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions;
+- (void)textView:(UITextView *)textView willPresentEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
+- (void)textView:(UITextView *)textView willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 @end
 @interface UITextView : UIScrollView <UITextInput, NSCoding>
 - (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer;
@@ -57,6 +59,7 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
 @property (nonatomic, readonly, strong) NSTextStorage *textStorage;
 @property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *linkTextAttributes;
 @property (nonatomic) BOOL usesStandardTextScaling;
+@property (nonatomic, getter=isFindInteractionEnabled) BOOL findInteractionEnabled;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
 @property (nonatomic) UITextAutocorrectionType autocorrectionType;

@@ -73,6 +73,10 @@ typedef NS_ENUM(NSInteger, UITextItemInteraction) {
   UITextItemInteractionInvokeDefaultAction, UITextItemInteractionPresentActions, UITextItemInteractionPreview,
 };
 @protocol UITextDraggable, UITextDroppable;
+@protocol UIEditMenuInteractionAnimating <NSObject>  // of the menu over selected text, which is not shown here
+- (void)addAnimations:(void (^)(void))animations;
+- (void)addCompletion:(void (^)(void))completion;
+@end
 // Keyboard notifications: posted when a text input becomes or stops being the first responder.
 UIKIT_EXTERN NSNotificationName const UIKeyboardWillShowNotification, UIKeyboardDidShowNotification,
     UIKeyboardWillHideNotification, UIKeyboardDidHideNotification, UIKeyboardWillChangeFrameNotification,

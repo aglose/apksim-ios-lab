@@ -28,6 +28,8 @@ typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
 - (BOOL)textFieldShouldReturn:(UITextField *)textField;
 - (UIMenu *)textField:(UITextField *)textField editMenuForCharactersInRange:(NSRange)range
      suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions;
+- (void)textField:(UITextField *)textField willPresentEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
+- (void)textField:(UITextField *)textField willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 @end
 @interface UITextField : UIControl <UITextInput, NSCoding>
 @property (nonatomic, copy) NSString *text;

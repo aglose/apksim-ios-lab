@@ -67,6 +67,7 @@ CHANGE(UIToolbarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
   _shadow = image;
   [self setNeedsLayout];
 }
+- (UIImage *)shadowImageForToolbarPosition:(UIBarPosition)position { return _shadow; }
 - (CGSize)sizeThatFits:(CGSize)size {
   return CGSizeMake(size.width > 0 && size.width < 1e6 ? size.width : self.superview.bounds.size.width, 44);
 }

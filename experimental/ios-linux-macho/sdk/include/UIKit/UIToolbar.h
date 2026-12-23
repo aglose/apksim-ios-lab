@@ -13,6 +13,7 @@
 - (void)setBackgroundImage:(UIImage *)image forToolbarPosition:(UIBarPosition)position barMetrics:(UIBarMetrics)barMetrics;
 - (UIImage *)backgroundImageForToolbarPosition:(UIBarPosition)position barMetrics:(UIBarMetrics)barMetrics;
 - (void)setShadowImage:(UIImage *)image forToolbarPosition:(UIBarPosition)position;
+- (UIImage *)shadowImageForToolbarPosition:(UIBarPosition)position;
 @property (nonatomic, weak) id<UIToolbarDelegate> delegate;
 @property (nonatomic, copy) UIToolbarAppearance *standardAppearance, *compactAppearance, *scrollEdgeAppearance;
 @end

@@ -12,7 +12,9 @@
   BOOL _isSystem, _isSpace, _isFlexible, _isBack;
   // What the app gave the bars' own back button through this item, or through the appearance of items.
   NSMutableDictionary<NSNumber *, UIImage *> *_fills, *_backFills;  // by state
-  UIOffset _backShift;
+  NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, UIImage *> *> *_styleFills;  // the same for one style
+  UIOffset _backShift, _titleShift;
+  double _fillShift, _backFillShift;
 }
 // The view a bar shows for the item (its custom view, or a button made on demand), its attributes for the bar.
 - (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance;
