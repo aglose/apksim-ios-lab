@@ -1,0 +1,223 @@
+#ifndef APX_WEBKIT_H
+#define APX_WEBKIT_H
+#import <UIKit/UIKit.h>
+// A web view without a browser engine: it loads documents and tells its delegates as WebKit does, and shows their text
+// with links. Style sheets, scripts, images and forms are not there.
+NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT NSErrorDomain const WKErrorDomain;
+typedef NS_ENUM(NSInteger, WKErrorCode) {
+  WKErrorUnknown = 1,
+  WKErrorWebContentProcessTerminated,
+  WKErrorWebViewInvalidated,
+  WKErrorJavaScriptExceptionOccurred,
+  WKErrorJavaScriptResultTypeIsUnsupported,
+};
+@class WKWebView, WKUserContentController;
+@interface WKPreferences : NSObject
+@property (nonatomic) CGFloat minimumFontSize;
+@property (nonatomic) BOOL javaScriptEnabled;
+@property (nonatomic) BOOL javaScriptCanOpenWindowsAutomatically;
+@end
+@interface WKWebpagePreferences : NSObject
+@property (nonatomic) BOOL allowsContentJavaScript;
+@end
+@interface WKProcessPool : NSObject
+@end
+@interface WKHTTPCookieStore : NSObject
+- (void)getAllCookies:(void (^)(NSArray<NSHTTPCookie *> *))completionHandler;
+- (void)setCookie:(NSHTTPCookie *)cookie completionHandler:(nullable void (^)(void))completionHandler;
+- (void)deleteCookie:(NSHTTPCookie *)cookie completionHandler:(nullable void (^)(void))completionHandler;
+@end
+@interface WKWebsiteDataRecord : NSObject
+@property (nonatomic, readonly, copy) NSString *displayName;
+@property (nonatomic, readonly, copy) NSSet<NSString *> *dataTypes;
+@end
+@interface WKWebsiteDataStore : NSObject
++ (WKWebsiteDataStore *)defaultDataStore;
++ (WKWebsiteDataStore *)nonPersistentDataStore;
++ (NSSet<NSString *> *)allWebsiteDataTypes;
+@property (nonatomic, readonly, getter=isPersistent) BOOL persistent;
+@property (nonatomic, readonly) WKHTTPCookieStore *httpCookieStore;
+- (void)fetchDataRecordsOfTypes:(NSSet<NSString *> *)dataTypes
+              completionHandler:(void (^)(NSArray<WKWebsiteDataRecord *> *))completionHandler;
+- (void)removeDataOfTypes:(NSSet<NSString *> *)dataTypes
+           forDataRecords:(NSArray<WKWebsiteDataRecord *> *)dataRecords
+        completionHandler:(void (^)(void))completionHandler;
+- (void)removeDataOfTypes:(NSSet<NSString *> *)dataTypes
+            modifiedSince:(NSDate *)date
+        completionHandler:(void (^)(void))completionHandler;
+@end
+FOUNDATION_EXPORT NSString *const WKWebsiteDataTypeDiskCache, *const WKWebsiteDataTypeMemoryCache, *const WKWebsiteDataTypeCookies,
+    *const WKWebsiteDataTypeLocalStorage, *const WKWebsiteDataTypeSessionStorage;
+typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
+  WKUserScriptInjectionTimeAtDocumentStart,
+  WKUserScriptInjectionTimeAtDocumentEnd,
+};
+@interface WKUserScript : NSObject <NSCopying>
+@property (nonatomic, readonly, copy) NSString *source;
+@property (nonatomic, readonly) WKUserScriptInjectionTime injectionTime;
+@property (nonatomic, readonly, getter=isForMainFrameOnly) BOOL forMainFrameOnly;
+- (instancetype)initWithSource:(NSString *)source
+                 injectionTime:(WKUserScriptInjectionTime)injectionTime
+              forMainFrameOnly:(BOOL)forMainFrameOnly;
+@end
+@interface WKFrameInfo : NSObject <NSCopying>
+@property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
+@property (nonatomic, readonly, copy) NSURLRequest *request;
+@property (nonatomic, readonly, weak) WKWebView *webView;
+@end
+@interface WKScriptMessage : NSObject
+@property (nonatomic, readonly, copy) id body;
+@property (nonatomic, readonly, weak) WKWebView *webView;
+@property (nonatomic, readonly, copy) WKFrameInfo *frameInfo;
+@property (nonatomic, readonly, copy) NSString *name;
+@end
+@protocol WKScriptMessageHandler <NSObject>
+- (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message;
+@end
+@interface WKUserContentController : NSObject
+@property (nonatomic, readonly, copy) NSArray<WKUserScript *> *userScripts;
+- (void)addUserScript:(WKUserScript *)userScript;
+- (void)removeAllUserScripts;
+- (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)scriptMessageHandler name:(NSString *)name;
+- (void)removeScriptMessageHandlerForName:(NSString *)name;
+@end
+typedef NS_OPTIONS(NSUInteger, WKAudiovisualMediaTypes) {
+  WKAudiovisualMediaTypeNone = 0,
+  WKAudiovisualMediaTypeAudio = 1 << 0,
+  WKAudiovisualMediaTypeVideo = 1 << 1,
+  WKAudiovisualMediaTypeAll = NSUIntegerMax,
+};
+typedef NS_OPTIONS(NSUInteger, WKDataDetectorTypes) {
+  WKDataDetectorTypeNone = 0,
+  WKDataDetectorTypePhoneNumber = 1 << 0,
+  WKDataDetectorTypeLink = 1 << 1,
+  WKDataDetectorTypeAll = NSUIntegerMax,
+};
+@interface WKWebViewConfiguration : NSObject <NSCopying>
+@property (nonatomic) WKProcessPool *processPool;
+@property (nonatomic) WKPreferences *preferences;
+@property (nonatomic) WKUserContentController *userContentController;
+@property (nonatomic) WKWebsiteDataStore *websiteDataStore;
+@property (nonatomic, copy) WKWebpagePreferences *defaultWebpagePreferences;
+@property (nonatomic, copy, nullable) NSString *applicationNameForUserAgent;
+@property (nonatomic) BOOL suppressesIncrementalRendering;
+@property (nonatomic) BOOL allowsInlineMediaPlayback;
+@property (nonatomic) BOOL allowsAirPlayForMediaPlayback;
+@property (nonatomic) BOOL allowsPictureInPictureMediaPlayback;
+@property (nonatomic) WKAudiovisualMediaTypes mediaTypesRequiringUserActionForPlayback;
+@property (nonatomic) WKDataDetectorTypes dataDetectorTypes;
+@end
+@interface WKNavigation : NSObject
+@end
+typedef NS_ENUM(NSInteger, WKNavigationType) {
+  WKNavigationTypeLinkActivated,
+  WKNavigationTypeFormSubmitted,
+  WKNavigationTypeBackForward,
+  WKNavigationTypeReload,
+  WKNavigationTypeFormResubmitted,
+  WKNavigationTypeOther = -1,
+};
+@interface WKNavigationAction : NSObject
+@property (nonatomic, readonly, copy) WKFrameInfo *sourceFrame;
+@property (nonatomic, readonly, copy, nullable) WKFrameInfo *targetFrame;
+@property (nonatomic, readonly) WKNavigationType navigationType;
+@property (nonatomic, readonly, copy) NSURLRequest *request;
+@end
+@interface WKNavigationResponse : NSObject
+@property (nonatomic, readonly, getter=isForMainFrame) BOOL forMainFrame;
+@property (nonatomic, readonly, copy) NSURLResponse *response;
+@property (nonatomic, readonly) BOOL canShowMIMEType;
+@end
+typedef NS_ENUM(NSInteger, WKNavigationActionPolicy) { WKNavigationActionPolicyCancel, WKNavigationActionPolicyAllow };
+typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) { WKNavigationResponsePolicyCancel, WKNavigationResponsePolicyAllow };
+@protocol WKNavigationDelegate <NSObject>
+@optional
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler;
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+                        preferences:(WKWebpagePreferences *)preferences
+                    decisionHandler:(void (^)(WKNavigationActionPolicy, WKWebpagePreferences *))decisionHandler;
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse
+                      decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler;
+- (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(null_unspecified WKNavigation *)navigation;
+- (void)webView:(WKWebView *)webView didReceiveServerRedirectForProvisionalNavigation:(null_unspecified WKNavigation *)navigation;
+- (void)webView:(WKWebView *)webView
+    didFailProvisionalNavigation:(null_unspecified WKNavigation *)navigation
+                       withError:(NSError *)error;
+- (void)webView:(WKWebView *)webView didCommitNavigation:(null_unspecified WKNavigation *)navigation;
+- (void)webView:(WKWebView *)webView didFinishNavigation:(null_unspecified WKNavigation *)navigation;
+- (void)webView:(WKWebView *)webView didFailNavigation:(null_unspecified WKNavigation *)navigation withError:(NSError *)error;
+- (void)webView:(WKWebView *)webView
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
+                    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition,
+                                                NSURLCredential *_Nullable credential))completionHandler;
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView;
+@end
+@interface WKWindowFeatures : NSObject
+@end
+@protocol WKUIDelegate <NSObject>
+@optional
+- (nullable WKWebView *)webView:(WKWebView *)webView
+    createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+               forNavigationAction:(WKNavigationAction *)navigationAction
+                    windowFeatures:(WKWindowFeatures *)windowFeatures;
+- (void)webViewDidClose:(WKWebView *)webView;
+- (void)webView:(WKWebView *)webView
+    runJavaScriptAlertPanelWithMessage:(NSString *)message
+                      initiatedByFrame:(WKFrameInfo *)frame
+                     completionHandler:(void (^)(void))completionHandler;
+- (void)webView:(WKWebView *)webView
+    runJavaScriptConfirmPanelWithMessage:(NSString *)message
+                        initiatedByFrame:(WKFrameInfo *)frame
+                       completionHandler:(void (^)(BOOL result))completionHandler;
+@end
+@interface WKBackForwardListItem : NSObject
+@property (readonly, copy) NSURL *URL;
+@property (nullable, readonly, copy) NSString *title;
+@property (readonly, copy) NSURL *initialURL;
+@end
+@interface WKBackForwardList : NSObject
+@property (nullable, nonatomic, readonly) WKBackForwardListItem *currentItem, *backItem, *forwardItem;
+@property (nonatomic, readonly, copy) NSArray<WKBackForwardListItem *> *backList, *forwardList;
+- (nullable WKBackForwardListItem *)itemAtIndex:(NSInteger)index;
+@end
+@interface WKWebView : UIView
+@property (nonatomic, readonly, copy) WKWebViewConfiguration *configuration;
+@property (nullable, nonatomic, weak) id<WKNavigationDelegate> navigationDelegate;
+@property (nullable, nonatomic, weak) id<WKUIDelegate> UIDelegate;
+@property (nonatomic, readonly) WKBackForwardList *backForwardList;
+- (instancetype)initWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration;
+- (nullable WKNavigation *)loadRequest:(NSURLRequest *)request;
+- (nullable WKNavigation *)loadFileURL:(NSURL *)URL allowingReadAccessToURL:(NSURL *)readAccessURL;
+- (nullable WKNavigation *)loadHTMLString:(NSString *)string baseURL:(nullable NSURL *)baseURL;
+- (nullable WKNavigation *)loadData:(NSData *)data
+                           MIMEType:(NSString *)MIMEType
+              characterEncodingName:(NSString *)characterEncodingName
+                            baseURL:(NSURL *)baseURL;
+- (nullable WKNavigation *)goToBackForwardListItem:(WKBackForwardListItem *)item;
+@property (nullable, nonatomic, readonly, copy) NSString *title;
+@property (nullable, nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly, getter=isLoading) BOOL loading;
+@property (nonatomic, readonly) double estimatedProgress;
+@property (nonatomic, readonly) BOOL hasOnlySecureContent;
+@property (nonatomic, readonly) BOOL canGoBack;
+@property (nonatomic, readonly) BOOL canGoForward;
+- (nullable WKNavigation *)goBack;
+- (nullable WKNavigation *)goForward;
+- (nullable WKNavigation *)reload;
+- (nullable WKNavigation *)reloadFromOrigin;
+- (void)stopLoading;
+- (void)evaluateJavaScript:(NSString *)javaScriptString
+         completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
+@property (nonatomic) BOOL allowsBackForwardNavigationGestures;
+@property (nullable, nonatomic, copy) NSString *customUserAgent;
+@property (nonatomic) BOOL allowsLinkPreview;
+@property (nonatomic, readonly) UIScrollView *scrollView;
++ (BOOL)handlesURLScheme:(NSString *)urlScheme;
+@end
+NS_ASSUME_NONNULL_END
+#endif

@@ -33,8 +33,10 @@ void AudioServicesPlaySystemSound(SystemSoundID inSystemSoundID);
 void AudioServicesPlayAlertSound(SystemSoundID inSystemSoundID);
 void AudioServicesPlaySystemSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
 void AudioServicesPlayAlertSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
-OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID inSystemSoundID, CFRunLoopRef inRunLoop, CFStringRef inRunLoopMode,
-                                               AudioServicesSystemSoundCompletionProc inCompletionRoutine, void *inClientData);
+OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID inSystemSoundID, CFRunLoopRef inRunLoop,
+                                               CFStringRef inRunLoopMode,
+                                               AudioServicesSystemSoundCompletionProc inCompletionRoutine,
+                                               void *inClientData);
 void AudioServicesRemoveSystemSoundCompletion(SystemSoundID inSystemSoundID);
 OSStatus AudioServicesGetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *inSpecifier,
                                   UInt32 *ioPropertyDataSize, void *outPropertyData);

@@ -1,5 +1,5 @@
-// Whether there is a network: yes, by Wi-Fi, unless --no-network or `network offline` says otherwise. SystemConfiguration's
-// SCNetworkReachability and Network's path monitor.
+// Whether there is a network: yes, by Wi-Fi, unless --no-network or `network offline` says otherwise.
+// SystemConfiguration's SCNetworkReachability and Network's path monitor.
 #import <Network/Network.h>
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <SystemConfiguration/CaptiveNetwork.h>
@@ -29,7 +29,8 @@ static NSHashTable<__APXReachability *> *gScheduled;
 
 static BOOL isLocal(__APXReachability *t) {
   if (t->_name) return [t->_name caseInsensitiveCompare:@"localhost"] == NSOrderedSame || [t->_name hasPrefix:@"127."];
-  if (t->_address.ss_family == AF_INET) return ntohl(((struct sockaddr_in *)&t->_address)->sin_addr.s_addr) >> 24 == 127;
+  if (t->_address.ss_family == AF_INET)
+    return ntohl(((struct sockaddr_in *)&t->_address)->sin_addr.s_addr) >> 24 == 127;
   static const uint8_t loop[16] = {[15] = 1};
   return t->_address.ss_family == AF_INET6 && !memcmp(&((struct sockaddr_in6 *)&t->_address)->sin6_addr, loop, 16);
 }
@@ -87,13 +88,16 @@ SCNetworkReachabilityRef SCNetworkReachabilityCreateWithName(CFAllocatorRef allo
   t->_name = @(name);
   return (SCNetworkReachabilityRef)CFBridgingRetain(t);
 }
-SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddress(CFAllocatorRef allocator, const struct sockaddr *address) {
-  if (!address || address->sa_len < sizeof *address || address->sa_len > sizeof(struct sockaddr_storage)) return invalid();
+SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddress(CFAllocatorRef allocator,
+                                                                const struct sockaddr *address) {
+  if (!address || address->sa_len < sizeof *address || address->sa_len > sizeof(struct sockaddr_storage))
+    return invalid();
   __APXReachability *t = [__APXReachability new];
   memcpy(&t->_address, address, address->sa_len);
   return (SCNetworkReachabilityRef)CFBridgingRetain(t);
 }
-SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddressPair(CFAllocatorRef allocator, const struct sockaddr *local,
+SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddressPair(CFAllocatorRef allocator,
+                                                                    const struct sockaddr *local,
                                                                     const struct sockaddr *remote) {
   return SCNetworkReachabilityCreateWithAddress(allocator, remote ?: local);
 }
@@ -123,7 +127,8 @@ Boolean SCNetworkReachabilityScheduleWithRunLoop(SCNetworkReachabilityRef target
   [t scheduled];
   return true;
 }
-Boolean SCNetworkReachabilityUnscheduleFromRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef loop, CFStringRef mode) {
+Boolean SCNetworkReachabilityUnscheduleFromRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef loop,
+                                                   CFStringRef mode) {
   if (!target || !loop || !mode) return invalid() != NULL;
   __APXReachability *t = TARGET(target);
   NSUInteger i = [t->_loops indexOfObject:@[ (__bridge id)loop, (__bridge NSString *)mode ]];
@@ -201,10 +206,16 @@ nw_path_monitor_t nw_path_monitor_create_with_type(nw_interface_type_t type) {
   m->_type = type;
   return m;
 }
-void nw_path_monitor_prohibit_interface_type(nw_path_monitor_t m, nw_interface_type_t type) { MONITOR(m)->_prohibited |= 1u << type; }
+void nw_path_monitor_prohibit_interface_type(nw_path_monitor_t m, nw_interface_type_t type) {
+  MONITOR(m)->_prohibited |= 1u << type;
+}
 void nw_path_monitor_set_queue(nw_path_monitor_t m, dispatch_queue_t queue) { MONITOR(m)->_queue = queue; }
-void nw_path_monitor_set_update_handler(nw_path_monitor_t m, nw_path_monitor_update_handler_t handler) { MONITOR(m)->_update = [handler copy]; }
-void nw_path_monitor_set_cancel_handler(nw_path_monitor_t m, nw_path_monitor_cancel_handler_t handler) { MONITOR(m)->_cancel = [handler copy]; }
+void nw_path_monitor_set_update_handler(nw_path_monitor_t m, nw_path_monitor_update_handler_t handler) {
+  MONITOR(m)->_update = [handler copy];
+}
+void nw_path_monitor_set_cancel_handler(nw_path_monitor_t m, nw_path_monitor_cancel_handler_t handler) {
+  MONITOR(m)->_cancel = [handler copy];
+}
 void nw_path_monitor_start(nw_path_monitor_t m) {
   if (!m || MONITOR(m)->_started || MONITOR(m)->_cancelled) return;
   MONITOR(m)->_started = YES;
@@ -236,7 +247,9 @@ void nw_path_monitor_cancel(nw_path_monitor_t monitor) {
 nw_path_status_t nw_path_get_status(nw_path_t path) {
   return !path ? nw_path_status_invalid : HAS(path) ? nw_path_status_satisfied : nw_path_status_unsatisfied;
 }
-nw_path_unsatisfied_reason_t nw_path_get_unsatisfied_reason(nw_path_t path) { return nw_path_unsatisfied_reason_not_available; }
+nw_path_unsatisfied_reason_t nw_path_get_unsatisfied_reason(nw_path_t path) {
+  return nw_path_unsatisfied_reason_not_available;
+}
 void nw_path_enumerate_interfaces(nw_path_t path, nw_path_enumerate_interfaces_block_t block) {
   if (HAS(path)) block([__APXInterface new]);
 }
@@ -246,7 +259,9 @@ bool nw_path_is_constrained(nw_path_t path) { return false; }
 bool nw_path_has_ipv4(nw_path_t path) { return HAS(path); }
 bool nw_path_has_ipv6(nw_path_t path) { return false; }
 bool nw_path_has_dns(nw_path_t path) { return HAS(path); }
-bool nw_path_uses_interface_type(nw_path_t path, nw_interface_type_t type) { return HAS(path) && type == nw_interface_type_wifi; }
+bool nw_path_uses_interface_type(nw_path_t path, nw_interface_type_t type) {
+  return HAS(path) && type == nw_interface_type_wifi;
+}
 nw_interface_type_t nw_interface_get_type(nw_interface_t interface) { return nw_interface_type_wifi; }
 const char *nw_interface_get_name(nw_interface_t interface) { return "en0"; }
 uint32_t nw_interface_get_index(nw_interface_t interface) { return 2; }

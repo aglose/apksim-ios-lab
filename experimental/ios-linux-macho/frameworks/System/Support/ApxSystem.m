@@ -1,4 +1,5 @@
 #import "ApxSystem_Private.h"
+#import <objc/runtime.h>
 #include "UIKitCore_Private.h"
 #include <os/lock.h>
 
@@ -56,7 +57,9 @@ static NSString *storePath(NSString *name) {
 }
 id ApxStoreRead(NSString *name) {
   NSData *d = [NSData dataWithContentsOfFile:storePath(name)];
-  return d ? [NSPropertyListSerialization propertyListWithData:d options:NSPropertyListMutableContainers format:NULL error:NULL] : nil;
+  return d ? [NSPropertyListSerialization propertyListWithData:d options:NSPropertyListMutableContainers format:NULL
+                                                         error:NULL]
+           : nil;
 }
 void ApxStoreWrite(NSString *name, id plist) {
   NSString *path = storePath(name);
@@ -65,9 +68,11 @@ void ApxStoreWrite(NSString *name, id plist) {
     [files removeItemAtPath:path error:NULL];
     return;
   }
-  [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+  [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil
+                            error:NULL];
   NSError *error;
-  NSData *d = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
+  NSData *d = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0
+                                                          error:&error];
   if (!d || ![d writeToFile:path options:NSDataWritingAtomic error:&error])
     apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
 }
@@ -92,7 +97,8 @@ static void applyParameter(void) {  // with the lock held
     NSString *verb = words.firstObject.lowercaseString, *name = words.count > 1 ? words[1].lowercaseString : @"all";
     if ([name isEqualToString:@"calendars"]) name = @"calendar";
     BOOL yes = [@[ @"grant", @"allow", @"all", @"yes" ] containsObject:verb ?: @""];
-    BOOL no = [@[ @"deny", @"revoke", @"none", @"no" ] containsObject:verb ?: @""], reset = [verb isEqualToString:@"reset"];
+    BOOL no = [@[ @"deny", @"revoke", @"none", @"no" ] containsObject:verb ?: @""],
+         reset = [verb isEqualToString:@"reset"];
     if (![name isEqualToString:@"all"] && ![kServices() containsObject:name]) {
       apx_log([NSString stringWithFormat:@"permissions: no service is called %@", name].UTF8String);
     } else if (!yes && !no && !reset) {
@@ -123,12 +129,16 @@ void ApxPermissionSet(NSString *service, NSInteger answer) {
   ApxStoreWrite(@"permissions", gAnswers);
   os_unfair_lock_unlock(&gLock);
 }
-void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message, NSArray<NSString *> *buttons,
-                      NSArray<NSNumber *> *answers, void (^done)(NSInteger)) {
+void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message,
+                      NSArray<NSString *> *buttons, NSArray<NSNumber *> *answers, void (^done)(NSInteger)) {
   if (usageKey && !ApxUsage(usageKey).length) {
-    apx_log([NSString stringWithFormat:@"This app has crashed because it attempted to access privacy-sensitive data without a usage "
-             @"description.  The app's Info.plist must contain an %@ key with a string value explaining to the user how the app "
-             @"uses this data.", usageKey].UTF8String);
+    apx_log([NSString stringWithFormat:
+                          @"This app has crashed because it attempted to access privacy-sensitive data without a usage "
+                          @"description.  The app's Info.plist must contain an %@ key with a string value explaining "
+                          @"to the user how the app "
+                          @"uses this data.",
+                          usageKey]
+                .UTF8String);
     abort();
   }
   ApxOnMain(^{
@@ -199,4 +209,45 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
   if (!gAlerts) gAlerts = [NSMutableArray array];
   [gAlerts addObject:show];
   if (gAlerts.count == 1) show();
+}
+
+// ---- Placeholders ----
+@interface ApxPressTarget : NSObject
+@property(nonatomic, copy) void (^press)(void);
+@end
+@implementation ApxPressTarget
+- (void)run { _press(); }
+@end
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text, void (^press)(void)) {
+  UIView *v = vc.view;
+  v.backgroundColor = UIColor.systemBackgroundColor;
+  ApxPressTarget *target = [ApxPressTarget new];
+  target.press = press;
+  static char key;
+  objc_setAssociatedObject(vc, &key, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectZero];
+  UINavigationItem *item = [[UINavigationItem alloc] initWithTitle:title];
+  item.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:button style:UIBarButtonItemStyleDone target:target action:@selector(run)];
+  bar.items = @[ item ];
+  UIView *body = content;
+  if (!body) {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.numberOfLines = 0;
+    label.textAlignment = NSTextAlignmentCenter;
+    label.textColor = UIColor.secondaryLabelColor;
+    body = label;
+  }
+  for (UIView *one in @[ body, bar ]) {
+    one.translatesAutoresizingMaskIntoConstraints = NO;
+    [v addSubview:one];
+    [one.leadingAnchor constraintEqualToAnchor:v.leadingAnchor].active = YES;
+    [one.trailingAnchor constraintEqualToAnchor:v.trailingAnchor].active = YES;
+  }
+  [bar.topAnchor constraintEqualToAnchor:v.safeAreaLayoutGuide.topAnchor].active = YES;
+  [body.topAnchor constraintEqualToAnchor:bar.bottomAnchor].active = YES;
+  [body.bottomAnchor constraintEqualToAnchor:v.bottomAnchor].active = YES;
+}
+void ApxDismiss(UIViewController *vc) {
+  if (vc.presentingViewController) [vc.presentingViewController dismissViewControllerAnimated:YES completion:nil];
 }

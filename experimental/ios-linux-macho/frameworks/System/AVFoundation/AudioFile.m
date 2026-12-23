@@ -24,8 +24,12 @@ static OSStatus wav(Bytes b, ApxAudioInfo *info) {
       frame = le16(c + 20);
       info->bits = le16(c + 22);
       info->isFloat = tag == 3;
-      info->format = tag == 1 || tag == 3 ? kAudioFormatLinearPCM : tag == 6 ? kAudioFormatALaw : tag == 7 ? kAudioFormatULaw
-          : tag == 0x55 ? kAudioFormatMPEGLayer3 : tag == 0x11 ? 'ms\0\x11' : 0;
+      info->format = tag == 1 || tag == 3 ? kAudioFormatLinearPCM
+                     : tag == 6           ? kAudioFormatALaw
+                     : tag == 7           ? kAudioFormatULaw
+                     : tag == 0x55        ? kAudioFormatMPEGLayer3
+                     : tag == 0x11        ? 'ms\0\x11'
+                                          : 0;
       if (!info->format || !info->channels || !frame || info->rate <= 0) return kAudioFileUnsupportedDataFormatError;
     } else if (!memcmp(c, "data", 4)) {
       if (!frame) return kAudioFileInvalidFileError;
@@ -134,7 +138,8 @@ static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS:
       // A first frame with "Xing", "Info" or "VBRI" only describes the others.
       size_t side = one ? (info->channels == 1 ? 17 : 32) : (info->channels == 1 ? 9 : 17);
       BOOL about = !frames && at + 4 + side + 4 <= b.n &&
-                   (!memcmp(p + 4 + side, "Xing", 4) || !memcmp(p + 4 + side, "Info", 4) || (at + 40 <= b.n && !memcmp(p + 36, "VBRI", 4)));
+                   (!memcmp(p + 4 + side, "Xing", 4) || !memcmp(p + 4 + side, "Info", 4) ||
+                    (at + 40 <= b.n && !memcmp(p + 36, "VBRI", 4)));
       if (!about) info->seconds += (one ? 1152 : 576) / info->rate;
     }
     if (length < 7) break;
