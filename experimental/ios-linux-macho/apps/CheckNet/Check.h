@@ -29,5 +29,6 @@ void CheckProtocol(void);
 void CheckTLS(void);
 void CheckTrust(void);
 void CheckRedirects(void);
+void CheckCookies(void);
 void CheckOffline(void);
 void CheckProxy(void);

@@ -104,3 +104,44 @@ void CheckRedirects(void) {
   EQI(get(s, redirectTo(@"hop://here/there")).error.code, NSURLErrorUnsupportedURL);
   EQ(get(s, file).text, @"secret");  // the app itself may
 }
+
+// ---- Cookies ----
+void CheckCookies(void) {
+  // Host, the Domain attribute, and the cookie's domain or "" when it is refused (RFC 6265, 5.3)
+  static const char *const rows[][3] = {
+      {"www.example.com", "example.com", ".example.com"}, {"www.example.com", ".example.com", ".example.com"},
+      {"www.example.com", "WWW.Example.com", ".www.example.com"}, {"example.com", "example.com", ".example.com"},
+      {"www.example.com", "com", ""}, {"www.example.com", ".com", ""}, {"example.com", ".com", ""},
+      {"www.example.com", ".com.", ""}, {"shop.example.co.uk", ".co.uk", ""}, {"shop.example.co.uk", "co.uk", ""},
+      {"shop.example.co.uk", "example.co.uk", ".example.co.uk"}, {"example.com.au", ".com.au", ""},
+      {"a.or.jp", "or.jp", ""}, {"mine.github.io", ".github.io", ""},
+      {"mine.github.io", "mine.github.io", ".mine.github.io"}, {"www.example.com", "ample.com", ""},
+      {"www.example.com", "other.example.com", ""}, {"example.com", "www.example.com", ""},
+      {"www.example.com", "example.org", ""},
+      // A suffix that is the host itself makes a cookie of that host alone; so does an attribute that says nothing.
+      {"localhost", "localhost", "localhost"}, {"localhost", ".localhost", "localhost"}, {"co.uk", "co.uk", "co.uk"},
+      {"www.example.com", "", "www.example.com"}, {"www.example.com", ".", "www.example.com"},
+      {"127.0.0.1", "127.0.0.1", "127.0.0.1"}, {"127.0.0.1", "0.0.1", ""}, {"127.0.0.1", ".0.0.1", ""},
+      {"10.0.0.1", "example.com", ""}};
+  for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+    NSURL *u = [NSURL URLWithString:[NSString stringWithFormat:@"https://%s/", rows[i][0]]];
+    NSDictionary *fields = @{@"Set-Cookie" : [NSString stringWithFormat:@"session=x; Domain=%s", rows[i][1]]};
+    NSString *domain = [NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:u].firstObject.domain;
+    gChecks++;
+    if (![domain ?: @"" isEqual:@(rows[i][2])])
+      Report(__FILE__, __LINE__, [NSString stringWithFormat:@"%s sets a cookie for %s", rows[i][0], rows[i][1]],
+             [NSString stringWithFormat:@"got %@, want %s", domain, rows[i][2]]);
+  }
+  NSHTTPCookieStorage *jar = NSURLSessionConfiguration.ephemeralSessionConfiguration.HTTPCookieStorage;
+  NSURL *from = [NSURL URLWithString:@"https://www.example.com/"];
+  NSDictionary *fields = @{@"Set-Cookie" : @"a=1; Domain=.com, b=2; Domain=example.com, c=3"};
+  [jar setCookies:[NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:from] forURL:from mainDocumentURL:nil];
+  NSUInteger (^to)(NSString *) = ^(NSString *host) {
+    return [jar cookiesForURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://%@/", host]]].count;
+  };
+  EQI(to(@"www.example.com"), 2);
+  EQI(to(@"example.com"), 1);
+  EQI(to(@"a.b.example.com"), 1);
+  EQI(to(@"badexample.com"), 0);
+  EQI(to(@"other.com"), 0);
+}
