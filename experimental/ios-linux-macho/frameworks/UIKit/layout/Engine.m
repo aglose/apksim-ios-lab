@@ -79,6 +79,7 @@ void apx_invalidate_content(UIView *view) {
     s->engine->host = host;
   }
   s->engine->dirty = YES;
+  if (host == apx_fitting_accessory) apx_accessory_stale = YES;
   if (host != laying_out) [host setNeedsLayout];
 }
 

@@ -83,7 +83,7 @@ def docked(app):
     app.settle()
     up, text = node(app, "dock").rect, node(app, "docked").rect
     app.expect(up[3] < height - 400 and up[3] - text[3] == 16, f"on the keyboard: {up}, {text}")
-    app.type("enough words to need a second line in here")
+    app.type("more words than fit beside each other, so that a second line is needed")
     app.settle()
     high = node(app, "dock").rect
     app.expect(high[3] == up[3] and high[1] < up[1] - 36, f"grown upwards: {high}, was {up}")
