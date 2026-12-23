@@ -194,10 +194,22 @@ static void accessibility(void) {
         "accessibilityElements", "wrong");
 }
 
+// Old apps name their screens for a restoration that they never see here: nothing was saved.
+static void restoration(void) {
+  UIViewController *c = [UIViewController new];
+  CHECK(!c.restorationIdentifier && !c.restorationClass, "no restoration identifier", "%s",
+        c.restorationIdentifier.UTF8String);
+  c.restorationIdentifier = @"screen";
+  c.restorationClass = (Class)[Target class];
+  CHECK([c.restorationIdentifier isEqualToString:@"screen"] && c.restorationClass == (Class)[Target class],
+        "restorationIdentifier", "%s", c.restorationIdentifier.UTF8String);
+}
+
 void application(void) {
   responders();
   controls();
   windows();
   device();
   accessibility();
+  restoration();
 }

@@ -56,4 +56,5 @@
 #import <UIKit/UICommand.h>
 #import <UIKit/UIKeyCommand.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
+#import <UIKit/UIStateRestoration.h>
 #endif
