@@ -6,6 +6,8 @@ LIBRARIES   names from the table below, one a line. Those with "framework" are e
 SOURCES     sources, a prefix header (.pch) or folders to include, as globs below build/thirdparty/src: a library's example or tests.
             A line with ! in front takes files out again.
 """
+import functools
+import hashlib
 import pathlib
 import shutil
 
@@ -30,9 +32,23 @@ def lines(path):
     return [s for s in path.read_text().splitlines() if s.strip()] if path.exists() else []
 
 
+@functools.cache
+def module_cache(out, sdk):
+    """A folder for the modules that clang makes of the SDK's headers as they are now: several compilers at once that find outdated ones
+    there damage them for each other."""
+    h = hashlib.sha256()
+    for path in sorted(p for p in sdk.rglob("*") if p.is_file()):
+        h.update(f"{path.relative_to(sdk)} {path.stat().st_size} {path.stat().st_mtime_ns}\n".encode())
+    folder = out / "thirdparty" / "modules" / h.hexdigest()[:16]
+    for old in folder.parent.glob("*"):
+        if old != folder:
+            shutil.rmtree(old, ignore_errors=True)
+    return folder
+
+
 def flags(b):
     """As Xcode's defaults are for a new target."""
-    return ["-fmodules", f"-fmodules-cache-path={b.OUT / 'thirdparty' / 'modules'}"]
+    return ["-fmodules", f"-fmodules-cache-path={module_cache(b.OUT, b.SDK)}"]
 
 
 class Parts:
