@@ -483,6 +483,9 @@ typedef struct {
   int file, gid;   // file -1: a box
   double size;     // of the glyph, in user space
   uint32_t ch;
+  // For drawing, looked up under the lock: another thread may find one more font file, which moves the list of them.
+  cairo_font_face_t *face;
+  int upright;     // slant it when the font is to be italic
 } Placed;
 
 // Places text on one line. out has room for n entries; returns their number, total width in *width.
@@ -600,7 +603,11 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
   pthread_mutex_lock(&lock);
   size_t count = shape(f, size, text, n, placed, &width);
   for (size_t i = 0; i < count; i++)
-    if (placed[i].file >= 0 && !cairo_face(placed[i].file)) placed[i].file = -1;
+    if (placed[i].file >= 0) {
+      const File *from = &files[placed[i].file];
+      placed[i].upright = !from->italic && !from->color;
+      if (!(placed[i].face = cairo_face(placed[i].file))) placed[i].file = -1;
+    }
   cairo_font_options_t *options = font_options();
   pthread_mutex_unlock(&lock);
 
@@ -621,14 +628,15 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
       i++;
       continue;
     }
-    int file = placed[i].file, k = 0;
-    double gsize = placed[i].size;
+    const Placed *first = &placed[i];
+    int file = first->file, k = 0;
+    double gsize = first->size;
     for (; i < count && k < STACK_GLYPHS && placed[i].file == file && placed[i].size == gsize; i++, k++)
       run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline};
     cairo_matrix_t m;
     cairo_matrix_init_scale(&m, gsize, gsize);
-    if (f->slant && !files[file].italic && !files[file].color) m.xy = -0.21 * gsize;
-    cairo_set_font_face(cr, files[file].cairo);
+    if (f->slant && first->upright) m.xy = -0.21 * gsize;
+    cairo_set_font_face(cr, first->face);
     cairo_set_font_matrix(cr, &m);
     if (path)
       cairo_glyph_path(cr, run, k);
