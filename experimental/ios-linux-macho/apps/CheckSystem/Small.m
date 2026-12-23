@@ -134,6 +134,21 @@ void check_absent(void) {
   [item loadObjectOfClass:[NSString class] completionHandler:^(id o, NSError *e) { loaded = o ?: e; }];
   WAIT(loaded);
   SAME(loaded, @"text");
+
+  // As a link a file is its address, as anything else its bytes.
+  NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"bytes.txt"]];
+  [@"bytes" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  for (NSString *type in @[ @"public.file-url", @"public.url", @"public.plain-text" ]) {
+    item = [[NSItemProvider alloc] initWithItem:file typeIdentifier:type];
+    loaded = nil;
+    [item loadDataRepresentationForTypeIdentifier:type
+                                completionHandler:^(NSData *d, NSError *e) { loaded = d ?: (id)e; }];
+    WAIT(loaded);
+    NSString *text = [loaded isKindOfClass:[NSData class]] ? [[NSString alloc] initWithData:loaded encoding:4] : nil;
+    SAME(text, [type hasSuffix:@"url"] ? file.absoluteString : @"bytes");
+  }
+}
+
 static NSString *rights(void) {
   return F(@"photos %d add %d calendar %d reminders %d contacts %d",
            (int)[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite],
