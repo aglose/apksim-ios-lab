@@ -305,6 +305,7 @@ static NSString *doublesText(const double *v, int count) {
   NSMutableDictionary<NSString *, Class> *_classes;
   NSError *_error;
   const char *_stack;  // where decoding began
+  NSInteger _paired;   // how many entries the first of NS.keys and NS.objects had, or -1
 }
 @synthesize delegate = _delegate, requiresSecureCoding = _requiresSecureCoding, decodingFailurePolicy = _policy;
 
@@ -510,8 +511,10 @@ static BOOL isPlist(Class c) {
   NSDictionary *outer = _current;
   Class decoding = _decoding;
   NSUInteger next = _next;
+  NSInteger paired = _paired;
   _current = raw;
   _next = 0;
+  _paired = -1;
   id o = nil;
   BOOL collection = [cls isSubclassOfClass:[NSArray class]] || [cls isSubclassOfClass:[NSDictionary class]] ||
                     [cls isSubclassOfClass:[NSSet class]] || [cls isSubclassOfClass:[NSOrderedSet class]];
@@ -533,6 +536,7 @@ static BOOL isPlist(Class c) {
   _current = outer;
   _decoding = decoding;
   _next = next;
+  _paired = paired;
   if (outermost) _stack = NULL;
   if (_error) o = nil;
   if (o && [_delegate respondsToSelector:@selector(unarchiver:didDecodeObject:)]) {
@@ -555,15 +559,12 @@ static BOOL isPlist(Class c) {
     for (id item in value) {
       id o = _error || ![item isKindOfClass:[__APXArchiverUID class]] ? nil : [self objectFor:item key:key];
       if (!o && !_error) [self fail:@"*** -[%@ initWithCoder:]: decoded nil for an object of key (%@)", _decoding, key];
-      [all addObject:o ?: NSNull.null];  // only after an error: the result is dropped
+      if (o) [all addObject:o];
     }
-    // As many objects as keys, whatever the archive says.
-    NSArray *keys = [_decoding isSubclassOfClass:[NSDictionary class]] ? _current[@"NS.keys"] : nil;
-    NSArray *objects = _current[@"NS.objects"];
-    if (keys && (![keys isKindOfClass:[NSArray class]] || ![objects isKindOfClass:[NSArray class]] || keys.count != objects.count)) {
+    if (_paired >= 0 && all.count != (NSUInteger)_paired && !_error)
       [self fail:@"*** -[NSDictionary initWithCoder:]: count of keys differs from count of objects"];
-      return @[];
-    }
+    if (_error) return [self filler];
+    _paired = all.count;
     return all;
   }
   // The text and the bytes of the mutable classes are in place.
@@ -571,7 +572,21 @@ static BOOL isPlist(Class c) {
       ([key isEqualToString:@"NS.data"] && [value isKindOfClass:[NSData class]])) return value;
   return nil;
 }
-- (id)decodeObjectForKey:(NSString *)key { return [self decode:[self valueFor:key] key:key]; }
+// After an error the result is dropped, but a dictionary still wants as many keys as objects.
+- (NSArray *)filler {
+  NSMutableArray *a = [NSMutableArray array];
+  if (_paired < 0) _paired = 0;
+  for (NSInteger i = 0; i < _paired; i++) [a addObject:NSNull.null];
+  return a;
+}
+- (id)decodeObjectForKey:(NSString *)key {
+  id value = [self valueFor:key];
+  if (_decoding && ([key isEqualToString:@"NS.keys"] || [key isEqualToString:@"NS.objects"]) && ![value isKindOfClass:[NSArray class]]) {
+    if ((value || _paired > 0) && !_error) [self fail:@"*** -[%@ initWithCoder:]: the value for key (%@) is damaged", _decoding, key];
+    return [self filler];
+  }
+  return [self decode:value key:key];
+}
 - (id)decodeObjectOfClasses:(NSSet<Class> *)classes forKey:(NSString *)key {
   id value = [self valueFor:key];
   if (!value) return nil;
