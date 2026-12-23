@@ -120,6 +120,7 @@ int apx_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)
 
 // ---- Main loop and GCD (dispatch.c) ----
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject
+void apx_watch_again(void);    // a socket was asked to connect or to listen, so its sources wait for it now
 
 // ---- Thunks (thunks.c): executable stubs that carry one pointer ----
 void *apx_thunk_block(void *block);        // an IMP that calls the block with (self, args...)

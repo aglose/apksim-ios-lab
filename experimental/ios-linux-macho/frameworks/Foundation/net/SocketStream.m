@@ -66,6 +66,8 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
   __weak __APXStreamPipe *_out;
   NSMutableDictionary *_properties;  // @synchronized(self), and what follows
   NSDictionary *_wanted;             // TLS settings that are not in force yet
+  __APXStreamPipe *_rest;            // _out once the app closed it, until the thread has ended
+  BOOL _over;                        // it has
   id _trust;
   ApxTls *_tls;  // the thread's
 }
@@ -90,14 +92,24 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
     return _properties[key];
   }
 }
+// What the app writes from now on goes out after the handshake, and only what is there already goes out as it is.
+- (void)want:(NSDictionary *)settings {
+  __APXStreamPipe *out = _out;
+  if (out && !_wanted != !settings) {
+    [out->_lock lock];
+    out->_plain = settings ? out->_bytes.length : NSNotFound;
+    [out->_lock unlock];
+  }
+  _wanted = settings;
+}
 - (BOOL)setProperty:(id)value forKey:(NSString *)key {
   @synchronized(self) {
     _properties[key] = value;
     if ([key isEqualToString:KEY(kCFStreamPropertyShouldCloseNativeSocket)]) _closes = [value boolValue];
-    else if ([key isEqualToString:KEY(kCFStreamPropertySSLSettings)]) _wanted = value;
+    else if ([key isEqualToString:KEY(kCFStreamPropertySSLSettings)]) [self want:value];
     else if ([key isEqualToString:NSStreamSocketSecurityLevelKey]) {
-      if ([value isEqual:NSStreamSocketSecurityLevelNone]) _wanted = nil;
-      else if (!_wanted) _wanted = @{};
+      if ([value isEqual:NSStreamSocketSecurityLevelNone]) [self want:nil];
+      else if (!_wanted) [self want:@{}];
     } else if ([key isEqualToString:NSStreamSOCKSProxyConfigurationKey]) apx_gap("a stream over a SOCKS proxy");
   }
   [self moved];
@@ -105,6 +117,11 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 }
 - (void)moved {
   if (atomic_load(&_started) && !atomic_exchange(&_told, true)) write(_wake[1], "", 1);
+}
+- (void)keep:(__APXStreamPipe *)p {
+  @synchronized(self) {
+    if (atomic_load(&_started) && !_over) _rest = p;
+  }
 }
 static void run(void *ctx) {
   @autoreleasepool { [(__bridge_transfer __APXSocketStreams *)ctx run]; }
@@ -114,9 +131,9 @@ static void run(void *ctx) {
 }
 - (void)takeWake {
   char c[8];
-  atomic_store(&_told, false);
   struct pollfd p = {_wake[0], POLLIN, 0};
   if (poll(&p, 1, 0) > 0) read(_wake[0], c, sizeof c);
+  atomic_store(&_told, false);  // cleared last: were it set with the byte taken, nobody would be heard any more
 }
 
 static NSError *posix(int code) { return [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil]; }
@@ -214,10 +231,10 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
     @autoreleasepool {
       [self takeWake];
       __APXStreamPipe *in = _in, *out = _out;
-      BOOL moved = NO;
+      BOOL moved = NO, gone = left(in, out);  // asked before the bytes are looked at: more cannot come after it
       if (out) {
         [out->_lock lock];
-        size_t n = MIN(out->_bytes.length, ROOM);
+        size_t n = MIN(MIN(out->_bytes.length, out->_plain), ROOM);
         memcpy(room, out->_bytes.bytes, n);
         [out->_lock unlock];
         long sent = n && open ? [self send:room length:n] : -1;
@@ -226,16 +243,19 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
           moved = YES;
           [out->_lock lock];
           [out->_bytes replaceBytesInRange:NSMakeRange(0, (NSUInteger)sent) withBytes:NULL length:0];
+          if (out->_plain != NSNotFound) out->_plain -= (NSUInteger)sent;
           [out->_lock broadcast];
           [out->_lock unlock];
           [out->_output _apxWake];
         }
       }
       BOOL pending = out && out->_bytes.length;
-      NSDictionary *settings;
+      NSDictionary *settings = nil;
       @synchronized(self) {
-        settings = pending && open ? nil : _wanted;  // what was written before it still goes out as it is
-        if (settings) _wanted = nil;
+        if (_wanted && !(out && out->_plain)) {
+          settings = _wanted, _wanted = nil;
+          if (out) out->_plain = NSNotFound;
+        }
       }
       if (settings && !_tls && !failure) {
         failure = [self startTLS:settings];
@@ -246,7 +266,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
         open = moved = YES;
         [self tell:nil];
       }
-      if (left(in, out)) {  // gone, but what they wrote is not
+      if (gone) {  // but what they wrote is not
         if (!leftAt) leftAt = apx_now();
         if (!pending || apx_now() - leftAt > 5) break;
       }
@@ -301,6 +321,8 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
     _tls = NULL;
     if (_closes && _fd >= 0) close(_fd);
     if (_closes) _fd = -1;
+    _over = YES;
+    _rest = nil;
   }
 }
 @end

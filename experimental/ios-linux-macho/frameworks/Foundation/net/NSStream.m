@@ -18,6 +18,7 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
     _lock = [NSCondition new];
     _bytes = [NSMutableData data];
     _capacity = MAX(capacity, 1);
+    _plain = NSNotFound;
   }
   return self;
 }
@@ -29,6 +30,7 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   [_lock broadcast];
   [_lock unlock];
   [writer ? _input : _output _apxWake];
+  if (writer) [_socket keep:self];
   [_socket moved];
 }
 @end
@@ -121,8 +123,9 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
 - (void)_apxLookAt:(__APXStreamPipe *)p {
   if (!p->_socket || (_status != NSStreamStatusOpening && _status != NSStreamStatusOpen)) return;
   [p->_lock lock];
-  if (!p->_connecting) _status = NSStreamStatusOpen;
-  if (p->_failure && (p->_output == self || !p->_bytes.length)) {  // what came before it can still be read
+  BOOL output = p->_output == self, closed = output ? p->_writerClosed : p->_readerClosed;  // by another thread
+  if (!p->_connecting && !closed) _status = NSStreamStatusOpen;
+  if (p->_failure && !closed && (output || !p->_bytes.length)) {  // what came before it can still be read
     _status = NSStreamStatusError;
     _error = p->_failure;
   }
@@ -211,8 +214,9 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
       p->_there = NO;
       [p->_socket moved];
     }
-    while (!p->_bytes.length && !p->_writerClosed && !p->_failure) [p->_lock wait];
-    n = p->_bytes.length || !p->_failure ? MIN(max, p->_bytes.length) : -1;
+    while (!p->_bytes.length && !p->_writerClosed && !p->_readerClosed && !p->_failure) [p->_lock wait];
+    if (p->_readerClosed) n = -1;  // by another thread
+    else n = p->_bytes.length || !p->_failure ? MIN(max, p->_bytes.length) : -1;
     if (n > 0) {
       memcpy(buffer, p->_bytes.bytes, n);
       [p->_bytes replaceBytesInRange:NSMakeRange(0, n) withBytes:NULL length:0];
@@ -375,14 +379,17 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   } else if (_pipe) {
     __APXStreamPipe *p = _pipe;
     [p->_lock lock];
-    while (p->_bytes.length >= p->_capacity && !p->_readerClosed && !p->_failure) [p->_lock wait];
-    BOOL broken = p->_readerClosed || p->_failure;
+    // Also for the connection, as on iOS: when that is not made, nothing was written.
+    while ((p->_connecting || p->_bytes.length >= p->_capacity) && !p->_writerClosed && !p->_readerClosed &&
+           !p->_failure)
+      [p->_lock wait];
+    BOOL closed = p->_writerClosed, broken = closed || p->_readerClosed || p->_failure;  // closed: by another thread
     done = MIN(n, p->_capacity - MIN(p->_bytes.length, p->_capacity));
     if (!broken) [p->_bytes appendBytes:bytes length:done];
     [p->_lock broadcast];
     [p->_lock unlock];
     if (broken) {
-      if (!p->_failure) [self _apxFailWith:EPIPE];
+      if (!closed && !p->_failure) [self _apxFailWith:EPIPE];
       [self _apxLook];
       done = -1;
     } else {

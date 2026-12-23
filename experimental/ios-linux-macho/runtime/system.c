@@ -769,17 +769,20 @@ static int thread_info(uint32_t thread, uint32_t flavor, void *out, uint32_t *co
   return copy_info(out, count, i, sizeof i);
 }
 static int task_threads(uint32_t task, uint32_t **list,
-                        uint32_t *count) {  // the caller gives the list to vm_deallocate
+                        uint32_t *count) {  // the caller gives the list to vm_deallocate, by its count
   (void)task;
-  uint32_t n = 0, room = 4096;
-  uint32_t *all = mmap(NULL, room * sizeof *all, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  DIR *d = all == MAP_FAILED ? NULL : opendir("/proc/self/task");
-  for (struct dirent *e; d && n < room && (e = readdir(d));)
+  uint32_t n = 0, all[4096];
+  *list = NULL, *count = 0;
+  DIR *d = opendir("/proc/self/task");
+  for (struct dirent *e; d && n < sizeof all / sizeof *all && (e = readdir(d));)
     if (isdigit((unsigned char)*e->d_name)) all[n++] = (uint32_t)atoi(e->d_name);
   if (d) closedir(d);
-  *list = d ? all : NULL;
+  if (!n) return KERN_FAILURE;
+  void *room = mmap(NULL, n * sizeof *all, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (room == MAP_FAILED) return KERN_NO_SPACE;
+  *list = memcpy(room, all, n * sizeof *all);
   *count = n;
-  return d ? KERN_SUCCESS : KERN_FAILURE;
+  return KERN_SUCCESS;
 }
 static int host_info(uint32_t host, int flavor, void *out, uint32_t *count) {
   (void)host;

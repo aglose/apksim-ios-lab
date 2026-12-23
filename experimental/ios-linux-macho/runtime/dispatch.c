@@ -734,6 +734,13 @@ static int64_t file_left(int fd) {  // of a regular file to read; -1: something 
   off_t at = lseek(fd, 0, SEEK_CUR);
   return st.st_size > at ? st.st_size - at : 0;
 }
+// A socket that nobody has asked to connect or to listen yet has POLLHUP on Linux. On iOS it is not ready for anything.
+static bool idle_socket(int fd) {
+  struct pollfd p = {.fd = fd, .events = POLLIN | POLLOUT};
+  struct stat st;
+  if (poll(&p, 1, 0) <= 0 || (p.revents & (POLLIN | POLLHUP | POLLERR)) != POLLHUP) return false;
+  return !fstat(fd, &st) && S_ISSOCK(st.st_mode);
+}
 static void *watch_main(void *arg) {
   (void)arg;
   pthread_setname_np(pthread_self(), "gcd-watch");
@@ -754,6 +761,7 @@ static void *watch_main(void *arg) {
       fds[n] = (struct pollfd){.fd = source_fd(s), .events = s->kind == WRITE ? POLLOUT : POLLIN};
       // poll calls a regular file ready at its end too. The source waits until it grows or is rewound, so look again.
       if (s->kind == READ && !file_left(fds[n].fd)) { fds[n].fd = -1; wait = 50; }
+      if ((s->kind == READ || s->kind == WRITE) && idle_socket(fds[n].fd)) fds[n].fd = -1;  // until apx_watch_again
     }
     pthread_mutex_unlock(&watch_lock);
     if (poll(fds, n, wait) < 0) continue;
@@ -774,6 +782,11 @@ static void *watch_main(void *arg) {
   }
 }
 static void watch_poke(void) { uint64_t one = 1; if (write(watch_wake, &one, sizeof one) < 0) return; }
+void apx_watch_again(void) {
+  int error = errno;
+  if (watch_wake >= 0) watch_poke();
+  errno = error;
+}
 static void watch_add(Source *s) {
   hold(s);
   pthread_mutex_lock(&watch_lock);

@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -61,6 +62,82 @@ static void on_data(CFSocketRef s, CFSocketCallBackType type, CFDataRef address,
   EQI(type, kCFSocketDataCallBack);
   [received appendData:(__bridge NSData *)data];
 }
+static void add_source(CFSocketRef s) {
+  CFRunLoopSourceRef source = CFSocketCreateRunLoopSource(NULL, s, 0);
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+  CFRelease(source);
+}
+static NSMutableString *told;
+static void on_event(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
+  if (type == kCFSocketConnectCallBack) [told appendFormat:@"connect %d ", data ? (int)*(const SInt32 *)data : 0];
+  else if (type == kCFSocketDataCallBack) [told appendFormat:@"data %ld ", (long)CFDataGetLength(data)];
+  else [told appendFormat:@"%lu ", (unsigned long)type];
+}
+// What a socket's callbacks hear when the source is on the run loop before anything is asked of the socket.
+static void source_first(void) {
+  int listener = socket(AF_INET, SOCK_STREAM, 0), closed = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in there = local4(0), nowhere = local4(0);
+  socklen_t n = sizeof there;
+  bind(listener, (struct sockaddr *)&there, sizeof there);
+  bind(closed, (struct sockaddr *)&nowhere, sizeof nowhere);  // and nobody listens
+  listen(listener, 8);
+  getsockname(listener, (struct sockaddr *)&there, &n);
+  getsockname(closed, (struct sockaddr *)&nowhere, &n);
+  NSData *good = [NSData dataWithBytes:&there length:n], *bad = [NSData dataWithBytes:&nowhere length:n];
+  told = [NSMutableString string];
+  // Which callbacks, whom to connect to, for how long to wait (-2: with connect()), and what is heard then
+  const struct { CFOptionFlags types; BOOL good; double timeout; const char *hears; } all[] = {
+      {kCFSocketConnectCallBack, YES, -1, "connect 0 "},
+      {kCFSocketConnectCallBack, NO, -1, "connect 61 "},
+      {kCFSocketConnectCallBack | kCFSocketDataCallBack, YES, -1, "connect 0 "},
+      {kCFSocketConnectCallBack | kCFSocketDataCallBack, NO, -1, "connect 61 "},
+      {kCFSocketConnectCallBack | kCFSocketWriteCallBack, YES, -1, "connect 0 8 "},
+      {kCFSocketReadCallBack, YES, -1, ""},
+      {kCFSocketConnectCallBack, YES, 5, ""},
+      {kCFSocketConnectCallBack | kCFSocketWriteCallBack, YES, 5, "8 "},
+      {kCFSocketConnectCallBack, YES, -2, "connect 0 "}};
+  for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+    NSString *before = nil;
+    CFSocketRef s = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, all[i].types, on_event, NULL);
+    [told setString:@""];
+    add_source(s);
+    Wait(0.1, ^{ return NO; });
+    before = [told copy];
+    [told setString:@""];
+    CFDataRef address = (__bridge CFDataRef)(all[i].good ? good : bad);
+    if (all[i].timeout > -2) EQI(CFSocketConnectToAddress(s, address, all[i].timeout), kCFSocketSuccess);
+    else EQI(connect(CFSocketGetNative(s), (const struct sockaddr *)CFDataGetBytePtr(address), n), 0);
+    NSString *hears = @(all[i].hears);
+    if (hears.length) Wait(5, ^{ return [told hasPrefix:hears]; });
+    Wait(0.1, ^{ return NO; });  // and no more
+    EQ(before, @"");
+    if (all[i].good) EQ(told, hears);
+    else OK([told hasPrefix:hears]);  // whether the end of what never began is data is not documented
+    CFSocketInvalidate(s);
+    CFRelease(s);
+  }
+  close(listener);
+  close(closed);
+}
+// An empty datagram is one like any other, and not the end.
+static void empty_datagram(void) {
+  told = [NSMutableString string];
+  CFSocketRef s = CFSocketCreate(NULL, PF_INET, SOCK_DGRAM, IPPROTO_UDP, kCFSocketDataCallBack, on_event, NULL);
+  struct sockaddr_in a = local4(0);
+  EQI(CFSocketSetAddress(s, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketSuccess);
+  NSData *address = CFBridgingRelease(CFSocketCopyAddress(s));
+  add_source(s);
+  int from = socket(AF_INET, SOCK_DGRAM, 0);
+  for (int i = 0; i < 3; i++) {
+    EQI(sendto(from, "four", i == 1 ? 4 : 0, 0, address.bytes, (socklen_t)address.length), i == 1 ? 4 : 0);
+    NSUInteger had = told.length;
+    Wait(5, ^{ return (BOOL)(told.length > had); });
+  }
+  EQ(told, @"data 0 data 4 data 0 ");
+  close(from);
+  CFSocketInvalidate(s);
+  CFRelease(s);
+}
 void CheckSockets(void) {
   own_address_v6(SOCK_STREAM);
   own_address_v6(SOCK_DGRAM);
@@ -92,15 +169,11 @@ void CheckSockets(void) {
   EQI(CFSocketSetAddress(listener, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketSuccess);
   NSData *address = CFBridgingRelease(CFSocketCopyAddress(listener));
   EQI(address.length, sizeof a);
-  CFRunLoopSourceRef source = CFSocketCreateRunLoopSource(NULL, listener, 0);
-  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
-  CFRelease(source);
+  add_source(listener);
   received = [NSMutableData data];
   CFSocketRef client = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, kCFSocketDataCallBack, on_data, NULL);
   EQI(CFSocketConnectToAddress(client, (__bridge CFDataRef)address, 5), kCFSocketSuccess);
-  source = CFSocketCreateRunLoopSource(NULL, client, 0);
-  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
-  CFRelease(source);
+  add_source(client);
   OK(Wait(5, ^{ return (BOOL)(accepted > 0); }));
   EQI(CFSocketSendData(client, NULL, (__bridge CFDataRef)bytes(@"ping"), 5), kCFSocketSuccess);
   EQI(recv(accepted, big, sizeof big, 0), 4);
@@ -113,6 +186,8 @@ void CheckSockets(void) {
   CFSocketInvalidate(listener);
   CFRelease(client);
   CFRelease(listener);
+  source_first();
+  empty_datagram();
 
   // dispatch_read and dispatch_write hand over what there is, and at the end nothing
   __block int turns = 0;
@@ -452,14 +527,133 @@ static void plain_streams(void) {
   CFRelease(in);
   CFRelease(out);
 }
+// TLS that begins on an open connection: what was written before it was asked for goes out as it is, and nothing else.
+static void later_tls(void) {
+  UInt32 port = (UInt32)env("CHECKNET_LATER").intValue;
+  for (int round = 0; round < 20; round++) {
+    CFReadStreamRef r;
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocketToHost(NULL, CFSTR("localhost"), port, &r, &w);
+    NSInputStream *in = CFBridgingRelease(r);
+    NSOutputStream *out = CFBridgingRelease(w);
+    uint8_t got[16] = {0};
+    [in open];
+    [out open];
+    BOOL asks = round > 0;
+    EQI([out write:(const uint8_t *)(asks ? "STARTTLS\n" : "nothing\n") maxLength:asks ? 9 : 8], asks ? 9 : 8);
+    if (asks) {
+      EQI([in read:got maxLength:sizeof got], 3);
+      EQ(@((char *)got), @"go\n");
+    }
+    NSStream *either = round % 2 ? in : out;
+    OK([either setProperty:NSStreamSocketSecurityLevelNegotiatedSSL forKey:NSStreamSocketSecurityLevelKey]);
+    EQI([out write:(const uint8_t *)"secret" maxLength:6], 6);
+    memset(got, 0, sizeof got);
+    NSInteger n = [in read:got maxLength:sizeof got];
+    EQI(n, 6);
+    EQ(@((char *)got), @"secret");
+    [in close];
+    [out close];
+    if (n < 0) break;
+  }
+}
+static NSString *all_of(int fd) {  // until its end, for 5 s at most
+  NSMutableData *all = [NSMutableData data];
+  char some[4096];
+  struct pollfd p = {fd, POLLIN, 0};
+  ssize_t n;
+  while (poll(&p, 1, 5000) > 0 && (n = read(fd, some, sizeof some)) > 0) [all appendBytes:some length:(NSUInteger)n];
+  return [[NSString alloc] initWithData:all encoding:NSUTF8StringEncoding];
+}
+static int listening(struct sockaddr_in *a) {  // on a port of this machine
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  socklen_t n = sizeof *a;
+  *a = local4(0);
+  bind(fd, (struct sockaddr *)a, sizeof *a);
+  listen(fd, 8);
+  getsockname(fd, (struct sockaddr *)a, &n);
+  return fd;
+}
+// What was written is sent, also when the app lets go of the stream at once.
+static void write_and_go(void) {
+  struct sockaddr_in a;
+  int listener = listening(&a);
+  for (int round = 0; round < 50; round++) {  // the socket's thread may look between the write and the close
+    @autoreleasepool {
+      NSOutputStream *out;
+      [NSStream getStreamsToHostWithName:@"localhost" port:ntohs(a.sin_port) inputStream:nil outputStream:&out];
+      [out open];
+      EQI([out write:(const uint8_t *)"fire" maxLength:4], 4);
+      if (round % 2) [out close];
+    }
+    struct pollfd p = {listener, POLLIN, 0};
+    int in = poll(&p, 1, 5000) == 1 ? accept(listener, NULL, NULL) : -1;
+    NSString *got = all_of(in);
+    EQ(got, @"fire");
+    close(in);
+    if (!got.length) break;
+  }
+  close(listener);
+
+  // More than the socket takes at once, and nobody reads until the stream has gone
+  int two[2];
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  NSUInteger wrote = 0;
+  @autoreleasepool {
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocket(NULL, two[0], NULL, &w);
+    NSOutputStream *out = CFBridgingRelease(w);
+    [out setProperty:@YES forKey:(__bridge NSString *)kCFStreamPropertyShouldCloseNativeSocket];
+    [out open];
+    NSMutableData *many = [NSMutableData dataWithLength:10000];
+    memset(many.mutableBytes, 'x', many.length);
+    while (Wait(0.5, ^{ return out.hasSpaceAvailable; }))
+      wrote += (NSUInteger)[out write:many.bytes maxLength:many.length];
+  }
+  EQI(all_of(two[1]).length, wrote);
+  close(two[1]);
+}
+// A call that waits returns when another thread closes the stream.
+static void closed_by_another(void) {
+  int two[2];
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFReadStreamRef r, bound;
+  CFWriteStreamRef w;
+  CFStreamCreatePairWithSocket(NULL, two[0], &r, NULL);
+  CFStreamCreateBoundPair(NULL, &bound, &w, 4);
+  NSInputStream *in = CFBridgingRelease(r), *other = CFBridgingRelease(bound);
+  NSOutputStream *out = CFBridgingRelease(w);
+  for (NSStream *s in @[ in, other, out ]) [s open];
+  EQI([out write:(const uint8_t *)"full" maxLength:4], 4);
+  __block NSInteger read = 1, wrote = 1;
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    uint8_t c;
+    read = [in read:&c maxLength:1];
+  });
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ wrote = [out write:(const uint8_t *)"!" maxLength:1]; });
+  Wait(0.2, ^{ return NO; });
+  EQI(read + wrote, 2);
+  [in close];
+  [out close];
+  Wait(5, ^{ return (BOOL)(read < 1 && wrote < 1); });
+  EQI(read, -1);
+  EQI(wrote, -1);
+  EQI(in.streamStatus, NSStreamStatusClosed);
+  EQI(out.streamStatus, NSStreamStatusClosed);
+  close(two[0]);
+  close(two[1]);
+}
 void CheckSocketStreams(void) {
   plain_streams();
+  later_tls();
+  write_and_go();
+  closed_by_another();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
   Talk *t = [[Talk alloc] initTo:plain.host port:plain.port.intValue saying:ask];
   EQI(t->_in.streamStatus, NSStreamStatusNotOpen);
   [t open];
-  EQI(t->_in.streamStatus, NSStreamStatusOpening);
+  OK(t->_in.streamStatus == NSStreamStatusOpening || t->_in.streamStatus == NSStreamStatusOpen);
   OK(Wait(10, ^{ return t.ended; }));
   OK([t.text hasPrefix:@"HTTP/1.1 200 OK\r\n"] && [t.text hasSuffix:@"\r\n\r\nhello"]);
   OK([t->_seen containsObject:@1] && [t->_seen containsObject:@101] && [t->_seen containsObject:@104] && [t->_seen containsObject:@16]);

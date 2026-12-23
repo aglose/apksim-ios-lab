@@ -374,4 +374,22 @@ void check_bundle(void) {
   SAME([b pathForResource:@"index" ofType:@"html"], [mac stringByAppendingPathComponent:@"Contents/Resources/index.html"]);
   SAME(b.resourcePath, [mac stringByAppendingPathComponent:@"Contents/Resources"]);
   SAME([b localizedStringForKey:@"a" value:nil table:nil], @"b");
+  // And in the usual form, with a folder or a file that only has the name.
+  NSString *book = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Book.bundle"],
+           *notes = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Notes.bundle"],
+           *page = [book stringByAppendingPathComponent:@"Contents/one.txt"];
+  for (NSString *folder in @[ [book stringByAppendingPathComponent:@"Contents/Resources"], notes ])
+    [NSFileManager.defaultManager createDirectoryAtPath:folder
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:NULL];
+  [@{@"CFBundleIdentifier" : @"dev.apksim.book"} writeToFile:[book stringByAppendingPathComponent:@"Info.plist"]
+                                                  atomically:YES];
+  for (NSString *file in @[ page, [notes stringByAppendingPathComponent:@"Contents"] ])
+    [@"text" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  b = [NSBundle bundleWithPath:book];
+  SAME(b.bundleIdentifier, @"dev.apksim.book");
+  SAME(b.resourcePath, book);
+  SAME([b pathForResource:@"one" ofType:@"txt" inDirectory:@"Contents"], page);
+  SAME([NSBundle bundleWithPath:notes].resourcePath, notes);
 }

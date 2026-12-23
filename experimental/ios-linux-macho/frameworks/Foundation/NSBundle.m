@@ -129,6 +129,9 @@ NSString *apx_kit_string(NSString *english);  // UIKit's words, in the app's lan
   NSArray *_localizations, *_preferred;
   BOOL _loaded;
 }
+static BOOL holds(NSString *folder, NSString *name) {
+  return !access([[folder stringByAppendingPathComponent:name] fileSystemRepresentation], F_OK);
+}
 static NSMutableDictionary *bundles;  // path -> bundle
 static NSBundle *main_bundle;
 + (void)initialize { if (!bundles) bundles = [[NSMutableDictionary alloc] init]; }
@@ -150,9 +153,10 @@ static NSBundle *main_bundle;
     if (!b) {
       b = [[self alloc] init];
       b->_path = [path copy];
-      // The form of the Mac is good on iOS as well, and some libraries come with such bundles.
+      // The form of the Mac is good on iOS as well, and some libraries come with such bundles. But a book has contents
+      // too.
       NSString *inner = [path stringByAppendingPathComponent:@"Contents"];
-      BOOL mac = !access([inner fileSystemRepresentation], F_OK);
+      BOOL mac = !holds(path, @"Info.plist") && (holds(inner, @"Info.plist") || holds(inner, @"Resources"));
       b->_inner = [mac ? inner : path copy];
       b->_resources = [mac ? [inner stringByAppendingPathComponent:@"Resources"] : path copy];
       [bundles setObject:b forKey:path];
