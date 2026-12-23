@@ -256,6 +256,7 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
   if ((self = [super initWithNibName:nil bundle:nil])) {
     _showsPlaybackControls = _allowsPictureInPicturePlayback = YES;
     _videoGravity = AVLayerVideoGravityResizeAspect;
+    self.modalPresentationStyle = UIModalPresentationFullScreen;
   }
   return self;
 }
@@ -277,6 +278,7 @@ static NSError *cannotOpen(void) { return failure(AVErrorFileFormatNotRecognized
   [self.view addSubview:_overlay];
   [self.view addSubview:sign];
   UIButton *close = [UIButton buttonWithType:UIButtonTypeClose];
+  close.tintColor = UIColor.grayColor;
   close.accessibilityLabel = @"Close";
   close.frame = CGRectMake(16, 60, 30, 30);
   [close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
