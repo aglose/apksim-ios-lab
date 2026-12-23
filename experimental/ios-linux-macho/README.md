@@ -105,9 +105,10 @@ and under emulation, and on the first also `monkey.py`, `loader.py` with the app
 `scripts/ios-linux-e2e-check.py RUNNER` without names also runs `apksim serve` with this runner, which needs `work/apksim.jar`
 and a JDK: by hand, before a change to `Serve*.java` or to the protocol.
 
-`python3 build.py thirdparty` fetches well-known Objective-C libraries (AFNetworking, SDWebImage, Masonry, FMDB, MBProgressHUD, CocoaLumberjack, Mantle)
-at fixed commits, compiles them unmodified and builds the apps of `thirdparty/apps/`: `Use<Library>` uses one as an app does, `Test<Library>` runs the
-library's own XCTest tests with `thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here and why.
+`python3 build.py thirdparty` fetches well-known Objective-C libraries (AFNetworking, SDWebImage, Masonry, FMDB, MBProgressHUD, CocoaLumberjack, Mantle,
+FLEX, ReactiveObjC, KVOController, JSONModel, MJExtension, SSZipArchive, GCDWebServer, CocoaAsyncSocket, WebViewJavascriptBridge) at fixed commits, compiles them
+unmodified and builds the apps of `thirdparty/apps/`: `Use<Library>` uses one or several as an app does, `Test<Library>` runs the library's own
+XCTest tests with `thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here and why.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
 can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. Storyboards, nibs and `Assets.car`
