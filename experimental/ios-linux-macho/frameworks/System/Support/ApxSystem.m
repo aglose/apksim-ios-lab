@@ -11,7 +11,10 @@ NSString *ApxUsage(NSString *key) {
   id s = [[NSBundle mainBundle] objectForInfoDictionaryKey:key];
   return [s isKindOfClass:[NSString class]] ? s : nil;
 }
-void ApxOnMain(void (^block)(void)) { dispatch_async(dispatch_get_main_queue(), block); }
+static void runBlock(void *block) { ((void (^)(void))CFBridgingRelease(block))(); }
+void ApxOnMain(void (^block)(void)) {  // not a block of the main queue: it runs in a run loop inside one of those, too
+  apx_main_async(runBlock, (void *)CFBridgingRetain([block copy]));
+}
 void ApxParameterObserve(NSString *key, void (^changed)(void)) {
   [[NSNotificationCenter defaultCenter] addObserverForName:@"ApxParameterDidChange" object:nil queue:nil
                                                 usingBlock:^(NSNotification *n) {

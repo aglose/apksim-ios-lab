@@ -39,17 +39,43 @@ void CFShow(CFTypeRef o) { fprintf(stderr, "%s\n", o ? [[(id)o description] UTF8
 // ---- Type numbers ----
 // A framework's own types answer with something else, such as the address of their class.
 enum {
-  TypeAllocator = 2, TypeString = 7, TypeNull = 16, TypeSet, TypeDictionary, TypeArray, TypeData, TypeBoolean, TypeNumber,
-  TypeError = 27, TypeURL = 29, TypeLocale, TypeRunLoop = 32, TypeUUID = 39, TypeDate = 42, TypeTimeZone, TypeCharacterSet = 45,
+  TypeAllocator = 2,
+  TypeString = 7,
+  TypeNull = 16,
+  TypeSet,
+  TypeDictionary,
+  TypeArray,
+  TypeData,
+  TypeBoolean,
+  TypeNumber,
+  TypeError = 27,
+  TypeURL = 29,
+  TypeLocale,
+  TypeRunLoop = 32,
+  TypeUUID = 39,
+  TypeDate = 42,
+  TypeTimeZone,
+  TypeCharacterSet = 45,
   TypeAttributedString = 62
 };
-static const struct { const char *cls; CFTypeID type; const char *name; } types[] = {
-    {"NSString", TypeString, "CFString"}, {"NSDictionary", TypeDictionary, "CFDictionary"}, {"NSArray", TypeArray, "CFArray"},
-    {"__NSCFBoolean", TypeBoolean, "CFBoolean"}, {"NSNumber", TypeNumber, "CFNumber"}, {"NSData", TypeData, "CFData"},
-    {"NSDate", TypeDate, "CFDate"}, {"NSURL", TypeURL, "CFURL"}, {"NSSet", TypeSet, "CFSet"}, {"NSNull", TypeNull, "CFNull"},
-    {"NSError", TypeError, "CFError"}, {"NSLocale", TypeLocale, "CFLocale"}, {"NSTimeZone", TypeTimeZone, "CFTimeZone"},
-    {"NSAttributedString", TypeAttributedString, "CFAttributedString"}, {"NSCharacterSet", TypeCharacterSet, "CFCharacterSet"},
-    {"__APXAllocator", TypeAllocator, "CFAllocator"}, {"__APXUUID", TypeUUID, "CFUUID"}};
+static const struct { const char *cls; CFTypeID type; const char *name;
+} types[] = {{"NSString", TypeString, "CFString"},
+             {"NSDictionary", TypeDictionary, "CFDictionary"},
+             {"NSArray", TypeArray, "CFArray"},
+             {"__NSCFBoolean", TypeBoolean, "CFBoolean"},
+             {"NSNumber", TypeNumber, "CFNumber"},
+             {"NSData", TypeData, "CFData"},
+             {"NSDate", TypeDate, "CFDate"},
+             {"NSURL", TypeURL, "CFURL"},
+             {"NSSet", TypeSet, "CFSet"},
+             {"NSNull", TypeNull, "CFNull"},
+             {"NSError", TypeError, "CFError"},
+             {"NSLocale", TypeLocale, "CFLocale"},
+             {"NSTimeZone", TypeTimeZone, "CFTimeZone"},
+             {"NSAttributedString", TypeAttributedString, "CFAttributedString"},
+             {"NSCharacterSet", TypeCharacterSet, "CFCharacterSet"},
+             {"__APXAllocator", TypeAllocator, "CFAllocator"},
+             {"__APXUUID", TypeUUID, "CFUUID"}};
 enum { TYPES = sizeof types / sizeof *types };
 @implementation NSObject (CFType)
 - (CFTypeID)_cfTypeID {
@@ -69,7 +95,8 @@ CFTypeID CFGetTypeID(CFTypeRef o) {
   return [(id)o _cfTypeID];
 }
 CFStringRef CFCopyTypeIDDescription(CFTypeID type) {
-  for (int i = 0; i < TYPES; i++) if (types[i].type == type) return (CFStringRef)[[NSString alloc] initWithUTF8String:types[i].name];
+  for (int i = 0; i < TYPES; i++)
+    if (types[i].type == type) return (CFStringRef)[[NSString alloc] initWithUTF8String:types[i].name];
   return (CFStringRef)(type > 4096 ? [NSStringFromClass((Class)type) copy] : @"CFType");
 }
 CFTypeID CFStringGetTypeID(void) { return TypeString; }
@@ -93,10 +120,13 @@ CFTypeID CFURLGetTypeID(void) { return TypeURL; }
 + (void)load { apx_class_set_immortal(self); }
 @end
 extern const char allocator_class[] __asm__("_OBJC_CLASS_$___APXAllocator");
-static struct { const void *isa; } standard = {allocator_class}, by_malloc = {allocator_class}, none = {allocator_class};
+static struct {
+  const void *isa;
+} standard = {allocator_class}, by_malloc = {allocator_class}, none = {allocator_class};
 const CFAllocatorRef kCFAllocatorDefault = NULL, kCFAllocatorSystemDefault = (CFAllocatorRef)&standard,
-                     kCFAllocatorMalloc = (CFAllocatorRef)&by_malloc, kCFAllocatorMallocZone = (CFAllocatorRef)&by_malloc,
-                     kCFAllocatorNull = (CFAllocatorRef)&none, kCFAllocatorUseContext = (CFAllocatorRef)0x3ab;
+                     kCFAllocatorMalloc = (CFAllocatorRef)&by_malloc,
+                     kCFAllocatorMallocZone = (CFAllocatorRef)&by_malloc, kCFAllocatorNull = (CFAllocatorRef)&none,
+                     kCFAllocatorUseContext = (CFAllocatorRef)0x3ab;
 CFAllocatorRef CFAllocatorGetDefault(void) { return kCFAllocatorSystemDefault; }
 CFAllocatorRef CFGetAllocator(CFTypeRef o) { return kCFAllocatorSystemDefault; }
 void *CFAllocatorAllocate(CFAllocatorRef a, CFIndex size, CFOptionFlags hint) {
@@ -113,10 +143,10 @@ void CFAllocatorDeallocate(CFAllocatorRef a, void *p) { if (a != kCFAllocatorNul
 // ---- Numbers ----
 extern const char number_class[] __asm__("_OBJC_CLASS_$_NSConstantDoubleNumber");
 struct constant_double { const void *isa; double v; };
-static const struct constant_double plus_infinity = {number_class, INFINITY}, minus_infinity = {number_class, -INFINITY},
-                                    not_a_number = {number_class, NAN};
-const CFNumberRef kCFNumberPositiveInfinity = (CFNumberRef)&plus_infinity, kCFNumberNegativeInfinity = (CFNumberRef)&minus_infinity,
-                  kCFNumberNaN = (CFNumberRef)&not_a_number;
+static const struct constant_double plus_infinity = {number_class, INFINITY},
+                                    minus_infinity = {number_class, -INFINITY}, not_a_number = {number_class, NAN};
+const CFNumberRef kCFNumberPositiveInfinity = (CFNumberRef)&plus_infinity,
+                  kCFNumberNegativeInfinity = (CFNumberRef)&minus_infinity, kCFNumberNaN = (CFNumberRef)&not_a_number;
 Boolean CFBooleanGetValue(CFBooleanRef b) { return b == kCFBooleanTrue; }
 CFNumberRef CFNumberCreate(CFAllocatorRef a, CFNumberType type, const void *p) {
   NSNumber *n = nil;
@@ -127,7 +157,11 @@ CFNumberRef CFNumberCreate(CFAllocatorRef a, CFNumberType type, const void *p) {
     case kCFNumberSInt64Type: case kCFNumberLongType: case kCFNumberLongLongType: case kCFNumberCFIndexType:
     case kCFNumberNSIntegerType: n = [NSNumber numberWithLongLong:*(const long long *)p]; break;
     case kCFNumberFloat32Type: case kCFNumberFloatType: n = [NSNumber numberWithFloat:*(const float *)p]; break;
-    case kCFNumberFloat64Type: case kCFNumberDoubleType: case kCFNumberCGFloatType: n = [NSNumber numberWithDouble:*(const double *)p]; break;
+    case kCFNumberFloat64Type:
+    case kCFNumberDoubleType:
+    case kCFNumberCGFloatType:
+      n = [NSNumber numberWithDouble:*(const double *)p];
+      break;
   }
   return (CFNumberRef)[n retain];
 }
@@ -153,7 +187,11 @@ Boolean CFNumberGetValue(CFNumberRef n, CFNumberType type, void *p) {  // false 
   double d = 0;
   int kind = APXNumberValue((NSNumber *)n, &i, &u, &d);
   switch (type) {
-    case kCFNumberFloat32Type: case kCFNumberFloatType: case kCFNumberFloat64Type: case kCFNumberDoubleType: case kCFNumberCGFloatType: {
+    case kCFNumberFloat32Type:
+    case kCFNumberFloatType:
+    case kCFNumberFloat64Type:
+    case kCFNumberDoubleType:
+    case kCFNumberCGFloatType: {
       double v = kind == 'd' ? d : kind == 'Q' ? (double)u : (double)i;
       BOOL exact = kind == 'd' || (kind == 'q' && v < 0x1p63 && (long long)v == i);
       if (size_of(type) == 8) { *(double *)p = v; return exact; }
@@ -183,10 +221,13 @@ CFDataRef CFDataCreate(CFAllocatorRef a, const UInt8 *bytes, CFIndex n) {
   return (CFDataRef)[[NSData alloc] initWithBytes:bytes length:(NSUInteger)n];
 }
 CFDataRef CFDataCreateWithBytesNoCopy(CFAllocatorRef a, const UInt8 *bytes, CFIndex n, CFAllocatorRef deallocator) {
-  return (CFDataRef)[[NSData alloc] initWithBytesNoCopy:(void *)bytes length:(NSUInteger)n freeWhenDone:deallocator != kCFAllocatorNull];
+  return (CFDataRef)[[NSData alloc] initWithBytesNoCopy:(void *)bytes length:(NSUInteger)n
+                                           freeWhenDone:deallocator != kCFAllocatorNull];
 }
 CFDataRef CFDataCreateCopy(CFAllocatorRef a, CFDataRef d) { return (CFDataRef)[(NSData *)d copy]; }
-CFMutableDataRef CFDataCreateMutable(CFAllocatorRef a, CFIndex capacity) { return (CFMutableDataRef)[[NSMutableData alloc] init]; }
+CFMutableDataRef CFDataCreateMutable(CFAllocatorRef a, CFIndex capacity) {
+  return (CFMutableDataRef)[[NSMutableData alloc] init];
+}
 CFMutableDataRef CFDataCreateMutableCopy(CFAllocatorRef a, CFIndex capacity, CFDataRef d) {
   return (CFMutableDataRef)[(NSData *)d mutableCopy];
 }
@@ -197,20 +238,25 @@ static NSRange ns(CFRange r) { return NSMakeRange((NSUInteger)r.location, (NSUIn
 void CFDataGetBytes(CFDataRef d, CFRange r, UInt8 *out) { [(NSData *)d getBytes:out range:ns(r)]; }
 void CFDataSetLength(CFMutableDataRef d, CFIndex n) { [(NSMutableData *)d setLength:(NSUInteger)n]; }
 void CFDataIncreaseLength(CFMutableDataRef d, CFIndex n) { [(NSMutableData *)d increaseLengthBy:(NSUInteger)n]; }
-void CFDataAppendBytes(CFMutableDataRef d, const UInt8 *b, CFIndex n) { [(NSMutableData *)d appendBytes:b length:(NSUInteger)n]; }
+void CFDataAppendBytes(CFMutableDataRef d, const UInt8 *b, CFIndex n) {
+  [(NSMutableData *)d appendBytes:b length:(NSUInteger)n];
+}
 void CFDataReplaceBytes(CFMutableDataRef d, CFRange r, const UInt8 *b, CFIndex n) {
   [(NSMutableData *)d replaceBytesInRange:ns(r) withBytes:b length:(NSUInteger)n];
 }
 void CFDataDeleteBytes(CFMutableDataRef d, CFRange r) { CFDataReplaceBytes(d, r, NULL, 0); }
 
 // ---- Errors ----
-const CFErrorDomain kCFErrorDomainPOSIX = (CFStringRef)@"NSPOSIXErrorDomain", kCFErrorDomainOSStatus = (CFStringRef)@"NSOSStatusErrorDomain",
-                    kCFErrorDomainMach = (CFStringRef)@"NSMachErrorDomain", kCFErrorDomainCocoa = (CFStringRef)@"NSCocoaErrorDomain";
-const CFStringRef kCFErrorLocalizedDescriptionKey = (CFStringRef)@"NSLocalizedDescription",
-                  kCFErrorLocalizedFailureReasonKey = (CFStringRef)@"NSLocalizedFailureReason",
-                  kCFErrorLocalizedRecoverySuggestionKey = (CFStringRef)@"NSLocalizedRecoverySuggestion",
-                  kCFErrorDescriptionKey = (CFStringRef)@"NSDescription", kCFErrorUnderlyingErrorKey = (CFStringRef)@"NSUnderlyingError",
-                  kCFErrorURLKey = (CFStringRef)@"NSURL", kCFErrorFilePathKey = (CFStringRef)@"NSFilePath";
+const CFErrorDomain kCFErrorDomainPOSIX = (CFStringRef) @"NSPOSIXErrorDomain",
+                    kCFErrorDomainOSStatus = (CFStringRef) @"NSOSStatusErrorDomain",
+                    kCFErrorDomainMach = (CFStringRef) @"NSMachErrorDomain",
+                    kCFErrorDomainCocoa = (CFStringRef) @"NSCocoaErrorDomain";
+const CFStringRef kCFErrorLocalizedDescriptionKey = (CFStringRef) @"NSLocalizedDescription",
+                  kCFErrorLocalizedFailureReasonKey = (CFStringRef) @"NSLocalizedFailureReason",
+                  kCFErrorLocalizedRecoverySuggestionKey = (CFStringRef) @"NSLocalizedRecoverySuggestion",
+                  kCFErrorDescriptionKey = (CFStringRef) @"NSDescription",
+                  kCFErrorUnderlyingErrorKey = (CFStringRef) @"NSUnderlyingError",
+                  kCFErrorURLKey = (CFStringRef) @"NSURL", kCFErrorFilePathKey = (CFStringRef) @"NSFilePath";
 CFErrorRef CFErrorCreate(CFAllocatorRef a, CFErrorDomain domain, CFIndex code, CFDictionaryRef info) {
   return (CFErrorRef)[[NSError alloc] initWithDomain:(NSString *)domain code:code userInfo:(NSDictionary *)info];
 }
@@ -219,7 +265,9 @@ CFIndex CFErrorGetCode(CFErrorRef e) { return [(NSError *)e code]; }
 CFDictionaryRef CFErrorCopyUserInfo(CFErrorRef e) { return (CFDictionaryRef)[[(NSError *)e userInfo] ?: @{} retain]; }
 CFStringRef CFErrorCopyDescription(CFErrorRef e) { return (CFStringRef)[[(NSError *)e localizedDescription] copy]; }
 CFStringRef CFErrorCopyFailureReason(CFErrorRef e) { return (CFStringRef)[[(NSError *)e localizedFailureReason] copy]; }
-CFStringRef CFErrorCopyRecoverySuggestion(CFErrorRef e) { return (CFStringRef)[[(NSError *)e localizedRecoverySuggestion] copy]; }
+CFStringRef CFErrorCopyRecoverySuggestion(CFErrorRef e) {
+  return (CFStringRef)[[(NSError *)e localizedRecoverySuggestion] copy];
+}
 
 // ---- UUIDs: not NSUUID, on iOS neither ----
 @interface __APXUUID : NSObject {
@@ -230,7 +278,10 @@ CFStringRef CFErrorCopyRecoverySuggestion(CFErrorRef e) { return (CFStringRef)[[
 @implementation __APXUUID
 - (BOOL)isEqual:(id)o { return [o isKindOfClass:[__APXUUID class]] && !memcmp(&((__APXUUID *)o)->_b, &_b, 16); }
 - (NSUInteger)hash { NSUInteger h[2]; memcpy(h, &_b, 16); return h[0] ^ h[1]; }
-- (NSString *)description { return [NSString stringWithFormat:@"<CFUUID %p> %@", self, [(id)CFUUIDCreateString(NULL, (CFUUIDRef)self) autorelease]]; }
+- (NSString *)description {
+  return
+      [NSString stringWithFormat:@"<CFUUID %p> %@", self, [(id)CFUUIDCreateString(NULL, (CFUUIDRef)self) autorelease]];
+}
 @end
 CFUUIDRef CFUUIDCreateFromUUIDBytes(CFAllocatorRef a, CFUUIDBytes b) {
   __APXUUID *u = [[__APXUUID alloc] init];
@@ -287,7 +338,9 @@ CFUUIDBytes CFUUIDGetUUIDBytes(CFUUIDRef u) { return ((__APXUUID *)u)->_b; }
 }
 @end
 static NSMutableArray *observations;
-CFNotificationCenterRef CFNotificationCenterGetLocalCenter(void) { return (CFNotificationCenterRef)[NSNotificationCenter defaultCenter]; }
+CFNotificationCenterRef CFNotificationCenterGetLocalCenter(void) {
+  return (CFNotificationCenterRef)[NSNotificationCenter defaultCenter];
+}
 CFNotificationCenterRef CFNotificationCenterGetDarwinNotifyCenter(void) {
   static NSNotificationCenter *darwin;
   @synchronized([_APXCFObservation class]) { if (!darwin) darwin = [[NSNotificationCenter alloc] init]; }
@@ -310,7 +363,8 @@ void CFNotificationCenterAddObserver(CFNotificationCenterRef center, const void 
   [(NSNotificationCenter *)center addObserver:o selector:@selector(got:) name:o->_name object:(id)o->_object];
   [o release];
 }
-static void remove_observations(CFNotificationCenterRef center, const void *observer, NSString *name, const void *object) {
+static void remove_observations(CFNotificationCenterRef center, const void *observer, NSString *name,
+                                const void *object) {
   @synchronized([_APXCFObservation class]) {
     for (NSUInteger i = [observations count]; i--;) {
       _APXCFObservation *o = [observations objectAtIndex:i];
@@ -345,7 +399,8 @@ const CFStringRef kCFPreferencesCurrentApplication = (CFStringRef)@"kCFPreferenc
                   kCFPreferencesAnyHost = (CFStringRef)@"kCFPreferencesAnyHost";
 static NSUserDefaults *defaults_of(CFStringRef app) {
   NSString *name = (NSString *)app;
-  if ([name isEqualToString:(NSString *)kCFPreferencesCurrentApplication] || [name isEqualToString:[[NSBundle mainBundle] bundleIdentifier]])
+  if ([name isEqualToString:(NSString *)kCFPreferencesCurrentApplication] ||
+      [name isEqualToString:[[NSBundle mainBundle] bundleIdentifier]])
     return [NSUserDefaults standardUserDefaults];
   if ([name isEqualToString:(NSString *)kCFPreferencesAnyApplication]) name = NSGlobalDomain;
   return [[[NSUserDefaults alloc] initWithSuiteName:name] autorelease];
@@ -358,8 +413,9 @@ void CFPreferencesSetAppValue(CFStringRef key, CFPropertyListRef value, CFString
   else [defaults_of(app) removeObjectForKey:(NSString *)key];
 }
 CFArrayRef CFPreferencesCopyKeyList(CFStringRef app, CFStringRef user, CFStringRef host) {
-  NSString *name = [(NSString *)app isEqualToString:(NSString *)kCFPreferencesCurrentApplication] ? [[NSBundle mainBundle] bundleIdentifier]
-                                                                                                 : (NSString *)app;
+  NSString *name = [(NSString *)app isEqualToString:(NSString *)kCFPreferencesCurrentApplication]
+                       ? [[NSBundle mainBundle] bundleIdentifier]
+                       : (NSString *)app;
   NSArray *keys = [[[NSUserDefaults standardUserDefaults] persistentDomainForName:name ?: @""] allKeys];
   return [keys count] ? (CFArrayRef)[keys retain] : NULL;
 }
@@ -370,12 +426,18 @@ static id valid(CFStringRef key, CFStringRef app, Boolean *ok) {
   if (ok) *ok = v != nil;
   return v;
 }
-Boolean CFPreferencesGetAppBooleanValue(CFStringRef key, CFStringRef app, Boolean *ok) { return [(NSNumber *)valid(key, app, ok) boolValue]; }
-CFIndex CFPreferencesGetAppIntegerValue(CFStringRef key, CFStringRef app, Boolean *ok) { return [(NSNumber *)valid(key, app, ok) integerValue]; }
+Boolean CFPreferencesGetAppBooleanValue(CFStringRef key, CFStringRef app, Boolean *ok) {
+  return [(NSNumber *)valid(key, app, ok) boolValue];
+}
+CFIndex CFPreferencesGetAppIntegerValue(CFStringRef key, CFStringRef app, Boolean *ok) {
+  return [(NSNumber *)valid(key, app, ok) integerValue];
+}
 
 // ---- Property lists ----
 CFPropertyListRef CFPropertyListCreateDeepCopy(CFAllocatorRef a, CFPropertyListRef plist, CFOptionFlags options) {
-  return plist ? APXPlistCopy((id)plist, options != kCFPropertyListImmutable, options & kCFPropertyListMutableContainersAndLeaves) : NULL;
+  return plist ? APXPlistCopy((id)plist, options != kCFPropertyListImmutable,
+                              options & kCFPropertyListMutableContainersAndLeaves)
+               : NULL;
 }
 Boolean CFPropertyListIsValid(CFPropertyListRef plist, CFPropertyListFormat format) {
   id copy = plist ? APXPlistCopy((id)plist, NO, NO) : nil;

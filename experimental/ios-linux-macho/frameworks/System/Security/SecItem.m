@@ -15,6 +15,7 @@
 }
 @end
 @implementation __APXAccessControl
+- (CFTypeID)_cfTypeID { return SecAccessControlGetTypeID(); }
 - (BOOL)isEqual:(id)o {
   return [o isKindOfClass:[__APXAccessControl class]] && ((__APXAccessControl *)o)->_flags == _flags &&
          [((__APXAccessControl *)o)->_protection isEqual:_protection];

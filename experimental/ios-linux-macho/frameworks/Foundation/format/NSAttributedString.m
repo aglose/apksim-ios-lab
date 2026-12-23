@@ -1,8 +1,9 @@
-// Text with attributes: the characters, and an array of runs (start, attributes) that covers them, equal neighbours merged.
+// Text with attributes: the characters, and an array of runs (start, attributes) that covers them, equal neighbours
+// merged.
 //
 // NSAttributedString and NSMutableAttributedString are the storage themselves. A subclass that overrides the primitives
-// (string, attributesAtIndex:effectiveRange:, replaceCharactersInRange:withString:, setAttributes:range:) is served through
-// those: _reads and _writes say whether this class's own are still in place.
+// (string, attributesAtIndex:effectiveRange:, replaceCharactersInRange:withString:, setAttributes:range:) is served
+// through those: _reads and _writes say whether this class's own are still in place.
 #import "Format_Private.h"
 #import <objc/runtime.h>
 
@@ -51,7 +52,8 @@ static void look_at_class(NSAttributedString *s) {
   s->_reads = s->_writes = YES;
   if (c == [NSAttributedString class] || c == [NSMutableAttributedString class]) return;
   s->_reads = has_own(c, @selector(string)) && has_own(c, @selector(attributesAtIndex:effectiveRange:));
-  s->_writes = s->_reads && has_own(c, @selector(replaceCharactersInRange:withString:)) && has_own(c, @selector(setAttributes:range:));
+  s->_writes = s->_reads && has_own(c, @selector(replaceCharactersInRange:withString:)) &&
+               has_own(c, @selector(setAttributes:range:));
 }
 
 // ---- Runs ----
@@ -143,8 +145,9 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   return self;
 }
 - (instancetype)initWithString:(NSString *)string attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes {
-  if (!string) APXRaise(NSInvalidArgumentException, @"NSConcrete%@ initWithString:: nil value",
-                        [self isKindOfClass:[NSMutableAttributedString class]] ? @"MutableAttributedString" : @"AttributedString");
+  if (!string)
+    APXRaise(NSInvalidArgumentException, @"NSConcrete%@ initWithString:: nil value",
+             [self isKindOfClass:[NSMutableAttributedString class]] ? @"MutableAttributedString" : @"AttributedString");
   if (!(self = [super init])) return nil;
   look_at_class(self);
   _text = [self isKindOfClass:[NSMutableAttributedString class]] ? [string mutableCopy] : [string copy];
@@ -176,12 +179,15 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 }
 - (void)dealloc { free_runs(self); }
 
-// The archive holds the string, the different attributes, and pairs (length, which of them) as variable-length integers.
+// The archive holds the string, the different attributes, and pairs (length, which of them) as variable-length
+// integers.
 - (instancetype)initWithCoder:(NSCoder *)coder {
   NSString *string = [coder decodeObjectOfClass:[NSString class] forKey:@"NSString"] ?: @"";
   // The values the text systems put there, and what the caller allows.
-  NSMutableSet *classes = [NSMutableSet setWithArray:@[[NSDictionary class], [NSArray class], [NSString class], [NSNumber class],
-                                                       [NSURL class], [NSData class], [NSDate class]]];
+  NSMutableSet *classes = [NSMutableSet setWithArray:@[
+    [NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSURL class], [NSData class],
+    [NSDate class]
+  ]];
   for (NSString *name in @[@"UIFont", @"UIColor", @"NSParagraphStyle", @"NSShadow", @"NSTextAttachment"]) {
     Class c = NSClassFromString(name);
     if (c) [classes addObject:c];
@@ -189,7 +195,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   if (coder.allowedClasses) [classes unionSet:coder.allowedClasses];
   id attributes = [coder decodeObjectOfClasses:classes forKey:@"NSAttributes"];
   NSData *info = [coder decodeObjectOfClass:[NSData class] forKey:@"NSAttributeInfo"];
-  if (!info) return [self initWithString:string attributes:[attributes isKindOfClass:[NSDictionary class]] ? attributes : nil];
+  if (!info)
+    return [self initWithString:string attributes:[attributes isKindOfClass:[NSDictionary class]] ? attributes : nil];
   if (!(self = [self initWithString:string attributes:nil])) return nil;
   free_runs(self);
   const uint8_t *p = info.bytes, *end = p + info.length;
@@ -238,7 +245,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableAttributedString alloc] initWithAttributedString:self]; }
 - (Class)classForCoder {
-  return [self isKindOfClass:[NSMutableAttributedString class]] ? [NSMutableAttributedString class] : [NSAttributedString class];
+  return [self isKindOfClass:[NSMutableAttributedString class]] ? [NSMutableAttributedString class]
+                                                                : [NSAttributedString class];
 }
 
 // ---- Reading ----
@@ -255,27 +263,40 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   return name ? attributes[name] : nil;
 }
 
-- (NSDictionary *)attributesAtIndex:(NSUInteger)index longestEffectiveRange:(NSRangePointer)range inRange:(NSRange)limit {
+- (NSDictionary *)attributesAtIndex:(NSUInteger)index
+              longestEffectiveRange:(NSRangePointer)range
+                            inRange:(NSRange)limit {
   check_range(limit, self.length, @"objectAtIndex:longestEffectiveRange:inRange:");
   NSRange found, next;
   NSDictionary *attributes = [self attributesAtIndex:index effectiveRange:&found];
   if (!range) return attributes;
   NSUInteger start = found.location, end = NSMaxRange(found);
   if (!_reads) {  // whose neighbours may be equal
-    while (start > limit.location && [[self attributesAtIndex:start - 1 effectiveRange:&next] isEqualToDictionary:attributes]) start = next.location;
-    while (end < NSMaxRange(limit) && [[self attributesAtIndex:end effectiveRange:&next] isEqualToDictionary:attributes]) end = NSMaxRange(next);
+    while (start > limit.location && [[self attributesAtIndex:start - 1
+                                               effectiveRange:&next] isEqualToDictionary:attributes])
+      start = next.location;
+    while (end < NSMaxRange(limit) && [[self attributesAtIndex:end
+                                                effectiveRange:&next] isEqualToDictionary:attributes])
+      end = NSMaxRange(next);
   }
   start = MAX(start, limit.location), end = MIN(end, NSMaxRange(limit));
   *range = NSMakeRange(start, end - start);
   return attributes;
 }
-- (id)attribute:(NSAttributedStringKey)name atIndex:(NSUInteger)index longestEffectiveRange:(NSRangePointer)range inRange:(NSRange)limit {
+- (id)attribute:(NSAttributedStringKey)name
+                  atIndex:(NSUInteger)index
+    longestEffectiveRange:(NSRangePointer)range
+                  inRange:(NSRange)limit {
   check_range(limit, self.length, @"objectAtIndex:longestEffectiveRange:inRange:");
   NSRange found, next;
   id value = [self attribute:name atIndex:index effectiveRange:&found];
   if (!range) return value;
   NSUInteger start = found.location, end = NSMaxRange(found);
-#define SAME(at) ({ id other = [self attribute:name atIndex:at effectiveRange:&next]; other == value || [other isEqual:value]; })
+#define SAME(at)                                                      \
+  ({                                                                  \
+    id other = [self attribute:name atIndex:at effectiveRange:&next]; \
+    other == value || [other isEqual:value];                          \
+  })
   while (start > limit.location && SAME(start - 1)) start = next.location;
   while (end < NSMaxRange(limit) && SAME(end)) end = NSMaxRange(next);
   start = MAX(start, limit.location), end = MIN(end, NSMaxRange(limit));
@@ -288,7 +309,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   if (!range.length) return [[NSAttributedString alloc] init];
   NSRange run;
   NSDictionary *first = [self attributesAtIndex:range.location effectiveRange:&run];
-  NSAttributedString *s = [[NSAttributedString alloc] initWithString:[self.string substringWithRange:range] attributes:first];
+  NSAttributedString *s = [[NSAttributedString alloc] initWithString:[self.string substringWithRange:range]
+                                                          attributes:first];
   for (NSUInteger at = NSMaxRange(run), end = NSMaxRange(range); at < end; at = NSMaxRange(run)) {
     NSDictionary *attributes = [self attributesAtIndex:at effectiveRange:&run];
     if (same(s->_runs[s->_count - 1].attributes, (__bridge CFDictionaryRef)attributes)) continue;
@@ -317,7 +339,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   }
 - (void)enumerateAttributesInRange:(NSRange)range
                            options:(NSAttributedStringEnumerationOptions)options
-                        usingBlock:(void(NS_NOESCAPE ^)(NSDictionary<NSAttributedStringKey, id> *, NSRange, BOOL *))block {
+                        usingBlock:(void(NS_NOESCAPE ^)(NSDictionary<NSAttributedStringKey, id> *, NSRange, BOOL *))
+                                       block {
   ENUMERATE(range, options,
             NSDictionary *attributes = [self attributesAtIndex:reverse ? to - 1 : from
                                          longestEffectiveRange:&run
@@ -329,7 +352,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
                    options:(NSAttributedStringEnumerationOptions)options
                 usingBlock:(void(NS_NOESCAPE ^)(id, NSRange, BOOL *))block {
   ENUMERATE(range, options,
-            id value = [self attribute:name atIndex:reverse ? to - 1 : from longestEffectiveRange:&run inRange:NSMakeRange(from, to - from)],
+            id value = [self attribute:name atIndex:reverse ? to - 1 : from longestEffectiveRange:&run
+                               inRange:NSMakeRange(from, to - from)],
             block(value, run, &stop))
 }
 
@@ -344,24 +368,31 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   }
   NSRange a, b;
   for (NSUInteger at = 0, length = self.length; at < length; at = MIN(NSMaxRange(a), NSMaxRange(b)))
-    if (![[self attributesAtIndex:at effectiveRange:&a] isEqualToDictionary:[other attributesAtIndex:at effectiveRange:&b]]) return NO;
+    if (![[self attributesAtIndex:at effectiveRange:&a] isEqualToDictionary:[other attributesAtIndex:at
+                                                                                      effectiveRange:&b]])
+      return NO;
   return YES;
 }
-- (BOOL)isEqual:(id)object { return [object isKindOfClass:[NSAttributedString class]] && [self isEqualToAttributedString:object]; }
+- (BOOL)isEqual:(id)object {
+  return [object isKindOfClass:[NSAttributedString class]] && [self isEqualToAttributedString:object];
+}
 - (NSUInteger)hash { return self.string.hash; }
 - (NSString *)description {
   NSMutableString *s = [NSMutableString string];
-  [self enumerateAttributesInRange:NSMakeRange(0, self.length) options:0 usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
-    [s appendString:[self.string substringWithRange:range]];
-    [s appendString:attributes.count ? attributes.description : @"{\n}"];
-  }];
+  [self enumerateAttributesInRange:NSMakeRange(0, self.length) options:0
+                        usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+                          [s appendString:[self.string substringWithRange:range]];
+                          [s appendString:attributes.count ? attributes.description : @"{\n}"];
+                        }];
   return s;
 }
 @end
 
 @implementation NSMutableAttributedString
 - (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)string {
-  if (!string) APXRaise(NSInvalidArgumentException, @"NSConcreteMutableAttributedString replaceCharactersInRange:withString:: nil value");
+  if (!string)
+    APXRaise(NSInvalidArgumentException,
+             @"NSConcreteMutableAttributedString replaceCharactersInRange:withString:: nil value");
   NSUInteger old = _text.length, length = string.length;
   check_range(range, old, @"replaceObjectsInRange:withObject:length:");
   if (!old) {  // nothing to take attributes from
@@ -371,7 +402,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   }
   if (range.length) {
     // The new text looks like the first character it replaces.
-    NSUInteger from = split(self, range.location, old), to = split(self, NSMaxRange(range), old), keep = length ? from + 1 : from;
+    NSUInteger from = split(self, range.location, old), to = split(self, NSMaxRange(range), old),
+               keep = length ? from + 1 : from;
     if (to > keep) splice(self, keep, to, 0);
     for (NSUInteger i = keep; i < _count; i++) _runs[i].start += length - range.length;
     [(NSMutableString *)_text replaceCharactersInRange:range withString:string];
@@ -431,7 +463,8 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
   }];
 }
 - (void)addAttribute:(NSAttributedStringKey)name value:(id)value range:(NSRange)range {
-  if (!name || !value) APXRaise(NSInvalidArgumentException, @"NSConcreteMutableAttributedString addAttribute:value:range:: nil value");
+  if (!name || !value)
+    APXRaise(NSInvalidArgumentException, @"NSConcreteMutableAttributedString addAttribute:value:range:: nil value");
   [self addAttributes:@{name : value} range:range];
 }
 - (void)removeAttribute:(NSAttributedStringKey)name range:(NSRange)range {
@@ -444,15 +477,18 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 }
 
 - (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)other {
-  if (!other) APXRaise(NSInvalidArgumentException, @"NSConcreteMutableAttributedString replaceCharactersInRange:withAttributedString:: nil value");
+  if (!other)
+    APXRaise(NSInvalidArgumentException,
+             @"NSConcreteMutableAttributedString replaceCharactersInRange:withAttributedString:: nil value");
   if (other == self || !other->_reads) other = [[NSAttributedString alloc] initWithAttributedString:other];
   NSUInteger length = other->_text.length;
   if (!_writes) {
     [self beginEditing];
     [self replaceCharactersInRange:range withString:other->_text];
     for (NSUInteger i = 0; i < other->_count; i++)
-      [self setAttributes:ATTRIBUTES(other->_runs[i])
-                    range:NSMakeRange(range.location + other->_runs[i].start, run_end(other, i) - other->_runs[i].start)];
+      [self
+          setAttributes:ATTRIBUTES(other->_runs[i])
+                  range:NSMakeRange(range.location + other->_runs[i].start, run_end(other, i) - other->_runs[i].start)];
     [self endEditing];
     return;
   }
@@ -488,14 +524,18 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 
 // mutableString: edits go to the attributed string.
 @implementation APXAttributedText
-- (instancetype)initWithCharactersNoCopy:(unichar *)characters length:(NSUInteger)length freeWhenDone:(BOOL)freeWhenDone {
+- (instancetype)initWithCharactersNoCopy:(unichar *)characters
+                                  length:(NSUInteger)length
+                            freeWhenDone:(BOOL)freeWhenDone {
   if (freeWhenDone) free(characters);
   return [super init];
 }
 - (NSUInteger)length { return _owner.length; }
 - (unichar)characterAtIndex:(NSUInteger)index { return [_owner.string characterAtIndex:index]; }
 - (void)getCharacters:(unichar *)buffer range:(NSRange)range { [_owner.string getCharacters:buffer range:range]; }
-- (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)string { [_owner replaceCharactersInRange:range withString:string]; }
+- (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)string {
+  [_owner replaceCharactersInRange:range withString:string];
+}
 // Each occurrence apart, so that what is around them keeps its attributes.
 - (NSUInteger)replaceOccurrencesOfString:(NSString *)target
                               withString:(NSString *)with
@@ -520,43 +560,54 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 
 // ---- CFAttributedString ----
 CFAttributedStringRef CFAttributedStringCreate(CFAllocatorRef alloc, CFStringRef string, CFDictionaryRef attributes) {
-  return (CFAttributedStringRef)CFBridgingRetain([[NSAttributedString alloc] initWithString:(__bridge NSString *)string
-                                                                                 attributes:(__bridge NSDictionary *)attributes]);
+  return (CFAttributedStringRef)CFBridgingRetain([[NSAttributedString alloc]
+      initWithString:(__bridge NSString *)string
+          attributes:(__bridge NSDictionary *)attributes]);
 }
 CFMutableAttributedStringRef CFAttributedStringCreateMutable(CFAllocatorRef alloc, CFIndex most) {
   return (CFMutableAttributedStringRef)CFBridgingRetain([[NSMutableAttributedString alloc] init]);
 }
-CFMutableAttributedStringRef CFAttributedStringCreateMutableCopy(CFAllocatorRef alloc, CFIndex most, CFAttributedStringRef s) {
+CFMutableAttributedStringRef CFAttributedStringCreateMutableCopy(CFAllocatorRef alloc, CFIndex most,
+                                                                 CFAttributedStringRef s) {
   return (CFMutableAttributedStringRef)CFBridgingRetain([(__bridge NSAttributedString *)s mutableCopy]);
 }
 CFAttributedStringRef CFAttributedStringCreateCopy(CFAllocatorRef alloc, CFAttributedStringRef s) {
   return (CFAttributedStringRef)CFBridgingRetain([(__bridge NSAttributedString *)s copy]);
 }
-CFAttributedStringRef CFAttributedStringCreateWithSubstring(CFAllocatorRef alloc, CFAttributedStringRef s, CFRange range) {
-  return (CFAttributedStringRef)CFBridgingRetain([(__bridge NSAttributedString *)s attributedSubstringFromRange:NSMakeRange(range.location, range.length)]);
+CFAttributedStringRef CFAttributedStringCreateWithSubstring(CFAllocatorRef alloc, CFAttributedStringRef s,
+                                                            CFRange range) {
+  return (CFAttributedStringRef)CFBridgingRetain(
+      [(__bridge NSAttributedString *)s attributedSubstringFromRange:NSMakeRange(range.location, range.length)]);
 }
-CFStringRef CFAttributedStringGetString(CFAttributedStringRef s) { return (__bridge CFStringRef)((__bridge NSAttributedString *)s).string; }
+CFStringRef CFAttributedStringGetString(CFAttributedStringRef s) {
+  return (__bridge CFStringRef)((__bridge NSAttributedString *)s).string;
+}
 CFIndex CFAttributedStringGetLength(CFAttributedStringRef s) { return ((__bridge NSAttributedString *)s).length; }
 CFDictionaryRef CFAttributedStringGetAttributes(CFAttributedStringRef s, CFIndex index, CFRange *range) {
   NSRange r;
-  CFDictionaryRef d = (__bridge CFDictionaryRef)[(__bridge NSAttributedString *)s attributesAtIndex:index effectiveRange:&r];
+  CFDictionaryRef d =
+      (__bridge CFDictionaryRef)[(__bridge NSAttributedString *)s attributesAtIndex:index effectiveRange:&r];
   if (range) *range = CFRangeMake(r.location, r.length);
   return d;
 }
 CFTypeRef CFAttributedStringGetAttribute(CFAttributedStringRef s, CFIndex index, CFStringRef name, CFRange *range) {
   NSRange r;
-  CFTypeRef v = (__bridge CFTypeRef)[(__bridge NSAttributedString *)s attribute:(__bridge NSString *)name atIndex:index effectiveRange:&r];
+  CFTypeRef v = (__bridge CFTypeRef)[(__bridge NSAttributedString *)s attribute:(__bridge NSString *)name atIndex:index
+                                                                 effectiveRange:&r];
   if (range) *range = CFRangeMake(r.location, r.length);
   return v;
 }
 void CFAttributedStringReplaceString(CFMutableAttributedStringRef s, CFRange range, CFStringRef string) {
-  [(__bridge NSMutableAttributedString *)s replaceCharactersInRange:NSMakeRange(range.location, range.length) withString:(__bridge NSString *)string];
+  [(__bridge NSMutableAttributedString *)s replaceCharactersInRange:NSMakeRange(range.location, range.length)
+                                                         withString:(__bridge NSString *)string];
 }
-void CFAttributedStringReplaceAttributedString(CFMutableAttributedStringRef s, CFRange range, CFAttributedStringRef other) {
+void CFAttributedStringReplaceAttributedString(CFMutableAttributedStringRef s, CFRange range,
+                                               CFAttributedStringRef other) {
   [(__bridge NSMutableAttributedString *)s replaceCharactersInRange:NSMakeRange(range.location, range.length)
                                                withAttributedString:(__bridge NSAttributedString *)other];
 }
-void CFAttributedStringSetAttributes(CFMutableAttributedStringRef s, CFRange range, CFDictionaryRef attributes, Boolean clear) {
+void CFAttributedStringSetAttributes(CFMutableAttributedStringRef s, CFRange range, CFDictionaryRef attributes,
+                                     Boolean clear) {
   NSMutableAttributedString *a = (__bridge NSMutableAttributedString *)s;
   NSRange r = NSMakeRange(range.location, range.length);
   if (clear) [a setAttributes:(__bridge NSDictionary *)attributes range:r];
@@ -568,7 +619,12 @@ void CFAttributedStringSetAttribute(CFMutableAttributedStringRef s, CFRange rang
                                                   range:NSMakeRange(range.location, range.length)];
 }
 void CFAttributedStringRemoveAttribute(CFMutableAttributedStringRef s, CFRange range, CFStringRef name) {
-  [(__bridge NSMutableAttributedString *)s removeAttribute:(__bridge NSString *)name range:NSMakeRange(range.location, range.length)];
+  [(__bridge NSMutableAttributedString *)s removeAttribute:(__bridge NSString *)name
+                                                     range:NSMakeRange(range.location, range.length)];
 }
-void CFAttributedStringBeginEditing(CFMutableAttributedStringRef s) { [(__bridge NSMutableAttributedString *)s beginEditing]; }
-void CFAttributedStringEndEditing(CFMutableAttributedStringRef s) { [(__bridge NSMutableAttributedString *)s endEditing]; }
+void CFAttributedStringBeginEditing(CFMutableAttributedStringRef s) {
+  [(__bridge NSMutableAttributedString *)s beginEditing];
+}
+void CFAttributedStringEndEditing(CFMutableAttributedStringRef s) {
+  [(__bridge NSMutableAttributedString *)s endEditing];
+}

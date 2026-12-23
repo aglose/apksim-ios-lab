@@ -412,6 +412,15 @@ static Maker makerFor(const char *name) {
 }
 
 // ---- Objects ----
+// Classes of UIKit's own that apps cannot name, and what does their work here.
+static Class privateClass(const char *name) {
+  static const struct { const char *name, *here; } known[] = {
+    {"UITableViewCellContentView", "UIView"}, {"_UITableViewHeaderFooterContentView", "UIView"}, {"UITableViewLabel", "UILabel"},
+    {"_UIVisualEffectContentView", "UIView"}, {"_UICollectionViewCellContentView", "UIView"},
+  };
+  for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (!strcmp(name, known[i].name)) return objc_getClass(known[i].here);
+  return Nil;
+}
 - (Class)classOf:(uint32_t)index name:(const char *)name {
   NSString *plain = [NSString stringWithUTF8String:name] ?: @"?";
   Class c = NSClassFromString(plain);
@@ -422,6 +431,7 @@ static Maker makerFor(const char *name) {
     plain = [self decodeObjectForKey:@"UIOriginalClassName"];
     c = plain ? NSClassFromString(plain) : Nil;
   }
+  if (!c) c = privateClass(plain.UTF8String);
   const char *other;
   for (uint32_t i = 0; !c && (other = apx_nib_fallback(_file->_nib, index, i)); i++) c = objc_getClass(other);
   if (c) return c;

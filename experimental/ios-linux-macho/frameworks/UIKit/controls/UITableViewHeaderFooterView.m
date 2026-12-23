@@ -116,8 +116,10 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
   double h = apx_content_height(_contentView, _configured, width);
   if (h > 0) return h;
   if (!_textLabel.text.length) return 0;
+  double text = [_textLabel sizeThatFits:CGSizeMake(width - 2 * _margin, 0)].height;
+  if (!_grouped) return apx_ceil(text + 7.5);  // 28 with one line
   NSDirectionalEdgeInsets m = self.defaultContentConfiguration.directionalLayoutMargins;
-  return apx_ceil([_textLabel sizeThatFits:CGSizeMake(width - 2 * _margin, 0)].height + m.top + m.bottom);
+  return apx_ceil(text + m.top + m.bottom);
 }
 - (CGSize)sizeThatFits:(CGSize)size {
   return CGSizeMake(size.width, [self _apxHeightFor:size.width] ?: self.bounds.size.height);

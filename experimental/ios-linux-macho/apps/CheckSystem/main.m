@@ -1,6 +1,7 @@
 #import "Check.h"
 
-#define PARTS(X) X(names) X(collation) X(notifications) X(crypto) X(keychain) X(certificates) X(face)
+#define PARTS(X) X(names) X(collation) X(notifications) X(crypto) X(keychain) X(certificates) X(face) \
+  X(location) X(finder) X(reachability)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 
@@ -83,14 +84,15 @@ void button(NSString *title, void (^action)(void)) {
   gScreen = [Screen new];
   self.window.rootViewController = gScreen;
   [self.window makeKeyAndVisible];
-  dispatch_async(dispatch_get_main_queue(), ^{
+  [self performSelector:@selector(run) withObject:nil afterDelay:0];  // the main queue does not run inside its own blocks
+  return YES;
+}
+- (void)run {
 #define RUN(name) \
   fprintf(stderr, "part " #name "\n"); \
   check_##name();
-    PARTS(RUN)
-    fprintf(stderr, "DONE %d checks, %d failed\n", gChecks, gFailed);
-  });
-  return YES;
+  PARTS(RUN)
+  fprintf(stderr, "DONE %d checks, %d failed\n", gChecks, gFailed);
 }
 - (void)applicationWillResignActive:(UIApplication *)app { fprintf(stderr, "app resigns\n"); }
 - (void)applicationDidBecomeActive:(UIApplication *)app { fprintf(stderr, "app active\n"); }

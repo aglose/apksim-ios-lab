@@ -40,17 +40,31 @@ static void run(const Area *a, int count) {
   label.text = F(@"%d checks, %d failed", checks, failures);
   [self.window.rootViewController.view addSubview:label];
   [self.window makeKeyAndVisible];
-  if (failures) [NSTimer scheduledTimerWithTimeInterval:10 repeats:NO block:^(NSTimer *t) { exit(1); }];  // the driver has read the log
+  if (failures)
+    [NSTimer scheduledTimerWithTimeInterval:10 repeats:NO
+                                      block:^(NSTimer *t) { exit(1); }];  // the driver has read the log
   return YES;
 }
 @end
 int main(int argc, char **argv) {
-  static const Area first[] = {
-      {"objects", check_objects}, {"strings", check_strings}, {"format", check_format}, {"numbers", check_numbers},
-      {"collections", check_collections}, {"data", check_data}, {"errors", check_errors}, {"invocation", check_invocation},
-      {"kvc", check_kvc}, {"kvo", check_kvo}, {"core", check_core}, {"notifications", check_notifications},
-      {"files", check_files}, {"defaults", check_defaults}, {"bundle", check_bundle}, {"loop", check_loop},
-      {"threads", check_threads}, {"operations", check_operations}};
+  static const Area first[] = {{"objects", check_objects},
+                               {"strings", check_strings},
+                               {"format", check_format},
+                               {"numbers", check_numbers},
+                               {"collections", check_collections},
+                               {"data", check_data},
+                               {"errors", check_errors},
+                               {"invocation", check_invocation},
+                               {"kvc", check_kvc},
+                               {"kvo", check_kvo},
+                               {"core", check_core},
+                               {"notifications", check_notifications},
+                               {"files", check_files},
+                               {"defaults", check_defaults},
+                               {"bundle", check_bundle},
+                               {"loop", check_loop},
+                               {"threads", check_threads},
+                               {"operations", check_operations}};
   static const Area second[] = {{"again", check_again}, {"bundle", check_bundle}};  // with what the first launch stored
   NSString *marker = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/launched"];
   if ([NSFileManager.defaultManager removeItemAtPath:marker error:NULL]) run(second, 2);

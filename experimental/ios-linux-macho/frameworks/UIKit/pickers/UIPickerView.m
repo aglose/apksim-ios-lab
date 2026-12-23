@@ -73,6 +73,12 @@ static const double ROW = 32, HEIGHT = 216, MARGIN = 9;
   _selected = MAX(0, MIN(_selected, _count - 1));
   [self place];
 }
+- (void)refresh {
+  for (ApxWheelRow *r in _rows) {
+    UIView *new = [_picker _apxContentFor:r.row wheel:self reusing:r.content];
+    if (new != r.content) r.content = new;
+  }
+}
 - (void)place {  // after the number of rows or the size changed
   CGSize b = self.bounds.size;
   self.contentSize = CGSizeMake(b.width, _count * _rowHeight + b.height - _rowHeight);
@@ -379,6 +385,9 @@ static NSString *text_in(UIView *view) {
   id<UIPickerViewDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(pickerView:didSelectRow:inComponent:)])
     [d pickerView:self didSelectRow:row inComponent:wheel.component];
+}
+- (void)_apxRefresh {
+  for (ApxWheel *w in _wheels) [w refresh];
 }
 - (BOOL)_apxTurns {
   for (ApxWheel *w in _wheels)

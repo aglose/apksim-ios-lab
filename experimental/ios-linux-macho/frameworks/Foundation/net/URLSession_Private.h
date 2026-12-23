@@ -13,6 +13,7 @@
 - (void)_enqueue:(dispatch_block_t)block;  // on the delegate queue
 - (NSURLSessionConfiguration *)_config;    // the session's own, not a copy
 // The Authorization header that a protection space on this origin accepted before.
+- (int64_t)_connections;
 - (NSURLCredential *)_credentialForOrigin:(NSString *)origin;
 - (void)_setCredential:(NSURLCredential *)credential forOrigin:(NSString *)origin;
 @end

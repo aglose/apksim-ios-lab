@@ -289,7 +289,7 @@ class Nib:
 
     def describe(self, o, label=None, identifier=None, hint=None, traits=None, element=None):
         given = {"UIAccessibilityLabel": label, "UIAccessibilityIdentifier": identifier, "UIAccessibilityHint": hint,
-                 "UIAccessibilityTraits": traits, "UIIsAccessibilityElement": None if element is None else int(element)}
+                 "UIAccessibilityTraits": boxed(traits), "UIIsAccessibilityElement": boxed(element)}
         self.accessibility.append(Obj("UIRuntimeAccessibilityConfiguration", {
             "UIAccessibileObject": o, **{k: v for k, v in given.items() if v is not None}}))
         return self
@@ -297,7 +297,10 @@ class Nib:
     def vary(self, o, path, records):
         """Values by size class: {(width, height): value}, 0 for any."""
         self.traits.append(Obj("_UIAttributeTraitStorage", {"UIObject": o, "UIKeyPath": path, "UIRecords": [
-            Obj("_UIAttributeTraitStorageRecord", {"UITraitCollection": traits(*k) if any(k) else None, "UIValue": boxed(v)})
+            Obj("_UIAttributeTraitStorageRecord", {
+                "UITraitCollection": traits(*k) if any(k) else None,
+                "UIValue": Obj("_NSLayoutConstraintConstant", {"UISymbolicConstant": None, "UINumericConstant": float(v)})
+                if path == "encodedConstant" else boxed(v)})
             for k, v in records.items()]}))
         return self
 
@@ -351,6 +354,8 @@ PLAIN = {"UIProxyObject", "UIColor", "UIFont", "UIFontDescriptor", "UIImageNibPl
 
 
 def boxed(v):
+    if isinstance(v, (bool, int, float)):
+        return number(int(v) if isinstance(v, bool) else v)
     if isinstance(v, Geometry):
         n = [f"{x:g}" for x in struct.unpack(f"<{len(v) // 8}d", v[1:])]
         if len(n) == 4:

@@ -9,5 +9,7 @@
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>MinimumOSVersion</key><string>15.0</string>
+  <key>NSFaceIDUsageDescription</key><string>To check</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>To find you</string>
 </dict>
 </plist>

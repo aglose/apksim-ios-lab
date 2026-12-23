@@ -6,13 +6,15 @@ NSString *const NSUserActivityTypeBrowsingWeb = @"NSUserActivityTypeBrowsingWeb"
   NSString *_type;
 }
 @synthesize title, userInfo, requiredUserInfoKeys, needsSave, webpageURL, referrerURL, expirationDate, keywords;
-@synthesize targetContentIdentifier, persistentIdentifier, eligibleForHandoff, eligibleForSearch, eligibleForPublicIndexing;
+@synthesize targetContentIdentifier, persistentIdentifier, eligibleForHandoff, eligibleForSearch,
+    eligibleForPublicIndexing;
 @synthesize eligibleForPrediction;
 - (id)init {
   APXRaise(NSInvalidArgumentException, @"*** %@: use -initWithActivityType:", APXMethodName(self, _cmd));
 }
 - (id)initWithActivityType:(NSString *)type {
-  if (![type length]) APXRaise(NSInvalidArgumentException, @"*** %@: activityType cannot be empty", APXMethodName(self, _cmd));
+  if (![type length])
+    APXRaise(NSInvalidArgumentException, @"*** %@: activityType cannot be empty", APXMethodName(self, _cmd));
   if ((self = [super init])) {
     _type = [type copy];
     eligibleForHandoff = YES;
@@ -46,8 +48,8 @@ NSString *const NSUserActivityTypeBrowsingWeb = @"NSUserActivityTypeBrowsingWeb"
   [all addEntriesFromDictionary:d];
   self.userInfo = all;
 }
-- (void)becomeCurrent { [self saveIfNeeded]; }
-- (void)saveIfNeeded {
+- (void)becomeCurrent { [self _apxSaveIfNeeded]; }
+- (void)_apxSaveIfNeeded {
   if (!self.needsSave) return;
   if ([self.delegate respondsToSelector:@selector(userActivityWillSave:)]) [self.delegate userActivityWillSave:self];
   self.needsSave = NO;

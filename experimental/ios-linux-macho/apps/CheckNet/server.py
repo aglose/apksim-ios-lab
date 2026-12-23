@@ -63,7 +63,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(json.dumps({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                                   "length": len(body), "body": body[:2000].decode("latin1"), "sha": hashlib.sha256(body).hexdigest()}), type_="application/json")
         elif name == "status":
-            self.send("status " + parts[1], int(parts[1]))
+            self.send("" if parts[1] == "204" else "status " + parts[1], int(parts[1]))
         elif name == "redirect":
             left = int(parts[1])
             self.send("moved", int(query.get("code", 302)), [("Location", f"/redirect/{left - 1}" if left > 1 else query.get("to", "/text"))])
@@ -106,6 +106,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.flush()
             self.close_connection = True
             self.connection.shutdown(socket.SHUT_RDWR)
+        elif name == "nonsense":
+            self.wfile.write(b"this is not HTTP\r\n\r\n")
+            self.close_connection = True
         elif name == "big":
             self.big(int(parts[1]))
         elif name == "cached":

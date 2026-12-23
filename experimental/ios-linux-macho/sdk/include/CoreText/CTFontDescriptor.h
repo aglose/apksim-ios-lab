@@ -12,7 +12,7 @@ typedef enum CTFontSymbolicTraits : uint32_t {
   kCTFontTraitMonoSpace = 1 << 10,
   kCTFontTraitVertical = 1 << 11,
   kCTFontTraitUIOptimized = 1 << 12,
-  // The older spellings.
+  // The names up to iOS 5, which older sources still use.
   kCTFontItalicTrait = kCTFontTraitItalic,
   kCTFontBoldTrait = kCTFontTraitBold,
   kCTFontExpandedTrait = kCTFontTraitExpanded,
