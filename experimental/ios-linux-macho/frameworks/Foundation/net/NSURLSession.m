@@ -17,6 +17,7 @@ static void run_task(void *ctx) {
   NSOperationQueue *_queue;
   BOOL _shared, _invalid;
   NSUInteger _next;
+  int64_t _connections;
   NSMutableArray<NSURLSessionTask *> *_tasks;                              // until they are done
   NSMutableDictionary<NSString *, NSNumber *> *_active;                    // host -> transfers under way
   NSMutableDictionary<NSString *, NSMutableArray<NSURLSessionTask *> *> *_waiting;
@@ -71,6 +72,13 @@ static void run_task(void *ctx) {
   return Nil;
 }
 
+- (int64_t)_connections {  // for sessions that ask their delegate about certificates: they share none, as on iOS
+  static int64_t last;
+  @synchronized(self) {
+    if (!_connections) _connections = __atomic_add_fetch(&last, 1, __ATOMIC_RELAXED);
+    return _connections;
+  }
+}
 - (NSURLCredential *)_credentialForOrigin:(NSString *)origin { @synchronized(self) { return _accepted[origin]; } }
 - (void)_setCredential:(NSURLCredential *)c forOrigin:(NSString *)origin {
   @synchronized(self) {

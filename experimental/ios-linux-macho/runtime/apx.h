@@ -109,6 +109,7 @@ typedef struct {
   double resource_timeout;                                 // seconds for all of it, 0 = none
   const char *proxy;                                       // host:port, used when there is no launch parameter for one
   const char *user, *password;                             // for digest authentication
+  int64_t connections;                                     // only requests with the same number share open connections
 } ApxHttpStream;
 // 0, or the NSURLError code. text (may be NULL) gets a message to log.
 int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *stream, volatile int *cancel, char *text, size_t cap);

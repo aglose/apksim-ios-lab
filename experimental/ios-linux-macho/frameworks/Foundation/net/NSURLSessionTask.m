@@ -258,6 +258,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   BOOL _retry, _discard, _dropBody;
   int64_t _discarded;
   NSInteger _failures, _loadError;
+  BOOL _guessed;  // _credential was sent unasked, because this server took it before
   NSURLCredential *_credential, *_digest;
   NSURLProtectionSpace *_space;
   NSCachedURLResponse *_revalidating;
@@ -632,6 +633,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   if (error && !resume && _path) unlink(_path.fileSystemRepresentation);
   error = [self errorFor:error resumeData:resume];
   if (!error) [self storeInCache];
+  if (!error && _progress.totalUnitCount <= 0) _progress.totalUnitCount = _progress.completedUnitCount = MAX(1, _sent + _received);
   if (_metrics->_all.lastObject) {
     _metrics->_all.lastObject->_end = [NSDate date];
     _metrics->_all.lastObject->_sent = _sent;
@@ -1001,6 +1003,7 @@ static NSString *originOf(NSURL *u) {
                                                authenticationMethod:NSURLAuthenticationMethodHTTPBasic] : nil;
   _digest = nil;
   _failures = 0;
+  _guessed = _credential != nil;
 
   for (;;) {
     ApxHttpRequest q = {.method = request.HTTPMethod.UTF8String, .timeout = [self timeoutFor:request]};
@@ -1024,7 +1027,10 @@ static NSString *originOf(NSURL *u) {
     for (NSUInteger i = 0; i < lines.count; i++) list[i] = lines[i].UTF8String;
     list[lines.count] = NULL;
     q.headers = list;
-    if ([self trustDelegate]) s.trust = on_trust;
+    if ([self trustDelegate]) {
+      s.trust = on_trust;
+      s.connections = [_session _connections];
+    }
     NSString *user = _digest.user, *password = _digest.password, *proxy = nil;
     s.user = user.UTF8String;
     s.password = password.UTF8String;
@@ -1210,7 +1216,9 @@ static NSString *originOf(NSURL *u) {
     if (digest) [spaces insertObject:s atIndex:0];  // the stronger one first
     else [spaces addObject:s];
   }
-  if (_credential) _failures++;
+  if (_credential && !_guessed) _failures++;
+  if (_guessed) _credential = nil;
+  _guessed = NO;
   [_session _setCredential:nil forOrigin:originOf(url)];
   for (NSURLProtectionSpace *space in spaces) {
     NSURLCredential *proposed = nil;
