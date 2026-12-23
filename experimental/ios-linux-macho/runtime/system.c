@@ -1037,6 +1037,40 @@ void apx_system_init(void) {
   activity_current.isa = activity_none.isa = apx_os_object_class();
 }
 
+// ---- uuid(3) ----
+static void uuid_clear(uint8_t *u) { memset(u, 0, 16); }
+static void uuid_copy(uint8_t *d, const uint8_t *s) { memcpy(d, s, 16); }
+static int uuid_compare(const uint8_t *a, const uint8_t *b) { return memcmp(a, b, 16); }
+static int uuid_is_null(const uint8_t *u) { static const uint8_t none[16]; return !memcmp(u, none, 16); }
+static void uuid_generate(uint8_t *u) {  // version 4: random
+  arc4random_buf(u, 16);
+  u[6] = (u[6] & 0x0f) | 0x40;
+  u[8] = (u[8] & 0x3f) | 0x80;
+}
+static void unparse(const uint8_t *u, char *out, const char *digits) {
+  for (int i = 0; i < 16; i++) {
+    if (i == 4 || i == 6 || i == 8 || i == 10) *out++ = '-';
+    *out++ = digits[u[i] >> 4];
+    *out++ = digits[u[i] & 15];
+  }
+  *out = 0;
+}
+static void uuid_unparse_upper(const uint8_t *u, char *out) { unparse(u, out, "0123456789ABCDEF"); }
+static void uuid_unparse_lower(const uint8_t *u, char *out) { unparse(u, out, "0123456789abcdef"); }
+static int uuid_parse(const char *in, uint8_t *u) {
+  uint8_t v[16];
+  for (int i = 0; i < 16; i++) {
+    if ((i == 4 || i == 6 || i == 8 || i == 10) && *in++ != '-') return -1;
+    if (!isxdigit((unsigned char)in[0]) || !isxdigit((unsigned char)in[1])) return -1;
+    char byte[] = {in[0], in[1], 0};
+    v[i] = strtoul(byte, NULL, 16);
+    in += 2;
+  }
+  if (*in) return -1;
+  memcpy(u, v, 16);
+  return 0;
+}
+
 #define AS(name, fn) {name, (void *)fn}
 const ApxSym apx_syms_system[] = {
     // SYMBOLS-BEGIN
@@ -1066,6 +1100,8 @@ const ApxSym apx_syms_system[] = {
     AS("_posix_spawn", spawn_not_permitted), AS("_posix_spawnp", spawn_not_permitted), AS("_popen", no_stream), AS("_pclose", not_permitted), X(creat) AS("_ptrace", zero),
     AS("_issetugid", zero), AS("_getpwuid", sh_getpwuid), AS("_getpwnam", sh_getpwnam), AS("_getpwuid_r", sh_getpwuid_r), AS("_confstr", sh_confstr),
     X(getpgrp) X(getpgid) X(getsid) X(nrand48) X(erand48) X(initstate) X(setstate) AS("_arc4random_stir", zero), AS("_arc4random_addrandom", zero),
+    X(uuid_clear) X(uuid_copy) X(uuid_compare) X(uuid_is_null) X(uuid_generate) AS("_uuid_generate_random", uuid_generate),
+    AS("_uuid_generate_time", uuid_generate), X(uuid_parse) AS("_uuid_unparse", uuid_unparse_upper), X(uuid_unparse_upper) X(uuid_unparse_lower)
     X(asctime_r) X(ctime_r) X(lldiv) X(imaxabs) X(imaxdiv) X(a64l) X(l64a) X(getsubopt)
     // threads
     AS("_pthread_set_qos_class_self_np", zero), AS("_pthread_attr_set_qos_class_np", zero), AS("_pthread_attr_setschedparam", zero),
