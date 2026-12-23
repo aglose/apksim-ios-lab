@@ -81,8 +81,8 @@ static const NSCalendarUnit PARTS = NSCalendarUnitEra | NSCalendarUnitYear | NSC
   _wheels.frame = self.bounds;
   if (!_hours) return;
   double middle = CGRectGetMidX(self.bounds), y = CGRectGetMidY(self.bounds) - 11 - self.safeAreaInsets.bottom / 2;
-  _hours.frame = CGRectMake(middle - 130 + 80, y, 56, 22);
-  _minutes.frame = CGRectMake(middle + 80, y, 56, 22);
+  _hours.frame = CGRectMake(middle - 130 + 86, y, 60, 22);
+  _minutes.frame = CGRectMake(middle + 86, y, 60, 22);
 }
 - (CGFloat)pickerView:(UIPickerView *)v widthForComponent:(NSInteger)i {
   switch ([_kinds characterAtIndex:(NSUInteger)i]) {
