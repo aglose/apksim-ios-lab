@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib) and test apps (.ipa).
+
+  build.py [host] [frameworks] [apps] [APP...]   default: all three; an app's folder name builds only that app
+
+host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
+            with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
+frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
+            dylib and of the host. An app that uses something missing fails to link, by name.
+apps        apps/<Name>/**/*.{m,c,mm} + Info.plist + other files -> build/apps/<Name>.ipa
+The Mach-O half needs clang and ld64.lld 18, on any CPU.
+"""
+import concurrent.futures
+import hashlib
+import os
+import pathlib
+import platform
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
+LLVM = "/usr/lib/llvm-18/bin/"
+SDK = HERE / "sdk" / "include"
+MACHO = ["-target", "arm64-apple-ios15.0", "-O2", "-g0", "-fblocks", "-isysroot", str(SDK.parent), "-isystem", str(SDK),
+         "-Wall",
+         "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types",
+         "-Werror=return-type", "-Wno-nullability-completeness", "-Wno-deprecated-declarations"]
+JOBS = int(os.environ.get("JOBS", os.cpu_count() or 2))
+
+
+def tool(name):
+    return LLVM + name if os.path.exists(LLVM + name) else name
+
+
+def run(cmd):
+    r = subprocess.run([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return r.returncode, r.stdout
+
+
+def stamp(paths):
+    h = hashlib.sha256()
+    for p in sorted(paths):
+        h.update(str(p).encode() + b"\0" + p.read_bytes())
+    return h.hexdigest()
+
+
+def compile_all(sources, objdir, flags, key):
+    """Compiles what changed (source, headers or flags) in parallel; returns the objects."""
+    objdir.mkdir(parents=True, exist_ok=True)
+
+    def one(src):
+        # One object per source path: two folders may hold files of the same name.
+        obj = objdir / (hashlib.sha1(str(src).encode()).hexdigest()[:8] + "-" + src.name + ".o")
+        cmd = [*flags(src), "-c", src, "-o", obj]
+        want = hashlib.sha256((key + repr([str(c) for c in cmd])).encode() + src.read_bytes()).hexdigest()
+        mark = obj.with_suffix(".key")
+        if obj.exists() and mark.exists() and mark.read_text() == want:
+            return obj, 0, ""
+        mark.unlink(missing_ok=True)
+        rc, text = run(cmd)
+        if rc == 0:
+            mark.write_text(want)
+        return obj, rc, text
+
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        results = list(pool.map(one, sources))
+    for _, rc, text in results:
+        if text.strip():
+            print(text, file=sys.stderr)
+    if any(rc for _, rc, _ in results):
+        sys.exit("build.py: compile errors")
+    live = {str(o) for o, _, _ in results}
+    for old in objdir.glob("*.o"):
+        if str(old) not in live:
+            old.unlink()
+    return [o for o, _, _ in results]
+
+
+def build_host():
+    srcs = sorted((HERE / "runtime").glob("*.c")) + sorted((HERE / "runtime").glob("*.S"))
+    common = ROOT / "native" / "ios" / "common"
+    srcs += [common / "ios_protocol.c"]
+    if (common / "ios_encoder_linux.c").exists():
+        srcs.append(common / "ios_encoder_linux.c")
+    base = ["-O2", "-g", "-std=gnu11", "-Wall", "-Wextra", "-fPIC", "-funwind-tables", "-D_GNU_SOURCE",
+            "-I", HERE / "runtime", "-I", common]
+    if platform.machine() in ("aarch64", "arm64"):
+        cc, extra = [os.environ.get("CC", "cc")], []
+        inc = pathlib.Path("/usr/include")
+    else:
+        root = pathlib.Path(os.environ.get("APKSIM_ARM64_SYSROOT", "/home/user/sysroot-arm64"))
+        if not (root / "usr" / "include").is_dir():
+            sys.exit("build.py host: set APKSIM_ARM64_SYSROOT to a copy of the dev image's /usr (see Dockerfile)")
+        cc = [tool("clang"), "--target=aarch64-linux-gnu", f"--sysroot={root}"]
+        extra = ["-fuse-ld=lld", f"-B{root}/usr/lib/aarch64-linux-gnu"]
+        inc = root / "usr" / "include"
+    base += ["-I", inc / "cairo", "-I", inc / "freetype2"]
+    key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")))
+    objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
+    exe = OUT / "apksim-ios-linux"
+    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpcre2-16",
+                    "-lz", "-lm", "-ldl", "-lpthread"])
+    if text.strip():
+        print(text, file=sys.stderr)
+    if rc:
+        sys.exit("build.py: host link failed")
+    print(f"built {exe}")
+
+
+def host_symbols():
+    """The Mach-O names the host resolves: the tables in runtime/*.c (X(name) lines) and the apx_ API."""
+    names = set()
+    for f in (HERE / "runtime").glob("*.c"):
+        text = f.read_text()
+        for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
+            names.update(re.findall(r'"(_[A-Za-z0-9_$]+)"', block))
+            names.update("_" + n for n in re.findall(r"\bX\((\w+)[,)]", block))
+    names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
+    return names
+
+
+def nm(path, *flags):
+    rc, text = run([tool("llvm-nm"), *flags, path])
+    return {line.split()[-1] for line in text.splitlines() if line.strip()}
+
+
+def build_frameworks():
+    srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
+    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h"]])
+
+    def flags(src):
+        arc = "-fno-objc-arc" if b"APX_NO_ARC" in src.read_bytes() else "-fobjc-arc"
+        return [tool("clang"), *MACHO, *([arc] if src.suffix == ".m" else []), "-I", HERE / "runtime",
+                "-I", HERE / "frameworks"]
+
+    objs = compile_all(srcs, OUT / "frameworks", flags, key)
+    lib = OUT / "ApksimKit.dylib"
+    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
+                    "-undefined", "dynamic_lookup", "-install_name", "/System/Library/Frameworks/UIKit.framework/UIKit",
+                    "-o", lib, *objs])
+    if rc:
+        sys.exit("build.py: frameworks link failed\n" + text)
+    host = host_symbols()
+    defined = nm(lib, "--defined-only", "--extern-only")
+    missing = sorted(s for s in nm(lib, "--undefined-only") - host if not s.startswith("_cairo_"))
+    if missing:
+        print("build.py: WARNING: neither the frameworks nor the host define: " + " ".join(missing), file=sys.stderr)
+    names = sorted(defined | host)
+    quoted = ", ".join(f"'{n}'" for n in names)
+    (OUT / "sdk.tbd").write_text(
+        "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\n"
+        "install-name:    '/System/Library/Frameworks/UIKit.framework/UIKit'\n"
+        f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
+    print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
+
+
+def build_app(folder):
+    name = folder.name
+    srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".c") and "Resources" not in p.parts)
+    info = plistlib.loads((folder / "Info.plist").read_bytes())
+    arc = [] if (folder / "NO_ARC").exists() else ["-fobjc-arc"]
+    incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
+    pch = sorted(folder.rglob("*.pch"))
+    key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch])
+
+    def flags(src):
+        out = [tool("clang"), *MACHO, "-Wno-unused-variable", "-Wno-unused-function"]
+        if src.suffix == ".m":
+            out += arc
+            for p in pch:
+                out += ["-include", p]
+        for i in incs:
+            out += ["-I", i]
+        return out
+
+    objs = compile_all(srcs, OUT / "appobj" / name, flags, key)
+    stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
+    shutil.rmtree(stage.parent.parent, ignore_errors=True)
+    stage.mkdir(parents=True)
+    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-fixup_chains", "-ObjC",
+                    "-e", "_main", "-o", stage / info["CFBundleExecutable"], *objs, OUT / "sdk.tbd"])
+    if rc:
+        sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
+    with (stage / "Info.plist").open("wb") as f:
+        plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
+    res = folder / "Resources"
+    if res.is_dir():
+        shutil.copytree(res, stage, dirs_exist_ok=True)
+    ipa = OUT / "apps" / f"{name}.ipa"
+    ipa.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ipa.with_suffix(".tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(stage.rglob("*")):
+            if p.is_file():
+                z.write(p, p.relative_to(stage.parent.parent))
+    tmp.replace(ipa)
+    return ipa
+
+
+def main():
+    args = sys.argv[1:] or ["host", "frameworks", "apps"]
+    OUT.mkdir(parents=True, exist_ok=True)
+    if "host" in args:
+        build_host()
+    if "frameworks" in args:
+        build_frameworks()
+    known = {p.name: p for p in sorted((HERE / "apps").iterdir()) if (p / "Info.plist").exists()}
+    chosen = known.values() if "apps" in args else [known[a] for a in args if a in known]
+    for a in args:
+        if a not in ("host", "frameworks", "apps") and a not in known:
+            sys.exit(f"build.py: no such part or app: {a}")
+    for folder in chosen:
+        print(f"built {build_app(folder)}")
+
+
+if __name__ == "__main__":
+    main()

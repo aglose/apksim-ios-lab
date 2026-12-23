@@ -18,6 +18,7 @@ import stat
 import struct
 import sys
 import zipfile
+import zlib
 
 MH_MAGIC = 0xFEEDFACE
 MH_CIGAM = 0xCEFAEDFE
@@ -30,6 +31,9 @@ FAT_CIGAM_64 = 0xBFBAFECA
 
 MAX_FAT_ARCHES = 64
 MAX_LOAD_COMMANDS = 4096
+MAX_PLIST_BYTES = 4 << 20
+MAX_SYMLINK_BYTES = 4096
+MAX_EXECUTABLE_BYTES = 1 << 30
 
 CPU_TYPE_X86 = 0x00000007
 CPU_TYPE_X86_64 = 0x01000007
@@ -107,6 +111,32 @@ def validate_zip_member_name(name):
     return posixpath.normpath(name)
 
 
+def _read_bounded(f, limit, what):
+    data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{what} is larger than {limit} bytes")
+    return data
+
+
+def _read_zip_member(zf, member, limit):
+    """Read one ZIP member; every way zipfile fails on a damaged or encrypted one becomes a ValueError."""
+    info = member if isinstance(member, zipfile.ZipInfo) else zf.getinfo(member)
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise ValueError(f"ZIP entry {info.filename!r} uses unsupported compression method {info.compress_type}")
+    try:
+        with zf.open(info, "r") as f:
+            return _read_bounded(f, limit, f"ZIP entry {info.filename!r}")
+    except (EOFError, RuntimeError, zlib.error) as exc:
+        raise ValueError(f"cannot read ZIP entry {info.filename!r}: {exc}") from exc
+
+
+def _open_zip(path):
+    try:
+        return zipfile.ZipFile(path, "r")
+    except NotImplementedError as exc:
+        raise ValueError(f"cannot read ZIP archive: {exc}") from exc
+
+
 def validate_zip_entries(zf):
     """Validate every entry in a ZipFile for path traversal and escaping symlinks."""
     seen = set()
@@ -114,7 +144,7 @@ def validate_zip_entries(zf):
         validate_zip_member_name(info.filename)
         mode = (info.external_attr >> 16) & 0xFFFF
         if stat.S_ISLNK(mode):
-            target = zf.read(info).decode("utf-8", errors="replace").strip()
+            target = _read_zip_member(zf, info, MAX_SYMLINK_BYTES).decode("utf-8", errors="replace").strip()
             if not target or "\x00" in target or target.startswith(("/", "\\")):
                 raise ValueError(f"ZIP symlink {info.filename!r} points to absolute target {target!r}")
             parent = posixpath.dirname(info.filename.rstrip("/"))
@@ -431,14 +461,14 @@ def inspect_archive(path, host_os=None, host_arch=None):
         if not plist_path.startswith(real_root + os.sep) or not os.path.isfile(plist_path):
             raise ValueError(f"{bundle_name} is missing Info.plist")
         with open(plist_path, "rb") as f:
-            plist_data = f.read()
+            plist_data = _read_bounded(f, MAX_PLIST_BYTES, "Info.plist")
         plist = _load_plist(plist_data)
         exe_name = _require_executable(plist)
         exe_path = os.path.realpath(os.path.join(real_root, exe_name))
         if not exe_path.startswith(real_root + os.sep) or not os.path.isfile(exe_path):
             raise ValueError(f"{bundle_name} is missing main executable {exe_name!r}")
         with open(exe_path, "rb") as f:
-            macho_bytes = f.read()
+            macho_bytes = _read_bounded(f, MAX_EXECUTABLE_BYTES, exe_name)
     else:
         if low.endswith(".ipa"):
             fmt = "ipa"
@@ -446,31 +476,30 @@ def inspect_archive(path, host_os=None, host_arch=None):
             fmt = "app.zip"
         else:
             raise ValueError(f"unsupported iOS archive extension: {p.name}")
-        with zipfile.ZipFile(p, "r") as zf:
+        with _open_zip(p) as zf:
             validate_zip_entries(zf)
             app_prefix, bundle_name = _find_app_root_in_zip(zf, fmt)
-            plist_data = zf.read(app_prefix + "Info.plist")
+            plist_data = _read_zip_member(zf, app_prefix + "Info.plist", MAX_PLIST_BYTES)
             plist = _load_plist(plist_data)
             exe_name = _require_executable(plist)
             exe_member = app_prefix + exe_name
             if exe_member not in zf.namelist():
                 raise ValueError(f"{bundle_name} is missing main executable {exe_name!r}")
-            macho_bytes = zf.read(exe_member)
+            macho_bytes = _read_zip_member(zf, exe_member, MAX_EXECUTABLE_BYTES)
 
     bundle_id = plist.get("CFBundleIdentifier")
     if not isinstance(bundle_id, str) or not bundle_id.strip():
         raise ValueError("Info.plist is missing CFBundleIdentifier")
     display_name = (
-        plist.get("CFBundleDisplayName")
-        or plist.get("CFBundleName")
+        _plist_string(plist, "CFBundleDisplayName")
+        or _plist_string(plist, "CFBundleName")
         or bundle_name.removesuffix(".app")
     )
     version = plist.get("CFBundleShortVersionString")
     build_version = plist.get("CFBundleVersion")
-    dt_platform = plist.get("DTPlatformName")
+    dt_platform = _plist_string(plist, "DTPlatformName")
     min_os = plist.get("MinimumOSVersion")
-    raw_families = plist.get("UIDeviceFamily") or []
-    device_families = [int(x) for x in raw_families if isinstance(x, int)] if isinstance(raw_families, list) else []
+    device_families = _device_families(plist.get("UIDeviceFamily"))
 
     macho = parse_macho(macho_bytes, dt_platform_name=dt_platform)
     if not min_os:
@@ -486,12 +515,12 @@ def inspect_archive(path, host_os=None, host_arch=None):
         "format": fmt,
         "bundleName": bundle_name,
         "bundleId": str(bundle_id),
-        "displayName": str(display_name),
+        "displayName": display_name,
         "version": str(version) if version is not None else None,
         "buildVersion": str(build_version) if build_version is not None else None,
         "executable": exe_name,
         "minOsVersion": str(min_os) if min_os is not None else None,
-        "dtPlatformName": str(dt_platform) if dt_platform is not None else None,
+        "dtPlatformName": dt_platform,
         "deviceFamilies": device_families,
         "architectures": macho["architectures"],
         "machoPlatforms": macho["platforms"],
@@ -517,6 +546,22 @@ def _load_plist(data):
     if not isinstance(obj, dict):
         raise ValueError("Info.plist root must be a dictionary")
     return obj
+
+
+def _plist_string(plist, key):
+    value = plist.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _device_families(raw):
+    """UIDeviceFamily as ints: a list of numbers or numeric strings, or one bare number (as IosArchive.java reads it)."""
+    families = []
+    for item in raw if isinstance(raw, list) else [raw]:
+        if isinstance(item, int) and not isinstance(item, bool):
+            families.append(item)
+        elif isinstance(raw, list) and isinstance(item, str) and item.strip().isdecimal():
+            families.append(int(item))
+    return families
 
 
 def _require_executable(plist):

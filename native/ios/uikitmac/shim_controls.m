@@ -45,6 +45,7 @@ static BOOL gBiometricsAutoMatch = NO;
 static int gBiometricsQueuedAction = 0;  // 0=none, 1=match, 2=nomatch, 3=cancel
 static NSMutableArray *gBiometricsPendingReplies = nil;
 static int gPermPolicy = 0;  // 0=default, 1=grant/allow, -1=deny
+static NSMutableDictionary<NSString *, NSNumber *> *gPermByService = nil;  // `permission grant|revoke NAME`, over gPermPolicy
 static NSInteger gBleState = 5;  // CBManagerStatePoweredOn (5)
 static double gSimLat = 0.0;
 static double gSimLng = 0.0;
@@ -56,7 +57,6 @@ static id gPendingPicker = nil;
 static BOOL gPendingPickerIsPH = NO;
 static double gAccelX = 0.0, gAccelY = -1.0, gAccelZ = 0.0;
 static double gGyroX = 0.0, gGyroY = 0.0, gGyroZ = 0.0;
-static double gMagX = 0.0, gMagY = 0.0, gMagZ = 0.0;
 static long long gSimSteps = 1234;
 static double gHealthSteps = 8420.0;
 static double gHealthHeartRate = 72.0;
@@ -64,6 +64,12 @@ static double gHealthActiveEnergy = 450.0;
 static double gHealthDistance = 6200.0;
 static int gHealthAuth = 1;  // 1=authorized, -1=denied
 static char gQuitReason[256] = "quit command";
+
+// Caller holds gCtrlLock.
+static int perm_policy_locked(NSString *service) {
+  NSNumber *own = gPermByService[service];
+  return own ? own.intValue : gPermPolicy;
+}
 
 // ---- Runtime Service Hooks (CoreLocation, LocalAuthentication, CoreBluetooth,
 //      UserNotifications/Push, Camera/PhotoPicker, CoreMotion, HealthKit) ----
@@ -82,7 +88,10 @@ static NSHashTable *gLocManagers = nil;
 static NSHashTable *gBleManagers = nil;
 static NSHashTable *gMotionManagers = nil;
 static NSHashTable *gPedometers = nil;
+static const void *kApksimLocStoppedKey = &kApksimLocStoppedKey;
 static const void *kApksimBleQueueKey = &kApksimBleQueueKey;
+// Handlers and queues below are read on a control connection's thread, so they use the atomic association policies:
+// the _NONATOMIC ones return an object that a stop call on another thread may be releasing.
 static const void *kApksimAccelQueueKey = &kApksimAccelQueueKey;
 static const void *kApksimAccelHandlerKey = &kApksimAccelHandlerKey;
 static const void *kApksimGyroQueueKey = &kApksimGyroQueueKey;
@@ -148,11 +157,35 @@ static void svc_notify_loc_update_async(id mgr, double lat, double lng) {
   });
 }
 
-static void svc_broadcast_location(double lat, double lng) {
+// What a device answers startUpdatingLocation and requestLocation with while location is denied.
+static void svc_notify_loc_denied_async(id mgr) {
+  if (!mgr) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![mgr respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(mgr, selDelegate);
+    SEL selFail = NSSelectorFromString(@"locationManager:didFailWithError:");
+    if ([del respondsToSelector:selFail]) {
+      NSError *err = [NSError errorWithDomain:@"kCLErrorDomain" code:1 userInfo:nil];  // kCLErrorDenied
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selFail, mgr, err);
+    }
+  });
+}
+
+static NSArray *svc_loc_managers(void) {
   os_unfair_lock_lock(&gSvcLock);
   NSArray *managers = gLocManagers ? [gLocManagers allObjects] : @[];
   os_unfair_lock_unlock(&gSvcLock);
-  for (id mgr in managers) {
+  return managers;
+}
+
+static void svc_broadcast_location(double lat, double lng) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL denied = perm_policy_locked(@"location") < 0;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (denied) return;
+  for (id mgr in svc_loc_managers()) {
+    if (objc_getAssociatedObject(mgr, kApksimLocStoppedKey)) continue;
     svc_notify_loc_update_async(mgr, lat, lng);
   }
 }
@@ -169,6 +202,7 @@ static ApksimIntIMP gOrigLocInstAuthStatus = NULL;
 static ApksimBoolIMP gOrigLocServicesEnabled = NULL;
 static ApksimIdIMP gOrigLocGetLocation = NULL;
 static ApksimVoidIMP gOrigLocStartUpdating = NULL;
+static ApksimVoidIMP gOrigLocStopUpdating = NULL;
 static ApksimVoidIMP gOrigLocRequestLocation = NULL;
 static ApksimVoidIMP gOrigLocReqWhenInUse = NULL;
 static ApksimVoidIMP gOrigLocReqAlways = NULL;
@@ -177,17 +211,18 @@ static void apksim_cl_setDelegate(id self, SEL _cmd, id delegate) {
   svc_track_loc_manager(self);
   if (gOrigLocSetDelegate) gOrigLocSetDelegate(self, _cmd, delegate);
   os_unfair_lock_lock(&gCtrlLock);
-  BOOL active = gHasSimLocation || (gPermPolicy > 0);
+  BOOL sim = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   os_unfair_lock_unlock(&gCtrlLock);
-  if (active && delegate) {
-    svc_notify_loc_auth_async(self, 4);
+  if ((sim || perm != 0) && delegate) {
+    svc_notify_loc_auth_async(self, perm < 0 ? 2 : 4);
   }
 }
 
 static int apksim_cl_classAuthStatus(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
   BOOL sim = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) return 2;  // kCLAuthorizationStatusDenied
   if (sim || perm > 0) return 4;  // kCLAuthorizationStatusAuthorizedWhenInUse
@@ -197,7 +232,7 @@ static int apksim_cl_classAuthStatus(id self, SEL _cmd) {
 static int apksim_cl_instAuthStatus(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
   BOOL sim = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) return 2;
   if (sim || perm > 0) return 4;
@@ -206,7 +241,7 @@ static int apksim_cl_instAuthStatus(id self, SEL _cmd) {
 
 static BOOL apksim_cl_servicesEnabled(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
-  BOOL active = gHasSimLocation || (gPermPolicy > 0);
+  BOOL active = gHasSimLocation || (perm_policy_locked(@"location") > 0);
   os_unfair_lock_unlock(&gCtrlLock);
   if (active) return YES;
   return gOrigLocServicesEnabled ? gOrigLocServicesEnabled(self, _cmd) : NO;
@@ -215,8 +250,10 @@ static BOOL apksim_cl_servicesEnabled(id self, SEL _cmd) {
 static id apksim_cl_location(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) return nil;
   if (has) {
     return svc_make_cl_location(lat, lng);
   }
@@ -225,10 +262,16 @@ static id apksim_cl_location(id self, SEL _cmd) {
 
 static void apksim_cl_startUpdating(id self, SEL _cmd) {
   svc_track_loc_manager(self);
+  objc_setAssociatedObject(self, kApksimLocStoppedKey, nil, OBJC_ASSOCIATION_ASSIGN);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) {
+    svc_notify_loc_denied_async(self);
+    return;
+  }
   if (has) {
     svc_notify_loc_update_async(self, lat, lng);
     return;
@@ -236,12 +279,23 @@ static void apksim_cl_startUpdating(id self, SEL _cmd) {
   if (gOrigLocStartUpdating) gOrigLocStartUpdating(self, _cmd);
 }
 
+static void apksim_cl_stopUpdating(id self, SEL _cmd) {
+  objc_setAssociatedObject(self, kApksimLocStoppedKey, @YES, OBJC_ASSOCIATION_RETAIN);
+  if (gOrigLocStopUpdating) gOrigLocStopUpdating(self, _cmd);
+}
+
 static void apksim_cl_requestLocation(id self, SEL _cmd) {
   svc_track_loc_manager(self);
+  objc_setAssociatedObject(self, kApksimLocStoppedKey, nil, OBJC_ASSOCIATION_ASSIGN);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) {
+    svc_notify_loc_denied_async(self);
+    return;
+  }
   if (has) {
     svc_notify_loc_update_async(self, lat, lng);
     return;
@@ -253,7 +307,7 @@ static void apksim_cl_reqWhenInUse(id self, SEL _cmd) {
   svc_track_loc_manager(self);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) {
@@ -272,7 +326,7 @@ static void apksim_cl_reqAlways(id self, SEL _cmd) {
   svc_track_loc_manager(self);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) {
@@ -290,6 +344,15 @@ static void apksim_cl_reqAlways(id self, SEL _cmd) {
 // LocalAuthentication (LAContext) hooks
 typedef void (^ApksimBioReplyBlock)(BOOL success, NSError * _Nullable error);
 
+@interface ApksimBioPending : NSObject
+@property (nonatomic, strong, nonnull) id context;  // kept while its prompt waits: apps often drop their own reference
+@property (nonatomic, copy, nonnull) ApksimBioReplyBlock reply;
+@end
+@implementation ApksimBioPending
+@end
+
+static ApksimVoidIMP gOrigBioInvalidate = NULL;
+
 static NSError *svc_bio_error(NSInteger code, NSString *desc) {
   return [NSError errorWithDomain:@"com.apple.LocalAuthentication"
                              code:code
@@ -305,6 +368,8 @@ static void svc_resolve_bio_reply(ApksimBioReplyBlock reply, int action) {
       reply(NO, svc_bio_error(-1, @"Authentication failed"));
     } else if (action == 3) {
       reply(NO, svc_bio_error(-2, @"User canceled authentication"));
+    } else if (action == 4) {
+      reply(NO, svc_bio_error(-9, @"Authentication was canceled by application"));
     } else {
       reply(NO, svc_bio_error(-7, @"Biometry is not enrolled"));
     }
@@ -316,12 +381,30 @@ static void svc_flush_pending_bio(int action) {
   NSArray *pending = gBiometricsPendingReplies.count > 0 ? [gBiometricsPendingReplies copy] : nil;
   [gBiometricsPendingReplies removeAllObjects];
   if (!pending) {
-    gBiometricsQueuedAction = action;
+    // In auto mode a queued match has nothing to add, and would answer the first prompt after `biometrics enroll`.
+    gBiometricsQueuedAction = (action == 1 && gBiometricsAutoMatch) ? 0 : action;
   }
   os_unfair_lock_unlock(&gCtrlLock);
-  for (ApksimBioReplyBlock blk in pending) {
-    svc_resolve_bio_reply(blk, action);
+  for (ApksimBioPending *p in pending) {
+    svc_resolve_bio_reply(p.reply, action);
   }
+}
+
+// evaluatePolicy never reaches the real context, so -invalidate has to fail the replies it would have failed.
+static void apksim_la_invalidate(id self, SEL _cmd) {
+  NSMutableArray<ApksimBioPending *> *mine = [NSMutableArray array];
+  os_unfair_lock_lock(&gCtrlLock);
+  for (ApksimBioPending *p in gBiometricsPendingReplies) {
+    if (p.context == self) [mine addObject:p];
+  }
+  for (ApksimBioPending *p in mine) {
+    [gBiometricsPendingReplies removeObject:p];
+  }
+  os_unfair_lock_unlock(&gCtrlLock);
+  for (ApksimBioPending *p in mine) {
+    svc_resolve_bio_reply(p.reply, 4);
+  }
+  if (gOrigBioInvalidate) gOrigBioInvalidate(self, _cmd);
 }
 
 static BOOL apksim_la_canEvaluate(id self, SEL _cmd, NSInteger policy, NSError * __autoreleasing *error) {
@@ -349,12 +432,14 @@ static NSInteger apksim_la_biometryType(id self, SEL _cmd) {
 }
 
 static void apksim_la_evaluate(id self, SEL _cmd, NSInteger policy, NSString *reason, ApksimBioReplyBlock reply) {
-  (void)self;
   (void)_cmd;
   (void)policy;
   (void)reason;
   if (!reply) return;
   ApksimBioReplyBlock copy = [reply copy];
+  ApksimBioPending *waiting = [[ApksimBioPending alloc] init];
+  waiting.context = self;
+  waiting.reply = copy;
   os_unfair_lock_lock(&gCtrlLock);
   BOOL enrolled = gBiometricsEnrolled;
   BOOL autoMatch = gBiometricsAutoMatch;
@@ -362,7 +447,7 @@ static void apksim_la_evaluate(id self, SEL _cmd, NSInteger policy, NSString *re
   gBiometricsQueuedAction = 0;
   if (enrolled && queued == 0 && !autoMatch) {
     if (!gBiometricsPendingReplies) gBiometricsPendingReplies = [NSMutableArray array];
-    [gBiometricsPendingReplies addObject:copy];
+    [gBiometricsPendingReplies addObject:waiting];
     os_unfair_lock_unlock(&gCtrlLock);
     return;
   }
@@ -461,7 +546,7 @@ static ApksimNotifReqIMP gOrigNotifReqAuth = NULL;
 
 static void apksim_un_requestAuth(id self, SEL _cmd, NSUInteger options, ApksimNotifAuthBlock completionHandler) {
   os_unfair_lock_lock(&gCtrlLock);
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"notifications");
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm != 0) {
     if (completionHandler) {
@@ -521,20 +606,23 @@ static NSString *svc_deliver_push(NSString *payload) {
     }
   } else {
     NSArray<NSString *> *parts = [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    BOOL anyKv = NO;
+    NSString *lastKey = nil;
     for (NSString *tok in parts) {
       if (tok.length == 0) continue;
       NSRange eq = [tok rangeOfString:@"="];
       if (eq.location != NSNotFound && eq.location > 0) {
-        anyKv = YES;
-        NSString *k = [tok substringToIndex:eq.location];
-        NSString *v = [tok substringFromIndex:eq.location + 1];
-        if ([k isEqualToString:@"title"]) title = v;
-        else if ([k isEqualToString:@"body"]) body = v;
-        else userInfo[k] = v;
+        lastKey = [tok substringToIndex:eq.location];
+        userInfo[lastKey] = [tok substringFromIndex:eq.location + 1];
+      } else if (lastKey) {
+        userInfo[lastKey] = [NSString stringWithFormat:@"%@ %@", userInfo[lastKey], tok];  // title=Hello there
       }
     }
-    if (!anyKv) {
+    if (lastKey) {
+      title = userInfo[@"title"] ?: @"";
+      body = userInfo[@"body"] ?: @"";
+      [userInfo removeObjectForKey:@"title"];
+      [userInfo removeObjectForKey:@"body"];
+    } else {
       NSRange sp = [trimmed rangeOfString:@" "];
       if (sp.location != NSNotFound) {
         title = [trimmed substringToIndex:sp.location];
@@ -809,6 +897,7 @@ static void apksim_vc_presentVC(id self, SEL _cmd, id vcToPresent, BOOL animated
 // Live AVCaptureSession / AVCaptureDevice / AVCaptureVideoDataOutput / AVCaptureVideoPreviewLayer hooks
 @interface ApksimWeakBox : NSObject
 @property (nonatomic, weak, nullable) id value;
+@property (atomic, assign) BOOL busy;  // a frame is queued or being handled; late ones are dropped, as AVFoundation does
 @end
 @implementation ApksimWeakBox
 @end
@@ -926,8 +1015,9 @@ static void apksim_av_setSampleDelegate(id self, SEL _cmd, id delegate, dispatch
   (void)_cmd;
   ApksimWeakBox *box = [[ApksimWeakBox alloc] init];
   box.value = delegate;
-  objc_setAssociatedObject(self, kApksimAvOutDelegateKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  objc_setAssociatedObject(self, kApksimAvOutQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  // Read on the frame timer's thread, so the getter has to retain: the _NONATOMIC policies return an unretained object.
+  objc_setAssociatedObject(self, kApksimAvOutDelegateKey, box, OBJC_ASSOCIATION_RETAIN);
+  objc_setAssociatedObject(self, kApksimAvOutQueueKey, queue, OBJC_ASSOCIATION_RETAIN);
 }
 
 static BOOL apksim_av_canAdd(id self, SEL _cmd, id obj) {
@@ -1026,11 +1116,13 @@ static void svc_av_emit_frame(id session, uint64_t frameIdx) {
             ApksimWeakBox *box = objc_getAssociatedObject(outObj, kApksimAvOutDelegateKey);
             id del = box.value;
             dispatch_queue_t q = objc_getAssociatedObject(outObj, kApksimAvOutQueueKey);
-            if (del && [del respondsToSelector:selOut]) {
+            if (del && !box.busy && [del respondsToSelector:selOut]) {
+              box.busy = YES;
               CFRetain(sbuf);
               dispatch_queue_t targetQ = q ?: dispatch_get_main_queue();
               dispatch_async(targetQ, ^{
                 ((void (*)(id, SEL, id, CMSampleBufferRef, id))objc_msgSend)(del, selOut, outObj, sbuf, nil);
+                box.busy = NO;
                 CFRelease(sbuf);
               });
             }
@@ -1047,44 +1139,52 @@ static void svc_av_emit_frame(id session, uint64_t frameIdx) {
 
 static void apksim_av_startRunning(id self, SEL _cmd) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimAvSessRunningKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  dispatch_source_t old = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
-  if (old) return;
+  // Apps start sessions from global queues: two starts at once would leave a timer that nothing can cancel.
+  @synchronized (self) {
+    objc_setAssociatedObject(self, kApksimAvSessRunningKey, @YES, OBJC_ASSOCIATION_RETAIN);
+    dispatch_source_t old = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
+    if (old) return;
 
-  dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
-  dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
-  if (!timer) return;
-  __weak id weakSess = self;
-  __block uint64_t frameIdx = 0;
-  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, (uint64_t)(66 * NSEC_PER_MSEC), (uint64_t)(10 * NSEC_PER_MSEC));
-  dispatch_source_set_event_handler(timer, ^{
-    id strongSess = weakSess;
-    if (!strongSess) {
-      dispatch_source_cancel(timer);
-      return;
-    }
-    svc_av_emit_frame(strongSess, frameIdx++);
-  });
-  objc_setAssociatedObject(self, kApksimAvSessTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  dispatch_resume(timer);
+    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+    if (!timer) return;
+    __weak id weakSess = self;
+    __block uint64_t frameIdx = 0;
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, (uint64_t)(66 * NSEC_PER_MSEC), (uint64_t)(10 * NSEC_PER_MSEC));
+    dispatch_source_set_event_handler(timer, ^{
+      id strongSess = weakSess;
+      if (!strongSess) {
+        dispatch_source_cancel(timer);
+        return;
+      }
+      svc_av_emit_frame(strongSess, frameIdx++);
+    });
+    objc_setAssociatedObject(self, kApksimAvSessTimerKey, timer, OBJC_ASSOCIATION_RETAIN);
+    dispatch_resume(timer);
+  }
 }
 
 static void apksim_av_stopRunning(id self, SEL _cmd) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimAvSessRunningKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  dispatch_source_t timer = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
-  if (timer) {
-    dispatch_source_cancel(timer);
-    objc_setAssociatedObject(self, kApksimAvSessTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+  @synchronized (self) {
+    objc_setAssociatedObject(self, kApksimAvSessRunningKey, @NO, OBJC_ASSOCIATION_RETAIN);
+    dispatch_source_t timer = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
+    if (timer) {
+      dispatch_source_cancel(timer);
+      objc_setAssociatedObject(self, kApksimAvSessTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    }
   }
+}
+
+static NSString *svc_av_service(id mediaType) {
+  return [mediaType isEqual:@"soun"] ? @"microphone" : @"camera";  // AVMediaTypeAudio
 }
 
 static NSInteger apksim_av_authStatus(id self, SEL _cmd, id mediaType) {
   (void)self;
   (void)_cmd;
-  (void)mediaType;
   os_unfair_lock_lock(&gCtrlLock);
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(svc_av_service(mediaType));
   os_unfair_lock_unlock(&gCtrlLock);
   return perm < 0 ? 2 : 3;  // AVAuthorizationStatusDenied(2) / Authorized(3)
 }
@@ -1093,10 +1193,9 @@ typedef void (^ApksimAVAccessBlock)(BOOL granted);
 static void apksim_av_requestAccess(id self, SEL _cmd, id mediaType, ApksimAVAccessBlock handler) {
   (void)self;
   (void)_cmd;
-  (void)mediaType;
   if (!handler) return;
   os_unfair_lock_lock(&gCtrlLock);
-  BOOL granted = (gPermPolicy >= 0);
+  BOOL granted = (perm_policy_locked(svc_av_service(mediaType)) >= 0);
   os_unfair_lock_unlock(&gCtrlLock);
   ApksimAVAccessBlock copy = [handler copy];
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -1238,8 +1337,8 @@ static id apksim_cm_gyroData(id self, SEL _cmd) {
 
 static void apksim_cm_startAccel(id self, SEL _cmd, NSOperationQueue *queue, ApksimMotionBlock handler) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimAccelQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  objc_setAssociatedObject(self, kApksimAccelHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimAccelQueueKey, queue, OBJC_ASSOCIATION_RETAIN);
+  objc_setAssociatedObject(self, kApksimAccelHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY);
   os_unfair_lock_lock(&gSvcLock);
   if (!gMotionManagers) gMotionManagers = [NSHashTable weakObjectsHashTable];
   [gMotionManagers addObject:self];
@@ -1257,8 +1356,8 @@ static void apksim_cm_stopAccel(id self, SEL _cmd) {
 
 static void apksim_cm_startGyro(id self, SEL _cmd, NSOperationQueue *queue, ApksimMotionBlock handler) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimGyroQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  objc_setAssociatedObject(self, kApksimGyroHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimGyroQueueKey, queue, OBJC_ASSOCIATION_RETAIN);
+  objc_setAssociatedObject(self, kApksimGyroHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY);
   os_unfair_lock_lock(&gSvcLock);
   if (!gMotionManagers) gMotionManagers = [NSHashTable weakObjectsHashTable];
   [gMotionManagers addObject:self];
@@ -1277,7 +1376,7 @@ static void apksim_cm_stopGyro(id self, SEL _cmd) {
 static void apksim_ped_startUpdates(id self, SEL _cmd, NSDate *start, ApksimMotionBlock handler) {
   (void)_cmd;
   ApksimMotionBlock copy = [handler copy];
-  objc_setAssociatedObject(self, kApksimPedometerHandlerKey, copy, OBJC_ASSOCIATION_COPY_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimPedometerHandlerKey, copy, OBJC_ASSOCIATION_COPY);
   os_unfair_lock_lock(&gSvcLock);
   if (!gPedometers) gPedometers = [NSHashTable weakObjectsHashTable];
   [gPedometers addObject:self];
@@ -1332,11 +1431,13 @@ static id svc_hk_quantity_for_type(id objType) {
   if (!ident) return nil;
 
   os_unfair_lock_lock(&gCtrlLock);
+  BOOL denied = gHealthAuth < 0;
   double steps = gHealthSteps;
   double hr = gHealthHeartRate;
   double energy = gHealthActiveEnergy;
   double dist = gHealthDistance;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (denied) return nil;  // HealthKit shows a type the user denied as one with no data.
 
   SEL selUnitStr = NSSelectorFromString(@"unitFromString:");
   SEL selQty = NSSelectorFromString(@"quantityWithUnit:doubleValue:");
@@ -1492,6 +1593,9 @@ void apksim_shim_controls_install_service_hooks(void) {
       if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"startUpdatingLocation")))) {
         gOrigLocStartUpdating = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_startUpdating);
       }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"stopUpdatingLocation")))) {
+        gOrigLocStopUpdating = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_stopUpdating);
+      }
       if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"requestLocation")))) {
         gOrigLocRequestLocation = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_requestLocation);
       }
@@ -1517,6 +1621,9 @@ void apksim_shim_controls_install_service_hooks(void) {
       }
       if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"evaluatePolicy:localizedReason:reply:")))) {
         (void)method_setImplementation(m, (IMP)apksim_la_evaluate);
+      }
+      if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"invalidate")))) {
+        gOrigBioInvalidate = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_la_invalidate);
       }
     }
   }
@@ -1590,16 +1697,6 @@ void apksim_shim_controls_install_service_hooks(void) {
         }
       }
     }
-    Class avCls = NSClassFromString(@"AVCaptureDevice");
-    if (avCls) {
-      Method m;
-      if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"authorizationStatusForMediaType:")))) {
-        (void)method_setImplementation(m, (IMP)apksim_av_authStatus);
-      }
-      if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"requestAccessForMediaType:completionHandler:")))) {
-        (void)method_setImplementation(m, (IMP)apksim_av_requestAccess);
-      }
-    }
   }
 
   if (!gAvCaptureHooksInstalled) {
@@ -1609,6 +1706,12 @@ void apksim_shim_controls_install_service_hooks(void) {
       gAvCaptureHooksInstalled = YES;
       Method m;
       if (avDevCls) {
+        if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"authorizationStatusForMediaType:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_authStatus);
+        }
+        if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"requestAccessForMediaType:completionHandler:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_requestAccess);
+        }
         if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"defaultDeviceWithMediaType:")))) {
           gOrigAvDefDev = (ApksimAvDefDevIMP)method_setImplementation(m, (IMP)apksim_av_defaultDev);
         }
@@ -1802,14 +1905,29 @@ static NSMutableArray<NSMutableDictionary<NSString *, id> *> *kc_load_locked(NSS
   return (NSMutableArray *)obj;
 }
 
-static void kc_save_locked(NSString *path, NSArray *items) {
+static BOOL kc_save_locked(NSString *path, NSArray *items) {
   NSData *data = [NSPropertyListSerialization dataWithPropertyList:items
                                                             format:NSPropertyListBinaryFormat_v1_0
                                                            options:0
                                                              error:nil];
-  if (!data) return;
-  [data writeToFile:path atomically:YES];
-  (void)chmod(path.fileSystemRepresentation, 0600);
+  if (!data) return NO;
+  // Created 0600 before the rename: -writeToFile:atomically: leaves the file at the umask's mode until a later chmod.
+  NSString *tmp = [path stringByAppendingString:@".tmp"];
+  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0) return NO;
+  const uint8_t *bytes = (const uint8_t *)data.bytes;
+  size_t off = 0, len = (size_t)data.length;
+  while (off < len) {
+    ssize_t n = write(fd, bytes + off, len - off);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    off += (size_t)n;
+  }
+  BOOL ok = (off == len);
+  if (close(fd) != 0) ok = NO;
+  if (ok && rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) != 0) ok = NO;
+  if (!ok) (void)unlink(tmp.fileSystemRepresentation);
+  return ok;
 }
 
 static NSArray<NSString *> *kc_match_keys(void) {
@@ -1824,23 +1942,95 @@ static NSArray<NSString *> *kc_match_keys(void) {
       (__bridge NSString *)kSecAttrProtocol,
       (__bridge NSString *)kSecAttrPort,
       (__bridge NSString *)kSecAttrPath,
+      (__bridge NSString *)kSecAttrSecurityDomain,
+      (__bridge NSString *)kSecAttrAuthenticationType,
       (__bridge NSString *)kSecAttrLabel,
       (__bridge NSString *)kSecAttrApplicationTag,
+      (__bridge NSString *)kSecAttrApplicationLabel,
       (__bridge NSString *)kSecAttrGeneric,
       (__bridge NSString *)kSecAttrAccessGroup,
+      (__bridge NSString *)kSecValuePersistentRef,
     ];
   });
   return keys;
+}
+
+// An absent attribute and an empty one ("" or 0) are the same value in the real keychain's tables.
+static BOOL kc_is_blank(id v) {
+  if (!v) return YES;
+  if ([v isKindOfClass:[NSString class]]) return [(NSString *)v length] == 0;
+  if ([v isKindOfClass:[NSData class]]) return [(NSData *)v length] == 0;
+  if ([v isKindOfClass:[NSNumber class]]) return [(NSNumber *)v doubleValue] == 0.0;
+  return NO;
+}
+
+static BOOL kc_value_equal(id a, id b) {
+  if (a && b) {
+    if ([a isEqual:b]) return YES;
+    // SecKeyCopyAttributes may give as a number what the kSecAttrKeyType and kSecAttrKeyClass constants are as a string.
+    if ([a isKindOfClass:[NSNumber class]] != [b isKindOfClass:[NSNumber class]] &&
+        [[a description] isEqualToString:[b description]]) {
+      return YES;
+    }
+  }
+  return kc_is_blank(a) && kc_is_blank(b);
+}
+
+static BOOL kc_same_sync(id itemSync, id otherSync) {
+  return (!kc_is_blank(itemSync)) == (!kc_is_blank(otherSync));
 }
 
 static BOOL kc_item_matches(NSDictionary *item, NSDictionary *query) {
   for (NSString *k in kc_match_keys()) {
     id qv = query[k];
     if (!qv) continue;
-    id iv = item[k];
-    if (!iv || ![iv isEqual:qv]) return NO;
+    if (!kc_value_equal(item[k], qv)) return NO;
   }
-  return YES;
+  // Key type and class only rule an item out when the stored item has them: raw kSecValueData adds may not.
+  for (NSString *k in @[(__bridge NSString *)kSecAttrKeyType, (__bridge NSString *)kSecAttrKeyClass]) {
+    id qv = query[k], iv = item[k];
+    if (qv && iv && !kc_value_equal(iv, qv)) return NO;
+  }
+  // A query without kSecAttrSynchronizable means the items that are not synchronizable.
+  id qSync = query[(__bridge NSString *)kSecAttrSynchronizable];
+  if (query[(__bridge NSString *)kSecValuePersistentRef] ||
+      [qSync isEqual:(__bridge id)kSecAttrSynchronizableAny]) {
+    return YES;
+  }
+  return kc_same_sync(item[(__bridge NSString *)kSecAttrSynchronizable], qSync);
+}
+
+// Whether two records have the same primary key, the condition for errSecDuplicateItem.
+static BOOL kc_same_identity(NSDictionary *existing, NSDictionary *rec) {
+  NSArray<NSString *> *keys = nil;
+  if ([rec[(__bridge NSString *)kSecClass] isEqual:(__bridge id)kSecClassKey]) {
+    keys = @[
+      (__bridge NSString *)kSecClass,
+      (__bridge NSString *)kSecAttrApplicationTag,
+      (__bridge NSString *)kSecAttrApplicationLabel,
+      (__bridge NSString *)kSecAttrKeyClass,
+      (__bridge NSString *)kSecAttrKeyType,
+    ];
+  } else {
+    keys = @[
+      (__bridge NSString *)kSecClass,
+      (__bridge NSString *)kSecAttrService,
+      (__bridge NSString *)kSecAttrAccount,
+      (__bridge NSString *)kSecAttrServer,
+      (__bridge NSString *)kSecAttrProtocol,
+      (__bridge NSString *)kSecAttrPort,
+      (__bridge NSString *)kSecAttrPath,
+      (__bridge NSString *)kSecAttrSecurityDomain,
+      (__bridge NSString *)kSecAttrAuthenticationType,
+    ];
+  }
+  for (NSString *k in keys) {
+    if (!kc_value_equal(existing[k], rec[k])) return NO;
+  }
+  id group = rec[(__bridge NSString *)kSecAttrAccessGroup];
+  if (group && !kc_value_equal(existing[(__bridge NSString *)kSecAttrAccessGroup], group)) return NO;
+  return kc_same_sync(existing[(__bridge NSString *)kSecAttrSynchronizable],
+                      rec[(__bridge NSString *)kSecAttrSynchronizable]);
 }
 
 static NSMutableDictionary<NSString *, id> *kc_sanitize_record(NSDictionary *src) {
@@ -1856,80 +2046,136 @@ static NSMutableDictionary<NSString *, id> *kc_sanitize_record(NSDictionary *src
   return rec;
 }
 
+// Stores a SecKeyRef as its external representation. NO for a ref a plist cannot hold: a certificate,
+// an identity, or a key whose bytes cannot be read.
+static BOOL kc_store_value_ref(NSMutableDictionary<NSString *, id> *rec, id ref) {
+  if (CFGetTypeID((__bridge CFTypeRef)ref) != SecKeyGetTypeID()) return NO;
+  NSData *bytes = CFBridgingRelease(SecKeyCopyExternalRepresentation((__bridge SecKeyRef)ref, NULL));
+  if (!bytes) return NO;
+  rec[(__bridge NSString *)kSecClass] = (__bridge NSString *)kSecClassKey;
+  rec[(__bridge NSString *)kSecValueData] = bytes;
+  NSDictionary *keyAttrs = CFBridgingRelease(SecKeyCopyAttributes((__bridge SecKeyRef)ref));
+  NSDictionary *plain = kc_sanitize_record(keyAttrs ?: @{});
+  for (NSString *k in @[
+    (__bridge NSString *)kSecAttrKeyType,
+    (__bridge NSString *)kSecAttrKeyClass,
+    (__bridge NSString *)kSecAttrKeySizeInBits,
+    (__bridge NSString *)kSecAttrApplicationLabel,
+  ]) {
+    if (!rec[k] && plain[k]) rec[k] = plain[k];
+  }
+  return YES;
+}
+
+static id kc_key_ref(NSDictionary *item) {
+  NSData *bytes = item[(__bridge NSString *)kSecValueData];
+  if (!bytes || ![item[(__bridge NSString *)kSecClass] isEqual:(__bridge id)kSecClassKey]) return nil;
+  NSMutableDictionary *attrs = [NSMutableDictionary dictionary];
+  for (NSString *k in @[
+    (__bridge NSString *)kSecAttrKeyType,
+    (__bridge NSString *)kSecAttrKeyClass,
+    (__bridge NSString *)kSecAttrKeySizeInBits,
+  ]) {
+    if (item[k]) attrs[k] = item[k];
+  }
+  return CFBridgingRelease(SecKeyCreateWithData((__bridge CFDataRef)bytes, (__bridge CFDictionaryRef)attrs, NULL));
+}
+
+// nil when the query asks for nothing the item has, as the real calls leave *result alone without a kSecReturn* key.
 static id kc_format_match(NSDictionary *item, NSDictionary *query) {
+  NSString *kData = (__bridge NSString *)kSecValueData;
+  NSString *kPref = (__bridge NSString *)kSecValuePersistentRef;
   BOOL retData = [query[(__bridge NSString *)kSecReturnData] boolValue];
   BOOL retAttrs = [query[(__bridge NSString *)kSecReturnAttributes] boolValue];
-  if (retData && !retAttrs) {
-    return item[(__bridge NSString *)kSecValueData] ?: [NSData data];
+  BOOL retPref = [query[(__bridge NSString *)kSecReturnPersistentRef] boolValue];
+  id ref = [query[(__bridge NSString *)kSecReturnRef] boolValue] ? kc_key_ref(item) : nil;
+  if (!retAttrs) {
+    int kinds = (retData ? 1 : 0) + (retPref ? 1 : 0) + (ref ? 1 : 0);
+    if (kinds == 0) return nil;
+    if (kinds == 1) return ref ?: (retPref ? item[kPref] : (item[kData] ?: [NSData data]));
   }
-  NSMutableDictionary *d = [item mutableCopy];
-  if (!retData) {
-    [d removeObjectForKey:(__bridge NSString *)kSecValueData];
-  }
+  NSMutableDictionary *d = retAttrs ? [item mutableCopy] : [NSMutableDictionary dictionary];
+  [d removeObjectForKey:kData];
+  [d removeObjectForKey:kPref];
+  if (retData && item[kData]) d[kData] = item[kData];
+  if (retPref && item[kPref]) d[kPref] = item[kPref];
+  if (ref) d[(__bridge NSString *)kSecValueRef] = ref;
   return d;
 }
 
+static NSData *kc_new_persistent_ref(void) {
+  return [[NSUUID UUID].UUIDString dataUsingEncoding:NSUTF8StringEncoding];
+}
+
 static OSStatus kc_local_add(NSDictionary *attrs, CFTypeRef *result) {
+  NSMutableDictionary<NSString *, id> *rec = kc_sanitize_record(attrs);
+  id ref = attrs[(__bridge NSString *)kSecValueRef];
+  if (ref && !kc_store_value_ref(rec, ref)) return APKSIM_ERR_SEC_MISSING_ENTITLEMENT;
+  rec[(__bridge NSString *)kSecValuePersistentRef] = kc_new_persistent_ref();
+
   os_unfair_lock_lock(&gKcLock);
   NSString *path = kc_store_path_locked();
   NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
-
-  // Check duplicate by primary identity keys (class + service/server + account/tag).
-  NSMutableDictionary *idQuery = [NSMutableDictionary dictionary];
-  for (NSString *k in @[
-    (__bridge NSString *)kSecClass,
-    (__bridge NSString *)kSecAttrService,
-    (__bridge NSString *)kSecAttrAccount,
-    (__bridge NSString *)kSecAttrServer,
-    (__bridge NSString *)kSecAttrApplicationTag,
-    (__bridge NSString *)kSecAttrAccessGroup,
-  ]) {
-    if (attrs[k]) idQuery[k] = attrs[k];
-  }
   for (NSDictionary *existing in items) {
-    if (idQuery.count > 0 && kc_item_matches(existing, idQuery)) {
+    if (kc_same_identity(existing, rec)) {
       os_unfair_lock_unlock(&gKcLock);
       return errSecDuplicateItem;
     }
   }
-
-  NSMutableDictionary<NSString *, id> *rec = kc_sanitize_record(attrs);
   [items addObject:rec];
-  kc_save_locked(path, items);
+  BOOL saved = kc_save_locked(path, items);
+  os_unfair_lock_unlock(&gKcLock);
+  if (!saved) return errSecIO;
   if (result) {
     id out = kc_format_match(rec, attrs);
     *result = out ? CFBridgingRetain(out) : NULL;
   }
-  os_unfair_lock_unlock(&gKcLock);
   return errSecSuccess;
 }
 
 static OSStatus kc_local_copy_matching(NSDictionary *q, CFTypeRef *result) {
+  id limit = q[(__bridge NSString *)kSecMatchLimit];
+  NSUInteger max = 1;
+  if ([limit isEqual:(__bridge id)kSecMatchLimitAll]) {
+    max = NSUIntegerMax;
+  } else if ([limit isKindOfClass:[NSNumber class]] && [limit integerValue] > 1) {
+    max = [limit unsignedIntegerValue];
+  }
+  BOOL wantPref = [q[(__bridge NSString *)kSecReturnPersistentRef] boolValue];
+
   os_unfair_lock_lock(&gKcLock);
   NSString *path = kc_store_path_locked();
   NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
-
-  id limit = q[(__bridge NSString *)kSecMatchLimit];
-  BOOL wantAll = [limit isEqual:(__bridge id)kSecMatchLimitAll];
-  NSMutableArray *found = [NSMutableArray array];
-  for (NSDictionary *item in items) {
-    if (kc_item_matches(item, q)) {
-      [found addObject:kc_format_match(item, q)];
-      if (!wantAll) break;
+  NSMutableArray<NSDictionary *> *matches = [NSMutableArray array];
+  BOOL addedPref = NO;
+  for (NSMutableDictionary<NSString *, id> *item in items) {
+    if (!kc_item_matches(item, q)) continue;
+    if (wantPref && !item[(__bridge NSString *)kSecValuePersistentRef]) {
+      item[(__bridge NSString *)kSecValuePersistentRef] = kc_new_persistent_ref();
+      addedPref = YES;
     }
+    [matches addObject:item];
+    if (matches.count >= max) break;
   }
+  if (addedPref) (void)kc_save_locked(path, items);
   os_unfair_lock_unlock(&gKcLock);
 
-  if (found.count == 0) return errSecItemNotFound;
+  if (matches.count == 0) return errSecItemNotFound;
   if (result) {
-    id out = wantAll ? found : found.firstObject;
+    NSMutableArray *found = [NSMutableArray array];
+    for (NSDictionary *item in matches) {
+      id one = kc_format_match(item, q);
+      if (one) [found addObject:one];
+    }
+    id out = (max > 1 && found.count > 0) ? found : found.firstObject;
     *result = out ? CFBridgingRetain(out) : NULL;
   }
   return errSecSuccess;
 }
 
 static OSStatus kc_local_update(NSDictionary *q, NSDictionary *updRaw) {
-  NSDictionary *upd = kc_sanitize_record(updRaw);
+  NSMutableDictionary<NSString *, id> *upd = kc_sanitize_record(updRaw);
+  [upd removeObjectForKey:(__bridge NSString *)kSecValuePersistentRef];
   os_unfair_lock_lock(&gKcLock);
   NSString *path = kc_store_path_locked();
   NSMutableArray<NSMutableDictionary<NSString *, id> *> *items = kc_load_locked(path);
@@ -1940,9 +2186,10 @@ static OSStatus kc_local_update(NSDictionary *q, NSDictionary *updRaw) {
       matched = YES;
     }
   }
-  if (matched) kc_save_locked(path, items);
+  BOOL saved = !matched || kc_save_locked(path, items);
   os_unfair_lock_unlock(&gKcLock);
-  return matched ? errSecSuccess : errSecItemNotFound;
+  if (!matched) return errSecItemNotFound;
+  return saved ? errSecSuccess : errSecIO;
 }
 
 static OSStatus kc_local_delete(NSDictionary *q) {
@@ -1956,11 +2203,23 @@ static OSStatus kc_local_delete(NSDictionary *q) {
       [kept addObject:item];
     }
   }
-  if (kept.count < before) {
-    kc_save_locked(path, kept);
-  }
+  BOOL matched = kept.count < before;
+  BOOL saved = !matched || kc_save_locked(path, kept);
   os_unfair_lock_unlock(&gKcLock);
-  return (kept.count < before) ? errSecSuccess : errSecItemNotFound;
+  if (!matched) return errSecItemNotFound;
+  return saved ? errSecSuccess : errSecIO;
+}
+
+// The query to run against the local records, or nil when it cannot be about one of them. A query with neither a class
+// nor a ref would match every record, so it is left to Security.framework, which refuses it.
+static NSDictionary *kc_local_query(NSDictionary *q) {
+  id ref = q[(__bridge NSString *)kSecValueRef];
+  if (!ref) {
+    return (q[(__bridge NSString *)kSecClass] || q[(__bridge NSString *)kSecValuePersistentRef]) ? q : nil;
+  }
+  NSMutableDictionary<NSString *, id> *byKey = [q mutableCopy];
+  if (!kc_store_value_ref(byKey, ref) || !byKey[(__bridge NSString *)kSecAttrApplicationLabel]) return nil;
+  return byKey;
 }
 
 __attribute__((used))
@@ -1972,7 +2231,8 @@ static OSStatus apksim_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result)
       return kc_local_add(attrs, result);
     }
     OSStatus st = SecItemAdd(attributes, result);
-    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) {
+    if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT &&
+        (attrs[(__bridge NSString *)kSecClass] || attrs[(__bridge NSString *)kSecValueRef])) {
       return kc_local_add(attrs, result);
     }
     return st;
@@ -1984,10 +2244,9 @@ static OSStatus apksim_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *res
   if (!query) return errSecParam;
   @autoreleasepool {
     NSDictionary *q = (__bridge NSDictionary *)query;
-    if (kc_is_app_item_class(q)) {
-      return kc_local_copy_matching(q, result);
-    }
-    OSStatus localSt = kc_local_copy_matching(q, result);
+    NSDictionary *local = kc_local_query(q);
+    OSStatus localSt = local ? kc_local_copy_matching(local, result) : errSecItemNotFound;
+    if (kc_is_app_item_class(q)) return localSt;
     if (localSt == errSecSuccess) return errSecSuccess;
     OSStatus st = SecItemCopyMatching(query, result);
     if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
@@ -2001,10 +2260,9 @@ static OSStatus apksim_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attr
   @autoreleasepool {
     NSDictionary *q = (__bridge NSDictionary *)query;
     NSDictionary *upd = (__bridge NSDictionary *)attributesToUpdate;
-    if (kc_is_app_item_class(q)) {
-      return kc_local_update(q, upd);
-    }
-    OSStatus localSt = kc_local_update(q, upd);
+    NSDictionary *local = kc_local_query(q);
+    OSStatus localSt = local ? kc_local_update(local, upd) : errSecItemNotFound;
+    if (kc_is_app_item_class(q)) return localSt;
     if (localSt == errSecSuccess) return errSecSuccess;
     OSStatus st = SecItemUpdate(query, attributesToUpdate);
     if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
@@ -2017,10 +2275,9 @@ static OSStatus apksim_SecItemDelete(CFDictionaryRef query) {
   if (!query) return errSecParam;
   @autoreleasepool {
     NSDictionary *q = (__bridge NSDictionary *)query;
-    if (kc_is_app_item_class(q)) {
-      return kc_local_delete(q);
-    }
-    OSStatus localSt = kc_local_delete(q);
+    NSDictionary *local = kc_local_query(q);
+    OSStatus localSt = local ? kc_local_delete(local) : errSecItemNotFound;
+    if (kc_is_app_item_class(q)) return localSt;
     if (localSt == errSecSuccess) return errSecSuccess;
     OSStatus st = SecItemDelete(query);
     if (st == APKSIM_ERR_SEC_MISSING_ENTITLEMENT) return errSecItemNotFound;
@@ -2609,6 +2866,8 @@ static NSString *handle_open_url(NSString *urlString) {
   }
 
   __block BOOL handled = NO;
+  __block BOOL viaSystem = NO, systemOpened = NO;
+  dispatch_semaphore_t answered = dispatch_semaphore_create(0);
   run_ctrl_main_sync(^{
     UIApplication *app = [UIApplication sharedApplication];
     if (!app) return;
@@ -2644,10 +2903,19 @@ static NSString *handle_open_url(NSString *urlString) {
 
     // 3. Fallback: try UISceneDelegate openURLContexts via UIApplication openURL:options:completionHandler:.
     if (!handled) {
-      [app openURL:url options:@{} completionHandler:nil];
-      handled = YES;
+      viaSystem = YES;
+      [app openURL:url options:@{} completionHandler:^(BOOL success) {
+        systemOpened = success;
+        dispatch_semaphore_signal(answered);
+      }];
     }
   });
+  if (viaSystem) {
+    // The answer comes on the main queue. None within 5 s is not a refusal.
+    handled = [NSThread isMainThread] ||
+              dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC))) != 0 ||
+              systemOpened;
+  }
   apksim_shim_capture_request_redraw();
   return handled ? @"ok" : [NSString stringWithFormat:@"error: app did not handle URL %@", urlString];
 }
@@ -2675,7 +2943,7 @@ static NSString *handle_restart(NSString *urlString) {
     }
   });
   if (urlString.length > 0) {
-    (void)handle_open_url(urlString);
+    return handle_open_url(urlString);
   }
   apksim_shim_capture_request_redraw();
   return @"ok";
@@ -2693,8 +2961,39 @@ static NSString *payload_after_verb(const char *raw_line, const char *verb) {
   return [NSString stringWithUTF8String:p] ?: @"";
 }
 
+// One coordinate, which may be followed by the comma of a "LAT,LNG" pair.
+static BOOL parse_coordinate(const char *text, double limit, double *out) {
+  char *end = NULL;
+  double v = strtod(text, &end);
+  if (end == text || (*end != '\0' && *end != ',') || !isfinite(v) || fabs(v) > limit) return NO;
+  *out = v;
+  return YES;
+}
+
+// UTF8String is NULL for a string with half a surrogate pair in it (a label cut inside an emoji).
+static NSString *replace_lone_surrogates(NSString *s) {
+  NSUInteger n = s.length;
+  unichar *u = malloc(n * sizeof(unichar));
+  if (!u) return @"";
+  [s getCharacters:u range:NSMakeRange(0, n)];
+  for (NSUInteger i = 0; i < n; i++) {
+    if ((u[i] & 0xFC00) == 0xD800 && i + 1 < n && (u[i + 1] & 0xFC00) == 0xDC00) {
+      i++;
+    } else if ((u[i] & 0xF800) == 0xD800) {
+      u[i] = 0xFFFD;
+    }
+  }
+  NSString *out = [NSString stringWithCharacters:u length:n];
+  free(u);
+  return out;
+}
+
 static void write_reply(NSString *reply, char *reply_buf, size_t reply_cap, char **heap_reply) {
   const char *utf8 = [reply UTF8String];
+  if (!utf8 && reply) {
+    reply = replace_lone_surrogates(reply);
+    utf8 = [reply UTF8String];
+  }
   if (!utf8) utf8 = "";
   size_t len = strlen(utf8);
   if (len + 1 <= reply_cap) {
@@ -2709,6 +3008,37 @@ static void write_reply(NSString *reply, char *reply_buf, size_t reply_cap, char
       reply_buf[reply_cap - 1] = '\0';
     }
   }
+}
+
+// The reply to an input command that shim_input did or did not carry out; [why] is the reason when there is a window.
+static NSString *input_reply(BOOL ok, const char *verb, NSString *why) {
+  if (ok) return @"ok";
+  __block BOOL hasWindow = NO;
+  run_ctrl_main_sync(^{
+    hasWindow = apksim_shim_key_window() != nil;
+  });
+  return [NSString stringWithFormat:@"error: %s failed (%@)", verb, hasWindow ? why : @"no window"];
+}
+
+// `activity`: the class of the view controller on top. crawl.py makes its screen ids from it.
+static NSString *handle_activity(void) {
+  __block NSString *name = @"none";
+  run_ctrl_main_sync(^{
+    UIWindow *win = apksim_shim_key_window();
+    if (!win) return;
+    UIViewController *vc = win.rootViewController;
+    for (UIViewController *next = vc; next != nil;) {
+      vc = next;
+      next = vc.presentedViewController;
+      if (!next && [vc isKindOfClass:[UINavigationController class]]) {
+        next = ((UINavigationController *)vc).topViewController;
+      } else if (!next && [vc isKindOfClass:[UITabBarController class]]) {
+        next = ((UITabBarController *)vc).selectedViewController;
+      }
+    }
+    name = NSStringFromClass([(vc ?: (id)win) class]);
+  });
+  return name;
 }
 
 int apksim_shim_controls_handle(void *ctx,
@@ -2839,6 +3169,11 @@ int apksim_shim_controls_handle(void *ctx,
       return 0;
     }
 
+    if (strcmp(verb, "activity") == 0) {
+      write_reply(handle_activity(), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
     if (strcmp(verb, "viewtree") == 0) {
       NSString *file = (argc >= 2) ? [NSString stringWithUTF8String:argv[1]] : nil;
       write_reply(apksim_shim_tree_viewtree(file), reply_buf, reply_cap, heap_reply);
@@ -2874,13 +3209,14 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "touch") == 0) {
-      if (argc < 4) {
+      NSString *act = (argc >= 4) ? ([NSString stringWithUTF8String:argv[1]] ?: @"") : @"";
+      if (![@[@"down", @"move", @"up", @"cancel"] containsObject:act]) {
         write_reply(@"error: touch down|move|up|cancel X Y", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      NSString *act = [NSString stringWithUTF8String:argv[1]] ?: @"";
-      (void)apksim_shim_input_touch(act, atof(argv[2]), atof(argv[3]));
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_touch(act, atof(argv[2]), atof(argv[3]));
+      write_reply(input_reply(ok, verb, @"no finger is down, or nothing there took it"),
+                  reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -2890,8 +3226,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       int ms = (argc >= 6) ? atoi(argv[5]) : 300;
-      (void)apksim_shim_input_swipe(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_swipe(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(input_reply(ok, verb, @"nothing there took it"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -2901,8 +3237,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       int ms = (argc >= 6) ? atoi(argv[5]) : 300;
-      (void)apksim_shim_input_drag(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_drag(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(input_reply(ok, verb, @"nothing there took it"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -2912,8 +3248,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       int ms = (argc >= 6) ? atoi(argv[5]) : 300;
-      (void)apksim_shim_input_pinch(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_pinch(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(input_reply(ok, verb, @"the touches could not be made"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -2922,8 +3258,8 @@ int apksim_shim_controls_handle(void *ctx,
         write_reply(@"error: wheel X Y AMOUNT", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      (void)apksim_shim_input_wheel(atof(argv[1]), atof(argv[2]), atof(argv[3]));
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_wheel(atof(argv[1]), atof(argv[2]), atof(argv[3]));
+      write_reply(input_reply(ok, verb, @"nothing scrolls there"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -2962,8 +3298,8 @@ int apksim_shim_controls_handle(void *ctx,
           if (m) [mods addObject:m];
         }
       }
-      (void)apksim_shim_input_key(keyName, count, mods);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_key(keyName, count, mods);
+      write_reply(input_reply(ok, verb, @"no focused field, or not a key it takes"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3120,9 +3456,15 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "rotate") == 0) {
       NSString *dir = (argc >= 2) ? [[NSString stringWithUTF8String:argv[1]] lowercaseString] : @"right";
+      if (![@[@"left", @"right", @"portrait", @"landscape"] containsObject:dir ?: @""]) {
+        write_reply(@"error: rotate left|right|portrait|landscape", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      __block BOOL rotated = NO;
       run_ctrl_main_sync(^{
         UIWindow *win = apksim_shim_key_window();
         if (!win) return;
+        rotated = YES;
         CGSize cur = win.bounds.size;
         CGSize next = cur;
         if ([dir isEqualToString:@"portrait"]) {
@@ -3135,7 +3477,7 @@ int apksim_shim_controls_handle(void *ctx,
         resize_windows_on_main(next);
       });
       apksim_shim_capture_request_redraw();
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      write_reply(rotated ? @"ok" : @"error: rotate failed (no window)", reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3154,7 +3496,12 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       NSString *mode = [[NSString stringWithUTF8String:argv[1]] lowercaseString] ?: @"";
-      if ([mode isEqualToString:@"front"] || [mode isEqualToString:@"show"]) {
+      if (![@[@"front", @"show", @"hide", @"hidden", @"headless", @"background", @"minimize"] containsObject:mode]) {
+        write_reply(@"error: window front|hide|show|background|minimize", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      // `background` clears gHeadless too: the next scene activation applies the mode again, and would hide the window.
+      if ([mode isEqualToString:@"front"] || [mode isEqualToString:@"show"] || [mode isEqualToString:@"background"]) {
         os_unfair_lock_lock(&gCtrlLock);
         gHeadless = NO;
         gWindowMode = mode;
@@ -3212,22 +3559,14 @@ int apksim_shim_controls_handle(void *ctx,
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      if (argc >= 3) {
-        double lat = atof(argv[1]);
-        double lng = atof(argv[2]);
-        os_unfair_lock_lock(&gCtrlLock);
-        gSimLat = lat;
-        gSimLng = lng;
-        gHasSimLocation = YES;
-        os_unfair_lock_unlock(&gCtrlLock);
-        svc_broadcast_location(lat, lng);
-        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
-        return 0;
-      }
-      if (argc == 2 && strchr(argv[1], ',') != NULL) {
+      if (argc >= 2) {
         const char *comma = strchr(argv[1], ',');
-        double lat = atof(argv[1]);
-        double lng = atof(comma + 1);
+        const char *lngArg = (argc >= 3) ? argv[2] : (comma ? comma + 1 : "");
+        double lat = 0.0, lng = 0.0;
+        if (!parse_coordinate(argv[1], 90.0, &lat) || !parse_coordinate(lngArg, 180.0, &lng)) {
+          write_reply(@"error: usage: location LAT LNG | none", reply_buf, reply_cap, heap_reply);
+          return 0;
+        }
         os_unfair_lock_lock(&gCtrlLock);
         gSimLat = lat;
         gSimLng = lng;
@@ -3248,16 +3587,48 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "permission") == 0) {
       apksim_shim_controls_install_service_hooks();
-      if (argc >= 2) {
-        os_unfair_lock_lock(&gCtrlLock);
-        if (strcmp(argv[1], "grant") == 0 || strcmp(argv[1], "allow") == 0) {
-          gPermPolicy = 1;
-        } else if (strcmp(argv[1], "deny") == 0 || strcmp(argv[1], "revoke") == 0) {
-          gPermPolicy = -1;
-        } else if (strcmp(argv[1], "reset") == 0) {
-          gPermPolicy = 0;
+      if (argc < 2) {
+        write_reply(@"none", reply_buf, reply_cap, heap_reply);  // no prompt is waiting: this backend never shows one
+        return 0;
+      }
+      const char *op = argv[1];
+      int policy = 0;
+      if (strcmp(op, "grant") == 0 || strcmp(op, "allow") == 0) {
+        policy = 1;
+      } else if (strcmp(op, "deny") == 0 || strcmp(op, "revoke") == 0) {
+        policy = -1;
+      } else if (strcmp(op, "reset") != 0) {
+        write_reply(@"error: usage: permission allow|deny|grant NAME|revoke NAME|reset [NAME]",
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *name = (argc >= 3) ? ([[NSString stringWithUTF8String:argv[2]] lowercaseString] ?: @"") : @"all";
+      if ([name isEqualToString:@"location-always"]) name = @"location";
+      if ([name isEqualToString:@"audio"]) name = @"microphone";
+      BOOL all = [name isEqualToString:@"all"];
+      if (!all && ![@[@"location", @"camera", @"microphone", @"notifications"] containsObject:name]) {
+        write_reply([NSString stringWithFormat:
+                        @"error: uikitmac does not simulate the %@ permission (location|camera|microphone|notifications|all)",
+                        name],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      if (all) {
+        gPermPolicy = policy;
+        [gPermByService removeAllObjects];
+      } else if (policy == 0) {
+        [gPermByService removeObjectForKey:name];
+      } else {
+        if (!gPermByService) gPermByService = [NSMutableDictionary dictionary];
+        gPermByService[name] = @(policy);
+      }
+      int locPolicy = perm_policy_locked(@"location");
+      os_unfair_lock_unlock(&gCtrlLock);
+      if (locPolicy != 0 && (all || [name isEqualToString:@"location"])) {
+        for (id mgr in svc_loc_managers()) {
+          svc_notify_loc_auth_async(mgr, locPolicy < 0 ? 2 : 4);
         }
-        os_unfair_lock_unlock(&gCtrlLock);
       }
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3378,6 +3749,12 @@ int apksim_shim_controls_handle(void *ctx,
                     reply_buf, reply_cap, heap_reply);
         return 0;
       }
+      id img = svc_load_uiimage(path);
+      if (!img) {
+        write_reply([NSString stringWithFormat:@"error: not a readable image: %@", path],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
       os_unfair_lock_lock(&gCtrlLock);
       id pending = gPendingPicker;
       BOOL isPH = gPendingPickerIsPH;
@@ -3386,9 +3763,8 @@ int apksim_shim_controls_handle(void *ctx,
       if (!pending) gPickedImagePath = [path copy];
       os_unfair_lock_unlock(&gCtrlLock);
       if (pending) {
-        id img = svc_load_uiimage(path);
-        if (isPH) svc_resolve_ph_picker_async(pending, img, img == nil);
-        else svc_resolve_picker_async(pending, img, img == nil);
+        if (isPH) svc_resolve_ph_picker_async(pending, img, NO);
+        else svc_resolve_picker_async(pending, img, NO);
       }
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3418,6 +3794,11 @@ int apksim_shim_controls_handle(void *ctx,
         NSString *imgPath = [afterCam hasPrefix:@"image "] ? [afterCam substringFromIndex:6] : @"";
         if (![[NSFileManager defaultManager] fileExistsAtPath:imgPath]) {
           write_reply([NSString stringWithFormat:@"error: file not found: %@", imgPath],
+                      reply_buf, reply_cap, heap_reply);
+          return 0;
+        }
+        if (!svc_load_uiimage(imgPath)) {
+          write_reply([NSString stringWithFormat:@"error: not a readable image: %@", imgPath],
                       reply_buf, reply_cap, heap_reply);
           return 0;
         }
@@ -3461,10 +3842,7 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       if (strcmp(argv[1], "mag") == 0 && argc >= 5) {
-        os_unfair_lock_lock(&gCtrlLock);
-        gMagX = atof(argv[2]); gMagY = atof(argv[3]); gMagZ = atof(argv[4]);
-        os_unfair_lock_unlock(&gCtrlLock);
-        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        write_reply(@"error: uikitmac does not deliver magnetometer samples", reply_buf, reply_cap, heap_reply);
         return 0;
       }
       if (strcmp(argv[1], "steps") == 0 && argc >= 3) {
@@ -3489,7 +3867,7 @@ int apksim_shim_controls_handle(void *ctx,
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      write_reply(@"error: usage: sensor status|accel X Y Z|gyro X Y Z|mag X Y Z|steps N|shake",
+      write_reply(@"error: usage: sensor status|accel X Y Z|gyro X Y Z|steps N|shake",
                   reply_buf, reply_cap, heap_reply);
       return 0;
     }
@@ -3608,7 +3986,11 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       char errBuf[256] = {0};
-      if (apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf))) {
+      // A SecItem write that read the plist before the import and saves after it would put the old records back.
+      os_unfair_lock_lock(&gKcLock);
+      BOOL unpacked = apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf));
+      os_unfair_lock_unlock(&gKcLock);
+      if (unpacked) {
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       } else {
         write_reply([NSString stringWithFormat:@"error: %s", errBuf[0] ? errBuf : "import-data failed"],

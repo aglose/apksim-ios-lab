@@ -25,6 +25,7 @@
 
 static int gSimShimListenFd = -1;
 static _Atomic int gSimShimStarted = 0;
+static BOOL gNetHooked = NO;
 
 static NSString *sim_env_str(const char *name) {
   const char *v = getenv(name);
@@ -74,6 +75,7 @@ static NSString *sim_handle_line(NSString *raw) {
     for (NSString *p in parts) {
       if (p.length > 0) [args addObject:p];
     }
+    if (!gNetHooked && args.count > 1) return @"error: no network hooks";
     return apksim_shim_net_command(args) ?: @"ok";
   }
   return @"error: unknown";
@@ -94,6 +96,11 @@ static void *sim_shim_server_thread(void *arg) {
       struct timeval tv;
       tv.tv_sec = 2;
       tv.tv_usec = 0;
+#ifdef SO_NOSIGPIPE
+      // The runner stops waiting for a slow reply: that must not kill the app.
+      int one = 1;
+      (void)setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
       (void)setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
       (void)setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
@@ -175,6 +182,7 @@ static void apksim_ios_sim_shim_init(void) {
     BOOL noNet = (noNetEnv && (strcmp(noNetEnv, "1") == 0 || strcasecmp(noNetEnv, "true") == 0));
     if (proxy.length > 0 || caCert.length > 0 || noNet) {
       apksim_shim_net_install(proxy, caCert, noNet);
+      gNetHooked = YES;
     }
     const char *portFile = getenv("APKSIM_SIM_PORT_FILE");
     start_sim_shim_server(portFile);
