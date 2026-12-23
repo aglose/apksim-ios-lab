@@ -295,21 +295,28 @@ static id makeColor(ApxNibDecoder *d) {
   }
   double alpha = [d containsValueForKey:@"UIAlpha"] ? channel(d, @"UIAlpha") : 1;
   if ([d containsValueForKey:@"UIWhite"]) return [UIColor colorWithWhite:channel(d, @"UIWhite") alpha:alpha];
-  return [UIColor colorWithRed:channel(d, @"UIRed") green:channel(d, @"UIGreen") blue:channel(d, @"UIBlue") alpha:alpha];
+  return [UIColor colorWithRed:channel(d, @"UIRed")
+                         green:channel(d, @"UIGreen")
+                          blue:channel(d, @"UIBlue")
+                         alpha:alpha];
 }
 static id makeFontDescriptor(ApxNibDecoder *d) {
-  return [UIFontDescriptor fontDescriptorWithFontAttributes:[d decodeObjectForKey:@"UIFontDescriptorAttributes"] ?: @{}];
+  return
+      [UIFontDescriptor fontDescriptorWithFontAttributes:[d decodeObjectForKey:@"UIFontDescriptorAttributes"] ?: @{}];
 }
 static UIFont *systemFont(NSString *name, NSString *usage, double size, NSInteger traits) {
-  static const struct { const char *usage, *name; double weight; } kinds[] = {
-    {"CTFontUltraLightUsage", "-Ultralight", -0.8}, {"CTFontThinUsage", "-Thin", -0.6}, {"CTFontLightUsage", "-Light", -0.4},
-    {"CTFontMediumUsage", "-Medium", 0.23}, {"CTFontDemiUsage", "-Semibold", 0.3}, {"CTFontBoldUsage", "-Bold", 0.4},
-    {"CTFontHeavyUsage", "-Heavy", 0.56}, {"CTFontBlackUsage", "-Black", 0.62},
+  static const struct { const char *usage, *name; double weight;
+  } kinds[] = {
+      {"CTFontUltraLightUsage", "-Ultralight", -0.8}, {"CTFontThinUsage", "-Thin", -0.6},
+      {"CTFontLightUsage", "-Light", -0.4},           {"CTFontMediumUsage", "-Medium", 0.23},
+      {"CTFontDemiUsage", "-Semibold", 0.3},          {"CTFontBoldUsage", "-Bold", 0.4},
+      {"CTFontHeavyUsage", "-Heavy", 0.56},           {"CTFontBlackUsage", "-Black", 0.62},
   };
   if ([usage isEqualToString:@"CTFontObliqueUsage"] || (traits & 1)) return [UIFont italicSystemFontOfSize:size];
   if ([usage isEqualToString:@"CTFontEmphasizedUsage"]) return [UIFont boldSystemFontOfSize:size];
   for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) {
-    if (usage ? !strcmp(usage.UTF8String, kinds[i].usage) : [name hasSuffix:[NSString stringWithUTF8String:kinds[i].name]])
+    if (usage ? !strcmp(usage.UTF8String, kinds[i].usage)
+              : [name hasSuffix:[NSString stringWithUTF8String:kinds[i].name]])
       return [UIFont systemFontOfSize:size weight:kinds[i].weight];
   }
   return !usage && (traits & 2) ? [UIFont boldSystemFontOfSize:size] : [UIFont systemFontOfSize:size];
@@ -328,11 +335,13 @@ static id makeFont(ApxNibDecoder *d) {
   if (style) return [UIFont preferredFontForTextStyle:style];
   if (!(size > 0)) size = [d decodeDoubleForKey:@"NSSize"] ?: 17;
   UIFont *font = nil;
-  if (![d decodeBoolForKey:@"UISystemFont"] && name && ![name hasPrefix:@"."]) font = [UIFont fontWithName:name size:size];
+  if (![d decodeBoolForKey:@"UISystemFont"] && name && ![name hasPrefix:@"."])
+    font = [UIFont fontWithName:name size:size];
   if (!font) font = systemFont(name, usage, size, traits);
   NSString *scaled = [d decodeObjectForKey:@"UIFontTextStyleForScaling"];
   if (scaled) {
-    double base = [d decodeDoubleForKey:@"UIFontPointSizeForScaling"], most = [d decodeDoubleForKey:@"UIFontMaximumPointSizeAfterScaling"];
+    double base = [d decodeDoubleForKey:@"UIFontPointSizeForScaling"],
+           most = [d decodeDoubleForKey:@"UIFontMaximumPointSizeAfterScaling"];
     if (base > 0 && base != size) font = [font fontWithSize:base];
     UIFontMetrics *m = [UIFontMetrics metricsForTextStyle:scaled];
     font = most > 0 ? [m scaledFontForFont:font maximumPointSize:most] : [m scaledFontForFont:font];
@@ -342,15 +351,20 @@ static id makeFont(ApxNibDecoder *d) {
 static id makeTraits(ApxNibDecoder *d) {
 #define TRAIT(name) @"UITraitCollectionBuiltinTrait-_UITraitName" name
   return [UITraitCollection traitCollectionWithTraits:^(id<UIMutableTraits> t) {
-    if ([d containsValueForKey:TRAIT("HorizontalSizeClass")]) t.horizontalSizeClass = [d decodeIntegerForKey:TRAIT("HorizontalSizeClass")];
-    if ([d containsValueForKey:TRAIT("VerticalSizeClass")]) t.verticalSizeClass = [d decodeIntegerForKey:TRAIT("VerticalSizeClass")];
-    if ([d containsValueForKey:TRAIT("UserInterfaceIdiom")]) t.userInterfaceIdiom = [d decodeIntegerForKey:TRAIT("UserInterfaceIdiom")];
-    if ([d containsValueForKey:TRAIT("UserInterfaceStyle")]) t.userInterfaceStyle = [d decodeIntegerForKey:TRAIT("UserInterfaceStyle")];
+    if ([d containsValueForKey:TRAIT("HorizontalSizeClass")])
+      t.horizontalSizeClass = [d decodeIntegerForKey:TRAIT("HorizontalSizeClass")];
+    if ([d containsValueForKey:TRAIT("VerticalSizeClass")])
+      t.verticalSizeClass = [d decodeIntegerForKey:TRAIT("VerticalSizeClass")];
+    if ([d containsValueForKey:TRAIT("UserInterfaceIdiom")])
+      t.userInterfaceIdiom = [d decodeIntegerForKey:TRAIT("UserInterfaceIdiom")];
+    if ([d containsValueForKey:TRAIT("UserInterfaceStyle")])
+      t.userInterfaceStyle = [d decodeIntegerForKey:TRAIT("UserInterfaceStyle")];
     if ([d containsValueForKey:TRAIT("DisplayScale")]) t.displayScale = [d decodeDoubleForKey:TRAIT("DisplayScale")];
   }];
 }
 static id makeImage(ApxNibDecoder *d) {
-  NSString *symbol = [d decodeObjectForKey:@"UISystemSymbolResourceName"], *name = [d decodeObjectForKey:@"UIResourceName"];
+  NSString *symbol = [d decodeObjectForKey:@"UISystemSymbolResourceName"],
+           *name = [d decodeObjectForKey:@"UIResourceName"];
   UIImageSymbolConfiguration *how = [d decodeObjectForKey:@"UISymbolImageConfiguration"];
   NSBundle *bundle = d->_bundle;
   NSString *other = [d decodeObjectForKey:@"UIResourceCatalogName"];
@@ -358,8 +372,21 @@ static id makeImage(ApxNibDecoder *d) {
   UIImage *image = symbol ? [UIImage systemImageNamed:symbol withConfiguration:how]
                           : [UIImage imageNamed:name inBundle:bundle compatibleWithTraitCollection:nil];
   if (!image && !symbol && name.length && ![name isEqualToString:@" "])
-    apx_log([NSString stringWithFormat:@"Could not load the \"%@\" image referenced from a nib in the bundle with identifier \"%@\"", name,
-                                       bundle.bundleIdentifier].UTF8String);
+    apx_log([NSString stringWithFormat:
+                          @"Could not load the \"%@\" image referenced from a nib in the bundle with identifier \"%@\"",
+                          name, bundle.bundleIdentifier]
+                .UTF8String);
+  NSInteger mode = [d decodeIntegerForKey:@"UIRenderingMode"];
+  return image && mode ? [image imageWithRenderingMode:mode] : image;
+}
+// An image inside another object, such as a button's configuration, is archived as itself.
+static id makeArchivedImage(ApxNibDecoder *d) {
+  NSString *name = [d decodeObjectForKey:@"UIImageName"];
+  if (!name) return [[UIImage alloc] initWithCoder:d];
+  UIImage *image = [d decodeBoolForKey:@"UIIsSystemImage"]
+                       ? [UIImage systemImageNamed:name
+                                 withConfiguration:[d decodeObjectForKey:@"UIImageSymbolConfiguration"]]
+                       : [UIImage imageNamed:name inBundle:d->_bundle compatibleWithTraitCollection:nil];
   NSInteger mode = [d decodeIntegerForKey:@"UIRenderingMode"];
   return image && mode ? [image imageWithRenderingMode:mode] : image;
 }
@@ -400,12 +427,15 @@ static Maker makerFor(const char *name) {
     {"NSString", makeString}, {"NSArray", makeArray}, {"NSMutableArray", makeMutableArray}, {"NSNumber", makeNumber},
     {"NSDictionary", makeDictionary}, {"NSMutableDictionary", makeMutableDictionary}, {"UIColor", makeColor},
     {"UIFont", makeFont}, {"UIFontDescriptor", makeFontDescriptor}, {"UIImageNibPlaceholder", makeImage},
+    {"UIImage", makeArchivedImage},
     {"UIProxyObject", makeProxy}, {"UILayoutGuide", makeGuide}, {"_UIScrollViewLayoutGuide", makeGuide},
     {"NSLocalizableString", makeLocalized}, {"NSMutableString", makeMutableString}, {"NSValue", makeValue},
     {"NSSet", makeSet}, {"NSMutableSet", makeMutableSet}, {"NSOrderedSet", makeOrderedSet}, {"NSNull", makeNull},
     {"NSData", makeData}, {"NSMutableData", makeData}, {"UICustomObject", makeCustom}, {"NSCustomObject", makeCustom},
     {"UITraitCollection", makeTraits}, {"UIImageSymbolConfiguration", makeSymbolConfiguration},
     {"_NSLayoutConstraintConstant", makeConstant}, {"_UILayoutSupportConstraint", makeNothing},
+    // Cells and buttons make these themselves.
+    {"_UITableViewCellSeparatorView", makeNothing}, {"_UISystemBackgroundView", makeNothing},
   };
   for (size_t i = 0; i < sizeof makers / sizeof *makers; i++) if (!strcmp(name, makers[i].name)) return makers[i].make;
   return NULL;
@@ -414,11 +444,16 @@ static Maker makerFor(const char *name) {
 // ---- Objects ----
 // Classes of UIKit's own that apps cannot name, and what does their work here.
 static Class privateClass(const char *name) {
-  static const struct { const char *name, *here; } known[] = {
-    {"UITableViewCellContentView", "UIView"}, {"_UITableViewHeaderFooterContentView", "UIView"}, {"UITableViewLabel", "UILabel"},
-    {"_UIVisualEffectContentView", "UIView"}, {"_UICollectionViewCellContentView", "UIView"},
+  static const struct { const char *name, *here;
+  } known[] = {
+      {"UITableViewCellContentView", "UIView"},
+      {"_UITableViewHeaderFooterContentView", "UIView"},
+      {"UITableViewLabel", "UILabel"},
+      {"_UIVisualEffectContentView", "UIView"},
+      {"_UICollectionViewCellContentView", "UIView"},
   };
-  for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (!strcmp(name, known[i].name)) return objc_getClass(known[i].here);
+  for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+    if (!strcmp(name, known[i].name)) return objc_getClass(known[i].here);
   return Nil;
 }
 - (Class)classOf:(uint32_t)index name:(const char *)name {

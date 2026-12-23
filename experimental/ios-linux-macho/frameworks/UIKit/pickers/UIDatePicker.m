@@ -329,7 +329,7 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
     [self addSubview:_grid];
     if (time) {
       _timeName = [[UILabel alloc] initWithFrame:CGRectZero];
-      _timeName.text = @"Time";
+      _timeName.text = apx_kit_string(@"Time");
       _timeName.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
       [self addSubview:_timeName];
       _timePill = [self _apxPill:UIDatePickerModeTime];

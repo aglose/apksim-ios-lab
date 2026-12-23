@@ -44,7 +44,8 @@ NSString *apx_nib_path(NSString *name, NSBundle *bundle, NSString *folder) {
   if (_file) return;
   _failed = YES;
   BOOL old = data.length > 8 && !memcmp(data.bytes, "bplist00", 8);
-  apx_gap([NSString stringWithFormat:@"nib \"%@\": %s", _name, old ? "keyed archives of old Xcode versions" : "damaged"].UTF8String);
+  apx_gap([NSString stringWithFormat:@"nib \"%@\": %s", _name, old ? "keyed archives of old Xcode versions" : "damaged"]
+              .UTF8String);
 }
 + (UINib *)_apxNibAtPath:(NSString *)path bundle:(NSBundle *)bundle table:(NSString *)table {
   NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;

@@ -9,5 +9,7 @@ __END_DECLS
 #else
 #define assert(e) (__builtin_expect(!(e), 0) ? __assert_rtn(__func__, __FILE__, __LINE__, #e) : (void)0)
 #endif
+#ifndef __cplusplus
 #define static_assert _Static_assert
+#endif
 #endif

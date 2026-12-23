@@ -142,16 +142,39 @@ void ApxTraitsUpdate(void (^change)(void)) {
   ApxCASetDirty();
   for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
 }
-void ApxScreenRotate(UIInterfaceOrientation to) {
-  UIInterfaceOrientation was = ApxOrientation;
-  UITraitCollection *before = ApxMainTraits();
-  if (to == was) return;
-  ApxTraitsUpdate(^{ ApxOrientation = to; });
-  [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
-                                                      object:[UIDevice currentDevice]];
-  for (UIWindow *w in [ApxWindows copy]) [w _apxScreenChanged];
-  ApxSceneChanged(was, before);
+typedef struct { Model model; double scale; UIInterfaceOrientation orientation; } Screen;
+static void setScreen(Screen s) {
+  gModel = s.model;
+  gScale = s.scale;
+  ApxOrientation = s.orientation;
+  gTraits = nil;
 }
+// The controllers hear of it before it happens. The windows then have their new size at once: only what the app animates
+// alongside takes time. NO when `change` did nothing.
+static BOOL changeScreen(BOOL (^change)(void)) {
+  UITraitCollection *before = ApxMainTraits(), *traits;
+  Screen old = {gModel, gScale, ApxOrientation}, new;
+  if (!change()) return NO;
+  gTraits = nil;
+  traits = ApxMainTraits();
+  new = (Screen){gModel, gScale, ApxOrientation};
+  CGSize size = points();
+  setScreen(old);
+  void (^changed)(void) = apx_vc_screen_will_change(size, traits, new.orientation);
+  ApxTraitsUpdate(^{ setScreen(new); });
+  if (new.orientation != old.orientation)
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
+                                                        object:[UIDevice currentDevice]];
+  for (UIWindow *w in [ApxWindows copy]) [w _apxScreenChanged];
+  if (new.orientation != old.orientation) ApxSceneChanged(old.orientation, before);
+  ApxCASetDirty();
+  changed();
+  return YES;
+}
+void ApxScreenRotate(UIInterfaceOrientation to) {
+  if (to != ApxOrientation) changeScreen(^BOOL { ApxOrientation = to; return YES; });
+}
+int ApxScreenResize(const char *spec) { return changeScreen(^BOOL { return ApxScreenSetSize(spec) != 0; }); }
 
 // ---- UIScreen ----
 @implementation UIScreenMode {

@@ -1,5 +1,6 @@
 // Decompressors for what a compiled asset catalog holds. Every one is given untrusted bytes: it never reads outside
-// src or writes outside dst, and returns the number of bytes written, or -1 for damaged data or a dst that is too small.
+// src or writes outside dst, and returns the number of bytes written, or -1 for damaged data or a dst that is too
+// small.
 #ifndef APX_COMPRESS_H
 #define APX_COMPRESS_H
 #include <stddef.h>

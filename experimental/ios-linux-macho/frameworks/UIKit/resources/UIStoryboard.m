@@ -56,7 +56,9 @@
   [nib _apxInstantiate:owner externals:nil storyboard:self creator:creator];
   return owner.sceneViewController;
 }
-- (UIViewController *)instantiateInitialViewController { return [self instantiateInitialViewControllerWithCreator:nil]; }
+- (UIViewController *)instantiateInitialViewController {
+  return [self instantiateInitialViewControllerWithCreator:nil];
+}
 - (UIViewController *)instantiateInitialViewControllerWithCreator:(UIStoryboardViewControllerCreator)block {
   return _entry ? [self _apxController:_entry creator:block] : nil;
 }
@@ -127,13 +129,15 @@ void apx_nib_decode_controller(UIViewController *vc, NSCoder *c) {
   if ([c containsValueForKey:@"UIKeyAutomaticallyAdjustsScrollViewInsets"])
     vc.automaticallyAdjustsScrollViewInsets = [c decodeBoolForKey:@"UIKeyAutomaticallyAdjustsScrollViewInsets"];
   if ([c decodeBoolForKey:@"UIDefinesPresentationContext"]) vc.definesPresentationContext = YES;
-  if ([c decodeBoolForKey:@"UIProvidesPresentationContextTransitionStyle"]) vc.providesPresentationContextTransitionStyle = YES;
+  if ([c decodeBoolForKey:@"UIProvidesPresentationContextTransitionStyle"])
+    vc.providesPresentationContextTransitionStyle = YES;
   if ([c containsValueForKey:@"UIPreferredContentSize"])
     vc.preferredContentSize = [c decodeCGSizeForKey:@"UIPreferredContentSize"];
   else if ([c containsValueForKey:@"UIContentSizeForViewInPopover"])
     vc.preferredContentSize = [c decodeCGSizeForKey:@"UIContentSizeForViewInPopover"];
   NSString *restore = [c decodeObjectForKey:@"UIRestorationIdentifier"];
-  if (restore && [vc respondsToSelector:@selector(setRestorationIdentifier:)]) [(id)vc setRestorationIdentifier:restore];
+  if (restore && [vc respondsToSelector:@selector(setRestorationIdentifier:)])
+    [(id)vc setRestorationIdentifier:restore];
 }
 id<ApxStaticTable> apx_static_table(UIViewController *vc) {
   ApxScene *s = scene_of(vc);
@@ -179,7 +183,8 @@ BOOL apx_load_controller_nib(UIViewController *vc) {
   if (scene) for (NSString *n in scene->_selfNames) externals[n] = vc;
   NSArray *top = [nib _apxInstantiate:vc externals:externals storyboard:vc->_storyboard creator:nil];
   // A nib with nothing but a view, not connected to anything, is the view.
-  if (!vc->_view && top.count == 1 && [top.firstObject isKindOfClass:[UIView class]] && !name) vc.view = top.firstObject;
+  if (!vc->_view && top.count == 1 && [top.firstObject isKindOfClass:[UIView class]] && !name)
+    vc.view = top.firstObject;
   if (!vc->_view) return YES;
   if (scene) for (UIStoryboardSegueTemplate *t in scene->_segues) if (t->_onLoad) [t perform:nil];
   return YES;
@@ -188,7 +193,8 @@ BOOL apx_load_controller_nib(UIViewController *vc) {
 @implementation UITableViewController (ApxStatic)
 static BOOL only_static(SEL s) {
   return s == @selector(tableView:heightForRowAtIndexPath:) || s == @selector(tableView:titleForHeaderInSection:) ||
-         s == @selector(tableView:titleForFooterInSection:) || s == @selector(tableView:indentationLevelForRowAtIndexPath:);
+         s == @selector(tableView:titleForFooterInSection:) ||
+         s == @selector(tableView:indentationLevelForRowAtIndexPath:);
 }
 // Apps call super for these when their table is static. A table with rows of its own must not think they are answered.
 - (BOOL)respondsToSelector:(SEL)s {
@@ -235,15 +241,16 @@ static BOOL only_static(SEL s) {
 }
 - (void)_apxHandler:(void (^)(void))handler { _handler = [handler copy]; }
 - (BOOL)_apxIsPlain {  // -perform is not the app's
-  return [self methodForSelector:@selector(perform)] == [UIStoryboardSegue instanceMethodForSelector:@selector(perform)];
+  return
+      [self methodForSelector:@selector(perform)] == [UIStoryboardSegue instanceMethodForSelector:@selector(perform)];
 }
 - (void)perform {
   if (_handler) _handler();
   else apx_gap([NSString stringWithFormat:@"-[%@ perform] without a handler", [self class]].UTF8String);
 }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p; identifier = %@; source = %@; destination = %@>", [self class], self, _identifier,
-                                    _source, _destination];
+  return [NSString stringWithFormat:@"<%@: %p; identifier = %@; source = %@; destination = %@>", [self class], self,
+                                    _identifier, _source, _destination];
 }
 @end
 
@@ -266,7 +273,8 @@ static BOOL only_static(SEL s) {
     if (![c isKindOfClass:[ApxNibDecoder class]]) return self;
     // The method that makes the destination (IBSegueAction): the one text that is a selector with arguments.
     [(ApxNibDecoder *)c eachObject:^(NSString *key, id value) {
-      if ([value isKindOfClass:[NSString class]] && [value hasSuffix:@":"] && [key containsString:@"reat"]) _creation = value;
+      if ([value isKindOfClass:[NSString class]] && [value hasSuffix:@":"] && [key containsString:@"reat"])
+        _creation = value;
     }];
   }
   return self;
@@ -302,7 +310,8 @@ static BOOL only_static(SEL s) {
   UIViewController *to = [self _apxMakeDestination:sender];
   if (!to) return;
   Class c = _className ? NSClassFromString(_className) : Nil;
-  if (_className && !c) apx_gap([NSString stringWithFormat:@"storyboard: there is no segue class %@", _className].UTF8String);
+  if (_className && !c)
+    apx_gap([NSString stringWithFormat:@"storyboard: there is no segue class %@", _className].UTF8String);
   if (![c isSubclassOfClass:[UIStoryboardSegue class]]) c = [UIStoryboardSegue class];
   UIStoryboardSegue *segue = [[c alloc] initWithIdentifier:_identifier source:source destination:to];
   [segue _apxHandler:^{ [self _apxShow:to from:source sender:sender]; }];
@@ -338,7 +347,8 @@ static BOOL only_static(SEL s) {
   BOOL _still;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  if ((self = [super initWithCoder:c])) _still = [c containsValueForKey:@"UIAnimates"] && ![c decodeBoolForKey:@"UIAnimates"];
+  if ((self = [super initWithCoder:c]))
+    _still = [c containsValueForKey:@"UIAnimates"] && ![c decodeBoolForKey:@"UIAnimates"];
   return self;
 }
 - (void)_apxShow:(UIViewController *)to from:(UIViewController *)source sender:(id)sender {
@@ -368,8 +378,10 @@ static BOOL only_static(SEL s) {
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     _still = [c containsValueForKey:@"UIAnimates"] && ![c decodeBoolForKey:@"UIAnimates"];
-    _hasStyle = [c containsValueForKey:@"UIModalPresentationStyle"] && ![c decodeBoolForKey:@"UIUseDefaultModalPresentationStyle"];
-    _hasTransition = [c containsValueForKey:@"UIModalTransitionStyle"] && ![c decodeBoolForKey:@"UIUseDefaultModalTransitionStyle"];
+    _hasStyle = [c containsValueForKey:@"UIModalPresentationStyle"] &&
+                ![c decodeBoolForKey:@"UIUseDefaultModalPresentationStyle"];
+    _hasTransition =
+        [c containsValueForKey:@"UIModalTransitionStyle"] && ![c decodeBoolForKey:@"UIUseDefaultModalTransitionStyle"];
     _style = [c decodeIntegerForKey:@"UIModalPresentationStyle"];
     _transition = [c decodeIntegerForKey:@"UIModalTransitionStyle"];
   }
@@ -394,8 +406,9 @@ static BOOL only_static(SEL s) {
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c]))
-    _arrows = [c containsValueForKey:@"UIPermittedArrowDirections"] ? [c decodeIntegerForKey:@"UIPermittedArrowDirections"]
-                                                                  : UIPopoverArrowDirectionAny;
+    _arrows = [c containsValueForKey:@"UIPermittedArrowDirections"]
+                  ? [c decodeIntegerForKey:@"UIPermittedArrowDirections"]
+                  : UIPopoverArrowDirectionAny;
   return self;
 }
 - (void)_apxPrepare:(UIViewController *)to sender:(id)sender {
@@ -448,7 +461,9 @@ static char kSelection, kAccessory;
 - (void)setAccessoryActionSegueTemplate:(UIStoryboardSegueTemplate *)t {
   objc_setAssociatedObject(self, &kAccessory, t, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-- (void)setAccessoryActionSegueTemplateStorage:(UIStoryboardSegueTemplate *)t { [self setAccessoryActionSegueTemplate:t]; }
+- (void)setAccessoryActionSegueTemplateStorage:(UIStoryboardSegueTemplate *)t {
+  [self setAccessoryActionSegueTemplate:t];
+}
 @end
 BOOL apx_cell_segue(UIView *cell, BOOL accessory) {
   UIStoryboardSegueTemplate *t = cell ? objc_getAssociatedObject(cell, accessory ? &kAccessory : &kSelection) : nil;
@@ -486,7 +501,8 @@ static BOOL inside(UIViewController *vc, UIViewController *container) {
   }
   return nil;
 }
-- (NSArray<UIViewController *> *)allowedChildViewControllersForUnwindingFromSource:(UIStoryboardUnwindSegueSource *)source {
+- (NSArray<UIViewController *> *)allowedChildViewControllersForUnwindingFromSource:
+    (UIStoryboardUnwindSegueSource *)source {
   UIViewController *from = [self childViewControllerContainingSegueSource:source];
   NSMutableArray *all = [NSMutableArray array];
   for (UIViewController *vc in self.childViewControllers.reverseObjectEnumerator) if (vc != from) [all addObject:vc];
@@ -532,7 +548,9 @@ static UIViewController *search(UIViewController *vc, UIStoryboardUnwindSegueSou
   UIViewController *source = _viewController, *to = nil;
   SEL action = _action ? NSSelectorFromString(_action) : NULL;
   if (!source || !action) return;
-  UIStoryboardUnwindSegueSource *what = [[UIStoryboardUnwindSegueSource alloc] initWithController:source action:action sender:sender];
+  UIStoryboardUnwindSegueSource *what = [[UIStoryboardUnwindSegueSource alloc] initWithController:source
+                                                                                           action:action
+                                                                                           sender:sender];
   // Up through the containers and those that present them; each looks into its other children first.
   for (UIViewController *vc = source; vc && !to;) {
     vc = vc.parentViewController ?: vc.presentingViewController;

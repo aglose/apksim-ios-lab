@@ -78,3 +78,43 @@ static double action_width(UIButton *b) {
   if (_configuration.actions.count) [self _perform:0];
 }
 @end
+
+@implementation UITableViewRowAction {
+ @public
+  void (^_handler)(UITableViewRowAction *, NSIndexPath *);
+}
++ (instancetype)rowActionWithStyle:(UITableViewRowActionStyle)style title:(NSString *)title
+                           handler:(void (^)(UITableViewRowAction *, NSIndexPath *))handler {
+  UITableViewRowAction *a = [[self alloc] init];
+  a->_style = style, a->_title = [title copy], a->_handler = [handler copy];
+  return a;
+}
+- (UIColor *)backgroundColor {
+  if (_backgroundColor) return _backgroundColor;
+  return _style == UITableViewRowActionStyleNormal ? UIColor.systemGrayColor : UIColor.systemRedColor;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  UITableViewRowAction *a = [[self class] rowActionWithStyle:_style title:_title handler:_handler];
+  a.backgroundColor = _backgroundColor;
+  return a;
+}
+@end
+
+UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *actions, NSIndexPath *path) {
+  NSMutableArray *all = [NSMutableArray array];
+  for (UITableViewRowAction *a in actions) {
+    UIContextualAction *c = [UIContextualAction
+        contextualActionWithStyle:a.style == UITableViewRowActionStyleNormal ? UIContextualActionStyleNormal
+                                                                             : UIContextualActionStyleDestructive
+                            title:a.title
+                          handler:^(UIContextualAction *action, UIView *view, void (^done)(BOOL)) {
+                            if (a->_handler) a->_handler(a, path);
+                            done(YES);
+                          }];
+    c.backgroundColor = a.backgroundColor;
+    [all addObject:c];
+  }
+  UISwipeActionsConfiguration *c = [UISwipeActionsConfiguration configurationWithActions:all];
+  c.performsFirstActionWithFullSwipe = NO;
+  return c;
+}

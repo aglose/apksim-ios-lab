@@ -1,5 +1,5 @@
-#ifndef APX_CXX_NL_TYPES_H
-#define APX_CXX_NL_TYPES_H
+#ifndef APX_NL_TYPES_H
+#define APX_NL_TYPES_H
 #include <sys/cdefs.h>
 typedef struct { void *__data; int __size; } *nl_catd;
 #define NL_CAT_LOCALE 1

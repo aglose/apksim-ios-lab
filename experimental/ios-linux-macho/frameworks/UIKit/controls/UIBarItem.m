@@ -35,6 +35,19 @@ CHANGE(UIImage *, setImage, _image)
   _title = [title copy];
   [self _apxChanged];
 }
+// The bar's button says what its item says, also when that changes alone.
+- (void)setAccessibilityLabel:(NSString *)label {
+  [super setAccessibilityLabel:label];
+  [self _apxChanged];
+}
+- (void)setAccessibilityHint:(NSString *)hint {
+  [super setAccessibilityHint:hint];
+  [self _apxChanged];
+}
+- (void)setAccessibilityValue:(NSString *)value {
+  [super setAccessibilityValue:value];
+  [self _apxChanged];
+}
 - (NSString *)accessibilityIdentifier { return _identifierText; }
 - (void)setAccessibilityIdentifier:(NSString *)identifier {
   _identifierText = [identifier copy];
@@ -63,7 +76,8 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
     {nil, @"pause.fill", @"Pause"}, {nil, @"backward.fill", @"Rewind"}, {nil, @"forward.fill", @"Fast forward"},
     {@"Undo", nil, @"Undo"}, {@"Redo", nil, @"Redo"}, {nil, @"doc", @"Page Curl"}, {nil, @"xmark", @"Close"},
   };
-  return i >= 0 && i < (NSInteger)(sizeof all / sizeof *all) ? all[i] : (SystemItem){nil, nil, nil};
+  if (i < 0 || i >= (NSInteger)(sizeof all / sizeof *all)) return (SystemItem){nil, nil, nil};
+  return (SystemItem){apx_kit_string(all[i].title), all[i].symbol, apx_kit_string(all[i].label)};
 }
 
 // The button of an item. The item is what its action gets as sender.
@@ -237,6 +251,8 @@ CHANGE(UIColor *, setTintColor, _tintColor)
   b.menu = _menu;
   b.showsMenuAsPrimaryAction = _menu && !_action && !_primaryAction;
   b.accessibilityLabel = self.accessibilityLabel ?: self.title ?: s.label ?: image.accessibilityLabel;
+  b.accessibilityHint = self.accessibilityHint;
+  b.accessibilityValue = self.accessibilityValue;
   b.accessibilityIdentifier = self.accessibilityIdentifier;
   return b;
 }
@@ -313,7 +329,7 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
                                       @"person.crop.circle.fill", @"clock.fill", @"book.fill", @"magnifyingglass",
                                       @"arrow.down.circle.fill", @"clock.fill", @"list.number"};
   BOOL known = system >= 0 && system < 12;
-  return [self initWithTitle:known ? titles[system] : nil
+  return [self initWithTitle:known ? apx_kit_string(titles[system]) : nil
                        image:known ? [UIImage systemImageNamed:symbols[system]] : nil
                          tag:tag];
 }

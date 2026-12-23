@@ -3,15 +3,33 @@
 # Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in.
 # The Mach-O half (frameworks and test apps) is cross-compiled on the build machine's own CPU; only the small ELF host is
 # compiled for arm64, so an x86_64 machine emulates little.
-FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS macho
+FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/experimental/ios-linux-macho
+
+# LLVM's libc++ for the apps that link it. The sources (155 MB, checked by SHA-256) are a layer that only fetch.py changes;
+# the library is compiled again when these files do.
+FROM tools AS cxx
+COPY experimental/ios-linux-macho/cxx/fetch.py cxx/
+RUN python3 cxx/fetch.py build/cxx-src
+COPY experimental/ios-linux-macho/build.py ./
+COPY experimental/ios-linux-macho/cxx/ cxx/
+COPY experimental/ios-linux-macho/sdk/include/*.h sdk/include/
+COPY experimental/ios-linux-macho/sdk/include/sys/ sdk/include/sys/
+COPY experimental/ios-linux-macho/sdk/include/mach/ sdk/include/mach/
+COPY experimental/ios-linux-macho/sdk/include/mach-o/ sdk/include/mach-o/
+RUN python3 build.py cxx
+
+FROM tools AS macho
+COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/ build/cxx-src/
+COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib build/
 COPY experimental/ios-linux-macho/ ./
 RUN python3 build.py frameworks apps && python3 tests/host.py build
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 ca-certificates tzdata fonts-inter fonts-dejavu-core \
+    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 libsqlite3-0 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
+    fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS dev
@@ -28,6 +46,8 @@ RUN python3 experimental/ios-linux-macho/build.py host
 FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/
 COPY --from=macho /src/experimental/ios-linux-macho/build/ApksimKit.dylib /opt/apksim-ios-linux/
+COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib /opt/apksim-ios-linux/
+COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/libcxx/LICENSE.TXT /opt/apksim-ios-linux/LICENSE.libc++.txt
 RUN ln -s /opt/apksim-ios-linux/apksim-ios-linux /usr/local/bin/apksim-ios-linux
 EXPOSE 7600
 ENTRYPOINT ["/usr/local/bin/apksim-ios-linux"]
