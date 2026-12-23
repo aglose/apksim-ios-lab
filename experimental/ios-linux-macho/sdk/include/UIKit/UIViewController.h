@@ -53,6 +53,7 @@ UIKIT_EXTERN NSNotificationName const UIViewControllerShowDetailTargetDidChangeN
 - (void)viewDidDisappear:(BOOL)animated;
 - (void)viewWillLayoutSubviews;
 - (void)viewDidLayoutSubviews;
+- (void)updateViewConstraints;
 @property (nonatomic, copy) NSString *title;
 - (void)didReceiveMemoryWarning;
 @property (nonatomic, weak, readonly) UIViewController *parentViewController;
