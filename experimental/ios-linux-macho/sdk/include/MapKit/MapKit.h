@@ -134,6 +134,7 @@ FOUNDATION_EXPORT NSString *const MKMapViewDefaultAnnotationViewReuseIdentifier;
 @property (nonatomic) CGPoint centerOffset;
 @property (nonatomic) CGPoint calloutOffset;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
+@property (nonatomic, getter=isHighlighted) BOOL highlighted;
 @property (nonatomic, getter=isSelected) BOOL selected;
 - (void)setSelected:(BOOL)selected animated:(BOOL)animated;
 @property (nonatomic) BOOL canShowCallout;

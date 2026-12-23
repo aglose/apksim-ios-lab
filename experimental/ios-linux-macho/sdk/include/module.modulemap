@@ -31,6 +31,7 @@ module MapKit [system] { umbrella header "MapKit/MapKit.h" export * module * { e
 module MessageUI [system] { umbrella header "MessageUI/MessageUI.h" export * module * { export * } }
 module MobileCoreServices [system] { umbrella header "MobileCoreServices/MobileCoreServices.h" export * module * { export * } }
 module Network [system] { umbrella header "Network/Network.h" export * module * { export * } }
+module AssetsLibrary [system] { umbrella header "AssetsLibrary/AssetsLibrary.h" export * module * { export * } }
 module Photos [system] { umbrella header "Photos/Photos.h" export * module * { export * } }
 module PhotosUI [system] { umbrella header "PhotosUI/PhotosUI.h" export * module * { export * } }
 module QuartzCore [system] { umbrella header "QuartzCore/QuartzCore.h" export * module * { export * } }
@@ -43,7 +44,9 @@ module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
 module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }
 module ObjectiveC [system] {
+  module api { header "objc/objc-api.h" export * }
   module objc { header "objc/objc.h" export * }
+  module auto { header "objc/objc-auto.h" export * }
   module NSObjCRuntime { header "objc/NSObjCRuntime.h" export * }
   module runtime { header "objc/runtime.h" export * }
   module message { header "objc/message.h" export * }
