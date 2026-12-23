@@ -46,6 +46,7 @@ static NSArray *rootLayers(void) {
 }
 static void prepareLayout(CALayer *root) {
   UIView *v = ApxViewOfLayer(root);
+  apx_input_views_layout();
   if (v) apx_layout_prepare(v);
 }
 
