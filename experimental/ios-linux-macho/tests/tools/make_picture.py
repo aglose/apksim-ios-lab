@@ -200,6 +200,16 @@ def png(rows, depth=8, kind=6, interlaced=False, colours=None, clear=None, piece
     return out + b"".join(chunk(b"IDAT", data[i : i + n]) for i in range(0, len(data), n)) + chunk(b"IEND")
 
 
+def crushed(rows, kind=6, interlaced=False):
+    """An RGBA picture as Xcode puts it into an app: a chunk of its own comes first, the data has no zlib header, and
+    the pixels are premultiplied with blue first."""
+    rows = [[(b, g, r, a)[: CHANNELS[kind]] for r, g, b, a in map(premultiplied, row)] for row in rows]
+    pack = zlib.compressobj(9, zlib.DEFLATED, -15)
+    data = pack.compress(raw(rows, 8, kind, interlaced)) + pack.flush()
+    head = SIGNATURE + chunk(b"CgBI", b"P\0 \6") + ihdr(len(rows[0]), len(rows), 8, kind, interlaced)
+    return head + chunk(b"IDAT", data[:99]) + chunk(b"IDAT", data[99:]) + chunk(b"IEND")
+
+
 def extras(colours, clear):
     if colours:
         return chunk(b"PLTE", b"".join(bytes(c[:3]) for c in colours)) + chunk(b"tRNS", bytes(c[3] for c in colours))

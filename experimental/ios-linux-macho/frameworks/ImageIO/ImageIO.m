@@ -109,9 +109,10 @@ static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
   size_t n = data.length;
   uint32_t width = 0, height = 0;
 #define BE16(p) ((uint32_t)b[p] << 8 | b[(p) + 1])
-  if (kind == PNG && n >= 24 && !memcmp(b + 12, "IHDR", 4)) {
-    width = BE16(16) << 16 | BE16(18), height = BE16(20) << 16 | BE16(22);
-    *passes = n > 28 && b[28];  // Adam7
+  if (kind == PNG) {
+    size_t p = ApxPngHeader(b, n);
+    if (p) width = BE16(p) << 16 | BE16(p + 2), height = BE16(p + 4) << 16 | BE16(p + 6);
+    *passes = p && n > p + 12 && b[p + 12];  // Adam7
   } else if (kind == JPEG) {
     for (size_t p = 2; p + 9 <= n && b[p] == 0xFF; p += 2 + (size_t)BE16(p + 2)) {
       while (b[p + 1] == 0xFF && p + 10 <= n) p++;  // a marker may have more than one
@@ -144,6 +145,8 @@ static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   if (to && ApxMovieDraw(m, i, (uint32_t *)to)) {  // the rows of such a surface have nothing between them
     cairo_surface_mark_dirty(s);
     image = ApxCGImageCreateDecoded(s, TYPES[m->png ? PNG : GIF], m->frames[i].opaque);
+  } else if (to && m->costly) {
+    apx_gap("image: a frame of an animation that needs billions of pixels of the frames before it");
   }
   cairo_surface_destroy(s);
   return image;
@@ -220,8 +223,9 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     kind = kind_of(data);
     movie = kind == GIF || kind == PNG ? ApxMovieRead(data.bytes, data.length) : NULL;
     if (!images) images = [NSMutableDictionary dictionary], kept = [NSMutableArray array];
+    // Without memory for its list, a movie has fewer frames than the images that were kept of the one before it.
     for (NSNumber *i in [kept copy])
-      if (!more || !before || !before->frames[i.intValue].whole) [self forget:i];
+      if (!more || !before || i.intValue >= before->count || !before->frames[i.intValue].whole) [self forget:i];
     if (more && before && movie) ApxMovieGoOn(movie, before);
     ApxMovieFree(before);
   }
