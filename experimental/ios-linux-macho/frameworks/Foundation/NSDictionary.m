@@ -156,6 +156,13 @@ STORED
 }
 - (void)removeAllObjects { clear(&_t); }
 @end
+void APXDictionarySet(NSMutableDictionary *d, id key, id value) {
+  APXTable *t = *(const void **)d == dict_m && ![key isKindOfClass:[NSString class]] ? &((__NSDictionaryM *)d)->_t : NULL;
+  if (!t || !key || !value) { [d setObject:value forKey:key]; return; }
+  APXEntry *e = APXTableFind(t, key, [key hash]);
+  if (e) { id old = e->value; e->value = [value retain]; [old release]; }
+  else APXTableAdd(t, [key retain], [key hash], [value retain]);
+}
 
 @implementation NSConstantDictionary
 + (void)load { apx_class_set_immortal(self); }

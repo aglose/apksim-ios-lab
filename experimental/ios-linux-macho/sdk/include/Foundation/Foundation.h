@@ -27,6 +27,7 @@
 #include <Foundation/NSAttributedString.h>
 #include <Foundation/NSAutoreleasePool.h>
 #include <Foundation/NSBundle.h>
+#include <Foundation/NSByteOrder.h>
 #include <Foundation/NSByteCountFormatter.h>
 #include <Foundation/NSCache.h>
 #include <Foundation/NSCalendar.h>

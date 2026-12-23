@@ -1,10 +1,11 @@
 #ifndef APX_NSPROGRESS_H
 #define APX_NSPROGRESS_H
 #include <Foundation/NSDictionary.h>
-@class NSNumber;
+@class NSNumber, NSURL;
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *NSProgressKind;
 typedef NSString *NSProgressUserInfoKey;
+typedef NSString *NSProgressFileOperationKind;
 @interface NSProgress : NSObject
 + (nullable NSProgress *)currentProgress;
 + (NSProgress *)progressWithTotalUnitCount:(int64_t)unitCount;
@@ -16,6 +17,7 @@ typedef NSString *NSProgressUserInfoKey;
                       userInfo:(nullable NSDictionary<NSProgressUserInfoKey, id> *)userInfoOrNil NS_DESIGNATED_INITIALIZER;
 - (void)becomeCurrentWithPendingUnitCount:(int64_t)unitCount;
 - (void)resignCurrent;
+- (void)performAsCurrentWithPendingUnitCount:(int64_t)unitCount usingBlock:(void(NS_NOESCAPE ^)(void))work;
 - (void)addChild:(NSProgress *)child withPendingUnitCount:(int64_t)inUnitCount;
 @property int64_t totalUnitCount;
 @property int64_t completedUnitCount;
@@ -37,10 +39,21 @@ typedef NSString *NSProgressUserInfoKey;
 - (void)resume;
 @property(readonly, copy) NSDictionary<NSProgressUserInfoKey, id> *userInfo;
 @property(nullable, copy) NSProgressKind kind;
+@property(nullable, copy) NSNumber *estimatedTimeRemaining;
+@property(nullable, copy) NSNumber *throughput;
+@property(nullable, copy) NSProgressFileOperationKind fileOperationKind;
+@property(nullable, copy) NSURL *fileURL;
+@property(nullable, copy) NSNumber *fileTotalCount;
+@property(nullable, copy) NSNumber *fileCompletedCount;
 @end
 @protocol NSProgressReporting <NSObject>
 @property(readonly) NSProgress *progress;
 @end
 FOUNDATION_EXPORT NSProgressKind const NSProgressKindFile;
+FOUNDATION_EXPORT NSProgressUserInfoKey const NSProgressEstimatedTimeRemainingKey, NSProgressThroughputKey,
+    NSProgressFileOperationKindKey, NSProgressFileURLKey, NSProgressFileTotalCountKey, NSProgressFileCompletedCountKey;
+FOUNDATION_EXPORT NSProgressFileOperationKind const NSProgressFileOperationKindDownloading,
+    NSProgressFileOperationKindUploading, NSProgressFileOperationKindDecompressingAfterDownloading,
+    NSProgressFileOperationKindReceiving, NSProgressFileOperationKindCopying, NSProgressFileOperationKindDuplicating;
 NS_ASSUME_NONNULL_END
 #endif

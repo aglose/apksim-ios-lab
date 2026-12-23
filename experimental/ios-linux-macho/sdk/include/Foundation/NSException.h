@@ -8,6 +8,7 @@ FOUNDATION_EXPORT NSExceptionName const NSGenericException, NSRangeException, NS
     NSInternalInconsistencyException, NSMallocException, NSObjectInaccessibleException, NSObjectNotAvailableException,
     NSDestinationInvalidException, NSPortTimeoutException, NSInvalidSendPortException, NSInvalidReceivePortException,
     NSPortSendException, NSPortReceiveException, NSOldStyleException, NSInconsistentArchiveException;
+__attribute__((__objc_exception__))
 @interface NSException : NSObject <NSCopying, NSSecureCoding>
 + (NSException *)exceptionWithName:(NSExceptionName)name
                             reason:(nullable NSString *)reason

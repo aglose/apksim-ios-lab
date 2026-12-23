@@ -96,7 +96,9 @@ CFStringRef CFCopyDescription(CFTypeRef cf);
 void CFShow(CFTypeRef obj);
 CFAllocatorRef CFGetAllocator(CFTypeRef cf);
 CFAllocatorRef CFAllocatorGetDefault(void);
+CFTypeID CFAllocatorGetTypeID(void);
 void *CFAllocatorAllocate(CFAllocatorRef allocator, CFIndex size, CFOptionFlags hint);
+void *CFAllocatorReallocate(CFAllocatorRef allocator, void *ptr, CFIndex newsize, CFOptionFlags hint);
 void CFAllocatorDeallocate(CFAllocatorRef allocator, void *ptr);
 CF_EXTERN_C_END
 #endif

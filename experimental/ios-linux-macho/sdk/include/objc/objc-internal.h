@@ -18,6 +18,9 @@ void objc_exception_throw(id) __attribute__((noreturn));
 // Called with an exception nobody catches, before the process ends. Returns the previous handler.
 typedef void (*objc_uncaught_exception_handler)(id);
 objc_uncaught_exception_handler objc_setUncaughtExceptionHandler(objc_uncaught_exception_handler);
+// Called with every exception thrown; what it returns is thrown.
+typedef id (*objc_exception_preprocessor)(id);
+objc_exception_preprocessor objc_setExceptionPreprocessor(objc_exception_preprocessor);
 // NSInvocation's hooks. A message nobody implements arrives as a frame: x[0..8] and q[0..7] as at the call, sp the
 // caller's stack arguments. The handler returns 1 if it dealt with the message and stored the result back in x/q.
 typedef struct { uint64_t x[10]; __uint128_t q[8]; uint8_t *sp; } ApxCallFrame;
