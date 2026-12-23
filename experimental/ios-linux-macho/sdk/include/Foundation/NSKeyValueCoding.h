@@ -26,6 +26,7 @@ FOUNDATION_EXPORT NSKeyValueOperator const NSAverageKeyValueOperator, NSCountKey
            forKeyPath:(NSString *)inKeyPath
                 error:(out NSError **)outError;
 - (NSMutableArray *)mutableArrayValueForKeyPath:(NSString *)keyPath;
+- (NSMutableOrderedSet *)mutableOrderedSetValueForKeyPath:(NSString *)keyPath;
 - (NSMutableSet *)mutableSetValueForKeyPath:(NSString *)keyPath;
 - (nullable id)valueForUndefinedKey:(NSString *)key;
 - (void)setValue:(nullable id)value forUndefinedKey:(NSString *)key;

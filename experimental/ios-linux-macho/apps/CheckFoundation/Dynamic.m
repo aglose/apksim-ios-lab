@@ -196,6 +196,77 @@ void check_invocation(void) {
 - (id)valueForUndefinedKey:(NSString *)key { return [@"no " stringByAppendingString:key]; }
 - (void)setNilValueForKey:(NSString *)key { [self setValue:@-1 forKey:key]; }
 @end
+// Collections that have only an instance variable.
+@interface Bare : NSObject {
+  @public
+  NSMutableArray *_list, *_none;
+  NSArray *_fixed;
+  NSMutableSet *_group;
+  NSSet *_fixedGroup;
+  NSMutableOrderedSet *_row;
+  NSOrderedSet *_fixedRow;
+}
+@property(copy) NSArray *set;  // has a setter
+@property(copy) NSOrderedSet *steps;
+@property(strong) Bare *next;
+@end
+@implementation Bare
+@end
+static void check_variables(void) {
+  Bare *b = [Bare new];
+  NSMutableArray *list = b->_list = [NSMutableArray arrayWithObjects:@1, @2, nil];
+  NSMutableArray *m = [b mutableArrayValueForKey:@"list"];
+  [m addObject:@3];
+  [m removeObjectAtIndex:0];
+  m[0] = @9;
+  CHECK(b->_list == list);
+  SAME(list, (@[ @9, @3 ]));
+  [list addObject:@4];
+  INT(m.count, 3);
+  NSArray *fixed = b->_fixed = @[ @1 ];
+  [[b mutableArrayValueForKey:@"fixed"] addObject:@2];
+  SAME(b->_fixed, (@[ @1, @2 ]));
+  SAME(fixed, @[ @1 ]);
+  [[b mutableArrayValueForKey:@"none"] addObject:@2];
+  SAME(b->_none, @[ @2 ]);
+  NSMutableArray *given = [NSMutableArray arrayWithObject:@1];
+  b.set = given;
+  [[b mutableArrayValueForKey:@"set"] addObject:@2];
+  SAME(b.set, (@[ @1, @2 ]));
+  INT(given.count, 1);
+
+  NSMutableSet *group = b->_group = [NSMutableSet setWithObject:@1];
+  NSMutableSet *s = [b mutableSetValueForKey:@"group"];
+  [s addObject:@2];
+  [s removeObject:@1];
+  CHECK(b->_group == group);
+  SAME(group, [NSSet setWithObject:@2]);
+  b->_fixedGroup = [NSSet setWithObject:@1];
+  [[b mutableSetValueForKey:@"fixedGroup"] addObject:@2];
+  SAME(b->_fixedGroup, ([NSSet setWithObjects:@1, @2, nil]));
+
+  NSMutableOrderedSet *row = b->_row = [NSMutableOrderedSet orderedSetWithArray:@[ @1, @2, @3 ]];
+  NSMutableOrderedSet *o = [b mutableOrderedSetValueForKey:@"row"];
+  [o addObject:@4];
+  [o addObject:@2];  // is there
+  [o removeObject:@1];
+  CHECK(b->_row == row && o.count == 3 && [o containsObject:@4] && ![o containsObject:@1] && [o indexOfObject:@3] == 1);
+  SAME(row.array, (@[ @2, @3, @4 ]));
+  [o exchangeObjectAtIndex:0 withObjectAtIndex:2];
+  SAME(row.array, (@[ @4, @3, @2 ]));
+  [o sortUsingComparator:^(id x, id y) { return [x compare:y]; }];
+  SAME(o.array, (@[ @2, @3, @4 ]));
+  o[1] = @7;
+  [o moveObjectsAtIndexes:[NSIndexSet indexSetWithIndex:0] toIndex:2];
+  SAME(row.array, (@[ @7, @4, @2 ]));
+  CHECK([o isEqual:row] && [o.set isEqual:row.set] && [[o copy] isEqual:row]);
+  b->_fixedRow = [NSOrderedSet orderedSetWithObject:@1];
+  [[b mutableOrderedSetValueForKey:@"fixedRow"] insertObject:@0 atIndex:0];
+  SAME(b->_fixedRow.array, (@[ @0, @1 ]));
+  b.next = [Bare new];
+  [[b mutableOrderedSetValueForKeyPath:@"next.steps"] unionSet:[NSSet setWithObject:@5]];
+  SAME(b.next.steps.array, @[ @5 ]);
+}
 void check_kvc(void) {
   Person *p = [Person new];
   [p setValue:@"Ann" forKey:@"name"];
@@ -274,6 +345,7 @@ void check_kvc(void) {
   SAME(p.name, @"Cy");
   [[p mutableArrayValueForKey:@"friends"] removeObjectAtIndex:1];
   INT(p.friends.count, 1);
+  check_variables();
 }
 
 // ---- KVO ----
@@ -399,6 +471,22 @@ void check_kvo(void) {
        @"friends kind=2 new=[3] indexes=2; friends kind=3 old=[1] indexes=0; friends kind=4 old=[2] new=[9] indexes=0");
   SAME(p.friends, (@[ @9, @3 ]));
   [p removeObserver:w forKeyPath:@"friends"];
+  Bare *bare = [Bare new];
+  bare->_list = [NSMutableArray arrayWithObject:@1];
+  bare->_group = [NSMutableSet setWithObject:@1];
+  bare->_row = [NSMutableOrderedSet orderedSetWithObject:@1];
+  for (NSString *key in @[ @"list", @"group", @"row" ])
+    [bare addObserver:w forKeyPath:key options:BOTH context:NULL];
+  m = [bare mutableArrayValueForKey:@"list"];
+  [m addObject:@2];
+  [m removeObjectAtIndex:0];
+  SAME([w take], @"list kind=2 new=[2] indexes=1; list kind=3 old=[1] indexes=0");
+  [[bare mutableSetValueForKey:@"group"] addObject:@2];
+  SAME([w take], F(@"group kind=2 new=%@", [NSSet setWithObject:@2]));
+  [[bare mutableOrderedSetValueForKey:@"row"] addObject:@2];
+  [[bare mutableOrderedSetValueForKey:@"row"] removeObject:@1];
+  SAME([w take], @"row kind=2 new=[2] indexes=1; row kind=3 old=[1] indexes=0");
+  for (NSString *key in @[ @"list", @"group", @"row" ]) [bare removeObserver:w forKeyPath:key];
   Manual *man = [Manual new];
   [man addObserver:w forKeyPath:@"value" options:BOTH context:NULL];
   man.value = 0;
