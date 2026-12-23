@@ -4,6 +4,7 @@ An app of thirdparty/apps/<Name>/ is built as one of apps/ (see build.py). Two m
 LIBRARIES   names from the table below, one a line. Those with "framework" are embedded as dynamic frameworks, as CocoaPods'
             use_frameworks! and Carthage do, the others are linked in.
 SOURCES     sources, a prefix header (.pch) or folders to include, as globs below build/thirdparty/src: a library's example or tests.
+            A line with ! in front takes files out again.
 """
 import pathlib
 import shutil
@@ -39,9 +40,10 @@ class Parts:
 
     def __init__(self, b, folder):
         self.b, self.src, self.names = b, b.OUT / "thirdparty" / "src", lines(folder / "LIBRARIES")
-        for name in {*(n for n in self.names if "own" not in LIBRARIES[n]), *(s.split("/")[0] for s in lines(folder / "SOURCES"))}:
+        for name in {*(n for n in self.names if "own" not in LIBRARIES[n]), *(s.lstrip("!").split("/")[0] for s in lines(folder / "SOURCES"))}:
             fetch.fetch(self.src, name)
-        self.extra = [p for s in lines(folder / "SOURCES") for p in self.glob(self.src, s)]
+        self.extra = [p for s in lines(folder / "SOURCES") if s[0] != "!" for p in self.glob(self.src, s)]
+        self.extra = [p for p in self.extra if p not in {q for s in lines(folder / "SOURCES") if s[0] == "!" for q in self.glob(self.src, s[1:])}]
         self.sources = [p for p in self.extra if p.suffix in (".m", ".c")]
         self.pch = [p for p in self.extra if p.suffix == ".pch"]
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]

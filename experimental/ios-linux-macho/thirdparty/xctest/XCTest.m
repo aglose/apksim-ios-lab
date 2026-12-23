@@ -134,11 +134,11 @@ NSString *xct_text(const void *v, const char *type) {
   return self;
 }
 - (instancetype)initWithKeyPath:(NSString *)path object:(id)object expectedValue:(id)value {
-  return [self initWithKeyPath:path object:object expectedValue:value options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew];
+  return [self initWithKeyPath:path object:object expectedValue:value options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld];
 }
 - (instancetype)initWithKeyPath:(NSString *)path object:(id)object {
   _any = YES;
-  return [self initWithKeyPath:path object:object expectedValue:nil options:NSKeyValueObservingOptionNew];
+  return [self initWithKeyPath:path object:object expectedValue:nil options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld];
 }
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
   if (self.met) return;

@@ -169,6 +169,10 @@ void CheckJSON(void) {
   NSMutableDictionary *m = [NSJSONSerialization JSONObjectWithData:D(@"{\"a\":[]}") options:NSJSONReadingMutableContainers error:NULL];
   [m[@"a"] addObject:@1];
   EQ(m, (@{@"a" : @[@1]}));
+  NSError *half = nil;
+  NSString *lone = [NSString stringWithFormat:@"%C", (unichar)0xD800];
+  EQ([NSJSONSerialization dataWithJSONObject:@{lone : @1} options:0 error:&half], nil);
+  EQI(half.code, NSPropertyListWriteInvalidError);
   EQ([NSJSONSerialization JSONObjectWithData:[@"[\"é\"]" dataUsingEncoding:NSUTF16StringEncoding] options:0 error:NULL], @[@"é"]);
   EQ([NSJSONSerialization JSONObjectWithData:[@"[\"é\"]" dataUsingEncoding:NSUTF32LittleEndianStringEncoding] options:0 error:NULL], @[@"é"]);
   EQ([NSJSONSerialization JSONObjectWithData:D(@"{a:'b', /* c */ d:[0x10,+1,.5,],}") options:NSJSONReadingJSON5Allowed error:NULL],

@@ -343,6 +343,11 @@ void CheckState(void) {
   };
   NSURLRequest *(^of)(NSString *) = ^(NSString *path) { return [NSURLRequest requestWithURL:at(path)]; };
   NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+  config.HTTPAdditionalHeaders = @{@"X-Kept" : @"yes"};
+  NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:config requiringSecureCoding:YES error:NULL];
+  NSURLSessionConfiguration *back = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSURLSessionConfiguration class] fromData:archive error:NULL];
+  EQ(back.HTTPAdditionalHeaders, config.HTTPAdditionalHeaders);
+  EQI(back.HTTPCookieStorage != nil && back.HTTPCookieStorage != NSHTTPCookieStorage.sharedHTTPCookieStorage, YES);  // still keeps nothing
   config.URLCache = cache(100000);
   EQ(get([NSURLSession sessionWithConfiguration:config], @"/cached/disk").text, @"copy 1");
   c = [[NSCachedURLResponse alloc] initWithResponse:[[NSURLResponse alloc] initWithURL:at(@"/own") MIMEType:@"text/x-own" expectedContentLength:3

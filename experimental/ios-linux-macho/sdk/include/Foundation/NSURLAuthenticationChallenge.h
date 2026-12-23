@@ -4,7 +4,7 @@
 #include <Foundation/NSData.h>
 #include <Foundation/NSError.h>
 @class NSURLResponse;
-typedef struct __SecTrust *SecTrustRef;
+#include <Security/Security.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSUInteger, NSURLCredentialPersistence) {
   NSURLCredentialPersistenceNone,

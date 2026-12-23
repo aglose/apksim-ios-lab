@@ -434,7 +434,7 @@ static BOOL decode(APXBuf *b, const uint8_t *s, NSUInteger n, NSStringEncoding e
   if (e == NSUTF8StringEncoding) {
     return buf_utf8(b, s, n, YES);
   } else if (is_utf16(e)) {
-    BOOL big = e == NSUTF16BigEndianStringEncoding;
+    BOOL big = e != NSUTF16LittleEndianStringEncoding;  // also without a byte order mark
     if (e == NSUnicodeStringEncoding && n >= 2 && (s[0] ^ s[1]) == 1 && (s[0] | s[1]) == 0xFF) {
       big = s[0] == 0xFE;
       s += 2;
@@ -447,10 +447,11 @@ static BOOL decode(APXBuf *b, const uint8_t *s, NSUInteger n, NSStringEncoding e
     }
     return n % 2 == 0;
   } else if (is_utf32(e)) {
-    BOOL big = e == NSUTF32BigEndianStringEncoding;
+    BOOL big = e != NSUTF32LittleEndianStringEncoding;
     if (e == NSUTF32StringEncoding && n >= 4) {
       static const uint8_t le[4] = {0xFF, 0xFE, 0, 0}, be[4] = {0, 0, 0xFE, 0xFF};
-      if (!memcmp(s, le, 4) || (big = !memcmp(s, be, 4))) { s += 4; n -= 4; }
+      big = memcmp(s, le, 4) != 0;
+      if (!big || !memcmp(s, be, 4)) { s += 4; n -= 4; }
     }
     for (NSUInteger i = 0; i + 3 < n; i += 4) {
       uint32_t c = big ? (uint32_t)s[i] << 24 | (uint32_t)s[i + 1] << 16 | (uint32_t)s[i + 2] << 8 | s[i + 3]

@@ -1,5 +1,15 @@
 #import "URLSession_Private.h"
 
+// Not in the header, but libraries that archive their sessions find that it can be encoded.
+@interface NSURLSessionConfiguration () <NSSecureCoding>
+@end
+static NSArray *coded(void) {
+  return @[ @"requestCachePolicy", @"timeoutIntervalForRequest", @"timeoutIntervalForResource", @"networkServiceType", @"allowsCellularAccess",
+            @"allowsExpensiveNetworkAccess", @"allowsConstrainedNetworkAccess", @"waitsForConnectivity", @"discretionary", @"sharedContainerIdentifier",
+            @"sessionSendsLaunchEvents", @"connectionProxyDictionary", @"HTTPShouldUsePipelining", @"HTTPShouldSetCookies", @"HTTPCookieAcceptPolicy",
+            @"HTTPAdditionalHeaders", @"HTTPMaximumConnectionsPerHost", @"shouldUseExtendedBackgroundIdleMode" ];
+}
+
 @implementation NSURLSessionConfiguration {
   NSString *_identifier;
 }
@@ -34,6 +44,23 @@
   c.sessionSendsLaunchEvents = YES;
   c.waitsForConnectivity = YES;
   return c;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  for (NSString *key in coded()) [c encodeObject:[self valueForKey:key] forKey:key];
+  [c encodeObject:_identifier forKey:@"identifier"];
+  [c encodeBool:_HTTPCookieStorage != NSHTTPCookieStorage.sharedHTTPCookieStorage forKey:@"ephemeral"];  // stores are not encoded
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  NSString *identifier = [c decodeObjectOfClass:[NSString class] forKey:@"identifier"];
+  self = identifier ? [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:identifier]
+         : [c decodeBoolForKey:@"ephemeral"] ? NSURLSessionConfiguration.ephemeralSessionConfiguration : [self _initApx];
+  NSSet *kinds = [NSSet setWithObjects:[NSNumber class], [NSString class], [NSDictionary class], [NSArray class], nil];
+  for (NSString *key in coded()) {
+    id v = [c decodeObjectOfClasses:kinds forKey:key];
+    if (v) [self setValue:v forKey:key];
+  }
+  return self;
 }
 - (NSString *)identifier { return _identifier; }
 - (id)copyWithZone:(NSZone *)zone {
