@@ -94,10 +94,13 @@ python3 tests/headers.py              # after `build.py frameworks`: every decla
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
 under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.
 
-The `test` stage of the Dockerfile holds the runner, the apps and their checks; running it runs everything
-(`.github/workflows/ios-linux-macho.yml` does, on an arm64 machine and under emulation).
+The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
+`tests/host.py`, `tests/control.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
+and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
+`scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py` and `crawl.py`.
 
-`scripts/ios-linux-e2e-check.py RUNNER` runs the launcher, `mcp.py`, `crawl.py` and `apksim serve` with this runner.
+`scripts/ios-linux-e2e-check.py RUNNER` without names also runs `apksim serve` with this runner, which needs `work/apksim.jar`
+and a JDK: by hand, before a change to `Serve*.java` or to the protocol.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
 can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. Storyboards, nibs and `Assets.car`
