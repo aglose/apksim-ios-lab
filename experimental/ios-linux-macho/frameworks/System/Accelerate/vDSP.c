@@ -8,9 +8,10 @@
 #define B b[(vDSP_Stride)i * ib]
 #define C c[(vDSP_Stride)i * ic]
 
-#define VV(name, x, y, value)                                                                                         \
-  void name(const float *x, vDSP_Stride i##x, const float *y, vDSP_Stride i##y, float *c, vDSP_Stride ic, vDSP_Length n) { \
-    EACH C = value;                                                                                                   \
+#define VV(name, x, y, value) \
+  void name(const float *x, vDSP_Stride i##x, const float *y, vDSP_Stride i##y, float *c, vDSP_Stride ic, \
+            vDSP_Length n) { \
+    EACH C = value; \
   }
 VV(vDSP_vadd, a, b, A + B)
 VV(vDSP_vsub, b, a, A - B)
@@ -27,7 +28,8 @@ VV(vDSP_vmin, a, b, A < B ? A : B)
 VS(vDSP_vsadd, A + s)
 VS(vDSP_vsmul, A * s)
 VS(vDSP_vsdiv, A / s)
-void vDSP_vsmsa(const float *a, vDSP_Stride ia, const float *b, const float *c, float *d, vDSP_Stride id, vDSP_Length n) {
+void vDSP_vsmsa(const float *a, vDSP_Stride ia, const float *b, const float *c, float *d, vDSP_Stride id,
+                vDSP_Length n) {
   const float times = *b, plus = *c;
   EACH d[(vDSP_Stride)i * id] = A * times + plus;
 }
@@ -46,7 +48,8 @@ void vDSP_vramp(const float *start, const float *step, float *c, vDSP_Stride ic,
   const float from = *start, by = *step;
   EACH C = from + (float)i * by;
 }
-void vDSP_vclip(const float *a, vDSP_Stride ia, const float *low, const float *high, float *d, vDSP_Stride id, vDSP_Length n) {
+void vDSP_vclip(const float *a, vDSP_Stride ia, const float *low, const float *high, float *d, vDSP_Stride id,
+                vDSP_Length n) {
   const float l = *low, h = *high;
   EACH d[(vDSP_Stride)i * id] = A < l ? l : A > h ? h : A;
 }
@@ -54,7 +57,8 @@ void vDSP_vflt16(const short *a, vDSP_Stride ia, float *c, vDSP_Stride ic, vDSP_
 void vDSP_vfix16(const float *a, vDSP_Stride ia, short *c, vDSP_Stride ic, vDSP_Length n) {
   EACH C = A >= 32767 ? 32767 : A <= -32768 ? -32768 : (short)A;
 }
-void vDSP_vdbcon(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n, unsigned int flag) {
+void vDSP_vdbcon(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n,
+                 unsigned int flag) {
   const float zero = *b, times = flag ? 20 : 10;  // 1: amplitudes, 0: powers
   EACH C = times * log10f(A / zero);
 }
@@ -253,9 +257,9 @@ float cblas_snrm2(const int n, const float *x, const int ix) {
   if (ix > 0) for (int i = 0; i < n; i++) sum += (double)x[(long)i * ix] * x[(long)i * ix];
   return (float)sqrt(sum);
 }
-void cblas_sgemm(const enum CBLAS_ORDER order, const enum CBLAS_TRANSPOSE ta, const enum CBLAS_TRANSPOSE tb, const int m,
-                 const int n, const int k, const float alpha, const float *a, const int lda, const float *b, const int ldb,
-                 const float beta, float *c, const int ldc) {
+void cblas_sgemm(const enum CBLAS_ORDER order, const enum CBLAS_TRANSPOSE ta, const enum CBLAS_TRANSPOSE tb,
+                 const int m, const int n, const int k, const float alpha, const float *a, const int lda,
+                 const float *b, const int ldb, const float beta, float *c, const int ldc) {
   if (order == CblasColMajor) {  // the same product, transposed
     cblas_sgemm(CblasRowMajor, tb, ta, n, m, k, alpha, b, ldb, a, lda, beta, c, ldc);
     return;

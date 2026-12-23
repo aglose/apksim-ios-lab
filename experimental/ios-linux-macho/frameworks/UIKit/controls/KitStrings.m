@@ -13,6 +13,8 @@ static NSString *const words[][LANGUAGES + 1] = {
   {@"Redo", @"Wiederholen", @"Rétablir", @"Rehacer", @"Ripristina", @"Opnieuw", @"やり直す"},
   {@"Search", @"Suchen", @"Rechercher", @"Buscar", @"Cerca", @"Zoek", @"検索"},
   {@"Delete", @"Löschen", @"Supprimer", @"Eliminar", @"Elimina", @"Verwijder", @"削除"},
+  {@"Copy", @"Kopieren", @"Copier", @"Copiar", @"Copia", @"Kopieer", @"コピー"},
+  {@"Clear text", @"Text löschen", @"Effacer le texte", @"Borrar texto", @"Cancella testo", @"Wis tekst", @"テキストを消去"},
   {@"Back", @"Zurück", @"Retour", @"Atrás", @"Indietro", @"Terug", @"戻る"},
   {@"More", @"Mehr", @"Plus", @"Más", @"Altro", @"Meer", @"その他"},
   {@"Close", @"Schließen", @"Fermer", @"Cerrar", @"Chiudi", @"Sluit", @"閉じる"},

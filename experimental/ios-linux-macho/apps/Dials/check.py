@@ -263,11 +263,29 @@ def check_effects(app):
     app.wait_text("Showing the front")
     app.expect(near(at(Shot(app), -110, -50), green), "the front after two turns")
 
-    # Particles fall and are gone; the app goes on.
-    app.cmd("tap-text Party")
-    time.sleep(1.5)
-    app.shot("party")
-    time.sleep(3)
+    # Paper in four colours falls from the top past the buttons and is gone; the app goes on.
+    paper = ((255, 59, 48), (255, 204, 0), (52, 199, 89), (0, 122, 255))
+
+    def look(top):
+        p = Shot(app)
+        dots = {p(x, y) for y in range(top, 1500, 6) for x in range(0, p.w, 6)}
+        return {k for k in paper if any(near(c, k, 12) for c in dots)}
+
+    app.expect(not look(0), "paper before the party")
+    seen, low = set(), set()
+    for _ in range(4):  # a slow machine may take the pictures at the wrong moments
+        app.cmd("tap-text Party")
+        end = time.time() + 5
+        while time.time() < end and not (len(seen) == 4 and low):
+            seen |= look(0)
+            if len(seen) == 4 and not low:
+                app.shot("party")
+            low |= look(1180)
+        if len(seen) == 4 and low:
+            break
+    app.expect(len(seen) == 4, f"the colours of the paper: {seen}")
+    app.expect(low, "no paper below the buttons")
+    app.wait_for("the end of the party", lambda: not look(0))
     app.settle()
     app.tap_text("Shake")
     app.wait_text("Shaken 3×")

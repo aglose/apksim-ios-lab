@@ -196,7 +196,8 @@ static const NSUInteger SKPasscodeLength = 4;
         }
     }
     SKSection *quietSection = [SKSection section:L("section.quiet") rows:quiet];
-    quietSection.footer = settings.quietEnabled ? [NSString stringWithFormat:L("section.quiet.footer"), start] : nil;
+    quietSection.footer = settings.quietEnabled ? [NSString stringWithFormat:L("section.quiet.footer"), start]
+                                                : L("section.quiet.footer.off");
 
     return @[
         [SKSection section:L("section.account") rows:@[ [SKRow row:@"name" title:L("row.name") accessory:_nameField], passcode ]],

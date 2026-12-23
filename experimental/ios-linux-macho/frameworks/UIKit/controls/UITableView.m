@@ -135,6 +135,10 @@ HEIGHT(setSectionHeaderTopPadding, _sectionHeaderTopPadding)
   if (i.left < 0) i.left = [self _apxMargin];
   return i;
 }
+- (void)setInsetsContentViewsToSafeArea:(BOOL)insets {
+  _insetsContentViewsToSafeArea = insets;
+  [self _apxRestyle];
+}
 - (void)setBackgroundView:(UIView *)view {
   if (view == _backgroundView) return;
   [_backgroundView removeFromSuperview];
@@ -167,6 +171,12 @@ HEIGHT(setSectionHeaderTopPadding, _sectionHeaderTopPadding)
 // ---- Counts and heights ----
 
 - (double)_apxMargin { return self.bounds.size.width >= 414 ? 20 : 16; }
+// What the content views of rows, headers and footers leave free at the sides.
+- (UIEdgeInsets)_apxContentSafe {
+  if (!_insetsContentViewsToSafeArea || _style == UITableViewStyleInsetGrouped) return UIEdgeInsetsZero;
+  UIEdgeInsets s = self.safeAreaInsets;
+  return UIEdgeInsetsMake(0, s.left, 0, s.right);
+}
 - (double)_apxSide {  // how far rows are from the sides
   if (_style != UITableViewStyleInsetGrouped) return 0;
   UIEdgeInsets s = self.safeAreaInsets;
@@ -273,10 +283,18 @@ static NSArray<NSNumber *> *counts(UITableView *t) {
     if (old->_footer == footer) v = old;
   if (v) [_titlePool removeObjectIdenticalTo:v];
   else v = [[UITableViewHeaderFooterView alloc] initWithReuseIdentifier:nil];
-  v->_grouped = _style != UITableViewStylePlain;
   v->_footer = footer;
-  v->_margin = [self _apxMargin];
+  [self _apxDressHeader:v];
   return v;
+}
+- (void)_apxDressHeader:(UITableViewHeaderFooterView *)v {
+  UIEdgeInsets safe = [self _apxContentSafe];
+  double margin = [self _apxMargin];
+  v->_grouped = _style != UITableViewStylePlain;
+  if (v->_margin == margin && UIEdgeInsetsEqualToEdgeInsets(v->_safe, safe)) return;
+  v->_margin = margin;
+  v->_safe = safe;
+  [v setNeedsLayout];
 }
 
 - (void)_apxPlaceSection:(ApxTableSection *)s {
@@ -380,10 +398,7 @@ static id from_nib(id nib) {
     if (!source) return nil;
     v = is_class(source) ? [[source alloc] initWithReuseIdentifier:identifier] : from_nib(source);
   }
-  if ([v isKindOfClass:[UITableViewHeaderFooterView class]]) {
-    v->_grouped = _style != UITableViewStylePlain;
-    v->_margin = [self _apxMargin];
-  }
+  if ([v isKindOfClass:[UITableViewHeaderFooterView class]]) [self _apxDressHeader:v];
   return v;
 }
 // Out of sight: the delegate is told, and the cell can be used again.
@@ -404,8 +419,7 @@ static id from_nib(id nib) {
 - (void)_apxDress:(UITableViewCell *)c at:(NSIndexPath *)path {
   ApxTableSection *s = _sections[path.section];
   BOOL grouped = _style != UITableViewStylePlain;
-  UIEdgeInsets safe = _insetsContentViewsToSafeArea && _style != UITableViewStyleInsetGrouped ? self.safeAreaInsets
-                                                                                             : UIEdgeInsetsZero;
+  UIEdgeInsets safe = [self _apxContentSafe];
   c->_table = self;
   c->_path = path;
   c->_grouped = grouped;
@@ -510,6 +524,11 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   if (_dressAll) {
     _dressAll = NO;
     for (NSIndexPath *p in _cells) [self _apxDress:_cells[p] at:p];
+    for (ApxTableSection *s in _sections) {
+      UITableViewHeaderFooterView *top = [self _apxHeaderView:s->headerView], *end = [self _apxHeaderView:s->footerView];
+      if (top) [self _apxDressHeader:top];
+      if (end) [self _apxDressHeader:end];
+    }
   }
   [self _apxShowRows];
   [self _apxPlace];
@@ -637,8 +656,8 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   }
   if ([v isKindOfClass:[UITableViewHeaderFooterView class]]) {
     UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
-    h->_grouped = _style != UITableViewStylePlain, h->_footer = footer;
-    h->_margin = [self _apxMargin];
+    h->_footer = footer;
+    [self _apxDressHeader:h];
     // Pinned plain headers cover the rows below them.
     if (!h->_grouped && !h.backgroundColor && !h.backgroundView && !h.backgroundConfiguration)
       h.backgroundColor = self.backgroundColor;
