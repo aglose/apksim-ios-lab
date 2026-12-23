@@ -20,6 +20,8 @@ CG_EXTERN void CTRunGetAdvances(CTRunRef run, CFRange range, CGSize buffer[]);
 CG_EXTERN void CTRunGetStringIndices(CTRunRef run, CFRange range, CFIndex buffer[]);
 CG_EXTERN double CTRunGetTypographicBounds(CTRunRef run, CFRange range, CGFloat *ascent, CGFloat *descent,
                                            CGFloat *leading);
+CG_EXTERN CGRect CTRunGetImageBounds(CTRunRef run, CGContextRef context, CFRange range);
+CG_EXTERN CGAffineTransform CTRunGetTextMatrix(CTRunRef run);
 CG_EXTERN void CTRunDraw(CTRunRef run, CGContextRef context, CFRange range);
 CG_END_AUDITED
 #endif

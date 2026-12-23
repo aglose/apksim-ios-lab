@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
     colors_and_fonts();
     text();
     core_text();
+    shapes();
     pages();
     right_to_left();
     images();

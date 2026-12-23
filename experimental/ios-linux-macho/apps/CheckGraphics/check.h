@@ -44,6 +44,7 @@ void core_graphics(void);
 void colors_and_fonts(void);
 void text(void);
 void core_text(void);
+void shapes(void);
 void pages(void);
 void right_to_left(void);
 void images(void);

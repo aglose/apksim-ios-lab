@@ -32,5 +32,7 @@ CG_EXTERN double CTLineGetTrailingWhitespaceWidth(CTLineRef line);
 CG_EXTERN CGRect CTLineGetImageBounds(CTLineRef line, CGContextRef context);
 CG_EXTERN CFIndex CTLineGetStringIndexForPosition(CTLineRef line, CGPoint position);
 CG_EXTERN CGFloat CTLineGetOffsetForStringIndex(CTLineRef line, CFIndex charIndex, CGFloat *secondaryOffset);
+CG_EXTERN void CTLineEnumerateCaretOffsets(CTLineRef line, void (^block)(double offset, CFIndex charIndex,
+                                                                         bool leadingEdge, bool *stop));
 CG_END_AUDITED
 #endif

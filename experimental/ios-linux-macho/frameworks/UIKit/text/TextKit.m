@@ -1,6 +1,7 @@
 // TextKit 1 on the kit's own text layout (gfx/ApxTextLayout): a layout manager lays out its text storage into its
 // containers, one ApxTextLayout each. Glyphs are characters.
 #import "TextKit_Private.h"
+#import "UIKit/gfx/ApxTextShape.h"
 #include "apx.h"
 
 NSNotificationName const NSTextStorageWillProcessEditingNotification = @"NSTextStorageWillProcessEditingNotification",
@@ -166,7 +167,6 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
 }
 - (void)setExclusionPaths:(NSArray<UIBezierPath *> *)paths {
   _exclusionPaths = [paths copy] ?: @[];
-  if (paths.count) apx_gap("NSTextContainer.exclusionPaths: text is not laid out around paths");
   [self _apxChanged];
 }
 - (BOOL)isSimpleRectangularTextContainer { return !_exclusionPaths.count; }
@@ -291,6 +291,17 @@ SET(BOOL, set_apxSecure, __apxSecure)
   l.plainLinks = __apxLinkAttributes != nil;
   l.defaultFont = __apxEmptyFont;
   l.secure = __apxSecure;
+  if (c.exclusionPaths.count && room) {
+    ApxTextShape *shape = [[ApxTextShape alloc] init];
+    CGAffineTransform map = CGAffineTransformMakeTranslation(-c.lineFragmentPadding, 0);
+    for (UIBezierPath *p in c.exclusionPaths)  // the padding is at both ends of every piece of a line
+      [shape addPath:p.CGPath
+                 map:map
+             evenOdd:p.usesEvenOddFillRule
+                hole:YES
+              margin:CGSizeMake(c.lineFragmentPadding, 0)];
+    l.spans = [shape spansInWidth:room];
+  }
   return l;
 }
 - (CGSize)_apxSizeOf:(NSTextContainer *)c forWidth:(CGFloat)width {
