@@ -105,6 +105,15 @@ void check_keychain(void) {
   INT(copy(with(with(all, S(kSecAttrAccount), @"bob"), S(kSecAttrSynchronizable), S(kSecAttrSynchronizableAny)), &got),
       errSecSuccess);
   INT([got count], 2);
+  // Any is also an answer where something is added or changed, as if nothing was said.
+  NSDictionary *any = with(password(@"any", @"ann"), S(kSecAttrSynchronizable), S(kSecAttrSynchronizableAny));
+  INT(SecItemAdd(D(with(any, S(kSecValueData), data(@"one"))), NULL), errSecSuccess);
+  INT(SecItemUpdate(D(any),
+                    D((@{S(kSecValueData) : data(@"two"), S(kSecAttrSynchronizable) : S(kSecAttrSynchronizableAny)}))),
+      errSecSuccess);
+  INT(copy(with(password(@"any", @"ann"), S(kSecReturnData), @YES), &got), errSecSuccess);
+  SAME(got, data(@"two"));
+  INT(SecItemDelete(D(any)), errSecSuccess);
 
   // References that last.
   CFTypeRef added = NULL;
