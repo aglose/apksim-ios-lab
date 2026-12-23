@@ -908,6 +908,24 @@ static void stackMeanwhile(UIWindow *w) {
   until(^{ return [heard containsObject:@"C.+did"]; });
   CHECK([n.viewControllers isEqual:(@[ a, b, c ])] && c.view.window, "a push after a pop that was called off", "%s",
         n.viewControllers.description.UTF8String);
+
+  n.delegate = nil;
+  // One that is popped while the stack is covered is let go of, though no move takes it away.
+  __weak Page *gone;
+  start(@[ a ]);
+  @autoreleasepool {
+    Page *e = gone = [Page named:@"E"];
+    [n pushViewController:e animated:YES];
+    until(^{ return [heard containsObject:@"E.didMove"]; });
+    spin(0.05);
+  }
+  @autoreleasepool {
+    present(n, [Page named:@"M"], UIModalPresentationFullScreen, NO);
+    [n popViewControllerAnimated:NO];
+    dismiss(n, NO);
+    spin(0.1);
+  }
+  CHECK(!gone && a.view.window, "a page that is popped out of sight is freed", "it is not");
   take();
 }
 

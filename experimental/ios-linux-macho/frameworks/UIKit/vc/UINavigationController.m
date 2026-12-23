@@ -339,9 +339,11 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   }
   t.finished = ^(BOOL completed) {
     UIViewController *goes = completed ? from : to, *stays = completed ? to : from;
+    NSArray<UIViewController *> *came = self->_comingStack;
+    self->_comingStack = nil;  // or it would keep them when they leave without another move
     if (completed) {
       self->_shown = to;
-      self->_shownStack = self->_comingStack;
+      self->_shownStack = came;
       if (b.superview != self->_content) [self->_content addSubview:b];
       b.transform = CGAffineTransformIdentity;
       b.frame = [self _apxFrameFor:to];
