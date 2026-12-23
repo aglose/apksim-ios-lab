@@ -787,41 +787,174 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   @package
   id _object;
   NSCollectionChangeType _type;
-  NSUInteger _index;
+  NSUInteger _index, _associated;
 }
 + (id)changeWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i {
-  NSOrderedCollectionChange *c = [[[self alloc] init] autorelease];
-  c->_object = [o retain];
-  c->_type = type;
-  c->_index = i;
-  return c;
+  return [self changeWithObject:o type:type index:i associatedIndex:NSNotFound];
+}
++ (id)changeWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i associatedIndex:(NSUInteger)other {
+  return [[[self alloc] initWithObject:o type:type index:i associatedIndex:other] autorelease];
+}
+- (id)initWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i {
+  return [self initWithObject:o type:type index:i associatedIndex:NSNotFound];
+}
+- (id)initWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i associatedIndex:(NSUInteger)other {
+  if ((self = [super init])) {
+    _object = [o retain];
+    _type = type;
+    _index = i;
+    _associated = other;
+  }
+  return self;
 }
 - (void)dealloc { [_object release]; [super dealloc]; }
 - (id)object { return _object; }
 - (NSCollectionChangeType)changeType { return _type; }
 - (NSUInteger)index { return _index; }
-- (NSUInteger)associatedIndex { return NSNotFound; }
+- (NSUInteger)associatedIndex { return _associated; }
+- (BOOL)isEqual:(id)other {
+  if (![other isKindOfClass:[NSOrderedCollectionChange class]]) return NO;
+  NSOrderedCollectionChange *o = other;
+  return o->_type == _type && o->_index == _index && o->_associated == _associated &&
+         (o->_object == _object || [o->_object isEqual:_object]);
+}
+- (NSUInteger)hash { return _index * 31 + (NSUInteger)_type + [_object hash]; }
 @end
 @implementation NSOrderedCollectionDifference {
   @package
-  NSArray *_insertions, *_removals;
+  NSArray *_insertions, *_removals, *_order;
 }
-- (void)dealloc { [_insertions release]; [_removals release]; [super dealloc]; }
+- (id)init { return [self initWithChanges:@[]]; }
+- (id)initWithChanges:(NSArray *)changes {
+  NSIndexSet *none = [NSIndexSet indexSet];
+  return [self initWithInsertIndexes:none insertedObjects:nil removeIndexes:none removedObjects:nil
+                   additionalChanges:changes];
+}
+- (id)initWithInsertIndexes:(NSIndexSet *)inserts
+            insertedObjects:(NSArray *)inserted
+              removeIndexes:(NSIndexSet *)removes
+             removedObjects:(NSArray *)removed {
+  return [self initWithInsertIndexes:inserts
+                     insertedObjects:inserted
+                       removeIndexes:removes
+                      removedObjects:removed
+                   additionalChanges:@[]];
+}
+- (id)initWithInsertIndexes:(NSIndexSet *)inserts
+            insertedObjects:(NSArray *)inserted
+              removeIndexes:(NSIndexSet *)removes
+             removedObjects:(NSArray *)removed
+          additionalChanges:(NSArray *)changes {
+  if ((inserted && [inserted count] != [inserts count]) || (removed && [removed count] != [removes count]))
+    APXRaise(NSInvalidArgumentException, @"*** %@: as many objects as indexes are needed", APXMethodName(self, _cmd));
+  if (!(self = [super init])) return nil;
+  NSMutableArray *in = [NSMutableArray array], *out = [NSMutableArray array];
+  for (int type = NSCollectionChangeInsert; type <= NSCollectionChangeRemove; type++) {
+    BOOL remove = type == NSCollectionChangeRemove;
+    NSArray *objects = remove ? removed : inserted;
+    __block NSUInteger n = 0;
+    [remove ? removes : inserts enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+      id o = objects ? [objects objectAtIndex:n++] : nil;
+      [remove ? out : in addObject:[NSOrderedCollectionChange changeWithObject:o type:type index:i]];
+    }];
+  }
+  for (NSOrderedCollectionChange *c in changes) [c->_type == NSCollectionChangeRemove ? out : in addObject:c];
+  NSComparator by_index = ^NSComparisonResult(NSOrderedCollectionChange *x, NSOrderedCollectionChange *y) {
+    return x->_index < y->_index ? NSOrderedAscending : x->_index > y->_index ? NSOrderedDescending : NSOrderedSame;
+  };
+  for (NSMutableArray *a in @[ in, out ]) {
+    [a sortUsingComparator:by_index];
+    for (NSUInteger i = 1; i < [a count]; i++)
+      if (!by_index([a objectAtIndex:i - 1], [a objectAtIndex:i]))
+        APXRaise(NSInvalidArgumentException, @"*** %@: two changes of one kind at index %lu", APXMethodName(self, _cmd),
+                 (unsigned long)((NSOrderedCollectionChange *)[a objectAtIndex:i])->_index);
+  }
+  _insertions = [in copy];
+  _removals = [out copy];
+  _order = [[[[out reverseObjectEnumerator] allObjects] arrayByAddingObjectsFromArray:in] retain];
+  return self;
+}
+- (void)dealloc { [_insertions release]; [_removals release]; [_order release]; [super dealloc]; }
 - (NSArray *)insertions { return _insertions; }
 - (NSArray *)removals { return _removals; }
-- (BOOL)hasChanges { return [_insertions count] || [_removals count]; }
+- (BOOL)hasChanges { return [_order count] != 0; }
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
+  return [_order countByEnumeratingWithState:s objects:b count:n];
+}
+- (NSOrderedCollectionDifference *)differenceByTransformingChangesWithBlock:
+    (NSOrderedCollectionChange<id> * (NS_NOESCAPE ^)(NSOrderedCollectionChange<id> *))block {
+  NSMutableArray *changes = [NSMutableArray array];
+  for (NSOrderedCollectionChange *c in _order) [changes addObject:block(c)];
+  return [[[NSOrderedCollectionDifference alloc] initWithChanges:changes] autorelease];
+}
+- (id)inverseDifference {
+  return [self differenceByTransformingChangesWithBlock:^(NSOrderedCollectionChange *c) {
+    NSCollectionChangeType type =
+        c->_type == NSCollectionChangeInsert ? NSCollectionChangeRemove : NSCollectionChangeInsert;
+    return [NSOrderedCollectionChange changeWithObject:c->_object type:type index:c->_index
+                                       associatedIndex:c->_associated];
+  }];
+}
+- (BOOL)isEqual:(id)other {
+  return [other isKindOfClass:[NSOrderedCollectionDifference class]] &&
+         [((NSOrderedCollectionDifference *)other)->_order isEqualToArray:_order];
+}
+- (NSUInteger)hash { return [_order hash]; }
 @end
+// Names the other half in a removal and an insertion of one object, when there is only one of each.
+static void infer_moves(NSMutableArray *in, NSMutableArray *out, BOOL (^same)(id, id)) {
+  for (NSUInteger i = 0; i < [out count]; i++) {
+    NSOrderedCollectionChange *gone = [out objectAtIndex:i], *new = nil;
+    NSUInteger at = 0, twins = 0, n = 0;
+    for (NSOrderedCollectionChange *c in out) twins += same(gone->_object, c->_object);
+    if (twins > 1) continue;
+    for (NSOrderedCollectionChange *c in in) {
+      if (same(gone->_object, c->_object)) { new = c; at = n; twins++; }
+      n++;
+    }
+    if (twins != 2) continue;
+    NSUInteger from = gone->_index, to = new->_index;
+    [out replaceObjectAtIndex:i withObject:[NSOrderedCollectionChange changeWithObject:gone->_object
+                                                                                  type:NSCollectionChangeRemove
+                                                                                 index:from
+                                                                       associatedIndex:to]];
+    [in replaceObjectAtIndex:at withObject:[NSOrderedCollectionChange changeWithObject:new->_object
+                                                                                  type:NSCollectionChangeInsert
+                                                                                 index:to
+                                                                       associatedIndex:from]];
+  }
+}
+static void drop_objects(NSMutableArray *changes) {
+  for (NSUInteger i = 0; i < [changes count]; i++) {
+    NSOrderedCollectionChange *c = [changes objectAtIndex:i];
+    c = [NSOrderedCollectionChange changeWithObject:nil type:c->_type index:c->_index associatedIndex:c->_associated];
+    [changes replaceObjectAtIndex:i withObject:c];
+  }
+}
 @implementation NSArray (NSArrayDiffing)
 - (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other {
+  return [self differenceFromArray:other withOptions:0];
+}
+- (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other
+                                           withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options {
+  return [self differenceFromArray:other
+                       withOptions:options
+              usingEquivalenceTest:^BOOL(id x, id y) { return x == y || [x isEqual:y]; }];
+}
+- (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other
+                                           withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options
+                                  usingEquivalenceTest:(BOOL(NS_NOESCAPE ^)(id, id))same {
   // The longest common subsequence after cutting equal ends.
   NSUInteger n = [other count], m = [self count], head = 0, tail = 0;
-  while (head < n && head < m && [[other objectAtIndex:head] isEqual:[self objectAtIndex:head]]) head++;
+  while (head < n && head < m && same([other objectAtIndex:head], [self objectAtIndex:head])) head++;
   while (tail < n - head && tail < m - head &&
-         [[other objectAtIndex:n - 1 - tail] isEqual:[self objectAtIndex:m - 1 - tail]]) tail++;
+         same([other objectAtIndex:n - 1 - tail], [self objectAtIndex:m - 1 - tail])) tail++;
   NSUInteger a = n - head - tail, b = m - head - tail;
   uint32_t *len = calloc((a + 1) * (b + 1), sizeof *len);
 #define LEN(i, j) len[(i) * (b + 1) + (j)]
-#define SAME_AT(i, j) [[other objectAtIndex:head + (i)] isEqual:[self objectAtIndex:head + (j)]]
+#define SAME_AT(i, j) same([other objectAtIndex:head + (i)], [self objectAtIndex:head + (j)])
   for (NSUInteger i = a; i--;)
     for (NSUInteger j = b; j--;) LEN(i, j) = SAME_AT(i, j) ? LEN(i + 1, j + 1) + 1 : MAX(LEN(i + 1, j), LEN(i, j + 1));
   NSMutableArray *in = [NSMutableArray array], *out = [NSMutableArray array];
@@ -840,10 +973,11 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
     }
   }
   free(len);
-  NSOrderedCollectionDifference *d = [[[NSOrderedCollectionDifference alloc] init] autorelease];
-  d->_insertions = [in copy];
-  d->_removals = [out copy];
-  return d;
+  if (options & NSOrderedCollectionDifferenceCalculationInferMoves) infer_moves(in, out, same);
+  if (options & NSOrderedCollectionDifferenceCalculationOmitInsertedObjects) drop_objects(in);
+  if (options & NSOrderedCollectionDifferenceCalculationOmitRemovedObjects) drop_objects(out);
+  [in addObjectsFromArray:out];
+  return [[[NSOrderedCollectionDifference alloc] initWithChanges:in] autorelease];
 }
 - (NSArray *)arrayByApplyingDifference:(NSOrderedCollectionDifference *)d {
   NSMutableArray *a = [[self mutableCopy] autorelease];
