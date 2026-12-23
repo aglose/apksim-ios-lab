@@ -42,6 +42,7 @@ void apx_vc_end(UIViewController *vc) {
   if (s == ApxAppearing) {
     vc->_appearance = ApxAppeared;
     [vc viewDidAppear:vc->_appearAnimated];
+    [vc _apxDidAppear];
   } else {
     vc->_appearance = ApxDisappeared;
     [vc viewDidDisappear:vc->_appearAnimated];
@@ -130,6 +131,32 @@ void apx_vc_scrolled(UIView *view) {
   if (!watching) return;
   ApxWeakVC *box = objc_getAssociatedObject(view, &kWatcher);
   if (box) [box->vc _apxScrolled:(UIScrollView *)view];
+}
+
+double apx_vc_visible_top(UIScrollView *scroll) {
+  double top = scroll.adjustedContentInset.top;
+  ApxWeakVC *box = watching ? objc_getAssociatedObject(scroll, &kWatcher) : nil;
+  UIViewController *vc = box ? box->vc : nil;
+  return top - vc._apxCollapsed;
+}
+static UIScrollView *first_scroll(UIView *view, int depth) {
+  if ([view isKindOfClass:[UIScrollView class]]) return (UIScrollView *)view;
+  if (depth <= 0) return nil;
+  for (UIView *sub in view.subviews) {
+    if (sub.hidden) continue;
+    UIScrollView *found = first_scroll(sub, depth - 1);
+    if (found && [found convertRect:found.bounds toView:view].origin.y <= view.safeAreaInsets.top + 1) return found;
+  }
+  return nil;
+}
+UIScrollView *apx_vc_content_scroll(UIViewController *vc) {
+  UIScrollView *own = [vc contentScrollViewForEdge:NSDirectionalRectEdgeTop];
+  return own ?: vc->_view ? first_scroll(vc->_view, 2) : nil;
+}
+BOOL apx_vc_in_sheet(UIViewController *vc) {
+  vc = apx_vc_root(vc);
+  return vc->_presenting && [vc->_presentationController isKindOfClass:[UISheetPresentationController class]] &&
+         vc->_view.window && vc->_view.safeAreaInsets.top == 0;
 }
 
 // ---- UIViewController ----
@@ -352,6 +379,12 @@ void apx_vc_scrolled(UIView *view) {
   [self.tabBarController _apxItemChanged];
 }
 - (void)_apxItemChanged {}
+- (void)_apxDidAppear {}
+- (double)_apxCollapsed { return 0; }
+- (void)_apxAnimateIn:(ApxTransition *)transition {}
+- (void)_apxAnimateOut:(ApxTransition *)transition {}
+- (BOOL)_apxHasOwnAnimation { return NO; }
+- (BOOL)_apxHidesBottomBar { return self.hidesBottomBarWhenPushed; }
 - (void)setToolbarItems:(NSArray<UIBarButtonItem *> *)items { [self setToolbarItems:items animated:NO]; }
 - (void)setToolbarItems:(NSArray<UIBarButtonItem *> *)items animated:(BOOL)animated {
   _toolbarItems = [items copy];

@@ -5,8 +5,9 @@ typedef NSString *UIActivityType NS_TYPED_EXTENSIBLE_ENUM;
 UIKIT_EXTERN UIActivityType const UIActivityTypePostToFacebook, UIActivityTypePostToTwitter, UIActivityTypeMessage,
     UIActivityTypeMail, UIActivityTypePrint, UIActivityTypeCopyToPasteboard, UIActivityTypeAssignToContact,
     UIActivityTypeSaveToCameraRoll, UIActivityTypeAddToReadingList, UIActivityTypeAirDrop;
+typedef NS_ENUM(NSInteger, UIActivityCategory) { UIActivityCategoryAction, UIActivityCategoryShare };
 @interface UIActivity : NSObject
-@property (class, nonatomic, readonly) NSInteger activityCategory;
+@property (class, nonatomic, readonly) UIActivityCategory activityCategory;
 @property (nonatomic, readonly) UIActivityType activityType;
 @property (nonatomic, readonly) NSString *activityTitle;
 @property (nonatomic, readonly) UIImage *activityImage;

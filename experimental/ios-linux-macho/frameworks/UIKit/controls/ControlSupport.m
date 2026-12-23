@@ -108,3 +108,8 @@ UIImage *apx_glyph(ApxGlyph glyph, CGFloat size) {
   if (!image) cache[key] = image = draw_glyph(glyph, size);
   return image;
 }
+
+void apx_send_value_changed(UIControl *control) {
+  [control sendActionsForControlEvents:UIControlEventValueChanged];
+  [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+}

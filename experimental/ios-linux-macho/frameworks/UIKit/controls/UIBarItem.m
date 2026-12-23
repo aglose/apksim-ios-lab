@@ -259,6 +259,7 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
   BOOL first = YES;
   for (UIBarButtonItem *item in items) {
     item->_owner = bar;
+    apx_apply_item_appearance(item, bar);
     if (item.hidden) continue;
     if (item->_isSpace) {
       x += from_right ? -item.width : item.width;

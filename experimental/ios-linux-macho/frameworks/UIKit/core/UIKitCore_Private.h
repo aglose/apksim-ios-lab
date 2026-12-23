@@ -83,7 +83,6 @@ extern UIInterfaceOrientation ApxOrientation;
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
 const char *ApxScreenDeviceName(void);
-BOOL ApxTraitsHasStyleOverride(void);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
 
@@ -108,7 +107,18 @@ void ApxAppForeground(void);
 void ApxAppResignActive(void);
 void ApxAppWillTerminate(void);
 int ApxAppOpenURL(NSURL *url, BOOL inApp);
-void ApxAppSceneDidGetWindow(UIWindow *window);
+UIApplicationState ApxAppState(void);
+void ApxKeep(id object);  // for as long as the process runs
+// Scenes (UIScene.m). An app without a scene manifest has one all the same, without a delegate.
+extern UIWindowScene *ApxScene;
+void ApxSceneImplicit(void);
+void ApxSceneConnect(NSDictionary *manifest, NSURL *url, NSUserActivity *activity);
+BOOL ApxSceneHasDelegate(void);  // the app uses the scene life cycle
+BOOL ApxSceneStep(NSNotificationName step);  // tells the delegate and posts; NO when the application is to be told
+int ApxSceneOpen(NSURL *url, NSUserActivity *activity, NSString *source);
+void ApxSceneDisconnect(void);
+void ApxSceneChanged(UIInterfaceOrientation orientation, UITraitCollection *traits);  // what they were before
+BOOL ApxSceneShows(UIWindow *window);  // gives a window its scene; NO for one that belongs to none
 void ApxUIRegister(void);
 
 // ---- Touches (UITouch.m, UIGestureRecognizer.m) ----
@@ -121,6 +131,14 @@ void ApxWindowDeliver(UIWindow *window, UIEvent *event);  // -[UIWindow sendEven
 // A press whose recognizers wait (double tap), a delayed touch: things `settle` waits for.
 int ApxGesturesPending(void);
 
+// The clock of touches. While a scripted gesture runs it moves by the script's steps, so that a slow machine does not
+// turn a tap into a long press or a flick into a drag; otherwise it runs with apx_now().
+double ApxTouchNow(void);
+void ApxTouchScript(double advance);  // one step further, running what became due; < 0 ends the script
+typedef struct ApxTouchTimer ApxTouchTimer;
+ApxTouchTimer *ApxTouchTimerStart(double delay, void (^fire)(void));
+void ApxTouchTimerStop(ApxTouchTimer **timer);  // and sets it to NULL
+
 @interface UITouch () {
  @package
   int _finger;
@@ -131,8 +149,11 @@ int ApxGesturesPending(void);
   UIWindow *_window;
   UIView *_view;
   NSMutableArray<UIGestureRecognizer *> *_recognizers;
-  BOOL _viewCancelled, _viewHeld, _beganSent;  // the view was told it is cancelled; must wait; knows of the touch
-  NSMutableArray *_held;  // phases the view has not been told yet
+  // What the view has not been told yet (phases), and whether it is still told anything.
+  NSMutableArray<NSNumber *> *_queue;
+  BOOL _viewDone, _beganSent, _over;
+  double _delayUntil;  // delaysContentTouches of a scroll view around the view
+  ApxTouchTimer *_delayTimer;
 }
 @end
 @interface UIEvent () {
@@ -147,19 +168,26 @@ int ApxGesturesPending(void);
  @package
   __unsafe_unretained UIView *_view;
   __weak id<UIGestureRecognizerDelegate> _delegate;
-  UIGestureRecognizerState _state;
+  UIGestureRecognizerState _state, _wanted;  // _wanted: recognised, but waiting for others to fail
   NSMutableArray *_targets;
-  NSMutableArray<UITouch *> *_touches;
-  NSHashTable<UIGestureRecognizer *> *_waitsFor;   // requireGestureRecognizerToFail:
-  NSHashTable<UIGestureRecognizer *> *_dynamicWaits;
-  UIGestureRecognizerState _wanted;                // recognised, but held by a failure requirement
-  BOOL _enabled, _cancels, _delaysBegan, _delaysEnded, _exclusive, _held, _needsReset, _changedNow, _asked;
-  NSArray<NSNumber *> *_types;
+  NSMutableArray<UITouch *> *_touches;       // on the screen now
+  NSMutableArray<UITouch *> *_seen;          // since the last reset
+  CGPoint _lastAt;                           // centre of the touches, screen points
+  NSHashTable<UIGestureRecognizer *> *_waitsFor;  // requireGestureRecognizerToFail:
+  BOOL _enabled, _cancels, _delaysBegan, _delaysEnded, _exclusive, _asked, _recognised;
+  NSArray<NSNumber *> *_types, *_pressTypes;
   NSString *_name;
 }
-- (void)_apxReset;
-- (BOOL)_apxActive;
+// No touch is down but it may still recognise: a double tap between its taps.
+- (BOOL)_apxBetweenTouches;
+- (void)_apxFire;  // the actions, with the state as it is
 @end
+void ApxGestureSetState(UIGestureRecognizer *g, UIGestureRecognizerState state);
+CGPoint ApxTouchesCentre(NSArray<UITouch *> *touches);  // screen points
+CGPoint ApxFromScreen(CGPoint p, UIView *view);
+void ApxGesturesProcess(void);  // after a timer changed a recognizer
+void ApxGestureForget(UIGestureRecognizer *g);  // it was removed or disabled
+UIScrollView *ApxScrollViewAround(UIView *view);  // nearest ancestor that is one
 
 // ---- Scroll views (UIScrollView.m) ----
 @interface UIScrollView (ApxCore)
@@ -173,6 +201,5 @@ NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of i
 char *ApxControlCommand(const char *raw, int argc, char **argv);
 char *ApxNodes(int tree, int all, int ids);
 char *ApxViewTree(void);
-char *ApxTapText(NSString *text);
-int ApxTap(CGPoint screenPoint);
+BOOL ApxFindText(NSString *text, CGPoint *at);  // device pixels to tap; scrolls it into view
 #endif

@@ -30,14 +30,20 @@ typedef NS_ENUM(NSInteger, ApxGlyph) {
 UIImage *apx_glyph(ApxGlyph glyph, CGFloat size);
 
 @interface UIView (ApxControls)
-// Applies the UIAppearance proxies once, before the view first gets a window (UIAppearance.m).
-- (void)_apxApplyAppearance;
+- (BOOL)_apxWasSet:(NSString *)setter;  // set by the app itself: an appearance proxy leaves it alone
 @end
+// Applies the UIAppearance proxies once, before the view first gets a window or a bar shows the item (UIAppearance.m).
 void apx_apply_appearance(UIView *view);
+void apx_apply_item_appearance(UIBarItem *item, UIView *bar);
 
 @interface UIAction (ApxPerform)
 - (void)_apxPerformWithSender:(id)sender;
 @end
+
+// valueChanged, and the primary action event these controls send with it.
+void apx_send_value_changed(UIControl *control);
+// The menu of a button or bar item, as a popup over the window (MenuPopup.m).
+void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
 
 // Text editing shared by UITextField, UITextView (TextEditing.m).
 @interface ApxTextPosition : UITextPosition
