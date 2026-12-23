@@ -53,14 +53,20 @@ static void *make(int kind, void *data) {
 
 void *apx_thunk_block(void *block) { return make(KIND_BLOCK, block); }
 void *apx_thunk_missing(const char *name) { return make(KIND_MISSING, (void *)name); }
-void *apx_thunk_block_get(void *imp) {
+static void *block_of(void *imp, bool take) {
   void *found = NULL;
   pthread_mutex_lock(&lock);
-  for (Region *r = regions; r && !found; r = r->next)
-    if (r->kind == KIND_BLOCK && (uint8_t *)imp >= r->code && (uint8_t *)imp < r->code + REGION) found = *(void **)((uint8_t *)imp + REGION);
+  for (Region *r = regions; r; r = r->next) {
+    if (r->kind != KIND_BLOCK || (uint8_t *)imp < r->code || (uint8_t *)imp >= r->code + REGION) continue;
+    void **slot = (void **)((uint8_t *)imp + REGION);
+    found = *slot;
+    if (take) *slot = NULL;
+  }
   pthread_mutex_unlock(&lock);
   return found;
 }
+void *apx_thunk_block_get(void *imp) { return block_of(imp, false); }
+void *apx_thunk_block_take(void *imp) { return block_of(imp, true); }
 void apx_missing_called(const char *name) {
   char what[300];
   snprintf(what, sizeof what, "function %s", name);
