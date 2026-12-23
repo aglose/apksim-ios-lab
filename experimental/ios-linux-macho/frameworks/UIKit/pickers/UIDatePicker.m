@@ -113,7 +113,7 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 @synthesize locale = _locale, calendar = _calendar, timeZone = _timeZone;
 - (void)setTextColor:(UIColor *)color {
   _textColor = color;
-  [_wheels show:NO];
+  [self _apxShow:NO];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {

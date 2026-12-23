@@ -118,6 +118,20 @@ static void fields(void) {
   UIDatePicker *date = [[UIDatePicker alloc] init];
   [date setValue:UIColor.redColor forKey:@"textColor"];
   SAME([date valueForKey:@"textColor"], UIColor.redColor, "a date picker's textColor");
+  // Set when the wheels are there already, it is seen on them and on the names of the units beside them.
+  for (NSNumber *mode in @[ @(UIDatePickerModeTime), @(UIDatePickerModeCountDownTimer) ]) {
+    UIDatePicker *wheels = [[UIDatePicker alloc] init];
+    wheels.datePickerMode = mode.integerValue;
+    wheels.preferredDatePickerStyle = UIDatePickerStyleWheels;
+    wheels.frame = CGRectMake(0, 0, 320, 216);
+    [wheels layoutIfNeeded];
+    [wheels setValue:UIColor.redColor forKey:@"textColor"];
+    [wheels layoutIfNeeded];
+    int red = 0, other = 0;
+    for (UILabel *each in inside(wheels, UILabel.class))
+      if (each.text.length) [each.textColor isEqual:UIColor.redColor] ? red++ : other++;
+    CHECK(red > 4 && !other, "the colour of a date picker's texts", "%d of %d in mode %ld", red, red + other, mode.integerValue);
+  }
 }
 
 static void alerts(void) {
@@ -128,6 +142,14 @@ static void alerts(void) {
   [action setValue:@(NSTextAlignmentLeft) forKey:@"titleTextAlignment"];
   SAME([action valueForKey:@"image"], star, "an action's image");
   SAME([action valueForKey:@"checked"], @YES, "a checked action");
+  __block id got = nil;
+  SAME(raised(^{ [action setValue:@"s" forKey:@"keyCommandInput"], got = [action valueForKey:@"keyCommandInput"]; }), nil, "keyCommandInput");
+  SAME(got, @"s", "an action's key");
+  for (NSString *name in @[ @"image", @"keyCommandInput", @"_isPreferred", @"_alertController" ])  // what FLEX lists
+    CHECK(class_getProperty(UIAlertAction.class, name.UTF8String), "class_getProperty", "no %s", name.UTF8String);
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Rate" message:nil preferredStyle:UIAlertControllerStyleAlert];
+  SAME(raised(^{ [alert setValue:star forKey:@"image"], got = [alert valueForKey:@"image"]; }), nil, "image");
+  SAME(got, star, "an alert's image");
   WKWebViewConfiguration *web = [[WKWebViewConfiguration alloc] init];
   [web.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
   [web.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
@@ -142,14 +164,6 @@ static void alerts(void) {
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 2; }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
   UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-  __block id got = nil;
-  SAME(raised(^{ [action setValue:@"s" forKey:@"keyCommandInput"], got = [action valueForKey:@"keyCommandInput"]; }), nil, "keyCommandInput");
-  SAME(got, @"s", "an action's key");
-  for (NSString *name in @[ @"image", @"keyCommandInput", @"_isPreferred", @"_alertController" ])  // what FLEX lists
-    CHECK(class_getProperty(UIAlertAction.class, name.UTF8String), "class_getProperty", "no %s", name.UTF8String);
-  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Rate" message:nil preferredStyle:UIAlertControllerStyleAlert];
-  SAME(raised(^{ [alert setValue:star forKey:@"image"], got = [alert valueForKey:@"image"]; }), nil, "image");
-  SAME(got, star, "an alert's image");
   cell.textLabel.text = @"Line";
   return cell;
 }
@@ -201,6 +215,13 @@ static void alert_tint(void) {
   for (UIImageView *each in inside(alert.view, UIImageView.class)) if (each.image) picture = each;
   SAME(label.textColor, UIColor.purpleColor, "an alert button's colour");
   SAME(picture.tintColor, UIColor.purpleColor, "its picture's");
+  // The rest of what an app can set is seen at once as well.
+  [star setValue:@YES forKey:@"checked"];
+  [star setValue:@(NSTextAlignmentLeft) forKey:@"titleTextAlignment"];
+  int pictures = 0;
+  for (UIImageView *each in inside(alert.view, UIImageView.class)) pictures += each.image && !each.hidden;
+  CHECK(pictures == 2, "the check mark of an action that is shown", "%d pictures", pictures);
+  CHECK(label.textAlignment == NSTextAlignmentLeft, "the alignment of an action that is shown", "%ld", label.textAlignment);
   [window.rootViewController dismissViewControllerAnimated:NO completion:nil];
   window.hidden = YES;
 }
@@ -215,13 +236,6 @@ static void alert_tint(void) {
 @end
 static void menus(UIWindow *window) {
   Card *card = [[Card alloc] initWithFrame:CGRectMake(100, 300, 100, 40)];
-  // The rest of what an app can set is seen at once as well.
-  [star setValue:@YES forKey:@"checked"];
-  [star setValue:@(NSTextAlignmentLeft) forKey:@"titleTextAlignment"];
-  int pictures = 0;
-  for (UIImageView *each in inside(alert.view, UIImageView.class)) pictures += each.image && !each.hidden;
-  CHECK(pictures == 2, "the check mark of an action that is shown", "%d pictures", pictures);
-  CHECK(label.textAlignment == NSTextAlignmentLeft, "the alignment of an action that is shown", "%ld", label.textAlignment);
   [window addSubview:card];
   UIMenuController *menu = UIMenuController.sharedMenuController;
   menu.menuItems = @[ [[UIMenuItem alloc] initWithTitle:@"Pin" action:@selector(pin:)] ];
