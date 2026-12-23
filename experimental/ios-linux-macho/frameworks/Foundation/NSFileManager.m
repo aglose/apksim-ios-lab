@@ -364,6 +364,10 @@ static int remove_all(NSString *path) {
 - (NSUInteger)level { return 0; }
 @end
 @implementation _APXDirectoryEnumerator
+// One at a time, so that skipDescendants works in a for-in loop.
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+  return [super countByEnumeratingWithState:s objects:b count:1];
+}
 - (void)dealloc {
   [_root release];
   [_url release];
@@ -405,7 +409,7 @@ static int remove_all(NSString *path) {
     BOOL package = [@[@"app", @"bundle", @"framework"] containsObject:[name pathExtension]];
     _enter = dir && !(_options & NSDirectoryEnumerationSkipsSubdirectoryDescendants) &&
              !(package && _options & NSDirectoryEnumerationSkipsPackageDescendants);
-    return _url ? (id)[NSURL fileURLWithPath:path isDirectory:dir] : _current;
+    return _url ? (id)[NSURL fileURLWithPath:path isDirectory:dir] : [[_current retain] autorelease];
   }
   return nil;
 }

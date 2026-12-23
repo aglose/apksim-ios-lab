@@ -61,3 +61,4 @@
 #import <UIKit/UIImagePickerController.h>
 #import <UIKit/UIStoryboard.h>
 #import <UIKit/UINib.h>
+#import <UIKit/NSDataAsset.h>

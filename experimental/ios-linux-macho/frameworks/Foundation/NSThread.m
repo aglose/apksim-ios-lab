@@ -1,5 +1,6 @@
 // NSThread, the locks, performing selectors on threads. APX_NO_ARC
 #import "Foundation_Private.h"
+#import "ApxLoop.h"
 #include <objc/message.h>
 #include <pthread.h>
 #include <time.h>
@@ -186,21 +187,19 @@ static void *run_thread(void *t) {
   [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait];
 }
 - (void)performSelectorOnMainThread:(SEL)sel withObject:(id)arg waitUntilDone:(BOOL)wait modes:(NSArray *)modes {
-  [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait];
+  [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait modes:modes];
+}
+- (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait {
+  [self performSelector:sel onThread:thread withObject:arg waitUntilDone:wait modes:@[ NSRunLoopCommonModes ]];
 }
 - (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait modes:(NSArray *)modes {
-  [self performSelector:sel onThread:thread withObject:arg waitUntilDone:wait];
-}
-extern NSRunLoop *APXRunLoopOfThread(NSThread *t);
-- (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait {
   if (wait && thread == [NSThread currentThread]) { ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); return; }
+  if (![modes count]) return;
   dispatch_semaphore_t done = wait ? dispatch_semaphore_create(0) : NULL;
-  void (^work)(void) = ^{
+  APXRunLoopPerform(APXRunLoopOfThread(thread), modes, YES, ^{
     ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg);
     if (wait) dispatch_semaphore_signal(done);
-  };
-  if ([thread isMainThread]) dispatch_async(dispatch_get_main_queue(), work);
-  else [APXRunLoopOfThread(thread) performBlock:work];
+  });
   if (!wait) return;
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
   [(id)done release];

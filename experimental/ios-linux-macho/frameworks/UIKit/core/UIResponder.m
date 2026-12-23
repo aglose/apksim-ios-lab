@@ -1,11 +1,6 @@
 #import "UIKitCore_Private.h"
 #import <objc/runtime.h>
 
-NSString *const UIKeyInputUpArrow = @"UIKeyInputUpArrow", *const UIKeyInputDownArrow = @"UIKeyInputDownArrow",
-                *const UIKeyInputLeftArrow = @"UIKeyInputLeftArrow", *const UIKeyInputRightArrow = @"UIKeyInputRightArrow",
-                *const UIKeyInputEscape = @"UIKeyInputEscape", *const UIKeyInputPageUp = @"UIKeyInputPageUp",
-                *const UIKeyInputPageDown = @"UIKeyInputPageDown", *const UIKeyInputHome = @"UIKeyInputHome",
-                *const UIKeyInputEnd = @"UIKeyInputEnd", *const UIKeyInputDelete = @"UIKeyInputDelete";
 
 // The window a responder belongs to, through the chain: a view controller's is its view's.
 static UIWindow *windowOf(UIResponder *r) {
