@@ -45,6 +45,7 @@ static BOOL gBiometricsAutoMatch = NO;
 static int gBiometricsQueuedAction = 0;  // 0=none, 1=match, 2=nomatch, 3=cancel
 static NSMutableArray *gBiometricsPendingReplies = nil;
 static int gPermPolicy = 0;  // 0=default, 1=grant/allow, -1=deny
+static NSMutableDictionary<NSString *, NSNumber *> *gPermByService = nil;  // `permission grant|revoke NAME`, over gPermPolicy
 static NSInteger gBleState = 5;  // CBManagerStatePoweredOn (5)
 static double gSimLat = 0.0;
 static double gSimLng = 0.0;
@@ -65,6 +66,12 @@ static double gHealthDistance = 6200.0;
 static int gHealthAuth = 1;  // 1=authorized, -1=denied
 static char gQuitReason[256] = "quit command";
 
+// Caller holds gCtrlLock.
+static int perm_policy_locked(NSString *service) {
+  NSNumber *own = gPermByService[service];
+  return own ? own.intValue : gPermPolicy;
+}
+
 // ---- Runtime Service Hooks (CoreLocation, LocalAuthentication, CoreBluetooth,
 //      UserNotifications/Push, Camera/PhotoPicker, CoreMotion, HealthKit) ----
 // Pure Objective-C runtime swizzling via NSClassFromString so libapksim_ios_shim.dylib requires
@@ -82,6 +89,7 @@ static NSHashTable *gLocManagers = nil;
 static NSHashTable *gBleManagers = nil;
 static NSHashTable *gMotionManagers = nil;
 static NSHashTable *gPedometers = nil;
+static const void *kApksimLocStoppedKey = &kApksimLocStoppedKey;
 static const void *kApksimBleQueueKey = &kApksimBleQueueKey;
 // Handlers and queues below are read on a control connection's thread, so they use the atomic association policies:
 // the _NONATOMIC ones return an object that a stop call on another thread may be releasing.
@@ -150,11 +158,35 @@ static void svc_notify_loc_update_async(id mgr, double lat, double lng) {
   });
 }
 
-static void svc_broadcast_location(double lat, double lng) {
+// What a device answers startUpdatingLocation and requestLocation with while location is denied.
+static void svc_notify_loc_denied_async(id mgr) {
+  if (!mgr) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SEL selDelegate = NSSelectorFromString(@"delegate");
+    if (![mgr respondsToSelector:selDelegate]) return;
+    id del = ((id (*)(id, SEL))objc_msgSend)(mgr, selDelegate);
+    SEL selFail = NSSelectorFromString(@"locationManager:didFailWithError:");
+    if ([del respondsToSelector:selFail]) {
+      NSError *err = [NSError errorWithDomain:@"kCLErrorDomain" code:1 userInfo:nil];  // kCLErrorDenied
+      ((void (*)(id, SEL, id, id))objc_msgSend)(del, selFail, mgr, err);
+    }
+  });
+}
+
+static NSArray *svc_loc_managers(void) {
   os_unfair_lock_lock(&gSvcLock);
   NSArray *managers = gLocManagers ? [gLocManagers allObjects] : @[];
   os_unfair_lock_unlock(&gSvcLock);
-  for (id mgr in managers) {
+  return managers;
+}
+
+static void svc_broadcast_location(double lat, double lng) {
+  os_unfair_lock_lock(&gCtrlLock);
+  BOOL denied = perm_policy_locked(@"location") < 0;
+  os_unfair_lock_unlock(&gCtrlLock);
+  if (denied) return;
+  for (id mgr in svc_loc_managers()) {
+    if (objc_getAssociatedObject(mgr, kApksimLocStoppedKey)) continue;
     svc_notify_loc_update_async(mgr, lat, lng);
   }
 }
@@ -171,6 +203,7 @@ static ApksimIntIMP gOrigLocInstAuthStatus = NULL;
 static ApksimBoolIMP gOrigLocServicesEnabled = NULL;
 static ApksimIdIMP gOrigLocGetLocation = NULL;
 static ApksimVoidIMP gOrigLocStartUpdating = NULL;
+static ApksimVoidIMP gOrigLocStopUpdating = NULL;
 static ApksimVoidIMP gOrigLocRequestLocation = NULL;
 static ApksimVoidIMP gOrigLocReqWhenInUse = NULL;
 static ApksimVoidIMP gOrigLocReqAlways = NULL;
@@ -179,17 +212,18 @@ static void apksim_cl_setDelegate(id self, SEL _cmd, id delegate) {
   svc_track_loc_manager(self);
   if (gOrigLocSetDelegate) gOrigLocSetDelegate(self, _cmd, delegate);
   os_unfair_lock_lock(&gCtrlLock);
-  BOOL active = gHasSimLocation || (gPermPolicy > 0);
+  BOOL sim = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   os_unfair_lock_unlock(&gCtrlLock);
-  if (active && delegate) {
-    svc_notify_loc_auth_async(self, 4);
+  if ((sim || perm != 0) && delegate) {
+    svc_notify_loc_auth_async(self, perm < 0 ? 2 : 4);
   }
 }
 
 static int apksim_cl_classAuthStatus(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
   BOOL sim = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) return 2;  // kCLAuthorizationStatusDenied
   if (sim || perm > 0) return 4;  // kCLAuthorizationStatusAuthorizedWhenInUse
@@ -199,7 +233,7 @@ static int apksim_cl_classAuthStatus(id self, SEL _cmd) {
 static int apksim_cl_instAuthStatus(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
   BOOL sim = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) return 2;
   if (sim || perm > 0) return 4;
@@ -208,7 +242,7 @@ static int apksim_cl_instAuthStatus(id self, SEL _cmd) {
 
 static BOOL apksim_cl_servicesEnabled(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
-  BOOL active = gHasSimLocation || (gPermPolicy > 0);
+  BOOL active = gHasSimLocation || (perm_policy_locked(@"location") > 0);
   os_unfair_lock_unlock(&gCtrlLock);
   if (active) return YES;
   return gOrigLocServicesEnabled ? gOrigLocServicesEnabled(self, _cmd) : NO;
@@ -217,8 +251,10 @@ static BOOL apksim_cl_servicesEnabled(id self, SEL _cmd) {
 static id apksim_cl_location(id self, SEL _cmd) {
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) return nil;
   if (has) {
     return svc_make_cl_location(lat, lng);
   }
@@ -227,10 +263,16 @@ static id apksim_cl_location(id self, SEL _cmd) {
 
 static void apksim_cl_startUpdating(id self, SEL _cmd) {
   svc_track_loc_manager(self);
+  objc_setAssociatedObject(self, kApksimLocStoppedKey, nil, OBJC_ASSOCIATION_ASSIGN);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) {
+    svc_notify_loc_denied_async(self);
+    return;
+  }
   if (has) {
     svc_notify_loc_update_async(self, lat, lng);
     return;
@@ -238,12 +280,23 @@ static void apksim_cl_startUpdating(id self, SEL _cmd) {
   if (gOrigLocStartUpdating) gOrigLocStartUpdating(self, _cmd);
 }
 
+static void apksim_cl_stopUpdating(id self, SEL _cmd) {
+  objc_setAssociatedObject(self, kApksimLocStoppedKey, @YES, OBJC_ASSOCIATION_RETAIN);
+  if (gOrigLocStopUpdating) gOrigLocStopUpdating(self, _cmd);
+}
+
 static void apksim_cl_requestLocation(id self, SEL _cmd) {
   svc_track_loc_manager(self);
+  objc_setAssociatedObject(self, kApksimLocStoppedKey, nil, OBJC_ASSOCIATION_ASSIGN);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (perm < 0) {
+    svc_notify_loc_denied_async(self);
+    return;
+  }
   if (has) {
     svc_notify_loc_update_async(self, lat, lng);
     return;
@@ -255,7 +308,7 @@ static void apksim_cl_reqWhenInUse(id self, SEL _cmd) {
   svc_track_loc_manager(self);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) {
@@ -274,7 +327,7 @@ static void apksim_cl_reqAlways(id self, SEL _cmd) {
   svc_track_loc_manager(self);
   os_unfair_lock_lock(&gCtrlLock);
   BOOL has = gHasSimLocation;
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"location");
   double lat = gSimLat, lng = gSimLng;
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm < 0) {
@@ -318,7 +371,8 @@ static void svc_flush_pending_bio(int action) {
   NSArray *pending = gBiometricsPendingReplies.count > 0 ? [gBiometricsPendingReplies copy] : nil;
   [gBiometricsPendingReplies removeAllObjects];
   if (!pending) {
-    gBiometricsQueuedAction = action;
+    // In auto mode a queued match has nothing to add, and would answer the first prompt after `biometrics enroll`.
+    gBiometricsQueuedAction = (action == 1 && gBiometricsAutoMatch) ? 0 : action;
   }
   os_unfair_lock_unlock(&gCtrlLock);
   for (ApksimBioReplyBlock blk in pending) {
@@ -463,7 +517,7 @@ static ApksimNotifReqIMP gOrigNotifReqAuth = NULL;
 
 static void apksim_un_requestAuth(id self, SEL _cmd, NSUInteger options, ApksimNotifAuthBlock completionHandler) {
   os_unfair_lock_lock(&gCtrlLock);
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(@"notifications");
   os_unfair_lock_unlock(&gCtrlLock);
   if (perm != 0) {
     if (completionHandler) {
@@ -1090,12 +1144,15 @@ static void apksim_av_stopRunning(id self, SEL _cmd) {
   }
 }
 
+static NSString *svc_av_service(id mediaType) {
+  return [mediaType isEqual:@"soun"] ? @"microphone" : @"camera";  // AVMediaTypeAudio
+}
+
 static NSInteger apksim_av_authStatus(id self, SEL _cmd, id mediaType) {
   (void)self;
   (void)_cmd;
-  (void)mediaType;
   os_unfair_lock_lock(&gCtrlLock);
-  int perm = gPermPolicy;
+  int perm = perm_policy_locked(svc_av_service(mediaType));
   os_unfair_lock_unlock(&gCtrlLock);
   return perm < 0 ? 2 : 3;  // AVAuthorizationStatusDenied(2) / Authorized(3)
 }
@@ -1104,10 +1161,9 @@ typedef void (^ApksimAVAccessBlock)(BOOL granted);
 static void apksim_av_requestAccess(id self, SEL _cmd, id mediaType, ApksimAVAccessBlock handler) {
   (void)self;
   (void)_cmd;
-  (void)mediaType;
   if (!handler) return;
   os_unfair_lock_lock(&gCtrlLock);
-  BOOL granted = (gPermPolicy >= 0);
+  BOOL granted = (perm_policy_locked(svc_av_service(mediaType)) >= 0);
   os_unfair_lock_unlock(&gCtrlLock);
   ApksimAVAccessBlock copy = [handler copy];
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -1343,11 +1399,13 @@ static id svc_hk_quantity_for_type(id objType) {
   if (!ident) return nil;
 
   os_unfair_lock_lock(&gCtrlLock);
+  BOOL denied = gHealthAuth < 0;
   double steps = gHealthSteps;
   double hr = gHealthHeartRate;
   double energy = gHealthActiveEnergy;
   double dist = gHealthDistance;
   os_unfair_lock_unlock(&gCtrlLock);
+  if (denied) return nil;  // HealthKit shows a type the user denied as one with no data.
 
   SEL selUnitStr = NSSelectorFromString(@"unitFromString:");
   SEL selQty = NSSelectorFromString(@"quantityWithUnit:doubleValue:");
@@ -1502,6 +1560,9 @@ void apksim_shim_controls_install_service_hooks(void) {
       }
       if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"startUpdatingLocation")))) {
         gOrigLocStartUpdating = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_startUpdating);
+      }
+      if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"stopUpdatingLocation")))) {
+        gOrigLocStopUpdating = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_stopUpdating);
       }
       if ((m = class_getInstanceMethod(clCls, NSSelectorFromString(@"requestLocation")))) {
         gOrigLocRequestLocation = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_cl_requestLocation);
@@ -2854,6 +2915,15 @@ static NSString *payload_after_verb(const char *raw_line, const char *verb) {
   return [NSString stringWithUTF8String:p] ?: @"";
 }
 
+// One coordinate, which may be followed by the comma of a "LAT,LNG" pair.
+static BOOL parse_coordinate(const char *text, double limit, double *out) {
+  char *end = NULL;
+  double v = strtod(text, &end);
+  if (end == text || (*end != '\0' && *end != ',') || !isfinite(v) || fabs(v) > limit) return NO;
+  *out = v;
+  return YES;
+}
+
 static void write_reply(NSString *reply, char *reply_buf, size_t reply_cap, char **heap_reply) {
   const char *utf8 = [reply UTF8String];
   if (!utf8) utf8 = "";
@@ -3373,22 +3443,14 @@ int apksim_shim_controls_handle(void *ctx,
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      if (argc >= 3) {
-        double lat = atof(argv[1]);
-        double lng = atof(argv[2]);
-        os_unfair_lock_lock(&gCtrlLock);
-        gSimLat = lat;
-        gSimLng = lng;
-        gHasSimLocation = YES;
-        os_unfair_lock_unlock(&gCtrlLock);
-        svc_broadcast_location(lat, lng);
-        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
-        return 0;
-      }
-      if (argc == 2 && strchr(argv[1], ',') != NULL) {
+      if (argc >= 2) {
         const char *comma = strchr(argv[1], ',');
-        double lat = atof(argv[1]);
-        double lng = atof(comma + 1);
+        const char *lngArg = (argc >= 3) ? argv[2] : (comma ? comma + 1 : "");
+        double lat = 0.0, lng = 0.0;
+        if (!parse_coordinate(argv[1], 90.0, &lat) || !parse_coordinate(lngArg, 180.0, &lng)) {
+          write_reply(@"error: usage: location LAT LNG | none", reply_buf, reply_cap, heap_reply);
+          return 0;
+        }
         os_unfair_lock_lock(&gCtrlLock);
         gSimLat = lat;
         gSimLng = lng;
@@ -3409,16 +3471,44 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "permission") == 0) {
       apksim_shim_controls_install_service_hooks();
-      if (argc >= 2) {
-        os_unfair_lock_lock(&gCtrlLock);
-        if (strcmp(argv[1], "grant") == 0 || strcmp(argv[1], "allow") == 0) {
-          gPermPolicy = 1;
-        } else if (strcmp(argv[1], "deny") == 0 || strcmp(argv[1], "revoke") == 0) {
-          gPermPolicy = -1;
-        } else if (strcmp(argv[1], "reset") == 0) {
-          gPermPolicy = 0;
+      const char *op = (argc >= 2) ? argv[1] : "";
+      int policy = 0;
+      if (strcmp(op, "grant") == 0 || strcmp(op, "allow") == 0) {
+        policy = 1;
+      } else if (strcmp(op, "deny") == 0 || strcmp(op, "revoke") == 0) {
+        policy = -1;
+      } else if (strcmp(op, "reset") != 0) {
+        write_reply(@"error: usage: permission allow|deny|grant NAME|revoke NAME|reset [NAME]",
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      NSString *name = (argc >= 3) ? ([[NSString stringWithUTF8String:argv[2]] lowercaseString] ?: @"") : @"all";
+      if ([name isEqualToString:@"location-always"]) name = @"location";
+      if ([name isEqualToString:@"audio"]) name = @"microphone";
+      BOOL all = [name isEqualToString:@"all"];
+      if (!all && ![@[@"location", @"camera", @"microphone", @"notifications"] containsObject:name]) {
+        write_reply([NSString stringWithFormat:
+                        @"error: uikitmac does not simulate the %@ permission (location|camera|microphone|notifications|all)",
+                        name],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      os_unfair_lock_lock(&gCtrlLock);
+      if (all) {
+        gPermPolicy = policy;
+        [gPermByService removeAllObjects];
+      } else if (policy == 0) {
+        [gPermByService removeObjectForKey:name];
+      } else {
+        if (!gPermByService) gPermByService = [NSMutableDictionary dictionary];
+        gPermByService[name] = @(policy);
+      }
+      int locPolicy = perm_policy_locked(@"location");
+      os_unfair_lock_unlock(&gCtrlLock);
+      if (locPolicy != 0 && (all || [name isEqualToString:@"location"])) {
+        for (id mgr in svc_loc_managers()) {
+          svc_notify_loc_auth_async(mgr, locPolicy < 0 ? 2 : 4);
         }
-        os_unfair_lock_unlock(&gCtrlLock);
       }
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
