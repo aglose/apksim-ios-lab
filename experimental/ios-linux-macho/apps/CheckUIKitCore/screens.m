@@ -167,7 +167,21 @@ static NSString *stateName(UIGestureRecognizerState s) {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];
   s.pagingEnabled = YES;
 }
+- (void)zoomScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 600)];
+  UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 393, 600)];
+  page.backgroundColor = [UIColor cyanColor];
+  page.tag = 1;
+  [s addSubview:page];
+  s.maximumZoomScale = 5;
+}
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)s { return [s viewWithTag:1]; }
+- (void)scrollViewWillBeginZooming:(UIScrollView *)s withView:(UIView *)v { event(@"willBeginZooming"); }
+- (void)scrollViewDidEndZooming:(UIScrollView *)s withView:(UIView *)v atScale:(CGFloat)scale {
+  event(@"didEndZooming %.2f", scale);
+}
 - (void)scrollViewDidScroll:(UIScrollView *)s {
+  if (s.maximumZoomScale > 1) return;
   if (!s.dragging && !s.decelerating) event(@"scroll %d", (int)round(s.contentOffset.y));
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)s { event(@"willBeginDragging"); }
@@ -179,6 +193,48 @@ static NSString *stateName(UIGestureRecognizerState s) {
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
   event(@"didEndDecelerating");
   event(@"at %d,%d", (int)round(s.contentOffset.x), (int)round(s.contentOffset.y));
+}
+
+// ---- Keys ----
+- (void)keysScreen {
+  UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 100, 350, 40)];
+  f.placeholder = @"Name";
+  f.borderStyle = UITextBorderStyleRoundedRect;
+  [f addTarget:self action:@selector(edited:) forControlEvents:UIControlEventEditingChanged];
+  [f addTarget:self action:@selector(editing:) forControlEvents:UIControlEventEditingDidBegin];
+  [f addTarget:self action:@selector(done:) forControlEvents:UIControlEventEditingDidEnd];
+  [self.view addSubview:f];
+}
+- (void)edited:(UITextField *)f { event(@"field %@", f.text); }
+- (void)editing:(UITextField *)f { event(@"field editing"); }
+- (void)done:(UITextField *)f { event(@"field done"); }
+- (NSArray<UIKeyCommand *> *)keyCommands {
+  if (![_name isEqualToString:@"keys"]) return nil;
+  UIKeyCommand *down = [UIKeyCommand keyCommandWithInput:UIKeyInputDownArrow modifierFlags:0 action:@selector(command:)];
+  down.wantsPriorityOverSystemBehavior = YES;
+  return @[ [UIKeyCommand keyCommandWithInput:UIKeyInputUpArrow modifierFlags:0 action:@selector(command:)], down,
+            [UIKeyCommand keyCommandWithInput:@"n" modifierFlags:UIKeyModifierCommand action:@selector(command:)] ];
+}
+- (void)command:(UIKeyCommand *)c {
+  event(@"command %@", [c.input isEqualToString:UIKeyInputUpArrow]     ? @"up"
+                       : [c.input isEqualToString:UIKeyInputDownArrow] ? @"down"
+                                                                       : @"new");
+}
+- (void)press:(NSSet<UIPress *> *)presses phase:(NSString *)phase {
+  UIKey *k = presses.anyObject.key;
+  NSString *name = [k.characters isEqualToString:@" "] ? @"space" : k.characters;
+  event(@"press %@ %ld %@", name, (long)k.keyCode, phase);
+}
+- (void)pressesBegan:(NSSet<UIPress *> *)p withEvent:(UIPressesEvent *)e {
+  if (![self typing]) [self press:p phase:@"began"];
+}
+- (void)pressesEnded:(NSSet<UIPress *> *)p withEvent:(UIPressesEvent *)e {
+  if (![self typing]) [self press:p phase:@"ended"];
+}
+- (BOOL)typing {
+  for (UIView *v in self.view.subviews)
+    if (v.isFirstResponder) return YES;
+  return NO;
 }
 
 // ---- Turning ----

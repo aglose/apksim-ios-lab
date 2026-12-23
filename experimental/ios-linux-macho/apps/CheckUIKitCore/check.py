@@ -2,6 +2,7 @@
 
 Points below are the app's; the commands take pixels, two to a point.
 """
+import re
 import time
 
 marks = 0
@@ -31,6 +32,19 @@ def squeeze(all):
     return [e for i, e in enumerate(all) if not i or all[i - 1] != e]
 
 
+def pause():
+    """Longer than two taps may be apart, so that the next one counts as a first one."""
+    time.sleep(0.45)
+
+
+def quiet(app, command):
+    """What a command prints, for those after which no URL can be opened without changing things."""
+    start = len(app.log)
+    app.cmd(command)
+    time.sleep(0.3)
+    return [l.split("ev: ", 1)[1] for l in app.log[start:] if "ev: " in l]
+
+
 def px(*points):
     return " ".join(str(int(p * 2)) for p in points)
 
@@ -46,17 +60,22 @@ def check(app):
     bad += [l for l in app.log if "FAIL " in l and "FAIL CheckUIKitCore" not in l and "checks" not in l]
     app.settle()
 
-    # Controls.
+    # Controls. Events of one moment arrive in the order in which their targets were added.
     screen(app, "controls")
     tap = events(app, f"tap {px(150, 225)}")
     same("tap on a control", tap, ["down highlighted=1", "upInside"])
+    same("a second tap soon after", events(app, f"tap {px(150, 225)}", settle=False),
+         ["down highlighted=1", "downRepeat", "upInside"])
+    pause()
     out = squeeze(events(app, f"swipe {px(150, 225, 150, 600)} 400"))
-    same("dragged out of a control", out, ["down highlighted=1", "dragInside", "dragExit", "dragOutside", "upOutside"])
-    back = squeeze(events(app, f"touch down {px(150, 225)}", f"touch move {px(150, 260)}", f"touch move {px(150, 500)}",
-                          f"touch move {px(150, 230)}", f"touch up {px(150, 230)}"))
-    same("out and in again", back, ["down highlighted=1", "dragInside", "dragExit", "dragOutside", "dragEnter",
-                                    "dragInside", "upInside"][:3] + back[3:-3] + ["dragEnter", "dragInside", "upInside"]
-         if "dragEnter" in back else ["dragEnter"])
+    same("dragged out of a control", out, ["down highlighted=1", "dragInside", "dragOutside", "dragExit", "dragOutside",
+                                           "upOutside"])
+    pause()
+    back = events(app, f"touch down {px(150, 225)}", f"touch move {px(150, 260)}", f"touch move {px(150, 500)}",
+                  f"touch move {px(150, 230)}", f"touch up {px(150, 230)}")
+    same("out and in again", back, ["down highlighted=1", "dragInside", "dragOutside", "dragExit", "dragInside",
+                                    "dragEnter", "upInside"])
+    pause()
     same("a cancelled touch", events(app, f"touch down {px(150, 225)}", f"touch cancel {px(150, 225)}"),
          ["down highlighted=1", "cancel"])
 
@@ -64,40 +83,44 @@ def check(app):
     screen(app, "touches")
     same("a touch", events(app, f"touch down {px(100, 150)}", f"touch move {px(110, 160)}", f"touch up {px(110, 160)}"),
          ["one began 50,50 taps=1", "one moved 60,60 taps=1", "one ended 60,60 taps=1"])
-    time.sleep(0.5)
+    pause()
     two = events(app, f"tap {px(100, 150)}", f"tap {px(100, 150)}", settle=False)
     same("two taps", two, ["one began 50,50 taps=1", "one ended 50,50 taps=1", "one began 50,50 taps=2",
                            "one ended 50,50 taps=2"])
+    pause()
     same("a second finger without multipleTouchEnabled",
          events(app, f"touch down {px(100, 150)} 1", f"touch down {px(150, 150)} 2", f"touch up {px(150, 150)} 2",
                 f"touch up {px(100, 150)} 1"), ["one began 50,50 taps=1", "one ended 50,50 taps=1"])
     same("two fingers", events(app, f"pinch {px(150, 500, 40, 40)} 32"),
          ["many began 80,100 120,100 taps=1", "many ended 80,100 120,100 taps=1"])
 
-    # Gestures.
+    # Gestures. Whether a recognizer's action or the cancelling of the view's touch comes first is not checked.
     screen(app, "gestures")
-    same("one tap where two are possible", events(app, f"tap {px(100, 150)}"),
-         ["taps began 100,90 taps=1", "single ended", "taps cancelled 100,90 taps=1"])
+    same("one tap where two are possible", sorted(events(app, f"tap {px(100, 150)}")),
+         ["single ended", "taps began 100,90 taps=1", "taps cancelled 100,90 taps=1"])
     double = events(app, f"tap {px(100, 150)}", f"tap {px(100, 150)}")
     same("two taps", [e for e in double if e.startswith(("single", "double"))], ["double ended"])
-    held = events(app, f"touch down {px(300, 150)}", "wait 700" if False else f"touch move {px(300, 150)}", settle=False)
+    held = quiet(app, f"touch down {px(300, 150)}")
     same("a finger that has just gone down", held, ["hold began 100,90 taps=1"])
-    time.sleep(0.8 * 1)
-    same("a long press", events(app, settle=False), ["long began", "hold cancelled 100,90 taps=1"])
+    start = len(app.log)
+    app.wait_for("a long press", lambda: any("ev: long began" in l for l in app.log[start:]), 3)
     same("and its end", events(app, f"touch up {px(300, 150)}"), ["long ended"])
-    same("a tap where a long press is possible", events(app, f"tap {px(300, 150)}"),
-         ["hold began 100,90 taps=1", "tap ended", "hold cancelled 100,90 taps=1"])
-    pan = [e for e in squeeze(events(app, f"swipe {px(50, 300, 150, 400)} 400")) if e.startswith("pan p")]
-    pan = [e for e in squeeze(events(app, f"swipe {px(50, 300, 150, 400)} 400")) if not e.startswith("pan moved")]
+    app.expect(any("ev: hold cancelled" in l for l in app.log[start:]), "the long press takes the view's touch")
+    pause()
+    same("a tap where a long press is possible", sorted(events(app, f"tap {px(300, 150)}")),
+         ["hold began 100,90 taps=1", "hold cancelled 100,90 taps=1", "tap ended"])
+    pan = [e for e in squeeze(events(app, f"swipe {px(50, 300, 150, 400)} 400")) if "moved" not in e]
     same("a pan ends with all of its translation", pan[-1:], ["pan ended 100,100"])
-    app.expect(any(e.startswith("pan cancelled") for e in pan), f"the view is told that the pan took its touch: {pan}")
-    app.expect(any(e == "pan changed" for e in pan), f"a pan changes: {pan}")
+    app.expect(any(e.startswith("pan cancelled") for e in pan), f"the pan takes the view's touch: {pan}")
+    app.expect("pan changed" in pan, f"a pan changes: {pan}")
     left = [e for e in events(app, f"swipe {px(350, 350, 220, 350)} 150") if e.startswith(("left", "right"))]
     same("a swipe to the left", left, ["left ended"])
     right = [e for e in events(app, f"swipe {px(220, 350, 350, 350)} 150") if e.startswith(("left", "right"))]
     same("a swipe to the right", right, ["right ended"])
-    pinch = [e for e in squeeze(events(app, f"pinch {px(195, 550, 100, 200)} 400")) if e.startswith("pinch")]
-    pinch = [e for e in pinch if not e.startswith(("pinch moved", "pinch began ", "pinch cancelled "))]
+    slow = [e for e in events(app, f"swipe {px(350, 350, 220, 350)} 2000") if e.startswith(("left", "right"))]
+    same("too slow for a swipe", slow, [])
+    # The view is called like its recognizer; its lines have coordinates and taps.
+    pinch = [e for e in squeeze(events(app, f"pinch {px(195, 550, 100, 200)} 400")) if "taps=" not in e]
     app.expect(pinch[:2] == ["pinch began", "pinch changed"], f"a pinch begins: {pinch}")
     scale = float(pinch[-1].split()[2]) if pinch[-1].startswith("pinch ended") else 0
     app.expect(1.7 < scale < 2.05, f"a pinch to twice the size: {pinch}")
@@ -105,7 +128,7 @@ def check(app):
     for x1, y1 in ((102, 735), (107, 717), (113, 705), (129, 684)):
         a += [f"touch move {px(x1, y1)} 1", f"touch move {px(400 - x1, 1510 - y1)} 2"]
     a += [f"touch up {px(129, 684)} 1", f"touch up {px(271, 826)} 2"]
-    turn = [e for e in squeeze(events(app, *a)) if e.startswith("turn") and len(e.split()) < 4]
+    turn = [e for e in squeeze(events(app, *a)) if "taps=" not in e]
     app.expect(turn[:1] == ["turn began"] and turn[-1].startswith("turn ended") and
                0.6 < float(turn[-1].split()[2]) < 0.9, f"two fingers turning by 45 degrees: {turn}")
 
@@ -136,9 +159,45 @@ def check(app):
     same("a page", page[-1:], ["at 393,0"])
     same("not far enough for a page", events(app, f"drag {px(300, 400, 260, 400)} 300")[-1:], ["at 393,0"])
 
+    screen(app, "zoom")
+    zoomed = events(app, f"pinch {px(196, 400, 80, 240)} 300")
+    app.expect(zoomed[:1] == ["willBeginZooming"] and zoomed[-1].startswith("didEndZooming ") and
+               2.4 < float(zoomed[-1].split()[1]) < 3.05, f"zooming with two fingers: {zoomed}")
+
+    # The keyboard.
+    screen(app, "keys")
+    same("a key command", events(app, "key UP"), ["command up"])
+    same("one with modifiers", events(app, "key n meta"), ["command new"])
+    same("the same key without them", events(app, "key n"), ["press n 17 began", "press n 17 ended"])
+    same("several times", events(app, "key SPACE 2"), ["press space 44 began", "press space 44 ended"] * 2)
+    app.expect("error" in app.raw("key NOSUCHKEY"), "a key that does not exist")
+    app.expect(app.raw("type x").startswith("error: no focused text input"), "typing without a text field")
+    same("a tap on the text field", events(app, "tap-text Name"), ["field editing"])
+    typed = events(app, "type Hello")
+    same("typing", typed[-1:], ["field Hello"])
+    same("backspace", events(app, "key DEL 2")[-1:], ["field Hel"])
+    same("typing at the caret", events(app, "key LEFT", "type X")[-1:], ["field HeXl"])
+    same("select all and cut", events(app, "key a meta", "key x meta")[-1:], ["field "])
+    app.expect(app.cmd("clipboard") == "HeXl", "what was cut: " + app.cmd("clipboard"))
+    app.cmd("clipboard set pasted")
+    same("paste", events(app, "key v meta")[-1:], ["field pasted"])
+    same("a command with priority over the text field", events(app, "key DOWN"), ["command down"])
+    same("escape ends editing", events(app, "key ESCAPE")[-1:], ["field done"])
+
+    # What the tools read.
+    screen(app, "controls")
+    flat = app.cmd("nodes")
+    app.expect('[200,400,400,500] clickable id="control" role="UIControl" actions="click" ; ' in flat, flat)
+    tree = [r.split("\t") for r in app.cmd("nodes tree ids").split("\x1e") if r]
+    record = next((r for r in tree if r[2] == "control"), None)
+    same("nodes tree", record and record[1:8], ["UIControl", "control", "cv", "200,400,400,500", "", "", ""])
+    app.expect(record and re.fullmatch(r"v\d+", record[8]), f"an id at the end: {record}")
+    app.expect("UIControl #control @200,400 200x100 click" in app.cmd("viewtree"), app.cmd("viewtree"))
+    same("activity", app.cmd("activity"), "Screen")
+
     # The application.
-    same("home", events(app, "home", settle=False), ["resign:0", "nResign:0", "background:2", "nBackground:2"])
-    same("resume", events(app, "resume"), ["foreground:2", "nForeground:2", "active:0", "nActive:0"])
+    same("home", quiet(app, "home"), ["resign:0", "nResign:0", "background:2", "nBackground:2"])
+    same("resume", quiet(app, "resume"), ["foreground:2", "nForeground:2", "active:0", "nActive:0"])
     same("a URL", events(app, "open checkcore://other/path?q=1"), ["open checkcore://other/path?q=1"])
     screen(app, "turn")
     turned = events(app, "rotate left")
