@@ -149,6 +149,17 @@ FUNC apx_forward_imp
     mov x0, x9
     b objc_msgSend
 
+// The same for apps, which install it as a method's code (Aspects, ReactiveCocoa). Of its own address, since a method that has
+// it counts as implemented.
+FUNC _objc_msgForward
+    b apx_forward_imp
+
+// method_invoke(receiver, method, args...): a Method is {selector, types, imp} (objc.c).
+FUNC method_invoke
+    ldr x16, [x1, #16]
+    ldr x1, [x1]
+    br x16
+
 // void apx_invoke(void *fn, ApxCallFrame *frame, size_t stack_len)
 FUNC apx_invoke
     PUSH_FRAME 32
