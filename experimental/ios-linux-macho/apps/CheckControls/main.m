@@ -27,10 +27,12 @@ NSString *raised(void (^block)(void)) {
   UIButton *start = [UIButton buttonWithType:UIButtonTypeSystem];
   [start setTitle:@"Check controllers" forState:UIControlStateNormal];
   start.frame = CGRectMake(20, 300, 300, 50);
-  [start addTarget:self action:@selector(rest) forControlEvents:UIControlEventTouchUpInside];
+  [start addTarget:self action:@selector(start) forControlEvents:UIControlEventTouchUpInside];
   [self.window.rootViewController.view addSubview:start];
   return YES;
 }
+// Not in the tap itself: its command has to have an answer within a minute, and the checks take longer on a slow machine.
+- (void)start { [self performSelector:@selector(rest) withObject:nil afterDelay:0.1]; }
 - (void)rest {
   BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
   if (!pad) controllers(self.window);

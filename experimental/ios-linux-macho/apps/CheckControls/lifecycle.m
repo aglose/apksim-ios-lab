@@ -788,6 +788,34 @@ static void afterMove(UIViewController *container, void (^then)(void)) {
   return self;
 }
 @end
+// A page in a stack or behind a tab animates along with the move of its container, whose coordinator is its own.
+static void along(UIWindow *w) {
+  Eager *a = eager(@"A"), *b = eager(@"B");
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+  UITabBarController *t = [UITabBarController new];
+  t.viewControllers = @[ n ];
+  w.rootViewController = t;
+  until(^{ return [heard containsObject:@"A.+did"]; });
+  spin(0.05);
+  CHECK(!a.transitionCoordinator, "no coordinator while nothing moves", "there is one");
+  __block int with = 0, after = 0;
+  __weak Eager *coming = b, *going = a;
+  void (^join)(UIViewController *) = ^(UIViewController *page) {
+    [page.transitionCoordinator animateAlongsideTransition:^(id c) { with++; } completion:^(id c) { after++; }];
+  };
+  b.at[@"+will"] = ^{ join(coming); };
+  a.at[@"-will"] = ^{ join(going); };
+  [n pushViewController:b animated:YES];
+  until(^{ return [heard containsObject:@"B.+did"]; });
+  spin(0.05);
+  CHECK(with == 2 && after == 2, "pages go along with a push", "%d %d", with, after);
+  a.at[@"+will"] = ^{ join(going); };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"B.-did"]; });
+  spin(0.05);
+  CHECK(with == 3 && after == 3, "and with a pop", "%d %d", with, after);
+  take();
+}
 static void tabsMeanwhile(UIWindow *w) {
   // The page that comes, and the one that goes, at each of their callbacks; with an animator, too.
   for (NSString *when in @[ @"C.load", @"C.+will", @"A.-will", @"A.-did", @"C.+did" ])
@@ -1097,6 +1125,7 @@ static void pagesMeanwhile(UIWindow *w) {
   SAME(take(), @"B.willMove B.load A.-will B.+will A.-did B.+did B.didMove A.willLeave A.didLeave B.set "
                @"A.willMove B.-will A.+will B.-did A.+did A.didMove B.willLeave B.didLeave A.set",
        "a page that is on its way gets there first");
+}
 
 // Code of the app runs all through a transition, and may ask for the next one there: in a callback, in a completion, as
 // the delegate of a field that loses the keyboard. A block of a Busy page runs once, when the page hears that callback.
@@ -1566,6 +1595,7 @@ void lifecycle(UIWindow *w) {
   children(w);
   hidden(w);
   besides(w);
+  along(w);
   tabsMeanwhile(w);
   stackMeanwhile(w);
   pagesMeanwhile(w);

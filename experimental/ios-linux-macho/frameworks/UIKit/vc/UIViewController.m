@@ -679,13 +679,11 @@ void apx_vc_status_bar_changed(void) {}
   return [c isKindOfClass:[UISheetPresentationController class]] ? (UISheetPresentationController *)c : nil;
 }
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
-  for (UIViewController *p = self; p; p = p->_parent) {
-    // One that has ended is there until all have heard of it.
-    if (p->_transition && !p->_transition._apxDone) return p->_transition;
-    ApxTransition *t = p->_presenting ? p->_presenting->_transition : nil;
-    if (t && !t._apxDone) return t;
-  }
-  return nil;
+  // One that has ended is there until all have heard of it.
+  if (_transition && !_transition._apxDone) return _transition;
+  ApxTransition *t = _presenting ? _presenting->_transition : nil;
+  if (t && !t._apxDone) return t;
+  return [_parent transitionCoordinator];  // which may be a stack or tabs with a move of its own
 }
 
 // "Back" dismisses what may be swiped away, as the gesture would, and goes up from there.
