@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -151,6 +152,62 @@ static void empty_datagram(void) {
   CFSocketInvalidate(s);
   CFRelease(s);
 }
+static __weak id kept_info;
+static BOOL info_there;
+static void on_last(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
+  CFSocketInvalidate(s);
+  info_there = kept_info != nil;
+}
+static int with_info, without_info;
+static void on_any(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) { ++*(info ? &with_info : &without_info); }
+// What a callback is given stays for the call, whoever invalidates the socket meanwhile.
+static void invalidated(void) {
+  int two[2];
+  OK(!socketpair(AF_UNIX, SOCK_DGRAM, 0, two));
+  CFSocketRef s;
+  @autoreleasepool {
+    NSMutableArray *info = [NSMutableArray array];
+    kept_info = info;
+    CFSocketContext context = {0, (__bridge void *)info, CFRetain, CFRelease, NULL};
+    s = CFSocketCreateWithNative(NULL, two[0], kCFSocketDataCallBack, on_last, &context);
+  }
+  add_source(s);
+  write(two[1], "x", 1);
+  OK(Wait(5, ^{ return (BOOL)!CFSocketIsValid(s); }));
+  OK(info_there);
+  OK(!kept_info);
+  CFRelease(s);
+  close(two[1]);
+
+  // By another thread: it waits for room in the socket, which there is when the run loop has taken a datagram and is about to
+  // call. The callback comes with its info or not at all.
+  enum { MANY = 60000 };
+  const char *many = calloc(1, MANY);
+  for (int round = 0; round < 200 && !without_info; round++) @autoreleasepool {
+    OK(!socketpair(AF_UNIX, SOCK_DGRAM, 0, two));
+    int peer = two[1], room = MANY + 1000;
+    setsockopt(peer, SOL_SOCKET, SO_SNDBUF, &room, sizeof room);
+    CFSocketContext context = {.info = &with_info};
+    s = CFSocketCreateWithNative(NULL, two[0], kCFSocketDataCallBack, on_any, &context);
+    add_source(s);
+    __block atomic_bool over = false;
+    atomic_bool *said = &over;
+    CFSocketRef other = s;
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      for (int i = 0; i < 4 + round % 3; i++) send(peer, many, MANY, 0);
+      CFSocketInvalidate(other);
+      atomic_store(said, true);
+    });
+    BOOL ended = Wait(10, ^{ return (BOOL)atomic_load(said); });
+    OK(ended);
+    if (!ended) break;
+    CFRelease(s);
+    close(peer);
+  }
+  OK(with_info > 0);
+  EQI(without_info, 0);
+  free((void *)many);
+}
 void CheckSockets(void) {
   own_address_v6(SOCK_STREAM);
   own_address_v6(SOCK_DGRAM);
@@ -201,6 +258,7 @@ void CheckSockets(void) {
   CFRelease(listener);
   source_first();
   empty_datagram();
+  invalidated();
 
   // dispatch_read and dispatch_write hand over what there is, and at the end nothing
   __block int turns = 0;
