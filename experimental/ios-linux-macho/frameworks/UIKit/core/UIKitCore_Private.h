@@ -108,7 +108,18 @@ void ApxAppForeground(void);
 void ApxAppResignActive(void);
 void ApxAppWillTerminate(void);
 int ApxAppOpenURL(NSURL *url, BOOL inApp);
-void ApxAppSceneDidGetWindow(UIWindow *window);
+UIApplicationState ApxAppState(void);
+void ApxKeep(id object);  // for as long as the process runs
+// Scenes (UIScene.m). An app without a scene manifest has one all the same, without a delegate.
+extern UIWindowScene *ApxScene;
+void ApxSceneImplicit(void);
+void ApxSceneConnect(NSDictionary *manifest, NSURL *url, NSUserActivity *activity);
+BOOL ApxSceneHasDelegate(void);  // the app uses the scene life cycle
+BOOL ApxSceneStep(NSNotificationName step);  // tells the delegate and posts; NO when the application is to be told
+int ApxSceneOpen(NSURL *url, NSUserActivity *activity, NSString *source);
+void ApxSceneDisconnect(void);
+void ApxSceneChanged(UIInterfaceOrientation orientation, UITraitCollection *traits);  // what they were before
+BOOL ApxSceneShows(UIWindow *window);  // gives a window its scene; NO for one that belongs to none
 void ApxUIRegister(void);
 
 // ---- Touches (UITouch.m, UIGestureRecognizer.m) ----

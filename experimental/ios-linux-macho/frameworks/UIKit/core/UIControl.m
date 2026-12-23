@@ -242,12 +242,10 @@
   [self endTrackingWithTouch:t withEvent:event];
   _trackingNow = NO;
   self.highlighted = NO;
-  [self _apxSend:inside ? UIControlEventTouchUpInside : UIControlEventTouchUpOutside for:event];
-  if (inside) [self _apxTapped:event];
+  UIControlEvents up = inside ? UIControlEventTouchUpInside : UIControlEventTouchUpOutside;
+  if (inside && [self isKindOfClass:[UIButton class]]) up |= UIControlEventPrimaryActionTriggered;
+  [self _apxSend:up for:event];
   _inside = NO;
-}
-// What a finished tap means beyond its touch events: a button's primary action.
-- (void)_apxTapped:(UIEvent *)event {
 }
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
   UITouch *t = _touch;
