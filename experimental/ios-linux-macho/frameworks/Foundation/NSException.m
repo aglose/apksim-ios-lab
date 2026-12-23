@@ -211,9 +211,11 @@ static NSString *cocoa_description(NSInteger code, NSDictionary *info) {
   }
 }
 
+// An error of Swift's is an object of a subclass whose memory Swift lays out itself, in this order (ErrorObject.h in its runtime).
 @implementation NSError {
-  NSErrorDomain _domain;
+  void *_reserved;
   NSInteger _code;
+  NSErrorDomain _domain;
   NSDictionary *_userInfo;
 }
 @synthesize domain = _domain, code = _code;
