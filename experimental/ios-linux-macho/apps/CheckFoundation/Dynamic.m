@@ -66,6 +66,16 @@ void check_invocation(void) {
   INT(sig.methodReturnLength, 8);
   CHECK(!strcmp([sig getArgumentTypeAtIndex:4], "{Pair=dd}") && !strcmp(sig.methodReturnType, "d"));
   THROWS(NSInvalidArgumentException, [sig getArgumentTypeAtIndex:5]);
+  sig = [NSMethodSignature signatureWithObjCTypes:"d48@?0@\"NSString\"8i16{Pair=dd}20r*36^{Pair}44"];
+  INT(sig.numberOfArguments, 6);
+  SAME(@(sig.methodReturnType), @"d");
+  SAME(@([sig getArgumentTypeAtIndex:0]), @"@?");
+  SAME(@([sig getArgumentTypeAtIndex:2]), @"i");
+  SAME(@([sig getArgumentTypeAtIndex:3]), @"{Pair=dd}");
+  SAME(@([sig getArgumentTypeAtIndex:5]), @"^{Pair}");
+  THROWS(NSInvalidArgumentException, [NSObject performSelector:NSSelectorFromString(@"noSuchMethod")]);
+  THROWS(NSInvalidArgumentException, [[NSObject new] performSelector:NSSelectorFromString(@"noSuchMethod:") withObject:@1]);
+  THROWS(NSInvalidArgumentException, [(id)[Callee class] performSelector:@selector(half:) withObject:nil]);
   NSInvocation *i = invocation(c, @selector(many::::::::::::));
   char a = -1;
   short b = -2;
