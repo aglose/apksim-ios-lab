@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib) and test apps (.ipa).
+"""Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib), libc++ (Mach-O dylib) and test apps (.ipa).
 
-  build.py [host] [frameworks] [apps] [APP...]   default: all three; an app's folder name builds only that app
+  build.py [host] [frameworks] [cxx] [apps] [APP...]   default: host, frameworks and apps; an app's folder name builds only that app
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 apps        apps/<Name>/**/*.{m,c,mm} + Info.plist + other files -> build/apps/<Name>.ipa
+cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
 """
+import ast
 import concurrent.futures
 import hashlib
 import os
@@ -164,6 +166,47 @@ def build_frameworks():
     print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
 
 
+CXX = HERE / "cxx"
+CXX_SRC = pathlib.Path(os.environ.get("APKSIM_LLVM_SRC", OUT / "cxx-src"))
+
+
+def cxx_flags(std="c++20"):
+    """For C++ and Objective-C++ against our libc++: before MACHO, whose SDK the C headers in cxx/include complete."""
+    return [f"-std={std}", "-nostdinc++", "-isystem", CXX / "config", "-isystem", CXX_SRC / "libcxx" / "include",
+            "-isystem", CXX_SRC / "libcxxabi" / "include", "-isystem", CXX / "include", "-Drestrict=__restrict"]
+
+
+def build_cxx():
+    sys.path.insert(0, str(CXX))
+    import fetch
+    fetch.fetch(CXX_SRC)
+    lib, abi = CXX_SRC / "libcxx" / "src", CXX_SRC / "libcxxabi" / "src"
+    # What CMakeLists.txt in both folders lists for Apple's platforms. operator new and delete are libc++abi's.
+    skip = {"new.cpp", "tz.cpp", "tzdb_list.cpp", "int128_builtins.cpp", "cxa_noexception.cpp", "cxa_thread_atexit.cpp"}
+    srcs = [p for d in (lib, lib / "filesystem", lib / "ryu", abi) for p in sorted(d.glob("*.cpp")) if p.name not in skip]
+    key = stamp([p for p in [*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *SDK.rglob("*.h")]]) + fetch.SHA256
+
+    def flags(src):
+        own = ["-D_LIBCXXABI_BUILDING_LIBRARY"] if src.parent == abi else ["-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES"]
+        return [tool("clang"), *cxx_flags("c++23"), "-isystem", CXX_SRC / "libunwind" / "include", *MACHO, "-w", "-I", lib,
+                 "-D_LIBCPP_BUILDING_LIBRARY", "-DLIBCXX_BUILDING_LIBCXXABI", *own, "-fvisibility=hidden",
+                "-fvisibility-inlines-hidden"]
+
+    objs = compile_all(srcs, OUT / "cxx", flags, key)
+    out = OUT / "libc++.1.dylib"
+    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
+                    "-undefined", "dynamic_lookup", "-install_name", "/usr/lib/libc++.1.dylib", "-dead_strip", "-o", out, *objs])
+    if rc:
+        sys.exit("build.py: libc++ link failed\n" + text)
+    # LLVM's list of what the library exports on Apple's arm64 platforms. A type of another name or size changes a symbol.
+    listed = (CXX_SRC / "libcxx/lib/abi/arm64-apple-darwin.libcxxabi.v1.stable.exceptions.nonew.abilist").read_text()
+    want = {e["name"] for e in map(ast.literal_eval, re.findall(r"^{.*}$", listed, re.M)) if e["is_defined"]}
+    absent = sorted(want - nm(out, "--defined-only", "--extern-only"))
+    if absent:
+        sys.exit(f"build.py: libc++ lacks {len(absent)} of the {len(want)} symbols of Apple's ABI: " + " ".join(absent[:40]))
+    print(f"built {out} ({out.stat().st_size >> 10} kB)")
+
+
 def build_app(folder):
     name = folder.name
     srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".c") and "Resources" not in p.parts)
@@ -214,10 +257,12 @@ def main():
         build_host()
     if "frameworks" in args:
         build_frameworks()
+    if "cxx" in args:
+        build_cxx()
     known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
     chosen = known.values() if "apps" in args else [known[a] for a in args if a in known]
     for a in args:
-        if a not in ("host", "frameworks", "apps") and a not in known:
+        if a not in ("host", "frameworks", "cxx", "apps") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
         print(f"built {build_app(folder)}")
