@@ -303,6 +303,66 @@ static void explicitly(void) {
   [l removeAllAnimations];
   spin(0.02);
   SAME([Calls take], @"stop0", "removed before it ended");
+
+  // No transaction waits for an animation of a layer that no window has. It runs once the layer is in one.
+  CALayer *apart = box(0, 0, 50, 50, nil);
+  __block BOOL done = NO;
+  [CATransaction begin];
+  [CATransaction setCompletionBlock:^{ done = YES; }];
+  [apart addAnimation:a forKey:@"x"];
+  [CATransaction commit];
+  CHECK(spinUntil(^{ return done; }), "a transaction with an animation of a layer without a window", "it never ends");
+  SAME(apart.animationKeys, @[ @"x" ], "the animation stays on the layer");
+  SAME([Calls take], @"", "and has not started");
+  [stage.layer addSublayer:apart];
+  spin(0.02);
+  SAME([Calls take], @"start", "it starts when the layer is in a window");
+  [apart removeAllAnimations];
+  spin(0.02);
+  [Calls take];
+  // One that gets there before the transaction is over is waited for.
+  done = NO;
+  a.duration = 0.05;
+  apart = box(0, 0, 50, 50, nil);
+  [CATransaction begin];
+  [CATransaction setCompletionBlock:^{
+    done = YES;
+    [Calls add:@"done"];
+  }];
+  [apart addAnimation:a forKey:@"x"];
+  [CATransaction flush];
+  [stage.layer addSublayer:apart];
+  [CATransaction commit];
+  CHECK(spinUntil(^{ return done; }), "a transaction whose layer came into a window late", "it never ends");
+  SAME([Calls take], @"start stop1 done", "its animation ends first");
+
+  // Two paths with the same box throw two shadows, also while one becomes the other.
+  UIBezierPath *lower = [UIBezierPath bezierPath], *upper = [UIBezierPath bezierPath];
+  [lower moveToPoint:CGPointMake(0, 0)];
+  [lower addLineToPoint:CGPointMake(40, 40)];
+  [lower addLineToPoint:CGPointMake(0, 40)];
+  [upper moveToPoint:CGPointMake(0, 0)];
+  [upper addLineToPoint:CGPointMake(40, 40)];
+  [upper addLineToPoint:CGPointMake(40, 0)];
+  CALayer *shade = box(0, 0, 40, 40, nil);
+  shade.shadowOpacity = 1;
+  shade.shadowRadius = 0;
+  shade.shadowOffset = CGSizeZero;
+  shade.shadowPath = lower.CGPath;
+  [stage.layer addSublayer:shade];
+  spin(0.02);
+  CAKeyframeAnimation *turn = [CAKeyframeAnimation animationWithKeyPath:@"shadowPath"];
+  turn.values = @[ (__bridge id)lower.CGPath, (__bridge id)upper.CGPath ];
+  turn.calculationMode = kCAAnimationDiscrete;
+  turn.duration = 1;
+  freeze();
+  [shade addAnimation:turn forKey:nil];
+  at(0.1);
+  PIXEL(shade.presentationLayer, 5, 35, 0, 0, 0, 255, "the shadow of the first path");
+  at(0.9);
+  PIXEL(shade.presentationLayer, 5, 35, 0, 0, 0, 0, "the shadow of the second is not in its place");
+  PIXEL(shade.presentationLayer, 35, 5, 0, 0, 0, 255, "but in its own");
+  thaw();
   CHECK(l.presentationLayer.position.x == 25, "removeAllAnimations", "%g", l.presentationLayer.position.x);
 
   // A layer that stands still, scrubbed by its time offset.

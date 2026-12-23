@@ -151,11 +151,19 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   double pad = ceil(3 * sigma * scale) + 1;
   int w = (int)ceil(shape.size.width * scale + 2 * pad), h = (int)ceil(shape.size.height * scale + 2 * pad);
   if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return;
-  double key[8] = {w, h, scale, sigma, v->cornerRadius, v->maskedCorners, shape.origin.x - v->bounds.origin.x,
+  double key[8] = {shape.size.width,
+                   shape.size.height,
+                   scale,
+                   sigma,
+                   v->cornerRadius,
+                   v->maskedCorners,
+                   shape.origin.x - v->bounds.origin.x,
                    shape.origin.y - v->bounds.origin.y};
   BOOL cached = solid || p->_shadowPath;
   cairo_surface_t *s = NULL;
-  if (cached && layer->_shadowCache && memcmp(key, layer->_shadowKey, sizeof key) == 0) {
+  // CGPathEqualToPath says YES at once for the same path, which is what a layer at rest has.
+  if (cached && layer->_shadowCache && memcmp(key, layer->_shadowKey, sizeof key) == 0 &&
+      CGPathEqualToPath(p->_shadowPath, layer->_shadowCachePath)) {
     s = cairo_surface_reference(layer->_shadowCache);
   } else {
     s = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
@@ -183,6 +191,8 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
       if (layer->_shadowCache) cairo_surface_destroy(layer->_shadowCache);
       layer->_shadowCache = cairo_surface_reference(s);
       memcpy(layer->_shadowKey, key, sizeof key);
+      CGPathRelease(layer->_shadowCachePath);
+      layer->_shadowCachePath = CGPathRetain(p->_shadowPath);
     }
   }
   CGFloat color[4];

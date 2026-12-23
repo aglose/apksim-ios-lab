@@ -361,6 +361,16 @@ static void end(ApxAnimRecord *r, BOOL finished) {
   tellEnded(r, finished);
   ApxCANeedsRender();
 }
+// An animation of a layer that no window has does not run, so no transaction waits for it; it starts when the layer gets
+// into a tree. A transaction that is still open may do that yet.
+static void release(ApxAnimRecord *r) {
+  for (ApxTransaction *t in r->_transactions) {
+    if (!t->_committed && !t->_implicit) return;
+  }
+  NSArray *list = r->_transactions;
+  r->_transactions = nil;
+  ApxTransactionAnimationEnded(list);
+}
 void ApxAnimationsCommit(double now) {
   for (ApxAnimRecord *r in [gRecords copy]) {
     BOOL shown = inTree(r->_layer);
@@ -368,7 +378,10 @@ void ApxAnimationsCommit(double now) {
       if (!shown) end(r, NO);
       continue;
     }
-    if (!shown) continue;
+    if (!shown) {
+      release(r);
+      continue;
+    }
     CAAnimation *a = r->_anim;
     r->_added = ApxLayerTime(r->_layer, now);
     double wait = a->_apxDelay > 0 ? a->_apxDelay : a->_beginTime == 0 ? 0 : a->_beginTime - r->_added;

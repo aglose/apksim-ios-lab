@@ -51,6 +51,7 @@ typedef struct {
   cairo_surface_t *_backing;       // what display drew; _contents wins
   cairo_surface_t *_shadowCache;   // A8, device pixels
   double _shadowKey[8];
+  CGPathRef _shadowCachePath;      // the path it was made from, NULL for the outline of the bounds
   CGPoint _shadowOrigin;
   unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1,
       _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,

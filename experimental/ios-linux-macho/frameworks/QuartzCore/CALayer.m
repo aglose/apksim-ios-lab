@@ -333,6 +333,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
   CGPathRelease(_shadowPath);
   if (_backing) cairo_surface_destroy(_backing);
   if (_shadowCache) cairo_surface_destroy(_shadowCache);
+  CGPathRelease(_shadowCachePath);
 }
 
 // ---- Presentation ----
