@@ -32,7 +32,11 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @class EKEventStore;
 @interface EKObject : NSObject
 @property (nonatomic, readonly) BOOL hasChanges;
+#ifdef __cplusplus
+- (BOOL)isNew;  // `new` cannot be a name in C++
+#else
 @property (nonatomic, readonly, getter=isNew) BOOL new;
+#endif
 - (void)reset;
 @end
 @interface EKSource : EKObject

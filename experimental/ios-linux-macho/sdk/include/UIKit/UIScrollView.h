@@ -71,6 +71,9 @@ UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNorm
 @property(nonatomic) UIScrollViewKeyboardDismissMode keyboardDismissMode;
 @property(nonatomic, strong) UIRefreshControl *refreshControl;
 @end
+@interface UIScrollView (UIConstraintBasedLayout)
+@property(nonatomic, readonly, strong) UILayoutGuide *contentLayoutGuide, *frameLayoutGuide;
+@end
 @protocol UIScrollViewDelegate <NSObject>
 @optional
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView;

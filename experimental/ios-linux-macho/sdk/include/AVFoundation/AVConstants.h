@@ -1,7 +1,6 @@
 #ifndef APX_AVCONSTANTS_H
 #define APX_AVCONSTANTS_H
-#import <AVFoundation/AVBase.h>
-#import <AVFoundation/AVFAudio.h>
+#import <AVFoundation/AVFoundation.h>
 // Names without anything behind them here: no camera, no decoder, no other player.
 NS_ASSUME_NONNULL_BEGIN
 // ---- Capture ----

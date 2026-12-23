@@ -1,8 +1,7 @@
-// Auto Layout API of UIView and UIScrollView (Apple declares it in UIView.h and UIScrollView.h; UIKit.h imports both).
+// Auto Layout API of UIView (Apple declares it in UIView.h, which imports this).
 #ifndef APX_UIVIEWAUTOLAYOUT_H
 #define APX_UIVIEWAUTOLAYOUT_H
 #import <UIKit/UIView.h>
-#import <UIKit/UIScrollView.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/NSLayoutAnchor.h>
 #import <UIKit/UILayoutGuide.h>
@@ -61,8 +60,5 @@ UIKIT_EXTERN const CGSize UILayoutFittingCompressedSize, UILayoutFittingExpanded
 - (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayoutForAxis:(UILayoutConstraintAxis)axis;
 @property (nonatomic, readonly) BOOL hasAmbiguousLayout;
 - (void)exerciseAmbiguityInLayout;
-@end
-@interface UIScrollView (UIConstraintBasedLayout)
-@property (nonatomic, readonly, strong) UILayoutGuide *contentLayoutGuide, *frameLayoutGuide;
 @end
 #endif
