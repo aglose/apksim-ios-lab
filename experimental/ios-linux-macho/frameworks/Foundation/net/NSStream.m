@@ -1,5 +1,5 @@
-// Streams over files, memory and each other. Socket streams are a gap.
-#import "Net_Private.h"
+// Streams over files, memory, each other and sockets.
+#import "Stream_Private.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -9,24 +9,17 @@ NSStreamPropertyKey const NSStreamFileCurrentOffsetKey = @"kCFStreamPropertyFile
 NSStreamPropertyKey const NSStreamSocketSecurityLevelKey = @"kCFStreamPropertySocketSecurityLevel";
 NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkServiceType";
 
-// What a bound pair shares: a bounded queue of bytes.
-@interface __APXStreamPipe : NSObject {
- @public
-  NSCondition *_lock;
-  NSMutableData *_bytes;
-  NSUInteger _capacity;
-  BOOL _writerClosed, _readerClosed;
-  __weak NSStream *_input;
-  __weak NSStream *_output;  // a line of its own: __weak is for the first name only
-}
-- (void)leave:(BOOL)writer;
-@end
-@interface NSStream ()
-- (void)_apxPost:(NSStreamEvent)event;
-- (NSStreamEvent)_apxPendingEvent;
-- (void)_apxWake;
-@end
+static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket : nil; }
+
 @implementation __APXStreamPipe
+- (instancetype)initWithCapacity:(NSUInteger)capacity {
+  if ((self = [super init])) {
+    _lock = [NSCondition new];
+    _bytes = [NSMutableData data];
+    _capacity = MAX(capacity, 1);
+  }
+  return self;
+}
 // Whoever waits for this end, in a call or in a run loop, need not any more.
 - (void)leave:(BOOL)writer {
   [_lock lock];
@@ -35,15 +28,9 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   [_lock broadcast];
   [_lock unlock];
   [writer ? _input : _output _apxWake];
+  [_socket moved];
 }
 @end
-@interface NSInputStream ()
-- (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;
-@end
-@interface NSOutputStream ()
-- (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;
-@end
-
 @implementation NSStream {
  @protected
   NSStreamStatus _status;
@@ -52,6 +39,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   NSMutableDictionary *_properties;
   NSRunLoop *_loop;
   NSMutableArray<NSString *> *_modes;
+  dispatch_queue_t _queue;
   BOOL _posted;
 }
 - (void)open { APXGap(self, _cmd, "an abstract stream"); }
@@ -64,8 +52,15 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _properties[key] = p;
   return YES;
 }
-- (NSStreamStatus)streamStatus { return _status; }
-- (NSError *)streamError { return _error; }
+- (void)_apxLook {}  // what has become of a socket meanwhile
+- (NSStreamStatus)streamStatus {
+  [self _apxLook];
+  return _status;
+}
+- (NSError *)streamError {
+  [self _apxLook];
+  return _error;
+}
 - (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
   _loop = loop;
   if (!_modes) _modes = [NSMutableArray array];
@@ -79,14 +74,21 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 - (NSStreamEvent)_apxPendingEvent { return NSStreamEventNone; }
 // The next event, on the scheduled run loop. One at a time: the next one waits for a read or a write.
 - (void)_apxWake {
-  if (!_loop || !_delegate || _posted) return;
+  if ((!_loop && !_queue) || !_delegate || _posted) return;
   _posted = YES;
-  [_loop performInModes:[_modes copy] block:^{
+  void (^tell)(void) = ^{
     self->_posted = NO;
-    if (!self->_loop) return;
+    if (!self->_loop && !self->_queue) return;
     NSStreamEvent e = [self _apxPendingEvent];
     if (e != NSStreamEventNone) [self _apxPost:e];
-  }];
+  };
+  if (_queue) dispatch_async(_queue, tell);
+  else [_loop performInModes:[_modes copy] block:tell];
+}
+- (dispatch_queue_t)_apxQueue { return _queue; }
+- (void)_apxSetQueue:(dispatch_queue_t)queue {
+  _queue = queue;
+  if (queue && _status != NSStreamStatusNotOpen) [self _apxWake];
 }
 - (void)_apxPost:(NSStreamEvent)event {
   id<NSStreamDelegate> d = _delegate;
@@ -96,23 +98,24 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _status = NSStreamStatusError;
   _error = [NSError errorWithDomain:NSPOSIXErrorDomain code:err userInfo:nil];
 }
+- (void)_apxLookAt:(__APXStreamPipe *)p {
+  if (!p->_socket || (_status != NSStreamStatusOpening && _status != NSStreamStatusOpen)) return;
+  [p->_lock lock];
+  if (!p->_connecting) _status = NSStreamStatusOpen;
+  if (p->_failure && (p->_output == self || !p->_bytes.length)) {  // what came before it can still be read
+    _status = NSStreamStatusError;
+    _error = p->_failure;
+  }
+  [p->_lock unlock];
+}
 + (void)getBoundStreamsWithBufferSize:(NSUInteger)size inputStream:(NSInputStream **)in outputStream:(NSOutputStream **)out {
-  __APXStreamPipe *p = [__APXStreamPipe new];
-  p->_lock = [NSCondition new];
-  p->_bytes = [NSMutableData data];
-  p->_capacity = MAX(size, 1);
+  __APXStreamPipe *p = [[__APXStreamPipe alloc] initWithCapacity:size];
   NSInputStream *i = [[NSInputStream alloc] _initApxWithPipe:p];
   NSOutputStream *o = [[NSOutputStream alloc] _initApxWithPipe:p];
   p->_input = i;
   p->_output = o;
   if (in) *in = i;
   if (out) *out = o;
-}
-+ (void)getStreamsToHostWithName:(NSString *)host port:(NSInteger)port inputStream:(NSInputStream **)in
-                    outputStream:(NSOutputStream **)out {
-  apx_gap("+[NSStream getStreamsToHostWithName:port:inputStream:outputStream:]: socket streams");
-  if (in) *in = nil;
-  if (out) *out = nil;
 }
 @end
 
@@ -150,9 +153,13 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   [_pipe leave:NO];
 }
 
+- (void)_apxLook {
+  if (_pipe) [self _apxLookAt:_pipe];
+}
 - (void)open {
   if (_status != NSStreamStatusNotOpen) return;
-  _status = NSStreamStatusOpen;
+  _status = socket_of(_pipe) ? NSStreamStatusOpening : NSStreamStatusOpen;
+  [socket_of(_pipe) open];
   if (_path) {
     _fd = open(_path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
     if (_fd < 0) [self _apxFailWith:errno];
@@ -168,8 +175,9 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _status = NSStreamStatusClosed;
 }
 - (NSInteger)read:(uint8_t *)buffer maxLength:(NSUInteger)max {
+  [self _apxLook];
   if (_status == NSStreamStatusAtEnd) return 0;
-  if (_status != NSStreamStatusOpen) return -1;
+  if (_status != NSStreamStatusOpen && _status != NSStreamStatusOpening) return -1;
   NSInteger n = 0;
   if (_data) {
     n = MIN(max, _data.length - _offset);
@@ -178,13 +186,19 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   } else if (_pipe) {
     __APXStreamPipe *p = _pipe;
     [p->_lock lock];
-    while (!p->_bytes.length && !p->_writerClosed) [p->_lock wait];
-    n = MIN(max, p->_bytes.length);
-    memcpy(buffer, p->_bytes.bytes, n);
-    [p->_bytes replaceBytesInRange:NSMakeRange(0, n) withBytes:NULL length:0];
+    while (!p->_bytes.length && !p->_writerClosed && !p->_failure) [p->_lock wait];
+    n = p->_bytes.length || !p->_failure ? MIN(max, p->_bytes.length) : -1;
+    if (n > 0) {
+      memcpy(buffer, p->_bytes.bytes, n);
+      [p->_bytes replaceBytesInRange:NSMakeRange(0, n) withBytes:NULL length:0];
+    }
     [p->_lock broadcast];
     [p->_lock unlock];
-    if (n) [p->_output _apxWake];
+    if (n > 0) {
+      [p->_output _apxWake];
+      [p->_socket moved];
+    }
+    [self _apxLook];
   } else {
     do n = read(_fd, buffer, max); while (n < 0 && errno == EINTR);
     if (n < 0) [self _apxFailWith:errno];
@@ -201,6 +215,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   return YES;
 }
 - (BOOL)hasBytesAvailable {
+  [self _apxLook];
   if (_status != NSStreamStatusOpen) return NO;
   if (_data) return _offset < _data.length;
   if (_pipe) {
@@ -212,7 +227,8 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   return YES;  // a file: only a read tells
 }
 - (NSStreamEvent)_apxPendingEvent {
-  if (!_opened) return NSStreamEventNone;
+  [self _apxLook];
+  if (!_opened || _status == NSStreamStatusOpening) return NSStreamEventNone;
   if (_status == NSStreamStatusError) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventErrorOccurred);
   if (_status == NSStreamStatusClosed) return NSStreamEventNone;
   if (!_toldOpen) {
@@ -238,9 +254,10 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 }
 - (id)propertyForKey:(NSStreamPropertyKey)key {
   if ([key isEqualToString:NSStreamFileCurrentOffsetKey] && !_pipe) return @(_offset);
-  return [super propertyForKey:key];
+  return socket_of(_pipe) ? [socket_of(_pipe) propertyForKey:key] : [super propertyForKey:key];
 }
 - (BOOL)setProperty:(id)p forKey:(NSStreamPropertyKey)key {
+  if (socket_of(_pipe)) return [socket_of(_pipe) setProperty:p forKey:key];
   if (![key isEqualToString:NSStreamFileCurrentOffsetKey] || _pipe) return [super setProperty:p forKey:key];
   NSUInteger to = [p unsignedIntegerValue];
   if (_data && to > _data.length) return NO;
@@ -301,9 +318,13 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   [_pipe leave:YES];
 }
 
+- (void)_apxLook {
+  if (_pipe) [self _apxLookAt:_pipe];
+}
 - (void)open {
   if (_status != NSStreamStatusNotOpen) return;
-  _status = NSStreamStatusOpen;
+  _status = socket_of(_pipe) ? NSStreamStatusOpening : NSStreamStatusOpen;
+  [socket_of(_pipe) open];
   if (_path) {
     _fd = open(_path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_CLOEXEC | (_append ? O_APPEND : O_TRUNC), 0644);
     if (_fd < 0) [self _apxFailWith:errno];
@@ -318,7 +339,8 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _status = NSStreamStatusClosed;
 }
 - (NSInteger)write:(const uint8_t *)bytes maxLength:(NSUInteger)n {
-  if (_status != NSStreamStatusOpen) return _status == NSStreamStatusAtEnd ? 0 : -1;
+  [self _apxLook];
+  if (_status != NSStreamStatusOpen && _status != NSStreamStatusOpening) return _status == NSStreamStatusAtEnd ? 0 : -1;
   NSInteger done = n;
   if (_memory) [_memory appendBytes:bytes length:n];
   else if (_buffer) {
@@ -328,16 +350,20 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   } else if (_pipe) {
     __APXStreamPipe *p = _pipe;
     [p->_lock lock];
-    while (p->_bytes.length >= p->_capacity && !p->_readerClosed) [p->_lock wait];
-    BOOL broken = p->_readerClosed;
+    while (p->_bytes.length >= p->_capacity && !p->_readerClosed && !p->_failure) [p->_lock wait];
+    BOOL broken = p->_readerClosed || p->_failure;
     done = MIN(n, p->_capacity - MIN(p->_bytes.length, p->_capacity));
     if (!broken) [p->_bytes appendBytes:bytes length:done];
     [p->_lock broadcast];
     [p->_lock unlock];
     if (broken) {
-      [self _apxFailWith:EPIPE];
+      if (!p->_failure) [self _apxFailWith:EPIPE];
+      [self _apxLook];
       done = -1;
-    } else [p->_input _apxWake];
+    } else {
+      [p->_input _apxWake];
+      [p->_socket moved];
+    }
   } else {
     do done = write(_fd, bytes, n); while (done < 0 && errno == EINTR);
     if (done < 0) [self _apxFailWith:errno];
@@ -347,6 +373,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   return done;
 }
 - (BOOL)hasSpaceAvailable {
+  [self _apxLook];
   if (_status != NSStreamStatusOpen) return NO;
   if (!_pipe) return !_buffer || _written < _capacity;
   [_pipe->_lock lock];
@@ -355,7 +382,8 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   return space;
 }
 - (NSStreamEvent)_apxPendingEvent {
-  if (!_opened) return NSStreamEventNone;
+  [self _apxLook];
+  if (!_opened || _status == NSStreamStatusOpening) return NSStreamEventNone;
   if (_status == NSStreamStatusError) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventErrorOccurred);
   if (_status == NSStreamStatusClosed) return NSStreamEventNone;
   if (!_toldOpen) {
@@ -369,7 +397,10 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 - (id)propertyForKey:(NSStreamPropertyKey)key {
   if ([key isEqualToString:NSStreamDataWrittenToMemoryStreamKey]) return [_memory copy];
   if ([key isEqualToString:NSStreamFileCurrentOffsetKey]) return @(_written);
-  return [super propertyForKey:key];
+  return socket_of(_pipe) ? [socket_of(_pipe) propertyForKey:key] : [super propertyForKey:key];
+}
+- (BOOL)setProperty:(id)p forKey:(NSStreamPropertyKey)key {
+  return socket_of(_pipe) ? [socket_of(_pipe) setProperty:p forKey:key] : [super setProperty:p forKey:key];
 }
 @end
 

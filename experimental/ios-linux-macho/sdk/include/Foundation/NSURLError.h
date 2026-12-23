@@ -1,5 +1,6 @@
 #ifndef APX_NSURLERROR_H
 #define APX_NSURLERROR_H
+#include <CFNetwork/CFNetwork.h>
 #include <Foundation/NSError.h>
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const NSURLErrorDomain;

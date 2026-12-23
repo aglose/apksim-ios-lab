@@ -111,6 +111,7 @@ CFTypeID CFErrorGetTypeID(void) { return TypeError; }
 CFTypeID CFUUIDGetTypeID(void) { return TypeUUID; }
 CFTypeID CFAllocatorGetTypeID(void) { return TypeAllocator; }
 CFTypeID CFDateGetTypeID(void) { return TypeDate; }
+CFTypeID CFCharacterSetGetTypeID(void) { return TypeCharacterSet; }
 CFTypeID CFURLGetTypeID(void) { return TypeURL; }
 
 // ---- Allocators: there is only malloc, and the one that does nothing ----

@@ -74,6 +74,15 @@ typedef NS_OPTIONS(NSUInteger, NSStreamEvent) {
 - (void)stream:(NSStream *)aStream handleEvent:(NSStreamEvent)eventCode;
 @end
 FOUNDATION_EXPORT NSStreamPropertyKey const NSStreamDataWrittenToMemoryStreamKey, NSStreamFileCurrentOffsetKey,
-    NSStreamSocketSecurityLevelKey, NSStreamNetworkServiceType;
+    NSStreamSocketSecurityLevelKey, NSStreamNetworkServiceType, NSStreamSOCKSProxyConfigurationKey;
+typedef NSString *NSStreamSocketSecurityLevel, *NSStreamSOCKSProxyConfiguration, *NSStreamSOCKSProxyVersion, *NSStreamNetworkServiceTypeValue;
+FOUNDATION_EXPORT NSStreamSocketSecurityLevel const NSStreamSocketSecurityLevelNone, NSStreamSocketSecurityLevelSSLv2, NSStreamSocketSecurityLevelSSLv3,
+    NSStreamSocketSecurityLevelTLSv1, NSStreamSocketSecurityLevelNegotiatedSSL;
+FOUNDATION_EXPORT NSStreamSOCKSProxyConfiguration const NSStreamSOCKSProxyHostKey, NSStreamSOCKSProxyPortKey, NSStreamSOCKSProxyVersionKey,
+    NSStreamSOCKSProxyUserKey, NSStreamSOCKSProxyPasswordKey;
+FOUNDATION_EXPORT NSStreamSOCKSProxyVersion const NSStreamSOCKSProxyVersion4, NSStreamSOCKSProxyVersion5;
+FOUNDATION_EXPORT NSStreamNetworkServiceTypeValue const NSStreamNetworkServiceTypeVoIP, NSStreamNetworkServiceTypeVideo, NSStreamNetworkServiceTypeBackground,
+    NSStreamNetworkServiceTypeVoice, NSStreamNetworkServiceTypeCallSignaling;
+FOUNDATION_EXPORT NSErrorDomain const NSStreamSocketSSLErrorDomain, NSStreamSOCKSErrorDomain;
 NS_ASSUME_NONNULL_END
 #endif

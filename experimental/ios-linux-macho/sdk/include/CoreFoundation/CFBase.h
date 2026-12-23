@@ -1,5 +1,6 @@
 #ifndef APX_CFBASE_H
 #define APX_CFBASE_H
+#include <AvailabilityMacros.h>
 #include <TargetConditionals.h>
 #include <stdarg.h>
 #include <stdbool.h>

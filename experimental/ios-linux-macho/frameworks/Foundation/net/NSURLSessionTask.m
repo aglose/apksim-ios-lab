@@ -106,7 +106,7 @@ static NSArray<NSDictionary *> *challengesIn(NSString *header) {
   return out;
 }
 
-static NSData *derOf(const char *pem) {
+NSData *APXDataOfPEM(const char *pem) {
   const char *from = strstr(pem, "-----BEGIN CERTIFICATE-----"), *to = strstr(pem, "-----END CERTIFICATE-----");
   if (!from || !to) return nil;
   from += 27;
@@ -1230,7 +1230,7 @@ static NSString *originOf(NSURL *u) {
   NSURL *url = _current.URL;
   NSMutableArray *chain = [NSMutableArray array];
   for (int i = 0; i < count; i++) {
-    NSData *der = derOf(pem[i]);
+    NSData *der = APXDataOfPEM(pem[i]);
     if (der) [chain addObject:der];
   }
   NSURLProtectionSpace *space = [[NSURLProtectionSpace alloc] _initApxWithTrust:chain verified:!_untrusted host:url.host port:[self _apxPortOf:url]];
@@ -1292,7 +1292,26 @@ static NSString *originOf(NSURL *u) {
 @end
 @implementation NSURLSessionUploadTask
 @end
+@implementation NSURLSessionWebSocketMessage
+- (instancetype)init { return [self initWithData:[NSData data]]; }
+- (instancetype)initWithData:(NSData *)data {
+  if ((self = [super init])) _data = [data copy];
+  return self;
+}
+- (instancetype)initWithString:(NSString *)string {
+  if ((self = [super init])) _string = [string copy], _type = NSURLSessionWebSocketMessageTypeString;
+  return self;
+}
+@end
 @implementation NSURLSessionWebSocketTask
+- (NSError *)_apxNone { return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:nil]; }
+- (void)sendMessage:(NSURLSessionWebSocketMessage *)m completionHandler:(void (^)(NSError *))handler { [_session _apxEnqueue:^{ handler([self _apxNone]); }]; }
+- (void)receiveMessageWithCompletionHandler:(void (^)(NSURLSessionWebSocketMessage *, NSError *))handler { [_session _apxEnqueue:^{ handler(nil, [self _apxNone]); }]; }
+- (void)sendPingWithPongReceiveHandler:(void (^)(NSError *))handler { [_session _apxEnqueue:^{ handler([self _apxNone]); }]; }
+- (void)cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)code reason:(NSData *)reason {
+  _closeCode = code, _closeReason = [reason copy];
+  [self cancel];
+}
 @end
 @implementation NSURLSessionDownloadTask
 - (void)cancelByProducingResumeData:(void (^)(NSData *))handler {

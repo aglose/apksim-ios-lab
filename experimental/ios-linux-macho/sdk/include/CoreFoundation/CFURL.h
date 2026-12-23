@@ -19,6 +19,16 @@ CFStringRef CFURLGetString(CFURLRef anURL);
 CFStringRef CFURLCopyScheme(CFURLRef anURL);
 CFStringRef CFURLCopyHostName(CFURLRef anURL);
 CFStringRef CFURLCopyPath(CFURLRef anURL);
+CFStringRef CFURLCopyNetLocation(CFURLRef anURL);
+CFStringRef CFURLCopyResourceSpecifier(CFURLRef anURL);
+CFStringRef CFURLCopyUserName(CFURLRef anURL);
+CFStringRef CFURLCopyPassword(CFURLRef anURL);
+CFStringRef CFURLCopyQueryString(CFURLRef anURL, CFStringRef charactersToLeaveEscaped);
+CFStringRef CFURLCopyFragment(CFURLRef anURL, CFStringRef charactersToLeaveEscaped);
+CFURLRef CFURLGetBaseURL(CFURLRef anURL);
+SInt32 CFURLGetPortNumber(CFURLRef anURL);
+Boolean CFURLCanBeDecomposed(CFURLRef anURL);
+Boolean CFURLHasDirectoryPath(CFURLRef anURL);
 CFStringRef CFURLCopyFileSystemPath(CFURLRef anURL, CFURLPathStyle pathStyle);
 CFStringRef CFURLCopyLastPathComponent(CFURLRef url);
 CFStringRef CFURLCopyPathExtension(CFURLRef url);
@@ -27,6 +37,9 @@ CFURLRef CFURLCreateCopyAppendingPathComponent(CFAllocatorRef allocator, CFURLRe
 CFStringRef CFURLCreateStringByAddingPercentEscapes(CFAllocatorRef allocator, CFStringRef originalString,
                                                     CFStringRef charactersToLeaveUnescaped,
                                                     CFStringRef legalURLCharactersToBeEscaped, CFStringEncoding encoding);
+CFStringRef CFURLCreateStringByReplacingPercentEscapes(CFAllocatorRef allocator, CFStringRef originalString, CFStringRef charactersToLeaveEscaped);
+CFStringRef CFURLCreateStringByReplacingPercentEscapesUsingEncoding(CFAllocatorRef allocator, CFStringRef origString, CFStringRef charsToLeaveEscaped,
+                                                                    CFStringEncoding encoding);
 CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

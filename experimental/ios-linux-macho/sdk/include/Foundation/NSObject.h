@@ -2,17 +2,16 @@
 #define APX_FOUNDATION_NSOBJECT_H
 #include <Foundation/NSZone.h>
 @class NSInvocation, NSMethodSignature, NSCoder, NSString, NSEnumerator, NSArray, NSDictionary, Protocol;
-NS_ASSUME_NONNULL_BEGIN
-
+// Without a word on nil, as Apple's: an app's own method may say either.
 @protocol NSObject
-- (BOOL)isEqual:(nullable id)object;
+- (BOOL)isEqual:(id)object;
 @property(readonly) NSUInteger hash;
 @property(readonly) Class superclass;
 - (Class)class;
 - (instancetype)self;
 - (id)performSelector:(SEL)aSelector;
-- (id)performSelector:(SEL)aSelector withObject:(nullable id)object;
-- (id)performSelector:(SEL)aSelector withObject:(nullable id)object1 withObject:(nullable id)object2;
+- (id)performSelector:(SEL)aSelector withObject:(id)object;
+- (id)performSelector:(SEL)aSelector withObject:(id)object1 withObject:(id)object2;
 - (BOOL)isProxy;
 - (BOOL)isKindOfClass:(Class)aClass;
 - (BOOL)isMemberOfClass:(Class)aClass;
@@ -22,12 +21,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (oneway void)release NS_AUTOMATED_REFCOUNT_UNAVAILABLE;
 - (instancetype)autorelease NS_AUTOMATED_REFCOUNT_UNAVAILABLE;
 - (NSUInteger)retainCount NS_AUTOMATED_REFCOUNT_UNAVAILABLE;
-- (nullable NSZone *)zone NS_AUTOMATED_REFCOUNT_UNAVAILABLE;
+- (NSZone *)zone NS_AUTOMATED_REFCOUNT_UNAVAILABLE;
 @property(readonly, copy) NSString *description;
 @optional
 @property(readonly, copy) NSString *debugDescription;
 @end
 
+NS_ASSUME_NONNULL_BEGIN
 @protocol NSCopying
 - (id)copyWithZone:(nullable NSZone *)zone;
 @end

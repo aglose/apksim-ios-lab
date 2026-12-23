@@ -40,6 +40,7 @@ NSDate *APXHTTPDate(NSString *s);
 @end
 
 // DER, the server's first. verified: the connection's own check has passed.
+NSData *APXDataOfPEM(const char *pem);  // the certificate in it, as DER; nil when there is none
 CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host, BOOL verified) CF_RETURNS_RETAINED;
 
 // Fresh: usable as it is. Stale: only after the server agreed.

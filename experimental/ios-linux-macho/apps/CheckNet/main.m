@@ -30,7 +30,8 @@ NSString *Raises(void (^block)(void)) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } groups[] = {{"url", CheckURL}, {"json", CheckJSON}, {"plist", CheckPlist},
       {"archive", CheckArchive}, {"collections", CheckCollections}, {"regex", CheckRegex},
-      {"predicate", CheckPredicate}, {"xml", CheckXML}, {"streams", CheckStreams}, {"http", CheckHTTP},
+      {"predicate", CheckPredicate}, {"xml", CheckXML}, {"streams", CheckStreams}, {"sockets", CheckSockets},
+      {"cfnetwork", CheckCFNetwork}, {"http", CheckHTTP}, {"connected", CheckSocketStreams},
       {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS},
       {"trust", CheckTrust}, {"redirects", CheckRedirects}, {"cookies", CheckCookies}, {"refused", CheckRefused}, {"own", CheckOwnTrust},
       {"connection", CheckConnection}, {"slots", CheckSlots}, {"offline", CheckOffline}, {"proxy", CheckProxy}};
@@ -38,7 +39,7 @@ int main(int argc, char **argv) {
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
     BOOL other = groups[i].run == CheckOffline || groups[i].run == CheckProxy;  // only with their launch options
-    BOOL network = i >= 9;                                                      // against the server of check.py
+    BOOL network = i >= 11;                                                     // against the server of check.py
     if (only && *only ? !strstr(only, groups[i].name) : other || (network && !getenv("CHECKNET_HTTP"))) continue;
     gChecks = gFailures = 0;
     gGroup = groups[i].name;

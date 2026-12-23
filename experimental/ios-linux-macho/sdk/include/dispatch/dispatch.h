@@ -1,12 +1,17 @@
 #ifndef APX_DISPATCH_DISPATCH_H
 #define APX_DISPATCH_DISPATCH_H
+#include <fcntl.h>
 #include <os/object.h>
+#include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/cdefs.h>
 #include <sys/qos.h>
 #include <sys/types.h>
 #include <time.h>
+#include <unistd.h>
 #ifdef __OBJC__
 @protocol OS_dispatch_object @end
 #define APX_DISPATCH_DECL(name) @protocol OS_##name <OS_dispatch_object> @end typedef id<OS_##name> name##_t
@@ -21,12 +26,15 @@ APX_DISPATCH_DECL(dispatch_semaphore);
 APX_DISPATCH_DECL(dispatch_source);
 APX_DISPATCH_DECL(dispatch_data);
 APX_DISPATCH_DECL(dispatch_queue_attr);
+APX_DISPATCH_DECL(dispatch_io);
 typedef dispatch_queue_t dispatch_queue_global_t, dispatch_queue_main_t, dispatch_queue_serial_t, dispatch_queue_concurrent_t;
 typedef void (^dispatch_block_t)(void);
 typedef void (*dispatch_function_t)(void *);
 typedef uint64_t dispatch_time_t;
 typedef long dispatch_once_t;
 typedef qos_class_t dispatch_qos_class_t;
+typedef long dispatch_queue_priority_t;
+typedef int dispatch_fd_t;
 typedef const struct dispatch_source_type_s *dispatch_source_type_t;
 #define DISPATCH_TIME_NOW 0ull
 #define DISPATCH_TIME_FOREVER (~0ull)
@@ -149,6 +157,18 @@ dispatch_data_t dispatch_data_create(const void *buffer, size_t, dispatch_queue_
 dispatch_data_t dispatch_data_create_concat(dispatch_data_t, dispatch_data_t) __attribute__((ns_returns_retained)), dispatch_data_create_subrange(dispatch_data_t, size_t offset, size_t length) __attribute__((ns_returns_retained)), dispatch_data_copy_region(dispatch_data_t, size_t location, size_t *offset) __attribute__((ns_returns_retained));
 size_t dispatch_data_get_size(dispatch_data_t);
 bool dispatch_data_apply(dispatch_data_t, __attribute__((noescape)) dispatch_data_applier_t);
+// Reading and writing files and sockets.
+typedef unsigned long dispatch_io_type_t, dispatch_io_close_flags_t, dispatch_io_interval_flags_t;
+typedef void (^dispatch_io_handler_t)(bool done, dispatch_data_t data, int error);
+#define DISPATCH_IO_STREAM 0
+#define DISPATCH_IO_RANDOM 1
+#define DISPATCH_IO_STOP 0x1
+#define DISPATCH_IO_STRICT_INTERVAL 0x1
+void dispatch_read(dispatch_fd_t, size_t length, dispatch_queue_t, void (^handler)(dispatch_data_t data, int error)), dispatch_write(dispatch_fd_t, dispatch_data_t, dispatch_queue_t, void (^handler)(dispatch_data_t data, int error));
+dispatch_io_t dispatch_io_create(dispatch_io_type_t, dispatch_fd_t, dispatch_queue_t, void (^cleanup_handler)(int error)) __attribute__((ns_returns_retained)), dispatch_io_create_with_path(dispatch_io_type_t, const char *path, int oflag, mode_t, dispatch_queue_t, void (^cleanup_handler)(int error)) __attribute__((ns_returns_retained)), dispatch_io_create_with_io(dispatch_io_type_t, dispatch_io_t, dispatch_queue_t, void (^cleanup_handler)(int error)) __attribute__((ns_returns_retained));
+void dispatch_io_read(dispatch_io_t, off_t offset, size_t length, dispatch_queue_t, dispatch_io_handler_t), dispatch_io_write(dispatch_io_t, off_t offset, dispatch_data_t, dispatch_queue_t, dispatch_io_handler_t), dispatch_io_close(dispatch_io_t, dispatch_io_close_flags_t), dispatch_io_barrier(dispatch_io_t, dispatch_block_t);
+void dispatch_io_set_high_water(dispatch_io_t, size_t), dispatch_io_set_low_water(dispatch_io_t, size_t), dispatch_io_set_interval(dispatch_io_t, uint64_t, dispatch_io_interval_flags_t);
+dispatch_fd_t dispatch_io_get_descriptor(dispatch_io_t);
 #ifdef __OBJC__
 #if __has_feature(objc_arc)
 #define APX_DISPATCH_COUNTED __attribute__((unavailable("ARC counts dispatch objects")))

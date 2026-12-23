@@ -6,6 +6,8 @@
 #include <Security/SecItem.h>
 #include <Security/SecKey.h>
 #include <Security/SecPolicy.h>
+#include <Security/SecProtocolTypes.h>
 #include <Security/SecRandom.h>
 #include <Security/SecTrust.h>
+#include <Security/SecureTransport.h>
 #endif
