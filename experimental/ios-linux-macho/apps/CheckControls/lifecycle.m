@@ -808,6 +808,21 @@ static void briefly(UIWindow *w) {
   alone(w, all, 1, "one that goes when it is there, and at once");
   SAME(take(), @"A.load A.+will A.+did A.-will A.-did", "it has come and gone");
 }
+// It is asked for again while it goes, and so does what waits for its end. It comes once.
+static void twice(UIWindow *w) {
+  NSArray<Busy *> *all = stack(w, @[ @"A" ]);
+  Busy *r = all[0], *a = all[1];
+  [r dismissViewControllerAnimated:YES completion:^{ down++, show(r, a, UIModalPresentationPageSheet, YES); }];
+  NSString *name = raised(^{ show(r, a, UIModalPresentationPageSheet, YES); });
+  CHECK(!name, "the second one is refused", "it raises %s", name.UTF8String);
+  until(^{ return (BOOL)(up == 1); });
+  spin(0.1);
+  CHECK(up == 1 && r.presentedViewController == a, "it is there", "%d", up);
+  SAME(take(), @"A.-will A.-did A.+will A.+did", "it goes and comes, once");
+  CHECK(raised(^{ show(r, a, UIModalPresentationPageSheet, YES); }), "one that is there raises", "it does not");
+  go(r, NO);
+  alone(w, all, 2, "one that is wanted twice");
+}
 static void edited(UIWindow *w) {
   NSArray<Busy *> *all = stack(w, @[ @"A" ]);
   Busy *a = all[1], *x = [Busy named:@"X"];
@@ -887,6 +902,21 @@ static void elsewhere(UIWindow *w) {
         "and is in the second", "%s", b.presentingViewController.title.UTF8String);
   go(k, NO);
   alone(w, all, 2, "and goes from there");
+  // Asked for when it has only begun to go, and twice.
+  Busy *c = [Busy named:@"C"];
+  present(r, c, UIModalPresentationPageSheet, NO);
+  up = down = 0;
+  [c when:@"-will" do:^{
+    show(k, c, UIModalPresentationCurrentContext, NO);
+    show(k, c, UIModalPresentationCurrentContext, NO);
+  }];
+  go(r, YES);
+  until(^{ return (BOOL)(up == 1); });
+  spin(0.1);
+  CHECK(down == 1 && up == 1 && k.presentedViewController == c && c.presentingViewController == k && c.view.window,
+        "it is there once", "%d, %d", down, up);
+  go(k, NO);
+  alone(w, [all arrayByAddingObject:c], 2, "and goes once more");
 }
 
 // While a transition is being set up nothing else takes its place.
@@ -989,6 +1019,58 @@ static void again(UIWindow *w) {
   SAME(take(), @"A.-will R.+will R.+did A.-did A.+will A.+did", "after it has gone");
   go(r, NO);
   alone(w, all, 2, "the same one goes again");
+
+  // The presenter shows it whenever nothing is there: when it is back, and once more when the dismissal has ended.
+  __block BOOL there = NO;
+  void (^need)(void) = ^{
+    if (!r.presentedViewController) show(r, a, UIModalPresentationFullScreen, NO);
+  };
+  up = down = 0;
+  show(r, a, UIModalPresentationFullScreen, NO);
+  until(^{ return (BOOL)(up == 1); });
+  take();
+  [r when:@"+did" do:^{
+    need();
+    there = r.presentedViewController == a;
+  }];
+  [r dismissViewControllerAnimated:NO completion:^{ down++, need(); }];
+  until(^{ return (BOOL)(up == 2); });
+  spin(0.1);
+  CHECK(there && up == 2 && r.presentedViewController == a && a.view.window && !r.view.window,
+        "one that is always there takes the place at once, and once", "%d, %d", there, up);
+  SAME(take(), @"A.-will R.+will R.+did A.-did R.-will A.+will A.+did R.-did", "it goes and comes");
+  go(r, NO);
+  alone(w, all, 2, "one that was always there");
+
+  // From its own callbacks: as the top one, and from the middle, where it hears of its end only when that has come.
+  present(r, a, UIModalPresentationPageSheet, NO);
+  take();
+  up = down = 0;
+  [a when:@"-did" do:need];
+  go(r, NO);
+  until(^{ return (BOOL)(up == 1); });
+  spin(0.1);
+  SAME(take(), @"A.-will A.-did R.-will A.+will A.+did R.-did", "it comes back when it has gone");
+  go(r, NO);
+  alone(w, all, 2, "one that came back");
+  Busy *b = [Busy named:@"B"], *k = [Busy named:@"K"];
+  [a addChildViewController:k];
+  [a.view addSubview:k.view];
+  [k didMoveToParentViewController:a];
+  present(r, a, UIModalPresentationPageSheet, NO);
+  present(a, b, UIModalPresentationPageSheet, NO);
+  take();
+  up = down = 0;
+  [a when:@"-will" do:need];
+  go(r, NO);
+  until(^{ return (BOOL)(up == 1); });
+  spin(0.1);
+  CHECK(r.presentedViewController == a && a.view.window && !b.view.window && !a.presentedViewController,
+        "one from the middle comes back alone", "%s", r.presentedViewController.title.UTF8String);
+  SAME(take(), @"B.-will B.-did A.-will K.-will K.-did A.-did R.-will A.+will K.+will K.+did A.+did R.-did",
+       "with its child");
+  go(r, NO);
+  alone(w, [all arrayByAddingObject:b], 2, "one from the middle");
 }
 static void calledOffThere(UIWindow *w) {
   NSArray<Busy *> *all = [stack(w, @[]) arrayByAddingObjectsFromArray:@[ [Busy named:@"A"], [Busy named:@"X"] ]];
@@ -1002,6 +1084,19 @@ static void calledOffThere(UIWindow *w) {
         "another one when a presentation is called off", "%s", r.presentedViewController.title.UTF8String);
   go(r, NO);
   alone(w, all, 1, "it goes");
+  // Or the same one again, which does not call it off then.
+  up = down = 0;
+  take();
+  [a when:@"-did" do:^{
+    a.transitioningDelegate = nil;
+    show(r, a, UIModalPresentationFullScreen, NO);
+  }];
+  show(r, a, UIModalPresentationFullScreen, YES);
+  CHECK(until(^{ return (BOOL)(up == 1); }) && r.presentedViewController == a && a.view.window && !r.view.window,
+        "the same one when it is called off", "%s", r.presentedViewController.title.UTF8String);
+  SAME(take(), @"R.-will A.+will A.-will A.-did A.+will A.+did R.-did", "the presenter does not come back between");
+  go(r, NO);
+  alone(w, all, 1, "the same one goes");
 }
 static void whenThere(UIWindow *w) {
   NSArray<Busy *> *all = [stack(w, @[]) arrayByAddingObject:[Busy named:@"A"]];
@@ -1064,6 +1159,7 @@ static void leaves(UIWindow *w) {
 static void meanwhile(UIWindow *w) {
   inTurn(w);
   briefly(w);
+  twice(w);
   edited(w);
   middle(w);
   elsewhere(w);

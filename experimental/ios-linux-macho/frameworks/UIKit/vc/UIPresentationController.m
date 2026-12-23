@@ -445,6 +445,32 @@ static void take_off(UIViewController *presenter) {
   presenter->_presented = nil;
   if (vc) vc->_presenting = nil, vc->_beingPresented = NO;
 }
+// Then what has gone hears of it. It may be presented again in any of these calls, or before them: apx_present does what
+// is left of this first, and the end that was going through here finds another container, or none.
+static void leave(UIPresentationController *pc, UIViewController *vc, UIView *container, BOOL animated) {
+  BOOL (^left)(void) = ^BOOL { return !container || pc->_container != container; };
+  if (left()) return;
+  vc->_managed = YES;
+  apx_vc_begin(vc, NO, animated);
+  if (left()) return;
+  [pc.presentedView removeFromSuperview];
+  [container removeFromSuperview];
+  apx_vc_end(vc);
+  if (left()) return;
+  vc->_managed = NO;
+  vc->_beingDismissed = NO;
+  int untold = pc->_untold;
+  pc->_untold = ApxNothing;
+  if (untold == ApxDismissed) [pc dismissalTransitionDidEnd:YES];
+  if (untold == ApxCalledOff) [pc presentationTransitionDidEnd:NO];
+  if (left()) return;
+  end_presentation(pc, vc);
+  vc->_view.transform = CGAffineTransformIdentity;
+  vc->_view.alpha = 1;
+}
+static BOOL is_leaving(UIViewController *vc) {
+  return !vc->_presenting && vc->_presentationController && vc->_presentationController->_container;
+}
 // Its dismissal, or that of one below it, is over, and it is about to be taken off.
 static BOOL has_left(UIViewController *vc) {
   for (; vc->_beingDismissed; vc = vc->_presenting) {
@@ -461,9 +487,11 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   if (vc == source)
     [NSException raise:NSInvalidArgumentException
                 format:@"Application tried to present modally a view controller %@ on itself.", name_of(vc)];
-  // One that is on its way out has gone before it comes again.
+  // One that is on its way out has gone before it comes again. What hears of that may present it too.
+  BOOL was_leaving = vc->_beingDismissed || is_leaving(vc);
   for (UIViewController *p = vc->_presenting; p && vc->_beingDismissed; p = p->_presenting) finish_from(p);
-  if (vc->_presenting && !vc->_beingDismissed)
+  if (is_leaving(vc)) leave(vc->_presentationController, vc, vc->_presentationController->_container, NO);
+  if (vc->_presenting && !was_leaving)
     [NSException
          raise:NSInvalidArgumentException
         format:@"Application tried to present modally a view controller %@ that is already being presented by %@.",
@@ -492,16 +520,23 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
           name_of(presenter), name_of(source), name_of(busy));
     return;
   }
+  if (vc->_presenting && !vc->_beingDismissed) {
+    NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) which is already being presented by %@.", name_of(vc),
+          name_of(presenter), name_of(source), name_of(vc->_presenting));
+    return;
+  }
   if (!presenter->_view.window || has_left(presenter)) {
     NSLog(@"[Presentation] Attempt to present %@ on %@ (from %@) whose view is not in the window hierarchy.",
           name_of(vc), name_of(presenter), name_of(source));
     return;
   }
-  UIPresentationController *pc = vc->_presentationController;
-  if (pc && pc->_container) {  // it is being told of the end of its last presentation
-    dispatch_async(dispatch_get_main_queue(), ^{ apx_present(vc, source, animated, completion); });
+  if (vc->_presenting) {  // its dismissal elsewhere is still being set up
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!vc->_presenting || vc->_beingDismissed) apx_present(vc, source, animated, completion);
+    });
     return;
   }
+  UIPresentationController *pc = vc->_presentationController;
   ApxTransition *t = [[ApxTransition alloc] init];
   t.from = presenter, t.to = vc;
   t.animates = animated;
@@ -603,12 +638,14 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
     if (!completed) {
       if (removes) put_view_back(pc, presenter);  // an animator may have put it among its own views, which go now
       [container removeFromSuperview];
+      pc->_untold = ApxCalledOff;
       take_off(presenter);
-      vc->_managed = NO, presenter->_managed = was_managed;
-      apx_vc_begin(vc, NO, animated), apx_vc_end(vc);
-      if (removes) apx_vc_begin(presenter, YES, animated), apx_vc_end(presenter);
-      [pc presentationTransitionDidEnd:NO];
-      end_presentation(pc, vc);
+      presenter->_managed = was_managed;
+      apx_vc_begin(vc, NO, animated);
+      if (pc->_container == container) apx_vc_end(vc);
+      // Unless another one covers it already.
+      if (removes && !apx_vc_view_is_away(presenter)) apx_vc_begin(presenter, YES, animated), apx_vc_end(presenter);
+      leave(pc, vc, container, animated);
       return;
     }
     if (view.superview != container) [container addSubview:view];
@@ -705,22 +742,18 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
       finish(p->_transition);
       [gone addObject:p];
     }
+    NSMutableArray<void (^)(void)> *rest = [NSMutableArray array];
+    for (UIViewController *p in gone) {
+      UIPresentationController *c = p->_presentationController;
+      UIView *place = c->_container;
+      c->_untold = ApxDismissed;
+      [rest addObject:^{ leave(c, p, place, NO); }];
+    }
     if (kept) put_view_back(pc, presenter), presenter->_managed = NO;
     take_off(presenter);
     for (UIViewController *p in gone) take_off(p);
     if (removed) apx_vc_end(presenter);
-    for (UIViewController *p in gone.reverseObjectEnumerator) {
-      UIPresentationController *c = p->_presentationController;
-      [p->_presentationController.presentedView removeFromSuperview];
-      [c->_container removeFromSuperview];
-      if (p == top) apx_vc_end(p);
-      p->_managed = NO;
-      p->_beingDismissed = NO;
-      [c dismissalTransitionDidEnd:YES];
-      end_presentation(c, p);
-      p->_view.transform = CGAffineTransformIdentity;
-      p->_view.alpha = 1;
-    }
+    for (void (^leaves)(void) in rest.reverseObjectEnumerator) leaves();
     if (completion) completion();
   };
   [t run];

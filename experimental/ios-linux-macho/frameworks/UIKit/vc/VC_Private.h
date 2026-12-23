@@ -97,6 +97,7 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
   CGRect _placeFrame;
   CGSize _placeSize;  // of the superview, then
   NSArray<NSLayoutConstraint *> *_placeConstraints;
+  enum { ApxNothing, ApxDismissed, ApxCalledOff } _untold;  // how it ended, until it has heard so
 }
 - (void)_apxLayout;
 - (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting;

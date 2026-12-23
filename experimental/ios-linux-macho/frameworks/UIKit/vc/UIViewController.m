@@ -21,6 +21,7 @@ void apx_vc_begin(UIViewController *vc, BOOL appearing, BOOL animated) {
   } else {
     [vc viewWillDisappear:animated];
   }
+  if (vc->_appearance == (appearing ? ApxDisappearing : ApxAppearing)) return;  // it has turned round there
   if (!vc.shouldAutomaticallyForwardAppearanceMethods) return;
   for (UIViewController *child in [vc _apxVisibleChildren])
     if (!child->_managed) apx_vc_begin(child, appearing, animated);
