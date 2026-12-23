@@ -602,7 +602,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if (c == _touchedCell) _touchedCell = nil;
     if (c.highlighted) c.highlighted = NO;
     if (c.selected) c.selected = NO;
-    [c _apxSetShift:0 actions:nil];
+    if (c == _swiped) [self _apxCloseSwipe:NO];
   }
   v->_moving = 0;
   v->_attributes = nil;

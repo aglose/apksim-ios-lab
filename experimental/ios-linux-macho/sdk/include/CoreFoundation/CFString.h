@@ -114,6 +114,26 @@ unsigned long CFStringConvertEncodingToNSStringEncoding(CFStringEncoding encodin
 CFStringEncoding CFStringConvertNSStringEncodingToEncoding(unsigned long encoding);
 CFStringEncoding CFStringConvertIANACharSetNameToEncoding(CFStringRef theString);
 CFStringRef CFStringConvertEncodingToIANACharSetName(CFStringEncoding encoding);
+// Reads characters one by one, 64 at a time.
+typedef struct {
+  UniChar buffer[64];
+  CFStringRef string;
+  CFRange range, filled;  // of the string; within the range
+} CFStringInlineBuffer;
+CF_INLINE void CFStringInitInlineBuffer(CFStringRef string, CFStringInlineBuffer *b, CFRange range) {
+  b->string = string;
+  b->range = range;
+  b->filled = CFRangeMake(0, 0);
+}
+CF_INLINE UniChar CFStringGetCharacterFromInlineBuffer(CFStringInlineBuffer *b, CFIndex index) {
+  if (index < 0 || index >= b->range.length) return 0;
+  if (index < b->filled.location || index >= b->filled.location + b->filled.length) {
+    CFIndex from = index > 4 ? index - 4 : 0, left = b->range.length - from;
+    b->filled = CFRangeMake(from, left < 64 ? left : 64);
+    CFStringGetCharacters(b->string, CFRangeMake(b->range.location + from, b->filled.length), b->buffer);
+  }
+  return b->buffer[index - b->filled.location];
+}
 CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif
