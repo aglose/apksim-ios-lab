@@ -279,32 +279,11 @@ NSCalculationError NSDecimalDivide(NSDecimal *result, const NSDecimal *l, const 
   }
   BOOL negative = l->_isNegative != r->_isNegative;
   long exp = (long)l->_exponent - r->_exponent;
+  // 38 more digits than the integers have, the rest cut off: 2 / 3 ends in a 6 on iOS as well.
+  for (int i = 0; i < 38; i++) big_mul_small(&rest, 10, 0);
   Big q = big_divide(&rest, &b);
-  // Up to 38 significant digits.
-  for (Big limit = {{0, 0, 0, 0, 0}, 0}; rest.n; exp--) {
-    if (!limit.n) {  // 10^37: one more digit still fits 38
-      limit.w[0] = 1, limit.n = 1;
-      for (int i = 0; i < 37; i++) big_mul_small(&limit, 10, 0);
-    }
-    if (big_compare(&q, &limit) >= 0) break;
-    big_mul_small(&rest, 10, 0);
-    uint32_t digit = 0;
-    while (big_compare(&rest, &b) >= 0) big_subtract(&rest, &b), digit++;
-    if (q.n) big_mul_small(&q, 10, digit);
-    else if (digit) q.w[0] = digit, q.n = 1;
-  }
-  if (rest.n) {  // round on the next digit
-    big_mul_small(&rest, 10, 0);
-    uint32_t digit = 0;
-    while (big_compare(&rest, &b) >= 0) big_subtract(&rest, &b), digit++;
-    if (rounds_up(mode, negative, digit, rest.n != 0, q.w[0] & 1)) {
-      Big one = {{1}, 1};
-      big_add(&q, &one);
-    }
-    NSCalculationError e = store(result, q, exp, negative, NO, mode);
-    return e == NSCalculationNoError ? NSCalculationLossOfPrecision : e;
-  }
-  return store(result, q, exp, negative, NO, mode);
+  NSCalculationError e = store(result, q, exp - 38, negative, NO, mode);
+  return e == NSCalculationNoError && rest.n ? NSCalculationLossOfPrecision : e;
 }
 NSCalculationError NSDecimalPower(NSDecimal *result, const NSDecimal *number, NSUInteger power, NSRoundingMode mode) {
   NSDecimal base = *number, r = {._length = 1, ._isCompact = 1, ._mantissa = {1}};
