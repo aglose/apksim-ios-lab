@@ -209,5 +209,5 @@ void ApxScreenSize(int *width, int *height, double *scale);
 - (BOOL)_apxDrawsLayer;  // drawRect: or a layer delegate drawing method is implemented by the class
 @end
 extern BOOL ApxViewAnimationActive;  // inside an animation block
-void ApxViewLayerGeometryChanged(id view, CGRect oldBounds, BOOL boundsChanged);
+void ApxViewLayerGeometryChanged(id view, CALayer *layer, CGRect oldBounds, BOOL boundsChanged);  // any layer a view is the delegate of
 #endif

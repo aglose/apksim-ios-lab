@@ -186,6 +186,25 @@ static void autoresizing(void) {
   [p addSubview:c];
   p.frame = CGRectMake(0, 0, 50, 50);
   RECT(c.frame, 0, 0, 100, 100, "autoresizesSubviews = NO");
+
+  // The layers a view adds to its own, often with itself as their delegate to have no animations, are not its size.
+  p = plain(0, 0, 100, 100), c = plain(0, 0, 100, 100);
+  c.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+  [p addSubview:c];
+  CALayer *extra = [CALayer layer];
+  extra.delegate = (id)p;
+  [p.layer addSublayer:extra];
+  extra.frame = CGRectMake(0, 0, 10, 10);
+  extra.frame = CGRectMake(0, 0, 60, 10);
+  RECT(c.frame, 0, 0, 100, 100, "a change of another layer");
+  extra.delegate = nil;
+  UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  s.contentSize = CGSizeMake(100, 400);
+  c = plain(0, 0, 100, 100);
+  c.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+  [s addSubview:c];
+  [s flashScrollIndicators];
+  RECT(c.frame, 0, 0, 100, 100, "in a scroll view with its indicators");
 }
 
 static void layout(void) {

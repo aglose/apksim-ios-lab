@@ -113,8 +113,9 @@ static void autoresize(UIView *v, CGSize before, CGSize after) {
 static BOOL noInsets(UIEdgeInsets i) { return i.top == 0 && i.left == 0 && i.bottom == 0 && i.right == 0; }
 
 // Any change of a view's bounds, position or transform, however it was made.
-void ApxViewLayerGeometryChanged(id object, CGRect old, BOOL boundsChanged) {
+void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL boundsChanged) {
   UIView *v = object;
+  if (v->_layer != layer) return;  // a layer of its own making, whose delegate it is
   CGSize now = v->_layer->_v.bounds.size;
   BOOL resized = boundsChanged && !CGSizeEqualToSize(old.size, now);
   if (resized && v->_resizesSubviews && v->_subviews.count) {
