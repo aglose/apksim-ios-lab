@@ -331,6 +331,9 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
 @end
 
 static NSLayoutDimension *offset_between(NSLayoutAnchor *from, NSLayoutAnchor *to) {
+  if (!to)
+    [NSException raise:NSInvalidArgumentException
+                format:@"*** -[NSLayoutAnchor anchorWithOffsetToAnchor:]: anchor is nil"];
   // Written as a dimension whose value is to - from: the constraint keeps both anchors.
   NSLayoutDimension *d = [[NSLayoutDimension alloc] init];
   d->_item = to->_item;
@@ -386,7 +389,7 @@ static const CGFloat kSystemSpacing = 8;
   return k;
 }
 - (NSLayoutConstraint *)_apx:(NSLayoutRelation)relation to:(NSLayoutAnchor *)anchor times:(CGFloat)m plus:(CGFloat)c {
-  if (!_minus && !(anchor && anchor->_minus)) return [super _apx:relation to:anchor times:m plus:c];
+  if (!anchor || (!_minus && !anchor->_minus)) return [super _apx:relation to:anchor times:m plus:c];
   // One side is a distance: the attributes do not pair up as an ordinary constraint, so build it from its parts.
   NSLayoutConstraint *k = [[NSLayoutConstraint alloc] init];
   k->_first = _item, k->_second = anchor->_item;
