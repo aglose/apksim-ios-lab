@@ -176,7 +176,8 @@ static void add_chunk(NSMutableData *d, const char *name, const void *body, uint
   [d appendBytes:body length:n], [d appendBytes:&sum length:4];
 }
 // A PNG of one colour, not compressed, so that half of the file is half of the picture. As Xcode puts one into an app, it
-// begins with a chunk of its own and its data has no zlib header; the colour is then premultiplied, blue first.
+// begins with a chunk of its own and its data is in two parts and has no zlib header; the colour is then premultiplied,
+// blue first.
 static NSMutableData *png_of(bool xcode, uint32_t w, uint32_t h, int channels, const char *colour) {
   NSMutableData *d = [NSMutableData dataWithBytes:"\x89PNG\r\n\x1a\n" length:8], *raw = [NSMutableData data];
   if (xcode) add_chunk(d, "CgBI", "P\0 \6", 4);
@@ -188,8 +189,12 @@ static NSMutableData *png_of(bool xcode, uint32_t w, uint32_t h, int channels, c
   }
   uLongf n = compressBound(raw.length);
   Bytef *packed = malloc(n);
-  if (colour && compress2(packed, &n, raw.bytes, raw.length, 0) == Z_OK)
-    add_chunk(d, "IDAT", packed + (xcode ? 2 : 0), (uint32_t)n - (xcode ? 6 : 0)), add_chunk(d, "IEND", "", 0);
+  if (colour && compress2(packed, &n, raw.bytes, raw.length, 0) == Z_OK) {
+    uint32_t size = (uint32_t)n - (xcode ? 6 : 0), first = xcode ? 100 : size;
+    add_chunk(d, "IDAT", packed + (xcode ? 2 : 0), first);
+    if (xcode) add_chunk(d, "IDAT", packed + 2 + first, size - first);
+    add_chunk(d, "IEND", "", 0);
+  }
   free(packed);
   return d;
 }
