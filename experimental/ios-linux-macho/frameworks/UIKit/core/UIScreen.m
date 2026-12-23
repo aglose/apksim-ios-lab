@@ -1,0 +1,276 @@
+// The one screen: its size, orientation and safe area, and the traits everything inherits.
+#import "UIKitCore_Private.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+NSNotificationName const UIScreenDidConnectNotification = @"UIScreenDidConnectNotification";
+NSNotificationName const UIScreenDidDisconnectNotification = @"UIScreenDidDisconnectNotification";
+NSNotificationName const UIScreenModeDidChangeNotification = @"UIScreenModeDidChangeNotification";
+NSNotificationName const UIScreenBrightnessDidChangeNotification = @"UIScreenBrightnessDidChangeNotification";
+NSNotificationName const UIScreenCapturedDidChangeNotification = @"UIScreenCapturedDidChangeNotification";
+
+// Points in portrait. Drawn at 2x whatever the phone has: under emulation 3x costs twice the time.
+typedef struct { const char *name; int w, h, top, bottom; BOOL pad; } Model;
+static const Model kModels[] = {
+    {"iPhone 16", 393, 852, 59, 34, NO},          {"iPhone 16 Pro", 402, 874, 62, 34, NO},
+    {"iPhone 16 Pro Max", 440, 956, 62, 34, NO},  {"iPhone 16 Plus", 430, 932, 59, 34, NO},
+    {"iPhone 16e", 390, 844, 47, 34, NO},         {"iPhone 17", 402, 874, 62, 34, NO},
+    {"iPhone 17 Pro", 402, 874, 62, 34, NO},      {"iPhone 17 Pro Max", 440, 956, 62, 34, NO},
+    {"iPhone Air", 420, 912, 68, 34, NO},         {"iPhone 15", 393, 852, 59, 34, NO},
+    {"iPhone 15 Pro", 393, 852, 59, 34, NO},      {"iPhone 15 Pro Max", 430, 932, 59, 34, NO},
+    {"iPhone 15 Plus", 430, 932, 59, 34, NO},     {"iPhone 14", 390, 844, 47, 34, NO},
+    {"iPhone 14 Pro", 393, 852, 59, 34, NO},      {"iPhone 13", 390, 844, 47, 34, NO},
+    {"iPhone 13 mini", 375, 812, 50, 34, NO},     {"iPhone 12", 390, 844, 47, 34, NO},
+    {"iPhone 11", 414, 896, 48, 34, NO},          {"iPhone X", 375, 812, 44, 34, NO},
+    {"iPhone 8", 375, 667, 20, 0, NO},            {"iPhone 8 Plus", 414, 736, 20, 0, NO},
+    {"iPhone SE", 375, 667, 20, 0, NO},           {"iPhone SE (3rd generation)", 375, 667, 20, 0, NO},
+    {"iPad", 820, 1180, 24, 20, YES},             {"iPad Air", 820, 1180, 24, 20, YES},
+    {"iPad mini", 744, 1133, 24, 20, YES},        {"iPad Pro 11-inch", 834, 1210, 24, 20, YES},
+    {"iPad Pro 13-inch", 1032, 1376, 32, 20, YES}};
+
+static Model gModel = {"iPhone 16", 393, 852, 59, 34, NO};
+static double gScale = 2;
+UIInterfaceOrientation ApxOrientation = UIInterfaceOrientationPortrait;
+static UITraitCollection *gTraits;
+static UIUserInterfaceStyle gStyle;
+static NSString *gTextSize;
+static BOOL gRead;
+
+static void readLaunch(void) {
+  if (gRead) return;
+  gRead = YES;
+  const char *dark = apx_param("appearance"), *device = apx_param("device");
+  gStyle = dark && strcasecmp(dark, "dark") == 0 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+  if (device && *device && !ApxScreenSetSize(device)) {
+    char line[200];
+    snprintf(line, sizeof line, "unknown device %.100s: the screen stays 393x852 points", device);
+    apx_log(line);
+  }
+}
+const char *ApxScreenDeviceName(void) {
+  readLaunch();
+  return gModel.name;
+}
+int ApxScreenSetSize(const char *spec) {
+  gRead = YES;
+  for (size_t i = 0; i < sizeof kModels / sizeof *kModels; i++) {
+    if (strcasecmp(kModels[i].name, spec) != 0) continue;
+    gModel = kModels[i];
+    gScale = 2;
+    gTraits = nil;
+    return 1;
+  }
+  double w, h, scale = 2;
+  char junk;
+  int n = sscanf(spec, "%lfx%lf@%lf%c", &w, &h, &scale, &junk);
+  if (n != 3) {
+    scale = 2;
+    n = sscanf(spec, "%lfx%lf%c", &w, &h, &junk) == 2 ? 2 : 0;
+  }
+  if (!n || !(w >= 100 && h >= 100 && w <= 8192 && h <= 8192 && scale >= 1 && scale <= 4)) return 0;
+  double pw = w / scale, ph = h / scale;
+  BOOL pad = fmin(pw, ph) >= 700, tall = !pad && fmax(pw, ph) >= 800;
+  static char name[40];
+  snprintf(name, sizeof name, "%gx%g", w, h);
+  // Given wide: the screen of that size held upright, turned.
+  gModel = (Model){name, (int)fmin(pw, ph), (int)fmax(pw, ph), tall ? 59 : pad ? 24 : 20, tall ? 34 : pad ? 20 : 0, pad};
+  ApxOrientation = pw > ph ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait;
+  gScale = scale;
+  gTraits = nil;
+  return 1;
+}
+static CGSize points(void) {
+  readLaunch();
+  BOOL wide = UIInterfaceOrientationIsLandscape(ApxOrientation);
+  return wide ? CGSizeMake(gModel.h, gModel.w) : CGSizeMake(gModel.w, gModel.h);
+}
+void ApxScreenSize(int *w, int *h, double *scale) {
+  CGSize s = points();
+  *w = (int)round(s.width * gScale);
+  *h = (int)round(s.height * gScale);
+  *scale = gScale;
+}
+UIEdgeInsets ApxScreenSafeArea(void) {
+  readLaunch();
+  if (gModel.pad) return UIEdgeInsetsMake(gModel.top, 0, gModel.bottom, 0);
+  if (!UIInterfaceOrientationIsLandscape(ApxOrientation)) return UIEdgeInsetsMake(gModel.top, 0, gModel.bottom, 0);
+  if (!gModel.bottom) return UIEdgeInsetsZero;
+  return UIEdgeInsetsMake(0, gModel.top, 21, gModel.top);
+}
+
+// ---- Traits ----
+UITraitCollection *ApxMainTraits(void) {
+  if (gTraits) return gTraits;
+  readLaunch();
+  BOOL wide = UIInterfaceOrientationIsLandscape(ApxOrientation);
+  if (!gTextSize) gTextSize = UIContentSizeCategoryLarge;
+  const char *locale = apx_param("locale");
+  BOOL rtl = locale && (strncmp(locale, "ar", 2) == 0 || strncmp(locale, "he", 2) == 0 || strncmp(locale, "fa", 2) == 0);
+  UITraitCollection *t = [UITraitCollection traitCollectionWithTraits:^(id<UIMutableTraits> m) {
+    m.userInterfaceIdiom = gModel.pad ? UIUserInterfaceIdiomPad : UIUserInterfaceIdiomPhone;
+    m.userInterfaceStyle = gStyle;
+    m.layoutDirection = rtl ? UITraitEnvironmentLayoutDirectionRightToLeft : UITraitEnvironmentLayoutDirectionLeftToRight;
+    m.displayScale = gScale;
+    // Of the phones only the large ones are regular when held sideways.
+    m.horizontalSizeClass = gModel.pad || (wide && gModel.w >= 414) ? UIUserInterfaceSizeClassRegular
+                                                                    : UIUserInterfaceSizeClassCompact;
+    m.verticalSizeClass = gModel.pad || !wide ? UIUserInterfaceSizeClassRegular : UIUserInterfaceSizeClassCompact;
+    m.forceTouchCapability = UIForceTouchCapabilityUnavailable;
+    m.preferredContentSizeCategory = gTextSize;
+    m.displayGamut = UIDisplayGamutSRGB;
+    m.accessibilityContrast = UIAccessibilityContrastNormal;
+    m.userInterfaceLevel = UIUserInterfaceLevelBase;
+    m.legibilityWeight = UILegibilityWeightRegular;
+    m.activeAppearance = UIUserInterfaceActiveAppearanceActive;
+  }];
+  gTraits = t;
+  return t;
+}
+void ApxTraitsUpdate(void (^change)(void)) {
+  UITraitCollection *before = ApxMainTraits();
+  change();
+  const char *dark = apx_param("appearance");
+  gStyle = dark && strcasecmp(dark, "dark") == 0 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+  gTraits = nil;
+  if ([ApxMainTraits() isEqual:before]) return;
+  ApxCASetDirty();
+  for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
+}
+void ApxScreenRotate(UIInterfaceOrientation to) {
+  UIInterfaceOrientation was = ApxOrientation;
+  UITraitCollection *before = ApxMainTraits();
+  if (to == was) return;
+  ApxTraitsUpdate(^{ ApxOrientation = to; });
+  [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
+                                                      object:[UIDevice currentDevice]];
+  for (UIWindow *w in [ApxWindows copy]) [w _apxScreenChanged];
+  ApxSceneChanged(was, before);
+}
+
+// ---- UIScreen ----
+@implementation UIScreenMode {
+  CGSize _size;
+}
+@synthesize size = _size;
+- (instancetype)init {
+  if ((self = [super init])) {
+    int w, h;
+    double scale;
+    ApxScreenSize(&w, &h, &scale);
+    _size = CGSizeMake(w, h);
+  }
+  return self;
+}
+- (CGFloat)pixelAspectRatio {
+  return 1;
+}
+@end
+
+@interface ApxScreenSpace : NSObject <UICoordinateSpace>
+@end
+@implementation ApxScreenSpace
+- (CGRect)bounds {
+  return [UIScreen mainScreen].bounds;
+}
+// Every other space is a view (or this one): a window at the screen's origin has its coordinates.
+- (CGPoint)convertPoint:(CGPoint)p toCoordinateSpace:(id<UICoordinateSpace>)space {
+  return [(id)space isKindOfClass:[UIView class]] ? [(UIView *)space convertPoint:p fromCoordinateSpace:self] : p;
+}
+- (CGPoint)convertPoint:(CGPoint)p fromCoordinateSpace:(id<UICoordinateSpace>)space {
+  return [(id)space isKindOfClass:[UIView class]] ? [(UIView *)space convertPoint:p toCoordinateSpace:self] : p;
+}
+- (CGRect)convertRect:(CGRect)r toCoordinateSpace:(id<UICoordinateSpace>)space {
+  return [(id)space isKindOfClass:[UIView class]] ? [(UIView *)space convertRect:r fromCoordinateSpace:self] : r;
+}
+- (CGRect)convertRect:(CGRect)r fromCoordinateSpace:(id<UICoordinateSpace>)space {
+  return [(id)space isKindOfClass:[UIView class]] ? [(UIView *)space convertRect:r toCoordinateSpace:self] : r;
+}
+@end
+
+@implementation UIScreen {
+  CGFloat _brightness;
+  ApxScreenSpace *_space;
+}
+@synthesize wantsSoftwareDimming = _dimming;
++ (UIScreen *)mainScreen {
+  static UIScreen *screen;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    screen = [[UIScreen alloc] init];
+    screen->_brightness = 0.5;
+    screen->_space = [ApxScreenSpace new];
+  });
+  return screen;
+}
++ (NSArray<UIScreen *> *)screens {
+  return @[ [self mainScreen] ];
+}
+- (CGRect)bounds {
+  CGSize s = points();
+  return CGRectMake(0, 0, s.width, s.height);
+}
+- (CGFloat)scale {
+  readLaunch();
+  return gScale;
+}
+- (CGFloat)nativeScale {
+  return self.scale;
+}
+- (CGRect)nativeBounds {
+  readLaunch();
+  return CGRectMake(0, 0, gModel.w * gScale, gModel.h * gScale);
+}
+- (CGRect)applicationFrame {
+  CGRect b = self.bounds;
+  double top = UIInterfaceOrientationIsLandscape(ApxOrientation) ? 0 : ApxScreenSafeArea().top;
+  return CGRectMake(0, top, b.size.width, b.size.height - top);
+}
+- (UIScreenMode *)currentMode {
+  return [UIScreenMode new];
+}
+- (void)setCurrentMode:(UIScreenMode *)mode {
+}
+- (UIScreenMode *)preferredMode {
+  return [UIScreenMode new];
+}
+- (NSArray<UIScreenMode *> *)availableModes {
+  return @[ [UIScreenMode new] ];
+}
+- (UIScreen *)mirroredScreen {
+  return nil;
+}
+- (BOOL)isCaptured {
+  return NO;
+}
+- (CGFloat)brightness {
+  return _brightness;
+}
+- (void)setBrightness:(CGFloat)b {
+  _brightness = fmin(1, fmax(0, b));
+  [[NSNotificationCenter defaultCenter] postNotificationName:UIScreenBrightnessDidChangeNotification object:self];
+}
+- (id<UICoordinateSpace>)coordinateSpace {
+  return _space;
+}
+- (id<UICoordinateSpace>)fixedCoordinateSpace {
+  return _space;
+}
+- (NSInteger)maximumFramesPerSecond {
+  return 60;
+}
+- (UITraitCollection *)traitCollection {
+  return ApxMainTraits();
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+}
+- (CADisplayLink *)displayLinkWithTarget:(id)target selector:(SEL)sel {
+  return [CADisplayLink displayLinkWithTarget:target selector:sel];
+}
+- (UIView *)snapshotViewAfterScreenUpdates:(BOOL)afterUpdates {
+  UIWindow *w = ApxMainWindow();
+  return w ? [w snapshotViewAfterScreenUpdates:afterUpdates] : [[UIView alloc] initWithFrame:self.bounds];
+}
+@end

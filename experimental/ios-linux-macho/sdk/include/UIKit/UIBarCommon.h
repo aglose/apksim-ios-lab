@@ -1,0 +1,22 @@
+#ifndef APX_UIBARCOMMON_H
+#define APX_UIBARCOMMON_H
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKitDefines.h>
+typedef NS_ENUM(NSInteger, UIBarStyle) {
+  UIBarStyleDefault = 0, UIBarStyleBlack = 1, UIBarStyleBlackOpaque = 1, UIBarStyleBlackTranslucent = 2,
+};
+typedef NS_ENUM(NSInteger, UIBarMetrics) {
+  UIBarMetricsDefault, UIBarMetricsCompact, UIBarMetricsDefaultPrompt = 101, UIBarMetricsCompactPrompt,
+  UIBarMetricsLandscapePhone = UIBarMetricsCompact, UIBarMetricsLandscapePhonePrompt = UIBarMetricsCompactPrompt,
+};
+typedef NS_ENUM(NSInteger, UIBarPosition) {
+  UIBarPositionAny = 0, UIBarPositionBottom = 1, UIBarPositionTop = 2, UIBarPositionTopAttached = 3,
+};
+@protocol UIBarPositioning <NSObject>
+@property (nonatomic, readonly) UIBarPosition barPosition;
+@end
+@protocol UIBarPositioningDelegate <NSObject>
+@optional
+- (UIBarPosition)positionForBar:(id<UIBarPositioning>)bar;
+@end
+#endif
