@@ -1,4 +1,5 @@
 """Tables and controls: what the app checks by itself at launch, then what needs a finger."""
+GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
 
 
 def node(app, text):

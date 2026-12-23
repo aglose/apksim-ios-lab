@@ -186,6 +186,38 @@ static void menus(UIWindow *window) {
 @implementation Provider
 - (id)item { return [@"made for " stringByAppendingString:self.activityType ?: @"nobody"]; }
 @end
+// Shows a document in its window's root, and writes down what it is told.
+@interface Reading : NSObject <UIDocumentInteractionControllerDelegate>
+@property(nonatomic, strong) UIViewController *root;
+@property(nonatomic, strong) NSMutableString *said;
+@end
+@implementation Reading
+- (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)c { return _root; }
+- (void)documentInteractionControllerWillBeginPreview:(UIDocumentInteractionController *)c { [_said appendString:@"begin "]; }
+- (void)documentInteractionControllerDidEndPreview:(UIDocumentInteractionController *)c { [_said appendString:@"end "]; }
+- (void)documentInteractionControllerWillPresentOptionsMenu:(UIDocumentInteractionController *)c { [_said appendString:@"menu "]; }
+- (void)documentInteractionControllerDidDismissOptionsMenu:(UIDocumentInteractionController *)c { [_said appendString:@"closed "]; }
+@end
+static void document_shown(UIDocumentInteractionController *document) {
+  UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  Reading *reading = [[Reading alloc] init];
+  reading.said = [NSMutableString string];
+  reading.root = window.rootViewController = [[UIViewController alloc] init];
+  window.hidden = NO;
+  document.delegate = reading;
+  CHECK([document presentPreviewAnimated:NO], "a preview", "is not shown");
+  UINavigationController *shown = (UINavigationController *)reading.root.presentedViewController;
+  CHECK(until(^{ return (BOOL)(shown.topViewController.viewIfLoaded.window != nil); }), "the preview's view", "%s", shown.description.UTF8String);
+  SAME(shown.topViewController.title, @"note.txt", "its title");
+  [document dismissPreviewAnimated:YES];
+  CHECK(until(^{ return (BOOL)(!reading.root.presentedViewController && [reading.said isEqual:@"begin end "]); }), "the end of the preview", "%s", reading.said.UTF8String);
+  [reading.said setString:@""];
+  CHECK([document presentOptionsMenuFromRect:CGRectMake(10, 10, 10, 10) inView:reading.root.view animated:NO], "a document's menu", "is not shown");
+  CHECK([reading.root.presentedViewController isKindOfClass:UIActivityViewController.class], "its sheet", "%s", reading.root.presentedViewController.description.UTF8String);
+  [document dismissMenuAnimated:NO];
+  CHECK(until(^{ return (BOOL)(!reading.root.presentedViewController && [reading.said isEqual:@"menu closed "]); }), "the end of the menu", "%s", reading.said.UTF8String);
+  window.hidden = YES;
+}
 static void old_controllers(void) {
   Provider *provider = [[Provider alloc] initWithPlaceholderItem:@"text"];
   SAME(provider.placeholderItem, @"text", "placeholderItem");
@@ -196,6 +228,7 @@ static void old_controllers(void) {
   [@"note" writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
   UIDocumentInteractionController *document = [UIDocumentInteractionController interactionControllerWithURL:url];
   SAME(document.name, @"note.txt", "a document's name");
+  document_shown(document);
 }
 
 void private_names(UIWindow *window) {

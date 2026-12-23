@@ -169,6 +169,25 @@ void CheckSockets(void) {
   EQI(all, 100000);
   OK(most <= 30000);
 
+  // A channel made from another one: both work, and the first is not cleaned up before the second.
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  NSMutableString *ends = [NSMutableString string];
+  dispatch_io_t second = nil;
+  @autoreleasepool {
+    dispatch_io_t first = dispatch_io_create(DISPATCH_IO_STREAM, pair[1], queue, ^(int error) { [ends appendString:@"first "]; });
+    second = dispatch_io_create_with_io(DISPATCH_IO_STREAM, first, queue, ^(int error) { [ends appendString:@"second "]; });
+  }
+  __block BOOL heard = NO;
+  dispatch_io_read(second, 0, 2, queue, ^(bool done, dispatch_data_t data, int error) { heard = heard || (done && [(NSData *)data isEqual:bytes(@"hi")]); });
+  write(pair[0], "hi", 2);
+  OK(Wait(5, ^{ return heard; }));
+  EQ(ends, @"");
+  dispatch_io_close(second, 0);
+  second = nil;
+  OK(Wait(5, ^{ return [ends isEqual:@"second first "]; }));
+  close(pair[0]);
+  close(pair[1]);
+
   // A barrier runs after what was asked before it and before what was asked after it, also when the close was asked for already.
   NSMutableString *order = [NSMutableString string];
   EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
@@ -388,7 +407,53 @@ static void on_read(CFReadStreamRef s, CFStreamEventType type, void *info) {
   [client_log appendFormat:@"%lu ", (unsigned long)type];
   if (type == kCFStreamEventHasBytesAvailable) CFReadStreamRead(s, buffer, sizeof buffer);
 }
+// Streams that need no connection, made with the functions of Core Foundation.
+static void plain_streams(void) {
+  NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"stream"]];
+  UInt8 got[16] = {0};
+  CFWriteStreamRef out = CFWriteStreamCreateWithFile(NULL, (__bridge CFURLRef)file);
+  OK(CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)"in a file", 9), 9);
+  CFWriteStreamClose(out);
+  CFRelease(out);
+  CFReadStreamRef in = CFReadStreamCreateWithFile(NULL, (__bridge CFURLRef)file);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusNotOpen);
+  OK(CFReadStreamOpen(in));
+  EQI(CFReadStreamRead(in, got, 5), 5);
+  EQ(@((char *)got), @"in a ");
+  CFReadStreamClose(in);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusClosed);
+  CFRelease(in);
+
+  UInt8 *own = malloc(5);
+  memcpy(own, "bytes", 5);
+  in = CFReadStreamCreateWithBytesNoCopy(NULL, own, 5, kCFAllocatorMalloc);  // which it frees
+  OK(CFReadStreamOpen(in) && CFReadStreamHasBytesAvailable(in));
+  EQI(CFReadStreamRead(in, got, sizeof got), 5);
+  EQI(CFReadStreamRead(in, got, sizeof got), 0);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusAtEnd);
+  CFRelease(in);
+
+  out = CFWriteStreamCreateWithAllocatedBuffers(NULL, NULL);
+  OK(CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)"kept", 4), 4);
+  NSData *data = CFBridgingRelease(CFWriteStreamCopyProperty(out, kCFStreamPropertyDataWritten));
+  EQ(data, bytes(@"kept"));
+  CFWriteStreamClose(out);
+  CFRelease(out);
+
+  CFStreamCreateBoundPair(NULL, &in, &out, 8);
+  OK(CFReadStreamOpen(in) && CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)"0123456789", 10), 8);  // as much as there is room for
+  OK(!CFWriteStreamCanAcceptBytes(out));
+  EQI(CFReadStreamRead(in, got, sizeof got), 8);
+  CFWriteStreamClose(out);
+  EQI(CFReadStreamRead(in, got, sizeof got), 0);
+  CFRelease(in);
+  CFRelease(out);
+}
 void CheckSocketStreams(void) {
+  plain_streams();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
   Talk *t = [[Talk alloc] initTo:plain.host port:plain.port.intValue saying:ask];
