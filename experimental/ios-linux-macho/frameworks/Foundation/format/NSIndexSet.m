@@ -12,8 +12,8 @@
 
 static void check_range(id self, SEL cmd, NSRange r) {
   if (r.length && (r.location >= NSNotFound || r.length > NSNotFound - r.location))
-    APXRaise(NSRangeException, @"*** %@: Range %@ exceeds maximum index value of NSNotFound - 1", APXMethodName(self, cmd),
-             NSStringFromRange(r));
+    APXRaise(NSRangeException, @"*** %@: Range %@ exceeds maximum index value of NSNotFound - 1",
+             APXMethodName(self, cmd), NSStringFromRange(r));
 }
 
 // The first range that ends after index.

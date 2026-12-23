@@ -3,7 +3,8 @@
 #include <CoreFoundation/CFBase.h>
 typedef const struct CF_BRIDGED_TYPE(id) __CFUUID *CFUUIDRef;
 typedef struct {
-  UInt8 byte0, byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8, byte9, byte10, byte11, byte12, byte13, byte14, byte15;
+  UInt8 byte0, byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8, byte9, byte10, byte11, byte12, byte13, byte14,
+      byte15;
 } CFUUIDBytes;
 CF_EXTERN_C_BEGIN
 CFTypeID CFUUIDGetTypeID(void);

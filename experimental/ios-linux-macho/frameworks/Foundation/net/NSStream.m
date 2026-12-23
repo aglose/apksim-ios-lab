@@ -23,15 +23,15 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 @end
 
 @interface NSStream ()
-- (void)post:(NSStreamEvent)event;
-- (NSStreamEvent)pendingEvent;
-- (void)wake;
+- (void)_apxPost:(NSStreamEvent)event;
+- (NSStreamEvent)_apxPendingEvent;
+- (void)_apxWake;
 @end
 @interface NSInputStream ()
-- (instancetype)initWithPipe:(__APXStreamPipe *)p;
+- (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;
 @end
 @interface NSOutputStream ()
-- (instancetype)initWithPipe:(__APXStreamPipe *)p;
+- (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;
 @end
 
 @implementation NSStream {
@@ -60,29 +60,29 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _loop = loop;
   if (!_modes) _modes = [NSMutableArray array];
   if (![_modes containsObject:mode]) [_modes addObject:mode];
-  if (_status != NSStreamStatusNotOpen) [self wake];
+  if (_status != NSStreamStatusNotOpen) [self _apxWake];
 }
 - (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
   [_modes removeObject:mode];
   if (!_modes.count) _loop = nil;
 }
-- (NSStreamEvent)pendingEvent { return NSStreamEventNone; }
+- (NSStreamEvent)_apxPendingEvent { return NSStreamEventNone; }
 // The next event, on the scheduled run loop. One at a time: the next one waits for a read or a write.
-- (void)wake {
+- (void)_apxWake {
   if (!_loop || !_delegate || _posted) return;
   _posted = YES;
   [_loop performInModes:[_modes copy] block:^{
     self->_posted = NO;
     if (!self->_loop) return;
-    NSStreamEvent e = [self pendingEvent];
-    if (e != NSStreamEventNone) [self post:e];
+    NSStreamEvent e = [self _apxPendingEvent];
+    if (e != NSStreamEventNone) [self _apxPost:e];
   }];
 }
-- (void)post:(NSStreamEvent)event {
+- (void)_apxPost:(NSStreamEvent)event {
   id<NSStreamDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(stream:handleEvent:)]) [d stream:self handleEvent:event];
 }
-- (void)failWith:(int)err {
+- (void)_apxFailWith:(int)err {
   _status = NSStreamStatusError;
   _error = [NSError errorWithDomain:NSPOSIXErrorDomain code:err userInfo:nil];
 }
@@ -91,8 +91,8 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   p->_lock = [NSCondition new];
   p->_bytes = [NSMutableData data];
   p->_capacity = MAX(size, 1);
-  NSInputStream *i = [[NSInputStream alloc] initWithPipe:p];
-  NSOutputStream *o = [[NSOutputStream alloc] initWithPipe:p];
+  NSInputStream *i = [[NSInputStream alloc] _initApxWithPipe:p];
+  NSOutputStream *o = [[NSOutputStream alloc] _initApxWithPipe:p];
   p->_input = i;
   p->_output = o;
   if (in) *in = i;
@@ -128,7 +128,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   return self;
 }
 - (instancetype)initWithURL:(NSURL *)url { return url.isFileURL ? [self initWithFileAtPath:url.path] : nil; }
-- (instancetype)initWithPipe:(__APXStreamPipe *)p {
+- (instancetype)_initApxWithPipe:(__APXStreamPipe *)p {
   if ((self = [self init])) _pipe = p;
   return self;
 }
@@ -142,11 +142,11 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _status = NSStreamStatusOpen;
   if (_path) {
     _fd = open(_path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
-    if (_fd < 0) [self failWith:errno];
+    if (_fd < 0) [self _apxFailWith:errno];
     else if (_offset) lseek(_fd, _offset, SEEK_SET);
   }
   _opened = YES;
-  [self wake];
+  [self _apxWake];
 }
 - (void)close {
   if (_fd >= 0) close(_fd);
@@ -176,14 +176,14 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
     [p->_bytes replaceBytesInRange:NSMakeRange(0, n) withBytes:NULL length:0];
     [p->_lock broadcast];
     [p->_lock unlock];
-    if (n) [p->_output wake];
+    if (n) [p->_output _apxWake];
   } else {
     do n = read(_fd, buffer, max); while (n < 0 && errno == EINTR);
-    if (n < 0) [self failWith:errno];
+    if (n < 0) [self _apxFailWith:errno];
     else _offset += n;
   }
   if (n == 0 && max) _status = NSStreamStatusAtEnd;
-  [self wake];
+  [self _apxWake];
   return n;
 }
 - (BOOL)getBuffer:(uint8_t **)buffer length:(NSUInteger *)len {
@@ -203,13 +203,13 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   }
   return YES;  // a file: only a read tells
 }
-- (NSStreamEvent)pendingEvent {
+- (NSStreamEvent)_apxPendingEvent {
   if (!_opened) return NSStreamEventNone;
   if (_status == NSStreamStatusError) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventErrorOccurred);
   if (_status == NSStreamStatusClosed) return NSStreamEventNone;
   if (!_toldOpen) {
     _toldOpen = YES;
-    [self wake];
+    [self _apxWake];
     return NSStreamEventOpenCompleted;
   }
   BOOL end = _status == NSStreamStatusAtEnd || (_data && _offset >= _data.length);
@@ -277,7 +277,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 - (instancetype)initWithURL:(NSURL *)url append:(BOOL)append {
   return url.isFileURL ? [self initToFileAtPath:url.path append:append] : nil;
 }
-- (instancetype)initWithPipe:(__APXStreamPipe *)p {
+- (instancetype)_initApxWithPipe:(__APXStreamPipe *)p {
   if ((self = [super init])) {
     _fd = -1;
     _pipe = p;
@@ -295,10 +295,10 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   _status = NSStreamStatusOpen;
   if (_path) {
     _fd = open(_path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_CLOEXEC | (_append ? O_APPEND : O_TRUNC), 0644);
-    if (_fd < 0) [self failWith:errno];
+    if (_fd < 0) [self _apxFailWith:errno];
   }
   _opened = YES;
-  [self wake];
+  [self _apxWake];
 }
 - (void)close {
   if (_fd >= 0) close(_fd);
@@ -308,7 +308,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
     _pipe->_writerClosed = YES;
     [_pipe->_lock broadcast];
     [_pipe->_lock unlock];
-    [_pipe->_input wake];
+    [_pipe->_input _apxWake];
   }
   _status = NSStreamStatusClosed;
 }
@@ -330,15 +330,15 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
     [p->_lock broadcast];
     [p->_lock unlock];
     if (broken) {
-      [self failWith:EPIPE];
+      [self _apxFailWith:EPIPE];
       done = -1;
-    } else [p->_input wake];
+    } else [p->_input _apxWake];
   } else {
     do done = write(_fd, bytes, n); while (done < 0 && errno == EINTR);
-    if (done < 0) [self failWith:errno];
+    if (done < 0) [self _apxFailWith:errno];
   }
   if (done > 0) _written += done;
-  [self wake];
+  [self _apxWake];
   return done;
 }
 - (BOOL)hasSpaceAvailable {
@@ -349,13 +349,13 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   [_pipe->_lock unlock];
   return space;
 }
-- (NSStreamEvent)pendingEvent {
+- (NSStreamEvent)_apxPendingEvent {
   if (!_opened) return NSStreamEventNone;
   if (_status == NSStreamStatusError) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventErrorOccurred);
   if (_status == NSStreamStatusClosed) return NSStreamEventNone;
   if (!_toldOpen) {
     _toldOpen = YES;
-    [self wake];
+    [self _apxWake];
     return NSStreamEventOpenCompleted;
   }
   if (_status == NSStreamStatusAtEnd) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventEndEncountered);

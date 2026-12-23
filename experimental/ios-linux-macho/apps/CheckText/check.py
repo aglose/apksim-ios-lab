@@ -143,6 +143,7 @@ def compact(app):
     app.tap_text("Next Month")
     app.wait_text("July 2026")
     app.tap_text("July 2026")
+    app.wait_text("June 2026")  # the wheels show the date's own month
     app.settle()
     app.shot("compact-months")
     app.tap_text("August")
@@ -150,10 +151,14 @@ def compact(app):
     app.tap(20, 1650)
     app.no_text("August 2026")
     app.wait_text("Aug 17, 2026")
-    app.tap_node(app.wait_text(re.compile("^9:41.AM$")))
+    app.tap_node(node(app, "events"))
+    app.tap_node(min((n for n in app.nodes() if re.match("9:41.AM$", n.text)), key=lambda n: n.rect[1]))
+    app.settle()
+    app.tap_text("10")
     app.settle()
     app.shot("compact-time")
     app.tap(20, 1650)
+    events(app, "2026-08-17 10:41")
 
 
 def events_popup(app, wanted):
@@ -174,6 +179,53 @@ def inline(app):
     app.shot("inline-may")
 
 
+def old_alerts(app):
+    app.tap_text("Old")
+    app.tap_text("Ask")
+    app.wait_text("It cannot be undone.")
+    events_popup(app, "will present | presented")
+    app.shot("alert-view")
+    app.tap_text("Later")
+    app.no_text("Sure?")
+    events(app, "will present | presented | clicked 2 | will dismiss 2 | dismissed 2 0")
+    app.tap_text("Sign in")
+    app.wait_text("Cancel")
+    app.tap_text("OK")  # disabled without a name
+    app.settle()
+    events_popup(app, "will present | presented")
+    app.type("me")
+    app.tap_text("Password")
+    app.type("secret")
+    app.shot("alert-login")
+    app.tap_text("OK")
+    app.no_text("Cancel")
+    events(app, "will present | presented | clicked 1 | me/secret | will dismiss 1 | dismissed 1 0")
+    app.tap_text("Wait")
+    app.wait_text("Working…")
+    app.no_text("Working…")
+    events(app, "will present | presented | will dismiss -1 | dismissed -1 0")
+    app.tap_text("Choose")
+    app.wait_text("Photo")
+    app.settle()
+    app.shot("action-sheet")
+    app.tap_text("Remove")
+    app.no_text("Photo")
+    events(app, "will present | presented | clicked 0 | will dismiss 0 | dismissed 0")
+    app.tap_text("Choose")
+    app.wait_text("Photo")
+    app.settle()
+    app.tap(400, 300)  # outside
+    app.no_text("Photo")
+    events(app, "will present | presented | clicked 3 | will dismiss 3 | dismissed 3")
+    app.tap_text("Modal")
+    app.wait_text("Close it")
+    app.settle()
+    app.tap_text("Close it")
+    app.no_text("Close it")
+    events(app, "1")
+    app.expect(not any("FAIL" in line for line in app.log), "\n".join(line for line in app.log if "FAIL" in line))
+
+
 def check(app):
     units(app)
     editor(app)
@@ -183,3 +235,4 @@ def check(app):
     wheels(app)
     compact(app)
     inline(app)
+    old_alerts(app)

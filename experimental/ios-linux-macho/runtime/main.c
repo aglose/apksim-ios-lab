@@ -38,7 +38,7 @@ void apx_gap(const char *what) {
   size_t i = 0;
   while (i < ngaps && strcmp(gaps[i], what)) i++;
   if (i == ngaps) {
-    if (!(ngaps & (ngaps + 1)) || !gaps) gaps = realloc(gaps, sizeof *gaps * (ngaps * 2 + 16));
+    gaps = realloc(gaps, sizeof *gaps * (ngaps + 1));
     gaps[ngaps++] = strdup(what);
     fprintf(stderr, "[apksim] gap: %s\n", what);
   }
@@ -74,13 +74,65 @@ void apx_set_param(const char *key, const char *value) {
   pthread_mutex_unlock(&param_lock);
 }
 
+// ---- `restart`: the process replaces itself, with the same data, device and connections ----
+// $APKSIM_RESUME is the descriptor of a file with one "KEY TEXT" line per thing to keep, then what
+// apksim_server_handover() wrote.
+static char **first_environ;  // as it was given to us: main changes HOME, TMPDIR and TZ
+static char **first_argv;
+static int data_lock = -1;
+static double deadline;  // --timeout
+static char *resumed, *resumed_server;
+
+static void quote(FILE *f, const char *key, const char *text) {
+  fprintf(f, "%s ", key);
+  for (; *text; text++) if (*text == '\n') fputs("\\n", f); else if (*text == '\\') fputs("\\\\", f); else fputc(*text, f);
+  fputc('\n', f);
+}
+// Calls fn for every line; without fn, returns the first text of that key.
+static char *resume_each(const char *key, void (*fn)(const char *text)) {
+  size_t n = strlen(key);
+  for (const char *p = resumed; p && *p; p = strchr(p, '\n') + 1) {
+    if (strncmp(p, key, n) || p[n] != ' ') continue;
+    char *text = malloc(strcspn(p, "\n")), *w = text;
+    for (const char *r = p + n + 1; *r != '\n'; r++) *w++ = *r != '\\' ? *r : *++r == 'n' ? '\n' : *r;
+    *w = 0;
+    if (!fn) return text;
+    fn(text);
+    free(text);
+  }
+  return NULL;
+}
+static void resume_param(const char *text) {  // "KEY" was taken away, "KEY=VALUE" is what it has now
+  const char *eq = strchr(text, '=');
+  char key[64];
+  snprintf(key, sizeof key, "%.*s", (int)(eq ? eq - text : (long)strlen(text)), text);
+  apx_set_param(key, eq ? eq + 1 : NULL);
+}
+static void resume_gap(const char *text) {
+  gaps = realloc(gaps, sizeof *gaps * (ngaps + 1));
+  gaps[ngaps++] = strdup(text);
+}
+static void read_resume(void) {
+  const char *name = getenv("APKSIM_RESUME");
+  if (!name) return;
+  int fd = atoi(name);
+  off_t size = lseek(fd, 0, SEEK_END);
+  resumed = calloc(1, (size_t)(size > 0 ? size : 0) + 1);
+  if (size <= 0 || pread(fd, resumed, (size_t)size, 0) != size) { fputs("apksim-ios-linux: cannot restart: no saved state\n", stderr); _exit(1); }
+  close(fd);
+  unsetenv("APKSIM_RESUME");
+  char *server_part = strstr(resumed, "\nlisten ");
+  if (server_part) { resumed_server = strdup(server_part + 1); server_part[1] = 0; }
+}
+
 // ---- Exits and crashes ----
 static ApksimServer *server;
 static atomic_bool exiting;
 static __thread bool reporting;
 static double started;
 
-// Every way out: the exit line, the gaps, then the process ends without running the app's destructors.
+// Every way out: the exit line, the gaps, then the process ends. The app's own exit handlers have run if it called exit or
+// its main returned, and not after `quit`, a signal, a crash or --timeout: iOS kills an app too.
 static void finish(int code, const char *why) {
   if (atomic_exchange(&exiting, true)) { if (reporting) _exit(code); for (;;) pause(); }
   fprintf(stderr, "[apksim] exit %d: %s\n", code, why);
@@ -130,6 +182,8 @@ void apx_fail(int code, const char *fmt, ...) {
   _exit(code);
 }
 void apx_exit(int code, const char *why) { finish(code, why ? why : "the app ended"); }
+static const char *_Atomic abort_message;
+void apx_crash_message(const char *why) { abort_message = why; }
 static void on_crash(int sig, siginfo_t *info, void *context) {
   if (reporting) _exit(134);
   reporting = true;
@@ -138,7 +192,8 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
   char at[512], why[700];
   apx_symbolize((void *)m->pc, at, sizeof at);
   bool overflow = sig == SIGSEGV && llabs((int64_t)((uint64_t)info->si_addr - m->sp)) < 65536 && (uint64_t)info->si_addr > 4096;
-  snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
+  if (sig == SIGABRT && abort_message) snprintf(why, sizeof why, "%s", abort_message);
+  else snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
   fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
   char lr[512];
   apx_symbolize((void *)(m->regs[30] - 4), lr, sizeof lr);
@@ -209,11 +264,11 @@ static void *signal_thread(void *arg) {  // Ctrl-C, SIGTERM: taken here, so that
   return NULL;
 }
 static void *timeout_thread(void *arg) {
-  double seconds = *(double *)arg;
+  double seconds = fmax(deadline - apx_now(), 0);
   struct timespec t = {(time_t)seconds, (long)((seconds - floor(seconds)) * 1e9)};
   while (nanosleep(&t, &t)) {}
   char why[64];
-  snprintf(why, sizeof why, "--timeout %g reached%s", seconds, report_main_thread() ? " with the main thread busy" : "");
+  snprintf(why, sizeof why, "--timeout %g reached%s", *(double *)arg, report_main_thread() ? " with the main thread busy" : "");
   finish(124, why);
   return NULL;
 }
@@ -442,6 +497,7 @@ static char *cmd_import(char *raw, int argc, char **argv) {
   free(err);
   return r;
 }
+static const char *state_dir;
 static char *quit_why;
 static char *cmd_quit(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
@@ -451,6 +507,52 @@ static char *cmd_quit(char *raw, int argc, char **argv) {
   why += strspn(why, " \t");
   quit_why = say("quit%s%s", *why ? ": " : "", why);
   return strdup("ok");
+}
+
+static atomic_bool restarting;
+static void *restart_thread(void *arg) {
+  (void)arg;
+  FILE *f = tmpfile();
+  if (!f) finish(1, "cannot restart: no temporary file");
+  quote(f, "state", state_dir);
+  quote(f, "bundle", apx_param("bundlePath"));
+  quote(f, "data", apx_param("dataDir"));
+  fprintf(f, "lock %d\ndeadline %.6f\nmaxfps %g\n", data_lock, deadline, max_fps);
+  pthread_mutex_lock(&param_lock);
+  for (int i = 0; i < 64 && params[i].key; i++) {
+    char *text = params[i].value ? say("%s=%s", params[i].key, params[i].value) : strdup(params[i].key);
+    quote(f, "param", text);
+    free(text);
+  }
+  pthread_mutex_unlock(&param_lock);
+  pthread_mutex_lock(&gap_lock);
+  for (size_t i = 0; i < ngaps; i++) quote(f, "gap", gaps[i]);
+  pthread_mutex_unlock(&gap_lock);
+  char *connections = apksim_server_handover(server, 2000), exe[PATH_MAX];
+  fputs(connections, f);
+  fflush(NULL);
+  int fd = dup(fileno(f));  // without FD_CLOEXEC, which tmpfile's own may have
+  fcntl(data_lock, F_SETFD, 0);
+  ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+  exe[n < 0 ? 0 : n] = 0;
+  size_t count = 0;
+  while (first_environ[count]) count++;
+  char **env = calloc(count + 2, sizeof *env);
+  memcpy(env, first_environ, count * sizeof *env);
+  env[count] = say("APKSIM_RESUME=%d", fd);
+  if (atomic_exchange(&exiting, true)) for (;;) pause();  // the app ended meanwhile
+  fputs("[apksim] restart\n", stderr);
+  sigset_t none;
+  sigemptyset(&none);
+  pthread_sigmask(SIG_SETMASK, &none, NULL);
+  execve(exe, first_argv, env);
+  fprintf(stderr, "[apksim] exit 1: cannot restart: %s\n", strerror(errno));
+  _exit(1);
+}
+static void replace_process(void *ctx) {
+  (void)ctx;
+  pthread_t t;
+  if (pthread_create(&t, NULL, restart_thread, NULL)) finish(1, "cannot restart: no thread");
 }
 
 static int handle_command(void *ctx, const char *raw, int argc, char **argv, char *reply, size_t cap, char **heap) {
@@ -471,8 +573,21 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
     *heap = settle(argc > 1 ? atoi(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0);
     return 0;
   }
-  if (!strcmp(verb, "redraw")) { request_redraw(NULL); strcpy(reply, "ok"); return 0; }
+  if (!strcmp(verb, "redraw")) { apksim_server_force_redraw(server); request_redraw(NULL); strcpy(reply, "ok"); return 0; }
   if (!strcmp(verb, "quit")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
+  if (!strcmp(verb, "restart")) {
+    if (strlen(raw) > cap - 32) { strcpy(reply, "error: the URL is too long"); return 0; }
+    if (atomic_exchange(&restarting, true)) { strcpy(reply, "error: it is restarting already"); return 0; }
+    free(on_main(cmd_quit, "restart", 1, (char *[]){"restart", NULL}, 3));
+    apx_set_param("url", argc > 1 ? argv[1] : NULL);
+    strcpy(reply, "restarted\n");
+    return APKSIM_REPLACE_PROCESS;
+  }
+  if (!strcmp(verb, "restarted")) {  // what the new process reads first, for whoever asked for the restart
+    for (int i = 0; i < 2000 && !frames; i++) usleep(10000);
+    strcpy(reply, frames ? "ok" : "error: the app has drawn nothing 20 s after its restart");
+    return 0;
+  }
   static const struct { const char *verb; char *(*fn)(char *, int, char **); } own[] = {
       {"display", cmd_display}, {"stats", cmd_stats}, {"shot", cmd_shot}, {"export-data", cmd_export}, {"import-data", cmd_import}};
   char *(*fn)(char *, int, char **) = cmd_ui;
@@ -535,7 +650,7 @@ static char *claim_data(const char *base) {
     snprintf(lock, sizeof lock, "%s.lock", dir);
     int fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (fd < 0) die("cannot create %s: %s", lock, strerror(errno));
-    if (!flock(fd, LOCK_EX | LOCK_NB)) return dir;  // held until the process ends
+    if (!flock(fd, LOCK_EX | LOCK_NB)) { data_lock = fd; return dir; }  // held until the process ends
     close(fd);
     free(dir);
   }
@@ -568,6 +683,11 @@ static char *unpack(const char *archive, const char *state) {
 int main(int argc, char **argv) {
   setvbuf(stderr, NULL, _IOLBF, 0);
   started = apx_now();
+  first_argv = argv;
+  size_t nenv = 0;
+  while (environ[nenv]) nenv++;
+  read_resume();
+  first_environ = memcpy(calloc(nenv + 1, sizeof *environ), environ, nenv * sizeof *environ);
   const char *state = getenv("APKSIM_STATE"), *data = NULL, *control = NULL, *target = NULL, *device = NULL;
   static double timeout;
   bool fresh = false;
@@ -607,6 +727,20 @@ int main(int argc, char **argv) {
     else if (strstr(name, "device")) device = v;
   }
   if (!target) { fputs(usage, stderr); return 2; }
+  if (resumed) {
+    for (int i = 0; i < 64 && params[i].key; i++) params[i].value = NULL;
+    resume_each("param", resume_param);
+    resume_each("gap", resume_gap);
+    state = resume_each("state", NULL);
+    target = resume_each("bundle", NULL);
+    data = resume_each("data", NULL);
+    data_lock = atoi(resume_each("lock", NULL));
+    fcntl(data_lock, F_SETFD, FD_CLOEXEC);
+    deadline = atof(resume_each("deadline", NULL));
+    max_fps = atof(resume_each("maxfps", NULL));
+    fresh = false;
+    shot_path = NULL;
+  }
   if (control && strcmp(control, "auto")) {
     char *end;
     long port = strtol(control, &end, 10);
@@ -622,6 +756,7 @@ int main(int argc, char **argv) {
   pthread_sigmask(SIG_BLOCK, &end_signals, NULL);
   pthread_t t;
   pthread_create(&t, NULL, signal_thread, NULL);
+  if (timeout > 0 && !resumed) deadline = started + timeout;
   if (timeout > 0) pthread_create(&t, NULL, timeout_thread, &timeout);
 
   char fallback[PATH_MAX], path[PATH_MAX], exe[PATH_MAX];
@@ -632,7 +767,7 @@ int main(int argc, char **argv) {
     state = fallback;
   }
   if (apx_mkdirs(state)) die("cannot create %s: %s", state, strerror(errno));
-  state = realpath(state, NULL);
+  state = state_dir = realpath(state, NULL);
   struct stat st;
   if (stat(target, &st)) die("cannot open %s: %s", target, strerror(errno));
   char *found = S_ISDIR(st.st_mode) ? strdup(target) : unpack(target, state), *bundle = realpath(found, NULL);
@@ -646,7 +781,7 @@ int main(int argc, char **argv) {
   apx_set_param("execName", exec);
 
   if (!data) { snprintf(path, sizeof path, "%s/ios-linux/data/%s", state, id); data = path; }
-  char *slot = claim_data(data), *container_dir = realpath(slot, NULL);
+  char *slot = resumed ? strdup(data) : claim_data(data), *container_dir = realpath(slot, NULL);
   if (fresh) for (int i = 0; container[i]; i++) {
     snprintf(path, sizeof path, "%s/%s", container_dir, container[i]);
     char *err = apx_remove_tree(path);
@@ -674,6 +809,8 @@ int main(int argc, char **argv) {
   *strrchr(exe, '/') = 0;
   const char *kit = getenv("APKSIM_IOS_KIT");
   if (!kit) { snprintf(path, sizeof path, "%s/ApksimKit.dylib", exe); kit = strdup(path); }
+  snprintf(path, sizeof path, "%s/libc++.1.dylib", exe);
+  apx_set_param("cxxLibrary", getenv("APKSIM_IOS_CXX") ? getenv("APKSIM_IOS_CXX") : path);
   snprintf(path, sizeof path, "%s/%s", bundle, exec);
   apx_argv = calloc(2, sizeof *apx_argv);
   apx_argv[0] = strdup(path);
@@ -685,7 +822,8 @@ int main(int argc, char **argv) {
     cfg.app_path = bundle;
     cfg.device_name = device ? device : "iPhone";
     cfg.bundle_id = id;
-    static ApksimBackend backend = {NULL, handle_command, request_redraw, on_stream_active};
+    static ApksimBackend backend = {NULL, handle_command, request_redraw, on_stream_active, replace_process};
+    cfg.handover = resumed_server;
     server = apksim_server_start(&cfg, &backend);
     if (!server) die("cannot start the control channel");
     pthread_create(&t, NULL, server_thread, NULL);
@@ -700,5 +838,6 @@ int main(int argc, char **argv) {
   start_ticking(NULL);
   if (shot_path || exit_after_first) pthread_create(&t, NULL, first_frame_thread, NULL);
   int code = ((int (*)(int, char **, char **, char **))(app->text + app->entryoff))(apx_argc, apx_argv, environ, (char *[]){NULL});
+  apx_exit_handlers();
   finish(code, "the app's main returned");
 }

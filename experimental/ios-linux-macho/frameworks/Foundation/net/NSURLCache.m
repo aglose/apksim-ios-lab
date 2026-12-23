@@ -89,7 +89,7 @@ static BOOL variesTo(__APXCacheEntry *e, NSURLRequest *r) {
   }
   return NO;
 }
-- (void)trim {  // under the lock: the least recently used go first
+- (void)_apxTrim {  // under the lock: the least recently used go first
   while (_size > _memory + _disk) {
     NSString *oldest = nil;
     for (NSString *k in _entries) if (!oldest || _entries[k]->_used < _entries[oldest]->_used) oldest = k;
@@ -121,7 +121,7 @@ static BOOL variesTo(__APXCacheEntry *e, NSURLRequest *r) {
     _size += e->_size - (_entries[k] ? _entries[k]->_size : 0);
     e->_used = ++_clock;
     _entries[k] = e;
-    [self trim];
+    [self _apxTrim];
   }
 }
 - (void)removeCachedResponseForRequest:(NSURLRequest *)request {
@@ -148,9 +148,9 @@ static BOOL variesTo(__APXCacheEntry *e, NSURLRequest *r) {
   }
 }
 - (NSUInteger)memoryCapacity { return _memory; }
-- (void)setMemoryCapacity:(NSUInteger)n { @synchronized(self) { _memory = n; [self trim]; } }
+- (void)setMemoryCapacity:(NSUInteger)n { @synchronized(self) { _memory = n; [self _apxTrim]; } }
 - (NSUInteger)diskCapacity { return _disk; }
-- (void)setDiskCapacity:(NSUInteger)n { @synchronized(self) { _disk = n; [self trim]; } }
+- (void)setDiskCapacity:(NSUInteger)n { @synchronized(self) { _disk = n; [self _apxTrim]; } }
 - (NSUInteger)currentMemoryUsage { @synchronized(self) { return _size; } }
 - (NSUInteger)currentDiskUsage { return 0; }
 - (void)storeCachedResponse:(NSCachedURLResponse *)c forDataTask:(NSURLSessionDataTask *)t { [self storeCachedResponse:c forRequest:t.currentRequest]; }

@@ -61,6 +61,11 @@ uses are listed as well. A test can assert that the list is empty; `tests/run.py
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone.
 
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
+with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 21 locales, for CheckFormat to compare with. Where iOS is known to
+differ from CLDR (English medium dates joined with "at"), both say so.
+
 ## Work on it
 ```bash
 python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
@@ -76,4 +81,5 @@ The `test` stage of the Dockerfile holds the runner, the apps and their checks; 
 (`.github/workflows/ios-linux-macho.yml` does, on an arm64 machine and under emulation).
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
-can do). `build.py` says which other files change the build.
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. `build.py` says which other files
+change the build.

@@ -17,7 +17,8 @@ extern NSEnumerator *APXTableEnumerator(id owner, APXTable *t, BOOL values);
 @end
 extern const char placeholder_class[] __asm__("_OBJC_CLASS_$___NSPlaceholderSet");
 static struct { const void *isa; } placeholder = {placeholder_class};
-#define ABSTRACT { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+#define ABSTRACT \
+  { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
 
 static void add(APXTable *t, id o) {
   NSUInteger h = [o hash];
@@ -28,8 +29,10 @@ static id make(const id __unsafe_unretained *objects, NSUInteger n) {
   APXTableReserve(&s->_t, n);
   for (NSUInteger i = 0; i < n; i++) {
     if (!objects[i])
-      APXRaise(NSInvalidArgumentException, @"*** -[__NSPlaceholderSet initWithObjects:count:]: attempt to insert nil object from "
-                                            "objects[%lu]", (unsigned long)i);
+      APXRaise(NSInvalidArgumentException,
+               @"*** -[__NSPlaceholderSet initWithObjects:count:]: attempt to insert nil object from "
+                "objects[%lu]",
+               (unsigned long)i);
     add(&s->_t, objects[i]);
   }
   return s;
@@ -100,13 +103,17 @@ STORED
   return [[NSSet alloc] initWithArray:all];
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableSet alloc] initWithSet:self]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   if (!s->state) s->extra[0] = (unsigned long)[self objectEnumerator];
   return [(NSEnumerator *)s->extra[0] countByEnumeratingWithState:s objects:b count:n];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (Class)classForCoder { return [self isKindOfClass:[NSMutableSet class]] ? [NSMutableSet class] : [NSSet class]; }
-- (id)initWithCoder:(NSCoder *)c { return [self initWithArray:[c decodeObjectForKey:@"NS.objects"] ?: [NSArray array]]; }
+- (id)initWithCoder:(NSCoder *)c {
+  return [self initWithArray:[c decodeObjectForKey:@"NS.objects"] ?: [NSArray array]];
+}
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:[self allObjects] forKey:@"NS.objects"]; }
 @end
 
@@ -188,10 +195,14 @@ STORED
   for (id o in self) if (![other containsObject:o]) return NO;
   return YES;
 }
-- (BOOL)isEqual:(id)other { return self == other || ([other isKindOfClass:[NSSet class]] && [self isEqualToSet:other]); }
+- (BOOL)isEqual:(id)other {
+  return self == other || ([other isKindOfClass:[NSSet class]] && [self isEqualToSet:other]);
+}
 - (NSUInteger)hash { return [self count]; }
 - (void)makeObjectsPerformSelector:(SEL)sel { [[self allObjects] makeObjectsPerformSelector:sel]; }
-- (void)makeObjectsPerformSelector:(SEL)sel withObject:(id)a { [[self allObjects] makeObjectsPerformSelector:sel withObject:a]; }
+- (void)makeObjectsPerformSelector:(SEL)sel withObject:(id)a {
+  [[self allObjects] makeObjectsPerformSelector:sel withObject:a];
+}
 - (NSSet *)setByAddingObject:(id)o { return [NSSet setWithArray:[[self allObjects] arrayByAddingObject:o]]; }
 - (NSSet *)setByAddingObjectsFromSet:(NSSet *)s { return [self setByAddingObjectsFromArray:[s allObjects]]; }
 - (NSSet *)setByAddingObjectsFromArray:(NSArray *)a {
@@ -232,7 +243,10 @@ STORED
 @implementation NSMutableSet (NSExtendedMutableSet)
 + (id)setWithCapacity:(NSUInteger)n { return [[[self alloc] initWithCapacity:n] autorelease]; }
 - (void)addObjectsFromArray:(NSArray *)a { for (id o in a) [self addObject:o]; }
-- (void)intersectSet:(NSSet *)other { for (id o in [self allObjects]) if (![other containsObject:o]) [self removeObject:o]; }
+- (void)intersectSet:(NSSet *)other {
+  for (id o in [self allObjects])
+    if (![other containsObject:o]) [self removeObject:o];
+}
 - (void)minusSet:(NSSet *)other { for (id o in [other allObjects]) [self removeObject:o]; }
 - (void)removeAllObjects { for (id o in [self allObjects]) [self removeObject:o]; }
 - (void)unionSet:(NSSet *)other { for (id o in [other allObjects]) [self addObject:o]; }
@@ -265,6 +279,28 @@ STORED
 }
 - (id)copyWithZone:(NSZone *)zone { return [[NSCountedSet alloc] initWithSet:self]; }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSCountedSet alloc] initWithSet:self]; }
+- (Class)classForCoder { return [NSCountedSet class]; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  NSUInteger i = 0;
+  [c encodeInt64:(int64_t)[self count] forKey:@"NS.count"];
+  for (id o in self) {
+    [c encodeObject:o forKey:[NSString stringWithFormat:@"NS.object%lu", (unsigned long)i]];
+    [c encodeInt64:(int64_t)[self countForObject:o]
+            forKey:[NSString stringWithFormat:@"NS.count%lu", (unsigned long)i++]];
+  }
+}
+- (id)initWithCoder:(NSCoder *)c {
+  if (!(self = [self init])) return nil;
+  int64_t n = [c decodeInt64ForKey:@"NS.count"];
+  for (int64_t i = 0; i < n; i++) {
+    id o = [c decodeObjectForKey:[NSString stringWithFormat:@"NS.object%lld", i]];
+    if (!o) break;  // damaged
+    [self addObject:o];
+    int64_t times = [c decodeInt64ForKey:[NSString stringWithFormat:@"NS.count%lld", i]];
+    if (times > 1) APXTableFind(&_t, o, [o hash])->value = (id)(void *)(uintptr_t)times;
+  }
+  return self;
+}
 - (NSUInteger)countForObject:(id)o {
   APXEntry *e = o ? APXTableFind(&_t, o, [o hash]) : NULL;
   return e ? (NSUInteger)(uintptr_t)(void *)e->value : 0;
@@ -321,8 +357,8 @@ STORED
   if (!(self = [self init])) return nil;
   for (NSUInteger i = 0; i < n; i++) {
     if (!objects[i])
-      APXRaise(NSInvalidArgumentException, @"*** %@: attempt to insert nil object from objects[%lu]", APXMethodName(self, _cmd),
-               (unsigned long)i);
+      APXRaise(NSInvalidArgumentException, @"*** %@: attempt to insert nil object from objects[%lu]",
+               APXMethodName(self, _cmd), (unsigned long)i);
     if ([_members containsObject:objects[i]]) continue;
     [_members addObject:objects[i]];
     [_order addObject:objects[i]];
@@ -333,8 +369,8 @@ STORED
 - (NSUInteger)count { return [_order count]; }
 - (id)objectAtIndex:(NSUInteger)i {
   if (i >= [_order count])
-    APXRaise(NSRangeException, @"*** %@: index %lu beyond bounds [0 .. %ld]", APXMethodName(self, _cmd), (unsigned long)i,
-             (long)[_order count] - 1);
+    APXRaise(NSRangeException, @"*** %@: index %lu beyond bounds [0 .. %ld]", APXMethodName(self, _cmd),
+             (unsigned long)i, (long)[_order count] - 1);
   return [_order objectAtIndex:i];
 }
 - (NSUInteger)indexOfObject:(id)o { return [_members containsObject:o] ? [_order indexOfObject:o] : NSNotFound; }
@@ -342,11 +378,15 @@ STORED
   return [self isMemberOfClass:[NSOrderedSet class]] ? [self retain] : [[NSOrderedSet alloc] initWithArray:_order];
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableOrderedSet alloc] initWithArray:_order]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return [_order countByEnumeratingWithState:s objects:b count:n];
 }
 + (BOOL)supportsSecureCoding { return YES; }
-- (id)initWithCoder:(NSCoder *)c { return [self initWithArray:[c decodeObjectForKey:@"NS.objects"] ?: [NSArray array]]; }
+- (id)initWithCoder:(NSCoder *)c {
+  return [self initWithArray:[c decodeObjectForKey:@"NS.objects"] ?: [NSArray array]];
+}
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_order forKey:@"NS.objects"]; }
 - (BOOL)isEqual:(id)other {
   return self == other || ([other isKindOfClass:[NSOrderedSet class]] && [self isEqualToOrderedSet:other]);
@@ -407,11 +447,16 @@ STORED
 - (id)objectAtIndexedSubscript:(NSUInteger)i { return [self objectAtIndex:i]; }
 - (NSEnumerator *)objectEnumerator { return [_order objectEnumerator]; }
 - (NSEnumerator *)reverseObjectEnumerator { return [_order reverseObjectEnumerator]; }
-- (NSOrderedSet *)reversedOrderedSet { return [NSOrderedSet orderedSetWithArray:[[_order reverseObjectEnumerator] allObjects]]; }
+- (NSOrderedSet *)reversedOrderedSet {
+  return [NSOrderedSet orderedSetWithArray:[[_order reverseObjectEnumerator] allObjects]];
+}
 - (NSArray *)array { return [[_order copy] autorelease]; }
 - (NSSet *)set { return [[_members copy] autorelease]; }
-- (void)enumerateObjectsUsingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block { [_order enumerateObjectsUsingBlock:block]; }
-- (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block {
+- (void)enumerateObjectsUsingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block {
+  [_order enumerateObjectsUsingBlock:block];
+}
+- (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts
+                         usingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block {
   [_order enumerateObjectsWithOptions:opts usingBlock:block];
 }
 - (NSUInteger)indexOfObjectPassingTest:(BOOL(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))test {
@@ -431,7 +476,8 @@ STORED
 - (id)init { return [super init]; }
 - (id)initWithCapacity:(NSUInteger)n { return [self init]; }
 - (id)initWithCoder:(NSCoder *)c { return [super initWithCoder:c]; }
-#define NEEDED(o) if (!(o)) APXRaise(NSInvalidArgumentException, @"*** %@: object cannot be nil", APXMethodName(self, _cmd))
+#define NEEDED(o) \
+  if (!(o)) APXRaise(NSInvalidArgumentException, @"*** %@: object cannot be nil", APXMethodName(self, _cmd))
 #define BOUND(i, n) \
   if ((i) >= (n)) APXRaise(NSRangeException, @"*** %@: index %lu beyond bounds [0 .. %ld]", APXMethodName(self, _cmd), \
                            (unsigned long)(i), (long)(n) - 1)
@@ -459,9 +505,13 @@ STORED
 @implementation NSMutableOrderedSet (NSExtendedMutableOrderedSet)
 + (id)orderedSetWithCapacity:(NSUInteger)n { return [[[self alloc] initWithCapacity:n] autorelease]; }
 - (void)addObject:(id)o { [self insertObject:o atIndex:[self count]]; }
-- (void)addObjects:(const id __unsafe_unretained[])o count:(NSUInteger)n { for (NSUInteger i = 0; i < n; i++) [self addObject:o[i]]; }
+- (void)addObjects:(const id __unsafe_unretained[])o count:(NSUInteger)n {
+  for (NSUInteger i = 0; i < n; i++) [self addObject:o[i]];
+}
 - (void)addObjectsFromArray:(NSArray *)a { for (id o in a) [self addObject:o]; }
-- (void)exchangeObjectAtIndex:(NSUInteger)i withObjectAtIndex:(NSUInteger)j { [_order exchangeObjectAtIndex:i withObjectAtIndex:j]; }
+- (void)exchangeObjectAtIndex:(NSUInteger)i withObjectAtIndex:(NSUInteger)j {
+  [_order exchangeObjectAtIndex:i withObjectAtIndex:j];
+}
 - (void)moveObjectsAtIndexes:(NSIndexSet *)set toIndex:(NSUInteger)to {
   NSArray *moved = [_order objectsAtIndexes:set];
   [_order removeObjectsAtIndexes:set];

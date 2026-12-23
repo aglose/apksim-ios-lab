@@ -35,8 +35,9 @@ static NSConcreteValue *make_value(const void *bytes, const char *type) {
 - (void)getValue:(void *)out { memcpy(out, apx_extra_bytes(self), _size); }
 - (void)getValue:(void *)out size:(NSUInteger)size {
   if (size != _size)
-    APXRaise(NSInvalidArgumentException, @"Cannot get value with size %lu. The type encoded as %s is expected to be %lu bytes",
-             (unsigned long)size, _type, (unsigned long)_size);
+    APXRaise(NSInvalidArgumentException,
+             @"Cannot get value with size %lu. The type encoded as %s is expected to be %lu bytes", (unsigned long)size,
+             _type, (unsigned long)_size);
   memcpy(out, apx_extra_bytes(self), _size);
 }
 - (NSUInteger)hash {
@@ -48,7 +49,8 @@ static NSConcreteValue *make_value(const void *bytes, const char *type) {
 - (NSString *)description {
   const uint8_t *p = apx_extra_bytes(self);
   const double *d = (const double *)p;
-  if (!strncmp(_type, "{_NSRange=", 10)) return [NSString stringWithFormat:@"NSRange: %@", NSStringFromRange([self rangeValue])];
+  if (!strncmp(_type, "{_NSRange=", 10))
+    return [NSString stringWithFormat:@"NSRange: %@", NSStringFromRange([self rangeValue])];
   if (!strncmp(_type, "{CGPoint=", 9)) return [NSString stringWithFormat:@"NSPoint: {%.17g, %.17g}", d[0], d[1]];
   if (!strncmp(_type, "{CGSize=", 8)) return [NSString stringWithFormat:@"NSSize: {%.17g, %.17g}", d[0], d[1]];
   if (!strncmp(_type, "{CGRect=", 8))
@@ -79,7 +81,9 @@ static NSConcreteValue *make_value(const void *bytes, const char *type) {
 }
 @end
 @implementation NSValue (NSValueCreation)
-+ (NSValue *)valueWithBytes:(const void *)bytes objCType:(const char *)type { return [make_value(bytes, type) autorelease]; }
++ (NSValue *)valueWithBytes:(const void *)bytes objCType:(const char *)type {
+  return [make_value(bytes, type) autorelease];
+}
 + (NSValue *)value:(const void *)bytes withObjCType:(const char *)type { return [make_value(bytes, type) autorelease]; }
 @end
 @implementation NSValue (NSValueExtensionMethods)
@@ -221,7 +225,8 @@ int APXNumberValue(NSNumber *n, long long *i, unsigned long long *u, double *d) 
 }
 static int compare_numbers(Num a, Num b) {
   if (a.kind == 'd' && b.kind == 'd') {
-    if (isnan(a.d) || isnan(b.d)) return isnan(a.d) == isnan(b.d) ? 0 : isnan(a.d) ? (b.d < 0 ? 1 : -1) : (a.d < 0 ? -1 : 1);
+    if (isnan(a.d) || isnan(b.d))
+      return isnan(a.d) == isnan(b.d) ? 0 : isnan(a.d) ? (b.d < 0 ? 1 : -1) : (a.d < 0 ? -1 : 1);
     return a.d < b.d ? -1 : a.d > b.d;
   }
   if (a.kind == 'd') return -compare_numbers(b, a);
@@ -279,11 +284,16 @@ static __NSCFNumber *make_number(char type, long long i, double d) {
   - (id)initWith##name:(ctype)v { return (id)[[NSNumber numberWith##name:v] retain]; }
 #define BIG(v) ((v) > LLONG_MAX ? 'Q' : 'q')
 @implementation NSNumber (NSNumberCreation)
-MAKE(Char, char, 'c') MAKE(UnsignedChar, unsigned char, 's') MAKE(Short, short, 's') MAKE(UnsignedShort, unsigned short, 'i')
-MAKE(Int, int, 'i') MAKE(UnsignedInt, unsigned, 'q') MAKE(Long, long, 'q') MAKE(UnsignedLong, unsigned long, BIG(v))
-MAKE(LongLong, long long, 'q') MAKE(UnsignedLongLong, unsigned long long, BIG(v)) MAKE(Integer, NSInteger, 'q')
-MAKE(UnsignedInteger, NSUInteger, BIG(v)) MAKE_REAL(Float, float, 'f') MAKE_REAL(Double, double, 'd')
-+ (NSNumber *)numberWithBool:(BOOL)v { return (NSNumber *)(v ? &__kCFBooleanTrue : &__kCFBooleanFalse); }
+MAKE(Char, char, 'c')
+    MAKE(UnsignedChar, unsigned char, 's') MAKE(Short, short, 's') MAKE(UnsignedShort, unsigned short, 'i')
+        MAKE(Int, int, 'i') MAKE(UnsignedInt, unsigned, 'q') MAKE(Long, long, 'q')
+            MAKE(UnsignedLong, unsigned long, BIG(v)) MAKE(LongLong, long long, 'q')
+                MAKE(UnsignedLongLong, unsigned long long, BIG(v)) MAKE(Integer, NSInteger, 'q')
+                    MAKE(UnsignedInteger, NSUInteger, BIG(v)) MAKE_REAL(Float, float, 'f')
+                        MAKE_REAL(Double, double, 'd') +
+    (NSNumber *)numberWithBool : (BOOL)v {
+  return (NSNumber *)(v ? &__kCFBooleanTrue : &__kCFBooleanFalse);
+}
 @end
 @implementation NSPlaceholderNumber
 + (void)load { apx_class_set_immortal(self); }
@@ -343,11 +353,15 @@ INIT(Double, double) INIT(Bool, BOOL)
 }
 #define SUBCLASS(name, ctype) \
   - (id)initWith##name:(ctype)v { return [super initWithBytes:&v objCType:@encode(ctype)]; }
-SUBCLASS(Char, char) SUBCLASS(UnsignedChar, unsigned char) SUBCLASS(Short, short) SUBCLASS(UnsignedShort, unsigned short)
-SUBCLASS(Int, int) SUBCLASS(UnsignedInt, unsigned) SUBCLASS(Long, long) SUBCLASS(UnsignedLong, unsigned long)
-SUBCLASS(LongLong, long long) SUBCLASS(UnsignedLongLong, unsigned long long) SUBCLASS(Integer, NSInteger)
-SUBCLASS(UnsignedInteger, NSUInteger) SUBCLASS(Float, float) SUBCLASS(Double, double) SUBCLASS(Bool, BOOL)
-- (id)initWithCoder:(NSCoder *)c { return [super initWithCoder:c]; }
+SUBCLASS(Char, char)
+    SUBCLASS(UnsignedChar, unsigned char) SUBCLASS(Short, short) SUBCLASS(UnsignedShort, unsigned short)
+        SUBCLASS(Int, int) SUBCLASS(UnsignedInt, unsigned) SUBCLASS(Long, long) SUBCLASS(UnsignedLong, unsigned long)
+            SUBCLASS(LongLong, long long) SUBCLASS(UnsignedLongLong, unsigned long long) SUBCLASS(Integer, NSInteger)
+                SUBCLASS(UnsignedInteger, NSUInteger) SUBCLASS(Float, float) SUBCLASS(Double, double)
+                    SUBCLASS(Bool, BOOL) -
+    (id)initWithCoder : (NSCoder *)c {
+  return [super initWithCoder:c];
+}
 - (Class)classForCoder { return [NSNumber class]; }
 - (char)charValue { Num r = read_number(self); return AS(char, r); }
 - (unsigned char)unsignedCharValue { Num r = read_number(self); return AS(unsigned char, r); }
@@ -382,15 +396,20 @@ SUBCLASS(UnsignedInteger, NSUInteger) SUBCLASS(Float, float) SUBCLASS(Double, do
   if (!other) APXRaise(NSInvalidArgumentException, @"%@: nil argument", APXMethodName(self, _cmd));
   return (NSComparisonResult)compare_numbers(read_number(self), read_number(other));
 }
-- (BOOL)isEqualToNumber:(NSNumber *)n { return n && (n == self || !compare_numbers(read_number(self), read_number(n))); }
+- (BOOL)isEqualToNumber:(NSNumber *)n {
+  return n && (n == self || !compare_numbers(read_number(self), read_number(n)));
+}
 - (BOOL)isEqualToValue:(NSValue *)v {
   return [v isKindOfClass:[NSNumber class]] ? [self isEqualToNumber:(NSNumber *)v] : [super isEqualToValue:v];
 }
-- (BOOL)isEqual:(id)other { return self == other || ([other isKindOfClass:[NSNumber class]] && [self isEqualToNumber:other]); }
+- (BOOL)isEqual:(id)other {
+  return self == other || ([other isKindOfClass:[NSNumber class]] && [self isEqualToNumber:other]);
+}
 - (NSUInteger)hash {
   Num r = read_number(self);
   if (r.kind == 'd') {  // a whole number hashes as the integer it equals
-    if (r.d == floor(r.d) && fabs(r.d) < 1.8e19) r.u = r.d < 0 ? (unsigned long long)(long long)r.d : (unsigned long long)r.d;
+    if (r.d == floor(r.d) && fabs(r.d) < 1.8e19)
+      r.u = r.d < 0 ? (unsigned long long)(long long)r.d : (unsigned long long)r.d;
     else memcpy(&r.u, &r.d, 8);
   }
   return (NSUInteger)(r.u * 2654435761u);

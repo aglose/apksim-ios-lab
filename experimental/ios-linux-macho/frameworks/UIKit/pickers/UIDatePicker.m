@@ -26,6 +26,10 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
   [super layoutSubviews];
   _label.frame = CGRectInset(self.bounds, 4, 0);
 }
+- (void)setEnabled:(BOOL)enabled {
+  [super setEnabled:enabled];
+  _label.textColor = enabled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
+}
 - (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(apx_ceil([_label sizeThatFits:CGSizeZero].width) + 22, PILL); }
 - (BOOL)isAccessibilityElement { return YES; }
 - (UIAccessibilityTraits)accessibilityTraits { return UIAccessibilityTraitButton; }

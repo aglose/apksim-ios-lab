@@ -27,7 +27,9 @@
 - (void)_apxSetBack:(void (^)(void))action;  // what the back button does; without it the bar pops its own item
 - (void)_apxSetScrolled:(BOOL)scrolled large:(double)height;  // content is under it; height of the large title now
 - (double)_apxLargeTitleHeight;  // when it is all there; 0 when the top item shows none
+- (double)_apxRowHeight;        // title and buttons, with the prompt
 @property(nonatomic) BOOL _apxInSheet;
+@property(nonatomic) BOOL _apxSearching;  // a search has taken the place of the row and the large title
 @end
 @interface UITabBar (ApxInternal)
 - (void)_apxSetScrolledUnder:(BOOL)under;

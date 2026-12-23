@@ -23,6 +23,8 @@ typedef NS_OPTIONS(NSUInteger, UICollectionViewScrollPosition) {
 - (BOOL)collectionView:(UICollectionView *)collectionView canMoveItemAtIndexPath:(NSIndexPath *)indexPath;
 - (void)collectionView:(UICollectionView *)collectionView moveItemAtIndexPath:(NSIndexPath *)sourceIndexPath
            toIndexPath:(NSIndexPath *)destinationIndexPath;
+- (NSArray<NSString *> *)indexTitlesForCollectionView:(UICollectionView *)collectionView;
+- (NSIndexPath *)collectionView:(UICollectionView *)collectionView indexPathForIndexTitle:(NSString *)title atIndex:(NSInteger)index;
 @end
 @protocol UICollectionViewDataSourcePrefetching <NSObject>
 @required
@@ -52,6 +54,23 @@ typedef NS_OPTIONS(NSUInteger, UICollectionViewScrollPosition) {
     targetContentOffsetForProposedContentOffset:(CGPoint)proposedContentOffset;
 - (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView
     contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point;
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView
+   contextMenuConfigurationForItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths point:(CGPoint)point;
+- (BOOL)collectionView:(UICollectionView *)collectionView canPerformPrimaryActionForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionView:(UICollectionView *)collectionView performPrimaryActionForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (NSIndexPath *)collectionView:(UICollectionView *)collectionView
+    targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPath
+                                   atCurrentIndexPath:(NSIndexPath *)currentIndexPath
+                                  toProposedIndexPath:(NSIndexPath *)proposedIndexPath;
+- (NSIndexPath *)collectionView:(UICollectionView *)collectionView
+    targetIndexPathForMoveFromItemAtIndexPath:(NSIndexPath *)currentIndexPath
+                          toProposedIndexPath:(NSIndexPath *)proposedIndexPath;
+- (BOOL)collectionView:(UICollectionView *)collectionView canEditItemAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)collectionView:(UICollectionView *)collectionView
+    shouldBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionView:(UICollectionView *)collectionView
+    didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionViewDidEndMultipleSelectionInteraction:(UICollectionView *)collectionView;
 @end
 @protocol UICollectionViewDelegateFlowLayout <UICollectionViewDelegate>
 @optional
@@ -68,6 +87,13 @@ typedef NS_OPTIONS(NSUInteger, UICollectionViewScrollPosition) {
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout
     referenceSizeForFooterInSection:(NSInteger)section;
 @end
+typedef NS_ENUM(NSInteger, UICollectionViewReorderingCadence) {
+  UICollectionViewReorderingCadenceImmediate, UICollectionViewReorderingCadenceFast, UICollectionViewReorderingCadenceSlow,
+};
+typedef NS_ENUM(NSInteger, UICollectionViewSelfSizingInvalidation) {
+  UICollectionViewSelfSizingInvalidationDisabled, UICollectionViewSelfSizingInvalidationEnabled,
+  UICollectionViewSelfSizingInvalidationEnabledIncludingConstraints,
+};
 typedef void (^UICollectionViewCellRegistrationConfigurationHandler)(__kindof UICollectionViewCell *cell, NSIndexPath *indexPath,
                                                                      id item);
 @interface UICollectionViewCellRegistration : NSObject
@@ -76,14 +102,19 @@ typedef void (^UICollectionViewCellRegistrationConfigurationHandler)(__kindof UI
 @property (nonatomic, readonly) UICollectionViewCellRegistrationConfigurationHandler configurationHandler;
 + (instancetype)registrationWithCellClass:(Class)cellClass
                      configurationHandler:(UICollectionViewCellRegistrationConfigurationHandler)configurationHandler;
++ (instancetype)registrationWithCellNib:(UINib *)cellNib
+                   configurationHandler:(UICollectionViewCellRegistrationConfigurationHandler)configurationHandler;
 @end
 typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__kindof UICollectionReusableView *supplementaryView,
                                                                               NSString *elementKind, NSIndexPath *indexPath);
 @interface UICollectionViewSupplementaryRegistration : NSObject
 @property (nonatomic, readonly) Class supplementaryClass;
+@property (nonatomic, readonly) UINib *supplementaryNib;
 @property (nonatomic, readonly) NSString *elementKind;
 @property (nonatomic, readonly) UICollectionViewSupplementaryRegistrationConfigurationHandler configurationHandler;
 + (instancetype)registrationWithSupplementaryClass:(Class)supplementaryClass elementKind:(NSString *)elementKind
+    configurationHandler:(UICollectionViewSupplementaryRegistrationConfigurationHandler)configurationHandler;
++ (instancetype)registrationWithSupplementaryNib:(UINib *)supplementaryNib elementKind:(NSString *)elementKind
     configurationHandler:(UICollectionViewSupplementaryRegistrationConfigurationHandler)configurationHandler;
 @end
 @interface UICollectionView : UIScrollView
@@ -95,7 +126,7 @@ typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__
 @property (nonatomic, weak) id<UICollectionViewDataSourcePrefetching> prefetchDataSource;
 @property (nonatomic, getter=isPrefetchingEnabled) BOOL prefetchingEnabled;
 @property (nonatomic, strong) UIView *backgroundView;
-@property (nonatomic) NSInteger selfSizingInvalidation;
+@property (nonatomic) UICollectionViewSelfSizingInvalidation selfSizingInvalidation;
 - (void)registerClass:(Class)cellClass forCellWithReuseIdentifier:(NSString *)identifier;
 - (void)registerNib:(UINib *)nib forCellWithReuseIdentifier:(NSString *)identifier;
 - (void)registerClass:(Class)viewClass forSupplementaryViewOfKind:(NSString *)elementKind
@@ -129,6 +160,7 @@ typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__
                                                                         atIndexPath:(NSIndexPath *)indexPath;
 - (NSIndexPath *)indexPathForItemAtPoint:(CGPoint)point;
 - (NSIndexPath *)indexPathForCell:(UICollectionViewCell *)cell;
+- (NSIndexPath *)indexPathForSupplementaryView:(UICollectionReusableView *)supplementaryView;
 - (UICollectionViewCell *)cellForItemAtIndexPath:(NSIndexPath *)indexPath;
 @property (nonatomic, readonly) NSArray<__kindof UICollectionViewCell *> *visibleCells;
 @property (nonatomic, readonly) NSArray<NSIndexPath *> *indexPathsForVisibleItems;
@@ -147,6 +179,13 @@ typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__
 - (void)reconfigureItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
 - (void)moveItemAtIndexPath:(NSIndexPath *)indexPath toIndexPath:(NSIndexPath *)newIndexPath;
 - (void)performBatchUpdates:(void(NS_NOESCAPE ^)(void))updates completion:(void (^)(BOOL finished))completion;
+- (BOOL)beginInteractiveMovementForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (void)updateInteractiveMovementTargetPosition:(CGPoint)targetPosition;
+- (void)endInteractiveMovement;
+- (void)cancelInteractiveMovement;
+@property (nonatomic) BOOL remembersLastFocusedIndexPath;
+@property (nonatomic, readonly) UIContextMenuInteraction *contextMenuInteraction;
+@property (nonatomic) UICollectionViewReorderingCadence reorderingCadence;
 @end
 @interface NSIndexPath (UICollectionViewAdditions)
 + (instancetype)indexPathForItem:(NSInteger)item inSection:(NSInteger)section;

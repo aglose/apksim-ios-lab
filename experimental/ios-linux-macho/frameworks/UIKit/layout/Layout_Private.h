@@ -95,6 +95,9 @@ typedef NS_ENUM(NSInteger, ApxGuideKind) {
 // Distances of the first baseline from the top and of the last one from the bottom.
 - (CGFloat)_apxFirstBaseline;
 - (CGFloat)_apxLastBaseline;
+// Where the text goes when the view is higher than its intrinsic height, for which the two above are: 0 at the top,
+// 0.5 in the middle, 1 at the bottom. Negative: they are for any height.
+- (CGFloat)_apxTextPlace;
 // The place of a view in its superview that the constraints give it, for tests and the controls: null when not placed.
 - (void)_apxInvalidatePlacement;  // solve again the engine that places this view
 @end

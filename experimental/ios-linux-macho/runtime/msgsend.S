@@ -342,6 +342,7 @@ FUNC apx_va_\name
     VARIADIC sscanf_l, x3
     VARIADIC syslog, x2
     VARIADIC sem_open, x2
+    VARIADIC swprintf, x3
 
 // setjmp/longjmp for Darwin's 192-byte jmp_buf (glibc's is larger). No signal mask.
 FUNC apx_setjmp
