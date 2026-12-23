@@ -24,9 +24,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Rejects FairPlay-encrypted, simulator-only, or non-arm64 binaries with clear error messages.
 /// Builds `Wrapper/<Name>.app` + `WrappedBundle` symlink, sanitizes entitlements, ad-hoc re-signs,
 /// and prepares the app data directory (clearing data on `fresh == YES`).
+/// `dataSlots` without a "/" is a slot name, as for Android: `<stateDir>/cache/data/<bundle id>/<name>-N`, the first
+/// one no running instance has. With a "/" it is a folder that holds `<bundle id>`.
+/// The bundle and the data directory stay locked for as long as this process or a child it spawns lives.
 ApksimWrappedBundle * _Nullable apksim_wrapper_prepare(NSString *inputPath,
                                                        NSString *stateDir,
-                                                       NSString * _Nullable dataSlotsDir,
+                                                       NSString * _Nullable dataSlots,
                                                        BOOL fresh,
                                                        NSError * _Nullable * _Nullable errorOut);
 
