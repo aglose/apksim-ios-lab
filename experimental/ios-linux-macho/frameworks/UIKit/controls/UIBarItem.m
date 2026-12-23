@@ -63,7 +63,8 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
     {nil, @"pause.fill", @"Pause"}, {nil, @"backward.fill", @"Rewind"}, {nil, @"forward.fill", @"Fast forward"},
     {@"Undo", nil, @"Undo"}, {@"Redo", nil, @"Redo"}, {nil, @"doc", @"Page Curl"}, {nil, @"xmark", @"Close"},
   };
-  return i >= 0 && i < (NSInteger)(sizeof all / sizeof *all) ? all[i] : (SystemItem){nil, nil, nil};
+  if (i < 0 || i >= (NSInteger)(sizeof all / sizeof *all)) return (SystemItem){nil, nil, nil};
+  return (SystemItem){apx_kit_string(all[i].title), all[i].symbol, apx_kit_string(all[i].label)};
 }
 
 // The button of an item. The item is what its action gets as sender.
@@ -313,7 +314,7 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
                                       @"person.crop.circle.fill", @"clock.fill", @"book.fill", @"magnifyingglass",
                                       @"arrow.down.circle.fill", @"clock.fill", @"list.number"};
   BOOL known = system >= 0 && system < 12;
-  return [self initWithTitle:known ? titles[system] : nil
+  return [self initWithTitle:known ? apx_kit_string(titles[system]) : nil
                        image:known ? [UIImage systemImageNamed:symbols[system]] : nil
                          tag:tag];
 }

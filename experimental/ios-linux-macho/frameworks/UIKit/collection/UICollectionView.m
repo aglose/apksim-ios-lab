@@ -56,9 +56,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     [self _apxAttach:[c decodeObjectForKey:@"UICollectionLayout"] ?: [[UICollectionViewFlowLayout alloc] init]];
     if ([c containsValueForKey:@"UIAllowsSelection"]) _allowsSelection = [c decodeBoolForKey:@"UIAllowsSelection"];
     _allowsMultipleSelection = [c decodeBoolForKey:@"UIAllowsMultipleSelection"];
-    NSDictionary *cells = [c decodeObjectForKey:@"UICollectionViewCellNibDict"];
+    apx_nib_decode_prototypes(self, c);
     NSDictionary *others = [c decodeObjectForKey:@"UICollectionViewSupplementaryViewNibDict"];
-    for (NSString *identifier in cells) [self registerNib:cells[identifier] forCellWithReuseIdentifier:identifier];
     for (NSString *key in others) {  // kind/identifier
       NSRange slash = [key rangeOfString:@"/"];
       if (slash.location == NSNotFound) continue;

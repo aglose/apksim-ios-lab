@@ -23,6 +23,7 @@ enum {
   kCFNumberCGFloatType = 16
 };
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 extern const CFBooleanRef kCFBooleanTrue, kCFBooleanFalse;
 extern const CFNumberRef kCFNumberPositiveInfinity, kCFNumberNegativeInfinity, kCFNumberNaN;
 CFTypeID CFBooleanGetTypeID(void);
@@ -34,5 +35,6 @@ CFIndex CFNumberGetByteSize(CFNumberRef number);
 Boolean CFNumberIsFloatType(CFNumberRef number);
 Boolean CFNumberGetValue(CFNumberRef number, CFNumberType theType, void *valuePtr);
 CFComparisonResult CFNumberCompare(CFNumberRef number, CFNumberRef otherNumber, void *context);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

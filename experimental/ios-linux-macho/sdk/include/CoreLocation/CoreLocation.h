@@ -22,7 +22,8 @@ FOUNDATION_EXPORT const CLLocationAccuracy kCLLocationAccuracyBestForNavigation,
     kCLLocationAccuracyThreeKilometers, kCLLocationAccuracyReduced;
 FOUNDATION_EXPORT const CLLocationCoordinate2D kCLLocationCoordinate2DInvalid;
 FOUNDATION_EXPORT BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D coord);
-FOUNDATION_EXPORT CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude);
+FOUNDATION_EXPORT CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude,
+                                                                    CLLocationDegrees longitude);
 
 // ---- Errors ----
 FOUNDATION_EXPORT NSErrorDomain const kCLErrorDomain;
@@ -106,8 +107,9 @@ typedef NS_ENUM(NSInteger, CLRegionState) { CLRegionStateUnknown, CLRegionStateI
 @property (nonatomic, readonly, copy, nullable) CLLocation *location;
 @property (nonatomic, readonly, copy, nullable) CLRegion *region;
 @property (nonatomic, readonly, copy, nullable) NSTimeZone *timeZone;
-@property (nonatomic, readonly, copy, nullable) NSString *name, *thoroughfare, *subThoroughfare, *locality, *subLocality,
-    *administrativeArea, *subAdministrativeArea, *postalCode, *ISOcountryCode, *country, *inlandWater, *ocean;
+@property (nonatomic, readonly, copy, nullable) NSString *name, *thoroughfare, *subThoroughfare, *locality,
+    *subLocality, *administrativeArea, *subAdministrativeArea, *postalCode, *ISOcountryCode, *country, *inlandWater,
+    *ocean;
 @property (nonatomic, readonly, copy, nullable) NSArray<NSString *> *areasOfInterest;
 @end
 typedef void (^CLGeocodeCompletionHandler)(NSArray<CLPlacemark *> *_Nullable placemarks, NSError *_Nullable error);
@@ -117,7 +119,8 @@ typedef void (^CLGeocodeCompletionHandler)(NSArray<CLPlacemark *> *_Nullable pla
 - (void)reverseGeocodeLocation:(CLLocation *)location
                preferredLocale:(nullable NSLocale *)locale
              completionHandler:(CLGeocodeCompletionHandler)completionHandler;
-- (void)geocodeAddressDictionary:(NSDictionary *)addressDictionary completionHandler:(CLGeocodeCompletionHandler)completionHandler;
+- (void)geocodeAddressDictionary:(NSDictionary *)addressDictionary
+               completionHandler:(CLGeocodeCompletionHandler)completionHandler;
 - (void)geocodeAddressString:(NSString *)addressString completionHandler:(CLGeocodeCompletionHandler)completionHandler;
 - (void)geocodeAddressString:(NSString *)addressString
                     inRegion:(nullable CLRegion *)region
@@ -138,7 +141,10 @@ typedef NS_ENUM(int, CLAuthorizationStatus) {
   kCLAuthorizationStatusAuthorizedWhenInUse,
   kCLAuthorizationStatusAuthorized = kCLAuthorizationStatusAuthorizedAlways,
 };
-typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) { CLAccuracyAuthorizationFullAccuracy, CLAccuracyAuthorizationReducedAccuracy };
+typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
+  CLAccuracyAuthorizationFullAccuracy,
+  CLAccuracyAuthorizationReducedAccuracy
+};
 typedef NS_ENUM(NSInteger, CLActivityType) {
   CLActivityTypeOther = 1,
   CLActivityTypeAutomotiveNavigation,
@@ -164,7 +170,9 @@ typedef NS_ENUM(int, CLDeviceOrientation) {
            fromLocation:(CLLocation *)oldLocation;
 - (void)locationManager:(CLLocationManager *)manager didUpdateHeading:(CLHeading *)newHeading;
 - (BOOL)locationManagerShouldDisplayHeadingCalibration:(CLLocationManager *)manager;
-- (void)locationManager:(CLLocationManager *)manager didDetermineState:(CLRegionState)state forRegion:(CLRegion *)region;
+- (void)locationManager:(CLLocationManager *)manager
+      didDetermineState:(CLRegionState)state
+              forRegion:(CLRegion *)region;
 - (void)locationManager:(CLLocationManager *)manager didEnterRegion:(CLRegion *)region;
 - (void)locationManager:(CLLocationManager *)manager didExitRegion:(CLRegion *)region;
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error;

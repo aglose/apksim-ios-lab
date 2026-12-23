@@ -4,6 +4,7 @@
 typedef const struct CF_BRIDGED_TYPE(NSLocale) __CFLocale *CFLocaleRef;
 typedef const struct CF_BRIDGED_TYPE(NSTimeZone) __CFTimeZone *CFTimeZoneRef;
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 CFLocaleRef CFLocaleCopyCurrent(void);
 CFLocaleRef CFLocaleGetSystem(void);
 CFLocaleRef CFLocaleCreate(CFAllocatorRef allocator, CFStringRef localeIdentifier);
@@ -13,5 +14,6 @@ CFTypeRef CFLocaleGetValue(CFLocaleRef locale, CFStringRef key);
 CFTimeZoneRef CFTimeZoneCopySystem(void);
 CFTimeZoneRef CFTimeZoneCopyDefault(void);
 CFStringRef CFTimeZoneGetName(CFTimeZoneRef tz);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

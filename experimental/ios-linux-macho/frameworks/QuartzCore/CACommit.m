@@ -54,7 +54,7 @@ static void updateTimer(void) {
 void ApxCAFrameNow(void) {
   double now = apx_now();
   // Display links count in multiples of a frame, so one that is called late is on time again for the next.
-  double shown = floor(now / FRAME + 0.1) * FRAME;
+  double shown = fmin(now, floor(now / FRAME + 1e-3) * FRAME);
   for (CADisplayLink *l in [gLinks copy]) [l _apxFire:shown];
   int state = ApxAnimationsState();
   if (state == 1) gOnlyEndless = 1;

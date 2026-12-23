@@ -96,8 +96,8 @@ static void free_pixels(void *info, const void *data, size_t size) { free((void 
       CGDataProviderRef p = CGDataProviderCreateWithData(NULL, pixels, row * a->height, free_pixels);
       CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
       CGImageRef cg = CGImageCreate(a->width, a->height, 8, 32, row, space,
-                                    kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little, p, NULL, true,
-                                    kCGRenderingIntentDefault);
+                                    kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little, p, NULL,
+                                    true, kCGRenderingIntentDefault);
       CGColorSpaceRelease(space);
       CGDataProviderRelease(p);
       if (cg) image = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
@@ -119,7 +119,8 @@ static void free_pixels(void *info, const void *data, size_t size) { free((void 
     return nil;
   }
   if (a->resizable) {
-    UIEdgeInsets caps = UIEdgeInsetsMake(a->cap_top / scale, a->cap_left / scale, a->cap_bottom / scale, a->cap_right / scale);
+    UIEdgeInsets caps =
+        UIEdgeInsetsMake(a->cap_top / scale, a->cap_left / scale, a->cap_bottom / scale, a->cap_right / scale);
     image = [image resizableImageWithCapInsets:caps
                                   resizingMode:a->tile ? UIImageResizingModeTile : UIImageResizingModeStretch];
   }
@@ -135,8 +136,9 @@ static void free_pixels(void *info, const void *data, size_t size) { free((void 
 }
 - (UIImage *)image:(NSString *)name traits:(UITraitCollection *)t {
   ApxCarTraits traits = [self traits:t];
-  NSString *key = [NSString stringWithFormat:@"%@/%d%d%d%d%d%d%d", name, traits.scale, traits.idiom, traits.dark, traits.high_contrast,
-                                             traits.width_class, traits.height_class, traits.right_to_left];
+  NSString *key =
+      [NSString stringWithFormat:@"%@/%d%d%d%d%d%d%d", name, traits.scale, traits.idiom, traits.dark,
+                                 traits.high_contrast, traits.width_class, traits.height_class, traits.right_to_left];
   @synchronized(self) {
     id known = _images[key];
     if (known) return known == [NSNull null] ? nil : known;
@@ -162,13 +164,15 @@ static void free_pixels(void *info, const void *data, size_t size) { free((void 
 - (UIColor *)color:(NSString *)name traits:(const ApxCarTraits *)traits rendition:(uint32_t *)rendition {
   ApxCarAsset asset;
   ApxCarColor c;
-  if (![self find:name want:APX_CAR_WANT_COLOR traits:traits asset:&asset] || !apx_car_color(_car, &asset, &c)) return nil;
+  if (![self find:name want:APX_CAR_WANT_COLOR traits:traits asset:&asset] || !apx_car_color(_car, &asset, &c))
+    return nil;
   *rendition = asset.rendition;
   if (c.system_name[0]) {
     SEL getter = NSSelectorFromString([NSString stringWithUTF8String:c.system_name]);
     if ([UIColor respondsToSelector:getter])
       return ((UIColor * (*)(id, SEL))[UIColor methodForSelector:getter])([UIColor class], getter);
-    apx_gap([NSString stringWithFormat:@"Assets.car: colour \"%@\" is the system's %s", name, c.system_name].UTF8String);
+    apx_gap(
+        [NSString stringWithFormat:@"Assets.car: colour \"%@\" is the system's %s", name, c.system_name].UTF8String);
   }
   const double *v = c.components;
   if (c.count == 2) return [UIColor colorWithWhite:v[0] alpha:v[1]];
@@ -253,7 +257,8 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
     return nil;
   }
   _name = [name copy];
-  _data = owned ? [NSData dataWithBytesNoCopy:owned length:size freeWhenDone:YES] : [NSData dataWithBytes:bytes length:size];
+  _data = owned ? [NSData dataWithBytesNoCopy:owned length:size freeWhenDone:YES]
+                : [NSData dataWithBytes:bytes length:size];
   _typeIdentifier = asset.uti[0] ? [NSString stringWithUTF8String:asset.uti] : @"public.data";
   return self;
 }

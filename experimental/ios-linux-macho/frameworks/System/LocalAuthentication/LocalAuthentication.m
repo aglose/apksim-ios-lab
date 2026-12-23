@@ -139,8 +139,14 @@ ApxBiometricsResult ApxBiometricsWait(void) {
 static NSError *failure(NSInteger code) {
   static NSDictionary *texts;
   if (!texts)
-    texts = @{@-1 : @"Application retry limit exceeded.", @-2 : @"Canceled by user.", @-7 : @"No identities are enrolled.",
-              @-9 : @"Canceled by another authentication.", @-10 : @"Invalid context.", @-1004 : @"User interaction is required."};
+    texts = @{
+      @-1 : @"Application retry limit exceeded.",
+      @-2 : @"Canceled by user.",
+      @-7 : @"No identities are enrolled.",
+      @-9 : @"Canceled by another authentication.",
+      @-10 : @"Invalid context.",
+      @-1004 : @"User interaction is required."
+    };
   return [NSError errorWithDomain:LAErrorDomain code:code userInfo:@{
     NSLocalizedDescriptionKey : code == -7 ? @"Biometry is not enrolled." : @"Authentication failure.",
     NSDebugDescriptionErrorKey : texts[@(code)] ?: @""
@@ -155,7 +161,9 @@ static NSError *failure(NSInteger code) {
   if (error) *error = nil;
   _checked = YES;
   NSInteger code = _invalid ? LAErrorInvalidContext
-      : policy == LAPolicyDeviceOwnerAuthenticationWithBiometrics && !ApxBiometricsEnrolled() ? LAErrorBiometryNotEnrolled : 0;
+                   : policy == LAPolicyDeviceOwnerAuthenticationWithBiometrics && !ApxBiometricsEnrolled()
+                       ? LAErrorBiometryNotEnrolled
+                       : 0;
   if (code && error) *error = failure(code);
   return code == 0;
 }
@@ -164,10 +172,12 @@ static NSError *failure(NSInteger code) {
   return _checked && ApxBiometricsEnrolled() ? [NSData dataWithBytes:face length:sizeof face] : nil;
 }
 - (void)evaluatePolicy:(LAPolicy)policy localizedReason:(NSString *)reason reply:(void (^)(BOOL, NSError *))reply {
-  if (!reason.length) [NSException raise:NSInvalidArgumentException format:@"Non-empty localizedReason must be provided."];
+  if (!reason.length)
+    [NSException raise:NSInvalidArgumentException format:@"Non-empty localizedReason must be provided."];
   _checked = YES;
   void (^send)(NSInteger) = ^(NSInteger code) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ reply(!code, code ? failure(code) : nil); });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
+                   ^{ reply(!code, code ? failure(code) : nil); });
   };
   if (_invalid || _interactionNotAllowed) {
     send(_invalid ? LAErrorInvalidContext : LAErrorNotInteractive);
@@ -176,7 +186,8 @@ static NSError *failure(NSInteger code) {
   if (policy != LAPolicyDeviceOwnerAuthentication && !ApxUsage(@"NSFaceIDUsageDescription"))
     apx_log("Info.plist has no NSFaceIDUsageDescription: a device with Face ID ends the app here");
   ApxBiometricsPrompt(self, policy == LAPolicyDeviceOwnerAuthentication, ^(ApxBiometricsResult r) {
-    static const NSInteger codes[] = {LAErrorBiometryNotEnrolled, 0, LAErrorAuthenticationFailed, LAErrorUserCancel, LAErrorAppCancel};
+    static const NSInteger codes[] = {LAErrorBiometryNotEnrolled, 0, LAErrorAuthenticationFailed, LAErrorUserCancel,
+                                      LAErrorAppCancel};
     send(codes[r]);
   });
 }

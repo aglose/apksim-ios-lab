@@ -161,7 +161,7 @@
   if (_alertViewStyle == UIAlertViewStyleSecureTextInput || _alertViewStyle == UIAlertViewStyleLoginAndPasswordInput)
     [c addTextFieldWithConfigurationHandler:^(UITextField *f) {
       f.secureTextEntry = YES;
-      f.placeholder = @"Password";
+      f.placeholder = apx_kit_string(@"Password");
     }];
   _alert.controller = c;
 }

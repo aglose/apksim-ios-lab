@@ -26,7 +26,9 @@ typedef struct {
   int bad;
 } In;
 
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t le32(const uint8_t *p) {
+  return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
 
 static const uint8_t *take(In *in, size_t n) {
   if (in->bad || n > (size_t)(in->end - in->p)) {
