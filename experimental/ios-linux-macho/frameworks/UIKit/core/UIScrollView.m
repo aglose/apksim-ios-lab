@@ -547,6 +547,9 @@ static double unbanded(double x, double low, double high, double size) {
     default: return;
   }
 }
+- (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity {
+  return target;
+}
 static double page(double from, double now, double v, double size, double low, double high) {
   if (size <= 0) return now;
   double at = (now - low) / size, start = round((from - low) / size), p = round(at);
@@ -568,7 +571,7 @@ static double page(double from, double now, double v, double size, double low, d
     if (r.size.width > 0) target.x = page(_dragFrom.x, o.x, v.x, size.width, CGRectGetMinX(r), CGRectGetMaxX(r));
     if (r.size.height > 0) target.y = page(_dragFrom.y, o.y, v.y, size.height, CGRectGetMinY(r), CGRectGetMaxY(r));
   }
-  CGPoint wanted = target;
+  CGPoint wanted = [self _apxTargetOffset:target velocity:CGPointMake(v.x / 1000, v.y / 1000)];
   if ([d respondsToSelector:@selector(scrollViewWillEndDragging:withVelocity:targetContentOffset:)]) {
     [d scrollViewWillEndDragging:self withVelocity:CGPointMake(v.x / 1000, v.y / 1000) targetContentOffset:&wanted];
   }
