@@ -25,6 +25,10 @@ LIBRARIES = {
                                                                                     "Sources/CocoaLumberjack/Supporting Files/*.h"]},
     "XCTest": {"own": "xctest", "sources": ["*.m"], "headers": ["XCTest/*.h"]},  # ours: an app with it runs the tests of its SOURCES
     "Mantle": {"sources": ["Mantle/*.m", "Mantle/extobjc/*.m"], "headers": ["Mantle/include/*.h"], "private": ["Mantle/extobjc/include"], "framework": True},
+    "IQKeyboardManager": {"sources": ["IQKeyboardManager/**/*.m"], "headers": ["IQKeyboardManager/**/*.h"], "framework": True},
+    "DZNEmptyDataSet": {"sources": ["Source/*.m"], "headers": ["Source/*.h"]},
+    "FDFullscreenPopGesture": {"sources": ["FDFullscreenPopGesture/*.m"], "headers": ["FDFullscreenPopGesture/*.h"]},
+    "FDTemplateLayoutCell": {"sources": ["Classes/*.m"], "headers": ["Classes/*.h"], "folder": "UITableView+FDTemplateLayoutCell"},
 }
 
 
@@ -63,7 +67,7 @@ class Parts:
         self.sources = [p for p in self.extra if p.suffix in (".m", ".c")]
         self.pch = [p for p in self.extra if p.suffix == ".pch"]
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
-        self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent)), "-Wno-everything"]
+        self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent, "-I", self.public(n))), "-Wno-everything"]
         self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
 
@@ -99,6 +103,8 @@ class Parts:
             own = [x for d in [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs})] for x in ("-I", d)]
             key = self.b.stamp([*self.b.SDK.rglob("*.h"), *root.rglob("*.h")])
             cc = [self.b.tool("clang"), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc"]
-            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, lambda s: [*cc, *flags(self.b), "-I", public.parent, *own], key)
+            pch = ["-include", "UIKit/UIKit.h"]  # what the prefix header holds that CocoaPods writes for each library
+            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name,
+                                      lambda s: [*cc, *flags(self.b), *(pch if s.suffix == ".m" else []), "-I", public.parent, *own], key)
             out.append((name, objs, lib.get("framework", False)))
         return out

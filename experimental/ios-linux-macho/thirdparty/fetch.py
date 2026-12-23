@@ -33,6 +33,14 @@ LIBRARIES = {
     "CocoaLumberjack": ("CocoaLumberjack/CocoaLumberjack", "c2854577b6ad72dd81a322258189f484ba3e583d", "a32c9374d0ddb5031da8616d0710ef7cd08ef08fdcaa2137e7bdb0aa1af4e923",
                         ("LICENSE", "Sources/CocoaLumberjack/", "Tests/CocoaLumberjackTests/", "Demos/")),
     "Mantle": ("Mantle/Mantle", "2a8e2123a3931038179ee06105c9e6ec336b12ea", "9c3ac9ef5d7627545c0408a90dde4c5f5bf922dc29abb56904699469b286ed10", ("LICENSE.md", "Mantle/", "MantleTests/")),
+    "IQKeyboardManager": ("hackiftekhar/IQKeyboardManager", "0ea3febb36cfcec2afb5841fd8809a9c0fa545b3",
+                          "a53d947566a040aa182cb07b43932c8ea099eebd42fb635af4f43afadf6343ea", ("LICENSE.md", "IQKeyboardManager/")),
+    "DZNEmptyDataSet": ("dzenbot/DZNEmptyDataSet", "9bffa69a83a9fa58a14b3cf43cb6dd8a63774179",
+                        "83d78a991b02a7f36613732320fc293482d32740e769188b1d7eb03aee6a9a11", ("LICENSE", "Source/")),
+    "FDFullscreenPopGesture": ("forkingdog/FDFullscreenPopGesture", "44ddc103fd7ce7ffd5250b5a39ee69aca4465c95",
+                               "9583f3bfc6bb87a6870caeb1745b29c7d047b5d45dd53e88a68ab720d8831425", ("LICENSE", "FDFullscreenPopGesture/")),
+    "FDTemplateLayoutCell": ("forkingdog/UITableView-FDTemplateLayoutCell", "c624e4db4c6bc3723ba971218aa5454dd59c7415",
+                             "34fa37665f3b7faac250a9b3abfe7ff73846d3cb462ed1ccf2b94be1f920a55b", ("LICENSE", "Classes/")),
 }
 
 
