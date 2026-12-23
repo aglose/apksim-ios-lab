@@ -36,6 +36,7 @@
   p.numberOfLines = _numberOfLines, p.adjustsFontSizeToFitWidth = _adjustsFontSizeToFitWidth;
   p.minimumScaleFactor = _minimumScaleFactor, p.transform = _transform;
   p.adjustsFontForContentSizeCategory = _adjustsFontForContentSizeCategory;
+  p.showsExpansionTextWhenTruncated = _showsExpansionTextWhenTruncated;
   return p;
 }
 - (void)_apxApplyTo:(UILabel *)label text:(NSString *)text rich:(NSAttributedString *)rich {
@@ -43,13 +44,12 @@
   label.lineBreakMode = _lineBreakMode;
   label.adjustsFontSizeToFitWidth = _adjustsFontSizeToFitWidth;
   label.minimumScaleFactor = _minimumScaleFactor;
-  // 0 natural, 1 centre, 2 justified
-  label.textAlignment = _alignment == 1   ? NSTextAlignmentCenter
-                        : _alignment == 2 ? NSTextAlignmentJustified
-                                          : NSTextAlignmentNatural;
-  if (_transform == 1) text = text.uppercaseString;
-  else if (_transform == 2) text = text.lowercaseString;
-  else if (_transform == 3) text = text.capitalizedString;
+  label.textAlignment = _alignment == UIListContentTextAlignmentCenter      ? NSTextAlignmentCenter
+                        : _alignment == UIListContentTextAlignmentJustified ? NSTextAlignmentJustified
+                                                                            : NSTextAlignmentNatural;
+  if (_transform == UIListContentTextTransformUppercase) text = text.uppercaseString;
+  else if (_transform == UIListContentTextTransformLowercase) text = text.lowercaseString;
+  else if (_transform == UIListContentTextTransformCapitalized) text = text.capitalizedString;
   if (rich) label.attributedText = nil;
   label.font = _font;
   label.textColor = _color;
