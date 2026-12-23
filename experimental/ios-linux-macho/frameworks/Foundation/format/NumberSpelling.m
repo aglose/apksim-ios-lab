@@ -67,8 +67,9 @@ static void put_decimal(const Rules *r, double v, const char *pattern, size_t n,
   int length = snprintf(s, sizeof s, "%.0f", v);
   const char *least = APXLoc(r->loc, "n.mgd");
   if (length < 3 + (least ? atoi(least) : 1)) group = NO;
+  unichar zero = APXZeroDigit(r->loc);
   for (int i = 0; i < length; i++) {
-    APXBufAscii(out, s + i, 1);
+    APXBufChar(out, s[i] >= '0' && s[i] <= '9' ? zero + s[i] - '0' : s[i]);
     if (group && i + 1 < length && (length - 1 - i) % 3 == 0) APXBufUTF8(out, separator, strlen(separator));
   }
 }

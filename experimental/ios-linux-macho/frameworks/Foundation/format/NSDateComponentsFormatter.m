@@ -130,7 +130,7 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds;
     BOOL two = clock.length || (pad && u != HOUR && count > 1);
     if (clock.length) [clock appendString:@":"];
     if (negative && !k) [clock appendString:numbers.minusSign];
-    if (two) [clock appendFormat:@"%02ld", v[u]];
+    if (two) [clock appendString:APXLocalDigits(loc, [NSString stringWithFormat:@"%02ld", v[u]])];
     else [clock appendString:[numbers stringFromNumber:@(v[u])]];
   }
   const char *list = positional || style == NSDateComponentsFormatterUnitsStyleAbbreviated ||

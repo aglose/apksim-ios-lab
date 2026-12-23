@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
       {"decimal", CheckDecimal},
       {"numbers", CheckNumbers},
       {"spelling", CheckSpelling},
+      {"digits", CheckOtherDigits},
       {"locales", CheckLocales},
       {"tnumbers", CheckNumberTable},
       {"tdates", CheckDateTable},
