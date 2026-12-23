@@ -16,9 +16,10 @@ double ApxAnimScale = 1;
 }
 @end
 
-// Animations that have not ended, in the order they were added; a layer's own list also has those kept after their end.
+// Animations that have not ended, in the order they were added; a layer's own list also has those kept after their end,
+// and those of other threads that are not met yet.
 static NSMutableArray<ApxAnimRecord *> *gRecords;
-// For them and the calls below: layers with animations are also made and let go on other threads.
+// For them and the calls below: other threads also let layers with animations go.
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
 static void keep(ApxAnimRecord *r) {
   pthread_mutex_lock(&gLock);
@@ -27,6 +28,11 @@ static void keep(ApxAnimRecord *r) {
   pthread_mutex_unlock(&gLock);
 }
 static void drop(ApxAnimRecord *r) {
+  if (r->_unmet) {
+    r->_unmet = NO;
+    ApxCACountUnmet(-1);
+    return;
+  }
   pthread_mutex_lock(&gLock);
   [gRecords removeObjectIdenticalTo:r];
   pthread_mutex_unlock(&gLock);
@@ -486,8 +492,21 @@ void ApxLayerEndAll(CALayer *l) {
   }
   if (!_anims) _anims = [NSMutableArray array];
   [_anims addObject:r];
-  keep(r);
+  if (apx_is_main_thread()) {
+    keep(r);
+  } else {
+    r->_unmet = YES;
+    ApxCACountUnmet(1);
+  }
   ApxCASetDirty();
+}
+- (void)_apxMet {
+  for (ApxAnimRecord *r in _anims) {
+    if (!r->_unmet) continue;
+    r->_unmet = NO;
+    ApxCACountUnmet(-1);
+    keep(r);
+  }
 }
 - (void)removeAnimationForKey:(NSString *)key {
   if (!key) return;

@@ -9,6 +9,8 @@ NSArray<CALayer *> *(*ApxCARoots)(void);
 void (*ApxCAPrepareLayout)(CALayer *root);
 void (*ApxCADidCommit)(void);
 
+int ApxCAUnmet;
+
 static int gScheduled, gCommitting, gNeedsRender;
 static int gOnlyEndless;  // a spinner or a caret moved: worth a frame, but the screen counts as settled
 static ApxTimer *gTimer;
@@ -64,6 +66,13 @@ void ApxCAFrameNow(void) {
   updateTimer();
 }
 
+void ApxCACountUnmet(int by) { __atomic_add_fetch(&ApxCAUnmet, by, __ATOMIC_SEQ_CST); }
+static void meet(CALayer *l) {
+  [l _apxMet];
+  for (CALayer *s in l->_sublayers) meet(s);
+  if (l->_mask) meet(l->_mask);
+}
+
 void ApxCACommit(void) {
   if (gCommitting) return;
   gCommitting = 1;
@@ -82,6 +91,9 @@ void ApxCACommit(void) {
     if (!again) break;
   }
   ApxLayersCommitted();
+  if (__atomic_load_n(&ApxCAUnmet, __ATOMIC_SEQ_CST)) {
+    for (CALayer *r in roots) meet(r);
+  }
   ApxAnimationsCommit(apx_now());
   ApxTransactionFlushImplicit();
   updateTimer();

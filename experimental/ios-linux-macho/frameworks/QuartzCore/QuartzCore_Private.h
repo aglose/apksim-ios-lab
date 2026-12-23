@@ -105,7 +105,7 @@ typedef struct {
   double _added, _begin;  // the layer's time when it was added and when it begins (scaled); NAN until the commit
   double _scale;          // ApxAnimScale when it was added
   double _since;          // how long ago it ended, while a late frame puts several in order
-  BOOL _started, _told, _over;
+  BOOL _started, _told, _over, _unmet;
   NSArray<ApxTransaction *> *_transactions;
 }
 @end
@@ -158,6 +158,14 @@ CGImageRef ApxCAStateOf(CALayer *layer) CF_RETURNS_RETAINED;
 void ApxCALayoutTree(CALayer *layer);
 void ApxCADisplayTree(CALayer *layer);
 void ApxCAFrameNow(void);  // steps display links and animations to apx_now()
+// How many animations and emitters of other threads are not in the main thread's lists yet. The main thread must not go
+// up from a layer that another one owns, which may be letting the layers above it go. So while there are any, a commit
+// goes down from the roots, and what it meets there is the main thread's from then on.
+extern int ApxCAUnmet;
+void ApxCACountUnmet(int by);
+@interface CALayer (ApxMet)
+- (void)_apxMet;  // called for every layer that such a commit goes through
+@end
 
 // ---- Animations (CALayer+Animations.m) ----
 extern double ApxAnimScale;  // 0 = instantly

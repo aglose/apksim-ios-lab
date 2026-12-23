@@ -568,6 +568,40 @@ static BOOL drawsElsewhere(int seed) {
   Px left = pixelOf(all, 5, 5), right = pixelOf(all, 25, 5), below = pixelOf(all, 5, 30);
   return like(left, 255, 0, 0, 255) && like(right, 0, 255, 0, 255) && like(below, 0, 0, 0, 0);
 }
+// Goes away together with the layer that has it. The main thread has no business with the layers of another one: if it
+// is the last to let go of one, it held it, and could as well have been on its way up through parents that are gone.
+@interface Mark : NSObject
+@end
+static int gStrayed;
+@implementation Mark
+- (void)dealloc {
+  if ([NSThread isMainThread]) gStrayed++;
+}
+@end
+static void movesElsewhere(void) {
+  CALayer *top = [CALayer layer], *deep = top;
+  for (int i = 0; i < 300; i++) {
+    CALayer *next = [CALayer layer];
+    [deep addSublayer:next];
+    deep = next;
+  }
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  a.toValue = @0;
+  for (int i = 0; i < 1000; i++) {
+    @autoreleasepool {
+      CALayer *l = i % 2 ? [CALayer layer] : [CAEmitterLayer layer], *parent = [CALayer layer];
+      [l setValue:[Mark new] forKey:@"mark"];
+      if (i % 2) [l addAnimation:a forKey:nil];
+      else ((CAEmitterLayer *)l).emitterCells = @[ [CAEmitterCell emitterCell] ];
+      [deep addSublayer:parent];
+      [parent addSublayer:l];
+      [parent removeFromSuperlayer];
+      parent = nil;
+      [deep addSublayer:l];
+      [l removeFromSuperlayer];
+    }
+  }
+}
 static void elsewhere(void) {
   __block int wrong = 0;
   __block UIUserInterfaceStyle inside = 0;
@@ -588,6 +622,7 @@ static void elsewhere(void) {
           if (!drawsElsewhere(i)) __sync_fetch_and_add(&wrong, 1);
         }
       }
+      movesElsewhere();
     });
   }
   CALayer *l = box(0, 0, 50, 50, nil);
@@ -604,7 +639,32 @@ static void elsewhere(void) {
   }
   spin(0);
   CHECK(!wrong, "layers drawn on other threads", "%d pictures of 450 are wrong", wrong);
+  CHECK(!gStrayed, "layers that other threads let go", "%d of 3000 were in use by the main one", gStrayed);
   [l removeFromSuperlayer];
+
+  // What another thread made runs from the commit that finds it in a window, in a mask as well.
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  a.fromValue = @1;
+  a.toValue = @0;
+  a.duration = 1;
+  CALayer *shown = box(0, 0, 40, 40, nil), *made = box(0, 0, 40, 40, nil), *deep = box(0, 0, 40, 40, nil);
+  CALayer *mask = box(0, 0, 40, 40, [UIColor blackColor]);
+  [stage.layer addSublayer:shown];
+  freeze();
+  dispatch_group_async(group, queue, ^{
+    [made addSublayer:deep];
+    deep.mask = mask;
+    for (CALayer *each in @[ deep, mask, shown ]) [each addAnimation:a forKey:nil];
+  });
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  [stage.layer addSublayer:made];
+  at(0);
+  at(0.5);
+  for (CALayer *each in @[ deep, mask, shown ])
+    NEAR(each.presentationLayer.opacity, 0.5, 0.01, "an animation that another thread added");
+  thaw();
+  [made removeFromSuperlayer];
+  [shown removeFromSuperlayer];
 }
 
 static void places(void) {

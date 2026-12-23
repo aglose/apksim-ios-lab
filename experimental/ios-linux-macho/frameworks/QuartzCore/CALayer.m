@@ -109,8 +109,7 @@ static void markUp(CALayer *l, BOOL layout, BOOL display) {
   }
 }
 
-// Layers put into a tree since the last commit: a change to one of them is not animated by itself. Trees are also made
-// on other threads, to be drawn there.
+// Layers put into a tree since the last commit: a change to one of them is not animated by itself.
 static NSMutableArray<CALayer *> *gFresh;
 static pthread_mutex_t gFreshLock = PTHREAD_MUTEX_INITIALIZER;
 void ApxLayersCommitted(void) {
@@ -122,7 +121,10 @@ void ApxLayersCommitted(void) {
   ApxLayersForget();
 }
 static void addFresh(CALayer *l) {
-  l->_committed = NO;
+  // Trees are also made on other threads. Nothing in one shows before its top comes into a window, so nothing in it is
+  // new. The list must not have it: the main thread would let the layer go while its owner goes through the tree.
+  l->_committed = !apx_is_main_thread() && !ApxLayerIsShown(l->_superlayer);
+  if (l->_committed) return;
   pthread_mutex_lock(&gFreshLock);
   if (!gFresh) gFresh = [NSMutableArray array];
   [gFresh addObject:l];

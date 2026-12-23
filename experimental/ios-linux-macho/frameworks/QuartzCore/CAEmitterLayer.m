@@ -2,7 +2,6 @@
 // any moment it is drawn at; stepping only adds the particles born since and drops the dead ones. z is left out.
 #import "QuartzCore_Private.h"
 #include <math.h>
-#include <pthread.h>
 #include <stdlib.h>
 
 #define MOST 5000  // particles of one layer
@@ -113,8 +112,7 @@ static CGPoint placeOf(ApxParticle *p, double t) {
 static double sizeOf(ApxParticle *p, double t) { return p->_size + p->_cell.scaleSpeed * (t - p->_born); }
 
 // ---- CAEmitterLayer ----
-static NSHashTable<CAEmitterLayer *> *gEmitters;
-static pthread_mutex_t gEmittersLock = PTHREAD_MUTEX_INITIALIZER;  // layers are also made on other threads
+static NSHashTable<CAEmitterLayer *> *gEmitters;  // the main thread's
 
 @implementation CAEmitterLayer {
   NSArray<CAEmitterCell *> *_emitterCells;
@@ -127,7 +125,7 @@ static pthread_mutex_t gEmittersLock = PTHREAD_MUTEX_INITIALIZER;  // layers are
   NSMutableArray<ApxParticle *> *_particles;
   double *_owed, _stepped;
   NSUInteger _owedCount;
-  BOOL _started, _emits;
+  BOOL _started, _emits, _unmet;
   uint64_t _random;
 }
 - (instancetype)init {
@@ -152,6 +150,7 @@ static pthread_mutex_t gEmittersLock = PTHREAD_MUTEX_INITIALIZER;  // layers are
   return self;
 }
 - (void)dealloc {
+  if (_unmet) ApxCACountUnmet(-1);
   free(_owed);
 }
 
@@ -191,13 +190,20 @@ SET(CGFloat, emitterDepth, EmitterDepth, old == value)
   [self _apxStep];
   _emitterCells = [cells copy];
   if (_model) return;
-  if (cells.count) {
-    pthread_mutex_lock(&gEmittersLock);
-    if (!gEmitters) gEmitters = [NSHashTable weakObjectsHashTable];
-    [gEmitters addObject:self];
-    pthread_mutex_unlock(&gEmittersLock);
+  if (cells.count && !_unmet) {
+    _unmet = YES;
+    ApxCACountUnmet(1);
   }
+  if (apx_is_main_thread()) [self _apxMet];
   ApxCASetDirty();
+}
+- (void)_apxMet {
+  [super _apxMet];
+  if (!_unmet) return;
+  _unmet = NO;
+  ApxCACountUnmet(-1);
+  if (!gEmitters) gEmitters = [NSHashTable weakObjectsHashTable];
+  [gEmitters addObject:self];
 }
 
 // ---- "emitterCells.NAME.birthRate" ----
@@ -453,10 +459,7 @@ static cairo_surface_t *pictureOf(CAEmitterCell *cell) {
 
 int ApxEmittersState(void) {
   int state = 0;
-  pthread_mutex_lock(&gEmittersLock);
-  NSArray<CAEmitterLayer *> *all = gEmitters.allObjects;
-  pthread_mutex_unlock(&gEmittersLock);
-  for (CAEmitterLayer *l in all) {
+  for (CAEmitterLayer *l in gEmitters.allObjects) {
     if (!ApxLayerRoot(l)->_isRoot) continue;
     [l _apxStep];
     BOOL shown = YES;
