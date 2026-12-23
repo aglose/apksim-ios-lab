@@ -194,17 +194,10 @@ static BOOL is_restricted_entitlement(NSString *key) {
       @"com.apple.private.security.container-required",
       @"inter-app-audio",
     ]];
+    // Every one of these needs a provisioning profile, including those the list above does not name.
     restrictedPrefixes = @[
-      @"com.apple.developer.icloud-",
-      @"com.apple.developer.ubiquity-",
-      @"com.apple.developer.networking.",
-      @"com.apple.developer.carplay-",
-      @"com.apple.developer.driverkit.",
-      @"com.apple.developer.endpoint-security.",
-      @"com.apple.developer.system-extension.",
-      @"com.apple.developer.matter.",
-      @"com.apple.developer.sensorkit.",
-      @"com.apple.developer.storekit.",
+      @"com.apple.developer.",
+      @"com.apple.private.",
       @"com.apple.external-accessory.",
     ];
   });
@@ -299,7 +292,8 @@ static NSString *write_temp_entitlements(NSDictionary<NSString *, id> *entitleme
 // an ad-hoc signed iOS .ipa binary (AMFI rejects ad-hoc PLATFORM_IOS binaries with SIGKILL,
 // whereas ad-hoc PLATFORM_MACCATALYST binaries run natively on Apple Silicon UIKitForMac
 // and match the platform of libapksim_ios_shim.dylib).
-static BOOL patch_macho64_slice(int fd, uint64_t sliceOff, uint64_t sliceSize, BOOL *needsVtoolOut) {
+// Sets *failedOut when such a slice could not be written back.
+static BOOL patch_macho64_slice(int fd, uint64_t sliceOff, uint64_t sliceSize, BOOL *needsVtoolOut, BOOL *failedOut) {
   if (sliceSize < sizeof(struct mach_header_64)) return NO;
 
   struct mach_header_64 hdr;
@@ -330,6 +324,8 @@ static BOOL patch_macho64_slice(int fd, uint64_t sliceOff, uint64_t sliceSize, B
           if (bvc.sdk < bvc.minos) bvc.sdk = bvc.minos;
           if (pwrite(fd, &bvc, sizeof(bvc), (off_t)cmdOff) == (ssize_t)sizeof(bvc)) {
             patched = YES;
+          } else if (failedOut) {
+            *failedOut = YES;
           }
         }
       }
@@ -372,25 +368,25 @@ static BOOL run_vtool_to_maccatalyst(NSString *path) {
 }
 
 // Inspects a single regular file; if it is a Mach-O containing PLATFORM_IOS slices,
-// rewrites them to PLATFORM_MACCATALYST before ad-hoc code signing.
-static void patch_macho_file_if_ios(NSString *path) {
+// rewrites them to PLATFORM_MACCATALYST before ad-hoc code signing. Returns NO when one is left as it was.
+static BOOL patch_macho_file_if_ios(NSString *path) {
   const char *fs = path.fileSystemRepresentation;
   struct stat st;
   if (lstat(fs, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < (off_t)sizeof(struct mach_header_64)) {
-    return;
+    return YES;
   }
 
   int fd = open(fs, O_RDONLY);
-  if (fd < 0) return;
+  if (fd < 0) return YES;
   uint32_t magic = 0;
   ssize_t n = pread(fd, &magic, sizeof(magic), 0);
   close(fd);
-  if (n != (ssize_t)sizeof(magic)) return;
+  if (n != (ssize_t)sizeof(magic)) return YES;
 
   BOOL isThin64 = (magic == MH_MAGIC_64);
   BOOL isFat32 = (magic == FAT_MAGIC || magic == FAT_CIGAM);
   BOOL isFat64 = (magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64);
-  if (!isThin64 && !isFat32 && !isFat64) return;
+  if (!isThin64 && !isFat32 && !isFat64) return YES;
 
   BOOL restoredMode = NO;
   mode_t origMode = st.st_mode & 07777;
@@ -401,14 +397,15 @@ static void patch_macho_file_if_ios(NSString *path) {
   fd = open(fs, O_RDWR);
   if (fd < 0) {
     if (restoredMode) (void)chmod(fs, origMode);
-    return;
+    return NO;
   }
 
   uint64_t fileSize = (uint64_t)st.st_size;
   BOOL needsVtool = NO;
+  BOOL failed = NO;
 
   if (isThin64) {
-    (void)patch_macho64_slice(fd, 0, fileSize, &needsVtool);
+    (void)patch_macho64_slice(fd, 0, fileSize, &needsVtool, &failed);
   } else {
     struct fat_header fh;
     if (pread(fd, &fh, sizeof(fh), 0) == (ssize_t)sizeof(fh)) {
@@ -430,28 +427,46 @@ static void patch_macho_file_if_ios(NSString *path) {
           sSize = OSSwapBigToHostInt64(fa64.size);
         }
         if (sOff <= fileSize && sSize <= fileSize - sOff) {
-          (void)patch_macho64_slice(fd, sOff, sSize, &needsVtool);
+          (void)patch_macho64_slice(fd, sOff, sSize, &needsVtool, &failed);
         }
       }
     }
   }
   close(fd);
 
-  if (needsVtool) {
-    (void)run_vtool_to_maccatalyst(path);
+  if (needsVtool && !run_vtool_to_maccatalyst(path)) {
+    failed = YES;
   }
-  if (restoredMode) {
+  if (restoredMode || needsVtool) {  // vtool wrote a new file
     (void)chmod(fs, origMode);
   }
+  return !failed;
 }
 
-static void patch_bundle_machos_for_maccatalyst(NSString *appBundlePath) {
+// A main executable left as PLATFORM_IOS is killed at launch without a word, and its wrapper would be kept for the
+// next launch, so that is an error; another binary may never be loaded, so that is a warning.
+static BOOL patch_bundle_machos_for_maccatalyst(NSString *appBundlePath, NSError **errorOut) {
   NSFileManager *fm = [NSFileManager defaultManager];
+  NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:
+      [appBundlePath stringByAppendingPathComponent:@"Info.plist"]];
+  id mainExec = plist[@"CFBundleExecutable"];
   NSDirectoryEnumerator<NSString *> *en = [fm enumeratorAtPath:appBundlePath];
+  BOOL ok = YES;
   for (NSString *rel in en) {
     NSString *full = [appBundlePath stringByAppendingPathComponent:rel];
-    patch_macho_file_if_ios(full);
+    if (patch_macho_file_if_ios(full)) continue;
+    if ([mainExec isKindOfClass:[NSString class]] && [rel isEqualToString:mainExec]) {
+      ok = NO;
+      if (errorOut) {
+        *errorOut = make_codesign_error(
+            13, [NSString stringWithFormat:@"could not rewrite %@ for Mac Catalyst (a binary built for an old iOS "
+                                            "version needs /usr/bin/vtool, from the Xcode command line tools)", rel]);
+      }
+    } else {
+      fprintf(stderr, "[apksim] uikitmac: could not rewrite %s for Mac Catalyst\n", rel.UTF8String);
+    }
   }
+  return ok;
 }
 
 // Removes any embedded.mobileprovision files inside appBundlePath (App Store or ad-hoc
@@ -554,7 +569,7 @@ BOOL apksim_codesign_resign_app_bundle(NSString *appBundlePath, NSError **errorO
   // PLATFORM_IOS slices to PLATFORM_MACCATALYST so ad-hoc signed binaries launch natively
   // on Apple Silicon macOS with SIP enabled and accept libapksim_ios_shim.dylib.
   strip_mobileprovision_files(appBundlePath);
-  patch_bundle_machos_for_maccatalyst(appBundlePath);
+  if (!patch_bundle_machos_for_maccatalyst(appBundlePath, errorOut)) return NO;
 
   // Sign nested binaries/frameworks/plugins from deepest to shallowest.
   NSArray<NSString *> *nested = collect_nested_signables(appBundlePath);
