@@ -210,11 +210,11 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 @implementation CLPlacemark
 - (instancetype)initWithPlacemark:(CLPlacemark *)p {
   if ((self = [super init])) {
-    for (NSString *key in [CLPlacemark keys]) [self setValue:[p valueForKey:key] forKey:key];
+    for (NSString *key in [CLPlacemark _apxKeys]) [self setValue:[p valueForKey:key] forKey:key];
   }
   return self;
 }
-+ (NSArray<NSString *> *)keys {
++ (NSArray<NSString *> *)_apxKeys {
   return @[
     @"location", @"region", @"timeZone", @"name", @"thoroughfare", @"subThoroughfare", @"locality", @"subLocality",
     @"administrativeArea", @"subAdministrativeArea", @"postalCode", @"ISOcountryCode", @"country", @"inlandWater",
@@ -223,13 +223,13 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)c {
-  for (NSString *key in [CLPlacemark keys]) [c encodeObject:[self valueForKey:key] forKey:key];
+  for (NSString *key in [CLPlacemark _apxKeys]) [c encodeObject:[self valueForKey:key] forKey:key];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super init])) {
     NSSet *all = [NSSet setWithObjects:[CLLocation class], [CLRegion class], [NSTimeZone class], [NSString class],
                                        [NSArray class], nil];
-    for (NSString *key in [CLPlacemark keys]) [self setValue:[c decodeObjectOfClasses:all forKey:key] forKey:key];
+    for (NSString *key in [CLPlacemark _apxKeys]) [self setValue:[c decodeObjectOfClasses:all forKey:key] forKey:key];
   }
   return self;
 }

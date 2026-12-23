@@ -129,15 +129,15 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
 // ---- Renderers ----
 
 @interface UIGraphicsRendererFormat ()
-@property(nonatomic) CGRect bounds_;
+@property(nonatomic) CGRect _apxBounds;
 @end
 @implementation UIGraphicsRendererFormat
 + (instancetype)defaultFormat { return [[self alloc] init]; }
 + (instancetype)preferredFormat { return [[self alloc] init]; }
-- (CGRect)bounds { return self.bounds_; }
+- (CGRect)bounds { return self._apxBounds; }
 - (id)copyWithZone:(NSZone *)zone {
   UIGraphicsRendererFormat *f = [[[self class] alloc] init];
-  f.bounds_ = self.bounds_;
+  f._apxBounds = self._apxBounds;
   return f;
 }
 @end
@@ -218,7 +218,7 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
   if ((self = [super init])) {
     _bounds = bounds;
     _format = [format copy];
-    _format.bounds_ = bounds;
+    _format._apxBounds = bounds;
   }
   return self;
 }

@@ -5,21 +5,19 @@
 
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
 does not list, or when the runner does not end with status 0. A check.py for an app whose main returns by itself says
-EXITS = 0, the status, instead of (or besides) check(app), and SECONDS when it takes more than 60; its gaps are in its log
-only. Build first: build.py host frameworks apps.
+EXITS = 0, the status, instead of (or besides) check(app), and SECONDS when it takes more than 60. Build first: build.py host frameworks apps.
 """
 import argparse
 import concurrent.futures
 import os
 import pathlib
-import subprocess
 import sys
 import threading
 import time
 import traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from apptest import App, Failure, HERE, OUT  # noqa: E402
+from apptest import App, Failure, HERE, OUT, end_apps_with_us  # noqa: E402
 
 
 def load(path):
@@ -39,10 +37,13 @@ def run(name, path, ipa):
         if "check" in m:
             m["check"](app)
         if app.proc.poll() is None:
-            extra = app.gaps() - set(m.get("GAPS", ()))
             app.quit()
-            if extra:
-                raise Failure("used what the runner does not implement: " + ", ".join(sorted(extra)))
+        elif not app.ended:
+            raise Failure(f"the app ended by itself, with status {app.proc.poll()}:\n{app.tail()}")
+        # From the log and not from `gaps`: that one forgets with each relaunch, and cannot be asked once the app has ended.
+        extra = {line.split("gap: ", 1)[1] for line in app.log if "[apksim] gap: " in line} - set(m.get("GAPS", ()))
+        if extra:
+            raise Failure("used what the runner does not implement: " + ", ".join(sorted(extra)))
         ok = True
     except Failure as e:
         ok, _ = False, lines.append(str(e))
@@ -60,6 +61,7 @@ def run(name, path, ipa):
 
 
 def main():
+    end_apps_with_us()
     p = argparse.ArgumentParser()
     p.add_argument("-j", type=int, default=int(os.environ.get("JOBS", max(1, (os.cpu_count() or 2) // 2))))
     p.add_argument("-v", action="store_true", help="print each app's log")

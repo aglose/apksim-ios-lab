@@ -89,6 +89,7 @@ python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run    
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
+python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
 under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.

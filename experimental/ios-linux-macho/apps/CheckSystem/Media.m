@@ -131,6 +131,17 @@ void check_audio(void) {
   SAME(l.heard, @[ @"finished" ]);
   CHECK(!p.playing);
   NEAR(p.currentTime, 0, 0);
+  // Five times 0.2 s, with many pauses: those do not forget the loops already played.
+  [l.heard removeAllObjects];
+  p.numberOfLoops = 4;
+  [p play];
+  for (int i = 0; i < 40 && !l.heard.count; i++) {
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    if (l.heard.count) break;
+    [p pause];
+    [p play];
+  }
+  SAME(l.heard, @[ @"finished" ]);
   p.numberOfLoops = -1;
   [p play];
   p.currentTime = 0.1;

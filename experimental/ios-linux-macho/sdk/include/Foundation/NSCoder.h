@@ -16,6 +16,7 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 @end
 @interface NSCoder (NSExtendedCoder)
 - (void)encodeObject:(nullable id)object;
+- (void)encodeBycopyObject:(nullable id)object;
 - (void)encodeRootObject:(id)rootObject;
 - (void)encodeBytes:(nullable const void *)byteaddr length:(NSUInteger)length;
 - (nullable void *)decodeBytesWithReturnedLength:(NSUInteger *)lengthp NS_RETURNS_INNER_POINTER;

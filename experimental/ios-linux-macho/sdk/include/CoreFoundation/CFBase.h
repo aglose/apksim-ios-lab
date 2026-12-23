@@ -98,6 +98,7 @@ CF_INLINE CFRange CFRangeMake(CFIndex loc, CFIndex len) { CFRange r = {loc, len}
 typedef const struct CF_BRIDGED_TYPE(id) __CFAllocator *CFAllocatorRef;
 typedef const struct CF_BRIDGED_TYPE(NSNull) __CFNull *CFNullRef;
 CF_EXTERN_C_BEGIN
+extern double kCFCoreFoundationVersionNumber;
 extern const CFAllocatorRef kCFAllocatorDefault, kCFAllocatorSystemDefault, kCFAllocatorMalloc, kCFAllocatorNull;
 extern const CFNullRef kCFNull;
 CFTypeID CFNullGetTypeID(void);

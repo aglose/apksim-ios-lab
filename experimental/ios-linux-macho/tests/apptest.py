@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import weakref
 import zlib
 from collections import namedtuple
 
@@ -90,7 +91,19 @@ def decode_png(data):
     return w, h, ch, rows
 
 
+def end_apps_with_us():
+    """A test run that is stopped would leave its apps running."""
+    def stop(signum, _):
+        for app in list(App.live):
+            app.proc.kill()
+        os._exit(128 + signum)
+    for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, stop)
+
+
 class App:
+    live = weakref.WeakSet()
+
     def __init__(self, ipa, name=None, args=(), data=None, env=None, exits=False):
         """exits: the app's main returns by itself, so there is nothing to connect to: see wait_exit."""
         self.ipa, self.name, self.args = pathlib.Path(ipa), name or pathlib.Path(ipa).stem, list(args)
@@ -100,9 +113,9 @@ class App:
         self.log, self.proc, self.sock, self.exits, self.earlier_gaps = [], None, None, exits, set()
         try:
             self.launch()
-        except BaseException:
+        except BaseException as e:
             self.close()
-            raise
+            raise Failure(f"while it launched: {e}\n{self.tail(20)}") if isinstance(e, Failure) else e
 
     def launch(self, *extra):
         start = time.time()
@@ -119,13 +132,15 @@ class App:
                     port.append(int(m[1]))
                     ready.set()
             ready.set()
+        App.live.add(self)
+        self.ended = False  # as the check wanted
         self.reader = threading.Thread(target=read, args=(self.proc,), daemon=True)
         self.reader.start()
         threading.Thread(target=self.watch_memory, args=(self.proc,), daemon=True).start()
         if self.exits:
             return
         if not ready.wait(60 * SLOW) or not port:
-            raise Failure("the runner did not start:\n" + self.tail())
+            raise Failure("the runner did not start")
         self.sock = socket.create_connection(("127.0.0.1", port[0]), timeout=90 * SLOW)
         self.file = self.sock.makefile("rw", encoding="utf-8", newline="\n")
         self.settle(20000)
@@ -284,6 +299,7 @@ class App:
         except subprocess.TimeoutExpired:
             raise Failure("the runner did not end after `quit`")
         self.reader.join(5)
+        self.ended = True
         if status != 0:
             raise Failure(f"status {status} after `quit`:\n{self.tail()}")
 
@@ -293,6 +309,7 @@ class App:
         except subprocess.TimeoutExpired:
             raise Failure(f"still running after {seconds} s:\n{self.tail()}")
         self.reader.join(5)
+        self.ended = True
         if got != status:
             raise Failure(f"ended with status {got} instead of {status}:\n{self.tail()}")
 

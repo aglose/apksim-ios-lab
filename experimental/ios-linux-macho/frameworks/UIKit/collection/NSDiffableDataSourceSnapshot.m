@@ -145,7 +145,7 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
   s->_shared = _shared = YES;
   return s;
 }
-- (ApxSnapshotContents *)_toChange {
+- (ApxSnapshotContents *)_apxToChange {
   if (_shared) _contents = [_contents duplicate];
   _shared = NO;
   _contents.paths = nil;
@@ -188,13 +188,13 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
 - (NSArray *)reloadedSectionIdentifiers { return _contents->_reloadedSections.array; }
 - (NSArray *)reloadedItemIdentifiers { return _contents->_reloaded.array; }
 - (NSArray *)reconfiguredItemIdentifiers { return _contents->_reconfigured.array; }
-- (ApxSnapshotSection *)_section:(id)identifier {
+- (ApxSnapshotSection *)_apxSection:(id)identifier {
   ApxSnapshotSection *s = identifier ? [_contents->_byIdentifier objectForKey:identifier] : nil;
   if (!s) fail(@"Invalid parameter not satisfying: sectionIndex != NSNotFound");
   return s;
 }
-- (NSInteger)numberOfItemsInSection:(id)section { return [self _section:section]->_items.count; }
-- (NSArray *)itemIdentifiersInSectionWithIdentifier:(id)section { return [[self _section:section]->_items copy]; }
+- (NSInteger)numberOfItemsInSection:(id)section { return [self _apxSection:section]->_items.count; }
+- (NSArray *)itemIdentifiersInSectionWithIdentifier:(id)section { return [[self _apxSection:section]->_items copy]; }
 - (id)sectionIdentifierForSectionContainingItemIdentifier:(id)item {
   ApxSnapshotSection *s = item ? [_contents->_sectionOf objectForKey:item] : nil;
   return s ? s->_identifier : nil;
@@ -224,7 +224,7 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
 
 // ---- Items ----
 // Identifiers that are here already move to the new place, which iOS does too, with a complaint in the log.
-- (void)_takeOut:(NSArray *)identifiers except:(id)anchor from:(ApxSnapshotContents *)c {
+- (void)_apxTakeOut:(NSArray *)identifiers except:(id)anchor from:(ApxSnapshotContents *)c {
   NSMutableArray *here = [NSMutableArray array];
   for (id i in identifiers) {
     if (![c->_sectionOf objectForKey:i]) continue;
@@ -242,9 +242,9 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
       (unsigned long)here.count, here.count == 1 ? @"" : @"s", here.count == 1 ? @"s" : @"",
       here.count == 1 ? @"" : @"s", here.count == 1 ? @"" : @"s", here.count == 1 ? @"s" : @"",
       [here componentsJoinedByString:@", "]);
-  [self _remove:here from:c];
+  [self _apxRemove:here from:c];
 }
-- (void)_remove:(NSArray *)identifiers from:(ApxSnapshotContents *)c {
+- (void)_apxRemove:(NSArray *)identifiers from:(ApxSnapshotContents *)c {
   if (identifiers.count == 1) {
     ApxSnapshotSection *s = [c->_sectionOf objectForKey:identifiers[0]];
     if (s) [s->_items removeObject:identifiers[0]];
@@ -268,7 +268,7 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
     s->_items = left;
   }
 }
-- (void)_put:(NSArray *)identifiers into:(ApxSnapshotSection *)s at:(NSInteger)index of:(ApxSnapshotContents *)c {
+- (void)_apxPut:(NSArray *)identifiers into:(ApxSnapshotSection *)s at:(NSInteger)index of:(ApxSnapshotContents *)c {
   [s->_items insertObjects:identifiers
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, identifiers.count)]];
   for (id i in identifiers) [c->_sectionOf setObject:s forKey:i];
@@ -283,31 +283,31 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
     fail(@"Invalid parameter not satisfying: section != NSNotFound");
   if (!identifiers.count) return;
   requireUnique(identifiers, @"item");
-  ApxSnapshotContents *c = [self _toChange];
+  ApxSnapshotContents *c = [self _apxToChange];
   ApxSnapshotSection *s = [c->_byIdentifier objectForKey:section];
-  [self _takeOut:identifiers except:nil from:c];
-  [self _put:identifiers into:s at:s->_items.count of:c];
+  [self _apxTakeOut:identifiers except:nil from:c];
+  [self _apxPut:identifiers into:s at:s->_items.count of:c];
 }
-- (void)_insert:(NSArray *)identifiers at:(id)anchor after:(BOOL)after {
+- (void)_apxInsert:(NSArray *)identifiers at:(id)anchor after:(BOOL)after {
   if (!anchor || ![_contents->_sectionOf objectForKey:anchor])
     fail(@"Invalid parameter not satisfying: insertIndex != NSNotFound");
   if (!identifiers.count) return;
   requireUnique(identifiers, @"item");
-  ApxSnapshotContents *c = [self _toChange];
-  [self _takeOut:identifiers except:anchor from:c];
+  ApxSnapshotContents *c = [self _apxToChange];
+  [self _apxTakeOut:identifiers except:anchor from:c];
   ApxSnapshotSection *s = [c->_sectionOf objectForKey:anchor];
-  [self _put:identifiers into:s at:[s->_items indexOfObject:anchor] + (after ? 1 : 0) of:c];
+  [self _apxPut:identifiers into:s at:[s->_items indexOfObject:anchor] + (after ? 1 : 0) of:c];
 }
 - (void)insertItemsWithIdentifiers:(NSArray *)identifiers beforeItemWithIdentifier:(id)item {
-  [self _insert:identifiers at:item after:NO];
+  [self _apxInsert:identifiers at:item after:NO];
 }
 - (void)insertItemsWithIdentifiers:(NSArray *)identifiers afterItemWithIdentifier:(id)item {
-  [self _insert:identifiers at:item after:YES];
+  [self _apxInsert:identifiers at:item after:YES];
 }
 - (void)deleteItemsWithIdentifiers:(NSArray *)identifiers {
   if (!identifiers.count) return;
-  ApxSnapshotContents *c = [self _toChange];
-  [self _remove:identifiers from:c];
+  ApxSnapshotContents *c = [self _apxToChange];
+  [self _apxRemove:identifiers from:c];
   [c->_reloaded removeObjectsInArray:identifiers];
   [c->_reconfigured removeObjectsInArray:identifiers];
 }
@@ -315,33 +315,33 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
   _contents = [[ApxSnapshotContents alloc] init];
   _shared = NO;
 }
-- (void)_move:(id)from to:(id)to after:(BOOL)after {
+- (void)_apxMove:(id)from to:(id)to after:(BOOL)after {
   if (!from || ![_contents->_sectionOf objectForKey:from])
     fail(@"Invalid parameter not satisfying: fromIndex != NSNotFound");
   if (!to || ![_contents->_sectionOf objectForKey:to]) fail(@"Invalid parameter not satisfying: toIndex != NSNotFound");
   if ([from isEqual:to]) fail(@"Invalid parameter not satisfying: fromIndex != toIndex");
-  ApxSnapshotContents *c = [self _toChange];
-  [self _remove:@[ from ] from:c];
+  ApxSnapshotContents *c = [self _apxToChange];
+  [self _apxRemove:@[ from ] from:c];
   ApxSnapshotSection *s = [c->_sectionOf objectForKey:to];
-  [self _put:@[ from ] into:s at:[s->_items indexOfObject:to] + (after ? 1 : 0) of:c];
+  [self _apxPut:@[ from ] into:s at:[s->_items indexOfObject:to] + (after ? 1 : 0) of:c];
 }
-- (void)moveItemWithIdentifier:(id)from beforeItemWithIdentifier:(id)to { [self _move:from to:to after:NO]; }
-- (void)moveItemWithIdentifier:(id)from afterItemWithIdentifier:(id)to { [self _move:from to:to after:YES]; }
+- (void)moveItemWithIdentifier:(id)from beforeItemWithIdentifier:(id)to { [self _apxMove:from to:to after:NO]; }
+- (void)moveItemWithIdentifier:(id)from afterItemWithIdentifier:(id)to { [self _apxMove:from to:to after:YES]; }
 - (void)reloadItemsWithIdentifiers:(NSArray *)identifiers {
   for (id i in identifiers)
     if (![_contents->_sectionOf objectForKey:i])
       fail(@"Attempted to reload item identifier that does not exist in the snapshot: %@", i);
-  if (identifiers.count) [[self _toChange]->_reloaded addObjectsFromArray:identifiers];
+  if (identifiers.count) [[self _apxToChange]->_reloaded addObjectsFromArray:identifiers];
 }
 - (void)reconfigureItemsWithIdentifiers:(NSArray *)identifiers {
   for (id i in identifiers)
     if (![_contents->_sectionOf objectForKey:i])
       fail(@"Attempted to reconfigure item identifier that does not exist in the snapshot: %@", i);
-  if (identifiers.count) [[self _toChange]->_reconfigured addObjectsFromArray:identifiers];
+  if (identifiers.count) [[self _apxToChange]->_reconfigured addObjectsFromArray:identifiers];
 }
 
 // ---- Sections ----
-- (void)_insertSections:(NSArray *)identifiers at:(NSInteger)index {
+- (void)_apxInsertSections:(NSArray *)identifiers at:(NSInteger)index {
   if (!identifiers.count) return;
   requireUnique(identifiers, @"section");
   NSMutableArray *here = [NSMutableArray array];
@@ -349,7 +349,7 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
     if ([_contents->_byIdentifier objectForKey:i]) [here addObject:i];
   if (here.count)
     fail(@"Fatal: supplied section identifiers are not unique. Duplicate identifiers: %@", [NSSet setWithArray:here]);
-  ApxSnapshotContents *c = [self _toChange];
+  ApxSnapshotContents *c = [self _apxToChange];
   for (id i in identifiers) {
     ApxSnapshotSection *s = [[ApxSnapshotSection alloc] init];
     s->_identifier = i;
@@ -358,23 +358,23 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
     [c->_byIdentifier setObject:s forKey:i];
   }
 }
-- (NSInteger)_indexOfSection:(id)identifier what:(NSString *)what {
+- (NSInteger)_apxIndexOfSection:(id)identifier what:(NSString *)what {
   NSInteger i = [self indexOfSectionIdentifier:identifier];
   if (i == NSNotFound) fail(@"Invalid parameter not satisfying: %@ != NSNotFound", what);
   return i;
 }
 - (void)appendSectionsWithIdentifiers:(NSArray *)identifiers {
-  [self _insertSections:identifiers at:_contents->_sections.count];
+  [self _apxInsertSections:identifiers at:_contents->_sections.count];
 }
 - (void)insertSectionsWithIdentifiers:(NSArray *)identifiers beforeSectionWithIdentifier:(id)section {
-  [self _insertSections:identifiers at:[self _indexOfSection:section what:@"insertIndex"]];
+  [self _apxInsertSections:identifiers at:[self _apxIndexOfSection:section what:@"insertIndex"]];
 }
 - (void)insertSectionsWithIdentifiers:(NSArray *)identifiers afterSectionWithIdentifier:(id)section {
-  [self _insertSections:identifiers at:[self _indexOfSection:section what:@"insertIndex"] + 1];
+  [self _apxInsertSections:identifiers at:[self _apxIndexOfSection:section what:@"insertIndex"] + 1];
 }
 - (void)deleteSectionsWithIdentifiers:(NSArray *)identifiers {
   if (!identifiers.count) return;
-  ApxSnapshotContents *c = [self _toChange];
+  ApxSnapshotContents *c = [self _apxToChange];
   for (id i in identifiers) {
     ApxSnapshotSection *s = [c->_byIdentifier objectForKey:i];
     if (!s) continue;
@@ -388,26 +388,26 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
     [c->_reloadedSections removeObject:i];
   }
 }
-- (void)_moveSection:(id)from to:(id)to after:(BOOL)after {
-  NSInteger a = [self _indexOfSection:from what:@"fromIndex"], b = [self _indexOfSection:to what:@"toIndex"];
+- (void)_apxMoveSection:(id)from to:(id)to after:(BOOL)after {
+  NSInteger a = [self _apxIndexOfSection:from what:@"fromIndex"], b = [self _apxIndexOfSection:to what:@"toIndex"];
   if (a == b) fail(@"Invalid parameter not satisfying: fromIndex != toIndex");
-  ApxSnapshotContents *c = [self _toChange];
+  ApxSnapshotContents *c = [self _apxToChange];
   ApxSnapshotSection *s = c->_sections[a];
   [c->_sections removeObjectAtIndex:a];
   if (a < b) b--;
   [c->_sections insertObject:s atIndex:b + (after ? 1 : 0)];
 }
 - (void)moveSectionWithIdentifier:(id)from beforeSectionWithIdentifier:(id)to {
-  [self _moveSection:from to:to after:NO];
+  [self _apxMoveSection:from to:to after:NO];
 }
 - (void)moveSectionWithIdentifier:(id)from afterSectionWithIdentifier:(id)to {
-  [self _moveSection:from to:to after:YES];
+  [self _apxMoveSection:from to:to after:YES];
 }
 - (void)reloadSectionsWithIdentifiers:(NSArray *)identifiers {
   for (id i in identifiers)
     if (![_contents->_byIdentifier objectForKey:i])
       fail(@"Attempted to reload section identifier that does not exist in the snapshot: %@", i);
-  if (identifiers.count) [[self _toChange]->_reloadedSections addObjectsFromArray:identifiers];
+  if (identifiers.count) [[self _apxToChange]->_reloadedSections addObjectsFromArray:identifiers];
 }
 
 // ---- Applying ----
@@ -415,7 +415,7 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
   NSDiffableDataSourceSnapshot *s = [self copy];
   if (!_contents->_reloaded.count && !_contents->_reconfigured.count && !_contents->_reloadedSections.count) return s;
   NSMapTable *paths = _contents.paths;
-  ApxSnapshotContents *c = [s _toChange];
+  ApxSnapshotContents *c = [s _apxToChange];
   c.paths = paths;
   [c->_reloaded removeAllObjects], [c->_reconfigured removeAllObjects], [c->_reloadedSections removeAllObjects];
   return s;

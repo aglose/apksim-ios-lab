@@ -36,10 +36,10 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   CLAuthorizationStatus _lastStatus;
   CLLocation *_last;
 }
-+ (void)changed:(BOOL)moved {
++ (void)_apxChanged:(BOOL)moved {
   for (CLLocationManager *m in gManagers.allObjects) {
-    [m tellAuthorization];
-    if (moved) [m deliver:NO];
+    [m _apxTellAuthorization];
+    if (moved) [m _apxDeliver:NO];
   }
 }
 - (instancetype)init {
@@ -54,8 +54,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
     @synchronized([CLLocationManager class]) {
       if (!gManagers) {
         gManagers = [NSHashTable weakObjectsHashTable];
-        ApxParameterObserve(@"location", ^{ [CLLocationManager changed:YES]; });
-        ApxParameterObserve(@"permissions", ^{ [CLLocationManager changed:NO]; });
+        ApxParameterObserve(@"location", ^{ [CLLocationManager _apxChanged:YES]; });
+        ApxParameterObserve(@"permissions", ^{ [CLLocationManager _apxChanged:NO]; });
       }
       [gManagers addObject:self];
     }
@@ -68,9 +68,9 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   // Every manager tells its delegate once how things stand.
   _told = YES;
   __weak CLLocationManager *weak = self;
-  ApxOnMain(^{ [weak sendAuthorization]; });
+  ApxOnMain(^{ [weak _apxSendAuthorization]; });
 }
-- (void)sendAuthorization {
+- (void)_apxSendAuthorization {
   _lastStatus = authorization();
   id<CLLocationManagerDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(locationManagerDidChangeAuthorization:)])
@@ -78,13 +78,13 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   else if ([d respondsToSelector:@selector(locationManager:didChangeAuthorizationStatus:)])
     [d locationManager:self didChangeAuthorizationStatus:_lastStatus];
 }
-- (void)tellAuthorization {
+- (void)_apxTellAuthorization {
   CLAuthorizationStatus before = _lastStatus;
   if (authorization() == before) return;
-  [self sendAuthorization];
+  [self _apxSendAuthorization];
   if (before != kCLAuthorizationStatusAuthorizedWhenInUse && before != kCLAuthorizationStatusAuthorizedAlways)
-    [self deliver:YES];
-  else if (!allowed()) [self deliver:YES];
+    [self _apxDeliver:YES];
+  else if (!allowed()) [self _apxDeliver:YES];
 }
 
 // ---- Permission ----
@@ -92,7 +92,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (CLAuthorizationStatus)authorizationStatus { return authorization(); }
 - (CLAccuracyAuthorization)accuracyAuthorization { return CLAccuracyAuthorizationFullAccuracy; }
 - (BOOL)isAuthorizedForWidgetUpdates { return NO; }
-- (NSString *)usage:(NSArray<NSString *> *)keys {
+- (NSString *)_apxUsage:(NSArray<NSString *> *)keys {
   for (NSString *key in keys) {
     if (ApxUsage(key).length) continue;
     // Unlike other services, this one only says so and does nothing.
@@ -108,7 +108,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   }
   return ApxUsage(keys[0]);
 }
-- (void)askWithMessage:(NSString *)message {
+- (void)_apxAskWithMessage:(NSString *)message {
   ApxPermissionAsk(kService, nil, [NSString stringWithFormat:@"Allow “%@” to use your location?", ApxAppName()],
                    message, @[ @"Allow Once", @"Allow While Using App", @"Don’t Allow" ], @[ @3, @1, @-1 ],
                    ^(NSInteger answer) {
@@ -116,22 +116,22 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
                        gOnce = YES;
                        ApxPermissionSet(kService, 0);  // the next launch asks again
                      }
-                     [CLLocationManager changed:NO];
+                     [CLLocationManager _apxChanged:NO];
                    });
 }
 - (void)requestWhenInUseAuthorization {
   if (authorization() != kCLAuthorizationStatusNotDetermined) return;
-  NSString *text = [self usage:@[ @"NSLocationWhenInUseUsageDescription" ]];
-  if (text) [self askWithMessage:text];
+  NSString *text = [self _apxUsage:@[ @"NSLocationWhenInUseUsageDescription" ]];
+  if (text) [self _apxAskWithMessage:text];
 }
 - (void)requestAlwaysAuthorization {
   CLAuthorizationStatus now = authorization();
   if (now != kCLAuthorizationStatusNotDetermined && now != kCLAuthorizationStatusAuthorizedWhenInUse) return;
   NSString *text =
-      [self usage:@[ @"NSLocationAlwaysAndWhenInUseUsageDescription", @"NSLocationWhenInUseUsageDescription" ]];
+      [self _apxUsage:@[ @"NSLocationAlwaysAndWhenInUseUsageDescription", @"NSLocationWhenInUseUsageDescription" ]];
   if (!text) return;
   if (now == kCLAuthorizationStatusNotDetermined) {
-    [self askWithMessage:text];
+    [self _apxAskWithMessage:text];
   } else if (!gOnce && !gAskedMore) {
     gAskedMore = YES;
     ApxSystemAlert(
@@ -139,7 +139,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
                                    ApxAppName()],
         text, @[ @"Keep Only While Using", @"Change to Always Allow" ], ^(NSInteger index) {
           if (index == 1) ApxPermissionSet(kService, 2);
-          [CLLocationManager changed:NO];
+          [CLLocationManager _apxChanged:NO];
         });
   }
 }
@@ -151,7 +151,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 // ---- Places ----
 + (BOOL)locationServicesEnabled { return YES; }
 - (CLLocation *)location { return allowed() ? place() : nil; }
-- (void)deliver:(BOOL)first {  // on the main thread
+- (void)_apxDeliver:(BOOL)first {  // on the main thread
   if (!_updating && !_once && !_significant) return;
   if (authorization() == kCLAuthorizationStatusNotDetermined) return;  // waits for the answer
   if (ApxAppState() == UIApplicationStateBackground && !_allowsBackgroundLocationUpdates && !_significant) return;
@@ -172,14 +172,14 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   else if ([d respondsToSelector:@selector(locationManager:didUpdateToLocation:fromLocation:)])
     [d locationManager:self didUpdateToLocation:here fromLocation:before];
 }
-- (void)deliverSoon {
+- (void)_apxDeliverSoon {
   __weak CLLocationManager *weak = self;
-  ApxOnMain(^{ [weak deliver:YES]; });
+  ApxOnMain(^{ [weak _apxDeliver:YES]; });
 }
 - (void)startUpdatingLocation {
   if (_updating) return;
   _updating = YES;
-  [self deliverSoon];
+  [self _apxDeliverSoon];
 }
 - (void)stopUpdatingLocation { _updating = _once = NO; }
 - (void)requestLocation {
@@ -191,7 +191,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
                 format:@"Delegate must respond to locationManager:didFailWithError:"];
   if (_once) return;
   _once = YES;
-  [self deliverSoon];
+  [self _apxDeliverSoon];
 }
 - (void)setAllowsBackgroundLocationUpdates:(BOOL)allows {
   if (allows && ![[[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIBackgroundModes"] containsObject:@"location"])
@@ -202,7 +202,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 + (BOOL)significantLocationChangeMonitoringAvailable { return YES; }
 - (void)startMonitoringSignificantLocationChanges {
   _significant = YES;
-  [self deliverSoon];
+  [self _apxDeliverSoon];
 }
 - (void)stopMonitoringSignificantLocationChanges { _significant = NO; }
 
@@ -242,7 +242,7 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 @implementation CLGeocoder {
   BOOL _cancelled;
 }
-- (void)fail:(CLGeocodeCompletionHandler)done {
+- (void)_apxFail:(CLGeocodeCompletionHandler)done {
   apx_gap("CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)");
   _geocoding = YES;
   _cancelled = NO;
@@ -252,27 +252,27 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   });
 }
 - (void)cancelGeocode { _cancelled = YES; }
-- (void)reverseGeocodeLocation:(CLLocation *)l completionHandler:(CLGeocodeCompletionHandler)done { [self fail:done]; }
+- (void)reverseGeocodeLocation:(CLLocation *)l completionHandler:(CLGeocodeCompletionHandler)done { [self _apxFail:done]; }
 - (void)reverseGeocodeLocation:(CLLocation *)l
                preferredLocale:(NSLocale *)locale
              completionHandler:(CLGeocodeCompletionHandler)done {
-  [self fail:done];
+  [self _apxFail:done];
 }
 - (void)geocodeAddressDictionary:(NSDictionary *)address completionHandler:(CLGeocodeCompletionHandler)done {
-  [self fail:done];
+  [self _apxFail:done];
 }
 - (void)geocodeAddressString:(NSString *)address completionHandler:(CLGeocodeCompletionHandler)done {
-  [self fail:done];
+  [self _apxFail:done];
 }
 - (void)geocodeAddressString:(NSString *)address
                     inRegion:(CLRegion *)region
            completionHandler:(CLGeocodeCompletionHandler)done {
-  [self fail:done];
+  [self _apxFail:done];
 }
 - (void)geocodeAddressString:(NSString *)address
                     inRegion:(CLRegion *)region
              preferredLocale:(NSLocale *)locale
            completionHandler:(CLGeocodeCompletionHandler)done {
-  [self fail:done];
+  [self _apxFail:done];
 }
 @end

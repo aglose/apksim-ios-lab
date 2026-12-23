@@ -418,7 +418,8 @@ static void exceptions(void) {
   @try { apx_run_loop(apx_now() + 10, 0); } @catch (Range *e) { got++; }
   __block int inside = 0;
   dispatch_sync(dispatch_get_global_queue(0, 0), ^{ @try { throw_range(); } @catch (Range *e) { inside++; } });
-  dispatch_apply(50, dispatch_get_global_queue(0, 0), ^(size_t i) { @try { throw_range(); } @catch (Range *e) { @synchronized(lock) { inside++; } } });
+  // With a pool: a worker empties its own only after dispatch_apply has returned, and `freed` is counted anew below.
+  dispatch_apply(50, dispatch_get_global_queue(0, 0), ^(size_t i) { @autoreleasepool { @try { throw_range(); } @catch (Range *e) { @synchronized(lock) { inside++; } } } });
   CHECK(got == 6 && inside == 51);
 
   int closed = 0;

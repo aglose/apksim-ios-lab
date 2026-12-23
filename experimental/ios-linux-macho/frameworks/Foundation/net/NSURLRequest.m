@@ -60,7 +60,7 @@
 - (NSURL *)URL { return _URL; }
 - (NSURLRequestCachePolicy)cachePolicy { return _policy; }
 - (NSTimeInterval)timeoutInterval { return _timeout; }
-- (BOOL)_timeoutWasSet { return _timeoutSet; }
+- (BOOL)_apxTimeoutWasSet { return _timeoutSet; }
 - (NSURL *)mainDocumentURL { return _mainDocumentURL; }
 - (NSURLRequestNetworkServiceType)networkServiceType { return _service; }
 - (BOOL)allowsCellularAccess { return _cellular; }
@@ -78,7 +78,7 @@
 - (NSInputStream *)HTTPBodyStream { return _stream; }
 - (BOOL)HTTPShouldHandleCookies { return _cookies; }
 - (BOOL)HTTPShouldUsePipelining { return _pipelining; }
-- (NSMutableDictionary *)_protocolProperties { return _properties ?: (_properties = [NSMutableDictionary dictionary]); }
+- (NSMutableDictionary *)_apxProtocolProperties { return _properties ?: (_properties = [NSMutableDictionary dictionary]); }
 
 - (BOOL)isEqual:(id)o {
   if (o == self) return YES;

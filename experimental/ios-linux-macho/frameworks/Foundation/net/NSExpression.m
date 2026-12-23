@@ -48,7 +48,7 @@ static NSExpression *make(NSExpressionType type, NSString *name, NSExpression *o
 + (NSExpression *)expressionForEvaluatedObject { return make(NSEvaluatedObjectExpressionType, nil, nil, nil); }
 + (NSExpression *)expressionForVariable:(NSString *)name { return make(NSVariableExpressionType, name, nil, nil); }
 + (NSExpression *)expressionForKeyPath:(NSString *)path { return make(NSKeyPathExpressionType, path, nil, nil); }
-+ (NSExpression *)_keyPath:(NSString *)path of:(NSExpression *)operand {
++ (NSExpression *)_apxKeyPath:(NSString *)path of:(NSExpression *)operand {
   if (operand->_type == NSEvaluatedObjectExpressionType) operand = nil;
   if (operand && operand->_type == NSKeyPathExpressionType && !operand->_operand)
     return [self expressionForKeyPath:[NSString stringWithFormat:@"%@.%@", operand->_name, path]];
@@ -110,7 +110,7 @@ static NSExpression *pair(NSExpressionType type, NSExpression *a, NSExpression *
 - (id)copyWithZone:(NSZone *)zone { return self; }
 
 // ---- Values ----
-- (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context { return [self _value:object bindings:context]; }
+- (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context { return [self _apxValue:object bindings:context]; }
 
 static BOOL isInteger(NSNumber *n) {
   long long i;
@@ -229,7 +229,7 @@ static id cast(id v, NSString *type) {
   APXRaise(NSInvalidArgumentException, @"Unable to parse function name '%@' into supported selector (%@)", f, f);
 }
 
-- (id)_value:(id)object bindings:(NSDictionary *)bindings {
+- (id)_apxValue:(id)object bindings:(NSDictionary *)bindings {
   switch (_type) {
     case NSConstantValueExpressionType: return _constant;
     case NSEvaluatedObjectExpressionType: return object;
@@ -239,31 +239,31 @@ static id cast(id v, NSString *type) {
       if (!v) APXRaise(NSInvalidArgumentException, @"Can't get value for '%@' in bindings %@.", _name, bindings);
       return v == NSNull.null ? nil : v;
     }
-    case NSKeyPathExpressionType: return [(_operand ? [_operand _value:object bindings:bindings] : object) valueForKeyPath:_name];
+    case NSKeyPathExpressionType: return [(_operand ? [_operand _apxValue:object bindings:bindings] : object) valueForKeyPath:_name];
     case NSFunctionExpressionType: case NSBlockExpressionType: {
       if (_block) return _block(object, _arguments, [bindings mutableCopy]);
       NSMutableArray *v = [NSMutableArray array];
-      for (NSExpression *e in _arguments) [v addObject:[e _value:object bindings:bindings] ?: NSNull.null];
-      return [self _apxCall:v on:[_operand _value:object bindings:bindings]];
+      for (NSExpression *e in _arguments) [v addObject:[e _apxValue:object bindings:bindings] ?: NSNull.null];
+      return [self _apxCall:v on:[_operand _apxValue:object bindings:bindings]];
     }
     case NSAggregateExpressionType: {
       NSMutableArray *v = [NSMutableArray array];
-      for (id e in _constant) [v addObject:([e isKindOfClass:[NSExpression class]] ? [e _value:object bindings:bindings] : e) ?: NSNull.null];
+      for (id e in _constant) [v addObject:([e isKindOfClass:[NSExpression class]] ? [e _apxValue:object bindings:bindings] : e) ?: NSNull.null];
       return v;
     }
     case NSSubqueryExpressionType: {
       NSMutableArray *found = [NSMutableArray array];
       NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithDictionary:bindings ?: @{}];
-      for (id item in members([_operand _value:object bindings:bindings])) {
+      for (id item in members([_operand _apxValue:object bindings:bindings])) {
         inner[_name] = item;
-        if ([_predicate _evaluate:object bindings:inner]) [found addObject:item];
+        if ([_predicate _apxEvaluate:object bindings:inner]) [found addObject:item];
       }
       return found;
     }
-    case NSConditionalExpressionType: return [[_predicate _evaluate:object bindings:bindings] ? _second : _third _value:object bindings:bindings];
+    case NSConditionalExpressionType: return [[_predicate _apxEvaluate:object bindings:bindings] ? _second : _third _apxValue:object bindings:bindings];
     case NSUnionSetExpressionType: case NSIntersectSetExpressionType: case NSMinusSetExpressionType: {
-      NSMutableSet *s = [NSMutableSet setWithArray:members([_operand _value:object bindings:bindings]) ?: @[]];
-      NSSet *t = [NSSet setWithArray:members([_second _value:object bindings:bindings]) ?: @[]];
+      NSMutableSet *s = [NSMutableSet setWithArray:members([_operand _apxValue:object bindings:bindings]) ?: @[]];
+      NSSet *t = [NSSet setWithArray:members([_second _apxValue:object bindings:bindings]) ?: @[]];
       if (_type == NSUnionSetExpressionType) [s unionSet:t];
       else if (_type == NSMinusSetExpressionType) [s minusSet:t];
       else [s intersectSet:t];
@@ -273,25 +273,25 @@ static id cast(id v, NSString *type) {
   }
   return nil;
 }
-- (NSExpression *)_substitute:(NSDictionary *)variables {
+- (NSExpression *)_apxSubstitute:(NSDictionary *)variables {
   if (_type == NSVariableExpressionType) {
     id v = variables[_name];
     return !v ? self : [v isKindOfClass:[NSExpression class]] ? v : [NSExpression expressionForConstantValue:v == NSNull.null ? nil : v];
   }
-  NSExpression *e = make(_type, _name, [_operand _substitute:variables], nil);
-  e->_second = [_second _substitute:variables];
-  e->_third = [_third _substitute:variables];
-  e->_predicate = [_predicate _substitute:variables];
+  NSExpression *e = make(_type, _name, [_operand _apxSubstitute:variables], nil);
+  e->_second = [_second _apxSubstitute:variables];
+  e->_third = [_third _apxSubstitute:variables];
+  e->_predicate = [_predicate _apxSubstitute:variables];
   e->_block = _block;
   e->_constant = _constant;
   if (_arguments) {
     NSMutableArray *all = [NSMutableArray array];
-    for (NSExpression *a in _arguments) [all addObject:[a _substitute:variables]];
+    for (NSExpression *a in _arguments) [all addObject:[a _apxSubstitute:variables]];
     e->_arguments = all;
   }
   if (_type == NSAggregateExpressionType) {
     NSMutableArray *all = [NSMutableArray array];
-    for (id a in _constant) [all addObject:[a isKindOfClass:[NSExpression class]] ? [a _substitute:variables] : a];
+    for (id a in _constant) [all addObject:[a isKindOfClass:[NSExpression class]] ? [a _apxSubstitute:variables] : a];
     e->_constant = all;
   }
   return e;

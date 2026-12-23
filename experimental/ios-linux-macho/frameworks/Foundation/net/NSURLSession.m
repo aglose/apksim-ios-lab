@@ -7,7 +7,7 @@ const float NSURLSessionTaskPriorityDefault = 0.5, NSURLSessionTaskPriorityLow =
 static void run_task(void *ctx) {
   @autoreleasepool {
     NSURLSessionTask *t = CFBridgingRelease(ctx);
-    [t _run];
+    [t _apxRun];
   }
 }
 
@@ -29,12 +29,12 @@ static void run_task(void *ctx) {
   static NSURLSession *shared;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    shared = [[self alloc] _initWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration delegate:nil queue:nil];
+    shared = [[self alloc] _initApxWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration delegate:nil queue:nil];
     shared->_shared = YES;
   });
   return shared;
 }
-- (instancetype)_initWithConfiguration:(NSURLSessionConfiguration *)c delegate:(id<NSURLSessionDelegate>)delegate queue:(NSOperationQueue *)q {
+- (instancetype)_initApxWithConfiguration:(NSURLSessionConfiguration *)c delegate:(id<NSURLSessionDelegate>)delegate queue:(NSOperationQueue *)q {
   if ((self = [super init])) {
     _configuration = [c copy];
     _delegate = delegate;
@@ -52,35 +52,35 @@ static void run_task(void *ctx) {
   return self;
 }
 - (instancetype)init {
-  return [self _initWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration delegate:nil queue:nil];
+  return [self _initApxWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration delegate:nil queue:nil];
 }
 + (NSURLSession *)sessionWithConfiguration:(NSURLSessionConfiguration *)c { return [self sessionWithConfiguration:c delegate:nil delegateQueue:nil]; }
 + (NSURLSession *)sessionWithConfiguration:(NSURLSessionConfiguration *)c delegate:(id<NSURLSessionDelegate>)d delegateQueue:(NSOperationQueue *)q {
-  return [[self alloc] _initWithConfiguration:c ?: NSURLSessionConfiguration.defaultSessionConfiguration delegate:d queue:q];
+  return [[self alloc] _initApxWithConfiguration:c ?: NSURLSessionConfiguration.defaultSessionConfiguration delegate:d queue:q];
 }
 - (NSOperationQueue *)delegateQueue { return _queue; }
 - (id<NSURLSessionDelegate>)delegate { @synchronized(self) { return _delegate; } }
 - (NSURLSessionConfiguration *)configuration { return [_configuration copy]; }
-- (NSURLSessionConfiguration *)_config { return _configuration; }
-- (BOOL)_isShared { return _shared; }
-- (void)_enqueue:(dispatch_block_t)block { [_queue addOperationWithBlock:block]; }
+- (NSURLSessionConfiguration *)_apxConfig { return _configuration; }
+- (BOOL)_apxIsShared { return _shared; }
+- (void)_apxEnqueue:(dispatch_block_t)block { [_queue addOperationWithBlock:block]; }
 
-- (Class)_protocolClassForTask:(NSURLSessionTask *)task {
+- (Class)_apxProtocolClassForTask:(NSURLSessionTask *)task {
   NSArray<Class> *classes = _configuration.protocolClasses ?: @[];
   if (_shared) classes = [APXRegisteredProtocols() arrayByAddingObjectsFromArray:classes];
   for (Class c in [classes arrayByAddingObjectsFromArray:APXBuiltinProtocols()]) if ([c canInitWithTask:task]) return c;
   return Nil;
 }
 
-- (int64_t)_connections {  // for sessions that ask their delegate about certificates: they share none, as on iOS
+- (int64_t)_apxConnections {  // for sessions that ask their delegate about certificates: they share none, as on iOS
   static int64_t last;
   @synchronized(self) {
     if (!_connections) _connections = __atomic_add_fetch(&last, 1, __ATOMIC_RELAXED);
     return _connections;
   }
 }
-- (NSURLCredential *)_credentialForOrigin:(NSString *)origin { @synchronized(self) { return _accepted[origin]; } }
-- (void)_setCredential:(NSURLCredential *)c forOrigin:(NSString *)origin {
+- (NSURLCredential *)_apxCredentialForOrigin:(NSString *)origin { @synchronized(self) { return _accepted[origin]; } }
+- (void)_apxSetCredential:(NSURLCredential *)c forOrigin:(NSString *)origin {
   @synchronized(self) {
     if (c) _accepted[origin] = c;
     else [_accepted removeObjectForKey:origin];
@@ -88,7 +88,7 @@ static void run_task(void *ctx) {
 }
 
 // ---- Tasks ----
-- (void)_adopt:(NSURLSessionTask *)t {
+- (void)_apxAdopt:(NSURLSessionTask *)t {
   @synchronized(self) {
     t->_identifier = ++_next;
     [_tasks addObject:t];
@@ -98,13 +98,13 @@ static void run_task(void *ctx) {
   @synchronized(self) {
     if (_invalid) APXRaise(NSGenericException, @"Task created in a session that has been invalidated");
   }
-  NSURLSessionTask *t = [[cls alloc] _initWithSession:self request:request handler:handler];
-  [self _adopt:t];
+  NSURLSessionTask *t = [[cls alloc] _initApxWithSession:self request:request handler:handler];
+  [self _apxAdopt:t];
   id d = self.delegate;
   if ([d respondsToSelector:@selector(URLSession:didCreateTask:)]) [d URLSession:self didCreateTask:t];
   return t;
 }
-- (void)_start:(NSURLSessionTask *)t {
+- (void)_apxStart:(NSURLSessionTask *)t {
   NSURL *u = t.currentRequest.URL;
   NSString *host = [NSString stringWithFormat:@"%@://%@:%@", u.scheme.lowercaseString, u.host.lowercaseString, u.port];
   @synchronized(self) {
@@ -119,7 +119,7 @@ static void run_task(void *ctx) {
   }
   apx_worker(run_task, (void *)CFBridgingRetain(t));
 }
-- (void)_connectionFreed:(NSURLSessionTask *)t {
+- (void)_apxConnectionFreed:(NSURLSessionTask *)t {
   NSURLSessionTask *next = nil;
   @synchronized(self) {
     NSString *host = t->_hostKey;
@@ -142,13 +142,13 @@ static void run_task(void *ctx) {
   if (next) apx_worker(run_task, (void *)CFBridgingRetain(next));
 }
 - (void)_apxInvalidated {  // no task is left
-  [self _enqueue:^{
+  [self _apxEnqueue:^{
     id d = self.delegate;
     if ([d respondsToSelector:@selector(URLSession:didBecomeInvalidWithError:)]) [d URLSession:self didBecomeInvalidWithError:nil];
     @synchronized(self) { self->_delegate = nil; }
   }];
 }
-- (void)_taskFinished:(NSURLSessionTask *)t {
+- (void)_apxTaskFinished:(NSURLSessionTask *)t {
   BOOL last;
   @synchronized(self) {
     NSUInteger before = _tasks.count;
@@ -167,7 +167,7 @@ static void run_task(void *ctx) {
 }
 - (NSURLSessionUploadTask *)_apxUpload:(NSURLRequest *)r data:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed handler:(APXDataTaskCompletion)h {
   NSURLSessionUploadTask *t = [self _apxTask:[NSURLSessionUploadTask class] request:r handler:h];
-  [t _setUploadData:data file:file streamed:streamed];
+  [t _apxSetUploadData:data file:file streamed:streamed];
   return t;
 }
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)r fromFile:(NSURL *)f { return [self uploadTaskWithRequest:r fromFile:f completionHandler:nil]; }
@@ -197,7 +197,7 @@ static void run_task(void *ctx) {
   NSDictionary *headers = info[@"NSURLSessionResumeHeaders"];
   if ([headers isKindOfClass:[NSDictionary class]]) r.allHTTPHeaderFields = headers;
   NSURLSessionDownloadTask *t = [self downloadTaskWithRequest:r completionHandler:h];
-  if (info) [t _setResume:info];
+  if (info) [t _apxSetResume:info];
   return t;
 }
 - (NSURLSessionWebSocketTask *)webSocketTaskWithRequest:(NSURLRequest *)r {
@@ -229,13 +229,13 @@ static void run_task(void *ctx) {
   for (NSHTTPCookie *c in _configuration.HTTPCookieStorage.cookies) [_configuration.HTTPCookieStorage deleteCookie:c];
   [_configuration.URLCache removeAllCachedResponses];
   @synchronized(self) { [_accepted removeAllObjects]; }
-  [self _enqueue:handler];
+  [self _apxEnqueue:handler];
 }
-- (void)flushWithCompletionHandler:(void (^)(void))handler { [self _enqueue:handler]; }
+- (void)flushWithCompletionHandler:(void (^)(void))handler { [self _apxEnqueue:handler]; }
 - (void)getAllTasksWithCompletionHandler:(void (^)(NSArray<__kindof NSURLSessionTask *> *))handler {
   NSArray *tasks;
   @synchronized(self) { tasks = [_tasks copy]; }
-  [self _enqueue:^{ handler(tasks); }];
+  [self _apxEnqueue:^{ handler(tasks); }];
 }
 - (void)getTasksWithCompletionHandler:(void (^)(NSArray<NSURLSessionDataTask *> *, NSArray<NSURLSessionUploadTask *> *,
                                                 NSArray<NSURLSessionDownloadTask *> *))handler {

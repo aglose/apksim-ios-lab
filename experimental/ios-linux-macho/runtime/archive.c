@@ -223,7 +223,7 @@ static int zip_one(const char *path, const struct stat *s, int type, struct FTW 
     fputs(name, o);
     if (dir) fputc('/', o);
   }
-  fwrite(data, 1, clen, w->f);
+  if (clen) fwrite(data, 1, clen, w->f);  // a folder has none
   free(data);
   if (++w->count > 65000) { w->err = say("too many files to export"); return 1; }
   if (ferror(w->f) || ferror(w->dir)) { w->err = say("cannot write the archive: %s", strerror(errno)); return 1; }
