@@ -76,10 +76,19 @@ id class_createInstance(ObjcClass *cls, size_t extra);
 ObjcClass *objc_allocateClassPair(ObjcClass *super, const char *name, size_t extra);
 void objc_registerClassPair(ObjcClass *cls);
 int class_addMethod(ObjcClass *cls, SEL sel, void *imp, const char *types);
+int class_respondsToSelector(ObjcClass *cls, SEL sel);
+ObjcClass *class_getSuperclass(ObjcClass *cls);
+ObjcClass *object_getClass(id obj);
+const char *object_getClassName(id obj);
 id object_dispose(id obj);
 extern void *objc_msgSend(id self, SEL sel, ...);
 typedef struct { void *isa; int flags, reserved; void (*invoke)(void *, ...); void *descriptor; } ApxBlock;
 #define CALL_BLOCK(b) ((void (*)(void *))((ApxBlock *)(b))->invoke)(b)
+
+// ---- Exceptions (eh.c) ----
+void *apx_ehtype_symbol(const char *name);  // _OBJC_EHTYPE_$_NAME, for an image that expects it of the frameworks
+// Calls fn(a, b), which may not throw past here: such an exception ends the process, as libdispatch does on iOS.
+void apx_callout(void *fn, void *a, size_t b);  // msgsend.S
 
 // ---- Main loop and GCD (dispatch.c) ----
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject

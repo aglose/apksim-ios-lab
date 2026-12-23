@@ -88,7 +88,7 @@ def build_host():
     srcs += [common / "ios_protocol.c"]
     if (common / "ios_encoder_linux.c").exists():
         srcs.append(common / "ios_encoder_linux.c")
-    base = ["-O2", "-g", "-std=gnu11", "-Wall", "-Wextra", "-fPIC", "-funwind-tables", "-D_GNU_SOURCE",
+    base = ["-O2", "-g", "-std=gnu11", "-Wall", "-Wextra", "-fPIC", "-fexceptions", "-D_GNU_SOURCE",
             "-I", HERE / "runtime", "-I", common]
     if platform.machine() in ("aarch64", "arm64"):
         cc, extra = [os.environ.get("CC", "cc")], []

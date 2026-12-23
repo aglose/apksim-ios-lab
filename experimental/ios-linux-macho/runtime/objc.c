@@ -308,6 +308,12 @@ static Method *find_method(ObjcClass *cls, SEL sel) {
   return NULL;
 }
 
+static void initialized(ClassRT **rt) {  // also when +initialize throws, as on iOS
+  LOCK();
+  (*rt)->flags = ((*rt)->flags & ~(uint32_t)RT_INITING) | RT_INITED;
+  pthread_cond_broadcast(&init_cond);
+  UNLOCK();
+}
 static void initialize(ObjcClass *cls) {
   if (atomic_load((_Atomic uint32_t *)&cls->rt->flags) & RT_INITED) return;
   if (cls->super && cls->super->rt) initialize(cls->super);
@@ -320,11 +326,8 @@ static void initialize(ObjcClass *cls) {
   SELECTOR(s_init, "initialize");
   Method *m = find_method(cls->isa, s_init);
   UNLOCK();
+  ClassRT *done __attribute__((cleanup(initialized), unused)) = rt;
   if (m) ((void (*)(id, SEL))m->imp)((id)cls, s_init);
-  LOCK();
-  rt->flags = (rt->flags & ~(uint32_t)RT_INITING) | RT_INITED;
-  pthread_cond_broadcast(&init_cond);
-  UNLOCK();
 }
 
 // Slow path of a message. Never NULL.
@@ -432,15 +435,15 @@ void *apx_class_symbol(const char *name, bool meta) {
 }
 
 // ---- Class queries ----
-static ObjcClass *object_getClass(id o) { return o ? *(ObjcClass **)o : NULL; }
+ObjcClass *object_getClass(id o) { return o ? *(ObjcClass **)o : NULL; }
 static ObjcClass *object_setClass(id o, ObjcClass *c) {
   if (!o) return NULL;
   realize(c);
   return atomic_exchange((_Atomic(ObjcClass *) *)o, c);
 }
 static const char *class_getName(ObjcClass *c) { return c && c->rt ? c->rt->name : "nil"; }
-static const char *object_getClassName(id o) { return class_getName(object_getClass(o)); }
-static ObjcClass *class_getSuperclass(ObjcClass *c) { return c ? c->super : NULL; }
+const char *object_getClassName(id o) { return class_getName(object_getClass(o)); }
+ObjcClass *class_getSuperclass(ObjcClass *c) { return c ? c->super : NULL; }
 static int class_isMetaClass(ObjcClass *c) { return c && is_meta(c); }
 static size_t class_getInstanceSize(ObjcClass *c) {
   if (!c) return 0;
@@ -454,7 +457,7 @@ static Method *class_getInstanceMethod(ObjcClass *c, SEL s) {
   return m;
 }
 static Method *class_getClassMethod(ObjcClass *c, SEL s) { return c ? class_getInstanceMethod(is_meta(c) ? c : c->isa, s) : NULL; }
-static int class_respondsToSelector(ObjcClass *c, SEL s) {
+int class_respondsToSelector(ObjcClass *c, SEL s) {
   return c && s && apx_objc_lookup((id)c, s, c) != (void *)apx_forward_imp;
 }
 static void *class_getMethodImplementation(ObjcClass *c, SEL s) { return c && s ? apx_objc_lookup((id)c, s, c) : NULL; }
@@ -1192,17 +1195,6 @@ static int objc_sync_exit(id o) {
   return rc;
 }
 
-// ---- Exceptions ----
-static void (*uncaught)(id);
-static void objc_setUncaughtExceptionHandler(void (*h)(id)) { uncaught = h; }
-static void objc_exception_throw(id e) {
-  static __thread bool throwing;
-  if (!throwing && uncaught) { throwing = true; uncaught(e); }
-  apx_fail(134, "uncaught exception of class %s", object_getClassName(e));
-}
-static void objc_exception_rethrow(void) { apx_fail(134, "objc_exception_rethrow is not supported"); }
-static void objc_terminate(void) { apx_fail(134, "objc_terminate"); }
-
 // ---- Images ----
 static void add_class(ObjcClass *cls, ApxImage *img) {
   ClassRO *ro = (ClassRO *)(cls->data & ~7ul);
@@ -1342,7 +1334,6 @@ const ApxSym apx_syms_objc[] = {
     {"_objc_setProperty_nonatomic", (void *)objc_setProperty_atomic},
     {"_objc_setProperty_nonatomic_copy", (void *)objc_setProperty_atomic_copy},
     X(objc_copyStruct) X(objc_enumerationMutation) X(objc_sync_enter) X(objc_sync_exit)
-    X(objc_exception_throw) X(objc_exception_rethrow) X(objc_terminate) X(objc_setUncaughtExceptionHandler)
     X(objc_destructInstance) X(object_dispose) X(_objc_rootDealloc) X(_objc_rootRetain) X(_objc_rootRelease)
     X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)root_try_retain},
     X(class_createInstance) X(objc_lookUpClass) {"_objc_getClass", (void *)objc_lookUpClass}, X(objc_getMetaClass)
