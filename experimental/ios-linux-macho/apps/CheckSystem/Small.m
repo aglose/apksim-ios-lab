@@ -1,0 +1,239 @@
+#import "Check.h"
+#import <Accelerate/Accelerate.h>
+#import <AdSupport/AdSupport.h>
+#import <AppTrackingTransparency/AppTrackingTransparency.h>
+#import <ContactsUI/ContactsUI.h>
+#import <CoreData/CoreData.h>
+#import <CoreMotion/CoreMotion.h>
+#import <CoreTelephony/CTTelephonyNetworkInfo.h>
+#import <EventKit/EventKit.h>
+#import <MessageUI/MessageUI.h>
+#import <MobileCoreServices/MobileCoreServices.h>
+#import <PhotosUI/PhotosUI.h>
+#import <SafariServices/SafariServices.h>
+#import <StoreKit/StoreKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+void check_types(void) {
+  SAME([UTType typeWithFilenameExtension:@"jpg"].identifier, @"public.jpeg");
+  SAME([UTType typeWithFilenameExtension:@"JPEG"], UTTypeJPEG);
+  SAME([UTType typeWithFilenameExtension:@"pdf"].identifier, @"com.adobe.pdf");
+  SAME([UTType typeWithFilenameExtension:@"json"], UTTypeJSON);
+  SAME([UTType typeWithFilenameExtension:@"txt"], UTTypePlainText);
+  SAME([UTType typeWithFilenameExtension:@"mov"].identifier, @"com.apple.quicktime-movie");
+  SAME([UTType typeWithMIMEType:@"text/html"], UTTypeHTML);
+  SAME(UTTypePNG.preferredMIMEType, @"image/png");
+  SAME(UTTypeJPEG.preferredFilenameExtension, @"jpeg");
+  CHECK([UTTypePNG conformsToType:UTTypeImage]);
+  CHECK([UTTypePNG conformsToType:UTTypeData]);
+  CHECK([UTTypePNG conformsToType:UTTypePNG]);
+  CHECK(![UTTypePNG isSubtypeOfType:UTTypePNG]);
+  CHECK([UTTypeImage isSupertypeOfType:UTTypeJPEG]);
+  CHECK(![UTTypePDF conformsToType:UTTypeImage]);
+  CHECK([UTTypeMPEG4Movie conformsToType:UTTypeMovie]);
+  CHECK([UTTypeHTML conformsToType:UTTypeText]);
+  SAME([UTType typeWithIdentifier:@"public.nothing.of.the.kind"], nil);
+
+  UTType *unknown = [UTType typeWithFilenameExtension:@"zork"];
+  CHECK([unknown.identifier hasPrefix:@"dyn.a"]);
+  CHECK(unknown.isDynamic && !unknown.isDeclared);
+  SAME(unknown.preferredFilenameExtension, @"zork");
+  SAME([UTType typeWithIdentifier:unknown.identifier].preferredFilenameExtension, @"zork");
+  CHECK([unknown conformsToType:UTTypeData]);
+  SAME([UTType typeWithFilenameExtension:@"zork" conformingToType:UTTypeImage].preferredFilenameExtension, @"zork");
+
+  UTType *own = [UTType typeWithFilenameExtension:@"sketchy"];
+  SAME(own.identifier, @"dev.apksim.sketch");
+  SAME(own.localizedDescription, @"Sketch of a test");
+  CHECK([own conformsToType:UTTypeJSON] && [own conformsToType:UTTypeText] && !own.isPublicType);
+  SAME([UTType typeWithMIMEType:@"application/x-sketchy"], own);
+  SAME([UTType exportedTypeWithIdentifier:@"dev.apksim.sketch"], own);
+
+  NSString *made =
+      CFBridgingRelease(UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, CFSTR("png"), NULL));
+  SAME(made, (__bridge NSString *)kUTTypePNG);
+  SAME(CFBridgingRelease(UTTypeCopyPreferredTagWithClass(kUTTypePNG, kUTTagClassMIMEType)), @"image/png");
+  CHECK(UTTypeConformsTo(kUTTypeJPEG, kUTTypeImage) && !UTTypeConformsTo(kUTTypeImage, kUTTypeJPEG));
+}
+
+@interface Shop : NSObject <SKProductsRequestDelegate, SKPaymentTransactionObserver>
+@property (nonatomic) NSMutableArray *said;
+@end
+@implementation Shop
+- (void)productsRequest:(SKProductsRequest *)r didReceiveResponse:(SKProductsResponse *)a {
+  [_said addObject:F(@"%d products, %@", (int)a.products.count,
+                     [a.invalidProductIdentifiers componentsJoinedByString:@"+"])];
+}
+- (void)requestDidFinish:(SKRequest *)r { [_said addObject:@"finished"]; }
+- (void)paymentQueue:(SKPaymentQueue *)queue updatedTransactions:(NSArray<SKPaymentTransaction *> *)all {
+  for (SKPaymentTransaction *t in all) {
+    [_said addObject:F(@"%@ %d %d", t.payment.productIdentifier, (int)t.transactionState, (int)t.error.code)];
+    if (t.transactionState == SKPaymentTransactionStateFailed) [queue finishTransaction:t];
+  }
+}
+@end
+void check_absent(void) {
+  CHECK(![MFMailComposeViewController canSendMail]);
+  CHECK(![MFMessageComposeViewController canSendText]);
+  SAME([MFMailComposeViewController new], nil);
+
+  CMMotionManager *motion = [CMMotionManager new];
+  CHECK(!motion.accelerometerAvailable && !motion.gyroAvailable && !motion.deviceMotionAvailable &&
+        !motion.magnetometerAvailable);
+  SAME(motion.accelerometerData, nil);
+  CHECK(![CMPedometer isStepCountingAvailable] && ![CMMotionActivityManager isActivityAvailable] &&
+        ![CMAltimeter isRelativeAltitudeAvailable]);
+  CTTelephonyNetworkInfo *phone = [CTTelephonyNetworkInfo new];
+  SAME(phone.subscriberCellularProvider, nil);
+  SAME(phone.currentRadioAccessTechnology, nil);
+  if (ATTrackingManager.trackingAuthorizationStatus == ATTrackingManagerAuthorizationStatusNotDetermined)
+    SAME(ASIdentifierManager.sharedManager.advertisingIdentifier.UUIDString, @"00000000-0000-0000-0000-000000000000");
+
+  Shop *shop = [Shop new];
+  shop.said = [NSMutableArray array];
+  SKProductsRequest *request = [[SKProductsRequest alloc] initWithProductIdentifiers:[NSSet setWithObject:@"gems"]];
+  request.delegate = shop;
+  [request start];
+  WAIT(shop.said.count == 2);
+  SAME([shop.said componentsJoinedByString:@", "], @"0 products, gems, finished");
+  [shop.said removeAllObjects];
+  SKPaymentQueue *queue = SKPaymentQueue.defaultQueue;
+  CHECK([SKPaymentQueue canMakePayments]);
+  [queue addTransactionObserver:shop];
+  SKMutablePayment *payment = [SKMutablePayment new];
+  payment.productIdentifier = @"gems";
+  INT(payment.quantity, 1);
+  [queue addPayment:payment];
+  WAIT(shop.said.count == 2);
+  SAME([shop.said componentsJoinedByString:@", "], @"gems 0 0, gems 2 0");
+  INT(queue.transactions.count, 0);
+  [queue removeTransactionObserver:shop];
+
+  NSPersistentContainer *data = [NSPersistentContainer persistentContainerWithName:@"Model"];
+  __block NSError *error = nil;
+  [data loadPersistentStoresWithCompletionHandler:^(NSPersistentStoreDescription *d, NSError *e) { error = e; }];
+  SAME(error.domain, NSCocoaErrorDomain);
+  NSError *fetch = nil;
+  SAME([data.viewContext executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Note"] error:&fetch], nil);
+  CHECK(fetch != nil);
+
+  SAME(thrown(^{ (void)[[SFSafariViewController alloc] initWithURL:[NSURL URLWithString:@"ftp://example.com"]]; }),
+       NSInvalidArgumentException);
+  UIActivityIndicatorView *spinner = [UIActivityIndicatorView new];
+  CHECK(!spinner.isAnimating);
+
+  __block id loaded = nil;
+  NSItemProvider *item = [[NSItemProvider alloc] initWithObject:@"text"];
+  CHECK([item canLoadObjectOfClass:[NSString class]] && ![item canLoadObjectOfClass:[UIImage class]]);
+  CHECK([item hasItemConformingToTypeIdentifier:@"public.text"]);
+  [item loadObjectOfClass:[NSString class] completionHandler:^(id o, NSError *e) { loaded = o ?: e; }];
+  WAIT(loaded);
+  SAME(loaded, @"text");
+}
+
+@interface Picks : NSObject <PHPickerViewControllerDelegate, CNContactPickerDelegate, SFSafariViewControllerDelegate>
+@end
+@implementation Picks
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+  [picker dismissViewControllerAnimated:YES completion:nil];
+  status(F(@"picked %d", (int)results.count));
+}
+- (void)contactPickerDidCancel:(CNContactPickerViewController *)picker { status(@"no contact"); }
+- (void)safariViewController:(SFSafariViewController *)c didCompleteInitialLoad:(BOOL)fine {
+  NSLog(@"safari loaded %d", fine);
+}
+- (void)safariViewControllerDidFinish:(SFSafariViewController *)c { status(@"safari done"); }
+@end
+void check_libraries(void) {
+  static Picks *picks;
+  picks = [Picks new];
+  if ([PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite] == PHAuthorizationStatusNotDetermined)
+    INT([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts], CNAuthorizationStatusNotDetermined);
+  NSError *error = nil;
+  if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] != CNAuthorizationStatusAuthorized) {
+    SAME([[CNContactStore new] unifiedContactsMatchingPredicate:[CNContact predicateForContactsMatchingName:@"A"]
+                                                    keysToFetch:@[]
+                                                          error:&error],
+         nil);
+    INT(error.code, CNErrorCodeAuthorizationDenied);
+  }
+  CNMutableContact *ada = [CNMutableContact new];
+  ada.givenName = @"Ada";
+  ada.familyName = @"Lovelace";
+  ada.phoneNumbers = @[ [CNLabeledValue labeledValueWithLabel:CNLabelHome
+                                                        value:[CNPhoneNumber phoneNumberWithStringValue:@"555 1234"]] ];
+  CNContact *copy = [ada copy];
+  ada.givenName = @"Augusta";
+  SAME([CNContactFormatter stringFromContact:copy style:CNContactFormatterStyleFullName], @"Ada Lovelace");
+  SAME(copy.phoneNumbers.firstObject.value.stringValue, @"555 1234");
+  SAME([CNLabeledValue localizedStringForLabel:CNLabelHome], @"home");
+  SAME(copy.nickname, @"");
+  SAME(CNContactGivenNameKey, @"givenName");
+
+  EKEventStore *store = [EKEventStore new];
+  EKEvent *event = [EKEvent eventWithEventStore:store];
+  CHECK(![store saveEvent:event span:EKSpanThisEvent error:&error]);
+  SAME(error.domain, EKErrorDomain);
+  INT(error.code, EKErrorNoCalendar);
+  INT([PHAsset fetchAssetsWithOptions:nil].count, 0);
+  SAME([PHAsset fetchAssetsWithMediaType:PHAssetMediaTypeImage options:nil].firstObject, nil);
+
+  button(@"Photos", ^{
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelReadWrite handler:^(PHAuthorizationStatus s) {
+      status(F(@"photos %d main %d old %d", (int)s, NSThread.isMainThread, (int)[PHPhotoLibrary authorizationStatus]));
+    }];
+  });
+  button(@"Contacts", ^{
+    [[CNContactStore new]
+        requestAccessForEntityType:CNEntityTypeContacts
+                 completionHandler:^(BOOL granted, NSError *e) { status(F(@"contacts %d %d", granted, (int)e.code)); }];
+  });
+  button(@"Calendar", ^{
+    [store requestAccessToEntityType:EKEntityTypeEvent completion:^(BOOL granted, NSError *e) {
+      status(F(@"calendar %d %d", granted, (int)[EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent]));
+    }];
+  });
+  button(@"Track", ^{
+    [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus s) {
+      BOOL zeros = [ASIdentifierManager.sharedManager.advertisingIdentifier.UUIDString hasPrefix:@"00000000-"];
+      status(F(@"tracking %d zeros %d", (int)s, zeros));
+    }];
+  });
+  button(@"Pick", ^{
+    PHPickerViewController *p = [[PHPickerViewController alloc] initWithConfiguration:[PHPickerConfiguration new]];
+    p.delegate = picks;
+    [root() presentViewController:p animated:YES completion:nil];
+  });
+  button(@"Person", ^{
+    CNContactPickerViewController *p = [CNContactPickerViewController new];
+    p.delegate = picks;
+    [root() presentViewController:p animated:YES completion:nil];
+  });
+  button(@"Safari", ^{
+    SFSafariViewController *p =
+        [[SFSafariViewController alloc] initWithURL:[NSURL URLWithString:@"http://127.0.0.1:9/page"]];
+    p.delegate = picks;
+    [root() presentViewController:p animated:YES completion:nil];
+  });
+}
+
+void check_accelerate(void) {
+  float a[4] = {1, 2, 3, 4}, b[4] = {4, 3, 2, 1}, c[4], one;
+  vDSP_vsub(b, 1, a, 1, c, 1, 4);  // a - b
+  NEAR(c[0], -3, 0);
+  NEAR(c[3], 3, 0);
+  vDSP_dotpr(a, 1, b, 1, &one, 4);
+  NEAR(one, 20, 0);
+  vDSP_rmsqv(a, 1, &one, 4);
+  NEAR(one, sqrt(7.5), 1e-6);
+  // The packed transform of a cosine of one turn in 8 samples: twice n/2 in the first bin.
+  float x[8], re[4], im[4];
+  for (int i = 0; i < 8; i++) x[i] = cosf(2 * (float)M_PI * i / 8);
+  DSPSplitComplex z = {re, im};
+  FFTSetup setup = vDSP_create_fftsetup(3, kFFTRadix2);
+  vDSP_ctoz((DSPComplex *)x, 2, &z, 1, 4);
+  vDSP_fft_zrip(setup, &z, 1, 3, kFFTDirection_Forward);
+  NEAR(re[1], 8, 1e-5);
+  NEAR(re[0] + im[0] + re[2] + im[2] + re[3] + im[3] + im[1], 0, 1e-5);
+  vDSP_destroy_fftsetup(setup);
+}

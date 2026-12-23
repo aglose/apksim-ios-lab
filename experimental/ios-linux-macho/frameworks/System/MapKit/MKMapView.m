@@ -120,10 +120,10 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 @property (nonatomic, weak) MKMapView *map;
 @end
 @interface MKMapView () <CLLocationManagerDelegate, UIGestureRecognizerDelegate>
-- (void)_apxDrawGround:(CGSize)size;
+- (void)_mapDrawGround:(CGSize)size;
 @end
 @implementation ApxMapGround
-- (void)drawRect:(CGRect)rect { [_map _apxDrawGround:self.bounds.size]; }
+- (void)drawRect:(CGRect)rect { [_map _mapDrawGround:self.bounds.size]; }
 @end
 
 @implementation MKMapView {
@@ -140,14 +140,14 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 }
 @synthesize userLocation = _userLocation;
 - (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [super initWithFrame:frame])) [self _apxStart];
+  if ((self = [super initWithFrame:frame])) [self _mapStart];
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [super initWithCoder:coder])) [self _apxStart];
+  if ((self = [super initWithCoder:coder])) [self _mapStart];
   return self;
 }
-- (void)_apxStart {
+- (void)_mapStart {
   apx_gap("MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)");
   self.clipsToBounds = YES;
   _annotations = [NSMutableArray array];
@@ -166,11 +166,11 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   _ground.map = self;
   _ground.contentMode = UIViewContentModeRedraw;
   [self addSubview:_ground];
-  UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxPan:)];
-  UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(_apxPinch:)];
-  UITapGestureRecognizer *twice = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxZoomIn:)];
+  UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_mapPan:)];
+  UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(_mapPinch:)];
+  UITapGestureRecognizer *twice = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_mapZoomIn:)];
   twice.numberOfTapsRequired = 2;
-  UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxTap:)];
+  UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_mapTap:)];
   for (UIGestureRecognizer *g in @[ pan, pinch, twice, tap ]) {
     g.delegate = self;
     if (g == pan || g == pinch) g.cancelsTouchesInView = YES;
@@ -188,14 +188,14 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   MKMapRect shown = _placed ? [self visibleMapRect] : _wanted;
   _ground.frame = self.bounds;
   _placed = YES;
-  [self _apxFit:shown insets:UIEdgeInsetsZero];
-  [self _apxMoved];
+  [self _mapFit:shown insets:UIEdgeInsetsZero];
+  [self _mapMoved];
   if ([_delegate respondsToSelector:@selector(mapView:regionDidChangeAnimated:)])
     [_delegate mapView:self regionDidChangeAnimated:NO];
 }
 
 // ---- The region ----
-- (void)_apxFit:(MKMapRect)r insets:(UIEdgeInsets)insets {
+- (void)_mapFit:(MKMapRect)r insets:(UIEdgeInsets)insets {
   CGSize size = _ground.bounds.size;
   double w = MAX(1, size.width - insets.left - insets.right), h = MAX(1, size.height - insets.top - insets.bottom);
   // From a few metres to the whole world.
@@ -203,19 +203,19 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   MKMapPoint middle = apx_middle(r);
   _origin.x = middle.x - (insets.left + w / 2) * _scale;
   _origin.y = middle.y - (insets.top + h / 2) * _scale;
-  [self _apxClamp];
+  [self _mapClamp];
 }
-- (void)_apxClamp {
+- (void)_mapClamp {
   double high = _ground.bounds.size.height * _scale;
   _origin.y = high >= MKMapSizeWorld.height ? (MKMapSizeWorld.height - high) / 2
                                             : MIN(MKMapSizeWorld.height - high, MAX(0, _origin.y));
 }
-- (void)_apxChange:(BOOL)animated by:(void (^)(void))change {
+- (void)_mapChange:(BOOL)animated by:(void (^)(void))change {
   id<MKMapViewDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(mapView:regionWillChangeAnimated:)])
     [d mapView:self regionWillChangeAnimated:animated];
   change();
-  [self _apxMoved];
+  [self _mapMoved];
   void (^done)(void) = ^{
     if ([d respondsToSelector:@selector(mapView:regionDidChangeAnimated:)])
       [d mapView:self regionDidChangeAnimated:animated];
@@ -230,7 +230,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 - (void)setVisibleMapRect:(MKMapRect)r edgePadding:(UIEdgeInsets)insets animated:(BOOL)animated {
   if (MKMapRectIsNull(r)) return;
   if (!_placed) _wanted = r;
-  else [self _apxChange:animated by:^{ [self _apxFit:r insets:insets]; }];
+  else [self _mapChange:animated by:^{ [self _mapFit:r insets:insets]; }];
 }
 - (MKMapRect)visibleMapRect {
   if (!_placed) return _wanted;
@@ -252,7 +252,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   if (!_placed) return region;
   MKMapPoint origin = _origin;
   double scale = _scale;
-  [self _apxFit:apx_rect_of_region(region) insets:UIEdgeInsetsZero];
+  [self _mapFit:apx_rect_of_region(region) insets:UIEdgeInsetsZero];
   MKCoordinateRegion fits = self.region;
   _origin = origin;
   _scale = scale;
@@ -266,10 +266,10 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   [self setVisibleMapRect:r animated:animated];
 }
 - (CLLocationCoordinate2D)centerCoordinate { return MKCoordinateForMapPoint(apx_middle([self visibleMapRect])); }
-- (CGPoint)_apxPlace:(MKMapPoint)p { return CGPointMake((p.x - _origin.x) / _scale, (p.y - _origin.y) / _scale); }
+- (CGPoint)_mapPlace:(MKMapPoint)p { return CGPointMake((p.x - _origin.x) / _scale, (p.y - _origin.y) / _scale); }
 - (CGPoint)convertCoordinate:(CLLocationCoordinate2D)c toPointToView:(UIView *)view {
   [self layoutIfNeeded];
-  CGPoint p = [self _apxPlace:MKMapPointForCoordinate(c)];
+  CGPoint p = [self _mapPlace:MKMapPointForCoordinate(c)];
   return view ? [self convertPoint:p toView:view] : p;
 }
 - (CLLocationCoordinate2D)convertPoint:(CGPoint)p toCoordinateFromView:(UIView *)view {
@@ -283,43 +283,43 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 }
 
 // ---- Fingers ----
-- (void)_apxFinger:(UIGestureRecognizer *)g {
+- (void)_mapFinger:(UIGestureRecognizer *)g {
   id<MKMapViewDelegate> d = _delegate;
   if (g.state == UIGestureRecognizerStateBegan) {
     self.userTrackingMode = MKUserTrackingModeNone;
     if ([d respondsToSelector:@selector(mapView:regionWillChangeAnimated:)])
       [d mapView:self regionWillChangeAnimated:NO];
   }
-  [self _apxMoved];
+  [self _mapMoved];
   if (g.state >= UIGestureRecognizerStateEnded && [d respondsToSelector:@selector(mapView:regionDidChangeAnimated:)])
     [d mapView:self regionDidChangeAnimated:NO];
 }
-- (void)_apxPan:(UIPanGestureRecognizer *)g {
+- (void)_mapPan:(UIPanGestureRecognizer *)g {
   if (!_scrollEnabled) return;
   CGPoint t = [g translationInView:self];
   [g setTranslation:CGPointZero inView:self];
   _origin.x -= t.x * _scale;
   _origin.y -= t.y * _scale;
-  [self _apxClamp];
-  [self _apxFinger:g];
+  [self _mapClamp];
+  [self _mapFinger:g];
 }
-- (void)_apxZoom:(double)factor at:(CGPoint)p {
+- (void)_mapZoom:(double)factor at:(CGPoint)p {
   double scale = MIN(MKMapSizeWorld.width / _ground.bounds.size.width, MAX(0.5, _scale / factor));
   _origin.x += p.x * (_scale - scale);
   _origin.y += p.y * (_scale - scale);
   _scale = scale;
-  [self _apxClamp];
+  [self _mapClamp];
 }
-- (void)_apxPinch:(UIPinchGestureRecognizer *)g {
+- (void)_mapPinch:(UIPinchGestureRecognizer *)g {
   if (!_zoomEnabled || g.scale <= 0) return;
-  [self _apxZoom:g.scale at:[g locationInView:self]];
+  [self _mapZoom:g.scale at:[g locationInView:self]];
   g.scale = 1;
-  [self _apxFinger:g];
+  [self _mapFinger:g];
 }
-- (void)_apxZoomIn:(UITapGestureRecognizer *)g {
-  if (_zoomEnabled) [self _apxChange:YES by:^{ [self _apxZoom:2 at:[g locationInView:self]]; }];
+- (void)_mapZoomIn:(UITapGestureRecognizer *)g {
+  if (_zoomEnabled) [self _mapChange:YES by:^{ [self _mapZoom:2 at:[g locationInView:self]]; }];
 }
-- (void)_apxTap:(UITapGestureRecognizer *)g {
+- (void)_mapTap:(UITapGestureRecognizer *)g {
   CGPoint p = [g locationInView:self];
   for (id<MKAnnotation> a in _annotations.reverseObjectEnumerator) {
     MKAnnotationView *v = [_views objectForKey:a];
@@ -356,7 +356,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
       [(NSObject *)a addObserver:self forKeyPath:@"coordinate" options:0 context:(void *)&MKMapSizeWorld];
     [views addObject:v];
   }
-  [self _apxPlaceViews];
+  [self _mapPlaceViews];
   if (views.count && [_delegate respondsToSelector:@selector(mapView:didAddAnnotationViews:)])
     [_delegate mapView:self didAddAnnotationViews:views];
 }
@@ -364,22 +364,22 @@ REDRAWN(GlyphText, NSString *, _glyphText)
                       ofObject:(id)object
                         change:(NSDictionary *)change
                        context:(void *)context {
-  if (context == (void *)&MKMapSizeWorld) ApxOnMain(^{ [self _apxPlaceViews]; });
+  if (context == (void *)&MKMapSizeWorld) ApxOnMain(^{ [self _mapPlaceViews]; });
   else [super observeValueForKeyPath:path ofObject:object change:change context:context];
 }
-- (void)_apxDrop:(id<MKAnnotation>)a {
+- (void)_mapDrop:(id<MKAnnotation>)a {
   if ([(id)a respondsToSelector:@selector(setCoordinate:)])
     [(NSObject *)a removeObserver:self forKeyPath:@"coordinate" context:(void *)&MKMapSizeWorld];
 }
 - (void)dealloc {
-  for (id<MKAnnotation> a in _annotations) [self _apxDrop:a];
+  for (id<MKAnnotation> a in _annotations) [self _mapDrop:a];
 }
 - (void)removeAnnotation:(id<MKAnnotation>)a { [self removeAnnotations:@[ a ]]; }
 - (void)removeAnnotations:(NSArray *)gone {
   for (id<MKAnnotation> a in [gone copy]) {
     MKAnnotationView *v = [_views objectForKey:a];
     if (!v) continue;
-    [self _apxDrop:a];
+    [self _mapDrop:a];
     [_annotations removeObjectIdenticalTo:a];
     [_selected removeObjectIdenticalTo:a];
     [_views removeObjectForKey:a];
@@ -413,21 +413,21 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   v.annotation = a;
   return v;
 }
-- (void)_apxPlaceViews {
+- (void)_mapPlaceViews {
   if (!_placed) return;
   CGRect near = CGRectInset(self.bounds, -100, -100);
   for (id<MKAnnotation> a in _annotations) {
     MKAnnotationView *v = [_views objectForKey:a];
     CLLocationCoordinate2D c = a.coordinate;
-    CGPoint p = CLLocationCoordinate2DIsValid(c) ? [self _apxPlace:MKMapPointForCoordinate(c)] : CGPointMake(-1e6, 0);
+    CGPoint p = CLLocationCoordinate2DIsValid(c) ? [self _mapPlace:MKMapPointForCoordinate(c)] : CGPointMake(-1e6, 0);
     BOOL seen = CGRectContainsPoint(near, p);
     v.hidden = !seen;
     if (seen) v.center = CGPointMake(p.x + v.centerOffset.x, p.y + v.centerOffset.y);
   }
 }
-- (void)_apxMoved {
+- (void)_mapMoved {
   if (!_placed) return;
-  [self _apxPlaceViews];
+  [self _mapPlaceViews];
   [_ground setNeedsDisplay];
   if ([_delegate respondsToSelector:@selector(mapViewDidChangeVisibleRegion:)])
     [_delegate mapViewDidChangeVisibleRegion:self];
@@ -446,7 +446,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   [_selected addObject:a];
   [v setSelected:YES animated:animated];
   [self bringSubviewToFront:v];
-  if (v.canShowCallout && [(id)a respondsToSelector:@selector(title)] && a.title.length) [self _apxOpenCallout:v];
+  if (v.canShowCallout && [(id)a respondsToSelector:@selector(title)] && a.title.length) [self _mapOpenCallout:v];
   if ([_delegate respondsToSelector:@selector(mapView:didSelectAnnotationView:)])
     [_delegate mapView:self didSelectAnnotationView:v];
 }
@@ -460,7 +460,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   if ([_delegate respondsToSelector:@selector(mapView:didDeselectAnnotationView:)])
     [_delegate mapView:self didDeselectAnnotationView:v];
 }
-- (void)_apxOpenCallout:(MKAnnotationView *)v {
+- (void)_mapOpenCallout:(MKAnnotationView *)v {
   id<MKAnnotation> a = v.annotation;
   UIStackView *text = [[UIStackView alloc] init];
   text.axis = UILayoutConstraintAxisVertical;
@@ -485,9 +485,9 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   for (UIView *one in
        [NSArray arrayWithObjects:v.leftCalloutAccessoryView ?: (id)row, v.rightCalloutAccessoryView, nil])
     if ([one isKindOfClass:[UIControl class]]) {
-      [(UIControl *)one removeTarget:self action:@selector(_apxAccessory:)
+      [(UIControl *)one removeTarget:self action:@selector(_mapAccessory:)
                     forControlEvents:UIControlEventTouchUpInside];
-      [(UIControl *)one addTarget:self action:@selector(_apxAccessory:) forControlEvents:UIControlEventTouchUpInside];
+      [(UIControl *)one addTarget:self action:@selector(_mapAccessory:) forControlEvents:UIControlEventTouchUpInside];
     }
   CGSize s = [row systemLayoutSizeFittingSize:UILayoutFittingCompressedSize];
   UIView *box =
@@ -503,7 +503,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   box.center =
       CGPointMake(v.bounds.size.width / 2 + v.calloutOffset.x, -box.bounds.size.height / 2 - 6 + v.calloutOffset.y);
 }
-- (void)_apxAccessory:(UIControl *)control {
+- (void)_mapAccessory:(UIControl *)control {
   MKAnnotationView *v = [self viewForAnnotation:_selected.firstObject];
   if (v && [_delegate respondsToSelector:@selector(mapView:annotationView:calloutAccessoryControlTapped:)])
     [_delegate mapView:self annotationView:v calloutAccessoryControlTapped:control];
@@ -558,7 +558,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 - (MKOverlayRenderer *)rendererForOverlay:(id<MKOverlay>)o { return [_renderers objectForKey:o]; }
 
 // Lines at round degrees, a few to a screen, with their names at the edges.
-- (void)_apxDrawGround:(CGSize)size {
+- (void)_mapDrawGround:(CGSize)size {
   CGContextRef context = UIGraphicsGetCurrentContext();
   BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark || _mapType == MKMapTypeSatellite ||
               _mapType == MKMapTypeHybrid;
@@ -590,7 +590,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
     [line setFill];
   }
   for (double v = ceil(south / step) * step; v <= north; v += step) {
-    CGFloat y = [self _apxPlace:MKMapPointForCoordinate(CLLocationCoordinate2DMake(v, 0))].y;
+    CGFloat y = [self _mapPlace:MKMapPointForCoordinate(CLLocationCoordinate2DMake(v, 0))].y;
     UIRectFill(CGRectMake(0, round(y), size.width, 1));
     [[NSString stringWithFormat:@"%.*f°%@", digits, fabs(v), v < 0 ? @"S" : @"N"] drawAtPoint:CGPointMake(3, y + 2)
                                                                                withAttributes:a];
@@ -599,7 +599,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   MKMapRect seen = [self visibleMapRect];
   for (id<MKOverlay> o in _overlays)
     if (MKMapRectIntersectsRect(seen, MKMapRectInset(o.boundingMapRect, -20 * _scale, -20 * _scale)))
-      [[_renderers objectForKey:o] apxDraw:context place:^(MKMapPoint p) { return [self _apxPlace:p]; }];
+      [[_renderers objectForKey:o] apxDraw:context place:^(MKMapPoint p) { return [self _mapPlace:p]; }];
 }
 
 // ---- Where the user is ----
@@ -620,7 +620,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   if (!_showsUserLocation) return;
   _userLocation.location = locations.lastObject;
   if (![_views objectForKey:_userLocation]) [self addAnnotation:_userLocation];
-  [self _apxPlaceViews];
+  [self _mapPlaceViews];
   if (_userTrackingMode != MKUserTrackingModeNone) [self setCenterCoordinate:_userLocation.coordinate animated:YES];
   if ([_delegate respondsToSelector:@selector(mapView:didUpdateUserLocation:)])
     [_delegate mapView:self didUpdateUserLocation:_userLocation];
