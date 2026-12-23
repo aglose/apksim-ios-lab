@@ -22,6 +22,7 @@
 @property(nonatomic, readonly) CGFloat baseline;      // y
 @property(nonatomic, readonly) CGFloat ascent, descent;  // of its tallest text, both positive
 @property(nonatomic, readonly) BOOL truncated;
+@property(nonatomic, readonly) BOOL rightToLeft;  // the paragraph's direction: its own, or that of its first letter
 @end
 
 @interface ApxTextLayout : NSObject
@@ -75,7 +76,14 @@
 // Caret of zero width before the character at index (index == length: after the last one, on a line of its own below
 // when that is a newline).
 - (CGRect)caretRectForIndex:(NSUInteger)index;
-// One rect per line the range touches (selection highlight).
+// One rect per line the range touches (selection highlight), more where text of both directions stands on it.
 - (NSArray<NSValue *> *)rectsForRange:(NSRange)range;
 - (NSUInteger)lineIndexForCharacterIndex:(NSUInteger)index;
+
+// ---- Right-to-left text ----
+// The order on a line is that of the Unicode bidirectional algorithm, Arabic letters are joined, and a lam with its
+// alef is one character for carets and hits.
+- (BOOL)rightToLeftAtIndex:(NSUInteger)index;
+// What is drawn for the characters: joined letters, turned brackets.
+- (void)getCharacters:(uint16_t *)out range:(NSRange)range;
 @end

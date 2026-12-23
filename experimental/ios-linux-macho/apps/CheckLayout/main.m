@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
     guides();
     visual();
     stacks();
+    questions();
   }
   printf("%s CheckLayout: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
   exit(failures ? 1 : 0);

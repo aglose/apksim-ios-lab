@@ -18,8 +18,34 @@ typedef NS_ENUM(NSInteger, UISplitViewControllerColumn) {
   UISplitViewControllerColumnPrimary, UISplitViewControllerColumnSupplementary, UISplitViewControllerColumnSecondary,
   UISplitViewControllerColumnCompact,
 };
+typedef NS_ENUM(NSInteger, UISplitViewControllerSplitBehavior) {
+  UISplitViewControllerSplitBehaviorAutomatic, UISplitViewControllerSplitBehaviorTile,
+  UISplitViewControllerSplitBehaviorOverlay, UISplitViewControllerSplitBehaviorDisplace,
+};
+typedef NS_ENUM(NSInteger, UISplitViewControllerPrimaryEdge) {
+  UISplitViewControllerPrimaryEdgeLeading, UISplitViewControllerPrimaryEdgeTrailing,
+};
+typedef NS_ENUM(NSInteger, UISplitViewControllerBackgroundStyle) {
+  UISplitViewControllerBackgroundStyleNone, UISplitViewControllerBackgroundStyleSidebar,
+};
+typedef NS_ENUM(NSInteger, UISplitViewControllerDisplayModeButtonVisibility) {
+  UISplitViewControllerDisplayModeButtonVisibilityAutomatic, UISplitViewControllerDisplayModeButtonVisibilityNever,
+  UISplitViewControllerDisplayModeButtonVisibilityAlways,
+};
+UIKIT_EXTERN const CGFloat UISplitViewControllerAutomaticDimension;
 @protocol UISplitViewControllerDelegate
 @optional
+- (void)splitViewController:(UISplitViewController *)svc
+    willChangeToDisplayMode:(UISplitViewControllerDisplayMode)displayMode;
+- (UIViewController *)primaryViewControllerForExpandingSplitViewController:(UISplitViewController *)splitViewController;
+- (UIViewController *)splitViewController:(UISplitViewController *)splitViewController
+    separateSecondaryViewControllerFromPrimaryViewController:(UIViewController *)primaryViewController;
+- (UISplitViewControllerDisplayMode)splitViewController:(UISplitViewController *)svc
+           displayModeForExpandingToProposedDisplayMode:(UISplitViewControllerDisplayMode)proposedDisplayMode;
+- (void)splitViewControllerDidCollapse:(UISplitViewController *)svc;
+- (void)splitViewControllerDidExpand:(UISplitViewController *)svc;
+- (void)splitViewController:(UISplitViewController *)svc willShowColumn:(UISplitViewControllerColumn)column;
+- (void)splitViewController:(UISplitViewController *)svc willHideColumn:(UISplitViewControllerColumn)column;
 - (BOOL)splitViewController:(UISplitViewController *)splitViewController showViewController:(UIViewController *)vc
                      sender:(id)sender;
 - (BOOL)splitViewController:(UISplitViewController *)splitViewController showDetailViewController:(UIViewController *)vc
@@ -40,7 +66,14 @@ typedef NS_ENUM(NSInteger, UISplitViewControllerColumn) {
 @property (nonatomic, readonly, getter=isCollapsed) BOOL collapsed;
 @property (nonatomic) UISplitViewControllerDisplayMode preferredDisplayMode;
 @property (nonatomic, readonly) UISplitViewControllerDisplayMode displayMode;
-@property (nonatomic) NSInteger preferredSplitBehavior;
+@property (nonatomic) UISplitViewControllerSplitBehavior preferredSplitBehavior;
+@property (nonatomic, readonly) UISplitViewControllerSplitBehavior splitBehavior;
+@property (nonatomic) UISplitViewControllerPrimaryEdge primaryEdge;
+@property (nonatomic) UISplitViewControllerBackgroundStyle primaryBackgroundStyle;
+@property (nonatomic) UISplitViewControllerDisplayModeButtonVisibility displayModeButtonVisibility;
+@property (nonatomic, readonly) CGFloat primaryColumnWidth, supplementaryColumnWidth;
+@property (nonatomic) CGFloat preferredSupplementaryColumnWidth, preferredSupplementaryColumnWidthFraction,
+    minimumSupplementaryColumnWidth, maximumSupplementaryColumnWidth;
 @property (nonatomic, readonly) UIBarButtonItem *displayModeButtonItem;
 @property (nonatomic) CGFloat preferredPrimaryColumnWidthFraction, minimumPrimaryColumnWidth, maximumPrimaryColumnWidth,
     preferredPrimaryColumnWidth;

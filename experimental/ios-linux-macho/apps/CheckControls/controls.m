@@ -103,6 +103,8 @@ static void buttons(void) {
 
   __block int runs = 0;
   UIAction *a = [UIAction actionWithTitle:@"Act" image:nil identifier:nil handler:^(UIAction *x) { runs++; }];
+  SAME([UIButton buttonWithType:UIButtonTypeClose].accessibilityLabel, @"Close", "a close button says so");
+  SAME([UIButton buttonWithType:UIButtonTypeDetailDisclosure].accessibilityLabel, @"More Info", "and one for details");
   UIButton *c = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:a];
   SAME(c.currentTitle, @"Act", "titled by its action");
   [c sendActionsForControlEvents:UIControlEventTouchUpInside];

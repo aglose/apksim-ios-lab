@@ -126,7 +126,7 @@ typedef struct {
   int n, cap;
   Relation *rel;
   int nrel, relcap;
-  BOOL mixed, readable;
+  BOOL mixed, readable, open;  // open: leave undetermined what the constraints do
   LSolver *solver[2];
 } Build;
 
@@ -180,6 +180,8 @@ static int axis_of(NSLayoutAttribute a) {
       return 0;
   }
 }
+
+int apx_layout_axis(NSLayoutAttribute a) { return axis_of(a); }
 
 static BOOL guide_of(id item) { return [item isKindOfClass:[UILayoutGuide class]]; }
 
@@ -316,12 +318,13 @@ static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL c
   }
 }
 
+static BOOL is_size(NSLayoutAttribute a) { return a == NSLayoutAttributeWidth || a == NSLayoutAttributeHeight; }
 static void relation_terms(Build *b, const Relation *r, Expr *e) {
   NSLayoutConstraint *k = r->k;
   BOOL rtl = k->_installedOn.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
   NSLayoutAttribute a = k->_attribute1;
-  BOOL leading = a == NSLayoutAttributeLeading || a == NSLayoutAttributeTrailing || a == NSLayoutAttributeLeadingMargin ||
-                 a == NSLayoutAttributeTrailingMargin;
+  BOOL leading = a == NSLayoutAttributeLeading || a == NSLayoutAttributeTrailing ||
+                 a == NSLayoutAttributeLeadingMargin || a == NSLayoutAttributeTrailingMargin;
   // From right to left a distance after the leading edge goes to the left.
   double way = rtl && leading ? -1 : 1;
   e->n = 0;
@@ -330,6 +333,12 @@ static void relation_terms(Build *b, const Relation *r, Expr *e) {
   if (r->minus1 >= 0) attribute(b, r->minus1, k->_minus1->_attribute, -way, NO, rtl, e);
   if (r->second >= 0) attribute(b, r->second, k->_attribute2, -k->_multiplier * way, k->_content2, rtl, e);
   if (r->minus2 >= 0) attribute(b, r->minus2, k->_minus2->_attribute, k->_multiplier * way, NO, rtl, e);
+  // Positions count from the edge of the view that holds the constraint, the items' from the host's: a multiplier tells them apart.
+  if (k->_multiplier == 1 || r->second < 0 || r->minus1 >= 0 || r->minus2 >= 0 || is_size(k->_attribute1) || is_size(k->_attribute2)) return;
+  int holder = item_for(b, k->_installedOn, NO), axis = axis_of(k->_attribute1);
+  double by = (k->_multiplier - 1) * way;
+  if (k->_installedOn != b->host) part(b, holder, axis, by, e);
+  if (way < 0) part(b, holder, axis + 2, by, e);
 }
 
 // The variables of one item along an axis, in terms of its parent's (made before it).
@@ -470,10 +479,7 @@ static LSolver *solve_axes(Build *b, int axes, BOOL report) {
           if (axes & 1 << axis) item_variables(b, j, axis, s);
       relation_terms(b, r, &e);
     }
-    if (!ls_add(s, e.t, e.n, e.c, (int)r->k->_relation, r->k->_priority, i) && report && !r->k->_reported) {
-      r->k->_reported = YES;
-      explain(b, axes, i);
-    }
+    if (!ls_add(s, e.t, e.n, e.c, (int)r->k->_relation, r->k->_priority, i) && report && !r->k->_reported) explain(b, axes, i);
   }
   for (int axis = 0; axis < 2; axis++) {
     if (!(axes & 1 << axis)) continue;
@@ -498,6 +504,7 @@ static LSolver *solve_axes(Build *b, int axes, BOOL report) {
     }
   }
   ls_solve(s);
+  if (b->open) return s;
   // Positions nothing determines: at the superview's origin.
   for (int axis = 0; axis < 2; axis++) {
     if (!(axes & 1 << axis)) continue;
@@ -517,6 +524,20 @@ static double value(Build *b, int item, int q) {
   return it->c[q] + (it->v[q] < 0 ? 0 : ls_value(b->solver[q & 1], it->v[q]));
 }
 
+// Margins and safe areas follow from where the views are, so before the first layout they are not what they will be.
+static BOOL uses_insets(NSLayoutConstraint *k) {
+  id items[] = {k->_rawFirst, k->_rawSecond, k->_minus1 ? k->_minus1->_item : nil, k->_minus2 ? k->_minus2->_item : nil};
+  for (int i = 0; i < 4; i++) {
+    if (!items[i] || !guide_of(items[i])) continue;
+    ApxGuideKind kind = ((UILayoutGuide *)items[i])->_kind;
+    if (kind == ApxGuideMargins || kind == ApxGuideReadable || kind == ApxGuideSafeArea) return YES;
+  }
+  NSLayoutAttribute sides[] = {k->_attribute1, k->_attribute2};
+  for (int i = 0; i < 2; i++)
+    if (sides[i] >= NSLayoutAttributeLeftMargin && sides[i] <= NSLayoutAttributeCenterYWithinMargins) return YES;
+  return NO;
+}
+
 static void explain(Build *b, int axes, int broken) {
   Item *saved = malloc((size_t)b->n * sizeof(Item));
   memcpy(saved, b->items, (size_t)b->n * sizeof(Item));
@@ -529,6 +550,7 @@ static void explain(Build *b, int axes, int broken) {
     for (int i = 0; i < b->n; i++) autoresizing(b, i, axis, s);
   }
   NSMutableString *list = [NSMutableString string];
+  BOOL insets = NO;
   for (int i = 0; i <= broken; i++) {
     Relation *r = &b->rel[i];
     if (axes != 3 && r->axis != axes - 1) continue;
@@ -538,14 +560,17 @@ static void explain(Build *b, int axes, int broken) {
     const int *tags;
     int count = ls_conflict(s, &tags);
     for (int j = 0; j < count; j++)
-      if (tags[j] >= 0) [list appendFormat:@"%@\n    \"%@\"", list.length ? @"," : @"", b->rel[tags[j]].k];
+      if (tags[j] >= 0) {
+        [list appendFormat:@"%@\n    \"%@\"", list.length ? @"," : @"", b->rel[tags[j]].k];
+        insets |= uses_insets(b->rel[tags[j]].k);
+      }
   }
   ls_free(s);
   b->nrel = nrel;
   b->n = n;
   memcpy(b->items, saved, (size_t)n * sizeof(Item));
   free(saved);
-  NSLog(@"[LayoutConstraints] Unable to simultaneously satisfy constraints.\n"
+  NSString *text = [NSString stringWithFormat:@"[LayoutConstraints] Unable to simultaneously satisfy constraints.\n"
         @"\tProbably at least one of the constraints in the following list is one you don't want. \n"
         @"\tTry this: \n"
         @"\t\t(1) look at each constraint and try to figure out which you don't expect; \n"
@@ -555,7 +580,27 @@ static void explain(Build *b, int axes, int broken) {
         @"The methods in the UIConstraintBasedLayoutDebugging category on UIView listed in <UIKitCore/UIView.h> may "
         @"also be "
         @"helpful.",
-        list, b->rel[broken].k);
+        list, b->rel[broken].k];
+  NSLayoutConstraint *k = b->rel[broken].k;
+  ApxEngine *engine = apx_state(b->host)->engine;
+  if (!insets || !engine || b->fitting) {
+    k->_reported = YES;
+    NSLog(@"%@", text);
+    return;
+  }
+  if (!engine->doubts) {
+    engine->doubts = [NSMutableDictionary dictionary];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      NSDictionary *left = engine->doubts;
+      engine->doubts = nil;
+      for (NSString *said in left) {
+        NSLayoutConstraint *one = left[said];
+        if (!one->_reported) NSLog(@"%@", said);
+        one->_reported = YES;
+      }
+    });
+  }
+  engine->doubts[text] = k;
 }
 
 static CGSize intrinsic_size(UIView *view, ApxLayoutState *s) {
@@ -680,6 +725,7 @@ static void solve_engine(ApxEngine *e) {
   UIView *host = e->host;
   for (int round = 0; round < 3; round++) {
     e->dirty = NO;
+    [e->doubts removeAllObjects];
     e->size = host.bounds.size;
     Build b;
     build_start(&b, host, NO);
@@ -1038,22 +1084,138 @@ ANCHOR(widthAnchor, NSLayoutAttributeWidth, NSLayoutDimension)
 ANCHOR(heightAnchor, NSLayoutAttributeHeight, NSLayoutDimension)
 @end
 
-@implementation UIView (UIConstraintBasedLayoutDebugging)
-- (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayoutForAxis:(UILayoutConstraintAxis)axis {
-  apx_gap("-[UIView constraintsAffectingLayoutForAxis:]: only the constraints on the view itself are listed");
-  NSMutableArray *found = [NSMutableArray array];
-  for (UIView *v = self; v; v = v.superview)
-    for (NSLayoutConstraint *k in apx_state(v)->constraints)
-      if ((k->_rawFirst == self && axis_of(k->_attribute1) == axis) ||
-          (k->_rawSecond == self && axis_of(k->_attribute2) == axis))
-        [found addObject:k];
+// ---- Questions about the solution ----
+
+// What is asked about along an axis: an attribute of the item, or its place in its superview (q = axis) or size.
+static double quantity(Build *b, int index, int q, NSLayoutAttribute a, Expr *e) {
+  Item *it = &b->items[index];
+  e->n = 0, e->c = 0;
+  if (a != NSLayoutAttributeNotAnAttribute) {
+    UIView *view = it->guide ? ((UILayoutGuide *)it->obj)->_owner : it->obj;
+    BOOL rtl = view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    attribute(b, index, a, 1, NO, rtl, e);
+  } else {
+    part(b, index, q, 1, e);
+    if (q < 2 && it->parent >= 0) part(b, it->parent, q, -1, e);
+  }
+  double now = e->c;
+  for (int i = 0; i < e->n; i++) now += e->t[i].k * ls_value(b->solver[q & 1], e->t[i].var);
+  return now;
+}
+// The engine that places the item, solved again for a question; NO when no constraints place it.
+static BOOL ask(Build *b, id obj, BOOL guide, int *index) {
+  UIView *view = guide ? ((UILayoutGuide *)obj)->_owner : obj;
+  if (!view) return NO;
+  UIView *host = guide || !view.superview ? apx_content_host(view) : apx_content_host(view.superview);
+  if (!guide && is_host(view, apx_state(view)) && !apx_state(view)->outside) return NO;
+  apx_layout_prepare(host);
+  build_start(b, host, NO);
+  *index = item_for(b, obj, guide);
+  build_solve(b);
+  return YES;
+}
+static LSolver *solve_open(Build *b, int axis) {
+  int axes = b->mixed ? 3 : 1 << axis;
+  LSolver *old = b->solver[axis];
+  if (b->mixed) b->solver[1 - axis] = NULL;
+  ls_free(old);
+  b->open = YES;
+  return solve_axes(b, axes, NO);
+}
+// Ambiguous: a wish weaker than any constraint, in one direction or the other, moves it.
+BOOL apx_layout_ambiguous(id obj, BOOL guide, NSLayoutAttribute a) {
+  Build b;
+  int index;
+  if (!ask(&b, obj, guide, &index)) return NO;
+  BOOL found = NO;
+  for (int axis = 0; axis < 2 && !found; axis++) {
+    if (a != NSLayoutAttributeNotAnAttribute && axis_of(a) != axis) continue;
+    LSolver *s = solve_open(&b, axis);
+    for (int size = 0; size < (a == NSLayoutAttributeNotAnAttribute ? 2 : 1) && !found; size++) {
+      Expr e;
+      double now = quantity(&b, index, axis + 2 * size, a, &e);
+      for (int way = 0; way < 2 && !found && e.n; way++) {
+        ls_add(s, e.t, e.n, e.c - now + (way ? 100 : -100), L_EQ, 0.01 * (1 + way + 2 * size), -5);
+        ls_solve(s);
+        found = fabs(quantity(&b, index, axis + 2 * size, a, &e) - now) > 0.01;
+      }
+    }
+  }
+  build_end(&b);
   return found;
 }
-- (BOOL)hasAmbiguousLayout {
-  apx_gap("-[UIView hasAmbiguousLayout]: always NO");
-  return NO;
+// Those that keep the quantity from moving: what a required equation for another value contradicts, when all the
+// constraints that hold are required.
+NSArray<NSLayoutConstraint *> *apx_layout_affecting(id obj, BOOL guide, NSLayoutAttribute a, int axis) {
+  Build b;
+  int index;
+  if (!ask(&b, obj, guide, &index)) return @[];
+  NSMutableOrderedSet<NSLayoutConstraint *> *found = [NSMutableOrderedSet orderedSet];
+  int axes = b.mixed ? 3 : 1 << axis, quantities = a == NSLayoutAttributeNotAnAttribute ? 2 : 1;
+  Expr e;
+  BOOL *holds = calloc((size_t)b.nrel + 1, sizeof(BOOL)), *fits = calloc((size_t)b.n * 2, sizeof(BOOL));
+  for (int i = 0; i < b.nrel; i++) {
+    Relation *r = &b.rel[i];
+    if (axes != 3 && r->axis != axis) continue;
+    relation_terms(&b, r, &e);
+    double off = e.c;
+    for (int t = 0; t < e.n; t++) off += e.t[t].k * ls_value(b.solver[axis], e.t[t].var);
+    int way = (int)r->k->_relation;
+    holds[i] = way < 0 ? off < 1e-4 : way > 0 ? off > -1e-4 : fabs(off) < 1e-4;
+  }
+  int n = b.n;
+  for (int i = 0; i < n; i++)
+    for (int d = 0; d < 2; d++)
+      fits[i * 2 + d] = axes & 1 << d && !b.items[i].guide && b.items[i].v[d + 2] >= 0 && b.items[i].fit[d] >= 0 &&
+                        fabs(value(&b, i, d + 2) - b.items[i].fit[d]) < 1e-4;
+  double now[2];
+  for (int q = 0; q < quantities; q++) now[q] = quantity(&b, index, axis + 2 * q, a, &e);
+  LSolver *other = b.mixed ? NULL : b.solver[1 - axis];
+  ls_free(b.solver[axis]);
+  for (int test = 0; test < quantities * 2; test++) {
+    LSolver *s = ls_new(1);
+    for (int d = 0; d < 2; d++) {
+      if (!(axes & 1 << d)) continue;
+      b.solver[d] = s;
+      for (int i = 0; i < b.n; i++) item_variables(&b, i, d, s);
+      for (int i = 0; i < b.n; i++) autoresizing(&b, i, d, s);
+    }
+    for (int i = 0; i < b.nrel; i++) {
+      if (!holds[i]) continue;
+      relation_terms(&b, &b.rel[i], &e);
+      ls_add(s, e.t, e.n, e.c, (int)b.rel[i].k->_relation, L_REQUIRED, i);
+    }
+    for (int i = 0; i < n * 2; i++) {
+      if (!fits[i]) continue;
+      Item *it = &b.items[i / 2];
+      LTerm t = {it->v[i % 2 + 2], 1};
+      ls_add(s, &t, 1, it->c[i % 2 + 2] - it->fit[i % 2], L_EQ, L_REQUIRED, -3);
+    }
+    quantity(&b, index, axis + 2 * (test / 2), a, &e);
+    if (e.n && !ls_add(s, e.t, e.n, e.c - now[test / 2] + (test % 2 ? 1 : -1), L_EQ, L_REQUIRED, -5)) {
+      const int *tags;
+      int count = ls_conflict(s, &tags);
+      for (int i = 0; i < count; i++)
+        if (tags[i] >= 0) [found addObject:b.rel[tags[i]].k];
+    }
+    ls_free(s);
+  }
+  b.solver[0] = other;
+  b.solver[1] = NULL;
+  free(holds);
+  free(fits);
+  build_end(&b);
+  return found.array;
 }
-- (void)exerciseAmbiguityInLayout {}
+
+@implementation UIView (UIConstraintBasedLayoutDebugging)
+- (NSArray<NSLayoutConstraint *> *)constraintsAffectingLayoutForAxis:(UILayoutConstraintAxis)axis {
+  return apx_layout_affecting(self, NO, NSLayoutAttributeNotAnAttribute, (int)axis);
+}
+- (BOOL)hasAmbiguousLayout { return apx_layout_ambiguous(self, NO, NSLayoutAttributeNotAnAttribute); }
+- (void)exerciseAmbiguityInLayout {
+  if (self.hasAmbiguousLayout) apx_gap("-[UIView exerciseAmbiguityInLayout]: the view stays where it is");
+}
 @end
 
 @implementation UIView (ApxLayoutInternal)

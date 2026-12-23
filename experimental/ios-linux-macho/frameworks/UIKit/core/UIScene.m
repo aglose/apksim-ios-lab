@@ -230,7 +230,7 @@ void ApxKeep(id object) {
 - (NSArray<UIWindow *> *)windows {
   NSMutableArray *mine = [NSMutableArray array];
   for (UIWindow *w in ApxWindows) {
-    if (w->_scene == self) [mine addObject:w];
+    if (w->_scene == self && ![w _apxIsSystem]) [mine addObject:w];
   }
   return mine;
 }

@@ -2,11 +2,11 @@
 //   node expect.js [HOW_MANY_LOCALES] > Expected.h        needs a node built with ICU 73, such as 20.8: node -p process.versions.icu
 // Where iOS is known to differ from ICU's own data, `apple` says how.
 const locales = ['en_US', 'en_GB', 'de_DE', 'fr_FR', 'es_ES', 'it_IT', 'nl_NL', 'pt_BR', 'ja_JP', 'zh_CN', 'ko_KR', 'ru_RU', 'sv_SE',
-  'en_AU', 'en_CA', 'fr_CA', 'de_AT', 'de_CH', 'es_MX', 'pt_PT', 'zh_TW', 'da_DK', 'nb_NO', 'fi_FI', 'pl_PL', 'uk_UA', 'cs_CZ'].slice(0, process.argv[2] || 21);
+  'en_AU', 'en_CA', 'fr_CA', 'de_AT', 'de_CH', 'es_MX', 'pt_PT', 'zh_TW', 'he_IL', 'ar_EG', 'ar_AE', 'da_DK', 'nb_NO', 'fi_FI', 'pl_PL', 'uk_UA', 'cs_CZ'].slice(0, process.argv[2] || 24);
 const currency = {US: 'USD', GB: 'GBP', AU: 'AUD', CA: 'CAD', CH: 'CHF', MX: 'MXN', BR: 'BRL', JP: 'JPY', CN: 'CNY', KR: 'KRW', RU: 'RUB',
-  SE: 'SEK', TW: 'TWD', DK: 'DKK', NO: 'NOK', PL: 'PLN', TR: 'TRY', UA: 'UAH', CZ: 'CZK'};
+  SE: 'SEK', TW: 'TWD', DK: 'DKK', NO: 'NOK', PL: 'PLN', TR: 'TRY', UA: 'UAH', CZ: 'CZK', IL: 'ILS', EG: 'EGP', AE: 'AED'};
 if (!process.versions.icu.startsWith('73.')) throw new Error('needs ICU 73, this is ' + process.versions.icu);
-const quote = s => '"' + s.replace(/["\\]/g, '\\$&').replace(/[\u00a0\u00ad\u2009\u200e\u200f\u202f]/g,
+const quote = s => '"' + s.replace(/["\\]/g, '\\$&').replace(/[\u00a0\u00ad\u2009\u200e\u200f\u202f\u061c]/g,
   c => [...Buffer.from(c)].map(b => '\\' + b.toString(8).padStart(3, '0')).join('')) + '"';
 // V8 writes a plain space for the narrow no-break one in dates; CLDR 43 has it before am and pm, and the year's mark in ru and uk.
 const narrow = s => s.replace(/ (?=[ap]\.?m\b)/ig, '\u202f').replace(/(20\d\d) (?=[гр]\.)/g, '$1\u202f');

@@ -3,6 +3,7 @@
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIGraphics.h>
+#import "Bidi.h"
 #import "CoreGraphics/CGPrivate.h"
 #import "UIFont_Private.h"
 #import "UIImage_Private.h"
@@ -34,13 +35,16 @@ typedef struct {
   int ellipsisRun;
   bool wrapped;                 // the paragraph goes on after this line
   CGFloat clip;                 // > 0: drawn only this far from the layout's left edge
+  bool rtl;                     // its paragraph reads from right to left
+  CGFloat dots;                 // left edge of the ellipsis, and whether it is among right-to-left text (_level only)
+  bool dotsRtl;
 } Line;
 
 @interface ApxTextLine ()
 @property(nonatomic) NSRange range, visibleRange;
 @property(nonatomic) CGRect rect, usedRect;
 @property(nonatomic) CGFloat baseline, ascent, descent;
-@property(nonatomic) BOOL truncated;
+@property(nonatomic) BOOL truncated, rightToLeft;
 @end
 @implementation ApxTextLine
 - (NSString *)description {
@@ -80,16 +84,14 @@ static bool closes(uint32_t c) {  // never first on a line
                                  0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015,
                                  0x301C, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
                                  0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FB,
-                                 0x30FC, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D, 0};
+                                 0x30FC, 0x060C, 0x061B, 0x061F, 0x06D4, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B,
+                                 0xFF1F, 0xFF3D, 0xFF5D, 0};
   return in(c, set);
 }
 static bool opens(uint32_t c) {  // never last
   static const uint16_t set[] = {'(',    '[',    '{',    0x2018, 0x201C, 0x3008, 0x300A, 0x300C,
                                  0x300E, 0x3010, 0x3014, 0xFF08, 0xFF3B, 0xFF5B, 0};
   return in(c, set);
-}
-static bool is_rtl(uint16_t c) {
-  return (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFE);
 }
 
 static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
@@ -102,6 +104,11 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
   uint16_t *_text;
   double *_advance;  // of a composed character at its first unit, 0 at the others
   bool *_inside;     // not the first unit of a composed character
+  // Only for text that has right-to-left characters or is to be read that way; NULL otherwise, and then none of the
+  // code for it runs.
+  uint16_t *_shaped;  // the text with joined Arabic letters
+  uint8_t *_level;    // UAX #9's embedding level, with 0x80 when the paragraph reads right to left
+  double *_left;      // left edge of every character on its line
   NSUInteger _length;
   Run *_runs;
   int _runCount;
@@ -123,8 +130,9 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
 }
 - (instancetype)init { return [self initWithAttributedString:nil size:CGSizeZero]; }
 - (void)free_ {
-  free(_text), free(_advance), free(_inside), free(_runs), free(_lines);
+  free(_text), free(_advance), free(_inside), free(_runs), free(_lines), free(_shaped), free(_level), free(_left);
   _text = NULL, _advance = NULL, _inside = NULL, _runs = NULL, _lines = NULL;
+  _shaped = NULL, _level = NULL, _left = NULL;
   _lineCount = _lineRoom = 0;
   _keep = nil;
 }
@@ -178,6 +186,13 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   _inside = calloc(_length + 1, sizeof *_inside);
   if (!_text || !_advance || !_inside) abort();
   [_attributedString.string getCharacters:_text range:NSMakeRange(0, _length)];
+  const uint16_t *text = _text;
+  bool mixed = !_secure && apx_bidi_needed(_text, _length);
+  if (mixed) {
+    text = _shaped = malloc(_length * sizeof *_shaped);
+    if (!_shaped) abort();
+    apx_arabic_shapes(_text, _length, _shaped);
+  }
   int room = 0;
   _runCount = 0;
   for (NSUInteger i = 0; i < _length;) {
@@ -214,7 +229,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
         _advance[from] = r->box.size.width + 2 * attachment.lineLayoutPadding;
         continue;
       }
-      apx_text_width(r->font, r->size, _text + from, to - from, _advance + from);
+      apx_text_width(r->font, r->size, text + from, to - from, _advance + from);
       double bullet = 0;
       if (_secure) {
         uint16_t dot = 0x2022;
@@ -233,7 +248,30 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     }
     i = end;
   }
+  if (mixed) [self directions_];
 }
+
+// Finds the level of every character, paragraph by paragraph.
+- (void)directions_ {
+  _level = malloc(_length + 1);
+  _left = calloc(_length + 1, sizeof *_left);
+  if (!_level || !_left) abort();
+  for (NSUInteger start = 0, end; start < _length; start = end + 1) {
+    for (end = start; end < _length && (!is_newline(_text[end]) || _text[end] == 0x2028);) end++;
+    NSWritingDirection direction = [self styleAt_:start].baseWritingDirection;
+    bool rtl = apx_bidi_levels(_text + start, end - start, direction == NSWritingDirectionNatural ? -1 : (int)direction,
+                               _level + start);
+    _level[end] = rtl;
+    for (NSUInteger i = start; i <= end; i++) {
+      if (i > start && _inside[i]) _level[i] = _level[i - 1];
+      else _level[i] |= rtl << 7;
+    }
+  }
+  for (int i = 0; i < _runCount; i++)
+    if (_runs[i].attributes[NSWritingDirectionAttributeName])
+      apx_gap("NSWritingDirectionAttributeName: the characters' own direction counts");
+}
+- (int)level_:(NSUInteger)i in:(Line *)l { return i >= l->visible ? l->rtl : _level[i] & 0x7F; }
 
 - (int)runAt_:(NSUInteger)index {
   int lo = 0, hi = _runCount - 1;
@@ -331,18 +369,21 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   CGFloat bottom = _limitsToHeight && _size.height > 0 && _size.height < UNLIMITED ? _size.height + SLOP : INFINITY;
   NSUInteger max = _maximumNumberOfLines > 0 ? _maximumNumberOfLines : NSUIntegerMax;
   CGFloat y = 0;
-  bool rtl = false, full = false;
+  bool full = false;
   _usedWidth = 0;
   for (NSUInteger start = 0; !full;) {  // paragraphs
     if (start >= _length && start > 0 && !(_lineAfterLastNewline && is_newline(_text[_length - 1]))) break;
     NSUInteger end = start;
-    while (end < _length && !is_newline(_text[end])) rtl |= is_rtl(_text[end++]);
+    while (end < _length && !is_newline(_text[end])) end++;
     NSUInteger next = end < _length ? end + 1 : end;
     if (end + 1 < _length && _text[end] == '\r' && _text[end + 1] == '\n') next = end + 2;
     bool sameParagraph = end < _length && _text[end] == 0x2028;
     NSParagraphStyle *style = [self styleAt_:start];
     if (style.hyphenationFactor > 0 || style.usesDefaultHyphenation)
       apx_gap("NSParagraphStyle.hyphenationFactor: words are not hyphenated");
+    bool rtlStyle = style.baseWritingDirection == NSWritingDirectionRightToLeft;
+    if (rtlStyle && !_level && _length && !_secure) [self directions_];
+    bool rtl = _level && start < _length ? _level[start] >> 7 : rtlStyle;
     bool oneLine = _paragraphLineBreakModes && style.lineBreakMode >= NSLineBreakByClipping;
     bool byCharacter = style.lineBreakMode == NSLineBreakByCharWrapping || _truncation == NSLineBreakByCharWrapping;
     if (start > 0) y += style.paragraphSpacingBefore;
@@ -388,6 +429,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       l->top = y;
       l->baseline = y + drop;
       l->x = left;
+      l->rtl = rtl;
       y += l->height;
       [self finish_:l room:room style:style paragraphEnd:end];
       bool more = l->wrapped || (next < _length || (_lineAfterLastNewline && next > end));
@@ -402,7 +444,6 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (!sameParagraph) y += style.paragraphSpacing;
     start = next;
   }
-  if (rtl) apx_gap("text layout: right-to-left text is drawn left to right, without joining");
 
   Line *last = &_lines[_lineCount - 1];
   bool leftOver = last->end < _length && !(last->end == _length - 1 && is_newline(_text[last->end]));
@@ -421,7 +462,10 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   for (NSUInteger i = 0; i < _lineCount; i++) _usedWidth = fmax(_usedWidth, _lines[i].x + _lines[i].full);
   _usedHeight = last->top + last->height;
   // Alignment is relative to the widest line when the width has no limit.
-  for (NSUInteger i = 0; i < _lineCount; i++) [self align_:&_lines[i] width:width];
+  for (NSUInteger i = 0; i < _lineCount; i++) {
+    [self align_:&_lines[i] width:width];
+    if (_level) [self place_:&_lines[i]];
+  }
 }
 
 // The visible part of a line and its width.
@@ -510,31 +554,80 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
 - (void)align_:(Line *)l width:(CGFloat)width {
   NSParagraphStyle *style = [self styleAt_:l->start];
   NSTextAlignment how = style.alignment;
-  if (how == NSTextAlignmentNatural || how == NSTextAlignmentJustified) {
-    bool rtl = style.baseWritingDirection == NSWritingDirectionRightToLeft;
-    if (style.baseWritingDirection == NSWritingDirectionNatural)
-      for (NSUInteger i = l->start; i < l->visible; i++) {
-        if (is_rtl(_text[i])) {
-          rtl = true;
-          break;
-        }
-        if (is_letter(_text[i]) || is_ideographic(_text[i])) break;
-      }
-    if (how == NSTextAlignmentNatural || !l->wrapped) how = rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
-  }
+  if (how == NSTextAlignmentNatural || (how == NSTextAlignmentJustified && !l->wrapped))
+    how = l->rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
   CGFloat total = isinf(width) ? _usedWidth : width;
   CGFloat right = style.tailIndent > 0 ? fmin(style.tailIndent, total) : total + (isinf(width) ? 0 : style.tailIndent);
+  if (l->rtl) {  // indents count from the right
+    CGFloat lead = l->x;
+    l->x = total - right;
+    right = total - lead;
+    if (l->clip > 0) l->clip = right;
+    if (l->width > right - l->x) l->x = right - l->width;  // what does not fit is over the left edge
+  }
   CGFloat spare = fmax(right - l->x - l->width, 0);
   if (how == NSTextAlignmentCenter) l->x += spare / 2;
   if (how == NSTextAlignmentRight) l->x += spare;
   if (how == NSTextAlignmentJustified && spare > 0) {
     NSUInteger spaces = 0;
     for (NSUInteger i = l->start; i < l->visible; i++) spaces += _text[i] == ' ' || _text[i] == 0xA0;
-    if (!spaces) return;
+    if (!spaces) {
+      if (l->rtl) l->x += spare;
+      return;
+    }
     for (NSUInteger i = l->start; i < l->visible; i++)
       if (_text[i] == ' ' || _text[i] == 0xA0) _advance[i] += spare / spaces;
     l->width += spare;
     l->full = l->width;
+  }
+}
+
+// Where every character of a line stands when directions are mixed (UAX #9, L2), in whole composed characters.
+- (void)place_:(Line *)l {
+  typedef struct { NSUInteger at; CGFloat width; int level; } Item;
+  Item *items = malloc((l->visible - l->start + 1) * sizeof *items);
+  if (!items) abort();
+  int count = 0, highest = 0;
+  bool dots = l->ellipsis > 0;
+  for (NSUInteger i = l->start; i < l->visible || (dots && i == l->cutStart);) {
+    if (dots && i == l->cutStart) {
+      int before = i > l->start ? [self level_:i - 1 in:l] : l->rtl;
+      int after = l->cutEnd < l->visible ? [self level_:l->cutEnd in:l] : l->rtl;
+      int level = l->cutEnd >= l->visible || i == l->start ? l->rtl : before < after ? before : after;
+      items[count++] = (Item){NSNotFound, l->ellipsis, level};
+      dots = false;
+      i = l->cutEnd;
+    } else {
+      items[count++] = (Item){i, _advance[i], [self level_:i in:l]};
+      for (i++; i < l->visible && _inside[i] && !(dots && i == l->cutStart);) i++;
+    }
+    highest = MAX(highest, items[count - 1].level);
+  }
+  for (int level = highest; level > 0; level--)
+    for (int i = 0; i < count;) {
+      int j = i;
+      while (j < count && items[j].level >= level) j++;
+      for (int a = i, b = j - 1; a < b; a++, b--) {
+        Item t = items[a];
+        items[a] = items[b], items[b] = t;
+      }
+      i = MAX(j, i + 1);
+    }
+  CGFloat x = l->x;
+  for (int i = 0; i < count; i++) {
+    if (items[i].at == NSNotFound) l->dots = x, l->dotsRtl = items[i].level & 1;
+    else _left[items[i].at] = x;
+    x += items[i].width;
+  }
+  free(items);
+  for (NSUInteger i = l->start + 1; i < l->visible; i++)
+    if (_inside[i]) _left[i] = _left[i - 1];
+  // The white space at the end hangs over the edge that the paragraph runs to.
+  x = l->rtl ? l->x : l->x + l->width;
+  for (NSUInteger i = l->visible; i < l->end; i++) {
+    if (l->rtl) x -= _advance[i];
+    _left[i] = x;
+    if (!l->rtl) x += _advance[i];
   }
 }
 
@@ -606,6 +699,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     line.ascent = l->ascent;
     line.descent = l->descent;
     line.truncated = dots;
+    line.rightToLeft = l->rtl;
     [all addObject:line];
   }
   return _public = all;
@@ -641,11 +735,27 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   return v ? (__bridge CGColorRef)v : otherwise.CGColor;
 }
 
-// Characters [from, to) of one run and one line, which start at x.
+// The characters [from, to) of right-to-left text as they stand from left to right. To be freed.
+- (uint16_t *)reversed_:(NSUInteger)from to:(NSUInteger)to {
+  const uint16_t *text = _shaped ?: _text;
+  uint16_t *out = malloc((to - from) * sizeof *out), *at = out + (to - from);
+  if (!out) abort();
+  for (NSUInteger i = from, j; i < to; i = j) {
+    for (j = i + 1; j < to && _inside[j];) j++;
+    at -= j - i;
+    memcpy(at, text + i, (j - i) * sizeof *at);
+    *at = apx_bidi_mirror(*at);
+  }
+  return out;
+}
+
+// Characters [from, to) of one run and one line, which start at x. rtl: from right to left, ending at x + width.
 - (void)drawRun_:(Run *)r
             from:(NSUInteger)from
               to:(NSUInteger)to
                x:(CGFloat)x
+           width:(CGFloat)width
+             rtl:(bool)rtl
         baseline:(CGFloat)y
            color:(UIColor *)override
             dots:(BOOL)dots {
@@ -701,15 +811,26 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   } else {
     // Whole stretches between tabs; between spaces too when justification has widened them.
     bool words = [((NSParagraphStyle *)a[NSParagraphStyleAttributeName]) alignment] == NSTextAlignmentJustified;
+    const uint16_t *text = _shaped ?: _text;
+    if (rtl) x1 += width;
     for (NSUInteger i = from; i < to;) {
       NSUInteger j = i;
       CGFloat w = 0;
       while (j < to && _text[j] != '\t' && !(words && (_text[j] == ' ' || _text[j] == 0xA0))) w += _advance[j++];
-      if (j > i) PUT(_text + i, j - i, x1);
-      x1 += w;
-      if (j < to) x1 += _advance[j++];
+      if (rtl) {
+        x1 -= w;
+        uint16_t *turned = [self reversed_:i to:j];
+        if (j > i) PUT(turned, j - i, x1);
+        free(turned);
+        if (j < to) x1 -= _advance[j++];
+      } else {
+        if (j > i) PUT(text + i, j - i, x1);
+        x1 += w;
+        if (j < to) x1 += _advance[j++];
+      }
       i = j;
     }
+    if (rtl) x1 = x + width;
   }
 #undef PUT
   if (slant != 0) CGContextRestoreGState(c);
@@ -724,13 +845,13 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     CGFloat thick = fmax(r->size * 0.05, 0.5) * ((style & 0xF) == NSUnderlineStyleThick ? 2 : 1);
     CGFloat at = k ? y - r->xHeight / 2 : y + r->size * 0.12;
     if ((style & NSUnderlineStyleByWord) && !dots) {
-      CGFloat p = x, begin = x;
+      CGFloat p = rtl ? x1 : x, begin = p, sign = rtl ? -1 : 1;
       for (NSUInteger i = from; i <= to; i++) {
         if (i == to || is_space(_text[i])) {
-          if (p > begin) rule(c, begin, p, at, thick, style);
-          begin = p + (i < to ? _advance[i] : 0);
+          if (p != begin) rule(c, fmin(begin, p), fmax(begin, p), at, thick, style);
+          begin = p + (i < to ? sign * _advance[i] : 0);
         }
-        if (i < to) p += _advance[i];
+        if (i < to) p += sign * _advance[i];
       }
     } else {
       rule(c, x, x1, at, thick, style);
@@ -740,6 +861,27 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
 }
 
 typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat width, BOOL dots);
+// The same for a line of mixed directions: a piece for every stretch of one run and level.
+- (void)mixedLine_:(Line *)l range:(NSRange)range each:(Piece)piece {
+  NSUInteger hi = MIN(NSMaxRange(range), l->drawn), j;
+  bool dots = l->ellipsis > 0;
+  if (dots && l->cutStart < NSMaxRange(range) && l->cutEnd > range.location)
+    piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, l->dots, l->ellipsis, YES);
+  for (NSUInteger i = MAX(range.location, l->start); i < hi; i = j) {
+    if (dots && i >= l->cutStart && i < l->cutEnd) {
+      j = l->cutEnd;
+      continue;
+    }
+    Run *r = &_runs[[self runAt_:i]];
+    int level = [self level_:i in:l];
+    CGFloat x = _left[i], w = 0;
+    for (j = i; j < hi && j < r->end && !(dots && j == l->cutStart) && [self level_:j in:l] == level; j++) {
+      x = fmin(x, _left[j]);
+      w += _advance[j];
+    }
+    piece(r, i, j, x, w, NO);
+  }
+}
 // Every run's part of a line within [lo, hi), in order, with its position. The ellipsis belongs to the text before it.
 - (void)line_:(Line *)l range:(NSRange)range each:(Piece)piece {
   NSUInteger lo = range.location, hi = NSMaxRange(range);
@@ -747,6 +889,10 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   bool dots = l->ellipsis > 0, dotsDone = !dots;
   NSUInteger i = l->start;
   if (!_runCount) return;
+  if (_level) {
+    [self mixedLine_:l range:range each:piece];
+    return;
+  }
   for (int k = [self runAt_:l->start]; k < _runCount; k++) {
     Run *r = &_runs[k];
     for (NSUInteger limit; i < r->end && i < l->drawn; i = limit) {
@@ -813,7 +959,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
         CGContextRestoreGState(c);
       }];
     [self line_:l range:range each:^(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat w, BOOL dots) {
-      [self drawRun_:r from:from to:to x:origin.x + x baseline:y color:color dots:dots];
+      bool rtl = !dots && _level && [self level_:from in:l] & 1;
+      [self drawRun_:r from:from to:to x:origin.x + x width:w rtl:rtl baseline:y color:color dots:dots];
     }];
     if (l->clip > 0) CGContextRestoreGState(c);
   }
@@ -821,8 +968,18 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
 
 // ---- Index and position ----
 
+// Among mixed directions: the edge of the character (or ellipsis) at index where it begins, or where it ends.
+- (CGFloat)edge_:(NSUInteger)i in:(Line *)l after:(bool)after {
+  while (i > l->start && _inside[i]) i--;
+  CGFloat x = _left[i], w = _advance[i];
+  bool rtl = [self level_:i in:l] & 1;
+  if (l->ellipsis > 0 && i >= l->cutStart && i < l->cutEnd) x = l->dots, w = l->ellipsis, rtl = l->dotsRtl;
+  return rtl != after ? x + w : x;
+}
 // Left edge of the character at index in the line; the ellipsis stands for every character it replaces.
 - (CGFloat)xOf_:(NSUInteger)index in:(Line *)l {
+  if (_level && l->end > l->start)
+    return [self edge_:MAX(MIN(index, l->end - 1), l->start) in:l after:index >= l->end];
   CGFloat x = l->x;
   bool dots = l->ellipsis > 0;
   for (NSUInteger i = l->start; i < index && i < l->end; i++) {
@@ -854,6 +1011,21 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (end > l->start && is_newline(_text[end - 1])) end--;
   if (end > l->start && end < _length && _text[end] == '\n' && _text[end - 1] == '\r') end--;
   if (l->wrapped) end = l->visible > l->start && l->visible < end ? l->visible : end;
+  if (_level) {
+    NSUInteger best = l->start;
+    CGFloat distance = INFINITY;
+    for (NSUInteger i = l->start, next; i < end; i = next) {
+      bool cut = dots && i == l->cutStart, rtl = cut ? l->dotsRtl : [self level_:i in:l] & 1;
+      CGFloat left = cut ? l->dots : _left[i], w = cut ? l->ellipsis : _advance[i];
+      next = cut ? MIN(MAX(l->cutEnd, i + 1), end) : i + 1;
+      while (next < end && _inside[next]) next++;
+      CGFloat away = fmax(fmax(left - p.x, p.x - left - w), 0);
+      if (away >= distance) continue;
+      distance = away;
+      best = (p.x < left + w / 2) != rtl ? i : next;
+    }
+    return best;
+  }
   for (NSUInteger i = l->start; i < end;) {
     CGFloat w = _advance[i];
     NSUInteger next = i + 1;
@@ -872,6 +1044,12 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   CGFloat x = l->x;
   bool dots = l->ellipsis > 0;
   for (NSUInteger i = l->start; i < l->visible; i++) {
+    if (_level) {
+      bool cut = dots && i >= l->cutStart && i < l->cutEnd;
+      CGFloat left = cut ? l->dots : _left[i];
+      if (p.x >= left && p.x < left + (cut ? l->ellipsis : _advance[i])) return i;
+      continue;
+    }
     if (dots && i == l->cutStart) {
       x += l->ellipsis;
       if (p.x < x) return i;
@@ -901,14 +1079,54 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (index == _length && index > 0 && index > l->start && is_newline(_text[index - 1])) {
     NSParagraphStyle *style = [self styleAt_:_length - 1];
     CGFloat width = _size.width > 0 && _size.width < UNLIMITED ? _size.width : _usedWidth;
+    bool rtl = style.baseWritingDirection == NSWritingDirectionRightToLeft;
+    bool natural = style.alignment > NSTextAlignmentRight;
     CGFloat x = style.alignment == NSTextAlignmentCenter  ? width / 2
+                : natural && rtl                          ? width - style.firstLineHeadIndent
                 : style.alignment == NSTextAlignmentRight ? width
                                                           : style.firstLineHeadIndent;
     return CGRectMake(x, l->top + l->height + style.lineSpacing + style.paragraphSpacing, 0, height);
   }
   CGFloat x = [self xOf_:index in:l];
-  if (l->wrapped && _size.width > 0) x = fmin(x, fmax(_size.width, l->x));  // among spaces that hang over the edge
+  if (l->rtl) x = fmax(x, fmin(0, l->x));
+  else if (l->wrapped && _size.width > 0) x = fmin(x, fmax(_size.width, l->x));  // among spaces that hang over the edge
   return CGRectMake(x, top, 0, height);
+}
+- (BOOL)rightToLeftAtIndex:(NSUInteger)index {
+  [self layout_];
+  if (!_level || index >= _length) return NO;
+  return [self level_:index in:&_lines[[self lineIndexForCharacterIndex:index]]] & 1;
+}
+- (void)getCharacters:(uint16_t *)out range:(NSRange)range {
+  [self layout_];
+  memcpy(out, (_shaped ?: _text) + range.location, range.length * sizeof *out);
+  for (NSUInteger i = 0; _level && i < range.length; i++)
+    if (_level[range.location + i] & 1) out[i] = apx_bidi_mirror(out[i]);
+}
+// The places of [from, to) on a line of mixed directions, those that touch as one, left to right.
+- (void)mixedRects_:(NSMutableArray *)all from:(NSUInteger)from to:(NSUInteger)to in:(Line *)l {
+  if (from >= to) return;
+  CGFloat (*spans)[2] = malloc((to - from + 1) * sizeof *spans);
+  if (!spans) abort();
+  int count = 0;
+  for (NSUInteger i = from; i < to; i++) {
+    CGFloat a = [self edge_:i in:l after:false], b = [self edge_:i in:l after:true];
+    CGFloat left = fmin(a, b), right = fmax(a, b);
+    int k = 0;  // insertion into spans in order; text gives few of them
+    while (k < count && spans[k][1] < left - SLOP) k++;
+    int last = k;
+    while (last < count && spans[last][0] <= right + SLOP) {
+      left = fmin(left, spans[last][0]), right = fmax(right, spans[last][1]);
+      last++;
+    }
+    memmove(spans + k + 1, spans + last, (count - last) * sizeof *spans);
+    count += k + 1 - last;
+    spans[k][0] = left, spans[k][1] = right;
+  }
+  for (int k = 0; k < count; k++)
+    if (count == 1 || spans[k][1] > spans[k][0])
+      [all addObject:[NSValue valueWithCGRect:CGRectMake(spans[k][0], l->top, spans[k][1] - spans[k][0], l->height)]];
+  free(spans);
 }
 - (NSArray<NSValue *> *)rectsForRange:(NSRange)range {
   [self layout_];
@@ -917,6 +1135,10 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (!range.length) return all;
   for (NSUInteger i = [self lineIndexForCharacterIndex:range.location]; i < _lineCount && _lines[i].start < end; i++) {
     Line *l = &_lines[i];
+    if (_level) {
+      [self mixedRects_:all from:MAX(range.location, l->start) to:MIN(end, l->end) in:l];
+      continue;
+    }
     CGFloat x0 = [self xOf_:range.location > l->start ? range.location : l->start in:l],
             x1 = [self xOf_:end < l->end ? end : l->end in:l];
     [all addObject:[NSValue valueWithCGRect:CGRectMake(x0, l->top, x1 - x0, l->height)]];
