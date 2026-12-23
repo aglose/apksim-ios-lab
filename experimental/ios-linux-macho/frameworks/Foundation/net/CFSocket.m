@@ -18,7 +18,6 @@ enum { READS = 3 };  // reading, accepting or data: one of them
   CFSocketCallBack _callback;
   CFSocketContext _context;
   BOOL _valid, _connected;
-  int _connectError;
   dispatch_source_t _watch[2];  // to read, to write: made when first wanted, and paused from an event until the callback was called
   BOOL _paused[2];
   atomic_uint _ready;  // CFSocketCallBackType, of what has happened
@@ -92,7 +91,17 @@ static NSData *address_of(int (*get)(int, struct sockaddr *, socklen_t *), int f
   __APXSocket *keep = self;  // a callback may let go of it
   unsigned ready = atomic_exchange(&_ready, 0);
   if (!_valid) return;
-  if (ready & 1 && (_enabled & _types & READS)) {
+  // First how a connection went: a read would take the error from the socket.
+  unsigned tells = (_types & READS) == kCFSocketAcceptCallBack ? 2 : 3;
+  if (ready & tells && !_connected && (_types & kCFSocketConnectCallBack)) {
+    SInt32 error = 0;
+    socklen_t n = sizeof error;
+    getsockopt(_fd, SOL_SOCKET, SO_ERROR, &error, &n);
+    _connected = YES;
+    ready &= ~2u;
+    [self call:kCFSocketConnectCallBack address:nil data:error ? &error : NULL];
+  }
+  if (ready & 1 && _valid && (_enabled & _types & READS)) {
     CFSocketCallBackType type = _types & READS;
     if (!(_flags & type)) _enabled &= ~type;  // not enabled again by itself
     if (type == kCFSocketReadCallBack) [self call:type address:nil data:NULL];
@@ -110,17 +119,9 @@ static NSData *address_of(int (*get)(int, struct sockaddr *, socklen_t *), int f
       if (got >= 0) [self call:type address:n ? [NSData dataWithBytes:&a length:n] : address_of(getpeername, _fd) data:(__bridge CFDataRef)[NSData dataWithBytes:bytes length:got]];
     }
   }
-  if (ready & 2 && keep->_valid) {
-    if (!_connected && (_types & kCFSocketConnectCallBack)) {
-      socklen_t n = sizeof _connectError;
-      getsockopt(_fd, SOL_SOCKET, SO_ERROR, &_connectError, &n);
-      _connected = YES;
-      SInt32 error = _connectError;
-      [self call:kCFSocketConnectCallBack address:nil data:error ? &error : NULL];
-    } else if (_enabled & _types & kCFSocketWriteCallBack) {
-      if (!(_flags & kCFSocketAutomaticallyReenableWriteCallBack)) _enabled &= ~kCFSocketWriteCallBack;
-      [self call:kCFSocketWriteCallBack address:nil data:NULL];
-    }
+  if (ready & 2 && keep->_valid && (_enabled & _types & kCFSocketWriteCallBack)) {
+    if (!(_flags & kCFSocketAutomaticallyReenableWriteCallBack)) _enabled &= ~kCFSocketWriteCallBack;
+    [self call:kCFSocketWriteCallBack address:nil data:NULL];
   }
   @synchronized(self) { [self look]; }
 }
@@ -172,6 +173,7 @@ CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTim
     }
   }
   fcntl(s->_fd, F_SETFL, flags);
+  if (!error) s->_connected = YES;  // which the caller knows, so that no callback says it
   return !error ? kCFSocketSuccess : error == ETIMEDOUT ? kCFSocketTimeout : kCFSocketError;
 }
 void CFSocketInvalidate(CFSocketRef s) { @synchronized(K(s)) { [K(s) invalidate]; } }

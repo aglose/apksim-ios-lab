@@ -134,7 +134,14 @@ static int sh_connect(int fd, const void *a, socklen_t len) {
   Addr l;
   len = addr_in(&l, a, len);
   if (!reachable(&l)) { errno = ENETUNREACH; return -1; }
-  return !len || peer_ipv6(fd, &l, &len) ? connect(fd, &l.a, len) : -1;
+  int r = !len || peer_ipv6(fd, &l, &len) ? connect(fd, &l.a, len) : -1;
+  apx_watch_again();
+  return r;
+}
+static int sh_listen(int fd, int backlog) {
+  int r = listen(fd, backlog);
+  apx_watch_again();
+  return r;
 }
 static int sh_accept(int fd, void *a, socklen_t *cap) {
   Addr l;
@@ -417,7 +424,8 @@ static int sh_getifaddrs(Interface **out) {
 #define AS(name, fn) {name, (void *)fn}
 const ApxSym apx_syms_sockets[] = {
     // SYMBOLS-BEGIN
-    AS("_socket", sh_socket), AS("_socketpair", sh_socketpair), AS("_bind", sh_bind), AS("_connect", sh_connect), X(listen) X(shutdown)
+    AS("_socket", sh_socket), AS("_socketpair", sh_socketpair), AS("_bind", sh_bind), AS("_connect", sh_connect),
+    AS("_listen", sh_listen), X(shutdown)
     AS("_accept", sh_accept), AS("_getsockname", sh_getsockname), AS("_getpeername", sh_getpeername), AS("_send", sh_send), AS("_recv", sh_recv),
     AS("_sendto", sh_sendto), AS("_recvfrom", sh_recvfrom), AS("_sendmsg", sh_sendmsg), AS("_recvmsg", sh_recvmsg),
     AS("_setsockopt", sh_setsockopt), AS("_getsockopt", sh_getsockopt), AS("_select", sh_select), AS("_select$DARWIN_EXTSN", sh_select),

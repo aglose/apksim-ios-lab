@@ -61,6 +61,63 @@ static void on_data(CFSocketRef s, CFSocketCallBackType type, CFDataRef address,
   EQI(type, kCFSocketDataCallBack);
   [received appendData:(__bridge NSData *)data];
 }
+static void add_source(CFSocketRef s) {
+  CFRunLoopSourceRef source = CFSocketCreateRunLoopSource(NULL, s, 0);
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+  CFRelease(source);
+}
+static NSMutableString *told;
+static void on_event(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
+  if (type == kCFSocketConnectCallBack) [told appendFormat:@"connect %d ", data ? (int)*(const SInt32 *)data : 0];
+  else if (type == kCFSocketDataCallBack) [told appendFormat:@"data %ld ", (long)CFDataGetLength(data)];
+  else [told appendFormat:@"%lu ", (unsigned long)type];
+}
+// What a socket's callbacks hear when the source is on the run loop before anything is asked of the socket.
+static void source_first(void) {
+  int listener = socket(AF_INET, SOCK_STREAM, 0), closed = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in there = local4(0), nowhere = local4(0);
+  socklen_t n = sizeof there;
+  bind(listener, (struct sockaddr *)&there, sizeof there);
+  bind(closed, (struct sockaddr *)&nowhere, sizeof nowhere);  // and nobody listens
+  listen(listener, 8);
+  getsockname(listener, (struct sockaddr *)&there, &n);
+  getsockname(closed, (struct sockaddr *)&nowhere, &n);
+  NSData *good = [NSData dataWithBytes:&there length:n], *bad = [NSData dataWithBytes:&nowhere length:n];
+  told = [NSMutableString string];
+  // Which callbacks, whom to connect to, for how long to wait (-2: with connect()), and what is heard then
+  const struct { CFOptionFlags types; BOOL good; double timeout; const char *hears; } all[] = {
+      {kCFSocketConnectCallBack, YES, -1, "connect 0 "},
+      {kCFSocketConnectCallBack, NO, -1, "connect 61 "},
+      {kCFSocketConnectCallBack | kCFSocketDataCallBack, YES, -1, "connect 0 "},
+      {kCFSocketConnectCallBack | kCFSocketDataCallBack, NO, -1, "connect 61 "},
+      {kCFSocketConnectCallBack | kCFSocketWriteCallBack, YES, -1, "connect 0 8 "},
+      {kCFSocketReadCallBack, YES, -1, ""},
+      {kCFSocketConnectCallBack, YES, 5, ""},
+      {kCFSocketConnectCallBack | kCFSocketWriteCallBack, YES, 5, "8 "},
+      {kCFSocketConnectCallBack, YES, -2, "connect 0 "}};
+  for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+    NSString *before = nil;
+    CFSocketRef s = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, all[i].types, on_event, NULL);
+    [told setString:@""];
+    add_source(s);
+    Wait(0.1, ^{ return NO; });
+    before = [told copy];
+    [told setString:@""];
+    CFDataRef address = (__bridge CFDataRef)(all[i].good ? good : bad);
+    if (all[i].timeout > -2) EQI(CFSocketConnectToAddress(s, address, all[i].timeout), kCFSocketSuccess);
+    else EQI(connect(CFSocketGetNative(s), (const struct sockaddr *)CFDataGetBytePtr(address), n), 0);
+    NSString *hears = @(all[i].hears);
+    if (hears.length) Wait(5, ^{ return [told hasPrefix:hears]; });
+    Wait(0.1, ^{ return NO; });  // and no more
+    EQ(before, @"");
+    if (all[i].good) EQ(told, hears);
+    else OK([told hasPrefix:hears]);  // whether the end of what never began is data is not documented
+    CFSocketInvalidate(s);
+    CFRelease(s);
+  }
+  close(listener);
+  close(closed);
+}
 void CheckSockets(void) {
   own_address_v6(SOCK_STREAM);
   own_address_v6(SOCK_DGRAM);
@@ -92,15 +149,11 @@ void CheckSockets(void) {
   EQI(CFSocketSetAddress(listener, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketSuccess);
   NSData *address = CFBridgingRelease(CFSocketCopyAddress(listener));
   EQI(address.length, sizeof a);
-  CFRunLoopSourceRef source = CFSocketCreateRunLoopSource(NULL, listener, 0);
-  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
-  CFRelease(source);
+  add_source(listener);
   received = [NSMutableData data];
   CFSocketRef client = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, kCFSocketDataCallBack, on_data, NULL);
   EQI(CFSocketConnectToAddress(client, (__bridge CFDataRef)address, 5), kCFSocketSuccess);
-  source = CFSocketCreateRunLoopSource(NULL, client, 0);
-  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
-  CFRelease(source);
+  add_source(client);
   OK(Wait(5, ^{ return (BOOL)(accepted > 0); }));
   EQI(CFSocketSendData(client, NULL, (__bridge CFDataRef)bytes(@"ping"), 5), kCFSocketSuccess);
   EQI(recv(accepted, big, sizeof big, 0), 4);
@@ -113,6 +166,7 @@ void CheckSockets(void) {
   CFSocketInvalidate(listener);
   CFRelease(client);
   CFRelease(listener);
+  source_first();
 
   // dispatch_read and dispatch_write hand over what there is, and at the end nothing
   __block int turns = 0;
