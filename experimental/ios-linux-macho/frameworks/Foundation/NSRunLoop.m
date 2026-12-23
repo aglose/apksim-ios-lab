@@ -328,7 +328,7 @@ static BOOL turn(NSRunLoop *l, double limit, BOOL one) {
     l->_told = YES;
     unsigned blocks = apx_loop_main_blocks();  // GCD's main queue is a source too
     l->_served = NO;
-    apx_run_loop(limit, 1);
+    if (!apx_run_loop_pass() && apx_run_loop(limit, 1)) apx_run_loop_pass();
     l->_told = l->_waiting = NO;
     return l->_served || blocks != apx_loop_main_blocks();
   }

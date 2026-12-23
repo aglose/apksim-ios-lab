@@ -11,7 +11,8 @@ typedef enum CGColorRenderingIntent : int32_t {
   kCGRenderingIntentPerceptual, kCGRenderingIntentSaturation
 } CGColorRenderingIntent;
 CG_BEGIN_AUDITED
-CG_EXTERN const CFStringRef kCGColorSpaceSRGB, kCGColorSpaceDisplayP3, kCGColorSpaceGenericGray, kCGColorSpaceGenericRGB;
+CG_EXTERN const CFStringRef kCGColorSpaceSRGB, kCGColorSpaceDisplayP3, kCGColorSpaceGenericGray,
+    kCGColorSpaceGenericRGB;
 CG_EXTERN const CFStringRef kCGColorSpaceGenericCMYK, kCGColorSpaceGenericRGBLinear, kCGColorSpaceGenericGrayGamma2_2;
 CG_EXTERN const CFStringRef kCGColorSpaceExtendedSRGB, kCGColorSpaceLinearSRGB, kCGColorSpaceExtendedLinearSRGB;
 CG_EXTERN const CFStringRef kCGColorSpaceExtendedGray, kCGColorSpaceLinearGray, kCGColorSpaceAdobeRGB1998;

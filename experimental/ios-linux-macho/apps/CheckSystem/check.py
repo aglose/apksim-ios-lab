@@ -74,7 +74,36 @@ def notifications(app):
     assertions(app, after)
 
 
+def face(app):
+    at = len(app.log)
+    app.tap_text("Face")
+    app.wait_text("asking")
+    app.cmd("biometrics match")
+    app.wait_text("face matched, type 2")
+    order(app, at, "app resigns", "app active")
+    app.cmd("biometrics nomatch")  # before its prompt
+    app.tap_text("Face")
+    app.wait_text("face error -1")
+    app.tap_text("Face")
+    app.wait_text("asking")
+    app.cmd("biometrics cancel")
+    app.wait_text("face error -2")
+    app.cmd("biometrics unenroll")
+    app.tap_text("Face")
+    app.wait_text("cannot -7 type 2")
+    app.cmd("biometrics enroll")
+    app.tap_text("Withdraw")
+    app.wait_text("withdrawn 0 -9")
+    app.tap_text("Vault")
+    app.cmd("biometrics cancel")
+    app.wait_text("vault -128 -")
+    app.tap_text("Vault")
+    app.cmd("biometrics match")
+    app.wait_text("vault 0 gold")
+
+
 def check(app):
     assertions(app)
+    face(app)
     notifications(app)
     failed(app)

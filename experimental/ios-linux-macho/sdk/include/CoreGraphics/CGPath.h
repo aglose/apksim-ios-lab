@@ -18,15 +18,17 @@ CG_EXTERN CGMutablePathRef CGPathCreateMutable(void);
 CG_EXTERN CGPathRef CGPathCreateCopy(CGPathRef path);
 CG_EXTERN CGPathRef CGPathCreateCopyByTransformingPath(CGPathRef path, const CGAffineTransform *transform);
 CG_EXTERN CGMutablePathRef CGPathCreateMutableCopy(CGPathRef path);
-CG_EXTERN CGMutablePathRef CGPathCreateMutableCopyByTransformingPath(CGPathRef path, const CGAffineTransform *transform);
+CG_EXTERN CGMutablePathRef CGPathCreateMutableCopyByTransformingPath(CGPathRef path,
+                                                                     const CGAffineTransform *transform);
 CG_EXTERN CGPathRef CGPathCreateWithRect(CGRect rect, const CGAffineTransform *transform);
 CG_EXTERN CGPathRef CGPathCreateWithEllipseInRect(CGRect rect, const CGAffineTransform *transform);
 CG_EXTERN CGPathRef CGPathCreateWithRoundedRect(CGRect rect, CGFloat cornerWidth, CGFloat cornerHeight,
                                                 const CGAffineTransform *transform);
 CG_EXTERN CGPathRef CGPathCreateCopyByDashingPath(CGPathRef path, const CGAffineTransform *transform, CGFloat phase,
                                                   const CGFloat *lengths, size_t count);
-CG_EXTERN CGPathRef CGPathCreateCopyByStrokingPath(CGPathRef path, const CGAffineTransform *transform, CGFloat lineWidth,
-                                                   CGLineCap lineCap, CGLineJoin lineJoin, CGFloat miterLimit);
+CG_EXTERN CGPathRef CGPathCreateCopyByStrokingPath(CGPathRef path, const CGAffineTransform *transform,
+                                                   CGFloat lineWidth, CGLineCap lineCap, CGLineJoin lineJoin,
+                                                   CGFloat miterLimit);
 CG_EXTERN CGPathRef CGPathRetain(CGPathRef path);
 CG_EXTERN void CGPathRelease(CGPathRef path);
 CG_EXTERN bool CGPathEqualToPath(CGPathRef path1, CGPathRef path2);
@@ -39,16 +41,16 @@ CG_EXTERN void CGPathAddCurveToPoint(CGMutablePathRef path, const CGAffineTransf
 CG_EXTERN void CGPathCloseSubpath(CGMutablePathRef path);
 CG_EXTERN void CGPathAddRect(CGMutablePathRef path, const CGAffineTransform *m, CGRect rect);
 CG_EXTERN void CGPathAddRects(CGMutablePathRef path, const CGAffineTransform *m, const CGRect *rects, size_t count);
-CG_EXTERN void CGPathAddRoundedRect(CGMutablePathRef path, const CGAffineTransform *transform, CGRect rect, CGFloat cornerWidth,
-                                    CGFloat cornerHeight);
+CG_EXTERN void CGPathAddRoundedRect(CGMutablePathRef path, const CGAffineTransform *transform, CGRect rect,
+                                    CGFloat cornerWidth, CGFloat cornerHeight);
 CG_EXTERN void CGPathAddLines(CGMutablePathRef path, const CGAffineTransform *m, const CGPoint *points, size_t count);
 CG_EXTERN void CGPathAddEllipseInRect(CGMutablePathRef path, const CGAffineTransform *m, CGRect rect);
 CG_EXTERN void CGPathAddArc(CGMutablePathRef path, const CGAffineTransform *m, CGFloat x, CGFloat y, CGFloat radius,
                             CGFloat startAngle, CGFloat endAngle, bool clockwise);
-CG_EXTERN void CGPathAddRelativeArc(CGMutablePathRef path, const CGAffineTransform *m, CGFloat x, CGFloat y, CGFloat radius,
-                                    CGFloat startAngle, CGFloat delta);
-CG_EXTERN void CGPathAddArcToPoint(CGMutablePathRef path, const CGAffineTransform *m, CGFloat x1, CGFloat y1, CGFloat x2,
-                                   CGFloat y2, CGFloat radius);
+CG_EXTERN void CGPathAddRelativeArc(CGMutablePathRef path, const CGAffineTransform *m, CGFloat x, CGFloat y,
+                                    CGFloat radius, CGFloat startAngle, CGFloat delta);
+CG_EXTERN void CGPathAddArcToPoint(CGMutablePathRef path, const CGAffineTransform *m, CGFloat x1, CGFloat y1,
+                                   CGFloat x2, CGFloat y2, CGFloat radius);
 CG_EXTERN void CGPathAddPath(CGMutablePathRef path1, const CGAffineTransform *m, CGPathRef path2);
 CG_EXTERN bool CGPathIsEmpty(CGPathRef path);
 CG_EXTERN bool CGPathIsRect(CGPathRef path, CGRect *rect);

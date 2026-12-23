@@ -8,5 +8,6 @@ typedef struct os_unfair_lock_s { uint32_t _os_unfair_lock_opaque; } os_unfair_l
 __BEGIN_DECLS
 void os_unfair_lock_lock(os_unfair_lock_t), os_unfair_lock_unlock(os_unfair_lock_t);
 bool os_unfair_lock_trylock(os_unfair_lock_t);
+void os_unfair_lock_assert_owner(const os_unfair_lock *), os_unfair_lock_assert_not_owner(const os_unfair_lock *);
 __END_DECLS
 #endif

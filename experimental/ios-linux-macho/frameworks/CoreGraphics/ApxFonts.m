@@ -9,58 +9,80 @@ typedef struct {
   const char *faces;  // PostScriptName:weight[i]
 } Known;
 
-// The families iOS has that apps ask for by name, with their real vertical metrics. The glyphs are the nearest host font's.
+// The families iOS has that apps ask for by name, with their real vertical metrics. The glyphs are the nearest host
+// font's.
 static const Known known[] = {
     {"Helvetica", NULL, .92, .23, 0, .7202, .5229,
-     "Helvetica:400 Helvetica-Bold:700 Helvetica-Oblique:400i Helvetica-BoldOblique:700i Helvetica-Light:300 Helvetica-LightOblique:300i"},
+     "Helvetica:400 Helvetica-Bold:700 Helvetica-Oblique:400i Helvetica-BoldOblique:700i Helvetica-Light:300 "
+     "Helvetica-LightOblique:300i"},
     {"Helvetica Neue", NULL, .952, .213, .028, .714, .517,
-     "HelveticaNeue:400 HelveticaNeue-UltraLight:100 HelveticaNeue-Thin:200 HelveticaNeue-Light:300 HelveticaNeue-Medium:500 "
-     "HelveticaNeue-Bold:700 HelveticaNeue-CondensedBold:700 HelveticaNeue-CondensedBlack:900 HelveticaNeue-Italic:400i "
-     "HelveticaNeue-UltraLightItalic:100i HelveticaNeue-ThinItalic:200i HelveticaNeue-LightItalic:300i HelveticaNeue-MediumItalic:500i "
+     "HelveticaNeue:400 HelveticaNeue-UltraLight:100 HelveticaNeue-Thin:200 HelveticaNeue-Light:300 "
+     "HelveticaNeue-Medium:500 "
+     "HelveticaNeue-Bold:700 HelveticaNeue-CondensedBold:700 HelveticaNeue-CondensedBlack:900 "
+     "HelveticaNeue-Italic:400i "
+     "HelveticaNeue-UltraLightItalic:100i HelveticaNeue-ThinItalic:200i HelveticaNeue-LightItalic:300i "
+     "HelveticaNeue-MediumItalic:500i "
      "HelveticaNeue-BoldItalic:700i"},
     {"Arial", NULL, .9052734, .2119141, .0327148, .7163, .5186,
      "ArialMT:400 Arial-BoldMT:700 Arial-ItalicMT:400i Arial-BoldItalicMT:700i"},
     {"Avenir", NULL, 1, .366, 0, .708, .468,
-     "Avenir-Book:400 Avenir-Roman:400 Avenir-Light:300 Avenir-Medium:500 Avenir-Heavy:700 Avenir-Black:900 Avenir-BookOblique:400i "
-     "Avenir-Oblique:400i Avenir-LightOblique:300i Avenir-MediumOblique:500i Avenir-HeavyOblique:700i Avenir-BlackOblique:900i"},
+     "Avenir-Book:400 Avenir-Roman:400 Avenir-Light:300 Avenir-Medium:500 Avenir-Heavy:700 Avenir-Black:900 "
+     "Avenir-BookOblique:400i "
+     "Avenir-Oblique:400i Avenir-LightOblique:300i Avenir-MediumOblique:500i Avenir-HeavyOblique:700i "
+     "Avenir-BlackOblique:900i"},
     {"Avenir Next", NULL, 1, .366, 0, .708, .468,
-     "AvenirNext-Regular:400 AvenirNext-UltraLight:200 AvenirNext-Medium:500 AvenirNext-DemiBold:600 AvenirNext-Bold:700 AvenirNext-Heavy:900 "
-     "AvenirNext-Italic:400i AvenirNext-UltraLightItalic:200i AvenirNext-MediumItalic:500i AvenirNext-DemiBoldItalic:600i "
+     "AvenirNext-Regular:400 AvenirNext-UltraLight:200 AvenirNext-Medium:500 AvenirNext-DemiBold:600 "
+     "AvenirNext-Bold:700 AvenirNext-Heavy:900 "
+     "AvenirNext-Italic:400i AvenirNext-UltraLightItalic:200i AvenirNext-MediumItalic:500i "
+     "AvenirNext-DemiBoldItalic:600i "
      "AvenirNext-BoldItalic:700i AvenirNext-HeavyItalic:900i"},
     {"Avenir Next Condensed", NULL, 1, .366, 0, .708, .468,
-     "AvenirNextCondensed-Regular:400 AvenirNextCondensed-Medium:500 AvenirNextCondensed-DemiBold:600 AvenirNextCondensed-Bold:700"},
-    {"Georgia", "DejaVu Serif", .9169922, .2192383, 0, .6924, .4814, "Georgia:400 Georgia-Bold:700 Georgia-Italic:400i Georgia-BoldItalic:700i"},
+     "AvenirNextCondensed-Regular:400 AvenirNextCondensed-Medium:500 AvenirNextCondensed-DemiBold:600 "
+     "AvenirNextCondensed-Bold:700"},
+    {"Georgia", "DejaVu Serif", .9169922, .2192383, 0, .6924, .4814,
+     "Georgia:400 Georgia-Bold:700 Georgia-Italic:400i Georgia-BoldItalic:700i"},
     {"Times New Roman", "DejaVu Serif", .8911133, .2163086, .0424805, .6621, .4473,
-     "TimesNewRomanPSMT:400 TimesNewRomanPS-BoldMT:700 TimesNewRomanPS-ItalicMT:400i TimesNewRomanPS-BoldItalicMT:700i"},
+     "TimesNewRomanPSMT:400 TimesNewRomanPS-BoldMT:700 TimesNewRomanPS-ItalicMT:400i "
+     "TimesNewRomanPS-BoldItalicMT:700i"},
     {"Palatino", "DejaVu Serif", 1.0498047, .2827148, 0, .7168, .4692,
      "Palatino-Roman:400 Palatino-Bold:700 Palatino-Italic:400i Palatino-BoldItalic:700i"},
     {"Baskerville", "DejaVu Serif", .8972168, .2460938, 0, .6719, .3984,
-     "Baskerville:400 Baskerville-SemiBold:600 Baskerville-Bold:700 Baskerville-Italic:400i Baskerville-BoldItalic:700i"},
+     "Baskerville:400 Baskerville-SemiBold:600 Baskerville-Bold:700 Baskerville-Italic:400i "
+     "Baskerville-BoldItalic:700i"},
     {"Didot", "DejaVu Serif", .9399414, .3090820, .0239258, .7070, .4350, "Didot:400 Didot-Bold:700 Didot-Italic:400i"},
     {"Hoefler Text", "DejaVu Serif", .7200928, .2797852, 0, .6680, .4297,
      "HoeflerText-Regular:400 HoeflerText-Black:900 HoeflerText-Italic:400i HoeflerText-BlackItalic:900i"},
-    {"Cochin", "DejaVu Serif", .8969727, .25, 0, .6460, .3770, "Cochin:400 Cochin-Bold:700 Cochin-Italic:400i Cochin-BoldItalic:700i"},
+    {"Cochin", "DejaVu Serif", .8969727, .25, 0, .6460, .3770,
+     "Cochin:400 Cochin-Bold:700 Cochin-Italic:400i Cochin-BoldItalic:700i"},
     {"American Typewriter", "DejaVu Serif", .9150391, .2368164, 0, .7290, .5080,
      "AmericanTypewriter:400 AmericanTypewriter-Light:300 AmericanTypewriter-Semibold:600 AmericanTypewriter-Bold:700"},
     {"Courier", "Courier", .7539063, .2460938, 0, .5811, .4341,
      "Courier:400 Courier-Bold:700 Courier-Oblique:400i Courier-BoldOblique:700i"},
     {"Courier New", "Courier", .8325195, .3002930, 0, .5713, .4229,
      "CourierNewPSMT:400 CourierNewPS-BoldMT:700 CourierNewPS-ItalicMT:400i CourierNewPS-BoldItalicMT:700i"},
-    {"Menlo", "DejaVu Sans Mono", .9282227, .2358398, 0, .7290, .5469, "Menlo-Regular:400 Menlo-Bold:700 Menlo-Italic:400i Menlo-BoldItalic:700i"},
-    {"Verdana", "DejaVu Sans", 1.0053711, .2099609, 0, .7271, .5454, "Verdana:400 Verdana-Bold:700 Verdana-Italic:400i Verdana-BoldItalic:700i"},
+    {"Menlo", "DejaVu Sans Mono", .9282227, .2358398, 0, .7290, .5469,
+     "Menlo-Regular:400 Menlo-Bold:700 Menlo-Italic:400i Menlo-BoldItalic:700i"},
+    {"Verdana", "DejaVu Sans", 1.0053711, .2099609, 0, .7271, .5454,
+     "Verdana:400 Verdana-Bold:700 Verdana-Italic:400i Verdana-BoldItalic:700i"},
     {"Trebuchet MS", NULL, .9389648, .2221680, 0, .7158, .5229,
      "TrebuchetMS:400 TrebuchetMS-Bold:700 TrebuchetMS-Italic:400i Trebuchet-BoldItalic:700i"},
     {"Futura", NULL, 1.0390625, .2597656, .0297852, .7560, .4320,
-     "Futura-Medium:500 Futura-Bold:700 Futura-MediumItalic:500i Futura-CondensedMedium:500 Futura-CondensedExtraBold:900"},
+     "Futura-Medium:500 Futura-Bold:700 Futura-MediumItalic:500i Futura-CondensedMedium:500 "
+     "Futura-CondensedExtraBold:900"},
     {"Gill Sans", NULL, .9179688, .2304688, .0117188, .6820, .4490,
-     "GillSans:400 GillSans-Light:300 GillSans-SemiBold:600 GillSans-Bold:700 GillSans-Italic:400i GillSans-BoldItalic:700i GillSans-UltraBold:900"},
-    {"Optima", NULL, .9189453, .2675781, .0, .6890, .4590, "Optima-Regular:400 Optima-Bold:700 Optima-ExtraBlack:900 Optima-Italic:400i Optima-BoldItalic:700i"},
+     "GillSans:400 GillSans-Light:300 GillSans-SemiBold:600 GillSans-Bold:700 GillSans-Italic:400i "
+     "GillSans-BoldItalic:700i GillSans-UltraBold:900"},
+    {"Optima", NULL, .9189453, .2675781, .0, .6890, .4590,
+     "Optima-Regular:400 Optima-Bold:700 Optima-ExtraBlack:900 Optima-Italic:400i Optima-BoldItalic:700i"},
     {"Marker Felt", NULL, .8984375, .25, 0, .7, .5, "MarkerFelt-Thin:500 MarkerFelt-Wide:800"},
     {"Noteworthy", NULL, 1.2900391, .32, 0, .7, .5, "Noteworthy-Light:400 Noteworthy-Bold:700"},
-    {"Chalkboard SE", NULL, 1.1137695, .2915039, 0, .7, .5, "ChalkboardSE-Regular:400 ChalkboardSE-Light:300 ChalkboardSE-Bold:700"},
+    {"Chalkboard SE", NULL, 1.1137695, .2915039, 0, .7, .5,
+     "ChalkboardSE-Regular:400 ChalkboardSE-Light:300 ChalkboardSE-Bold:700"},
     {"Chalkduster", NULL, .9799805, .2759766, 0, .7, .5, "Chalkduster:700"},
-    {"Copperplate", "DejaVu Serif", .7629395, .2480469, 0, .57, .47, "Copperplate:400 Copperplate-Light:300 Copperplate-Bold:700"},
-    {"Snell Roundhand", "DejaVu Serif", .9421387, .3190918, 0, .7, .4, "SnellRoundhand:400 SnellRoundhand-Bold:700 SnellRoundhand-Black:900"},
+    {"Copperplate", "DejaVu Serif", .7629395, .2480469, 0, .57, .47,
+     "Copperplate:400 Copperplate-Light:300 Copperplate-Bold:700"},
+    {"Snell Roundhand", "DejaVu Serif", .9421387, .3190918, 0, .7, .4,
+     "SnellRoundhand:400 SnellRoundhand-Bold:700 SnellRoundhand-Black:900"},
 };
 
 @interface ApxFontFace ()
@@ -86,7 +108,8 @@ static NSMutableArray<NSString *> *families;
 }
 
 - (void)setStyle {
-  static const char *const names[] = {"Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"};
+  static const char *const names[] = {"Ultralight", "Thin", "Light", "Regular", "Medium",
+                                      "Semibold",   "Bold", "Heavy", "Black"};
   int i = (weight + 50) / 100 - 1;
   NSString *w = [NSString stringWithUTF8String:names[i < 0 ? 0 : i > 8 ? 8 : i]];
   _styleName = !italic ? w : [w isEqualToString:@"Regular"] ? @"Italic" : [w stringByAppendingString:@" Italic"];
@@ -133,7 +156,8 @@ static void add(ApxFontFace *face, NSString *full) {
   for (id file in [bundle objectForInfoDictionaryKey:@"UIAppFonts"]) {
     if (![file isKindOfClass:[NSString class]]) continue;
     NSString *path = [bundle.bundlePath stringByAppendingPathComponent:file];
-    if (![self registerFile:path].count) apx_log([NSString stringWithFormat:@"UIAppFonts: cannot use %@", file].UTF8String);
+    if (![self registerFile:path].count)
+      apx_log([NSString stringWithFormat:@"UIAppFonts: cannot use %@", file].UTF8String);
   }
 }
 
@@ -150,13 +174,15 @@ static void add(ApxFontFace *face, NSString *full) {
     NSString *key = [NSString stringWithFormat:@"%d %d %d", w, it, d];
     ApxFontFace *f = systemFaces[key];
     if (f) return f;
-    static const char *const weights[] = {"Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"};
+    static const char *const weights[] = {"Ultralight", "Thin", "Light", "Regular", "Medium",
+                                          "Semibold",   "Bold", "Heavy", "Black"};
     static const char *const prefixes[] = {".SFUI", ".SFUIMono", ".NewYork", ".SFUIRounded", ".SFUI"};
-    static const char *const groups[] = {".AppleSystemUIFont", ".AppleSystemUIFontMonospaced", ".AppleSystemUIFontSerif", ".AppleSystemUIFontRounded",
-                                         ".AppleSystemUIFont"};
+    static const char *const groups[] = {".AppleSystemUIFont", ".AppleSystemUIFontMonospaced",
+                                         ".AppleSystemUIFontSerif", ".AppleSystemUIFontRounded", ".AppleSystemUIFont"};
     static const char *const hosts[] = {NULL, "monospace", "DejaVu Serif", NULL, "system-tabular"};
-    f = [[ApxFontFace alloc] initWithName:[NSString stringWithFormat:@"%s-%s%s", prefixes[d], weights[w / 100 - 1], it ? "Italic" : ""]
-                                   family:[NSString stringWithUTF8String:groups[d]]];
+    f = [[ApxFontFace alloc]
+        initWithName:[NSString stringWithFormat:@"%s-%s%s", prefixes[d], weights[w / 100 - 1], it ? "Italic" : ""]
+              family:[NSString stringWithUTF8String:groups[d]]];
     f->weight = w;
     f->italic = it;
     f->system = YES;
@@ -172,13 +198,16 @@ static void add(ApxFontFace *face, NSString *full) {
 + (ApxFontFace *)faceNamed:(NSString *)name {
   if (!name.length) return nil;
   if ([name hasPrefix:@".SF"] || [name hasPrefix:@".AppleSystemUIFont"] || [name hasPrefix:@".NewYork"]) {
-    static const char *const weights[] = {"Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"};
+    static const char *const weights[] = {"Ultralight", "Thin", "Light", "Regular", "Medium",
+                                          "Semibold",   "Bold", "Heavy", "Black"};
     int w = 400;
     for (int i = 0; i < 9; i++)
-      if ([name rangeOfString:[NSString stringWithUTF8String:weights[i]] options:NSCaseInsensitiveSearch].length) w = 100 * (i + 1);
-    ApxFontDesign d = [name rangeOfString:@"Mono"].length      ? ApxDesignMonospaced
-                      : [name rangeOfString:@"Rounded"].length ? ApxDesignRounded
-                      : [name rangeOfString:@"Serif"].length || [name hasPrefix:@".NewYork"] ? ApxDesignSerif : ApxDesignDefault;
+      if ([name rangeOfString:[NSString stringWithUTF8String:weights[i]] options:NSCaseInsensitiveSearch].length)
+        w = 100 * (i + 1);
+    ApxFontDesign d = [name rangeOfString:@"Mono"].length                                    ? ApxDesignMonospaced
+                      : [name rangeOfString:@"Rounded"].length                               ? ApxDesignRounded
+                      : [name rangeOfString:@"Serif"].length || [name hasPrefix:@".NewYork"] ? ApxDesignSerif
+                                                                                             : ApxDesignDefault;
     return [self systemFaceWithWeight:w italic:[name rangeOfString:@"Italic"].length > 0 design:d];
   }
   @synchronized([ApxFontFace class]) {
@@ -194,8 +223,9 @@ static ApxFontFace *nearest(NSArray<ApxFontFace *> *faces, int weight, BOOL ital
   ApxFontFace *best = nil;
   int least = 1 << 30;
   for (ApxFontFace *f in faces) {
-    int score = abs(f->weight - weight) + (f->italic != italic ? 10000 : 0) +
-                ([f.postScriptName rangeOfString:@"Condensed"].length && ![f.familyName hasSuffix:@"Condensed"] ? 100000 : 0);
+    int score =
+        abs(f->weight - weight) + (f->italic != italic ? 10000 : 0) +
+        ([f.postScriptName rangeOfString:@"Condensed"].length && ![f.familyName hasSuffix:@"Condensed"] ? 100000 : 0);
     if (score < least) best = f, least = score;
   }
   return best;
@@ -263,7 +293,9 @@ static NSString *name_of(Bytes t, unsigned id) {
     if (at > t.n || len > t.n - at || !len) continue;
     bool unicode = platform == 3 || platform == 0;
     if (found && !(platform == 3 && language == 0x409)) continue;
-    NSString *s = [[NSString alloc] initWithBytes:t.p + at length:len encoding:unicode ? NSUTF16BigEndianStringEncoding : NSASCIIStringEncoding];
+    NSString *s = [[NSString alloc] initWithBytes:t.p + at
+                                           length:len
+                                         encoding:unicode ? NSUTF16BigEndianStringEncoding : NSASCIIStringEncoding];
     if (s.length) found = s;
   }
   return found;
