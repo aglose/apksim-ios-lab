@@ -269,7 +269,20 @@ static char *cmdClipboard(const char *raw, int argc, char **argv) {
 }
 static char *setParameter(const char *key, const char *value) {
   apx_set_param(key, value);
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"ApxParameterDidChange"
+                                                      object:[NSString stringWithUTF8String:key]];
   return ok();
+}
+static char *cmdNetwork(int argc, char **argv) {
+  const char *off = apx_param("noNetwork"), *proxy = apx_param("proxy"), *what = argc > 1 ? argv[1] : "status";
+  if (!strcmp(what, "status")) {
+    if (off && *off == '1') return strdup("offline");
+    return strdup([NSString stringWithFormat:proxy && *proxy ? @"online, proxy %s" : @"online", proxy].UTF8String);
+  }
+  if (!strcmp(what, "online")) return setParameter("noNetwork", NULL);
+  if (!strcmp(what, "offline")) return setParameter("noNetwork", "1");
+  if (!strcmp(what, "proxy") && argc > 2) return setParameter("proxy", strcmp(argv[2], "off") ? argv[2] : NULL);
+  return errorOf(@"network [status|online|offline|proxy HOST:PORT|proxy off]");
 }
 
 char *ApxControlCommand(const char *raw, int argc, char **argv) {
@@ -379,6 +392,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
   if (IS("permission")) return argc > 1 ? setParameter("permissions", rest(raw, 1)) : errorOf(@"permission allow|deny");
   if (IS("biometrics")) return argc > 1 ? setParameter("biometrics", rest(raw, 1)) : errorOf(@"biometrics match");
+  if (IS("network")) return cmdNetwork(argc, argv);
   if (IS("window") || IS("vsync")) return ok();  // there is no window and no display to keep pace with
 #undef IS
   return NULL;
