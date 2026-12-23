@@ -4,6 +4,7 @@
 The .ipa an iOS runner opens is untrusted. This builds the file's C code (all but the Info.plist reader, which needs
 Foundation) with the mock SDK headers of ios-native-syntax-check.py and checks, with the real unzip and zip:
   - the validator refuses what unzip would extract differently from what was validated, or would ask a password for;
+  - of several apps in one archive, and of a universal binary, it sees what scripts/ios_archive.py sees;
   - ordinary archives, links inside the bundle and names such as "App[1].ipa" extract;
   - an import or an export that cannot be completed says so, and an import then leaves the old data;
   - folders nested deep fit the 512 KB stack of a control connection's thread;
@@ -18,12 +19,15 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "native/ios/common/ios_archive.m"
 NOBODY = 65534
+sys.path.insert(0, str(ROOT / "scripts"))
+import ios_archive  # noqa: E402
 
 DRIVER = r"""
 #include "ios_archive.h"
@@ -79,6 +83,17 @@ static void *run(void *arg) {
   else if (!strcmp(A[1], "pack")) report(apksim_pack_container(A[2], A[3], &bytes, err, sizeof(err)), err);
   else if (!strcmp(A[1], "unpack")) report(apksim_unpack_container(A[2], A[3], err, sizeof(err)), err);
   else if (!strcmp(A[1], "rm")) report(apksim_remove_tree(A[2]), "");
+  else if (!strcmp(A[1], "app")) {
+    ApksimIosAppInfo info;
+    bool ok = apksim_unpack_ios_bundle(A[2], A[3], &info);
+    report(ok, ok ? info.app_bundle_path + strlen(A[3]) + strlen("/bundle/") : info.error);
+  } else if (!strcmp(A[1], "macho")) {
+    ApksimMachoInfo info;
+    bool ok = apksim_inspect_macho(A[2], &info);
+    snprintf(err, sizeof(err), "arm64=%d x86_64=%d device=%d simulator=%d", info.has_arm64, info.has_x86_64,
+             info.has_device_slice, info.has_simulator_slice);
+    report(ok, err);
+  }
   else mutate(A[2], A[3], atoi(A[4]));
   return NULL;
 }
@@ -103,7 +118,7 @@ def build(tmp: Path) -> tuple[Path, Path]:
     start = text.index("// ---- Info.plist Reader ----")
     end = text.index("// ---- Pure-C ZIP Central Directory Validator")
     stub = ("bool apksim_read_app_info(const char *p, ApksimIosAppInfo *i) "
-            "{ (void)p; memset(i, 0, sizeof(*i)); return false; }\n")
+            "{ memset(i, 0, sizeof(*i)); snprintf(i->app_bundle_path, sizeof(i->app_bundle_path), \"%s\", p); return true; }\n")
     text = (text[:start] + stub + text[end:]).replace("#import <Foundation/Foundation.h>\n", "").replace("#import", "#include")
     (tmp / "ios_archive.c").write_text(text, encoding="utf-8")
     (tmp / "ios_archive_mac.c").write_text(re.sub(r"\bPATH_MAX\b", "1024", text), encoding="utf-8")
@@ -145,9 +160,18 @@ def make_zip(entries, comment=b"", base=0) -> bytes:
     return bytes(out + cd + end + comment)
 
 
-def macho() -> bytes:
-    cmds = struct.pack("<IIIIII", 0x32, 24, 2, 15 << 16, 17 << 16, 0) + struct.pack("<IIIIII", 0x2C, 24, 4096, 4096, 0, 0)
-    return struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 2, len(cmds), 0, 0) + cmds + bytes(64)
+def macho(cpu=0x0100000C, platform=2) -> bytes:
+    cmds = struct.pack("<IIIIII", 0x32, 24, platform, 15 << 16, 17 << 16, 0) + struct.pack("<IIIIII", 0x2C, 24, 4096, 4096, 0, 0)
+    return struct.pack("<IiiIIIII", 0xFEEDFACF, cpu, 0, 2, 2, len(cmds), 0, 0) + cmds + bytes(64)
+
+
+def fat(endian, wide, slices) -> bytes:
+    head, body = struct.pack(endian + "II", 0xCAFEBABF if wide else 0xCAFEBABE, len(slices)), b""
+    for cpu, data in slices:
+        off = 4096 + len(body)
+        head += struct.pack(endian + ("IIQQII" if wide else "IIIII"), cpu, 0, off, len(data), 12, *([0] if wide else []))
+        body += data
+    return head.ljust(4096, b"\0") + body
 
 
 APP = "Payload/App.app/"
@@ -241,6 +265,23 @@ def main() -> int:
         locked.write_bytes(make_zip([entry(APP + "q/", b"", 0o040311), link(APP + "q/l", "/etc")]))
         ok, out = drive(asan, "unzip", locked, area / "q", user=user)
         c.check(not ok and out.startswith("no "), "refused: a link in a folder that cannot be listed", out)
+
+        # Which bundle and which slices: as scripts/ios_archive.py, which chooses the backend, sees them.
+        with_plist = [entry(f"{d}{n}.app/Info.plist") for d in ("Payload/", "", "Other/") for n in ("m", "z.app", "c", "k", "z", "e", "d")]
+        for name, entries in (("a.ipa", with_plist), ("b.app.zip", with_plist), ("c.ipa", [entry("Payload/a.app/x"), *with_plist]),
+                              ("d.app.zip", [e for e in with_plist if b"/" in e[0].removesuffix(b"/Info.plist")])):
+            (tmp / name).write_bytes(make_zip(entries))
+            with zipfile.ZipFile(tmp / name) as zf:
+                want = ios_archive._find_app_root_in_zip(zf, name.split(".", 1)[1])[0].rstrip("/")
+            ok, out = drive(asan, "app", tmp / name, tmp / "work")
+            c.check(ok and out.split() == ["ok", want], f"{name}: {want} of several apps", out)
+        slices = [(0x01000007, macho(0x01000007, 7)), (0x0100000C, macho())]
+        for endian, wide in ((">", False), (">", True), ("<", False), ("<", True)):
+            (tmp / "fat").write_bytes(fat(endian, wide, slices))
+            assert ios_archive.parse_macho((tmp / "fat").read_bytes())["architectures"] == ["x86_64", "arm64"]
+            ok, out = drive(asan, "macho", tmp / "fat")
+            c.check(ok and out.split() == ["ok", "arm64=1", "x86_64=1", "device=1", "simulator=1"],
+                    f"a {'64' if wide else '32'}-bit fat header, {'big' if endian == '>' else 'little'}-endian", out)
 
         # Containers.
         def container(path):

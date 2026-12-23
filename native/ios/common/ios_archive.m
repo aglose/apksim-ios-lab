@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -464,18 +465,19 @@ bool apksim_inspect_macho(const char *exec_path, ApksimMachoInfo *out_info) {
   }
 
   bool ok = false;
+  bool swap = magic == FAT_CIGAM || magic == FAT_CIGAM_64;  // big-endian, as lipo writes them
   if (magic == FAT_MAGIC || magic == FAT_CIGAM) {
     struct fat_header fh;
     if (pread_exact(fd, &fh, sizeof(fh), 0)) {
-      uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+      uint32_t nfat = maybe_swap32(fh.nfat_arch, swap);
       if (nfat > 0 && nfat <= APKSIM_MAX_FAT_ARCHES) {
         out_info->is_universal = true;
         for (uint32_t i = 0; i < nfat; i++) {
           struct fat_arch fa;
           uint64_t arch_off = sizeof(struct fat_header) + (uint64_t)i * sizeof(struct fat_arch);
           if (!pread_exact(fd, &fa, sizeof(fa), arch_off)) break;
-          uint64_t off = OSSwapBigToHostInt32(fa.offset);
-          uint64_t sz = OSSwapBigToHostInt32(fa.size);
+          uint64_t off = maybe_swap32(fa.offset, swap);
+          uint64_t sz = maybe_swap32(fa.size, swap);
           if (inspect_macho_slice(fd, file_size, off, sz, out_info)) ok = true;
         }
       }
@@ -483,15 +485,15 @@ bool apksim_inspect_macho(const char *exec_path, ApksimMachoInfo *out_info) {
   } else if (magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64) {
     struct fat_header fh;
     if (pread_exact(fd, &fh, sizeof(fh), 0)) {
-      uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+      uint32_t nfat = maybe_swap32(fh.nfat_arch, swap);
       if (nfat > 0 && nfat <= APKSIM_MAX_FAT_ARCHES) {
         out_info->is_universal = true;
         for (uint32_t i = 0; i < nfat; i++) {
           struct fat_arch_64 fa;
           uint64_t arch_off = sizeof(struct fat_header) + (uint64_t)i * sizeof(struct fat_arch_64);
           if (!pread_exact(fd, &fa, sizeof(fa), arch_off)) break;
-          uint64_t off = OSSwapBigToHostInt64(fa.offset);
-          uint64_t sz = OSSwapBigToHostInt64(fa.size);
+          uint64_t off = swap ? OSSwapInt64(fa.offset) : fa.offset;
+          uint64_t sz = swap ? OSSwapInt64(fa.size) : fa.size;
           if (inspect_macho_slice(fd, file_size, off, sz, out_info)) ok = true;
         }
       }
@@ -1084,26 +1086,27 @@ bool apksim_safe_unzip(const char *zip_path,
 
 // ---- Bundle Locator & Unpacker ----
 
-static bool find_app_in_dir(const char *dir, char *out_path, size_t out_cap) {
+// Sets `out_path` to the <Name>.app/ with an Info.plist in `dir` that sorts before what it holds already, whatever
+// order the folder lists them in. scripts/ios_archive.py, which picks the backend, chooses the same one.
+static void find_app_in_dir(const char *dir, char *out_path, size_t out_cap) {
   DIR *d = opendir(dir);
-  if (!d) return false;
+  if (!d) return;
   struct dirent *ent;
   while ((ent = readdir(d)) != NULL) {
-    if (ent->d_name[0] == '.' || strcmp(ent->d_name, "__MACOSX") == 0) continue;
+    if (strcmp(ent->d_name, "__MACOSX") == 0) continue;
     size_t nl = strlen(ent->d_name);
-    if (nl > 4 && strcmp(ent->d_name + nl - 4, ".app") == 0) {
-      char cand[PATH_MAX];
-      snprintf(cand, sizeof(cand), "%s/%s", dir, ent->d_name);
-      struct stat st;
-      if (lstat(cand, &st) == 0 && S_ISDIR(st.st_mode)) {
-        snprintf(out_path, out_cap, "%s", cand);
-        closedir(d);
-        return true;
-      }
-    }
+    if (nl <= 4 || strcmp(ent->d_name + nl - 4, ".app") != 0) continue;
+    char cand[PATH_MAX];
+    int n = snprintf(cand, sizeof(cand), "%s/%s", dir, ent->d_name);
+    if (n <= 0 || (size_t)n + sizeof("/Info.plist") > sizeof(cand) || (size_t)n + 2 > out_cap) continue;
+    struct stat st;
+    if (lstat(cand, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+    memcpy(cand + n, "/Info.plist", sizeof("/Info.plist"));
+    if (stat(cand, &st) != 0) continue;
+    cand[n + 1] = '\0';
+    if (!out_path[0] || strcmp(cand, out_path) < 0) snprintf(out_path, out_cap, "%s", cand);
   }
   closedir(d);
-  return false;
 }
 
 bool apksim_unpack_ios_bundle(const char *input_path,
@@ -1144,33 +1147,37 @@ bool apksim_unpack_ios_bundle(const char *input_path,
 
   char app_path[PATH_MAX] = {0};
   // 1. Payload/<Name>.app (.ipa)
-  char payload_dir[PATH_MAX];
-  snprintf(payload_dir, sizeof(payload_dir), "%s/Payload", extract_dir);
-  bool found = find_app_in_dir(payload_dir, app_path, sizeof(app_path));
+  size_t input_len = strlen(input_path);
+  if (input_len > 4 && strcasecmp(input_path + input_len - 4, ".ipa") == 0) {
+    char payload_dir[PATH_MAX];
+    snprintf(payload_dir, sizeof(payload_dir), "%s/Payload", extract_dir);
+    find_app_in_dir(payload_dir, app_path, sizeof(app_path));
+  }
   // 2. Top-level <Name>.app (.app.zip)
-  if (!found) found = find_app_in_dir(extract_dir, app_path, sizeof(app_path));
+  if (!app_path[0]) find_app_in_dir(extract_dir, app_path, sizeof(app_path));
   // 3. One directory deep (<Wrapper>/<Name>.app)
-  if (!found) {
+  if (!app_path[0]) {
     DIR *d = opendir(extract_dir);
     if (d) {
       struct dirent *ent;
-      while (!found && (ent = readdir(d)) != NULL) {
+      while ((ent = readdir(d)) != NULL) {
         if (ent->d_name[0] == '.' || strcmp(ent->d_name, "__MACOSX") == 0) continue;
         char sub[PATH_MAX];
         snprintf(sub, sizeof(sub), "%s/%s", extract_dir, ent->d_name);
         struct stat sst;
         if (lstat(sub, &sst) == 0 && S_ISDIR(sst.st_mode)) {
-          found = find_app_in_dir(sub, app_path, sizeof(app_path));
+          find_app_in_dir(sub, app_path, sizeof(app_path));
         }
       }
       closedir(d);
     }
   }
 
-  if (!found) {
+  if (!app_path[0]) {
     set_err(out_info->error, sizeof(out_info->error), "no .app bundle found inside %s", input_path);
     return false;
   }
+  app_path[strlen(app_path) - 1] = '\0';
   return apksim_read_app_info(app_path, out_info);
 }
 

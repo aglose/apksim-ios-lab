@@ -403,13 +403,14 @@ static BOOL patch_macho_file_if_ios(NSString *path) {
   uint64_t fileSize = (uint64_t)st.st_size;
   BOOL needsVtool = NO;
   BOOL failed = NO;
+  BOOL swap = (magic == FAT_CIGAM || magic == FAT_CIGAM_64);
 
   if (isThin64) {
     (void)patch_macho64_slice(fd, 0, fileSize, &needsVtool, &failed);
   } else {
     struct fat_header fh;
     if (pread(fd, &fh, sizeof(fh), 0) == (ssize_t)sizeof(fh)) {
-      uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+      uint32_t nfat = swap ? OSSwapInt32(fh.nfat_arch) : fh.nfat_arch;
       if (nfat > 64) nfat = 64;
       for (uint32_t i = 0; i < nfat; i++) {
         uint64_t sOff = 0, sSize = 0;
@@ -417,14 +418,14 @@ static BOOL patch_macho_file_if_ios(NSString *path) {
           struct fat_arch fa;
           off_t ao = (off_t)(sizeof(fh) + (size_t)i * sizeof(fa));
           if (pread(fd, &fa, sizeof(fa), ao) != (ssize_t)sizeof(fa)) break;
-          sOff = OSSwapBigToHostInt32(fa.offset);
-          sSize = OSSwapBigToHostInt32(fa.size);
+          sOff = swap ? OSSwapInt32(fa.offset) : fa.offset;
+          sSize = swap ? OSSwapInt32(fa.size) : fa.size;
         } else {
           struct fat_arch_64 fa64;
           off_t ao = (off_t)(sizeof(fh) + (size_t)i * sizeof(fa64));
           if (pread(fd, &fa64, sizeof(fa64), ao) != (ssize_t)sizeof(fa64)) break;
-          sOff = OSSwapBigToHostInt64(fa64.offset);
-          sSize = OSSwapBigToHostInt64(fa64.size);
+          sOff = swap ? OSSwapInt64(fa64.offset) : fa64.offset;
+          sSize = swap ? OSSwapInt64(fa64.size) : fa64.size;
         }
         if (sOff <= fileSize && sSize <= fileSize - sOff) {
           (void)patch_macho64_slice(fd, sOff, sSize, &needsVtool, &failed);
