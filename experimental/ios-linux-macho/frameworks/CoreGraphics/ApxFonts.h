@@ -1,0 +1,27 @@
+// Which host font stands for which iOS font: shared by UIFont, CGFont and Core Text.
+#import <Foundation/Foundation.h>
+#include "apx.h"
+
+typedef enum { ApxDesignDefault, ApxDesignMonospaced, ApxDesignSerif, ApxDesignRounded, ApxDesignMonospacedDigits } ApxFontDesign;
+
+// One face of a family, without a size. Immutable and shared: equal faces are the same object.
+@interface ApxFontFace : NSObject {
+ @public
+  ApxFont *font;
+  int weight;  // 100...900
+  BOOL italic, system;
+  ApxFontDesign design;
+  double ascent, descent, leading, capHeight, xHeight;  // per point of size, descent positive
+}
+@property(nonatomic, readonly) NSString *postScriptName, *familyName, *styleName;
++ (ApxFontFace *)systemFaceWithWeight:(int)weight italic:(BOOL)italic design:(ApxFontDesign)design;
+// By PostScript, full or family name, any case. nil when iOS and the app's own fonts have no such name.
++ (ApxFontFace *)faceNamed:(NSString *)name;
+// The nearest face of a family (or of the same system design).
+- (ApxFontFace *)faceWithWeight:(int)weight italic:(BOOL)italic;
++ (ApxFontFace *)faceInFamily:(NSString *)family weight:(int)weight italic:(BOOL)italic;
++ (NSArray<NSString *> *)familyNames;
++ (NSArray<NSString *> *)namesInFamily:(NSString *)family;
+// Adds every face of a font file. The files of UIAppFonts are added by themselves.
++ (NSArray<ApxFontFace *> *)registerFile:(NSString *)path;
+@end

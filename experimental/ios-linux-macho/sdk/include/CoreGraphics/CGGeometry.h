@@ -1,12 +1,14 @@
 #ifndef CGGEOMETRY_H
 #define CGGEOMETRY_H
+#include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CGBase.h>
 typedef struct CGPoint { CGFloat x, y; } CGPoint;
 typedef struct CGSize { CGFloat width, height; } CGSize;
 typedef struct CGVector { CGFloat dx, dy; } CGVector;
 typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;
 typedef struct CGAffineTransform { CGFloat a, b, c, d, tx, ty; } CGAffineTransform;
-typedef enum { CGRectMinXEdge, CGRectMinYEdge, CGRectMaxXEdge, CGRectMaxYEdge } CGRectEdge;
+typedef enum CGRectEdge : uint32_t { CGRectMinXEdge, CGRectMinYEdge, CGRectMaxXEdge, CGRectMaxYEdge } CGRectEdge;
+#define CGVECTOR_DEFINED 1
 CG_EXTERN const CGPoint CGPointZero;
 CG_EXTERN const CGSize CGSizeZero;
 CG_EXTERN const CGRect CGRectZero, CGRectNull, CGRectInfinite;
@@ -25,4 +27,10 @@ CG_EXTERN CGRect CGRectStandardize(CGRect), CGRectIntegral(CGRect);
 CG_EXTERN CGRect CGRectInset(CGRect, CGFloat dx, CGFloat dy), CGRectOffset(CGRect, CGFloat dx, CGFloat dy);
 CG_EXTERN CGRect CGRectUnion(CGRect, CGRect), CGRectIntersection(CGRect, CGRect);
 CG_EXTERN void CGRectDivide(CGRect, CGRect *slice, CGRect *remainder, CGFloat amount, CGRectEdge);
+CG_EXTERN CFDictionaryRef CGPointCreateDictionaryRepresentation(CGPoint) CF_RETURNS_RETAINED;
+CG_EXTERN CFDictionaryRef CGSizeCreateDictionaryRepresentation(CGSize) CF_RETURNS_RETAINED;
+CG_EXTERN CFDictionaryRef CGRectCreateDictionaryRepresentation(CGRect) CF_RETURNS_RETAINED;
+CG_EXTERN bool CGPointMakeWithDictionaryRepresentation(CFDictionaryRef, CGPoint *);
+CG_EXTERN bool CGSizeMakeWithDictionaryRepresentation(CFDictionaryRef, CGSize *);
+CG_EXTERN bool CGRectMakeWithDictionaryRepresentation(CFDictionaryRef, CGRect *);
 #endif

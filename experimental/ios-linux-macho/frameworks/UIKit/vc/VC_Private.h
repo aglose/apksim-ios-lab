@@ -1,0 +1,99 @@
+// View controllers' internals: appearance states, transitions, presentations.
+#import "Controls_Private.h"
+
+typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxAppeared, ApxDisappearing };
+
+@class ApxTransition;
+
+@interface UIViewController () {
+ @public
+  UIView *_view;
+  __unsafe_unretained UIViewController *_parent;
+  NSMutableArray<UIViewController *> *_children;
+  UIViewController *_presented;
+  __unsafe_unretained UIViewController *_presenting;
+  ApxAppearance _appearance;
+  BOOL _appearAnimated, _saidAppearing;
+  BOOL _managed;  // its container (or a presentation) runs its appearance callbacks, not the window hooks
+  BOOL _beingPresented, _beingDismissed, _movingToParent, _movingFromParent;
+  UIPresentationController *_presentationController;
+  ApxTransition *_transition;  // running with this controller as container or presenter
+  UINavigationItem *_navigationItem;
+  UITabBarItem *_tabBarItem;
+  NSString *_nib;
+  NSBundle *_bundle;
+  UIStoryboard *_storyboard;
+  id _storyboardSource;  // what a storyboard keeps about the scene: its view's nib, its segues
+}
+- (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)inherited;  // containers with bars
+- (NSArray<UIViewController *> *)_apxVisibleChildren;  // those that appear and disappear with it
+- (void)_apxPrepareToAppear;  // containers put the visible child's view in place
+- (UIViewController *)_apxTopChild;  // the child the user sees in front
+- (BOOL)_apxBack;  // the `back` command
+- (void)_apxLayoutContainer;  // called when its view lays out, before viewDidLayoutSubviews
+- (void)_apxScrolled:(UIScrollView *)scroll;
+- (void)_apxItemChanged;  // a child's navigationItem or tabBarItem changed
+- (void)_apxDidAppear;  // after viewDidAppear:
+- (double)_apxCollapsed;  // how much of a large title scrolling has put away
+- (void)_apxAnimateIn:(ApxTransition *)transition;  // presentation and dismissal that is not the usual slide
+- (void)_apxAnimateOut:(ApxTransition *)transition;
+- (BOOL)_apxHasOwnAnimation;
+- (BOOL)_apxHidesBottomBar;  // hidesBottomBarWhenPushed somewhere in what it shows
+@end
+
+// Appearance callbacks of a controller and the children that come with it. Ending runs children first.
+void apx_vc_begin(UIViewController *vc, BOOL appearing, BOOL animated);
+void apx_vc_end(UIViewController *vc);
+UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
+
+// The root view of a container: lays out its controller's bars and children in layoutSubviews.
+@interface ApxContainerView : UIView
+@end
+
+@interface ApxTransition : NSObject <UIViewControllerContextTransitioning, UIViewControllerTransitionCoordinator>
+@property(nonatomic, strong) UIViewController *from, *to;
+@property(nonatomic, strong) UIView *fromView, *toView;
+@property(nonatomic, strong) UIView *container;
+@property(nonatomic) CGRect fromStart, fromEnd, toStart, toEnd;
+@property(nonatomic) BOOL animates;
+@property(nonatomic) UIModalPresentationStyle style;
+@property(nonatomic) NSTimeInterval duration;
+@property(nonatomic, strong) id<UIViewControllerAnimatedTransitioning> animator;
+@property(nonatomic, strong) id<UIViewControllerInteractiveTransitioning> interactor;
+@property(nonatomic, copy) void (^before)(void);      // state the default animation starts from
+@property(nonatomic, copy) void (^animations)(void);  // the default animation
+@property(nonatomic, copy) void (^finished)(BOOL completed);
+- (void)run;
+- (void)finishNow;
+@end
+
+@interface UIPresentationController () {
+ @public
+  UIView *_container;
+  UIModalPresentationStyle _style;
+  __weak UIViewController *_presentedVC;
+  UIViewController *_presentingVC;
+}
+- (void)_apxLayout;
+- (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting;
+- (BOOL)_apxUserDismiss;  // swipe, tap outside, back; asks the delegate
+@end
+void apx_present(UIViewController *presented, UIViewController *source, BOOL animated, void (^completion)(void));
+void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void));
+
+UIPresentationController *apx_make_presentation(UIViewController *presented, UIViewController *presenting,
+                                                UIViewController *source);
+id<UILayoutSupport> apx_layout_support(UIViewController *vc, BOOL bottom);
+void apx_vc_status_bar_changed(void);
+// UIStoryboard.m, UINib.m
+BOOL apx_load_controller_nib(
+    UIViewController *vc);  // sets its view from its nib or storyboard scene; NO when it has none
+void apx_perform_segue(UIViewController *vc, NSString *identifier, id sender);
+
+// Tells the watcher (its _apxScrolled:) when the scroll view scrolls: bars that follow it. nil stops.
+void apx_vc_watch_scroll(UIScrollView *scroll, UIViewController *watcher);
+// The scroll view of a controller that a bar at the top (or bottom) lies over; nil when it has none.
+UIScrollView *apx_vc_content_scroll(UIViewController *vc);
+BOOL apx_vc_in_sheet(UIViewController *vc);
+// Where content starts below the bars now: the adjusted top inset less what a collapsed large title gave free.
+double apx_vc_visible_top(UIScrollView *scroll);
