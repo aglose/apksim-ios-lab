@@ -181,7 +181,6 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 - (void)activityDidFinish:(BOOL)completed {}
 @end
 
-// Items as text rows, "Copy", the app's own activities and a close button.
 @implementation UIActivityItemProvider {  // a value that takes a while to make: -item runs when an activity was chosen
   id _value;
 }
@@ -200,6 +199,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 }
 @end
 
+// Items as text rows, "Copy", the app's own activities and a close button.
 @implementation UIActivityViewController {
   NSArray *_items;
   NSArray<UIActivity *> *_activities;

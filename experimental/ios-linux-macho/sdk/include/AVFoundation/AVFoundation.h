@@ -325,4 +325,5 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 @end
 NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVConstants.h>
+#import <AVFoundation/AVAssetDownloadTask.h>
 #endif

@@ -28,6 +28,7 @@ typedef NS_ENUM(NSInteger, SCNGeometryPrimitiveType) { SCNGeometryPrimitiveTypeT
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSArray<SCNMaterial *> *materials;
 @property (nonatomic, retain) SCNMaterial *firstMaterial;
+- (void)insertMaterial:(SCNMaterial *)material atIndex:(NSUInteger)index;
 @end
 @interface SCNShape : SCNGeometry
 + (instancetype)shapeWithPath:(UIBezierPath *)path extrusionDepth:(CGFloat)depth;
@@ -52,6 +53,7 @@ typedef NS_ENUM(NSInteger, SCNGeometryPrimitiveType) { SCNGeometryPrimitiveTypeT
 @property (nonatomic, readonly) NSArray<SCNNode *> *childNodes;
 - (void)addChildNode:(SCNNode *)child;
 - (void)removeFromParentNode;
+- (SCNVector3)convertPosition:(SCNVector3)position fromNode:(SCNNode *)node;
 @end
 @interface SCNScene : NSObject
 @property (nonatomic, readonly) SCNNode *rootNode;
