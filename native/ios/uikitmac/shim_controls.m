@@ -57,7 +57,6 @@ static id gPendingPicker = nil;
 static BOOL gPendingPickerIsPH = NO;
 static double gAccelX = 0.0, gAccelY = -1.0, gAccelZ = 0.0;
 static double gGyroX = 0.0, gGyroY = 0.0, gGyroZ = 0.0;
-static double gMagX = 0.0, gMagY = 0.0, gMagZ = 0.0;
 static long long gSimSteps = 1234;
 static double gHealthSteps = 8420.0;
 static double gHealthHeartRate = 72.0;
@@ -577,20 +576,23 @@ static NSString *svc_deliver_push(NSString *payload) {
     }
   } else {
     NSArray<NSString *> *parts = [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    BOOL anyKv = NO;
+    NSString *lastKey = nil;
     for (NSString *tok in parts) {
       if (tok.length == 0) continue;
       NSRange eq = [tok rangeOfString:@"="];
       if (eq.location != NSNotFound && eq.location > 0) {
-        anyKv = YES;
-        NSString *k = [tok substringToIndex:eq.location];
-        NSString *v = [tok substringFromIndex:eq.location + 1];
-        if ([k isEqualToString:@"title"]) title = v;
-        else if ([k isEqualToString:@"body"]) body = v;
-        else userInfo[k] = v;
+        lastKey = [tok substringToIndex:eq.location];
+        userInfo[lastKey] = [tok substringFromIndex:eq.location + 1];
+      } else if (lastKey) {
+        userInfo[lastKey] = [NSString stringWithFormat:@"%@ %@", userInfo[lastKey], tok];  // title=Hello there
       }
     }
-    if (!anyKv) {
+    if (lastKey) {
+      title = userInfo[@"title"] ?: @"";
+      body = userInfo[@"body"] ?: @"";
+      [userInfo removeObjectForKey:@"title"];
+      [userInfo removeObjectForKey:@"body"];
+    } else {
       NSRange sp = [trimmed rangeOfString:@" "];
       if (sp.location != NSNotFound) {
         title = [trimmed substringToIndex:sp.location];
@@ -2831,6 +2833,8 @@ static NSString *handle_open_url(NSString *urlString) {
   }
 
   __block BOOL handled = NO;
+  __block BOOL viaSystem = NO, systemOpened = NO;
+  dispatch_semaphore_t answered = dispatch_semaphore_create(0);
   run_ctrl_main_sync(^{
     UIApplication *app = [UIApplication sharedApplication];
     if (!app) return;
@@ -2866,10 +2870,19 @@ static NSString *handle_open_url(NSString *urlString) {
 
     // 3. Fallback: try UISceneDelegate openURLContexts via UIApplication openURL:options:completionHandler:.
     if (!handled) {
-      [app openURL:url options:@{} completionHandler:nil];
-      handled = YES;
+      viaSystem = YES;
+      [app openURL:url options:@{} completionHandler:^(BOOL success) {
+        systemOpened = success;
+        dispatch_semaphore_signal(answered);
+      }];
     }
   });
+  if (viaSystem) {
+    // The answer comes on the main queue. None within 5 s is not a refusal.
+    handled = [NSThread isMainThread] ||
+              dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC))) != 0 ||
+              systemOpened;
+  }
   apksim_shim_capture_request_redraw();
   return handled ? @"ok" : [NSString stringWithFormat:@"error: app did not handle URL %@", urlString];
 }
@@ -2897,7 +2910,7 @@ static NSString *handle_restart(NSString *urlString) {
     }
   });
   if (urlString.length > 0) {
-    (void)handle_open_url(urlString);
+    return handle_open_url(urlString);
   }
   apksim_shim_capture_request_redraw();
   return @"ok";
@@ -3351,9 +3364,15 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "rotate") == 0) {
       NSString *dir = (argc >= 2) ? [[NSString stringWithUTF8String:argv[1]] lowercaseString] : @"right";
+      if (![@[@"left", @"right", @"portrait", @"landscape"] containsObject:dir ?: @""]) {
+        write_reply(@"error: rotate left|right|portrait|landscape", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      __block BOOL rotated = NO;
       run_ctrl_main_sync(^{
         UIWindow *win = apksim_shim_key_window();
         if (!win) return;
+        rotated = YES;
         CGSize cur = win.bounds.size;
         CGSize next = cur;
         if ([dir isEqualToString:@"portrait"]) {
@@ -3366,7 +3385,7 @@ int apksim_shim_controls_handle(void *ctx,
         resize_windows_on_main(next);
       });
       apksim_shim_capture_request_redraw();
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      write_reply(rotated ? @"ok" : @"error: rotate failed (no window)", reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3385,7 +3404,12 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       NSString *mode = [[NSString stringWithUTF8String:argv[1]] lowercaseString] ?: @"";
-      if ([mode isEqualToString:@"front"] || [mode isEqualToString:@"show"]) {
+      if (![@[@"front", @"show", @"hide", @"hidden", @"headless", @"background", @"minimize"] containsObject:mode]) {
+        write_reply(@"error: window front|hide|show|background|minimize", reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
+      // `background` clears gHeadless too: the next scene activation applies the mode again, and would hide the window.
+      if ([mode isEqualToString:@"front"] || [mode isEqualToString:@"show"] || [mode isEqualToString:@"background"]) {
         os_unfair_lock_lock(&gCtrlLock);
         gHeadless = NO;
         gWindowMode = mode;
@@ -3471,7 +3495,11 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "permission") == 0) {
       apksim_shim_controls_install_service_hooks();
-      const char *op = (argc >= 2) ? argv[1] : "";
+      if (argc < 2) {
+        write_reply(@"none", reply_buf, reply_cap, heap_reply);  // no prompt is waiting: this backend never shows one
+        return 0;
+      }
+      const char *op = argv[1];
       int policy = 0;
       if (strcmp(op, "grant") == 0 || strcmp(op, "allow") == 0) {
         policy = 1;
@@ -3629,6 +3657,12 @@ int apksim_shim_controls_handle(void *ctx,
                     reply_buf, reply_cap, heap_reply);
         return 0;
       }
+      id img = svc_load_uiimage(path);
+      if (!img) {
+        write_reply([NSString stringWithFormat:@"error: not a readable image: %@", path],
+                    reply_buf, reply_cap, heap_reply);
+        return 0;
+      }
       os_unfair_lock_lock(&gCtrlLock);
       id pending = gPendingPicker;
       BOOL isPH = gPendingPickerIsPH;
@@ -3637,9 +3671,8 @@ int apksim_shim_controls_handle(void *ctx,
       if (!pending) gPickedImagePath = [path copy];
       os_unfair_lock_unlock(&gCtrlLock);
       if (pending) {
-        id img = svc_load_uiimage(path);
-        if (isPH) svc_resolve_ph_picker_async(pending, img, img == nil);
-        else svc_resolve_picker_async(pending, img, img == nil);
+        if (isPH) svc_resolve_ph_picker_async(pending, img, NO);
+        else svc_resolve_picker_async(pending, img, NO);
       }
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3669,6 +3702,11 @@ int apksim_shim_controls_handle(void *ctx,
         NSString *imgPath = [afterCam hasPrefix:@"image "] ? [afterCam substringFromIndex:6] : @"";
         if (![[NSFileManager defaultManager] fileExistsAtPath:imgPath]) {
           write_reply([NSString stringWithFormat:@"error: file not found: %@", imgPath],
+                      reply_buf, reply_cap, heap_reply);
+          return 0;
+        }
+        if (!svc_load_uiimage(imgPath)) {
+          write_reply([NSString stringWithFormat:@"error: not a readable image: %@", imgPath],
                       reply_buf, reply_cap, heap_reply);
           return 0;
         }
@@ -3712,10 +3750,7 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       if (strcmp(argv[1], "mag") == 0 && argc >= 5) {
-        os_unfair_lock_lock(&gCtrlLock);
-        gMagX = atof(argv[2]); gMagY = atof(argv[3]); gMagZ = atof(argv[4]);
-        os_unfair_lock_unlock(&gCtrlLock);
-        write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+        write_reply(@"error: uikitmac does not deliver magnetometer samples", reply_buf, reply_cap, heap_reply);
         return 0;
       }
       if (strcmp(argv[1], "steps") == 0 && argc >= 3) {
@@ -3740,7 +3775,7 @@ int apksim_shim_controls_handle(void *ctx,
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      write_reply(@"error: usage: sensor status|accel X Y Z|gyro X Y Z|mag X Y Z|steps N|shake",
+      write_reply(@"error: usage: sensor status|accel X Y Z|gyro X Y Z|steps N|shake",
                   reply_buf, reply_cap, heap_reply);
       return 0;
     }
