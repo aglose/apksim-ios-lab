@@ -174,9 +174,12 @@ static NSArray *plain_keys(void) {  // those that a property list can hold
   UILocalNotification *n = [[UILocalNotification alloc] initWithApxPlist:_notification];
   NSCalendar *calendar = [n.repeatCalendar ?: [NSCalendar currentCalendar] copy];
   if (n.timeZone) calendar.timeZone = n.timeZone;
-  NSDate *next = first ?: added;
-  for (NSInteger i = 1; [next compare:date] != NSOrderedDescending; i++) {
-    next = [calendar dateByAddingUnit:n.repeatInterval value:i toDate:first ?: added options:0];
+  // Counted and not gone through one by one: a date of only an hour and a minute, as apps make it, is in the year 1.
+  NSCalendarUnit unit = n.repeatInterval;
+  NSDate *from = first ?: added, *next = from;
+  NSInteger i = [[calendar components:unit fromDate:from toDate:date options:0] valueForComponent:unit];
+  for (i = i == NSDateComponentUndefined ? 1 : MAX(i, 1); [next compare:date] != NSOrderedDescending; i++) {
+    next = [calendar dateByAddingUnit:unit value:i toDate:from options:0];
     if (!next) return nil;
   }
   return next;

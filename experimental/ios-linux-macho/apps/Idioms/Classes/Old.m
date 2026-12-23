@@ -112,9 +112,21 @@
   return n;
 }
 - (void)soon {
-  [[UIApplication sharedApplication] scheduleLocalNotification:[self reminder:1 body:@"Water the plants"]];
+  UIApplication *app = [UIApplication sharedApplication];
+  NSLog(@"scheduled %d before", (int)app.scheduledLocalNotifications.count);
+  [app cancelAllLocalNotifications];
+  [app scheduleLocalNotification:[self reminder:1 body:@"Water the plants"]];
 }
-- (void)now { [[UIApplication sharedApplication] presentLocalNotificationNow:[self reminder:100 body:@"At once"]]; }
+- (void)now {
+  [[UIApplication sharedApplication] presentLocalNotificationNow:[self reminder:100 body:@"At once"]];
+  // The time of day is all that the app says, so the date is in the year 1.
+  NSDateComponents *nine = [[NSDateComponents alloc] init];
+  nine.hour = 9;
+  UILocalNotification *n = [self reminder:0 body:@"Drink something"];
+  n.fireDate = [[NSCalendar currentCalendar] dateFromComponents:nine];
+  n.repeatInterval = NSCalendarUnitMinute;
+  [[UIApplication sharedApplication] scheduleLocalNotification:n];
+}
 - (void)later {
   UIApplication *app = [UIApplication sharedApplication];
   UILocalNotification *daily = [self reminder:60 body:@"Each day"];
