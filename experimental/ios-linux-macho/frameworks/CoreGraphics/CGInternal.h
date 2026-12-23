@@ -1,4 +1,5 @@
-// The objects behind the CG types. Manual reference counting (every file here is APX_NO_ARC): the C API is retain counts.
+// The objects behind the CG types. Manual reference counting (every file here is APX_NO_ARC): the C API is retain
+// counts.
 #import <Foundation/Foundation.h>
 #include "CGPrivate.h"
 #include "apx.h"

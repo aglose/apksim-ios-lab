@@ -30,7 +30,8 @@ CG_EXTERN const CFStringRef kCTFontSlantTrait;
 CG_EXTERN CFTypeID CTFontDescriptorGetTypeID(void);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithNameAndSize(CFStringRef name, CGFloat size);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attributes);
-CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef original, CFDictionaryRef attributes);
+CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef original,
+                                                                       CFDictionaryRef attributes);
 CG_EXTERN CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute);
 CG_EXTERN CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef descriptor);
 CG_END_AUDITED

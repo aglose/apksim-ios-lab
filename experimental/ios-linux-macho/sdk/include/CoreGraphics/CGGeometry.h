@@ -22,7 +22,8 @@ CG_EXTERN CGFloat CGRectGetMinX(CGRect), CGRectGetMidX(CGRect), CGRectGetMaxX(CG
 CG_EXTERN CGFloat CGRectGetMinY(CGRect), CGRectGetMidY(CGRect), CGRectGetMaxY(CGRect);
 CG_EXTERN CGFloat CGRectGetWidth(CGRect), CGRectGetHeight(CGRect);
 CG_EXTERN bool CGRectEqualToRect(CGRect, CGRect), CGRectIsEmpty(CGRect), CGRectIsNull(CGRect), CGRectIsInfinite(CGRect);
-CG_EXTERN bool CGRectContainsPoint(CGRect, CGPoint), CGRectContainsRect(CGRect, CGRect), CGRectIntersectsRect(CGRect, CGRect);
+CG_EXTERN bool CGRectContainsPoint(CGRect, CGPoint), CGRectContainsRect(CGRect, CGRect),
+    CGRectIntersectsRect(CGRect, CGRect);
 CG_EXTERN CGRect CGRectStandardize(CGRect), CGRectIntegral(CGRect);
 CG_EXTERN CGRect CGRectInset(CGRect, CGFloat dx, CGFloat dy), CGRectOffset(CGRect, CGFloat dx, CGFloat dy);
 CG_EXTERN CGRect CGRectUnion(CGRect, CGRect), CGRectIntersection(CGRect, CGRect);

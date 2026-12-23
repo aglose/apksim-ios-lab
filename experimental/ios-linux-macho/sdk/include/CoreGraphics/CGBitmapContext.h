@@ -7,7 +7,8 @@ CG_EXTERN CGContextRef CGBitmapContextCreate(void *data, size_t width, size_t he
                                              size_t bytesPerRow, CGColorSpaceRef space, uint32_t bitmapInfo);
 CG_EXTERN CGContextRef CGBitmapContextCreateWithData(void *data, size_t width, size_t height, size_t bitsPerComponent,
                                                      size_t bytesPerRow, CGColorSpaceRef space, uint32_t bitmapInfo,
-                                                     CGBitmapContextReleaseDataCallback releaseCallback, void *releaseInfo);
+                                                     CGBitmapContextReleaseDataCallback releaseCallback,
+                                                     void *releaseInfo);
 CG_EXTERN CGImageRef CGBitmapContextCreateImage(CGContextRef context);
 CG_EXTERN void *CGBitmapContextGetData(CGContextRef context);
 CG_EXTERN size_t CGBitmapContextGetWidth(CGContextRef context);

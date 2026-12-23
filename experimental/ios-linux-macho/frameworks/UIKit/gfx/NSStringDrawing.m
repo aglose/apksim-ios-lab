@@ -17,7 +17,8 @@ static ApxTextLayout *layout(NSAttributedString *s, CGSize size) {
   l.paragraphLineBreakModes = YES;
   return l;
 }
-static ApxTextLayout *with_options(NSAttributedString *s, CGSize size, NSStringDrawingOptions options, NSStringDrawingContext *context) {
+static ApxTextLayout *with_options(NSAttributedString *s, CGSize size, NSStringDrawingOptions options,
+                                   NSStringDrawingContext *context) {
   ApxTextLayout *l;
   if (options & NSStringDrawingUsesLineFragmentOrigin) {
     l = layout(s, size);
@@ -60,7 +61,9 @@ static void report(NSStringDrawingContext *context, ApxTextLayout *l, CGPoint or
   [l drawAtPoint:origin];
   report(context, l, origin);
 }
-- (CGRect)boundingRectWithSize:(CGSize)size options:(NSStringDrawingOptions)options context:(NSStringDrawingContext *)context {
+- (CGRect)boundingRectWithSize:(CGSize)size
+                       options:(NSStringDrawingOptions)options
+                       context:(NSStringDrawingContext *)context {
   if (!self.length) return CGRectZero;
   ApxTextLayout *l = with_options(self, size, options, context);
   CGSize used = l.usedSize;
@@ -85,12 +88,19 @@ static NSAttributedString *attributed(NSString *s, NSDictionary *attributes) {
   }
   return [attributed(self, attributes) size];
 }
-- (void)drawAtPoint:(CGPoint)point withAttributes:(NSDictionary *)attributes { [attributed(self, attributes) drawAtPoint:point]; }
-- (void)drawInRect:(CGRect)rect withAttributes:(NSDictionary *)attributes { [attributed(self, attributes) drawInRect:rect]; }
+- (void)drawAtPoint:(CGPoint)point withAttributes:(NSDictionary *)attributes {
+  [attributed(self, attributes) drawAtPoint:point];
+}
+- (void)drawInRect:(CGRect)rect withAttributes:(NSDictionary *)attributes {
+  [attributed(self, attributes) drawInRect:rect];
+}
 @end
 
 @implementation NSString (NSExtendedStringDrawing)
-- (void)drawWithRect:(CGRect)rect options:(NSStringDrawingOptions)options attributes:(NSDictionary *)attributes context:(NSStringDrawingContext *)context {
+- (void)drawWithRect:(CGRect)rect
+             options:(NSStringDrawingOptions)options
+          attributes:(NSDictionary *)attributes
+             context:(NSStringDrawingContext *)context {
   [attributed(self, attributes) drawWithRect:rect options:options context:context];
 }
 - (CGRect)boundingRectWithSize:(CGSize)size
@@ -123,8 +133,13 @@ static CGSize rounded(ApxTextLayout *l) {
   CGSize s = l.usedSize;
   return CGSizeMake(ceil(s.width), ceil(s.height));
 }
-- (CGSize)sizeWithFont:(UIFont *)font { return self.length ? rounded(old(self, font, CGSizeZero, NSLineBreakByWordWrapping, NSTextAlignmentLeft)) : CGSizeZero; }
-- (CGSize)sizeWithFont:(UIFont *)font constrainedToSize:(CGSize)size { return [self sizeWithFont:font constrainedToSize:size lineBreakMode:NSLineBreakByWordWrapping]; }
+- (CGSize)sizeWithFont:(UIFont *)font {
+  return self.length ? rounded(old(self, font, CGSizeZero, NSLineBreakByWordWrapping, NSTextAlignmentLeft))
+                     : CGSizeZero;
+}
+- (CGSize)sizeWithFont:(UIFont *)font constrainedToSize:(CGSize)size {
+  return [self sizeWithFont:font constrainedToSize:size lineBreakMode:NSLineBreakByWordWrapping];
+}
 - (CGSize)sizeWithFont:(UIFont *)font constrainedToSize:(CGSize)size lineBreakMode:(NSLineBreakMode)mode {
   return self.length ? rounded(old(self, font, size, mode, NSTextAlignmentLeft)) : CGSizeZero;
 }
@@ -133,8 +148,13 @@ static CGSize rounded(ApxTextLayout *l) {
   [l drawAtPoint:point];
   return rounded(l);
 }
-- (CGSize)drawInRect:(CGRect)rect withFont:(UIFont *)font { return [self drawInRect:rect withFont:font lineBreakMode:NSLineBreakByWordWrapping alignment:NSTextAlignmentLeft]; }
-- (CGSize)drawInRect:(CGRect)rect withFont:(UIFont *)font lineBreakMode:(NSLineBreakMode)mode alignment:(NSTextAlignment)alignment {
+- (CGSize)drawInRect:(CGRect)rect withFont:(UIFont *)font {
+  return [self drawInRect:rect withFont:font lineBreakMode:NSLineBreakByWordWrapping alignment:NSTextAlignmentLeft];
+}
+- (CGSize)drawInRect:(CGRect)rect
+            withFont:(UIFont *)font
+       lineBreakMode:(NSLineBreakMode)mode
+           alignment:(NSTextAlignment)alignment {
   ApxTextLayout *l = old(self, font, rect.size, mode, alignment);
   [l drawAtPoint:rect.origin];
   return rounded(l);

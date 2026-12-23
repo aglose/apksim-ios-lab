@@ -1,5 +1,5 @@
-// Core Graphics, Core Text, colours, fonts, text and images, checked by the pixels and numbers they give. Prints FAIL lines
-// for what is off; check.py reads them.
+// Core Graphics, Core Text, colours, fonts, text and images, checked by the pixels and numbers they give. Prints FAIL
+// lines for what is off; check.py reads them.
 #import "check.h"
 #import <UIKit/UIKit.h>
 #include <stdlib.h>

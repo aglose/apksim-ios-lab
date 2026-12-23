@@ -8,7 +8,8 @@ CG_EXTERN CFTypeID CGShadingGetTypeID(void);
 CG_EXTERN CGShadingRef CGShadingCreateAxial(CGColorSpaceRef space, CGPoint start, CGPoint end, CGFunctionRef function,
                                             bool extendStart, bool extendEnd);
 CG_EXTERN CGShadingRef CGShadingCreateRadial(CGColorSpaceRef space, CGPoint start, CGFloat startRadius, CGPoint end,
-                                             CGFloat endRadius, CGFunctionRef function, bool extendStart, bool extendEnd);
+                                             CGFloat endRadius, CGFunctionRef function, bool extendStart,
+                                             bool extendEnd);
 CG_EXTERN CGShadingRef CGShadingRetain(CGShadingRef shading);
 CG_EXTERN void CGShadingRelease(CGShadingRef shading);
 CG_END_AUDITED
