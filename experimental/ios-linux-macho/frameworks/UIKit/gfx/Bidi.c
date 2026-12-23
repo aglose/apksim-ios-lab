@@ -40,7 +40,8 @@ bool apx_bidi_needed(const uint16_t *t, size_t n) {
 static bool is_isolate(int k) { return k == LRI || k == RLI || k == FSI; }
 static bool is_removed(int k) { return k == BN || k == LRE || k == RLE || k == LRO || k == RLO || k == PDF; }  // X9
 static bool is_neutral(int k) { return k == B || k == S || k == WS || k == ON || is_isolate(k) || k == PDI; }
-static int strong(int k) { return k == L ? L : k == R || k == AL || k == EN || k == AN ? R : NONE; }  // as N0 to N2 see it
+// The direction that N0 to N2 see in a class.
+static int strong(int k) { return k == L ? L : k == R || k == AL || k == EN || k == AN ? R : NONE; }
 
 // P2, P3: the level that the first letter outside isolates gives; of an isolate, up to the PDI that ends it.
 static int first_level(const uint8_t *k, size_t n, bool isolate) {
@@ -151,7 +152,8 @@ static void weak(Sequence *s) {  // W1 to W7
   }
 }
 
-static uint16_t same_bracket(uint16_t c) { return c == 0x2329 ? 0x3008 : c == 0x232A ? 0x3009 : c; }  // canonically equal
+// Two pairs are canonically equal.
+static uint16_t same_bracket(uint16_t c) { return c == 0x2329 ? 0x3008 : c == 0x232A ? 0x3009 : c; }
 static uint16_t closing_of(uint16_t c) {  // 0 when c does not open
   size_t lo = 0, hi = COUNT(bidi_brackets);
   while (lo < hi) {

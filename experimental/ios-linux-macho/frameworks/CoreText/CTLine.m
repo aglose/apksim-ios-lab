@@ -174,7 +174,8 @@ CGFloat CTLineGetOffsetForStringIndex(CTLineRef ref, CFIndex index, CGFloat *sec
     NSRange r = l->line.range;
     NSUInteger i = index < (CFIndex)l->shift ? 0 : index - l->shift;
     bool first = i <= r.location, last = i >= NSMaxRange(r);
-    if (r.length && [l->layout rightToLeftAtIndex:first ? r.location : last ? NSMaxRange(r) - 1 : i]) first = last = false;
+    if (r.length && [l->layout rightToLeftAtIndex:first ? r.location : last ? NSMaxRange(r) - 1 : i])
+      first = last = false;
     x = last && l->line.rightToLeft ? 0
         : last                      ? CTLineGetTypographicBounds(ref, NULL, NULL, NULL)
         : first                     ? 0
