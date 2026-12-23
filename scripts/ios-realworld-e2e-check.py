@@ -11,22 +11,14 @@ Exercises:
      bottom-up ad-hoc codesign under SIP.
   2. Real SwiftUI rendering, dark/light appearance, viewtree/nodes, tap-text,
      VideoToolbox H.264 + JPEG streaming, and container export-data/import-data.
-  3. Real URLSession traffic routed through --ios-net-proxy (and StandaloneProxy
-     + HAR record when work/apksim.jar is built, else a local Python HTTP proxy).
-  4. Optional live macOS `apksim serve` WebSocket streaming of the real compiled
-     SwiftUI app when work/apksim.jar is built.
+  3. Real URLSession traffic routed through --ios-net-proxy (a local Python HTTP proxy).
 """
 
 import argparse
-import base64
-import hashlib
 import http.server
+import importlib.util
 import json
-import os
 import plistlib
-import shutil
-import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -37,6 +29,10 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+_spec = importlib.util.spec_from_file_location("ios_macos_e2e_check", ROOT / "scripts" / "ios-macos-e2e-check.py")
+e2e = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(e2e)
 
 SMOKEKIT_SWIFT = r'''
 import Foundation
@@ -201,10 +197,12 @@ def start_origin_and_proxy():
         def log_message(self, fmt, *args):
             pass
 
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # whatever proxy the environment names
+
     class ProxyHandler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             proxy_hits.append(self.path)
-            with urllib.request.urlopen(self.path, timeout=5) as resp:
+            with direct.open(self.path, timeout=5) as resp:
                 body = resp.read()
                 self.send_response(resp.status)
                 self.send_header("Content-Type", resp.headers.get("Content-Type", "text/plain"))
@@ -317,128 +315,64 @@ def build_swiftui_bundle(tmp: Path, *, sdk_name: str, target_triple: str, bundle
     return out_path
 
 
-def ctl_send(port: int, cmd: str, timeout: float = 15.0) -> str:
-    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
-        s.settimeout(timeout)
-        s.sendall((cmd + "\n").encode("utf-8"))
-        buf = bytearray()
-        while True:
-            ch = s.recv(4096)
-            if not ch:
-                break
-            buf.extend(ch)
-            if b"\n" in buf:
-                break
-    return buf.decode("utf-8", errors="replace").splitlines()[0]
-
-
-def wait_for_control_port(proc: subprocess.Popen, timeout: float = 120.0):
-    lines = []
-    deadline = time.monotonic() + timeout
-    assert proc.stderr is not None
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            rem = proc.stderr.read()
-            if rem:
-                lines.append(rem)
-            raise RuntimeError(f"runner exited early ({proc.returncode}):\n" + "".join(lines))
-        line = proc.stderr.readline()
-        if not line:
-            time.sleep(0.05)
-            continue
-        lines.append(line)
-        print(f"  [stderr] {line.rstrip()}", flush=True)
-        if "[apksim] control port " in line:
-            return int(line.split("[apksim] control port ", 1)[1].strip().split()[0])
-    raise TimeoutError("timed out waiting for [apksim] control port:\n" + "".join(lines))
-
-
-def cleanup_sim_pool(state_dir: Path):
-    pool_dir = state_dir / "ios" / "pool"
-    if not pool_dir.exists():
-        return
-    for cmd in [
-        ["xcrun", "simctl", "--set", str(pool_dir), "shutdown", "all"],
-        ["xcrun", "simctl", "--set", str(pool_dir), "delete", "all"],
-    ]:
-        subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+def saved_state(port: int, exp_zip: Path) -> dict:
+    """The state SmokeKit saved in the app's container, or {} before the first save."""
+    exp_zip.unlink(missing_ok=True)
+    exp = e2e.ctl_send(port, f"export-data {exp_zip}", timeout=30.0)
+    assert exp.startswith("ok ") and exp_zip.exists(), exp
+    with zipfile.ZipFile(exp_zip, "r") as zf:
+        matches = [n for n in zf.namelist() if n.endswith("realworld_state.json")]
+        return json.loads(zf.read(matches[0]).decode("utf-8")) if matches else {}
 
 
 def exercise_backend(label: str, archive: Path, backend: str, tmp: Path,
                      proxy_port: int, origin_hits: list, proxy_hits: list):
     print(f"\n=== Exercising {label} ({backend}) with {archive.name} ===", flush=True)
     state_dir = tmp / f"state-{backend}"
-    env = dict(os.environ)
-    env["APKSIM_HOME"] = str(state_dir)
-
     hits_before = len(origin_hits)
     proxy_before = len(proxy_hits)
-    args = [
-        str(ROOT / "apksim"),
-        "--headless", "--fresh", "--control", "auto",
-        "--ios-backend", backend,
-        "--ios-net-proxy", f"127.0.0.1:{proxy_port}",
-    ]
+    args = ["--fresh", "--ios-backend", backend, "--ios-net-proxy", f"127.0.0.1:{proxy_port}"]
     if backend == "coresim":
         args += ["--ios-profile", "diet"]
-    args.append(str(archive))
 
-    t0 = time.monotonic()
-    proc = subprocess.Popen(args, cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    runner = e2e.Runner(*args, archive, state_dir=state_dir)
     try:
-        port = wait_for_control_port(proc, timeout=180.0 if backend == "coresim" else 30.0)
-        elapsed = time.monotonic() - t0
-        print(f"  {label} ready on port {port} in {elapsed:.2f}s", flush=True)
-        assert ctl_send(port, "ping") == "pong"
-        print(f"  display: {ctl_send(port, 'display')}", flush=True)
-        print(f"  stats:   {ctl_send(port, 'stats')}", flush=True)
+        port = runner.wait_port(timeout=240.0 if backend == "coresim" else 60.0)
+        assert e2e.ctl_send(port, "ping") == "pong"
+        e2e.ctl_ok(port, "display")
+        e2e.ctl_ok(port, "stats")
 
-        # Wait up to 4s for SwiftUI onAppear -> URLSession fetch to complete.
-        deadline = time.monotonic() + 4.0
+        # SwiftUI onAppear -> URLSession fetch, through the proxy
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline and len(origin_hits) == hits_before:
             time.sleep(0.15)
         print(f"  origin hits: +{len(origin_hits) - hits_before}, proxy hits: +{len(proxy_hits) - proxy_before}", flush=True)
+        assert len(origin_hits) > hits_before, f"{backend}: the app's URLSession request never arrived"
+        assert len(proxy_hits) > proxy_before, f"{backend}: URLSession did not traverse --ios-net-proxy"
 
         shot = tmp / f"{backend}_realworld.png"
-        r = ctl_send(port, f"shot {shot}")
-        print(f"  shot: {r}", flush=True)
-        assert r.startswith("ok") and shot.exists() and shot.stat().st_size > 1000
+        e2e.ctl_ok(port, f"shot {shot}")
+        assert shot.stat().st_size > 1000
 
-        vt = ctl_send(port, "viewtree")
-        print(f"  viewtree: {vt[:220]}", flush=True)
-        assert "SmokeKit-Dynamic-1.0" in vt or "Increment" in vt, f"expected SwiftUI/SmokeKit text in viewtree ({backend}): {vt}"
-        tap_r = ctl_send(port, "tap-text Increment")
-        print(f"  tap-text Increment: {tap_r}", flush=True)
-        assert tap_r.startswith("tapped "), tap_r
+        tree = e2e.ctl_ok(port, "viewtree") + "\n" + e2e.ctl_ok(port, "nodes")
+        assert "SmokeKit-Dynamic-1.0" in tree, f"{backend}: the embedded framework's text is not on screen: {tree[:1200]}"
+        assert e2e.ctl_ok(port, "tap-text Increment").startswith("tapped ")
 
-        # Export container and verify SmokeKit saved realworld_state.json
-        exp_zip = tmp / f"{backend}_data.zip"
-        exp = ctl_send(port, f"export-data {exp_zip}")
-        print(f"  export-data: {exp}", flush=True)
-        assert exp.startswith("ok ") and exp_zip.exists()
-        with zipfile.ZipFile(exp_zip, "r") as zf:
-            names = zf.namelist()
-            matches = [n for n in names if n.endswith("realworld_state.json")]
-            assert matches, f"realworld_state.json not found in {names}"
-            state_json = json.loads(zf.read(matches[0]).decode("utf-8"))
-            print(f"  saved SwiftUI+SmokeKit state: {state_json}", flush=True)
-            assert state_json["tag"] == "rw"
-            assert "200 apksim-realworld-api-ok" in state_json["lastResponse"], state_json
-
-        if backend == "uikitmac":
-            assert len(proxy_hits) > proxy_before, "uikitmac URLSession did not traverse --ios-net-proxy!"
-
-        ctl_send(port, "quit")
-        assert proc.wait(timeout=20.0) == 0
+        # The tap reached the button, and SmokeKit saved the count and the response.
+        deadline = time.monotonic() + 10.0
+        while True:
+            state = saved_state(port, tmp / f"{backend}_data.zip")
+            if state.get("count") == 1 and "200 apksim-realworld-api-ok" in state.get("lastResponse", ""):
+                break
+            assert time.monotonic() < deadline, f"{backend}: saved state {state}"
+            time.sleep(0.5)
+        print(f"  saved SwiftUI+SmokeKit state: {state}", flush=True)
+        assert state["tag"] == "rw", state
+        runner.quit()
     finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        runner.close()
         if backend == "coresim":
-            cleanup_sim_pool(state_dir)
+            e2e.delete_sim_pool(state_dir)
 
 
 def main():

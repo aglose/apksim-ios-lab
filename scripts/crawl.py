@@ -694,6 +694,8 @@ class Instance(snapshot.Worker):
         act = self.say("activity")
         if act == "none":
             return "none", []
+        if act.startswith("unknown command"):  # an iOS runner has no activities; the name is part of ids and file names
+            act = "app"
         return act, parse_tree(self.say("nodes tree"))
 
     def observe(self, expected_id=None):
