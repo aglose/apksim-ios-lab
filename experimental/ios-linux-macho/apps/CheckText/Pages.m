@@ -17,13 +17,20 @@ void event(NSString *format, ...) {
   [super viewDidLoad];
   self.view.backgroundColor = UIColor.systemBackgroundColor;
   _names = [[UIStackView alloc] init];
+  _names.axis = UILayoutConstraintAxisVertical;
   _names.distribution = UIStackViewDistributionFillEqually;
-  for (NSString *name in @[ @"Unit", @"Editor", @"Composer", @"Links" ]) {
+  UIStackView *line = nil;
+  for (NSString *name in @[ @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline" ]) {
+    if (!line || line.arrangedSubviews.count == 4) {
+      line = [[UIStackView alloc] init];
+      line.distribution = UIStackViewDistributionFillEqually;
+      [_names addArrangedSubview:line];
+    }
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.titleLabel.font = [UIFont systemFontOfSize:13];
     [b setTitle:name forState:UIControlStateNormal];
     [b addTarget:self action:@selector(open:) forControlEvents:UIControlEventTouchUpInside];
-    [_names addArrangedSubview:b];
+    [line addArrangedSubview:b];
   }
   log_label = [[UILabel alloc] init];
   log_label.font = [UIFont systemFontOfSize:9];
@@ -41,7 +48,7 @@ void event(NSString *format, ...) {
   }
   [NSLayoutConstraint activateConstraints:@[
     [_names.topAnchor constraintEqualToAnchor:safe.topAnchor],
-    [_names.heightAnchor constraintEqualToConstant:32],
+    [_names.heightAnchor constraintEqualToConstant:60],
     [log_label.topAnchor constraintEqualToAnchor:_names.bottomAnchor],
     [log_label.heightAnchor constraintEqualToConstant:36],
     [_page.topAnchor constraintEqualToAnchor:log_label.bottomAnchor],
@@ -63,6 +70,7 @@ void event(NSString *format, ...) {
   [_page addSubview:place];
   check_textkit();
   check_text_view(place);
+  check_pickers(place);
   for (UIView *v in place.subviews) [v removeFromSuperview];
   UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(20, 20, 300, 30)];
   l.text = [NSString stringWithFormat:@"%d passed, %d failed", passed, failed];
