@@ -67,8 +67,13 @@ int apx_trust_check(const ApxTrust *t, uint8_t **chain, size_t *lengths, int *co
   int (*write)(const void *, unsigned char **) = C(int, i2d_X509, const void *, unsigned char **);
   size_t total = 0;
   bool anchored = false;
+  void *last = NULL;
   for (int i = 0; i < n && i < APX_TRUST_CHAIN && !anchored; i++) {  // an anchor ends the path: what the peer sent beyond it was not needed
     void *c = C(void *, OPENSSL_sk_value, const void *, int)(built, i);
+    // A path that failed was put together by names: it goes as far as the signatures do.
+    void *key = C(void *, X509_get0_pubkey, const void *)(c);
+    if (error && last && C(int, X509_verify, void *, void *)(last, key) != 1) break;
+    last = c;
     int size = write(c, NULL);
     uint8_t *bigger = size > 0 ? realloc(*chain, total + (size_t)size) : NULL;
     if (!bigger) break;

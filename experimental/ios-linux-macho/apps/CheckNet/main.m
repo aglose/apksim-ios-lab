@@ -31,8 +31,9 @@ int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } groups[] = {{"url", CheckURL}, {"json", CheckJSON}, {"plist", CheckPlist},
       {"archive", CheckArchive}, {"collections", CheckCollections}, {"regex", CheckRegex},
       {"predicate", CheckPredicate}, {"xml", CheckXML}, {"streams", CheckStreams}, {"http", CheckHTTP},
-      {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS}, {"trust", CheckTrust}, {"offline", CheckOffline},
-      {"proxy", CheckProxy}};
+      {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS},
+      {"trust", CheckTrust}, {"redirects", CheckRedirects}, {"cookies", CheckCookies}, {"refused", CheckRefused},
+      {"connection", CheckConnection}, {"slots", CheckSlots}, {"offline", CheckOffline}, {"proxy", CheckProxy}};
   const char *only = getenv("CHECKNET_ONLY");
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {

@@ -12,8 +12,11 @@
 - (void)_apxAdopt:(NSURLSessionTask *)task;  // gives it the next identifier
 - (void)_apxEnqueue:(dispatch_block_t)block;  // on the delegate queue
 - (NSURLSessionConfiguration *)_apxConfig;    // the session's own, not a copy
-// The Authorization header that a protection space on this origin accepted before.
+// Which open connections serve its requests when the delegate hears of certificates: a number of its own, as sessions
+// share none of these on iOS, unless it was given one. 0 is what everybody shares, where nobody is asked.
 - (int64_t)_apxConnections;
+- (void)_apxSetConnections:(int64_t)number;
+// The Authorization header that a protection space on this origin accepted before.
 - (NSURLCredential *)_apxCredentialForOrigin:(NSString *)origin;
 - (void)_apxSetCredential:(NSURLCredential *)credential forOrigin:(NSString *)origin;
 @end

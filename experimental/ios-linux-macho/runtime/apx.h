@@ -102,7 +102,9 @@ typedef struct {
   int64_t (*read)(void *ctx, uint8_t *to, size_t max);  // the body, when the request has none: 0 at its end, -1 failed
   int64_t read_len;                                     // its length, or -1 when it is not known
   int (*sent)(void *ctx, int64_t sent, int64_t total);  // body bytes so far; total -1 when not known
-  // A new TLS connection whose certificate was verified, before anything is sent: the server's chain as PEM.
+  // A new TLS connection whose certificate was verified, before anything is sent: what the server sent as PEM, its own
+  // certificate first. The rest is a claim: apx_trust_check finds the path. After an answer other than 0 the connection
+  // is not used again.
   int (*trust)(void *ctx, const char *const *pem, int count);
   // The response's header lines, "\n"-separated, the status line first.
   int (*response)(void *ctx, int status, const char *headers);

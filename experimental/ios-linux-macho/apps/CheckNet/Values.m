@@ -257,6 +257,19 @@ void CheckPlist(void) {
     gChecks++;
     if (got || e.code != 3840) Report(__FILE__, __LINE__, bad, [NSString stringWithFormat:@"%@ %@", got, e]);
   }
+  // UTF-16 with a byte order mark: text that is not UTF-16 is an error, and not the empty dictionary of an empty file.
+  EQ(P([@"{ a = 1; }" dataUsingEncoding:NSUTF16StringEncoding], NULL), @{@"a" : @"1"});
+  static const struct { int length; uint8_t bytes[8]; } wrong[] = {
+      {5, {0xff, 0xfe, '{', 0, '}'}}, {8, {0xff, 0xfe, '{', 0, 0, 0xd8, '}', 0}}, {6, {0xfe, 0xff, 0xdc, 0, 0, '{'}},
+      {5, {0, '{', 0, '}', 0}}, {6, {0, '"', 0xdc, 0, 0, '"'}}};  // half a character, or half a pair
+  for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+    NSData *bad = [NSData dataWithBytes:wrong[i].bytes length:wrong[i].length];
+    NSError *e = nil;
+    id got = [NSPropertyListSerialization propertyListWithData:bad options:0 format:NULL error:&e];
+    gChecks++;
+    if (got || e.code != 3840)
+      Report(__FILE__, __LINE__, bad.description, [NSString stringWithFormat:@"%@ %@", got, e]);
+  }
   OK([NSPropertyListSerialization propertyList:d isValidForFormat:NSPropertyListBinaryFormat_v1_0]);
   OK(![NSPropertyListSerialization propertyList:@[NSNull.null] isValidForFormat:NSPropertyListXMLFormat_v1_0]);
   NSError *e = nil;

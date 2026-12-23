@@ -32,6 +32,8 @@ enum { MaxEntityDepth = 40, MaxExpansion = 10000000 };
   int _depth, _code;        // _code: what is wrong
   BOOL _badBytes;           // the document ends where bytes are not in its encoding
   NSInteger _line, _column; // where the last parse ended
+  NSUInteger _counted, _lineStart;  // how far _lines was counted, and where the line begins that this is in
+  NSInteger _lines;
   NSMutableDictionary *_entities;
   NSMutableArray<__APXXMLElement *> *_open;
   NSDictionary *_mapping;   // prefix to URI, "" for the default
@@ -71,11 +73,16 @@ enum { MaxEntityDepth = 40, MaxExpansion = 10000000 };
 - (NSString *)systemID { return _systemID; }
 - (void)abortParsing { _aborted = YES; }
 
+// Counts on from the last answer: a delegate may ask in every element.
 - (void)_apxLine:(NSInteger *)line column:(NSInteger *)column {
-  NSUInteger at = _depth ? _outerAt : _i, from = 0;
-  *line = _document ? 1 : _line;
-  for (NSUInteger i = 0; _document && i < at; i++) if (_document[i] == '\n') { ++*line; from = i + 1; }
-  *column = _document ? at - from + 1 : _column;
+  *line = _line;
+  *column = _column;
+  if (!_document) return;
+  NSUInteger at = _depth ? _outerAt : _i;
+  if (at < _counted) _counted = _lineStart = _lines = 0;
+  for (; _counted < at; _counted++) if (_document[_counted] == '\n') _lines++, _lineStart = _counted + 1;
+  *line = _lines + 1;
+  *column = at - _lineStart + 1;
 }
 - (NSInteger)lineNumber { NSInteger l, c; [self _apxLine:&l column:&c]; return l; }
 - (NSInteger)columnNumber { NSInteger l, c; [self _apxLine:&l column:&c]; return c; }
@@ -590,7 +597,7 @@ static NSStringEncoding encodingNamed(NSString *name) {
   HAS(declaration, parser:foundInternalEntityDeclarationWithName:value:);
   _error = _later = nil;
   _code = 0;
-  _i = _expanded = 0;
+  _i = _expanded = _counted = _lineStart = _lines = 0;
   _aborted = _badBytes = _hasDTD = _sawExternalDTD = NO;
   _entities = [NSMutableDictionary dictionary];
   _open = [NSMutableArray array];

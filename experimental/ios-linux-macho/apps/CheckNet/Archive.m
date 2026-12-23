@@ -1,4 +1,4 @@
-#import "Check.h"
+#import "Net.h"
 #include <stdlib.h>
 
 @interface Person : NSObject <NSSecureCoding>
@@ -212,6 +212,19 @@ void CheckArchive(void) {
 @end
 
 void CheckCollections(void) {
+  // A full one goes in the little stack of a thread: its entries do not own one another.
+  __block BOOL gone = NO;
+  NSThread *small = [[NSThread alloc] initWithBlock:^{
+    @autoreleasepool {
+      NSCache *full = [NSCache new];
+      for (int i = 0; i < 20000; i++) [full setObject:@(i) forKey:@(-i)];
+    }
+    gone = YES;
+  }];
+  small.stackSize = 512 * 1024;
+  [small start];
+  OK(Wait(20, ^{ return gone; }));
+
   NSCache *c = [NSCache new];
   Watcher *w = [Watcher new];
   w.gone = [NSMutableArray array];

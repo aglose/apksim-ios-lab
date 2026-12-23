@@ -113,6 +113,27 @@ static NSString *defaultPath(NSURL *url) {
 static BOOL isAddress(NSString *host) {
   return [host containsString:@":"] || ![host rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789."].invertedSet].length;
 }
+// Names below which strangers register theirs, so that a cookie for all of them would reach other people's servers. The
+// most common ones of the public suffix list, which has thousands: single labels, a registry's label below a country, a
+// few hosts.
+static BOOL isPublicSuffix(NSString *domain) {
+  NSCharacterSet *dot = [NSCharacterSet characterSetWithCharactersInString:@"."];
+  NSArray<NSString *> *labels = [[domain stringByTrimmingCharactersInSet:dot] componentsSeparatedByString:@"."];
+  if (labels.count != 2) return labels.count < 2;
+  static NSSet *registries, *others;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSString *second = @"ac co com edu go gob gov mil ne net nom or org";
+    NSString *whole = @"ltd.uk me.uk nhs.uk plc.uk police.uk sch.uk asn.au id.au govt.nz school.nz firm.in gen.in "
+                      @"ind.in ad.jp ed.jp gr.jp lg.jp pe.kr re.kr idv.tw idv.hk web.za eu.org uk.com us.com "
+                      @"appspot.com azurewebsites.net blogspot.com cloudfront.net firebaseapp.com fly.dev github.io "
+                      @"gitlab.io herokuapp.com netlify.app onrender.com pages.dev vercel.app web.app workers.dev";
+    registries = [NSSet setWithArray:[second componentsSeparatedByString:@" "]];
+    others = [NSSet setWithArray:[whole componentsSeparatedByString:@" "]];
+  });
+  if (labels[1].length == 2 && [registries containsObject:labels[0]]) return YES;
+  return [others containsObject:[labels componentsJoinedByString:@"."]];
+}
 static BOOL domainMatches(NSString *host, NSString *domain) {
   if (![domain hasPrefix:@"."]) return [host isEqualToString:domain];
   return [host isEqualToString:[domain substringFromIndex:1]] || (!isAddress(host) && [host hasSuffix:domain]);
@@ -138,9 +159,12 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
       eq = [parts[i] rangeOfString:@"="];
       NSString *name = [eq.length ? [parts[i] substringToIndex:eq.location] : parts[i] stringByTrimmingCharactersInSet:blank].lowercaseString;
       NSString *value = eq.length ? [[parts[i] substringFromIndex:NSMaxRange(eq)] stringByTrimmingCharactersInSet:blank] : @"";
-      if ([name isEqualToString:@"domain"] && value.length) {
-        if (isAddress(host) || [value caseInsensitiveCompare:host] == NSOrderedSame ? NO : ![value containsString:@"."]) ok = NO;
-        if (!isAddress(host)) p[NSHTTPCookieDomain] = [value hasPrefix:@"."] ? value.lowercaseString : [@"." stringByAppendingString:value.lowercaseString];
+      if ([name isEqualToString:@"domain"]) {
+        NSString *domain = value.lowercaseString;
+        if ([domain hasPrefix:@"."]) domain = [domain substringFromIndex:1];
+        BOOL alone = isAddress(host) || isPublicSuffix(domain);  // no other host may share it
+        if (domain.length && alone && ![domain isEqualToString:host]) ok = NO;
+        p[NSHTTPCookieDomain] = !domain.length || alone ? host : [@"." stringByAppendingString:domain];
       } else if ([name isEqualToString:@"path"] && [value hasPrefix:@"/"]) p[NSHTTPCookiePath] = value;
       else if ([name isEqualToString:@"expires"]) p[NSHTTPCookieExpires] = APXHTTPDate(value);
       else if ([name isEqualToString:@"max-age"] && value.length) p[NSHTTPCookieMaximumAge] = value;

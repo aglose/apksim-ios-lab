@@ -26,7 +26,7 @@
   NSArray<__APXCertificate *> *_given, *_path;  // what the peer sent, which may be anything, and the path that was built from its own certificate
   NSMutableArray *_older;  // paths: SecTrustGetCertificateAtIndex gives what the trust keeps
   NSArray *_anchors, *_policies;
-  BOOL _systemToo, _connected;
+  BOOL _anchorsOnly, _connected;
   NSDate *_date;
   NSNumber *_result;  // an error code, 0 for trusted; nil until it is evaluated
   NSData *_accepted;  // SecTrustSetExceptions
@@ -85,13 +85,13 @@ static OSStatus check(__APXTrust *t) {
   OSStatus status = errSecSuccess;
   t->_path = @[ t->_given[0] ];
   for (__APXPolicy *p in t->_policies.count ? t->_policies : @[ policy(NO, nil) ]) {
-    ApxTrust in = {given.bytes, anchors.bytes, lengths, more, (int)t->_given.count, (int)t->_anchors.count, !t->_anchors || t->_systemToo, p->_tls,
-                   p->_host.UTF8String, (t->_date ?: [NSDate date]).timeIntervalSince1970};
+    ApxTrust in = {given.bytes, anchors.bytes, lengths, more, (int)t->_given.count, (int)t->_anchors.count,
+                   !t->_anchorsOnly, p->_tls, p->_host.UTF8String, (t->_date ?: [NSDate date]).timeIntervalSince1970};
     uint8_t *bytes = NULL, *at;
     int count = 0, error = apx_trust_check(&in, &bytes, built, &count);
     if (error < 0) {
       apx_gap("SecTrust: without libcrypto.so.3 no chain is checked: only a connection's own certificate is trusted");
-      error = t->_connected && !t->_anchors ? 0 : 1;
+      error = t->_connected && !t->_anchorsOnly ? 0 : 1;
     }
     if (count) {
       NSMutableArray *path = [NSMutableArray array];
@@ -174,8 +174,12 @@ OSStatus SecTrustSetPolicies(SecTrustRef trust, CFTypeRef policies) {
   id p = (__bridge id)policies;
   CHANGE(_policies, !p || [p isKindOfClass:[NSArray class]] ? [p copy] : @[ p ]);
 }
-OSStatus SecTrustSetAnchorCertificates(SecTrustRef trust, CFArrayRef anchors) { CHANGE(_anchors, [(__bridge NSArray *)anchors copy]); }
-OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean only) { CHANGE(_systemToo, !only); }
+OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean only) { CHANGE(_anchorsOnly, only); }
+// Anchors of the app's own are the only ones, until it says that the system's count too.
+OSStatus SecTrustSetAnchorCertificates(SecTrustRef trust, CFArrayRef anchors) {
+  SecTrustSetAnchorCertificatesOnly(trust, anchors != NULL);
+  CHANGE(_anchors, [(__bridge NSArray *)anchors copy]);
+}
 OSStatus SecTrustSetVerifyDate(SecTrustRef trust, CFDateRef date) { CHANGE(_date, (__bridge NSDate *)date); }
 CFAbsoluteTime SecTrustGetVerifyTime(SecTrustRef trust) { return trust ? (T(trust)->_date ?: [NSDate date]).timeIntervalSinceReferenceDate : 0; }
 OSStatus SecTrustSetNetworkFetchAllowed(SecTrustRef trust, Boolean allowed) { return trust ? errSecSuccess : errSecParam; }  // nothing is ever fetched

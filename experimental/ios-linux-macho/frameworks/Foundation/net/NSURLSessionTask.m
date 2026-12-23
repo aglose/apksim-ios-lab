@@ -412,6 +412,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   __block BOOL answered = NO;
   NSCondition *cond = _cond;
   [_session _apxEnqueue:^{
+    if (self->_cancelled) return;  // nobody waits any more
     block(^{
       [cond lock];
       answered = YES;
@@ -637,7 +638,6 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   NSData *resume = error ? [self _apxResumeData] : nil;
   if (error && !resume && _path) unlink(_path.fileSystemRepresentation);
   error = [self _apxErrorFor:error resumeData:resume];
-  if (!error) [self _apxStoreInCache];
   if (!error && _progress.totalUnitCount <= 0) _progress.totalUnitCount = _progress.completedUnitCount = MAX(1, _sent + _received);
   if (_metrics->_all.lastObject) {
     _metrics->_all.lastObject->_end = [NSDate date];
@@ -698,7 +698,12 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   BOOL done = _done;
   _running = YES;
   [_cond unlock];
-  if (!done) [self _apxFinish:[self load]];
+  NSError *error = done ? nil : [self load];
+  // Also when it was cancelled while it was being resumed, which took the place after the end.
+  [_session _apxConnectionFreed:self];
+  if (done) return;
+  if (!error) [self _apxStoreInCache];  // this may wait for the delegate, so the end is not yet: a cancel has to count
+  [self _apxFinish:error];
 }
 - (NSError *)load {
   if (_earliestBeginDate && [self _apxIsBackground]) {
@@ -725,8 +730,21 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     if (_cancelled) return APXURLError(NSURLErrorCancelled, request.URL);
     if (_loadError) return APXURLError(_loadError, request.URL);
     if (error || !_next) return error;
+    if (![self _apxMayFollow:_next.URL from:builtin == NSNotFound ? request.URL : nil])
+      return APXURLError(NSURLErrorUnsupportedURL, _next.URL);
     [self _apxSetCurrent:_next];
   }
+}
+// Where a redirection may lead. A server sends an app to other web addresses only: files, data: and the like are the
+// app's own to open. An app's protocol (`own` is the address it was loading) may also use its own scheme and those of
+// the app's other protocols; when it passes on what a server said, a file must not come of that either.
+- (BOOL)_apxMayFollow:(NSURL *)to from:(NSURL *)own {
+  NSString *scheme = to.scheme.lowercaseString;
+  if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) return YES;
+  if (!own || !scheme) return NO;
+  if ([scheme isEqualToString:own.scheme.lowercaseString]) return YES;
+  for (Class c in APXBuiltinProtocols()) if ([c canInitWithRequest:[NSURLRequest requestWithURL:to]]) return NO;
+  return YES;  // nobody loads what no protocol knows
 }
 - (BOOL)_apxIsBackground { return [_session _apxConfig].identifier != nil; }
 
@@ -1033,10 +1051,8 @@ static NSString *originOf(NSURL *u) {
     for (NSUInteger i = 0; i < lines.count; i++) list[i] = lines[i].UTF8String;
     list[lines.count] = NULL;
     q.headers = list;
-    if ([self _apxTrustDelegate]) {
-      s.trust = on_trust;
-      s.connections = [_session _apxConnections];
-    }
+    s.connections = secure && [self _apxTrustDelegate] ? [_session _apxConnections] : 0;
+    if (s.connections) s.trust = on_trust;
     NSString *user = _digest.user, *password = _digest.password, *proxy = nil;
     s.user = user.UTF8String;
     s.password = password.UTF8String;
@@ -1192,7 +1208,8 @@ static NSString *originOf(NSURL *u) {
   *credential = with;
   return ok;
 }
-// The connection was verified already: a delegate can only refuse it.
+// The connection was verified already: a delegate can only refuse it, and to reject the protection space is to refuse
+// it, as there is no other to try.
 - (int)_apxGotCertificates:(const char *const *)pem count:(int)count {
   NSURL *url = _current.URL;
   NSMutableArray *chain = [NSMutableArray array];
@@ -1206,7 +1223,8 @@ static NSString *originOf(NSURL *u) {
   NSURLSessionAuthChallengeDisposition answer = NSURLSessionAuthChallengePerformDefaultHandling;
   NSURLCredential *credential = nil;
   if (![self _apxAnswer:c into:&answer credential:&credential]) return 1;
-  if (answer != NSURLSessionAuthChallengeCancelAuthenticationChallenge) return 0;
+  if (answer != NSURLSessionAuthChallengeCancelAuthenticationChallenge &&
+      answer != NSURLSessionAuthChallengeRejectProtectionSpace) return 0;
   _loadError = NSURLErrorCancelled;
   return 1;
 }

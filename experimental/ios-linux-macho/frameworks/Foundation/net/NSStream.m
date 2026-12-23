@@ -16,16 +16,26 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   NSMutableData *_bytes;
   NSUInteger _capacity;
   BOOL _writerClosed, _readerClosed;
-  __weak NSStream *_input, *_output;
+  __weak NSStream *_input;
+  __weak NSStream *_output;  // a line of its own: __weak is for the first name only
 }
+- (void)leave:(BOOL)writer;
 @end
-@implementation __APXStreamPipe
-@end
-
 @interface NSStream ()
 - (void)_apxPost:(NSStreamEvent)event;
 - (NSStreamEvent)_apxPendingEvent;
 - (void)_apxWake;
+@end
+@implementation __APXStreamPipe
+// Whoever waits for this end, in a call or in a run loop, need not any more.
+- (void)leave:(BOOL)writer {
+  [_lock lock];
+  if (writer) _writerClosed = YES;
+  else _readerClosed = YES;
+  [_lock broadcast];
+  [_lock unlock];
+  [writer ? _input : _output _apxWake];
+}
 @end
 @interface NSInputStream ()
 - (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;
@@ -38,7 +48,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
  @protected
   NSStreamStatus _status;
   NSError *_error;
-  __unsafe_unretained id<NSStreamDelegate> _delegate;
+  __weak id<NSStreamDelegate> _delegate;  // an event that is on its way keeps the stream, but not whom it is for
   NSMutableDictionary *_properties;
   NSRunLoop *_loop;
   NSMutableArray<NSString *> *_modes;
@@ -135,7 +145,10 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 + (instancetype)inputStreamWithData:(NSData *)d { return [[self alloc] initWithData:d]; }
 + (instancetype)inputStreamWithFileAtPath:(NSString *)p { return [[self alloc] initWithFileAtPath:p]; }
 + (instancetype)inputStreamWithURL:(NSURL *)u { return [[self alloc] initWithURL:u]; }
-- (void)dealloc { if (_fd >= 0) close(_fd); }
+- (void)dealloc {  // without close, which a subclass may have replaced
+  if (_fd >= 0) close(_fd);
+  [_pipe leave:NO];
+}
 
 - (void)open {
   if (_status != NSStreamStatusNotOpen) return;
@@ -151,12 +164,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 - (void)close {
   if (_fd >= 0) close(_fd);
   _fd = -1;
-  if (_pipe) {
-    [_pipe->_lock lock];
-    _pipe->_readerClosed = YES;
-    [_pipe->_lock broadcast];
-    [_pipe->_lock unlock];
-  }
+  [_pipe leave:NO];
   _status = NSStreamStatusClosed;
 }
 - (NSInteger)read:(uint8_t *)buffer maxLength:(NSUInteger)max {
@@ -288,7 +296,10 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 + (instancetype)outputStreamToBuffer:(uint8_t *)b capacity:(NSUInteger)c { return [[self alloc] initToBuffer:b capacity:c]; }
 + (instancetype)outputStreamToFileAtPath:(NSString *)p append:(BOOL)a { return [[self alloc] initToFileAtPath:p append:a]; }
 + (instancetype)outputStreamWithURL:(NSURL *)u append:(BOOL)a { return [[self alloc] initWithURL:u append:a]; }
-- (void)dealloc { if (_fd >= 0) close(_fd); }
+- (void)dealloc {  // without close, which a subclass may have replaced
+  if (_fd >= 0) close(_fd);
+  [_pipe leave:YES];
+}
 
 - (void)open {
   if (_status != NSStreamStatusNotOpen) return;
@@ -303,13 +314,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 - (void)close {
   if (_fd >= 0) close(_fd);
   _fd = -1;
-  if (_pipe) {
-    [_pipe->_lock lock];
-    _pipe->_writerClosed = YES;
-    [_pipe->_lock broadcast];
-    [_pipe->_lock unlock];
-    [_pipe->_input _apxWake];
-  }
+  [_pipe leave:YES];
   _status = NSStreamStatusClosed;
 }
 - (NSInteger)write:(const uint8_t *)bytes maxLength:(NSUInteger)n {
@@ -345,7 +350,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   if (_status != NSStreamStatusOpen) return NO;
   if (!_pipe) return !_buffer || _written < _capacity;
   [_pipe->_lock lock];
-  BOOL space = _pipe->_bytes.length < _pipe->_capacity;
+  BOOL space = _pipe->_bytes.length < _pipe->_capacity || _pipe->_readerClosed;  // for the write that says so
   [_pipe->_lock unlock];
   return space;
 }

@@ -1,6 +1,9 @@
 #ifndef APX_NSURLCONNECTION_H
 #define APX_NSURLCONNECTION_H
 #include <Foundation/NSOperation.h>
+#include <Foundation/NSStream.h>
+#include <Foundation/NSURLAuthenticationChallenge.h>
+#include <Foundation/NSURLCache.h>
 #include <Foundation/NSURLRequest.h>
 #include <Foundation/NSURLResponse.h>
 @class NSRunLoop;
@@ -29,11 +32,28 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol NSURLConnectionDelegate <NSObject>
 @optional
 - (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error;
+- (BOOL)connectionShouldUseCredentialStorage:(NSURLConnection *)connection;
+- (void)connection:(NSURLConnection *)connection
+    willSendRequestForAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
+- (BOOL)connection:(NSURLConnection *)connection
+    canAuthenticateAgainstProtectionSpace:(NSURLProtectionSpace *)protectionSpace;
+- (void)connection:(NSURLConnection *)connection
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
 @end
 @protocol NSURLConnectionDataDelegate <NSURLConnectionDelegate>
 @optional
+- (nullable NSURLRequest *)connection:(NSURLConnection *)connection
+                      willSendRequest:(NSURLRequest *)request
+                     redirectResponse:(nullable NSURLResponse *)response;
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response;
 - (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data;
+- (nullable NSInputStream *)connection:(NSURLConnection *)connection needNewBodyStream:(NSURLRequest *)request;
+- (void)connection:(NSURLConnection *)connection
+              didSendBodyData:(NSInteger)bytesWritten
+            totalBytesWritten:(NSInteger)totalBytesWritten
+    totalBytesExpectedToWrite:(NSInteger)totalBytesExpectedToWrite;
+- (nullable NSCachedURLResponse *)connection:(NSURLConnection *)connection
+                           willCacheResponse:(NSCachedURLResponse *)cachedResponse;
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection;
 @end
 NS_ASSUME_NONNULL_END

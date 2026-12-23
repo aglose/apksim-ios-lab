@@ -5,7 +5,9 @@
  @public
   id _key, _value;
   NSUInteger _cost;
-  __unsafe_unretained __APXEntry *_older, *_newer;  // the table owns them
+  // The table owns them. Each has a line of its own, as the qualifier is for the first name only.
+  __unsafe_unretained __APXEntry *_older;
+  __unsafe_unretained __APXEntry *_newer;
 }
 @end
 @implementation __APXEntry
@@ -13,7 +15,8 @@
 
 @implementation NSCache {
   NSMapTable<id, __APXEntry *> *_table;
-  __unsafe_unretained __APXEntry *_oldest, *_newest;
+  __unsafe_unretained __APXEntry *_oldest;
+  __unsafe_unretained __APXEntry *_newest;
   NSRecursiveLock *_lock;  // a delegate may use the cache
   NSUInteger _cost, _costLimit, _countLimit;
   NSString *_name;

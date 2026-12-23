@@ -64,7 +64,7 @@ typedef struct {
   CURL *curl;
   char *head;       // header lines of the response being received
   size_t head_len, head_cap;
-  int status, stopped, responded, digest;
+  int status, stopped, responded, digest, refused;  // refused: the server's certificate, by the app
   curl_off_t up, down;
   size_t body_pos;
   double active;    // when something last moved
@@ -159,7 +159,8 @@ static int on_connected(void *u, char *ip, char *local, int port, int lport) {
   for (int i = 0; i < info->num_of_certs && count < 16; i++)
     for (struct curl_slist *l = info->certinfo[i]; l; l = l->next)
       if (!strncmp(l->data, "Cert:", 5)) { pem[count++] = l->data + 5; break; }
-  return check(t, t->s->trust(t->s->ctx, pem, count)) ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
+  t->refused = check(t, t->s->trust(t->s->ctx, pem, count));
+  return t->refused ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
 }
 
 static int code_of(CURLcode c, long verify) {
@@ -300,7 +301,9 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   curl_multi_remove_handle(multi, t.curl);
   curl_easy_cleanup(t.curl);
   curl_slist_free_all(headers);
-  give_multi(multi, s->connections);
+  // libcurl keeps a connection open whose request it never sent, and does not ask about it again.
+  if (t.refused) curl_multi_cleanup(multi);
+  else give_multi(multi, s->connections);
   free(t.head);
   return error;
 }

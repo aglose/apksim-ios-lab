@@ -1,10 +1,11 @@
 // URL loading against server.py. Expected values are what iOS gives.
-#import "Check.h"
+#import "Net.h"
+#import <Security/Security.h>
 #include <stdlib.h>
 
-static NSString *env(const char *name) { return getenv(name) ? @(getenv(name)) : nil; }
-static NSURL *at(NSString *path) { return [NSURL URLWithString:[env("CHECKNET_HTTP") stringByAppendingString:path]]; }
-static BOOL Wait(double seconds, BOOL (^done)(void)) {
+NSString *env(const char *name) { return getenv(name) ? @(getenv(name)) : nil; }
+NSURL *at(NSString *path) { return [NSURL URLWithString:[env("CHECKNET_HTTP") stringByAppendingString:path]]; }
+BOOL Wait(double seconds, BOOL (^done)(void)) {
   NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
   while (!done()) {
     if (end.timeIntervalSinceNow < 0) return NO;
@@ -12,19 +13,11 @@ static BOOL Wait(double seconds, BOOL (^done)(void)) {
   }
   return YES;
 }
-@interface Answer : NSObject
-@property(strong) NSData *data;
-@property(strong) NSHTTPURLResponse *response;
-@property(strong) NSError *error;
-@property(readonly) NSString *text;
-@property(readonly) id json;
-@property BOOL done;
-@end
 @implementation Answer
 - (NSString *)text { return self.data ? [[NSString alloc] initWithData:self.data encoding:NSUTF8StringEncoding] : nil; }
 - (id)json { return self.data ? [NSJSONSerialization JSONObjectWithData:self.data options:0 error:NULL] : nil; }
 @end
-static Answer *get(NSURLSession *s, id what) {
+Answer *get(NSURLSession *s, id what) {
   Answer *a = [Answer new];
   NSURLRequest *r = [what isKindOfClass:[NSURLRequest class]] ? what : [NSURLRequest requestWithURL:[what isKindOfClass:[NSURL class]] ? what : at(what)];
   [[s dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *response, NSError *e) {
@@ -36,13 +29,15 @@ static Answer *get(NSURLSession *s, id what) {
   if (!Wait(20, ^{ return a.done; })) Report("Net.m", __LINE__, @"no answer", [what description]);
   return a;
 }
-static NSMutableURLRequest *request(NSString *path, NSString *method, NSString *body) {
+NSMutableURLRequest *request(NSString *path, NSString *method, NSString *body) {
   NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:at(path)];
   r.HTTPMethod = method;
   r.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
   return r;
 }
-static NSURLSession *fresh(void) { return [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration]; }
+NSURLSession *fresh(void) {
+  return [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
+}
 
 // ---- Completion handlers ----
 void CheckHTTP(void) {
@@ -655,6 +650,12 @@ void CheckTrust(void) {
   EQI(evaluate(trust.trust), errSecNotTrusted);
   SecTrustSetAnchorCertificatesOnly(t, false);
   EQI(evaluate(trust.trust), 0);
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);  // only these again
+  EQI(evaluate(trust.trust), errSecNotTrusted);
+  SecTrustSetAnchorCertificates(t, NULL);
+  EQI(evaluate(trust.trust), 0);
+  SecTrustSetAnchorCertificatesOnly(t, true);  // none at all
+  EQI(evaluate(trust.trust), errSecNotTrusted);
   // A server that sends somebody else's certificate behind its own: it is not part of the path, and trust in it does not help
   EQI(get(s, [NSURL URLWithString:[env("CHECKNET_PADDED") stringByAppendingString:@"/text"]]).response.statusCode, 200);
   t = (__bridge SecTrustRef)trust.trust;
@@ -664,6 +665,10 @@ void CheckTrust(void) {
   SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);
   EQI(evaluate(trust.trust), errSecNotTrusted);
   EQI([chainOf(trust.trust) containsObject:bad], NO);
+  // One that has the name of the CA but did not sign is not part of the path either.
+  id twin = certificate(@"twin"), alone = trustOf(@[ good, twin ], @[ twin ], nil);
+  EQI(evaluate(alone), errSecNotTrusted);
+  EQ(chainOf(alone), (@[ good ]));
   // Chains of the app's own
   EQI(evaluate(trustOf(@[ good, bad ], @[ bad ], nil)), errSecNotTrusted);
   EQI(evaluate(trustOf(@[ good ], @[ ca ], @"localhost")), 0);
@@ -718,6 +723,28 @@ void CheckProxy(void) {
   if (n > 0) [self.data appendBytes:buffer length:n];
 }
 @end
+// Has both ends of a pair and hears what happens at one.
+@interface StreamOwner : NSObject <NSStreamDelegate>
+@property int events;
+@end
+@implementation StreamOwner {
+  NSInputStream *_from;
+  NSOutputStream *_to;
+}
+- (void)open {
+  NSInputStream *from;
+  NSOutputStream *to;
+  [NSStream getBoundStreamsWithBufferSize:1 inputStream:&from outputStream:&to];
+  _from = from;
+  _to = to;
+  [_from open];
+  [_to open];
+  _to.delegate = self;
+  [_to scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+}
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e { self.events++; }
+- (void)dealloc { _from = nil; }  // first, which is news for the other end
+@end
 void CheckStreams(void) {
   uint8_t buffer[16];
   NSInputStream *in = [NSInputStream inputStreamWithData:[@"abcdef" dataUsingEncoding:NSUTF8StringEncoding]];
@@ -770,6 +797,59 @@ void CheckStreams(void) {
   NSMutableData *got = [NSMutableData data];
   for (NSInteger n; (n = [from read:buffer maxLength:16]) > 0;) [got appendBytes:buffer length:n];
   EQ(([[NSString alloc] initWithData:got encoding:NSUTF8StringEncoding]), @"a long text that does not fit");
+  // An end that is let go without close is closed, and the other one does not wait for it.
+  for (int reads = 0; reads < 2; reads++) {
+    __block NSInteger last = -2;
+    @autoreleasepool {
+      NSInputStream *i;
+      NSOutputStream *o;
+      [NSStream getBoundStreamsWithBufferSize:4 inputStream:&i outputStream:&o];
+      [i open];
+      [o open];
+      EQI([o write:(const uint8_t *)"1234" maxLength:4], 4);
+      if (reads) dispatch_async(dispatch_get_global_queue(0, 0), ^{
+        uint8_t bytes[4];
+        EQI([i read:bytes maxLength:4], 4);
+        last = [i read:bytes maxLength:4];
+      });
+      else dispatch_async(dispatch_get_global_queue(0, 0), ^{ last = [o write:(const uint8_t *)"5" maxLength:1]; });
+      Wait(0.2, ^{ return NO; });
+      EQI(last, -2);  // it waits
+    }
+    OK(Wait(3, ^{ return (BOOL)(last != -2); }));
+    EQI(last, reads ? 0 : -1);
+  }
+  // The same for one that waits in a run loop
+  log = [StreamLog new];
+  log.log = [NSMutableString string];
+  @autoreleasepool {
+    NSInputStream *i;
+    [NSStream getBoundStreamsWithBufferSize:1 inputStream:&i outputStream:&to];
+    [i open];
+    [to open];
+    EQI([to write:(const uint8_t *)"1" maxLength:1], 1);
+    to.delegate = log;
+    [to scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+    Wait(0.2, ^{ return NO; });
+    EQ(log.log, @"1 ");
+  }
+  BOOL told = Wait(3, ^{ return [log.log isEqual:@"1 4 "]; });  // there is room, for a write that hears the truth
+  OK(told);
+  if (told) EQI([to write:(const uint8_t *)"2" maxLength:1], -1);
+  OK(Wait(3, ^{ return [log.log isEqual:@"1 4 8 "]; }));
+  [to close];
+  // Nobody hears of it after the delegate is gone, nor does whatever has its memory now.
+  @autoreleasepool {
+    StreamOwner *owner = [StreamOwner new];
+    @autoreleasepool { [owner open]; }  // so that nobody else keeps the streams
+    OK(Wait(3, ^{ return (BOOL)(owner.events == 2); }));
+  }
+  NSMutableArray<StreamOwner *> *others = [NSMutableArray array];
+  while (others.count < 100) [others addObject:[StreamOwner new]];
+  Wait(0.2, ^{ return NO; });
+  int heard = 0;
+  for (StreamOwner *other in others) heard += other.events;
+  EQI(heard, 0);
 
   // Handles
   EQI([NSFileHandle fileHandleForReadingAtPath:@"/none"], nil);

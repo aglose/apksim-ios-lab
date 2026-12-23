@@ -1,18 +1,54 @@
 // The old interface, on NSURLSession.
 #import "URLSession_Private.h"
 
+typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
+
+// What a delegate answers a challenge with. The first answer counts.
+@interface __APXChallengeSender : NSObject <NSURLAuthenticationChallengeSender> {
+ @public
+  Answer _answer;
+}
+@end
+@implementation __APXChallengeSender
+- (void)answer:(NSURLSessionAuthChallengeDisposition)how with:(NSURLCredential *)credential {
+  Answer answer;
+  @synchronized(self) {
+    answer = _answer;
+    _answer = nil;
+  }
+  if (answer) answer(how, credential);
+}
+- (void)useCredential:(NSURLCredential *)credential forAuthenticationChallenge:(NSURLAuthenticationChallenge *)c {
+  [self answer:NSURLSessionAuthChallengeUseCredential with:credential];
+}
+- (void)continueWithoutCredentialForAuthenticationChallenge:(NSURLAuthenticationChallenge *)c {
+  [self answer:NSURLSessionAuthChallengeUseCredential with:nil];
+}
+- (void)cancelAuthenticationChallenge:(NSURLAuthenticationChallenge *)c {
+  [self answer:NSURLSessionAuthChallengeCancelAuthenticationChallenge with:nil];
+}
+- (void)performDefaultHandlingForAuthenticationChallenge:(NSURLAuthenticationChallenge *)c {
+  [self answer:NSURLSessionAuthChallengePerformDefaultHandling with:nil];
+}
+- (void)rejectProtectionSpaceAndContinueWithChallenge:(NSURLAuthenticationChallenge *)c {
+  [self answer:NSURLSessionAuthChallengeRejectProtectionSpace with:nil];
+}
+@end
+
 @interface NSURLConnection () <NSURLSessionDataDelegate>
 @end
 
 @implementation NSURLConnection {
   NSURLRequest *_original;
-  NSURLSession *_session;
+  NSURLSession *_session;  // from the start on
   NSURLSessionDataTask *_task;
-  id _delegate;  // until the connection ends
+  id _delegate;  // until the connection ends or is cancelled
+  // What the delegate implements
+  struct { BOOL request, storage, challenge, oldChallenge, space, sent, stream, cache; } _has;
   NSOperationQueue *_queue;
   NSRunLoop *_loop;
   NSMutableArray<NSRunLoopMode> *_modes;
-  BOOL _cancelled;
+  BOOL _started, _cancelled, _refused;
 }
 + (NSURLSessionConfiguration *)configuration {
   NSURLSessionConfiguration *c = NSURLSessionConfiguration.defaultSessionConfiguration;
@@ -35,12 +71,17 @@
   if ((self = [super init])) {
     _original = [request copy];
     _delegate = delegate;
+#define HAS(field, name) _has.field = [delegate respondsToSelector:@selector(name)]
+    HAS(request, connection:willSendRequest:redirectResponse:);
+    HAS(storage, connectionShouldUseCredentialStorage:);
+    HAS(challenge, connection:willSendRequestForAuthenticationChallenge:);
+    HAS(oldChallenge, connection:didReceiveAuthenticationChallenge:);
+    HAS(space, connection:canAuthenticateAgainstProtectionSpace:);
+    HAS(sent, connection:didSendBodyData:totalBytesWritten:totalBytesExpectedToWrite:);
+    HAS(stream, connection:needNewBodyStream:);
+    HAS(cache, connection:willCacheResponse:);
     _loop = NSRunLoop.currentRunLoop;
     _modes = [NSMutableArray arrayWithObject:NSDefaultRunLoopMode];
-    NSOperationQueue *q = [[NSOperationQueue alloc] init];
-    q.maxConcurrentOperationCount = 1;
-    _session = [NSURLSession sessionWithConfiguration:[NSURLConnection configuration] delegate:self delegateQueue:q];
-    _task = [_session dataTaskWithRequest:request];
     if (start) [self start];
   }
   return self;
@@ -52,10 +93,47 @@
   return [[self alloc] initWithRequest:request delegate:delegate];
 }
 - (NSURLRequest *)originalRequest { return _original; }
-- (NSURLRequest *)currentRequest { return _task.currentRequest; }
-- (void)start { [_task resume]; }
+- (NSURLRequest *)currentRequest { return _task.currentRequest ?: _original; }
+- (void)start {
+  @synchronized(self) {
+    if (_started) return;
+    _started = YES;
+  }
+  // With willSendRequestForAuthenticationChallenge:, nobody asks the delegate for less.
+  BOOL storage = _has.storage && !_has.challenge;
+  if (!_has.request && !storage) {
+    [self _apxLoad:_original withStorage:YES];
+    return;
+  }
+  [self _apxTell:^(id d) {
+    NSURLRequest *r = self->_original;
+    if (self->_has.request) r = [d connection:self willSendRequest:r redirectResponse:nil];
+    if (r) [self _apxLoad:r withStorage:!storage || [d connectionShouldUseCredentialStorage:self]];
+    else [self _apxEnd:APXURLError(NSURLErrorCancelled, self->_original.URL)];
+  }];
+}
+- (void)_apxLoad:(NSURLRequest *)request withStorage:(BOOL)storage {
+  NSOperationQueue *q = [[NSOperationQueue alloc] init];
+  q.maxConcurrentOperationCount = 1;
+  NSURLSessionConfiguration *c = [NSURLConnection configuration];
+  if (!storage) c.URLCredentialStorage = nil;
+  @synchronized(self) {
+    if (_cancelled) return;
+    _session = [NSURLSession sessionWithConfiguration:c delegate:self delegateQueue:q];
+    // The session is this connection's alone, but what it opens serves the next ones too, as iOS shares it within the
+    // app. A delegate that decides about certificates shares it with its class only: others may be stricter. (No other
+    // number is a class's address, as they count from 1.)
+    BOOL trust = _has.challenge || (_has.oldChallenge && _has.space);
+    [_session _apxSetConnections:trust ? (int64_t)(intptr_t)[_delegate class] : 0];
+    _task = [_session dataTaskWithRequest:request];
+  }
+  [_task resume];
+}
 - (void)cancel {
-  _cancelled = YES;
+  @synchronized(self) {
+    _cancelled = YES;
+    _delegate = nil;
+  }
   [_session invalidateAndCancel];
 }
 - (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
@@ -70,10 +148,71 @@
 }
 - (void)_apxTell:(void (^)(id delegate))block {
   dispatch_block_t b = ^{
-    if (!self->_cancelled && self->_delegate) block(self->_delegate);
+    id d;
+    @synchronized(self) { d = self->_delegate; }
+    if (d) block(d);
   };
   if (_queue) [_queue addOperationWithBlock:b];
   else [_loop performInModes:_modes block:b];
+}
+- (void)_apxEnd:(NSError *)error {
+  [self _apxTell:^(id d) {
+    @synchronized(self) { self->_delegate = nil; }
+    if (error) {
+      if ([d respondsToSelector:@selector(connection:didFailWithError:)]) [d connection:self didFailWithError:error];
+    } else if ([d respondsToSelector:@selector(connectionDidFinishLoading:)]) [d connectionDidFinishLoading:self];
+  }];
+}
+
+// ---- What the session asks and tells ----
+// It takes its defaults for what the delegate does not implement.
+- (BOOL)respondsToSelector:(SEL)s {
+  if (s == @selector(URLSession:task:didReceiveChallenge:completionHandler:))
+    return _has.challenge || _has.oldChallenge;
+  if (s == @selector(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)) return _has.request;
+  if (s == @selector(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:)) return _has.sent;
+  if (s == @selector(URLSession:task:needNewBodyStream:)) return _has.stream;
+  if (s == @selector(URLSession:dataTask:willCacheResponse:completionHandler:)) return _has.cache;
+  return [super respondsToSelector:s];
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didReceiveChallenge:(NSURLAuthenticationChallenge *)c
+    completionHandler:(Answer)done {
+  NSString *method = c.protectionSpace.authenticationMethod;
+  BOOL trust = [method isEqualToString:NSURLAuthenticationMethodServerTrust];
+  __APXChallengeSender *sender = [__APXChallengeSender new];
+  sender->_answer = ^(NSURLSessionAuthChallengeDisposition how, NSURLCredential *credential) {
+    if (how == NSURLSessionAuthChallengeCancelAuthenticationChallenge ||
+        (trust && how == NSURLSessionAuthChallengeRejectProtectionSpace)) self->_refused = YES;
+    done(how, credential);
+  };
+  NSURLAuthenticationChallenge *mine = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:c.protectionSpace
+      proposedCredential:c.proposedCredential previousFailureCount:c.previousFailureCount
+      failureResponse:c.failureResponse error:c.error sender:sender];
+  [self _apxTell:^(id d) {
+    if (self->_has.challenge) [d connection:self willSendRequestForAuthenticationChallenge:mine];
+    // Certificates are the system's business unless the delegate says that it knows about them.
+    else if (self->_has.space ? [d connection:self canAuthenticateAgainstProtectionSpace:c.protectionSpace]
+                              : !trust && ![method isEqualToString:NSURLAuthenticationMethodClientCertificate])
+      [d connection:self didReceiveAuthenticationChallenge:mine];
+    else [sender performDefaultHandlingForAuthenticationChallenge:mine];
+  }];
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t willPerformHTTPRedirection:(NSHTTPURLResponse *)r
+        newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))done {
+  [self _apxTell:^(id d) { done([d connection:self willSendRequest:request redirectResponse:r]); }];
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didSendBodyData:(int64_t)n totalBytesSent:(int64_t)sent
+    totalBytesExpectedToSend:(int64_t)all {
+  [self _apxTell:^(id d) {
+    [d connection:self didSendBodyData:n totalBytesWritten:sent totalBytesExpectedToWrite:all];
+  }];
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t needNewBodyStream:(void (^)(NSInputStream *))done {
+  [self _apxTell:^(id d) { done([d connection:self needNewBodyStream:t.currentRequest]); }];
+}
+- (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t willCacheResponse:(NSCachedURLResponse *)r
+    completionHandler:(void (^)(NSCachedURLResponse *))done {
+  [self _apxTell:^(id d) { done([d connection:self willCacheResponse:r]); }];
 }
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveResponse:(NSURLResponse *)r
     completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
@@ -84,11 +223,9 @@
   [self _apxTell:^(id d) { if ([d respondsToSelector:@selector(connection:didReceiveData:)]) [d connection:self didReceiveData:data]; }];
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)error {
-  [self _apxTell:^(id d) {
-    self->_delegate = nil;
-    if (error && [d respondsToSelector:@selector(connection:didFailWithError:)]) [d connection:self didFailWithError:error];
-    if (!error && [d respondsToSelector:@selector(connectionDidFinishLoading:)]) [d connectionDidFinishLoading:self];
-  }];
+  if (error && _refused)
+    error = APXURLError(NSURLErrorUserCancelledAuthentication, error.userInfo[NSURLErrorFailingURLErrorKey]);
+  [self _apxEnd:error];
   [_session finishTasksAndInvalidate];
 }
 
