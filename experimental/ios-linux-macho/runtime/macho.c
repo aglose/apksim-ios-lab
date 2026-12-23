@@ -169,6 +169,7 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
   if (!strncmp(name, "_OBJC_CLASS_$_", 14)) return apx_class_symbol(name + 14, false);
   if (!strncmp(name, "_OBJC_METACLASS_$_", 18)) return apx_class_symbol(name + 18, true);
+  if (!strncmp(name, "_OBJC_EHTYPE_$_", 15)) return apx_ehtype_symbol(name + 15);
   if (!img->is_app) {
     char line[300];
     snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", name + 1);
@@ -630,7 +631,10 @@ void apx_symbolize(const void *pc, char *out, size_t cap) {
     else snprintf(out, cap, "%s + %#llx", img->name, (unsigned long long)(vm - img->min_vm));
     return;
   }
+  // A host function that is not exported has only its offset in the file, which addr2line takes.
   Dl_info d;
-  if (dladdr(pc, &d) && d.dli_sname) snprintf(out, cap, "%s`%s + %ld", strrchr(d.dli_fname, '/') ? strrchr(d.dli_fname, '/') + 1 : d.dli_fname, d.dli_sname, (long)((char *)pc - (char *)d.dli_saddr));
-  else snprintf(out, cap, "%p", pc);
+  if (!dladdr(pc, &d) || !d.dli_fname) { snprintf(out, cap, "%p", pc); return; }
+  const char *file = strrchr(d.dli_fname, '/') ? strrchr(d.dli_fname, '/') + 1 : d.dli_fname;
+  if (d.dli_sname) snprintf(out, cap, "%s`%s + %ld", file, d.dli_sname, (long)((char *)pc - (char *)d.dli_saddr));
+  else snprintf(out, cap, "%s + %#lx", file, (long)((char *)pc - (char *)d.dli_fbase));
 }

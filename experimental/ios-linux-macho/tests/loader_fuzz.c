@@ -28,6 +28,7 @@ void apx_objc_add_image(ApxImage *i) { (void)i; }
 void apx_objc_run_loads(ApxImage *i) { (void)i; }
 void *apx_class_symbol(const char *n, bool m) { (void)n; (void)m; static long c[8]; return c; }
 void *apx_thunk_missing(const char *n) { free((void *)n); static long c[8]; return c; }
+void *apx_ehtype_symbol(const char *n) { (void)n; static long c[3]; return c; }
 void apx_tlv_get(void) {}
 const ApxSym apx_syms_objc[] = {{NULL, NULL}}, apx_syms_libc[] = {{NULL, NULL}}, apx_syms_dispatch[] = {{NULL, NULL}}, apx_syms_eh[] = {{NULL, NULL}};
 
