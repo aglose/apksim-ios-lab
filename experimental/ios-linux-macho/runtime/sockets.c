@@ -109,6 +109,9 @@ static bool reachable(const Addr *a) {
 enum { DATAGRAM = 9216 };
 static _Atomic unsigned datagram_limit[1024];  // of the UDP sockets, by descriptor
 static int remember(int fd, unsigned limit) { if (fd >= 0 && fd < 1024) datagram_limit[fd] = limit; return fd; }
+int apx_socket_copied(int fd, int copy) {
+  return remember(copy, fd >= 0 && fd < 1024 ? datagram_limit[fd] : 0);
+}
 static bool fits(int fd, size_t n) {
   if (fd < 0 || fd >= 1024 || !datagram_limit[fd] || n <= datagram_limit[fd]) return true;
   errno = EMSGSIZE;

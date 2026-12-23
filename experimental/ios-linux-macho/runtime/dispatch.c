@@ -932,13 +932,14 @@ static void source_registered(void *p) {
 static void source_cancelled(void *p) {
   Source *s = p;
   pthread_mutex_lock(&s->lock);
-  void *h = s->handler, *c = s->cancel_handler;
-  s->handler = s->cancel_handler = NULL;
+  void *h = s->handler, *r = s->registration, *c = s->cancel_handler;
+  s->handler = s->registration = s->cancel_handler = NULL;
   pthread_mutex_unlock(&s->lock);
+  _Block_release(h);  // first: the cancel handler may say that what the others captured is not used any more
+  _Block_release(r);
   if (c) CALL_BLOCK(c);
   else if (s->cancel_f) s->cancel_f(s->context);
   _Block_release(c);
-  _Block_release(h);
   drop(s);  // busy to the end: nothing follows
 }
 // Queues the handler whose turn it is. lock held

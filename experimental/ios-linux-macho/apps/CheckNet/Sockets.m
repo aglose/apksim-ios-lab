@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -151,6 +152,105 @@ static void empty_datagram(void) {
   CFSocketInvalidate(s);
   CFRelease(s);
 }
+// An invalid socket has no descriptor: what is asked of it does not reach the file that has the number now.
+static void no_descriptor(void) {
+  int two[2], next[2];
+  char some[8];
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFSocketRef s = CFSocketCreateWithNative(NULL, two[0], kCFSocketNoCallBack, on_event, NULL);
+  EQI(CFSocketGetNative(s), two[0]);
+  EQI(CFSocketSendData(s, NULL, (__bridge CFDataRef)bytes(@"ping"), 5), kCFSocketSuccess);
+  EQI(recv(two[1], some, sizeof some, 0), 4);
+  CFSocketInvalidate(s);
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, next));
+  EQI(next[0], two[0]);
+  for (int timeout = 0; timeout < 2; timeout++) EQI(CFSocketSendData(s, NULL, (__bridge CFDataRef)bytes(@"stray"), timeout), kCFSocketError);
+  EQI(recv(next[1], some, sizeof some, MSG_DONTWAIT), -1);
+  EQI(CFSocketGetNative(s), -1);
+  EQ(CFBridgingRelease(CFSocketCopyAddress(s)), nil);
+  EQ(CFBridgingRelease(CFSocketCopyPeerAddress(s)), nil);
+  CFRelease(s);
+  close(two[1]);
+  close(next[0]);
+  close(next[1]);
+
+  // Nor is that one bound or connected
+  struct sockaddr_in a = local4(0), there = local4(0);
+  int listener = socket(AF_INET, SOCK_STREAM, 0);
+  socklen_t n = sizeof there;
+  bind(listener, (struct sockaddr *)&there, sizeof there);
+  listen(listener, 8);
+  getsockname(listener, (struct sockaddr *)&there, &n);
+  s = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, kCFSocketNoCallBack, on_event, NULL);
+  int fd = CFSocketGetNative(s);
+  CFSocketInvalidate(s);
+  EQI(socket(AF_INET, SOCK_STREAM, 0), fd);
+  EQI(CFSocketConnectToAddress(s, (__bridge CFDataRef)[NSData dataWithBytes:&there length:n], 5), kCFSocketError);
+  EQI(getpeername(fd, (struct sockaddr *)&there, &n), -1);
+  EQI(CFSocketSetAddress(s, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketError);
+  n = sizeof a;
+  EQI(getsockname(fd, (struct sockaddr *)&a, &n), 0);
+  EQI(a.sin_port, 0);
+  CFRelease(s);
+  close(fd);
+  close(listener);
+}
+static __weak id kept_info;
+static BOOL info_there;
+static void on_last(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
+  CFSocketInvalidate(s);
+  info_there = kept_info != nil;
+}
+static int with_info, without_info;
+static void on_any(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) { ++*(info ? &with_info : &without_info); }
+// What a callback is given stays for the call, whoever invalidates the socket meanwhile.
+static void invalidated(void) {
+  int two[2];
+  OK(!socketpair(AF_UNIX, SOCK_DGRAM, 0, two));
+  CFSocketRef s;
+  @autoreleasepool {
+    NSMutableArray *info = [NSMutableArray array];
+    kept_info = info;
+    CFSocketContext context = {0, (__bridge void *)info, CFRetain, CFRelease, NULL};
+    s = CFSocketCreateWithNative(NULL, two[0], kCFSocketDataCallBack, on_last, &context);
+  }
+  add_source(s);
+  write(two[1], "x", 1);
+  OK(Wait(5, ^{ return (BOOL)!CFSocketIsValid(s); }));
+  OK(info_there);
+  OK(!kept_info);
+  CFRelease(s);
+  close(two[1]);
+
+  // By another thread: it waits for room in the socket, which there is when the run loop has taken a datagram and is about to
+  // call. The callback comes with its info or not at all.
+  enum { MANY = 60000 };
+  const char *many = calloc(1, MANY);
+  for (int round = 0; round < 200 && !without_info; round++) @autoreleasepool {
+    OK(!socketpair(AF_UNIX, SOCK_DGRAM, 0, two));
+    int peer = two[1], room = MANY + 1000;
+    setsockopt(peer, SOL_SOCKET, SO_SNDBUF, &room, sizeof room);
+    CFSocketContext context = {.info = &with_info};
+    s = CFSocketCreateWithNative(NULL, two[0], kCFSocketDataCallBack, on_any, &context);
+    add_source(s);
+    __block atomic_bool over = false;
+    atomic_bool *said = &over;
+    CFSocketRef other = s;
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      for (int i = 0; i < 4 + round % 3; i++) send(peer, many, MANY, 0);
+      CFSocketInvalidate(other);
+      atomic_store(said, true);
+    });
+    BOOL ended = Wait(10, ^{ return (BOOL)atomic_load(said); });
+    OK(ended);
+    if (!ended) break;
+    CFRelease(s);
+    close(peer);
+  }
+  OK(with_info > 0);
+  EQI(without_info, 0);
+  free((void *)many);
+}
 void CheckSockets(void) {
   own_address_v6(SOCK_STREAM);
   own_address_v6(SOCK_DGRAM);
@@ -171,6 +271,15 @@ void CheckSockets(void) {
   size = 20000;
   EQI(setsockopt(from, SOL_SOCKET, SO_SNDBUF, &size, sizeof size), 0);
   EQI(sendto(from, big, 20000, 0, (struct sockaddr *)&a, sizeof a), 20000);
+  close(from);
+  // which another descriptor of the socket does not change
+  from = socket(AF_INET, SOCK_DGRAM, 0);
+  int copies[] = {dup(from), fcntl(from, F_DUPFD, 0), fcntl(from, F_DUPFD_CLOEXEC, 0)};
+  for (int i = 0; i < 3; i++) {
+    EQI(sendto(copies[i], big, 9216, 0, (struct sockaddr *)&a, sizeof a), 9216);
+    EQI(sendto(copies[i], big, 9217, 0, (struct sockaddr *)&a, sizeof a), -1);
+    close(copies[i]);
+  }
   close(from);
   close(to);
 
@@ -201,6 +310,8 @@ void CheckSockets(void) {
   CFRelease(listener);
   source_first();
   empty_datagram();
+  no_descriptor();
+  invalidated();
 
   // dispatch_read and dispatch_write hand over what there is, and at the end nothing
   __block int turns = 0;
@@ -546,7 +657,13 @@ static void later_tls(void) {
   for (int round = 0; round < 20; round++) {
     CFReadStreamRef r;
     CFWriteStreamRef w;
-    CFStreamCreatePairWithSocketToHost(NULL, CFSTR("localhost"), port, &r, &w);
+    int own = round % 4 < 2 ? -1 : socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = local4((int)port);
+    if (own < 0) CFStreamCreatePairWithSocketToHost(NULL, CFSTR("localhost"), port, &r, &w);
+    else {
+      EQI(connect(own, (struct sockaddr *)&a, sizeof a), 0);
+      CFStreamCreatePairWithSocket(NULL, own, &r, &w);
+    }
     NSInputStream *in = CFBridgingRelease(r);
     NSOutputStream *out = CFBridgingRelease(w);
     uint8_t got[16] = {0};
@@ -567,6 +684,7 @@ static void later_tls(void) {
     EQ(@((char *)got), @"secret");
     [in close];
     [out close];
+    if (own >= 0) close(own);
     if (n < 0) break;
   }
 }
@@ -626,6 +744,128 @@ static void write_and_go(void) {
   EQI(all_of(two[1]).length, wrote);
   close(two[1]);
 }
+static NSData *there(int fd) {  // what can be read of it without waiting
+  NSMutableData *all = [NSMutableData data];
+  char some[4096];
+  struct pollfd p = {fd, POLLIN, 0};
+  ssize_t n;
+  while (poll(&p, 1, 0) > 0 && (n = read(fd, some, sizeof some)) > 0) [all appendBytes:some length:(NSUInteger)n];
+  return all;
+}
+@interface Filler : NSObject <NSStreamDelegate> {
+ @public
+  NSOutputStream *_out;
+  NSMutableData *_wrote;
+}
+@end
+@implementation Filler
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e {
+  uint8_t some[10000];
+  if (e != NSStreamEventHasSpaceAvailable || _wrote.length >= 1000000) return;
+  memset(some, (int)(_wrote.length / 1000 % 251), sizeof some);
+  NSInteger n = [_out write:some maxLength:sizeof some];
+  OK(n > 0);
+  if (n > 0) [_wrote appendBytes:some length:(NSUInteger)n];
+}
+@end
+// What a write took is in the socket when it returns, for the app goes on with a descriptor that it gave: it writes to it
+// itself, shuts it down, or closes it, and its number is then another file's.
+static void own_descriptor(void) {
+  int two[2], next[2];
+  for (int round = 0; round < 40; round++) {
+    OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocket(NULL, two[0], NULL, &w);
+    OK(CFWriteStreamOpen(w));
+    EQI(CFWriteStreamWrite(w, (const UInt8 *)"stream", 6), 6);
+    if (round % 2) send(two[0], "+own", 4, 0);
+    CFWriteStreamClose(w);
+    CFRelease(w);
+    if (round % 2) shutdown(two[0], SHUT_WR);
+    close(two[0]);
+    OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, next));
+    NSString *got = all_of(two[1]), *want = round % 2 ? @"stream+own" : @"stream";
+    EQ(got, want);
+    EQI(there(next[0]).length + there(next[1]).length, 0);
+    close(two[1]);
+    close(next[0]);
+    close(next[1]);
+    if (![got isEqual:want]) break;
+  }
+
+  // There is space when the socket has some, and an event tells so. This thread reads too: a write that waited would not end.
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFWriteStreamRef w;
+  CFStreamCreatePairWithSocket(NULL, two[0], NULL, &w);
+  Filler *f = [Filler new];
+  NSOutputStream *out = f->_out = CFBridgingRelease(w);
+  f->_wrote = [NSMutableData data];
+  out.delegate = f;
+  [out scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+  [out open];
+  NSMutableData *got = [NSMutableData data];
+  for (int i = 0; i < 100 && got.length < 1000000; i++) {
+    Wait(0.1, ^{ return NO; });
+    [got appendData:there(two[1])];
+    if (got.length != f->_wrote.length) break;
+  }
+  EQI(got.length, f->_wrote.length);
+  OK(got.length >= 1000000 && [got isEqual:f->_wrote]);
+  [out removeFromRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+
+  // A write that waits for space ends when the peer reads, and when another thread closes the stream.
+  for (int closes = 0; closes < 2; closes++) {
+    uint8_t some[1000] = {0};
+    const uint8_t *bytes = some;
+    NSUInteger filled = 0;
+    while (Wait(0.2, ^{ return out.hasSpaceAvailable; }) && filled < 1000000) filled += (NSUInteger)[out write:some maxLength:sizeof some];
+    __block atomic_int wrote = 0;
+    atomic_int *said = &wrote;
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{ atomic_store(said, (int)[out write:bytes maxLength:sizeof some]); });
+    Wait(0.2, ^{ return NO; });
+    EQI(atomic_load(said), 0);
+    if (closes) [out close];
+    else EQI(there(two[1]).length >= filled, YES);
+    OK(Wait(5, ^{ return (BOOL)(atomic_load(said) != 0); }));
+    EQI(atomic_load(said), closes ? -1 : (int)sizeof some);
+  }
+  close(two[0]);
+  close(two[1]);
+}
+// A connection that is lost is not at its end, also when it is a write that hears of it: what came may be a part only.
+static void lost(void) {
+  for (int whole = 0; whole < 2; whole++) {  // whole: the peer ended what it had to say, and only then is gone
+    struct sockaddr_in a;
+    int listener = listening(&a), own = socket(AF_INET, SOCK_STREAM, 0);
+    EQI(connect(own, (struct sockaddr *)&a, sizeof a), 0);
+    int peer = accept(listener, NULL, NULL);
+    CFReadStreamRef r;
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocket(NULL, own, &r, &w);
+    NSInputStream *in = CFBridgingRelease(r);
+    NSOutputStream *out = CFBridgingRelease(w);
+    [in open];
+    [out open];
+    // The streams' thread knows that there is something, and does not look at the socket until it is asked for it.
+    EQI(send(peer, "part", 4, 0), 4);
+    OK(Wait(5, ^{ return in.hasBytesAvailable; }));
+    if (whole) shutdown(peer, SHUT_WR);
+    EQI([out write:(const uint8_t *)"unread" maxLength:6], 6);
+    close(peer);  // with bytes that it has not read: a reset
+    EQI([out write:(const uint8_t *)"more" maxLength:4], -1);
+    EQI(out.streamStatus, NSStreamStatusError);
+    uint8_t got[16] = {0};
+    EQI([in read:got maxLength:sizeof got], 4);
+    EQ(@((char *)got), @"part");
+    EQI([in read:got maxLength:sizeof got], whole ? 0 : -1);
+    EQI(in.streamStatus, whole ? NSStreamStatusAtEnd : NSStreamStatusError);
+    if (!whole) EQI(in.streamError.code, ECONNRESET);
+    [in close];
+    [out close];
+    close(own);
+    close(listener);
+  }
+}
 // A call that waits returns when another thread closes the stream.
 static void closed_by_another(void) {
   int two[2];
@@ -660,6 +900,8 @@ void CheckSocketStreams(void) {
   plain_streams();
   later_tls();
   write_and_go();
+  own_descriptor();
+  lost();
   closed_by_another();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";

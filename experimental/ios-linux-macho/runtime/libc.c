@@ -208,9 +208,12 @@ static int preallocate(int fd, DarwinStore *s) {  // from the end of the file, w
   s->allocated = s->length;
   return 0;
 }
+static int sh_dup(int fd) { return apx_socket_copied(fd, dup(fd)); }
+static int sh_dup2(int fd, int to) { return apx_socket_copied(fd, dup2(fd, to)); }
 int sh_fcntl(int fd, int cmd, long *ap) {
   switch (cmd) {
-    case 0: case 1: case 2: return fcntl(fd, cmd, (int)*ap);  // F_DUPFD, F_GETFD, F_SETFD
+    case 0: return apx_socket_copied(fd, fcntl(fd, F_DUPFD, (int)*ap));
+    case 1: case 2: return fcntl(fd, cmd, (int)*ap);  // F_GETFD, F_SETFD
     case 3: {
       int f = fcntl(fd, F_GETFL);
       return f < 0 ? f : (f & 3) | (f & O_NONBLOCK ? 4 : 0) | (f & O_APPEND ? 8 : 0);
@@ -229,7 +232,7 @@ int sh_fcntl(int fd, int cmd, long *ap) {
     case 8: return lock_file(fd, F_SETLK, (DarwinFlock *)*ap);
     case 9: return lock_file(fd, F_SETLKW, (DarwinFlock *)*ap);
     case 42: return preallocate(fd, (DarwinStore *)*ap);
-    case 67: return fcntl(fd, F_DUPFD_CLOEXEC, (int)*ap);
+    case 67: return apx_socket_copied(fd, fcntl(fd, F_DUPFD_CLOEXEC, (int)*ap));
     // F_NOCACHE, F_RDAHEAD, F_RDADVISE, F_SETNOSIGPIPE (SIGPIPE is ignored here), F_GETNOSIGPIPE, F_SINGLE_WRITER, protection class
     case 48: case 45: case 44: case 73: case 74: case 76: case 64: return 0;
     case 63: return 4;  // F_GETPROTECTIONCLASS: none
@@ -992,7 +995,7 @@ const ApxSym apx_syms_libc[] = {
     // errno, files
     {"_sys_errlist", (void *)messages}, {"_sys_nerr", (void *)&message_count}, AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
     AS("_ioctl", apx_va_ioctl), X(close) X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
-    X(chdir) X(isatty) AS("_gethostname", sh_gethostname), X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) X(dup) X(dup2) X(pipe)
+    X(chdir) X(isatty) AS("_gethostname", sh_gethostname), X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) AS("_dup", sh_dup), AS("_dup2", sh_dup2), X(pipe)
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_fstatat", sh_fstatat), AS("_mkdir", sh_mkdir),
     AS("_chmod", sh_chmod), AS("_opendir", sh_opendir), AS("_readdir", sh_readdir), AS("_closedir", sh_closedir),
     AS("_rewinddir", sh_rewinddir), AS("_dirfd", sh_dirfd), AS("_telldir", sh_telldir), AS("_seekdir", sh_seekdir), AS("_fdopendir", sh_fdopendir),

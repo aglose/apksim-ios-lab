@@ -75,15 +75,15 @@ void CFStreamCreateBoundPair(CFAllocatorRef a, CFReadStreamRef *read, CFWriteStr
   hand_out(in, out, read, write);
 }
 void CFStreamCreatePairWithSocket(CFAllocatorRef a, CFSocketNativeHandle fd, CFReadStreamRef *read, CFWriteStreamRef *write) {
-  NSInputStream *in;
-  NSOutputStream *out;
-  APXSocketStreams(nil, 0, fd, &in, &out);
+  NSInputStream *in = nil;
+  NSOutputStream *out = nil;
+  APXSocketStreams(nil, 0, fd, read ? &in : NULL, write ? &out : NULL);
   hand_out(in, out, read, write);
 }
 void CFStreamCreatePairWithSocketToHost(CFAllocatorRef a, CFStringRef host, UInt32 port, CFReadStreamRef *read, CFWriteStreamRef *write) {
-  NSInputStream *in;
-  NSOutputStream *out;
-  APXSocketStreams(S(host), port, -1, &in, &out);
+  NSInputStream *in = nil;
+  NSOutputStream *out = nil;
+  APXSocketStreams(S(host), port, -1, read ? &in : NULL, write ? &out : NULL);
   hand_out(in, out, read, write);
 }
 CFStreamStatus CFReadStreamGetStatus(CFReadStreamRef s) { return (CFStreamStatus)IN(s).streamStatus; }

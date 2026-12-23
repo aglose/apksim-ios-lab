@@ -13,7 +13,7 @@ enum { READS = 3 };  // reading, accepting or data: one of them
 
 @interface __APXSocket : NSObject {
  @package
-  int _fd;
+  int _fd;  // @synchronized(self); -1 once invalid, for its number may be another file's then
   CFOptionFlags _types, _flags, _enabled;
   CFSocketCallBack _callback;
   CFSocketContext _context;
@@ -27,13 +27,16 @@ enum { READS = 3 };  // reading, accepting or data: one of them
 - (void)look;
 @end
 static __APXSocket *K(CFSocketRef s) { return (__bridge __APXSocket *)s; }
+static void let_go(CFSocketContext c) {
+  if (c.release && c.info) c.release(c.info);
+}
 
 @implementation __APXSocket
 - (CFTypeID)_cfTypeID { return CFSocketGetTypeID(); }
 - (NSString *)description { return [NSString stringWithFormat:@"<CFSocket %p>{valid = %s, socket = %d}", self, _valid ? "Yes" : "No", _fd]; }
-- (void)dealloc { [self invalidate]; }
-- (void)invalidate {
-  if (!_valid) return;
+- (void)dealloc { let_go([self invalidate]); }
+- (CFSocketContext)invalidate {  // returns what is to be let go of, which runs code of the app: not under the lock
+  if (!_valid) return (CFSocketContext){0};
   _valid = NO;
   for (int i = 0; i < 2; i++) {
     if (!_watch[i]) continue;
@@ -47,8 +50,10 @@ static __APXSocket *K(CFSocketRef s) { return (__bridge __APXSocket *)s; }
     _source = NULL;
   }
   if (_flags & kCFSocketCloseOnInvalidate) close(_fd);
-  if (_context.release && _context.info) _context.release(_context.info);
+  _fd = -1;
+  CFSocketContext was = _context;
   _context.info = NULL;
+  return was;
 }
 // Waits for what the enabled callbacks need.
 - (void)look {
@@ -79,8 +84,18 @@ static __APXSocket *K(CFSocketRef s) { return (__bridge __APXSocket *)s; }
     for (NSRunLoop *loop in _loops) CFRunLoopWakeUp(loop.getCFRunLoop);
   }
 }
-- (void)call:(CFSocketCallBackType)type address:(NSData *)address data:(const void *)data {
-  if (_callback) _callback((__bridge CFSocketRef)self, type, (__bridge CFDataRef)address, data, _context.info);
+// Another thread may invalidate the socket at any time, and let go of the info: the call has its own hold on it, or is not
+// made, which is NO.
+- (BOOL)call:(CFSocketCallBackType)type address:(NSData *)address data:(const void *)data {
+  CFSocketContext c;
+  @synchronized(self) {
+    if (!_valid || !_callback) return NO;
+    c = _context;
+    if (c.retain && c.info) c.info = (void *)c.retain(c.info);
+  }
+  _callback((__bridge CFSocketRef)self, type, (__bridge CFDataRef)address, data, c.info);
+  if (c.retain) let_go(c);
+  return YES;
 }
 static NSData *address_of(int (*get)(int, struct sockaddr *, socklen_t *), int fd) {
   struct sockaddr_storage a;
@@ -93,41 +108,62 @@ static int type_of(int fd) {
   getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &n);
   return type;
 }
+// What is done with the descriptor is done under the lock. A call that may wait cannot keep that, and uses (and closes) another
+// descriptor of the same socket; -1 when the socket is invalid.
+static int another(__APXSocket *s) {
+  @synchronized(s) { return fcntl(s->_fd, F_DUPFD_CLOEXEC, 0); }
+}
+- (BOOL)connected:(SInt32 *)error {  // YES: just now, or it failed
+  @synchronized(self) {
+    if (!_valid || _connected || !(_types & kCFSocketConnectCallBack)) return NO;
+    socklen_t n = sizeof *error;
+    getsockopt(_fd, SOL_SOCKET, SO_ERROR, error, &n);
+    return _connected = YES;
+  }
+}
+- (void)read {
+  CFSocketCallBackType type = _types & READS;
+  CFSocketNativeHandle fd = -1;
+  NSData *address = nil, *data = nil;
+  @synchronized(self) {
+    if (!_valid || !(_enabled & type)) return;
+    struct pollfd p = {_fd, POLLIN, 0};
+    if (type != kCFSocketReadCallBack && poll(&p, 1, 0) <= 0) return;  // the app has taken it itself
+    if (!(_flags & type)) _enabled &= ~type;  // not enabled again by itself
+    struct sockaddr_storage a;
+    socklen_t n = sizeof a;
+    if (type == kCFSocketAcceptCallBack) {
+      if ((fd = accept(_fd, (struct sockaddr *)&a, &n)) < 0) return;
+      address = [NSData dataWithBytes:&a length:n];
+    } else if (type == kCFSocketDataCallBack) {
+      uint8_t bytes[65536];
+      ssize_t got = recvfrom(_fd, bytes, sizeof bytes, 0, (struct sockaddr *)&a, &n);
+      if (!got && type_of(_fd) == SOCK_STREAM) _enabled &= ~type;  // the end is an empty piece of data, once
+      if (got < 0) return;
+      address = n ? [NSData dataWithBytes:&a length:n] : address_of(getpeername, _fd);
+      data = [NSData dataWithBytes:bytes length:got];
+    }
+  }
+  BOOL called = [self call:type address:address data:fd >= 0 ? (const void *)&fd : (__bridge const void *)data];
+  if (!called && fd >= 0) close(fd);
+}
 - (void)perform {
-  __APXSocket *keep = self;  // a callback may let go of it
   unsigned ready = atomic_exchange(&_ready, 0);
-  if (!_valid) return;
   // First how a connection went: a read would take the error from the socket.
   unsigned tells = (_types & READS) == kCFSocketAcceptCallBack ? 2 : 3;
-  if (ready & tells && !_connected && (_types & kCFSocketConnectCallBack)) {
-    SInt32 error = 0;
-    socklen_t n = sizeof error;
-    getsockopt(_fd, SOL_SOCKET, SO_ERROR, &error, &n);
-    _connected = YES;
+  SInt32 error = 0;
+  if (ready & tells && [self connected:&error]) {
     ready &= ~2u;
     [self call:kCFSocketConnectCallBack address:nil data:error ? &error : NULL];
   }
-  if (ready & 1 && _valid && (_enabled & _types & READS)) {
-    CFSocketCallBackType type = _types & READS;
-    if (!(_flags & type)) _enabled &= ~type;  // not enabled again by itself
-    if (type == kCFSocketReadCallBack) [self call:type address:nil data:NULL];
-    else if (type == kCFSocketAcceptCallBack) {
-      struct sockaddr_storage a;
-      socklen_t n = sizeof a;
-      CFSocketNativeHandle fd = accept(_fd, (struct sockaddr *)&a, &n);
-      if (fd >= 0) [self call:type address:[NSData dataWithBytes:&a length:n] data:&fd];
-    } else {
-      uint8_t bytes[65536];
-      struct sockaddr_storage a;
-      socklen_t n = sizeof a;
-      ssize_t got = recvfrom(_fd, bytes, sizeof bytes, 0, (struct sockaddr *)&a, &n);
-      if (!got && type_of(_fd) == SOCK_STREAM) _enabled &= ~type;  // the end is an empty piece of data, once
-      if (got >= 0) [self call:type address:n ? [NSData dataWithBytes:&a length:n] : address_of(getpeername, _fd) data:(__bridge CFDataRef)[NSData dataWithBytes:bytes length:got]];
+  if (ready & 1) [self read];
+  if (ready & 2) {
+    BOOL writes;
+    @synchronized(self) {
+      writes = _enabled & _types & kCFSocketWriteCallBack;
+      if (!(_flags & kCFSocketAutomaticallyReenableWriteCallBack)) _enabled &= ~kCFSocketWriteCallBack;
     }
-  }
-  if (ready & 2 && keep->_valid && (_enabled & _types & kCFSocketWriteCallBack)) {
-    if (!(_flags & kCFSocketAutomaticallyReenableWriteCallBack)) _enabled &= ~kCFSocketWriteCallBack;
-    [self call:kCFSocketWriteCallBack address:nil data:NULL];
+    if (writes) [self call:kCFSocketWriteCallBack address:nil data:NULL];
   }
   @synchronized(self) { [self look]; }
 }
@@ -154,17 +190,21 @@ CFSocketRef CFSocketCreate(CFAllocatorRef a, SInt32 family, SInt32 type, SInt32 
 }
 CFSocketError CFSocketSetAddress(CFSocketRef ref, CFDataRef address) {
   __APXSocket *s = K(ref);
-  if (!address || bind(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address))) return kCFSocketError;
-  return type_of(s->_fd) == SOCK_STREAM && listen(s->_fd, 256) ? kCFSocketError : kCFSocketSuccess;
+  @synchronized(s) {
+    if (!address || bind(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address))) return kCFSocketError;
+    return type_of(s->_fd) == SOCK_STREAM && listen(s->_fd, 256) ? kCFSocketError : kCFSocketSuccess;
+  }
 }
 CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTimeInterval timeout) {
   __APXSocket *s = K(ref);
-  if (!address) return kCFSocketError;
-  int flags = fcntl(s->_fd, F_GETFL);
-  fcntl(s->_fd, F_SETFL, flags | O_NONBLOCK);
-  int r = connect(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address)), error = r ? errno : 0;
+  int fd = address ? another(s) : -1;
+  if (fd < 0) return kCFSocketError;
+  int flags = fcntl(fd, F_GETFL);
+  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  int r = connect(fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address)), error = r ? errno : 0;
   if (timeout < 0) {  // in the background: the connect callback says how it went, and the socket stays as it is
-    fcntl(s->_fd, F_SETFL, flags);
+    fcntl(fd, F_SETFL, flags);
+    close(fd);
     if (error == EINPROGRESS) @synchronized(s) {
       s->_connected = NO;  // another attempt may have failed before
       [s look];
@@ -172,26 +212,35 @@ CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTim
     return r && error != EINPROGRESS ? kCFSocketError : kCFSocketSuccess;
   }
   if (error == EINPROGRESS) {
-    struct pollfd p = {s->_fd, POLLOUT, 0};
+    struct pollfd p = {fd, POLLOUT, 0};
     if (poll(&p, 1, (int)MIN(timeout * 1000, 1e9)) <= 0) error = ETIMEDOUT;
     else {
       socklen_t n = sizeof error;
-      getsockopt(s->_fd, SOL_SOCKET, SO_ERROR, &error, &n);
+      getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &n);
     }
   }
-  fcntl(s->_fd, F_SETFL, flags);
+  fcntl(fd, F_SETFL, flags);
+  close(fd);
   if (error != ETIMEDOUT) s->_connected = YES;  // what the caller is told here, no callback says again
   return !error ? kCFSocketSuccess : error == ETIMEDOUT ? kCFSocketTimeout : kCFSocketError;
 }
-void CFSocketInvalidate(CFSocketRef s) { @synchronized(K(s)) { [K(s) invalidate]; } }
+void CFSocketInvalidate(CFSocketRef s) {
+  CFSocketContext c;
+  @synchronized(K(s)) { c = [K(s) invalidate]; }
+  let_go(c);
+}
 Boolean CFSocketIsValid(CFSocketRef s) { return K(s)->_valid; }
-CFDataRef CFSocketCopyAddress(CFSocketRef s) { return (CFDataRef)CFBridgingRetain(address_of(getsockname, K(s)->_fd)); }
-CFDataRef CFSocketCopyPeerAddress(CFSocketRef s) { return (CFDataRef)CFBridgingRetain(address_of(getpeername, K(s)->_fd)); }
-void CFSocketGetContext(CFSocketRef s, CFSocketContext *context) { *context = K(s)->_context; }
+CFDataRef CFSocketCopyAddress(CFSocketRef s) {
+  @synchronized(K(s)) { return (CFDataRef)CFBridgingRetain(address_of(getsockname, K(s)->_fd)); }
+}
+CFDataRef CFSocketCopyPeerAddress(CFSocketRef s) {
+  @synchronized(K(s)) { return (CFDataRef)CFBridgingRetain(address_of(getpeername, K(s)->_fd)); }
+}
+void CFSocketGetContext(CFSocketRef s, CFSocketContext *context) { @synchronized(K(s)) { *context = K(s)->_context; } }
 CFSocketNativeHandle CFSocketGetNative(CFSocketRef s) { return K(s)->_fd; }
 CFOptionFlags CFSocketGetSocketFlags(CFSocketRef s) { return K(s)->_flags; }
 void CFSocketSetSocketFlags(CFSocketRef s, CFOptionFlags flags) { K(s)->_flags = flags; }
-void CFSocketDisableCallBacks(CFSocketRef s, CFOptionFlags types) { K(s)->_enabled &= ~types; }
+void CFSocketDisableCallBacks(CFSocketRef s, CFOptionFlags types) { @synchronized(K(s)) { K(s)->_enabled &= ~types; } }
 void CFSocketEnableCallBacks(CFSocketRef s, CFOptionFlags types) {
   @synchronized(K(s)) {
     K(s)->_enabled |= types & K(s)->_types;
@@ -199,10 +248,16 @@ void CFSocketEnableCallBacks(CFSocketRef s, CFOptionFlags types) {
   }
 }
 CFSocketError CFSocketSendData(CFSocketRef s, CFDataRef address, CFDataRef data, CFTimeInterval timeout) {
-  struct pollfd p = {K(s)->_fd, POLLOUT, 0};
-  if (timeout > 0 && poll(&p, 1, (int)MIN(timeout * 1000, 1e9)) <= 0) return kCFSocketTimeout;
+  int fd = another(K(s));
+  if (fd < 0) return kCFSocketError;
+  struct pollfd p = {fd, POLLOUT, 0};
+  if (timeout > 0 && poll(&p, 1, (int)MIN(timeout * 1000, 1e9)) <= 0) {
+    close(fd);
+    return kCFSocketTimeout;
+  }
   const struct sockaddr *to = address ? (const struct sockaddr *)CFDataGetBytePtr(address) : NULL;
-  ssize_t n = sendto(K(s)->_fd, CFDataGetBytePtr(data), (size_t)CFDataGetLength(data), 0, to, address ? (socklen_t)CFDataGetLength(address) : 0);
+  ssize_t n = sendto(fd, CFDataGetBytePtr(data), (size_t)CFDataGetLength(data), 0, to, address ? (socklen_t)CFDataGetLength(address) : 0);
+  close(fd);
   return n < 0 ? kCFSocketError : kCFSocketSuccess;
 }
 
@@ -215,7 +270,7 @@ static void scheduled(void *info, CFRunLoopRef loop, CFRunLoopMode mode) {
     [s look];
   }
 }
-static void perform(void *info) { [K(info) perform]; }
+static void perform(void *info) { [K(info) perform]; }  // the run loop keeps the source for it, and that the socket
 CFRunLoopSourceRef CFSocketCreateRunLoopSource(CFAllocatorRef a, CFSocketRef ref, CFIndex order) {
   __APXSocket *s = K(ref);
   if (!s->_valid) return NULL;

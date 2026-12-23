@@ -16,10 +16,9 @@ static BOOL online(void) {
  @public
   NSString *_name;                 // or
   struct sockaddr_storage _address;
-  SCNetworkReachabilityCallBack _callback;
+  SCNetworkReachabilityCallBack _callback;  // @synchronized(self), and what follows
   SCNetworkReachabilityContext _context;
-  NSMutableArray *_loops;          // pairs of a CFRunLoop and a mode
-  dispatch_queue_t _queue;
+  NSMutableArray<NSArray *> *_places;  // where it is scheduled: pairs of a CFRunLoop and a mode, or one queue
   SCNetworkReachabilityFlags _told;
 }
 @end
@@ -40,26 +39,53 @@ static SCNetworkReachabilityFlags flagsOf(__APXReachability *t) {
 }
 @implementation __APXReachability
 - (CFTypeID)_cfTypeID { return SCNetworkReachabilityGetTypeID(); }
-- (void)dealloc { [self forget]; }
-- (void)forget {
+- (instancetype)init {
+  if ((self = [super init])) _places = [NSMutableArray array];
+  return self;
+}
+- (void)dealloc {
   if (_context.info && _context.release) _context.release(_context.info);
-  _callback = NULL;
-  _context = (SCNetworkReachabilityContext){0};
+}
+- (void)setCallback:(SCNetworkReachabilityCallBack)callback context:(SCNetworkReachabilityContext)context {
+  SCNetworkReachabilityContext old;
+  @synchronized(self) {
+    old = _context;
+    _callback = callback;
+    _context = context;
+  }
+  if (old.info && old.release) old.release(old.info);
+}
+// A report that was on its way to `place`. The target may not be scheduled there any more, and then the usual code has
+// freed `info`, which it does not retain; what is retained stays for the call.
+- (void)report:(SCNetworkReachabilityFlags)flags to:(NSArray *)place {
+  SCNetworkReachabilityCallBack callback;
+  SCNetworkReachabilityContext c;
+  @synchronized(self) {
+    if (!_callback || !place || [_places indexOfObjectIdenticalTo:place] == NSNotFound) return;
+    callback = _callback;
+    c = _context;
+    if (c.info && c.retain) c.info = (void *)c.retain(c.info);
+  }
+  callback((__bridge SCNetworkReachabilityRef)self, flags, c.info);
+  if (c.info && c.retain && c.release) c.release(c.info);
 }
 - (void)call {
-  SCNetworkReachabilityFlags flags = flagsOf(self);
-  _told = flags;
-  void (^block)(void) = ^{
-    if (self->_callback) self->_callback((__bridge SCNetworkReachabilityRef)self, flags, self->_context.info);
-  };
-  if (_queue) dispatch_async(_queue, block);
-  for (NSArray *pair in _loops) {
-    CFRunLoopRef loop = (__bridge CFRunLoopRef)pair[0];
-    CFRunLoopPerformBlock(loop, (__bridge CFTypeRef)pair[1], block);
-    CFRunLoopWakeUp(loop);
+  @synchronized(self) {
+    SCNetworkReachabilityFlags flags = _told = flagsOf(self);
+    for (NSArray *place in _places) {
+      __weak NSArray *there = place;  // which keeps the run loop, and that this block, also when it never runs
+      void (^block)(void) = ^{ [self report:flags to:there]; };
+      if (place.count == 1) {
+        dispatch_async(place[0], block);
+        continue;
+      }
+      CFRunLoopRef loop = (__bridge CFRunLoopRef)place[0];
+      CFRunLoopPerformBlock(loop, (__bridge CFTypeRef)place[1], block);
+      CFRunLoopWakeUp(loop);
+    }
   }
 }
-- (void)scheduled {
+- (void)listen {  // with a place or without
   @synchronized([__APXReachability class]) {
     if (!gScheduled) {
       gScheduled = [NSHashTable weakObjectsHashTable];
@@ -69,12 +95,28 @@ static SCNetworkReachabilityFlags flagsOf(__APXReachability *t) {
         for (__APXReachability *t in all) if (flagsOf(t) != t->_told) [t call];
       });
     }
-    if (_queue || _loops.count) [gScheduled addObject:self];
+    if (_places.count) [gScheduled addObject:self];
     else [gScheduled removeObject:self];
   }
-  if (!_queue && !_loops.count) return;
-  _told = flagsOf(self);
-  if (_name) [self call];  // the first report of a name comes when it has been looked up
+}
+- (BOOL)schedule:(NSArray *)place {  // on a queue, or on run loops
+  @synchronized(self) {
+    if (_places.count && (place.count == 1 || _places[0].count == 1)) return NO;
+    [_places addObject:place];
+    [self listen];
+    _told = flagsOf(self);
+    if (_name) [self call];  // the first report of a name comes when it has been looked up
+  }
+  return YES;
+}
+- (BOOL)unschedule:(NSArray *)place {  // nil: from its queue
+  @synchronized(self) {
+    NSUInteger i = place ? [_places indexOfObject:place] : _places.firstObject.count == 1 ? 0 : NSNotFound;
+    if (i == NSNotFound) return NO;
+    [_places removeObjectAtIndex:i];
+    [self listen];
+  }
+  return YES;
 }
 @end
 CFTypeID SCNetworkReachabilityGetTypeID(void) { return (CFTypeID)(__bridge void *)[__APXReachability class]; }
@@ -109,40 +151,24 @@ Boolean SCNetworkReachabilityGetFlags(SCNetworkReachabilityRef target, SCNetwork
 Boolean SCNetworkReachabilitySetCallback(SCNetworkReachabilityRef target, SCNetworkReachabilityCallBack callback,
                                          SCNetworkReachabilityContext *context) {
   if (!target) return invalid() != NULL;
-  __APXReachability *t = TARGET(target);
-  SCNetworkReachabilityContext new = context ? *context : (SCNetworkReachabilityContext){0};
-  if (callback && new.info && new.retain) new.info = (void *)new.retain(new.info);
-  [t forget];
-  if (!callback) return true;
-  t->_callback = callback;
-  t->_context = new;
+  SCNetworkReachabilityContext new = callback && context ? *context : (SCNetworkReachabilityContext){0};
+  if (new.info && new.retain) new.info = (void *)new.retain(new.info);
+  [TARGET(target) setCallback:callback context:new];
   return true;
 }
 Boolean SCNetworkReachabilityScheduleWithRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef loop, CFStringRef mode) {
   if (!target || !loop || !mode) return invalid() != NULL;
-  __APXReachability *t = TARGET(target);
-  if (t->_queue) return invalid() != NULL;
-  if (!t->_loops) t->_loops = [NSMutableArray array];
-  [t->_loops addObject:@[ (__bridge id)loop, (__bridge NSString *)mode ]];
-  [t scheduled];
-  return true;
+  return [TARGET(target) schedule:@[ (__bridge id)loop, (__bridge NSString *)mode ]] || invalid() != NULL;
 }
 Boolean SCNetworkReachabilityUnscheduleFromRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef loop,
                                                    CFStringRef mode) {
   if (!target || !loop || !mode) return invalid() != NULL;
-  __APXReachability *t = TARGET(target);
-  NSUInteger i = [t->_loops indexOfObject:@[ (__bridge id)loop, (__bridge NSString *)mode ]];
-  if (!t->_loops || i == NSNotFound) return invalid() != NULL;
-  [t->_loops removeObjectAtIndex:i];
-  if (!t->_loops.count) [t scheduled];
-  return true;
+  return [TARGET(target) unschedule:@[ (__bridge id)loop, (__bridge NSString *)mode ]] || invalid() != NULL;
 }
 Boolean SCNetworkReachabilitySetDispatchQueue(SCNetworkReachabilityRef target, dispatch_queue_t queue) {
   if (!target) return invalid() != NULL;
-  __APXReachability *t = TARGET(target);
-  if (queue && (t->_queue || t->_loops.count)) return invalid() != NULL;
-  t->_queue = queue;
-  [t scheduled];
+  if (queue) return [TARGET(target) schedule:@[ queue ]] || invalid() != NULL;
+  [TARGET(target) unschedule:nil];
   return true;
 }
 int SCError(void) { return gError; }
