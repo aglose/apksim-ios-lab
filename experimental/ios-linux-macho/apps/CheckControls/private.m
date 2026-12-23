@@ -13,6 +13,14 @@ static void category_properties(void) {
   CHECK(center && strstr(property_getAttributes(center), "T{CGPoint=dd}") == property_getAttributes(center), "attributes of center", "%s", center ? property_getAttributes(center) : "none");
 }
 
+// The views below this one of a class, itself first.
+static NSArray *inside(UIView *view, Class kind) {
+  NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:view];
+  for (NSUInteger i = 0; i < views.count; i++) [views addObjectsFromArray:views[i].subviews];
+  [views filterUsingPredicate:[NSPredicate predicateWithBlock:^(id v, NSDictionary *bindings) { return [v isKindOfClass:kind]; }]];
+  return views;
+}
+
 // A pan that says what it is told to.
 @interface Finger : UIPanGestureRecognizer
 @property(nonatomic) UIGestureRecognizerState now;
@@ -42,6 +50,22 @@ static void bars(void) {
   UIView *button = [item valueForKey:@"view"], *tab = [nav.tabBarItem valueForKey:@"view"];
   CHECK([button isDescendantOfView:bar], "the view of a bar button", "%s", button.description.UTF8String);
   CHECK([tab isDescendantOfView:mine] && [tab isKindOfClass:NSClassFromString(@"UITabBarButton")], "the view of a tab", "%s", tab.description.UTF8String);
+  // The background, which apps fade or make as high as they like.
+  for (UIView *each in @[ bar, mine, nav.toolbar ]) {
+    __block UIView *back = nil;
+    SAME(raised(^{ back = [each valueForKey:@"_backgroundView"]; }), nil, "_backgroundView");
+    CHECK(back.superview == each && [back isKindOfClass:NSClassFromString(@"_UIBarBackground")], "the background of a bar", "%s of %s", back.description.UTF8String, each.description.UTF8String);
+  }
+  // A search bar has a background of its own, but not in a navigation bar.
+  UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
+  UIView *back = [inside(search, NSClassFromString(@"UISearchBarBackground")) firstObject];
+  [search layoutIfNeeded];
+  CHECK(back.backgroundColor, "the background of a search bar", "is clear");
+  nav.topViewController.navigationItem.titleView = search;
+  [window layoutIfNeeded];
+  CHECK([search isDescendantOfView:bar] && search.frame.size.width > 200, "a search bar as the title", "%s", search.description.UTF8String);
+  CHECK(!back.backgroundColor, "its background", "%s", back.backgroundColor.description.UTF8String);
+  nav.topViewController.navigationItem.titleView = nil;
   // A gesture anywhere on the page that goes back: it gets the target of the system's own, or its delegate, and the action.
   UIGestureRecognizer *system = nav.interactivePopGestureRecognizer;
   id targets[] = {[[[system valueForKey:@"targets"] firstObject] valueForKey:@"target"], system.delegate};

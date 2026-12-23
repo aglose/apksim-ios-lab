@@ -25,6 +25,7 @@
   }
   return self;
 }
+- (UIView *)_backgroundView { return _backdrop; }  // private on iOS too, like the navigation bar's
 - (UIBarPosition)barPosition {
   id<UIToolbarDelegate> d = _delegate;
   return [d respondsToSelector:@selector(positionForBar:)] ? [d positionForBar:self] : UIBarPositionBottom;

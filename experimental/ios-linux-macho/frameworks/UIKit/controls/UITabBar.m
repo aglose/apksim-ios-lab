@@ -114,6 +114,7 @@
   if (![self._apxController isKindOfClass:[UITabBarController class]]) self.selectedItem = item;
   if ([d respondsToSelector:@selector(tabBar:didSelectItem:)]) [d tabBar:self didSelectItem:item];
 }
+- (UIView *)_backgroundView { return _backdrop; }  // private on iOS too, like the navigation bar's
 - (UIViewController *)_apxController { return self.superview._apxViewController; }
 - (void)_apxItemsChanged { [self setNeedsLayout]; }
 - (void)setHidden:(BOOL)hidden {

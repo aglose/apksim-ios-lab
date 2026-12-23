@@ -25,7 +25,7 @@ KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "al
          "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:", "invokeUsingIMP:",
          "allWindowsIncludingInternalWindows:onlyVisibleWindows:", "firstResponder", "_searchBarTextField", "_setWidth:", "setTabBar:",
          "setNavigationBar:", "setOrientation:", "searchField", "cancelButton", "cancelButtonText", "setCancelButtonText:", "clearButton",
-         "placeholderLabel", "_setHidesShadow:", "_hidesShadow", "setImage:", "checked", "setChecked:", "titleTextAlignment",
+         "placeholderLabel", "_setHidesShadow:", "_hidesShadow", "_backgroundView", "setImage:", "checked", "setChecked:", "titleTextAlignment",
          "setTitleTextAlignment:", "keyCommandInput", "setKeyCommandInput:", "_alertController", "_isPreferred", "setTextColor:", "activityItems",
          "setActivityItems:", "applicationActivities", "setApplicationActivities:", "allowFileAccessFromFileURLs", "setAllowFileAccessFromFileURLs:",
          "developerExtrasEnabled", "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:"}
