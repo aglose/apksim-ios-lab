@@ -112,7 +112,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
       }
       if (vc == _shown) {
         _shown = nil;
-        [vc->_view removeFromSuperview];
+        apx_vc_take_out(vc, _content, YES);
       }
       [vc _apxLeaveParent];
     }
@@ -142,6 +142,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (!child || [_tabs containsObject:child]) [self _apxAddChild:child];
   else self.viewControllers = [_tabs ?: @[] arrayByAddingObject:child];
 }
+- (BOOL)_apxPlacesChildren { return YES; }
 - (BOOL)_apxLetGoOf:(UIViewController *)child {
   if (![_tabs containsObject:child]) return NO;
   NSMutableArray *rest = [_tabs mutableCopy];
@@ -272,41 +273,39 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [to loadViewIfNeeded];
   } while (to != [self _apxScreen]);
   _shown = to;
-  BOOL seen = _appearance == ApxAppeared && from && from->_appearance == ApxAppeared && to;
+  BOOL seen = _appearance == ApxAppeared && from && apx_vc_seen(from) == ApxAppeared && to;
   if (!seen) {
-    [from.viewIfLoaded removeFromSuperview];
-    if (to) {
-      to->_view.frame = [self _apxFrameFor:to];
-      [_content addSubview:to->_view];
-    }
+    [apx_vc_gather(from) removeFromSuperview];
+    if (to) apx_vc_show(to, _content, [self _apxFrameFor:to]);
     return;
   }
   // The new tab's controller hears first, unlike with a navigation controller.
   from->_managed = to->_managed = YES;
-  apx_vc_begin(to, YES, animator != nil);
+  if (!apx_vc_is_covered(to)) apx_vc_begin(to, YES, animator != nil);
   apx_vc_begin(from, NO, animator != nil);
-  to->_view.frame = [self _apxFrameFor:to];
+  UIView *view = apx_vc_gather(to);
+  apx_vc_place(to, [self _apxFrameFor:to]);
   void (^done)(BOOL) = ^(BOOL completed) {
-    if (to->_view.superview != self->_content) [self->_content addSubview:to->_view];
-    [from->_view removeFromSuperview];
+    apx_vc_show(to, self->_content, view.frame);
+    apx_vc_take_out(from, self->_content, from->_parent == self && ![self->_tabs containsObject:from]);
     apx_vc_end(from);
-    apx_vc_end(to);
-    from->_managed = to->_managed = NO;
+    apx_vc_arrive(to);
+    apx_vc_release(from), apx_vc_release(to);
     self->_move = nil;
     [self _apxSwitched];
   };
   if (!animator) {
-    [_content addSubview:to->_view];
+    [_content addSubview:view];
     [_view setNeedsLayout];
     [_view layoutIfNeeded];
     done(YES);
     return;
   }
   ApxTransition *t = _move = [[ApxTransition alloc] init];
-  t.from = from, t.to = to, t.fromView = from->_view, t.toView = to->_view;
+  t.from = from, t.to = to, t.fromView = apx_vc_gather(from), t.toView = view;
   t.container = _content;
   t.animates = YES;
-  t.fromStart = t.fromEnd = t.toStart = t.toEnd = to->_view.frame;
+  t.fromStart = t.fromEnd = t.toStart = t.toEnd = view.frame;
   t.animator = animator;
   t.finished = done;
   [t run];
@@ -389,10 +388,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (void)_apxLayoutContainer {
   if (_shown != [self _apxScreen]) [self _apxShowSelected:nil];
   _content.frame = _view.bounds;
-  if (_shown && !_move) {
-    CGRect f = [self _apxFrameFor:_shown];
-    if (!CGRectEqualToRect(_shown->_view.frame, f)) _shown->_view.frame = f;
-  }
+  if (_shown && !_move) apx_vc_place(_shown, [self _apxFrameFor:_shown]);
   [_shown.viewIfLoaded _apxInvalidateSafeArea];
   CGRect b = _view.bounds;
   double h = [self _apxBarHeight];

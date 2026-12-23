@@ -121,10 +121,11 @@ enum {
   _controllers = [controllers copy];
   [self _apxChanged];
 }
+- (BOOL)_apxPlacesChildren { return YES; }
 - (void)_apxLeave:(UIViewController *)child {
   if (child.parentViewController != self) return;
   [child willMoveToParentViewController:nil];
-  [child.viewIfLoaded removeFromSuperview];
+  [apx_vc_gather(child) removeFromSuperview];
   [child removeFromParentViewController];
 }
 
@@ -219,9 +220,8 @@ enum {
     _main = main;
     if (main) {
       [self addChildViewController:main];
-      main.view.frame = _view.bounds;
+      apx_vc_show(main, _view, _view.bounds);
       main.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-      [_view addSubview:main.view];
       [main didMoveToParentViewController:self];
     }
   }
@@ -272,6 +272,11 @@ enum {
     UIViewController *vc = [self _apxShownAt:c];
     if (!vc) continue;
     if (vc.parentViewController != self) {
+      // One without a navigation controller of its own was pushed as it is.
+      UINavigationController *nav = vc.navigationController;
+      NSMutableArray *rest = [nav.viewControllers mutableCopy];
+      [rest removeObjectIdenticalTo:vc];
+      if (rest.count && rest.count < nav.viewControllers.count) [nav setViewControllers:rest animated:NO];
       [self addChildViewController:vc];
       [vc didMoveToParentViewController:self];
     }
@@ -371,7 +376,7 @@ static double column_width(double all, double preferred, double fraction, double
   [self _apxPlace:_mode];
   for (int c = PRIMARY; c < SECONDARY; c++)  // after an animation, or without one
     if (![self _apxShows:c in:_mode] && !UIView.inheritedAnimationDuration)
-      [[self _apxShownAt:c].viewIfLoaded removeFromSuperview];
+      [apx_vc_gather([self _apxShownAt:c]) removeFromSuperview];
   [self _apxPlaceItem];
 }
 - (void)_apxPlace:(Mode)m {
@@ -382,8 +387,10 @@ static double column_width(double all, double preferred, double fraction, double
     [_shade addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxAway)]];
   }
   UIViewController *last = [self _apxShownAt:SECONDARY];
-  if (last && last.view.superview != _view) [_view insertSubview:last.view atIndex:0];
-  if (last) last.view.frame = [self _apxFrameOf:SECONDARY in:m];
+  [last loadViewIfNeeded];
+  UIView *all = apx_vc_gather(last);
+  if (all && all.superview != _view) [_view insertSubview:all atIndex:0];
+  if (last) apx_vc_place(last, [self _apxFrameOf:SECONDARY in:m]);
   if (_shade.superview != _view) [_view addSubview:_shade];
   _shade.frame = _view.bounds;
   _shade.alpha = over(m) ? 0.1 : 0;
@@ -398,14 +405,16 @@ static double column_width(double all, double preferred, double fraction, double
     UIViewController *vc = [self _apxShownAt:c];
     BOOL on = [self _apxShows:c in:m];
     UIView *line = _lines[c];
-    if (!vc || (!on && !vc.viewIfLoaded.superview)) {
+    if (on) [vc loadViewIfNeeded];
+    all = apx_vc_gather(vc);
+    if (!all || (!on && !all.superview)) {
       [line removeFromSuperview];
       continue;
     }
-    if (vc.view.superview != _view) [_view addSubview:vc.view];
-    [_view bringSubviewToFront:vc.view];
+    if (all.superview != _view) [_view addSubview:all];
+    [_view bringSubviewToFront:all];
     CGRect f = [self _apxFrameOf:c in:m];
-    vc.view.frame = f;
+    apx_vc_place(vc, f);
     BOOL left = f.origin.x < [self _apxFrameOf:SECONDARY in:ONLY].size.width / 2 && _primaryEdge == 0;
     line.frame = CGRectMake(left ? CGRectGetMaxX(f) : f.origin.x - hair, 0, hair, f.size.height);
     if (line.superview != _view) [_view addSubview:line];
@@ -441,8 +450,9 @@ static double column_width(double all, double preferred, double fraction, double
     for (int c = PRIMARY; c < SECONDARY; c++)
       if ([self _apxShows:c in:m] && ![self _apxShows:c in:before]) {
         UIViewController *vc = [self _apxShownAt:c];
-        vc.view.frame = [self _apxFrameOf:c in:before];
-        [self->_view addSubview:vc.view];
+        [vc loadViewIfNeeded];
+        [self->_view addSubview:apx_vc_gather(vc)];
+        apx_vc_place(vc, [self _apxFrameOf:c in:before]);
         [vc.view layoutIfNeeded];
       }
   }];

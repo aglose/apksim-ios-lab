@@ -209,6 +209,8 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   }
   return YES;
 }
+- (BOOL)_apxPlacesChildren { return YES; }
+- (BOOL)_apxHasLost:(UIViewController *)vc { return vc && vc->_parent && vc->_parent != self; }
 - (void)_apxLeft:(UIViewController *)vc {
   vc->_movingFromParent = vc->_movingToParent = NO;  // it may never have got here: a push that was cancelled
   [vc _apxLeaveParent];
@@ -265,22 +267,32 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   } while (to && ![_stack containsObject:to]);
   [self _apxSyncItems];
   if (to == from) {
+    // Its view is elsewhere if another container had it since: columns that were one stack for a while.
+    if (to && !to->_transition) apx_vc_show(to, _content, [self _apxFrameFor:to]);
     _shownStack = stack;
     [self _apxStackShown];
     [self.tabBarController _apxItemChanged];
     return;
   }
-  if (!from || !to || from->_appearance == ApxDisappeared || from->_appearance == ApxDisappearing) {
-    // Out of sight, or the first one: it appears with this container, or through the window hooks.
-    [from.viewIfLoaded removeFromSuperview];
+  id<UINavigationControllerDelegate> d = _delegate;
+  ApxAppearance seen = from ? apx_vc_seen(from) : ApxDisappeared;
+  BOOL lost = [self _apxHasLost:from];
+  if (!to || lost || seen == ApxDisappeared || seen == ApxDisappearing) {
+    // Out of sight, or the first one, or in the place of one that another container has already: it appears with this
+    // container, or through the window hooks.
+    BOOL tells = to && lost && _appearance == ApxAppeared;
+    if (tells && [d respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
+      [d navigationController:self willShowViewController:to animated:NO];
+    if (from) apx_vc_take_out(from, _content, !lost && ![_stack containsObject:from]);
     _shown = to;
-    if (to) {
-      to->_view.frame = [self _apxFrameFor:to];
-      [_content addSubview:to->_view];
-    }
+    if (to) apx_vc_show(to, _content, [self _apxFrameFor:to]);
     _shownStack = stack;
     [self _apxStackShown];
     [self.tabBarController _apxItemChanged];
+    if (tells && [d respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_shown == to) [d navigationController:self didShowViewController:to animated:NO];
+      });
     return;
   }
 
@@ -292,11 +304,10 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _move = t;
   _comingStack = stack;
   t.from = from, t.to = to;
-  t.fromView = from->_view, t.toView = to->_view;
+  t.fromView = apx_vc_gather(from), t.toView = apx_vc_gather(to);
   t.container = _content;
   t.animates = animated;
-  t.fromStart = from->_view.frame;
-  id<UINavigationControllerDelegate> d = _delegate;
+  t.fromStart = t.fromView.frame;
   if (animated && [d respondsToSelector:@selector(navigationController:
                                             animationControllerForOperation:fromViewController:toViewController:)])
     t.animator = [d navigationController:self
@@ -310,12 +321,12 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   from->_managed = to->_managed = YES;
   from->_movingFromParent = ![_stack containsObject:from];
   apx_vc_begin(from, NO, animated);
-  apx_vc_begin(to, YES, animated);
+  if (!apx_vc_is_covered(to)) apx_vc_begin(to, YES, animated);
   if ([d respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
     [d navigationController:self willShowViewController:to animated:animated];
   [self.tabBarController _apxItemChanged];
 
-  UIView *a = from->_view, *b = to->_view;
+  UIView *a = t.fromView, *b = t.toView;
   CGRect end = [self _apxFrameFor:to], start = end, away = a.frame;
   double w = _content.bounds.size.width, side = apx_right_to_left(_view) ? -1 : 1;
   start.origin.x += side * (op == UINavigationControllerOperationPush ? w : -0.3 * w);
@@ -323,7 +334,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   t.toStart = start, t.toEnd = end, t.fromEnd = away;
   UIView *tabs = self.tabBarController.viewIfLoaded;
   if (!t.animator) {
-    b.frame = end;
+    apx_vc_place(to, end);
     if (op == UINavigationControllerOperationPush) [_content addSubview:b];
     else [_content insertSubview:b belowSubview:a];
     t.before = ^{
@@ -344,12 +355,13 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     if (completed) {
       self->_shown = to;
       self->_shownStack = came;
-      if (b.superview != self->_content) [self->_content addSubview:b];
       b.transform = CGAffineTransformIdentity;
-      b.frame = [self _apxFrameFor:to];
-      [a removeFromSuperview];
+      apx_vc_show(to, self->_content, [self _apxFrameFor:to]);
       a.transform = CGAffineTransformIdentity;
-      a.frame = b.frame;
+      if (![self _apxHasLost:from]) {
+        apx_vc_take_out(from, self->_content, ![self->_stack containsObject:from]);
+        apx_vc_place(from, [self _apxFrameFor:to]);
+      }
     } else {
       // A cancelled pop puts the stack back.
       self->_stack = [self->_shownStack mutableCopy];
@@ -358,16 +370,18 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
       [self _apxSyncItems];
       from->_movingFromParent = NO;
       apx_vc_begin(to, NO, animated);
-      apx_vc_begin(from, YES, animated);
-      [b removeFromSuperview];
-      a.frame = end;
+      if (!apx_vc_is_covered(from)) apx_vc_begin(from, YES, animated);
+      apx_vc_take_out(to, self->_content, NO);
+      apx_vc_show(from, self->_content, end);
     }
     apx_vc_end(goes);
     // From here on another move can start: the viewDidAppear: of the one that stays is a usual place to go on from.
-    from->_managed = to->_managed = NO;
+    apx_vc_release(from), apx_vc_release(to);
     from->_movingFromParent = NO;  // also when it was put on the stack again while it left
     self->_move = nil;
-    apx_vc_end(stays);
+    // Another container has it, and has shown it before it was gone here.
+    if ([self _apxHasLost:goes] && !goes->_managed && goes->_view.window) apx_vc_begin(goes, YES, NO), apx_vc_end(goes);
+    apx_vc_arrive(stays);
     [self _apxStackShown];
     [self->_view setNeedsLayout];
     if (completed && [d respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
@@ -486,8 +500,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   UIViewController *vc = _shown;
   if (!_move && vc) {
     apx_vc_watch_scroll(apx_vc_content_scroll(vc), self);
-    CGRect f = [self _apxFrameFor:vc];
-    if (!CGRectEqualToRect(vc->_view.frame, f)) vc->_view.frame = f;
+    apx_vc_place(vc, [self _apxFrameFor:vc]);
     [vc->_view _apxInvalidateSafeArea];
     if (!_toldWill && _appearance == ApxAppearing) {
       _toldWill = YES;
