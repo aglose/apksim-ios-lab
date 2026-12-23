@@ -276,7 +276,7 @@ final class Beam {
     boolean ios = dev.apksim.ios.IosArchive.isIosArchiveName(name);
     String text = origin + " wants to run " + what + sz + " on this Mac.\n\n"
         + (ios
-            ? "The page sends the iOS build here and shows the app in its tab. The app runs locally on this Mac and can reach the network this Mac reaches."
+            ? "The page sends the iOS build here and shows the app in its tab. It runs outside apksim's sandbox: like any Mac app you open, it can reach your files and the network."
             : "The page sends the APK here and shows the app in its tab. The app runs in apksim's sandbox and can reach the network this Mac reaches.");
     // Brought to the front first: a dialog from a process in the background opens behind the window in use.
     String script = "tell current application to activate\ndisplay dialog " + appleScriptString(text) + " with title \"apksim\" buttons {\"Don't Allow\", \"Allow Once\", "
