@@ -1,6 +1,38 @@
 #import "../controls/Bars_Private.h"
 #import "VC_Private.h"
 
+enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
+
+@interface UITabBarController (ApxMore)
+- (NSArray<UIViewController *> *)_apxRest;
+- (void)_apxOpen:(UIViewController *)vc animated:(BOOL)animated;
+- (void)_apxListShown;
+@end
+
+// What the More tab shows: the controllers that have no tab.
+@interface ApxMoreList : UITableViewController
+@property(nonatomic, weak) UITabBarController *owner;
+@end
+@implementation ApxMoreList
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  [_owner _apxListShown];
+}
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section { return [_owner _apxRest].count; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"more"]
+                           ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"more"];
+  UITabBarItem *item = [_owner _apxRest][path.row].tabBarItem;
+  c.textLabel.text = item.title;
+  c.imageView.image = item.image;
+  c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+  return c;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)path {
+  [_owner _apxOpen:[_owner _apxRest][path.row] animated:YES];
+}
+@end
+
 @implementation UITabBarController {
   UITabBar *_bar;
   UIView *_content;
@@ -9,6 +41,10 @@
   UIViewController *_shown;
   ApxTransition *_move;
   UINavigationController *_more;
+  ApxMoreList *_moreList;
+  UIViewController *_emptiedRoot;
+  NSUInteger _lastRest;
+  UINavigationController *_emptied;  // its controllers are on the stack of More for now
 }
 
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
@@ -47,7 +83,8 @@
   [self setViewControllers:controllers animated:NO];
 }
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated {
-  UIViewController *selected = self.selectedViewController;
+  UIViewController *selected = _index < _tabs.count ? _tabs[_index] : nil;
+  [self _apxTakeBack];
   for (UIViewController *vc in _tabs)
     if (![controllers containsObject:vc]) {
       [vc willMoveToParentViewController:nil];
@@ -64,7 +101,15 @@
     [self addChildViewController:vc];
     if (added) [vc didMoveToParentViewController:self];
   }
-  if (_tabs.count > 5) apx_gap("UITabBarController: more than five tabs are all shown, there is no More tab");
+  if ([self _apxOverflows]) {
+    [self moreNavigationController];
+    if (_more.parentViewController != self) {
+      [self addChildViewController:_more];
+      [_more didMoveToParentViewController:self];
+    }
+    [_moreList.viewIfLoaded setNeedsLayout];
+    if (_moreList.viewLoaded) [_moreList.tableView reloadData];
+  }
   [self _apxSyncItems];
   NSUInteger at = selected ? [_tabs indexOfObjectIdenticalTo:selected] : NSNotFound;
   if (at == NSNotFound) at = _tabs.count ? MIN(_index == NSNotFound ? 0 : _index, _tabs.count - 1) : NSNotFound;
@@ -73,8 +118,62 @@
 - (void)_apxSyncItems {
   NSMutableArray *items = [NSMutableArray array];
   for (UIViewController *vc in _tabs) [items addObject:vc.tabBarItem];
+  if ([self _apxOverflows]) {
+    [items removeObjectsInRange:NSMakeRange(MOST - 1, items.count - (MOST - 1))];
+    [items addObject:_more.tabBarItem];
+  }
   if (![_bar.items isEqualToArray:items]) _bar.items = items;
-  _bar.selectedItem = _index < _tabs.count ? _tabs[_index].tabBarItem : nil;
+  _bar.selectedItem = [self _apxScreen].tabBarItem;
+}
+
+// ---- More ----
+
+- (BOOL)_apxOverflows { return _tabs.count > MOST; }
+- (NSArray<UIViewController *> *)_apxRest {
+  return [self _apxOverflows] ? [_tabs subarrayWithRange:NSMakeRange(MOST - 1, _tabs.count - (MOST - 1))] : @[];
+}
+// The child on the screen: the selected one, or More with it.
+- (UIViewController *)_apxScreen {
+  if ([self _apxOverflows] && (_index >= MOST - 1 || _index == NSNotFound)) return _more;
+  return _index < _tabs.count ? _tabs[_index] : nil;
+}
+// A controller goes onto the stack of More; of a navigation controller, all that it shows.
+- (void)_apxOpen:(UIViewController *)vc animated:(BOOL)animated {
+  [self _apxTakeBack];
+  _index = [_tabs indexOfObjectIdenticalTo:vc];
+  NSMutableArray *stack = [NSMutableArray arrayWithObject:_moreList];
+  if ([vc isKindOfClass:[UINavigationController class]]) {
+    NSArray *shown = ((UINavigationController *)vc).viewControllers;
+    _emptied = (UINavigationController *)vc;
+    _emptiedRoot = shown.firstObject;
+    [_emptied setViewControllers:@[] animated:NO];
+    [stack addObjectsFromArray:shown];
+  } else {
+    [stack addObject:vc];
+  }
+  [_more setViewControllers:stack animated:animated];
+  [self _apxSyncItems];
+}
+// What is on the stack of More goes back to where it came from.
+- (void)_apxTakeBack {
+  if (!_more) return;
+  NSArray<UIViewController *> *stack = _more.viewControllers;
+  if (stack.count > 1) [_more setViewControllers:@[ _moreList ] animated:NO];
+  UINavigationController *nav = _emptied;
+  _emptied = nil;
+  if (nav && stack.count > 1) [nav setViewControllers:[stack subarrayWithRange:NSMakeRange(1, stack.count - 1)] animated:NO];
+  else if (nav && _emptiedRoot) [nav setViewControllers:@[ _emptiedRoot ] animated:NO];
+  _emptiedRoot = nil;
+  for (UIViewController *vc in _tabs)
+    if (!vc.parentViewController) {
+      [self addChildViewController:vc];
+      [vc didMoveToParentViewController:self];
+    }
+}
+- (void)_apxListShown {
+  if (_more.viewControllers.count > 1) return;
+  _index = NSNotFound;
+  [self _apxTakeBack];
 }
 - (NSUInteger)selectedIndex { return _index; }
 - (void)setSelectedIndex:(NSUInteger)index {
@@ -85,8 +184,13 @@
   }
   [self _apxSelect:index animator:nil];
 }
-- (UIViewController *)selectedViewController { return _index < _tabs.count ? _tabs[_index] : nil; }
+- (UIViewController *)selectedViewController { return _index < _tabs.count ? _tabs[_index] : [self _apxScreen]; }
 - (void)setSelectedViewController:(UIViewController *)vc {
+  if (vc && vc == _more && [self _apxOverflows]) {
+    [self _apxTakeBack];
+    [self _apxSelect:NSNotFound animator:nil];
+    return;
+  }
   NSUInteger at = vc ? [_tabs indexOfObjectIdenticalTo:vc] : NSNotFound;
   if (vc && at == NSNotFound)
     [NSException
@@ -97,13 +201,16 @@
   [self _apxSelect:at animator:nil];
 }
 - (void)_apxSelect:(NSUInteger)index animator:(id<UIViewControllerAnimatedTransitioning>)animator {
+  BOOL again = index == _index && _more.viewControllers.count > 1;
   _index = index;
+  if ([self _apxOverflows] && index != NSNotFound && index >= MOST - 1 && !again)
+    [self _apxOpen:_tabs[index] animated:NO];
   [self _apxSyncItems];
   if (_view) [self _apxShowSelected:animator];
   apx_vc_status_bar_changed();
 }
 - (void)_apxShowSelected:(id<UIViewControllerAnimatedTransitioning>)animator {
-  UIViewController *to = self.selectedViewController, *from = _shown;
+  UIViewController *to = [self _apxScreen], *from = _shown;
   if (to == from) {
     [_view setNeedsLayout];
     return;
@@ -156,7 +263,8 @@
 - (void)tabBar:(UITabBar *)bar didSelectItem:(UITabBarItem *)item {
   NSUInteger at = [bar.items indexOfObjectIdenticalTo:item];
   if (at >= _tabs.count) return;
-  UIViewController *vc = _tabs[at], *before = self.selectedViewController;
+  BOOL more = [self _apxOverflows] && at == MOST - 1;
+  UIViewController *vc = more ? _more : _tabs[at], *before = [self _apxScreen];
   id<UITabBarControllerDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(tabBarController:shouldSelectViewController:)] &&
       ![d tabBarController:self shouldSelectViewController:vc])
@@ -180,29 +288,38 @@
       animator = [d tabBarController:self
           animationControllerForTransitionFromViewController:before
                                             toViewController:vc];
+    if (more) at = _more.viewControllers.count > 1 && _lastRest < _tabs.count ? _lastRest : NSNotFound;
+    else if (_index != NSNotFound && _index >= MOST - 1) _lastRest = _index;  // More opens where it was left
     [self _apxSelect:at animator:animator];
   }
   if ([d respondsToSelector:@selector(tabBarController:didSelectViewController:)])
     [d tabBarController:self didSelectViewController:vc];
 }
 - (UINavigationController *)moreNavigationController {
-  if (!_more) _more = [[UINavigationController alloc] init];
+  if (!_more) {
+    _moreList = [[ApxMoreList alloc] initWithStyle:UITableViewStylePlain];
+    _moreList.owner = self;
+    _more = [[UINavigationController alloc] initWithRootViewController:_moreList];
+    _more.tabBarItem = [[UITabBarItem alloc] initWithTabBarSystemItem:UITabBarSystemItemMore tag:0];
+    _moreList.title = _more.tabBarItem.title;
+  }
   return _more;
 }
 - (void)setCustomizableViewControllers:(NSArray<UIViewController *> *)controllers {
   _customizableViewControllers = [controllers copy];
+  if (controllers.count) apx_gap("UITabBarController.customizableViewControllers: More has no Edit button");
 }
 
 - (NSArray<UIViewController *> *)_apxVisibleChildren { return _shown ? @[ _shown ] : @[]; }
 - (void)_apxPrepareToAppear {
-  if (_shown != self.selectedViewController || !_shown) [self _apxShowSelected:nil];
+  if (_shown != [self _apxScreen] || !_shown) [self _apxShowSelected:nil];
 }
-- (UIViewController *)_apxTopChild { return self.selectedViewController; }
+- (UIViewController *)_apxTopChild { return [self _apxScreen]; }
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator { return _move ?: [super transitionCoordinator]; }
 
 // ---- Layout ----
 
-- (BOOL)_apxBarGone { return _bar.hidden || [self.selectedViewController _apxHidesBottomBar]; }
+- (BOOL)_apxBarGone { return _bar.hidden || [[self _apxScreen] _apxHidesBottomBar]; }
 - (double)_apxBarHeight { return 49 + _view.safeAreaInsets.bottom; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
   CGRect b = _content.bounds;
@@ -217,7 +334,7 @@
   return i;
 }
 - (void)_apxLayoutContainer {
-  if (_shown != self.selectedViewController) [self _apxShowSelected:nil];
+  if (_shown != [self _apxScreen]) [self _apxShowSelected:nil];
   _content.frame = _view.bounds;
   if (_shown && !_move) {
     CGRect f = [self _apxFrameFor:_shown];
@@ -227,7 +344,7 @@
   CGRect b = _view.bounds;
   double h = [self _apxBarHeight];
   // A pushed controller that hides the bar takes it along to the left.
-  BOOL gone = [self.selectedViewController _apxHidesBottomBar];
+  BOOL gone = [[self _apxScreen] _apxHidesBottomBar];
   CGRect f = CGRectMake(gone ? (apx_right_to_left(_view) ? b.size.width : -b.size.width) : 0, b.size.height - h,
                         b.size.width, h);
   if (!CGRectEqualToRect(_bar.frame, f)) _bar.frame = f;
@@ -239,8 +356,8 @@
 
 // ---- Status bar and orientation ----
 
-- (UIViewController *)childViewControllerForStatusBarStyle { return self.selectedViewController; }
-- (UIViewController *)childViewControllerForStatusBarHidden { return self.selectedViewController; }
+- (UIViewController *)childViewControllerForStatusBarStyle { return [self _apxScreen]; }
+- (UIViewController *)childViewControllerForStatusBarHidden { return [self _apxScreen]; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
   id<UITabBarControllerDelegate> d = _delegate;
   return [d respondsToSelector:@selector(tabBarControllerSupportedInterfaceOrientations:)]
