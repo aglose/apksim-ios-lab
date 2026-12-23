@@ -396,12 +396,13 @@ static void didMoveTree(UIView *v, UIWindow *w) {
 }
 static UIWindow *windowFor(UIView *v) { return [v isKindOfClass:[UIWindow class]] ? (UIWindow *)v : v->_window; }
 
-// The keyboard goes with the view that has it.
+// The keyboard goes with the view that has it, with the view of a controller that has it, and with that of a controller
+// whose accessory view has it.
 static void releaseFirstResponder(UIView *v) {
   UIWindow *w = v->_window;
   UIResponder *r = w ? w->_firstResponder : nil;
-  for (UIResponder *x = r; x; x = x.nextResponder) {
-    if (x != v) continue;
+  for (UIResponder *x = apx_accessory_owner(r) ?: r; x; x = x.nextResponder) {
+    if (x != v && (!v->_controller || x != v->_controller)) continue;
     [r resignFirstResponder];
     if (w->_firstResponder == r) {
       w->_firstResponder = nil;
