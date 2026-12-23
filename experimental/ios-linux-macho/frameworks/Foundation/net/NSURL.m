@@ -56,7 +56,7 @@ static NSString *currentDirectory(void) {
 }
 static BOOL isDirectoryPath(NSString *path) {
   struct stat st;
-  return stat(path.UTF8String, &st) == 0 && S_ISDIR(st.st_mode);
+  return stat(path.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode);
 }
 // dir: 0 no, 1 yes, -1 look at the disk
 - (instancetype)_initApxWithPath:(NSString *)path dir:(int)dir base:(NSURL *)base cmd:(SEL)cmd {
@@ -105,7 +105,7 @@ static BOOL isDirectoryPath(NSString *path) {
 }
 - (const char *)fileSystemRepresentation {
   @synchronized(self) {
-    if (!_fsr) _fsr = strdup(self.path.UTF8String ?: "");
+    if (!_fsr) _fsr = strdup(self.path.fileSystemRepresentation ?: "");
     return _fsr;
   }
 }
@@ -298,7 +298,7 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   if (IS(NSURLIsReadableKey)) return @(access(self.fileSystemRepresentation, R_OK) == 0 ? YES : NO);
   if (IS(NSURLIsWritableKey)) return @(access(self.fileSystemRepresentation, W_OK) == 0 ? YES : NO);
   if (IS(NSURLIsExecutableKey)) return @(access(self.fileSystemRepresentation, X_OK) == 0 ? YES : NO);
-  if (IS(NSURLCreationDateKey)) return dateOf(st->st_birthtimespec);
+  if (IS(NSURLCreationDateKey)) return APXCreationDate(self.fileSystemRepresentation, st);
   if (IS(NSURLContentModificationDateKey)) return dateOf(st->st_mtimespec);
   if (IS(NSURLContentAccessDateKey)) return dateOf(st->st_atimespec);
   if (IS(NSURLAttributeModificationDateKey)) return dateOf(st->st_ctimespec);

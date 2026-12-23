@@ -44,6 +44,8 @@ void CheckZones(void) {
   EQ([NSTimeZone timeZoneWithAbbreviation:@"PST"].name, LA);
   EQN([NSTimeZone timeZoneWithName:@"GMT+0200"].secondsFromGMT, 7200);
   EQ([NSTimeZone timeZoneWithName:@"Nowhere/Land"], nil);
+  EQ([NSTimeZone timeZoneWithName:@"PST"].name, @"PST");  // an abbreviation is a name too, of the same zone
+  EQN([[NSTimeZone timeZoneWithName:@"PST"] secondsFromGMTForDate:[NSDate dateWithTimeIntervalSince1970:1700000000]], -8 * 3600);
   EQ([NSTimeZone timeZoneWithName:@"../../etc/passwd"], nil);
   OK([NSTimeZone.knownTimeZoneNames containsObject:@"Europe/London"] && NSTimeZone.knownTimeZoneNames.count > 400);
   EQ(NSTimeZone.abbreviationDictionary[@"EST"], @"America/New_York");

@@ -87,6 +87,14 @@ static NSArray *names_in(NSString *path, int *err) {
 static NSDate *date_of(struct timespec t) {
   return [NSDate dateWithTimeIntervalSince1970:(double)t.tv_sec + (double)t.tv_nsec / 1e9];
 }
+// As APFS does: a file that was changed before it was created was created then.
+NSDate *APXCreationDate(const char *path, const struct stat *st) {
+  extern bool apx_birth(const char *path, double *seconds);  // runtime/foundation.c
+  double set;
+  NSDate *date = apx_birth(path, &set) ? [NSDate dateWithTimeIntervalSince1970:set]
+                 : date_of(st->st_birthtimespec.tv_sec ? st->st_birthtimespec : st->st_ctimespec);
+  return [date earlierDate:date_of(st->st_mtimespec)];
+}
 - (NSDictionary *)attributesOfItemAtPath:(NSString *)path error:(NSError **)error {
   CHECK_PATH(path);
   struct stat st;
@@ -101,7 +109,7 @@ static NSDate *date_of(struct timespec t) {
   if ((m & 0170000) == 0060000) type = NSFileTypeBlockSpecial;
   NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:@{
     NSFileType : type, NSFileSize : @(st.st_size), NSFileModificationDate : date_of(st.st_mtimespec),
-    NSFileCreationDate : date_of(st.st_birthtimespec.tv_sec ? st.st_birthtimespec : st.st_ctimespec),
+    NSFileCreationDate : APXCreationDate(FS(path), &st),
     NSFilePosixPermissions : @(m & 07777), NSFileReferenceCount : @(st.st_nlink), NSFileSystemNumber : @(st.st_dev),
     NSFileSystemFileNumber : @(st.st_ino), NSFileOwnerAccountID : @(501), NSFileGroupOwnerAccountID : @(501),
     NSFileOwnerAccountName : @"mobile", NSFileGroupOwnerAccountName : @"mobile", NSFileExtensionHidden : @NO}];
@@ -119,7 +127,9 @@ static NSDate *date_of(struct timespec t) {
     extern int apx_set_mtime(const char *path, double seconds);  // runtime/foundation.c
     if (apx_set_mtime(FS(path), [date timeIntervalSince1970])) return fail(errno, path, YES, error);
   }
-  return YES;  // protection classes and dates of creation do not exist here
+  extern int apx_set_birth(const char *path, double seconds);
+  if ((date = [attrs objectForKey:NSFileCreationDate])) apx_set_birth(FS(path), [date timeIntervalSince1970]);
+  return YES;  // protection classes do not exist here
 }
 - (NSDictionary *)attributesOfFileSystemForPath:(NSString *)path error:(NSError **)error {
   CHECK_PATH(path);

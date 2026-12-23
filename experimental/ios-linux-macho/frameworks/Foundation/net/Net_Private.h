@@ -43,6 +43,8 @@ NSString *APXPercentDecode(NSString *s);  // nil when an escape or the UTF-8 is 
 BOOL APXURLIsValid(NSString *s, int component);
 
 // ---- Errors ----
+struct stat;
+NSDate *APXCreationDate(const char *path, const struct stat *st);  // NSFileManager.m
 NSError *APXFileError(NSInteger code, NSString *path, int err);
 #define APXSetError(ref, value) do { if (ref) *(ref) = (value); } while (0)
 
@@ -51,6 +53,8 @@ int APXFormatDouble(char out[40], double v);  // shortest text that reads back a
 double APXDoubleOf(const char *s, size_t n);  // strtod of bytes that need no NUL
 // ---- Streams (NSStream.m) ----
 NSData *APXReadAll(NSInputStream *stream, NSError **error);  // opens it when needed; nil on an error
+// Streams over a TCP connection: to a host, or over a socket that is connected (host nil).
+void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in, NSOutputStream **out);
 NSInteger APXWriteAll(NSOutputStream *stream, NSData *data, NSError **error);  // 0 on an error
 
 // The CF$UID reference of a keyed archive, in property lists.

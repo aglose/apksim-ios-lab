@@ -132,7 +132,17 @@ void check_files(void) {
                    error:&e]);
   at = [f attributesOfItemAtPath:path(@"d/x") error:&e];
   SAME(at.fileModificationDate, then);
+  SAME(at.fileCreationDate, then);  // no file is older than its creation
   INT(at.filePosixPermissions, 0600);
+  NSDate *earlier = [then dateByAddingTimeInterval:-86400.25], *created = nil;
+  CHECK([f setAttributes:@{NSFileCreationDate : earlier} ofItemAtPath:path(@"d/x") error:&e]);
+  SAME([f attributesOfItemAtPath:path(@"d/x") error:&e].fileCreationDate, earlier);
+  CHECK([[NSURL fileURLWithPath:path(@"d/x")] getResourceValue:&created forKey:NSURLCreationDateKey error:&e]);
+  SAME(created, earlier);
+  // A name is found however its accents are composed.
+  CHECK([@"é" writeToFile:path(@"Acce\u0301nt.txt") atomically:NO encoding:NSUTF8StringEncoding error:&e]);
+  CHECK([f fileExistsAtPath:path(@"Acc\u00e9nt.txt")] && [f fileExistsAtPath:path(@"Acce\u0301nt.txt")]);
+  CHECK([[NSURL fileURLWithPath:path(@"Acc\u00e9nt.txt")] checkResourceIsReachableAndReturnError:&e]);
   CHECK([f createSymbolicLinkAtPath:path(@"link") withDestinationPath:path(@"a.txt") error:&e]);
   SAME([f destinationOfSymbolicLinkAtPath:path(@"link") error:&e], path(@"a.txt"));
   SAME([NSString stringWithContentsOfFile:path(@"link") encoding:NSUTF8StringEncoding error:&e], @"one");

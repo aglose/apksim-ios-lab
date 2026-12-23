@@ -474,7 +474,12 @@ static id<NSDecimalNumberBehaviors> default_behavior;
 
 - (instancetype)init { return [self initWithDecimal:nan_decimal()]; }
 - (instancetype)initWithDecimal:(NSDecimal)d {
+  static NSDecimalNumber *none;
+  static dispatch_once_t once;
   if ((self = [super init])) _d = d;
+  if (!NSDecimalIsNotANumber(&d) || self.class != NSDecimalNumber.class) return self;
+  dispatch_once(&once, ^{ none = self; });
+  self = none;  // there is one, and apps compare with ==
   return self;
 }
 - (instancetype)initWithMantissa:(unsigned long long)mantissa exponent:(short)exponent isNegative:(BOOL)negative {

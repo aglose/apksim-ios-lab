@@ -124,9 +124,21 @@ static NSUInteger extension_dot(NSString *s) {
   for (NSString *p in paths) [a addObject:[self stringByAppendingPathComponent:p]];
   return a;
 }
-- (const char *)fileSystemRepresentation { return [self UTF8String]; }  // APFS keeps names as they are written
+// APFS keeps names as they are written, and finds them however their accents are composed.
+- (const char *)fileSystemRepresentation {
+  const char *as = [self UTF8String];
+  const char *p = as;
+  while (p && *p > 0) p++;
+  if (!p || !*p || access(as, F_OK) == 0) return as;
+  for (NSString *other in @[ [self precomposedStringWithCanonicalMapping], [self decomposedStringWithCanonicalMapping] ])
+    if (access([other UTF8String], F_OK) == 0) return [other UTF8String];
+  return as;
+}
 - (BOOL)getFileSystemRepresentation:(char *)out maxLength:(NSUInteger)max {
-  return [self getCString:out maxLength:max encoding:NSUTF8StringEncoding];
+  const char *path = [self fileSystemRepresentation];
+  if (!path || strlen(path) >= max) return NO;
+  strcpy(out, path);
+  return YES;
 }
 @end
 @implementation NSArray (NSArrayPathExtensions)
