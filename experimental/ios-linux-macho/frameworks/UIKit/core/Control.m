@@ -275,7 +275,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     }
     return ApxNodes(tree, all, ids);
   }
-  if (IS("viewtree")) return cmdViewTree(argc > 1 ? argv[1] : NULL);
+  if (IS("viewtree")) return cmdViewTree(argc > 1 ? rest(raw, 1) : NULL);
   if (IS("activity")) {
     UIViewController *top = apx_vc_top(ApxMainWindow());
     return strdup(top ? NSStringFromClass([top class]).UTF8String : "none");

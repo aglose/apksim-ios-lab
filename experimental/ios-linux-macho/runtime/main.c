@@ -420,11 +420,18 @@ static char *shoot(const char *path) {
   if (!apksim_write_png_file(path, frame, frame_w, frame_h, frame_stride, true, true)) return say("error: cannot write %s: %s", path, strerror(errno));
   return strdup("ok");
 }
+static const char *rest(const char *raw) {  // what follows the first word, spaces and all: a path can have some
+  raw += strcspn(raw, " \t");
+  return raw + strspn(raw, " \t");
+}
 static char *cmd_shot(char *raw, int argc, char **argv) {
-  (void)raw;
-  int i = 1;
-  if (i < argc && !strcmp(argv[i], "--display")) i++;
-  return i < argc ? shoot(argv[i]) : strdup("error: usage: shot FILE.png");
+  const char *path = rest(raw);
+  if (argc > 1 && (!strcmp(argv[1], "--display") || !strcmp(argv[1], "--skin"))) path = rest(path);
+  return *path ? shoot(path) : strdup("error: usage: shot FILE.png");
+}
+static char *first_shot(char *raw, int argc, char **argv) {  // --shot: all of raw is the path
+  (void)argc; (void)argv;
+  return shoot(raw);
 }
 static double probe_horizon;
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
@@ -459,8 +466,7 @@ static void save_defaults(void) {
 static const char *const container[] = {"Documents", "Library", "tmp", NULL};
 static char *cmd_export(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
-  const char *path = raw + strcspn(raw, " \t");
-  path += strspn(path, " \t");
+  const char *path = rest(raw);
   if (!*path) return strdup("error: usage: export-data FILE.zip");
   save_defaults();
   long bytes = 0;
@@ -471,8 +477,7 @@ static char *cmd_export(char *raw, int argc, char **argv) {
 }
 static char *cmd_import(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
-  const char *path = raw + strcspn(raw, " \t"), *data = apx_param("dataDir");
-  path += strspn(path, " \t");
+  const char *path = rest(raw), *data = apx_param("dataDir");
   if (!*path) return strdup("error: usage: import-data FILE.zip");
   // Unpacked beside the container first, then swapped in by renames: a bad archive or a full disk changes nothing.
   char fresh[PATH_MAX], old[PATH_MAX], a[PATH_MAX + 32], b[PATH_MAX + 32], c[PATH_MAX + 32];
@@ -503,8 +508,7 @@ static char *cmd_quit(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
   if (have_ui) free(ui.command("will-terminate", 1, (char *[]){"will-terminate", NULL}));
   save_defaults();
-  const char *why = raw + strcspn(raw, " \t");
-  why += strspn(why, " \t");
+  const char *why = rest(raw);
   quit_why = say("quit%s%s", *why ? ": " : "", why);
   return strdup("ok");
 }
@@ -610,7 +614,7 @@ static void *first_frame_thread(void *arg) {
   (void)arg;
   free(settle(10000, 200, 0));
   if (shot_path) {
-    char *argv[] = {"shot", (char *)shot_path, NULL}, *r = on_main(cmd_shot, "shot", 2, argv, 30);
+    char *r = on_main(first_shot, shot_path, 0, NULL, 30);
     if (strcmp(r, "ok")) fprintf(stderr, "[apksim] --shot: %s\n", r);
     if (exit_after_first && strcmp(r, "ok")) finish(1, "--exit-after-first-frame, but no frame could be written");
     free(r);
