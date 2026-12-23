@@ -46,9 +46,21 @@ static void thread_gone(void *t) {
   pthread_setspecific(key, thread);  // -dealloc of what it holds may ask for the current thread
   void *pool = objc_autoreleasePoolPush();
   thread->_state = 2;
+  APXRunLoopEnd(thread);  // first: the app's code below may wait for somebody who waits for this thread
   [[NSNotificationCenter defaultCenter] postNotificationName:NSThreadWillExitNotification object:thread];
-  [thread->_dictionary release];
-  thread->_dictionary = nil;
+  // What it was given goes now and not with the NSThread, which is often in an ivar of its target.
+  id target = thread->_target, argument = thread->_argument, block = (id)thread->_block;
+  thread->_target = thread->_argument = nil;
+  thread->_block = nil;
+  [target release];
+  [argument release];
+  [block release];
+  NSMutableDictionary *dictionary;
+  @synchronized(thread) {
+    dictionary = thread->_dictionary;
+    thread->_dictionary = nil;
+  }
+  [dictionary release];
   objc_autoreleasePoolPop(pool);
   pthread_setspecific(key, NULL);
   [thread release];
@@ -190,6 +202,25 @@ static void *run_thread(void *t) {
 }
 @end
 
+// What somebody waits for in performSelector:onThread:. Only the block in the run loop has it, so that it goes when the
+// method has returned or raised, or when the thread ends before that. The caller is woken last: it may be in the -dealloc
+// of what this retains.
+@interface _APXWaitedPerform : NSObject {
+  @package
+  id _target, _argument;
+  dispatch_semaphore_t _gone;
+}
+@end
+@implementation _APXWaitedPerform
+- (void)dealloc {
+  [_target release];
+  [_argument release];
+  dispatch_semaphore_signal(_gone);
+  [(id)_gone release];
+  [super dealloc];
+}
+@end
+
 @implementation NSObject (NSThreadPerformAdditions)
 - (void)performSelectorOnMainThread:(SEL)sel withObject:(id)arg waitUntilDone:(BOOL)wait {
   [self performSelector:sel onThread:[NSThread mainThread] withObject:arg waitUntilDone:wait];
@@ -207,20 +238,30 @@ static void *run_thread(void *t) {
                   modes:(NSArray *)modes {
   if (wait && thread == [NSThread currentThread]) { ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); return; }
   if (![modes count]) return;
+  NSRunLoop *loop;
+  @synchronized(thread) { loop = [APXRunLoopOfThread(thread) retain]; }
   if (!wait) {
-    APXRunLoopPerform(APXRunLoopOfThread(thread), modes, YES, ^{ ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); });
+    APXRunLoopPerform(loop, modes, YES, ^{ ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); });
+    [loop release];
     return;
   }
-  // The block goes after the caller has woken, who may be in the -dealloc of one of these: __block, so that it does not
-  // retain them. The caller has them for as long as it waits.
-  __block id target = self, with = arg;
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  APXRunLoopPerform(APXRunLoopOfThread(thread), modes, YES, ^{
-    ((void (*)(id, SEL, id))objc_msgSend)(target, sel, with);
-    dispatch_semaphore_signal(done);
+  __block BOOL begun = NO;
+  NSString *name = APXMethodName(self, _cmd);  // now: self may be gone after the wait
+  dispatch_semaphore_t gone = dispatch_semaphore_create(0);
+  _APXWaitedPerform *p = [[_APXWaitedPerform alloc] init];
+  p->_target = [self retain];
+  p->_argument = [arg retain];
+  p->_gone = (dispatch_semaphore_t)[(id)gone retain];
+  APXRunLoopPerform(loop, modes, YES, ^{
+    begun = YES;
+    ((void (*)(id, SEL, id))objc_msgSend)(p->_target, sel, p->_argument);
   });
-  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-  [(id)done release];
+  [p release];
+  [loop release];
+  dispatch_semaphore_wait(gone, DISPATCH_TIME_FOREVER);
+  [(id)gone release];
+  if (!begun)
+    APXRaise(NSDestinationInvalidException, @"*** %@: target thread exited while waiting for the perform", name);
 }
 - (void)performSelectorInBackground:(SEL)sel withObject:(id)arg {
   [NSThread detachNewThreadSelector:sel toTarget:self withObject:arg];

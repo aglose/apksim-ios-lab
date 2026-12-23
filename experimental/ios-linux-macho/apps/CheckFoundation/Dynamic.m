@@ -511,6 +511,71 @@ static void check_shapes(void) {
   SHAPES
 #undef SHAPE
 }
+// An observer that goes while the change is under way, here with the notice before it, or on another thread.
+@interface Leaver : NSObject { @public void (^then)(void); }
+@end
+@implementation Leaver
+- (void)observeValueForKeyPath:(NSString *)path
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
+  if (!change[NSKeyValueChangeNotificationIsPriorKey]) return;
+  [object removeObserver:self forKeyPath:path];
+  if (then) then();
+}
+@end
+static void leave_meanwhile(void) {
+  enum { PRIOR = NSKeyValueObservingOptionPrior };
+  __block _Atomic BOOL over = NO, stop = NO;
+  BOOL (^ends)(void) = ^{
+    for (double end = NSProcessInfo.processInfo.systemUptime + 60;
+         !over && NSProcessInfo.processInfo.systemUptime < end;)
+      usleep(1000);
+    return (BOOL)over;
+  };
+  Leaver *l = [Leaver new];
+  Person *p = [Person new];
+  Wrapped *w = [Wrapped new];
+  [NSThread detachNewThreadWithBlock:^{
+    [p addObserver:l forKeyPath:@"age" options:PRIOR context:NULL];
+    p.age = 3;
+    [w addObserver:l forKeyPath:@"items" options:PRIOR context:NULL];
+    [w insertObject:@1 inItemsAtIndex:0];
+    [w addObserver:l forKeyPath:@"tags" options:PRIOR context:NULL];
+    [w addTagsObject:@1];
+    over = YES;
+  }];
+  CHECK(ends());
+  if (!over) return;
+  CHECK(p.age == 3 && w->_items.count == 1 && w->_tags.count == 1 && object_getClass(p) == [Person class]);
+  over = NO;
+  __block int wrong = 0;
+  [NSThread detachNewThreadWithBlock:^{
+    for (int i = 0; !stop; i++) {
+      p.age = i;
+      wrong += p.age != i;
+    }
+    over = YES;
+  }];
+  Watcher *quiet = [Watcher new];
+  for (int i = 0; i < 3000; i++) {
+    [p addObserver:quiet forKeyPath:@"age" options:0 context:NULL];
+    [p removeObserver:quiet forKeyPath:@"age"];
+  }
+  stop = YES;
+  CHECK(ends());
+  INT(wrong, 0);
+  // The first to hear of a change lets go of the object that a longer path starts from.
+  __block Person *start = [Person new];
+  Address *a = start.address = [Address new];
+  Watcher *far = [Watcher new];
+  l->then = ^{ @autoreleasepool { start = nil; } };
+  [a addObserver:l forKeyPath:@"city" options:PRIOR context:NULL];
+  [start addObserver:far forKeyPath:@"address.city" options:NSKeyValueObservingOptionOld context:NULL];
+  __weak Person *weak = start;
+  a.city = @"Oslo";
+  CHECK(weak == nil && [[far take] isEqual:@""]);
+}
 void check_kvo(void) {
   enum { BOTH = NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld };
   static char context;
@@ -615,4 +680,5 @@ void check_kvo(void) {
            p.age = 1;
          }));
   [p removeObserver:p forKeyPath:@"age"];
+  leave_meanwhile();
 }

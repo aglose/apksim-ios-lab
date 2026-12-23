@@ -39,6 +39,113 @@ static void source_perform(void *p) { performed++; if (p) *(int *)p += 1; }
 static void timer_fired(CFRunLoopTimerRef t, void *info) { fired++; *(int *)info += 10; }
 static void stop_loop(CFRunLoopTimerRef t, void *info) { CFRunLoopStop(CFRunLoopGetCurrent()); }
 
+// Invalidating a timer or an observer lets go of what it has for its callout, which often has the timer: at once, or
+// after the callout that does it.
+static int alive;  // references to the info of these
+static const void *alive_retain(const void *p) { alive++; return p; }
+static void alive_release(const void *p) { alive--; }
+static void timer_ends(CFRunLoopTimerRef t, void *info) { CFRunLoopTimerInvalidate(t); *(int *)info = alive; }
+static void observer_ends(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
+  CFRunLoopObserverInvalidate(o);
+  *(int *)info = alive;
+}
+static void nothing(CFRunLoopTimerRef t, void *info) {}
+static void nothing_seen(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {}
+@interface Ender : NSObject { @public BOOL kept; }
+@end
+@implementation Ender
+- (void)tick:(NSTimer *)t {
+  __weak id info = t.userInfo;
+  [t invalidate];
+  kept = info != nil;
+}
+- (void)run {}
+@end
+static void check_invalidation(void) {
+  CFRunLoopRef loop = CFRunLoopGetCurrent();
+  int seen = 0;
+  CFRunLoopTimerContext tc = {0, &seen, alive_retain, alive_release, NULL};
+  CFRunLoopObserverContext oc = {0, &seen, alive_retain, alive_release, NULL};
+  CFRunLoopTimerRef t = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 1000, 1, 0, 0, nothing, &tc);
+  CFRunLoopAddTimer(loop, t, kCFRunLoopDefaultMode);
+  INT(alive, 1);
+  CFRunLoopTimerInvalidate(t);
+  INT(alive, 0);
+  CFRunLoopTimerInvalidate(t);
+  CFRelease(t);
+  INT(alive, 0);
+  t = CFRunLoopTimerCreate(NULL, 0, 0, 0, 0, nothing, &tc);  // never in a loop, never invalidated
+  CFRelease(t);
+  INT(alive, 0);
+  for (int repeats = 0; repeats < 2; repeats++) {
+    seen = 0;
+    t = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), repeats, 0, 0, timer_ends, &tc);
+    CFRunLoopAddTimer(loop, t, kCFRunLoopDefaultMode);
+    until(^BOOL { return !CFRunLoopTimerIsValid(t); });
+    CHECK(seen > 0 && alive == 0);
+    CFRelease(t);
+  }
+  t = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, nothing, &tc);
+  CFRunLoopAddTimer(loop, t, kCFRunLoopDefaultMode);
+  until(^BOOL { return !CFRunLoopTimerIsValid(t); });
+  INT(alive, 0);  // a timer that fires once is over then
+  CFRelease(t);
+  CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopEntry, true, 0, nothing_seen, &oc);
+  CFRunLoopAddObserver(loop, o, kCFRunLoopDefaultMode);
+  INT(alive, 1);
+  __block CFRunLoopRef other = NULL;
+  [NSThread detachNewThreadWithBlock:^{ other = (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent()); }];
+  until(^BOOL { return other != NULL; });
+  CFRunLoopAddObserver(other, o, kCFRunLoopDefaultMode);  // it is in one loop only
+  CHECK(!CFRunLoopContainsObserver(other, o, kCFRunLoopDefaultMode));
+  CFRunLoopRemoveObserver(other, o, kCFRunLoopDefaultMode);
+  CHECK(CFRunLoopContainsObserver(loop, o, kCFRunLoopDefaultMode));
+  CFRelease(other);
+  CFRunLoopObserverInvalidate(o);
+  INT(alive, 0);
+  CFRunLoopObserverInvalidate(o);
+  CFRelease(o);
+  INT(alive, 0);
+  for (int repeats = 0; repeats < 2; repeats++) {
+    seen = 0;
+    o = CFRunLoopObserverCreate(NULL, kCFRunLoopEntry, repeats, 0, observer_ends, &oc);
+    CFRunLoopAddObserver(loop, o, kCFRunLoopDefaultMode);
+    spin(0.002);
+    CHECK(seen > 0 && alive == 0 && !CFRunLoopObserverIsValid(o));
+    CFRelease(o);
+  }
+  __weak NSObject *weak;
+  @autoreleasepool {
+    NSObject *held = [NSObject new];
+    weak = held;
+    o = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopEntry, true, 0,
+                                           ^(CFRunLoopObserverRef x, CFRunLoopActivity a) { (void)held.hash; });
+  }
+  CHECK(weak != nil);
+  @autoreleasepool { CFRunLoopObserverInvalidate(o); }
+  CHECK(weak == nil);
+  CFRelease(o);
+  NSTimer *timer;
+  @autoreleasepool {
+    Ender *held = [Ender new];
+    weak = held;
+    NSInvocation *call = [NSInvocation invocationWithMethodSignature:[held methodSignatureForSelector:@selector(run)]];
+    call.target = held;
+    call.selector = @selector(run);
+    timer = [NSTimer scheduledTimerWithTimeInterval:1000 invocation:call repeats:YES];
+  }
+  CHECK(weak != nil);
+  @autoreleasepool { [timer invalidate]; }
+  CHECK(weak == nil);
+  Ender *ender = [Ender new];
+  @autoreleasepool {
+    timer = [NSTimer scheduledTimerWithTimeInterval:0.001 target:ender selector:@selector(tick:) userInfo:[NSObject new]
+                                            repeats:YES];
+  }
+  until(^BOOL { return !timer.valid; });
+  CHECK(ender->kept);
+}
+
 // A stop or a source of another thread is noticed at once, whatever the loop is doing at that moment.
 static void loop_woken(BOOL stop) {
   static _Atomic int entered;  // the round that has begun
@@ -274,6 +381,130 @@ void check_loop(void) {
   });
   spin(0.08);
   INT(queued, 1);
+  check_invalidation();
+}
+
+// Its owner lets go of it, and of what it was given, while it is at work.
+@interface Job : NSObject { @public Job *_job, *_with; }
+@end
+static Job *owner;
+static _Atomic int jobsGone;
+static int goneEarly;
+@implementation Job
+- (void)start:(NSThread *)t {
+  _job = [Job new];
+  _with = [Job new];
+  jobsGone = 0;
+  goneEarly = -1;
+  [_job performSelector:@selector(finish:) onThread:t withObject:_with waitUntilDone:YES];
+}
+- (void)finish:(id)with {
+  owner->_job = owner->_with = nil;
+  goneEarly = jobsGone;
+}
+- (void)dealloc { jobsGone++; }
+@end
+// Runs in a thread that it has itself.
+@interface Holder : NSObject { @public NSThread *thread; NSRunLoop *loop; dispatch_semaphore_t go; int caught; }
+@end
+@implementation Holder
+- (instancetype)init {
+  if ((self = [super init])) {
+    thread = [[NSThread alloc] initWithTarget:self selector:@selector(wait) object:nil];
+    go = dispatch_semaphore_create(0);
+  }
+  return self;
+}
+- (void)wait { loop = NSRunLoop.currentRunLoop; dispatch_semaphore_wait(go, DISPATCH_TIME_FOREVER); }
+- (void)loop {
+  [NSRunLoop.currentRunLoop addPort:[NSPort port] forMode:NSDefaultRunLoopMode];
+  while (!caught) {
+    @try { [NSRunLoop.currentRunLoop run]; } @catch (NSException *e) { caught++; }
+  }
+}
+- (void)raise { [NSException raise:@"Mine" format:@"raised"]; }
+- (void)leave { [NSThread exit]; }
+@end
+// What becomes of a wait for the thread: 1 it goes on, -1 it is told that the thread has ended, 0 nothing, for ever.
+static int waited(id target, SEL sel, NSThread *t) {
+  __block _Atomic int what = 0;
+  [NSThread detachNewThreadWithBlock:^{
+    @try {
+      [target performSelector:sel onThread:t withObject:nil waitUntilDone:YES];
+      what = 1;
+    } @catch (NSException *e) { what = [e.name isEqual:NSDestinationInvalidException] ? -1 : -2; }
+  }];
+  until(^BOOL { return what != 0; });
+  return what;
+}
+static void check_thread_ends(void) {
+  Doer *d = [Doer new];
+  Holder *h = [Holder new];
+  [h->thread start];
+  dispatch_semaphore_signal(h->go);
+  until(^{ return h->thread.finished; });
+  INT(waited(d, @selector(take:), h->thread), -1);
+  __weak id weak;
+  @autoreleasepool {
+    Doer *late = [Doer new];
+    weak = late;
+    [late performSelector:@selector(take:) onThread:h->thread withObject:nil waitUntilDone:NO];
+  }
+  CHECK(weak == nil);  // what never comes is not kept
+  @autoreleasepool {
+    Holder *held = [Holder new];
+    weak = held;
+    [held->thread start];
+    dispatch_semaphore_signal(held->go);
+  }
+  until(^BOOL { return weak == nil; });
+  CHECK(weak == nil);  // it has the thread, and the end of that lets go of it
+  // The thread ends with the call still waiting, just before it or just after; somebody has its run loop.
+  for (int i = 0; i < 60; i++) {
+    h = [Holder new];
+    [h->thread start];
+    dispatch_semaphore_t go = h->go;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, i % 20 * 100000), dispatch_get_global_queue(0, 0),
+                   ^{ dispatch_semaphore_signal(go); });
+    int what = waited(d, @selector(take:), h->thread);
+    if (what != -1) { INT(what, -1); break; }
+  }
+  INT(d->done, 0);
+  // Its owner lets go of what was to be called meanwhile: the exception names it all the same.
+  h = [Holder new];
+  [h->thread start];
+  Job *has = [Job new];
+  has->_job = [Job new];
+  CFTypeRef job = (__bridge CFTypeRef)has->_job;
+  long count = CFGetRetainCount(job);
+  NSThread *ends = h->thread;
+  __block NSString *reason;
+  __block _Atomic BOOL told = NO;
+  jobsGone = 0;
+  [NSThread detachNewThreadWithBlock:^{
+    @try {
+      [has->_job performSelector:@selector(finish:) onThread:ends withObject:nil waitUntilDone:YES];
+    } @catch (NSException *e) { reason = e.reason; }
+    told = YES;
+  }];
+  until(^BOOL { return CFGetRetainCount(job) > count; });
+  has->_job = nil;
+  dispatch_semaphore_signal(h->go);
+  until(^BOOL { return told; });
+  INT(jobsGone, 1);
+  SAME(reason, @"*** -[Job performSelector:onThread:withObject:waitUntilDone:modes:]: "
+                "target thread exited while waiting for the perform");
+  // Whoever waits goes on when the method raises, or ends the thread.
+  h = [Holder new];
+  h->thread = [[NSThread alloc] initWithTarget:h selector:@selector(loop) object:nil];
+  [h->thread start];
+  INT(waited(h, @selector(raise), h->thread), 1);
+  until(^{ return h->thread.finished; });
+  INT(h->caught, 1);
+  h->caught = 0;
+  h->thread = [[NSThread alloc] initWithTarget:h selector:@selector(loop) object:nil];
+  [h->thread start];
+  CHECK(waited(h, @selector(leave), h->thread) != 0);
 }
 
 void check_threads(void) {
@@ -293,6 +524,9 @@ void check_threads(void) {
     held += CFGetRetainCount((__bridge CFTypeRef)one) != count;
   }
   INT(held, 0);
+  owner = [Job new];
+  [owner start:t];
+  CHECK(goneEarly == 0 && jobsGone == 2);
   [d performSelector:@selector(quit) onThread:t withObject:nil waitUntilDone:NO];
   until(^{ return t.finished; });
   CHECK(t.finished && d->done == 100);
@@ -347,6 +581,7 @@ void check_threads(void) {
   NSThread.currentThread.threadDictionary[@"k"] = @1;
   SAME(NSThread.currentThread.threadDictionary[@"k"], @1);
   CHECK([[NSThread callStackSymbols].firstObject containsString:@"CheckFoundation "]);  // the caller, not the method itself
+  check_thread_ends();
 }
 
 @interface Slow : NSOperation { BOOL _on, _over; }
