@@ -5,6 +5,7 @@
 #import "ApxLoop.h"
 #include <objc/message.h>
 #include <pthread.h>
+#include <stdatomic.h>
 
 NSRunLoopMode const NSDefaultRunLoopMode = @"kCFRunLoopDefaultMode", NSRunLoopCommonModes = @"kCFRunLoopCommonModes";
 const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode",
@@ -24,7 +25,9 @@ const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode
   NSRunLoop *_loop;          // that has it; not retained
   NSTimeInterval _tolerance;
   uint32_t _modes;
-  BOOL _invalid, _held;     // held: it was due while the main loop ran in another mode
+  atomic_int _uses;         // see use()
+  _Atomic BOOL _invalid;
+  BOOL _held;               // it was due while the main loop ran in another mode
 }
 - (void)apxFire;
 - (nullable instancetype)initWithFireDate:(NSDate *)date interval:(NSTimeInterval)ti target:(nullable id)t
@@ -48,7 +51,9 @@ const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode
   CFIndex _order;
   uint32_t _modes;
   NSRunLoop *_loop;  // not retained
-  BOOL _repeats, _invalid;
+  atomic_int _uses;  // see use()
+  _Atomic BOOL _invalid;
+  BOOL _repeats;
 }
 @end
 @interface _APXLoopBlock : NSObject {
@@ -207,15 +212,30 @@ static void release_later(void *t) { [(id)t release]; }
   return next == INFINITY ? [NSDate distantFuture] : [NSDate dateWithTimeIntervalSinceNow:next - apx_now()];
 }
 
+// Invalidating a timer or an observer lets go of what it has for its callout: the target or the info of the context often
+// has the timer, and nothing else ends that cycle. A callout that is under way keeps it until it returns or raises.
+// uses: 1 while it is valid and 1 for each callout; who takes the last one lets go.
+static BOOL use(atomic_int *uses) {  // NO: it has gone
+  int n = atomic_load(uses);
+  while (n && !atomic_compare_exchange_weak(uses, &n, n + 1)) {}
+  return n != 0;
+}
+static BOOL unuse(atomic_int *uses) { return atomic_fetch_sub(uses, 1) == 1; }  // YES: let go
+
 // ---- Observers ----
+static void observer_let_go(__CFRunLoopObserver *o) {
+  void *info = o->_context.info;
+  o->_context.info = NULL;
+  [o->_block release];
+  if (o->_context.release && info) o->_context.release(info);
+}
+static void observer_used(__CFRunLoopObserver **o) { if (unuse(&(*o)->_uses)) observer_let_go(*o); }
 static void tell(NSRunLoop *loop, CFRunLoopActivity what) {
   if (![loop->_observers count]) return;
   for (__CFRunLoopObserver *o in [[loop->_observers copy] autorelease]) {
-    if (o->_invalid || !(o->_activities & what) || !active(loop, o->_modes)) continue;
-    if (!o->_repeats) {
-      o->_invalid = YES;
-      [loop->_observers removeObjectIdenticalTo:o];
-    }
+    if (o->_invalid || !(o->_activities & what) || !active(loop, o->_modes) || !use(&o->_uses)) continue;
+    __CFRunLoopObserver *used __attribute__((cleanup(observer_used), unused)) = o;
+    if (!o->_repeats) CFRunLoopObserverInvalidate((CFRunLoopObserverRef)o);
     if (o->_block) o->_block((CFRunLoopObserverRef)o, what);
     else if (o->_callout) o->_callout((CFRunLoopObserverRef)o, what, o->_context.info);
   }
@@ -438,6 +458,7 @@ static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL o
                repeats:(BOOL)rep {
   if (!date) APXRaise(NSInvalidArgumentException, @"*** %@: date cannot be nil", APXMethodName(self, _cmd));
   if ((self = [super init])) {
+    _uses = 1;
     _at = apx_now() + [date timeIntervalSinceNow];
     _interval = rep ? MAX(ti, 0.0001) : 0;
     _target = [t retain];
@@ -485,25 +506,25 @@ static NSTimer *schedule(NSTimer *t) { [[NSRunLoop currentRunLoop] addTimer:t fo
 + (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)ti repeats:(BOOL)r block:(void (^)(NSTimer *))block {
   return schedule(make_timer(ti, nil, NULL, nil, block, nil, r));
 }
-- (void)dealloc {
-  if (_context.release && _context.info) _context.release(_context.info);
-  [_target release];
-  [_info release];
-  [_invocation release];
-  [_block release];
-  [super dealloc];
+static void timer_let_go(NSTimer *t) {
+  void *info = t->_context.info;
+  t->_context.info = NULL;
+  [t->_target release];
+  [t->_info release];
+  [t->_invocation release];
+  [t->_block release];
+  if (t->_context.release && info) t->_context.release(info);
 }
+static void timer_used(NSTimer **t) { if (unuse(&(*t)->_uses)) timer_let_go(*t); }
+- (void)dealloc { if (_uses) timer_let_go(self); [super dealloc]; }
 - (void)fire {
-  if (_invalid) return;
+  if (_invalid || !use(&_uses)) return;
   [[self retain] autorelease];
-  id target = [_target retain];
-  void (^block)(NSTimer *) = [_block retain];
-  if (block) block(self);
+  NSTimer *used __attribute__((cleanup(timer_used), unused)) = self;
+  if (_block) _block(self);
   else if (_callout) _callout((CFRunLoopTimerRef)self, _context.info);
   else if (_invocation) [_invocation invoke];
-  else if (target) ((void (*)(id, SEL, id))objc_msgSend)(target, _selector, self);
-  [target release];
-  [block release];
+  else if (_target) ((void (*)(id, SEL, id))objc_msgSend)(_target, _selector, self);
   if (!_interval) [self invalidate];
 }
 - (void)apxFire {
@@ -514,20 +535,13 @@ static NSTimer *schedule(NSTimer *t) { [[NSRunLoop currentRunLoop] addTimer:t fo
   [self fire];
 }
 - (void)invalidate {
-  if (_invalid) return;
-  _invalid = YES;
+  if (atomic_exchange(&_invalid, YES)) return;
   [[self retain] autorelease];
   [_loop _apxDrop:self];
-  id target = _target, info = _info;
-  void (^block)(NSTimer *) = _block;
-  _target = _info = nil;
-  _block = nil;
-  [target release];
-  [info release];
-  [block release];
+  timer_used(&self);
 }
 - (BOOL)isValid { return !_invalid; }
-- (id)userInfo { return _info; }
+- (id)userInfo { return _invalid ? nil : _info; }
 - (NSTimeInterval)timeInterval { return _interval; }
 - (NSTimeInterval)tolerance { return _tolerance; }
 - (void)setTolerance:(NSTimeInterval)t { _tolerance = t; }
@@ -604,11 +618,7 @@ static void drop_performs(NSRunLoop *l) { cancel(l, nil, NULL, nil); }
 - (void)dealloc { if (_context.release && _context.info) _context.release(_context.info); [super dealloc]; }
 @end
 @implementation __CFRunLoopObserver
-- (void)dealloc {
-  [_block release];
-  if (_context.release && _context.info) _context.release(_context.info);
-  [super dealloc];
-}
+- (void)dealloc { if (_uses) observer_let_go(self); [super dealloc]; }
 @end
 CFRunLoopRef CFRunLoopGetCurrent(void) { return (CFRunLoopRef)[NSRunLoop currentRunLoop]; }
 CFRunLoopRef CFRunLoopGetMain(void) { return (CFRunLoopRef)[NSRunLoop mainRunLoop]; }
@@ -640,6 +650,7 @@ void CFRunLoopAddCommonMode(CFRunLoopRef rl, CFRunLoopMode mode) {
 static CFRunLoopObserverRef make_observer(CFOptionFlags what, Boolean repeats, CFIndex order,
                                           CFRunLoopObserverCallBack fn, CFRunLoopObserverContext *ctx, id block) {
   __CFRunLoopObserver *o = [[__CFRunLoopObserver alloc] init];
+  o->_uses = 1;
   o->_activities = what;
   o->_repeats = repeats;
   o->_order = order;
@@ -684,8 +695,11 @@ CFIndex CFRunLoopObserverGetOrder(CFRunLoopObserverRef o) { return ((__CFRunLoop
 Boolean CFRunLoopObserverDoesRepeat(CFRunLoopObserverRef o) { return ((__CFRunLoopObserver *)o)->_repeats; }
 void CFRunLoopObserverInvalidate(CFRunLoopObserverRef ref) {
   __CFRunLoopObserver *o = (__CFRunLoopObserver *)ref;
-  o->_invalid = YES;
+  if (atomic_exchange(&o->_invalid, YES)) return;
+  [o retain];
   if (o->_loop) [o->_loop->_observers removeObjectIdenticalTo:o];
+  observer_used(&o);
+  [o release];
 }
 Boolean CFRunLoopObserverIsValid(CFRunLoopObserverRef o) { return !((__CFRunLoopObserver *)o)->_invalid; }
 

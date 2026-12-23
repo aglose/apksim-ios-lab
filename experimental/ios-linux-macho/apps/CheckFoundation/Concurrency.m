@@ -39,6 +39,105 @@ static void source_perform(void *p) { performed++; if (p) *(int *)p += 1; }
 static void timer_fired(CFRunLoopTimerRef t, void *info) { fired++; *(int *)info += 10; }
 static void stop_loop(CFRunLoopTimerRef t, void *info) { CFRunLoopStop(CFRunLoopGetCurrent()); }
 
+// Invalidating a timer or an observer lets go of what it has for its callout, which often has the timer: at once, or
+// after the callout that does it.
+static int alive;  // references to the info of these
+static const void *alive_retain(const void *p) { alive++; return p; }
+static void alive_release(const void *p) { alive--; }
+static void timer_ends(CFRunLoopTimerRef t, void *info) { CFRunLoopTimerInvalidate(t); *(int *)info = alive; }
+static void observer_ends(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
+  CFRunLoopObserverInvalidate(o);
+  *(int *)info = alive;
+}
+static void nothing(CFRunLoopTimerRef t, void *info) {}
+static void nothing_seen(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {}
+@interface Ender : NSObject { @public BOOL kept; }
+@end
+@implementation Ender
+- (void)tick:(NSTimer *)t {
+  __weak id info = t.userInfo;
+  [t invalidate];
+  kept = info != nil;
+}
+- (void)run {}
+@end
+static void check_invalidation(void) {
+  CFRunLoopRef loop = CFRunLoopGetCurrent();
+  int seen = 0;
+  CFRunLoopTimerContext tc = {0, &seen, alive_retain, alive_release, NULL};
+  CFRunLoopObserverContext oc = {0, &seen, alive_retain, alive_release, NULL};
+  CFRunLoopTimerRef t = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 1000, 1, 0, 0, nothing, &tc);
+  CFRunLoopAddTimer(loop, t, kCFRunLoopDefaultMode);
+  INT(alive, 1);
+  CFRunLoopTimerInvalidate(t);
+  INT(alive, 0);
+  CFRunLoopTimerInvalidate(t);
+  CFRelease(t);
+  INT(alive, 0);
+  t = CFRunLoopTimerCreate(NULL, 0, 0, 0, 0, nothing, &tc);  // never in a loop, never invalidated
+  CFRelease(t);
+  INT(alive, 0);
+  for (int repeats = 0; repeats < 2; repeats++) {
+    seen = 0;
+    t = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), repeats, 0, 0, timer_ends, &tc);
+    CFRunLoopAddTimer(loop, t, kCFRunLoopDefaultMode);
+    until(^BOOL { return !CFRunLoopTimerIsValid(t); });
+    CHECK(seen > 0 && alive == 0);
+    CFRelease(t);
+  }
+  t = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, nothing, &tc);
+  CFRunLoopAddTimer(loop, t, kCFRunLoopDefaultMode);
+  until(^BOOL { return !CFRunLoopTimerIsValid(t); });
+  INT(alive, 0);  // a timer that fires once is over then
+  CFRelease(t);
+  CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopEntry, true, 0, nothing_seen, &oc);
+  CFRunLoopAddObserver(loop, o, kCFRunLoopDefaultMode);
+  INT(alive, 1);
+  CFRunLoopObserverInvalidate(o);
+  INT(alive, 0);
+  CFRunLoopObserverInvalidate(o);
+  CFRelease(o);
+  INT(alive, 0);
+  for (int repeats = 0; repeats < 2; repeats++) {
+    seen = 0;
+    o = CFRunLoopObserverCreate(NULL, kCFRunLoopEntry, repeats, 0, observer_ends, &oc);
+    CFRunLoopAddObserver(loop, o, kCFRunLoopDefaultMode);
+    spin(0.002);
+    CHECK(seen > 0 && alive == 0 && !CFRunLoopObserverIsValid(o));
+    CFRelease(o);
+  }
+  __weak NSObject *weak;
+  @autoreleasepool {
+    NSObject *held = [NSObject new];
+    weak = held;
+    o = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopEntry, true, 0,
+                                           ^(CFRunLoopObserverRef x, CFRunLoopActivity a) { (void)held.hash; });
+  }
+  CHECK(weak != nil);
+  @autoreleasepool { CFRunLoopObserverInvalidate(o); }
+  CHECK(weak == nil);
+  CFRelease(o);
+  NSTimer *timer;
+  @autoreleasepool {
+    Ender *held = [Ender new];
+    weak = held;
+    NSInvocation *call = [NSInvocation invocationWithMethodSignature:[held methodSignatureForSelector:@selector(run)]];
+    call.target = held;
+    call.selector = @selector(run);
+    timer = [NSTimer scheduledTimerWithTimeInterval:1000 invocation:call repeats:YES];
+  }
+  CHECK(weak != nil);
+  @autoreleasepool { [timer invalidate]; }
+  CHECK(weak == nil);
+  Ender *ender = [Ender new];
+  @autoreleasepool {
+    timer = [NSTimer scheduledTimerWithTimeInterval:0.001 target:ender selector:@selector(tick:) userInfo:[NSObject new]
+                                            repeats:YES];
+  }
+  until(^BOOL { return !timer.valid; });
+  CHECK(ender->kept);
+}
+
 // A stop or a source of another thread is noticed at once, whatever the loop is doing at that moment.
 static void loop_woken(BOOL stop) {
   static _Atomic int entered;  // the round that has begun
@@ -274,6 +373,7 @@ void check_loop(void) {
   });
   spin(0.08);
   INT(queued, 1);
+  check_invalidation();
 }
 
 void check_threads(void) {
