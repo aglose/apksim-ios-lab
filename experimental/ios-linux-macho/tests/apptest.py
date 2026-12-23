@@ -98,7 +98,11 @@ class App:
         self.data = pathlib.Path(data or self.tmp.name) / "data"
         self.env = {**os.environ, **(env or {})}
         self.log, self.proc, self.sock, self.exits = [], None, None, exits
-        self.launch()
+        try:
+            self.launch()
+        except BaseException:
+            self.close()
+            raise
 
     def launch(self, *extra):
         start = time.time()
