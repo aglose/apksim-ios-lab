@@ -94,7 +94,9 @@ FOUNDATION_EXPORT NSStringTransform const NSStringTransformToLatin, NSStringTran
 - (NSRange)localizedStandardRangeOfString:(NSString *)str;
 - (NSRange)rangeOfString:(NSString *)searchString;
 - (NSRange)rangeOfString:(NSString *)searchString options:(NSStringCompareOptions)mask;
-- (NSRange)rangeOfString:(NSString *)searchString options:(NSStringCompareOptions)mask range:(NSRange)rangeOfReceiverToSearch;
+- (NSRange)rangeOfString:(NSString *)searchString
+                 options:(NSStringCompareOptions)mask
+                   range:(NSRange)rangeOfReceiverToSearch;
 - (NSRange)rangeOfString:(NSString *)searchString
                  options:(NSStringCompareOptions)mask
                    range:(NSRange)rangeOfReceiverToSearch

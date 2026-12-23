@@ -1,8 +1,8 @@
 // NSString's storage, creation and encodings. What strings do with their characters is in NSStringText.m. APX_NO_ARC
 //
-// The compiler's constants and this runtime's own strings have one layout: isa, flags (0x7c8 8-bit, 0x7d0 UTF-16), bytes,
-// length. 8-bit storage is ASCII only, so it is UTF-8 as well. An app's own NSString subclass is read through its
-// primitives (APXStrOpen copies its characters).
+// The compiler's constants and this runtime's own strings have one layout: isa, flags (0x7c8 8-bit, 0x7d0 UTF-16),
+// bytes, length. 8-bit storage is ASCII only, so it is UTF-8 as well. An app's own NSString subclass is read through
+// its primitives (APXStrOpen copies its characters).
 #import "Foundation_Private.h"
 #include "UnicodeTables.h"
 #include <errno.h>
@@ -234,10 +234,10 @@ NSString *APXBufString(APXBuf *b) {
 #define CHECK_INDEX(i, n) \
   if ((i) >= (n)) APXRaise(NSRangeException, @"*** %@: Index %lu out of bounds; string length %lu", \
                            APXMethodName(self, _cmd), (unsigned long)(i), (unsigned long)(n))
-#define CHECK_RANGE(r, n) \
-  if ((r).location > (n) || (r).length > (n) - (r).location) \
-    APXRaise(NSRangeException, @"*** %@: Range {%lu, %lu} out of bounds; string length %lu", APXMethodName(self, _cmd), \
-             (unsigned long)(r).location, (unsigned long)(r).length, (unsigned long)(n))
+#define CHECK_RANGE(r, n)                                                                                             \
+  if ((r).location > (n) || (r).length > (n) - (r).location)                                                          \
+  APXRaise(NSRangeException, @"*** %@: Range {%lu, %lu} out of bounds; string length %lu", APXMethodName(self, _cmd), \
+           (unsigned long)(r).location, (unsigned long)(r).length, (unsigned long)(n))
 
 static void copy_units(const Layout *s, uint16_t *out, NSRange r) {
   if (s->flags & WIDE_BIT) memcpy(out, (const uint16_t *)s->bytes + r.location, r.length * 2);
@@ -259,9 +259,12 @@ static const char *utf8_copy(const APXStr *v) {
     uint32_t c = APXCodePointAt(v, i, &k);
     if (c >= 0xD800 && c < 0xE000) c = 0xFFFD;
     if (c < 0x80) *p++ = (char)c;
-    else if (c < 0x800) { *p++ = (char)(0xC0 | c >> 6); *p++ = (char)(0x80 | (c & 63)); }
-    else if (c < 0x10000) { *p++ = (char)(0xE0 | c >> 12); *p++ = (char)(0x80 | (c >> 6 & 63)); *p++ = (char)(0x80 | (c & 63)); }
-    else {
+    else if (c < 0x800) { *p++ = (char)(0xC0 | c >> 6); *p++ = (char)(0x80 | (c & 63));
+    } else if (c < 0x10000) {
+      *p++ = (char)(0xE0 | c >> 12);
+      *p++ = (char)(0x80 | (c >> 6 & 63));
+      *p++ = (char)(0x80 | (c & 63));
+    } else {
       *p++ = (char)(0xF0 | c >> 18);
       *p++ = (char)(0x80 | (c >> 12 & 63));
       *p++ = (char)(0x80 | (c >> 6 & 63));
@@ -496,9 +499,13 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
         t[0] = (uint8_t)c;
       } else if (e == NSUTF8StringEncoding) {
         if (lone) { if (!lossy) { *bad = YES; break; } c = 0xFFFD; }
-        if (c < 0x800) { t[0] = (uint8_t)(0xC0 | c >> 6); t[1] = 0x80 | (c & 63); n = 2; }
-        else if (c < 0x10000) { t[0] = (uint8_t)(0xE0 | c >> 12); t[1] = 0x80 | (c >> 6 & 63); t[2] = 0x80 | (c & 63); n = 3; }
-        else {
+        if (c < 0x800) { t[0] = (uint8_t)(0xC0 | c >> 6); t[1] = 0x80 | (c & 63); n = 2;
+        } else if (c < 0x10000) {
+          t[0] = (uint8_t)(0xE0 | c >> 12);
+          t[1] = 0x80 | (c >> 6 & 63);
+          t[2] = 0x80 | (c & 63);
+          n = 3;
+        } else {
           t[0] = (uint8_t)(0xF0 | c >> 18);
           t[1] = 0x80 | (c >> 12 & 63);
           t[2] = 0x80 | (c >> 6 & 63);
@@ -516,8 +523,11 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
           int dn = APXDecompose(c, YES, d);
           int cat = APXUnicodeCategory(d[0]);
           if (cat == UC_Mn || cat == UC_Me) { *i += k; continue; }
-          static const struct { uint16_t c; char a; } near[] = {{0x2018, '\''}, {0x2019, '\''}, {0x201C, '"'}, {0x201D, '"'},
-                                                                {0x2013, '-'}, {0x2014, '-'}, {0xA0, ' '}};
+          static const struct {
+            uint16_t c;
+            char a;
+          } near[] = {{0x2018, '\''}, {0x2019, '\''}, {0x201C, '"'}, {0x201D, '"'},
+                      {0x2013, '-'},  {0x2014, '-'},  {0xA0, ' '}};
           found = d[0] < 128 ? (int)d[0] : '?';
           for (size_t j = 0; j < sizeof near / sizeof *near && dn == 1; j++) if (near[j].c == c) found = near[j].a;
         }
@@ -557,7 +567,9 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableString alloc] initWithString:self]; }
 + (BOOL)supportsSecureCoding { return YES; }
-- (Class)classForCoder { return [self isKindOfClass:[NSMutableString class]] ? [NSMutableString class] : [NSString class]; }
+- (Class)classForCoder {
+  return [self isKindOfClass:[NSMutableString class]] ? [NSMutableString class] : [NSString class];
+}
 - (id)initWithCoder:(NSCoder *)c { return [self initWithString:[c decodeObjectForKey:@"NS.string"] ?: @""]; }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:[[self copy] autorelease] forKey:@"NS.string"]; }
 @end
@@ -613,7 +625,9 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   APXBufFormat(&b, format, locale, args);
   return [self apxTake:&b];
 }
-- (id)initWithFormat:(NSString *)format arguments:(va_list)args { return [self initWithFormat:format locale:nil arguments:args]; }
+- (id)initWithFormat:(NSString *)format arguments:(va_list)args {
+  return [self initWithFormat:format locale:nil arguments:args];
+}
 - (id)initWithFormat:(NSString *)format, ... {
   va_list args;
   va_start(args, format);
@@ -800,16 +814,28 @@ static NSStringEncoding guess_encoding(NSData *d) {
   return wide ? NSUnicodeStringEncoding : NSASCIIStringEncoding;
 }
 - (NSStringEncoding)smallestEncoding {
-  return [self canBeConvertedToEncoding:NSASCIIStringEncoding] ? NSASCIIStringEncoding
-         : [self canBeConvertedToEncoding:NSISOLatin1StringEncoding] ? NSISOLatin1StringEncoding : NSUnicodeStringEncoding;
+  return [self canBeConvertedToEncoding:NSASCIIStringEncoding]       ? NSASCIIStringEncoding
+         : [self canBeConvertedToEncoding:NSISOLatin1StringEncoding] ? NSISOLatin1StringEncoding
+                                                                     : NSUnicodeStringEncoding;
 }
 + (const NSStringEncoding *)availableStringEncodings {
-  static const NSStringEncoding all[] = {
-      NSUTF8StringEncoding, NSASCIIStringEncoding, NSISOLatin1StringEncoding, NSISOLatin2StringEncoding,
-      NSMacOSRomanStringEncoding, NSWindowsCP1250StringEncoding, NSWindowsCP1251StringEncoding,
-      NSWindowsCP1252StringEncoding, NSWindowsCP1253StringEncoding, NSWindowsCP1254StringEncoding, NSUnicodeStringEncoding,
-      NSUTF16BigEndianStringEncoding, NSUTF16LittleEndianStringEncoding, NSUTF32StringEncoding,
-      NSUTF32BigEndianStringEncoding, NSUTF32LittleEndianStringEncoding, 0};
+  static const NSStringEncoding all[] = {NSUTF8StringEncoding,
+                                         NSASCIIStringEncoding,
+                                         NSISOLatin1StringEncoding,
+                                         NSISOLatin2StringEncoding,
+                                         NSMacOSRomanStringEncoding,
+                                         NSWindowsCP1250StringEncoding,
+                                         NSWindowsCP1251StringEncoding,
+                                         NSWindowsCP1252StringEncoding,
+                                         NSWindowsCP1253StringEncoding,
+                                         NSWindowsCP1254StringEncoding,
+                                         NSUnicodeStringEncoding,
+                                         NSUTF16BigEndianStringEncoding,
+                                         NSUTF16LittleEndianStringEncoding,
+                                         NSUTF32StringEncoding,
+                                         NSUTF32BigEndianStringEncoding,
+                                         NSUTF32LittleEndianStringEncoding,
+                                         0};
   return all;
 }
 + (NSStringEncoding)defaultCStringEncoding { return NSMacOSRomanStringEncoding; }
@@ -876,20 +902,23 @@ static NSStringEncoding guess_encoding(NSData *d) {
   if (!r.length) return @"";
   if (r.length == n && object_getClass(self) == [__NSCFString class]) return [[self retain] autorelease];
   APXStr v = APXStrOpen(self);
-  NSString *s = v.w ? APXStringUTF16(v.w + r.location, r.length) : APXStringASCII((const char *)v.a + r.location, r.length);
+  NSString *s =
+      v.w ? APXStringUTF16(v.w + r.location, r.length) : APXStringASCII((const char *)v.a + r.location, r.length);
   APXStrClose(&v);
   return s;
 }
 - (NSString *)substringFromIndex:(NSUInteger)i {
   NSUInteger n = [self length];
-  if (i > n) APXRaise(NSRangeException, @"*** %@: Index %lu out of bounds; string length %lu", APXMethodName(self, _cmd),
-                      (unsigned long)i, (unsigned long)n);
+  if (i > n)
+    APXRaise(NSRangeException, @"*** %@: Index %lu out of bounds; string length %lu", APXMethodName(self, _cmd),
+             (unsigned long)i, (unsigned long)n);
   return [self substringWithRange:NSMakeRange(i, n - i)];
 }
 - (NSString *)substringToIndex:(NSUInteger)i {
   NSUInteger n = [self length];
-  if (i > n) APXRaise(NSRangeException, @"*** %@: Index %lu out of bounds; string length %lu", APXMethodName(self, _cmd),
-                      (unsigned long)i, (unsigned long)n);
+  if (i > n)
+    APXRaise(NSRangeException, @"*** %@: Index %lu out of bounds; string length %lu", APXMethodName(self, _cmd),
+             (unsigned long)i, (unsigned long)n);
   return [self substringWithRange:NSMakeRange(0, i)];
 }
 - (NSString *)stringByAppendingString:(NSString *)s {
@@ -974,7 +1003,8 @@ static NSStringEncoding guess_encoding(NSData *d) {
     return count;
   }
   while (at < end) {
-    NSRange f = [old rangeOfString:target options:opts & ~(NSUInteger)NSBackwardsSearch range:NSMakeRange(at, end - at)];
+    NSRange f = [old rangeOfString:target options:opts & ~(NSUInteger)NSBackwardsSearch
+                             range:NSMakeRange(at, end - at)];
     if (!f.length) break;
     APXBufRange(&b, old, NSMakeRange(at, f.location - at));
     APXBufStr(&b, with);

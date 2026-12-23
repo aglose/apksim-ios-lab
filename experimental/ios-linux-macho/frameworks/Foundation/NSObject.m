@@ -168,7 +168,9 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
   objc_autoreleasePoolPop(token);
 }
 - (oneway void)release { [self drain]; }
-- (id)retain { APXRaise(NSInvalidArgumentException, @"*** -[NSAutoreleasePool retain]: Cannot retain an autorelease pool"); }
+- (id)retain {
+  APXRaise(NSInvalidArgumentException, @"*** -[NSAutoreleasePool retain]: Cannot retain an autorelease pool");
+}
 - (id)autorelease {
   APXRaise(NSInvalidArgumentException, @"*** -[NSAutoreleasePool autorelease]: Cannot autorelease an autorelease pool");
 }

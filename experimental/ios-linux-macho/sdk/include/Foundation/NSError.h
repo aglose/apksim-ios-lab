@@ -6,10 +6,10 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NSString *NSErrorDomain;
 typedef NSString *NSErrorUserInfoKey;
 FOUNDATION_EXPORT NSErrorDomain const NSCocoaErrorDomain, NSPOSIXErrorDomain, NSOSStatusErrorDomain, NSMachErrorDomain;
-FOUNDATION_EXPORT NSErrorUserInfoKey const NSUnderlyingErrorKey, NSMultipleUnderlyingErrorsKey, NSLocalizedDescriptionKey,
-    NSLocalizedFailureReasonErrorKey, NSLocalizedRecoverySuggestionErrorKey, NSLocalizedRecoveryOptionsErrorKey,
-    NSRecoveryAttempterErrorKey, NSHelpAnchorErrorKey, NSDebugDescriptionErrorKey, NSLocalizedFailureErrorKey,
-    NSStringEncodingErrorKey, NSURLErrorKey, NSFilePathErrorKey;
+FOUNDATION_EXPORT NSErrorUserInfoKey const NSUnderlyingErrorKey, NSMultipleUnderlyingErrorsKey,
+    NSLocalizedDescriptionKey, NSLocalizedFailureReasonErrorKey, NSLocalizedRecoverySuggestionErrorKey,
+    NSLocalizedRecoveryOptionsErrorKey, NSRecoveryAttempterErrorKey, NSHelpAnchorErrorKey, NSDebugDescriptionErrorKey,
+    NSLocalizedFailureErrorKey, NSStringEncodingErrorKey, NSURLErrorKey, NSFilePathErrorKey;
 @interface NSError : NSObject <NSCopying, NSSecureCoding>
 - (instancetype)initWithDomain:(NSErrorDomain)domain
                           code:(NSInteger)code
@@ -28,8 +28,10 @@ FOUNDATION_EXPORT NSErrorUserInfoKey const NSUnderlyingErrorKey, NSMultipleUnder
 @property(nullable, readonly, copy) NSString *helpAnchor;
 @property(readonly, copy) NSArray<NSError *> *underlyingErrors;
 + (void)setUserInfoValueProviderForDomain:(NSErrorDomain)errorDomain
-                                 provider:(id _Nullable (^_Nullable)(NSError *err, NSErrorUserInfoKey userInfoKey))provider;
-+ (id _Nullable (^_Nullable)(NSError *err, NSErrorUserInfoKey userInfoKey))userInfoValueProviderForDomain:(NSErrorDomain)d;
+                                 provider:
+                                     (id _Nullable (^_Nullable)(NSError *err, NSErrorUserInfoKey userInfoKey))provider;
++ (id _Nullable (^_Nullable)(NSError *err,
+                             NSErrorUserInfoKey userInfoKey))userInfoValueProviderForDomain:(NSErrorDomain)d;
 @end
 NS_ASSUME_NONNULL_END
 #endif

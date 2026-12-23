@@ -42,7 +42,8 @@ static id about_to_throw(id thrown) {
   return thrown;
 }
 static void mutated(id collection) {
-  APXRaise(NSGenericException, @"*** Collection <%s: %p> was mutated while being enumerated.", object_getClassName(collection), collection);
+  APXRaise(NSGenericException, @"*** Collection <%s: %p> was mutated while being enumerated.",
+           object_getClassName(collection), collection);
 }
 + (void)load {
   objc_setUncaughtExceptionHandler(uncaught);
@@ -177,26 +178,32 @@ static NSString *cocoa_description(NSInteger code, NSDictionary *info) {
                                                 "view it.", name]
                   : @"The file couldn’t be opened because you don’t have permission to view it.";
     case NSFileReadCorruptFileError: case NSPropertyListReadCorruptError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened because it isn’t in the correct format.",
-                                               name]
+      return name ? [NSString
+                        stringWithFormat:@"The file “%@” couldn’t be opened because it isn’t in the correct format.",
+                                         name]
                   : @"The data couldn’t be read because it isn’t in the correct format.";
     case NSFileReadUnknownError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened.", name] : @"The file couldn’t be opened.";
+      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened.", name]
+                  : @"The file couldn’t be opened.";
     case NSFileReadInapplicableStringEncodingError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be opened using the specified text encoding.", name]
+      return name ? [NSString
+                        stringWithFormat:@"The file “%@” couldn’t be opened using the specified text encoding.", name]
                   : @"The file couldn’t be opened using the specified text encoding.";
     case NSFileWriteNoPermissionError:
-      return name ? [NSString stringWithFormat:@"You don’t have permission to save the file “%@” in the folder “%@”.", name,
-                                               folder]
+      return name ? [NSString stringWithFormat:@"You don’t have permission to save the file “%@” in the folder “%@”.",
+                                               name, folder]
                   : @"You don’t have permission to save the file.";
     case NSFileWriteFileExistsError:
-      return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be saved in the folder “%@” because a file with the "
-                                                "same name already exists.", name, folder]
+      return name ? [NSString
+                        stringWithFormat:@"The file “%@” couldn’t be saved in the folder “%@” because a file with the "
+                                          "same name already exists.",
+                                         name, folder]
                   : @"The file couldn’t be saved because a file with the same name already exists.";
     case NSFileWriteUnknownError: case NSFileWriteOutOfSpaceError: case NSFileWriteVolumeReadOnlyError:
       return name ? [NSString stringWithFormat:@"The file “%@” couldn’t be saved in the folder “%@”.", name, folder]
                   : @"The file couldn’t be saved.";
-    case NSPropertyListWriteInvalidError: return @"The data couldn’t be written because it isn’t in the correct format.";
+    case NSPropertyListWriteInvalidError:
+      return @"The data couldn’t be written because it isn’t in the correct format.";
     case NSCoderReadCorruptError: return @"The data couldn’t be read because it isn’t in the correct format.";
     case NSCoderValueNotFoundError: return @"The data couldn’t be read because it is missing.";
     case NSUserCancelledError: return @"The operation was cancelled.";
@@ -323,7 +330,10 @@ NSError *APXPosixError(int err, NSString *path, BOOL writing) {
   switch (err) {
     case ENOENT: code = writing ? NSFileNoSuchFileError : NSFileReadNoSuchFileError; break;
     case EACCES: case EPERM: code = writing ? NSFileWriteNoPermissionError : NSFileReadNoPermissionError; break;
-    case ENAMETOOLONG: case EINVAL: code = writing ? NSFileWriteInvalidFileNameError : NSFileReadInvalidFileNameError; break;
+    case ENAMETOOLONG:
+    case EINVAL:
+      code = writing ? NSFileWriteInvalidFileNameError : NSFileReadInvalidFileNameError;
+      break;
     case EEXIST: code = NSFileWriteFileExistsError; break;
     case ENOSPC: case EDQUOT: code = NSFileWriteOutOfSpaceError; break;
     case EROFS: code = NSFileWriteVolumeReadOnlyError; break;

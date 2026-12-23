@@ -5,11 +5,13 @@
 
 NSExceptionName const NSUndefinedKeyException = @"NSUnknownKeyException";
 NSKeyValueOperator const NSAverageKeyValueOperator = @"avg", NSCountKeyValueOperator = @"count",
-    NSDistinctUnionOfArraysKeyValueOperator = @"distinctUnionOfArrays",
-    NSDistinctUnionOfObjectsKeyValueOperator = @"distinctUnionOfObjects",
-    NSDistinctUnionOfSetsKeyValueOperator = @"distinctUnionOfSets", NSMaximumKeyValueOperator = @"max",
-    NSMinimumKeyValueOperator = @"min", NSSumKeyValueOperator = @"sum", NSUnionOfArraysKeyValueOperator = @"unionOfArrays",
-    NSUnionOfObjectsKeyValueOperator = @"unionOfObjects", NSUnionOfSetsKeyValueOperator = @"unionOfSets";
+                         NSDistinctUnionOfArraysKeyValueOperator = @"distinctUnionOfArrays",
+                         NSDistinctUnionOfObjectsKeyValueOperator = @"distinctUnionOfObjects",
+                         NSDistinctUnionOfSetsKeyValueOperator = @"distinctUnionOfSets",
+                         NSMaximumKeyValueOperator = @"max", NSMinimumKeyValueOperator = @"min",
+                         NSSumKeyValueOperator = @"sum", NSUnionOfArraysKeyValueOperator = @"unionOfArrays",
+                         NSUnionOfObjectsKeyValueOperator = @"unionOfObjects",
+                         NSUnionOfSetsKeyValueOperator = @"unionOfSets";
 
 // ---- How a class gives and takes a key, looked up once ----
 enum { NONE, METHOD, IVAR, INDEXED, MEMBERS };
@@ -46,8 +48,8 @@ static Ivar ivar_for(Class c, const char *key) {
   return NULL;
 }
 static void find_getter(Access *a, const char *key) {
-  SEL names[] = {selector("get", key, YES, ""), sel_registerName(key), selector("is", key, YES, ""), selector("_get", key, YES, ""),
-                 selector("_", key, NO, "")};
+  SEL names[] = {selector("get", key, YES, ""), sel_registerName(key), selector("is", key, YES, ""),
+                 selector("_get", key, YES, ""), selector("_", key, NO, "")};
   for (int i = 0; i < 5; i++) {
     Method m = names[i] ? class_getInstanceMethod(a->cls, names[i]) : NULL;
     if (!m || method_getNumberOfArguments(m) != 2) continue;
@@ -60,8 +62,14 @@ static void find_getter(Access *a, const char *key) {
   }
   SEL count = selector("countOf", key, YES, "");
   if (has(a->cls, count)) {
-    if (has(a->cls, selector("objectIn", key, YES, "AtIndex:")) || has(a->cls, selector("", key, NO, "AtIndexes:"))) { a->kind = INDEXED; return; }
-    if (has(a->cls, selector("enumeratorOf", key, YES, "")) && has(a->cls, selector("memberOf", key, YES, ":"))) { a->kind = MEMBERS; return; }
+    if (has(a->cls, selector("objectIn", key, YES, "AtIndex:")) || has(a->cls, selector("", key, NO, "AtIndexes:"))) {
+      a->kind = INDEXED;
+      return;
+    }
+    if (has(a->cls, selector("enumeratorOf", key, YES, "")) && has(a->cls, selector("memberOf", key, YES, ":"))) {
+      a->kind = MEMBERS;
+      return;
+    }
   }
   if ((a->ivar = ivar_for(a->cls, key))) { a->kind = IVAR; a->type = plain_type(ivar_getTypeEncoding(a->ivar)); }
 }
@@ -206,8 +214,8 @@ static void set_by_method(id o, SEL sel, IMP imp, const char *t, id value) {
 - (id)member:(id)o { return ((id(*)(id, SEL, id))objc_msgSend)(_target, _member, o); }
 @end
 
-// What -mutableArrayValueForKey: returns. It changes the property through its indexed accessors when it has them, else by
-// setting a changed copy, and tells observers which indexes changed.
+// What -mutableArrayValueForKey: returns. It changes the property through its indexed accessors when it has them, else
+// by setting a changed copy, and tells observers which indexes changed.
 @interface NSKeyValueMutableArray : NSMutableArray {
   @package
   id _target;
@@ -218,7 +226,8 @@ static void set_by_method(id o, SEL sel, IMP imp, const char *t, id value) {
 static void set_quietly(id target, NSString *key, id value) {  // by the class's own setter, past the observing one
   const Access *a = access_to([target class], key, YES);
   if (!a) [target setValue:value forUndefinedKey:key];
-  else if (a->kind == METHOD) set_by_method(target, a->sel, class_getMethodImplementation([target class], a->sel), a->type, value);
+  else if (a->kind == METHOD)
+    set_by_method(target, a->sel, class_getMethodImplementation([target class], a -> sel), a->type, value);
   else object_setIvar(target, a->ivar, [value retain]);
 }
 @implementation NSKeyValueMutableArray
@@ -226,15 +235,22 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 - (NSArray *)now { return [_target valueForKey:_key]; }
 - (NSUInteger)count { return [[self now] count]; }
 - (id)objectAtIndex:(NSUInteger)i { return [[self now] objectAtIndex:i]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return [[self now] countByEnumeratingWithState:s objects:b count:n];
 }
 - (IMP)_apxOwn:(SEL)sel { return class_getMethodImplementation([_target class], sel); }
-- (void)_apxChange:(NSKeyValueChange)kind at:(NSUInteger)i by:(void (^)(NSMutableArray *))edit direct:(SEL)sel object:(id)o {
+- (void)_apxChange:(NSKeyValueChange)kind
+                at:(NSUInteger)i
+                by:(void (^)(NSMutableArray *))edit
+            direct:(SEL)sel
+            object:(id)o {
   NSIndexSet *set = [NSIndexSet indexSetWithIndex:i];
   BOOL tell = [[_target class] automaticallyNotifiesObserversForKey:_key];
   if (tell) [_target willChange:kind valuesAtIndexes:set forKey:_key];
-  if (sel && kind == NSKeyValueChangeInsertion) ((void (*)(id, SEL, id, NSUInteger))[self _apxOwn:sel])(_target, sel, o, i);
+  if (sel && kind == NSKeyValueChangeInsertion)
+    ((void (*)(id, SEL, id, NSUInteger))[self _apxOwn:sel])(_target, sel, o, i);
   else if (sel && kind == NSKeyValueChangeRemoval) ((void (*)(id, SEL, NSUInteger))[self _apxOwn:sel])(_target, sel, i);
   else if (sel) ((void (*)(id, SEL, NSUInteger, id))[self _apxOwn:sel])(_target, sel, i, o);
   else {
@@ -245,14 +261,18 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
   if (tell) [_target didChange:kind valuesAtIndexes:set forKey:_key];
 }
 - (void)insertObject:(id)o atIndex:(NSUInteger)i {
-  [self _apxChange:NSKeyValueChangeInsertion at:i by:^(NSMutableArray *a) { [a insertObject:o atIndex:i]; } direct:_insert object:o];
+  [self _apxChange:NSKeyValueChangeInsertion at:i by:^(NSMutableArray *a) { [a insertObject:o atIndex:i]; }
+            direct:_insert
+            object:o];
 }
 - (void)removeObjectAtIndex:(NSUInteger)i {
-  [self _apxChange:NSKeyValueChangeRemoval at:i by:^(NSMutableArray *a) { [a removeObjectAtIndex:i]; } direct:_remove object:nil];
+  [self _apxChange:NSKeyValueChangeRemoval at:i by:^(NSMutableArray *a) { [a removeObjectAtIndex:i]; } direct:_remove
+            object:nil];
 }
 - (void)replaceObjectAtIndex:(NSUInteger)i withObject:(id)o {
-  [self _apxChange:NSKeyValueChangeReplacement at:i by:^(NSMutableArray *a) { [a replaceObjectAtIndex:i withObject:o]; } direct:_replace
-        object:o];
+  [self _apxChange:NSKeyValueChangeReplacement at:i by:^(NSMutableArray *a) { [a replaceObjectAtIndex:i withObject:o]; }
+            direct:_replace
+            object:o];
 }
 @end
 @interface NSKeyValueMutableSet : NSMutableSet {
@@ -305,8 +325,9 @@ static id collection_proxy(id o, const Access *a) {
 }
 
 static void __attribute__((noreturn)) undefined(id self, NSString *key, const char *method) {
-  NSString *why = [NSString stringWithFormat:@"[<%@ %p> %s]: this class is not key value coding-compliant for the key %@.",
-                                             NSStringFromClass([self class]), self, method, key];
+  NSString *why =
+      [NSString stringWithFormat:@"[<%@ %p> %s]: this class is not key value coding-compliant for the key %@.",
+                                 NSStringFromClass([self class]), self, method, key];
   NSDictionary *info = @{@"NSTargetObjectUserInfoKey" : self, @"NSUnknownUserInfoKey" : key ?: @""};
   @throw [NSException exceptionWithName:NSUndefinedKeyException reason:why userInfo:info];
 }
@@ -343,9 +364,14 @@ static void __attribute__((noreturn)) undefined(id self, NSString *key, const ch
   Class c = object_getClass(self);
   p->_target = [self retain];
   p->_key = [key copy];
-  SEL insert = selector("insertObject:in", k, YES, "AtIndex:"), remove = selector("removeObjectFrom", k, YES, "AtIndex:");
+  SEL insert = selector("insertObject:in", k, YES, "AtIndex:"),
+      remove = selector("removeObjectFrom", k, YES, "AtIndex:");
   SEL replace = selector("replaceObjectIn", k, YES, "AtIndex:withObject:");
-  if (has(c, insert) && has(c, remove)) { p->_insert = insert; p->_remove = remove; if (has(c, replace)) p->_replace = replace; }
+  if (has(c, insert) && has(c, remove)) {
+    p->_insert = insert;
+    p->_remove = remove;
+    if (has(c, replace)) p->_replace = replace;
+  }
   return p;
 }
 - (NSMutableSet *)mutableSetValueForKey:(NSString *)key {
@@ -385,11 +411,13 @@ static BOOL split(NSString *path, NSString **first, NSString **rest) {
 }
 - (NSMutableArray *)mutableArrayValueForKeyPath:(NSString *)path {
   NSString *first, *rest;
-  return split(path, &first, &rest) ? [[self valueForKey:first] mutableArrayValueForKeyPath:rest] : [self mutableArrayValueForKey:path];
+  return split(path, &first, &rest) ? [[self valueForKey:first] mutableArrayValueForKeyPath:rest]
+                                    : [self mutableArrayValueForKey:path];
 }
 - (NSMutableSet *)mutableSetValueForKeyPath:(NSString *)path {
   NSString *first, *rest;
-  return split(path, &first, &rest) ? [[self valueForKey:first] mutableSetValueForKeyPath:rest] : [self mutableSetValueForKey:path];
+  return split(path, &first, &rest) ? [[self valueForKey:first] mutableSetValueForKeyPath:rest]
+                                    : [self mutableSetValueForKey:path];
 }
 - (id)valueForUndefinedKey:(NSString *)key { undefined(self, key, "valueForUndefinedKey:"); }
 - (void)setValue:(id)value forUndefinedKey:(NSString *)key { undefined(self, key, "setValue:forUndefinedKey:"); }
@@ -440,8 +468,8 @@ static id operate(id self, NSString *op, NSString *path) {
   if ([op isEqualToString:@"@unionOfObjects"]) return values;
   if ([op isEqualToString:@"@distinctUnionOfObjects"]) return [[NSOrderedSet orderedSetWithArray:values] array];
   NSMutableArray *all = [NSMutableArray array];
-  if ([op isEqualToString:@"@unionOfArrays"] || [op isEqualToString:@"@distinctUnionOfArrays"] || [op isEqualToString:@"@unionOfSets"] ||
-      [op isEqualToString:@"@distinctUnionOfSets"]) {
+  if ([op isEqualToString:@"@unionOfArrays"] || [op isEqualToString:@"@distinctUnionOfArrays"] ||
+      [op isEqualToString:@"@unionOfSets"] || [op isEqualToString:@"@distinctUnionOfSets"]) {
     for (id inner in self) {
       id v = path ? [inner valueForKeyPath:path] : inner;
       for (id o in v) if (o != [NSNull null]) [all addObject:o];
@@ -461,22 +489,28 @@ static id collection_path(id self, NSString *path) {
 }
 @implementation NSArray (NSKeyValueCoding)
 - (id)valueForKey:(NSString *)key {
-  if ([key hasPrefix:@"@"]) return [key isEqualToString:@"@count"] ? @([self count]) : [super valueForKey:[key substringFromIndex:1]];
+  if ([key hasPrefix:@"@"])
+    return [key isEqualToString:@"@count"] ? @([self count]) : [super valueForKey:[key substringFromIndex:1]];
   NSMutableArray *a = [NSMutableArray arrayWithCapacity:[self count]];
   for (id o in self) [a addObject:[o valueForKey:key] ?: [NSNull null]];
   return [[a copy] autorelease];
 }
-- (id)valueForKeyPath:(NSString *)path { return [path hasPrefix:@"@"] ? collection_path(self, path) : [super valueForKeyPath:path]; }
+- (id)valueForKeyPath:(NSString *)path {
+  return [path hasPrefix:@"@"] ? collection_path(self, path) : [super valueForKeyPath:path];
+}
 - (void)setValue:(id)value forKey:(NSString *)key { for (id o in self) [o setValue:value forKey:key]; }
 @end
 @implementation NSSet (NSKeyValueCoding)
 - (id)valueForKey:(NSString *)key {
-  if ([key hasPrefix:@"@"]) return [key isEqualToString:@"@count"] ? @([self count]) : [super valueForKey:[key substringFromIndex:1]];
+  if ([key hasPrefix:@"@"])
+    return [key isEqualToString:@"@count"] ? @([self count]) : [super valueForKey:[key substringFromIndex:1]];
   NSMutableSet *s = [NSMutableSet set];
   for (id o in self) { id v = [o valueForKey:key]; if (v) [s addObject:v]; }
   return s;
 }
-- (id)valueForKeyPath:(NSString *)path { return [path hasPrefix:@"@"] ? collection_path(self, path) : [super valueForKeyPath:path]; }
+- (id)valueForKeyPath:(NSString *)path {
+  return [path hasPrefix:@"@"] ? collection_path(self, path) : [super valueForKeyPath:path];
+}
 - (void)setValue:(id)value forKey:(NSString *)key { for (id o in self) [o setValue:value forKey:key]; }
 @end
 @implementation NSOrderedSet (NSKeyValueCoding)
@@ -486,7 +520,9 @@ static id collection_path(id self, NSString *path) {
   for (id o in self) [s addObject:[o valueForKey:key] ?: [NSNull null]];
   return s;
 }
-- (id)valueForKeyPath:(NSString *)path { return [path hasPrefix:@"@"] ? collection_path(self, path) : [super valueForKeyPath:path]; }
+- (id)valueForKeyPath:(NSString *)path {
+  return [path hasPrefix:@"@"] ? collection_path(self, path) : [super valueForKeyPath:path];
+}
 - (void)setValue:(id)value forKey:(NSString *)key { for (id o in self) [o setValue:value forKey:key]; }
 @end
 @implementation NSDictionary (NSKeyValueCoding)
