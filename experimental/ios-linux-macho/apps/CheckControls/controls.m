@@ -98,10 +98,13 @@ static void buttons(void) {
   b.contentEdgeInsets = UIEdgeInsetsMake(5, 10, 5, 10);
   NEAR(b.intrinsicContentSize.width - one.width, 20, 1, "insets make it wider");
   [b setTitle:@"Normal and longer" forState:UIControlStateNormal];
-  CHECK(b.intrinsicContentSize.width > one.width + 40, "and so does a longer title", "%g", b.intrinsicContentSize.width);
+  CHECK(b.intrinsicContentSize.width > one.width + 40, "and so does a longer title", "%g",
+        b.intrinsicContentSize.width);
 
   __block int runs = 0;
   UIAction *a = [UIAction actionWithTitle:@"Act" image:nil identifier:nil handler:^(UIAction *x) { runs++; }];
+  SAME([UIButton buttonWithType:UIButtonTypeClose].accessibilityLabel, @"Close", "a close button says so");
+  SAME([UIButton buttonWithType:UIButtonTypeDetailDisclosure].accessibilityLabel, @"More Info", "and one for details");
   UIButton *c = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:a];
   SAME(c.currentTitle, @"Act", "titled by its action");
   [c sendActionsForControlEvents:UIControlEventTouchUpInside];
@@ -127,6 +130,22 @@ static void buttons(void) {
 - (void)textFieldDidBeginEditing:(UITextField *)f { [_log addObject:@"did"]; }
 - (BOOL)textFieldShouldEndEditing:(UITextField *)f { [_log addObject:@"shouldEnd"]; return YES; }
 - (void)textFieldDidEndEditing:(UITextField *)f reason:(UITextFieldDidEndEditingReason)r { [_log addObject:@"end"]; }
+@end
+
+// Shows its own keys, from a controller.
+@interface Keys : UIView
+@end
+@implementation Keys {
+  UIInputViewController *_keys;
+}
+- (BOOL)canBecomeFirstResponder { return YES; }
+- (UIInputViewController *)inputViewController {
+  if (!_keys) {
+    _keys = [[UIInputViewController alloc] init];
+    _keys.view.frame = CGRectMake(0, 0, 100, 180);
+  }
+  return _keys;
+}
 @end
 
 static void fields(UIWindow *w) {
@@ -159,6 +178,58 @@ static void fields(UIWindow *w) {
   [d.log removeAllObjects];
   CHECK([w endEditing:NO] && !f.editing, "endEditing:", "still editing");
   SAME([d.log componentsJoinedByString:@" "], @"shouldEnd end", "what the delegate hears at the end");
+
+  // An input view is as high the third time as the first, and so is an accessory that is as high as its contents.
+  UITextField *other = [[UITextField alloc] initWithFrame:CGRectMake(20, 150, 200, 34)];
+  [w.rootViewController.view addSubview:other];
+  UIPickerView *picker = [[UIPickerView alloc] init];
+  UIView *above = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 10)], *in = [[UIView alloc] init];
+  above.autoresizingMask = UIViewAutoresizingFlexibleHeight;
+  in.translatesAutoresizingMaskIntoConstraints = NO;
+  [above addSubview:in];
+  [NSLayoutConstraint activateConstraints:@[
+    [in.heightAnchor constraintEqualToConstant:40], [in.topAnchor constraintEqualToAnchor:above.topAnchor],
+    [in.bottomAnchor constraintEqualToAnchor:above.bottomAnchor], [in.leadingAnchor constraintEqualToAnchor:above.leadingAnchor],
+  ]];
+  f.inputView = picker;
+  f.inputAccessoryView = above;
+  [f becomeFirstResponder];
+  double first = picker.bounds.size.height;
+  CHECK(first > 200 && above.bounds.size.height == 40, "an input view and an accessory", "%g and %g high", first, above.bounds.size.height);
+  for (int i = 0; i < 2; i++) {
+    [other becomeFirstResponder];
+    CHECK(!picker.window && !above.window, "they go with their field", "still there");
+    [f becomeFirstResponder];
+  }
+  CHECK(picker.bounds.size.height == first, "the input view again", "%g high, was %g", picker.bounds.size.height, first);
+  in.constraints.firstObject.constant = 60;
+  [f reloadInputViews];
+  CHECK(above.bounds.size.height == 60 && above.autoresizingMask != 0, "the accessory again, with more in it", "%g high", above.bounds.size.height);
+  // One that sizes itself, and a controller's in place of the keyboard.
+  UIInputView *bar = [[UIInputView alloc] initWithFrame:CGRectZero inputViewStyle:UIInputViewStyleKeyboard];
+  CHECK(bar.inputViewStyle == UIInputViewStyleKeyboard && bar.backgroundColor, "looks like the keyboard", "%d", (int)bar.inputViewStyle);
+  bar.allowsSelfSizing = YES;
+  UILabel *label = [[UILabel alloc] init];
+  label.text = @"Next";
+  label.translatesAutoresizingMaskIntoConstraints = NO;
+  [bar addSubview:label];
+  [NSLayoutConstraint activateConstraints:@[
+    [label.topAnchor constraintEqualToAnchor:bar.topAnchor constant:8], [label.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
+    [bar.bottomAnchor constraintEqualToAnchor:label.bottomAnchor constant:8], [label.heightAnchor constraintEqualToConstant:30],
+  ]];
+  f.inputAccessoryView = bar;
+  [f reloadInputViews];
+  CHECK(bar.window && bar.bounds.size.height == 46 && !above.window, "an accessory that sizes itself", "%g high", bar.bounds.size.height);
+  [w endEditing:YES];
+  Keys *keys = [[Keys alloc] initWithFrame:CGRectMake(20, 150, 100, 30)];
+  [w.rootViewController.view addSubview:keys];
+  CHECK([keys becomeFirstResponder] && keys.inputViewController.view.window && keys.inputViewController.view.bounds.size.height == 180,
+        "a controller's view in place of the keyboard", "%g high", keys.inputViewController.view.bounds.size.height);
+  CHECK(!bar.window, "without the accessory of the field before", "still there");
+  [keys.inputViewController dismissKeyboard];
+  CHECK(!keys.isFirstResponder, "dismissKeyboard", "still first responder");
+  [keys removeFromSuperview];
+  [other removeFromSuperview];
   [f removeFromSuperview];
 }
 
@@ -187,7 +258,94 @@ static void labels(void) {
   FRAME(v, 0, 0, 12, 7, "an image view as big as its image");
   CHECK(!v.userInteractionEnabled, "which takes no touches", "it does");
   v.image = nil;
-  CHECK(v.intrinsicContentSize.width == UIViewNoIntrinsicMetric, "no image, no size", "%g", v.intrinsicContentSize.width);
+  CHECK(v.intrinsicContentSize.width == UIViewNoIntrinsicMetric, "no image, no size", "%g",
+        v.intrinsicContentSize.width);
+}
+
+// The colour, as RRGGBBAA, at a point of what a view and its subviews draw.
+static unsigned color(UIView *v, double x, double y) {
+  [v layoutIfNeeded];
+  unsigned char p[4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(p, 1, 1, 8, 4, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(rgb);
+  CGContextTranslateCTM(c, 0, 1);
+  CGContextScaleCTM(c, 1, -1);
+  CGContextTranslateCTM(c, -x, -y);
+  [v.layer renderInContext:c];
+  CGContextRelease(c);
+  return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3];
+}
+static UIImage *filled(UIColor *c, double width) {
+  UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(width, 4)];
+  return [r imageWithActions:^(UIGraphicsImageRendererContext *x) {
+    [c setFill];
+    [x fillRect:CGRectMake(0, 0, width, 4)];
+  }];
+}
+#define COLOR(view, x, y, want, name) \
+  do { \
+    unsigned c_ = color(view, x, y); \
+    CHECK(c_ == (want), name, "got %08x", c_); \
+  } while (0)
+
+// The images that apps gave controls before iOS 13 had appearances.
+static void skins(UIWindow *w) {
+  UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:@[ @"", @"", @"" ]];
+  s.frame = CGRectMake(0, 0, 300, 30);
+  s.selectedSegmentIndex = 1;
+  [s setBackgroundImage:filled(UIColor.redColor, 4) forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+  [s setBackgroundImage:filled(UIColor.greenColor, 4) forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
+  [s setDividerImage:filled(UIColor.blueColor, 4) forLeftSegmentState:UIControlStateNormal
+      rightSegmentState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+  COLOR(s, 50, 1, 0xff0000ff, "the image of a segment");
+  COLOR(s, 150, 1, 0x00ff00ff, "of the selected one");
+  COLOR(s, 100, 15, 0x0000ffff, "and between two");
+  COLOR(s, 0, 0, 0xff0000ff, "no round corners");
+  CHECK([s backgroundImageForState:UIControlStateSelected barMetrics:UIBarMetricsDefault] != nil, "can be read", "no");
+
+  UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+  UINavigationItem *first = [[UINavigationItem alloc] initWithTitle:@"First"],
+                   *second = [[UINavigationItem alloc] initWithTitle:@"Second"];
+  UIBarButtonItem *right = [[UIBarButtonItem alloc] initWithTitle:@"Right" style:UIBarButtonItemStylePlain target:nil
+                                                           action:NULL];
+  [right setBackgroundImage:filled(UIColor.greenColor, 4) forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+  [right setBackButtonTitlePositionAdjustment:UIOffsetMake(-1000, 0) forBarMetrics:UIBarMetricsDefault];
+  UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Behind" style:UIBarButtonItemStylePlain target:nil
+                                                          action:NULL];
+  [back setBackButtonBackgroundImage:filled(UIColor.redColor, 4) forState:UIControlStateNormal
+                          barMetrics:UIBarMetricsDefault];
+  second.rightBarButtonItem = right;
+  first.backBarButtonItem = back;
+  bar.items = @[ first, second ];
+  [w.rootViewController.view addSubview:bar];
+  [bar layoutIfNeeded];
+  UIView *r = [right valueForKey:@"view"];
+  CGRect f = [r convertRect:r.bounds toView:bar];
+  CHECK(r != nil && f.size.width > 20, "an item's view", "%g wide", f.size.width);
+  COLOR(bar, f.origin.x + 1, CGRectGetMinY(f) + 1, 0x00ff00ff, "behind an item");
+  SAME(right.title, @"Right", "a moved title of back buttons leaves other items alone");
+  __block UIButton *behind = nil;
+  void (^look)(UIView *) = ^(UIView *v) {
+    for (UIView *b in v.subviews)
+      if ([b isKindOfClass:[UIButton class]] && [b.accessibilityLabel isEqual:@"Behind"]) behind = (UIButton *)b;
+  };
+  look(bar);
+  for (UIView *v in bar.subviews) look(v);
+  SAME(behind.currentAttributedTitle.string, @"Behind", "the back button's title");
+  f = [behind convertRect:behind.bounds toView:bar];
+  COLOR(bar, CGRectGetMaxX(f) - 1, CGRectGetMinY(f) + 1, 0xff0000ff, "behind the back button");
+  [back setBackButtonTitlePositionAdjustment:UIOffsetMake(-1000, 0) forBarMetrics:UIBarMetricsDefault];
+  [bar layoutIfNeeded];
+  CHECK(!behind.currentAttributedTitle.length, "its title moved out of sight", "%s",
+        behind.currentAttributedTitle.string.UTF8String);
+  [bar removeFromSuperview];
+
+  UIPageControl *d = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 0, 100, 26)];
+  d.numberOfPages = 1;
+  [d setIndicatorImage:[filled(UIColor.redColor, 8) imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
+               forPage:0];
+  COLOR(d, 50, 13, 0xff0000ff, "the image of a page");
 }
 
 void controls(UIWindow *w) {
@@ -197,4 +355,5 @@ void controls(UIWindow *w) {
   buttons();
   fields(w);
   labels();
+  skins(w);
 }

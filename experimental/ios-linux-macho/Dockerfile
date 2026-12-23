@@ -24,7 +24,18 @@ FROM tools AS macho
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/ build/cxx-src/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib build/
 COPY experimental/ios-linux-macho/ ./
-RUN python3 build.py frameworks apps && python3 tests/host.py build
+RUN python3 build.py frameworks apps && python3 tests/headers.py && python3 tests/host.py build
+
+# Apps that use open-source libraries, whose sources (checked by SHA-256) are a layer that only fetch.py changes.
+FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS libraries
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /src/experimental/ios-linux-macho
+COPY experimental/ios-linux-macho/thirdparty/fetch.py thirdparty/
+RUN python3 thirdparty/fetch.py build/thirdparty/src
+
+FROM macho AS thirdparty
+COPY --from=libraries /src/experimental/ios-linux-macho/build/thirdparty/src/ build/thirdparty/src/
+RUN python3 build.py thirdparty
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -57,7 +68,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl
 COPY experimental/ios-linux-macho/fixtures/ /opt/apksim-ios-linux/fixtures/
 COPY experimental/ios-linux-macho/tests/ /opt/apksim-ios-linux/tests/
 COPY experimental/ios-linux-macho/apps/ /opt/apksim-ios-linux/apps/
-COPY --from=macho /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
+COPY experimental/ios-linux-macho/thirdparty/ /opt/apksim-ios-linux/thirdparty/
+COPY --from=thirdparty /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
 COPY --from=macho /src/experimental/ios-linux-macho/build/host-check/ /opt/apksim-ios-linux/host-check/
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux
 WORKDIR /opt/apksim-ios-linux

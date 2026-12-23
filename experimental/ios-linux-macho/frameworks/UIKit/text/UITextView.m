@@ -437,10 +437,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (NSString *)_apxPasted:(NSString *)text { return text; }
 - (void)_apxReplace:(NSRange)range with:(id)text {
   range = [self _apxClamp:range];
-  NSAttributedString *new =
-      [ text isKindOfClass : [NSAttributedString class] ]
-          ? text
-          : [ [NSAttributedString alloc] initWithString : text attributes : [self _apxTypingFor:range] ];
+  NSAttributedString *new = text;
+  if (![text isKindOfClass:[NSAttributedString class]])
+    new = [[NSAttributedString alloc] initWithString:text attributes:[self _apxTypingFor:range]];
   [self _apxRecord:range length:new.length];
   [self _apxSwap:range with:new];
 }

@@ -2,10 +2,11 @@
 #include <math.h>
 #include <stdio.h>
 extern int failures, checks;
-#define CHECK(ok, name, ...) \
-  do { \
-    checks++; \
-    if (!(ok)) failures++, printf("FAIL %s: ", name), printf(__VA_ARGS__), printf(" (%s:%d)\n", __FILE_NAME__, __LINE__); \
+#define CHECK(ok, name, ...)                                                                                     \
+  do {                                                                                                           \
+    checks++;                                                                                                    \
+    if (!(ok))                                                                                                   \
+      failures++, printf("FAIL %s: ", name), printf(__VA_ARGS__), printf(" (%s:%d)\n", __FILE_NAME__, __LINE__); \
   } while (0)
 #define NEAR(got, want, by, name) \
   do { \
@@ -36,6 +37,8 @@ void controls(UIWindow *window);
 void controllers(UIWindow *window);
 UIViewController *panel(void);
 UITabBarController *tabs(void);
+void split(UIWindow *window);
+UIViewController *splitDemo(void);
 
 // A data source of arrays of strings and a delegate that writes down what it is told.
 @interface List : NSObject <UITableViewDataSource, UITableViewDelegate>

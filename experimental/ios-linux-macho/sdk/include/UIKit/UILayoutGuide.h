@@ -15,8 +15,8 @@
 @property (nonatomic, readonly) BOOL hasAmbiguousLayout;
 @end
 @interface UITrackingLayoutGuide : UILayoutGuide
-- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(NSUInteger)edge;
-- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenAwayFromEdge:(NSUInteger)edge;
+- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(NSDirectionalRectEdge)edge;
+- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenAwayFromEdge:(NSDirectionalRectEdge)edge;
 - (void)removeAllTrackedConstraints;
 @end
 @interface UIKeyboardLayoutGuide : UITrackingLayoutGuide

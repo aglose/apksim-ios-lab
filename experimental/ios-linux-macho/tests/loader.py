@@ -2,7 +2,9 @@
 """Checks what the runner does with damaged and hostile files: archives, property lists and Mach-O images.
 
 Builds runtime/archive.c and runtime/macho.c for this machine with address and undefined-behaviour sanitizers, so it needs
-only a C compiler, zlib's headers and Python: no arm64 and no frameworks. tests/loader.py [MUTATIONS]
+only a C compiler, zlib's headers and Python: no arm64 and no frameworks.
+
+  tests/loader.py [MUTATIONS [APPS]]     APPS: a folder with .ipa files built here, instead of build/apps, where none are needed
 """
 import concurrent.futures
 import io
@@ -158,7 +160,8 @@ def main():
         (t / "Fat").write_bytes(struct.pack(">7I", 0xcafebabe, 1, 0x0100000c, 0, 4096, len(thin), 12).ljust(4096, b"\0") + thin)
         # Built here: two apps with chained fixups, and a library in the form older Xcodes linked, whichever the fixtures have.
         alone = 0
-        for q in sorted((ROOT / "build" / "apps").glob("*.ipa")):
+        apps = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "build" / "apps"
+        for q in sorted(apps.glob("*.ipa")):
             with zipfile.ZipFile(q) as z:
                 libs = [n for n in z.namelist() if ".app/Frameworks/" in n and n.endswith(".framework/Base")]
                 if not any(".app/Frameworks/" in n for n in z.namelist()) and alone < 2:
@@ -167,6 +170,8 @@ def main():
                 for n in libs:
                     (t / f"{q.stem}-binary").write_bytes(z.read(n))
                     fixtures.append(t / f"{q.stem}-binary")
+        if len(sys.argv) > 2:
+            check(f"apps in {apps}", len(fixtures) > 4, f"only {[f.name for f in fixtures]}")
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             list(pool.map(mutated, [rng.randrange(1 << 40) for _ in range(count // 10)]))
             # In runs of 2000: a loaded image keeps its file mapped, and thousands of mappings make each new one slow.

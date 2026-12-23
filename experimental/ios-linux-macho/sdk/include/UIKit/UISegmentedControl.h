@@ -34,6 +34,9 @@ typedef NS_ENUM(NSInteger, UISegmentedControlStyle) {
 @property (nonatomic, strong) UIColor *selectedSegmentTintColor;
 - (void)setTitleTextAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes forState:(UIControlState)state;
 - (NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(UIControlState)state;
+- (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(NSInteger)barMetrics;
+- (UIImage *)dividerImageForLeftSegmentState:(UIControlState)leftState rightSegmentState:(UIControlState)rightState
+                                  barMetrics:(NSInteger)barMetrics;
 - (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(NSInteger)barMetrics;
 - (void)setDividerImage:(UIImage *)image forLeftSegmentState:(UIControlState)left rightSegmentState:(UIControlState)right
              barMetrics:(NSInteger)barMetrics;

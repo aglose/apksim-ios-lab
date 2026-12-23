@@ -9,14 +9,14 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
 @implementation SKRequest {
   id _answer;
 }
-- (void)answer {}  // on the main thread
+- (void)_apxAnswer {}  // on the main thread
 - (void)start {
   __weak SKRequest *weak = self;
   ApxCancel(_answer);
-  _answer = ApxAfter(0.1, ^{ [weak answer]; });
+  _answer = ApxAfter(0.1, ^{ [weak _apxAnswer]; });
 }
 - (void)cancel { ApxCancel(_answer); }
-- (void)finish {
+- (void)_apxFinish {
   if ([_delegate respondsToSelector:@selector(requestDidFinish:)]) [_delegate requestDidFinish:self];
 }
 @end
@@ -37,17 +37,17 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
   if ((self = [super init])) _identifiers = [identifiers copy];
   return self;
 }
-- (void)answer {
+- (void)_apxAnswer {
   apx_log("StoreKit: there is no store here, so every product identifier is invalid");
   id<SKProductsRequestDelegate> d = self.delegate;
   [d productsRequest:self
       didReceiveResponse:[[SKProductsResponse alloc] initApxInvalid:_identifiers.allObjects ?: @[]]];
-  [self finish];
+  [self _apxFinish];
 }
 @end
 @implementation SKReceiptRefreshRequest
 - (instancetype)initWithReceiptProperties:(NSDictionary *)properties { return [super init]; }
-- (void)answer {
+- (void)_apxAnswer {
   NSError *e = [NSError errorWithDomain:SKErrorDomain code:SKErrorUnknown
                                userInfo:@{NSLocalizedDescriptionKey : @"Cannot connect to iTunes Store"}];
   if ([self.delegate respondsToSelector:@selector(request:didFailWithError:)])
@@ -70,15 +70,15 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
   if ((self = [super init])) _quantity = 1;
   return self;
 }
-- (id)as:(Class)type {
+- (id)_apxAs:(Class)type {
   SKPayment *p = [type new];
   p.productIdentifier = _productIdentifier;
   p.applicationUsername = _applicationUsername;
   p.quantity = _quantity;
   return p;
 }
-- (id)copyWithZone:(NSZone *)zone { return [self as:[SKPayment class]]; }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [self as:[SKMutablePayment class]]; }
+- (id)copyWithZone:(NSZone *)zone { return [self _apxAs:[SKPayment class]]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxAs:[SKMutablePayment class]]; }
 @end
 @implementation SKMutablePayment
 @dynamic productIdentifier, applicationUsername, quantity;
@@ -109,7 +109,7 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
 - (NSArray *)transactionObservers { return _observers.allObjects; }
 - (void)addTransactionObserver:(id<SKPaymentTransactionObserver>)observer { [_observers addObject:observer]; }
 - (void)removeTransactionObserver:(id<SKPaymentTransactionObserver>)observer { [_observers removeObject:observer]; }
-- (void)tell:(SKPaymentTransaction *)t {
+- (void)_apxTell:(SKPaymentTransaction *)t {
   for (id<SKPaymentTransactionObserver> o in self.transactionObservers)
     [o paymentQueue:self updatedTransactions:@[ t ]];
 }
@@ -120,12 +120,12 @@ NSString *const SKStoreProductParameterITunesItemIdentifier = @"id";
   SKPaymentTransaction *t = [SKPaymentTransaction new];
   t.payment = [payment copy];
   [_transactions addObject:t];
-  ApxOnMain(^{ [self tell:t]; });
+  ApxOnMain(^{ [self _apxTell:t]; });
   ApxAfter(0.5, ^{
     t.transactionState = SKPaymentTransactionStateFailed;
     t.error = [NSError errorWithDomain:SKErrorDomain code:SKErrorUnknown
                               userInfo:@{NSLocalizedDescriptionKey : @"Cannot connect to iTunes Store"}];
-    [self tell:t];
+    [self _apxTell:t];
   });
 }
 - (void)finishTransaction:(SKPaymentTransaction *)t {

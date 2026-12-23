@@ -65,7 +65,12 @@
   [menu setTitle:@"Menu" forState:UIControlStateNormal];
   menu.showsMenuAsPrimaryAction = YES;
   __weak Panel *me = self;
-  UIAction *first = [UIAction actionWithTitle:@"First" image:nil identifier:nil handler:^(UIAction *a) { [me say:@"first"]; }];
+  UIAction *first = [UIAction actionWithTitle:@"First"
+                                        image:nil
+                                   identifier:nil
+                                      handler:^(UIAction *a) {
+                                        [me say:@"first"];
+                                      }];
   UIAction *second = [UIAction actionWithTitle:@"Second" image:nil identifier:nil
                                        handler:^(UIAction *a) { [me say:@"second"]; }];
   menu.menu = [UIMenu menuWithTitle:@"" children:@[ first, second ]];
@@ -105,7 +110,9 @@
   for (int i = 1; i <= 20; i++)
     [a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"Choice %d", i]
                                           style:UIAlertActionStyleDefault
-                                        handler:^(UIAlertAction *x) { [self say:[@"chose " stringByAppendingString:x.title]]; }]];
+                                        handler:^(UIAlertAction *x) {
+                                          [self say:[@"chose " stringByAppendingString:x.title]];
+                                        }]];
   [a addAction:[UIAlertAction actionWithTitle:@"Never mind" style:UIAlertActionStyleCancel handler:nil]];
   [self presentViewController:a animated:YES completion:nil];
 }

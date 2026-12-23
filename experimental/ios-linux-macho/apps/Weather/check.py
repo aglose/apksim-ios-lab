@@ -124,6 +124,12 @@ def check(app):
     app.wait_text(re.compile("^Londrina"))
     app.expect(server.queries == ["lon"], f"typing lon sent {server.queries}")
     app.shot("search")
+    # The search field is in the title's place, beside the upper one of two "Cities"; the other is behind the sheet.
+    back = min((n for n in app.nodes() if "Cities" in (n.text, n.desc)), key=lambda n: n.rect[1])
+    field = next(n for n in app.nodes() if "lon" == n.text)
+    off = (field.rect[1] + field.rect[3] - back.rect[1] - back.rect[3]) / 2 / scale
+    app.expect(abs(off) <= 1.5, f"the search field is {off:.1f} points off the middle of the bar")
+    app.expect(field.rect[0] > back.rect[2], f"the search field at {field.rect} covers the back button at {back.rect}")
     for _ in "lon":
         app.cmd("key DEL")
     app.no_text(re.compile("^London"))

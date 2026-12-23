@@ -12,6 +12,7 @@ static const NSUInteger FTMaxRunning = 2;
 	NSMutableArray<FTDownload *> *_downloads;
 	NSMutableDictionary<NSString *, NSURLSessionDownloadTask *> *_tasks;	// by the download's identifier
 	NSMutableSet<NSString *> *_suspended;	// were running when the app went away
+	NSMutableSet<NSString *> *_pausing;	// paused, but the resume data is not here yet
 	NSURLSession *_session;
 	NSURL *_support;
 	dispatch_source_t _saveTimer;
@@ -47,6 +48,7 @@ static const NSUInteger FTMaxRunning = 2;
 		}
 		_tasks = [NSMutableDictionary dictionary];
 		_suspended = [NSMutableSet set];
+		_pausing = [NSMutableSet set];
 		_overallProgress = [NSProgress discreteProgressWithTotalUnitCount:0];
 
 		NSOperationQueue *queue = [[NSOperationQueue alloc] init];
@@ -116,7 +118,7 @@ static const NSUInteger FTMaxRunning = 2;
 	// The oldest is at the end.
 	for (FTDownload *download in _downloads.reverseObjectEnumerator) {
 		if ([self countOfState:FTDownloadStateRunning] >= FTMaxRunning) break;
-		if (download.state == FTDownloadStateWaiting) [self start:download];
+		if (download.state == FTDownloadStateWaiting && ![_pausing containsObject:download.identifier]) [self start:download];
 	}
 	_busy = self.activeCount > 0;
 	[self didChange];
@@ -147,6 +149,7 @@ static const NSUInteger FTMaxRunning = 2;
 - (void)pause:(FTDownload *)download completion:(dispatch_block_t)completion {
 	NSURLSessionDownloadTask *task = _tasks[download.identifier];
 	[_tasks removeObjectForKey:download.identifier];
+	if (task) [_pausing addObject:download.identifier];
 	if (download.state == FTDownloadStateWaiting || download.state == FTDownloadStateRunning) download.state = FTDownloadStatePaused;
 	[self startWaiting];
 	if (!task) {
@@ -156,8 +159,9 @@ static const NSUInteger FTMaxRunning = 2;
 	[task cancelByProducingResumeData:^(NSData *resumeData) {
 		dispatch_async(dispatch_get_main_queue(), ^{
 			// nil when the server cannot continue a transfer: it starts again from the beginning then.
-			if (download.state == FTDownloadStatePaused) download.resumeData = resumeData;
-			[self didChange];
+			download.resumeData = resumeData;
+			[self->_pausing removeObject:download.identifier];
+			[self startWaiting]; // it may have been resumed in the meantime
 			if (completion) completion();
 		});
 	}];

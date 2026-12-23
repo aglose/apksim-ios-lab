@@ -119,13 +119,44 @@ NSString *APXPattern(const char *pattern, NSString *a0, NSString *a1) {
   APXBufPattern(&b, pattern, a0, a1);
   return APXBufString(&b);
 }
+// "A y B", but "A e Italia"; in Hebrew the "and" is a letter, with a dash before what is not Hebrew. As ICU does it.
+static const char *before_item(const char *pattern, NSString *item) {
+  unichar c[3] = {0};
+  [item getCharacters:c range:NSMakeRange(0, MIN(item.length, 3))];
+  if (!strcmp(pattern, "{0} y {1}")) {
+    BOOL i = (c[0] | 32) == 'i', hi = (c[0] | 32) == 'h' && (c[1] | 32) == 'i';
+    if (i || (hi && (c[2] | 32) != 'a' && (c[2] | 32) != 'e')) return "{0} e {1}";
+  }
+  BOOL hebrew = (c[0] >= 0x590 && c[0] < 0x600) || (c[0] >= 0xfb1d && c[0] < 0xfb50);
+  if (!hebrew && !strcmp(pattern, "{0} ו{1}")) return "{0} ו-{1}";
+  return pattern;
+}
 NSString *APXJoinList(int loc, const char *kind, NSArray<NSString *> *items) {
   NSUInteger n = items.count;
   if (n < 2) return n ? [items[0] copy] : @"";
-  if (n == 2) return APXPattern(APXLocF(loc, "l.%s.2", kind) ?: "{0}, {1}", items[0], items[1]);
-  NSString *text = APXPattern(APXLocF(loc, "l.%s.e", kind) ?: "{0}, {1}", items[n - 2], items[n - 1]);
+  const char *last = before_item(APXLocF(loc, n == 2 ? "l.%s.2" : "l.%s.e", kind) ?: "{0}, {1}", items[n - 1]);
+  if (n == 2) return APXPattern(last, items[0], items[1]);
+  NSString *text = APXPattern(last, items[n - 2], items[n - 1]);
   for (NSUInteger i = n - 2; i-- > 1;) text = APXPattern(APXLocF(loc, "l.%s.m", kind) ?: "{0}, {1}", items[i], text);
   return APXPattern(APXLocF(loc, "l.%s.s", kind) ?: "{0}, {1}", items[0], text);
+}
+unichar APXZeroDigit(int loc) {
+  static _Atomic unichar known[256];
+  unichar zero = known[loc & 255];
+  if (!zero) known[loc & 255] = zero = [APXLocString(loc, "n.zero") ?: @"0" characterAtIndex:0];
+  return zero;
+}
+NSString *APXLocalDigits(int loc, NSString *text) {
+  unichar zero = APXZeroDigit(loc);
+  if (zero == '0') return text;
+  APXStr s = APXStrOpen(text);
+  APXBuf b = {0};
+  for (NSUInteger i = 0; i < s.n; i++) {
+    unichar c = APXAt(&s, i);
+    APXBufChar(&b, c >= '0' && c <= '9' ? zero + c - '0' : c);
+  }
+  APXStrClose(&s);
+  return APXBufString(&b);
 }
 NSString *APXCapitalizeFirst(NSString *s) {
   if (!s.length) return s;
@@ -150,6 +181,7 @@ static int data_for(const char *lang, const char *script, const char *region) {
   char name[32];
   if (!*lang || !strcmp(lang, "root") || !strcmp(lang, "und")) return find_locale("en");
   if (!strcmp(lang, "no") || !strcmp(lang, "nn")) lang = "nb";
+  if (!strcmp(lang, "iw")) lang = "he";
   if (!strcmp(lang, "zh")) {
     BOOL hant = *script ? !strcmp(script, "Hant") : has_region(region, "TW HK MO");
     if (hant) return find_locale(has_region(region, "HK MO") ? "zh_Hant_HK" : "zh_Hant");
@@ -231,6 +263,10 @@ const char *APXLocaleRegion(NSLocale *locale) {
   parse_identifier(identifier, _language, _script, _region, _variant, keywords);
   _keywords = [keywords copy];
   _data = data_for(_language, _script, _region);
+  NSString *digits = _keywords[@"numbers"];  // the Emirates write Arabic with 0...9
+  if ([digits isEqualToString:@"latn"] && APXZeroDigit(_data) == 0x660) _data = find_locale("ar_AE");
+  else if (digits.length && ![digits isEqualToString:APXZeroDigit(_data) == '0' ? @"latn" : @"arab"])
+    apx_gap("NSLocale: digits other than the language's own (@numbers=)");
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
@@ -272,11 +308,11 @@ const char *APXLocaleRegion(NSLocale *locale) {
 - (NSUInteger)hash { return _identifier.hash; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p> %@", [self class], self, _identifier]; }
 
-- (NSString *)measurementSystem {
+- (NSString *)_apxMeasurementSystem {
   const char *s = APXRootData("ms", APXLocaleRegion(self)) ?: "metric";
   return !strcmp(s, "US") ? @"U.S." : !strcmp(s, "UK") ? @"U.K." : @"Metric";
 }
-- (BOOL)usesMetricSystem { return ![self.measurementSystem isEqualToString:@"U.S."]; }
+- (BOOL)usesMetricSystem { return ![self._apxMeasurementSystem isEqualToString:@"U.S."]; }
 - (NSString *)decimalSeparator { return APXLocString(_data, "n.dec"); }
 - (NSString *)groupingSeparator { return APXLocString(_data, "n.grp"); }
 - (NSString *)currencyCode {
@@ -303,7 +339,7 @@ const char *APXLocaleRegion(NSLocale *locale) {
   if ([key isEqual:NSLocaleVariantCode]) return self.variantCode;
   if ([key isEqual:NSLocaleCollationIdentifier]) return self.collationIdentifier;
   if ([key isEqual:NSLocaleUsesMetricSystem]) return @(self.usesMetricSystem);
-  if ([key isEqual:NSLocaleMeasurementSystem]) return self.measurementSystem;
+  if ([key isEqual:NSLocaleMeasurementSystem]) return self._apxMeasurementSystem;
   if ([key isEqual:NSLocaleDecimalSeparator]) return self.decimalSeparator;
   if ([key isEqual:NSLocaleGroupingSeparator]) return self.groupingSeparator;
   if ([key isEqual:NSLocaleCurrencySymbol]) return self.currencySymbol;

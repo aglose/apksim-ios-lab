@@ -53,12 +53,22 @@ static char kSource;
         c->_languages = [(bundle ?: [NSBundle mainBundle]).preferredLocalizations copy];
         c->_languageNames = calloc(c->_languages.count + 1, sizeof(char *));
         for (NSUInteger i = 0; i < c->_languages.count; i++) c->_languageNames[i] = c->_languages[i].UTF8String;
+        [[NSNotificationCenter defaultCenter] addObserver:c
+                                                 selector:@selector(_apxForget)
+                                                     name:UIApplicationDidReceiveMemoryWarningNotification
+                                                   object:nil];
       } else {
         apx_gap([NSString stringWithFormat:@"Assets.car: %@ is not a catalog this reader knows", path].UTF8String);
       }
     }
     all[folder] = c ?: [NSNull null];
     return c;
+  }
+}
+// Images in use stay with who uses them.
+- (void)_apxForget {
+  @synchronized(self) {
+    [_images removeAllObjects];
   }
 }
 - (ApxCarTraits)traits:(UITraitCollection *)t {

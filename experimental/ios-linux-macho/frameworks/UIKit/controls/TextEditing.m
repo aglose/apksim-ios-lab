@@ -1,6 +1,7 @@
 // Positions and ranges of text inputs, the keyboard's state and notifications, and the `type` command.
 #import "Controls_Private.h"
 #import "TextEditing_Private.h"
+#include <objc/runtime.h>
 
 @implementation UITextPosition
 @end
@@ -112,7 +113,9 @@ static UIView *shown_accessory, *shown_input;
 static CGFloat shown_height;  // of the keyboard with its accessory; 0 = hidden
 static BOOL settling;         // a change of first responder is being worked out: hide and show make one step
 static __weak UIResponder *accessory_owner;  // whose accessory it is; views inside of it can be first responder too
-static BOOL accessory_fits, accessory_stale;  // as high as its contents, which may have changed
+static BOOL accessory_fits;  // as high as its contents...
+__weak UIView *apx_fitting_accessory;
+BOOL apx_accessory_stale;  // ...which may have changed
 
 static UIWindow *window_of(UIResponder *responder) {
   for (UIResponder *r = responder; r; r = r.nextResponder) {
@@ -150,20 +153,26 @@ static void place(UIView *view, CGRect frame, UIWindow *window) {
 static BOOL inside(UIResponder *responder, UIView *view) {
   return view && [responder isKindOfClass:[UIView class]] && [(UIView *)responder isDescendantOfView:view];
 }
+UIResponder *apx_accessory_owner(UIResponder *responder) { return inside(responder, shown_accessory) ? accessory_owner : nil; }
 // The responder's own, or the next one's up the chain, such as a view controller's for the text fields in it.
 static UIView *find_accessory(UIResponder *responder) {
   if (inside(responder, shown_accessory)) return shown_accessory;
   for (UIResponder *r = responder; r; r = r.nextResponder) {
-    UIView *v = r.inputAccessoryView;
+    UIView *v = r.inputAccessoryView ?: r.inputAccessoryViewController.view;
     if (!v) continue;
     accessory_owner = r;
     return v;
   }
   return nil;
 }
+// Its constraints say how high it is, not its frame.
+static BOOL sizes_itself(UIView *view) {
+  return view.autoresizingMask & UIViewAutoresizingFlexibleHeight ||
+         ([view isKindOfClass:[UIInputView class]] && ((UIInputView *)view).allowsSelfSizing);
+}
 static double accessory_height(UIView *accessory, UIWindow *window, double keyboard) {
   CGRect screen = window ? window.bounds : UIScreen.mainScreen.bounds;
-  if (accessory != shown_accessory) accessory_fits = accessory.autoresizingMask & UIViewAutoresizingFlexibleHeight;
+  if (accessory != shown_accessory) accessory_fits = sizes_itself(accessory);
   double h = accessory.bounds.size.height;
   if (accessory_fits) {  // in its place first, for the part of it that is over the home indicator
     if (window) place(accessory, CGRectMake(0, CGRectGetMaxY(screen) - keyboard - h, screen.size.width, h), window);
@@ -179,7 +188,7 @@ static double accessory_height(UIView *accessory, UIWindow *window, double keybo
 static void update_keyboard(UIResponder *responder) {
   UIWindow *window = window_of(responder);
   CGRect screen = window ? window.bounds : UIScreen.mainScreen.bounds;
-  accessory_stale = NO;
+  apx_accessory_stale = NO;
   BOOL keys = [responder conformsToProtocol:@protocol(UIKeyInput)];
   UIResponder *from_here = responder;
   if ([responder isKindOfClass:[UITextView class]] && !((UITextView *)responder).editable)
@@ -189,7 +198,7 @@ static void update_keyboard(UIResponder *responder) {
     UIViewController *above = ((UIViewController *)responder).presentedViewController;
     if (above && !above.beingDismissed) from_here = nil;
   }
-  UIView *input = from_here.inputView, *accessory = find_accessory(from_here);
+  UIView *input = from_here.inputView ?: from_here.inputViewController.view, *accessory = find_accessory(from_here);
   BOOL wants = keys || input || accessory;
   double height = 0, extra = 0;
   if (wants) {
@@ -197,12 +206,18 @@ static void update_keyboard(UIResponder *responder) {
     height = keys ? (safe > 0 ? 336 : 260) : 0;
     if (screen.size.width > screen.size.height) height = MIN(height, 209);
     if (input) {
-      height = input.bounds.size.height;
+      height = [input isKindOfClass:[UIInputView class]] && ((UIInputView *)input).allowsSelfSizing ? 0 : input.bounds.size.height;
       if (height <= 0) height = [input systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height;
       if (height <= 0) height = 260;
-      if (input.autoresizingMask & UIViewAutoresizingFlexibleHeight || [input isKindOfClass:[UIPickerView class]] ||
-          [input isKindOfClass:[UIDatePicker class]])
-        height += safe;
+      // These reach over the home indicator. Shown before, their height has that part already.
+      static char heights;  // @[ its own, as shown ]
+      NSArray<NSNumber *> *was = objc_getAssociatedObject(input, &heights);
+      if (was || input.autoresizingMask & UIViewAutoresizingFlexibleHeight ||
+          [input isKindOfClass:[UIPickerView class]] || [input isKindOfClass:[UIDatePicker class]]) {
+        double own = was && was[1].doubleValue == height ? was[0].doubleValue : height;
+        height = own + safe;
+        objc_setAssociatedObject(input, &heights, @[ @(own), @(height) ], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      }
     }
     if (accessory) extra = accessory_height(accessory, window, height);
   }
@@ -213,6 +228,10 @@ static void update_keyboard(UIResponder *responder) {
   shown_accessory = wants ? accessory : nil;
   if (shown_input) place(shown_input, CGRectMake(0, bottom - height, screen.size.width, height), window);
   if (shown_accessory) place(shown_accessory, CGRectMake(0, bottom - total, screen.size.width, extra), window);
+  // place() set the mask, which has to say the same when the accessory is shown the next time.
+  if (accessory_fits) shown_accessory.autoresizingMask |= UIViewAutoresizingFlexibleHeight;
+  apx_fitting_accessory = accessory_fits ? shown_accessory : nil;
+  apx_accessory_stale = NO;
   if (total == before) return;
   shown_height = total;
   apx_keyboard_guide_changed();
@@ -235,9 +254,9 @@ static void update_keyboard(UIResponder *responder) {
 
 void apx_input_view_changed(UIView *view) {
   static BOOL measuring;
-  if (!view) accessory_stale = YES;
+  if (!view) apx_accessory_stale = YES;
   if (!view || view != shown_accessory || !accessory_fits || measuring) return;
-  accessory_stale = YES;
+  apx_accessory_stale = YES;
   // Its own frame at once: this can come from its layoutSubviews, and the old height would contradict its constraints.
   measuring = YES;
   CGRect f = view.frame;
@@ -246,7 +265,7 @@ void apx_input_view_changed(UIView *view) {
   measuring = NO;
 }
 void apx_input_views_layout(void) {
-  if (accessory_stale && current) update_keyboard(current);
+  if (apx_accessory_stale && current) update_keyboard(current);
 }
 
 static BOOL on_screen(UIResponder *r) {
@@ -267,7 +286,7 @@ void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
     // From one field straight to the next the keyboard stays: wait to see whether another one takes over.
     settling = YES;
     // The accessory stays when a view inside of it resigns: its owner takes over again.
-    UIResponder *owner = inside(before, shown_accessory) ? accessory_owner : nil;
+    UIResponder *owner = apx_accessory_owner(before);
     dispatch_async(dispatch_get_main_queue(), ^{
       settling = NO;
       if (!current && on_screen(owner)) [owner becomeFirstResponder];

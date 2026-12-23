@@ -5,7 +5,8 @@
 - (void)_apxSetUpMenus {
   UIContextMenuInteraction *mine = nil;
   for (id<UIInteraction> i in self.interactions)
-    if ([i isKindOfClass:[UIContextMenuInteraction class]] && ((UIContextMenuInteraction *)i).delegate == (id)self) mine = i;
+    if ([i isKindOfClass:[UIContextMenuInteraction class]] && ((UIContextMenuInteraction *)i).delegate == (id)self)
+      mine = i;
   BOOL wanted =
       [self.delegate respondsToSelector:@selector(tableView:contextMenuConfigurationForRowAtIndexPath:point:)];
   if (wanted && !mine) [self addInteraction:[[UIContextMenuInteraction alloc] initWithDelegate:(id)self]];
@@ -15,7 +16,8 @@
                         configurationForMenuAtLocation:(CGPoint)p {
   NSIndexPath *path = self.editing ? nil : [self indexPathForRowAtPoint:p];
   id<UITableViewDelegate> d = self.delegate;
-  if (!path || ![d respondsToSelector:@selector(tableView:contextMenuConfigurationForRowAtIndexPath:point:)]) return nil;
+  if (!path || ![d respondsToSelector:@selector(tableView:contextMenuConfigurationForRowAtIndexPath:point:)])
+    return nil;
   return [d tableView:self contextMenuConfigurationForRowAtIndexPath:path point:p];
 }
 - (CGRect)_apxMenuPlace:(CGPoint)p {

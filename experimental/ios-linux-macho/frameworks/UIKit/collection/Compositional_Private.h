@@ -1,7 +1,7 @@
 #import "Collection_Private.h"
 
-// How one item or group is to be laid out, compiled from the objects of the app so that thousands of groups can be placed
-// without messaging. Axes: 0 across the screen, 1 down.
+// How one item or group is to be laid out, compiled from the objects of the app so that thousands of groups can be
+// placed without messaging. Axes: 0 across the screen, 1 down.
 typedef struct {
   enum { ApxFractionOfWidth, ApxFractionOfHeight, ApxAbsolute, ApxEstimated, ApxUniform } type;
   double value;
@@ -52,7 +52,10 @@ double apx_length(ApxDim dim, const double room[2]);
 
 @interface UICollectionLayoutListConfiguration (ApxList)
 // item -1: a header or footer
-- (void)_apxDress:(UICollectionViewLayoutAttributes *)a item:(NSInteger)item of:(NSInteger)count section:(NSInteger)section;
+- (void)_apxDress:(UICollectionViewLayoutAttributes *)a
+             item:(NSInteger)item
+               of:(NSInteger)count
+          section:(NSInteger)section;
 - (double)_apxSpaceAbove:(NSInteger)section;
 - (BOOL)_apxSwipes;
 @end

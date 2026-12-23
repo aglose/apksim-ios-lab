@@ -5,6 +5,8 @@ import re
 ARGS = ["--locale", "en_US", "--timezone", "America/New_York"]
 SAMPLES = ["Groceries", "Café ideas", "Call the plumber", "Zürich trip", "Books to read"]
 SCALE = 2
+# On iOS other apps and services are in the sheet too; Notes needs its Copy only, which works.
+GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
 
 
 def width(app):
@@ -128,11 +130,13 @@ def list_and_search(app):
 
 def pin_and_reorder(app):
     pinned = ["Zürich trip", "Books to read", "Groceries"]
+    top = app.wait_text("Today").rect[1]
     for name in pinned:
         slide(app, name, 200)
         app.tap_text("Pin")
         app.no_text("Pin")
-    app.wait_text("Pinned")
+    app.settle()
+    app.expect(app.wait_text("Pinned").rect[1] == top, "the new first section is not at the top of the list")
     app.no_text("Previous 7 Days")  # its only note moved
     app.expect(order(app, SAMPLES) == pinned + ["Café ideas", "Call the plumber"], f"pinned first: {order(app, SAMPLES)}")
 

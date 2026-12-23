@@ -4,6 +4,16 @@
 #define HIGH(f) [NSCollectionLayoutDimension fractionalHeightDimension:f]
 #define EXACT(v) [NSCollectionLayoutDimension absoluteDimension:v]
 #define ABOUT(v) [NSCollectionLayoutDimension estimatedDimension:v]
+@interface OwnBadge : Header
+@end
+@implementation OwnBadge
+- (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)a {
+  a = [a copy];
+  a.size = CGSizeMake(40, 16);
+  return a;
+}
+@end
+
 static NSCollectionLayoutSize *size(NSCollectionLayoutDimension *w, NSCollectionLayoutDimension *h) {
   return [NSCollectionLayoutSize sizeWithWidthDimension:w heightDimension:h];
 }
@@ -17,8 +27,10 @@ static UICollectionView *show(NSCollectionLayoutSection *section, Source *s) {
   return grid([[UICollectionViewCompositionalLayout alloc] initWithSection:section], CGRectMake(0, 0, 320, 400), s);
 }
 static NSCollectionLayoutBoundarySupplementaryItem *edge(double height, NSString *kind, NSRectAlignment alignment) {
-  return [NSCollectionLayoutBoundarySupplementaryItem boundarySupplementaryItemWithLayoutSize:size(WIDE(1), EXACT(height))
-                                                                                  elementKind:kind alignment:alignment];
+  return
+      [NSCollectionLayoutBoundarySupplementaryItem boundarySupplementaryItemWithLayoutSize:size(WIDE(1), EXACT(height))
+                                                                               elementKind:kind
+                                                                                 alignment:alignment];
 }
 static CGRect extra(UICollectionView *v, NSString *kind, NSIndexPath *p) {
   return [v layoutAttributesForSupplementaryElementOfKind:kind atIndexPath:p].frame;
@@ -36,7 +48,7 @@ static UIScrollView *sideways(UICollectionView *v) {
 
 void check_compositional(void) {
   NSString *const head = UICollectionElementKindSectionHeader, *const foot = UICollectionElementKindSectionFooter;
-  // Three to a line, with insets around each: 300 wide inside the section's insets, 100 for each, 90 without its insets.
+  // Three to a line: 300 inside the section's insets, 100 for each, 90 without the item's own insets.
   NSCollectionLayoutItem *i = item(WIDE(1.0 / 3), HIGH(1));
   i.contentInsets = NSDirectionalEdgeInsetsMake(5, 5, 5, 5);
   NSCollectionLayoutSection *s = [NSCollectionLayoutSection sectionWithGroup:across(WIDE(1), EXACT(100), @[ i ])];
@@ -138,8 +150,11 @@ void check_compositional(void) {
   done(v);
   // Two to a line: the line is as high as the higher one, and with uniform dimensions both are.
   for (int uniform = 0; uniform < 2; uniform++) {
-    NSCollectionLayoutDimension *h = uniform ? [NSCollectionLayoutDimension uniformAcrossSiblingsWithEstimate:44] : ABOUT(44);
-    g = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:size(WIDE(1), ABOUT(44)) subitem:item(WIDE(0.5), h) count:2];
+    NSCollectionLayoutDimension *h =
+        uniform ? [NSCollectionLayoutDimension uniformAcrossSiblingsWithEstimate:44] : ABOUT(44);
+    g = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:size(WIDE(1), ABOUT(44))
+                                                       subitem:item(WIDE(0.5), h)
+                                                         count:2];
     v = show([NSCollectionLayoutSection sectionWithGroup:g], sized);
     RECT(at(v, 0, 0), 0, 0, 160, uniform ? 40 : 30);
     RECT(at(v, 0, 1), 160, 0, 160, 40);
@@ -147,7 +162,8 @@ void check_compositional(void) {
     RECT(at(v, 0, 5), 160, 100, 160, 40);
     done(v);
   }
-  // Tags: widths of 60, 110 and 160 in lines, 10 apart. 60 + 110 = 180 and 160 does not fit; 160 + 60 = 230; 110 + 160 = 280.
+  // Tags: widths of 60, 110 and 160 in lines, 10 apart: 60 and 110 make 180, and 160 does not fit; then 160 and 60,
+  // 230; then 110 and 160, 280.
   Source *tags = [Source counts:@[ @6 ]];
   tags.cellIdentifier = @"sized";
   tags.dress = ^(SizedCell *c, NSIndexPath *p) { [c wantWidth:60 + 50 * (p.item % 3) height:24]; };
@@ -226,7 +242,8 @@ void check_compositional(void) {
   NSCollectionLayoutBoundarySupplementaryItem *pinned = edge(30, head, NSRectAlignmentTop);
   pinned.pinToVisibleBounds = YES;
   s.boundarySupplementaryItems = @[ pinned, edge(20, foot, NSRectAlignmentBottom) ];
-  NSCollectionLayoutDecorationItem *back = [NSCollectionLayoutDecorationItem backgroundDecorationItemWithElementKind:@"back"];
+  NSCollectionLayoutDecorationItem *back =
+      [NSCollectionLayoutDecorationItem backgroundDecorationItemWithElementKind:@"back"];
   back.contentInsets = NSDirectionalEdgeInsetsMake(30, 0, 0, 0);
   s.decorationItems = @[ back ];
   UICollectionViewCompositionalLayoutConfiguration *c = [[UICollectionViewCompositionalLayoutConfiguration alloc] init];
@@ -272,6 +289,21 @@ void check_compositional(void) {
   INT([v visibleSupplementaryViewsOfKind:head].count, 5);
   done(v);
 
+  // One that says how big it is keeps its middle on the corner.
+  badge = [NSCollectionLayoutSupplementaryItem supplementaryItemWithLayoutSize:size(ABOUT(20), ABOUT(20))
+                                                                   elementKind:head
+                                                               containerAnchor:corner];
+  i = [NSCollectionLayoutItem itemWithLayoutSize:size(EXACT(100), EXACT(100)) supplementaryItems:@[ badge ]];
+  s = [NSCollectionLayoutSection sectionWithGroup:across(WIDE(1), EXACT(100), @[ i ])];
+  v = show(s, nil);
+  [v registerClass:[OwnBadge class] forSupplementaryViewOfKind:head withReuseIdentifier:@"header"];
+  Source *five = [Source counts:@[ @5 ]];
+  v.dataSource = five;
+  [v layoutIfNeeded];
+  RECT([v supplementaryViewForElementKind:head atIndexPath:P(0, 0)].frame, 80, -8, 40, 16);
+  RECT([v supplementaryViewForElementKind:head atIndexPath:P(0, 4)].frame, 180, 92, 40, 16);
+  done(v);
+
   // Frames of the app's own.
   g = [NSCollectionLayoutGroup
       customGroupWithLayoutSize:size(WIDE(1), EXACT(100))
@@ -292,9 +324,10 @@ void check_compositional(void) {
   c = [[UICollectionViewCompositionalLayoutConfiguration alloc] init];
   c.scrollDirection = UICollectionViewScrollDirectionHorizontal;
   c.contentInsetsReference = UIContentInsetsReferenceNone;  // the view lies under the status bar
-  s = [NSCollectionLayoutSection sectionWithGroup:[NSCollectionLayoutGroup verticalGroupWithLayoutSize:size(EXACT(120), HIGH(1))
-                                                                                             subitem:item(WIDE(1), HIGH(1))
-                                                                                               count:4]];
+  s = [NSCollectionLayoutSection
+      sectionWithGroup:[NSCollectionLayoutGroup verticalGroupWithLayoutSize:size(EXACT(120), HIGH(1))
+                                                                    subitem:item(WIDE(1), HIGH(1))
+                                                                      count:4]];
   s.interGroupSpacing = 10;
   v = grid([[UICollectionViewCompositionalLayout alloc] initWithSection:s configuration:c], CGRectMake(0, 0, 320, 400),
            [Source counts:@[ @9 ]]);
@@ -328,7 +361,8 @@ void check_compositional(void) {
   g = across(WIDE(0.8), EXACT(80), @[ item(WIDE(1), HIGH(1)) ]);
   s = [NSCollectionLayoutSection sectionWithGroup:g];
   s.orthogonalScrollingBehavior = UICollectionLayoutSectionOrthogonalScrollingBehaviorGroupPagingCentered;
-  v = grid([[UICollectionViewCompositionalLayout alloc] initWithSection:s], CGRectMake(0, 0, 320, 400), [Source counts:@[ @4 ]]);
+  v = grid([[UICollectionViewCompositionalLayout alloc] initWithSection:s], CGRectMake(0, 0, 320, 400),
+           [Source counts:@[ @4 ]]);
   RECT(at(v, 0, 0), 32, 0, 256, 80);
   RECT(at(v, 0, 1), 288, 0, 256, 80);
   REAL(sideways(v).contentSize.width, 32 + 4 * 256 + 32);

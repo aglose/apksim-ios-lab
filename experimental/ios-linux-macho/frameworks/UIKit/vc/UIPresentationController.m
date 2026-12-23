@@ -319,44 +319,6 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 }
 @end
 
-@implementation UIPopoverPresentationController
-@dynamic delegate;
-- (instancetype)initWithPresentedViewController:(UIViewController *)presented
-                       presentingViewController:(UIViewController *)presenting {
-  if ((self = [super initWithPresentedViewController:presented presentingViewController:presenting])) {
-    _style = UIModalPresentationPopover;
-    _permittedArrowDirections = UIPopoverArrowDirectionAny;
-    _arrowDirection = UIPopoverArrowDirectionUnknown;
-    _sourceRect = CGRectNull;
-  }
-  return self;
-}
-- (BOOL)shouldRemovePresentersView { return NO; }
-// Only when the delegate keeps a popover on an iPhone; without that it is a sheet (apx_present).
-- (CGRect)frameOfPresentedViewInContainerView {
-  CGRect b = UIEdgeInsetsInsetRect(_container.bounds, _container.safeAreaInsets);
-  CGSize want = _presentedVC.preferredContentSize;
-  if (want.width <= 0 || want.height <= 0) want = CGSizeMake(320, 480);
-  want.width = MIN(want.width, b.size.width - 20), want.height = MIN(want.height, b.size.height - 20);
-  UIView *source = _sourceView ?: [_barButtonItem valueForKey:@"_apxView"];
-  CGRect s = source ? [source convertRect:CGRectIsNull(_sourceRect) ? source.bounds : _sourceRect toView:_container]
-                    : CGRectMake(CGRectGetMidX(b), CGRectGetMidY(b), 0, 0);
-  double x = MAX(CGRectGetMinX(b) + 10, MIN(CGRectGetMidX(s) - want.width / 2, CGRectGetMaxX(b) - 10 - want.width));
-  double y = CGRectGetMaxY(s) + 13;
-  if (y + want.height > CGRectGetMaxY(b)) y = MAX(CGRectGetMinY(b), CGRectGetMinY(s) - 13 - want.height);
-  return CGRectMake(x, y, want.width, want.height);
-}
-- (void)_apxWillTransition:(ApxTransition *)t presenting:(BOOL)presenting {
-  if (!presenting) return;
-  self.presentedView.layer.cornerRadius = 13;
-  self.presentedView.clipsToBounds = YES;
-  UIView *outside = [[UIView alloc] initWithFrame:_container.bounds];
-  outside.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  [outside addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxUserDismiss)]];
-  [_container insertSubview:outside atIndex:0];
-}
-@end
-
 // ---- Presenting and dismissing ----
 
 static BOOL is_compact(void) { return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone; }

@@ -204,7 +204,7 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
   static NSHTTPCookieStorage *shared;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    shared = [[self alloc] _initInMemory];
+    shared = [[self alloc] _initApxInMemory];
     shared->_file = [APXDataDir() stringByAppendingPathComponent:@"Library/Cookies/Cookies.plist"];
     NSData *d = [NSData dataWithContentsOfFile:shared->_file];
     NSArray *saved = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
@@ -217,14 +217,14 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
   return shared;
 }
 + (NSHTTPCookieStorage *)sharedCookieStorageForGroupContainerIdentifier:(NSString *)identifier { return self.sharedHTTPCookieStorage; }
-- (instancetype)_initInMemory {
+- (instancetype)_initApxInMemory {
   if ((self = [super init])) {
     _cookies = [NSMutableArray array];
     _policy = NSHTTPCookieAcceptPolicyOnlyFromMainDocumentDomain;
   }
   return self;
 }
-- (instancetype)init { return [self _initInMemory]; }
+- (instancetype)init { return [self _initApxInMemory]; }
 
 - (void)_apxChanged {  // under the lock
   if (_file) {

@@ -176,6 +176,12 @@ def check(app):
     far = [e for e in events(app, "tap-text Row 25") if "scroll" not in e]
     same("a row out of sight is scrolled to", far, ["button Row 25"])
     app.expect("not found" in app.raw("tap-text Row 99"), "a row that is not there")
+    screen(app, "timers")
+    start = len(app.log)
+    app.cmd(f"swipe {px(200, 600, 200, 300)} 400")
+    app.wait_for("the timers' count", lambda: any("while scrolling" in e for e in printed(app, start)))
+    same("a default timer waits while one of the common modes goes on",
+         [e for e in printed(app, start) if "while" in e], ["while scrolling: default 0, common yes"])
     screen(app, "pages")
     page = events(app, f"swipe {px(300, 400, 150, 400)} 150")
     same("a page", page[-1:], ["at 393,0"])

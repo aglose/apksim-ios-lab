@@ -21,9 +21,12 @@ LOCALES = {
     "fr-CA": "fr", "fr-CH": "fr", "es": "root", "es-419": "es", "es-MX": "es-419", "es-US": "es-419", "it": "root",
     "it-CH": "it", "nl": "root", "pt": "root", "pt-PT": "pt", "ja": "root", "zh": "root", "zh-Hant": "root",
     "zh-Hant-HK": "zh-Hant", "ko": "root", "ru": "root", "sv": "root", "da": "root", "no": "root", "fi": "root",
-    "pl": "root", "tr": "root", "uk": "root", "cs": "root",
+    "pl": "root", "tr": "root", "uk": "root", "cs": "root", "he": "root", "ar": "root",
+    "ar-AE": "ar", "ar-DZ": "ar", "ar-EG": "ar", "ar-EH": "ar", "ar-IL": "ar", "ar-IQ": "ar", "ar-JO": "ar",
+    "ar-KM": "ar", "ar-LB": "ar", "ar-LY": "ar", "ar-MA": "ar", "ar-MR": "ar", "ar-PS": "ar", "ar-SA": "ar", "ar-SY": "ar", "ar-TN": "ar",
 }
-RBNF = {"en", "de", "fr", "es", "it", "nl", "pt", "ja", "zh", "zh-Hant", "ko", "ru", "sv", "da", "no", "fi", "pl", "tr", "uk", "cs"}
+RBNF = {"en", "de", "fr", "es", "it", "nl", "pt", "ja", "zh", "zh-Hant", "ko", "ru", "sv", "da", "no", "fi", "pl", "tr", "uk", "cs",
+        "ar", "he"}
 CURRENCIES = """USD EUR GBP JPY CNY KRW RUB SEK NOK DKK CHF BRL INR CAD AUD NZD MXN PLN CZK HUF TRY UAH ILS SAR AED ZAR SGD HKD
 TWD THB IDR MYR PHP VND ISK RON BGN ARS CLP COP PEN EGP NGN KES PKR BDT KZT""".split()
 LANGUAGES = """en de fr es it nl pt ja zh ko ru sv da nb nn no fi pl tr uk cs ar he hi th vi id ms el hu ro bg hr sr sk sl et lv lt
@@ -76,7 +79,7 @@ def main_of(loc, package, name):
 
 supp = {n: load(f"cldr-core/supplemental/{n}.json")["supplemental"] for n in
         ("metaZones", "timeData", "weekData", "measurementData", "currencyData", "likelySubtags", "dayPeriods", "plurals",
-         "ordinals")}
+         "ordinals", "numberingSystems")}
 
 
 def plural_forms(d, prefix):
@@ -149,17 +152,20 @@ def collect(loc):
                         out[f"r.{unit}.{w}.{k[18]}.{c.rsplit('-', 1)[1]}"] = p
 
     n = main_of(loc, "numbers-full", "numbers")
-    s = n["symbols-numberSystem-latn"]
+    system = n["defaultNumberingSystem"]
+    if system != "latn":
+        out["n.zero"] = supp["numberingSystems"]["numberingSystems"][system]["_digits"][0]
+    s = n[f"symbols-numberSystem-{system}"]
     for k, key in (("decimal", "dec"), ("group", "grp"), ("minusSign", "min"), ("plusSign", "pls"), ("percentSign", "pct"),
                    ("perMille", "pml"), ("exponential", "exp"), ("infinity", "inf"), ("nan", "nan")):
         out[f"n.{key}"] = s[k]
     out["n.cdec"] = s.get("currencyDecimal", s["decimal"])
     out["n.cgrp"] = s.get("currencyGroup", s["group"])
     out["n.mgd"] = n["minimumGroupingDigits"]
-    out["n.fdec"] = n["decimalFormats-numberSystem-latn"]["standard"]
-    out["n.fpct"] = n["percentFormats-numberSystem-latn"]["standard"]
-    out["n.fsci"] = n["scientificFormats-numberSystem-latn"]["standard"]
-    cf = n["currencyFormats-numberSystem-latn"]
+    out["n.fdec"] = n[f"decimalFormats-numberSystem-{system}"]["standard"]
+    out["n.fpct"] = n[f"percentFormats-numberSystem-{system}"]["standard"]
+    out["n.fsci"] = n[f"scientificFormats-numberSystem-{system}"]["standard"]
+    cf = n[f"currencyFormats-numberSystem-{system}"]
     out["n.fcur"], out["n.facc"] = cf["standard"], cf["accounting"]
     for k, v in cf.items():
         if k.startswith("unitPattern-count-"):
@@ -288,7 +294,7 @@ def collect_root():
     for code, f in supp["currencyData"]["currencyData"]["fractions"].items():
         out[f"cf.{code}"] = f["_digits"]
     week = supp["weekData"]["weekData"]
-    for region in {*week["firstDay"], *week["minDays"], *week["weekendStart"]}:
+    for region in sorted({*week["firstDay"], *week["minDays"], *week["weekendStart"]}):
         if len(region) > 3:
             continue
         def of(name):
@@ -374,7 +380,7 @@ def c_string(s):
             out += "\\t"
         elif ch == "\0":
             out += "\\0"
-        elif ch in "\u00a0\u202f\u2009\u200e\u200f\u200b\u00ad":
+        elif ch in "\u00a0\u202f\u2009\u200e\u200f\u200b\u00ad\u061c":
             out += "".join(f"\\{b:03o}" for b in ch.encode())
         else:
             out += ch
@@ -391,7 +397,8 @@ def main():
         # What the parent has and the child does not would leak in: only within one language, where CLDR has the same keys.
         base = full[parent] if parent != "root" else {}
         stored[loc] = {k: v for k, v in full[loc].items() if base.get(k) != v}
-        gone = [k for k in base if k not in full[loc] and parent != "root"]
+        # Only a language has rules for numbers in words: its regions share them.
+        gone = [k for k in base if k not in full[loc] and not k.startswith("R.")]
         for k in gone:
             stored[loc][k] = ""
     keys = sorted({k for v in stored.values() for k in v}, key=lambda k: k.encode())

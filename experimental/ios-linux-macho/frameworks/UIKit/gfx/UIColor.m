@@ -18,9 +18,10 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   NSString *_name;      // of a system colour
   UIColor *_resolved[4];  // by style and level, so that -CGColor's result lives as long as the colour
   UIImage *_pattern;
+  CIColor *_ci;
 }
 
-- (instancetype)initWithSpace_:(CFStringRef)name components:(const CGFloat *)c {
+- (instancetype)_initApxWithSpace:(CFStringRef)name components:(const CGFloat *)c {
   if ((self = [super init])) {
     CGColorSpaceRef s = CGColorSpaceCreateWithName(name);
     _cg = CGColorCreate(s, c);
@@ -29,13 +30,13 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   return self;
 }
 - (UIColor *)initWithWhite:(CGFloat)white alpha:(CGFloat)alpha {
-  return [self initWithSpace_:kCGColorSpaceExtendedGray components:(CGFloat[]){white, alpha}];
+  return [self _initApxWithSpace:kCGColorSpaceExtendedGray components:(CGFloat[]){white, alpha}];
 }
 - (UIColor *)initWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
-  return [self initWithSpace_:kCGColorSpaceExtendedSRGB components:(CGFloat[]){red, green, blue, alpha}];
+  return [self _initApxWithSpace:kCGColorSpaceExtendedSRGB components:(CGFloat[]){red, green, blue, alpha}];
 }
 - (UIColor *)initWithDisplayP3Red:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
-  return [self initWithSpace_:kCGColorSpaceDisplayP3 components:(CGFloat[]){red, green, blue, alpha}];
+  return [self _initApxWithSpace:kCGColorSpaceDisplayP3 components:(CGFloat[]){red, green, blue, alpha}];
 }
 - (UIColor *)initWithHue:(CGFloat)h saturation:(CGFloat)s brightness:(CGFloat)v alpha:(CGFloat)a {
   h = h - floor(h);
@@ -84,6 +85,16 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
 + (UIColor *)colorWithDisplayP3Red:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
   return [[self alloc] initWithDisplayP3Red:red green:green blue:blue alpha:alpha];
 }
+- (UIColor *)initWithCIColor:(CIColor *)c {
+  self = [self initWithRed:c.red green:c.green blue:c.blue alpha:c.alpha];
+  _ci = c;
+  return self;
+}
++ (UIColor *)colorWithCIColor:(CIColor *)c { return [[self alloc] initWithCIColor:c]; }
+- (CIColor *)CIColor {
+  if (!_ci) [NSException raise:NSInvalidArgumentException format:@"*** -CIColor not defined for the UIColor %@; need to first convert colorspace.", self];
+  return _ci;
+}
 + (UIColor *)colorWithCGColor:(CGColorRef)cgColor { return [[self alloc] initWithCGColor:cgColor]; }
 + (UIColor *)colorWithPatternImage:(UIImage *)image { return [[self alloc] initWithPatternImage:image]; }
 + (UIColor *)colorWithDynamicProvider:(Provider)provider { return [[self alloc] initWithDynamicProvider:provider]; }
@@ -116,10 +127,10 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   }
   return c;
 }
-- (UIColor *)now_ {
+- (UIColor *)_apxNow {
   return _provider ? [self resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]] : self;
 }
-- (CGColorRef)CGColor { return _provider ? [self now_]->_cg : _cg; }
+- (CGColorRef)CGColor { return _provider ? [self _apxNow]->_cg : _cg; }
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha {
   if (_provider) {
@@ -339,3 +350,7 @@ SYSTEM(scrollViewTexturedBackgroundColor, S(110, 113, 120, 1), S(110, 113, 120, 
 SYSTEM(underPageBackgroundColor, S(110, 113, 120, 1), S(45, 45, 45, 1))
 @end
 #pragma clang diagnostic pop
+
+@implementation CIColor (UIKitAdditions)
+- (instancetype)initWithColor:(UIColor *)color { return [self initWithCGColor:color.CGColor]; }
+@end

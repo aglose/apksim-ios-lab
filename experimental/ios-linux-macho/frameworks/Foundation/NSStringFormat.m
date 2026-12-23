@@ -1,5 +1,6 @@
 // printf with objects: +stringWithFormat:, -appendFormat:, NSLog. APX_NO_ARC
 #import "Foundation_Private.h"
+#import "format/Format_Private.h"
 
 enum { INT32, INT64, DOUBLE, POINTER };
 typedef union { int64_t i; double d; void *p; } Arg;
@@ -79,7 +80,7 @@ static void put_text(APXBuf *b, const Spec *s, NSString *text, int width, int pr
   if (left) pad(b, width - (NSInteger)n, ' ');
   APXStrClose(&v);
 }
-// Puts the locale's separators into a printed number.
+// Puts the locale's separators and digits into a printed number.
 static NSString *localize(const char *text, BOOL group, id locale) {
   if (![locale isKindOfClass:[NSLocale class]]) return APXStringASCII(text, strlen(text));
   NSString *point = [(NSLocale *)locale objectForKey:NSLocaleDecimalSeparator] ?: @".";
@@ -89,7 +90,8 @@ static NSString *localize(const char *text, BOOL group, id locale) {
   while (*p && !(*p >= '0' && *p <= '9')) p++;
   APXBufAscii(&b, text, (NSUInteger)(p - text));
   size_t digits = strspn(p, "0123456789");
-  if (p[0] == '0' && (p[1] | 32) == 'x') group = NO;
+  BOOL hex = p[0] == '0' && (p[1] | 32) == 'x';
+  if (hex) group = NO;
   for (size_t i = 0; i < digits; i++) {
     if (group && i && (digits - i) % 3 == 0) APXBufStr(&b, sep);
     APXBufAscii(&b, p + i, 1);
@@ -97,7 +99,7 @@ static NSString *localize(const char *text, BOOL group, id locale) {
   p += digits;
   if (*p == '.') { APXBufStr(&b, point); p++; }
   APXBufAscii(&b, p, strlen(p));
-  return APXBufString(&b);
+  return hex ? APXBufString(&b) : APXLocalDigits(APXLocaleIndex(locale), APXBufString(&b));
 }
 static void put_number(APXBuf *b, const Spec *s, Arg a, int width, int precision, id locale) {
   char spec[32], small[128], *text = small;
@@ -129,7 +131,14 @@ static void put_number(APXBuf *b, const Spec *s, Arg a, int width, int precision
     n = snprintf(text, cap, spec, v);
     if ((size_t)n >= cap) { text = malloc(cap = (size_t)n + 1); snprintf(text, cap, spec, v); }
   }
-  if (regroup) put_text(b, s, localize(text, decimal && !strchr(text, 'e'), locale), width, -1);
+  if (regroup) {
+    NSString *t = localize(text, decimal && !strchr(text, 'e'), locale);
+    if (strchr(s->flags, '0') && !strchr(s->flags, '-') && [locale isKindOfClass:[NSLocale class]]) {
+      NSString *zero = APXLocalDigits(APXLocaleIndex(locale), @"0");
+      for (int have = (int)t.length; have < width; have++) t = [zero stringByAppendingString:t];
+    }
+    put_text(b, s, t, width, -1);
+  }
   else APXBufAscii(b, text, strlen(text));
   if (text != small) free(text);
 }

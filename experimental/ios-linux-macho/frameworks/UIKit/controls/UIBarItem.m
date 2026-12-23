@@ -193,15 +193,37 @@ CHANGE(UIColor *, setTintColor, _tintColor)
   if (action.image) self.image = action.image;
   [self _apxChanged];
 }
+static NSMutableDictionary *filled(NSMutableDictionary *all, UIImage *image, UIControlState state,
+                                   UIBarMetrics metrics) {
+  if (metrics != UIBarMetricsDefault) return all;
+  if (!all) all = [NSMutableDictionary dictionary];
+  if (image) all[@(state)] = image;
+  else [all removeObjectForKey:@(state)];
+  return all;
+}
 - (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)metrics {
-  apx_gap("-[UIBarButtonItem setBackgroundImage:forState:barMetrics:]");
+  if (_fills[@(state)] == image) return;
+  _fills = filled(_fills, image, state, metrics);
+  [self _apxChanged];
+}
+- (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)metrics {
+  return metrics == UIBarMetricsDefault ? _fills[@(state)] : nil;
 }
 - (void)setBackButtonTitlePositionAdjustment:(UIOffset)adjustment forBarMetrics:(UIBarMetrics)metrics {
-  // The usual use moves the title out of sight.
-  if (adjustment.horizontal <= -60 || adjustment.vertical <= -60) self.title = @"";
+  if (metrics != UIBarMetricsDefault || UIOffsetEqualToOffset(adjustment, _backShift)) return;
+  _backShift = adjustment;
+  [self _apxChanged];
+}
+- (UIOffset)backButtonTitlePositionAdjustmentForBarMetrics:(UIBarMetrics)metrics {
+  return metrics == UIBarMetricsDefault ? _backShift : UIOffsetZero;
 }
 - (void)setBackButtonBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)metrics {
-  apx_gap("-[UIBarButtonItem setBackButtonBackgroundImage:forState:barMetrics:]");
+  if (_backFills[@(state)] == image) return;
+  _backFills = filled(_backFills, image, state, metrics);
+  [self _apxChanged];
+}
+- (UIImage *)backButtonBackgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)metrics {
+  return metrics == UIBarMetricsDefault ? _backFills[@(state)] : nil;
 }
 
 - (UIView *)view { return _customView ?: _view; }
@@ -244,6 +266,7 @@ CHANGE(UIColor *, setTintColor, _tintColor)
     [b setTitleColor:a[NSForegroundColorAttributeName] forState:state];
   }
   [b setImage:image forState:UIControlStateNormal];
+  for (NSNumber *state in _fills) [b setBackgroundImage:_fills[state] forState:state.unsignedIntegerValue];
   b.tintColor = _tintColor;
   b.enabled = self.enabled;
   b.selected = _selected;

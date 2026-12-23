@@ -3,7 +3,8 @@
 // A drawing is a string of moves on a grid 24 high: M L C Q Z as in SVG, O x y r a circle, R x y w h r a rounded
 // rectangle, A x y r a0 a1 an arc in degrees (clockwise on the screen); s strokes what was drawn, f fills it, e fills
 // even-odd, k erases its line and x its inside, T c a character of the system font in the middle. Names are put
-// together as in SF Symbols: BASE[.circle|.square][.fill], and BASE.slash.
+// together as in SF Symbols: BASE[.circle|.square][.fill], BASE.slash, and any of these with .badge (a dot at the top) or
+// .badge.OTHER (a disc with the other symbol at the bottom), before or after the .fill.
 #import "UIImage_Private.h"
 #import "UIFont_Private.h"
 #import "CoreGraphics/CGPrivate.h"
@@ -574,11 +575,26 @@ typedef struct {
   const char *box;      // "circle" or "square" around it
   bool fill, slash;
   char text[4];
+  bool badge;
+  const Symbol *sign;  // in the badge; NULL: only a dot
 } Parsed;
 
 static bool parse(NSString *name, Parsed *out) {
   memset(out, 0, sizeof *out);
   if ((out->base = find(name))) return true;
+  NSRange at = [name rangeOfString:@".badge" options:NSBackwardsSearch];
+  if (at.length) {
+    NSString *base = [name substringToIndex:at.location], *rest = [name substringFromIndex:NSMaxRange(at)];
+    if ([rest hasSuffix:@".fill"]) {
+      base = [base stringByAppendingString:@".fill"];
+      rest = [rest substringToIndex:rest.length - 5];
+    }
+    const Symbol *sign = rest.length ? [rest hasPrefix:@"."] ? find([rest substringFromIndex:1]) : NULL : NULL;
+    if ((rest.length && !sign) || !parse(base, out)) return false;
+    out->badge = true;
+    out->sign = sign;
+    return true;
+  }
   if ([name hasSuffix:@".fill"]) {
     out->fill = true;
     name = [name substringToIndex:name.length - 5];
@@ -610,6 +626,22 @@ CGFloat ApxSymbolAspect(NSString *name) {
   return s.box || !s.base ? 1 : s.base->width / 24.0;
 }
 
+static void draw_badge(CGContextRef c, const Parsed *s, CGFloat line, int weight) {
+  CGFloat width = s->box || !s->base ? 24 : s->base->width, k = 0.32;
+  CGContextSetBlendMode(c, kCGBlendModeNormal);
+  if (!s->sign) {
+    CGContextTranslateCTM(c, width - 11, 0);
+    draw(c, "O 5.5 5.5 5.2 x O 5.5 5.5 3.6 f", 11, line, weight, false);
+    return;
+  }
+  CGContextTranslateCTM(c, width - 12, 12);
+  draw(c, "O 6 6 7 x O 6 6 5.6 f", 12, line, weight, false);
+  CGContextTranslateCTM(c, 6 - s->sign->width * k / 2, 6 - 12 * k);
+  CGContextScaleCTM(c, k, k);
+  CGContextSetBlendMode(c, kCGBlendModeClear);
+  draw(c, s->sign->line, s->sign->width, line * 0.8 / k, weight, true);
+}
+
 void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight) {
   static const CGFloat lines[] = {0.8, 1.1, 1.4, 1.8, 2.05, 2.3, 2.7, 3.1, 3.5};
   CGFloat line = lines[weight < 100 ? 0 : weight > 900 ? 8 : weight / 100 - 1];
@@ -620,6 +652,7 @@ void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight) {
   CGContextScaleCTM(c, rect.size.height / 24, rect.size.height / 24);
   CGContextSetRGBFillColor(c, 0, 0, 0, 1);
   CGContextSetRGBStrokeColor(c, 0, 0, 0, 1);
+  CGContextSaveGState(c);
   if (!known) {
     draw(c, "R 2.5 2.5 19 19 2 s", 24, 1, weight, false);
     char label[5] = {0};
@@ -649,5 +682,7 @@ void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight) {
       draw(c, "M 4.5 1.5 L 22.5 19.5 k M 3 3 L 21 21 s", 24, line, weight, false);
     }
   }
+  CGContextRestoreGState(c);
+  if (s.badge) draw_badge(c, &s, line, weight);
   CGContextRestoreGState(c);
 }

@@ -148,7 +148,9 @@ static void collect(ApxOutlineNode *n, NSMutableArray *all, BOOL visible) {
   for (ApxOutlineNode *n = [self _apxNode:item]->_parent; n != _root; n = n->_parent) level++;
   return level;
 }
-- (NSInteger)indexOfItem:(id)item { return [self containsItem:item] ? (NSInteger)[self.items indexOfObject:item] : NSNotFound; }
+- (NSInteger)indexOfItem:(id)item {
+  return [self containsItem:item] ? (NSInteger)[self.items indexOfObject:item] : NSNotFound;
+}
 - (id)parentOfChildItem:(id)item {
   ApxOutlineNode *n = [self _apxNode:item];
   return n->_parent == _root ? nil : n->_parent->_item;

@@ -1,5 +1,5 @@
-// Lines of items. Everything is computed once in plain arrays, "along" the scrolling and "across" it, and attributes are
-// made for what is asked for.
+// Lines of items. Everything is computed once in plain arrays, "along" the scrolling and "across" it, and attributes
+// are made for what is asked for.
 #import "Collection_Private.h"
 #include <math.h>
 #include <stdlib.h>
@@ -103,7 +103,7 @@ SETTER(setSectionFootersPinToVisibleBounds, BOOL, _sectionFootersPinToVisibleBou
 
 // ---- Computing ----
 
-- (void)_ask {
+- (void)_apxAsk {
   UICollectionView *v = _collection;
   id<UICollectionViewDelegateFlowLayout> d = (id)v.delegate;
   BOOL sizes = [d respondsToSelector:@selector(collectionView:layout:sizeForItemAtIndexPath:)];
@@ -138,11 +138,14 @@ SETTER(setSectionFootersPinToVisibleBounds, BOOL, _sectionFootersPinToVisibleBou
     f->_inset = insets ? [d collectionView:v layout:self insetForSectionAtIndex:s] : _sectionInset;
     f->_inset.top += more.top, f->_inset.left += more.left;
     f->_inset.bottom += more.bottom, f->_inset.right += more.right;
-    f->_lineSpacing = lines ? [d collectionView:v layout:self minimumLineSpacingForSectionAtIndex:s] : _minimumLineSpacing;
+    f->_lineSpacing =
+        lines ? [d collectionView:v layout:self minimumLineSpacingForSectionAtIndex:s] : _minimumLineSpacing;
     f->_itemSpacing =
         items ? [d collectionView:v layout:self minimumInteritemSpacingForSectionAtIndex:s] : _minimumInteritemSpacing;
-    f->_headerSize = headers ? [d collectionView:v layout:self referenceSizeForHeaderInSection:s] : _headerReferenceSize;
-    f->_footerSize = footers ? [d collectionView:v layout:self referenceSizeForFooterInSection:s] : _footerReferenceSize;
+    f->_headerSize =
+        headers ? [d collectionView:v layout:self referenceSizeForHeaderInSection:s] : _headerReferenceSize;
+    f->_footerSize =
+        footers ? [d collectionView:v layout:self referenceSizeForFooterInSection:s] : _footerReferenceSize;
     [_sections addObject:f];
   }
 }
@@ -168,7 +171,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
     x += b[i].breadth + gap;
   }
 }
-- (double)_place:(ApxFlowSection *)f from:(double)at down:(BOOL)down {
+- (double)_apxPlace:(ApxFlowSection *)f from:(double)at down:(BOOL)down {
   double before = down ? f->_inset.left : f->_inset.top, after = down ? f->_inset.right : f->_inset.bottom;
   double breadth = MAX(0, _across - before - after);
   f->_start = at;
@@ -207,10 +210,11 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
   if (wide && _across > 0) {
     static BOOL told;
     if (!told)
-      NSLog(@"The behavior of the UICollectionViewFlowLayout is not defined because:\nthe item %@ must be less than the "
-            @"%@ of the UICollectionView minus the section insets %@ values, minus the content insets %@ values.",
-            down ? @"width" : @"height", down ? @"width" : @"height", down ? @"left and right" : @"top and bottom",
-            down ? @"left and right" : @"top and bottom");
+      NSLog(
+          @"The behavior of the UICollectionViewFlowLayout is not defined because:\nthe item %@ must be less than the "
+          @"%@ of the UICollectionView minus the section insets %@ values, minus the content insets %@ values.",
+          down ? @"width" : @"height", down ? @"width" : @"height", down ? @"left and right" : @"top and bottom",
+          down ? @"left and right" : @"top and bottom");
     told = YES;
   }
   at += (down ? f->_inset.bottom : f->_inset.right) + f->_footer;
@@ -226,7 +230,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
   double across = down ? size.width - a.left - a.right : size.height - a.top - a.bottom;
   if (across < 0) across = 0;
   if (_asked && _placed && across == _across) return;
-  if (!_asked) [self _ask];
+  if (!_asked) [self _apxAsk];
   _asked = _placed = YES;
   _across = across;
   [_measured enumerateKeysAndObjectsUsingBlock:^(id key, NSValue *value, BOOL *stop) {
@@ -236,7 +240,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
     self->_sections[p.section]->_sizes[p.item] = value.CGSizeValue;
   }];
   double at = 0;
-  for (ApxFlowSection *f in _sections) at = [self _place:f from:at down:down];
+  for (ApxFlowSection *f in _sections) at = [self _apxPlace:f from:at down:down];
   _length = at;
 }
 - (CGSize)collectionViewContentSize {
@@ -249,23 +253,25 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
 static CGRect rectOf(BOOL down, double along, double across, double length, double breadth) {
   return down ? CGRectMake(across, along, breadth, length) : CGRectMake(along, across, length, breadth);
 }
-- (UICollectionViewLayoutAttributes *)_item:(NSInteger)i of:(NSInteger)s {
+- (UICollectionViewLayoutAttributes *)_apxItem:(NSInteger)i of:(NSInteger)s {
   Box *b = &_sections[s]->_boxes[i];
   UICollectionViewLayoutAttributes *a = [[[self class] layoutAttributesClass]
       layoutAttributesForCellWithIndexPath:[NSIndexPath indexPathForItem:i inSection:s]];
-  a.frame = rectOf(_scrollDirection == UICollectionViewScrollDirectionVertical, b->along, b->across, b->length, b->breadth);
+  a.frame =
+      rectOf(_scrollDirection == UICollectionViewScrollDirectionVertical, b->along, b->across, b->length, b->breadth);
   a->_fitsWidth = a->_fitsHeight = _estimates;
   return a;
 }
 // A pinned view stays in sight as long as its section does.
-- (UICollectionViewLayoutAttributes *)_end:(BOOL)footer of:(NSInteger)s {
+- (UICollectionViewLayoutAttributes *)_apxEnd:(BOOL)footer of:(NSInteger)s {
   ApxFlowSection *f = _sections[s];
   double length = footer ? f->_footer : f->_header, at = footer ? f->_end - length : f->_start;
   if (length <= 0) return nil;
   BOOL down = _scrollDirection == UICollectionViewScrollDirectionVertical, pinned = NO;
   if (footer ? _sectionFootersPinToVisibleBounds : _sectionHeadersPinToVisibleBounds) {
     CGRect b = UIEdgeInsetsInsetRect(_collection.bounds, _collection.adjustedContentInset);
-    double low = down ? CGRectGetMinY(b) : CGRectGetMinX(b), high = down ? CGRectGetMaxY(b) : CGRectGetMaxX(b), was = at;
+    double low = down ? CGRectGetMinY(b) : CGRectGetMinX(b), high = down ? CGRectGetMaxY(b) : CGRectGetMaxX(b),
+           was = at;
     if (footer) at = MAX(MIN(at, high - length), f->_start + f->_header);
     else at = MIN(MAX(at, low), MAX(f->_start, f->_end - f->_footer - length));
     pinned = at != was;
@@ -281,8 +287,10 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
 - (NSArray *)layoutAttributesForElementsInRect:(CGRect)rect {
   NSMutableArray *found = [NSMutableArray array];
   BOOL down = _scrollDirection == UICollectionViewScrollDirectionVertical;
-  double low = down ? CGRectGetMinY(rect) : CGRectGetMinX(rect), high = down ? CGRectGetMaxY(rect) : CGRectGetMaxX(rect);
-  double left = down ? CGRectGetMinX(rect) : CGRectGetMinY(rect), right = down ? CGRectGetMaxX(rect) : CGRectGetMaxY(rect);
+  double low = down ? CGRectGetMinY(rect) : CGRectGetMinX(rect),
+         high = down ? CGRectGetMaxY(rect) : CGRectGetMaxX(rect);
+  double left = down ? CGRectGetMinX(rect) : CGRectGetMinY(rect),
+         right = down ? CGRectGetMaxX(rect) : CGRectGetMaxY(rect);
   NSInteger from = 0, to = _sections.count, all = to;
   while (from < to) {
     NSInteger mid = (from + to) / 2;
@@ -305,11 +313,11 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
             Box *box = &f->_boxes[i];
             if (box->along < high && box->along + box->length > low && box->across < right &&
                 box->across + box->breadth > left)
-              [found addObject:[self _item:i of:s]];
+              [found addObject:[self _apxItem:i of:s]];
           }
         }
       }
-      UICollectionViewLayoutAttributes *end = [self _end:footer of:s];
+      UICollectionViewLayoutAttributes *end = [self _apxEnd:footer of:s];
       if (end && CGRectIntersectsRect(end.frame, rect)) [found addObject:end];
     }
   }
@@ -318,14 +326,14 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
   if (path.section < 0 || path.section >= (NSInteger)_sections.count) return nil;
   if (path.item < 0 || path.item >= _sections[path.section]->_count || !_sections[path.section]->_boxes) return nil;
-  return [self _item:path.item of:path.section];
+  return [self _apxItem:path.item of:path.section];
 }
 - (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind
                                                                      atIndexPath:(NSIndexPath *)path {
   BOOL footer = [kind isEqualToString:UICollectionElementKindSectionFooter];
   if (!footer && ![kind isEqualToString:UICollectionElementKindSectionHeader]) return nil;
   if (path.section < 0 || path.section >= (NSInteger)_sections.count || path.item != 0) return nil;
-  return [self _end:footer of:path.section];
+  return [self _apxEnd:footer of:path.section];
 }
 
 - (BOOL)shouldInvalidateLayoutForBoundsChange:(CGRect)bounds {

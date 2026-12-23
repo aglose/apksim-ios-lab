@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Compares the SDK's headers with what the frameworks implement: `tests/headers.py` after `build.py frameworks`.
+
+A method that a header declares needs an implementation. And a private method of a public class has to have `apx` in its name
+(`_apxLayOut`, or `_initApx...`, which ARC takes for an initializer): an app's subclass or category with the same selector would
+take its place, as an app's -layoutSegments once did in UISegmentedControl.
+"""
+import collections
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
+LLVM = "/usr/lib/llvm-18/bin/"
+SDK = HERE / "sdk" / "include"
+# Called by the Objective-C runtime or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
+KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "allowsWeakReference", "retainWeakReference", "forward::", "_cfTypeID",
+         "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:",
+         "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:"}
+
+
+def headers():
+    """{class: {"-selector"}}, {class: superclass}, {setters of all properties}."""
+    names = re.findall(r"^module (\w+) \[system\] \{ umbrella", (SDK / "module.modulemap").read_text(), re.M)
+    source = "".join(f"#import <{n}/{n}.h>\n" for n in names) + "#import <UIKit/UIGestureRecognizerSubclass.h>\n#import <objc/runtime.h>\n"
+    r = subprocess.run([LLVM + "clang", "-target", "arm64-apple-ios15.0", "-fblocks", "-w", "-isysroot", SDK.parent, "-isystem", SDK, "-x",
+                        "objective-c", "-fsyntax-only", "-fno-color-diagnostics", "-Xclang", "-ast-dump", "-"],
+                       input=source, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("tests/headers.py: the SDK's headers do not compile together:\n" + r.stderr[-3000:])
+    declared, above, setters, cls = collections.defaultdict(set), {}, set(), None
+    for line in r.stdout.splitlines():
+        if m := re.match(r"[|`]-(\w+) 0x", line):
+            cls = line.split()[-1] if m[1] in ("ObjCInterfaceDecl", "ObjCProtocolDecl", "ObjCCategoryDecl") else None
+            if m[1] == "ObjCInterfaceDecl":
+                declared[cls]
+            elif cls:
+                cls = "?" + cls  # a protocol, or a category until the line that names its class
+        elif not cls:
+            continue
+        elif m := re.match(r"[| ] [|`]-(super )?ObjCInterface 0x\w+ '(\w+)'", line):
+            if m[1]:
+                above[cls] = m[2]
+            else:
+                cls = m[2]
+        elif m := re.match(r"[| ] [|`]-ObjCMethodDecl .*? ([-+]) (\S+) '", line):
+            declared[cls].add(m[1] + m[2])
+        elif m := re.match(r"[| ] [|`]-ObjCPropertyDecl .*? (\w+) '", line):  # the kit has a setter where the headers say readonly
+            setters.add(f"set{m[1][0].upper()}{m[1][1:]}:")
+    return declared, above, setters
+
+
+def main():
+    declared, above, setters = headers()
+    kit = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", *(OUT / "frameworks").rglob("*.o")], capture_output=True, text=True, check=True)
+    methods = collections.defaultdict(set)
+    for m in re.finditer(r"^([-+])\[(\w+)(?:\(\w*\))? (\S+)\]$", kit.stdout, re.M):
+        methods[m[2]].add(m[1] + m[3])
+
+    def implemented(cls, method):
+        while cls:
+            if method in methods[cls]:
+                return True
+            cls = above.get(cls)
+        return "-" + method[1:] in methods["NSObject"]  # a class is an object as well
+    public = [c for c in sorted(declared) if c[0] != "?"]
+    missing = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(declared[c]) if not implemented(c, m)]
+    said = {m[1:] for ms in declared.values() for m in ms} | setters | KNOWN
+    private = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(methods[c]) if m[1:] not in said and not re.match(r"[-+]_?(set_?|init(With)?)?[aA]px", m)]
+    print(f"{len(public)} public classes with {sum(len(declared[c]) for c in public)} methods: {len(missing)} not implemented, "
+          f"and {len(private)} private ones without `_apx`")
+    for title, those in (("declared, not implemented", missing), ("private, without `_apx`", private)):
+        print("".join(f"  {title}: {m}\n" for m in those), end="")
+    return bool(missing or private)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,6 +7,7 @@
 #include <CoreGraphics/CGColorSpace.h>
 #include <CoreGraphics/CGPattern.h>
 #include <CoreGraphics/CGColor.h>
+#include <CoreGraphics/CGPDF.h>
 #include <CoreGraphics/CGPath.h>
 #include <CoreGraphics/CGDataProvider.h>
 #include <CoreGraphics/CGDataConsumer.h>

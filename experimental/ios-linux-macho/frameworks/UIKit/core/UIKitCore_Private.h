@@ -103,7 +103,9 @@ UITraitCollection *ApxTraitsOfView(UIView *view);
   BOOL _screenSized, _handingOver;
 }
 - (void)_apxScreenChanged;
+- (BOOL)_apxIsSystem;  // an alert or banner of the system, which the app's lists of windows leave out
 @end
+NSArray<UIWindow *> *apx_app_windows(void);
 extern NSMutableArray<UIWindow *> *ApxWindows;  // visible ones, bottom to top
 extern __weak UIWindow *ApxKeyWindow;
 UIResponder *ApxFirstResponder(void);

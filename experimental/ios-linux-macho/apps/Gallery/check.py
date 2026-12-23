@@ -178,7 +178,7 @@ def check(app):
     last = app.wait_text("Aurora 16").rect
     app.expect(last[3] <= h, f"the last cell is at {last}")
     l, t, r, b = last
-    app.wait_for("the last picture", lambda: len(app.region(l + 20, t + 20, r - 20, b - 20)) > 100)
+    app.wait_for("the last picture", lambda: len(app.region(l + 20, t + 20, r - 20, b - 20)) > 100, 30)  # behind all it scrolled past
     app.shot("end")
     for _ in range(12):
         if app.find("Colour Bars"):
