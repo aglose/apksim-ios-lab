@@ -36,9 +36,11 @@
 @end
 @interface UITabBar (ApxInternal)
 - (void)_apxSetScrolledUnder:(BOOL)under;
+- (UIView *)_apxButtonOf:(UITabBarItem *)item;
 @end
 // The background of a bar as its appearance describes it.
-@interface ApxBarBackground : UIView
+__attribute__((objc_runtime_name("_UIBarBackground"))) @interface ApxBarBackground : UIView
+@property(nonatomic) BOOL hidesShadow;
 - (void)showAppearance:(UIBarAppearance *)appearance hairlineAtBottom:(BOOL)bottom;
 @end
 UIFont *apx_title_font(void);

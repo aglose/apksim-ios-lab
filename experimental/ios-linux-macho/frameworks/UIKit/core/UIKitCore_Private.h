@@ -15,7 +15,7 @@
   __unsafe_unretained UIView *_superview;
   __unsafe_unretained UIWindow *_window;
   UIColor *_backgroundColor, *_tintColor;
-  NSMutableArray<UIGestureRecognizer *> *_gestures;
+  NSMutableArray<UIGestureRecognizer *> *_gestureRecognizers;
   NSMutableDictionary *_rare;  // what few views have: masks, interactions, trait handlers...
   UIEdgeInsets _safeArea;
   UIEdgeInsets _margins;

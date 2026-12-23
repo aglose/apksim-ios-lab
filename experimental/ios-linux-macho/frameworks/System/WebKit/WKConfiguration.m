@@ -16,6 +16,14 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
                 *const WKWebsiteDataTypeServiceWorkerRegistrations = @"WKWebsiteDataTypeServiceWorkerRegistrations",
                 *const WKWebsiteDataTypeWebSQLDatabases = @"WKWebsiteDataTypeWebSQLDatabases";
 
+// Private on iOS too, and set by many apps with setValue:forKey:. No script runs here that could make use of them.
+@interface WKPreferences ()
+@property(nonatomic) BOOL allowFileAccessFromFileURLs, developerExtrasEnabled;
+@end
+@interface WKWebViewConfiguration ()
+@property(nonatomic) BOOL allowUniversalAccessFromFileURLs;
+@end
+
 @implementation WKPreferences
 - (instancetype)init {
   if ((self = [super init])) _javaScriptEnabled = YES;

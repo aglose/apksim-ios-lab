@@ -27,12 +27,14 @@ typedef NS_ENUM(NSInteger, UIActivityCategory) { UIActivityCategoryAction, UIAct
 @property (nonatomic, readonly) UIActivityType activityType;
 @property (nonatomic, readonly) id item;
 @end
+typedef void (^UIActivityViewControllerCompletionHandler)(UIActivityType activityType, BOOL completed);
 typedef void (^UIActivityViewControllerCompletionWithItemsHandler)(UIActivityType activityType, BOOL completed,
                                                                    NSArray *returnedItems, NSError *activityError);
 @interface UIActivityViewController : UIViewController
 - (instancetype)initWithActivityItems:(NSArray *)activityItems
                 applicationActivities:(NSArray<__kindof UIActivity *> *)applicationActivities;
 @property (nonatomic, copy) UIActivityViewControllerCompletionWithItemsHandler completionWithItemsHandler;
+@property (nonatomic, copy) UIActivityViewControllerCompletionHandler completionHandler;  // deprecated, called without the other
 @property (nonatomic, copy) NSArray<UIActivityType> *excludedActivityTypes;
 @end
 #endif

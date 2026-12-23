@@ -2,6 +2,16 @@
 
 static const double kEditWidth = 38, kReorderWidth = 36;
 
+// The names that apps look for among the subviews of a cell, to hide the line or to move it.
+@interface _UITableViewCellSeparatorView : UIView
+@end
+@implementation _UITableViewCellSeparatorView
+@end
+@interface UITableViewCellContentView : UIView
+@end
+@implementation UITableViewCellContentView
+@end
+
 @implementation UITableViewCell {
   UITableViewCellStyle _style;
   UIView *_line, *_topLine, *_gray, *_fill;
@@ -14,7 +24,7 @@ static const double kEditWidth = 38, kReorderWidth = 36;
             detailTextLabel = _detailTextLabel, separatorInset = _separatorInset;
 
 - (void)_apxSetUp {
-  _contentView = [[UIView alloc] initWithFrame:self.bounds];
+  _contentView = [[UITableViewCellContentView alloc] initWithFrame:self.bounds];
   [self addSubview:_contentView];
   _selectionStyle = UITableViewCellSelectionStyleDefault;
   _shouldIndentWhileEditing = YES;
@@ -486,7 +496,7 @@ static CGSize size_of(UIView *v) {
     return nil;
   }
   if (!line) {
-    line = [[UIView alloc] initWithFrame:frame];
+    line = [[_UITableViewCellSeparatorView alloc] initWithFrame:frame];
     line.userInteractionEnabled = NO;
     [self addSubview:line];
   }

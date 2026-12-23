@@ -182,7 +182,7 @@
   _picture.contentMode = a ? a.backgroundImageContentMode : UIViewContentModeScaleToFill;
   _picture.hidden = !a.backgroundImage;
   _line.backgroundColor = a.shadowImage ? [UIColor colorWithPatternImage:a.shadowImage] : a.shadowColor;
-  _line.hidden = !a.shadowColor && !a.shadowImage;
+  _line.hidden = _hidesShadow || (!a.shadowColor && !a.shadowImage);
   [self setNeedsLayout];
 }
 - (void)layoutSubviews {

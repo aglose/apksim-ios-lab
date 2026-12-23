@@ -8,7 +8,8 @@
 @end
 @implementation UISearchBar {
   UISearchTextField *_field;
-  UIButton *_cancel, *_bookmark;
+  NSString *_cancelButtonText;
+  UIButton *_cancelButton, *_bookmark;
   UISegmentedControl *_scopes;
   UILabel *_promptLabel;
   UIView *_backdrop;
@@ -61,6 +62,16 @@
 - (id<ApxSearchBarOwner>)_apxOwner { return _owner; }
 - (void)set_apxOwner:(id<ApxSearchBarOwner>)owner { _owner = owner; }
 - (UISearchTextField *)searchTextField { return _field; }
+// Private on iOS too, for valueForKey: and setValue:forKey: of apps.
+- (UISearchTextField *)searchField { return _field; }
+- (UISearchTextField *)_searchBarTextField { return _field; }
+- (UIButton *)cancelButton { return _cancelButton; }
+- (NSString *)cancelButtonText { return _cancelButtonText; }
+- (void)setCancelButtonText:(NSString *)text {
+  _cancelButtonText = [text copy];
+  [_cancelButton setTitle:text ?: apx_kit_string(@"Cancel") forState:UIControlStateNormal];
+  [self setNeedsLayout];
+}
 - (UIBarPosition)barPosition {
   id<UISearchBarDelegate> d = _delegate;
   return [d respondsToSelector:@selector(positionForBar:)] ? [d positionForBar:self] : UIBarPositionAny;
@@ -90,14 +101,14 @@
 - (void)setShowsCancelButton:(BOOL)shows animated:(BOOL)animated {
   if (shows == _showsCancelButton) return;
   _showsCancelButton = shows;
-  if (shows && !_cancel) {
-    _cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_cancel setTitle:apx_kit_string(@"Cancel") forState:UIControlStateNormal];
-    _cancel.titleLabel.font = [UIFont systemFontOfSize:17];
-    [_cancel addTarget:self action:@selector(_apxCancelTapped) forControlEvents:UIControlEventTouchUpInside];
+  if (shows && !_cancelButton) {
+    _cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_cancelButton setTitle:_cancelButtonText ?: apx_kit_string(@"Cancel") forState:UIControlStateNormal];
+    _cancelButton.titleLabel.font = [UIFont systemFontOfSize:17];
+    [_cancelButton addTarget:self action:@selector(_apxCancelTapped) forControlEvents:UIControlEventTouchUpInside];
   }
-  if (shows) [self addSubview:_cancel];
-  else [_cancel removeFromSuperview];
+  if (shows) [self addSubview:_cancelButton];
+  else [_cancelButton removeFromSuperview];
   [self setNeedsLayout];
   if (animated && self.window) [UIView animateWithDuration:0.25 animations:^{ [self layoutIfNeeded]; }];
 }
@@ -152,7 +163,7 @@
 - (void)setEnabled:(BOOL)enabled {
   _enabled = enabled;
   _field.enabled = enabled;
-  _cancel.enabled = enabled;
+  _cancelButton.enabled = enabled;
 }
 - (UIView *)inputAccessoryView { return _accessory; }
 - (void)setInputAccessoryView:(UIView *)view {
@@ -187,10 +198,16 @@
 FORWARD(UITextAutocapitalizationType, autocapitalizationType, setAutocapitalizationType)
 FORWARD(UITextAutocorrectionType, autocorrectionType, setAutocorrectionType)
 FORWARD(UITextSpellCheckingType, spellCheckingType, setSpellCheckingType)
+FORWARD(UITextSmartQuotesType, smartQuotesType, setSmartQuotesType)
+FORWARD(UITextSmartDashesType, smartDashesType, setSmartDashesType)
+FORWARD(UITextSmartInsertDeleteType, smartInsertDeleteType, setSmartInsertDeleteType)
+FORWARD(UITextContentType, textContentType, setTextContentType)
 FORWARD(UIKeyboardType, keyboardType, setKeyboardType)
 FORWARD(UIKeyboardAppearance, keyboardAppearance, setKeyboardAppearance)
 FORWARD(UIReturnKeyType, returnKeyType, setReturnKeyType)
 FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
+- (BOOL)isSecureTextEntry { return _field.isSecureTextEntry; }
+- (void)setSecureTextEntry:(BOOL)secure { _field.secureTextEntry = secure; }
 
 - (BOOL)canBecomeFirstResponder { return _enabled; }
 - (BOOL)becomeFirstResponder { return [_field becomeFirstResponder]; }
@@ -281,8 +298,8 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
          right = b.size.width - safe.right - side;
   if (bar) row = MIN(row, 38);
   if (_showsCancelButton) {
-    double w = _cancel.intrinsicContentSize.width;
-    _cancel.frame = CGRectMake(right - w, top + (row - 36) / 2, w, 36);
+    double w = _cancelButton.intrinsicContentSize.width;
+    _cancelButton.frame = CGRectMake(right - w, top + (row - 36) / 2, w, 36);
     right -= w + 8;
   }
   _field.frame = CGRectMake(left, top + (row - h) / 2, MAX(0, right - left), h);

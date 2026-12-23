@@ -2,9 +2,10 @@
 #import <objc/message.h>
 #include <math.h>
 
-@interface ApxTarget : NSObject {
+// Apps read these with [[gesture valueForKey:@"targets"].firstObject valueForKey:@"target"].
+__attribute__((objc_runtime_name("UIGestureRecognizerTarget"))) @interface ApxTarget : NSObject {
  @package
-  __weak id _object;
+  __weak id _target;
   SEL _action;
 }
 @end
@@ -32,22 +33,22 @@
 - (void)addTarget:(id)target action:(SEL)action {
   if (!target || !action) return;
   for (ApxTarget *t in _targets) {
-    if (t->_object == target && t->_action == action) return;
+    if (t->_target == target && t->_action == action) return;
   }
   ApxTarget *t = [ApxTarget new];
-  t->_object = target;
+  t->_target = target;
   t->_action = action;
   if (!_targets) _targets = [NSMutableArray array];
   [_targets addObject:t];
 }
 - (void)removeTarget:(id)target action:(SEL)action {
   for (ApxTarget *t in [_targets copy]) {
-    if ((!target || t->_object == target) && (!action || t->_action == action)) [_targets removeObjectIdenticalTo:t];
+    if ((!target || t->_target == target) && (!action || t->_action == action)) [_targets removeObjectIdenticalTo:t];
   }
 }
 - (void)_apxFire {
   for (ApxTarget *t in [_targets copy]) {
-    id object = t->_object;
+    id object = t->_target;
     if (object) ((void (*)(id, SEL, id))objc_msgSend)(object, t->_action, self);
   }
 }
@@ -198,24 +199,24 @@
 
 @implementation UIView (UIViewGestureRecognizers)
 - (NSArray<UIGestureRecognizer *> *)gestureRecognizers {
-  return _gestures.count ? [_gestures copy] : nil;
+  return _gestureRecognizers.count ? [_gestureRecognizers copy] : nil;
 }
 - (void)setGestureRecognizers:(NSArray<UIGestureRecognizer *> *)all {
-  for (UIGestureRecognizer *g in [_gestures copy]) [self removeGestureRecognizer:g];
+  for (UIGestureRecognizer *g in [_gestureRecognizers copy]) [self removeGestureRecognizer:g];
   for (UIGestureRecognizer *g in all) [self addGestureRecognizer:g];
 }
 - (void)addGestureRecognizer:(UIGestureRecognizer *)g {
   if (!g || g->_view == self) return;
   if (g->_view) [g->_view removeGestureRecognizer:g];
-  if (!_gestures) _gestures = [NSMutableArray array];
-  [_gestures addObject:g];
+  if (!_gestureRecognizers) _gestureRecognizers = [NSMutableArray array];
+  [_gestureRecognizers addObject:g];
   g->_view = self;
 }
 - (void)removeGestureRecognizer:(UIGestureRecognizer *)g {
   if (!g || g->_view != self) return;
   UIGestureRecognizer *keep = g;
   ApxGestureForget(keep);
-  [_gestures removeObjectIdenticalTo:keep];
+  [_gestureRecognizers removeObjectIdenticalTo:keep];
   keep->_view = nil;
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {

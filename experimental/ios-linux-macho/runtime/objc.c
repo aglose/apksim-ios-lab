@@ -1753,6 +1753,7 @@ void apx_objc_init(void) {
   pthread_key_create(&pool_key, (void (*)(void *))apx_autorelease_thread_exit);  // before the app's: none of them is 0
 }
 
+static const uint64_t isa_class_mask = ~7ull;  // for code that reads an isa itself: here it is the class, without other bits
 extern void objc_msgSendSuper(void), objc_msgSendSuper2(void);
 #define RR(n) extern void objc_retain_x##n(void), objc_release_x##n(void);
 RR(0) RR(1) RR(2) RR(3) RR(4) RR(5) RR(6) RR(7) RR(8) RR(9) RR(10) RR(11) RR(12) RR(13) RR(14) RR(15)
@@ -1818,6 +1819,6 @@ const ApxSym apx_syms_objc[] = {
     X(_Block_copy) X(_Block_release) X(_Block_object_assign) X(_Block_object_dispose) X(_Block_signature)
     {"__NSConcreteStackBlock", &_NSConcreteStackBlock}, {"__NSConcreteGlobalBlock", &_NSConcreteGlobalBlock},
     {"__NSConcreteMallocBlock", &_NSConcreteMallocBlock},
-    {"__objc_empty_cache", &empty_cache}, {"__objc_empty_vtable", &empty_cache},
+    {"_objc_debug_isa_class_mask", (void *)&isa_class_mask}, {"__objc_empty_cache", &empty_cache}, {"__objc_empty_vtable", &empty_cache},
     // SYMBOLS-END
     {NULL, NULL}};

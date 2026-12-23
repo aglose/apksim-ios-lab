@@ -1,6 +1,6 @@
 #import "Bars_Private.h"
 
-@interface ApxTabButton : UIControl
+__attribute__((objc_runtime_name("UITabBarButton"))) @interface ApxTabButton : UIControl
 @property(nonatomic, weak) UITabBarItem *item;
 @property(nonatomic, strong) UIImageView *icon;
 @property(nonatomic, strong) UILabel *title, *badge;
@@ -22,7 +22,7 @@
 @implementation UITabBar {
   NSArray<UITabBarItem *> *_all;
   NSMutableArray<ApxTabButton *> *_buttons;
-  ApxBarBackground *_backdrop;
+  ApxBarBackground *_backgroundView;
   __weak UITabBarItem *_chosen;
   BOOL _notUnder;  // no content under it: the scroll edge appearance
 }
@@ -30,9 +30,9 @@
 - (void)_apxSetUp {
   _translucent = YES;
   _standardAppearance = [[UITabBarAppearance alloc] init];
-  _backdrop = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
+  _backgroundView = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
   _buttons = [NSMutableArray array];
-  [self addSubview:_backdrop];
+  [self addSubview:_backgroundView];
 }
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) [self _apxSetUp];
@@ -86,6 +86,10 @@
   if ([d respondsToSelector:@selector(tabBar:didSelectItem:)]) [d tabBar:self didSelectItem:item];
 }
 - (UIViewController *)_apxController { return self.superview._apxViewController; }
+- (UIView *)_apxButtonOf:(UITabBarItem *)item {
+  NSUInteger i = [_all indexOfObjectIdenticalTo:item];
+  return i < _buttons.count ? _buttons[i] : nil;
+}
 - (void)_apxItemsChanged { [self setNeedsLayout]; }
 - (void)_apxChanged { [self setNeedsLayout]; }
 - (void)_apxSetScrolledUnder:(BOOL)under {
@@ -140,9 +144,9 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
   [super layoutSubviews];
   CGRect b = self.bounds;
   UITabBarAppearance *look = [self _apxAppearance];
-  _backdrop.frame = b;
-  [_backdrop showAppearance:look hairlineAtBottom:NO];
-  [self sendSubviewToBack:_backdrop];
+  _backgroundView.frame = b;
+  [_backgroundView showAppearance:look hairlineAtBottom:NO];
+  [self sendSubviewToBack:_backgroundView];
   NSUInteger n = _buttons.count;
   if (!n) return;
   double w = b.size.width / n;

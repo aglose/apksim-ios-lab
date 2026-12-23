@@ -200,18 +200,20 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 @end
 
 // Items as text rows, "Copy", the app's own activities and a close button.
+@interface UIActivityViewController ()  // private on iOS too
+@property(nonatomic, copy) NSArray *activityItems;
+@property(nonatomic, copy) NSArray<UIActivity *> *applicationActivities;
+@end
 @implementation UIActivityViewController {
-  NSArray *_items;
-  NSArray<UIActivity *> *_activities;
   BOOL _said;
 }
 - (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {
   if ((self = [super initWithNibName:nil bundle:nil])) {
-    _items = [items copy];
+    _activityItems = [items copy];
     NSMutableArray *can = [NSMutableArray array];
     for (UIActivity *a in activities)
       if ([a canPerformWithActivityItems:items]) [can addObject:a];
-    _activities = can;
+    _applicationActivities = can;
   }
   return self;
 }
@@ -229,7 +231,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
-  for (id item in _items) {
+  for (id item in _activityItems) {
     id shown = [item conformsToProtocol:@protocol(UIActivityItemSource)]
                    ? [item activityViewControllerPlaceholderItem:self]
                    : item;
@@ -248,8 +250,8 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   };
   if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard])
     add(apx_kit_string(@"Copy"), @selector(_apxCopy), 0);
-  for (NSUInteger i = 0; i < _activities.count; i++)
-    add(_activities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
+  for (NSUInteger i = 0; i < _applicationActivities.count; i++)
+    add(_applicationActivities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
   add(apx_kit_string(@"Close"), @selector(_apxClose), 0);
   [self.view addSubview:stack];
   UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
@@ -259,21 +261,24 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
   ]];
 }
+- (void)_apxSay:(UIActivityType)type completed:(BOOL)completed {
+  if (_completionWithItemsHandler) _completionWithItemsHandler(type, completed, nil, nil);
+  else if (_completionHandler) _completionHandler(type, completed);
+}
 - (void)_apxEnd:(UIActivityType)type completed:(BOOL)completed {
   if (_said) return;
   _said = YES;
-  UIActivityViewControllerCompletionWithItemsHandler handler = _completionWithItemsHandler;
-  [self dismissViewControllerAnimated:YES completion:^{ if (handler) handler(type, completed, nil, nil); }];
+  [self dismissViewControllerAnimated:YES completion:^{ [self _apxSay:type completed:completed]; }];
 }
 - (void)viewDidDisappear:(BOOL)animated {
   [super viewDidDisappear:animated];
   if (_said) return;
   _said = YES;
-  if (_completionWithItemsHandler) _completionWithItemsHandler(nil, NO, nil, nil);
+  [self _apxSay:nil completed:NO];
 }
 - (void)_apxClose { [self _apxEnd:nil completed:NO]; }
 - (void)_apxCopy {
-  for (id item in _items) {
+  for (id item in _activityItems) {
     id value = [self _apxValue:item type:UIActivityTypeCopyToPasteboard];
     if ([value isKindOfClass:[NSString class]]) UIPasteboard.generalPasteboard.string = value;
     else if ([value isKindOfClass:[NSURL class]]) UIPasteboard.generalPasteboard.URL = value;
@@ -282,9 +287,9 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   [self _apxEnd:UIActivityTypeCopyToPasteboard completed:YES];
 }
 - (void)_apxOwn:(UIButton *)button {
-  UIActivity *a = _activities[(NSUInteger)button.tag];
+  UIActivity *a = _applicationActivities[(NSUInteger)button.tag];
   NSMutableArray *values = [NSMutableArray array];
-  for (id item in _items) {
+  for (id item in _activityItems) {
     id value = [self _apxValue:item type:a.activityType];
     if (value) [values addObject:value];
   }

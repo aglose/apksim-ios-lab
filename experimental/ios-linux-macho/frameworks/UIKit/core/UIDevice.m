@@ -45,6 +45,12 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
     default: return UIDeviceOrientationPortrait;
   }
 }
+// Private on iOS too: apps turned themselves with [device setValue:... forKey:@"orientation"] until iOS 16, which does
+// nothing any more but say so.
+- (void)setOrientation:(UIDeviceOrientation)orientation {
+  NSLog(@"BUG IN CLIENT OF UIKIT: Setting UIDevice.orientation is not supported. "
+        @"Please use UIWindowScene.requestGeometryUpdate(_:)");
+}
 - (NSUUID *)identifierForVendor {
   if (_vendor) return _vendor;
   NSString *file = nil;

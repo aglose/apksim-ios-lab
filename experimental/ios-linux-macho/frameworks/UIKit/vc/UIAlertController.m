@@ -6,6 +6,14 @@
   UIColor *_titleTextColor;
   __weak UIAlertController *_controller;
 }
+// Private on iOS too, and set by many apps with setValue:forKey:.
+@property(nonatomic, strong) UIImage *image;
+@property(nonatomic) BOOL checked;
+@property(nonatomic) NSTextAlignment titleTextAlignment;
+// Only read, by inspectors.
+@property(nonatomic, copy) NSString *keyCommandInput;
+@property(nonatomic, readonly, weak) UIAlertController *_alertController;
+@property(nonatomic, readonly) BOOL _isPreferred;
 @end
 @interface UIAlertController () {
  @public
@@ -13,6 +21,7 @@
   UIAlertAction *_chosen;
   void (^_choosing)(UIAlertAction *);
 }
+@property(nonatomic, strong) UIImage *image;  // private on iOS too
 - (UIAlertAction *)_apxCancelAction;
 - (void)_apxChoose:(UIAlertAction *)action;
 - (CGRect)_apxFrameIn:(UIView *)container;
@@ -28,11 +37,16 @@
   a->_style = style;
   a->_handler = [handler copy];
   a->_enabled = YES;
+  a->_titleTextAlignment = NSTextAlignmentCenter;
   return a;
 }
 - (id)copyWithZone:(NSZone *)zone {
   UIAlertAction *a = [[self class] actionWithTitle:_title style:_style handler:_handler];
   a->_enabled = _enabled;
+  a->_titleTextColor = _titleTextColor;
+  a->_image = _image;
+  a->_checked = _checked;
+  a->_titleTextAlignment = _titleTextAlignment;
   return a;
 }
 - (void)setEnabled:(BOOL)enabled {
@@ -44,19 +58,56 @@
   [_controller _apxActionChanged];
 }
 - (UIColor *)titleTextColor { return _titleTextColor; }
+- (UIAlertController *)_alertController { return _controller; }
+- (BOOL)_isPreferred { return _controller.preferredAction == self; }
+- (void)setImage:(UIImage *)image {
+  _image = image;
+  [_controller _apxActionChanged];
+}
+- (void)setChecked:(BOOL)checked {
+  _checked = checked;
+  [_controller _apxActionChanged];
+}
+- (void)setTitleTextAlignment:(NSTextAlignment)alignment {
+  _titleTextAlignment = alignment;
+  [_controller _apxActionChanged];
+}
 @end
 
 // ---- The pieces ----
 
-@interface ApxAlertButton : UIControl
+@interface ApxAlertButton : UIControl {
+ @package
+  UIImageView *_picture, *_check;
+}
 @property(nonatomic, strong) UIAlertAction *action;
 @property(nonatomic, strong) UILabel *label;
+@property(nonatomic, strong) UIImageView *picture, *check;  // at the leading and at the trailing edge
 @end
 @implementation ApxAlertButton
 - (BOOL)_apxActsOnTap { return YES; }
 - (void)setHighlighted:(BOOL)on {
   [super setHighlighted:on];
   self.backgroundColor = on ? UIColor.tertiarySystemFillColor : UIColor.clearColor;
+}
+- (void)_apxShow:(UIImage *)image in:(UIImageView *__strong *)view {
+  if (image && !*view) [self addSubview:*view = [[UIImageView alloc] initWithFrame:CGRectZero]];
+  (*view).image = image;
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  CGRect b = self.bounds;
+  BOOL rtl = apx_right_to_left(self);
+  double beside = 8;
+  UIImageView *views[] = {_picture, _check};
+  for (int i = 0; i < 2; i++) {
+    CGSize s = views[i].image.size;
+    if (!views[i].image) continue;
+    double w = MIN(s.width, b.size.width / 3), h = MIN(s.height, b.size.height);
+    views[i].frame = CGRectMake((i == 0) == !rtl ? 16 : b.size.width - 16 - w, (b.size.height - h) / 2, w, h);
+    beside = MAX(beside, 16 + w + 8);
+  }
+  _label.frame = CGRectInset(b, beside, 0);
 }
 - (BOOL)isAccessibilityElement { return YES; }
 - (void)tintColorDidChange {  // the window's, or alert.view.tintColor set by the app
@@ -129,6 +180,10 @@ UIPresentationController *apx_alert_presentation(UIViewController *alert, UIView
   double _headHeight, _buttonsHeight;
 }
 @dynamic title;
+- (void)setImage:(UIImage *)image {
+  _image = image;
+  if (image) apx_gap("-[UIAlertController setImage:]: the picture is kept and not shown");
+}
 
 + (instancetype)alertControllerWithTitle:(NSString *)title
                                  message:(NSString *)message
@@ -360,6 +415,11 @@ static UIView *panel(UIView *parent, double radius) {
                         : b.action->_titleTextColor                      ? b.action->_titleTextColor
                         : b.action.style == UIAlertActionStyleDestructive ? UIColor.systemRedColor
                                                                           : _view.tintColor;
+    b.label.textAlignment = b.action.titleTextAlignment;
+    b.tintColor = b.label.textColor;
+    [b _apxShow:b.action.image in:&b->_picture];
+    [b _apxShow:b.action.checked ? [UIImage systemImageNamed:@"checkmark"] : nil in:&b->_check];
+    [b setNeedsLayout];
   }
 }
 
@@ -417,7 +477,6 @@ static UIView *panel(UIView *parent, double radius) {
       ApxAlertButton *b = _buttons[i];
       double w = beside ? width / 2 : width;
       b.frame = beside ? CGRectMake(i * w, 0, w, each) : CGRectMake(0, i * each, w, each);
-      b.label.frame = CGRectInset(b.bounds, 8, 0);
       if (i == 0 && !head) continue;
       UIView *line = [[UIView alloc] initWithFrame:beside && i ? CGRectMake(w, 0, hair, each)
                                                                : CGRectMake(0, b.frame.origin.y, width, hair)];
@@ -430,7 +489,6 @@ static UIView *panel(UIView *parent, double radius) {
       _cancelPanel.frame = CGRectMake(0, head_shown + rows_shown + (n || head ? 8 : 0), width, each);
       ApxAlertButton *b = _buttons.lastObject;
       b.frame = _cancelPanel.bounds;
-      b.label.frame = CGRectInset(b.bounds, 8, 0);
     }
   }
   return CGSizeMake(width, head_shown + rows_shown + (below ? each + (n || head ? 8 : 0) : 0));

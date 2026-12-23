@@ -1,0 +1,139 @@
+// What apps reach of UIKit by name: properties of categories, key paths that no header shows but many public projects use,
+// class names that they look for, and the old menus and controllers.
+#import "check.h"
+#import <WebKit/WebKit.h>
+#include <objc/runtime.h>
+
+static void category_properties(void) {
+  // Categories of UIView declare these; class_getProperty knows them like the class's own.
+  for (NSString *name in @[ @"center", @"bounds", @"alpha", @"constraints", @"gestureRecognizers", @"contentMode" ])
+    CHECK(class_getProperty(UIView.class, name.UTF8String), "class_getProperty", "no %s", name.UTF8String);
+  objc_property_t center = class_getProperty(UIView.class, "center");
+  CHECK(center && strstr(property_getAttributes(center), "T{CGPoint=dd}") == property_getAttributes(center), "attributes of center", "%s", center ? property_getAttributes(center) : "none");
+}
+
+static void bars(void) {
+  UITabBarController *tabs = [[UITabBarController alloc] init];
+  UITabBar *mine = [[UITabBar alloc] init];
+  [tabs setValue:mine forKey:@"tabBar"];
+  CHECK(tabs.tabBar == mine, "a tab bar of the app's own", "not taken");
+  UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[UIViewController alloc] init]];
+  UINavigationBar *bar = [[UINavigationBar alloc] init];
+  [nav setValue:bar forKey:@"navigationBar"];
+  CHECK(nav.navigationBar == bar, "a navigation bar of the app's own", "not taken");
+  UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:@"Done" style:UIBarButtonItemStylePlain target:nil action:nil];
+  nav.topViewController.navigationItem.rightBarButtonItem = item;
+  tabs.viewControllers = @[ nav, [[UIViewController alloc] init] ];
+  UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  window.rootViewController = tabs;
+  window.hidden = NO;
+  [window layoutIfNeeded];
+  UIView *button = [item valueForKey:@"view"], *tab = [nav.tabBarItem valueForKey:@"view"];
+  CHECK([button isDescendantOfView:bar], "the view of a bar button", "%s", button.description.UTF8String);
+  CHECK([tab isDescendantOfView:mine] && [tab isKindOfClass:NSClassFromString(@"UITabBarButton")], "the view of a tab", "%s", tab.description.UTF8String);
+  // A gesture anywhere on the page that goes back: the targets of the system's own are given to another recognizer.
+  id target = [[[nav.interactivePopGestureRecognizer valueForKey:@"targets"] firstObject] valueForKey:@"target"];
+  CHECK([target respondsToSelector:NSSelectorFromString(@"handleNavigationTransition:")], "the target of the gesture that goes back", "%s", [target description].UTF8String);
+  window.hidden = YES;
+}
+
+static void fields(void) {
+  UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
+  CHECK([search valueForKey:@"searchField"] == search.searchTextField, "searchField", "another");
+  search.showsCancelButton = YES;
+  [search setValue:@"Stop" forKey:@"cancelButtonText"];
+  [search layoutIfNeeded];
+  UIButton *cancel = [search valueForKey:@"cancelButton"];
+  SAME([cancel titleForState:UIControlStateNormal], @"Stop", "the search bar's button");
+  UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 30)];
+  field.placeholder = @"Name";
+  UILabel *hint = [field valueForKey:@"placeholderLabel"];
+  CHECK([hint isKindOfClass:UILabel.class], "placeholderLabel", "%s", hint.description.UTF8String);
+  SAME(hint.text, @"Name", "its text");
+  CHECK([[field valueForKey:@"clearButton"] isKindOfClass:UIButton.class], "clearButton", "none");
+  // A text view shows such a label while it is empty.
+  UITextView *text = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
+  UILabel *label = [[UILabel alloc] init];
+  label.text = @"Write something";
+  [text addSubview:label];
+  [text setValue:label forKey:@"_placeholderLabel"];
+  [text layoutIfNeeded];
+  CHECK(!label.hidden && label.frame.size.width > 20, "the placeholder of an empty text view", "%s", label.description.UTF8String);
+  text.text = @"x";
+  [text layoutIfNeeded];
+  CHECK(label.hidden, "the placeholder of a text view", "shown beside its text");
+  UIDatePicker *date = [[UIDatePicker alloc] init];
+  [date setValue:UIColor.redColor forKey:@"textColor"];
+  SAME([date valueForKey:@"textColor"], UIColor.redColor, "a date picker's textColor");
+}
+
+static void alerts(void) {
+  UIAlertAction *action = [UIAlertAction actionWithTitle:@"Star" style:UIAlertActionStyleDefault handler:nil];
+  UIImage *star = [UIImage systemImageNamed:@"star"];
+  [action setValue:star forKey:@"image"];
+  [action setValue:@YES forKey:@"checked"];
+  [action setValue:@(NSTextAlignmentLeft) forKey:@"titleTextAlignment"];
+  SAME([action valueForKey:@"image"], star, "an action's image");
+  SAME([action valueForKey:@"checked"], @YES, "a checked action");
+  WKWebViewConfiguration *web = [[WKWebViewConfiguration alloc] init];
+  [web.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
+  [web.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
+  [web setValue:@YES forKey:@"allowUniversalAccessFromFileURLs"];
+  SAME([web.preferences valueForKey:@"developerExtrasEnabled"], @YES, "developerExtrasEnabled");
+}
+
+@interface Card : UILabel
+@end
+@implementation Card
+- (BOOL)canBecomeFirstResponder { return YES; }
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender { return action == @selector(copy:) || action == @selector(pin:); }
+- (void)copy:(id)sender {}
+- (void)pin:(id)sender {}
+@end
+static void menus(UIWindow *window) {
+  Card *card = [[Card alloc] initWithFrame:CGRectMake(100, 300, 100, 40)];
+  [window addSubview:card];
+  UIMenuController *menu = UIMenuController.sharedMenuController;
+  menu.menuItems = @[ [[UIMenuItem alloc] initWithTitle:@"Pin" action:@selector(pin:)] ];
+  __block int shown = 0, hidden = 0;
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  id one = [center addObserverForName:UIMenuControllerDidShowMenuNotification object:nil queue:nil usingBlock:^(NSNotification *n) { shown++; }],
+     two = [center addObserverForName:UIMenuControllerDidHideMenuNotification object:nil queue:nil usingBlock:^(NSNotification *n) { hidden++; }];
+  CHECK([card becomeFirstResponder], "a label that can become first responder", "does not");
+  [menu showMenuFromView:card rect:card.bounds];
+  CHECK(menu.menuVisible, "the menu", "is not visible");
+  CHECK(until(^{ return (BOOL)(shown == 1); }), "UIMenuControllerDidShowMenuNotification", "%d", shown);
+  [menu hideMenu];
+  CHECK(!menu.menuVisible, "the menu", "is still visible");
+  CHECK(until(^{ return (BOOL)(hidden == 1); }), "UIMenuControllerDidHideMenuNotification", "%d", hidden);
+  menu.menuItems = nil;
+  [center removeObserver:one];
+  [center removeObserver:two];
+  [card removeFromSuperview];
+}
+
+@interface Provider : UIActivityItemProvider
+@end
+@implementation Provider
+- (id)item { return [@"made for " stringByAppendingString:self.activityType ?: @"nobody"]; }
+@end
+static void old_controllers(void) {
+  Provider *provider = [[Provider alloc] initWithPlaceholderItem:@"text"];
+  SAME(provider.placeholderItem, @"text", "placeholderItem");
+  [provider main];
+  UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[ provider ] applicationActivities:nil];
+  SAME([share valueForKey:@"activityItems"], @[ provider ], "activityItems");
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"note.txt"]];
+  [@"note" writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  UIDocumentInteractionController *document = [UIDocumentInteractionController interactionControllerWithURL:url];
+  SAME(document.name, @"note.txt", "a document's name");
+}
+
+void private_names(UIWindow *window) {
+  category_properties();
+  bars();
+  fields();
+  alerts();
+  menus(window);
+  old_controllers();
+}

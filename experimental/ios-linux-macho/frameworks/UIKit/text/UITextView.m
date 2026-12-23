@@ -44,6 +44,7 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   NSTextContainer *_container;
   NSLayoutManager *_layoutManager;
   NSTextStorage *_storage;
+  UILabel *_placeholderLabel;   // an app's own, given with setValue:forKey:, as on iOS
   NSMutableDictionary *_plain;  // the style of text typed into an empty view
   NSDictionary *_typing;        // set by the app, until the selection moves
   NSRange _sel;
@@ -362,6 +363,12 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (_editing && !CGSizeEqualToSize(b.size, _shownSize)) [self _apxReveal:_sel];
   _shownSize = b.size;
   [self _apxPlaceContent];
+  if (!_placeholderLabel) return;
+  double left = _textContainerInset.left + _container.lineFragmentPadding,
+         room = b.size.width - left - _textContainerInset.right - _container.lineFragmentPadding;
+  CGSize s = [_placeholderLabel sizeThatFits:CGSizeMake(room, CGFLOAT_MAX)];
+  _placeholderLabel.frame = CGRectMake(left, _textContainerInset.top, room, s.height);
+  _placeholderLabel.hidden = _storage.length > 0;
 }
 - (void)_apxPlaceContent {
   // Drawn half a screen further than what shows, so that not every step of scrolling draws again.

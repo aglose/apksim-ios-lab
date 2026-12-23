@@ -286,7 +286,7 @@ static NSString *filled(NSString *pattern, unichar letter, NSInteger number) {  
   style.alignment = kind == 'D' ? NSTextAlignmentRight : NSTextAlignmentCenter;
   BOOL possible = kind == 'H' || kind == 'N' || [self _apxPossible:[self _apxValue:row kind:kind] kind:kind];
   UIDatePicker *p = _picker;
-  UIColor *color = possible && p.enabled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
+  UIColor *color = possible && p.enabled ? p.textColor ?: UIColor.labelColor : UIColor.tertiaryLabelColor;
   return [[NSAttributedString alloc]
       initWithString:[self _apxTitle:kind row:row]
           attributes:@{NSParagraphStyleAttributeName : style, NSForegroundColorAttributeName : color}];

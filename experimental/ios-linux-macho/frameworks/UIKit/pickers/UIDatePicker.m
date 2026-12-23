@@ -91,6 +91,10 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 }
 @end
 
+@interface UIDatePicker ()  // private on iOS too, and set by many apps with setValue:forKey:
+@property(nonatomic, strong) UIColor *textColor;  // of the wheels
+@property(nonatomic) BOOL highlightsToday;
+@end
 @implementation UIDatePicker {
   NSDate *_date;
   NSTimeInterval _countDown;
@@ -145,6 +149,11 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
   _date = [NSDate date];
   _formatters = [NSMutableDictionary dictionary];
   _stale = YES;
+}
+- (void)setTextColor:(UIColor *)color {
+  _textColor = color;
+  _stale = YES;
+  [self setNeedsLayout];
 }
 
 // ---- What it stands for ----

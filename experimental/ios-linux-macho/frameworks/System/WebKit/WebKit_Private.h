@@ -2,6 +2,10 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "ApxSystem_Private.h"
 
+@interface NSURLSessionTask (ApxInternal)
+- (void)_apxResume;
+@end
+
 @interface WKFrameInfo ()
 @property (nonatomic, readwrite, getter=isMainFrame) BOOL mainFrame;
 @property (nonatomic, readwrite, copy) NSURLRequest *request;

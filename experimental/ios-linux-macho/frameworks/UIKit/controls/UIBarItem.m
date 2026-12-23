@@ -227,6 +227,7 @@ static NSMutableDictionary *filled(NSMutableDictionary *all, UIImage *image, UIC
 }
 
 - (UIView *)view { return _customView ?: _view; }
+- (void)_setWidth:(CGFloat)width { self.width = width; }  // private on iOS too
 - (NSString *)_apxShownTitle { return self.title ?: _isSystem ? system_item(_system).title : nil; }
 - (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance {
   if (_customView) return _customView;
@@ -336,6 +337,7 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
 // ---- Tab bar items ----
 
 @implementation UITabBarItem
+- (UIView *)view { return [(UITabBar *)_owner _apxButtonOf:self]; }  // private on iOS too: valueForKey:@"view" of apps
 - (instancetype)initWithTitle:(NSString *)title image:(UIImage *)image tag:(NSInteger)tag {
   if ((self = [self init])) self.title = title, self.image = image, self.tag = tag;
   return self;

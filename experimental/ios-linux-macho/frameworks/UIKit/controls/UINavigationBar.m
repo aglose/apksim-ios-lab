@@ -96,7 +96,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 
 @implementation UINavigationBar {
   NSMutableArray<UINavigationItem *> *_items;
-  ApxBarBackground *_backdrop;
+  ApxBarBackground *_backgroundView;
   UILabel *_titleLabel, *_largeLabel, *_promptLabel;
   UIView *_largeClip;
   UIButton *_back;
@@ -114,8 +114,8 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   _items = [NSMutableArray array];
   _translucent = YES;
   _standardAppearance = [[UINavigationBarAppearance alloc] init];
-  _backdrop = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
-  [self addSubview:_backdrop];
+  _backgroundView = [[ApxBarBackground alloc] initWithFrame:CGRectZero];
+  [self addSubview:_backgroundView];
   _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
   _titleLabel.textAlignment = NSTextAlignmentCenter;
   _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -159,6 +159,12 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   _large = -1;
   [self _apxItemsChanged];
 }
+// Private on iOS too: [bar setValue:@YES forKey:@"hidesShadow"] is the line below the bar gone.
+- (void)_setHidesShadow:(BOOL)hides {
+  _backgroundView.hidesShadow = hides;
+  [self setNeedsLayout];
+}
+- (BOOL)_hidesShadow { return _backgroundView.hidesShadow; }
 - (UINavigationItem *)topItem { return _items.lastObject; }
 - (UINavigationItem *)backItem { return _items.count > 1 ? _items[_items.count - 2] : nil; }
 - (void)pushNavigationItem:(UINavigationItem *)item animated:(BOOL)animated {
@@ -349,9 +355,9 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   if (self.superview && ![self.superview._apxViewController isKindOfClass:[UINavigationController class]] &&
       self.barPosition != UIBarPositionTopAttached)
     up = 0;
-  _backdrop.frame = CGRectMake(0, -up, b.size.width, b.size.height + up);
-  [_backdrop showAppearance:look hairlineAtBottom:YES];
-  [self sendSubviewToBack:_backdrop];
+  _backgroundView.frame = CGRectMake(0, -up, b.size.width, b.size.height + up);
+  [_backgroundView showAppearance:look hairlineAtBottom:YES];
+  [self sendSubviewToBack:_backgroundView];
 
   double large = _large >= 0 ? _large : [self _apxLargeTitleHeight], full = [self _apxLargeTitleHeight];
   double prompt = item.prompt.length && !_searching ? 30 : 0, row = [self _apxRowHeight] - prompt;
@@ -466,6 +472,6 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 }
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
   UIView *hit = [super hitTest:point withEvent:event];
-  return hit == _backdrop ? self : hit;
+  return hit == _backgroundView ? self : hit;
 }
 @end

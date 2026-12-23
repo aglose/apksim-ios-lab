@@ -52,21 +52,24 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>", [vc class], vc]; }
 
 @implementation UINavigationController {
-  UINavigationBar *_bar;
+  UINavigationBar *_navigationBar;
   UIToolbar *_tools;
 }
 
 - (void)_apxBuildWithBar:(Class)bar toolbar:(Class)toolbar {
   _stack = [NSMutableArray array];
   _toolbarHidden = YES;
-  _bar = [[bar ?: [UINavigationBar class] alloc]
+  _navigationBar = [[bar ?: [UINavigationBar class] alloc]
       initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 44)];
-  _bar.delegate = self;
+  [self _apxTakeBar];
   if (toolbar) _tools = [[toolbar alloc] initWithFrame:CGRectZero];
+}
+- (void)_apxTakeBar {
+  _navigationBar.delegate = self;
   __weak UINavigationController *weak = self;
-  [_bar _apxSetBack:^{
+  [_navigationBar _apxSetBack:^{
     UINavigationController *nav = weak;
-    if (nav && [nav navigationBar:nav->_bar shouldPopItem:nav->_bar.topItem]) [nav popViewControllerAnimated:YES];
+    if (nav && [nav navigationBar:nav->_navigationBar shouldPopItem:nav->_navigationBar.topItem]) [nav popViewControllerAnimated:YES];
   }];
 }
 - (instancetype)initWithNavigationBarClass:(Class)bar toolbarClass:(Class)toolbar {
@@ -86,10 +89,10 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     [self _apxBuildWithBar:nil toolbar:nil];
     UINavigationBar *bar = [c decodeObjectForKey:@"UINavigationBar"];
     if (bar) {
-      _bar = bar;
-      _bar.delegate = self;
+      _navigationBar = bar;
+      _navigationBar.delegate = self;
       __weak UINavigationController *weak = self;
-      [_bar _apxSetBack:^{ [weak popViewControllerAnimated:YES]; }];
+      [_navigationBar _apxSetBack:^{ [weak popViewControllerAnimated:YES]; }];
     }
     UIToolbar *tools = [c decodeObjectForKey:@"UIToolbar"];
     if (tools) _tools = tools;
@@ -108,9 +111,9 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _content = [[UIView alloc] initWithFrame:v.bounds];
   _content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [v addSubview:_content];
-  [v addSubview:_bar];
+  [v addSubview:_navigationBar];
   if (_tools) [v addSubview:_tools];
-  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxEdgePan:)];
+  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(handleNavigationTransition:)];
   _edgePan.edges = apx_right_to_left(v) ? UIRectEdgeRight : UIRectEdgeLeft;
   ApxPopGate *gate = [[ApxPopGate alloc] init];
   gate.owner = self;
@@ -231,7 +234,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (void)_apxSyncItems {
   NSMutableArray *items = [NSMutableArray arrayWithCapacity:_stack.count];
   for (UIViewController *vc in _stack) [items addObject:vc.navigationItem];
-  if (![_bar.items isEqualToArray:items]) [_bar setItems:items animated:NO];
+  if (![_navigationBar.items isEqualToArray:items]) [_navigationBar setItems:items animated:NO];
 }
 
 - (void)_apxStartPending {
@@ -392,21 +395,21 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 // A search takes the place of the bar's row and large title.
 - (BOOL)_apxSearching {
   UISearchController *search = _stack.lastObject.navigationItem.searchController;
-  return search.active && search.hidesNavigationBarDuringPresentation && search.searchBar != _bar.topItem.titleView;
+  return search.active && search.hidesNavigationBarDuringPresentation && search.searchBar != _navigationBar.topItem.titleView;
 }
 // How much of the top the bar covers when its large title is all there.
 - (double)_apxBarBottom {
   if (_barHidden) return 0;
-  _bar._apxInSheet = apx_vc_in_sheet(self);
-  _bar._apxSearching = [self _apxSearching];
-  return [self _apxStatusHeight] + [_bar _apxRowHeight] + [_bar _apxLargeTitleHeight] + [self _apxPaletteHeight];
+  _navigationBar._apxInSheet = apx_vc_in_sheet(self);
+  _navigationBar._apxSearching = [self _apxSearching];
+  return [self _apxStatusHeight] + [_navigationBar _apxRowHeight] + [_navigationBar _apxLargeTitleHeight] + [self _apxPaletteHeight];
 }
 - (double)_apxToolsHeight { return _toolbarHidden ? 0 : 44; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
   CGRect b = _content.bounds;
   UIRectEdge edges = vc.edgesForExtendedLayout;
   BOOL opaque = !vc.extendedLayoutIncludesOpaqueBars;
-  double top = !_barHidden && (!(edges & UIRectEdgeTop) || (!_bar.translucent && opaque)) ? [self _apxBarBottom] : 0;
+  double top = !_barHidden && (!(edges & UIRectEdgeTop) || (!_navigationBar.translucent && opaque)) ? [self _apxBarBottom] : 0;
   double bottom = !_toolbarHidden && (!(edges & UIRectEdgeBottom) || (!self.toolbar.translucent && opaque))
                       ? _view.safeAreaInsets.bottom + 44 : 0;
   return CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top - bottom));
@@ -422,27 +425,27 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 }
 - (void)_apxLayoutBars {
   CGRect b = _view.bounds;
-  _bar._apxInSheet = apx_vc_in_sheet(self);
-  _bar._apxSearching = [self _apxSearching];
-  double status = [self _apxStatusHeight], palette = [self _apxPaletteHeight], full = [_bar _apxLargeTitleHeight];
+  _navigationBar._apxInSheet = apx_vc_in_sheet(self);
+  _navigationBar._apxSearching = [self _apxSearching];
+  double status = [self _apxStatusHeight], palette = [self _apxPaletteHeight], full = [_navigationBar _apxLargeTitleHeight];
   UIScrollView *scroll = _shown ? apx_vc_content_scroll(_stack.lastObject) : nil;
   double moved = scroll && !_move ? scroll.contentOffset.y + scroll.adjustedContentInset.top : 0;
   _collapsed = MAX(0, MIN(full, moved));
   double large = full > 0 ? MAX(0, full - moved) : 0;
-  [_bar _apxSetScrolled:moved > full + 0.5 large:large];
-  double height = [_bar _apxRowHeight] + large + palette;
+  [_navigationBar _apxSetScrolled:moved > full + 0.5 large:large];
+  double height = [_navigationBar _apxRowHeight] + large + palette;
   CGRect f = CGRectMake(0, _barHidden ? -height : status, b.size.width, height);
-  if (!CGRectEqualToRect(_bar.frame, f)) _bar.frame = f;
-  _bar.alpha = _barHidden && !UIView.inheritedAnimationDuration ? 0 : 1;
-  _bar.hidden = NO;
-  _bar.userInteractionEnabled = !_barHidden;
-  _bar.accessibilityElementsHidden = _barHidden;
+  if (!CGRectEqualToRect(_navigationBar.frame, f)) _navigationBar.frame = f;
+  _navigationBar.alpha = _barHidden && !UIView.inheritedAnimationDuration ? 0 : 1;
+  _navigationBar.hidden = NO;
+  _navigationBar.userInteractionEnabled = !_barHidden;
+  _navigationBar.accessibilityElementsHidden = _barHidden;
   UISearchBar *search = [self _apxSearchBar];
-  for (UIView *old in _bar.subviews)
-    if ([old isKindOfClass:[UISearchBar class]] && old != search && old != _bar.topItem.titleView)
+  for (UIView *old in _navigationBar.subviews)
+    if ([old isKindOfClass:[UISearchBar class]] && old != search && old != _navigationBar.topItem.titleView)
       [old removeFromSuperview];
-  if (search && search != _bar.topItem.titleView) {
-    if (search.superview != _bar) [_bar addSubview:search];
+  if (search && search != _navigationBar.topItem.titleView) {
+    if (search.superview != _navigationBar) [_navigationBar addSubview:search];
     search.frame = CGRectMake(0, height - palette, b.size.width, palette);
   }
   if (!_toolbarHidden || _tools.superview) {
@@ -482,7 +485,19 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 
 // ---- Bars ----
 
-- (UINavigationBar *)navigationBar { return _bar; }
+- (UINavigationBar *)navigationBar { return _navigationBar; }
+// Private on iOS too: [nav setValue:bar forKey:@"navigationBar"] gives a controller a bar of the app's own class.
+- (void)setNavigationBar:(UINavigationBar *)bar {
+  if (!bar || bar == _navigationBar) return;
+  UINavigationBar *old = _navigationBar;
+  _navigationBar = bar;
+  [self _apxTakeBar];
+  [bar setItems:old.items animated:NO];
+  if (!old.superview) return;
+  [old.superview insertSubview:bar aboveSubview:old];
+  [old removeFromSuperview];
+  [_view setNeedsLayout];
+}
 - (BOOL)isNavigationBarHidden { return _barHidden; }
 - (void)setNavigationBarHidden:(BOOL)hidden { [self setNavigationBarHidden:hidden animated:NO]; }
 - (void)_apxRelayout:(BOOL)animated {
@@ -608,7 +623,9 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [self loadViewIfNeeded];
   return _edgePan;
 }
-- (void)_apxEdgePan:(UIScreenEdgePanGestureRecognizer *)pan {
+- (BOOL)_isTransitioning { return _move != nil; }
+// Its name on iOS: apps add a pan of their own to the whole view, with the target of this gesture and this action.
+- (void)handleNavigationTransition:(UIPanGestureRecognizer *)pan {
   double w = MAX(_view.bounds.size.width, 1), side = apx_right_to_left(_view) ? -1 : 1,
          x = side * [pan translationInView:_view].x, v = side * [pan velocityInView:_view].x;
   UIPercentDrivenInteractiveTransition *pop = _edgePop;
@@ -635,7 +652,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   UINavigationItem *item = top.navigationItem;
   BOOL gesture = _edgePan.enabled && _edgePan.delegate != _gate;
   if ([self _apxBackVisible]) {
-    if (![self navigationBar:_bar shouldPopItem:item]) return YES;
+    if (![self navigationBar:_navigationBar shouldPopItem:item]) return YES;
     [self popViewControllerAnimated:YES];
     return YES;
   }
@@ -661,7 +678,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (UIViewController *)childViewControllerForStatusBarStyle { return _barHidden ? _stack.lastObject : nil; }
 - (UIViewController *)childViewControllerForStatusBarHidden { return _stack.lastObject; }
 - (UIStatusBarStyle)preferredStatusBarStyle {
-  return _bar.barStyle == UIBarStyleDefault ? UIStatusBarStyleDefault : UIStatusBarStyleLightContent;
+  return _navigationBar.barStyle == UIBarStyleDefault ? UIStatusBarStyleDefault : UIStatusBarStyleLightContent;
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
   id<UINavigationControllerDelegate> d = _delegate;
