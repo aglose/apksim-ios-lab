@@ -82,7 +82,13 @@
     [self _apxSetUp];
     for (id s in [c decodeObjectForKey:@"UISegments"]) {
       NSString *title = [s valueForKey:@"_apxNibTitle"];
-      [self insertSegmentWithTitle:title ?: @"" atIndex:_all.count animated:NO];
+      UIImage *image = [s valueForKey:@"_apxNibImage"];
+      NSUInteger at = _all.count;
+      if (image) [self insertSegmentWithImage:image atIndex:at animated:NO];
+      else [self insertSegmentWithTitle:title ?: @"" atIndex:at animated:NO];
+      if ([[s valueForKey:@"_apxNibDisabled"] boolValue]) [self setEnabled:NO forSegmentAtIndex:at];
+      double width = [[s valueForKey:@"_apxNibWidth"] doubleValue];
+      if (width > 0) [self setWidth:width forSegmentAtIndex:at];
     }
     if ([c containsValueForKey:@"UISelectedSegmentIndex"])
       _selectedSegmentIndex = [c decodeIntegerForKey:@"UISelectedSegmentIndex"];
