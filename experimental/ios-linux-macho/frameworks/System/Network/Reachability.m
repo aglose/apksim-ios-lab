@@ -61,7 +61,7 @@ static SCNetworkReachabilityFlags flagsOf(__APXReachability *t) {
   SCNetworkReachabilityCallBack callback;
   SCNetworkReachabilityContext c;
   @synchronized(self) {
-    if (!_callback || [_places indexOfObjectIdenticalTo:place] == NSNotFound) return;
+    if (!_callback || !place || [_places indexOfObjectIdenticalTo:place] == NSNotFound) return;
     callback = _callback;
     c = _context;
     if (c.info && c.retain) c.info = (void *)c.retain(c.info);
@@ -73,7 +73,8 @@ static SCNetworkReachabilityFlags flagsOf(__APXReachability *t) {
   @synchronized(self) {
     SCNetworkReachabilityFlags flags = _told = flagsOf(self);
     for (NSArray *place in _places) {
-      void (^block)(void) = ^{ [self report:flags to:place]; };
+      __weak NSArray *there = place;  // which keeps the run loop, and that this block, also when it never runs
+      void (^block)(void) = ^{ [self report:flags to:there]; };
       if (place.count == 1) {
         dispatch_async(place[0], block);
         continue;

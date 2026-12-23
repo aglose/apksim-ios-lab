@@ -148,6 +148,21 @@ static void unscheduled(void) {
   CHECK(gInfoThere && !gInfo);
   CHECK(SCNetworkReachabilitySetDispatchQueue(r, NULL));
   CFRelease(r);
+
+  // A report that never ran, for its thread has ended, keeps nothing.
+  @autoreleasepool {
+    NSMutableArray *info = [NSMutableArray array];
+    gInfo = info;
+    [NSThread detachNewThreadWithBlock:^{
+      SCNetworkReachabilityContext retained = {0, (__bridge void *)info, CFRetain, CFRelease, NULL};
+      SCNetworkReachabilityRef target = SCNetworkReachabilityCreateWithName(NULL, "example.com");
+      CHECK(SCNetworkReachabilitySetCallback(target, counted, &retained));
+      CHECK(SCNetworkReachabilityScheduleWithRunLoop(target, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode));
+      CHECK(SCNetworkReachabilityUnscheduleFromRunLoop(target, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode));
+      CFRelease(target);
+    }];
+  }
+  WAIT(!gInfo);
 }
 void check_reachability(void) {
   struct sockaddr_in any = {.sin_len = sizeof any, .sin_family = AF_INET}, loop = any;
