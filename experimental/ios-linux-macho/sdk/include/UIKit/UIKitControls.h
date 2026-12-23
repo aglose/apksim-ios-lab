@@ -59,6 +59,7 @@
 #import <UIKit/UIPageViewController.h>
 #import <UIKit/UISplitViewController.h>
 #import <UIKit/UISearchController.h>
+#import <UIKit/UISearchDisplayController.h>
 #import <UIKit/UIInputView.h>
 #import <UIKit/UITableViewController.h>
 #import <UIKit/UICollectionViewController.h>

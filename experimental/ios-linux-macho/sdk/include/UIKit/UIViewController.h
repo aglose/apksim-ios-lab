@@ -6,7 +6,7 @@
 #import <UIKit/UIView.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIAppearance.h>
-@class UINavigationItem, UIBarButtonItem, UITabBarItem, UISearchController, UIStoryboard, UIStoryboardSegue, UINavigationController,
+@class UINavigationItem, UIBarButtonItem, UITabBarItem, UISearchController, UISearchDisplayController, UIStoryboard, UIStoryboardSegue, UINavigationController,
     UITabBarController, UISplitViewController, UIPresentationController, UIPopoverPresentationController,
     UISheetPresentationController, UIScrollView;
 @protocol UIViewControllerTransitionCoordinator, UIViewControllerTransitioningDelegate;
@@ -156,7 +156,7 @@ UIKIT_EXTERN NSExceptionName const UIViewControllerHierarchyInconsistencyExcepti
 @property (nonatomic, readonly, strong) UISplitViewController *splitViewController;
 @end
 @interface UIViewController (UISearchDisplayControllerSupport)
-@property (nonatomic, readonly, strong) UISearchController *searchDisplayController;
+@property (nonatomic, readonly, strong) UISearchDisplayController *searchDisplayController;
 @end
 // From before iOS 5; only apps with an old deployment target still use them.
 @interface UIViewController (UIModalViewControllers)

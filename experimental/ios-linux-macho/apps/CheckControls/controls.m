@@ -440,6 +440,21 @@ static void skins(UIWindow *w) {
   COLOR(bar, f.origin.x + 1, CGRectGetMinY(f) + 1, 0x0000ffff, "the background for its style goes before the other");
   [bar removeFromSuperview];
 
+  // The view that holds a bar's items: its margins are theirs.
+  bar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+  UINavigationItem *only = [[UINavigationItem alloc] initWithTitle:@"Only"];
+  UIView *own = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 30, 30)];
+  only.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:own];
+  bar.items = @[ only ];
+  [w.rootViewController.view addSubview:bar];
+  [bar layoutIfNeeded];
+  NEAR(CGRectGetMaxX([own convertRect:own.bounds toView:bar]), 304, 0.01, "an item is 16 points from the edge");
+  for (UIView *v in bar.subviews)
+    if ([NSStringFromClass(v.class) isEqualToString:@"_UINavigationBarContentView"]) v.layoutMargins = UIEdgeInsetsZero;
+  [bar layoutIfNeeded];
+  NEAR(CGRectGetMaxX([own convertRect:own.bounds toView:bar]), 320, 0.01, "or as far as the app says");
+  [bar removeFromSuperview];
+
   // iOS 5's images of a tab, which are not tinted.
   UITabBarItem *tab = [[UITabBarItem alloc] initWithTitle:@"Tab" image:nil tag:0];
   [tab setFinishedSelectedImage:filled(UIColor.greenColor, 20) withFinishedUnselectedImage:filled(UIColor.redColor, 20)];
@@ -473,6 +488,17 @@ static void skins(UIWindow *w) {
   search.showsCancelButton = YES;
   [search layoutIfNeeded];
   SAME([[search valueForKey:@"cancelButton"] currentTitle], @"Enough", "and its button");
+  [[field valueForKey:@"textInputTraits"] setValue:UIColor.greenColor forKey:@"insertionPointColor"];
+  [w.rootViewController.view addSubview:field];
+  [field becomeFirstResponder];
+  CGRect caret = [field caretRectForPosition:field.beginningOfDocument];
+  COLOR(field, CGRectGetMidX(caret), CGRectGetMidY(caret), 0x00ff00ff, "the caret's own colour");
+  [field removeFromSuperview];
+  NSString *refused = nil;
+  @try {
+    (void)[[UISearchDisplayController alloc] initWithSearchBar:search contentsController:w.rootViewController];
+  } @catch (NSException *e) { refused = e.name; }
+  SAME(refused, NSGenericException, "UISearchDisplayController");
   UITextView *text = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
   UILabel *hint = [[UILabel alloc] init];
   hint.text = @"Say something";

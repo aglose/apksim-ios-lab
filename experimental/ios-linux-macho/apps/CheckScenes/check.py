@@ -25,7 +25,7 @@ def check(app):
     launch = [e for e in printed(app) if not e.startswith("note")]
     app.expect(launch == [
         "app.didFinish url=0", "app.configuration UIWindowSceneSessionRoleApplication Default Configuration",
-        "scene.connect size=393x852 urls=0", "windows=1 scenes=1 mine=1 delegate=1",
+        "scene.connect size=393x852 urls=0", "windows=1 scenes=1 mine=1 delegate=1 alert=NSObjectInaccessibleException",
         "scene.foreground", "scene.active state=0"], f"launch: {launch}")
     notes = [e for e in printed(app) if e.startswith("note")]
     app.expect(sorted(notes) == ["note UIApplicationDidBecomeActiveNotification",

@@ -1,6 +1,7 @@
 // UITextInput and the edit menu's actions, included in the @implementation of UITextField and UITextView. The class
 // has:
 //   NSRange _sel;                                  the selection
+//   UITextInputTraits *_traits;                    made when it is asked for
 //   - (NSString *)_apxString;
 //   - (ApxTextLayout *)_apxLaidOut;                 the text as it is laid out now
 //   - (CGPoint)_apxTextOrigin;                     where that layout's origin is, in the view's coordinates
@@ -9,6 +10,7 @@
 //                                                  it and tells the delegate and observers, without asking first
 //   - (void)_apxSelect:(NSRange)r;                 moves the selection and tells the delegate
 //   - (BOOL)_apxMayReplace:(NSRange)r with:(NSString *)text;   asks the delegate
+- (UITextInputTraits *)textInputTraits { return _traits ?: (_traits = [[UITextInputTraits alloc] init]); }
 - (BOOL)hasText { return [self _apxString].length > 0; }
 - (void)insertText:(NSString *)text { [self _apxReplace:_sel with:text ?: @""]; }
 - (void)deleteBackward {

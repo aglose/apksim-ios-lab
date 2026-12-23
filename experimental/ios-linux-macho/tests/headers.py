@@ -20,7 +20,7 @@ SDK = HERE / "sdk" / "include"
 KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "allowsWeakReference", "retainWeakReference", "forward::", "_cfTypeID",
          "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:", "_isTransitioning",
          "_setTabBar:", "_setNavigationBar:", "view", "_clearButton", "_setCancelButtonText:", "image", "imageTintColor", "setImageTintColor:",
-         "textColor", "highlightsToday", "setHighlightsToday:", "statusBar", "statusBarWindow",
+         "textColor", "highlightsToday", "setHighlightsToday:", "statusBar", "statusBarWindow", "textInputTraits", "accessoryView", "setAccessoryView:",
          "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:"}
 
 

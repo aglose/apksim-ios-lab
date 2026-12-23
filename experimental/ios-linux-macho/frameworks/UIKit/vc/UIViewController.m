@@ -591,7 +591,7 @@ void apx_vc_status_bar_changed(void) {}
 - (UISplitViewController *)splitViewController {
   return (UISplitViewController *)[self _apxNearest:[UISplitViewController class]];
 }
-- (UISearchController *)searchDisplayController { return nil; }
+- (UISearchDisplayController *)searchDisplayController { return nil; }
 - (UIViewController *)presentedViewController {
   for (UIViewController *p = self; p; p = p->_parent)
     if (p->_presented) return p->_presented;

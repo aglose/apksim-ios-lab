@@ -48,6 +48,7 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   NSMutableDictionary *_plain;  // the style of text typed into an empty view
   NSDictionary *_typing;        // set by the app, until the selection moves
   NSRange _sel;
+  UITextInputTraits *_traits;
   ApxTextContent *_content;
   ApxTextTap *_tap;
   UILongPressGestureRecognizer *_press;
@@ -418,7 +419,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
     [_layoutManager drawGlyphsForGlyphRange:glyphs atPoint:at];
   }
   if (active && _editing && !_sel.length) {
-    [self.tintColor setFill];
+    [_traits.insertionPointColor ?: self.tintColor setFill];
     UIRectFill([self caretRectForPosition:[ApxTextPosition at:_sel.location]]);
   }
   CGContextRestoreGState(c);

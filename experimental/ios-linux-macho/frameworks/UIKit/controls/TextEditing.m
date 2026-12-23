@@ -3,6 +3,8 @@
 #import "TextEditing_Private.h"
 #include <objc/runtime.h>
 
+@implementation UITextInputTraits
+@end
 @implementation UITextPosition
 @end
 @implementation UITextRange

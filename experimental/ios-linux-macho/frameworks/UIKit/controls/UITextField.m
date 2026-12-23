@@ -27,6 +27,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   NSAttributedString *_placeholderRich;
   UITextFieldLabel *_placeholderLabel;  // nil until there is a placeholder
   NSRange _sel;
+  UITextInputTraits *_traits;
   double _scroll;  // the text is shifted left by this to keep the caret in sight
   ApxTextLayout *_layout;
   UIButton *_clearButton;
@@ -568,7 +569,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
     }
     if (_storage.length) [self drawTextInRect:r];
     if (_editing && !_sel.length) {
-      [self.tintColor setFill];
+      [_traits.insertionPointColor ?: self.tintColor setFill];
       UIRectFill([self caretRectForPosition:[ApxTextPosition at:_sel.location]]);
     }
     CGContextRestoreGState(c);

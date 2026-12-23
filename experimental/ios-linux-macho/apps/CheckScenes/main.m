@@ -64,8 +64,12 @@ static void event(NSString *format, ...) {
   self.window.rootViewController = root;
   [self.window makeKeyAndVisible];
   UIApplication *app = [UIApplication sharedApplication];
-  event(@"windows=%lu scenes=%lu mine=%d delegate=%d", (unsigned long)ws.windows.count,
-        (unsigned long)app.connectedScenes.count, self.window.windowScene == ws, scene.delegate == (id)self);
+  NSString *alert = @"shown";  // the classes from before UIAlertController are not for apps with scenes
+  @try {
+    [[[UIAlertView alloc] initWithTitle:@"Old" message:nil delegate:nil cancelButtonTitle:@"OK" otherButtonTitles:nil] show];
+  } @catch (NSException *e) { alert = e.name; }
+  event(@"windows=%lu scenes=%lu mine=%d delegate=%d alert=%@", (unsigned long)ws.windows.count,
+        (unsigned long)app.connectedScenes.count, self.window.windowScene == ws, scene.delegate == (id)self, alert);
 }
 - (void)sceneWillEnterForeground:(UIScene *)s { event(@"scene.foreground"); }
 - (void)sceneDidBecomeActive:(UIScene *)s { event(@"scene.active state=%ld", (long)s.activationState); }

@@ -280,8 +280,9 @@ static void mirrored(UIWindow *w) {
   bar.items = @[ first, second ];
   [bar layoutIfNeeded];
   UIView *back = nil;
-  for (UIView *v in bar.subviews)
-    if ([v isKindOfClass:[UIButton class]]) back = v;
+  for (UIView *part in bar.subviews)
+    for (UIView *v in part.subviews)
+      if ([v isKindOfClass:[UIButton class]]) back = v;
   CHECK(CGRectGetMaxX(back.frame) == 393 - 8, "the back button is on the right", "%g", CGRectGetMaxX(back.frame));
   [bar removeFromSuperview];
 }

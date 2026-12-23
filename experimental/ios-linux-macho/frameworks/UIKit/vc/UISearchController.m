@@ -115,3 +115,18 @@
 }
 - (void)_apxSearchBarCancelled:(UISearchBar *)bar { self.active = NO; }
 @end
+
+// The time before UISearchController. iOS has refused it to apps built with the SDK of iOS 13 or later, and one from a
+// storyboard as well.
+@implementation UISearchDisplayController
+- (instancetype)init {
+  [NSException raise:NSGenericException
+              format:@"UISearchDisplayController is no longer supported when linking against this version of iOS. Please "
+                     @"migrate your application to UISearchController."];
+  return nil;
+}
+- (instancetype)initWithSearchBar:(UISearchBar *)searchBar contentsController:(UIViewController *)viewController {
+  return [self init];
+}
+- (void)setActive:(BOOL)active animated:(BOOL)animated { self.active = active; }
+@end

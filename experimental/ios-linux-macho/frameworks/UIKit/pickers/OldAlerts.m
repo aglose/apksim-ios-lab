@@ -6,6 +6,7 @@
 UIResponder *ApxFirstResponder(void);  // of the key window (core/UIResponder.m)
 
 @interface UIAlertController (ApxOldAlerts)
+@property(nonatomic, strong) UIViewController *contentViewController;
 - (void)_apxBeforeDismissal:(void (^)(UIAlertAction *))choosing;  // when a button is tapped; handlers run after it
 @end
 
@@ -109,8 +110,16 @@ UIResponder *ApxFirstResponder(void);  // of the key window (core/UIResponder.m)
 }
 @end
 
+static void refuse_scenes(UIView *alert) {
+  if (NSBundle.mainBundle.infoDictionary[@"UIApplicationSceneManifest"])
+    [NSException raise:@"NSObjectInaccessibleException"
+                format:@"%@ is deprecated and unavailable for UIScene based applications, please use UIAlertController!",
+                       alert.class];
+}
+
 @implementation UIAlertView {
   ApxOldAlert *_alert;
+  UIView *_accessoryView;
 }
 - (id)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) [self _apxSetUp];
@@ -137,7 +146,23 @@ UIResponder *ApxFirstResponder(void);  // of the key window (core/UIResponder.m)
   }
   return self;
 }
+// A view of the app's own below the message. It has never been public, but key-value coding finds it.
+- (UIView *)accessoryView { return _accessoryView; }
+- (void)setAccessoryView:(UIView *)view {
+  _accessoryView = view;
+  UIViewController *holder = nil;
+  if (view) {
+    holder = [[UIViewController alloc] init];
+    holder.view = [[UIView alloc] initWithFrame:view.bounds];
+    holder.preferredContentSize = view.bounds.size;
+    view.center = CGPointMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds));
+    view.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    [holder.view addSubview:view];
+  }
+  _alert.controller.contentViewController = holder;
+}
 - (void)_apxSetUp {
+  refuse_scenes(self);
   _alert = [[ApxOldAlert alloc] init];
   __weak UIAlertView *weak = self;
   _alert.clicked = ^(NSInteger i) {
@@ -171,6 +196,7 @@ UIResponder *ApxFirstResponder(void);  // of the key window (core/UIResponder.m)
       f.placeholder = apx_kit_string(@"Password");
     }];
   _alert.controller = c;
+  if (_accessoryView) self.accessoryView = _accessoryView;
 }
 - (void)setAlertViewStyle:(UIAlertViewStyle)style {
   if (style == _alertViewStyle || _alert.visible) return;
@@ -253,6 +279,7 @@ UIResponder *ApxFirstResponder(void);  // of the key window (core/UIResponder.m)
   return self;
 }
 - (void)_apxSetUp {
+  refuse_scenes(self);
   _actionSheetStyle = UIActionSheetStyleAutomatic;
   _alert = [[ApxOldAlert alloc] init];
   _alert.controller = [UIAlertController alertControllerWithTitle:nil message:nil
