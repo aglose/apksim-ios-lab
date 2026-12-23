@@ -281,6 +281,8 @@ static BOOL same(NSString *s, NSString *wanted) {
 // Scrolls every scroll view around the view until the rect (the view's coordinates) shows.
 static BOOL reveal(UIView *v, CGRect r) {
   BOOL moved = NO;
+  // An element inside the view itself, such as a link of a text view.
+  if ([v isKindOfClass:[UIScrollView class]] && !CGRectContainsRect(v.bounds, r)) moved = [(UIScrollView *)v _apxRevealRect:r];
   for (UIScrollView *s = ApxScrollViewAround(v); s; s = ApxScrollViewAround(s)) {
     moved |= [s _apxRevealRect:[v convertRect:r toView:s]];
   }
@@ -302,7 +304,7 @@ static BOOL centre(UIView *host, CGRect local, CGPoint *at) {
   for (int attempt = 0; attempt < 2; attempt++) {
     CGRect px = scaled([host convertRect:local toCoordinateSpace:space]), part = CGRectIntersection(px, screen);
     // What scrolls and clips around it cuts away.
-    for (UIView *v = host->_superview; v && !CGRectIsNull(part); v = v->_superview) {
+    for (UIView *v = host; v && !CGRectIsNull(part); v = v->_superview) {
       if (v.clipsToBounds) part = CGRectIntersection(part, screenRect(v));
     }
     BOOL shows = !CGRectIsNull(part) && part.size.width > 0 && part.size.height > 0;
