@@ -14,12 +14,15 @@ def check(app):
 
 
 def import_defaults(app):
-    """import-data replaces the user defaults and the cookies, also when some were not saved yet or a thread saves them meanwhile."""
+    """import-data replaces what the app has in memory of its files too, also when it was not saved yet or a thread saves it meanwhile."""
     archive = pathlib.Path(app.tmp.name) / "data.zip"
+    app.cmd("permission grant notifications")
+    app.cmd("permission deny camera")
     app.cmd("open check://mark/imported")
     app.cmd(f"export-data {archive}")
     for how in 3 * ["set"] + 40 * ["save"]:  # the thread has to be at the file in a short moment
         app.cmd(f"open check://{how}/replaced")
+        app.cmd("permission grant camera")
         app.cmd(f"import-data {archive}")
         app.cmd("open check://show")
-        app.wait_text("mark imported, cookie imported")
+        app.wait_text("mark imported, cookie imported, secret imported, reminder imported, camera 2")
