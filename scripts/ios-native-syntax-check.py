@@ -2196,10 +2196,20 @@ typedef struct UIEdgeInsets {
 @optional
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts;
+- (void)sceneDidBecomeActive:(UIScene *)scene;
+- (void)sceneWillResignActive:(UIScene *)scene;
+- (void)sceneWillEnterForeground:(UIScene *)scene;
+- (void)sceneDidEnterBackground:(UIScene *)scene;
 @end
 
 @protocol UIApplicationDelegate <NSObject>
 @optional
+- (void)applicationDidBecomeActive:(UIApplication *)application;
+- (void)applicationWillResignActive:(UIApplication *)application;
+- (void)applicationWillEnterForeground:(UIApplication *)application;
+- (void)applicationDidEnterBackground:(UIApplication *)application;
+- (void)applicationProtectedDataWillBecomeUnavailable:(UIApplication *)application;
+- (void)applicationProtectedDataDidBecomeAvailable:(UIApplication *)application;
 - (BOOL)application:(UIApplication *)application openURL:(NSURL *)url options:(NSDictionary<NSString *, id> *)options;
 - (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity restorationHandler:(void (^)(NSArray<id<UIUserActivityRestoring>> * _Nullable restorableObjects))restorationHandler;
 @end
@@ -2499,6 +2509,9 @@ extern NSNotificationName const UIApplicationProtectedDataWillBecomeUnavailable;
 extern NSNotificationName const UIApplicationProtectedDataDidBecomeAvailable;
 extern NSNotificationName const UISceneWillConnectNotification;
 extern NSNotificationName const UISceneDidActivateNotification;
+extern NSNotificationName const UISceneWillDeactivateNotification;
+extern NSNotificationName const UISceneWillEnterForegroundNotification;
+extern NSNotificationName const UISceneDidEnterBackgroundNotification;
 extern NSNotificationName const UIWindowDidBecomeVisibleNotification;
 extern NSNotificationName const UIWindowDidBecomeKeyNotification;
 extern NSNotificationName const UITextFieldTextDidChangeNotification;

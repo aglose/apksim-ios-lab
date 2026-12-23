@@ -2932,6 +2932,65 @@ static NSString *handle_open_url(NSString *urlString) {
   return handled ? @"ok" : [NSString stringWithFormat:@"error: app did not handle URL %@", urlString];
 }
 
+// One step of a scene's or the app's way to the background or back: the delegates of the scenes, or the application's
+// when the app has no scenes, then the notifications of both. UIKit calls a delegate itself, not by the notification.
+static void lifecycle_step_on_main(SEL sceneSel, NSNotificationName sceneNote, SEL appSel, NSNotificationName appNote) {
+  UIApplication *app = [UIApplication sharedApplication];
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  BOOL hasScenes = NO;
+  for (UIScene *scene in app.connectedScenes) {
+    id sceneDelegate = scene.delegate;
+    if (!sceneDelegate) continue;
+    hasScenes = YES;
+    if ([sceneDelegate respondsToSelector:sceneSel]) {
+      ((void (*)(id, SEL, id))objc_msgSend)(sceneDelegate, sceneSel, scene);
+    }
+    [center postNotificationName:sceneNote object:scene];
+  }
+  id appDelegate = app.delegate;
+  if (!hasScenes && [appDelegate respondsToSelector:appSel]) {
+    ((void (*)(id, SEL, id))objc_msgSend)(appDelegate, appSel, app);
+  }
+  [center postNotificationName:appNote object:app];
+}
+
+// Tells the app that it went to the background, or came back. Its window stays as it is, and so does applicationState.
+static void set_background_on_main(BOOL background) {
+  static BOOL inBackground = NO;
+  if (inBackground == background) return;
+  inBackground = background;
+  if (background) {
+    lifecycle_step_on_main(@selector(sceneWillResignActive:), UISceneWillDeactivateNotification,
+                           @selector(applicationWillResignActive:), UIApplicationWillResignActiveNotification);
+    lifecycle_step_on_main(@selector(sceneDidEnterBackground:), UISceneDidEnterBackgroundNotification,
+                           @selector(applicationDidEnterBackground:), UIApplicationDidEnterBackgroundNotification);
+  } else {
+    lifecycle_step_on_main(@selector(sceneWillEnterForeground:), UISceneWillEnterForegroundNotification,
+                           @selector(applicationWillEnterForeground:), UIApplicationWillEnterForegroundNotification);
+    lifecycle_step_on_main(@selector(sceneDidBecomeActive:), UISceneDidActivateNotification,
+                           @selector(applicationDidBecomeActive:), UIApplicationDidBecomeActiveNotification);
+  }
+}
+
+// Tells the app that the device was locked, or unlocked. There are no scene methods for it.
+static void set_protected_data_on_main(BOOL available) {
+  static BOOL isAvailable = YES;
+  if (isAvailable == available) return;
+  isAvailable = available;
+  UIApplication *app = [UIApplication sharedApplication];
+  id<UIApplicationDelegate> appDelegate = app.delegate;
+  if (available) {
+    if ([appDelegate respondsToSelector:@selector(applicationProtectedDataDidBecomeAvailable:)]) {
+      [appDelegate applicationProtectedDataDidBecomeAvailable:app];
+    }
+  } else if ([appDelegate respondsToSelector:@selector(applicationProtectedDataWillBecomeUnavailable:)]) {
+    [appDelegate applicationProtectedDataWillBecomeUnavailable:app];
+  }
+  [[NSNotificationCenter defaultCenter] postNotificationName:available ? UIApplicationProtectedDataDidBecomeAvailable
+                                                                       : UIApplicationProtectedDataWillBecomeUnavailable
+                                                      object:app];
+}
+
 // Soft in-process restart: dismisses modals, pops root navigation controllers, resets tab selection,
 // and optionally opens a deep link URL while keeping the control TCP server connected.
 static NSString *handle_restart(NSString *urlString) {
@@ -3301,10 +3360,7 @@ int apksim_shim_controls_handle(void *ctx,
       NSString *keyName = [NSString stringWithUTF8String:argv[1]] ?: @"";
       if ([keyName.uppercaseString isEqualToString:@"HOME"]) {
         run_ctrl_main_sync(^{
-          [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification
-                                                              object:[UIApplication sharedApplication]];
-          [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification
-                                                              object:[UIApplication sharedApplication]];
+          set_background_on_main(YES);
         });
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
         return 0;
@@ -3365,9 +3421,7 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "home") == 0) {
       run_ctrl_main_sync(^{
-        UIApplication *app = [UIApplication sharedApplication];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification object:app];
+        set_background_on_main(YES);
       });
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3375,9 +3429,8 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "lock") == 0) {
       run_ctrl_main_sync(^{
-        UIApplication *app = [UIApplication sharedApplication];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationProtectedDataWillBecomeUnavailable object:app];
+        set_background_on_main(YES);
+        set_protected_data_on_main(NO);
       });
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);
       return 0;
@@ -3385,10 +3438,8 @@ int apksim_shim_controls_handle(void *ctx,
 
     if (strcmp(verb, "unlock") == 0 || strcmp(verb, "resume") == 0) {
       run_ctrl_main_sync(^{
-        UIApplication *app = [UIApplication sharedApplication];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationProtectedDataDidBecomeAvailable object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillEnterForegroundNotification object:app];
-        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidBecomeActiveNotification object:app];
+        set_protected_data_on_main(YES);
+        set_background_on_main(NO);
       });
       apksim_shim_capture_request_redraw();
       write_reply(@"ok", reply_buf, reply_cap, heap_reply);

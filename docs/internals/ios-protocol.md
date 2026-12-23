@@ -167,7 +167,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `wheel X Y AMOUNT` | `ok` | Scroll/wheel gesture at `(X, Y)` |
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
 | `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
-| `home` | `ok` | iOS Home button / gesture |
+| `home` | `ok` | iOS Home button / gesture. A Mac app's window has no Home, so `uikitmac` tells the app only: `home`, `lock`, `unlock` and `resume` call the methods of the scene delegates (or the application delegate) and post the notifications, while the window stays visible and `applicationState` active |
 | `lock` / `unlock` | `ok` | Lock/unlock screen. On `coresim`, `unlock`, `home` and `resume` dismiss the lock screen, and answer an error when it stays |
 | `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
 | `resume` | `ok` | Bring app back to foreground |
