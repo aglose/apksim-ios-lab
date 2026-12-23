@@ -114,6 +114,26 @@ def check(app):
     same("two fingers", events(app, f"pinch {px(150, 500, 40, 40)} 32"),
          ["many began 80,100 120,100 taps=1", "many ended 80,100 120,100 taps=1"])
 
+    # The app ignores events from the middle of a touch on: the finger that is down ends its touch, new ones do nothing.
+    for last in ("up", "cancel"):
+        pause()
+        same(f"ignoring events before touch {last}",
+             events(app, f"touch down {px(100, 150)} 1", "open checkcore://ignore", f"touch move {px(120, 150)} 1",
+                    f"touch down {px(150, 500)} 2", f"touch up {px(150, 500)} 2", f"touch {last} {px(120, 150)} 1",
+                    "open checkcore://heed"), ["one began 50,50 taps=1", "one cancelled 70,50 taps=1"])
+        same("the next touch goes where the finger is",
+             events(app, f"touch down {px(100, 500)} 1", f"touch up {px(100, 500)} 1"),
+             ["many began 50,100 taps=1", "many ended 50,100 taps=1"])
+    screen(app, "leaving")
+    for name, y in ("off", 200), ("gone", 450):
+        pause()
+        got = events(app, f"tap {px(100, y)}")
+        same(f"a view that is {name} during its touch", [" ".join(e.split()[:2]) for e in got],
+             [f"{name} began", f"{name} ended"])
+        pause()
+        same("the next touch goes to the view behind", events(app, f"tap {px(100, y)}"),
+             [f"under {name} began 50,100 taps=1", f"under {name} ended 50,100 taps=1"])
+
     # Gestures. Whether a recognizer's action or the cancelling of the view's touch comes first is not checked.
     screen(app, "gestures")
     same("one tap where two are possible", sorted(events(app, f"tap {px(100, 150)}")),
@@ -152,6 +172,30 @@ def check(app):
     turn = [e for e in squeeze(events(app, *a)) if "taps=" not in e]
     app.expect(turn[:1] == ["turn began"] and turn[-1].startswith("turn ended") and
                0.6 < float(turn[-1].split()[2]) < 0.9, f"two fingers turning by 45 degrees: {turn}")
+
+    # Recognizers of the app's own kind.
+    screen(app, "own")
+    strokes = events(app, f"tap {px(100, 150)}")
+    pause()
+    strokes += events(app, f"tap {px(100, 150)}")
+    same("two strokes", (strokes[:3], sorted(strokes[3:])),
+         (["strokes began 100,90 taps=1", "strokes ended 100,90 taps=1", "strokes began 100,90 taps=1"],
+          ["strokes cancelled 100,90 taps=1", "two strokes ended"]))
+    start = len(app.log)
+    app.cmd(f"tap {px(300, 150)}")
+    app.wait_for("the tap", lambda: "tap ended" in printed(app, start))
+    same("a tap waits until the other recognizer gives up", [e for e in printed(app, start) if "taps=" not in e],
+         ["late gives up", "tap ended"])
+    for _ in range(2):
+        pause()
+        same("a button under a recognizer that never decides", events(app, "tap-text Under"),
+             ["watched", "button Under"])
+    screen(app, "touches")
+
+    def freed():
+        events(app, f"tap {px(300, 700)}")
+        return "watcher freed" in printed(app, start)
+    app.wait_for("the recognizer to go with its view", freed)
 
     # Gestures around and under each other.
     screen(app, "nested")

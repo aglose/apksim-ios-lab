@@ -1,5 +1,6 @@
 // What check.py plays gestures on. Each screen prints what it is told.
 #import "check.h"
+#import <UIKit/UIGestureRecognizerSubclass.h>
 
 static NSString *stateName(UIGestureRecognizerState s) {
   return @[ @"possible", @"began", @"changed", @"ended", @"cancelled", @"failed" ][s];
@@ -25,6 +26,51 @@ static NSString *stateName(UIGestureRecognizerState s) {
 - (void)touchesMoved:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"moved" touches:t]; }
 - (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"ended" touches:t]; }
 - (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"cancelled" touches:t]; }
+@end
+
+// Ends its part in the middle of a touch.
+@interface Leaver : Touched
+@end
+@implementation Leaver
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  [super touchesBegan:t withEvent:e];
+  if ([self.name isEqualToString:@"off"]) self.userInteractionEnabled = NO;
+  else [self removeFromSuperview];
+}
+@end
+
+// Recognizers of an app's own kind. This one takes two strokes, however long it is between them.
+@interface Strokes : UIGestureRecognizer {
+  int _done;
+}
+@end
+@implementation Strokes
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  if (++_done == 2) self.state = UIGestureRecognizerStateRecognized;
+}
+- (void)reset {
+  [super reset];
+  _done = 0;
+}
+@end
+// This one gives up some time after the finger is gone.
+@interface Late : UIGestureRecognizer
+@end
+@implementation Late
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  [self performSelector:@selector(giveUp) withObject:nil afterDelay:0.2];
+}
+- (void)giveUp {
+  event(@"late gives up");
+  self.state = UIGestureRecognizerStateFailed;
+}
+@end
+// And this one only watches.
+@interface Watcher : UIGestureRecognizer
+@end
+@implementation Watcher
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { event(@"watched"); }
+- (void)dealloc { event(@"watcher freed"); }
 @end
 
 @interface Screen : UIViewController <UIGestureRecognizerDelegate, UIScrollViewDelegate>
@@ -83,6 +129,18 @@ static NSString *stateName(UIGestureRecognizerState s) {
 - (void)touchesScreen {
   [self pad:@"one" at:CGRectMake(50, 100, 200, 200) color:[UIColor yellowColor]];
   [self pad:@"many" at:CGRectMake(50, 400, 200, 200) color:[UIColor orangeColor]].multipleTouchEnabled = YES;
+}
+
+// Two views that end their part when they are touched, each in front of another.
+- (void)leavingScreen {
+  int y = 100;
+  for (NSString *name in @[ @"off", @"gone" ]) {
+    [self pad:[@"under " stringByAppendingString:name] at:CGRectMake(50, y, 200, 200) color:[UIColor yellowColor]];
+    Leaver *v = [[Leaver alloc] initWithFrame:CGRectMake(50, y, 200, 200)];
+    v.name = name;
+    [self.view addSubview:v];
+    y += 250;
+  }
 }
 
 // ---- Gestures ----
@@ -183,6 +241,16 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [pan addSubview:other];
 }
 - (void)turned:(UIControl *)c { event(@"%@", [c class]); }
+- (void)ownScreen {
+  [self add:[Strokes class] to:[self pad:@"strokes" at:CGRectMake(0, 60, 190, 190) color:[UIColor yellowColor]]
+         name:@"two strokes"];
+  Touched *wait = [self pad:@"wait" at:CGRectMake(200, 60, 190, 190) color:[UIColor orangeColor]];
+  [[self add:[UITapGestureRecognizer class] to:wait name:@"tap"]
+      requireGestureRecognizerToFail:[self add:[Late class] to:wait name:@"late"]];
+  Touched *watched = [self pad:@"watched" at:CGRectMake(0, 260, 190, 190) color:[UIColor greenColor]];
+  [self add:[Watcher class] to:watched name:@"watcher"];
+  [self button:@"Under" at:CGRectMake(20, 20, 100, 50) in:watched];
+}
 
 // ---- Scrolling ----
 - (UIScrollView *)scroller:(CGRect)frame content:(CGSize)size {

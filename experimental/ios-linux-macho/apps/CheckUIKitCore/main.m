@@ -126,6 +126,8 @@ static NSMutableArray<NSString *> *gCalls;
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
   if ([url.host isEqualToString:@"sync"]) event(@"sync%@", url.path);
   else if ([url.host isEqualToString:@"run"]) [self performSelector:@selector(run) withObject:nil afterDelay:0];
+  else if ([url.host isEqualToString:@"ignore"]) [app beginIgnoringInteractionEvents];
+  else if ([url.host isEqualToString:@"heed"]) [app endIgnoringInteractionEvents];
   else if ([url.host isEqualToString:@"screen"]) window.rootViewController = screenNamed(url.lastPathComponent);
   else event(@"open %@", url.absoluteString);
   return YES;
