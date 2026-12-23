@@ -228,6 +228,30 @@ def new_menu(app):
     app.tap_text("Copy")
     events(app, "mine comes | is there | mine goes | copied")
 
+    # While something is typed elsewhere, the menu is still that of the view, and of what is at the point in it.
+    app.tap_node(node(app, "draft"))
+    app.type("a draft")
+    press(app, app.find("A new bubble"))
+    app.wait_text("Star")
+    for item in ("Paste", "Select", "Select All"):
+        app.no_text(item)
+    app.tap_text("Copy")
+    events(app, "mine comes | is there | mine goes | copied")
+    press(app, app.find("An inner bubble"))
+    app.no_text("Select All")
+    app.tap_text("Copy")
+    events(app, "copied, hidden")
+    app.expect(app.cmd("clipboard") == "An inner bubble", app.cmd("clipboard"))
+    app.tap_text("Ask it")
+    app.no_text("Paste")
+    app.tap_text("Select All")
+    app.wait_text("Copy")  # of the text that is selected now
+    app.no_text("Paste")
+    app.tap_text("Copy")
+    app.expect(app.cmd("clipboard") == "what was said", app.cmd("clipboard"))
+    app.expect(node(app, "draft").text == "a draft", node(app, "draft").text)
+    app.cmd("key ESCAPE")
+
 
 def fruit(app):
     app.tap_text("Fruit")

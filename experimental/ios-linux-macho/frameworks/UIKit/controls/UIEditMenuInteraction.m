@@ -61,7 +61,9 @@
   apx_hide_edit_menu();
   _shown = configuration;
   __weak UIEditMenuInteraction *weakly = self;
-  apx_show_edit_menu(view, [self _apxTarget], self, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+  // What is suggested is what can be done where the menu was asked for, also while something is typed elsewhere.
+  UIView *there = [view hitTest:configuration.sourcePoint withEvent:nil] ?: view;
+  apx_show_edit_menu(view, [self _apxTarget], there, self, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
     UIEditMenuInteraction *me = weakly;
     id<UIEditMenuInteractionDelegate> d = me.delegate;
     if (![d respondsToSelector:@selector(editMenuInteraction:menuForConfiguration:suggestedActions:)]) return nil;

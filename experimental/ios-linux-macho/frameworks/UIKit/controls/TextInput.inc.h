@@ -152,9 +152,8 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
     for (UITextSelectionRect *r in [self selectionRectsForRange:self.selectedTextRange]) at = CGRectUnion(at, r.rect);
   else at = [self caretRectForPosition:[ApxTextPosition at:_sel.location]];
   at = CGRectIntersection(at, self.bounds);
-  apx_show_edit_menu(self, CGRectIsNull(at) ? self.bounds : at, nil, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
-    return [self _apxEditMenu:suggested];
-  });
+  apx_show_edit_menu(self, CGRectIsNull(at) ? self.bounds : at, self, nil,
+                     ^UIMenu *(NSArray<UIMenuElement *> *suggested) { return [self _apxEditMenu:suggested]; });
 }
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
   if (action == @selector(paste:)) return [self _apxMayEdit] && UIPasteboard.generalPasteboard.hasStrings;

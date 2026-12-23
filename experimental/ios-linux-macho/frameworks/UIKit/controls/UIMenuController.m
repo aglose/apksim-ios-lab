@@ -37,6 +37,7 @@ NSNotificationName const UIMenuControllerWillShowMenuNotification = @"UIMenuCont
 @interface UIMenuController ()
 @property (nonatomic, copy) NSArray<UIMenuItem *> * (^apxOther)(NSArray<UIMenuItem *> *items);  // until it is hidden
 @property (nonatomic, weak) id<ApxMenuOwner> apxOwner;  // likewise
+@property (nonatomic, weak) UIResponder *apxFrom;       // likewise
 - (void)_apxFire:(ApxEditMenuButton *)button;
 - (void)_apxNext;
 @end
@@ -60,11 +61,12 @@ static void collect(UIMenu *menu, NSMutableArray<UIMenuItem *> *into) {
     [into addObject:item];
   }
 }
-void apx_show_edit_menu(UIView *view, CGRect rect, id<ApxMenuOwner> owner,
+void apx_show_edit_menu(UIView *view, CGRect rect, UIResponder *from, id<ApxMenuOwner> owner,
                         UIMenu * (^other)(NSArray<UIMenuElement *> *)) {
   UIMenuController *menu = UIMenuController.sharedMenuController;
   if (menu.menuVisible) [menu setMenuVisible:NO animated:NO];
   menu.apxOwner = owner;
+  menu.apxFrom = from;
   menu.apxOther = ^NSArray<UIMenuItem *> *(NSArray<UIMenuItem *> *items) {
     NSMutableArray *suggested = [NSMutableArray array], *out = [NSMutableArray array];
     for (UIMenuItem *i in items)
@@ -75,7 +77,7 @@ void apx_show_edit_menu(UIView *view, CGRect rect, id<ApxMenuOwner> owner,
     return out;
   };
   [menu showMenuFromView:view rect:rect];
-  if (!menu.menuVisible) menu.apxOther = nil, menu.apxOwner = nil;
+  if (!menu.menuVisible) menu.apxOther = nil, menu.apxOwner = nil, menu.apxFrom = nil;
 }
 void apx_hide_edit_menu(void) { [UIMenuController.sharedMenuController hideMenu]; }
 
@@ -93,7 +95,7 @@ void apx_hide_edit_menu(void) { [UIMenuController.sharedMenuController hideMenu]
 - (void)_apxPressed {
   UIView *list = self.view, *cell = _cell;
   if (self.state != UIGestureRecognizerStateBegan || !cell) return;
-  apx_show_edit_menu(cell, cell.bounds, nil, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+  apx_show_edit_menu(cell, cell.bounds, cell, nil, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
     UIMenuController *menu = UIMenuController.sharedMenuController;
     NSMutableArray *all = [NSMutableArray array];
     for (NSArray<NSString *> *each in @[ @[ @"Cut", @"cut:" ], @[ @"Copy", @"copy:" ], @[ @"Paste", @"paste:" ] ]) {
@@ -175,13 +177,16 @@ static void post(NSNotificationName name) {
   [NSNotificationCenter.defaultCenter postNotificationName:name object:UIMenuController.sharedMenuController];
 }
 
+// Where the search for whoever does what a title says begins. A menu that the app shows here is that of the first
+// responder, or of the view where there is none. The others say whose they are; if that has gone, it was in the view.
+- (UIResponder *)_apxStart { return _apxOther ? _apxFrom ?: _view : ApxFirstResponder() ?: _view; }
 - (NSArray<UIMenuItem *> *)_apxItems {
   static const struct { NSString *__unsafe_unretained title; const char *action; } standard[] = {
     {@"Cut", "cut:"}, {@"Copy", "copy:"}, {@"Paste", "paste:"}, {@"Select", "select:"}, {@"Select All", "selectAll:"},
     {@"Delete", "delete:"},
   };
   NSMutableArray *out = [NSMutableArray array];
-  UIResponder *first = ApxFirstResponder() ?: _view;
+  UIResponder *first = [self _apxStart];
   for (size_t i = 0; i < sizeof standard / sizeof *standard; i++) {
     SEL action = sel_registerName(standard[i].action);
     if ([first targetForAction:action withSender:self])
@@ -272,14 +277,15 @@ static void post(NSNotificationName name) {
 - (void)_apxFire:(ApxEditMenuButton *)button {
   SEL action = button.item.action;
   UIView *view = _view;
+  UIResponder *first = [self _apxStart];
   [self setMenuVisible:NO animated:YES];
   if ([button.item isKindOfClass:[ApxEditMenuItem class]]) {
     UIMenuElement *e = ((ApxEditMenuItem *)button.item).element;
     if ([e isKindOfClass:[UIAction class]]) return [(UIAction *)e _apxPerformWithSender:view];
     action = ((UICommand *)e).action;
   }
-  // To whom has offered it, which is the view where there is no first responder.
-  id target = [ApxFirstResponder() ?: view targetForAction:action withSender:self];
+  id target = [first targetForAction:action withSender:self];
+  if (!target) return;  // it would go to the first responder, which has not offered it
   [UIApplication.sharedApplication sendAction:action to:target from:self forEvent:nil];
 }
 
@@ -309,6 +315,7 @@ static void post(NSNotificationName name) {
   _visible = NO;
   _shown = nil;  // there is one controller, and what the titles do may hold a whole page
   _apxOther = nil;
+  _apxFrom = nil;
   ApxEditMenu *menu = _menu;
   _menu = nil;
   menu.userInteractionEnabled = NO;
