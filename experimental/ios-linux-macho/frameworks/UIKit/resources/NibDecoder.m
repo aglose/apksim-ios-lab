@@ -46,7 +46,7 @@ static BOOL numbers(const ApxNibValue *v, double *out, int count) {
 @implementation ApxNibDecoder {
   id __strong *_objects;
   uint8_t *_state;  // 1: being decoded, or done
-  uint32_t _total, _first, _count;
+  uint32_t _total, _first, _count, _current;
   int _depth;
 }
 - (instancetype)initWithFile:(ApxNibFile *)file bundle:(NSBundle *)bundle table:(NSString *)table {
@@ -178,6 +178,26 @@ static BOOL numbers(const ApxNibValue *v, double *out, int count) {
     if (same) return found;
   }
   return UINT32_MAX;
+}
+
+- (void)currentObjectIs:(id)object {
+  if (!_objects[_current]) _objects[_current] = object;
+}
+- (NSArray *)rootObjectsForKey:(NSString *)key {
+  NSMutableArray *all = [NSMutableArray array];
+  uint32_t first, count;
+  ApxNibValue v;
+  if (_depth || ![self find:key value:&v] || v.type != APX_NIB_OBJECT) return all;
+  apx_nib_object(_file->_nib, v.object, &first, &count);
+  for (uint32_t i = first; i < first + count; i++) {
+    uint32_t a, b;
+    if (!apx_nib_value(_file->_nib, i, &v) || v.type != APX_NIB_OBJECT) continue;
+    const char *name = apx_nib_object(_file->_nib, v.object, &a, &b);
+    if (!name || !strcmp(name, "UIProxyObject")) continue;
+    id o = [self objectAt:v.object];
+    if (o) [all addObject:o];
+  }
+  return all;
 }
 
 // ---- Objects that are made here rather than by their class ----
@@ -417,7 +437,8 @@ static Maker makerFor(const char *name) {
     return nil;
   }
   _state[index] = 1;
-  uint32_t first = _first, count = _count;
+  uint32_t first = _first, count = _count, current = _current;
+  _current = index;
   const char *name = apx_nib_object(_file->_nib, index, &_first, &_count);
   _depth++;
   Maker make = makerFor(name);
@@ -425,8 +446,7 @@ static Maker makerFor(const char *name) {
   if (make) {
     o = make(self);
     if (!_objects[index]) _objects[index] = o;
-  } else if (index == _creatorObject && _creator) {
-    o = _creator(self);
+  } else if (index == _creatorObject && _creator && (o = _creator(self))) {
     _objects[index] = o;
   } else {
     Class c = [self classOf:index name:name];
@@ -442,6 +462,7 @@ static Maker makerFor(const char *name) {
     }
   }
   _depth--;
+  _current = current;
   _first = first;
   _count = count;
   return o;

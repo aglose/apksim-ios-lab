@@ -18,3 +18,21 @@ void apx_nib_decode_text_traits(NSObject<UITextInputTraits> *input, NSCoder *cod
 void apx_nib_decode_controller(UIViewController *vc, NSCoder *coder);
 // Makes a nib's constraint active on the view that holds it; not when one of its items is outside that view.
 void apx_nib_install(NSLayoutConstraint *constraint, UIView *view);
+// Prototype cells, once a table or collection view can register nibs.
+void apx_nib_decode_prototypes(UIView *list, NSCoder *coder);
+
+// ---- Storyboards ----
+// Sets a controller's view from its nib or its scene; NO when it has none.
+BOOL apx_load_controller_nib(UIViewController *vc);
+void apx_perform_segue(UIViewController *vc, NSString *identifier, id sender);
+// The segue of a table or collection cell, when the user selects it (before the delegate is told) or taps its accessory.
+BOOL apx_cell_segue(UIView *cell, BOOL accessory);
+// The rows that a storyboard gave a table controller; nil when they come from the app.
+@protocol ApxStaticTable <NSObject>
+- (NSInteger)sections;
+- (NSInteger)rowsInSection:(NSInteger)section;
+- (UITableViewCell *)cellAt:(NSIndexPath *)path;
+- (double)heightAt:(NSIndexPath *)path;
+- (NSString *)titleOfSection:(NSInteger)section footer:(BOOL)footer;
+@end
+id<ApxStaticTable> apx_static_table(UIViewController *vc);
