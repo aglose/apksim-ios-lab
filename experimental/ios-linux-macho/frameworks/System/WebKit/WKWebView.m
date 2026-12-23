@@ -85,12 +85,17 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   [self _apxWebCancel];
   WKNavigation *n = _navigation = [WKNavigation new];
   WKBackForwardListItem *shown = _backForwardList.currentItem;
-  if (index < 0 && !item.data && [item.URL.absoluteString containsString:@"#"] &&
-      [without_place(item.URL) isEqual:without_place(shown.URL)]) {
-    item._apxPage = shown._apxPage;
-    item.data = shown.data;
-    item.type = shown.type;
-    item._apxEncoding = shown._apxEncoding;
+  if (index < 0 && !item.data) {
+    BOOL same = [item.URL.absoluteString isEqual:shown.URL.absoluteString];
+    if ([item.URL.absoluteString containsString:@"#"] && [without_place(item.URL) isEqual:without_place(shown.URL)] &&
+        (!same || type == WKNavigationTypeLinkActivated)) {
+      item._apxPage = shown._apxPage;
+      item.data = shown.data;
+      item.type = shown.type;
+      item._apxEncoding = shown._apxEncoding;
+    } else if (same) {
+      index = _backForwardList.index;  // the page loads again and keeps its place, as with -reload
+    }
   }
   BOOL here = item != shown && item._apxPage && item._apxPage == shown._apxPage;
   if (here && index >= 0) {
@@ -141,6 +146,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
     [list.items removeObjectsInRange:NSMakeRange(from, list.items.count - from)];
     [list.items addObject:item];
     index = from;
+  } else {
+    list.items[index] = item;
   }
   list.index = index;
 }
@@ -274,7 +281,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
              index:(NSInteger)index {
   if (_navigation != n) return;
   _told = ApxWebCommitted;
-  if (!item._apxPage) item._apxPage = [NSObject new];
+  if (!item._apxPage) item._apxPage = index < 0 ? [NSObject new] : _backForwardList.currentItem._apxPage;
   [self _apxWebList:item index:index];
   self.estimatedProgress = 0.5;
   if (self.title.length) self.title = @"";
