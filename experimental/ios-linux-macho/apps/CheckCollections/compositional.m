@@ -322,4 +322,15 @@ void check_compositional(void) {
   RECT([v cellForItemAtIndexPath:P(0, 0)].frame, 900, 0, 100, 80);
   inner.contentOffset = CGPointMake(600, 0);
   RECT(at(v, 0, 0), 300, 0, 100, 80);
+  done(v);
+
+  // Centred pages: 256 wide in 320, so the first begins at 32 and the last ends 32 before the end.
+  g = across(WIDE(0.8), EXACT(80), @[ item(WIDE(1), HIGH(1)) ]);
+  s = [NSCollectionLayoutSection sectionWithGroup:g];
+  s.orthogonalScrollingBehavior = UICollectionLayoutSectionOrthogonalScrollingBehaviorGroupPagingCentered;
+  v = grid([[UICollectionViewCompositionalLayout alloc] initWithSection:s], CGRectMake(0, 0, 320, 400), [Source counts:@[ @4 ]]);
+  RECT(at(v, 0, 0), 32, 0, 256, 80);
+  RECT(at(v, 0, 1), 288, 0, 256, 80);
+  REAL(sideways(v).contentSize.width, 32 + 4 * 256 + 32);
+  done(v);
 }

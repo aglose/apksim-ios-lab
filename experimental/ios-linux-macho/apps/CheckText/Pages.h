@@ -3,11 +3,13 @@
 void event(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 @interface CTPagesController : UIViewController
 @property (nonatomic, readonly) UIView *page;  // where a page puts its views
+@property (nonatomic, strong) UIView *dock;  // the controller's inputAccessoryView
 @end
 @interface CTPagesController (Text)
 - (void)showEditor;
 - (void)showComposer;
 - (void)showLinks;
+- (void)showDock;
 @end
 @interface CTPagesController (Pickers)
 - (void)showFruit;

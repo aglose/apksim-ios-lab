@@ -39,6 +39,8 @@ jobs:
         run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
       - name: Run the host's tests and every test app
         run: docker run --name tests apksim-ios-linux:test
+      - name: Random input to every app
+        run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
       - name: Keep the screenshots
         if: always()
         run: docker cp tests:/opt/apksim-ios-linux/shots shots || true

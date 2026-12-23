@@ -184,6 +184,11 @@ static void update_keyboard(UIResponder *responder) {
   UIResponder *from_here = responder;
   if ([responder isKindOfClass:[UITextView class]] && !((UITextView *)responder).editable)
     keys = NO, from_here = responder.nextResponder;
+  // A controller's accessory goes while it presents another one, and comes back.
+  if ([responder isKindOfClass:[UIViewController class]]) {
+    UIViewController *above = ((UIViewController *)responder).presentedViewController;
+    if (above && !above.beingDismissed) from_here = nil;
+  }
   UIView *input = from_here.inputView, *accessory = find_accessory(from_here);
   BOOL wants = keys || input || accessory;
   double height = 0, extra = 0;
@@ -230,7 +235,8 @@ static void update_keyboard(UIResponder *responder) {
 
 void apx_input_view_changed(UIView *view) {
   static BOOL measuring;
-  if (view != shown_accessory || !accessory_fits || measuring) return;
+  if (!view) accessory_stale = YES;
+  if (!view || view != shown_accessory || !accessory_fits || measuring) return;
   accessory_stale = YES;
   // Its own frame at once: this can come from its layoutSubviews, and the old height would contradict its constraints.
   measuring = YES;
@@ -241,6 +247,11 @@ void apx_input_view_changed(UIView *view) {
 }
 void apx_input_views_layout(void) {
   if (accessory_stale && current) update_keyboard(current);
+}
+
+static BOOL on_screen(UIResponder *r) {
+  UIView *v = [r isKindOfClass:[UIViewController class]] ? ((UIViewController *)r).viewIfLoaded : (UIView *)r;
+  return [v isKindOfClass:[UIView class]] && v.window;
 }
 
 void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
@@ -259,7 +270,7 @@ void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
     UIResponder *owner = inside(before, shown_accessory) ? accessory_owner : nil;
     dispatch_async(dispatch_get_main_queue(), ^{
       settling = NO;
-      if (!current && owner && window_of(owner)) [owner becomeFirstResponder];
+      if (!current && on_screen(owner)) [owner becomeFirstResponder];
       if (!current) update_keyboard(nil);
     });
   }

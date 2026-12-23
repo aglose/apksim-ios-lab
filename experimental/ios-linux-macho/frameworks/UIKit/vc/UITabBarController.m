@@ -165,7 +165,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   else if (nav && _emptiedRoot) [nav setViewControllers:@[ _emptiedRoot ] animated:NO];
   _emptiedRoot = nil;
   for (UIViewController *vc in _tabs)
-    if (!vc.parentViewController) {
+    if (vc.parentViewController != self) {
       [self addChildViewController:vc];
       [vc didMoveToParentViewController:self];
     }

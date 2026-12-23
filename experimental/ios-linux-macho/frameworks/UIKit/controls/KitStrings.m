@@ -29,7 +29,8 @@ static NSString *const words[][LANGUAGES + 1] = {
   {@"History", @"Verlauf", @"Historique", @"Historial", @"Cronologia", @"Geschiedenis", @"履歴"},
   {@"Password", @"Passwort", @"Mot de passe", @"Contraseña", @"Password", @"Wachtwoord", @"パスワード"},
   {@"Time", @"Uhrzeit", @"Heure", @"Hora", @"Ora", @"Tijd", @"時刻"},
-  {@"Previous Month", @"Vorheriger Monat", @"Mois précédent", @"Mes anterior", @"Mese precedente", @"Vorige maand", @"前の月"},
+  {@"Previous Month", @"Vorheriger Monat", @"Mois précédent", @"Mes anterior", @"Mese precedente", @"Vorige maand",
+   @"前の月"},
   {@"Next Month", @"Nächster Monat", @"Mois suivant", @"Mes siguiente", @"Mese successivo", @"Volgende maand", @"次の月"},
 };
 
@@ -37,7 +38,8 @@ NSString *apx_kit_string(NSString *english) {
   static int language = -2;
   if (language == -2) {
     language = -1;
-    NSString *code = [NSBundle.mainBundle.preferredLocalizations.firstObject componentsSeparatedByString:@"-"].firstObject;
+    NSString *code =
+        [NSBundle.mainBundle.preferredLocalizations.firstObject componentsSeparatedByString:@"-"].firstObject;
     for (int i = 0; i < LANGUAGES; i++)
       if ([[code componentsSeparatedByString:@"_"].firstObject isEqualToString:languages[i]]) language = i;
   }
