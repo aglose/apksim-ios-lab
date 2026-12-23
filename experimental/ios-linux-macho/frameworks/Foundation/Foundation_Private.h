@@ -4,6 +4,10 @@
 #import <Foundation/Foundation.h>
 #include <objc/objc-internal.h>
 #include "apx.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 NS_ASSUME_NONNULL_BEGIN
 
