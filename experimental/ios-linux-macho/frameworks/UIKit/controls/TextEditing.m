@@ -1,0 +1,255 @@
+// Positions and ranges of text inputs, the keyboard's state and notifications, and the `type` command.
+#import "Controls_Private.h"
+#import "TextEditing_Private.h"
+
+@implementation UITextPosition
+@end
+@implementation UITextRange
+- (BOOL)isEmpty { return YES; }
+- (UITextPosition *)start { return nil; }
+- (UITextPosition *)end { return nil; }
+@end
+@implementation UITextSelectionRect
+- (CGRect)rect { return CGRectNull; }
+@end
+@implementation ApxSelectionRect {
+  CGRect _r;
+}
++ (instancetype)rect:(CGRect)rect {
+  ApxSelectionRect *s = [[self alloc] init];
+  s->_r = rect;
+  return s;
+}
+- (CGRect)rect { return _r; }
+@end
+@implementation ApxTextPosition
++ (instancetype)at:(NSUInteger)index {
+  ApxTextPosition *p = [[self alloc] init];
+  p->_index = index;
+  return p;
+}
+- (BOOL)isEqual:(id)other {
+  return [other isKindOfClass:[ApxTextPosition class]] && ((ApxTextPosition *)other)->_index == _index;
+}
+- (NSUInteger)hash { return _index; }
+@end
+@implementation ApxTextRange
++ (instancetype)range:(NSRange)range {
+  ApxTextRange *r = [[self alloc] init];
+  r->_range = range;
+  return r;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (BOOL)isEmpty { return !_range.length; }
+- (UITextPosition *)start { return [ApxTextPosition at:_range.location]; }
+- (UITextPosition *)end { return [ApxTextPosition at:NSMaxRange(_range)]; }
+- (BOOL)isEqual:(id)other {
+  return [other isKindOfClass:[ApxTextRange class]] && NSEqualRanges(((ApxTextRange *)other)->_range, _range);
+}
+- (NSUInteger)hash { return _range.location * 31 + _range.length; }
+@end
+
+@implementation UITextInputPasswordRules
++ (instancetype)passwordRulesWithDescriptor:(NSString *)descriptor {
+  UITextInputPasswordRules *r = [[self alloc] init];
+  r->_passwordRulesDescriptor = [descriptor copy];
+  return r;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)c { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)c {}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+@implementation UITextInputAssistantItem
+- (instancetype)init {
+  if ((self = [super init])) {
+    _leadingBarButtonGroups = _trailingBarButtonGroups = @[];
+    _allowsHidingShortcuts = YES;
+  }
+  return self;
+}
+@end
+
+@implementation UITextInputStringTokenizer {
+  __weak UIResponder<UITextInput> *_input;
+}
+- (instancetype)initWithTextInput:(UIResponder<UITextInput> *)input {
+  if ((self = [super init])) _input = input;
+  return self;
+}
+- (UITextRange *)rangeEnclosingPosition:(UITextPosition *)position withGranularity:(UITextGranularity)granularity
+                            inDirection:(UITextDirection)direction {
+  UIResponder<UITextInput> *input = _input;
+  UITextPosition *begin = input.beginningOfDocument;
+  UITextRange *all = [input textRangeFromPosition:begin toPosition:input.endOfDocument];
+  NSString *text = [input textInRange:all];
+  NSInteger at = [input offsetFromPosition:begin toPosition:position], n = (NSInteger)text.length;
+  if (granularity == UITextGranularityDocument) return all;
+  if (granularity == UITextGranularityLine || granularity == UITextGranularitySentence)
+    granularity = UITextGranularityParagraph;
+  NSCharacterSet *inside = granularity == UITextGranularityParagraph ? NSCharacterSet.newlineCharacterSet.invertedSet
+                                                                    : NSCharacterSet.alphanumericCharacterSet;
+  NSInteger a = at, b = at;
+  if (granularity == UITextGranularityCharacter) {
+    b = MIN(at + 1, n);
+  } else {
+    while (a > 0 && [inside characterIsMember:[text characterAtIndex:(NSUInteger)a - 1]]) a--;
+    while (b < n && [inside characterIsMember:[text characterAtIndex:(NSUInteger)b]]) b++;
+  }
+  if (a == b) return nil;
+  return [input textRangeFromPosition:[input positionFromPosition:begin offset:a]
+                           toPosition:[input positionFromPosition:begin offset:b]];
+}
+@end
+
+// ---- The keyboard ----
+//
+// No keys are drawn, and taps go through to what a real keyboard would cover. Its frame is announced as an iPhone's,
+// and the first responder's inputAccessoryView, or its own inputView, is really shown there.
+
+static __weak UIResponder *current;
+static UIView *shown_accessory, *shown_input;
+static CGFloat shown_height;  // of the keyboard with its accessory; 0 = hidden
+static BOOL settling;         // a change of first responder is being worked out: hide and show make one step
+
+static UIWindow *window_of(UIResponder *responder) {
+  for (UIResponder *r = responder; r; r = r.nextResponder) {
+    if ([r isKindOfClass:[UIView class]])
+      return [r isKindOfClass:[UIWindow class]] ? (UIWindow *)r : ((UIView *)r).window;
+  }
+  return UIApplication.sharedApplication.windows.firstObject;
+}
+
+CGFloat apx_keyboard_height(UIWindow *window) { return shown_height; }
+CGFloat apx_keyboard_overlap(UIView *view) {
+  if (!shown_height || !view.window) return 0;
+  CGRect r = [view convertRect:view.bounds toView:view.window];
+  return MAX(0, MIN(CGRectGetMaxY(r) - (view.window.bounds.size.height - shown_height), r.size.height));
+}
+
+static void post(NSNotificationName name, CGRect from, CGRect to, NSTimeInterval duration) {
+  [NSNotificationCenter.defaultCenter postNotificationName:name object:UIScreen.mainScreen userInfo:@{
+    UIKeyboardFrameBeginUserInfoKey : [NSValue valueWithCGRect:from],
+    UIKeyboardFrameEndUserInfoKey : [NSValue valueWithCGRect:to],
+    UIKeyboardAnimationDurationUserInfoKey : @(duration),
+    UIKeyboardAnimationCurveUserInfoKey : @7,
+    UIKeyboardIsLocalUserInfoKey : @YES,
+  }];
+}
+
+static void place(UIView *view, CGRect frame, UIWindow *window) {
+  view.translatesAutoresizingMaskIntoConstraints = YES;
+  view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+  view.frame = frame;
+  if (view.superview != window) [window addSubview:view];
+  else [window bringSubviewToFront:view];
+}
+
+static void update_keyboard(UIResponder *responder) {
+  UIWindow *window = window_of(responder);
+  CGRect screen = window ? window.bounds : UIScreen.mainScreen.bounds;
+  UIView *input = responder.inputView, *accessory = responder.inputAccessoryView;
+  BOOL wants = [responder conformsToProtocol:@protocol(UIKeyInput)] || input || accessory;
+  if ([responder isKindOfClass:[UITextView class]] && !((UITextView *)responder).editable) wants = NO;
+  double height = 0, extra = 0;
+  if (wants) {
+    double safe = window.safeAreaInsets.bottom;
+    height = [responder conformsToProtocol:@protocol(UIKeyInput)] ? (safe > 0 ? 336 : 260) : 0;
+    if (screen.size.width > screen.size.height) height = MIN(height, 209);
+    if (input) {
+      height = input.bounds.size.height;
+      if (height <= 0) height = [input systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height;
+      if (height <= 0) height = 260;
+      if (input.autoresizingMask & UIViewAutoresizingFlexibleHeight || [input isKindOfClass:[UIPickerView class]] ||
+          [input isKindOfClass:[UIDatePicker class]])
+        height += safe;
+    }
+    if (accessory) {
+      extra = accessory.bounds.size.height;
+      if (extra <= 0) extra = accessory.intrinsicContentSize.height;
+      if (extra <= 0) extra = [accessory systemLayoutSizeFittingSize:CGSizeMake(screen.size.width, 0)
+                                       withHorizontalFittingPriority:UILayoutPriorityRequired
+                                             verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
+    }
+  }
+  double total = height + extra, bottom = CGRectGetMaxY(screen), before = shown_height;
+  if (shown_input && shown_input != input) [shown_input removeFromSuperview];
+  if (shown_accessory && shown_accessory != accessory) [shown_accessory removeFromSuperview];
+  shown_input = wants ? input : nil;
+  shown_accessory = wants ? accessory : nil;
+  if (shown_input) place(shown_input, CGRectMake(0, bottom - height, screen.size.width, height), window);
+  if (shown_accessory) place(shown_accessory, CGRectMake(0, bottom - total, screen.size.width, extra), window);
+  if (total == before) return;
+  shown_height = total;
+  apx_keyboard_guide_changed();
+  CGRect from = CGRectMake(0, bottom - before, screen.size.width, before ?: total);
+  CGRect to = CGRectMake(0, bottom - total, screen.size.width, total ?: before);
+  const NSTimeInterval duration = 0.25;
+  post(UIKeyboardWillChangeFrameNotification, from, to, duration);
+  if (total) post(UIKeyboardWillShowNotification, from, to, duration);
+  else post(UIKeyboardWillHideNotification, from, to, duration);
+  __block NSUInteger mine;
+  static NSUInteger change;
+  mine = ++change;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(duration * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    if (mine != change) return;  // replaced by a later change
+    post(UIKeyboardDidChangeFrameNotification, from, to, duration);
+    if (total) post(UIKeyboardDidShowNotification, from, to, duration);
+    else post(UIKeyboardDidHideNotification, from, to, duration);
+  });
+}
+
+void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
+  current = now;
+  if ([before respondsToSelector:@selector(_apxEndedEditing)]) [(id)before _apxEndedEditing];
+  if (current != now) return;  // the callback moved it on
+  // A text field tells its delegate before the keyboard comes, a text view after.
+  BOOL late = [now isKindOfClass:[UITextView class]];
+  if (now && !late && [now respondsToSelector:@selector(_apxBeganEditing)]) [(id)now _apxBeganEditing];
+  if (now) {
+    if (current == now) update_keyboard(now);
+  } else if (!settling) {
+    // From one field straight to the next the keyboard stays: wait to see whether another one takes over.
+    settling = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      settling = NO;
+      if (!current) update_keyboard(nil);
+    });
+  }
+  if (now && late && current == now && [now respondsToSelector:@selector(_apxBeganEditing)]) [(id)now _apxBeganEditing];
+}
+
+void apx_reload_input_views(UIResponder *responder) {
+  if (responder && responder == current) update_keyboard(responder);
+}
+
+int apx_type_text(UIResponder *responder, NSString *text) {
+  if (!responder) responder = current;
+  if (![responder conformsToProtocol:@protocol(UIKeyInput)]) return 0;
+  current = responder;
+  __block BOOL typed = NO;
+  [text enumerateSubstringsInRange:NSMakeRange(0, text.length) options:NSStringEnumerationByComposedCharacterSequences
+                        usingBlock:^(NSString *key, NSRange range, NSRange enclosing, BOOL *stop) {
+    UIResponder<UIKeyInput> *r = (id)current;  // return may have moved it to the next field
+    if (![r conformsToProtocol:@protocol(UIKeyInput)]) {
+      *stop = YES;
+      return;
+    }
+    typed = YES;
+    if ([r respondsToSelector:@selector(_apxKey:)]) [(id<ApxTextEditor>)r _apxKey:key];
+    else if ([key isEqualToString:@"\b"]) [r deleteBackward];
+    else [r insertText:key];
+  }];
+  return typed;
+}
+
+@implementation UIView (UITextFieldEndEditing)
+- (BOOL)endEditing:(BOOL)force {
+  UIResponder *r = current;
+  if (![r isKindOfClass:[UIView class]] || !r.isFirstResponder || ![(UIView *)r isDescendantOfView:self]) return NO;
+  if ([r resignFirstResponder]) return YES;
+  if (!force) return NO;
+  if ([r respondsToSelector:@selector(_apxForceEnd)]) [(id)r _apxForceEnd];
+  return YES;
+}
+@end
