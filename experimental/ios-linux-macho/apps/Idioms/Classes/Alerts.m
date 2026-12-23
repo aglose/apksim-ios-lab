@@ -6,7 +6,7 @@
 @implementation AlertsViewController {
   NSString *_state;
 }
-static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a picker", @"Alert view", @"Prompt", @"Action sheet"};
+static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a picker", @"Alert view", @"Prompt", @"Action sheet", @"With a view"};
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.tableView.rowHeight = 50;
@@ -16,7 +16,7 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
   _state = text;
   [self.tableView reloadData];
 }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 6; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 7; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return _state ?: @"nothing yet"; }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
   UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"c"];
@@ -48,6 +48,18 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
   [tableView deselectRowAtIndexPath:indexPath animated:YES];
   switch (indexPath.row) {
+    case 6: {
+      UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Rate it" message:nil delegate:nil cancelButtonTitle:@"Fine" otherButtonTitles:nil];
+      UIView *stars = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+      for (int i = 0; i < 5; i++) {
+        UIImageView *star = [[UIImageView alloc] initWithImage:disc(RGB(255, 200, 0), 30)];
+        star.frame = CGRectMake(40 * i + 5, 5, 30, 30);
+        [stars addSubview:star];
+      }
+      [alert setValue:stars forKey:@"accessoryView"];
+      [alert show];
+      break;
+    }
     case 0: [self presentViewController:[self coloured:UIAlertControllerStyleAlert] animated:YES completion:nil]; break;
     case 1: [self presentViewController:[self coloured:UIAlertControllerStyleActionSheet] animated:YES completion:nil]; break;
     case 2: {

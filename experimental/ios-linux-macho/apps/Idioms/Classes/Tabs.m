@@ -153,7 +153,7 @@
 @implementation MenuViewController
 static NSArray *entries(void) {
   return @[ @[ @"Guards", @"GuardsViewController" ], @[ @"Swizzles", @"SwizzlesViewController" ], @[ @"Windows", @"WindowsViewController" ],
-            @[ @"Fields", @"FieldsViewController" ], @[ @"Pages", @"PagesViewController" ] ];
+            @[ @"Fields", @"FieldsViewController" ], @[ @"Pages", @"PagesViewController" ], @[ @"Cells", @"CellsViewController" ] ];
 }
 - (void)viewDidLoad {
   [super viewDidLoad];

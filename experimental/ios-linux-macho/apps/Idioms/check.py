@@ -136,6 +136,30 @@ def check(app):
     app.shot("pages")
     back()
 
+    # Cells: cards with round corners, the app's pictures in the controls of editing, and bar items at the very edge.
+    app.tap_text("Cells")
+    app.settle()
+    white, behind = (255, 255, 255), (230, 230, 240)
+    anna = app.wait_text("Anna").rect
+    app.expect(near(app.pixel(26, anna[1] + 2), behind) and near(app.pixel(60, anna[1] + 2), white), "a card's corner is round")
+    app.expect(app.wait_text("Return").rect[0] == 0, "the content view's margins move the items")
+    app.tap_text("Pick")
+    app.settle()
+    signs = {n: app.wait_text(n).rect for n in ("Anna", "Ben", "Clara")}
+    middle = {n: (r[1] + r[3]) // 2 for n, r in signs.items()}
+    app.expect(near(app.pixel(78, middle["Ben"]), (180, 180, 180)) and near(app.pixel(718, middle["Ben"]), (255, 140, 0)), "own pictures")
+    app.tap_text("Ben")
+    app.settle()
+    app.expect(near(app.pixel(78, middle["Ben"]), (0, 160, 90)), "and the one for a chosen row")
+    app.cmd(f"swipe 718 {middle['Anna']} 718 {middle['Clara'] + 20} 900")
+    app.settle()
+    app.expect(app.wait_text("Anna").rect[1] > app.wait_text("Clara").rect[1], "the control still moves the row")
+    app.shot("cells")
+    app.tap_text("Ready")
+    app.settle()
+    app.tap(40, 162)
+    app.settle()
+
     # Alerts with colours, pictures and a controller inside.
     app.tap_text("Alerts")
     logged("bounced Alerts")  # the tab's view, found through its item
@@ -173,6 +197,11 @@ def check(app):
     app.tap_text("Action sheet")
     app.tap_text("Copy")
     app.wait_text("sheet 7: Copy 2")
+    app.tap_text("With a view")
+    app.wait_text("Rate it")
+    app.settle()
+    app.expect(seen((190, 700, 600, 1000), (255, 200, 0)) > 5 * 600, "accessoryView of an alert view: five stars")
+    app.tap_text("Fine")
 
     # A clear bar whose background, its first subview, gets its colour as the list moves.
     app.tap_text("Fade")
