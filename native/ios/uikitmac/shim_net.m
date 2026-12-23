@@ -456,10 +456,7 @@ NSString *apksim_shim_net_command(NSArray<NSString *> *args) {
     [old finishTasksAndInvalidate];
     return @"ok";
   }
-  // Conditions like 3g/lossy/latency/bandwidth/failures are handled by StandaloneProxy when active.
-  if (current_proxy_dictionary() == nil) {
-    return [NSString stringWithFormat:@"error: network %@ needs a proxy (--ios-net-proxy); "
-                                       "without one: online, offline, proxy HOST:PORT, status", sub];
-  }
-  return @"ok";
+  // `apksim serve` hands these to its StandaloneProxy; one that arrives here changes nothing.
+  return [NSString stringWithFormat:@"error: network %@ needs apksim's proxy: `apksim serve` applies it "
+                                     "(here: online, offline, proxy HOST:PORT|off, status)", sub];
 }
