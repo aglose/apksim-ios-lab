@@ -91,7 +91,7 @@ static NSString *const current_key = @"APXCurrentProgress";
              NSThread.currentThread);
   thread[current_key] = _previous;
   _previous = nil;
-  if (!_currentUsed && _currentPending) self.completedUnitCount = self.completedUnitCount + _currentPending;
+  if (!_currentUsed && _currentPending) [self _apxAddCompleted:_currentPending];
   _currentPending = 0;
 }
 - (void)performAsCurrentWithPendingUnitCount:(int64_t)units usingBlock:(void(NS_NOESCAPE ^)(void))work {
@@ -196,6 +196,12 @@ static BOOL indeterminate(NSProgress *p) {
 - (void)setCompletedUnitCount:(int64_t)count {
   [self willChangeValueForKey:@"completedUnitCount"];
   [self apx_change:^{ self->_completed = count; }];
+  [self didChangeValueForKey:@"completedUnitCount"];
+  [self apx_check];
+}
+- (void)_apxAddCompleted:(int64_t)units {  // from any thread, several at once
+  [self willChangeValueForKey:@"completedUnitCount"];
+  [self apx_change:^{ self->_completed += units; }];
   [self didChangeValueForKey:@"completedUnitCount"];
   [self apx_check];
 }

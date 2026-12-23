@@ -273,6 +273,35 @@ void check_threads(void) {
   });
 }
 @end
+static void check_queue_progress(void) {
+  NSOperationQueue *q = [NSOperationQueue new];
+  NSProgress *p = q.progress;
+  [q addOperationWithBlock:^{}];
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(p == q.progress && p.totalUnitCount == 0 && p.completedUnitCount == 0);  // nobody has said how many
+  p.totalUnitCount = 400;
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < 197; i++) [all addObject:[NSBlockOperation blockOperationWithBlock:^{ usleep(100); }]];
+  [q addOperations:all waitUntilFinished:YES];
+  INT(p.completedUnitCount, 197);
+  q.suspended = YES;
+  NSOperation *cancelled = [NSBlockOperation blockOperationWithBlock:^{}];
+  [q addOperation:cancelled];
+  [cancelled cancel];
+  Slow *own = [Slow new];  // with a -start of its own
+  [q addOperation:own];
+  __block int64_t before = 0;
+  [q addBarrierBlock:^{
+    before = p.completedUnitCount;
+    p.totalUnitCount = 200;
+  }];
+  q.suspended = NO;
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(own.finished && before == 198 && p.completedUnitCount == 198 && !p.finished);
+  for (int i = 0; i < 2; i++) [q addOperationWithBlock:^{}];
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(p.completedUnitCount == 200 && p.finished && p.fractionCompleted == 1);
+}
 void check_operations(void) {
   NSOperationQueue *q = [NSOperationQueue new];
   NSMutableArray *order = [NSMutableArray array];
@@ -339,4 +368,5 @@ void check_operations(void) {
                                                                      object:nil];
   [io start];
   SAME(io.result, @"ABC");
+  check_queue_progress();
 }
