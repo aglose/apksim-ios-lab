@@ -102,6 +102,12 @@ extern cairo_pattern_t *cairo_pattern_create_rgba(double, double, double, double
 extern cairo_pattern_t *cairo_pattern_create_for_surface(cairo_surface_t *);
 extern cairo_pattern_t *cairo_pattern_create_linear(double, double, double, double);
 extern cairo_pattern_t *cairo_pattern_create_radial(double, double, double, double, double, double);
+typedef int (*cairo_write_func_t)(void *closure, const unsigned char *data, unsigned length);
+extern cairo_surface_t *cairo_pdf_surface_create_for_stream(cairo_write_func_t, void *closure, double, double);
+extern void cairo_pdf_surface_restrict_to_version(cairo_surface_t *, int version);
+extern void cairo_pdf_surface_set_size(cairo_surface_t *, double, double);
+extern void cairo_pdf_surface_set_metadata(cairo_surface_t *, int what, const char *);
+extern void cairo_show_page(cairo_t *), cairo_surface_finish(cairo_surface_t *);
 extern cairo_pattern_t *cairo_pattern_create_mesh(void);
 extern void cairo_mesh_pattern_begin_patch(cairo_pattern_t *), cairo_mesh_pattern_end_patch(cairo_pattern_t *);
 extern void cairo_mesh_pattern_move_to(cairo_pattern_t *, double, double),

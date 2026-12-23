@@ -38,6 +38,7 @@
   if (ownsData) free(data);
   [space release];
   [path release];
+  [(id)pdf release];
   [super dealloc];
 }
 - (CFTypeID)_cfTypeID { return CGContextGetTypeID(); }
@@ -1198,6 +1199,20 @@ void CGContextShowText(CGContextRef c, const char *string, size_t length) {
   ApxCGFont *f = obj(c)->g->font;
   ApxCGContextShowText(c, f ? f->font : apx_font(NULL, 400, 0), obj(c)->g->fontSize, text, length);
   free(text);
+}
+// Glyphs are UTF-16 units, as Core Text gives them; the positions are in text space.
+void CGContextShowGlyphsAtPositions(CGContextRef c, const CGGlyph *glyphs, const CGPoint *at, size_t count) {
+  if (!c || !glyphs || !at) return;
+  ApxCGFont *f = obj(c)->g->font;
+  if (!f) return;
+  CGAffineTransform m = obj(c)->textMatrix;
+  for (size_t i = 0; i < count; i++) {
+    CGPoint p = CGPointApplyAffineTransform(at[i], m);
+    obj(c)->textMatrix.tx = p.x;
+    obj(c)->textMatrix.ty = p.y;
+    ApxCGContextShowText(c, f->font, obj(c)->g->fontSize, &glyphs[i], 1);
+    obj(c)->textMatrix = m;
+  }
 }
 void CGContextShowTextAtPoint(CGContextRef c, CGFloat x, CGFloat y, const char *string, size_t length) {
   CGContextSetTextPosition(c, x, y);

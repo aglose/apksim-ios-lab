@@ -2,6 +2,7 @@
 #import "ApxFonts.h"
 #import "CGInternal.h"
 #include <math.h>
+#include <stdlib.h>
 
 @implementation ApxCGFont
 - (void)dealloc {
@@ -52,6 +53,20 @@ int CGFontGetLeading(CGFontRef f) { return f ? (int)lround(FACE(f)->leading * 20
 int CGFontGetCapHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->capHeight * 2048) : 0; }
 int CGFontGetXHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->xHeight * 2048) : 0; }
 CFStringRef CGFontCopyPostScriptName(CGFontRef f) { return f ? (CFStringRef)[[FACE(f) postScriptName] copy] : NULL; }
+CFArrayRef CGFontCopyTableTags(CGFontRef f) {
+  size_t size = 0;
+  uint32_t *tags = f ? apx_font_table(FACE(f)->font, 0, &size) : NULL;
+  if (!tags) return NULL;
+  CFMutableArrayRef all = CFArrayCreateMutable(NULL, 0, NULL);
+  for (size_t i = 0; i < size / 4; i++) CFArrayAppendValue(all, (const void *)(uintptr_t)tags[i]);
+  free(tags);
+  return all;
+}
+CFDataRef CGFontCopyTableForTag(CGFontRef f, uint32_t tag) {
+  size_t size = 0;
+  void *bytes = f && tag ? apx_font_table(FACE(f)->font, tag, &size) : NULL;
+  return bytes ? (CFDataRef)[[NSData alloc] initWithBytesNoCopy:bytes length:size freeWhenDone:YES] : NULL;
+}
 CFStringRef CGFontCopyFullName(CGFontRef f) {
   return f ? (CFStringRef)[[NSString alloc] initWithFormat:@"%@ %@", [FACE(f) familyName], [FACE(f) styleName]] : NULL;
 }

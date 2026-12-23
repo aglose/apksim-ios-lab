@@ -142,6 +142,10 @@ CG_EXTERN void CGContextSetFont(CGContextRef c, CGFontRef font);
 CG_EXTERN void CGContextSetFontSize(CGContextRef c, CGFloat size);
 CG_EXTERN void CGContextSelectFont(CGContextRef c, const char *name, CGFloat size, CGTextEncoding textEncoding);
 CG_EXTERN void CGContextShowText(CGContextRef c, const char *string, size_t length);
+CG_EXTERN void CGContextBeginPage(CGContextRef c, const CGRect *mediaBox);
+CG_EXTERN void CGContextEndPage(CGContextRef c);
+CG_EXTERN void CGContextShowGlyphsAtPositions(CGContextRef c, const CGGlyph *glyphs, const CGPoint *Lpositions,
+                                              size_t count);
 CG_EXTERN void CGContextShowTextAtPoint(CGContextRef c, CGFloat x, CGFloat y, const char *string, size_t length);
 CG_EXTERN void CGContextSetShouldSmoothFonts(CGContextRef c, bool shouldSmoothFonts);
 CG_EXTERN void CGContextSetAllowsFontSmoothing(CGContextRef c, bool allowsFontSmoothing);

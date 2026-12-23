@@ -20,5 +20,7 @@ CG_EXTERN int CGFontGetCapHeight(CGFontRef font);
 CG_EXTERN int CGFontGetXHeight(CGFontRef font);
 CG_EXTERN CFStringRef CGFontCopyPostScriptName(CGFontRef font);
 CG_EXTERN CFStringRef CGFontCopyFullName(CGFontRef font);
+CG_EXTERN CFArrayRef CGFontCopyTableTags(CGFontRef font);  // uint32_t values, not objects
+CG_EXTERN CFDataRef CGFontCopyTableForTag(CGFontRef font, uint32_t tag);
 CG_END_AUDITED
 #endif
