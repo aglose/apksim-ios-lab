@@ -36,7 +36,6 @@ struct ApksimSimControls {
   char appearance[32];
   char locale[64];
   char timezone_name[64];
-  char orientation[32];
   char network_mode[64];
   char exit_reason[256];
   double anim_scale;
@@ -351,7 +350,6 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
   snprintf(c->appearance, sizeof(c->appearance), "light");
   snprintf(c->locale, sizeof(c->locale), "en_US");
   snprintf(c->timezone_name, sizeof(c->timezone_name), "UTC");
-  snprintf(c->orientation, sizeof(c->orientation), "portrait");
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
   c->anim_scale = 1.0;
@@ -1032,23 +1030,13 @@ static int handle_command_locked(ApksimSimControls *c,
 
   if (strcmp(cmd, "rotate") == 0) {
     const char *dir = (argc > 1) ? argv[1] : "right";
-    if (strcmp(dir, "portrait") == 0 || strcmp(dir, "landscape") == 0) {
-      snprintf(c->orientation, sizeof(c->orientation), "%s", dir);
-    } else if (strcmp(dir, "left") == 0 || strcmp(dir, "right") == 0) {
-      snprintf(c->orientation, sizeof(c->orientation), "%s",
-               strcmp(c->orientation, "portrait") == 0 ? "landscape" : "portrait");
+    if (strcmp(dir, "portrait") == 0) {
+      snprintf(reply_buf, reply_cap, "ok");
+    } else if (strcmp(dir, "landscape") == 0 || strcmp(dir, "left") == 0 || strcmp(dir, "right") == 0) {
+      snprintf(reply_buf, reply_cap, "error: rotate: coresim cannot rotate the simulator, it stays in portrait");
     } else {
       snprintf(reply_buf, reply_cap, "error: rotate left|right|portrait|landscape");
-      return 0;
     }
-    // Notify simulator SpringBoard of orientation update (best-effort; macOS/iOS version dependent).
-    const char *val = (strcmp(c->orientation, "landscape") == 0) ? "3" : "1";
-    const char *a1[] = {"spawn", udid, "notifyutil", "-s", "com.apple.springboard.orientation", val, NULL};
-    char *out = NULL;
-    (void)sim_pool_simctl(c->pool, a1, 10000, &out);
-    free(out);
-    sim_capture_request_redraw(c->capture);
-    snprintf(reply_buf, reply_cap, "ok");
     return 0;
   }
 

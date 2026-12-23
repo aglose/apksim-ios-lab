@@ -192,7 +192,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
-| `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
+| `rotate left\|right\|portrait\|landscape` | `ok` or `error: ...` | Device orientation. `coresim` cannot rotate its simulator: only `portrait` is `ok` there |
 | `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name and to the name it was asked for (`iphone-se`), and an error to any other (`--ios-device` chooses it) |
 | `size WxH` | `ok` or `error: ...` | Display size in points, on `uikitmac`; `coresim` answers an error |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
