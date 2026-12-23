@@ -514,6 +514,8 @@ void apx_vc_status_bar_changed(void) {}
   [old->_children removeObjectIdenticalTo:self];
   [keep didMoveToParentViewController:nil];
 }
+// By their views, also in the containers of UIKit: apps give those children of their own beside the one they show, such
+// as a player above the tabs.
 - (NSArray<UIViewController *> *)_apxVisibleChildren {
   NSMutableArray *found = [NSMutableArray array];
   for (UIViewController *child in _children)

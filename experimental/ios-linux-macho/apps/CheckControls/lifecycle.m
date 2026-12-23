@@ -1,4 +1,5 @@
-// Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide.
+// Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide,
+// children beside a container's own.
 #import "check.h"
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
@@ -541,6 +542,65 @@ static void hidden(UIWindow *w) {
   take();
 }
 
+// A child of the app's own in one of UIKit's containers, a player above the tabs, is seen when the container is. The
+// container has a page A in it.
+static void beside(UIWindow *w, UIViewController *container, NSString *kind) {
+  UIWindow *second = [[UIWindow alloc] initWithFrame:w.bounds];
+  second.windowLevel = 10;
+  void (^show)(BOOL) = ^(BOOL shown) {
+    second.hidden = !shown;
+    spin(0.1);
+  };
+  void (^hear)(NSString *, NSString *) = ^(NSString *want, NSString *what) {
+    NSString *got = take();
+    CHECK([got isEqual:want], "a child beside a container's own", "%s, %s: got %s, expected %s", kind.UTF8String,
+          what.UTF8String, got.UTF8String, want.UTF8String);
+  };
+  Page *x = [Page named:@"X"], *full = [Page named:@"F"];
+  x.view.frame = CGRectMake(0, 400, 320, 60);
+  (void)full.view;
+  second.rootViewController = container;
+  show(YES);
+  show(NO);
+  take();
+  [container addChildViewController:x];
+  [container.view addSubview:x.view];
+  [x didMoveToParentViewController:container];
+  spin(0.1);
+  hear(@"X.willMove X.didMove", @"added while the window is hidden");
+  show(YES);
+  hear(@"A.+will X.+will A.+did X.+did", @"the window is shown");
+  show(NO);
+  hear(@"A.-will X.-will A.-did X.-did", @"and hidden");
+  show(YES);
+  take();
+  present(container, full, UIModalPresentationFullScreen, NO);
+  hear(@"A.-will X.-will F.+will F.+did A.-did X.-did", @"a full screen covers it");
+  dismiss(container, NO);
+  hear(@"F.-will A.+will X.+will A.+did X.+did F.-did", @"and goes");
+  [x willMoveToParentViewController:nil];
+  [x.view removeFromSuperview];
+  [x removeFromParentViewController];
+  hear(@"X.willLeave X.-will X.-did X.didLeave", @"it is taken out");
+  show(NO);
+  second.rootViewController = nil;
+  [w makeKeyAndVisible];
+  take();
+}
+static void besides(UIWindow *w) {
+  UITabBarController *tabs = [UITabBarController new];
+  tabs.viewControllers = @[ [Page named:@"A"], [Page named:@"B"] ];
+  beside(w, tabs, @"tabs");
+  beside(w, [[UINavigationController alloc] initWithRootViewController:[Page named:@"A"]], @"a stack");
+  UIPageViewController *p =
+      [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                      navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                    options:nil];
+  [p setViewControllers:@[ [Page named:@"A"] ] direction:UIPageViewControllerNavigationDirectionForward animated:NO
+             completion:nil];
+  beside(w, p, @"pages");
+}
+
 void lifecycle(UIWindow *w) {
   returning(w);
   calledOff(w);
@@ -548,4 +608,5 @@ void lifecycle(UIWindow *w) {
   styles(w);
   children(w);
   hidden(w);
+  besides(w);
 }

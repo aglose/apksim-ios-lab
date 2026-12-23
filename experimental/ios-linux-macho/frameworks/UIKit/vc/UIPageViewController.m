@@ -305,7 +305,6 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   _dot = _dots.currentPage += step > 0 ? 1 : -1;
   [self _apxGo:to direction:step < 0 animated:YES completion:nil];
 }
-- (NSArray<UIViewController *> *)_apxVisibleChildren { return _now ? @[ _now ] : @[]; }
 - (UIViewController *)_apxTopChild { return _now; }
 - (void)_apxPrepareToAppear {
   if (_now && _now.view.superview != _scroll) [_scroll addSubview:_now.view];

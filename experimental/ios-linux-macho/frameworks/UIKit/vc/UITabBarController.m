@@ -312,7 +312,6 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (controllers.count) apx_gap("UITabBarController.customizableViewControllers: More has no Edit button");
 }
 
-- (NSArray<UIViewController *> *)_apxVisibleChildren { return _shown ? @[ _shown ] : @[]; }
 - (void)_apxPrepareToAppear {
   if (_shown != [self _apxScreen] || !_shown) [self _apxShowSelected:nil];
 }

@@ -339,7 +339,6 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   apx_vc_status_bar_changed();
 }
 
-- (NSArray<UIViewController *> *)_apxVisibleChildren { return _shown ? @[ _shown ] : @[]; }
 - (void)_apxPrepareToAppear {
   [self _apxFollowCompact];
   [self _apxStartPending];
