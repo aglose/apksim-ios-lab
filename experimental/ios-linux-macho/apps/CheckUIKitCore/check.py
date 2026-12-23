@@ -237,10 +237,11 @@ def check(app):
     same("a URL", events(app, "open checkcore://other/path?q=1"), ["open checkcore://other/path?q=1"])
     screen(app, "turn")
     turned = events(app, "rotate left")
-    app.expect(turned and turned[-1].startswith("size 852x393 "), f"rotate left: {turned}")
+    same("rotate left", [re.sub(r"( safe .*|(?<=otate) .)", "", e) for e in turned],
+         ["will 852x393 from 393", "willRotate", "size 852x393", "alongside 852", "done 0", "didRotate"])
     app.expect(app.cmd("stats").count("width=1704") == 1, "the screen is turned: " + app.cmd("stats"))
     back = events(app, "rotate portrait")
-    same("rotate back", back[-1:], ["size 393x852 safe 59,0,34,0"])
+    same("rotate back", [e for e in back if e.startswith("size")][-1:], ["size 393x852 safe 59,0,34,0"])
     app.cmd("size 320x568")
     app.settle()
     app.expect("width=640 height=1136" in app.cmd("stats"), "size: " + app.cmd("stats"))

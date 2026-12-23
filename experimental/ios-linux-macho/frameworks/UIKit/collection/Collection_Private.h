@@ -96,6 +96,10 @@
 @end
 @interface UICollectionViewCell ()
 - (void)_apxSetShift:(double)shift actions:(ApxSwipeActions *)actions;
+- (void)_apxSetExpanded:(BOOL)expanded;  // its item in an outline
+@end
+@interface UICollectionViewDiffableDataSource (ApxOutline)
+- (BOOL)_apxToggle:(NSIndexPath *)path;  // expands or collapses an item; NO when it is in no outline
 @end
 
 @interface UICollectionViewCellRegistration ()

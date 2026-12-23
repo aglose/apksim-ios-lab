@@ -224,6 +224,20 @@ static void updates(UIWindow *w) {
   }
   CHECK([why hasPrefix:@"Invalid update: invalid number of rows in section 1."], "and says why", "%s", why.UTF8String);
   [t removeFromSuperview];
+
+  // An update right after reloadData, with the data already changed: no cell of the old rows is asked for.
+  l = [[List alloc] init];
+  l.sections = [@[ [@[ @"a", @"b", @"c" ] mutableCopy] ] mutableCopy];
+  t = table(w, l, UITableViewStylePlain, 300, 400);
+  [t layoutIfNeeded];
+  [t reloadData];
+  [l.sections[0] removeAllObjects];
+  SAME(raised(^{
+         [t deleteRowsAtIndexPaths:@[ PATH(0, 0), PATH(0, 1), PATH(0, 2) ]
+                  withRowAnimation:UITableViewRowAnimationNone];
+       }), nil, "an update right after reloadData");
+  CHECK([t numberOfRowsInSection:0] == 0, "no rows left", "%ld", (long)[t numberOfRowsInSection:0]);
+  [t removeFromSuperview];
 }
 
 static void choosing(UIWindow *w) {

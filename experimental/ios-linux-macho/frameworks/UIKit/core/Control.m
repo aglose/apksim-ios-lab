@@ -209,12 +209,7 @@ static char *cmdRotate(const char *to) {
   return ok();
 }
 static char *resize(NSString *spec) {
-  __block int found = 0;
-  ApxTraitsUpdate(^{ found = ApxScreenSetSize(spec.UTF8String); });
-  if (!found) return errorOf([NSString stringWithFormat:@"unrecognized device: %@", spec]);
-  for (UIWindow *w in [ApxWindows copy]) [w _apxScreenChanged];
-  ApxCASetDirty();
-  return ok();
+  return ApxScreenResize(spec.UTF8String) ? ok() : errorOf([NSString stringWithFormat:@"unrecognized device: %@", spec]);
 }
 static char *cmdAppearance(int argc, char **argv) {
   BOOL dark = ApxMainTraits().userInterfaceStyle == UIUserInterfaceStyleDark;

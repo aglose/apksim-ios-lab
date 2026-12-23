@@ -1,0 +1,82 @@
+"""How `build.py thirdparty` compiles the libraries of fetch.py: what their podspecs say, against our SDK.
+
+An app of thirdparty/apps/<Name>/ is built as one of apps/ (see build.py). Two more files beside Info.plist say what it takes:
+LIBRARIES   names from the table below, one a line. Those with "framework" are embedded as dynamic frameworks, as CocoaPods'
+            use_frameworks! and Carthage do, the others are linked in.
+SOURCES     sources, a prefix header (.pch) or folders to include, as globs below build/thirdparty/src: a library's example or tests.
+"""
+import pathlib
+import shutil
+
+import fetch
+
+HERE = pathlib.Path(__file__).resolve().parent
+LIBRARIES = {
+    "AFNetworking": {"sources": ["AFNetworking/*.m", "UIKit+AFNetworking/*.m"], "headers": ["AFNetworking/*.h", "UIKit+AFNetworking/*.h"], "framework": True},
+    "SDWebImage": {"sources": ["SDWebImage/Core/*.m", "SDWebImage/Private/*.m"], "headers": ["SDWebImage/Core/*.h", "WebImage/SDWebImage.h"],
+                   "private": ["SDWebImage/Private"], "framework": True},
+    "Masonry": {"sources": ["Masonry/*.m"], "headers": ["Masonry/*.h"]},
+    "FMDB": {"sources": ["src/fmdb/*.m", "src/extra/fts3/*.m"], "headers": ["src/fmdb/*.h", "src/extra/fts3/*.h"], "folder": "fmdb"},
+    "MBProgressHUD": {"sources": ["MBProgressHUD.m"], "headers": ["MBProgressHUD.h"]},
+    "CocoaLumberjack": {"sources": ["Sources/CocoaLumberjack/**/*.m"], "headers": ["Sources/CocoaLumberjack/include/CocoaLumberjack/*.h",
+                                                                                    "Sources/CocoaLumberjack/Supporting Files/*.h"]},
+    "Mantle": {"sources": ["Mantle/*.m", "Mantle/extobjc/*.m"], "headers": ["Mantle/include/*.h"], "private": ["Mantle/extobjc/include"], "framework": True},
+}
+
+
+def lines(path):
+    return [s for s in path.read_text().splitlines() if s.strip()] if path.exists() else []
+
+
+def flags(b):
+    """As Xcode's defaults are for a new target; `include` holds the headers of what the runner does not have."""
+    return ["-isystem", HERE / "include", "-fmodules", f"-fmodules-cache-path={b.OUT / 'thirdparty' / 'modules'}"]
+
+
+class Parts:
+    """What build_app adds to an app: b is the module build.py."""
+
+    def __init__(self, b, folder):
+        self.b, self.src, self.names = b, b.OUT / "thirdparty" / "src", lines(folder / "LIBRARIES")
+        self.extra = [p for s in lines(folder / "SOURCES") for p in self.glob(self.src, s)]
+        for name in {*self.names, *(p.relative_to(self.src).parts[0] for p in self.extra)}:
+            fetch.fetch(self.src, name)
+        self.extra = [p for s in lines(folder / "SOURCES") for p in self.glob(self.src, s)]
+        self.sources = [p for p in self.extra if p.suffix in (".m", ".c")]
+        self.pch = [p for p in self.extra if p.suffix == ".pch"]
+        self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
+        self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent)), "-Wno-everything"]
+        self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
+        self.link = [HERE / "absent.tbd"]
+
+    @staticmethod
+    def glob(root, pattern):
+        found = sorted(root.glob(pattern))
+        if not found and root.is_dir() and (root / pattern.split("/")[0]).is_dir():
+            raise SystemExit(f"thirdparty: nothing matches {pattern} below {root}")
+        return found
+
+    def public(self, name):
+        """The folder that makes #import <Library/Header.h> work, which CocoaPods makes too."""
+        lib = LIBRARIES[name]
+        to = self.b.OUT / "thirdparty" / "headers" / name / lib.get("folder", name)
+        want = {h.name: h for g in lib["headers"] for h in self.glob(self.src / name, g)}
+        if {p.name: p.resolve() for p in to.glob("*")} != {n: h.resolve() for n, h in want.items()}:
+            shutil.rmtree(to, ignore_errors=True)
+            to.mkdir(parents=True)
+            for n, h in want.items():
+                (to / n).symlink_to(h.resolve())  # not a copy: #import tells files apart, not contents
+        return to
+
+    def libraries(self):
+        """[(name, objects, as a framework)], compiled."""
+        out = []
+        for name in self.names:
+            lib, root, public = LIBRARIES[name], self.src / name, self.public(name)
+            srcs = [p for g in lib["sources"] for p in self.glob(root, g)]
+            own = [x for d in [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs})] for x in ("-I", d)]
+            key = self.b.stamp([*self.b.SDK.rglob("*.h"), *(HERE / "include").rglob("*.h"), *root.rglob("*.h")])
+            cc = [self.b.tool("clang"), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc"]
+            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, lambda s: [*cc, *flags(self.b), "-I", public.parent, *own], key)
+            out.append((name, objs, lib.get("framework", False)))
+        return out

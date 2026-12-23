@@ -122,7 +122,7 @@ UIPresentationController *apx_alert_presentation(UIViewController *alert, UIView
   NSMutableArray<UIView *> *_lines;
   UILabel *_titleLabel, *_messageLabel;
   UIView *_panel, *_cancelPanel, *_fieldBox;
-  UIScrollView *_scroll;
+  UIScrollView *_scroll, *_rows;
   NSAttributedString *_attributedTitle, *_attributedMessage;
   UIViewController *_contentViewController;
   double _headHeight, _buttonsHeight;
@@ -289,6 +289,9 @@ static UIView *panel(UIView *parent, double radius) {
   _scroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
   _scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
   [_panel addSubview:_scroll];
+  _rows = [[UIScrollView alloc] initWithFrame:CGRectZero];  // more actions than fit scroll
+  _rows.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  [_panel addSubview:_rows];
   UIColor *gray = UIColor.secondaryLabelColor, *black = UIColor.labelColor;
   _titleLabel = [self _apxLabel:self.title
                      attributed:_attributedTitle
@@ -342,7 +345,7 @@ static UIView *panel(UIView *parent, double radius) {
                                      weight:a == bold ? UIFontWeightSemibold : UIFontWeightRegular];
     [b addSubview:b.label];
     [b addTarget:self action:@selector(_apxTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [_cancelPanel && a == cancel ? _cancelPanel : _panel addSubview:b];
+    [_cancelPanel && a == cancel ? _cancelPanel : _rows addSubview:b];
     [_buttons addObject:b];
   }
   [self _apxActionChanged];
@@ -407,18 +410,19 @@ static UIView *panel(UIView *parent, double radius) {
     _panel.frame = CGRectMake(0, 0, width, head_shown + rows_shown);
     _scroll.frame = CGRectMake(0, 0, width, head_shown);
     _scroll.contentSize = CGSizeMake(width, y);
-    if (rows_shown < rows) apx_gap("UIAlertController: more actions than fit on the screen do not scroll");
+    _rows.frame = CGRectMake(0, head_shown, width, rows_shown);
+    _rows.contentSize = CGSizeMake(width, rows);
     for (NSUInteger i = 0; i < n; i++) {
       ApxAlertButton *b = _buttons[i];
       double w = beside ? width / 2 : width;
-      b.frame = beside ? CGRectMake(i * w, head_shown, w, each) : CGRectMake(0, head_shown + i * each, w, each);
+      b.frame = beside ? CGRectMake(i * w, 0, w, each) : CGRectMake(0, i * each, w, each);
       b.label.frame = CGRectInset(b.bounds, 8, 0);
       if (i == 0 && !head) continue;
-      UIView *line = [[UIView alloc] initWithFrame:beside && i ? CGRectMake(w, head_shown, hair, each)
+      UIView *line = [[UIView alloc] initWithFrame:beside && i ? CGRectMake(w, 0, hair, each)
                                                                : CGRectMake(0, b.frame.origin.y, width, hair)];
       line.backgroundColor = UIColor.separatorColor;
       line.userInteractionEnabled = NO;
-      [_panel addSubview:line];
+      [_rows addSubview:line];
       [_lines addObject:line];
     }
     if (_cancelPanel) {
