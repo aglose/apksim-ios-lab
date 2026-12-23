@@ -382,7 +382,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   UIRectEdge edges = vc.edgesForExtendedLayout;
   BOOL opaque = !vc.extendedLayoutIncludesOpaqueBars;
   double top = !_barHidden && (!(edges & UIRectEdgeTop) || (!_bar.translucent && opaque)) ? [self _apxBarBottom] : 0;
-  double bottom = !_toolbarHidden && (!(edges & UIRectEdgeBottom) || (!_tools.translucent && opaque))
+  double bottom = !_toolbarHidden && (!(edges & UIRectEdgeBottom) || (!self.toolbar.translucent && opaque))
                       ? _view.safeAreaInsets.bottom + 44 : 0;
   return CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top - bottom));
 }

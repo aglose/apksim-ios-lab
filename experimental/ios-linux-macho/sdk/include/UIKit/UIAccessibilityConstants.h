@@ -27,7 +27,9 @@ UIKIT_EXTERN NSNotificationName const UIAccessibilityAnnouncementDidFinishNotifi
     UIAccessibilityVideoAutoplayStatusDidChangeNotification,
     UIAccessibilityPrefersCrossFadeTransitionsStatusDidChangeNotification;
 UIKIT_EXTERN NSString *const UIAccessibilityAnnouncementKeyStringValue, *const UIAccessibilityAnnouncementKeyWasSuccessful,
-    *const UIAccessibilityFocusedElementKey, *const UIAccessibilityUnfocusedElementKey;
+    *const UIAccessibilityFocusedElementKey, *const UIAccessibilityUnfocusedElementKey,
+    *const UIAccessibilityAssistiveTechnologyKey, *const UIAccessibilityNotificationVoiceOverIdentifier,
+    *const UIAccessibilityNotificationSwitchControlIdentifier;
 UIKIT_EXTERN NSString *const UIAccessibilitySpeechAttributePitch, *const UIAccessibilitySpeechAttributeLanguage,
     *const UIAccessibilitySpeechAttributePunctuation, *const UIAccessibilitySpeechAttributeQueueAnnouncement,
     *const UIAccessibilityTextAttributeHeadingLevel;

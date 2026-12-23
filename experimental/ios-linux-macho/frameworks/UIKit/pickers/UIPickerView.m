@@ -1,5 +1,5 @@
-// Wheels: one scroll view for each component. Rows are laid out flat in it (row times height) and shown as on a drum, so
-// they are moved and squeezed at every step; only those that show exist.
+// Wheels: one scroll view for each component. Rows are laid out flat in it (row times height) and shown as on a drum,
+// so they are moved and squeezed at every step; only those that show exist.
 #import "Pickers_Private.h"
 #include <math.h>
 
@@ -19,7 +19,8 @@ static const double ROW = 32, HEIGHT = 216, MARGIN = 9;
   [super layoutSubviews];
   CGRect b = self.bounds;
   CGSize s = _content.bounds.size;
-  if (s.width <= 0 || s.height <= 0 || [_content isKindOfClass:[UILabel class]]) s = b.size;  // else as large as the app made it
+  if (s.width <= 0 || s.height <= 0 || [_content isKindOfClass:[UILabel class]])
+    s = b.size;  // else as large as the app made it
   _content.bounds = (CGRect){_content.bounds.origin, s};
   _content.center = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
 }
@@ -303,7 +304,8 @@ static const double ROW = 32, HEIGHT = 216, MARGIN = 9;
   [super layoutSubviews];
   [self _apxLoad];
   CGRect b = self.bounds;
-  b.size.height -= MIN(self.safeAreaInsets.bottom, MAX(0, b.size.height - 100));  // above the home indicator, as an input view
+  b.size.height -=
+      MIN(self.safeAreaInsets.bottom, MAX(0, b.size.height - 100));  // above the home indicator, as an input view
   NSUInteger n = _wheels.count;
   if (!n) return;
   double room = MAX(0, b.size.width - 2 * MARGIN), total = 0, widths[n];
@@ -402,7 +404,8 @@ static NSString *text_in(UIView *view) {
       for (int side = -1; side <= 1; side += 2) {
         NSInteger row = w.selected + k * side;
         if (row < 0 || row >= w.count) continue;
-        NSString *s = [[self _apxTitleOf:row component:w.component] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSString *s = [[self _apxTitleOf:row component:w.component]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (![s.lowercaseString isEqualToString:title]) continue;
         // One short of it, for the tap that follows to choose.
         [w turnTo:row + (row > w.selected ? -1 : 1) animated:NO byUser:NO];
