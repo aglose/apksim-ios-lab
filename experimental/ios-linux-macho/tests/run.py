@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the apps' tests in the Linux iOS runner: on arm64 Linux, or through ./run-dev.sh --exec python3 tests/run.py.
 
-  tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, and the prebuilt fixtures
+  tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, the prebuilt fixtures, and those of thirdparty/ that are built
 
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
 does not list, or when the runner does not end with status 0. A check.py for an app whose main returns by itself says
@@ -66,6 +66,8 @@ def main():
     p.add_argument("names", nargs="*")
     a = p.parse_args()
     tests = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "apps").glob("*/check.py"))}
+    third = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "thirdparty" / "apps").glob("*/check.py"))}
+    tests.update({n: t for n, t in third.items() if t[1].exists() or n in a.names})
     tests.update({c.stem: (c, HERE / "fixtures" / (c.stem + ".ipa")) for c in sorted((HERE / "tests" / "fixtures").glob("*.py"))})
     unknown = [n for n in a.names if n not in tests]
     if unknown:
