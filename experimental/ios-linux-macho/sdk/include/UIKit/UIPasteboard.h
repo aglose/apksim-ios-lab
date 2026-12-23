@@ -13,6 +13,7 @@ UIKIT_EXTERN UIPasteboardName const UIPasteboardNameGeneral;
 + (void)removePasteboardWithName:(UIPasteboardName)pasteboardName;
 @property(readonly, nonatomic) UIPasteboardName name;
 @property(readonly, getter=isPersistent, nonatomic) BOOL persistent;
+- (void)setPersistent:(BOOL)persistent;
 @property(readonly, nonatomic) NSInteger changeCount;
 @property(nonatomic, readonly) NSArray<NSString *> *pasteboardTypes;
 - (BOOL)containsPasteboardTypes:(NSArray<NSString *> *)pasteboardTypes;

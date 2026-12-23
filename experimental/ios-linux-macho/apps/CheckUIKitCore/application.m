@@ -166,6 +166,14 @@ static void device(void) {
         (long)board.numberOfItems);
   board.items = @[];
   CHECK(!board.hasStrings && !board.string, "an empty pasteboard", "it is not");
+  // How old apps keep an identifier: on a pasteboard of their own that is to stay.
+  CHECK(![UIPasteboard pasteboardWithName:@"slot" create:NO], "a pasteboard that nobody has made", "it is there");
+  UIPasteboard *slot = [UIPasteboard pasteboardWithName:@"slot" create:YES];
+  [slot setPersistent:YES];
+  [slot setData:[NSKeyedArchiver archivedDataWithRootObject:@{@"id" : @"1234"}] forPasteboardType:@"org.example.id"];
+  NSData *kept = [[UIPasteboard pasteboardWithName:@"slot" create:NO] dataForPasteboardType:@"org.example.id"];
+  SAME(([NSKeyedUnarchiver unarchiveObjectWithData:kept][@"id"]), @"1234", "what is kept on one");
+  [UIPasteboard removePasteboardWithName:@"slot"];
 }
 
 static void accessibility(void) {

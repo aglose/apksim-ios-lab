@@ -48,6 +48,7 @@ static NSMutableDictionary<NSString *, UIPasteboard *> *gBoards;
 - (BOOL)isPersistent {
   return [_name isEqualToString:UIPasteboardNameGeneral];
 }
+- (void)setPersistent:(BOOL)persistent {}  // iOS has decided it by itself since version 10
 - (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items {
   _items = [items copy] ?: @[];
   _changes++;

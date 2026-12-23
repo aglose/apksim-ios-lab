@@ -383,6 +383,19 @@ static void skins(UIWindow *w) {
   COLOR(s, 100, 15, 0x0000ffff, "and between two");
   COLOR(s, 0, 0, 0xff0000ff, "no round corners");
   CHECK([s backgroundImageForState:UIControlStateSelected barMetrics:UIBarMetricsDefault] != nil, "can be read", "no");
+  UIImage *dot = [filled(UIColor.whiteColor, 10) imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+  for (NSUInteger i = 0; i < 3; i++) [s setImage:dot forSegmentAtIndex:i];
+  [s setContentPositionAdjustment:UIOffsetMake(30, 0) forSegmentType:UISegmentedControlSegmentAny
+                       barMetrics:UIBarMetricsDefault];
+  [s setContentPositionAdjustment:UIOffsetMake(0, -8) forSegmentType:UISegmentedControlSegmentRight
+                       barMetrics:UIBarMetricsDefault];
+  COLOR(s, 80, 15, 0xffffffff, "the content of a segment is moved");
+  COLOR(s, 50, 15, 0xff0000ff, "away from its middle");
+  COLOR(s, 180, 15, 0xffffffff, "that of the next one too");
+  COLOR(s, 250, 7, 0xffffffff, "the last one has a place of its own");
+  UIOffset last = [s contentPositionAdjustmentForSegmentType:UISegmentedControlSegmentRight
+                                                  barMetrics:UIBarMetricsDefault];
+  CHECK(last.vertical == -8, "which can be read", "%g", last.vertical);
 
   UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
   UINavigationItem *first = [[UINavigationItem alloc] initWithTitle:@"First"],

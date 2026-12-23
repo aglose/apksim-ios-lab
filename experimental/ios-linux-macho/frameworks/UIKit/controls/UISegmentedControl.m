@@ -42,6 +42,7 @@
   NSInteger _pressed;
   NSMutableDictionary<NSNumber *, UIImage *> *_fills;     // the app's own look, by state
   NSMutableDictionary<NSString *, UIImage *> *_dividers;  // by the states to the left and right
+  NSMutableDictionary<NSNumber *, NSValue *> *_moved;     // the contents, by UISegmentedControlSegment
 }
 - (BOOL)_apxActsOnTap { return YES; }
 - (void)_apxSetUp {
@@ -240,6 +241,24 @@
 - (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(NSInteger)metrics {
   return metrics == UIBarMetricsDefault ? _fills[@(state)] : nil;
 }
+- (void)setContentPositionAdjustment:(UIOffset)by
+                      forSegmentType:(UISegmentedControlSegment)type
+                          barMetrics:(NSInteger)metrics {
+  if (metrics != UIBarMetricsDefault) return;
+  if (!_moved) _moved = [NSMutableDictionary dictionary];
+  _moved[@(type)] = [NSValue valueWithUIOffset:by];
+  [self setNeedsLayout];
+}
+- (UIOffset)contentPositionAdjustmentForSegmentType:(UISegmentedControlSegment)type barMetrics:(NSInteger)metrics {
+  return metrics == UIBarMetricsDefault ? _moved[@(type)].UIOffsetValue : UIOffsetZero;
+}
+- (UIOffset)_apxMoved:(NSUInteger)index {
+  UISegmentedControlSegment type = _all.count == 1         ? UISegmentedControlSegmentAlone
+                                   : index == 0            ? UISegmentedControlSegmentLeft
+                                   : index + 1 < _all.count ? UISegmentedControlSegmentCenter
+                                                           : UISegmentedControlSegmentRight;
+  return (_moved[@(type)] ?: _moved[@(UISegmentedControlSegmentAny)]).UIOffsetValue;
+}
 static NSString *between(UIControlState left, UIControlState right) {
   return [NSString stringWithFormat:@"%lu,%lu", (unsigned long)left, (unsigned long)right];
 }
@@ -364,7 +383,9 @@ static NSString *between(UIControlState left, UIControlState right) {
     if (own && !s->fill) [s->view insertSubview:s->fill = [[UIImageView alloc] initWithFrame:CGRectZero] atIndex:0];
     s->fill.frame = s->view.bounds;
     s->fill.image = own ? [self _apxFillOf:s on:on] : nil;
-    CGRect inside = CGRectOffset(s->view.bounds, s->shift.width, s->shift.height);
+    UIOffset moved = [self _apxMoved:i];
+    CGRect inside =
+        CGRectOffset(s->view.bounds, s->shift.width + moved.horizontal, s->shift.height + moved.vertical);
     NSDictionary *a = [self _apxAttributes:on enabled:enabled];
     s->label.hidden = s->image != nil;
     s->picture.hidden = s->image == nil;

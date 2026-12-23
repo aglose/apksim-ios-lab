@@ -2,11 +2,16 @@
 #define APX_UISEGMENTEDCONTROL_H
 #import <UIKit/UIControl.h>
 #import <UIKit/UIColor.h>
+#import <UIKit/UIGeometry.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/UIMenu.h>
 enum { UISegmentedControlNoSegment = -1 };
 typedef NS_ENUM(NSInteger, UISegmentedControlStyle) {
   UISegmentedControlStylePlain, UISegmentedControlStyleBordered, UISegmentedControlStyleBar, UISegmentedControlStyleBezeled,
+};
+typedef NS_ENUM(NSInteger, UISegmentedControlSegment) {
+  UISegmentedControlSegmentAny, UISegmentedControlSegmentLeft, UISegmentedControlSegmentCenter,
+  UISegmentedControlSegmentRight, UISegmentedControlSegmentAlone,
 };
 @interface UISegmentedControl : UIControl <NSCoding>
 - (instancetype)initWithItems:(NSArray *)items;
@@ -40,5 +45,9 @@ typedef NS_ENUM(NSInteger, UISegmentedControlStyle) {
 - (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(NSInteger)barMetrics;
 - (void)setDividerImage:(UIImage *)image forLeftSegmentState:(UIControlState)left rightSegmentState:(UIControlState)right
              barMetrics:(NSInteger)barMetrics;
+- (void)setContentPositionAdjustment:(UIOffset)adjustment forSegmentType:(UISegmentedControlSegment)leftCenterRightOrAlone
+                          barMetrics:(NSInteger)barMetrics;
+- (UIOffset)contentPositionAdjustmentForSegmentType:(UISegmentedControlSegment)leftCenterRightOrAlone
+                                         barMetrics:(NSInteger)barMetrics;
 @end
 #endif
