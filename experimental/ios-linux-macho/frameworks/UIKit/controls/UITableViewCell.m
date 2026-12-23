@@ -2,12 +2,56 @@
 
 static const double kEditWidth = 38, kReorderWidth = 36;
 
+// What editing puts at the two sides of a cell. Apps look for the controls by the names of their classes, and for the image
+// view in them to give it a picture of their own, which stays until the cell shows something else there.
+@interface ApxSignPicture : UIImageView
+@end
+@implementation ApxSignPicture
+- (void)setImage:(UIImage *)image {
+  if (image != self.image) self.backgroundColor = nil, self.layer.borderWidth = 0;
+  [super setImage:image];
+}
+@end
+@interface ApxCellSign : UIControl
+@end
+@implementation ApxCellSign {
+  ApxSignPicture *_picture;
+  UIImage *_image;
+  UIColor *_fill;
+}
+- (void)show:(UIImage *)image color:(UIColor *)color fill:(UIColor *)fill {  // no fill: a circle to be chosen
+  if (_picture && image == _image && (fill == _fill || [fill isEqual:_fill])) return;
+  _image = image, _fill = fill;
+  if (!_picture) {
+    _picture = [[ApxSignPicture alloc] initWithFrame:self.bounds];
+    _picture.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _picture.contentMode = UIViewContentModeCenter;
+    [self addSubview:_picture];
+  }
+  _picture.image = image;
+  _picture.tintColor = color;
+  _picture.backgroundColor = fill;
+  _picture.layer.cornerRadius = fill == UIColor.clearColor ? 0 : 11;
+  _picture.layer.borderWidth = fill ? 0 : 1.5;
+  _picture.layer.borderColor = UIColor.tertiaryLabelColor.CGColor;
+}
+@end
+@interface UITableViewCellEditControl : ApxCellSign
+@end
+@implementation UITableViewCellEditControl
+@end
+@interface UITableViewCellReorderControl : ApxCellSign
+@end
+@implementation UITableViewCellReorderControl
+@end
+
 @implementation UITableViewCell {
   UITableViewCellStyle _style;
   UIView *_line, *_topLine, *_gray, *_fill;
   UIView<UIContentView> *_configured;
   UIControl *_mark;  // the accessory UIKit draws
-  UIImageView *_edit, *_reorder;
+  ApxCellSign *_edit, *_reorder;
+  BOOL _rounded, _clipped;  // by the cell itself
   BOOL _needsConfiguration, _configuring;
 }
 @synthesize contentView = _contentView, imageView = _imageView, textLabel = _textLabel,
@@ -415,15 +459,9 @@ static CGSize size_of(UIView *v) {
     _textLabel.frame = at(left, 0, w, c.height);
   }
 }
-- (UIImageView *)_apxSign:(UIImageView *)v image:(UIImage *)image color:(UIColor *)color fill:(UIColor *)fill {
-  if (!v) {
-    v = [[UIImageView alloc] initWithFrame:CGRectZero];
-    v.contentMode = UIViewContentModeCenter;
-    [self addSubview:v];
-  }
-  v.image = image;
-  v.tintColor = color;
-  v.backgroundColor = fill;
+- (ApxCellSign *)_apxSign:(ApxCellSign *)v class:(Class)kind image:(UIImage *)image color:(UIColor *)color fill:(UIColor *)fill {
+  if (!v) [self addSubview:v = [[kind alloc] initWithFrame:CGRectZero]];
+  [v show:image color:color fill:fill];
   return v;
 }
 - (void)_apxMakeEditSign:(CGRect)frame {
@@ -432,10 +470,7 @@ static CGSize size_of(UIView *v) {
                                 : apx_glyph(adds ? ApxGlyphPlus : ApxGlyphMinus, 13);
   UIColor *fill = _wantsSelect ? (_selected ? self.tintColor : nil)
                                : adds ? UIColor.systemGreenColor : UIColor.systemRedColor;
-  _edit = [self _apxSign:_edit image:image color:UIColor.whiteColor fill:fill];
-  _edit.layer.cornerRadius = 11;
-  _edit.layer.borderWidth = _wantsSelect && !_selected ? 1.5 : 0;
-  _edit.layer.borderColor = UIColor.tertiaryLabelColor.CGColor;
+  _edit = [self _apxSign:_edit class:[UITableViewCellEditControl class] image:image color:UIColor.whiteColor fill:fill];
   _edit.userInteractionEnabled = !_wantsSelect;
   _edit.isAccessibilityElement = !_wantsSelect;
   _edit.accessibilityLabel = _wantsSelect ? nil : adds ? @"Insert" : @"Remove";
@@ -446,7 +481,8 @@ static CGSize size_of(UIView *v) {
 }
 - (void)_apxMakeReorderSign:(CGRect)frame {
   BOOL made = !_reorder;
-  _reorder = [self _apxSign:_reorder image:apx_glyph(ApxGlyphReorder, 22) color:UIColor.tertiaryLabelColor fill:nil];
+  _reorder = [self _apxSign:_reorder class:[UITableViewCellReorderControl class] image:apx_glyph(ApxGlyphReorder, 22)
+                      color:UIColor.tertiaryLabelColor fill:UIColor.clearColor];
   if (!made) return;
   _reorder.frame = CGRectOffset(frame, kReorderWidth, 0);
   _reorder.userInteractionEnabled = YES;
@@ -530,12 +566,15 @@ static CGSize size_of(UIView *v) {
                    frame:CGRectMake(left, b.size.height - line, MAX(0, b.size.width - left - right), line)];
   _topLine = [self _apxLine:_topLine shown:_lines && _grouped && _first && !_corners
                       frame:CGRectMake(0, 0, b.size.width, line)];
+  // The corners of an inset section are the table's; else they are the app's, which makes cards of its cells.
   double radius = _corners ? 10 : 0;
-  if (self.layer.cornerRadius != radius) self.layer.cornerRadius = radius;
-  if (_corners)
-    self.layer.maskedCorners = (_corners & 1 ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner : 0) |
-                               (_corners & 2 ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
-  if (_corners || _shift != 0) self.clipsToBounds = YES;
+  if ((_corners || _rounded) && self.layer.cornerRadius != radius) self.layer.cornerRadius = radius;
+  if (_corners || _rounded)
+    self.layer.maskedCorners = (_corners & 1 || !_corners ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner : 0) |
+                               (_corners & 2 || !_corners ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
+  _rounded = _corners != 0;
+  BOOL clips = _corners || _shift != 0;
+  if (clips ? !self.clipsToBounds : _clipped) self.clipsToBounds = _clipped = clips;
   double wide = fabs(_shift);
   _actions.frame = CGRectMake(_actions.leading ? 0 : b.size.width - wide, 0, wide, b.size.height);
 }

@@ -20,6 +20,7 @@ static const double kMargin = 16, kLow = 44;
   UILayoutGuide *_guide;
   NSLayoutConstraint *_guideLeft, *_guideRight;
   ApxSwipeActions *_buttons;
+  BOOL _rounded, _clipped;  // by the cell itself
   double _shift;
   BOOL _ownFill;
 }
@@ -335,13 +336,14 @@ static void set_margins(UIView *content, const double margins[2]) {
 
   BOOL cards = p.appearance == UICollectionLayoutListAppearanceInsetGrouped && p.inList && (p.first || p.last);
   CALayer *l = self.layer;
-  if (cards || l.cornerRadius) {
+  if (cards || _rounded) {  // else the corners are the app's own
+    _rounded = cards;
     l.cornerRadius = cards ? 10 : 0;
-    l.maskedCorners = (p.first ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner : 0) |
-                      (p.last ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
+    l.maskedCorners = (p.first || !cards ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner : 0) |
+                      (p.last || !cards ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
   }
   BOOL clips = cards || _shift != 0;
-  if (self.clipsToBounds != clips) self.clipsToBounds = clips;
+  if (clips ? !self.clipsToBounds : _clipped) self.clipsToBounds = _clipped = clips;
   double wide = fabs(_shift);
   _buttons.frame = CGRectMake(_shift > 0 ? 0 : b.width - wide, 0, wide, b.height);
 }
