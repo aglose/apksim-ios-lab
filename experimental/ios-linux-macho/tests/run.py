@@ -3,6 +3,9 @@
 
   tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, the prebuilt fixtures, and those of thirdparty/ that are built
 
+The apps of swift/fixtures/, which only Xcode can build, are run when their .ipa files are in build/swift-fixtures/ (the artifact
+of .github/workflows/ios-swift-fixtures.yml): Counter-ios15 is Counter built for iOS 15 and later.
+
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
 does not list, or when the runner does not end with status 0. A check.py for an app whose main returns by itself says
 EXITS = 0, the status, instead of (or besides) check(app), and SECONDS when it takes more than 60. Build first: build.py host frameworks apps.
@@ -70,6 +73,10 @@ def main():
     third = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "thirdparty" / "apps").glob("*/check.py"))}
     tests.update({n: t for n, t in third.items() if t[1].exists() or n in a.names})
     tests.update({c.stem: (c, HERE / "fixtures" / (c.stem + ".ipa")) for c in sorted((HERE / "tests" / "fixtures").glob("*.py"))})
+    for ipa in sorted((OUT / "swift-fixtures").glob("*.ipa")):
+        c = HERE / "swift" / "fixtures" / ipa.stem.split("-")[0] / "check.py"
+        if c.exists():
+            tests[ipa.stem] = c, ipa
     unknown = [n for n in a.names if n not in tests]
     if unknown:
         sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")

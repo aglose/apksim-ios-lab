@@ -1,0 +1,51 @@
+name: ios-swift-fixtures
+
+# The Swift and SwiftUI test apps (experimental/ios-linux-macho/swift/fixtures) as Xcode builds them: for the device, in Release,
+# without a signature. The Linux iOS runner is tested with them; the artifact holds the .ipa files and nothing of the SDK.
+on:
+  push:
+    paths:
+      - 'experimental/ios-linux-macho/swift/fixtures/**'
+      - '.github/workflows/ios-swift-fixtures.yml'
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Deployment targets
+        default: '15.0 17.0'
+      xcode:
+        description: Xcode version, as in /Applications/Xcode_VERSION.app (empty for the runner's own)
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-swift-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TARGETS: ${{ inputs.targets || '15.0 17.0' }}
+      XCODE: ${{ inputs.xcode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          [ -z "$XCODE" ] || sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      # An app that does not compile does not keep the others from the artifact; the job fails all the same.
+      - name: Build the apps
+        run: python3 -u experimental/ios-linux-macho/swift/fixtures/build.py --targets $TARGETS --out "$RUNNER_TEMP/fixtures"
+      - name: Keep the apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-fixtures
+          path: ${{ runner.temp }}/fixtures/*.ipa
+          if-no-files-found: error
+          retention-days: 30
