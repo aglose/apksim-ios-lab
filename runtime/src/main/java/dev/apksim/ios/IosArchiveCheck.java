@@ -39,6 +39,8 @@ public final class IosArchiveCheck {
       testIsIosDetection(tmp);
       testHostileBundles(tmp);
       testOtherPlatforms(tmp);
+      testLargeUniversal(tmp);
+      testUnsoundBundles(tmp);
       System.out.println("IosArchiveCheck: all " + passed + " checks passed");
     } finally {
       deleteRec(tmp);
@@ -293,7 +295,7 @@ public final class IosArchiveCheck {
     settles(wrong, "a Mach-O command said to be 2 GB", () -> IosArchive.parseMachO(command));
     byte[] fat = buildFatMachO(false, new int[] {0x0100000c}, new int[] {0}, new byte[][] {buildThinMachO64(0x0100000c, 0, 2, false, false)});
     ByteBuffer.wrap(fat).putInt(16, 0xfffffff0);  // the slice's offset
-    settles(wrong, "a FAT slice past the end", () -> eq(List.of("arm64"), IosArchive.parseMachO(fat).architectures(), "archs"));
+    refused(wrong, "a FAT slice past the end", () -> IosArchive.parseMachO(fat));
 
     // Any byte changed anywhere: an answer or an IOException.
     java.util.Random random = new java.util.Random(7);
@@ -335,6 +337,77 @@ public final class IosArchiveCheck {
     for (int i : new int[] {0, 4, 8, 12, 32}) le.putInt(i, be.getInt(i));
     for (int i : new int[] {16, 24}) le.putLong(i, be.getLong(i));
     check(IosArchive.parseMachO(fat).targets().contains("device"), "byte-swapped FAT64 is read");
+    passed++;
+  }
+
+  /** A universal build of a big app: its arm64 slice, the one that would run, starts tens of megabytes into the file. */
+  private static void testLargeUniversal(Path tmp) throws Exception {
+    int at = 40 << 20;
+    byte[] x86 = buildThinMachO64(0x01000007, 3, 2, true, false), arm = buildThinMachO64(0x0100000c, 0, 2, true, true);
+    byte[] fat = java.util.Arrays.copyOf(buildFatMachO(false, new int[] {0x01000007, 0x0100000c}, new int[] {3, 0}, new byte[][] {x86, arm}), at + arm.length);
+    ByteBuffer.wrap(fat).putInt(8 + 20 + 8, at);  // the second slice's offset
+    System.arraycopy(arm, 0, fat, at, arm.length);
+    byte[] plist = xmlPlist("com.example.big", "Big", "1.0", "1", "Big", "17.0", "iphoneos", List.of(1));
+    Path ipa = tmp.resolve("Big.ipa");
+    writeZip(ipa, Map.of("Payload/Big.app/Info.plist", plist, "Payload/Big.app/Big", fat));
+    Path dir = Files.createDirectories(tmp.resolve("Big.app"));
+    Files.write(dir.resolve("Info.plist"), plist);
+    Files.write(dir.resolve("Big"), fat);
+    for (Path p : List.of(ipa, dir)) {
+      IosArchive.Info info = IosArchive.inspect(p);
+      eq(true, info.encrypted(), p.getFileName() + " encrypted");
+      eq("unsupported", info.recommendedBackend(), p.getFileName() + " backend");
+      eq(List.of("x86_64", "arm64"), info.architectures(), p.getFileName() + " archs");
+    }
+    passed++;
+  }
+
+  /** What the launcher (scripts/ios_archive.py) refuses is refused here too, where the page can still say why. */
+  private static void testUnsoundBundles(Path tmp) throws Exception {
+    List<String> wrong = new ArrayList<>();
+    byte[] macho = buildThinMachO64(0x0100000c, 0, 7, false, false);
+    byte[] plist = xmlPlist("com.example.a", "A", "1.0", "1", "A", "17.0", "iphonesimulator", List.of(1));
+    Path zip = tmp.resolve("unsound.ipa");
+    Map<String, Map<String, byte[]>> bundles = new LinkedHashMap<>();
+    bundles.put("no bundle id", Map.of("Payload/A.app/Info.plist", xmlPlist("", "A", "1.0", "1", "A", "17.0", "iphonesimulator", List.of(1)), "Payload/A.app/A", macho));
+    bundles.put("no executable named", Map.of("Payload/A.app/Info.plist", xmlPlist("com.example.a", "A", "1.0", "1", "", "17.0", "iphonesimulator", List.of(1)), "Payload/A.app/A", macho));
+    bundles.put("no executable there", Map.of("Payload/A.app/Info.plist", plist));
+    bundles.put("an .ipa without Payload", Map.of("A.app/Info.plist", plist, "A.app/A", macho));
+    for (var e : bundles.entrySet()) {
+      writeZip(zip, e.getValue());
+      refused(wrong, e.getKey(), () -> IosArchive.inspect(zip));
+    }
+    Path dir = Files.createDirectories(tmp.resolve("Hollow.app"));
+    Files.write(dir.resolve("Info.plist"), plist);
+    refused(wrong, "no executable in the directory", () -> IosArchive.inspect(dir));
+
+    // Two entries of one name: which of them is read, and which unpacked, is up to the reader.
+    writeZip(zip, Map.of("Payload/A.app/Info.plist", plist, "Payload/A.app/A", macho, "Payload/A.app/B", macho));
+    byte[] b = Files.readAllBytes(zip);
+    byte[] from = "Payload/A.app/B".getBytes(StandardCharsets.US_ASCII);
+    for (int i = 0; i + from.length <= b.length; i++) {
+      if (java.util.Arrays.equals(b, i, i + from.length, from, 0, from.length)) b[i + from.length - 1] = 'A';
+    }
+    Files.write(zip, b);
+    refused(wrong, "two entries of one name", () -> IosArchive.inspect(zip));
+
+    byte[] encrypted = buildThinMachO64(0x0100000c, 0, 2, true, true);
+    refused(wrong, "load commands cut off", () -> IosArchive.parseMachO(java.util.Arrays.copyOf(encrypted, encrypted.length - 8)));
+    byte[] count = encrypted.clone();
+    ByteBuffer.wrap(count).order(ByteOrder.LITTLE_ENDIAN).putInt(16, 5000);
+    refused(wrong, "5000 load commands", () -> IosArchive.parseMachO(count));
+
+    // Of several apps, the one the runner takes: Payload's, whatever comes first in the archive.
+    Path two = tmp.resolve("two.app.zip");
+    Map<String, byte[]> entries = new LinkedHashMap<>();
+    entries.put("Decoy/D.app/Info.plist", xmlPlist("com.example.decoy", "D", "1.0", "1", "D", "17.0", "iphonesimulator", List.of(1)));
+    entries.put("Decoy/D.app/D", macho);
+    entries.put("Payload/A.app/Info.plist", plist);
+    entries.put("Payload/A.app/A", macho);
+    writeZip(two, entries);
+    String id = IosArchive.inspect(two).bundleId();
+    if (!id.equals("com.example.a")) wrong.add("another app than the one that runs: " + id);
+    check(wrong.isEmpty(), "unsound bundles:\n  " + String.join("\n  ", wrong));
     passed++;
   }
 

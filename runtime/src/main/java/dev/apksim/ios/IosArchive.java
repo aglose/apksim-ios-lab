@@ -2,9 +2,11 @@ package dev.apksim.ios;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -15,7 +17,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,8 +52,10 @@ public final class IosArchive {
 
   /** Maximum Info.plist bytes read into memory. */
   static final int MAX_PLIST_BYTES = 4 << 20;
-  /** Maximum Mach-O header/load-command bytes read per slice (or whole thin/fat header window). */
-  static final int MAX_MACHO_READ = 16 << 20;
+  /** Maximum load-command bytes read of a Mach-O slice. */
+  static final int MAX_MACHO_COMMANDS = 16 << 20;
+  /** Maximum size of an executable: a slice may start anywhere in it, and a ZIP entry is inflated up to there. */
+  static final long MAX_EXECUTABLE_BYTES = 1L << 30;
   /** Maximum ZIP entries scanned during inspection. */
   static final int MAX_ZIP_ENTRIES = 100_000;
   /** Maximum extracted size for {@link #extractSafe}. */
@@ -116,6 +122,14 @@ public final class IosArchive {
     return n.endsWith(".ipa") || n.endsWith(".app.zip") || n.endsWith(".app");
   }
 
+  /**
+   * Whether the name somebody gave a build is an iOS archive's ({@code .ipa} or {@code .app.zip}). Not {@code .app}: a
+   * directory's, which is never sent or downloaded, and how many an Android package name ends.
+   */
+  public static boolean isIosArchiveName(String name) {
+    return isIosName(name) && !name.toLowerCase(Locale.ROOT).endsWith(".app");
+  }
+
   /** Whether {@code path} names an iOS bundle by extension or directory layout. */
   public static boolean isIosPath(Path path) {
     if (path == null) return false;
@@ -146,6 +160,17 @@ public final class IosArchive {
     return false;
   }
 
+  /** The extension the launcher needs on an archive of this content: {@code .ipa} is for one with a {@code Payload/}. */
+  public static String zipExtension(Path file) throws IOException {
+    try (ZipFile zf = new ZipFile(file.toFile(), StandardCharsets.UTF_8)) {
+      for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+        String root = findBundleRootFromPlist(en.nextElement().getName());
+        if (root != null && root.startsWith("Payload/")) return ".ipa";
+      }
+    }
+    return ".app.zip";
+  }
+
   /** Inspects a {@code .ipa}, {@code .app.zip}, or {@code .app} directory. */
   public static Info inspect(Path path) throws IOException {
     if (path == null || !Files.exists(path)) {
@@ -165,21 +190,16 @@ public final class IosArchive {
     }
     byte[] plistBytes = readBounded(plistPath, MAX_PLIST_BYTES);
     Map<String, Object> plist = parsePlist(plistBytes);
-    String exec = stringOf(plist.get("CFBundleExecutable"));
-    MachOInfo macho = new MachOInfo(List.of(), Set.of(), false);
-    if (exec != null && !exec.isEmpty()) {
-      validateRelativeEntry(exec);
-      Path execPath = realRoot.resolve(exec).normalize();
-      if (!execPath.startsWith(realRoot)) {
-        throw new IOException("CFBundleExecutable escapes bundle directory: " + exec);
-      }
-      if (Files.isRegularFile(execPath)) {
-        Path realExec = execPath.toRealPath();
-        if (!realExec.startsWith(realRoot)) {
-          throw new IOException("CFBundleExecutable symlink escapes bundle directory: " + exec);
-        }
-        macho = parseMachO(readBounded(realExec, MAX_MACHO_READ));
-      }
+    String exec = executableOf(plist);
+    Path execPath = realRoot.resolve(exec);
+    if (!Files.isRegularFile(execPath)) throw new IOException("the app's executable is missing: " + exec);
+    Path realExec = execPath.toRealPath();
+    if (!realExec.startsWith(realRoot)) {
+      throw new IOException("CFBundleExecutable symlink escapes bundle directory: " + exec);
+    }
+    MachOInfo macho;
+    try (InputStream in = Files.newInputStream(realExec)) {
+      macho = parseMachO(in, Files.size(realExec));
     }
     String fallbackName = dir.getFileName() == null ? "App" : stripAppSuffix(dir.getFileName().toString());
     return buildInfo(plist, macho, fallbackName);
@@ -187,6 +207,8 @@ public final class IosArchive {
 
   private static Info inspectZip(Path zipPath) throws IOException {
     try (ZipFile zf = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+      boolean ipa = zipPath.toString().toLowerCase(Locale.ROOT).endsWith(".ipa");
+      Set<String> names = new HashSet<>();
       String bundlePrefix = null;
       ZipEntry plistEntry = null;
       Enumeration<? extends ZipEntry> en = zf.entries();
@@ -198,27 +220,27 @@ public final class IosArchive {
         ZipEntry e = en.nextElement();
         String name = e.getName();
         validateZipEntryName(name);
-        if (plistEntry == null) {
-          String root = findBundleRootFromPlist(name);
-          if (root != null) {
-            bundlePrefix = root;
-            plistEntry = e;
-          }
+        // Which of the two is read, and which is unpacked, is up to the reader.
+        if (!names.add(name)) throw new IOException("two zip entries are named " + name);
+        String root = findBundleRootFromPlist(name);
+        if (root == null || ipa && !root.startsWith("Payload/")) continue;
+        if (bundlePrefix == null || BUNDLE_ORDER.compare(root, bundlePrefix) < 0) {
+          bundlePrefix = root;
+          plistEntry = e;
         }
       }
-      if (plistEntry == null || bundlePrefix == null) {
-        throw new IOException("not an iOS archive (missing Payload/*.app/Info.plist or *.app/Info.plist)");
+      if (plistEntry == null) {
+        throw new IOException(ipa ? "not an .ipa (missing Payload/*.app/Info.plist)"
+            : "not an iOS archive (missing Payload/*.app/Info.plist or *.app/Info.plist)");
       }
       byte[] plistBytes = readZipEntryBounded(zf, plistEntry, MAX_PLIST_BYTES);
       Map<String, Object> plist = parsePlist(plistBytes);
-      String exec = stringOf(plist.get("CFBundleExecutable"));
-      MachOInfo macho = new MachOInfo(List.of(), Set.of(), false);
-      if (exec != null && !exec.isEmpty()) {
-        validateRelativeEntry(exec);
-        ZipEntry execEntry = zf.getEntry(bundlePrefix + exec);
-        if (execEntry != null && !execEntry.isDirectory()) {
-          macho = parseMachO(readZipEntryBounded(zf, execEntry, MAX_MACHO_READ));
-        }
+      String exec = executableOf(plist);
+      ZipEntry execEntry = zf.getEntry(bundlePrefix + exec);
+      if (execEntry == null || execEntry.isDirectory()) throw new IOException("the app's executable is missing: " + exec);
+      MachOInfo macho;
+      try (InputStream in = zf.getInputStream(execEntry)) {
+        macho = parseMachO(in, execEntry.getSize());
       }
       String dirName = bundlePrefix;
       if (dirName.endsWith("/")) dirName = dirName.substring(0, dirName.length() - 1);
@@ -290,16 +312,20 @@ public final class IosArchive {
     }
   }
 
-  private static void validateRelativeEntry(String rel) throws IOException {
-    if (rel.startsWith("/") || rel.contains("\\") || rel.indexOf('\0') >= 0) {
-      throw new IOException("unsafe bundle relative path: " + rel);
+  /** The main executable's name: a file directly in the bundle, as Apple's tools make it and the launcher wants it. */
+  private static String executableOf(Map<String, Object> plist) throws IOException {
+    String exec = stringOf(plist.get("CFBundleExecutable"));
+    if (exec == null || exec.isBlank() || exec.contains("/") || exec.contains("\\") || exec.indexOf('\0') >= 0
+        || exec.equals(".") || exec.equals("..")) {
+      throw new IOException("Info.plist names no usable CFBundleExecutable" + (exec == null ? "" : ": " + exec));
     }
-    for (String seg : rel.split("/", -1)) {
-      if (seg.equals("..") || seg.equals(".")) {
-        throw new IOException("bundle path traversal rejected: " + rel);
-      }
-    }
+    return exec;
   }
+
+  /** Of an archive's apps, the one the runner takes: Payload's, else one at the top, else one a directory down. */
+  private static final Comparator<String> BUNDLE_ORDER = Comparator
+      .comparing((String root) -> root.startsWith("Payload/") ? 0 : root.indexOf('/') == root.length() - 1 ? 1 : 2)
+      .thenComparing(Comparator.naturalOrder());
 
   /**
    * Matches {@code <App>.app/Info.plist} at top-level or one directory deep (including {@code Payload/<App>.app/Info.plist}),
@@ -321,9 +347,9 @@ public final class IosArchive {
     return name.endsWith(".app") ? name.substring(0, name.length() - 4) : name;
   }
 
-  private static Info buildInfo(Map<String, Object> plist, MachOInfo macho, String fallbackName) {
+  private static Info buildInfo(Map<String, Object> plist, MachOInfo macho, String fallbackName) throws IOException {
     String bundleId = stringOf(plist.get("CFBundleIdentifier"));
-    if (bundleId == null) bundleId = "";
+    if (bundleId == null || bundleId.isBlank()) throw new IOException("Info.plist has no CFBundleIdentifier");
     String displayName = stringOf(plist.get("CFBundleDisplayName"));
     if (displayName == null || displayName.isEmpty()) displayName = stringOf(plist.get("CFBundleName"));
     if (displayName == null || displayName.isEmpty()) displayName = fallbackName;
@@ -426,59 +452,75 @@ public final class IosArchive {
   // ------------------------------------------------------------------ Mach-O parser
 
   static MachOInfo parseMachO(byte[] data) throws IOException {
-    if (data == null || data.length < 4) {
-      throw new IOException("Mach-O executable is truncated");
-    }
-    int magicBe = readIntBe(data, 0);
+    return parseMachO(new ByteArrayInputStream(data), data.length);
+  }
+
+  /** Reads `in`, an executable of `length` bytes, forwards and only as far as its last slice's load commands. */
+  private static MachOInfo parseMachO(InputStream in, long length) throws IOException {
+    if (length > MAX_EXECUTABLE_BYTES) throw new IOException("the executable is larger than " + (MAX_EXECUTABLE_BYTES >> 20) + " MB");
+    byte[] head = readFully(in, 8, "Mach-O executable");
+    Set<String> archs = new LinkedHashSet<>();
+    Set<String> targets = new LinkedHashSet<>();
+    boolean[] encrypted = {false};
+    int magicBe = readIntBe(head, 0);
     if (magicBe == FAT_MAGIC || magicBe == FAT_CIGAM) {
-      return parseFat(data, false, magicBe == FAT_MAGIC);
+      parseFat(in, head, length, false, magicBe == FAT_MAGIC, archs, targets, encrypted);
+    } else if (magicBe == FAT_MAGIC_64 || magicBe == FAT_CIGAM_64) {
+      parseFat(in, head, length, true, magicBe == FAT_MAGIC_64, archs, targets, encrypted);
+    } else {
+      parseThinSlice(new SequenceInputStream(new ByteArrayInputStream(head), in), length, archs, targets, encrypted);
     }
-    if (magicBe == FAT_MAGIC_64 || magicBe == FAT_CIGAM_64) {
-      return parseFat(data, true, magicBe == FAT_MAGIC_64);
-    }
-    Set<String> archs = new LinkedHashSet<>();
-    Set<String> targets = new LinkedHashSet<>();
-    boolean[] encrypted = {false};
-    parseThinSlice(data, 0, data.length, archs, targets, encrypted);
     return new MachOInfo(new ArrayList<>(archs), targets, encrypted[0]);
   }
 
-  private static MachOInfo parseFat(byte[] data, boolean fat64, boolean bigEndian) throws IOException {
-    if (data.length < 8) throw new IOException("FAT Mach-O header is truncated");
-    int nfat = bigEndian ? readIntBe(data, 4) : readIntLe(data, 4);
-    if (nfat < 0 || nfat > 64) throw new IOException("invalid FAT slice count: " + nfat);
+  private static byte[] readFully(InputStream in, int n, String what) throws IOException {
+    byte[] b = in.readNBytes(n);
+    if (b.length < n) throw new IOException(what + " is truncated");
+    return b;
+  }
+
+  private static void parseFat(InputStream in, byte[] head, long length, boolean fat64, boolean bigEndian,
+      Set<String> archs, Set<String> targets, boolean[] encrypted) throws IOException {
+    int nfat = bigEndian ? readIntBe(head, 4) : readIntLe(head, 4);
+    if (nfat <= 0 || nfat > 64) throw new IOException("invalid FAT slice count: " + nfat);
     int entrySize = fat64 ? 32 : 20;
-    if (8L + (long) nfat * entrySize > data.length) {
-      throw new IOException("FAT Mach-O slice table is truncated");
-    }
-    Set<String> archs = new LinkedHashSet<>();
-    Set<String> targets = new LinkedHashSet<>();
-    boolean[] encrypted = {false};
+    byte[] table = readFully(in, nfat * entrySize, "FAT Mach-O slice table");
+    List<long[]> slices = new ArrayList<>();  // offset, size
     for (int i = 0; i < nfat; i++) {
-      int pos = 8 + i * entrySize;
-      int cputype = bigEndian ? readIntBe(data, pos) : readIntLe(data, pos);
-      int cpusubtype = bigEndian ? readIntBe(data, pos + 4) : readIntLe(data, pos + 4);
+      int pos = i * entrySize;
+      int cputype = bigEndian ? readIntBe(table, pos) : readIntLe(table, pos);
+      int cpusubtype = bigEndian ? readIntBe(table, pos + 4) : readIntLe(table, pos + 4);
       long offset = fat64
-          ? (bigEndian ? readLongBe(data, pos + 8) : readLongLe(data, pos + 8))
-          : Integer.toUnsignedLong(bigEndian ? readIntBe(data, pos + 8) : readIntLe(data, pos + 8));
+          ? (bigEndian ? readLongBe(table, pos + 8) : readLongLe(table, pos + 8))
+          : Integer.toUnsignedLong(bigEndian ? readIntBe(table, pos + 8) : readIntLe(table, pos + 8));
       long size = fat64
-          ? (bigEndian ? readLongBe(data, pos + 16) : readLongLe(data, pos + 16))
-          : Integer.toUnsignedLong(bigEndian ? readIntBe(data, pos + 12) : readIntLe(data, pos + 12));
-      archs.add(archName(cputype, cpusubtype));
-      if (offset >= 0 && offset + 28 <= data.length) {
-        int sliceLen = (int) Math.min(size > 0 ? size : data.length - offset, data.length - offset);
-        parseThinSlice(data, (int) offset, sliceLen, archs, targets, encrypted);
+          ? (bigEndian ? readLongBe(table, pos + 16) : readLongLe(table, pos + 16))
+          : Integer.toUnsignedLong(bigEndian ? readIntBe(table, pos + 12) : readIntLe(table, pos + 12));
+      if (offset < 0 || size < 0 || offset > length || size > length - offset) {
+        throw new IOException("FAT Mach-O slice " + i + " extends past the end of the file");
       }
+      archs.add(archName(cputype, cpusubtype));
+      slices.add(new long[] {offset, size});
     }
-    return new MachOInfo(new ArrayList<>(archs), targets, encrypted[0]);
+    slices.sort(Comparator.comparingLong(slice -> slice[0]));
+    long at = head.length + table.length, free = at;
+    for (long[] slice : slices) {
+      if (slice[0] < free) throw new IOException("FAT Mach-O slices overlap");
+      try {
+        in.skipNBytes(slice[0] - at);
+      } catch (EOFException e) {
+        throw new IOException("Mach-O executable is truncated");
+      }
+      at = slice[0] + parseThinSlice(in, slice[1], archs, targets, encrypted);
+      free = slice[0] + slice[1];
+    }
   }
 
-  private static void parseThinSlice(byte[] data, int off, int len, Set<String> archs, Set<String> targets, boolean[] encrypted)
+  /** Reads a slice's header and load commands from `in`, at its start; returns how many bytes they were. */
+  private static int parseThinSlice(InputStream in, long size, Set<String> archs, Set<String> targets, boolean[] encrypted)
       throws IOException {
-    if (len < 28 || off < 0 || off + len > data.length) {
-      throw new IOException("Mach-O slice is truncated");
-    }
-    int magicBe = readIntBe(data, off);
+    byte[] header = readFully(in, 28, "Mach-O slice");
+    int magicBe = readIntBe(header, 0);
     boolean is64;
     boolean littleEndian;
     if (magicBe == MH_CIGAM_64) {
@@ -496,36 +538,39 @@ public final class IosArchive {
     } else {
       throw new IOException(String.format("unknown Mach-O magic: 0x%08x", magicBe));
     }
+    if (is64) readFully(in, 4, "Mach-O header");
     int headerSize = is64 ? 32 : 28;
-    if (len < headerSize) throw new IOException("Mach-O header is truncated");
-    ByteBuffer bb = ByteBuffer.wrap(data, off, len).order(littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
-    int cputype = bb.getInt(off + 4);
-    int cpusubtype = bb.getInt(off + 8);
-    int ncmds = bb.getInt(off + 16);
-    int sizeofcmds = bb.getInt(off + 20);
-    String arch = archName(cputype, cpusubtype);
+    ByteOrder order = littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN;
+    ByteBuffer bb = ByteBuffer.wrap(header).order(order);
+    String arch = archName(bb.getInt(4), bb.getInt(8));
+    int ncmds = bb.getInt(16);
+    int sizeofcmds = bb.getInt(20);
     archs.add(arch);
-    if (ncmds < 0 || ncmds > 4096 || sizeofcmds < 0) return;
-
-    int cmdPos = off + headerSize;
-    int cmdEnd = cmdPos + Math.min(off + len - cmdPos, sizeofcmds);
-    for (int i = 0; i < ncmds && cmdPos + 8 <= cmdEnd; i++) {
+    if (ncmds < 0 || ncmds > 4096) throw new IOException("invalid Mach-O load command count: " + ncmds);
+    if (sizeofcmds < 0 || sizeofcmds > MAX_MACHO_COMMANDS || sizeofcmds > size - headerSize) {
+      throw new IOException("Mach-O load commands extend past the end of the slice");
+    }
+    bb = ByteBuffer.wrap(readFully(in, sizeofcmds, "Mach-O executable")).order(order);
+    int cmdPos = 0;
+    for (int i = 0; i < ncmds; i++) {
+      // Not passed over: what is not read may be the command that says the slice is encrypted.
+      if (sizeofcmds - cmdPos < 8) throw new IOException("Mach-O load commands are truncated");
       int cmd = bb.getInt(cmdPos);
       int cmdsize = bb.getInt(cmdPos + 4);
-      if (cmdsize < 8 || cmdsize > off + len - cmdPos) break;
-      if (cmd == LC_BUILD_VERSION && cmdsize >= 12) {
-        int platform = bb.getInt(cmdPos + 8);
-        String mapped = mapBuildPlatform(platform);
-        if (mapped != null) targets.add(mapped);
+      if (cmdsize < 8 || cmdsize > sizeofcmds - cmdPos) throw new IOException("invalid Mach-O load command size: " + cmdsize);
+      if (cmd == LC_BUILD_VERSION) {
+        if (cmdsize < 24) throw new IOException("LC_BUILD_VERSION is truncated");
+        targets.add(mapBuildPlatform(bb.getInt(cmdPos + 8)));
       } else if (cmd == LC_VERSION_MIN_IPHONEOS) {
         if ("x86_64".equals(arch) || "i386".equals(arch)) targets.add("simulator");
         else targets.add("device");
-      } else if ((cmd == LC_ENCRYPTION_INFO || cmd == LC_ENCRYPTION_INFO_64) && cmdsize >= 20) {
-        int cryptid = bb.getInt(cmdPos + 16);
-        if (cryptid != 0) encrypted[0] = true;
+      } else if (cmd == LC_ENCRYPTION_INFO || cmd == LC_ENCRYPTION_INFO_64) {
+        if (cmdsize < 20) throw new IOException("LC_ENCRYPTION_INFO is truncated");
+        if (bb.getInt(cmdPos + 16) != 0) encrypted[0] = true;
       }
       cmdPos += cmdsize;
     }
+    return headerSize + sizeofcmds;
   }
 
   private static String mapBuildPlatform(int platform) {
@@ -537,7 +582,7 @@ public final class IosArchive {
       case PLATFORM_VISIONOS, PLATFORM_VISIONOSSIMULATOR -> "visionos";
       case PLATFORM_MACCATALYST -> "maccatalyst";
       case PLATFORM_MACOS -> "macos";
-      default -> null;
+      default -> "platform " + platform;
     };
   }
 
