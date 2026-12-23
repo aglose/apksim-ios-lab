@@ -71,13 +71,13 @@ static Place place_of(const char *type) {
     NSMethodSignature *s = [known objectForKey:key];
     if (s) return [[s retain] autorelease];
     s = [[[self alloc] init] autorelease];
-    [s parse:types];
+    [s _apxParse:types];
     if (!known) known = [[NSMutableDictionary alloc] init];
     [known setObject:s forKey:key];
     return s;
   }
 }
-- (void)parse:(const char *)types {
+- (void)_apxParse:(const char *)types {
   NSUInteger room = strlen(types) * 2 + 2, count = 0;
   char *out = _text = calloc(room, 1);
   const char *starts[128];

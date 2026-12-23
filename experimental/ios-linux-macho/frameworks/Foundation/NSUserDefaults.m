@@ -179,7 +179,7 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
     return [[v retain] autorelease];
   }
 }
-- (void)tell { [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self]; }
+- (void)_apxTell { [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self]; }
 - (void)setObject:(id)value forKey:(NSString *)key {
   if (!key) APXRaise(NSInvalidArgumentException, @"*** %@: key cannot be nil", APXMethodName(self, _cmd));
   id copy = value ? APXPlistCopy(value, NO, NO) : nil;
@@ -197,7 +197,7 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
   }
   [copy release];
   [self didChangeValueForKey:key];
-  [self tell];
+  [self _apxTell];
 }
 - (void)removeObjectForKey:(NSString *)key { [self setObject:nil forKey:key]; }
 // Its keys are any strings, so key-value coding goes to the values.
@@ -205,27 +205,27 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
 - (void)setValue:(id)value forKey:(NSString *)key { [self setObject:value forKey:key]; }
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key { return NO; }
 
-- (id)object:(NSString *)key of:(Class)c { id v = [self objectForKey:key]; return [v isKindOfClass:c] ? v : nil; }
+- (id)_apxObject:(NSString *)key of:(Class)c { id v = [self objectForKey:key]; return [v isKindOfClass:c] ? v : nil; }
 - (NSString *)stringForKey:(NSString *)key {
   id v = [self objectForKey:key];
   return [v isKindOfClass:[NSString class]] ? v : [v isKindOfClass:[NSNumber class]] ? [v stringValue] : nil;
 }
-- (NSArray *)arrayForKey:(NSString *)key { return [self object:key of:[NSArray class]]; }
-- (NSDictionary *)dictionaryForKey:(NSString *)key { return [self object:key of:[NSDictionary class]]; }
-- (NSData *)dataForKey:(NSString *)key { return [self object:key of:[NSData class]]; }
+- (NSArray *)arrayForKey:(NSString *)key { return [self _apxObject:key of:[NSArray class]]; }
+- (NSDictionary *)dictionaryForKey:(NSString *)key { return [self _apxObject:key of:[NSDictionary class]]; }
+- (NSData *)dataForKey:(NSString *)key { return [self _apxObject:key of:[NSData class]]; }
 - (NSArray *)stringArrayForKey:(NSString *)key {
   NSArray *a = [self arrayForKey:key];
   for (id o in a) if (![o isKindOfClass:[NSString class]]) return nil;
   return a;
 }
-- (id)number:(NSString *)key {
+- (id)_apxNumber:(NSString *)key {
   id v = [self objectForKey:key];
   return [v isKindOfClass:[NSNumber class]] || [v isKindOfClass:[NSString class]] ? v : nil;
 }
-- (NSInteger)integerForKey:(NSString *)key { return [[self number:key] integerValue]; }
-- (float)floatForKey:(NSString *)key { return [(NSNumber *)[self number:key] floatValue]; }
-- (double)doubleForKey:(NSString *)key { return [(NSNumber *)[self number:key] doubleValue]; }
-- (BOOL)boolForKey:(NSString *)key { return [(NSNumber *)[self number:key] boolValue]; }
+- (NSInteger)integerForKey:(NSString *)key { return [[self _apxNumber:key] integerValue]; }
+- (float)floatForKey:(NSString *)key { return [(NSNumber *)[self _apxNumber:key] floatValue]; }
+- (double)doubleForKey:(NSString *)key { return [(NSNumber *)[self _apxNumber:key] doubleValue]; }
+- (BOOL)boolForKey:(NSString *)key { return [(NSNumber *)[self _apxNumber:key] boolValue]; }
 - (NSURL *)URLForKey:(NSString *)key {
   id v = [self objectForKey:key];
   if ([v isKindOfClass:[NSString class]]) return [NSURL fileURLWithPath:[v stringByExpandingTildeInPath]];
@@ -292,7 +292,7 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
     changed(d);
   }
   [copy release];
-  [self tell];
+  [self _apxTell];
 }
 - (void)removePersistentDomainForName:(NSString *)name { [self setPersistentDomain:@{} forName:name]; }
 - (BOOL)synchronize { return save_all(); }

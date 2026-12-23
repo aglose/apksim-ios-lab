@@ -46,8 +46,8 @@ NSString *const NSUserActivityTypeBrowsingWeb = @"NSUserActivityTypeBrowsingWeb"
   [all addEntriesFromDictionary:d];
   self.userInfo = all;
 }
-- (void)becomeCurrent { [self saveIfNeeded]; }
-- (void)saveIfNeeded {
+- (void)becomeCurrent { [self _apxSaveIfNeeded]; }
+- (void)_apxSaveIfNeeded {
   if (!self.needsSave) return;
   if ([self.delegate respondsToSelector:@selector(userActivityWillSave:)]) [self.delegate userActivityWillSave:self];
   self.needsSave = NO;

@@ -291,7 +291,7 @@ NAMED
 }
 - (void)dealloc { [_cond release]; [_name release]; [super dealloc]; }
 - (NSInteger)condition { return _value; }
-- (BOOL)take:(BOOL)any condition:(NSInteger)c until:(NSDate *)limit {
+- (BOOL)_apxTake:(BOOL)any condition:(NSInteger)c until:(NSDate *)limit {
   [_cond lock];
   BOOL ok;
   while (!(ok = !_held && (any || _value == c)) && [_cond waitUntilDate:limit]) {}
@@ -300,12 +300,12 @@ NAMED
   [_cond unlock];
   return ok;
 }
-- (void)lock { [self take:YES condition:0 until:[NSDate distantFuture]]; }
-- (void)lockWhenCondition:(NSInteger)c { [self take:NO condition:c until:[NSDate distantFuture]]; }
-- (BOOL)tryLock { return [self take:YES condition:0 until:[NSDate distantPast]]; }
-- (BOOL)tryLockWhenCondition:(NSInteger)c { return [self take:NO condition:c until:[NSDate distantPast]]; }
-- (BOOL)lockBeforeDate:(NSDate *)limit { return [self take:YES condition:0 until:limit]; }
-- (BOOL)lockWhenCondition:(NSInteger)c beforeDate:(NSDate *)limit { return [self take:NO condition:c until:limit]; }
+- (void)lock { [self _apxTake:YES condition:0 until:[NSDate distantFuture]]; }
+- (void)lockWhenCondition:(NSInteger)c { [self _apxTake:NO condition:c until:[NSDate distantFuture]]; }
+- (BOOL)tryLock { return [self _apxTake:YES condition:0 until:[NSDate distantPast]]; }
+- (BOOL)tryLockWhenCondition:(NSInteger)c { return [self _apxTake:NO condition:c until:[NSDate distantPast]]; }
+- (BOOL)lockBeforeDate:(NSDate *)limit { return [self _apxTake:YES condition:0 until:limit]; }
+- (BOOL)lockWhenCondition:(NSInteger)c beforeDate:(NSDate *)limit { return [self _apxTake:NO condition:c until:limit]; }
 - (void)unlock { [self unlockWithCondition:_value]; }
 - (void)unlockWithCondition:(NSInteger)c {
   [_cond lock];

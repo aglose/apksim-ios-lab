@@ -108,7 +108,7 @@ enum { BUCKETS = 512 };
   [super dealloc];
 }
 static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t)p >> 13) % BUCKETS; }
-- (void)add:(_APXObservation *)o observer:(id)observer name:(NSString *)name object:(id)object {
+- (void)_apxAdd:(_APXObservation *)o observer:(id)observer name:(NSString *)name object:(id)object {
   o->_address = (const void *)observer;
   o->_object = (const void *)object;
   o->_name = [name copy];
@@ -126,7 +126,7 @@ static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t
   if (!observer || !sel) return;
   _APXObservation *o = [[_APXObservation alloc] init];
   o->_selector = sel;
-  [self add:o observer:observer name:name object:object];
+  [self _apxAdd:o observer:observer name:name object:object];
   [o release];
 }
 - (id<NSObject>)addObserverForName:(NSNotificationName)name object:(id)object queue:(NSOperationQueue *)queue
@@ -135,8 +135,8 @@ static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t
   _APXObservation *o = [[_APXObservation alloc] init];
   o->_block = [block copy];
   o->_queue = [queue retain];
-  [self add:o observer:token name:name object:object];
-  objc_setAssociatedObject(o, @selector(add:observer:name:object:), token, OBJC_ASSOCIATION_RETAIN);
+  [self _apxAdd:o observer:token name:name object:object];
+  objc_setAssociatedObject(o, @selector(_apxAdd:observer:name:object:), token, OBJC_ASSOCIATION_RETAIN);
   [o release];
   return [token autorelease];
 }
@@ -234,9 +234,9 @@ static NSUInteger collect(NSArray *list, const void *object, _APXObservation **o
   [_waiting addObject:n];
   if (_scheduled) return;
   _scheduled = YES;  // both other styles are posted on the next turn of the loop
-  [self performSelector:@selector(post) withObject:nil afterDelay:0];
+  [self performSelector:@selector(_apxPost) withObject:nil afterDelay:0];
 }
-- (void)post {
+- (void)_apxPost {
   NSArray *now = [[_waiting copy] autorelease];
   [_waiting removeAllObjects];
   _scheduled = NO;

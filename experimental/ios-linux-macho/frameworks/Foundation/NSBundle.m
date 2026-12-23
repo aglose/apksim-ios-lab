@@ -121,13 +121,13 @@ static NSBundle *main_bundle;
     if (!main_bundle) {
       const char *p = apx_param("bundlePath");
       NSString *path = p && *p ? [NSString stringWithUTF8String:p] : @"/";
-      main_bundle = [self at:path];
+      main_bundle = [self _apxAt:path];
       main_bundle->_loaded = YES;
     }
   }
   return main_bundle;
 }
-+ (NSBundle *)at:(NSString *)path {  // whether or not the folder is there
++ (NSBundle *)_apxAt:(NSString *)path {  // whether or not the folder is there
   path = [path stringByStandardizingPath];
   @synchronized(bundles) {
     NSBundle *b = [bundles objectForKey:path];
@@ -146,7 +146,7 @@ static NSBundle *main_bundle;
   Class c = [self class];
   [self release];
   if (!path || stat([path fileSystemRepresentation], &st) || !S_ISDIR(st.st_mode)) return nil;
-  return [[c at:path] retain];
+  return [[c _apxAt:path] retain];
 }
 - (id)initWithURL:(NSURL *)url { return [self initWithPath:[url path]]; }
 + (id)bundleWithPath:(NSString *)path { return [[[self alloc] initWithPath:path] autorelease]; }
@@ -189,11 +189,11 @@ static NSString *framework_folder(NSString *executable) {
     const char *image = APXImageOf(c);
     if (!image) continue;  // made at run time
     NSString *path = [NSString stringWithUTF8String:image], *dir = framework_folder(path);
-    if (dir) return [self at:dir];
+    if (dir) return [self _apxAt:dir];
     if ([path hasPrefix:[[self mainBundle] bundlePath]] || ![[path lastPathComponent] hasPrefix:@"ApksimKit"]) break;
     const char *name = class_getName(c);
     BOOL ui = !strncmp(name, "UI", 2) || !strncmp(name, "_UI", 3);
-    return [self at:ui ? @"/System/Library/Frameworks/UIKit.framework" : @"/System/Library/Frameworks/Foundation.framework"];
+    return [self _apxAt:ui ? @"/System/Library/Frameworks/UIKit.framework" : @"/System/Library/Frameworks/Foundation.framework"];
   }
   return [self mainBundle];
 }
@@ -202,7 +202,7 @@ static NSString *framework_folder(NSString *executable) {
   for (uint32_t i = 0, n = _dyld_image_count(); i < n; i++) {
     NSString *dir = framework_folder([NSString stringWithUTF8String:_dyld_get_image_name(i) ?: ""]);
     if (![[dir pathExtension] isEqualToString:@"framework"]) continue;
-    NSBundle *b = [self at:dir];
+    NSBundle *b = [self _apxAt:dir];
     b->_loaded = YES;
     if (![a containsObject:b]) [a addObject:b];
   }
@@ -267,7 +267,7 @@ static NSString *framework_folder(NSString *executable) {
 }
 - (NSString *)bundleIdentifier { return [[self infoDictionary] objectForKey:@"CFBundleIdentifier"]; }
 - (NSDictionary *)localizedInfoDictionary {
-  @synchronized(self) { if (!_localizedInfo) _localizedInfo = [[self table:@"InfoPlist"] retain]; }
+  @synchronized(self) { if (!_localizedInfo) _localizedInfo = [[self _apxTable:@"InfoPlist"] retain]; }
   return _localizedInfo;
 }
 - (id)objectForInfoDictionaryKey:(NSString *)key {
@@ -288,7 +288,7 @@ static NSString *framework_folder(NSString *executable) {
   @synchronized(self) {
     if (!_localizations) {
       NSMutableArray *a = [NSMutableArray array];
-      for (NSString *name in [[self folder:@""] allObjects])
+      for (NSString *name in [[self _apxFolder:@""] allObjects])
         if ([[name pathExtension] isEqualToString:@"lproj"]) [a addObject:[name stringByDeletingPathExtension]];
       for (NSString *name in [[self infoDictionary] objectForKey:@"CFBundleLocalizations"]) if (![a containsObject:name]) [a addObject:name];
       _localizations = [[a sortedArrayUsingSelector:@selector(compare:)] copy];
@@ -348,7 +348,7 @@ static NSString *normal(NSString *language) {
 
 // ---- Resources ----
 // Names in a folder, relative to the bundle. Kept: a bundle does not change while it is used.
-- (NSSet *)folder:(NSString *)sub {
+- (NSSet *)_apxFolder:(NSString *)sub {
   @synchronized(self) {
     NSSet *names = [_folders objectForKey:sub];
     if (names) return names;
@@ -366,7 +366,7 @@ static NSString *normal(NSString *language) {
   }
 }
 // Folders to look in: the plain one, then those of the languages.
-- (NSArray *)places:(NSString *)sub localization:(NSString *)only {
+- (NSArray *)_apxPlaces:(NSString *)sub localization:(NSString *)only {
   NSMutableArray *a = [NSMutableArray arrayWithObject:sub ?: @""];
   NSMutableArray *languages = [NSMutableArray array];
   if (only) {
@@ -382,13 +382,13 @@ static NSString *normal(NSString *language) {
   }
   return a;
 }
-- (NSString *)look:(NSString *)name type:(NSString *)ext in:(NSString *)sub localization:(NSString *)only {
+- (NSString *)_apxLook:(NSString *)name type:(NSString *)ext in:(NSString *)sub localization:(NSString *)only {
   if ([ext hasPrefix:@"."]) ext = [ext substringFromIndex:1];
   NSString *inner = [name stringByDeletingLastPathComponent];
   if ([inner length]) { sub = [sub length] ? [sub stringByAppendingPathComponent:inner] : inner; name = [name lastPathComponent]; }
   if (![ext length] && [name length]) { ext = [name pathExtension]; name = [name stringByDeletingPathExtension]; }
-  for (NSString *place in [self places:sub localization:only]) {
-    NSSet *names = [self folder:place];
+  for (NSString *place in [self _apxPlaces:sub localization:only]) {
+    NSSet *names = [self _apxFolder:place];
     if (![names count]) continue;
     NSString *found = nil;
     if ([name length]) {
@@ -403,12 +403,12 @@ static NSString *normal(NSString *language) {
   }
   return nil;
 }
-- (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext { return [self look:name type:ext in:nil localization:nil]; }
+- (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext { return [self _apxLook:name type:ext in:nil localization:nil]; }
 - (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)sub {
-  return [self look:name type:ext in:sub localization:nil];
+  return [self _apxLook:name type:ext in:sub localization:nil];
 }
 - (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)sub forLocalization:(NSString *)l {
-  return [self look:name type:ext in:sub localization:l];
+  return [self _apxLook:name type:ext in:sub localization:l];
 }
 + (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)path {
   return [[self bundleWithPath:path] pathForResource:name ofType:ext];
@@ -419,12 +419,12 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
   return url_of([self pathForResource:name ofType:ext inDirectory:sub]);
 }
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)sub localization:(NSString *)l {
-  return url_of([self look:name type:ext in:sub localization:l]);
+  return url_of([self _apxLook:name type:ext in:sub localization:l]);
 }
 - (NSArray *)pathsForResourcesOfType:(NSString *)ext inDirectory:(NSString *)sub {
   NSMutableArray *a = [NSMutableArray array];
-  for (NSString *place in [self places:sub localization:nil])
-    for (NSString *n in [[[self folder:place] allObjects] sortedArrayUsingSelector:@selector(compare:)]) {
+  for (NSString *place in [self _apxPlaces:sub localization:nil])
+    for (NSString *n in [[[self _apxFolder:place] allObjects] sortedArrayUsingSelector:@selector(compare:)]) {
       NSString *p = [[_path stringByAppendingPathComponent:place] stringByAppendingPathComponent:n];
       if ((![ext length] || [[n pathExtension] isEqualToString:ext]) && ![a containsObject:p]) [a addObject:p];
     }
@@ -437,7 +437,7 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
 }
 
 // ---- Texts ----
-- (NSDictionary *)table:(NSString *)name {
+- (NSDictionary *)_apxTable:(NSString *)name {
   @synchronized(self) {
     NSDictionary *t = [_tables objectForKey:name];
     if (t) return t;
@@ -469,7 +469,7 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
   }
 }
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)table {
-  NSString *s = key ? [[self table:[table length] ? table : @"Localizable"] objectForKey:key] : nil;
+  NSString *s = key ? [[self _apxTable:[table length] ? table : @"Localizable"] objectForKey:key] : nil;
   if ([s isKindOfClass:[NSString class]]) return s;
   return [value length] ? value : key ?: @"";
 }
