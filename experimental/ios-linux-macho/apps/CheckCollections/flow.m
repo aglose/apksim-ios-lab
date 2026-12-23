@@ -162,4 +162,14 @@ void check_flow(void) {
   RECT([v cellForItemAtIndexPath:P(0, 3)].frame, 160, 70, 160, 40);
   REAL(v.contentSize.height, 830);
   done(v);
+
+  // One that is in no view has nothing to say, and a delegate may ask the layout while it is asked itself.
+  f = flow(50, 50, 0, 0);
+  CHECK(CGSizeEqualToSize(f.collectionViewContentSize, CGSizeZero) && ![f layoutAttributesForItemAtIndexPath:P(0, 0)] &&
+        ![f layoutAttributesForElementsInRect:CGRectMake(0, 0, 100, 100)].count);
+  s = [Source counts:@[ @4 ]];
+  s.size = ^(NSIndexPath *path) { return CGSizeMake(160, 40 + f.collectionViewContentSize.height); };
+  v = grid(f, CGRectMake(0, 0, 320, 300), s);
+  RECT(at(v, 0, 3), 160, 40, 160, 40);
+  done(v);
 }

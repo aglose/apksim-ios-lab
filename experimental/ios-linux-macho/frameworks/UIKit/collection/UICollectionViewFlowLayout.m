@@ -35,6 +35,7 @@ typedef struct { NSInteger first, count; double start, length; } Line;
 @implementation UICollectionViewFlowLayout {
   NSMutableArray<ApxFlowSection *> *_sections;
   BOOL _asked, _placed, _estimates;  // the delegate answered; the boxes are right
+  BOOL _asking;  // the delegate, which may ask the layout something before it answers: it gets what there was
   double _across, _length;
   CGSize _madeFor;
 }
@@ -227,7 +228,8 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
 // Subclasses set itemSize and the like in their prepareLayout after they called this class's, and may go on with
 // asking it for attributes: what they get already fits the new sizes.
 - (void)_apxLate {
-  if (!_placed && _collection->_preparing) [self _apxComplete];
+  UICollectionView *v = _collection;
+  if (!_placed && !_asking && v && v->_preparing) [self _apxComplete];
 }
 - (void)_apxComplete {
   UICollectionView *v = _collection;
@@ -238,7 +240,11 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
   double across = down ? size.width - a.left - a.right : size.height - a.top - a.bottom;
   if (across < 0) across = 0;
   if (_asked && _placed && across == _across) return;
-  if (!_asked) [self _apxAsk];
+  if (!_asked) {
+    _asking = YES;
+    [self _apxAsk];
+    _asking = NO;
+  }
   _asked = _placed = YES;
   _across = across;
   [_measured enumerateKeysAndObjectsUsingBlock:^(id key, NSValue *value, BOOL *stop) {
