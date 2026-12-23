@@ -487,7 +487,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
     _clear = [UIButton buttonWithType:UIButtonTypeCustom];
     [_clear setImage:apx_glyph(ApxGlyphClear, 17) forState:UIControlStateNormal];
     _clear.tintColor = UIColor.systemGray3Color;
-    _clear.accessibilityLabel = @"Clear text";
+    _clear.accessibilityLabel = apx_kit_string(@"Clear text");
     [_clear addTarget:self action:@selector(_apxClear) forControlEvents:UIControlEventTouchUpInside];
   }
   if (clear) {
