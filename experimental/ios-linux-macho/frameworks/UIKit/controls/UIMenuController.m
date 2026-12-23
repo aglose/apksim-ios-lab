@@ -36,6 +36,7 @@ NSNotificationName const UIMenuControllerWillShowMenuNotification = @"UIMenuCont
 
 @interface UIMenuController ()
 @property (nonatomic, copy) NSArray<UIMenuItem *> * (^apxOther)(NSArray<UIMenuItem *> *items);  // until it is hidden
+@property (nonatomic, weak) id<ApxMenuOwner> apxOwner;  // likewise
 - (void)_apxFire:(ApxEditMenuButton *)button;
 - (void)_apxNext;
 @end
@@ -59,9 +60,11 @@ static void collect(UIMenu *menu, NSMutableArray<UIMenuItem *> *into) {
     [into addObject:item];
   }
 }
-void apx_show_edit_menu(UIView *view, CGRect rect, UIMenu * (^other)(NSArray<UIMenuElement *> *)) {
+void apx_show_edit_menu(UIView *view, CGRect rect, id<ApxMenuOwner> owner,
+                        UIMenu * (^other)(NSArray<UIMenuElement *> *)) {
   UIMenuController *menu = UIMenuController.sharedMenuController;
   if (menu.menuVisible) [menu setMenuVisible:NO animated:NO];
+  menu.apxOwner = owner;
   menu.apxOther = ^NSArray<UIMenuItem *> *(NSArray<UIMenuItem *> *items) {
     NSMutableArray *suggested = [NSMutableArray array], *out = [NSMutableArray array];
     for (UIMenuItem *i in items)
@@ -72,7 +75,7 @@ void apx_show_edit_menu(UIView *view, CGRect rect, UIMenu * (^other)(NSArray<UIM
     return out;
   };
   [menu showMenuFromView:view rect:rect];
-  if (!menu.menuVisible) menu.apxOther = nil;
+  if (!menu.menuVisible) menu.apxOther = nil, menu.apxOwner = nil;
 }
 void apx_hide_edit_menu(void) { [UIMenuController.sharedMenuController hideMenu]; }
 
@@ -90,7 +93,7 @@ void apx_hide_edit_menu(void) { [UIMenuController.sharedMenuController hideMenu]
 - (void)_apxPressed {
   UIView *list = self.view, *cell = _cell;
   if (self.state != UIGestureRecognizerStateBegan || !cell) return;
-  apx_show_edit_menu(cell, cell.bounds, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+  apx_show_edit_menu(cell, cell.bounds, nil, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
     UIMenuController *menu = UIMenuController.sharedMenuController;
     NSMutableArray *all = [NSMutableArray array];
     for (NSArray<NSString *> *each in @[ @[ @"Cut", @"cut:" ], @[ @"Copy", @"copy:" ], @[ @"Paste", @"paste:" ] ]) {
@@ -218,8 +221,9 @@ static void post(NSNotificationName name) {
   }
   x = MIN(x, room.size.width);
   BOOL above = CGRectGetMinY(at) - ARROW - BAR >= CGRectGetMinY(room);
-  if (_arrowDirection == UIMenuControllerArrowUp) above = NO;
-  if (_arrowDirection == UIMenuControllerArrowDown) above = YES;
+  UIMenuControllerArrowDirection direction = _apxOwner ? _apxOwner._apxMenuDirection : _arrowDirection;
+  if (direction == UIMenuControllerArrowUp) above = NO;
+  if (direction == UIMenuControllerArrowDown) above = YES;
   double y = above ? CGRectGetMinY(at) - ARROW - BAR : CGRectGetMaxY(at) + ARROW;
   y = MAX(CGRectGetMinY(room), MIN(y, CGRectGetMaxY(room) - BAR));
   double middle = MAX(CGRectGetMinX(room) + 20, MIN(CGRectGetMidX(at), CGRectGetMaxX(room) - 20));
@@ -274,7 +278,9 @@ static void post(NSNotificationName name) {
     if ([e isKindOfClass:[UIAction class]]) return [(UIAction *)e _apxPerformWithSender:view];
     action = ((UICommand *)e).action;
   }
-  [UIApplication.sharedApplication sendAction:action to:nil from:self forEvent:nil];
+  // To whom has offered it, which is the view where there is no first responder.
+  id target = [ApxFirstResponder() ?: view targetForAction:action withSender:self];
+  [UIApplication.sharedApplication sendAction:action to:target from:self forEvent:nil];
 }
 
 - (void)setMenuVisible:(BOOL)visible { [self setMenuVisible:visible animated:NO]; }
@@ -285,6 +291,7 @@ static void post(NSNotificationName name) {
     _shown = [self _apxItems];
     if (!_shown.count) return;  // nothing to offer: no menu
     post(UIMenuControllerWillShowMenuNotification);
+    [_apxOwner _apxMenuWillShow];
     _visible = YES;
     _first = 0;
     [_menu removeFromSuperview];
@@ -296,6 +303,9 @@ static void post(NSNotificationName name) {
     return;
   }
   post(UIMenuControllerWillHideMenuNotification);
+  id<ApxMenuOwner> owner = _apxOwner;
+  _apxOwner = nil;
+  [owner _apxMenuWillHide];
   _visible = NO;
   _shown = nil;  // there is one controller, and what the titles do may hold a whole page
   _apxOther = nil;

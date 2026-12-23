@@ -103,7 +103,60 @@
 }
 @end
 
+// The way since iOS 16: the view asks an interaction, and is not the first responder.
+@interface CTNewTag : CTTag <UIEditMenuInteractionDelegate>
+@end
+@implementation CTNewTag {
+  UIEditMenuInteraction *_menu;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame]))
+    [self addInteraction:_menu = [[UIEditMenuInteraction alloc] initWithDelegate:self]];
+  return self;
+}
+- (void)copy:(id)sender {
+  event(@"copied");
+}
+- (void)pressed:(UILongPressGestureRecognizer *)press {
+  if (press.state != UIGestureRecognizerStateBegan) return;
+  UIEditMenuConfiguration *c = [UIEditMenuConfiguration configurationWithIdentifier:@"mine"
+                                                                        sourcePoint:[press locationInView:self]];
+  [_menu presentEditMenuWithConfiguration:c];
+}
+- (UIMenu *)editMenuInteraction:(UIEditMenuInteraction *)interaction
+           menuForConfiguration:(UIEditMenuConfiguration *)c
+               suggestedActions:(NSArray<UIMenuElement *> *)suggested {
+  UIAction *star = [UIAction actionWithTitle:@"Star" image:nil identifier:nil handler:^(UIAction *a) {
+    event(@"starred");
+  }];
+  return [UIMenu menuWithChildren:[suggested arrayByAddingObject:star]];
+}
+- (CGRect)editMenuInteraction:(UIEditMenuInteraction *)i targetRectForConfiguration:(UIEditMenuConfiguration *)c {
+  return self.bounds;
+}
+- (void)editMenuInteraction:(UIEditMenuInteraction *)interaction
+    willPresentMenuForConfiguration:(UIEditMenuConfiguration *)c
+                           animator:(id<UIEditMenuInteractionAnimating>)animator {
+  event(@"%@ comes", c.identifier);
+  [animator addAnimations:^{ self.alpha = 0.5; }];
+  [animator addCompletion:^{ event(@"is there"); }];
+}
+- (void)editMenuInteraction:(UIEditMenuInteraction *)interaction
+    willDismissMenuForConfiguration:(UIEditMenuConfiguration *)c
+                           animator:(id<UIEditMenuInteractionAnimating>)animator {
+  event(@"%@ goes", c.identifier);
+  [animator addAnimations:^{ self.alpha = 1; }];
+}
+@end
+
 @implementation CTPagesController (Menu)
+- (void)showNewer {
+  CTNewTag *tag = [[CTNewTag alloc] initWithFrame:CGRectMake(120, 120, 120, 40)];
+  tag.text = @"A new bubble";
+  tag.userInteractionEnabled = YES;
+  [tag addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:tag action:@selector(pressed:)]];
+  [self.page addSubview:tag];
+}
 - (void)showRows {
   static CTLists *lists;
   static __weak UITableView *shown;

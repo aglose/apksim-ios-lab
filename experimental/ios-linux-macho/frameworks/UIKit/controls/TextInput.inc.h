@@ -148,7 +148,7 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
     for (UITextSelectionRect *r in [self selectionRectsForRange:self.selectedTextRange]) at = CGRectUnion(at, r.rect);
   else at = [self caretRectForPosition:[ApxTextPosition at:_sel.location]];
   at = CGRectIntersection(at, self.bounds);
-  apx_show_edit_menu(self, CGRectIsNull(at) ? self.bounds : at, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+  apx_show_edit_menu(self, CGRectIsNull(at) ? self.bounds : at, nil, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
     return [self _apxEditMenu:suggested];
   });
 }

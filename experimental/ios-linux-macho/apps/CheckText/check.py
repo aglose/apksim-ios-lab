@@ -207,6 +207,21 @@ def cell_menus(app):
     events(app, "copy: item 2")
 
 
+def new_menu(app):
+    """The edit menu of an interaction, for a view that is not the first responder."""
+    app.tap_text("Newer")
+    press(app, app.find("A new bubble"))
+    events(app, "mine comes | is there")  # and the tap on the events, which is one elsewhere, hides it
+    app.no_text("Star")
+    press(app, app.find("A new bubble"))
+    app.shot("edit-menu-of-interaction")
+    app.tap_text("Star")
+    events(app, "mine comes | is there | mine goes | starred")
+    press(app, app.find("A new bubble"))
+    app.tap_text("Copy")
+    events(app, "mine comes | is there | mine goes | copied")
+
+
 def fruit(app):
     app.tap_text("Fruit")
     left, top, right, bottom = node(app, "fruit").rect
@@ -369,6 +384,7 @@ def check(app):
     links(app)
     menus(app)
     cell_menus(app)
+    new_menu(app)
     fruit(app)
     picker_for_keyboard(app)
     wheels(app)

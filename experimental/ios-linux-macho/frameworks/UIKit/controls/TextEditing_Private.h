@@ -1,11 +1,18 @@
 #import "Controls_Private.h"
+#import <UIKit/UIMenuController.h>
 @interface ApxSelectionRect : UITextSelectionRect
 + (instancetype)rect:(CGRect)rect;
 @property(nonatomic) BOOL containsStart, containsEnd;
 @end
 // The edit menu (UIMenuController.m) for a rectangle of a view, and away with it. `other` may give one to show in place
-// of what is suggested; nil keeps that.
-void apx_show_edit_menu(UIView *view, CGRect rect, UIMenu * (^other)(NSArray<UIMenuElement *> *suggested));
+// of what is suggested; nil keeps that. The owner is told of the menu's coming and going.
+@protocol ApxMenuOwner <NSObject>
+- (void)_apxMenuWillShow;
+- (void)_apxMenuWillHide;
+- (UIMenuControllerArrowDirection)_apxMenuDirection;
+@end
+void apx_show_edit_menu(UIView *view, CGRect rect, id<ApxMenuOwner> owner,
+                        UIMenu * (^other)(NSArray<UIMenuElement *> *suggested));
 void apx_hide_edit_menu(void);
 // The edit menu that a press on a row of a table or an item of a collection view gets, where the delegate wants one.
 @interface UIView (ApxCellMenu)
