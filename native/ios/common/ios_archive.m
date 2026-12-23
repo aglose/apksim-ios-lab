@@ -574,6 +574,10 @@ bool apksim_read_app_info(const char *app_bundle_path, ApksimIosAppInfo *out_inf
     copy_nsstring(dict[@"MinimumOSVersion"], out_info->min_os_version, sizeof(out_info->min_os_version));
     copy_nsstring(dict[@"DTPlatformName"], out_info->platform_name, sizeof(out_info->platform_name));
 
+    for (NSString *key in dict) {  // UILaunchScreen(s), UILaunchStoryboardName, UILaunchImages, each for a device too (~ipad)
+      if ([key isKindOfClass:[NSString class]] && [key hasPrefix:@"UILaunch"]) out_info->has_launch_screen = true;
+    }
+
     if (out_info->bundle_id[0] == '\0') {
       set_err(out_info->error, sizeof(out_info->error), "Info.plist missing CFBundleIdentifier");
       return false;

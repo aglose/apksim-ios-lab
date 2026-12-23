@@ -48,6 +48,7 @@ typedef struct {
   char unsupported_reason[256];
   char app_bundle_path[1024];     // Resolved path to <Name>.app
   char executable_path[1024];     // Resolved path to <Name>.app/<CFBundleExecutable>
+  bool has_launch_screen;         // Without one iOS shows an app built with an old SDK small, in the middle of the screen
   ApksimMachoInfo macho;
   char error[256];
 } ApksimIosAppInfo;

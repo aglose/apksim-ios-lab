@@ -304,6 +304,9 @@ static void apksim_ios_shim_init(void) {
   }
   // Clear gate immediately so child processes spawned by the app never start a second server.
   unsetenv("APKSIM_IOS_SHIM");
+  // Nor may the tools that this process starts (ditto, unzip) load it: with SIP off, as on hosted CI machines, dyld tries
+  // and ends them.
+  unsetenv("DYLD_INSERT_LIBRARIES");
 
   pid_t launcher = getppid();
   pthread_t watcher;

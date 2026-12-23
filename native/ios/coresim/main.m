@@ -284,6 +284,12 @@ int main(int argc, char **argv) {
       return 2;
     }
 
+    if (!app_info.has_launch_screen) {
+      fprintf(stderr, "[apksim] warning: the app names no launch screen (UILaunchScreen in its Info.plist): iOS may show it scaled up "
+                      "from 320x480, and then taps at the places that `nodes` gives miss\n");
+      fflush(stderr);
+    }
+
     // 2. Acquire & boot a headless warm pooled simulator under <STATE>/ios/pool.
     ApksimSimPoolConfig pool_cfg;
     memset(&pool_cfg, 0, sizeof(pool_cfg));

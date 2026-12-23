@@ -220,6 +220,7 @@ def build_smoke_apps(tmp: Path):
         "MinimumOSVersion": "15.0",
         "DTPlatformName": "iphonesimulator",
         "UIDeviceFamily": [1, 2],
+        "UILaunchScreen": {},  # as apps have: without it iOS scales the app up from 320x480
         "LSRequiresIPhoneOS": True,
     }
     with (sim_app / "Info.plist").open("wb") as f:
