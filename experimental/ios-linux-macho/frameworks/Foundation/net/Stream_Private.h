@@ -41,6 +41,7 @@
 @interface __APXSocketStreams : NSObject
 - (void)open;
 - (void)moved;  // the app read, wrote or closed
+- (void)keep:(__APXStreamPipe *)p;  // the app closed this one, and may let go of it before what is in it was sent
 - (id)propertyForKey:(NSString *)key;
 - (BOOL)setProperty:(id)value forKey:(NSString *)key;
 @end

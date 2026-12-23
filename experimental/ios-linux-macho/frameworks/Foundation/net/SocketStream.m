@@ -66,6 +66,8 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
   __weak __APXStreamPipe *_out;
   NSMutableDictionary *_properties;  // @synchronized(self), and what follows
   NSDictionary *_wanted;             // TLS settings that are not in force yet
+  __APXStreamPipe *_rest;            // _out once the app closed it, until the thread has ended
+  BOOL _over;                        // it has
   id _trust;
   ApxTls *_tls;  // the thread's
 }
@@ -115,6 +117,11 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 }
 - (void)moved {
   if (atomic_load(&_started) && !atomic_exchange(&_told, true)) write(_wake[1], "", 1);
+}
+- (void)keep:(__APXStreamPipe *)p {
+  @synchronized(self) {
+    if (atomic_load(&_started) && !_over) _rest = p;
+  }
 }
 static void run(void *ctx) {
   @autoreleasepool { [(__bridge_transfer __APXSocketStreams *)ctx run]; }
@@ -224,7 +231,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
     @autoreleasepool {
       [self takeWake];
       __APXStreamPipe *in = _in, *out = _out;
-      BOOL moved = NO;
+      BOOL moved = NO, gone = left(in, out);  // asked before the bytes are looked at: more cannot come after it
       if (out) {
         [out->_lock lock];
         size_t n = MIN(MIN(out->_bytes.length, out->_plain), ROOM);
@@ -259,7 +266,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
         open = moved = YES;
         [self tell:nil];
       }
-      if (left(in, out)) {  // gone, but what they wrote is not
+      if (gone) {  // but what they wrote is not
         if (!leftAt) leftAt = apx_now();
         if (!pending || apx_now() - leftAt > 5) break;
       }
@@ -314,6 +321,8 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
     _tls = NULL;
     if (_closes && _fd >= 0) close(_fd);
     if (_closes) _fd = -1;
+    _over = YES;
+    _rest = nil;
   }
 }
 @end

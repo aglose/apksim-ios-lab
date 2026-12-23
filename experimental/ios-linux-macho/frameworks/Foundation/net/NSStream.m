@@ -30,6 +30,7 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   [_lock broadcast];
   [_lock unlock];
   [writer ? _input : _output _apxWake];
+  if (writer) [_socket keep:self];
   [_socket moved];
 }
 @end

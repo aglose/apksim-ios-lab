@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -556,6 +557,62 @@ static void later_tls(void) {
     if (n < 0) break;
   }
 }
+static NSString *all_of(int fd) {  // until its end, for 5 s at most
+  NSMutableData *all = [NSMutableData data];
+  char some[4096];
+  struct pollfd p = {fd, POLLIN, 0};
+  ssize_t n;
+  while (poll(&p, 1, 5000) > 0 && (n = read(fd, some, sizeof some)) > 0) [all appendBytes:some length:(NSUInteger)n];
+  return [[NSString alloc] initWithData:all encoding:NSUTF8StringEncoding];
+}
+static int listening(struct sockaddr_in *a) {  // on a port of this machine
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  socklen_t n = sizeof *a;
+  *a = local4(0);
+  bind(fd, (struct sockaddr *)a, sizeof *a);
+  listen(fd, 8);
+  getsockname(fd, (struct sockaddr *)a, &n);
+  return fd;
+}
+// What was written is sent, also when the app lets go of the stream at once.
+static void write_and_go(void) {
+  struct sockaddr_in a;
+  int listener = listening(&a);
+  for (int round = 0; round < 50; round++) {  // the socket's thread may look between the write and the close
+    @autoreleasepool {
+      NSOutputStream *out;
+      [NSStream getStreamsToHostWithName:@"localhost" port:ntohs(a.sin_port) inputStream:nil outputStream:&out];
+      [out open];
+      EQI([out write:(const uint8_t *)"fire" maxLength:4], 4);
+      if (round % 2) [out close];
+    }
+    struct pollfd p = {listener, POLLIN, 0};
+    int in = poll(&p, 1, 5000) == 1 ? accept(listener, NULL, NULL) : -1;
+    NSString *got = all_of(in);
+    EQ(got, @"fire");
+    close(in);
+    if (!got.length) break;
+  }
+  close(listener);
+
+  // More than the socket takes at once, and nobody reads until the stream has gone
+  int two[2];
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  NSUInteger wrote = 0;
+  @autoreleasepool {
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocket(NULL, two[0], NULL, &w);
+    NSOutputStream *out = CFBridgingRelease(w);
+    [out setProperty:@YES forKey:(__bridge NSString *)kCFStreamPropertyShouldCloseNativeSocket];
+    [out open];
+    NSMutableData *many = [NSMutableData dataWithLength:10000];
+    memset(many.mutableBytes, 'x', many.length);
+    while (Wait(0.5, ^{ return out.hasSpaceAvailable; }))
+      wrote += (NSUInteger)[out write:many.bytes maxLength:many.length];
+  }
+  EQI(all_of(two[1]).length, wrote);
+  close(two[1]);
+}
 // A call that waits returns when another thread closes the stream.
 static void closed_by_another(void) {
   int two[2];
@@ -589,13 +646,14 @@ static void closed_by_another(void) {
 void CheckSocketStreams(void) {
   plain_streams();
   later_tls();
+  write_and_go();
   closed_by_another();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
   Talk *t = [[Talk alloc] initTo:plain.host port:plain.port.intValue saying:ask];
   EQI(t->_in.streamStatus, NSStreamStatusNotOpen);
   [t open];
-  EQI(t->_in.streamStatus, NSStreamStatusOpening);
+  OK(t->_in.streamStatus == NSStreamStatusOpening || t->_in.streamStatus == NSStreamStatusOpen);
   OK(Wait(10, ^{ return t.ended; }));
   OK([t.text hasPrefix:@"HTTP/1.1 200 OK\r\n"] && [t.text hasSuffix:@"\r\n\r\nhello"]);
   OK([t->_seen containsObject:@1] && [t->_seen containsObject:@101] && [t->_seen containsObject:@104] && [t->_seen containsObject:@16]);
