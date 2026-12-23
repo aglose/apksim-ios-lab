@@ -15,3 +15,6 @@ void event(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 - (void)showCompact;
 - (void)showInline;
 @end
+@interface CTPagesController (Alerts)
+- (void)showOld;
+@end

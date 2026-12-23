@@ -95,6 +95,7 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
   } else {
     _wheels = [[ApxDateWheels alloc] initWithPicker:_picker mode:UIDatePickerModeYearAndMonth];
     [self addSubview:_wheels];
+    _month = _picker.date;  // the wheels are about the date
   }
   _names.hidden = _days.hidden = _back.hidden = _on.hidden = _wheels != nil;
   [self _apxFill];
