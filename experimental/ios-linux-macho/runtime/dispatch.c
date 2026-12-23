@@ -236,7 +236,6 @@ static pthread_cond_t pool_cond;
 static Work *pool_head, **pool_tail = &pool_head;
 static int workers, idle, pooled;
 static void work_run(Work *w);
-static void queue_admit(Queue *q, Work **ready, Work ***ready_tail);
 
 static void *worker(void *arg) {
   (void)arg;
@@ -294,7 +293,7 @@ static void call(Queue *q, Work *w) {
   frame = f.up;
 }
 // What may start now, given what runs: everything up to the next barrier on a concurrent queue, one at a time on a serial one.
-static void queue_admit(Queue *q, Work **ready, Work ***tail) {
+static void queue_admit(Queue *q, Work ***tail) {
   while (q->head && !q->suspended && !q->barrier && !(q->running && (!q->concurrent || q->head->barrier))) {
     Work *w = q->head;
     if (!(q->head = w->next)) q->tail = &q->head;
@@ -310,7 +309,7 @@ static void queue_done(Queue *q) {
   pthread_mutex_lock(&q->lock);
   q->running--;
   q->barrier = false;
-  queue_admit(q, &ready, &tail);
+  queue_admit(q, &tail);
   pthread_mutex_unlock(&q->lock);
   start(ready);
 }
@@ -336,7 +335,7 @@ static void enqueue(Queue *q, Work *w) {
   w->next = NULL;
   *q->tail = w;
   q->tail = &w->next;
-  queue_admit(q, &ready, &tail);
+  queue_admit(q, &tail);
   pthread_mutex_unlock(&q->lock);
   start(ready);
 }
@@ -386,7 +385,7 @@ static void sync_work(Object *o, Work *w) {
   w->next = NULL;
   *q->tail = w;
   q->tail = &w->next;
-  queue_admit(q, &ready, &tail);
+  queue_admit(q, &tail);
   if (ready) { pthread_mutex_unlock(&q->lock); start(ready); pthread_mutex_lock(&q->lock); }
   while (!me.go) pthread_cond_wait(&me.cond, &q->lock);
   pthread_mutex_unlock(&q->lock);
@@ -684,7 +683,7 @@ static void dispatch_resume(Object *o) {
   pthread_mutex_lock(&q->lock);
   if (q->suspended <= 0) apx_fail(134, "BUG IN CLIENT OF LIBDISPATCH: Over-resume of an object");
   q->suspended--;
-  queue_admit(q, &ready, &tail);
+  queue_admit(q, &tail);
   pthread_mutex_unlock(&q->lock);
   start(ready);
 }
