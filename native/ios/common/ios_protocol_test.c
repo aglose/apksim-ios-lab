@@ -509,7 +509,7 @@ static void write_file_str(const char *path, const char *s) {
 
 static void test_invalid_token_files(void) {
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
 
   // Missing token file
   ApksimControlConfig cfg;
@@ -545,7 +545,7 @@ static void test_loopback_announce_discovery_and_pipelining(void) {
   CHECK(mkdtemp(state_dir) != NULL);
 
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
 
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
@@ -652,7 +652,7 @@ static void test_loopback_announce_discovery_and_pipelining(void) {
 
 static void test_http_csrf_guard(void) {
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL};
+  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -694,7 +694,7 @@ static void test_token_auth(void) {
   write_file_str(tok_path, file_body);
 
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL};
+  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -773,7 +773,7 @@ static void test_token_auth(void) {
 static void test_jpeg_stream_and_dedup(void) {
   reset_encoder_stats();
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -865,7 +865,7 @@ static void test_jpeg_stream_and_dedup(void) {
 static void test_h264_refinements_still_viewport_pace_bitrate_key(void) {
   reset_encoder_stats();
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -1048,7 +1048,7 @@ static void *wait_thread_fn(void *arg) {
 
 static void test_idle_clients_and_quit_shutdown(void) {
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -1106,7 +1106,7 @@ static void test_idle_clients_and_quit_shutdown(void) {
 // ---------------------------------------------------------------------------
 
 static ApksimServer *start_test_server(TestBackendCtx *bctx, int port) {
-  ApksimBackend backend = {bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = port;

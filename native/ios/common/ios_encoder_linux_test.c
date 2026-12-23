@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
     Screen screen = {NULL, pixels, w, h};
     ApksimControlConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    ApksimBackend backend = {&screen, handle_command, request_redraw, NULL};
+    ApksimBackend backend = {&screen, handle_command, request_redraw, NULL, NULL};
     screen.server = apksim_server_start(&cfg, &backend);
     if (!screen.server) return 1;
     apksim_server_wait(screen.server);
