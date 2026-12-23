@@ -25,7 +25,8 @@ static void aes_tables(void) {
     q ^= q << 2;
     q ^= q << 4;
     if (q & 0x80) q ^= 0x09;
-    uint8_t x = q ^ (uint8_t)(q << 1 | q >> 7) ^ (uint8_t)(q << 2 | q >> 6) ^ (uint8_t)(q << 3 | q >> 5) ^ (uint8_t)(q << 4 | q >> 4);
+    uint8_t x = q ^ (uint8_t)(q << 1 | q >> 7) ^ (uint8_t)(q << 2 | q >> 6) ^ (uint8_t)(q << 3 | q >> 5) ^
+                (uint8_t)(q << 4 | q >> 4);
     sbox[p] = x ^ 0x63;
   } while (p != 1);
   sbox[0] = 0x63;
@@ -40,7 +41,8 @@ static inline uint32_t be32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); re
 static inline void put32(uint8_t *p, uint32_t v) { v = __builtin_bswap32(v); memcpy(p, &v, 4); }
 typedef struct { uint32_t enc[60], dec[60]; int rounds; } Aes;
 static uint32_t sub_word(uint32_t w) {
-  return (uint32_t)sbox[w >> 24] << 24 | (uint32_t)sbox[w >> 16 & 255] << 16 | (uint32_t)sbox[w >> 8 & 255] << 8 | sbox[w & 255];
+  return (uint32_t)sbox[w >> 24] << 24 | (uint32_t)sbox[w >> 16 & 255] << 16 | (uint32_t)sbox[w >> 8 & 255] << 8 |
+         sbox[w & 255];
 }
 static void aes_key(Aes *a, const uint8_t *key, size_t len) {
   static dispatch_once_t once;
@@ -63,7 +65,8 @@ static void aes_key(Aes *a, const uint8_t *key, size_t len) {
     for (int c = 0; c < 4; c++) {
       uint32_t w = a->enc[4 * (a->rounds - r) + c];
       if (r && r < a->rounds)
-        w = td[sbox[w >> 24]] ^ ror(td[sbox[w >> 16 & 255]], 8) ^ ror(td[sbox[w >> 8 & 255]], 16) ^ ror(td[sbox[w & 255]], 24);
+        w = td[sbox[w >> 24]] ^ ror(td[sbox[w >> 16 & 255]], 8) ^ ror(td[sbox[w >> 8 & 255]], 16) ^
+            ror(td[sbox[w & 255]], 24);
       a->dec[4 * r + c] = w;
     }
   }
@@ -96,10 +99,12 @@ static const uint8_t FP[] = {40, 8, 48, 16, 56, 24, 64, 32, 39, 7, 47, 15, 55, 2
                              51, 19, 59, 27, 34, 2, 42, 10, 50, 18, 58, 26, 33, 1, 41, 9, 49, 17, 57, 25};
 static const uint8_t P[] = {16, 7, 20, 21, 29, 12, 28, 17, 1, 15, 23, 26, 5, 18, 31, 10,
                             2, 8, 24, 14, 32, 27, 3, 9, 19, 13, 30, 6, 22, 11, 4, 25};
-static const uint8_t PC1[] = {57, 49, 41, 33, 25, 17, 9, 1, 58, 50, 42, 34, 26, 18, 10, 2, 59, 51, 43, 35, 27, 19, 11, 3, 60, 52, 44, 36,
-                              63, 55, 47, 39, 31, 23, 15, 7, 62, 54, 46, 38, 30, 22, 14, 6, 61, 53, 45, 37, 29, 21, 13, 5, 28, 20, 12, 4};
-static const uint8_t PC2[] = {14, 17, 11, 24, 1, 5, 3, 28, 15, 6, 21, 10, 23, 19, 12, 4, 26, 8, 16, 7, 27, 20, 13, 2,
-                              41, 52, 31, 37, 47, 55, 30, 40, 51, 45, 33, 48, 44, 49, 39, 56, 34, 53, 46, 42, 50, 36, 29, 32};
+static const uint8_t PC1[] = {57, 49, 41, 33, 25, 17, 9,  1,  58, 50, 42, 34, 26, 18, 10, 2,  59, 51, 43,
+                              35, 27, 19, 11, 3,  60, 52, 44, 36, 63, 55, 47, 39, 31, 23, 15, 7,  62, 54,
+                              46, 38, 30, 22, 14, 6,  61, 53, 45, 37, 29, 21, 13, 5,  28, 20, 12, 4};
+static const uint8_t PC2[] = {14, 17, 11, 24, 1,  5,  3,  28, 15, 6,  21, 10, 23, 19, 12, 4,
+                              26, 8,  16, 7,  27, 20, 13, 2,  41, 52, 31, 37, 47, 55, 30, 40,
+                              51, 45, 33, 48, 44, 49, 39, 56, 34, 53, 46, 42, 50, 36, 29, 32};
 static const uint8_t S[8][64] = {
     {14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7, 0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12, 11, 9, 5, 3, 8,
      4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0, 15, 12, 8, 2, 4, 9, 1, 7, 5, 11, 3, 14, 10, 0, 6, 13},
@@ -238,8 +243,8 @@ static void stream(struct _CCCryptor *c, const uint8_t *in, uint8_t *out, size_t
 static bool is_stream(struct _CCCryptor *c) { return c->mode != kCCModeECB && c->mode != kCCModeCBC; }
 
 CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm alg, CCPadding padding, const void *iv,
-                                        const void *key, size_t keyLength, const void *tweak, size_t tweakLength, int numRounds,
-                                        CCModeOptions options, CCCryptorRef *cryptorRef) {
+                                        const void *key, size_t keyLength, const void *tweak, size_t tweakLength,
+                                        int numRounds, CCModeOptions options, CCCryptorRef *cryptorRef) {
   if (!cryptorRef || !key || op > kCCDecrypt || padding > ccPKCS7Padding) return kCCParamError;
   *cryptorRef = NULL;
   size_t block = alg == kCCAlgorithmAES ? 16 : alg == kCCAlgorithmRC4 ? 1 : 8;
@@ -253,7 +258,8 @@ CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm
       return kCCUnimplemented;
     default: return kCCParamError;
   }
-  if (mode < kCCModeECB || mode > kCCModeCFB8 || mode == 5 || mode == 6 || mode == 8 || (mode == kCCModeCTR && (options & kCCModeOptionCTR_LE))) {
+  if (mode < kCCModeECB || mode > kCCModeCFB8 || mode == 5 || mode == 6 || mode == 8 ||
+      (mode == kCCModeCTR && (options & kCCModeOptionCTR_LE))) {
     apx_gap("CommonCrypto: the modes XTS, LRW and little-endian CTR");
     return kCCUnimplemented;
   }
@@ -285,8 +291,8 @@ CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm
 CCCryptorStatus CCCryptorCreate(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength,
                                 const void *iv, CCCryptorRef *cryptorRef) {
   return CCCryptorCreateWithMode(op, options & kCCOptionECBMode ? kCCModeECB : kCCModeCBC, alg,
-                                 options & kCCOptionPKCS7Padding ? ccPKCS7Padding : ccNoPadding, iv, key, keyLength, NULL, 0, 0, 0,
-                                 cryptorRef);
+                                 options & kCCOptionPKCS7Padding ? ccPKCS7Padding : ccNoPadding, iv, key, keyLength,
+                                 NULL, 0, 0, 0, cryptorRef);
 }
 CCCryptorStatus CCCryptorRelease(CCCryptorRef c) {
   if (c) memset(c, 0, sizeof *c);
@@ -316,7 +322,8 @@ size_t CCCryptorGetOutputLength(CCCryptorRef c, size_t inputLength, bool final) 
   if (!final) return ready(c, inputLength);
   return c->pad && c->op == kCCEncrypt ? (all / c->block + 1) * c->block : (all + c->block - 1) / c->block * c->block;
 }
-CCCryptorStatus CCCryptorUpdate(CCCryptorRef c, const void *dataIn, size_t n, void *dataOut, size_t available, size_t *moved) {
+CCCryptorStatus CCCryptorUpdate(CCCryptorRef c, const void *dataIn, size_t n, void *dataOut, size_t available,
+                                size_t *moved) {
   if (!c || (!dataIn && n)) return kCCParamError;
   const uint8_t *in = dataIn;
   uint8_t *out = dataOut;
@@ -388,8 +395,9 @@ CCCryptorStatus CCCryptorFinal(CCCryptorRef c, void *dataOut, size_t available, 
   c->waiting = 0;
   return kCCSuccess;
 }
-CCCryptorStatus CCCrypt(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength, const void *iv,
-                        const void *dataIn, size_t n, void *dataOut, size_t available, size_t *dataOutMoved) {
+CCCryptorStatus CCCrypt(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength,
+                        const void *iv, const void *dataIn, size_t n, void *dataOut, size_t available,
+                        size_t *dataOutMoved) {
   CCCryptorRef c;
   CCCryptorStatus status = CCCryptorCreate(op, alg, options, key, keyLength, iv, &c);
   if (status) return status;

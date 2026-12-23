@@ -28,10 +28,11 @@ typedef NS_ENUM(NSInteger, AVError) {
   AVErrorApplicationIsNotAuthorizedToUseDevice = -11852,
 };
 typedef NSString *AVMediaType NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata, AVMediaTypeMuxed;
+FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata,
+    AVMediaTypeMuxed;
 typedef NSString *AVFileType NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie, AVFileTypeMPEG4, AVFileTypeAppleM4A, AVFileTypeAppleM4V, AVFileTypeWAVE,
-    AVFileTypeCoreAudioFormat, AVFileTypeAIFF, AVFileTypeMPEGLayer3;
+FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie, AVFileTypeMPEG4, AVFileTypeAppleM4A, AVFileTypeAppleM4V,
+    AVFileTypeWAVE, AVFileTypeCoreAudioFormat, AVFileTypeAIFF, AVFileTypeMPEGLayer3;
 typedef NSString *AVLayerVideoGravity NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVLayerVideoGravity const AVLayerVideoGravityResize, AVLayerVideoGravityResizeAspect,
     AVLayerVideoGravityResizeAspectFill;
