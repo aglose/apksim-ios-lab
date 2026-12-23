@@ -115,6 +115,7 @@ static const NSInteger PLMinutesStep = 15;
     _event.minutes = (NSInteger)stepper.value;
     UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:1]];
     cell.textLabel.text = [self durationText];
+    [cell setNeedsLayout];
 }
 
 - (NSString *)durationText
@@ -159,9 +160,15 @@ static const NSInteger PLMinutesStep = 15;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     switch (row) {
         case PLRowTitle:
-            _titleField.frame = CGRectInset(cell.contentView.bounds, 20, 0);
-            _titleField.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            _titleField.translatesAutoresizingMaskIntoConstraints = NO;
             [cell.contentView addSubview:_titleField];
+            [NSLayoutConstraint activateConstraints:@[
+                [_titleField.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
+                [_titleField.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+                [_titleField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
+                [_titleField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
+                [_titleField.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+            ]];
             break;
         case PLRowAllDay:
             cell.textLabel.text = @"All-day";

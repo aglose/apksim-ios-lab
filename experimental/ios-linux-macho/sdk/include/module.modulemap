@@ -15,6 +15,7 @@ module CoreAudioTypes [system] { umbrella header "CoreAudioTypes/CoreAudioTypes.
 module CoreData [system] { umbrella header "CoreData/CoreData.h" export * module * { export * } }
 module CoreFoundation [system] { umbrella header "CoreFoundation/CoreFoundation.h" export * module * { export * } }
 module CoreGraphics [system] { umbrella header "CoreGraphics/CoreGraphics.h" export * module * { export * } }
+module CoreImage [system] { umbrella header "CoreImage/CoreImage.h" export * module * { export * } }
 module CoreLocation [system] { umbrella header "CoreLocation/CoreLocation.h" export * module * { export * } }
 module CoreMedia [system] { umbrella header "CoreMedia/CoreMedia.h" export * module * { export * } }
 module CoreMotion [system] { umbrella header "CoreMotion/CoreMotion.h" export * module * { export * } }
@@ -52,16 +53,19 @@ module Dispatch [system] { header "dispatch/dispatch.h" export * }
 module os [system] {
   module lock { header "os/lock.h" export * }
   module log { header "os/log.h" export * }
+  module object { header "os/object.h" export * }
   module proc { header "os/proc.h" export * }
   module signpost { header "os/signpost.h" export * }
   export *
 }
+module notify [system] { header "notify.h" header "notify_keys.h" export * }
 module SQLite3 [system] { header "sqlite3.h" export * }
 module Darwin [system] {
   module Availability { header "Availability.h" export * }
   module Block { header "Block.h" export * }
   module TargetConditionals { header "TargetConditionals.h" export * }
   module alloca { header "alloca.h" export * }
+  module asl { header "asl.h" export * }
   module assert { header "assert.h" export * }
   module copyfile { header "copyfile.h" export * }
   module ctype { header "ctype.h" export * }
@@ -75,12 +79,14 @@ module Darwin [system] {
   module iconv { header "iconv.h" export * }
   module ifaddrs { header "ifaddrs.h" export * }
   module inttypes { header "inttypes.h" export * }
+  module langinfo { header "langinfo.h" export * }
   module libgen { header "libgen.h" export * }
   module limits { header "limits.h" export * }
   module locale { header "locale.h" export * }
   module math { header "math.h" export * }
   module memory { header "memory.h" export * }
   module netdb { header "netdb.h" export * }
+  module nl_types { header "nl_types.h" export * }
   module poll { header "poll.h" export * }
   module pthread { header "pthread.h" export * }
   module pwd { header "pwd.h" export * }
@@ -94,7 +100,6 @@ module Darwin [system] {
   module string { header "string.h" export * }
   module strings { header "strings.h" export * }
   module syslog { header "syslog.h" export * }
-  module tgmath { header "tgmath.h" export * }
   module time { header "time.h" export * }
   module unistd { header "unistd.h" export * }
   module wchar { header "wchar.h" export * }
@@ -125,6 +130,7 @@ module Darwin [system] {
   module sys_mount { header "sys/mount.h" export * }
   module sys_param { header "sys/param.h" export * }
   module sys_poll { header "sys/poll.h" export * }
+  module sys_qos { header "sys/qos.h" export * }
   module sys_resource { header "sys/resource.h" export * }
   module sys_select { header "sys/select.h" export * }
   module sys_socket { header "sys/socket.h" export * }

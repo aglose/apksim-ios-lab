@@ -10,6 +10,7 @@
 "section.quiet" = "Quiet Hours";
 "section.devices" = "Devices";
 "section.quiet.footer" = "Calls and messages are silent from %@ on.";
+"section.quiet.footer.off" = "Calls and messages always ring.";
 
 /* Rows */
 "row.name" = "Name";

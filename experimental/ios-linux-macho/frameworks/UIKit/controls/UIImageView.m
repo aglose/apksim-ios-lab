@@ -1,4 +1,5 @@
 #import "Controls_Private.h"
+#import "UIKit/gfx/UIImage_Private.h"
 
 @implementation UIImageView {
   NSTimer *_timer;
@@ -88,7 +89,7 @@
   CGSize size = self.bounds.size;
   BOOL stretched =
       self.contentMode == UIViewContentModeScaleToFill && !UIEdgeInsetsEqualToEdgeInsets(caps, UIEdgeInsetsZero);
-  CGImageRef pixels = image.CGImage;
+  CGImageRef pixels = image._apxPixels;
   BOOL mirrored = image.flipsForRightToLeftLayoutDirection && apx_right_to_left(self);
   if (stretched || !pixels || image.imageOrientation != UIImageOrientationUp || mirrored) {
     // UIImage knows how to draw it: into a bitmap of the view's size when it stretches in parts, else of its own.
@@ -104,7 +105,7 @@
     [image drawInRect:CGRectMake(0, 0, box.width, box.height)];
     image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
-    pixels = image.CGImage;
+    pixels = image._apxPixels;
   }
   layer.contentsScale = image.scale;
   layer.contents = (__bridge id)pixels;

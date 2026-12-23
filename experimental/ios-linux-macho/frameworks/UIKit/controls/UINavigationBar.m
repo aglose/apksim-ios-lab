@@ -100,6 +100,8 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UILabel *_titleLabel, *_largeLabel, *_promptLabel;
   UIView *_largeClip;
   UIButton *_back;
+  UIBarButtonItem *_noBackItem;  // stands for the item that the app has not given, to take the appearance of items
+  CGFloat _titleShift;
   void (^_backAction)(void);
   BOOL _scrolled, _inSheet, _searching;
   double _large;
@@ -224,7 +226,12 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 }
 - (UIImage *)backgroundImageForBarMetrics:(UIBarMetrics)metrics { return _images[@(metrics)]; }
 - (void)setTitleVerticalPositionAdjustment:(CGFloat)adjustment forBarMetrics:(UIBarMetrics)metrics {
-  apx_gap("-[UINavigationBar setTitleVerticalPositionAdjustment:forBarMetrics:]");
+  if (metrics != UIBarMetricsDefault || adjustment == _titleShift) return;
+  _titleShift = adjustment;
+  [self setNeedsLayout];
+}
+- (CGFloat)titleVerticalPositionAdjustmentForBarMetrics:(UIBarMetrics)metrics {
+  return metrics == UIBarMetricsDefault ? _titleShift : 0;
 }
 // At the scroll edge the bar has no background unless the app gave it an appearance for there.
 - (UINavigationBarAppearance *)_apxAppearance {
@@ -250,7 +257,9 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 // ---- Large titles ----
 
 - (double)_apxLargeTitleHeight {
-  if (_searching || !_prefersLargeTitles || !_items.count || self.window.bounds.size.width > self.window.bounds.size.height) return 0;
+  if (_searching || !_prefersLargeTitles || !_items.count ||
+      self.window.bounds.size.width > self.window.bounds.size.height)
+    return 0;
   NSInteger mode = UINavigationItemLargeTitleDisplayModeAlways;  // the first item's automatic mode shows it
   for (UINavigationItem *i in _items)
     if (i.largeTitleDisplayMode != UINavigationItemLargeTitleDisplayModeAutomatic) mode = i.largeTitleDisplayMode;
@@ -285,23 +294,36 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UINavigationItemBackButtonDisplayMode mode = back.backButtonDisplayMode;
   if (mode == UINavigationItemBackButtonDisplayModeMinimal) return @"";
   if (mode == UINavigationItemBackButtonDisplayModeGeneric) return apx_kit_string(@"Back");
-  return back.backButtonTitle ?: back.backBarButtonItem.title ?: back.title.length ? back.title : apx_kit_string(@"Back");
+  NSString *own = back.backButtonTitle ?: back.backBarButtonItem.title;
+  return own ?: back.title.length ? back.title : apx_kit_string(@"Back");
 }
 - (UIButton *)_apxBackButton:(UINavigationBarAppearance *)look room:(double)room {
   if (!_back) {
     _back = [UIButton buttonWithType:UIButtonTypeSystem];
     [_back addTarget:self action:@selector(_apxBackTapped) forControlEvents:UIControlEventTouchUpInside];
   }
+  UIBarButtonItem *item = self.backItem.backBarButtonItem;
+  if (!item) item = _noBackItem ?: (_noBackItem = [[UIBarButtonItem alloc] init]);
+  apx_apply_item_appearance(item, self);
+  item->_owner = self;  // hears of its changes
   UIImage *mark = look.backIndicatorImage ?: _backIndicatorImage ?: self.backItem.backBarButtonItem.image;
   if (!mark) mark = apx_glyph(ApxGlyphChevronBack, 19);
   [_back setImage:mark forState:UIControlStateNormal];
   NSString *full = [self _apxBackTitle];
   NSMutableDictionary *a = [NSMutableDictionary dictionary];
   a[NSFontAttributeName] = [UIFont systemFontOfSize:17];
-  a[NSForegroundColorAttributeName] = self.backItem.backBarButtonItem.tintColor ?: self.tintColor;
+  a[NSForegroundColorAttributeName] = item.tintColor ?: self.tintColor;
   [a addEntriesFromDictionary:look.backButtonAppearance.normal.titleTextAttributes ?: @{}];
+  [a addEntriesFromDictionary:[item titleTextAttributesForState:UIControlStateNormal] ?: @{}];
+  for (NSNumber *state in item->_backFills)
+    [_back setBackgroundImage:item->_backFills[state] forState:state.unsignedIntegerValue];
+  // The title can be moved; the usual reason to is to get it out of sight.
+  UIOffset shift = item->_backShift;
+  BOOL away = shift.horizontal <= -60 || fabs(shift.vertical) >= 44 || shift.horizontal >= 400;
+  _back.titleEdgeInsets = away ? UIEdgeInsetsZero
+                               : UIEdgeInsetsMake(shift.vertical, shift.horizontal, -shift.vertical, -shift.horizontal);
   for (NSString *title in @[ full, apx_kit_string(@"Back"), @"" ]) {
-    if (title.length > full.length && title.length) continue;
+    if ((away || title.length > full.length) && title.length) continue;
     [_back setAttributedTitle:title.length ? [[NSAttributedString alloc] initWithString:title attributes:a] : nil
                      forState:UIControlStateNormal];
     if (_back.intrinsicContentSize.width <= room) break;
@@ -342,10 +364,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     [self addSubview:_promptLabel];
   }
   _promptLabel.text = item.prompt;
-  _promptLabel.frame = CGRectMake(16, 6, b.size.width - 32, prompt ? 18 : 0);
+  double side = apx_side_margin(b.size.width);
+  _promptLabel.frame = CGRectMake(side, 6, b.size.width - 2 * side, prompt ? 18 : 0);
 
   NSMutableSet<UIView *> *now = [NSMutableSet set];
-  double left = CGRectGetMinX(area) + 16, right = CGRectGetMaxX(area) - 16;
+  double left = CGRectGetMinX(area) + side, right = CGRectGetMaxX(area) - side;
   NSArray<UIBarButtonItem *> *lefts = item.leftBarButtonItems, *rights = item.rightBarButtonItems;
   right = apx_place_items(self, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
   BOOL back = _items.count > 1 && !item.hidesBackButton && (!lefts.count || item.leftItemsSupplementBackButton);
@@ -369,10 +392,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UIView *title = item.titleView;
   if (title) {
     CGSize size = title.bounds.size;
-    if (!title.translatesAutoresizingMaskIntoConstraints || size.width <= 0) {
+    if ([title isKindOfClass:[UISearchBar class]]) {  // fills what the buttons leave
+      size = CGSizeMake(right - left, title.intrinsicContentSize.height);
+    } else if (!title.translatesAutoresizingMaskIntoConstraints || size.width <= 0) {
       CGSize fit = [title systemLayoutSizeFittingSize:UILayoutFittingCompressedSize], own = title.intrinsicContentSize;
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
-      if ([title isKindOfClass:[UISearchBar class]]) size.width = right - left;
     }
     size.width = MIN(size.width, MAX(0, right - left - 16)), size.height = MIN(size.height, row);
     double x = MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width));
@@ -389,7 +413,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     double w = MIN(_titleLabel.intrinsicContentSize.width, MAX(0, right - left - 12));
     double x = MAX(left + 6, MIN(CGRectGetMidX(area) - w / 2, right - 6 - w)),
            h = _titleLabel.intrinsicContentSize.height;
-    _titleLabel.frame = CGRectMake(apx_pixel(x), apx_pixel(CGRectGetMidY(area) - h / 2), w, h);
+    _titleLabel.frame = CGRectMake(apx_pixel(x), apx_pixel(CGRectGetMidY(area) - h / 2 + _titleShift), w, h);
     _titleLabel.alpha = inline_title ? 1 : 0;
   }
   _titleLabel.hidden = title != nil || !item.title.length || !inline_title;
@@ -409,7 +433,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     double top = CGRectGetMaxY(area);
     _largeClip.frame = CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top));
     _largeLabel.frame =
-        CGRectMake(safe.left + 16, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 32, 41);
+        CGRectMake(safe.left + side, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 2 * side, 41);
     _largeClip.hidden = full <= 0 || large < 26 || !item.title.length;
   }
   if (rtl) {

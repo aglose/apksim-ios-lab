@@ -3,6 +3,8 @@
 #import "VC_Private.h"
 #include <stdarg.h>
 
+UIResponder *ApxFirstResponder(void);  // of the key window (core/UIResponder.m)
+
 @interface UIAlertController (ApxOldAlerts)
 - (void)_apxBeforeDismissal:(void (^)(UIAlertAction *))choosing;  // when a button is tapped; handlers run after it
 @end
@@ -47,9 +49,9 @@
   UIAlertActionStyle style = index == _cancel ? UIAlertActionStyleCancel
       : index == _destructive ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault;
   __weak ApxOldAlert *weak = self;
-  UIAlertAction *a = [UIAlertAction actionWithTitle:_titles[(NSUInteger)index] style:style handler:^(UIAlertAction *action) {
-    [weak left:index];
-  }];
+  UIAlertAction *a = [UIAlertAction actionWithTitle:_titles[(NSUInteger)index]
+                                              style:style
+                                            handler:^(UIAlertAction *action) { [weak left:index]; }];
   [_controller addAction:a];
   _actions = [_actions ?: @[] arrayByAddingObject:a];
 }
@@ -98,6 +100,9 @@
   _window.rootViewController = nil;
   _window = nil;
   if (key) [_keyBefore makeKeyWindow];
+  UIResponder *first = ApxFirstResponder();
+  if ([first isKindOfClass:[UIViewController class]] && [first resignFirstResponder])
+    [first becomeFirstResponder];  // its accessory
   if (_didDismiss) _didDismiss(index);
   _owner = nil;
   (void)owner;  // alive until here
@@ -141,11 +146,13 @@
   };
   _alert.willDismiss = ^(NSInteger i) {
     id<UIAlertViewDelegate> d = weak.delegate;
-    if ([d respondsToSelector:@selector(alertView:willDismissWithButtonIndex:)]) [d alertView:weak willDismissWithButtonIndex:i];
+    if ([d respondsToSelector:@selector(alertView:willDismissWithButtonIndex:)])
+      [d alertView:weak willDismissWithButtonIndex:i];
   };
   _alert.didDismiss = ^(NSInteger i) {
     id<UIAlertViewDelegate> d = weak.delegate;
-    if ([d respondsToSelector:@selector(alertView:didDismissWithButtonIndex:)]) [d alertView:weak didDismissWithButtonIndex:i];
+    if ([d respondsToSelector:@selector(alertView:didDismissWithButtonIndex:)])
+      [d alertView:weak didDismissWithButtonIndex:i];
   };
   [self _apxMakeController];
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxFieldChanged:)
@@ -188,7 +195,8 @@
 - (UITextField *)textFieldAtIndex:(NSInteger)index {
   NSArray<UITextField *> *fields = _alert.controller.textFields;
   if (index < 0 || index >= (NSInteger)fields.count)
-    [NSException raise:NSInvalidArgumentException format:@"textFieldIndex (%ld) is outside of the bounds of the array of text fields", (long)index];
+    [NSException raise:NSInvalidArgumentException
+                format:@"textFieldIndex (%ld) is outside of the bounds of the array of text fields", (long)index];
   return fields[(NSUInteger)index];
 }
 - (void)show {
@@ -211,7 +219,9 @@
   if ([d respondsToSelector:@selector(alertViewShouldEnableFirstOtherButton:)])
     _alert.actions[(NSUInteger)first].enabled = [d alertViewShouldEnableFirstOtherButton:self];
 }
-- (void)dismissWithClickedButtonIndex:(NSInteger)index animated:(BOOL)animated { [_alert dismiss:index animated:animated]; }
+- (void)dismissWithClickedButtonIndex:(NSInteger)index animated:(BOOL)animated {
+  [_alert dismiss:index animated:animated];
+}
 @end
 
 @implementation UIActionSheet {
@@ -250,15 +260,18 @@
   __weak UIActionSheet *weak = self;
   _alert.clicked = ^(NSInteger i) {
     id<UIActionSheetDelegate> d = weak.delegate;
-    if ([d respondsToSelector:@selector(actionSheet:clickedButtonAtIndex:)]) [d actionSheet:weak clickedButtonAtIndex:i];
+    if ([d respondsToSelector:@selector(actionSheet:clickedButtonAtIndex:)])
+      [d actionSheet:weak clickedButtonAtIndex:i];
   };
   _alert.willDismiss = ^(NSInteger i) {
     id<UIActionSheetDelegate> d = weak.delegate;
-    if ([d respondsToSelector:@selector(actionSheet:willDismissWithButtonIndex:)]) [d actionSheet:weak willDismissWithButtonIndex:i];
+    if ([d respondsToSelector:@selector(actionSheet:willDismissWithButtonIndex:)])
+      [d actionSheet:weak willDismissWithButtonIndex:i];
   };
   _alert.didDismiss = ^(NSInteger i) {
     id<UIActionSheetDelegate> d = weak.delegate;
-    if ([d respondsToSelector:@selector(actionSheet:didDismissWithButtonIndex:)]) [d actionSheet:weak didDismissWithButtonIndex:i];
+    if ([d respondsToSelector:@selector(actionSheet:didDismissWithButtonIndex:)])
+      [d actionSheet:weak didDismissWithButtonIndex:i];
   };
 }
 - (void)setTitle:(NSString *)title {
@@ -286,11 +299,15 @@
 - (void)showInView:(UIView *)view { [self _apxShowNear:view.window animated:YES]; }
 - (void)showFromToolbar:(UIToolbar *)view { [self _apxShowNear:view.window animated:YES]; }
 - (void)showFromTabBar:(UITabBar *)view { [self _apxShowNear:view.window animated:YES]; }
-- (void)showFromBarButtonItem:(UIBarButtonItem *)item animated:(BOOL)animated { [self _apxShowNear:nil animated:animated]; }
+- (void)showFromBarButtonItem:(UIBarButtonItem *)item animated:(BOOL)animated {
+  [self _apxShowNear:nil animated:animated];
+}
 - (void)showFromRect:(CGRect)rect inView:(UIView *)view animated:(BOOL)animated {
   [self _apxShowNear:view.window animated:animated];
 }
-- (void)dismissWithClickedButtonIndex:(NSInteger)index animated:(BOOL)animated { [_alert dismiss:index animated:animated]; }
+- (void)dismissWithClickedButtonIndex:(NSInteger)index animated:(BOOL)animated {
+  [_alert dismiss:index animated:animated];
+}
 @end
 
 @implementation UIViewController (UIModalViewControllers)
@@ -298,5 +315,7 @@
 - (void)presentModalViewController:(UIViewController *)controller animated:(BOOL)animated {
   [self presentViewController:controller animated:animated completion:nil];
 }
-- (void)dismissModalViewControllerAnimated:(BOOL)animated { [self dismissViewControllerAnimated:animated completion:nil]; }
+- (void)dismissModalViewControllerAnimated:(BOOL)animated {
+  [self dismissViewControllerAnimated:animated completion:nil];
+}
 @end

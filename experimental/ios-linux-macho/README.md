@@ -87,6 +87,7 @@ python3 build.py                      # host, frameworks, apps; needs clang and 
 python3 build.py cxx                  # libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
+./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs

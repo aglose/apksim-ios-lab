@@ -46,10 +46,18 @@ static NSArray *rootLayers(void) {
 }
 static void prepareLayout(CALayer *root) {
   UIView *v = ApxViewOfLayer(root);
+  apx_input_views_layout();
   if (v) apx_layout_prepare(v);
 }
 
+NSArray<UIWindow *> *apx_app_windows(void) {
+  NSMutableArray *all = [NSMutableArray arrayWithCapacity:ApxWindows.count];
+  for (UIWindow *w in ApxWindows)
+    if (![w _apxIsSystem]) [all addObject:w];
+  return all;
+}
 @implementation UIWindow
+- (BOOL)_apxIsSystem { return NO; }
 + (void)initialize {
   if (self != [UIWindow class]) return;
   ApxWindows = [NSMutableArray array];

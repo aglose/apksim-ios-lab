@@ -72,6 +72,7 @@ typedef NS_OPTIONS(NSUInteger, NSFileManagerItemReplacementOptions) {
                              includingPropertiesForKeys:(nullable NSArray<NSURLResourceKey> *)keys
                                                 options:(NSDirectoryEnumerationOptions)mask
                                                   error:(NSError **)error;
+@property (readonly, copy) NSURL *temporaryDirectory;
 - (NSArray<NSURL *> *)URLsForDirectory:(NSSearchPathDirectory)directory inDomains:(NSSearchPathDomainMask)domainMask;
 - (nullable NSURL *)URLForDirectory:(NSSearchPathDirectory)directory
                            inDomain:(NSSearchPathDomainMask)domain

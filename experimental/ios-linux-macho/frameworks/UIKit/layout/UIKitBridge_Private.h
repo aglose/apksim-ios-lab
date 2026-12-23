@@ -23,6 +23,12 @@
 // updateConstraints where it is needed (children first), solves, and calls setNeedsLayout on the superviews of what
 // will move.
 void apx_layout_prepare(UIView *root);
+// An inputAccessoryView that is as high as its contents gets its new height before the next layout; nil when a
+// controller was presented or dismissed (TextEditing.m).
+extern __weak UIView *apx_fitting_accessory;
+extern BOOL apx_accessory_stale;
+void apx_input_view_changed(UIView *view);
+void apx_input_views_layout(void);
 // The body of -[UIView layoutSubviews] itself (so [super layoutSubviews] places the constrained subviews): sets the
 // frames of view's direct subviews through setBounds:/setCenter:.
 void apx_layout_subviews(UIView *view);
@@ -47,6 +53,9 @@ void apx_view_did_move_to_window(UIView *view);
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the
 // controller's additionalSafeAreaInsets and what its container's bars cover.
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
+// What the controller's parent set for it with setOverrideTraitCollection:forChildViewController:, or nil.
+UITraitCollection *apx_vc_override_traits(UIViewController *vc);
+extern BOOL apx_vc_overrides_traits;  // some controller did so in this run
 // The `back` control command: dismisses the top presentation or pops the visible navigation stack. 1 if it did
 // something.
 int apx_vc_back(UIWindow *window);
@@ -57,6 +66,8 @@ UIViewController *apx_vc_top(UIWindow *window);
 // After the first responder changed (either may be nil): shows or hides the keyboard, its notifications, the input
 // accessory view and inputView.
 void apx_first_responder_changed(UIResponder *before, UIResponder *now);
+// Whose inputAccessoryView a responder is in, or nil when it is not in the one that is shown.
+UIResponder *apx_accessory_owner(UIResponder *responder);
 // The `type` command: types into the first responder like the keyboard does, delegate callbacks included ("\n" =
 // return,
 // "\b" = delete). 0 when it takes no text.

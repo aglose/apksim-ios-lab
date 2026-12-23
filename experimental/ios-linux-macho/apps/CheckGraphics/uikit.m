@@ -224,6 +224,12 @@ void images(void) {
   CHECK(large.size.width > 3 * star.size.width, "symbol configuration", "%g wide", large.size.width);
   int w = (int)CGImageGetWidth(large.CGImage), h = (int)CGImageGetHeight(large.CGImage);
   CHECK(pixel(large.CGImage, w / 2, h / 2).a == 255 && pixel(large.CGImage, 1, 1).a == 0, "star.fill picture", "wrong");
+  UIImage *badge = [UIImage systemImageNamed:@"folder.badge.plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:60]];
+  h = (int)CGImageGetHeight(badge.CGImage);  // a disc at the lower right, the plus cut out of it
+  CHECK(pixel(badge.CGImage, h * 18 / 24, h * 18 / 24).a == 0 && pixel(badge.CGImage, h * 215 / 240, h * 215 / 240).a == 255,
+        "folder.badge.plus picture", "wrong");
+  for (NSString *name in @[ @"bell.badge", @"bell.badge.fill", @"folder.fill.badge.plus", @"person.crop.circle.badge.checkmark" ])
+    CHECK([UIImage systemImageNamed:name].size.width > 15, name.UTF8String, "no picture");
 
   UIImage *moving = [UIImage animatedImageWithImages:@[ q, flag ] duration:1.5];
   CHECK(moving.images.count == 2 && moving.duration == 1.5 && moving.size.width == 20, "animated image", "wrong");

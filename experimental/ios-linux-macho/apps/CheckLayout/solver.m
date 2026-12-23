@@ -103,6 +103,20 @@ static void old_style(void) {
                                                 attribute:NSLayoutAttributeCenterY multiplier:1 constant:0]];
   [r layoutIfNeeded];
   FRAME(a, 53, 50, 50, 50, "a multiplier on an edge");
+  for (int rtl = 0; rtl < 2; rtl++) {  // the same in a view that is not at the origin of the window's
+    UIView *outer = root(400, 400);
+    Box *p = in(outer, 0, 0), *c = in(p, 50, 50);
+    p.semanticContentAttribute = rtl ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+    NSArray *place = @[ [p.leftAnchor constraintEqualToAnchor:outer.leftAnchor constant:30], [p.topAnchor constraintEqualToAnchor:outer.topAnchor constant:70],
+                        [p.widthAnchor constraintEqualToConstant:200], [p.heightAnchor constraintEqualToConstant:100] ];
+    [NSLayoutConstraint activateConstraints:place];
+    [p addConstraints:@[ [NSLayoutConstraint constraintWithItem:c attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual toItem:p
+                                                      attribute:NSLayoutAttributeTrailing multiplier:0.5 constant:3],
+                         [NSLayoutConstraint constraintWithItem:c attribute:NSLayoutAttributeCenterY relatedBy:NSLayoutRelationEqual toItem:p
+                                                      attribute:NSLayoutAttributeBottom multiplier:0.4 constant:0] ]];
+    [outer layoutIfNeeded];
+    FRAME(c, rtl ? 97 : 53, 15, 50, 50, rtl ? "a multiplier in a view further in, from the right" : "a multiplier in a view further in");
+  }
   CHECK(k.active && k.firstItem == a && k.secondItem == r && k.multiplier == 0.5, "its properties", "differ");
   [r removeConstraint:k];
   CHECK(!k.active, "removed", "still active");

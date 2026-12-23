@@ -175,7 +175,7 @@ static void post(NSString *name) {
   return ApxKeyWindow;
 }
 - (NSArray<UIWindow *> *)windows {
-  return [ApxWindows copy] ?: @[];
+  return apx_app_windows();
 }
 - (UIStatusBarStyle)statusBarStyle {
   UIViewController *top = apx_vc_top(ApxMainWindow());

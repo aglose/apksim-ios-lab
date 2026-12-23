@@ -164,6 +164,24 @@ static NSString *stateName(UIGestureRecognizerState s) {
   for (int i = 0; i < 30; i++)
     [self button:[NSString stringWithFormat:@"Row %d", i] at:CGRectMake(20, i * 100 + 20, 350, 60) in:s];
 }
+// Two timers that count only while a finger or its flick scrolls: one of the default mode, one of the common ones.
+- (void)timersScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
+  __weak UIScrollView *scroll = s;
+  static int counts[2];
+  counts[0] = counts[1] = 0;
+  for (int i = 0; i < 2; i++) {
+    NSTimer *t = [NSTimer timerWithTimeInterval:0.02 repeats:YES block:^(NSTimer *timer) {
+      if (!scroll) [timer invalidate];
+      else if (scroll.dragging || scroll.decelerating) counts[i]++;
+      else if (!i && counts[1]) {
+        event(@"while scrolling: default %d, common %@", counts[0], counts[1] > 5 ? @"yes" : @"no");
+        counts[0] = counts[1] = 0;
+      }
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:t forMode:i ? NSRunLoopCommonModes : NSDefaultRunLoopMode];
+  }
+}
 - (void)pagesScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];
   s.pagingEnabled = YES;

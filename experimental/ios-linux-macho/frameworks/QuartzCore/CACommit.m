@@ -36,13 +36,14 @@ void ApxCADidRender(void) { gNeedsRender = gOnlyEndless = 0; }
 @end
 
 static void updateTimer(void);
+static int movement(void) { return MAX(ApxAnimationsState(), ApxEmittersState()); }
 static void frame(void *unused) {
   @autoreleasepool {
     ApxCAFrameNow();
   }
 }
 static void updateTimer(void) {
-  BOOL runs = ApxAnimationsState() != 0;
+  BOOL runs = movement() != 0;
   for (CADisplayLink *l in gLinks) runs |= [l _apxRuns];
   if (runs && !gTimer) {
     gTimer = apx_timer_start((floor(apx_now() / FRAME) + 1) * FRAME, FRAME, frame, NULL);
@@ -56,7 +57,7 @@ void ApxCAFrameNow(void) {
   // Display links count in multiples of a frame, so one that is called late is on time again for the next.
   double shown = fmin(now, floor(now / FRAME + 1e-3) * FRAME);
   for (CADisplayLink *l in [gLinks copy]) [l _apxFire:shown];
-  int state = ApxAnimationsState();
+  int state = movement();
   if (state == 1) gOnlyEndless = 1;
   else if (state) gNeedsRender = 1;
   ApxAnimationsStep(now);
@@ -89,7 +90,7 @@ void ApxCACommit(void) {
   if (ApxCADidCommit) ApxCADidCommit();
 }
 int ApxCABusy(void) {
-  if (gScheduled || ApxAnimationsState() == 2) return 1;
+  if (gScheduled || movement() == 2) return 1;
   for (CADisplayLink *l in gLinks) {
     if (l->_apxFinite && [l _apxRuns]) return 1;
   }

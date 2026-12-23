@@ -23,13 +23,19 @@ NSString *raised(void (^block)(void)) {
   [self.window makeKeyAndVisible];
   tables(self.window);
   controls(self.window);
-  // These wait for turns of the run loop, which need the app to have started.
-  [self performSelector:@selector(rest) withObject:nil afterDelay:0];
+  // The rest waits for turns of the run loop, which need the app to have started: check.py says when.
+  UIButton *start = [UIButton buttonWithType:UIButtonTypeSystem];
+  [start setTitle:@"Check controllers" forState:UIControlStateNormal];
+  start.frame = CGRectMake(20, 300, 300, 50);
+  [start addTarget:self action:@selector(rest) forControlEvents:UIControlEventTouchUpInside];
+  [self.window.rootViewController.view addSubview:start];
   return YES;
 }
 - (void)rest {
-  controllers(self.window);
-  self.window.rootViewController = demo();
+  BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
+  if (!pad) controllers(self.window);
+  split(self.window);
+  self.window.rootViewController = pad ? splitDemo() : demo();
   printf("%s CheckControls: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
   fflush(stdout);
 }

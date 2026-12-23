@@ -155,7 +155,8 @@ static void sections(UIWindow *w) {
   double clear = w.bounds.size.width - 59 - 30;
   FRAME([t headerViewForSection:0], 0, 0, w.bounds.size.width, 28, "a header is as wide as the table");
   FRAME(title, 59, 0, clear, 28, "a header's content beside a cutout");
-  FRAME([t footerViewForSection:0].contentView, 59, 0, clear, [t footerViewForSection:0].bounds.size.height, "a footer's");
+  FRAME([t footerViewForSection:0].contentView, 59, 0, clear, [t footerViewForSection:0].bounds.size.height,
+        "a footer's");
   NEAR([t cellForRowAtIndexPath:PATH(0, 0)].contentView.frame.origin.x, 59, 0, "a row's");
   t.insetsContentViewsToSafeArea = NO;
   [t layoutIfNeeded];
@@ -289,6 +290,37 @@ static void choosing(UIWindow *w) {
   [t removeFromSuperview];
 }
 
+static void editing(UIWindow *w) {
+  List *l = [List list:@[ many(6) ]];
+  UITableView *t = table(w, l, UITableViewStylePlain, 300, 400);
+  [t selectRowAtIndexPath:PATH(0, 1) animated:NO scrollPosition:UITableViewScrollPositionNone];
+  t.allowsMultipleSelectionDuringEditing = YES;
+  [t setEditing:YES animated:NO];
+  CHECK(t.editing && !t.indexPathsForSelectedRows.count, "editing starts with nothing selected", "%lu",
+        (unsigned long)t.indexPathsForSelectedRows.count);
+  UITableViewCell *c = [t cellForRowAtIndexPath:PATH(0, 0)];
+  [t layoutIfNeeded];
+  CHECK(c.editing && c.contentView.frame.origin.x > 30, "rows make room for the circles", "%g",
+        c.contentView.frame.origin.x);
+  for (int i = 4; i > 1; i--)
+    [t selectRowAtIndexPath:PATH(0, i) animated:NO scrollPosition:UITableViewScrollPositionNone];
+  SAME(t.indexPathsForSelectedRows, (@[ PATH(0, 4), PATH(0, 3), PATH(0, 2) ]),
+       "several, in the order they were selected");
+  [t deselectRowAtIndexPath:PATH(0, 3) animated:NO];
+  CHECK(t.indexPathsForSelectedRows.count == 2, "one less", "%lu", (unsigned long)t.indexPathsForSelectedRows.count);
+  NSArray *chosen = t.indexPathsForSelectedRows;
+  [l.sections[0] removeObjectAtIndex:4];
+  [l.sections[0] removeObjectAtIndex:2];
+  [t deleteRowsAtIndexPaths:chosen withRowAnimation:UITableViewRowAnimationNone];
+  CHECK(!t.indexPathsForSelectedRows.count && [t numberOfRowsInSection:0] == 4, "deleted together", "%ld",
+        (long)[t numberOfRowsInSection:0]);
+  SAME(text(t, 0, 2), @"Row 3", "the rest stays");
+  [t setEditing:NO animated:NO];
+  [t layoutIfNeeded];
+  NEAR([t cellForRowAtIndexPath:PATH(0, 0)].contentView.frame.origin.x, 0, 0, "and back");
+  [t removeFromSuperview];
+}
+
 static void diffable(UIWindow *w) {
   UITableView *t = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 600) style:UITableViewStylePlain];
   t.rowHeight = 50;
@@ -351,5 +383,6 @@ void tables(UIWindow *w) {
   separators(w);
   updates(w);
   choosing(w);
+  editing(w);
   diffable(w);
 }

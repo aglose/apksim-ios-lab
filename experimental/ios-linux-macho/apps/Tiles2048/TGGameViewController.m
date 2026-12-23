@@ -86,6 +86,11 @@
 
     self.boardView = [[TGBoardView alloc] init];
     [self.boardView showBoard:self.game.board];
+    // It gives way before the line below it is cut.
+    [self.boardView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                                    forAxis:UILayoutConstraintAxisHorizontal];
+    [self.boardView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                                    forAxis:UILayoutConstraintAxisVertical];
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];

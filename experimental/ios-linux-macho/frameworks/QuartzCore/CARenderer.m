@@ -409,35 +409,6 @@ static CGRect treeReach(Pen *pen, CALayer *layer, CALayer *p) {
   }
   return r;
 }
-// Paints `from` through `m`, which leads from its pixels to those of `to`. Both are premultiplied ARGB.
-static void warp(cairo_surface_t *from, cairo_surface_t *to, CATransform3D m) {
-  CATransform3D n = CATransform3DInvert(m);
-  const uint8_t *src = cairo_image_surface_get_data(from);
-  uint8_t *dst = cairo_image_surface_get_data(to);
-  int sw = cairo_image_surface_get_width(from), sh = cairo_image_surface_get_height(from);
-  int ss = cairo_image_surface_get_stride(from), ds = cairo_image_surface_get_stride(to);
-  int w = cairo_image_surface_get_width(to), h = cairo_image_surface_get_height(to);
-  for (int j = 0; j < h; j++) {
-    uint32_t *out = (uint32_t *)(dst + (size_t)j * ds);
-    for (int i = 0; i < w; i++) {
-      double x = i + 0.5, y = j + 0.5, k = x * n.m14 + y * n.m24 + n.m44;
-      if (k <= 1e-9) continue;  // behind the eye
-      double u = (x * n.m11 + y * n.m21 + n.m41) / k - 0.5, v = (x * n.m12 + y * n.m22 + n.m42) / k - 0.5;
-      if (!(u >= 0 && v >= 0 && u < sw - 1 && v < sh - 1)) continue;  // the outermost pixels are empty
-      int a = (int)u, b = (int)v;
-      uint32_t fu = (uint32_t)((u - a) * 256), fv = (uint32_t)((v - b) * 256);
-      const uint32_t *p = (const uint32_t *)(src + (size_t)b * ss) + a, *q = p + ss / 4;
-      uint32_t w00 = (256 - fu) * (256 - fv), w01 = fu * (256 - fv), w10 = (256 - fu) * fv, w11 = fu * fv, pixel = 0;
-      for (int c = 0; c < 32; c += 8) {
-        uint32_t above = (p[0] >> c & 255) * w00 + (p[1] >> c & 255) * w01;
-        uint32_t below = (q[0] >> c & 255) * w10 + (q[1] >> c & 255) * w11;
-        pixel |= (above + below + 32768) >> 16 << c;
-      }
-      out[i] = pixel;
-    }
-  }
-  cairo_surface_mark_dirty(to);
-}
 // The box around the projected corners, as far as they are in front of the eye.
 static CGRect projectedBox(CATransform3D m, CGRect r) {
   double x[4], y[4], w[4], near = 1e-3, x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
@@ -458,6 +429,50 @@ static CGRect projectedBox(CATransform3D m, CGRect r) {
     }
   }
   return x0 > x1 ? CGRectNull : CGRectMake(x0, y0, x1 - x0, y1 - y0);
+}
+void ApxCAPaintThrough(cairo_surface_t *from, cairo_surface_t *to, CATransform3D m, const double *color, BOOL add) {
+  CATransform3D n = CATransform3DInvert(m);
+  const uint8_t *src = cairo_image_surface_get_data(from);
+  uint8_t *dst = cairo_image_surface_get_data(to);
+  int sw = cairo_image_surface_get_width(from), sh = cairo_image_surface_get_height(from);
+  int ss = cairo_image_surface_get_stride(from) / 4, ds = cairo_image_surface_get_stride(to);
+  int w = cairo_image_surface_get_width(to), h = cairo_image_surface_get_height(to);
+  CGRect box = CGRectInset(projectedBox(m, CGRectMake(0, 0, sw, sh)), -1, -1);
+  if (CGRectIsNull(box) || !src || !dst) return;
+  int x0 = (int)fmax(0, floor(box.origin.x)), x1 = (int)fmin(w, ceil(CGRectGetMaxX(box)));
+  int y0 = (int)fmax(0, floor(box.origin.y)), y1 = (int)fmin(h, ceil(CGRectGetMaxY(box)));
+  uint32_t tint[4] = {256, 256, 256, 256};  // blue, green, red, alpha, as in the pixels
+  for (int c = 0; color && c < 4; c++) tint[c] = (uint32_t)lround(256 * color[3] * (c == 3 ? 1 : color[2 - c]));
+  for (int j = y0; j < y1; j++) {
+    uint32_t *out = (uint32_t *)(dst + (size_t)j * ds);
+    for (int i = x0; i < x1; i++) {
+      double x = i + 0.5, y = j + 0.5, k = x * n.m14 + y * n.m24 + n.m44;
+      if (k <= 1e-9) continue;  // behind the eye
+      double u = (x * n.m11 + y * n.m21 + n.m41) / k - 0.5, v = (x * n.m12 + y * n.m22 + n.m42) / k - 0.5;
+      if (!(u > -1 && v > -1 && u < sw && v < sh)) continue;
+      int a = (int)floor(u), b = (int)floor(v);
+      uint32_t fu = (uint32_t)((u - a) * 256), fv = (uint32_t)((v - b) * 256);
+      BOOL left = a >= 0, right = a + 1 < sw, top = b >= 0, bottom = b + 1 < sh;  // outside there is nothing
+      const uint32_t *p = (const uint32_t *)src + (ptrdiff_t)b * ss + a;
+      uint32_t p00 = left && top ? p[0] : 0, p01 = right && top ? p[1] : 0;
+      uint32_t p10 = left && bottom ? p[ss] : 0, p11 = right && bottom ? p[ss + 1] : 0;
+      uint32_t w00 = (256 - fu) * (256 - fv), w01 = fu * (256 - fv), w10 = (256 - fu) * fv, w11 = fu * fv;
+      uint32_t part[4], pixel = 0, below = out[i];
+      for (int c = 0; c < 4; c++) {
+        int at = c * 8;
+        uint32_t sum = (p00 >> at & 255) * w00 + (p01 >> at & 255) * w01;
+        sum += (p10 >> at & 255) * w10 + (p11 >> at & 255) * w11;
+        part[c] = ((sum + 32768) >> 16) * tint[c] >> 8;
+      }
+      if (!part[3]) continue;
+      for (int c = 0; c < 4; c++) {
+        uint32_t old = below >> c * 8 & 255, sum = part[c] + (add ? old : (old * (255 - part[3]) + 127) / 255);
+        pixel |= MIN(sum, 255u) << c * 8;
+      }
+      out[i] = pixel;
+    }
+  }
+  cairo_surface_mark_dirty(to);
 }
 static void drawInPerspective(Pen *pen, CALayer *layer, CALayer *p, CATransform3D m, double alpha) {
   // A negative determinant turns the outline round: the back is what is seen.
@@ -495,7 +510,7 @@ static void drawInPerspective(Pen *pen, CALayer *layer, CALayer *p, CATransform3
     t = CATransform3DConcat(t, CATransform3DMakeScale(1 / scale, 1 / scale, 1));
     t = CATransform3DConcat(t, CATransform3DMakeTranslation(r.origin.x, r.origin.y, 0));
     t = CATransform3DConcat(CATransform3DConcat(t, m), CATransform3DMakeTranslation(-box.origin.x, -box.origin.y, 0));
-    warp(flat, seen, t);
+    ApxCAPaintThrough(flat, seen, t, NULL, NO);
     cairo_set_source_surface(cr, seen, box.origin.x, box.origin.y);
     cairo_paint_with_alpha(cr, alpha);
     cairo_surface_destroy(flat);

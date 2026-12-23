@@ -157,6 +157,37 @@ static void modals(UIWindow *w) {
   take();
 }
 
+static void more(UIWindow *w) {
+  UITabBarController *t = tabs();
+  NSArray<UIViewController *> *all = t.viewControllers;
+  CHECK(t.tabBar.items.count == 5 && all.count == 7, "four tabs and More", "%lu", (unsigned long)t.tabBar.items.count);
+  w.rootViewController = t;
+  until(^{ return (BOOL)(all[0].viewIfLoaded.window != nil); });
+  t.selectedIndex = 4;
+  until(^{ return (BOOL)(all[4].viewIfLoaded.window != nil); });
+  CHECK(all[4].view.window && t.selectedViewController == all[4] && t.selectedIndex == 4, "one that has no tab", "%lu",
+        (unsigned long)t.selectedIndex);
+  CHECK(all[4].navigationController == t.moreNavigationController && all[4].tabBarController == t, "is under More",
+        "no");
+  CHECK(t.tabBar.selectedItem == t.tabBar.items[4], "whose tab is on", "no");
+  t.selectedIndex = 5;
+  UINavigationController *six = (UINavigationController *)all[5];
+  until(^{ return (BOOL)(t.moreNavigationController.topViewController.title.length == 3); });
+  SAME(t.moreNavigationController.topViewController.title, @"Six", "a navigation controller shows what it has there");
+  t.selectedIndex = 0;
+  until(^{ return (BOOL)(all[0].view.window != nil); });
+  CHECK(all[0].view.window && !all[4].view.window, "back to a tab", "no");
+  t.selectedViewController = t.moreNavigationController;
+  until(^{ return (BOOL)(t.moreNavigationController.viewControllers.count == 1); });
+  CHECK(t.selectedIndex == NSNotFound && t.selectedViewController == t.moreNavigationController, "More itself", "%lu",
+        (unsigned long)t.selectedIndex);
+  CHECK(six.viewControllers.count == 1 && six.parentViewController == t && all[4].parentViewController == t,
+        "all are back where they came from", "%lu", (unsigned long)six.viewControllers.count);
+  t.viewControllers = [all subarrayWithRange:NSMakeRange(0, 3)];
+  CHECK(t.tabBar.items.count == 3 && t.selectedIndex < 3, "three tabs without More", "%lu",
+        (unsigned long)t.selectedIndex);
+}
+
 // A popover that stays one on the phone: a bubble that points at its source.
 @interface Keeper : NSObject <UIPopoverPresentationControllerDelegate>
 @end
@@ -311,6 +342,7 @@ void controllers(UIWindow *w) {
   loading(w);
   containers(w);
   modals(w);
+  more(w);
   popovers(w);
   mirrored(w);
   alignment();

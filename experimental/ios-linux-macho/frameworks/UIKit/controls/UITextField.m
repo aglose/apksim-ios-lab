@@ -1,4 +1,5 @@
 #import "TextEditing_Private.h"
+#import "UIKit/gfx/UIFont_Private.h"
 
 NSNotificationName const UITextFieldTextDidBeginEditingNotification = @"UITextFieldTextDidBeginEditingNotification",
     UITextFieldTextDidEndEditingNotification = @"UITextFieldTextDidEndEditingNotification",
@@ -103,6 +104,12 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
 }
 - (UIFont *)font { return _attributes[NSFontAttributeName]; }
 - (void)setFont:(UIFont *)font { [self _apxSet:NSFontAttributeName value:font ?: [UIFont systemFontOfSize:17]]; }
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  UITraitCollection *now = self.traitCollection;
+  if (_adjustsFontForContentSizeCategory && apx_text_size_differs(previous, now))
+    self.font = apx_font_for_traits(self.font, now);
+}
 - (UIColor *)textColor { return _attributes[NSForegroundColorAttributeName]; }
 - (void)setTextColor:(UIColor *)color {
   [self _apxSet:NSForegroundColorAttributeName value:color ?: UIColor.labelColor];
@@ -481,7 +488,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
     _clear = [UIButton buttonWithType:UIButtonTypeCustom];
     [_clear setImage:apx_glyph(ApxGlyphClear, 17) forState:UIControlStateNormal];
     _clear.tintColor = UIColor.systemGray3Color;
-    _clear.accessibilityLabel = @"Clear text";
+    _clear.accessibilityLabel = apx_kit_string(@"Clear text");
     [_clear addTarget:self action:@selector(_apxClear) forControlEvents:UIControlEventTouchUpInside];
   }
   if (clear) {

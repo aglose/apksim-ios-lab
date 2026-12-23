@@ -98,10 +98,13 @@ static void buttons(void) {
   b.contentEdgeInsets = UIEdgeInsetsMake(5, 10, 5, 10);
   NEAR(b.intrinsicContentSize.width - one.width, 20, 1, "insets make it wider");
   [b setTitle:@"Normal and longer" forState:UIControlStateNormal];
-  CHECK(b.intrinsicContentSize.width > one.width + 40, "and so does a longer title", "%g", b.intrinsicContentSize.width);
+  CHECK(b.intrinsicContentSize.width > one.width + 40, "and so does a longer title", "%g",
+        b.intrinsicContentSize.width);
 
   __block int runs = 0;
   UIAction *a = [UIAction actionWithTitle:@"Act" image:nil identifier:nil handler:^(UIAction *x) { runs++; }];
+  SAME([UIButton buttonWithType:UIButtonTypeClose].accessibilityLabel, @"Close", "a close button says so");
+  SAME([UIButton buttonWithType:UIButtonTypeDetailDisclosure].accessibilityLabel, @"More Info", "and one for details");
   UIButton *c = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:a];
   SAME(c.currentTitle, @"Act", "titled by its action");
   [c sendActionsForControlEvents:UIControlEventTouchUpInside];
@@ -187,7 +190,94 @@ static void labels(void) {
   FRAME(v, 0, 0, 12, 7, "an image view as big as its image");
   CHECK(!v.userInteractionEnabled, "which takes no touches", "it does");
   v.image = nil;
-  CHECK(v.intrinsicContentSize.width == UIViewNoIntrinsicMetric, "no image, no size", "%g", v.intrinsicContentSize.width);
+  CHECK(v.intrinsicContentSize.width == UIViewNoIntrinsicMetric, "no image, no size", "%g",
+        v.intrinsicContentSize.width);
+}
+
+// The colour, as RRGGBBAA, at a point of what a view and its subviews draw.
+static unsigned color(UIView *v, double x, double y) {
+  [v layoutIfNeeded];
+  unsigned char p[4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(p, 1, 1, 8, 4, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(rgb);
+  CGContextTranslateCTM(c, 0, 1);
+  CGContextScaleCTM(c, 1, -1);
+  CGContextTranslateCTM(c, -x, -y);
+  [v.layer renderInContext:c];
+  CGContextRelease(c);
+  return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3];
+}
+static UIImage *filled(UIColor *c, double width) {
+  UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(width, 4)];
+  return [r imageWithActions:^(UIGraphicsImageRendererContext *x) {
+    [c setFill];
+    [x fillRect:CGRectMake(0, 0, width, 4)];
+  }];
+}
+#define COLOR(view, x, y, want, name) \
+  do { \
+    unsigned c_ = color(view, x, y); \
+    CHECK(c_ == (want), name, "got %08x", c_); \
+  } while (0)
+
+// The images that apps gave controls before iOS 13 had appearances.
+static void skins(UIWindow *w) {
+  UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:@[ @"", @"", @"" ]];
+  s.frame = CGRectMake(0, 0, 300, 30);
+  s.selectedSegmentIndex = 1;
+  [s setBackgroundImage:filled(UIColor.redColor, 4) forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+  [s setBackgroundImage:filled(UIColor.greenColor, 4) forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
+  [s setDividerImage:filled(UIColor.blueColor, 4) forLeftSegmentState:UIControlStateNormal
+      rightSegmentState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+  COLOR(s, 50, 1, 0xff0000ff, "the image of a segment");
+  COLOR(s, 150, 1, 0x00ff00ff, "of the selected one");
+  COLOR(s, 100, 15, 0x0000ffff, "and between two");
+  COLOR(s, 0, 0, 0xff0000ff, "no round corners");
+  CHECK([s backgroundImageForState:UIControlStateSelected barMetrics:UIBarMetricsDefault] != nil, "can be read", "no");
+
+  UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+  UINavigationItem *first = [[UINavigationItem alloc] initWithTitle:@"First"],
+                   *second = [[UINavigationItem alloc] initWithTitle:@"Second"];
+  UIBarButtonItem *right = [[UIBarButtonItem alloc] initWithTitle:@"Right" style:UIBarButtonItemStylePlain target:nil
+                                                           action:NULL];
+  [right setBackgroundImage:filled(UIColor.greenColor, 4) forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+  [right setBackButtonTitlePositionAdjustment:UIOffsetMake(-1000, 0) forBarMetrics:UIBarMetricsDefault];
+  UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Behind" style:UIBarButtonItemStylePlain target:nil
+                                                          action:NULL];
+  [back setBackButtonBackgroundImage:filled(UIColor.redColor, 4) forState:UIControlStateNormal
+                          barMetrics:UIBarMetricsDefault];
+  second.rightBarButtonItem = right;
+  first.backBarButtonItem = back;
+  bar.items = @[ first, second ];
+  [w.rootViewController.view addSubview:bar];
+  [bar layoutIfNeeded];
+  UIView *r = [right valueForKey:@"view"];
+  CGRect f = [r convertRect:r.bounds toView:bar];
+  CHECK(r != nil && f.size.width > 20, "an item's view", "%g wide", f.size.width);
+  COLOR(bar, f.origin.x + 1, CGRectGetMinY(f) + 1, 0x00ff00ff, "behind an item");
+  SAME(right.title, @"Right", "a moved title of back buttons leaves other items alone");
+  __block UIButton *behind = nil;
+  void (^look)(UIView *) = ^(UIView *v) {
+    for (UIView *b in v.subviews)
+      if ([b isKindOfClass:[UIButton class]] && [b.accessibilityLabel isEqual:@"Behind"]) behind = (UIButton *)b;
+  };
+  look(bar);
+  for (UIView *v in bar.subviews) look(v);
+  SAME(behind.currentAttributedTitle.string, @"Behind", "the back button's title");
+  f = [behind convertRect:behind.bounds toView:bar];
+  COLOR(bar, CGRectGetMaxX(f) - 1, CGRectGetMinY(f) + 1, 0xff0000ff, "behind the back button");
+  [back setBackButtonTitlePositionAdjustment:UIOffsetMake(-1000, 0) forBarMetrics:UIBarMetricsDefault];
+  [bar layoutIfNeeded];
+  CHECK(!behind.currentAttributedTitle.length, "its title moved out of sight", "%s",
+        behind.currentAttributedTitle.string.UTF8String);
+  [bar removeFromSuperview];
+
+  UIPageControl *d = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 0, 100, 26)];
+  d.numberOfPages = 1;
+  [d setIndicatorImage:[filled(UIColor.redColor, 8) imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
+               forPage:0];
+  COLOR(d, 50, 13, 0xff0000ff, "the image of a page");
 }
 
 void controls(UIWindow *w) {
@@ -197,4 +287,5 @@ void controls(UIWindow *w) {
   buttons();
   fields(w);
   labels();
+  skins(w);
 }

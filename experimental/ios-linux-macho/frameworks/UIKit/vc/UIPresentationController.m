@@ -447,6 +447,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
 
   presenter->_presented = vc;
   vc->_presenting = presenter;
+  apx_input_view_changed(nil);
   vc->_beingPresented = YES;
   vc->_managed = YES;
   UIView *view = pc.presentedView;  // viewDidLoad
@@ -538,6 +539,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   removed &= !presenter->_view.window;
   vc->_beingDismissed = top->_beingDismissed = YES;
   top->_managed = YES;
+  apx_input_view_changed(nil);
   if (removed) {
     // Put the presenter's view back where it was: a window's root, or a child in its container.
     presenter->_managed = YES;

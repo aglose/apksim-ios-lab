@@ -58,9 +58,15 @@ typedef NS_ENUM(NSInteger, Slot) {
   switch (type) {
     case UIButtonTypeDetailDisclosure: case UIButtonTypeInfoLight: case UIButtonTypeInfoDark:
       [b setImage:apx_glyph(ApxGlyphInfo, 22) forState:UIControlStateNormal];
+      b.accessibilityLabel = apx_kit_string(@"More Info");
       break;
     case UIButtonTypeContactAdd: [b setImage:apx_glyph(ApxGlyphPlus, 22) forState:UIControlStateNormal]; break;
-    case UIButtonTypeClose: [b setImage:apx_glyph(ApxGlyphClear, 30) forState:UIControlStateNormal]; break;
+    case UIButtonTypeClose:
+      [b setImage:[apx_glyph(ApxGlyphClear, 30) imageWithTintColor:UIColor.secondaryLabelColor
+                                                     renderingMode:UIImageRenderingModeAlwaysOriginal]
+          forState:UIControlStateNormal];
+      b.accessibilityLabel = apx_kit_string(@"Close");
+      break;
     default: break;
   }
   if (type != UIButtonTypeCustom && b->_slots[SlotImage]) [b sizeToFit];
@@ -111,10 +117,14 @@ typedef NS_ENUM(NSInteger, Slot) {
       UIImageSymbolConfiguration *symbol = [content valueForKey:@"symbolConfiguration"];
       if (symbol) [self setPreferredSymbolConfiguration:symbol forImageInState:s];
     }
-    if ([c containsValueForKey:@"UIContentEdgeInsets"]) self.contentEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIContentEdgeInsets"];
-    if ([c containsValueForKey:@"UIImageEdgeInsets"]) self.imageEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIImageEdgeInsets"];
-    if ([c containsValueForKey:@"UITitleEdgeInsets"]) self.titleEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UITitleEdgeInsets"];
-    if ([c containsValueForKey:@"UILineBreakMode"]) self.titleLabel.lineBreakMode = [c decodeIntegerForKey:@"UILineBreakMode"];
+    if ([c containsValueForKey:@"UIContentEdgeInsets"])
+      self.contentEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIContentEdgeInsets"];
+    if ([c containsValueForKey:@"UIImageEdgeInsets"])
+      self.imageEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIImageEdgeInsets"];
+    if ([c containsValueForKey:@"UITitleEdgeInsets"])
+      self.titleEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UITitleEdgeInsets"];
+    if ([c containsValueForKey:@"UILineBreakMode"])
+      self.titleLabel.lineBreakMode = [c decodeIntegerForKey:@"UILineBreakMode"];
     UIButtonConfiguration *configuration = [c decodeObjectForKey:@"UIButtonConfiguration"];
     if (configuration) self.configuration = configuration;
   }
