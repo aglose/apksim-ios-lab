@@ -17,8 +17,9 @@ typedef struct {
   bool interlaced, blend;
   bool whole;   // all of its data is there
   bool opaque;  // the picture has no clear pixels; before ApxMovieAdd: neither has the data
-  bool fresh;   // there is nothing on the canvas before it
+  bool fresh;   // there is nothing on the canvas before it, or nothing of that stays
 } ApxFrame;
+typedef struct { int left, top, right, bottom; } ApxBox;
 typedef struct {
   const uint8_t *data;  // borrowed
   size_t length;
@@ -30,13 +31,22 @@ typedef struct {
   // PNG: bits, 0 gray 2 RGB 3 palette 4 gray and alpha 6 RGBA, colours in the palette, the colour that is clear or -1
   int depth, kind, entries, key[3];
   bool interlaced;
+  bool crushed;      // PNG: as Xcode puts it into an app: no zlib header, blue first, premultiplied
   uint32_t *canvas;  // the picture as frame `at` leaves it
+  ApxBox used;       // where there may be something on it
+  bool costly;       // the last ApxMovieDraw gave up as it had done APX_REPLAY
   int at, room;
   bool full, empty;  // whether the canvas after the last frame has no clear pixel, or nothing else
 } ApxMovie;
 
 // Pixels, as in runtime/gfx.c. A picture beyond that is not drawn.
 enum { APX_PICTURE_SIDE = 32767, APX_PICTURE_AREA = 100 << 20 };
+// What one ApxMovieDraw does at most for the frames before the one that is asked for, in pixels that a GIF draws: a few
+// seconds, while a file of 100 KB can ask for minutes. Real files stay far below: it is 1000 whole frames of
+// 1920 x 1080 that lie over each other, or 250 in a PNG. tests/resources.py sets a small one.
+#ifndef APX_REPLAY
+#define APX_REPLAY (2ul << 30)
+#endif
 
 // NULL for what is neither, or has no frame. The data has to last as long as the movie.
 ApxMovie *ApxMovieRead(const uint8_t *data, size_t length);
@@ -44,15 +54,21 @@ void ApxMovieFree(ApxMovie *movie);
 // More of the same file has come: takes the canvas over from what was read of it before.
 void ApxMovieGoOn(ApxMovie *movie, ApxMovie *before);
 // Frame i as width x height premultiplied ARGB, with clear pixels, or those of the frames before, where data is
-// missing. It costs least for one frame after the other. False when there is nothing to see or no memory for it.
+// missing. It costs least for one frame after the other. False when there is nothing to see, no memory for it, or, with
+// `costly`, too much to draw before it: the next call goes on where this one ended.
 bool ApxMovieDraw(ApxMovie *movie, int i, uint32_t *pixels);
 
-// Between Movie.c, Gif.c and Png.c. The last two return whether there was a pixel of the frame.
+// Where the header of a PNG has its body, whose first 8 bytes are there; 0 = nowhere. It is the first chunk, or in a
+// file of Xcode's the second, after one of its own.
+size_t ApxPngHeader(const uint8_t *data, size_t length);
+
+// Between Movie.c, Gif.c and Png.c. The last two draw over what there is. They return how many rows of the frame, from
+// its first one, have all the pixels that came: 0 when there was none, and -1 when there was no memory for all of them.
 void ApxGifScan(ApxMovie *movie);
 void ApxPngScan(ApxMovie *movie);
 bool ApxMovieAdd(ApxMovie *movie, const ApxFrame *frame);
-bool ApxGifFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
-bool ApxPngFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+int ApxGifFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+int ApxPngFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
 
 // Writing: malloc'ed files, NULL when there is no memory for one or a frame is NULL.
 typedef struct {
