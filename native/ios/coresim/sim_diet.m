@@ -5,6 +5,7 @@
 // runningboardd, lsd, containermanagerd, securityd, nsurlsessiond, mDNSResponder,
 // geod, accessibility) are deliberately preserved.
 #import "sim_diet.h"
+#import "ios_protocol.h"
 
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
@@ -145,14 +146,27 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
     dispatch_group_t grp = dispatch_group_create();
     dispatch_semaphore_t sem = dispatch_semaphore_create(8);
 
+    int64_t began = apksim_mono_nanos();
+    NSMutableArray<NSString *> *failures = [NSMutableArray array];
     for (NSString *label in targets) {
       dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+      // Where none of the first ones goes, as on a machine too busy to answer in time, the others only cost time.
+      if (atomic_load(trimmed_ptr) == 0 && atomic_load(skipped_ptr) >= 8) {
+        dispatch_semaphore_signal(sem);
+        break;
+      }
       dispatch_group_async(grp, q, ^{
         @autoreleasepool {
           NSString *svc = [NSString stringWithFormat:@"system/%@", label];
           const char *bootout_args[] = {"spawn", udid, "launchctl", "bootout", [svc UTF8String], NULL};
           char *out = NULL;
           int brc = sim_pool_simctl(pool, bootout_args, 5000, &out);
+          if (brc != 0) {
+            NSString *said = out ? [[NSString stringWithUTF8String:out] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : nil;
+            NSString *why = brc < 0 ? [NSString stringWithFormat:@"%@: no answer in 5 s", label]
+                                    : [NSString stringWithFormat:@"%@: status %d %@", label, brc, said ?: @""];
+            @synchronized(failures) { [failures addObject:why]; }
+          }
           free(out);
           if (brc != 0) {
             // Fallback for older simulator runtimes that prefer `launchctl remove <label>`.
@@ -179,8 +193,12 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
       out_report->trimmed = t;
       out_report->skipped = s;
     }
-    fprintf(stderr, "[apksim] coresim diet: booted out %d/%d background daemons\n",
-            t, (int)targets.count);
+    fprintf(stderr, "[apksim] coresim diet: booted out %d/%d background daemons in %.1f s\n",
+            t, (int)targets.count, (double)(apksim_mono_nanos() - began) / 1e9);
+    if (t == 0) {
+      NSString *why = failures.firstObject;
+      fprintf(stderr, "[apksim] warning: coresim diet: %s\n", why ? [why UTF8String] : "no reason given");
+    }
     fflush(stderr);
     return true;
   }

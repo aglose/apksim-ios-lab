@@ -12,7 +12,7 @@ concurrency:
 jobs:
   ios-macos-e2e:
     runs-on: macos-15
-    timeout-minutes: 30  # above the check's own waits (a cold simulator boot has 4), so that a hang ends with its log
+    timeout-minutes: 30  # above the check's own waits (a cold simulator boot has 10), so that a hang ends with its log
     steps:
       - uses: actions/checkout@v4
       - name: Environment summary

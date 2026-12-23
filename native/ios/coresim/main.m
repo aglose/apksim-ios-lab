@@ -169,6 +169,14 @@ static bool g_cleaning_up;
 static int g_end_status;  // 124 for --timeout, 128 + the signal, 0 when neither ended the run
 static char g_work_dir[64];
 
+// The first launch on a simulator takes minutes, and which part of it did is not to be seen from outside.
+static int64_t tell_stage(const char *what, int64_t since) {
+  int64_t now = apksim_mono_nanos();
+  fprintf(stderr, "[apksim] coresim: %s in %.1f s\n", what, (double)(now - since) / 1e9);
+  fflush(stderr);
+  return now;
+}
+
 // Ends the run early: through the server when it is up, so that main cleans up. Before that main is
 // inside a boot, install or launch that can take minutes, and only the unpacked bundle needs removing.
 static void end_run(int status, const char *why) {
@@ -288,12 +296,15 @@ int main(int argc, char **argv) {
     pool_cfg.full_profile = opt.ios_profile && strcmp(opt.ios_profile, "full") == 0;
 
     char err[512] = {0};
+    int64_t stage = apksim_mono_nanos();
     ApksimSimPool *pool = sim_pool_acquire(&pool_cfg, err, sizeof(err));
     if (!pool) {
       fprintf(stderr, "[apksim] error: %s\n", err[0] ? err : "failed acquiring CoreSimulator device");
       apksim_remove_tree(work_dir);
       return 1;
     }
+
+    stage = tell_stage("simulator ready", stage);
 
     // 3. Apply diet mode (default) unless --ios-profile full was requested.
     if (!pool_cfg.full_profile) {
@@ -302,6 +313,7 @@ int main(int argc, char **argv) {
       (void)sim_diet_apply(pool, &dr);
     }
 
+    stage = apksim_mono_nanos();
     // 4. Install the app on the pooled simulator, apply initial permissions/location/biometrics/
     //    appearance/locale/timezone BEFORE launching so the app observes them on its very first frame.
     if (!sim_pool_install_app(pool, app_info.app_bundle_path, app_info.bundle_id, opt.fresh, err, sizeof(err))) {
@@ -310,6 +322,8 @@ int main(int argc, char **argv) {
       apksim_remove_tree(work_dir);
       return 1;
     }
+
+    stage = tell_stage("app installed", stage);
 
     // 5. Initialize capture, input, accessibility, and control dispatcher.
     ApksimSimCapture *cap = sim_capture_create(pool, NULL, opt.max_fps);
@@ -342,6 +356,8 @@ int main(int argc, char **argv) {
       apksim_remove_tree(work_dir);
       return 1;
     }
+
+    (void)tell_stage("app launched", stage);
 
     char container_dir[PATH_MAX] = {0};
     if (sim_pool_app_container(pool, app_info.bundle_id, container_dir, sizeof(container_dir))) {

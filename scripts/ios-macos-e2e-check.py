@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zipfile
 from pathlib import Path
 
@@ -472,7 +473,7 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
     try:
         runner = Runner("--fresh", *launch, state_dir=state_dir)
         try:
-            port = runner.wait_port(timeout=240.0)
+            port = runner.wait_port(timeout=600.0)  # a hosted runner takes over 3 minutes for the first boot alone
             assert ctl_send(port, "ping") == "pong"
             ctl_ok(port, "display")
             ctl_ok(port, "stats")
@@ -572,9 +573,17 @@ def main():
         tmp = Path(td)
         sim_zip, dev_ipa = build_smoke_apps(tmp)
         check_compat(sim_zip, dev_ipa)
-        test_coresim_e2e(sim_zip, tmp)
+        # The other backend is checked too when this one fails: a run on a Mac should tell as much as it can.
+        failed = None
+        try:
+            test_coresim_e2e(sim_zip, tmp)
+        except Exception as exc:
+            failed = exc
+            traceback.print_exc()
         uikitmac = test_uikitmac_e2e(dev_ipa, tmp, strict=args.strict_uikitmac)
 
+    if failed:
+        raise SystemExit(f"\ncoresim FAILED (above); uikitmac {'passed' if uikitmac else 'NOT CHECKED'}")
     if uikitmac:
         print("\nALL MACOS iOS E2E CHECKS PASSED!", flush=True)
     else:

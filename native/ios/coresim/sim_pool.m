@@ -394,10 +394,10 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, cha
     }
   }
 
-  // Wait for simulator services to finish booting.
+  // Wait for simulator services to finish booting: the first boot of a new simulator takes minutes on a slow machine.
   const char *status_args[] = {"bootstatus", pool->udid, "-b", NULL};
   char *status_out = NULL;
-  int rc = sim_pool_simctl(pool, status_args, 120000, &status_out);
+  int rc = sim_pool_simctl(pool, status_args, 300000, &status_out);
   free(status_out);
   if (rc != 0) {
     pool_err(err_buf, err_cap, "simulator %s failed to reach booted state", pool->udid);
