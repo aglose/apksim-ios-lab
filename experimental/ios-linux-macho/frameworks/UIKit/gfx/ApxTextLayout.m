@@ -24,7 +24,8 @@ typedef struct {
 
 typedef struct {
   NSUInteger start, end;        // with the trailing white space and newline
-  NSUInteger visible;           // end of what is drawn
+  NSUInteger visible;           // end of the text without the trailing white space
+  NSUInteger drawn;             // end of what is drawn: white space at a paragraph's end has a background too
   NSUInteger cutStart, cutEnd;  // characters replaced by the ellipsis; equal when there is none
   CGFloat x, width;             // of the visible part
   CGFloat full;                 // with the trailing white space that measuring counts
@@ -38,7 +39,7 @@ typedef struct {
 @interface ApxTextLine ()
 @property(nonatomic) NSRange range, visibleRange;
 @property(nonatomic) CGRect rect, usedRect;
-@property(nonatomic) CGFloat baseline;
+@property(nonatomic) CGFloat baseline, ascent, descent;
 @property(nonatomic) BOOL truncated;
 @end
 @implementation ApxTextLine
@@ -412,8 +413,12 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   l->visible = visible;
   l->cutStart = l->cutEnd = visible;
   l->width = x;
+  l->drawn = visible;
   if (!l->wrapped)
-    for (NSUInteger i = visible; i < textEnd; i++) x += _advance[i];
+    for (NSUInteger i = visible; i < textEnd; i++) {
+      x += _advance[i];
+      if (x <= room + SLOP) l->drawn = i + 1;
+    }
   l->full = fmin(x, fmax(room, l->width));
 }
 
@@ -429,7 +434,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   l->end = end < _length ? end + 1 : end;
   l->wrapped = false;
   if (mode == NSLineBreakByClipping) {
-    l->visible = l->cutStart = l->cutEnd = end;
+    l->visible = l->drawn = l->cutStart = l->cutEnd = end;
     l->width = whole;
     l->full = fmin(whole, room);
     l->clip = whole > room ? l->x + room : 0;
@@ -447,7 +452,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       l->ellipsisRun = l->cutStart > l->start ? [self runAt_:l->cutStart - 1] : runIndex;
       whole += ellipsis;
     }
-    l->visible = end;
+    l->visible = l->drawn = end;
     l->width = l->full = whole;
     return;
   }
@@ -468,7 +473,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   }
   l->cutStart = from;
   l->cutEnd = mode == NSLineBreakByTruncatingTail ? l->end : to;
-  l->visible = end;
+  l->visible = l->drawn = end;
   l->ellipsisRun = from > l->start ? [self runAt_:from - 1] : runIndex;
   l->ellipsis = ellipsis;
   l->width = l->full = head + ellipsis + tail;
@@ -570,6 +575,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     line.rect = CGRectMake(0, l->top, width, l->height);
     line.usedRect = CGRectMake(l->x, l->top, l->width, l->height);
     line.baseline = l->baseline;
+    line.ascent = l->ascent;
+    line.descent = l->descent;
     line.truncated = dots;
     [all addObject:line];
   }
@@ -603,8 +610,7 @@ static void rule(CGContextRef c, CGFloat x0, CGFloat x1, CGFloat y, CGFloat thic
 
 static CGColorRef color_of(id v, UIColor *otherwise) {
   if ([v isKindOfClass:[UIColor class]]) return [(UIColor *)v CGColor];
-  if (v && !otherwise) return (__bridge CGColorRef)v;
-  return otherwise.CGColor;
+  return v ? (__bridge CGColorRef)v : otherwise.CGColor;
 }
 
 // Characters [from, to) of one run and one line, which start at x.
@@ -612,7 +618,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   CGContextRef c = UIGraphicsGetCurrentContext();
   NSDictionary *a = r->attributes;
   BOOL link = a[NSLinkAttributeName] && !_plainLinks;
-  CGColorRef color = override ? override.CGColor : color_of(link ? [UIColor linkColor] : a[NSForegroundColorAttributeName], [UIColor blackColor]);
+  id own = link ? [UIColor linkColor] : a[NSForegroundColorAttributeName] ?: a[@"CTForegroundColor"];  // Core Text's: a CGColor
+  CGColorRef color = override ? override.CGColor : own ? color_of(own, nil) : [UIColor blackColor].CGColor;
   y -= r->raise;
   CGContextSaveGState(c);
   NSShadow *shadow = a[NSShadowAttributeName];
@@ -703,7 +710,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (!_runCount) return;
   for (int k = [self runAt_:l->start]; k < _runCount; k++) {
     Run *r = &_runs[k];
-    for (NSUInteger limit; i < r->end && i < l->visible; i = limit) {
+    for (NSUInteger limit; i < r->end && i < l->drawn; i = limit) {
       if (!dotsDone && i >= l->cutStart) {
         dotsDone = true;
         if (l->cutStart < hi && l->cutEnd > lo) piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
@@ -713,7 +720,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
         r = &_runs[k];
         continue;
       }
-      limit = r->end < l->visible ? r->end : l->visible;
+      limit = r->end < l->drawn ? r->end : l->drawn;
       if (!dotsDone && l->cutStart < limit) limit = l->cutStart;
       CGFloat skip = 0, w = 0;
       NSUInteger from = i, to = i;
@@ -728,7 +735,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
         piece(r, from, to, x - all + skip, w, NO);
       }
     }
-    if (i >= l->visible) break;
+    if (i >= l->drawn) break;
   }
   if (!dotsDone && l->cutStart < hi && l->cutEnd > lo) piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
 }

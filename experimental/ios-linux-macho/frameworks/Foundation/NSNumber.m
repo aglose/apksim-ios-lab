@@ -14,7 +14,7 @@ static struct { const void *isa; } value_placeholder = {placeholder_value_class}
 @implementation NSPlaceholderValue
 + (void)load { apx_class_set_immortal(self); }
 - (id)initWithBytes:(const void *)bytes objCType:(const char *)type {
-  return [[NSValue valueWithBytes:bytes objCType:type] retain];
+  return (id)[[NSValue valueWithBytes:bytes objCType:type] retain];
 }
 - (id)initWithCoder:(NSCoder *)c {
   APXGap(self, _cmd, "decoding an NSValue");
@@ -69,9 +69,6 @@ static NSConcreteValue *make_value(const void *bytes, const char *type) {
   APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
 }
 - (void)getValue:(void *)out size:(NSUInteger)size { [self getValue:out]; }
-- (void)getValue:(void *)out {
-  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
-}
 - (id)copyWithZone:(NSZone *)zone { return [self retain]; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (Class)classForCoder { return [NSValue class]; }
@@ -86,6 +83,9 @@ static NSConcreteValue *make_value(const void *bytes, const char *type) {
 + (NSValue *)value:(const void *)bytes withObjCType:(const char *)type { return [make_value(bytes, type) autorelease]; }
 @end
 @implementation NSValue (NSValueExtensionMethods)
+- (void)getValue:(void *)out {
+  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
+}
 + (NSValue *)valueWithNonretainedObject:(id)o { return [self valueWithBytes:&o objCType:"^v"]; }
 - (id)nonretainedObjectValue { return [self pointerValue]; }
 + (NSValue *)valueWithPointer:(const void *)p { return [self valueWithBytes:&p objCType:"^v"]; }
@@ -262,14 +262,14 @@ NSString *APXDoubleString(double d) { return real_string(d, 15, 17, NO); }
 static __NSCFNumber *make_number(char type, long long i, double d) {
   static __NSCFSmallNumber *small[2][272];
   if ((type == 'i' || type == 'q') && i >= -16 && i < 256) {
-    __NSCFSmallNumber **slot = &small[type == 'q'][i + 16];
+    void **slot = (void **)&small[type == 'q'][i + 16];
     if (!*slot) {
       __NSCFSmallNumber *n = class_createInstance([__NSCFSmallNumber class], 0);
       n->_type[0] = type;
       n->_v.i = i;
       __atomic_store_n(slot, n, __ATOMIC_RELEASE);  // two threads may both make one: the loser's is never freed
     }
-    return *slot;
+    return (__NSCFNumber *)*slot;
   }
   __NSCFNumber *n = class_createInstance([__NSCFNumber class], 0);
   n->_type[0] = type;

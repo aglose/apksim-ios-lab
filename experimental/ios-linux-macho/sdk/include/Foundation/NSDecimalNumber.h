@@ -35,6 +35,9 @@ FOUNDATION_EXPORT NSCalculationError NSDecimalDivide(NSDecimal *result, const NS
                                                      NSRoundingMode m);
 FOUNDATION_EXPORT NSCalculationError NSDecimalPower(NSDecimal *result, const NSDecimal *number, NSUInteger power,
                                                     NSRoundingMode m);
+FOUNDATION_EXPORT NSCalculationError NSDecimalMultiplyByPowerOf10(NSDecimal *result, const NSDecimal *number, short power,
+                                                                  NSRoundingMode m);
+FOUNDATION_EXPORT NSCalculationError NSDecimalNormalize(NSDecimal *number1, NSDecimal *number2, NSRoundingMode m);
 FOUNDATION_EXPORT NSString *NSDecimalString(const NSDecimal *dcm, id _Nullable locale);
 
 @protocol NSDecimalNumberBehaviors

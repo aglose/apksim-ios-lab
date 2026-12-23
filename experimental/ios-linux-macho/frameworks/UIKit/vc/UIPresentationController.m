@@ -370,9 +370,12 @@ static UIModalPresentationStyle effective_style(UIViewController *vc) {
   return s;
 }
 
+UIPresentationController *apx_alert_presentation(UIViewController *alert, UIViewController *presenting);
+
 UIPresentationController *apx_make_presentation(UIViewController *vc, UIViewController *presenting,
                                                 UIViewController *source) {
   UIModalPresentationStyle style = effective_style(vc);
+  if ([vc isKindOfClass:[UIAlertController class]]) return apx_alert_presentation(vc, presenting);
   if (style == UIModalPresentationCustom) {
     id<UIViewControllerTransitioningDelegate> d = vc.transitioningDelegate;
     UIPresentationController *own = nil;
@@ -517,8 +520,8 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   }
   [pc _apxWillTransition:t presenting:YES];
   if (!t.animator) {
-    if ([vc respondsToSelector:@selector(_apxAnimateIn:)]) {
-      [(id)vc _apxAnimateIn:t];
+    if ([vc _apxHasOwnAnimation]) {
+      [vc _apxAnimateIn:t];
     } else if (vc.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
                [pc isKindOfClass:[UIPopoverPresentationController class]]) {
       t.before = ^{ view.alpha = 0; };
@@ -547,6 +550,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
     apx_vc_end(vc);
     if (removes) apx_vc_end(presenter);
     vc->_managed = NO;
+    [container setNeedsLayout];
     if (completion) completion();
   };
   [t run];
@@ -605,7 +609,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   end.origin.y = top_pc->_container.bounds.size.height;
   t.fromEnd = end;
   if (!t.animator) {
-    if ([top respondsToSelector:@selector(_apxAnimateOut:)]) [(id)top _apxAnimateOut:t];
+    if ([top _apxHasOwnAnimation]) [top _apxAnimateOut:t];
     else if (top.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
              [top_pc isKindOfClass:[UIPopoverPresentationController class]])
       t.animations = ^{ view.alpha = 0; };

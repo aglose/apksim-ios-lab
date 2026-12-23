@@ -1,0 +1,389 @@
+// Streams over files, memory and each other. Socket streams are a gap.
+#import "Net_Private.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+NSStreamPropertyKey const NSStreamDataWrittenToMemoryStreamKey = @"kCFStreamPropertyDataWritten";
+NSStreamPropertyKey const NSStreamFileCurrentOffsetKey = @"kCFStreamPropertyFileCurrentOffset";
+NSStreamPropertyKey const NSStreamSocketSecurityLevelKey = @"kCFStreamPropertySocketSecurityLevel";
+NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkServiceType";
+
+// What a bound pair shares: a bounded queue of bytes.
+@interface __APXStreamPipe : NSObject {
+ @public
+  NSCondition *_lock;
+  NSMutableData *_bytes;
+  NSUInteger _capacity;
+  BOOL _writerClosed, _readerClosed;
+  __weak NSStream *_input, *_output;
+}
+@end
+@implementation __APXStreamPipe
+@end
+
+@interface NSStream ()
+- (void)post:(NSStreamEvent)event;
+- (NSStreamEvent)pendingEvent;
+@end
+
+@implementation NSStream {
+ @protected
+  NSStreamStatus _status;
+  NSError *_error;
+  __unsafe_unretained id<NSStreamDelegate> _delegate;
+  NSMutableDictionary *_properties;
+  NSRunLoop *_loop;
+  NSMutableArray<NSString *> *_modes;
+  BOOL _posted;
+}
+- (void)open { APXGap(self, _cmd, "an abstract stream"); }
+- (void)close { _status = NSStreamStatusClosed; }
+- (id<NSStreamDelegate>)delegate { return _delegate; }
+- (void)setDelegate:(id<NSStreamDelegate>)d { _delegate = d; }
+- (id)propertyForKey:(NSStreamPropertyKey)key { return _properties[key]; }
+- (BOOL)setProperty:(id)p forKey:(NSStreamPropertyKey)key {
+  if (!_properties) _properties = [NSMutableDictionary dictionary];
+  _properties[key] = p;
+  return YES;
+}
+- (NSStreamStatus)streamStatus { return _status; }
+- (NSError *)streamError { return _error; }
+- (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  _loop = loop;
+  if (!_modes) _modes = [NSMutableArray array];
+  if (![_modes containsObject:mode]) [_modes addObject:mode];
+  if (_status != NSStreamStatusNotOpen) [self wake];
+}
+- (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  [_modes removeObject:mode];
+  if (!_modes.count) _loop = nil;
+}
+- (NSStreamEvent)pendingEvent { return NSStreamEventNone; }
+// The next event, on the scheduled run loop. One at a time: the next one waits for a read or a write.
+- (void)wake {
+  if (!_loop || !_delegate || _posted) return;
+  _posted = YES;
+  [_loop performInModes:[_modes copy] block:^{
+    self->_posted = NO;
+    if (!self->_loop) return;
+    NSStreamEvent e = [self pendingEvent];
+    if (e != NSStreamEventNone) [self post:e];
+  }];
+}
+- (void)post:(NSStreamEvent)event {
+  id<NSStreamDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(stream:handleEvent:)]) [d stream:self handleEvent:event];
+}
+- (void)failWith:(int)err {
+  _status = NSStreamStatusError;
+  _error = [NSError errorWithDomain:NSPOSIXErrorDomain code:err userInfo:nil];
+}
++ (void)getBoundStreamsWithBufferSize:(NSUInteger)size inputStream:(NSInputStream **)in outputStream:(NSOutputStream **)out {
+  __APXStreamPipe *p = [__APXStreamPipe new];
+  p->_lock = [NSCondition new];
+  p->_bytes = [NSMutableData data];
+  p->_capacity = MAX(size, 1);
+  NSInputStream *i = [[NSInputStream alloc] performSelector:@selector(initWithPipe:) withObject:p];
+  NSOutputStream *o = [[NSOutputStream alloc] performSelector:@selector(initWithPipe:) withObject:p];
+  p->_input = i;
+  p->_output = o;
+  if (in) *in = i;
+  if (out) *out = o;
+}
++ (void)getStreamsToHostWithName:(NSString *)host port:(NSInteger)port inputStream:(NSInputStream **)in
+                    outputStream:(NSOutputStream **)out {
+  apx_gap("+[NSStream getStreamsToHostWithName:port:inputStream:outputStream:]: socket streams");
+  if (in) *in = nil;
+  if (out) *out = nil;
+}
+@end
+
+@implementation NSInputStream {
+  NSData *_data;
+  NSUInteger _offset;
+  NSString *_path;
+  int _fd;
+  BOOL _opened, _toldOpen, _toldEnd;
+  __APXStreamPipe *_pipe;
+}
+- (instancetype)init {
+  if ((self = [super init])) _fd = -1;
+  return self;
+}
+- (instancetype)initWithData:(NSData *)d {
+  if ((self = [self init])) _data = [d copy] ?: [NSData data];
+  return self;
+}
+- (instancetype)initWithFileAtPath:(NSString *)path {
+  if (!path || !(self = [self init])) return nil;
+  _path = [path copy];
+  return self;
+}
+- (instancetype)initWithURL:(NSURL *)url { return url.isFileURL ? [self initWithFileAtPath:url.path] : nil; }
+- (instancetype)initWithPipe:(__APXStreamPipe *)p {
+  if ((self = [self init])) _pipe = p;
+  return self;
+}
++ (instancetype)inputStreamWithData:(NSData *)d { return [[self alloc] initWithData:d]; }
++ (instancetype)inputStreamWithFileAtPath:(NSString *)p { return [[self alloc] initWithFileAtPath:p]; }
++ (instancetype)inputStreamWithURL:(NSURL *)u { return [[self alloc] initWithURL:u]; }
+- (void)dealloc { if (_fd >= 0) close(_fd); }
+
+- (void)open {
+  if (_status != NSStreamStatusNotOpen) return;
+  _status = NSStreamStatusOpen;
+  if (_path) {
+    _fd = open(_path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (_fd < 0) [self failWith:errno];
+    else if (_offset) lseek(_fd, _offset, SEEK_SET);
+  }
+  _opened = YES;
+  [self wake];
+}
+- (void)close {
+  if (_fd >= 0) close(_fd);
+  _fd = -1;
+  if (_pipe) {
+    [_pipe->_lock lock];
+    _pipe->_readerClosed = YES;
+    [_pipe->_lock broadcast];
+    [_pipe->_lock unlock];
+  }
+  _status = NSStreamStatusClosed;
+}
+- (NSInteger)read:(uint8_t *)buffer maxLength:(NSUInteger)max {
+  if (_status == NSStreamStatusAtEnd) return 0;
+  if (_status != NSStreamStatusOpen) return -1;
+  NSInteger n = 0;
+  if (_data) {
+    n = MIN(max, _data.length - _offset);
+    memcpy(buffer, (const uint8_t *)_data.bytes + _offset, n);
+    _offset += n;
+  } else if (_pipe) {
+    __APXStreamPipe *p = _pipe;
+    [p->_lock lock];
+    while (!p->_bytes.length && !p->_writerClosed) [p->_lock wait];
+    n = MIN(max, p->_bytes.length);
+    memcpy(buffer, p->_bytes.bytes, n);
+    [p->_bytes replaceBytesInRange:NSMakeRange(0, n) withBytes:NULL length:0];
+    [p->_lock broadcast];
+    [p->_lock unlock];
+    if (n) [p->_output performSelector:@selector(wake)];
+  } else {
+    do n = read(_fd, buffer, max); while (n < 0 && errno == EINTR);
+    if (n < 0) [self failWith:errno];
+    else _offset += n;
+  }
+  if (n == 0 && max) _status = NSStreamStatusAtEnd;
+  [self wake];
+  return n;
+}
+- (BOOL)getBuffer:(uint8_t **)buffer length:(NSUInteger *)len {
+  if (!_data || _status != NSStreamStatusOpen) return NO;
+  *buffer = (uint8_t *)_data.bytes + _offset;
+  *len = _data.length - _offset;
+  return YES;
+}
+- (BOOL)hasBytesAvailable {
+  if (_status != NSStreamStatusOpen) return NO;
+  if (_data) return _offset < _data.length;
+  if (_pipe) {
+    [_pipe->_lock lock];
+    BOOL any = _pipe->_bytes.length > 0;
+    [_pipe->_lock unlock];
+    return any;
+  }
+  return YES;  // a file: only a read tells
+}
+- (NSStreamEvent)pendingEvent {
+  if (!_opened) return NSStreamEventNone;
+  if (_status == NSStreamStatusError) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventErrorOccurred);
+  if (_status == NSStreamStatusClosed) return NSStreamEventNone;
+  if (!_toldOpen) {
+    _toldOpen = YES;
+    [self wake];
+    return NSStreamEventOpenCompleted;
+  }
+  BOOL end = _status == NSStreamStatusAtEnd || (_data && _offset >= _data.length);
+  if (_pipe && !end) {
+    [_pipe->_lock lock];
+    BOOL empty = !_pipe->_bytes.length;
+    end = empty && _pipe->_writerClosed;
+    [_pipe->_lock unlock];
+    if (empty && !end) return NSStreamEventNone;
+  }
+  if (!end && _path) {
+    uint8_t c;
+    end = pread(_fd, &c, 1, _offset) == 0;
+  }
+  if (!end) return NSStreamEventHasBytesAvailable;
+  _status = NSStreamStatusAtEnd;
+  return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventEndEncountered);
+}
+- (id)propertyForKey:(NSStreamPropertyKey)key {
+  if ([key isEqualToString:NSStreamFileCurrentOffsetKey] && !_pipe) return @(_offset);
+  return [super propertyForKey:key];
+}
+- (BOOL)setProperty:(id)p forKey:(NSStreamPropertyKey)key {
+  if (![key isEqualToString:NSStreamFileCurrentOffsetKey] || _pipe) return [super setProperty:p forKey:key];
+  NSUInteger to = [p unsignedIntegerValue];
+  if (_data && to > _data.length) return NO;
+  _offset = to;
+  if (_fd >= 0) lseek(_fd, to, SEEK_SET);
+  return YES;
+}
+@end
+
+@implementation NSOutputStream {
+  NSMutableData *_memory;
+  uint8_t *_buffer;
+  NSUInteger _capacity, _written;
+  NSString *_path;
+  BOOL _append, _opened, _toldOpen, _toldEnd;
+  int _fd;
+  __APXStreamPipe *_pipe;
+}
+- (instancetype)init { return [self initToMemory]; }
+- (instancetype)initToMemory {
+  if ((self = [super init])) {
+    _fd = -1;
+    _memory = [NSMutableData data];
+  }
+  return self;
+}
+- (instancetype)initToBuffer:(uint8_t *)buffer capacity:(NSUInteger)capacity {
+  if ((self = [super init])) {
+    _fd = -1;
+    _buffer = buffer;
+    _capacity = capacity;
+  }
+  return self;
+}
+- (instancetype)initToFileAtPath:(NSString *)path append:(BOOL)append {
+  if (!path || !(self = [super init])) return nil;
+  _fd = -1;
+  _path = [path copy];
+  _append = append;
+  return self;
+}
+- (instancetype)initWithURL:(NSURL *)url append:(BOOL)append {
+  return url.isFileURL ? [self initToFileAtPath:url.path append:append] : nil;
+}
+- (instancetype)initWithPipe:(__APXStreamPipe *)p {
+  if ((self = [super init])) {
+    _fd = -1;
+    _pipe = p;
+  }
+  return self;
+}
++ (instancetype)outputStreamToMemory { return [[self alloc] initToMemory]; }
++ (instancetype)outputStreamToBuffer:(uint8_t *)b capacity:(NSUInteger)c { return [[self alloc] initToBuffer:b capacity:c]; }
++ (instancetype)outputStreamToFileAtPath:(NSString *)p append:(BOOL)a { return [[self alloc] initToFileAtPath:p append:a]; }
++ (instancetype)outputStreamWithURL:(NSURL *)u append:(BOOL)a { return [[self alloc] initWithURL:u append:a]; }
+- (void)dealloc { if (_fd >= 0) close(_fd); }
+
+- (void)open {
+  if (_status != NSStreamStatusNotOpen) return;
+  _status = NSStreamStatusOpen;
+  if (_path) {
+    _fd = open(_path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_CLOEXEC | (_append ? O_APPEND : O_TRUNC), 0644);
+    if (_fd < 0) [self failWith:errno];
+  }
+  _opened = YES;
+  [self wake];
+}
+- (void)close {
+  if (_fd >= 0) close(_fd);
+  _fd = -1;
+  if (_pipe) {
+    [_pipe->_lock lock];
+    _pipe->_writerClosed = YES;
+    [_pipe->_lock broadcast];
+    [_pipe->_lock unlock];
+    [_pipe->_input performSelector:@selector(wake)];
+  }
+  _status = NSStreamStatusClosed;
+}
+- (NSInteger)write:(const uint8_t *)bytes maxLength:(NSUInteger)n {
+  if (_status != NSStreamStatusOpen) return _status == NSStreamStatusAtEnd ? 0 : -1;
+  NSInteger done = n;
+  if (_memory) [_memory appendBytes:bytes length:n];
+  else if (_buffer) {
+    done = MIN(n, _capacity - _written);
+    memcpy(_buffer + _written, bytes, done);
+    if (_written + done == _capacity) _status = NSStreamStatusAtEnd;
+  } else if (_pipe) {
+    __APXStreamPipe *p = _pipe;
+    [p->_lock lock];
+    while (p->_bytes.length >= p->_capacity && !p->_readerClosed) [p->_lock wait];
+    BOOL broken = p->_readerClosed;
+    done = MIN(n, p->_capacity - MIN(p->_bytes.length, p->_capacity));
+    if (!broken) [p->_bytes appendBytes:bytes length:done];
+    [p->_lock broadcast];
+    [p->_lock unlock];
+    if (broken) {
+      [self failWith:EPIPE];
+      done = -1;
+    } else [p->_input performSelector:@selector(wake)];
+  } else {
+    do done = write(_fd, bytes, n); while (done < 0 && errno == EINTR);
+    if (done < 0) [self failWith:errno];
+  }
+  if (done > 0) _written += done;
+  [self wake];
+  return done;
+}
+- (BOOL)hasSpaceAvailable {
+  if (_status != NSStreamStatusOpen) return NO;
+  if (!_pipe) return !_buffer || _written < _capacity;
+  [_pipe->_lock lock];
+  BOOL space = _pipe->_bytes.length < _pipe->_capacity;
+  [_pipe->_lock unlock];
+  return space;
+}
+- (NSStreamEvent)pendingEvent {
+  if (!_opened) return NSStreamEventNone;
+  if (_status == NSStreamStatusError) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventErrorOccurred);
+  if (_status == NSStreamStatusClosed) return NSStreamEventNone;
+  if (!_toldOpen) {
+    _toldOpen = YES;
+    [self wake];
+    return NSStreamEventOpenCompleted;
+  }
+  if (_status == NSStreamStatusAtEnd) return _toldEnd ? NSStreamEventNone : (_toldEnd = YES, NSStreamEventEndEncountered);
+  return self.hasSpaceAvailable ? NSStreamEventHasSpaceAvailable : NSStreamEventNone;
+}
+- (id)propertyForKey:(NSStreamPropertyKey)key {
+  if ([key isEqualToString:NSStreamDataWrittenToMemoryStreamKey]) return [_memory copy];
+  if ([key isEqualToString:NSStreamFileCurrentOffsetKey]) return @(_written);
+  return [super propertyForKey:key];
+}
+@end
+
+NSData *APXReadAll(NSInputStream *stream, NSError **error) {
+  if (stream.streamStatus == NSStreamStatusNotOpen) [stream open];
+  NSMutableData *all = [NSMutableData data];
+  uint8_t *chunk = malloc(65536);
+  NSInteger n;
+  while ((n = [stream read:chunk maxLength:65536]) > 0) [all appendBytes:chunk length:n];
+  free(chunk);
+  if (n < 0) {
+    APXSetError(error, stream.streamError ?: APXCocoaError(NSPropertyListReadStreamError, @"The stream is not open"));
+    return nil;
+  }
+  return all;
+}
+NSInteger APXWriteAll(NSOutputStream *stream, NSData *data, NSError **error) {
+  const uint8_t *p = data.bytes;
+  NSUInteger done = 0;
+  while (done < data.length) {
+    NSInteger n = [stream write:p + done maxLength:data.length - done];
+    if (n <= 0) {
+      APXSetError(error, stream.streamError ?: APXCocoaError(NSPropertyListWriteStreamError, @"The stream has no room"));
+      return 0;
+    }
+    done += n;
+  }
+  return done;
+}

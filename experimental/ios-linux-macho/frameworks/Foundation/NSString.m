@@ -388,7 +388,7 @@ extern const char placeholder_class[] __asm__("_OBJC_CLASS_$_NSPlaceholderString
 static struct { const void *isa; } placeholder = {placeholder_class};
 @implementation NSPlaceholderString
 + (void)load { apx_class_set_immortal(self); }
-- (id)init { return @""; }
+- (id)init { return (id)@""; }
 - (NSUInteger)length { return 0; }
 - (id)apxInitAscii:(const uint8_t *)s length:(NSUInteger)n { return n ? make(s, n, NO) : @""; }
 - (id)apxInitUTF16:(const uint16_t *)s length:(NSUInteger)n { return n ? make16(s, n) : @""; }

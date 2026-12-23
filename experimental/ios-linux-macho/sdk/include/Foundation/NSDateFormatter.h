@@ -18,6 +18,10 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 };
 @interface NSDateFormatter : NSFormatter
 @property NSFormattingContext formattingContext;
+- (BOOL)getObjectValue:(out id _Nullable *_Nullable)obj
+             forString:(NSString *)string
+                 range:(inout nullable NSRange *)rangep
+                 error:(out NSError **)error;
 - (NSString *)stringFromDate:(NSDate *)date;
 - (nullable NSDate *)dateFromString:(NSString *)string;
 + (NSString *)localizedStringFromDate:(NSDate *)date
@@ -39,7 +43,9 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 @property(nullable, copy) NSDate *defaultDate;
 @property(null_resettable, copy) NSArray<NSString *> *eraSymbols, *monthSymbols, *shortMonthSymbols, *weekdaySymbols,
     *shortWeekdaySymbols, *veryShortMonthSymbols, *veryShortWeekdaySymbols, *standaloneMonthSymbols,
-    *shortStandaloneMonthSymbols, *standaloneWeekdaySymbols, *shortStandaloneWeekdaySymbols;
+    *shortStandaloneMonthSymbols, *veryShortStandaloneMonthSymbols, *standaloneWeekdaySymbols,
+    *shortStandaloneWeekdaySymbols, *veryShortStandaloneWeekdaySymbols, *longEraSymbols, *quarterSymbols,
+    *shortQuarterSymbols, *standaloneQuarterSymbols, *shortStandaloneQuarterSymbols;
 @property(null_resettable, copy) NSString *AMSymbol;
 @property(null_resettable, copy) NSString *PMSymbol;
 @property BOOL doesRelativeDateFormatting;
