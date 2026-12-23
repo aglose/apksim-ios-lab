@@ -384,6 +384,97 @@ void check_loop(void) {
   check_invalidation();
 }
 
+// Its owner lets go of it, and of what it was given, while it is at work.
+@interface Job : NSObject { @public Job *_job, *_with; }
+@end
+static Job *owner;
+static _Atomic int jobsGone;
+static int goneEarly;
+@implementation Job
+- (void)start:(NSThread *)t {
+  _job = [Job new];
+  _with = [Job new];
+  jobsGone = 0;
+  goneEarly = -1;
+  [_job performSelector:@selector(finish:) onThread:t withObject:_with waitUntilDone:YES];
+}
+- (void)finish:(id)with {
+  owner->_job = owner->_with = nil;
+  goneEarly = jobsGone;
+}
+- (void)dealloc { jobsGone++; }
+@end
+// Runs in a thread that it has itself.
+@interface Holder : NSObject { @public NSThread *thread; NSRunLoop *loop; dispatch_semaphore_t go; int caught; }
+@end
+@implementation Holder
+- (instancetype)init {
+  if ((self = [super init])) {
+    thread = [[NSThread alloc] initWithTarget:self selector:@selector(wait) object:nil];
+    go = dispatch_semaphore_create(0);
+  }
+  return self;
+}
+- (void)wait { loop = NSRunLoop.currentRunLoop; dispatch_semaphore_wait(go, DISPATCH_TIME_FOREVER); }
+- (void)loop {
+  [NSRunLoop.currentRunLoop addPort:[NSPort port] forMode:NSDefaultRunLoopMode];
+  while (!caught) {
+    @try { [NSRunLoop.currentRunLoop run]; } @catch (NSException *e) { caught++; }
+  }
+}
+- (void)raise { [NSException raise:@"Mine" format:@"raised"]; }
+- (void)leave { [NSThread exit]; }
+@end
+// What becomes of a wait for the thread: 1 it goes on, -1 it is told that the thread has ended, 0 nothing, for ever.
+static int waited(id target, SEL sel, NSThread *t) {
+  __block _Atomic int what = 0;
+  [NSThread detachNewThreadWithBlock:^{
+    @try {
+      [target performSelector:sel onThread:t withObject:nil waitUntilDone:YES];
+      what = 1;
+    } @catch (NSException *e) { what = [e.name isEqual:NSDestinationInvalidException] ? -1 : -2; }
+  }];
+  until(^BOOL { return what != 0; });
+  return what;
+}
+static void check_thread_ends(void) {
+  Doer *d = [Doer new];
+  Holder *h = [Holder new];
+  [h->thread start];
+  dispatch_semaphore_signal(h->go);
+  until(^{ return h->thread.finished; });
+  INT(waited(d, @selector(take:), h->thread), -1);
+  __weak Doer *weak;
+  @autoreleasepool {
+    Doer *late = [Doer new];
+    weak = late;
+    [late performSelector:@selector(take:) onThread:h->thread withObject:nil waitUntilDone:NO];
+  }
+  CHECK(weak == nil);  // what never comes is not kept
+  // The thread ends with the call still waiting, just before it or just after; somebody has its run loop.
+  for (int i = 0; i < 60; i++) {
+    h = [Holder new];
+    [h->thread start];
+    dispatch_semaphore_t go = h->go;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, i % 20 * 100000), dispatch_get_global_queue(0, 0),
+                   ^{ dispatch_semaphore_signal(go); });
+    int what = waited(d, @selector(take:), h->thread);
+    if (what != -1) { INT(what, -1); break; }
+  }
+  INT(d->done, 0);
+  // Whoever waits goes on when the method raises, or ends the thread.
+  h = [Holder new];
+  h->thread = [[NSThread alloc] initWithTarget:h selector:@selector(loop) object:nil];
+  [h->thread start];
+  INT(waited(h, @selector(raise), h->thread), 1);
+  until(^{ return h->thread.finished; });
+  INT(h->caught, 1);
+  h->caught = 0;
+  h->thread = [[NSThread alloc] initWithTarget:h selector:@selector(loop) object:nil];
+  [h->thread start];
+  CHECK(waited(h, @selector(leave), h->thread) != 0);
+}
+
 void check_threads(void) {
   CHECK(NSThread.isMainThread && NSThread.currentThread == NSThread.mainThread);
   Doer *d = [Doer new];
@@ -401,6 +492,9 @@ void check_threads(void) {
     held += CFGetRetainCount((__bridge CFTypeRef)one) != count;
   }
   INT(held, 0);
+  owner = [Job new];
+  [owner start:t];
+  CHECK(goneEarly == 0 && jobsGone == 2);
   [d performSelector:@selector(quit) onThread:t withObject:nil waitUntilDone:NO];
   until(^{ return t.finished; });
   CHECK(t.finished && d->done == 100);
@@ -455,6 +549,7 @@ void check_threads(void) {
   NSThread.currentThread.threadDictionary[@"k"] = @1;
   SAME(NSThread.currentThread.threadDictionary[@"k"], @1);
   CHECK([[NSThread callStackSymbols].firstObject containsString:@"CheckFoundation "]);  // the caller, not the method itself
+  check_thread_ends();
 }
 
 @interface Slow : NSOperation { BOOL _on, _over; }

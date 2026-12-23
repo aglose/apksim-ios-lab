@@ -59,6 +59,7 @@ const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode
 @interface _APXLoopBlock : NSObject {
   @package
   void (^_block)(void);
+  NSRunLoop *_loop;  // not retained
   uint32_t _modes;
   BOOL _source;  // a run that ends after a source ends after this one: performSelector:onThread:
 }
@@ -96,6 +97,7 @@ static uint32_t mode_bits(NSArray *modes) {
   NSMutableArray *_timers, *_blocks, *_sources, *_observers;
   unsigned _stops, _wakes, _ports;
   uint32_t _common, _running;  // the common modes; the mode of the innermost run, 0 outside any
+  BOOL _over;  // its thread has ended
   BOOL _waiting, _told, _served;  // told: of this turn's timers and sources; served: a source, in this turn
   NSString *_mode;
 }
@@ -137,11 +139,12 @@ static void drop_performs(NSRunLoop *l);
 }
 NSRunLoop *APXRunLoopOfThread(NSThread *t) {
   if ([t isMainThread]) return [NSRunLoop mainRunLoop];
-  NSMutableDictionary *d = [t threadDictionary];
-  @synchronized(d) {
+  @synchronized(t) {  // the end of the thread takes the dictionary away
+    NSMutableDictionary *d = [t threadDictionary];
     NSRunLoop *loop = [d objectForKey:@"kNSRunLoop"];
     if (!loop) {
       loop = [[[NSRunLoop alloc] init] autorelease];
+      loop->_over = !t || [t isFinished];
       [d setObject:loop forKey:@"kNSRunLoop"];
     }
     return loop;
@@ -253,16 +256,26 @@ static void main_loop_waits(int waiting) {
 }
 
 // ---- Blocks and sources ----
-static BOOL run_block(NSRunLoop *l) {  // the first of this mode
-  _APXLoopBlock *found = nil;
+static void block_ran(_APXLoopBlock **it) {
+  _APXLoopBlock *b = *it;
+  if (!b) return;
+  NSRunLoop *l = b->_loop;
+  [b retain];
   pthread_mutex_lock(&l->_lock);
-  for (_APXLoopBlock *b in l->_blocks) if (active(l, b->_modes)) { found = [b retain]; break; }
-  if (found) [l->_blocks removeObjectIdenticalTo:found];
+  [l->_blocks removeObjectIdenticalTo:b];
+  pthread_mutex_unlock(&l->_lock);
+  [b release];
+}
+// While it runs a block stays with the loop, of no mode, so that no other run finds it: a block that ends the thread does
+// not return here, and APXRunLoopEnd lets go of it.
+static BOOL run_block(NSRunLoop *l) {  // the first of this mode
+  _APXLoopBlock *found __attribute__((cleanup(block_ran))) = nil;
+  pthread_mutex_lock(&l->_lock);
+  for (_APXLoopBlock *b in l->_blocks) if (active(l, b->_modes)) { found = b; b->_modes = 0; break; }
   pthread_mutex_unlock(&l->_lock);
   if (!found) return NO;
   if (found->_source) l->_served = YES;
   found->_block();
-  [found release];
   return YES;
 }
 static BOOL run_sources(NSRunLoop *l, BOOL one) {
@@ -308,15 +321,27 @@ void APXRunLoopTracking(BOOL on) {
 void APXRunLoopPerform(NSRunLoop *l, NSArray *modes, BOOL source, void (^block)(void)) {
   _APXLoopBlock *b = [[_APXLoopBlock alloc] init];
   b->_block = [block copy];
+  b->_loop = l;
   b->_modes = mode_bits(modes);
   b->_source = source;
   pthread_mutex_lock(&l->_lock);
-  [l->_blocks addObject:b];
+  if (!l->_over) [l->_blocks addObject:b];
   l->_wakes++;
   pthread_cond_signal(&l->_cond);
   pthread_mutex_unlock(&l->_lock);
   [b release];
   if (l->_main) apx_main_async(main_block, NULL);
+}
+void APXRunLoopEnd(NSThread *t) {
+  NSRunLoop *l;
+  @synchronized(t) { l = [[t threadDictionary] objectForKey:@"kNSRunLoop"]; }  // one made from now on is over
+  if (!l) return;
+  pthread_mutex_lock(&l->_lock);
+  NSArray *rest = l->_blocks;
+  l->_blocks = [[NSMutableArray alloc] init];
+  l->_over = YES;
+  pthread_mutex_unlock(&l->_lock);
+  [rest release];
 }
 
 // ---- Running ----
