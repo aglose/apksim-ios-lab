@@ -1,5 +1,7 @@
 #ifndef APX_NSURLAUTHENTICATIONCHALLENGE_H
 #define APX_NSURLAUTHENTICATIONCHALLENGE_H
+#include <Foundation/NSArray.h>
+#include <Foundation/NSData.h>
 #include <Foundation/NSError.h>
 @class NSURLResponse;
 typedef struct __SecTrust *SecTrustRef;
@@ -10,7 +12,7 @@ typedef NS_ENUM(NSUInteger, NSURLCredentialPersistence) {
   NSURLCredentialPersistencePermanent,
   NSURLCredentialPersistenceSynchronizable
 };
-@interface NSURLCredential : NSObject <NSCopying>
+@interface NSURLCredential : NSObject <NSSecureCoding, NSCopying>
 + (NSURLCredential *)credentialWithUser:(NSString *)user
                                password:(NSString *)password
                             persistence:(NSURLCredentialPersistence)persistence;
@@ -26,8 +28,11 @@ typedef NS_ENUM(NSUInteger, NSURLCredentialPersistence) {
 @end
 FOUNDATION_EXPORT NSString *const NSURLAuthenticationMethodDefault, *const NSURLAuthenticationMethodHTTPBasic,
     *const NSURLAuthenticationMethodHTTPDigest, *const NSURLAuthenticationMethodServerTrust,
-    *const NSURLAuthenticationMethodClientCertificate;
-@interface NSURLProtectionSpace : NSObject <NSCopying>
+    *const NSURLAuthenticationMethodClientCertificate, *const NSURLAuthenticationMethodNTLM,
+    *const NSURLAuthenticationMethodNegotiate, *const NSURLAuthenticationMethodHTMLForm;
+FOUNDATION_EXPORT NSString *const NSURLProtectionSpaceHTTP, *const NSURLProtectionSpaceHTTPS, *const NSURLProtectionSpaceFTP,
+    *const NSURLProtectionSpaceHTTPProxy, *const NSURLProtectionSpaceHTTPSProxy;
+@interface NSURLProtectionSpace : NSObject <NSSecureCoding, NSCopying>
 - (instancetype)initWithHost:(NSString *)host
                         port:(NSInteger)port
                     protocol:(nullable NSString *)protocol
@@ -39,8 +44,28 @@ FOUNDATION_EXPORT NSString *const NSURLAuthenticationMethodDefault, *const NSURL
 @property(nullable, readonly, copy) NSString *protocol;
 @property(readonly, copy) NSString *authenticationMethod;
 @property(nullable, readonly) SecTrustRef serverTrust;
+@property(nullable, readonly, copy) NSArray<NSData *> *distinguishedNames;
+@property(readonly) BOOL receivesCredentialSecurely;
+@property(readonly) BOOL isProxy;
+@property(nullable, readonly, copy) NSString *proxyType;
+@end
+@class NSURLAuthenticationChallenge;
+@protocol NSURLAuthenticationChallengeSender <NSObject>
+- (void)useCredential:(NSURLCredential *)credential forAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
+- (void)continueWithoutCredentialForAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
+- (void)cancelAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
+@optional
+- (void)performDefaultHandlingForAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
+- (void)rejectProtectionSpaceAndContinueWithChallenge:(NSURLAuthenticationChallenge *)challenge;
 @end
 @interface NSURLAuthenticationChallenge : NSObject
+- (instancetype)initWithProtectionSpace:(NSURLProtectionSpace *)space
+                     proposedCredential:(nullable NSURLCredential *)credential
+                   previousFailureCount:(NSInteger)previousFailureCount
+                        failureResponse:(nullable NSURLResponse *)response
+                                  error:(nullable NSError *)error
+                                 sender:(nullable id<NSURLAuthenticationChallengeSender>)sender;
+@property(nullable, readonly, retain) id<NSURLAuthenticationChallengeSender> sender;
 @property(readonly, copy) NSURLProtectionSpace *protectionSpace;
 @property(nullable, readonly, copy) NSURLCredential *proposedCredential;
 @property(readonly) NSInteger previousFailureCount;
@@ -51,6 +76,14 @@ FOUNDATION_EXPORT NSString *const NSURLAuthenticationMethodDefault, *const NSURL
 @property(class, readonly, strong) NSURLCredentialStorage *sharedCredentialStorage;
 - (void)setDefaultCredential:(NSURLCredential *)credential forProtectionSpace:(NSURLProtectionSpace *)space;
 - (nullable NSURLCredential *)defaultCredentialForProtectionSpace:(NSURLProtectionSpace *)space;
+- (nullable NSDictionary<NSString *, NSURLCredential *> *)credentialsForProtectionSpace:(NSURLProtectionSpace *)space;
+@property(readonly, copy)
+    NSDictionary<NSURLProtectionSpace *, NSDictionary<NSString *, NSURLCredential *> *> *allCredentials;
+- (void)setCredential:(NSURLCredential *)credential forProtectionSpace:(NSURLProtectionSpace *)space;
+- (void)removeCredential:(NSURLCredential *)credential forProtectionSpace:(NSURLProtectionSpace *)space;
+- (void)removeCredential:(NSURLCredential *)credential
+      forProtectionSpace:(NSURLProtectionSpace *)space
+                 options:(nullable NSDictionary<NSString *, id> *)options;
 @end
 NS_ASSUME_NONNULL_END
 #endif

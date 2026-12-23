@@ -3,7 +3,7 @@
 #include <Foundation/NSURLCache.h>
 #include <Foundation/NSURLRequest.h>
 #include <Foundation/NSURLResponse.h>
-@class NSURLProtocol, NSError, NSURLSessionTask;
+@class NSURLProtocol, NSError, NSURLSessionTask, NSURLAuthenticationChallenge;
 NS_ASSUME_NONNULL_BEGIN
 @protocol NSURLProtocolClient <NSObject>
 - (void)URLProtocol:(NSURLProtocol *)protocol
@@ -15,6 +15,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)URLProtocol:(NSURLProtocol *)protocol didLoadData:(NSData *)data;
 - (void)URLProtocolDidFinishLoading:(NSURLProtocol *)protocol;
 - (void)URLProtocol:(NSURLProtocol *)protocol didFailWithError:(NSError *)error;
+- (void)URLProtocol:(NSURLProtocol *)protocol cachedResponseIsValid:(NSCachedURLResponse *)cachedResponse;
+- (void)URLProtocol:(NSURLProtocol *)protocol
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
+- (void)URLProtocol:(NSURLProtocol *)protocol
+    didCancelAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge;
 @end
 @interface NSURLProtocol : NSObject
 - (instancetype)initWithRequest:(NSURLRequest *)request

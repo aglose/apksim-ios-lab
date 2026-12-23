@@ -8,7 +8,8 @@
 #include <Foundation/NSURLError.h>
 #include <Foundation/NSURLRequest.h>
 #include <Foundation/NSURLResponse.h>
-@class NSURLSessionConfiguration, NSURLSessionDataTask, NSURLSessionUploadTask, NSURLSessionDownloadTask, NSURLSessionTask;
+@class NSURLSessionConfiguration, NSURLSessionDataTask, NSURLSessionUploadTask, NSURLSessionDownloadTask, NSURLSessionTask,
+    NSURLSessionWebSocketTask, NSURLSessionStreamTask, NSInputStream, NSDate, NSDateInterval;
 @protocol NSURLSessionDelegate, NSURLSessionTaskDelegate;
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT const int64_t NSURLSessionTransferSizeUnknown;
@@ -34,9 +35,13 @@ FOUNDATION_EXPORT const int64_t NSURLSessionTransferSizeUnknown;
 - (NSURLSessionDataTask *)dataTaskWithURL:(NSURL *)url;
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request fromFile:(NSURL *)fileURL;
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request fromData:(NSData *)bodyData;
+- (NSURLSessionUploadTask *)uploadTaskWithStreamedRequest:(NSURLRequest *)request;
 - (NSURLSessionDownloadTask *)downloadTaskWithRequest:(NSURLRequest *)request;
 - (NSURLSessionDownloadTask *)downloadTaskWithURL:(NSURL *)url;
 - (NSURLSessionDownloadTask *)downloadTaskWithResumeData:(NSData *)resumeData;
+- (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)url;
+- (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)url protocols:(NSArray<NSString *> *)protocols;
+- (NSURLSessionWebSocketTask *)webSocketTaskWithRequest:(NSURLRequest *)request;
 @end
 typedef void (^APXDataTaskCompletion)(NSData *_Nullable data, NSURLResponse *_Nullable response, NSError *_Nullable error);
 typedef void (^APXDownloadTaskCompletion)(NSURL *_Nullable location, NSURLResponse *_Nullable response,
@@ -56,6 +61,8 @@ typedef void (^APXDownloadTaskCompletion)(NSURL *_Nullable location, NSURLRespon
                                     completionHandler:(nullable APXDownloadTaskCompletion)completionHandler;
 - (NSURLSessionDownloadTask *)downloadTaskWithURL:(NSURL *)url
                                 completionHandler:(nullable APXDownloadTaskCompletion)completionHandler;
+- (NSURLSessionDownloadTask *)downloadTaskWithResumeData:(NSData *)resumeData
+                                       completionHandler:(nullable APXDownloadTaskCompletion)completionHandler;
 @end
 typedef NS_ENUM(NSInteger, NSURLSessionTaskState) {
   NSURLSessionTaskStateRunning = 0,
@@ -71,6 +78,10 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 @property(nullable, readonly, copy) NSURLResponse *response;
 @property(nullable, weak) id<NSURLSessionTaskDelegate> delegate;
 @property(readonly, strong) NSProgress *progress;
+@property(nullable, copy) NSDate *earliestBeginDate;
+@property int64_t countOfBytesClientExpectsToSend;
+@property int64_t countOfBytesClientExpectsToReceive;
+@property BOOL prefersIncrementalDelivery;
 @property(readonly) int64_t countOfBytesReceived;
 @property(readonly) int64_t countOfBytesSent;
 @property(readonly) int64_t countOfBytesExpectedToSend;
@@ -89,6 +100,9 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 @end
 @interface NSURLSessionDownloadTask : NSURLSessionTask
 - (void)cancelByProducingResumeData:(void (^)(NSData *_Nullable resumeData))completionHandler;
+@end
+// Web sockets are a gap: the class exists so that apps link.
+@interface NSURLSessionWebSocketTask : NSURLSessionTask
 @end
 @interface NSURLSessionConfiguration : NSObject <NSCopying>
 @property(class, readonly, strong) NSURLSessionConfiguration *defaultSessionConfiguration;
@@ -116,6 +130,40 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 @property(nullable, retain) NSURLCredentialStorage *URLCredentialStorage;
 @property(nullable, retain) NSURLCache *URLCache;
 @property(nullable, copy) NSArray<Class> *protocolClasses;
+@property BOOL shouldUseExtendedBackgroundIdleMode;
+@end
+typedef NS_ENUM(NSInteger, NSURLSessionTaskMetricsResourceFetchType) {
+  NSURLSessionTaskMetricsResourceFetchTypeUnknown,
+  NSURLSessionTaskMetricsResourceFetchTypeNetworkLoad,
+  NSURLSessionTaskMetricsResourceFetchTypeServerPush,
+  NSURLSessionTaskMetricsResourceFetchTypeLocalCache,
+};
+// Times this runner does not measure (the lookup, the handshakes) are nil.
+@interface NSURLSessionTaskTransactionMetrics : NSObject
+@property(readonly, copy) NSURLRequest *request;
+@property(nullable, readonly, copy) NSURLResponse *response;
+@property(nullable, readonly, copy) NSDate *fetchStartDate;
+@property(nullable, readonly, copy) NSDate *domainLookupStartDate;
+@property(nullable, readonly, copy) NSDate *domainLookupEndDate;
+@property(nullable, readonly, copy) NSDate *connectStartDate;
+@property(nullable, readonly, copy) NSDate *secureConnectionStartDate;
+@property(nullable, readonly, copy) NSDate *secureConnectionEndDate;
+@property(nullable, readonly, copy) NSDate *connectEndDate;
+@property(nullable, readonly, copy) NSDate *requestStartDate;
+@property(nullable, readonly, copy) NSDate *requestEndDate;
+@property(nullable, readonly, copy) NSDate *responseStartDate;
+@property(nullable, readonly, copy) NSDate *responseEndDate;
+@property(nullable, readonly, copy) NSString *networkProtocolName;
+@property(readonly, getter=isProxyConnection) BOOL proxyConnection;
+@property(readonly, getter=isReusedConnection) BOOL reusedConnection;
+@property(readonly) NSURLSessionTaskMetricsResourceFetchType resourceFetchType;
+@property(readonly) int64_t countOfRequestBodyBytesSent;
+@property(readonly) int64_t countOfResponseBodyBytesReceived;
+@end
+@interface NSURLSessionTaskMetrics : NSObject
+@property(readonly, copy) NSArray<NSURLSessionTaskTransactionMetrics *> *transactionMetrics;
+@property(readonly, copy) NSDateInterval *taskInterval;
+@property(readonly) NSUInteger redirectCount;
 @end
 typedef NS_ENUM(NSInteger, NSURLSessionAuthChallengeDisposition) {
   NSURLSessionAuthChallengeUseCredential = 0,
@@ -138,9 +186,13 @@ typedef NS_ENUM(NSInteger, NSURLSessionResponseDisposition) {
                                   NSURLCredential *_Nullable credential))completionHandler;
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session;
 @end
-@class NSURLSessionTaskMetrics;
 @protocol NSURLSessionTaskDelegate <NSURLSessionDelegate>
 @optional
+- (void)URLSession:(NSURLSession *)session didCreateTask:(NSURLSessionTask *)task;
+- (void)URLSession:(NSURLSession *)session taskIsWaitingForConnectivity:(NSURLSessionTask *)task;
+- (void)URLSession:(NSURLSession *)session
+                 task:(NSURLSessionTask *)task
+    needNewBodyStream:(void (^)(NSInputStream *_Nullable bodyStream))completionHandler;
 - (void)URLSession:(NSURLSession *)session
                           task:(NSURLSessionTask *)task
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response
@@ -169,6 +221,9 @@ typedef NS_ENUM(NSInteger, NSURLSessionResponseDisposition) {
               dataTask:(NSURLSessionDataTask *)dataTask
     didReceiveResponse:(NSURLResponse *)response
      completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler;
+- (void)URLSession:(NSURLSession *)session
+                 dataTask:(NSURLSessionDataTask *)dataTask
+    didBecomeDownloadTask:(NSURLSessionDownloadTask *)downloadTask;
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data;
 - (void)URLSession:(NSURLSession *)session
              dataTask:(NSURLSessionDataTask *)dataTask
@@ -185,6 +240,10 @@ typedef NS_ENUM(NSInteger, NSURLSessionResponseDisposition) {
                  didWriteData:(int64_t)bytesWritten
             totalBytesWritten:(int64_t)totalBytesWritten
     totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite;
+- (void)URLSession:(NSURLSession *)session
+          downloadTask:(NSURLSessionDownloadTask *)downloadTask
+     didResumeAtOffset:(int64_t)fileOffset
+    expectedTotalBytes:(int64_t)expectedTotalBytes;
 @end
 NS_ASSUME_NONNULL_END
 #endif

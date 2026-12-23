@@ -1,0 +1,401 @@
+// HTTP(S) for NSURLSession, on libcurl. Redirects, cookies, the cache and the callbacks' order are Foundation's business
+// (frameworks/Foundation/net). TLS is always verified: against the system's CAs and the one of --ios-ca-cert.
+#include <curl/curl.h>
+#include <strings.h>
+
+#include "host.h"
+
+enum { TIMED_OUT = -1001, OFFLINE = -1009, CANCELLED = -999, LOST = -1005 };
+
+// Idle multi handles: each keeps its connections open for the next request, and its loaded CA store.
+typedef struct Pooled { struct Pooled *next; CURLM *multi; double since; } Pooled;
+static Pooled *pool;
+static CURLSH *share;  // DNS and TLS sessions
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER, share_locks[CURL_LOCK_DATA_LAST];
+
+static void share_lock(CURL *h, curl_lock_data d, curl_lock_access a, void *u) { (void)h, (void)a, (void)u; pthread_mutex_lock(&share_locks[d]); }
+static void share_unlock(CURL *h, curl_lock_data d, void *u) { (void)h, (void)u; pthread_mutex_unlock(&share_locks[d]); }
+static void init(void) {
+  curl_global_init(CURL_GLOBAL_DEFAULT);
+  for (int i = 0; i < CURL_LOCK_DATA_LAST; i++) pthread_mutex_init(&share_locks[i], NULL);
+  share = curl_share_init();
+  curl_share_setopt(share, CURLSHOPT_LOCKFUNC, share_lock);
+  curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, share_unlock);
+  curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+  curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+}
+static CURLM *take_multi(void) {
+  pthread_mutex_lock(&lock);
+  Pooled *p = pool;
+  if (p) pool = p->next;
+  pthread_mutex_unlock(&lock);
+  CURLM *m = p ? p->multi : curl_multi_init();
+  free(p);
+  return m;
+}
+static void give_multi(CURLM *m) {
+  Pooled *p = malloc(sizeof *p);
+  *p = (Pooled){NULL, m, apx_now()};
+  pthread_mutex_lock(&lock);
+  p->next = pool;
+  pool = p;
+  Pooled **tail = &pool, *old = NULL;  // the ones nobody needed for a while
+  for (int n = 0; *tail && n < 8 && p->since - (*tail)->since < 60; n++) tail = &(*tail)->next;
+  old = *tail;
+  *tail = NULL;
+  pthread_mutex_unlock(&lock);
+  while (old) {
+    Pooled *next = old->next;
+    curl_multi_cleanup(old->multi);
+    free(old);
+    old = next;
+  }
+}
+
+typedef struct {
+  const ApxHttpRequest *req;
+  const ApxHttpStream *s;
+  CURL *curl;
+  char *head;       // header lines of the response being received
+  size_t head_len, head_cap;
+  int status, stopped, responded, digest;
+  curl_off_t up, down;
+  size_t body_pos;
+  double active;    // when something last moved
+} Transfer;
+
+static int check(Transfer *t, int stop) {
+  t->active = apx_now();  // time spent in a callback is not the network's
+  if (stop) t->stopped = 1;
+  return stop;
+}
+static int respond(Transfer *t) {
+  if (t->responded || !t->head) return 0;
+  t->responded = 1;
+  while (t->head_len && t->head[t->head_len - 1] == '\n') t->head[--t->head_len] = 0;
+  return t->s->response ? check(t, t->s->response(t->s->ctx, t->status, t->head)) : 0;
+}
+static int report_sent(Transfer *t, curl_off_t up) {
+  if (up <= t->up) return 0;
+  t->up = up;
+  int64_t total = t->req->body ? (int64_t)t->req->body_len : t->s->read ? t->s->read_len : 0;
+  return t->s->sent ? check(t, t->s->sent(t->s->ctx, up, total)) : 0;
+}
+
+static size_t on_header(char *p, size_t size, size_t n, void *u) {
+  Transfer *t = u;
+  n *= size;
+  size_t len = n;
+  while (len && (p[len - 1] == '\n' || p[len - 1] == '\r')) len--;
+  if (!strncasecmp(p, "HTTP/", 5) && !(t->head_len && t->responded)) {  // a new response: after a 1xx, or during digest
+    long code = 0;
+    curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &code);
+    const char *sp = memchr(p, ' ', len);
+    t->status = sp ? atoi(sp + 1) : (int)code;
+    t->head_len = 0;
+  }
+  if (!len) {
+    if (t->status < 200 || (t->digest && t->status == 401)) return n;
+    curl_off_t up = 0;
+    curl_easy_getinfo(t->curl, CURLINFO_SIZE_UPLOAD_T, &up);
+    return report_sent(t, up) || respond(t) ? 0 : n;
+  }
+  if (t->responded) return n;  // trailers
+  if (t->head_len + len + 2 > t->head_cap) t->head = realloc(t->head, t->head_cap = (t->head_cap + len + 2) * 2);
+  memcpy(t->head + t->head_len, p, len);
+  t->head_len += len;
+  t->head[t->head_len++] = '\n';
+  t->head[t->head_len] = 0;
+  return n;
+}
+static size_t on_data(char *p, size_t size, size_t n, void *u) {
+  Transfer *t = u;
+  n *= size;
+  if (respond(t)) return 0;
+  return t->s->data && check(t, t->s->data(t->s->ctx, (const uint8_t *)p, n)) ? 0 : n;
+}
+static size_t on_read(char *to, size_t size, size_t n, void *u) {
+  Transfer *t = u;
+  n *= size;
+  if (!t->req->body) {
+    int64_t got = t->s->read(t->s->ctx, (uint8_t *)to, n);
+    t->active = apx_now();
+    return got < 0 ? CURL_READFUNC_ABORT : (size_t)got;
+  }
+  size_t left = t->req->body_len - t->body_pos;
+  if (n > left) n = left;
+  memcpy(to, t->req->body + t->body_pos, n);
+  t->body_pos += n;
+  return n;
+}
+static int on_seek(void *u, curl_off_t to, int origin) {  // to send the body again on another connection
+  Transfer *t = u;
+  if (!t->req->body || origin != SEEK_SET) return CURL_SEEKFUNC_CANTSEEK;
+  t->body_pos = to;
+  return CURL_SEEKFUNC_OK;
+}
+static int on_progress(void *u, curl_off_t dt, curl_off_t down, curl_off_t ut, curl_off_t up) {
+  (void)dt, (void)ut;
+  Transfer *t = u;
+  if (down != t->down) t->down = down, t->active = apx_now();
+  return report_sent(t, up);
+}
+static int on_connected(void *u, char *ip, char *local, int port, int lport) {
+  (void)ip, (void)local, (void)port, (void)lport;
+  Transfer *t = u;
+  curl_off_t handshake = 0;
+  struct curl_certinfo *info = NULL;
+  curl_easy_getinfo(t->curl, CURLINFO_APPCONNECT_TIME_T, &handshake);
+  curl_easy_getinfo(t->curl, CURLINFO_CERTINFO, &info);
+  if (!handshake || !info) return CURL_PREREQFUNC_OK;
+  const char *pem[16];
+  int count = 0;
+  for (int i = 0; i < info->num_of_certs && count < 16; i++)
+    for (struct curl_slist *l = info->certinfo[i]; l; l = l->next)
+      if (!strncmp(l->data, "Cert:", 5)) { pem[count++] = l->data + 5; break; }
+  return check(t, t->s->trust(t->s->ctx, pem, count)) ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
+}
+
+static int code_of(CURLcode c, long verify) {
+  switch (c) {
+    case CURLE_OK: return 0;
+    case CURLE_UNSUPPORTED_PROTOCOL: return -1002;
+    case CURLE_URL_MALFORMAT: return -1000;
+    case CURLE_COULDNT_RESOLVE_HOST: return -1003;
+    case CURLE_COULDNT_RESOLVE_PROXY: case CURLE_COULDNT_CONNECT: case CURLE_PROXY: return -1004;
+    case CURLE_OPERATION_TIMEDOUT: return TIMED_OUT;
+    case CURLE_TOO_MANY_REDIRECTS: return -1007;
+    case CURLE_PEER_FAILED_VERIFICATION: return verify == 10 ? -1201 : verify == 9 ? -1204 : -1202;  // X509_V_ERR_*
+    case CURLE_SSL_CERTPROBLEM: return -1206;
+    case CURLE_SSL_CONNECT_ERROR: case CURLE_SSL_CIPHER: case CURLE_USE_SSL_FAILED: case CURLE_SSL_ISSUER_ERROR: return -1200;
+    case CURLE_SSL_CACERT_BADFILE: return -1202;
+    case CURLE_WRITE_ERROR: case CURLE_ABORTED_BY_CALLBACK: return CANCELLED;
+    case CURLE_BAD_CONTENT_ENCODING: return -1015;
+    case CURLE_WEIRD_SERVER_REPLY: return -1017;
+    case CURLE_GOT_NOTHING: case CURLE_RECV_ERROR: case CURLE_SEND_ERROR: case CURLE_PARTIAL_FILE: case CURLE_SEND_FAIL_REWIND:
+    case CURLE_HTTP2: case CURLE_HTTP2_STREAM: return LOST;
+    default: return -1;
+  }
+}
+
+static bool has_header(const char *const *headers, const char *name, const char **value) {
+  size_t n = strlen(name);
+  for (; headers && *headers; headers++) {
+    if (strncasecmp(*headers, name, n) || (*headers)[n] != ':') continue;
+    if (value) *value = *headers + n + 1 + strspn(*headers + n + 1, " ");
+    return true;
+  }
+  return false;
+}
+
+int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile int *cancel, char *text, size_t cap) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, init);
+  if (text && cap) *text = 0;
+  const char *offline = apx_param("noNetwork"), *proxy = apx_param("proxy"), *ca = apx_param("caCert"), *v;
+  if (offline && !strcmp(offline, "1")) return OFFLINE;
+  Transfer t = {.req = req, .s = s, .curl = curl_easy_init(), .digest = s->user != NULL, .active = apx_now()};
+  char message[CURL_ERROR_SIZE] = "";
+  struct curl_slist *headers = NULL;
+  double start = t.active, timeout = req->timeout > 0 ? req->timeout : 60;
+  bool has_body = req->body || s->read;
+#define SET(option, value) curl_easy_setopt(t.curl, CURLOPT_##option, value)
+  SET(URL, req->url);
+  SET(NOSIGNAL, 1L);
+  SET(SHARE, share);
+  SET(ERRORBUFFER, message);
+  SET(PROTOCOLS_STR, "http,https");
+  SET(PATH_AS_IS, 1L);
+  SET(CONNECTTIMEOUT_MS, (long)(timeout * 1000));
+  SET(SUPPRESS_CONNECT_HEADERS, 1L);
+  if (req->follow_redirects) {
+    SET(FOLLOWLOCATION, 1L);
+    SET(MAXREDIRS, 20L);
+  }
+  // CAs one by one from the system's hashed folder: the whole bundle would be parsed for every new connection.
+  const curl_version_info_data *built = curl_version_info(CURLVERSION_NOW);
+  SET(CAPATH, built->capath ? built->capath : "/etc/ssl/certs");
+  if (ca) SET(CAINFO, ca);
+  // Without either, curl follows the environment's http_proxy, HTTPS_PROXY and no_proxy.
+  if (!proxy || !*proxy) proxy = s->proxy;
+  if (proxy && *proxy) {
+    SET(PROXY, proxy);
+    SET(NOPROXY, "");
+  }
+
+  if (!strcasecmp(req->method, "HEAD")) SET(NOBODY, 1L);
+  else if (has_body) {
+    int64_t len = req->body ? (int64_t)req->body_len : s->read_len;
+    SET(POST, 1L);
+    SET(READFUNCTION, on_read);
+    SET(READDATA, &t);
+    SET(SEEKFUNCTION, on_seek);
+    SET(SEEKDATA, &t);
+    SET(POSTFIELDSIZE_LARGE, (curl_off_t)len);
+    if (len < 0) headers = curl_slist_append(headers, "Transfer-Encoding: chunked");
+    if (strcmp(req->method, "POST")) SET(CUSTOMREQUEST, req->method);
+  } else SET(CUSTOMREQUEST, req->method);
+  if (!has_header(req->headers, "Content-Type", NULL)) headers = curl_slist_append(headers, "Content-Type:");  // not curl's own
+  headers = curl_slist_append(headers, "Expect:");
+  SET(ACCEPT_ENCODING, has_header(req->headers, "Accept-Encoding", &v) ? v : !strncasecmp(req->url, "https:", 6) ? "gzip, deflate, br" : "gzip, deflate");
+  for (const char *const *h = req->headers; h && *h; h++) {
+    if (!strncasecmp(*h, "Accept-Encoding:", 16) || !strncasecmp(*h, "Content-Length:", 15)) continue;
+    const char *colon = strchr(*h, ':');
+    if (colon && !colon[1 + strspn(colon + 1, " ")]) {  // curl's spelling of a header without a value
+      char *empty = strdup(*h);
+      empty[colon - *h] = ';';
+      empty[colon - *h + 1] = 0;
+      headers = curl_slist_append(headers, empty);
+      free(empty);
+    } else headers = curl_slist_append(headers, *h);
+  }
+  SET(HTTPHEADER, headers);
+  if (s->user) {
+    SET(HTTPAUTH, (long)CURLAUTH_DIGEST);
+    SET(USERNAME, s->user);
+    SET(PASSWORD, s->password ? s->password : "");
+  }
+
+  SET(HEADERFUNCTION, on_header);
+  SET(HEADERDATA, &t);
+  SET(WRITEFUNCTION, on_data);
+  SET(WRITEDATA, &t);
+  SET(NOPROGRESS, 0L);
+  SET(XFERINFOFUNCTION, on_progress);
+  SET(XFERINFODATA, &t);
+  if (s->trust) {
+    SET(CERTINFO, 1L);
+    SET(PREREQFUNCTION, on_connected);
+    SET(PREREQDATA, &t);
+  }
+
+  CURLM *multi = take_multi();
+  curl_multi_add_handle(multi, t.curl);
+  int error = 0, running = 1;
+  CURLcode done = CURLE_OK;
+  while (!error) {
+    if (curl_multi_perform(multi, &running)) { error = -1; break; }
+    CURLMsg *m;
+    int left;
+    bool finished = false;
+    while ((m = curl_multi_info_read(multi, &left))) if (m->msg == CURLMSG_DONE) done = m->data.result, finished = true;
+    if (finished) break;
+    if (cancel && *cancel) error = CANCELLED;
+    else if (offline && *offline == '1') error = LOST;
+    else if (apx_now() - t.active > timeout || (s->resource_timeout > 0 && apx_now() - start > s->resource_timeout)) error = TIMED_OUT;
+    else curl_multi_poll(multi, NULL, 0, 50, NULL);  // 50 ms: how soon a cancel is noticed
+    offline = apx_param("noNetwork");
+  }
+  long verify = 0;
+  curl_easy_getinfo(t.curl, CURLINFO_SSL_VERIFYRESULT, &verify);
+  if (!error) error = t.stopped ? CANCELLED : code_of(done, verify);
+  if (!error && respond(&t)) error = CANCELLED;  // a response without a body, in digest mode
+  if (error && text && cap) snprintf(text, cap, "%s", *message ? message : curl_easy_strerror(done));
+  curl_multi_remove_handle(multi, t.curl);
+  curl_easy_cleanup(t.curl);
+  curl_slist_free_all(headers);
+  give_multi(multi);
+  free(t.head);
+  return error;
+}
+
+// ---- The whole response at once ----
+static int all_response(void *ctx, int status, const char *headers) {
+  ApxHttpResponse *r = ctx;
+  r->status = status;
+  free(r->headers);
+  const char *lines = strchr(headers, '\n');  // after the status line
+  r->headers = strdup(lines ? lines + 1 : "");
+  return 0;
+}
+static int all_data(void *ctx, const uint8_t *bytes, size_t n) {
+  ApxHttpResponse *r = ctx;
+  size_t cap = r->body_len ? (size_t)1 << (64 - __builtin_clzl(r->body_len)) : 0;  // a power of two above body_len
+  if (!r->body || r->body_len + n + 1 > cap) {
+    size_t want = r->body_len + n + 1;
+    uint8_t *p = realloc(r->body, (size_t)1 << (64 - __builtin_clzl(want)));
+    if (!p) return 1;
+    r->body = p;
+  }
+  memcpy(r->body + r->body_len, bytes, n);
+  r->body_len += n;
+  r->body[r->body_len] = 0;
+  return 0;
+}
+ApxHttpResponse *apx_http(const ApxHttpRequest *req, volatile int *cancel) {
+  ApxHttpResponse *r = calloc(1, sizeof *r);
+  char text[256];
+  ApxHttpRequest q = *req;
+  if (!q.method) q.method = q.body ? "POST" : "GET";
+  r->final_url = strdup(q.url);
+  // Redirects one by one, to know the last URL.
+  const char *body_method = q.method;
+  for (int hop = 0; !r->error; hop++) {
+    q.follow_redirects = 0;
+    q.url = r->final_url;
+    q.method = body_method;
+    free(r->body);
+    r->body = NULL;
+    r->body_len = 0;
+    r->error = apx_http_stream(&q, &(ApxHttpStream){.ctx = r, .response = all_response, .data = all_data}, cancel, text, sizeof text);
+    if (r->error || !req->follow_redirects || (r->status != 301 && r->status != 302 && r->status != 303 && r->status != 307 && r->status != 308)) break;
+    char *to = NULL;
+    for (char *h = r->headers; h && *h; h = strchr(h, '\n') ? strchr(h, '\n') + 1 : NULL)
+      if (!strncasecmp(h, "location:", 9)) {
+        h += 9 + strspn(h + 9, " ");
+        to = strndup(h, strcspn(h, "\n"));
+        break;
+      }
+    if (!to) break;
+    if (hop == 20) r->error = -1007;
+    CURLU *u = curl_url();
+    char *next = NULL;
+    curl_url_set(u, CURLUPART_URL, r->final_url, 0);
+    if (curl_url_set(u, CURLUPART_URL, to, CURLU_URLENCODE) || curl_url_get(u, CURLUPART_URL, &next, 0)) r->error = -1000;
+    else {
+      free(r->final_url);
+      r->final_url = strdup(next);
+    }
+    curl_free(next);
+    curl_url_cleanup(u);
+    free(to);
+    if (r->status == 303 || (r->status != 307 && r->status != 308 && !strcmp(q.method, "POST"))) {
+      if (strcmp(q.method, "HEAD")) body_method = "GET";
+      q.body = NULL;
+      q.body_len = 0;
+    }
+  }
+  if (r->error) r->error_text = strdup(text);
+  return r;
+}
+void apx_http_free(ApxHttpResponse *r) {
+  if (!r) return;
+  free(r->error_text);
+  free(r->final_url);
+  free(r->headers);
+  free(r->body);
+  free(r);
+}
+
+// ---- Threads ----
+extern void apx_autorelease_thread_exit(void);
+typedef struct { apx_fn fn; void *ctx; } Job;
+static void *run(void *arg) {
+  Job j = *(Job *)arg;
+  free(arg);
+  pthread_setname_np(pthread_self(), "network");
+  j.fn(j.ctx);
+  apx_autorelease_thread_exit();
+  return NULL;
+}
+void apx_worker(apx_fn fn, void *ctx) {
+  Job *j = malloc(sizeof *j);
+  *j = (Job){fn, ctx};
+  pthread_attr_t a;
+  pthread_t t;
+  pthread_attr_init(&a);
+  pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+  pthread_attr_setstacksize(&a, 1 << 20);
+  if (pthread_create(&t, &a, run, j)) apx_fail(134, "cannot start a network thread");
+  pthread_attr_destroy(&a);
+}

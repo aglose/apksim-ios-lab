@@ -338,7 +338,7 @@ final class Session {
 
   /** Whether a tab may ask for this device: a built-in one, a size serve was given a name for, or the app's own default. */
   static boolean deviceAllowed(Serve serve, Catalog.App app, String name) {
-    return DEVICES.contains(name) || IOS_DEVICES.contains(name) || serve.deviceSizes.containsKey(name) || name.equals(appDevice(app))
+    return DEVICES.contains(name) || IOS_DEVICES.contains(name) && serve.catalog.meta(app).isIos() || serve.deviceSizes.containsKey(name) || name.equals(appDevice(app))
         || Serve.skins().stream().anyMatch(k -> k.device.equals(name))  // a skin's device (issue 246)
         // On a visitor's own Mac, any device a skin may name: a page's server skin starts there on its device.
         || serve.beam && Catalog.skinDevice(name);
@@ -474,7 +474,20 @@ final class Session {
     if (ended) return;  // the tab left while the app downloaded
     launchApk = apk;
     appMeta = serve.catalog.metaOfPath(apk, app.name());
-    if (!isIos()) {
+    if (isIos()) {
+      // Known only now for a build that has just been downloaded: Serve asks this of the others before the session.
+      String why = appMeta.encrypted() || "unsupported".equals(appMeta.recommendedBackend())
+          ? appMeta.supportReason() != null ? appMeta.supportReason() : "this iOS build cannot be run" : null;
+      // The Mac's owner was asked by the name the page gave, and told that an app not named as iOS's runs in the sandbox.
+      if (why == null && serve.beam && !dev.apksim.ios.IosArchive.isIosArchiveName(app.name())) {
+        why = "the page named this iOS build " + app.name() + ": it runs here only under a name ending in .ipa or .app.zip";
+      }
+      if (why == null && !Serve.localIosSupported()) serve.offerBeam(ws, appMeta);
+      if (why != null || !Serve.localIosSupported()) {
+        stop(why != null ? "ios-unsupported" : "beam-required", why != null ? why : Serve.IOS_NEEDS_MAC);
+        return;
+      }
+    } else {
       // An APK whose cache is being warmed in the background: wait for it (a launch beside it would translate twice).
       serve.warmer.await(app, apk, what -> ws.sendText("p " + what), () -> ended);
       if (ended) return;
@@ -577,7 +590,7 @@ final class Session {
     cmd.add(customRunner ? runner : serve.launcher.toString());
     cmd.addAll(serve.beam ? List.of("--window", "hidden") : List.of("--headless"));
     if (seedSlot != null) cmd.addAll(List.of("--data-slots", seedSlot, "--control", "auto"));
-    else cmd.addAll(List.of("--fresh", "--data-slots", serve.home, "--control", "auto"));
+    else cmd.addAll(List.of("--fresh", "--data-slots", takeIosSlot(), "--control", "auto"));
     // The apksim launcher reads APKSIM_STATE from the environment (and rejects --state);
     // only an external custom runner script expects --state directly on argv.
     if (customRunner) cmd.addAll(List.of("--state", serve.state.toString()));
@@ -607,6 +620,13 @@ final class Session {
           new dev.apksim.net.StandaloneProxy.Options(0, netProfile == null ? "online" : netProfile,
               null, null, inspecting(), false, inspecting() ? this::onIosProxyEvent : null));
       this.iosProxy = proxy;
+      if (ended) closeIosProxy();  // stop() may have looked for it a moment ago
+      // What the tab asked of the network while the app downloaded is for the proxy, not the runner.
+      List<Map.Entry<String, Consumer<String>>> asked = new ArrayList<>();
+      synchronized (replies) {
+        early.removeIf(e -> e.getKey().startsWith("network ") && asked.add(e));
+      }
+      for (Map.Entry<String, Consumer<String>> e : asked) if (!refusedOffline(e.getKey())) e.getValue().accept(proxy.command(e.getKey()));
       cmd.addAll(List.of("--ios-net-proxy", proxy.hostPort()));
       cmd.addAll(List.of("--ios-ca-cert", proxy.caCertPath().toString()));
     }
@@ -625,6 +645,49 @@ final class Session {
     return cmd;
   }
 
+  /** This session's iOS data slot among the server's: its number and, against another server on the state folder, its lock. */
+  private int iosSlot = -1;
+  private FileChannel iosSlotLock;
+
+  /**
+   * The `--data-slots` name of this session's own. An Android instance takes the first free slot of the name it is
+   * given; an iOS runner always the same one, which `--fresh` and the end of the session then empty under another's app.
+   */
+  private synchronized String takeIosSlot() throws IOException {
+    if (ended) throw new IOException("the session ended before the app started");
+    Path dir = Files.createDirectories(serve.state.resolve(serve.home + "/ios-slots"));
+    for (int i = 0; iosSlot < 0; i++) {
+      // This server's own are looked up first: closing a second channel on a file would drop the first one's lock on it.
+      if (!serve.iosSlots.add(i)) continue;
+      FileChannel ch = null;
+      try {
+        ch = FileChannel.open(dir.resolve(i + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        if (ch.tryLock() != null) {
+          iosSlot = i;
+          iosSlotLock = ch;
+        }
+      } finally {
+        if (iosSlot < 0) {
+          serve.iosSlots.remove(i);
+          if (ch != null) ch.close();
+        }
+      }
+    }
+    return iosSlot == 0 ? serve.home : serve.home + "-" + iosSlot;
+  }
+
+  /** Once the slot is erased. */
+  private synchronized void releaseIosSlot() {
+    if (iosSlot < 0) return;
+    try {
+      iosSlotLock.close();
+    } catch (IOException e) {
+      // it goes with the process
+    }
+    serve.iosSlots.remove(iosSlot);
+    iosSlot = -1;
+  }
+
   private static String lastOption(List<String> list, String flag, String fallback) {
     int i = list.lastIndexOf(flag);
     return i >= 0 && i + 1 < list.size() ? list.get(i + 1) : fallback;
@@ -636,6 +699,13 @@ final class Session {
       ws.sendText("n e " + jsonLine);
       for (Outbox w : inspectors) w.send("n e " + jsonLine);
     }
+  }
+
+  /** Whether this is a tab's command for a network an iOS app is not to have, and said so: `--no-network` is only its proxy's profile. */
+  private boolean refusedOffline(String cmd) {
+    if (!isIos() || !serve.noNetwork || !cmd.matches("network (?!status$|failures$|reconnect$).*")) return false;
+    ws.sendText("r refused: network (this server runs apps without network: --no-network)");
+    return true;
   }
 
   private void closeIosProxy() {
@@ -906,9 +976,11 @@ final class Session {
   private void importIosSeed(Path tmpZip) {
     try {
       String reply = ask("import-data " + tmpZip.toAbsolutePath(), 30_000);
+      if (reply == null || !reply.startsWith("ok")) throw new IOException(String.valueOf(reply));
       logLine("[serve] iOS import-data: " + reply);
     } catch (IOException | RuntimeException e) {
       logLine("[serve] iOS import-data failed: " + e.getMessage());
+      ws.sendText("r the data moved here could not be given to the app: it starts without it");
     }
   }
 
@@ -3097,6 +3169,7 @@ final class Session {
       ws.sendText("r refused: logcat (this server does not allow the app's log in the session's log: --allow-logcat)");
       return;
     }
+    if (refusedOffline(text.strip())) return;
     String cmd = check(text);
     if (cmd == null && text.strip().matches("logcat (on|off)")) cmd = text.strip();
     if (cmd == null && serve.beam) cmd = checkBeam(text);
@@ -3632,7 +3705,7 @@ final class Session {
     if (t.matches("maxfps ([1-9]|[1-9][0-9]|1[01][0-9]|120)")) return t;
     if (t.matches("rotate (left|right|portrait|landscape)")) return t;
     if (t.matches("appearance (dark|light|toggle)")) return t;
-    if (t.matches("device (" + String.join("|", DEVICES) + "|" + String.join("|", IOS_DEVICES) + ")")) return t;
+    if (t.matches("device (" + String.join("|", DEVICES) + ")")) return t;
     if (t.matches("fold (open|half|closed|toggle|angle (1[0-7][0-9]|180|[1-9]?[0-9]))")) return t;
     if (t.matches("permission (allow|deny|reset|(?:grant|revoke) [A-Za-z0-9_.-]{1,64})")) return t;
     if (t.matches("biometrics (enroll|unenroll|match|nomatch|cancel)")) return t;
@@ -4282,6 +4355,7 @@ final class Session {
       eraseOrKeep();
     } finally {
       closeSavedLock();
+      releaseIosSlot();
       if (serve.kept != null) serve.kept.release(keepId);
       if (!serve.beam) serve.releaseSeed(seedSlot);  // packed and erased: another server's sweep may look at it now
       if (seedSlot != null) {  // its saved session may be opened again now
