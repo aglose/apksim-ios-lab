@@ -344,6 +344,7 @@ static void guarded(void (^NS_NOESCAPE what)(void)) {
 @implementation XCTRunner {
   NSArray<NSArray *> *_all;
   NSUInteger _class, _test;
+  NSMutableArray<XCTestCase *> *_ran;  // XCTest's suites keep every test case, and a test may still get calls after its end
   int _run, _failed, _skipped;
   UIButton *_said;
 }
@@ -364,6 +365,7 @@ static void guarded(void (^NS_NOESCAPE what)(void)) {
 - (void)start {
   _said.hidden = YES;
   _all = all_tests();
+  _ran = [NSMutableArray array];
   [self performSelector:@selector(next) withObject:nil afterDelay:0];
 }
 - (void)next {  // each test in its own turn of the run loop, and never in a block of the main queue, which would then not run while it waits
@@ -384,6 +386,7 @@ static void guarded(void (^NS_NOESCAPE what)(void)) {
 - (void)run:(NSString *)name of:(Class)c {
   SEL test = NSSelectorFromString(name);
   XCTestCase *one = [c new];
+  [_ran addObject:one];
   current = one;
   currentName = [NSString stringWithFormat:@"%@ %@", c, name];
   one->_invocation = [NSInvocation invocationWithMethodSignature:[one methodSignatureForSelector:test]];

@@ -9,11 +9,14 @@ SOURCES     sources, a prefix header (.pch) or folders to include, as globs belo
 import functools
 import hashlib
 import pathlib
+import re
 import shutil
 
 import fetch
 
 HERE = pathlib.Path(__file__).resolve().parent
+# without: globs of files that are left out. flags: more for the compiler. absent: frameworks that nobody has, with their declarations in absent/.
+# module: its name for @import. link: libraries of build/ that it needs.
 LIBRARIES = {
     "AFNetworking": {"sources": ["AFNetworking/*.m", "UIKit+AFNetworking/*.m"], "headers": ["AFNetworking/*.h", "UIKit+AFNetworking/*.h"], "framework": True},
     "SDWebImage": {"sources": ["SDWebImage/Core/*.m", "SDWebImage/Private/*.m"], "headers": ["SDWebImage/Core/*.h", "WebImage/SDWebImage.h"],
@@ -25,6 +28,19 @@ LIBRARIES = {
                                                                                     "Sources/CocoaLumberjack/Supporting Files/*.h"]},
     "XCTest": {"own": "xctest", "sources": ["*.m"], "headers": ["XCTest/*.h"]},  # ours: an app with it runs the tests of its SOURCES
     "Mantle": {"sources": ["Mantle/*.m", "Mantle/extobjc/*.m"], "headers": ["Mantle/include/*.h"], "private": ["Mantle/extobjc/include"], "framework": True},
+    "FLEX": {"sources": ["Classes/**/*.m", "Classes/**/*.c", "Classes/**/*.mm"], "headers": ["Classes/**/*.h"], "framework": True, "absent": ["SceneKit"],
+             "link": ["libc++.1.dylib"]},
+    "ReactiveObjC": {"sources": ["ReactiveObjC/*.m", "ReactiveObjC/*.d", "ReactiveObjC/extobjc/*.m"], "headers": ["ReactiveObjC/*.h", "ReactiveObjC/extobjc/*.h"],
+                     "without": [f"ReactiveObjC/*{s}*" for s in ("AppKit", "NSControl", "NSText")], "framework": True},
+    "KVOController": {"sources": ["FBKVOController/*.m"], "headers": ["FBKVOController/*.h"]},
+    "JSONModel": {"sources": ["JSONModel/**/*.m"], "headers": ["JSONModel/**/*.h"], "module": "JSONModel", "framework": True},
+    "MJExtension": {"sources": ["MJExtension/*.m"], "headers": ["MJExtension/*.h"], "module": "MJExtension", "framework": True},
+    "GCDWebServer": {"sources": ["GCDWeb*/**/*.m"], "headers": ["GCDWeb*/**/*.h"], "flags": ["-D__GCDWEBSERVER_ENABLE_TESTING__"],
+                     "without": ["GCDWebDAVServer/*"]},
+    "CocoaAsyncSocket": {"sources": ["Source/GCD/*.m"], "headers": ["Source/GCD/*.h"], "module": "CocoaAsyncSocket"},
+    "SSZipArchive": {"sources": ["SSZipArchive/*.m", "SSZipArchive/minizip/*.c", "SSZipArchive/minizip/compat/*.c"], "headers": ["SSZipArchive/*.h", "SSZipArchive/include/*.h"],
+                     "flags": ["-DHAVE_ARC4RANDOM_BUF", "-DHAVE_ICONV", "-DHAVE_INTTYPES_H", "-DHAVE_PKCRYPT", "-DHAVE_STDINT_H", "-DHAVE_WZAES", "-DHAVE_ZLIB", "-DZLIB_COMPAT"]},
+    "WebViewJavascriptBridge": {"sources": ["WebViewJavascriptBridge/*.m"], "headers": ["WebViewJavascriptBridge/*.h"]},
 }
 
 
@@ -51,6 +67,18 @@ def flags(b):
     return ["-fmodules", f"-fmodules-cache-path={module_cache(b.OUT, b.SDK)}"]
 
 
+def probes(source, folder):
+    """The header that Xcode's `dtrace -h` makes of a .d file with D probes: nothing traces an app here, so no probe is ever on."""
+    text = source.read_text()
+    provider = re.search(r"provider (\w+)", text)[1].upper()
+    out = "".join(f"#define {provider}_{probe.upper()}_ENABLED() (0)\n#define {provider}_{probe.upper()}(...) ((void)0)\n"
+                  for probe in re.findall(r"probe (\w+)", text))
+    folder.mkdir(parents=True, exist_ok=True)
+    header = folder / f"{source.stem}.h"
+    if not header.exists() or header.read_text() != out:
+        header.write_text(out)
+
+
 class Parts:
     """What build_app adds to an app: b is the module build.py."""
 
@@ -63,8 +91,9 @@ class Parts:
         self.sources = [p for p in self.extra if p.suffix in (".m", ".c")]
         self.pch = [p for p in self.extra if p.suffix == ".pch"]
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
-        self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent)), "-Wno-everything"]
+        self.flags = [*flags(b), *(x for n in self.names for d in (self.public(n).parent, self.public(n)) for x in ("-I", d)), "-Wno-everything"]
         self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
+        self.flags += [f"-fmodule-map-file={self.module(n)}" for n in self.names if "module" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
 
     def root(self, name):
@@ -78,11 +107,15 @@ class Parts:
             raise SystemExit(f"thirdparty: nothing matches {pattern} below {root}")
         return found
 
+    def files(self, lib, root, kind):
+        out = {p for g in lib.get("without", []) for p in self.glob(root, g)}
+        return [p for g in lib[kind] for p in self.glob(root, g) if p not in out]
+
     def public(self, name):
         """The folder that makes #import <Library/Header.h> work, which CocoaPods makes too."""
         lib = LIBRARIES[name]
         to = self.b.OUT / "thirdparty" / "headers" / name / lib.get("folder", name)
-        want = {h.name: h for g in lib["headers"] for h in self.glob(self.root(name), g)}
+        want = {h.name: h for h in self.files(lib, self.root(name), "headers")}
         if {p.name: p.resolve() for p in to.glob("*")} != {n: h.resolve() for n, h in want.items()}:
             shutil.rmtree(to, ignore_errors=True)
             to.mkdir(parents=True)
@@ -90,15 +123,37 @@ class Parts:
                 (to / n).symlink_to(h.resolve())  # not a copy: #import tells files apart, not contents
         return to
 
+    def module(self, name):
+        """For @import, as CocoaPods makes one of every library."""
+        path = self.b.OUT / "thirdparty" / "made" / name / "module.modulemap"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'module {LIBRARIES[name]["module"]} {{ umbrella "{self.public(name)}" export * module * {{ export * }} }}\n')
+        return path
+
+    def links(self, name):
+        """What the linker is told for a library: other libraries, and the classes that nobody has."""
+        lib = LIBRARIES[name]
+        gone = "".join(p.read_text() for f in lib.get("absent", []) for p in (HERE / "absent" / f).glob("*.h"))
+        return [*(self.b.OUT / p for p in lib.get("link", [])),
+                *(x for c in re.findall(r"@interface (\w+) :", gone) for x in ("-U", f"_OBJC_CLASS_$_{c}", "-U", f"_OBJC_METACLASS_$_{c}"))]
+
     def libraries(self):
         """[(name, objects, as a framework)], compiled."""
         out = []
         for name in self.names:
             lib, root, public = LIBRARIES[name], self.root(name), self.public(name)
-            srcs = [p for g in lib["sources"] for p in self.glob(root, g)]
-            own = [x for d in [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs})] for x in ("-I", d)]
+            srcs = [p for p in self.files(lib, root, "sources") if p.suffix != ".d"]
+            made = self.b.OUT / "thirdparty" / "made" / name
+            for p in {*self.files(lib, root, "sources")} - {*srcs}:
+                probes(p, made)
+            folders = [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs}), made, *[HERE / "absent"] * ("absent" in lib)]
+            own = [x for d in folders for x in ("-I", d)]
             key = self.b.stamp([*self.b.SDK.rglob("*.h"), *root.rglob("*.h")])
-            cc = [self.b.tool("clang"), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc"]
-            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, lambda s: [*cc, *flags(self.b), "-I", public.parent, *own], key)
+            cc = [*self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc", *lib.get("flags", [])]
+
+            def command(source):
+                kind = self.b.cxx_flags("gnu++17") if source.suffix == ".mm" else flags(self.b)
+                return [self.b.tool("clang"), *kind, *cc, "-I", public.parent, *own]
+            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, command, key)
             out.append((name, objs, lib.get("framework", False)))
         return out

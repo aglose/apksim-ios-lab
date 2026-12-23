@@ -277,9 +277,9 @@ def build_app(folder):
 
     embedded, static = [], []
 
-    def embed(name, objects):
+    def embed(name, objects, more=()):
         dylib = stage / "Frameworks" / f"{name}.framework" / name
-        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded)
+        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded, *more)
         with (dylib.parent / "Info.plist").open("wb") as f:
             plistlib.dump({"CFBundleExecutable": name, "CFBundleName": name, "CFBundlePackageType": "FMWK",
                            "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{name}"}, f, fmt=plistlib.FMT_BINARY)
@@ -287,9 +287,9 @@ def build_app(folder):
 
     for lib, objects, framework in third.libraries() if third else []:
         if framework:
-            embed(lib, objects)
+            embed(lib, objects, third.links(lib))
         else:
-            static += objects
+            static += [*objects, *third.links(lib)]
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
         embed(d.name, [objs.pop(p) for p in srcs if d in p.parents])
     link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *static, *embedded)
