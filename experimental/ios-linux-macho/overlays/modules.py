@@ -48,6 +48,10 @@ MODULES = {
 
 # {"<Module>/<file>": [(old text, new text)]}
 PATCHES = {
+    # <float.h>'s are in a library of their own since, _Builtin_float, which has them under the same symbols.
+    "Darwin/Darwin.swift.gyb": [("@_exported import Darwin // Clang module\n", "@_exported import Darwin // Clang module\n@_exported import _Builtin_float\n"),
+                                ("//  Constants defined by <float.h>\n", "#if false\n"),
+                                ("// Macros defined in bsd/sys/proc.h that", "#endif\n// Macros defined in bsd/sys/proc.h that")],
     # The initializer that newer versions of it leave in programs.
     "Dispatch/Block.swift": [("\t// Used by DispatchQueue.synchronously<T>", """\t@usableFromInline internal init(flags: DispatchWorkItemFlags, block: @escaping @convention(block) () -> Void) {
 \t\t_block = _swift_dispatch_block_create_with_qos_class(

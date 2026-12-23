@@ -210,10 +210,12 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
   reporting = true;
   const ucontext_t *u = context;
   const mcontext_t *m = &u->uc_mcontext;
-  char at[512], why[700];
+  char at[512], why[2048];
   apx_symbolize((void *)m->pc, at, sizeof at);
   bool overflow = sig == SIGSEGV && llabs((int64_t)((uint64_t)info->si_addr - m->sp)) < 65536 && (uint64_t)info->si_addr > 4096;
   if (sig == SIGABRT && abort_message) snprintf(why, sizeof why, "%s", abort_message);
+  else if (sig == SIGSEGV && apx_missing_at(info->si_addr))
+    snprintf(why, sizeof why, "the app used %s, which the Linux runner does not have, in %s", apx_swift_name(apx_missing_at(info->si_addr)), at);
   else if ((sig == SIGTRAP || sig == SIGABRT || sig == SIGILL) && crash_info(why, sizeof why)) {}
   else snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
   fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
@@ -810,6 +812,10 @@ int main(int argc, char **argv) {
   char *exec = apx_plist_string(path, "CFBundleExecutable"), *id = apx_plist_string(path, "CFBundleIdentifier");
   if (!exec || strchr(exec, '/')) die("%s: no usable CFBundleExecutable in Info.plist", bundle);
   if (!id || strchr(id, '/') || id[0] == '.') die("%s: no usable CFBundleIdentifier in Info.plist", bundle);
+  char *minimum = apx_plist_string(path, "MinimumOSVersion");
+  // iOS would not install it. It starts here, and what it uses of the newer system is a gap when it does.
+  if (minimum && atoi(minimum) > APX_IOS_MAJOR) fprintf(stderr, "[apksim] the app is made for iOS %s and later; the runner is iOS %d\n", minimum, APX_IOS_MAJOR);
+  free(minimum);
   apx_set_param("bundlePath", bundle);
   apx_set_param("bundleId", id);
   apx_set_param("execName", exec);
