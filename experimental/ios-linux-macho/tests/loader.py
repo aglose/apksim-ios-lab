@@ -188,6 +188,32 @@ def main():
                            ("past the address space", (b"__DATA", 0, 2 ** 64 - 4096)), ("past the file", (b"__TEXT", 2, 2 ** 63))):
             rc, text = segment(*args)
             check(what, rc == 1 and "damaged" in text, text)
+
+        # A library with nothing but re-exports and one import: `names` is the table of names, which the import's begins.
+        def library(exports, names=b"\0"):
+            nodes, trie = {}, b""
+            for _ in range(3):  # until the offsets fit
+                trie = b"\0" + bytes([len(exports)]) + b"".join(k + b"\0" + bytes([nodes.get(k, 0)]) for k in exports)
+                for k, other in exports.items():
+                    nodes[k] = len(trie)
+                    node = b"\x08\0" + other + b"\0" if other else b"\0\x10"  # another name's, or something at 16
+                    trie += bytes([len(node)]) + node + b"\0"
+            fixups = struct.pack("<7I", 0, 28, 32, 36, 1, 1, 0) + struct.pack("<2I", 0, 0xfe) + names
+            fixups += b"\0" * (-len(fixups) % 8)
+            segments = b"".join(struct.pack("<2I16s4Q4I", 0x19, 72, name, at, 0x4000, at, size, 5, 5, 0, 0)
+                                for name, at, size in ((b"__TEXT", 0, 0x4000), (b"__LINKEDIT", 0x4000, len(fixups + trie))))
+            cmds = segments + struct.pack("<4I", 0x80000034, 16, 0x4000, len(fixups)) + struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
+            p = t / "library"
+            p.write_bytes((struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 4, len(cmds), 0, 0) + cmds).ljust(0x4000, b"\0") + fixups + trie)
+            return run("macho", 1, 1, p)
+        for what, exports, found in (("a name of its own", {b"_main": b""}, True), ("another name", {b"_main": b"_a", b"_a": b"_b", b"_b": b""}, True),
+                                     ("two names of each other", {b"_main": b"_a", b"_a": b"_main"}, False),
+                                     ("names of each other", {b"_main": b"_a", b"_a": b"_b", b"_b": b"_a"}, False)):
+            rc, text = library(exports)
+            check(f"re-export: {what}", rc == 0 and ("_main found" if found else "_main not found") in text, text)
+        for name, gap in ((b"_kThing\0", "constant kThing"), (b"_\0kThing\0", ""), (b"\0kThing\0", ""), (b"\0", "")):
+            rc, text = library({b"_main": b""}, name)
+            check(f"an import called {name}", rc == 0 and text.endswith(f"gap: {gap}".strip()), text)
         jobs = os.cpu_count() or 2
         fixtures = []
         for f in ("DemoApp", "MultiScreenApp"):

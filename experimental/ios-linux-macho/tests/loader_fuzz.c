@@ -24,7 +24,8 @@ void apx_fail(int code, const char *fmt, ...) {
 int apx_argc;
 char **apx_argv;
 void apx_log(const char *l) { (void)l; }
-void apx_gap(const char *l) { (void)l; }
+static char gap[256];
+void apx_gap(const char *l) { snprintf(gap, sizeof gap, "%s", l); }
 const char *apx_param(const char *k) { return strcmp(k, "bundlePath") ? NULL : "/nonexistent"; }
 void apx_objc_add_image(ApxImage *i) { (void)i; }
 void apx_objc_run_loads(ApxImage *i) { (void)i; }
@@ -50,6 +51,7 @@ static int fuzz(uint64_t seed, int count, const char *path) {
   memcpy(&cmds, orig + head + 20, 4);
   char tmp[] = "/tmp/apxfuzzXXXXXX";
   int fd = mkstemp(tmp), loaded = 0;
+  bool found = false;
   for (int i = 0; i < count; i++) {
     state = (seed + (uint64_t)i) * 0x9e3779b97f4a7c15u + 1;
     memcpy(buf, orig, n);
@@ -69,7 +71,7 @@ static int fuzz(uint64_t seed, int count, const char *path) {
       ApxImage *img = apx_image_load(tmp, rnd(2));
       loaded++;
       char s[256];
-      apx_image_export(img, "_main");
+      found = apx_image_export(img, "_main") != NULL;
       apx_image_export(img, "_OBJC_CLASS_$_NSObject");
       apx_symbolize(img->text + rnd(img->vm_size), s, sizeof s);
       munmap(img->base, img->vm_size);
@@ -81,6 +83,7 @@ static int fuzz(uint64_t seed, int count, const char *path) {
   }
   unlink(tmp);
   printf("%s: %d mutations, %d loaded, the others refused; last: %s\n", strrchr(path, '/') + 1, count, loaded, message);
+  if (count == 1) printf("_main %s, gap: %s\n", found ? "found" : "not found", gap);
   return loaded ? 0 : 1;
 }
 // In place of the C library's, for what a test cannot have otherwise: a disk that fails between two renames.
