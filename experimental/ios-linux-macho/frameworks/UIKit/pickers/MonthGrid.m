@@ -107,7 +107,8 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
   NSCalendar *c = [p _apxCalendar];
   [_title setTitle:[p _apxText:_month template:@"yMMMM"] forState:UIControlStateNormal];
   [_title setTitleColor:_wheels ? self.tintColor : UIColor.labelColor forState:UIControlStateNormal];
-  NSArray<NSString *> *names = c.shortStandaloneWeekdaySymbols.count ? c.shortStandaloneWeekdaySymbols : c.shortWeekdaySymbols;
+  NSArray<NSString *> *names =
+      c.shortStandaloneWeekdaySymbols.count ? c.shortStandaloneWeekdaySymbols : c.shortWeekdaySymbols;
   NSUInteger week = MAX(1, names.count), start = (c.firstWeekday - 1) % week;
   while (_names.subviews.count < week) {
     UILabel *l = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -148,8 +149,10 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
     l.textColor = !cell.enabled ? UIColor.tertiaryLabelColor : chosen && today ? UIColor.whiteColor
         : chosen || today ? tint : UIColor.labelColor;
   }
-  _back.enabled = [p _apxAllows:[c dateByAddingUnit:NSCalendarUnitMonth value:-1 toDate:first options:0] unit:NSCalendarUnitMonth];
-  _on.enabled = [p _apxAllows:[c dateByAddingUnit:NSCalendarUnitMonth value:1 toDate:first options:0] unit:NSCalendarUnitMonth];
+  _back.enabled = [p _apxAllows:[c dateByAddingUnit:NSCalendarUnitMonth value:-1 toDate:first options:0]
+                           unit:NSCalendarUnitMonth];
+  _on.enabled = [p _apxAllows:[c dateByAddingUnit:NSCalendarUnitMonth value:1 toDate:first options:0]
+                         unit:NSCalendarUnitMonth];
   [self setNeedsLayout];
 }
 - (void)tintColorDidChange {
