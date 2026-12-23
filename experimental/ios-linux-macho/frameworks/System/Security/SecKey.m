@@ -240,19 +240,3 @@ SecKeyRef SecTrustCopyKey(SecTrustRef trust) {
                                                      : NULL;
 }
 SecKeyRef SecTrustCopyPublicKey(SecTrustRef trust) { return SecTrustCopyKey(trust); }
-OSStatus SecTrustCreateWithCertificates(CFTypeRef certificates, CFTypeRef policies, SecTrustRef *trust) {
-  if (!certificates || !trust) return errSecParam;
-  id all = (__bridge id)certificates;
-  if (![all isKindOfClass:[NSArray class]]) all = @[ all ];
-  NSMutableArray *ders = [NSMutableArray array];
-  for (id c in all) [ders addObject:CFBridgingRelease(SecCertificateCopyData((__bridge SecCertificateRef)c))];
-  if (!ders.count) return errSecParam;
-  apx_gap("SecTrustCreateWithCertificates: evaluating a chain that did not come from a connection (it is trusted)");
-  *trust = (SecTrustRef)APXTrustCreate(ders, @"");
-  return errSecSuccess;
-}
-OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean only) {
-  if (!only)
-    SecTrustSetAnchorCertificates(trust, NULL);  // the system's roots count again, and those have accepted the chain
-  return errSecSuccess;
-}

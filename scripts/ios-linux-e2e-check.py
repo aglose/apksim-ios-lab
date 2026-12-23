@@ -109,6 +109,11 @@ def serve(tmp):
     state, apps = os.path.join(tmp, "serve"), os.path.join(tmp, "serve-apps")
     os.makedirs(state)
     os.makedirs(apps)
+    # What the app keeps when its owner runs it, without `serve`.
+    kept = os.path.join(state, "ios-linux", "data", "dev.apksim.MultiScreenApp", "Documents", "kept.txt")
+    os.makedirs(os.path.dirname(kept))
+    with open(kept, "w") as f:
+        f.write("kept")
     for ipa in (TASKS, COUNTER):
         shutil.copy(ipa, apps)
     port, logs = full.free_port(), []
@@ -126,6 +131,9 @@ def serve(tmp):
         ws.pump(60, until=lambda: ws.info and ws.frames and ws.stats.get("pid"))
         check(bool(ws.frames) and ws.stats.get("pid"), f"a session with frames ({logs[-1:]})")
         control = full.find_runner_port(state, pid=ws.stats.get("pid"))
+        slot = re.search(r"\bdata=(\S+)", full.send_ctl(control, "stats"))
+        slot = slot.group(1) if slot else ""
+        check("/cache/data/dev.apksim.MultiScreenApp/serve" in slot and os.path.isdir(slot), f"the session has a data slot of its own ({slot})")
         before = len(ws.frames)
         ws.send_text("tap-text Open Settings")
         ws.pump(20, until=lambda: any("r tap-text" in t for t in ws.texts) and len(ws.frames) > before)
@@ -142,6 +150,11 @@ def serve(tmp):
         check(len(ws.frames) > before and "SettingsViewController" in full.send_ctl(control, "activity"), "the browser's session goes on after it")
         ws.close()
         ws = None
+        until = time.time() + 30
+        while time.time() < until and set(os.listdir(slot)) - {".lock"}:
+            time.sleep(0.2)
+        check(not set(os.listdir(slot)) - {".lock"}, f"the slot is emptied after the session ({os.listdir(slot)})")
+        check(os.path.isfile(kept), "the app's data of launches without serve is still there")
     finally:
         if ws:
             ws.close()

@@ -160,6 +160,7 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("com.apple.binary-property-list", "", "", "com.apple.property-list", "binary property list", \
     UTTypeBinaryPropertyList) \
   T("com.adobe.pdf", "pdf", "application/pdf", "public.data,public.composite-content", "PDF document", UTTypePDF) \
+  T("public.x509-certificate", "cer,crt,der", "application/x-x509-ca-cert", "public.data", "certificate", UTTypeX509Certificate) \
   T("public.url", "", "", "public.data", "URL", UTTypeURL) \
   T("public.file-url", "", "", "public.url", "file URL", UTTypeFileURL) \
   T("public.vcard", "vcf,vcard", "text/directory,text/vcard,text/x-vcard", "public.text,public.contact", "vCard", \
@@ -260,7 +261,7 @@ VARIABLE(UTTypeHTML) VARIABLE(UTTypeXML) VARIABLE(UTTypeYAML) VARIABLE(UTTypeCSS
 VARIABLE(UTTypeScript) VARIABLE(UTTypeShellScript) VARIABLE(UTTypePythonScript) VARIABLE(UTTypeSwiftSource)
 VARIABLE(UTTypeCSource) VARIABLE(UTTypeObjectiveCSource) VARIABLE(UTTypeCHeader) VARIABLE(UTTypeJavaScript)
 VARIABLE(UTTypeJSON) VARIABLE(UTTypePropertyList) VARIABLE(UTTypeXMLPropertyList) VARIABLE(UTTypeBinaryPropertyList)
-VARIABLE(UTTypePDF) VARIABLE(UTTypeURL) VARIABLE(UTTypeFileURL) VARIABLE(UTTypeVCard) VARIABLE(UTTypeEmailMessage)
+VARIABLE(UTTypePDF) VARIABLE(UTTypeX509Certificate) VARIABLE(UTTypeURL) VARIABLE(UTTypeFileURL) VARIABLE(UTTypeVCard) VARIABLE(UTTypeEmailMessage)
 VARIABLE(UTTypeCalendarEvent) VARIABLE(UTTypeToDoItem) VARIABLE(UTTypeImage) VARIABLE(UTTypeJPEG) VARIABLE(UTTypePNG)
 VARIABLE(UTTypeGIF) VARIABLE(UTTypeTIFF) VARIABLE(UTTypeHEIC) VARIABLE(UTTypeHEIF) VARIABLE(UTTypeWebP)
 VARIABLE(UTTypeBMP) VARIABLE(UTTypeICO) VARIABLE(UTTypeICNS) VARIABLE(UTTypeSVG) VARIABLE(UTTypeRAWImage)

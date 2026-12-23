@@ -1,5 +1,4 @@
 // What Foundation asks of the file system beyond the libc shims.
-#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>

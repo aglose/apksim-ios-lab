@@ -190,7 +190,7 @@
         return [documents URLByAppendingPathComponent:response.suggestedFilename];
       }
       completionHandler:^(NSURLResponse *response, NSURL *path, NSError *error) {
-        NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:path.path error:NULL];
+        NSDictionary *a = path ? [NSFileManager.defaultManager attributesOfItemAtPath:path.path error:NULL] : nil;  // none after an error
         [self show:@"%@: %llu bytes%@, %lld of %lld", path.lastPathComponent, a.fileSize, error ? error.localizedDescription : @"",
                    seen.completedUnitCount, seen.totalUnitCount];
       }];

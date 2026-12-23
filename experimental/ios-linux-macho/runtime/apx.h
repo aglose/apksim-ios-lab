@@ -118,6 +118,19 @@ void apx_worker(apx_fn fn, void *ctx);  // fn on a new thread
 int apx_pipe(int fd[2]);  // pipe, closed on exec
 int apx_fd_wait(int fd, int writing, int timeout_ms);  // poll: 1 when it can be read (or written) or has ended, 0 not yet, -1
 
+// ---- Certificates (runtime/trust.c, libcrypto) ----
+enum { APX_TRUST_CHAIN = 16 };
+typedef struct {
+  const uint8_t *certificates, *anchors;  // DER, one after the other, the server's own first
+  const size_t *lengths, *anchor_lengths;
+  int count, anchor_count, system, tls;   // system: its CAs count too; tls: must be for a server
+  const char *host;                       // NULL: any
+  double when;                            // seconds since 1970
+} ApxTrust;
+// 0, or libcrypto's X509_V_ERR_*; -1: no libcrypto here. chain: the path that was built from the server's own certificate, as far as it got when
+// there is an error, at most APX_TRUST_CHAIN certificates; free() it.
+int apx_trust_check(const ApxTrust *trust, uint8_t **chain, size_t *lengths, int *count);
+
 // ---- Regular expressions (runtime/regex.c, PCRE2) ----
 typedef struct ApxRegex ApxRegex;  // may be used by several threads at once
 enum {

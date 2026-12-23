@@ -16,6 +16,12 @@ typedef double CGFloat;
 #define CG_EXTERN extern
 #endif
 #define CG_INLINE static inline
+// @(aRect) makes an NSValue.
+#ifdef __OBJC__
+#define CG_BOXABLE __attribute__((objc_boxable))
+#else
+#define CG_BOXABLE
+#endif
 #define CG_AVAILABLE_STARTING(...)
 #define cg_nullable _Nullable
 #define cg_nonnull _Nonnull

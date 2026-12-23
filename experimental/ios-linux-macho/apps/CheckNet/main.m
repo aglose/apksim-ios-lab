@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } groups[] = {{"url", CheckURL}, {"json", CheckJSON}, {"plist", CheckPlist},
       {"archive", CheckArchive}, {"collections", CheckCollections}, {"regex", CheckRegex},
       {"predicate", CheckPredicate}, {"xml", CheckXML}, {"streams", CheckStreams}, {"http", CheckHTTP},
-      {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS}, {"offline", CheckOffline},
+      {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS}, {"trust", CheckTrust}, {"offline", CheckOffline},
       {"proxy", CheckProxy}};
   const char *only = getenv("CHECKNET_ONLY");
   int total = 0, bad = 0;

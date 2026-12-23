@@ -153,6 +153,26 @@ static void conflict(void) {
   NEAR(a.frame.size.height, 10, 0.01, "the rest holds");
 }
 
+// With margins it is said only when it is still so a turn of the main queue later: they are often set after the first layout. check.py counts.
+static void margins_conflict(void) {
+  UIView *stays = root(200, 200), *passes = root(200, 200);
+  for (UIView *r in @[ stays, passes ]) {
+    r.insetsLayoutMarginsFromSafeArea = NO;
+    r.layoutMargins = UIEdgeInsetsMake(8, 8, 8, 8);
+    Box *a = in(r, 30, 30);
+    [a.topAnchor constraintEqualToAnchor:r.topAnchor].active = YES;
+    [a.leftAnchor constraintEqualToAnchor:r.layoutMarginsGuide.leftAnchor].active = YES;
+    [a.leftAnchor constraintEqualToAnchor:r.leftAnchor constant:20].active = YES;
+    [r layoutIfNeeded];
+  }
+  passes.layoutMargins = UIEdgeInsetsMake(20, 20, 20, 20);
+  [passes layoutIfNeeded];
+  NEAR(passes.subviews[0].frame.origin.x, 20, 0.01, "the margins fit now");
+  printf("INFO one more conflict\n");
+  fflush(stdout);
+  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+}
+
 static void nested(void) {
   UIView *r = root(320, 480);
   Box *card = in(r, kNone, kNone), *title = in(card, 100, 20), *text = in(card, 180, 40);
@@ -252,6 +272,7 @@ void solver(void) {
   relations();
   old_style();
   conflict();
+  margins_conflict();
   nested();
   masks();
   passes();

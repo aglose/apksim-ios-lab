@@ -8,6 +8,13 @@ on:
     paths: &paths
       - 'experimental/ios-linux-macho/**'
       - 'native/ios/common/**'
+      - 'scripts/ios-linux-e2e-check.py'
+      - 'scripts/ios-full-e2e-check.py'
+      - 'scripts/ctl.py'
+      - 'scripts/drive.py'
+      - 'scripts/mcp.py'
+      - 'scripts/crawl.py'
+      - 'apksim'
       - '.github/workflows/ios-linux-macho.yml'
   pull_request:
     paths: *paths
@@ -32,13 +39,22 @@ jobs:
 
   arm64:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
       - name: Run the host's tests and every test app
         run: docker run --name tests apksim-ios-linux:test
+      - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
+        run: >
+          docker run -e HOME=/tmp -v "$PWD:/src:ro" apksim-ios-linux:test
+          python3 /src/scripts/ios-linux-e2e-check.py /opt/apksim-ios-linux/apksim-ios-linux launcher mcp crawl
+      - name: Damaged copies of the apps built here
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
+          docker cp tests:/opt/apksim-ios-linux/apps built
+          python3 experimental/ios-linux-macho/tests/loader.py 20000 built
       - name: Random input to every app
         run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
       - name: Keep the screenshots
@@ -53,7 +69,7 @@ jobs:
 
   emulated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3

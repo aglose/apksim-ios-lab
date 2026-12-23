@@ -99,6 +99,23 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         check(f"pid={proc.pid} " in late("stats"), "the process is the same", late("stats"))
         second = subprocess.run([RUNNER, "--state", tmp / "state", "--exit-after-first-frame", IPA], capture_output=True, text=True, timeout=90)
         check(f"data slot {data}-2 " in second.stderr, "the slot is still locked against a second instance", second.stderr[:300])
+        # `serve` and `mcp.py --fresh` give their instances slots, so that they never empty what the owner's own launches keep.
+        slots, first = tmp / "state/cache/data" / data.name, None
+        for name, want in (("serve", "serve-0"), ("serve", "serve-1"), (f"{tmp}/folder", None)):
+            p = subprocess.Popen([RUNNER, "--state", tmp / "state", "--fresh", "--data-slots", name, "--control", "auto", IPA],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            got = next((s.split("data slot ")[1].rsplit(" pid", 1)[0] for s in p.stderr if "data slot" in s), None)
+            check(got == str(slots / want if want else tmp / "folder" / data.name), f"--data-slots {want or 'FOLDER'}", got)
+            if first:
+                p.kill()
+                p.wait()
+            else:
+                first = p  # holds serve-0 meanwhile
+        first.kill()
+        first.wait()
+        second = subprocess.run([RUNNER, "--state", tmp / "state", "--data-slots", "..", IPA], capture_output=True, text=True, timeout=90)
+        check(second.returncode and "--data-slots wants" in second.stderr, "a name that leads out of the folder is refused", second.stderr[:300])
+        check((data / "Documents" / "kept.txt").read_text() == "kept", "--fresh in a slot leaves the app's own data alone")
         check(late("restart demo://from/a-link") == "ok", "restart URL")
         check(late("restart " + "x" * 5000).startswith("error:"), "a URL that is too long is refused")
         check(late("quit") == "ok" and proc.wait(20) == 0, "quit after restarts", proc.poll())

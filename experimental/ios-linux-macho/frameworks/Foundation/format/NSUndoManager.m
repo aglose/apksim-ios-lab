@@ -1,4 +1,5 @@
 #import "Format_Private.h"
+#include <objc/message.h>
 
 NSNotificationName const NSUndoManagerCheckpointNotification = @"NSUndoManagerCheckpointNotification",
                          NSUndoManagerWillUndoChangeNotification = @"NSUndoManagerWillUndoChangeNotification",
@@ -194,7 +195,7 @@ static void post(NSUndoManager *self, NSNotificationName name, NSDictionary *inf
 }
 - (void)registerUndoWithTarget:(id)target selector:(SEL)selector object:(id)object {
   [self apx_register:target
-                 run:^(id t) { ((void (*)(id, SEL, id))[t methodForSelector:selector])(t, selector, object); }];
+                 run:^(id t) { ((void (*)(id, SEL, id))objc_msgSend)(t, selector, object); }];
 }
 - (void)registerUndoWithTarget:(id)target handler:(void (^)(id target))handler {
   [self apx_register:target run:handler];

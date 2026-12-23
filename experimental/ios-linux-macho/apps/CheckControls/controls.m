@@ -338,6 +338,24 @@ static UIImage *filled(UIColor *c, double width) {
   } while (0)
 
 // The images that apps gave controls before iOS 13 had appearances.
+// The frames of an image run by themselves in a view that is already on the screen, and end with the image.
+static void frames(UIWindow *w) {
+  UIImageView *v = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 4, 4)];
+  [w addSubview:v];
+  UIImage *red = filled(UIColor.redColor, 4), *blue = filled(UIColor.blueColor, 4);
+  v.image = [UIImage animatedImageWithImages:@[ red, blue ] duration:0.1];
+  CHECK(v.isAnimating, "an animated image runs", "it does not");
+  unsigned seen = 0;
+  NSDate *end = [NSDate dateWithTimeIntervalSinceNow:10];
+  while (seen != 3 && end.timeIntervalSinceNow > 0) {
+    seen |= color(v, 2, 2) == 0xff0000ff ? 1 : color(v, 2, 2) == 0x0000ffff ? 2 : 0;
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  }
+  CHECK(seen == 3, "both frames are seen", "%u", seen);
+  v.image = blue;
+  CHECK(!v.isAnimating && color(v, 2, 2) == 0x0000ffff, "until another image is set", "%x", color(v, 2, 2));
+  [v removeFromSuperview];
+}
 static void skins(UIWindow *w) {
   UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:@[ @"", @"", @"" ]];
   s.frame = CGRectMake(0, 0, 300, 30);
@@ -403,6 +421,7 @@ void controls(UIWindow *w) {
   buttons();
   fields(w);
   labels();
+  frames(w);
   contents();
   skins(w);
 }

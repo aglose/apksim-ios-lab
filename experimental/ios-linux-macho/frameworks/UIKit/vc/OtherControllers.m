@@ -205,7 +205,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 - (void)viewDidLoad {
   [super viewDidLoad];
   apx_gap(
-      "UIActivityViewController: a sheet with the items, Copy and the app's own activities; nothing else to share to");
+      "UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to");
   self.view.backgroundColor = UIColor.systemBackgroundColor;
   UIStackView *stack = [[UIStackView alloc] init];
   stack.axis = UILayoutConstraintAxisVertical;

@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 NSString *const NSURLFileScheme = @"file";
 #define KEY(k) NSURLResourceKey const k = @#k;
@@ -353,6 +354,13 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   if (IS(NSURLContentModificationDateKey) || IS(NSURLCreationDateKey)) {
     NSString *attr = IS(NSURLCreationDateKey) ? NSFileCreationDate : NSFileModificationDate;
     return [NSFileManager.defaultManager setAttributes:@{attr : value} ofItemAtPath:self.path error:error];
+  }
+  if (IS(NSURLContentAccessDateKey)) {
+    double t = [value timeIntervalSince1970];
+    struct timespec both[2] = {{(time_t)floor(t), (long)((t - floor(t)) * 1e9)}, st.st_mtimespec};
+    if (!utimensat(AT_FDCWD, self.fileSystemRepresentation, both, 0)) return YES;
+    APXSetError(error, [self _apxNoSuchFile]);
+    return NO;
   }
   if (IS(NSURLNameKey)) {
     NSURL *to = [self.URLByDeletingLastPathComponent URLByAppendingPathComponent:value];

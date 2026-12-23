@@ -2,11 +2,11 @@
 #define CGGEOMETRY_H
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CGBase.h>
-typedef struct CGPoint { CGFloat x, y; } CGPoint;
-typedef struct CGSize { CGFloat width, height; } CGSize;
-typedef struct CGVector { CGFloat dx, dy; } CGVector;
-typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;
-typedef struct CGAffineTransform { CGFloat a, b, c, d, tx, ty; } CGAffineTransform;
+typedef struct CG_BOXABLE CGPoint { CGFloat x, y; } CGPoint;
+typedef struct CG_BOXABLE CGSize { CGFloat width, height; } CGSize;
+typedef struct CG_BOXABLE CGVector { CGFloat dx, dy; } CGVector;
+typedef struct CG_BOXABLE CGRect { CGPoint origin; CGSize size; } CGRect;
+typedef struct CG_BOXABLE CGAffineTransform { CGFloat a, b, c, d, tx, ty; } CGAffineTransform;
 typedef enum CGRectEdge : uint32_t { CGRectMinXEdge, CGRectMinYEdge, CGRectMaxXEdge, CGRectMaxYEdge } CGRectEdge;
 #define CGVECTOR_DEFINED 1
 CG_EXTERN const CGPoint CGPointZero;

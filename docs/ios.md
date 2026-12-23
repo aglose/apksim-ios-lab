@@ -131,8 +131,9 @@ and latency/bandwidth/loss/offline conditions):
   `simctl keychain add-root-cert` and routes simulator HTTP(S) traffic to the proxy.
 - In `uikitmac` mode, `libapksim_ios_shim.dylib` swizzles `NSURLSessionConfiguration` to point
   `connectionProxyDictionary` at the proxy and anchors the session CA certificate during TLS trust evaluation.
-- Runtime `network online|offline|3g|lossy|latency MS|bandwidth KBPS|failures|status` commands adjust conditions
-  live.
+- In a session of `apksim serve` or `apksim beam`, `network 3g|lossy|latency MS|bandwidth KBPS|failures` change the
+  conditions live. A runner by itself knows `network status|online|offline|proxy HOST:PORT|proxy off` and answers an
+  error to the others.
 
 ## Automation, MCP and Linux CI testing
 
@@ -141,9 +142,10 @@ runtime, so existing tools work unchanged:
 
 - **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
-  `location`, `open`, `permission`, `biometrics`, `bluetooth`/`ble`, `push`, `pick`, `camera`, `sensor`,
-  `health`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`, `logcat`, `network`, `shot`,
-  `settle`, `restart`, `stats`, `ping`, `quit`).
+  `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
+  `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
+  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`. A runner answers
+  `unknown command: X` to what it does not have.
 - **`apksim mcp --apps DIR`** launches `.ipa`, `.app.zip`, and unpacked `.app` bundles, passes safe
   `--ios-backend` / `--ios-profile` / `--ios-device` options, and drives `tap`, `type`, `swipe`, `nodes`,
   `screenshot`, and `device` controls including `biometrics`.

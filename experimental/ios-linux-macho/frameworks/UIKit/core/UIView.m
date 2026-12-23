@@ -1,6 +1,7 @@
 #import "UIKitCore_Private.h"
 #import <objc/runtime.h>
 #include <math.h>
+#include <objc/message.h>
 
 // ---- What a class draws itself ----
 BOOL ApxViewClassDraws(Class c) {
@@ -888,8 +889,7 @@ static void releaseFirstResponder(UIView *v) {
     }
     id target = r->_target;
     if (!target) continue;
-    void (*call)(id, SEL, id, id) = (void *)[target methodForSelector:r->_action];
-    call(target, r->_action, self, before);
+    ((void (*)(id, SEL, id, id))objc_msgSend)(target, r->_action, self, before);
   }
   [UITraitCollection setCurrentTraitCollection:current];
 }

@@ -627,6 +627,7 @@ static const char usage[] =
     "  --control-bind ADDR            address to listen on (default 127.0.0.1)\n"
     "  --control-token-file FILE      ask for `auth TOKEN` first\n"
     "  --state DIR, --data DIR        where unpacked apps and app data go; the app's container itself\n"
+    "  --data-slots NAME              app data of its own: the first free DIR/cache/data/BUNDLE-ID/NAME-0, NAME-1, ...\n"
     "  --fresh                        start with empty app data\n"
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
@@ -642,12 +643,13 @@ static void die(const char *fmt, ...) {
   fprintf(stderr, "apksim-ios-linux: %s\n", why);
   finish(2, why);
 }
-// A container nobody else runs in: DIR, or DIR-2, DIR-3... while another instance holds it.
-static char *claim_data(const char *base) {
+// A container nobody else runs in: DIR, or DIR-2, DIR-3... while another instance holds it. A slot (--data-slots) is
+// DIR-0, DIR-1..., with its lock inside, as on a Mac: `serve` erases that folder when the visitor has gone.
+static char *claim_data(const char *base, bool slot) {
   for (int i = 1; i < 64; i++) {
-    char *dir = i == 1 ? strdup(base) : say("%s-%d", base, i), lock[PATH_MAX];
+    char *dir = slot ? say("%s-%d", base, i - 1) : i == 1 ? strdup(base) : say("%s-%d", base, i), lock[PATH_MAX];
     if (apx_mkdirs(dir)) die("cannot create %s: %s", dir, strerror(errno));
-    snprintf(lock, sizeof lock, "%s.lock", dir);
+    snprintf(lock, sizeof lock, slot ? "%s/.lock" : "%s.lock", dir);
     int fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (fd < 0) die("cannot create %s: %s", lock, strerror(errno));
     if (!flock(fd, LOCK_EX | LOCK_NB)) { data_lock = fd; return dir; }  // held until the process ends
@@ -688,7 +690,7 @@ int main(int argc, char **argv) {
   while (environ[nenv]) nenv++;
   read_resume();
   first_environ = memcpy(calloc(nenv + 1, sizeof *environ), environ, nenv * sizeof *environ);
-  const char *state = getenv("APKSIM_STATE"), *data = NULL, *control = NULL, *target = NULL, *device = NULL;
+  const char *state = getenv("APKSIM_STATE"), *data = NULL, *slots = NULL, *control = NULL, *target = NULL, *device = NULL;
   static double timeout;
   bool fresh = false;
   ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
@@ -717,6 +719,7 @@ int main(int argc, char **argv) {
     if (options[k].param) apx_set_param(options[k].param, v);
     if (!strcmp(name, "--state")) state = v;
     else if (!strcmp(name, "--data")) data = v;
+    else if (!strcmp(name, "--data-slots")) slots = v;
     else if (!strcmp(name, "--control")) control = v;
     else if (!strcmp(name, "--control-bind")) cfg.bind_addr = v;
     else if (!strcmp(name, "--control-token-file")) cfg.token_file = v;
@@ -780,8 +783,15 @@ int main(int argc, char **argv) {
   apx_set_param("bundleId", id);
   apx_set_param("execName", exec);
 
-  if (!data) { snprintf(path, sizeof path, "%s/ios-linux/data/%s", state, id); data = path; }
-  char *slot = resumed ? strdup(data) : claim_data(data), *container_dir = realpath(slot, NULL);
+  // docs/internals/ios-protocol.md: NAME is one of the state folder's slots, a value with a slash the folder that holds the app's.
+  bool named = slots && !strchr(slots, '/') && !data;
+  if (named && (!*slots || *slots == '.' || slots[strspn(slots, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")]))
+    die("--data-slots wants letters, digits, dots and dashes, or a folder, not %s", slots);
+  if (data) snprintf(path, sizeof path, "%s", data);
+  else if (named) snprintf(path, sizeof path, "%s/cache/data/%s/%s", state, id, slots);
+  else if (slots) snprintf(path, sizeof path, "%s/%s", slots, id);
+  else snprintf(path, sizeof path, "%s/ios-linux/data/%s", state, id);
+  char *slot = resumed ? strdup(data) : claim_data(path, named), *container_dir = realpath(slot, NULL);
   if (fresh) for (int i = 0; container[i]; i++) {
     snprintf(path, sizeof path, "%s/%s", container_dir, container[i]);
     char *err = apx_remove_tree(path);
