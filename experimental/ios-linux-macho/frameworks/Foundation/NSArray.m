@@ -933,6 +933,62 @@ static void drop_objects(NSMutableArray *changes) {
     [changes replaceObjectAtIndex:i withObject:c];
   }
 }
+// The shortest list of changes, by Myers' "An O(ND) Difference Algorithm and Its Variations" in linear space.
+typedef struct {
+  NSArray *from, *to;
+  BOOL (^same)(id, id);
+  // How far along `from` the searches from the front and from the back have come on the diagonal x - y = k. The first
+  // diagonal there is room for is -1 - [to count], the last [from count] + 1.
+  long *front, *back;
+  NSMutableArray *in, *out;
+} Diff;
+static BOOL same_at(const Diff *d, long x, long y) {
+  return d->same([d->from objectAtIndex:(NSUInteger)x], [d->to objectAtIndex:(NSUInteger)y]);
+}
+// A point on a shortest path through from[x0, x1) and to[y0, y1), with changes on both sides of it. Neither of them is
+// empty, and they have no end in common.
+static void middle(const Diff *d, long x0, long x1, long y0, long y1, long *mid_x, long *mid_y) {
+  long n = x1 - x0, m = y1 - y0, delta = n - m;
+  d->front[1] = d->back[1] = 0;
+  for (long changes = 0;; changes++) {
+    // Diagonals that have come to their end are left out.
+    long low = changes > m ? changes - 2 * m : -changes, high = changes > n ? 2 * n - changes : changes;
+    for (int back = 0; back < 2; back++) {
+      long *mine = back ? d->back : d->front, *other = back ? d->front : d->back;
+      long others = back ? changes : changes - 1;  // that the other search has made
+      for (long k = low; k <= high; k += 2) {
+        BOOL insert = k == -changes || (k != changes && mine[k - 1] < mine[k + 1]);
+        long x = insert ? mine[k + 1] : mine[k - 1] + 1, y = x - k;
+        while (x < n && y < m && (back ? same_at(d, x1 - 1 - x, y1 - 1 - y) : same_at(d, x0 + x, y0 + y))) x++, y++;
+        mine[k] = x;
+        // The searches meet in the front's turn when the number of changes is odd, else in the back's.
+        if ((delta & 1) == back || labs(delta - k) > others || x + other[delta - k] < n) continue;
+        *mid_x = back ? x1 - x : x0 + x;
+        *mid_y = back ? y1 - y : y0 + y;
+        return;
+      }
+    }
+  }
+}
+static void diff(const Diff *d, long x0, long x1, long y0, long y1) {
+  while (x0 < x1 && y0 < y1 && same_at(d, x0, y0)) x0++, y0++;
+  while (x0 < x1 && y0 < y1 && same_at(d, x1 - 1, y1 - 1)) x1--, y1--;
+  if (x0 < x1 && y0 < y1) {
+    long x, y;
+    middle(d, x0, x1, y0, y1, &x, &y);
+    diff(d, x0, x, y0, y);
+    diff(d, x, x1, y, y1);
+    return;
+  }
+  for (; x0 < x1; x0++)
+    [d->out addObject:[NSOrderedCollectionChange changeWithObject:[d->from objectAtIndex:(NSUInteger)x0]
+                                                             type:NSCollectionChangeRemove
+                                                            index:(NSUInteger)x0]];
+  for (; y0 < y1; y0++)
+    [d->in addObject:[NSOrderedCollectionChange changeWithObject:[d->to objectAtIndex:(NSUInteger)y0]
+                                                            type:NSCollectionChangeInsert
+                                                           index:(NSUInteger)y0]];
+}
 @implementation NSArray (NSArrayDiffing)
 - (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other {
   return [self differenceFromArray:other withOptions:0];
@@ -946,33 +1002,16 @@ static void drop_objects(NSMutableArray *changes) {
 - (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other
                                            withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options
                                   usingEquivalenceTest:(BOOL(NS_NOESCAPE ^)(id, id))same {
-  // The longest common subsequence after cutting equal ends.
-  NSUInteger n = [other count], m = [self count], head = 0, tail = 0;
-  while (head < n && head < m && same([other objectAtIndex:head], [self objectAtIndex:head])) head++;
-  while (tail < n - head && tail < m - head &&
-         same([other objectAtIndex:n - 1 - tail], [self objectAtIndex:m - 1 - tail])) tail++;
-  NSUInteger a = n - head - tail, b = m - head - tail;
-  uint32_t *len = calloc((a + 1) * (b + 1), sizeof *len);
-#define LEN(i, j) len[(i) * (b + 1) + (j)]
-#define SAME_AT(i, j) same([other objectAtIndex:head + (i)], [self objectAtIndex:head + (j)])
-  for (NSUInteger i = a; i--;)
-    for (NSUInteger j = b; j--;) LEN(i, j) = SAME_AT(i, j) ? LEN(i + 1, j + 1) + 1 : MAX(LEN(i + 1, j), LEN(i, j + 1));
   NSMutableArray *in = [NSMutableArray array], *out = [NSMutableArray array];
-  for (NSUInteger i = 0, j = 0; i < a || j < b;) {
-    if (i < a && j < b && SAME_AT(i, j)) { i++; j++; continue; }
-    if (j == b || (i < a && LEN(i + 1, j) >= LEN(i, j + 1))) {
-      [out addObject:[NSOrderedCollectionChange changeWithObject:[other objectAtIndex:head + i]
-                                                            type:NSCollectionChangeRemove
-                                                           index:head + i]];
-      i++;
-    } else {
-      [in addObject:[NSOrderedCollectionChange changeWithObject:[self objectAtIndex:head + j]
-                                                           type:NSCollectionChangeInsert
-                                                          index:head + j]];
-      j++;
-    }
+  long n = (long)[other count], m = (long)[self count], size = n + m + 3;
+  long *room = calloc((size_t)size * 2, sizeof *room);
+  if (!room)
+    APXRaise(NSMallocException, @"*** %@: out of memory for %ld and %ld objects", APXMethodName(self, _cmd), n, m);
+  @try {
+    diff(&(Diff){other, self, same, room + m + 1, room + size + m + 1, in, out}, 0, n, 0, m);
+  } @finally {
+    free(room);  // the test for equality may raise
   }
-  free(len);
   if (options & NSOrderedCollectionDifferenceCalculationInferMoves) infer_moves(in, out, same);
   if (options & NSOrderedCollectionDifferenceCalculationOmitInsertedObjects) drop_objects(in);
   if (options & NSOrderedCollectionDifferenceCalculationOmitRemovedObjects) drop_objects(out);

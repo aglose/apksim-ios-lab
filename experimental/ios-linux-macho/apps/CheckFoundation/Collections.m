@@ -16,7 +16,57 @@ static NSString *join(id<NSFastEnumeration> c) {
 }
 
 static void check_differences(void);
+// The fewest changes that make one array of the other, by the table of common subsequences.
+static NSUInteger fewest(NSArray *a, NSArray *b) {
+  NSUInteger n = a.count, m = b.count, common[16][16] = {{0}};
+  for (NSUInteger i = n; i--;)
+    for (NSUInteger j = m; j--;)
+      common[i][j] = [a[i] isEqual:b[j]] ? common[i + 1][j + 1] + 1 : MAX(common[i + 1][j], common[i][j + 1]);
+  return n + m - 2 * common[0][0];
+}
+static void check_difference(void) {
+  __block unsigned seed = 7;
+  unsigned (^under)(unsigned) = ^(unsigned n) { return ((seed = seed * 1103515245u + 12345) >> 16) % n; };
+  for (int i = 0; i < 1500; i++) @autoreleasepool {
+    unsigned letters = i % 3 ? 3 : 14;
+    NSMutableArray *a = [NSMutableArray array], *b = [NSMutableArray array];
+    for (unsigned n = under(16); n--;) [a addObject:@(under(letters))];
+    for (unsigned n = under(16); n--;) [b addObject:@(under(letters))];
+    NSOrderedCollectionDifference *d = [b differenceFromArray:a
+                                                  withOptions:NSOrderedCollectionDifferenceCalculationInferMoves];
+    INT(d.insertions.count + d.removals.count, fewest(a, b));
+    SAME([a arrayByApplyingDifference:d], b);
+    SAME([b arrayByApplyingDifference:d.inverseDifference], a);
+    for (NSOrderedCollectionChange *c in d.removals) {
+      SAME(c.object, a[c.index]);
+      if (c.associatedIndex != NSNotFound) SAME(c.object, b[c.associatedIndex]);
+      NSPredicate *same = [NSPredicate predicateWithFormat:@"object == %@", c.object];
+      BOOL one = [d.insertions filteredArrayUsingPredicate:same].count == 1 &&
+                 [d.removals filteredArrayUsingPredicate:same].count == 1;
+      CHECK((c.associatedIndex != NSNotFound) == one);
+    }
+  }
+  NSOrderedCollectionDifference *d = [@[ @"b", @"c", @"a" ] differenceFromArray:@[ @"a", @"b", @"c" ]
+                                         withOptions:NSOrderedCollectionDifferenceCalculationInferMoves];
+  SAME(d.removals, @[ [NSOrderedCollectionChange changeWithObject:@"a" type:NSCollectionChangeRemove index:0
+                                                  associatedIndex:2] ]);
+  SAME(d.insertions, @[ [NSOrderedCollectionChange changeWithObject:@"a" type:NSCollectionChangeInsert index:2
+                                                    associatedIndex:0] ]);
+  // A table of these two would take 40 GB.
+  NSMutableArray *a = [NSMutableArray array];
+  for (int i = 0; i < 100000; i++) [a addObject:@(i)];
+  NSMutableArray *b = [a mutableCopy];
+  [b removeObjectAtIndex:99990];
+  [b insertObject:@(-1) atIndex:50000];
+  [b removeObjectAtIndex:5];
+  [b insertObject:@(5) atIndex:99995];
+  d = [b differenceFromArray:a];
+  INT(d.insertions.count, 2);
+  INT(d.removals.count, 2);
+  SAME([a arrayByApplyingDifference:d], b);
+}
 void check_collections(void) {
+  check_difference();
   NSArray *a = @[ @3, @1, @2 ];
   INT(a.count, 3);
   SAME(a[0], @3);
