@@ -415,21 +415,72 @@ static void explicitly(void) {
   CHECK(fabsf(c[0] - 0.42f) < 1e-6 && c[1] == 0, "ease in, ease out", "%g %g", c[0], c[1]);
 }
 
-// What the stage shows on the screen, animations and all.
-static Px onStage(double x, double y) {
-  UIGraphicsBeginImageContextWithOptions(stage.bounds.size, YES, 1);
-  [stage drawViewHierarchyInRect:stage.bounds afterScreenUpdates:NO];
+// What a view shows on the screen, animations and all.
+static Px onView(UIView *v, double x, double y) {
+  UIGraphicsBeginImageContextWithOptions(v.bounds.size, YES, 1);
+  [v drawViewHierarchyInRect:v.bounds afterScreenUpdates:NO];
   CGImageRef cg = UIGraphicsGetImageFromCurrentImageContext().CGImage;
   UIGraphicsEndImageContext();
   CALayer *l = box(0, 0, CGImageGetWidth(cg), CGImageGetHeight(cg), nil);
   l.contents = (__bridge id)cg;
   return pixelOf(l, x, y);
 }
+static Px onStage(double x, double y) { return onView(stage, x, y); }
 #define SHOWN(x, y, R, G, B, name) \
   do { \
     Px p_ = onStage(x, y); \
     CHECK(like(p_, R, G, B, 255), name, "got %d,%d,%d", p_.r, p_.g, p_.b); \
   } while (0)
+
+// Hidden and transparent are states of a layer like any other: a transition leads to them and away from them.
+static void comesAndGoes(CATransition *fade) {
+  UIView *paper = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 40)];
+  UIView *v = [[UIView alloc] initWithFrame:paper.bounds];
+  UIView *inner = [[UIView alloc] initWithFrame:CGRectMake(20, 0, 20, 40)];
+  v.backgroundColor = [UIColor blackColor];
+  inner.backgroundColor = [UIColor redColor];
+  paper.backgroundColor = [UIColor whiteColor];
+  [v addSubview:inner];
+  [paper addSubview:v];
+  [stage addSubview:paper];
+  // The grey of the black half: 255 is the paper.
+  struct { BOOL hidden; double alpha; int before, half, now; const char *name; } to[] = {
+      {YES, 1, 0, 128, 255, "a view that hides"},        {NO, 1, 255, 128, 0, "a view that shows again"},
+      {NO, 0.4, 0, 77, 153, "a view that gets lighter"}, {NO, 0, 153, 204, 255, "a view that gets clear"},
+      {NO, 1, 255, 128, 0, "a clear view that shows"}};
+  static const char *const hows[] = {"changed before", "changed after", "in transitionWithView:"};
+  static const char *const whens[] = {"at first", "halfway", "at last"};
+  for (int how = 0; how < 3; how++) {
+    for (size_t i = 0; i < sizeof to / sizeof *to; i++) {
+      BOOL hidden = to[i].hidden;
+      double alpha = to[i].alpha;
+      void (^change)(void) = ^{
+        v.hidden = hidden;
+        v.alpha = alpha;
+      };
+      freeze();
+      if (how == 1) [v.layer addAnimation:fade forKey:nil];
+      if (how < 2) change();
+      if (how == 0) [v.layer addAnimation:fade forKey:nil];
+      if (how == 2) {
+        [UIView transitionWithView:v duration:1
+                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionCurveLinear
+                        animations:change completion:nil];
+      }
+      int greys[] = {to[i].before, to[i].half, to[i].now};
+      for (int k = 0; k < 3; k++) {
+        if (k < 2) at(k * 0.5);
+        else thaw();
+        int grey = greys[k];
+        Px black = onView(paper, 10, 10), red = onView(paper, 30, 10);
+        CHECK(like(black, grey, grey, grey, 255) && like(red, 255, grey, grey, 255), to[i].name,
+              "%s, %s: got %d,%d,%d and %d,%d,%d, not %d", hows[how], whens[k], black.r, black.g, black.b, red.r, red.g,
+              red.b, grey);
+      }
+    }
+  }
+  [paper removeFromSuperview];
+}
 
 // A transition fades from what the last commit showed, whether the change comes before it or after it.
 static void transitions(void) {
@@ -491,6 +542,7 @@ static void transitions(void) {
   thaw();
   [late removeFromSuperview];
   [v removeFromSuperview];
+  comesAndGoes(fade);
   stage.backgroundColor = was;
 }
 

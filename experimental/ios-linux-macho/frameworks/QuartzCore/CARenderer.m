@@ -9,6 +9,18 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha);
 
 static double alphaOf(CGColorRef c) { return c ? CGColorGetAlpha(c) : 0; }
 
+// The opacity of a layer by itself, 0 when it is hidden.
+static double opacityOf(CALayer *p) { return p->_v.hidden || p->_v.opacity <= 0.001 ? 0 : p->_v.opacity; }
+static CATransition *transitionOf(Pen *pen, CALayer *layer, double *progress) {
+  return pen->presentation && layer->_anims.count ? ApxLayerTransition(layer, pen->now, progress) : nil;
+}
+// What to draw its body with: a transition leads from one state of a layer to another, and either may be hidden or
+// have an opacity, which is in its picture. So a layer that was hidden just now still shows until the end.
+static double opacityOfBody(Pen *pen, CALayer *layer, CALayer *p) {
+  double u;
+  return transitionOf(pen, layer, &u) ? 1 : opacityOf(p);
+}
+
 // The outline of the bounds with the corners that maskedCorners names rounded.
 static void addOutline(cairo_t *cr, CGRect r, double radius, CACornerMask corners) {
   radius = fmin(radius, fmin(r.size.width, r.size.height) / 2);
@@ -142,8 +154,10 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
     double x0, y0, x1, y1;
     cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
     CGRect reach = v->bounds;
+    double u;
     for (CALayer *s in layer->_sublayers) {
-      if (!s->_v.hidden) reach = CGRectUnion(reach, ApxLayerRectToParent(s, s->_v.bounds));
+      if (s->_v.hidden && !transitionOf(pen, s, &u)) continue;
+      reach = CGRectUnion(reach, ApxLayerRectToParent(s, s->_v.bounds));
     }
     shape = CGRectIntersection(reach, CGRectInset(CGRectMake(x0, y0, x1 - x0, y1 - y0), -4 * sigma, -4 * sigma));
   }
@@ -283,11 +297,28 @@ static void drawParts(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
 }
 
 // How many things are drawn on top of each other: with one, its opacity can go straight into its colour.
-static int overlapping(CALayer *layer, CALayer *p) {
+static int overlapping(Pen *pen, CALayer *layer, CALayer *p) {
   int n = (alphaOf(p->_backgroundColor) > 0) + (surfaceOf(p) != NULL) + ([p _apxHasOwnContent] ? 1 : 0) +
           (p->_v.borderWidth > 0 && alphaOf(p->_borderColor) > 0) + (p->_v.shadowOpacity > 0 && !p->_v.masksToBounds);
-  for (CALayer *s in layer->_sublayers) n += !s->_v.hidden && s->_v.opacity > 0;
+  for (CALayer *s in layer->_sublayers) n += opacityOfBody(pen, s, s) > 0;
   return n;
+}
+// The parts with one opacity for them all, so that nothing shines through what covers it.
+static void drawTogether(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
+  if (alpha >= 1 || !p->_v.allowsGroupOpacity || overlapping(pen, layer, p) <= 1) {
+    drawParts(pen, layer, p, alpha);
+    return;
+  }
+  cairo_t *cr = pen->cr;
+  if (p->_v.masksToBounds) {  // keeps the group small
+    CGRect b = p->_v.bounds;
+    cairo_rectangle(cr, b.origin.x, b.origin.y, b.size.width, b.size.height);
+    cairo_clip(cr);
+  }
+  cairo_push_group(cr);
+  drawParts(pen, layer, p, 1);
+  cairo_pop_group_to_source(cr);
+  cairo_paint_with_alpha(cr, alpha);
 }
 
 static void drawImage(cairo_t *cr, id image, CGRect b, double alpha) {
@@ -295,6 +326,11 @@ static void drawImage(cairo_t *cr, id image, CGRect b, double alpha) {
   if (!s) return;
   CGRect src = CGRectMake(0, 0, cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
   drawPart(cr, s, src, b, alpha, CAIRO_FILTER_BILINEAR);
+}
+// The second picture of a transition: the layer as it is now.
+static void drawNew(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
+  alpha *= opacityOf(p);
+  if (alpha > 0) drawTogether(pen, layer, p, alpha);
 }
 static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t, double u, double alpha) {
   cairo_t *cr = pen->cr;
@@ -307,7 +343,7 @@ static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t
     else cairo_scale(cr, 1, k);
     cairo_translate(cr, -x, -y);
     if (c > 0) drawImage(cr, t->_apxFrom, b, alpha);
-    else drawParts(pen, layer, p, alpha);
+    else drawNew(pen, layer, p, alpha);
     return;
   }
   if ([type isEqualToString:kCATransitionPush] || [type isEqualToString:kCATransitionMoveIn] ||
@@ -325,14 +361,14 @@ static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t
     if (!reveal) drawImage(cr, t->_apxFrom, old, alpha);
     cairo_save(cr);
     if (!reveal) cairo_translate(cr, dx * (1 - u), dy * (1 - u));
-    drawParts(pen, layer, p, alpha);
+    drawNew(pen, layer, p, alpha);
     cairo_restore(cr);
     if (reveal) drawImage(cr, t->_apxFrom, old, alpha);
     return;
   }
   cairo_push_group(cr);
   cairo_push_group(cr);
-  drawParts(pen, layer, p, 1);
+  drawNew(pen, layer, p, 1);
   cairo_pop_group_to_source(cr);
   cairo_paint_with_alpha(cr, u);
   cairo_set_operator(cr, CAIRO_OPERATOR_ADD);
@@ -361,7 +397,7 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_t *cr = pen->cr;
   CALayer *mask = p->_mask;
   double u;
-  CATransition *t = pen->presentation && layer->_anims.count ? ApxLayerTransition(layer, pen->now, &u) : nil;
+  CATransition *t = transitionOf(pen, layer, &u);
   if (mask) {
     if (mask->_v.hidden) return;
     CGRect reach;
@@ -382,23 +418,8 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
     cairo_pattern_destroy(shape);
     return;
   }
-  if (t) {
-    drawTransition(pen, layer, p, t, u, alpha);
-    return;
-  }
-  if (alpha < 1 && p->_v.allowsGroupOpacity && overlapping(layer, p) > 1) {
-    if (p->_v.masksToBounds) {  // keeps the group small
-      CGRect b = p->_v.bounds;
-      cairo_rectangle(cr, b.origin.x, b.origin.y, b.size.width, b.size.height);
-      cairo_clip(cr);
-    }
-    cairo_push_group(cr);
-    drawParts(pen, layer, p, 1);
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, alpha);
-    return;
-  }
-  drawParts(pen, layer, p, alpha);
+  if (t) drawTransition(pen, layer, p, t, u, alpha);
+  else drawTogether(pen, layer, p, alpha);
 }
 
 // ---- Perspective: the layer and what is in it are drawn flat, and that picture is mapped onto the screen ----
@@ -410,7 +431,7 @@ static CGRect treeReach(Pen *pen, CALayer *layer, CALayer *p) {
   r = CGRectUnion(r, [p _apxContentReach]);
   for (CALayer *s in layer->_sublayers) {
     CALayer *q = pen->presentation ? ApxLayerForRender(s, pen->now) : s;
-    if (!q->_v.hidden) r = CGRectUnion(r, ApxLayerRectToParent(q, treeReach(pen, s, q)));
+    if (opacityOfBody(pen, s, q) > 0) r = CGRectUnion(r, ApxLayerRectToParent(q, treeReach(pen, s, q)));
   }
   if (v->shadowOpacity > 0) {
     if (p->_shadowPath) r = CGRectUnion(r, CGPathGetBoundingBox(p->_shadowPath));
@@ -532,10 +553,12 @@ static void drawInPerspective(Pen *pen, CALayer *layer, CALayer *p, CATransform3
 static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
   CALayer *p = pen->presentation ? ApxLayerForRender(layer, pen->now) : layer;
   const ApxLayerValues *v = &p->_v;
-  if (v->hidden || v->opacity <= 0.001) return;
+  double opacity = opacityOfBody(pen, layer, p);
+  if (opacity <= 0) return;
+  alpha *= opacity;
   CATransform3D deep;
   if (ApxLayerPerspective(p, &deep)) {
-    drawInPerspective(pen, layer, p, deep, alpha * v->opacity);
+    drawInPerspective(pen, layer, p, deep, alpha);
     return;
   }
   CGAffineTransform t = ApxLayerToParent(p);
@@ -558,7 +581,7 @@ static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
       return;
     }
   }
-  drawBody(pen, layer, p, alpha * v->opacity);
+  drawBody(pen, layer, p, alpha);
   cairo_restore(cr);
 }
 
@@ -574,7 +597,7 @@ void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentati
   CALayer *model = layer->_model ?: layer;
   drawBody(&pen, model, layer->_model ? layer : presentation ? ApxLayerForRender(model, pen.now) : model, 1);
 }
-CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) {
+static CGImageRef pictureOf(CGRect rect, double scale, void (^draw)(cairo_t *cr, double scale)) {
   if (scale <= 0) {
     int w, h;
     ApxScreenSize(&w, &h, &scale);
@@ -585,10 +608,21 @@ CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL present
   cairo_t *cr = cairo_create(s);
   cairo_scale(cr, scale, scale);
   cairo_translate(cr, -rect.origin.x, -rect.origin.y);
-  ApxCARenderLayer(layer, cr, scale, presentation);
+  draw(cr, scale);
   cairo_destroy(cr);
   cairo_surface_flush(s);
   CGImageRef image = ApxCGImageCreateWithSurface(s);
   cairo_surface_destroy(s);
   return image;
+}
+CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) {
+  return pictureOf(rect, scale, ^(cairo_t *cr, double k) { ApxCARenderLayer(layer, cr, k, presentation); });
+}
+CGImageRef ApxCAStateOf(CALayer *layer) {
+  return pictureOf(layer->_v.bounds, 0, ^(cairo_t *cr, double k) {
+    Pen pen = {cr, apx_now(), YES};
+    CALayer *p = ApxLayerForRender(layer, pen.now);
+    double opacity = opacityOfBody(&pen, layer, p);
+    if (opacity > 0) drawBody(&pen, layer, p, opacity);
+  });
 }

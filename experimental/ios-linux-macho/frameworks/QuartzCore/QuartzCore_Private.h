@@ -153,6 +153,8 @@ void ApxCAPaintThrough(cairo_surface_t *from, cairo_surface_t *to, CATransform3D
 void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation);
 // A picture of the layer's bounds as it was last shown, +1.
 CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) CF_RETURNS_RETAINED;
+// What a transition starts from, +1: the same, but with the layer's opacity, and empty when it is hidden.
+CGImageRef ApxCAStateOf(CALayer *layer) CF_RETURNS_RETAINED;
 void ApxCALayoutTree(CALayer *layer);
 void ApxCADisplayTree(CALayer *layer);
 void ApxCAFrameNow(void);  // steps display links and animations to apx_now()

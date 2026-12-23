@@ -133,10 +133,10 @@ static void changePlaces(BOOL back) {
   }
 }
 CGImageRef ApxLayerPictureBefore(CALayer *l) {
-  if (!apx_is_main_thread()) return ApxLayerIsShown(l) ? ApxCASnapshot(l, l->_v.bounds, 0, YES) : NULL;
+  if (!apx_is_main_thread()) return ApxLayerIsShown(l) ? ApxCAStateOf(l) : NULL;
   changePlaces(NO);
   ApxDrawingBefore = YES;
-  CGImageRef image = ApxLayerIsShown(l) ? ApxCASnapshot(l, l->_v.bounds, 0, YES) : NULL;
+  CGImageRef image = ApxLayerIsShown(l) ? ApxCAStateOf(l) : NULL;
   ApxDrawingBefore = NO;
   changePlaces(YES);
   return image;

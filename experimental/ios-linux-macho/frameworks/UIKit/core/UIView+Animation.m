@@ -336,7 +336,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   if (!animates(s) || !view.window) return;
   CATransition *t = [CATransition animation];
   ApxCADisplayTree(view->_layer);
-  t->_apxFrom = (__bridge_transfer id)ApxCASnapshot(view->_layer, view->_layer->_v.bounds, 0, YES);
+  t->_apxFrom = (__bridge_transfer id)ApxCAStateOf(view->_layer);
   t.type = kCATransitionFade;
   if (kind == UIViewAnimationOptionTransitionFlipFromLeft) t->_apxFlip = 1;
   if (kind == UIViewAnimationOptionTransitionFlipFromRight) t->_apxFlip = 2;
