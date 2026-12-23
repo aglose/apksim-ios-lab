@@ -640,7 +640,17 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
 
 - (UIView *)viewForFirstBaselineLayout { return _titleLabel.text.length ? _titleLabel : self; }
 - (UIView *)viewForLastBaselineLayout { return _titleLabel.text.length ? _titleLabel : self; }
-- (CGFloat)_apxFirstBaseline { return 0; }
+// The title is centred, so its baselines follow from the button's own height.
+- (CGFloat)_apxFirstBaseline {
+  if (!_titleLabel.text.length) return 0;
+  double title = _titleLabel.intrinsicContentSize.height;
+  return (self.intrinsicContentSize.height - title) / 2 + [_titleLabel _apxFirstBaseline];
+}
+- (CGFloat)_apxLastBaseline {
+  if (!_titleLabel.text.length) return 0;
+  double title = _titleLabel.intrinsicContentSize.height;
+  return (self.intrinsicContentSize.height - title) / 2 + [_titleLabel _apxLastBaseline];
+}
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityLabel {
   return [super accessibilityLabel] ?: _titleLabel.text.length ? _titleLabel.text : _imageView.image.accessibilityLabel;

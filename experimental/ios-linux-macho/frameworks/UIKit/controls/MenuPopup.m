@@ -93,7 +93,7 @@
         if (now) return (void)[self _apxCollect:[UIMenu menuWithChildren:elements] into:rows];
         dispatch_async(dispatch_get_main_queue(), ^{
           ApxMenuPopup *p = weak;
-          if (!p.superview) return;
+          if (!p || !p.superview) return;
           UIMenu *shown = p->_path.lastObject;
           NSMutableArray *all = [shown.children mutableCopy];
           NSUInteger at = [all indexOfObjectIdenticalTo:e];

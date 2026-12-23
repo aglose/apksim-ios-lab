@@ -24,18 +24,8 @@ NSExceptionName const NSGenericException = @"NSGenericException", NSRangeExcepti
 NSString *const NSAssertionHandlerKey = @"NSAssertionHandler";
 
 static NSUncaughtExceptionHandler *app_handler;
-static void uncaught(id thrown) {
-  if ([thrown isKindOfClass:[NSException class]]) {
-    NSException *e = thrown;
-    char *line;
-    asprintf(&line, "*** Terminating app due to uncaught exception '%s', reason: '%s'", [[e name] UTF8String],
-             [[e reason] ?: @"" UTF8String]);
-    apx_log(line);
-    free(line);
-    if (app_handler) app_handler(e);
-  } else {
-    apx_log("*** Terminating app due to uncaught exception of an unknown type");
-  }
+static void uncaught(id thrown) {  // the runtime logs it and ends the process afterwards
+  if (app_handler && [thrown isKindOfClass:[NSException class]]) app_handler(thrown);
 }
 NSUncaughtExceptionHandler *NSGetUncaughtExceptionHandler(void) { return app_handler; }
 void NSSetUncaughtExceptionHandler(NSUncaughtExceptionHandler *h) { app_handler = h; }
@@ -43,9 +33,22 @@ void NSSetUncaughtExceptionHandler(NSUncaughtExceptionHandler *h) { app_handler 
 @implementation NSException {
   NSString *_name, *_reason;
   NSDictionary *_userInfo;
+  NSArray *_stack;  // where it was thrown
 }
 @synthesize name = _name, reason = _reason, userInfo = _userInfo;
-+ (void)load { objc_setUncaughtExceptionHandler(uncaught); }
+static id about_to_throw(id thrown) {
+  if ([thrown isKindOfClass:[NSException class]] && !((NSException *)thrown)->_stack)
+    ((NSException *)thrown)->_stack = [[NSThread callStackReturnAddresses] retain];
+  return thrown;
+}
+static void mutated(id collection) {
+  APXRaise(NSGenericException, @"*** Collection <%s: %p> was mutated while being enumerated.", object_getClassName(collection), collection);
+}
++ (void)load {
+  objc_setUncaughtExceptionHandler(uncaught);
+  objc_setExceptionPreprocessor(about_to_throw);
+  objc_setEnumerationMutationHandler(mutated);
+}
 - (id)initWithName:(NSExceptionName)name reason:(NSString *)reason userInfo:(NSDictionary *)userInfo {
   if ((self = [super init])) {
     _name = [name copy];
@@ -59,6 +62,7 @@ void NSSetUncaughtExceptionHandler(NSUncaughtExceptionHandler *h) { app_handler 
   [_name release];
   [_reason release];
   [_userInfo release];
+  [_stack release];
   [super dealloc];
 }
 + (NSException *)exceptionWithName:(NSExceptionName)name reason:(NSString *)reason userInfo:(NSDictionary *)info {
@@ -75,8 +79,8 @@ void NSSetUncaughtExceptionHandler(NSUncaughtExceptionHandler *h) { app_handler 
   NSString *reason = [[[NSString alloc] initWithFormat:format arguments:args] autorelease];
   [[self exceptionWithName:name reason:reason userInfo:nil] raise];
 }
-- (NSArray *)callStackReturnAddresses { return [NSArray array]; }
-- (NSArray *)callStackSymbols { return [NSArray array]; }
+- (NSArray *)callStackReturnAddresses { return _stack ?: [NSArray array]; }
+- (NSArray *)callStackSymbols { return APXCallSymbols(_stack); }
 - (NSString *)description { return _reason ?: _name; }
 - (BOOL)isEqual:(id)other {
   if (self == other) return YES;

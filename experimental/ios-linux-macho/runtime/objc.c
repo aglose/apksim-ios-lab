@@ -38,7 +38,7 @@ typedef struct Method { SEL name; const char *types; void *imp; } Method;
 typedef struct MethodList { struct MethodList *next; uint32_t count; Method m[]; } MethodList;
 typedef struct PtrList { struct PtrList *next; void *ptr; } PtrList;
 enum { RT_META = 1, RT_REALIZED = 2, RT_IMMORTAL = 4, RT_CUSTOM_RR = 8, RT_BLOCK = 16, RT_INITING = 32, RT_INITED = 64,
-       RT_DYNAMIC = 128, RT_MISSING = 256, RT_LOADED = 512, RT_HAS_CXX = 1024 };
+       RT_DYNAMIC = 128 /* being made */, RT_MISSING = 256, RT_LOADED = 512, RT_HAS_CXX = 1024 };
 typedef struct ClassRT {
   const char *name;
   ClassRO *ro;
@@ -66,7 +66,7 @@ static ObjcClass block_metas[3];
 static pthread_mutex_t rt_lock;  // recursive
 static pthread_cond_t init_cond = PTHREAD_COND_INITIALIZER;
 static ObjcClass *cls_NSObject, *cls_Protocol;
-extern void apx_forward_imp(void);
+extern void apx_forward_imp(void), _objc_msgForward(void), method_invoke(void);  // msgsend.S
 
 #define LOCK() pthread_mutex_lock(&rt_lock)
 #define UNLOCK() pthread_mutex_unlock(&rt_lock)
@@ -119,6 +119,7 @@ static SEL sel_intern(const char *name, bool copy) {
 SEL sel_registerName(const char *name) { return sel_intern(name, true); }
 static const char *sel_getName(SEL s) { return s ? s : "<null selector>"; }
 static int sel_isEqual(SEL a, SEL b) { return a == b; }
+static int sel_isMapped(SEL s) { return s && sel_intern(s, true) == s; }
 #define SELECTOR(var, name) static SEL var; if (!var) var = sel_registerName(name)
 
 // ---- Method lists ----
@@ -151,6 +152,11 @@ static Method *own_method(ObjcClass *cls, SEL sel) {
       if (l->m[i].name == sel) return &l->m[i];
   return NULL;
 }
+static void append(PtrList **head, void *ptr) {
+  while (*head) head = &(*head)->next;
+  *head = malloc(sizeof **head);
+  **head = (PtrList){NULL, ptr};
+}
 static void push(PtrList **head, void *ptr) {
   if (!ptr) return;
   PtrList *n = malloc(sizeof *n);
@@ -170,16 +176,26 @@ static ClassRT *make_rt(ObjcClass *cls, const char *name, bool meta) {
 }
 static bool is_meta(ObjcClass *c) { return c->rt && (c->rt->flags & RT_META); }
 
+static const char *const rr_names[] = {"retain", "release", "autorelease"};
+static bool is_rr(SEL sel) { return !strcmp(sel, rr_names[0]) || !strcmp(sel, rr_names[1]) || !strcmp(sel, rr_names[2]); }
 static bool own_rr(ObjcClass *cls) {
-  static const char *const names[] = {"retain", "release", "autorelease"};
   for (int i = 0; i < 3; i++)
-    if (own_method(cls, sel_registerName(names[i]))) return true;
+    if (own_method(cls, sel_registerName(rr_names[i]))) return true;
   return false;
+}
+
+enum { CLASS_PROPERTIES = 1 };  // added to a waiting category's address: its image's compiler wrote cproperties
+static void add_category(ObjcClass *cls, void *tagged) {
+  Category *cat = (Category *)((uintptr_t)tagged & ~7ul);
+  bool meta = is_meta(cls), cprops = (uintptr_t)tagged & CLASS_PROPERTIES;
+  add_methods(cls, list(meta ? cat->cmethods : cat->imethods));
+  push(&cls->rt->protocols, cat->protocols);
+  push(&cls->rt->properties, list(!meta ? cat->properties : cprops ? cat->cproperties : NULL));
 }
 
 // Reads the class's tables, moves its ivars past its superclass's real size, attaches waiting categories.
 static void realize(ObjcClass *cls) {
-  if (!cls || !cls->rt || (cls->rt->flags & RT_REALIZED)) return;
+  if (!cls || !cls->rt || (__atomic_load_n(&cls->rt->flags, __ATOMIC_ACQUIRE) & RT_REALIZED)) return;
   LOCK();
   ClassRT *rt = cls->rt;
   if (rt->flags & RT_REALIZED) { UNLOCK(); return; }
@@ -215,12 +231,7 @@ static void realize(ObjcClass *cls) {
   // Oldest first, so the last one loaded wins.
   PtrList *in_order = NULL;
   for (PtrList *n = rt->categories, *next; n; n = next) { next = n->next; n->next = in_order; in_order = n; }
-  for (PtrList *n = in_order; n; n = n->next) {
-    Category *cat = n->ptr;
-    add_methods(cls, list(meta ? cat->cmethods : cat->imethods));
-    push(&rt->protocols, cat->protocols);
-    push(&rt->properties, list(meta ? NULL : cat->properties));
-  }
+  for (PtrList *n = in_order; n; n = n->next) add_category(cls, n->ptr);
   rt->categories = NULL;
   ObjcClass *super = cls->super;
   if (super && super->rt) {
@@ -238,7 +249,7 @@ static void realize(ObjcClass *cls) {
     if (super && own_rr(cls)) rt->flags |= RT_CUSTOM_RR;
   }
   if (meta) rt->flags |= RT_IMMORTAL;  // class objects
-  rt->flags |= RT_REALIZED;
+  __atomic_fetch_or(&rt->flags, RT_REALIZED, __ATOMIC_RELEASE);
   if (!meta) realize(cls->isa);
   UNLOCK();
 }
@@ -260,12 +271,16 @@ static void flush_caches(ObjcClass *cls) {
   cls->cache = EMPTY_CACHE;  // the old one may be in use by another thread: left to leak, it is small
   for (ObjcClass *s = cls->rt->subclasses; s; s = s->rt->next_sibling) flush_caches(s);
 }
-static void attach_category(ObjcClass *cls, Category *cat, bool meta) {
-  ClassRT *rt = cls->rt;
-  if (!(rt->flags & RT_REALIZED)) { push(&rt->categories, cat); return; }
-  add_methods(cls, list(meta ? cat->cmethods : cat->imethods));
-  push(&rt->protocols, cat->protocols);
-  push(&rt->properties, list(meta ? NULL : cat->properties));
+// objc_retain and the others go around -retain unless a class has its own. Blocks are the exception: see objc_init.
+static void set_custom_rr(ObjcClass *cls) {
+  if (cls->rt->flags & RT_BLOCK) return;
+  cls->rt->flags |= RT_CUSTOM_RR;
+  for (ObjcClass *s = cls->rt->subclasses; s; s = s->rt->next_sibling) if (!is_meta(s)) set_custom_rr(s);
+}
+static void attach_category(ObjcClass *cls, void *tagged) {
+  if (!(cls->rt->flags & RT_REALIZED)) { push(&cls->rt->categories, tagged); return; }
+  add_category(cls, tagged);
+  if (!is_meta(cls) && cls->super && own_rr(cls)) set_custom_rr(cls);
   flush_caches(cls);
 }
 
@@ -330,28 +345,31 @@ static void initialize(ObjcClass *cls) {
   if (m) ((void (*)(id, SEL))m->imp)((id)cls, s_init);
 }
 
-// Slow path of a message. Never NULL.
-void *apx_objc_lookup(id self, SEL sel, ObjcClass *cls) {
+// Finds what a message to the class runs. Never NULL. `send`: it is about to run, so the class is initialized first.
+static void *lookup(id self, SEL sel, ObjcClass *cls, bool send) {
   if (!cls->rt)
     apx_fail(134, "message %s to %p, whose class %p is not a class (a released or foreign object?)", sel, self, (void *)cls);
   realize(cls);
   ObjcClass *owner = is_meta(cls) ? cls->rt->nonmeta : cls;
-  if (owner) initialize(owner);
-  Method *m = find_method(cls, sel);
-  if (!m) {
+  if (send && owner) initialize(owner);
+  for (bool resolved = false;; resolved = true) {
+    // One lock over finding and caching: a method changed in between would leave its old code in the cache for good.
+    LOCK();
+    Method *m = find_method(cls, sel);
+    void *imp = m ? m->imp : resolved ? (void *)apx_forward_imp : NULL;
+    // Nothing is cached until +initialize has ended, so that other threads come here and wait for it.
+    if (imp && (!owner || (owner->rt->flags & RT_INITED))) cache_fill(cls, sel, imp);
+    UNLOCK();
+    if (imp) return imp;
     // +resolveInstanceMethod: / +resolveClassMethod: (Core Data and hand-written dynamic accessors)
     SELECTOR(s_ri, "resolveInstanceMethod:");
     SELECTOR(s_rc, "resolveClassMethod:");
     SEL r = is_meta(cls) ? s_rc : s_ri;
-    if (sel != s_ri && sel != s_rc && owner && find_method(owner->isa, r)) {
+    if (sel != s_ri && sel != s_rc && owner && lookup((id)owner, r, owner->isa, false) != (void *)apx_forward_imp)
       ((int (*)(id, SEL, SEL))objc_msgSend)((id)owner, r, sel);
-      m = find_method(cls, sel);
-    }
   }
-  void *imp = m ? m->imp : (void *)apx_forward_imp;
-  cache_fill(cls, sel, imp);
-  return imp;
 }
+void *apx_objc_lookup(id self, SEL sel, ObjcClass *cls) { return lookup(self, sel, cls, true); }
 
 static int (*forward_handler)(id, SEL, void *);
 void apx_set_forward_handler(int (*h)(id, SEL, void *)) { forward_handler = h; }
@@ -369,7 +387,7 @@ id apx_objc_forward(uint64_t *frame) {
   SEL sel = (SEL)frame[1];
   ObjcClass *cls = *(ObjcClass **)self;
   SELECTOR(s_target, "forwardingTargetForSelector:");
-  if (sel != s_target && find_method(cls, s_target)) {
+  if (sel != s_target && lookup(self, s_target, cls, false) != (void *)apx_forward_imp) {
     id target = ((id(*)(id, SEL, SEL))objc_msgSend)(self, s_target, sel);
     if (target && target != self) return target;
   }
@@ -394,16 +412,16 @@ static void init_pair(ObjcClass *cls, ObjcClass *meta, ObjcClass *super, const c
   meta->rt->flags |= RT_DYNAMIC;
 }
 ObjcClass *objc_allocateClassPair(ObjcClass *super, const char *name, size_t extra) {
-  (void)extra;
   if (super) realize(super);
   if (!name || objc_lookUpClass(name)) return NULL;
-  ObjcClass *cls = calloc(1, sizeof *cls), *meta = calloc(1, sizeof *meta);
+  ObjcClass *cls = calloc(1, sizeof *cls + extra), *meta = calloc(1, sizeof *meta);
   init_pair(cls, meta, super, strdup(name));
   return cls;
 }
 void objc_registerClassPair(ObjcClass *cls) {
   LOCK();
   realize(cls);
+  cls->rt->flags &= ~(uint32_t)RT_DYNAMIC;  // no more ivars
   *map_slot(&classes, cls->rt->name, true) = cls;
   UNLOCK();
 }
@@ -450,17 +468,21 @@ static size_t class_getInstanceSize(ObjcClass *c) {
   realize(c);
   return (c->rt->instance_size + 7) & ~7ul;
 }
-static Method *class_getInstanceMethod(ObjcClass *c, SEL s) {
-  if (!c || !s) return NULL;
+static Method *class_getInstanceMethod(ObjcClass *c, SEL s) {  // like the next, without initializing the class
+  if (!c || !s || lookup((id)c, s, c, false) == (void *)apx_forward_imp) return NULL;
+  LOCK();
   Method *m = find_method(c, s);
-  if (!m && !is_meta(c)) { apx_objc_lookup((id)c, s, c); m = find_method(c, s); }  // resolveInstanceMethod:
+  UNLOCK();
   return m;
 }
 static Method *class_getClassMethod(ObjcClass *c, SEL s) { return c ? class_getInstanceMethod(is_meta(c) ? c : c->isa, s) : NULL; }
 int class_respondsToSelector(ObjcClass *c, SEL s) {
-  return c && s && apx_objc_lookup((id)c, s, c) != (void *)apx_forward_imp;
+  return c && s && lookup((id)c, s, c, false) != (void *)apx_forward_imp;
 }
-static void *class_getMethodImplementation(ObjcClass *c, SEL s) { return c && s ? apx_objc_lookup((id)c, s, c) : NULL; }
+static void *class_getMethodImplementation(ObjcClass *c, SEL s) {
+  void *imp = c && s ? lookup((id)c, s, c, true) : NULL;
+  return imp == (void *)apx_forward_imp ? (void *)_objc_msgForward : imp;
+}
 static SEL method_getName(Method *m) { return m ? m->name : NULL; }
 static void *method_getImplementation(Method *m) { return m ? m->imp : NULL; }
 static const char *method_getTypeEncoding(Method *m) { return m ? m->types : NULL; }
@@ -504,6 +526,10 @@ static unsigned method_getNumberOfArguments(Method *m) {
 }
 static char *method_copyReturnType(Method *m) { return m ? nth_type(m->types, 0) : NULL; }
 static char *method_copyArgumentType(Method *m, unsigned i) { return m ? nth_type(m->types, (int)i + 1) : NULL; }
+static void put_type(char *type, char *out, size_t cap) { if (out) strncpy(out, type ? type : "", cap); free(type); }
+static void method_getReturnType(Method *m, char *out, size_t cap) { put_type(method_copyReturnType(m), out, cap); }
+static void method_getArgumentType(Method *m, unsigned i, char *out, size_t cap) { put_type(method_copyArgumentType(m, i), out, cap); }
+static void *method_getDescription(Method *m) { return m; }  // begins with the name and the types
 
 static ObjcClass *owner_of(Method *m) {
   for (size_t i = 0; i < classes.cap; i++) {
@@ -521,6 +547,11 @@ static void *method_setImplementation(Method *m, void *imp) {
   m->imp = imp;
   ObjcClass *c = owner_of(m);
   if (c) flush_caches(c);
+  else for (size_t i = 0; i < classes.cap; i++) {  // of a class that is not found by name, such as an image's second copy of one
+    ObjcClass *root = classes.k[i] ? classes.v[i] : NULL;
+    if (root && !root->super) { flush_caches(root); flush_caches(root->isa); }
+  }
+  if (c && !is_meta(c) && is_rr(m->name)) set_custom_rr(c);
   UNLOCK();
   return old;
 }
@@ -538,7 +569,7 @@ static void insert_method(ObjcClass *cls, SEL sel, void *imp, const char *types)
   l->m[0] = (Method){sel, types ? strdup(types) : "", imp};
   l->next = cls->rt->methods;
   cls->rt->methods = l;
-  if (!is_meta(cls) && own_rr(cls)) cls->rt->flags |= RT_CUSTOM_RR;
+  if (!is_meta(cls) && is_rr(sel)) set_custom_rr(cls);
   flush_caches(cls);
 }
 int class_addMethod(ObjcClass *cls, SEL sel, void *imp, const char *types) {
@@ -587,9 +618,12 @@ static Ivar **class_copyIvarList(ObjcClass *cls, unsigned *count) {
   for (PtrList *p = cls->rt->ivars; p; p = p->next) n++;
   if (!n) return NULL;
   Ivar **out = calloc(n + 1, sizeof *out);
-  for (uint32_t i = 0; l && i < l->count; i++) out[k++] = (Ivar *)((uint8_t *)(l + 1) + i * l->entsize_flags);
+  for (uint32_t i = 0; l && i < l->count; i++) {
+    Ivar *iv = (Ivar *)((uint8_t *)(l + 1) + i * l->entsize_flags);
+    if (iv->offset) out[k++] = iv;  // an unnamed bit-field has none
+  }
   for (PtrList *p = cls->rt->ivars; p; p = p->next) out[k++] = p->ptr;
-  if (count) *count = (unsigned)n;
+  if (count) *count = (unsigned)k;
   return out;
 }
 static Ivar *class_getInstanceVariable(ObjcClass *cls, const char *name) {
@@ -604,23 +638,74 @@ static Ivar *class_getInstanceVariable(ObjcClass *cls, const char *name) {
   return NULL;
 }
 static int class_addIvar(ObjcClass *cls, const char *name, size_t size, uint8_t align, const char *type) {
-  if (!cls || !(cls->rt->flags & RT_DYNAMIC) || (cls->rt->flags & RT_REALIZED) || !name) return 0;
+  // Until the class is registered; methods may have been added before.
+  if (!cls || !(cls->rt->flags & RT_DYNAMIC) || is_meta(cls) || size > INT32_MAX || !name) return 0;
+  for (PtrList *p = cls->rt->ivars; p; p = p->next) if (!strcmp(((Ivar *)p->ptr)->name, name)) return 0;
   uint32_t a = 1u << (align & 31), off = (cls->rt->instance_size + a - 1) & ~(a - 1);
   Ivar *iv = malloc(sizeof *iv);
   *iv = (Ivar){malloc(4), strdup(name), strdup(type ? type : ""), align, (uint32_t)size};
   *iv->offset = (int32_t)off;
   cls->rt->instance_size = off + (uint32_t)size;
-  push(&cls->rt->ivars, iv);
+  append(&cls->rt->ivars, iv);
   return 1;
 }
 static const char *ivar_getName(Ivar *iv) { return iv ? iv->name : NULL; }
 static const char *ivar_getTypeEncoding(Ivar *iv) { return iv ? iv->type : NULL; }
 static ptrdiff_t ivar_getOffset(Ivar *iv) { return iv ? *iv->offset : 0; }
-static id object_getIvar(id o, Ivar *iv) { return o && iv ? *(id *)((uint8_t *)o + *iv->offset) : NULL; }
-static void object_setIvar(id o, Ivar *iv, id v) {
-  // Assigns without retaining, as for an ivar of unknown ownership; KVC retains for itself.
-  if (o && iv) *(id *)((uint8_t *)o + *iv->offset) = v;
+// Who owns what an ivar holds, from the class's layouts: bytes of (words to skip, words of that kind), from its own first word.
+static bool in_layout(const uint8_t *layout, size_t word) {
+  size_t at = 0;
+  for (; layout && *layout; layout++) {
+    at += *layout >> 4;
+    if (word < at) return false;
+    at += *layout & 15;
+    if (word < at) return true;
+  }
+  return false;
 }
+enum { NOT_OWNED, STRONG, WEAK };
+static int ivar_ownership(id o, Ivar *iv) {
+  for (ObjcClass *c = *(ObjcClass **)o; c; c = c->super) {
+    ClassRO *ro = c->rt->ro;
+    ListHeader *l = ro ? ro->ivars : NULL;
+    if (!l || (uint8_t *)iv < (uint8_t *)l || (uint8_t *)iv >= (uint8_t *)(l + 1) + l->count * l->entsize_flags) continue;
+    uint32_t moved = c->rt->instance_size - ro->instance_size, at = (uint32_t)*iv->offset - moved, first = (ro->instance_start + 7) & ~7u;
+    if (at < first) return NOT_OWNED;
+    return in_layout(ro->weak_layout, (at - first) / 8) ? WEAK : in_layout(ro->ivar_layout, (at - first) / 8) ? STRONG : NOT_OWNED;
+  }
+  return NOT_OWNED;
+}
+static id objc_storeWeak(id *loc, id o), objc_loadWeak(id *loc);
+static void objc_storeStrong(id *loc, id o);
+static id object_getIvar(id o, Ivar *iv) {
+  if (!o || !iv) return NULL;
+  id *at = (id *)((uint8_t *)o + *iv->offset);
+  return ivar_ownership(o, iv) == WEAK ? objc_loadWeak(at) : *at;
+}
+static void set_ivar(id o, Ivar *iv, id v, int unknown) {
+  if (!o || !iv) return;
+  id *at = (id *)((uint8_t *)o + *iv->offset);
+  int kind = ivar_ownership(o, iv);
+  if (kind == NOT_OWNED) kind = unknown;
+  if (kind == WEAK) objc_storeWeak(at, v);
+  else if (kind == STRONG) objc_storeStrong(at, v);
+  else *at = v;
+}
+static void object_setIvar(id o, Ivar *iv, id v) { set_ivar(o, iv, v, NOT_OWNED); }
+static void object_setIvarWithStrongDefault(id o, Ivar *iv, id v) { set_ivar(o, iv, v, STRONG); }
+static Ivar *object_getInstanceVariable(id o, const char *name, void **out) {
+  Ivar *iv = o ? class_getInstanceVariable(*(ObjcClass **)o, name) : NULL;
+  if (out) *out = iv ? *(void **)((uint8_t *)o + *iv->offset) : NULL;
+  return iv;
+}
+static Ivar *object_setInstanceVariable(id o, const char *name, void *value) {
+  Ivar *iv = o ? class_getInstanceVariable(*(ObjcClass **)o, name) : NULL;
+  object_setIvar(o, iv, value);
+  return iv;
+}
+static Ivar *class_getClassVariable(ObjcClass *cls, const char *name) { return cls ? class_getInstanceVariable(cls->isa, name) : NULL; }
+static const void *class_getIvarLayout(ObjcClass *cls) { return cls && cls->rt->ro ? cls->rt->ro->ivar_layout : NULL; }
+static const void *class_getWeakIvarLayout(ObjcClass *cls) { return cls && cls->rt->ro ? cls->rt->ro->weak_layout : NULL; }
 
 static Property **copy_properties(PtrList *lists, unsigned *count) {
   size_t n = 0, k = 0;
@@ -653,24 +738,80 @@ static Property *class_getProperty(ObjcClass *cls, const char *name) {
 }
 static const char *property_getName(Property *p) { return p ? p->name : NULL; }
 static const char *property_getAttributes(Property *p) { return p ? p->attributes : NULL; }
+// Attributes are separated by commas: a letter or a "quoted name", then the value.
+typedef struct { const char *name, *value; } PropertyAttribute;
+typedef struct { const char *name, *value; size_t name_len, value_len; } AttributeRange;
+static const char *next_attribute(const char *a, AttributeRange *out) {  // NULL at the end
+  if (!a || !*a) return NULL;
+  const char *end = a, *close = *a == '"' ? strchr(a + 1, '"') : NULL;
+  bool quoted = false;
+  while (*end && (quoted || *end != ',')) quoted ^= *end++ == '"';
+  *out = close && close < end ? (AttributeRange){a + 1, close + 1, (size_t)(close - a - 1), (size_t)(end - close - 1)}
+                              : (AttributeRange){a, a + (end > a), end > a, end > a ? (size_t)(end - a - 1) : 0};
+  return *end ? end + 1 : end;
+}
 static char *property_copyAttributeValue(Property *p, const char *name) {
-  if (!p || !name) return NULL;
-  size_t nl = strlen(name);
-  for (const char *a = p->attributes; a && *a;) {
-    const char *end = a;
-    bool quoted = false;
-    while (*end && (quoted || *end != ',')) quoted ^= *end++ == '"';
-    if (!strncmp(a, name, nl)) return strndup(a + nl, (size_t)(end - a) - nl);
-    a = *end ? end + 1 : end;
-  }
+  AttributeRange r;
+  for (const char *a = p && name && *name ? p->attributes : NULL; (a = next_attribute(a, &r));)
+    if (r.name_len == strlen(name) && !strncmp(r.name, name, r.name_len)) return strndup(r.value, r.value_len);
   return NULL;
 }
+static PropertyAttribute *property_copyAttributeList(Property *p, unsigned *count) {
+  AttributeRange r;
+  size_t n = 0, k = 0, len = p ? strlen(p->attributes) : 0;
+  for (const char *a = p ? p->attributes : NULL; (a = next_attribute(a, &r));) n++;
+  if (count) *count = (unsigned)n;
+  if (!n) return NULL;
+  PropertyAttribute *out = calloc(1, (n + 1) * sizeof *out + len + 2 * n);  // one block, strings and all
+  char *text = (char *)(out + n + 1);
+  for (const char *a = p->attributes; (a = next_attribute(a, &r)); k++) {
+    out[k].name = memcpy(text, r.name, r.name_len);
+    text += r.name_len + 1;
+    out[k].value = memcpy(text, r.value, r.value_len);
+    text += r.value_len + 1;
+  }
+  return out;
+}
+static char *attribute_string(const PropertyAttribute *attrs, unsigned n) {
+  char *text = NULL;
+  size_t len = 0;
+  FILE *f = open_memstream(&text, &len);
+  const char *comma = "";
+  for (unsigned i = 0; i < n; i++) {
+    if (!attrs[i].name || !attrs[i].value) continue;
+    fprintf(f, strlen(attrs[i].name) > 1 ? "%s\"%s\"%s" : "%s%s%s", comma, attrs[i].name, attrs[i].value);
+    comma = ",";
+  }
+  fclose(f);
+  return text;
+}
+static int put_property(ObjcClass *cls, const char *name, const PropertyAttribute *attrs, unsigned n, bool replace) {
+  if (!cls || !name) return 0;
+  LOCK();
+  unsigned count = 0;
+  Property **own = class_copyPropertyList(cls, &count), *found = replace ? NULL : class_getProperty(cls, name);
+  for (unsigned i = 0; i < count && !found; i++) if (!strcmp(own[i]->name, name)) found = own[i];
+  free(own);
+  if (found && replace) found->attributes = attribute_string(attrs, n);
+  if (!found) {
+    struct { ListHeader h; Property p; } *one = malloc(sizeof *one);
+    *one = (typeof(*one)){{sizeof(Property), 1}, {strdup(name), attribute_string(attrs, n)}};
+    push(&cls->rt->properties, one);
+  }
+  UNLOCK();
+  return !found;
+}
+static int class_addProperty(ObjcClass *cls, const char *name, const PropertyAttribute *attrs, unsigned n) { return put_property(cls, name, attrs, n, false); }
+static void class_replaceProperty(ObjcClass *cls, const char *name, const PropertyAttribute *attrs, unsigned n) { put_property(cls, name, attrs, n, true); }
 
 // ---- Protocols ----
 static Protocol *canonical(Protocol *p) {
   if (!p) return NULL;
+  LOCK();
   void **slot = map_slot(&protocols, p->name, false);
-  return slot && *slot ? *slot : p;
+  if (slot && *slot) p = *slot;
+  UNLOCK();
+  return p;
 }
 static Protocol *objc_getProtocol(const char *name) {
   LOCK();
@@ -756,11 +897,84 @@ static MethodDesc protocol_getMethodDescription(Protocol *p, SEL sel, int requir
     found = protocol_getMethodDescription(p->protocols->list[i], sel, required, instance);
   return found;
 }
+// The method's types with class names and block signatures, which the compiler keeps in a table of their own.
+static const char *_protocol_getMethodTypeEncoding(Protocol *p, SEL sel, int required, int instance) {
+  if (!(p = canonical(p)) || !sel) return NULL;
+  int want = (required & 1 ? 0 : 2) + (instance & 1 ? 0 : 1);
+  unsigned at = 0, n;
+  for (int i = 0; i < want; i++) if (list(p->methods[i])) at += list(p->methods[i])->count;
+  MethodDesc *l = protocol_copyMethodDescriptionList(p, required, instance, &n);
+  const char *types = NULL;
+  for (unsigned i = 0; i < n && !types; i++)
+    if (l[i].name == sel) types = p->size >= sizeof *p && p->ext_types ? p->ext_types[at + i] : l[i].types;
+  free(l);
+  for (uint64_t i = 0; !types && p->protocols && i < p->protocols->count; i++)
+    types = _protocol_getMethodTypeEncoding(p->protocols->list[i], sel, required, instance);
+  return types;
+}
+static Protocol **protocol_copyProtocolList(Protocol *p, unsigned *count) {
+  p = canonical(p);
+  size_t n = p && p->protocols ? p->protocols->count : 0;
+  if (count) *count = (unsigned)n;
+  if (!n) return NULL;
+  Protocol **out = calloc(n + 1, sizeof *out);
+  for (size_t i = 0; i < n; i++) out[i] = canonical(p->protocols->list[i]);
+  return out;
+}
+static Protocol **objc_copyProtocolList(unsigned *count) {
+  LOCK();
+  Protocol **out = calloc(protocols.n + 1, sizeof *out);
+  unsigned n = 0;
+  for (size_t i = 0; i < protocols.cap; i++) if (protocols.k[i] && protocols.v[i]) out[n++] = protocols.v[i];
+  UNLOCK();
+  if (count) *count = n;
+  return out;
+}
+static Protocol *objc_allocateProtocol(const char *name) {
+  if (!name || objc_getProtocol(name)) return NULL;
+  Protocol *p = calloc(1, sizeof *p);
+  *p = (Protocol){.isa = cls_Protocol, .name = strdup(name), .size = offsetof(Protocol, ext_types)};
+  return p;
+}
+static void objc_registerProtocol(Protocol *p) {
+  if (!p) return;
+  LOCK();
+  void **slot = map_slot(&protocols, p->name, true);
+  if (!*slot) *slot = p;
+  UNLOCK();
+}
+static void protocol_addMethodDescription(Protocol *p, SEL sel, const char *types, int required, int instance) {
+  if (!p || !sel || objc_getProtocol(p->name) == p) return;  // only before it is registered
+  ListHeader **slot = &p->methods[(required & 1 ? 0 : 2) + (instance & 1 ? 0 : 1)], *l = *slot;
+  uint32_t n = l ? l->count : 0;
+  l = realloc(l, sizeof *l + (n + 1) * sizeof(Method));
+  *l = (ListHeader){sizeof(Method), n + 1};
+  ((Method *)(l + 1))[n] = (Method){sel, strdup(types ? types : ""), NULL};
+  *slot = l;
+}
+static void protocol_addProtocol(Protocol *p, Protocol *adopted) {
+  if (!p || !adopted || objc_getProtocol(p->name) == p) return;
+  uint64_t n = p->protocols ? p->protocols->count : 0;
+  p->protocols = realloc(p->protocols, sizeof *p->protocols + (n + 1) * sizeof adopted);
+  p->protocols->count = n + 1;
+  p->protocols->list[n] = adopted;
+}
 static Property **protocol_copyPropertyList(Protocol *p, unsigned *count) {
   p = canonical(p);
   PtrList one = {NULL, p ? list(p->properties) : NULL};
   if (count) *count = 0;
   return one.ptr ? copy_properties(&one, count) : NULL;
+}
+
+static Property *protocol_getProperty(Protocol *p, const char *name, int required, int instance) {
+  if (!(p = canonical(p)) || !name || !(required & 1) || !(instance & 1)) return NULL;  // Apple's lists only these too
+  unsigned n;
+  Property **l = protocol_copyPropertyList(p, &n), *found = NULL;
+  for (unsigned i = 0; i < n && !found; i++) if (!strcmp(l[i]->name, name)) found = l[i];
+  free(l);
+  for (uint64_t i = 0; !found && p->protocols && i < p->protocols->count; i++)
+    found = protocol_getProperty(p->protocols->list[i], name, required, instance);
+  return found;
 }
 
 static int objc_getClassList(ObjcClass **buf, int cap) {
@@ -776,6 +990,24 @@ static ObjcClass **objc_copyClassList(unsigned *count) {
   ObjcClass **out = calloc((size_t)n + 1, sizeof *out);
   objc_getClassList(out, n);
   if (count) *count = (unsigned)n;
+  return out;
+}
+
+static const char *class_getImageName(ObjcClass *cls) { return cls && cls->rt && cls->rt->image ? cls->rt->image->path : NULL; }
+static const char **objc_copyImageNames(unsigned *count) {
+  const char **out = calloc((size_t)apx_image_count + 1, sizeof *out);
+  for (int i = 0; i < apx_image_count; i++) out[i] = apx_images[i]->path;
+  if (count) *count = (unsigned)apx_image_count;
+  return out;
+}
+static const char **objc_copyClassNamesForImage(const char *path, unsigned *count) {
+  ApxImage *img = NULL;
+  for (int i = 0; path && i < apx_image_count; i++) if (!strcmp(apx_images[i]->path, path)) img = apx_images[i];
+  size_t n = img ? img->classlist.size / 8 : 0;
+  if (count) *count = (unsigned)n;
+  if (!img) return NULL;
+  const char **out = calloc(n + 1, sizeof *out);
+  for (size_t i = 0; i < n; i++) out[i] = ((ObjcClass **)img->classlist.addr)[i]->rt->name;
   return out;
 }
 
@@ -800,6 +1032,11 @@ id class_createInstance(ObjcClass *cls, size_t extra) {
   return obj;
 }
 void *apx_extra_bytes(void *obj) { return (uint8_t *)obj + HDR(obj)->extra; }
+static void *object_getIndexedIvars(id o) {
+  if (!o) return NULL;
+  if (is_meta(*(ObjcClass **)o)) return (ObjcClass *)o + 1;  // objc_allocateClassPair's extra bytes
+  return (uint8_t *)o + class_getInstanceSize(*(ObjcClass **)o);
+}
 void apx_class_set_immortal(void *cls) {
   realize(cls);
   ((ObjcClass *)cls)->rt->flags |= RT_IMMORTAL;
@@ -849,7 +1086,9 @@ static uintptr_t _objc_rootRetainCount(id o) { return obj_flags(o) & RT_IMMORTAL
 
 // ---- Autorelease pools ----
 static __thread struct { id *v; size_t n, cap; } pool;
+static pthread_key_t pool_key;  // set in a thread that has a pool, whose end empties it
 static void pool_add(id o) {
+  if (!pool.v) pthread_setspecific(pool_key, &pool);
   if (pool.n == pool.cap) pool.v = realloc(pool.v, (pool.cap = pool.cap ? pool.cap * 2 : 256) * sizeof(id));
   pool.v[pool.n++] = o;
 }
@@ -873,7 +1112,36 @@ id objc_autorelease(id o) {
   return _objc_rootAutorelease(o);
 }
 static id objc_retainAutorelease(id o) { return objc_autorelease(objc_retain(o)); }
-static id same_object(id o) { return o; }  // objc_unsafeClaimAutoreleasedReturnValue: +0 either way
+
+// A method that returns an object to an ARC caller hands over its reference instead of going through the pool, so the object
+// dies when the caller lets go of it, and a loop does not collect garbage. The caller says that it takes part in the code
+// after its call: Apple's marker, `mov x29, x29`, or for iOS 16 and later a call of objc_claimAutoreleasedReturnValue.
+static __thread id handed;
+static id objc_retainAutoreleasedReturnValue(id o) {
+  id was = handed;
+  handed = NULL;
+  return o && was == o ? o : objc_retain(o);
+}
+static id objc_claimAutoreleasedReturnValue(id o) { __asm__(""); return objc_retainAutoreleasedReturnValue(o); }  // an address of its own
+static id objc_unsafeClaimAutoreleasedReturnValue(id o) {
+  if (o && handed == o) { handed = NULL; objc_release(o); }
+  return o;
+}
+static bool caller_claims(const uint32_t *pc) {
+  if (*pc == 0xaa1d03fd) return true;
+  if (*pc >> 26 != 0x25) return false;  // bl to the import's stub: adrp x16, page; ldr x16, [x16, offset]; br x16
+  const uint32_t *stub = pc + ((int32_t)(*pc << 6) >> 6);
+  if ((stub[0] & 0x9f00001f) != 0x90000010 || (stub[1] & 0xffc003ff) != 0xf9400210 || stub[2] != 0xd61f0200) return false;
+  int64_t page = (int32_t)((stub[0] >> 5 & 0x7ffff) << 13 | (stub[0] >> 29 & 3) << 11) >> 11;
+  void **slot = (void **)((((uintptr_t)stub >> 12) + (uintptr_t)page) << 12) + (stub[1] >> 10 & 0xfff);
+  return *slot == (void *)objc_claimAutoreleasedReturnValue;
+}
+static id hand_over(id o, const void *caller) {
+  if (!o || !caller_claims(caller)) return objc_autorelease(o);
+  return handed = o;
+}
+static id objc_autoreleaseReturnValue(id o) { return hand_over(o, __builtin_return_address(0)); }
+static id objc_retainAutoreleaseReturnValue(id o) { return hand_over(objc_retain(o), __builtin_return_address(0)); }
 
 static void objc_storeStrong(id *loc, id o) {
   id old = *loc;
@@ -898,11 +1166,14 @@ static void weak_unregister(id o, id *loc) {
   for (size_t i = 0; e && i < e->n; i++)
     if (e->locs[i] == loc) { e->locs[i] = e->locs[--e->n]; return; }
 }
-static id weak_register(id o, id *loc) {  // weak_lock held; returns what to store
+static id weak_register(id o, id *loc, bool or_nil) {  // weak_lock held; returns what to store
   if (!o) return NULL;
   if (obj_flags(o) & RT_IMMORTAL) return o;
   Header *h = HDR(o);
-  if ((atomic_load(&h->flags) & OBJ_DEALLOCATING) || !atomic_load(&h->rc)) return NULL;
+  if ((atomic_load(&h->flags) & OBJ_DEALLOCATING) || !atomic_load(&h->rc)) {
+    if (or_nil) return NULL;
+    apx_fail(134, "Cannot form weak reference to instance (%p) of class %s. It is possible that this object was over-released, or is in the process of deallocation.", o, class_getName(*(ObjcClass **)o));
+  }
   WeakEntry **p = weak_find(o);
   if (!*p) { *p = calloc(1, sizeof **p); (*p)->obj = o; }
   WeakEntry *e = *p;
@@ -911,14 +1182,17 @@ static id weak_register(id o, id *loc) {  // weak_lock held; returns what to sto
   atomic_fetch_or(&h->flags, OBJ_WEAK);
   return o;
 }
-static id objc_storeWeak(id *loc, id o) {
+static id store_weak(id *loc, id o, bool or_nil) {
   pthread_mutex_lock(&weak_lock);
   weak_unregister(*loc, loc);
-  o = *loc = weak_register(o, loc);
+  o = *loc = weak_register(o, loc, or_nil);
   pthread_mutex_unlock(&weak_lock);
   return o;
 }
-static id objc_initWeak(id *loc, id o) { *loc = NULL; return objc_storeWeak(loc, o); }
+static id objc_storeWeak(id *loc, id o) { return store_weak(loc, o, false); }
+static id objc_storeWeakOrNil(id *loc, id o) { return store_weak(loc, o, true); }
+static id objc_initWeak(id *loc, id o) { *loc = NULL; return store_weak(loc, o, false); }
+static id objc_initWeakOrNil(id *loc, id o) { *loc = NULL; return store_weak(loc, o, true); }
 static void objc_destroyWeak(id *loc) { objc_storeWeak(loc, NULL); }
 static id objc_loadWeakRetained(id *loc) {
   pthread_mutex_lock(&weak_lock);
@@ -978,7 +1252,7 @@ static id objc_getAssociatedObject(id o, const void *key) {
   Assoc *a = assoc_table[((uintptr_t)o >> 4) % WEAK_BUCKETS];
   while (a && (a->obj != o || a->key != key)) a = a->next;
   id v = a ? a->value : NULL;
-  bool retained = a && (a->policy & 1);
+  bool retained = a && (a->policy & 1) && (a->policy & 0x300);  // of the atomic policies only, like Apple's
   if (retained) objc_retain(v);
   pthread_mutex_unlock(&assoc_lock);
   return retained ? objc_autorelease(v) : v;
@@ -1046,6 +1320,7 @@ static const char *_Block_signature(const void *block) {
   return d[(b->flags & BLOCK_HAS_COPY_DISPOSE) ? 4 : 2];
 }
 typedef struct Byref { void *isa; struct Byref *forwarding; int32_t flags; uint32_t size; void (*keep)(struct Byref *, struct Byref *); void (*destroy)(struct Byref *); } Byref;
+enum { BYREF_COUNT = 0xffffff };  // Apple counts in 16 bits and lets a full count leak; bits 16 to 23 are free
 enum { FIELD_OBJECT = 3, FIELD_BLOCK = 7, FIELD_BYREF = 8, FIELD_WEAK = 16, BYREF_CALLER = 128 };
 static void _Block_object_assign(void *dst, const void *src, int flags) {
   void **d = dst;
@@ -1058,7 +1333,7 @@ static void _Block_object_assign(void *dst, const void *src, int flags) {
       if (s->forwarding == s && !(s->flags & (1 << 24))) {  // still on the stack: move it; the count is in reserved flag bits
         Byref *n = malloc(s->size);
         memcpy(n, s, s->size);
-        n->flags = (s->flags & ~0xffff) | (1 << 24) | 4;  // two references, counted by twos
+        n->flags = (s->flags & ~BYREF_COUNT) | (1 << 24) | 4;  // two references, counted by twos
         n->forwarding = s->forwarding = n;
         if (s->flags & BLOCK_HAS_COPY_DISPOSE) n->keep(n, s);
         *d = n;
@@ -1079,7 +1354,7 @@ static void _Block_object_dispose(const void *obj, int flags) {
     case FIELD_BYREF | FIELD_WEAK: {
       Byref *b = ((Byref *)obj)->forwarding;
       if (!(b->flags & (1 << 24))) break;
-      if ((atomic_fetch_sub((_Atomic int32_t *)&b->flags, 2) & 0xffff) == 2) {
+      if ((atomic_fetch_sub((_Atomic int32_t *)&b->flags, 2) & BYREF_COUNT) == 2) {
         if (b->flags & BLOCK_HAS_COPY_DISPOSE) b->destroy(b);
         free(b);
       }
@@ -1089,7 +1364,11 @@ static void _Block_object_dispose(const void *obj, int flags) {
 }
 static void *imp_implementationWithBlock(void *b) { return apx_thunk_block(_Block_copy(b)); }
 static void *imp_getBlock(void *imp) { return apx_thunk_block_get(imp); }
-static int imp_removeBlock(void *imp) { (void)imp; return 0; }
+static int imp_removeBlock(void *imp) {
+  void *b = apx_thunk_block_take(imp);
+  _Block_release(b);
+  return b != NULL;
+}
 
 // ---- What ARC and the compiler call ----
 static id objc_alloc(ObjcClass *c) {
@@ -1097,9 +1376,11 @@ static id objc_alloc(ObjcClass *c) {
   SELECTOR(s, "alloc");
   return ((id(*)(id, SEL))objc_msgSend)((id)c, s);
 }
-static id objc_allocWithZone(ObjcClass *c) {
+static id objc_allocWithZone(ObjcClass *c) {  // what [self allocWithZone:nil] compiles to, also in an override of +alloc
+  if (!c) return NULL;
   SELECTOR(s, "allocWithZone:");
-  return c ? ((id(*)(id, SEL, void *))objc_msgSend)((id)c, s, NULL) : NULL;
+  if (!class_respondsToSelector(c->isa, s)) return objc_alloc(c);
+  return ((id(*)(id, SEL, void *))objc_msgSend)((id)c, s, NULL);
 }
 static id objc_alloc_init(ObjcClass *c) {
   SELECTOR(s, "init");
@@ -1131,7 +1412,7 @@ static id objc_getProperty(id self, SEL cmd, ptrdiff_t off, int atomic) {
   pthread_mutex_lock(&atomic_lock);
   id v = objc_retain(*slot);
   pthread_mutex_unlock(&atomic_lock);
-  return objc_autorelease(v);
+  return hand_over(v, __builtin_return_address(0));  // the getter's caller: a getter ends in a jump here
 }
 static void set_property(id self, ptrdiff_t off, id v, bool copy) {
   if (!self) return;
@@ -1160,6 +1441,11 @@ static void objc_copyStruct(void *dst, const void *src, ptrdiff_t size, int atom
   (void)atomic; (void)strong;
   pthread_mutex_lock(&atomic_lock);
   memmove(dst, src, (size_t)size);
+  pthread_mutex_unlock(&atomic_lock);
+}
+static void objc_copyCppObjectAtomic(void *dst, const void *src, void (*copy)(void *, const void *)) {
+  pthread_mutex_lock(&atomic_lock);
+  copy(dst, src);
   pthread_mutex_unlock(&atomic_lock);
 }
 // Foundation sets the handler, which throws NSGenericException.
@@ -1229,9 +1515,18 @@ void apx_objc_add_image(ApxImage *img) {
   SEL *sels = (SEL *)img->selrefs.addr;
   for (size_t i = 0; i < img->selrefs.size / 8; i++) sels[i] = sel_intern(sels[i], false);
   ObjcClass **cl = (ObjcClass **)img->classlist.addr;
-  for (size_t i = 0; i < img->classlist.size / 8; i++) add_class(cl[i], img);
+  size_t classes_n = img->classlist.size / 8;
+  for (size_t i = 0; i < classes_n; i++) add_class(cl[i], img);
+  // __ARCLite__, which Xcode linked into every app that supported old systems, is only in the list of those with +load.
+  ObjcClass **nl = (ObjcClass **)img->nlclslist.addr;
+  for (size_t i = 0; i < img->nlclslist.size / 8; i++) {
+    size_t k = 0;
+    while (k < classes_n && cl[k] != nl[i]) k++;
+    if (k == classes_n) add_class(nl[i], img);
+  }
   if (!cls_NSObject && (cls_NSObject = objc_lookUpClass("NSObject"))) {
     cls_Protocol = objc_lookUpClass("Protocol");
+    if (cls_Protocol) apx_class_set_immortal(cls_Protocol);  // the compiler's have no header to count in
     ObjcClass *base = objc_lookUpClass("NSBlock");
     ObjcClass *b[3] = {&_NSConcreteStackBlock, &_NSConcreteGlobalBlock, &_NSConcreteMallocBlock};
     static const char *const names[3] = {"__NSStackBlock__", "__NSGlobalBlock__", "__NSMallocBlock__"};
@@ -1254,13 +1549,15 @@ void apx_objc_add_image(ApxImage *img) {
   }
   Protocol **pr = (Protocol **)img->protorefs.addr;
   for (size_t i = 0; i < img->protorefs.size / 8; i++) pr[i] = canonical(pr[i]);
+  bool cprops = img->imageinfo.size >= 8 && ((uint32_t *)img->imageinfo.addr)[1] & 64;
   ApxSect cats[2] = {img->catlist, img->catlist2};
   for (int k = 0; k < 2; k++) {
     Category **c = (Category **)cats[k].addr;
     for (size_t i = 0; i < cats[k].size / 8; i++) {
       if (!c[i]->cls || !c[i]->cls->rt) continue;  // a category on a weakly linked class that is absent
-      attach_category(c[i]->cls, c[i], false);
-      attach_category(c[i]->cls->isa, c[i], true);
+      void *tagged = (uint8_t *)c[i] + (cprops ? CLASS_PROPERTIES : 0);
+      attach_category(c[i]->cls, tagged);
+      attach_category(c[i]->cls->isa, tagged);
     }
   }
   UNLOCK();
@@ -1305,6 +1602,7 @@ void apx_objc_init(void) {
   pthread_mutexattr_init(&a);
   pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&rt_lock, &a);
+  pthread_key_create(&pool_key, (void (*)(void *))apx_autorelease_thread_exit);  // the process's first key: an app never sees 0
 }
 
 extern void objc_msgSendSuper(void), objc_msgSendSuper2(void);
@@ -1316,15 +1614,12 @@ RR(19) RR(20) RR(21) RR(22) RR(23) RR(24) RR(25) RR(26) RR(27) RR(28)
 const ApxSym apx_syms_objc[] = {
     // SYMBOLS-BEGIN
     X(objc_msgSend) X(objc_msgSendSuper) X(objc_msgSendSuper2)
-    X(objc_alloc) X(objc_allocWithZone) X(objc_alloc_init) X(objc_opt_new) X(objc_opt_class)
+    X(_objc_msgForward) X(method_invoke) X(objc_alloc) X(objc_allocWithZone) X(objc_alloc_init) X(objc_opt_new) X(objc_opt_class)
     X(objc_opt_self) X(objc_opt_respondsToSelector) X(objc_opt_isKindOfClass)
     X(objc_retain) X(objc_release) X(objc_autorelease) X(objc_retainAutorelease) X(objc_storeStrong)
     {"_objc_retainBlock", (void *)_Block_copy},
-    {"_objc_autoreleaseReturnValue", (void *)objc_autorelease},
-    {"_objc_retainAutoreleaseReturnValue", (void *)objc_retainAutorelease},
-    {"_objc_retainAutoreleasedReturnValue", (void *)objc_retain},
-    {"_objc_claimAutoreleasedReturnValue", (void *)objc_retain},
-    {"_objc_unsafeClaimAutoreleasedReturnValue", (void *)same_object},
+    X(objc_autoreleaseReturnValue) X(objc_retainAutoreleaseReturnValue) X(objc_retainAutoreleasedReturnValue)
+    X(objc_claimAutoreleasedReturnValue) X(objc_unsafeClaimAutoreleasedReturnValue)
     X(objc_retain_x0) X(objc_retain_x1) X(objc_retain_x2) X(objc_retain_x3) X(objc_retain_x4) X(objc_retain_x5)
     X(objc_retain_x6) X(objc_retain_x7) X(objc_retain_x8) X(objc_retain_x9) X(objc_retain_x10) X(objc_retain_x11)
     X(objc_retain_x12) X(objc_retain_x13) X(objc_retain_x14) X(objc_retain_x15) X(objc_retain_x19) X(objc_retain_x20)
@@ -1337,11 +1632,12 @@ const ApxSym apx_syms_objc[] = {
     X(objc_release_x27) X(objc_release_x28)
     X(objc_autoreleasePoolPush) X(objc_autoreleasePoolPop)
     X(objc_initWeak) X(objc_storeWeak) X(objc_loadWeak) X(objc_loadWeakRetained) X(objc_copyWeak) X(objc_moveWeak)
-    X(objc_destroyWeak) {"_objc_initWeakOrNil", (void *)objc_initWeak}, {"_objc_storeWeakOrNil", (void *)objc_storeWeak},
+    X(objc_destroyWeak) X(objc_initWeakOrNil) X(objc_storeWeakOrNil)
     X(objc_getProperty) X(objc_setProperty) X(objc_setProperty_atomic) X(objc_setProperty_atomic_copy)
     {"_objc_setProperty_nonatomic", (void *)objc_setProperty_atomic},
     {"_objc_setProperty_nonatomic_copy", (void *)objc_setProperty_atomic_copy},
-    X(objc_copyStruct) X(objc_enumerationMutation) X(objc_setEnumerationMutationHandler) X(objc_sync_enter) X(objc_sync_exit)
+    X(objc_copyStruct) X(objc_copyCppObjectAtomic) X(objc_enumerationMutation) X(objc_setEnumerationMutationHandler)
+    X(objc_sync_enter) X(objc_sync_exit)
     X(objc_destructInstance) X(object_dispose) X(_objc_rootDealloc) X(_objc_rootRetain) X(_objc_rootRelease)
     X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)root_try_retain},
     X(class_createInstance) X(objc_lookUpClass) {"_objc_getClass", (void *)objc_lookUpClass}, X(objc_getMetaClass)
@@ -1352,15 +1648,20 @@ const ApxSym apx_syms_objc[] = {
     X(class_replaceMethod) X(class_copyMethodList) X(method_getName) X(method_getImplementation)
     X(method_setImplementation) X(method_exchangeImplementations) X(method_getTypeEncoding)
     X(method_getNumberOfArguments) X(method_copyReturnType) X(method_copyArgumentType)
+    X(method_getReturnType) X(method_getArgumentType) X(method_getDescription) X(object_getIndexedIvars)
+    X(object_setIvarWithStrongDefault) X(object_getInstanceVariable) X(object_setInstanceVariable) X(class_getClassVariable)
+    X(class_getIvarLayout) X(class_getWeakIvarLayout) X(class_getImageName) X(objc_copyImageNames) X(objc_copyClassNamesForImage)
     X(class_copyIvarList) X(class_getInstanceVariable) X(class_addIvar) X(ivar_getName) X(ivar_getTypeEncoding)
     X(ivar_getOffset) X(object_getIvar) X(object_setIvar)
     X(class_copyPropertyList) X(class_getProperty) X(property_getName) X(property_getAttributes)
-    X(property_copyAttributeValue)
+    X(property_copyAttributeValue) X(property_copyAttributeList) X(class_addProperty) X(class_replaceProperty)
+    X(objc_copyProtocolList) X(objc_allocateProtocol) X(objc_registerProtocol) X(protocol_addMethodDescription)
+    X(protocol_addProtocol) X(protocol_copyProtocolList) X(protocol_getProperty) X(_protocol_getMethodTypeEncoding)
     X(objc_getProtocol) X(protocol_isEqual) X(protocol_conformsToProtocol) X(protocol_getName)
     X(protocol_getMethodDescription) X(protocol_copyMethodDescriptionList) X(protocol_copyPropertyList)
     X(class_conformsToProtocol) X(class_addProtocol) X(class_copyProtocolList)
     X(objc_allocateClassPair) X(objc_registerClassPair) X(objc_disposeClassPair)
-    X(sel_registerName) {"_sel_getUid", (void *)sel_registerName}, X(sel_getName) X(sel_isEqual)
+    X(sel_registerName) {"_sel_getUid", (void *)sel_registerName}, X(sel_getName) X(sel_isEqual) X(sel_isMapped)
     X(objc_setAssociatedObject) X(objc_getAssociatedObject) X(objc_removeAssociatedObjects)
     X(imp_implementationWithBlock) X(imp_getBlock) X(imp_removeBlock)
     X(_Block_copy) X(_Block_release) X(_Block_object_assign) X(_Block_object_dispose) X(_Block_signature)

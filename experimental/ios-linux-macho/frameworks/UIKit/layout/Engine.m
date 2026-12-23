@@ -14,7 +14,9 @@ const CGSize UILayoutFittingCompressedSize = {0, 0}, UILayoutFittingExpandedSize
   for (NSLayoutConstraint *c in constraints)
     c->_installedOn = nil, c->_rawFirst = c->_rawSecond = nil, c->_crossed = nil;
   for (UILayoutGuide *g in guides) g->_owner = nil;
-  margins->_owner = readable->_owner = safe->_owner = content->_owner = frame->_owner = keyboard->_owner = nil;
+  UILayoutGuide *made[] = {margins, readable, safe, content, frame, keyboard};
+  for (int i = 0; i < 6; i++)
+    if (made[i]) made[i]->_owner = nil;
 }
 @end
 @implementation ApxEngine
@@ -183,6 +185,8 @@ static BOOL guide_of(id item) { return [item isKindOfClass:[UILayoutGuide class]
 static void add_relation(Build *b, NSLayoutConstraint *k) {
   if (k->_guide1 && !((UILayoutGuide *)k->_rawFirst)->_owner) return;
   if (k->_guide2 && k->_rawSecond && !((UILayoutGuide *)k->_rawSecond)->_owner) return;
+  // A distance is between two anchors, and either view may be gone.
+  if ((k->_minus1 && !k->_minus1->_item) || (k->_minus2 && !k->_minus2->_item)) return;
   Relation r = {.k = k, .second = -1, .minus1 = -1, .minus2 = -1};
   r.first = item_for(b, k->_rawFirst, k->_guide1);
   if (k->_rawSecond) r.second = item_for(b, k->_rawSecond, k->_guide2);
@@ -287,10 +291,10 @@ static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL c
         attribute(b, apx_state(base)->item, a, k, NO, e);
       } else if (last) {
         part(b, index, 1, k, e), part(b, index, 3, k, e);
-        e->c -= k * [base _apxLastBaseline];
+        e->c -= k * [view _apxLastBaseline];
       } else {
         part(b, index, 1, k, e);
-        e->c += k * [base _apxFirstBaseline];
+        e->c += k * [view _apxFirstBaseline];
       }
       break;
     }
@@ -786,7 +790,10 @@ static void flag_update(UIView *view) {
 
 // ---- Called by core ----
 
+void apx_vc_scrolled(UIView *view);  // vc/UIViewController.m
+
 void apx_layout_geometry_changed(UIView *view) {
+  apx_vc_scrolled(view);
   ApxLayoutState *s = view._apxLayout;
   if (!s) return;
   if (s->engine && !s->engine->solving && !CGSizeEqualToSize(s->engine->size, view.bounds.size)) {
@@ -1029,8 +1036,16 @@ ANCHOR(heightAnchor, NSLayoutAttributeHeight, NSLayoutDimension)
 @implementation UIView (ApxLayoutInternal)
 - (BOOL)_apxSizeDependsOnWidth { return NO; }
 - (CGSize)_apxSizeForWidth:(CGFloat)width { return self.intrinsicContentSize; }
-- (CGFloat)_apxFirstBaseline { return 0; }
-- (CGFloat)_apxLastBaseline { return 0; }
+- (CGFloat)_apxFirstBaseline {
+  UIView *base = self.viewForFirstBaselineLayout;
+  return base == self || !base ? 0 : [base convertPoint:CGPointMake(0, [base _apxFirstBaseline]) toView:self].y;
+}
+- (CGFloat)_apxLastBaseline {
+  UIView *base = self.viewForLastBaselineLayout;
+  if (base == self || !base) return 0;
+  double y = base.bounds.size.height - [base _apxLastBaseline];
+  return self.bounds.size.height - [base convertPoint:CGPointMake(0, y) toView:self].y;
+}
 - (void)_apxInvalidatePlacement { apx_invalidate_place(self); }
 @end
 

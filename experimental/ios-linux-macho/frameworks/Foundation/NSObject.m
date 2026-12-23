@@ -69,8 +69,8 @@ static NSMethodSignature *signature_for(Class c, SEL sel, BOOL instance) {
 + (BOOL)conformsToProtocol:(Protocol *)p { return conforms(self, p); }
 
 - (BOOL)isEqual:(id)other { return self == other; }
-- (NSUInteger)hash { return (NSUInteger)self >> 4; }
-+ (NSUInteger)hash { return (NSUInteger)self >> 4; }
+- (NSUInteger)hash { return (NSUInteger)self; }
++ (NSUInteger)hash { return (NSUInteger)self; }
 - (NSString *)description {
   return [NSString stringWithFormat:@"<%s: %p>", object_getClassName([self class] ? self : nil), self];
 }
@@ -187,7 +187,7 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
 + (BOOL)isKindOfClass:(Class)c { return kind_of(object_getClass(self), c); }
 + (BOOL)isSubclassOfClass:(Class)c { return kind_of(self, c); }
 + (BOOL)isEqual:(id)other { return (id)self == other; }
-+ (NSUInteger)hash { return (NSUInteger)self >> 4; }
++ (NSUInteger)hash { return (NSUInteger)self; }
 + (id)self { return self; }
 + (id)retain { return self; }
 + (oneway void)release {}
@@ -208,7 +208,7 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
 - (Class)superclass { return class_getSuperclass(object_getClass(self)); }
 - (BOOL)isProxy { return YES; }
 - (BOOL)isEqual:(id)other { return self == other; }
-- (NSUInteger)hash { return (NSUInteger)self >> 4; }
+- (NSUInteger)hash { return (NSUInteger)self; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%s: %p>", object_getClassName(self), self]; }
 - (NSString *)debugDescription { return [self description]; }
 - (id)performSelector:(SEL)sel { return ((id(*)(id, SEL))objc_msgSend)(self, sel); }
