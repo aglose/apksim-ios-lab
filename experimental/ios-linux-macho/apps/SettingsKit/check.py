@@ -58,11 +58,11 @@ def switches_and_steppers(app):
     app.expect(count(app, control(app, "Sounds"), GREEN) == 0, "a switch that is off is not green")
     slider = control(app, "Volume")
     x, y = (slider.rect[0] + slider.rect[2]) // 2, (slider.rect[1] + slider.rect[3]) // 2
-    app.cmd(f"drag {x} {y} {slider.rect[2] + 60} {y} 300")  # disabled: nothing moves
+    app.cmd(f"drag {x} {y} {slider.rect[2]} {y} 300")  # disabled: nothing moves
     app.settle()
     app.wait_text("50%")
     app.tap_node(control(app, "Sounds"))
-    app.cmd(f"drag {x} {y} {slider.rect[2] + 60} {y} 300")
+    app.cmd(f"drag {x} {y} {slider.rect[2]} {y} 300")
     app.settle()
     app.wait_text("100%")
     app.shot("2-volume")
@@ -161,7 +161,7 @@ def text_size(app):
     app.shot("7-text-size")
     slider = app.wait_for("the slider", lambda: next((n for n in app.nodes() if n.desc == "Text size"), None)).rect
     y = (slider[1] + slider[3]) // 2
-    app.cmd(f"drag {(slider[0] + slider[2]) // 2} {y} {slider[2] + 40} {y} 400")
+    app.cmd(f"drag {(slider[0] + slider[2]) // 2} {y} {slider[2]} {y} 400")
     app.settle()
     after = heights()
     app.expect(all(b > a * 1.15 for a, b in zip(before, after)), f"the preview's texts do not grow: {before}, {after}")
