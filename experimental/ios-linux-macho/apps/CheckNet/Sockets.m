@@ -229,6 +229,15 @@ void CheckSockets(void) {
   EQI(setsockopt(from, SOL_SOCKET, SO_SNDBUF, &size, sizeof size), 0);
   EQI(sendto(from, big, 20000, 0, (struct sockaddr *)&a, sizeof a), 20000);
   close(from);
+  // which another descriptor of the socket does not change
+  from = socket(AF_INET, SOCK_DGRAM, 0);
+  int copies[] = {dup(from), fcntl(from, F_DUPFD, 0), fcntl(from, F_DUPFD_CLOEXEC, 0)};
+  for (int i = 0; i < 3; i++) {
+    EQI(sendto(copies[i], big, 9216, 0, (struct sockaddr *)&a, sizeof a), 9216);
+    EQI(sendto(copies[i], big, 9217, 0, (struct sockaddr *)&a, sizeof a), -1);
+    close(copies[i]);
+  }
+  close(from);
   close(to);
 
   // CFSocket: a listener and a client on the run loop

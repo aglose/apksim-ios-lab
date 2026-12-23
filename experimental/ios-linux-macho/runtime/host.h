@@ -122,6 +122,9 @@ int apx_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject
 void apx_watch_again(void);    // a socket was asked to connect or to listen, so its sources wait for it now
 
+// ---- Sockets (sockets.c) ----
+int apx_socket_copied(int fd, int copy);  // after a dup of fd: the limit of its datagrams goes for the copy too, which it returns
+
 // ---- Thunks (thunks.c): executable stubs that carry one pointer ----
 void *apx_thunk_block(void *block);        // an IMP that calls the block with (self, args...)
 void *apx_thunk_block_get(void *imp);      // the block of such an IMP, or NULL
