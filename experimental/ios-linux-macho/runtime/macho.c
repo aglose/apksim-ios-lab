@@ -19,6 +19,7 @@ typedef struct { uint32_t strx; uint8_t type, sect; uint16_t desc; uint64_t valu
 
 ApxImage *apx_images[256];
 int apx_image_count;
+ApxImage *apx_main_image;
 
 typedef struct Load { const char *path; const uint8_t *file; size_t size; ApxImage *img; Segment seg[32]; int nseg; struct Load *up; } Load;
 
@@ -105,7 +106,7 @@ static uint64_t hash_name(const char *s) {
 }
 static void *host_symbol(const char *name) {
   if (!host_table) {
-    const ApxSym *tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system};
+    const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx};
     enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
     for (int t = 0; t < TABLES; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
@@ -132,6 +133,16 @@ void *apx_find_symbol(const char *symbol) {
   for (int i = 0; i < apx_image_count && !a; i++)
     if (apx_images[i]->is_app) a = apx_image_export(apx_images[i], symbol);
   return a;
+}
+
+// A weak definition (a template, an inline variable, operator new) is one for all images: the executable's if it has one, so
+// that libc++ allocates with the app's operator new too. The executable's exports are known before what it needs is loaded.
+static void *coalesced(ApxImage *img, const char *name) {
+  void *a = apx_main_image ? apx_image_export(apx_main_image, name) : NULL;
+  for (int i = 0; i < apx_image_count && !a; i++)
+    if (apx_images[i]->is_app) a = apx_image_export(apx_images[i], name);
+  if (!a) a = apx_image_export(img, name);
+  return a ? a : apx_find_symbol(name);
 }
 
 // A string constant the frameworks lack (NSFooNotification, kUTTypeX, UIKeyboardYKey): code only compares and stores such
@@ -162,7 +173,8 @@ static void *constant_named(const char *name) {
 static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   void *a = NULL;
   if (ordinal > 0 && ordinal <= img->ndeps && img->deps[ordinal - 1]) a = apx_image_export(img->deps[ordinal - 1], name);
-  if (!a && (ordinal == 0 || ordinal == -3)) a = apx_image_export(img, name);
+  if (!a && ordinal == 0) a = apx_image_export(img, name);
+  if (!a && ordinal == -3) a = coalesced(img, name);
   if (!a) a = apx_find_symbol(name);
   if (!a) a = apx_image_export(img, name);  // not in the list yet
   if (a || weak) return a;
@@ -319,8 +331,7 @@ static void bind_opcodes(Load *l, const uint8_t *p, const uint8_t *end, bool laz
         while (p < end && *p) p++;
         if (p++ >= end) BAD("%s: damaged bind table", l->path);
         addr = weak_table ? NULL : resolve(l->img, ordinal, name, weak);
-        // Weak (coalesced) symbols already point at a definition; only another image's earlier one replaces it.
-        if (weak_table) addr = apx_find_symbol(name);
+        if (weak_table) addr = coalesced(l->img, name);  // it points at a definition already
         continue;
       case 0x50: continue;
       case 0x60: addend = sleb(&p, end); continue;
@@ -396,9 +407,22 @@ static char *dependency_path(const char *name, const char *loader) {
   return out;
 }
 
+// LLVM's libc++ and libc++abi, one library here, loaded when the first image needs it.
+static bool is_cxx(const char *name) { return !strcmp(name, "/usr/lib/libc++.1.dylib") || !strcmp(name, "/usr/lib/libc++abi.dylib"); }
+static ApxImage *cxx_library(const char *needed_by) {
+  static ApxImage *lib;
+  const char *path = apx_param("cxxLibrary");
+  if (lib) return lib;
+  if (!path || !exists(path))
+    BAD("%s needs the C++ library, and this installation of the runner has no %s (`build.py cxx` makes it)", needed_by, path ? path : "libc++.1.dylib");
+  lib = apx_image_load(path, false);
+  apx_eh_use_cxx(lib);
+  return lib;
+}
+
 #ifdef APX_FUZZ
 void apx_load_reset(void);
-void apx_load_reset(void) { current = NULL; }
+void apx_load_reset(void) { current = NULL; apx_main_image = NULL; }
 #endif
 
 ApxImage *apx_image_load(const char *path, bool is_app) {
@@ -453,6 +477,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   img->path = real;
   img->name = strrchr(real, '/') ? strrchr(real, '/') + 1 : real;
   img->is_app = is_app;
+  if (is_app && !apx_main_image) apx_main_image = img;
   uint64_t lo = UINT64_MAX, hi = 0;
   struct { uint32_t off, size; } fixups = {0}, info[5] = {{0}}, trie = {0};  // info: rebase, bind, weak, lazy, export
   // Commands are walked twice: once to check and size, once for what needs the mapping.
@@ -531,6 +556,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   else if (info[4].size) { img->exports = file_range(&l, info[4].off, info[4].size); img->exports_size = info[4].size; }
 
   const char *swift = NULL;
+  bool cxx = false;
   EACH_COMMAND({
     if (cmd[0] == LC_SEGMENT_64) {
       Segment s;
@@ -551,6 +577,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       int slot = img->ndeps++;
       if (!strncmp(last ? last + 1 : name, "libswift", 8) || strstr(name, "/SwiftUI.framework/")) {
         if (cmd[0] != LC_LOAD_WEAK_DYLIB) swift = strdup(last ? last + 1 : name);
+      } else if (is_app && is_cxx(name)) {
+        cxx = true;
       } else {
         char *dep = is_app ? dependency_path(name, real) : NULL;
         if (dep) {
@@ -565,6 +593,13 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   });
   if (swift)
     BAD("%s is written in Swift (it needs %s), which the Linux runner does not support: use the uikitmac or coresim backend on a Mac", img->name, swift);
+
+  if (cxx) {
+    if (apx_image_count == 0) BAD("the frameworks must be loaded first");
+    ApxImage *lib = cxx_library(img->name);
+    if (img->ndeps == 256) BAD("%s needs too many libraries", real);
+    img->deps[img->ndeps++] = lib;  // for its initializers; its symbols are found in any image of ours
+  }
 
   if (fixups.size) chained_fixups(&l, fixups.off, fixups.size);
   if (info[0].size) { const uint8_t *p = file_range(&l, info[0].off, info[0].size); rebase_opcodes(&l, p, p + info[0].size); }
@@ -593,6 +628,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   loading = before;
   current = l.up;
   apx_objc_add_image(img);
+  if (!current) apx_images_added();
   return img;
 }
 
