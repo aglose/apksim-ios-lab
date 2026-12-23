@@ -457,6 +457,15 @@ static void save_defaults(void) {
   if (d) ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("standardUserDefaults")), sel_registerName("synchronize"));
 }
 static const char *const container[] = {"Documents", "Library", "tmp", NULL};
+static int make_container(const char *data) {  // the folders that iOS gives every app
+  static const char *const dirs[] = {"Documents", "Library/Preferences", "Library/Caches", "Library/Application Support", "tmp"};
+  char path[PATH_MAX];
+  for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+    snprintf(path, sizeof path, "%s/%s", data, dirs[i]);
+    if (apx_mkdirs(path)) return -1;
+  }
+  return 0;
+}
 static char *cmd_export(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
   const char *path = raw + strcspn(raw, " \t");
@@ -474,23 +483,8 @@ static char *cmd_import(char *raw, int argc, char **argv) {
   const char *path = raw + strcspn(raw, " \t"), *data = apx_param("dataDir");
   path += strspn(path, " \t");
   if (!*path) return strdup("error: usage: import-data FILE.zip");
-  // Unpacked beside the container first, then swapped in by renames: a bad archive or a full disk changes nothing.
-  char fresh[PATH_MAX], old[PATH_MAX], a[PATH_MAX + 32], b[PATH_MAX + 32], c[PATH_MAX + 32];
-  snprintf(fresh, sizeof fresh, "%s/.import", data);
-  snprintf(old, sizeof old, "%s/.replaced", data);
-  char *err = apx_remove_tree(fresh);
-  if (!err) err = apx_remove_tree(old);
-  if (!err && (apx_mkdirs(fresh) || apx_mkdirs(old))) err = say("cannot write to %s: %s", data, strerror(errno));
-  if (!err) err = apx_unzip(path, fresh);
-  for (int i = 0; container[i] && !err; i++) {
-    snprintf(a, sizeof a, "%s/%s", data, container[i]);
-    snprintf(b, sizeof b, "%s/%s", old, container[i]);
-    snprintf(c, sizeof c, "%s/%s", fresh, container[i]);
-    if (rename(a, b) && errno != ENOENT) err = say("cannot replace %s: %s", a, strerror(errno));
-    else if (rename(c, a) && (errno != ENOENT || apx_mkdirs(a))) { err = say("cannot replace %s: %s", a, strerror(errno)); rename(b, a); }
-  }
-  free(apx_remove_tree(fresh));
-  free(apx_remove_tree(old));
+  char *err = apx_unzip_dirs(path, data, container);
+  if (!err) make_container(data);  // an export has no caches
   ObjcClass *d = objc_lookUpClass("NSUserDefaults");
   if (d && !err) ((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("resetStandardUserDefaults"));
   char *r = err ? say("error: %s", err) : strdup("ok");
@@ -787,11 +781,7 @@ int main(int argc, char **argv) {
     char *err = apx_remove_tree(path);
     if (err) die("--fresh: %s", err);
   }
-  static const char *const dirs[] = {"Documents", "Library/Preferences", "Library/Caches", "Library/Application Support", "tmp"};
-  for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
-    snprintf(path, sizeof path, "%s/%s", container_dir, dirs[i]);
-    if (apx_mkdirs(path)) die("cannot create %s: %s", path, strerror(errno));
-  }
+  if (make_container(container_dir)) die("cannot create the app's folders in %s: %s", container_dir, strerror(errno));
   apx_set_param("dataDir", container_dir);
   fprintf(stderr, "[apksim] data slot %s pid %d\n", container_dir, getpid());
   setenv("HOME", container_dir, 1);

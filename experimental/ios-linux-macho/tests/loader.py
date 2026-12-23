@@ -10,6 +10,7 @@ import os
 import pathlib
 import plistlib
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -80,7 +81,15 @@ def main():
                 ("..", [("../evil", b"x", F)], "unsafe path"), ("inner ..", [("a/../../evil", b"x", F)], "unsafe path"),
                 ("absolute", [("/evil", b"x", F)], "unsafe path"), ("absolute link", [("l", b"/etc", L)], "outside"),
                 ("escaping link", [("a/l", b"../../x", L)], "outside"), ("through a link", [("l", b".", L), ("l", b"x", F)], "twice"),
-                ("down through a link", [("d", b"..", L)], "outside"), ("twice", [("a", b"1", F), ("a", b"2", F)], "twice")):
+                ("down through a link", [("d", b"..", L)], "outside"), ("twice", [("a", b"1", F), ("a", b"2", F)], "twice"),
+                # ".." means the folder above what a link points at, not the one above the link.
+                ("up after a link", [("A", b".", L), ("B", b"A/..", L), ("B/evil", b"x", F)], "outside"),
+                ("up after a folder", [("a/b/f", b"x", F), ("l", b"a/b/../..", L)], "outside"),
+                ("a link made through a link", [("A", b".", L), ("A/x", b"..", L), ("x/evil", b"x", F)], "not a folder"),
+                ("a file through a link", [("a/f", b"x", F), ("l", b"a", L), ("l/g", b"x", F)], "not a folder"),
+                ("a folder through a link", [("a/l", b"..", L), ("a/l/b/", b"", 0o40755)], "not a folder"),
+                ("a link in ./", [("./l", b"..", L)], "outside"), ("a link in a//", [("a//l", b"../..", L)], "outside"),
+                ("through a file", [("a", b"x", F), ("a/b", b"x", F)], "not a folder")):
             rc, text, out = unzip(entries)
             check(what, rc == 1 and message in text, f"{rc} {text}")
         good = [("a/b", b"hello" * 100, F)]
@@ -107,6 +116,36 @@ def main():
         (t / "again").mkdir()
         rc, text = run("unzip", t / "export.zip", t / "again")
         check("import", rc == 0 and (t / "again/Documents/a/notes.txt").read_bytes() == b"n" * 5000 and (t / "again/Documents/inside").is_symlink(), text)
+
+        # Importing replaces three folders, or none of them.
+        def tree(at):
+            return {str(p.relative_to(at)): os.readlink(p) if p.is_symlink() else p.is_file() and p.read_bytes() for p in at.rglob("*")}
+
+        def import_(entries, *fails):
+            box = t / f"box{next(n)}"
+            shutil.copytree(data, box, symlinks=True)
+            before = tree(box)
+            rc, text = run("import", archive(entries), box, *fails)
+            return rc, text, tree(box), before
+        new = [("Documents/new", b"new", F), ("tmp/", b"", 0o40755)]
+        rc, text, now, before = import_(new)
+        check("import what there is", rc == 0 and now == {"Documents": False, "Documents/new": b"new", "Library": False, "tmp": False}, f"{text} {now}")
+        for what, entries, message in (
+                ("another archive", [("Payload/A.app/A", b"x", F)], "not an app container"),
+                ("a container in a folder", [("backup/Documents/new", b"new", F)], "not an app container"),
+                ("a file of the name", [("Documents", b"x", F)], "not an app container"),
+                ("a link of the name", [("a/f", b"x", F), ("Library", b"a", L)], "not an app container"),
+                ("a bad entry at the end", [*new, ("../evil", b"x", F)], "unsafe path")):
+            rc, text, now, before = import_(entries)
+            check(f"import {what}", rc == 1 and message in text and now == before, f"{text} {now}")
+        for at in range(1, 7):  # each folder moves away and its successor in: six renames
+            rc, text, now, before = import_(new, at)
+            check(f"import: rename {at} fails", rc == 1 and "cannot replace" in text and now == before, f"{text} {now}")
+        rc, text, now, before = import_(new, 4, 7)  # Library's successor, and then the way back of Documents
+        kept = {k.split("/old/", 1)[1]: v for k, v in now.items() if "/old/" in k}
+        check("import: what cannot be put back is kept", rc == 1 and "the old data is in" in text and
+              kept == {k: v for k, v in before.items() if k.startswith("Documents")} and
+              {k: v for k, v in now.items() if k.startswith(("Library", "tmp"))} == {k: v for k, v in before.items() if k.startswith(("Library", "tmp"))}, f"{text} {now}")
 
         # Property lists.
         d = {"Before": [1, {"Name": "inner"}], "Name": "Ünï & <x>", "Long": "y" * 300, "Number": 5, "After": {"Name": "later"}}

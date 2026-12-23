@@ -204,7 +204,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `export-data PATH` | `ok <BYTES>` | Packs the app's data container (`Documents/`, `Library/` excluding transient caches, `tmp/`) into a ZIP archive at `PATH` (atomic temp-file write + rename; omits symlinks escaping container) |
-| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data |
+| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`; an archive with none of the three at its top is refused. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data |
 
 ---
 

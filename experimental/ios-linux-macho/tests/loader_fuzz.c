@@ -1,8 +1,10 @@
 // Compiles runtime/macho.c or runtime/archive.c for the build machine, for tests/loader.py. Nothing loaded is executed.
 //   loader_fuzz macho SEED COUNT FILE      loads COUNT mutations of FILE; each must load or be refused with a message
 //   loader_fuzz unzip ZIP DIR | app DIR | plist FILE KEY | zip ZIP DIR
+//   loader_fuzz import ZIP DIR FAIL...     the renames of these numbers fail, counted from 1
 #include "../runtime/archive.h"
 #include "../runtime/host.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <setjmp.h>
 #include <stdarg.h>
@@ -81,12 +83,23 @@ static int fuzz(uint64_t seed, int count, const char *path) {
   printf("%s: %d mutations, %d loaded, the others refused; last: %s\n", strrchr(path, '/') + 1, count, loaded, message);
   return loaded ? 0 : 1;
 }
+// In place of the C library's, for what a test cannot have otherwise: a disk that fails between two renames.
+static unsigned failing, renames;
+int rename(const char *from, const char *to) {
+  if (failing >> ++renames & 1) { errno = EIO; return -1; }
+  return renameat(AT_FDCWD, from, AT_FDCWD, to);
+}
+static const char *const container[] = {"Documents", "Library", "tmp", NULL};
 static int say(char *err) { puts(err ? err : "ok"); return err ? 1 : 0; }
 int main(int argc, char **argv) {
   if (argc == 5 && !strcmp(argv[1], "macho")) return fuzz(strtoull(argv[2], NULL, 10), atoi(argv[3]), argv[4]);
   if (argc == 4 && !strcmp(argv[1], "unzip")) return say(apx_unzip(argv[2], argv[3]));
   if (argc == 3 && !strcmp(argv[1], "app")) { char *a = apx_find_app(argv[2]); puts(a ? a : "none"); return !a; }
   if (argc == 4 && !strcmp(argv[1], "plist")) { char *a = apx_plist_string(argv[2], argv[3]); puts(a ? a : "none"); return !a; }
-  if (argc == 4 && !strcmp(argv[1], "zip")) { long n; return say(apx_zip_dirs(argv[2], argv[3], (const char *const[]){"Documents", "Library", "tmp", NULL}, &n)); }
+  if (argc == 4 && !strcmp(argv[1], "zip")) { long n; return say(apx_zip_dirs(argv[2], argv[3], container, &n)); }
+  if (argc >= 4 && !strcmp(argv[1], "import")) {
+    for (int i = 4; i < argc; i++) failing |= 1u << atoi(argv[i]);
+    return say(apx_unzip_dirs(argv[2], argv[3], container));
+  }
   return 2;
 }
