@@ -116,6 +116,11 @@
 }
 - (UIViewController *)_apxController { return self.superview._apxViewController; }
 - (void)_apxItemsChanged { [self setNeedsLayout]; }
+- (void)setHidden:(BOOL)hidden {
+  if (hidden == self.hidden) return;
+  [super setHidden:hidden];
+  [self.superview setNeedsLayout];  // a tab bar controller gives its room to the content
+}
 - (void)_apxChanged { [self setNeedsLayout]; }
 - (void)_apxSetScrolledUnder:(BOOL)under {
   if (under == !_notUnder) return;

@@ -179,6 +179,13 @@ static void more(UIWindow *w) {
   t.selectedIndex = 0;
   until(^{ return (BOOL)(all[0].view.window != nil); });
   CHECK(all[0].view.window && !all[4].view.window, "back to a tab", "no");
+  [w layoutIfNeeded];
+  double home = w.safeAreaInsets.bottom;
+  NEAR(all[0].view.safeAreaInsets.bottom, home + 49, 0.01, "the bar's room");
+  t.tabBar.hidden = YES;
+  [w layoutIfNeeded];
+  NEAR(all[0].view.safeAreaInsets.bottom, home, 0.01, "is the content's while the app hides the bar");
+  t.tabBar.hidden = NO;
   t.selectedViewController = t.moreNavigationController;
   until(^{ return (BOOL)(t.moreNavigationController.viewControllers.count == 1); });
   CHECK(t.selectedIndex == NSNotFound && t.selectedViewController == t.moreNavigationController, "More itself", "%lu",
