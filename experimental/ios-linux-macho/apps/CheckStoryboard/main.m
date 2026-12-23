@@ -69,7 +69,13 @@
 @property (nonatomic, weak) IBOutlet UITextView *words;
 @property (nonatomic, weak) IBOutlet UIPickerView *size;
 @end
-@implementation NoteViewController
+@implementation NoteViewController {
+  int _asked;
+}
+- (BOOL)mayGoBack {
+  self.title = @"Asked first";
+  return _asked++ > 0;
+}
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.title = [@"Photo " stringByAppendingString:self.photo];
@@ -81,6 +87,17 @@
 - (NSInteger)pickerView:(UIPickerView *)pickerView numberOfRowsInComponent:(NSInteger)component { return 3; }
 - (NSString *)pickerView:(UIPickerView *)pickerView titleForRow:(NSInteger)row forComponent:(NSInteger)component {
   return @[ @"Small", @"Medium", @"Large" ][row];
+}
+@end
+
+// The usual way to keep a page from being left with the back button: the navigation controller is its bar's delegate.
+@implementation UINavigationController (Asking)
+- (BOOL)navigationBar:(UINavigationBar *)bar shouldPopItem:(UINavigationItem *)item {
+  if (self.viewControllers.count < bar.items.count) return YES;  // popped by code
+  NoteViewController *note = (NoteViewController *)self.topViewController;
+  if (![note isKindOfClass:[NoteViewController class]] || [note mayGoBack])
+    dispatch_async(dispatch_get_main_queue(), ^{ [self popViewControllerAnimated:YES]; });
+  return NO;
 }
 @end
 

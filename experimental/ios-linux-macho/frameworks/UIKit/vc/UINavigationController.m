@@ -22,14 +22,17 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
   BOOL _tookTools, _wasCompact;
 }
 - (BOOL)_apxBackVisible;
+- (void)_apxTransition:(UIPanGestureRecognizer *)pan;
 @end
 
-// The default delegate of the edge swipe: only while there is a back button.
+// The target of the edge swipe and its default delegate, one object as on iOS: only while there is a back button. Apps add a
+// pan of their own to the whole view, with either of the two as its target and with this action by its name.
 @interface ApxPopGate : NSObject <UIGestureRecognizerDelegate>
 @property(nonatomic, weak) UINavigationController *owner;
 @end
 @implementation ApxPopGate
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return [_owner _apxBackVisible]; }
+- (void)handleNavigationTransition:(UIPanGestureRecognizer *)pan { [_owner _apxTransition:pan]; }
 @end
 
 // Of the gestures that hide the bars: they work beside those of the content, but not on controls and bars.
@@ -90,9 +93,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     UINavigationBar *bar = [c decodeObjectForKey:@"UINavigationBar"];
     if (bar) {
       _navigationBar = bar;
-      _navigationBar.delegate = self;
-      __weak UINavigationController *weak = self;
-      [_navigationBar _apxSetBack:^{ [weak popViewControllerAnimated:YES]; }];
+      [self _apxTakeBar];
     }
     UIToolbar *tools = [c decodeObjectForKey:@"UIToolbar"];
     if (tools) _tools = tools;
@@ -113,11 +114,11 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [v addSubview:_content];
   [v addSubview:_navigationBar];
   if (_tools) [v addSubview:_tools];
-  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(handleNavigationTransition:)];
-  _edgePan.edges = apx_right_to_left(v) ? UIRectEdgeRight : UIRectEdgeLeft;
   ApxPopGate *gate = [[ApxPopGate alloc] init];
   gate.owner = self;
   _gate = gate;
+  _edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:gate action:@selector(handleNavigationTransition:)];
+  _edgePan.edges = apx_right_to_left(v) ? UIRectEdgeRight : UIRectEdgeLeft;
   _edgePan.delegate = gate;
   [v addGestureRecognizer:_edgePan];
   self.view = v;
@@ -624,8 +625,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   return _edgePan;
 }
 - (BOOL)_isTransitioning { return _move != nil; }
-// Its name on iOS: apps add a pan of their own to the whole view, with the target of this gesture and this action.
-- (void)handleNavigationTransition:(UIPanGestureRecognizer *)pan {
+- (void)_apxTransition:(UIPanGestureRecognizer *)pan {
   double w = MAX(_view.bounds.size.width, 1), side = apx_right_to_left(_view) ? -1 : 1,
          x = side * [pan translationInView:_view].x, v = side * [pan velocityInView:_view].x;
   UIPercentDrivenInteractiveTransition *pop = _edgePop;

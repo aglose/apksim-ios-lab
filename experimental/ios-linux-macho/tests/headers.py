@@ -21,7 +21,7 @@ KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "al
          "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:",
          "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant",
          "setEncodedConstant:", "invokeUsingIMP:", "allWindowsIncludingInternalWindows:onlyVisibleWindows:", "firstResponder", "_searchBarTextField",
-         "_setWidth:", "setTabBar:", "setNavigationBar:", "handleNavigationTransition:", "_isTransitioning", "setOrientation:", "searchField",
+         "_setWidth:", "setTabBar:", "setNavigationBar:", "_isTransitioning", "setOrientation:", "searchField",
          "cancelButton", "cancelButtonText", "setCancelButtonText:", "clearButton", "placeholderLabel", "_setHidesShadow:", "_hidesShadow", "view",
          "image", "setImage:", "checked", "setChecked:", "titleTextAlignment", "setTitleTextAlignment:", "keyCommandInput", "setKeyCommandInput:",
          "_alertController", "_isPreferred", "textColor", "setTextColor:", "highlightsToday", "setHighlightsToday:", "activityItems",

@@ -93,6 +93,14 @@ def check(app):
     app.wait_text("Photo B")
     app.wait_text("Written in the storyboard, fixed, capitals 2")
     app.shot("note")
+    # The page is asked before its back button goes back, and says no the first time.
+    def back():
+        return min((n for n in app.nodes() if n.text == "Photos" or n.desc == "Photos"), key=lambda n: n.rect[1])
+    app.tap_node(back())
+    app.wait_text("Asked first")
+    app.wait_text("Written in the storyboard, fixed, capitals 2")
+    app.tap_node(back())
+    app.wait_text("This week")
 
     # A table whose rows are in the storyboard, a view from a nib, a controller from its own nib.
     app.tap_text("Settings")

@@ -2,6 +2,7 @@
 // class names that they look for, and the old menus and controllers.
 #import "check.h"
 #import <WebKit/WebKit.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 
 static void category_properties(void) {
@@ -12,6 +13,16 @@ static void category_properties(void) {
   CHECK(center && strstr(property_getAttributes(center), "T{CGPoint=dd}") == property_getAttributes(center), "attributes of center", "%s", center ? property_getAttributes(center) : "none");
 }
 
+// A pan that says what it is told to.
+@interface Finger : UIPanGestureRecognizer
+@property(nonatomic) UIGestureRecognizerState now;
+@property(nonatomic) double x;
+@end
+@implementation Finger
+- (UIGestureRecognizerState)state { return _now; }
+- (CGPoint)translationInView:(UIView *)view { return CGPointMake(_x, 0); }
+- (CGPoint)velocityInView:(UIView *)view { return CGPointZero; }
+@end
 static void bars(void) {
   UITabBarController *tabs = [[UITabBarController alloc] init];
   UITabBar *mine = [[UITabBar alloc] init];
@@ -31,9 +42,27 @@ static void bars(void) {
   UIView *button = [item valueForKey:@"view"], *tab = [nav.tabBarItem valueForKey:@"view"];
   CHECK([button isDescendantOfView:bar], "the view of a bar button", "%s", button.description.UTF8String);
   CHECK([tab isDescendantOfView:mine] && [tab isKindOfClass:NSClassFromString(@"UITabBarButton")], "the view of a tab", "%s", tab.description.UTF8String);
-  // A gesture anywhere on the page that goes back: the targets of the system's own are given to another recognizer.
-  id target = [[[nav.interactivePopGestureRecognizer valueForKey:@"targets"] firstObject] valueForKey:@"target"];
-  CHECK([target respondsToSelector:NSSelectorFromString(@"handleNavigationTransition:")], "the target of the gesture that goes back", "%s", [target description].UTF8String);
+  // A gesture anywhere on the page that goes back: it gets the target of the system's own, or its delegate, and the action.
+  UIGestureRecognizer *system = nav.interactivePopGestureRecognizer;
+  id targets[] = {[[[system valueForKey:@"targets"] firstObject] valueForKey:@"target"], system.delegate};
+  SEL action = NSSelectorFromString(@"handleNavigationTransition:");
+  for (int i = 0; i < 2; i++) {
+    id target = targets[i];
+    CHECK([target respondsToSelector:action], "the target of the gesture that goes back", "%s", [target description].UTF8String);
+    if (![target respondsToSelector:action]) continue;
+    [nav pushViewController:[[UIViewController alloc] init] animated:NO];
+    CHECK(until(^{ return (BOOL)(nav.topViewController.viewIfLoaded.window && !nav.transitionCoordinator); }), "the page pushed", "not there");
+    Finger *finger = [[Finger alloc] initWithTarget:target action:action];
+    void (^now)(UIGestureRecognizerState, double) = ^(UIGestureRecognizerState state, double x) {
+      finger.now = state, finger.x = x;
+      ((void (*)(id, SEL, id))objc_msgSend)(target, action, finger);
+    };
+    now(UIGestureRecognizerStateBegan, 0);
+    now(UIGestureRecognizerStateChanged, 100);
+    CHECK(nav.transitionCoordinator.interactive, "the pop follows the finger", "%s", [nav.transitionCoordinator description].UTF8String);
+    now(UIGestureRecognizerStateEnded, window.bounds.size.width);
+    CHECK(until(^{ return (BOOL)(nav.viewControllers.count == 1 && !nav.transitionCoordinator); }), "the pop under a finger", "%lu pages", nav.viewControllers.count);
+  }
   window.hidden = YES;
 }
 
