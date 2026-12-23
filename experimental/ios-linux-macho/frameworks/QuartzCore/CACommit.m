@@ -1,0 +1,164 @@
+// When things happen: changes are committed (layout, display, start of animations) at the end of a turn of the main loop,
+// and a frame timer runs only while something moves. Nothing here waits for the host to draw.
+#import "QuartzCore_Private.h"
+#include <math.h>
+
+#define FRAME (1.0 / 60)
+
+NSArray<CALayer *> *(*ApxCARoots)(void);
+void (*ApxCAPrepareLayout)(CALayer *root);
+void (*ApxCADidCommit)(void);
+
+static int gScheduled, gCommitting, gNeedsRender;
+static ApxTimer *gTimer;
+static NSMutableArray<CADisplayLink *> *gLinks;
+
+static void runCommit(void *unused) {
+  gScheduled = 0;
+  @autoreleasepool {
+    ApxCACommit();
+  }
+}
+void ApxCASetDirty(void) {
+  gNeedsRender = 1;
+  if (gScheduled) return;
+  gScheduled = 1;
+  apx_main_async(runCommit, NULL);
+}
+void ApxCANeedsRender(void) { gNeedsRender = 1; }
+int ApxCANeedsRenderFlag(void) { return gNeedsRender; }
+void ApxCADidRender(void) { gNeedsRender = 0; }
+
+@interface CADisplayLink (Apx)
+- (void)_apxFire:(double)now;
+- (BOOL)_apxRuns;
+@end
+
+static void updateTimer(void);
+static void frame(void *unused) {
+  @autoreleasepool {
+    ApxCAFrameNow();
+  }
+}
+static void updateTimer(void) {
+  BOOL runs = ApxAnimationsState() != 0;
+  for (CADisplayLink *l in gLinks) runs |= [l _apxRuns];
+  if (runs && !gTimer) {
+    gTimer = apx_timer_start(apx_now() + FRAME, FRAME, frame, NULL);
+  } else if (!runs && gTimer) {
+    apx_timer_stop(gTimer);
+    gTimer = NULL;
+  }
+}
+void ApxCAFrameNow(void) {
+  double now = apx_now();
+  for (CADisplayLink *l in [gLinks copy]) [l _apxFire:now];
+  if (ApxAnimationsState()) gNeedsRender = 1;
+  ApxAnimationsStep(now);
+  updateTimer();
+}
+
+void ApxCACommit(void) {
+  if (gCommitting) return;
+  gCommitting = 1;
+  NSArray<CALayer *> *roots = ApxCARoots ? ApxCARoots() : nil;
+  // Drawing may ask for layout and layout for drawing; what is left after a few rounds waits for the next turn.
+  for (int round = 0; round < 4; round++) {
+    BOOL again = NO;
+    for (CALayer *r in roots) {
+      if (ApxCAPrepareLayout) ApxCAPrepareLayout(r);
+      if (r->_needsLayout || r->_subNeedsLayout) ApxCALayoutTree(r);
+    }
+    for (CALayer *r in roots) {
+      if (r->_needsDisplay || r->_subNeedsDisplay) ApxCADisplayTree(r);
+    }
+    for (CALayer *r in roots) again |= r->_needsLayout || r->_subNeedsLayout;
+    if (!again) break;
+  }
+  ApxLayersCommitted();
+  ApxAnimationsCommit(apx_now());
+  ApxTransactionFlushImplicit();
+  updateTimer();
+  gNeedsRender = 1;
+  gCommitting = 0;
+  if (ApxCADidCommit) ApxCADidCommit();
+}
+int ApxCABusy(void) {
+  if (gScheduled || ApxAnimationsState() == 2) return 1;
+  for (CADisplayLink *l in gLinks) {
+    if (l->_apxFinite && [l _apxRuns]) return 1;
+  }
+  return 0;
+}
+
+@implementation CADisplayLink {
+  id _target;
+  SEL _sel;
+  BOOL _onLoop, _paused;
+  double _timestamp, _next;
+  NSInteger _fps, _interval;
+  CAFrameRateRange _range;
+}
+@synthesize preferredFrameRateRange = _range, frameInterval = _interval, preferredFramesPerSecond = _fps;
++ (CADisplayLink *)displayLinkWithTarget:(id)target selector:(SEL)sel {
+  CADisplayLink *l = [[self alloc] init];
+  l->_target = target;
+  l->_sel = sel;
+  l->_interval = 1;
+  return l;
+}
+- (void)addToRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  if (_onLoop || !_target) return;
+  if (!apx_is_main_thread()) {
+    apx_gap("CADisplayLink on a run loop other than the main one");
+    return;
+  }
+  _onLoop = YES;
+  if (!gLinks) gLinks = [NSMutableArray array];
+  [gLinks addObject:self];
+  updateTimer();
+}
+- (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  if (!_onLoop) return;
+  _onLoop = NO;
+  [gLinks removeObjectIdenticalTo:self];
+}
+- (void)invalidate {
+  CADisplayLink *keep = self;
+  [self removeFromRunLoop:nil forMode:nil];
+  keep->_target = nil;
+}
+- (BOOL)_apxRuns {
+  return _onLoop && !_paused;
+}
+- (double)_apxStep {
+  double fps = _range.preferred > 0 ? _range.preferred : _range.maximum > 0 ? _range.maximum : _fps;
+  if (fps > 0 && fps < 60) return round(60 / fps) * FRAME;
+  return MAX(1, _interval) * FRAME;
+}
+- (void)_apxFire:(double)now {
+  if (!_onLoop || _paused || !_target || now < _next - FRAME / 4) return;
+  _next = now + [self _apxStep];
+  _timestamp = now;
+  id target = _target;
+  void (*call)(id, SEL, CADisplayLink *) = (void *)[target methodForSelector:_sel];
+  call(target, _sel, self);
+}
+- (BOOL)isPaused {
+  return _paused;
+}
+- (void)setPaused:(BOOL)paused {
+  if (_paused == paused) return;
+  _paused = paused;
+  updateTimer();
+}
+- (CFTimeInterval)timestamp {
+  return _timestamp;
+}
+- (CFTimeInterval)targetTimestamp {
+  return _timestamp + [self _apxStep];
+}
+- (CFTimeInterval)duration {
+  return FRAME;
+}
+@end

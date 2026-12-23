@@ -1329,7 +1329,7 @@ final class BeamStore {
         int builds = 0;
         Path uploads = state.resolve("beam/uploads");
         if (Files.isDirectory(uploads)) {
-          try (DirectoryStream<Path> d = Files.newDirectoryStream(uploads, "*.apk")) {
+          try (DirectoryStream<Path> d = Files.newDirectoryStream(uploads, "*.{apk,ipa,app.zip}")) {
             for (Path p : d) {
               builds++;
               bytes += Files.size(p);
