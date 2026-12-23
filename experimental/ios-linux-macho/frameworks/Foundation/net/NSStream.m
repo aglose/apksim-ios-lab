@@ -48,7 +48,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
  @protected
   NSStreamStatus _status;
   NSError *_error;
-  __unsafe_unretained id<NSStreamDelegate> _delegate;
+  __weak id<NSStreamDelegate> _delegate;  // an event that is on its way keeps the stream, but not whom it is for
   NSMutableDictionary *_properties;
   NSRunLoop *_loop;
   NSMutableArray<NSString *> *_modes;

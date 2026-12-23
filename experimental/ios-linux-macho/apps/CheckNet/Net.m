@@ -718,6 +718,28 @@ void CheckProxy(void) {
   if (n > 0) [self.data appendBytes:buffer length:n];
 }
 @end
+// Has both ends of a pair and hears what happens at one.
+@interface StreamOwner : NSObject <NSStreamDelegate>
+@property int events;
+@end
+@implementation StreamOwner {
+  NSInputStream *_from;
+  NSOutputStream *_to;
+}
+- (void)open {
+  NSInputStream *from;
+  NSOutputStream *to;
+  [NSStream getBoundStreamsWithBufferSize:1 inputStream:&from outputStream:&to];
+  _from = from;
+  _to = to;
+  [_from open];
+  [_to open];
+  _to.delegate = self;
+  [_to scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+}
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e { self.events++; }
+- (void)dealloc { _from = nil; }  // first, which is news for the other end
+@end
 void CheckStreams(void) {
   uint8_t buffer[16];
   NSInputStream *in = [NSInputStream inputStreamWithData:[@"abcdef" dataUsingEncoding:NSUTF8StringEncoding]];
@@ -811,6 +833,18 @@ void CheckStreams(void) {
   if (told) EQI([to write:(const uint8_t *)"2" maxLength:1], -1);
   OK(Wait(3, ^{ return [log.log isEqual:@"1 4 8 "]; }));
   [to close];
+  // Nobody hears of it after the delegate is gone, nor does whatever has its memory now.
+  @autoreleasepool {
+    StreamOwner *owner = [StreamOwner new];
+    @autoreleasepool { [owner open]; }  // so that nobody else keeps the streams
+    OK(Wait(3, ^{ return (BOOL)(owner.events == 2); }));
+  }
+  NSMutableArray<StreamOwner *> *others = [NSMutableArray array];
+  while (others.count < 100) [others addObject:[StreamOwner new]];
+  Wait(0.2, ^{ return NO; });
+  int heard = 0;
+  for (StreamOwner *other in others) heard += other.events;
+  EQI(heard, 0);
 
   // Handles
   EQI([NSFileHandle fileHandleForReadingAtPath:@"/none"], nil);
