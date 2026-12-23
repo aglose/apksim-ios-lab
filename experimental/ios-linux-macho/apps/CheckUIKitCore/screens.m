@@ -261,6 +261,11 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [self button:@"Under" at:CGRectMake(20, 20, 100, 50) in:watched];
   Touched *beside = [self pad:@"beside" at:CGRectMake(200, 260, 190, 190) color:[UIColor cyanColor]];
   [[self add:[UITapGestureRecognizer class] to:beside name:@"tap beside"] requireGestureRecognizerToFail:watcher];
+  Touched *around = [self pad:@"around" at:CGRectMake(0, 460, 390, 190) color:[UIColor magentaColor]];
+  [self add:[Strokes class] to:around name:@"two strokes around"];
+  Touched *inner = [self pad:@"inner" at:CGRectMake(200, 0, 190, 190) color:[UIColor lightGrayColor]];
+  [around addSubview:inner];
+  [self add:[UITapGestureRecognizer class] to:inner name:@"tap inside"];
   Touched *both = [self pad:@"both" at:CGRectMake(0, 660, 390, 190) color:[UIColor yellowColor]];
   [[self add:[Delayed class] to:both name:@"delayed"]
       requireGestureRecognizerToFail:[self add:[Late class] to:both name:@"late"]];

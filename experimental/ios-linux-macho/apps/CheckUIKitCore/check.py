@@ -196,6 +196,16 @@ def check(app):
         pause()
         same("a tap beside a recognizer that never decided", sorted(events(app, f"tap {px(300, 350)}")),
              ["beside began 100,90 taps=1", "beside cancelled 100,90 taps=1", "tap beside ended"])
+    # The deeper view's recognizer hears of a touch first, also where the outer one waits since a touch before and where
+    # that one has another finger as well.
+    for held in False, True:
+        pause()
+        events(app, f"tap {px(100, 550)}", *[f"touch down {px(50, 550)} 2"] * held, settle=False)
+        pause()
+        same(f"a tap in a view whose recognizer has one of two strokes, held={held}",
+             sorted(events(app, f"tap {px(300, 550)}", settle=False)),
+             ["inner began 100,90 taps=1", "inner cancelled 100,90 taps=1", "tap inside ended"])
+    app.cmd(f"touch up {px(50, 550)} 2")
     screen(app, "touches")
 
     def freed():

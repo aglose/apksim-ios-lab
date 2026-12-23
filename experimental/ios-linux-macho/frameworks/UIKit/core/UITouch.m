@@ -562,7 +562,8 @@ static void findRecognizers(UITouch *t) {
       [g->_touches addObject:t];
       [g->_seen addObject:t];
       if (!gActive) gActive = [NSMutableArray array];
-      if ([gActive indexOfObjectIdenticalTo:g] == NSNotFound) [gActive addObject:g];
+      [gActive removeObjectIdenticalTo:g];  // one that is there since an earlier touch comes after deeper ones too
+      [gActive addObject:g];
     }
   }
 }
