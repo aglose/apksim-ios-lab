@@ -15,7 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from apptest import OUT, App, Failure  # noqa: E402
+from apptest import OUT, App, Failure, end_apps_with_us  # noqa: E402
 
 TEXTS = ["Milk", "12,50", "1", "", "ä日本語😀", "a much longer text that has to wrap somewhere in the field, twice if it is narrow", "0x7f", "%@ %s"]
 # Chosen from, an entry of each; most often the first.
@@ -86,6 +86,7 @@ def run(ipa, seconds, seed):
 
 
 def main():
+    end_apps_with_us()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-s", type=float, default=30, metavar="SECONDS")
     p.add_argument("-j", type=int, default=2, metavar="JOBS")

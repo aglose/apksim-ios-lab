@@ -91,6 +91,16 @@ def decode_png(data):
     return w, h, ch, rows
 
 
+def end_apps_with_us():
+    """A test run that is stopped would leave its apps running."""
+    def stop(signum, _):
+        for app in list(App.live):
+            app.proc.kill()
+        os._exit(128 + signum)
+    for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, stop)
+
+
 class App:
     live = weakref.WeakSet()
 
@@ -123,6 +133,7 @@ class App:
                     ready.set()
             ready.set()
         App.live.add(self)
+        self.ended = False  # as the check wanted
         self.reader = threading.Thread(target=read, args=(self.proc,), daemon=True)
         self.reader.start()
         threading.Thread(target=self.watch_memory, args=(self.proc,), daemon=True).start()
@@ -286,6 +297,7 @@ class App:
         except subprocess.TimeoutExpired:
             raise Failure("the runner did not end after `quit`")
         self.reader.join(5)
+        self.ended = True
         if status != 0:
             raise Failure(f"status {status} after `quit`:\n{self.tail()}")
 
@@ -295,6 +307,7 @@ class App:
         except subprocess.TimeoutExpired:
             raise Failure(f"still running after {seconds} s:\n{self.tail()}")
         self.reader.join(5)
+        self.ended = True
         if got != status:
             raise Failure(f"ended with status {got} instead of {status}:\n{self.tail()}")
 

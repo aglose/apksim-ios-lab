@@ -49,13 +49,6 @@ class Channel:
         return w, h, data[:2] == b"\xff\xd8" and data[-2:] == b"\xff\xd9"
 
 
-def pid_state(pid):
-    try:
-        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except OSError:
-        return None
-
-
 with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
     tmp = pathlib.Path(tmp)
     (tmp / "token").write_text(TOKEN + "\n")
@@ -103,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         check(late("ping") == "pong", "new connections are accepted")
         check((data / "Documents" / "kept.txt").read_text() == "kept", "the app's data is kept, even with --fresh")
         check(f"data={data} " in late("stats") + " ", "the data slot is the same", late("stats"))
-        check(late("stats").count(f"pid={proc.pid} ") == 1 or pid_state(proc.pid) is not None, "the process is the same")
+        check(f"pid={proc.pid} " in late("stats"), "the process is the same", late("stats"))
         second = subprocess.run([RUNNER, "--state", tmp / "state", "--exit-after-first-frame", IPA], capture_output=True, text=True, timeout=90)
         check(f"data slot {data}-2 " in second.stderr, "the slot is still locked against a second instance", second.stderr[:300])
         check(late("restart demo://from/a-link") == "ok", "restart URL")
