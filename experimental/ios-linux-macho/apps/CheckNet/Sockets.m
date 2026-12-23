@@ -217,6 +217,15 @@ void CheckSockets(void) {
   EQ(text, @"ababab");
   close(pair[0]);
   close(pair[1]);
+
+  // The limit of a datagram is that of the socket, and not of the next one with its number.
+  from = socket(AF_INET, SOCK_DGRAM, 0);
+  close(from);
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  EQI(pair[0], from);
+  EQI(send(pair[0], big, sizeof big, 0), sizeof big);
+  close(pair[0]);
+  close(pair[1]);
 }
 
 // ---- CFNetwork's messages, and what CFURL takes apart ----

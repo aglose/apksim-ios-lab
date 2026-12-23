@@ -120,7 +120,11 @@ static int sh_socket(int family, int type, int protocol) {
   no_ipv6 = true;
   return remember(socket(AF_UNIX, type | SOCK_CLOEXEC, 0), type == SOCK_DGRAM ? DATAGRAM : 0);
 }
-static int sh_socketpair(int family, int type, int protocol, int *two) { return socketpair(family_in(family), type | SOCK_CLOEXEC, protocol, two); }
+static int sh_socketpair(int family, int type, int protocol, int *two) {
+  if (socketpair(family_in(family), type | SOCK_CLOEXEC, protocol, two)) return -1;
+  remember(two[0], 0), remember(two[1], 0);
+  return 0;
+}
 static int sh_bind(int fd, const void *a, socklen_t len) {
   Addr l;
   len = addr_in(&l, a, len);
