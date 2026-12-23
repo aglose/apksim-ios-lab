@@ -433,3 +433,37 @@ void CheckConnection(void) {
   Wait(0.3, ^{ return NO; });
   EQ(old.log, @"");
 }
+
+// ---- Cancelled while it starts ----
+@interface Hasty : NSObject
+@end
+@implementation Hasty
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)task change:(NSDictionary *)change context:(void *)x {
+  if ([task state] == NSURLSessionTaskStateRunning) [task cancel];
+}
+@end
+void CheckSlots(void) {
+  NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+  c.HTTPMaximumConnectionsPerHost = 2;
+  NSURLSession *s = [NSURLSession sessionWithConfiguration:c];
+  Hasty *hasty = [Hasty new];
+  __block int ended = 0;
+  for (int i = 0; i < 5; i++) {
+    NSURLSessionTask *t = [s dataTaskWithURL:at(@"/text") completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+      ended += e.code == NSURLErrorCancelled;
+    }];
+    [t addObserver:hasty forKeyPath:@"state" options:0 context:NULL];
+    [t resume];
+    [t removeObserver:hasty forKeyPath:@"state"];
+  }
+  OK(Wait(10, ^{ return (BOOL)(ended == 5); }));
+  // Its place among the connections to this host is free again.
+  __block int answers = 0;
+  for (int i = 0; i < 3; i++) {
+    [[s dataTaskWithURL:at(@"/text") completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+      answers += d.length == 5;
+    }] resume];
+  }
+  OK(Wait(5, ^{ return (BOOL)(answers == 3); }));
+  [s invalidateAndCancel];
+}

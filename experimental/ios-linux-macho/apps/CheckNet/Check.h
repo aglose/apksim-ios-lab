@@ -32,5 +32,6 @@ void CheckRedirects(void);
 void CheckCookies(void);
 void CheckRefused(void);
 void CheckConnection(void);
+void CheckSlots(void);
 void CheckOffline(void);
 void CheckProxy(void);

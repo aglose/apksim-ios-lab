@@ -699,6 +699,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   _running = YES;
   [_cond unlock];
   if (!done) [self _apxFinish:[self load]];
+  else [_session _apxConnectionFreed:self];  // cancelled while it was being resumed, which took the place after the end
 }
 - (NSError *)load {
   if (_earliestBeginDate && [self _apxIsBackground]) {
