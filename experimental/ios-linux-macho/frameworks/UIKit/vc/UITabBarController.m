@@ -42,6 +42,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UIViewController *_shown;
   ApxTransition *_move;
   BOOL _switching;
+  NSMutableArray<UIViewController *> *_leaving;  // off the list, but still in a switch
   UINavigationController *_more;
   ApxMoreList *_moreList;
   UIViewController *_emptiedRoot;
@@ -104,7 +105,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   for (UIViewController *vc in _tabs)
     if (![controllers containsObject:vc]) {
       [vc willMoveToParentViewController:nil];
-      if ([self _apxInSwitch] && (vc == _shown || vc->_managed)) continue;  // it leaves when that is over
+      if ([self _apxInSwitch] && (vc == _shown || vc->_managed)) {  // it leaves when that is over
+        if (!_leaving) _leaving = [NSMutableArray array];
+        [_leaving addObject:vc];
+        continue;
+      }
       if (vc == _shown) {
         _shown = nil;
         [vc->_view removeFromSuperview];
@@ -250,8 +255,12 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   [self _apxSwitched];
 }
 - (void)_apxSwitched {
-  for (UIViewController *vc in [_children copy])
-    if (vc != _shown && vc != _more && ![_tabs containsObject:vc]) [vc _apxLeaveParent];
+  for (UIViewController *vc in [_leaving copy]) {
+    BOOL back = [_tabs containsObject:vc];
+    if (vc == _shown && !back) continue;  // until the switch that follows
+    [_leaving removeObjectIdenticalTo:vc];
+    if (vc->_parent == self && !back) [vc _apxLeaveParent];
+  }
   [_view setNeedsLayout];
 }
 - (void)_apxSwitch:(id<UIViewControllerAnimatedTransitioning>)animator {

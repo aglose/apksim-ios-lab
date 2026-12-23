@@ -853,6 +853,26 @@ static void tabsMeanwhile(UIWindow *w) {
   CHECK(d.parentViewController == t && d.view.window && t.selectedIndex == 2, "a tab that is put back", "%lu",
         (unsigned long)t.selectedIndex);
   CHECK(went == 1, "what waits for a switch that is over", "ran %d times", went);
+
+  // The results of a search are a child of the controller they cover, and no tab.
+  Page *results = [Page named:@"S"];
+  UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:results];
+  t.delegate = nil;
+  t.navigationItem.searchController = search;
+  w.rootViewController = [[UINavigationController alloc] initWithRootViewController:t];
+  spin(0.1);
+  search.active = YES;
+  search.showsSearchResultsController = YES;
+  spin(0.1);
+  CHECK(results.parentViewController == t && results.view.window, "a search over tabs has its results there", "no");
+  t.selectedIndex = 0;
+  t.viewControllers = @[ a, c ];
+  spin(0.1);
+  CHECK(results.parentViewController == t && !d.parentViewController, "which stay when the tabs change", "%s",
+        t.childViewControllers.description.UTF8String);
+  search.active = NO;
+  spin(0.1);
+  CHECK(!results.parentViewController && !results.view.window, "and go with the search", "they do not");
   take();
 }
 
