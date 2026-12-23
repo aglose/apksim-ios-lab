@@ -149,6 +149,8 @@ void images(void) {
   CHECK([UIImage imageNamed:@"flag.png"].scale == scale, "imageNamed: with extension", "wrong scale");
   UIImage *two = [UIImage imageNamed:@"only2x"];
   CHECK(two.size.width == 6 && two.scale == 2, "imageNamed: only @2x", "%g @%g", two.size.width, two.scale);
+  CHECK(![UIImage imageNamed:@"no such image"], "imageNamed: without such a file", "an image");
+  CHECK(![UIColor colorNamed:@"no such colour"], "colorNamed: without such a colour", "a colour");
   CHECK(![UIImage imageNamed:@"nothing"], "imageNamed: unknown", "not nil");
   NSString *folder = [NSBundle mainBundle].resourcePath;
   UIImage *turned = [UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:@"turned.jpg"]];
