@@ -545,13 +545,11 @@ static void releaseFirstResponder(UIView *v) {
 - (void)layoutSublayersOfLayer:(CALayer *)layer {
   if (layer != _layer) return;
   UIViewController *vc = _controller;
-  UITraitCollection *before = [UITraitCollection currentTraitCollection], *mine = ApxTraitsOfView(self);
-  BOOL differ = mine != before;
-  if (differ) [UITraitCollection setCurrentTraitCollection:mine];
+  UITraitCollection *before = ApxSwapTraits(ApxTraitsOfView(self));
   [vc viewWillLayoutSubviews];
   [self layoutSubviews];
   [vc viewDidLayoutSubviews];
-  if (differ) [UITraitCollection setCurrentTraitCollection:before];
+  ApxSwapTraits(before);
 }
 
 // ---- Safe area and margins ----
@@ -683,10 +681,9 @@ static void releaseFirstResponder(UIView *v) {
 - (void)drawLayer:(CALayer *)layer inContext:(CGContextRef)ctx {
   if (layer != _layer) return;
   UIGraphicsPushContext(ctx);
-  UITraitCollection *before = [UITraitCollection currentTraitCollection];
-  [UITraitCollection setCurrentTraitCollection:ApxTraitsOfView(self)];
+  UITraitCollection *before = ApxSwapTraits(ApxTraitsOfView(self));
   [self drawRect:_layer->_v.bounds];
-  [UITraitCollection setCurrentTraitCollection:before];
+  ApxSwapTraits(before);
   UIGraphicsPopContext();
 }
 - (void)setNeedsDisplay {
@@ -878,8 +875,7 @@ static void releaseFirstResponder(UIView *v) {
     before = [previous traitCollectionByModifyingTraits:^(id<UIMutableTraits> t) { t.userInterfaceStyle = style; }];
   }
   if (before == now || [before isEqual:now]) return;
-  UITraitCollection *current = [UITraitCollection currentTraitCollection];
-  [UITraitCollection setCurrentTraitCollection:now];
+  UITraitCollection *current = ApxSwapTraits(now);
   [self _apxResolveColors];
   [self setNeedsDisplay];
   if ([before hasDifferentColorAppearanceComparedToTraitCollection:now]) [self tintColorDidChange];
@@ -894,7 +890,7 @@ static void releaseFirstResponder(UIView *v) {
     if (!target) continue;
     ((void (*)(id, SEL, id, id))objc_msgSend)(target, r->_action, self, before);
   }
-  [UITraitCollection setCurrentTraitCollection:current];
+  ApxSwapTraits(current);
 }
 - (void)_apxTraitsChanged:(UITraitCollection *)previous {
   [self _apxOwnTraitsChanged:previous];

@@ -407,6 +407,9 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [super traitCollectionDidChange:old];
   if (old && old.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
     event(@"style %ld", (long)self.traitCollection.userInterfaceStyle);
+    dispatch_async(dispatch_get_main_queue(), ^{  // when no view is asked for anything
+      event(@"style %ld later", (long)[UITraitCollection currentTraitCollection].userInterfaceStyle);
+    });
   }
 }
 - (void)viewDidLayoutSubviews {

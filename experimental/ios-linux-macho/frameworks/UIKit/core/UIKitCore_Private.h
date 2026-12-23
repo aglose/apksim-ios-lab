@@ -92,6 +92,8 @@ void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInter
 const char *ApxScreenDeviceName(void);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
+// Makes t the current one until what this returns is put back: nil for the app's own, which may change meanwhile.
+UITraitCollection *ApxSwapTraits(UITraitCollection *t);
 
 // ---- Windows and the application (UIWindow.m, UIApplication.m) ----
 @interface UIWindow () {

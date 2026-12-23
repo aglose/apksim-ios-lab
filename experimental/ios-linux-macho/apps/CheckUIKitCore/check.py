@@ -330,6 +330,6 @@ def check(app):
     app.cmd("size 393x852")
     app.settle()
     dark = [e for e in events(app, "appearance dark") if e.startswith("style")]
-    same("dark", dark, ["style 2"])
-    same("light", [e for e in events(app, "appearance light") if e.startswith("style")], ["style 1"])
+    same("dark", dark, ["style 2", "style 2 later"])
+    same("light", [e for e in events(app, "appearance light") if e.startswith("style")], ["style 1", "style 1 later"])
     app.expect(not bad, "\n".join(bad))

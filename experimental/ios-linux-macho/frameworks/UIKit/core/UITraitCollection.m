@@ -196,6 +196,12 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
 + (void)setCurrentTraitCollection:(UITraitCollection *)t {
   if (apx_is_main_thread()) gCurrent = t;
 }
+UITraitCollection *ApxSwapTraits(UITraitCollection *t) {
+  if (!apx_is_main_thread()) return nil;
+  UITraitCollection *before = gCurrent;
+  gCurrent = t;
+  return before;
+}
 - (void)performAsCurrentTraitCollection:(void (^)(void))actions {
   if (!apx_is_main_thread()) {
     actions();
