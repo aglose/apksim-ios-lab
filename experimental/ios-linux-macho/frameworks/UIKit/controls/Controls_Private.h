@@ -1,5 +1,6 @@
 // Shared by controls/ and vc/.
 #import "Layout_Private.h"
+#import "Resources_Private.h"
 #import "ApxTextLayout.h"
 #import "apx.h"
 

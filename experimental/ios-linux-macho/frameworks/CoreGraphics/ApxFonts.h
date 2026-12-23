@@ -2,7 +2,13 @@
 #import <Foundation/Foundation.h>
 #include "apx.h"
 
-typedef enum { ApxDesignDefault, ApxDesignMonospaced, ApxDesignSerif, ApxDesignRounded, ApxDesignMonospacedDigits } ApxFontDesign;
+typedef enum {
+  ApxDesignDefault,
+  ApxDesignMonospaced,
+  ApxDesignSerif,
+  ApxDesignRounded,
+  ApxDesignMonospacedDigits
+} ApxFontDesign;
 
 // One face of a family, without a size. Immutable and shared: equal faces are the same object.
 @interface ApxFontFace : NSObject {

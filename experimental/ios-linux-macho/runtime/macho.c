@@ -105,12 +105,13 @@ static uint64_t hash_name(const char *s) {
 }
 static void *host_symbol(const char *name) {
   if (!host_table) {
-    const ApxSym *tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh};
+    const ApxSym *tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system};
+    enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
-    for (int t = 0; t < 4; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
+    for (int t = 0; t < TABLES; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
     for (host_cap = 1024; host_cap < n * 2;) host_cap *= 2;
     host_table = calloc(host_cap, sizeof *host_table);
-    for (int t = 0; t < 4; t++)
+    for (int t = 0; t < TABLES; t++)
       for (const ApxSym *s = tables[t]; s->name; s++) {
         size_t i = hash_name(s->name) & (host_cap - 1);
         while (host_table[i] && strcmp(host_table[i]->name, s->name)) i = (i + 1) & (host_cap - 1);

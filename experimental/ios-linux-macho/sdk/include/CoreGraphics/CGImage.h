@@ -33,10 +33,10 @@ CG_EXTERN CGImageRef CGImageMaskCreate(size_t width, size_t height, size_t bitsP
                                        bool shouldInterpolate);
 CG_EXTERN CGImageRef CGImageCreateCopy(CGImageRef image);
 CG_EXTERN CGImageRef CGImageCreateCopyWithColorSpace(CGImageRef image, CGColorSpaceRef space);
-CG_EXTERN CGImageRef CGImageCreateWithJPEGDataProvider(CGDataProviderRef source, const CGFloat *decode, bool shouldInterpolate,
-                                                       CGColorRenderingIntent intent);
-CG_EXTERN CGImageRef CGImageCreateWithPNGDataProvider(CGDataProviderRef source, const CGFloat *decode, bool shouldInterpolate,
-                                                      CGColorRenderingIntent intent);
+CG_EXTERN CGImageRef CGImageCreateWithJPEGDataProvider(CGDataProviderRef source, const CGFloat *decode,
+                                                       bool shouldInterpolate, CGColorRenderingIntent intent);
+CG_EXTERN CGImageRef CGImageCreateWithPNGDataProvider(CGDataProviderRef source, const CGFloat *decode,
+                                                      bool shouldInterpolate, CGColorRenderingIntent intent);
 CG_EXTERN CGImageRef CGImageCreateWithImageInRect(CGImageRef image, CGRect rect);
 CG_EXTERN CGImageRef CGImageCreateWithMask(CGImageRef image, CGImageRef mask);
 CG_EXTERN CGImageRef CGImageCreateWithMaskingColors(CGImageRef image, const CGFloat *components);

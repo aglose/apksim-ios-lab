@@ -16,9 +16,6 @@
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
-    BOOL touches =
-        [c containsValueForKey:@"UIUserInteractionDisabled"] && ![c decodeBoolForKey:@"UIUserInteractionDisabled"];
-    self.userInteractionEnabled = touches;
     _image = [c decodeObjectForKey:@"UIImage"];
     _highlightedImage = [c decodeObjectForKey:@"UIHighlightedImage"];
     [self _apxShow];

@@ -115,7 +115,8 @@ ApxGif *ApxGifDecode(const uint8_t *data, size_t length, int maxFrames) {
         disposal = in.p[1] >> 2 & 7;
         delay = in.p[2] | in.p[3] << 8;
         transparent = in.p[1] & 1 ? in.p[4] : -1;
-      } else if (label == 0xFF && in.end - in.p >= 16 && in.p[0] == 11 && !memcmp(in.p + 1, "NETSCAPE2.0", 11) && in.p[12] == 3) {
+      } else if (label == 0xFF && in.end - in.p >= 16 && in.p[0] == 11 && !memcmp(in.p + 1, "NETSCAPE2.0", 11) &&
+                 in.p[12] == 3) {
         gif->loops = in.p[14] | in.p[15] << 8;
       }
       skip_blocks(&in);
