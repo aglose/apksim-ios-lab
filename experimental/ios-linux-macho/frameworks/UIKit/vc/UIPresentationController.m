@@ -385,8 +385,11 @@ static BOOL put_view_back(UIPresentationController *pc, UIViewController *presen
     view.frame = pc->_placeFrame;
     ApxAutoresize(view, pc->_placeSize, place.bounds.size);
   }
-  for (NSLayoutConstraint *k in pc->_placeConstraints)
-    if ([k _apxCommon]) k.active = YES;
+  for (NSLayoutConstraint *k in pc->_placeConstraints) {
+    // Without its second item it would be one to a constant.
+    BOOL half = k.secondAttribute != NSLayoutAttributeNotAnAttribute && !k.secondItem;
+    if (!half && [k _apxCommon]) k.active = YES;
+  }
   return view.window != nil;
 }
 // The presentation is over, or did not come about.

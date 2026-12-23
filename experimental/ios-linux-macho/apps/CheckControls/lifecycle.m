@@ -85,11 +85,13 @@ static void returning(UIWindow *w) {
   [r addChildViewController:c];
   for (UIView *v in @[ under, c.view, above ]) [box addSubview:v];
   c.view.translatesAutoresizingMaskIntoConstraints = NO;
+  NSLayoutConstraint *height = [c.view.heightAnchor constraintEqualToConstant:200];
+  height.priority = UILayoutPriorityDefaultHigh;
   [NSLayoutConstraint activateConstraints:@[
     [c.view.topAnchor constraintEqualToAnchor:box.topAnchor constant:30],
     [c.view.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:10],
     [c.view.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-10],
-    [c.view.heightAnchor constraintEqualToConstant:200],
+    height,
   ]];
   [c didMoveToParentViewController:r];
   c.definesPresentationContext = YES;
@@ -111,6 +113,22 @@ static void returning(UIWindow *w) {
   dismiss(c, NO);
   [w layoutIfNeeded];
   FRAME(c.view, 10, 30, 320, 200, "also when the box has grown");
+  // A neighbour that it is as high as goes away meanwhile, and the constraint with it.
+  __weak UIView *banner;
+  @autoreleasepool {
+    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0, 350, 340, 50)];
+    banner = strip;
+    [box addSubview:strip];
+    [c.view.heightAnchor constraintEqualToAnchor:strip.heightAnchor].active = YES;
+    [w layoutIfNeeded];
+    FRAME(c.view, 10, 30, 320, 50, "as high as a banner");
+    present(c, over, UIModalPresentationCurrentContext, NO);
+    [strip removeFromSuperview];
+  }
+  CHECK(!banner, "the banner is gone", "it is not");
+  dismiss(c, NO);
+  [w layoutIfNeeded];
+  FRAME(c.view, 10, 30, 320, 200, "without the banner");
 
   // A controller that has no parent, whose view the app put somewhere.
   Page *loose = [Page named:@"L"];
