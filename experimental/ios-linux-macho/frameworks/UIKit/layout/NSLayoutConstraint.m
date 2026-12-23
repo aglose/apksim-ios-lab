@@ -93,8 +93,8 @@ static NSString *item_name(id item) {
           _apxFail:@"Invalid pairing of layout attributes: a constraint cannot be made that sets a location equal to a "
                    @"constant. Location attributes must be specified in pairs."];
     view2 = nil;
-  } else if (attribute_size(attr1) != attribute_size(attr2) ||
-             (!attribute_size(attr1) && attribute_axis(attr1) != attribute_axis(attr2))) {
+  } else if (attribute_size(attr1) != attribute_size(attr2)) {
+    // A top may be tied to a left: Interface Builder does not offer it, but code can (PureLayout's tests do it on iOS).
     [self _apxFail:@"Invalid pairing of layout attributes"];
   } else if ((directional(attr1) && absolute(attr2)) || (absolute(attr1) && directional(attr2))) {
     [self _apxFail:@"A constraint cannot be made between a leading/trailing attribute and a right/left attribute. Use "

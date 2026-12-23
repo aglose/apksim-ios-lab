@@ -133,6 +133,13 @@ static void old_style(void) {
                                             relatedBy:NSLayoutRelationEqual toItem:r attribute:NSLayoutAttributeLeft
                                            multiplier:1 constant:0];
        }), NSInvalidArgumentException, "a size against a place");
+  Box *across = in(r, 20, 20);
+  [r addConstraint:[NSLayoutConstraint constraintWithItem:across attribute:NSLayoutAttributeRight
+                                                relatedBy:NSLayoutRelationEqual toItem:r
+                                                attribute:NSLayoutAttributeBottom multiplier:0.5 constant:0]];
+  [across.topAnchor constraintEqualToAnchor:r.topAnchor].active = YES;
+  [r layoutIfNeeded];
+  FRAME(across, 80, 0, 20, 20, "a place across against one down");
   NSLayoutConstraint *w = [a.widthAnchor constraintEqualToConstant:10];
   w.active = YES;
   SAME(raised(^{ w.priority = 500; }), NSInternalInconsistencyException, "required to optional while installed");
