@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <malloc.h>
 #include <math.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <sys/file.h>
@@ -148,6 +149,43 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
   finish(134, why);
   _exit(134);
 }
+// ---- What the main thread is doing, when it does not answer ----
+static pthread_t main_thread;
+static sem_t main_reported;
+static _Atomic bool main_idle;
+static void on_where(int sig, siginfo_t *info, void *context) {
+  (void)sig; (void)info;
+  int saved = errno;
+  const mcontext_t *m = &((const ucontext_t *)context)->uc_mcontext;
+  char s[512];
+  uint64_t f[2], fp = m->regs[29];
+  bool idle = false;
+  for (int i = 0; i < 4 && !idle && fp && peek(fp, f, sizeof f); i++, fp = f[0]) {  // waiting in the loop itself?
+    apx_symbolize((void *)(f[1] - 4), s, sizeof s);
+    idle = strstr(s, "`apx_run_loop ") != NULL;
+  }
+  if (!idle) {
+    apx_symbolize((void *)m->pc, s, sizeof s);
+    fprintf(stderr, "[apksim] the main thread is busy at:\n  #0 %s\n", s);
+    backtrace_from(m->regs[29], 1);
+  }
+  main_idle = idle;
+  sem_post(&main_reported);
+  errno = saved;
+}
+// Prints the main thread's stack if it is busy, from another thread. False when it is idle.
+static bool report_main_thread(void) {
+  static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+  if (reporting || pthread_equal(pthread_self(), main_thread)) return false;
+  pthread_mutex_lock(&one);
+  struct timespec t;
+  clock_gettime(CLOCK_REALTIME, &t);
+  t.tv_sec += 3;
+  bool busy = !pthread_kill(main_thread, SIGUSR2) && !sem_timedwait(&main_reported, &t) && !main_idle;
+  pthread_mutex_unlock(&one);
+  return busy;
+}
+
 void apx_install_crash_handler(void) {
   stack_t s = {.ss_size = 1 << 18};
   s.ss_sp = mmap(NULL, s.ss_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -156,12 +194,17 @@ void apx_install_crash_handler(void) {
   int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
   for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &a, NULL);
   signal(SIGPIPE, SIG_IGN);
+  main_thread = pthread_self();
+  sem_init(&main_reported, 0, 0);
+  struct sigaction w = {.sa_sigaction = on_where, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+  sigaction(SIGUSR2, &w, NULL);
 }
 static sigset_t end_signals;
 static void *signal_thread(void *arg) {  // Ctrl-C, SIGTERM: taken here, so that no handler runs on the app's stack
   (void)arg;
   int sig = 0;
   sigwait(&end_signals, &sig);
+  if (sig != SIGINT) report_main_thread();
   finish(128 + sig, sig == SIGINT ? "interrupted" : "terminated");
   return NULL;
 }
@@ -170,7 +213,7 @@ static void *timeout_thread(void *arg) {
   struct timespec t = {(time_t)seconds, (long)((seconds - floor(seconds)) * 1e9)};
   while (nanosleep(&t, &t)) {}
   char why[64];
-  snprintf(why, sizeof why, "--timeout %g reached", seconds);
+  snprintf(why, sizeof why, "--timeout %g reached%s", seconds, report_main_thread() ? " with the main thread busy" : "");
   finish(124, why);
   return NULL;
 }
@@ -280,7 +323,9 @@ static char *on_main(char *(*fn)(char *, int, char **), const char *raw, int arg
   }
   char *reply = c->done ? c->reply : atomic_load(&exiting) ? strdup("error: the app has ended") : say("error: the main thread did not answer for %.0f s", seconds);
   if (c->done) c->reply = NULL;
+  bool late = !c->done && !atomic_load(&exiting);
   pthread_mutex_unlock(&c->lock);
+  if (late) report_main_thread();
   call_drop(c);
   return reply;
 }
