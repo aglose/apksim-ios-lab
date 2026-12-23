@@ -95,7 +95,9 @@ void check_loop(void) {
   CHECK(!CFRunLoopTimerIsValid(ct));
   CFRelease(ct);
   CHECK(infoKept == 1 && infoLet == 1);
-  SAME(stages, (@[ @(kCFRunLoopEntry), @(kCFRunLoopBeforeTimers), @(kCFRunLoopBeforeSources), @(kCFRunLoopBeforeWaiting), @(kCFRunLoopAfterWaiting), @(kCFRunLoopExit) ]));
+  NSString *text = [stages componentsJoinedByString:@" "], *turn = @"2 4 32 64 ";  // the host's frames make more turns
+  while ([text containsString:F(@"%@%@", turn, turn)]) text = [text stringByReplacingOccurrencesOfString:F(@"%@%@", turn, turn) withString:turn];
+  SAME(text, @"1 2 4 32 64 128");
   CFRunLoopObserverInvalidate(o);
   CHECK(!CFRunLoopContainsObserver(CFRunLoopGetCurrent(), o, (__bridge CFStringRef)mine));
   CFRelease(o);

@@ -4,6 +4,7 @@
 // fn runs on the main thread, outside any lock: 1 before the main loop waits for something to do, 0 after it woke.
 // Work it queues is done before the wait. NULL: none.
 void apx_loop_observe(void (*fn)(int waiting));
+unsigned apx_loop_main_blocks(void);  // how many blocks of GCD's main queue have run
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 FOUNDATION_EXPORT NSRunLoop *APXRunLoopOfThread(NSThread *t);
