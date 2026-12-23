@@ -710,10 +710,11 @@ typedef struct Source {
   int notify;                   // VNODE: its inotify descriptor
   int64_t size, links;          // VNODE: of the file when last looked at
 } Source;
-static char source_types[11][64];  // in the order of source_kinds
-static const struct { const char *name; int kind; } source_kinds[11] = {
+static char source_types[12][64];  // in the order of source_kinds
+static const struct { const char *name; int kind; } source_kinds[12] = {
     {"timer", TIMER}, {"data_add", DATA_ADD}, {"data_or", DATA_OR}, {"data_replace", DATA_REPLACE}, {"read", READ}, {"write", WRITE},
-    {"vnode", VNODE}, {"signal", NEVER}, {"memorypressure", NEVER}, {"proc", -1}, {"mach_recv", -1}};
+    {"vnode", VNODE}, {"signal", NEVER}, {"memorypressure", NEVER}, {"proc", -1}, {"mach_recv", -1},
+    {"mach_send", -1}};
 static void source_destroy(void *p) {
   Source *s = p;
   if (s->kind == VNODE && s->notify >= 0) close(s->notify);
@@ -882,9 +883,9 @@ static Object *dispatch_source_create(const void *type, uintptr_t handle, uintpt
   s->handle = handle;
   s->mask = mask;
   size_t i = 0;
-  while (i < 11 && type != source_types[i]) i++;
-  s->kind = i < 11 && source_kinds[i].kind >= 0 ? source_kinds[i].kind : NEVER;
-  if (i == 11 || source_kinds[i].kind < 0) apx_gap("dispatch_source_create for a process or a Mach port");
+  while (i < 12 && type != source_types[i]) i++;
+  s->kind = i < 12 && source_kinds[i].kind >= 0 ? source_kinds[i].kind : NEVER;
+  if (i == 12 || source_kinds[i].kind < 0) apx_gap("dispatch_source_create for a process or a Mach port");
   if (s->kind == VNODE) watch_file(s);
   s->queue = hold(queue ? IMPL(Queue, queue) : DEFAULT_QUEUE);
   s->suspended = s->inactive = 1;
@@ -1488,7 +1489,7 @@ const ApxSym apx_syms_dispatch[] = {
     {"__dispatch_source_type_read", source_types[4]}, {"__dispatch_source_type_write", source_types[5]},
     {"__dispatch_source_type_vnode", source_types[6]}, {"__dispatch_source_type_signal", source_types[7]},
     {"__dispatch_source_type_memorypressure", source_types[8]}, {"__dispatch_source_type_proc", source_types[9]},
-    {"__dispatch_source_type_mach_recv", source_types[10]},
+    {"__dispatch_source_type_mach_recv", source_types[10]}, {"__dispatch_source_type_mach_send", source_types[11]},
     X(dispatch_queue_create) AS("_dispatch_queue_create_with_target$V2", dispatch_queue_create_with_target),
     AS("_dispatch_queue_create_with_target", dispatch_queue_create_with_target),
     X(dispatch_queue_attr_make_with_qos_class) X(dispatch_queue_attr_make_initially_inactive)

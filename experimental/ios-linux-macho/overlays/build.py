@@ -194,9 +194,10 @@ def build(name, objects, quiet=False):
     mark.parent.mkdir(exist_ok=True)
     run([*cmd, "-emit-module-path", module, *files], f"{name}")
     if objects:
+        folders = [x for d in sorted({(SRC / s).parent for s in config.MODULES[name].get("sources", [])}) for x in ("-I", d)]
         for p in code:
             run([LLVM + "clang", "-target", TARGET, "-O2", "-fblocks", "-fobjc-arc", "-isysroot", ROOT / "sdk", "-isystem", ROOT / "sdk/include",
-                 "-I", shims(), "-c", p, "-o", obj.parent / f"{p.name}.o"], p.name)
+                 "-I", shims(), *folders, "-c", p, "-o", obj.parent / f"{p.name}.o"], p.name)
         listed = run([LLVM + "llvm-nm", "--defined-only", "--extern-only", "-j", *sorted(obj.parent.glob("*.o"))], "llvm-nm")
         (OUT / "symbols").mkdir(exist_ok=True)
         (OUT / "symbols" / f"{name}.txt").write_text("\n".join(sorted({s for s in listed.splitlines() if s.startswith("_")})) + "\n")

@@ -58,6 +58,7 @@ module ObjectiveC [system] {
 }
 module Dispatch [system] { header "dispatch/dispatch.h" export * }
 module os [system] {
+  module base { header "os/base.h" export * }
   module lock { header "os/lock.h" export * }
   module log { header "os/log.h" export * }
   module object { header "os/object.h" export * }
