@@ -17,6 +17,8 @@
   BOOL _hasRenderingMode, _flips;
   CGFloat _baseline;
   BOOL _hasBaseline;
+  UIColor *_tint;      // from -imageWithTintColor:, for a symbol that is drawn again
+  BOOL _modeIsColors;  // the rendering mode is there for the configuration's colour, not asked for
   id _tinted;  // CGImage in _tintedWith
   UIColor *_tintedWith;
 }
@@ -215,7 +217,11 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
   UIImage *result = [image _apxTwin];
   result->_configuration = symbol;
   UIColor *own = [symbol _apxColor];
-  return own ? [result imageWithTintColor:own renderingMode:UIImageRenderingModeAlwaysOriginal] : result;
+  if (!own) return result;
+  result = [result imageWithTintColor:own renderingMode:UIImageRenderingModeAlwaysOriginal];
+  result->_tint = nil;
+  result->_modeIsColors = YES;
+  return result;
 }
 
 + (UIImage *)animatedImageWithImages:(NSArray<UIImage *> *)images duration:(NSTimeInterval)duration {
@@ -305,6 +311,8 @@ static bool aside(UIImageOrientation o) {
   i->_flips = _flips;
   i->_baseline = _baseline;
   i->_hasBaseline = _hasBaseline;
+  i->_tint = _tint;
+  i->_modeIsColors = _modeIsColors;
   return i;
 }
 - (UIImage *)resizableImageWithCapInsets:(UIEdgeInsets)insets resizingMode:(UIImageResizingMode)mode {
@@ -334,6 +342,7 @@ static bool aside(UIImageOrientation o) {
   if (mode == _renderingMode) return self;
   UIImage *i = [self _apxTwin];
   i->_renderingMode = mode;
+  i->_modeIsColors = NO;
   return i;
 }
 - (UIImage *)imageFlippedForRightToLeftLayoutDirection {
@@ -362,11 +371,32 @@ static bool aside(UIImageOrientation o) {
   i->_hasBaseline = NO;
   return i;
 }
-- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration {
-  if (_symbol) {
-    UIImage *i = [UIImage systemImageNamed:_symbol withConfiguration:configuration];
-    return _renderingMode == UIImageRenderingModeAutomatic ? i : [i imageWithRenderingMode:_renderingMode];
+static BOOL colored(UIImageConfiguration *c) {
+  return [c isKindOfClass:[UIImageSymbolConfiguration class]] && [(UIImageSymbolConfiguration *)c _apxColor];
+}
+// The symbol drawn with another configuration. What this image was made with besides stays: its tint, unless a colour
+// comes with `change`, its rendering mode, how it is turned, its caps and insets.
+- (UIImage *)_apxSymbolWith:(UIImageConfiguration *)configuration for:(UIImageConfiguration *)change {
+  UIImage *i = [UIImage systemImageNamed:_symbol withConfiguration:configuration];
+  if (!i) return nil;
+  if (_tint && !colored(change)) {
+    i = [i imageWithTintColor:_tint renderingMode:_renderingMode];
+    i->_renderingMode = _renderingMode;
+  } else if (_renderingMode != UIImageRenderingModeAutomatic && !_modeIsColors) {
+    i = [i imageWithRenderingMode:_renderingMode];
   }
+  i->_imageOrientation = _imageOrientation;
+  i->_flips = _flips;
+  i->_capInsets = _capInsets;
+  i->_resizingMode = _resizingMode;
+  i->_leftCapWidth = _leftCapWidth;
+  i->_topCapHeight = _topCapHeight;
+  i->_alignmentRectInsets = _alignmentRectInsets;
+  if (!_hasBaseline) i->_hasBaseline = NO, i->_baseline = 0;
+  return i;
+}
+- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration {
+  if (_symbol) return [self _apxSymbolWith:configuration for:configuration];
   UIImage *i = [self _apxTwin];
   i->_configuration = configuration;
   return i;
@@ -375,7 +405,7 @@ static bool aside(UIImageOrientation o) {
   if (!_symbol) return nil;
   UIImageConfiguration *all =
       _configuration ? [_configuration configurationByApplyingConfiguration:configuration] : configuration;
-  return [self imageWithConfiguration:all];
+  return [self _apxSymbolWith:all for:configuration];
 }
 
 - (CGImageRef)_apxCGImageWithTint:(UIColor *)tint {
@@ -383,7 +413,8 @@ static bool aside(UIImageOrientation o) {
   UIColor *color =
       [(tint ?: [UIColor blackColor]) resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]];
   @synchronized(self) {
-    if (_tinted && [_tintedWith isEqual:color]) return (__bridge CGImageRef)_tinted;
+    // Another thread may ask for another colour at once, so the caller gets a reference of its own.
+    if (_tinted && [_tintedWith isEqual:color]) return (CGImageRef)CFAutorelease(CFBridgingRetain(_tinted));
     size_t w = CGImageGetWidth(_cg), h = CGImageGetHeight(_cg);
     CGRect all = CGRectMake(0, 0, w, h);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
@@ -397,11 +428,9 @@ static bool aside(UIImageOrientation o) {
     CGContextFillRect(c, all);
     id made = (__bridge_transfer id)CGBitmapContextCreateImage(c);
     CGContextRelease(c);
-    // The caller may still hold the old one unretained for the rest of this turn.
-    if (_tinted) (void)CFAutorelease(CFBridgingRetain(_tinted));
     _tinted = made;
     _tintedWith = color;
-    return (__bridge CGImageRef)made;
+    return (CGImageRef)CFAutorelease(CFBridgingRetain(made));
   }
 }
 - (UIImage *)imageWithTintColor:(UIColor *)color {
@@ -415,6 +444,8 @@ static bool aside(UIImageOrientation o) {
   i->_cg = tinted;
   // Automatic no longer means "template" for a symbol that has got its colour.
   i->_renderingMode = mode == UIImageRenderingModeAutomatic && _symbol ? UIImageRenderingModeAlwaysOriginal : mode;
+  i->_modeIsColors = NO;
+  i->_tint = color;
   return i;
 }
 

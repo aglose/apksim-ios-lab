@@ -138,6 +138,71 @@ static void corners(UIImage *image, const char *name,
   CHECK(!strcmp(got, want), name, "got %s, expected %s", got, want);
 }
 
+// A symbol that is drawn again for another configuration keeps what it was given besides.
+static void symbols_again(void) {
+  UIColor *red = [UIColor redColor], *blue = [UIColor blueColor];
+  UIImageSymbolConfiguration *big = [UIImageSymbolConfiguration configurationWithPointSize:60];
+  UIImage *plain = [UIImage systemImageNamed:@"star.fill"];
+  UIImage *star = [plain imageWithTintColor:red renderingMode:UIImageRenderingModeAlwaysOriginal];
+  UIImage *all[] = {[star imageByApplyingSymbolConfiguration:big], [star imageWithConfiguration:big],
+                    [[star imageByApplyingSymbolConfiguration:big]
+                        imageByApplyingSymbolConfiguration:[UIImageSymbolConfiguration
+                                                               configurationWithWeight:UIImageSymbolWeightBold]]};
+  for (int i = 0; i < 3; i++) {
+    CGImageRef cg = all[i].CGImage;
+    CHECK(all[i].size.width > 3 * plain.size.width, "a tinted symbol gets its configuration", "%d: %g wide", i,
+          all[i].size.width);
+    CHECK(all[i].renderingMode == UIImageRenderingModeAlwaysOriginal, "and keeps its rendering mode", "%d: %d", i,
+          (int)all[i].renderingMode);
+    PIXEL(pixel(cg, (int)CGImageGetWidth(cg) / 2, (int)CGImageGetHeight(cg) / 2), 255, 0, 0, 255, 0,
+          "a tinted symbol keeps its tint");
+  }
+  UIImageView *view = [[UIImageView alloc] initWithImage:star];
+  view.preferredSymbolConfiguration = big;
+  view.frame = CGRectMake(0, 0, 80, 80);
+  view.contentMode = UIViewContentModeCenter;
+  UIImage *shown = drawn(CGSizeMake(80, 80), ^{ [view.layer renderInContext:UIGraphicsGetCurrentContext()]; });
+  PIXEL(pixel(shown.CGImage, 40, 40), 255, 0, 0, 255, 0, "a tinted symbol with a preferredSymbolConfiguration");
+
+  // The colour of a configuration goes with it, and comes with it.
+  UIImageSymbolConfiguration *blues = [UIImageSymbolConfiguration configurationWithHierarchicalColor:blue];
+  UIImage *other = [star imageByApplyingSymbolConfiguration:blues];
+  PIXEL(pixel(other.CGImage, (int)CGImageGetWidth(other.CGImage) / 2, (int)CGImageGetHeight(other.CGImage) / 2), 0, 0,
+        255, 255, 0, "a configuration's colour in place of a tint");
+  UIImage *back = [[plain imageWithConfiguration:blues] imageWithConfiguration:big];
+  CHECK(back.renderingMode == UIImageRenderingModeAutomatic, "a configuration without a colour after one with it", "%d",
+        (int)back.renderingMode);
+
+  UIImage *turned = [[plain imageWithHorizontallyFlippedOrientation] imageFlippedForRightToLeftLayoutDirection];
+  turned = [[turned imageWithAlignmentRectInsets:UIEdgeInsetsMake(1, 2, 3, 4)] imageByApplyingSymbolConfiguration:big];
+  CHECK(turned.imageOrientation == UIImageOrientationUpMirrored && turned.flipsForRightToLeftLayoutDirection &&
+            turned.alignmentRectInsets.right == 4,
+        "a symbol drawn again stays turned, with its insets", "%d %d %g", (int)turned.imageOrientation,
+        turned.flipsForRightToLeftLayoutDirection, turned.alignmentRectInsets.right);
+}
+
+@interface UIImage (Tinted)
+- (CGImageRef)_apxCGImageWithTint:(UIColor *)tint;  // what every view that shows a template image asks for
+@end
+// One template image shown in several tints by several threads: each has a picture that stays while it draws it.
+static void tints_at_once(UIImage *shape) {
+  UIImage *template = [shape imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+  __block int wrong = 0;
+  dispatch_apply(4, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t t) {
+    UIColor *color = [UIColor colorWithRed:t & 1 green:t >> 1 blue:1 alpha:1];
+    for (int i = 0; i < 300; i++) {
+      @autoreleasepool {
+        CGImageRef cg = [template _apxCGImageWithTint:color];
+        for (volatile int wait = 0; wait < 2000; wait++) {
+        }
+        Px p = pixel(cg, 2, 2);
+        if (p.r != 255 * (int)(t & 1) || p.g != 255 * (int)(t >> 1) || p.b != 255) __sync_fetch_and_add(&wrong, 1);
+      }
+    }
+  });
+  CHECK(!wrong, "a template image in four tints at once", "%d pictures of 1200 are wrong", wrong);
+}
+
 void images(void) {
   UIImage *q = quadrants(2);
   CHECK(q.size.width == 20 && q.size.height == 10 && q.scale == 2 && CGImageGetWidth(q.CGImage) == 40, "renderer size",
@@ -224,6 +289,8 @@ void images(void) {
   CHECK(large.size.width > 3 * star.size.width, "symbol configuration", "%g wide", large.size.width);
   int w = (int)CGImageGetWidth(large.CGImage), h = (int)CGImageGetHeight(large.CGImage);
   CHECK(pixel(large.CGImage, w / 2, h / 2).a == 255 && pixel(large.CGImage, 1, 1).a == 0, "star.fill picture", "wrong");
+  symbols_again();
+  tints_at_once(shape);
   UIImage *badge = [UIImage systemImageNamed:@"folder.badge.plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:60]];
   h = (int)CGImageGetHeight(badge.CGImage);  // a disc at the lower right, the plus cut out of it
   CHECK(pixel(badge.CGImage, h * 18 / 24, h * 18 / 24).a == 0 && pixel(badge.CGImage, h * 215 / 240, h * 215 / 240).a == 255,
