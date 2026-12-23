@@ -262,6 +262,7 @@ BOOL ApxTellLocalNotification(UNNotificationRequest *request, NSString *action, 
   [center removeDeliveredNotificationsWithIdentifiers:ids];
 }
 - (void)cancelLocalNotification:(UILocalNotification *)notification {
+  if (!notification) return;
   // An app may have made an equal one again only to cancel it.
   NSPredicate *same = [NSPredicate predicateWithBlock:^BOOL(UILocalNotification *n, NSDictionary *bindings) {
     return [n->_request isEqual:notification->_request] || [n isEqual:notification];

@@ -133,6 +133,8 @@
   daily.repeatInterval = NSCalendarUnitDay;
   [app scheduleLocalNotification:daily];
   [app scheduleLocalNotification:[self reminder:60 body:@"Once"]];
+  UILocalNotification *none = nil;
+  [app cancelLocalNotification:none];
   NSUInteger before = app.scheduledLocalNotifications.count;
   for (UILocalNotification *n in [app scheduledLocalNotifications])
     if ([n.userInfo[@"key"] isEqualToString:@"Once"]) [app cancelLocalNotification:n];
