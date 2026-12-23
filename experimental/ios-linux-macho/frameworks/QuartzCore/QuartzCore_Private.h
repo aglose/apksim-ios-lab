@@ -53,7 +53,8 @@ typedef struct {
   double _shadowKey[8];
   CGPoint _shadowOrigin;
   unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1,
-      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1;
+      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
+      _movesFirst : 1;  // setFrame: is between the position and the bounds
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;
