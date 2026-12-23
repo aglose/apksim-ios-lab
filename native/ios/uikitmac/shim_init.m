@@ -46,18 +46,32 @@ static int env_int(const char *name, int fallback) {
   return atoi(v);
 }
 
-static void shim_cleanup_once(void) {
+// Returns NO when another thread has begun: that one also decides how the process ends.
+static BOOL shim_cleanup_once(void) {
   int expected = 0;
   if (!atomic_compare_exchange_strong(&gShimCleanedUp, &expected, 1)) {
-    return;
+    return NO;
   }
   apksim_shim_capture_shutdown();
   if (gShimServer) {
     ApksimServer *srv = gShimServer;
     gShimServer = NULL;
-    apksim_server_destroy(srv);
+    (void)apksim_server_destroy(srv);  // false: a command still runs, and the process ends under it
   }
   apksim_shim_controls_shutdown();
+  return YES;
+}
+
+static void cleanup_at_exit(void) {
+  (void)shim_cleanup_once();
+}
+
+// Ends the process with `status`, unless something else is ending it already.
+static void end_app(int status, const char *reason) {
+  if (!shim_cleanup_once()) return;
+  fprintf(stderr, "[apksim] exit %d: %s\n", status, reason);
+  fflush(stderr);
+  _exit(status);
 }
 
 // With the launcher gone (killed, not asked to stop) nobody is left who could end an app without a window. Asks the
@@ -65,11 +79,7 @@ static void shim_cleanup_once(void) {
 static void *launcher_watcher_thread(void *arg) {
   pid_t launcher = (pid_t)(intptr_t)arg;
   while (kill(launcher, 0) == 0 || errno != ESRCH) sleep(1);
-  // The cleanup waits for connections, one of which can be waiting for a main thread that does not answer.
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
-                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ _exit(130); });
-  shim_cleanup_once();
-  _exit(130);
+  end_app(130, "the launcher is gone");
   return NULL;
 }
 
@@ -89,10 +99,7 @@ static void *shutdown_watcher_thread(void *arg) {
 
   char reason[256] = "quit command";
   apksim_shim_controls_copy_quit_reason(reason, sizeof(reason));
-  shim_cleanup_once();
-  fprintf(stderr, "[apksim] exit 0: %s\n", reason);
-  fflush(stderr);
-  _exit(0);
+  end_app(0, reason);  // not when --timeout or the app's own exit() stopped the server
   return NULL;
 }
 
@@ -101,8 +108,8 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
 
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     // Wait up to 15s for the app to create and render a non-empty visible UIWindow.
+    __block BOOL ready = NO;
     for (int attempt = 0; attempt < 300; attempt++) {
-      __block BOOL ready = NO;
       dispatch_sync(dispatch_get_main_queue(), ^{
         apksim_shim_controls_apply_initial_window_state();
         NSArray<UIWindow *> *wins = apksim_shim_all_windows(YES);
@@ -119,9 +126,11 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
     // Give CoreAnimation one brief tick to commit the first frame.
     usleep(100000);
 
+    BOOL shotFailed = NO;
     if (shotPath.length > 0) {
       NSError *err = nil;
       if (!apksim_shim_capture_shot(shotPath, &err)) {
+        shotFailed = YES;
         fprintf(stderr, "[apksim] initial shot failed: %s\n",
                 err.localizedDescription ? err.localizedDescription.UTF8String : "unknown error");
         fflush(stderr);
@@ -129,10 +138,9 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
     }
 
     if (exitAfterFirst) {
-      shim_cleanup_once();
-      fprintf(stderr, "[apksim] exit 0: first frame\n");
-      fflush(stderr);
-      _exit(0);
+      if (!ready) end_app(1, "no first frame");
+      else if (shotFailed) end_app(1, "the first frame could not be saved");
+      else end_app(0, "first frame");
     }
   });
 }
@@ -209,7 +217,7 @@ static void start_shim_server_once(void) {
     // always pass through while app NSLog output can be toggled with `logcat on|off`.
     apksim_shim_controls_install_logcat();
 
-    atexit(shim_cleanup_once);
+    atexit(cleanup_at_exit);
 
     pthread_t watcher;
     if (pthread_create(&watcher, NULL, shutdown_watcher_thread, gShimServer) == 0) {
@@ -224,10 +232,9 @@ static void start_shim_server_once(void) {
     if (timeoutSec > 0) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeoutSec * NSEC_PER_SEC),
                      dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                       shim_cleanup_once();
-                       fprintf(stderr, "[apksim] exit 124: timeout after %ds\n", timeoutSec);
-                       fflush(stderr);
-                       _exit(124);
+                       char reason[64];
+                       snprintf(reason, sizeof(reason), "--timeout %d reached", timeoutSec);
+                       end_app(124, reason);
                      });
     }
   }
