@@ -406,6 +406,60 @@ void check_kvc(void) {
 }
 - (void)dealloc { [self removeObserver:self forKeyPath:@"n"]; }
 @end
+// A property of each shape that a structure can have on its way to a setter.
+#define SHAPES \
+  SHAPE(struct { float v[1]; }, oneFloat, {{1}}) \
+  SHAPE(struct { float a; float b; }, twoFloats, {1, 2}) \
+  SHAPE(Colour, threeFloats, {1, 2, 3}) \
+  SHAPE(struct { struct { float a; float b; } x[2]; }, fourFloats, {{{1, 2}, {3, 4}}}) \
+  SHAPE(struct { float v[5]; }, fiveFloats, {{1, 2, 3, 4, 5}}) \
+  SHAPE(struct { double v; }, oneDouble, {1}) \
+  SHAPE(Pair, twoDoubles, {1, 2}) \
+  SHAPE(struct { double v[3]; }, threeDoubles, {{1, 2, 3}}) \
+  SHAPE(CGRect, rect, {{1, 2}, {3, 4}}) \
+  SHAPE(CGAffineTransform, transform, {1, 2, 3, 4, 5, 6}) \
+  SHAPE(Mixed, mixed, {7, 1.5f}) \
+  SHAPE(struct { float f; double d; }, wide, {1.5f, 2.5}) \
+  SHAPE(struct { double d; id __unsafe_unretained o; }, withObject, {2.5, @"o"}) \
+  SHAPE(struct { char c[3]; }, bytes, {{1, 2, 3}}) \
+  SHAPE(struct { int a; int b; int c; }, threeInts, {1, 2, 3}) \
+  SHAPE(Big, big, {1, 2, 3})
+#define SHAPE(type, name, ...) typedef type T_##name;
+SHAPES
+#undef SHAPE
+@interface Shapes : NSObject
+#define SHAPE(type, name, ...) @property T_##name name;
+SHAPES
+#undef SHAPE
+@end
+@implementation Shapes
+@end
+static void check_shapes(void) {
+#define SHAPE(type, name, ...) \
+  { \
+    T_##name value, zero, got; \
+    memset(&value, 0, sizeof value); \
+    memset(&zero, 0, sizeof zero); \
+    value = (T_##name)__VA_ARGS__; \
+    Shapes *o = [Shapes new]; \
+    Watcher *w = [Watcher new]; \
+    NSValue *boxed = [NSValue valueWithBytes:&value objCType:@encode(T_##name)]; \
+    [o setValue:boxed forKey:@#name]; \
+    got = o.name; \
+    CHECK(!memcmp(&got, &value, sizeof got)); \
+    [[o valueForKey:@#name] getValue:&got]; \
+    CHECK(!memcmp(&got, &value, sizeof got)); \
+    o.name = zero; \
+    [o addObserver:w forKeyPath:@#name options:0 context:NULL]; \
+    o.name = value; \
+    got = o.name; \
+    CHECK(!memcmp(&got, &value, sizeof got)); \
+    SAME([w take], @#name " kind=1"); \
+    [o removeObserver:w forKeyPath:@#name]; \
+  }
+  SHAPES
+#undef SHAPE
+}
 void check_kvo(void) {
   enum { BOTH = NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld };
   static char context;
@@ -487,6 +541,7 @@ void check_kvo(void) {
   [[bare mutableOrderedSetValueForKey:@"row"] removeObject:@1];
   SAME([w take], @"row kind=2 new=[2] indexes=1; row kind=3 old=[1] indexes=0");
   for (NSString *key in @[ @"list", @"group", @"row" ]) [bare removeObserver:w forKeyPath:key];
+  check_shapes();
   Manual *man = [Manual new];
   [man addObserver:w forKeyPath:@"value" options:BOTH context:NULL];
   man.value = 0;

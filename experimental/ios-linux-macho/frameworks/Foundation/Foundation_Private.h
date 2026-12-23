@@ -68,6 +68,9 @@ FOUNDATION_EXPORT NSString *APXDoubleString(double d);  // shortest text that re
 // Size of a type encoding; *align as well. 0 for void or something unknown.
 FOUNDATION_EXPORT NSUInteger APXTypeSize(const char *type, NSUInteger *_Nullable align,
                                          const char *_Nonnull *_Nullable end);
+// How many float registers a value of the type travels in: 1 for a number, 1...4 for a structure or an array of nothing
+// but floats or nothing but doubles (*size: 4 or 8), 0 for anything else.
+FOUNDATION_EXPORT int APXFloatRegisters(const char *type, int *size);
 
 // ---- Other ----
 // Memory that lives as long as the current autorelease pool.

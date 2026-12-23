@@ -100,11 +100,16 @@ static IMP own(id self, SEL sel) {
     ((void (*)(id, SEL, type))own(self, sel))(self, sel, v); \
     [self didChangeValueForKey:key]; \
   })
-typedef struct { double v[2]; } Two;
-typedef struct { double v[4]; } Four;
-typedef struct { double v[6]; } Six;
+typedef struct { float v[1]; } F1;
+typedef struct { float v[2]; } F2;
+typedef struct { float v[3]; } F3;
+typedef struct { float v[4]; } F4;
+typedef struct { double v[1]; } D1;
+typedef struct { double v[2]; } D2;
+typedef struct { double v[3]; } D3;
+typedef struct { double v[4]; } D4;
 typedef struct { uint64_t v[2]; } Words;
-static IMP telling_setter(const char *t, SEL sel, NSString *key) {
+static IMP telling_setter(const char *t, SEL sel, NSString *key) {  // NULL: not for this type
   while (*t && strchr("rnNoORVA", *t)) t++;
   NSUInteger size = APXTypeSize(t, NULL, NULL);
   switch (*t) {
@@ -119,12 +124,23 @@ static IMP telling_setter(const char *t, SEL sel, NSString *key) {
     case 'f': return TELLING(float);
     case 'd': return TELLING(double);
   }
-  if (*t == '{' && size == 16 && strchr(t, 'd')) return TELLING(Two);
-  if (*t == '{' && size == 32 && strchr(t, 'd')) return TELLING(Four);
-  if (*t == '{' && size == 48) return TELLING(Six);
-  if (*t == '{' && size == 16) return TELLING(Words);
-  if (*t == '{' && size == 8 && !strchr(t, 'f')) return TELLING(long long);
-  return NULL;
+  // Structures, as arm64 passes them: by where they travel, whatever they are called. A union may be floats as well as
+  // integers, which its registers depend on.
+  if (*t != '{' || !size || strchr(t, '(')) return NULL;
+  int each, registers = APXFloatRegisters(t, &each);
+  switch (registers * 10 + each) {
+    case 14: return TELLING(F1);
+    case 24: return TELLING(F2);
+    case 34: return TELLING(F3);
+    case 44: return TELLING(F4);
+    case 18: return TELLING(D1);
+    case 28: return TELLING(D2);
+    case 38: return TELLING(D3);
+    case 48: return TELLING(D4);
+  }
+  if (size <= 8) return TELLING(long long);
+  if (size <= 16) return TELLING(Words);
+  return TELLING(void *);  // the address of the caller's copy
 }
 static void override(Class c, SEL sel, id block) {
   Method m = class_getInstanceMethod(class_getSuperclass(c), sel);
