@@ -317,8 +317,8 @@ static void images_in_cg(void) {
   m = CGImageMaskCreate(4, 3, 8, 8, 4, md, NULL, false);
   masked = CGImageCreateWithImageInRect(m, CGRectMake(1, 1, 2, 2));
   copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(masked)));
-  CHECK(CGImageIsMask(masked) && CGImageGetBytesPerRow(masked) == 2, "part of an image mask", "mask %d, %zu bytes a row",
-        CGImageIsMask(masked), CGImageGetBytesPerRow(masked));
+  CHECK(CGImageIsMask(masked) && CGImageGetBytesPerRow(masked) == 2, "part of an image mask",
+        "mask %d, %zu bytes a row", CGImageIsMask(masked), CGImageGetBytesPerRow(masked));
   SAME(copy, ([NSData dataWithBytes:(uint8_t[]){100, 120, 180, 200} length:4]), "bytes of a part of an image mask");
   CGImageRelease(masked);
   CGImageRelease(m);

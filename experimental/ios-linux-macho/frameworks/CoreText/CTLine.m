@@ -164,7 +164,8 @@ CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {  // the ink, taken fr
     glyphs_of(ln(l)->layout, r->range, g);
     for (NSUInteger i = 0; i < r->range.length; i++) {
       CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g[i], NULL, 1);
-      CGFloat x = [[ln(l)->layout rectsForRange:NSMakeRange(r->range.location + i, 1)].firstObject CGRectValue].origin.x - left_of(ln(l));
+      NSValue *at = [ln(l)->layout rectsForRange:NSMakeRange(r->range.location + i, 1)].firstObject;
+      CGFloat x = at.CGRectValue.origin.x - left_of(ln(l));
       if (!CGRectIsEmpty(box)) all = CGRectUnion(all, CGRectOffset(box, x, 0));
     }
   }

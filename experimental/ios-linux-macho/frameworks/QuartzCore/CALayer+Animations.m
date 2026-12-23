@@ -387,8 +387,8 @@ static void end(ApxAnimRecord *r, BOOL finished) {
   tellEnded(r, finished);
   ApxCANeedsRender();
 }
-// An animation of a layer that no window has does not run, so no transaction waits for it; it starts when the layer gets
-// into a tree. A transaction that is still open may do that yet.
+// An animation of a layer that no window has does not run, so no transaction waits for it; it starts when the layer
+// gets into a tree. A transaction that is still open may do that yet.
 static void release(ApxAnimRecord *r) {
   for (ApxTransaction *t in r->_transactions) {
     if (!t->_committed && !t->_implicit) return;

@@ -147,8 +147,8 @@ unsigned CTFontGetUnitsPerEm(CTFontRef f) { return f ? 2048 : 0; }
 
 // ---- Glyphs ----
 
-// A glyph is its character: the host finds the font's own number for it when it measures and draws. What takes more than
-// one UTF-16 unit has one of the numbers of surrogates, which are no characters: its place in `longer`.
+// A glyph is its character: the host finds the font's own number for it when it measures and draws. What takes more
+// than one UTF-16 unit has one of the numbers of surrogates, which are no characters: its place in `longer`.
 enum { FIRST_LONGER = 0xD800, MOST_LONGER = 0x800, LONGEST = 40 };
 static NSMutableArray<NSString *> *longer;
 

@@ -55,7 +55,8 @@ typedef struct {
   CGPathRef _shadowCachePath;      // the path it was made from, NULL for the outline of the bounds
   CGPoint _shadowOrigin;
   BOOL _committed;  // apart from the bits below, because the main thread sets it on another thread's layers too
-  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
+  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _isMask : 1,
+      _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
       _movesFirst : 1;  // setFrame: is between the position and the bounds
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.

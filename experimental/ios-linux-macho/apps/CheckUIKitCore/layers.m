@@ -253,7 +253,8 @@ static void implicit(void) {
                    }
                    completion:nil];
   at(0.5);
-  NEAR(CGPathGetBoundingBox(v.layer.presentationLayer.shadowPath).size.width, 20, 0.1, "a shadow path in a view's block");
+  NEAR(CGPathGetBoundingBox(v.layer.presentationLayer.shadowPath).size.width, 20, 0.1,
+       "a shadow path in a view's block");
   thaw();
 }
 
