@@ -333,34 +333,74 @@ static NSString *name_of(Bytes t, unsigned id) {
   return found;
 }
 
+static unsigned faces_in(Bytes file) {
+  uint32_t kind = u32(file, 0);
+  return kind == 'ttcf' ? u32(file, 8) : kind == 0x00010000 || kind == 'OTTO' || kind == 'true' ? 1 : 0;
+}
+static ApxFontFace *face_in(Bytes file, NSString *path, unsigned i, NSString **fullName) {
+  size_t at = u32(file, 0) == 'ttcf' ? u32(file, 12 + 4 * (size_t)i) : 0;
+  if (at >= file.n) return nil;
+  Bytes names = table(file, at, "name"), os2 = table(file, at, "OS/2"), head = table(file, at, "head");
+  NSString *post = name_of(names, 6), *full = name_of(names, 4), *family = name_of(names, 16) ?: name_of(names, 1);
+  if (!post) post = full ?: path.lastPathComponent.stringByDeletingPathExtension;
+  if (!family) family = post;
+  ApxFontFace *f = [[ApxFontFace alloc] initWithName:post family:family];
+  int w = u16(os2, 4), mac = u16(head, 44);
+  f->weight = w >= 100 && w <= 1000 ? w : mac & 1 ? 700 : 400;
+  f->italic = (u16(os2, 62) & 1) || (mac & 2);
+  f->font = apx_font([NSString stringWithFormat:@"%@#%u", path, i].UTF8String, f->weight, 0);
+  double m[5];
+  apx_font_metrics(f->font, 1, m);
+  f->ascent = m[0], f->descent = m[1], f->leading = m[2], f->capHeight = m[3], f->xHeight = m[4];
+  [f setStyle];
+  if (name_of(names, 17)) f->_styleName = name_of(names, 17);
+  *fullName = full;
+  return f;
+}
+
+int apx_font_fallback(ApxFont *font, const uint16_t *text, size_t n, char *name, size_t room);
+- (ApxFontFace *)faceForCharacters:(NSString *)text {
+  NSUInteger n = text.length;
+  uint16_t *all = malloc(n * sizeof *all + 1);
+  [text getCharacters:all range:NSMakeRange(0, n)];
+  char name[4096];
+  int found = apx_font_fallback(self.font_, all, n, name, sizeof name);
+  free(all);
+  if (!found) return self;
+  static NSMutableDictionary<NSString *, ApxFontFace *> *others;
+  @synchronized([ApxFontFace class]) {
+    if (!others) others = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithUTF8String:name], *full;
+    ApxFontFace *f = others[key];
+    if (f) return f;
+    NSUInteger hash = [key rangeOfString:@"#" options:NSBackwardsSearch].location;
+    NSString *path = [key substringToIndex:hash];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    Bytes file = {data.bytes, data.length};
+    f = file.n < 12 ? nil : face_in(file, path, (unsigned)[key substringFromIndex:hash + 1].intValue, &full);
+    if (!f) return self;
+    // A copy of the font that is made from its name finds it too.
+    ApxFontFace *known = byName[f.postScriptName.lowercaseString];
+    if (known && known->font == f->font) f = known;
+    else if (!known) byName[f.postScriptName.lowercaseString] = f;
+    return others[key] = f;
+  }
+}
+
 + (NSArray<ApxFontFace *> *)registerFile:(NSString *)path {
   NSData *data = [NSData dataWithContentsOfFile:path];
   Bytes file = {data.bytes, data.length};
   if (file.n < 12) return @[];
   NSMutableArray *added = [NSMutableArray array];
-  uint32_t kind = u32(file, 0);
-  unsigned faces = kind == 'ttcf' ? u32(file, 8) : kind == 0x00010000 || kind == 'OTTO' || kind == 'true' ? 1 : 0;
+  unsigned faces = faces_in(file);
   @synchronized([ApxFontFace class]) {
     [self load_];
     for (unsigned i = 0; i < faces && i < 64; i++) {
-      size_t at = kind == 'ttcf' ? u32(file, 12 + 4 * i) : 0;
-      if (at >= file.n) break;
-      Bytes names = table(file, at, "name"), os2 = table(file, at, "OS/2"), head = table(file, at, "head");
-      NSString *post = name_of(names, 6), *full = name_of(names, 4), *family = name_of(names, 16) ?: name_of(names, 1);
-      if (!post) post = full ?: path.lastPathComponent.stringByDeletingPathExtension;
-      if (!family) family = post;
-      ApxFontFace *f = [[ApxFontFace alloc] initWithName:post family:family];
-      int w = u16(os2, 4), mac = u16(head, 44);
-      f->weight = w >= 100 && w <= 1000 ? w : mac & 1 ? 700 : 400;
-      f->italic = (u16(os2, 62) & 1) || (mac & 2);
-      f->font = apx_font([NSString stringWithFormat:@"%@#%u", path, i].UTF8String, f->weight, 0);
-      double m[5];
-      apx_font_metrics(f->font, 1, m);
-      f->ascent = m[0], f->descent = m[1], f->leading = m[2], f->capHeight = m[3], f->xHeight = m[4];
-      [f setStyle];
-      if (name_of(names, 17)) f->_styleName = name_of(names, 17);
+      NSString *full;
+      ApxFontFace *f = face_in(file, path, i, &full);
+      if (!f) break;
       add(f, full);
-      byName[post.lowercaseString] = f;
+      byName[f.postScriptName.lowercaseString] = f;
       [added addObject:f];
     }
   }

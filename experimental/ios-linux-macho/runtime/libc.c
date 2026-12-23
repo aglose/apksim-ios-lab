@@ -834,13 +834,25 @@ static char *sh_dlerror(void) { if (!dl_failed) return NULL; dl_failed = false; 
 static int sh_dlclose(void *h) { (void)h; return 0; }
 
 // ---- os_log: the compiler packs the arguments into a buffer: {flags, count}, then {kind, size, bytes} each ----
-typedef struct { void *isa; const char *subsystem, *category; } OsLog;
+typedef struct OsLog { void *isa; const char *subsystem, *category; struct OsLog *next; } OsLog;
 static OsLog os_log_default;
 static void *os_log_create(const char *subsystem, const char *category) {
   extern ObjcClass *apx_os_object_class(void);
-  OsLog *l = (OsLog *)class_createInstance(apx_os_object_class(), sizeof *l - sizeof(void *));
-  l->subsystem = strdup(subsystem ? subsystem : "");
-  l->category = strdup(category ? category : "");
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  static OsLog *all;  // the same log for the same names, and it is never freed, as on iOS
+  if (!subsystem) subsystem = "";
+  if (!category) category = "";
+  pthread_mutex_lock(&lock);
+  OsLog *l = all;
+  while (l && (strcmp(l->subsystem, subsystem) || strcmp(l->category, category))) l = l->next;
+  if (!l) {
+    l = (OsLog *)class_createInstance(apx_os_object_class(), sizeof *l - sizeof(void *));
+    l->subsystem = strdup(subsystem);
+    l->category = strdup(category);
+    l->next = all;
+    all = l;
+  }
+  pthread_mutex_unlock(&lock);
   return l;
 }
 static int os_log_type_enabled(void *log, uint8_t type) { (void)log; (void)type; return 1; }

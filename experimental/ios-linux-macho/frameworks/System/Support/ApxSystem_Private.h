@@ -2,6 +2,7 @@
 #ifndef APX_SYSTEM_PRIVATE_H
 #define APX_SYSTEM_PRIVATE_H
 #import <UIKit/UIKit.h>
+#include <os/lock.h>
 #include "apx.h"
 #include "Foundation_Private.h"
 
@@ -17,6 +18,9 @@ void ApxCancel(id token);  // any thread, any number of times, nil too
 // A property list in <container>/Library/.apksim, which goes away with the app's data.
 id ApxStoreRead(NSString *name);
 void ApxStoreWrite(NSString *name, id plist);  // nil removes it
+// For who keeps a store in memory, from a constructor: import-data puts other files there while it holds the lock, and
+// then calls `load`, still under the lock, to read them again.
+void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));
 
 // ---- Permissions ----
 // Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,

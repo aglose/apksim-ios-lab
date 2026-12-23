@@ -212,17 +212,41 @@ CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   if (options & kCTLineBoundsExcludeTypographicLeading) g = 0;
   return CGRectMake(0, -d, w, a + d + g);
 }
-// The ink of a stretch with the same attributes, from the outlines of its letters.
-static CGRect ink(ApxCTLine *l, NSDictionary *attributes, NSRange range) {
+// The glyphs of characters of a run, in their order. What shows as one emoji is one glyph, at the first of its units,
+// and 0 for the rest of them, also when `range` has only some of its units.
+CGGlyph ApxCTGlyphOf(NSString *text);
+static void glyphs_of(ApxCTRun *r, NSRange range, CGGlyph out[]) {
+  if (!range.length) return;
+  ApxTextLayout *l = r->line->layout;
+  [l getCharacters:out range:range];
+  NSString *s = l.attributedString.string;
+  NSUInteger first = range.location, last = NSMaxRange(range), end = NSMaxRange(r->range);
+  // The range may begin in the middle of an emoji. What begins before the run is drawn apart, so it has its own glyph.
+  NSUInteger i = MAX([s rangeOfComposedCharacterSequenceAtIndex:first].location, r->range.location);
+  while (i < last) {
+    NSUInteger at = i++;
+    // It has a character beyond U+FFFF, which may come second as a skin tone does, or asks for a picture with U+FE0F.
+    BOOL far = ([s characterAtIndex:at] & 0xF800) == 0xD800;
+    unichar next = i < end ? [s characterAtIndex:i] : 0;
+    if (!far && (next & 0xF800) != 0xD800 && next != 0xFE0F) continue;
+    i = MIN(NSMaxRange([s rangeOfComposedCharacterSequenceAtIndex:at]), end);
+    if (!far && i == at + 1) continue;  // a character by itself, with an emoji after it
+    if (at >= first) out[at - first] = ApxCTGlyphOf([s substringWithRange:NSMakeRange(at, i - at)]);
+    for (NSUInteger k = MAX(at + 1, first); k < MIN(i, last); k++) out[k - first] = 0;
+  }
+}
+// The ink of a part of a run, from the outlines of its letters.
+static CGRect ink(ApxCTRun *r, NSRange range) {
   CGRect all = CGRectNull;
-  CTFontRef f = (__bridge CTFontRef)(attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]);
-  for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
-    CGGlyph g;
-    [l->layout getCharacters:&g range:NSMakeRange(i, 1)];
-    if (g == NSAttachmentCharacter) continue;
-    CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g, NULL, 1);
-    CGFloat x = [[l->layout rectsForRange:NSMakeRange(i, 1)].firstObject CGRectValue].origin.x - left_of(l);
-    if (!CGRectIsEmpty(box)) all = CGRectUnion(all, CGRectOffset(box, x, 0));
+  CTFontRef f = (__bridge CTFontRef)(r->attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]);
+  NSMutableData *glyphs = [NSMutableData dataWithLength:range.length * sizeof(CGGlyph)];
+  CGGlyph *g = glyphs.mutableBytes;
+  glyphs_of(r, range, g);
+  for (NSUInteger i = 0; i < range.length; i++) {
+    if (g[i] == NSAttachmentCharacter) continue;
+    CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g[i], NULL, 1);
+    NSValue *at = [r->line->layout rectsForRange:NSMakeRange(range.location + i, 1)].firstObject;
+    if (!CGRectIsEmpty(box)) all = CGRectUnion(all, CGRectOffset(box, at.CGRectValue.origin.x - left_of(r->line), 0));
   }
   return all;
 }
@@ -231,7 +255,7 @@ CGRect CTLineGetImageBounds(CTLineRef l, CGContextRef c) {
   CGRect all = CGRectNull;
   for (id each in (__bridge NSArray *)CTLineGetGlyphRuns(l)) {
     ApxCTRun *r = each;
-    all = CGRectUnion(all, ink(ln(l), r->attributes, r->range));
+    all = CGRectUnion(all, ink(r, r->range));
   }
   CGPoint p = c ? CGContextGetTextPosition(c) : CGPointZero;
   return CGRectIsNull(all) ? all : CGRectOffset(all, p.x, p.y);
@@ -362,7 +386,7 @@ static CGFloat width_of(ApxCTRun *r, NSRange p) {
 }
 void CTRunGetGlyphs(CTRunRef r, CFRange range, CGGlyph buffer[]) {
   NSRange p = part(r, range);
-  [rn(r)->line->layout getCharacters:buffer range:p];
+  glyphs_of(rn(r), p, buffer);
   for (NSUInteger i = 0; rn(r)->rtl && i < p.length / 2; i++) {
     CGGlyph g = buffer[i];
     buffer[i] = buffer[p.length - 1 - i];
@@ -411,7 +435,7 @@ void CTRunDraw(CTRunRef ref, CGContextRef c, CFRange range) {
 CGAffineTransform CTRunGetTextMatrix(CTRunRef r) { return CGAffineTransformIdentity; }
 CGRect CTRunGetImageBounds(CTRunRef r, CGContextRef c, CFRange range) {
   if (!r) return CGRectNull;
-  CGRect all = ink(rn(r)->line, rn(r)->attributes, part(r, range));
+  CGRect all = ink(rn(r), part(r, range));
   CGPoint p = c ? CGContextGetTextPosition(c) : CGPointZero;
   return CGRectIsNull(all) ? all : CGRectOffset(all, p.x, p.y);
 }

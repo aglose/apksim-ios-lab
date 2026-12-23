@@ -140,6 +140,40 @@ void check_web(void) {
        F(@"policy -1 http://127.0.0.1:9/|start 1|fail|policy 0 %@|start 1|commit|finish 0", plain));
   SAME(web.URL.absoluteString, plain);
 
+  // The address that is shown, asked for by the app, loads again and has no second entry in the list, with a #place or
+  // without. A link to the same #place moves there only.
+  NSString *end = [plain stringByAppendingString:@"#end"];
+  [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:end]]];
+  WAIT([web.URL.absoluteString isEqual:end]);
+  INT(web.backForwardList.backList.count, 2);
+  for (NSString *address in @[ end, plain ]) {
+    if (address == plain) {
+      CHECK([web goBack] != nil);
+      WAIT([web.URL.absoluteString isEqual:plain]);
+    }
+    NSUInteger back = web.backForwardList.backList.count, forward = web.backForwardList.forwardList.count;
+    [address writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    [pages.said removeAllObjects];
+    pages.last = nil;
+    WKNavigation *again = [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:address]]];
+    CHECK(web.loading);
+    WAIT(pages.last);
+    CHECK(pages.last == again);
+    SAME([pages.said componentsJoinedByString:@"|"], F(@"policy -1 %@|start 1|commit|finish 0", address));
+    SAME(text.text, address);
+    INT(web.backForwardList.backList.count, back);
+    INT(web.backForwardList.forwardList.count, forward);
+  }
+  CHECK([web goForward] != nil);
+  WAIT([web.URL.absoluteString isEqual:end]);
+  [pages.said removeAllObjects];
+  tap(end);
+  WAIT(pages.said.count);
+  INT(web.backForwardList.backList.count, 2);
+  SAME([pages.said componentsJoinedByString:@"|"], F(@"policy 0 %@", end));
+  CHECK([web goBack] != nil);
+  WAIT([web.URL.absoluteString isEqual:plain]);
+
   // A link belongs to the page that is shown, not to the one that still loads.
   CHECK([web goBack] != nil);
   WAIT(!web.canGoBack && !web.loading);

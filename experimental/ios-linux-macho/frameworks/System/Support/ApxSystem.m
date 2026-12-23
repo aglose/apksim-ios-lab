@@ -1,7 +1,7 @@
 #import "ApxSystem_Private.h"
 #import <objc/runtime.h>
 #include "UIKitCore_Private.h"
-#include <os/lock.h>
+#include <assert.h>
 
 NSString *ApxAppName(void) {
   NSBundle *b = [NSBundle mainBundle];
@@ -76,6 +76,26 @@ void ApxStoreWrite(NSString *name, id plist) {
   if (!d || ![d writeToFile:path options:NSDataWritingAtomic error:&error])
     apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
 }
+static struct { os_unfair_lock *lock; void (*load)(void); } gKept[8];
+static int gKeptCount;
+void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void)) {
+  assert(gKeptCount < 8);
+  gKept[gKeptCount].lock = lock;
+  gKept[gKeptCount++].load = load;
+}
+@interface ApxStores : NSObject
+@end
+@implementation ApxStores  // see NSUserDefaults, which has these methods too
++ (void)_apxHoldFiles {
+  for (int i = 0; i < gKeptCount; i++) os_unfair_lock_lock(gKept[i].lock);
+}
++ (void)_apxLoadFiles {
+  for (int i = 0; i < gKeptCount; i++) gKept[i].load();
+}
++ (void)_apxLetGoOfFiles {
+  for (int i = gKeptCount; i--;) os_unfair_lock_unlock(gKept[i].lock);
+}
+@end
 
 // ---- Permissions ----
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
@@ -87,11 +107,13 @@ static NSArray *kServices(void) {
 static void save(void) {
   NSMutableDictionary *kept = [gAnswers mutableCopy];
   for (NSString *service in gAnswers)
-    if ([gAnswers[service] integerValue] == ApxPermissionThisTime) [kept removeObjectForKey:service];
+    if ([gAnswers[service] integerValue] == ApxPermissionThisTime) kept[service] = @0;  // not what "*" says
   ApxStoreWrite(@"permissions", kept);
 }
+static void load(void) { gAnswers = ApxStoreRead(@"permissions") ?: [NSMutableDictionary dictionary]; }
+__attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load); }
 static void applyParameter(void) {  // with the lock held
-  if (!gAnswers) gAnswers = ApxStoreRead(@"permissions") ?: [NSMutableDictionary dictionary];
+  if (!gAnswers) load();
   const char *p = apx_param("permissions");
   if (!p) return;
   apx_set_param("permissions", NULL);  // each is applied once: the answers are saved, and `restart` keeps parameters

@@ -1,4 +1,5 @@
 #import "UIKitCore_Private.h"
+#include <pthread.h>
 #include <string.h>
 
 #define CATEGORY(name, value) UIContentSizeCategory const UIContentSizeCategory##name = @"UICTContentSizeCategory" value
@@ -55,7 +56,19 @@ static const Values kUnspecified = {-1, 0, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0};
 }
 @end
 
-static UITraitCollection *gCurrent;
+// Every thread has a current one of its own.
+static void releaseTraits(void *t) { (void)(__bridge_transfer id)t; }
+static pthread_key_t currentKey(void) {
+  static pthread_key_t key;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ pthread_key_create(&key, releaseTraits); });
+  return key;
+}
+static UITraitCollection *swapCurrent(UITraitCollection *t) {
+  UITraitCollection *before = (__bridge_transfer id)pthread_getspecific(currentKey());
+  pthread_setspecific(currentKey(), (__bridge_retained void *)t);
+  return before;
+}
 
 @implementation UITraitCollection
 #define TRAIT(type, name, Name, field, argument)                           \
@@ -191,20 +204,15 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
          o->_v.gamut != _v.gamut || o->_v.active != _v.active;
 }
 + (UITraitCollection *)currentTraitCollection {
-  return gCurrent ?: ApxMainTraits();
+  return (__bridge id)pthread_getspecific(currentKey()) ?: ApxMainTraits();
 }
 + (void)setCurrentTraitCollection:(UITraitCollection *)t {
-  if (apx_is_main_thread()) gCurrent = t;
+  swapCurrent(t);
 }
 - (void)performAsCurrentTraitCollection:(void (^)(void))actions {
-  if (!apx_is_main_thread()) {
-    actions();
-    return;
-  }
-  UITraitCollection *before = gCurrent;
-  gCurrent = self;
+  UITraitCollection *before = swapCurrent(self);
   actions();
-  gCurrent = before;
+  swapCurrent(before);
 }
 - (NSString *)description {
   static NSString *const styles[] = {@"Unspecified", @"Light", @"Dark"}, *const sizes[] = {@"Unspecified", @"Compact",

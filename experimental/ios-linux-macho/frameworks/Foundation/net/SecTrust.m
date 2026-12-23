@@ -1,5 +1,6 @@
-// Trust in a chain of certificates: a server's, for an authentication challenge, or one that the app has put together. runtime/trust.c checks it.
-// A challenge comes only after the connection was verified (runtime/net.c), so what fails here is what the app adds: anchors, a host name, a date.
+// Trust in a chain of certificates: a server's, for an authentication challenge, or one that the app has put together.
+// runtime/trust.c checks it. A challenge comes only after the connection was verified (runtime/net.c), so what fails
+// here is mostly what the app adds: anchors, a host name, a date.
 #import "URLLoading_Private.h"
 #import <Security/Security.h>
 #include "apx.h"
@@ -15,21 +16,24 @@
 @end
 @interface __APXPolicy : NSObject {
  @public
-  BOOL _tls;
-  NSString *_host;
+  int _purpose;  // APX_TRUST_*
+  NSString *_host;  // nil: any
 }
 @end
 @implementation __APXPolicy
 @end
+// What is not const here is read and changed only while the trust is locked.
 @interface __APXTrust : NSObject {
  @public
-  NSArray<__APXCertificate *> *_given, *_path;  // what the peer sent, which may be anything, and the path that was built from its own certificate
+  // What the peer sent, which may be anything, and the path that was built from its own certificate
+  NSArray<__APXCertificate *> *_given, *_path;
   NSMutableArray *_older;  // paths: SecTrustGetCertificateAtIndex gives what the trust keeps
   NSArray *_anchors, *_policies;
-  BOOL _anchorsOnly, _connected;
+  BOOL _anchorsOnly;
+  NSString *_connectedTo;  // the host whose connection was verified with this chain
   NSDate *_date;
   NSNumber *_result;  // an error code, 0 for trusted; nil until it is evaluated
-  NSData *_accepted;  // SecTrustSetExceptions
+  ApxTrustErrors _errors, _accepted;  // what is wrong, and SecTrustSetExceptions
 }
 @end
 @implementation __APXTrust
@@ -40,10 +44,10 @@ static __APXCertificate *certificate(NSData *der) {
   c->_der = [der copy];
   return c;
 }
-static __APXPolicy *policy(BOOL tls, NSString *host) {
+static __APXPolicy *policy(int purpose, NSString *host) {
   __APXPolicy *p = [__APXPolicy new];
-  p->_tls = tls;
-  p->_host = [host copy];
+  p->_purpose = purpose;
+  p->_host = [host hasSuffix:@"."] ? [host substringToIndex:host.length - 1] : [host copy];  // the DNS's root
   return p;
 }
 static __APXTrust *trustIn(NSArray *certificates, id policies) {
@@ -54,11 +58,11 @@ static __APXTrust *trustIn(NSArray *certificates, id policies) {
   return t;
 }
 CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host, BOOL verified) {
-  if ([host hasSuffix:@"."]) host = [host substringToIndex:host.length - 1];
   NSMutableArray *chain = [NSMutableArray array];
   for (NSData *d in certificates) [chain addObject:certificate(d)];
-  __APXTrust *t = trustIn(chain, policy(YES, host));
-  t->_connected = verified;
+  __APXPolicy *p = policy(APX_TRUST_SERVER, host);
+  __APXTrust *t = trustIn(chain, p);
+  if (verified) t->_connectedTo = p->_host ?: @"";
   return CFBridgingRetain(t);
 }
 OSStatus SecTrustCreateWithCertificates(CFTypeRef certificates, CFTypeRef policies, SecTrustRef *trust) {
@@ -78,62 +82,97 @@ static NSData *joined(NSArray<__APXCertificate *> *certificates, size_t *lengths
   }
   return all;
 }
+// A name that cannot be one: "" fits no certificate.
+static const char *host_name(NSString *host) {
+  const char *name = host.UTF8String;
+  return !host || (name && strlen(name) == [host lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) ? name : "";
+}
+static bool any(const ApxTrustErrors *e) { return e->own[0] || e->own[1] || e->above[0] || e->above[1]; }
+static ApxTrustErrors without(ApxTrustErrors e, ApxTrustErrors these) {
+  for (int i = 0; i < 2; i++) e.own[i] &= ~these.own[i], e.above[i] &= ~these.above[i];
+  return e;
+}
+static bool take(ApxTrustErrors *e, int code) {
+  uint64_t bit = 1ull << code % 64;
+  bool there = (e->own[code / 64] | e->above[code / 64]) & bit;
+  e->own[code / 64] &= ~bit, e->above[code / 64] &= ~bit;
+  return there;
+}
+// The one that is told: that there is no trust at all comes before what else is wrong.
+static OSStatus told(ApxTrustErrors e) {
+  enum { NOT_YET = 9, EXPIRED = 10, OTHER_HOST = 62, OTHER_ADDRESS = 64 };  // X509_V_ERR_*
+  bool name = take(&e, OTHER_HOST), address = take(&e, OTHER_ADDRESS), expired = take(&e, EXPIRED);
+  bool early = take(&e, NOT_YET), period = take(&e, APX_TRUST_TOO_LONG);
+  return any(&e)           ? errSecNotTrusted
+         : name || address ? errSecHostNameMismatch
+         : expired         ? errSecCertificateExpired
+         : early           ? errSecCertificateNotValidYet
+         : period          ? errSecCertificateValidityPeriodTooLong
+                           : errSecSuccess;
+}
+
 static OSStatus check(__APXTrust *t) {
+  t->_errors = (ApxTrustErrors){0};
   if (!t->_given.count) return errSecNotTrusted;
-  size_t *lengths = calloc(t->_given.count + t->_anchors.count, sizeof *lengths), built[APX_TRUST_CHAIN], *more = lengths + t->_given.count;
+  size_t *lengths = calloc(t->_given.count + t->_anchors.count, sizeof *lengths), *more = lengths + t->_given.count;
   NSData *given = joined(t->_given, lengths), *anchors = joined(t->_anchors, more);
-  OSStatus status = errSecSuccess;
   t->_path = @[ t->_given[0] ];
-  for (__APXPolicy *p in t->_policies.count ? t->_policies : @[ policy(NO, nil) ]) {
-    ApxTrust in = {given.bytes, anchors.bytes, lengths, more, (int)t->_given.count, (int)t->_anchors.count,
-                   !t->_anchorsOnly, p->_tls, p->_host.UTF8String, (t->_date ?: [NSDate date]).timeIntervalSince1970};
-    uint8_t *bytes = NULL, *at;
-    int count = 0, error = apx_trust_check(&in, &bytes, built, &count);
-    if (error < 0) {
+  bool failed = false;  // the path is that of the first policy that fails
+  for (__APXPolicy *p in t->_policies.count ? t->_policies : @[ policy(APX_TRUST_ANY, nil) ]) {
+    ApxTrust in = {.certificates = given.bytes, .lengths = lengths, .count = (int)t->_given.count};
+    in.anchors = anchors.bytes, in.anchor_lengths = more, in.anchor_count = (int)t->_anchors.count;
+    in.system = !t->_anchorsOnly, in.purpose = p->_purpose, in.host = host_name(p->_host);
+    in.when = (t->_date ?: [NSDate date]).timeIntervalSince1970;
+    ApxTrustPath out;
+    if (!apx_trust_check(&in, &out)) {
       apx_gap("SecTrust: without libcrypto.so.3 no chain is checked: only a connection's own certificate is trusted");
-      error = t->_connected && !t->_anchorsOnly ? 0 : 1;
+      // The connection was verified for its host, now, with the system's anchors: nothing else is known.
+      bool same =
+          !p->_host || (t->_connectedTo.length && [p->_host caseInsensitiveCompare:t->_connectedTo] == NSOrderedSame);
+      if (!t->_connectedTo || !same || t->_anchorsOnly || t->_date || p->_purpose == APX_TRUST_CLIENT)
+        out.errors.own[APX_TRUST_UNKNOWN / 64] |= 1ull << APX_TRUST_UNKNOWN % 64;
     }
-    if (count) {
+    if (out.count && !failed) {
       NSMutableArray *path = [NSMutableArray array];
-      at = bytes;
-      for (int i = 0; i < count; at += built[i++]) [path addObject:certificate([NSData dataWithBytes:at length:built[i]])];
+      const uint8_t *at = out.certificates;
+      for (int i = 0; i < out.count; at += out.lengths[i++])
+        [path addObject:certificate([NSData dataWithBytes:at length:out.lengths[i]])];
       t->_path = path;
     }
-    free(bytes);
-    enum { NOT_YET = 9, EXPIRED = 10, OTHER_HOST = 62, OTHER_ADDRESS = 64 };  // X509_V_ERR_*
-    if (error)
-      status = error == EXPIRED ? errSecCertificateExpired : error == NOT_YET ? errSecCertificateNotValidYet
-               : error == OTHER_HOST || error == OTHER_ADDRESS ? errSecHostNameMismatch : errSecNotTrusted;
-    if (error) break;
+    free(out.certificates);
+    failed = failed || any(&out.errors);
+    for (int i = 0; i < 2; i++) t->_errors.own[i] |= out.errors.own[i], t->_errors.above[i] |= out.errors.above[i];
   }
   free(lengths);
   [t->_older addObject:t->_path];
-  return status;
+  return told(t->_errors);
 }
-static NSData *exception(__APXTrust *t, OSStatus status) {  // this error of this certificate
-  NSMutableData *d = [NSMutableData dataWithBytes:&status length:sizeof status];
-  [d appendData:t->_given[0]->_der];
-  return d;
-}
-static OSStatus evaluated(__APXTrust *t) {
+// excepted: whether something is wrong that the app has accepted.
+static OSStatus evaluated(__APXTrust *t, bool *excepted) {
   @synchronized(t) {
     if (!t->_result) t->_result = @(check(t));
-    OSStatus status = t->_result.intValue;
-    return status && t->_accepted && [t->_accepted isEqual:exception(t, status)] ? errSecSuccess : status;
+    OSStatus status = t->_result.intValue, left = any(&t->_errors) ? told(without(t->_errors, t->_accepted)) : status;
+    if (excepted) *excepted = status && !left;
+    return left;
   }
 }
 static NSArray<__APXCertificate *> *path(SecTrustRef trust) {
   __APXTrust *t = T(trust);
-  evaluated(t);
-  @synchronized(t) { return t->_path; }
+  @synchronized(t) {
+    evaluated(t, NULL);
+    return t->_path;
+  }
 }
 bool SecTrustEvaluateWithError(SecTrustRef trust, CFErrorRef *error) {
   if (error) *error = NULL;
   if (!trust) return false;
-  OSStatus status = evaluated(T(trust));
+  OSStatus status = evaluated(T(trust), NULL);
   if (status && error) {
-    NSString *what = status == errSecCertificateExpired ? @"is expired" : status == errSecCertificateNotValidYet ? @"is not valid yet"
-                     : status == errSecHostNameMismatch ? @"name does not match input" : @"is not trusted";
+    NSString *what = status == errSecCertificateExpired                 ? @"is expired"
+                     : status == errSecCertificateNotValidYet           ? @"is not valid yet"
+                     : status == errSecHostNameMismatch                 ? @"name does not match input"
+                     : status == errSecCertificateValidityPeriodTooLong ? @"is not standards compliant"
+                                                                        : @"is not trusted";
     SecCertificateRef own = SecTrustGetCertificateAtIndex(trust, 0);
     NSString *name = own ? CFBridgingRelease(SecCertificateCopySubjectSummary(own)) : nil;
     NSDictionary *info = @{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"“%@” certificate %@", name, what]};
@@ -143,8 +182,11 @@ bool SecTrustEvaluateWithError(SecTrustRef trust, CFErrorRef *error) {
 }
 OSStatus SecTrustEvaluate(SecTrustRef trust, SecTrustResultType *result) {
   if (!trust) return errSecParam;
-  bool ok = SecTrustEvaluateWithError(trust, NULL);
-  if (result) *result = !ok ? kSecTrustResultRecoverableTrustFailure : T(trust)->_result.intValue ? kSecTrustResultProceed : kSecTrustResultUnspecified;
+  bool excepted, ok = !evaluated(T(trust), &excepted);
+  if (result)
+    *result = !ok        ? kSecTrustResultRecoverableTrustFailure
+              : excepted ? kSecTrustResultProceed
+                         : kSecTrustResultUnspecified;
   return errSecSuccess;
 }
 OSStatus SecTrustEvaluateAsyncWithError(SecTrustRef trust, dispatch_queue_t queue, SecTrustWithErrorCallback result) {
@@ -159,7 +201,9 @@ OSStatus SecTrustEvaluateAsyncWithError(SecTrustRef trust, dispatch_queue_t queu
 }
 OSStatus SecTrustGetTrustResult(SecTrustRef trust, SecTrustResultType *result) {
   if (!trust || !result) return errSecParam;
-  if (T(trust)->_result) return SecTrustEvaluate(trust, result);
+  @synchronized(T(trust)) {
+    if (T(trust)->_result) return SecTrustEvaluate(trust, result);
+  }
   *result = kSecTrustResultInvalid;
   return errSecSuccess;
 }
@@ -172,17 +216,24 @@ OSStatus SecTrustGetTrustResult(SecTrustRef trust, SecTrustResultType *result) {
   return errSecSuccess
 OSStatus SecTrustSetPolicies(SecTrustRef trust, CFTypeRef policies) {
   id p = (__bridge id)policies;
-  CHANGE(_policies, !p || [p isKindOfClass:[NSArray class]] ? [p copy] : @[ p ]);
+  if (!p) return errSecParam;
+  CHANGE(_policies, [p isKindOfClass:[NSArray class]] ? [p copy] : @[ p ]);
 }
-OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean only) { CHANGE(_anchorsOnly, only); }
-// Anchors of the app's own are the only ones, until it says that the system's count too.
+// With anchors of its own a trust leaves out the system's, until the app says otherwise.
 OSStatus SecTrustSetAnchorCertificates(SecTrustRef trust, CFArrayRef anchors) {
-  SecTrustSetAnchorCertificatesOnly(trust, anchors != NULL);
+  if (trust) @synchronized(T(trust)) { T(trust)->_anchorsOnly = anchors != NULL; }
   CHANGE(_anchors, [(__bridge NSArray *)anchors copy]);
 }
+OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean only) { CHANGE(_anchorsOnly, only); }
 OSStatus SecTrustSetVerifyDate(SecTrustRef trust, CFDateRef date) { CHANGE(_date, (__bridge NSDate *)date); }
-CFAbsoluteTime SecTrustGetVerifyTime(SecTrustRef trust) { return trust ? (T(trust)->_date ?: [NSDate date]).timeIntervalSinceReferenceDate : 0; }
-OSStatus SecTrustSetNetworkFetchAllowed(SecTrustRef trust, Boolean allowed) { return trust ? errSecSuccess : errSecParam; }  // nothing is ever fetched
+CFAbsoluteTime SecTrustGetVerifyTime(SecTrustRef trust) {
+  if (!trust) return 0;
+  @synchronized(T(trust)) { return (T(trust)->_date ?: [NSDate date]).timeIntervalSinceReferenceDate; }
+}
+// Nothing is ever fetched.
+OSStatus SecTrustSetNetworkFetchAllowed(SecTrustRef trust, Boolean allowed) {
+  return trust ? errSecSuccess : errSecParam;
+}
 OSStatus SecTrustGetNetworkFetchAllowed(SecTrustRef trust, Boolean *allowed) {
   if (!trust || !allowed) return errSecParam;
   *allowed = false;
@@ -190,24 +241,33 @@ OSStatus SecTrustGetNetworkFetchAllowed(SecTrustRef trust, Boolean *allowed) {
 }
 OSStatus SecTrustCopyPolicies(SecTrustRef trust, CFArrayRef *policies) {
   if (!trust || !policies) return errSecParam;
-  *policies = (CFArrayRef)CFBridgingRetain(T(trust)->_policies ?: @[]);
+  @synchronized(T(trust)) { *policies = (CFArrayRef)CFBridgingRetain(T(trust)->_policies ?: @[]); }
   return errSecSuccess;
 }
 OSStatus SecTrustCopyCustomAnchorCertificates(SecTrustRef trust, CFArrayRef *anchors) {
   if (!trust || !anchors) return errSecParam;
-  *anchors = (CFArrayRef)CFBridgingRetain(T(trust)->_anchors);
+  @synchronized(T(trust)) { *anchors = (CFArrayRef)CFBridgingRetain(T(trust)->_anchors); }
   return errSecSuccess;
 }
+// All that is wrong with this certificate now. Another error later is not covered by it.
 CFDataRef SecTrustCopyExceptions(SecTrustRef trust) {
   if (!trust || !T(trust)->_given.count) return NULL;
-  evaluated(T(trust));
-  return (CFDataRef)CFBridgingRetain(exception(T(trust), T(trust)->_result.intValue));
+  @synchronized(T(trust)) {
+    evaluated(T(trust), NULL);
+    NSMutableData *d = [NSMutableData dataWithBytes:&T(trust)->_errors length:sizeof(ApxTrustErrors)];
+    [d appendData:T(trust)->_given[0]->_der];
+    return (CFDataRef)CFBridgingRetain(d);
+  }
 }
 bool SecTrustSetExceptions(SecTrustRef trust, CFDataRef exceptions) {
   if (!trust || !T(trust)->_given.count) return false;
-  NSData *e = [(__bridge NSData *)exceptions copy], *own = T(trust)->_given[0]->_der;
-  bool fits = e.length == own.length + sizeof(OSStatus) && [[e subdataWithRange:NSMakeRange(sizeof(OSStatus), own.length)] isEqual:own];
-  T(trust)->_accepted = fits ? e : nil;
+  NSData *e = (__bridge NSData *)exceptions, *own = T(trust)->_given[0]->_der;
+  ApxTrustErrors these = {0};
+  NSRange rest = NSMakeRange(sizeof these, own.length);
+  bool fits = e.length == NSMaxRange(rest) && [[e subdataWithRange:rest] isEqual:own];
+  if (fits) [e getBytes:&these length:sizeof these];
+  take(&these, APX_TRUST_UNKNOWN);
+  @synchronized(T(trust)) { T(trust)->_accepted = these; }
   return fits;
 }
 // The path, never the list that the peer sent: a certificate in there that has nothing to do with the server's would pass for a pinned one.
@@ -218,9 +278,10 @@ SecCertificateRef SecTrustGetCertificateAtIndex(SecTrustRef trust, CFIndex i) {
 }
 CFArrayRef SecTrustCopyCertificateChain(SecTrustRef trust) { return trust ? (CFArrayRef)CFBridgingRetain(path(trust)) : NULL; }
 SecPolicyRef SecPolicyCreateSSL(Boolean server, CFStringRef host) {
-  return (SecPolicyRef)CFBridgingRetain(policy(server, (__bridge NSString *)host));
+  return (SecPolicyRef)CFBridgingRetain(
+      policy(server ? APX_TRUST_SERVER : APX_TRUST_CLIENT, (__bridge NSString *)host));
 }
-SecPolicyRef SecPolicyCreateBasicX509(void) { return (SecPolicyRef)CFBridgingRetain(policy(NO, nil)); }
+SecPolicyRef SecPolicyCreateBasicX509(void) { return (SecPolicyRef)CFBridgingRetain(policy(APX_TRUST_ANY, nil)); }
 SecCertificateRef SecCertificateCreateWithData(CFAllocatorRef a, CFDataRef data) {
   NSData *d = (__bridge NSData *)data;
   return d.length && *(const uint8_t *)d.bytes == 0x30 ? (SecCertificateRef)CFBridgingRetain(certificate(d)) : NULL;  // a SEQUENCE

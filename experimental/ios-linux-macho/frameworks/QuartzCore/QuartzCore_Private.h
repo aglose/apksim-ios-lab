@@ -6,7 +6,7 @@
 #include "../CoreGraphics/CGPrivate.h"
 #include "apx.h"
 
-@class UIView, ApxAnimRecord, ApxTransaction, ApxClock;
+@class UIView, ApxAnimRecord, ApxLayerBefore, ApxTransaction, ApxClock;
 
 // Plain values of a layer: copied in one assignment to its presentation copy.
 typedef struct {
@@ -48,12 +48,15 @@ typedef struct {
   NSMutableDictionary *_extra;  // keys CALayer has no property for, and @dynamic properties of subclasses
   NSMutableArray<ApxAnimRecord *> *_anims;
   __unsafe_unretained CALayer *_model;  // set on presentation copies only
+  ApxLayerBefore *_before;         // how it was at the last commit, if it has changed since
   cairo_surface_t *_backing;       // what display drew; _contents wins
   cairo_surface_t *_shadowCache;   // A8, device pixels
   double _shadowKey[8];
+  CGPathRef _shadowCachePath;      // the path it was made from, NULL for the outline of the bounds
   CGPoint _shadowOrigin;
-  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1,
-      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
+  BOOL _committed;  // apart from the bits below, because the main thread sets it on another thread's layers too
+  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _isMask : 1,
+      _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
       _movesFirst : 1;  // setFrame: is between the position and the bounds
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.
@@ -98,18 +101,18 @@ typedef struct {
  @package
   CAAnimation *_anim;
   NSString *_key;
-  __unsafe_unretained CALayer *_layer;  // the layer ends its records when it goes away
+  __weak CALayer *_layer;  // the layer ends its records when it goes away, perhaps on another thread
   double _added, _begin;  // the layer's time when it was added and when it begins (scaled); NAN until the commit
   double _scale;          // ApxAnimScale when it was added
   double _since;          // how long ago it ended, while a late frame puts several in order
-  BOOL _started, _told, _over;
+  BOOL _started, _told, _over, _unmet;
   NSArray<ApxTransaction *> *_transactions;
 }
 @end
 
 @interface CATransition () {
  @package
-  id _apxFrom;       // CGImage taken before the change (UIView transitions), else taken when added
+  id _apxFrom;       // CGImage taken before the change (UIView transitions), else what the last commit showed
   int _apxFlip;      // 0, or 1..4: flip from left, right, top, bottom
 }
 @end
@@ -150,9 +153,19 @@ void ApxCAPaintThrough(cairo_surface_t *from, cairo_surface_t *to, CATransform3D
 void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation);
 // A picture of the layer's bounds as it was last shown, +1.
 CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) CF_RETURNS_RETAINED;
+// What a transition starts from, +1: the same, but with the layer's opacity, and empty when it is hidden.
+CGImageRef ApxCAStateOf(CALayer *layer) CF_RETURNS_RETAINED;
 void ApxCALayoutTree(CALayer *layer);
 void ApxCADisplayTree(CALayer *layer);
 void ApxCAFrameNow(void);  // steps display links and animations to apx_now()
+// How many animations and emitters of other threads are not in the main thread's lists yet. The main thread must not go
+// up from a layer that another one owns, which may be letting the layers above it go. So while there are any, a commit
+// goes down from the roots, and what it meets there is the main thread's from then on.
+extern int ApxCAUnmet;
+void ApxCACountUnmet(int by);
+@interface CALayer (ApxMet)
+- (void)_apxMet;  // called for every layer that such a commit goes through
+@end
 
 // ---- Animations (CALayer+Animations.m) ----
 extern double ApxAnimScale;  // 0 = instantly
@@ -195,8 +208,22 @@ NSArray<CALayer *> *ApxLayerSorted(CALayer *layer);
 void ApxLayersCommitted(void);
 CALayer *ApxLayerRoot(CALayer *layer);
 // Around a change of a property: the first finds the action, which starts from the old value, the second runs it.
-id<CAAction> ApxLayerWillChange(CALayer *layer, NSString *key);
+id<CAAction> ApxLayerWillChange(CALayer *layer, NSString *key);  // of what one of Apple's subclasses adds
+id<CAAction> ApxLayerWillChangeExtra(CALayer *layer, NSString *key);  // of a value in _extra
 void ApxLayerDidChange(CALayer *layer, NSString *key, id<CAAction> action);
+// In a window since the last commit or longer.
+BOOL ApxLayerIsShown(CALayer *layer);
+
+// ---- The last commit's layers (CALayer+Before.m) ----
+// Before any change of a layer that shows; the others for its sublayers, for _extra and for a subclass's variables.
+void ApxLayerRemember(CALayer *layer);
+void ApxLayerRememberTree(CALayer *layer);
+void ApxLayerRememberExtra(CALayer *layer);
+void ApxLayerRememberKind(CALayer *layer);
+void ApxLayersForget(void);  // at the commit
+// What the layer showed at the last commit, in its bounds of then. NULL when it was in no window.
+CGImageRef ApxLayerPictureBefore(CALayer *layer) CF_RETURNS_RETAINED;
+extern BOOL ApxDrawingBefore;  // that is being drawn: animations added since the commit do not count
 
 // ---- KVC (CALayer+KVC.m) ----
 id ApxLayerValue(CALayer *layer, NSString *keyPath);  // fast path of -valueForKeyPath:

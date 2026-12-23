@@ -1,4 +1,5 @@
 #import "URLSession_Private.h"
+#import <objc/runtime.h>
 #include "../../../runtime/apx.h"
 
 const int64_t NSURLSessionTransferSizeUnknown = -1;
@@ -73,11 +74,22 @@ static void run_task(void *ctx) {
   return Nil;
 }
 
-- (int64_t)_apxConnections {
+static int64_t newConnections(void) {
   static int64_t last;
+  return __atomic_add_fetch(&last, 1, __ATOMIC_RELAXED);
+}
+- (int64_t)_apxConnections {
   @synchronized(self) {
-    if (_connections < 0) _connections = __atomic_add_fetch(&last, 1, __ATOMIC_RELAXED);
+    if (_connections < 0) _connections = newConnections();
     return _connections;
+  }
+}
+- (int64_t)_apxConnectionsOf:(id)delegate {
+  const void *key = (__bridge const void *)self;
+  @synchronized(self) {
+    NSNumber *own = objc_getAssociatedObject(delegate, key);
+    if (!own) objc_setAssociatedObject(delegate, key, own = @(newConnections()), OBJC_ASSOCIATION_RETAIN);
+    return own.longLongValue;
   }
 }
 - (void)_apxSetConnections:(int64_t)number { @synchronized(self) { _connections = number; } }

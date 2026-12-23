@@ -3,11 +3,12 @@
 // starts while another runs blends into it; the rest is animated from the value on the screen.
 #import "UIKitCore_Private.h"
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 #include <objc/message.h>
 
 BOOL ApxViewAnimationActive;
-static NSMutableArray<ApxAnimState *> *gStack;
+static NSMutableArray<ApxAnimState *> *gStack;  // the main thread's
 static BOOL gDisabled;
 
 @implementation ApxAnimState
@@ -15,12 +16,27 @@ static BOOL gDisabled;
 @implementation ApxChange
 @end
 
-static BOOL animates(ApxAnimState *s) { return s && s->_enabled && !gDisabled && (s->_duration > 0 || s->_clock); }
-ApxAnimState *ApxAnimCurrent(void) { return gStack.lastObject; }
+// Every thread has blocks of its own. Only the main one's animate: on the others a block runs, and is over at once.
+static void releaseStack(void *stack) { (void)(__bridge_transfer id)stack; }
+static NSMutableArray<ApxAnimState *> *stack(void) {
+  if (apx_is_main_thread()) return gStack ?: (gStack = [NSMutableArray array]);
+  static pthread_key_t key;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ pthread_key_create(&key, releaseStack); });
+  NSMutableArray *own = (__bridge id)pthread_getspecific(key);
+  if (!own) pthread_setspecific(key, (__bridge_retained void *)(own = [NSMutableArray array]));
+  return own;
+}
+static BOOL animates(ApxAnimState *s) {
+  return s && s->_enabled && !gDisabled && (s->_duration > 0 || s->_clock) && apx_is_main_thread();
+}
+static void refresh(void) {
+  if (apx_is_main_thread()) ApxViewAnimationActive = animates(gStack.lastObject);
+}
+ApxAnimState *ApxAnimCurrent(void) { return stack().lastObject; }
 void ApxAnimPush(ApxAnimState *s) {
-  if (!gStack) gStack = [NSMutableArray array];
-  [gStack addObject:s];
-  ApxViewAnimationActive = animates(s);
+  [stack() addObject:s];
+  refresh();
 }
 static void complete(ApxAnimState *s) {
   if (!s->_closed || s->_pending) return;
@@ -30,24 +46,25 @@ static void complete(ApxAnimState *s) {
   if (done) done(s->_allFinished);
 }
 void ApxAnimPop(void) {
-  ApxAnimState *s = gStack.lastObject;
-  [gStack removeLastObject];
-  ApxViewAnimationActive = animates(gStack.lastObject);
+  ApxAnimState *s = ApxAnimCurrent();
+  [stack() removeLastObject];
+  refresh();
   s->_closed = YES;
   if (!s->_pending && s->_completion) dispatch_async(dispatch_get_main_queue(), ^{ complete(s); });
 }
 
 static CAMediaTimingFunction *curveFor(UIViewAnimationCurve c) {
   static CAMediaTimingFunction *made[4];
-  int i = c >= 0 && c < 4 ? (int)c : 0;
-  if (!made[i]) {
-    made[i] =
-        [CAMediaTimingFunction functionWithName:i == UIViewAnimationCurveEaseInOut ? kCAMediaTimingFunctionEaseInEaseOut
-                                                : i == UIViewAnimationCurveEaseIn  ? kCAMediaTimingFunctionEaseIn
-                                                : i == UIViewAnimationCurveEaseOut ? kCAMediaTimingFunctionEaseOut
-                                                                                   : kCAMediaTimingFunctionLinear];
-  }
-  return made[i];
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    for (int i = 0; i < 4; i++)
+      made[i] = [CAMediaTimingFunction
+          functionWithName:i == UIViewAnimationCurveEaseInOut ? kCAMediaTimingFunctionEaseInEaseOut
+                           : i == UIViewAnimationCurveEaseIn  ? kCAMediaTimingFunctionEaseIn
+                           : i == UIViewAnimationCurveEaseOut ? kCAMediaTimingFunctionEaseOut
+                                                              : kCAMediaTimingFunctionLinear];
+  });
+  return made[c >= 0 && c < 4 ? c : 0];
 }
 
 // ---- One change ----
@@ -281,7 +298,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   ApxAnimState *s = ApxAnimCurrent();
   if (!s) return;
   s->_duration = duration;
-  ApxViewAnimationActive = animates(s);
+  refresh();
 }
 + (void)setAnimationDelay:(NSTimeInterval)delay {
   ApxAnimState *s = ApxAnimCurrent();
@@ -311,7 +328,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
 }
 + (void)setAnimationsEnabled:(BOOL)enabled {
   gDisabled = !enabled;
-  ApxViewAnimationActive = animates(ApxAnimCurrent());
+  refresh();
 }
 + (BOOL)areAnimationsEnabled {
   ApxAnimState *s = ApxAnimCurrent();
@@ -331,7 +348,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   if (!animates(s) || !view.window) return;
   CATransition *t = [CATransition animation];
   ApxCADisplayTree(view->_layer);
-  t->_apxFrom = (__bridge_transfer id)ApxCASnapshot(view->_layer, view->_layer->_v.bounds, 0, YES);
+  t->_apxFrom = (__bridge_transfer id)ApxCAStateOf(view->_layer);
   t.type = kCATransitionFade;
   if (kind == UIViewAnimationOptionTransitionFlipFromLeft) t->_apxFlip = 1;
   if (kind == UIViewAnimationOptionTransitionFlipFromRight) t->_apxFlip = 2;
