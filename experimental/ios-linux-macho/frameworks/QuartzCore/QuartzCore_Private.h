@@ -6,7 +6,7 @@
 #include "../CoreGraphics/CGPrivate.h"
 #include "apx.h"
 
-@class ApxAnimRecord, ApxTransaction, ApxClock;
+@class UIView, ApxAnimRecord, ApxTransaction, ApxClock;
 
 // Plain values of a layer: copied in one assignment to its presentation copy.
 typedef struct {
@@ -35,6 +35,7 @@ typedef struct {
   NSMutableArray<CALayer *> *_sublayers;
   __unsafe_unretained CALayer *_superlayer;  // the parent clears it when it goes away
   __weak id<CALayerDelegate> _delegate;
+  __unsafe_unretained UIView *_view;  // the delegate when it is a view, which clears it when it goes away
   id _contents;
   CGColorRef _backgroundColor, _borderColor, _shadowColor;
   CGPathRef _shadowPath;
@@ -51,7 +52,7 @@ typedef struct {
   double _shadowKey[8];
   CGPoint _shadowOrigin;
   unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _committed : 1,
-      _isMask : 1, _isRoot : 1, _delegateIsView : 1, _delegateHasActions : 1, _ownActions : 1;
+      _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1;
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;

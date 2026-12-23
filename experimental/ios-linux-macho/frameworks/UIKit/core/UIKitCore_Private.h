@@ -1,0 +1,178 @@
+// What the files of UIKit/core share. Other parts of the kit use UIKit/layout/UIKitBridge_Private.h.
+#ifndef UIKITCORE_PRIVATE_H
+#define UIKITCORE_PRIVATE_H
+#import <UIKit/UIKit.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
+#include "../../QuartzCore/QuartzCore_Private.h"
+#include "../layout/UIKitBridge_Private.h"
+
+// ---- UIView (UIView.m) ----
+@interface UIView () {
+ @package
+  CALayer *_layer;
+  NSMutableArray<UIView *> *_subviews;
+  __unsafe_unretained UIView *_superview;
+  __unsafe_unretained UIWindow *_window;
+  UIColor *_backgroundColor, *_tintColor;
+  NSMutableArray<UIGestureRecognizer *> *_gestures;
+  NSMutableDictionary *_rare;  // what few views have: masks, interactions, trait handlers...
+  UIEdgeInsets _safeArea;
+  UIEdgeInsets _margins;
+  NSInteger _tag;
+  UIViewContentMode _contentMode;
+  UIViewAutoresizing _autoresizing;
+  UIUserInterfaceStyle _overrideStyle, _shownStyle;
+  UIViewTintAdjustmentMode _tintMode;
+  UISemanticContentAttribute _semantic;
+  id _apxLayoutState;
+  __unsafe_unretained UIViewController *_controller;
+  unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
+      _preservesMargins : 1, _ignoreSafeAreaInMargins : 1, _marginsSet : 1, _marginsAreDirectional : 1, _tintSeen : 1;
+}
+- (void)_apxSetWindow:(UIWindow *)window;
+- (void)_apxTraitsChanged:(UITraitCollection *)previous;
+- (void)_apxTintChanged;
+- (void)_apxSafeAreaFromParent;
+- (UIEdgeInsets)_apxInheritedSafeArea;
+@end
+BOOL ApxViewClassDraws(Class c);
+UIView *ApxViewOfLayer(CALayer *layer);
+
+// ---- Animations (UIView+Animation.m) ----
+typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpring;  // mass > 0: explicit parameters
+@interface ApxAnimState : NSObject {
+ @package
+  double _duration, _delay, _repeatCount;
+  UIViewAnimationOptions _options;
+  CAMediaTimingFunction *_curve;
+  ApxSpring _spring;
+  BOOL _autoreverses, _enabled, _allFinished, _closed;
+  int _pending;
+  void (^_completion)(BOOL);
+  // beginAnimations:context:
+  NSString *_name;
+  void *_context;
+  __weak id _delegate;
+  SEL _willStart, _didStop;
+  // Keyframe animations: the whole, and where the current keyframe is in it.
+  BOOL _keyframes;
+  double _frameStart, _frameLength;
+  NSMutableSet *_touched;
+  // UIViewPropertyAnimator
+  ApxClock *_clock;
+  NSMutableArray *_changes;  // ApxChange
+}
+@end
+@interface ApxChange : NSObject {
+ @package
+  CALayer *_layer;
+  NSString *_key, *_animKey;
+  id _from, _to;
+}
+@end
+ApxAnimState *ApxAnimCurrent(void);
+void ApxAnimPush(ApxAnimState *s);
+void ApxAnimPop(void);  // completes at once (next turn) when nothing was animated
+CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a);
+
+// ---- Traits and screen ----
+UITraitCollection *ApxMainTraits(void);
+void ApxTraitsUpdate(void (^change)(void));  // appearance, size, text size: tells every window
+UIEdgeInsets ApxScreenSafeArea(void);
+extern UIInterfaceOrientation ApxOrientation;
+int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
+void ApxScreenRotate(UIInterfaceOrientation to);
+const char *ApxScreenDeviceName(void);
+BOOL ApxTraitsHasStyleOverride(void);
+UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
+UITraitCollection *ApxTraitsOfView(UIView *view);
+
+// ---- Windows and the application (UIWindow.m, UIApplication.m) ----
+@interface UIWindow () {
+ @package
+  UIViewController *_rootController;
+  __weak UIWindowScene *_scene;
+  UIWindowLevel _level;
+  __weak UIResponder *_firstResponder;
+  NSUInteger _order;  // among windows of one level
+  BOOL _screenSized, _handingOver;
+}
+- (void)_apxScreenChanged;
+@end
+extern NSMutableArray<UIWindow *> *ApxWindows;  // visible ones, bottom to top
+extern __weak UIWindow *ApxKeyWindow;
+UIResponder *ApxFirstResponder(void);
+UIWindow *ApxMainWindow(void);  // the key window, else the topmost ordinary one
+void ApxAppBackground(void);
+void ApxAppForeground(void);
+void ApxAppResignActive(void);
+void ApxAppWillTerminate(void);
+int ApxAppOpenURL(NSURL *url, BOOL inApp);
+void ApxAppSceneDidGetWindow(UIWindow *window);
+void ApxUIRegister(void);
+
+// ---- Touches (UITouch.m, UIGestureRecognizer.m) ----
+typedef struct { int id; UITouchPhase phase; CGPoint at; } ApxFinger;  // screen points
+// Everything that changed at one moment. Runs the whole path: hit test, recognizers, views.
+void ApxTouchesSend(const ApxFinger *fingers, int count);
+int ApxTouchesDown(void);  // fingers on the screen
+void ApxTouchesReset(void);
+void ApxWindowDeliver(UIWindow *window, UIEvent *event);  // -[UIWindow sendEvent:]
+// A press whose recognizers wait (double tap), a delayed touch: things `settle` waits for.
+int ApxGesturesPending(void);
+
+@interface UITouch () {
+ @package
+  int _finger;
+  CGPoint _at, _before, _downAt;  // screen points
+  double _time, _downTime;
+  UITouchPhase _phase;
+  NSUInteger _taps;
+  UIWindow *_window;
+  UIView *_view;
+  NSMutableArray<UIGestureRecognizer *> *_recognizers;
+  BOOL _viewCancelled, _viewHeld, _beganSent;  // the view was told it is cancelled; must wait; knows of the touch
+  NSMutableArray *_held;  // phases the view has not been told yet
+}
+@end
+@interface UIEvent () {
+ @package
+  NSMutableSet<UITouch *> *_touches;
+  double _time;
+  UIEventType _type;
+  UIEventSubtype _subtype;
+}
+@end
+@interface UIGestureRecognizer () {
+ @package
+  __unsafe_unretained UIView *_view;
+  __weak id<UIGestureRecognizerDelegate> _delegate;
+  UIGestureRecognizerState _state;
+  NSMutableArray *_targets;
+  NSMutableArray<UITouch *> *_touches;
+  NSHashTable<UIGestureRecognizer *> *_waitsFor;   // requireGestureRecognizerToFail:
+  NSHashTable<UIGestureRecognizer *> *_dynamicWaits;
+  UIGestureRecognizerState _wanted;                // recognised, but held by a failure requirement
+  BOOL _enabled, _cancels, _delaysBegan, _delaysEnded, _exclusive, _held, _needsReset, _changedNow, _asked;
+  NSArray<NSNumber *> *_types;
+  NSString *_name;
+}
+- (void)_apxReset;
+- (BOOL)_apxActive;
+@end
+
+// ---- Scroll views (UIScrollView.m) ----
+@interface UIScrollView (ApxCore)
+- (void)_apxWheel:(CGPoint)delta;
+- (BOOL)_apxRevealRect:(CGRect)rect;  // jumps so that rect (own coordinates) is visible; YES when it moved
+- (UIEdgeInsets)_apxSafeAreaLeftForContent;
+@end
+
+// ---- Accessibility and nodes ----
+NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of its own
+char *ApxControlCommand(const char *raw, int argc, char **argv);
+char *ApxNodes(int tree, int all, int ids);
+char *ApxViewTree(void);
+char *ApxTapText(NSString *text);
+int ApxTap(CGPoint screenPoint);
+#endif
