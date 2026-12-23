@@ -120,7 +120,7 @@ NSString *APXLocalizedFormat(NSString *format, const void *args) {
 
 // ---- NSBundle ----
 @implementation NSBundle {
-  NSString *_path;
+  NSString *_path, *_inner, *_resources;  // the last two are the folder itself, but for a bundle in the Mac's form
   NSDictionary *_info, *_localizedInfo;
   NSMutableDictionary *_tables, *_folders;
   NSArray *_localizations, *_preferred;
@@ -147,6 +147,11 @@ static NSBundle *main_bundle;
     if (!b) {
       b = [[self alloc] init];
       b->_path = [path copy];
+      // The form of the Mac is good on iOS as well, and some libraries come with such bundles.
+      NSString *inner = [path stringByAppendingPathComponent:@"Contents"];
+      BOOL mac = !access([inner fileSystemRepresentation], F_OK);
+      b->_inner = [mac ? inner : path copy];
+      b->_resources = [mac ? [inner stringByAppendingPathComponent:@"Resources"] : path copy];
       [bundles setObject:b forKey:path];
       [b release];
     }
@@ -166,6 +171,8 @@ static NSBundle *main_bundle;
 + (id)bundleWithURL:(NSURL *)url { return [[[self alloc] initWithPath:[url path]] autorelease]; }
 - (void)dealloc {
   [_path release];
+  [_inner release];
+  [_resources release];
   [_info release];
   [_localizedInfo release];
   [_tables release];
@@ -241,8 +248,8 @@ static NSString *framework_folder(NSString *executable) {
 
 - (NSString *)bundlePath { return _path; }
 - (NSURL *)bundleURL { return [NSURL fileURLWithPath:_path isDirectory:YES]; }
-- (NSString *)resourcePath { return _path; }
-- (NSURL *)resourceURL { return [self bundleURL]; }
+- (NSString *)resourcePath { return _resources; }
+- (NSURL *)resourceURL { return [NSURL fileURLWithPath:_resources isDirectory:YES]; }
 - (NSString *)executablePath {
   NSString *name = [[self infoDictionary] objectForKey:@"CFBundleExecutable"] ?:
                    [[_path lastPathComponent] stringByDeletingPathExtension];
@@ -253,10 +260,11 @@ static NSString *framework_folder(NSString *executable) {
   return p ? [NSURL fileURLWithPath:p isDirectory:NO] : nil;
 }
 - (NSString *)pathForAuxiliaryExecutable:(NSString *)name {
-  NSString *p = [_path stringByAppendingPathComponent:name];
+  NSString *folder = [_inner isEqualToString:_path] ? _path : [_inner stringByAppendingPathComponent:@"MacOS"];
+  NSString *p = [folder stringByAppendingPathComponent:name];
   return access([p fileSystemRepresentation], F_OK) ? nil : p;
 }
-- (NSString *)privateFrameworksPath { return [_path stringByAppendingPathComponent:@"Frameworks"]; }
+- (NSString *)privateFrameworksPath { return [_inner stringByAppendingPathComponent:@"Frameworks"]; }
 - (NSURL *)privateFrameworksURL { return [NSURL fileURLWithPath:[self privateFrameworksPath] isDirectory:YES]; }
 - (NSURL *)appStoreReceiptURL {
   return [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"StoreKit/receipt"] isDirectory:NO];
@@ -276,7 +284,7 @@ static NSString *framework_folder(NSString *executable) {
 - (NSDictionary *)infoDictionary {
   @synchronized(self) {
     if (!_info) {
-      NSData *d = [NSData dataWithContentsOfFile:[_path stringByAppendingPathComponent:@"Info.plist"]];
+      NSData *d = [NSData dataWithContentsOfFile:[_inner stringByAppendingPathComponent:@"Info.plist"]];
       id p = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
       _info = [[p isKindOfClass:[NSDictionary class]] ? p : @{} copy];
     }
@@ -386,7 +394,7 @@ static NSString *normal(NSString *language) {
     NSSet *names = [_folders objectForKey:sub];
     if (names) return names;
     NSMutableSet *all = [NSMutableSet set];
-    NSString *path = [_path stringByAppendingPathComponent:sub];
+    NSString *path = [_resources stringByAppendingPathComponent:sub];
     DIR *d = opendir([path fileSystemRepresentation]);
     for (struct dirent *e; d && (e = readdir(d));) {
       NSString *name = e->d_name[0] == '.' ? nil : [NSString stringWithUTF8String:e->d_name];
@@ -436,7 +444,7 @@ static NSString *normal(NSString *language) {
       for (NSString *n in [[names allObjects] sortedArrayUsingSelector:@selector(compare:)])
         if ([[n pathExtension] isEqualToString:ext]) { found = n; break; }
     }
-    if (found) return [[_path stringByAppendingPathComponent:place] stringByAppendingPathComponent:found];
+    if (found) return [[_resources stringByAppendingPathComponent:place] stringByAppendingPathComponent:found];
   }
   return nil;
 }
@@ -472,7 +480,7 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
   NSMutableArray *a = [NSMutableArray array];
   for (NSString *place in [self _apxPlaces:sub localization:nil])
     for (NSString *n in [[[self _apxFolder:place] allObjects] sortedArrayUsingSelector:@selector(compare:)]) {
-      NSString *p = [[_path stringByAppendingPathComponent:place] stringByAppendingPathComponent:n];
+      NSString *p = [[_resources stringByAppendingPathComponent:place] stringByAppendingPathComponent:n];
       if ((![ext length] || [[n pathExtension] isEqualToString:ext]) && ![a containsObject:p]) [a addObject:p];
     }
   return a;

@@ -352,4 +352,17 @@ void check_bundle(void) {
   SAME((__bridge id)CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleVersionKey), @"42");
   SAME(([NSBundle preferredLocalizationsFromArray:@[ @"fr", @"en", @"pt-BR" ] forPreferences:@[ @"pt" ]]),
        @[ @"pt-BR" ]);
+
+  // A bundle in the Mac's form, as some libraries bring it.
+  NSString *mac = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Mac.bundle"],
+           *english = [mac stringByAppendingPathComponent:@"Contents/Resources/en.lproj"];
+  [NSFileManager.defaultManager createDirectoryAtPath:english withIntermediateDirectories:YES attributes:nil error:NULL];
+  [@{@"CFBundleIdentifier" : @"dev.apksim.mac"} writeToFile:[mac stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES];
+  [@"page" writeToFile:[mac stringByAppendingPathComponent:@"Contents/Resources/index.html"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  [@"\"a\" = \"b\";" writeToFile:[english stringByAppendingPathComponent:@"Localizable.strings"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  b = [NSBundle bundleWithPath:mac];
+  SAME(b.bundleIdentifier, @"dev.apksim.mac");
+  SAME([b pathForResource:@"index" ofType:@"html"], [mac stringByAppendingPathComponent:@"Contents/Resources/index.html"]);
+  SAME(b.resourcePath, [mac stringByAppendingPathComponent:@"Contents/Resources"]);
+  SAME([b localizedStringForKey:@"a" value:nil table:nil], @"b");
 }
