@@ -1,6 +1,7 @@
-// Core Graphics, colours, fonts, text and images, checked by the pixels and numbers they give. Prints FAIL lines and exits
-// with 1 when something is off.
+// Core Graphics, Core Text, colours, fonts, text and images, checked by the pixels and numbers they give. Prints FAIL lines
+// for what is off; check.py reads them.
 #import "check.h"
+#import <UIKit/UIKit.h>
 #include <stdlib.h>
 int failures, checks;
 
@@ -27,6 +28,47 @@ Px pixel(CGImageRef image, int x, int y) {
   return p;
 }
 
+// The driver wants a window: the result is in it, over a picture that check.py compares with the screen.
+@interface Result : UIResponder <UIApplicationDelegate>
+@property(strong, nonatomic) UIWindow *window;
+@end
+@interface Picture : UIView
+@end
+@implementation Picture
+- (void)drawRect:(CGRect)rect {  // 100 x 100: red above, blue below, a green disc in the middle
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+  CGContextFillRect(c, CGRectMake(0, 0, 100, 50));
+  [[UIColor blueColor] setFill];
+  UIRectFill(CGRectMake(0, 50, 100, 50));
+  [[UIColor greenColor] setFill];
+  [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(30, 30, 40, 40)] fill];
+}
+@end
+@implementation Result
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+  self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  self.window.rootViewController = [UIViewController new];
+  UIView *all = self.window.rootViewController.view;
+  all.backgroundColor = [UIColor whiteColor];
+  UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, 80, 300, 30)];
+  label.text = [NSString stringWithFormat:@"%d checks, %d failed", checks, failures];
+  [all addSubview:label];
+  Picture *drawn = [[Picture alloc] initWithFrame:CGRectMake(20, 120, 100, 100)];
+  drawn.isAccessibilityElement = YES;
+  drawn.accessibilityLabel = @"Drawn";
+  [all addSubview:drawn];
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(100, 100)];
+  UIImageView *image = [[UIImageView alloc] initWithFrame:CGRectMake(140, 120, 100, 100)];
+  image.image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *c) { [drawn drawRect:drawn.bounds]; }];
+  image.isAccessibilityElement = YES;
+  image.accessibilityLabel = @"Image";
+  [all addSubview:image];
+  [self.window makeKeyAndVisible];
+  return YES;
+}
+@end
+
 int main(int argc, char **argv) {
   @autoreleasepool {
     core_graphics();
@@ -35,6 +77,7 @@ int main(int argc, char **argv) {
     core_text();
     images();
   }
-  printf("%s CheckGraphics: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
-  exit(failures ? 1 : 0);
+  printf("%d checks, %d failed\n", checks, failures);
+  fflush(stdout);
+  return UIApplicationMain(argc, argv, nil, @"Result");
 }
