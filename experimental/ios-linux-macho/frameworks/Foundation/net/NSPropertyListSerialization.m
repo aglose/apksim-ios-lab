@@ -925,6 +925,11 @@ static NSData *writeBinary(id root) {
       NSString *s = [[NSString alloc] initWithData:data encoding:p[0] >= 0xfe ? NSUTF16StringEncoding
                                                        : big ? NSUTF16BigEndianStringEncoding : NSUTF16LittleEndianStringEncoding];
       data = [s dataUsingEncoding:NSUTF8StringEncoding];
+      if (!data) {  // and not an empty file, which is an empty dictionary
+        APXSetError(error, APXCocoaError(NSPropertyListReadCorruptError,
+                                         @"Unable to convert string to correct encoding"));
+        return nil;
+      }
       p = data.bytes;
       n = data.length;
     }
