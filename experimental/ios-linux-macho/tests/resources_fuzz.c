@@ -1,15 +1,43 @@
-// Driver for tests/resources.py: runs the catalog and nib parsers of frameworks/UIKit/resources on a file.
+// Driver for tests/resources.py: runs the catalog and nib parsers of frameworks/UIKit/resources, and the GIF and PNG
+// decoders of frameworks/ImageIO, on a file.
 //   car FILE                                     every asset for a few devices: one line each
 //   pixels FILE NAME SCALE IDIOM DARK OUT        writes BGRA bytes and prints the asset
 //   data FILE NAME OUT
 //   nib FILE                                     objects, keys and values
+//   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
+//   rewrite FILE gif|png OUT                     reads and writes again
+//   cost FILE FRAMES                             reads it and draws the first frames and the last: peak MB, ms of CPU,
+//                                                those of the reading, frames, how often the last one had to be asked
+//                                                for, 0 when there is nothing to see of it
+//   noroom FILE                                  draws all frames and writes them, with the first allocation failing,
+//                                                the second, ... : how many there are
 //   fuzz SEED COUNT FILE...                      damages the files in memory and parses them
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <time.h>
+#include <zlib.h>
 
+#include "../frameworks/ImageIO/Gif.h"
 #include "../frameworks/UIKit/resources/ApxCar.h"
 #include "../frameworks/UIKit/resources/ApxNib.h"
+
+// Linked with --wrap: the allocation with this number gets no memory. Volatile, as compilers know malloc and that it
+// changes no variable of ours.
+static volatile size_t allocations, fails;
+void *__real_malloc(size_t n), *__real_calloc(size_t n, size_t size), *__real_realloc(void *p, size_t n);
+void *__wrap_malloc(size_t n) { return ++allocations == fails ? NULL : __real_malloc(n); }
+void *__wrap_calloc(size_t n, size_t size) { return ++allocations == fails ? NULL : __real_calloc(n, size); }
+void *__wrap_realloc(void *p, size_t n) { return ++allocations == fails ? NULL : __real_realloc(p, n); }
+// zlib's own are in a library, where --wrap does not see them.
+static void *give(void *context, uInt n, uInt size) { return (void)context, calloc(n, size); }
+static void take(void *context, void *p) { (void)context, free(p); }
+int __real_inflateInit2_(z_streamp z, int bits, const char *version, int size);
+int __wrap_inflateInit2_(z_streamp z, int bits, const char *version, int size) {
+  z->zalloc = give, z->zfree = take;
+  return __real_inflateInit2_(z, bits, version, size);
+}
 
 static uint8_t *slurp(const char *path, size_t *n) {
   FILE *f = fopen(path, "rb");
@@ -120,6 +148,245 @@ static uint32_t rnd(void) {
   return (uint32_t)(state >> 33);
 }
 
+// ---- Pictures ----
+
+static bool is_png(const uint8_t *b, size_t n) { return n >= 4 && !memcmp(b, "\x89PNG", 4); }
+static bool is_picture(const uint8_t *b, size_t n) { return is_png(b, n) || (n >= 4 && !memcmp(b, "GIF8", 4)); }
+
+static void wrong(const char *what, int i) {
+  fprintf(stderr, "Sanitizer of our own: frame %d %s\n", i, what);
+  abort();
+}
+
+// Frame i of a movie, malloc'ed; NULL when there is nothing to see. Also what the encoders ask for. With the small
+// APX_REPLAY of tests/resources.py it often has to be asked for more than once.
+static uint32_t *drawn(void *movie, int i) {
+  ApxMovie *m = movie;
+  size_t area = (size_t)m->width * (size_t)m->height;
+  uint32_t *pixels = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
+  for (int asked = 1; pixels; asked++) {
+    if (ApxMovieDraw(m, i, pixels)) return pixels;
+    if (!m->costly) break;
+    if (asked > i) wrong("gets no nearer", i);
+  }
+  free(pixels);
+  return NULL;
+}
+
+// Every pixel is read, so that one that was never written is noticed here. Returns whether none of them is clear.
+static bool look(const uint32_t *pixels, size_t area, int i) {
+  bool opaque = true;
+  for (size_t k = 0; k < area; k++) {
+    uint32_t c = pixels[k], a = c >> 24;
+    if ((c >> 16 & 255) > a || (c >> 8 & 255) > a || (c & 255) > a) wrong("has more colour than alpha", i);
+    opaque = opaque && a == 255;
+  }
+  return opaque;
+}
+
+static int by_value(const void *a, const void *b) {
+  uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+  return x < y ? -1 : x > y;
+}
+
+static uint8_t *written(ApxMovie *m, bool png, size_t *n) {
+  double *delays = malloc((size_t)m->count * sizeof *delays);
+  for (int i = 0; i < m->count; i++) delays[i] = m->frames[i].delay;
+  ApxFilm film = {m->width, m->height, m->count, m->loops, delays, drawn, m};
+  uint8_t *file = png ? ApxPngEncode(&film, n) : ApxGifEncode(&film, n);
+  free(delays);
+  return file;
+}
+
+// Written and read again a picture is the same: as a PNG always, as a GIF when it is opaque or clear, with at most 255
+// colours.
+static void again(ApxMovie *m, uint32_t *const *want, bool png) {
+  size_t area = (size_t)m->width * (size_t)m->height, n;
+  uint8_t *file = written(m, png, &n);
+  if (!file) wrong("was not written", m->count);
+  ApxMovie *back = ApxMovieRead(file, n);
+  if (!back || back->width != m->width || back->height != m->height || back->count != m->count)
+    wrong("is the last one, and not in the file that was written", m->count);
+  uint32_t *sorted = malloc(area * 4);
+  for (int i = 0; i < m->count; i++) {
+    uint32_t *got = drawn(back, i);
+    bool same = got && !memcmp(want[i], got, area * 4), exact = true;
+    size_t colours = 0;
+    memcpy(sorted, want[i], area * 4);
+    qsort(sorted, area, 4, by_value);
+    for (size_t k = 0; k < area; k++) {
+      if (sorted[k] >> 24 != 255 && sorted[k]) exact = false;
+      colours += sorted[k] && (!k || sorted[k] != sorted[k - 1]);
+    }
+    if (!same && (png || (exact && colours <= 255)))
+      wrong(png ? "is another picture after it was written as PNG" : "is another picture after it was written as GIF",
+            i);
+    free(got);
+  }
+  free(sorted), free(file);
+  ApxMovieFree(back);
+}
+
+// The same frame, whichever were drawn before it, and also when the first part of the file was read before the rest of
+// it came.
+static void any_order(const uint8_t *b, size_t n, uint32_t *const *want, int frames) {
+  size_t some = rnd() % (n + 1);
+  uint8_t *part = malloc(some ? some : 1);
+  memcpy(part, b, some);
+  ApxMovie *before = rnd() % 2 ? ApxMovieRead(part, some) : NULL, *m = ApxMovieRead(b, n);
+  size_t area = (size_t)m->width * (size_t)m->height;
+  if (before) {
+    for (int k = rnd() % 3; k >= 0; k--) free(drawn(before, (int)(rnd() % (uint32_t)before->count)));
+    ApxMovieGoOn(m, before);
+    ApxMovieFree(before);
+  }
+  free(part);
+  for (int k = 0; k < 6; k++) {
+    int i = (int)(rnd() % (uint32_t)frames);
+    uint32_t *got = drawn(m, i);
+    if (!got != !want[i] || (got && memcmp(got, want[i], area * 4)))
+      wrong("is another picture when it is drawn after others", i);
+    free(got);
+  }
+  ApxMovieFree(m);
+}
+
+static int picture(const uint8_t *b, size_t n, int frames, const char *out) {
+  ApxMovie *m = ApxMovieRead(b, n);
+  if (!m) {
+    if (!quiet) puts("no picture");
+    return 1;
+  }
+  if (frames > m->count) frames = m->count;
+  size_t area = (size_t)m->width * (size_t)m->height;
+  bool small = area * (size_t)frames < 40000, all = true;
+  uint32_t **pixels = calloc((size_t)frames, sizeof *pixels);
+  char flags[41] = "", full[41] = "";
+  FILE *f = out ? fopen(out, "wb") : NULL;
+  for (int i = 0; i < frames; i++) {
+    if (!(m->frames[i].delay >= 0 && m->frames[i].delay <= 65535)) wrong("has no real delay", i);
+    pixels[i] = drawn(m, i);
+    bool opaque = pixels[i] && look(pixels[i], area, i);
+    if (i < 40) flags[i] = m->frames[i].opaque ? '1' : '0', full[i] = opaque ? '1' : '0';
+    if (f && pixels[i]) fwrite(pixels[i], 4, area, f);
+    all = all && pixels[i];
+    if (!small) free(pixels[i]), pixels[i] = NULL;
+  }
+  if (f) fclose(f);
+  if (!quiet) {
+    printf("%dx%d %sloops %d frames %d:", m->width, m->height, m->animated ? "animated " : "", m->loops, m->count);
+    for (int i = 0; i < frames && i < 40; i++) printf(" %g", m->frames[i].delay);
+    printf(" | opaque %s, says %s%s%s\n", full, flags, m->frames[m->count - 1].whole ? "" : ", not whole",
+           all ? "" : ", not all drawn");
+  } else if (small) {
+    if (frames == m->count && all && rnd() % 4 == 0) again(m, pixels, rnd() % 2);
+    any_order(b, n, pixels, frames);
+  }
+  for (int i = 0; i < frames; i++) free(pixels[i]);
+  free(pixels);
+  ApxMovieFree(m);
+  return all ? 0 : 1;
+}
+
+// What an app costs that reads the file, plays the first frames and goes to the last one.
+static int cost(const uint8_t *b, size_t n, int frames) {
+  struct rlimit room = {6ul << 30, 6ul << 30}, time = {60, 60};
+  setrlimit(RLIMIT_AS, &room), setrlimit(RLIMIT_CPU, &time);
+  clock_t start = clock();
+  ApxMovie *m = ApxMovieRead(b, n);
+  long read = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC), kb = 0;
+  for (int i = 0; m && i < frames && i < m->count - 1; i++) free(drawn(m, i));
+  size_t area = m ? (size_t)m->width * (size_t)m->height : 0;
+  uint32_t *last = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
+  bool there = m && last && ApxMovieDraw(m, m->count - 1, last);
+  long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
+  char line[256];
+  FILE *f = fopen("/proc/self/status", "r");  // ru_maxrss would be the parent's when that is larger
+  while (f && fgets(line, sizeof line, f)) sscanf(line, "VmHWM: %ld", &kb);
+  if (f) fclose(f);
+  int asked = 1;
+  while (!there && m && m->costly) there = ApxMovieDraw(m, m->count - 1, last), asked++;
+  printf("%ld %ld %ld %d %d\n", kb / 1024, ms, read, m ? m->count : 0, there ? asked : 0);
+  free(last);
+  ApxMovieFree(m);
+  return 0;
+}
+
+static int noroom(const uint8_t *b, size_t n) {
+  ApxMovie *whole = ApxMovieRead(b, n);
+  int frames = whole->count;
+  size_t area = (size_t)whole->width * (size_t)whole->height;
+  uint32_t **want = calloc((size_t)frames, sizeof *want);
+  for (int i = 0; i < frames; i++) want[i] = drawn(whole, i);
+  ApxMovieFree(whole);
+  for (fails = 1;; fails++) {
+    allocations = 0;
+    ApxMovie *m = ApxMovieRead(b, n);
+    // From the last one back, each of which needs those before it, and then one after the other. One that there was no
+    // memory for is left out, and those after it look as they always do.
+    for (int k = 0; m && k < m->count * 2; k++) {
+      int i = k < m->count ? m->count - 1 - k : k - m->count;
+      size_t before = allocations;
+      uint32_t *got = drawn(m, i);
+      if (!got && (fails <= before || fails > allocations)) wrong("is not there, and no memory was missing", i);
+      if (got && memcmp(got, want[i], area * 4)) wrong("is another picture when there was no memory for a while", i);
+      free(got);
+    }
+    for (int png = 0; m && png < 2; png++) {
+      double delays[64] = {0};
+      ApxFilm film = {m->width, m->height, m->count < 64 ? m->count : 64, m->loops, delays, drawn, m};
+      size_t size = 1;
+      uint8_t *file = png ? ApxPngEncode(&film, &size) : ApxGifEncode(&film, &size);
+      if (!file != !size) wrong("is the last one, and the size of the file is not that of the file", m->count);
+      free(file);
+    }
+    ApxMovieFree(m);
+    if (allocations < fails) break;
+  }
+  for (int i = 0; i < frames; i++) free(want[i]);
+  free(want);
+  return printf("%zu\n", allocations), 0;
+}
+
+// Leaves out, repeats and moves chunks of a PNG, which random bytes hardly ever do. Returns a new file of *size bytes.
+static uint8_t *reordered(const uint8_t *b, size_t *size) {
+  size_t at[64], length[64], n = 0, count = 0, total = 8;
+  for (size_t p = 8; p + 12 <= *size && n < 32; n++) {
+    size_t body = (size_t)b[p] << 24 | (size_t)b[p + 1] << 16 | (size_t)b[p + 2] << 8 | b[p + 3];
+    if (body > *size - p - 12) break;
+    at[n] = p, length[n] = body + 12, p += body + 12;
+  }
+  uint32_t order[64];
+  for (uint32_t i = 0; i < n; i++) order[count++] = i;
+  for (uint32_t k = rnd() % 3 + 1; k && count > 1; k--) {
+    size_t from = 1 + rnd() % (count - 1),
+           to = 1 + rnd() % (count - 1);  // the header stays: without it nothing is read
+    uint32_t one = order[from];
+    switch (rnd() % 3) {
+      case 0: memmove(order + from, order + from + 1, (--count - from) * sizeof *order); break;
+      case 1:
+        if (count == 64) break;
+        memmove(order + to + 1, order + to, (count++ - to) * sizeof *order);
+        order[to] = one;
+        break;
+      default: order[from] = order[to], order[to] = one;
+    }
+  }
+  for (size_t i = 0; i < count; i++) total += length[order[i]];
+  uint8_t *out = malloc(total), *to = out + 8;
+  memcpy(out, b, 8);
+  for (size_t i = 0; i < count; i++) memcpy(to, b + at[order[i]], length[order[i]]), to += length[order[i]];
+  *size = total;
+  return out;
+}
+
+// A picture of at most 1023 x 1023: what the largest cost is for "cost", and there would be one in every tenth file.
+static void keep_small(uint8_t *b, size_t n) {
+  size_t at = is_png(b, n) ? ApxPngHeader(b, n) : 0;
+  if (at) b[at] = b[at + 1] = b[at + 4] = b[at + 5] = 0, b[at + 2] &= 3, b[at + 6] &= 3;
+  else if (!is_png(b, n) && n >= 10) b[7] &= 3, b[9] &= 3;
+}
+
 int main(int argc, char **argv) {
   size_t n;
   if (argc >= 3 && !strcmp(argv[1], "car")) {
@@ -171,6 +438,39 @@ int main(int argc, char **argv) {
     free(b);
     return 0;
   }
+  if (argc == 5 && !strcmp(argv[1], "picture")) {
+    uint8_t *b = slurp(argv[2], &n);
+    b = realloc(b, n ? n : 1);
+    int rc = picture(b, n, atoi(argv[3]), argv[4]);
+    free(b);
+    return rc;
+  }
+  if (argc == 5 && !strcmp(argv[1], "rewrite")) {
+    uint8_t *b = slurp(argv[2], &n);
+    ApxMovie *m = ApxMovieRead(b, n);
+    if (!m) return puts("no picture"), 1;
+    uint8_t *file = written(m, !strcmp(argv[3], "png"), &n);
+    if (!file) return puts("not written"), 1;
+    FILE *f = fopen(argv[4], "wb");
+    fwrite(file, 1, n, f);
+    fclose(f);
+    ApxMovieFree(m);
+    free(file), free(b);
+    return 0;
+  }
+  if (argc == 4 && !strcmp(argv[1], "cost")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = cost(b, n, atoi(argv[3]));
+    free(b);
+    return rc;
+  }
+  if (argc == 3 && !strcmp(argv[1], "noroom")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = noroom(b, n);
+    fails = 0;
+    free(b);
+    return rc;
+  }
   if (argc >= 5 && !strcmp(argv[1], "fuzz")) {
     quiet = 1;
     state = strtoull(argv[2], NULL, 10);
@@ -181,7 +481,13 @@ int main(int argc, char **argv) {
         size_t size = rnd() % 8 ? n : rnd() % (n + 1);
         uint8_t *m = malloc(size ? size : 1);  // exactly as long, so that a read past the end is caught
         memcpy(m, b, size);
-        for (uint32_t k = rnd() % 12 + 1; k && size; k--) {
+        bool image = is_picture(b, n);
+        if (is_png(b, n) && size > 8 && rnd() % 2) {
+          uint8_t *other = reordered(m, &size);
+          free(m);
+          m = other;
+        }
+        for (uint32_t k = image ? rnd() % 6 : rnd() % 12 + 1; k && size; k--) {
           size_t at = rnd() % 3 ? rnd() % size : rnd() % (size < 4096 ? size : 4096);
           switch (rnd() % 4) {
             case 0: m[at] ^= (uint8_t)(1 << rnd() % 8); break;
@@ -191,7 +497,10 @@ int main(int argc, char **argv) {
               for (size_t j = at; j < at + 4 && j < size; j++) m[j] = (uint8_t)(rnd() % 2 ? 0 : 0xff);
           }
         }
-        parsed += !(n >= 10 && !memcmp(b, "NIBArchive", 10) ? nib(m, size) : car(m, size, 40));
+        if (image) keep_small(m, size);
+        parsed += !(image                                       ? picture(m, size, rnd() % 4 ? 10000 : 1, NULL)
+                    : n >= 10 && !memcmp(b, "NIBArchive", 10) ? nib(m, size)
+                                                                : car(m, size, 40));
         free(m);
       }
       free(b);

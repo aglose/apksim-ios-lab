@@ -24,6 +24,8 @@ cairo_t *ApxCGContextGetCairo(CGContextRef c);
 cairo_surface_t *ApxCGImageGetSurface(CGImageRef image);
 // An image over a cairo ARGB32 surface, which it references: do not draw into the surface afterwards.
 CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface);
+// The same for what was read from a file of this type.
+CGImageRef ApxCGImageCreateDecoded(cairo_surface_t *surface, CFStringRef type, bool opaque);
 // Colour as unpremultiplied sRGB. A pattern colour gives its average as an opaque grey and returns false.
 bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]);
 // Sets cr's source to the colour or pattern.

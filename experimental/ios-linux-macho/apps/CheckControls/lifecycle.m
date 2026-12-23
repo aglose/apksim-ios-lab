@@ -651,14 +651,34 @@ static void byChildren(UIWindow *w) {
   take();
   // One that leaves its parent is off the stack, wherever it was; the usual way to skip a step on the way back.
   [d removeFromParentViewController];
-  spin(0.1);
-  CHECK([nav.viewControllers isEqual:(@[ a, e ])] && !d.parentViewController, "a child is off the stack", "%s",
+  CHECK([nav.viewControllers isEqual:(@[ a, e ])] && !d.parentViewController, "a child is off the stack at once", "%s",
         nav.viewControllers.description.UTF8String);
+  spin(0.1);
   SAME(take(), @"D.willLeave D.didLeave", "and what is shown stays");
   [e removeFromParentViewController];
-  spin(0.1);
   CHECK(nav.topViewController == a && a.view.window == w && !e.parentViewController, "nor is the top one", "%s",
         nav.viewControllers.description.UTF8String);
+  SAME(take(), @"E.willLeave E.-will A.+will E.-did A.+did E.didLeave", "which disappears");
+  [nav presentViewController:e animated:NO completion:nil];  // raises for one that has a parent
+  spin(0.1);
+  CHECK(nav.presentedViewController == e, "it can be presented then", "it is not");
+  [e dismissViewControllerAnimated:NO completion:nil];
+  spin(0.1);
+  // The others go while one is on its way, which it stays.
+  [nav pushViewController:d animated:NO];
+  [nav pushViewController:e animated:NO];
+  spin(0.1);
+  Page *f = [Page named:@"F"];
+  [nav pushViewController:f animated:YES];
+  spin(0.05);
+  [d removeFromParentViewController];
+  [e removeFromParentViewController];
+  [nav.view layoutIfNeeded];
+  CHECK(!d.parentViewController && nav.transitionCoordinator.animated && e.view.window, "the push goes on", "it does not");
+  spin(0.6);
+  CHECK([nav.viewControllers isEqual:(@[ a, f ])] && !e.parentViewController && !e.view.window && f.view.window == w,
+        "and arrives", "%s", nav.viewControllers.description.UTF8String);
+  [f removeFromParentViewController];
   take();
   tabs.selectedIndex = 1;
   spin(0.1);

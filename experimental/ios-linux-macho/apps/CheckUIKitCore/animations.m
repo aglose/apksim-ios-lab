@@ -396,8 +396,58 @@ static void stalls(void) {
   dispatch_source_cancel(source);
 }
 
+// A block on another thread animates nothing, and what waits for its end still hears of it, on the main thread.
+@interface Hears : NSObject
+@end
+@implementation Hears
+- (void)didStop:(NSString *)name finished:(NSNumber *)finished context:(void *)context {
+  [Calls add:[NSString stringWithFormat:@"%@ %@ %d %s", name, finished, [NSThread isMainThread], (char *)context]];
+}
+@end
+static void elsewhere(void) {
+  Hears *hears = [Hears new];
+  UIView *all = [[UIView alloc] init], *from = [[UIView alloc] init], *to = [[UIView alloc] init];
+  [all addSubview:from];
+  void (^ended)(NSString *, BOOL) = ^(NSString *name, BOOL finished) {
+    [Calls add:[NSString stringWithFormat:@"%@ %d %d", name, finished, [NSThread isMainThread]]];
+  };
+  __block NSString *inside = nil;
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  UIViewAnimationOptions dissolve = UIViewAnimationOptionTransitionCrossDissolve;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+    [UIView animateWithDuration:0.1 animations:^{ all.alpha = 0.5; } completion:^(BOOL f) { ended(@"block", f); }];
+    [UIView transitionWithView:all duration:0.1 options:dissolve animations:^{ all.hidden = YES; }
+                    completion:^(BOOL f) { ended(@"with", f); }];
+    [UIView transitionFromView:from toView:to duration:0.1 options:dissolve
+                    completion:^(BOOL f) { ended(@"from", f); }];
+    [UIView beginAnimations:@"old" context:"way"];
+    [UIView setAnimationDelegate:hears];
+    [UIView setAnimationDidStopSelector:@selector(didStop:finished:context:)];
+    [UIView setAnimationDuration:3];
+    double outer = [UIView inheritedAnimationDuration];
+    __block BOOL on = YES;
+    [UIView performWithoutAnimation:^{ on = [UIView areAnimationsEnabled]; }];
+    [UIView commitAnimations];
+    inside = [NSString stringWithFormat:@"%g %d %g", outer, on, [UIView inheritedAnimationDuration]];
+    dispatch_semaphore_signal(done);
+  });
+  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+  SAME(inside, @"3 0 0", "every thread has animation blocks of its own");
+  CHECK(all.alpha == 0.5 && all.hidden && to.superview == all && !from.superview, "blocks on another thread run",
+        "they do not");
+  __block NSString *calls = @"";
+  spinUntil(^{
+    NSString *more = [Calls take];
+    if (more.length) calls = calls.length ? [NSString stringWithFormat:@"%@, %@", calls, more] : more;
+    return [calls hasSuffix:@"way"];
+  });
+  SAME([calls stringByReplacingOccurrencesOfString:@"," withString:@""],
+       @"block 1 1 with 1 1 from 1 1 old 1 1 way", "completions of blocks on another thread");
+}
+
 void animations(void) {
   blocks();
+  elsewhere();
   springs();
   keyframes();
   animators();

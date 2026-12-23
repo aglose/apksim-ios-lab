@@ -28,6 +28,9 @@ typedef enum {
 + (ApxFontFace *)faceInFamily:(NSString *)family weight:(int)weight italic:(BOOL)italic;
 + (NSArray<NSString *> *)familyNames;
 + (NSArray<NSString *> *)namesInFamily:(NSString *)family;
+// The host's face that shows the first of the characters this one does not show: self when there is none. It has the
+// name in its file, but is in no family's list.
+- (ApxFontFace *)faceForCharacters:(NSString *)text;
 // Adds every face of a font file. The files of UIAppFonts are added by themselves.
 + (NSArray<ApxFontFace *> *)registerFile:(NSString *)path;
 @end

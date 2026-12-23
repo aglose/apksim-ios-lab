@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Checks the readers of asset catalogs and nibs (frameworks/UIKit/resources/Apx*.c) on generated files, whole and
-damaged.
+"""Checks the readers of asset catalogs and nibs (frameworks/UIKit/resources/Apx*.c) and of GIF, PNG and APNG files
+(frameworks/ImageIO/*.c) on generated files, whole and damaged.
 
-Builds them for this machine with address and undefined-behaviour sanitizers, so it needs only a C compiler and Python:
-no arm64 and no frameworks.
+Builds them for this machine with address and undefined-behaviour sanitizers, so it needs only a C compiler, zlib's
+header and Python: no arm64 and no frameworks. The same readers without sanitizers show what the costliest small files
+cost.
 
     tests/resources.py [MUTATIONS]
 """
@@ -15,12 +16,15 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE.parent / "frameworks/UIKit/resources"
+IMAGES = HERE.parent / "frameworks/ImageIO"
 sys.path.insert(0, str(HERE / "tools"))
 import make_car  # noqa: E402
 import make_nib  # noqa: E402
+import make_picture as mp  # noqa: E402
 
 failed = 0
 
@@ -134,6 +138,480 @@ def shown(path):
     return "\n".join(out)
 
 
+def pictures():
+    """[(name, file, start of the driver's words, BGRA of all frames, difference allowed for a byte)]"""
+    seed, out = 1, []
+
+    def noise(w, h, n):
+        nonlocal seed
+        rows = []
+        for _ in range(h):
+            row = []
+            for _ in range(w):
+                seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+                row.append((seed >> 12) % n)
+            rows.append(row)
+        return rows
+
+    def rgba(w, h, clear=False):
+        return [[(*v[k : k + 3], v[k + 3] if clear else 255) for k in range(0, w * 4, 4)] for v in noise(w * 4, h, 256)]
+
+    def gif(name, w, h, frames, words, colours=None, **k):
+        out.append((name, mp.gif(w, h, frames, colours, **k), words, mp.gif_shows(w, h, frames, colours), 0))
+
+    colours = [(i * 7 & 255, i * 13 & 255, 255 - i, 255) for i in range(256)]
+    full = noise(130, 90, 256)  # more codes than the table holds
+    for clears in (True, False):
+        gif(
+            f"gif, table {'cleared' if clears else 'kept'}",
+            130,
+            90,
+            [dict(rows=full, clears=clears)],
+            "130x90 loops -1 frames 1: 0",
+            colours,
+        )
+    for h in (1, 2, 3, 4, 5, 7, 8, 9, 17):
+        gif(
+            f"gif, interlaced {h}",
+            5,
+            h,
+            [dict(rows=noise(5, h, 4), interlaced=True, most=1)],
+            f"5x{h} loops -1 frames 1: 0",
+            colours[:4],
+        )
+    gif(
+        "gif, disposal",
+        12,
+        9,
+        [
+            dict(rows=noise(12, 9, 8), delay=10),
+            dict(rows=noise(5, 4, 8), x=2, y=1, clear=3, dispose=2, delay=2),
+            dict(rows=noise(4, 4, 8), x=9, y=7, dispose=1),  # goes over the edges
+            dict(rows=noise(6, 6, 8), x=1, y=2, clear=0, dispose=3, delay=65535),
+            dict(rows=noise(3, 3, 16), colours=colours[100:116], x=12, y=0, dispose=2),  # beside the picture
+            dict(rows=noise(2, 2, 8), clear=1),
+        ],
+        "12x9 loops 3 frames 6: 0.1 0.02 0 655.35 0 0",
+        colours[:8],
+        loops=3,
+    )
+    gif(
+        "gif, no end",
+        3,
+        3,
+        [dict(rows=noise(3, 3, 2), colours=colours[:2])] * 2,
+        "3x3 loops 0 frames 2: 0 0",
+        loops=0,
+        end=b"",
+    )
+    # Rows 0, 8 and 4 of an interlaced frame came, no others; then all is cleared.
+    came = dict(rows=[[1 if y in (0, 4, 8) else 3] * 4 for y in range(12)], clear=3)
+    rest = [dict(rows=[[3] * 4] * 12, clear=3, dispose=2), dict(rows=[[2]])]
+    part = mp.gif_frame(**came, interlaced=True, least=2, data=mp.lzw([1] * 12, 2))
+    file, shows = mp.gif(4, 12, [part, *rest], colours[:4]), mp.gif_shows(4, 12, [came, *rest], colours[:4])
+    out.append(("gif, interlaced, three rows of it", file, "4x12 loops -1 frames 3: 0 0 0", shows, 0))
+    first = [dict(rows=noise(4, 4, 8), delay=7)]
+    out.append(
+        (
+            "gif, comment",
+            mp.gif(4, 4, [b"\x21\xfe" + mp.blocks(b"hello" * 99), *first], colours[:8]),
+            "4x4 loops -1 frames 1: 0.07",
+            mp.gif_shows(4, 4, first, colours[:8]),
+            0,
+        )
+    )
+
+    for kind, depths in {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}.items():
+        for depth in depths:
+            for interlaced in (False, True):
+                n, top = mp.CHANNELS[kind], 1 << depth
+                rows = [
+                    [tuple(v[k : k + n]) if n > 1 else v[k] for k in range(0, len(v), n)]
+                    for v in noise(19 * n, 13, top)
+                ]
+                own = [(*c[:3], i * 37 & 255) for i, c in enumerate(colours[:top])] if kind == 3 else None
+                clear = (rows[2][3] if n > 1 else (rows[2][3],)) if kind in (0, 2) else None
+                out.append(
+                    (
+                        f"png kind {kind} depth {depth}{' interlaced' * interlaced}",
+                        mp.png(rows, depth, kind, interlaced, own, clear, pieces=3),
+                        "19x13 loops -1 frames 1: 0",
+                        mp.png_shows(rows, depth, kind, own, clear),
+                        0,
+                    )
+                )
+    for w, h in ((1, 1), (3, 5), (5, 1), (8, 2)):
+        rows = rgba(w, h, True)
+        out.append(
+            (
+                f"png {w}x{h} interlaced",
+                mp.png(rows, interlaced=True),
+                f"{w}x{h} loops -1 frames 1: 0",
+                mp.png_shows(rows),
+                0,
+            )
+        )
+    for kind, interlaced in ((2, False), (6, False), (6, True)):
+        rows = rgba(19, 13, kind == 6)
+        out.append(
+            (
+                f"png of an app, kind {kind}{' interlaced' * interlaced}",
+                mp.crushed(rows, kind, interlaced),
+                "19x13 loops -1 frames 1: 0",
+                mp.png_shows(rows),
+                0,
+            )
+        )
+    frames = [
+        dict(rows=rgba(14, 11), delay=100, dispose=2),
+        dict(rows=rgba(5, 6, True), x=3, y=2, delay=20, blend=1),
+        dict(rows=rgba(7, 3, True), x=7, y=8, dispose=2, blend=1),
+        dict(rows=rgba(4, 4, True), x=0, y=0, dispose=1, blend=0, under=0, delay=50),
+        dict(rows=rgba(14, 11, True), blend=1),
+    ]
+    out.append(
+        (
+            "apng",
+            mp.apng(14, 11, frames, 7),
+            "14x11 animated loops 7 frames 5: 0.1 0.02 0 0.5 0",
+            mp.apng_shows(14, 11, frames),
+            1,
+        )
+    )
+    out.append(
+        (
+            "apng, another first picture",
+            mp.apng(14, 11, frames, hidden=rgba(14, 11)),
+            "14x11 animated loops 0 frames 5",
+            mp.apng_shows(14, 11, frames),
+            1,
+        )
+    )
+    # What stays, goes and is cleared in many places: first one side of the whole picture and then what is next to it.
+    places, all = [], (0, 0, 16, 12)
+    for side, next in (
+        ((0, 5, 16, 7), (0, 3, 16, 2)),
+        ((0, 0, 16, 7), (0, 7, 16, 2)),
+        ((9, 0, 7, 12), (7, 0, 2, 12)),
+        ((0, 0, 7, 12), (7, 0, 2, 12)),
+    ):
+        for (x, y, w, h), how in ((all, 0), (side, 1), (next, 1), ((0, 0, 1, 1), 2)):
+            places.append((dict(x=x, y=y, dispose=how), w, h, 1))
+    for whole, x, y, w, h, how in noise(6, 50, 1 << 12):
+        x, y = (0, 0) if whole % 4 == 0 else (x % 16, y % 12)
+        w, h = (16, 12) if whole % 4 == 0 else (1 + w % (16 - x), 1 + h % (12 - y))
+        places.append((dict(x=x, y=y, dispose=how % 3), w, h, how // 3 % 2))
+    frames = [dict(p, rows=noise(w, h, 8), clear=3 if some else None, interlaced=h % 2) for p, w, h, some in places]
+    for f in frames:
+        f["dispose"] += f["dispose"] > 0  # 2 clears in a GIF
+    gif("gif, many places", 16, 12, frames, "16x12 loops -1 frames 66: 0", colours[:8])
+    frames = [dict(p, rows=rgba(w, h, True), blend=some) for p, w, h, some in places]
+    shows = mp.apng_shows(16, 12, frames)
+    out.append(("apng, many places", mp.apng(16, 12, frames), "16x12 animated loops 0 frames 66: 0", shows, 0))
+    return out
+
+
+def hostile():
+    """[(name, file)]: what a random change seldom makes. Nothing may be read or written out of place."""
+    one, two, out = [[0]], [(255, 0, 0, 255), (0, 255, 0, 255)], []
+    lots = 65535
+
+    def gif(name, *frames, w=8, h=8, **k):
+        out.append(("gif, " + name, mp.gif(w, h, frames, two, **k)))
+
+    for w, h in ((0, 0), (0, 8), (8, 0), (lots, lots), (lots, 1), (1, lots)):
+        gif(f"canvas {w}x{h}", dict(rows=one), dict(rows=one, dispose=3), dict(rows=one), w=w, h=h)
+        for x, y in ((0, 0), (7, 7), (8, 8), (lots, lots)):
+            for dispose in (2, 3):
+                gif(
+                    f"frame {w}x{h} at {x},{y} disposal {dispose}",
+                    dict(rows=[[0, 1] * 4] * 8),
+                    dict(rows=[[0] * 9] * 9, w=w, h=h, x=x, y=y, dispose=dispose),
+                    dict(rows=[[0] * 9] * 9, w=w, h=h, x=x, y=y, interlaced=True),
+                )
+    streams = {
+        "a code beyond the table": mp.codes([256, 1, 2, 300, 2], 9),
+        "the next code first": mp.codes([256, 258, 258], 9),
+        "the next code before any": mp.codes([258, 258], 9),
+        "no clear code": mp.codes([1, 2, 258, 259], 9),
+        "only clear codes": mp.codes([256] * 500, 9),
+        "only the end": mp.codes([257], 9),
+        "the longest strings": mp.flood(4),
+        "ones": b"\xff" * 3000,
+        "zeros": bytes(3000),
+        "nothing": b"",
+    }
+    for name, data in streams.items():
+        for least in (0, 1, 2, 7, 8, 9, 11, 12, 255):
+            frame = dict(rows=one, data=data, w=200, h=200, delay=1)
+            file = mp.gif(200, 200, [dict(rows=one), mp.gif_frame(least=least or 8, **frame), dict(rows=one)], two)
+            if not least:  # gif_frame() has 0 for "not given"
+                at = file.index(b"\x08" + mp.blocks(data), 40)
+                file = file[:at] + b"\0" + file[at + 1 :]
+            out.append((f"gif, {name}, codes of {least} bits", file))
+    whole = mp.gif(
+        8, 8, [dict(rows=[[0, 1] * 4] * 8, colours=[*two, *two], dispose=3), dict(rows=one, x=3)], two, loops=2
+    )
+    out += [(f"gif, {n} bytes of it", whole[:n]) for n in range(len(whole))]
+    gif("a block longer than the file", mp.gif_frame(one)[:-4] + b"\xff\1", end=b"")
+    gif("extensions", b"\x21\xf9\x04\xff", b"\x21\xff\x0bNETSCAPE2.0", end=b"")
+    gif(
+        "odd extensions",
+        b"\x21\xf9\xff" + bytes(255) + b"\0",
+        b"\x21\xf9\0",
+        b"\x21\xff\x0bNETSCAPE2.0\0",
+        b"\0\0\0\x21\0\0",
+        dict(rows=one),
+    )
+
+    row, chunk, header = zlib.compress(bytes([0] + [9] * 32) * 8), mp.chunk, mp.SIGNATURE + mp.ihdr(8, 8)
+    end, many = chunk(b"IEND"), 0xFFFFFFFF
+
+    def png(name, *chunks, header=header):
+        out.append(("png, " + name, header + b"".join(chunks)))
+
+    for w, h in (
+        (0, 0),
+        (0, 8),
+        (8, 0),
+        (many, many),
+        (1 << 16, 1 << 16),
+        (1 << 31, 2),
+        (lots, lots),
+        (lots, 1),
+        (1, lots),
+        (1 << 30, 4),
+    ):
+        for depth, kind in ((8, 6), (16, 6), (1, 0)):
+            png(
+                f"{w}x{h} depth {depth}",
+                chunk(b"IDAT", row),
+                end,
+                header=mp.SIGNATURE + mp.ihdr(w, h, depth, kind, w == lots),
+            )
+    for depth, kind in ((0, 0), (3, 0), (255, 6), (16, 3), (4, 2), (8, 1), (8, 5), (8, 7), (8, 255)):
+        png(f"depth {depth} kind {kind}", chunk(b"IDAT", row), end, header=mp.SIGNATURE + mp.ihdr(8, 8, depth, kind))
+    movie = chunk(b"acTL", struct.pack(">II", 3, 0))
+    frame = lambda n, *a, **k: mp.fctl(n, *(a or (8, 8)), **k)  # noqa: E731
+    more = lambda n, data=row: chunk(b"fdAT", struct.pack(">I", n) + data)  # noqa: E731
+    for name in (b"IDAT", b"PLTE", b"tRNS", b"acTL", b"fcTL", b"fdAT", b"IEND", b"tEXt"):
+        for length in (0, 1, 3, 4, 7, 8, 25, 26, 0x7FFFFFFF, 1 << 31, many - 11, many - 7, many):
+            body = (row * 8)[: length if length < 100 else 60]
+            png(
+                f"{name.decode()} of {length} bytes",
+                movie,
+                frame(0),
+                chunk(name, body, length),
+                chunk(b"IDAT", row),
+                frame(1),
+                more(2),
+                end,
+            )
+            png(f"{name.decode()} of {length} bytes first", chunk(name, body, length), chunk(b"IDAT", row), end)
+    for filter in (4, 5, 255):
+        png(f"filter {filter}", chunk(b"IDAT", zlib.compress(bytes([filter] + [255] * 32) * 8)), end)
+    colours = mp.SIGNATURE + mp.ihdr(8, 8, 8, 3)
+    png("colours that are not there", chunk(b"IDAT", row), end, header=colours)
+    png(
+        "colours that are not all there",
+        chunk(b"PLTE", bytes(7)),
+        chunk(b"tRNS", b"\1" * 999),
+        chunk(b"IDAT", row),
+        end,
+        header=colours,
+    )
+    png(
+        "too many colours",
+        chunk(b"tRNS", b"\1" * 999),
+        chunk(b"PLTE", bytes(3000)),
+        chunk(b"IDAT", row),
+        end,
+        header=colours,
+    )
+    own, rows = lambda n=4: chunk(b"CgBI", b"P\0 \6", n), chunk(b"IDAT", row[2:-4])  # noqa: E731
+    first = lambda *a: mp.SIGNATURE + own() + mp.ihdr(8, 8, *a)  # noqa: E731
+    for n in (0, 3, 5, 25, 70, 0x7FFFFFFF, many - 11, many - 7, many):
+        png(f"Xcode's chunk says {n} bytes", mp.ihdr(8, 8), rows, end, header=mp.SIGNATURE + own(n))
+    png("Xcode's chunk twice", mp.ihdr(8, 8), rows, end, header=mp.SIGNATURE + own() * 2)
+    png("Xcode's chunk after the header", own(), rows, end)
+    for depth, kind in ((1, 0), (8, 0), (4, 3), (8, 3), (8, 4), (16, 2), (16, 6), (8, 5)):
+        png(f"Xcode's chunk, depth {depth} kind {kind}", rows, end, header=first(depth, kind))
+    out += [(f"png of an app, {n} bytes of it", (first() + rows + end)[:n]) for n in range(8, len(first() + rows) + 12)]
+    zeros = zlib.compress(bytes(4 << 20), 9)
+    png("4 MB for 8 rows", chunk(b"IDAT", zeros), end)
+    png(
+        "4 MB for each of 200 frames",
+        movie,
+        frame(0),
+        chunk(b"IDAT", zeros),
+        *(f for i in range(1, 400, 2) for f in (frame(i, 1, 1), more(i + 1, zeros))),
+        end,
+    )
+    png("empty blocks", chunk(b"IDAT", b"\x78\1" + b"\0\0\0\xff\xff" * 100000), end)
+    png("a dictionary", chunk(b"IDAT", b"\x78\x20\0\0\0\1" + row[2:]), end)
+    for x, y, w, h in (
+        (0, 0, 0, 0),
+        (0, 0, 9, 8),
+        (0, 0, 8, 9),
+        (1, 0, 8, 8),
+        (8, 8, 1, 1),
+        (many, 0, 1, 1),
+        (many, many, 2, 2),
+        (0, 0, many, many),
+        (7, 7, 1, 1),
+        (1 << 31, 0, 1 << 31, 1),
+    ):
+        png(
+            f"frame {w}x{h} at {x},{y}",
+            movie,
+            frame(0),
+            chunk(b"IDAT", row),
+            frame(1, w, h, x, y, dispose=2, blend=1),
+            more(2),
+            frame(3),
+            more(4),
+            end,
+        )
+        png(
+            f"first frame {w}x{h} at {x},{y}",
+            movie,
+            frame(0, w, h, x, y, dispose=1),
+            chunk(b"IDAT", row),
+            frame(1),
+            more(2),
+            end,
+        )
+    png("data before its frame", movie, more(0), chunk(b"IDAT", row), more(1), frame(2), more(3), end)
+    png(
+        "frames without data",
+        movie,
+        *(frame(i) for i in range(99)),
+        chunk(b"IDAT", row),
+        *(frame(i) for i in range(99)),
+        end,
+    )
+    png("the animation after the picture", chunk(b"IDAT", row), movie, frame(0), more(1), frame(2), more(3), end)
+    png(
+        "the numbers mixed up",
+        movie,
+        frame(9, dispose=255, blend=255),
+        chunk(b"IDAT", row),
+        more(3),
+        frame(1),
+        more(0),
+        more(0),
+        chunk(b"IDAT", row),
+        movie,
+        end,
+    )
+    whole = header + movie + frame(0) + chunk(b"IDAT", row) + frame(1, 2, 3, 4, 5, blend=1, dispose=2) + more(2) + end
+    out += [(f"png, {n} bytes of it", whole[:n]) for n in range(len(whole))]
+    return out
+
+
+def costly():
+    """[(name, file, frames in it, frames to play, how often the last one has to be asked for)]: small files that ask
+    for as much as one can. Each within MOST until the last one was asked for once."""
+    one, two, chunk = [[0]], [(255, 0, 0, 255), (0, 255, 0, 255)], mp.chunk
+    side, movie = 10000, chunk(b"acTL", struct.pack(">II", 9, 0))
+    head = mp.SIGNATURE + mp.ihdr(side, side, 16)
+    zeros = zlib.compress(bytes((side * 8 + 1) * side), 9)
+    data = mp.flood(side * side // 3839 + 1)
+    flood, beside = (mp.gif_frame(one, data=data, least=8, w=side - x, h=side, x=x) for x in (0, 1))
+    screen = mp.gif_frame(one, data=mp.flood(1920 * 1080 // 3839 + 1), least=8, w=1920, h=1080)
+    first, last = dict(rows=one), dict(rows=one, x=side - 1, y=side - 1)
+    most = lambda w: mp.gif_frame(one, w=w, h=side, x=1, dispose=2)  # noqa: E731
+    # Of one row each, or of all of them in one bit a pixel.
+    row, bits = zlib.compress(bytes(side * 4 + 1)), zlib.compress(bytes((side // 8 + 1) * side), 9)
+
+    def apng(n, w, x, data, blend, *a, first=row):
+        rest = (mp.fctl(i, w, side, x, blend=blend) + chunk(b"fdAT", bytes(4) + data) for i in range(1, n))
+        start = mp.SIGNATURE + mp.ihdr(side, side, *a) + movie + mp.fctl(0, side, side) + chunk(b"IDAT", first)
+        return start + b"".join(rest) + chunk(b"IEND")
+
+    return [
+        (
+            "gif, thousands that clear all but one pixel",
+            mp.gif(side, side, [first, beside] + [most(side - 1)] * 5000, two),
+            5002,
+            0,
+            1,
+        ),
+        ("apng, thousands in the place of all", apng(5000, side, 0, row, 0), 5000, 0, 1),
+        ("apng, eight whole ones in the place of all", apng(8, side, 0, bits, 0, 1, 0, first=bits), 8, 0, 1),
+        ("apng, thousands in the place of most", apng(5000, side - 1, 1, row, 0), 5000, 0, 1),
+        (
+            "gif, thirty that clear what is between two corners",
+            mp.gif(side, side, [first, last] + [most(side - 2)] * 30 + [first], two),
+            33,
+            0,
+            2,
+        ),
+        (
+            "apng, thirty in the place of what is between two columns",
+            apng(30, side - 2, 1, row, 0, 1, 0, first=bits),
+            30,
+            0,
+            2,
+        ),
+        ("gif, 24 whole ones of the largest size", mp.gif(side, side, [flood] * 24, two), 24, 0, 2),
+        ("apng, eight whole ones over each other", apng(8, side, 0, bits, 1, 1, 0, first=bits), 8, 0, 2),
+        ("gif, 300 whole ones as large as a screen", mp.gif(1920, 1080, [screen] * 300, two), 300, 0, 1),
+        ("gif, one of the largest size", mp.gif(side, side, [dict(rows=one)] * 9, two), 9, 1, 1),
+        ("gif, many of the largest size", mp.gif(side, side, [dict(rows=one, dispose=3)] * 99, two), 99, 3, 1),
+        ("gif, many of the largest size, the last one", mp.gif(side, side, [dict(rows=one)] * 99, two), 99, 0, 1),
+        ("gif, 1 MB that draws one pixel, 24 times", mp.gif(1, 1, [flood] * 24, two), 24, 24, 1),
+        ("gif, 1 MB beside one column", mp.gif(1, 9999, [flood] * 24, two), 24, 24, 1),
+        ("gif, thousands of frames", mp.gif(200, 100, [dict(rows=one)] * 10001, two), 10001, 10001, 1),
+        ("png, one of the largest size, cut off", head + chunk(b"IDAT", zeros)[:-5], 1, 1, 1),
+        (
+            "apng, many of the largest size",
+            head
+            + movie
+            + mp.fctl(0, side, side, dispose=2)
+            + chunk(b"IDAT", zeros)
+            + b"".join(
+                mp.fctl(i, side, side, dispose=2, blend=1) + chunk(b"fdAT", bytes(4) + zeros) for i in range(1, 5)
+            ),
+            5,
+            1,
+            1,
+        ),
+        (
+            "apng, many of one pixel in the largest size",
+            head
+            + movie
+            + mp.fctl(0, 1, 1)
+            + chunk(b"IDAT", zlib.compress(bytes(9)))
+            + b"".join(
+                mp.fctl(i, 1, 1, dispose=2) + chunk(b"fdAT", bytes(4) + zlib.compress(bytes(9))) for i in range(1, 99)
+            ),
+            99,
+            3,
+            1,
+        ),
+        (
+            "apng, far more than memory",
+            mp.SIGNATURE
+            + mp.ihdr(1 << 30, 1 << 30, 16)
+            + movie
+            + mp.fctl(0, 1, 1)
+            + chunk(b"IDAT", zlib.compress(bytes(9)))
+            + chunk(b"IEND"),
+            1,
+            1,
+            0,
+        ),
+    ]
+
+
+MOST = (
+    800,
+    15000,
+    100,
+)  # MB (two pictures of the largest size that is drawn), ms of CPU for the frames, for finding out which there are
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
     with tempfile.TemporaryDirectory() as t:
@@ -142,6 +620,18 @@ def main():
         cc = os.environ.get("CC") or (
             "clang" if subprocess.run(["which", "clang"], stdout=subprocess.DEVNULL).returncode == 0 else "cc"
         )
+        sources = [
+            "-I",
+            HERE.parent / "frameworks",
+            HERE / "resources_fuzz.c",
+            KIT / "ApxCar.c",
+            KIT / "ApxCompress.c",
+            KIT / "ApxNib.c",
+            IMAGES / "Movie.c",
+            IMAGES / "Gif.c",
+            IMAGES / "Png.c",
+        ]
+        libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(
             [
                 cc,
@@ -152,28 +642,31 @@ def main():
                 "-Wextra",
                 "-fsanitize=address,undefined",
                 "-fno-sanitize-recover=undefined",
-                HERE / "resources_fuzz.c",
-                KIT / "ApxCar.c",
-                KIT / "ApxCompress.c",
-                KIT / "ApxNib.c",
+                "-DAPX_REPLAY=100",
+                *sources,
                 "-o",
                 exe,
-                "-lm",
+                *libraries,
             ],
             check=True,
         )
+        subprocess.run([cc, "-O2", "-std=gnu11", *sources, "-o", t / "plain", *libraries], check=True)
 
-        def run(*args):
+        def run(*args, exe=exe, what=None):
             r = subprocess.run(
                 [exe, *map(str, args)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 errors="replace",
-                env={**os.environ, "ASAN_OPTIONS": f"detect_leaks={int(args[0] == 'fuzz')}", "UBSAN_OPTIONS": "exitcode=99"},
+                env={
+                    **os.environ,
+                    "ASAN_OPTIONS": f"detect_leaks={int(args[0] == 'fuzz')}",
+                    "UBSAN_OPTIONS": "exitcode=99",
+                },
             )
             if r.returncode not in (0, 1) or "Sanitizer" in r.stdout:
-                check(" ".join(map(str, args[:2])), False, r.stdout[-2500:])
+                check(what or " ".join(map(str, args[:2])), False, r.stdout[-2500:] or f"exit {r.returncode}")
             return r.returncode, r.stdout.strip()
 
         out, images = t / "out", 0
@@ -193,8 +686,13 @@ def main():
             code, text = run("data", car, name, out)
             check(f"data {name}", code == 0 and text == uti and out.read_bytes() == body, text)
         _, text = run("car", car)
-        check("colour", "accent @3 idiom 1 dark 0" in text and "space 1: 1.000 0.500 0.250 1.000" in text
-              and "space 1: 0.250 0.500 1.000 0.500" in text, text[-600:])
+        check(
+            "colour",
+            "accent @3 idiom 1 dark 0" in text
+            and "space 1: 1.000 0.500 0.250 1.000" in text
+            and "space 1: 0.250 0.500 1.000 0.500" in text,
+            text[-600:],
+        )
         written = nibs(t)
         for path in written:
             _, text = run("nib", path)
@@ -210,9 +708,79 @@ def main():
         ):
             (t / "bad").write_bytes(bad)
             check("a short file", run("car", t / "bad")[0] == 1 and run("nib", t / "bad")[0] == 1)
+
+        def shows(what, path, words, want, near=0):
+            out.write_bytes(b"")
+            code, text = run("picture", path, 10000, out, what=what)
+            got = out.read_bytes()
+            same = got == want or (len(got) == len(want) and all(abs(a - b) <= near for a, b in zip(got, want)))
+            check(
+                what, code == 0 and text.startswith(words) and same, text if code or same else "other pixels: " + text
+            )
+            full, says = re.search(r"\| opaque (\d*), says (\d*)", text + "| opaque 0, says 1").groups()
+            check(what + ", opaque", all(a >= b for a, b in zip(full, says)), text)
+            check(what + ", whole", text.endswith(says), text)
+            return says
+
+        drawn, whole = pictures(), []
+        opaque = {
+            "gif, interlaced 5": "1",
+            "gif, disposal": "110000",
+            "png kind 2 depth 8": "0",
+            "png kind 6 depth 8": "0",
+            "png of an app, kind 2": "1",
+            "png of an app, kind 6": "0",
+            "apng": "00000",
+            "gif, no end": "11",
+        }
+        for i, (name, file, words, want, near) in enumerate(drawn):
+            path = t / f"{i}.image"
+            path.write_bytes(file)
+            whole.append(path)
+            says = shows(name, path, words, want, near)
+            check(name + ", which frames are opaque", says == opaque.get(name, says), says)
+            if name in (
+                "gif, disposal",
+                "apng",
+            ):  # as the encoders write them: the colours are few, or a PNG keeps them all
+                run("rewrite", path, name[-3:] if near else "gif", t / "again")
+                shows(name + ", written again", t / "again", words, want, near)
+            if name in ("gif, disposal", "apng", "png kind 6 depth 8", "png of an app, kind 6 interlaced"):
+                code, text = run("noroom", path, what=name + ", no memory")
+                check(name + ", no memory", code == 0 and int(text) > 10, text)
+        # A file that is cut off: the rows that came, and nothing for the others. Not compressed, so that it is known
+        # which those are.
+        rows = [[(x * 9, y * 9, 99, 255) for x in range(20)] for y in range(25)]
+        head, want = mp.SIGNATURE + mp.ihdr(20, 25), mp.png_shows(rows)
+        file = head + mp.chunk(b"IDAT", zlib.compress(mp.raw(rows), 0))
+        for k in (1, 2, 12, 25):
+            for more in (-1, 0, 1):
+                (t / "cut").write_bytes(file[: len(head) + 8 + 7 + 81 * k + more])  # 8: the chunk's head, 7: zlib's
+                out.write_bytes(b"")
+                run("picture", t / "cut", 1, out)
+                have = k - (more < 0)
+                check(
+                    f"png, cut {more} bytes after row {k}",
+                    out.read_bytes() == (want[: 80 * have] + bytes(80 * (25 - have)) if have else b""),
+                )
+        bad = hostile()
+        for name, file in bad:
+            (t / "bad").write_bytes(file)
+            run("picture", t / "bad", 60, os.devnull, what=name)
+        for name, file, frames, play, asks in costly():
+            (t / "bad").write_bytes(file)
+            code, text = run("cost", t / "bad", play, exe=t / "plain", what=name)
+            *cost, there, asked = map(int, text.split()) if code == 0 else (0, 0, 0, 0, 0)
+            check(
+                name,
+                there == frames and asked == asks and all(a <= b for a, b in zip(cost, MOST)),
+                f"{len(file)} bytes with {there} frames cost {cost}, at most {MOST}; asked {asked} times, not {asks}",
+            )
+        parsed.append(run("fuzz", 3, count // 2, *whole)[1])  # there are many, and each is drawn several times
     if failed:
         sys.exit(f"resources: {failed} failed")
     print(f"resources: {images} images, {len(written)} nibs, damaged catalogs: {parsed[0]}, damaged nibs: {parsed[1]}")
+    print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[2]}")
 
 
 if __name__ == "__main__":

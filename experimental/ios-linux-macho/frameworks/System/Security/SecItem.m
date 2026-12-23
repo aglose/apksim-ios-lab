@@ -82,13 +82,15 @@ static NSDictionary<NSString *, NSArray<NSSet *> *> *classes(void) {  // name: [
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableArray<NSMutableDictionary *> *gItems;
 static long long gNextRow;
+static void load(void) {
+  NSDictionary *saved = ApxStoreRead(@"keychain");
+  gItems = [NSMutableArray array];
+  for (NSDictionary *d in saved[@"items"]) [gItems addObject:[d mutableCopy]];
+  gNextRow = MAX(1, [saved[@"next"] longLongValue]);
+}
+__attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load); }
 static NSMutableArray<NSMutableDictionary *> *items(void) {
-  if (!gItems) {
-    NSDictionary *saved = ApxStoreRead(@"keychain");
-    gItems = [NSMutableArray array];
-    for (NSDictionary *d in saved[@"items"]) [gItems addObject:[d mutableCopy]];
-    gNextRow = MAX(1, [saved[@"next"] longLongValue]);
-  }
+  if (!gItems) load();
   return gItems;
 }
 static void save(void) { ApxStoreWrite(@"keychain", @{@"next" : @(gNextRow), @"items" : gItems}); }

@@ -210,20 +210,42 @@ def serve(context=None, kind=Quiet, handler=Handler):
 
 def certificates(folder):
     """A CA of our own, a certificate from it for localhost, a self-signed one, and the good one with the self-signed
-    one sent behind it. twin.pem has the CA's name, another key and nothing that tells whose key signed"""
+    one sent behind it. For the app alone: more that name the CA as their issuer, most of them with something wrong."""
     folder = pathlib.Path(folder)
 
     def openssl(*args):
         subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True)
-    key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
-    ca = ["-days", "30", "-subj", "/CN=CheckNet CA", "-addext", "basicConstraints=critical,CA:TRUE"]
-    openssl("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", *ca)
-    openssl("req", "-x509", *key, "-keyout", "twin.key", "-out", "twin.pem", *ca,
-            "-addext", "subjectKeyIdentifier=none", "-addext", "authorityKeyIdentifier=none")
-    openssl("req", *key, "-keyout", "good.key", "-out", "good.csr", "-subj", "/CN=localhost")
-    (folder / "ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
-    openssl("x509", "-req", "-in", "good.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "good.pem", "-days", "30", "-extfile", "ext")
-    openssl("req", "-x509", *key, "-keyout", "bad.key", "-out", "bad.pem", "-days", "30", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1")
+
+    ec = ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+    names, server = "subjectAltName=DNS:localhost,IP:127.0.0.1", "extendedKeyUsage=serverAuth"
+
+    def own(name, subject, *extensions):
+        new = ["-newkey", *ec, "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.pem"]
+        more = [a for e in extensions for a in ("-addext", e)]
+        openssl("req", "-x509", *new, "-days", "30", "-subj", f"/CN={subject}", *more)
+
+    def issued(name, *extensions, key=ec, days=30, digest="sha256", ca="ca"):
+        new = ["-newkey", *key, "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.csr"]
+        openssl("req", *new, "-subj", "/CN=localhost")
+        (folder / "ext").write_text("\n".join([names, *extensions]))
+        ca = ["-CA", f"{ca}.pem", "-CAkey", f"{ca}.key", "-CAcreateserial"]
+        out = ["-out", f"{name}.pem", "-days", str(days), f"-{digest}", "-extfile", "ext"]
+        openssl("x509", "-req", "-in", f"{name}.csr", *ca, *out)
+
+    own("ca", "CheckNet CA", "basicConstraints=critical,CA:TRUE")
+    own("other", "CheckNet CA", "basicConstraints=critical,CA:TRUE")  # by its name the same
+    unnamed = ["subjectKeyIdentifier=none", "authorityKeyIdentifier=none"]  # nothing tells whose key signed
+    own("twin", "CheckNet CA", "basicConstraints=critical,CA:TRUE", *unnamed)
+    own("bad", "localhost", names, server)
+    issued("good", server)
+    issued("evil", server, ca="other")
+    issued("client", "extendedKeyUsage=clientAuth")
+    issued("nothing")
+    issued("days825", server, days=825)
+    issued("days826", server, days=826)
+    issued("sha1", server, digest="sha1")
+    issued("rsa1024", server, key=["rsa:1024"])
+    issued("rsa2048", server, key=["rsa:2048"])
 
     def context(name, protocol=None):
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

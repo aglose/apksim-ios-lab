@@ -100,33 +100,49 @@ static int jpeg_orientation(const uint8_t *b, size_t n) {
   return 1;
 }
 
-// The size from the first bytes of a file, for one that is still being loaded.
+// The size from the first bytes of a file: known before the picture is, and without decoding it.
 static bool size_of(NSData *data, Kind kind, int *w, int *h) {
   const uint8_t *b = data.bytes;
   size_t n = data.length;
-#define BE16(p) (b[p] << 8 | b[(p) + 1])
-  if (kind == PNG && n >= 24 && !memcmp(b + 12, "IHDR", 4)) {
-    *w = BE16(16) << 16 | BE16(18), *h = BE16(20) << 16 | BE16(22);
-    return true;
+  uint32_t width = 0, height = 0;
+#define BE16(p) ((uint32_t)b[p] << 8 | b[(p) + 1])
+  if (kind == PNG) {
+    size_t p = ApxPngHeader(b, n);
+    if (p) width = BE16(p) << 16 | BE16(p + 2), height = BE16(p + 4) << 16 | BE16(p + 6);
+  } else if (kind == JPEG) {
+    for (size_t p = 2; p + 9 <= n && b[p] == 0xFF; p += 2 + (size_t)BE16(p + 2)) {
+      while (b[p + 1] == 0xFF && p + 10 <= n) p++;  // a marker may have more than one
+      int m = b[p + 1];
+      if (m < 0xC0 || m > 0xCF || m == 0xC4 || m == 0xC8 || m == 0xCC) continue;
+      height = BE16(p + 5), width = BE16(p + 7);
+      break;
+    }
+  } else if (kind == GIF && n >= 10) {
+    width = b[6] | (uint32_t)b[7] << 8, height = b[8] | (uint32_t)b[9] << 8;
   }
-  for (size_t p = 2; kind == JPEG && p + 9 <= n && b[p] == 0xFF; p += 2 + (size_t)BE16(p + 2)) {
-    int m = b[p + 1];
-    if (m < 0xC0 || m > 0xCF || m == 0xC4 || m == 0xC8 || m == 0xCC) continue;
-    *h = BE16(p + 5), *w = BE16(p + 7);
-    return true;
-  }
-  if (kind == GIF && n >= 10) *w = b[6] | b[7] << 8, *h = b[8] | b[9] << 8;
-  return kind == GIF && n >= 10;
+  if (!width || !height || width > INT32_MAX || height > INT32_MAX) return false;
+  *w = (int)width, *h = (int)height;
+  return true;
 }
 
-static CGImageRef from_pixels(uint32_t *pixels, int w, int h) CF_RETURNS_RETAINED {
-  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+// In the order of Kind.
+static const CFStringRef TYPES[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif")};
+
+static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
+  if (!m || i >= m->count) return NULL;
+  if (m->width > APX_PICTURE_SIDE || m->height > APX_PICTURE_SIDE || (size_t)m->width * m->height > APX_PICTURE_AREA) {
+    apx_gap("image: a side of more than 32767 pixels, or more than 100 million of them");  // as in runtime/gfx.c
+    return NULL;
+  }
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, m->width, m->height);
   uint8_t *to = cairo_image_surface_get_data(s);
-  if (!to) return NULL;
-  int stride = cairo_image_surface_get_stride(s);
-  for (int y = 0; y < h; y++) memcpy(to + (size_t)y * stride, pixels + (size_t)y * w, (size_t)w * 4);
-  cairo_surface_mark_dirty(s);
-  CGImageRef image = ApxCGImageCreateWithSurface(s);
+  CGImageRef image = NULL;
+  if (to && ApxMovieDraw(m, i, (uint32_t *)to)) {  // the rows of such a surface have nothing between them
+    cairo_surface_mark_dirty(s);
+    image = ApxCGImageCreateDecoded(s, TYPES[m->png ? PNG : GIF], m->frames[i].opaque);
+  } else if (to && m->costly) {
+    apx_gap("image: a frame of an animation that needs billions of pixels of the frames before it");
+  }
   cairo_surface_destroy(s);
   return image;
 }
@@ -137,21 +153,18 @@ static CGImageRef decode(NSData *data, Kind kind) CF_RETURNS_RETAINED {
                      : kind == JPEG ? CGImageCreateWithJPEGDataProvider(p, NULL, true, kCGRenderingIntentDefault)
                                     : NULL;
   CGDataProviderRelease(p);
-  if (image || kind != PNG) return image;
-  ApxGif *g = ApxPngDecode(data.bytes, data.length, 1);  // a file that is cut off: the host's decoder gives nothing
-  if (g) image = from_pixels(g->frames[0].pixels, g->width, g->height);
-  ApxGifFree(g);
+  if (image || kind == JPEG) return image;
+  // A GIF, or a PNG that is cut off, for which the host's decoder gives nothing.
+  ApxMovie *m = ApxMovieRead(data.bytes, data.length);
+  image = frame(m, 0);
+  ApxMovieFree(m);
   return image;
 }
 
 CGImageRef ApxImageDecode(NSData *data, int *orientation) {
   Kind kind = kind_of(data);
   if (orientation) *orientation = kind == JPEG ? jpeg_orientation(data.bytes, data.length) : 1;
-  if (kind != GIF) return kind ? decode(data, kind) : NULL;
-  ApxGif *g = ApxGifDecode(data.bytes, data.length, 1);
-  CGImageRef image = g ? from_pixels(g->frames[0].pixels, g->width, g->height) : NULL;
-  ApxGifFree(g);
-  return image;
+  return kind ? decode(data, kind) : NULL;
 }
 
 NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orientation) {
@@ -180,36 +193,52 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
   NSData *data;
   Kind kind;
   BOOL incomplete;
-  ApxGif *gif;  // or an animated PNG
+  ApxMovie *movie;  // what is known of the frames of a GIF or PNG; it borrows the data
   NSMutableDictionary<NSNumber *, id> *images;
+  NSMutableArray<NSNumber *> *kept;  // which images there are, the oldest first
 }
+- (int)count;
 @end
 @implementation ApxCGImageSource
-- (void)dealloc { ApxGifFree(gif); }
+- (void)dealloc { ApxMovieFree(movie); }
 - (CFTypeID)_cfTypeID { return CGImageSourceGetTypeID(); }
+- (BOOL)moving { return kind == GIF || (movie && movie->animated); }
+- (int)count { return !kind ? 0 : [self moving] ? movie ? movie->count : 0 : 1; }
+- (void)forget:(NSNumber *)i {
+  [images removeObjectForKey:i];
+  [kept removeObject:i];
+}
 - (void)load:(NSData *)d {
   @synchronized(self) {
+    // A file that is loading comes again with every piece. What was drawn of its beginning stays.
+    BOOL more = data.length && d.length >= data.length && !memcmp(data.bytes, d.bytes, data.length);
+    if (more && d.length == data.length) return;
+    ApxMovie *before = movie;
     data = [d copy];
     kind = kind_of(data);
-    images = [NSMutableDictionary dictionary];
-    ApxGifFree(gif);
-    gif = kind == GIF ? ApxGifDecode(data.bytes, data.length, 10000)
-          : kind == PNG && ApxPngIsAnimated(data.bytes, data.length) ? ApxPngDecode(data.bytes, data.length, 10000)
-                                                                     : NULL;
+    movie = kind == GIF || kind == PNG ? ApxMovieRead(data.bytes, data.length) : NULL;
+    if (!images) images = [NSMutableDictionary dictionary], kept = [NSMutableArray array];
+    // Without memory for its list, a movie has fewer frames than the images that were kept of the one before it.
+    for (NSNumber *i in [kept copy])
+      if (!more || !before || i.intValue >= before->count || !before->frames[i.intValue].whole) [self forget:i];
+    if (more && before && movie) ApxMovieGoOn(movie, before);
+    ApxMovieFree(before);
   }
 }
-- (CGImageRef)imageAt:(size_t)i {
+- (id)imageAt:(size_t)i {
   @synchronized(self) {
     id image = images[@(i)];
-    if (!image) {
-      if (kind == GIF || gif)
-        image = gif && i < (size_t)gif->count
-                    ? (__bridge_transfer id)from_pixels(gif->frames[i].pixels, gif->width, gif->height)
-                    : nil;
-      else image = kind && i == 0 ? (__bridge_transfer id)decode(data, kind) : nil;
-      if (image) images[@(i)] = image;
-    }
-    return (__bridge CGImageRef)image;
+    if (image || i >= (size_t)self.count) return image;
+    // The last ones are kept, so that an animation that goes round is decoded once if it is small; always one, which
+    // most callers ask for several times. Room is made before the next one is decoded.
+    enum { KEEP = 8 << 20 };  // pixels
+    int w = 1, h = 1;
+    size_of(data, kind, &w, &h);
+    size_t area = (size_t)w * (size_t)h, fit = area < KEEP ? KEEP / area : 1;
+    while (kept.count >= fit) [self forget:kept[0]];
+    image = (__bridge_transfer id)([self moving] ? frame(movie, (int)i) : decode(data, kind));
+    if (image) images[@(i)] = image, [kept addObject:@(i)];
+    return image;
   }
 }
 @end
@@ -244,11 +273,11 @@ void CGImageSourceUpdateData(CGImageSourceRef s, CFDataRef data, bool final) {
   src(s)->incomplete = !final;
 }
 CFStringRef CGImageSourceGetType(CGImageSourceRef s) {
-  static const CFStringRef names[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif")};
-  return s ? names[src(s)->kind] : NULL;
+  return s ? TYPES[src(s)->kind] : NULL;
 }
 size_t CGImageSourceGetCount(CGImageSourceRef s) {
-  return !s ? 0 : src(s)->gif ? src(s)->gif->count : src(s)->kind == PNG || src(s)->kind == JPEG;
+  if (!s) return 0;
+  @synchronized(src(s)) { return (size_t)src(s).count; }
 }
 size_t CGImageSourceGetPrimaryImageIndex(CGImageSourceRef s) { return 0; }
 CGImageSourceStatus CGImageSourceGetStatus(CGImageSourceRef s) {
@@ -257,41 +286,52 @@ CGImageSourceStatus CGImageSourceGetStatus(CGImageSourceRef s) {
   return src(s)->incomplete ? kCGImageStatusIncomplete : kCGImageStatusComplete;
 }
 CGImageSourceStatus CGImageSourceGetStatusAtIndex(CGImageSourceRef s, size_t index) {
-  return CGImageSourceGetStatus(s);
+  // While a file is loading, a frame is there when the next one has begun.
+  return index + 1 < CGImageSourceGetCount(s) ? kCGImageStatusComplete : CGImageSourceGetStatus(s);
 }
 CGImageRef CGImageSourceCreateImageAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {
-  return s ? CGImageRetain([src(s) imageAt:index]) : NULL;
+  return s ? (__bridge_retained CGImageRef)[src(s) imageAt:index] : NULL;
 }
 void CGImageSourceRemoveCacheAtIndex(CGImageSourceRef s, size_t index) {
   if (!s) return;
-  @synchronized(src(s)) { [src(s)->images removeObjectForKey:@(index)]; }
+  @synchronized(src(s)) { [src(s) forget:@(index)]; }
 }
-CFDictionaryRef CGImageSourceCopyProperties(CGImageSourceRef s, CFDictionaryRef options) {
-  if (!s || !src(s)->kind) return NULL;
-  ApxCGImageSource *o = src(s);
+static NSDictionary *common_properties(ApxCGImageSource *o) {
+  if (!o->kind) return nil;
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
   d[(__bridge id)kCGImagePropertyFileSize] = @(o->data.length);
-  if (o->gif)
-    d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] =
-        @{(__bridge id)kCGImagePropertyGIFLoopCount : @(o->gif->loops < 0 ? 1 : o->gif->loops)};  // the keys are the same for both
-  return (__bridge_retained CFDictionaryRef)[d copy];
+  if (o->movie && [o moving]) {
+    NSMutableDictionary *own = [NSMutableDictionary dictionary];
+    // The key is the same for both.
+    if (o->movie->loops >= 0) own[(__bridge id)kCGImagePropertyGIFLoopCount] = @(o->movie->loops);
+    if (o->kind == GIF) own[(__bridge id)kCGImagePropertyGIFHasGlobalColorMap] = @(o->movie->colours);
+    d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = [own copy];
+  }
+  return [d copy];
 }
-CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {
-  CGImageRef image = s ? [src(s) imageAt:index] : NULL;
+CFDictionaryRef CGImageSourceCopyProperties(CGImageSourceRef s, CFDictionaryRef options) {
+  if (!s) return NULL;
+  @synchronized(src(s)) { return (__bridge_retained CFDictionaryRef)common_properties(src(s)); }
+}
+static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
+  if (index && index >= (size_t)o.count) return nil;
+  const ApxFrame *f = o->movie && index < (size_t)o->movie->count ? &o->movie->frames[index] : NULL;
   int w, h;
-  if (!image)
-    return s && !index && size_of(src(s)->data, src(s)->kind, &w, &h)
-               ? (__bridge_retained CFDictionaryRef) @{(__bridge id)kCGImagePropertyPixelWidth : @(w), (__bridge id)kCGImagePropertyPixelHeight : @(h)}
-               : NULL;
-  ApxCGImageSource *o = src(s);
+  bool alpha = f && !f->opaque;  // whether the format has room for it: nothing is decoded to answer this
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  CGImageAlphaInfo a = CGImageGetAlphaInfo(image);
-  d[(__bridge id)kCGImagePropertyPixelWidth] = @(CGImageGetWidth(image));
-  d[(__bridge id)kCGImagePropertyPixelHeight] = @(CGImageGetHeight(image));
+  if (!size_of(o->data, o->kind, &w, &h)) {
+    CGImageRef image = (__bridge CGImageRef)[o imageAt:index];
+    if (!image) return nil;
+    CGImageAlphaInfo a = CGImageGetAlphaInfo(image);
+    w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image);
+    alpha = a != kCGImageAlphaNone && a != kCGImageAlphaNoneSkipLast && a != kCGImageAlphaNoneSkipFirst;
+  }
+  d[(__bridge id)kCGImagePropertyPixelWidth] = @(w);
+  d[(__bridge id)kCGImagePropertyPixelHeight] = @(h);
+  if (!f && o->kind != JPEG) return [d copy];  // more is not there yet
   d[(__bridge id)kCGImagePropertyDepth] = @8;
   d[(__bridge id)kCGImagePropertyColorModel] = (__bridge id)kCGImagePropertyColorModelRGB;
-  d[(__bridge id)kCGImagePropertyHasAlpha] =
-      @(a != kCGImageAlphaNone && a != kCGImageAlphaNoneSkipLast && a != kCGImageAlphaNoneSkipFirst);
+  d[(__bridge id)kCGImagePropertyHasAlpha] = @(alpha);
   if (o->kind == JPEG) {
     int turn = jpeg_orientation(o->data.bytes, o->data.length);
     if (turn > 1) {
@@ -299,17 +339,22 @@ CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t in
       d[(__bridge id)kCGImagePropertyTIFFDictionary] = @{(__bridge id)kCGImagePropertyTIFFOrientation : @(turn)};
     }
   }
-  if (o->gif) {
-    double delay = o->gif->frames[index].delay;
+  if (f && [o moving]) {
+    double least = o->kind == GIF ? 0.1 : 0.05;  // as Apple documents the two keys
     d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = @{
-      (__bridge id)kCGImagePropertyGIFDelayTime : @(delay < 0.02 ? 0.1 : delay),  // as players do with very short ones
-      (__bridge id)kCGImagePropertyGIFUnclampedDelayTime : @(delay),
+      (__bridge id)kCGImagePropertyGIFDelayTime : @(f->delay < least ? least : f->delay),
+      (__bridge id)kCGImagePropertyGIFUnclampedDelayTime : @(f->delay),
     };
   }
-  return (__bridge_retained CFDictionaryRef)[d copy];
+  return [d copy];
+}
+CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {
+  if (!s) return NULL;
+  @synchronized(src(s)) { return (__bridge_retained CFDictionaryRef)properties_at(src(s), index); }
 }
 CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {
-  CGImageRef image = s ? [src(s) imageAt:index] : NULL;
+  id held = s ? [src(s) imageAt:index] : nil;
+  CGImageRef image = (__bridge CGImageRef)held;
   NSDictionary *o = (__bridge NSDictionary *)options;
   if (!image || !([o[(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways] boolValue] ||
                   [o[(__bridge id)kCGImageSourceCreateThumbnailFromImageIfAbsent] boolValue]))
@@ -398,11 +443,11 @@ void CGImageDestinationAddImage(CGImageDestinationRef d, CGImageRef image, CFDic
 }
 void CGImageDestinationAddImageFromSource(CGImageDestinationRef d, CGImageSourceRef s, size_t index,
                                           CFDictionaryRef properties) {
-  CGImageRef image = d && s ? [src(s) imageAt:index] : NULL;
+  id image = d && s ? [src(s) imageAt:index] : nil;
   if (!image) return;
   NSMutableDictionary *all = [(__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex(s, index, NULL) mutableCopy];
   [all addEntriesFromDictionary:(__bridge NSDictionary *)properties ?: @{}];
-  CGImageDestinationAddImage(d, image, (__bridge CFDictionaryRef)all);
+  CGImageDestinationAddImage(d, (__bridge CGImageRef)image, (__bridge CFDictionaryRef)all);
 }
 
 // A picture as straight rows of premultiplied ARGB, at the size of the whole animation. free() it.
@@ -420,26 +465,29 @@ static uint32_t *pixels_of(CGImageRef image, size_t w, size_t h) {
   return pixels;
 }
 
+static uint32_t *image_of(void *destination, int i) {
+  ApxCGImageDestination *o = (__bridge ApxCGImageDestination *)destination;
+  CGImageRef first = (__bridge CGImageRef)o->images[0];
+  return pixels_of((__bridge CGImageRef)o->images[(NSUInteger)i], CGImageGetWidth(first), CGImageGetHeight(first));
+}
+
 static NSData *animation(ApxCGImageDestination *o) {
   CGImageRef first = (__bridge CGImageRef)o->images[0];
   NSString *group = (__bridge NSString *)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary);
   NSNumber *loops = o->common[group][(__bridge id)kCGImagePropertyGIFLoopCount];
-  int count = (int)o->images.count;
-  ApxGif g = {.width = (int)CGImageGetWidth(first), .height = (int)CGImageGetHeight(first), .loops = loops ? loops.intValue : -1};
-  g.frames = calloc((size_t)count, sizeof *g.frames);
-  if (!g.frames) abort();
-  for (; g.count < count; g.count++) {
-    NSDictionary *own = o->properties[(NSUInteger)g.count][group];
+  double *delays = calloc(o->images.count, sizeof *delays);
+  if (!delays) return nil;
+  for (NSUInteger i = 0; i < o->images.count; i++) {
+    NSDictionary *own = o->properties[i][group];
     NSNumber *delay = own[(__bridge id)kCGImagePropertyGIFUnclampedDelayTime] ?: own[(__bridge id)kCGImagePropertyGIFDelayTime];
-    ApxGifFrame *f = &g.frames[g.count];
-    f->delay = delay ? delay.doubleValue : 0.1;
-    f->pixels = pixels_of((__bridge CGImageRef)o->images[(NSUInteger)g.count], (size_t)g.width, (size_t)g.height);
-    if (!f->pixels) break;
+    delays[i] = delay ? delay.doubleValue : 0.1;
   }
+  ApxFilm film = {.count = (int)o->images.count, .loops = loops ? loops.intValue : -1, .delays = delays};
+  film.width = (int)CGImageGetWidth(first), film.height = (int)CGImageGetHeight(first);
+  film.frame = image_of, film.context = (__bridge void *)o;
   size_t n = 0;
-  uint8_t *bytes = g.count < count ? NULL : o->kind == GIF ? ApxGifEncode(&g, &n) : ApxPngEncode(&g, &n);
-  for (int i = 0; i < g.count; i++) free(g.frames[i].pixels);
-  free(g.frames);
+  uint8_t *bytes = o->kind == GIF ? ApxGifEncode(&film, &n) : ApxPngEncode(&film, &n);
+  free(delays);
   return bytes ? [NSData dataWithBytesNoCopy:bytes length:n freeWhenDone:YES] : nil;
 }
 

@@ -1,6 +1,7 @@
 // The one screen: its size, orientation and safe area, and the traits everything inherits.
 #import "UIKitCore_Private.h"
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,14 @@ static Model gModel = {"iPhone 16", 393, 852, 59, 34, NO};
 static double gScale = 2;
 UIInterfaceOrientation ApxOrientation = UIInterfaceOrientationPortrait, ApxDeviceTurned = UIInterfaceOrientationUnknown;
 static UITraitCollection *gTraits;
+static pthread_mutex_t gTraitsLock = PTHREAD_MUTEX_INITIALIZER;  // threads that draw read them too
+static UITraitCollection *swapTraits(UITraitCollection *t) {
+  pthread_mutex_lock(&gTraitsLock);
+  UITraitCollection *before = gTraits;
+  gTraits = t;
+  pthread_mutex_unlock(&gTraitsLock);
+  return before;
+}
 static UIUserInterfaceStyle gStyle;
 static NSString *gTextSize;
 static BOOL gRead;
@@ -60,7 +69,7 @@ int ApxScreenSetSize(const char *spec) {
     if (strcasecmp(kModels[i].name, spec) != 0) continue;
     gModel = kModels[i];
     gScale = 2;
-    gTraits = nil;
+    swapTraits(nil);
     return 1;
   }
   double w, h, scale = 2;
@@ -80,7 +89,7 @@ int ApxScreenSetSize(const char *spec) {
       (Model){name, (int)fmin(pw, ph), (int)fmax(pw, ph), tall ? 59 : pad ? 24 : 20, tall ? 34 : pad ? 20 : 0, pad};
   ApxOrientation = pw > ph ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait;
   gScale = scale;
-  gTraits = nil;
+  swapTraits(nil);
   return 1;
 }
 static CGSize points(void) {
@@ -104,7 +113,10 @@ UIEdgeInsets ApxScreenSafeArea(void) {
 
 // ---- Traits ----
 UITraitCollection *ApxMainTraits(void) {
-  if (gTraits) return gTraits;
+  pthread_mutex_lock(&gTraitsLock);
+  UITraitCollection *known = gTraits;
+  pthread_mutex_unlock(&gTraitsLock);
+  if (known) return known;
   readLaunch();
   BOOL wide = UIInterfaceOrientationIsLandscape(ApxOrientation);
   if (!gTextSize) gTextSize = UIContentSizeCategoryLarge;
@@ -129,7 +141,7 @@ UITraitCollection *ApxMainTraits(void) {
     m.legibilityWeight = UILegibilityWeightRegular;
     m.activeAppearance = UIUserInterfaceActiveAppearanceActive;
   }];
-  gTraits = t;
+  if (apx_is_main_thread()) swapTraits(t);  // another thread may have begun before a change and be late
   return t;
 }
 void ApxTraitsUpdate(void (^change)(void)) {
@@ -137,7 +149,7 @@ void ApxTraitsUpdate(void (^change)(void)) {
   change();
   const char *dark = apx_param("appearance");
   gStyle = dark && strcasecmp(dark, "dark") == 0 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-  gTraits = nil;
+  swapTraits(nil);
   if ([ApxMainTraits() isEqual:before]) return;
   ApxCASetDirty();
   for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
@@ -147,7 +159,7 @@ static void setScreen(Screen s) {
   gModel = s.model;
   gScale = s.scale;
   ApxOrientation = s.orientation;
-  gTraits = nil;
+  swapTraits(nil);
 }
 // The controllers hear of it before it happens. The windows then have their new size at once: only what the app animates
 // alongside takes time. NO when `change` did nothing.
@@ -155,7 +167,7 @@ static BOOL changeScreen(BOOL (^change)(void)) {
   UITraitCollection *before = ApxMainTraits(), *traits;
   Screen old = {gModel, gScale, ApxOrientation}, new;
   if (!change()) return NO;
-  gTraits = nil;
+  swapTraits(nil);
   traits = ApxMainTraits();
   new = (Screen){gModel, gScale, ApxOrientation};
   CGSize size = points();

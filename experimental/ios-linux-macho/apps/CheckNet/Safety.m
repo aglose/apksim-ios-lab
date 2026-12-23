@@ -210,6 +210,16 @@ static NSURL *untrusted(NSString *host, NSString *path) {
   if (host) u.host = host;
   return u.URL;
 }
+@interface TaskDoorman : NSObject <NSURLSessionTaskDelegate>
+@property int asked;
+@end
+@implementation TaskDoorman
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didReceiveChallenge:(NSURLAuthenticationChallenge *)c
+    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
+  self.asked++;
+  done(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:c.protectionSpace.serverTrust]);
+}
+@end
 void CheckOwnTrust(void) {
   Doorman *doorman = [Doorman new];
   NSURLSession *s = with(doorman);
@@ -247,6 +257,20 @@ void CheckOwnTrust(void) {
   EQI(get(with(other), untrusted(nil, @"/text")).error.code, NSURLErrorServerCertificateUntrusted);
   EQI(get(with(other), secure(@"/text")).response.statusCode, 200);
   EQI(other.status, errSecSuccess);
+  // Nor does what a task's own delegate accepts hold for the others of its session, which have not been asked.
+  s = with(other);
+  TaskDoorman *own = [TaskDoorman new];
+  for (int i = 0; i < 2; i++) {
+    NSURLSessionDataTask *t = [s dataTaskWithURL:untrusted(nil, @"/text")];
+    t.delegate = own;
+    [t resume];
+    OK(Wait(10, ^{ return (BOOL)(t.state == NSURLSessionTaskStateCompleted); }));
+    EQI([(NSHTTPURLResponse *)t.response statusCode], 200);
+    EQI(own.asked, 1);
+    other.asked = 0;
+    EQI(get(s, untrusted(nil, @"/text")).error.code, NSURLErrorServerCertificateUntrusted);
+    EQI(other.asked, 1);
+  }
 }
 // Through the proxy, which knows the names. App Transport Security: only allowed.test has an exception in Info.plist.
 void CheckOwnTrustByName(void) {
@@ -268,7 +292,7 @@ static NSString *methodOf(NSURLProtectionSpace *p) {
 @property(strong) NSHTTPURLResponse *response;
 @property(strong) NSURLCredential *credential;
 @property(copy) NSURLRequest * (^choose)(NSURLRequest *, NSURLResponse *);
-@property BOOL done, refuse, uncached, twice;
+@property BOOL done, refuse, uncached, twice, careful;  // careful: leaves a certificate to the system
 @property(strong) NSURLAuthenticationChallenge *challenge;
 @end
 @implementation Old
@@ -319,7 +343,7 @@ static NSString *methodOf(NSURLProtectionSpace *p) {
   [self say:[NSString stringWithFormat:@"%@%ld", methodOf(p), (long)c.previousFailureCount]];
   self.challenge = c;
   NSURLCredential *with = c.previousFailureCount ? nil : self.credential;
-  if (p.serverTrust) with = [NSURLCredential credentialForTrust:p.serverTrust];
+  if (p.serverTrust && !self.careful) with = [NSURLCredential credentialForTrust:p.serverTrust];
   if (self.refuse) [c.sender cancelAuthenticationChallenge:c];
   else if (with) [c.sender useCredential:with forAuthenticationChallenge:c];
   else [c.sender continueWithoutCredentialForAuthenticationChallenge:c];
@@ -384,6 +408,17 @@ static void run(Old *old, id what) {
   if (!Wait(10, ^{ return old.done; })) Report("Safety.m", __LINE__, @"the connection did not end", old.log);
 }
 static NSString *text(Old *old) { return [[NSString alloc] initWithData:old.data encoding:NSUTF8StringEncoding]; }
+void CheckOldTrust(void) {
+  for (int i = 0; i < 2; i++) {
+    OldModern *lenient = [OldModern new], *strict = [OldModern new];  // one class, and only one of them accepts
+    run(lenient, untrusted(nil, @"/text"));
+    EQ(text(lenient), @"hello");
+    strict.careful = YES;
+    run(strict, untrusted(nil, @"/text"));
+    EQI(strict.error.code, NSURLErrorServerCertificateUntrusted);
+    EQ(strict.log, @"send0:/text ServerTrust0 error-1202 ");
+  }
+}
 
 void CheckConnection(void) {
   Old *old = [Old new];

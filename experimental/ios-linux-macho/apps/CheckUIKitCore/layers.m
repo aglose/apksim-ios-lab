@@ -227,6 +227,35 @@ static void implicit(void) {
   [CATransaction setCompletionBlock:^{ done = YES; }];
   [CATransaction commit];
   CHECK(spinUntil(^{ return done; }), "completion without animations", "never");
+
+  // Paths have no implicit animation: the new one is there at once.
+  CAShapeLayer *shape = [CAShapeLayer layer];
+  shape.path = shape.shadowPath = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 10, 10)].CGPath;
+  [stage.layer addSublayer:shape];
+  spin(0.02);
+  UIBezierPath *oval = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 40, 40)];
+  shape.path = shape.shadowPath = oval.CGPath;
+  shape.lineWidth = 3;
+  SAME(shape.animationKeys, @[ @"lineWidth" ], "implicit animations of a shape");
+  CAShapeLayer *seen = (CAShapeLayer *)shape.presentationLayer;
+  CHECK(CGPathEqualToPath(seen.path, oval.CGPath) && CGPathEqualToPath(seen.shadowPath, oval.CGPath),
+        "a new path is shown at once", "the old one is");
+  UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 50, 50)];
+  v.layer.shadowPath = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 10, 10)].CGPath;
+  [stage addSubview:v];
+  spin(0.02);
+  freeze();
+  [UIView animateWithDuration:1
+                        delay:0
+                      options:UIViewAnimationOptionCurveLinear
+                   animations:^{
+                     v.layer.shadowPath = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 30, 30)].CGPath;
+                   }
+                   completion:nil];
+  at(0.5);
+  NEAR(CGPathGetBoundingBox(v.layer.presentationLayer.shadowPath).size.width, 20, 0.1,
+       "a shadow path in a view's block");
+  thaw();
 }
 
 @interface Stops : NSObject <CAAnimationDelegate>
@@ -275,6 +304,66 @@ static void explicitly(void) {
   [l removeAllAnimations];
   spin(0.02);
   SAME([Calls take], @"stop0", "removed before it ended");
+
+  // No transaction waits for an animation of a layer that no window has. It runs once the layer is in one.
+  CALayer *apart = box(0, 0, 50, 50, nil);
+  __block BOOL done = NO;
+  [CATransaction begin];
+  [CATransaction setCompletionBlock:^{ done = YES; }];
+  [apart addAnimation:a forKey:@"x"];
+  [CATransaction commit];
+  CHECK(spinUntil(^{ return done; }), "a transaction with an animation of a layer without a window", "it never ends");
+  SAME(apart.animationKeys, @[ @"x" ], "the animation stays on the layer");
+  SAME([Calls take], @"", "and has not started");
+  [stage.layer addSublayer:apart];
+  spin(0.02);
+  SAME([Calls take], @"start", "it starts when the layer is in a window");
+  [apart removeAllAnimations];
+  spin(0.02);
+  [Calls take];
+  // One that gets there before the transaction is over is waited for.
+  done = NO;
+  a.duration = 0.05;
+  apart = box(0, 0, 50, 50, nil);
+  [CATransaction begin];
+  [CATransaction setCompletionBlock:^{
+    done = YES;
+    [Calls add:@"done"];
+  }];
+  [apart addAnimation:a forKey:@"x"];
+  [CATransaction flush];
+  [stage.layer addSublayer:apart];
+  [CATransaction commit];
+  CHECK(spinUntil(^{ return done; }), "a transaction whose layer came into a window late", "it never ends");
+  SAME([Calls take], @"start stop1 done", "its animation ends first");
+
+  // Two paths with the same box throw two shadows, also while one becomes the other.
+  UIBezierPath *lower = [UIBezierPath bezierPath], *upper = [UIBezierPath bezierPath];
+  [lower moveToPoint:CGPointMake(0, 0)];
+  [lower addLineToPoint:CGPointMake(40, 40)];
+  [lower addLineToPoint:CGPointMake(0, 40)];
+  [upper moveToPoint:CGPointMake(0, 0)];
+  [upper addLineToPoint:CGPointMake(40, 40)];
+  [upper addLineToPoint:CGPointMake(40, 0)];
+  CALayer *shade = box(0, 0, 40, 40, nil);
+  shade.shadowOpacity = 1;
+  shade.shadowRadius = 0;
+  shade.shadowOffset = CGSizeZero;
+  shade.shadowPath = lower.CGPath;
+  [stage.layer addSublayer:shade];
+  spin(0.02);
+  CAKeyframeAnimation *turn = [CAKeyframeAnimation animationWithKeyPath:@"shadowPath"];
+  turn.values = @[ (__bridge id)lower.CGPath, (__bridge id)upper.CGPath ];
+  turn.calculationMode = kCAAnimationDiscrete;
+  turn.duration = 1;
+  freeze();
+  [shade addAnimation:turn forKey:nil];
+  at(0.1);
+  PIXEL(shade.presentationLayer, 5, 35, 0, 0, 0, 255, "the shadow of the first path");
+  at(0.9);
+  PIXEL(shade.presentationLayer, 5, 35, 0, 0, 0, 0, "the shadow of the second is not in its place");
+  PIXEL(shade.presentationLayer, 35, 5, 0, 0, 0, 255, "but in its own");
+  thaw();
   CHECK(l.presentationLayer.position.x == 25, "removeAllAnimations", "%g", l.presentationLayer.position.x);
 
   // A layer that stands still, scrubbed by its time offset.
@@ -326,6 +415,258 @@ static void explicitly(void) {
   CHECK(fabsf(c[0] - 0.42f) < 1e-6 && c[1] == 0, "ease in, ease out", "%g %g", c[0], c[1]);
 }
 
+// What a view shows on the screen, animations and all.
+static Px onView(UIView *v, double x, double y) {
+  UIGraphicsBeginImageContextWithOptions(v.bounds.size, YES, 1);
+  [v drawViewHierarchyInRect:v.bounds afterScreenUpdates:NO];
+  CGImageRef cg = UIGraphicsGetImageFromCurrentImageContext().CGImage;
+  UIGraphicsEndImageContext();
+  CALayer *l = box(0, 0, CGImageGetWidth(cg), CGImageGetHeight(cg), nil);
+  l.contents = (__bridge id)cg;
+  return pixelOf(l, x, y);
+}
+static Px onStage(double x, double y) { return onView(stage, x, y); }
+#define SHOWN(x, y, R, G, B, name) \
+  do { \
+    Px p_ = onStage(x, y); \
+    CHECK(like(p_, R, G, B, 255), name, "got %d,%d,%d", p_.r, p_.g, p_.b); \
+  } while (0)
+
+// Hidden and transparent are states of a layer like any other: a transition leads to them and away from them.
+static void comesAndGoes(CATransition *fade) {
+  UIView *paper = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 40)];
+  UIView *v = [[UIView alloc] initWithFrame:paper.bounds];
+  UIView *inner = [[UIView alloc] initWithFrame:CGRectMake(20, 0, 20, 40)];
+  v.backgroundColor = [UIColor blackColor];
+  inner.backgroundColor = [UIColor redColor];
+  paper.backgroundColor = [UIColor whiteColor];
+  [v addSubview:inner];
+  [paper addSubview:v];
+  [stage addSubview:paper];
+  // The grey of the black half: 255 is the paper.
+  struct { BOOL hidden; double alpha; int before, half, now; const char *name; } to[] = {
+      {YES, 1, 0, 128, 255, "a view that hides"},        {NO, 1, 255, 128, 0, "a view that shows again"},
+      {NO, 0.4, 0, 77, 153, "a view that gets lighter"}, {NO, 0, 153, 204, 255, "a view that gets clear"},
+      {NO, 1, 255, 128, 0, "a clear view that shows"}};
+  static const char *const hows[] = {"changed before", "changed after", "in transitionWithView:"};
+  static const char *const whens[] = {"at first", "halfway", "at last"};
+  for (int how = 0; how < 3; how++) {
+    for (size_t i = 0; i < sizeof to / sizeof *to; i++) {
+      BOOL hidden = to[i].hidden;
+      double alpha = to[i].alpha;
+      void (^change)(void) = ^{
+        v.hidden = hidden;
+        v.alpha = alpha;
+      };
+      freeze();
+      if (how == 1) [v.layer addAnimation:fade forKey:nil];
+      if (how < 2) change();
+      if (how == 0) [v.layer addAnimation:fade forKey:nil];
+      if (how == 2) {
+        [UIView transitionWithView:v duration:1
+                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionCurveLinear
+                        animations:change completion:nil];
+      }
+      int greys[] = {to[i].before, to[i].half, to[i].now};
+      for (int k = 0; k < 3; k++) {
+        if (k < 2) at(k * 0.5);
+        else thaw();
+        int grey = greys[k];
+        Px black = onView(paper, 10, 10), red = onView(paper, 30, 10);
+        CHECK(like(black, grey, grey, grey, 255) && like(red, 255, grey, grey, 255), to[i].name,
+              "%s, %s: got %d,%d,%d and %d,%d,%d, not %d", hows[how], whens[k], black.r, black.g, black.b, red.r, red.g,
+              red.b, grey);
+      }
+    }
+  }
+  [paper removeFromSuperview];
+}
+
+// A transition fades from what the last commit showed, whether the change comes before it or after it.
+static void transitions(void) {
+  UIColor *was = stage.backgroundColor;
+  stage.backgroundColor = [UIColor whiteColor];
+  UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 60)];
+  UIView *red = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 20, 60)];
+  UIView *blue = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 20, 60)];
+  red.backgroundColor = [UIColor redColor];
+  blue.backgroundColor = [UIColor blueColor];
+  CAShapeLayer *shape = [CAShapeLayer layer];
+  UIBezierPath *high = [UIBezierPath bezierPathWithRect:CGRectMake(40, 0, 20, 30)];
+  UIBezierPath *low = [UIBezierPath bezierPathWithRect:CGRectMake(40, 30, 20, 30)];
+  shape.fillColor = [UIColor blackColor].CGColor;
+  [v.layer addSublayer:shape];
+  [stage addSubview:v];
+  CATransition *fade = [CATransition animation];
+  fade.duration = 1;
+  for (int after = 0; after < 2; after++) {
+    [blue removeFromSuperview];
+    [v addSubview:red];
+    v.backgroundColor = [UIColor greenColor];
+    shape.path = high.CGPath;
+    [v.layer removeAllAnimations];
+    spin(0.02);
+    freeze();
+    [CATransaction flush];
+    if (after) [v.layer addAnimation:fade forKey:nil];
+    [red removeFromSuperview];
+    [v addSubview:blue];
+    v.backgroundColor = [UIColor whiteColor];
+    shape.path = low.CGPath;
+    if (!after) [v.layer addAnimation:fade forKey:nil];
+    at(0);
+    SHOWN(10, 10, 255, 0, 0, "at the start of a transition: the view that was removed");
+    SHOWN(30, 10, 0, 255, 0, "at the start of a transition: the old background");
+    SHOWN(50, 10, 0, 0, 0, "at the start of a transition: the old path");
+    SHOWN(50, 50, 0, 255, 0, "at the start of a transition: not the new path");
+    at(0.5);
+    SHOWN(10, 10, 128, 0, 128, "halfway through a transition: both views");
+    SHOWN(30, 10, 128, 255, 128, "halfway through a transition: both backgrounds");
+    SHOWN(50, 50, 0, 128, 0, "halfway through a transition: the new path");
+    thaw();
+    SHOWN(10, 10, 0, 0, 255, "after a transition");
+    CHECK(blue.superview == v && !red.superview && v.layer.sublayers.count == 2 &&
+              CGPathEqualToPath(shape.path, low.CGPath),
+          "after a transition: the layers", "%d sublayers", (int)v.layer.sublayers.count);
+  }
+  // A layer that is new has nothing to fade from.
+  UIView *late = [[UIView alloc] initWithFrame:CGRectMake(70, 0, 20, 20)];
+  late.backgroundColor = [UIColor blackColor];
+  freeze();
+  [stage addSubview:late];
+  [late.layer addAnimation:fade forKey:nil];
+  at(0);
+  SHOWN(80, 10, 255, 255, 255, "at the start of a new layer's transition");
+  at(0.5);
+  SHOWN(80, 10, 128, 128, 128, "halfway through a new layer's transition");
+  thaw();
+  [late removeFromSuperview];
+  [v removeFromSuperview];
+  comesAndGoes(fade);
+  stage.backgroundColor = was;
+}
+
+// Trees of layers are made and drawn on other threads while the main one commits its own.
+static BOOL drawsElsewhere(int seed) {
+  CALayer *all = box(0, 0, 40, 40, [UIColor whiteColor]), *deep = all;
+  for (int i = 0; i < 20; i++) {
+    CALayer *next = box(0, 0, 40, 40, i % 2 ? [UIColor redColor] : [UIColor blueColor]);
+    [deep addSublayer:next];
+    deep = i % 3 ? next : all;
+  }
+  CAShapeLayer *half = [CAShapeLayer layer];
+  half.path = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 40, 20)].CGPath;
+  all.mask = half;
+  UIView *view = [[UIView alloc] initWithFrame:CGRectMake(20, 0, 20, 40)];
+  view.backgroundColor = [UIColor greenColor];
+  [all addSublayer:view.layer];
+  if (seed % 4 == 0) {
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    a.toValue = @0;
+    [deep addAnimation:a forKey:@"fade"];
+  }
+  Px left = pixelOf(all, 5, 5), right = pixelOf(all, 25, 5), below = pixelOf(all, 5, 30);
+  return like(left, 255, 0, 0, 255) && like(right, 0, 255, 0, 255) && like(below, 0, 0, 0, 0);
+}
+// Goes away together with the layer that has it. The main thread has no business with the layers of another one: if it
+// is the last to let go of one, it held it, and could as well have been on its way up through parents that are gone.
+@interface Mark : NSObject
+@end
+static int gStrayed;
+@implementation Mark
+- (void)dealloc {
+  if ([NSThread isMainThread]) gStrayed++;
+}
+@end
+static void movesElsewhere(void) {
+  CALayer *top = [CALayer layer], *deep = top;
+  for (int i = 0; i < 300; i++) {
+    CALayer *next = [CALayer layer];
+    [deep addSublayer:next];
+    deep = next;
+  }
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  a.toValue = @0;
+  for (int i = 0; i < 1000; i++) {
+    @autoreleasepool {
+      CALayer *l = i % 2 ? [CALayer layer] : [CAEmitterLayer layer], *parent = [CALayer layer];
+      [l setValue:[Mark new] forKey:@"mark"];
+      if (i % 2) [l addAnimation:a forKey:nil];
+      else ((CAEmitterLayer *)l).emitterCells = @[ [CAEmitterCell emitterCell] ];
+      [deep addSublayer:parent];
+      [parent addSublayer:l];
+      [parent removeFromSuperlayer];
+      parent = nil;
+      [deep addSublayer:l];
+      [l removeFromSuperlayer];
+    }
+  }
+}
+static void elsewhere(void) {
+  __block int wrong = 0;
+  __block UIUserInterfaceStyle inside = 0;
+  dispatch_group_t group = dispatch_group_create();
+  dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  dispatch_group_async(group, queue, ^{
+    UITraitCollection *dark = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark];
+    [dark performAsCurrentTraitCollection:^{
+      inside = [UITraitCollection currentTraitCollection].userInterfaceStyle;
+    }];
+  });
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  CHECK(inside == UIUserInterfaceStyleDark, "every thread has current traits", "%d", (int)inside);
+  for (int t = 0; t < 3; t++) {
+    dispatch_group_async(group, queue, ^{
+      for (int i = 0; i < 150; i++) {
+        @autoreleasepool {
+          if (!drawsElsewhere(i)) __sync_fetch_and_add(&wrong, 1);
+        }
+      }
+      movesElsewhere();
+    });
+  }
+  CALayer *l = box(0, 0, 50, 50, nil);
+  [stage.layer addSublayer:l];
+  while (dispatch_group_wait(group, DISPATCH_TIME_NOW)) {
+    @autoreleasepool {
+      for (int i = 0; i < 20; i++) [l addSublayer:box(i, i, 5, 5, [UIColor redColor])];
+      [CATransaction begin];
+      [CATransaction setDisableActions:YES];
+      l.sublayers = nil;
+      [CATransaction commit];
+      [CATransaction flush];
+    }
+  }
+  spin(0);
+  CHECK(!wrong, "layers drawn on other threads", "%d pictures of 450 are wrong", wrong);
+  CHECK(!gStrayed, "layers that other threads let go", "%d of 3000 were in use by the main one", gStrayed);
+  [l removeFromSuperlayer];
+
+  // What another thread made runs from the commit that finds it in a window, in a mask as well.
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  a.fromValue = @1;
+  a.toValue = @0;
+  a.duration = 1;
+  CALayer *shown = box(0, 0, 40, 40, nil), *made = box(0, 0, 40, 40, nil), *deep = box(0, 0, 40, 40, nil);
+  CALayer *mask = box(0, 0, 40, 40, [UIColor blackColor]);
+  [stage.layer addSublayer:shown];
+  freeze();
+  dispatch_group_async(group, queue, ^{
+    [made addSublayer:deep];
+    deep.mask = mask;
+    for (CALayer *each in @[ deep, mask, shown ]) [each addAnimation:a forKey:nil];
+  });
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  [stage.layer addSublayer:made];
+  at(0);
+  at(0.5);
+  for (CALayer *each in @[ deep, mask, shown ])
+    NEAR(each.presentationLayer.opacity, 0.5, 0.01, "an animation that another thread added");
+  thaw();
+  [made removeFromSuperlayer];
+  [shown removeFromSuperlayer];
+}
+
 static void places(void) {
   CALayer *p = box(10, 10, 100, 100, nil), *c = box(20, 20, 50, 50, nil), *top = box(30, 30, 50, 50, nil);
   [p addSublayer:c];
@@ -346,4 +687,6 @@ void layers(void) {
   places();
   implicit();
   explicitly();
+  transitions();
+  elsewhere();
 }

@@ -1,7 +1,9 @@
 """The app checks bitmaps and numbers itself; here is what reaches the screen of a drawn view and of an image view."""
 
 # What the app does on purpose and the kit has no answer for.
-GAPS = ["-[NSAttributedString initWithData:options:documentAttributes:error:]: RTF"]
+GAPS = ["-[NSAttributedString initWithData:options:documentAttributes:error:]: RTF",
+        "image: a side of more than 32767 pixels, or more than 100 million of them",
+        "image: a frame of an animation that needs billions of pixels of the frames before it"]
 
 RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
 PIXELS = ((10, 10, RED), (190, 190, BLUE), (100, 100, GREEN), (66, 66, RED),
@@ -11,6 +13,7 @@ PIXELS = ((10, 10, RED), (190, 190, BLUE), (100, 100, GREEN), (66, 66, RED),
 def check(app):
     line = app.wait_for("the result", lambda: next((s for s in app.log if s.endswith(" failed")), None))
     app.expect(line.endswith(", 0 failed"), "\n".join([s for s in app.log if s.startswith("FAIL")] + [line]))
+    app.expect(app.gaps() >= set(GAPS), f"only {app.gaps()} were reported")
     app.settle()
     width, height, size, rows = app.pixels()
     for name in ("Drawn", "Image"):

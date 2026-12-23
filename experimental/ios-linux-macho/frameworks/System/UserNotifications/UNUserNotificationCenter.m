@@ -73,8 +73,15 @@
 enum { AllOptions = UNAuthorizationOptionBadge | UNAuthorizationOptionSound | UNAuthorizationOptionAlert };
 enum { MaxPending = 64 };
 
+@interface UNUserNotificationCenter ()
+- (void)_apxLoad;
+@end
+static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
+static UNUserNotificationCenter *gCenter;  // with the lock held
+static void load(void) { [gCenter _apxLoad]; }
+__attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load); }
+
 @implementation UNUserNotificationCenter {
-  os_unfair_lock _lock;
   dispatch_queue_t _callouts;
   NSMutableArray<ApxPending *> *_pending;
   NSMutableArray<UNNotification *> *_delivered;
@@ -91,11 +98,18 @@ enum { MaxPending = 64 };
 }
 - (instancetype)initApx {
   if (!(self = [super init])) return nil;
-  _lock = OS_UNFAIR_LOCK_INIT;
   _callouts = dispatch_queue_create("com.apple.usernotifications.UNUserNotificationServiceConnection.call-out", NULL);
+  _categories = [NSSet set];
+  os_unfair_lock_lock(&gLock);
+  [self _apxLoad];
+  gCenter = self;
+  os_unfair_lock_unlock(&gLock);
+  [self _apxMissed];
+  return self;
+}
+- (void)_apxLoad {  // with the lock held
   _pending = [NSMutableArray array];
   _delivered = [NSMutableArray array];
-  _categories = [NSSet set];
   NSDictionary *saved = ApxStoreRead(@"notifications");
   _asked = [saved[@"asked"] unsignedIntegerValue];
   for (NSDictionary *d in saved[@"pending"]) {
@@ -106,14 +120,20 @@ enum { MaxPending = 64 };
     [_pending addObject:p];
   }
   for (NSDictionary *d in saved[@"delivered"]) [_delivered addObject:[[UNNotification alloc] initWithApxPlist:d]];
-  [self _apxMissed];
-  ApxOnMain(^{ [self _apxArm]; });
-  return self;
+  BOOL imported = gCenter != nil;
+  ApxOnMain(^{
+    if (imported) {
+      ApxBannerWithdraw(nil);
+      [self _apxMissed];
+    }
+    [self _apxArm];
+  });
 }
 // Due while the app did not run.
 - (void)_apxMissed {
   NSDate *now = [NSDate date];
   BOOL allowed = [self _apxStatus] >= UNAuthorizationStatusAuthorized, changed = NO;
+  os_unfair_lock_lock(&gLock);
   for (ApxPending *p in [_pending copy]) {
     if (!p->_fires || [p->_fires compare:now] == NSOrderedDescending) continue;
     changed = YES;
@@ -123,8 +143,9 @@ enum { MaxPending = 64 };
     if (!p->_fires) [_pending removeObjectIdenticalTo:p];
   }
   if (changed) [self _apxSave];
+  os_unfair_lock_unlock(&gLock);
 }
-- (void)_apxSave {  // with the lock held, or from init
+- (void)_apxSave {  // with the lock held
   NSMutableArray *pending = [NSMutableArray array], *delivered = [NSMutableArray array];
   for (ApxPending *p in _pending) {
     NSMutableDictionary *d = [NSMutableDictionary dictionaryWithObject:p->_added forKey:@"added"];
@@ -161,10 +182,10 @@ enum { MaxPending = 64 };
 - (void)_apxSetSettings:(UIUserNotificationSettings *)settings { _settings = settings; }
 - (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options
                       completionHandler:(void (^)(BOOL, NSError *))done {
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   _asked |= options & ~(NSUInteger)UNAuthorizationOptionProvisional;
   [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   void (^answer)(NSInteger) = ^(NSInteger a) {
     NSError *error =
         a > 0
@@ -194,23 +215,23 @@ enum { MaxPending = 64 };
 }
 - (void)getNotificationSettingsWithCompletionHandler:(void (^)(UNNotificationSettings *))done {
   dispatch_async(_callouts, ^{
-    os_unfair_lock_lock(&self->_lock);
+    os_unfair_lock_lock(&gLock);
     UNAuthorizationOptions asked = self->_asked;
-    os_unfair_lock_unlock(&self->_lock);
+    os_unfair_lock_unlock(&gLock);
     // Granted from outside (--permissions grant) before the app asked: everything is on.
     done([[UNNotificationSettings alloc] initWithApxStatus:[self _apxStatus] asked:asked ?: AllOptions]);
   });
 }
 - (void)setNotificationCategories:(NSSet<UNNotificationCategory *> *)categories {
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   _categories = [categories copy] ?: [NSSet set];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
 }
 - (void)getNotificationCategoriesWithCompletionHandler:(void (^)(NSSet<UNNotificationCategory *> *))done {
   dispatch_async(_callouts, ^{
-    os_unfair_lock_lock(&self->_lock);
+    os_unfair_lock_lock(&gLock);
     NSSet *categories = self->_categories;
-    os_unfair_lock_unlock(&self->_lock);
+    os_unfair_lock_unlock(&gLock);
     done(categories);
   });
 }
@@ -245,14 +266,14 @@ enum { MaxPending = 64 };
   NSError *error =
       code ? [NSError errorWithDomain:UNErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : why}] : nil;
   if (!error) {
-    os_unfair_lock_lock(&_lock);
+    os_unfair_lock_lock(&gLock);
     [self _apxRemovePending:@[ request.identifier ]];
     if (trigger) {
       [_pending addObject:p];
       while (_pending.count > MaxPending) [self _apxForgetLatest];
     }
     [self _apxSave];
-    os_unfair_lock_unlock(&_lock);
+    os_unfair_lock_unlock(&gLock);
     ApxOnMain(^{
       if (trigger) [self _apxArm];
       else [self _apxDeliver:p->_request];
@@ -270,53 +291,53 @@ enum { MaxPending = 64 };
 }
 - (NSArray<UNNotificationRequest *> *)_apxPendingRequests {
   NSMutableArray *all = [NSMutableArray array];
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   for (ApxPending *p in _pending) [all addObject:p->_request];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   return all;
 }
 - (void)getPendingNotificationRequestsWithCompletionHandler:(void (^)(NSArray<UNNotificationRequest *> *))done {
   dispatch_async(_callouts, ^{
     NSMutableArray *all = [NSMutableArray array];
-    os_unfair_lock_lock(&self->_lock);
+    os_unfair_lock_lock(&gLock);
     for (ApxPending *p in self->_pending) [all addObject:p->_request];
-    os_unfair_lock_unlock(&self->_lock);
+    os_unfair_lock_unlock(&gLock);
     done(all);
   });
 }
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString *> *)identifiers {
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   [self _apxRemovePending:[identifiers copy]];
   [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
 }
 - (void)removeAllPendingNotificationRequests {
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   [_pending removeAllObjects];
   [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
 }
 - (void)getDeliveredNotificationsWithCompletionHandler:(void (^)(NSArray<UNNotification *> *))done {
   dispatch_async(_callouts, ^{
-    os_unfair_lock_lock(&self->_lock);
+    os_unfair_lock_lock(&gLock);
     NSArray *all = [self->_delivered copy];
-    os_unfair_lock_unlock(&self->_lock);
+    os_unfair_lock_unlock(&gLock);
     done(all);
   });
 }
 - (void)removeDeliveredNotificationsWithIdentifiers:(NSArray<NSString *> *)identifiers {
   identifiers = [identifiers copy];
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   [self _apxRemoveDelivered:identifiers];
   [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   ApxOnMain(^{ ApxBannerWithdraw(identifiers); });
 }
 - (void)removeAllDeliveredNotifications {
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   [_delivered removeAllObjects];
   [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   ApxOnMain(^{ ApxBannerWithdraw(nil); });
 }
 - (void)setBadgeCount:(NSInteger)count withCompletionHandler:(void (^)(NSError *))done {
@@ -335,10 +356,10 @@ enum { MaxPending = 64 };
   [_timer invalidate];
   _timer = nil;
   NSDate *next = nil;
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   for (ApxPending *p in _pending)
     if (p->_fires && (!next || [p->_fires compare:next] == NSOrderedAscending)) next = p->_fires;
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   if (!next) return;
   _timer = [[NSTimer alloc] initWithFireDate:next interval:0 repeats:NO block:^(NSTimer *t) { [self _apxDue]; }];
   [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
@@ -346,7 +367,7 @@ enum { MaxPending = 64 };
 - (void)_apxDue {
   NSDate *now = [NSDate date];
   NSMutableArray<UNNotificationRequest *> *due = [NSMutableArray array];
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   for (ApxPending *p in [_pending copy]) {
     if (!p->_fires || [p->_fires compare:now] == NSOrderedDescending) continue;
     [due addObject:p->_request];
@@ -354,7 +375,7 @@ enum { MaxPending = 64 };
     if (!p->_fires) [_pending removeObjectIdenticalTo:p];
   }
   if (due.count) [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   for (UNNotificationRequest *r in due) [self _apxDeliver:r];
   [self _apxArm];
 }
@@ -381,7 +402,7 @@ enum { MaxPending = 64 };
 }
 - (void)_apxPresent:(UNNotification *)n options:(UNNotificationPresentationOptions)options {
   UNNotificationContent *c = n.request.content;
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   UNAuthorizationOptions asked = _asked ?: AllOptions;
   UNNotificationCategory *category = nil;
   for (UNNotificationCategory *one in _categories)
@@ -391,7 +412,7 @@ enum { MaxPending = 64 };
     [self _apxAddDelivered:n];
     [self _apxSave];
   }
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   if (c.badge && (options & UNNotificationPresentationOptionBadge) && (asked & UNAuthorizationOptionBadge))
     [UIApplication sharedApplication].applicationIconBadgeNumber = c.badge.integerValue;
   if (!text || !(options & (UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionAlert))) return;
@@ -403,10 +424,10 @@ enum { MaxPending = 64 };
                of:(UNNotification *)n
          category:(UNNotificationCategory *)category
              text:(NSString *)text {
-  os_unfair_lock_lock(&_lock);
+  os_unfair_lock_lock(&gLock);
   [self _apxRemoveDelivered:@[ n.request.identifier ]];
   [self _apxSave];
-  os_unfair_lock_unlock(&_lock);
+  os_unfair_lock_unlock(&gLock);
   BOOL opens = [action isEqualToString:UNNotificationDefaultActionIdentifier];
   for (UNNotificationAction *a in category.actions)
     if ([a.identifier isEqualToString:action]) opens = (a.options & UNNotificationActionOptionForeground) != 0;
