@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
       {"iso", CheckISO}, {"relative", CheckRelative}, {"durations", CheckDurations},
       {"archive", CheckArchive}, {"threads", CheckThreads},
   };
-  const char *only = getenv("CHECK_ONLY");
+  const char *only = getenv("CHECK_ONLY");  // groups to run, with commas
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
     const char *at = only ? strstr(only, groups[i].name) : "";
