@@ -538,6 +538,8 @@ static NSString *stateName(UIGestureRecognizerState s) {
   CGPoint by = [pan translationInView:self.view];
   pan.view.center = CGPointMake(pan.view.center.x + by.x, pan.view.center.y + by.y);
   [pan setTranslation:CGPointZero inView:self.view];
+  if (pan.state == UIGestureRecognizerStateChanged && pan.view.center.x > 350) pan.enabled = NO, pan.enabled = YES;
+  if (pan.state == UIGestureRecognizerStateCancelled) event(@"cancelled, observed %@", _states.lastObject);
   if (pan.state != UIGestureRecognizerStateEnded) return;
   CGPoint v = [pan velocityInView:self.view];
   event(@"at %d, %s, observed %@", (int)pan.view.center.x, v.x > 100 && fabs(v.y) < 20 ? "fast" : "still",

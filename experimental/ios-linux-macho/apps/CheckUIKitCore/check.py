@@ -337,6 +337,7 @@ def check(app):
     screen(app, "thrown")
     same("a view that is thrown", events(app, "swipe 200 700 400 700 150"), ["at 200, fast, observed 1 2 3"])
     same("and one that is put down", events(app, "drag 400 700 200 700 300"), ["at 100, still, observed 1 2 3"])
+    same("and one that is let go in the middle", events(app, "swipe 200 700 760 700 300"), ["cancelled, observed 4"])
     screen(app, "upright")
     same("a turn that the window's controller does not allow", events(app, "rotate left"), ["held 3"])
     same("one that covers the screen decides", events(app, "tap 300 300")[-1:], ["upright 852x393"])
