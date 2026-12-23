@@ -17,6 +17,13 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 @interface NSCoder (NSExtendedCoder)
 - (void)encodeObject:(nullable id)object;
 - (void)encodeRootObject:(id)rootObject;
+- (void)encodeBytes:(nullable const void *)byteaddr length:(NSUInteger)length;
+- (nullable void *)decodeBytesWithReturnedLength:(NSUInteger *)lengthp NS_RETURNS_INNER_POINTER;
+- (void)encodeArrayOfObjCType:(const char *)type count:(NSUInteger)count at:(const void *)array;
+- (void)decodeArrayOfObjCType:(const char *)itemType count:(NSUInteger)count at:(void *)array;
+- (void)decodeValueOfObjCType:(const char *)type at:(void *)data;
+- (void)encodePropertyList:(id)aPropertyList;
+- (nullable id)decodePropertyList;
 - (nullable id)decodeObject;
 - (void)encodeConditionalObject:(nullable id)object;
 @property(readonly) unsigned int systemVersion;
@@ -50,7 +57,15 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 - (nullable NSDictionary *)decodeDictionaryWithKeysOfClass:(Class)keyCls
                                             objectsOfClass:(Class)objectCls
                                                     forKey:(NSString *)key;
+- (nullable NSDictionary *)decodeDictionaryWithKeysOfClasses:(NSSet<Class> *)keyClasses
+                                           objectsOfClasses:(NSSet<Class> *)objectClasses
+                                                     forKey:(NSString *)key;
+- (nullable id)decodeTopLevelObjectAndReturnError:(NSError **)error;
+- (nullable id)decodeTopLevelObjectForKey:(NSString *)key error:(NSError **)error;
 - (nullable id)decodeTopLevelObjectOfClass:(Class)aClass forKey:(NSString *)key error:(NSError **)error;
+- (nullable id)decodeTopLevelObjectOfClasses:(nullable NSSet<Class> *)classes
+                                      forKey:(NSString *)key
+                                       error:(NSError **)error;
 - (nullable id)decodePropertyListForKey:(NSString *)key;
 @property(nullable, readonly, copy) NSSet<Class> *allowedClasses;
 - (void)failWithError:(NSError *)error;
