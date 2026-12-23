@@ -31,6 +31,7 @@ void *apx_thunk_missing(const char *n) { free((void *)n); static long c[8]; retu
 void apx_tlv_get(void) {}
 const ApxSym apx_syms_objc[] = {{NULL, NULL}}, apx_syms_libc[] = {{NULL, NULL}}, apx_syms_dispatch[] = {{NULL, NULL}}, apx_syms_eh[] = {{NULL, NULL}};
 
+void apx_load_reset(void);
 static uint64_t state;
 static uint64_t rnd(uint64_t n) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state % n; }
 static int fuzz(uint64_t seed, int count, const char *path) {
@@ -70,6 +71,7 @@ static int fuzz(uint64_t seed, int count, const char *path) {
       free(img);
     } else if (!message[0]) { fprintf(stderr, "refused without a message\n"); return 1; }
     apx_image_count = 0;
+    apx_load_reset();
   }
   unlink(tmp);
   printf("%s: %d mutations, %d loaded, the others refused; last: %s\n", strrchr(path, '/') + 1, count, loaded, message);
