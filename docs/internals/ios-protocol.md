@@ -198,7 +198,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
 | `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
-| `animscale N` | `ok` | Animation speed scale |
+| `animscale N` | `ok` | Animation speed scale, `0` for (nearly) none. It is set on the app's windows of the moment: not on one opened later, nor after `restart`. On `coresim` the injected shim sets it, and the reply is an error when that does not answer |
 | `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
 | `network [status\|online\|offline\|proxy HOST:PORT\|proxy off]` | `ok`, the status or `error: ...` | What a runner applies itself. The conditions (`3g`, `lossy`, `latency MS`, `bandwidth KBPS`, `failures`, ...) are `StandaloneProxy`'s: `apksim serve` hands every `network` command to it when a session has one, and a runner answers an error to them. On `coresim`, `offline` and `proxy` need the hooks an app gets at launch when a network option is given; without them the reply is an error and `restart` applies the change |
 

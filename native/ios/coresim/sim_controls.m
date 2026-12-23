@@ -38,7 +38,6 @@ struct ApksimSimControls {
   char timezone_name[64];
   char network_mode[64];
   char exit_reason[256];
-  double anim_scale;
   bool locked;
 
   // Serializes command execution & mutable control metadata across concurrent connections.
@@ -352,7 +351,6 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
   snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", [NSTimeZone systemTimeZone].name.UTF8String ?: "UTC");
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
-  c->anim_scale = 1.0;
 
   pthread_mutex_init(&c->cmd_lock, NULL);
   pthread_mutex_init(&c->logcat_lock, NULL);
@@ -1124,8 +1122,19 @@ static int handle_command_locked(ApksimSimControls *c,
   }
 
   if (strcmp(cmd, "animscale") == 0) {
-    if (argc >= 2) c->anim_scale = atof(argv[1]);
-    snprintf(reply_buf, reply_cap, "ok");
+    char *end = NULL;
+    double scale = (argc > 1) ? strtod(argv[1], &end) : 0;
+    if (argc < 2 || end == argv[1] || *end) {
+      snprintf(reply_buf, reply_cap, "error: usage: animscale N");
+      return 0;
+    }
+    char line[64];
+    snprintf(line, sizeof(line), "animscale %g", scale);
+    char *live = sim_a11y_query_shim(c->pool, line);
+    bool ok = live && strcmp(live, "ok") == 0;
+    free(live);
+    snprintf(reply_buf, reply_cap, "%s",
+             ok ? "ok" : "error: animscale needs the library in the app, which does not answer");
     return 0;
   }
 
