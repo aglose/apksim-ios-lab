@@ -57,7 +57,12 @@ static void blocks(void) {
   thaw();
 
   [UIView animateWithDuration:0.2 animations:^{
-    [UIView performWithoutAnimation:^{ v.center = CGPointMake(100, 100); }];
+    [UIView performWithoutAnimation:^{
+      BOOL old = [UIView areAnimationsEnabled];
+      [UIView setAnimationsEnabled:NO];
+      v.center = CGPointMake(100, 100);
+      [UIView setAnimationsEnabled:old];
+    }];
     CHECK([UIView areAnimationsEnabled], "areAnimationsEnabled", "NO");
   }];
   CHECK(v.layer.animationKeys.count == 0, "performWithoutAnimation:", "%lu",

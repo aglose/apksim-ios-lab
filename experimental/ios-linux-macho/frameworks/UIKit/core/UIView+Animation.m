@@ -223,10 +223,16 @@ static ApxAnimState *makeState(double duration, double delay, UIViewAnimationOpt
   s->_autoreverses = (options & UIViewAnimationOptionAutoreverse) != 0;
   return s;
 }
+// In a block that does not animate, areAnimationsEnabled is NO: what an app puts back there with setAnimationsEnabled: counts
+// only up to its end.
 static void run(ApxAnimState *s, void (^block)(void)) {
+  BOOL disabled = gDisabled;
   ApxAnimPush(s);
   if (block) block();
   ApxAnimPop();
+  if (s->_enabled || gDisabled == disabled) return;
+  gDisabled = disabled;
+  ApxViewAnimationActive = animates(ApxAnimCurrent());
 }
 
 @implementation UIView (UIViewAnimation)
