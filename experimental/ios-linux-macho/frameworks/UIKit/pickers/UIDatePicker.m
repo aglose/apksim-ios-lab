@@ -10,6 +10,7 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 @property(nonatomic) UIDatePickerMode opens;
 @end
 @implementation ApxDatePill
+- (BOOL)_apxActsOnTap { return YES; }
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) {
     self.backgroundColor = UIColor.tertiarySystemFillColor;

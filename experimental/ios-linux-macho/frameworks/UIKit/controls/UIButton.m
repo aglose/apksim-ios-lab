@@ -33,6 +33,7 @@ typedef NS_ENUM(NSInteger, Slot) {
   BOOL _configured, _staleConfiguration;
 }
 @dynamic tintColor, showsMenuAsPrimaryAction;
+- (BOOL)_apxActsOnTap { return YES; }
 
 - (void)_apxSetUp {
   _adjustsImageWhenDisabled = _adjustsImageWhenHighlighted = YES;

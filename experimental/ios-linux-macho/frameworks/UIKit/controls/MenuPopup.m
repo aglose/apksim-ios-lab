@@ -12,6 +12,7 @@
 @property(nonatomic, strong) UIMenuElement *element;
 @end
 @implementation ApxMenuRow
+- (BOOL)_apxActsOnTap { return YES; }
 - (void)setHighlighted:(BOOL)on {
   [super setHighlighted:on];
   self.backgroundColor = on ? UIColor.tertiarySystemFillColor : nil;

@@ -157,8 +157,23 @@ def check(app):
     screen(app, "nested")
     same("a button in a view with a tap recognizer", events(app, "tap-text Inside"), ["button Inside"])
     same("beside the button", events(app, f"tap {px(300, 350)}"), ["card ended"])
+    same("a control without a default action", sorted(events(app, f"tap {px(290, 175)}")),
+         ["cancel", "card ended", "down highlighted=1"])
     both = squeeze(events(app, f"swipe {px(200, 600, 200, 500)} 300"))
     same("two pans together", sorted({e.split()[0] for e in both if "began" in e}), ["inner", "outer"])
+
+    screen(app, "defaults")
+    for name, x, y in (("UISwitch", 65, 115), ("UIStepper", 110, 175), ("UISegmentedControl", 200, 240),
+                       ("UIPageControl", 220, 300), ("field editing", 100, 360)):
+        pause()
+        same(f"a tap on {name} is its own", events(app, f"tap {px(x, y)}"), [name])
+    app.cmd("key ESCAPE")
+    app.settle()
+    same("a tap on a slider is not", events(app, f"tap {px(150, 420)}"), ["card ended"])
+    pause()
+    same("a swipe of its thumb is", squeeze(events(app, f"swipe {px(55, 420, 200, 420)} 100")), ["UISlider"])
+    same("a swipe beside it", events(app, f"swipe {px(250, 180, 360, 180)} 100"), ["swipe ended"])
+    same("the thumb of a switch in a view that pans", events(app, f"swipe {px(55, 535, 80, 535)} 300"), ["UISwitch"])
 
     # Scrolling.
     screen(app, "scroll")

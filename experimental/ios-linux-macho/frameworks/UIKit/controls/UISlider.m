@@ -144,6 +144,16 @@ LOOK(UIImage *, setMaximumValueImage, _maximumValueImage)
   _grab = p.x - CGRectGetMidX(thumb);
   return YES;
 }
+// Moving the thumb quickly is the slider's too, when a view around it recognises swipes.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+  if (g.view != self && self.tracking && g.numberOfTouches == 1 &&
+      [g isKindOfClass:[UISwipeGestureRecognizer class]]) {
+    UISwipeGestureRecognizerDirection across =
+        UISwipeGestureRecognizerDirectionLeft | UISwipeGestureRecognizerDirectionRight;
+    if (((UISwipeGestureRecognizer *)g).direction & across) return NO;
+  }
+  return [super gestureRecognizerShouldBegin:g];
+}
 - (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
   CGRect b = self.bounds, track = [self trackRectForBounds:b],
          thumb = [self thumbRectForBounds:b trackRect:track value:_value];

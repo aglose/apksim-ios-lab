@@ -77,6 +77,15 @@ static const CGFloat kWidth = 51, kHeight = 31, kKnob = 27;
   if (style == UISwitchStyleCheckbox) apx_gap("-[UISwitch setPreferredStyle:]: checkbox style is for the Mac");
 }
 
+- (BOOL)_apxActsOnTap { return YES; }
+// Moving the thumb is the switch's too, when a view around it recognises pans.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+  if (g.view != self && self.tracking && g.numberOfTouches == 1 && [g isKindOfClass:[UIPanGestureRecognizer class]]) {
+    CGPoint moved = [(UIPanGestureRecognizer *)g translationInView:self];
+    if (fabs(moved.x) > fabs(moved.y)) return NO;
+  }
+  return [super gestureRecognizerShouldBegin:g];
+}
 // A tap flips it; a drag across flips it when it ends on the other side.
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
   [super endTrackingWithTouch:touch withEvent:event];

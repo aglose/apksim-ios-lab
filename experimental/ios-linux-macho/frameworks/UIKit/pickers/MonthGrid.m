@@ -9,6 +9,7 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
 @property(nonatomic, strong) UILabel *number;
 @end
 @implementation ApxDayCell
+- (BOOL)_apxActsOnTap { return YES; }
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) {
     _number = [[UILabel alloc] initWithFrame:CGRectZero];

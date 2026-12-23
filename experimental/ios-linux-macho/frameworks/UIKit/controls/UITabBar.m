@@ -6,6 +6,7 @@
 @property(nonatomic, strong) UILabel *title, *badge;
 @end
 @implementation ApxTabButton
+- (BOOL)_apxActsOnTap { return YES; }
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityLabel { return _item.accessibilityLabel ?: _item.title; }
 - (NSString *)accessibilityValue { return _item.badgeValue; }

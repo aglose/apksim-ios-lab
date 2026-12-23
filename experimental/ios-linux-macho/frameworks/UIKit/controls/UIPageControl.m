@@ -4,6 +4,7 @@
   NSMutableArray<UIImageView *> *_dots;
   NSMutableDictionary<NSNumber *, UIImage *> *_images;
 }
+- (BOOL)_apxActsOnTap { return YES; }
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) {
     _dots = [NSMutableArray array];

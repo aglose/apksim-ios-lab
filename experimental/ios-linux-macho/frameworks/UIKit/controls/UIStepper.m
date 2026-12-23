@@ -20,6 +20,7 @@
   NSTimer *_repeat;
   int _repeats;
 }
+- (BOOL)_apxActsOnTap { return YES; }
 - (void)_apxSetUp {
   _continuous = _autorepeat = YES;
   _maximumValue = 100;

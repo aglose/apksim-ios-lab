@@ -17,6 +17,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   BOOL _forced, _willClear;
 }
 @synthesize inputView = _inputView, inputAccessoryView = _inputAccessoryView, inputDelegate = _inputDelegate;
+- (BOOL)_apxActsOnTap { return YES; }
 
 - (void)_apxSetUp {
   _storage = [[NSMutableAttributedString alloc] init];

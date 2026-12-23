@@ -138,6 +138,12 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [self.view addSubview:card];
   [self add:[UITapGestureRecognizer class] to:card name:@"card"];
   [self button:@"Inside" at:CGRectMake(50, 50, 100, 50) in:card];
+  UIControl *plain = [[UIControl alloc] initWithFrame:CGRectMake(200, 50, 80, 50)];
+  plain.backgroundColor = [UIColor grayColor];
+  [plain addTarget:self action:@selector(down:) forControlEvents:UIControlEventTouchDown];
+  [plain addTarget:self action:@selector(upIn:) forControlEvents:UIControlEventTouchUpInside];
+  [plain addTarget:self action:@selector(cancel:) forControlEvents:UIControlEventTouchCancel];
+  [card addSubview:plain];
   UIView *both = [[UIView alloc] initWithFrame:CGRectMake(50, 450, 300, 300)];
   both.backgroundColor = [UIColor greenColor];
   [self.view addSubview:both];
@@ -148,6 +154,35 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [both addSubview:inner];
   [self add:[UIPanGestureRecognizer class] to:inner name:@"inner"];
 }
+
+// Every control in views that recognise taps, swipes and pans themselves.
+- (void)defaultsScreen {
+  UIView *card = [[UIView alloc] initWithFrame:CGRectMake(20, 80, 350, 400)];
+  card.backgroundColor = [UIColor yellowColor];
+  [self.view addSubview:card];
+  [self add:[UITapGestureRecognizer class] to:card name:@"card"];
+  [self add:[UISwipeGestureRecognizer class] to:card name:@"swipe"];
+  UISegmentedControl *parts = [[UISegmentedControl alloc] initWithItems:@[ @"A", @"B" ]];
+  UIPageControl *pages = [UIPageControl new];
+  pages.numberOfPages = 3;
+  UITextField *field = [UITextField new];
+  [field addTarget:self action:@selector(editing:) forControlEvents:UIControlEventEditingDidBegin];
+  UIView *all[] = {[UISwitch new], [UIStepper new], parts, pages, field, [UISlider new]};
+  for (int i = 0; i < 6; i++) {
+    all[i].frame = CGRectMake(20, 20 + i * 60, i == 1 ? 94 : 200, 40);
+    if (all[i] != field)
+      [(UIControl *)all[i] addTarget:self action:@selector(turned:) forControlEvents:UIControlEventValueChanged];
+    [card addSubview:all[i]];
+  }
+  UIView *pan = [[UIView alloc] initWithFrame:CGRectMake(20, 500, 350, 200)];
+  pan.backgroundColor = [UIColor greenColor];
+  [self.view addSubview:pan];
+  [self add:[UIPanGestureRecognizer class] to:pan name:@"pan"];
+  UISwitch *other = [[UISwitch alloc] initWithFrame:CGRectMake(20, 20, 0, 0)];
+  [other addTarget:self action:@selector(turned:) forControlEvents:UIControlEventValueChanged];
+  [pan addSubview:other];
+}
+- (void)turned:(UIControl *)c { event(@"%@", [c class]); }
 
 // ---- Scrolling ----
 - (UIScrollView *)scroller:(CGRect)frame content:(CGSize)size {
