@@ -112,7 +112,9 @@ static UIView *shown_accessory, *shown_input;
 static CGFloat shown_height;  // of the keyboard with its accessory; 0 = hidden
 static BOOL settling;         // a change of first responder is being worked out: hide and show make one step
 static __weak UIResponder *accessory_owner;  // whose accessory it is; views inside of it can be first responder too
-static BOOL accessory_fits, accessory_stale;  // as high as its contents, which may have changed
+static BOOL accessory_fits;  // as high as its contents...
+__weak UIView *apx_fitting_accessory;
+BOOL apx_accessory_stale;  // ...which may have changed
 
 static UIWindow *window_of(UIResponder *responder) {
   for (UIResponder *r = responder; r; r = r.nextResponder) {
@@ -179,7 +181,7 @@ static double accessory_height(UIView *accessory, UIWindow *window, double keybo
 static void update_keyboard(UIResponder *responder) {
   UIWindow *window = window_of(responder);
   CGRect screen = window ? window.bounds : UIScreen.mainScreen.bounds;
-  accessory_stale = NO;
+  apx_accessory_stale = NO;
   BOOL keys = [responder conformsToProtocol:@protocol(UIKeyInput)];
   UIResponder *from_here = responder;
   if ([responder isKindOfClass:[UITextView class]] && !((UITextView *)responder).editable)
@@ -213,6 +215,8 @@ static void update_keyboard(UIResponder *responder) {
   shown_accessory = wants ? accessory : nil;
   if (shown_input) place(shown_input, CGRectMake(0, bottom - height, screen.size.width, height), window);
   if (shown_accessory) place(shown_accessory, CGRectMake(0, bottom - total, screen.size.width, extra), window);
+  apx_fitting_accessory = accessory_fits ? shown_accessory : nil;
+  apx_accessory_stale = NO;
   if (total == before) return;
   shown_height = total;
   apx_keyboard_guide_changed();
@@ -235,9 +239,9 @@ static void update_keyboard(UIResponder *responder) {
 
 void apx_input_view_changed(UIView *view) {
   static BOOL measuring;
-  if (!view) accessory_stale = YES;
+  if (!view) apx_accessory_stale = YES;
   if (!view || view != shown_accessory || !accessory_fits || measuring) return;
-  accessory_stale = YES;
+  apx_accessory_stale = YES;
   // Its own frame at once: this can come from its layoutSubviews, and the old height would contradict its constraints.
   measuring = YES;
   CGRect f = view.frame;
@@ -246,7 +250,7 @@ void apx_input_view_changed(UIView *view) {
   measuring = NO;
 }
 void apx_input_views_layout(void) {
-  if (accessory_stale && current) update_keyboard(current);
+  if (apx_accessory_stale && current) update_keyboard(current);
 }
 
 static BOOL on_screen(UIResponder *r) {
