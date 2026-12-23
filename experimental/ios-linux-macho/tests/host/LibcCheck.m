@@ -145,6 +145,72 @@ static void files(void) {
   CHECK(open(in_dir("none"), O_RDONLY) == -1 && errno == ENOENT && open(path, O_CREAT | O_EXCL | O_RDWR, 0600) == -1 && errno == EEXIST);
 }
 
+static const char *put(const char *name, const char *text) {
+  const char *path = in_dir(name);
+  FILE *f = fopen(path, "w");
+  fputs(text, f);
+  fclose(f);
+  return path;
+}
+static _Bool holds(const char *path, const char *text) {
+  char b[64] = "";
+  FILE *f = fopen(path, "r");
+  if (!f) return 0;
+  b[fread(b, 1, sizeof b - 1, f)] = 0;
+  fclose(f);
+  return !strcmp(b, text);
+}
+static void copies(void) {
+  char a[256], b[256], c[256];
+  strcpy(a, put("copy-a", "0123456789"));
+  strcpy(b, in_dir("copy-b"));
+  strcpy(c, in_dir("copy-c"));
+  struct stat st;
+  struct timeval tv[2] = {{1000, 0}, {2000, 0}};
+  CHECK(chmod(a, 0440) == 0 && setxattr(a, "com.example.a", "value", 5, 0, 0) == 0 && utimes(a, tv) == 0);
+  // A clone has everything the file has, and does not replace another file.
+  int clone[] = {COPYFILE_CLONE, COPYFILE_CLONE_FORCE, COPYFILE_ALL};
+  for (int i = 0; i < 3; i++) {
+    CHECK(copyfile(a, b, NULL, clone[i]) == 0 && holds(b, "0123456789") && getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
+    CHECK(stat(b, &st) == 0 && (st.st_mode & 07777) == 0440 && st.st_mtimespec.tv_sec == 2000);
+    errno = 0;
+    CHECK(i == 2 || (copyfile(put("copy-c", "other"), b, NULL, clone[i]) == -1 && errno == EEXIST && holds(b, "0123456789")));
+    CHECK(unlink(b) == 0);
+  }
+  CHECK(clonefile(a, b, 0) == 0 && holds(b, "0123456789") && getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
+  CHECK(clonefile(a, b, 0) == -1 && errno == EEXIST && unlink(b) == 0);
+  // Onto itself, by its own name or another one.
+  chmod(a, 0644);
+  CHECK(copyfile(a, a, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));
+  CHECK(link(a, b) == 0 && copyfile(a, b, NULL, COPYFILE_ALL) == 0 && holds(a, "0123456789") && unlink(b) == 0);
+  CHECK(symlink(a, b) == 0 && copyfile(a, b, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));
+  int in = open(a, O_RDONLY), out = open(a, O_WRONLY);
+  CHECK(fcopyfile(in, out, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));
+  CHECK(copyfile(a, a, NULL, COPYFILE_DATA | COPYFILE_EXCL) == -1 && errno == EEXIST);
+  // Links: the target's contents or the link itself.
+  put("copy-c", "a longer text than that");
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL) == 0 && holds(c, "0123456789") && lstat(c, &st) == 0 && S_ISREG(st.st_mode));
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC | COPYFILE_UNLINK) == 0 && lstat(c, &st) == 0 && S_ISLNK(st.st_mode));
+  CHECK(copyfile(put("copy-d", "new"), c, NULL, COPYFILE_DATA | COPYFILE_NOFOLLOW_DST) == -1 && holds(a, "0123456789"));
+  CHECK(copyfile(in_dir("copy-d"), c, NULL, COPYFILE_DATA | COPYFILE_UNLINK) == 0 && holds(a, "0123456789") && holds(c, "new"));
+  // Moved, looked at only.
+  CHECK(copyfile(c, b, NULL, COPYFILE_ALL | COPYFILE_MOVE | COPYFILE_UNLINK) == 0 && holds(b, "new") && access(c, F_OK) == -1 && holds(a, "0123456789"));
+  CHECK(copyfile(a, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == COPYFILE_XATTR && copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == 0 && access(c, F_OK) == -1);
+  errno = 0;
+  CHECK(copyfile(NULL, c, NULL, COPYFILE_ALL) == -1 && errno == EINVAL);
+  CHECK(copyfile(a, c, NULL, COPYFILE_DATA | COPYFILE_PACK) == -1 && errno == ENOTSUP && access(c, F_OK) == -1);
+  // Folders: alone, or with what is in them, also when the copy is made inside.
+  char inner[256];
+  CHECK(mkdir(c, 0750) == 0 && mkdir(in_dir("copy-c/sub"), 0700) == 0 && symlink("one", in_dir("copy-c/link")) == 0);
+  put("copy-c/one", "1");
+  put("copy-c/sub/two", "2");
+  CHECK(copyfile(c, in_dir("copy-e"), NULL, COPYFILE_ALL) == 0 && access(in_dir("copy-e/one"), F_OK) == -1 && stat(in_dir("copy-e"), &st) == 0 && (st.st_mode & 07777) == 0750);
+  strcpy(inner, in_dir("copy-c/sub/copy"));
+  CHECK(copyfile(c, inner, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0 && holds(in_dir("copy-c/sub/copy/sub/two"), "2") && access(in_dir("copy-c/sub/copy/sub/copy"), F_OK) == -1);
+  CHECK(clonefile(c, in_dir("copy-f"), 0) == 0 && holds(in_dir("copy-f/sub/copy/one"), "1") && lstat(in_dir("copy-f/link"), &st) == 0 && S_ISLNK(st.st_mode));
+  CHECK(clonefile(c, in_dir("copy-f"), 0) == -1 && errno == EEXIST);
+}
+
 static void devices(void) {
   char s[64]; size_t n = sizeof s; int v = 0; uint64_t big = 0;
   CHECK(sysctlbyname("hw.machine", s, &n, NULL, 0) == 0 && !strncmp(s, "iPhone", 6) && n == strlen(s) + 1);
@@ -373,6 +439,7 @@ int main(void) {
   mkdir(dir, 0755);
   text();
   files();
+  copies();
   devices();
   maths();
   threads();

@@ -3,11 +3,13 @@
 #undef _FORTIFY_SOURCE
 #include "host.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <iconv.h>
 #include <inttypes.h>
 #include <libgen.h>
+#include <limits.h>
 #include <malloc.h>
 #include <math.h>
 #include <regex.h>
@@ -258,25 +260,106 @@ static int copy_data(int in, int out) {
   }
   return 0;
 }
-enum { COPY_DATA = 8, COPY_EXCL = 1 << 17, COPY_UNLINK = 1 << 21 };
-static int copyfile(const char *from, const char *to, void *state, uint32_t flags) {  // the data and the mode of one file
+// copyfile(3) and clonefile(2). There are no access control lists, no packed (AppleDouble) files and no owner to copy.
+enum {
+  COPY_STAT = 1 << 1, COPY_XATTR = 1 << 2, COPY_DATA = 1 << 3, COPY_ALL = 15, COPY_RECURSIVE = 1 << 15, COPY_CHECK = 1 << 16,
+  COPY_EXCL = 1 << 17, COPY_NOFOLLOW_SRC = 1 << 18, COPY_NOFOLLOW_DST = 1 << 19, COPY_MOVE = 1 << 20, COPY_UNLINK = 1 << 21,
+  COPY_PACKED = 3 << 22, COPY_CLONE = 1 << 24, COPY_CLONE_FORCE = 1 << 25
+};
+static int refuse(int e) { errno = e; return -1; }
+static bool same_file(const struct stat *a, const struct stat *b) { return a->st_dev == b->st_dev && a->st_ino == b->st_ino; }
+static int copy_attrs(int in, int out) {
+  char all[65536], v[65536];
+  ssize_t n = flistxattr(in, all, sizeof all);
+  for (const char *p = all; p < all + n; p += strlen(p) + 1) {
+    ssize_t k = strncmp(p, "user.", 5) ? -2 : fgetxattr(in, p, v, sizeof v);
+    if (k != -2 && (k < 0 || fsetxattr(out, p, v, (size_t)k, 0)) && errno != EOPNOTSUPP) return -1;
+  }
+  return 0;
+}
+static int fcopyfile(int in, int out, void *state, uint32_t flags) {
   (void)state;
-  struct stat st;
-  int in = open(from, O_RDONLY | O_CLOEXEC);
-  if (in < 0) return -1;
-  if (fstat(in, &st) || S_ISDIR(st.st_mode)) { close(in); errno = EOPNOTSUPP; return -1; }
-  if (flags & COPY_UNLINK) unlink(to);
-  int out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | (flags & COPY_DATA ? O_TRUNC : 0) | (flags & COPY_EXCL ? O_EXCL : 0), st.st_mode & 07777);
-  int r = out < 0 ? -1 : flags & COPY_DATA ? copy_data(in, out) : 0, e = errno;
-  close(in);
-  if (out >= 0) close(out);
-  errno = e;
+  struct stat st, there;
+  if (fstat(in, &st) || fstat(out, &there)) return -1;
+  if (same_file(&st, &there)) return 0;  // it has all of it, and would be emptied below
+  if (flags & COPY_DATA && !S_ISDIR(st.st_mode)) {
+    if (copy_data(in, out)) return -1;
+    if (S_ISREG(there.st_mode) && ftruncate(out, lseek(out, 0, SEEK_CUR))) return -1;  // it was longer before
+  }
+  if (flags & COPY_XATTR && copy_attrs(in, out)) return -1;
+  if (flags & COPY_STAT) {  // last: the rest changes the times. As on iOS, no error
+    struct timespec t[2] = {st.st_atim, st.st_mtim};
+    if (fchmod(out, st.st_mode & 07777) || futimens(out, t)) errno = 0;
+  }
+  return 0;
+}
+static int copy_item(const char *from, const char *to, uint32_t flags, const struct stat *top);
+static int copy_items(const char *from, const char *to, uint32_t flags, const struct stat *top) {  // those of a folder
+  DIR *d = opendir(from);
+  if (!d) return -1;
+  int r = 0;
+  if (flags & COPY_CLONE_FORCE) flags |= COPY_NOFOLLOW_SRC;  // links stay links
+  for (struct dirent *e; !r && (e = readdir(d));) {
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    char *a = NULL, *b = NULL;
+    if (asprintf(&a, "%s/%s", from, e->d_name) < 0 || asprintf(&b, "%s/%s", to, e->d_name) < 0) apx_fail(134, "out of memory");
+    r = copy_item(a, b, flags, top);
+    int saved = errno;
+    free(a);
+    free(b);
+    errno = saved;
+  }
+  int saved = errno;
+  closedir(d);
+  errno = saved;
   return r;
 }
-static int fcopyfile(int from, int to, void *state, uint32_t flags) { (void)state; return flags & COPY_DATA ? copy_data(from, to) : 0; }
+// top: the folder that all of the copy is in, which can be inside the original. NULL: this is the outermost item.
+static int copy_item(const char *from, const char *to, uint32_t flags, const struct stat *top) {
+  struct stat st, there;
+  if ((flags & COPY_NOFOLLOW_SRC ? lstat : stat)(from, &st)) return -1;
+  if (top && same_file(&st, top)) return 0;
+  if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode)) return refuse(EOPNOTSUPP);
+  bool exists = !(flags & COPY_UNLINK || S_ISLNK(st.st_mode) ? lstat : stat)(to, &there);
+  if (exists && same_file(&st, &there)) return flags & COPY_EXCL && !(flags & COPY_UNLINK) ? refuse(EEXIST) : 0;
+  bool whole = S_ISDIR(st.st_mode) && flags & (COPY_RECURSIVE | COPY_CLONE_FORCE);
+  if (whole && exists && !(flags & COPY_EXCL)) return refuse(EOPNOTSUPP);  // on iOS it would go into that folder, or not
+  if (flags & COPY_UNLINK && remove(to) && errno != ENOENT) return -1;
+  mode_t mode = (st.st_mode & 07777) | (flags & COPY_STAT ? S_IWUSR : 0);  // attributes need it; the mode is set after them
+  if (S_ISLNK(st.st_mode)) {
+    char target[PATH_MAX] = "";
+    if (readlink(from, target, sizeof target - 1) < 0 || symlink(target, to)) return -1;
+    struct timespec t[2] = {st.st_atim, st.st_mtim};
+    if (flags & COPY_STAT && utimensat(AT_FDCWD, to, t, AT_SYMLINK_NOFOLLOW)) errno = 0;
+  } else {
+    int in = open(from, O_RDONLY | O_CLOEXEC), out = -1, r = -1;
+    int follow = flags & COPY_NOFOLLOW_DST ? O_NOFOLLOW : 0;
+    if (in < 0) return -1;
+    if (!S_ISDIR(st.st_mode)) out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | follow | (flags & COPY_EXCL ? O_EXCL : 0), mode);
+    else if (!mkdir(to, mode | S_IRWXU) || (errno == EEXIST && !(flags & COPY_EXCL))) out = open(to, O_RDONLY | O_DIRECTORY | O_CLOEXEC | follow);
+    if (out >= 0 && !fstat(out, &there) && !(whole && copy_items(from, to, flags, top ? top : &there))) r = fcopyfile(in, out, NULL, flags);
+    int e = errno;
+    close(in);
+    if (out >= 0 && close(out) && !r) return -1;  // some file systems report a full disk here
+    if (r) return refuse(e);
+  }
+  if (flags & COPY_MOVE) { int e = errno; remove(from); errno = e; }  // as on iOS, no error
+  return 0;
+}
+static int copyfile(const char *from, const char *to, void *state, uint32_t flags) {
+  (void)state;
+  if (!from || (!to && !(flags & COPY_CHECK))) return refuse(EINVAL);
+  if (flags & COPY_CHECK) return flags & COPY_XATTR && sh_listxattr(from, NULL, 0, flags & COPY_NOFOLLOW_SRC ? 1 : 0) > 0 ? COPY_XATTR : 0;
+  if (flags & COPY_RECURSIVE && flags & (COPY_MOVE | COPY_UNLINK | COPY_PACKED)) return refuse(EINVAL);
+  if (flags & COPY_PACKED) return refuse(EOPNOTSUPP);
+  if (flags & (COPY_CLONE | COPY_CLONE_FORCE)) flags |= COPY_ALL | COPY_EXCL | COPY_NOFOLLOW_SRC;
+  return copy_item(from, to, flags, NULL);
+}
 static void *copyfile_state_alloc(void) { return calloc(1, 64); }
 static int copyfile_state_free(void *s) { free(s); return 0; }
-static int clonefile(const char *from, const char *to, uint32_t flags) { (void)flags; return copyfile(from, to, NULL, COPY_DATA | COPY_EXCL); }
+static int clonefile(const char *from, const char *to, uint32_t flags) {  // CLONE_NOFOLLOW 1
+  return copy_item(from, to, COPY_ALL | COPY_EXCL | COPY_CLONE_FORCE | (flags & 1 ? COPY_NOFOLLOW_SRC : 0), NULL);
+}
 
 // ---- Limits and usage ----
 static int limit_of(int d) {
