@@ -1,0 +1,200 @@
+// What controls say and do when code, not a finger, works them.
+#import "check.h"
+
+@interface Counter : NSObject
+@property(nonatomic) int calls;
+@property(nonatomic, strong) id sender;
+@end
+@implementation Counter
+- (void)called:(id)sender { _calls++, _sender = sender; }
+@end
+
+static void switches(void) {
+  UISwitch *s = [[UISwitch alloc] initWithFrame:CGRectMake(10, 20, 300, 5)];
+  FRAME(s, 10, 20, 51, 31, "a switch keeps its size");
+  Counter *c = [[Counter alloc] init];
+  [s addTarget:c action:@selector(called:) forControlEvents:UIControlEventValueChanged];
+  CHECK(!s.on, "off at first", "on");
+  [s setOn:YES animated:NO];
+  CHECK(s.on && c.calls == 0, "code changes it without telling its targets", "%d calls", c.calls);
+  [s sendActionsForControlEvents:UIControlEventValueChanged];
+  CHECK(c.calls == 1 && c.sender == s, "sendActionsForControlEvents:", "%d calls", c.calls);
+  SAME([s actionsForTarget:c forControlEvent:UIControlEventValueChanged], @[ @"called:" ], "actionsForTarget:");
+  CHECK(s.allTargets.count == 1 && s.allControlEvents == UIControlEventValueChanged, "allTargets", "differ");
+  [s removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+  [s sendActionsForControlEvents:UIControlEventValueChanged];
+  CHECK(c.calls == 1, "removed targets are not called", "%d calls", c.calls);
+}
+
+static void sliders(void) {
+  UISlider *s = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 200, 31)];
+  CHECK(s.minimumValue == 0 && s.maximumValue == 1 && s.value == 0, "a slider's defaults", "%g", s.value);
+  s.value = 7;
+  NEAR(s.value, 1, 0, "not above the maximum");
+  s.maximumValue = 100;
+  s.value = 40;
+  s.maximumValue = 30;
+  NEAR(s.value, 30, 0, "a lower maximum takes the value along");
+  s.minimumValue = 35;
+  CHECK(s.value >= 35, "a higher minimum too", "%g", s.value);
+
+  UIStepper *p = [[UIStepper alloc] init];
+  CHECK(p.bounds.size.width == 94 && p.bounds.size.height == 32, "a stepper's size", "%g", p.bounds.size.width);
+  CHECK(p.minimumValue == 0 && p.maximumValue == 100 && p.stepValue == 1, "a stepper's defaults", "%g", p.maximumValue);
+  p.value = 200;
+  NEAR(p.value, 100, 0, "a stepper stays in its range");
+  SAME(raised(^{ p.stepValue = 0; }), NSInvalidArgumentException, "a step of 0");
+
+  UIProgressView *g = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+  g.progress = 1.5;
+  NEAR(g.progress, 1, 0, "progress up to 1");
+  g.progress = -1;
+  NEAR(g.progress, 0, 0, "and from 0");
+
+  UIPageControl *d = [[UIPageControl alloc] init];
+  d.numberOfPages = 3;
+  d.currentPage = 9;
+  CHECK(d.currentPage == 2, "the last page at most", "%ld", (long)d.currentPage);
+  d.numberOfPages = 2;
+  CHECK(d.currentPage == 1, "fewer pages", "%ld", (long)d.currentPage);
+}
+
+static void segments(void) {
+  UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:@[ @"One", @"Two", @"Three" ]];
+  CHECK(s.numberOfSegments == 3 && s.selectedSegmentIndex == UISegmentedControlNoSegment, "nothing selected at first",
+        "%ld", (long)s.selectedSegmentIndex);
+  CHECK(s.bounds.size.height == 32 && s.intrinsicContentSize.height == 31, "its height: a point more than it asks for",
+        "%g, %g", s.bounds.size.height, s.intrinsicContentSize.height);
+  s.selectedSegmentIndex = 1;
+  [s insertSegmentWithTitle:@"Zero" atIndex:0 animated:NO];
+  SAME([s titleForSegmentAtIndex:0], @"Zero", "inserted in front");
+  SAME([s titleForSegmentAtIndex:s.selectedSegmentIndex], @"Two", "the selection stays with its segment");
+  [s removeSegmentAtIndex:s.selectedSegmentIndex animated:NO];
+  CHECK(s.selectedSegmentIndex == UISegmentedControlNoSegment, "removing the selected one", "%ld",
+        (long)s.selectedSegmentIndex);
+  [s setTitle:@"Drei" forSegmentAtIndex:2];
+  SAME([s titleForSegmentAtIndex:2], @"Drei", "a changed title");
+  [s setEnabled:NO forSegmentAtIndex:2];
+  CHECK(![s isEnabledForSegmentAtIndex:2] && [s isEnabledForSegmentAtIndex:0], "one disabled", "no");
+  [s removeAllSegments];
+  CHECK(s.numberOfSegments == 0, "all removed", "%lu", (unsigned long)s.numberOfSegments);
+}
+
+static void buttons(void) {
+  UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+  [b setTitle:@"Normal" forState:UIControlStateNormal];
+  [b setTitle:@"Off" forState:UIControlStateDisabled];
+  [b setTitleColor:UIColor.redColor forState:UIControlStateNormal];
+  SAME(b.currentTitle, @"Normal", "the title");
+  b.enabled = NO;
+  SAME(b.currentTitle, @"Off", "of a disabled button");
+  SAME(b.currentTitleColor, UIColor.redColor, "what is not set for a state is that of the normal one");
+  b.enabled = YES;
+  b.selected = YES;
+  SAME(b.currentTitle, @"Normal", "selected without a title of its own");
+  CHECK([b titleForState:UIControlStateSelected] == nil || [[b titleForState:UIControlStateSelected] isEqual:@"Normal"],
+        "titleForState:", "%s", [b titleForState:UIControlStateSelected].UTF8String);
+  CGSize one = b.intrinsicContentSize;
+  b.contentEdgeInsets = UIEdgeInsetsMake(5, 10, 5, 10);
+  NEAR(b.intrinsicContentSize.width - one.width, 20, 1, "insets make it wider");
+  [b setTitle:@"Normal and longer" forState:UIControlStateNormal];
+  CHECK(b.intrinsicContentSize.width > one.width + 40, "and so does a longer title", "%g", b.intrinsicContentSize.width);
+
+  __block int runs = 0;
+  UIAction *a = [UIAction actionWithTitle:@"Act" image:nil identifier:nil handler:^(UIAction *x) { runs++; }];
+  UIButton *c = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:a];
+  SAME(c.currentTitle, @"Act", "titled by its action");
+  [c sendActionsForControlEvents:UIControlEventTouchUpInside];
+  [c sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+  CHECK(runs == 1, "a primary action runs for the primary event", "%d", runs);
+  UIButtonConfiguration *k = [UIButtonConfiguration filledButtonConfiguration];
+  k.title = @"Filled";
+  k.subtitle = @"below";
+  UIButton *f = [UIButton buttonWithConfiguration:k primaryAction:nil];
+  CGSize big = f.intrinsicContentSize;
+  k.subtitle = nil;
+  f.configuration = k;
+  CHECK(big.height > f.intrinsicContentSize.height + 8, "a subtitle takes a line", "%g and %g", big.height,
+        f.intrinsicContentSize.height);
+  SAME(f.configuration.title, @"Filled", "the configuration comes back");
+}
+
+@interface FieldLog : NSObject <UITextFieldDelegate>
+@property(nonatomic, strong) NSMutableArray *log;
+@end
+@implementation FieldLog
+- (BOOL)textFieldShouldBeginEditing:(UITextField *)f { [_log addObject:@"should"]; return YES; }
+- (void)textFieldDidBeginEditing:(UITextField *)f { [_log addObject:@"did"]; }
+- (BOOL)textFieldShouldEndEditing:(UITextField *)f { [_log addObject:@"shouldEnd"]; return YES; }
+- (void)textFieldDidEndEditing:(UITextField *)f reason:(UITextFieldDidEndEditingReason)r { [_log addObject:@"end"]; }
+@end
+
+static void fields(UIWindow *w) {
+  UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 100, 200, 34)];
+  SAME(f.text, @"", "an empty field's text is not nil");
+  f.text = nil;
+  SAME(f.text, @"", "nor after nil");
+  FieldLog *d = [[FieldLog alloc] init];
+  d.log = [NSMutableArray array];
+  f.delegate = d;
+  Counter *c = [[Counter alloc] init];
+  [f addTarget:c action:@selector(called:) forControlEvents:UIControlEventEditingChanged];
+  CHECK(![f becomeFirstResponder], "no first responder outside a window", "it is");
+  [w.rootViewController.view addSubview:f];
+  [d.log removeAllObjects];
+  CHECK([f becomeFirstResponder] && f.editing && f.isFirstResponder, "editing", "not");
+  SAME([d.log componentsJoinedByString:@" "], @"should did", "what the delegate hears at the start");
+  [f insertText:@"hello"];
+  CHECK([f.text isEqual:@"hello"] && c.calls == 1, "typed text", "%s, %d calls", f.text.UTF8String, c.calls);
+  f.text = @"set";
+  CHECK(c.calls == 1, "text from code sends no event", "%d calls", c.calls);
+  [f deleteBackward];
+  SAME(f.text, @"se", "the caret is at the end");
+  UITextPosition *from = f.beginningOfDocument, *to = [f positionFromPosition:from offset:1];
+  f.selectedTextRange = [f textRangeFromPosition:from toPosition:to];
+  SAME([f textInRange:f.selectedTextRange], @"s", "a selection");
+  [f insertText:@"th"];
+  SAME(f.text, @"the", "typing replaces it");
+  NEAR([f offsetFromPosition:from toPosition:f.selectedTextRange.start], 2, 0, "the caret after it");
+  [d.log removeAllObjects];
+  CHECK([w endEditing:NO] && !f.editing, "endEditing:", "still editing");
+  SAME([d.log componentsJoinedByString:@" "], @"shouldEnd end", "what the delegate hears at the end");
+  [f removeFromSuperview];
+}
+
+static void labels(void) {
+  UILabel *l = [[UILabel alloc] init];
+  CHECK(CGSizeEqualToSize(l.intrinsicContentSize, CGSizeZero), "an empty label has no size", "%g",
+        l.intrinsicContentSize.height);
+  l.text = @"one two three four five six seven eight nine ten";
+  CGSize one = l.intrinsicContentSize;
+  NEAR(one.height, 20.5, 0.51, "one line of 17 points");
+  l.numberOfLines = 0;
+  CGSize fit = [l sizeThatFits:CGSizeMake(100, 1000)];
+  CHECK(fit.width <= 100 && fit.height > one.height * 3, "wrapped", "%g x %g", fit.width, fit.height);
+  l.numberOfLines = 2;
+  NEAR([l sizeThatFits:CGSizeMake(100, 1000)].height, 40.67, 0.7, "two lines at most");
+  l.attributedText = [[NSAttributedString alloc] initWithString:@"rich" attributes:@{
+    NSFontAttributeName : [UIFont systemFontOfSize:30]
+  }];
+  SAME(l.text, @"rich", "the text of an attributed text");
+  CHECK(l.intrinsicContentSize.height > 30, "sized by its own font", "%g", l.intrinsicContentSize.height);
+
+  UIGraphicsBeginImageContextWithOptions(CGSizeMake(12, 7), NO, 2);
+  UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  UIImageView *v = [[UIImageView alloc] initWithImage:image];
+  FRAME(v, 0, 0, 12, 7, "an image view as big as its image");
+  CHECK(!v.userInteractionEnabled, "which takes no touches", "it does");
+  v.image = nil;
+  CHECK(v.intrinsicContentSize.width == UIViewNoIntrinsicMetric, "no image, no size", "%g", v.intrinsicContentSize.width);
+}
+
+void controls(UIWindow *w) {
+  switches();
+  sliders();
+  segments();
+  buttons();
+  fields(w);
+  labels();
+}

@@ -72,6 +72,12 @@ UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
 - (void)run;
 - (void)finishNow;
 - (void)follow;  // the change is made already: only what was asked to run alongside
+// For UIPercentDrivenInteractiveTransition.
+- (void)_apxScrub;                 // starts the animator with time standing still
+- (void)_apxSeek:(double)percent;
+- (void)_apxFlow:(double)speed;    // time goes on from here
+- (void)_apxRewound;               // back at the start: everything ends
+- (BOOL)_apxDone;
 @end
 
 @interface UIPresentationController () {
