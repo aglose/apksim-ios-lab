@@ -83,7 +83,8 @@ void ApxKeep(id object) {
 @end
 
 @implementation UISceneConfiguration
-@synthesize name = _name, role = _role, sceneClass = _sceneClass, delegateClass = _delegateClass, storyboard = _storyboard;
+@synthesize name = _name, role = _role, sceneClass = _sceneClass, delegateClass = _delegateClass,
+            storyboard = _storyboard;
 + (instancetype)configurationWithName:(NSString *)name sessionRole:(UISceneSessionRole)role {
   return [[self alloc] initWithName:name sessionRole:role];
 }
@@ -97,12 +98,14 @@ void ApxKeep(id object) {
     NSString *called = c[@"UISceneConfigurationName"];
     if (name && ![called isEqualToString:name]) continue;
     if (!_name) _name = called;
-    NSString *scene = c[@"UISceneClassName"], *delegate = c[@"UISceneDelegateClassName"], *board = c[@"UISceneStoryboardFile"];
+    NSString *scene = c[@"UISceneClassName"], *delegate = c[@"UISceneDelegateClassName"],
+             *board = c[@"UISceneStoryboardFile"];
     if (scene) _sceneClass = NSClassFromString(scene);
     if (delegate) {
       _delegateClass = NSClassFromString(delegate);
       if (!_delegateClass) {
-        apx_log([NSString stringWithFormat:@"Info.plist names the scene delegate %@, which is no class", delegate].UTF8String);
+        apx_log([NSString stringWithFormat:@"Info.plist names the scene delegate %@, which is no class", delegate]
+                    .UTF8String);
       }
     }
     if (board) _storyboard = [UIStoryboard storyboardWithName:board bundle:nil];
@@ -265,7 +268,8 @@ static UISceneSession *newSession(UISceneConfiguration *c) {
   return s;
 }
 void ApxSceneImplicit(void) {
-  UISceneConfiguration *c = [[UISceneConfiguration alloc] initWithName:nil sessionRole:UIWindowSceneSessionRoleApplication];
+  UISceneConfiguration *c = [[UISceneConfiguration alloc] initWithName:nil
+                                                           sessionRole:UIWindowSceneSessionRoleApplication];
   ApxScene = [[UIWindowScene alloc] initWithSession:newSession(c) connectionOptions:nil];
   ApxScene->_state = UISceneActivationStateForegroundInactive;
 }
@@ -366,6 +370,7 @@ void ApxSceneChanged(UIInterfaceOrientation orientation, UITraitCollection *trai
   UIWindowScene *s = ApxScene;
   id<UIWindowSceneDelegate> d = (id)(s ? s->_delegate : nil);
   if ([d respondsToSelector:@selector(windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:)]) {
-    [d windowScene:s didUpdateCoordinateSpace:s.coordinateSpace interfaceOrientation:orientation traitCollection:traits];
+    [d windowScene:s didUpdateCoordinateSpace:s.coordinateSpace interfaceOrientation:orientation
+                 traitCollection:traits];
   }
 }

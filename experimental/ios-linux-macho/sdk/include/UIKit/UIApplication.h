@@ -23,7 +23,8 @@ typedef NSString *UIApplicationOpenExternalURLOptionsKey NS_TYPED_ENUM;
 typedef NSString *UIApplicationExtensionPointIdentifier NS_TYPED_ENUM;
 UIKIT_EXTERN const UIBackgroundTaskIdentifier UIBackgroundTaskInvalid;
 UIKIT_EXTERN const NSTimeInterval UIMinimumKeepAliveTimeout;
-UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum, UIApplicationBackgroundFetchIntervalNever;
+UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum,
+    UIApplicationBackgroundFetchIntervalNever;
 
 @protocol UIUserActivityRestoring <NSObject>
 - (void)restoreUserActivityState:(NSUserActivity *)activity;
@@ -88,7 +89,8 @@ UIKIT_EXTERN const NSTimeInterval UIApplicationBackgroundFetchIntervalMinimum, U
 - (void)endReceivingRemoteControlEvents;
 @property(nonatomic, copy) NSArray<UIApplicationShortcutItem *> *shortcutItems;
 @property(nonatomic, readonly) BOOL supportsAlternateIcons;
-- (void)setAlternateIconName:(NSString *)alternateIconName completionHandler:(void (^)(NSError *error))completionHandler;
+- (void)setAlternateIconName:(NSString *)alternateIconName
+           completionHandler:(void (^)(NSError *error))completionHandler;
 @property(nonatomic, readonly) NSString *alternateIconName;
 @end
 
@@ -164,7 +166,8 @@ UIKIT_EXTERN NSNotificationName const UIApplicationDidEnterBackgroundNotificatio
     UIApplicationDidChangeStatusBarFrameNotification, UIApplicationBackgroundRefreshStatusDidChangeNotification,
     UIApplicationProtectedDataWillBecomeUnavailable, UIApplicationProtectedDataDidBecomeAvailable,
     UIApplicationUserDidTakeScreenshotNotification;
-UIKIT_EXTERN NSString *const UIApplicationStatusBarOrientationUserInfoKey, *const UIApplicationStatusBarFrameUserInfoKey;
+UIKIT_EXTERN NSString *const UIApplicationStatusBarOrientationUserInfoKey,
+    *const UIApplicationStatusBarFrameUserInfoKey;
 UIKIT_EXTERN UIApplicationLaunchOptionsKey const UIApplicationLaunchOptionsURLKey,
     UIApplicationLaunchOptionsSourceApplicationKey, UIApplicationLaunchOptionsRemoteNotificationKey,
     UIApplicationLaunchOptionsLocalNotificationKey, UIApplicationLaunchOptionsAnnotationKey,

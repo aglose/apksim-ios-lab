@@ -61,7 +61,8 @@ static double springAt(double d, double v, double w, double t, double *speed) {
   return (d + b * t) * e;
 }
 static void axisStart(Axis *a, double x, double v, double low, double high, double rate, BOOL bounces) {
-  *a = (Axis){.from = x, .velocity = v, .low = low, .high = high, .target = x, .rate = -1000 * log(rate), .hit = HUGE_VAL};
+  *a = (Axis){
+      .from = x, .velocity = v, .low = low, .high = high, .target = x, .rate = -1000 * log(rate), .hit = HUGE_VAL};
   if (x < low || x > high) {
     a->mode = 2;
     a->target = x < low ? low : high;
@@ -124,17 +125,19 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
-- (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [super initWithFrame:frame])) {
-    _bounces = 1;
-    _rate = UIScrollViewDecelerationRateNormal;
-    _zoom = _minZoom = _maxZoom = 1;
-    _autoBars = YES;
-    self.clipsToBounds = YES;
-    _pan = [[ApxScrollPan alloc] initWithTarget:self action:@selector(_apxPan:)];
-    _pan.delegate = self;
-    [self addGestureRecognizer:_pan];
-  }
+- (void)_apxStart {
+  [super _apxStart];
+  _bounces = 1;
+  _rate = UIScrollViewDecelerationRateNormal;
+  _zoom = _minZoom = _maxZoom = 1;
+  _autoBars = YES;
+  self.clipsToBounds = YES;
+  _pan = [[ApxScrollPan alloc] initWithTarget:self action:@selector(_apxPan:)];
+  _pan.delegate = self;
+  [self addGestureRecognizer:_pan];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) apx_nib_decode_scroll_view(self, coder);
   return self;
 }
 - (void)dealloc {
@@ -206,7 +209,8 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
 }
 - (void)_apxAnimationOver {
   id<UIScrollViewDelegate> d = _scrollDelegate;
-  if ([d respondsToSelector:@selector(scrollViewDidEndScrollingAnimation:)]) [d scrollViewDidEndScrollingAnimation:self];
+  if ([d respondsToSelector:@selector(scrollViewDidEndScrollingAnimation:)])
+    [d scrollViewDidEndScrollingAnimation:self];
 }
 - (CGSize)contentSize {
   return _contentSize;
@@ -243,7 +247,8 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
 - (BOOL)_apxLong:(BOOL)down {  // more content than fits
   CGSize s = self.bounds.size;
   UIEdgeInsets i = _inset;
-  return down ? _contentSize.height + i.top + i.bottom > s.height + 0.01 : _contentSize.width + i.left + i.right > s.width + 0.01;
+  return down ? _contentSize.height + i.top + i.bottom > s.height + 0.01
+              : _contentSize.width + i.left + i.right > s.width + 0.01;
 }
 - (BOOL)_apxInBars {  // under a navigation or tab bar controller even short content keeps clear of the bars
   for (UIResponder *r = self.nextResponder; r; r = r.nextResponder) {
@@ -293,7 +298,8 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
     [d scrollViewDidChangeAdjustedContentInset:self];
   }
   apx_layout_insets_changed(self);
-  if (!_draggingNow && !_deceleratingNow && !CGPointEqualToPoint(p, was) && CGPointEqualToPoint(self.contentOffset, was)) {
+  if (!_draggingNow && !_deceleratingNow && !CGPointEqualToPoint(p, was) &&
+      CGPointEqualToPoint(self.contentOffset, was)) {
     [self _apxSetOffset:p];
   }
 }
@@ -308,7 +314,8 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
                     fmax(0, _contentSize.height + _adjusted.bottom - s.height - y));
 }
 static CGPoint inside(CGPoint p, CGRect r) {
-  return CGPointMake(fmin(CGRectGetMaxX(r), fmax(CGRectGetMinX(r), p.x)), fmin(CGRectGetMaxY(r), fmax(CGRectGetMinY(r), p.y)));
+  return CGPointMake(fmin(CGRectGetMaxX(r), fmax(CGRectGetMinX(r), p.x)),
+                     fmin(CGRectGetMaxY(r), fmax(CGRectGetMinY(r), p.y)));
 }
 // After the content or the view changed its size there may be nothing at the old offset.
 - (void)_apxKeepInside {
@@ -512,9 +519,13 @@ static double unbanded(double x, double low, double high, double size) {
       [self _apxStop];
       _startTime = 1;
       _draggingNow = 1;
-      _lock = _lockable && across && down ? (fabs(moved.x) > fabs(moved.y) * 1.7 ? 1 : fabs(moved.y) > fabs(moved.x) * 1.7 ? 2 : 0) : 0;
+      _lock = _lockable && across && down ? (fabs(moved.x) > fabs(moved.y) * 1.7   ? 1
+                                             : fabs(moved.y) > fabs(moved.x) * 1.7 ? 2
+                                                                                   : 0)
+                                          : 0;
       if ([d respondsToSelector:@selector(scrollViewWillBeginDragging:)]) [d scrollViewWillBeginDragging:self];
-      if (_dismiss == UIScrollViewKeyboardDismissModeOnDrag || _dismiss == UIScrollViewKeyboardDismissModeOnDragWithAccessory) {
+      if (_dismiss == UIScrollViewKeyboardDismissModeOnDrag ||
+          _dismiss == UIScrollViewKeyboardDismissModeOnDragWithAccessory) {
         [ApxFirstResponder() resignFirstResponder];
       }
       CGPoint o = self.contentOffset;
@@ -527,8 +538,11 @@ static double unbanded(double x, double low, double high, double size) {
       if (_zoomingNow) return;
       CGPoint o = self.contentOffset;
       double x = _dragFrom.x - (moved.x - _dragBase.x), y = _dragFrom.y - (moved.y - _dragBase.y);
-      if (across && _lock != 2) o.x = banded(x, CGRectGetMinX(r), CGRectGetMaxX(r), size.width, _bounces && (_bounceX || r.size.width > 0.01));
-      if (down && _lock != 1) o.y = banded(y, CGRectGetMinY(r), CGRectGetMaxY(r), size.height, _bounces && (_bounceY || r.size.height > 0.01));
+      if (across && _lock != 2)
+        o.x = banded(x, CGRectGetMinX(r), CGRectGetMaxX(r), size.width, _bounces && (_bounceX || r.size.width > 0.01));
+      if (down && _lock != 1)
+        o.y =
+            banded(y, CGRectGetMinY(r), CGRectGetMaxY(r), size.height, _bounces && (_bounceY || r.size.height > 0.01));
       apxRound(self, &o);
       [self _apxSetOffset:o];
       if ((_dismiss == UIScrollViewKeyboardDismissModeInteractive ||
@@ -715,14 +729,17 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   CGRect b = self.bounds;
   UIEdgeInsets safe = _autoBars ? _adjusted : UIEdgeInsetsZero;
   for (int i = 0; i < 2; i++) {
-    BOOL down = i == 0, shown = down ? !_hideV && _contentSize.height > b.size.height : !_hideH && _contentSize.width > b.size.width;
+    BOOL down = i == 0,
+         shown = down ? !_hideV && _contentSize.height > b.size.height : !_hideH && _contentSize.width > b.size.width;
     if (!shown) {
       _bars[i].hidden = YES;
       continue;
     }
     UIEdgeInsets in = down ? _verticalBar : _horizontalBar;
-    double start = (down ? in.top + safe.top : in.left + safe.left) + 3, end = (down ? in.bottom + safe.bottom : in.right + safe.right) + 3;
-    double room = (down ? b.size.height : b.size.width) - start - end, full = down ? _contentSize.height : _contentSize.width;
+    double start = (down ? in.top + safe.top : in.left + safe.left) + 3,
+           end = (down ? in.bottom + safe.bottom : in.right + safe.right) + 3;
+    double room = (down ? b.size.height : b.size.width) - start - end,
+           full = down ? _contentSize.height : _contentSize.width;
     double seen = down ? b.size.height : b.size.width, at = down ? b.origin.y : b.origin.x;
     double length = fmax(36, room * fmin(1, seen / full)), travel = full - seen > 0 ? at / (full - seen) : 0;
     if (travel < 0 || travel > 1) length = fmax(7, length - (travel < 0 ? -at : at - (full - seen)));
@@ -736,7 +753,8 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
       [_layer addSublayer:bar];
     }
     BOOL dark = _style == UIScrollViewIndicatorStyleWhite ||
-                (_style == UIScrollViewIndicatorStyleDefault && ApxTraitsOfView(self).userInterfaceStyle == UIUserInterfaceStyleDark);
+                (_style == UIScrollViewIndicatorStyleDefault &&
+                 ApxTraitsOfView(self).userInterfaceStyle == UIUserInterfaceStyleDark);
     bar.backgroundColor = [UIColor colorWithWhite:dark ? 1 : 0 alpha:0.35].CGColor;
     bar.hidden = NO;
     [bar removeAnimationForKey:@"fade"];
@@ -822,7 +840,8 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   v.transform = CGAffineTransformMakeScale(scale, scale);
   CGRect f = v.frame;
   f.origin = corner;
-  v.center = CGPointMake(corner.x + f.size.width * v.layer.anchorPoint.x, corner.y + f.size.height * v.layer.anchorPoint.y);
+  v.center =
+      CGPointMake(corner.x + f.size.width * v.layer.anchorPoint.x, corner.y + f.size.height * v.layer.anchorPoint.y);
   BOOL was = _insetting;
   _contentSize = f.size;
   _insetting = was;
@@ -851,7 +870,8 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
     [self _apxZoomTo:scale about:point];
     return;
   }
-  if ([d respondsToSelector:@selector(scrollViewWillBeginZooming:withView:)]) [d scrollViewWillBeginZooming:self withView:v];
+  if ([d respondsToSelector:@selector(scrollViewWillBeginZooming:withView:)])
+    [d scrollViewWillBeginZooming:self withView:v];
   [UIView animateWithDuration:0.3
       animations:^{ [self _apxZoomTo:scale about:point]; }
       completion:^(BOOL finished) {
@@ -916,7 +936,8 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   }
 }
 // The pan of this view and its pinch go together.
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
   return (a == _pan && b == _pinch) || (a == _pinch && b == _pan);
 }
 @end

@@ -191,7 +191,10 @@ static const char *canonical_zone(NSTimeZone *z) {
 }
 
 NSString *APXZoneName(NSTimeZone *z, int loc, const char *region, NSTimeInterval reference, char width, char kind) {
-  if (z->_fixed) return z->_standard ? nil : APXLocF(loc, "z.M.GMT.%cs", width) ? APXLocString(loc, width == 'l' ? "z.M.GMT.ls" : "z.M.GMT.ss") : nil;
+  if (z->_fixed)
+    return z->_standard                         ? nil
+           : APXLocF(loc, "z.M.GMT.%cs", width) ? APXLocString(loc, width == 'l' ? "z.M.GMT.ls" : "z.M.GMT.ss")
+                                                : nil;
   const char *name = canonical_zone(z), *v = APXLocF(loc, "z.Z.%s.%c%c", name, width, kind);
   if (v) return [NSString stringWithUTF8String:v];
   const char *meta = APXRootData("mz", name);
@@ -213,19 +216,57 @@ static NSDictionary<NSString *, NSString *> *abbreviations(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     all = @{
-      @"ADT" : @"America/Halifax", @"AKDT" : @"America/Juneau", @"AKST" : @"America/Juneau",
-      @"ART" : @"America/Argentina/Buenos_Aires", @"AST" : @"America/Halifax", @"BDT" : @"Asia/Dhaka",
-      @"BRST" : @"America/Sao_Paulo", @"BRT" : @"America/Sao_Paulo", @"BST" : @"Europe/London", @"CAT" : @"Africa/Harare",
-      @"CDT" : @"America/Chicago", @"CEST" : @"Europe/Paris", @"CET" : @"Europe/Paris", @"CLST" : @"America/Santiago",
-      @"CLT" : @"America/Santiago", @"COT" : @"America/Bogota", @"CST" : @"America/Chicago", @"EAT" : @"Africa/Addis_Ababa",
-      @"EDT" : @"America/New_York", @"EEST" : @"Europe/Athens", @"EET" : @"Europe/Athens", @"EST" : @"America/New_York",
-      @"GMT" : @"GMT", @"GST" : @"Asia/Dubai", @"HKT" : @"Asia/Hong_Kong", @"HST" : @"Pacific/Honolulu",
-      @"ICT" : @"Asia/Bangkok", @"IRST" : @"Asia/Tehran", @"IST" : @"Asia/Kolkata", @"JST" : @"Asia/Tokyo",
-      @"KST" : @"Asia/Seoul", @"MDT" : @"America/Denver", @"MSD" : @"Europe/Moscow", @"MSK" : @"Europe/Moscow",
-      @"MST" : @"America/Phoenix", @"NDT" : @"America/St_Johns", @"NST" : @"America/St_Johns", @"NZDT" : @"Pacific/Auckland",
-      @"NZST" : @"Pacific/Auckland", @"PDT" : @"America/Los_Angeles", @"PET" : @"America/Lima", @"PHT" : @"Asia/Manila",
-      @"PKT" : @"Asia/Karachi", @"PST" : @"America/Los_Angeles", @"SGT" : @"Asia/Singapore", @"TRT" : @"Europe/Istanbul",
-      @"UTC" : @"UTC", @"WAT" : @"Africa/Lagos", @"WEST" : @"Europe/Lisbon", @"WET" : @"Europe/Lisbon", @"WIT" : @"Asia/Jakarta",
+      @"ADT": @"America/Halifax",
+      @"AKDT": @"America/Juneau",
+      @"AKST": @"America/Juneau",
+      @"ART": @"America/Argentina/Buenos_Aires",
+      @"AST": @"America/Halifax",
+      @"BDT": @"Asia/Dhaka",
+      @"BRST": @"America/Sao_Paulo",
+      @"BRT": @"America/Sao_Paulo",
+      @"BST": @"Europe/London",
+      @"CAT": @"Africa/Harare",
+      @"CDT": @"America/Chicago",
+      @"CEST": @"Europe/Paris",
+      @"CET": @"Europe/Paris",
+      @"CLST": @"America/Santiago",
+      @"CLT": @"America/Santiago",
+      @"COT": @"America/Bogota",
+      @"CST": @"America/Chicago",
+      @"EAT": @"Africa/Addis_Ababa",
+      @"EDT": @"America/New_York",
+      @"EEST": @"Europe/Athens",
+      @"EET": @"Europe/Athens",
+      @"EST": @"America/New_York",
+      @"GMT": @"GMT",
+      @"GST": @"Asia/Dubai",
+      @"HKT": @"Asia/Hong_Kong",
+      @"HST": @"Pacific/Honolulu",
+      @"ICT": @"Asia/Bangkok",
+      @"IRST": @"Asia/Tehran",
+      @"IST": @"Asia/Kolkata",
+      @"JST": @"Asia/Tokyo",
+      @"KST": @"Asia/Seoul",
+      @"MDT": @"America/Denver",
+      @"MSD": @"Europe/Moscow",
+      @"MSK": @"Europe/Moscow",
+      @"MST": @"America/Phoenix",
+      @"NDT": @"America/St_Johns",
+      @"NST": @"America/St_Johns",
+      @"NZDT": @"Pacific/Auckland",
+      @"NZST": @"Pacific/Auckland",
+      @"PDT": @"America/Los_Angeles",
+      @"PET": @"America/Lima",
+      @"PHT": @"Asia/Manila",
+      @"PKT": @"Asia/Karachi",
+      @"PST": @"America/Los_Angeles",
+      @"SGT": @"Asia/Singapore",
+      @"TRT": @"Europe/Istanbul",
+      @"UTC": @"UTC",
+      @"WAT": @"Africa/Lagos",
+      @"WEST": @"Europe/Lisbon",
+      @"WET": @"Europe/Lisbon",
+      @"WIT": @"Asia/Jakarta",
     };
   });
   return all;
@@ -322,14 +363,17 @@ static NSTimeZone *zone_named(NSString *name) {
   return [self initWithName:name];
 }
 + (instancetype)timeZoneWithName:(NSString *)name { return [[self alloc] initWithName:name]; }
-+ (instancetype)timeZoneWithName:(NSString *)name data:(NSData *)data { return [[self alloc] initWithName:name data:data]; }
++ (instancetype)timeZoneWithName:(NSString *)name data:(NSData *)data {
+  return [[self alloc] initWithName:name data:data];
+}
 + (instancetype)timeZoneForSecondsFromGMT:(NSInteger)seconds {
   if (labs(seconds) > 18 * 3600) return nil;
   NSTimeZone *z = [[NSTimeZone alloc] init];
   z->_fixed = YES;
   z->_standard = (int)seconds;
   int a = abs((int)seconds) + 30;
-  z->_name = seconds ? [NSString stringWithFormat:@"GMT%c%02d%02d", seconds < 0 ? '-' : '+', a / 3600, a / 60 % 60] : @"GMT";
+  z->_name =
+      seconds ? [NSString stringWithFormat:@"GMT%c%02d%02d", seconds < 0 ? '-' : '+', a / 3600, a / 60 % 60] : @"GMT";
   return z;
 }
 + (instancetype)timeZoneWithAbbreviation:(NSString *)abbreviation {
@@ -381,7 +425,8 @@ static NSTimeZone *default_zone;
       if (line[0] == 'Z' && line[1] == ' ') sscanf(line + 2, "%127s", name);
       else if (line[0] == 'L' && line[1] == ' ') sscanf(line + 2, "%*s %127s", name);
       else continue;
-      static const char *const areas[] = {"Africa/", "America/", "Antarctica/", "Arctic/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/"};
+      static const char *const areas[] = {"Africa/",   "America/",   "Antarctica/", "Arctic/", "Asia/",
+                                          "Atlantic/", "Australia/", "Europe/",     "Indian/", "Pacific/"};
       for (size_t i = 0; i < sizeof areas / sizeof *areas; i++)
         if (!strncmp(name, areas[i], strlen(areas[i]))) [found addObject:[NSString stringWithUTF8String:name]];
     }

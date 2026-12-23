@@ -1,0 +1,165 @@
+"""The smaller system frameworks: assertions at launch (main.m), and what needs a finger or a control command."""
+import re
+import time
+
+GAPS = {
+    "CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)",
+    "AVCaptureSession (this phone has no camera)",
+    "AVFoundation: video (nothing decodes it: items, images and exports fail)",
+}
+
+
+def assertions(app, after=0):
+    done = app.wait_for("the assertions", lambda: next((s for s in app.log[after:] if s.startswith("DONE")), None), 60)
+    failed(app, after)
+    app.expect(done.endswith(" 0 failed"), done)
+
+
+def failed(app, after=0):
+    lines = [s for s in app.log[after:] if s.startswith("FAIL")]
+    app.expect(not lines, "\n".join(lines))
+
+
+def order(app, after, *lines):
+    """Those lines are in the log since `after`, in that order."""
+    def there():
+        rest = iter(app.log[after:])
+        return all(any(line == got for got in rest) for line in lines)
+    app.wait_for("in the log: " + ", ".join(lines), there)
+
+
+def notifications(app):
+    at = len(app.log)
+    app.tap_text("Ask")
+    app.wait_text("“System” Would Like to Send You Notifications")
+    app.shot("1-permission")
+    app.tap_text("Allow")
+    app.wait_text("granted")
+    order(app, at, "app resigns", "app active")
+    app.tap_text("Schedule")
+    app.wait_text("scheduled")
+
+    app.tap_text("Soon")
+    app.wait_text("It is time")
+    app.settle()
+    app.shot("2-banner")
+    app.tap_text("Meeting")
+    app.wait_text(re.compile("^default value .*badge 3"))
+    app.no_text("It is time")
+
+    # In the background it shows by itself, and a tap opens the app.
+    app.tap_text("Soon")
+    app.cmd("home")
+    at = len(app.log)
+    app.wait_text("It is time")
+    app.settle()
+    app.tap_text("Meeting")
+    order(app, at, "app enters", "did receive default", "app active")
+    app.expect("will present soon" not in app.log[at:], "the delegate was asked in the background")
+
+    # A long press shows the actions, one of them with text.
+    app.tap_text("Soon")
+    title = app.wait_text("Meeting")
+    app.settle()
+    x, y = title.rect[0] + 20, title.rect[1] + 10
+    app.cmd(f"tap {x} {y} 800")
+    app.settle()
+    app.wait_text("Snooze")
+    app.shot("3-actions")
+    app.tap_text("Reply")
+    app.type("on my way")
+    app.tap_text("Send")
+    app.wait_text(re.compile("^REPLY value on my way"))
+
+    app.tap_text("Miss")
+    app.wait_text("leave now")
+    app.quit()
+    time.sleep(1.5)
+    after = len(app.log)
+    app.launch()
+    assertions(app, after)
+
+
+def face(app):
+    at = len(app.log)
+    app.tap_text("Face")
+    app.wait_text("asking")
+    app.cmd("biometrics match")
+    app.wait_text("face matched, type 2")
+    order(app, at, "app resigns", "app active")
+    app.cmd("biometrics nomatch")  # before its prompt
+    app.tap_text("Face")
+    app.wait_text("face error -1")
+    app.tap_text("Face")
+    app.wait_text("asking")
+    app.cmd("biometrics cancel")
+    app.wait_text("face error -2")
+    app.cmd("biometrics unenroll")
+    app.tap_text("Face")
+    app.wait_text("cannot -7 type 2")
+    app.cmd("biometrics enroll")
+    app.tap_text("Withdraw")
+    app.wait_text("withdrawn 0 -9")
+    app.tap_text("Vault")
+    app.cmd("biometrics cancel")
+    app.wait_text("vault -128 -")
+    app.tap_text("Vault")
+    app.cmd("biometrics match")
+    app.wait_text("vault 0 gold")
+
+
+def location(app):
+    at = len(app.log)
+    app.tap_text("Where")
+    app.wait_text("Allow “System” to use your location?")
+    app.wait_text("To find you")
+    order(app, at, "authorization 0")
+    app.shot("4-location")
+    app.tap_text("Allow While Using App")
+    app.wait_text("location error 0")  # allowed, but this phone does not know where it is
+    order(app, at, "authorization 0", "authorization 4")
+    app.cmd("location 37.33 -122.03")
+    app.wait_text("at 37.33 -122.03")
+    app.cmd("location 51.5,-0.12")
+    app.wait_text("at 51.50 -0.12")
+    app.tap_text("Once")
+    app.wait_text("at 51.50 -0.12")
+    app.cmd("location 1 2")
+    app.settle()
+    app.no_text("at 1.00 2.00")
+    app.cmd("permission revoke location")
+    order(app, at, "authorization 4", "authorization 2")
+    app.tap_text("Once")
+    app.wait_text("location error 1")
+
+
+def network(app):
+    app.cmd("network offline")
+    app.tap_text("Network")
+    app.wait_text("reports: 0, path 2")
+    app.cmd("network online")
+    app.tap_text("Network")
+    app.wait_text("reports: 2, path 1 wifi")
+
+
+def media(app):
+    app.tap_text("Camera")
+    app.wait_text("“System” Would Like to Access the Camera")
+    app.tap_text("Don’t Allow")
+    app.wait_text("camera 0 2")
+    app.tap_text("Video")
+    app.wait_text("video 2 -11828")
+    app.settle()
+    app.shot("5-video")
+    app.tap_text("Close")
+    app.wait_text("Video")
+
+
+def check(app):
+    assertions(app)
+    face(app)
+    location(app)
+    network(app)
+    media(app)
+    notifications(app)
+    failed(app)

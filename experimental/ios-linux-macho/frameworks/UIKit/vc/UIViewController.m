@@ -161,6 +161,8 @@ BOOL apx_vc_in_sheet(UIViewController *vc) {
 
 // ---- UIViewController ----
 
+void apx_vc_status_bar_changed(void) {}
+
 @implementation UIViewController {
   NSString *_title;
   UIBarButtonItem *_editButton;
@@ -194,6 +196,7 @@ BOOL apx_vc_in_sheet(UIViewController *vc) {
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super init])) {
     [self _apxSetUp];
+    apx_nib_decode_controller(self, c);
     _nib = [[c decodeObjectForKey:@"UINibName"] copy];
     _title = [[c decodeObjectForKey:@"UITitle"] copy];
     _navigationItem = [c decodeObjectForKey:@"UINavigationItem"];
@@ -401,7 +404,7 @@ BOOL apx_vc_in_sheet(UIViewController *vc) {
   [self _apxUpdateEditButton];
 }
 - (void)_apxUpdateEditButton {
-  _editButton.title = _editing ? @"Done" : @"Edit";
+  _editButton.title = apx_kit_string(_editing ? @"Done" : @"Edit");
   _editButton.style = _editing ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 }
 - (UIBarButtonItem *)editButtonItem {

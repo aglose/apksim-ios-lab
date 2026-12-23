@@ -1,0 +1,287 @@
+// What check.py plays gestures on. Each screen prints what it is told.
+#import "check.h"
+
+static NSString *stateName(UIGestureRecognizerState s) {
+  return @[ @"possible", @"began", @"changed", @"ended", @"cancelled", @"failed" ][s];
+}
+
+@interface Touched : UIView
+@property(copy, nonatomic) NSString *name;
+@end
+@implementation Touched
+- (void)say:(NSString *)phase touches:(NSSet<UITouch *> *)touches {
+  NSArray *all = [touches.allObjects sortedArrayUsingComparator:^NSComparisonResult(UITouch *a, UITouch *b) {
+    return [@([a locationInView:nil].x) compare:@([b locationInView:nil].x)];
+  }];
+  NSMutableString *s = [NSMutableString string];
+  for (UITouch *t in all) {
+    CGPoint p = [t locationInView:self];
+    [s appendFormat:@" %d,%d", (int)round(p.x), (int)round(p.y)];
+    if (t.view != self) [s appendString:@" (other view)"];
+  }
+  event(@"%@ %@%@ taps=%lu", _name, phase, s, (unsigned long)[all.firstObject tapCount]);
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"began" touches:t]; }
+- (void)touchesMoved:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"moved" touches:t]; }
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"ended" touches:t]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self say:@"cancelled" touches:t]; }
+@end
+
+@interface Screen : UIViewController <UIGestureRecognizerDelegate, UIScrollViewDelegate>
+@property(copy, nonatomic) NSString *name;
+@property(nonatomic) BOOL together;
+@end
+@implementation Screen
+- (Touched *)pad:(NSString *)name at:(CGRect)frame color:(UIColor *)color {
+  Touched *v = [[Touched alloc] initWithFrame:frame];
+  v.name = name;
+  v.backgroundColor = color;
+  [self.view addSubview:v];
+  return v;
+}
+- (UIButton *)button:(NSString *)title at:(CGRect)frame in:(UIView *)parent {
+  UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+  b.frame = frame;
+  [b setTitle:title forState:UIControlStateNormal];
+  [b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+  [parent addSubview:b];
+  return b;
+}
+- (void)tapped:(UIButton *)b { event(@"button %@", b.currentTitle); }
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = [UIColor whiteColor];
+  SEL build = NSSelectorFromString([_name stringByAppendingString:@"Screen"]);
+  ((void (*)(id, SEL))[self methodForSelector:build])(self, build);
+}
+
+// ---- Controls ----
+- (void)controlsScreen {
+  UIControl *c = [[UIControl alloc] initWithFrame:CGRectMake(100, 200, 100, 50)];
+  c.backgroundColor = [UIColor grayColor];
+  c.accessibilityIdentifier = @"control";
+  [self.view addSubview:c];
+  struct { UIControlEvents e; SEL s; } all[] = {
+      {UIControlEventTouchDown, @selector(down:)}, {UIControlEventTouchDragInside, @selector(dragIn:)},
+      {UIControlEventTouchDragOutside, @selector(dragOut:)}, {UIControlEventTouchDragExit, @selector(exit:)},
+      {UIControlEventTouchDragEnter, @selector(enter:)}, {UIControlEventTouchUpInside, @selector(upIn:)},
+      {UIControlEventTouchUpOutside, @selector(upOut:)}, {UIControlEventTouchCancel, @selector(cancel:)},
+      {UIControlEventTouchDownRepeat, @selector(repeat:)}};
+  for (size_t i = 0; i < sizeof all / sizeof *all; i++) [c addTarget:self action:all[i].s forControlEvents:all[i].e];
+}
+- (void)down:(UIControl *)c { event(@"down highlighted=%d", c.highlighted); }
+- (void)dragIn:(UIControl *)c { event(@"dragInside"); }
+- (void)dragOut:(UIControl *)c { event(@"dragOutside"); }
+- (void)exit:(UIControl *)c { event(@"dragExit"); }
+- (void)enter:(UIControl *)c { event(@"dragEnter"); }
+- (void)upIn:(UIControl *)c { event(@"upInside"); }
+- (void)upOut:(UIControl *)c { event(@"upOutside"); }
+- (void)cancel:(UIControl *)c { event(@"cancel"); }
+- (void)repeat:(UIControl *)c { event(@"downRepeat"); }
+
+// ---- Touches ----
+- (void)touchesScreen {
+  [self pad:@"one" at:CGRectMake(50, 100, 200, 200) color:[UIColor yellowColor]];
+  [self pad:@"many" at:CGRectMake(50, 400, 200, 200) color:[UIColor orangeColor]].multipleTouchEnabled = YES;
+}
+
+// ---- Gestures ----
+- (UIGestureRecognizer *)add:(Class)kind to:(UIView *)v name:(NSString *)name {
+  UIGestureRecognizer *g = [[kind alloc] initWithTarget:self action:@selector(gesture:)];
+  g.name = name;
+  g.delegate = self;
+  [v addGestureRecognizer:g];
+  return g;
+}
+- (void)gesture:(UIGestureRecognizer *)g {
+  NSMutableString *more = [NSMutableString string];
+  if ([g isKindOfClass:[UIPanGestureRecognizer class]]) {
+    CGPoint t = [(UIPanGestureRecognizer *)g translationInView:g.view];
+    if (g.state != UIGestureRecognizerStateChanged) [more appendFormat:@" %d,%d", (int)round(t.x), (int)round(t.y)];
+  }
+  if (g.state == UIGestureRecognizerStateEnded && [g isKindOfClass:[UIPinchGestureRecognizer class]])
+    [more appendFormat:@" %.2f", ((UIPinchGestureRecognizer *)g).scale];
+  if (g.state == UIGestureRecognizerStateEnded && [g isKindOfClass:[UIRotationGestureRecognizer class]])
+    [more appendFormat:@" %.2f", ((UIRotationGestureRecognizer *)g).rotation];
+  event(@"%@ %@%@", g.name, stateName(g.state), more);
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
+  return _together;
+}
+- (void)gesturesScreen {
+  Touched *taps = [self pad:@"taps" at:CGRectMake(0, 60, 190, 190) color:[UIColor yellowColor]];
+  UITapGestureRecognizer *one = (id)[self add:[UITapGestureRecognizer class] to:taps name:@"single"];
+  UITapGestureRecognizer *two = (id)[self add:[UITapGestureRecognizer class] to:taps name:@"double"];
+  two.numberOfTapsRequired = 2;
+  [one requireGestureRecognizerToFail:two];
+  Touched *hold = [self pad:@"hold" at:CGRectMake(200, 60, 190, 190) color:[UIColor orangeColor]];
+  [self add:[UILongPressGestureRecognizer class] to:hold name:@"long"];
+  [self add:[UITapGestureRecognizer class] to:hold name:@"tap"];
+  Touched *pan = [self pad:@"pan" at:CGRectMake(0, 260, 190, 190) color:[UIColor greenColor]];
+  [self add:[UIPanGestureRecognizer class] to:pan name:@"pan"];
+  Touched *swipe = [self pad:@"swipe" at:CGRectMake(200, 260, 190, 190) color:[UIColor cyanColor]];
+  UISwipeGestureRecognizer *left = (id)[self add:[UISwipeGestureRecognizer class] to:swipe name:@"left"];
+  left.direction = UISwipeGestureRecognizerDirectionLeft;
+  [self add:[UISwipeGestureRecognizer class] to:swipe name:@"right"];
+  Touched *pinch = [self pad:@"pinch" at:CGRectMake(0, 460, 390, 190) color:[UIColor magentaColor]];
+  pinch.multipleTouchEnabled = YES;
+  [self add:[UIPinchGestureRecognizer class] to:pinch name:@"pinch"];
+  Touched *turn = [self pad:@"turn" at:CGRectMake(0, 660, 390, 190) color:[UIColor lightGrayColor]];
+  turn.multipleTouchEnabled = YES;
+  [self add:[UIRotationGestureRecognizer class] to:turn name:@"turn"];
+}
+- (void)nestedScreen {
+  // A tap on the button inside a view that has a tap recognizer is the button's; next to it, the view's.
+  UIView *card = [[UIView alloc] initWithFrame:CGRectMake(50, 100, 300, 300)];
+  card.backgroundColor = [UIColor yellowColor];
+  [self.view addSubview:card];
+  [self add:[UITapGestureRecognizer class] to:card name:@"card"];
+  [self button:@"Inside" at:CGRectMake(50, 50, 100, 50) in:card];
+  UIView *both = [[UIView alloc] initWithFrame:CGRectMake(50, 450, 300, 300)];
+  both.backgroundColor = [UIColor greenColor];
+  [self.view addSubview:both];
+  _together = YES;
+  [self add:[UIPanGestureRecognizer class] to:both name:@"outer"];
+  UIView *inner = [[UIView alloc] initWithFrame:CGRectMake(50, 50, 200, 200)];
+  inner.backgroundColor = [UIColor redColor];
+  [both addSubview:inner];
+  [self add:[UIPanGestureRecognizer class] to:inner name:@"inner"];
+}
+
+// ---- Scrolling ----
+- (UIScrollView *)scroller:(CGRect)frame content:(CGSize)size {
+  UIScrollView *s = [[UIScrollView alloc] initWithFrame:frame];
+  s.contentSize = size;
+  s.delegate = self;
+  s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  s.backgroundColor = [UIColor lightGrayColor];
+  [self.view addSubview:s];
+  return s;
+}
+- (void)scrollScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
+  for (int i = 0; i < 30; i++)
+    [self button:[NSString stringWithFormat:@"Row %d", i] at:CGRectMake(20, i * 100 + 20, 350, 60) in:s];
+}
+- (void)pagesScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];
+  s.pagingEnabled = YES;
+}
+- (void)zoomScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 600)];
+  UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 393, 600)];
+  page.backgroundColor = [UIColor cyanColor];
+  page.tag = 1;
+  [s addSubview:page];
+  s.maximumZoomScale = 5;
+}
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)s { return [s viewWithTag:1]; }
+- (void)scrollViewWillBeginZooming:(UIScrollView *)s withView:(UIView *)v { event(@"willBeginZooming"); }
+- (void)scrollViewDidEndZooming:(UIScrollView *)s withView:(UIView *)v atScale:(CGFloat)scale {
+  event(@"didEndZooming %.2f", scale);
+}
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+  if (s.maximumZoomScale > 1) return;
+  if (!s.dragging && !s.decelerating) event(@"scroll %d", (int)round(s.contentOffset.y));
+}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)s { event(@"willBeginDragging"); }
+- (void)scrollViewWillEndDragging:(UIScrollView *)s withVelocity:(CGPoint)v targetContentOffset:(inout CGPoint *)to {
+  event(@"willEndDragging moving=%d", v.x != 0 || v.y != 0);
+}
+- (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)d { event(@"didEndDragging %d", d); }
+- (void)scrollViewWillBeginDecelerating:(UIScrollView *)s { event(@"willBeginDecelerating"); }
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
+  event(@"didEndDecelerating");
+  event(@"at %d,%d", (int)round(s.contentOffset.x), (int)round(s.contentOffset.y));
+}
+
+- (void)spinnerScreen {
+  UIActivityIndicatorView *v =
+      [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+  v.center = CGPointMake(110, 110);
+  [self.view addSubview:v];
+  [v startAnimating];
+  UIButton *b = [self button:@"Move" at:CGRectMake(50, 300, 100, 50) in:self.view];
+  [b addTarget:self action:@selector(move:) forControlEvents:UIControlEventTouchUpInside];
+  [b removeTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+}
+- (void)move:(UIButton *)b {
+  event(@"animating");
+  NSDate *began = [NSDate date];
+  [UIView animateWithDuration:1 delay:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    b.superview.subviews.firstObject.alpha = 1.5 - b.superview.subviews.firstObject.alpha;
+  } completion:^(BOOL f) { event(@"moved %.2f", -began.timeIntervalSinceNow); }];
+}
+
+// ---- Keys ----
+- (void)keysScreen {
+  UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 100, 350, 40)];
+  f.placeholder = @"Name";
+  f.borderStyle = UITextBorderStyleRoundedRect;
+  [f addTarget:self action:@selector(edited:) forControlEvents:UIControlEventEditingChanged];
+  [f addTarget:self action:@selector(editing:) forControlEvents:UIControlEventEditingDidBegin];
+  [f addTarget:self action:@selector(done:) forControlEvents:UIControlEventEditingDidEnd];
+  [self.view addSubview:f];
+}
+- (void)edited:(UITextField *)f { event(@"field %@", f.text); }
+- (void)editing:(UITextField *)f { event(@"field editing"); }
+- (void)done:(UITextField *)f { event(@"field done"); }
+- (NSArray<UIKeyCommand *> *)keyCommands {
+  if (![_name isEqualToString:@"keys"]) return nil;
+  UIKeyCommand *down = [UIKeyCommand keyCommandWithInput:UIKeyInputDownArrow modifierFlags:0
+                                                  action:@selector(command:)];
+  down.wantsPriorityOverSystemBehavior = YES;
+  return @[ [UIKeyCommand keyCommandWithInput:UIKeyInputUpArrow modifierFlags:0 action:@selector(command:)], down,
+            [UIKeyCommand keyCommandWithInput:@"n" modifierFlags:UIKeyModifierCommand action:@selector(command:)] ];
+}
+- (void)command:(UIKeyCommand *)c {
+  event(@"command %@", [c.input isEqualToString:UIKeyInputUpArrow]     ? @"up"
+                       : [c.input isEqualToString:UIKeyInputDownArrow] ? @"down"
+                                                                       : @"new");
+}
+- (void)press:(NSSet<UIPress *> *)presses phase:(NSString *)phase {
+  UIKey *k = presses.anyObject.key;
+  NSString *name = [k.characters isEqualToString:@" "] ? @"space" : k.characters;
+  event(@"press %@ %ld %@", name, (long)k.keyCode, phase);
+}
+- (void)pressesBegan:(NSSet<UIPress *> *)p withEvent:(UIPressesEvent *)e {
+  if (![self typing]) [self press:p phase:@"began"];
+}
+- (void)pressesEnded:(NSSet<UIPress *> *)p withEvent:(UIPressesEvent *)e {
+  if (![self typing]) [self press:p phase:@"ended"];
+}
+- (BOOL)typing {
+  for (UIView *v in self.view.subviews)
+    if (v.isFirstResponder) return YES;
+  return NO;
+}
+
+// ---- Turning ----
+- (void)turnScreen {
+  UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(60, 80, 300, 40)];
+  l.text = @"Turn me";
+  [self.view addSubview:l];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)old {
+  [super traitCollectionDidChange:old];
+  if (old && old.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
+    event(@"style %ld", (long)self.traitCollection.userInterfaceStyle);
+  }
+}
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  if (![_name isEqualToString:@"turn"]) return;
+  CGSize s = self.view.bounds.size;
+  UIEdgeInsets i = self.view.safeAreaInsets;
+  event(@"size %dx%d safe %d,%d,%d,%d", (int)s.width, (int)s.height, (int)i.top, (int)i.left, (int)i.bottom,
+        (int)i.right);
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
+@end
+
+UIViewController *screenNamed(NSString *name) {
+  Screen *s = [Screen new];
+  s.name = name;
+  return s;
+}

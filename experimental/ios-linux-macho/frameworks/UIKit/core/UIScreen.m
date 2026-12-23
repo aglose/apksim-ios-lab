@@ -76,7 +76,8 @@ int ApxScreenSetSize(const char *spec) {
   static char name[40];
   snprintf(name, sizeof name, "%gx%g", w, h);
   // Given wide: the screen of that size held upright, turned.
-  gModel = (Model){name, (int)fmin(pw, ph), (int)fmax(pw, ph), tall ? 59 : pad ? 24 : 20, tall ? 34 : pad ? 20 : 0, pad};
+  gModel =
+      (Model){name, (int)fmin(pw, ph), (int)fmax(pw, ph), tall ? 59 : pad ? 24 : 20, tall ? 34 : pad ? 20 : 0, pad};
   ApxOrientation = pw > ph ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait;
   gScale = scale;
   gTraits = nil;
@@ -108,11 +109,13 @@ UITraitCollection *ApxMainTraits(void) {
   BOOL wide = UIInterfaceOrientationIsLandscape(ApxOrientation);
   if (!gTextSize) gTextSize = UIContentSizeCategoryLarge;
   const char *locale = apx_param("locale");
-  BOOL rtl = locale && (strncmp(locale, "ar", 2) == 0 || strncmp(locale, "he", 2) == 0 || strncmp(locale, "fa", 2) == 0);
+  BOOL rtl =
+      locale && (strncmp(locale, "ar", 2) == 0 || strncmp(locale, "he", 2) == 0 || strncmp(locale, "fa", 2) == 0);
   UITraitCollection *t = [UITraitCollection traitCollectionWithTraits:^(id<UIMutableTraits> m) {
     m.userInterfaceIdiom = gModel.pad ? UIUserInterfaceIdiomPad : UIUserInterfaceIdiomPhone;
     m.userInterfaceStyle = gStyle;
-    m.layoutDirection = rtl ? UITraitEnvironmentLayoutDirectionRightToLeft : UITraitEnvironmentLayoutDirectionLeftToRight;
+    m.layoutDirection =
+        rtl ? UITraitEnvironmentLayoutDirectionRightToLeft : UITraitEnvironmentLayoutDirectionLeftToRight;
     m.displayScale = gScale;
     // Of the phones only the large ones are regular when held sideways.
     m.horizontalSizeClass = gModel.pad || (wide && gModel.w >= 414) ? UIUserInterfaceSizeClassRegular

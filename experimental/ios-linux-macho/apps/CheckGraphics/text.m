@@ -6,7 +6,9 @@ static NSDictionary *with(UIFont *f) { return @{NSFontAttributeName : f}; }
 static CGFloat width(NSString *s, UIFont *f) { return [s sizeWithAttributes:with(f)].width; }
 
 static ApxTextLayout *layout(NSString *s, UIFont *f, CGFloat w, NSInteger lines, NSLineBreakMode mode) {
-  ApxTextLayout *l = [[ApxTextLayout alloc] initWithAttributedString:[[NSAttributedString alloc] initWithString:s attributes:with(f)] size:CGSizeMake(w, CGFLOAT_MAX)];
+  ApxTextLayout *l = [[ApxTextLayout alloc] initWithAttributedString:[[NSAttributedString alloc] initWithString:s
+                                                                                                     attributes:with(f)]
+                                                                size:CGSizeMake(w, CGFLOAT_MAX)];
   l.maximumNumberOfLines = lines;
   l.truncation = mode;
   return l;
@@ -28,7 +30,8 @@ static void metrics(void) {
   NEAR([@"a\nb" sizeWithAttributes:with(f17)].height, 2 * 20.287, 0.02, "height of two lines");
   NEAR(width(@"a b", f17), width(@"a", f17) + width(@" ", f17) + width(@"b", f17), 0.01, "widths add up");
   NEAR([@"" sizeWithAttributes:with(f17)].width, 0, 0, "empty string");
-  NEAR(width(@"\U0001F468\u200D\U0001F469\u200D\U0001F467", f17), width(@"\U0001F468", f17), 0.5, "a family is one emoji wide");
+  NEAR(width(@"\U0001F468\u200D\U0001F469\u200D\U0001F467", f17), width(@"\U0001F468", f17), 0.5,
+       "a family is one emoji wide");
   NEAR(width(@"e\u0301", f17), width(@"e", f17), 0.01, "combining accents take no room");
   NSDictionary *spaced = @{NSFontAttributeName : f17, NSKernAttributeName : @2};
   NEAR([@"abc" sizeWithAttributes:spaced].width, width(@"abc", f17) + 6, 0.01, "kern is added after every character");
@@ -45,32 +48,40 @@ static void breaking(void) {
   UIFont *f = [UIFont fontWithName:@"Courier" size:10];  // every character is 6 points wide
   CGFloat c = width(@"x", f);
   NEAR(c, 6, 0.02, "Courier's width");
-  SAME(lines(layout(@"Hello brave new world", f, 11 * c, 0, 0)), @"Hello brave |new world", "breaks at spaces, which hang over the edge");
-  SAME(lines(layout(@"Hello brave new world", f, 10.5 * c, 0, 0)), @"Hello |brave new |world", "breaks before the word that does not fit");
+  SAME(lines(layout(@"Hello brave new world", f, 11 * c, 0, 0)), @"Hello brave |new world",
+       "breaks at spaces, which hang over the edge");
+  SAME(lines(layout(@"Hello brave new world", f, 10.5 * c, 0, 0)), @"Hello |brave new |world",
+       "breaks before the word that does not fit");
   SAME(lines(layout(@"abcdefghij", f, 4 * c, 0, 0)), @"abcd|efgh|ij", "a long word is cut");
   SAME(lines(layout(@"ab cdefghij", f, 4 * c, 0, 0)), @"ab |cdef|ghij", "a long word starts on its own line");
   SAME(lines(layout(@"well-known fact", f, 6 * c, 0, 0)), @"well-|known |fact", "breaks after a hyphen");
   SAME(lines(layout(@"one\ntwo\r\nthree\n\nx", f, 100, 0, 0)), @"one\n|two\r\n|three\n|\n|x", "newlines");
   SAME(lines(layout(@"one\n", f, 100, 0, 0)), @"one\n", "a last newline adds no line");
-  SAME(lines(layout(@"Hello world", f, 7 * c, 0, NSLineBreakByCharWrapping)), @"Hello w|orld", "NSLineBreakByCharWrapping");
+  SAME(lines(layout(@"Hello world", f, 7 * c, 0, NSLineBreakByCharWrapping)), @"Hello w|orld",
+       "NSLineBreakByCharWrapping");
   SAME(lines(layout(@"a\u00A0b\u00A0c d", f, 3 * c, 0, 0)), @"a\u00A0b|\u00A0c |d", "no-break spaces");
-  SAME(lines(layout(@"\u4F60\u597D\uFF0C\u4E16\u754C", f, 2.2 * width(@"\u4F60", f), 0, 0)), @"\u4F60|\u597D\uFF0C|\u4E16\u754C", "Chinese: not before a comma");
+  SAME(lines(layout(@"\u4F60\u597D\uFF0C\u4E16\u754C", f, 2.2 * width(@"\u4F60", f), 0, 0)),
+       @"\u4F60|\u597D\uFF0C|\u4E16\u754C", "Chinese: not before a comma");
 
   ApxTextLayout *l = layout(@"Hello brave new world", f, 11 * c, 1, NSLineBreakByTruncatingTail);
   ApxTextLine *first = l.lines[0];
   CHECK(l.lines.count == 1 && l.truncated && first.truncated, "truncated", "%lu lines", (unsigned long)l.lines.count);
-  CHECK(NSEqualRanges(first.visibleRange, NSMakeRange(0, 10)), "tail truncation", "%s", NSStringFromRange(first.visibleRange).UTF8String);
+  CHECK(NSEqualRanges(first.visibleRange, NSMakeRange(0, 10)), "tail truncation", "%s",
+        NSStringFromRange(first.visibleRange).UTF8String);
   CHECK(l.usedSize.width <= 11 * c + 0.1, "truncated width", "%g", l.usedSize.width);
   l = layout(@"Hello brave new world", f, 11 * c, 2, NSLineBreakByTruncatingTail);
   CHECK(l.lines.count == 2 && !l.truncated, "two lines hold it", "%s", lines(l).UTF8String);
   l = layout(@"Hello brave new world", f, 11 * c, 1, NSLineBreakByTruncatingHead);
-  CHECK(NSEqualRanges([l.lines[0] visibleRange], NSMakeRange(12, 9)), "head truncation", "%s", NSStringFromRange([l.lines[0] visibleRange]).UTF8String);
+  CHECK(NSEqualRanges([l.lines[0] visibleRange], NSMakeRange(12, 9)), "head truncation", "%s",
+        NSStringFromRange([l.lines[0] visibleRange]).UTF8String);
   l = layout(@"one\ntwo", f, 100, 1, NSLineBreakByTruncatingTail);
-  CHECK(l.truncated && l.usedSize.width > 3.5 * c, "later paragraphs are left out with an ellipsis", "%g", l.usedSize.width);
+  CHECK(l.truncated && l.usedSize.width > 3.5 * c, "later paragraphs are left out with an ellipsis", "%g",
+        l.usedSize.width);
 
   l = layout(@"Hello brave new world", f, 60, 1, NSLineBreakByTruncatingTail);
   l.minimumScaleFactor = 0.4;
-  CHECK(!l.truncated && l.actualScaleFactor < 0.5 && l.actualScaleFactor > 0.44, "minimumScaleFactor", "%g", l.actualScaleFactor);
+  CHECK(!l.truncated && l.actualScaleFactor < 0.5 && l.actualScaleFactor > 0.44, "minimumScaleFactor", "%g",
+        l.actualScaleFactor);
 
   NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
   p.lineSpacing = 5;
@@ -87,26 +98,36 @@ static void breaking(void) {
   a = @{NSFontAttributeName : f, NSParagraphStyleAttributeName : [p copy]};
   NEAR([@"a" sizeWithAttributes:a].height, 2 * h, 0.01, "lineHeightMultiple");
 
-  CGRect box = [@"Hello brave new world" boundingRectWithSize:CGSizeMake(11 * c, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:with(f) context:nil];
+  CGRect box = [@"Hello brave new world" boundingRectWithSize:CGSizeMake(11 * c, CGFLOAT_MAX)
+                                                      options:NSStringDrawingUsesLineFragmentOrigin
+                                                   attributes:with(f)
+                                                      context:nil];
   RECT(box, 0, 0, 11 * c, 2 * h, 0.05, "boundingRectWithSize:");
-  box = [@"Hello brave new world" boundingRectWithSize:CGSizeMake(11 * c, CGFLOAT_MAX) options:0 attributes:with(f) context:nil];
+  box = [@"Hello brave new world" boundingRectWithSize:CGSizeMake(11 * c, CGFLOAT_MAX)
+                                               options:0
+                                            attributes:with(f)
+                                               context:nil];
   NEAR(box.size.height, h, 0.05, "boundingRectWithSize: without a line fragment origin is one line");
 
-  NSMutableAttributedString *mixed = [[NSMutableAttributedString alloc] initWithString:@"small BIG" attributes:with([UIFont systemFontOfSize:10])];
+  NSMutableAttributedString *mixed =
+      [[NSMutableAttributedString alloc] initWithString:@"small BIG" attributes:with([UIFont systemFontOfSize:10])];
   [mixed addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:40] range:NSMakeRange(6, 3)];
   NEAR(mixed.size.height, [UIFont systemFontOfSize:40].lineHeight, 0.01, "the tallest font gives the line's height");
-  NEAR(mixed.size.width, width(@"small ", [UIFont systemFontOfSize:10]) + width(@"BIG", [UIFont systemFontOfSize:40]), 0.01, "runs of two fonts");
+  NEAR(mixed.size.width, width(@"small ", [UIFont systemFontOfSize:10]) + width(@"BIG", [UIFont systemFontOfSize:40]),
+       0.01, "runs of two fonts");
 }
 
 static void positions(void) {
   UIFont *f = [UIFont fontWithName:@"Courier" size:10];
   CGFloat c = width(@"x", f), h = f.lineHeight;
   ApxTextLayout *l = layout(@"Hello brave new world", f, 11 * c, 0, 0);
-  CHECK([l closestIndexToPoint:CGPointMake(2.4 * c, 2)] == 2 && [l closestIndexToPoint:CGPointMake(2.6 * c, 2)] == 3, "closestIndexToPoint:", "%lu",
-        (unsigned long)[l closestIndexToPoint:CGPointMake(2.4 * c, 2)]);
+  CHECK([l closestIndexToPoint:CGPointMake(2.4 * c, 2)] == 2 && [l closestIndexToPoint:CGPointMake(2.6 * c, 2)] == 3,
+        "closestIndexToPoint:", "%lu", (unsigned long)[l closestIndexToPoint:CGPointMake(2.4 * c, 2)]);
   CHECK([l closestIndexToPoint:CGPointMake(-5, h * 1.5)] == 12, "second line's start", "wrong");
   CHECK([l closestIndexToPoint:CGPointMake(500, 500)] == 21, "below and right: the end", "wrong");
-  CHECK([l characterIndexAtPoint:CGPointMake(2.6 * c, 2)] == 2 && [l characterIndexAtPoint:CGPointMake(10.5 * c, h * 1.5)] == NSNotFound, "characterIndexAtPoint:", "wrong");
+  CHECK([l characterIndexAtPoint:CGPointMake(2.6 * c, 2)] == 2 &&
+            [l characterIndexAtPoint:CGPointMake(10.5 * c, h * 1.5)] == NSNotFound,
+        "characterIndexAtPoint:", "wrong");
   RECT([l caretRectForIndex:14], 2 * c, h, 0, h, 1, "caretRectForIndex:");
   NSArray *r = [l rectsForRange:NSMakeRange(6, 9)];
   CHECK(r.count == 2, "rectsForRange:", "%lu rects", (unsigned long)r.count);
@@ -117,7 +138,9 @@ static void positions(void) {
   CHECK(l.lines.count == 2, "lineAfterLastNewline", "%lu lines", (unsigned long)l.lines.count);
   l = layout(@"a\U0001F600b", f, 100, 0, 0);
   CGFloat e = [l caretRectForIndex:3].origin.x;
-  CHECK([l closestIndexToPoint:CGPointMake(e - 1, 2)] == 3 && [l caretRectForIndex:2].origin.x == [l caretRectForIndex:1].origin.x, "never inside an emoji", "wrong");
+  CHECK([l closestIndexToPoint:CGPointMake(e - 1, 2)] == 3 &&
+            [l caretRectForIndex:2].origin.x == [l caretRectForIndex:1].origin.x,
+        "never inside an emoji", "wrong");
 }
 
 static CGRect ink(CGImageRef image, int threshold) {  // of pixels darker than white
@@ -147,26 +170,41 @@ static void pixels(void) {
   CHECK(r.origin.x > 20 && r.origin.x < 28, "an H starts at the point", "%g", r.origin.x);
   NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
   p.alignment = NSTextAlignmentRight;
-  i = render(CGSizeMake(200, 100), ^{ [@"H" drawInRect:CGRectMake(0, 0, 200, 100) withAttributes:@{NSFontAttributeName : f, NSParagraphStyleAttributeName : p}]; });
+  i = render(CGSizeMake(200, 100), ^{
+    [@"H" drawInRect:CGRectMake(0, 0, 200, 100)
+        withAttributes:@{NSFontAttributeName : f, NSParagraphStyleAttributeName : p}];
+  });
   CHECK(CGRectGetMaxX(ink(i.CGImage, 100)) > 190, "right alignment", "ends at %g", CGRectGetMaxX(ink(i.CGImage, 100)));
   p = [p mutableCopy];
   p.alignment = NSTextAlignmentCenter;
-  i = render(CGSizeMake(200, 100), ^{ [@"H" drawInRect:CGRectMake(0, 0, 200, 100) withAttributes:@{NSFontAttributeName : f, NSParagraphStyleAttributeName : p}]; });
+  i = render(CGSizeMake(200, 100), ^{
+    [@"H" drawInRect:CGRectMake(0, 0, 200, 100)
+        withAttributes:@{NSFontAttributeName : f, NSParagraphStyleAttributeName : p}];
+  });
   NEAR(CGRectGetMidX(ink(i.CGImage, 100)), 100, 1.5, "centre alignment");
 
   i = render(CGSizeMake(100, 60), ^{
-    [@" " drawAtPoint:CGPointZero withAttributes:@{NSFontAttributeName : f, NSBackgroundColorAttributeName : [UIColor redColor]}];
+    [@" " drawAtPoint:CGPointZero
+        withAttributes:@{NSFontAttributeName : f, NSBackgroundColorAttributeName : [UIColor redColor]}];
   });
   PIXEL(pixel(i.CGImage, 4, 30), 255, 0, 0, 255, 0, "background colour");
   i = render(CGSizeMake(100, 80), ^{
-    [@"    " drawAtPoint:CGPointZero withAttributes:@{NSFontAttributeName : f, NSUnderlineStyleAttributeName : @(NSUnderlineStyleSingle),
-                                                    NSUnderlineColorAttributeName : [UIColor blueColor]}];
+    [@"    " drawAtPoint:CGPointZero
+          withAttributes:@{
+            NSFontAttributeName : f,
+            NSUnderlineStyleAttributeName : @(NSUnderlineStyleSingle),
+            NSUnderlineColorAttributeName : [UIColor blueColor]
+          }];
   });
   r = ink(i.CGImage, 100);
   CHECK(r.origin.y > f.ascender && r.size.height < 5, "underline", "%g high at %g", r.size.height, r.origin.y);
   PIXEL(pixel(i.CGImage, 20, (int)CGRectGetMidY(r)), 0, 0, 255, 255, 2, "underline colour");
   i = render(CGSizeMake(100, 80), ^{
-    [@"M" drawAtPoint:CGPointZero withAttributes:@{NSFontAttributeName : [UIFont boldSystemFontOfSize:60], NSForegroundColorAttributeName : [UIColor greenColor]}];
+    [@"M" drawAtPoint:CGPointZero
+        withAttributes:@{
+          NSFontAttributeName : [UIFont boldSystemFontOfSize:60],
+          NSForegroundColorAttributeName : [UIColor greenColor]
+        }];
   });
   bool green = false;
   for (int x = 0; x < 60; x++) {
@@ -180,7 +218,8 @@ static void pixels(void) {
   NSAttributedString *s = [NSAttributedString attributedStringWithAttachment:t];
   NEAR(s.size.width, 10, 0.01, "attachment width");
   i = render(CGSizeMake(30, 30), ^{ [s drawAtPoint:CGPointZero]; });
-  RECT(ink(i.CGImage, 100), 0, [UIFont fontWithName:@"Helvetica" size:12].ascender - 10, 10, 10, 1.1, "attachment stands on the baseline");
+  RECT(ink(i.CGImage, 100), 0, [UIFont fontWithName:@"Helvetica" size:12].ascender - 10, 10, 10, 1.1,
+       "attachment stands on the baseline");
 }
 
 void text(void) {

@@ -13,29 +13,37 @@
 extern int symlink(const char *, const char *), link(const char *, const char *);
 extern ssize_t readlink(const char *, char *, size_t);
 
-NSFileAttributeKey const NSFileType = @"NSFileType", NSFileSize = @"NSFileSize", NSFileModificationDate = @"NSFileModificationDate",
-    NSFileReferenceCount = @"NSFileReferenceCount", NSFileDeviceIdentifier = @"NSFileDeviceIdentifier",
-    NSFileOwnerAccountName = @"NSFileOwnerAccountName", NSFileGroupOwnerAccountName = @"NSFileGroupOwnerAccountName",
-    NSFilePosixPermissions = @"NSFilePosixPermissions", NSFileSystemNumber = @"NSFileSystemNumber",
-    NSFileSystemFileNumber = @"NSFileSystemFileNumber", NSFileExtensionHidden = @"NSFileExtensionHidden",
-    NSFileCreationDate = @"NSFileCreationDate", NSFileOwnerAccountID = @"NSFileOwnerAccountID",
-    NSFileGroupOwnerAccountID = @"NSFileGroupOwnerAccountID", NSFileProtectionKey = @"NSFileProtectionKey",
-    NSFileSystemSize = @"NSFileSystemSize", NSFileSystemFreeSize = @"NSFileSystemFreeSize",
-    NSFileSystemNodes = @"NSFileSystemNodes", NSFileSystemFreeNodes = @"NSFileSystemFreeNodes";
+NSFileAttributeKey const NSFileType = @"NSFileType", NSFileSize = @"NSFileSize",
+                         NSFileModificationDate = @"NSFileModificationDate",
+                         NSFileReferenceCount = @"NSFileReferenceCount",
+                         NSFileDeviceIdentifier = @"NSFileDeviceIdentifier",
+                         NSFileOwnerAccountName = @"NSFileOwnerAccountName",
+                         NSFileGroupOwnerAccountName = @"NSFileGroupOwnerAccountName",
+                         NSFilePosixPermissions = @"NSFilePosixPermissions", NSFileSystemNumber = @"NSFileSystemNumber",
+                         NSFileSystemFileNumber = @"NSFileSystemFileNumber",
+                         NSFileExtensionHidden = @"NSFileExtensionHidden", NSFileCreationDate = @"NSFileCreationDate",
+                         NSFileOwnerAccountID = @"NSFileOwnerAccountID",
+                         NSFileGroupOwnerAccountID = @"NSFileGroupOwnerAccountID",
+                         NSFileProtectionKey = @"NSFileProtectionKey", NSFileSystemSize = @"NSFileSystemSize",
+                         NSFileSystemFreeSize = @"NSFileSystemFreeSize", NSFileSystemNodes = @"NSFileSystemNodes",
+                         NSFileSystemFreeNodes = @"NSFileSystemFreeNodes";
 NSFileAttributeType const NSFileTypeDirectory = @"NSFileTypeDirectory", NSFileTypeRegular = @"NSFileTypeRegular",
     NSFileTypeSymbolicLink = @"NSFileTypeSymbolicLink", NSFileTypeSocket = @"NSFileTypeSocket",
     NSFileTypeCharacterSpecial = @"NSFileTypeCharacterSpecial", NSFileTypeBlockSpecial = @"NSFileTypeBlockSpecial",
     NSFileTypeUnknown = @"NSFileTypeUnknown";
-NSFileProtectionType const NSFileProtectionNone = @"NSFileProtectionNone", NSFileProtectionComplete = @"NSFileProtectionComplete",
-    NSFileProtectionCompleteUnlessOpen = @"NSFileProtectionCompleteUnlessOpen",
-    NSFileProtectionCompleteUntilFirstUserAuthentication = @"NSFileProtectionCompleteUntilFirstUserAuthentication";
+NSFileProtectionType const NSFileProtectionNone = @"NSFileProtectionNone",
+                           NSFileProtectionComplete = @"NSFileProtectionComplete",
+                           NSFileProtectionCompleteUnlessOpen = @"NSFileProtectionCompleteUnlessOpen",
+                           NSFileProtectionCompleteUntilFirstUserAuthentication =
+                               @"NSFileProtectionCompleteUntilFirstUserAuthentication";
 
 #define FS(path) [(path) fileSystemRepresentation]
 static BOOL fail(int err, NSString *path, BOOL writing, NSError **error) {
   if (error) *error = APXPosixError(err, path, writing);
   return NO;
 }
-#define CHECK_PATH(p) if (!(p)) APXRaise(NSInvalidArgumentException, @"*** %@: nil path argument", APXMethodName(self, _cmd))
+#define CHECK_PATH(p) \
+  if (!(p)) APXRaise(NSInvalidArgumentException, @"*** %@: nil path argument", APXMethodName(self, _cmd))
 
 // Names in a folder, in no order, as iOS returns them; here sorted, so that runs are alike.
 static NSArray *names_in(NSString *path, int *err) {
@@ -84,8 +92,10 @@ static NSDate *date_of(struct timespec t) {
   struct stat st;
   if (lstat(FS(path), &st)) { fail(errno, path, NO, error); return nil; }
   mode_t m = st.st_mode;
-  NSString *type = S_ISDIR(m) ? NSFileTypeDirectory : S_ISREG(m) ? NSFileTypeRegular : S_ISLNK(m) ? NSFileTypeSymbolicLink
-                                                                                                   : NSFileTypeUnknown;
+  NSString *type = S_ISDIR(m)   ? NSFileTypeDirectory
+                   : S_ISREG(m) ? NSFileTypeRegular
+                   : S_ISLNK(m) ? NSFileTypeSymbolicLink
+                                : NSFileTypeUnknown;
   if ((m & 0170000) == 0140000) type = NSFileTypeSocket;
   if ((m & 0170000) == 0020000) type = NSFileTypeCharacterSpecial;
   if ((m & 0170000) == 0060000) type = NSFileTypeBlockSpecial;
@@ -116,8 +126,13 @@ static NSDate *date_of(struct timespec t) {
   extern int apx_disk_space(const char *path, uint64_t out[4]);
   uint64_t n[4];  // bytes, free bytes, nodes, free nodes
   if (apx_disk_space(FS(path), n)) { fail(errno, path, NO, error); return nil; }
-  return @{NSFileSystemSize : @(n[0]), NSFileSystemFreeSize : @(n[1]), NSFileSystemNodes : @(n[2]), NSFileSystemFreeNodes : @(n[3]),
-           NSFileSystemNumber : @1};
+  return @{
+    NSFileSystemSize : @(n[0]),
+    NSFileSystemFreeSize : @(n[1]),
+    NSFileSystemNodes : @(n[2]),
+    NSFileSystemFreeNodes : @(n[3]),
+    NSFileSystemNumber : @1
+  };
 }
 
 static int make_dir(NSString *path, BOOL parents) {
@@ -130,8 +145,10 @@ static int make_dir(NSString *path, BOOL parents) {
   if (![up length] || [up isEqualToString:path] || (err = make_dir(up, YES))) return err;
   return mkdir(FS(path), 0755) && errno != EEXIST ? errno : 0;
 }
-- (BOOL)createDirectoryAtPath:(NSString *)path withIntermediateDirectories:(BOOL)parents attributes:(NSDictionary *)attrs
-                        error:(NSError **)error {
+- (BOOL)createDirectoryAtPath:(NSString *)path
+    withIntermediateDirectories:(BOOL)parents
+                     attributes:(NSDictionary *)attrs
+                          error:(NSError **)error {
   if (!path) { if (error) *error = APXCocoaError(NSFileNoSuchFileError, nil); return NO; }
   int err = make_dir(path, parents);
   if (err) return fail(err, path, YES, error);
@@ -159,7 +176,8 @@ static int make_dir(NSString *path, BOOL parents) {
   NSArray *names = [self contentsOfDirectoryAtPath:[url path] error:error];
   if (!names) return nil;
   return [[self enumeratorAtURL:url includingPropertiesForKeys:keys
-                        options:options | NSDirectoryEnumerationSkipsSubdirectoryDescendants errorHandler:nil] allObjects];
+                         options:options | NSDirectoryEnumerationSkipsSubdirectoryDescendants
+                    errorHandler:nil] allObjects];
 }
 - (BOOL)createSymbolicLinkAtPath:(NSString *)path withDestinationPath:(NSString *)to error:(NSError **)error {
   CHECK_PATH(path);
@@ -182,14 +200,18 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
     ssize_t n = read(in, buf, 1 << 16);
     if (n < 0) err = errno;
     if (n <= 0) break;
-    for (ssize_t at = 0, w; at < n; at += w) if ((w = write(out, buf + at, (size_t)(n - at))) < 0) { err = errno; break; }
+    for (ssize_t at = 0, w; at < n; at += w)
+      if ((w = write(out, buf + at, (size_t)(n - at))) < 0) {
+        err = errno;
+        break;
+      }
   }
   free(buf);
   close(in);
   if (out >= 0) close(out);
   return err;
 }
-- (int)copy:(NSString *)from to:(NSString *)to {
+- (int)_apxCopy:(NSString *)from to:(NSString *)to {
   struct stat st, there;
   if (lstat(FS(from), &st)) return errno;
   if ([_delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtPath:toPath:)] &&
@@ -208,18 +230,23 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
   if (!names) return err;
   if (mkdir(FS(to), st.st_mode & 0777)) return errno;
   for (NSString *name in names)
-    if ((err = [self copy:[from stringByAppendingPathComponent:name] to:[to stringByAppendingPathComponent:name]])) return err;
+    if ((err = [self _apxCopy:[from stringByAppendingPathComponent:name] to:[to stringByAppendingPathComponent:name]]))
+      return err;
   return 0;
 }
 - (BOOL)copyItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
-  if (!from || !to) APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd), from ? "destination path" : "source path");
+  if (!from || !to)
+    APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd),
+             from ? "destination path" : "source path");
   struct stat st;
   if (lstat(FS(from), &st)) return fail(errno, from, NO, error);
-  int err = [self copy:from to:to];
+  int err = [self _apxCopy:from to:to];
   return err ? fail(err, err == EEXIST ? to : from, YES, error) : YES;
 }
 - (BOOL)moveItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
-  if (!from || !to) APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd), from ? "destination path" : "source path");
+  if (!from || !to)
+    APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd),
+             from ? "destination path" : "source path");
   struct stat st;
   if (lstat(FS(from), &st)) return fail(errno, from, YES, error);
   if ([_delegate respondsToSelector:@selector(fileManager:shouldMoveItemAtPath:toPath:)] &&
@@ -227,7 +254,7 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
   if (!lstat(FS(to), &st)) return fail(EEXIST, to, YES, error);
   if (!rename(FS(from), FS(to))) return YES;
   if (errno != EXDEV) return fail(errno, from, YES, error);
-  int err = [self copy:from to:to];
+  int err = [self _apxCopy:from to:to];
   return err ? fail(err, from, YES, error) : [self removeItemAtPath:from error:error];
 }
 - (BOOL)linkItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
@@ -250,11 +277,19 @@ static int remove_all(NSString *path) {
   int err = remove_all(path);
   return err ? fail(err, path, YES, error) : YES;
 }
-- (BOOL)copyItemAtURL:(NSURL *)a toURL:(NSURL *)b error:(NSError **)e { return [self copyItemAtPath:[a path] toPath:[b path] error:e]; }
-- (BOOL)moveItemAtURL:(NSURL *)a toURL:(NSURL *)b error:(NSError **)e { return [self moveItemAtPath:[a path] toPath:[b path] error:e]; }
+- (BOOL)copyItemAtURL:(NSURL *)a toURL:(NSURL *)b error:(NSError **)e {
+  return [self copyItemAtPath:[a path] toPath:[b path] error:e];
+}
+- (BOOL)moveItemAtURL:(NSURL *)a toURL:(NSURL *)b error:(NSError **)e {
+  return [self moveItemAtPath:[a path] toPath:[b path] error:e];
+}
 - (BOOL)removeItemAtURL:(NSURL *)url error:(NSError **)e { return [self removeItemAtPath:[url path] error:e]; }
-- (BOOL)replaceItemAtURL:(NSURL *)old withItemAtURL:(NSURL *)new backupItemName:(NSString *)backup
-                 options:(NSFileManagerItemReplacementOptions)options resultingItemURL:(NSURL **)result error:(NSError **)error {
+- (BOOL)replaceItemAtURL:(NSURL *)old
+           withItemAtURL:(NSURL *)new
+          backupItemName:(NSString *)backup
+                 options:(NSFileManagerItemReplacementOptions)options
+        resultingItemURL:(NSURL **)result
+                   error:(NSError **)error {
   NSString *at = [old path], *keep = nil;
   if ([self fileExistsAtPath:at]) {
     NSString *name = backup ?: [NSString stringWithFormat:@".%@.replaced", [at lastPathComponent]];
@@ -266,12 +301,16 @@ static int remove_all(NSString *path) {
     if (keep) [self moveItemAtPath:keep toPath:at error:NULL];
     return NO;
   }
-  if (keep && !(options & NSFileManagerItemReplacementWithoutDeletingBackupItem)) [self removeItemAtPath:keep error:NULL];
+  if (keep && !(options & NSFileManagerItemReplacementWithoutDeletingBackupItem))
+    [self removeItemAtPath:keep error:NULL];
   if (result) *result = old;
   return YES;
 }
 
-- (NSString *)currentDirectoryPath { char p[4096]; return getcwd(p, sizeof p) ? [NSString stringWithUTF8String:p] : @"/"; }
+- (NSString *)currentDirectoryPath {
+  char p[4096];
+  return getcwd(p, sizeof p) ? [NSString stringWithUTF8String:p] : @"/";
+}
 - (BOOL)changeCurrentDirectoryPath:(NSString *)path { return path && !chdir(FS(path)); }
 - (BOOL)fileExistsAtPath:(NSString *)path { return [self fileExistsAtPath:path isDirectory:NULL]; }
 - (BOOL)fileExistsAtPath:(NSString *)path isDirectory:(BOOL *)dir {
@@ -283,7 +322,9 @@ static int remove_all(NSString *path) {
 - (BOOL)isReadableFileAtPath:(NSString *)path { return [path length] && !access(FS(path), R_OK); }
 - (BOOL)isWritableFileAtPath:(NSString *)path { return [path length] && !access(FS(path), W_OK); }
 - (BOOL)isExecutableFileAtPath:(NSString *)path { return [path length] && !access(FS(path), X_OK); }
-- (BOOL)isDeletableFileAtPath:(NSString *)path { return [path length] && !access(FS([path stringByDeletingLastPathComponent]), W_OK); }
+- (BOOL)isDeletableFileAtPath:(NSString *)path {
+  return [path length] && !access(FS([path stringByDeletingLastPathComponent]), W_OK);
+}
 - (BOOL)contentsEqualAtPath:(NSString *)a andPath:(NSString *)b {
   BOOL da, db;
   if (![self fileExistsAtPath:a isDirectory:&da] || ![self fileExistsAtPath:b isDirectory:&db] || da != db) return NO;
@@ -291,7 +332,8 @@ static int remove_all(NSString *path) {
   NSArray *names = [self contentsOfDirectoryAtPath:a error:NULL];
   if (![names isEqualToArray:[self contentsOfDirectoryAtPath:b error:NULL]]) return NO;
   for (NSString *n in names)
-    if (![self contentsEqualAtPath:[a stringByAppendingPathComponent:n] andPath:[b stringByAppendingPathComponent:n]]) return NO;
+    if (![self contentsEqualAtPath:[a stringByAppendingPathComponent:n] andPath:[b stringByAppendingPathComponent:n]])
+      return NO;
   return YES;
 }
 - (NSString *)displayNameAtPath:(NSString *)path { return [path lastPathComponent]; }
@@ -302,18 +344,25 @@ static int remove_all(NSString *path) {
   return YES;
 }
 - (const char *)fileSystemRepresentationWithPath:(NSString *)path { return FS(path); }
-- (NSString *)stringWithFileSystemRepresentation:(const char *)s length:(NSUInteger)n { return APXStringUTF8(s, n) ?: @""; }
+- (NSString *)stringWithFileSystemRepresentation:(const char *)s length:(NSUInteger)n {
+  return APXStringUTF8(s, n) ?: @"";
+}
 
 - (NSArray *)URLsForDirectory:(NSSearchPathDirectory)dir inDomains:(NSSearchPathDomainMask)mask {
   NSMutableArray *a = [NSMutableArray array];
-  for (NSString *p in NSSearchPathForDirectoriesInDomains(dir, mask, YES)) [a addObject:[NSURL fileURLWithPath:p isDirectory:YES]];
+  for (NSString *p in NSSearchPathForDirectoriesInDomains(dir, mask, YES))
+    [a addObject:[NSURL fileURLWithPath:p isDirectory:YES]];
   return a;
 }
-- (NSURL *)URLForDirectory:(NSSearchPathDirectory)dir inDomain:(NSSearchPathDomainMask)domain appropriateForURL:(NSURL *)near
-                    create:(BOOL)create error:(NSError **)error {
+- (NSURL *)URLForDirectory:(NSSearchPathDirectory)dir
+                  inDomain:(NSSearchPathDomainMask)domain
+         appropriateForURL:(NSURL *)near
+                    create:(BOOL)create
+                     error:(NSError **)error {
   NSString *p;
   if (dir == NSItemReplacementDirectory) {
-    p = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"NSIRD_" stringByAppendingString:[[NSUUID UUID] UUIDString]]];
+    p = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[@"NSIRD_" stringByAppendingString:[[NSUUID UUID] UUIDString]]];
     create = YES;
   } else {
     p = [NSSearchPathForDirectoriesInDomains(dir, domain, YES) firstObject];
@@ -337,7 +386,8 @@ static int remove_all(NSString *path) {
   if (!names) return nil;
   _APXDirectoryEnumerator *e = [[[_APXDirectoryEnumerator alloc] init] autorelease];
   e->_root = [path copy];
-  e->_levels = [[NSMutableArray alloc] initWithObjects:[[[[names reverseObjectEnumerator] allObjects] mutableCopy] autorelease], nil];
+  e->_levels = [[NSMutableArray alloc]
+      initWithObjects:[[[[names reverseObjectEnumerator] allObjects] mutableCopy] autorelease], nil];
   e->_prefixes = [[NSMutableArray alloc] initWithObjects:@"", nil];
   return e;
 }
@@ -364,6 +414,12 @@ static int remove_all(NSString *path) {
 - (NSUInteger)level { return 0; }
 @end
 @implementation _APXDirectoryEnumerator
+// One at a time, so that skipDescendants works in a for-in loop.
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
+  return [super countByEnumeratingWithState:s objects:b count:1];
+}
 - (void)dealloc {
   [_root release];
   [_url release];
@@ -373,15 +429,16 @@ static int remove_all(NSString *path) {
   [_handler release];
   [super dealloc];
 }
-- (NSString *)currentPath { return [_root stringByAppendingPathComponent:_current]; }
+- (NSString *)_apxCurrentPath { return [_root stringByAppendingPathComponent:_current]; }
 - (id)nextObject {
   if (_enter && !_skip && !_stopped) {  // go into the folder that was returned last
     int err;
-    NSArray *names = names_in([self currentPath], &err);
+    NSArray *names = names_in([self _apxCurrentPath], &err);
     if (names) {
       [_levels addObject:[[[[names reverseObjectEnumerator] allObjects] mutableCopy] autorelease]];
       [_prefixes addObject:_current];
-    } else if (_handler && !_handler([NSURL fileURLWithPath:[self currentPath]], APXPosixError(err, [self currentPath], NO))) {
+    } else if (_handler && !_handler([NSURL fileURLWithPath:[self _apxCurrentPath]],
+                                     APXPosixError(err, [self _apxCurrentPath], NO))) {
       _stopped = YES;
     }
   }
@@ -400,17 +457,21 @@ static int remove_all(NSString *path) {
     [_current release];
     _current = [[[_prefixes lastObject] stringByAppendingPathComponent:name] retain];
     struct stat st;
-    NSString *path = [self currentPath];
+    NSString *path = [self _apxCurrentPath];
     BOOL dir = !lstat(FS(path), &st) && S_ISDIR(st.st_mode);
     BOOL package = [@[@"app", @"bundle", @"framework"] containsObject:[name pathExtension]];
     _enter = dir && !(_options & NSDirectoryEnumerationSkipsSubdirectoryDescendants) &&
              !(package && _options & NSDirectoryEnumerationSkipsPackageDescendants);
-    return _url ? (id)[NSURL fileURLWithPath:path isDirectory:dir] : _current;
+    return _url ? (id)[NSURL fileURLWithPath:path isDirectory:dir] : [[_current retain] autorelease];
   }
   return nil;
 }
-- (NSDictionary *)fileAttributes { return _current ? [[NSFileManager defaultManager] attributesOfItemAtPath:[self currentPath] error:NULL] : nil; }
-- (NSDictionary *)directoryAttributes { return [[NSFileManager defaultManager] attributesOfItemAtPath:_root error:NULL]; }
+- (NSDictionary *)fileAttributes {
+  return _current ? [[NSFileManager defaultManager] attributesOfItemAtPath:[self _apxCurrentPath] error:NULL] : nil;
+}
+- (NSDictionary *)directoryAttributes {
+  return [[NSFileManager defaultManager] attributesOfItemAtPath:_root error:NULL];
+}
 - (void)skipDescendents { _skip = YES; }
 - (NSUInteger)level { return _level; }
 @end

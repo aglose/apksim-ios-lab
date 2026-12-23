@@ -72,6 +72,11 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
     UIView *header = [c decodeObjectForKey:@"UITableHeaderView"], *footer = [c decodeObjectForKey:@"UITableFooterView"];
     if (header) self.tableHeaderView = header;
     if (footer) self.tableFooterView = footer;
+    if ([c containsValueForKey:@"UIEstimatedRowHeight"]) _estimatedRowHeight = [c decodeDoubleForKey:@"UIEstimatedRowHeight"];
+    if ([c containsValueForKey:@"UISeparatorInset"]) _separatorInset = [c decodeUIEdgeInsetsForKey:@"UISeparatorInset"];
+    UIColor *lines = [c decodeObjectForKey:@"UISeparatorColor"];
+    if (lines) self.separatorColor = lines;
+    apx_nib_decode_prototypes(self, c);
   }
   return self;
 }
@@ -92,6 +97,7 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
 - (void)setDelegate:(id<UITableViewDelegate>)delegate {
   if (delegate == self.delegate) return;
   [super setDelegate:delegate];
+  [self _apxSetUpMenus];
   [self _apxHeightsChanged];
 }
 #define HEIGHT(setter, ivar)          \
@@ -409,6 +415,7 @@ static id from_nib(id nib) {
   c->_margin = [self _apxMargin];
   c->_tableInset = _separatorInset;
   c->_lineColor = _separatorColor;
+  safe.right += [self _apxIndexRoom];
   c->_safe = safe;
   if (!c->_ownBackground) {
     c.backgroundColor = grouped ? UIColor.secondarySystemGroupedBackgroundColor : UIColor.systemBackgroundColor;
@@ -496,13 +503,9 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
     _dressAll = YES;
   }
   [self _apxLoadIfNeeded];
-  if (_rowsDirty) {  // nothing on the screen can be trusted
-    NSDictionary *old = _cells;
-    _cells = [NSMutableDictionary dictionary];
-    for (NSIndexPath *p in old) [self _apxRecycle:old[p] from:p shown:YES];
-    [self _apxEmptyReady];
-    _rowsDirty = NO;
-  }
+  if (_swiped && self.dragging) [self _apxCloseSwipe];
+  if (!_indexLoaded) [self _apxReloadIndex];
+  [self _apxDropDirtyRows];
   [self _apxPlace];
   if (_dressAll) {
     _dressAll = NO;
@@ -516,6 +519,14 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [self _apxLayoutIndex];
   _laying = NO;
   [self _apxPrefetch];
+}
+- (void)_apxDropDirtyRows {  // after reloadData nothing on the screen can be trusted
+  if (!_rowsDirty) return;
+  _rowsDirty = NO;
+  NSDictionary *old = _cells;
+  _cells = [NSMutableDictionary dictionary];
+  for (NSIndexPath *p in old) [self _apxRecycle:old[p] from:p shown:YES];
+  [self _apxEmptyReady];
 }
 - (void)_apxEmptyReady {
   NSDictionary *ready = _ready;
@@ -557,6 +568,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   // Rows above what was already there push it down when they turn out taller than estimated: the offset follows.
   NSIndexPath *anchor = [_cells.allKeys sortedArrayUsingSelector:@selector(compare:)].firstObject;
   double anchor_y = anchor ? [self _apxRect:anchor].origin.y : 0;
+  UITableViewCell *above = nil;  // in the order of the rows
   for (NSInteger i = [self _apxSectionAt:top]; i < n; i++) {
     ApxTableSection *s = _sections[i];
     if (s->top >= bottom) break;
@@ -566,17 +578,17 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       double y = rows_top(s) + s->tops[r];
       if (y >= bottom) break;
       NSIndexPath *p = [NSIndexPath indexPathForRow:r inSection:i];
+      if (_moving) y += [self _apxAside:p];
       UITableViewCell *c = _cells[p];
       BOOL new = !c;
-      if (new) {
-        c = [self _apxMake:p];
+      if (new) c = _cells[p] = [self _apxMake:p];
+      if (!s->known[r]) {
         [self _apxMeasure:c at:p];
         if (!s->placed) {
           // Only what follows this row in its section moves; the rest is placed when the loop is done.
           for (NSInteger k = r + 1; k <= s->rows; k++) s->tops[k] = s->tops[k - 1] + s->heights[k - 1];
           s->placed = YES;
         }
-        _cells[p] = c;
       }
       CGRect f = CGRectMake(side, y, width, s->heights[r]);
       if (![p isEqual:_moving] && !CGRectEqualToRect(c.frame, f)) {
@@ -585,8 +597,10 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       }
       if (new) {
         if (tells) [d tableView:self willDisplayCell:c forRowAtIndexPath:p];
-        [self insertSubview:c atIndex:[self _apxLowest]];
+        if (above) [self insertSubview:c aboveSubview:above];
+        else [self insertSubview:c atIndex:[self _apxLowest]];
       }
+      above = c;
     }
     [self _apxPlace];
   }
@@ -869,11 +883,12 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   return CGPointMake(b.origin.x, MAX(-i.top, MIN(y, _total + i.bottom - b.size.height)));
 }
 // Rows around a destination get their real heights before the way there is worked out.
-- (void)_apxMeasureAround:(NSIndexPath *)p {
+- (void)_apxMeasureAround:(NSIndexPath *)p at:(UITableViewScrollPosition)position {
   double screen = self.bounds.size.height;
   if (p.row == NSNotFound || screen <= 0 || _laying) return;
   _laying = YES;
   for (int step = -1; step <= 1; step += 2) {
+    if (position == (step < 0 ? UITableViewScrollPositionTop : UITableViewScrollPositionBottom)) continue;
     double sum = 0;
     NSInteger i = p.section, r = step < 0 ? p.row - 1 : p.row;
     while (sum < screen && i >= 0 && i < (NSInteger)_sections.count) {
@@ -901,12 +916,28 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
                       animated:(BOOL)animated {
   if (!path) return;
   [self _apxCheckRow:path];
-  if (path.row == NSNotFound) position = UITableViewScrollPositionTop;
   [self _apxLayoutNow];
-  [self _apxMeasureAround:path];
+  if (path.row == NSNotFound) {
+    position = UITableViewScrollPositionTop;
+    if (_sections[path.section]->rows) path = [NSIndexPath indexPathForRow:0 inSection:path.section];
+  }
+  // Up to here an estimate may have been off for what is far away.
+  [self _apxMeasureAround:path at:position];
+  _scrollingTo = animated ? path : nil;
+  _scrollingAt = position;
   [self setContentOffset:[self _apxOffsetFor:path at:position] animated:animated];
   if (!animated) [self layoutIfNeeded];
-  if (!self.dragging) [self _apxDropReadyLater];
+  [self _apxDropReadyLater];
+}
+// Rows that were measured on the way have moved the destination.
+- (void)_apxAnimationOver {
+  NSIndexPath *to = _scrollingTo;
+  _scrollingTo = nil;
+  if (to && [self _apxHas:to]) {
+    CGPoint o = [self _apxOffsetFor:to at:_scrollingAt];
+    if (fabs(o.y - self.contentOffset.y) > 0.01) [self setContentOffset:o animated:NO];
+  }
+  [super _apxAnimationOver];
 }
 - (void)_apxDropReadyLater {
   if (!_ready.count) return;
@@ -986,6 +1017,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       for (NSIndexPath *old in [_selection copy])
         if (![old isEqual:path]) [self _apxUserDeselects:old];
     [self _apxSet:path selected:YES animated:NO];
+    apx_cell_segue([self _apxShown:path], NO);
     if ([d respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
       [d tableView:self didSelectRowAtIndexPath:path];
   }
@@ -1012,7 +1044,8 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [super touchesBegan:touches withEvent:event];
   UITouch *touch = touches.anyObject;
   if (_swiped) {  // a touch anywhere closes the open row, and does nothing else
-    if (![touch.view isDescendantOfView:_cells[_swiped]->_actions ?: [UIView new]]) [self _apxCloseSwipe];
+    UITableViewCell *c = _cells[_swiped];
+    if (!c || !c->_actions || ![touch.view isDescendantOfView:c->_actions]) [self _apxCloseSwipe];
     return;
   }
   BOOL allowed = _editing ? _allowsSelectionDuringEditing || _allowsMultipleSelectionDuringEditing : _allowsSelection;
@@ -1060,6 +1093,8 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
 
 - (void)reloadData {
   [self _apxCloseSwipe];
+  [self _apxStopDrag];
+  _indexLoaded = NO;
   [_selection removeAllObjects];
   _pressed = _prefetched = nil;
   _rowsDirty = YES;
@@ -1080,7 +1115,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   if (!_updateDepth || --_updateDepth) return;
   ApxListUpdates *u = _updates;
   _updates = nil;
-  [self _apxCommit:u];
+  [self _apxApply:u];
 }
 - (void)_apxUpdate:(void (^)(ApxListUpdates *u))change {
   [self beginUpdates];
@@ -1153,9 +1188,11 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   if (!_laying) [self _apxPlace];
 }
 
-- (void)_apxCommit:(ApxListUpdates *)u {
+- (void)_apxApply:(ApxListUpdates *)u {
   if (_swiped) [self _apxCloseSwipe];
-  if (_rowsDirty) [self _apxLayoutRows];  // reloadData came just before, and nothing was shown since
+  [self _apxStopDrag];
+  _indexLoaded = NO;
+  [self _apxDropDirtyRows];  // reloadData came just before; the data has changed since, so no row can be asked for
   NSMutableArray *before = [NSMutableArray array];
   for (ApxTableSection *s in _sections) [before addObject:@(s->rows)];
   NSArray<NSNumber *> *after = counts(self);
@@ -1225,5 +1262,4 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [self setNeedsLayout];
   if (self.window) [self layoutIfNeeded];
 }
-- (void)_apxMove:(NSIndexPath *)from to:(NSIndexPath *)to { [self moveRowAtIndexPath:from toIndexPath:to]; }
 @end

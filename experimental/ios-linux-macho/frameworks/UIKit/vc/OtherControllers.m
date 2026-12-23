@@ -67,9 +67,16 @@
   [super setEditing:editing animated:animated];
   [_table setEditing:editing animated:animated];
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 1; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 0; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {
+  id<ApxStaticTable> fixed = apx_static_table(self);
+  return fixed ? [fixed sections] : 1;
+}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+  return [apx_static_table(self) rowsInSection:section];
+}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *cell = [apx_static_table(self) cellAt:path];
+  if (cell) return cell;
   [NSException raise:NSInternalInconsistencyException
               format:@"-[%@ tableView:cellForRowAtIndexPath:] is not implemented", [self class]];
   return nil;

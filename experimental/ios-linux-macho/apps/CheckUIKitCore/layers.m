@@ -1,0 +1,349 @@
+#import "check.h"
+
+static CALayer *box(CGFloat x, CGFloat y, CGFloat w, CGFloat h, UIColor *c) {
+  CALayer *l = [CALayer layer];
+  l.frame = CGRectMake(x, y, w, h);
+  l.backgroundColor = c.CGColor;
+  return l;
+}
+
+static void model(void) {
+  CALayer *l = [CALayer layer];
+  CHECK(l.opacity == 1 && !l.hidden && !l.masksToBounds && l.cornerRadius == 0 && l.borderWidth == 0, "defaults",
+        "wrong");
+  POINT(l.anchorPoint, 0.5, 0.5, "anchorPoint");
+  CHECK(l.shadowOpacity == 0 && l.shadowRadius == 3 && l.shadowOffset.width == 0 && l.shadowOffset.height == -3,
+        "shadow", "%g %g", l.shadowRadius, l.shadowOffset.height);
+  CHECK(l.backgroundColor == NULL && l.sublayers == nil && l.contents == nil && l.mask == nil, "empty", "wrong");
+  SAME(l.contentsGravity, kCAGravityResize, "contentsGravity");
+  l.frame = CGRectMake(10, 20, 100, 50);
+  POINT(l.position, 60, 45, "position from the frame");
+  l.anchorPoint = CGPointMake(0, 0);
+  RECT(l.frame, 60, 45, 100, 50, "a new anchor point moves the frame");
+  l.position = CGPointMake(10, 20);
+  l.transform = CATransform3DMakeRotation(M_PI_2, 0, 0, 1);
+  RECT(l.frame, -40, 20, 50, 100, "turned about the anchor point");
+
+  CALayer *p = [CALayer layer], *a = [CALayer layer], *b = [CALayer layer], *c = [CALayer layer], *d = [CALayer layer];
+  [p addSublayer:a];
+  [p insertSublayer:b atIndex:0];
+  [p insertSublayer:c above:b];
+  SAME(p.sublayers, (@[ b, c, a ]), "sublayers");
+  [p insertSublayer:a below:b];
+  SAME(p.sublayers, (@[ a, b, c ]), "insertSublayer:below: moves");
+  [p replaceSublayer:b with:d];
+  SAME(p.sublayers, (@[ a, d, c ]), "replaceSublayer:with:");
+  CHECK(b.superlayer == nil && d.superlayer == p, "superlayer", "wrong");
+  [a removeFromSuperlayer];
+  CHECK(p.sublayers.count == 2, "removeFromSuperlayer", "%lu", (unsigned long)p.sublayers.count);
+}
+
+static void values(void) {
+  CALayer *l = box(0, 0, 100, 100, [UIColor redColor]);
+  [l setValue:@2 forKeyPath:@"transform.scale"];
+  CHECK(l.transform.m11 == 2 && l.transform.m22 == 2, "transform.scale", "%g", l.transform.m11);
+  [l setValue:@(M_PI_2) forKeyPath:@"transform.rotation.z"];
+  NEAR([[l valueForKeyPath:@"transform.rotation"] doubleValue], M_PI_2, 1e-6, "transform.rotation");
+  NEAR([[l valueForKeyPath:@"transform.scale.x"] doubleValue], 2, 1e-6, "transform.scale.x after turning");
+  [l setValue:@30 forKeyPath:@"position.x"];
+  POINT(l.position, 30, 50, "position.x");
+  [l setValue:@7 forKeyPath:@"bounds.size.width"];
+  CHECK(l.bounds.size.width == 7 && l.bounds.size.height == 100, "bounds.size.width", "%g", l.bounds.size.width);
+  [l setValue:@"mine" forKey:@"apxAnything"];
+  SAME([l valueForKey:@"apxAnything"], @"mine", "a layer keeps any key");
+  CHECK([l valueForKey:@"apxOther"] == nil, "an unknown key is nil", "it is not");
+
+  CATransform3D r = CATransform3DMakeRotation(M_PI_2, 0, 0, 1), t = CATransform3DMakeTranslation(10, 20, 0);
+  CHECK(CATransform3DIsAffine(r) && CATransform3DIsIdentity(CATransform3DIdentity), "CATransform3DIsAffine", "NO");
+  CATransform3D m = CATransform3DConcat(r, t);
+  CGPoint q = CGPointApplyAffineTransform(CGPointMake(1, 0), CATransform3DGetAffineTransform(m));
+  NEAR(q.x, 10, 1e-9, "CATransform3DConcat x");
+  NEAR(q.y, 21, 1e-9, "CATransform3DConcat y");
+  CATransform3D i = CATransform3DConcat(m, CATransform3DInvert(m));
+  CHECK(fabs(i.m11 - 1) < 1e-9 && fabs(i.m41) < 1e-9 && fabs(i.m12) < 1e-9, "CATransform3DInvert", "wrong");
+  CHECK(CATransform3DEqualToTransform(CATransform3DTranslate(CATransform3DIdentity, 10, 20, 0), t),
+        "CATransform3DTranslate", "wrong");
+}
+
+static void drawn(void) {
+  CALayer *root = box(0, 0, 100, 100, [UIColor whiteColor]);
+  CALayer *a = box(10, 10, 40, 40, [UIColor redColor]), *b = box(30, 30, 40, 40, [UIColor blueColor]);
+  [root addSublayer:a];
+  [root addSublayer:b];
+  PIXEL(root, 5, 5, 255, 255, 255, 255, "background");
+  PIXEL(root, 20, 20, 255, 0, 0, 255, "sublayer");
+  PIXEL(root, 40, 40, 0, 0, 255, 255, "the later sublayer is on top");
+  a.zPosition = 1;
+  PIXEL(root, 40, 40, 255, 0, 0, 255, "zPosition");
+  a.zPosition = 0;
+  b.opacity = 0.5;
+  PIXEL(root, 60, 60, 128, 128, 255, 255, "opacity");
+  PIXEL(root, 40, 40, 128, 0, 128, 255, "opacity over a sublayer");
+  b.hidden = YES;
+  PIXEL(root, 60, 60, 255, 255, 255, 255, "hidden");
+  a.cornerRadius = 20;
+  PIXEL(root, 12, 12, 255, 255, 255, 255, "cornerRadius cuts the background");
+  PIXEL(root, 30, 30, 255, 0, 0, 255, "the middle of a round layer");
+  a.maskedCorners = kCALayerMaxXMaxYCorner;
+  PIXEL(root, 12, 12, 255, 0, 0, 255, "maskedCorners keeps the others");
+  PIXEL(root, 48, 48, 255, 255, 255, 255, "maskedCorners rounds this one");
+  a.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+  CALayer *in = box(-10, -10, 60, 60, [UIColor greenColor]);
+  [a addSublayer:in];
+  PIXEL(root, 12, 12, 0, 255, 0, 255, "sublayers are not cut");
+  PIXEL(root, 5, 5, 0, 255, 0, 255, "and reach outside");
+  a.masksToBounds = YES;
+  PIXEL(root, 12, 12, 255, 255, 255, 255, "masksToBounds cuts them round");
+  PIXEL(root, 30, 30, 0, 255, 0, 255, "masksToBounds keeps the middle");
+  [in removeFromSuperlayer];
+  a.cornerRadius = 0;
+  a.borderWidth = 4;
+  a.borderColor = [UIColor blackColor].CGColor;
+  PIXEL(root, 11, 30, 0, 0, 0, 255, "a border is inside the bounds");
+  PIXEL(root, 15, 30, 255, 0, 0, 255, "inside the border");
+  a.borderWidth = 0;
+  CALayer *m = box(0, 0, 20, 40, [UIColor blackColor]);
+  a.mask = m;
+  PIXEL(root, 20, 20, 255, 0, 0, 255, "mask lets through");
+  PIXEL(root, 40, 20, 255, 255, 255, 255, "mask hides");
+  a.mask = nil;
+  a.transform = CATransform3DMakeScale(0.5, 0.5, 1);
+  PIXEL(root, 12, 12, 255, 255, 255, 255, "scaled about the middle");
+  PIXEL(root, 25, 25, 255, 0, 0, 255, "scaled layer");
+
+  CAShapeLayer *s = [CAShapeLayer layer];
+  UIBezierPath *line = [UIBezierPath bezierPath];
+  [line moveToPoint:CGPointMake(0, 80)];
+  [line addLineToPoint:CGPointMake(100, 80)];
+  s.path = line.CGPath;
+  s.lineWidth = 10;
+  s.strokeColor = [UIColor blueColor].CGColor;
+  [root addSublayer:s];
+  PIXEL(root, 90, 80, 0, 0, 255, 255, "CAShapeLayer strokes");
+  s.strokeEnd = 0.5;
+  PIXEL(root, 90, 80, 255, 255, 255, 255, "strokeEnd");
+  PIXEL(root, 30, 80, 0, 0, 255, 255, "before strokeEnd");
+  s.strokeStart = 0.4;
+  PIXEL(root, 30, 80, 255, 255, 255, 255, "strokeStart");
+  s.strokeStart = 0;
+  s.strokeEnd = 1;
+  s.lineDashPattern = @[ @10, @10 ];
+  PIXEL(root, 25, 80, 0, 0, 255, 255, "a dash");
+  PIXEL(root, 35, 80, 255, 255, 255, 255, "between dashes");
+  s.path = [UIBezierPath bezierPathWithRect:CGRectMake(70, 10, 20, 20)].CGPath;
+  s.strokeColor = NULL;
+  PIXEL(root, 80, 20, 0, 0, 0, 255, "CAShapeLayer fills black");
+
+  CAGradientLayer *g = [CAGradientLayer layer];
+  g.frame = CGRectMake(0, 0, 100, 100);
+  g.colors = @[ (id)[UIColor redColor].CGColor, (id)[UIColor blueColor].CGColor ];
+  PIXEL(g, 50, 1, 251, 0, 4, 255, "a gradient starts at the top");
+  PIXEL(g, 50, 98, 4, 0, 251, 255, "a gradient ends at the bottom");
+  g.startPoint = CGPointMake(0, 0.5);
+  g.endPoint = CGPointMake(1, 0.5);
+  g.locations = @[ @0.5, @0.5 ];
+  PIXEL(g, 40, 50, 255, 0, 0, 255, "a gradient with locations");
+  PIXEL(g, 60, 50, 0, 0, 255, 255, "and after them");
+}
+
+@interface Painter : NSObject <CALayerDelegate>
+@property(nonatomic) BOOL displays;
+@end
+@implementation Painter
+- (BOOL)respondsToSelector:(SEL)s { return s == @selector(displayLayer:) ? _displays : [super respondsToSelector:s]; }
+- (void)displayLayer:(CALayer *)layer { [Calls add:@"display"]; }
+- (void)drawLayer:(CALayer *)layer inContext:(CGContextRef)c {
+  [Calls add:@"draw"];
+  CGContextSetRGBFillColor(c, 0, 1, 0, 1);
+  CGContextFillRect(c, CGRectMake(0, 0, 10, 10));
+}
+- (void)layoutSublayersOfLayer:(CALayer *)layer { [Calls add:@"layout"]; }
+- (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)key {
+  return [key isEqualToString:@"opacity"] ? (id)[NSNull null] : nil;
+}
+@end
+static void delegates(void) {
+  Painter *p = [Painter new];
+  CALayer *l = box(0, 0, 20, 20, nil);
+  l.delegate = p;
+  [l setNeedsDisplay];
+  CHECK(l.needsDisplay, "needsDisplay", "NO");
+  [l displayIfNeeded];
+  SAME([Calls take], @"draw", "drawLayer:inContext:");
+  CHECK(!l.needsDisplay && l.contents, "drawn contents", "none");
+  PIXEL(l, 5, 5, 0, 255, 0, 255, "what the delegate drew, from the top left");
+  PIXEL(l, 15, 15, 0, 0, 0, 0, "and did not draw");
+  p.displays = YES;
+  [l setNeedsDisplay];
+  [l displayIfNeeded];
+  SAME([Calls take], @"display", "displayLayer: comes first");
+  [l setNeedsLayout];
+  [l layoutIfNeeded];
+  SAME([Calls take], @"layout", "layoutSublayersOfLayer:");
+  CHECK([l actionForKey:@"opacity"] == nil, "NSNull from the delegate stops the search", "an action");
+  l.actions = @{@"position" : [NSNull null]};
+  CHECK([l actionForKey:@"position"] == nil, "the actions dictionary", "an action");
+  l.delegate = nil;
+}
+
+static void implicit(void) {
+  CALayer *l = box(0, 0, 50, 50, [UIColor redColor]);
+  [stage.layer addSublayer:l];
+  spin(0.02);
+  freeze();
+  l.opacity = 0;
+  CABasicAnimation *a = (CABasicAnimation *)[l animationForKey:@"opacity"];
+  CHECK([a isKindOfClass:[CABasicAnimation class]] && [a.keyPath isEqualToString:@"opacity"], "an implicit animation",
+        "none");
+  at(0.12);
+  CHECK(l.opacity == 0 && l.presentationLayer.opacity > 0.1 && l.presentationLayer.opacity < 0.9, "it is on its way",
+        "%g %g", l.opacity, l.presentationLayer.opacity);
+  at(0.24);
+  CHECK(l.presentationLayer.opacity > 0 && l.presentationLayer.opacity < 0.1, "just before 0.25 s", "%g",
+        l.presentationLayer.opacity);
+  thaw();
+  spinUntil(^{ return (BOOL)![l animationForKey:@"opacity"]; });
+  CHECK(![l animationForKey:@"opacity"] && l.presentationLayer.opacity == 0, "after 0.25 s", "%g",
+        l.presentationLayer.opacity);
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  l.opacity = 1;
+  [CATransaction commit];
+  CHECK(![l animationForKey:@"opacity"], "setDisableActions:", "it animates");
+  stage.layer.opacity = 0.5;
+  CHECK(![stage.layer animationForKey:@"opacity"], "a view's layer does not animate by itself", "it does");
+  stage.layer.opacity = 1;
+
+  __block BOOL done = NO;
+  [CATransaction begin];
+  [CATransaction setAnimationDuration:0.1];
+  [CATransaction setCompletionBlock:^{ done = YES; }];
+  l.position = CGPointMake(200, 200);
+  [CATransaction commit];
+  CHECK(!done && [[l animationForKey:@"position"] duration] == 0.1, "setAnimationDuration:", "wrong");
+  CHECK(spinUntil(^{ return done; }), "a transaction's completion", "never");
+  done = NO;
+  [CATransaction begin];
+  [CATransaction setCompletionBlock:^{ done = YES; }];
+  [CATransaction commit];
+  CHECK(spinUntil(^{ return done; }), "completion without animations", "never");
+}
+
+@interface Stops : NSObject <CAAnimationDelegate>
+@end
+@implementation Stops
+- (void)animationDidStart:(CAAnimation *)a { [Calls add:@"start"]; }
+- (void)animationDidStop:(CAAnimation *)a finished:(BOOL)f { [Calls add:f ? @"stop1" : @"stop0"]; }
+@end
+static void explicitly(void) {
+  CALayer *l = box(0, 0, 50, 50, [UIColor redColor]);
+  [stage.layer addSublayer:l];
+  spin(0.03);
+  Stops *d = [Stops new];
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"position.x"];
+  a.fromValue = @100;
+  a.toValue = @200;
+  a.duration = 0.1;
+  a.delegate = d;
+  freeze();
+  [l addAnimation:a forKey:@"x"];
+  CHECK([l animationForKey:@"x"] != a, "a layer copies its animation", "it does not");
+  SAME(l.animationKeys, @[ @"x" ], "animationKeys");
+  at(0.03);
+  NEAR(l.presentationLayer.position.x, 130, 0.01, "linear without a timing function");
+  CHECK(l.position.x == 25, "the model does not move", "%g", l.position.x);
+  thaw();
+  CHECK(spinUntil(^{ return (BOOL)!l.animationKeys.count; }), "it is removed when it ends", "no");
+  spin(0);
+  SAME([Calls take], @"start stop1", "animationDidStart: and animationDidStop:");
+  CHECK(l.presentationLayer.position.x == 25, "it jumps back", "%g", l.presentationLayer.position.x);
+
+  a.fillMode = kCAFillModeForwards;
+  a.removedOnCompletion = NO;
+  freeze();
+  [l addAnimation:a forKey:@"x"];
+  at(0.2);
+  CHECK(l.presentationLayer.position.x == 200 && [l animationForKey:@"x"], "fillMode forwards", "%g",
+        l.presentationLayer.position.x);
+  thaw();
+  [l removeAnimationForKey:@"x"];
+  a.removedOnCompletion = YES;
+  a.duration = 500;
+  [l addAnimation:a forKey:@"x"];
+  spin(0.02);
+  [Calls take];
+  [l removeAllAnimations];
+  spin(0.02);
+  SAME([Calls take], @"stop0", "removed before it ended");
+  CHECK(l.presentationLayer.position.x == 25, "removeAllAnimations", "%g", l.presentationLayer.position.x);
+
+  // A layer that stands still, scrubbed by its time offset.
+  CALayer *s = box(0, 0, 50, 50, [UIColor redColor]);
+  s.speed = 0;
+  [stage.layer addSublayer:s];
+  CAKeyframeAnimation *k = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+  k.values = @[ @0, @1, @0.5 ];
+  k.keyTimes = @[ @0, @0.25, @1 ];
+  k.duration = 4;
+  k.removedOnCompletion = NO;
+  [s addAnimation:k forKey:nil];
+  spin(0.03);
+  struct { double at, want; } t[] = {{0.5, 0.5}, {1, 1}, {2.5, 0.75}};
+  for (int i = 0; i < 3; i++) {
+    s.timeOffset = t[i].at;
+    spin(0.03);
+    NEAR(s.presentationLayer.opacity, t[i].want, 0.01, "keyframes at a time offset");
+  }
+  CABasicAnimation *b = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  CABasicAnimation *w = [CABasicAnimation animationWithKeyPath:@"bounds.size.width"];
+  b.fromValue = @0;
+  b.toValue = @1;
+  b.duration = 1;
+  b.autoreverses = YES;
+  b.repeatCount = 2;
+  w.byValue = @100;
+  w.beginTime = 1;
+  w.duration = 2;
+  CAAnimationGroup *g = [CAAnimationGroup animation];
+  g.animations = @[ b, w ];
+  g.duration = 10;
+  [s removeAllAnimations];
+  s.timeOffset = 0;
+  [s addAnimation:g forKey:nil];
+  spin(0.03);
+  s.timeOffset = 1.25;
+  spin(0.03);
+  NEAR(s.presentationLayer.opacity, 0.75, 0.01, "autoreverses in a group");
+  NEAR(s.presentationLayer.bounds.size.width, 50 + 12.5, 0.5, "byValue and beginTime in a group");
+  s.timeOffset = 2.5;
+  spin(0.03);
+  NEAR(s.presentationLayer.opacity, 0.5, 0.01, "repeatCount");
+  s.timeOffset = 6;
+  spin(0.03);
+  NEAR(s.presentationLayer.opacity, 1, 0.01, "after the repeats");
+  float c[2];
+  [[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut] getControlPointAtIndex:1 values:c];
+  CHECK(fabsf(c[0] - 0.42f) < 1e-6 && c[1] == 0, "ease in, ease out", "%g %g", c[0], c[1]);
+}
+
+static void places(void) {
+  CALayer *p = box(10, 10, 100, 100, nil), *c = box(20, 20, 50, 50, nil), *top = box(30, 30, 50, 50, nil);
+  [p addSublayer:c];
+  [p addSublayer:top];
+  POINT([c convertPoint:CGPointMake(1, 1) toLayer:p], 21, 21, "convertPoint:toLayer:");
+  POINT([c convertPoint:CGPointMake(1, 1) toLayer:top], -9, -9, "between siblings");
+  CHECK([p hitTest:CGPointMake(50, 50)] == top && [p hitTest:CGPointMake(35, 35)] == c,
+        "hitTest: takes the parent's point", "wrong");
+  CHECK([p hitTest:CGPointMake(5, 5)] == nil && [p containsPoint:CGPointMake(5, 5)], "containsPoint: takes its own",
+        "wrong");
+}
+
+void layers(void) {
+  model();
+  values();
+  drawn();
+  delegates();
+  places();
+  implicit();
+  explicitly();
+}

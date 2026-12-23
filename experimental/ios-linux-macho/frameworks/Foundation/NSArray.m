@@ -52,10 +52,10 @@ static void __attribute__((noreturn, cold)) out_of_bounds(id self, SEL cmd, NSUI
   if (!n) APXRaise(NSRangeException, @"*** %@: index %lu beyond bounds for empty array", APXMethodName(self, cmd), i);
   APXRaise(NSRangeException, @"*** %@: index %lu beyond bounds [0 .. %lu]", APXMethodName(self, cmd), i, n - 1);
 }
-#define CHECK_RANGE(r, n) \
-  if ((r).location > (n) || (r).length > (n) - (r).location) \
-    APXRaise(NSRangeException, @"*** %@: range {%lu, %lu} extends beyond bounds [0 .. %ld]", APXMethodName(self, _cmd), \
-             (unsigned long)(r).location, (unsigned long)(r).length, (long)(n) - 1)
+#define CHECK_RANGE(r, n)                                                                                             \
+  if ((r).location > (n) || (r).length > (n) - (r).location)                                                          \
+  APXRaise(NSRangeException, @"*** %@: range {%lu, %lu} extends beyond bounds [0 .. %ld]", APXMethodName(self, _cmd), \
+           (unsigned long)(r).location, (unsigned long)(r).length, (long)(n) - 1)
 
 static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
   if (!n) return (NSArray *)&empty;
@@ -63,8 +63,10 @@ static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
   a->_items = apx_extra_bytes(a);
   for (; a->_count < n; a->_count++) {
     if (!objects[a->_count])
-      APXRaise(NSInvalidArgumentException, @"*** -[__NSPlaceholderArray initWithObjects:count:]: attempt to insert nil object "
-                                            "from objects[%lu]", (unsigned long)a->_count);
+      APXRaise(NSInvalidArgumentException,
+               @"*** -[__NSPlaceholderArray initWithObjects:count:]: attempt to insert nil object "
+                "from objects[%lu]",
+               (unsigned long)a->_count);
     a->_items[a->_count] = [objects[a->_count] retain];
   }
   return a;
@@ -81,7 +83,9 @@ static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
 - (NSUInteger)count { return 0; }
 - (id)objectAtIndex:(NSUInteger)i { out_of_bounds(self, _cmd, i, 0); }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   return 0;
 }
 @end
@@ -117,7 +121,8 @@ STORED FIXED
 STORED
 - (id)init { return self; }
 - (id)initWithCapacity:(NSUInteger)n {
-  if (n > 1ul << 40) APXRaise(NSInvalidArgumentException, @"*** %@: capacity (%lu) is ridiculous", APXMethodName(self, _cmd), n);
+  if (n > 1ul << 40)
+    APXRaise(NSInvalidArgumentException, @"*** %@: capacity (%lu) is ridiculous", APXMethodName(self, _cmd), n);
   return self;
 }
 - (id)initWithObjects:(const id __unsafe_unretained[])objects count:(NSUInteger)n {
@@ -126,8 +131,10 @@ STORED
   _capacity = n;
   for (; _count < n; _count++) {
     if (!objects[_count])
-      APXRaise(NSInvalidArgumentException, @"*** -[__NSArrayM initWithObjects:count:]: attempt to insert nil object from "
-                                            "objects[%lu]", (unsigned long)_count);
+      APXRaise(NSInvalidArgumentException,
+               @"*** -[__NSArrayM initWithObjects:count:]: attempt to insert nil object from "
+                "objects[%lu]",
+               (unsigned long)_count);
     _items[_count] = [objects[_count] retain];
   }
   return self;
@@ -234,7 +241,9 @@ static void close_gap(__NSArrayM *a, NSUInteger i, NSUInteger n) {
   _items[j] = o;
   _mutations++;
 }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   if (s->state) return 0;
   s->state = 1;
   s->itemsPtr = _items;
@@ -297,7 +306,9 @@ static NSArray *sorted(NSArray *a, Order order) {
   for (id o; (o = [self nextObject]);) [all addObject:o];
   return all;
 }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   static unsigned long never;
   NSUInteger got = 0;
   for (id o; got < n && (o = [self nextObject]);) b[got++] = o;
@@ -314,7 +325,9 @@ static NSArray *sorted(NSArray *a, Order order) {
 }
 - (id)init { return [super init]; }
 - (id)initWithObjects:(const id __unsafe_unretained[])objects count:(NSUInteger)n { return [super init]; }
-- (NSUInteger)count { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+- (NSUInteger)count {
+  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
+}
 - (id)objectAtIndex:(NSUInteger)i {
   APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
 }
@@ -327,7 +340,9 @@ static NSArray *sorted(NSArray *a, Order order) {
   return a;
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableArray alloc] initWithArray:self]; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
   static unsigned long never;
   NSUInteger count = [self count], got = 0;
   for (; s->state < count && got < n; s->state++) b[got++] = [self objectAtIndex:s->state];
@@ -336,8 +351,12 @@ static NSArray *sorted(NSArray *a, Order order) {
   return got;
 }
 + (BOOL)supportsSecureCoding { return YES; }
-- (Class)classForCoder { return [self isKindOfClass:[NSMutableArray class]] ? [NSMutableArray class] : [NSArray class]; }
-- (id)initWithCoder:(NSCoder *)c { return [self initWithArray:[c decodeObjectForKey:@"NS.objects"] ?: [NSArray array]]; }
+- (Class)classForCoder {
+  return [self isKindOfClass:[NSMutableArray class]] ? [NSMutableArray class] : [NSArray class];
+}
+- (id)initWithCoder:(NSCoder *)c {
+  return [self initWithArray:[c decodeObjectForKey:@"NS.objects"] ?: [NSArray array]];
+}
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:self forKey:@"NS.objects"]; }
 @end
 
@@ -404,19 +423,25 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   if (!a) { [self release]; return nil; }
   return [self initWithArray:a];
 }
-+ (id)arrayWithContentsOfURL:(NSURL *)url error:(NSError **)e { return [[[self alloc] initWithContentsOfURL:url error:e] autorelease]; }
++ (id)arrayWithContentsOfURL:(NSURL *)url error:(NSError **)e {
+  return [[[self alloc] initWithContentsOfURL:url error:e] autorelease];
+}
 + (id)arrayWithContentsOfFile:(NSString *)path { return [[[self alloc] initWithContentsOfFile:path] autorelease]; }
 + (id)arrayWithContentsOfURL:(NSURL *)url { return [[[self alloc] initWithContentsOfURL:url] autorelease]; }
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)atomically {
-  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL];
+  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0
+                                                          error:NULL];
   return d && [d writeToFile:path atomically:atomically];
 }
-- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)atomically { return [self writeToFile:[url path] atomically:atomically]; }
+- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)atomically {
+  return [self writeToFile:[url path] atomically:atomically];
+}
 @end
 
 @implementation NSArray (NSExtendedArray)
 - (BOOL)writeToURL:(NSURL *)url error:(NSError **)error {
-  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0 error:error];
+  NSData *d = [NSPropertyListSerialization dataWithPropertyList:self format:NSPropertyListXMLFormat_v1_0 options:0
+                                                          error:error];
   return d && [d writeToURL:url options:NSDataWritingAtomic error:error];
 }
 - (id)objectAtIndexedSubscript:(NSUInteger)i { return [self objectAtIndex:i]; }
@@ -469,7 +494,9 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   }
   return NSNotFound;
 }
-- (NSUInteger)indexOfObjectIdenticalTo:(id)o { return [self indexOfObjectIdenticalTo:o inRange:NSMakeRange(0, [self count])]; }
+- (NSUInteger)indexOfObjectIdenticalTo:(id)o {
+  return [self indexOfObjectIdenticalTo:o inRange:NSMakeRange(0, [self count])];
+}
 - (NSUInteger)indexOfObjectIdenticalTo:(id)o inRange:(NSRange)r {
   CHECK_RANGE(r, [self count]);
   for (NSUInteger i = r.location; i < NSMaxRange(r); i++) if ([self objectAtIndex:i] == o) return i;
@@ -549,7 +576,8 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
 - (void)enumerateObjectsUsingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block {
   [self enumerateObjectsWithOptions:0 usingBlock:block];
 }
-- (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block {
+- (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts
+                         usingBlock:(void(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))block {
   BOOL stop = NO;
   if (!block) APXRaise(NSInvalidArgumentException, @"*** %@: block cannot be nil", APXMethodName(self, _cmd));
   if (opts & NSEnumerationReverse) {
@@ -572,7 +600,8 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
 - (NSUInteger)indexOfObjectPassingTest:(BOOL(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))test {
   return [self indexOfObjectWithOptions:0 passingTest:test];
 }
-- (NSUInteger)indexOfObjectWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))test {
+- (NSUInteger)indexOfObjectWithOptions:(NSEnumerationOptions)opts
+                           passingTest:(BOOL(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))test {
   BOOL stop = NO;
   NSUInteger n = [self count];
   for (NSUInteger k = 0; k < n && !stop; k++) {
@@ -613,11 +642,14 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   });
 }
 - (NSArray *)sortedArrayUsingComparator:(NSComparator NS_NOESCAPE)c { return sorted(self, c); }
-- (NSArray *)sortedArrayWithOptions:(NSSortOptions)opts usingComparator:(NSComparator NS_NOESCAPE)c { return sorted(self, c); }
+- (NSArray *)sortedArrayWithOptions:(NSSortOptions)opts usingComparator:(NSComparator NS_NOESCAPE)c {
+  return sorted(self, c);
+}
 - (NSUInteger)indexOfObject:(id)o inSortedRange:(NSRange)r options:(NSBinarySearchingOptions)opts
             usingComparator:(NSComparator NS_NOESCAPE)cmp {
   CHECK_RANGE(r, [self count]);
-  if (!o || !cmp) APXRaise(NSInvalidArgumentException, @"*** %@: object and comparator cannot be nil", APXMethodName(self, _cmd));
+  if (!o || !cmp)
+    APXRaise(NSInvalidArgumentException, @"*** %@: object and comparator cannot be nil", APXMethodName(self, _cmd));
   NSUInteger lo = r.location, hi = NSMaxRange(r), at = NSNotFound;
   BOOL last = opts & NSBinarySearchingLastEqual;
   while (lo < hi) {
@@ -643,7 +675,8 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   if ((self = [self init])) for (NSUInteger i = 0; i < n; i++) [self insertObject:objects[i] atIndex:i];
   return self;
 }
-#define ABSTRACT { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+#define ABSTRACT \
+  { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
 - (void)insertObject:(id)o atIndex:(NSUInteger)i ABSTRACT
 - (void)removeObjectAtIndex:(NSUInteger)i ABSTRACT
 - (void)replaceObjectAtIndex:(NSUInteger)i withObject:(id)o ABSTRACT
@@ -694,7 +727,8 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
 - (void)removeObjectsInArray:(NSArray *)other {
   if (![other count]) return;
   NSSet *gone = [NSSet setWithArray:other];
-  for (NSUInteger i = [self count]; i--;) if ([gone containsObject:[self objectAtIndex:i]]) [self removeObjectAtIndex:i];
+  for (NSUInteger i = [self count]; i--;)
+    if ([gone containsObject:[self objectAtIndex:i]]) [self removeObjectAtIndex:i];
 }
 - (void)removeObjectsInRange:(NSRange)r {
   CHECK_RANGE(r, [self count]);
@@ -709,7 +743,9 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   NSUInteger i = r.location;
   for (id o in from) [self insertObject:o atIndex:i++];
 }
-- (void)setArray:(NSArray *)other { if (other != self) [self replaceObjectsInRange:NSMakeRange(0, [self count]) withObjectsFromArray:other]; }
+- (void)setArray:(NSArray *)other {
+  if (other != self) [self replaceObjectsInRange:NSMakeRange(0, [self count]) withObjectsFromArray:other];
+}
 - (void)insertObjects:(NSArray *)objects atIndexes:(NSIndexSet *)set {
   if ([objects count] != [set count])
     APXRaise(NSInvalidArgumentException, @"*** %@: count of array (%lu) differs from count of index set (%lu)",
@@ -741,7 +777,9 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
 }
 - (void)sortUsingSelector:(SEL)sel { [self setArray:[self sortedArrayUsingSelector:sel]]; }
 - (void)sortUsingComparator:(NSComparator NS_NOESCAPE)c { [self setArray:sorted(self, c)]; }
-- (void)sortWithOptions:(NSSortOptions)opts usingComparator:(NSComparator NS_NOESCAPE)c { [self setArray:sorted(self, c)]; }
+- (void)sortWithOptions:(NSSortOptions)opts usingComparator:(NSComparator NS_NOESCAPE)c {
+  [self setArray:sorted(self, c)];
+}
 @end
 
 // ---- Differences ----
@@ -749,61 +787,197 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   @package
   id _object;
   NSCollectionChangeType _type;
-  NSUInteger _index;
+  NSUInteger _index, _associated;
 }
 + (id)changeWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i {
-  NSOrderedCollectionChange *c = [[[self alloc] init] autorelease];
-  c->_object = [o retain];
-  c->_type = type;
-  c->_index = i;
-  return c;
+  return [self changeWithObject:o type:type index:i associatedIndex:NSNotFound];
+}
++ (id)changeWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i associatedIndex:(NSUInteger)other {
+  return [[[self alloc] initWithObject:o type:type index:i associatedIndex:other] autorelease];
+}
+- (id)initWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i {
+  return [self initWithObject:o type:type index:i associatedIndex:NSNotFound];
+}
+- (id)initWithObject:(id)o type:(NSCollectionChangeType)type index:(NSUInteger)i associatedIndex:(NSUInteger)other {
+  if ((self = [super init])) {
+    _object = [o retain];
+    _type = type;
+    _index = i;
+    _associated = other;
+  }
+  return self;
 }
 - (void)dealloc { [_object release]; [super dealloc]; }
 - (id)object { return _object; }
 - (NSCollectionChangeType)changeType { return _type; }
 - (NSUInteger)index { return _index; }
-- (NSUInteger)associatedIndex { return NSNotFound; }
+- (NSUInteger)associatedIndex { return _associated; }
+- (BOOL)isEqual:(id)other {
+  if (![other isKindOfClass:[NSOrderedCollectionChange class]]) return NO;
+  NSOrderedCollectionChange *o = other;
+  return o->_type == _type && o->_index == _index && o->_associated == _associated &&
+         (o->_object == _object || [o->_object isEqual:_object]);
+}
+- (NSUInteger)hash { return _index * 31 + (NSUInteger)_type + [_object hash]; }
 @end
 @implementation NSOrderedCollectionDifference {
   @package
-  NSArray *_insertions, *_removals;
+  NSArray *_insertions, *_removals, *_order;
 }
-- (void)dealloc { [_insertions release]; [_removals release]; [super dealloc]; }
+- (id)init { return [self initWithChanges:@[]]; }
+- (id)initWithChanges:(NSArray *)changes {
+  NSIndexSet *none = [NSIndexSet indexSet];
+  return [self initWithInsertIndexes:none insertedObjects:nil removeIndexes:none removedObjects:nil
+                   additionalChanges:changes];
+}
+- (id)initWithInsertIndexes:(NSIndexSet *)inserts
+            insertedObjects:(NSArray *)inserted
+              removeIndexes:(NSIndexSet *)removes
+             removedObjects:(NSArray *)removed {
+  return [self initWithInsertIndexes:inserts
+                     insertedObjects:inserted
+                       removeIndexes:removes
+                      removedObjects:removed
+                   additionalChanges:@[]];
+}
+- (id)initWithInsertIndexes:(NSIndexSet *)inserts
+            insertedObjects:(NSArray *)inserted
+              removeIndexes:(NSIndexSet *)removes
+             removedObjects:(NSArray *)removed
+          additionalChanges:(NSArray *)changes {
+  if ((inserted && [inserted count] != [inserts count]) || (removed && [removed count] != [removes count]))
+    APXRaise(NSInvalidArgumentException, @"*** %@: as many objects as indexes are needed", APXMethodName(self, _cmd));
+  if (!(self = [super init])) return nil;
+  NSMutableArray *in = [NSMutableArray array], *out = [NSMutableArray array];
+  for (int type = NSCollectionChangeInsert; type <= NSCollectionChangeRemove; type++) {
+    BOOL remove = type == NSCollectionChangeRemove;
+    NSArray *objects = remove ? removed : inserted;
+    __block NSUInteger n = 0;
+    [remove ? removes : inserts enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+      id o = objects ? [objects objectAtIndex:n++] : nil;
+      [remove ? out : in addObject:[NSOrderedCollectionChange changeWithObject:o type:type index:i]];
+    }];
+  }
+  for (NSOrderedCollectionChange *c in changes) [c->_type == NSCollectionChangeRemove ? out : in addObject:c];
+  NSComparator by_index = ^NSComparisonResult(NSOrderedCollectionChange *x, NSOrderedCollectionChange *y) {
+    return x->_index < y->_index ? NSOrderedAscending : x->_index > y->_index ? NSOrderedDescending : NSOrderedSame;
+  };
+  for (NSMutableArray *a in @[ in, out ]) {
+    [a sortUsingComparator:by_index];
+    for (NSUInteger i = 1; i < [a count]; i++)
+      if (!by_index([a objectAtIndex:i - 1], [a objectAtIndex:i]))
+        APXRaise(NSInvalidArgumentException, @"*** %@: two changes of one kind at index %lu", APXMethodName(self, _cmd),
+                 (unsigned long)((NSOrderedCollectionChange *)[a objectAtIndex:i])->_index);
+  }
+  _insertions = [in copy];
+  _removals = [out copy];
+  _order = [[[[out reverseObjectEnumerator] allObjects] arrayByAddingObjectsFromArray:in] retain];
+  return self;
+}
+- (void)dealloc { [_insertions release]; [_removals release]; [_order release]; [super dealloc]; }
 - (NSArray *)insertions { return _insertions; }
 - (NSArray *)removals { return _removals; }
-- (BOOL)hasChanges { return [_insertions count] || [_removals count]; }
+- (BOOL)hasChanges { return [_order count] != 0; }
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
+                                  objects:(id __unsafe_unretained[])b
+                                    count:(NSUInteger)n {
+  return [_order countByEnumeratingWithState:s objects:b count:n];
+}
+- (NSOrderedCollectionDifference *)differenceByTransformingChangesWithBlock:
+    (NSOrderedCollectionChange<id> * (NS_NOESCAPE ^)(NSOrderedCollectionChange<id> *))block {
+  NSMutableArray *changes = [NSMutableArray array];
+  for (NSOrderedCollectionChange *c in _order) [changes addObject:block(c)];
+  return [[[NSOrderedCollectionDifference alloc] initWithChanges:changes] autorelease];
+}
+- (id)inverseDifference {
+  return [self differenceByTransformingChangesWithBlock:^(NSOrderedCollectionChange *c) {
+    NSCollectionChangeType type =
+        c->_type == NSCollectionChangeInsert ? NSCollectionChangeRemove : NSCollectionChangeInsert;
+    return [NSOrderedCollectionChange changeWithObject:c->_object type:type index:c->_index
+                                       associatedIndex:c->_associated];
+  }];
+}
+- (BOOL)isEqual:(id)other {
+  return [other isKindOfClass:[NSOrderedCollectionDifference class]] &&
+         [((NSOrderedCollectionDifference *)other)->_order isEqualToArray:_order];
+}
+- (NSUInteger)hash { return [_order hash]; }
 @end
+// Names the other half in a removal and an insertion of one object, when there is only one of each.
+static void infer_moves(NSMutableArray *in, NSMutableArray *out, BOOL (^same)(id, id)) {
+  for (NSUInteger i = 0; i < [out count]; i++) {
+    NSOrderedCollectionChange *gone = [out objectAtIndex:i], *new = nil;
+    NSUInteger at = 0, twins = 0, n = 0;
+    for (NSOrderedCollectionChange *c in out) twins += same(gone->_object, c->_object);
+    if (twins > 1) continue;
+    for (NSOrderedCollectionChange *c in in) {
+      if (same(gone->_object, c->_object)) { new = c; at = n; twins++; }
+      n++;
+    }
+    if (twins != 2) continue;
+    NSUInteger from = gone->_index, to = new->_index;
+    [out replaceObjectAtIndex:i withObject:[NSOrderedCollectionChange changeWithObject:gone->_object
+                                                                                  type:NSCollectionChangeRemove
+                                                                                 index:from
+                                                                       associatedIndex:to]];
+    [in replaceObjectAtIndex:at withObject:[NSOrderedCollectionChange changeWithObject:new->_object
+                                                                                  type:NSCollectionChangeInsert
+                                                                                 index:to
+                                                                       associatedIndex:from]];
+  }
+}
+static void drop_objects(NSMutableArray *changes) {
+  for (NSUInteger i = 0; i < [changes count]; i++) {
+    NSOrderedCollectionChange *c = [changes objectAtIndex:i];
+    c = [NSOrderedCollectionChange changeWithObject:nil type:c->_type index:c->_index associatedIndex:c->_associated];
+    [changes replaceObjectAtIndex:i withObject:c];
+  }
+}
 @implementation NSArray (NSArrayDiffing)
 - (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other {
+  return [self differenceFromArray:other withOptions:0];
+}
+- (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other
+                                           withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options {
+  return [self differenceFromArray:other
+                       withOptions:options
+              usingEquivalenceTest:^BOOL(id x, id y) { return x == y || [x isEqual:y]; }];
+}
+- (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other
+                                           withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options
+                                  usingEquivalenceTest:(BOOL(NS_NOESCAPE ^)(id, id))same {
   // The longest common subsequence after cutting equal ends.
   NSUInteger n = [other count], m = [self count], head = 0, tail = 0;
-  while (head < n && head < m && [[other objectAtIndex:head] isEqual:[self objectAtIndex:head]]) head++;
+  while (head < n && head < m && same([other objectAtIndex:head], [self objectAtIndex:head])) head++;
   while (tail < n - head && tail < m - head &&
-         [[other objectAtIndex:n - 1 - tail] isEqual:[self objectAtIndex:m - 1 - tail]]) tail++;
+         same([other objectAtIndex:n - 1 - tail], [self objectAtIndex:m - 1 - tail])) tail++;
   NSUInteger a = n - head - tail, b = m - head - tail;
   uint32_t *len = calloc((a + 1) * (b + 1), sizeof *len);
 #define LEN(i, j) len[(i) * (b + 1) + (j)]
-#define SAME_AT(i, j) [[other objectAtIndex:head + (i)] isEqual:[self objectAtIndex:head + (j)]]
+#define SAME_AT(i, j) same([other objectAtIndex:head + (i)], [self objectAtIndex:head + (j)])
   for (NSUInteger i = a; i--;)
     for (NSUInteger j = b; j--;) LEN(i, j) = SAME_AT(i, j) ? LEN(i + 1, j + 1) + 1 : MAX(LEN(i + 1, j), LEN(i, j + 1));
   NSMutableArray *in = [NSMutableArray array], *out = [NSMutableArray array];
   for (NSUInteger i = 0, j = 0; i < a || j < b;) {
     if (i < a && j < b && SAME_AT(i, j)) { i++; j++; continue; }
     if (j == b || (i < a && LEN(i + 1, j) >= LEN(i, j + 1))) {
-      [out addObject:[NSOrderedCollectionChange changeWithObject:[other objectAtIndex:head + i] type:NSCollectionChangeRemove
+      [out addObject:[NSOrderedCollectionChange changeWithObject:[other objectAtIndex:head + i]
+                                                            type:NSCollectionChangeRemove
                                                            index:head + i]];
       i++;
     } else {
-      [in addObject:[NSOrderedCollectionChange changeWithObject:[self objectAtIndex:head + j] type:NSCollectionChangeInsert
+      [in addObject:[NSOrderedCollectionChange changeWithObject:[self objectAtIndex:head + j]
+                                                           type:NSCollectionChangeInsert
                                                           index:head + j]];
       j++;
     }
   }
   free(len);
-  NSOrderedCollectionDifference *d = [[[NSOrderedCollectionDifference alloc] init] autorelease];
-  d->_insertions = [in copy];
-  d->_removals = [out copy];
-  return d;
+  if (options & NSOrderedCollectionDifferenceCalculationInferMoves) infer_moves(in, out, same);
+  if (options & NSOrderedCollectionDifferenceCalculationOmitInsertedObjects) drop_objects(in);
+  if (options & NSOrderedCollectionDifferenceCalculationOmitRemovedObjects) drop_objects(out);
+  [in addObjectsFromArray:out];
+  return [[[NSOrderedCollectionDifference alloc] initWithChanges:in] autorelease];
 }
 - (NSArray *)arrayByApplyingDifference:(NSOrderedCollectionDifference *)d {
   NSMutableArray *a = [[self mutableCopy] autorelease];

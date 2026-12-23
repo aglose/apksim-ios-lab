@@ -26,8 +26,8 @@
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  apx_gap("-[UIGestureRecognizer initWithCoder:]: nibs");
-  return [self initWithTarget:nil action:NULL];
+  if ((self = [self initWithTarget:nil action:NULL])) apx_nib_decode_gesture(self, coder);
+  return self;
 }
 - (void)addTarget:(id)target action:(SEL)action {
   if (!target || !action) return;
@@ -545,8 +545,9 @@ static CGPoint vectorFrom(UIView *view, CGPoint d) {
   BOOL across = fabs(x) >= fabs(y);
   double along = across ? fabs(x) : fabs(y), aside = across ? fabs(y) : fabs(x);
   if (along < 50) return;
-  UISwipeGestureRecognizerDirection d = across ? (x > 0 ? UISwipeGestureRecognizerDirectionRight : UISwipeGestureRecognizerDirectionLeft)
-                                               : (y > 0 ? UISwipeGestureRecognizerDirectionDown : UISwipeGestureRecognizerDirectionUp);
+  UISwipeGestureRecognizerDirection d =
+      across ? (x > 0 ? UISwipeGestureRecognizerDirectionRight : UISwipeGestureRecognizerDirectionLeft)
+             : (y > 0 ? UISwipeGestureRecognizerDirectionDown : UISwipeGestureRecognizerDirectionUp);
   self.state = (d & _direction) && aside < along * 0.7 ? UIGestureRecognizerStateEnded : UIGestureRecognizerStateFailed;
 }
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {

@@ -1,0 +1,152 @@
+#import "Trips.h"
+
+// ---- Controls ----
+@interface BadgeView : UIView
+@property (nonatomic, copy) NSString *caption;
+@property (nonatomic) BOOL caps;
+@end
+@implementation BadgeView {
+  UILabel *_label;
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) {
+    _label = [[UILabel alloc] initWithFrame:self.bounds];
+    _label.textAlignment = NSTextAlignmentCenter;
+    [self addSubview:_label];
+  }
+  return self;
+}
+- (void)awakeFromNib {
+  [super awakeFromNib];
+  _label.text = self.caps ? self.caption.uppercaseString : self.caption;  // runtime attributes are set by now
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  _label.frame = self.bounds;
+}
+@end
+
+@interface ControlsViewController : UIViewController
+@property (nonatomic, weak) IBOutlet UILabel *state;
+@property (nonatomic, weak) IBOutlet BadgeView *badge;
+@property (nonatomic, strong) IBOutletCollection(UILabel) NSArray<UILabel *> *stars;
+@property (nonatomic, weak) IBOutlet NSLayoutConstraint *high;
+@end
+@implementation ControlsViewController
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  NSArray *tags = [self.stars valueForKey:@"tag"];
+  self.state.text = [NSString stringWithFormat:@"stars %@, corner %g, high %g", [tags componentsJoinedByString:@" "],
+                                               self.badge.layer.cornerRadius, self.high.constant];
+}
+- (IBAction)changed:(UIControl *)sender {
+  if ([sender isKindOfClass:[UISwitch class]]) self.state.text = ((UISwitch *)sender).on ? @"switch on" : @"switch off";
+  else if ([sender isKindOfClass:[UISlider class]])
+    self.state.text = [NSString stringWithFormat:@"slider %.0f", ((UISlider *)sender).value];
+  else
+    self.state.text =
+        [NSString stringWithFormat:@"segment %ld", (long)((UISegmentedControl *)sender).selectedSegmentIndex];
+}
+- (IBAction)badgeTapped:(UITapGestureRecognizer *)tap {
+  self.state.text = [NSString stringWithFormat:@"%lu taps", tap.numberOfTapsRequired];
+}
+@end
+
+// ---- Photos: a collection view, its cells and headers are the storyboard's ----
+@interface PhotoCell : UICollectionViewCell
+@property (nonatomic, weak) IBOutlet UILabel *letter;
+@end
+@implementation PhotoCell
+@end
+@interface PhotoHeader : UICollectionReusableView
+@property (nonatomic, weak) IBOutlet UILabel *heading;
+@end
+@implementation PhotoHeader
+@end
+
+@interface NoteViewController : UIViewController <UIPickerViewDataSource, UIPickerViewDelegate>
+@property (nonatomic, copy) NSString *photo;
+@property (nonatomic, weak) IBOutlet UITextView *words;
+@property (nonatomic, weak) IBOutlet UIPickerView *size;
+@end
+@implementation NoteViewController
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.title = [@"Photo " stringByAppendingString:self.photo];
+  self.words.text =
+      [NSString stringWithFormat:@"%@, %@, capitals %ld", self.words.text, self.words.editable ? @"editable" : @"fixed",
+                                 (long)self.words.autocapitalizationType];
+}
+- (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)pickerView { return 1; }
+- (NSInteger)pickerView:(UIPickerView *)pickerView numberOfRowsInComponent:(NSInteger)component { return 3; }
+- (NSString *)pickerView:(UIPickerView *)pickerView titleForRow:(NSInteger)row forComponent:(NSInteger)component {
+  return @[ @"Small", @"Medium", @"Large" ][row];
+}
+@end
+
+@interface PhotosViewController : UICollectionViewController
+@end
+@implementation PhotosViewController
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 2; }
+- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
+  return section ? 2 : 5;
+}
+static NSString *letter(NSIndexPath *path) {
+  return [NSString stringWithFormat:@"%c", (char)('A' + path.section * 5 + path.item)];
+}
+- (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
+  PhotoCell *cell = [view dequeueReusableCellWithReuseIdentifier:@"photo" forIndexPath:path];
+  cell.letter.text = letter(path);
+  return cell;
+}
+- (UICollectionReusableView *)collectionView:(UICollectionView *)view
+           viewForSupplementaryElementOfKind:(NSString *)kind
+                                 atIndexPath:(NSIndexPath *)path {
+  PhotoHeader *header = [view dequeueReusableSupplementaryViewOfKind:kind
+                                                 withReuseIdentifier:@"heading"
+                                                        forIndexPath:path];
+  header.heading.text = path.section ? @"Older" : @"This week";
+  return header;
+}
+- (void)prepareForSegue:(UIStoryboardSegue *)segue sender:(id)sender {
+  NoteViewController *note = segue.destinationViewController;
+  note.photo = letter([self.collectionView indexPathForCell:sender]);
+}
+@end
+
+// ---- Settings: the rows are the storyboard's ----
+@interface SettingsViewController : UITableViewController
+@property (nonatomic, strong) IBOutlet UIView *banner;
+@property (nonatomic, weak) IBOutlet UILabel *bannerLabel;
+@end
+@implementation SettingsViewController
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  NSArray *top = [[NSBundle mainBundle] loadNibNamed:@"Banner" owner:self options:nil];
+  self.bannerLabel.text =
+      [NSString stringWithFormat:@"%lu object, %@", top.count, top.firstObject == self.banner ? @"the banner" : @"?"];
+  self.tableView.tableHeaderView = self.banner;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+  [tableView deselectRowAtIndexPath:indexPath animated:YES];
+  if (indexPath.section == 1)
+    [self presentViewController:[[HelpViewController alloc] init] animated:YES completion:nil];
+  else self.bannerLabel.text = [NSString stringWithFormat:@"row %ld", (long)indexPath.row];
+}
+@end
+
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+@implementation AppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+  UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;  // made from the storyboard already
+  if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4)
+    NSLog(@"FAIL: no storyboard");
+  return YES;
+}
+@end
+
+int main(int argc, char *argv[]) {
+  @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }
+}

@@ -11,6 +11,7 @@
  @public
   NSMutableArray<UIAlertAction *> *_all;
   UIAlertAction *_chosen;
+  void (^_choosing)(UIAlertAction *);
 }
 - (UIAlertAction *)_apxCancelAction;
 - (void)_apxChoose:(UIAlertAction *)action;
@@ -57,6 +58,10 @@
   self.backgroundColor = on ? UIColor.tertiarySystemFillColor : UIColor.clearColor;
 }
 - (BOOL)isAccessibilityElement { return YES; }
+- (void)tintColorDidChange {  // the window's, or alert.view.tintColor set by the app
+  [super tintColorDidChange];
+  [_action->_controller _apxActionChanged];
+}
 - (NSString *)accessibilityLabel { return _action.title; }
 - (UIAccessibilityTraits)accessibilityTraits {
   return UIAccessibilityTraitButton | (self.enabled ? 0 : UIAccessibilityTraitNotEnabled);
@@ -446,10 +451,12 @@ static UIView *panel(UIView *parent, double radius) {
 
 // ---- Choosing ----
 
+- (void)_apxBeforeDismissal:(void (^)(UIAlertAction *))choosing { _choosing = [choosing copy]; }
 - (void)_apxTapped:(ApxAlertButton *)button { [self _apxChoose:button.action]; }
 - (void)_apxChoose:(UIAlertAction *)action {
   if (_chosen || !_presenting) return;
   _chosen = action;
+  if (_choosing) _choosing(action);
   [_view endEditing:YES];
   // The handler runs once the alert is gone, so that it can present the next one.
   [_presenting dismissViewControllerAnimated:YES completion:^{

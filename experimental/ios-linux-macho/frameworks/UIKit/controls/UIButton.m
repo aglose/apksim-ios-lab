@@ -106,7 +106,17 @@ typedef NS_ENUM(NSInteger, Slot) {
       UIImage *image = [content valueForKey:@"image"], *background = [content valueForKey:@"backgroundImage"];
       if (image) [self setImage:image forState:s];
       if (background) [self setBackgroundImage:background forState:s];
+      NSAttributedString *rich = [content valueForKey:@"attributedTitle"];
+      if (rich) [self setAttributedTitle:rich forState:s];
+      UIImageSymbolConfiguration *symbol = [content valueForKey:@"symbolConfiguration"];
+      if (symbol) [self setPreferredSymbolConfiguration:symbol forImageInState:s];
     }
+    if ([c containsValueForKey:@"UIContentEdgeInsets"]) self.contentEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIContentEdgeInsets"];
+    if ([c containsValueForKey:@"UIImageEdgeInsets"]) self.imageEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UIImageEdgeInsets"];
+    if ([c containsValueForKey:@"UITitleEdgeInsets"]) self.titleEdgeInsets = [c decodeUIEdgeInsetsForKey:@"UITitleEdgeInsets"];
+    if ([c containsValueForKey:@"UILineBreakMode"]) self.titleLabel.lineBreakMode = [c decodeIntegerForKey:@"UILineBreakMode"];
+    UIButtonConfiguration *configuration = [c decodeObjectForKey:@"UIButtonConfiguration"];
+    if (configuration) self.configuration = configuration;
   }
   return self;
 }
@@ -650,6 +660,11 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   if (!_titleLabel.text.length) return 0;
   double title = _titleLabel.intrinsicContentSize.height;
   return (self.intrinsicContentSize.height - title) / 2 + [_titleLabel _apxLastBaseline];
+}
+- (CGFloat)_apxTextPlace {
+  UIControlContentVerticalAlignment a = self.contentVerticalAlignment;
+  if (!_titleLabel.text.length) return -1;
+  return a == UIControlContentVerticalAlignmentTop ? 0 : a == UIControlContentVerticalAlignmentBottom ? 1 : 0.5;
 }
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSString *)accessibilityLabel {

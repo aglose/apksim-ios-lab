@@ -1,5 +1,6 @@
 // Shared by controls/ and vc/.
 #import "Layout_Private.h"
+#import "Resources_Private.h"
 #import "ApxTextLayout.h"
 #import "apx.h"
 
@@ -28,6 +29,8 @@ typedef NS_ENUM(NSInteger, ApxGlyph) {
   ApxGlyphMore,
 };
 UIImage *apx_glyph(ApxGlyph glyph, CGFloat size);
+// A word of the kit's own ("Cancel") in the app's language, or as it is when there is no translation (KitStrings.m).
+NSString *apx_kit_string(NSString *english);
 
 @interface UIView (ApxControls)
 - (BOOL)_apxWasSet:(NSString *)setter;  // set by the app itself: an appearance proxy leaves it alone
@@ -44,6 +47,9 @@ void apx_apply_item_appearance(UIBarItem *item, UIView *bar);
 void apx_send_value_changed(UIControl *control);
 // The menu of a button or bar item, as a popup over the window (MenuPopup.m).
 void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
+@interface UIView (ApxMenu)
+- (CGRect)_apxMenuPlace:(CGPoint)p;  // what the menu of a long press at p stands next to
+@end
 
 // Text editing shared by UITextField, UITextView (TextEditing.m).
 @interface ApxTextPosition : UITextPosition

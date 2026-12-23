@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib) and test apps (.ipa).
+"""Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib), libc++ (Mach-O dylib) and test apps (.ipa).
 
-  build.py [host] [frameworks] [apps] [APP...]   default: all three; an app's folder name builds only that app
+  build.py [host] [frameworks] [cxx] [apps] [APP...]   default: host, frameworks and apps; an app's folder name builds only that app
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
+cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
 apps        apps/<Name>/**/*.{m,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
             NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
             Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
+            Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
+            Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
 """
+import ast
 import concurrent.futures
 import hashlib
+import importlib.util
 import os
 import pathlib
 import platform
@@ -112,18 +117,24 @@ def build_host():
         print(text, file=sys.stderr)
     if rc:
         sys.exit("build.py: host link failed")
+    host_symbols()  # stops at a name in two tables
     print(f"built {exe}")
 
 
 def host_symbols():
     """The Mach-O names the host resolves: the tables in runtime/*.c and the apx_ API."""
-    names = {"__tlv_bootstrap", "dyld_stub_binder"}
-    for f in (HERE / "runtime").glob("*.c"):
+    names, twice = {"__tlv_bootstrap", "dyld_stub_binder"}, []
+    for f in sorted((HERE / "runtime").glob("*.c")):
         text = f.read_text()
         for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
-            names.update(re.findall(r'"(_[A-Za-z0-9_$]+)"', block))
-            names.update("_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block))
-            names.update(f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block))
+            found = re.findall(r'"(_[A-Za-z0-9_$]+)"', block)
+            found += ["_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block)]
+            found += [f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block)]
+            for n in found:
+                twice += [n] if n in names else []
+                names.add(n)
+    if twice:
+        sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
     names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
     names.update(["_apx_set_forward_handler", "_apx_invoke"])  # sdk/include/objc/objc-internal.h
     return names
@@ -164,6 +175,55 @@ def build_frameworks():
         "install-name:    '/System/Library/Frameworks/UIKit.framework/UIKit'\n"
         f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
     print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location(f"{path.parent.name}_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CXX = HERE / "cxx"
+CXX_SRC = pathlib.Path(os.environ.get("APKSIM_LLVM_SRC", OUT / "cxx-src"))
+
+
+def cxx_flags(std="c++20"):
+    """For C++ and Objective-C++ against our libc++: before MACHO, as libc++'s headers wrap the SDK's."""
+    return [f"-std={std}", "-nostdinc++", "-isystem", CXX / "config", "-isystem", CXX_SRC / "libcxx" / "include",
+            "-isystem", CXX_SRC / "libcxxabi" / "include", "-isystem", CXX / "include", "-Drestrict=__restrict"]
+
+
+def build_cxx():
+    sys.path.insert(0, str(CXX))
+    import fetch
+    fetch.fetch(CXX_SRC)
+    lib, abi = CXX_SRC / "libcxx" / "src", CXX_SRC / "libcxxabi" / "src"
+    # What CMakeLists.txt in both folders lists for Apple's platforms. operator new and delete are libc++abi's.
+    skip = {"new.cpp", "tz.cpp", "tzdb_list.cpp", "int128_builtins.cpp", "cxa_noexception.cpp", "cxa_thread_atexit.cpp"}
+    srcs = [p for d in (lib, lib / "filesystem", lib / "ryu", abi) for p in sorted(d.glob("*.cpp")) if p.name not in skip]
+    c = [p for d in ("", "sys", "mach", "mach-o") for p in (SDK / d).glob("*.h")]  # all that the Dockerfile's cxx stage has of the SDK
+    key = stamp([*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *c]) + fetch.SHA256
+
+    def flags(src):
+        own = ["-D_LIBCXXABI_BUILDING_LIBRARY"] if src.parent == abi else ["-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES"]
+        return [tool("clang"), *cxx_flags("c++23"), "-isystem", CXX_SRC / "libunwind" / "include", *MACHO, "-w", "-I", lib,
+                 "-D_LIBCPP_BUILDING_LIBRARY", "-DLIBCXX_BUILDING_LIBCXXABI", *own, "-fvisibility=hidden",
+                "-fvisibility-inlines-hidden"]
+
+    objs = compile_all(srcs, OUT / "cxx", flags, key)
+    out = OUT / "libc++.1.dylib"
+    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
+                    "-undefined", "dynamic_lookup", "-install_name", "/usr/lib/libc++.1.dylib", "-dead_strip", "-o", out, *objs])
+    if rc:
+        sys.exit("build.py: libc++ link failed\n" + text)
+    # LLVM's list of what the library exports on Apple's arm64 platforms. A type of another name or size changes a symbol.
+    listed = (CXX_SRC / "libcxx/lib/abi/arm64-apple-darwin.libcxxabi.v1.stable.exceptions.nonew.abilist").read_text()
+    want = {e["name"] for e in map(ast.literal_eval, re.findall(r"^{.*}$", listed, re.M)) if e["is_defined"]}
+    absent = sorted(want - nm(out, "--defined-only", "--extern-only"))
+    if absent:
+        sys.exit(f"build.py: libc++ lacks {len(absent)} of the {len(want)} symbols of Apple's ABI: " + " ".join(absent[:40]))
+    print(f"built {out} ({out.stat().st_size >> 10} kB)")
 
 
 def build_app(folder):
@@ -212,6 +272,8 @@ def build_app(folder):
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
+    if (folder / "resources.py").exists():
+        load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"))
     ipa = OUT / "apps" / f"{name}.ipa"
     ipa.parent.mkdir(parents=True, exist_ok=True)
     tmp = ipa.with_suffix(".tmp")
@@ -230,10 +292,12 @@ def main():
         build_host()
     if "frameworks" in args:
         build_frameworks()
+    if "cxx" in args:
+        build_cxx()
     known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
     chosen = known.values() if "apps" in args else [known[a] for a in args if a in known]
     for a in args:
-        if a not in ("host", "frameworks", "apps") and a not in known:
+        if a not in ("host", "frameworks", "cxx", "apps") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
         print(f"built {build_app(folder)}")

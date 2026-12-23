@@ -4,6 +4,7 @@
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
 #import "ImageIO/ImageIO_Private.h"
+#import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
 
@@ -45,10 +46,18 @@
   }
   return self;
 }
-- (instancetype)initWithCGImage:(CGImageRef)cg { return [self initWithCGImage:cg scale:1 orientation:UIImageOrientationUp]; }
+- (instancetype)initWithCGImage:(CGImageRef)cg {
+  return [self initWithCGImage:cg scale:1 orientation:UIImageOrientationUp];
+}
 - (instancetype)initWithData:(NSData *)data scale:(CGFloat)scale {
-  static const UIImageOrientation turns[] = {UIImageOrientationUp, UIImageOrientationUpMirrored, UIImageOrientationDown, UIImageOrientationDownMirrored,
-                                             UIImageOrientationLeftMirrored, UIImageOrientationRight, UIImageOrientationRightMirrored, UIImageOrientationLeft};
+  static const UIImageOrientation turns[] = {UIImageOrientationUp,
+                                             UIImageOrientationUpMirrored,
+                                             UIImageOrientationDown,
+                                             UIImageOrientationDownMirrored,
+                                             UIImageOrientationLeftMirrored,
+                                             UIImageOrientationRight,
+                                             UIImageOrientationRightMirrored,
+                                             UIImageOrientationLeft};
   int turn = 1;
   CGImageRef cg = data.length ? ApxImageDecode(data, &turn) : NULL;
   self = [self initWithCGImage:cg scale:scale orientation:turns[turn - 1]];
@@ -63,13 +72,17 @@ static CGFloat scale_in_name(NSString *path) {
     if ([base hasSuffix:device]) base = [base substringToIndex:base.length - device.length];
   return [base hasSuffix:@"@3x"] ? 3 : [base hasSuffix:@"@2x"] ? 2 : 1;
 }
-// The file itself, or for "a/b.png" and "a/b" the variant for the screen, as -imageNamed: looks for it. nil when there is none.
+// The file itself, or for "a/b.png" and "a/b" the variant for the screen, as -imageNamed: looks for it. nil when there
+// is none.
 static NSString *variant(NSString *path) {
   NSFileManager *files = [NSFileManager defaultManager];
   NSString *type = path.pathExtension, *base = path;
   static NSSet *known;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ known = [NSSet setWithObjects:@"png", @"jpg", @"jpeg", @"gif", @"PNG", @"JPG", @"JPEG", @"GIF", @"heic", @"webp", nil]; });
+  dispatch_once(&once, ^{
+    known =
+        [NSSet setWithObjects:@"png", @"jpg", @"jpeg", @"gif", @"PNG", @"JPG", @"JPEG", @"GIF", @"heic", @"webp", nil];
+  });
   if ([known containsObject:type]) base = path.stringByDeletingPathExtension; else type = @"png";
   int own = (int)ApxScreenScale();
   int order[] = {own, own == 3 ? 2 : 3, own == 1 ? 2 : 1};
@@ -106,20 +119,24 @@ static NSString *variant(NSString *path) {
 // ---- By name ----
 
 // UIKit/resources/Catalog.m: the image of the bundle's Assets.car, nil when it has none of that name.
-UIImage *apx_catalog_image(NSString *name, NSBundle *bundle, UITraitCollection *traits) __attribute__((weak_import));
+UIImage *apx_catalog_image(NSString *name, NSBundle *bundle, UITraitCollection *traits);
 static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *traits);
 
 + (UIImage *)imageNamed:(NSString *)name { return named(name, nil, nil); }
-+ (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits {
++ (UIImage *)imageNamed:(NSString *)name
+                         inBundle:(NSBundle *)bundle
+    compatibleWithTraitCollection:(UITraitCollection *)traits {
   return named(name, bundle, traits);
 }
-+ (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle withConfiguration:(UIImageConfiguration *)configuration {
++ (UIImage *)imageNamed:(NSString *)name
+               inBundle:(NSBundle *)bundle
+      withConfiguration:(UIImageConfiguration *)configuration {
   UIImage *image = named(name, bundle, configuration.traitCollection);
   return configuration ? [image imageWithConfiguration:configuration] : image;
 }
 static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *traits) {
   if (!name.length) return nil;
-  UIImage *listed = apx_catalog_image ? apx_catalog_image(name, bundle, traits) : nil;
+  UIImage *listed = apx_catalog_image(name, bundle, traits);
   if (listed) return listed;
   NSString *folder = (bundle ?: [NSBundle mainBundle]).resourcePath;
   if (!folder) return nil;
@@ -145,8 +162,9 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
 }
 + (UIImage *)systemImageNamed:(NSString *)name withConfiguration:(UIImageConfiguration *)configuration {
   if (!name.length) return nil;
-  UIImageSymbolConfiguration *symbol =
-      [configuration isKindOfClass:[UIImageSymbolConfiguration class]] ? (id)configuration : [UIImageSymbolConfiguration unspecifiedConfiguration];
+  UIImageSymbolConfiguration *symbol = [configuration isKindOfClass:[UIImageSymbolConfiguration class]]
+                                           ? (id)configuration
+                                           : [UIImageSymbolConfiguration unspecifiedConfiguration];
   CGFloat size = [symbol size_], scale = ApxScreenScale(), aspect = ApxSymbolAspect(name);
   int weight = [symbol weight_];
   static NSCache *cache;
@@ -160,7 +178,8 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
       apx_gap([NSString stringWithFormat:@"+[UIImage systemImageNamed:]: no drawing for \"%@\"", name].UTF8String);
       NSRange badge = [name rangeOfString:@".badge"];
       if (badge.length) {  // without its badge it still says what it is about
-        drawn = [[name substringToIndex:badge.location] stringByAppendingString:[name hasSuffix:@".fill"] ? @".fill" : @""];
+        drawn =
+            [[name substringToIndex:badge.location] stringByAppendingString:[name hasSuffix:@".fill"] ? @".fill" : @""];
         aspect = ApxSymbolAspect(drawn);
       }
       if (aspect == 0) drawn = name, aspect = 1;
@@ -201,7 +220,9 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
   }
   return [self animatedImageWithImages:all duration:duration > 0 ? duration : all.count / 30.0];
 }
-+ (UIImage *)animatedResizableImageNamed:(NSString *)name capInsets:(UIEdgeInsets)insets duration:(NSTimeInterval)duration {
++ (UIImage *)animatedResizableImageNamed:(NSString *)name
+                               capInsets:(UIEdgeInsets)insets
+                                duration:(NSTimeInterval)duration {
   UIImage *image = [self animatedImageNamed:name duration:duration];
   NSMutableArray *all = [NSMutableArray array];
   for (UIImage *i in image.images) [all addObject:[i resizableImageWithCapInsets:insets]];
@@ -216,9 +237,10 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
 
 // ---- Properties ----
 
-- (CGImageRef)CGImage { return _cg; }
+- (CGImageRef)CGImage { return _cg ? (CGImageRef)CFAutorelease(CGImageRetain(_cg)) : NULL; }
 static bool aside(UIImageOrientation o) {
-  return o == UIImageOrientationLeft || o == UIImageOrientationRight || o == UIImageOrientationLeftMirrored || o == UIImageOrientationRightMirrored;
+  return o == UIImageOrientationLeft || o == UIImageOrientationRight || o == UIImageOrientationLeftMirrored ||
+         o == UIImageOrientationRightMirrored;
 }
 - (CGSize)size {
   CGFloat w = CGImageGetWidth(_cg) / _scale, h = CGImageGetHeight(_cg) / _scale;
@@ -242,7 +264,8 @@ static bool aside(UIImageOrientation o) {
 - (CGFloat)baselineOffsetFromBottom { return _baseline; }
 - (BOOL)hasBaseline { return _hasBaseline; }
 - (BOOL)_apxIsTemplate {
-  return _renderingMode == UIImageRenderingModeAlwaysTemplate || (_renderingMode == UIImageRenderingModeAutomatic && _symbol);
+  return _renderingMode == UIImageRenderingModeAlwaysTemplate ||
+         (_renderingMode == UIImageRenderingModeAutomatic && _symbol);
 }
 
 // ---- Changed copies ----
@@ -273,10 +296,13 @@ static bool aside(UIImageOrientation o) {
   i->_resizingMode = mode;
   return i;
 }
-- (UIImage *)resizableImageWithCapInsets:(UIEdgeInsets)insets { return [self resizableImageWithCapInsets:insets resizingMode:UIImageResizingModeTile]; }
+- (UIImage *)resizableImageWithCapInsets:(UIEdgeInsets)insets {
+  return [self resizableImageWithCapInsets:insets resizingMode:UIImageResizingModeTile];
+}
 - (UIImage *)stretchableImageWithLeftCapWidth:(NSInteger)left topCapHeight:(NSInteger)top {
   CGSize s = self.size;  // the one point after the caps is what stretches; 0 means that direction stretches whole
-  UIEdgeInsets e = UIEdgeInsetsMake(top, left, top > 0 ? fmax(0, s.height - top - 1) : 0, left > 0 ? fmax(0, s.width - left - 1) : 0);
+  UIEdgeInsets e = UIEdgeInsetsMake(top, left, top > 0 ? fmax(0, s.height - top - 1) : 0,
+                                    left > 0 ? fmax(0, s.width - left - 1) : 0);
   UIImage *i = [self resizableImageWithCapInsets:e resizingMode:UIImageResizingModeStretch];
   i->_leftCapWidth = left;
   i->_topCapHeight = top;
@@ -299,9 +325,10 @@ static bool aside(UIImageOrientation o) {
   return i;
 }
 - (UIImage *)imageWithHorizontallyFlippedOrientation {
-  static const UIImageOrientation other[] = {UIImageOrientationUpMirrored, UIImageOrientationDownMirrored, UIImageOrientationRightMirrored,
-                                             UIImageOrientationLeftMirrored, UIImageOrientationUp, UIImageOrientationDown, UIImageOrientationRight,
-                                             UIImageOrientationLeft};
+  static const UIImageOrientation other[] = {
+      UIImageOrientationUpMirrored,   UIImageOrientationDownMirrored, UIImageOrientationRightMirrored,
+      UIImageOrientationLeftMirrored, UIImageOrientationUp,           UIImageOrientationDown,
+      UIImageOrientationRight,        UIImageOrientationLeft};
   UIImage *i = [self twin_];
   i->_imageOrientation = other[_imageOrientation];
   return i;
@@ -329,19 +356,22 @@ static bool aside(UIImageOrientation o) {
 }
 - (UIImage *)imageByApplyingSymbolConfiguration:(UIImageSymbolConfiguration *)configuration {
   if (!_symbol) return nil;
-  UIImageConfiguration *all = _configuration ? [_configuration configurationByApplyingConfiguration:configuration] : configuration;
+  UIImageConfiguration *all =
+      _configuration ? [_configuration configurationByApplyingConfiguration:configuration] : configuration;
   return [self imageWithConfiguration:all];
 }
 
 - (CGImageRef)_apxCGImageWithTint:(UIColor *)tint {
   if (!_cg || !self._apxIsTemplate) return _cg;
-  UIColor *color = [(tint ?: [UIColor blackColor]) resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]];
+  UIColor *color =
+      [(tint ?: [UIColor blackColor]) resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]];
   @synchronized(self) {
     if (_tinted && [_tintedWith isEqual:color]) return (__bridge CGImageRef)_tinted;
     size_t w = CGImageGetWidth(_cg), h = CGImageGetHeight(_cg);
     CGRect all = CGRectMake(0, 0, w, h);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, space, kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
+    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, space,
+                                           kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(space);
     if (!c) return _cg;
     CGContextDrawImage(c, all, _cg);
@@ -357,7 +387,9 @@ static bool aside(UIImageOrientation o) {
     return (__bridge CGImageRef)made;
   }
 }
-- (UIImage *)imageWithTintColor:(UIColor *)color { return [self imageWithTintColor:color renderingMode:_renderingMode]; }
+- (UIImage *)imageWithTintColor:(UIColor *)color {
+  return [self imageWithTintColor:color renderingMode:_renderingMode];
+}
 - (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(UIImageRenderingMode)mode {
   UIImage *source = [self twin_], *i = [self twin_];
   source->_renderingMode = UIImageRenderingModeAlwaysTemplate;
@@ -379,12 +411,15 @@ static bool aside(UIImageOrientation o) {
   CGFloat k = fmin(size.width / own.width, size.height / own.height);  // keeps the shape
   UIGraphicsImageRendererFormat *f = self.imageRendererFormat;
   CGSize to = CGSizeMake(fmax(1, round(own.width * k)), fmax(1, round(own.height * k)));
-  return [[[UIGraphicsImageRenderer alloc] initWithSize:to format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+  return [[[UIGraphicsImageRenderer alloc] initWithSize:to
+                                                 format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
     [self drawInRect:CGRectMake(0, 0, to.width, to.height)];
   }];
 }
 - (void)prepareThumbnailOfSize:(CGSize)size completionHandler:(void (^)(UIImage *))handler {
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ handler([self imageByPreparingThumbnailOfSize:size]); });
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    handler([self imageByPreparingThumbnailOfSize:size]);
+  });
 }
 
 // ---- Drawing ----
@@ -392,17 +427,21 @@ static bool aside(UIImageOrientation o) {
 // Draws cg turned by orientation to fill rect, y down.
 static void put(CGContextRef c, CGImageRef cg, CGRect r, UIImageOrientation orientation) {
   // Where the unit square of the picture (y up, as CGContextDrawImage has it) goes in the unit square (y down).
-  static const CGAffineTransform turns[] = {{1, 0, 0, -1, 0, 1}, {-1, 0, 0, 1, 1, 0}, {0, -1, -1, 0, 1, 1}, {0, 1, 1, 0, 0, 0},
-                                            {-1, 0, 0, -1, 1, 1}, {1, 0, 0, 1, 0, 0}, {0, 1, -1, 0, 1, 0},  {0, -1, 1, 0, 0, 1}};
+  static const CGAffineTransform turns[] = {{1, 0, 0, -1, 0, 1}, {-1, 0, 0, 1, 1, 0},  {0, -1, -1, 0, 1, 1},
+                                            {0, 1, 1, 0, 0, 0},  {-1, 0, 0, -1, 1, 1}, {1, 0, 0, 1, 0, 0},
+                                            {0, 1, -1, 0, 1, 0}, {0, -1, 1, 0, 0, 1}};
   CGContextSaveGState(c);
-  CGContextConcatCTM(c, CGAffineTransformConcat(turns[orientation], CGAffineTransformMake(r.size.width, 0, 0, r.size.height, r.origin.x, r.origin.y)));
+  CGContextConcatCTM(
+      c, CGAffineTransformConcat(turns[orientation],
+                                 CGAffineTransformMake(r.size.width, 0, 0, r.size.height, r.origin.x, r.origin.y)));
   CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), cg);
   CGContextRestoreGState(c);
 }
 
 // Nine parts: the corners keep their size, edges and centre are repeated or stretched.
 static void put_parts(CGContextRef c, CGImageRef cg, CGRect r, CGSize own, CGFloat scale, UIEdgeInsets e, bool tile) {
-  CGFloat fx = e.left + e.right > r.size.width ? r.size.width / (e.left + e.right) : 1;  // no room for the corners: smaller ones
+  CGFloat fx =
+      e.left + e.right > r.size.width ? r.size.width / (e.left + e.right) : 1;  // no room for the corners: smaller ones
   CGFloat fy = e.top + e.bottom > r.size.height ? r.size.height / (e.top + e.bottom) : 1;
   CGFloat sx[4] = {0, e.left, own.width - e.right, own.width}, sy[4] = {0, e.top, own.height - e.bottom, own.height};
   CGFloat dx[4] = {r.origin.x, r.origin.x + e.left * fx, CGRectGetMaxX(r) - e.right * fx, CGRectGetMaxX(r)};
@@ -411,7 +450,8 @@ static void put_parts(CGContextRef c, CGImageRef cg, CGRect r, CGSize own, CGFlo
   CGContextSetShouldAntialias(c, false);  // no seams between the parts
   for (int j = 0; j < 3; j++)
     for (int i = 0; i < 3; i++) {
-      CGRect from = CGRectMake(sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j]), to = CGRectMake(dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
+      CGRect from = CGRectMake(sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j]),
+             to = CGRectMake(dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
       if (from.size.width <= 0 || from.size.height <= 0 || to.size.width <= 0 || to.size.height <= 0) continue;
       CGRect pixels = CGRectMake(round(from.origin.x * scale), round(from.origin.y * scale), 0, 0);
       pixels.size.width = fmax(1, round(CGRectGetMaxX(from) * scale) - pixels.origin.x);
@@ -465,7 +505,8 @@ static void put_parts(CGContextRef c, CGImageRef cg, CGRect r, CGSize own, CGFlo
 void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image draw_:rect tint:tint]; }
 
 - (void)drawInRect:(CGRect)rect {
-  // On iOS a template drawn by hand is black, but takes the fill colour's place only through a tint: images know none here.
+  // On iOS a template drawn by hand is black, but takes the fill colour's place only through a tint: images know none
+  // here.
   [self draw_:rect tint:nil];
 }
 - (void)drawInRect:(CGRect)rect blendMode:(CGBlendMode)mode alpha:(CGFloat)alpha {
@@ -498,15 +539,18 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image draw_:rec
 
 - (NSString *)description {
   CGSize s = self.size;
-  if (_symbol) return [NSString stringWithFormat:@"<UIImage:%p symbol(system: %@) {%g, %g} baseline=%g>", (__bridge void *)self, _symbol, s.width, s.height, _baseline];
-  return [NSString stringWithFormat:@"<UIImage:%p anonymous {%g, %g} renderingMode=%d>", (__bridge void *)self, s.width, s.height, (int)_renderingMode];
+  if (_symbol)
+    return [NSString stringWithFormat:@"<UIImage:%p symbol(system: %@) {%g, %g} baseline=%g>", (__bridge void *)self,
+                                      _symbol, s.width, s.height, _baseline];
+  return [NSString stringWithFormat:@"<UIImage:%p anonymous {%g, %g} renderingMode=%d>", (__bridge void *)self, s.width,
+                                    s.height, (int)_renderingMode];
 }
 - (BOOL)isEqual:(id)object {
   if (object == self) return YES;
   if (![object isKindOfClass:[UIImage class]]) return NO;
   UIImage *o = object;
-  return _cg && o->_cg == _cg && o->_scale == _scale && o->_imageOrientation == _imageOrientation && o->_renderingMode == _renderingMode &&
-         UIEdgeInsetsEqualToEdgeInsets(o->_capInsets, _capInsets);
+  return _cg && o->_cg == _cg && o->_scale == _scale && o->_imageOrientation == _imageOrientation &&
+         o->_renderingMode == _renderingMode && UIEdgeInsetsEqualToEdgeInsets(o->_capInsets, _capInsets);
 }
 - (NSUInteger)hash { return (NSUInteger)_cg >> 4; }
 + (BOOL)supportsSecureCoding { return YES; }
@@ -522,7 +566,9 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image draw_:rec
   if (symbol) return [UIImage systemImageNamed:symbol];
   CGImageRef cg = ApxImageDecode([coder decodeObjectOfClass:[NSData class] forKey:@"UIImageData"], NULL);
   NSInteger turn = [coder decodeIntegerForKey:@"UIImageOrientation"];
-  self = [self initWithCGImage:cg scale:[coder decodeDoubleForKey:@"UIScale"] orientation:turn >= 0 && turn < 8 ? turn : 0];
+  self = [self initWithCGImage:cg
+                         scale:[coder decodeDoubleForKey:@"UIScale"]
+                   orientation:turn >= 0 && turn < 8 ? turn : 0];
   CGImageRelease(cg);
   _renderingMode = [coder decodeIntegerForKey:@"UIRenderingMode"];
   return self;
@@ -546,13 +592,15 @@ NSData *UIImagePNGRepresentation(UIImage *image) {
 }
 NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat quality) {
   static const int exif[] = {1, 3, 8, 6, 2, 4, 5, 7};  // by UIImageOrientation
-  return image.CGImage ? ApxImageEncode(image.CGImage, YES, fmin(fmax(quality, 0), 1), exif[image.imageOrientation]) : nil;
+  return image.CGImage ? ApxImageEncode(image.CGImage, YES, fmin(fmax(quality, 0), 1), exif[image.imageOrientation])
+                       : nil;
 }
 void UIImageWriteToSavedPhotosAlbum(UIImage *image, id target, SEL selector, void *context) {
   apx_gap("UIImageWriteToSavedPhotosAlbum: there is no photo library; reported as saved");
   if (!target || !selector) return;
   dispatch_async(dispatch_get_main_queue(), ^{
-    void (*done)(id, SEL, UIImage *, NSError *, void *) = (void (*)(id, SEL, UIImage *, NSError *, void *))[target methodForSelector:selector];
+    void (*done)(id, SEL, UIImage *, NSError *, void *) =
+        (void (*)(id, SEL, UIImage *, NSError *, void *))[target methodForSelector:selector];
     done(target, selector, image, nil, context);
   });
 }
@@ -560,7 +608,9 @@ void UIImageWriteToSavedPhotosAlbum(UIImage *image, id target, SEL selector, voi
 // ---- Configurations ----
 
 static const UIFontWeight weights[] = {0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62};
-UIFontWeight UIFontWeightForImageSymbolWeight(UIImageSymbolWeight w) { return w > 0 && w < 10 ? weights[w] : UIFontWeightRegular; }
+UIFontWeight UIFontWeightForImageSymbolWeight(UIImageSymbolWeight w) {
+  return w > 0 && w < 10 ? weights[w] : UIFontWeightRegular;
+}
 UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
   int best = UIImageSymbolWeightRegular;
   for (int i = 1; i < 10; i++)
@@ -606,7 +656,8 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
   c->_color = _color;
   return c;
 }
-static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight, UIImageSymbolScale scale, UIFontTextStyle style) {
+static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight, UIImageSymbolScale scale,
+                                        UIFontTextStyle style) {
   UIImageSymbolConfiguration *c = [[UIImageSymbolConfiguration alloc] init];
   c->_pointSize = size;
   c->_weight = weight;
@@ -618,16 +669,25 @@ static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight
 + (instancetype)configurationWithScale:(UIImageSymbolScale)scale { return (id)make(0, 0, scale, nil); }
 + (instancetype)configurationWithPointSize:(CGFloat)size { return (id)make(size, 0, 0, nil); }
 + (instancetype)configurationWithWeight:(UIImageSymbolWeight)weight { return (id)make(0, weight, 0, nil); }
-+ (instancetype)configurationWithPointSize:(CGFloat)size weight:(UIImageSymbolWeight)weight { return (id)make(size, weight, 0, nil); }
-+ (instancetype)configurationWithPointSize:(CGFloat)size weight:(UIImageSymbolWeight)weight scale:(UIImageSymbolScale)scale {
++ (instancetype)configurationWithPointSize:(CGFloat)size weight:(UIImageSymbolWeight)weight {
+  return (id)make(size, weight, 0, nil);
+}
++ (instancetype)configurationWithPointSize:(CGFloat)size
+                                    weight:(UIImageSymbolWeight)weight
+                                     scale:(UIImageSymbolScale)scale {
   return (id)make(size, weight, scale, nil);
 }
 + (instancetype)configurationWithTextStyle:(UIFontTextStyle)style { return (id)make(0, 0, 0, style); }
-+ (instancetype)configurationWithTextStyle:(UIFontTextStyle)style scale:(UIImageSymbolScale)scale { return (id)make(0, 0, scale, style); }
-+ (instancetype)configurationWithFont:(UIFont *)font { return [self configurationWithFont:font scale:UIImageSymbolScaleUnspecified]; }
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)style scale:(UIImageSymbolScale)scale {
+  return (id)make(0, 0, scale, style);
+}
++ (instancetype)configurationWithFont:(UIFont *)font {
+  return [self configurationWithFont:font scale:UIImageSymbolScaleUnspecified];
+}
 + (instancetype)configurationWithFont:(UIFont *)font scale:(UIImageSymbolScale)scale {
   NSDictionary *traits = [font.fontDescriptor objectForKey:UIFontDescriptorTraitsAttribute];
-  return (id)make(font.pointSize, UIImageSymbolWeightForFontWeight([traits[UIFontWeightTrait] doubleValue]), scale, nil);
+  return (id)make(font.pointSize, UIImageSymbolWeightForFontWeight([traits[UIFontWeightTrait] doubleValue]), scale,
+                  nil);
 }
 + (instancetype)configurationWithHierarchicalColor:(UIColor *)color {
   UIImageSymbolConfiguration *c = make(0, 0, 0, nil);
@@ -670,11 +730,14 @@ WITHOUT(configurationWithoutPointSizeAndWeight, (c->_pointSize = 0, c->_weight =
   CGFloat size = _pointSize > 0 ? _pointSize : _style ? [UIFont preferredFontForTextStyle:_style].pointSize : 17;
   return size * (_scale == UIImageSymbolScaleSmall ? 0.8 : _scale == UIImageSymbolScaleLarge ? 1.28 : 1);
 }
-- (int)weight_ { return _weight > 0 ? (int)_weight * 100 : [_style isEqualToString:UIFontTextStyleHeadline] ? 600 : 400; }
+- (int)weight_ {
+  return _weight > 0 ? (int)_weight * 100 : [_style isEqualToString:UIFontTextStyleHeadline] ? 600 : 400;
+}
 - (UIColor *)color_ { return _color; }
 - (BOOL)isEqualToConfiguration:(UIImageSymbolConfiguration *)o {
-  return [o isKindOfClass:[UIImageSymbolConfiguration class]] && o->_pointSize == _pointSize && o->_weight == _weight && o->_scale == _scale &&
-         (o->_style == _style || [o->_style isEqualToString:_style]) && (o->_color == _color || [o->_color isEqual:_color]);
+  return [o isKindOfClass:[UIImageSymbolConfiguration class]] && o->_pointSize == _pointSize && o->_weight == _weight &&
+         o->_scale == _scale && (o->_style == _style || [o->_style isEqualToString:_style]) &&
+         (o->_color == _color || [o->_color isEqual:_color]);
 }
 - (BOOL)isEqual:(id)o { return o == self || [self isEqualToConfiguration:o]; }
 - (NSUInteger)hash { return (NSUInteger)(_pointSize * 16) ^ (NSUInteger)_weight << 8 ^ (NSUInteger)_scale << 16; }

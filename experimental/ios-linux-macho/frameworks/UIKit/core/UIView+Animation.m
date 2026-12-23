@@ -1,6 +1,6 @@
-// Block animations. Inside a block every change of a view's layer adds an animation from what is shown to the new value.
-// Numbers, points and rects are added onto the model value (as UIKit has done since iOS 8), so an animation that starts
-// while another runs blends into it; the rest is animated from the value on the screen.
+// Block animations. Inside a block every change of a view's layer adds an animation from what is shown to the new
+// value. Numbers, points and rects are added onto the model value (as UIKit has done since iOS 8), so an animation that
+// starts while another runs blends into it; the rest is animated from the value on the screen.
 #import "UIKitCore_Private.h"
 #include <math.h>
 #include <string.h>
@@ -40,10 +40,11 @@ static CAMediaTimingFunction *curveFor(UIViewAnimationCurve c) {
   static CAMediaTimingFunction *made[4];
   int i = c >= 0 && c < 4 ? (int)c : 0;
   if (!made[i]) {
-    made[i] = [CAMediaTimingFunction functionWithName:i == UIViewAnimationCurveEaseInOut ? kCAMediaTimingFunctionEaseInEaseOut
-                                                      : i == UIViewAnimationCurveEaseIn  ? kCAMediaTimingFunctionEaseIn
-                                                      : i == UIViewAnimationCurveEaseOut ? kCAMediaTimingFunctionEaseOut
-                                                                                         : kCAMediaTimingFunctionLinear];
+    made[i] =
+        [CAMediaTimingFunction functionWithName:i == UIViewAnimationCurveEaseInOut ? kCAMediaTimingFunctionEaseInEaseOut
+                                                : i == UIViewAnimationCurveEaseIn  ? kCAMediaTimingFunctionEaseIn
+                                                : i == UIViewAnimationCurveEaseOut ? kCAMediaTimingFunctionEaseOut
+                                                                                   : kCAMediaTimingFunctionLinear];
   }
   return made[i];
 }
@@ -64,7 +65,9 @@ static double springStiffness(double duration, double ratio, double velocity) {
   }
   return hi * hi;
 }
-CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a) {
+// Now, for a layer that may run slower or faster than the clock (a window whose layer.speed was set).
+static double layerNow(CALayer *l) { return [l convertTime:CACurrentMediaTime() fromLayer:nil]; }
+CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a, CALayer *layer) {
   double duration = s->_duration;
   if (s->_spring.on) {
     CASpringAnimation *b = (CASpringAnimation *)a;
@@ -89,7 +92,7 @@ CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a) {
     a.beginTime = s->_delay;
     a.fillMode = kCAFillModeBoth;
   } else if (s->_delay > 0) {
-    a.beginTime = CACurrentMediaTime() + s->_delay;
+    a.beginTime = layerNow(layer) + s->_delay;
     a.fillMode = kCAFillModeBoth;
   }
   a.repeatCount = s->_repeatCount;
@@ -116,7 +119,7 @@ static CAAnimation *keyframe(ApxAnimState *s, CABasicAnimation *a, NSString *key
   g.duration = s->_duration;
   g.timingFunction = s->_curve;
   if (s->_delay > 0) {
-    g.beginTime = CACurrentMediaTime() + s->_delay;
+    g.beginTime = layerNow(layer) + s->_delay;
     g.fillMode = kCAFillModeBoth;
   }
   g.repeatCount = s->_repeatCount;
@@ -139,6 +142,11 @@ static BOOL repeats(CALayer *layer, NSString *key) {
   CALayer *layer = object;
   ApxAnimState *s = _state;
   id now = ApxLayerValue(layer, key);
+  if (!now != !_old && CFGetTypeID((__bridge CFTypeRef)(now ?: _old)) == CGColorGetTypeID()) {
+    id clear = (__bridge id)UIColor.clearColor.CGColor;  // no colour fades like a clear one
+    if (now) _old = clear;
+    else now = clear;
+  }
   if (!s || !now || [now isEqual:_old]) return;
   BOOL loops = s->_repeatCount > 1, replaces = loops || repeats(layer, key);
   BOOL additive = !s->_keyframes && !replaces && adds(now) && adds(_old);
@@ -150,7 +158,7 @@ static BOOL repeats(CALayer *layer, NSString *key) {
   a.fromValue = from;
   a.toValue = to;
   a.additive = additive;
-  CAAnimation *timed = s->_keyframes ? keyframe(s, a, key, layer) : ApxAnimTimed(s, a);
+  CAAnimation *timed = s->_keyframes ? keyframe(s, a, key, layer) : ApxAnimTimed(s, a, layer);
   timed->_apxTouchThrough = (s->_options & UIViewAnimationOptionAllowUserInteraction) != 0;
   NSString *name = key;
   if (!replaces) {
@@ -190,7 +198,8 @@ static NSSet *animatable(void) {
   return keys;
 }
 
-static ApxAnimState *makeState(double duration, double delay, UIViewAnimationOptions options, void (^completion)(BOOL)) {
+static ApxAnimState *makeState(double duration, double delay, UIViewAnimationOptions options,
+                               void (^completion)(BOOL)) {
   ApxAnimState *s = [ApxAnimState new], *outer = ApxAnimCurrent();
   s->_enabled = s->_allFinished = YES;
   s->_duration = duration;
@@ -220,7 +229,8 @@ static void run(ApxAnimState *s, void (^block)(void)) {
 @implementation UIView (UIViewAnimation)
 - (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)key {
   ApxAnimState *s = ApxAnimCurrent();
-  if (!animates(s) || !_window || layer != _layer || ![animatable() containsObject:key]) return (id<CAAction>)[NSNull null];
+  if (!animates(s) || !_window || layer != _layer || ![animatable() containsObject:key])
+    return (id<CAAction>)[NSNull null];
   ApxViewAction *a = [ApxViewAction new];
   a->_state = s;
   a->_old = ApxLayerValue(layer, key);
@@ -330,7 +340,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   t.duration = s->_duration;
   t.timingFunction = s->_curve;
   if (s->_delay > 0) {
-    t.beginTime = CACurrentMediaTime() + s->_delay;
+    t.beginTime = layerNow(view->_layer) + s->_delay;
     t.fillMode = kCAFillModeBoth;
   }
   t->_apxTouchThrough = (s->_options & UIViewAnimationOptionAllowUserInteraction) != 0;
@@ -475,7 +485,9 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   s->_spring.on = NO;
   run(s, animations);
 }
-+ (void)addKeyframeWithRelativeStartTime:(double)start relativeDuration:(double)length animations:(void (^)(void))animations {
++ (void)addKeyframeWithRelativeStartTime:(double)start
+                        relativeDuration:(double)length
+                              animations:(void (^)(void))animations {
   ApxAnimState *s = ApxAnimCurrent();
   if (!animations) return;
   if (!s || !s->_keyframes) {

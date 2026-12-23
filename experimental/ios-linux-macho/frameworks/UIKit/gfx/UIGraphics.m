@@ -62,8 +62,9 @@ CGContextRef ApxCreateImageContext(CGSize size, BOOL opaque, CGFloat scale) {
   if (!(size.width > 0) || !(size.height > 0) || !isfinite(size.width) || !isfinite(size.height)) return NULL;
   size_t w = ceil(size.width * scale - 1e-6), h = ceil(size.height * scale - 1e-6);
   CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-  CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, space,
-                                         (uint32_t)(opaque ? kCGImageAlphaNoneSkipFirst : kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little);
+  CGContextRef c = CGBitmapContextCreate(
+      NULL, w, h, 8, 0, space,
+      (uint32_t)(opaque ? kCGImageAlphaNoneSkipFirst : kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little);
   CGColorSpaceRelease(space);
   if (!c) return NULL;
   CGContextTranslateCTM(c, 0, h);
@@ -117,7 +118,9 @@ BOOL UIGraphicsBeginPDFContextToFile(NSString *path, CGRect bounds, NSDictionary
   apx_gap("UIGraphicsBeginPDFContextToFile: PDF");
   return NO;
 }
-void UIGraphicsBeginPDFContextToData(NSMutableData *data, CGRect bounds, NSDictionary *info) { apx_gap("UIGraphicsBeginPDFContextToData: PDF"); }
+void UIGraphicsBeginPDFContextToData(NSMutableData *data, CGRect bounds, NSDictionary *info) {
+  apx_gap("UIGraphicsBeginPDFContextToData: PDF");
+}
 void UIGraphicsEndPDFContext(void) {}
 void UIGraphicsBeginPDFPage(void) {}
 void UIGraphicsBeginPDFPageWithInfo(CGRect bounds, NSDictionary *info) {}
@@ -195,7 +198,9 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
 @implementation UIGraphicsImageRendererContext
 - (UIImage *)currentImage {
   CGImageRef image = CGBitmapContextCreateImage(_context);
-  UIImage *result = [UIImage imageWithCGImage:image scale:((UIGraphicsImageRendererFormat *)_format).scale orientation:UIImageOrientationUp];
+  UIImage *result = [UIImage imageWithCGImage:image
+                                        scale:((UIGraphicsImageRendererFormat *)_format).scale
+                                  orientation:UIImageOrientationUp];
   CGImageRelease(image);
   return result;
 }
@@ -206,7 +211,9 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
   CGRect _bounds;
   UIGraphicsRendererFormat *_format;
 }
-- (instancetype)initWithBounds:(CGRect)bounds { return [self initWithBounds:bounds format:[UIGraphicsRendererFormat preferredFormat]]; }
+- (instancetype)initWithBounds:(CGRect)bounds {
+  return [self initWithBounds:bounds format:[UIGraphicsRendererFormat preferredFormat]];
+}
 - (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsRendererFormat *)format {
   if ((self = [super init])) {
     _bounds = bounds;
@@ -224,7 +231,9 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
 - (instancetype)initWithSize:(CGSize)size format:(UIGraphicsImageRendererFormat *)format {
   return [self initWithBounds:CGRectMake(0, 0, size.width, size.height) format:format];
 }
-- (instancetype)initWithBounds:(CGRect)bounds { return [self initWithBounds:bounds format:[UIGraphicsImageRendererFormat preferredFormat]]; }
+- (instancetype)initWithBounds:(CGRect)bounds {
+  return [self initWithBounds:bounds format:[UIGraphicsImageRendererFormat preferredFormat]];
+}
 - (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsImageRendererFormat *)format {
   return [super initWithBounds:bounds format:format ?: [UIGraphicsImageRendererFormat preferredFormat]];
 }
@@ -246,7 +255,9 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
   CGImageRelease(image);
   return result;
 }
-- (NSData *)PNGDataWithActions:(UIGraphicsImageDrawingActions)actions { return UIImagePNGRepresentation([self imageWithActions:actions]); }
+- (NSData *)PNGDataWithActions:(UIGraphicsImageDrawingActions)actions {
+  return UIImagePNGRepresentation([self imageWithActions:actions]);
+}
 - (NSData *)JPEGDataWithCompressionQuality:(CGFloat)quality actions:(UIGraphicsImageDrawingActions)actions {
   return UIImageJPEGRepresentation([self imageWithActions:actions], quality);
 }

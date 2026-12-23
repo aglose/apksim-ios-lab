@@ -14,6 +14,8 @@ extern "C" {
 
 typedef struct ApksimServer ApksimServer;
 
+#define APKSIM_REPLACE_PROCESS 2  // a result of ApksimBackend.handle_command
+
 typedef struct {
   int port;                    // 0 = ephemeral auto port
   const char *bind_addr;       // NULL -> "127.0.0.1"
@@ -25,6 +27,7 @@ typedef struct {
   const char *app_path;        // Resolved bundle path (apk=)
   const char *device_name;     // Device name (device=)
   const char *owner_name;      // Owner label (owner=, optional)
+  const char *handover;        // From apksim_server_handover() in the process before this one, else NULL
   const char *backend_name;    // "coresim" or "uikitmac" (backend=)
   const char *bundle_id;       // CFBundleIdentifier (bundleId=)
 } ApksimControlConfig;
@@ -36,7 +39,8 @@ typedef struct {
   // raw_line is the full trimmed line (for commands whose payload preserves spacing).
   // Write short replies into reply_buf (NUL-terminated), OR allocate a larger
   // NUL-terminated string in *heap_reply (server frees *heap_reply after sending).
-  // Return 0 for normal reply; return 1 to send reply and initiate server shutdown.
+  // Return 0 for normal reply; return 1 to send reply and initiate server shutdown. APKSIM_REPLACE_PROCESS: send
+  // nothing; reply_buf holds lines that the next process is to read first on this connection, and their reply is this one's.
   int (*handle_command)(void *ctx,
                         const char *raw_line,
                         int argc,
@@ -52,6 +56,10 @@ typedef struct {
   // Called when active stream subscriber count transitions 0 <-> >0 so runners
   // can pause/resume high-fps framebuffer capture. Never called by two threads at once. Optional (may be NULL).
   void (*on_stream_active)(void *ctx, bool active);
+
+  // Called after handle_command returned APKSIM_REPLACE_PROCESS, on that connection's thread: it must return at once and
+  // leave apksim_server_handover() and execve() to another thread.
+  void (*replace_process)(void *ctx);
 } ApksimBackend;
 
 // Starts the control TCP server and background threads.
@@ -89,6 +97,11 @@ void apksim_server_stop(ApksimServer *srv);
 // threads inside apksim_server_wait() or apksim_server_stop(), 4 s at most. Returns false if one was still there: srv is
 // then not freed, and the backend's ctx is still in use, so the caller should exit without freeing that either.
 bool apksim_server_destroy(ApksimServer *srv);
+
+// For a process about to replace itself by execve(): stops every connection at the end of a line or frame, leaves their
+// descriptors and the port's open across the exec, and returns the text that the next process gives to
+// ApksimControlConfig.handover (malloc'd). What has not stopped after timeout_ms is closed by the exec.
+char *apksim_server_handover(ApksimServer *srv, int timeout_ms);
 
 // Utility clocks and formatting helpers shared by runners.
 int64_t apksim_epoch_micros(void);

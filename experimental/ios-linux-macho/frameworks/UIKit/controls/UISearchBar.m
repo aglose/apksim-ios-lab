@@ -36,7 +36,7 @@
   glass.frame = CGRectMake(0, 0, 30, 30);
   _field.leftView = glass;
   _field.leftViewMode = UITextFieldViewModeAlways;
-  _field.placeholder = @"Search";
+  _field.placeholder = apx_kit_string(@"Search");
   _field.delegate = self;
   [_field addTarget:self action:@selector(_apxTextChanged) forControlEvents:UIControlEventEditingChanged];
   [self addSubview:_field];
@@ -54,6 +54,7 @@
     self.showsCancelButton = [c decodeBoolForKey:@"UIShowsCancelButton"];
     self.scopeButtonTitles = [c decodeObjectForKey:@"UIScopeButtonTitles"];
     self.showsScopeBar = [c decodeBoolForKey:@"UIShowsScopeBar"];
+    apx_nib_decode_text_traits(self, c);
   }
   return self;
 }
@@ -91,7 +92,7 @@
   _showsCancelButton = shows;
   if (shows && !_cancel) {
     _cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_cancel setTitle:@"Cancel" forState:UIControlStateNormal];
+    [_cancel setTitle:apx_kit_string(@"Cancel") forState:UIControlStateNormal];
     _cancel.titleLabel.font = [UIFont systemFontOfSize:17];
     [_cancel addTarget:self action:@selector(_apxCancelTapped) forControlEvents:UIControlEventTouchUpInside];
   }

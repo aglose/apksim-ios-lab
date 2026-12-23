@@ -24,9 +24,9 @@ typedef struct {
   // CAMediaTiming
   CFTimeInterval beginTime, duration, timeOffset, repeatDuration;
   float speed, repeatCount;
-  unsigned hidden : 1, doubleSided : 1, geometryFlipped : 1, masksToBounds : 1, opaque : 1, needsDisplayOnBoundsChange : 1,
-      drawsAsynchronously : 1, allowsEdgeAntialiasing : 1, allowsGroupOpacity : 1, shouldRasterize : 1, autoreverses : 1,
-      hasTransform : 1, hasSublayerTransform : 1;
+  unsigned hidden : 1, doubleSided : 1, geometryFlipped : 1, masksToBounds : 1, opaque : 1,
+      needsDisplayOnBoundsChange : 1, drawsAsynchronously : 1, allowsEdgeAntialiasing : 1, allowsGroupOpacity : 1,
+      shouldRasterize : 1, autoreverses : 1, hasTransform : 1, hasSublayerTransform : 1;
 } ApxLayerValues;
 
 @interface CALayer () {
@@ -40,7 +40,8 @@ typedef struct {
   CGColorRef _backgroundColor, _borderColor, _shadowColor;
   CGPathRef _shadowPath;
   CALayer *_mask;
-  NSString *_contentsGravity, *_name, *_minificationFilter, *_magnificationFilter, *_cornerCurve, *_contentsFormat, *_fillMode;
+  NSString *_contentsGravity, *_name, *_minificationFilter, *_magnificationFilter, *_cornerCurve, *_contentsFormat,
+      *_fillMode;
   NSDictionary *_actions, *_style;
   NSArray *_filters, *_backgroundFilters;
   id _compositingFilter;
@@ -51,13 +52,15 @@ typedef struct {
   cairo_surface_t *_shadowCache;   // A8, device pixels
   double _shadowKey[8];
   CGPoint _shadowOrigin;
-  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _committed : 1,
-      _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1;
+  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1,
+      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1;
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;
 // YES when _apxDrawContentInCairo: draws something, so group opacity is needed with a background or a border.
 - (BOOL)_apxHasOwnContent;
+// Everything _apxDrawContentInCairo: can reach: the bounds, or a shape's path with its line.
+- (CGRect)_apxContentReach;
 @end
 
 @interface CAAnimation () {
@@ -96,6 +99,7 @@ typedef struct {
   __unsafe_unretained CALayer *_layer;  // the layer ends its records when it goes away
   double _added, _begin;  // the layer's time when it was added and when it begins (scaled); NAN until the commit
   double _scale;          // ApxAnimScale when it was added
+  double _since;          // how long ago it ended, while a late frame puts several in order
   BOOL _started, _told, _over;
   NSArray<ApxTransaction *> *_transactions;
 }
@@ -174,7 +178,11 @@ void ApxTransactionFlushImplicit(void);
 
 // ---- Layer internals (CALayer.m) ----
 BOOL ApxLayerHasDrawing(CALayer *layer);
-CGAffineTransform ApxLayerToParent(CALayer *l);  // includes position, anchor, transform and the parent's sublayerTransform
+CGAffineTransform ApxLayerToParent(
+    CALayer *l);  // includes position, anchor, transform and the parent's sublayerTransform
+// YES when that is no affine map, as with m34 and a turn out of the plane: then *m has it, without what concerns z.
+BOOL ApxLayerPerspective(CALayer *l, CATransform3D *m);
+CGRect ApxLayerRectToParent(CALayer *l, CGRect r);
 NSArray<CALayer *> *ApxLayerSorted(CALayer *layer);
 void ApxLayersCommitted(void);
 CALayer *ApxLayerRoot(CALayer *layer);
@@ -184,6 +192,7 @@ void ApxLayerDidChange(CALayer *layer, NSString *key, id<CAAction> action);
 
 // ---- KVC (CALayer+KVC.m) ----
 id ApxLayerValue(CALayer *layer, NSString *keyPath);  // fast path of -valueForKeyPath:
+id ApxLayerValueToAnimate(CALayer *layer, NSString *path);  // the same, and a clear colour for none
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *keyPath, id value);
 
 // ---- Implemented by UIKit/core (UIView.m, UIScreen.m) ----

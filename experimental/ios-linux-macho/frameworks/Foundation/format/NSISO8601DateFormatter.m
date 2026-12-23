@@ -68,11 +68,15 @@
   if (HAS(TimeZone)) {
     int a = abs(f.offset);
     if (!a) PUT("Z");
-    else PUT(HAS(ColonSeparatorInTimeZone) ? "%c%02d:%02d" : "%c%02d%02d", f.offset < 0 ? '-' : '+', a / 3600, a / 60 % 60);
+    else
+      PUT(HAS(ColonSeparatorInTimeZone) ? "%c%02d:%02d" : "%c%02d%02d", f.offset < 0 ? '-' : '+', a / 3600,
+          a / 60 % 60);
   }
   return APXStringASCII(s, n);
 }
-+ (NSString *)stringFromDate:(NSDate *)date timeZone:(NSTimeZone *)zone formatOptions:(NSISO8601DateFormatOptions)options {
++ (NSString *)stringFromDate:(NSDate *)date
+                    timeZone:(NSTimeZone *)zone
+               formatOptions:(NSISO8601DateFormatOptions)options {
   NSISO8601DateFormatter *f = [[NSISO8601DateFormatter alloc] init];
   f.timeZone = zone;
   f.formatOptions = options;
@@ -121,8 +125,8 @@ static BOOL number(const char **p, int width, BOOL separated, long *value) {
       p++;
     }
     BOOL colon = HAS(ColonSeparatorInTime) != 0;
-    if (!number(&p, 2, colon, &hour) || (colon && *p++ != ':') || !number(&p, 2, colon, &minute) || (colon && *p++ != ':') ||
-        !number(&p, 2, colon, &second))
+    if (!number(&p, 2, colon, &hour) || (colon && *p++ != ':') || !number(&p, 2, colon, &minute) ||
+        (colon && *p++ != ':') || !number(&p, 2, colon, &second))
       return nil;
     if (HAS(FractionalSeconds)) {
       if (*p++ != '.' || !isdigit(*p)) return nil;

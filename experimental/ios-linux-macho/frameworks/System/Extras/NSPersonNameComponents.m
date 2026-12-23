@@ -1,11 +1,14 @@
 #import <Foundation/Foundation.h>
 
-NSString *const NSPersonNameComponentKey = @"NSPersonNameComponentKey", *const NSPersonNameComponentGivenName = @"givenName",
-    *const NSPersonNameComponentFamilyName = @"familyName", *const NSPersonNameComponentMiddleName = @"middleName",
-    *const NSPersonNameComponentPrefix = @"namePrefix", *const NSPersonNameComponentSuffix = @"nameSuffix",
-    *const NSPersonNameComponentNickname = @"nickname", *const NSPersonNameComponentDelimiter = @"delimiter";
+NSString
+    *const NSPersonNameComponentKey = @"NSPersonNameComponentKey",
+           *const NSPersonNameComponentGivenName = @"givenName", *const NSPersonNameComponentFamilyName = @"familyName",
+           *const NSPersonNameComponentMiddleName = @"middleName", *const NSPersonNameComponentPrefix = @"namePrefix",
+           *const NSPersonNameComponentSuffix = @"nameSuffix", *const NSPersonNameComponentNickname = @"nickname",
+           *const NSPersonNameComponentDelimiter = @"delimiter";
 enum { Prefix, Given, Middle, Family, Suffix, Nickname, PartCount };
-static NSString *const kParts[PartCount] = {@"namePrefix", @"givenName", @"middleName", @"familyName", @"nameSuffix", @"nickname"};
+static NSString *const kParts[PartCount] = {@"namePrefix", @"givenName",  @"middleName",
+                                            @"familyName", @"nameSuffix", @"nickname"};
 
 @implementation NSPersonNameComponents {
   NSString *_part[PartCount];
@@ -31,7 +34,8 @@ PART(nickname, setNickname, Nickname)
   if ((self = [super init])) {
     for (int i = 0; i < PartCount; i++)
       _part[i] = [coder decodeObjectOfClass:[NSString class] forKey:[@"NS." stringByAppendingString:kParts[i]]];
-    _phoneticRepresentation = [coder decodeObjectOfClass:[NSPersonNameComponents class] forKey:@"NS.phoneticRepresentation"];
+    _phoneticRepresentation = [coder decodeObjectOfClass:[NSPersonNameComponents class]
+                                                  forKey:@"NS.phoneticRepresentation"];
   }
   return self;
 }
@@ -44,7 +48,8 @@ PART(nickname, setNickname, Nickname)
   if (![other isKindOfClass:[NSPersonNameComponents class]]) return NO;
   NSPersonNameComponents *o = other;
   for (int i = 0; i < PartCount; i++) if (_part[i] != o->_part[i] && ![_part[i] isEqual:o->_part[i]]) return NO;
-  return _phoneticRepresentation == o->_phoneticRepresentation || [_phoneticRepresentation isEqual:o->_phoneticRepresentation];
+  return _phoneticRepresentation == o->_phoneticRepresentation ||
+         [_phoneticRepresentation isEqual:o->_phoneticRepresentation];
 }
 - (NSUInteger)hash {
   NSUInteger h = 0;
@@ -152,7 +157,8 @@ static NSString *initial(NSString *s) { return [s substringWithRange:[s rangeOfC
   NSString *between;
   NSMutableAttributedString *s = [[NSMutableAttributedString alloc] init];
   void (^append)(NSString *, NSString *) = ^(NSString *text, NSString *kind) {
-    [s appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{NSPersonNameComponentKey : kind}]];
+    [s appendAttributedString:[[NSAttributedString alloc] initWithString:text
+                                                              attributes:@{NSPersonNameComponentKey : kind}]];
   };
   for (NSArray *piece in [self _apxPieces:components delimiter:&between]) {
     if (s.length && between.length) append(between, NSPersonNameComponentDelimiter);
@@ -173,7 +179,9 @@ static NSString *initial(NSString *s) { return [s substringWithRange:[s rangeOfC
   static NSSet *prefixes, *suffixes;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    prefixes = [NSSet setWithArray:@[ @"dr", @"mr", @"mrs", @"ms", @"miss", @"mx", @"prof", @"professor", @"doctor", @"sir", @"rev" ]];
+    prefixes = [NSSet setWithArray:@[
+      @"dr", @"mr", @"mrs", @"ms", @"miss", @"mx", @"prof", @"professor", @"doctor", @"sir", @"rev"
+    ]];
     suffixes = [NSSet setWithArray:@[ @"jr", @"sr", @"ii", @"iii", @"iv", @"esq", @"phd", @"md", @"dds" ]];
   });
   NSCharacterSet *marks = [NSCharacterSet characterSetWithCharactersInString:@".,"];
@@ -201,7 +209,8 @@ static NSString *initial(NSString *s) { return [s substringWithRange:[s rangeOfC
   if (!words.count) return nil;
   c.givenName = words[0];
   if (words.count > 1) c.familyName = words.lastObject;
-  if (words.count > 2) c.middleName = [[words subarrayWithRange:NSMakeRange(1, words.count - 2)] componentsJoinedByString:@" "];
+  if (words.count > 2)
+    c.middleName = [[words subarrayWithRange:NSMakeRange(1, words.count - 2)] componentsJoinedByString:@" "];
   return c;
 }
 @end

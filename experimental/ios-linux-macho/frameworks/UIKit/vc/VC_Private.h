@@ -1,5 +1,6 @@
 // View controllers' internals: appearance states, transitions, presentations.
 #import "Controls_Private.h"
+#import "Resources_Private.h"
 
 typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxAppeared, ApxDisappearing };
 
@@ -40,6 +41,9 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 - (void)_apxAnimateOut:(ApxTransition *)transition;
 - (BOOL)_apxHasOwnAnimation;
 - (BOOL)_apxHidesBottomBar;  // hidesBottomBarWhenPushed somewhere in what it shows
+@end
+@interface UINavigationController (ApxInternal)
+- (void)_apxRelayout:(BOOL)animated;  // its bars' heights changed
 @end
 
 // Appearance callbacks of a controller and the children that come with it. Ending runs children first.
@@ -86,11 +90,6 @@ UIPresentationController *apx_make_presentation(UIViewController *presented, UIV
                                                 UIViewController *source);
 id<UILayoutSupport> apx_layout_support(UIViewController *vc, BOOL bottom);
 void apx_vc_status_bar_changed(void);
-// UIStoryboard.m, UINib.m
-BOOL apx_load_controller_nib(
-    UIViewController *vc);  // sets its view from its nib or storyboard scene; NO when it has none
-void apx_perform_segue(UIViewController *vc, NSString *identifier, id sender);
-
 // Tells the watcher (its _apxScrolled:) when the scroll view scrolls: bars that follow it. nil stops.
 void apx_vc_watch_scroll(UIScrollView *scroll, UIViewController *watcher);
 // The scroll view of a controller that a bar at the top (or bottom) lies over; nil when it has none.

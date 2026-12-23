@@ -1,11 +1,13 @@
 // NSMethodSignature, NSInvocation and message forwarding, by the arm64 calling convention. APX_NO_ARC
 #import "Foundation_Private.h"
+#include <ctype.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 
 // Where an argument travels.
 typedef struct {
-  const char *type;     // in the signature's text
+  const char *text;     // the type as the signature gives it
+  const char *type;     // the same behind its qualifiers (const, inout, oneway...)
   NSUInteger size, align;
   int fregs, fsize;     // floats and homogeneous aggregates of them: how many registers, 4 or 8 bytes each
   int reg;              // first register (x or q), or -1: on the stack at `stack`
@@ -45,7 +47,7 @@ static const char *floats(const char *t, int *n, int *size, BOOL *ok) {
   return end > t ? end : t + 1;
 }
 static Place place_of(const char *type) {
-  Place p = {.type = skip_qualifiers(type)};
+  Place p = {.text = type, .type = skip_qualifiers(type)};
   p.size = APXTypeSize(p.type, &p.align, NULL);
   int n = 0, size = 0;
   BOOL ok = YES;
@@ -63,7 +65,8 @@ static Place place_of(const char *type) {
   BOOL _oneway;
 }
 + (NSMethodSignature *)signatureWithObjCTypes:(const char *)types {
-  if (!types) APXRaise(NSInvalidArgumentException, @"+[NSMethodSignature signatureWithObjCTypes:]: type signature is NULL");
+  if (!types)
+    APXRaise(NSInvalidArgumentException, @"+[NSMethodSignature signatureWithObjCTypes:]: type signature is NULL");
   // The same few signatures come again and again.
   static NSMutableDictionary *known;
   NSString *key = [NSString stringWithUTF8String:types];
@@ -71,13 +74,13 @@ static Place place_of(const char *type) {
     NSMethodSignature *s = [known objectForKey:key];
     if (s) return [[s retain] autorelease];
     s = [[[self alloc] init] autorelease];
-    [s parse:types];
+    [s _apxParse:types];
     if (!known) known = [[NSMutableDictionary alloc] init];
     [known setObject:s forKey:key];
     return s;
   }
 }
-- (void)parse:(const char *)types {
+- (void)_apxParse:(const char *)types {
   NSUInteger room = strlen(types) * 2 + 2, count = 0;
   char *out = _text = calloc(room, 1);
   const char *starts[128];
@@ -86,11 +89,15 @@ static Place place_of(const char *type) {
     if (*t == '+' || *t == '-' || (*t >= '0' && *t <= '9')) { t++; continue; }  // offsets
     APXTypeSize(t, NULL, &end);
     if (end <= t) end = t + 1;
+    const char *next = end;
+    while (end > t + 1 && end[-1] >= '0' && end[-1] <= '9') end--;  // it is behind the offset too
     starts[count++] = out;
-    memcpy(out, t, (size_t)(end - t));
+    size_t length = (size_t)(end - t);
+    while (length > 1 && isdigit((unsigned char)t[length - 1])) length--;  // the offset behind it
+    memcpy(out, t, length);
     if (count == 1) for (const char *q = t; q < end && strchr("rnNoORV", *q); q++) if (*q == 'V') _oneway = YES;
     out += end - t + 1;
-    t = end;
+    t = next;
   }
   if (!count) starts[count++] = "v";
   _result = place_of(starts[0]);
@@ -125,11 +132,11 @@ static Place place_of(const char *type) {
   if (i >= _count)
     APXRaise(NSInvalidArgumentException, @"-[NSMethodSignature getArgumentTypeAtIndex:]: index (%lu) out of bounds [0, %ld]",
              (unsigned long)i, (long)_count - 1);
-  return _args[i].type;
+  return _args[i].text;
 }
 - (NSUInteger)frameLength { return 224; }
 - (BOOL)isOneway { return _oneway; }
-- (const char *)methodReturnType { return _result.type; }
+- (const char *)methodReturnType { return _result.text; }
 - (NSUInteger)methodReturnLength { return _result.size; }
 - (BOOL)isEqual:(id)o {
   if (o == self) return YES;
@@ -155,7 +162,9 @@ static Place place_of(const char *type) {
   BOOL _retained;
 }
 + (NSInvocation *)invocationWithMethodSignature:(NSMethodSignature *)sig {
-  if (!sig) APXRaise(NSInvalidArgumentException, @"*** +[NSInvocation invocationWithMethodSignature:]: method signature argument cannot be nil");
+  if (!sig)
+    APXRaise(NSInvalidArgumentException,
+             @"*** +[NSInvocation invocationWithMethodSignature:]: method signature argument cannot be nil");
   NSInvocation *i = [[[self alloc] init] autorelease];
   i->_sig = [sig retain];
   i->_values = calloc(sig->_count + 1, sizeof *i->_values);
@@ -194,10 +203,10 @@ static void hold(NSInvocation *inv, NSUInteger i) {
 - (void)setTarget:(id)t { [self setArgument:&t atIndex:0]; }
 - (SEL)selector { return *(SEL *)_values[1]; }
 - (void)setSelector:(SEL)s { [self setArgument:&s atIndex:1]; }
-#define BOUND(i) \
-  if ((NSUInteger)(i) >= _sig->_count) \
-    APXRaise(NSInvalidArgumentException, @"*** %@: index (%ld) out of bounds [-1, %ld]", APXMethodName(self, _cmd), (long)(i), \
-             (long)_sig->_count - 1)
+#define BOUND(i)                                                                                                  \
+  if ((NSUInteger)(i) >= _sig->_count)                                                                            \
+  APXRaise(NSInvalidArgumentException, @"*** %@: index (%ld) out of bounds [-1, %ld]", APXMethodName(self, _cmd), \
+           (long)(i), (long)_sig->_count - 1)
 - (void)getArgument:(void *)out atIndex:(NSInteger)i {
   if (i == -1) { [self getReturnValue:out]; return; }
   BOUND(i);
@@ -230,7 +239,10 @@ static void to_registers(const Place *a, void *value, ApxCallFrame *f, uint8_t *
     if (a->by_address) memcpy(stack + a->stack, &value, 8);
     else memcpy(stack + a->stack, value, a->size);
   } else if (a->fregs) {
-    for (int i = 0; i < a->fregs; i++) { f->q[a->reg + i] = 0; memcpy(&f->q[a->reg + i], (char *)value + i * a->fsize, (size_t)a->fsize); }
+    for (int i = 0; i < a->fregs; i++) {
+      f->q[a->reg + i] = 0;
+      memcpy(&f->q[a->reg + i], (char *)value + i * a->fsize, (size_t)a->fsize);
+    }
   } else if (a->by_address) {
     f->x[a->reg] = (uint64_t)value;
   } else if (a->size > 8) {
@@ -241,7 +253,8 @@ static void to_registers(const Place *a, void *value, ApxCallFrame *f, uint8_t *
 }
 static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
   if (a->reg < 0) memcpy(value, a->by_address ? *(void **)(f->sp + a->stack) : f->sp + a->stack, a->size);
-  else if (a->fregs) for (int i = 0; i < a->fregs; i++) memcpy((char *)value + i * a->fsize, &f->q[a->reg + i], (size_t)a->fsize);
+  else if (a->fregs)
+    for (int i = 0; i < a->fregs; i++) memcpy((char *)value + i * a->fsize, &f->q[a->reg + i], (size_t)a->fsize);
   else memcpy(value, a->by_address ? (void *)f->x[a->reg] : (void *)&f->x[a->reg], a->size);
 }
 - (void)invoke { [self invokeWithTarget:[self target]]; }
@@ -254,7 +267,9 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
   f.sp = stack;
   for (NSUInteger i = 0; i < _sig->_count; i++) to_registers(&_sig->_args[i], _values[i], &f, stack);
   if (_sig->_result.by_address) f.x[8] = (uint64_t)_return;
-  apx_invoke((void *)objc_msgSend, &f, _sig->_stack);
+  // With the signature of a block the target is the block, and there is no selector.
+  BOOL block = _sig->_count && !strncmp(_sig->_args[0].type, "@?", 2);
+  apx_invoke(block ? ((void **)target)[2] : (void *)objc_msgSend, &f, _sig->_stack);
   free(stack);
   const Place *r = &_sig->_result;
   if (r->fregs) for (int i = 0; i < r->fregs; i++) memcpy(_return + i * r->fsize, &f.q[i], (size_t)r->fsize);
@@ -262,22 +277,30 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 }
 - (NSString *)debugDescription {
   return [NSString stringWithFormat:@"<NSInvocation: %p>\nreturn value: {%s}\ntarget: {%s} %p\nselector: {:} %s", self,
-                                    _sig->_result.type, _sig->_args[0].type, [self target], [self selector] ? sel_getName([self selector]) : "null"];
+                                    _sig->_result.type, _sig->_args[0].type, [self target],
+                                    [self selector] ? sel_getName([self selector]) : "null"];
 }
 @end
 
-// Is it the app's mistake, so that iOS would throw? It is when another class has the method, and this one is the app's own
-// down to NSObject or one of the value classes, which are complete here. Anything else may be missing from this Foundation.
+// Is it the app's mistake, so that iOS would throw? It is when another class has the method or nobody knows it, and this
+// one is the app's own down to NSObject or one of the value classes, which are complete here. Anything else may be missing
+// from this Foundation.
 static BOOL wrong_receiver(Class c, SEL sel) {
   Class first = c;
+  if (c == [NSObject class]) return YES;  // and nothing else: whatever it does not know, it does not know on iOS either
   while (c && (!APXImageOf(c) || !strstr(APXImageOf(c), "ApksimKit"))) c = class_getSuperclass(c);
   if (c != [NSObject class]) {
-    static const char *const complete[] = {"NSString", "NSNumber", "NSArray", "NSDictionary", "NSSet", "NSData", "NSDate", "NSNull"};
+    static const char *const complete[] = {"NSString", "NSNumber", "NSArray", "NSDictionary",
+                                           "NSSet",    "NSData",   "NSDate",  "NSNull"};
     BOOL value = NO;
     for (Class k = first; k; k = class_getSuperclass(k))
       for (unsigned i = 0; i < sizeof complete / sizeof *complete; i++) value |= !strcmp(class_getName(k), complete[i]);
     if (!value) return NO;
   }
+  // A selector made from text at run time, that no image mentions: no SDK header promised it to the app. The private ones
+  // (with an underscore) may still exist on a phone.
+  const char *name = sel_getName(sel);
+  if (*name != '_' && !APXImageOf(name)) return YES;
   unsigned n = 0;
   Class *all = objc_copyClassList(&n);
   BOOL known = NO;
@@ -299,7 +322,7 @@ static int forward(id self, SEL sel, ApxCallFrame *f) {
   if (imp == plain && wrong_receiver(named, sel)) [self doesNotRecognizeSelector:sel];
   if (imp == plain || imp == proxy) return 0;
   NSMethodSignature *sig = [self methodSignatureForSelector:sel];
-  if (!sig) return 0;
+  if (!sig) [self doesNotRecognizeSelector:sel];
   void *pool = objc_autoreleasePoolPush();
   NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
   uint64_t result_at = f->x[8];
@@ -307,7 +330,11 @@ static int forward(id self, SEL sel, ApxCallFrame *f) {
   [self forwardInvocation:inv];
   const Place *r = &sig->_result;
   if (r->by_address) memcpy((void *)result_at, inv->_return, r->size);
-  else if (r->fregs) for (int i = 0; i < r->fregs; i++) { f->q[i] = 0; memcpy(&f->q[i], inv->_return + i * r->fsize, (size_t)r->fsize); }
+  else if (r->fregs)
+    for (int i = 0; i < r->fregs; i++) {
+      f->q[i] = 0;
+      memcpy(&f->q[i], inv->_return + i * r->fsize, (size_t)r->fsize);
+    }
   else if (r->size > 8) memcpy(f->x, inv->_return, r->size);
   else if (r->size) f->x[0] = widen(inv->_return, r);
   id object = is_object(r->type) ? [*(id *)inv->_return retain] : nil;
