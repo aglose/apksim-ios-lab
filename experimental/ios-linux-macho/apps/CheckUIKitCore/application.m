@@ -45,6 +45,7 @@ static void responders(void) {
   a.name = @"a";
   b.name = @"b";
   CHECK(![a becomeFirstResponder] || !a.isFirstResponder, "a view in no window cannot be first responder", "it is");
+  [a resignFirstResponder];
   [Calls take];
   [v addSubview:a];
   [stage addSubview:b];

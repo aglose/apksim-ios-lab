@@ -14,6 +14,10 @@ typedef NS_ENUM(NSInteger, UITextLayoutDirection) {
   UITextLayoutDirectionRight = 2, UITextLayoutDirectionLeft, UITextLayoutDirectionUp, UITextLayoutDirectionDown,
 };
 typedef NSInteger UITextDirection;
+typedef NSWritingDirection UITextWritingDirection;  // the names before iOS 9
+#define UITextWritingDirectionNatural NSWritingDirectionNatural
+#define UITextWritingDirectionLeftToRight NSWritingDirectionLeftToRight
+#define UITextWritingDirectionRightToLeft NSWritingDirectionRightToLeft
 typedef NS_ENUM(NSInteger, UITextGranularity) {
   UITextGranularityCharacter, UITextGranularityWord, UITextGranularitySentence, UITextGranularityParagraph,
   UITextGranularityLine, UITextGranularityDocument,
@@ -26,6 +30,8 @@ typedef NS_ENUM(NSInteger, UITextGranularity) {
 @end
 @interface UITextSelectionRect : NSObject
 @property (nonatomic, readonly) CGRect rect;
+@property (nonatomic, readonly) NSWritingDirection writingDirection;
+@property (nonatomic, readonly) BOOL containsStart, containsEnd, isVertical;
 @end
 @class UITextInputStringTokenizer;
 @protocol UITextInput, UITextInputTokenizer;
@@ -38,6 +44,12 @@ typedef NS_ENUM(NSInteger, UITextGranularity) {
 @protocol UITextInputTokenizer <NSObject>
 - (UITextRange *)rangeEnclosingPosition:(UITextPosition *)position withGranularity:(UITextGranularity)granularity
                             inDirection:(UITextDirection)direction;
+- (BOOL)isPosition:(UITextPosition *)position atBoundary:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction;
+- (UITextPosition *)positionFromPosition:(UITextPosition *)position toBoundary:(UITextGranularity)granularity
+                             inDirection:(UITextDirection)direction;
+- (BOOL)isPosition:(UITextPosition *)position withinTextUnit:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction;
 @end
 @interface UITextInputStringTokenizer : NSObject <UITextInputTokenizer>
 - (instancetype)initWithTextInput:(UIResponder<UITextInput> *)textInput;
@@ -63,7 +75,25 @@ typedef NS_ENUM(NSInteger, UITextGranularity) {
 - (CGRect)caretRectForPosition:(UITextPosition *)position;
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range;
 - (UITextPosition *)closestPositionToPoint:(CGPoint)point;
+- (UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range;
 - (UITextRange *)characterRangeAtPoint:(CGPoint)point;
+- (UITextPosition *)positionWithinRange:(UITextRange *)range farthestInDirection:(UITextLayoutDirection)direction;
+- (UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
+                                       inDirection:(UITextLayoutDirection)direction;
+- (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
+                                          inDirection:(UITextStorageDirection)direction;
+- (void)setBaseWritingDirection:(NSWritingDirection)writingDirection forRange:(UITextRange *)range;
+@optional
+- (BOOL)shouldChangeTextInRange:(UITextRange *)range replacementText:(NSString *)text;
+- (NSDictionary<NSAttributedStringKey, id> *)textStylingAtPosition:(UITextPosition *)position
+                                                       inDirection:(UITextStorageDirection)direction;
+- (UITextPosition *)positionWithinRange:(UITextRange *)range atCharacterOffset:(NSInteger)offset;
+- (NSInteger)characterOffsetOfPosition:(UITextPosition *)position withinRange:(UITextRange *)range;
+@property (nonatomic, readonly) __kindof UIView *textInputView;
+@property (nonatomic) UITextStorageDirection selectionAffinity;
+- (void)beginFloatingCursorAtPoint:(CGPoint)point;
+- (void)updateFloatingCursorAtPoint:(CGPoint)point;
+- (void)endFloatingCursor;
 @end
 @interface UITextInputAssistantItem : NSObject
 @property (nonatomic) BOOL allowsHidingShortcuts;

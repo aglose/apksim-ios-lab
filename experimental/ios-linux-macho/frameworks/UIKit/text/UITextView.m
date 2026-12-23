@@ -555,7 +555,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (BOOL)canBecomeFirstResponder { return _editable || _selectable; }
 - (BOOL)becomeFirstResponder {
   if (self.isFirstResponder) return YES;
-  if (!self.window || ![self canBecomeFirstResponder]) return NO;
+  if (![self canBecomeFirstResponder]) return NO;
+  if (!self.window) return [super becomeFirstResponder];  // later
   id<UITextViewDelegate> d = [self _apxDelegate];
   if (_editable && [d respondsToSelector:@selector(textViewShouldBeginEditing:)] &&
       ![d textViewShouldBeginEditing:self])
@@ -647,11 +648,19 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   while (b < n && [inside characterIsMember:[text characterAtIndex:b]]) b++;
   return at - a < b - at ? a : b;
 }
+- (UIMenu *)_apxEditMenu:(NSArray<UIMenuElement *> *)suggested {
+  id<UITextViewDelegate> d = [self _apxDelegate];
+  if (![d respondsToSelector:@selector(textView:editMenuForTextInRange:suggestedActions:)]) return nil;
+  return [d textView:self editMenuForTextInRange:_sel suggestedActions:suggested];
+}
 - (void)_apxTapped:(ApxTextTap *)tap {
   CGPoint p = [tap locationInView:self];
   if (!_editable) {
     if (tap->_count > 1) {
-      if ([self becomeFirstResponder]) [self _apxSelectAt:p by:UITextGranularityWord];
+      if ([self becomeFirstResponder]) {
+        [self _apxSelectAt:p by:UITextGranularityWord];
+        if (_sel.length) [self _apxShowMenu];
+      }
     } else if (![self _apxOpenAt:p]) {
       [self _apxSelect:NSMakeRange(_sel.location, 0)];
     }
@@ -662,7 +671,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (!self.isFirstResponder) return;
   if (tap->_count == 2) [self _apxSelectAt:p by:UITextGranularityWord];
   else if (tap->_count == 3) [self _apxSelectAt:p by:UITextGranularityParagraph];
-  else [self _apxSelect:NSMakeRange([self _apxWordEdge:p], 0)];
+  NSRange caret = NSMakeRange([self _apxWordEdge:p], 0);
+  if (tap->_count == 2 || tap->_count == 3 || (was && NSEqualRanges(caret, _sel))) return [self _apxShowMenu];
+  [self _apxSelect:caret];
 }
 - (void)_apxSelectAt:(CGPoint)p by:(UITextGranularity)unit {
   UITextRange *r = [self.tokenizer rangeEnclosingPosition:[self closestPositionToPoint:p]
@@ -679,6 +690,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   } else if (press.state == UIGestureRecognizerStateBegan || press.state == UIGestureRecognizerStateChanged) {
     [self _apxSelect:NSMakeRange(((ApxTextPosition *)[self closestPositionToPoint:p]).index, 0)];
   }
+  if (press.state == UIGestureRecognizerStateEnded) [self _apxShowMenu];
 }
 // A tap on a link or an attachment. NO when there is none.
 - (BOOL)_apxOpenAt:(CGPoint)p {

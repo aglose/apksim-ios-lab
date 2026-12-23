@@ -97,6 +97,8 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   NSMutableArray *out = [NSMutableArray array];
   for (NSValue *v in [[self _apxLaidOut] rectsForRange:[self _apxClamp:((ApxTextRange *)range).range]])
     [out addObject:[ApxSelectionRect rect:CGRectOffset(v.CGRectValue, o.x, o.y)]];
+  ((ApxSelectionRect *)out.firstObject).containsStart = YES;
+  ((ApxSelectionRect *)out.lastObject).containsEnd = YES;
   return out;
 }
 - (CGRect)firstRectForRange:(UITextRange *)range {
@@ -113,8 +115,44 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   return i == NSNotFound ? nil : [ApxTextRange range:[[self _apxString] rangeOfComposedCharacterSequenceAtIndex:i]];
 }
 
+- (UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range {
+  NSRange r = [self _apxClamp:((ApxTextRange *)range).range];
+  NSUInteger at = position_index([self closestPositionToPoint:point]);
+  return [ApxTextPosition at:MAX(r.location, MIN(at, NSMaxRange(r)))];
+}
+- (UITextPosition *)positionWithinRange:(UITextRange *)range farthestInDirection:(UITextLayoutDirection)direction {
+  BOOL back = direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionUp;
+  return back ? range.start : range.end;
+}
+- (UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
+                                       inDirection:(UITextLayoutDirection)direction {
+  BOOL back = direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionUp;
+  return [self textRangeFromPosition:position toPosition:back ? self.beginningOfDocument : self.endOfDocument];
+}
+- (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
+                                          inDirection:(UITextStorageDirection)direction {
+  NSUInteger n = [self _apxString].length;
+  if (!n) return NSWritingDirectionNatural;
+  BOOL left = [[self _apxLaidOut] rightToLeftAtIndex:MIN(position_index(position), n - 1)];
+  return left ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight;
+}
+- (void)setBaseWritingDirection:(NSWritingDirection)direction forRange:(UITextRange *)range {
+  apx_gap("UITextInput setBaseWritingDirection:forRange:");
+}
+
 - (void)_apxEdit:(NSRange)range with:(NSString *)text {
   if ([self _apxMayReplace:range with:text]) [self _apxReplace:range with:text];
+}
+// The edit menu at the selection.
+- (void)_apxShowMenu {
+  CGRect at = CGRectNull;
+  if (_sel.length)
+    for (UITextSelectionRect *r in [self selectionRectsForRange:self.selectedTextRange]) at = CGRectUnion(at, r.rect);
+  else at = [self caretRectForPosition:[ApxTextPosition at:_sel.location]];
+  at = CGRectIntersection(at, self.bounds);
+  apx_show_edit_menu(self, CGRectIsNull(at) ? self.bounds : at, nil, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+    return [self _apxEditMenu:suggested];
+  });
 }
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
   if (action == @selector(paste:)) return UIPasteboard.generalPasteboard.hasStrings;
@@ -139,11 +177,15 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   NSString *text = UIPasteboard.generalPasteboard.string;
   if (text.length) [self _apxEdit:_sel with:[self _apxPasted:text]];
 }
-- (void)selectAll:(id)sender { [self _apxSelect:NSMakeRange(0, [self _apxString].length)]; }
+- (void)selectAll:(id)sender {
+  [self _apxSelect:NSMakeRange(0, [self _apxString].length)];
+  if ([sender isKindOfClass:[UIMenuController class]]) [self _apxShowMenu];  // what can be done with it now
+}
 - (void)select:(id)sender {
   NSUInteger at = _sel.location;
   UITextRange *word = [self.tokenizer rangeEnclosingPosition:[ApxTextPosition at:at]
                                              withGranularity:UITextGranularityWord
                                                  inDirection:UITextStorageDirectionBackward];
   if (word) [self _apxSelect:((ApxTextRange *)word).range];
+  if ([sender isKindOfClass:[UIMenuController class]]) [self _apxShowMenu];
 }

@@ -39,6 +39,8 @@ void ApxCGContextDrawText(CGContextRef c, struct ApxFont *font, CGFloat size, co
                           CGFloat baseline, CGFloat spacing, bool stroke);
 // The same at the text matrix, y up, moving the text position: for Core Text.
 void ApxCGContextShowText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n);
+// Whether text is to be filled and stroked, by CGContextSetTextDrawingMode.
+void ApxCGContextGetTextMode(CGContextRef c, bool *fill, bool *stroke);
 // Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
 void ApxBlurA8(cairo_surface_t *surface, double sigma);
 // CoreAnimation's and UIBezierPath's rounded rectangle, radii clamped to half the size.

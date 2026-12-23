@@ -263,7 +263,7 @@ OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
   if (!attributes) return errSecParam;
   Query q = parse(attributes, YES);
   if (q.status) return q.status;
-  if (q.limit || q.matches || q.reference || q.anySync) return errSecParam;
+  if (q.limit || q.matches || q.reference) return errSecParam;  // kSecAttrSynchronizableAny is as if nothing was said
   if (([q.kind isEqual:@"cert"] || [q.kind isEqual:@"idnt"]) && !q.data) return errSecParam;
   NSMutableDictionary *item = [q.attributes mutableCopy];
   NSDate *now = [NSDate date];
@@ -336,7 +336,7 @@ OSStatus SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate
   if (!query || !attributesToUpdate) return errSecParam;
   Query q = parse(query, YES), u = parse(attributesToUpdate, NO);
   if (q.status || u.status) return q.status ?: u.status;
-  if (returns(&q) || returns(&u) || u.limit || u.matches || u.reference || u.anySync) return errSecParam;
+  if (returns(&q) || returns(&u) || u.limit || u.matches || u.reference) return errSecParam;
   for (NSString *key in u.attributes)
     if (![classes()[q.kind][1] containsObject:key] && ![key isEqualToString:@"accf"]) return errSecNoSuchAttr;
   OSStatus status = errSecSuccess;

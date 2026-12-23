@@ -8,7 +8,9 @@ typedef natural_t mach_port_t, task_t, thread_t, host_t, vm_map_t, task_name_t, 
 typedef uintptr_t vm_size_t, vm_address_t, vm_offset_t;
 typedef uint64_t mach_vm_address_t, mach_vm_size_t;
 typedef integer_t *task_info_t, *thread_info_t, *host_info_t, *host_info64_t, *processor_info_array_t;
-typedef thread_t *thread_act_array_t;
+typedef thread_t *thread_act_array_t, *thread_array_t;
+typedef integer_t task_info_data_t[1024], thread_info_data_t[32];
+typedef mach_port_t processor_t, processor_set_t, semaphore_t, mach_port_right_t;
 typedef struct { integer_t seconds, microseconds; } time_value_t;
 #define KERN_SUCCESS 0
 #define KERN_INVALID_ADDRESS 1

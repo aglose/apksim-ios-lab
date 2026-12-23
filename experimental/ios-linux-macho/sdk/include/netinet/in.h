@@ -24,6 +24,7 @@ struct ipv6_mreq { struct in6_addr ipv6mr_multiaddr; unsigned ipv6mr_interface; 
 #define IPPROTO_IPV6 41
 #define IPPROTO_ICMPV6 58
 #define INADDR_ANY ((uint32_t)0)
+#define IN_LINKLOCALNETNUM ((uint32_t)0xa9fe0000)  // 169.254.0.0
 #define INADDR_LOOPBACK ((uint32_t)0x7f000001)
 #define INADDR_BROADCAST ((uint32_t)0xffffffff)
 #define INADDR_NONE 0xffffffff

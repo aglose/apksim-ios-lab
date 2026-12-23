@@ -8,7 +8,7 @@ host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-l
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
-apps        apps/<Name>/**/*.{m,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
+apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
             NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
             Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
@@ -245,17 +245,18 @@ def third_party():
 def build_app(folder):
     name = folder.name
     third = third_party().Parts(sys.modules[__name__], folder) if folder.parent.parent.name == "thirdparty" else None
-    srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".c") and "Resources" not in p.parts) + (third.sources if third else [])
+    srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".mm", ".c") and "Resources" not in p.parts) + (third.sources if third else [])
     info = plistlib.loads((folder / "Info.plist").read_bytes())
     arc = [] if (folder / "NO_ARC").exists() else ["-fobjc-arc"]
     incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
     pch = sorted(folder.rglob("*.pch")) + (third.pch if third else [])
     key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch, *(third.headers if third else [])])
+    cxx = [OUT / "libc++.1.dylib"] if any(p.suffix == ".mm" for p in srcs) or third and third.cxx else []
     more = (folder / "LDFLAGS").read_text().split() if (folder / "LDFLAGS").exists() else []
 
     def flags(src):
-        out = [tool("clang"), *MACHO, "-Wno-unused-variable", "-Wno-unused-function"]
-        if src.suffix == ".m":
+        out = [tool("clang"), *(cxx_flags() if src.suffix == ".mm" else []), *MACHO, "-Wno-unused-variable", "-Wno-unused-function"]
+        if src.suffix in (".m", ".mm"):
             out += arc
             for p in pch:
                 out += ["-include", p]
@@ -271,7 +272,7 @@ def build_app(folder):
     def link(out, *args):
         out.parent.mkdir(parents=True, exist_ok=True)
         rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-ObjC",
-                        *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), *more, "-o", out, *args, OUT / "sdk.tbd"])
+                        *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), *more, "-o", out, *args, *cxx, OUT / "sdk.tbd"])
         if rc:
             sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
 

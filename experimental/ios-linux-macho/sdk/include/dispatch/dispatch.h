@@ -35,6 +35,7 @@ typedef const struct dispatch_source_type_s *dispatch_source_type_t;
 #define NSEC_PER_USEC 1000ull
 #define USEC_PER_SEC 1000000ull
 #define MSEC_PER_SEC 1000ull
+typedef long dispatch_queue_priority_t;
 #define DISPATCH_QUEUE_PRIORITY_HIGH 2
 #define DISPATCH_QUEUE_PRIORITY_DEFAULT 0
 #define DISPATCH_QUEUE_PRIORITY_LOW (-2)

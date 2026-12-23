@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/cdefs.h>
+#include <objc/objc-api.h>
 typedef struct objc_class *Class;
 struct objc_object { Class isa; };
 typedef struct objc_object *id;

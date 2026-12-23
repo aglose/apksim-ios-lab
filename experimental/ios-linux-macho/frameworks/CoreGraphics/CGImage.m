@@ -54,11 +54,14 @@ CFDataRef CGDataProviderCopyData(CGDataProviderRef provider) {
  @public
   NSMutableData *data;
   NSURL *url;
+  void *info;
+  CGDataConsumerCallbacks callbacks;
 }
 @end
 @implementation ApxCGDataConsumer
 - (void)dealloc {
   if (url) [data writeToURL:url atomically:YES];
+  if (callbacks.releaseConsumer) callbacks.releaseConsumer(info);
   [data release];
   [url release];
   [super dealloc];
@@ -77,6 +80,18 @@ CGDataConsumerRef CGDataConsumerCreateWithURL(CFURLRef url) {
   ApxCGDataConsumer *c = [[ApxCGDataConsumer alloc] init];
   c->data = [[NSMutableData alloc] init];
   c->url = [(NSURL *)url retain];
+  return (CGDataConsumerRef)c;
+}
+void ApxCGDataConsumerPut(CGDataConsumerRef ref, const void *bytes, size_t count) {
+  ApxCGDataConsumer *c = (ApxCGDataConsumer *)ref;
+  if (c->callbacks.putBytes) c->callbacks.putBytes(c->info, bytes, count);
+  else [c->data appendBytes:bytes length:count];
+}
+CGDataConsumerRef CGDataConsumerCreate(void *info, const CGDataConsumerCallbacks *callbacks) {
+  if (!callbacks || !callbacks->putBytes) return NULL;
+  ApxCGDataConsumer *c = [[ApxCGDataConsumer alloc] init];
+  c->info = info;
+  c->callbacks = *callbacks;
   return (CGDataConsumerRef)c;
 }
 CGDataConsumerRef CGDataConsumerRetain(CGDataConsumerRef c) { return (CGDataConsumerRef)[(id)c retain]; }

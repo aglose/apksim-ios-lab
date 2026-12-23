@@ -72,7 +72,8 @@ still put it into an array or a set.
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
-emoji, Chinese and Japanese too. Text in a script without a font shows as boxes: install one, or put it into
+emoji, Chinese and Japanese too, which also stand in for PingFang, Hiragino, Apple SD Gothic Neo and Apple Color Emoji:
+those have the names and sizes of iOS's fonts, not their shapes. Text in a script without a font shows as boxes: install one, or put it into
 `/usr/local/share/fonts` (Korean: `fonts-nanum`). Text is ordered by the Unicode bidirectional
 algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
 must have (DejaVu Sans does); other scripts that need shaping, such as Devanagari, are drawn letter by letter.
@@ -105,10 +106,13 @@ and under emulation, and on the first also `monkey.py`, `loader.py` with the app
 `scripts/ios-linux-e2e-check.py RUNNER` without names also runs `apksim serve` with this runner, which needs `work/apksim.jar`
 and a JDK: by hand, before a change to `Serve*.java` or to the protocol.
 
-`python3 build.py thirdparty` fetches well-known Objective-C libraries (AFNetworking, SDWebImage, Masonry, FMDB, MBProgressHUD, CocoaLumberjack, Mantle,
-MJRefresh, SVProgressHUD, SDCycleScrollView, HMSegmentedControl, Toast, FSCalendar, iCarousel, PureLayout, SWRevealViewController, MMDrawerController)
-at fixed commits, compiles them unmodified and builds the apps of `thirdparty/apps/`: `Use<Library>` uses one as an app does, `Test<Library>` runs the
-library's own XCTest tests with `thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here and why.
+`python3 build.py thirdparty` fetches well-known Objective-C libraries (AFNetworking, SDWebImage, Masonry, FMDB,
+MBProgressHUD, CocoaLumberjack, Mantle, IQKeyboardManager, DZNEmptyDataSet, FDFullscreenPopGesture, FDTemplateLayoutCell,
+MJRefresh, SVProgressHUD, SDCycleScrollView, HMSegmentedControl, Toast, FSCalendar, iCarousel, PureLayout,
+SWRevealViewController, MMDrawerController, YYKit, TTTAttributedLabel, pop, Lottie 2.5.3) at fixed commits, compiles them
+unmodified and builds the apps of `thirdparty/apps/`: `Use<Library>` uses one as an app does, `Test<Library>` runs the
+library's own XCTest tests with `thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here
+and why.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
 can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. Storyboards, nibs and `Assets.car`

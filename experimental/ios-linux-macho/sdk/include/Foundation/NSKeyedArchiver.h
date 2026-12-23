@@ -72,7 +72,8 @@ FOUNDATION_EXPORT NSString *const NSKeyedArchiveRootObjectKey;
 - (nullable Class)unarchiver:(NSKeyedUnarchiver *)unarchiver
     cannotDecodeObjectOfClassName:(NSString *)name
                   originalClasses:(NSArray<NSString *> *)classNames;
-- (nullable id)unarchiver:(NSKeyedUnarchiver *)unarchiver didDecodeObject:(nullable id)object;
+- (nullable id)unarchiver:(NSKeyedUnarchiver *)unarchiver
+          didDecodeObject:(nullable id)NS_RELEASES_ARGUMENT object NS_RETURNS_RETAINED;
 - (void)unarchiver:(NSKeyedUnarchiver *)unarchiver willReplaceObject:(id)object withObject:(id)newObject;
 - (void)unarchiverWillFinish:(NSKeyedUnarchiver *)unarchiver;
 - (void)unarchiverDidFinish:(NSKeyedUnarchiver *)unarchiver;

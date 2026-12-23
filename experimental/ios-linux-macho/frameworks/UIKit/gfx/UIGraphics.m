@@ -1,6 +1,7 @@
 // The current context (a stack per thread), image contexts and the graphics renderers.
 #import <UIKit/UIGraphics.h>
 #import <UIKit/UIGraphicsImageRenderer.h>
+#import <UIKit/UIGraphicsPDFRenderer.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/UIScreen.h>
 #import <UIKit/UITraitCollection.h>
@@ -114,17 +115,42 @@ void UIRectFrameUsingBlendMode(CGRect r, CGBlendMode mode) {
 void UIRectFrame(CGRect rect) { UIRectFrameUsingBlendMode(rect, kCGBlendModeCopy); }
 void UIRectClip(CGRect rect) { CGContextClipToRect(UIGraphicsGetCurrentContext(), rect); }
 
+// A PDF context is the current one until UIGraphicsEndPDFContext, with UIKit's coordinates on every page.
+static CGRect gPage, gPageDefault;
+static void begin_pdf(CGDataConsumerRef d, CGRect bounds, NSDictionary *info) {
+  gPage = gPageDefault = CGRectIsEmpty(bounds) ? CGRectMake(0, 0, 612, 792) : bounds;
+  CGContextRef c = CGPDFContextCreate(d, &gPageDefault, (__bridge CFDictionaryRef)info);
+  push(c, 0);
+  CGContextRelease(c);
+}
 BOOL UIGraphicsBeginPDFContextToFile(NSString *path, CGRect bounds, NSDictionary *info) {
-  apx_gap("UIGraphicsBeginPDFContextToFile: PDF");
-  return NO;
+  if (!path || ![[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil]) return NO;
+  CGDataConsumerRef d = CGDataConsumerCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path]);
+  begin_pdf(d, bounds, info);
+  CGDataConsumerRelease(d);
+  return YES;
 }
 void UIGraphicsBeginPDFContextToData(NSMutableData *data, CGRect bounds, NSDictionary *info) {
-  apx_gap("UIGraphicsBeginPDFContextToData: PDF");
+  CGDataConsumerRef d = CGDataConsumerCreateWithCFData((__bridge CFMutableDataRef)data);
+  begin_pdf(d, bounds, info);
+  CGDataConsumerRelease(d);
 }
-void UIGraphicsEndPDFContext(void) {}
-void UIGraphicsBeginPDFPage(void) {}
-void UIGraphicsBeginPDFPageWithInfo(CGRect bounds, NSDictionary *info) {}
-CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
+void UIGraphicsEndPDFContext(void) {
+  CGPDFContextClose(UIGraphicsGetCurrentContext());
+  pop();
+}
+void UIGraphicsBeginPDFPageWithInfo(CGRect bounds, NSDictionary *info) {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  gPage = CGRectIsEmpty(bounds) ? gPageDefault : bounds;
+  NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:info];
+  all[(__bridge id)kCGPDFContextMediaBox] = [NSData dataWithBytes:&gPage length:sizeof gPage];
+  CGPDFContextBeginPage(c, (__bridge CFDictionaryRef)all);
+  CGContextTranslateCTM(c, 0, CGRectGetMinY(gPage) + CGRectGetMaxY(gPage));
+  CGContextScaleCTM(c, 1, -1);
+  ApxCGContextSetBase(c);
+}
+void UIGraphicsBeginPDFPage(void) { UIGraphicsBeginPDFPageWithInfo(CGRectZero, nil); }
+CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
 
 // ---- Renderers ----
 
@@ -260,5 +286,51 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return CGRectZero; }
 }
 - (NSData *)JPEGDataWithCompressionQuality:(CGFloat)quality actions:(UIGraphicsImageDrawingActions)actions {
   return UIImageJPEGRepresentation([self imageWithActions:actions], quality);
+}
+@end
+
+@implementation UIGraphicsPDFRendererFormat
+- (id)copyWithZone:(NSZone *)zone {
+  UIGraphicsPDFRendererFormat *f = [super copyWithZone:zone];
+  f.documentInfo = _documentInfo;
+  return f;
+}
+@end
+@implementation UIGraphicsPDFRendererContext
+- (CGRect)pdfContextBounds { return UIGraphicsGetPDFContextBounds(); }
+- (void)beginPage { UIGraphicsBeginPDFPage(); }
+- (void)beginPageWithBounds:(CGRect)bounds pageInfo:(NSDictionary *)info {
+  UIGraphicsBeginPDFPageWithInfo(bounds, info);
+}
+- (void)setURL:(NSURL *)url forRect:(CGRect)rect {
+  apx_gap("UIGraphicsPDFRendererContext: links in a PDF are not written");
+}
+- (void)addDestinationWithName:(NSString *)name atPoint:(CGPoint)point {
+  apx_gap("UIGraphicsPDFRendererContext: links in a PDF are not written");
+}
+- (void)setDestinationWithName:(NSString *)name forRect:(CGRect)rect {
+  apx_gap("UIGraphicsPDFRendererContext: links in a PDF are not written");
+}
+@end
+@implementation UIGraphicsPDFRenderer
+- (instancetype)initWithBounds:(CGRect)bounds {
+  return [self initWithBounds:bounds format:[UIGraphicsPDFRendererFormat preferredFormat]];
+}
+- (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsPDFRendererFormat *)format {
+  return [super initWithBounds:bounds format:format ?: [UIGraphicsPDFRendererFormat preferredFormat]];
+}
+- (NSData *)PDFDataWithActions:(UIGraphicsPDFDrawingActions)actions {
+  NSMutableData *data = [NSMutableData data];
+  UIGraphicsPDFRendererFormat *format = self.format;
+  UIGraphicsBeginPDFContextToData(data, format.bounds, format.documentInfo);
+  UIGraphicsPDFRendererContext *context = [[UIGraphicsPDFRendererContext alloc] init];
+  context->_context = CGContextRetain(UIGraphicsGetCurrentContext());
+  context->_format = format;
+  if (actions) actions(context);
+  UIGraphicsEndPDFContext();
+  return data;
+}
+- (BOOL)writePDFToURL:(NSURL *)url withActions:(UIGraphicsPDFDrawingActions)actions error:(NSError **)error {
+  return [[self PDFDataWithActions:actions] writeToURL:url options:NSDataWritingAtomic error:error];
 }
 @end

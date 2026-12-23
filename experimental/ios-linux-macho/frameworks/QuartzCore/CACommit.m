@@ -114,6 +114,7 @@ int ApxCABusy(void) {
   id _target;
   SEL _sel;
   BOOL _onLoop, _paused;
+  NSTimer *_timer;  // for the run loop of another thread
   double _timestamp, _next;
   NSInteger _fps, _interval;
   CAFrameRateRange _range;
@@ -126,18 +127,47 @@ int ApxCABusy(void) {
   l->_interval = 1;
   return l;
 }
+static NSDate *nextFrame(void) {
+  double now = apx_now();
+  return [NSDate dateWithTimeIntervalSinceNow:(floor(now / FRAME) + 1) * FRAME - now];
+}
+- (void)_apxTick:(NSTimer *)t {
+  [self _apxFire:floor(apx_now() / FRAME + 1e-3) * FRAME];
+}
 - (void)addToRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
-  if (_onLoop || !_target) return;
-  if (!apx_is_main_thread()) {
-    apx_gap("CADisplayLink on a run loop other than the main one");
+  if (!_target || !loop) return;
+  if (loop != [NSRunLoop mainRunLoop]) {
+    if (_onLoop) return;
+    if (!_timer)
+      _timer = [[NSTimer alloc] initWithFireDate:_paused ? NSDate.distantFuture : nextFrame()
+                                        interval:FRAME
+                                          target:self
+                                        selector:@selector(_apxTick:)
+                                        userInfo:nil
+                                         repeats:YES];
+    [loop addTimer:_timer forMode:mode];
     return;
   }
+  if (!apx_is_main_thread()) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self addToRunLoop:loop forMode:mode]; });
+    return;
+  }
+  if (_onLoop) return;
   _onLoop = YES;
   if (!gLinks) gLinks = [NSMutableArray array];
   [gLinks addObject:self];
   updateTimer();
 }
 - (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  if (_timer) {
+    [_timer invalidate];
+    _timer = nil;
+    return;
+  }
+  if (!apx_is_main_thread()) {  // after what was asked for before from there
+    dispatch_async(dispatch_get_main_queue(), ^{ [self removeFromRunLoop:loop forMode:mode]; });
+    return;
+  }
   if (!_onLoop) return;
   _onLoop = NO;
   [gLinks removeObjectIdenticalTo:self];
@@ -156,7 +186,7 @@ int ApxCABusy(void) {
   return MAX(1, _interval) * FRAME;
 }
 - (void)_apxFire:(double)shown {
-  if (!_onLoop || _paused || !_target || shown < _next - FRAME / 4) return;
+  if ((!_onLoop && !_timer) || _paused || !_target || shown < _next - FRAME / 4) return;
   _next = shown + [self _apxStep];
   _timestamp = shown;
   id target = _target;
@@ -168,7 +198,9 @@ int ApxCABusy(void) {
 - (void)setPaused:(BOOL)paused {
   if (_paused == paused) return;
   _paused = paused;
-  updateTimer();
+  if (_timer) _timer.fireDate = paused ? NSDate.distantFuture : nextFrame();
+  else if (apx_is_main_thread()) updateTimer();
+  else dispatch_async(dispatch_get_main_queue(), ^{ updateTimer(); });
 }
 - (CFTimeInterval)timestamp {
   return _timestamp;

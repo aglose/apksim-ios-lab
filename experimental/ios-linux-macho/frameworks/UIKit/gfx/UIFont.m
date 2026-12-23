@@ -1,5 +1,6 @@
 #import "UIFont_Private.h"
 #import <UIKit/NSAttributedString.h>
+#import <UIKit/UIGeometry.h>
 #import <UIKit/UITraitCollection.h>
 #include <math.h>
 
@@ -115,6 +116,7 @@ static int category_index(UITraitCollection *traits) {
  @public
   UIFontMetrics *_metrics;  // it was scaled by these, from the size _unscaled
   CGFloat _unscaled, _most;
+  CGAffineTransform _matrix;
 }
 
 + (UIFont *)_apxFontWithFace:(ApxFontFace *)face size:(CGFloat)size {
@@ -122,6 +124,16 @@ static int category_index(UITraitCollection *traits) {
   UIFont *f = [[self alloc] init];
   f->_face = face;
   f->_size = size > 0 && isfinite(size) ? size : 12;
+  f->_matrix = CGAffineTransformIdentity;
+  return f;
+}
+- (CGAffineTransform)_apxMatrix { return _matrix; }
+- (UIFont *)_apxWithMatrix:(CGAffineTransform)m {
+  if (CGAffineTransformEqualToTransform(m, _matrix)) return self;
+  if (m.a != 1 || m.b != 0 || m.d != 1) apx_gap("UIFont: a font's matrix slants its letters and does nothing else");
+  UIFont *f = [UIFont _apxFontWithFace:_face size:_size];
+  f->_style = _style;
+  f->_matrix = m;
   return f;
 }
 - (ApxFontFace *)_apxFace { return _face; }
@@ -174,7 +186,7 @@ static int category_index(UITraitCollection *traits) {
   CGFloat own = descriptor.pointSize;
   UIFont *f = [self _apxFontWithFace:descriptor._apxFace size:size > 0 ? size : own];
   f->_style = [descriptor objectForKey:UIFontDescriptorTextStyleAttribute];
-  return f;
+  return [f _apxWithMatrix:descriptor.matrix];
 }
 + (NSArray<NSString *> *)familyNames { return [ApxFontFace familyNames]; }
 + (NSArray<NSString *> *)fontNamesForFamilyName:(NSString *)family { return [ApxFontFace namesInFamily:family]; }
@@ -198,9 +210,11 @@ static int category_index(UITraitCollection *traits) {
   if (!own || size == _size) return self;
   UIFont *f = [UIFont _apxFontWithFace:_face size:size];
   f->_style = _style;
-  return f;
+  return [f _apxWithMatrix:_matrix];
 }
-- (UIFont *)fontWithSize:(CGFloat)size { return [UIFont _apxFontWithFace:_face size:size]; }
+- (UIFont *)fontWithSize:(CGFloat)size {
+  return [[UIFont _apxFontWithFace:_face size:size] _apxWithMatrix:_matrix];
+}
 - (NSString *)familyName { return _face.familyName; }
 - (NSString *)fontName { return _face.postScriptName; }
 - (CGFloat)pointSize { return _size; }
@@ -210,14 +224,17 @@ static int category_index(UITraitCollection *traits) {
 - (CGFloat)capHeight { return _face->capHeight * _size; }
 - (CGFloat)xHeight { return _face->xHeight * _size; }
 - (CGFloat)lineHeight { return (_face->ascent + _face->descent + _face->leading) * _size; }
-- (UIFontDescriptor *)fontDescriptor { return [[UIFontDescriptor alloc] _initApxWithFace:_face size:_size style:_style]; }
+- (UIFontDescriptor *)fontDescriptor {
+  UIFontDescriptor *d = [[UIFontDescriptor alloc] _initApxWithFace:_face size:_size style:_style];
+  return CGAffineTransformIsIdentity(_matrix) ? d : [d fontDescriptorWithMatrix:_matrix];
+}
 
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)object {
   if (object == self) return YES;
   if (![object isKindOfClass:[UIFont class]]) return NO;
   UIFont *o = object;
-  return o->_face == _face && o->_size == _size;
+  return o->_face == _face && o->_size == _size && CGAffineTransformEqualToTransform(o->_matrix, _matrix);
 }
 - (NSUInteger)hash { return ((NSUInteger)(__bridge void *)_face >> 4) ^ (NSUInteger)(_size * 64); }
 - (NSString *)description {
@@ -265,6 +282,12 @@ static int category_index(UITraitCollection *traits) {
   return [[self alloc]
       initWithFontAttributes:@{UIFontDescriptorNameAttribute : name, UIFontDescriptorSizeAttribute : @(size)}];
 }
++ (UIFontDescriptor *)fontDescriptorWithName:(NSString *)name matrix:(CGAffineTransform)matrix {
+  return [[self alloc] initWithFontAttributes:@{
+    UIFontDescriptorNameAttribute : name,
+    UIFontDescriptorMatrixAttribute : [NSValue valueWithCGAffineTransform:matrix]
+  }];
+}
 + (UIFontDescriptor *)preferredFontDescriptorWithTextStyle:(UIFontTextStyle)style {
   return [self preferredFontDescriptorWithTextStyle:style compatibleWithTraitCollection:nil];
 }
@@ -307,7 +330,12 @@ static int category_index(UITraitCollection *traits) {
   NSString *style = _attributes[UIFontDescriptorTextStyleAttribute];
   return style ? style_named(style)->size[category_index(nil)] : 0;
 }
-- (CGAffineTransform)matrix { return CGAffineTransformIdentity; }
+- (CGAffineTransform)matrix {
+  id value = _attributes[UIFontDescriptorMatrixAttribute];  // Core Text's descriptors have a CFData there
+  CGAffineTransform m = CGAffineTransformIdentity;
+  if ([value isKindOfClass:[NSData class]] && [value length] == sizeof m) memcpy(&m, [value bytes], sizeof m);
+  return [value isKindOfClass:[NSValue class]] ? [value CGAffineTransformValue] : m;
+}
 - (UIFontDescriptorSymbolicTraits)symbolicTraits {
   ApxFontFace *f = self._apxFace;
   UIFontDescriptorSymbolicTraits t = 0;
@@ -393,6 +421,10 @@ static int category_index(UITraitCollection *traits) {
 - (UIFontDescriptor *)fontDescriptorWithSize:(CGFloat)size {
   return [self _apxWith:@{UIFontDescriptorSizeAttribute : @(size)} face:self._apxFace];
 }
+- (UIFontDescriptor *)fontDescriptorWithMatrix:(CGAffineTransform)matrix {
+  return [self _apxWith:@{UIFontDescriptorMatrixAttribute : [NSValue valueWithCGAffineTransform:matrix]}
+                   face:self._apxFace];
+}
 - (UIFontDescriptor *)fontDescriptorWithFace:(NSString *)face {
   UIFontDescriptor *d = [self _apxWith:@{UIFontDescriptorFaceAttribute : face} face:nil];
   return d;
@@ -415,7 +447,8 @@ static int category_index(UITraitCollection *traits) {
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)o {
   return o == self || ([o isKindOfClass:[UIFontDescriptor class]] && self._apxFace == ((UIFontDescriptor *)o)._apxFace &&
-                       self.pointSize == ((UIFontDescriptor *)o).pointSize);
+                       self.pointSize == ((UIFontDescriptor *)o).pointSize &&
+                       CGAffineTransformEqualToTransform(self.matrix, ((UIFontDescriptor *)o).matrix));
 }
 - (NSUInteger)hash { return (NSUInteger)(__bridge void *)self._apxFace >> 4; }
 - (NSString *)description {

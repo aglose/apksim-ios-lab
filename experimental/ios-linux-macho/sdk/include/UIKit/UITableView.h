@@ -91,6 +91,11 @@ typedef NS_ENUM(NSInteger, UITableViewRowActionStyle) {
 - (NSInteger)tableView:(UITableView *)tableView indentationLevelForRowAtIndexPath:(NSIndexPath *)indexPath;
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView
     contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point;
+- (BOOL)tableView:(UITableView *)tableView shouldShowMenuForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)tableView:(UITableView *)tableView canPerformAction:(SEL)action
+    forRowAtIndexPath:(NSIndexPath *)indexPath withSender:(id)sender;
+- (void)tableView:(UITableView *)tableView performAction:(SEL)action
+    forRowAtIndexPath:(NSIndexPath *)indexPath withSender:(id)sender;
 @end
 @protocol UITableViewDataSourcePrefetching <NSObject>
 @required

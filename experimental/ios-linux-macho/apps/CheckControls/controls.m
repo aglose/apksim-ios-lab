@@ -159,7 +159,30 @@ static void fields(UIWindow *w) {
   Counter *c = [[Counter alloc] init];
   [f addTarget:c action:@selector(called:) forControlEvents:UIControlEventEditingChanged];
   CHECK(![f becomeFirstResponder], "no first responder outside a window", "it is");
+  UIView *later = [[UIView alloc] initWithFrame:w.bounds];
+  [later addSubview:f];
+  [d.log removeAllObjects];
+  [w.rootViewController.view addSubview:later];
+  CHECK(f.editing && f.isFirstResponder, "a field that asked in viewDidLoad edits when it comes into the window",
+        "not");
+  SAME([d.log componentsJoinedByString:@" "], @"should did", "what the delegate hears then");
+  [f resignFirstResponder];
+  [later removeFromSuperview];
+  // Of two that asked the last one edits, and the other does not the next time.
+  UITextField *early = [[UITextField alloc] initWithFrame:CGRectMake(0, 60, 100, 30)];
+  [later addSubview:early];
+  [early becomeFirstResponder];
+  [f becomeFirstResponder];
+  [w.rootViewController.view addSubview:later];
+  CHECK(f.isFirstResponder, "the last field that asked edits", "it does not");
+  [f resignFirstResponder];
+  [later removeFromSuperview];
+  [w.rootViewController.view addSubview:later];
+  CHECK(!f.isFirstResponder && !early.isFirstResponder, "nobody edits when the view comes again", "%s",
+        f.isFirstResponder ? "the last" : "the first");
   [w.rootViewController.view addSubview:f];
+  [later removeFromSuperview];
+  CHECK(!f.isFirstResponder, "a field that has resigned does not", "it edits");
   [d.log removeAllObjects];
   CHECK([f becomeFirstResponder] && f.editing && f.isFirstResponder, "editing", "not");
   SAME([d.log componentsJoinedByString:@" "], @"should did", "what the delegate hears at the start");

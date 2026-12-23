@@ -62,6 +62,8 @@ typedef struct ApxFont ApxFont;  // immortal, cached by its key
 ApxFont *apx_font(const char *family, int weight, int italic);
 // out: ascent, descent (positive), leading, capHeight, xHeight, for the size in points.
 void apx_font_metrics(ApxFont *font, double size, double out[5]);
+// A table of the font's file by its tag, to be freed; NULL when it has none. tag 0: the tags themselves, as uint32_t.
+void *apx_font_table(ApxFont *font, uint32_t tag, size_t *size);
 // Width of UTF-16 text on one line; advances (n entries, 0 for the 2nd half of a pair and for combining marks) optional.
 double apx_text_width(ApxFont *font, double size, const uint16_t *text, size_t n, double *advances);
 // Draws with cr's current source; (x, baseline) in user space.

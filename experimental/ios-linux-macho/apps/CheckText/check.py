@@ -1,5 +1,6 @@
 """CheckText: the text view, the pickers and the old alerts."""
 import re
+import time
 
 ARGS = ["--locale", "en_US", "--timezone", "Europe/Paris"]
 
@@ -124,6 +125,101 @@ def links(app):
     app.settle()
     app.tap_text("the end")  # scrolls to it
     events(app, "link https://example.com/end the end")
+
+
+def press(app, n):
+    """A long press in the middle of a node."""
+    x, y = (n.rect[0] + n.rect[2]) // 2, (n.rect[1] + n.rect[3]) // 2
+    app.cmd(f"touch down {x} {y}")
+    time.sleep(1)
+    app.cmd(f"touch up {x} {y}")
+    app.settle()
+
+
+def menus(app):
+    """The edit menu: of a view of the app's own, of a text view and of a text field."""
+    app.tap_text("Menu")
+    press(app, node(app, "bubble"))
+    app.expect(node(app, "events").text == "show | above", node(app, "events").text)
+    app.shot("edit-menu")
+    app.no_text("Cut")
+    app.no_text("Nobody does this")
+    app.tap_text("Copy")
+    events(app, "show | above | copied, hidden | hide")
+    app.no_text("Copy")
+    app.expect(app.cmd("clipboard") == "A bubble", app.cmd("clipboard"))
+    press(app, node(app, "bubble"))
+    app.tap_text("Flag")
+    events(app, "show | above | flagged | hide")
+    press(app, node(app, "bubble"))
+    app.tap_node(node(app, "events"))  # elsewhere
+    app.no_text("Flag")
+
+    words = node(app, "words").rect
+    for _ in range(2):
+        app.cmd(f"tap {words[0] + 60} {words[1] + 42}")
+    app.settle()
+    app.shot("edit-menu-of-text")
+    for item in ("Cut", "Copy", "Paste"):
+        app.wait_text(item)
+    app.tap_text("Shout")
+    app.expect(node(app, "words").text == "WORDS to say aloud", node(app, "words").text)
+
+    app.tap_node(node(app, "line"))
+    press(app, node(app, "line"))
+    app.no_text("Copy")  # there is no text yet
+    app.tap_text("Paste")
+    app.expect(node(app, "line").text == "A bubble", node(app, "line").text)
+    app.no_text("Paste")
+    press(app, node(app, "line"))
+    app.tap_text("Select All")
+    app.tap_text("Cut")
+    app.expect(not node(app, "line").text, node(app, "line").text)
+    app.cmd("key ESCAPE")
+
+
+def cell_menus(app):
+    """The edit menu of rows and items, by the methods that their delegates had before context menus."""
+    app.tap_text("Rows")
+    app.wait_text("second row")
+    press(app, app.find("second row"))
+    app.shot("edit-menu-of-row")
+    for item in ("Copy", "Paste", "Mark"):
+        app.wait_text(item)
+    app.no_text("Cut")
+    app.no_text("Not of the cell")
+    app.tap_text("Copy")
+    events(app, "copy: row 1")
+    press(app, app.find("second row"))
+    app.tap_text("Mark")
+    events(app, "mark second row")
+    press(app, app.find("first row"))  # the delegate wants no menu for this one, so a press is a slow tap
+    app.no_text("Copy")
+    events(app, "selected 0")
+    press(app, app.find("second row"))
+    app.tap_text("Copy")
+    events(app, "copy: row 1")
+    app.tap_text("Rows")  # again: a menu that has gone keeps nothing of the page
+    events(app, "the last table is gone")
+    press(app, app.find("item 2"))
+    app.no_text("Paste")
+    app.tap_text("Copy")
+    events(app, "copy: item 2")
+
+
+def new_menu(app):
+    """The edit menu of an interaction, for a view that is not the first responder."""
+    app.tap_text("Newer")
+    press(app, app.find("A new bubble"))
+    events(app, "mine comes | is there")  # and the tap on the events, which is one elsewhere, hides it
+    app.no_text("Star")
+    press(app, app.find("A new bubble"))
+    app.shot("edit-menu-of-interaction")
+    app.tap_text("Star")
+    events(app, "mine comes | is there | mine goes | starred")
+    press(app, app.find("A new bubble"))
+    app.tap_text("Copy")
+    events(app, "mine comes | is there | mine goes | copied")
 
 
 def fruit(app):
@@ -286,6 +382,9 @@ def check(app):
     composer(app)
     docked(app)
     links(app)
+    menus(app)
+    cell_menus(app)
+    new_menu(app)
     fruit(app)
     picker_for_keyboard(app)
     wheels(app)

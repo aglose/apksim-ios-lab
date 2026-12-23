@@ -51,6 +51,7 @@
 #define __IPHONE_14_1 140100
 #define __IPHONE_14_2 140200
 #define __IPHONE_14_3 140300
+#define __IPHONE_14_4 140400
 #define __IPHONE_14_5 140500
 #define __IPHONE_14_6 140600
 #define __IPHONE_14_7 140700

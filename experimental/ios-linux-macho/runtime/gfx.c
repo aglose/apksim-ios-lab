@@ -316,6 +316,23 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
   return f;
 }
 
+void *apx_font_table(ApxFont *f, uint32_t tag, size_t *size) {
+  void *all = NULL;
+  *size = 0;
+  pthread_mutex_lock(&lock);
+  FT_Face face = f && f->primary >= 0 ? face_of(f->primary) : NULL;
+  FT_ULong count = 0, length = 0;
+  if (face && tag && !FT_Load_Sfnt_Table(face, tag, 0, NULL, &length) && (all = malloc(length + 1))) {
+    if (FT_Load_Sfnt_Table(face, tag, 0, all, &length)) free(all), all = NULL;
+    else *size = length;
+  } else if (face && !tag && !FT_Sfnt_Table_Info(face, 0, NULL, &count) && (all = calloc(count + 1, 4))) {
+    for (FT_ULong i = 0, each; i < count; i++, *size += 4)
+      if (FT_Sfnt_Table_Info(face, (FT_UInt)i, &each, &length)) break; else ((uint32_t *)all)[i] = (uint32_t)each;
+  }
+  pthread_mutex_unlock(&lock);
+  return all;
+}
+
 void apx_font_metrics(ApxFont *f, double size, double out[5]) {
   double ascent = SF_ASCENT, descent = SF_DESCENT, leading = 0, cap = SF_CAP, x = SF_X;
   if (f && f->kind == KIND_PLAIN) {

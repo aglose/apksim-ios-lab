@@ -404,6 +404,13 @@ static void didMoveTree(UIView *v, UIWindow *w) {
     if (s->_superview == v) didMoveTree(s, w);
   }
 }
+// The view of a tree that has just come into a window and was the last to ask for becoming first responder before. What
+// they asked is answered with that: when the tree leaves and comes again, nobody has asked.
+static void lastToAsk(UIView *v, UIView **last, NSUInteger *when) {
+  if (v->_askedForFirst > *when) *last = v, *when = v->_askedForFirst;
+  v->_askedForFirst = 0;
+  for (UIView *s in v->_subviews) lastToAsk(s, last, when);
+}
 - (void)_apxSetWindow:(UIWindow *)w {  // a window's own subtree
   assignWindow(self, w);
 }
@@ -470,6 +477,12 @@ static void releaseFirstResponder(UIView *v) {
   if (from != to) didMoveTree(view, to);
   [view didMoveToSuperview];
   if (view->_superview == self) [self didAddSubview:view];
+  if (from != to && to && view->_window == to) {
+    UIView *asked = nil;
+    NSUInteger when = 0;
+    lastToAsk(view, &asked, &when);
+    [asked becomeFirstResponder];
+  }
 }
 - (void)_apxPlaceLayerOf:(UIView *)view at:(NSUInteger)index {
   if (index + 1 < _subviews.count) [_layer insertSublayer:view->_layer below:_subviews[index + 1]->_layer];
@@ -573,6 +586,12 @@ static void releaseFirstResponder(UIView *v) {
       [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
   if (noInsets(s)) return s;
   CGRect f = self.frame, b = up->_layer->_v.bounds;
+  // A view that is wholly outside may be on its way in, as a sheet that begins below the screen: it has what covers it
+  // where it comes in, and not all of the way there.
+  if (CGRectGetMinY(f) >= CGRectGetMaxY(b)) f.origin.y = CGRectGetMaxY(b) - f.size.height;
+  else if (CGRectGetMaxY(f) <= CGRectGetMinY(b)) f.origin.y = CGRectGetMinY(b);
+  if (CGRectGetMinX(f) >= CGRectGetMaxX(b)) f.origin.x = CGRectGetMaxX(b) - f.size.width;
+  else if (CGRectGetMaxX(f) <= CGRectGetMinX(b)) f.origin.x = CGRectGetMinX(b);
   // An edge where nothing covers the superview stays 0, however far this view reaches past it (a page on its way in).
   return UIEdgeInsetsMake(s.top > 0 ? fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))) : 0,
                           s.left > 0 ? fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))) : 0,

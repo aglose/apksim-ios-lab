@@ -134,6 +134,10 @@ static void drawn(void) {
   s.strokeColor = NULL;
   PIXEL(root, 80, 20, 0, 0, 0, 255, "CAShapeLayer fills black");
 
+  root.compositingFilter = @"multiplyBlendMode";  // changes nothing, and the log says so
+  PIXEL(root, 80, 20, 0, 0, 0, 255, "compositingFilter");
+  root.compositingFilter = nil;
+
   CAGradientLayer *g = [CAGradientLayer layer];
   g.frame = CGRectMake(0, 0, 100, 100);
   g.colors = @[ (id)[UIColor redColor].CGColor, (id)[UIColor blueColor].CGColor ];
@@ -144,6 +148,14 @@ static void drawn(void) {
   g.locations = @[ @0.5, @0.5 ];
   PIXEL(g, 40, 50, 255, 0, 0, 255, "a gradient with locations");
   PIXEL(g, 60, 50, 0, 0, 255, 255, "and after them");
+  g.type = kCAGradientLayerConic;  // as a ring of progress has it, from the top round to the right
+  g.locations = nil;
+  g.startPoint = CGPointMake(0.5, 0.5);
+  g.endPoint = CGPointMake(0.5, 0);
+  PIXEL(g, 51, 2, 254, 0, 1, 255, "a conic gradient starts at its end point");
+  PIXEL(g, 90, 50, 191, 0, 64, 255, "a quarter of the way round is on the right");
+  PIXEL(g, 10, 50, 64, 0, 191, 255, "three quarters are on the left");
+  PIXEL(g, 48, 2, 2, 0, 253, 255, "and it ends where it starts");
 }
 
 @interface Painter : NSObject <CALayerDelegate>

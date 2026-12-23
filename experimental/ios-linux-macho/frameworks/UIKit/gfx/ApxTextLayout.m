@@ -21,6 +21,7 @@ typedef struct {
   __unsafe_unretained NSDictionary *attributes;  // kept by _keep
   __unsafe_unretained NSTextAttachment *attachment;
   CGRect box;  // of the attachment, y up from the baseline
+  bool delegated;  // measured by a run delegate
 } Run;
 
 typedef struct {
@@ -30,7 +31,8 @@ typedef struct {
   NSUInteger cutStart, cutEnd;  // characters replaced by the ellipsis; equal when there is none
   CGFloat x, width;             // of the visible part
   CGFloat full;                 // with the trailing white space that measuring counts
-  CGFloat top, height, baseline, ascent, descent;
+  CGFloat top, height, baseline, ascent, descent, leading;
+  CGFloat from, to;             // the stretch it stands in: the layout's width, or a part of it
   CGFloat ellipsis;             // its width
   int ellipsisRun;
   bool wrapped;                 // the paragraph goes on after this line
@@ -43,7 +45,7 @@ typedef struct {
 @interface ApxTextLine ()
 @property(nonatomic) NSRange range, visibleRange;
 @property(nonatomic) CGRect rect, usedRect;
-@property(nonatomic) CGFloat baseline, ascent, descent;
+@property(nonatomic) CGFloat baseline, ascent, descent, leading;
 @property(nonatomic) BOOL truncated, rightToLeft;
 @end
 @implementation ApxTextLine
@@ -52,6 +54,13 @@ typedef struct {
                                     _truncated ? " truncated" : ""];
 }
 @end
+
+// A row of a layout in a shape.
+enum { ROW_ROOM = 32 };
+typedef struct {
+  CGFloat spans[ROW_ROOM][2], height;
+  NSUInteger count, next, start, line;  // the stretch to fill next; the row's first character and line
+} Row;
 
 // ---- Characters ----
 
@@ -153,6 +162,10 @@ SETTER(BOOL, secure, Secure)
 SETTER(BOOL, lineAfterLastNewline, LineAfterLastNewline)
 SETTER(BOOL, plainLinks, PlainLinks)
 SETTER(UIFont *, defaultFont, DefaultFont)
+- (void)setSpans:(ApxTextSpans)spans {
+  _spans = [spans copy];
+  _done = NO;
+}
 - (void)setAttributedString:(NSAttributedString *)string {
   _attributedString = [string copy];
   _done = NO;
@@ -229,6 +242,15 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
         _advance[from] = r->box.size.width + 2 * attachment.lineLayoutPadding;
         continue;
       }
+      id<ApxTextRunDelegate> delegate = a[@"CTRunDelegate"];
+      if (delegate) {
+        r->delegated = true;
+        r->ascent = delegate.ascent, r->descent = delegate.descent, r->leading = 0;
+        CGFloat width = delegate.width;
+        for (NSUInteger k = from; k < to; k++) _advance[k] = width;
+        continue;
+      }
+      if (a[@"CTRubyAnnotation"]) apx_gap("kCTRubyAnnotationAttributeName: the small text above is not shown");
       apx_text_width(r->font, r->size, text + from, to - from, _advance + from);
       double bullet = 0;
       if (_secure) {
@@ -299,12 +321,17 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   return is_ideographic(p) || is_ideographic(c);
 }
 
-- (CGFloat)tabFrom_:(CGFloat)x style:(NSParagraphStyle *)style {
+// The width of the tab at i, which begins at x: to the next stop, less what stands before the stop of what follows.
+- (CGFloat)tab_:(NSUInteger)i from:(CGFloat)x to:(NSUInteger)end style:(NSParagraphStyle *)style {
   for (NSTextTab *stop in style.tabStops)
     if (stop.location > x + SLOP) {
-      if (stop.alignment != NSTextAlignmentLeft && stop.alignment != NSTextAlignmentNatural)
-        apx_gap("NSTextTab: every tab stop aligns left");
-      return stop.location - x;
+      bool centred = stop.alignment == NSTextAlignmentCenter;
+      if (!centred && stop.alignment != NSTextAlignmentRight) return stop.location - x;
+      NSCharacterSet *ends = stop.options[NSTabColumnTerminatorsAttributeName];  // the point of a column of numbers
+      CGFloat width = 0;
+      for (NSUInteger k = i + 1; k < end && _text[k] != '\t' && ![ends characterIsMember:_text[k]]; k++)
+        width += _advance[k];
+      return fmax(0, stop.location - x - (centred ? width / 2 : width));
     }
   CGFloat step = style.defaultTabInterval > 0 ? style.defaultTabInterval : 28;
   return (floor(x / step + SLOP) + 1) * step - x;
@@ -345,6 +372,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   }
   l->ascent = ascent;
   l->descent = descent;
+  l->leading = leading;
   CGFloat natural = ascent + descent + leading, height = natural;
   if (style.lineHeightMultiple > 0) height *= style.lineHeightMultiple;
   if (style.maximumLineHeight > 0) height = fmin(height, style.maximumLineHeight);
@@ -361,6 +389,35 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   return s ?: [NSParagraphStyle defaultParagraphStyle];
 }
 
+// The next row at or below y that has a place for text of its height. false: the shape has no more.
+- (bool)findRow_:(Row *)row from:(CGFloat *)y {
+  CGFloat bottom = _size.height > 0 && _size.height < UNLIMITED ? _size.height + SLOP : *y + 1e5;
+  for (row->next = 0; *y + row->height <= bottom; *y += 1)
+    if ((row->count = _spans(*y, row->height, row->spans, ROW_ROOM))) return true;
+  return false;
+}
+// Whether the text at i, up to where a line may end, would fit in a line of the whole width.
+- (bool)wordFits_:(NSUInteger)i end:(NSUInteger)end style:(NSParagraphStyle *)style first:(bool)first {
+  CGFloat right = style.tailIndent > 0 ? fmin(style.tailIndent, _size.width) : _size.width + style.tailIndent;
+  CGFloat room = right - (first ? style.firstLineHeadIndent : style.headIndent), x = _advance[i];
+  while (++i < end && ![self canBreakBefore_:i]) x += _advance[i];
+  return x <= room;
+}
+// The row's lines stand on one baseline, and are as high as the highest. Its height.
+- (CGFloat)closeRow_:(Row *)row {
+  CGFloat drop = 0, height = 0;
+  for (NSUInteger i = row->line; i < _lineCount; i++) {
+    drop = fmax(drop, _lines[i].baseline - _lines[i].top);
+    height = fmax(height, _lines[i].height);
+  }
+  for (NSUInteger i = row->line; i < _lineCount; i++) {
+    _lines[i].baseline = _lines[i].top + drop;
+    _lines[i].height = height;
+  }
+  row->count = row->next = 0;
+  return height;
+}
+
 - (void)layoutAtScale_:(CGFloat)scale {
   _scale = scale;
   _cut = _brokeWord = NO;
@@ -371,6 +428,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   CGFloat y = 0;
   bool full = false;
   _usedWidth = 0;
+  Row row = {0};
   for (NSUInteger start = 0; !full;) {  // paragraphs
     if (start >= _length && start > 0 && !(_lineAfterLastNewline && is_newline(_text[_length - 1]))) break;
     NSUInteger end = start;
@@ -389,13 +447,27 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (start > 0) y += style.paragraphSpacingBefore;
     NSUInteger at = start;
     do {
-      CGFloat left = at == start ? style.firstLineHeadIndent : style.headIndent;
-      CGFloat right = style.tailIndent > 0 ? fmin(style.tailIndent, width) : width + style.tailIndent;
+      CGFloat from = 0, to = width;
+      if (_spans) {
+        if (row.next == row.count) {
+          Line first = {0};
+          [self heighten_:&first from:at to:at < end ? at + 1 : next style:style];
+          row.height = first.height;
+          row.start = at, row.line = _lineCount;
+          if (![self findRow_:&row from:&y]) {
+            full = true;
+            break;
+          }
+        }
+        from = row.spans[row.next][0], to = row.spans[row.next][1];
+      }
+      CGFloat left = from + (at == start ? style.firstLineHeadIndent : style.headIndent);
+      CGFloat right = style.tailIndent > 0 ? fmin(from + style.tailIndent, to) : to + style.tailIndent;
       CGFloat room = right - left, x = 0, lastX = 0;
       NSUInteger i = at, breakAt = at, stop = end;
       bool overflow = false;
       for (; i < end; i++) {
-        if (_text[i] == '\t' && !_secure) _advance[i] = [self tabFrom_:left + x style:style];
+        if (_text[i] == '\t' && !_secure) _advance[i] = [self tab_:i from:left + x to:end style:style];
         if (i > at && [self canBreakBefore_:i]) breakAt = i, lastX = x;
         x += _advance[i];
         if (x <= room + SLOP || is_space(_text[i]) || _inside[i]) continue;
@@ -404,7 +476,9 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
           i = end;
           break;
         }
-        if (byCharacter || breakAt == at) {
+        if (_spans && !byCharacter && breakAt == at && [self wordFits_:at end:end style:style first:at == start]) {
+          stop = at;  // too narrow a place: the word goes into the next one
+        } else if (byCharacter || breakAt == at) {
           if (!byCharacter) _brokeWord = YES;
           stop = i;
           while (stop > at && _inside[stop]) stop--;
@@ -415,8 +489,21 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
         }
         break;
       }
+      if (_spans && stop == at && at < end) {
+        if (++row.next == row.count) y += row.line < _lineCount ? [self closeRow_:&row] + style.lineSpacing : 1;
+        continue;
+      }
       Line probe = {0};
       CGFloat drop = [self heighten_:&probe from:at to:stop < end ? stop : next style:style];
+      if (_spans && probe.height > row.height + SLOP) {  // higher than its places were looked for: again from the left
+        row.height = probe.height;
+        _lineCount = row.line, at = row.start;
+        if (![self findRow_:&row from:&y]) {
+          full = true;
+          break;
+        }
+        if (at < end) continue;
+      }
       if (_lineCount && y + probe.height > bottom) {  // no room: the line before was the last
         full = true;
         break;
@@ -429,8 +516,10 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       l->top = y;
       l->baseline = y + drop;
       l->x = left;
+      l->from = from, l->to = to;
       l->rtl = rtl;
-      y += l->height;
+      bool rowDone = !_spans || ++row.next == row.count || !l->wrapped;
+      if (!_spans) y += l->height;
       [self finish_:l room:room style:style paragraphEnd:end];
       bool more = l->wrapped || (next < _length || (_lineAfterLastNewline && next > end));
       if (oneLine && overflow) {
@@ -438,13 +527,16 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       }
       if (more && _lineCount >= max) full = true;
       at = stop;
-      if (l->wrapped || more) y += style.lineSpacing;
+      if (_spans && rowDone) y += [self closeRow_:&row];
+      if (rowDone && (stop < end || more)) y += style.lineSpacing;
     } while (at < end && !full);
     if (next <= start || (next >= _length && next == end)) break;
     if (!sameParagraph) y += style.paragraphSpacing;
     start = next;
   }
 
+  if (!_lineCount)
+    [self heighten_:[self newLine_] from:0 to:0 style:[self styleAt_:0]];  // a shape without a place for it
   Line *last = &_lines[_lineCount - 1];
   bool leftOver = last->end < _length && !(last->end == _length - 1 && is_newline(_text[last->end]));
   if (leftOver) {
@@ -453,9 +545,10 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       NSUInteger end = last->start;
       while (end < _length && !is_newline(_text[end])) end++;
       NSParagraphStyle *style = [self styleAt_:last->start];
-      CGFloat right = style.tailIndent > 0 ? fmin(style.tailIndent, width) : width + style.tailIndent;
+      CGFloat right =
+          style.tailIndent > 0 ? fmin(last->from + style.tailIndent, last->to) : last->to + style.tailIndent;
       bool first = last->start == 0 || is_newline(_text[last->start - 1]);
-      CGFloat left = first ? style.firstLineHeadIndent : style.headIndent;
+      CGFloat left = last->from + (first ? style.firstLineHeadIndent : style.headIndent);
       [self cut_:last room:right - left style:style mode:_truncation paragraphEnd:end force:YES];
     }
   }
@@ -497,7 +590,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   static const uint16_t dots = 0x2026;
   CGFloat whole = 0;
   for (NSUInteger i = l->start; i < end; i++) {
-    if (_text[i] == '\t' && !_secure) _advance[i] = [self tabFrom_:l->x + whole style:style];
+    if (_text[i] == '\t' && !_secure) _advance[i] = [self tab_:i from:l->x + whole to:end style:style];
     whole += _advance[i];
   }
   _cut = YES;
@@ -556,11 +649,12 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   NSTextAlignment how = style.alignment;
   if (how == NSTextAlignmentNatural || (how == NSTextAlignmentJustified && !l->wrapped))
     how = l->rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
-  CGFloat total = isinf(width) ? _usedWidth : width;
-  CGFloat right = style.tailIndent > 0 ? fmin(style.tailIndent, total) : total + (isinf(width) ? 0 : style.tailIndent);
+  CGFloat total = isinf(width) ? _usedWidth : l->to;
+  CGFloat right =
+      style.tailIndent > 0 ? fmin(l->from + style.tailIndent, total) : total + (isinf(width) ? 0 : style.tailIndent);
   if (l->rtl) {  // indents count from the right
-    CGFloat lead = l->x;
-    l->x = total - right;
+    CGFloat lead = l->x - l->from;
+    l->x = l->from + total - right;
     right = total - lead;
     if (l->clip > 0) l->clip = right;
     if (l->width > right - l->x) l->x = right - l->width;  // what does not fit is over the left edge
@@ -693,11 +787,13 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (dots && l->cutEnd >= l->visible) to = l->cutStart;
     else if (dots && l->cutStart == l->start) from = l->cutEnd;
     line.visibleRange = NSMakeRange(from, to - from);
-    line.rect = CGRectMake(0, l->top, width, l->height);
+    line.rect =
+        _spans ? CGRectMake(l->from, l->top, l->to - l->from, l->height) : CGRectMake(0, l->top, width, l->height);
     line.usedRect = CGRectMake(l->x, l->top, l->width, l->height);
     line.baseline = l->baseline;
     line.ascent = l->ascent;
     line.descent = l->descent;
+    line.leading = l->leading;
     line.truncated = dots;
     line.rightToLeft = l->rtl;
     [all addObject:line];
@@ -764,6 +860,7 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   BOOL link = a[NSLinkAttributeName] && !_plainLinks;
   // Core Text's attribute has a CGColor.
   id own = link ? [UIColor linkColor] : a[NSForegroundColorAttributeName] ?: a[@"CTForegroundColor"];
+  if (!own && [a[@"CTForegroundColorFromContext"] boolValue]) own = (__bridge id)ApxCGContextGetFillColor(c);
   CGColorRef color = override ? override.CGColor : own ? color_of(own, nil) : [UIColor blackColor].CGColor;
   y -= r->raise;
   CGContextSaveGState(c);
@@ -784,7 +881,15 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     CGContextSetStrokeColorWithColor(
         c, override ? color : color_of(a[NSStrokeColorAttributeName], [UIColor colorWithCGColor:color]));
   }
-  CGFloat slant = [a[NSObliquenessAttributeName] doubleValue];
+  // Without a stroke width in the text, the context says how: labels with an outline set its mode and line width, and
+  // give the outline's colour as the text's.
+  bool fills = stroke <= 0, strokes = stroke != 0;
+  if (!strokes) {
+    ApxCGContextGetTextMode(c, &fills, &strokes);
+    if (strokes) CGContextSetStrokeColorWithColor(c, color);
+  }
+  UIFont *given = a[NSFontAttributeName];
+  CGFloat slant = [a[NSObliquenessAttributeName] doubleValue] + (given ? given._apxMatrix.c : 0);
   if ([a[NSExpansionAttributeName] doubleValue] != 0) apx_gap("NSExpansionAttributeName: text keeps its width");
   if ([a[NSTextEffectAttributeName] isKindOfClass:[NSString class]])
     apx_gap("NSTextEffectAttributeName: no letterpress");
@@ -792,8 +897,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   static const uint16_t dot = 0x2022, ellipsis = 0x2026;
 #define PUT(text, n, at) \
   do { \
-    if (stroke <= 0) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, false); \
-    if (stroke != 0) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, true); \
+    if (fills) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, false); \
+    if (strokes) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, true); \
   } while (0)
   if (slant != 0) {
     CGContextSaveGState(c);
@@ -808,6 +913,9 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
       PUT(&dot, 1, x1);
       x1 += _advance[i];
     }
+  } else if (r->delegated) {  // each in its own place, and what stands for a picture in none
+    for (NSUInteger i = from; i < to; x1 += _advance[i++])
+      if (_text[i] != NSAttachmentCharacter) PUT((_shaped ?: _text) + i, 1, x1);
   } else {
     // Whole stretches between tabs; between spaces too when justification has widened them.
     bool words = [((NSParagraphStyle *)a[NSParagraphStyleAttributeName]) alignment] == NSTextAlignmentJustified;
@@ -994,17 +1102,19 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   }
   return x;
 }
-- (Line *)lineAtY_:(CGFloat)y {
+- (Line *)lineAt_:(CGPoint)p {
+  CGFloat y = p.y;
   NSUInteger lo = 0, hi = _lineCount - 1;
   while (lo < hi) {
     NSUInteger mid = (lo + hi) / 2;
     if (y < _lines[mid + 1].top) hi = mid; else lo = mid + 1;
   }
+  while (_spans && lo > 0 && _lines[lo - 1].top == _lines[lo].top && p.x < _lines[lo].from) lo--;
   return &_lines[lo];
 }
 - (NSUInteger)closestIndexToPoint:(CGPoint)p {
   [self layout_];
-  Line *l = [self lineAtY_:p.y];
+  Line *l = [self lineAt_:p];
   CGFloat x = l->x;
   bool dots = l->ellipsis > 0;
   NSUInteger end = l->end;  // not after the newline
@@ -1039,7 +1149,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
 }
 - (NSUInteger)characterIndexAtPoint:(CGPoint)p {
   [self layout_];
-  Line *l = [self lineAtY_:p.y];
+  Line *l = [self lineAt_:p];
   if (p.y < l->top || p.y >= l->top + l->height || p.x < l->x || p.x >= l->x + l->width) return NSNotFound;
   CGFloat x = l->x;
   bool dots = l->ellipsis > 0;
@@ -1091,6 +1201,10 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   if (l->rtl) x = fmax(x, fmin(0, l->x));
   else if (l->wrapped && _size.width > 0) x = fmin(x, fmax(_size.width, l->x));  // among spaces that hang over the edge
   return CGRectMake(x, top, 0, height);
+}
+- (CGFloat)advanceAtIndex:(NSUInteger)index {
+  [self layout_];
+  return index < _length ? _advance[index] : 0;
 }
 - (BOOL)rightToLeftAtIndex:(NSUInteger)index {
   [self layout_];

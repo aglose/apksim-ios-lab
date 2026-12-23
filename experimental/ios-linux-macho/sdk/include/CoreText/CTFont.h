@@ -22,6 +22,33 @@ typedef enum CTFontOrientation : uint32_t {
   kCTFontOrientationHorizontal = 1,
   kCTFontOrientationVertical = 2,
 } CTFontOrientation;
+// Names for CTFontCopyName.
+CG_EXTERN const CFStringRef kCTFontCopyrightNameKey;
+CG_EXTERN const CFStringRef kCTFontFamilyNameKey;
+CG_EXTERN const CFStringRef kCTFontSubFamilyNameKey;
+CG_EXTERN const CFStringRef kCTFontStyleNameKey;
+CG_EXTERN const CFStringRef kCTFontUniqueNameKey;
+CG_EXTERN const CFStringRef kCTFontFullNameKey;
+CG_EXTERN const CFStringRef kCTFontVersionNameKey;
+CG_EXTERN const CFStringRef kCTFontPostScriptNameKey;
+typedef enum CTFontTableOptions : uint32_t { kCTFontTableOptionNoOptions = 0 } CTFontTableOptions;
+typedef FourCharCode CTFontTableTag;
+enum {
+  kCTFontTableCFF = 'CFF ',
+  kCTFontTableCmap = 'cmap',
+  kCTFontTableCOLR = 'COLR',
+  kCTFontTableGlyf = 'glyf',
+  kCTFontTableHead = 'head',
+  kCTFontTableHhea = 'hhea',
+  kCTFontTableHmtx = 'hmtx',
+  kCTFontTableLoca = 'loca',
+  kCTFontTableMaxp = 'maxp',
+  kCTFontTableName = 'name',
+  kCTFontTableOS2 = 'OS/2',
+  kCTFontTablePost = 'post',
+  kCTFontTableSbix = 'sbix',
+  kCTFontTableSVG = 'SVG ',
+};
 CG_BEGIN_AUDITED
 CG_EXTERN CFTypeID CTFontGetTypeID(void);
 CG_EXTERN CTFontRef CTFontCreateWithName(CFStringRef name, CGFloat size, const CGAffineTransform *matrix);
@@ -49,6 +76,15 @@ CG_EXTERN CFStringRef CTFontCopyPostScriptName(CTFontRef font);
 CG_EXTERN CFStringRef CTFontCopyFamilyName(CTFontRef font);
 CG_EXTERN CFStringRef CTFontCopyFullName(CTFontRef font);
 CG_EXTERN CFStringRef CTFontCopyDisplayName(CTFontRef font);
+CG_EXTERN CFStringRef CTFontCopyName(CTFontRef font, CFStringRef nameKey);
+CG_EXTERN CFStringRef CTFontCopyLocalizedName(CTFontRef font, CFStringRef nameKey, CFStringRef *actualLanguage);
+CG_EXTERN CFCharacterSetRef CTFontCopyCharacterSet(CTFontRef font);
+CG_EXTERN CFArrayRef CTFontCopyAvailableTables(CTFontRef font, CTFontTableOptions options);
+CG_EXTERN CFDataRef CTFontCopyTable(CTFontRef font, CTFontTableTag table, CTFontTableOptions options);
+CG_EXTERN CFIndex CTFontGetGlyphCount(CTFontRef font);
+CG_EXTERN CGRect CTFontGetBoundingBox(CTFontRef font);
+CG_EXTERN void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph glyphs[], CGSize translations[],
+                                                      CFIndex count);
 CG_EXTERN CGFloat CTFontGetAscent(CTFontRef font);
 CG_EXTERN CGFloat CTFontGetDescent(CTFontRef font);
 CG_EXTERN CGFloat CTFontGetLeading(CTFontRef font);

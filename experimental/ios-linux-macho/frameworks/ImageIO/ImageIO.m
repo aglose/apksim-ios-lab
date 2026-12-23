@@ -40,7 +40,9 @@ KEY(kCGImagePropertyExifDictionary, "{Exif}");
 KEY(kCGImagePropertyTIFFDictionary, "{TIFF}");
 KEY(kCGImagePropertyGPSDictionary, "{GPS}");
 KEY(kCGImagePropertyJFIFDictionary, "{JFIF}");
+KEY(kCGImagePropertyJFIFIsProgressive, "IsProgressive");
 KEY(kCGImagePropertyPNGDictionary, "{PNG}");
+KEY(kCGImagePropertyPNGInterlaceType, "InterlaceType");
 KEY(kCGImagePropertyGIFDictionary, "{GIF}");
 KEY(kCGImagePropertyGIFLoopCount, "LoopCount");
 KEY(kCGImagePropertyGIFDelayTime, "DelayTime");
@@ -100,8 +102,9 @@ static int jpeg_orientation(const uint8_t *b, size_t n) {
   return 1;
 }
 
-// The size from the first bytes of a file: known before the picture is, and without decoding it.
-static bool size_of(NSData *data, Kind kind, int *w, int *h) {
+// The size from the first bytes of a file: known before the picture is, and without decoding it. passes: the picture comes
+// in several of them, each finer than the one before.
+static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
   const uint8_t *b = data.bytes;
   size_t n = data.length;
   uint32_t width = 0, height = 0;
@@ -109,12 +112,14 @@ static bool size_of(NSData *data, Kind kind, int *w, int *h) {
   if (kind == PNG) {
     size_t p = ApxPngHeader(b, n);
     if (p) width = BE16(p) << 16 | BE16(p + 2), height = BE16(p + 4) << 16 | BE16(p + 6);
+    *passes = p && n > p + 12 && b[p + 12];  // Adam7
   } else if (kind == JPEG) {
     for (size_t p = 2; p + 9 <= n && b[p] == 0xFF; p += 2 + (size_t)BE16(p + 2)) {
       while (b[p + 1] == 0xFF && p + 10 <= n) p++;  // a marker may have more than one
       int m = b[p + 1];
       if (m < 0xC0 || m > 0xCF || m == 0xC4 || m == 0xC8 || m == 0xCC) continue;
       height = BE16(p + 5), width = BE16(p + 7);
+      *passes = m == 0xC2;
       break;
     }
   } else if (kind == GIF && n >= 10) {
@@ -233,7 +238,8 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     // most callers ask for several times. Room is made before the next one is decoded.
     enum { KEEP = 8 << 20 };  // pixels
     int w = 1, h = 1;
-    size_of(data, kind, &w, &h);
+    bool passes;
+    size_of(data, kind, &w, &h, &passes);
     size_t area = (size_t)w * (size_t)h, fit = area < KEEP ? KEEP / area : 1;
     while (kept.count >= fit) [self forget:kept[0]];
     image = (__bridge_transfer id)([self moving] ? frame(movie, (int)i) : decode(data, kind));
@@ -317,9 +323,10 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
   if (index && index >= (size_t)o.count) return nil;
   const ApxFrame *f = o->movie && index < (size_t)o->movie->count ? &o->movie->frames[index] : NULL;
   int w, h;
+  bool passes = false;
   bool alpha = f && !f->opaque;  // whether the format has room for it: nothing is decoded to answer this
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  if (!size_of(o->data, o->kind, &w, &h)) {
+  if (!size_of(o->data, o->kind, &w, &h, &passes)) {
     CGImageRef image = (__bridge CGImageRef)[o imageAt:index];
     if (!image) return nil;
     CGImageAlphaInfo a = CGImageGetAlphaInfo(image);
@@ -339,13 +346,17 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
       d[(__bridge id)kCGImagePropertyTIFFDictionary] = @{(__bridge id)kCGImagePropertyTIFFOrientation : @(turn)};
     }
   }
-  if (f && [o moving]) {
+  NSMutableDictionary *own = [NSMutableDictionary dictionary];
+  if (o->kind == PNG) own[(__bridge id)kCGImagePropertyPNGInterlaceType] = @(passes);
+  if (o->kind == JPEG && passes)
+    d[(__bridge id)kCGImagePropertyJFIFDictionary] = @{(__bridge id)kCGImagePropertyJFIFIsProgressive : @YES};
+  if (f && [o moving]) {  // the keys are the same for both
     double least = o->kind == GIF ? 0.1 : 0.05;  // as Apple documents the two keys
-    d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = @{
-      (__bridge id)kCGImagePropertyGIFDelayTime : @(f->delay < least ? least : f->delay),
-      (__bridge id)kCGImagePropertyGIFUnclampedDelayTime : @(f->delay),
-    };
+    own[(__bridge id)kCGImagePropertyGIFDelayTime] = @(f->delay < least ? least : f->delay);
+    own[(__bridge id)kCGImagePropertyGIFUnclampedDelayTime] = @(f->delay);
   }
+  if (own.count)
+    d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = [own copy];
   return [d copy];
 }
 CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {

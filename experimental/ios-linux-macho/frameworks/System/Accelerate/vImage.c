@@ -1,5 +1,6 @@
 #include <Accelerate/Accelerate.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -192,6 +193,37 @@ SCALE(vImageScale_Planar8, 1, U8)
 SCALE(vImageScale_Planar16U, 1, U16)
 SCALE(vImageScale_PlanarF, 1, F32)
 
+// Rows, or the pixels of each row, the other way round; in place too.
+static vImage_Error reflect(const vImage_Buffer *src, const vImage_Buffer *dest, size_t size, int rows) {
+  vImage_Error e = check(src, dest);
+  if (e) return e;
+  size_t w = dest->width, h = dest->height;
+  uint8_t *a = malloc(w * size + 1), *b = malloc(w * size + 1);
+  if (!a || !b) e = kvImageMemoryAllocationError;
+  for (size_t y = 0; !e && y < (rows ? (h + 1) / 2 : h); y++) {
+    size_t other = rows ? h - 1 - y : y;
+    memcpy(a, ROW(src, y), w * size);
+    memcpy(b, ROW(src, other), w * size);
+    if (rows) {
+      memcpy(ROW(dest, other), a, w * size);
+      memcpy(ROW(dest, y), b, w * size);
+    } else {
+      for (size_t x = 0; x < w; x++) memcpy(ROW(dest, y) + (w - 1 - x) * size, a + x * size, size);
+    }
+  }
+  free(a);
+  free(b);
+  return e;
+}
+#define REFLECT(name, size, rows)                                                                \
+  vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags) { \
+    return reflect(src, dest, size, rows);                                                       \
+  }
+REFLECT(vImageVerticalReflect_ARGB8888, 4, 1)
+REFLECT(vImageHorizontalReflect_ARGB8888, 4, 0)
+REFLECT(vImageVerticalReflect_Planar8, 1, 1)
+REFLECT(vImageHorizontalReflect_Planar8, 1, 0)
+
 static vImage_Error three_of_four(const vImage_Buffer *src, const vImage_Buffer *dest, size_t from, size_t size) {
   vImage_Error e = check(src, dest);
   if (e) return e;
@@ -226,12 +258,68 @@ vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vIma
     if (map[c] > 3) return kvImageInvalidParameter;
   EACH_PIXEL(for (int c = 0; c < 4; c++) q[c] = v[map[c]];)
 }
-vImage_Error vImagePremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags f) {
-  EACH_PIXEL(for (int c = 0; c < 3; c++) q[c] = (uint8_t)((v[c] * v[3] + 127) / 255); q[3] = v[3];)
+static vImage_Error premultiply(const vImage_Buffer *src, const vImage_Buffer *dest, int alpha) {
+  EACH_PIXEL(for (int c = 0; c < 4; c++) q[c] = c == alpha ? v[c] : (uint8_t)((v[c] * v[alpha] + 127) / 255);)
 }
-vImage_Error vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags f) {
-  EACH_PIXEL(for (int c = 0; c < 3; c++) {
-    int whole = v[3] ? (v[c] * 255 + v[3] / 2) / v[3] : 0;
+static vImage_Error unpremultiply(const vImage_Buffer *src, const vImage_Buffer *dest, int alpha) {
+  EACH_PIXEL(for (int c = 0; c < 4; c++) {
+    int whole = c == alpha ? v[c] : v[alpha] ? (v[c] * 255 + v[alpha] / 2) / v[alpha] : 0;
     q[c] = (uint8_t)(whole > 255 ? 255 : whole);
-  } q[3] = v[3];)
+  })
+}
+vImage_Error vImagePremultiplyData_ARGB8888(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) {
+  return premultiply(s, d, 0);
+}
+vImage_Error vImagePremultiplyData_RGBA8888(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) {
+  return premultiply(s, d, 3);
+}
+vImage_Error vImageUnpremultiplyData_ARGB8888(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) {
+  return unpremultiply(s, d, 0);
+}
+vImage_Error vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) {
+  return unpremultiply(s, d, 3);
+}
+
+// Each pixel of dest is taken from where the inverse of t puts its middle, between the four pixels around that point.
+vImage_Error vImageAffineWarpCG_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
+                                         const vImage_CGAffineTransform *t, const Pixel_8888 background,
+                                         vImage_Flags flags) {
+  if (flags & kvImageGetTempBufferSize) return 0;
+  if (!src || !dest || !src->data || !dest->data || !t) return kvImageNullPointerArgument;
+  bool extend = flags & kvImageEdgeExtend, fill = flags & kvImageBackgroundColorFill;
+  if (extend == fill) return kvImageInvalidEdgeStyle;
+  if (fill && !background) return kvImageNullPointerArgument;
+  if (src->data == dest->data) return kvImageOutOfPlaceOperationRequired;
+  double det = t->a * t->d - t->b * t->c;
+  if (det == 0) return kvImageInvalidParameter;
+  long w = (long)src->width, h = (long)src->height;
+  for (size_t y = 0; y < dest->height; y++) {
+    uint8_t *q = ROW(dest, y);
+    for (size_t x = 0; x < dest->width; x++, q += 4) {
+      double px = (double)x + 0.5 - t->tx, py = (double)dest->height - (double)y - 0.5 - t->ty;
+      double sx = (t->d * px - t->c * py) / det - 0.5, sy = (double)h - (t->a * py - t->b * px) / det - 0.5;
+      // A turn by a quarter lands on whole pixels, but for the last bits of its sine.
+      if (fabs(sx - rint(sx)) < 1e-6) sx = rint(sx);
+      if (fabs(sy - rint(sy)) < 1e-6) sy = rint(sy);
+      double fx = floor(sx), fy = floor(sy), sum[4] = {0, 0, 0, 0};
+      for (int k = 0; k < 4; k++) {
+        double part = (k & 1 ? sx - fx : 1 - sx + fx) * (k & 2 ? sy - fy : 1 - sy + fy);
+        if (!part) continue;
+        double ax = fx + (k & 1), ay = fy + (k >> 1);
+        const uint8_t *p = background;
+        if (extend || (ax >= 0 && ax < w && ay >= 0 && ay < h))
+          p = ROW(src, fmax(0, fmin(ay, h - 1))) + 4 * (long)fmax(0, fmin(ax, w - 1));
+        for (int c = 0; c < 4; c++) sum[c] += part * p[c];
+      }
+      for (int c = 0; c < 4; c++) q[c] = (uint8_t)(sum[c] + 0.5);
+    }
+  }
+  return kvImageNoError;
+}
+vImage_Error vImageAffineWarp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
+                                       const vImage_AffineTransform *t, const Pixel_8888 background,
+                                       vImage_Flags flags) {
+  vImage_CGAffineTransform d = {0};
+  if (t) d = (vImage_CGAffineTransform){t->a, t->b, t->c, t->d, t->tx, t->ty};
+  return vImageAffineWarpCG_ARGB8888(src, dest, temp, t ? &d : NULL, background, flags);
 }

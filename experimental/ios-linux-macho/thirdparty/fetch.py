@@ -61,6 +61,10 @@ LIBRARIES = {
                                ("LICENSE.txt", "SWRevealViewController/")),
     "MMDrawerController": ("mutualmobile/MMDrawerController", "08b153860e26ddbe6b8906909fb30e32c670a9f4", "450bc37a9f6a9d191460e3acda52b40729daac26dd7be9a0c9025a01930cd35e",
                            ("LICENSE", "MMDrawerController/")),
+    "YYKit": ("ibireme/YYKit", "4e1bd1cfcdb3331244b219cbd37cc9b1ccb62b7a", "f9d5d2b82d4b4e01baf950d29182ecc1960a1a0786e7dd5dc2d8f8ff24a9777f", ("LICENSE", "YYKit/", "Demo/YYKitDemo/")),
+    "TTTAttributedLabel": ("TTTAttributedLabel/TTTAttributedLabel", "e73ed542ee311873ba501aba087f4126d4cd864d", "c0d6599f8ed8e4318f4d6b27c3f147259716b221da9c25b5ccb72fc7cf367c42", ("LICENSE", "TTTAttributedLabel/", "Example/")),
+    "pop": ("facebookarchive/pop", "87d1f8b74cdaa4699d7a9f6be1ff5202014c581f", "b4df59eec3843bdd6245781256e361aa1227af5a14f14d4192ace79eb0755d7e", ("LICENSE", "PATENTS", "pop/", "pop-tests/")),
+    "Lottie": ("airbnb/lottie-ios", "65402f3cf81e9148bc6daad1d6e5f8e310169711", "963e7c64699525900d46fd366bb21cb7054ba794a921af5fda0d990f1e7227af", ("LICENSE", "lottie-ios/", "Example/Tests/", "Example/lottie-ios/")),
 }
 
 

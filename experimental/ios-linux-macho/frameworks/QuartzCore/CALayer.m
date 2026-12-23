@@ -618,6 +618,7 @@ OBJECT(NSDictionary *, style, Style, nil)
   return _compositingFilter;
 }
 - (void)setCompositingFilter:(id)filter {
+  if (filter) apx_gap("CALayer.compositingFilter");
   _compositingFilter = filter;
   ApxCASetDirty();
 }
@@ -1040,6 +1041,8 @@ void ApxCADisplayTree(CALayer *l) {
   cairo_surface_flush(surface);
   if (_backing) cairo_surface_destroy(_backing);
   _backing = surface;
+  _needsDisplay =
+      0;  // asked for while drawing, it counts as done: a label that marks a link as it draws would never end
 }
 - (void)drawInContext:(CGContextRef)ctx {
   id d = _view ?: (id)_delegate;

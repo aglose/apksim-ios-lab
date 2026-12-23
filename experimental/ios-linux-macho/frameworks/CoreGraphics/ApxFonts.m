@@ -83,6 +83,35 @@ static const Known known[] = {
      "Copperplate:400 Copperplate-Light:300 Copperplate-Bold:700"},
     {"Snell Roundhand", "DejaVu Serif", .9421387, .3190918, 0, .7, .4,
      "SnellRoundhand:400 SnellRoundhand-Bold:700 SnellRoundhand-Black:900"},
+    {"PingFang SC", NULL, 1.06, .34, 0, .86, .6,
+     "PingFangSC-Regular:400 PingFangSC-Ultralight:100 PingFangSC-Thin:200 PingFangSC-Light:300 PingFangSC-Medium:500 "
+     "PingFangSC-Semibold:600"},
+    {"PingFang TC", NULL, 1.06, .34, 0, .86, .6,
+     "PingFangTC-Regular:400 PingFangTC-Ultralight:100 PingFangTC-Thin:200 PingFangTC-Light:300 PingFangTC-Medium:500 "
+     "PingFangTC-Semibold:600"},
+    {"PingFang HK", NULL, 1.06, .34, 0, .86, .6,
+     "PingFangHK-Regular:400 PingFangHK-Ultralight:100 PingFangHK-Thin:200 PingFangHK-Light:300 PingFangHK-Medium:500 "
+     "PingFangHK-Semibold:600"},
+    {"Hiragino Sans", NULL, .88, .12, .5, .777, .537, "HiraginoSans-W3:300 HiraginoSans-W6:600"},
+    {"Hiragino Mincho ProN", NULL, .88, .12, .5, .777, .537, "HiraMinProN-W3:300 HiraMinProN-W6:600"},
+    {"Hiragino Maru Gothic ProN", NULL, .88, .12, .5, .777, .537, "HiraMaruProN-W4:400"},
+    {"Apple SD Gothic Neo", NULL, .9, .3, 0, .7, .5,
+     "AppleSDGothicNeo-Regular:400 AppleSDGothicNeo-Thin:100 AppleSDGothicNeo-UltraLight:200 "
+     "AppleSDGothicNeo-Light:300 "
+     "AppleSDGothicNeo-Medium:500 AppleSDGothicNeo-SemiBold:600 AppleSDGothicNeo-Bold:700"},
+    {"Apple Color Emoji", NULL, 1, .3125, 0, .7, .5, "AppleColorEmoji:400"},
+};
+// Names of fonts that were in iOS before, which find the ones that took their place.
+static const char *const formerly[][2] = {
+    {"Heiti SC", "PingFangSC-Regular"},
+    {"STHeitiSC-Light", "PingFangSC-Light"},
+    {"STHeitiSC-Medium", "PingFangSC-Medium"},
+    {"Heiti TC", "PingFangTC-Regular"},
+    {"STHeitiTC-Light", "PingFangTC-Light"},
+    {"STHeitiTC-Medium", "PingFangTC-Medium"},
+    {"Hiragino Kaku Gothic ProN", "HiraginoSans-W3"},
+    {"HiraKakuProN-W3", "HiraginoSans-W3"},
+    {"HiraKakuProN-W6", "HiraginoSans-W6"},
 };
 
 @interface ApxFontFace ()
@@ -151,6 +180,9 @@ static void add(ApxFontFace *face, NSString *full) {
       add(f, nil);
     }
   }
+  for (size_t i = 0; i < sizeof formerly / sizeof *formerly; i++)
+    byName[[NSString stringWithUTF8String:formerly[i][0]].lowercaseString] =
+        byName[[NSString stringWithUTF8String:formerly[i][1]].lowercaseString];
   // The app's own fonts, which may bring families of the same names.
   NSBundle *bundle = [NSBundle mainBundle];
   for (id file in [bundle objectForInfoDictionaryKey:@"UIAppFonts"]) {

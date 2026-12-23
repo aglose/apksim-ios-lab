@@ -60,7 +60,33 @@
 }
 @end
 
+// A bill: the prices end at one stop, a word is centred on another, and the points of a column stand below each other.
+static void check_tabs(void) {
+  NSMutableParagraphStyle *stops = [[NSMutableParagraphStyle alloc] init];
+  NSDictionary *points = @{NSTabColumnTerminatorsAttributeName : [NSTextTab columnTerminatorsForLocale:nil]};
+  stops.tabStops = @[
+    [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentCenter location:100 options:@{}],
+    [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:200 options:@{}],
+    [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:250 options:points]
+  ];
+  NSDictionary *style = @{NSFontAttributeName : [UIFont systemFontOfSize:12], NSParagraphStyleAttributeName : stops};
+  NSTextStorage *text = [[NSTextStorage alloc] initWithString:@"Tea\tcup\t2,50\t1.255\n" attributes:style];
+  NSLayoutManager *manager = [[NSLayoutManager alloc] init];
+  NSTextContainer *box = [[NSTextContainer alloc] initWithSize:CGSizeMake(300, CGFLOAT_MAX)];
+  box.lineFragmentPadding = 0;
+  [manager addTextContainer:box];
+  [text addLayoutManager:manager];
+  CGRect (^of)(NSString *) = ^(NSString *part) {
+    return [manager boundingRectForGlyphRange:[text.string rangeOfString:part] inTextContainer:box];
+  };
+  NEAR(CGRectGetMinX(of(@"Tea")), 0);
+  NEAR(CGRectGetMidX(of(@"cup")), 100);
+  NEAR(CGRectGetMaxX(of(@"2,50")), 200);
+  NEAR(CGRectGetMinX(of(@".255")), 250);
+}
+
 void check_textkit(void) {
+  check_tabs();
   UIFont *font = [UIFont systemFontOfSize:17];
   NSDictionary *style = @{NSFontAttributeName : font};
   NSTextStorage *text = [[NSTextStorage alloc] initWithString:@"One two three four five six seven" attributes:style];
@@ -187,7 +213,41 @@ static NSRange range_of(UITextView *v, UITextRange *r) {
                      (NSUInteger)[v offsetFromPosition:r.start toPosition:r.end]);
 }
 
+// Text beside a picture: the lines that would touch it are shorter, or begin after it.
+static void check_exclusion(void) {
+  NSTextStorage *text = [[NSTextStorage alloc]
+      initWithString:[@"" stringByPaddingToLength:300 withString:@"word " startingAtIndex:0]
+          attributes:@{NSFontAttributeName : [UIFont systemFontOfSize:17]}];
+  NSLayoutManager *manager = [[NSLayoutManager alloc] init];
+  NSTextContainer *box = [[NSTextContainer alloc] initWithSize:CGSizeMake(300, CGFLOAT_MAX)];
+  [manager addTextContainer:box];
+  [text addLayoutManager:manager];
+  CGFloat plain = [manager usedRectForTextContainer:box].size.height;
+  box.exclusionPaths = @[ [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 120, 50)] ];
+  CHECK([manager usedRectForTextContainer:box].size.height > plain);
+  CGFloat x = [manager lineFragmentUsedRectForGlyphAtIndex:0 effectiveRange:NULL].origin.x,
+          last = [manager lineFragmentUsedRectForGlyphAtIndex:299 effectiveRange:NULL].origin.x;
+  CHECK(x >= 120 && last < 1);
+  // A word that is too long for a line with its indent is broken, and not carried on below for ever.
+  NSMutableParagraphStyle *indented = [[NSMutableParagraphStyle alloc] init];
+  indented.firstLineHeadIndent = indented.headIndent = 100;
+  [text addAttribute:NSParagraphStyleAttributeName value:indented range:NSMakeRange(0, 300)];
+  UIFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+  NSString *a = @"a", *word = [@"" stringByPaddingToLength:(NSUInteger)(250 / [a sizeWithAttributes:@{
+                                                             NSFontAttributeName : font
+                                                           }].width)
+                                                withString:a
+                                           startingAtIndex:0];
+  [text replaceCharactersInRange:NSMakeRange(5, 5) withString:word];
+  CHECK([manager usedRectForTextContainer:box].size.height > plain);
+  [text replaceCharactersInRange:NSMakeRange(5, word.length) withString:@"word "];
+  [text removeAttribute:NSParagraphStyleAttributeName range:NSMakeRange(0, 300)];
+  box.exclusionPaths = @[];
+  NEAR([manager usedRectForTextContainer:box].size.height, plain);
+}
+
 void check_text_view(UIView *place) {
+  check_exclusion();
   UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
   CTDelegate *d = [[CTDelegate alloc] init];
   SAME(v.text, @"");
@@ -319,6 +379,23 @@ void check_text_view(UIView *place) {
                                                                                 offset:3]]];
   RANGE(range_of(v, [v characterRangeAtPoint:CGPointMake(CGRectGetMinX(first) + 2, CGRectGetMidY(first))]), 0, 1);
   CHECK([v markedTextRange] == nil);
+  UITextPosition *(^at)(NSInteger) = ^(NSInteger i) { return [v positionFromPosition:v.beginningOfDocument offset:i]; };
+  id<UITextInputTokenizer> tokens = v.tokenizer;
+  UITextDirection forward = UITextStorageDirectionForward, backward = UITextStorageDirectionBackward;
+  CHECK([tokens isPosition:at(4) atBoundary:UITextGranularityWord inDirection:backward]);
+  CHECK(![tokens isPosition:at(5) atBoundary:UITextGranularityWord inDirection:backward]);
+  CHECK([tokens isPosition:at(8) atBoundary:UITextGranularityWord inDirection:forward]);
+  CHECK([tokens isPosition:at(6) withinTextUnit:UITextGranularityWord inDirection:forward]);
+  SAME([tokens positionFromPosition:at(5) toBoundary:UITextGranularityWord inDirection:forward], at(8));
+  SAME([tokens positionFromPosition:at(6) toBoundary:UITextGranularityWord inDirection:backward], at(4));
+  SAME([tokens positionFromPosition:at(6) toBoundary:UITextGranularityDocument inDirection:forward], end);
+  UITextRange *slow = [v textRangeFromPosition:at(4) toPosition:at(8)];
+  SAME([v closestPositionToPoint:CGPointMake(0, 0) withinRange:slow], at(4));
+  SAME([v positionWithinRange:slow farthestInDirection:UITextLayoutDirectionRight], at(8));
+  CHECK([v baseWritingDirectionForPosition:at(0)
+                               inDirection:UITextStorageDirectionForward] != NSWritingDirectionRightToLeft);
+  UITextSelectionRect *whole = [v selectionRectsForRange:slow].firstObject;
+  CHECK(whole.rect.size.width > 20 && !whole.isVertical);
 
   // Not scrolling: as high as its text.
   UITextView *grows = [[UITextView alloc] init];

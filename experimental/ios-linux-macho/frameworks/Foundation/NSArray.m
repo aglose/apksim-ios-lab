@@ -648,6 +648,19 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   return set;
 }
 
+- (NSIndexSet *)indexesOfObjectsAtIndexes:(NSIndexSet *)from options:(NSEnumerationOptions)opts
+                              passingTest:(BOOL(NS_NOESCAPE ^)(id, NSUInteger, BOOL *))test {
+  NSMutableIndexSet *set = [NSMutableIndexSet indexSet];
+  [from enumerateIndexesWithOptions:opts usingBlock:^(NSUInteger i, BOOL *stop) {
+    if (test([self objectAtIndex:i], i, stop)) [set addIndex:i];
+  }];
+  return set;
+}
+
+- (NSData *)sortedArrayHint { return [NSData data]; }
+- (NSArray *)sortedArrayUsingFunction:(NSInteger(NS_NOESCAPE *)(id, id, void *))f context:(void *)ctx hint:(NSData *)h {
+  return [self sortedArrayUsingFunction:f context:ctx];
+}
 - (NSArray *)sortedArrayUsingFunction:(NSInteger(NS_NOESCAPE *)(id, id, void *))f context:(void *)ctx {
   return sorted(self, ^NSComparisonResult(id a, id b) { return (NSComparisonResult)f(a, b, ctx); });
 }

@@ -1,6 +1,7 @@
 // CIFilter: a table of the filters that are there, each with its inputs, their defaults and a block that makes the output.
 // Any other name gives nil, as it does for a name Core Image does not know, and a gap.
 #import "CoreImage_Private.h"
+#include "QRCode.h"
 #include <math.h>
 
 #define NAME(name, value) NSString *const name = @value;
@@ -58,6 +59,23 @@ static float spread(F4 c) { return fmaxf(c.x, fmaxf(c.y, c.z)) - fminf(c.x, fmin
 static F4 with_spread(F4 c, float want) {
   float low = fminf(c.x, fminf(c.y, c.z)), have = spread(c);
   return have > 0 ? (c - low) * (want / have) : (F4)0;
+}
+
+// One pixel for each module, and one of white around them all.
+static CIImage *qr_code(NSData *message, NSString *level) {
+  NSUInteger which = [@"LMQH" rangeOfString:level ?: @"M"].location;
+  if (![message isKindOfClass:[NSData class]] || which == NSNotFound) return nil;
+  NSMutableData *dark = [NSMutableData dataWithLength:APX_QR_MOST * APX_QR_MOST];
+  int side = apx_qr_code(message.bytes, message.length, (int)which, -1, dark.mutableBytes);
+  if (!side) return nil;  // there is no code for so many
+  return [CIImage _apxWithExtent:CGRectMake(0, 0, side + 2, side + 2) fill:^(F4 *out, Tile t) {
+    const uint8_t *modules = dark.bytes;
+    for (long i = 0; i < t.w * t.h; i++) {
+      long x = t.x + i % t.w - 1, y = side - (t.y + i / t.w);  // the first row is the uppermost
+      bool on = x >= 0 && y >= 0 && x < side && y < side && modules[y * side + x];
+      out[i] = on ? (F4){0, 0, 0, 1} : (F4){1, 1, 1, 1};
+    }
+  }];
 }
 
 static NSMutableDictionary<NSString *, ApxFilterKind *> *kinds;
@@ -190,6 +208,10 @@ static void add_all(void) {
   // Generators and geometry
   add(kCICategoryGenerator, @"CIConstantColorGenerator", @[ kCIInputColorKey ], @{kCIInputColorKey : [CIColor redColor]},
       ^(CIFilter *f, CIImage *i) { return [CIImage imageWithColor:[f valueForKey:kCIInputColorKey]]; });
+  add(kCICategoryGenerator, @"CIQRCodeGenerator", @[ @"inputMessage", @"inputCorrectionLevel" ],
+      @{@"inputCorrectionLevel" : @"M"}, ^(CIFilter *f, CIImage *i) {
+    return qr_code([f valueForKey:@"inputMessage"], [f valueForKey:@"inputCorrectionLevel"]);
+  });
   add(kCICategoryGeometryAdjustment, @"CIAffineTransform", @[ kCIInputImageKey, kCIInputTransformKey ],
       @{kCIInputTransformKey : [NSValue valueWithBytes:&CGAffineTransformIdentity objCType:@encode(CGAffineTransform)]}, ^(CIFilter *f, CIImage *i) {
     CGAffineTransform t = CGAffineTransformIdentity;
@@ -304,7 +326,7 @@ static ApxFilterKind *kind(NSString *name) {
   d[kCIAttributeFilterCategories] = @[ k->category, kCICategoryBuiltIn, kCICategoryStillImage ];
   for (NSString *key in k->inputs) {
     id v = k->defaults[key];
-    NSString *class = [key hasSuffix:@"Image"] ? @"CIImage" : [v isKindOfClass:[CIColor class]] ? @"CIColor" : [v isKindOfClass:[CIVector class]] || !v ? @"CIVector"
+    NSString *class = [key hasSuffix:@"Image"] ? @"CIImage" : [key isEqual:@"inputMessage"] ? @"NSData" : [v isKindOfClass:[NSString class]] ? @"NSString" : [v isKindOfClass:[CIColor class]] ? @"CIColor" : [v isKindOfClass:[CIVector class]] || !v ? @"CIVector"
                       : [v isKindOfClass:[NSNumber class]] ? @"NSNumber" : @"NSValue";
     d[key] = v ? @{kCIAttributeClass : class, kCIAttributeName : key, kCIAttributeDefault : v} : @{kCIAttributeClass : class, kCIAttributeName : key};
   }

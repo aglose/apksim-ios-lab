@@ -140,6 +140,68 @@ static void sha512_block(uint64_t *h, const uint8_t *p) {
   for (; n >= block_size; p += block_size, n -= block_size) compress(state, p); \
   memcpy(buffer, p, n);
 
+// ---- MD2 (RFC 1319) and MD4 (RFC 1320): no protection any more, but keys of caches and parts of old protocols ----
+static void md2_block(CC_MD2_CTX *c, const uint8_t *p, bool last) {
+  static const uint8_t S[256] = {
+      41, 46, 67, 201, 162, 216, 124, 1, 61, 54, 84, 161, 236, 240, 6, 19, 98, 167, 5, 243, 192, 199,
+      115, 140, 152, 147, 43, 217, 188, 76, 130, 202, 30, 155, 87, 60, 253, 212, 224, 22, 103, 66, 111, 24,
+      138, 23, 229, 18, 190, 78, 196, 214, 218, 158, 222, 73, 160, 251, 245, 142, 187, 47, 238, 122, 169, 104,
+      121, 145, 21, 178, 7, 63, 148, 194, 16, 137, 11, 34, 95, 33, 128, 127, 93, 154, 90, 144, 50, 39,
+      53, 62, 204, 231, 191, 247, 151, 3, 255, 25, 48, 179, 72, 165, 181, 209, 215, 94, 146, 42, 172, 86,
+      170, 198, 79, 184, 56, 210, 150, 164, 125, 182, 118, 252, 107, 226, 156, 116, 4, 241, 69, 157, 112, 89,
+      100, 113, 135, 32, 134, 91, 207, 101, 230, 45, 168, 2, 27, 96, 37, 173, 174, 176, 185, 246, 28, 70,
+      97, 105, 52, 64, 126, 15, 85, 71, 163, 35, 221, 81, 175, 58, 195, 92, 249, 206, 186, 197, 234, 38,
+      44, 83, 13, 110, 133, 40, 132, 9, 211, 223, 205, 244, 65, 129, 77, 82, 106, 220, 55, 200, 108, 193,
+      171, 250, 36, 225, 123, 8, 12, 189, 177, 74, 120, 136, 149, 139, 227, 99, 232, 109, 233, 203, 213, 254,
+      59, 0, 29, 57, 242, 239, 183, 14, 102, 88, 208, 228, 166, 119, 114, 248, 235, 117, 75, 10, 49, 68,
+      80, 180, 143, 237, 31, 26, 219, 153, 141, 51, 159, 17, 131, 20};
+  uint8_t *sum = (uint8_t *)c->cksm, *state = (uint8_t *)c->state, x[48], t = 0;
+  memcpy(x, state, 16);
+  for (int i = 0; i < 16; i++) x[16 + i] = p[i], x[32 + i] = p[i] ^ x[i];
+  for (int i = 0; i < 18; t += i++)
+    for (int k = 0; k < 48; k++) t = x[k] ^= S[t];
+  memcpy(state, x, 16);
+  t = sum[15];
+  for (int i = 0; !last && i < 16; i++) t = sum[i] ^= S[p[i] ^ t];
+}
+int CC_MD2_Init(CC_MD2_CTX *c) {
+  memset(c, 0, sizeof *c);
+  return 1;
+}
+int CC_MD2_Update(CC_MD2_CTX *c, const void *data, CC_LONG len) {
+  for (CC_LONG i = 0; i < len; i++) {
+    c->data[c->num++] = ((const uint8_t *)data)[i];
+    if (c->num < 16) continue;
+    md2_block(c, c->data, false);
+    c->num = 0;
+  }
+  return 1;
+}
+int CC_MD2_Final(unsigned char *md, CC_MD2_CTX *c) {
+  uint8_t pad[16], sum[16];
+  memset(pad, 16 - c->num, sizeof pad);
+  CC_MD2_Update(c, pad, 16 - c->num);
+  memcpy(sum, c->cksm, 16);
+  md2_block(c, sum, true);
+  if (md) memcpy(md, c->state, 16);
+  memset(c, 0, sizeof *c);
+  return 1;
+}
+static void md4_block(uint32_t *h, const uint8_t *p) {
+  static const uint8_t S[3][4] = {{3, 7, 11, 19}, {3, 5, 9, 13}, {3, 9, 11, 15}};
+  static const uint8_t G[3][16] = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+                                   {0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15},
+                                   {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15}};
+  uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+  for (int i = 0; i < 48; i++) {
+    uint32_t f = i < 16 ? (b & c) | (~b & d)
+               : i < 32 ? ((b & c) | (b & d) | (c & d)) + 0x5a827999 : (b ^ c ^ d) + 0x6ed9eba1;
+    uint32_t t = rol(a + f + le32(p + 4 * G[i / 16][i & 15]), S[i / 16][i & 3]);
+    a = d; d = c; c = b; b = t;
+  }
+  h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+}
+
 // ---- MD5, SHA-1: their contexts have the same shape after the state ----
 static void add_bits(uint32_t *low, uint32_t *high, size_t len) {
   uint64_t bits = ((uint64_t)*high << 32 | *low) + ((uint64_t)len << 3);
@@ -153,6 +215,13 @@ static void md5_feed(CC_MD5_CTX *c, const void *data, size_t len) {
   c->num = (int)((fill + len) % 64);
   FEED(64, &c->A, md5_block)
 }
+static void md4_feed(CC_MD4_CTX *c, const void *data, size_t len) {
+  uint8_t *buffer = (uint8_t *)c->data;
+  size_t fill = c->num;
+  add_bits(&c->Nl, &c->Nh, len);
+  c->num = (int)((fill + len) % 64);
+  FEED(64, &c->A, md4_block)
+}
 static void sha1_feed(CC_SHA1_CTX *c, const void *data, size_t len) {
   uint8_t *buffer = (uint8_t *)c->data;
   size_t fill = c->num;
@@ -161,6 +230,23 @@ static void sha1_feed(CC_SHA1_CTX *c, const void *data, size_t len) {
   FEED(64, &c->h0, sha1_block)
 }
 static const uint8_t kPad[128] = {0x80};
+int CC_MD4_Init(CC_MD4_CTX *c) {
+  memset(c, 0, sizeof *c);
+  c->A = 0x67452301; c->B = 0xefcdab89; c->C = 0x98badcfe; c->D = 0x10325476;
+  return 1;
+}
+int CC_MD4_Update(CC_MD4_CTX *c, const void *data, CC_LONG len) {
+  md4_feed(c, data, len);
+  return 1;
+}
+int CC_MD4_Final(unsigned char *md, CC_MD4_CTX *c) {
+  uint32_t bits[2] = {c->Nl, c->Nh};
+  md4_feed(c, kPad, (c->num < 56 ? 56 : 120) - c->num);
+  md4_feed(c, bits, 8);
+  if (md) memcpy(md, &c->A, 16);
+  memset(c, 0, sizeof *c);
+  return 1;
+}
 int CC_MD5_Init(CC_MD5_CTX *c) {
   memset(c, 0, sizeof *c);
   c->A = 0x67452301; c->B = 0xefcdab89; c->C = 0x98badcfe; c->D = 0x10325476;
@@ -281,6 +367,8 @@ int CC_SHA512_Final(unsigned char *md, CC_SHA512_CTX *c) { return sha512_final(m
     name##_Final(md, &c); \
     return md; \
   }
+ONE_SHOT(CC_MD2, CC_MD2_CTX)
+ONE_SHOT(CC_MD4, CC_MD4_CTX)
 ONE_SHOT(CC_MD5, CC_MD5_CTX)
 ONE_SHOT(CC_SHA1, CC_SHA1_CTX)
 ONE_SHOT(CC_SHA224, CC_SHA256_CTX)

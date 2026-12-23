@@ -22,6 +22,7 @@ UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName;
 - (instancetype)initWithTextAlignment:(NSTextAlignment)alignment
                              location:(CGFloat)loc
                               options:(NSDictionary<NSTextTabOptionKey, id> *)options;
++ (NSCharacterSet *)columnTerminatorsForLocale:(NSLocale *)aLocale;
 @property(readonly, nonatomic) NSTextAlignment alignment;
 @property(readonly, nonatomic) CGFloat location;
 @property(readonly, nonatomic) NSDictionary<NSTextTabOptionKey, id> *options;

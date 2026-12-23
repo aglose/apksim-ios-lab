@@ -31,6 +31,9 @@ NSTextEffectStyle const NSTextEffectLetterpressStyle = @"_UIKitNewLetterpressSty
 NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerminatorsAttributeName";
 
 @implementation NSTextTab
++ (NSCharacterSet *)columnTerminatorsForLocale:(NSLocale *)locale {
+  return [NSCharacterSet characterSetWithCharactersInString:[locale objectForKey:NSLocaleDecimalSeparator] ?: @"."];
+}
 - (instancetype)initWithTextAlignment:(NSTextAlignment)alignment
                              location:(CGFloat)location
                               options:(NSDictionary *)options {

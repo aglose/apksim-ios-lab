@@ -22,6 +22,7 @@
 #import <UIKit/UIWindowScene.h>
 #import <UIKit/UIControl.h>
 #import <UIKit/UIInteraction.h>
+#import <UIKit/UIEditMenuInteraction.h>
 #import <UIKit/UIGestureRecognizer.h>
 #import <UIKit/UIHoverGestureRecognizer.h>
 #import <UIKit/UILongPressGestureRecognizer.h>
@@ -32,7 +33,9 @@
 #import <UIKit/UISwipeGestureRecognizer.h>
 #import <UIKit/UITapGestureRecognizer.h>
 #import <UIKit/UIScrollView.h>
+#import <UIKit/UIMenuController.h>
 #import <UIKit/UIPasteboard.h>
+#import <UIKit/UIReferenceLibraryViewController.h>
 #import <UIKit/UITimingCurveProvider.h>
 #import <UIKit/UIViewAnimating.h>
 #import <UIKit/UIViewPropertyAnimator.h>
@@ -46,6 +49,7 @@
 #import <UIKit/UIBezierPath.h>
 #import <UIKit/UIGraphics.h>
 #import <UIKit/UIGraphicsImageRenderer.h>
+#import <UIKit/UIGraphicsPDFRenderer.h>
 #import <UIKit/NSText.h>
 #import <UIKit/NSParagraphStyle.h>
 #import <UIKit/NSShadow.h>

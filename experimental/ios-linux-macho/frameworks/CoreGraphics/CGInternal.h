@@ -45,6 +45,8 @@
 }
 @end
 
+void ApxCGDataConsumerPut(CGDataConsumerRef consumer, const void *bytes, size_t count);
+
 typedef struct { CGFloat at, rgba[4]; } ApxStop;
 
 // Also a CGShading: a gradient whose geometry came with it.
@@ -112,6 +114,9 @@ cairo_surface_t *ApxCGImageCreateCoverage(CGImageRef mask, int w, int h);
 CGFontRef ApxCGFontCreateWithFace(ApxFontFace *face);
 ApxFontFace *ApxCGFontGetFace(CGFontRef f);
 
+// What a PDF context has beside the drawing.
+@class ApxCGPDF;
+
 typedef struct ApxGState {
   struct ApxGState *next;
   CGAffineTransform ctm;
@@ -154,6 +159,7 @@ typedef struct ApxGState {
   cairo_surface_t *surface;
   CGBitmapContextReleaseDataCallback releaseData;
   void *releaseInfo;
+  ApxCGPDF *pdf;
 }
 @end
 void ApxCGContextInit(ApxCGContext *c, cairo_t *cr);

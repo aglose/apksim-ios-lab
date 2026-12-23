@@ -2,6 +2,7 @@
 #import <Accelerate/Accelerate.h>
 #import <AdSupport/AdSupport.h>
 #import <AppTrackingTransparency/AppTrackingTransparency.h>
+#import <AssetsLibrary/AssetsLibrary.h>
 #import <ContactsUI/ContactsUI.h>
 #import <CoreData/CoreData.h>
 #import <CoreMotion/CoreMotion.h>
@@ -14,7 +15,22 @@
 #import <StoreKit/StoreKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+// NSValue's structures of UIKit and Core Graphics in an archive.
+static void check_values(void) {
+  NSArray *all = @[
+    [NSValue valueWithCGPoint:CGPointMake(1, 2.5)], [NSValue valueWithCGRect:CGRectMake(1, 2, 3, 4)],
+    [NSValue valueWithUIEdgeInsets:UIEdgeInsetsMake(4, 3, 2, 1)], [NSValue valueWithUIOffset:UIOffsetMake(5, 6)],
+    [NSValue valueWithCGAffineTransform:CGAffineTransformMake(1, 2, 3, 4, 5, 6.25)]
+  ];
+  NSError *error = nil;
+  NSData *data = [NSKeyedArchiver archivedDataWithRootObject:all requiringSecureCoding:YES error:&error];
+  NSSet *classes = [NSSet setWithObjects:NSArray.class, NSValue.class, nil];
+  SAME([NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:&error], all);
+  SAME(error, nil);
+}
+
 void check_types(void) {
+  check_values();
   SAME([UTType typeWithFilenameExtension:@"jpg"].identifier, @"public.jpeg");
   SAME([UTType typeWithFilenameExtension:@"JPEG"], UTTypeJPEG);
   SAME([UTType typeWithFilenameExtension:@"pdf"].identifier, @"com.adobe.pdf");
@@ -229,6 +245,8 @@ void check_libraries(void) {
   INT([PHAsset fetchAssetsWithOptions:nil].count, 0);
   SAME([PHAsset fetchAssetsWithMediaType:PHAssetMediaTypeImage options:nil].firstObject, nil);
 
+  if ([PHPhotoLibrary authorizationStatus] == PHAuthorizationStatusNotDetermined)
+    INT([ALAssetsLibrary authorizationStatus], ALAuthorizationStatusNotDetermined);
   button(@"Photos", ^{
     [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelReadWrite handler:^(PHAuthorizationStatus s) {
       status(F(@"photos %d main %d old %d", (int)s, NSThread.isMainThread, (int)[PHPhotoLibrary authorizationStatus]));

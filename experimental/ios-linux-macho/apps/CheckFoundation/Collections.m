@@ -247,7 +247,28 @@ static void check_differences(void) {
                                                        additionalChanges:@[ one ]]),
        @"-4 +1i +3z");
 }
+static NSInteger by_value(id a, id b, void *sign) { return *(int *)sign * [a compare:b]; }
+static void check_old_calls(void) {
+  NSArray *a = @[ @3, @1, @2 ];
+  int down = -1;
+  SAME([a sortedArrayUsingFunction:by_value context:&down hint:a.sortedArrayHint], (@[ @3, @2, @1 ]));
+  SAME([a indexesOfObjectsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)] options:0
+                        passingTest:^BOOL(id o, NSUInteger i, BOOL *stop) { return [o intValue] < 3; }],
+       [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)]);
+  id __unsafe_unretained objects[2], keys[2];
+  NSDictionary *d = @{@"a" : @1, @"b" : @2};
+  [d getObjects:objects andKeys:keys];
+  CHECK([d[keys[0]] isEqual:objects[0]] && [d[keys[1]] isEqual:objects[1]] && ![keys[0] isEqual:keys[1]]);
+  NSDate *date = [NSDate dateWithTimeIntervalSince1970:5];
+  NSTextCheckingResult *r = [NSTextCheckingResult dateCheckingResultWithRange:NSMakeRange(1, 2) date:date];
+  CHECK(r.resultType == NSTextCheckingTypeDate && [r.date isEqual:date] && r.range.length == 2 && !r.addressComponents);
+  r = [NSTextCheckingResult addressCheckingResultWithRange:NSMakeRange(0, 4)
+                                                components:@{NSTextCheckingCityKey : @"Rome"}];
+  CHECK(r.resultType == NSTextCheckingTypeAddress && [r.addressComponents[NSTextCheckingCityKey] isEqual:@"Rome"]);
+}
+
 void check_data(void) {
+  check_old_calls();
   NSData *d = [NSData dataWithBytes:"hello" length:5];
   INT(d.length, 5);
   SAME(d, [@"hello" dataUsingEncoding:NSUTF8StringEncoding]);
@@ -402,6 +423,21 @@ void check_core(void) {
   CFRelease(data);
   INT(CFSwapInt32HostToBig(0x01020304), 0x04030201);
   INT(CFSwapInt32HostToLittle(0x01020304), 0x01020304);
+  CFCharacterSetRef digits = CFCharacterSetGetPredefined(kCFCharacterSetDecimalDigit);
+  CHECK(CFCharacterSetIsCharacterMember(digits, '7') && !CFCharacterSetIsCharacterMember(digits, 'x'));
+  CFMutableCharacterSetRef other = CFCharacterSetCreateMutableCopy(NULL, digits);
+  CFCharacterSetAddCharactersInString(other, CFSTR("xy"));
+  CFCharacterSetInvert(other);
+  CHECK(!CFCharacterSetIsCharacterMember(other, 'x') && !CFCharacterSetIsCharacterMember(other, '7') &&
+        CFCharacterSetIsCharacterMember(other, 'z'));
+  CFRelease(other);
+  SAME(CFBridgingRelease(CFURLCreateStringByReplacingPercentEscapes(NULL, CFSTR("a%20b%2Fc%C3%BC%zz"), CFSTR(""))),
+       @"a b/cü%zz");
+  SAME(CFBridgingRelease(CFURLCreateStringByReplacingPercentEscapesUsingEncoding(NULL, CFSTR("a%20b%2Fc"), CFSTR("/"),
+                                                                                 kCFStringEncodingUTF8)),
+       @"a b%2Fc");
+  SAME(CFBridgingRelease(CFURLCreateStringByReplacingPercentEscapes(NULL, CFSTR("a%20b"), NULL)), @"a%20b");
+  CHECK(!CFURLCreateStringByReplacingPercentEscapes(NULL, CFSTR("%FF"), CFSTR("")));  // no UTF-8
   id object = [NSObject new];
   CFTypeRef held = CFBridgingRetain(object);
   INT(CFGetRetainCount(held), 2);

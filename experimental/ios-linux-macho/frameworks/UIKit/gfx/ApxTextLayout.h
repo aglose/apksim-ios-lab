@@ -21,8 +21,17 @@
 @property(nonatomic, readonly) CGRect usedRect;       // where the text is, after alignment
 @property(nonatomic, readonly) CGFloat baseline;      // y
 @property(nonatomic, readonly) CGFloat ascent, descent;  // of its tallest text, both positive
+@property(nonatomic, readonly) CGFloat leading;          // the largest of its fonts
 @property(nonatomic, readonly) BOOL truncated;
 @property(nonatomic, readonly) BOOL rightToLeft;  // the paragraph's direction: its own, or that of its first letter
+@end
+
+// The stretches from left to right that text may stand in from top to top + height, into spans; the number of them.
+typedef NSUInteger (^ApxTextSpans)(CGFloat top, CGFloat height, CGFloat (*spans)[2], NSUInteger room);
+
+// A Core Text run delegate, the value of the attribute "CTRunDelegate": it says how large each character is.
+@protocol ApxTextRunDelegate <NSObject>
+@property(nonatomic, readonly) CGFloat width, ascent, descent;
 @end
 
 @interface ApxTextLayout : NSObject
@@ -50,6 +59,9 @@
 // YES (default NO): a paragraph whose own style says Clipping or Truncating is one line, as NSStringDrawing does it.
 // NO: paragraph styles only choose word or character wrapping, as UILabel does it.
 @property(nonatomic) BOOL paragraphLineBreakModes;
+// Text in a shape: each row fills its stretches one after the other, every one with a line of its own at the same
+// height.
+@property(nonatomic, copy) ApxTextSpans spans;
 // UILabel.adjustsFontSizeToFitWidth: every font is scaled by one factor down to this until the text fits. 0 = off.
 @property(nonatomic) CGFloat minimumScaleFactor;
 @property(nonatomic, readonly) CGFloat actualScaleFactor;
@@ -78,6 +90,8 @@
 - (CGRect)caretRectForIndex:(NSUInteger)index;
 // One rect per line the range touches (selection highlight), more where text of both directions stands on it.
 - (NSArray<NSValue *> *)rectsForRange:(NSRange)range;
+// The width of the character at index, 0 for the later units of a composed one.
+- (CGFloat)advanceAtIndex:(NSUInteger)index;
 - (NSUInteger)lineIndexForCharacterIndex:(NSUInteger)index;
 
 // ---- Right-to-left text ----

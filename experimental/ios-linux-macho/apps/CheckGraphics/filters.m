@@ -258,7 +258,8 @@ static void what_files_say(void) {
     if (i > 1) file = [file subdataWithRange:NSMakeRange(0, file.length / 2)];
     CGImageSourceRef app = source(file);
     NSDictionary *want = @{
-      @"PixelWidth" : @20, @"PixelHeight" : @30, @"Depth" : @8, @"ColorModel" : @"RGB", @"HasAlpha" : @(channels == 4)
+      @"PixelWidth" : @20, @"PixelHeight" : @30, @"Depth" : @8, @"ColorModel" : @"RGB", @"HasAlpha" : @(channels == 4),
+      @"{PNG}" : @{@"InterlaceType" : @0}
     };
     SAME(own(app, 0), want, "a PNG of an app");
     SAME([CIImage imageWithData:file].properties, want, "Core Image's of it");
@@ -348,7 +349,39 @@ static void growing_animation(void) {
   CFRelease(in);
 }
 
+// The modules of "https://example.com" at level M, a row in each number, as another encoder has them.
+static const uint32_t CODE[25] = {
+    0x1fc397f, 0x1044f41, 0x175a45d, 0x1750e5d, 0x175c95d, 0x1052641, 0x1fd557f, 0x0010500, 0x17c107c,
+    0x09968a2, 0x1f58f2b, 0x1b96b61, 0x0e436d7, 0x1f1412a, 0x106727b, 0x12227f1, 0x14de1f4, 0x0019f18,
+    0x1fc0d57, 0x105991a, 0x175d7f5, 0x17502df, 0x175f20d, 0x10425b9, 0x1fda0ff};
+static void codes(void) {
+  CIFilter *f = [CIFilter filterWithName:@"CIQRCodeGenerator"];
+  CHECK(f && !f.outputImage, "a code without a message", "is there");
+  [f setValue:[@"https://example.com" dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
+  CIImage *code = f.outputImage;
+  RECT(code.extent, 0, 0, 27, 27, 0, "the extent of a code: 25 modules and one of white on each side");
+  // As apps show it: enlarged, and drawn by UIKit.
+  UIImage *large = [UIImage imageWithCIImage:[code imageByApplyingTransform:CGAffineTransformMakeScale(4, 4)]];
+  UIGraphicsBeginImageContextWithOptions(large.size, YES, 1);
+  [large drawAtPoint:CGPointZero];
+  CGImageRef drawn = UIGraphicsGetImageFromCurrentImageContext().CGImage;
+  CHECK(CGImageGetWidth(drawn) == 108, "a code four times as large", "%zu", CGImageGetWidth(drawn));
+  int wrong = 0;  // enlarging blends linear light: a dark one among white ones is up to 133 there, the opposite 227
+  for (int y = -1; y < 26; y++)
+    for (int x = -1; x < 26; x++) {
+      bool dark = x >= 0 && y >= 0 && x < 25 && y < 25 && CODE[y] >> (24 - x) & 1;
+      wrong += (pixel(drawn, 4 * x + 6, 4 * y + 6).r < 180) != dark;
+    }
+  CHECK(!wrong, "its modules", "%d of 729 differ", wrong);
+  UIGraphicsEndImageContext();
+  [f setValue:@"H" forKey:@"inputCorrectionLevel"];
+  RECT(f.outputImage.extent, 0, 0, 31, 31, 0, "a code that forgives more is larger");
+  [f setValue:[NSMutableData dataWithLength:3000] forKey:@"inputMessage"];
+  CHECK(!f.outputImage, "too long a message for a code", "has one");
+}
+
 void filters(void) {
+  codes();
   CGImageRef image = halves();
   core_image(image);
   v_image(image);

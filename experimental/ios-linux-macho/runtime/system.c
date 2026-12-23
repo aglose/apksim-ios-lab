@@ -3,6 +3,7 @@
 #undef _FORTIFY_SOURCE
 #include "host.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -730,14 +731,56 @@ static int task_info(uint32_t task, uint32_t flavor, void *out, uint32_t *count)
   }
   return KERN_INVALID_ARGUMENT;
 }
-static int thread_info(uint32_t thread, uint32_t flavor, void *out, uint32_t *count) {  // THREAD_BASIC_INFO, with times of the caller only
-  if (flavor != 3) return KERN_INVALID_ARGUMENT;
-  struct timespec t = {0};
-  if (thread == (uint32_t)gettid()) clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
-  int32_t i[10] = {(int32_t)t.tv_sec, (int32_t)(t.tv_nsec / 1000), 0, 0, 0, 1, 1};
+// Processor time of a thread: utime and stime in /proc, in ticks of a hundredth of a second.
+static bool thread_ticks(uint32_t thread, unsigned long *user, unsigned long *system) {
+  char path[64], line[512], *p;
+  snprintf(path, sizeof path, "/proc/self/task/%u/stat", thread);
+  FILE *f = fopen(path, "re");
+  bool ok = f && fgets(line, sizeof line, f) && (p = strrchr(line, ')')) &&
+            sscanf(p + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", user, system) == 2;
+  if (f) fclose(f);
+  return ok;
+}
+// Its share of one processor since the last question about it, in thousandths.
+static int thread_usage(uint32_t thread, double busy) {
+  static struct { uint32_t thread; double busy, at; } seen[64];
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  double now = (double)t.tv_sec + (double)t.tv_nsec / 1e9, share = 0;
+  pthread_mutex_lock(&lock);
+  __auto_type s = &seen[thread % 64];
+  if (s->thread == thread && now > s->at) share = (busy - s->busy) / (now - s->at);
+  s->thread = thread, s->busy = busy, s->at = now;
+  pthread_mutex_unlock(&lock);
+  return share < 0 ? 0 : share > 1 ? 1000 : (int)(share * 1000);
+}
+static int thread_info(uint32_t thread, uint32_t flavor, void *out, uint32_t *count) {  // THREAD_BASIC_INFO
+  unsigned long user = 0, system = 0;
+  if (flavor != 3 || !thread_ticks(thread, &user, &system)) return KERN_INVALID_ARGUMENT;
+  long hz = sysconf(_SC_CLK_TCK);
+  int32_t i[10] = {(int32_t)(user / hz),
+                   (int32_t)(user % hz * 1000000 / hz),
+                   (int32_t)(system / hz),
+                   (int32_t)(system % hz * 1000000 / hz),
+                   thread_usage(thread, (double)(user + system) / (double)hz),
+                   1,
+                   thread == (uint32_t)gettid() ? 1 : 3};
   return copy_info(out, count, i, sizeof i);
 }
-static int task_threads(uint32_t task, uint32_t **list, uint32_t *count) { (void)task; *list = NULL; *count = 0; return KERN_FAILURE; }
+static int task_threads(uint32_t task, uint32_t **list,
+                        uint32_t *count) {  // the caller gives the list to vm_deallocate
+  (void)task;
+  uint32_t n = 0, room = 4096;
+  uint32_t *all = mmap(NULL, room * sizeof *all, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  DIR *d = all == MAP_FAILED ? NULL : opendir("/proc/self/task");
+  for (struct dirent *e; d && n < room && (e = readdir(d));)
+    if (isdigit((unsigned char)*e->d_name)) all[n++] = (uint32_t)atoi(e->d_name);
+  if (d) closedir(d);
+  *list = d ? all : NULL;
+  *count = n;
+  return d ? KERN_SUCCESS : KERN_FAILURE;
+}
 static int host_info(uint32_t host, int flavor, void *out, uint32_t *count) {
   (void)host;
   if (flavor != 1) return KERN_INVALID_ARGUMENT;  // HOST_BASIC_INFO
@@ -766,11 +809,25 @@ static int host_statistics64(uint32_t host, int flavor, void *out, uint32_t *cou
 }
 static int host_page_size(uint32_t host, uint64_t *size) { (void)host; *size = (uint64_t)getpagesize(); return KERN_SUCCESS; }
 static int host_processor_info(uint32_t host, int flavor, uint32_t *cpus, void **info, uint32_t *count) {
-  (void)host; (void)flavor;
-  *cpus = 0;
+  (void)host;
+  *cpus = *count = 0;
   *info = NULL;
-  *count = 0;
-  return KERN_FAILURE;
+  if (flavor != 2) return KERN_INVALID_ARGUMENT;  // PROCESSOR_CPU_LOAD_INFO: user, system, idle and nice ticks of each
+  long n = sysconf(_SC_NPROCESSORS_ONLN), seen = 0;
+  uint32_t *all = mmap(NULL, (size_t)n * 16, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (all == MAP_FAILED) return KERN_NO_SPACE;
+  char line[512];
+  FILE *f = fopen("/proc/stat", "re");
+  for (unsigned long t[4]; f && seen < n && fgets(line, sizeof line, f);)
+    if (sscanf(line, "cpu%*d %lu %lu %lu %lu", &t[0], &t[1], &t[2], &t[3]) == 4) {
+      uint32_t *at = all + 4 * seen++;
+      at[0] = (uint32_t)t[0], at[1] = (uint32_t)t[2], at[2] = (uint32_t)t[3], at[3] = (uint32_t)t[1];
+    }
+  if (f) fclose(f);
+  *cpus = (uint32_t)n;
+  *info = all;
+  *count = (uint32_t)n * 4;
+  return KERN_SUCCESS;
 }
 static uint32_t mach_host_self(void) { return 2; }
 static uint32_t mach_task_self(void) { return 1; }

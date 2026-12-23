@@ -14,10 +14,15 @@
 @end
 @implementation UITextSelectionRect
 - (CGRect)rect { return CGRectNull; }
+- (NSWritingDirection)writingDirection { return NSWritingDirectionLeftToRight; }
+- (BOOL)containsStart { return NO; }
+- (BOOL)containsEnd { return NO; }
+- (BOOL)isVertical { return NO; }
 @end
 @implementation ApxSelectionRect {
   CGRect _r;
 }
+@synthesize containsStart = _containsStart, containsEnd = _containsEnd;
 + (instancetype)rect:(CGRect)rect {
   ApxSelectionRect *s = [[self alloc] init];
   s->_r = rect;
@@ -102,6 +107,32 @@
   if (a == b) return nil;
   return [input textRangeFromPosition:[input positionFromPosition:begin offset:a]
                            toPosition:[input positionFromPosition:begin offset:b]];
+}
+static BOOL backward(UITextDirection d) {
+  return d == UITextStorageDirectionBackward || d == UITextLayoutDirectionLeft || d == UITextLayoutDirectionUp;
+}
+- (BOOL)isPosition:(UITextPosition *)position atBoundary:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction {
+  UITextRange *r = [self rangeEnclosingPosition:position withGranularity:granularity inDirection:direction];
+  return r && [_input comparePosition:position toPosition:backward(direction) ? r.start : r.end] == NSOrderedSame;
+}
+- (UITextPosition *)positionFromPosition:(UITextPosition *)position toBoundary:(UITextGranularity)granularity
+                             inDirection:(UITextDirection)direction {
+  UIResponder<UITextInput> *input = _input;
+  BOOL back = backward(direction);
+  // To the next one: a position that is at a boundary goes on, over what is between two units too.
+  for (UITextPosition *at = position; at; at = [input positionFromPosition:at offset:back ? -1 : 1]) {
+    UITextRange *r = [self rangeEnclosingPosition:at withGranularity:granularity inDirection:direction];
+    UITextPosition *edge = back ? r.start : r.end;
+    if (edge && [input comparePosition:edge toPosition:position] == (back ? NSOrderedAscending : NSOrderedDescending))
+      return edge;
+  }
+  return back ? input.beginningOfDocument : input.endOfDocument;
+}
+- (BOOL)isPosition:(UITextPosition *)position withinTextUnit:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction {
+  UITextRange *r = [self rangeEnclosingPosition:position withGranularity:granularity inDirection:direction];
+  return r && [_input comparePosition:position toPosition:backward(direction) ? r.start : r.end] != NSOrderedSame;
 }
 @end
 
@@ -280,6 +311,7 @@ static BOOL on_screen(UIResponder *r) {
 
 void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
   current = now;
+  if (before) apx_hide_edit_menu();  // it was about what that one can do
   if ([before respondsToSelector:@selector(_apxEndedEditing)]) [(id)before _apxEndedEditing];
   if (current != now) return;  // the callback moved it on
   // A text field tells its delegate before the keyboard comes, a text view after.
@@ -309,6 +341,7 @@ int apx_type_text(UIResponder *responder, NSString *text) {
   if (!responder) responder = current;
   if (![responder conformsToProtocol:@protocol(UIKeyInput)]) return 0;
   current = responder;
+  apx_hide_edit_menu();
   __block BOOL typed = NO;
   [text enumerateSubstringsInRange:NSMakeRange(0, text.length) options:NSStringEnumerationByComposedCharacterSequences
                         usingBlock:^(NSString *key, NSRange range, NSRange enclosing, BOOL *stop) {

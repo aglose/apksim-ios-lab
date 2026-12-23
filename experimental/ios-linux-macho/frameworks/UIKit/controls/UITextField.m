@@ -22,6 +22,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
 @end
 
 @implementation UITextField {
+  NSTimeInterval _touchedAt;
   NSMutableAttributedString *_storage;
   NSMutableDictionary *_attributes;  // defaultTextAttributes
   NSAttributedString *_placeholderRich;
@@ -281,7 +282,8 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
 - (BOOL)canBecomeFirstResponder { return self.enabled; }
 - (BOOL)becomeFirstResponder {
   if (self.isFirstResponder) return YES;
-  if (!self.window || ![self canBecomeFirstResponder]) return NO;
+  if (![self canBecomeFirstResponder]) return NO;
+  if (!self.window) return [super becomeFirstResponder];  // later
   id<UITextFieldDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(textFieldShouldBeginEditing:)] && ![d textFieldShouldBeginEditing:self])
     return NO;
@@ -334,6 +336,15 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
 }
 - (void)reloadInputViews { apx_reload_input_views(self); }
 
+- (UIMenu *)_apxEditMenu:(NSArray<UIMenuElement *> *)suggested {
+  id<UITextFieldDelegate> d = _delegate;
+  if (![d respondsToSelector:@selector(textField:editMenuForCharactersInRange:suggestedActions:)]) return nil;
+  return [d textField:self editMenuForCharactersInRange:_sel suggestedActions:suggested];
+}
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+  _touchedAt = touch.timestamp;
+  return [super beginTrackingWithTouch:touch withEvent:event];
+}
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
   [super endTrackingWithTouch:touch withEvent:event];
   if (!self.touchInside) return;
@@ -341,11 +352,15 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   if (!was && ![self becomeFirstResponder]) return;
   if (!_editing) return;
   CGPoint p = [touch locationInView:self];
+  BOOL held = touch.timestamp - _touchedAt >= 0.5;
+  NSRange caret = NSMakeRange(((ApxTextPosition *)[self closestPositionToPoint:p]).index, 0);
   if (touch.tapCount == 2) {
     [self select:nil];
-  } else if (was) {
-    [self setSelectedTextRange:[ApxTextRange
-                                   range:NSMakeRange(((ApxTextPosition *)[self closestPositionToPoint:p]).index, 0)]];
+    [self _apxShowMenu];
+  } else if (was || held) {
+    BOOL again = NSEqualRanges(caret, _sel);
+    [self setSelectedTextRange:[ApxTextRange range:caret]];
+    if (held || again) [self _apxShowMenu];
   }
 }
 

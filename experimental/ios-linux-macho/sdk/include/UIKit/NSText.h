@@ -1,6 +1,7 @@
 #ifndef NSTEXT_H
 #define NSTEXT_H
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreText/CTParagraphStyle.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
 typedef NS_ENUM(NSInteger, NSTextAlignment) {
@@ -10,6 +11,8 @@ typedef NS_ENUM(NSInteger, NSTextAlignment) {
   NSTextAlignmentJustified = 3,
   NSTextAlignmentNatural = 4,
 };
+UIKIT_EXTERN CTTextAlignment NSTextAlignmentToCTTextAlignment(NSTextAlignment nsTextAlignment);
+UIKIT_EXTERN NSTextAlignment NSTextAlignmentFromCTTextAlignment(CTTextAlignment ctTextAlignment);
 typedef NS_ENUM(NSInteger, NSWritingDirection) {
   NSWritingDirectionNatural = -1,
   NSWritingDirectionLeftToRight = 0,

@@ -20,8 +20,10 @@ void event(NSString *format, ...) {
   _names.axis = UILayoutConstraintAxisVertical;
   _names.distribution = UIStackViewDistributionFillEqually;
   UIStackView *line = nil;
-  for (NSString *name in
-       @[ @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old", @"Dock" ]) {
+  for (NSString *name in @[
+         @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old", @"Dock",
+         @"Menu", @"Rows", @"Newer"
+       ]) {
     if (!line || line.arrangedSubviews.count == 5) {
       line = [[UIStackView alloc] init];
       line.distribution = UIStackViewDistributionFillEqually;
@@ -49,7 +51,7 @@ void event(NSString *format, ...) {
   }
   [NSLayoutConstraint activateConstraints:@[
     [_names.topAnchor constraintEqualToAnchor:safe.topAnchor],
-    [_names.heightAnchor constraintEqualToConstant:60],
+    [_names.heightAnchor constraintEqualToConstant:75],
     [log_label.topAnchor constraintEqualToAnchor:_names.bottomAnchor],
     [log_label.heightAnchor constraintEqualToConstant:36],
     [_page.topAnchor constraintEqualToAnchor:log_label.bottomAnchor],
