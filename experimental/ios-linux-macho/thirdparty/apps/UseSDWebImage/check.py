@@ -124,7 +124,8 @@ def check(app):
     m = re.match(r"(\d+) files, (\d+) cancelled", app.wait_text(re.compile(r"^\d+ files, \d+ cancelled")).text)
     app.expect(int(m[1]) >= 20 and int(m[2]) > 0, m[0])
 
-    app.tap_text("Moving")
+    app.wait_text("Moving")
+    app.cmd("tap-text Moving")  # and no `settle`: its pictures move for ever
     app.wait_text("SDAnimatedImage, 3 frames")
     seen = {"player": set(), "plain": set()}
 
