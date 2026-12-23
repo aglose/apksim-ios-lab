@@ -106,9 +106,11 @@ def check(app):
     app.shot("help")
     app.tap_text("Done")
     app.no_text("From its own nib: HelpView")
+    app.expect(any("the kit says Done, Cancel" in s for s in app.log), "the kit's words")
 
     app.quit()
     app.args = ["--locale", "de_DE"]
     app.launch()
+    app.expect(any("the kit says Fertig, Abbrechen" in s for s in app.log), "the kit's words in German")
     app.tap_text("Lisbon")
     app.wait_text("Leicht packen")

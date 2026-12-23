@@ -143,6 +143,9 @@ static NSString *letter(NSIndexPath *path) {
   UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;  // made from the storyboard already
   if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4)
     NSLog(@"FAIL: no storyboard");
+  // The kit's own words, as many apps take them
+  NSLog(@"the kit says %@, %@", [[NSBundle bundleForClass:UIButton.class] localizedStringForKey:@"Done" value:@"" table:nil],
+        [[NSBundle bundleWithIdentifier:@"com.apple.UIKit"] localizedStringForKey:@"Cancel" value:nil table:nil]);
   return YES;
 }
 @end

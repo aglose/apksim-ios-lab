@@ -119,6 +119,9 @@ NSString *APXLocalizedFormat(NSString *format, const void *args) {
 }
 
 // ---- NSBundle ----
+#define SYSTEM_FRAMEWORKS @"/System/Library/Frameworks/"
+NSString *apx_kit_string(NSString *english);  // UIKit's words, in the app's language
+
 @implementation NSBundle {
   NSString *_path, *_inner, *_resources;  // the last two are the folder itself, but for a bundle in the Mac's form
   NSDictionary *_info, *_localizedInfo;
@@ -214,7 +217,7 @@ static NSString *framework_folder(NSString *executable) {
     const char *name = class_getName(c);
     BOOL ui = !strncmp(name, "UI", 2) || !strncmp(name, "_UI", 3);
     return [self
-        _apxAt:ui ? @"/System/Library/Frameworks/UIKit.framework" : @"/System/Library/Frameworks/Foundation.framework"];
+        _apxAt:ui ? SYSTEM_FRAMEWORKS @"UIKit.framework" : SYSTEM_FRAMEWORKS @"Foundation.framework"];
   }
   return [self mainBundle];
 }
@@ -243,6 +246,8 @@ static NSString *framework_folder(NSString *executable) {
   if (!identifier) return nil;
   for (NSBundle *b in [[self allBundles] arrayByAddingObjectsFromArray:[self allFrameworks]])
     if ([[b bundleIdentifier] isEqualToString:identifier]) return b;
+  if ([identifier isEqualToString:@"com.apple.UIKit"]) return [self _apxAt:SYSTEM_FRAMEWORKS @"UIKit.framework"];
+  if ([identifier isEqualToString:@"com.apple.Foundation"]) return [self _apxAt:SYSTEM_FRAMEWORKS @"Foundation.framework"];
   return nil;
 }
 
@@ -286,6 +291,10 @@ static NSString *framework_folder(NSString *executable) {
     if (!_info) {
       NSData *d = [NSData dataWithContentsOfFile:[_inner stringByAppendingPathComponent:@"Info.plist"]];
       id p = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
+      if (!p && [_path hasPrefix:SYSTEM_FRAMEWORKS]) {  // the runner's own: there is no folder
+        NSString *name = [[_path lastPathComponent] stringByDeletingPathExtension];
+        p = @{@"CFBundleIdentifier" : [@"com.apple." stringByAppendingString:name], @"CFBundleName" : name, @"CFBundlePackageType" : @"FMWK"};
+      }
       _info = [[p isKindOfClass:[NSDictionary class]] ? p : @{} copy];
     }
   }
@@ -526,6 +535,8 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)table {
   NSString *s = key ? [[self _apxTable:[table length] ? table : @"Localizable"] objectForKey:key] : nil;
   if ([s isKindOfClass:[NSString class]]) return s;
+  // Many apps take "Done" and "Cancel" from the kit's own table.
+  if (key && ![table length] && [_path isEqualToString:SYSTEM_FRAMEWORKS @"UIKit.framework"] && ![(s = apx_kit_string(key)) isEqualToString:key]) return s;
   return [value length] ? value : key ?: @"";
 }
 - (NSString *)description {
