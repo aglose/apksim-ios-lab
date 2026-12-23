@@ -344,6 +344,15 @@ static void apksim_cl_reqAlways(id self, SEL _cmd) {
 // LocalAuthentication (LAContext) hooks
 typedef void (^ApksimBioReplyBlock)(BOOL success, NSError * _Nullable error);
 
+@interface ApksimBioPending : NSObject
+@property (nonatomic, strong, nonnull) id context;  // kept while its prompt waits: apps often drop their own reference
+@property (nonatomic, copy, nonnull) ApksimBioReplyBlock reply;
+@end
+@implementation ApksimBioPending
+@end
+
+static ApksimVoidIMP gOrigBioInvalidate = NULL;
+
 static NSError *svc_bio_error(NSInteger code, NSString *desc) {
   return [NSError errorWithDomain:@"com.apple.LocalAuthentication"
                              code:code
@@ -359,6 +368,8 @@ static void svc_resolve_bio_reply(ApksimBioReplyBlock reply, int action) {
       reply(NO, svc_bio_error(-1, @"Authentication failed"));
     } else if (action == 3) {
       reply(NO, svc_bio_error(-2, @"User canceled authentication"));
+    } else if (action == 4) {
+      reply(NO, svc_bio_error(-9, @"Authentication was canceled by application"));
     } else {
       reply(NO, svc_bio_error(-7, @"Biometry is not enrolled"));
     }
@@ -374,9 +385,26 @@ static void svc_flush_pending_bio(int action) {
     gBiometricsQueuedAction = (action == 1 && gBiometricsAutoMatch) ? 0 : action;
   }
   os_unfair_lock_unlock(&gCtrlLock);
-  for (ApksimBioReplyBlock blk in pending) {
-    svc_resolve_bio_reply(blk, action);
+  for (ApksimBioPending *p in pending) {
+    svc_resolve_bio_reply(p.reply, action);
   }
+}
+
+// evaluatePolicy never reaches the real context, so -invalidate has to fail the replies it would have failed.
+static void apksim_la_invalidate(id self, SEL _cmd) {
+  NSMutableArray<ApksimBioPending *> *mine = [NSMutableArray array];
+  os_unfair_lock_lock(&gCtrlLock);
+  for (ApksimBioPending *p in gBiometricsPendingReplies) {
+    if (p.context == self) [mine addObject:p];
+  }
+  for (ApksimBioPending *p in mine) {
+    [gBiometricsPendingReplies removeObject:p];
+  }
+  os_unfair_lock_unlock(&gCtrlLock);
+  for (ApksimBioPending *p in mine) {
+    svc_resolve_bio_reply(p.reply, 4);
+  }
+  if (gOrigBioInvalidate) gOrigBioInvalidate(self, _cmd);
 }
 
 static BOOL apksim_la_canEvaluate(id self, SEL _cmd, NSInteger policy, NSError * __autoreleasing *error) {
@@ -404,12 +432,14 @@ static NSInteger apksim_la_biometryType(id self, SEL _cmd) {
 }
 
 static void apksim_la_evaluate(id self, SEL _cmd, NSInteger policy, NSString *reason, ApksimBioReplyBlock reply) {
-  (void)self;
   (void)_cmd;
   (void)policy;
   (void)reason;
   if (!reply) return;
   ApksimBioReplyBlock copy = [reply copy];
+  ApksimBioPending *waiting = [[ApksimBioPending alloc] init];
+  waiting.context = self;
+  waiting.reply = copy;
   os_unfair_lock_lock(&gCtrlLock);
   BOOL enrolled = gBiometricsEnrolled;
   BOOL autoMatch = gBiometricsAutoMatch;
@@ -417,7 +447,7 @@ static void apksim_la_evaluate(id self, SEL _cmd, NSInteger policy, NSString *re
   gBiometricsQueuedAction = 0;
   if (enrolled && queued == 0 && !autoMatch) {
     if (!gBiometricsPendingReplies) gBiometricsPendingReplies = [NSMutableArray array];
-    [gBiometricsPendingReplies addObject:copy];
+    [gBiometricsPendingReplies addObject:waiting];
     os_unfair_lock_unlock(&gCtrlLock);
     return;
   }
@@ -1591,6 +1621,9 @@ void apksim_shim_controls_install_service_hooks(void) {
       }
       if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"evaluatePolicy:localizedReason:reply:")))) {
         (void)method_setImplementation(m, (IMP)apksim_la_evaluate);
+      }
+      if ((m = class_getInstanceMethod(laCls, NSSelectorFromString(@"invalidate")))) {
+        gOrigBioInvalidate = (ApksimVoidIMP)method_setImplementation(m, (IMP)apksim_la_invalidate);
       }
     }
   }
