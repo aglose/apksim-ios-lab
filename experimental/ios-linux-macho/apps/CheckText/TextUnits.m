@@ -228,6 +228,20 @@ static void check_exclusion(void) {
   CGFloat x = [manager lineFragmentUsedRectForGlyphAtIndex:0 effectiveRange:NULL].origin.x,
           last = [manager lineFragmentUsedRectForGlyphAtIndex:299 effectiveRange:NULL].origin.x;
   CHECK(x >= 120 && last < 1);
+  // A word that is too long for a line with its indent is broken, and not carried on below for ever.
+  NSMutableParagraphStyle *indented = [[NSMutableParagraphStyle alloc] init];
+  indented.firstLineHeadIndent = indented.headIndent = 100;
+  [text addAttribute:NSParagraphStyleAttributeName value:indented range:NSMakeRange(0, 300)];
+  UIFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+  NSString *a = @"a", *word = [@"" stringByPaddingToLength:(NSUInteger)(250 / [a sizeWithAttributes:@{
+                                                             NSFontAttributeName : font
+                                                           }].width)
+                                                withString:a
+                                           startingAtIndex:0];
+  [text replaceCharactersInRange:NSMakeRange(5, 5) withString:word];
+  CHECK([manager usedRectForTextContainer:box].size.height > plain);
+  [text replaceCharactersInRange:NSMakeRange(5, word.length) withString:@"word "];
+  [text removeAttribute:NSParagraphStyleAttributeName range:NSMakeRange(0, 300)];
   box.exclusionPaths = @[];
   NEAR([manager usedRectForTextContainer:box].size.height, plain);
 }

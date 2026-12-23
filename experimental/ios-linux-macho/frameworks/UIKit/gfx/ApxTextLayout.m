@@ -396,11 +396,12 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if ((row->count = _spans(*y, row->height, row->spans, ROW_ROOM))) return true;
   return false;
 }
-// Whether the text at i, up to where a line may end, would fit in the whole width.
-- (bool)wordFits_:(NSUInteger)i end:(NSUInteger)end {
-  CGFloat x = _advance[i];
+// Whether the text at i, up to where a line may end, would fit in a line of the whole width.
+- (bool)wordFits_:(NSUInteger)i end:(NSUInteger)end style:(NSParagraphStyle *)style first:(bool)first {
+  CGFloat right = style.tailIndent > 0 ? fmin(style.tailIndent, _size.width) : _size.width + style.tailIndent;
+  CGFloat room = right - (first ? style.firstLineHeadIndent : style.headIndent), x = _advance[i];
   while (++i < end && ![self canBreakBefore_:i]) x += _advance[i];
-  return x <= _size.width;
+  return x <= room;
 }
 // The row's lines stand on one baseline, and are as high as the highest. Its height.
 - (CGFloat)closeRow_:(Row *)row {
@@ -475,7 +476,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
           i = end;
           break;
         }
-        if (_spans && !byCharacter && breakAt == at && [self wordFits_:at end:end]) {
+        if (_spans && !byCharacter && breakAt == at && [self wordFits_:at end:end style:style first:at == start]) {
           stop = at;  // too narrow a place: the word goes into the next one
         } else if (byCharacter || breakAt == at) {
           if (!byCharacter) _brokeWord = YES;
