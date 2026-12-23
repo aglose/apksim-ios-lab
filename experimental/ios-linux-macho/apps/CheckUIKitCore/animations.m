@@ -260,6 +260,54 @@ static void links(void) {
   CHECK(slow.ticks == before, "invalidated", "%d", slow.ticks - before);
 }
 
+static CGFloat shownAlpha(CALayer *l, CGFloat *red) {
+  CGColorRef c = ((CALayer *)l.presentationLayer).backgroundColor;
+  if (red) *red = c ? CGColorGetComponents(c)[0] : -1;
+  return c ? CGColorGetAlpha(c) : -1;
+}
+// From and to no colour at all, which fades like a clear one without changing its hue.
+static void colours(void) {
+  UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  [stage addSubview:v];
+  spin(0);
+  CHECK([v.layer valueForKey:@"backgroundColor"] == nil && [v.layer valueForKeyPath:@"shadowPath"] == nil,
+        "valueForKey: of no colour", "%s", [[v.layer valueForKey:@"backgroundColor"] description].UTF8String);
+  CGFloat red = 0;
+  for (int i = 0; i < 2; i++) {
+    freeze();
+    [UIView animateWithDuration:0.4 delay:0 options:UIViewAnimationOptionCurveLinear
+                     animations:^{ v.backgroundColor = i ? nil : UIColor.redColor; } completion:nil];
+    for (int j = 1; j < 4; j++) {
+      at(j * 0.1);
+      NEAR(shownAlpha(v.layer, &red), (i ? 4 - j : j) / 4.0, 0.02, i ? "a fade to no colour" : "a fade from no colour");
+      NEAR(red, 1, 0.02, "its hue");
+    }
+    thaw();
+  }
+  CALayer *l = [CALayer layer];
+  l.frame = CGRectMake(0, 0, 50, 50);
+  [stage.layer addSublayer:l];
+  spin(0);
+  freeze();
+  l.backgroundColor = UIColor.redColor.CGColor;
+  at(0.125);
+  CGFloat a = shownAlpha(l, &red);
+  CHECK(a > 0.1 && a < 0.9 && fabs(red - 1) < 0.02, "an implicit fade from no colour", "%g %g", a, red);
+  thaw();
+  NEAR(shownAlpha(l, NULL), 1, 0, "its end");
+  l = [CALayer layer];
+  [stage.layer addSublayer:l];
+  spin(0);
+  freeze();
+  CABasicAnimation *b = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
+  b.toValue = (__bridge id)UIColor.redColor.CGColor;
+  b.duration = 1;
+  [l addAnimation:b forKey:nil];
+  at(0.25);
+  NEAR(shownAlpha(l, &red), 0.25, 0.02, "toValue alone, from no colour");
+  thaw();
+}
+
 // A spinner: what never ends is shown at every moment.
 static void endless(void) {
   UIView *v = box();
@@ -348,6 +396,7 @@ void animations(void) {
   keyframes();
   animators();
   links();
+  colours();
   endless();
   stalls();
 }
