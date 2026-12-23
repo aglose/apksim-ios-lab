@@ -115,6 +115,9 @@ static NSString *rgba(UIColor *color) {
 - (IBAction)lights:(UIButton *)sender {
   UIWindow *window = self.view.window;
   BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+  // The catalog forgets the pictures it has decoded, and has to find them again.
+  [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidReceiveMemoryWarningNotification
+                                                      object:UIApplication.sharedApplication];
   window.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
   self.caption.text = dark ? @"Day" : @"Night";
 }
