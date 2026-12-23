@@ -512,14 +512,16 @@ static void check_shapes(void) {
 #undef SHAPE
 }
 // An observer that goes while the change is under way, here with the notice before it, or on another thread.
-@interface Leaver : NSObject
+@interface Leaver : NSObject { @public void (^then)(void); }
 @end
 @implementation Leaver
 - (void)observeValueForKeyPath:(NSString *)path
                       ofObject:(id)object
                         change:(NSDictionary *)change
                        context:(void *)context {
-  if (change[NSKeyValueChangeNotificationIsPriorKey]) [object removeObserver:self forKeyPath:path];
+  if (!change[NSKeyValueChangeNotificationIsPriorKey]) return;
+  [object removeObserver:self forKeyPath:path];
+  if (then) then();
 }
 @end
 static void leave_meanwhile(void) {
@@ -563,6 +565,16 @@ static void leave_meanwhile(void) {
   stop = YES;
   CHECK(ends());
   INT(wrong, 0);
+  // The first to hear of a change lets go of the object that a longer path starts from.
+  __block Person *start = [Person new];
+  Address *a = start.address = [Address new];
+  Watcher *far = [Watcher new];
+  l->then = ^{ @autoreleasepool { start = nil; } };
+  [a addObserver:l forKeyPath:@"city" options:PRIOR context:NULL];
+  @autoreleasepool { [start addObserver:far forKeyPath:@"address.city" options:NSKeyValueObservingOptionOld context:NULL]; }
+  __weak Person *weak = start;
+  a.city = @"Oslo";
+  CHECK(weak == nil && [[far take] isEqual:@""]);
 }
 void check_kvo(void) {
   enum { BOTH = NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld };

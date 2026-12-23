@@ -300,6 +300,8 @@ static void will(id self, NSString *key, NSKeyValueChange kind, NSIndexSet *inde
   pthread_setspecific(changes_key, c);
   for (_APXObservance *w in c->wholes) {
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    [c->olds addObject:d];
+    if (w->_gone) continue;  // since the notice to the one before, and its object too, perhaps
     BOOL mine = kind != NSKeyValueChangeSetting && w->_object == self && [w->_path isEqualToString:key];
     [d setObject:@(mine ? kind : NSKeyValueChangeSetting) forKey:NSKeyValueChangeKindKey];
     if (mine && indexes) [d setObject:indexes forKey:NSKeyValueChangeIndexesKey];
@@ -311,7 +313,6 @@ static void will(id self, NSString *key, NSKeyValueChange kind, NSIndexSet *inde
     }
     if (mine && new_set && w->_options & NSKeyValueObservingOptionNew)
       [d setObject:new_set forKey:NSKeyValueChangeNewKey];
-    [c->olds addObject:d];
     if (w->_options & NSKeyValueObservingOptionPrior) {
       NSMutableDictionary *prior = [NSMutableDictionary dictionaryWithDictionary:d];
       [prior setObject:@YES forKey:NSKeyValueChangeNotificationIsPriorKey];
