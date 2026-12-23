@@ -556,9 +556,40 @@ static void later_tls(void) {
     if (n < 0) break;
   }
 }
+// A call that waits returns when another thread closes the stream.
+static void closed_by_another(void) {
+  int two[2];
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFReadStreamRef r, bound;
+  CFWriteStreamRef w;
+  CFStreamCreatePairWithSocket(NULL, two[0], &r, NULL);
+  CFStreamCreateBoundPair(NULL, &bound, &w, 4);
+  NSInputStream *in = CFBridgingRelease(r), *other = CFBridgingRelease(bound);
+  NSOutputStream *out = CFBridgingRelease(w);
+  for (NSStream *s in @[ in, other, out ]) [s open];
+  EQI([out write:(const uint8_t *)"full" maxLength:4], 4);
+  __block NSInteger read = 1, wrote = 1;
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    uint8_t c;
+    read = [in read:&c maxLength:1];
+  });
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ wrote = [out write:(const uint8_t *)"!" maxLength:1]; });
+  Wait(0.2, ^{ return NO; });
+  EQI(read + wrote, 2);
+  [in close];
+  [out close];
+  Wait(5, ^{ return (BOOL)(read < 1 && wrote < 1); });
+  EQI(read, -1);
+  EQI(wrote, -1);
+  EQI(in.streamStatus, NSStreamStatusClosed);
+  EQI(out.streamStatus, NSStreamStatusClosed);
+  close(two[0]);
+  close(two[1]);
+}
 void CheckSocketStreams(void) {
   plain_streams();
   later_tls();
+  closed_by_another();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
   Talk *t = [[Talk alloc] initTo:plain.host port:plain.port.intValue saying:ask];
