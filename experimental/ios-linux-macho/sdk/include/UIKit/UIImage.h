@@ -1,6 +1,7 @@
 #ifndef UIIMAGE_H
 #define UIIMAGE_H
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreImage/CoreImage.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIFont.h>
@@ -25,7 +26,6 @@ typedef NS_ENUM(NSInteger, UIImageRenderingMode) {
   UIImageRenderingModeAlwaysTemplate,
 };
 
-@class CIImage;
 @interface UIImage : NSObject <NSSecureCoding>
 + (UIImage *)systemImageNamed:(NSString *)name;
 + (UIImage *)systemImageNamed:(NSString *)name withConfiguration:(UIImageConfiguration *)configuration;

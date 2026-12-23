@@ -4,6 +4,7 @@
 #import "UIKitCore_Private.h"
 #include <math.h>
 #include <string.h>
+#include <objc/message.h>
 
 BOOL ApxViewAnimationActive;
 static NSMutableArray<ApxAnimState *> *gStack;
@@ -254,12 +255,12 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   NSString *name = s->_name;
   void *context = s->_context;
   if (start && [target respondsToSelector:start]) {
-    ((void (*)(id, SEL, id, void *))[target methodForSelector:start])(target, start, name, context);
+    ((void (*)(id, SEL, id, void *))objc_msgSend)(target, start, name, context);
   }
   if (stop && target) {
     s->_completion = ^(BOOL finished) {
       if (![target respondsToSelector:stop]) return;
-      ((void (*)(id, SEL, id, id, void *))[target methodForSelector:stop])(target, stop, name, @(finished), context);
+      ((void (*)(id, SEL, id, id, void *))objc_msgSend)(target, stop, name, @(finished), context);
     };
   }
   ApxAnimPop();

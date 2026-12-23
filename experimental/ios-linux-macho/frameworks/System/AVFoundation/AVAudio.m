@@ -3,6 +3,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import "ApxSystem_Private.h"
 #import "AudioFile_Private.h"
+#include <objc/message.h>
 
 #define K(type, name) type const name = @ #name;
 K(NSString *, AVFormatIDKey)
@@ -461,7 +462,7 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   __weak AVSpeechSynthesizer *weak = self;
   _next = ApxAfter(seconds, ^{
     AVSpeechSynthesizer *s = weak;
-    if (s) ((void (*)(id, SEL))[s methodForSelector:step])(s, step);
+    if (s) ((void (*)(id, SEL))objc_msgSend)(s, step);
   });
 }
 - (BOOL)isSpeaking { return _queue.count > 0; }

@@ -8,6 +8,7 @@
 #import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
+#include <objc/message.h>
 
 @interface UIImage () {
   CGImageRef _cg;
@@ -617,9 +618,7 @@ void UIImageWriteToSavedPhotosAlbum(UIImage *image, id target, SEL selector, voi
   apx_gap("UIImageWriteToSavedPhotosAlbum: there is no photo library; reported as saved");
   if (!target || !selector) return;
   dispatch_async(dispatch_get_main_queue(), ^{
-    void (*done)(id, SEL, UIImage *, NSError *, void *) =
-        (void (*)(id, SEL, UIImage *, NSError *, void *))[target methodForSelector:selector];
-    done(target, selector, image, nil, context);
+    ((void (*)(id, SEL, UIImage *, NSError *, void *))objc_msgSend)(target, selector, image, nil, context);
   });
 }
 

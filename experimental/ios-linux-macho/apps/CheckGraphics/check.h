@@ -45,3 +45,4 @@ void colors_and_fonts(void);
 void text(void);
 void core_text(void);
 void images(void);
+void filters(void);
