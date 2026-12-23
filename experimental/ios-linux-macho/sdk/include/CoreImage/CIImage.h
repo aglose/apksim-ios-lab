@@ -5,7 +5,7 @@
 #import <ImageIO/CGImageProperties.h>
 @class CIColor, CIFilter;
 NS_ASSUME_NONNULL_BEGIN
-typedef int CIFormat;
+typedef int CIFormat NS_TYPED_EXTENSIBLE_ENUM;
 FOUNDATION_EXPORT CIFormat kCIFormatARGB8, kCIFormatBGRA8, kCIFormatRGBA8, kCIFormatABGR8;
 typedef NSString *CIImageOption NS_TYPED_ENUM;
 FOUNDATION_EXPORT CIImageOption const kCIImageColorSpace, kCIImageProperties, kCIImageApplyOrientationProperty;
@@ -27,18 +27,19 @@ FOUNDATION_EXPORT CIImageOption const kCIImageColorSpace, kCIImageProperties, kC
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url;
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url options:(nullable NSDictionary<CIImageOption, id> *)options;
 - (instancetype)initWithColor:(CIColor *)color;
-- (CIImage *)imageByApplyingTransform:(CGAffineTransform)matrix;
-- (CIImage *)imageByApplyingOrientation:(int)orientation;
-- (CIImage *)imageByApplyingCGOrientation:(CGImagePropertyOrientation)orientation;
-- (CGAffineTransform)imageTransformForOrientation:(int)orientation;
-- (CIImage *)imageByCompositingOverImage:(CIImage *)destination;
-- (CIImage *)imageByCroppingToRect:(CGRect)rect;
-- (CIImage *)imageByClampingToExtent;
-- (CIImage *)imageByClampingToRect:(CGRect)rect;
-- (CIImage *)imageByApplyingFilter:(NSString *)name withInputParameters:(nullable NSDictionary<NSString *, id> *)parameters;
-- (CIImage *)imageByApplyingFilter:(NSString *)name;
-- (CIImage *)imageByApplyingGaussianBlurWithSigma:(double)sigma;
-- (CIImage *)imageBySettingAlphaOneInExtent:(CGRect)extent;
+- (CIImage *)imageByApplyingTransform:(CGAffineTransform)matrix NS_SWIFT_NAME(transformed(by:));
+- (CIImage *)imageByApplyingOrientation:(int)orientation NS_SWIFT_NAME(oriented(forExifOrientation:));
+- (CIImage *)imageByApplyingCGOrientation:(CGImagePropertyOrientation)orientation NS_SWIFT_NAME(oriented(_:));
+- (CGAffineTransform)imageTransformForOrientation:(int)orientation NS_SWIFT_NAME(orientationTransform(forExifOrientation:));
+- (CIImage *)imageByCompositingOverImage:(CIImage *)destination NS_SWIFT_NAME(composited(over:));
+- (CIImage *)imageByCroppingToRect:(CGRect)rect NS_SWIFT_NAME(cropped(to:));
+- (CIImage *)imageByClampingToExtent NS_SWIFT_NAME(clampedToExtent());
+- (CIImage *)imageByClampingToRect:(CGRect)rect NS_SWIFT_NAME(clamped(to:));
+- (CIImage *)imageByApplyingFilter:(NSString *)name withInputParameters:(nullable NSDictionary<NSString *, id> *)parameters
+    NS_SWIFT_NAME(applyingFilter(_:parameters:));
+- (CIImage *)imageByApplyingFilter:(NSString *)name NS_SWIFT_NAME(applyingFilter(_:));
+- (CIImage *)imageByApplyingGaussianBlurWithSigma:(double)sigma NS_SWIFT_NAME(applyingGaussianBlur(sigma:));
+- (CIImage *)imageBySettingAlphaOneInExtent:(CGRect)extent NS_SWIFT_NAME(settingAlphaOne(in:));
 @property (nonatomic, readonly) CGRect extent;
 @property (atomic, readonly) NSDictionary<NSString *, id> *properties;
 @property (atomic, readonly, nullable) NSURL *url;

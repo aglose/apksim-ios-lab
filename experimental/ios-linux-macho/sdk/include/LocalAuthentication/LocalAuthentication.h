@@ -52,7 +52,7 @@ FOUNDATION_EXPORT const NSTimeInterval LATouchIDAuthenticationMaximumAllowableRe
 @property (nonatomic, readonly) LABiometryType biometryType;
 @property (nonatomic, nullable, readonly) NSData *evaluatedPolicyDomainState;
 @property (nonatomic, nullable) NSNumber *maxBiometryFailures;
-- (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError *__autoreleasing *_Nullable)error;
+- (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError *__autoreleasing *_Nullable)error __attribute__((swift_error(none)));
 - (void)evaluatePolicy:(LAPolicy)policy
        localizedReason:(NSString *)localizedReason
                  reply:(void (^)(BOOL success, NSError *_Nullable error))reply;

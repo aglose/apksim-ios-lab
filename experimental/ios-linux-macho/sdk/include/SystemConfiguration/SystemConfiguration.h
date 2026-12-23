@@ -9,6 +9,6 @@ enum {
 };
 CF_EXTERN_C_BEGIN
 int SCError(void);
-const char *SCErrorString(int status);
+const char *_Nonnull SCErrorString(int status);
 CF_EXTERN_C_END
 #endif

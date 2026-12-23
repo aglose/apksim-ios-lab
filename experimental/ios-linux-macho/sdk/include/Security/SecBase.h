@@ -1,6 +1,8 @@
 #ifndef APX_SECBASE_H
 #define APX_SECBASE_H
 #include <CoreFoundation/CoreFoundation.h>
+CF_ASSUME_NONNULL_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 typedef struct CF_BRIDGED_TYPE(id) __SecCertificate *SecCertificateRef;
 typedef struct CF_BRIDGED_TYPE(id) __SecIdentity *SecIdentityRef;
 typedef struct CF_BRIDGED_TYPE(id) __SecKey *SecKeyRef;
@@ -48,6 +50,8 @@ enum {
   errSecCertificateValidityPeriodTooLong = -67901,
 };
 CF_EXTERN_C_BEGIN
-CFStringRef SecCopyErrorMessageString(OSStatus status, void *reserved);
+CFStringRef _Nullable SecCopyErrorMessageString(OSStatus status, void *_Nullable reserved);
 CF_EXTERN_C_END
+CF_IMPLICIT_BRIDGING_DISABLED
+CF_ASSUME_NONNULL_END
 #endif

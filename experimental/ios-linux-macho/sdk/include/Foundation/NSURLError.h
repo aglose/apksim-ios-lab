@@ -9,7 +9,8 @@ FOUNDATION_EXPORT NSString *const NSURLErrorFailingURLStringErrorKey;
 FOUNDATION_EXPORT NSString *const NSURLErrorFailingURLPeerTrustErrorKey;
 FOUNDATION_EXPORT NSString *const NSErrorFailingURLStringKey;
 FOUNDATION_EXPORT NSString *const NSURLSessionDownloadTaskResumeData;
-typedef NS_ERROR_ENUM(NSURLErrorDomain, NSURLErrorCode) {
+FOUNDATION_EXPORT NSString *const NSURLErrorBackgroundTaskCancelledReasonKey, *const NSURLErrorNetworkUnavailableReasonKey;
+NS_ENUM(NSInteger) {
   NSURLErrorUnknown = -1,
   NSURLErrorCancelled = -999,
   NSURLErrorBadURL = -1000,

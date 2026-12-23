@@ -4,7 +4,7 @@
 #include <CoreAudioTypes/CoreAudioTypes.h>
 typedef UInt32 SystemSoundID;
 typedef UInt32 AudioServicesPropertyID;
-typedef void (*AudioServicesSystemSoundCompletionProc)(SystemSoundID ssID, void *clientData);
+typedef void (*AudioServicesSystemSoundCompletionProc)(SystemSoundID ssID, void *_Nullable clientData);
 enum {
   kAudioServicesNoError = 0,
   kAudioServicesUnsupportedPropertyError = 'pty?',
@@ -26,21 +26,23 @@ enum {
   kAudioFileUnsupportedDataFormatError = 'fmt?',
   kAudioFileInvalidFileError = 'dta?',
 };
+CF_ASSUME_NONNULL_BEGIN
 CF_EXTERN_C_BEGIN
 OSStatus AudioServicesCreateSystemSoundID(CFURLRef inFileURL, SystemSoundID *outSystemSoundID);
 OSStatus AudioServicesDisposeSystemSoundID(SystemSoundID inSystemSoundID);
 void AudioServicesPlaySystemSound(SystemSoundID inSystemSoundID);
 void AudioServicesPlayAlertSound(SystemSoundID inSystemSoundID);
-void AudioServicesPlaySystemSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
-void AudioServicesPlayAlertSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
-OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID inSystemSoundID, CFRunLoopRef inRunLoop,
-                                               CFStringRef inRunLoopMode,
+void AudioServicesPlaySystemSoundWithCompletion(SystemSoundID inSystemSoundID, void (^_Nullable inCompletionBlock)(void));
+void AudioServicesPlayAlertSoundWithCompletion(SystemSoundID inSystemSoundID, void (^_Nullable inCompletionBlock)(void));
+OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID inSystemSoundID, CFRunLoopRef _Nullable inRunLoop,
+                                               CFStringRef _Nullable inRunLoopMode,
                                                AudioServicesSystemSoundCompletionProc inCompletionRoutine,
-                                               void *inClientData);
+                                               void *_Nullable inClientData);
 void AudioServicesRemoveSystemSoundCompletion(SystemSoundID inSystemSoundID);
-OSStatus AudioServicesGetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *inSpecifier,
-                                  UInt32 *ioPropertyDataSize, void *outPropertyData);
-OSStatus AudioServicesSetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *inSpecifier,
+OSStatus AudioServicesGetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *_Nullable inSpecifier,
+                                  UInt32 *ioPropertyDataSize, void *_Nullable outPropertyData);
+OSStatus AudioServicesSetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *_Nullable inSpecifier,
                                   UInt32 inPropertyDataSize, const void *inPropertyData);
 CF_EXTERN_C_END
+CF_ASSUME_NONNULL_END
 #endif

@@ -21,7 +21,9 @@ typedef NS_OPTIONS(NSUInteger, NSNetServiceOptions) { NSNetServiceNoAutoRename =
 - (void)removeFromRunLoop:(NSRunLoop *)aRunLoop forMode:(NSRunLoopMode)mode;
 @property(nullable, assign) id<NSNetServiceDelegate> delegate;
 @property BOOL includesPeerToPeer;
-@property(readonly, copy) NSString *name, *type, *domain;
+@property(readonly, copy) NSString *name;
+@property(readonly, copy) NSString *type;
+@property(readonly, copy) NSString *domain;
 @property(nullable, readonly, copy) NSString *hostName;
 @property(nullable, readonly, copy) NSArray<NSData *> *addresses;
 @property(readonly) NSInteger port;

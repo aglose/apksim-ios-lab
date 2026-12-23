@@ -1,6 +1,7 @@
 #ifndef APX_UIUSERNOTIFICATIONSETTINGS_H
 #define APX_UIUSERNOTIFICATIONSETTINGS_H
 #import <UIKit/UIApplication.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(NSUInteger, UIUserNotificationType) {
   UIUserNotificationTypeNone = 0, UIUserNotificationTypeBadge = 1 << 0, UIUserNotificationTypeSound = 1 << 1,
   UIUserNotificationTypeAlert = 1 << 2,
@@ -16,7 +17,8 @@ typedef NS_ENUM(NSUInteger, UIUserNotificationActionContext) {
 };
 UIKIT_EXTERN NSString *const UIUserNotificationTextInputActionButtonTitleKey, *const UIUserNotificationActionResponseTypedTextKey;
 @interface UIUserNotificationAction : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
-@property (nonatomic, copy, readonly) NSString *identifier, *title;
+@property(nonatomic, copy, readonly, nullable) NSString *identifier;
+@property(nonatomic, copy, readonly, nullable) NSString *title;
 @property (nonatomic, readonly) UIUserNotificationActionBehavior behavior;
 @property (nonatomic, copy, readonly) NSDictionary *parameters;
 @property (nonatomic, readonly) UIUserNotificationActivationMode activationMode;
@@ -24,7 +26,8 @@ UIKIT_EXTERN NSString *const UIUserNotificationTextInputActionButtonTitleKey, *c
 @property (nonatomic, readonly, getter=isDestructive) BOOL destructive;
 @end
 @interface UIMutableUserNotificationAction : UIUserNotificationAction
-@property (nonatomic, copy) NSString *identifier, *title;
+@property(nonatomic, copy, nullable) NSString *identifier;
+@property(nonatomic, copy, nullable) NSString *title;
 @property (nonatomic) UIUserNotificationActionBehavior behavior;
 @property (nonatomic, copy) NSDictionary *parameters;
 @property (nonatomic) UIUserNotificationActivationMode activationMode;
@@ -32,16 +35,17 @@ UIKIT_EXTERN NSString *const UIUserNotificationTextInputActionButtonTitleKey, *c
 @property (nonatomic, getter=isDestructive) BOOL destructive;
 @end
 @interface UIUserNotificationCategory : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
-@property (nonatomic, copy, readonly) NSString *identifier;
-- (NSArray<UIUserNotificationAction *> *)actionsForContext:(UIUserNotificationActionContext)context;
+@property(nonatomic, copy, readonly, nullable) NSString *identifier;
+- (NSArray<UIUserNotificationAction *> *_Nullable)actionsForContext:(UIUserNotificationActionContext)context;
 @end
 @interface UIMutableUserNotificationCategory : UIUserNotificationCategory
-@property (nonatomic, copy) NSString *identifier;
-- (void)setActions:(NSArray<UIUserNotificationAction *> *)actions forContext:(UIUserNotificationActionContext)context;
+@property(nonatomic, copy, nullable) NSString *identifier;
+- (void)setActions:(NSArray<UIUserNotificationAction *> *_Nullable)actions forContext:(UIUserNotificationActionContext)context;
 @end
 @interface UIUserNotificationSettings : NSObject
-+ (instancetype)settingsForTypes:(UIUserNotificationType)types categories:(NSSet<UIUserNotificationCategory *> *)categories;
++ (instancetype)settingsForTypes:(UIUserNotificationType)types categories:(NSSet<UIUserNotificationCategory *> *_Nullable)categories;
 @property (nonatomic, readonly) UIUserNotificationType types;
-@property (nonatomic, copy, readonly) NSSet<UIUserNotificationCategory *> *categories;
+@property(nonatomic, copy, readonly, nullable) NSSet<UIUserNotificationCategory *> *categories;
 @end
+NS_ASSUME_NONNULL_END
 #endif

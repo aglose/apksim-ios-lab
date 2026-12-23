@@ -8,7 +8,12 @@ FOUNDATION_EXPORT NSString *const NSMigratePersistentStoresAutomaticallyOption,
     *const NSInferMappingModelAutomaticallyOption;
 FOUNDATION_EXPORT NSNotificationName const NSManagedObjectContextDidSaveNotification,
     NSManagedObjectContextWillSaveNotification, NSManagedObjectContextObjectsDidChangeNotification;
-FOUNDATION_EXPORT NSString *const NSInsertedObjectsKey, *const NSUpdatedObjectsKey, *const NSDeletedObjectsKey;
+FOUNDATION_EXPORT NSString *const NSInsertedObjectsKey, *const NSUpdatedObjectsKey, *const NSDeletedObjectsKey,
+    *const NSRefreshedObjectsKey;
+FOUNDATION_EXPORT NSString *const NSValidationObjectErrorKey, *const NSValidationKeyErrorKey,
+    *const NSValidationPredicateErrorKey, *const NSValidationValueErrorKey,
+    *const NSAffectedStoresErrorKey, *const NSAffectedObjectsErrorKey,
+    *const NSPersistentStoreSaveConflictsErrorKey, *const NSDetailedErrorsKey;
 enum {
   NSCoreDataError = 134060,
   NSPersistentStoreIncompatibleVersionHashError = 134100,
@@ -23,15 +28,22 @@ enum {
                                        inManagedObjectContext:(NSManagedObjectContext *)context;
 @property (nullable, copy) NSString *name;
 @end
-@interface NSManagedObjectID : NSObject <NSCopying>
+// What a fetch hands out: objects, their ids, dictionaries or a count.
+@protocol NSFetchRequestResult <NSObject>
 @end
-@interface NSManagedObject : NSObject
+@interface NSNumber (NSFetchedResultSupport) <NSFetchRequestResult>
+@end
+@interface NSDictionary (NSFetchedResultSupport) <NSFetchRequestResult>
+@end
+@interface NSManagedObjectID : NSObject <NSCopying, NSFetchRequestResult>
+@end
+@interface NSManagedObject : NSObject <NSFetchRequestResult>
 - (instancetype)initWithContext:(NSManagedObjectContext *)moc;
 @property (nullable, nonatomic, readonly, assign) NSManagedObjectContext *managedObjectContext;
 @property (nonatomic, readonly) NSManagedObjectID *objectID;
 @property (nonatomic, readonly, strong) NSEntityDescription *entity;
 @end
-@interface NSFetchRequest<__covariant ResultType> : NSObject <NSCopying>
+@interface NSFetchRequest<__covariant ResultType : id<NSFetchRequestResult>> : NSObject <NSCopying>
 + (instancetype)fetchRequestWithEntityName:(NSString *)entityName;
 - (instancetype)initWithEntityName:(NSString *)entityName;
 @property (nullable, nonatomic) NSEntityDescription *entity;
@@ -58,11 +70,12 @@ enum {
                                                               error:(NSError **)error;
 @end
 typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
-  NSPrivateQueueConcurrencyType = 0x01,
-  NSMainQueueConcurrencyType = 0x02,
+  NSPrivateQueueConcurrencyType NS_SWIFT_NAME(privateQueueConcurrencyType) = 0x01,
+  NSMainQueueConcurrencyType NS_SWIFT_NAME(mainQueueConcurrencyType) = 0x02,
 };
 @interface NSManagedObjectContext : NSObject
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)ct;
+@property (nonatomic, readonly) NSManagedObjectContextConcurrencyType concurrencyType;
 @property (nullable) NSPersistentStoreCoordinator *persistentStoreCoordinator;
 @property (nullable) NSManagedObjectContext *parentContext;
 @property (nullable, copy) NSString *name;
@@ -70,10 +83,11 @@ typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
 @property (nonatomic, readonly) BOOL hasChanges;
 @property (nonatomic) BOOL automaticallyMergesChangesFromParent;
 @property id mergePolicy;
-- (void)performBlock:(void (^)(void))block;
+- (void)performBlock:(void (^)(void))block NS_SWIFT_NAME(perform(_:));
 - (void)performBlockAndWait:(void (^)(void))block;
 - (nullable NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error;
-- (NSUInteger)countForFetchRequest:(NSFetchRequest *)request error:(NSError **)error;
+- (NSUInteger)countForFetchRequest:(NSFetchRequest *)request error:(NSError **)error
+    __attribute__((swift_error(nonnull_error)));
 - (void)insertObject:(NSManagedObject *)object;
 - (void)deleteObject:(NSManagedObject *)object;
 - (void)reset;
@@ -118,7 +132,7 @@ typedef NS_ENUM(NSUInteger, NSFetchedResultsChangeType) {
   NSFetchedResultsChangeDelete = 2,
   NSFetchedResultsChangeMove = 3,
   NSFetchedResultsChangeUpdate = 4,
-};
+} NS_SWIFT_NAME(NSFetchedResultsChangeType);
 @class NSFetchedResultsController;
 @protocol NSFetchedResultsControllerDelegate <NSObject>
 @optional
@@ -134,13 +148,13 @@ typedef NS_ENUM(NSUInteger, NSFetchedResultsChangeType) {
              atIndex:(NSUInteger)sectionIndex
        forChangeType:(NSFetchedResultsChangeType)type;
 @end
-@interface NSFetchedResultsController<ResultType> : NSObject
-- (instancetype)initWithFetchRequest:(NSFetchRequest *)fetchRequest
+@interface NSFetchedResultsController<ResultType : id<NSFetchRequestResult>> : NSObject
+- (instancetype)initWithFetchRequest:(NSFetchRequest<ResultType> *)fetchRequest
                 managedObjectContext:(NSManagedObjectContext *)context
                   sectionNameKeyPath:(nullable NSString *)sectionNameKeyPath
                            cacheName:(nullable NSString *)name;
 - (BOOL)performFetch:(NSError **)error;
-@property (nonatomic, readonly) NSFetchRequest *fetchRequest;
+@property (nonatomic, readonly) NSFetchRequest<ResultType> *fetchRequest;
 @property (nonatomic, readonly) NSManagedObjectContext *managedObjectContext;
 @property (nullable, nonatomic, weak) id<NSFetchedResultsControllerDelegate> delegate;
 @property (nullable, nonatomic, readonly) NSArray<ResultType> *fetchedObjects;

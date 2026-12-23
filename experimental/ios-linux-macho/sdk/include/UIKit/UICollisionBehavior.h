@@ -1,12 +1,14 @@
 #ifndef APX_UICOLLISIONBEHAVIOR_H
 #define APX_UICOLLISIONBEHAVIOR_H
 #import <UIKit/UIDynamicBehavior.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UICollisionBehavior;
 typedef NS_OPTIONS(NSUInteger, UICollisionBehaviorMode) {
   UICollisionBehaviorModeItems = 1 << 0,
   UICollisionBehaviorModeBoundaries = 1 << 1,
   UICollisionBehaviorModeEverything = NSUIntegerMax
-};
+} NS_SWIFT_NAME(UICollisionBehavior.Mode);
+NS_SWIFT_UI_ACTOR
 @protocol UICollisionBehaviorDelegate <NSObject>
 @optional
 - (void)collisionBehavior:(UICollisionBehavior *)behavior
@@ -18,12 +20,13 @@ typedef NS_OPTIONS(NSUInteger, UICollisionBehaviorMode) {
                  withItem:(id<UIDynamicItem>)item2;
 - (void)collisionBehavior:(UICollisionBehavior *)behavior
       beganContactForItem:(id<UIDynamicItem>)item
-   withBoundaryIdentifier:(id<NSCopying>)identifier
+   withBoundaryIdentifier:(nullable id<NSCopying>)identifier
                   atPoint:(CGPoint)p;
 - (void)collisionBehavior:(UICollisionBehavior *)behavior
       endedContactForItem:(id<UIDynamicItem>)item
-   withBoundaryIdentifier:(id<NSCopying>)identifier;
+   withBoundaryIdentifier:(nullable id<NSCopying>)identifier;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UICollisionBehavior : UIDynamicBehavior
 - (instancetype)initWithItems:(NSArray<id<UIDynamicItem>> *)items NS_DESIGNATED_INITIALIZER;
 - (void)addItem:(id<UIDynamicItem>)item;
@@ -34,10 +37,11 @@ typedef NS_OPTIONS(NSUInteger, UICollisionBehaviorMode) {
 - (void)setTranslatesReferenceBoundsIntoBoundaryWithInsets:(UIEdgeInsets)insets;
 - (void)addBoundaryWithIdentifier:(id<NSCopying>)identifier forPath:(UIBezierPath *)bezierPath;
 - (void)addBoundaryWithIdentifier:(id<NSCopying>)identifier fromPoint:(CGPoint)p1 toPoint:(CGPoint)p2;
-- (UIBezierPath *)boundaryWithIdentifier:(id<NSCopying>)identifier;
+- (nullable UIBezierPath *)boundaryWithIdentifier:(id<NSCopying>)identifier;
 - (void)removeBoundaryWithIdentifier:(id<NSCopying>)identifier;
-@property(nonatomic, readonly, copy) NSArray<id<NSCopying>> *boundaryIdentifiers;
+@property(nonatomic, readonly, copy, nullable) NSArray<id<NSCopying>> *boundaryIdentifiers;
 - (void)removeAllBoundaries;
-@property(nonatomic, weak, readwrite) id<UICollisionBehaviorDelegate> collisionDelegate;
+@property(nonatomic, weak, readwrite, nullable) id<UICollisionBehaviorDelegate> collisionDelegate;
 @end
+NS_ASSUME_NONNULL_END
 #endif

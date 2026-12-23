@@ -2,24 +2,29 @@
 #define APX_UNIFORMTYPEIDENTIFIERS_H
 #import <Foundation/Foundation.h>
 NS_ASSUME_NONNULL_BEGIN
-FOUNDATION_EXPORT NSString *const UTTagClassFilenameExtension, *const UTTagClassMIMEType;
+FOUNDATION_EXPORT NS_REFINED_FOR_SWIFT NSString *const UTTagClassFilenameExtension, *const UTTagClassMIMEType;
+// In Swift, UTType is a structure that the overlay has.
+NS_SWIFT_NAME(UTTypeReference)
+__attribute__((swift_bridge("UniformTypeIdentifiers.UTType")))
 @interface UTType : NSObject <NSCopying, NSSecureCoding>
-+ (nullable instancetype)typeWithIdentifier:(NSString *)identifier;
-+ (nullable instancetype)typeWithFilenameExtension:(NSString *)filenameExtension;
-+ (nullable instancetype)typeWithFilenameExtension:(NSString *)filenameExtension conformingToType:(UTType *)supertype;
-+ (nullable instancetype)typeWithMIMEType:(NSString *)mimeType;
-+ (nullable instancetype)typeWithMIMEType:(NSString *)mimeType conformingToType:(UTType *)supertype;
++ (nullable instancetype)typeWithIdentifier:(NSString *)identifier NS_SWIFT_NAME(init(_:));
++ (nullable instancetype)typeWithFilenameExtension:(NSString *)filenameExtension NS_SWIFT_NAME(init(filenameExtension:));
++ (nullable instancetype)typeWithFilenameExtension:(NSString *)filenameExtension conformingToType:(UTType *)supertype
+    NS_SWIFT_NAME(init(filenameExtension:conformingTo:));
++ (nullable instancetype)typeWithMIMEType:(NSString *)mimeType NS_SWIFT_NAME(init(mimeType:));
++ (nullable instancetype)typeWithMIMEType:(NSString *)mimeType conformingToType:(UTType *)supertype
+    NS_SWIFT_NAME(init(mimeType:conformingTo:));
 + (nullable instancetype)typeWithTag:(NSString *)tag
                             tagClass:(NSString *)tagClass
-                    conformingToType:(nullable UTType *)supertype;
+                    conformingToType:(nullable UTType *)supertype NS_SWIFT_NAME(init(tag:tagClass:conformingTo:));
 + (NSArray<UTType *> *)typesWithTag:(NSString *)tag
                            tagClass:(NSString *)tagClass
-                   conformingToType:(nullable UTType *)supertype;
+                   conformingToType:(nullable UTType *)supertype NS_REFINED_FOR_SWIFT;
 // The app's own types, from UTExportedTypeDeclarations and UTImportedTypeDeclarations.
-+ (UTType *)exportedTypeWithIdentifier:(NSString *)identifier;
-+ (UTType *)exportedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parentType;
-+ (UTType *)importedTypeWithIdentifier:(NSString *)identifier;
-+ (UTType *)importedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parentType;
++ (UTType *)exportedTypeWithIdentifier:(NSString *)identifier NS_REFINED_FOR_SWIFT;
++ (UTType *)exportedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parentType NS_REFINED_FOR_SWIFT;
++ (UTType *)importedTypeWithIdentifier:(NSString *)identifier NS_REFINED_FOR_SWIFT;
++ (UTType *)importedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parentType NS_REFINED_FOR_SWIFT;
 @property (readonly) NSString *identifier;
 @property (readonly, nullable) NSString *preferredFilenameExtension;
 @property (readonly, nullable) NSString *preferredMIMEType;
@@ -28,14 +33,14 @@ FOUNDATION_EXPORT NSString *const UTTagClassFilenameExtension, *const UTTagClass
 @property (readonly, nullable) NSURL *referenceURL;
 @property (readonly, getter=isDynamic) BOOL dynamic;
 @property (readonly, getter=isDeclared) BOOL declared;
-@property (readonly, getter=isPublicType) BOOL publicType;
+@property (readonly, getter=isPublicType) BOOL publicType NS_SWIFT_NAME(isPublic);
 @property (readonly) NSDictionary<NSString *, NSArray<NSString *> *> *tags;
 @property (readonly) NSSet<UTType *> *supertypes;
 - (BOOL)conformsToType:(UTType *)type;
 - (BOOL)isSupertypeOfType:(UTType *)type;
 - (BOOL)isSubtypeOfType:(UTType *)type;
 @end
-FOUNDATION_EXPORT UTType
+FOUNDATION_EXPORT NS_REFINED_FOR_SWIFT UTType
     *const UTTypeItem, *const UTTypeContent, *const UTTypeCompositeContent, *const UTTypeData, *const UTTypeDirectory,
     *const UTTypeFolder, *const UTTypeVolume, *const UTTypeSymbolicLink, *const UTTypeResolvable,
     *const UTTypePackage, *const UTTypeBundle, *const UTTypeApplication, *const UTTypeApplicationBundle,
@@ -70,12 +75,12 @@ FOUNDATION_EXPORT UTType
     *const UTTypeQuickLookGenerator, *const UTTypeXPCService, *const UTTypeApplicationExtension,
     *const UTTypeUnixExecutable, *const UTTypeEXE, *const UTTypeSystemPreferencesPane;
 @interface NSString (UTAdditions)
-- (NSString *)stringByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType;
-- (NSString *)stringByAppendingPathExtensionForType:(UTType *)contentType;
+- (NSString *)stringByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+- (NSString *)stringByAppendingPathExtensionForType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
 @end
 @interface NSURL (UTAdditions)
-- (NSURL *)URLByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType;
-- (NSURL *)URLByAppendingPathExtensionForType:(UTType *)contentType;
+- (NSURL *)URLByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+- (NSURL *)URLByAppendingPathExtensionForType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
 @end
 NS_ASSUME_NONNULL_END
 #endif

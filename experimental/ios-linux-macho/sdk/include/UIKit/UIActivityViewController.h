@@ -1,40 +1,45 @@
 #ifndef APX_UIACTIVITYVIEWCONTROLLER_H
 #define APX_UIACTIVITYVIEWCONTROLLER_H
 #import <UIKit/UIViewController.h>
-typedef NSString *UIActivityType NS_TYPED_EXTENSIBLE_ENUM;
+NS_ASSUME_NONNULL_BEGIN
+typedef NSString *UIActivityType NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(UIActivity.ActivityType);
 UIKIT_EXTERN UIActivityType const UIActivityTypePostToFacebook, UIActivityTypePostToTwitter, UIActivityTypeMessage,
     UIActivityTypeMail, UIActivityTypePrint, UIActivityTypeCopyToPasteboard, UIActivityTypeAssignToContact,
     UIActivityTypeSaveToCameraRoll, UIActivityTypeAddToReadingList, UIActivityTypeAirDrop;
-typedef NS_ENUM(NSInteger, UIActivityCategory) { UIActivityCategoryAction, UIActivityCategoryShare };
+typedef NS_ENUM(NSInteger, UIActivityCategory) { UIActivityCategoryAction, UIActivityCategoryShare } NS_SWIFT_NAME(UIActivity.Category);
+NS_SWIFT_UI_ACTOR
 @interface UIActivity : NSObject
 @property (class, nonatomic, readonly) UIActivityCategory activityCategory;
 @property (nonatomic, readonly) UIActivityType activityType;
-@property (nonatomic, readonly) NSString *activityTitle;
-@property (nonatomic, readonly) UIImage *activityImage;
+@property(nonatomic, readonly, nullable) NSString *activityTitle;
+@property(nonatomic, readonly, nullable) UIImage *activityImage;
 - (BOOL)canPerformWithActivityItems:(NSArray *)activityItems;
 - (void)prepareWithActivityItems:(NSArray *)activityItems;
 - (void)performActivity;
 - (void)activityDidFinish:(BOOL)completed;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UIActivityItemSource <NSObject>
 @required
 - (id)activityViewControllerPlaceholderItem:(UIViewController *)activityViewController;
-- (id)activityViewController:(UIViewController *)activityViewController itemForActivityType:(UIActivityType)activityType;
+- (nullable id)activityViewController:(UIViewController *)activityViewController itemForActivityType:(nullable UIActivityType)activityType;
 @end
 @interface UIActivityItemProvider : NSOperation <UIActivityItemSource>
 - (instancetype)initWithPlaceholderItem:(id)placeholderItem NS_DESIGNATED_INITIALIZER;
-@property (nonatomic, readonly) id placeholderItem;
+@property(nonatomic, readonly, nullable) id placeholderItem;
 @property (nonatomic, readonly) UIActivityType activityType;
 @property (nonatomic, readonly) id item;
 @end
-typedef void (^UIActivityViewControllerCompletionHandler)(UIActivityType activityType, BOOL completed);
-typedef void (^UIActivityViewControllerCompletionWithItemsHandler)(UIActivityType activityType, BOOL completed,
-                                                                   NSArray *returnedItems, NSError *activityError);
+typedef void (^UIActivityViewControllerCompletionHandler)(UIActivityType _Nullable activityType, BOOL completed);
+typedef void (^UIActivityViewControllerCompletionWithItemsHandler)(UIActivityType _Nullable activityType, BOOL completed,
+                                                                   NSArray *_Nullable returnedItems, NSError *_Nullable activityError);
+NS_SWIFT_UI_ACTOR
 @interface UIActivityViewController : UIViewController
 - (instancetype)initWithActivityItems:(NSArray *)activityItems
-                applicationActivities:(NSArray<__kindof UIActivity *> *)applicationActivities;
-@property (nonatomic, copy) UIActivityViewControllerCompletionWithItemsHandler completionWithItemsHandler;
-@property (nonatomic, copy) UIActivityViewControllerCompletionHandler completionHandler;  // deprecated, called without the other
-@property (nonatomic, copy) NSArray<UIActivityType> *excludedActivityTypes;
+                applicationActivities:(NSArray<__kindof UIActivity *> *_Nullable)applicationActivities;
+@property(nonatomic, copy, nullable) UIActivityViewControllerCompletionWithItemsHandler completionWithItemsHandler;
+@property(nonatomic, copy, nullable) UIActivityViewControllerCompletionHandler completionHandler;  // deprecated, called without the other
+@property(nonatomic, copy, nullable) NSArray<UIActivityType> *excludedActivityTypes;
 @end
+NS_ASSUME_NONNULL_END
 #endif

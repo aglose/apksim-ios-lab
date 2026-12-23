@@ -129,6 +129,9 @@ static NSString *serviceOf(AVMediaType type) {
 + (instancetype)photoSettings { return [self new]; }
 @end
 @implementation AVCapturePhotoOutput
+- (NSArray<NSNumber *> *)supportedFlashModes { return @[ @(AVCaptureFlashModeOff) ]; }
+- (NSArray<NSNumber *> *)availablePhotoPixelFormatTypes { return @[]; }
+- (NSArray<NSNumber *> *)availableRawPhotoPixelFormatTypes { return @[]; }
 - (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings
                         delegate:(id<AVCapturePhotoCaptureDelegate>)delegate {
   [NSException raise:NSInvalidArgumentException

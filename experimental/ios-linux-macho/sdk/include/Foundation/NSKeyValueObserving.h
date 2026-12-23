@@ -21,7 +21,7 @@ typedef NS_ENUM(NSUInteger, NSKeyValueSetMutationKind) {
   NSKeyValueIntersectSetMutation = 3,
   NSKeyValueSetSetMutation = 4
 };
-typedef NSString *NSKeyValueChangeKey;
+typedef NSString *NSKeyValueChangeKey NS_TYPED_ENUM;
 FOUNDATION_EXPORT NSKeyValueChangeKey const NSKeyValueChangeKindKey, NSKeyValueChangeNewKey, NSKeyValueChangeOldKey,
     NSKeyValueChangeIndexesKey, NSKeyValueChangeNotificationIsPriorKey;
 @interface NSObject (NSKeyValueObserving)

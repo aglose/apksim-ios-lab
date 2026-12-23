@@ -17,8 +17,9 @@ typedef struct {
   MKMapPoint origin;
   MKMapSize size;
 } MKMapRect;
-FOUNDATION_EXPORT const MKMapSize MKMapSizeWorld;
-FOUNDATION_EXPORT const MKMapRect MKMapRectWorld, MKMapRectNull;
+FOUNDATION_EXPORT const MKMapSize MKMapSizeWorld NS_SWIFT_NAME(MKMapSize.world);
+FOUNDATION_EXPORT const MKMapRect MKMapRectWorld NS_SWIFT_NAME(MKMapRect.world);
+FOUNDATION_EXPORT const MKMapRect MKMapRectNull NS_SWIFT_NAME(MKMapRect.null);
 NS_INLINE MKCoordinateSpan MKCoordinateSpanMake(CLLocationDegrees latitudeDelta, CLLocationDegrees longitudeDelta) {
   return (MKCoordinateSpan){latitudeDelta, longitudeDelta};
 }
@@ -27,24 +28,25 @@ NS_INLINE MKCoordinateRegion MKCoordinateRegionMake(CLLocationCoordinate2D cente
 }
 FOUNDATION_EXPORT MKCoordinateRegion MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2D center,
                                                                         CLLocationDistance latitudinalMeters,
-                                                                        CLLocationDistance longitudinalMeters);
-FOUNDATION_EXPORT MKMapPoint MKMapPointForCoordinate(CLLocationCoordinate2D coordinate);
-FOUNDATION_EXPORT CLLocationCoordinate2D MKCoordinateForMapPoint(MKMapPoint mapPoint);
+                                                                        CLLocationDistance longitudinalMeters)
+    NS_SWIFT_NAME(MKCoordinateRegion.init(center:latitudinalMeters:longitudinalMeters:));
+FOUNDATION_EXPORT MKMapPoint MKMapPointForCoordinate(CLLocationCoordinate2D coordinate) NS_SWIFT_NAME(MKMapPoint.init(_:));
+FOUNDATION_EXPORT CLLocationCoordinate2D MKCoordinateForMapPoint(MKMapPoint mapPoint) NS_SWIFT_NAME(getter:MKMapPoint.coordinate(self:));
 FOUNDATION_EXPORT CLLocationDistance MKMetersPerMapPointAtLatitude(CLLocationDegrees latitude);
 FOUNDATION_EXPORT double MKMapPointsPerMeterAtLatitude(CLLocationDegrees latitude);
-FOUNDATION_EXPORT CLLocationDistance MKMetersBetweenMapPoints(MKMapPoint a, MKMapPoint b);
-FOUNDATION_EXPORT MKCoordinateRegion MKCoordinateRegionForMapRect(MKMapRect rect);
+FOUNDATION_EXPORT CLLocationDistance MKMetersBetweenMapPoints(MKMapPoint a, MKMapPoint b) NS_SWIFT_NAME(MKMapPoint.distance(self:to:));
+FOUNDATION_EXPORT MKCoordinateRegion MKCoordinateRegionForMapRect(MKMapRect rect) NS_SWIFT_NAME(MKCoordinateRegion.init(_:));
 NS_INLINE MKMapPoint MKMapPointMake(double x, double y) { return (MKMapPoint){x, y}; }
 NS_INLINE MKMapSize MKMapSizeMake(double width, double height) { return (MKMapSize){width, height}; }
 NS_INLINE MKMapRect MKMapRectMake(double x, double y, double width, double height) {
   return (MKMapRect){{x, y}, {width, height}};
 }
-FOUNDATION_EXPORT BOOL MKMapRectIsNull(MKMapRect rect);
-FOUNDATION_EXPORT BOOL MKMapRectIsEmpty(MKMapRect rect);
-FOUNDATION_EXPORT MKMapRect MKMapRectUnion(MKMapRect a, MKMapRect b);
-FOUNDATION_EXPORT MKMapRect MKMapRectInset(MKMapRect rect, double dx, double dy);
-FOUNDATION_EXPORT BOOL MKMapRectContainsPoint(MKMapRect rect, MKMapPoint point);
-FOUNDATION_EXPORT BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b);
+FOUNDATION_EXPORT BOOL MKMapRectIsNull(MKMapRect rect) NS_SWIFT_NAME(getter:MKMapRect.isNull(self:));
+FOUNDATION_EXPORT BOOL MKMapRectIsEmpty(MKMapRect rect) NS_SWIFT_NAME(getter:MKMapRect.isEmpty(self:));
+FOUNDATION_EXPORT MKMapRect MKMapRectUnion(MKMapRect a, MKMapRect b) NS_SWIFT_NAME(MKMapRect.union(self:_:));
+FOUNDATION_EXPORT MKMapRect MKMapRectInset(MKMapRect rect, double dx, double dy) NS_SWIFT_NAME(MKMapRect.insetBy(self:dx:dy:));
+FOUNDATION_EXPORT BOOL MKMapRectContainsPoint(MKMapRect rect, MKMapPoint point) NS_SWIFT_NAME(MKMapRect.contains(self:_:));
+FOUNDATION_EXPORT BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b) NS_SWIFT_NAME(MKMapRect.intersects(self:_:));
 @interface NSValue (NSValueMapKitGeometryExtensions)
 + (NSValue *)valueWithMKCoordinate:(CLLocationCoordinate2D)coordinate;
 + (NSValue *)valueWithMKCoordinateSpan:(MKCoordinateSpan)span;
@@ -266,20 +268,46 @@ FOUNDATION_EXPORT NSString *const MKLaunchOptionsCameraKey, *const MKLaunchOptio
 FOUNDATION_EXPORT NSString *const MKMapItemTypeIdentifier, *const MKMapViewDefaultClusterAnnotationViewReuseIdentifier;
 FOUNDATION_EXPORT NSNotificationName const MKAnnotationCalloutInfoDidChangeNotification;
 typedef NSString *MKPointOfInterestCategory NS_TYPED_ENUM;
-FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryAirport,
-    MKPointOfInterestCategoryAmusementPark, MKPointOfInterestCategoryAquarium, MKPointOfInterestCategoryATM,
-    MKPointOfInterestCategoryBakery, MKPointOfInterestCategoryBank, MKPointOfInterestCategoryBeach,
-    MKPointOfInterestCategoryBrewery, MKPointOfInterestCategoryCafe, MKPointOfInterestCategoryCampground,
-    MKPointOfInterestCategoryCarRental, MKPointOfInterestCategoryEVCharger, MKPointOfInterestCategoryFireStation,
-    MKPointOfInterestCategoryFitnessCenter, MKPointOfInterestCategoryFoodMarket, MKPointOfInterestCategoryGasStation,
-    MKPointOfInterestCategoryHospital, MKPointOfInterestCategoryHotel, MKPointOfInterestCategoryLaundry,
-    MKPointOfInterestCategoryLibrary, MKPointOfInterestCategoryMarina, MKPointOfInterestCategoryMovieTheater,
-    MKPointOfInterestCategoryMuseum, MKPointOfInterestCategoryNationalPark, MKPointOfInterestCategoryNightlife,
-    MKPointOfInterestCategoryPark, MKPointOfInterestCategoryParking, MKPointOfInterestCategoryPharmacy,
-    MKPointOfInterestCategoryPolice, MKPointOfInterestCategoryPostOffice, MKPointOfInterestCategoryPublicTransport,
-    MKPointOfInterestCategoryRestaurant, MKPointOfInterestCategoryRestroom, MKPointOfInterestCategorySchool,
-    MKPointOfInterestCategoryStadium, MKPointOfInterestCategoryStore, MKPointOfInterestCategoryTheater,
-    MKPointOfInterestCategoryUniversity, MKPointOfInterestCategoryWinery, MKPointOfInterestCategoryZoo;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryAirport;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryAmusementPark;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryAquarium;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryATM NS_SWIFT_NAME(atm);
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryBakery;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryBank;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryBeach;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryBrewery;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryCafe;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryCampground;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryCarRental;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryEVCharger;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryFireStation;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryFitnessCenter;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryFoodMarket;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryGasStation;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryHospital;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryHotel;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryLaundry;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryLibrary;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryMarina;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryMovieTheater;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryMuseum;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryNationalPark;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryNightlife;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryPark;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryParking;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryPharmacy;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryPolice;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryPostOffice;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryPublicTransport;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryRestaurant;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryRestroom;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategorySchool;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryStadium;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryStore;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryTheater;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryUniversity;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryWinery;
+FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryZoo;
 @interface MKMapItem : NSObject
 @property (nonatomic, readonly) MKPlacemark *placemark;
 @property (nonatomic, readonly) BOOL isCurrentLocation;

@@ -111,6 +111,9 @@ CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef s) {
 CGColorSpaceRef CGColorSpaceGetBaseColorSpace(CGColorSpaceRef s) {
   return s ? (CGColorSpaceRef)((ApxCGColorSpace *)s)->base : NULL;
 }
+// Indexed spaces cannot be made here, so no space has a table. Swift's overlay asks for one.
+size_t CGColorSpaceGetColorTableCount(CGColorSpaceRef s) { return 0; }
+void CGColorSpaceGetColorTable(CGColorSpaceRef s, uint8_t *table) {}
 bool CGColorSpaceIsWideGamutRGB(CGColorSpaceRef s) { return s && ((ApxCGColorSpace *)s)->gamut == 1; }
 bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef s) { return false; }
 bool CGColorSpaceIsHDR(CGColorSpaceRef s) { return false; }

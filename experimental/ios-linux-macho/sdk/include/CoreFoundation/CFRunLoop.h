@@ -6,7 +6,7 @@ typedef struct CF_BRIDGED_MUTABLE_TYPE(id) __CFRunLoop *CFRunLoopRef;
 typedef struct CF_BRIDGED_MUTABLE_TYPE(id) __CFRunLoopSource *CFRunLoopSourceRef;
 typedef struct CF_BRIDGED_MUTABLE_TYPE(id) __CFRunLoopObserver *CFRunLoopObserverRef;
 typedef struct CF_BRIDGED_MUTABLE_TYPE(NSTimer) __CFRunLoopTimer *CFRunLoopTimerRef;
-typedef CFStringRef CFRunLoopMode;
+typedef CFStringRef CFRunLoopMode CF_TYPED_EXTENSIBLE_ENUM;
 typedef SInt32 CFRunLoopRunResult;
 enum {
   kCFRunLoopRunFinished = 1,

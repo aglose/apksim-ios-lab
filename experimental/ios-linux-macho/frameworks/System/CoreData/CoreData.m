@@ -11,7 +11,11 @@ NSNotificationName const NSManagedObjectContextDidSaveNotification = @"NSManagin
                          NSManagedObjectContextObjectsDidChangeNotification =
                              @"NSObjectsChangedInManagingContextNotification";
 NSString *const NSInsertedObjectsKey = @"inserted", *const NSUpdatedObjectsKey = @"updated",
-                *const NSDeletedObjectsKey = @"deleted";
+                *const NSDeletedObjectsKey = @"deleted", *const NSRefreshedObjectsKey = @"refreshed";
+NSString *const NSValidationObjectErrorKey = @"NSValidationErrorObject", *const NSValidationKeyErrorKey = @"NSValidationErrorKey",
+                *const NSValidationPredicateErrorKey = @"NSValidationErrorPredicate", *const NSValidationValueErrorKey = @"NSValidationErrorValue",
+                *const NSAffectedStoresErrorKey = @"NSAffectedStoresErrorKey", *const NSAffectedObjectsErrorKey = @"NSAffectedObjectsErrorKey",
+                *const NSPersistentStoreSaveConflictsErrorKey = @"conflictList", *const NSDetailedErrorsKey = @"NSDetailedErrors";
 id NSErrorMergePolicy = @"error", NSMergeByPropertyObjectTrumpMergePolicy = @"mergeByPropertyObjectTrump",
    NSMergeByPropertyStoreTrumpMergePolicy = @"mergeByPropertyStoreTrump", NSOverwriteMergePolicy = @"overwrite",
    NSRollbackMergePolicy = @"rollback";
@@ -100,6 +104,7 @@ static BOOL refuse(NSError **error) {
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)type {
   if ((self = [super init])) {
     _mergePolicy = NSErrorMergePolicy;
+    _concurrencyType = type;
     if (type != NSMainQueueConcurrencyType) _queue = dispatch_queue_create("NSManagedObjectContext", NULL);
   }
   return self;

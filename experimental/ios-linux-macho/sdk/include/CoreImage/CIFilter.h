@@ -24,7 +24,8 @@ FOUNDATION_EXPORT NSString *const kCICategoryBlur, *const kCICategoryColorAdjust
 - (void)setDefaults;
 + (nullable CIFilter *)filterWithName:(NSString *)name;
 + (nullable CIFilter *)filterWithName:(NSString *)name keysAndValues:key0, ... NS_REQUIRES_NIL_TERMINATION;
-+ (nullable CIFilter *)filterWithName:(NSString *)name withInputParameters:(nullable NSDictionary<NSString *, id> *)parameters;
++ (nullable CIFilter *)filterWithName:(NSString *)name withInputParameters:(nullable NSDictionary<NSString *, id> *)parameters
+    NS_SWIFT_NAME(init(name:parameters:));
 + (NSArray<NSString *> *)filterNamesInCategory:(nullable NSString *)category;
 + (NSArray<NSString *> *)filterNamesInCategories:(nullable NSArray<NSString *> *)categories;
 + (nullable NSString *)localizedNameForFilterName:(NSString *)name;

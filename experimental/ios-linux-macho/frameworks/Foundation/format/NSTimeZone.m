@@ -443,7 +443,17 @@ static NSTimeZone *default_zone;
   });
   return all;
 }
-+ (NSDictionary<NSString *, NSString *> *)abbreviationDictionary { return abbreviations(); }
+static NSDictionary<NSString *, NSString *> *changed_abbreviations;
++ (NSDictionary<NSString *, NSString *> *)abbreviationDictionary {
+  @synchronized(self) {
+    return changed_abbreviations ?: abbreviations();
+  }
+}
++ (void)setAbbreviationDictionary:(NSDictionary<NSString *, NSString *> *)all {
+  @synchronized(self) {
+    changed_abbreviations = [all copy];
+  }
+}
 + (NSString *)timeZoneDataVersion {
   FILE *f = fopen(ZONEINFO "tzdata.zi", "r");
   char line[64] = "", version[32] = "";

@@ -10,4 +10,8 @@
 #include <Security/SecRandom.h>
 #include <Security/SecTrust.h>
 #include <Security/SecureTransport.h>
+CF_ASSUME_NONNULL_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
+CF_IMPLICIT_BRIDGING_DISABLED
+CF_ASSUME_NONNULL_END
 #endif

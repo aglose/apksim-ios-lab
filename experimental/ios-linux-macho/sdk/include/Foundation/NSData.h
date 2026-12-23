@@ -34,7 +34,7 @@ typedef NS_ENUM(NSInteger, NSDataCompressionAlgorithm) {
   NSDataCompressionAlgorithmLZ4,
   NSDataCompressionAlgorithmLZMA,
   NSDataCompressionAlgorithmZlib
-};
+} NS_SWIFT_NAME(NSData.CompressionAlgorithm);
 
 @interface NSData : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
 @property(readonly) NSUInteger length;

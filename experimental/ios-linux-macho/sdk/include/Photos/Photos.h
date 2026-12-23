@@ -64,7 +64,7 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @property (nonatomic) BOOL includeHiddenAssets;
 @property (nonatomic) NSUInteger fetchLimit;
 @end
-@interface PHFetchResult<ObjectType> : NSObject <NSCopying, NSFastEnumeration>
+@interface PHFetchResult<__covariant ObjectType> : NSObject <NSCopying, NSFastEnumeration>
 @property (readonly) NSUInteger count;
 - (ObjectType)objectAtIndex:(NSUInteger)index;
 - (ObjectType)objectAtIndexedSubscript:(NSUInteger)idx;
@@ -112,7 +112,29 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 + (void)deleteAssets:(id<NSFastEnumeration>)assets;
 @property (nonatomic, readonly, nullable) PHObjectPlaceholder *placeholderForCreatedAsset;
 @end
-@class PHChange;
+// The library here never changes from outside, so no observer is told of one.
+@interface PHObjectChangeDetails<ObjectType : PHObject *> : NSObject
+@property (atomic, strong, readonly) ObjectType objectBeforeChanges;
+@property (atomic, strong, readonly, nullable) ObjectType objectAfterChanges;
+@property (atomic, readonly) BOOL assetContentChanged;
+@property (atomic, readonly) BOOL objectWasDeleted;
+@end
+@interface PHFetchResultChangeDetails<ObjectType : PHObject *> : NSObject
+@property (atomic, strong, readonly) PHFetchResult<ObjectType> *fetchResultBeforeChanges;
+@property (atomic, strong, readonly) PHFetchResult<ObjectType> *fetchResultAfterChanges;
+@property (atomic, assign, readonly) BOOL hasIncrementalChanges;
+@property (atomic, strong, readonly, nullable) NSIndexSet *removedIndexes, *insertedIndexes, *changedIndexes;
+@property (atomic, strong, readonly) NSArray<ObjectType> *removedObjects, *insertedObjects, *changedObjects;
+@property (atomic, assign, readonly) BOOL hasMoves;
+- (void)enumerateMovesWithBlock:(void (^)(NSUInteger fromIndex, NSUInteger toIndex))handler;
++ (instancetype)changeDetailsFromFetchResult:(PHFetchResult<ObjectType> *)fromResult
+                               toFetchResult:(PHFetchResult<ObjectType> *)toResult
+                              changedObjects:(NSArray<ObjectType> *)changedObjects;
+@end
+@interface PHChange : NSObject
+- (nullable PHObjectChangeDetails *)changeDetailsForObject:(PHObject *)object NS_REFINED_FOR_SWIFT;
+- (nullable PHFetchResultChangeDetails *)changeDetailsForFetchResult:(PHFetchResult *)object NS_REFINED_FOR_SWIFT;
+@end
 @protocol PHPhotoLibraryChangeObserver <NSObject>
 - (void)photoLibraryDidChange:(PHChange *)changeInstance;
 @end

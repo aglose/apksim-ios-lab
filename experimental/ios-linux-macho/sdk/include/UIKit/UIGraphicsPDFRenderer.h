@@ -1,6 +1,7 @@
 #ifndef UIGRAPHICSPDFRENDERER_H
 #define UIGRAPHICSPDFRENDERER_H
 #import <UIKit/UIGraphicsRenderer.h>
+NS_ASSUME_NONNULL_BEGIN
 @interface UIGraphicsPDFRendererFormat : UIGraphicsRendererFormat
 @property(nonatomic, copy) NSDictionary<NSString *, id> *documentInfo;
 @end
@@ -20,4 +21,5 @@ typedef void (^UIGraphicsPDFDrawingActions)(UIGraphicsPDFRendererContext *render
 - (BOOL)writePDFToURL:(NSURL *)url withActions:(UIGraphicsPDFDrawingActions)actions error:(NSError **)error;
 - (NSData *)PDFDataWithActions:(UIGraphicsPDFDrawingActions)actions;
 @end
+NS_ASSUME_NONNULL_END
 #endif

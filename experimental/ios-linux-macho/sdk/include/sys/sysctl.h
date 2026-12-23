@@ -20,7 +20,8 @@
 #define P_TRACED 0x800
 #define HW_MACHINE 1
 // struct kinfo_proc, of which only what apps read has a name.
-struct extern_proc { struct timeval p_starttime; void *p_vmspace, *p_sigacts; int p_flag; char p_stat; pid_t p_pid; char apx_rest[252]; };
+#define p_starttime p_un.__p_starttime
+struct extern_proc { union { struct { void *__p_forw, *__p_back; } p_st1; struct timeval __p_starttime; } p_un; void *p_vmspace, *p_sigacts; int p_flag; char p_stat; pid_t p_pid; char apx_rest[252]; };
 struct kinfo_proc { struct extern_proc kp_proc; struct { char apx_first[264]; pid_t e_ppid; char apx_rest[84]; } kp_eproc; };
 _Static_assert(sizeof(struct kinfo_proc) == 648 && __builtin_offsetof(struct kinfo_proc, kp_eproc.e_ppid) == 560, "struct kinfo_proc");
 __BEGIN_DECLS

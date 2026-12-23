@@ -1,5 +1,7 @@
 // Clang's own has the C types' limits; this adds POSIX's.
+#if __has_include_next(<limits.h>)  // clang's own, which may also be what includes this one
 #include_next <limits.h>
+#endif
 #ifndef APX_LIMITS_H
 #define APX_LIMITS_H
 #include <sys/syslimits.h>

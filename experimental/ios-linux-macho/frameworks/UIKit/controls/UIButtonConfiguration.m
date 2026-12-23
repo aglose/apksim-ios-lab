@@ -1,6 +1,8 @@
 #import "Controls_Private.h"
 
 @implementation UIBackgroundConfiguration
+- (BOOL)isEqual:(id)other { return apx_same_properties(self, other); }
+- (NSUInteger)hash { return _backgroundColor.hash; }
 + (instancetype)clearConfiguration {
   UIBackgroundConfiguration *b = [[self alloc] init];
   b.backgroundColor = UIColor.clearColor;
@@ -34,6 +36,10 @@ typedef NS_ENUM(NSInteger, ButtonLook) { LookPlain, LookTinted, LookGray, LookFi
   ButtonLook _look;
   BOOL _ownInsets;
 }
+- (BOOL)isEqual:(id)other {
+  return apx_same_properties(self, other) && ((UIButtonConfiguration *)other)->_look == _look;
+}
+- (NSUInteger)hash { return self.title.hash ^ _look; }
 + (instancetype)_apxLook:(ButtonLook)look {
   UIButtonConfiguration *c = [[self alloc] init];
   c->_look = look;

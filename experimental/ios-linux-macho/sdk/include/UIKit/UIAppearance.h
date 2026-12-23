@@ -4,6 +4,7 @@
 #import <UIKit/UIKitDefines.h>
 #ifndef UI_APPEARANCE_SELECTOR
 #define UI_APPEARANCE_SELECTOR
+NS_ASSUME_NONNULL_BEGIN
 #endif
 @class UITraitCollection;
 @protocol UIAppearanceContainer <NSObject>
@@ -15,7 +16,10 @@
 + (instancetype)appearanceForTraitCollection:(UITraitCollection *)trait
       whenContainedInInstancesOfClasses:(NSArray<Class<UIAppearanceContainer>> *)containerTypes;
 @end
+NS_ASSUME_NONNULL_END
 #import <UIKit/UIView.h>
+NS_ASSUME_NONNULL_BEGIN
 @interface UIView (UIAppearance) <UIAppearance, UIAppearanceContainer>
 @end
+NS_ASSUME_NONNULL_END
 #endif

@@ -2,6 +2,7 @@
 #define NSSTRINGDRAWING_H
 #import <UIKit/NSAttributedString.h>
 #import <UIKit/UIFont.h>
+NS_ASSUME_NONNULL_BEGIN
 @interface NSStringDrawingContext : NSObject
 @property(nonatomic) CGFloat minimumScaleFactor;
 @property(nonatomic, readonly) CGFloat actualScaleFactor;
@@ -16,9 +17,11 @@ typedef NS_OPTIONS(NSInteger, NSStringDrawingOptions) {
 };
 
 @interface NSString (NSStringDrawing)
-- (CGSize)sizeWithAttributes:(NSDictionary<NSAttributedStringKey, id> *)attrs;
-- (void)drawAtPoint:(CGPoint)point withAttributes:(NSDictionary<NSAttributedStringKey, id> *)attrs;
-- (void)drawInRect:(CGRect)rect withAttributes:(NSDictionary<NSAttributedStringKey, id> *)attrs;
+- (CGSize)sizeWithAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attrs NS_SWIFT_NAME(size(withAttributes:));
+- (void)drawAtPoint:(CGPoint)point withAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attrs
+    NS_SWIFT_NAME(draw(at:withAttributes:));
+- (void)drawInRect:(CGRect)rect withAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attrs
+    NS_SWIFT_NAME(draw(in:withAttributes:));
 @end
 
 @interface NSAttributedString (NSStringDrawing)
@@ -30,19 +33,19 @@ typedef NS_OPTIONS(NSInteger, NSStringDrawingOptions) {
 @interface NSString (NSExtendedStringDrawing)
 - (void)drawWithRect:(CGRect)rect
              options:(NSStringDrawingOptions)options
-          attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
-             context:(NSStringDrawingContext *)context;
+          attributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attributes
+             context:(nullable NSStringDrawingContext *)context;
 - (CGRect)boundingRectWithSize:(CGSize)size
                        options:(NSStringDrawingOptions)options
-                    attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
-                       context:(NSStringDrawingContext *)context;
+                    attributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attributes
+                       context:(nullable NSStringDrawingContext *)context;
 @end
 
 @interface NSAttributedString (NSExtendedStringDrawing)
-- (void)drawWithRect:(CGRect)rect options:(NSStringDrawingOptions)options context:(NSStringDrawingContext *)context;
+- (void)drawWithRect:(CGRect)rect options:(NSStringDrawingOptions)options context:(nullable NSStringDrawingContext *)context;
 - (CGRect)boundingRectWithSize:(CGSize)size
                        options:(NSStringDrawingOptions)options
-                       context:(NSStringDrawingContext *)context;
+                       context:(nullable NSStringDrawingContext *)context;
 @end
 
 // Removed from Apple's SDK for arm64 apps long ago in name only: still exported and still used by old code.
@@ -57,4 +60,5 @@ typedef NS_OPTIONS(NSInteger, NSStringDrawingOptions) {
        lineBreakMode:(NSLineBreakMode)lineBreakMode
            alignment:(NSTextAlignment)alignment;
 @end
+NS_ASSUME_NONNULL_END
 #endif

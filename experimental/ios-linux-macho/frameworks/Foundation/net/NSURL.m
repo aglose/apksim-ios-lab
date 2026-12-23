@@ -13,11 +13,40 @@ KEY(NSURLIsExcludedFromBackupKey) KEY(NSURLTotalFileAllocatedSizeKey) KEY(NSURLF
 KEY(NSURLTypeIdentifierKey) KEY(NSURLVolumeAvailableCapacityKey) KEY(NSURLVolumeAvailableCapacityForImportantUsageKey)
 KEY(NSURLVolumeTotalCapacityKey) KEY(NSURLIsExecutableKey) KEY(NSURLContentAccessDateKey) KEY(NSURLAttributeModificationDateKey)
 KEY(NSURLIsVolumeKey) KEY(NSURLFileResourceTypeKey) KEY(NSURLContentTypeKey)
+KEY(NSURLIsApplicationKey) KEY(NSURLApplicationIsScriptableKey) KEY(NSURLIsSystemImmutableKey)
+KEY(NSURLIsUserImmutableKey) KEY(NSURLHasHiddenExtensionKey) KEY(NSURLLinkCountKey) KEY(NSURLVolumeURLKey)
+KEY(NSURLLocalizedTypeDescriptionKey) KEY(NSURLLabelNumberKey) KEY(NSURLLocalizedLabelKey)
+KEY(NSURLFileResourceIdentifierKey) KEY(NSURLVolumeIdentifierKey) KEY(NSURLPreferredIOBlockSizeKey)
+KEY(NSURLFileSecurityKey) KEY(NSURLTagNamesKey) KEY(NSURLCanonicalPathKey) KEY(NSURLIsMountTriggerKey)
+KEY(NSURLGenerationIdentifierKey) KEY(NSURLDocumentIdentifierKey) KEY(NSURLAddedToDirectoryDateKey)
+KEY(NSURLQuarantinePropertiesKey) KEY(NSURLVolumeLocalizedFormatDescriptionKey)
+KEY(NSURLVolumeAvailableCapacityForOpportunisticUsageKey) KEY(NSURLVolumeResourceCountKey)
+KEY(NSURLVolumeSupportsPersistentIDsKey) KEY(NSURLVolumeSupportsSymbolicLinksKey) KEY(NSURLVolumeSupportsHardLinksKey)
+KEY(NSURLVolumeSupportsJournalingKey) KEY(NSURLVolumeIsJournalingKey) KEY(NSURLVolumeSupportsSparseFilesKey)
+KEY(NSURLVolumeSupportsZeroRunsKey) KEY(NSURLVolumeSupportsCaseSensitiveNamesKey)
+KEY(NSURLVolumeSupportsCasePreservedNamesKey) KEY(NSURLVolumeSupportsRootDirectoryDatesKey)
+KEY(NSURLVolumeSupportsVolumeSizesKey) KEY(NSURLVolumeSupportsRenamingKey) KEY(NSURLVolumeSupportsAdvisoryFileLockingKey)
+KEY(NSURLVolumeSupportsExtendedSecurityKey) KEY(NSURLVolumeIsBrowsableKey) KEY(NSURLVolumeMaximumFileSizeKey)
+KEY(NSURLVolumeIsEjectableKey) KEY(NSURLVolumeIsRemovableKey) KEY(NSURLVolumeIsInternalKey)
+KEY(NSURLVolumeIsAutomountedKey) KEY(NSURLVolumeIsLocalKey) KEY(NSURLVolumeIsReadOnlyKey) KEY(NSURLVolumeCreationDateKey)
+KEY(NSURLVolumeURLForRemountingKey) KEY(NSURLVolumeUUIDStringKey) KEY(NSURLVolumeNameKey) KEY(NSURLVolumeLocalizedNameKey)
+KEY(NSURLVolumeIsEncryptedKey) KEY(NSURLVolumeIsRootFileSystemKey) KEY(NSURLVolumeSupportsCompressionKey)
+KEY(NSURLVolumeSupportsFileCloningKey) KEY(NSURLVolumeSupportsSwapRenamingKey)
+KEY(NSURLVolumeSupportsExclusiveRenamingKey) KEY(NSURLVolumeSupportsImmutableFilesKey)
+KEY(NSURLVolumeSupportsAccessPermissionsKey) KEY(NSURLIsUbiquitousItemKey)
+KEY(NSURLUbiquitousItemHasUnresolvedConflictsKey) KEY(NSURLUbiquitousItemIsDownloadingKey)
+KEY(NSURLUbiquitousItemIsUploadedKey) KEY(NSURLUbiquitousItemIsUploadingKey) KEY(NSURLUbiquitousItemDownloadingStatusKey)
+KEY(NSURLUbiquitousItemDownloadingErrorKey) KEY(NSURLUbiquitousItemUploadingErrorKey)
+KEY(NSURLUbiquitousItemDownloadRequestedKey) KEY(NSURLUbiquitousItemContainerDisplayNameKey)
+KEY(NSURLUbiquitousItemIsSharedKey) KEY(NSURLUbiquitousSharedItemCurrentUserRoleKey)
+KEY(NSURLUbiquitousSharedItemCurrentUserPermissionsKey) KEY(NSURLUbiquitousSharedItemOwnerNameComponentsKey)
+KEY(NSURLUbiquitousSharedItemMostRecentEditorNameComponentsKey) KEY(NSURLFileProtectionKey) KEY(NSURLTotalFileSizeKey)
+KEY(NSURLIsAliasFileKey)
 NSURLResourceKey const NSURLPathKey = @"_NSURLPathKey";
-NSString *const NSURLFileResourceTypeRegular = @"NSURLFileResourceTypeRegular";
-NSString *const NSURLFileResourceTypeDirectory = @"NSURLFileResourceTypeDirectory";
-NSString *const NSURLFileResourceTypeSymbolicLink = @"NSURLFileResourceTypeSymbolicLink";
-NSString *const NSURLFileResourceTypeUnknown = @"NSURLFileResourceTypeUnknown";
+NSURLFileResourceType const NSURLFileResourceTypeRegular = @"NSURLFileResourceTypeRegular";
+NSURLFileResourceType const NSURLFileResourceTypeDirectory = @"NSURLFileResourceTypeDirectory";
+NSURLFileResourceType const NSURLFileResourceTypeSymbolicLink = @"NSURLFileResourceTypeSymbolicLink";
+NSURLFileResourceType const NSURLFileResourceTypeUnknown = @"NSURLFileResourceTypeUnknown";
 
 static NSMutableSet *excluded;  // paths an app excluded from backups; there is no backup
 
@@ -99,6 +128,18 @@ static BOOL isDirectoryPath(NSString *path) {
   return [[self alloc] initFileURLWithFileSystemRepresentation:p isDirectory:d relativeToURL:b];
 }
 + (NSURL *)fileURLWithPathComponents:(NSArray<NSString *> *)c { return [self fileURLWithPath:[NSString pathWithComponents:c]]; }
++ (NSURL *)URLWithDataRepresentation:(NSData *)d relativeToURL:(NSURL *)b { return [[self alloc] initWithDataRepresentation:d relativeToURL:b]; }
++ (NSURL *)absoluteURLWithDataRepresentation:(NSData *)d relativeToURL:(NSURL *)b {
+  return [[self alloc] initAbsoluteURLWithDataRepresentation:d relativeToURL:b];
+}
+- (instancetype)initWithDataRepresentation:(NSData *)d relativeToURL:(NSURL *)b {
+  NSString *text = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding];
+  return [self _initApxWithString:text base:b encode:YES];
+}
+- (instancetype)initAbsoluteURLWithDataRepresentation:(NSData *)d relativeToURL:(NSURL *)b {
+  NSURL *relative = [[NSURL alloc] initWithDataRepresentation:d relativeToURL:b];
+  return [self _initApxWithString:relative.absoluteString base:nil encode:YES];
+}
 - (BOOL)isFileURL {
   NSString *s = self.scheme;
   return s && [s caseInsensitiveCompare:@"file"] == NSOrderedSame;

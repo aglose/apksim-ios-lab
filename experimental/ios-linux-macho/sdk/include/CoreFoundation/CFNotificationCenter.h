@@ -2,7 +2,7 @@
 #define APX_CFNOTIFICATIONCENTER_H
 #include <CoreFoundation/CFDictionary.h>
 typedef struct CF_BRIDGED_MUTABLE_TYPE(id) __CFNotificationCenter *CFNotificationCenterRef;
-typedef CFStringRef CFNotificationName;
+typedef CFStringRef CFNotificationName CF_TYPED_EXTENSIBLE_ENUM;
 typedef void (*CFNotificationCallback)(CFNotificationCenterRef center, void *observer, CFNotificationName name,
                                        const void *object, CFDictionaryRef userInfo);
 typedef CFIndex CFNotificationSuspensionBehavior;

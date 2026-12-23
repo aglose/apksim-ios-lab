@@ -183,6 +183,7 @@ static void addPaths(NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath 
 @implementation UICollectionViewLayout
 + (Class)layoutAttributesClass { return [UICollectionViewLayoutAttributes class]; }
 + (Class)invalidationContextClass { return [UICollectionViewLayoutInvalidationContext class]; }
+- (instancetype)init { return [super init]; }
 - (instancetype)initWithCoder:(NSCoder *)coder { return [self init]; }
 - (void)encodeWithCoder:(NSCoder *)coder {}
 - (UICollectionView *)collectionView { return _collection; }

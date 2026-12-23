@@ -1,12 +1,12 @@
 #ifndef APX_CMTIME_H
 #define APX_CMTIME_H
 #include <CoreFoundation/CoreFoundation.h>
+CF_ASSUME_NONNULL_BEGIN
 #pragma pack(push, 4)
 typedef int64_t CMTimeValue;
 typedef int32_t CMTimeScale;
 typedef int64_t CMTimeEpoch;
-typedef uint32_t CMTimeFlags;
-enum {
+typedef CF_OPTIONS(uint32_t, CMTimeFlags) {
   kCMTimeFlags_Valid = 1UL << 0,
   kCMTimeFlags_HasBeenRounded = 1UL << 1,
   kCMTimeFlags_PositiveInfinity = 1UL << 2,
@@ -24,8 +24,7 @@ typedef struct {
 typedef struct { CMTime start, duration; } CMTimeRange;
 #pragma pack(pop)
 enum { kCMTimeMaxTimescale = 0x7fffffffL };
-typedef uint32_t CMTimeRoundingMethod;
-enum {
+typedef CF_ENUM(uint32_t, CMTimeRoundingMethod) {
   kCMTimeRoundingMethod_RoundHalfAwayFromZero = 1,
   kCMTimeRoundingMethod_RoundTowardZero = 2,
   kCMTimeRoundingMethod_RoundAwayFromZero = 3,
@@ -51,28 +50,43 @@ enum {
 #define CMTIMERANGE_IS_EMPTY(r) \
   ((Boolean)(CMTIMERANGE_IS_VALID(r) && CMTIME_COMPARE_INLINE((r).duration, ==, kCMTimeZero)))
 CF_EXTERN_C_BEGIN
-extern const CMTime kCMTimeInvalid, kCMTimeIndefinite, kCMTimePositiveInfinity, kCMTimeNegativeInfinity, kCMTimeZero;
-extern const CMTimeRange kCMTimeRangeZero, kCMTimeRangeInvalid;
-CMTime CMTimeMake(int64_t value, int32_t timescale);
-CMTime CMTimeMakeWithEpoch(int64_t value, int32_t timescale, int64_t epoch);
-CMTime CMTimeMakeWithSeconds(Float64 seconds, int32_t preferredTimescale);
+extern const CMTime kCMTimeInvalid CF_SWIFT_NAME(CMTime.invalid);
+extern const CMTime kCMTimeIndefinite CF_SWIFT_NAME(CMTime.indefinite);
+extern const CMTime kCMTimePositiveInfinity CF_SWIFT_NAME(CMTime.positiveInfinity);
+extern const CMTime kCMTimeNegativeInfinity CF_SWIFT_NAME(CMTime.negativeInfinity);
+extern const CMTime kCMTimeZero CF_SWIFT_NAME(CMTime.zero);
+extern const CMTimeRange kCMTimeRangeZero CF_SWIFT_NAME(CMTimeRange.zero);
+extern const CMTimeRange kCMTimeRangeInvalid CF_SWIFT_NAME(CMTimeRange.invalid);
+CMTime CMTimeMake(int64_t value, int32_t timescale) CF_SWIFT_NAME(CMTimeMake(value:timescale:));
+CMTime CMTimeMakeWithEpoch(int64_t value, int32_t timescale, int64_t epoch)
+    CF_SWIFT_NAME(CMTimeMakeWithEpoch(value:timescale:epoch:));
+CMTime CMTimeMakeWithSeconds(Float64 seconds, int32_t preferredTimescale)
+    CF_SWIFT_NAME(CMTimeMakeWithSeconds(_:preferredTimescale:));
 Float64 CMTimeGetSeconds(CMTime time);
-CMTime CMTimeConvertScale(CMTime time, int32_t newTimescale, CMTimeRoundingMethod method);
+CMTime CMTimeConvertScale(CMTime time, int32_t newTimescale, CMTimeRoundingMethod method)
+    CF_SWIFT_NAME(CMTimeConvertScale(_:timescale:method:));
 CMTime CMTimeAdd(CMTime a, CMTime b);
 CMTime CMTimeSubtract(CMTime a, CMTime b);
-CMTime CMTimeMultiply(CMTime time, int32_t multiplier);
-CMTime CMTimeMultiplyByFloat64(CMTime time, Float64 multiplier);
-CMTime CMTimeMultiplyByRatio(CMTime time, int32_t multiplier, int32_t divisor);
+CMTime CMTimeMultiply(CMTime time, int32_t multiplier) CF_SWIFT_NAME(CMTimeMultiply(_:multiplier:));
+CMTime CMTimeMultiplyByFloat64(CMTime time, Float64 multiplier) CF_SWIFT_NAME(CMTimeMultiplyByFloat64(_:multiplier:));
+CMTime CMTimeMultiplyByRatio(CMTime time, int32_t multiplier, int32_t divisor)
+    CF_SWIFT_NAME(CMTimeMultiplyByRatio(_:multiplier:divisor:));
 int32_t CMTimeCompare(CMTime a, CMTime b);
 CMTime CMTimeMinimum(CMTime a, CMTime b);
 CMTime CMTimeMaximum(CMTime a, CMTime b);
 CMTime CMTimeAbsoluteValue(CMTime time);
-CFStringRef CMTimeCopyDescription(CFAllocatorRef allocator, CMTime time);
+CFStringRef _Nullable CMTimeCopyDescription(CFAllocatorRef _Nullable allocator, CMTime time) CF_RETURNS_RETAINED
+    CF_SWIFT_NAME(CMTimeCopyDescription(allocator:time:));
 void CMTimeShow(CMTime time);
-CMTimeRange CMTimeRangeMake(CMTime start, CMTime duration);
-CMTimeRange CMTimeRangeFromTimeToTime(CMTime start, CMTime end);
+CMTimeRange CMTimeRangeMake(CMTime start, CMTime duration) CF_SWIFT_NAME(CMTimeRangeMake(start:duration:));
+CMTimeRange CMTimeRangeFromTimeToTime(CMTime start, CMTime end) CF_SWIFT_NAME(CMTimeRangeFromTimeToTime(start:end:));
 CMTime CMTimeRangeGetEnd(CMTimeRange range);
-Boolean CMTimeRangeContainsTime(CMTimeRange range, CMTime time);
+Boolean CMTimeRangeContainsTime(CMTimeRange range, CMTime time) CF_SWIFT_NAME(CMTimeRangeContainsTime(_:time:));
+Boolean CMTimeRangeContainsTimeRange(CMTimeRange range, CMTimeRange otherRange) CF_SWIFT_NAME(CMTimeRangeContainsTimeRange(_:otherRange:));
+CMTimeRange CMTimeRangeGetUnion(CMTimeRange range, CMTimeRange otherRange) CF_SWIFT_NAME(CMTimeRangeGetUnion(_:otherRange:));
+CMTimeRange CMTimeRangeGetIntersection(CMTimeRange range, CMTimeRange otherRange)
+    CF_SWIFT_NAME(CMTimeRangeGetIntersection(_:otherRange:));
 Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b);
 CF_EXTERN_C_END
+CF_ASSUME_NONNULL_END
 #endif

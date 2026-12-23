@@ -7,9 +7,9 @@
 @class NSData, NSDate, NSError, NSNumber;
 @protocol NSFileManagerDelegate;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSFileAttributeKey;
-typedef NSString *NSFileAttributeType;
-typedef NSString *NSFileProtectionType;
+typedef NSString *NSFileAttributeKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(FileAttributeKey);
+typedef NSString *NSFileAttributeType NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(FileAttributeType);
+typedef NSString *NSFileProtectionType NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(FileProtectionType);
 typedef NS_OPTIONS(NSUInteger, NSDirectoryEnumerationOptions) {
   NSDirectoryEnumerationSkipsSubdirectoryDescendants = 1UL << 0,
   NSDirectoryEnumerationSkipsPackageDescendants = 1UL << 1,

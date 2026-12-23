@@ -3,12 +3,14 @@
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIInterface.h>
 #import <UIKit/UIKitDefines.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIBezierPath, UIDynamicAnimator;
 typedef NS_ENUM(NSUInteger, UIDynamicItemCollisionBoundsType) {
   UIDynamicItemCollisionBoundsTypeRectangle,
   UIDynamicItemCollisionBoundsTypeEllipse,
   UIDynamicItemCollisionBoundsTypePath
 };
+NS_SWIFT_UI_ACTOR
 @protocol UIDynamicItem <NSObject>
 @property(nonatomic, readwrite) CGPoint center;
 @property(nonatomic, readonly) CGRect bounds;
@@ -17,12 +19,14 @@ typedef NS_ENUM(NSUInteger, UIDynamicItemCollisionBoundsType) {
 @property(nonatomic, readonly) UIDynamicItemCollisionBoundsType collisionBoundsType;
 @property(nonatomic, readonly) UIBezierPath *collisionBoundingPath;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UIDynamicBehavior : NSObject
 - (void)addChildBehavior:(UIDynamicBehavior *)behavior;
 - (void)removeChildBehavior:(UIDynamicBehavior *)behavior;
 @property(nonatomic, readonly, copy) NSArray<__kindof UIDynamicBehavior *> *childBehaviors;
-@property(nonatomic, copy) void (^action)(void);
-- (void)willMoveToAnimator:(UIDynamicAnimator *)dynamicAnimator;
-@property(nonatomic, readonly) UIDynamicAnimator *dynamicAnimator;
+@property(nonatomic, copy) void (^_Nullable action)(void);
+- (void)willMoveToAnimator:(nullable UIDynamicAnimator *)dynamicAnimator;
+@property(nonatomic, readonly, nullable) UIDynamicAnimator *dynamicAnimator;
 @end
+NS_ASSUME_NONNULL_END
 #endif

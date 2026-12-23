@@ -2,6 +2,7 @@
 #define APX_UIKEY_H
 #import <Foundation/Foundation.h>
 #import <UIKit/UIEvent.h>
+NS_ASSUME_NONNULL_BEGIN
 // USB's usage numbers of the keys (HID usage tables, page 7).
 typedef NS_ENUM(CFIndex, UIKeyboardHIDUsage) {
   UIKeyboardHIDUsageKeyboardErrorRollOver = 1,
@@ -95,10 +96,12 @@ typedef NS_ENUM(CFIndex, UIKeyboardHIDUsage) {
   UIKeyboardHIDUsageKeyboardRightAlt,
   UIKeyboardHIDUsageKeyboardRightGUI
 };
+NS_SWIFT_UI_ACTOR
 @interface UIKey : NSObject <NSCopying>
 @property(nonatomic, readonly) NSString *characters;
 @property(nonatomic, readonly) NSString *charactersIgnoringModifiers;
 @property(nonatomic, readonly) UIKeyModifierFlags modifierFlags;
 @property(nonatomic, readonly) UIKeyboardHIDUsage keyCode;
 @end
+NS_ASSUME_NONNULL_END
 #endif

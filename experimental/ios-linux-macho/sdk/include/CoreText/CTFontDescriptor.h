@@ -4,7 +4,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 CG_BEGIN_AUDITED
 typedef const struct __CTFontDescriptor *CTFontDescriptorRef;  // a UIFontDescriptor
-typedef enum CTFontSymbolicTraits : uint32_t {
+typedef CF_OPTIONS(uint32_t, CTFontSymbolicTraits) {
   kCTFontTraitItalic = 1 << 0,
   kCTFontTraitBold = 1 << 1,
   kCTFontTraitExpanded = 1 << 5,
@@ -22,7 +22,7 @@ typedef enum CTFontSymbolicTraits : uint32_t {
   kCTFontVerticalTrait = kCTFontTraitVertical,
   kCTFontUIOptimizedTrait = kCTFontTraitUIOptimized,
   kCTFontColorGlyphsTrait = kCTFontTraitColorGlyphs,
-} CTFontSymbolicTraits;
+};
 CG_EXTERN const CFStringRef kCTFontURLAttribute;
 CG_EXTERN const CFStringRef kCTFontNameAttribute;
 CG_EXTERN const CFStringRef kCTFontDisplayNameAttribute;
@@ -42,7 +42,7 @@ CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithNameAndSize(CFStringRef 
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attributes);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef original,
                                                                        CFDictionaryRef attributes);
-CG_EXTERN CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute);
+CG_EXTERN CFTypeRef _Nullable CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute);
 CG_EXTERN CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef descriptor);
 CG_END_AUDITED
 #endif

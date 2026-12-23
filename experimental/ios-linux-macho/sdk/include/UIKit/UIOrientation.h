@@ -23,15 +23,25 @@ typedef NS_OPTIONS(NSUInteger, UIInterfaceOrientationMask) {
                                    UIInterfaceOrientationMaskPortraitUpsideDown),
   UIInterfaceOrientationMaskAllButUpsideDown = (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskLandscape)
 };
-#define UIDeviceOrientationIsPortrait(o) \
-  ((BOOL)((o) == UIDeviceOrientationPortrait || (o) == UIDeviceOrientationPortraitUpsideDown))
-#define UIDeviceOrientationIsLandscape(o) \
-  ((BOOL)((o) == UIDeviceOrientationLandscapeLeft || (o) == UIDeviceOrientationLandscapeRight))
-#define UIDeviceOrientationIsFlat(o) ((BOOL)((o) == UIDeviceOrientationFaceUp || (o) == UIDeviceOrientationFaceDown))
-#define UIDeviceOrientationIsValidInterfaceOrientation(o) \
-  ((BOOL)(UIDeviceOrientationIsPortrait(o) || UIDeviceOrientationIsLandscape(o)))
-#define UIInterfaceOrientationIsPortrait(o) \
-  ((BOOL)((o) == UIInterfaceOrientationPortrait || (o) == UIInterfaceOrientationPortraitUpsideDown))
-#define UIInterfaceOrientationIsLandscape(o) \
-  ((BOOL)((o) == UIInterfaceOrientationLandscapeLeft || (o) == UIInterfaceOrientationLandscapeRight))
+static inline BOOL UIDeviceOrientationIsPortrait(UIDeviceOrientation o) NS_SWIFT_NAME(getter:UIDeviceOrientation.isPortrait(self:)) {
+  return o == UIDeviceOrientationPortrait || o == UIDeviceOrientationPortraitUpsideDown;
+}
+static inline BOOL UIDeviceOrientationIsLandscape(UIDeviceOrientation o) NS_SWIFT_NAME(getter:UIDeviceOrientation.isLandscape(self:)) {
+  return o == UIDeviceOrientationLandscapeLeft || o == UIDeviceOrientationLandscapeRight;
+}
+static inline BOOL UIDeviceOrientationIsFlat(UIDeviceOrientation o) NS_SWIFT_NAME(getter:UIDeviceOrientation.isFlat(self:)) {
+  return o == UIDeviceOrientationFaceUp || o == UIDeviceOrientationFaceDown;
+}
+static inline BOOL UIDeviceOrientationIsValidInterfaceOrientation(UIDeviceOrientation o)
+    NS_SWIFT_NAME(getter:UIDeviceOrientation.isValidInterfaceOrientation(self:)) {
+  return UIDeviceOrientationIsPortrait(o) || UIDeviceOrientationIsLandscape(o);
+}
+static inline BOOL UIInterfaceOrientationIsPortrait(UIInterfaceOrientation o)
+    NS_SWIFT_NAME(getter:UIInterfaceOrientation.isPortrait(self:)) {
+  return o == UIInterfaceOrientationPortrait || o == UIInterfaceOrientationPortraitUpsideDown;
+}
+static inline BOOL UIInterfaceOrientationIsLandscape(UIInterfaceOrientation o)
+    NS_SWIFT_NAME(getter:UIInterfaceOrientation.isLandscape(self:)) {
+  return o == UIInterfaceOrientationLandscapeLeft || o == UIInterfaceOrientationLandscapeRight;
+}
 #endif

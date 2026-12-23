@@ -3,7 +3,8 @@
 #include <stdarg.h>
 #include <sys/cdefs.h>
 #include <sys/types.h>
-typedef struct __sFILE FILE;
+// Of the size that it has on iOS. Only the C library looks inside.
+typedef struct __sFILE { void *apx_opaque[19]; } FILE;
 typedef long long fpos_t;
 #define EOF (-1)
 #define BUFSIZ 1024

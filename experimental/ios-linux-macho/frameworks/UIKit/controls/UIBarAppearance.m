@@ -39,7 +39,7 @@
   return self;
 }
 - (void)_apxSetUp { _backgroundImageContentMode = UIViewContentModeScaleToFill; }
-- (instancetype)initWithIdiom:(NSInteger)idiom { return [self init]; }
+- (instancetype)initWithIdiom:(UIUserInterfaceIdiom)idiom { return [self init]; }
 - (instancetype)initWithBarAppearance:(UIBarAppearance *)a {
   if ((self = [self init])) [self _apxTakeBackground:a];
   return self;
@@ -118,7 +118,7 @@
 @end
 @implementation UITabBarItemAppearance
 - (instancetype)init { return [self initWithStyle:0]; }
-- (instancetype)initWithStyle:(NSInteger)style {
+- (instancetype)initWithStyle:(UIBarButtonItemStyle)style {
   if ((self = [super init])) {
     _normal = [[UITabBarItemStateAppearance alloc] init];
     _selected = [[UITabBarItemStateAppearance alloc] init];

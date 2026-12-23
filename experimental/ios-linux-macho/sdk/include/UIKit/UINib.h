@@ -2,15 +2,17 @@
 #define APX_UINIB_H
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
-typedef NSString *UINibOptionsKey NS_TYPED_ENUM;
+NS_ASSUME_NONNULL_BEGIN
+typedef NSString *UINibOptionsKey NS_TYPED_ENUM NS_SWIFT_NAME(UINib.OptionsKey);
 UIKIT_EXTERN UINibOptionsKey const UINibExternalObjects;
+NS_SWIFT_UI_ACTOR
 @interface UINib : NSObject
-+ (UINib *)nibWithNibName:(NSString *)name bundle:(NSBundle *)bundleOrNil;
-+ (UINib *)nibWithData:(NSData *)data bundle:(NSBundle *)bundleOrNil;
-- (NSArray *)instantiateWithOwner:(id)ownerOrNil options:(NSDictionary<UINibOptionsKey, id> *)optionsOrNil;
++ (UINib *)nibWithNibName:(NSString *)name bundle:(nullable NSBundle *)bundleOrNil;
++ (UINib *)nibWithData:(NSData *)data bundle:(nullable NSBundle *)bundleOrNil;
+- (NSArray *)instantiateWithOwner:(nullable id)ownerOrNil options:(nullable NSDictionary<UINibOptionsKey, id> *)optionsOrNil;
 @end
 @interface NSBundle (UINibLoadingAdditions)
-- (NSArray *)loadNibNamed:(NSString *)name owner:(id)owner options:(NSDictionary<UINibOptionsKey, id> *)options;
+- (nullable NSArray *)loadNibNamed:(NSString *)name owner:(nullable id)owner options:(nullable NSDictionary<UINibOptionsKey, id> *)options;
 @end
 @interface NSObject (UINibLoadingAdditions)
 - (void)awakeFromNib;
@@ -23,4 +25,5 @@ UIKIT_EXTERN UINibOptionsKey const UINibExternalObjects;
 #define IBOutletCollection(ClassName)
 #define IB_DESIGNABLE
 #endif
+NS_ASSUME_NONNULL_END
 #endif

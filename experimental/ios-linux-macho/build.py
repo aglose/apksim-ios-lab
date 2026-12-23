@@ -159,7 +159,10 @@ def build_frameworks():
     def flags(src):
         arc = "-fno-objc-arc" if b"APX_NO_ARC" in src.read_bytes() else "-fobjc-arc"
         return [tool("clang"), *MACHO, *([arc] if src.suffix == ".m" else []), "-I", HERE / "runtime",
-                "-I", HERE / "frameworks", *private]
+                "-I", HERE / "frameworks", *private,
+                # The headers say what Apple's do, for apps and Swift. The kit's own code gives its functions nil where they take it,
+                # and its initializers do not chain as those of an app's subclass have to.
+                "-Wno-nonnull", "-Wno-objc-designated-initializers"]
 
     objs = compile_all(srcs, OUT / "frameworks", flags, key)
     lib = OUT / "ApksimKit.dylib"
