@@ -1,11 +1,9 @@
 #ifndef APX_CXX_STDLIB_H
 #define APX_CXX_STDLIB_H
 #include_next <stdlib.h>
-typedef struct { long long quot, rem; } lldiv_t;
 __BEGIN_DECLS
 extern int __mb_cur_max;
 #define MB_CUR_MAX __mb_cur_max
-lldiv_t lldiv(long long, long long);
 long double strtold(const char *, char **);
 int posix_memalign(void **, size_t, size_t), system(const char *);
 void *aligned_alloc(size_t, size_t);

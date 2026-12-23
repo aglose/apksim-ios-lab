@@ -126,6 +126,7 @@ static const char *utf8_instead(const char *name) {
 }
 static char *sh_setlocale(int category, const char *name) {
   if (category < 0 || category > 6) return NULL;
+  if (name && !*name) name = "C";  // an iOS app has no LANG; the one here is the user's of this machine
   char *r = setlocale(categories[category].category, name);
   if (!r && utf8_instead(name)) r = setlocale(categories[category].category, "C.UTF-8");
   mb_cur_max = (int)MB_CUR_MAX;
@@ -142,7 +143,7 @@ static locale_t of(locale_t l) {
 static locale_t sh_newlocale(int mask, const char *name, locale_t base) {
   int m = 0;
   for (int i = 0; i < 6; i++) if (mask >> i & 1) m |= categories[mask_order[i]].mask;
-  if (!name) name = "C";
+  if (!name || !*name) name = "C";
   locale_t l = newlocale(m, name, base);
   return l || !utf8_instead(name) ? l : newlocale(m, "C.UTF-8", base);
 }
