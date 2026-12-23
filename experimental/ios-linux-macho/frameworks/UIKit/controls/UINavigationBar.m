@@ -364,10 +364,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     [self addSubview:_promptLabel];
   }
   _promptLabel.text = item.prompt;
-  _promptLabel.frame = CGRectMake(16, 6, b.size.width - 32, prompt ? 18 : 0);
+  double side = apx_side_margin(b.size.width);
+  _promptLabel.frame = CGRectMake(side, 6, b.size.width - 2 * side, prompt ? 18 : 0);
 
   NSMutableSet<UIView *> *now = [NSMutableSet set];
-  double left = CGRectGetMinX(area) + 16, right = CGRectGetMaxX(area) - 16;
+  double left = CGRectGetMinX(area) + side, right = CGRectGetMaxX(area) - side;
   NSArray<UIBarButtonItem *> *lefts = item.leftBarButtonItems, *rights = item.rightBarButtonItems;
   right = apx_place_items(self, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
   BOOL back = _items.count > 1 && !item.hidesBackButton && (!lefts.count || item.leftItemsSupplementBackButton);
@@ -431,7 +432,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     double top = CGRectGetMaxY(area);
     _largeClip.frame = CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top));
     _largeLabel.frame =
-        CGRectMake(safe.left + 16, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 32, 41);
+        CGRectMake(safe.left + side, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 2 * side, 41);
     _largeClip.hidden = full <= 0 || large < 26 || !item.title.length;
   }
   if (rtl) {
