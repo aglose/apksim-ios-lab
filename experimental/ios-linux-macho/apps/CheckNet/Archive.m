@@ -191,7 +191,7 @@ void CheckArchive(void) {
   [classes addObject:[Person class]];
   [classes addObject:[NSObject class]];
   srandom(3);
-  for (int i = 0; i < 4000; i++) @autoreleasepool {
+  for (int i = 0; i < Rounds(4000); i++) @autoreleasepool {
     NSMutableData *bytes = [seeds[i % 4] mutableCopy];
     uint8_t *b = bytes.mutableBytes;
     for (int k = random() % 5; k >= 0; k--) {
