@@ -72,6 +72,7 @@ python3 build.py                      # host, frameworks, apps; needs clang and 
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C library
+./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 python3 tests/loader.py 4000                                                      # damaged files
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
@@ -79,6 +80,8 @@ under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` 
 
 The `test` stage of the Dockerfile holds the runner, the apps and their checks; running it runs everything
 (`.github/workflows/ios-linux-macho.yml` does, on an arm64 machine and under emulation).
+
+`scripts/ios-linux-e2e-check.py RUNNER` runs the launcher, `mcp.py`, `crawl.py` and `apksim serve` with this runner.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
 can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. `build.py` says which other files
