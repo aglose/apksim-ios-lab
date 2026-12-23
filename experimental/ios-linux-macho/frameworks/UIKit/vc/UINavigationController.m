@@ -332,12 +332,21 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (double)_apxStatusHeight { return apx_vc_in_sheet(self) ? 0 : _view.safeAreaInsets.top; }
 - (double)_apxCollapsed { return _collapsed; }
 - (UISearchBar *)_apxSearchBar { return _stack.lastObject.navigationItem.searchController.searchBar; }
-- (double)_apxPaletteHeight { return [self _apxSearchBar] ? 52 : 0; }
+- (double)_apxPaletteHeight {
+  UISearchBar *search = [self _apxSearchBar];
+  return search ? [search sizeThatFits:_view.bounds.size].height - 4 : 0;
+}
+// A search takes the place of the bar's row and large title.
+- (BOOL)_apxSearching {
+  UISearchController *search = _stack.lastObject.navigationItem.searchController;
+  return search.active && search.hidesNavigationBarDuringPresentation && search.searchBar != _bar.topItem.titleView;
+}
 // How much of the top the bar covers when its large title is all there.
 - (double)_apxBarBottom {
   if (_barHidden) return 0;
-  double row = (apx_vc_in_sheet(self) ? 56 : 44) + (_bar.topItem.prompt.length ? 30 : 0);
-  return [self _apxStatusHeight] + row + [_bar _apxLargeTitleHeight] + [self _apxPaletteHeight];
+  _bar._apxInSheet = apx_vc_in_sheet(self);
+  _bar._apxSearching = [self _apxSearching];
+  return [self _apxStatusHeight] + [_bar _apxRowHeight] + [_bar _apxLargeTitleHeight] + [self _apxPaletteHeight];
 }
 - (double)_apxToolsHeight { return _toolbarHidden ? 0 : 44; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
@@ -352,6 +361,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)i {
   if (_move && child == _move.from) return _leavingInsets;
   CGRect f = [self _apxFrameFor:child];
+  i.left = _content.safeAreaInsets.left, i.right = _content.safeAreaInsets.right;  // also while it slides in
   if (!_barHidden) i.top = MAX(0, [self _apxBarBottom] - f.origin.y);
   if (!_toolbarHidden)
     i.bottom = MAX(0, _view.safeAreaInsets.bottom + 44 - (_view.bounds.size.height - CGRectGetMaxY(f)));
@@ -359,15 +369,15 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 }
 - (void)_apxLayoutBars {
   CGRect b = _view.bounds;
-  double status = [self _apxStatusHeight], palette = [self _apxPaletteHeight], full = [_bar _apxLargeTitleHeight];
   _bar._apxInSheet = apx_vc_in_sheet(self);
+  _bar._apxSearching = [self _apxSearching];
+  double status = [self _apxStatusHeight], palette = [self _apxPaletteHeight], full = [_bar _apxLargeTitleHeight];
   UIScrollView *scroll = _shown ? apx_vc_content_scroll(_stack.lastObject) : nil;
   double moved = scroll && !_move ? scroll.contentOffset.y + scroll.adjustedContentInset.top : 0;
   _collapsed = MAX(0, MIN(full, moved));
   double large = full > 0 ? MAX(0, full - moved) : 0;
   [_bar _apxSetScrolled:moved > full + 0.5 large:large];
-  double row = (_bar._apxInSheet ? 56 : 44) + (_bar.topItem.prompt.length ? 30 : 0);
-  double height = row + large + palette;
+  double height = [_bar _apxRowHeight] + large + palette;
   CGRect f = CGRectMake(0, _barHidden ? -height : status, b.size.width, height);
   if (!CGRectEqualToRect(_bar.frame, f)) _bar.frame = f;
   _bar.alpha = _barHidden && !UIView.inheritedAnimationDuration ? 0 : 1;

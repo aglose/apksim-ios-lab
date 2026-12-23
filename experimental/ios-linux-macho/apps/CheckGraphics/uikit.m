@@ -7,12 +7,13 @@
 static UIColor *resolved(UIColor *c, UIUserInterfaceStyle style) {
   return [c resolvedColorWithTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:style]];
 }
-#define COLOR(c, R, G, B, A, name) \
-  do { \
-    CGFloat r = -1, g = -1, b = -1, a = -1; \
-    BOOL ok = [(c) getRed:&r green:&g blue:&b alpha:&a]; \
-    CHECK(ok && fabs(r * 255 - (R)) < 0.6 && fabs(g * 255 - (G)) < 0.6 && fabs(b * 255 - (B)) < 0.6 && fabs(a - (A)) < 0.005, name, \
-          "got %g %g %g %g", r * 255, g * 255, b * 255, a); \
+#define COLOR(c, R, G, B, A, name)                                                                    \
+  do {                                                                                                \
+    CGFloat r = -1, g = -1, b = -1, a = -1;                                                           \
+    BOOL ok = [(c) getRed:&r green:&g blue:&b alpha:&a];                                              \
+    CHECK(ok &&fabs(r * 255 - (R)) < 0.6 && fabs(g * 255 - (G)) < 0.6 && fabs(b * 255 - (B)) < 0.6 && \
+              fabs(a - (A)) < 0.005,                                                                  \
+          name, "got %g %g %g %g", r * 255, g * 255, b * 255, a);                                     \
   } while (0)
 
 static void colors(void) {
@@ -21,10 +22,12 @@ static void colors(void) {
   CGFloat w = 0, h = 0, s = 0, v = 0, a = 0;
   CHECK([[UIColor darkGrayColor] getWhite:&w alpha:&a] && fabs(w - 1.0 / 3) < 1e-3, "getWhite:", "%g", w);
   CHECK(![[UIColor redColor] getWhite:&w alpha:&a], "getWhite: of red", "YES");
-  CHECK(CGColorGetNumberOfComponents([UIColor blackColor].CGColor) == 2, "gray colours have two components", "%zu", CGColorGetNumberOfComponents([UIColor blackColor].CGColor));
+  CHECK(CGColorGetNumberOfComponents([UIColor blackColor].CGColor) == 2, "gray colours have two components", "%zu",
+        CGColorGetNumberOfComponents([UIColor blackColor].CGColor));
   CHECK(CGColorGetNumberOfComponents([UIColor redColor].CGColor) == 4, "RGB colours have four components", "wrong");
   [[UIColor colorWithRed:0.2 green:0.4 blue:0.6 alpha:0.5] getHue:&h saturation:&s brightness:&v alpha:&a];
-  CHECK(fabs(h - 210 / 360.0) < 1e-6 && fabs(s - 2 / 3.0) < 1e-6 && fabs(v - 0.6) < 1e-6 && a == 0.5, "getHue:", "%g %g %g %g", h, s, v, a);
+  CHECK(fabs(h - 210 / 360.0) < 1e-6 && fabs(s - 2 / 3.0) < 1e-6 && fabs(v - 0.6) < 1e-6 && a == 0.5,
+        "getHue:", "%g %g %g %g", h, s, v, a);
   COLOR([UIColor colorWithHue:1 / 3.0 saturation:1 brightness:1 alpha:1], 0, 255, 0, 1, "colorWithHue:");
   SAME([UIColor colorWithRed:1 green:0 blue:0 alpha:1], [UIColor redColor], "isEqual:");
   CHECK(![[UIColor colorWithWhite:0 alpha:1] isEqual:[UIColor whiteColor]], "isEqual: other colours", "equal");
@@ -39,7 +42,8 @@ static void colors(void) {
     return t.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor whiteColor] : [UIColor redColor];
   }];
   COLOR(resolved(mine, UIUserInterfaceStyleDark), 255, 255, 255, 1, "colorWithDynamicProvider: dark");
-  COLOR(resolved([mine colorWithAlphaComponent:0.5], UIUserInterfaceStyleLight), 255, 0, 0, 0.5, "colorWithAlphaComponent: stays dynamic");
+  COLOR(resolved([mine colorWithAlphaComponent:0.5], UIUserInterfaceStyleLight), 255, 0, 0, 0.5,
+        "colorWithAlphaComponent: stays dynamic");
   __block CGFloat dark = 0;
   [[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark] performAsCurrentTraitCollection:^{
     CGFloat r, g, b, a;
@@ -58,30 +62,42 @@ static void fonts(void) {
   NEAR(f.leading, 0, 0.01, "system 17 leading");
   SAME(f, [UIFont systemFontOfSize:17], "fonts of the same face and size are equal");
   CHECK(![f isEqual:[UIFont boldSystemFontOfSize:17]], "bold is another font", "equal");
-  SAME([UIFont systemFontOfSize:12 weight:UIFontWeightBold], [UIFont boldSystemFontOfSize:12], "weight bold is boldSystemFont");
+  SAME([UIFont systemFontOfSize:12 weight:UIFontWeightBold], [UIFont boldSystemFontOfSize:12],
+       "weight bold is boldSystemFont");
   CHECK([f.fontName hasPrefix:@".SFUI"], "system font name", "%s", f.fontName.UTF8String);
   SAME([UIFont fontWithName:@"HelveticaNeue-Bold" size:10].familyName, @"Helvetica Neue", "HelveticaNeue-Bold family");
   SAME([UIFont fontWithName:@"Georgia" size:10].fontName, @"Georgia", "Georgia");
   CHECK(![UIFont fontWithName:@"NoSuchFont" size:10], "unknown font", "not nil");
   CHECK([[UIFont familyNames] containsObject:@"Courier New"], "familyNames", "no Courier New");
-  CHECK([[UIFont fontNamesForFamilyName:@"Helvetica Neue"] containsObject:@"HelveticaNeue-Light"], "fontNamesForFamilyName:", "no light");
+  CHECK([[UIFont fontNamesForFamilyName:@"Helvetica Neue"] containsObject:@"HelveticaNeue-Light"],
+        "fontNamesForFamilyName:", "no light");
   UIFontDescriptor *d = f.fontDescriptor;
   CHECK(d.pointSize == 17 && !(d.symbolicTraits & UIFontDescriptorTraitBold), "fontDescriptor", "wrong");
   UIFont *bold = [UIFont fontWithDescriptor:[d fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold] size:0];
-  CHECK(bold.pointSize == 17 && (bold.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold), "bold by traits", "%s", bold.description.UTF8String);
+  CHECK(bold.pointSize == 17 && (bold.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold), "bold by traits",
+        "%s", bold.description.UTF8String);
   UIFont *mono = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
-  NEAR([@"iiii" sizeWithAttributes:@{NSFontAttributeName : mono}].width, [@"WWWW" sizeWithAttributes:@{NSFontAttributeName : mono}].width, 0.01, "monospaced");
+  NEAR([@"iiii" sizeWithAttributes:@{NSFontAttributeName : mono}].width,
+       [@"WWWW" sizeWithAttributes:@{NSFontAttributeName : mono}].width, 0.01, "monospaced");
   UIFont *digits = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightRegular];
-  NEAR([@"1111" sizeWithAttributes:@{NSFontAttributeName : digits}].width, [@"8888" sizeWithAttributes:@{NSFontAttributeName : digits}].width, 0.01, "monospaced digits");
+  NEAR([@"1111" sizeWithAttributes:@{NSFontAttributeName : digits}].width,
+       [@"8888" sizeWithAttributes:@{NSFontAttributeName : digits}].width, 0.01, "monospaced digits");
 
-  static const struct { NSString *__unsafe_unretained style; CGFloat size; } styles[] = {
-      {@"UICTFontTextStyleBody", 17}, {@"UICTFontTextStyleTitle0", 34}, {@"UICTFontTextStyleTitle1", 28}, {@"UICTFontTextStyleFootnote", 13},
-      {@"UICTFontTextStyleCaption2", 11}};
-  for (int i = 0; i < 5; i++) NEAR([UIFont preferredFontForTextStyle:styles[i].style].pointSize, styles[i].size, 0, styles[i].style.UTF8String);
+  static const struct { NSString *__unsafe_unretained style; CGFloat size;
+  } styles[] = {{@"UICTFontTextStyleBody", 17},
+                {@"UICTFontTextStyleTitle0", 34},
+                {@"UICTFontTextStyleTitle1", 28},
+                {@"UICTFontTextStyleFootnote", 13},
+                {@"UICTFontTextStyleCaption2", 11}};
+  for (int i = 0; i < 5; i++)
+    NEAR([UIFont preferredFontForTextStyle:styles[i].style].pointSize, styles[i].size, 0, styles[i].style.UTF8String);
   SAME(UIFontTextStyleLargeTitle, @"UICTFontTextStyleTitle0", "UIFontTextStyleLargeTitle");
-  UITraitCollection *big = [UITraitCollection traitCollectionWithPreferredContentSizeCategory:UIContentSizeCategoryAccessibilityExtraLarge];
-  NEAR([UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:big].pointSize, 40, 0, "body at AX3");
-  NEAR([[UIFontMetrics defaultMetrics] scaledValueForValue:100 compatibleWithTraitCollection:big], 235, 1, "UIFontMetrics");
+  UITraitCollection *big =
+      [UITraitCollection traitCollectionWithPreferredContentSizeCategory:UIContentSizeCategoryAccessibilityExtraLarge];
+  NEAR([UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:big].pointSize, 40, 0,
+       "body at AX3");
+  NEAR([[UIFontMetrics defaultMetrics] scaledValueForValue:100 compatibleWithTraitCollection:big], 235, 1,
+       "UIFontMetrics");
 }
 
 void colors_and_fonts(void) {
@@ -94,7 +110,8 @@ void colors_and_fonts(void) {
 static UIImage *quadrants(CGFloat scale) {  // 20 x 10 points: red green over blue white
   UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
   f.scale = scale;
-  return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(20, 10) format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+  return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(20, 10)
+                                                 format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
     NSArray *all = @[ [UIColor redColor], [UIColor greenColor], [UIColor blueColor], [UIColor whiteColor] ];
     for (int i = 0; i < 4; i++) {
       [all[i] setFill];
@@ -109,7 +126,8 @@ static UIImage *drawn(CGSize size, void (^block)(void)) {
   UIGraphicsEndImageContext();
   return i;
 }
-static void corners(UIImage *image, const char *name, const char *want) {  // top left, top right, bottom left, bottom right
+static void corners(UIImage *image, const char *name,
+                    const char *want) {  // top left, top right, bottom left, bottom right
   CGImageRef cg = image.CGImage;
   int w = (int)CGImageGetWidth(cg), h = (int)CGImageGetHeight(cg);
   char got[5] = "";
@@ -122,12 +140,15 @@ static void corners(UIImage *image, const char *name, const char *want) {  // to
 
 void images(void) {
   UIImage *q = quadrants(2);
-  CHECK(q.size.width == 20 && q.size.height == 10 && q.scale == 2 && CGImageGetWidth(q.CGImage) == 40, "renderer size", "%g x %g @%g", q.size.width, q.size.height, q.scale);
+  CHECK(q.size.width == 20 && q.size.height == 10 && q.scale == 2 && CGImageGetWidth(q.CGImage) == 40, "renderer size",
+        "%g x %g @%g", q.size.width, q.size.height, q.scale);
   corners(q, "renderer picture", "RGBW");
   corners(drawn(CGSizeMake(40, 40), ^{ [q drawInRect:CGRectMake(0, 0, 40, 40)]; }), "drawInRect:", "RGBW");
-  static const struct { UIImageOrientation o; const char *want; } turns[] = {
-      {UIImageOrientationDown, "WBGR"}, {UIImageOrientationLeft, "GWRB"}, {UIImageOrientationRight, "BRWG"}, {UIImageOrientationUpMirrored, "GRWB"},
-      {UIImageOrientationDownMirrored, "BWRG"}, {UIImageOrientationLeftMirrored, "RBGW"}, {UIImageOrientationRightMirrored, "WGBR"}};
+  static const struct { UIImageOrientation o; const char *want;
+  } turns[] = {{UIImageOrientationDown, "WBGR"},         {UIImageOrientationLeft, "GWRB"},
+               {UIImageOrientationRight, "BRWG"},        {UIImageOrientationUpMirrored, "GRWB"},
+               {UIImageOrientationDownMirrored, "BWRG"}, {UIImageOrientationLeftMirrored, "RBGW"},
+               {UIImageOrientationRightMirrored, "WGBR"}};
   for (int i = 0; i < 7; i++) {
     UIImage *t = [UIImage imageWithCGImage:q.CGImage scale:2 orientation:turns[i].o];
     bool aside = i == 1 || i == 2 || i >= 5;
@@ -136,7 +157,8 @@ void images(void) {
     snprintf(name, sizeof name, "orientation %d", (int)turns[i].o);
     corners(drawn(t.size, ^{ [t drawAtPoint:CGPointZero]; }), name, turns[i].want);
     UIImage *back = [UIImage imageWithData:UIImageJPEGRepresentation(t, 0.95)];
-    CHECK(back.imageOrientation == turns[i].o, "JPEG keeps the orientation", "%d became %d", (int)turns[i].o, (int)back.imageOrientation);
+    CHECK(back.imageOrientation == turns[i].o, "JPEG keeps the orientation", "%d became %d", (int)turns[i].o,
+          (int)back.imageOrientation);
     UIImage *png = [UIImage imageWithData:UIImagePNGRepresentation(t)];
     corners(png, "PNG of a turned image", turns[i].want);
   }
@@ -144,27 +166,30 @@ void images(void) {
   // files
   UIImage *flag = [UIImage imageNamed:@"flag"];
   CGFloat scale = [UIScreen mainScreen].scale;
-  CHECK(flag.size.width == 8 && flag.scale == scale, "imageNamed: @2x and @3x", "%g @%g, screen @%g", flag.size.width, flag.scale, scale);
+  CHECK(flag.size.width == 8 && flag.scale == scale, "imageNamed: @2x and @3x", "%g @%g, screen @%g", flag.size.width,
+        flag.scale, scale);
   corners(flag, "imageNamed: picture", "RGBW");
   CHECK([UIImage imageNamed:@"flag.png"].scale == scale, "imageNamed: with extension", "wrong scale");
   UIImage *two = [UIImage imageNamed:@"only2x"];
   CHECK(two.size.width == 6 && two.scale == 2, "imageNamed: only @2x", "%g @%g", two.size.width, two.scale);
   CGPathRef kept[20];
   for (int i = 0; i < 20; i++) kept[i] = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(i, 0, 10, 10)].CGPath;
-  for (int i = 0; i < 20; i++) NEAR(CGPathGetBoundingBox(kept[i]).origin.x, i, 0.01, "a CGPath outlives its bezier path");
+  for (int i = 0; i < 20; i++)
+    NEAR(CGPathGetBoundingBox(kept[i]).origin.x, i, 0.01, "a CGPath outlives its bezier path");
   CHECK(![UIImage imageNamed:@"no such image"], "imageNamed: without such a file", "an image");
   CHECK(![UIColor colorNamed:@"no such colour"], "colorNamed: without such a colour", "a colour");
   CHECK(![UIImage imageNamed:@"nothing"], "imageNamed: unknown", "not nil");
   NSString *folder = [NSBundle mainBundle].resourcePath;
   UIImage *turned = [UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:@"turned.jpg"]];
-  CHECK(turned.imageOrientation == UIImageOrientationRight && turned.size.width == 16 && turned.size.height == 32, "EXIF orientation", "%d, %g x %g",
-        (int)turned.imageOrientation, turned.size.width, turned.size.height);
+  CHECK(turned.imageOrientation == UIImageOrientationRight && turned.size.width == 16 && turned.size.height == 32,
+        "EXIF orientation", "%d, %g x %g", (int)turned.imageOrientation, turned.size.width, turned.size.height);
   corners(drawn(turned.size, ^{ [turned drawAtPoint:CGPointZero]; }), "EXIF orientation drawn", "BRWG");
   UIImage *xcode = [UIImage imageNamed:@"xcode"];
   CHECK(CGImageGetWidth(xcode.CGImage) == 8, "PNG made by Xcode", "%zu wide", CGImageGetWidth(xcode.CGImage));
   PIXEL(pixel(xcode.CGImage, 1, 1), 255, 0, 0, 255, 1, "PNG made by Xcode: red");
   PIXEL(pixel(xcode.CGImage, 6, 1), 0, 255, 0, 128, 2, "PNG made by Xcode: half green");
-  CHECK(![UIImage imageWithData:[@"not an image" dataUsingEncoding:NSUTF8StringEncoding]], "imageWithData: of junk", "not nil");
+  CHECK(![UIImage imageWithData:[@"not an image" dataUsingEncoding:NSUTF8StringEncoding]], "imageWithData: of junk",
+        "not nil");
 
   // resizable: 9 x 9 with 3-point caps, corners red, edges green, centre blue
   UIImage *nine = drawn(CGSizeMake(9, 9), ^{
@@ -187,11 +212,15 @@ void images(void) {
   UIImage *green = [shape imageWithTintColor:[UIColor greenColor]];
   PIXEL(pixel(green.CGImage, 2, 2), 0, 255, 0, 255, 0, "imageWithTintColor:");
   PIXEL(pixel(green.CGImage, 7, 2), 0, 0, 0, 0, 0, "imageWithTintColor: outside");
-  CHECK([shape imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate].renderingMode == UIImageRenderingModeAlwaysTemplate, "renderingMode", "wrong");
+  CHECK([shape imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate].renderingMode ==
+            UIImageRenderingModeAlwaysTemplate,
+        "renderingMode", "wrong");
 
   UIImage *star = [UIImage systemImageNamed:@"star.fill"];
-  CHECK(star.isSymbolImage && star.size.width > 15 && star.size.width < 25, "systemImageNamed:", "%g wide", star.size.width);
-  UIImage *large = [UIImage systemImageNamed:@"star.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:60]];
+  CHECK(star.isSymbolImage && star.size.width > 15 && star.size.width < 25, "systemImageNamed:", "%g wide",
+        star.size.width);
+  UIImage *large = [UIImage systemImageNamed:@"star.fill"
+                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:60]];
   CHECK(large.size.width > 3 * star.size.width, "symbol configuration", "%g wide", large.size.width);
   int w = (int)CGImageGetWidth(large.CGImage), h = (int)CGImageGetHeight(large.CGImage);
   CHECK(pixel(large.CGImage, w / 2, h / 2).a == 255 && pixel(large.CGImage, 1, 1).a == 0, "star.fill picture", "wrong");

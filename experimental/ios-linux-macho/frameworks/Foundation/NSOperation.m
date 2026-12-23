@@ -1,6 +1,6 @@
-// NSOperation and NSOperationQueue. One lock guards all operations and queues: they are few, and what happens under it is
-// short. An operation tells of its progress by key-value change notices, which subclasses with a life of their own post
-// too: -didChangeValueForKey: is where the queue hears of them. APX_NO_ARC
+// NSOperation and NSOperationQueue. One lock guards all operations and queues: they are few, and what happens under it
+// is short. An operation tells of its progress by key-value change notices, which subclasses with a life of their own
+// post too: -didChangeValueForKey: is where the queue hears of them. APX_NO_ARC
 #import "Foundation_Private.h"
 #include <objc/message.h>
 #include <pthread.h>
@@ -96,7 +96,8 @@ static void ended(NSOperation *op) {
   if (_finished || (_cancelled && _ended)) { UNLOCK; return; }
   if (_executing) {
     UNLOCK;
-    APXRaise(NSInvalidArgumentException, @"*** %@: something is trying to start the operation again", APXMethodName(self, _cmd));
+    APXRaise(NSInvalidArgumentException, @"*** %@: something is trying to start the operation again",
+             APXMethodName(self, _cmd));
   }
   _started = YES;
   UNLOCK;
@@ -201,7 +202,8 @@ static void ended(NSOperation *op) {
 - (void)addExecutionBlock:(void (^)(void))block {
   if (!block) APXRaise(NSInvalidArgumentException, @"*** %@: block is NULL", APXMethodName(self, _cmd));
   if ([self isExecuting] || [self isFinished])
-    APXRaise(NSInvalidArgumentException, @"*** %@: blocks cannot be added after the operation has started executing or finished",
+    APXRaise(NSInvalidArgumentException,
+             @"*** %@: blocks cannot be added after the operation has started executing or finished",
              APXMethodName(self, _cmd));
   if (!_blocks) _blocks = [[NSMutableArray alloc] init];
   block = [block copy];
@@ -211,8 +213,10 @@ static void ended(NSOperation *op) {
 - (NSArray *)executionBlocks { return [[_blocks copy] autorelease] ?: [NSArray array]; }
 - (void)main {
   NSArray *all = _blocks;
-  if ([all count] < 2) { for (void (^block)(void) in all) block(); }
-  else dispatch_apply([all count], dispatch_get_global_queue(0, 0), ^(size_t i) { ((void (^)(void))[all objectAtIndex:i])(); });
+  if ([all count] < 2) { for (void (^block)(void) in all) block();
+  } else
+    dispatch_apply([all count], dispatch_get_global_queue(0, 0),
+                   ^(size_t i) { ((void (^)(void))[all objectAtIndex:i])(); });
   NSMutableArray *done = _blocks;  // what they captured goes now, not with the operation
   _blocks = nil;
   [done release];
@@ -235,7 +239,10 @@ static void ended(NSOperation *op) {
 - (void)main {
   if (_invocation) {
     [_invocation invoke];
-    if (*[[_invocation methodSignature] methodReturnType] == '@') { [_invocation getReturnValue:&_result]; [_result retain]; }
+    if (*[[_invocation methodSignature] methodReturnType] == '@') {
+      [_invocation getReturnValue:&_result];
+      [_result retain];
+    }
     return;
   }
   char type[4];
@@ -316,14 +323,18 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
     UNLOCK;
     if (!mine) continue;
     NSOperation *op = best;
-    dispatch_async(_under ?: _isMain ? dispatch_get_main_queue() : dispatch_get_global_queue(0, 0), ^{ run_operation(self, op); });
+    dispatch_async(_under
+                       ?: _isMain ? dispatch_get_main_queue()
+                                  : dispatch_get_global_queue(0, 0),
+                   ^{ run_operation(self, op); });
   }
 }
 - (void)apxDone:(NSOperation *)op {
   [self willChangeValueForKey:@"operationCount"];
   [self willChangeValueForKey:@"operations"];
   LOCK;
-  BOOL had = [_running indexOfObjectIdenticalTo:op] != NSNotFound || [_waiting indexOfObjectIdenticalTo:op] != NSNotFound;
+  BOOL had =
+      [_running indexOfObjectIdenticalTo:op] != NSNotFound || [_waiting indexOfObjectIdenticalTo:op] != NSNotFound;
   [_running removeObjectIdenticalTo:op];
   [_waiting removeObjectIdenticalTo:op];
   BOOL empty = ![_running count] && ![_waiting count];
@@ -345,7 +356,9 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
       BOOL queued = op->_queue != nil;
       UNLOCK;
       APXRaise(NSInvalidArgumentException, @"*** %@: operation is %s and cannot be enqueued", APXMethodName(self, _cmd),
-               queued && !op->_ended ? "already enqueued on a queue" : op->_ended || op->_finished ? "finished" : "executing");
+               queued && !op->_ended         ? "already enqueued on a queue"
+               : op->_ended || op->_finished ? "finished"
+                                             : "executing");
     }
     if (![_waiting count] && ![_running count]) [self retain];  // until it is empty again
     op->_queue = self;
@@ -358,7 +371,9 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
   [self apxNext];
   if (wait) for (NSOperation *op in ops) [op waitUntilFinished];
 }
-- (void)addOperationWithBlock:(void (^)(void))block { [self addOperation:[NSBlockOperation blockOperationWithBlock:block]]; }
+- (void)addOperationWithBlock:(void (^)(void))block {
+  [self addOperation:[NSBlockOperation blockOperationWithBlock:block]];
+}
 - (void)addBarrierBlock:(void (^)(void))block {
   NSOperation *op = [NSBlockOperation blockOperationWithBlock:block];
   for (NSOperation *o in [self operations]) [op addDependency:o];
@@ -382,7 +397,8 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
 }
 - (NSInteger)maxConcurrentOperationCount { return _max; }
 - (void)setMaxConcurrentOperationCount:(NSInteger)n {
-  if (n < -1) APXRaise(NSInvalidArgumentException, @"*** %@: count (%ld) cannot be negative", APXMethodName(self, _cmd), (long)n);
+  if (n < -1)
+    APXRaise(NSInvalidArgumentException, @"*** %@: count (%ld) cannot be negative", APXMethodName(self, _cmd), (long)n);
   if (!_isMain) _max = n;
   [self apxNext];
 }
@@ -400,7 +416,8 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
 - (dispatch_queue_t)underlyingQueue { return _under; }
 - (void)setUnderlyingQueue:(dispatch_queue_t)q {
   if (q == dispatch_get_main_queue())
-    APXRaise(NSInvalidArgumentException, @"*** %@: the main queue cannot be the underlying queue", APXMethodName(self, _cmd));
+    APXRaise(NSInvalidArgumentException, @"*** %@: the main queue cannot be the underlying queue",
+             APXMethodName(self, _cmd));
   [(id)q retain];
   [(id)_own release];
   _own = _under = q;

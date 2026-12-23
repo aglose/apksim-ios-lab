@@ -85,7 +85,9 @@ NSTimeInterval APXReferenceFromLocal(double local, NSTimeZone *zone, BOOL last) 
 + (instancetype)dateWithTimeIntervalSinceReferenceDate:(NSTimeInterval)t {
   return [[self alloc] initWithTimeIntervalSinceReferenceDate:t];
 }
-+ (instancetype)dateWithTimeIntervalSince1970:(NSTimeInterval)t { return [[self alloc] initWithTimeIntervalSince1970:t]; }
++ (instancetype)dateWithTimeIntervalSince1970:(NSTimeInterval)t {
+  return [[self alloc] initWithTimeIntervalSince1970:t];
+}
 + (instancetype)dateWithTimeInterval:(NSTimeInterval)t sinceDate:(NSDate *)date {
   return [[self alloc] initWithTimeInterval:t sinceDate:date];
 }
@@ -132,7 +134,9 @@ NSTimeInterval APXReferenceFromLocal(double local, NSTimeZone *zone, BOOL last) 
 - (BOOL)isEqualToDate:(NSDate *)other {
   return other && self.timeIntervalSinceReferenceDate == other.timeIntervalSinceReferenceDate;
 }
-- (BOOL)isEqual:(id)object { return object == self || ([object isKindOfClass:[NSDate class]] && [self isEqualToDate:object]); }
+- (BOOL)isEqual:(id)object {
+  return object == self || ([object isKindOfClass:[NSDate class]] && [self isEqualToDate:object]);
+}
 - (NSUInteger)hash {
   double t = self.timeIntervalSinceReferenceDate + 0.0;
   NSUInteger h;
@@ -142,7 +146,8 @@ NSTimeInterval APXReferenceFromLocal(double local, NSTimeZone *zone, BOOL last) 
 - (NSString *)description {
   APXFields f = APXFieldsAt(self.timeIntervalSinceReferenceDate, [NSTimeZone timeZoneForSecondsFromGMT:0]);
   char s[64];
-  int n = snprintf(s, sizeof s, "%04ld-%02d-%02d %02d:%02d:%02d +0000", f.year, f.month, f.day, f.hour, f.minute, f.second);
+  int n =
+      snprintf(s, sizeof s, "%04ld-%02d-%02d %02d:%02d:%02d +0000", f.year, f.month, f.day, f.hour, f.minute, f.second);
   return APXStringASCII(s, n);
 }
 - (NSString *)descriptionWithLocale:(id)locale {
@@ -167,7 +172,8 @@ NSTimeInterval APXReferenceFromLocal(double local, NSTimeZone *zone, BOOL last) 
 }
 - (instancetype)initWithStartDate:(NSDate *)start endDate:(NSDate *)end {
   if ([start compare:end] == NSOrderedDescending)
-    APXRaise(NSInvalidArgumentException, @"*** %@: Start date cannot be later in time than end date!", APXMethodName(self, _cmd));
+    APXRaise(NSInvalidArgumentException, @"*** %@: Start date cannot be later in time than end date!",
+             APXMethodName(self, _cmd));
   return [self initWithStartDate:start duration:[end timeIntervalSinceDate:start]];
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
@@ -183,7 +189,9 @@ NSTimeInterval APXReferenceFromLocal(double local, NSTimeZone *zone, BOOL last) 
 - (NSComparisonResult)compare:(NSDateInterval *)other {
   NSComparisonResult r = [_startDate compare:other.startDate];
   if (r != NSOrderedSame) return r;
-  return _duration < other.duration ? NSOrderedAscending : _duration > other.duration ? NSOrderedDescending : NSOrderedSame;
+  return _duration < other.duration   ? NSOrderedAscending
+         : _duration > other.duration ? NSOrderedDescending
+                                      : NSOrderedSame;
 }
 - (BOOL)isEqualToDateInterval:(NSDateInterval *)other {
   return other && _duration == other.duration && [_startDate isEqualToDate:other.startDate];
@@ -205,8 +213,8 @@ NSTimeInterval APXReferenceFromLocal(double local, NSTimeZone *zone, BOOL last) 
   return t >= 0 && t <= _duration;
 }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p> (Start Date) %@ + (Duration) %f seconds = (End Date) %@", [self class], self,
-                                    _startDate, _duration, self.endDate];
+  return [NSString stringWithFormat:@"<%@: %p> (Start Date) %@ + (Duration) %f seconds = (End Date) %@", [self class],
+                                    self, _startDate, _duration, self.endDate];
 }
 @end
 

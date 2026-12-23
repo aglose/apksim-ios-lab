@@ -71,7 +71,7 @@ static BOOL among(id o, NSSet<Class> *classes) {
   for (Class c in classes) if ([o isKindOfClass:c]) return YES;
   return NO;
 }
-- (void)unexpected:(id)o forKey:(NSString *)k allowed:(NSSet *)classes {
+- (void)_apxUnexpected:(id)o forKey:(NSString *)k allowed:(NSSet *)classes {
   [self failWithError:APXCocoaError(NSCoderReadCorruptError, [NSString stringWithFormat:
       @"value for key '%@' was of unexpected class '%@'.\nAllowed classes are:\n %@", k, [o class], classes])];
 }
@@ -81,7 +81,7 @@ static BOOL among(id o, NSSet<Class> *classes) {
   id wrong = a && ![a isKindOfClass:[NSArray class]] ? a : nil;
   if (!wrong) for (id o in a) if (!among(o, classes)) wrong = o;
   if (!wrong) return a;
-  [self unexpected:wrong forKey:k allowed:classes];
+  [self _apxUnexpected:wrong forKey:k allowed:classes];
   return nil;
 }
 - (NSDictionary *)decodeDictionaryWithKeysOfClass:(Class)keyClass objectsOfClass:(Class)cls forKey:(NSString *)k {
@@ -93,18 +93,18 @@ static BOOL among(id o, NSSet<Class> *classes) {
   id wrong = d && ![d isKindOfClass:[NSDictionary class]] ? d : nil;
   if (!wrong) for (id key in d) if (!among(key, keys) || !among(d[key], objects)) wrong = among(key, keys) ? d[key] : key;
   if (!wrong) return d;
-  [self unexpected:wrong forKey:k allowed:all];
+  [self _apxUnexpected:wrong forKey:k allowed:all];
   return nil;
 }
-- (id)top:(id)value error:(NSError **)error {
+- (id)_apxTop:(id)value error:(NSError **)error {
   if (self.error) APXSetError(error, self.error);
   return self.error ? nil : value;
 }
-- (id)decodeTopLevelObjectAndReturnError:(NSError **)e { return [self top:[self decodeObject] error:e]; }
-- (id)decodeTopLevelObjectForKey:(NSString *)k error:(NSError **)e { return [self top:[self decodeObjectForKey:k] error:e]; }
-- (id)decodeTopLevelObjectOfClass:(Class)c forKey:(NSString *)k error:(NSError **)e { return [self top:[self decodeObjectOfClass:c forKey:k] error:e]; }
+- (id)decodeTopLevelObjectAndReturnError:(NSError **)e { return [self _apxTop:[self decodeObject] error:e]; }
+- (id)decodeTopLevelObjectForKey:(NSString *)k error:(NSError **)e { return [self _apxTop:[self decodeObjectForKey:k] error:e]; }
+- (id)decodeTopLevelObjectOfClass:(Class)c forKey:(NSString *)k error:(NSError **)e { return [self _apxTop:[self decodeObjectOfClass:c forKey:k] error:e]; }
 - (id)decodeTopLevelObjectOfClasses:(NSSet<Class> *)c forKey:(NSString *)k error:(NSError **)e {
-  return [self top:[self decodeObjectOfClasses:c forKey:k] error:e];
+  return [self _apxTop:[self decodeObjectOfClasses:c forKey:k] error:e];
 }
 - (id)decodePropertyListForKey:(NSString *)k {
   return [self decodeObjectOfClasses:[NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class], [NSArray class],

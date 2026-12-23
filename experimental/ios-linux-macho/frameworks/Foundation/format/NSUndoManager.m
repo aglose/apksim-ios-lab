@@ -70,7 +70,9 @@ NSString *const NSUndoManagerGroupIsDiscardableKey = @"NSUndoManagerGroupIsDisca
 @end
 
 @implementation APXUndoRecorder
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector { return [_target methodSignatureForSelector:selector]; }
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
+  return [_target methodSignatureForSelector:selector];
+}
 - (BOOL)respondsToSelector:(SEL)selector { return [_target respondsToSelector:selector]; }
 - (void)forwardInvocation:(NSInvocation *)invocation {
   id target = _target;
@@ -152,7 +154,8 @@ static void post(NSUndoManager *self, NSNotificationName name, NSDictionary *inf
   if (!_open) APXRaise(NSInternalInconsistencyException, @"endUndoGrouping called with no matching begin");
   post(self, NSUndoManagerCheckpointNotification, nil);
   APXUndoGroup *group = _open;
-  post(self, NSUndoManagerWillCloseUndoGroupNotification, group->_discardable ? @{NSUndoManagerGroupIsDiscardableKey : @YES} : nil);
+  post(self, NSUndoManagerWillCloseUndoGroupNotification,
+       group->_discardable ? @{NSUndoManagerGroupIsDiscardableKey: @YES} : nil);
   _open = group->_parent;
   group->_parent = nil;
   _level--;
@@ -176,7 +179,9 @@ static void post(NSUndoManager *self, NSNotificationName name, NSDictionary *inf
 // ---- Registering ----
 - (void)apx_register:(id)target run:(void (^)(id target))run {
   if (_disabled) return;
-  if (!target) APXRaise(NSInvalidArgumentException, @"*** %@: nil target", APXMethodName(self, @selector(registerUndoWithTarget:handler:)));
+  if (!target)
+    APXRaise(NSInvalidArgumentException, @"*** %@: nil target",
+             APXMethodName(self, @selector(registerUndoWithTarget:handler:)));
   if (!_level) {
     if (!_byEvent) APXRaise(NSInternalInconsistencyException, @"must begin a group before registering undo");
     [self apx_beginEvent];
@@ -188,9 +193,12 @@ static void post(NSUndoManager *self, NSNotificationName name, NSDictionary *inf
   if (!_undoing && !_redoing) [_redo removeAllObjects];
 }
 - (void)registerUndoWithTarget:(id)target selector:(SEL)selector object:(id)object {
-  [self apx_register:target run:^(id t) { ((void (*)(id, SEL, id))[t methodForSelector:selector])(t, selector, object); }];
+  [self apx_register:target
+                 run:^(id t) { ((void (*)(id, SEL, id))[t methodForSelector:selector])(t, selector, object); }];
 }
-- (void)registerUndoWithTarget:(id)target handler:(void (^)(id target))handler { [self apx_register:target run:handler]; }
+- (void)registerUndoWithTarget:(id)target handler:(void (^)(id target))handler {
+  [self apx_register:target run:handler];
+}
 - (id)prepareWithInvocationTarget:(id)target {
   APXUndoRecorder *recorder = [APXUndoRecorder alloc];
   recorder->_manager = self;

@@ -213,6 +213,8 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 - (void)_apxWheel:(CGPoint)delta;
 - (BOOL)_apxRevealRect:(CGRect)rect;  // jumps so that rect (own coordinates) is visible; YES when it moved
 - (UIEdgeInsets)_apxSafeAreaLeftForContent;
+// Where a flick ends, before the delegate is asked: for collection views, whose layouts have a say. Velocity per ms.
+- (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity;
 @end
 
 // ---- Accessibility and nodes ----

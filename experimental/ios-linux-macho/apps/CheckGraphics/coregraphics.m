@@ -13,9 +13,12 @@ static void geometry(void) {
   CHECK(CGRectIsNull(CGRectInset(r, 16, 0)), "CGRectInset too far", "not null");
   RECT(CGRectIntegral(CGRectMake(0.5, 0.5, 1, 1)), 0, 0, 2, 2, 0, "CGRectIntegral");
   RECT(CGRectStandardize(CGRectMake(10, 10, -5, -6)), 5, 4, 5, 6, 0, "CGRectStandardize");
-  CHECK(CGRectContainsPoint(r, CGPointMake(10, 20)) && !CGRectContainsPoint(r, CGPointMake(40, 20)), "CGRectContainsPoint", "edges");
-  CHECK(CGRectIntersectsRect(r, r) && !CGRectIntersectsRect(r, CGRectMake(40, 20, 5, 5)), "CGRectIntersectsRect", "touching rects");
-  CHECK(CGRectEqualToRect(CGRectMake(5, 5, -5, -5), CGRectMake(0, 0, 5, 5)), "CGRectEqualToRect", "standardised rects are equal");
+  CHECK(CGRectContainsPoint(r, CGPointMake(10, 20)) && !CGRectContainsPoint(r, CGPointMake(40, 20)),
+        "CGRectContainsPoint", "edges");
+  CHECK(CGRectIntersectsRect(r, r) && !CGRectIntersectsRect(r, CGRectMake(40, 20, 5, 5)), "CGRectIntersectsRect",
+        "touching rects");
+  CHECK(CGRectEqualToRect(CGRectMake(5, 5, -5, -5), CGRectMake(0, 0, 5, 5)), "CGRectEqualToRect",
+        "standardised rects are equal");
   CHECK(CGRectIsEmpty(CGRectMake(1, 1, 0, 5)) && CGRectIsEmpty(CGRectNull), "CGRectIsEmpty", "wrong");
   CGRect slice, rest;
   CGRectDivide(r, &slice, &rest, 10, CGRectMaxXEdge);
@@ -30,11 +33,14 @@ static void geometry(void) {
   p = CGPointApplyAffineTransform(CGPointMake(1, 0), CGAffineTransformMakeRotation(M_PI_2));
   CHECK(fabs(p.x) < 1e-9 && fabs(p.y - 1) < 1e-9, "CGAffineTransformMakeRotation", "got %g %g", p.x, p.y);
   CGAffineTransform none = CGAffineTransformMake(0, 0, 0, 0, 1, 1);
-  CHECK(CGAffineTransformEqualToTransform(CGAffineTransformInvert(none), none), "CGAffineTransformInvert singular", "must return its argument");
-  RECT(CGRectApplyAffineTransform(CGRectMake(0, 0, 2, 1), CGAffineTransformMakeRotation(M_PI_2)), -1, 0, 1, 2, 1e-9, "CGRectApplyAffineTransform");
+  CHECK(CGAffineTransformEqualToTransform(CGAffineTransformInvert(none), none), "CGAffineTransformInvert singular",
+        "must return its argument");
+  RECT(CGRectApplyAffineTransform(CGRectMake(0, 0, 2, 1), CGAffineTransformMakeRotation(M_PI_2)), -1, 0, 1, 2, 1e-9,
+       "CGRectApplyAffineTransform");
   CGRect back;
   NSDictionary *d = CFBridgingRelease(CGRectCreateDictionaryRepresentation(r));
-  CHECK(CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d, &back) && CGRectEqualToRect(back, r), "CGRect dictionary", "%s", d.description.UTF8String);
+  CHECK(CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d, &back) && CGRectEqualToRect(back, r),
+        "CGRect dictionary", "%s", d.description.UTF8String);
 }
 
 static void collect(void *info, const CGPathElement *e) {
@@ -56,7 +62,9 @@ static void paths(void) {
   char kinds[64] = "";
   CGPathApply(p, kinds, collect);
   CHECK(!strcmp(kinds, "MCZMLLLZ"), "CGPathApply", "%s", kinds);
-  CHECK(CGPathContainsPoint(p, NULL, CGPointMake(15, 10), false) && !CGPathContainsPoint(p, NULL, CGPointMake(15, 35), false), "CGPathContainsPoint", "curve");
+  CHECK(CGPathContainsPoint(p, NULL, CGPointMake(15, 10), false) &&
+            !CGPathContainsPoint(p, NULL, CGPointMake(15, 35), false),
+        "CGPathContainsPoint", "curve");
   CGMutablePathRef copy = CGPathCreateMutableCopy(p);
   CHECK(CGPathEqualToPath(p, copy), "CGPathEqualToPath", "copy differs");
   CGPathAddLineToPoint(copy, NULL, 1, 1);
@@ -67,7 +75,9 @@ static void paths(void) {
   p = CGPathCreateMutable();
   CGPathAddRect(p, NULL, CGRectMake(0, 0, 30, 30));
   CGPathAddRect(p, NULL, CGRectMake(10, 10, 10, 10));
-  CHECK(CGPathContainsPoint(p, NULL, CGPointMake(15, 15), false) && !CGPathContainsPoint(p, NULL, CGPointMake(15, 15), true), "even-odd", "hole");
+  CHECK(CGPathContainsPoint(p, NULL, CGPointMake(15, 15), false) &&
+            !CGPathContainsPoint(p, NULL, CGPointMake(15, 15), true),
+        "even-odd", "hole");
   CHECK(!CGPathIsRect(p, NULL), "CGPathIsRect", "two rectangles");
   CGPathRelease(p);
 
@@ -77,7 +87,9 @@ static void paths(void) {
   CGPathRelease(e);
   CGPathRef rounded = CGPathCreateWithRoundedRect(CGRectMake(0, 0, 40, 20), 10, 10, NULL);
   RECT(CGPathGetPathBoundingBox(rounded), 0, 0, 40, 20, 1e-6, "rounded rect bounds");
-  CHECK(!CGPathContainsPoint(rounded, NULL, CGPointMake(1, 1), false) && CGPathContainsPoint(rounded, NULL, CGPointMake(5, 5), false), "rounded rect corner", "wrong");
+  CHECK(!CGPathContainsPoint(rounded, NULL, CGPointMake(1, 1), false) &&
+            CGPathContainsPoint(rounded, NULL, CGPointMake(5, 5), false),
+        "rounded rect corner", "wrong");
   CGPathRelease(rounded);
 
   p = CGPathCreateMutable();
@@ -95,16 +107,26 @@ static void paths(void) {
   CHECK(fabs(end.x - 20) < 1e-6 && fabs(end.y - 5) < 1e-6, "CGPathAddArcToPoint", "ends at %g %g", end.x, end.y);
   CGPathRelease(p);
 
-  UIBezierPath *b = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:10 startAngle:0 endAngle:M_PI_2 clockwise:YES];
+  UIBezierPath *b = [UIBezierPath bezierPathWithArcCenter:CGPointZero
+                                                   radius:10
+                                               startAngle:0
+                                                 endAngle:M_PI_2
+                                                clockwise:YES];
   RECT(b.bounds, 0, 0, 10, 10, 1e-3, "UIBezierPath arc clockwise");
-  CHECK(fabs(b.currentPoint.x) < 1e-6 && fabs(b.currentPoint.y - 10) < 1e-6, "UIBezierPath.currentPoint", "%g %g", b.currentPoint.x, b.currentPoint.y);
-  b = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 40, 40) byRoundingCorners:UIRectCornerTopLeft cornerRadii:CGSizeMake(20, 20)];
-  CHECK(![b containsPoint:CGPointMake(2, 2)] && [b containsPoint:CGPointMake(38, 2)] && [b containsPoint:CGPointMake(2, 38)], "byRoundingCorners", "wrong corner");
+  CHECK(fabs(b.currentPoint.x) < 1e-6 && fabs(b.currentPoint.y - 10) < 1e-6, "UIBezierPath.currentPoint", "%g %g",
+        b.currentPoint.x, b.currentPoint.y);
+  b = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 40, 40)
+                            byRoundingCorners:UIRectCornerTopLeft
+                                  cornerRadii:CGSizeMake(20, 20)];
+  CHECK(![b containsPoint:CGPointMake(2, 2)] && [b containsPoint:CGPointMake(38, 2)] &&
+            [b containsPoint:CGPointMake(2, 38)],
+        "byRoundingCorners", "wrong corner");
   b = [UIBezierPath bezierPath];
   [b moveToPoint:CGPointMake(1, 2)];
   [b addLineToPoint:CGPointMake(5, 6)];
   UIBezierPath *other = [b bezierPathByReversingPath];
-  CHECK(other.currentPoint.x == 1 && other.currentPoint.y == 2, "bezierPathByReversingPath", "ends at %g %g", other.currentPoint.x, other.currentPoint.y);
+  CHECK(other.currentPoint.x == 1 && other.currentPoint.y == 2, "bezierPathByReversingPath", "ends at %g %g",
+        other.currentPoint.x, other.currentPoint.y);
   [b applyTransform:CGAffineTransformMakeScale(2, 2)];
   RECT(b.bounds, 2, 4, 8, 8, 1e-9, "applyTransform:");
   CHECK(b.lineWidth == 1 && b.miterLimit == 10 && b.lineCapStyle == kCGLineCapButt, "UIBezierPath defaults", "wrong");
@@ -117,7 +139,8 @@ static void drawing(void) {
   PIXEL(at(c, 2, 18), 255, 0, 0, 255, 0, "y up: bottom left");
   PIXEL(at(c, 2, 2), 0, 0, 0, 0, 0, "y up: top left");
   const uint8_t *raw = CGBitmapContextGetData(c);
-  CHECK(raw[19 * 80] == 255 && raw[19 * 80 + 1] == 0 && raw[19 * 80 + 3] == 255, "RGBA order", "%d %d %d %d", raw[19 * 80], raw[19 * 80 + 1], raw[19 * 80 + 2], raw[19 * 80 + 3]);
+  CHECK(raw[19 * 80] == 255 && raw[19 * 80 + 1] == 0 && raw[19 * 80 + 3] == 255, "RGBA order", "%d %d %d %d",
+        raw[19 * 80], raw[19 * 80 + 1], raw[19 * 80 + 2], raw[19 * 80 + 3]);
   CGContextClearRect(c, CGRectMake(0, 0, 5, 5));
   PIXEL(at(c, 2, 18), 0, 0, 0, 0, 0, "CGContextClearRect");
   CGContextSetRGBFillColor(c, 0, 0, 1, 0.5);
@@ -144,13 +167,15 @@ static void drawing(void) {
   CGContextSetRGBStrokeColor(c, 0, 0, 0, 1);
   CGContextSetLineWidth(c, 2);
   CGContextStrokeRect(c, CGRectMake(5, 5, 10, 10));
-  CHECK(at(c, 4, 10).a == 255 && at(c, 5, 10).a == 255 && at(c, 6, 10).a == 0 && at(c, 3, 10).a == 0, "stroke width", "%d %d %d", at(c, 4, 10).a, at(c, 5, 10).a, at(c, 6, 10).a);
+  CHECK(at(c, 4, 10).a == 255 && at(c, 5, 10).a == 255 && at(c, 6, 10).a == 0 && at(c, 3, 10).a == 0, "stroke width",
+        "%d %d %d", at(c, 4, 10).a, at(c, 5, 10).a, at(c, 6, 10).a);
   CGFloat dash[] = {4, 2};
   CGContextSetLineDash(c, 0, dash, 2);
   CGContextMoveToPoint(c, 0, 19);
   CGContextAddLineToPoint(c, 20, 19);
   CGContextStrokePath(c);
-  CHECK(at(c, 1, 1).a == 255 && at(c, 4, 1).a == 0 && at(c, 5, 1).a == 0 && at(c, 6, 1).a == 255, "dash", "%d %d %d", at(c, 1, 1).a, at(c, 4, 1).a, at(c, 6, 1).a);
+  CHECK(at(c, 1, 1).a == 255 && at(c, 4, 1).a == 0 && at(c, 5, 1).a == 0 && at(c, 6, 1).a == 255, "dash", "%d %d %d",
+        at(c, 1, 1).a, at(c, 4, 1).a, at(c, 6, 1).a);
   CHECK(CGContextIsPathEmpty(c), "stroke ends the path", "path is still there");
   CGContextRelease(c);
 
@@ -201,13 +226,16 @@ static void gradients_and_shadows(void) {
   CGFloat parts[] = {1, 0, 0, 1, 0, 0, 1, 1};
   CGGradientRef g = CGGradientCreateWithColorComponents(rgb, parts, NULL, 2);
   CGContextDrawLinearGradient(c, g, CGPointMake(20, 0), CGPointMake(80, 0), 0);
-  CHECK(at(c, 10, 5).a == 0 && at(c, 90, 5).a == 0, "gradient without options", "drawn before the start or after the end");
+  CHECK(at(c, 10, 5).a == 0 && at(c, 90, 5).a == 0, "gradient without options",
+        "drawn before the start or after the end");
   PIXEL(at(c, 50, 5), 126, 0, 129, 255, 3, "gradient middle");
-  CGContextDrawLinearGradient(c, g, CGPointMake(20, 0), CGPointMake(80, 0), kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+  CGContextDrawLinearGradient(c, g, CGPointMake(20, 0), CGPointMake(80, 0),
+                              kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
   PIXEL(at(c, 10, 5), 255, 0, 0, 255, 0, "gradient before start");
   PIXEL(at(c, 90, 5), 0, 0, 255, 255, 0, "gradient after end");
   CGGradientRelease(g);
-  NSArray *colors = @[ (__bridge id)[UIColor whiteColor].CGColor, (__bridge id)[UIColor blackColor].CGColor ];  // gray to gray
+  NSArray *colors =
+      @[ (__bridge id)[UIColor whiteColor].CGColor, (__bridge id)[UIColor blackColor].CGColor ];  // gray to gray
   g = CGGradientCreateWithColors(NULL, (__bridge CFArrayRef)colors, (CGFloat[]){0, 1});
   CGContextClearRect(c, CGRectMake(0, 0, 100, 10));
   CGContextDrawRadialGradient(c, g, CGPointMake(50, 5), 0, CGPointMake(50, 5), 20, 0);
@@ -235,9 +263,13 @@ static void images_in_cg(void) {
   // 2 x 2, top row red green, bottom row blue white
   uint8_t bytes[] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-  CGDataProviderRef data = CGDataProviderCreateWithCFData((__bridge CFDataRef)[NSData dataWithBytes:bytes length:sizeof bytes]);
-  CGImageRef image = CGImageCreate(2, 2, 8, 32, 8, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast, data, NULL, false, kCGRenderingIntentDefault);
-  CHECK(CGImageGetWidth(image) == 2 && CGImageGetBytesPerRow(image) == 8 && CGImageGetAlphaInfo(image) == kCGImageAlphaPremultipliedLast, "CGImage properties", "wrong");
+  CGDataProviderRef data =
+      CGDataProviderCreateWithCFData((__bridge CFDataRef)[NSData dataWithBytes:bytes length:sizeof bytes]);
+  CGImageRef image = CGImageCreate(2, 2, 8, 32, 8, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast, data, NULL, false,
+                                   kCGRenderingIntentDefault);
+  CHECK(CGImageGetWidth(image) == 2 && CGImageGetBytesPerRow(image) == 8 &&
+            CGImageGetAlphaInfo(image) == kCGImageAlphaPremultipliedLast,
+        "CGImage properties", "wrong");
   CGContextRef c = bitmap(20, 20);
   CGContextSetInterpolationQuality(c, kCGInterpolationNone);
   CGContextDrawImage(c, CGRectMake(0, 0, 20, 20), image);
@@ -247,9 +279,11 @@ static void images_in_cg(void) {
   CGImageRef part = CGImageCreateWithImageInRect(image, CGRectMake(1, 0, 1, 1));
   CHECK(CGImageGetWidth(part) == 1 && CGImageGetHeight(part) == 1, "CGImageCreateWithImageInRect", "size");
   PIXEL(pixel(part, 0, 0), 0, 255, 0, 255, 0, "CGImageCreateWithImageInRect pixel");
-  CHECK(!CGImageCreateWithImageInRect(image, CGRectMake(5, 5, 1, 1)), "CGImageCreateWithImageInRect outside", "not NULL");
+  CHECK(!CGImageCreateWithImageInRect(image, CGRectMake(5, 5, 1, 1)), "CGImageCreateWithImageInRect outside",
+        "not NULL");
   NSData *copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(image)));
-  CHECK(copy.length == 16 && !memcmp(copy.bytes, bytes, 16), "CGDataProviderCopyData", "%lu bytes", (unsigned long)copy.length);
+  CHECK(copy.length == 16 && !memcmp(copy.bytes, bytes, 16), "CGDataProviderCopyData", "%lu bytes",
+        (unsigned long)copy.length);
 
   // a snapshot does not change with the context
   CGImageRef shot = CGBitmapContextCreateImage(c);
@@ -278,7 +312,8 @@ static void images_in_cg(void) {
 
   // other formats
   uint32_t argb[4] = {0};
-  c = CGBitmapContextCreate(argb, 2, 2, 8, 8, rgb, kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
+  c = CGBitmapContextCreate(argb, 2, 2, 8, 8, rgb,
+                            kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
   CGContextSetRGBFillColor(c, 1, 0.5, 0, 1);
   CGContextFillRect(c, CGRectMake(0, 0, 2, 2));
   CHECK(argb[0] == 0xFFFF8000 || argb[0] == 0xFFFF7F00, "BGRA memory", "%08x", argb[0]);
@@ -296,7 +331,8 @@ static void images_in_cg(void) {
   CGContextFillRect(c, CGRectMake(0, 0, 1, 2));
   CHECK(abs(alpha[0] - 128) <= 1 && alpha[1] == 0, "alpha-only bitmap", "%d %d", alpha[0], alpha[1]);
   CGContextRelease(c);
-  CHECK(!CGBitmapContextCreate(NULL, 2, 2, 8, 3, rgb, kCGImageAlphaPremultipliedLast), "bytes per row too small", "a context");
+  CHECK(!CGBitmapContextCreate(NULL, 2, 2, 8, 3, rgb, kCGImageAlphaPremultipliedLast), "bytes per row too small",
+        "a context");
   CGColorSpaceRelease(g);
   CGImageRelease(part);
   CGImageRelease(image);
@@ -311,7 +347,8 @@ static void memory(void) {
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
   @autoreleasepool {
     CGDataProviderRef p = CGDataProviderCreateWithData(NULL, bytes, 4, on_free);
-    CGImageRef i = CGImageCreate(1, 1, 8, 32, 4, rgb, (CGBitmapInfo)kCGImageAlphaLast, p, NULL, false, kCGRenderingIntentDefault);
+    CGImageRef i =
+        CGImageCreate(1, 1, 8, 32, 4, rgb, (CGBitmapInfo)kCGImageAlphaLast, p, NULL, false, kCGRenderingIntentDefault);
     CGDataProviderRelease(p);
     CHECK(!freed, "provider kept by its image", "freed");
     @autoreleasepool {
@@ -319,7 +356,8 @@ static void memory(void) {
       NSArray *list = @[ object ];
       CGImageRelease(i);
       CHECK(CGImageGetWidth((__bridge CGImageRef)list[0]) == 1, "CGImage in an NSArray", "gone");
-      CHECK(CFGetTypeID((__bridge CFTypeRef)list[0]) == CGImageGetTypeID(), "CFGetTypeID", "%lu", (unsigned long)CFGetTypeID((__bridge CFTypeRef)list[0]));
+      CHECK(CFGetTypeID((__bridge CFTypeRef)list[0]) == CGImageGetTypeID(), "CFGetTypeID", "%lu",
+            (unsigned long)CFGetTypeID((__bridge CFTypeRef)list[0]));
     }
   }
   CHECK(freed, "release callback", "not called");

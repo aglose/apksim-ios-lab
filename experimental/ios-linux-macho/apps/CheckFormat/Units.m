@@ -1,7 +1,9 @@
 #import "Check.h"
 
 void CheckBytes(void) {
-  NSString *(^file)(long long) = ^(long long n) { return [NSByteCountFormatter stringFromByteCount:n countStyle:NSByteCountFormatterCountStyleFile]; };
+  NSString * (^file)(long long) = ^(long long n) {
+    return [NSByteCountFormatter stringFromByteCount:n countStyle:NSByteCountFormatterCountStyleFile];
+  };
   EQ(file(0), @"Zero KB");
   EQ(file(1), @"1 byte");
   EQ(file(512), @"512 bytes");
@@ -40,16 +42,24 @@ void CheckBytes(void) {
 }
 
 void CheckMeasurements(void) {
-  NSMeasurement *(^m)(double, NSUnit *) = ^(double v, NSUnit *u) { return [[NSMeasurement alloc] initWithDoubleValue:v unit:u]; };
+  NSMeasurement * (^m)(double, NSUnit *) =
+      ^(double v, NSUnit *u) { return [[NSMeasurement alloc] initWithDoubleValue:v unit:u]; };
   NEAR([m(5, NSUnitLength.kilometers) measurementByConvertingToUnit:NSUnitLength.miles].doubleValue, 5000 / 1609.34);
-  NEAR([m(100, NSUnitTemperature.celsius) measurementByConvertingToUnit:NSUnitTemperature.fahrenheit].doubleValue, 212.0000000000003);
-  NEAR([m(50, NSUnitFuelEfficiency.milesPerGallon) measurementByConvertingToUnit:NSUnitFuelEfficiency.litersPer100Kilometers].doubleValue, 4.7043);
-  NEAR([m(2, NSUnitInformationStorage.mebibytes) measurementByConvertingToUnit:NSUnitInformationStorage.bytes].doubleValue, 2097152);
+  NEAR([m(100, NSUnitTemperature.celsius) measurementByConvertingToUnit:NSUnitTemperature.fahrenheit].doubleValue,
+       212.0000000000003);
+  NEAR([m(50, NSUnitFuelEfficiency.milesPerGallon)
+           measurementByConvertingToUnit:NSUnitFuelEfficiency.litersPer100Kilometers]
+           .doubleValue,
+       4.7043);
+  NEAR([m(2, NSUnitInformationStorage.mebibytes) measurementByConvertingToUnit:NSUnitInformationStorage.bytes]
+           .doubleValue,
+       2097152);
   OK([m(1, NSUnitLength.kilometers) isEqual:m(1000, NSUnitLength.meters)]);
   NSMeasurement *sum = [m(1, NSUnitLength.kilometers) measurementByAddingMeasurement:m(500, NSUnitLength.meters)];
   NEAR(sum.doubleValue, 1500);
   EQ(sum.unit.symbol, @"m");
-  EQ(Raises(^{ [m(1, NSUnitLength.meters) measurementByConvertingToUnit:NSUnitMass.grams]; }), NSInvalidArgumentException);
+  EQ(Raises(^{ [m(1, NSUnitLength.meters) measurementByConvertingToUnit:NSUnitMass.grams]; }),
+     NSInvalidArgumentException);
   EQ(NSUnitSpeed.baseUnit.symbol, @"m/s");
 
   NSMeasurementFormatter *f = [NSMeasurementFormatter new];

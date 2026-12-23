@@ -5,9 +5,11 @@ NSString *const NSGlobalDomain = @"NSGlobalDomain", *const NSArgumentDomain = @"
          *const NSRegistrationDomain = @"NSRegistrationDomain";
 NSNotificationName const NSUserDefaultsDidChangeNotification = @"NSUserDefaultsDidChangeNotification";
 
-// A deep copy of a property list; NULL when something in it is not one. mutable: containers; leaves: strings and data too.
+// A deep copy of a property list; NULL when something in it is not one. mutable: containers; leaves: strings and data
+// too.
 id APXPlistCopy(id o, BOOL mutable, BOOL leaves) {
-  if ([o isKindOfClass:[NSString class]] || [o isKindOfClass:[NSData class]]) return leaves ? [o mutableCopy] : [o copy];
+  if ([o isKindOfClass:[NSString class]] || [o isKindOfClass:[NSData class]])
+    return leaves ? [o mutableCopy] : [o copy];
   if ([o isKindOfClass:[NSNumber class]] || [o isKindOfClass:[NSDate class]]) return [o retain];
   if ([o isKindOfClass:[NSArray class]]) {
     NSMutableArray *a = [[NSMutableArray alloc] init];
@@ -60,10 +62,13 @@ static BOOL write_later;
 - (BOOL)save {
   if (!_dirty) return YES;
   NSError *error = nil;
-  NSData *data = [NSPropertyListSerialization dataWithPropertyList:_values format:NSPropertyListBinaryFormat_v1_0 options:0
+  NSData *data = [NSPropertyListSerialization dataWithPropertyList:_values format:NSPropertyListBinaryFormat_v1_0
+                                                           options:0
                                                              error:&error];
-  [[NSFileManager defaultManager] createDirectoryAtPath:[_path stringByDeletingLastPathComponent] withIntermediateDirectories:YES
-                                             attributes:nil error:NULL];
+  [[NSFileManager defaultManager] createDirectoryAtPath:[_path stringByDeletingLastPathComponent]
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:NULL];
   if (!data || ![data writeToFile:_path options:NSDataWritingAtomic error:&error]) {
     NSLog(@"NSUserDefaults: %@ was not saved: %@", _name, error);
     return NO;
@@ -95,8 +100,9 @@ static _APXDomain *domain(NSString *name) {
     if (!d) {
       d = [[[_APXDomain alloc] init] autorelease];
       d->_name = [name copy];
-      d->_path = [[NSString stringWithFormat:@"%@/Library/Preferences/%@.plist", APXDataDir(),
-                                             [name isEqualToString:NSGlobalDomain] ? @".GlobalPreferences" : name] retain];
+      d->_path =
+          [[NSString stringWithFormat:@"%@/Library/Preferences/%@.plist", APXDataDir(),
+                                      [name isEqualToString:NSGlobalDomain] ? @".GlobalPreferences" : name] retain];
       [d load];
       [domains setObject:d forKey:name];
     }
@@ -133,8 +139,10 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
     if (![key hasPrefix:@"-"] || [key length] < 2 || ([text hasPrefix:@"-"] && ![text doubleValue])) continue;
     id value = text;
     if ([text hasPrefix:@"("] || [text hasPrefix:@"{"] || [text hasPrefix:@"<"])
-      value = [NSPropertyListSerialization propertyListWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:0 format:NULL
-                                                          error:NULL] ?: text;
+      value = [NSPropertyListSerialization propertyListWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:0
+                                                         format:NULL
+                                                          error:NULL]
+                  ?: text;
     [arguments setObject:value forKey:[key substringFromIndex:1]];
     i++;
   }
@@ -172,14 +180,17 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
   if (!key) return nil;
   @synchronized(domains) {
     id v = [arguments objectForKey:key] ?: [domain(_name)->_values objectForKey:key];
-    for (NSUInteger i = 0; !v && i < [_suites count]; i++) v = [domain([_suites objectAtIndex:i])->_values objectForKey:key];
+    for (NSUInteger i = 0; !v && i < [_suites count]; i++)
+      v = [domain([_suites objectAtIndex:i])->_values objectForKey:key];
     if (!v) v = [domain(NSGlobalDomain)->_values objectForKey:key];
     if (!v) for (NSString *name in volatiles) if ((v = [[volatiles objectForKey:name] objectForKey:key])) break;
     if (!v) v = [registered objectForKey:key];
     return [[v retain] autorelease];
   }
 }
-- (void)tell { [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self]; }
+- (void)_apxTell {
+  [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self];
+}
 - (void)setObject:(id)value forKey:(NSString *)key {
   if (!key) APXRaise(NSInvalidArgumentException, @"*** %@: key cannot be nil", APXMethodName(self, _cmd));
   id copy = value ? APXPlistCopy(value, NO, NO) : nil;
@@ -197,7 +208,7 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
   }
   [copy release];
   [self didChangeValueForKey:key];
-  [self tell];
+  [self _apxTell];
 }
 - (void)removeObjectForKey:(NSString *)key { [self setObject:nil forKey:key]; }
 // Its keys are any strings, so key-value coding goes to the values.
@@ -205,27 +216,27 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
 - (void)setValue:(id)value forKey:(NSString *)key { [self setObject:value forKey:key]; }
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key { return NO; }
 
-- (id)object:(NSString *)key of:(Class)c { id v = [self objectForKey:key]; return [v isKindOfClass:c] ? v : nil; }
+- (id)_apxObject:(NSString *)key of:(Class)c { id v = [self objectForKey:key]; return [v isKindOfClass:c] ? v : nil; }
 - (NSString *)stringForKey:(NSString *)key {
   id v = [self objectForKey:key];
   return [v isKindOfClass:[NSString class]] ? v : [v isKindOfClass:[NSNumber class]] ? [v stringValue] : nil;
 }
-- (NSArray *)arrayForKey:(NSString *)key { return [self object:key of:[NSArray class]]; }
-- (NSDictionary *)dictionaryForKey:(NSString *)key { return [self object:key of:[NSDictionary class]]; }
-- (NSData *)dataForKey:(NSString *)key { return [self object:key of:[NSData class]]; }
+- (NSArray *)arrayForKey:(NSString *)key { return [self _apxObject:key of:[NSArray class]]; }
+- (NSDictionary *)dictionaryForKey:(NSString *)key { return [self _apxObject:key of:[NSDictionary class]]; }
+- (NSData *)dataForKey:(NSString *)key { return [self _apxObject:key of:[NSData class]]; }
 - (NSArray *)stringArrayForKey:(NSString *)key {
   NSArray *a = [self arrayForKey:key];
   for (id o in a) if (![o isKindOfClass:[NSString class]]) return nil;
   return a;
 }
-- (id)number:(NSString *)key {
+- (id)_apxNumber:(NSString *)key {
   id v = [self objectForKey:key];
   return [v isKindOfClass:[NSNumber class]] || [v isKindOfClass:[NSString class]] ? v : nil;
 }
-- (NSInteger)integerForKey:(NSString *)key { return [[self number:key] integerValue]; }
-- (float)floatForKey:(NSString *)key { return [(NSNumber *)[self number:key] floatValue]; }
-- (double)doubleForKey:(NSString *)key { return [(NSNumber *)[self number:key] doubleValue]; }
-- (BOOL)boolForKey:(NSString *)key { return [(NSNumber *)[self number:key] boolValue]; }
+- (NSInteger)integerForKey:(NSString *)key { return [[self _apxNumber:key] integerValue]; }
+- (float)floatForKey:(NSString *)key { return [(NSNumber *)[self _apxNumber:key] floatValue]; }
+- (double)doubleForKey:(NSString *)key { return [(NSNumber *)[self _apxNumber:key] doubleValue]; }
+- (BOOL)boolForKey:(NSString *)key { return [(NSNumber *)[self _apxNumber:key] boolValue]; }
 - (NSURL *)URLForKey:(NSString *)key {
   id v = [self objectForKey:key];
   if ([v isKindOfClass:[NSString class]]) return [NSURL fileURLWithPath:[v stringByExpandingTildeInPath]];
@@ -238,7 +249,9 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
 - (void)setBool:(BOOL)v forKey:(NSString *)key { [self setObject:@(v) forKey:key]; }
 - (void)setURL:(NSURL *)url forKey:(NSString *)key {
   if ([url isFileURL]) [self setObject:[[url path] stringByAbbreviatingWithTildeInPath] forKey:key];
-  else [self setObject:url ? [NSKeyedArchiver archivedDataWithRootObject:url requiringSecureCoding:NO error:NULL] : nil forKey:key];
+  else
+    [self setObject:url ? [NSKeyedArchiver archivedDataWithRootObject:url requiringSecureCoding:NO error:NULL] : nil
+             forKey:key];
 }
 - (void)registerDefaults:(NSDictionary *)d {
   @synchronized(domains) { [registered addEntriesFromDictionary:d]; }
@@ -257,7 +270,9 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
   }
 }
 - (NSArray *)volatileDomainNames {
-  @synchronized(domains) { return [@[NSArgumentDomain, NSRegistrationDomain] arrayByAddingObjectsFromArray:[volatiles allKeys]]; }
+  @synchronized(domains) {
+    return [@[ NSArgumentDomain, NSRegistrationDomain ] arrayByAddingObjectsFromArray:[volatiles allKeys]];
+  }
 }
 - (NSDictionary *)volatileDomainForName:(NSString *)name {
   @synchronized(domains) {
@@ -274,7 +289,8 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
   }
 }
 - (void)removeVolatileDomainForName:(NSString *)name {
-  if ([name isEqualToString:NSArgumentDomain] || [name isEqualToString:NSRegistrationDomain]) [self setVolatileDomain:@{} forName:name];
+  if ([name isEqualToString:NSArgumentDomain] || [name isEqualToString:NSRegistrationDomain])
+    [self setVolatileDomain:@{} forName:name];
   else @synchronized(domains) { [volatiles removeObjectForKey:name]; }
 }
 - (NSDictionary *)persistentDomainForName:(NSString *)name {
@@ -285,14 +301,15 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
 }
 - (void)setPersistentDomain:(NSDictionary *)values forName:(NSString *)name {
   id copy = APXPlistCopy(values, NO, NO);
-  if (!copy) APXRaise(NSInvalidArgumentException, @"Attempt to insert non-property list object %@ for key %@", values, name);
+  if (!copy)
+    APXRaise(NSInvalidArgumentException, @"Attempt to insert non-property list object %@ for key %@", values, name);
   @synchronized(domains) {
     _APXDomain *d = domain(name);
     [d->_values setDictionary:copy];
     changed(d);
   }
   [copy release];
-  [self tell];
+  [self _apxTell];
 }
 - (void)removePersistentDomainForName:(NSString *)name { [self setPersistentDomain:@{} forName:name]; }
 - (BOOL)synchronize { return save_all(); }
