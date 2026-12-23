@@ -1,6 +1,7 @@
 #ifndef APX_NSSCANNER_H
 #define APX_NSSCANNER_H
 #include <Foundation/NSString.h>
+#include <Foundation/NSDecimalNumber.h>
 @class NSCharacterSet;
 NS_ASSUME_NONNULL_BEGIN
 @interface NSScanner : NSObject <NSCopying>
@@ -18,6 +19,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)scanDouble:(nullable double *)result;
 - (BOOL)scanHexInt:(nullable unsigned *)result;
 - (BOOL)scanHexLongLong:(nullable unsigned long long *)result;
+- (BOOL)scanHexFloat:(nullable float *)result;
+- (BOOL)scanHexDouble:(nullable double *)result;
+- (BOOL)scanDecimal:(nullable NSDecimal *)dcm;
 - (BOOL)scanString:(NSString *)string intoString:(NSString *_Nullable *_Nullable)result;
 - (BOOL)scanCharactersFromSet:(NSCharacterSet *)set intoString:(NSString *_Nullable *_Nullable)result;
 - (BOOL)scanUpToString:(NSString *)string intoString:(NSString *_Nullable *_Nullable)result;

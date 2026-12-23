@@ -130,10 +130,10 @@ for cls, (base, units) in CLASSES.items():
     c.append(f"@implementation NSUnit{cls}\n+ (instancetype)baseUnit {{ return (id)self.{base}; }}\n")
     for name, symbol, factor, *rest in units:
         constant, cldr = rest if len(rest) == 2 else (0, rest[0])
-        c.append(f'UNIT(NSUnit{cls}, {name}, @"{symbol}", {factor!r}, {constant!r}, {chr(34) + cldr + chr(34) if cldr else "NULL"})\n')
+        c.append(f'UNIT(NSUnit{cls}, {name}, @"{symbol}", {float(factor)!r}, {constant!r}, {chr(34) + cldr + chr(34) if cldr else "NULL"})\n')
     if cls == "ConcentrationMass":
         c.append("""+ (NSUnitConcentrationMass *)millimolesPerLiterWithGramsPerMole:(double)gramsPerMole {
-  return apx_unit(self, @"mmol/L", 18 * gramsPerMole / 1000, 0, "millimole-per-liter");
+  return apx_unit(self, @"mmol/L", 18 * gramsPerMole, 0, "millimole-per-liter");
 }
 """)
     c.append("@end\n")
