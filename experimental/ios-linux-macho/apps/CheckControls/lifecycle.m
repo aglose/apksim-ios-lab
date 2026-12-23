@@ -753,6 +753,14 @@ static void byChildren(UIWindow *w) {
 }
 @end
 
+static int up, down;  // completions of presentations and dismissals
+static void show(UIViewController *from, UIViewController *vc, UIModalPresentationStyle style, BOOL animated) {
+  vc.modalPresentationStyle = style;
+  [from presentViewController:vc animated:animated completion:^{ up++; }];
+}
+static void go(UIViewController *presenter, BOOL animated) {
+  [presenter dismissViewControllerAnimated:animated completion:^{ down++; }];
+}
 // A root R, and on it one sheet above the other.
 static NSArray<Busy *> *stack(UIWindow *w, NSArray<NSString *> *names) {
   Busy *top = [Busy named:@"R"];
@@ -766,7 +774,34 @@ static NSArray<Busy *> *stack(UIWindow *w, NSArray<NSString *> *names) {
     [all addObject:top = p];
   }
   take();
+  up = down = 0;
   return all;
+}
+// In the end the first is there alone, as if there had never been another, and `times` dismissals have said so.
+static void alone(UIWindow *w, NSArray<Page *> *all, int times, const char *what) {
+  CHECK(until(^{ return (BOOL)(down >= times); }), "a dismissal ends", "%s", what);
+  spin(0.5);
+  NSMutableString *off = [NSMutableString string];
+  for (Page *p in all)
+    if ((p.viewIfLoaded.window != nil) != (p == all[0]) || p.presentedViewController || p.presentingViewController ||
+        p.isBeingPresented || p.isBeingDismissed)
+      [off appendFormat:@" %@", p.name];
+  CHECK(!off.length && w.subviews.count == 1, "the root is there alone", "%s: not so%s, %lu views in the window", what,
+        off.UTF8String, (unsigned long)w.subviews.count);
+  CHECK(down == times, "a dismissal ends once", "%s: %d", what, down);
+}
+
+// All that goes together is on its way, also what is in the middle.
+static void middle(UIWindow *w) {
+  NSArray<Busy *> *all = stack(w, @[ @"A", @"B", @"C" ]);
+  Busy *r = all[0], *a = all[1], *b = all[2], *c = all[3];
+  [c when:@"-will" do:^{
+    CHECK(a.isBeingDismissed && b.isBeingDismissed && c.isBeingDismissed, "all three are on their way", "%d %d %d",
+          a.isBeingDismissed, b.isBeingDismissed, c.isBeingDismissed);
+    [a dismissViewControllerAnimated:YES completion:nil];
+  }];
+  go(r, YES);
+  alone(w, all, 1, "the middle one closes itself");
 }
 
 // Children that leave when they hear that the screen turns.
@@ -795,6 +830,7 @@ static void leaves(UIWindow *w) {
   take();
 }
 static void meanwhile(UIWindow *w) {
+  middle(w);
   leaves(w);
   root(w, @"R");
 }

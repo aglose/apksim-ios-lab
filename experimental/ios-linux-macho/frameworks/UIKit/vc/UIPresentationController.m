@@ -600,7 +600,9 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   UIPresentationController *pc = vc->_presentationController, *top_pc = top->_presentationController;
   UIView *container = pc->_container, *view = top_pc.presentedView;
   [container.window endEditing:YES];
-  vc->_beingDismissed = top->_beingDismissed = YES;
+  NSMutableArray<UIViewController *> *leaving = [NSMutableArray array];
+  for (UIViewController *p = vc; p; p = p->_presented) [leaving addObject:p];
+  for (UIViewController *p in leaving) p->_beingDismissed = YES;
   top->_managed = YES;
   apx_input_view_changed(nil);
   BOOL kept = pc->_keepsView, removed = kept && put_view_back(pc, presenter);
@@ -641,7 +643,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   t.finished = ^(BOOL completed) {
     presenter->_transition = nil;
     if (!completed) {
-      vc->_beingDismissed = top->_beingDismissed = NO;
+      for (UIViewController *p in leaving) p->_beingDismissed = NO;
       apx_vc_begin(top, YES, animated), apx_vc_end(top);
       if (removed) {
         apx_vc_begin(presenter, NO, animated);
