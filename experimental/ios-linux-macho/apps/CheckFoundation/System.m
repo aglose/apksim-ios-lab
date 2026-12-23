@@ -143,6 +143,15 @@ void check_files(void) {
   SAME([f attributesOfItemAtPath:path(@"d/x") error:&e].fileCreationDate, earlier);
   CHECK([[NSURL fileURLWithPath:path(@"d/x")] getResourceValue:&created forKey:NSURLCreationDateKey error:&e]);
   SAME(created, earlier);
+  // A copy has the dates of what it was made from, a folder too, whatever was written into it since.
+  CHECK([f setAttributes:@{NSFileModificationDate : then, NSFileCreationDate : earlier} ofItemAtPath:path(@"d/x") error:&e]);
+  CHECK([f setAttributes:@{NSFileModificationDate : then, NSFileCreationDate : earlier} ofItemAtPath:path(@"d") error:&e]);
+  CHECK([f copyItemAtPath:path(@"d") toPath:path(@"dated") error:&e]);
+  for (NSString *name in @[ @"dated", @"dated/x" ]) {
+    SAME([f attributesOfItemAtPath:path(name) error:&e].fileModificationDate, then);
+    SAME([f attributesOfItemAtPath:path(name) error:&e].fileCreationDate, earlier);
+  }
+  [f removeItemAtPath:path(@"dated") error:NULL];
   // A name is found however its accents are composed.
   CHECK([@"é" writeToFile:path(@"Acce\u0301nt.txt") atomically:NO encoding:NSUTF8StringEncoding error:&e]);
   CHECK([f fileExistsAtPath:path(@"Acc\u00e9nt.txt")] && [f fileExistsAtPath:path(@"Acce\u0301nt.txt")]);
