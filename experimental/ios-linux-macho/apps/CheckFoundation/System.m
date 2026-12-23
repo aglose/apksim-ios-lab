@@ -119,6 +119,19 @@ void check_files(void) {
   NSError *unnamed = nil;
   CHECK(![NSString stringWithContentsOfFile:none encoding:NSUTF8StringEncoding error:&unnamed]);
   INT(unnamed.code, NSFileReadInvalidFileNameError);
+  CHECK(![NSString stringWithContentsOfFile:none usedEncoding:NULL error:NULL]);
+  CHECK(![NSString stringWithContentsOfURL:nowhere encoding:NSUTF8StringEncoding error:NULL]);
+  CHECK(![NSString stringWithContentsOfURL:nowhere usedEncoding:NULL error:NULL]);
+  CHECK(![NSArray arrayWithContentsOfURL:nowhere] && ![NSMutableArray arrayWithContentsOfURL:nowhere]);
+  CHECK(![NSDictionary dictionaryWithContentsOfURL:nowhere] && ![NSMutableDictionary dictionaryWithContentsOfURL:nowhere]);
+  // More than there is memory for.
+  NSString *huge = path(@"huge");
+  [NSData.data writeToFile:huge atomically:NO];
+  if (!truncate(huge.fileSystemRepresentation, 1ll << 42)) {
+    NSError *much = nil;
+    CHECK(![NSData dataWithContentsOfFile:huge options:0 error:&much] && much);
+  }
+  [NSFileManager.defaultManager removeItemAtPath:huge error:NULL];
   SAME([NSString stringWithContentsOfFile:path(@"no.txt") encoding:NSUTF8StringEncoding error:&e], nil);
   INT(e.code, NSFileReadNoSuchFileError);
   SAME(e.domain, NSCocoaErrorDomain);

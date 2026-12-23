@@ -293,6 +293,14 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (void)loadViewIfNeeded {
   if (_view) return;
+  _loadingView = YES;
+  @try {
+    [self _apxLoadView];
+  } @finally {
+    _loadingView = NO;
+  }
+}
+- (void)_apxLoadView {
   [self loadView];
   if (!_view) {
     if (_nib || _storyboardSource)
@@ -683,7 +691,8 @@ void apx_vc_status_bar_changed(void) {}
   if (_transition && !_transition._apxDone) return _transition;
   ApxTransition *t = _presenting ? _presenting->_transition : nil;
   if (t && !t._apxDone) return t;
-  return [_parent transitionCoordinator];  // which may be a stack or tabs with a move of its own
+  // The parent may be a stack or tabs with a move of its own, or with one to begin now: not before the view is loaded.
+  return _loadingView ? nil : [_parent transitionCoordinator];
 }
 
 // "Back" dismisses what may be swiped away, as the gesture would, and goes up from there.

@@ -647,12 +647,13 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   va_end(args);
   return self;
 }
+// [bundle pathForResource:ofType:] answers nil for no file, and apps look at the result here.
+static BOOL named(id file, NSError **error) {
+  if (!file && error) *error = APXCocoaError(NSFileReadInvalidFileNameError, nil);
+  return file != nil;
+}
 - (id)initWithContentsOfFile:(NSString *)path encoding:(NSStringEncoding)e error:(NSError **)error {
-  if (!path) {
-    if (error) *error = APXCocoaError(NSFileReadInvalidFileNameError, nil);
-    [self release];
-    return nil;
-  }
+  if (!named(path, error)) { [self release]; return nil; }
   NSData *data = [NSData dataWithContentsOfFile:path options:0 error:error];
   if (!data) { [self release]; return nil; }
   const uint8_t *s = [data bytes];
@@ -667,6 +668,7 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   return r;
 }
 - (id)initWithContentsOfURL:(NSURL *)url encoding:(NSStringEncoding)e error:(NSError **)error {
+  if (!named(url, error)) { [self release]; return nil; }
   if ([url isFileURL]) return [self initWithContentsOfFile:[url path] encoding:e error:error];
   NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
   if (!data) { [self release]; return nil; }
@@ -712,6 +714,7 @@ static NSStringEncoding guess_encoding(NSData *d) {
   return utf8 ? NSUTF8StringEncoding : NSWindowsCP1252StringEncoding;
 }
 + (id)stringWithContentsOfFile:(NSString *)path usedEncoding:(NSStringEncoding *)used error:(NSError **)error {
+  if (!named(path, error)) return nil;
   NSData *d = [NSData dataWithContentsOfFile:path options:0 error:error];
   if (!d) return nil;
   NSStringEncoding e = guess_encoding(d);
@@ -719,6 +722,7 @@ static NSStringEncoding guess_encoding(NSData *d) {
   return [self stringWithContentsOfFile:path encoding:e error:error];
 }
 + (id)stringWithContentsOfURL:(NSURL *)url usedEncoding:(NSStringEncoding *)used error:(NSError **)error {
+  if (!named(url, error)) return nil;
   NSData *d = [NSData dataWithContentsOfURL:url options:0 error:error];
   if (!d) return nil;
   NSStringEncoding e = guess_encoding(d);

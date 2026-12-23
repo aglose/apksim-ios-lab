@@ -815,6 +815,17 @@ static void along(UIWindow *w) {
   spin(0.05);
   CHECK(with == 3 && after == 3, "and with a pop", "%d %d", with, after);
   take();
+  // Asking for it while the view is loaded does not begin a push that waits.
+  Eager *c = eager(@"C");
+  __weak Eager *loading = c;
+  c.at[@"load"] = ^{
+    (void)loading.transitionCoordinator;
+    [loading say:@"loaded"];
+  };
+  [n pushViewController:c animated:YES];
+  [c loadViewIfNeeded];
+  until(^{ return [heard containsObject:@"C.+did"]; });
+  SAME([take() substringToIndex:27], @"C.willMove C.load C.loaded ", "a view is loaded before it appears");
 }
 static void tabsMeanwhile(UIWindow *w) {
   // The page that comes, and the one that goes, at each of their callbacks; with an animator, too.

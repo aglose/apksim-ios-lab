@@ -18,6 +18,7 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
   BOOL _appearAnimated, _saidAppearing;
   BOOL _managed;  // its container (or a presentation) runs its appearance callbacks, not the window hooks
   BOOL _beingPresented, _beingDismissed, _movingToParent, _movingFromParent;
+  BOOL _loadingView;
   UIPresentationController *_presentationController;
   ApxTransition *_transition;  // running with this controller as container or presenter
   UINavigationItem *_navigationItem;

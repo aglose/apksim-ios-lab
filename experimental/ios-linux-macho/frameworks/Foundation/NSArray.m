@@ -432,7 +432,10 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   if (!a) { [self release]; return nil; }
   return [self initWithArray:a];
 }
-- (id)initWithContentsOfURL:(NSURL *)url { return [self initWithContentsOfURL:url error:NULL]; }
+- (id)initWithContentsOfURL:(NSURL *)url {
+  if (!url) { [self release]; return nil; }
+  return [self initWithContentsOfURL:url error:NULL];
+}
 - (id)initWithContentsOfFile:(NSString *)path {
   NSArray *a = plist_file([NSData dataWithContentsOfFile:path], [NSArray class], NO, NULL);
   if (!a) { [self release]; return nil; }

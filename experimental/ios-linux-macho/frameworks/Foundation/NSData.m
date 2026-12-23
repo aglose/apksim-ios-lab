@@ -95,14 +95,19 @@ static NSData *read_file(NSString *path, NSError **error) {
     cap = (NSUInteger)st.st_size + 1;
     p = malloc(cap);
     for (;;) {
-      if (n == cap) p = realloc(p, cap = cap * 2 + 4096);
+      if (n == cap) {
+        uint8_t *more = realloc(p, cap = cap * 2 + 4096);
+        if (!more) free(p);
+        p = more;
+      }
+      if (!p) { err = ENOMEM; break; }
       ssize_t got = read(fd, p + n, cap - n);
       if (got < 0 && errno == EINTR) continue;
       if (got < 0) err = errno;
       if (got <= 0) break;
       n += (NSUInteger)got;
     }
-    p[n] = 0;  // not part of the data, but there are apps that read on until they find one
+    if (!err) p[n] = 0;  // not part of the data, but there are apps that read on until they find one
   }
   if (fd >= 0) close(fd);
   if (err) {

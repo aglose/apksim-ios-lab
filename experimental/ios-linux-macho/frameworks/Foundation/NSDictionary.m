@@ -344,7 +344,10 @@ static NSDictionary *plist_file(NSData *data, BOOL mutable, NSError **error) {
   if (!d) { [self release]; return nil; }
   return [self initWithDictionary:d];
 }
-- (id)initWithContentsOfURL:(NSURL *)url { return [self initWithContentsOfURL:url error:NULL]; }
+- (id)initWithContentsOfURL:(NSURL *)url {
+  if (!url) { [self release]; return nil; }
+  return [self initWithContentsOfURL:url error:NULL];
+}
 - (id)initWithContentsOfFile:(NSString *)path {
   NSDictionary *d = plist_file([NSData dataWithContentsOfFile:path], NO, NULL);
   if (!d) { [self release]; return nil; }
