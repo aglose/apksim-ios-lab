@@ -777,6 +777,10 @@ static void releaseFirstResponder(UIView *v) {
 }
 - (void)setMaskView:(UIView *)mask {
   [self _apxSetRare:mask for:@"mask"];
+  if (!mask) {
+    _layer.mask = nil;
+    return;
+  }
   if (mask->_superview) [mask removeFromSuperview];
   _layer.mask = mask->_layer;
 }
