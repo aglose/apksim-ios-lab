@@ -618,6 +618,7 @@ OBJECT(NSDictionary *, style, Style, nil)
   return _compositingFilter;
 }
 - (void)setCompositingFilter:(id)filter {
+  if (filter) apx_gap("CALayer.compositingFilter");
   _compositingFilter = filter;
   ApxCASetDirty();
 }

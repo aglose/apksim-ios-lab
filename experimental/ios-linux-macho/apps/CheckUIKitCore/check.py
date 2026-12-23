@@ -5,6 +5,7 @@ Points below are the app's; the commands take pixels, two to a point.
 import re
 import time
 
+GAPS = {"CALayer.compositingFilter"}
 marks = 0
 
 
@@ -332,4 +333,5 @@ def check(app):
     dark = [e for e in events(app, "appearance dark") if e.startswith("style")]
     same("dark", dark, ["style 2"])
     same("light", [e for e in events(app, "appearance light") if e.startswith("style")], ["style 1"])
+    app.expect(app.gaps() == GAPS, f"what is not drawn is logged: {app.gaps()}")
     app.expect(not bad, "\n".join(bad))

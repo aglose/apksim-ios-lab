@@ -134,6 +134,10 @@ static void drawn(void) {
   s.strokeColor = NULL;
   PIXEL(root, 80, 20, 0, 0, 0, 255, "CAShapeLayer fills black");
 
+  root.compositingFilter = @"multiplyBlendMode";  // changes nothing, and the log says so
+  PIXEL(root, 80, 20, 0, 0, 0, 255, "compositingFilter");
+  root.compositingFilter = nil;
+
   CAGradientLayer *g = [CAGradientLayer layer];
   g.frame = CGRectMake(0, 0, 100, 100);
   g.colors = @[ (id)[UIColor redColor].CGColor, (id)[UIColor blueColor].CGColor ];
