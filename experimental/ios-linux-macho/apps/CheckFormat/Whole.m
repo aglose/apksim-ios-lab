@@ -60,6 +60,75 @@ static void together(int rounds, void (^work)(int, int)) {
   }
   dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
 }
+// Values that do something when a formatter reads them.
+static void (^when_read)(void);
+@interface ReadDate : NSDate
+@end
+@implementation ReadDate
+- (NSTimeInterval)timeIntervalSinceReferenceDate {
+  if (when_read) when_read();
+  return 0;
+}
+@end
+@interface ReadNumber : NSNumber
+@end
+@implementation ReadNumber
+- (const char *)objCType { return "d"; }
+- (double)doubleValue {
+  if (when_read) when_read();
+  return 5;
+}
+@end
+// Whether another thread is done with `set` while `use` still reads one of the values above.
+static BOOL set_during(void (^use)(void), void (^set)(void)) {
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  __block BOOL read = NO, during = NO;
+  when_read = ^{
+    if (read) return;
+    read = YES;
+    [NSThread detachNewThreadWithBlock:^{
+      set();
+      dispatch_semaphore_signal(done);
+    }];
+    during = !dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC * 3 / 10));
+  };
+  use();
+  OK(read);
+  if (read && !during) dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+  when_read = nil;
+  return during;
+}
+// A limit or a date is not taken from a formatter that is reading it.
+static void check_setting_waits(void) {
+  NSNumberFormatter *n = [NSNumberFormatter new];
+  n.locale = Locale(@"en_US");
+  void (^whole)(void) = ^{ EQ([n numberFromString:@"5"], @5); };
+  void (^part)(void) = ^{
+    id got = nil;
+    NSRange range = NSMakeRange(0, 1);
+    OK([n getObjectValue:&got forString:@"5 " range:&range error:NULL]);
+    EQ(got, @5);
+  };
+  for (void (^use)(void) in @[ whole, part ]) {
+    n.minimum = [ReadNumber new];
+    OK(!set_during(use, ^{ n.minimum = nil; }));
+    n.maximum = [ReadNumber new];
+    OK(!set_during(use, ^{ n.maximum = @9; }));
+    OK(!n.minimum && [n.maximum isEqual:@9] && ![n numberFromString:@"10"]);
+    n.maximum = nil;
+  }
+  NSDateFormatter *d = [NSDateFormatter new];
+  d.locale = Locale(@"en_US");
+  d.timeZone = Zone(@"GMT");
+  d.dateFormat = @"d.M.yy";
+  void (^use)(void) = ^{ EQ([d dateFromString:@"2.1.01"], At(@"2001-01-02", @"GMT")); };
+  d.defaultDate = [ReadDate new];
+  OK(!set_during(use, ^{ d.defaultDate = nil; }));
+  d.twoDigitStartDate = [ReadDate new];
+  OK(!set_during(use, ^{ d.twoDigitStartDate = At(@"1901-01-01", @"GMT"); }));
+  OK(!d.defaultDate);
+  EQ([d dateFromString:@"2.1.01"], At(@"1901-01-02", @"GMT"));
+}
 // Formatters that nobody has used yet, and ones that are changed while others use them.
 static void check_shared_formatters(void) {
   enum { kRounds = 1500 };
@@ -121,6 +190,7 @@ static void check_shared_formatters(void) {
 }
 
 void CheckThreads(void) {
+  check_setting_waits();
   check_shared_formatters();
   NSDateFormatter *dates = [NSDateFormatter new];
   dates.locale = Locale(@"en_US");

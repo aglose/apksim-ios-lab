@@ -169,7 +169,7 @@ typedef NS_ENUM(int, Text) {
   long _set[sSettingCount];
   uint32_t _isSet;
   NSString *_text[tTextCount];
-  NSNumber *_multiplier, *_increment;
+  NSNumber *_multiplier, *_increment, *_minimum, *_maximum;
   // Worked out from the above.
   BOOL _ready;
   int _loc;
@@ -358,6 +358,10 @@ NUMBER(BOOL, usesSignificantDigits, setUsesSignificantDigits, sSignificant)
 - (void)setMultiplier:(NSNumber *)m { HOLD; _multiplier = [m copy]; }
 - (NSNumber *)roundingIncrement { HOLD; return _increment ?: @0; }
 - (void)setRoundingIncrement:(NSNumber *)n { HOLD; _increment = [n copy]; }
+- (NSNumber *)minimum { HOLD; return _minimum; }
+- (void)setMinimum:(NSNumber *)n { HOLD; _minimum = [n copy]; }
+- (NSNumber *)maximum { HOLD; return _maximum; }
+- (void)setMaximum:(NSNumber *)n { HOLD; _maximum = [n copy]; }
 
 - (NSString *)apx_symbol:(const char *)key { return APXLocString(APXLocaleIndex(self.locale), key); }
 // ¤ and the signs of an affix filled in; before: it stands before the number.
@@ -780,6 +784,7 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
   return n != nil;
 }
 - (BOOL)getObjectValue:(id *)object forString:(NSString *)string range:(NSRange *)range error:(NSError **)error {
+  HOLD;
   APXStr s = APXStrOpen(string);
   NSRange used = range ? *range : NSMakeRange(0, s.n);
   NSUInteger whole = s.n;

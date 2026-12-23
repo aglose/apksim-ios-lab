@@ -30,6 +30,7 @@ static const struct { const char *key; int first, count; } names_info[nCount] = 
   NSLocale *_locale;
   NSTimeZone *_zone;
   NSCalendar *_calendar;
+  NSDate *_twoDigitStartDate, *_defaultDate;
   NSString *_format;   // set by the app; nil: from the styles
   NSString *_pattern;  // what is in use, worked out on demand
   NSDateFormatterStyle _dateStyle, _timeStyle;
@@ -95,6 +96,10 @@ static NSDateFormatterBehavior default_behavior = NSDateFormatterBehavior10_4;
   return c;
 }
 - (void)setCalendar:(NSCalendar *)calendar { HOLD; _calendar = [calendar copy]; }
+- (NSDate *)twoDigitStartDate { HOLD; return _twoDigitStartDate; }
+- (void)setTwoDigitStartDate:(NSDate *)date { HOLD; _twoDigitStartDate = [date copy]; }
+- (NSDate *)defaultDate { HOLD; return _defaultDate; }
+- (void)setDefaultDate:(NSDate *)date { HOLD; _defaultDate = [date copy]; }
 - (NSDateFormatterStyle)dateStyle { return _dateStyle; }
 - (NSDateFormatterStyle)timeStyle { return _timeStyle; }
 - (void)setDateStyle:(NSDateFormatterStyle)style {

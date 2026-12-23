@@ -37,6 +37,10 @@ typedef NS_ENUM(NSUInteger, NSNumberFormatterBehavior) {
 };
 @interface NSNumberFormatter : NSFormatter
 @property NSFormattingContext formattingContext;
+- (BOOL)getObjectValue:(out id _Nullable *_Nullable)obj
+             forString:(NSString *)string
+                 range:(inout nullable NSRange *)rangep
+                 error:(out NSError **)error;
 - (nullable NSString *)stringFromNumber:(NSNumber *)number;
 - (nullable NSNumber *)numberFromString:(NSString *)string;
 + (NSString *)localizedStringFromNumber:(NSNumber *)num numberStyle:(NSNumberFormatterStyle)nstyle;
