@@ -1,7 +1,4 @@
 #import "Check.h"
-void check_invocation(void) {}
-void check_kvc(void) {}
-void check_kvo(void) {}
 void check_core(void) {}
 void check_notifications(void) {}
 void check_files(void) {}
