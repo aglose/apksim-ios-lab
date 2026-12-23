@@ -4,6 +4,8 @@ import time
 
 GAPS = {
     "CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)",
+    "AVCaptureSession (this phone has no camera)",
+    "AVFoundation: video (nothing decodes it: items, images and exports fail)",
 }
 
 
@@ -140,10 +142,24 @@ def network(app):
     app.wait_text("reports: 2, path 1 wifi")
 
 
+def media(app):
+    app.tap_text("Camera")
+    app.wait_text("“System” Would Like to Access the Camera")
+    app.tap_text("Don’t Allow")
+    app.wait_text("camera 0 2")
+    app.tap_text("Video")
+    app.wait_text("video 2 -11828")
+    app.settle()
+    app.shot("5-video")
+    app.tap_text("Close")
+    app.wait_text("Video")
+
+
 def check(app):
     assertions(app)
     face(app)
     location(app)
     network(app)
+    media(app)
     notifications(app)
     failed(app)

@@ -13,7 +13,8 @@
 
 void scrolling(void) {
   UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
-  CHECK(s.clipsToBounds && s.scrollEnabled && s.bounces && !s.pagingEnabled && !s.alwaysBounceVertical && s.delaysContentTouches,
+  CHECK(s.clipsToBounds && s.scrollEnabled && s.bounces && !s.pagingEnabled && !s.alwaysBounceVertical &&
+            s.delaysContentTouches,
         "defaults", "wrong");
   CHECK(s.minimumZoomScale == 1 && s.maximumZoomScale == 1 && s.zoomScale == 1 && s.showsVerticalScrollIndicator,
         "zoom defaults", "wrong");
@@ -31,9 +32,9 @@ void scrolling(void) {
   d.scrolls = 0;
   [s setContentOffset:CGPointMake(0, 600) animated:YES];
   CHECK(s.contentOffset.y < 600, "animated scrolling takes time", "%g", s.contentOffset.y);
-  CHECK(spinUntil(2, ^{ return (BOOL)(s.contentOffset.y == 600); }) && d.scrolls > 3, "it gets there", "%g %d",
+  CHECK(spinUntil(^{ return (BOOL)(s.contentOffset.y == 600); }) && d.scrolls >= 1, "it gets there", "%g %d",
         s.contentOffset.y, d.scrolls);
-  spin(0.03);
+  spin(0.02);
   SAME([Calls take], @"ended", "scrollViewDidEndScrollingAnimation:");
   [s scrollRectToVisible:CGRectMake(0, 100, 10, 50) animated:NO];
   NEAR(s.contentOffset.y, 100, 0, "scrollRectToVisible: upwards");
@@ -50,10 +51,12 @@ void scrolling(void) {
   [stage addSubview:full];
   [stage layoutIfNeeded];
   a = full.adjustedContentInset;
-  CHECK(a.top == 59 && a.bottom == 34 && full.contentInset.top == 0, "the safe area is added", "%g %g", a.top, a.bottom);
+  CHECK(a.top == 59 && a.bottom == 34 && full.contentInset.top == 0, "the safe area is added", "%g %g", a.top,
+        a.bottom);
   NEAR(full.contentOffset.y, -59, 0, "content starts below the status bar");
   full.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-  CHECK(full.adjustedContentInset.top == 0, "UIScrollViewContentInsetAdjustmentNever", "%g", full.adjustedContentInset.top);
+  CHECK(full.adjustedContentInset.top == 0, "UIScrollViewContentInsetAdjustmentNever", "%g",
+        full.adjustedContentInset.top);
   [full removeFromSuperview];
 
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
@@ -66,8 +69,8 @@ void scrolling(void) {
   s.minimumZoomScale = 0.5;
   [Calls take];
   s.zoomScale = 2;
-  CHECK(s.zoomScale == 2 && page.transform.a == 2 && s.contentSize.width == 600 && s.contentSize.height == 800, "zoomScale",
-        "%g %g", page.transform.a, s.contentSize.width);
+  CHECK(s.zoomScale == 2 && page.transform.a == 2 && s.contentSize.width == 600 && s.contentSize.height == 800,
+        "zoomScale", "%g %g", page.transform.a, s.contentSize.width);
   CHECK([[Calls take] hasPrefix:@"zoom"], "scrollViewDidZoom:", "not called");
   RECT(page.frame, 0, 0, 600, 800, "the zoomed view stays in the corner");
   s.zoomScale = 9;

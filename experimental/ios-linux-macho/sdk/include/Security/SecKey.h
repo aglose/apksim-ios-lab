@@ -21,8 +21,9 @@ enum {
 };
 typedef CFStringRef SecKeyAlgorithm;
 CF_EXTERN_C_BEGIN
-extern const SecKeyAlgorithm kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA256, kSecKeyAlgorithmRSASignatureDigestPKCS1v15SHA256,
-    kSecKeyAlgorithmRSAEncryptionPKCS1, kSecKeyAlgorithmRSAEncryptionOAEPSHA1, kSecKeyAlgorithmRSAEncryptionOAEPSHA256,
+extern const SecKeyAlgorithm kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA256,
+    kSecKeyAlgorithmRSASignatureDigestPKCS1v15SHA256, kSecKeyAlgorithmRSAEncryptionPKCS1,
+    kSecKeyAlgorithmRSAEncryptionOAEPSHA1, kSecKeyAlgorithmRSAEncryptionOAEPSHA256,
     kSecKeyAlgorithmECDSASignatureMessageX962SHA256, kSecKeyAlgorithmECDSASignatureDigestX962SHA256,
     kSecKeyAlgorithmECIESEncryptionCofactorX963SHA256AESGCM;
 extern const CFStringRef kSecPrivateKeyAttrs, kSecPublicKeyAttrs;

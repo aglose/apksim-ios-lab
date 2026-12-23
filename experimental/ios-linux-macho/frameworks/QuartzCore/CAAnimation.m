@@ -76,6 +76,7 @@ BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange a, CAFrameRateRange b) {
   c->_apxDone = _apxDone;
   c->_apxClock = _apxClock;
   c->_apxTouchThrough = _apxTouchThrough;
+  c->_apxDelay = _apxDelay;
   return c;
 }
 - (void)runActionForKey:(NSString *)event object:(id)object arguments:(NSDictionary *)dict {
@@ -146,9 +147,9 @@ BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange a, CAFrameRateRange b) {
 @implementation CAKeyframeAnimation {
   CGPathRef _path;
 }
-@synthesize values = _values, keyTimes = _keyTimes, timingFunctions = _timingFunctions, calculationMode = _calculationMode,
-            tensionValues = _tensionValues, continuityValues = _continuityValues, biasValues = _biasValues,
-            rotationMode = _rotationMode;
+@synthesize values = _values, keyTimes = _keyTimes, timingFunctions = _timingFunctions,
+            calculationMode = _calculationMode, tensionValues = _tensionValues, continuityValues = _continuityValues,
+            biasValues = _biasValues, rotationMode = _rotationMode;
 - (instancetype)init {
   if ((self = [super init])) _calculationMode = kCAAnimationLinear;
   return self;

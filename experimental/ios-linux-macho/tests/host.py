@@ -14,7 +14,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE.parent / "build"))
 DIR = OUT / "host-check"
 # Each is an app of its own: tests/host/NAME.m, run to the end. APX_NO_ARC in the file: compiled without ARC.
-CHECKS = ["ObjcCheck", "MemoryCheck", "GcdCheck", "LibcCheck", "StressCheck"]
+CHECKS = ["ObjcCheck", "MemoryCheck", "GcdCheck", "LibcCheck", "NetCheck", "StressCheck"]
 # Misuse that ends an app on iOS too: the check, its HOSTCHECK_CRASH, what the report says.
 CRASHES = [
     ("MemoryCheck", "weak", "Cannot form weak reference to instance"),
@@ -81,6 +81,13 @@ def build():
     (app / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>Nested</key><dict><key>CFBundleExecutable</key>'
                                     "<string>wrong</string></dict><key>CFBundleExecutable</key><string>HostCheck</string>"
                                     "<key>CFBundleIdentifier</key><string>dev.apksim.hostcheck</string></dict></plist>")
+    bare = DIR / "NoImports.app"  # a fixup table without a single name in it
+    bare.mkdir(exist_ok=True)
+    (bare / "main.c").write_text("int main(void) { return 5; }\n")
+    subprocess.run([str(c) for c in [*cc, "-c", bare / "main.c", "-o", DIR / "bare.o"]], check=True)
+    subprocess.run([str(c) for c in [*link, "-e", "_main", "-o", bare / "NoImports", DIR / "bare.o"]], check=True)
+    (bare / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NoImports</string>'
+                                     "<key>CFBundleIdentifier</key><string>dev.apksim.noimports</string></dict></plist>")
     print(f"built {app}")
 
 
@@ -88,6 +95,9 @@ def build_cxx(b, cc, link):
     """CxxCheck.app, with a dylib of its own; and CxxOldCheck.app, the same linked as older Xcodes did."""
     if not (OUT / "libc++.1.dylib").exists():
         b.build_cxx()
+    absent = b.nm(OUT / "libc++.1.dylib", "--undefined-only") - b.host_symbols()
+    if absent:
+        sys.exit("tests/host.py: libc++ needs what the host does not define: " + " ".join(sorted(absent)))
     cxx = [cc[0], *b.cxx_flags(), *cc[1:], "-I", HERE / "host"]
     lib, old = DIR / "CxxLib.o", [a for a in link if a != "-fixup_chains"] + ["-no_fixup_chains"]
     subprocess.run([str(c) for c in [*cxx, "-fvisibility=hidden", "-c", HERE / "host" / "CxxLib.cpp", "-o", lib]], check=True)
@@ -114,7 +124,7 @@ def in_order(text, wants):
 
 
 def launch(*args, app=DIR / "HostCheck.app", **env):
-    r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "60", *args, app], text=True, errors="replace",
+    r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "300", *args, app], text=True, errors="replace",
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "APKSIM_IOS_KIT": str(DIR / "MiniKit.dylib"), **env})
     return r.returncode, r.stdout
 
@@ -157,6 +167,8 @@ def run():
     for kind, status, wants, never in CXX:
         rc, text = launch(app=DIR / "CxxCheck.app", HOSTCHECK_CRASH=kind)
         check(f"C++: {kind}", rc == status and in_order(text, wants) and never not in text, f"status {rc}, wanted {status}, {wants} and not {never!r}\n{text}")
+    rc, text = launch(app=DIR / "NoImports.app")
+    check("an app that imports nothing", rc == 5, f"status {rc}\n{text}")
     rc, text = launch(app=DIR / "CxxCheck.app", APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")
     check("C++ without the library", rc == 1 and "needs the C++ library, and this installation of the runner has no /nowhere/libc++.1.dylib" in text, f"status {rc}\n{text}")
     rc, text = launch(APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")

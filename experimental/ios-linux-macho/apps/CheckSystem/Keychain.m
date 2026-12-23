@@ -78,7 +78,8 @@ void check_keychain(void) {
   CHECK([got[S(kSecAttrAccessGroup)] hasSuffix:NSBundle.mainBundle.bundleIdentifier]);
 
   // All of a service: attributes come as an array, and with a limit of one as a dictionary.
-  NSMutableDictionary *all = with(with(password(@"mail", nil), S(kSecMatchLimit), S(kSecMatchLimitAll)), S(kSecReturnAttributes), @YES);
+  NSMutableDictionary *all =
+      with(with(password(@"mail", nil), S(kSecMatchLimit), S(kSecMatchLimitAll)), S(kSecReturnAttributes), @YES);
   INT(copy(all, &got), errSecSuccess);
   SAME([got valueForKey:S(kSecAttrAccount)], (@[ @"ann", @"bob" ]));
   INT(copy(with(all, S(kSecMatchLimit), S(kSecMatchLimitOne)), &got), errSecSuccess);
@@ -101,7 +102,8 @@ void check_keychain(void) {
   INT(SecItemAdd(D(with(cloud, S(kSecValueData), data(@"cloud"))), NULL), errSecSuccess);
   INT(copy(with(bob, S(kSecReturnData), @YES), &got), errSecSuccess);
   SAME(got, data(@"two"));
-  INT(copy(with(with(all, S(kSecAttrAccount), @"bob"), S(kSecAttrSynchronizable), S(kSecAttrSynchronizableAny)), &got), errSecSuccess);
+  INT(copy(with(with(all, S(kSecAttrAccount), @"bob"), S(kSecAttrSynchronizable), S(kSecAttrSynchronizableAny)), &got),
+      errSecSuccess);
   INT([got count], 2);
 
   // References that last.
@@ -142,7 +144,9 @@ void check_certificates(void) {
   SAME(CFBridgingRelease(SecCertificateCopySubjectSummary(rsa)), @"Only An Org");
   SAME(CFBridgingRelease(SecCertificateCopySerialNumberData(ec, NULL)), unhex("1234567890"));
   SecKeyRef key = SecCertificateCopyKey(ec), other = SecCertificateCopyKey(rsa);
-  SAME(CFBridgingRelease(SecKeyCopyExternalRepresentation(key, NULL)), unhex("046199fc298aa999eb6a4e812205ef7744e10e375b613b48ddd18b4b235874ecd711ae97e252652065017b531ba673c0bb6e40babf430854eb5c5fb08be6487976"));
+  SAME(CFBridgingRelease(SecKeyCopyExternalRepresentation(key, NULL)),
+       unhex("046199fc298aa999eb6a4e812205ef7744e10e375b613b48ddd18b4b235874ecd711ae97e252652065017b531ba673c0bb6e40bab"
+             "f430854eb5c5fb08be6487976"));
   NSDictionary *attributes = CFBridgingRelease(SecKeyCopyAttributes(key));
   SAME(attributes[S(kSecAttrKeyType)], S(kSecAttrKeyTypeECSECPrimeRandom));
   INT([attributes[S(kSecAttrKeySizeInBits)] integerValue], 256);
@@ -184,19 +188,23 @@ void check_face(void) {
     [context invalidate];
   });
   button(@"Vault", ^{  // an item that needs the face
-    SecAccessControlRef control =
-        SecAccessControlCreateWithFlags(NULL, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, kSecAccessControlUserPresence, NULL);
+    SecAccessControlRef control = SecAccessControlCreateWithFlags(NULL, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                                                                  kSecAccessControlUserPresence, NULL);
     NSDictionary *item = password(@"vault", @"ann");
     SecItemDelete(D(item));
-    INT(SecItemAdd(D(with(with(item, S(kSecAttrAccessControl), CFBridgingRelease(control)), S(kSecValueData), data(@"gold"))), NULL),
+    INT(SecItemAdd(
+            D(with(with(item, S(kSecAttrAccessControl), CFBridgingRelease(control)), S(kSecValueData), data(@"gold"))),
+            NULL),
         errSecSuccess);
     id got = nil;
-    INT(copy(with(with(item, S(kSecReturnData), @YES), S(kSecUseAuthenticationUI), S(kSecUseAuthenticationUIFail)), &got),
+    INT(copy(with(with(item, S(kSecReturnData), @YES), S(kSecUseAuthenticationUI), S(kSecUseAuthenticationUIFail)),
+             &got),
         errSecInteractionNotAllowed);
     dispatch_async(dispatch_get_global_queue(0, 0), ^{
       id gold = nil;
       OSStatus s = copy(with(item, S(kSecReturnData), @YES), &gold);
-      status(F(@"vault %d %@", (int)s, gold ? [[NSString alloc] initWithData:gold encoding:NSUTF8StringEncoding] : @"-"));
+      status(
+          F(@"vault %d %@", (int)s, gold ? [[NSString alloc] initWithData:gold encoding:NSUTF8StringEncoding] : @"-"));
     });
   });
 }

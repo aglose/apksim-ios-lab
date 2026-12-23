@@ -106,7 +106,12 @@ static uint64_t hash_name(const char *s) {
 }
 static void *host_symbol(const char *name) {
   if (!host_table) {
-    const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx};
+#ifdef APX_FUZZ
+    const ApxSym *const tables[] = {apx_syms_objc};  // tests/loader_fuzz.c has no more of the host
+#else
+    const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx,
+                                    apx_syms_sockets, apx_syms_libs};
+#endif
     enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
     for (int t = 0; t < TABLES; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
@@ -123,6 +128,7 @@ static void *host_symbol(const char *name) {
     if (!strcmp(host_table[i]->name, name)) return host_table[i]->addr;
   // The host's own API, and cairo's, whose calls are the same in both conventions.
   if (!strncmp(name, "_apx_", 5) || !strncmp(name, "_cairo_", 7)) return dlsym(RTLD_DEFAULT, name + 1);
+  if (!strncmp(name, "_sqlite3_", 9)) return apx_sqlite(name + 1);
   return NULL;
 }
 void *apx_find_symbol(const char *symbol) {
@@ -208,7 +214,7 @@ static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
   FixupsHeader h;
   memcpy(&h, fx, sizeof h);
   if (h.symbols_format) BAD("%s: compressed fixup symbols are not supported", l->path);
-  NEED(h.imports_format >= 1 && h.imports_format <= 3 && h.symbols < size);
+  NEED(h.imports_format >= 1 && h.imports_format <= 3 && h.symbols <= size);  // without imports there are no names
   size_t entry = h.imports_format == 1 ? 4 : h.imports_format == 2 ? 8 : 16;
   NEED(IN(h.imports, (uint64_t)h.imports_count * entry));
   const char *syms = (const char *)fx + h.symbols;

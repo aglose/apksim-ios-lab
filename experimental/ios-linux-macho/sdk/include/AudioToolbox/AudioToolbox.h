@@ -1,0 +1,46 @@
+#ifndef APX_AUDIOTOOLBOX_H
+#define APX_AUDIOTOOLBOX_H
+// Short sounds. Audio queues, audio files and audio units are not here.
+#include <CoreAudioTypes/CoreAudioTypes.h>
+typedef UInt32 SystemSoundID;
+typedef UInt32 AudioServicesPropertyID;
+typedef void (*AudioServicesSystemSoundCompletionProc)(SystemSoundID ssID, void *clientData);
+enum {
+  kAudioServicesNoError = 0,
+  kAudioServicesUnsupportedPropertyError = 'pty?',
+  kAudioServicesBadPropertySizeError = '!siz',
+  kAudioServicesBadSpecifierSizeError = '!spc',
+  kAudioServicesSystemSoundUnspecifiedError = -1500,
+  kAudioServicesSystemSoundClientTimedOutError = -1501,
+};
+enum {
+  kSystemSoundID_Vibrate = 0x00000FFF,
+};
+enum {
+  kAudioServicesPropertyIsUISound = 'isui',
+  kAudioServicesPropertyCompletePlaybackIfAppDies = 'ifdi',
+};
+enum {
+  kAudioFileUnspecifiedError = 'wht?',
+  kAudioFileUnsupportedFileTypeError = 'typ?',
+  kAudioFileUnsupportedDataFormatError = 'fmt?',
+  kAudioFileInvalidFileError = 'dta?',
+};
+CF_EXTERN_C_BEGIN
+OSStatus AudioServicesCreateSystemSoundID(CFURLRef inFileURL, SystemSoundID *outSystemSoundID);
+OSStatus AudioServicesDisposeSystemSoundID(SystemSoundID inSystemSoundID);
+void AudioServicesPlaySystemSound(SystemSoundID inSystemSoundID);
+void AudioServicesPlayAlertSound(SystemSoundID inSystemSoundID);
+void AudioServicesPlaySystemSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
+void AudioServicesPlayAlertSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
+OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID inSystemSoundID, CFRunLoopRef inRunLoop,
+                                               CFStringRef inRunLoopMode,
+                                               AudioServicesSystemSoundCompletionProc inCompletionRoutine,
+                                               void *inClientData);
+void AudioServicesRemoveSystemSoundCompletion(SystemSoundID inSystemSoundID);
+OSStatus AudioServicesGetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *inSpecifier,
+                                  UInt32 *ioPropertyDataSize, void *outPropertyData);
+OSStatus AudioServicesSetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *inSpecifier,
+                                  UInt32 inPropertyDataSize, const void *inPropertyData);
+CF_EXTERN_C_END
+#endif

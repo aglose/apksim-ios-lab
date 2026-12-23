@@ -14,7 +14,10 @@ typedef NS_ENUM(NSInteger, UIEventSubtype) {
   UIEventSubtypeRemoteControlTogglePlayPause = 103, UIEventSubtypeRemoteControlNextTrack = 104,
   UIEventSubtypeRemoteControlPreviousTrack = 105
 };
-typedef NS_OPTIONS(NSInteger, UIEventButtonMask) { UIEventButtonMaskPrimary = 1 << 0, UIEventButtonMaskSecondary = 1 << 1 };
+typedef NS_OPTIONS(NSInteger, UIEventButtonMask) {
+  UIEventButtonMaskPrimary = 1 << 0,
+  UIEventButtonMaskSecondary = 1 << 1
+};
 typedef NS_OPTIONS(NSInteger, UIKeyModifierFlags) {
   UIKeyModifierAlphaShift = 1 << 16, UIKeyModifierShift = 1 << 17, UIKeyModifierControl = 1 << 18,
   UIKeyModifierAlternate = 1 << 19, UIKeyModifierCommand = 1 << 20, UIKeyModifierNumericPad = 1 << 21

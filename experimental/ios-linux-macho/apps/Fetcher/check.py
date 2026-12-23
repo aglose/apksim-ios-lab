@@ -14,7 +14,8 @@ NOTES = ("High water at the pier: 06:12 and 18:40.\n" + "The caf\u00e9 keeps a p
 
 
 class Server:
-    """`hold[name]`: stops there until released or left. `drop[name]`: hangs up there, once."""
+    """`hold[name]`: stops there until released or left, but for a byte now and then, as a silent transfer times out
+    after a minute. `drop[name]`: hangs up there, once."""
 
     def __init__(self):
         r = random.Random(7)
@@ -77,21 +78,24 @@ class Server:
             h.send_header("Content-Disposition", 'attachment; filename="tide notes.txt"')
         h.send_header("Content-Length", str(len(data) - start))
         h.end_headers()
-        at = start
+        at, extra, spoke = start, 0, time.time()
         while at < len(data):
             end = min(at + 65536, len(data))
-            stop = self.hold.get(name)
-            if stop and name not in self.released and at < stop:
-                end = min(end, stop)
-            elif stop and name not in self.released and at == stop:
-                if select.select([h.connection], [], [], 0.05)[0]:
-                    raise ConnectionError("the app has hung up")
-                continue
+            stop = self.hold.get(name, 0) + extra
+            if name in self.hold and name not in self.released and at <= stop:
+                if at < stop:
+                    end = min(end, stop)
+                elif time.time() - spoke > 10:
+                    end, extra = at + 1, extra + 1
+                else:
+                    if select.select([h.connection], [], [], 0.05)[0]:
+                        raise ConnectionError("the app has hung up")
+                    continue
             if name in self.drop and at >= self.drop[name]:
                 del self.drop[name]
                 raise ConnectionError("on purpose")
             h.wfile.write(data[at:end])
-            at = end
+            at, spoke = end, time.time()
 
     def asked(self, name):
         return [r for n, r in self.requests if n == name]
@@ -118,7 +122,7 @@ def check(app):
         """The second request went on where the first one stopped."""
         asked = server.asked(name)
         m = re.fullmatch(r"bytes=(\d+)-", asked[-1] or "")
-        app.expect(len(asked) == 2 and asked[0] is None and m and 0 < int(m[1]) <= most, f"{name} was asked for with {asked}")
+        app.expect(len(asked) == 2 and asked[0] is None and m and 0 < int(m[1]) <= most + 99, f"{name} was asked for with {asked}")
 
     def swipe_row(text):
         n = app.wait_text(has(text))

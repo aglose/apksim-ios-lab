@@ -11,7 +11,8 @@ typedef struct {
   void (*release)(const void *info);
   CFStringRef (*copyDescription)(const void *info);
 } SCNetworkReachabilityContext;
-typedef CF_OPTIONS(uint32_t, SCNetworkReachabilityFlags) {
+typedef uint32_t SCNetworkReachabilityFlags;
+enum {
   kSCNetworkReachabilityFlagsTransientConnection = 1 << 0,
   kSCNetworkReachabilityFlagsReachable = 1 << 1,
   kSCNetworkReachabilityFlagsConnectionRequired = 1 << 2,
@@ -23,18 +24,23 @@ typedef CF_OPTIONS(uint32_t, SCNetworkReachabilityFlags) {
   kSCNetworkReachabilityFlagsIsWWAN = 1 << 18,
   kSCNetworkReachabilityFlagsConnectionAutomatic = kSCNetworkReachabilityFlagsConnectionOnTraffic,
 };
-typedef void (*SCNetworkReachabilityCallBack)(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags flags, void *info);
+typedef void (*SCNetworkReachabilityCallBack)(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags flags,
+                                              void *info);
 CF_EXTERN_C_BEGIN
 SCNetworkReachabilityRef SCNetworkReachabilityCreateWithName(CFAllocatorRef allocator, const char *nodename);
-SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddress(CFAllocatorRef allocator, const struct sockaddr *address);
-SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddressPair(CFAllocatorRef allocator, const struct sockaddr *localAddress,
+SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddress(CFAllocatorRef allocator,
+                                                                const struct sockaddr *address);
+SCNetworkReachabilityRef SCNetworkReachabilityCreateWithAddressPair(CFAllocatorRef allocator,
+                                                                    const struct sockaddr *localAddress,
                                                                     const struct sockaddr *remoteAddress);
 CFTypeID SCNetworkReachabilityGetTypeID(void);
 Boolean SCNetworkReachabilityGetFlags(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags *flags);
 Boolean SCNetworkReachabilitySetCallback(SCNetworkReachabilityRef target, SCNetworkReachabilityCallBack callout,
                                          SCNetworkReachabilityContext *context);
-Boolean SCNetworkReachabilityScheduleWithRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef runLoop, CFStringRef runLoopMode);
-Boolean SCNetworkReachabilityUnscheduleFromRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef runLoop, CFStringRef runLoopMode);
+Boolean SCNetworkReachabilityScheduleWithRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef runLoop,
+                                                 CFStringRef runLoopMode);
+Boolean SCNetworkReachabilityUnscheduleFromRunLoop(SCNetworkReachabilityRef target, CFRunLoopRef runLoop,
+                                                   CFStringRef runLoopMode);
 Boolean SCNetworkReachabilitySetDispatchQueue(SCNetworkReachabilityRef target, dispatch_queue_t queue);
 CF_EXTERN_C_END
 #endif

@@ -1,0 +1,196 @@
+// The headers of WAV, AIFF/AIFC, CAF, MP3 and AAC (ADTS and MPEG-4) files, by the formats' public descriptions.
+#import "AudioFile_Private.h"
+#import <AudioToolbox/AudioToolbox.h>
+
+typedef struct { const uint8_t *p; size_t n; } Bytes;
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+static uint64_t be64(const uint8_t *p) { return (uint64_t)be32(p) << 32 | be32(p + 4); }
+static uint32_t be16(const uint8_t *p) { return p[0] << 8 | p[1]; }
+static uint32_t le32(const uint8_t *p) { return __builtin_bswap32(be32(p)); }
+static uint32_t le16(const uint8_t *p) { return p[0] | p[1] << 8; }
+
+static OSStatus wav(Bytes b, ApxAudioInfo *info) {
+  size_t frame = 0, at = 12;
+  uint32_t bytesPerSecond = 0;
+  while (at + 8 <= b.n) {
+    const uint8_t *c = b.p + at;
+    size_t n = le32(c + 4), left = b.n - at - 8;
+    if (!memcmp(c, "fmt ", 4) && n >= 16 && left >= 16) {
+      uint32_t tag = le16(c + 8);
+      if (tag == 0xfffe && n >= 26 && left >= 26) tag = le16(c + 32);  // extensible: the first bytes of a GUID
+      info->channels = le16(c + 10);
+      info->rate = le32(c + 12);
+      bytesPerSecond = le32(c + 16);
+      frame = le16(c + 20);
+      info->bits = le16(c + 22);
+      info->isFloat = tag == 3;
+      info->format = tag == 1 || tag == 3 ? kAudioFormatLinearPCM
+                     : tag == 6           ? kAudioFormatALaw
+                     : tag == 7           ? kAudioFormatULaw
+                     : tag == 0x55        ? kAudioFormatMPEGLayer3
+                     : tag == 0x11        ? 'ms\0\x11'
+                                          : 0;
+      if (!info->format || !info->channels || !frame || info->rate <= 0) return kAudioFileUnsupportedDataFormatError;
+    } else if (!memcmp(c, "data", 4)) {
+      if (!frame) return kAudioFileInvalidFileError;
+      double bytes = MIN(n, left);
+      info->seconds = info->format == kAudioFormatLinearPCM ? floor(bytes / frame) / info->rate
+          : bytesPerSecond ? bytes / bytesPerSecond : 0;
+      info->bitRate = bytesPerSecond * 8;
+      return 0;
+    }
+    at += 8 + n + (n & 1);
+  }
+  return kAudioFileInvalidFileError;
+}
+static double extended(const uint8_t *p) {  // 80 bits, as AIFF writes the sample rate
+  int exponent = be16(p) & 0x7fff;
+  return ldexp((double)be64(p + 2), exponent - 16383 - 63);
+}
+static OSStatus aiff(Bytes b, ApxAudioInfo *info) {
+  BOOL compressed = !memcmp(b.p + 8, "AIFC", 4);
+  for (size_t at = 12; at + 8 <= b.n;) {
+    const uint8_t *c = b.p + at;
+    size_t n = be32(c + 4);
+    if (!memcmp(c, "COMM", 4) && n >= 18 && b.n - at - 8 >= (compressed ? 22 : 18)) {
+      info->channels = be16(c + 8);
+      info->bits = be16(c + 14);
+      info->rate = extended(c + 16);
+      info->format = kAudioFormatLinearPCM;
+      info->bigEndian = YES;
+      double perPacket = 1;
+      if (compressed) {
+        uint32_t kind = be32(c + 26);
+        if (kind == 'sowt') info->bigEndian = NO;
+        else if (kind == 'fl32' || kind == 'FL32' || kind == 'fl64') info->isFloat = YES;
+        else if (kind != 'NONE' && kind != 'twos') info->format = kind;
+        if (kind == 'ima4') perPacket = 64;
+      }
+      if (info->rate <= 0 || !info->channels) return kAudioFileUnsupportedDataFormatError;
+      info->seconds = be32(c + 10) * perPacket / info->rate;
+      return 0;
+    }
+    at += 8 + n + (n & 1);
+  }
+  return kAudioFileInvalidFileError;
+}
+static OSStatus caf(Bytes b, ApxAudioInfo *info) {
+  uint32_t bytesPerPacket = 0, framesPerPacket = 0;
+  for (size_t at = 8; at + 12 <= b.n;) {
+    const uint8_t *c = b.p + at;
+    uint64_t n = be64(c + 4), left = b.n - at - 12;
+    if (!memcmp(c, "desc", 4) && left >= 32) {
+      uint64_t rate = be64(c + 12);
+      memcpy(&info->rate, &rate, 8);
+      info->format = be32(c + 20);
+      info->isFloat = be32(c + 24) & 1;
+      info->bigEndian = !(be32(c + 24) & 2);
+      bytesPerPacket = be32(c + 28);
+      framesPerPacket = be32(c + 32);
+      info->channels = be32(c + 36);
+      info->bits = be32(c + 40);
+      if (!(info->rate > 0) || !info->channels) return kAudioFileUnsupportedDataFormatError;
+    } else if (!memcmp(c, "pakt", 4) && left >= 24 && info->rate > 0) {
+      info->seconds = be64(c + 20) / info->rate;  // the frames that count
+      return 0;
+    } else if (!memcmp(c, "data", 4) && info->rate > 0) {
+      if (n > left) n = left;  // -1: up to the end of the file
+      if (bytesPerPacket && n >= 4) {
+        info->seconds = (double)((n - 4) / bytesPerPacket) * framesPerPacket / info->rate;
+        return 0;
+      }
+    }
+    if (n > left) break;
+    at += 12 + n;
+  }
+  return info->rate > 0 && !bytesPerPacket ? 0 : kAudioFileInvalidFileError;
+}
+static size_t id3(Bytes b) {
+  if (b.n < 10 || memcmp(b.p, "ID3", 3)) return 0;
+  return 10 + ((b.p[6] & 0x7f) << 21 | (b.p[7] & 0x7f) << 14 | (b.p[8] & 0x7f) << 7 | (b.p[9] & 0x7f));
+}
+static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS: adds up the frames
+  static const int rates[] = {44100, 48000, 32000};
+  static const int aac[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
+  static const int kilobits[2][15] = {{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320},
+                                      {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}};
+  int frames = 0;
+  double bytes = 0;
+  while (at + 7 <= b.n) {
+    const uint8_t *p = b.p + at;
+    size_t length = 0;
+    if (p[0] == 0xff && (p[1] & 0xf6) == 0xf0) {  // ADTS
+      int rate = p[2] >> 2 & 15;
+      if (rate > 12) break;
+      length = (p[3] & 3) << 11 | p[4] << 3 | p[5] >> 5;
+      info->format = kAudioFormatMPEG4AAC;
+      info->rate = aac[rate];
+      info->channels = (p[2] & 1) << 2 | p[3] >> 6;
+      info->seconds += 1024 / info->rate;
+    } else if (p[0] == 0xff && (p[1] & 0xe6) == 0xe2) {  // layer 3
+      int version = p[1] >> 3 & 3, rate = p[2] >> 2 & 3, speed = p[2] >> 4;
+      if (version == 1 || rate == 3 || speed == 0 || speed == 15) break;
+      BOOL one = version == 3;
+      info->format = kAudioFormatMPEGLayer3;
+      info->rate = rates[rate] / (one ? 1 : version == 2 ? 2 : 4);
+      info->channels = p[3] >> 6 == 3 ? 1 : 2;
+      length = (one ? 144000 : 72000) * kilobits[!one][speed] / (int)info->rate + (p[2] >> 1 & 1);
+      // A first frame with "Xing", "Info" or "VBRI" only describes the others.
+      size_t side = one ? (info->channels == 1 ? 17 : 32) : (info->channels == 1 ? 9 : 17);
+      BOOL about = !frames && at + 4 + side + 4 <= b.n &&
+                   (!memcmp(p + 4 + side, "Xing", 4) || !memcmp(p + 4 + side, "Info", 4) ||
+                    (at + 40 <= b.n && !memcmp(p + 36, "VBRI", 4)));
+      if (!about) info->seconds += (one ? 1152 : 576) / info->rate;
+    }
+    if (length < 7) break;
+    frames++;
+    bytes += length;
+    at += length;
+  }
+  if (!frames || (frames < 2 && at < b.n)) return kAudioFileUnsupportedFileTypeError;
+  if (info->seconds > 0) info->bitRate = bytes * 8 / info->seconds;
+  return 0;
+}
+static BOOL find(Bytes in, const char *type, Bytes *out) {  // a box inside others: "moov.trak"
+  while (in.n >= 8) {
+    uint64_t n = be32(in.p), head = 8;
+    if (n == 1 && in.n >= 16) n = be64(in.p + 8), head = 16;
+    if (n == 0) n = in.n;
+    if (n < head || n > in.n) return NO;
+    if (!memcmp(in.p + 4, type, 4)) {
+      *out = (Bytes){in.p + head, n - head};
+      return type[4] != '.' || find(*out, type + 5, out);
+    }
+    in = (Bytes){in.p + n, in.n - n};
+  }
+  return NO;
+}
+static OSStatus mp4(Bytes b, ApxAudioInfo *info) {
+  Bytes h, entry;
+  if (!find(b, "moov.mvhd", &h) || h.n < 32) return kAudioFileInvalidFileError;
+  BOOL wide = h.p[0] == 1;
+  double scale = be32(h.p + (wide ? 20 : 12)), length = wide ? be64(h.p + 24) : be32(h.p + 16);
+  if (scale <= 0) return kAudioFileInvalidFileError;
+  info->seconds = length / scale;
+  info->format = kAudioFormatMPEG4AAC;
+  info->rate = 44100;
+  info->channels = 2;
+  if (find(b, "moov.trak.mdia.minf.stbl.stsd", &entry) && entry.n >= 44) {
+    uint32_t kind = be32(entry.p + 12);
+    if (kind == 'alac') info->format = kind;
+    info->channels = be16(entry.p + 32);
+    info->rate = be32(entry.p + 40) >> 16;
+  }
+  return 0;
+}
+OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
+  Bytes b = {file.bytes, file.length};
+  memset(info, 0, sizeof *info);
+  if (b.n < 12) return kAudioFileUnsupportedFileTypeError;
+  if (!memcmp(b.p, "RIFF", 4) && !memcmp(b.p + 8, "WAVE", 4)) return wav(b, info);
+  if (!memcmp(b.p, "FORM", 4) && !memcmp(b.p + 8, "AIF", 3)) return aiff(b, info);
+  if (!memcmp(b.p, "caff", 4)) return caf(b, info);
+  if (!memcmp(b.p + 4, "ftyp", 4)) return mp4(b, info);
+  size_t start = id3(b);
+  return start < b.n ? mpeg(b, start, info) : kAudioFileUnsupportedFileTypeError;
+}

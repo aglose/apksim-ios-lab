@@ -1,0 +1,72 @@
+#ifndef APX_UNIFORMTYPEIDENTIFIERS_H
+#define APX_UNIFORMTYPEIDENTIFIERS_H
+#import <Foundation/Foundation.h>
+NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT NSString *const UTTagClassFilenameExtension, *const UTTagClassMIMEType;
+@interface UTType : NSObject <NSCopying, NSSecureCoding>
++ (nullable instancetype)typeWithIdentifier:(NSString *)identifier;
++ (nullable instancetype)typeWithFilenameExtension:(NSString *)filenameExtension;
++ (nullable instancetype)typeWithFilenameExtension:(NSString *)filenameExtension conformingToType:(UTType *)supertype;
++ (nullable instancetype)typeWithMIMEType:(NSString *)mimeType;
++ (nullable instancetype)typeWithMIMEType:(NSString *)mimeType conformingToType:(UTType *)supertype;
++ (nullable instancetype)typeWithTag:(NSString *)tag
+                            tagClass:(NSString *)tagClass
+                    conformingToType:(nullable UTType *)supertype;
++ (NSArray<UTType *> *)typesWithTag:(NSString *)tag
+                           tagClass:(NSString *)tagClass
+                   conformingToType:(nullable UTType *)supertype;
+// The app's own types, from UTExportedTypeDeclarations and UTImportedTypeDeclarations.
++ (UTType *)exportedTypeWithIdentifier:(NSString *)identifier;
++ (UTType *)exportedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parentType;
++ (UTType *)importedTypeWithIdentifier:(NSString *)identifier;
++ (UTType *)importedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parentType;
+@property (readonly) NSString *identifier;
+@property (readonly, nullable) NSString *preferredFilenameExtension;
+@property (readonly, nullable) NSString *preferredMIMEType;
+@property (readonly, nullable) NSString *localizedDescription;
+@property (readonly, nullable) NSNumber *version;
+@property (readonly, nullable) NSURL *referenceURL;
+@property (readonly, getter=isDynamic) BOOL dynamic;
+@property (readonly, getter=isDeclared) BOOL declared;
+@property (readonly, getter=isPublicType) BOOL publicType;
+@property (readonly) NSDictionary<NSString *, NSArray<NSString *> *> *tags;
+@property (readonly) NSSet<UTType *> *supertypes;
+- (BOOL)conformsToType:(UTType *)type;
+- (BOOL)isSupertypeOfType:(UTType *)type;
+- (BOOL)isSubtypeOfType:(UTType *)type;
+@end
+FOUNDATION_EXPORT UTType
+    *const UTTypeItem, *const UTTypeContent, *const UTTypeCompositeContent, *const UTTypeData, *const UTTypeDirectory,
+    *const UTTypeFolder, *const UTTypeVolume, *const UTTypeSymbolicLink, *const UTTypeResolvable,
+    *const UTTypePackage, *const UTTypeBundle, *const UTTypeApplication, *const UTTypeApplicationBundle,
+    *const UTTypeFramework, *const UTTypeExecutable, *const UTTypeContact, *const UTTypeMessage,
+    *const UTTypeArchive, *const UTTypeText, *const UTTypePlainText, *const UTTypeUTF8PlainText,
+    *const UTTypeUTF16PlainText, *const UTTypeUTF16ExternalPlainText, *const UTTypeUTF8TabSeparatedText,
+    *const UTTypeDelimitedText, *const UTTypeCommaSeparatedText, *const UTTypeTabSeparatedText, *const UTTypeRTF,
+    *const UTTypeRTFD, *const UTTypeFlatRTFD, *const UTTypeHTML, *const UTTypeXML, *const UTTypeYAML,
+    *const UTTypeCSS, *const UTTypeSourceCode, *const UTTypeScript, *const UTTypeShellScript,
+    *const UTTypePythonScript, *const UTTypeSwiftSource, *const UTTypeCSource, *const UTTypeObjectiveCSource,
+    *const UTTypeCHeader, *const UTTypeJavaScript, *const UTTypeJSON, *const UTTypePropertyList,
+    *const UTTypeXMLPropertyList, *const UTTypeBinaryPropertyList, *const UTTypePDF, *const UTTypeURL,
+    *const UTTypeFileURL, *const UTTypeVCard, *const UTTypeEmailMessage, *const UTTypeCalendarEvent,
+    *const UTTypeToDoItem, *const UTTypeImage, *const UTTypeJPEG, *const UTTypePNG, *const UTTypeGIF,
+    *const UTTypeTIFF, *const UTTypeHEIC, *const UTTypeHEIF, *const UTTypeWebP, *const UTTypeBMP, *const UTTypeICO,
+    *const UTTypeICNS, *const UTTypeSVG, *const UTTypeRAWImage, *const UTTypeLivePhoto,
+    *const UTTypeAudiovisualContent, *const UTTypeMovie, *const UTTypeVideo, *const UTTypeQuickTimeMovie,
+    *const UTTypeMPEG, *const UTTypeMPEG2Video, *const UTTypeMPEG2TransportStream, *const UTTypeMPEG4Movie,
+    *const UTTypeAVI, *const UTTypeAudio, *const UTTypeMP3, *const UTTypeMPEG4Audio,
+    *const UTTypeAppleProtectedMPEG4Audio, *const UTTypeWAV, *const UTTypeAIFF, *const UTTypeMIDI,
+    *const UTTypePlaylist, *const UTTypeM3UPlaylist, *const UTTypeZIP, *const UTTypeGZIP, *const UTTypeBZ2,
+    *const UTTypeEPUB, *const UTTypeSpreadsheet, *const UTTypePresentation, *const UTTypeDatabase, *const UTTypeFont,
+    *const UTTypeBookmark, *const UTTypeInternetLocation, *const UTTypeLog, *const UTType3DContent,
+    *const UTTypeUSDZ, *const UTTypeDiskImage;
+@interface NSString (UTAdditions)
+- (NSString *)stringByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType;
+- (NSString *)stringByAppendingPathExtensionForType:(UTType *)contentType;
+@end
+@interface NSURL (UTAdditions)
+- (NSURL *)URLByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType;
+- (NSURL *)URLByAppendingPathExtensionForType:(UTType *)contentType;
+@end
+NS_ASSUME_NONNULL_END
+#endif

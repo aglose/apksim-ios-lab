@@ -50,11 +50,14 @@
 - (UNNotificationSetting)scheduledDeliverySetting {
   return _status == UNAuthorizationStatusAuthorized ? UNNotificationSettingDisabled : UNNotificationSettingNotSupported;
 }
-- (UNAlertStyle)alertStyle { return self.alertSetting == UNNotificationSettingEnabled ? UNAlertStyleBanner : UNAlertStyleNone; }
+- (UNAlertStyle)alertStyle {
+  return self.alertSetting == UNNotificationSettingEnabled ? UNAlertStyleBanner : UNAlertStyleNone;
+}
 - (UNShowPreviewsSetting)showPreviewsSetting { return UNShowPreviewsSettingAlways; }
 - (BOOL)providesAppNotificationSettings { return (_asked & UNAuthorizationOptionProvidesAppNotificationSettings) != 0; }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p; authorizationStatus: %ld>", NSStringFromClass([self class]), self, (long)_status];
+  return [NSString
+      stringWithFormat:@"<%@: %p; authorizationStatus: %ld>", NSStringFromClass([self class]), self, (long)_status];
 }
 @end
 
@@ -150,15 +153,20 @@ enum { MaxPending = 64 };
                                              UNAuthorizationStatusAuthorized, UNAuthorizationStatusProvisional};
   return of[ApxPermission(@"notifications") + 1];
 }
-- (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options completionHandler:(void (^)(BOOL, NSError *))done {
+- (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options
+                      completionHandler:(void (^)(BOOL, NSError *))done {
   os_unfair_lock_lock(&_lock);
   _asked |= options & ~(NSUInteger)UNAuthorizationOptionProvisional;
   [self _apxSave];
   os_unfair_lock_unlock(&_lock);
   void (^answer)(NSInteger) = ^(NSInteger a) {
-    NSError *error = a > 0 ? nil : [NSError errorWithDomain:UNErrorDomain code:UNErrorCodeNotificationsNotAllowed userInfo:@{
-      NSLocalizedDescriptionKey : @"Notifications are not allowed for this application"
-    }];
+    NSError *error =
+        a > 0
+            ? nil
+            : [NSError
+                  errorWithDomain:UNErrorDomain
+                             code:UNErrorCodeNotificationsNotAllowed
+                         userInfo:@{NSLocalizedDescriptionKey : @"Notifications are not allowed for this application"}];
     // A refusal in the alert is an answer, not an error; later requests get the error.
     if (done) dispatch_async(self->_callouts, ^{ done(a > 0, a == -2 ? nil : error); });
   };
@@ -173,7 +181,8 @@ enum { MaxPending = 64 };
     return;
   }
   if (known == 2) ApxPermissionSet(@"notifications", 0);  // a full request after a provisional one asks
-  ApxPermissionAsk(@"notifications", nil, [NSString stringWithFormat:@"“%@” Would Like to Send You Notifications", ApxAppName()],
+  ApxPermissionAsk(@"notifications", nil,
+                   [NSString stringWithFormat:@"“%@” Would Like to Send You Notifications", ApxAppName()],
                    @"Notifications may include alerts, sounds, and icon badges. These can be configured in Settings.",
                    @[ @"Don’t Allow", @"Allow" ], @[ @-1, @1 ], ^(NSInteger a) { answer(a < 0 ? -2 : a); });
 }
@@ -203,12 +212,14 @@ enum { MaxPending = 64 };
 
 // ---- Requests ----
 - (void)addNotificationRequest:(UNNotificationRequest *)request withCompletionHandler:(void (^)(NSError *))done {
-  if (!request) [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: request != nil"];
+  if (!request)
+    [NSException raise:NSInternalInconsistencyException format:@"Invalid parameter not satisfying: request != nil"];
   NSInteger code = 0;
   NSString *why = nil;
   UNNotificationContent *c = request.content;
   if (![NSPropertyListSerialization propertyList:c.userInfo isValidForFormat:NSPropertyListBinaryFormat_v1_0]) {
-    [NSException raise:NSInvalidArgumentException format:@"userInfo of a notification request must be a property list: %@", c.userInfo];
+    [NSException raise:NSInvalidArgumentException
+                format:@"userInfo of a notification request must be a property list: %@", c.userInfo];
   }
   ApxPending *p = [ApxPending new];
   p->_request = [request copy];
@@ -225,7 +236,8 @@ enum { MaxPending = 64 };
     code = UNErrorCodeNotificationInvalidNoDate;
     why = @"Notification request has a trigger that has no next date";
   }
-  NSError *error = code ? [NSError errorWithDomain:UNErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : why}] : nil;
+  NSError *error =
+      code ? [NSError errorWithDomain:UNErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : why}] : nil;
   if (!error) {
     os_unfair_lock_lock(&_lock);
     [self _apxRemovePending:@[ request.identifier ]];
@@ -246,7 +258,8 @@ enum { MaxPending = 64 };
 - (void)_apxForgetLatest {
   ApxPending *latest = nil;
   for (ApxPending *p in _pending)
-    if (!latest || !p->_fires || (latest->_fires && [p->_fires compare:latest->_fires] == NSOrderedDescending)) latest = p;
+    if (!latest || !p->_fires || (latest->_fires && [p->_fires compare:latest->_fires] == NSOrderedDescending))
+      latest = p;
   [_pending removeObjectIdenticalTo:latest];
 }
 - (void)getPendingNotificationRequestsWithCompletionHandler:(void (^)(NSArray<UNNotificationRequest *> *))done {
@@ -344,19 +357,21 @@ enum { MaxPending = 64 };
   id<UNUserNotificationCenterDelegate> d = self.delegate;
   if (![d respondsToSelector:@selector(userNotificationCenter:willPresentNotification:withCompletionHandler:)]) return;
   __block BOOL answered = NO;
-  [d userNotificationCenter:self willPresentNotification:n withCompletionHandler:^(UNNotificationPresentationOptions options) {
-    ApxOnMain(^{
-      if (!answered) [self _apxPresent:n options:options];
-      answered = YES;
-    });
-  }];
+  [d userNotificationCenter:self willPresentNotification:n
+        withCompletionHandler:^(UNNotificationPresentationOptions options) {
+          ApxOnMain(^{
+            if (!answered) [self _apxPresent:n options:options];
+            answered = YES;
+          });
+        }];
 }
 - (void)_apxPresent:(UNNotification *)n options:(UNNotificationPresentationOptions)options {
   UNNotificationContent *c = n.request.content;
   os_unfair_lock_lock(&_lock);
   UNAuthorizationOptions asked = _asked ?: AllOptions;
   UNNotificationCategory *category = nil;
-  for (UNNotificationCategory *one in _categories) if ([one.identifier isEqualToString:c.categoryIdentifier]) category = one;
+  for (UNNotificationCategory *one in _categories)
+    if ([one.identifier isEqualToString:c.categoryIdentifier]) category = one;
   BOOL text = (asked & UNAuthorizationOptionAlert) && (c.title.length || c.subtitle.length || c.body.length);
   if (text && (options & (UNNotificationPresentationOptionList | UNNotificationPresentationOptionAlert))) {
     [self _apxAddDelivered:n];
@@ -367,9 +382,13 @@ enum { MaxPending = 64 };
     [UIApplication sharedApplication].applicationIconBadgeNumber = c.badge.integerValue;
   if (!text || !(options & (UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionAlert))) return;
   if ([self _apxStatus] == UNAuthorizationStatusProvisional) return;  // those go to the list only
-  ApxBannerShow(n, category, ^(NSString *action, NSString *reply) { [self _apxChose:action of:n category:category text:reply]; });
+  ApxBannerShow(n, category,
+                ^(NSString *action, NSString *reply) { [self _apxChose:action of:n category:category text:reply]; });
 }
-- (void)_apxChose:(NSString *)action of:(UNNotification *)n category:(UNNotificationCategory *)category text:(NSString *)text {
+- (void)_apxChose:(NSString *)action
+               of:(UNNotification *)n
+         category:(UNNotificationCategory *)category
+             text:(NSString *)text {
   os_unfair_lock_lock(&_lock);
   [self _apxRemoveDelivered:@[ n.request.identifier ]];
   [self _apxSave];
@@ -379,7 +398,8 @@ enum { MaxPending = 64 };
     if ([a.identifier isEqualToString:action]) opens = (a.options & UNNotificationActionOptionForeground) != 0;
   void (^tell)(void) = ^{
     id<UNUserNotificationCenterDelegate> d = self.delegate;
-    if (![d respondsToSelector:@selector(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)]) return;
+    if (![d respondsToSelector:@selector(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)])
+      return;
     [d userNotificationCenter:self
         didReceiveNotificationResponse:[UNNotificationResponse _apxResponseTo:n action:action text:text]
                  withCompletionHandler:^{}];
@@ -389,12 +409,13 @@ enum { MaxPending = 64 };
     return;
   }
   // iOS tells the delegate between "will enter the foreground" and "did become active".
-  __block id token = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil
-                                                                        queue:nil usingBlock:^(NSNotification *note) {
-    [[NSNotificationCenter defaultCenter] removeObserver:token];
-    token = nil;
-    tell();
-  }];
+  __block id token =
+      [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil
+                                                         queue:nil usingBlock:^(NSNotification *note) {
+                                                           [[NSNotificationCenter defaultCenter] removeObserver:token];
+                                                           token = nil;
+                                                           tell();
+                                                         }];
   ApxAppForeground();
 }
 @end
