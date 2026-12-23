@@ -1,23 +1,20 @@
 // View controllers: when views load, who hears of appearing and disappearing, and in which order.
 #import "check.h"
 
-static NSMutableArray<NSString *> *heard;
-static NSString *take(void) {
+NSMutableArray<NSString *> *heard;
+NSString *take(void) {
   NSString *all = [heard componentsJoinedByString:@" "];
   [heard removeAllObjects];
   return all;
 }
-static void spin(double seconds) {
+void spin(double seconds) {
   [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
-static BOOL until(BOOL (^done)(void)) {
+BOOL until(BOOL (^done)(void)) {
   for (int i = 0; i < 400 && !done(); i++) spin(0.025);
   return done();
 }
 
-@interface Page : UIViewController
-@property(nonatomic, copy) NSString *name;
-@end
 @implementation Page
 + (instancetype)named:(NSString *)name {
   Page *p = [[self alloc] init];
@@ -27,7 +24,12 @@ static BOOL until(BOOL (^done)(void)) {
 - (void)say:(NSString *)what { [heard addObject:[NSString stringWithFormat:@"%@.%@", _name, what]]; }
 - (void)viewDidLoad { [super viewDidLoad]; [self say:@"load"]; }
 - (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self say:@"+will"]; }
-- (void)viewDidAppear:(BOOL)a { [super viewDidAppear:a]; [self say:@"+did"]; }
+- (void)viewDidAppear:(BOOL)a {
+  [super viewDidAppear:a];
+  _seen = self.view.frame;
+  [self say:@"+did"];
+  if (_appeared) _appeared(self);
+}
 - (void)viewWillDisappear:(BOOL)a { [super viewWillDisappear:a]; [self say:@"-will"]; }
 - (void)viewDidDisappear:(BOOL)a { [super viewDidDisappear:a]; [self say:@"-did"]; }
 - (void)willMoveToParentViewController:(UIViewController *)p {
@@ -347,4 +349,5 @@ void controllers(UIWindow *w) {
   mirrored(w);
   alignment();
   hugging(w);
+  lifecycle(w);
 }
