@@ -10,6 +10,7 @@ void (*ApxCAPrepareLayout)(CALayer *root);
 void (*ApxCADidCommit)(void);
 
 static int gScheduled, gCommitting, gNeedsRender;
+static int gOnlyEndless;  // a spinner or a caret moved: worth a frame, but the screen counts as settled
 static ApxTimer *gTimer;
 static NSMutableArray<CADisplayLink *> *gLinks;
 
@@ -26,8 +27,8 @@ void ApxCASetDirty(void) {
   apx_main_async(runCommit, NULL);
 }
 void ApxCANeedsRender(void) { gNeedsRender = 1; }
-int ApxCANeedsRenderFlag(void) { return gNeedsRender; }
-void ApxCADidRender(void) { gNeedsRender = 0; }
+int ApxCANeedsRenderFlag(void) { return gNeedsRender ? 1 : gOnlyEndless ? 2 : 0; }
+void ApxCADidRender(void) { gNeedsRender = gOnlyEndless = 0; }
 
 @interface CADisplayLink (Apx)
 - (void)_apxFire:(double)now;
@@ -53,7 +54,9 @@ static void updateTimer(void) {
 void ApxCAFrameNow(void) {
   double now = apx_now();
   for (CADisplayLink *l in [gLinks copy]) [l _apxFire:now];
-  if (ApxAnimationsState()) gNeedsRender = 1;
+  int state = ApxAnimationsState();
+  if (state == 1) gOnlyEndless = 1;
+  else if (state) gNeedsRender = 1;
   ApxAnimationsStep(now);
   updateTimer();
 }
