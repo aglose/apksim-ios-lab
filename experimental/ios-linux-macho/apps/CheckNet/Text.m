@@ -239,7 +239,7 @@ void CheckPredicate(void) {
   static const char *const parts[] = {"a", "==", "(", ")", "1", "'x'", "AND", "NOT", "{", "}", ",", ".", "[", "]", "$v", "%@", "ANY", "+", "-", "IN", "SELF", "@count",
                                       "max(", "\\", "\"", "!", "SUBQUERY(", "BETWEEN", "**", "#"};
   srandom(7);
-  for (int i = 0; i < 4000; i++) {
+  for (int i = 0; i < Rounds(4000); i++) {
     @autoreleasepool {
       NSMutableString *f = [NSMutableString string];
       for (long k = random() % 9; k >= 0; k--) [f appendFormat:@"%s ", parts[random() % (sizeof parts / sizeof *parts)]];
@@ -344,7 +344,7 @@ void CheckXML(void) {
   NSData *seed = [@"<?xml version='1.0'?><!DOCTYPE a [<!ENTITY w 'x<b/>'>]><a k='&w;1' xmlns:n='u'><n:b>&w; t &#65;</n:b><![CDATA[q]]><!-- c --><?p d?></a>"
       dataUsingEncoding:NSUTF8StringEncoding];
   srandom(11);
-  for (int i = 0; i < 3000; i++) {
+  for (int i = 0; i < Rounds(3000); i++) {
     @autoreleasepool {
       NSMutableData *d = [seed mutableCopy];
       for (long k = random() % 4; k >= 0; k--) {

@@ -290,7 +290,7 @@ static void apply(CALayer *__strong *p, CALayer *l, CAAnimation *a, double s, do
     *p = [[[l class] alloc] initWithLayer:l];
     (*p)->_model = l;
   }
-  id base = ApxLayerValue(*p, path), value = nil, step = nil;
+  id base = ApxLayerValueToAnimate(*p, path), value = nil, step = nil;
   if ([a isKindOfClass:[CASpringAnimation class]]) u = [(CASpringAnimation *)a _apxValueAt:at];
   else if (a->_timingFunction) u = [a->_timingFunction _apxSolve:u];
   if ([a isKindOfClass:[CABasicAnimation class]]) {
@@ -371,7 +371,8 @@ void ApxAnimationsCommit(double now) {
     if (!shown) continue;
     CAAnimation *a = r->_anim;
     r->_added = ApxLayerTime(r->_layer, now);
-    r->_begin = a->_beginTime == 0 ? r->_added : r->_added + (a->_beginTime - r->_added) * r->_scale;
+    double wait = a->_apxDelay > 0 ? a->_apxDelay : a->_beginTime == 0 ? 0 : a->_beginTime - r->_added;
+    r->_begin = r->_added + wait * r->_scale;
     r->_started = YES;
     tellStarted(r);
   }

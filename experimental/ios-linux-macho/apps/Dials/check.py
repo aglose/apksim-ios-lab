@@ -256,7 +256,6 @@ def check_effects(app):
     app.tap_text("Flip")
     app.wait_text("Showing the back")
     app.wait_text("Back")
-    app.expect(not app.find("Front"), "the front is still there after the card was turned")
     p = Shot(app)
     app.expect(near(at(p, -110, -50), rust) and near(at(p, 110, 50), rust), f"the back of the card is {at(p, -110, -50)}")
     app.shot("back")

@@ -24,6 +24,7 @@ struct stat {
 #define S_ISFIFO(m) (((m) & S_IFMT) == S_IFIFO)
 #define S_ISCHR(m) (((m) & S_IFMT) == S_IFCHR)
 #define S_ISSOCK(m) (((m) & S_IFMT) == S_IFSOCK)
+#define S_ISBLK(m) (((m) & S_IFMT) == S_IFBLK)
 #define S_ISUID 0004000
 #define S_ISGID 0002000
 #define S_IRWXU 0700
@@ -43,7 +44,7 @@ struct stat {
 __BEGIN_DECLS
 int stat(const char *__restrict, struct stat *__restrict), lstat(const char *__restrict, struct stat *__restrict), fstat(int, struct stat *);
 int mkdir(const char *, mode_t), chmod(const char *, mode_t);
-int fstatat(int, const char *, struct stat *, int), fchmod(int, mode_t), mkdirat(int, const char *, mode_t), futimens(int, const struct timespec *), utimensat(int, const char *, const struct timespec *, int), chflags(const char *, unsigned);
+int fstatat(int, const char *, struct stat *, int), fchmod(int, mode_t), fchmodat(int, const char *, mode_t, int), mkdirat(int, const char *, mode_t), futimens(int, const struct timespec *), utimensat(int, const char *, const struct timespec *, int), chflags(const char *, unsigned);
 mode_t umask(mode_t);
 __END_DECLS
 #endif

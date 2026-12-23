@@ -196,7 +196,7 @@ void CheckJSON(void) {
   // Changed at random: an answer or an error, never a crash; an answer can be written again.
   NSData *seed = D(@"{\"k\":[1,-2.5e10,true,null,\"\\u00e9\\ud83d\\ude00 é\",{\"n\":{\"x\":[[]]}}],\"z\":\"\\\\\\\"\"}");
   srandom(1);
-  for (int i = 0; i < 6000; i++) @autoreleasepool {
+  for (int i = 0; i < Rounds(6000); i++) @autoreleasepool {
     NSMutableData *bytes = [seed mutableCopy];
     uint8_t *p = bytes.mutableBytes;
     for (int k = random() % 4; k >= 0; k--) p[random() % bytes.length] = random() % 3 ? "{}[]\",:\\u0e-."[random() % 13] : random();
@@ -265,7 +265,7 @@ void CheckPlist(void) {
                      [NSPropertyListSerialization dataWithPropertyList:d format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL],
                      D(@"{ a = 1; b = (x, \"y\\U00e9 z\"); /* c */ c = <0102>; // x\n }")];
   srandom(2);
-  for (int i = 0; i < 9000; i++) @autoreleasepool {
+  for (int i = 0; i < Rounds(9000); i++) @autoreleasepool {
     NSMutableData *bytes = [seeds[i % 3] mutableCopy];
     uint8_t *p = bytes.mutableBytes;
     for (int k = random() % 4; k >= 0; k--) {

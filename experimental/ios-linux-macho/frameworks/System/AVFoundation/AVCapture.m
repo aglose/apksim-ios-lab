@@ -1,24 +1,34 @@
-// A phone without a camera and a microphone, as the iOS simulator is one: no devices, and sessions that run without inputs.
+// A phone without a camera and a microphone, as the iOS simulator is one: no devices, and sessions that run without
+// inputs.
 #import <AVFoundation/AVFoundation.h>
 #import "ApxSystem_Private.h"
 
 #define K(type, name) type const name = @ #name;
-K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInWideAngleCamera) K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInTelephotoCamera)
-K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInUltraWideCamera) K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInDualCamera)
-K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInTrueDepthCamera) K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInMicrophone)
-K(AVCaptureSessionPreset, AVCaptureSessionPresetPhoto) K(AVCaptureSessionPreset, AVCaptureSessionPresetHigh)
-K(AVCaptureSessionPreset, AVCaptureSessionPresetMedium) K(AVCaptureSessionPreset, AVCaptureSessionPresetLow)
-K(AVCaptureSessionPreset, AVCaptureSessionPreset640x480) K(AVCaptureSessionPreset, AVCaptureSessionPreset1280x720)
-K(AVCaptureSessionPreset, AVCaptureSessionPreset1920x1080) K(AVCaptureSessionPreset, AVCaptureSessionPreset3840x2160)
-K(NSNotificationName, AVCaptureSessionRuntimeErrorNotification) K(NSNotificationName, AVCaptureSessionDidStartRunningNotification)
-K(NSNotificationName, AVCaptureSessionDidStopRunningNotification) K(NSNotificationName, AVCaptureSessionWasInterruptedNotification)
-K(NSNotificationName, AVCaptureSessionInterruptionEndedNotification) K(NSString *, AVCaptureSessionErrorKey)
-AVMetadataObjectType const AVMetadataObjectTypeQRCode = @"org.iso.QRCode", AVMetadataObjectTypeEAN13Code = @"org.gs1.EAN-13",
-    AVMetadataObjectTypeEAN8Code = @"org.gs1.EAN-8", AVMetadataObjectTypeUPCECode = @"org.gs1.UPC-E",
-    AVMetadataObjectTypeCode39Code = @"org.iso.Code39", AVMetadataObjectTypeCode93Code = @"com.intermec.Code93",
-    AVMetadataObjectTypeCode128Code = @"org.iso.Code128", AVMetadataObjectTypePDF417Code = @"org.iso.PDF417",
-    AVMetadataObjectTypeAztecCode = @"org.iso.Aztec", AVMetadataObjectTypeDataMatrixCode = @"org.iso.DataMatrix",
-    AVMetadataObjectTypeFace = @"face";
+K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInWideAngleCamera)
+K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInTelephotoCamera)
+    K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInUltraWideCamera) K(AVCaptureDeviceType,
+                                                                        AVCaptureDeviceTypeBuiltInDualCamera)
+        K(AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInTrueDepthCamera) K(AVCaptureDeviceType,
+                                                                            AVCaptureDeviceTypeBuiltInMicrophone)
+            K(AVCaptureSessionPreset, AVCaptureSessionPresetPhoto) K(AVCaptureSessionPreset, AVCaptureSessionPresetHigh)
+                K(AVCaptureSessionPreset, AVCaptureSessionPresetMedium)
+                    K(AVCaptureSessionPreset, AVCaptureSessionPresetLow) K(AVCaptureSessionPreset,
+                                                                           AVCaptureSessionPreset640x480)
+                        K(AVCaptureSessionPreset, AVCaptureSessionPreset1280x720) K(AVCaptureSessionPreset,
+                                                                                    AVCaptureSessionPreset1920x1080)
+                            K(AVCaptureSessionPreset, AVCaptureSessionPreset3840x2160)
+                                K(NSNotificationName, AVCaptureSessionRuntimeErrorNotification)
+                                    K(NSNotificationName, AVCaptureSessionDidStartRunningNotification)
+                                        K(NSNotificationName, AVCaptureSessionDidStopRunningNotification)
+                                            K(NSNotificationName, AVCaptureSessionWasInterruptedNotification)
+                                                K(NSNotificationName, AVCaptureSessionInterruptionEndedNotification)
+                                                    K(NSString *, AVCaptureSessionErrorKey) AVMetadataObjectType const
+    AVMetadataObjectTypeQRCode = @"org.iso.QRCode",
+    AVMetadataObjectTypeEAN13Code = @"org.gs1.EAN-13", AVMetadataObjectTypeEAN8Code = @"org.gs1.EAN-8",
+    AVMetadataObjectTypeUPCECode = @"org.gs1.UPC-E", AVMetadataObjectTypeCode39Code = @"org.iso.Code39",
+    AVMetadataObjectTypeCode93Code = @"com.intermec.Code93", AVMetadataObjectTypeCode128Code = @"org.iso.Code128",
+    AVMetadataObjectTypePDF417Code = @"org.iso.PDF417", AVMetadataObjectTypeAztecCode = @"org.iso.Aztec",
+    AVMetadataObjectTypeDataMatrixCode = @"org.iso.DataMatrix", AVMetadataObjectTypeFace = @"face";
 
 static NSString *serviceOf(AVMediaType type) {
   if ([type isEqualToString:AVMediaTypeVideo]) return @"camera";
@@ -30,13 +40,17 @@ static NSString *serviceOf(AVMediaType type) {
 + (NSArray *)devices { return @[]; }
 + (NSArray *)devicesWithMediaType:(AVMediaType)type { return @[]; }
 + (AVCaptureDevice *)defaultDeviceWithMediaType:(AVMediaType)type { return nil; }
-+ (AVCaptureDevice *)defaultDeviceWithDeviceType:(AVCaptureDeviceType)device mediaType:(AVMediaType)type position:(AVCaptureDevicePosition)p {
++ (AVCaptureDevice *)defaultDeviceWithDeviceType:(AVCaptureDeviceType)device
+                                       mediaType:(AVMediaType)type
+                                        position:(AVCaptureDevicePosition)p {
   return nil;
 }
 + (AVCaptureDevice *)deviceWithUniqueID:(NSString *)identifier { return nil; }
 + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)type {
   NSInteger a = ApxPermission(serviceOf(type));
-  return !a ? AVAuthorizationStatusNotDetermined : a > 0 ? AVAuthorizationStatusAuthorized : AVAuthorizationStatusDenied;
+  return !a      ? AVAuthorizationStatusNotDetermined
+         : a > 0 ? AVAuthorizationStatusAuthorized
+                 : AVAuthorizationStatusDenied;
 }
 + (void)requestAccessForMediaType:(AVMediaType)type completionHandler:(void (^)(BOOL))handler {
   BOOL camera = [serviceOf(type) isEqualToString:@"camera"];
@@ -53,7 +67,9 @@ static NSString *serviceOf(AVMediaType type) {
 - (BOOL)isFocusModeSupported:(AVCaptureFocusMode)mode { return NO; }
 @end
 @implementation AVCaptureDeviceDiscoverySession
-+ (instancetype)discoverySessionWithDeviceTypes:(NSArray *)types mediaType:(AVMediaType)type position:(AVCaptureDevicePosition)position {
++ (instancetype)discoverySessionWithDeviceTypes:(NSArray *)types
+                                      mediaType:(AVMediaType)type
+                                       position:(AVCaptureDevicePosition)position {
   return [self new];
 }
 - (NSArray *)devices { return @[]; }
@@ -61,11 +77,15 @@ static NSString *serviceOf(AVMediaType type) {
 @implementation AVCaptureInput
 @end
 @implementation AVCaptureDeviceInput
-+ (instancetype)deviceInputWithDevice:(AVCaptureDevice *)device error:(NSError **)error { return [[self alloc] initWithDevice:device error:error]; }
++ (instancetype)deviceInputWithDevice:(AVCaptureDevice *)device error:(NSError **)error {
+  return [[self alloc] initWithDevice:device error:error];
+}
 - (instancetype)initWithDevice:(AVCaptureDevice *)device error:(NSError **)error {
   if (error)
-    *error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorDeviceNotConnected
-                             userInfo:@{NSLocalizedDescriptionKey : @"Cannot Record", NSLocalizedFailureReasonErrorKey : @"No device"}];
+    *error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorDeviceNotConnected userInfo:@{
+      NSLocalizedDescriptionKey : @"Cannot Record",
+      NSLocalizedFailureReasonErrorKey : @"No device"
+    }];
   return nil;
 }
 @end
@@ -80,7 +100,10 @@ static NSString *serviceOf(AVMediaType type) {
 @implementation AVCaptureVideoDataOutput {
   __weak id<AVCaptureVideoDataOutputSampleBufferDelegate> _receiver;
 }
-- (void)setSampleBufferDelegate:(id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate queue:(dispatch_queue_t)queue { _receiver = delegate; }
+- (void)setSampleBufferDelegate:(id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate
+                          queue:(dispatch_queue_t)queue {
+  _receiver = delegate;
+}
 - (id<AVCaptureVideoDataOutputSampleBufferDelegate>)sampleBufferDelegate { return _receiver; }
 - (NSDictionary *)videoSettings { return _videoSettings ?: @{}; }
 @end
@@ -94,8 +117,9 @@ static NSString *serviceOf(AVMediaType type) {
 - (NSArray *)metadataObjectTypes { return @[]; }
 - (void)setMetadataObjectTypes:(NSArray *)types {
   if (types.count)
-    [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureMetadataOutput setMetadataObjectTypes:] Unsupported type found "
-     @"- use -availableMetadataObjectTypes"];
+    [NSException raise:NSInvalidArgumentException
+                format:@"*** -[AVCaptureMetadataOutput setMetadataObjectTypes:] Unsupported type found "
+                       @"- use -availableMetadataObjectTypes"];
 }
 @end
 @implementation AVCapturePhoto
@@ -105,9 +129,11 @@ static NSString *serviceOf(AVMediaType type) {
 + (instancetype)photoSettings { return [self new]; }
 @end
 @implementation AVCapturePhotoOutput
-- (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings delegate:(id<AVCapturePhotoCaptureDelegate>)delegate {
-  [NSException raise:NSInvalidArgumentException format:@"*** -[AVCapturePhotoOutput capturePhotoWithSettings:delegate:] No active and "
-   @"enabled video connection"];
+- (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings
+                        delegate:(id<AVCapturePhotoCaptureDelegate>)delegate {
+  [NSException raise:NSInvalidArgumentException
+              format:@"*** -[AVCapturePhotoOutput capturePhotoWithSettings:delegate:] No active and "
+                     @"enabled video connection"];
 }
 @end
 @implementation AVCaptureSession {
@@ -128,7 +154,8 @@ static NSString *serviceOf(AVMediaType type) {
 - (BOOL)canAddInput:(AVCaptureInput *)input { return input && ![_in containsObject:input]; }
 - (BOOL)canAddOutput:(AVCaptureOutput *)output { return output && ![_out containsObject:output]; }
 - (void)addInput:(AVCaptureInput *)input {
-  if (![self canAddInput:input]) [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureSession addInput:] Can't add %@", input];
+  if (![self canAddInput:input])
+    [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureSession addInput:] Can't add %@", input];
   [_in addObject:input];
 }
 - (void)addOutput:(AVCaptureOutput *)output {

@@ -109,9 +109,7 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
     if ([c containsValueForKey:@"UIEditable"]) self.editable = [c decodeBoolForKey:@"UIEditable"];
     if ([c containsValueForKey:@"UISelectable"]) self.selectable = [c decodeBoolForKey:@"UISelectable"];
     self.dataDetectorTypes = (UIDataDetectorTypes)[c decodeIntegerForKey:@"UIDataDetectorTypes"];
-    _secureTextEntry = [c decodeBoolForKey:@"UISecureTextEntry"];
-    _keyboardType = [c decodeIntegerForKey:@"UIKeyboardType"];
-    _returnKeyType = [c decodeIntegerForKey:@"UIReturnKeyType"];
+    apx_nib_decode_text_traits(self, c);
     id delegate = [c decodeObjectForKey:@"UIDelegate"];
     if (delegate) self.delegate = delegate;
   }

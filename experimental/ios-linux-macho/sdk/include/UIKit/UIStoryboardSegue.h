@@ -19,7 +19,8 @@
 @interface UIViewController (UIStoryboardUnwinding)
 - (BOOL)canPerformUnwindSegueAction:(SEL)action fromViewController:(UIViewController *)from sender:(id)sender;
 - (BOOL)canPerformUnwindSegueAction:(SEL)action fromViewController:(UIViewController *)from withSender:(id)sender;
-- (NSArray<UIViewController *> *)allowedChildViewControllersForUnwindingFromSource:(UIStoryboardUnwindSegueSource *)source;
+- (NSArray<UIViewController *> *)allowedChildViewControllersForUnwindingFromSource:
+    (UIStoryboardUnwindSegueSource *)source;
 - (UIViewController *)childViewControllerContainingSegueSource:(UIStoryboardUnwindSegueSource *)source;
 - (void)unwindForSegue:(UIStoryboardSegue *)segue towardsViewController:(UIViewController *)subsequent;
 @end

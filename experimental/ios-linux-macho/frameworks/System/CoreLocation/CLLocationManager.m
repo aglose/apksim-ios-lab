@@ -1,5 +1,5 @@
-// Where the phone is: --location "LAT,LON" or the command `location LAT LON [ALTITUDE]`, and `location none` for a phone
-// that cannot tell. A manager that updates gets the place at once and again when a command moves the phone.
+// Where the phone is: --location "LAT,LON" or the command `location LAT LON [ALTITUDE]`, and `location none` for a
+// phone that cannot tell. A manager that updates gets the place at once and again when a command moves the phone.
 #import <CoreLocation/CoreLocation.h>
 #import "ApxSystem_Private.h"
 #include "UIKitCore_Private.h"
@@ -17,7 +17,8 @@ static CLLocation *place(void) {
   if (sscanf(text.UTF8String, "%lf %lf %lf", &latitude, &longitude, &altitude) < 2) return nil;
   CLLocationCoordinate2D c = {latitude, longitude};
   if (!CLLocationCoordinate2DIsValid(c)) return nil;
-  return [[CLLocation alloc] initWithCoordinate:c altitude:altitude horizontalAccuracy:5 verticalAccuracy:-1 timestamp:[NSDate date]];
+  return [[CLLocation alloc] initWithCoordinate:c altitude:altitude horizontalAccuracy:5 verticalAccuracy:-1
+                                      timestamp:[NSDate date]];
 }
 static CLAuthorizationStatus authorization(void) {
   switch (ApxPermission(kService)) {
@@ -72,7 +73,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)sendAuthorization {
   _lastStatus = authorization();
   id<CLLocationManagerDelegate> d = _delegate;
-  if ([d respondsToSelector:@selector(locationManagerDidChangeAuthorization:)]) [d locationManagerDidChangeAuthorization:self];
+  if ([d respondsToSelector:@selector(locationManagerDidChangeAuthorization:)])
+    [d locationManagerDidChangeAuthorization:self];
   else if ([d respondsToSelector:@selector(locationManager:didChangeAuthorizationStatus:)])
     [d locationManager:self didChangeAuthorizationStatus:_lastStatus];
 }
@@ -80,7 +82,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   CLAuthorizationStatus before = _lastStatus;
   if (authorization() == before) return;
   [self sendAuthorization];
-  if (before != kCLAuthorizationStatusAuthorizedWhenInUse && before != kCLAuthorizationStatusAuthorizedAlways) [self deliver:YES];
+  if (before != kCLAuthorizationStatusAuthorizedWhenInUse && before != kCLAuthorizationStatusAuthorizedAlways)
+    [self deliver:YES];
   else if (!allowed()) [self deliver:YES];
 }
 
@@ -93,22 +96,28 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   for (NSString *key in keys) {
     if (ApxUsage(key).length) continue;
     // Unlike other services, this one only says so and does nothing.
-    apx_log([NSString stringWithFormat:@"This app has attempted to access privacy-sensitive data without a usage description. "
-             @"The app's Info.plist must contain an “%@” key with a string value explaining to the user how the app uses this "
-             @"data", key].UTF8String);
+    apx_log(
+        [NSString
+            stringWithFormat:@"This app has attempted to access privacy-sensitive data without a usage description. "
+                             @"The app's Info.plist must contain an “%@” key with a string value explaining to the "
+                             @"user how the app uses this "
+                             @"data",
+                             key]
+            .UTF8String);
     return nil;
   }
   return ApxUsage(keys[0]);
 }
 - (void)askWithMessage:(NSString *)message {
-  ApxPermissionAsk(kService, nil, [NSString stringWithFormat:@"Allow “%@” to use your location?", ApxAppName()], message,
-                   @[ @"Allow Once", @"Allow While Using App", @"Don’t Allow" ], @[ @3, @1, @-1 ], ^(NSInteger answer) {
-    if (answer == 3) {
-      gOnce = YES;
-      ApxPermissionSet(kService, 0);  // the next launch asks again
-    }
-    [CLLocationManager changed:NO];
-  });
+  ApxPermissionAsk(kService, nil, [NSString stringWithFormat:@"Allow “%@” to use your location?", ApxAppName()],
+                   message, @[ @"Allow Once", @"Allow While Using App", @"Don’t Allow" ], @[ @3, @1, @-1 ],
+                   ^(NSInteger answer) {
+                     if (answer == 3) {
+                       gOnce = YES;
+                       ApxPermissionSet(kService, 0);  // the next launch asks again
+                     }
+                     [CLLocationManager changed:NO];
+                   });
 }
 - (void)requestWhenInUseAuthorization {
   if (authorization() != kCLAuthorizationStatusNotDetermined) return;
@@ -118,20 +127,24 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)requestAlwaysAuthorization {
   CLAuthorizationStatus now = authorization();
   if (now != kCLAuthorizationStatusNotDetermined && now != kCLAuthorizationStatusAuthorizedWhenInUse) return;
-  NSString *text = [self usage:@[ @"NSLocationAlwaysAndWhenInUseUsageDescription", @"NSLocationWhenInUseUsageDescription" ]];
+  NSString *text =
+      [self usage:@[ @"NSLocationAlwaysAndWhenInUseUsageDescription", @"NSLocationWhenInUseUsageDescription" ]];
   if (!text) return;
   if (now == kCLAuthorizationStatusNotDetermined) {
     [self askWithMessage:text];
   } else if (!gOnce && !gAskedMore) {
     gAskedMore = YES;
-    ApxSystemAlert([NSString stringWithFormat:@"Allow “%@” to also use your location even when you are not using the app?",
-                    ApxAppName()], text, @[ @"Keep Only While Using", @"Change to Always Allow" ], ^(NSInteger index) {
-      if (index == 1) ApxPermissionSet(kService, 2);
-      [CLLocationManager changed:NO];
-    });
+    ApxSystemAlert(
+        [NSString stringWithFormat:@"Allow “%@” to also use your location even when you are not using the app?",
+                                   ApxAppName()],
+        text, @[ @"Keep Only While Using", @"Change to Always Allow" ], ^(NSInteger index) {
+          if (index == 1) ApxPermissionSet(kService, 2);
+          [CLLocationManager changed:NO];
+        });
   }
 }
-- (void)requestTemporaryFullAccuracyAuthorizationWithPurposeKey:(NSString *)key completion:(void (^)(NSError *))completion {
+- (void)requestTemporaryFullAccuracyAuthorizationWithPurposeKey:(NSString *)key
+                                                     completion:(void (^)(NSError *))completion {
   if (completion) ApxOnMain(^{ completion(nil); });
 }
 
@@ -171,9 +184,11 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)stopUpdatingLocation { _updating = _once = NO; }
 - (void)requestLocation {
   if (![_delegate respondsToSelector:@selector(locationManager:didUpdateLocations:)])
-    [NSException raise:NSInternalInconsistencyException format:@"Delegate must respond to locationManager:didUpdateLocations:"];
+    [NSException raise:NSInternalInconsistencyException
+                format:@"Delegate must respond to locationManager:didUpdateLocations:"];
   if (![_delegate respondsToSelector:@selector(locationManager:didFailWithError:)])
-    [NSException raise:NSInternalInconsistencyException format:@"Delegate must respond to locationManager:didFailWithError:"];
+    [NSException raise:NSInternalInconsistencyException
+                format:@"Delegate must respond to locationManager:didFailWithError:"];
   if (_once) return;
   _once = YES;
   [self deliverSoon];
@@ -206,7 +221,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   apx_gap("CLLocationManager: region monitoring (isMonitoringAvailableForClass: is NO)");
   ApxOnMain(^{
     if ([self.delegate respondsToSelector:@selector(locationManager:monitoringDidFailForRegion:withError:)])
-      [self.delegate locationManager:self monitoringDidFailForRegion:region withError:failure(kCLErrorRegionMonitoringFailure)];
+      [self.delegate locationManager:self monitoringDidFailForRegion:region
+                           withError:failure(kCLErrorRegionMonitoringFailure)];
   });
 }
 - (void)stopMonitoringForRegion:(CLRegion *)region {}
@@ -215,7 +231,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
     CLRegionState state = CLRegionStateUnknown;
     CLLocation *here = self.location;
     if (here && [region isKindOfClass:[CLCircularRegion class]])
-      state = [(CLCircularRegion *)region containsCoordinate:here.coordinate] ? CLRegionStateInside : CLRegionStateOutside;
+      state =
+          [(CLCircularRegion *)region containsCoordinate:here.coordinate] ? CLRegionStateInside : CLRegionStateOutside;
     if ([self.delegate respondsToSelector:@selector(locationManager:didDetermineState:forRegion:)])
       [self.delegate locationManager:self didDetermineState:state forRegion:region];
   });
@@ -236,12 +253,20 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 }
 - (void)cancelGeocode { _cancelled = YES; }
 - (void)reverseGeocodeLocation:(CLLocation *)l completionHandler:(CLGeocodeCompletionHandler)done { [self fail:done]; }
-- (void)reverseGeocodeLocation:(CLLocation *)l preferredLocale:(NSLocale *)locale completionHandler:(CLGeocodeCompletionHandler)done {
+- (void)reverseGeocodeLocation:(CLLocation *)l
+               preferredLocale:(NSLocale *)locale
+             completionHandler:(CLGeocodeCompletionHandler)done {
   [self fail:done];
 }
-- (void)geocodeAddressDictionary:(NSDictionary *)address completionHandler:(CLGeocodeCompletionHandler)done { [self fail:done]; }
-- (void)geocodeAddressString:(NSString *)address completionHandler:(CLGeocodeCompletionHandler)done { [self fail:done]; }
-- (void)geocodeAddressString:(NSString *)address inRegion:(CLRegion *)region completionHandler:(CLGeocodeCompletionHandler)done {
+- (void)geocodeAddressDictionary:(NSDictionary *)address completionHandler:(CLGeocodeCompletionHandler)done {
+  [self fail:done];
+}
+- (void)geocodeAddressString:(NSString *)address completionHandler:(CLGeocodeCompletionHandler)done {
+  [self fail:done];
+}
+- (void)geocodeAddressString:(NSString *)address
+                    inRegion:(CLRegion *)region
+           completionHandler:(CLGeocodeCompletionHandler)done {
   [self fail:done];
 }
 - (void)geocodeAddressString:(NSString *)address

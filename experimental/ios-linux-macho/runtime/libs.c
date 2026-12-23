@@ -11,10 +11,10 @@
 #include <fnmatch.h>
 #include <getopt.h>
 #include <glob.h>
-#include <langinfo.h>
 #include <math.h>
 #include <search.h>
 #include <semaphore.h>
+#include <signal.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <sys/stat.h>
@@ -22,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <utime.h>
+#include <wchar.h>
 #include <zlib.h>
 
 // ---- SQLite: the system's own library, opened by the first app that asks for it (apx_sqlite is for macho.c) ----
@@ -94,18 +95,13 @@ void *apx_sqlite(const char *name) {
   return dlsym(lib, name);
 }
 #define SQL(result, name, ...) ((result (*)(__VA_ARGS__))apx_sqlite(#name))
-static void va(va_list *out, char *ap) {  // from Darwin's, a pointer to 8-byte slots
-  struct { void *stack, *gr_top, *vr_top; int gr_offs, vr_offs; } v = {ap, NULL, NULL, 0, 0};
-  _Static_assert(sizeof v == sizeof(va_list), "AAPCS64 va_list");
-  memcpy(out, &v, sizeof v);
-}
-char *sh_sqlite3_mprintf(const char *f, char *ap) { va_list l; va(&l, ap); return SQL(char *, sqlite3_vmprintf, const char *, va_list)(f, l); }
+char *sh_sqlite3_mprintf(const char *f, char *ap) { va_list l; apx_to_va(&l, ap); return SQL(char *, sqlite3_vmprintf, const char *, va_list)(f, l); }
 char *sh_sqlite3_snprintf(int n, char *to, const char *f, char *ap) {
   va_list l;
-  va(&l, ap);
+  apx_to_va(&l, ap);
   return SQL(char *, sqlite3_vsnprintf, int, char *, const char *, va_list)(n, to, f, l);
 }
-void sh_sqlite3_str_appendf(void *s, const char *f, char *ap) { va_list l; va(&l, ap); SQL(void, sqlite3_str_vappendf, void *, const char *, va_list)(s, f, l); }
+void sh_sqlite3_str_appendf(void *s, const char *f, char *ap) { va_list l; apx_to_va(&l, ap); SQL(void, sqlite3_str_vappendf, void *, const char *, va_list)(s, f, l); }
 void sh_sqlite3_log(int code, const char *f, char *ap) {
   char *text = sh_sqlite3_mprintf(f, ap);
   SQL(void, sqlite3_log, int, const char *, ...)(code, "%s", text);
@@ -221,7 +217,7 @@ const ApxSym apx_syms_libs[] = {
     X(semaphore_create) X(semaphore_destroy) X(semaphore_signal) X(semaphore_wait) X(semaphore_timedwait)
     X(srandomdev) X(jrand48) X(seed48) X(lcong48) X(ecvt) X(fcvt) X(gcvt) X(toascii) X(putenv) X(getloadavg) X(nice) X(tempnam) X(tmpnam) X(mktemp)
     X(mkfifo) X(ttyname) X(ftok) X(shmget) X(shmat) X(shmdt) X(utime) X(setbuffer) X(getdtablesize) X(ftrylockfile)
-    X(getopt) X(getopt_long) X(getopt_long_only) {"_optarg", &optarg}, {"_optind", &optind}, {"_opterr", &opterr}, {"_optopt", &optopt},
+    X(getopt) X(getopt_long) X(getopt_long_only) X(wcwidth) X(wcswidth) X(sigwait) {"_optarg", &optarg}, {"_optind", &optind}, {"_opterr", &opterr}, {"_optopt", &optopt},
     X(wait) X(waitpid) X(wait3) X(wait4) X(setuid) X(setgid) X(seteuid) X(setegid) X(setpgid) X(setsid) X(getlogin) X(getlogin_r)
     AS("_htonl", swap32), AS("_ntohl", swap32), AS("_htons", swap16), AS("_ntohs", swap16),
     // SYMBOLS-END

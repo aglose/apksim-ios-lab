@@ -44,8 +44,9 @@ typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
   AVAssetImageGeneratorFailed,
   AVAssetImageGeneratorCancelled,
 };
-typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef _Nullable image, CMTime actualTime,
-                                                       AVAssetImageGeneratorResult result, NSError *_Nullable error);
+typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef _Nullable image,
+                                                       CMTime actualTime, AVAssetImageGeneratorResult result,
+                                                       NSError *_Nullable error);
 @interface AVAssetImageGenerator : NSObject
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
 - (instancetype)initWithAsset:(AVAsset *)asset;
@@ -181,20 +182,22 @@ typedef NS_ENUM(NSInteger, AVCaptureVideoOrientation) {
   AVCaptureVideoOrientationLandscapeLeft = 4,
 };
 typedef NSString *AVCaptureDeviceType NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeBuiltInTelephotoCamera,
-    AVCaptureDeviceTypeBuiltInUltraWideCamera, AVCaptureDeviceTypeBuiltInDualCamera, AVCaptureDeviceTypeBuiltInTrueDepthCamera,
+FOUNDATION_EXPORT AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInWideAngleCamera,
+    AVCaptureDeviceTypeBuiltInTelephotoCamera, AVCaptureDeviceTypeBuiltInUltraWideCamera,
+    AVCaptureDeviceTypeBuiltInDualCamera, AVCaptureDeviceTypeBuiltInTrueDepthCamera,
     AVCaptureDeviceTypeBuiltInMicrophone;
 typedef NSString *AVCaptureSessionPreset NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetPhoto, AVCaptureSessionPresetHigh, AVCaptureSessionPresetMedium,
-    AVCaptureSessionPresetLow, AVCaptureSessionPreset640x480, AVCaptureSessionPreset1280x720, AVCaptureSessionPreset1920x1080,
-    AVCaptureSessionPreset3840x2160;
+FOUNDATION_EXPORT AVCaptureSessionPreset const AVCaptureSessionPresetPhoto, AVCaptureSessionPresetHigh,
+    AVCaptureSessionPresetMedium, AVCaptureSessionPresetLow, AVCaptureSessionPreset640x480,
+    AVCaptureSessionPreset1280x720, AVCaptureSessionPreset1920x1080, AVCaptureSessionPreset3840x2160;
 typedef NSString *AVMetadataObjectType NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeQRCode, AVMetadataObjectTypeEAN13Code, AVMetadataObjectTypeEAN8Code,
-    AVMetadataObjectTypeUPCECode, AVMetadataObjectTypeCode39Code, AVMetadataObjectTypeCode93Code, AVMetadataObjectTypeCode128Code,
-    AVMetadataObjectTypePDF417Code, AVMetadataObjectTypeAztecCode, AVMetadataObjectTypeDataMatrixCode, AVMetadataObjectTypeFace;
-FOUNDATION_EXPORT NSNotificationName const AVCaptureSessionRuntimeErrorNotification, AVCaptureSessionDidStartRunningNotification,
-    AVCaptureSessionDidStopRunningNotification, AVCaptureSessionWasInterruptedNotification,
-    AVCaptureSessionInterruptionEndedNotification;
+FOUNDATION_EXPORT AVMetadataObjectType const AVMetadataObjectTypeQRCode, AVMetadataObjectTypeEAN13Code,
+    AVMetadataObjectTypeEAN8Code, AVMetadataObjectTypeUPCECode, AVMetadataObjectTypeCode39Code,
+    AVMetadataObjectTypeCode93Code, AVMetadataObjectTypeCode128Code, AVMetadataObjectTypePDF417Code,
+    AVMetadataObjectTypeAztecCode, AVMetadataObjectTypeDataMatrixCode, AVMetadataObjectTypeFace;
+FOUNDATION_EXPORT NSNotificationName const AVCaptureSessionRuntimeErrorNotification,
+    AVCaptureSessionDidStartRunningNotification, AVCaptureSessionDidStopRunningNotification,
+    AVCaptureSessionWasInterruptedNotification, AVCaptureSessionInterruptionEndedNotification;
 FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 @interface AVCaptureDevice : NSObject
 + (NSArray<AVCaptureDevice *> *)devices;
@@ -250,7 +253,8 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
            fromConnection:(AVCaptureConnection *)connection;
 @end
 @interface AVCaptureVideoDataOutput : AVCaptureOutput
-- (void)setSampleBufferDelegate:(nullable id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate queue:(nullable dispatch_queue_t)queue;
+- (void)setSampleBufferDelegate:(nullable id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate
+                          queue:(nullable dispatch_queue_t)queue;
 @property (nonatomic, readonly, nullable) id<AVCaptureVideoDataOutputSampleBufferDelegate> sampleBufferDelegate;
 @property (nonatomic, copy, null_resettable) NSDictionary<NSString *, id> *videoSettings;
 @property (nonatomic) BOOL alwaysDiscardsLateVideoFrames;
@@ -270,7 +274,8 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
               fromConnection:(AVCaptureConnection *)connection;
 @end
 @interface AVCaptureMetadataOutput : AVCaptureOutput
-- (void)setMetadataObjectsDelegate:(nullable id<AVCaptureMetadataOutputObjectsDelegate>)delegate queue:(nullable dispatch_queue_t)queue;
+- (void)setMetadataObjectsDelegate:(nullable id<AVCaptureMetadataOutputObjectsDelegate>)delegate
+                             queue:(nullable dispatch_queue_t)queue;
 @property (nonatomic, readonly) NSArray<AVMetadataObjectType> *availableMetadataObjectTypes;
 @property (nonatomic, copy, null_resettable) NSArray<AVMetadataObjectType> *metadataObjectTypes;
 @property (nonatomic) CGRect rectOfInterest;
@@ -285,10 +290,13 @@ FOUNDATION_EXPORT NSString *const AVCaptureSessionErrorKey;
 @class AVCapturePhotoOutput;
 @protocol AVCapturePhotoCaptureDelegate <NSObject>
 @optional
-- (void)captureOutput:(AVCapturePhotoOutput *)output didFinishProcessingPhoto:(AVCapturePhoto *)photo error:(nullable NSError *)error;
+- (void)captureOutput:(AVCapturePhotoOutput *)output
+    didFinishProcessingPhoto:(AVCapturePhoto *)photo
+                       error:(nullable NSError *)error;
 @end
 @interface AVCapturePhotoOutput : AVCaptureOutput  // capturing raises, as without an active video connection
-- (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings delegate:(id<AVCapturePhotoCaptureDelegate>)delegate;
+- (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings
+                        delegate:(id<AVCapturePhotoCaptureDelegate>)delegate;
 @end
 @interface AVCaptureSession : NSObject
 - (BOOL)canSetSessionPreset:(AVCaptureSessionPreset)preset;

@@ -570,6 +570,7 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image draw_:rec
                          scale:[coder decodeDoubleForKey:@"UIScale"]
                    orientation:turn >= 0 && turn < 8 ? turn : 0];
   CGImageRelease(cg);
+  if (!self) return nil;
   _renderingMode = [coder decodeIntegerForKey:@"UIRenderingMode"];
   return self;
 }

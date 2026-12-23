@@ -116,8 +116,8 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("com.apple.package", "", "", "public.directory", "package", UTTypePackage) \
   T("com.apple.bundle", "", "", "public.directory", "bundle", UTTypeBundle) \
   T("com.apple.application", "", "", "public.executable", "application", UTTypeApplication) \
-  T("com.apple.application-bundle", "app", "", \
-    "com.apple.application,com.apple.bundle,com.apple.package", "application", UTTypeApplicationBundle) \
+  T("com.apple.application-bundle", "app", "", "com.apple.application,com.apple.bundle,com.apple.package", \
+    "application", UTTypeApplicationBundle) \
   T("com.apple.framework", "framework", "", "com.apple.bundle", "framework", UTTypeFramework) \
   T("public.executable", "", "", "public.item", "executable", UTTypeExecutable) \
   T("public.contact", "", "", "public.item", "contact", UTTypeContact) \
@@ -131,10 +131,10 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("public.utf8-tab-separated-values-text", "tsv", "text/tab-separated-values", \
     "public.delimited-values-text,public.utf8-plain-text", "tab-separated values", UTTypeUTF8TabSeparatedText) \
   T("public.delimited-values-text", "", "", "public.text", "delimited text", UTTypeDelimitedText) \
-  T("public.comma-separated-values-text", "csv", "text/csv", \
-    "public.delimited-values-text", "CSV document", UTTypeCommaSeparatedText) \
-  T("public.tab-separated-values-text", "", "", \
-    "public.delimited-values-text", "TSV document", UTTypeTabSeparatedText) \
+  T("public.comma-separated-values-text", "csv", "text/csv", "public.delimited-values-text", "CSV document", \
+    UTTypeCommaSeparatedText) \
+  T("public.tab-separated-values-text", "", "", "public.delimited-values-text", "TSV document", \
+    UTTypeTabSeparatedText) \
   T("public.rtf", "rtf", "text/rtf,application/rtf", "public.text", "RTF document", UTTypeRTF) \
   T("com.apple.rtfd", "rtfd", "", "public.composite-content,com.apple.package", "RTFD document", UTTypeRTFD) \
   T("com.apple.flat-rtfd", "", "", "public.data,public.composite-content", "flat RTFD document", UTTypeFlatRTFD) \
@@ -155,15 +155,15 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
     "public.source-code,public.executable", "JavaScript", UTTypeJavaScript) \
   T("public.json", "json", "application/json", "public.text", "JSON", UTTypeJSON) \
   T("com.apple.property-list", "plist", "", "public.data", "property list", UTTypePropertyList) \
-  T("com.apple.xml-property-list", "", "", \
-    "public.xml,com.apple.property-list", "XML property list", UTTypeXMLPropertyList) \
-  T("com.apple.binary-property-list", "", "", \
-    "com.apple.property-list", "binary property list", UTTypeBinaryPropertyList) \
+  T("com.apple.xml-property-list", "", "", "public.xml,com.apple.property-list", "XML property list", \
+    UTTypeXMLPropertyList) \
+  T("com.apple.binary-property-list", "", "", "com.apple.property-list", "binary property list", \
+    UTTypeBinaryPropertyList) \
   T("com.adobe.pdf", "pdf", "application/pdf", "public.data,public.composite-content", "PDF document", UTTypePDF) \
   T("public.url", "", "", "public.data", "URL", UTTypeURL) \
   T("public.file-url", "", "", "public.url", "file URL", UTTypeFileURL) \
-  T("public.vcard", "vcf,vcard", "text/directory,text/vcard,text/x-vcard", \
-    "public.text,public.contact", "vCard", UTTypeVCard) \
+  T("public.vcard", "vcf,vcard", "text/directory,text/vcard,text/x-vcard", "public.text,public.contact", "vCard", \
+    UTTypeVCard) \
   T("public.email-message", "", "", "public.message", "email message", UTTypeEmailMessage) \
   T("public.calendar-event", "", "", "public.item", "calendar event", UTTypeCalendarEvent) \
   T("public.to-do-item", "", "", "public.calendar-event", "to-do item", UTTypeToDoItem) \
@@ -183,16 +183,14 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("public.svg-image", "svg,svgz", "image/svg+xml", "public.image,public.xml", "SVG document", UTTypeSVG) \
   T("public.camera-raw-image", "", "", "public.image", "RAW image", UTTypeRAWImage) \
   T("com.apple.live-photo", "", "", "public.item", "Live Photo", UTTypeLivePhoto) \
-  T("public.audiovisual-content", "", "", \
-    "public.data,public.content", "audiovisual content", UTTypeAudiovisualContent) \
+  T("public.audiovisual-content", "", "", "public.data,public.content", "audiovisual content", \
+    UTTypeAudiovisualContent) \
   T("public.movie", "", "", "public.audiovisual-content", "movie", UTTypeMovie) \
   T("public.video", "", "", "public.movie", "video", UTTypeVideo) \
-  T("com.apple.quicktime-movie", "mov,qt", "video/quicktime", \
-    "public.movie", "QuickTime movie", UTTypeQuickTimeMovie) \
+  T("com.apple.quicktime-movie", "mov,qt", "video/quicktime", "public.movie", "QuickTime movie", UTTypeQuickTimeMovie) \
   T("public.mpeg", "mpg,mpeg,mpe,m75,m15", "video/mpeg", "public.movie", "MPEG movie", UTTypeMPEG) \
   T("public.mpeg-2-video", "m2v", "video/mpeg2", "public.video", "MPEG-2 video", UTTypeMPEG2Video) \
-  T("public.mpeg-2-transport-stream", "ts", "", \
-    "public.movie", "MPEG-2 transport stream", UTTypeMPEG2TransportStream) \
+  T("public.mpeg-2-transport-stream", "ts", "", "public.movie", "MPEG-2 transport stream", UTTypeMPEG2TransportStream) \
   T("public.mpeg-4", "mp4,mpg4", "video/mp4", "public.movie", "MPEG-4 movie", UTTypeMPEG4Movie) \
   T("com.apple.m4v-video", "m4v", "video/x-m4v", "public.movie", "MPEG-4 movie", _) \
   T("public.avi", "avi,vfw", "video/avi", "public.movie", "AVI movie", UTTypeAVI) \
@@ -200,10 +198,10 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("public.mp3", "mp3", "audio/mpeg", "public.audio", "MP3 audio", UTTypeMP3) \
   T("public.mpeg-4-audio", "mp4a", "audio/mp4", "public.mpeg-4,public.audio", "MPEG-4 audio", UTTypeMPEG4Audio) \
   T("com.apple.m4a-audio", "m4a", "audio/x-m4a", "public.audio", "Apple MPEG-4 audio", _) \
-  T("com.apple.protected-mpeg-4-audio", "m4p", "", \
-    "public.audio", "protected MPEG-4 audio", UTTypeAppleProtectedMPEG4Audio) \
-  T("com.microsoft.waveform-audio", "wav,wave,bwf", "audio/vnd.wave,audio/wav", \
-    "public.audio", "Waveform audio", UTTypeWAV) \
+  T("com.apple.protected-mpeg-4-audio", "m4p", "", "public.audio", "protected MPEG-4 audio", \
+    UTTypeAppleProtectedMPEG4Audio) \
+  T("com.microsoft.waveform-audio", "wav,wave,bwf", "audio/vnd.wave,audio/wav", "public.audio", "Waveform audio", \
+    UTTypeWAV) \
   T("public.aiff-audio", "aiff,aif", "audio/aiff", "public.aifc-audio", "AIFF audio", UTTypeAIFF) \
   T("public.aifc-audio", "aifc", "", "public.audio", "AIFF-C audio", _) \
   T("com.apple.coreaudio-format", "caf", "", "public.audio", "CoreAudio format", _) \
@@ -211,25 +209,28 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("public.playlist", "", "", "public.text", "playlist", UTTypePlaylist) \
   T("public.m3u-playlist", "m3u,m3u8", "audio/mpegurl", "public.playlist", "M3U playlist", UTTypeM3UPlaylist) \
   T("public.zip-archive", "zip", "application/zip", "public.data,public.archive", "ZIP archive", UTTypeZIP) \
-  T("org.gnu.gnu-zip-archive", "gz,gzip", "application/x-gzip", \
-    "public.data,public.archive", "gzip compressed archive", UTTypeGZIP) \
-  T("public.bzip2-archive", "bz2,bzip2", "application/x-bzip2", \
-    "public.data,public.archive", "bzip2 compressed archive", UTTypeBZ2) \
+  T("org.gnu.gnu-zip-archive", "gz,gzip", "application/x-gzip", "public.data,public.archive", \
+    "gzip compressed archive", UTTypeGZIP) \
+  T("public.bzip2-archive", "bz2,bzip2", "application/x-bzip2", "public.data,public.archive", \
+    "bzip2 compressed archive", UTTypeBZ2) \
   T("public.tar-archive", "tar", "application/x-tar", "public.data,public.archive", "tar archive", _) \
-  T("org.idpf.epub-container", "epub", "application/epub+zip", \
-    "public.data,public.composite-content", "EPUB document", UTTypeEPUB) \
-  T("com.microsoft.word.doc", "doc", "application/msword", \
-    "public.data,public.composite-content", "Microsoft Word document", _) \
-  T("org.openxmlformats.wordprocessingml.document", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", \
-    "public.data,public.composite-content", "Office Open XML word processing document", _) \
-  T("com.microsoft.excel.xls", "xls", "application/vnd.ms-excel", \
-    "public.data,public.spreadsheet", "Microsoft Excel spreadsheet", _) \
-  T("org.openxmlformats.spreadsheetml.sheet", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", \
-    "public.data,public.spreadsheet", "Office Open XML spreadsheet", _) \
-  T("com.microsoft.powerpoint.ppt", "ppt", "application/vnd.ms-powerpoint", \
-    "public.data,public.presentation", "Microsoft PowerPoint presentation", _) \
-  T("org.openxmlformats.presentationml.presentation", "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", \
-    "public.data,public.presentation", "Office Open XML presentation", _) \
+  T("org.idpf.epub-container", "epub", "application/epub+zip", "public.data,public.composite-content", \
+    "EPUB document", UTTypeEPUB) \
+  T("com.microsoft.word.doc", "doc", "application/msword", "public.data,public.composite-content", \
+    "Microsoft Word document", _) \
+  T("org.openxmlformats.wordprocessingml.document", "docx", \
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "public.data,public.composite-content", \
+    "Office Open XML word processing document", _) \
+  T("com.microsoft.excel.xls", "xls", "application/vnd.ms-excel", "public.data,public.spreadsheet", \
+    "Microsoft Excel spreadsheet", _) \
+  T("org.openxmlformats.spreadsheetml.sheet", "xlsx", \
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "public.data,public.spreadsheet", \
+    "Office Open XML spreadsheet", _) \
+  T("com.microsoft.powerpoint.ppt", "ppt", "application/vnd.ms-powerpoint", "public.data,public.presentation", \
+    "Microsoft PowerPoint presentation", _) \
+  T("org.openxmlformats.presentationml.presentation", "pptx", \
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation", "public.data,public.presentation", \
+    "Office Open XML presentation", _) \
   T("public.spreadsheet", "", "", "public.composite-content", "spreadsheet", UTTypeSpreadsheet) \
   T("public.presentation", "", "", "public.composite-content", "presentation", UTTypePresentation) \
   T("public.database", "", "", "public.data", "database", UTTypeDatabase) \
@@ -240,10 +241,10 @@ const CFStringRef kUTTypeDiskImage = CFSTR("com.apple.disk-image");
   T("com.apple.internet-location", "", "", "public.data", "internet location", UTTypeInternetLocation) \
   T("public.log", "log", "", "public.plain-text", "log", UTTypeLog) \
   T("public.3d-content", "", "", "public.content", "3D content", UTType3DContent) \
-  T("com.pixar.universal-scene-description-mobile", "usdz", "model/vnd.usdz+zip", \
-    "public.data,public.3d-content", "USDZ package", UTTypeUSDZ) \
-  T("com.apple.disk-image", "dmg", "application/x-apple-diskimage", \
-    "public.data,public.archive", "disk image", UTTypeDiskImage)
+  T("com.pixar.universal-scene-description-mobile", "usdz", "model/vnd.usdz+zip", "public.data,public.3d-content", \
+    "USDZ package", UTTypeUSDZ) \
+  T("com.apple.disk-image", "dmg", "application/x-apple-diskimage", "public.data,public.archive", "disk image", \
+    UTTypeDiskImage)
 
 // The constants point to objects made at load time, so here they are variables, under other names.
 #define VARIABLE(name) UTType *apx_##name __asm__("_" #name);
@@ -274,9 +275,9 @@ VARIABLE(UTType3DContent) VARIABLE(UTTypeUSDZ) VARIABLE(UTTypeDiskImage)
 typedef struct { const char *identifier, *extensions, *mimes, *parents, *text; __strong UTType **constant; } Row;
 static UTType *apx__;  // for a row without a constant
 static const Row rows[] = {
-#define ROW(identifier, extensions, mimes, parents, text, name) {identifier, extensions, mimes, parents, text, &apx_##name},
-    TYPES(ROW)
-};
+#define ROW(identifier, extensions, mimes, parents, text, name) \
+  {identifier, extensions, mimes, parents, text, &apx_##name},
+    TYPES(ROW)};
 
 static NSArray<NSString *> *split(const char *s) { return *s ? [@(s) componentsSeparatedByString:@","] : @[]; }
 static NSArray<NSString *> *strings(id v) {  // in an Info.plist one value stands without its array
@@ -286,7 +287,9 @@ static NSArray<NSString *> *strings(id v) {  // in an Info.plist one value stand
 static const char kDigits[] = "abcdefghkmnpqrstuvwxyz0123456789";
 static NSString *encoded(NSString *tag, NSString *tagClass, UTType *parent) {
   NSString *p = !parent || [parent.identifier isEqual:@"public.data"] ? @"6" : parent.identifier;
-  const char *text = [NSString stringWithFormat:@"?0=%@:%@=%@", p, [tagClass isEqual:UTTagClassMIMEType] ? @"3" : @"1", tag].UTF8String;
+  const char *text =
+      [NSString stringWithFormat:@"?0=%@:%@=%@", p, [tagClass isEqual:UTTagClassMIMEType] ? @"3" : @"1", tag]
+          .UTF8String;
   NSMutableString *out = [@"dyn.a" mutableCopy];
   unsigned bits = 0, n = 0;
   for (; *text || n; ) {
@@ -354,12 +357,17 @@ static void declareAppTypes(void) {
   });
 }
 - (NSArray *)extensions {
-  return _extensions ?: (_extensions = _row ? split(_row->extensions) : strings(_plist[@"UTTypeTagSpecification"][UTTagClassFilenameExtension]));
+  return _extensions
+             ?: (_extensions = _row ? split(_row->extensions)
+                                    : strings(_plist[@"UTTypeTagSpecification"][UTTagClassFilenameExtension]));
 }
 - (NSArray *)mimes {
-  return _mimes ?: (_mimes = _row ? split(_row->mimes) : strings(_plist[@"UTTypeTagSpecification"][UTTagClassMIMEType]));
+  return _mimes
+             ?: (_mimes = _row ? split(_row->mimes) : strings(_plist[@"UTTypeTagSpecification"][UTTagClassMIMEType]));
 }
-- (NSArray *)parents { return _parents ?: (_parents = _row ? split(_row->parents) : strings(_plist[@"UTTypeConformsTo"])); }
+- (NSArray *)parents {
+  return _parents ?: (_parents = _row ? split(_row->parents) : strings(_plist[@"UTTypeConformsTo"]));
+}
 + (instancetype)undeclared:(NSString *)identifier parent:(UTType *)parent {
   UTType *t = [self new];
   t->_identifier = [identifier copy];
@@ -385,7 +393,8 @@ static void declareAppTypes(void) {
   if (!tag.length) return @[];
   NSMutableArray *found = [NSMutableArray array];
   for (UTType *t in gOrder)
-    if ([mime ? t.mimes : t.extensions containsObject:tag] && (!supertype || [t conformsToType:supertype])) [found addObject:t];
+    if ([mime ? t.mimes : t.extensions containsObject:tag] && (!supertype || [t conformsToType:supertype]))
+      [found addObject:t];
   if (found.count) return found;
   UTType *made = [self undeclared:encoded(tag, tagClass, supertype) parent:supertype];
   if (mime) made->_mimes = @[ tag ];
@@ -395,20 +404,28 @@ static void declareAppTypes(void) {
 + (instancetype)typeWithTag:(NSString *)tag tagClass:(NSString *)tagClass conformingToType:(UTType *)supertype {
   return [self typesWithTag:tag tagClass:tagClass conformingToType:supertype].firstObject;
 }
-+ (instancetype)typeWithFilenameExtension:(NSString *)e { return [self typeWithTag:e tagClass:UTTagClassFilenameExtension conformingToType:apx_UTTypeData]; }
++ (instancetype)typeWithFilenameExtension:(NSString *)e {
+  return [self typeWithTag:e tagClass:UTTagClassFilenameExtension conformingToType:apx_UTTypeData];
+}
 + (instancetype)typeWithFilenameExtension:(NSString *)e conformingToType:(UTType *)type {
   return [self typeWithTag:e tagClass:UTTagClassFilenameExtension conformingToType:type];
 }
-+ (instancetype)typeWithMIMEType:(NSString *)m { return [self typeWithTag:m tagClass:UTTagClassMIMEType conformingToType:apx_UTTypeData]; }
++ (instancetype)typeWithMIMEType:(NSString *)m {
+  return [self typeWithTag:m tagClass:UTTagClassMIMEType conformingToType:apx_UTTypeData];
+}
 + (instancetype)typeWithMIMEType:(NSString *)m conformingToType:(UTType *)type {
   return [self typeWithTag:m tagClass:UTTagClassMIMEType conformingToType:type];
 }
-+ (UTType *)exportedTypeWithIdentifier:(NSString *)i { return [self exportedTypeWithIdentifier:i conformingToType:apx_UTTypeData]; }
++ (UTType *)exportedTypeWithIdentifier:(NSString *)i {
+  return [self exportedTypeWithIdentifier:i conformingToType:apx_UTTypeData];
+}
 + (UTType *)exportedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parent {
   return [self typeWithIdentifier:identifier] ?: [self undeclared:identifier parent:parent];
 }
 + (UTType *)importedTypeWithIdentifier:(NSString *)i { return [self exportedTypeWithIdentifier:i]; }
-+ (UTType *)importedTypeWithIdentifier:(NSString *)i conformingToType:(UTType *)p { return [self exportedTypeWithIdentifier:i conformingToType:p]; }
++ (UTType *)importedTypeWithIdentifier:(NSString *)i conformingToType:(UTType *)p {
+  return [self exportedTypeWithIdentifier:i conformingToType:p];
+}
 
 - (NSString *)preferredFilenameExtension { return self.extensions.firstObject; }
 - (NSString *)preferredMIMEType { return self.mimes.firstObject; }
@@ -445,13 +462,16 @@ static void declareAppTypes(void) {
 - (BOOL)conformsToType:(UTType *)type { return [self isEqual:type] || [self isSubtypeOfType:type]; }
 - (BOOL)isSupertypeOfType:(UTType *)type { return [type isSubtypeOfType:self]; }
 - (BOOL)isSubtypeOfType:(UTType *)type { return type && ![self isEqual:type] && [self.supertypes containsObject:type]; }
-- (BOOL)isEqual:(id)o { return o == self || ([o isKindOfClass:[UTType class]] && [((UTType *)o)->_identifier isEqualToString:_identifier]); }
+- (BOOL)isEqual:(id)o {
+  return o == self || ([o isKindOfClass:[UTType class]] && [((UTType *)o)->_identifier isEqualToString:_identifier]);
+}
 - (NSUInteger)hash { return _identifier.hash; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_identifier forKey:@"identifier"]; }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  return [UTType exportedTypeWithIdentifier:[c decodeObjectOfClass:[NSString class] forKey:@"identifier"] ?: @"public.data"];
+  return [UTType
+      exportedTypeWithIdentifier:[c decodeObjectOfClass:[NSString class] forKey:@"identifier"] ?: @"public.data"];
 }
 - (NSString *)description { return _identifier; }
 - (NSString *)debugDescription {
@@ -476,28 +496,41 @@ static NSString *withExtension(NSString *name, UTType *type) {
   return [self URLByAppendingPathComponent:withExtension(name, type)];
 }
 - (NSURL *)URLByAppendingPathExtensionForType:(UTType *)type {
-  return [[self URLByDeletingLastPathComponent] URLByAppendingPathComponent:withExtension(self.lastPathComponent, type)];
+  return
+      [[self URLByDeletingLastPathComponent] URLByAppendingPathComponent:withExtension(self.lastPathComponent, type)];
 }
 @end
 
 // ---- The older C functions ----
-static UTType *typeOf(CFStringRef name) { return name ? [UTType exportedTypeWithIdentifier:(__bridge NSString *)name] : nil; }
+static UTType *typeOf(CFStringRef name) {
+  return name ? [UTType exportedTypeWithIdentifier:(__bridge NSString *)name] : nil;
+}
 static CFTypeRef retained(id object) CF_RETURNS_RETAINED { return object ? CFBridgingRetain(object) : NULL; }
-Boolean UTTypeEqual(CFStringRef a, CFStringRef b) { return a && b && CFStringCompare(a, b, kCFCompareCaseInsensitive) == 0; }
-Boolean UTTypeConformsTo(CFStringRef type, CFStringRef parent) { return UTTypeEqual(type, parent) || [typeOf(type) conformsToType:typeOf(parent)]; }
+Boolean UTTypeEqual(CFStringRef a, CFStringRef b) {
+  return a && b && CFStringCompare(a, b, kCFCompareCaseInsensitive) == 0;
+}
+Boolean UTTypeConformsTo(CFStringRef type, CFStringRef parent) {
+  return UTTypeEqual(type, parent) || [typeOf(type) conformsToType:typeOf(parent)];
+}
 CFStringRef UTTypeCreatePreferredIdentifierForTag(CFStringRef tagClass, CFStringRef tag, CFStringRef parent) {
-  return retained([UTType typeWithTag:(__bridge NSString *)tag tagClass:(__bridge NSString *)tagClass conformingToType:typeOf(parent)].identifier);
+  return retained([UTType typeWithTag:(__bridge NSString *)tag tagClass:(__bridge NSString *)tagClass
+                      conformingToType:typeOf(parent)]
+                      .identifier);
 }
 CFArrayRef UTTypeCreateAllIdentifiersForTag(CFStringRef tagClass, CFStringRef tag, CFStringRef parent) {
-  NSArray *all = [UTType typesWithTag:(__bridge NSString *)tag tagClass:(__bridge NSString *)tagClass conformingToType:typeOf(parent)];
+  NSArray *all = [UTType typesWithTag:(__bridge NSString *)tag tagClass:(__bridge NSString *)tagClass
+                     conformingToType:typeOf(parent)];
   return retained([all valueForKey:@"identifier"]);
 }
 CFArrayRef UTTypeCopyAllTagsWithClass(CFStringRef type, CFStringRef tagClass) {
   return retained([UTType typeWithIdentifier:(__bridge NSString *)type].tags[(__bridge NSString *)tagClass]);
 }
 CFStringRef UTTypeCopyPreferredTagWithClass(CFStringRef type, CFStringRef tagClass) {
-  return retained([[UTType typeWithIdentifier:(__bridge NSString *)type].tags[(__bridge NSString *)tagClass] firstObject]);
+  return retained(
+      [[UTType typeWithIdentifier:(__bridge NSString *)type].tags[(__bridge NSString *)tagClass] firstObject]);
 }
-CFStringRef UTTypeCopyDescription(CFStringRef type) { return retained([UTType typeWithIdentifier:(__bridge NSString *)type].localizedDescription); }
+CFStringRef UTTypeCopyDescription(CFStringRef type) {
+  return retained([UTType typeWithIdentifier:(__bridge NSString *)type].localizedDescription);
+}
 Boolean UTTypeIsDynamic(CFStringRef type) { return type && [(__bridge NSString *)type hasPrefix:@"dyn."]; }
 Boolean UTTypeIsDeclared(CFStringRef type) { return [UTType typeWithIdentifier:(__bridge NSString *)type].declared; }

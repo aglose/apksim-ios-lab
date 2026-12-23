@@ -1,21 +1,16 @@
-// What C++ code needs of the system beyond libc.c: exit handlers, thread_local destructors, dyld's list of images, wide
-// characters and the functions that take a locale. libc++ and libc++abi are a dylib of their own (build.py cxx), which
-// macho.c loads for the apps that link it.
+// What C++ code needs of the system beyond libc.c and system.c: exit handlers, thread_local destructors, dyld's list of
+// images, locales with the functions that take one, and wide characters. libc++ and libc++abi are a dylib of their own
+// (build.py cxx), which macho.c loads for the apps that link it.
 #undef _FORTIFY_SOURCE
 #include "host.h"
 
-#include <dirent.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <langinfo.h>
 #include <limits.h>
 #include <linux/futex.h>
 #include <locale.h>
-#include <math.h>
 #include <nl_types.h>
 #include <stdarg.h>
-#include <sys/stat.h>
-#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -114,21 +109,41 @@ static const struct { int category, mask; } categories[] = {  // in Darwin's ord
 static const int mask_order[] = {1, 2, 6, 3, 4, 5};  // index in `categories` of bits 0 to 5
 static int mb_cur_max = 1;
 // The image has only the C locales: another name with UTF-8 gets C.UTF-8's characters, without that language's formats.
-static const char *utf8_instead(const char *name) {
-  size_t n = name ? strlen(name) : 0;
-  if (n < 5 || (strcasecmp(name + n - 5, "UTF-8") && strcasecmp(name + n - 4, "UTF8"))) return NULL;
-  if (n > 5) {
-    char what[100];
-    snprintf(what, sizeof what, "locale %s (C.UTF-8 is used)", name);
-    apx_gap(what);
-  }
+// "" is C, as for every process of an iPhone. NULL: there is no such locale.
+static const char *locale_name(const char *name) {
+  if (!name || !*name || !strcmp(name, "C") || !strcmp(name, "POSIX") || !strcmp(name, "US-ASCII")) return "C";
+  if (!strcmp(name, "UTF-8") || !strcmp(name, "C.UTF-8") || !strcmp(name, "en_US.UTF-8")) return "C.UTF-8";
+  if (!strncmp(name, "en_US", 5)) return "C";
+  size_t n = strlen(name);
+  if (n < 9 || strcmp(name + n - 6, ".UTF-8")) return NULL;
+  char what[100];
+  snprintf(what, sizeof what, "locale %s (C.UTF-8 is used)", name);
+  apx_gap(what);
   return "C.UTF-8";
 }
 static char *sh_setlocale(int category, const char *name) {
+  static char shown[7][64] = {"C", "C", "C", "C", "C", "C", "C"}, all[6 * 64];
+  static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
   if (category < 0 || category > 6) return NULL;
-  char *r = setlocale(categories[category].category, name);
-  if (!r && utf8_instead(name)) r = setlocale(categories[category].category, "C.UTF-8");
+  char *r = shown[category];
+  pthread_mutex_lock(&lock);
+  if (name && !category && strchr(name, '/')) {  // one for each, as setlocale(LC_ALL, NULL) gives them
+    char copy[sizeof all], *rest = copy;
+    snprintf(copy, sizeof copy, "%s", name);
+    for (int i = 1; i < 7 && r; i++) { char *one = strsep(&rest, "/"); if (!one || !sh_setlocale(i, one)) r = NULL; }
+  } else if (name) {
+    const char *mapped = locale_name(name);
+    if (!mapped || !setlocale(categories[category].category, mapped)) r = NULL;
+    for (int i = category ? category : 1; r && i <= (category ? category : 6); i++) snprintf(shown[i], sizeof shown[i], "%s", *name ? name : "C");
+  }
   mb_cur_max = (int)MB_CUR_MAX;
+  if (r && !category) {
+    bool same = true;
+    for (int i = 2; i < 7; i++) same &= !strcmp(shown[i], shown[1]);
+    snprintf(all, sizeof all, "%s/%s/%s/%s/%s/%s", shown[1], shown[2], shown[3], shown[4], shown[5], shown[6]);
+    r = same ? shown[1] : all;
+  }
+  pthread_mutex_unlock(&lock);
   return r;
 }
 static locale_t c_locale;
@@ -142,9 +157,9 @@ static locale_t of(locale_t l) {
 static locale_t sh_newlocale(int mask, const char *name, locale_t base) {
   int m = 0;
   for (int i = 0; i < 6; i++) if (mask >> i & 1) m |= categories[mask_order[i]].mask;
-  if (!name) name = "C";
-  locale_t l = newlocale(m, name, base);
-  return l || !utf8_instead(name) ? l : newlocale(m, "C.UTF-8", base);
+  name = locale_name(name);
+  if (!name) { errno = ENOENT; return NULL; }
+  return newlocale(m, name, base == LC_GLOBAL_LOCALE ? NULL : base);
 }
 static locale_t sh_duplocale(locale_t l) { return duplocale(l == LC_GLOBAL_LOCALE ? l : of(l)); }
 static int sh_freelocale(locale_t l) { if (l && l != LC_GLOBAL_LOCALE && l != c_locale) freelocale(l); return 0; }
@@ -215,8 +230,12 @@ static size_t wcsnrtombs_l(char *out, const wchar_t **s, size_t in, size_t n, mb
 
 static double sh_strtod_l(const char *s, char **end, locale_t l) { return strtod_l(s, end, of(l)); }
 static float sh_strtof_l(const char *s, char **end, locale_t l) { return strtof_l(s, end, of(l)); }
+static double sh_atof_l(const char *s, locale_t l) { return strtod_l(s, NULL, of(l)); }
 static long long sh_strtoll_l(const char *s, char **end, int base, locale_t l) { return strtoll_l(s, end, base, of(l)); }
 static unsigned long long sh_strtoull_l(const char *s, char **end, int base, locale_t l) { return strtoull_l(s, end, base, of(l)); }
+static char *sh_strptime_l(const char *s, const char *f, struct tm *t, locale_t l) { WITH(l, char *, strptime(s, f, t)); }
+static int sh_strcasecmp_l(const char *a, const char *b, locale_t l) { return strcasecmp_l(a, b, of(l)); }
+static int sh_strncasecmp_l(const char *a, const char *b, size_t n, locale_t l) { return strncasecmp_l(a, b, n, of(l)); }
 static int sh_strcoll_l(const char *a, const char *b, locale_t l) { return strcoll_l(a, b, of(l)); }
 static int sh_wcscoll_l(const wchar_t *a, const wchar_t *b, locale_t l) { return wcscoll_l(a, b, of(l)); }
 static size_t sh_strxfrm_l(char *out, const char *s, size_t n, locale_t l) { return strxfrm_l(out, s, n, of(l)); }
@@ -225,7 +244,9 @@ static size_t sh_strftime_l(char *out, size_t n, const char *f, const struct tm 
 
 // Variadic functions, reached through msgsend.S with a pointer to the arguments.
 extern int sh_snprintf(char *s, size_t cap, const char *fmt, char *ap), sh_asprintf(char **s, const char *fmt, char *ap),
-    sh_sscanf(const char *s, const char *fmt, char *ap);
+    sh_sscanf(const char *s, const char *fmt, char *ap), sh_sprintf(char *s, const char *fmt, char *ap), sh_fprintf(FILE *o, const char *fmt, char *ap);
+int sh_sprintf_l(char *s, locale_t l, const char *fmt, char *ap) { WITH(l, int, sh_sprintf(s, fmt, ap)); }
+int sh_fprintf_l(FILE *o, locale_t l, const char *fmt, char *ap) { WITH(l, int, sh_fprintf(o, fmt, ap)); }
 int sh_snprintf_l(char *s, size_t cap, locale_t l, const char *fmt, char *ap) { WITH(l, int, sh_snprintf(s, cap, fmt, ap)); }
 int sh_asprintf_l(char **s, locale_t l, const char *fmt, char *ap) { WITH(l, int, sh_asprintf(s, fmt, ap)); }
 int sh_sscanf_l(const char *s, locale_t l, const char *fmt, char *ap) { WITH(l, int, sh_sscanf(s, fmt, ap)); }
@@ -245,57 +266,16 @@ int sh_swprintf(wchar_t *s, size_t cap, const wchar_t *fmt, char *ap) {
   free(f);
   return n;
 }
-extern void apx_va_snprintf_l(), apx_va_asprintf_l(), apx_va_sscanf_l(), apx_va_swprintf();
+extern void apx_va_snprintf_l(), apx_va_sprintf_l(), apx_va_fprintf_l(), apx_va_asprintf_l(), apx_va_sscanf_l(), apx_va_swprintf();
 
 // ---- Files, for std::filesystem ----
-static int at_dir(int dir) { return dir == -2 ? AT_FDCWD : dir; }
-static int sh_unlinkat(int dir, const char *p, int flags) { return unlinkat(at_dir(dir), p, flags & 0x80 ? AT_REMOVEDIR : 0); }
-static int sh_fchmod(int fd, uint16_t mode) { return fchmod(fd, mode); }
-static int sh_fchmodat(int dir, const char *p, uint16_t mode, int flags) { return fchmodat(at_dir(dir), p, mode, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0); }
-static int sh_utimensat(int dir, const char *p, const struct timespec t[2], int flags) {
-  struct timespec to[2];
-  for (int i = 0; t && i < 2; i++) {
-    to[i] = t[i];
-    if (t[i].tv_nsec == -1) to[i].tv_nsec = UTIME_NOW;
-    if (t[i].tv_nsec == -2) to[i].tv_nsec = UTIME_OMIT;
-  }
-  return utimensat(at_dir(dir), p, t ? to : NULL, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0);
-}
-typedef struct { uint64_t bsize, frsize; uint32_t blocks, bfree, bavail, files, ffree, favail; uint64_t fsid, flag, namemax; } DarwinStatvfs;
-static int statvfs_out(int r, const struct statvfs *s, DarwinStatvfs *d) {
-  if (r) return r;
-  uint64_t unit = s->f_frsize;
-  while (s->f_blocks > (uint64_t)UINT32_MAX * (unit / s->f_frsize)) unit *= 2;  // its counts have 32 bits
-  uint64_t by = unit / s->f_frsize;
-#define SMALL(v) (uint32_t)((v) > UINT32_MAX ? UINT32_MAX : (v))
-  *d = (DarwinStatvfs){.bsize = s->f_bsize, .frsize = unit, .blocks = SMALL(s->f_blocks / by), .bfree = SMALL(s->f_bfree / by),
-                       .bavail = SMALL(s->f_bavail / by), .files = SMALL(s->f_files), .ffree = SMALL(s->f_ffree),
-                       .favail = SMALL(s->f_favail), .fsid = s->f_fsid, .namemax = s->f_namemax};
-#undef SMALL
-  return 0;
-}
-static int sh_statvfs(const char *p, DarwinStatvfs *d) { struct statvfs s; return statvfs_out(statvfs(p, &s), &s, d); }
-static int sh_fstatvfs(int fd, DarwinStatvfs *d) { struct statvfs s; return statvfs_out(fstatvfs(fd, &s), &s, d); }
 static long sh_pathconf(const char *p, int name) {  // the first nine names agree, from 1 here and from 0 there
   if (name == 5) return 1024;                       // PATH_MAX
   if (name < 1 || name > 9) { errno = EINVAL; return -1; }
   return pathconf(p, name - 1);
 }
-static void *copyfile_state_alloc(void) { return calloc(1, 64); }
-static int copyfile_state_free(void *s) { free(s); return 0; }
-static int fcopyfile(int from, int to, void *state, uint32_t flags) {
-  (void)state;
-  if (flags & ~8u) apx_gap("fcopyfile: only COPYFILE_DATA is copied");
-  char buf[65536];
-  ssize_t n;
-  while ((n = read(from, buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR))
-    for (ssize_t done = 0, w; done < n; done += w)
-      if ((w = write(to, buf + done, (size_t)(n - done))) < 0) { if (errno != EINTR) return -1; w = 0; }
-  return n < 0 ? -1 : 0;
-}
 
 // ---- Threads and atomics ----
-static uint32_t pthread_mach_thread_np(pthread_t t) { return pthread_equal(t, pthread_self()) ? (uint32_t)gettid() : (uint32_t)((uintptr_t)t >> 8); }
 // UL_COMPARE_AND_WAIT and its 64-bit form: waits while the value is there. The low bits of an error are Darwin's errno.
 static int ulock_wait(uint32_t op, void *addr, uint64_t value, uint32_t microseconds) {
   if ((op & 0xff) != 1 && (op & 0xff) != 5) { errno = EINVAL; return -1; }
@@ -325,10 +305,13 @@ const ApxSym apx_syms_cxx[] = {
     {"___mb_cur_max", &mb_cur_max}, AS("____mb_cur_max", mb_cur_max_now), AS("____mb_cur_max_l", mb_cur_max_l),
     AS("_strtod_l", sh_strtod_l), AS("_strtold_l", sh_strtod_l), AS("_strtof_l", sh_strtof_l), AS("_strtoll_l", sh_strtoll_l),
     AS("_strtoull_l", sh_strtoull_l), AS("_strcoll_l", sh_strcoll_l), AS("_wcscoll_l", sh_wcscoll_l), AS("_strxfrm_l", sh_strxfrm_l),
-    AS("_wcsxfrm_l", sh_wcsxfrm_l), AS("_strftime_l", sh_strftime_l), AS("_snprintf_l", apx_va_snprintf_l),
-    AS("_asprintf_l", apx_va_asprintf_l), AS("_sscanf_l", apx_va_sscanf_l), X(catopen) X(catgets) X(catclose)
+    AS("_wcsxfrm_l", sh_wcsxfrm_l), AS("_strftime_l", sh_strftime_l), AS("_atof_l", sh_atof_l),
+    AS("_strtol_l", sh_strtoll_l), AS("_strtoul_l", sh_strtoull_l), AS("_strptime_l", sh_strptime_l), AS("_strcasecmp_l", sh_strcasecmp_l),
+    AS("_strncasecmp_l", sh_strncasecmp_l), AS("_snprintf_l", apx_va_snprintf_l), AS("_sprintf_l", apx_va_sprintf_l),
+    AS("_fprintf_l", apx_va_fprintf_l), AS("_asprintf_l", apx_va_asprintf_l), AS("_sscanf_l", apx_va_sscanf_l), AS("_vsnprintf_l", sh_snprintf_l),
+    AS("_vsprintf_l", sh_sprintf_l), AS("_vfprintf_l", sh_fprintf_l), AS("_vasprintf_l", sh_asprintf_l), AS("_vsscanf_l", sh_sscanf_l), X(catopen) X(catgets) X(catclose)
     // characters
-    AS("___maskrune_l", maskrune_l), AS("___toupper_l", toupper_l_), AS("___tolower_l", tolower_l_), AS("_wctype", sh_wctype),
+    AS("___maskrune_l", maskrune_l), AS("___toupper_l", toupper_l_), AS("___tolower_l", tolower_l_), AS("_toupper_l", toupper_l_), AS("_tolower_l", tolower_l_), AS("_wctype", sh_wctype),
     AS("_iswctype", sh_iswctype), AS("_iswctype_l", iswctype_l_), X(iswalnum) X(iswalpha) X(iswblank) X(iswcntrl) X(iswdigit) X(iswgraph)
     X(iswlower) X(iswprint) X(iswpunct) X(iswspace) X(iswupper) X(iswxdigit) X(towlower) X(towupper) X(wctrans) X(towctrans)
     X(btowc) X(wctob) X(mbtowc) X(wctomb) X(mblen) X(mbstowcs) X(wcstombs) X(mbrtowc) X(mbrlen) X(wcrtomb) X(mbsrtowcs) X(mbsnrtowcs)
@@ -339,9 +322,7 @@ const ApxSym apx_syms_cxx[] = {
     X(wcstol) X(wcstoul) X(wcstoll) X(wcstoull) X(wcstod) X(wcstof) AS("_wcstold", wcstod), X(wcsftime) AS("_swprintf", apx_va_swprintf),
     AS("_vswprintf", sh_swprintf), X(fgetwc) X(fputwc) X(getwc) X(putwc) X(ungetwc) X(fgetws) X(fputws) X(fwide)
     // files, threads, arithmetic
-    AS("_unlinkat", sh_unlinkat), AS("_fchmod", sh_fchmod), AS("_fchmodat", sh_fchmodat), AS("_utimensat", sh_utimensat),
-    AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs), AS("_pathconf", sh_pathconf), X(copyfile_state_alloc) X(copyfile_state_free)
-    X(fcopyfile) X(pthread_mach_thread_np) AS("___ulock_wait", ulock_wait), AS("___ulock_wake", ulock_wake),
+    AS("_pathconf", sh_pathconf), AS("___ulock_wait", ulock_wait), AS("___ulock_wake", ulock_wake),
     X(__divti3) X(__modti3) X(__udivti3) X(__umodti3)
     // SYMBOLS-END
     {NULL, NULL}};

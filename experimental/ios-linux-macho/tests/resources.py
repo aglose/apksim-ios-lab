@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Checks the readers of asset catalogs and nibs (frameworks/UIKit/resources/Apx*.c) on generated files, whole and damaged.
+"""Checks the readers of asset catalogs and nibs (frameworks/UIKit/resources/Apx*.c) on generated files, whole and
+damaged.
 
-Builds them for this machine with address and undefined-behaviour sanitizers, so it needs only a C compiler and Python: no
-arm64 and no frameworks. tests/resources.py [MUTATIONS]
+Builds them for this machine with address and undefined-behaviour sanitizers, so it needs only a C compiler and Python:
+no arm64 and no frameworks.
+
+    tests/resources.py [MUTATIONS]
 """
+
 import os
 import pathlib
 import re
@@ -29,11 +33,15 @@ def check(what, ok, detail=""):
 
 
 def photo(w, h, seed=0):
-    return make_car.picture(w, h, lambda x, y: ((x * 7 + seed) & 255, (y * 5) & 255, (x * y + seed) & 255, 255 - (x + y) % 90))
+    return make_car.picture(
+        w, h, lambda x, y: ((x * 7 + seed) & 255, (y * 5) & 255, (x * y + seed) & 255, 255 - (x + y) % 90)
+    )
 
 
 def flat(w, h, seed=0):
-    return make_car.picture(w, h, lambda x, y: [(255, 0, 0, 255), (0, 200, 90, 128), (0, 0, 0, 0)][((x + seed) // 5 + y // 7) % 3])
+    return make_car.picture(
+        w, h, lambda x, y: [(255, 0, 0, 255), (0, 200, 90, 128), (0, 0, 0, 0)][((x + seed) // 5 + y // 7) % 3]
+    )
 
 
 def catalogs(folder):
@@ -87,7 +95,12 @@ def nibs(folder):
     title = n.label("Hello", (10, 20, 100, 30))
     root = n.view((0, 0, 393, 852), [title, n.button("Go", (0, 90, 80, 40)), n.switch(True)], autolayout=True)
     root.values["UIViewAutolayoutConstraints"] = n.pin(title, n.safe_area(root), top=8, bottom=None)
-    nib = n.Nib([root]).outlet("title", title).attribute(title, "layer.cornerRadius", 4.5).describe(title, label="Greeting")
+    nib = (
+        n.Nib([root])
+        .outlet("title", title)
+        .attribute(title, "layer.cornerRadius", 4.5)
+        .describe(title, label="Greeting")
+    )
     nib.vary(title, "hidden", {(0, 0): 0, (2, 2): 1})
     folder.joinpath("a.nib").write_bytes(nib.data())
     board = n.Storyboard("Main", "nav")
@@ -126,13 +139,39 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
         exe = t / "resources_fuzz"
-        cc = os.environ.get("CC") or ("clang" if subprocess.run(["which", "clang"], stdout=subprocess.DEVNULL).returncode == 0 else "cc")
-        subprocess.run([cc, "-g", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
-                        HERE / "resources_fuzz.c", KIT / "ApxCar.c", KIT / "ApxCompress.c", KIT / "ApxNib.c", "-o", exe, "-lm"], check=True)
+        cc = os.environ.get("CC") or (
+            "clang" if subprocess.run(["which", "clang"], stdout=subprocess.DEVNULL).returncode == 0 else "cc"
+        )
+        subprocess.run(
+            [
+                cc,
+                "-g",
+                "-O1",
+                "-std=gnu11",
+                "-Wall",
+                "-Wextra",
+                "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=undefined",
+                HERE / "resources_fuzz.c",
+                KIT / "ApxCar.c",
+                KIT / "ApxCompress.c",
+                KIT / "ApxNib.c",
+                "-o",
+                exe,
+                "-lm",
+            ],
+            check=True,
+        )
 
         def run(*args):
-            r = subprocess.run([exe, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                               env={**os.environ, "ASAN_OPTIONS": f"detect_leaks={int(args[0] == 'fuzz')}"})
+            r = subprocess.run(
+                [exe, *map(str, args)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                env={**os.environ, "ASAN_OPTIONS": f"detect_leaks={int(args[0] == 'fuzz')}"},
+            )
             if r.returncode not in (0, 1) or "Sanitizer" in r.stdout:
                 check(" ".join(map(str, args[:2])), False, r.stdout[-2500:])
             return r.returncode, r.stdout.strip()
@@ -143,8 +182,11 @@ def main():
             for (name, scale, idiom, dark), (pic, words) in want.items():
                 code, text = run("pixels", path, name, scale, idiom, dark, out)
                 same = code == 0 and out.read_bytes() == b"".join(pic.rows)
-                check(f"image {name}@{scale} idiom {idiom} dark {dark}", same and all(w in text for w in re.split(r" (?=[a-z]+ \d)", words)),
-                      text if code or same else "other pixels: " + text)
+                check(
+                    f"image {name}@{scale} idiom {idiom} dark {dark}",
+                    same and all(w in text for w in re.split(r" (?=[a-z]+ \d)", words)),
+                    text if code or same else "other pixels: " + text,
+                )
                 images += 1
         car = files[0][0]
         for name, body, uti in (("text", b"{\"a\": 1}" * 40, "public.json"), ("plain", b"as it is", "public.text")):
@@ -160,7 +202,12 @@ def main():
         parsed = []
         for seed, some in enumerate([[f for f, _ in files], written]):
             parsed.append(run("fuzz", seed + 1, count, *some)[1])
-        for bad in (b"", b"BOMStore", b"NIBArchive", b"BOMStore" + struct.pack(">6I", 1, 9, 32, 0xFFFFFFFF, 32, 0xFFFFFFFF)):
+        for bad in (
+            b"",
+            b"BOMStore",
+            b"NIBArchive",
+            b"BOMStore" + struct.pack(">6I", 1, 9, 32, 0xFFFFFFFF, 32, 0xFFFFFFFF),
+        ):
             (t / "bad").write_bytes(bad)
             check("a short file", run("car", t / "bad")[0] == 1 and run("nib", t / "bad")[0] == 1)
     if failed:

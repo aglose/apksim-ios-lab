@@ -43,6 +43,9 @@ UIKIT_EXTERN UITransitionContextViewKey const UITransitionContextFromViewKey, UI
 @interface UIPercentDrivenInteractiveTransition : NSObject <UIViewControllerInteractiveTransitioning>
 @property (nonatomic, readonly) CGFloat duration, percentComplete;
 @property (nonatomic) CGFloat completionSpeed;
+@property (nonatomic) UIViewAnimationCurve completionCurve;
+@property (nonatomic) BOOL wantsInteractiveStart;
+- (void)pauseInteractiveTransition;
 - (void)updateInteractiveTransition:(CGFloat)percentComplete;
 - (void)cancelInteractiveTransition;
 - (void)finishInteractiveTransition;

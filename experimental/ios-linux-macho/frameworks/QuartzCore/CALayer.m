@@ -745,80 +745,128 @@ static CGPoint project(CATransform3D m, CGFloat x, CGFloat y) {
   if (w == 0) w = 1e-9;
   return CGPointMake((x * m.m11 + y * m.m21 + m.m41) / w, (x * m.m12 + y * m.m22 + m.m42) / w);
 }
-CGAffineTransform ApxLayerToParent(CALayer *l) {
-  const ApxLayerValues *v = &l->_v;
-  CGSize s = v->bounds.size;
-  CGPoint a =
-      CGPointMake(v->bounds.origin.x + v->anchorPoint.x * s.width, v->bounds.origin.y + v->anchorPoint.y * s.height);
+static CGPoint anchorOf(const ApxLayerValues *v) {
+  return CGPointMake(v->bounds.origin.x + v->anchorPoint.x * v->bounds.size.width,
+                     v->bounds.origin.y + v->anchorPoint.y * v->bounds.size.height);
+}
+static const ApxLayerValues *sublayerTransformAbove(CALayer *l) {
   CALayer *parent = l->_model ? l->_model->_superlayer : l->_superlayer;
-  BOOL sub = parent && parent->_v.hasSublayerTransform && !l->_isMask;
-  if (!v->hasTransform && !sub) return CGAffineTransformMakeTranslation(v->position.x - a.x, v->position.y - a.y);
-  if (!sub && v->transform.m14 == 0 && v->transform.m24 == 0 && v->transform.m44 == 1) {
+  return parent && parent->_v.hasSublayerTransform && !l->_isMask ? &parent->_v : NULL;
+}
+// The way to the superlayer's plane: a layer has no depth there, so what concerns z is left out.
+static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *above) {
+  CGPoint a = anchorOf(v);
+  CATransform3D m = CATransform3DConcat(CATransform3DMakeTranslation(-a.x, -a.y, -v->anchorPointZ), v->transform);
+  m = CATransform3DConcat(m, CATransform3DMakeTranslation(v->position.x, v->position.y, v->zPosition));
+  if (above) {
+    CGPoint c = anchorOf(above);
+    m = CATransform3DConcat(m, CATransform3DMakeTranslation(-c.x, -c.y, 0));
+    m = CATransform3DConcat(m, above->sublayerTransform);
+    m = CATransform3DConcat(m, CATransform3DMakeTranslation(c.x, c.y, 0));
+  }
+  m.m13 = m.m23 = m.m43 = m.m31 = m.m32 = m.m34 = 0;
+  m.m33 = 1;
+  return m;
+}
+static BOOL divides(const CATransform3D *t) { return t->m14 != 0 || t->m24 != 0 || t->m34 != 0; }
+BOOL ApxLayerPerspective(CALayer *l, CATransform3D *m) {
+  const ApxLayerValues *v = &l->_v, *above = sublayerTransformAbove(l);
+  if (!(v->hasTransform && divides(&v->transform)) && !(above && divides(&above->sublayerTransform))) return NO;
+  *m = toParent(v, above);
+  return m->m14 != 0 || m->m24 != 0;
+}
+CGAffineTransform ApxLayerToParent(CALayer *l) {
+  const ApxLayerValues *v = &l->_v, *above = sublayerTransformAbove(l);
+  CGPoint a = anchorOf(v);
+  if (!v->hasTransform && !above) return CGAffineTransformMakeTranslation(v->position.x - a.x, v->position.y - a.y);
+  if (!above && !divides(&v->transform) && v->transform.m44 == 1) {
     CGAffineTransform t = CATransform3DGetAffineTransform(v->transform);
     t.tx += v->position.x - (a.x * t.a + a.y * t.c);
     t.ty += v->position.y - (a.x * t.b + a.y * t.d);
     return t;
   }
-  CATransform3D m = CATransform3DConcat(CATransform3DMakeTranslation(-a.x, -a.y, -v->anchorPointZ), v->transform);
-  m = CATransform3DConcat(m, CATransform3DMakeTranslation(v->position.x, v->position.y, v->zPosition));
-  if (sub) {
-    const ApxLayerValues *p = &parent->_v;
-    double cx = p->bounds.origin.x + p->anchorPoint.x * p->bounds.size.width;
-    double cy = p->bounds.origin.y + p->anchorPoint.y * p->bounds.size.height;
-    m = CATransform3DConcat(m, CATransform3DMakeTranslation(-cx, -cy, 0));
-    m = CATransform3DConcat(m, p->sublayerTransform);
-    m = CATransform3DConcat(m, CATransform3DMakeTranslation(cx, cy, 0));
-  }
-  if (m.m14 != 0 || m.m24 != 0) apx_gap("CATransform3D with perspective: drawn as an affine transform");
-  // The affine map through three corners of the bounds: exact unless there is perspective.
-  double w = s.width ?: 1, h = s.height ?: 1, x = v->bounds.origin.x, y = v->bounds.origin.y;
-  CGPoint p0 = project(m, x, y), p1 = project(m, x + w, y), p2 = project(m, x, y + h);
-  CGAffineTransform t = {(p1.x - p0.x) / w, (p1.y - p0.y) / w, (p2.x - p0.x) / h, (p2.y - p0.y) / h, 0, 0};
-  t.tx = p0.x - (x * t.a + y * t.c);
-  t.ty = p0.y - (x * t.b + y * t.d);
+  CATransform3D m = toParent(v, above);
+  CGPoint p0 = project(m, a.x, a.y), p1 = project(m, a.x + 1, a.y), p2 = project(m, a.x, a.y + 1);
+  CGAffineTransform t = {p1.x - p0.x, p1.y - p0.y, p2.x - p0.x, p2.y - p0.y, 0, 0};
+  t.tx = p0.x - (a.x * t.a + a.y * t.c);
+  t.ty = p0.y - (a.x * t.b + a.y * t.d);
   return t;
 }
-static CGAffineTransform toRoot(CALayer *l, CALayer *__strong *root) {
-  CGAffineTransform t = CGAffineTransformIdentity;
+
+// From one layer's plane to another's: affine, or `m` when a layer on the way is seen in perspective.
+typedef struct { CGAffineTransform t; BOOL deep; CATransform3D m; } Way;
+static Way wayUp(CALayer *l) {
+  Way w;
+  w.deep = ApxLayerPerspective(l, &w.m);
+  if (!w.deep) w.t = ApxLayerToParent(l);
+  return w;
+}
+static Way straight(void) { return (Way){.t = CGAffineTransformIdentity}; }
+static CATransform3D matrixOf(Way w) { return w.deep ? w.m : CATransform3DMakeAffineTransform(w.t); }
+static Way join(Way a, Way b) {
+  if (!a.deep && !b.deep) return (Way){.t = CGAffineTransformConcat(a.t, b.t)};
+  return (Way){.deep = YES, .m = CATransform3DConcat(matrixOf(a), matrixOf(b))};
+}
+static Way back(Way w) {
+  if (!w.deep) return (Way){.t = CGAffineTransformInvert(w.t)};
+  return (Way){.deep = YES, .m = CATransform3DInvert(w.m)};
+}
+static CGPoint pointOn(Way w, CGPoint p) {
+  return w.deep ? project(w.m, p.x, p.y) : CGPointApplyAffineTransform(p, w.t);
+}
+static CGRect rectOn(Way w, CGRect r) {
+  if (!w.deep) return CGRectApplyAffineTransform(r, w.t);
+  if (CGRectIsNull(r)) return r;
+  r = CGRectStandardize(r);
+  double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+  for (int i = 0; i < 4; i++) {
+    CGPoint p = project(w.m, r.origin.x + (i & 1) * r.size.width, r.origin.y + (i >> 1) * r.size.height);
+    x0 = fmin(x0, p.x), x1 = fmax(x1, p.x), y0 = fmin(y0, p.y), y1 = fmax(y1, p.y);
+  }
+  return CGRectMake(x0, y0, x1 - x0, y1 - y0);
+}
+CGRect ApxLayerRectToParent(CALayer *l, CGRect r) { return rectOn(wayUp(l), r); }
+static Way toRoot(CALayer *l, CALayer *__strong *root) {
+  Way w = straight();
   while (l) {
     CALayer *up = l->_model ? l->_model->_superlayer : l->_superlayer;
     if (!up) break;
-    t = CGAffineTransformConcat(t, ApxLayerToParent(l));
+    w = join(w, wayUp(l));
     l = l->_model ? ([up presentationLayer] ?: up) : up;
   }
   *root = l;
-  return t;
+  return w;
 }
 static CALayer *modelOf(CALayer *l) { return l && l->_model ? l->_model : l; }
-static CGAffineTransform between(CALayer *from, CALayer *to) {
-  if (from == to) return CGAffineTransformIdentity;
-  if (from && to && from->_superlayer == to && !from->_model && !to->_model) return ApxLayerToParent(from);
+static Way between(CALayer *from, CALayer *to) {
+  if (from == to) return straight();
+  if (from && to && from->_superlayer == to && !from->_model && !to->_model) return wayUp(from);
   CALayer *a, *b;
-  CGAffineTransform s = toRoot(from, &a), t = toRoot(to, &b);
+  Way s = toRoot(from, &a), t = toRoot(to, &b);
   if (modelOf(a) != modelOf(b)) {  // two trees, or no layer: what the roots' positions are in
-    if (a) s = CGAffineTransformConcat(s, ApxLayerToParent(a));
-    if (b) t = CGAffineTransformConcat(t, ApxLayerToParent(b));
+    if (a) s = join(s, wayUp(a));
+    if (b) t = join(t, wayUp(b));
   }
-  return CGAffineTransformConcat(s, CGAffineTransformInvert(t));
+  return join(s, back(t));
 }
 - (CGPoint)convertPoint:(CGPoint)p fromLayer:(CALayer *)l {
-  return CGPointApplyAffineTransform(p, between(l, self));
+  return pointOn(between(l, self), p);
 }
 - (CGPoint)convertPoint:(CGPoint)p toLayer:(CALayer *)l {
-  return CGPointApplyAffineTransform(p, between(self, l));
+  return pointOn(between(self, l), p);
 }
 - (CGRect)convertRect:(CGRect)r fromLayer:(CALayer *)l {
-  return CGRectApplyAffineTransform(r, between(l, self));
+  return rectOn(between(l, self), r);
 }
 - (CGRect)convertRect:(CGRect)r toLayer:(CALayer *)l {
-  return CGRectApplyAffineTransform(r, between(self, l));
+  return rectOn(between(self, l), r);
 }
 - (BOOL)containsPoint:(CGPoint)p {
   return CGRectContainsPoint(_v.bounds, p);
 }
 - (CALayer *)hitTest:(CGPoint)p {
   if (_v.hidden || _v.opacity <= 0) return nil;
-  CGPoint q = CGPointApplyAffineTransform(p, CGAffineTransformInvert(ApxLayerToParent(self)));
+  CGPoint q = pointOn(back(wayUp(self)), p);
   BOOL inside = [self containsPoint:q];
   if (_v.masksToBounds && !inside) return nil;
   if (_mask && ![_mask hitTest:q]) return nil;
@@ -1013,7 +1061,7 @@ static BOOL isCairoOrder(CGContextRef ctx) {
   if (a) return a == (id)[NSNull null] ? nil : a;
   if (![animatableKeys() containsObject:event] || !isShown(self)) return nil;
   CABasicAnimation *basic = [CABasicAnimation animationWithKeyPath:event];
-  basic.fromValue = ApxLayerValue(_anims.count ? [self presentationLayer] : self, event);
+  basic.fromValue = ApxLayerValueToAnimate(_anims.count ? [self presentationLayer] : self, event);
   basic.duration = [CATransaction animationDuration];
   basic.timingFunction =
       [CATransaction animationTimingFunction] ?: [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];

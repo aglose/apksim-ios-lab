@@ -54,6 +54,58 @@ typedef UITableViewCell * (^UITableViewDiffableDataSourceCellProvider)(UITableVi
 - (NSInteger)indexForSectionIdentifier:(SectionIdentifierType)identifier;
 @property (nonatomic) UITableViewRowAnimation defaultRowAnimation;
 @end
+// The items of one section as an outline. Children of an item that is not expanded are not visible.
+@interface NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> : NSObject <NSCopying>
+@property (nonatomic, readonly) NSArray<ItemIdentifierType> *items, *rootItems, *visibleItems;
+- (void)appendItems:(NSArray<ItemIdentifierType> *)items;
+- (void)appendItems:(NSArray<ItemIdentifierType> *)items intoParentItem:(ItemIdentifierType)parentItem;
+- (void)insertItems:(NSArray<ItemIdentifierType> *)items beforeItem:(ItemIdentifierType)beforeIdentifier;
+- (void)insertItems:(NSArray<ItemIdentifierType> *)items afterItem:(ItemIdentifierType)afterIdentifier;
+- (void)deleteItems:(NSArray<ItemIdentifierType> *)items;
+- (void)deleteAllItems;
+- (void)expandItems:(NSArray<ItemIdentifierType> *)items;
+- (void)collapseItems:(NSArray<ItemIdentifierType> *)items;
+- (void)replaceChildrenOfParentItem:(ItemIdentifierType)parentItem
+                       withSnapshot:(NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshot;
+- (void)insertSnapshot:(NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshot beforeItem:(ItemIdentifierType)item;
+- (ItemIdentifierType)insertSnapshot:(NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshot
+                           afterItem:(ItemIdentifierType)item;
+- (BOOL)isExpanded:(ItemIdentifierType)item;
+- (BOOL)isVisible:(ItemIdentifierType)item;
+- (BOOL)containsItem:(ItemIdentifierType)item;
+- (NSInteger)levelOfItem:(ItemIdentifierType)item;
+- (NSInteger)indexOfItem:(ItemIdentifierType)item;
+- (ItemIdentifierType)parentOfChildItem:(ItemIdentifierType)childItem;
+- (NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshotOfParentItem:(ItemIdentifierType)parentItem;
+- (NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshotOfParentItem:(ItemIdentifierType)parentItem
+                                                              includingParentItem:(BOOL)includingParentItem;
+- (NSString *)visualDescription;
+@end
+@interface NSDiffableDataSourceSectionTransaction<SectionIdentifierType, ItemIdentifierType> : NSObject
+@property (nonatomic, readonly) SectionIdentifierType sectionIdentifier;
+@property (nonatomic, readonly) NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *initialSnapshot, *finalSnapshot;
+@property (nonatomic, readonly) NSOrderedCollectionDifference<ItemIdentifierType> *difference;
+@end
+@interface NSDiffableDataSourceTransaction<SectionIdentifierType, ItemIdentifierType> : NSObject
+@property (nonatomic, readonly) NSDiffableDataSourceSnapshot<SectionIdentifierType, ItemIdentifierType> *initialSnapshot,
+    *finalSnapshot;
+@property (nonatomic, readonly) NSOrderedCollectionDifference<ItemIdentifierType> *difference;
+@property (nonatomic, readonly)
+    NSArray<NSDiffableDataSourceSectionTransaction<SectionIdentifierType, ItemIdentifierType> *> *sectionTransactions;
+@end
+@interface UICollectionViewDiffableDataSourceReorderingHandlers<SectionType, ItemType> : NSObject <NSCopying>
+@property (nonatomic, copy) BOOL (^canReorderItemHandler)(ItemType item);
+@property (nonatomic, copy) void (^willReorderHandler)(NSDiffableDataSourceTransaction<SectionType, ItemType> *transaction);
+@property (nonatomic, copy) void (^didReorderHandler)(NSDiffableDataSourceTransaction<SectionType, ItemType> *transaction);
+@end
+@interface UICollectionViewDiffableDataSourceSectionSnapshotHandlers<ItemType> : NSObject <NSCopying>
+@property (nonatomic, copy) BOOL (^shouldExpandItemHandler)(ItemType item);
+@property (nonatomic, copy) void (^willExpandItemHandler)(ItemType item);
+@property (nonatomic, copy) BOOL (^shouldCollapseItemHandler)(ItemType item);
+@property (nonatomic, copy) void (^willCollapseItemHandler)(ItemType item);
+@property (nonatomic, copy) NSDiffableDataSourceSectionSnapshot<ItemType> * (^snapshotForExpandingParentItemHandler)(
+    ItemType item, NSDiffableDataSourceSectionSnapshot<ItemType> *currentChildSnapshot);
+@end
 typedef UICollectionViewCell * (^UICollectionViewDiffableDataSourceCellProvider)(UICollectionView *collectionView,
                                                                                  NSIndexPath *indexPath, id itemIdentifier);
 typedef UICollectionReusableView * (^UICollectionViewDiffableDataSourceSupplementaryViewProvider)(
@@ -68,6 +120,19 @@ typedef UICollectionReusableView * (^UICollectionViewDiffableDataSourceSupplemen
 - (void)applySnapshot:(NSDiffableDataSourceSnapshot<SectionIdentifierType, ItemIdentifierType> *)snapshot
     animatingDifferences:(BOOL)animatingDifferences completion:(void (^)(void))completion;
 - (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot<SectionIdentifierType, ItemIdentifierType> *)snapshot;
+- (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot<SectionIdentifierType, ItemIdentifierType> *)snapshot
+                          completion:(void (^)(void))completion;
+@property (nonatomic, copy) UICollectionViewDiffableDataSourceReorderingHandlers<SectionIdentifierType, ItemIdentifierType>
+    *reorderingHandlers;
+@property (nonatomic, copy) UICollectionViewDiffableDataSourceSectionSnapshotHandlers<ItemIdentifierType>
+    *sectionSnapshotHandlers;
+- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshot
+               toSection:(SectionIdentifierType)sectionIdentifier
+    animatingDifferences:(BOOL)animatingDifferences;
+- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshot
+               toSection:(SectionIdentifierType)sectionIdentifier
+    animatingDifferences:(BOOL)animatingDifferences completion:(void (^)(void))completion;
+- (NSDiffableDataSourceSectionSnapshot<ItemIdentifierType> *)snapshotForSection:(SectionIdentifierType)section;
 - (ItemIdentifierType)itemIdentifierForIndexPath:(NSIndexPath *)indexPath;
 - (NSIndexPath *)indexPathForItemIdentifier:(ItemIdentifierType)identifier;
 - (SectionIdentifierType)sectionIdentifierForIndex:(NSInteger)index;

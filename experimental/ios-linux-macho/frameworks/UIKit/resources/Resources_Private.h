@@ -1,4 +1,5 @@
-// What the rest of the kit calls: asset catalogs (Catalog.m), nibs (NibDecoder.m, UINib.m), storyboards (UIStoryboard.m).
+// What the rest of the kit calls: asset catalogs (Catalog.m), nibs (NibDecoder.m, UINib.m), storyboards
+// (UIStoryboard.m).
 #import <UIKit/UIKit.h>
 
 // ---- Asset catalogs ----
@@ -25,7 +26,8 @@ void apx_nib_decode_prototypes(UIView *list, NSCoder *coder);
 // Sets a controller's view from its nib or its scene; NO when it has none.
 BOOL apx_load_controller_nib(UIViewController *vc);
 void apx_perform_segue(UIViewController *vc, NSString *identifier, id sender);
-// The segue of a table or collection cell, when the user selects it (before the delegate is told) or taps its accessory.
+// The segue of a table or collection cell, when the user selects it (before the delegate is told) or taps its
+// accessory.
 BOOL apx_cell_segue(UIView *cell, BOOL accessory);
 // The rows that a storyboard gave a table controller; nil when they come from the app.
 @protocol ApxStaticTable <NSObject>

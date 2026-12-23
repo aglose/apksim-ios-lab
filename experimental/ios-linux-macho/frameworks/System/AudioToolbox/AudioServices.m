@@ -75,7 +75,8 @@ void AudioServicesRemoveSystemSoundCompletion(SystemSoundID i) {
   ApxShortSound *s = sound(i);
   if (s) s->_done = NULL;
 }
-OSStatus AudioServicesGetProperty(AudioServicesPropertyID property, UInt32 specifierSize, const void *specifier, UInt32 *size, void *out) {
+OSStatus AudioServicesGetProperty(AudioServicesPropertyID property, UInt32 specifierSize, const void *specifier,
+                                  UInt32 *size, void *out) {
   if (property != kAudioServicesPropertyIsUISound && property != kAudioServicesPropertyCompletePlaybackIfAppDies)
     return kAudioServicesUnsupportedPropertyError;
   if (!size || *size < 4) return kAudioServicesBadPropertySizeError;
@@ -83,8 +84,8 @@ OSStatus AudioServicesGetProperty(AudioServicesPropertyID property, UInt32 speci
   if (out) *(UInt32 *)out = property == kAudioServicesPropertyIsUISound;
   return kAudioServicesNoError;
 }
-OSStatus AudioServicesSetProperty(AudioServicesPropertyID property, UInt32 specifierSize, const void *specifier, UInt32 size,
-                                  const void *data) {
+OSStatus AudioServicesSetProperty(AudioServicesPropertyID property, UInt32 specifierSize, const void *specifier,
+                                  UInt32 size, const void *data) {
   if (property != kAudioServicesPropertyIsUISound && property != kAudioServicesPropertyCompletePlaybackIfAppDies)
     return kAudioServicesUnsupportedPropertyError;
   return size == 4 ? kAudioServicesNoError : kAudioServicesBadPropertySizeError;  // nothing is heard either way

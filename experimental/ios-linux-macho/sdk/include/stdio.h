@@ -14,6 +14,9 @@ typedef long long fpos_t;
 #define _IOLBF 1
 #define _IONBF 2
 #define FILENAME_MAX 1024
+#define FOPEN_MAX 20
+#define L_tmpnam 1024
+#define TMP_MAX 308915776
 __BEGIN_DECLS
 extern FILE *__stdinp, *__stdoutp, *__stderrp;
 #define stdin __stdinp
@@ -36,7 +39,8 @@ void rewind(FILE *), perror(const char *);
 size_t fread(void *__restrict, size_t, size_t, FILE *__restrict), fwrite(const void *__restrict, size_t, size_t, FILE *__restrict);
 char *fgets(char *__restrict, int, FILE *__restrict);
 int remove(const char *), rename(const char *, const char *);
-int scanf(const char *__restrict, ...), fscanf(FILE *__restrict, const char *__restrict, ...), vsscanf(const char *__restrict, const char *__restrict, va_list), vfscanf(FILE *__restrict, const char *__restrict, va_list), dprintf(int, const char *__restrict, ...) __attribute__((format(printf, 2, 3))), vdprintf(int, const char *__restrict, va_list);
+char *tmpnam(char *);
+int vscanf(const char *__restrict, va_list), scanf(const char *__restrict, ...), fscanf(FILE *__restrict, const char *__restrict, ...), vsscanf(const char *__restrict, const char *__restrict, va_list), vfscanf(FILE *__restrict, const char *__restrict, va_list), dprintf(int, const char *__restrict, ...) __attribute__((format(printf, 2, 3))), vdprintf(int, const char *__restrict, va_list);
 int getchar(void), fseeko(FILE *, off_t, int), fgetpos(FILE *__restrict, fpos_t *__restrict), fsetpos(FILE *, const fpos_t *), setvbuf(FILE *__restrict, char *__restrict, int, size_t), fpurge(FILE *), getc_unlocked(FILE *), putc_unlocked(int, FILE *), renameat(int, const char *, int, const char *);
 off_t ftello(FILE *);
 ssize_t getline(char **__restrict, size_t *__restrict, FILE *__restrict), getdelim(char **__restrict, size_t *__restrict, int, FILE *__restrict);
