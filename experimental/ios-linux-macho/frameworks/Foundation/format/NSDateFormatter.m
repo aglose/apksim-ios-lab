@@ -57,6 +57,7 @@ static NSDateFormatterBehavior default_behavior = NSDateFormatterBehavior10_4;
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
+  HOLD;
   [coder encodeInteger:_dateStyle forKey:@"NS.dateStyle"];
   [coder encodeInteger:_timeStyle forKey:@"NS.timeStyle"];
   if (_format) [coder encodeObject:_format forKey:@"NS.format"];
@@ -64,6 +65,7 @@ static NSDateFormatterBehavior default_behavior = NSDateFormatterBehavior10_4;
   if (_zone) [coder encodeObject:_zone forKey:@"NS.timeZone"];
 }
 - (id)copyWithZone:(NSZone *)zone {
+  HOLD;
   NSDateFormatter *f = [[[self class] alloc] init];
   f->_locale = _locale, f->_zone = _zone, f->_calendar = [_calendar copy], f -> _format = _format,
   f->_dateStyle = _dateStyle;
@@ -76,28 +78,32 @@ static NSDateFormatterBehavior default_behavior = NSDateFormatterBehavior10_4;
 }
 
 // ---- Settings ----
-- (NSLocale *)locale { return _locale ?: NSLocale.currentLocale; }
+- (NSLocale *)locale { HOLD; return _locale ?: NSLocale.currentLocale; }
 - (void)setLocale:(NSLocale *)locale {
+  HOLD;
   _locale = [locale copy];
   _pattern = nil;
 }
-- (NSTimeZone *)timeZone { return _zone ?: _calendar.timeZone ?: NSTimeZone.defaultTimeZone; }
-- (void)setTimeZone:(NSTimeZone *)zone { _zone = [zone copy]; }
+- (NSTimeZone *)timeZone { HOLD; return _zone ?: _calendar.timeZone ?: NSTimeZone.defaultTimeZone; }
+- (void)setTimeZone:(NSTimeZone *)zone { HOLD; _zone = [zone copy]; }
 - (NSCalendar *)calendar {
+  HOLD;
   if (_calendar) return _calendar;
   NSCalendar *c = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
   c.locale = self.locale;
   c.timeZone = self.timeZone;
   return c;
 }
-- (void)setCalendar:(NSCalendar *)calendar { _calendar = [calendar copy]; }
+- (void)setCalendar:(NSCalendar *)calendar { HOLD; _calendar = [calendar copy]; }
 - (NSDateFormatterStyle)dateStyle { return _dateStyle; }
 - (NSDateFormatterStyle)timeStyle { return _timeStyle; }
 - (void)setDateStyle:(NSDateFormatterStyle)style {
+  HOLD;
   _dateStyle = style;
   _format = _pattern = nil;
 }
 - (void)setTimeStyle:(NSDateFormatterStyle)style {
+  HOLD;
   _timeStyle = style;
   _format = _pattern = nil;
 }
@@ -106,6 +112,7 @@ static NSDateFormatterBehavior default_behavior = NSDateFormatterBehavior10_4;
 
 static char style_letter(NSDateFormatterStyle s) { return " SMLF"[s > 4 ? 4 : s]; }
 - (NSString *)dateFormat {
+  HOLD;
   if (_format) return _format;
   if (_pattern) return _pattern;
   int loc = APXLocaleIndex(self.locale);
@@ -123,7 +130,7 @@ static char style_letter(NSDateFormatterStyle s) { return " SMLF"[s > 4 ? 4 : s]
   else _pattern = date ?: time ?: @"";
   return _pattern;
 }
-- (void)setDateFormat:(NSString *)format { _format = [format copy] ?: @""; }
+- (void)setDateFormat:(NSString *)format { HOLD; _format = [format copy] ?: @""; }
 + (NSString *)dateFormatFromTemplate:(NSString *)template options:(NSUInteger)options locale:(NSLocale *)locale {
   return template ? APXPatternForTemplate(template, locale) : nil;
 }
@@ -132,6 +139,7 @@ static char style_letter(NSDateFormatterStyle s) { return " SMLF"[s > 4 ? 4 : s]
 }
 
 - (NSArray<NSString *> *)apx_names:(Names)which {
+  HOLD;
   if (_names[which]) return _names[which];
   int loc = APXLocaleIndex(self.locale);
   NSMutableArray *out = [NSMutableArray array];
@@ -143,7 +151,7 @@ static char style_letter(NSDateFormatterStyle s) { return " SMLF"[s > 4 ? 4 : s]
 }
 #define SYMBOLS(getter, setter, which) \
   -(NSArray<NSString *> *)getter { return [self apx_names:which]; } \
-  -(void)setter : (NSArray<NSString *> *)names { _names[which] = [names copy]; }
+  -(void)setter : (NSArray<NSString *> *)names { HOLD; _names[which] = [names copy]; }
 SYMBOLS(eraSymbols, setEraSymbols, nEra)
 SYMBOLS(longEraSymbols, setLongEraSymbols, nLongEra)
 SYMBOLS(monthSymbols, setMonthSymbols, nMonth)
@@ -162,10 +170,10 @@ SYMBOLS(quarterSymbols, setQuarterSymbols, nQuarter)
 SYMBOLS(shortQuarterSymbols, setShortQuarterSymbols, nShortQuarter)
 SYMBOLS(standaloneQuarterSymbols, setStandaloneQuarterSymbols, nAloneQuarter)
 SYMBOLS(shortStandaloneQuarterSymbols, setShortStandaloneQuarterSymbols, nShortAloneQuarter)
-- (NSString *)AMSymbol { return _am ?: APXLocString(APXLocaleIndex(self.locale), "P.fw.am"); }
-- (void)setAMSymbol:(NSString *)s { _am = [s copy]; }
-- (NSString *)PMSymbol { return _pm ?: APXLocString(APXLocaleIndex(self.locale), "P.fw.pm"); }
-- (void)setPMSymbol:(NSString *)s { _pm = [s copy]; }
+- (NSString *)AMSymbol { HOLD; return _am ?: APXLocString(APXLocaleIndex(self.locale), "P.fw.am"); }
+- (void)setAMSymbol:(NSString *)s { HOLD; _am = [s copy]; }
+- (NSString *)PMSymbol { HOLD; return _pm ?: APXLocString(APXLocaleIndex(self.locale), "P.fw.pm"); }
+- (void)setPMSymbol:(NSString *)s { HOLD; _pm = [s copy]; }
 
 // ---- Formatting ----
 static void put_number(APXBuf *b, int loc, long v, int width) {
@@ -412,6 +420,7 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
 }
 
 - (NSString *)stringFromDate:(NSDate *)date {
+  HOLD;
   if (!date) return nil;
   double t = date.timeIntervalSinceReferenceDate;
   NSString *s = nil;
@@ -712,6 +721,7 @@ static BOOL is_numeric(char c, NSUInteger n) {
 }
 
 - (NSDate *)apx_dateFrom:(const APXStr *)s range:(NSRange *)used {
+  HOLD;
   Parsed r;
   for (size_t i = 0; i < offsetof(Parsed, fraction) / sizeof(long); i++) ((long *)&r)[i] = LONG_MIN;
   r.fraction = 0, r.periods = 0, r.hasOffset = r.twelve = r.shortYear = NO, r.offset = 0;

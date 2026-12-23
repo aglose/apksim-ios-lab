@@ -1,6 +1,16 @@
 #import "Format_Private.h"
 
 @implementation NSFormatter
+- (instancetype)init {
+  if (!(self = [super init])) return nil;
+  pthread_mutexattr_t recursive;
+  pthread_mutexattr_init(&recursive);
+  pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
+  pthread_mutex_init(&_apxLock, &recursive);
+  pthread_mutexattr_destroy(&recursive);
+  return self;
+}
+- (void)dealloc { pthread_mutex_destroy(&_apxLock); }
 - (instancetype)initWithCoder:(NSCoder *)coder { return [self init]; }
 - (void)encodeWithCoder:(NSCoder *)coder {}  // nothing of its own
 - (id)copyWithZone:(NSZone *)zone { return [[[self class] alloc] init]; }

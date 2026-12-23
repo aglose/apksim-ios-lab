@@ -1,6 +1,7 @@
 // What concerns every class of the folder: archives, copies, and use from several threads at once.
 #import "Check.h"
 #include <stdlib.h>
+#include <unistd.h>
 
 void CheckArchive(void) {
   NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"Hello wörld" attributes:@{
@@ -42,7 +43,85 @@ void CheckArchive(void) {
   }
 }
 
+// Runs work(round, thread) for each round on four threads that begin it at the same time.
+static void together(int rounds, void (^work)(int, int)) {
+  __block _Atomic int here = 0;
+  dispatch_group_t group = dispatch_group_create();
+  for (int t = 0; t < 4; t++) {
+    dispatch_group_enter(group);
+    [NSThread detachNewThreadWithBlock:^{
+      for (int i = 0; i < rounds; i++) {
+        here++;
+        while (here < 4 * (i + 1)) usleep(0);
+        @autoreleasepool { work(i, t); }
+      }
+      dispatch_group_leave(group);
+    }];
+  }
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+}
+// Formatters that nobody has used yet, and ones that are changed while others use them.
+static void check_shared_formatters(void) {
+  enum { kRounds = 1500 };
+  NSMutableArray *numbers = [NSMutableArray array], *dates = [NSMutableArray array], *units = [NSMutableArray array];
+  for (int i = 0; i < kRounds; i++) {
+    NSNumberFormatter *n = [NSNumberFormatter new];
+    n.locale = Locale(@"de_DE");
+    n.numberStyle = NSNumberFormatterCurrencyStyle;
+    [numbers addObject:n];
+    NSDateFormatter *d = [NSDateFormatter new];
+    d.locale = Locale(@"en_US");
+    d.timeZone = Zone(@"America/Los_Angeles");
+    d.dateStyle = NSDateFormatterMediumStyle, d.timeStyle = NSDateFormatterShortStyle;
+    [dates addObject:d];
+    [units addObject:i & 1 ? [NSMassFormatter new] : [NSMeasurementFormatter new]];
+  }
+  NSDate *when = At(@"2023-07-04 22:08:09", @"GMT");
+  __block _Atomic int wrong = 0;
+  together(kRounds, ^(int i, int t) {
+    if (![[numbers[i] stringFromNumber:@-1234.5] isEqualToString:@"-1.234,50" NB @"€"]) wrong++;
+    if (![[dates[i] stringFromDate:when] isEqualToString:@"Jul 4, 2023 at 3:08" NNB @"PM"]) wrong++;
+    if (![[units[i] numberFormatter].locale.localeIdentifier isEqualToString:@"en_US"]) wrong++;
+  });
+  EQN((int)wrong, 0);
+
+  NSNumberFormatter *n = numbers[0];
+  NSDateFormatter *d = dates[0];
+  NSSet *amounts = [NSSet setWithObjects:@"-7,50" NB @"€", @"minus 7,50" NB @"€", @"-7,5", @"minus 7,5", nil];
+  NSSet *days = [NSSet setWithObjects:@"Jul 4, 2023 at 3:08" NNB @"PM", @"4. Juli 2023", nil];
+  together(kRounds, ^(int i, int t) {
+    if (t) {
+      if (![amounts containsObject:[n stringFromNumber:@-7.5]]) wrong++;
+      if (![days containsObject:[d stringFromDate:when]]) wrong++;
+    } else {
+      n.numberStyle = i & 1 ? NSNumberFormatterCurrencyStyle : NSNumberFormatterDecimalStyle;
+      n.negativePrefix = i & 2 ? [NSString stringWithFormat:@"%@ ", @"minus"] : nil;
+      d.dateFormat = [NSString stringWithFormat:@"%@", i & 1 ? @"MMM d, y 'at' h:mm\u202fa" : @"d. 'Juli' y"];
+    }
+  });
+  EQN((int)wrong, 0);
+
+  // More languages than one keeps in mind.
+  static NSString *const ids[] = {@"en", @"de", @"fr", @"es", @"it", @"ja", @"ru", @"pt", @"nl", @"sv", @"da", @"nb",
+                                  @"fi", @"pl", @"cs", @"tr", @"ko", @"zh_CN", @"hu", @"uk", @"el", @"he"};
+  enum { kLanguages = sizeof ids / sizeof *ids };
+  NSMutableArray *spelling = [NSMutableArray array], *words = [NSMutableArray array];
+  for (int i = 0; i < kLanguages; i++) {
+    NSNumberFormatter *f = [NSNumberFormatter new];
+    f.locale = Locale(ids[i]);
+    f.numberStyle = NSNumberFormatterSpellOutStyle;
+    [spelling addObject:f];
+    [words addObject:[f stringFromNumber:@1234567]];
+  }
+  together(kRounds, ^(int i, int t) {
+    int k = (i + t * 5) % kLanguages;
+    if (![[spelling[k] stringFromNumber:@1234567] isEqualToString:words[k]]) wrong++;
+  });
+  EQN((int)wrong, 0);
+}
+
 void CheckThreads(void) {
+  check_shared_formatters();
   NSDateFormatter *dates = [NSDateFormatter new];
   dates.locale = Locale(@"en_US");
   dates.timeZone = Zone(@"America/Los_Angeles");

@@ -44,22 +44,25 @@ static System system_of(NSLocale *locale) {
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
+  HOLD;
   [coder encodeInteger:_unitOptions forKey:@"NS.unitOptions"];
   [coder encodeInteger:_unitStyle forKey:@"NS.unitStyle"];
   if (_locale) [coder encodeObject:_locale forKey:@"NS.locale"];
 }
 - (id)copyWithZone:(NSZone *)zone {
+  HOLD;
   NSMeasurementFormatter *f = [[[self class] alloc] init];
   f->_locale = _locale, f->_numbers = [_numbers copy], f->_unitOptions = _unitOptions, f->_unitStyle = _unitStyle;
   return f;
 }
-- (NSLocale *)locale { return _locale ?: NSLocale.currentLocale; }
+- (NSLocale *)locale { HOLD; return _locale ?: NSLocale.currentLocale; }
 - (void)setLocale:(NSLocale *)locale {
+  HOLD;
   _locale = [locale copy];
   _numbers.locale = _locale;
 }
-- (NSNumberFormatter *)numberFormatter { return _numbers ?: (_numbers = decimal_formatter(self.locale)); }
-- (void)setNumberFormatter:(NSNumberFormatter *)f { _numbers = f; }
+- (NSNumberFormatter *)numberFormatter { HOLD; return _numbers ?: (_numbers = decimal_formatter(self.locale)); }
+- (void)setNumberFormatter:(NSNumberFormatter *)f { HOLD; _numbers = f; }
 
 // The units of one kind in the locale's system, largest first: natural scale takes the largest that leaves at least 1.
 static NSArray<NSDimension *> *scale(NSDimension *unit, System system) {
@@ -204,12 +207,16 @@ static NSDimension *counterpart(NSDimension *unit, System system) {
     return self; \
   } \
   -(id)copyWithZone : (NSZone *)zone { \
+    HOLD; \
     cls *f = [[[self class] alloc] init]; \
     f->_numbers = [_numbers copy], f->_unitStyle = _unitStyle, f->person = person; \
     return f; \
   } \
-  -(NSNumberFormatter *)numberFormatter { return _numbers ?: (_numbers = decimal_formatter(NSLocale.currentLocale)); } \
-  -(void)setNumberFormatter : (NSNumberFormatter *)f { _numbers = [f copy]; } \
+  -(NSNumberFormatter *)numberFormatter { \
+    HOLD; \
+    return _numbers ?: (_numbers = decimal_formatter(NSLocale.currentLocale)); \
+  } \
+  -(void)setNumberFormatter : (NSNumberFormatter *)f { HOLD; _numbers = [f copy]; } \
   -(NSString *)stringFromValue : (double)value unit : (Unit)unit { \
     return with_unit(self.numberFormatter, width_of(_unitStyle), names(unit, person), value); \
   } \
