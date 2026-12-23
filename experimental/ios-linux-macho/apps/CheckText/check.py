@@ -98,6 +98,21 @@ def docked(app):
     app.expect(not node(app, "dock"), "the dock stays while something is presented")
     app.tap_text("Fine")
     app.wait_for("the dock to come back", lambda: node(app, "dock"))
+    app.settle()
+    app.expect(node(app, "dock").rect == low, f"as it was: {node(app, 'dock').rect}, was {low}")
+    # With the keyboard up when something is presented, the dock comes back without the keyboard.
+    app.tap_node(node(app, "docked"))
+    app.settle()
+    app.expect(node(app, "dock").rect == high, f"on the keyboard again: {node(app, 'dock').rect}, was {high}")
+    app.tap_text("Present")
+    app.wait_text("Above")
+    app.settle()
+    app.tap_text("Fine")
+    app.wait_for("the dock to come back", lambda: node(app, "dock"))
+    app.settle()
+    back, text = node(app, "dock").rect, node(app, "docked").rect
+    app.expect(text[3] - text[1] == high[3] - high[1] - 32 and back[3] - text[3] == (16 if back == high else low[3] - low[1] - (high[3] - high[1]) + 16),
+               f"its text is squeezed: {back}, {text}")
 
 
 def links(app):
