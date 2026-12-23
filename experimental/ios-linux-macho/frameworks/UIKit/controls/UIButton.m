@@ -23,6 +23,12 @@ typedef NS_ENUM(NSInteger, Slot) {
   SlotCount
 };
 
+// iOS's name: apps that change the font of every label leave out this one, or look for it.
+@interface UIButtonLabel : UILabel
+@end
+@implementation UIButtonLabel
+@end
+
 @implementation UIButton {
   NSMutableDictionary<NSNumber *, id> *_slots[SlotCount];
   UILabel *_titleLabel, *_subtitleLabel;
@@ -30,7 +36,7 @@ typedef NS_ENUM(NSInteger, Slot) {
   UIView *_fill;  // a configuration's background
   UIActivityIndicatorView *_spinner;
   UIFont *_font;
-  BOOL _configured, _staleConfiguration;
+  BOOL _configured, _staleConfiguration, _placing;
 }
 @dynamic tintColor, showsMenuAsPrimaryAction;
 - (BOOL)_apxActsOnTap { return YES; }
@@ -194,7 +200,7 @@ typedef NS_ENUM(NSInteger, Slot) {
 
 - (UILabel *)titleLabel {
   if (!_titleLabel) {
-    _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _titleLabel = [[UIButtonLabel alloc] initWithFrame:CGRectZero];
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _titleLabel.textAlignment = NSTextAlignmentCenter;
     _titleLabel.font = _font ?: [UIFont systemFontOfSize:[self _apxIsSystem] ? 15 : 18];
@@ -206,8 +212,18 @@ typedef NS_ENUM(NSInteger, Slot) {
   if (!_imageView) {
     _imageView = [[UIImageView alloc] initWithFrame:CGRectZero];
     _imageView.contentMode = UIViewContentModeScaleToFill;
+  } else if (_imageView.image && !_configuration && !_placing && self.layer.needsLayout) {
+    [self _apxPlaceImage];
   }
   return _imageView;
+}
+// Apps work out insets from the image view's size as soon as they have set the image. Those that override
+// imageRectForContentRect: may ask for the image view in it.
+- (void)_apxPlaceImage {
+  if (CGRectIsEmpty(self.bounds) || !CGAffineTransformIsIdentity(_imageView.transform)) return;
+  _placing = YES;
+  _imageView.frame = [self imageRectForContentRect:[self contentRectForBounds:self.bounds]];
+  _placing = NO;
 }
 
 - (void)_apxShow:(UIView *)view below:(UIView *)above {

@@ -14,6 +14,11 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
                    verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
 }
 
+@interface _UITableViewHeaderFooterContentView : UIView
+@end
+@implementation _UITableViewHeaderFooterContentView
+@end
+
 @implementation UITableViewHeaderFooterView {
   UIView<UIContentView> *_configured;
   UIView *_fill;
@@ -23,7 +28,7 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
   if ((self = [super initWithFrame:CGRectMake(0, 0, 320, 28)])) {
     _reuseIdentifier = [identifier copy];
     _margin = 16;
-    _contentView = [[UIView alloc] initWithFrame:self.bounds];
+    _contentView = [[_UITableViewHeaderFooterContentView alloc] initWithFrame:self.bounds];
     [self addSubview:_contentView];
   }
   return self;
@@ -36,7 +41,7 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
   if ((self = [super initWithCoder:c])) {
     _reuseIdentifier = [[c decodeObjectForKey:@"UIReuseIdentifier"] copy];
     _margin = 16;
-    _contentView = [c decodeObjectForKey:@"UIContentView"] ?: [[UIView alloc] initWithFrame:self.bounds];
+    _contentView = [c decodeObjectForKey:@"UIContentView"] ?: [[_UITableViewHeaderFooterContentView alloc] initWithFrame:self.bounds];
     if (_contentView.superview != self) [self addSubview:_contentView];
   }
   return self;

@@ -54,6 +54,11 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 }
 @end
 
+@interface _UICollectionViewCellContentView : UIView
+@end
+@implementation _UICollectionViewCellContentView
+@end
+
 @implementation UICollectionViewCell {
   UIView<UIContentView> *_configured;  // the content view, when a configuration made it
   UIView *_fill;
@@ -61,7 +66,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 }
 @synthesize contentView = _contentView;
 - (void)_apxSetUp {
-  _contentView = [[UIView alloc] initWithFrame:self.bounds];
+  _contentView = [[_UICollectionViewCellContentView alloc] initWithFrame:self.bounds];
   _contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [self addSubview:_contentView];
   _automaticallyUpdatesContentConfiguration = _automaticallyUpdatesBackgroundConfiguration = YES;

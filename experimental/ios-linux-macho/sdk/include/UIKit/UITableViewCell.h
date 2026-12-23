@@ -45,6 +45,7 @@ typedef void (^UITableViewCellConfigurationUpdateHandler)(__kindof UITableViewCe
 @property (nonatomic) BOOL automaticallyUpdatesBackgroundConfiguration;
 @property (nonatomic, strong) UIView *backgroundView, *selectedBackgroundView, *multipleSelectionBackgroundView;
 @property (nonatomic, readonly, copy) NSString *reuseIdentifier;
+- (instancetype)initWithFrame:(CGRect)frame reuseIdentifier:(NSString *)reuseIdentifier;
 - (void)prepareForReuse;
 @property (nonatomic) UITableViewCellSelectionStyle selectionStyle;
 @property (nonatomic, getter=isSelected) BOOL selected;
@@ -63,5 +64,14 @@ typedef void (^UITableViewCellConfigurationUpdateHandler)(__kindof UITableViewCe
 @property (nonatomic, readonly) BOOL showingDeleteConfirmation;
 - (void)willTransitionToState:(UITableViewCellStateMask)state;
 - (void)didTransitionToState:(UITableViewCellStateMask)state;
+@end
+// From before iOS 3: the parts of the text label and the image view.
+@interface UITableViewCell (UITableViewCellDeprecated)
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic, strong) UIFont *font;
+@property (nonatomic) NSTextAlignment textAlignment;
+@property (nonatomic, strong) UIColor *textColor, *selectedTextColor;
+@property (nonatomic, strong) UIImage *image, *selectedImage;
+@property (nonatomic) NSLineBreakMode lineBreakMode;
 @end
 #endif

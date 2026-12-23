@@ -446,11 +446,7 @@ static Maker makerFor(const char *name) {
 static Class privateClass(const char *name) {
   static const struct { const char *name, *here;
   } known[] = {
-      {"UITableViewCellContentView", "UIView"},
-      {"_UITableViewHeaderFooterContentView", "UIView"},
-      {"UITableViewLabel", "UILabel"},
       {"_UIVisualEffectContentView", "UIView"},
-      {"_UICollectionViewCellContentView", "UIView"},
   };
   for (size_t i = 0; i < sizeof known / sizeof *known; i++)
     if (!strcmp(name, known[i].name)) return objc_getClass(known[i].here);

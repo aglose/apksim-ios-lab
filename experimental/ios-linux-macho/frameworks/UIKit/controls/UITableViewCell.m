@@ -45,6 +45,16 @@ static const double kEditWidth = 38, kReorderWidth = 36;
 @implementation UITableViewCellReorderControl
 @end
 
+// iOS's names. The delegate of a tap recognizer on the whole screen asks a touch's view for the first one, to leave the rows alone.
+@interface UITableViewCellContentView : UIView
+@end
+@implementation UITableViewCellContentView
+@end
+@interface UITableViewLabel : UILabel
+@end
+@implementation UITableViewLabel
+@end
+
 @implementation UITableViewCell {
   UITableViewCellStyle _style;
   UIView *_line, *_topLine, *_gray, *_fill;
@@ -58,7 +68,7 @@ static const double kEditWidth = 38, kReorderWidth = 36;
             detailTextLabel = _detailTextLabel, separatorInset = _separatorInset;
 
 - (void)_apxSetUp {
-  _contentView = [[UIView alloc] initWithFrame:self.bounds];
+  _contentView = [[UITableViewCellContentView alloc] initWithFrame:self.bounds];
   [self addSubview:_contentView];
   _selectionStyle = UITableViewCellSelectionStyleDefault;
   _shouldIndentWhileEditing = YES;
@@ -76,8 +86,9 @@ static const double kEditWidth = 38, kReorderWidth = 36;
   }
   return self;
 }
-- (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [self initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil])) self.frame = frame;
+- (instancetype)initWithFrame:(CGRect)frame { return [self initWithFrame:frame reuseIdentifier:nil]; }
+- (instancetype)initWithFrame:(CGRect)frame reuseIdentifier:(NSString *)identifier {
+  if ((self = [self initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier])) self.frame = frame;
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
@@ -122,7 +133,7 @@ static const double kEditWidth = 38, kReorderWidth = 36;
 // ---- Parts ----
 
 - (UILabel *)_apxLabel {
-  UILabel *l = [[UILabel alloc] initWithFrame:CGRectZero];
+  UILabel *l = [[UITableViewLabel alloc] initWithFrame:CGRectZero];
   [_contentView addSubview:l];
   [self setNeedsLayout];
   return l;
