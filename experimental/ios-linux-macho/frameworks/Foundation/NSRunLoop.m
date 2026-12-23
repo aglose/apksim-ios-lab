@@ -671,9 +671,9 @@ CFRunLoopObserverRef CFRunLoopObserverCreate(CFAllocatorRef a, CFOptionFlags wha
 void CFRunLoopAddObserver(CFRunLoopRef rl, CFRunLoopObserverRef ref, CFRunLoopMode mode) {
   NSRunLoop *loop = (NSRunLoop *)rl;
   __CFRunLoopObserver *o = (__CFRunLoopObserver *)ref;
-  if (o->_invalid) return;
+  if (o->_invalid || (o->_loop && o->_loop != loop)) return;
   o->_modes |= mode_bit((NSString *)mode);
-  if ([loop->_observers indexOfObjectIdenticalTo:o] != NSNotFound) return;
+  if (o->_loop) return;
   NSUInteger i = 0;
   for (__CFRunLoopObserver *p in loop->_observers) { if (p->_order > o->_order) break; i++; }
   [loop->_observers insertObject:o atIndex:i];
@@ -683,7 +683,9 @@ void CFRunLoopAddObserver(CFRunLoopRef rl, CFRunLoopObserverRef ref, CFRunLoopMo
 static uint32_t without(uint32_t modes, CFRunLoopMode mode) { return modes & ~mode_bit((NSString *)mode); }
 void CFRunLoopRemoveObserver(CFRunLoopRef rl, CFRunLoopObserverRef ref, CFRunLoopMode mode) {
   __CFRunLoopObserver *o = (__CFRunLoopObserver *)ref;
-  if (!(o->_modes = without(o->_modes, mode))) [((NSRunLoop *)rl)->_observers removeObjectIdenticalTo:o];
+  if (o->_loop != (NSRunLoop *)rl || (o->_modes = without(o->_modes, mode))) return;
+  o->_loop = nil;
+  [((NSRunLoop *)rl)->_observers removeObjectIdenticalTo:o];
 }
 Boolean CFRunLoopContainsObserver(CFRunLoopRef rl, CFRunLoopObserverRef o, CFRunLoopMode mode) {
   NSRunLoop *l = (NSRunLoop *)rl;
@@ -697,7 +699,9 @@ void CFRunLoopObserverInvalidate(CFRunLoopObserverRef ref) {
   __CFRunLoopObserver *o = (__CFRunLoopObserver *)ref;
   if (atomic_exchange(&o->_invalid, YES)) return;
   [o retain];
-  if (o->_loop) [o->_loop->_observers removeObjectIdenticalTo:o];
+  NSRunLoop *loop = o->_loop;
+  o->_loop = nil;
+  if (loop) [loop->_observers removeObjectIdenticalTo:o];
   observer_used(&o);
   [o release];
 }

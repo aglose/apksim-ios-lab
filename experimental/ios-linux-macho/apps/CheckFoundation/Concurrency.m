@@ -93,6 +93,14 @@ static void check_invalidation(void) {
   CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopEntry, true, 0, nothing_seen, &oc);
   CFRunLoopAddObserver(loop, o, kCFRunLoopDefaultMode);
   INT(alive, 1);
+  __block CFRunLoopRef other = NULL;
+  [NSThread detachNewThreadWithBlock:^{ other = (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent()); }];
+  until(^BOOL { return other != NULL; });
+  CFRunLoopAddObserver(other, o, kCFRunLoopDefaultMode);  // it is in one loop only
+  CHECK(!CFRunLoopContainsObserver(other, o, kCFRunLoopDefaultMode));
+  CFRunLoopRemoveObserver(other, o, kCFRunLoopDefaultMode);
+  CHECK(CFRunLoopContainsObserver(loop, o, kCFRunLoopDefaultMode));
+  CFRelease(other);
   CFRunLoopObserverInvalidate(o);
   INT(alive, 0);
   CFRunLoopObserverInvalidate(o);
