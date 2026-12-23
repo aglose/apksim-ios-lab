@@ -56,12 +56,12 @@ table("uc_upper_special", "uint16_t",
 canon = []
 for cp in range(MAX):
     d = u.decomposition(chr(cp))
-    if d and not d.startswith("<"):
+    if d and not d.startswith("<") and not 0xAC00 <= cp <= 0xD7A3:
         p = [int(x, 16) for x in d.split()]
         composes = len(p) == 2 and u.normalize("NFC", chr(p[0]) + chr(p[1])) == chr(cp)
         canon.append((cp, p[0], p[1] if len(p) > 1 else 0, composes))
 out.append("// Canonical decompositions (Hangul is computed): bit 31 of the first = also composes")
-table("uc_canon", "uint32_t", [f"{cp | (0x80000000 if c else 0):#x}, {a:#x}, {b:#x}" for cp, a, b, c in canon])
+table("uc_canon", "uint32_t", [f"{cp | (0x80000000 if c else 0):#x},{a:#x},{b:#x}" for cp, a, b, c in canon])
 compat = []
 for cp in [*range(0, 0x2200), *range(0x2460, 0x2500), *range(0xFB00, 0xFB07), *range(0xFF00, 0xFFF0)]:
     d = u.decomposition(chr(cp))
