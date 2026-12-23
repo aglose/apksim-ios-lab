@@ -7,7 +7,8 @@ BENCHES = ["Auto Layout", "Autorelease pools", "Locks", "Operations", "Predicate
 
 def run(app, seconds=180):
     start = len(app.log)
-    app.tap_text("Run all")
+    app.wait_text("Run all")
+    app.cmd("tap-text Run all")  # nothing settles until the last bench
     app.wait_text(re.compile(r"^Running \d+ of 10$"))
     app.wait_for("the last bench", lambda: app.find(re.compile(r"^\d+ of 10 passed$")), seconds)
     app.settle()
