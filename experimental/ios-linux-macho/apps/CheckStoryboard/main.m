@@ -41,10 +41,15 @@
 }
 - (IBAction)changed:(UIControl *)sender {
   if ([sender isKindOfClass:[UISwitch class]]) self.state.text = ((UISwitch *)sender).on ? @"switch on" : @"switch off";
-  else if ([sender isKindOfClass:[UISlider class]]) self.state.text = [NSString stringWithFormat:@"slider %.0f", ((UISlider *)sender).value];
-  else self.state.text = [NSString stringWithFormat:@"segment %ld", (long)((UISegmentedControl *)sender).selectedSegmentIndex];
+  else if ([sender isKindOfClass:[UISlider class]])
+    self.state.text = [NSString stringWithFormat:@"slider %.0f", ((UISlider *)sender).value];
+  else
+    self.state.text =
+        [NSString stringWithFormat:@"segment %ld", (long)((UISegmentedControl *)sender).selectedSegmentIndex];
 }
-- (IBAction)badgeTapped:(UITapGestureRecognizer *)tap { self.state.text = [NSString stringWithFormat:@"%lu taps", tap.numberOfTapsRequired]; }
+- (IBAction)badgeTapped:(UITapGestureRecognizer *)tap {
+  self.state.text = [NSString stringWithFormat:@"%lu taps", tap.numberOfTapsRequired];
+}
 @end
 
 // ---- Photos: a collection view, its cells and headers are the storyboard's ----
@@ -68,8 +73,9 @@
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.title = [@"Photo " stringByAppendingString:self.photo];
-  self.words.text = [NSString stringWithFormat:@"%@, %@, capitals %ld", self.words.text, self.words.editable ? @"editable" : @"fixed",
-                                               (long)self.words.autocapitalizationType];
+  self.words.text =
+      [NSString stringWithFormat:@"%@, %@, capitals %ld", self.words.text, self.words.editable ? @"editable" : @"fixed",
+                                 (long)self.words.autocapitalizationType];
 }
 - (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)pickerView { return 1; }
 - (NSInteger)pickerView:(UIPickerView *)pickerView numberOfRowsInComponent:(NSInteger)component { return 3; }
@@ -82,8 +88,12 @@
 @end
 @implementation PhotosViewController
 - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 2; }
-- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section { return section ? 2 : 5; }
-static NSString *letter(NSIndexPath *path) { return [NSString stringWithFormat:@"%c", (char)('A' + path.section * 5 + path.item)]; }
+- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
+  return section ? 2 : 5;
+}
+static NSString *letter(NSIndexPath *path) {
+  return [NSString stringWithFormat:@"%c", (char)('A' + path.section * 5 + path.item)];
+}
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
   PhotoCell *cell = [view dequeueReusableCellWithReuseIdentifier:@"photo" forIndexPath:path];
   cell.letter.text = letter(path);
@@ -92,7 +102,9 @@ static NSString *letter(NSIndexPath *path) { return [NSString stringWithFormat:@
 - (UICollectionReusableView *)collectionView:(UICollectionView *)view
            viewForSupplementaryElementOfKind:(NSString *)kind
                                  atIndexPath:(NSIndexPath *)path {
-  PhotoHeader *header = [view dequeueReusableSupplementaryViewOfKind:kind withReuseIdentifier:@"heading" forIndexPath:path];
+  PhotoHeader *header = [view dequeueReusableSupplementaryViewOfKind:kind
+                                                 withReuseIdentifier:@"heading"
+                                                        forIndexPath:path];
   header.heading.text = path.section ? @"Older" : @"This week";
   return header;
 }
@@ -111,12 +123,14 @@ static NSString *letter(NSIndexPath *path) { return [NSString stringWithFormat:@
 - (void)viewDidLoad {
   [super viewDidLoad];
   NSArray *top = [[NSBundle mainBundle] loadNibNamed:@"Banner" owner:self options:nil];
-  self.bannerLabel.text = [NSString stringWithFormat:@"%lu object, %@", top.count, top.firstObject == self.banner ? @"the banner" : @"?"];
+  self.bannerLabel.text =
+      [NSString stringWithFormat:@"%lu object, %@", top.count, top.firstObject == self.banner ? @"the banner" : @"?"];
   self.tableView.tableHeaderView = self.banner;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
   [tableView deselectRowAtIndexPath:indexPath animated:YES];
-  if (indexPath.section == 1) [self presentViewController:[[HelpViewController alloc] init] animated:YES completion:nil];
+  if (indexPath.section == 1)
+    [self presentViewController:[[HelpViewController alloc] init] animated:YES completion:nil];
   else self.bannerLabel.text = [NSString stringWithFormat:@"row %ld", (long)indexPath.row];
 }
 @end
@@ -127,7 +141,8 @@ static NSString *letter(NSIndexPath *path) { return [NSString stringWithFormat:@
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
   UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;  // made from the storyboard already
-  if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4) NSLog(@"FAIL: no storyboard");
+  if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4)
+    NSLog(@"FAIL: no storyboard");
   return YES;
 }
 @end

@@ -1,5 +1,7 @@
-"""A storyboard app: launch from UIMainStoryboardFile, prototype and fixed cells, segues of every kind, unwinding, embedding,
-outlets, actions, gestures, runtime attributes, size classes, plain nibs, and texts translated by .strings files."""
+"""A storyboard app: launch from UIMainStoryboardFile, prototype and fixed cells, segues of every kind, unwinding,
+embedding, outlets, actions, gestures, runtime attributes, size classes, plain nibs, and texts translated by .strings
+files."""
+
 import re
 ARGS = ["--locale", "en_US"]
 
@@ -32,7 +34,9 @@ def check(app):
     app.wait_text("Lisbon")
 
     # A bar button's segue to a sheet, and unwinding from it.
-    add = app.wait_for("the add button", lambda: next((n for n in app.nodes() if n.desc == "Add" or n.text == "Add"), None))
+    add = app.wait_for(
+        "the add button", lambda: next((n for n in app.nodes() if n.desc == "Add" or n.text == "Add"), None)
+    )
     app.tap_node(add)
     app.wait_text("Save")
     app.type("Rome")
@@ -65,7 +69,8 @@ def check(app):
     app.settle()
     app.wait_text("2 taps")
 
-    # A collection view from the storyboard: its layout, a cell, a header, the segue of a cell; a text view and a picker.
+    # A collection view from the storyboard: its layout, a cell, a header, the segue of a cell; a text view and a
+    # picker.
     app.tap_text("Photos")
     app.wait_text("This week")
     app.wait_text("Older")
