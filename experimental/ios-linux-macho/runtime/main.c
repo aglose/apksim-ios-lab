@@ -456,6 +456,10 @@ static void save_defaults(void) {
   ObjcClass *d = objc_lookUpClass("NSUserDefaults");
   if (d) ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("standardUserDefaults")), sel_registerName("synchronize"));
 }
+static void tell_defaults(const char *what) {  // one of the class methods that NSUserDefaults has for cmd_import
+  ObjcClass *d = objc_lookUpClass("NSUserDefaults");
+  if (d) ((id (*)(id, SEL))objc_msgSend)(d, sel_registerName(what));
+}
 static const char *const container[] = {"Documents", "Library", "tmp", NULL};
 static char *cmd_export(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
@@ -482,17 +486,18 @@ static char *cmd_import(char *raw, int argc, char **argv) {
   if (!err) err = apx_remove_tree(old);
   if (!err && (apx_mkdirs(fresh) || apx_mkdirs(old))) err = say("cannot write to %s: %s", data, strerror(errno));
   if (!err) err = apx_unzip(path, fresh);
+  tell_defaults("_apxHoldFiles");
   for (int i = 0; container[i] && !err; i++) {
     snprintf(a, sizeof a, "%s/%s", data, container[i]);
     snprintf(b, sizeof b, "%s/%s", old, container[i]);
     snprintf(c, sizeof c, "%s/%s", fresh, container[i]);
     if (rename(a, b) && errno != ENOENT) err = say("cannot replace %s: %s", a, strerror(errno));
     else if (rename(c, a) && (errno != ENOENT || apx_mkdirs(a))) { err = say("cannot replace %s: %s", a, strerror(errno)); rename(b, a); }
+    else if (!strcmp(container[i], "Library")) tell_defaults("_apxLoadFiles");
   }
+  tell_defaults("_apxLetGoOfFiles");
   free(apx_remove_tree(fresh));
   free(apx_remove_tree(old));
-  ObjcClass *d = objc_lookUpClass("NSUserDefaults");
-  if (d && !err) ((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("resetStandardUserDefaults"));
   char *r = err ? say("error: %s", err) : strdup("ok");
   free(err);
   return r;

@@ -31,18 +31,45 @@ static void run(const Area *a, int count) {
 // The driver wants a window: the result is in it.
 @interface Result : UIResponder <UIApplicationDelegate>
 @property(strong, nonatomic) UIWindow *window;
+@property(strong, nonatomic) UILabel *label;
 @end
-@implementation Result
+@implementation Result {
+  _Atomic BOOL _busy;
+}
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
   self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
   self.window.rootViewController = [UIViewController new];
-  UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, 80, 300, 30)];
-  label.text = F(@"%d checks, %d failed", checks, failures);
-  [self.window.rootViewController.view addSubview:label];
+  self.label = [[UILabel alloc] initWithFrame:CGRectMake(20, 80, 300, 30)];
+  self.label.text = F(@"%d checks, %d failed", checks, failures);
+  [self.window.rootViewController.view addSubview:self.label];
   [self.window makeKeyAndVisible];
   if (failures)
     [NSTimer scheduledTimerWithTimeInterval:10 repeats:NO
                                       block:^(NSTimer *t) { exit(1); }];  // the driver has read the log
+  return YES;
+}
+// For check.py. mark/X: X is the "mark" in the user defaults. set/X, save/X: so it is, and a thread sets something else
+// all the time, and saves it. show: the thread ends and the window has the mark.
+- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
+  NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+  NSString *what = url.host;
+  if ([what isEqual:@"show"]) {
+    _busy = NO;
+    self.label.text = F(@"mark %@", [d stringForKey:@"mark"]);
+    return YES;
+  }
+  [d setObject:url.lastPathComponent forKey:@"mark"];
+  if ([what isEqual:@"mark"]) return YES;
+  _busy = YES;
+  dispatch_semaphore_t begun = dispatch_semaphore_create(0);
+  [NSThread detachNewThreadWithBlock:^{
+    for (int i = 0; self->_busy; i++) @autoreleasepool {
+      [d setInteger:i forKey:@"turn"];
+      if ([what isEqual:@"save"]) [d synchronize];
+      dispatch_semaphore_signal(begun);
+    }
+  }];
+  dispatch_semaphore_wait(begun, DISPATCH_TIME_FOREVER);
   return YES;
 }
 @end

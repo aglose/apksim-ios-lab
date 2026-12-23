@@ -135,6 +135,13 @@ static void add_system_values(void) {  // what the system's own settings put int
   [global setObject:locale forKey:@"AppleLocale"];
   [global setObject:@[language] forKey:@"AppleLanguages"];
 }
+static void load_all(BOOL drop) {  // reads the files again; drop: also of domains with values that are not saved
+  for (NSString *name in domains) {
+    _APXDomain *d = [domains objectForKey:name];
+    if (drop || !d->_dirty) [d load];
+  }
+  add_system_values();
+}
 + (void)initialize {
   if (self != [NSUserDefaults class]) return;
   domain(app_domain());
@@ -165,13 +172,15 @@ static void add_system_values(void) {  // what the system's own settings put int
 + (void)resetStandardUserDefaults {
   @synchronized(domains) {
     save_all();
-    for (NSString *name in domains) {
-      _APXDomain *d = [domains objectForKey:name];
-      if (!d->_dirty) [d load];
-    }
-    add_system_values();
+    load_all(NO);
   }
 }
+// For the host's import-data, which puts other files in the place of all domains'. It does so between _apxHoldFiles and
+// _apxLetGoOfFiles, while no thread can read or save values. What was not saved yet belongs to the data that goes, so
+// _apxLoadFiles drops it.
++ (void)_apxHoldFiles { objc_sync_enter(domains); }
++ (void)_apxLoadFiles { load_all(YES); }
++ (void)_apxLetGoOfFiles { objc_sync_exit(domains); }
 - (id)init { return [self initWithSuiteName:nil]; }
 - (id)initWithSuiteName:(NSString *)suite {
   if ([suite isEqualToString:NSGlobalDomain] || [suite isEqualToString:app_domain()]) {
