@@ -35,6 +35,12 @@ UIImage *disc(UIColor *color, CGFloat size);
 @end
 @interface CellsViewController : UITableViewController
 @end
+@interface OldListViewController : UIViewController
+@end
+@interface BannerViewController : UIViewController
+@end
+@interface DrawerViewController : UIViewController
+@end
 @interface MenuViewController : UITableViewController
 @end
 @interface IdiomTabBarController : UITabBarController
