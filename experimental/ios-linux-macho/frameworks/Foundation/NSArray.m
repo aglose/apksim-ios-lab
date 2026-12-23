@@ -8,6 +8,12 @@
   id *_items;
 }
 @end
+@interface __NSSingleObjectArrayI : NSArray {  // one of a single object, which has a class of its own on iOS
+  @package
+  NSUInteger _count;
+  id *_items;
+}
+@end
 @interface __NSArrayM : NSMutableArray {
   @package
   NSUInteger _count;
@@ -27,6 +33,7 @@
 @end
 extern const char placeholder_class[] __asm__("_OBJC_CLASS_$___NSPlaceholderArray");
 extern const char array_i[] __asm__("_OBJC_CLASS_$___NSArrayI");
+extern const char array_1[] __asm__("_OBJC_CLASS_$___NSSingleObjectArrayI");
 extern const char array_m[] __asm__("_OBJC_CLASS_$___NSArrayM");
 extern const char array_c[] __asm__("_OBJC_CLASS_$_NSConstantArray");
 extern const char empty_class[] __asm__("_OBJC_CLASS_$___NSArray0");
@@ -36,13 +43,13 @@ static struct { const void *isa; } placeholder = {placeholder_class};
 static struct { const void *isa; } empty = {empty_class};
 const id __NSArray0__ = (id)&empty;  // what clang refers to for @[]
 
-// The three storage classes start alike: count, items.
+// The storage classes start alike: count, items.
 typedef struct { const void *isa; NSUInteger count; id __unsafe_unretained *items; } Layout;
 static id __unsafe_unretained *items_of(NSArray *a, NSUInteger *count) {  // NULL for an app's subclass
   const Layout *l = (const Layout *)a;
   *count = 0;
   if (!a) return NULL;
-  if (l->isa != array_i && l->isa != array_m && l->isa != array_c) return NULL;
+  if (l->isa != array_i && l->isa != array_1 && l->isa != array_m && l->isa != array_c) return NULL;
   *count = l->count;
   return l->items;
 }
@@ -59,7 +66,7 @@ static void __attribute__((noreturn, cold)) out_of_bounds(id self, SEL cmd, NSUI
 
 static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
   if (!n) return (NSArray *)&empty;
-  __NSArrayI *a = class_createInstance([__NSArrayI class], n * sizeof(id));
+  __NSArrayI *a = class_createInstance(n == 1 ? [__NSSingleObjectArrayI class] : [__NSArrayI class], n * sizeof(id));
   a->_items = apx_extra_bytes(a);
   for (; a->_count < n; a->_count++) {
     if (!objects[a->_count])
@@ -92,7 +99,8 @@ static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
 
 #define STORED \
   - (NSUInteger)count { return _count; } \
-  - (id)objectAtIndex:(NSUInteger)i { BEYOND(i, _count); return _items[i]; } \
+  - (id)objectAtIndex:(NSUInteger)i { BEYOND(i, _count); return _items[i]; }
+#define SUBSCRIPTED \
   - (id)objectAtIndexedSubscript:(NSUInteger)i { BEYOND(i, _count); return _items[i]; }
 #define FIXED \
   - (id)copyWithZone:(NSZone *)zone { return [self retain]; } \
@@ -106,19 +114,26 @@ static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
     return _count; \
   }
 @implementation __NSArrayI
-STORED FIXED
+STORED SUBSCRIPTED FIXED
 - (void)dealloc {
   for (NSUInteger i = 0; i < _count; i++) [_items[i] release];
   [super dealloc];
 }
 @end
+@implementation __NSSingleObjectArrayI  // [] goes to its objectAtIndex:, which is where guards against crashes expect it
+STORED FIXED
+- (void)dealloc {
+  [_items[0] release];
+  [super dealloc];
+}
+@end
 @implementation NSConstantArray
 + (void)load { apx_class_set_immortal(self); }
-STORED FIXED
+STORED SUBSCRIPTED FIXED
 @end
 
 @implementation __NSArrayM
-STORED
+STORED SUBSCRIPTED
 - (id)init { return self; }
 - (id)initWithCapacity:(NSUInteger)n {
   if (n > 1ul << 40)
@@ -181,7 +196,7 @@ static void close_gap(__NSArrayM *a, NSUInteger i, NSUInteger n) {
   a->_mutations++;
 }
 - (void)addObject:(id)o {
-  if (!o) APXRaise(NSInvalidArgumentException, @"*** -[__NSArrayM insertObject:atIndex:]: object cannot be nil");
+  if (!o) return [self insertObject:o atIndex:_count];  // which raises, or not: guards against crashes replace that one only
   [o retain];
   open_gap(self, _count, 1);
   _items[_count - 1] = o;

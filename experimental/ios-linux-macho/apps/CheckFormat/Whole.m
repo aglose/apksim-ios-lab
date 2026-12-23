@@ -32,7 +32,7 @@ void CheckArchive(void) {
     if (!data) Same(__FILE__, __LINE__, [@"archiving " stringByAppendingString:name], error, nil);
     if (!data) continue;
     id back = [NSKeyedUnarchiver
-        unarchivedObjectOfClasses:[NSSet setWithObjects:[object class], NSString.class, NSNumber.class, nil]
+        unarchivedObjectOfClasses:[NSSet setWithObjects:[object classForCoder], NSString.class, NSNumber.class, nil]
                          fromData:data
                             error:&error];
     if (!back) back = error;

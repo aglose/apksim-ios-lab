@@ -41,6 +41,16 @@ static BOOL same(CFDictionaryRef a, CFDictionaryRef b) {
   return a == b || [(__bridge NSDictionary *)a isEqualToDictionary:(__bridge NSDictionary *)b];
 }
 
+// What +alloc gives, by the names that apps know from iOS.
+@interface NSConcreteAttributedString : NSAttributedString
+@end
+@implementation NSConcreteAttributedString
+@end
+@interface NSConcreteMutableAttributedString : NSMutableAttributedString
+@end
+@implementation NSConcreteMutableAttributedString
+@end
+
 static BOOL has_own(Class c, SEL s) {
   static Class base;
   static dispatch_once_t once;
@@ -50,7 +60,7 @@ static BOOL has_own(Class c, SEL s) {
 static void look_at_class(NSAttributedString *s) {
   Class c = object_getClass(s);
   s->_reads = s->_writes = YES;
-  if (c == [NSAttributedString class] || c == [NSMutableAttributedString class]) return;
+  if (c == [NSConcreteAttributedString class] || c == [NSConcreteMutableAttributedString class]) return;
   s->_reads = has_own(c, @selector(string)) && has_own(c, @selector(attributesAtIndex:effectiveRange:));
   s->_writes = s->_reads && has_own(c, @selector(replaceCharactersInRange:withString:)) &&
                has_own(c, @selector(setAttributes:range:));
@@ -131,6 +141,11 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 }
 
 @implementation NSAttributedString
++ (instancetype)allocWithZone:(NSZone *)zone {
+  if (self == [NSAttributedString class]) return (id)[NSConcreteAttributedString allocWithZone:zone];
+  if (self == [NSMutableAttributedString class]) return (id)[NSConcreteMutableAttributedString allocWithZone:zone];
+  return [super allocWithZone:zone];
+}
 + (BOOL)supportsSecureCoding { return YES; }
 + (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format, ... {
   APXGap(self, _cmd, "the format's arguments are not filled in");
@@ -240,7 +255,7 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 }
 
 - (id)copyWithZone:(NSZone *)zone {
-  if (object_getClass(self) == [NSAttributedString class]) return self;
+  if (object_getClass(self) == [NSConcreteAttributedString class]) return self;
   return [[NSAttributedString alloc] initWithAttributedString:self];
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableAttributedString alloc] initWithAttributedString:self]; }

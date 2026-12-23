@@ -1,4 +1,5 @@
 #import "Check.h"
+#import <objc/runtime.h>
 // A text of what the rules for lines, words, sentences and composed characters look at.
 static NSMutableString *random_text(unsigned *seed, int pieces) {
   static NSString *const pool[] = {@"a", @"Bc", @"1", @"23", @".", @",", @"'", @"\u2019", @":", @"-", @" ", @" ", @"\t",
@@ -74,7 +75,63 @@ static void check_parts(void) {
   INT(words, 18182);
   CFRelease(t);
 }
+// The classes behind strings and collections, which crash guards look up by name to exchange methods of theirs.
+@interface NSObject (Seen)
+- (void)seen_insertObject:(id)object atIndex:(NSUInteger)i;
+@end
+static int inserted;
+@implementation NSObject (Seen)
+- (void)seen_insertObject:(id)object atIndex:(NSUInteger)i {
+  inserted++;
+  if (object) [self seen_insertObject:object atIndex:i];
+}
+@end
+static void check_hidden_classes(void) {
+#define NAME(object, name) SAME(NSStringFromClass(object_getClass(object)), name)
+  NSString *made = [NSString stringWithFormat:@"%d is made at run time", 1], *none = nil;
+  NAME(@"literal", @"__NSCFConstantString");
+  NAME(made, @"__NSCFString");
+  NAME([made mutableCopy], @"__NSCFString");
+  NAME(([NSString stringWithFormat:@"%d", 1]), @"NSTaggedPointerString");
+  NSString *small = [NSString stringWithFormat:@"%d", 1];
+  CHECK([small isEqual:@"1"] && small.hash == @"1".hash);
+  CHECK([NSStringFromClass([made classForCoder]) isEqual:@"NSString"]);
+  CHECK([NSStringFromClass([[made mutableCopy] classForCoder]) isEqual:@"NSMutableString"]);
+  NAME(@[], @"__NSArray0");
+  NAME(@[ @1 ], @"__NSSingleObjectArrayI");
+  NAME((@[ @1, @2 ]), @"__NSArrayI");
+  NAME([NSMutableArray array], @"__NSArrayM");
+  NAME(@{}, @"__NSDictionary0");
+  NAME(@{@"a" : @1}, @"__NSSingleEntryDictionaryI");
+  NAME((@{@"a" : @1, @"b" : @2}), @"__NSDictionaryI");
+  NAME([NSMutableDictionary dictionary], @"__NSDictionaryM");
+  CHECK([@1 isKindOfClass:objc_getClass("__NSCFNumber")] && [@0.5 isKindOfClass:objc_getClass("__NSCFNumber")]);
+  NAME(@YES, @"__NSCFBoolean");
+  // A string that is not mutable is of a mutable string's class and says so when it is changed.
+  THROWS(NSInvalidArgumentException, [(NSMutableString *)made appendString:@"!"]);
+  @try { [(NSMutableString *)made appendString:@"!"]; } @catch (NSException *e) {
+    CHECK([e.reason containsString:@"Attempt to mutate immutable object with appendString:"]);
+  }
+  SAME(made, @"1 is made at run time");
+  NSMutableString *growing = [NSMutableString string];
+  CHECK(growing.UTF8String && !*growing.UTF8String);
+  [growing appendString:@"before"];
+  const char *utf8 = growing.UTF8String;
+  [growing setString:@"after, and longer than it was before"];
+  CHECK(!strcmp(utf8, "before"));  // it lasts as long as the pool
+  // A guard of insertObject:atIndex: is one of addObject: as well.
+  Class c = objc_getClass("__NSArrayM");
+  Method own = class_getInstanceMethod(c, @selector(insertObject:atIndex:)),
+         ours = class_getInstanceMethod(NSObject.class, @selector(seen_insertObject:atIndex:));
+  class_addMethod(c, @selector(seen_insertObject:atIndex:), method_getImplementation(own), method_getTypeEncoding(own));
+  IMP before = method_setImplementation(own, method_getImplementation(ours));
+  NSMutableArray *a = [NSMutableArray arrayWithObject:@1];
+  [a addObject:none];
+  method_setImplementation(own, before);
+  CHECK(inserted > 0 && a.count == 1);
+}
 void check_strings(void) {
+  check_hidden_classes();
   check_parts();
   SAME(@"abc", [NSString stringWithUTF8String:"abc"]);
   INT(@"a\u00e9\U0001F600".length, 4);

@@ -7,6 +7,11 @@
   APXTable _t;
 }
 @end
+@interface __NSSingleEntryDictionaryI : NSDictionary {  // one of a single entry, which has a class of its own on iOS
+  @package
+  APXTable _t;
+}
+@end
 @interface __NSDictionaryM : NSMutableDictionary {
   @package
   APXTable _t;
@@ -25,13 +30,14 @@
 extern const char placeholder_class[] __asm__("_OBJC_CLASS_$___NSPlaceholderDictionary");
 extern const char empty_class[] __asm__("_OBJC_CLASS_$___NSDictionary0");
 extern const char dict_i[] __asm__("_OBJC_CLASS_$___NSDictionaryI");
+extern const char dict_1[] __asm__("_OBJC_CLASS_$___NSSingleEntryDictionaryI");
 extern const char dict_m[] __asm__("_OBJC_CLASS_$___NSDictionaryM");
 static struct { const void *isa; } placeholder = {placeholder_class}, empty = {empty_class};
 const id __NSDictionary0__ = (id)&empty;  // what clang refers to for @{}
 
 static APXTable *table_of(id d) {  // NULL for constants, the empty one and an app's subclass
   const void *isa = *(void **)d;
-  return isa == dict_i ? &((__NSDictionaryI *)d)->_t : isa == dict_m ? &((__NSDictionaryM *)d)->_t : NULL;
+  return isa == dict_i || isa == dict_1 ? &((__NSDictionaryI *)d)->_t : isa == dict_m ? &((__NSDictionaryM *)d)->_t : NULL;
 }
 static void set(APXTable *t, id key, id value) {
   NSUInteger h = [key hash];
@@ -65,7 +71,7 @@ static void fill(id self, APXTable *t, const id __unsafe_unretained *objects, co
 }
 static id make(const id __unsafe_unretained *objects, const id __unsafe_unretained *keys, NSUInteger n) {
   if (!n) return (id)&empty;
-  __NSDictionaryI *d = class_createInstance([__NSDictionaryI class], 0);
+  __NSDictionaryI *d = class_createInstance(n == 1 ? [__NSSingleEntryDictionaryI class] : [__NSDictionaryI class], 0);
   fill(nil, &d->_t, objects, keys, n);
   return d;
 }
@@ -136,6 +142,10 @@ NSEnumerator *APXTableEnumerator(id owner, APXTable *t, BOOL values) {
   - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])b \
                                       count:(NSUInteger)n { return APXTableEnumerate(&_t, s, b, n); }
 @implementation __NSDictionaryI
+STORED
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+@end
+@implementation __NSSingleEntryDictionaryI
 STORED
 - (id)copyWithZone:(NSZone *)zone { return [self retain]; }
 @end

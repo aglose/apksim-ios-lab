@@ -7,27 +7,22 @@
 #include "UnicodeTables.h"
 #include <errno.h>
 
-enum { NARROW = 0x7c8, WIDE = 0x7d0, WIDE_BIT = 0x10 };
+enum { NARROW = 0x7c8, WIDE = 0x7d0, WIDE_BIT = 0x10, MUTABLE = 1 };
 typedef struct { void *isa; uint64_t flags; const void *bytes; NSUInteger length; } Layout;
 #define L(s) ((Layout *)(s))
 
 NSExceptionName const NSCharacterConversionException = @"NSCharacterConversionException",
     NSParseErrorException = @"NSParseErrorException";
 
-@interface __NSCFString : NSString {
-  @package
+// iOS keeps short strings that are made at run time in their pointer. Here they are objects like the others, of that class:
+// apps look it up by its name to exchange methods.
+@interface NSTaggedPointerString : NSString {
   uint64_t _flags;
   const void *_bytes;
   NSUInteger _length, _hash;
 }
 @end
-@interface __NSCFMutableString : NSMutableString {
-  @package
-  uint64_t _flags;
-  void *_bytes;
-  NSUInteger _length, _capacity;  // units allocated, one more than can be used
-}
-@end
+enum { SHORT = 7 };  // characters of ASCII
 @interface NSPlaceholderString : NSString
 @end
 // Every initializer ends in one of these two, which a storage class implements.
@@ -38,13 +33,13 @@ NSExceptionName const NSCharacterConversionException = @"NSCharacterConversionEx
 
 extern const char const_class[] __asm__("_OBJC_CLASS_$___NSCFConstantString");
 extern const char string_class[] __asm__("_OBJC_CLASS_$___NSCFString");
-extern const char mutable_class[] __asm__("_OBJC_CLASS_$___NSCFMutableString");
+extern const char short_class[] __asm__("_OBJC_CLASS_$_NSTaggedPointerString");
 __asm__(".globl ___CFConstantStringClassReference\n"
         ".set ___CFConstantStringClassReference, _OBJC_CLASS_$___NSCFConstantString\n");
 
 static inline BOOL is_layout(id s) {
   const void *isa = *(void **)s;
-  return isa == const_class || isa == string_class || isa == mutable_class;
+  return isa == const_class || isa == string_class || isa == short_class;
 }
 APXStr APXStrOpen(NSString *s) {
   APXStr v = {0};
@@ -197,24 +192,21 @@ void APXBufFree(APXBuf *b) {
 }
 
 // ---- Immutable strings ----
-static __NSCFString *make(const void *bytes, NSUInteger n, BOOL wide) {
+static id make(const void *bytes, NSUInteger n, BOOL wide) {
   size_t size = wide ? n * 2 : n;
-  __NSCFString *s = class_createInstance([__NSCFString class], size + 2);
+  id s = class_createInstance(!wide && n <= SHORT ? [NSTaggedPointerString class] : [__NSCFString class], size + 2);
   void *p = apx_extra_bytes(s);
-  if (n) memcpy(p, bytes, size);
-  s->_flags = wide ? WIDE : NARROW;
-  s->_bytes = p;
-  s->_length = n;
+  if (bytes) memcpy(p, bytes, size);
+  L(s)->flags = wide ? WIDE : NARROW;
+  L(s)->bytes = p;
+  L(s)->length = n;
   return s;
 }
 static NSString *make16(const uint16_t *w, NSUInteger n) {
   if (!all_ascii16(w, n)) return make(w, n, YES);
-  __NSCFString *s = class_createInstance([__NSCFString class], n + 1);
-  char *p = apx_extra_bytes(s);
+  id s = make(NULL, n, NO);
+  char *p = (char *)L(s)->bytes;
   for (NSUInteger i = 0; i < n; i++) p[i] = (char)w[i];
-  s->_flags = NARROW;
-  s->_bytes = p;
-  s->_length = n;
   return s;
 }
 NSString *APXStringASCII(const char *s, NSUInteger n) { return n ? [make(s, n, NO) autorelease] : @""; }
@@ -275,45 +267,53 @@ static const char *utf8_copy(const APXStr *v) {
   return out;
 }
 
+// What UTF8String gives has to last as long as the autorelease pool: the store of a string that can change does not.
+#define STORED \
+  - (NSUInteger)length { return L(self)->length; } \
+  - (unichar)characterAtIndex:(NSUInteger)i { CHECK_INDEX(i, L(self)->length); return unit_at(L(self), i); } \
+  - (void)getCharacters:(unichar *)out range:(NSRange)r { CHECK_RANGE(r, L(self)->length); copy_units(L(self), out, r); } \
+  - (const char *)UTF8String { \
+    APXStr v = APXStrOpen(self); \
+    return v.w || L(self)->flags & MUTABLE ? utf8_copy(&v) : (const char *)v.a; \
+  }
+static NSUInteger hash_of(id s) {
+  APXStr v = APXStrOpen(s);
+  return hash_view(&v);
+}
+
 @implementation __NSCFConstantString
 + (void)load { apx_class_set_immortal(self); }
-- (NSUInteger)length { return L(self)->length; }
-- (unichar)characterAtIndex:(NSUInteger)i { CHECK_INDEX(i, L(self)->length); return unit_at(L(self), i); }
-- (void)getCharacters:(unichar *)out range:(NSRange)r { CHECK_RANGE(r, L(self)->length); copy_units(L(self), out, r); }
+- (NSUInteger)hash { return hash_of(self); }  // the compiler has left no room for it
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (const char *)UTF8String {
-  APXStr v = APXStrOpen(self);
-  return v.w ? utf8_copy(&v) : (const char *)v.a;
-}
 @end
 
-@implementation __NSCFString
-- (NSUInteger)length { return _length; }
-- (unichar)characterAtIndex:(NSUInteger)i { CHECK_INDEX(i, _length); return unit_at(L(self), i); }
-- (void)getCharacters:(unichar *)out range:(NSRange)r { CHECK_RANGE(r, _length); copy_units(L(self), out, r); }
+@implementation NSTaggedPointerString
+STORED
 - (id)copyWithZone:(NSZone *)zone { return [self retain]; }
-- (NSUInteger)hash {
-  if (!_hash) { APXStr v = APXStrOpen(self); _hash = hash_view(&v); }
-  return _hash;
-}
-- (const char *)UTF8String {
-  APXStr v = APXStrOpen(self);
-  return v.w ? utf8_copy(&v) : (const char *)v.a;
-}
+- (NSUInteger)hash { return _hash ?: (_hash = hash_of(self)); }
 @end
 
-@implementation __NSCFMutableString
-- (void)dealloc { free(_bytes); [super dealloc]; }
-- (id)init { _flags = NARROW; return self; }
-- (id)initWithCapacity:(NSUInteger)n { return [self init]; }
-static APXBuf buf_of(__NSCFMutableString *s) {
-  return (APXBuf){.p = s->_bytes, .len = s->_length, .cap = s->_capacity, .wide = (s->_flags & WIDE_BIT) != 0};
+#define MUTATE \
+  if (!(_flags & MUTABLE)) \
+    APXRaise(NSInvalidArgumentException, @"Attempt to mutate immutable object with %@", NSStringFromSelector(_cmd))
+@implementation __NSCFString
+STORED
+- (void)dealloc {
+  if (_flags & MUTABLE) free(_bytes);
+  [super dealloc];
 }
-static void set_buf(__NSCFMutableString *s, const APXBuf *b) {
+- (NSUInteger)hash { return _flags & MUTABLE ? hash_of(self) : _more ?: (_more = hash_of(self)); }
+- (Class)classForCoder { return _flags & MUTABLE ? [NSMutableString class] : [NSString class]; }
+- (id)init { _flags = NARROW | MUTABLE; return self; }
+- (id)initWithCapacity:(NSUInteger)n { return [self init]; }
+static APXBuf buf_of(__NSCFString *s) {
+  return (APXBuf){.p = s->_bytes, .len = s->_length, .cap = s->_more, .wide = (s->_flags & WIDE_BIT) != 0};
+}
+static void set_buf(__NSCFString *s, const APXBuf *b) {
   s->_bytes = b->p;
   s->_length = b->len;
-  s->_capacity = b->cap;
-  s->_flags = b->wide ? WIDE : NARROW;
+  s->_more = b->cap;
+  s->_flags = (b->wide ? WIDE : NARROW) | MUTABLE;
 }
 - (id)apxInitAscii:(const uint8_t *)s length:(NSUInteger)n {
   APXBuf b = {0};
@@ -327,10 +327,8 @@ static void set_buf(__NSCFMutableString *s, const APXBuf *b) {
   set_buf(self, &b);
   return self;
 }
-- (NSUInteger)length { return _length; }
-- (unichar)characterAtIndex:(NSUInteger)i { CHECK_INDEX(i, _length); return unit_at(L(self), i); }
-- (void)getCharacters:(unichar *)out range:(NSRange)r { CHECK_RANGE(r, _length); copy_units(L(self), out, r); }
 - (void)replaceCharactersInRange:(NSRange)r withString:(NSString *)str {
+  MUTATE;
   CHECK_RANGE(r, _length);
   if (!str) APXRaise(NSInvalidArgumentException, @"*** %@: nil argument", APXMethodName(self, _cmd));
   APXBuf b = buf_of(self);
@@ -362,7 +360,11 @@ static void set_buf(__NSCFMutableString *s, const APXBuf *b) {
   APXStrClose(&v);
   set_buf(self, &b);
 }
+- (void)insertString:(NSString *)str atIndex:(NSUInteger)i { MUTATE; [super insertString:str atIndex:i]; }
+- (void)deleteCharactersInRange:(NSRange)r { MUTATE; [super deleteCharactersInRange:r]; }
+- (void)setString:(NSString *)str { MUTATE; [super setString:str]; }
 - (void)appendString:(NSString *)str {
+  MUTATE;
   if (!str) APXRaise(NSInvalidArgumentException, @"*** %@: nil argument", APXMethodName(self, _cmd));
   if (str == self) { [self replaceCharactersInRange:NSMakeRange(_length, 0) withString:str]; return; }
   APXBuf b = buf_of(self);
@@ -370,6 +372,7 @@ static void set_buf(__NSCFMutableString *s, const APXBuf *b) {
   set_buf(self, &b);
 }
 - (void)appendFormat:(NSString *)format, ... {
+  MUTATE;
   APXBuf b = {0};
   va_list args;
   va_start(args, format);
@@ -382,6 +385,7 @@ static void set_buf(__NSCFMutableString *s, const APXBuf *b) {
   APXBufFree(&b);
 }
 - (id)copyWithZone:(NSZone *)zone {
+  if (!(_flags & MUTABLE)) return [self retain];
   return !_length ? @"" : _flags & WIDE_BIT ? make16(_bytes, _length) : make(_bytes, _length, NO);
 }
 @end
@@ -901,7 +905,7 @@ static NSStringEncoding guess_encoding(NSData *d) {
   NSUInteger n = [self length];
   CHECK_RANGE(r, n);
   if (!r.length) return @"";
-  if (r.length == n && object_getClass(self) == [__NSCFString class]) return [[self retain] autorelease];
+  if (r.length == n && is_layout(self) && !(L(self)->flags & MUTABLE)) return [[self retain] autorelease];
   APXStr v = APXStrOpen(self);
   NSString *s =
       v.w ? APXStringUTF16(v.w + r.location, r.length) : APXStringASCII((const char *)v.a + r.location, r.length);
@@ -947,7 +951,7 @@ static NSStringEncoding guess_encoding(NSData *d) {
 
 @implementation NSMutableString
 + (id)allocWithZone:(NSZone *)zone {
-  return class_createInstance(self == [NSMutableString class] ? [__NSCFMutableString class] : self, 0);
+  return class_createInstance(self == [NSMutableString class] ? [__NSCFString class] : self, 0);
 }
 - (void)replaceCharactersInRange:(NSRange)r withString:(NSString *)s {
   APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));

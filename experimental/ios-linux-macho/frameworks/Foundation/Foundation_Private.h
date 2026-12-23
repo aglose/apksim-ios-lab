@@ -91,7 +91,15 @@ FOUNDATION_EXPORT id _Nullable APXPlistCopy(id plist, BOOL mutable, BOOL leaves)
 FOUNDATION_EXPORT NSArray<NSString *> *APXCallSymbols(NSArray<NSNumber *> *_Nullable addresses);
 
 // What each public class with constant data is matched by.
-@interface __NSCFConstantString : NSConstantString
+@interface __NSCFString : NSMutableString {  // the immutable ones too, as on iOS: they raise when they are to change
+  @package
+  uint64_t _flags;
+  void *_bytes;
+  NSUInteger _length;
+  NSUInteger _more;  // the hash of an immutable one; of a mutable one the units allocated, one more than can be used
+}
+@end
+@interface __NSCFConstantString : __NSCFString
 @end
 @interface __NSCFBoolean : NSNumber
 @end
