@@ -90,10 +90,6 @@ typedef NS_OPTIONS(NSUInteger, UIRemoteNotificationType) {
 - (void)registerForRemoteNotifications;
 - (void)unregisterForRemoteNotifications;
 @property(nonatomic, readonly, getter=isRegisteredForRemoteNotifications) BOOL registeredForRemoteNotifications;
-- (void)registerUserNotificationSettings:(UIUserNotificationSettings *)notificationSettings;
-@property(nonatomic, readonly) UIUserNotificationSettings *currentUserNotificationSettings;
-- (void)registerForRemoteNotificationTypes:(UIRemoteNotificationType)types;
-@property(nonatomic, readonly) UIRemoteNotificationType enabledRemoteNotificationTypes;
 - (void)beginReceivingRemoteControlEvents;
 - (void)endReceivingRemoteControlEvents;
 @property(nonatomic, copy) NSArray<UIApplicationShortcutItem *> *shortcutItems;
@@ -101,6 +97,12 @@ typedef NS_OPTIONS(NSUInteger, UIRemoteNotificationType) {
 - (void)setAlternateIconName:(NSString *)alternateIconName
            completionHandler:(void (^)(NSError *error))completionHandler;
 @property(nonatomic, readonly) NSString *alternateIconName;
+@end
+@interface UIApplication (UIUserNotificationSettings)
+- (void)registerUserNotificationSettings:(UIUserNotificationSettings *)notificationSettings;
+@property(nonatomic, readonly) UIUserNotificationSettings *currentUserNotificationSettings;
+- (void)registerForRemoteNotificationTypes:(UIRemoteNotificationType)types;
+@property(nonatomic, readonly) UIRemoteNotificationType enabledRemoteNotificationTypes;
 @end
 
 @protocol UIApplicationDelegate <NSObject>

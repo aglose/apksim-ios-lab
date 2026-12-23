@@ -272,7 +272,7 @@ BOOL ApxTellLocalNotification(UNNotificationRequest *request, NSString *action, 
 @end
 
 // ---- Asking for permission ----
-@implementation UIApplication (ApxUserNotificationSettings)
+@implementation UIApplication (UIUserNotificationSettings)
 - (void)registerUserNotificationSettings:(UIUserNotificationSettings *)settings {
   UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
   NSMutableSet *categories = [NSMutableSet set];
