@@ -652,7 +652,7 @@ static void *first_frame_thread(void *arg) {
 // ---- Launch ----
 static const char usage[] =
     "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip\n"
-    "Runs an unencrypted arm64 iOS app written in Objective-C on Linux, without a Mac.\n"
+    "Runs an unencrypted arm64 iOS app written in Objective-C or Swift on Linux, without a Mac.\n"
     "  --control PORT|auto            TCP control channel (docs/internals/ios-protocol.md)\n"
     "  --control-bind ADDR            address to listen on (default 127.0.0.1)\n"
     "  --control-token-file FILE      ask for `auth TOKEN` first\n"

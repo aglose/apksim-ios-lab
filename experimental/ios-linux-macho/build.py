@@ -354,6 +354,9 @@ def main():
         if a not in ("host", "frameworks", "cxx", "apps", "thirdparty") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
+        if folder.name not in args and not (OUT / "swift" / "lib" / "libswiftCore.dylib").exists() and any(folder.rglob("*.swift")):
+            print(f"build.py: left out {folder.name}, which is written in Swift: `swift/build.py` makes the libraries for it first", file=sys.stderr)
+            continue
         print(f"built {build_app(folder)}")
 
 

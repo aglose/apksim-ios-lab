@@ -70,6 +70,10 @@ def main():
     third = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "thirdparty" / "apps").glob("*/check.py"))}
     tests.update({n: t for n, t in third.items() if t[1].exists() or n in a.names})
     tests.update({c.stem: (c, HERE / "fixtures" / (c.stem + ".ipa")) for c in sorted((HERE / "tests" / "fixtures").glob("*.py"))})
+    for n, (c, ipa) in list(tests.items()):  # build.py leaves these out where Swift's libraries are not built
+        if n not in a.names and not ipa.exists() and any(c.parent.rglob("*.swift")) and c.parent.parent.name == "apps":
+            print(f"SKIP {n}: not built, for want of Swift's libraries (swift/build.py)", flush=True)
+            del tests[n]
     unknown = [n for n in a.names if n not in tests]
     if unknown:
         sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")

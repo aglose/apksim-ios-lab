@@ -1,10 +1,10 @@
 # iOS apps on Linux
 
-Runs unmodified arm64 iOS apps written in Objective-C or Objective-C++ with UIKit in an ordinary Linux container: no Mac,
+Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift with UIKit in an ordinary Linux container: no Mac,
 no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
 channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
-**What it does not run:** apps with Swift or SwiftUI code (most new apps), App Store builds (encrypted) and simulator
+**What it does not run:** apps that need a Swift library which is not there yet ("Swift" below), App Store builds (encrypted) and simulator
 builds (x86_64 or `iphonesimulator`). Each is refused at start with a sentence that says so and what to use instead: the
 `uikitmac` and `coresim` backends on a Mac (docs/ios.md). OpenGL ES, Metal, WebKit pages, maps and video are not there
 either; see "Gaps".
@@ -67,10 +67,38 @@ still put it into an array or a set. A missing class whose name ends in `View` o
   is refused with a sentence. From then on an Objective-C exception is a C++ one, as on iOS, so `@catch (...)` and
   `catch (...)` see both. Its locales are `C` and `C.UTF-8`: other names with UTF-8 get the latter, with a gap. Not there:
   the time zones of `<chrono>`, and exceptions thrown by other languages' runtimes.
+- `swift/`: Swift's own libraries, compiled for arm64 iOS from the open-source release ("Swift" below).
 - `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well.
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
+
+## Swift
+An app written in Swift binds to the libraries in `/usr/lib/swift` by their mangled names, so the ones here are compiled from the
+sources that Apple's are: `swift/build.py` takes the Swift project's release 6.2.4 (`swift/fetch.py`: the toolchain for Linux and the
+sources, 1 GB to download and 3.6 GB unpacked, checked by SHA-256, not in this repository) and makes `libswiftCore`,
+`libswift_Concurrency`, `SwiftOnoneSupport` (debug builds), `_RegexParser`, `_StringProcessing`, `RegexBuilder`, `Synchronization`,
+`Observation`, `Distributed` and `_Builtin_float`, in `build/swift/lib`. It takes some ten minutes; each step is done again only when a file that it read has
+changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
+links one. The copies that an app brings for older systems are not used. Three places of the sources are changed when they are compiled
+(`PATCHES` in `swift/build.py`): how much of an object's first word is its class, how the runtime makes the object that boxes a Swift value for
+Objective-C, and the unit of the clock that timers use.
+
+- **What is checked.** `swift/check_abi.py` compares the names that the libraries export with the lists that the Swift project keeps of
+  Apple's (`test/abi`, macOS on arm64). One that is missing fails it, unless `swift/abi-accepted.txt` has it with the reason: only
+  directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
+  programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
+  the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
+  `tests/swift_suite.py` runs the Swift project's own tests of its library and runtime.
+- **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
+  are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
+  `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
+  know the frames of asynchronous functions; the trace goes on with `awaited by:`. A fatal error's message is the reason of exit 134.
+- **What is refused.** An app that links another library of `/usr/lib/swift`, or a framework that exists only for Swift: at start, with its
+  name. A Swift library that is there but lacks a constant or a type that the app uses is refused too; a missing function is a gap when it is called.
+- **Work on it.** `python3 swift/build.py [LIBRARY...]` before `build.py apps`; `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
+  (`toolchain/`) and the sources (`swift-src/`, `string-processing/`) already. A test app's `.swift` files need no more than being there;
+  `build.py --help` has the files that change how.
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
 emoji, Chinese and Japanese too, which also stand in for PingFang, Hiragino, Apple SD Gothic Neo and Apple Color Emoji:
@@ -89,6 +117,8 @@ differ from CLDR (English medium dates joined with "at"), both say so.
 python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
+python3 swift/build.py && python3 swift/check_abi.py   # Swift's libraries, which the apps with Swift need; fetches 1 GB once
+./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: some 380, an hour under emulation
 python3 build.py cxx                  # libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
