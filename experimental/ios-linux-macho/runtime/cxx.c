@@ -1,20 +1,16 @@
 // What C++ code needs of the system beyond libc.c and system.c: exit handlers, thread_local destructors, dyld's list of
-// images, locales with the functions that take one, and wide characters. libc++ and libc++abi are a dylib of their own (build.py cxx), which
-// macho.c loads for the apps that link it.
+// images, locales with the functions that take one, and wide characters. libc++ and libc++abi are a dylib of their own
+// (build.py cxx), which macho.c loads for the apps that link it.
 #undef _FORTIFY_SOURCE
 #include "host.h"
 
-#include <dirent.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <langinfo.h>
 #include <limits.h>
 #include <linux/futex.h>
 #include <locale.h>
-#include <math.h>
 #include <nl_types.h>
 #include <stdarg.h>
-#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>

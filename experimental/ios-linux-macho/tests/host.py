@@ -81,6 +81,13 @@ def build():
     (app / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>Nested</key><dict><key>CFBundleExecutable</key>'
                                     "<string>wrong</string></dict><key>CFBundleExecutable</key><string>HostCheck</string>"
                                     "<key>CFBundleIdentifier</key><string>dev.apksim.hostcheck</string></dict></plist>")
+    bare = DIR / "NoImports.app"  # a fixup table without a single name in it
+    bare.mkdir(exist_ok=True)
+    (bare / "main.c").write_text("int main(void) { return 5; }\n")
+    subprocess.run([str(c) for c in [*cc, "-c", bare / "main.c", "-o", DIR / "bare.o"]], check=True)
+    subprocess.run([str(c) for c in [*link, "-e", "_main", "-o", bare / "NoImports", DIR / "bare.o"]], check=True)
+    (bare / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NoImports</string>'
+                                     "<key>CFBundleIdentifier</key><string>dev.apksim.noimports</string></dict></plist>")
     print(f"built {app}")
 
 
@@ -160,6 +167,8 @@ def run():
     for kind, status, wants, never in CXX:
         rc, text = launch(app=DIR / "CxxCheck.app", HOSTCHECK_CRASH=kind)
         check(f"C++: {kind}", rc == status and in_order(text, wants) and never not in text, f"status {rc}, wanted {status}, {wants} and not {never!r}\n{text}")
+    rc, text = launch(app=DIR / "NoImports.app")
+    check("an app that imports nothing", rc == 5, f"status {rc}\n{text}")
     rc, text = launch(app=DIR / "CxxCheck.app", APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")
     check("C++ without the library", rc == 1 and "needs the C++ library, and this installation of the runner has no /nowhere/libc++.1.dylib" in text, f"status {rc}\n{text}")
     rc, text = launch(APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")
