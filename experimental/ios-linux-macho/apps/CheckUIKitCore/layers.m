@@ -414,6 +414,67 @@ static void explicitly(void) {
   CHECK(fabsf(c[0] - 0.42f) < 1e-6 && c[1] == 0, "ease in, ease out", "%g %g", c[0], c[1]);
 }
 
+// Trees of layers are made and drawn on other threads while the main one commits its own.
+static BOOL drawsElsewhere(int seed) {
+  CALayer *all = box(0, 0, 40, 40, [UIColor whiteColor]), *deep = all;
+  for (int i = 0; i < 20; i++) {
+    CALayer *next = box(0, 0, 40, 40, i % 2 ? [UIColor redColor] : [UIColor blueColor]);
+    [deep addSublayer:next];
+    deep = i % 3 ? next : all;
+  }
+  CAShapeLayer *half = [CAShapeLayer layer];
+  half.path = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 40, 20)].CGPath;
+  all.mask = half;
+  UIView *view = [[UIView alloc] initWithFrame:CGRectMake(20, 0, 20, 40)];
+  view.backgroundColor = [UIColor greenColor];
+  [all addSublayer:view.layer];
+  if (seed % 4 == 0) {
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    a.toValue = @0;
+    [deep addAnimation:a forKey:@"fade"];
+  }
+  Px left = pixelOf(all, 5, 5), right = pixelOf(all, 25, 5), below = pixelOf(all, 5, 30);
+  return like(left, 255, 0, 0, 255) && like(right, 0, 255, 0, 255) && like(below, 0, 0, 0, 0);
+}
+static void elsewhere(void) {
+  __block int wrong = 0;
+  __block UIUserInterfaceStyle inside = 0;
+  dispatch_group_t group = dispatch_group_create();
+  dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  dispatch_group_async(group, queue, ^{
+    UITraitCollection *dark = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark];
+    [dark performAsCurrentTraitCollection:^{
+      inside = [UITraitCollection currentTraitCollection].userInterfaceStyle;
+    }];
+  });
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  CHECK(inside == UIUserInterfaceStyleDark, "every thread has current traits", "%d", (int)inside);
+  for (int t = 0; t < 3; t++) {
+    dispatch_group_async(group, queue, ^{
+      for (int i = 0; i < 150; i++) {
+        @autoreleasepool {
+          if (!drawsElsewhere(i)) __sync_fetch_and_add(&wrong, 1);
+        }
+      }
+    });
+  }
+  CALayer *l = box(0, 0, 50, 50, nil);
+  [stage.layer addSublayer:l];
+  while (dispatch_group_wait(group, DISPATCH_TIME_NOW)) {
+    @autoreleasepool {
+      for (int i = 0; i < 20; i++) [l addSublayer:box(i, i, 5, 5, [UIColor redColor])];
+      [CATransaction begin];
+      [CATransaction setDisableActions:YES];
+      l.sublayers = nil;
+      [CATransaction commit];
+      [CATransaction flush];
+    }
+  }
+  spin(0);
+  CHECK(!wrong, "layers drawn on other threads", "%d pictures of 450 are wrong", wrong);
+  [l removeFromSuperlayer];
+}
+
 static void places(void) {
   CALayer *p = box(10, 10, 100, 100, nil), *c = box(20, 20, 50, 50, nil), *top = box(30, 30, 50, 50, nil);
   [p addSublayer:c];
@@ -434,4 +495,5 @@ void layers(void) {
   places();
   implicit();
   explicitly();
+  elsewhere();
 }

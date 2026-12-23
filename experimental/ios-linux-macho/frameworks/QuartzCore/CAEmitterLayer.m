@@ -2,6 +2,7 @@
 // any moment it is drawn at; stepping only adds the particles born since and drops the dead ones. z is left out.
 #import "QuartzCore_Private.h"
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 
 #define MOST 5000  // particles of one layer
@@ -113,6 +114,7 @@ static double sizeOf(ApxParticle *p, double t) { return p->_size + p->_cell.scal
 
 // ---- CAEmitterLayer ----
 static NSHashTable<CAEmitterLayer *> *gEmitters;
+static pthread_mutex_t gEmittersLock = PTHREAD_MUTEX_INITIALIZER;  // layers are also made on other threads
 
 @implementation CAEmitterLayer {
   NSArray<CAEmitterCell *> *_emitterCells;
@@ -190,8 +192,10 @@ SET(CGFloat, emitterDepth, EmitterDepth, old == value)
   _emitterCells = [cells copy];
   if (_model) return;
   if (cells.count) {
+    pthread_mutex_lock(&gEmittersLock);
     if (!gEmitters) gEmitters = [NSHashTable weakObjectsHashTable];
     [gEmitters addObject:self];
+    pthread_mutex_unlock(&gEmittersLock);
   }
   ApxCASetDirty();
 }
@@ -449,7 +453,10 @@ static cairo_surface_t *pictureOf(CAEmitterCell *cell) {
 
 int ApxEmittersState(void) {
   int state = 0;
-  for (CAEmitterLayer *l in gEmitters.allObjects) {
+  pthread_mutex_lock(&gEmittersLock);
+  NSArray<CAEmitterLayer *> *all = gEmitters.allObjects;
+  pthread_mutex_unlock(&gEmittersLock);
+  for (CAEmitterLayer *l in all) {
     if (!ApxLayerRoot(l)->_isRoot) continue;
     [l _apxStep];
     BOOL shown = YES;

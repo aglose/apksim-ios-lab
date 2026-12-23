@@ -53,8 +53,8 @@ typedef struct {
   double _shadowKey[8];
   CGPathRef _shadowCachePath;      // the path it was made from, NULL for the outline of the bounds
   CGPoint _shadowOrigin;
-  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1,
-      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
+  BOOL _committed;  // apart from the bits below, because the main thread sets it on another thread's layers too
+  unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
       _movesFirst : 1;  // setFrame: is between the position and the bounds
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.
@@ -99,7 +99,7 @@ typedef struct {
  @package
   CAAnimation *_anim;
   NSString *_key;
-  __unsafe_unretained CALayer *_layer;  // the layer ends its records when it goes away
+  __weak CALayer *_layer;  // the layer ends its records when it goes away, perhaps on another thread
   double _added, _begin;  // the layer's time when it was added and when it begins (scaled); NAN until the commit
   double _scale;          // ApxAnimScale when it was added
   double _since;          // how long ago it ended, while a late frame puts several in order

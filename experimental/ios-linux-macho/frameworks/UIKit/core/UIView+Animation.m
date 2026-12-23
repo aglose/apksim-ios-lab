@@ -6,7 +6,7 @@
 #include <string.h>
 
 BOOL ApxViewAnimationActive;
-static NSMutableArray<ApxAnimState *> *gStack;
+static NSMutableArray<ApxAnimState *> *gStack;  // the main thread's; views made on another one do not animate
 static BOOL gDisabled;
 
 @implementation ApxAnimState
@@ -15,8 +15,9 @@ static BOOL gDisabled;
 @end
 
 static BOOL animates(ApxAnimState *s) { return s && s->_enabled && !gDisabled && (s->_duration > 0 || s->_clock); }
-ApxAnimState *ApxAnimCurrent(void) { return gStack.lastObject; }
+ApxAnimState *ApxAnimCurrent(void) { return apx_is_main_thread() ? gStack.lastObject : nil; }
 void ApxAnimPush(ApxAnimState *s) {
+  if (!apx_is_main_thread()) return;
   if (!gStack) gStack = [NSMutableArray array];
   [gStack addObject:s];
   ApxViewAnimationActive = animates(s);
@@ -28,12 +29,16 @@ static void complete(ApxAnimState *s) {
   s->_completion = nil;
   if (done) done(s->_allFinished);
 }
+static void closeState(ApxAnimState *s) {
+  s->_closed = YES;
+  if (!s->_pending && s->_completion) dispatch_async(dispatch_get_main_queue(), ^{ complete(s); });
+}
 void ApxAnimPop(void) {
+  if (!apx_is_main_thread()) return;
   ApxAnimState *s = gStack.lastObject;
   [gStack removeLastObject];
   ApxViewAnimationActive = animates(gStack.lastObject);
-  s->_closed = YES;
-  if (!s->_pending && s->_completion) dispatch_async(dispatch_get_main_queue(), ^{ complete(s); });
+  closeState(s);
 }
 
 static CAMediaTimingFunction *curveFor(UIViewAnimationCurve c) {
@@ -225,7 +230,8 @@ static ApxAnimState *makeState(double duration, double delay, UIViewAnimationOpt
 static void run(ApxAnimState *s, void (^block)(void)) {
   ApxAnimPush(s);
   if (block) block();
-  ApxAnimPop();
+  if (apx_is_main_thread()) ApxAnimPop();
+  else closeState(s);
 }
 
 @implementation UIView (UIViewAnimation)
@@ -310,7 +316,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
 }
 + (void)setAnimationsEnabled:(BOOL)enabled {
   gDisabled = !enabled;
-  ApxViewAnimationActive = animates(ApxAnimCurrent());
+  if (apx_is_main_thread()) ApxViewAnimationActive = animates(gStack.lastObject);
 }
 + (BOOL)areAnimationsEnabled {
   ApxAnimState *s = ApxAnimCurrent();

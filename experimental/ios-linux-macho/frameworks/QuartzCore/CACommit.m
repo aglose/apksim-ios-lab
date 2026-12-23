@@ -15,15 +15,15 @@ static ApxTimer *gTimer;
 static NSMutableArray<CADisplayLink *> *gLinks;
 
 static void runCommit(void *unused) {
-  gScheduled = 0;
+  __atomic_store_n(&gScheduled, 0, __ATOMIC_SEQ_CST);
   @autoreleasepool {
     ApxCACommit();
   }
 }
 void ApxCASetDirty(void) {
   gNeedsRender = 1;
-  if (gScheduled) return;
-  gScheduled = 1;
+  // Another thread that makes a tree of layers comes here as well.
+  if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
 }
 void ApxCANeedsRender(void) { gNeedsRender = 1; }

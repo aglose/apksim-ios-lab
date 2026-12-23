@@ -289,11 +289,12 @@ id ApxLayerValueToAnimate(CALayer *layer, NSString *path) {
   id value = ApxLayerValue(layer, path);
   if (value || !layer || !mayBeNil(path) || keyCode(path) == kShadowPath) return value;
   static CGColorRef clear;
-  if (!clear) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
     clear = CGColorCreate(rgb, (CGFloat[]){0, 0, 0, 0});
     CGColorSpaceRelease(rgb);
-  }
+  });
   return (__bridge id)clear;
 }
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {

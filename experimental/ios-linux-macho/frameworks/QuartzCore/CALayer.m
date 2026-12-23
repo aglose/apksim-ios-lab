@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #include <ctype.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -72,7 +73,8 @@ static NSSet *animatableKeys(void) {
 // The action has to be found before the change (it starts from the old value) and run after it.
 id<CAAction> ApxLayerWillChange(CALayer *l, NSString *key) {
   if (l->_model) return nil;
-  if (l->_view && !l->_delegateHasActions && !l->_ownActions && !ApxViewAnimationActive) return nil;
+  if (l->_view && !l->_delegateHasActions && !l->_ownActions && !(ApxViewAnimationActive && apx_is_main_thread()))
+    return nil;
   if ([CATransaction disableActions]) return nil;
   id<CAAction> a = [l actionForKey:key];
   return a == (id)[NSNull null] ? nil : a;
@@ -99,16 +101,23 @@ static void markUp(CALayer *l, BOOL layout, BOOL display) {
   }
 }
 
-// Layers put into a tree since the last commit: a change to one of them is not animated by itself.
+// Layers put into a tree since the last commit: a change to one of them is not animated by itself. Trees are also made
+// on other threads, to be drawn there.
 static NSMutableArray<CALayer *> *gFresh;
+static pthread_mutex_t gFreshLock = PTHREAD_MUTEX_INITIALIZER;
 void ApxLayersCommitted(void) {
-  for (CALayer *l in gFresh) l->_committed = 1;
-  [gFresh removeAllObjects];
+  pthread_mutex_lock(&gFreshLock);
+  NSArray<CALayer *> *fresh = gFresh;
+  gFresh = nil;
+  pthread_mutex_unlock(&gFreshLock);
+  for (CALayer *l in fresh) l->_committed = YES;
 }
 static void addFresh(CALayer *l) {
+  l->_committed = NO;
+  pthread_mutex_lock(&gFreshLock);
   if (!gFresh) gFresh = [NSMutableArray array];
-  l->_committed = 0;
   [gFresh addObject:l];
+  pthread_mutex_unlock(&gFreshLock);
 }
 
 CALayer *ApxLayerRoot(CALayer *l) {
@@ -271,11 +280,12 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
     _v.doubleSided = 1;
     _v.allowsGroupOpacity = 1;
     static CGColorRef black;
-    if (!black) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
       CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
       black = CGColorCreate(space, (CGFloat[]){0, 0, 0, 1});
       CGColorSpaceRelease(space);
-    }
+    });
     _borderColor = CGColorRetain(black);
     _shadowColor = CGColorRetain(black);
     Class c = [self class];
@@ -930,10 +940,11 @@ void ApxCALayoutTree(CALayer *l) {
 // ---- Display ----
 BOOL ApxLayerHasDrawing(CALayer *l) {
   static IMP draw, display;
-  if (!draw) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
     draw = class_getMethodImplementation([CALayer class], @selector(drawInContext:));
     display = class_getMethodImplementation([CALayer class], @selector(display));
-  }
+  });
   id d = l->_delegate;
   if (l->_view) {
     if ([(id<ApxLayerView>)l->_view _apxDrawsLayer]) return YES;

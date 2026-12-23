@@ -1,5 +1,6 @@
 #import "QuartzCore_Private.h"
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,20 +18,43 @@ double ApxAnimScale = 1;
 
 // Animations that have not ended, in the order they were added; a layer's own list also has those kept after their end.
 static NSMutableArray<ApxAnimRecord *> *gRecords;
+// For them and the calls below: layers with animations are also made and let go on other threads.
+static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
+static void keep(ApxAnimRecord *r) {
+  pthread_mutex_lock(&gLock);
+  if (!gRecords) gRecords = [NSMutableArray array];
+  [gRecords addObject:r];
+  pthread_mutex_unlock(&gLock);
+}
+static void drop(ApxAnimRecord *r) {
+  pthread_mutex_lock(&gLock);
+  [gRecords removeObjectIdenticalTo:r];
+  pthread_mutex_unlock(&gLock);
+}
+static NSArray<ApxAnimRecord *> *records(void) {
+  pthread_mutex_lock(&gLock);
+  NSArray *all = gRecords.count ? [gRecords copy] : nil;
+  pthread_mutex_unlock(&gLock);
+  return all;
+}
 
 // ---- Callbacks, on a later turn of the main loop ----
 static NSMutableArray<void (^)(void)> *gCalls;
 static void runCalls(void *unused) {
+  pthread_mutex_lock(&gLock);
   NSArray *calls = gCalls;
   gCalls = nil;
+  pthread_mutex_unlock(&gLock);
   for (void (^call)(void) in calls) call();
 }
 static void later(void (^call)(void)) {
+  pthread_mutex_lock(&gLock);
   if (!gCalls) {
     gCalls = [NSMutableArray array];
     apx_main_async(runCalls, NULL);
   }
   [gCalls addObject:[call copy]];
+  pthread_mutex_unlock(&gLock);
 }
 static void tellStarted(ApxAnimRecord *r) {
   id<CAAnimationDelegate> d = r->_anim->_delegate;
@@ -356,8 +380,9 @@ CATransition *ApxLayerTransition(CALayer *l, double now, double *progress) {
 static BOOL inTree(CALayer *l) { return ApxLayerRoot(l)->_isRoot; }
 static void end(ApxAnimRecord *r, BOOL finished) {
   r->_over = YES;
-  [gRecords removeObjectIdenticalTo:r];
-  if (!finished || r->_anim->_removedOnCompletion) [r->_layer->_anims removeObjectIdenticalTo:r];
+  drop(r);
+  CALayer *l = r->_layer;
+  if (l && (!finished || r->_anim->_removedOnCompletion)) [l->_anims removeObjectIdenticalTo:r];
   tellEnded(r, finished);
   ApxCANeedsRender();
 }
@@ -372,8 +397,10 @@ static void release(ApxAnimRecord *r) {
   ApxTransactionAnimationEnded(list);
 }
 void ApxAnimationsCommit(double now) {
-  for (ApxAnimRecord *r in [gRecords copy]) {
-    BOOL shown = inTree(r->_layer);
+  for (ApxAnimRecord *r in records()) {
+    CALayer *l = r->_layer;
+    if (!l) continue;
+    BOOL shown = inTree(l);
     if (r->_started) {
       if (!shown) end(r, NO);
       continue;
@@ -383,7 +410,7 @@ void ApxAnimationsCommit(double now) {
       continue;
     }
     CAAnimation *a = r->_anim;
-    r->_added = ApxLayerTime(r->_layer, now);
+    r->_added = ApxLayerTime(l, now);
     double wait = a->_apxDelay > 0 ? a->_apxDelay : a->_beginTime == 0 ? 0 : a->_beginTime - r->_added;
     r->_begin = r->_added + wait * r->_scale;
     r->_started = YES;
@@ -393,12 +420,13 @@ void ApxAnimationsCommit(double now) {
 void ApxAnimationsStep(double now) {
   // After a frame that came late several may be over: they end in the order they would have ended in.
   NSMutableArray<ApxAnimRecord *> *over = nil;
-  for (ApxAnimRecord *r in gRecords) {
+  for (ApxAnimRecord *r in records()) {
     CAAnimation *a = r->_anim;
-    if (!r->_started || r->_over || a->_apxClock) continue;
+    CALayer *l = r->_layer;
+    if (!l || !r->_started || r->_over || a->_apxClock) continue;
     double total = totalLength(a, a->_duration);
     if (total == HUGE_VAL) continue;
-    double since = ownTime(r, ApxLayerTime(r->_layer, now)) - total;
+    double since = ownTime(r, ApxLayerTime(l, now)) - total;
     if (since < -1e-6) continue;
     r->_since = since * (r->_scale > 0 ? r->_scale : 1) / (a->_speed > 0 ? a->_speed : 1);
     if (!over) over = [NSMutableArray array];
@@ -416,7 +444,7 @@ void ApxAnimationsStep(double now) {
 }
 int ApxAnimationsState(void) {
   int state = 0;
-  for (ApxAnimRecord *r in gRecords) {
+  for (ApxAnimRecord *r in records()) {
     if (!r->_started) continue;
     CAAnimation *a = r->_anim;
     BOOL ends = a->_apxClock ? a->_apxClock->_rate != 0 : totalLength(a, a->_duration) != HUGE_VAL;
@@ -430,7 +458,7 @@ void ApxLayerEndAll(CALayer *l) {
   NSArray *list = l->_anims;
   l->_anims = nil;
   for (ApxAnimRecord *r in list) {
-    [gRecords removeObjectIdenticalTo:r];
+    drop(r);
     r->_over = YES;
     tellEnded(r, NO);
   }
@@ -457,8 +485,7 @@ void ApxLayerEndAll(CALayer *l) {
   }
   if (!_anims) _anims = [NSMutableArray array];
   [_anims addObject:r];
-  if (!gRecords) gRecords = [NSMutableArray array];
-  [gRecords addObject:r];
+  keep(r);
   ApxCASetDirty();
 }
 - (void)removeAnimationForKey:(NSString *)key {
