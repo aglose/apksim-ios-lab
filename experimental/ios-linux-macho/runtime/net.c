@@ -12,7 +12,7 @@
 enum { TIMED_OUT = -1001, OFFLINE = -1009, CANCELLED = -999, LOST = -1005 };
 
 // Idle multi handles: each keeps its connections open for the next request, and its loaded CA store.
-typedef struct Pooled { struct Pooled *next; CURLM *multi; double since; } Pooled;
+typedef struct Pooled { struct Pooled *next; CURLM *multi; double since; int64_t key; } Pooled;
 static Pooled *pool;
 static CURLSH *share;  // DNS and TLS sessions
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER, share_locks[CURL_LOCK_DATA_LAST];
@@ -28,18 +28,20 @@ static void init(void) {
   curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
   curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
 }
-static CURLM *take_multi(void) {
+static CURLM *take_multi(int64_t key) {
   pthread_mutex_lock(&lock);
-  Pooled *p = pool;
-  if (p) pool = p->next;
+  Pooled **at = &pool;
+  while (*at && (*at)->key != key) at = &(*at)->next;
+  Pooled *p = *at;
+  if (p) *at = p->next;
   pthread_mutex_unlock(&lock);
   CURLM *m = p ? p->multi : curl_multi_init();
   free(p);
   return m;
 }
-static void give_multi(CURLM *m) {
+static void give_multi(CURLM *m, int64_t key) {
   Pooled *p = malloc(sizeof *p);
-  *p = (Pooled){NULL, m, apx_now()};
+  *p = (Pooled){NULL, m, apx_now(), key};
   pthread_mutex_lock(&lock);
   p->next = pool;
   pool = p;
@@ -163,7 +165,6 @@ static int on_connected(void *u, char *ip, char *local, int port, int lport) {
 static int code_of(CURLcode c, long verify) {
   switch (c) {
     case CURLE_OK: return 0;
-    case CURLE_UNSUPPORTED_PROTOCOL: return -1002;
     case CURLE_URL_MALFORMAT: return -1000;
     case CURLE_COULDNT_RESOLVE_HOST: return -1003;
     case CURLE_COULDNT_RESOLVE_PROXY: case CURLE_COULDNT_CONNECT: case CURLE_PROXY: return -1004;
@@ -175,7 +176,7 @@ static int code_of(CURLcode c, long verify) {
     case CURLE_SSL_CACERT_BADFILE: return -1202;
     case CURLE_WRITE_ERROR: case CURLE_ABORTED_BY_CALLBACK: return CANCELLED;
     case CURLE_BAD_CONTENT_ENCODING: return -1015;
-    case CURLE_WEIRD_SERVER_REPLY: return -1017;
+    case CURLE_WEIRD_SERVER_REPLY: case CURLE_UNSUPPORTED_PROTOCOL: return -1017;  // the latter: no status line
     case CURLE_GOT_NOTHING: case CURLE_RECV_ERROR: case CURLE_SEND_ERROR: case CURLE_PARTIAL_FILE: case CURLE_SEND_FAIL_REWIND:
     case CURLE_HTTP2: case CURLE_HTTP2_STREAM: return LOST;
     default: return -1;
@@ -269,11 +270,12 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   SET(XFERINFODATA, &t);
   if (s->trust) {
     SET(CERTINFO, 1L);
+    SET(SSL_SESSIONID_CACHE, 0L);  // a resumed session brings no certificates
     SET(PREREQFUNCTION, on_connected);
     SET(PREREQDATA, &t);
   }
 
-  CURLM *multi = take_multi();
+  CURLM *multi = take_multi(s->connections);
   curl_multi_add_handle(multi, t.curl);
   int error = 0, running = 1;
   CURLcode done = CURLE_OK;
@@ -298,7 +300,7 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   curl_multi_remove_handle(multi, t.curl);
   curl_easy_cleanup(t.curl);
   curl_slist_free_all(headers);
-  give_multi(multi);
+  give_multi(multi, s->connections);
   free(t.head);
   return error;
 }

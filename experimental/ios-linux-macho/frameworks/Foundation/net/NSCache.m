@@ -26,34 +26,34 @@
     _lock = [[NSRecursiveLock alloc] init];
     _name = @"";
     _evictsDiscarded = YES;
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lowMemory:)
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxLowMemory:)
                                                name:@"UIApplicationDidReceiveMemoryWarningNotification" object:nil];
   }
   return self;
 }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
-- (void)lowMemory:(NSNotification *)n { [self removeAllObjects]; }
+- (void)_apxLowMemory:(NSNotification *)n { [self removeAllObjects]; }
 
-- (void)unlink:(__APXEntry *)e {
+- (void)_apxUnlink:(__APXEntry *)e {
   if (e->_older) e->_older->_newer = e->_newer; else _oldest = e->_newer;
   if (e->_newer) e->_newer->_older = e->_older; else _newest = e->_older;
   e->_older = e->_newer = nil;
 }
-- (void)append:(__APXEntry *)e {
+- (void)_apxAppend:(__APXEntry *)e {
   e->_older = _newest;
   if (_newest) _newest->_newer = e; else _oldest = e;
   _newest = e;
 }
-- (void)evict:(__APXEntry *)entry {
+- (void)_apxEvict:(__APXEntry *)entry {
   __APXEntry *e = entry;  // alive until the end
   if ([_delegate respondsToSelector:@selector(cache:willEvictObject:)]) [_delegate cache:self willEvictObject:e->_value];
   if ([_table objectForKey:e->_key] != e) return;  // the delegate removed it
-  [self unlink:e];
+  [self _apxUnlink:e];
   _cost -= e->_cost;
   [_table removeObjectForKey:e->_key];
 }
-- (void)trim {
-  while (_oldest && ((_countLimit && _table.count > _countLimit) || (_costLimit && _cost > _costLimit))) [self evict:_oldest];
+- (void)_apxTrim {
+  while (_oldest && ((_countLimit && _table.count > _countLimit) || (_costLimit && _cost > _costLimit))) [self _apxEvict:_oldest];
 }
 
 - (id)objectForKey:(id)key {
@@ -62,8 +62,8 @@
   __APXEntry *e = [_table objectForKey:key];
   id value = e ? e->_value : nil;
   if (e && e != _newest) {
-    [self unlink:e];
-    [self append:e];
+    [self _apxUnlink:e];
+    [self _apxAppend:e];
   }
   [_lock unlock];
   return value;
@@ -78,23 +78,23 @@
   e->_cost = cost;
   [_lock lock];
   __APXEntry *old = [_table objectForKey:key];
-  if (old) [self evict:old];
+  if (old) [self _apxEvict:old];
   [_table setObject:e forKey:key];
-  [self append:e];
+  [self _apxAppend:e];
   _cost += cost;
-  [self trim];
+  [self _apxTrim];
   [_lock unlock];
 }
 - (void)removeObjectForKey:(id)key {
   if (!key) return;
   [_lock lock];
   __APXEntry *e = [_table objectForKey:key];
-  if (e) [self evict:e];
+  if (e) [self _apxEvict:e];
   [_lock unlock];
 }
 - (void)removeAllObjects {
   [_lock lock];
-  while (_oldest) [self evict:_oldest];
+  while (_oldest) [self _apxEvict:_oldest];
   [_lock unlock];
 }
 - (NSString *)name { return _name; }
@@ -105,14 +105,14 @@
 - (void)setTotalCostLimit:(NSUInteger)n {
   [_lock lock];
   _costLimit = n;
-  [self trim];
+  [self _apxTrim];
   [_lock unlock];
 }
 - (NSUInteger)countLimit { return _countLimit; }
 - (void)setCountLimit:(NSUInteger)n {
   [_lock lock];
   _countLimit = n;
-  [self trim];
+  [self _apxTrim];
   [_lock unlock];
 }
 - (BOOL)evictsObjectsWithDiscardedContent { return _evictsDiscarded; }

@@ -71,50 +71,50 @@ enum { MaxEntityDepth = 40, MaxExpansion = 10000000 };
 - (NSString *)systemID { return _systemID; }
 - (void)abortParsing { _aborted = YES; }
 
-- (void)line:(NSInteger *)line column:(NSInteger *)column {
+- (void)_apxLine:(NSInteger *)line column:(NSInteger *)column {
   NSUInteger at = _depth ? _outerAt : _i, from = 0;
   *line = _document ? 1 : _line;
   for (NSUInteger i = 0; _document && i < at; i++) if (_document[i] == '\n') { ++*line; from = i + 1; }
   *column = _document ? at - from + 1 : _column;
 }
-- (NSInteger)lineNumber { NSInteger l, c; [self line:&l column:&c]; return l; }
-- (NSInteger)columnNumber { NSInteger l, c; [self line:&l column:&c]; return c; }
+- (NSInteger)lineNumber { NSInteger l, c; [self _apxLine:&l column:&c]; return l; }
+- (NSInteger)columnNumber { NSInteger l, c; [self _apxLine:&l column:&c]; return c; }
 
 // ---- Reading ----
-#define FAIL(n) return [self fail:n]
-- (BOOL)fail:(int)code {
+#define FAIL(n) return [self _apxFail:n]
+- (BOOL)_apxFail:(int)code {
   if (!_code) _code = code;
   return NO;
 }
 static BOOL space(unichar c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 static BOOL nameStart(unichar c) { return c < 128 ? isalpha(c) || c == '_' || c == ':' : c >= 0xc0 && c != 0xd7 && c != 0xf7 && c < 0xfffe; }
 static BOOL nameRest(unichar c) { return nameStart(c) || (c < 128 ? isdigit(c) || c == '-' || c == '.' : c == 0xb7); }
-- (BOOL)at:(const char *)text {
+- (BOOL)_apxAt:(const char *)text {
   size_t k = 0;
   for (; text[k]; k++) if (_i + k >= _n || _s[_i + k] != text[k]) return NO;
   return YES;
 }
-- (BOOL)take:(const char *)text {
-  if (![self at:text]) return NO;
+- (BOOL)_apxTake:(const char *)text {
+  if (![self _apxAt:text]) return NO;
   _i += strlen(text);
   return YES;
 }
-- (BOOL)spaces {
+- (BOOL)_apxSpaces {
   NSUInteger from = _i;
   while (_i < _n && space(_s[_i])) _i++;
   return _i > from;
 }
-- (NSString *)from:(NSUInteger)from to:(NSUInteger)to { return [NSString stringWithCharacters:_s + from length:to - from]; }
+- (NSString *)_apxFrom:(NSUInteger)from to:(NSUInteger)to { return [NSString stringWithCharacters:_s + from length:to - from]; }
 - (NSString *)name {
   NSUInteger from = _i;
   if (_i >= _n || !nameStart(_s[_i])) return nil;
   while (_i < _n && nameRest(_s[_i])) _i++;
-  return [self from:from to:_i];
+  return [self _apxFrom:from to:_i];
 }
 // The end of what `end` closes, with _i after it; NSNotFound
 - (NSUInteger)find:(const char *)end {
   for (; _i < _n; _i++) {
-    if (_s[_i] != end[0] || ![self at:end]) continue;
+    if (_s[_i] != end[0] || ![self _apxAt:end]) continue;
     NSUInteger at = _i;
     _i += strlen(end);
     return at;
@@ -127,16 +127,16 @@ static BOOL validText(const unichar *s, NSUInteger n) {
   return YES;
 }
 // After "&#"
-- (NSString *)characterReference {
-  BOOL hex = [self take:"x"];
+- (NSString *)_apxCharacterReference {
+  BOOL hex = [self _apxTake:"x"];
   uint32_t c = 0;
   NSUInteger from = _i;
   for (; _i < _n && _s[_i] < 128 && (hex ? isxdigit(_s[_i]) : isdigit(_s[_i])); _i++) {
     c = c * (hex ? 16 : 10) + (isdigit(_s[_i]) ? _s[_i] - '0' : (_s[_i] | 32) - 'a' + 10);
     if (c > 0x110000) c = 0x110000;
   }
-  if (_i == from || ![self take:";"]) return [self fail:hex ? 6 : 7], nil;
-  if (!valid(c)) return [self fail:9], nil;
+  if (_i == from || ![self _apxTake:";"]) return [self _apxFail:hex ? 6 : 7], nil;
+  if (!valid(c)) return [self _apxFail:9], nil;
   unichar u[2] = {c, 0};
   if (c >= 0x10000) {
     u[0] = 0xd7c0 + (c >> 10);
@@ -149,24 +149,24 @@ static NSString *predefined(NSString *name) {
        : [name isEqualToString:@"quot"] ? @"\"" : [name isEqualToString:@"apos"] ? @"'" : nil;
 }
 // After "&"; nil after a mistake
-- (NSString *)entityName {
+- (NSString *)_apxEntityName {
   NSString *name = [self name];
-  if (!name) return [self fail:68], nil;
-  if (![self take:";"]) return [self fail:23], nil;
+  if (!name) return [self _apxFail:68], nil;
+  if (![self _apxTake:";"]) return [self _apxFail:23], nil;
   return name;
 }
 // A delegate's answer for an entity that the document does not declare; nil with _code set when it is a mistake
-- (NSString *)unknownEntity:(NSString *)name {
+- (NSString *)_apxUnknownEntity:(NSString *)name {
   if (_has.entity) {
     NSData *d = [_delegate parser:self resolveExternalEntityName:name systemID:nil];
     if (d) return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] ?: @"";
   }
   if (_sawExternalDTD) return @"";  // it may be declared there
-  [self fail:26];
+  [self _apxFail:26];
   return nil;
 }
 // Reads an entity's text in place of the document's for the time of the block
-- (BOOL)inside:(NSString *)text read:(BOOL (^)(void))block {
+- (BOOL)_apxInside:(NSString *)text read:(BOOL (^)(void))block {
   if (_depth >= MaxEntityDepth || (_expanded += text.length + 20) > MaxExpansion) FAIL(89);
   const unichar *s = _s;
   NSUInteger n = _n, i = _i, length;
@@ -184,30 +184,30 @@ static NSString *predefined(NSString *name) {
   _i = i;
   return ok;
 }
-- (BOOL)attributeText:(NSMutableString *)out until:(unichar)quote {  // quote 0: to the end
+- (BOOL)_apxAttributeText:(NSMutableString *)out until:(unichar)quote {  // quote 0: to the end
   NSUInteger from = _i;
   for (;; _i++) {
     BOOL end = _i >= _n;
     unichar c = end ? 0 : _s[_i];
     if (!end && c >= 0x20 && c != quote && c != '<' && c != '&' && c < 0xfffe) continue;
-    if (_i > from) [out appendString:[self from:from to:_i]];
-    if (end) return quote ? [self fail:40] : YES;
+    if (_i > from) [out appendString:[self _apxFrom:from to:_i]];
+    if (end) return quote ? [self _apxFail:40] : YES;
     if (quote && c == quote) { _i++; return YES; }
     if (c == '<') FAIL(38);
     if (c == '&') {
       _i++;
       NSString *text;
-      if ([self take:"#"]) {
-        if (!(text = [self characterReference])) return NO;
+      if ([self _apxTake:"#"]) {
+        if (!(text = [self _apxCharacterReference])) return NO;
       } else {
-        NSString *name = [self entityName];
+        NSString *name = [self _apxEntityName];
         if (!name) return NO;
         NSString *value = _entities[name];
         if (!(text = predefined(name)) && value) {
-          if (![self inside:value read:^{ return [self attributeText:out until:0]; }]) return NO;
+          if (![self _apxInside:value read:^{ return [self _apxAttributeText:out until:0]; }]) return NO;
           text = @"";
         }
-        if (!text && !(text = [self unknownEntity:name])) return NO;
+        if (!text && !(text = [self _apxUnknownEntity:name])) return NO;
       }
       [out appendString:text];
       from = _i--;
@@ -219,71 +219,71 @@ static NSString *predefined(NSString *name) {
 }
 
 // ---- The DTD ----
-- (NSString *)quotedLiteral {
+- (NSString *)_apxQuotedLiteral {
   if (_i >= _n || (_s[_i] != '"' && _s[_i] != '\'')) return nil;
   char end[2] = {(char)_s[_i++], 0};
   NSUInteger from = _i, to = [self find:end];
-  return to == NSNotFound ? nil : [self from:from to:to];
+  return to == NSNotFound ? nil : [self _apxFrom:from to:to];
 }
-- (BOOL)externalID:(NSString **)publicID system:(NSString **)systemID {
-  BOOL public = [self take:"PUBLIC"];
-  if (!public && ![self take:"SYSTEM"]) return NO;
-  [self spaces];
-  if (public) *publicID = [self quotedLiteral];
-  [self spaces];
-  *systemID = [self quotedLiteral];
+- (BOOL)_apxExternalID:(NSString **)publicID system:(NSString **)systemID {
+  BOOL public = [self _apxTake:"PUBLIC"];
+  if (!public && ![self _apxTake:"SYSTEM"]) return NO;
+  [self _apxSpaces];
+  if (public) *publicID = [self _apxQuotedLiteral];
+  [self _apxSpaces];
+  *systemID = [self _apxQuotedLiteral];
   return YES;
 }
-- (NSString *)entityValue:(NSString *)raw {  // character references are replaced where an entity is declared
+- (NSString *)_apxEntityValue:(NSString *)raw {  // character references are replaced where an entity is declared
   if (![raw containsString:@"&#"]) return raw;
   NSMutableString *out = [NSMutableString string];
-  BOOL ok = [self inside:raw read:^{
+  BOOL ok = [self _apxInside:raw read:^{
     NSUInteger from = 0;
     while (self->_i < self->_n) {
-      if (![self at:"&#"]) { self->_i++; continue; }
-      [out appendString:[self from:from to:self->_i]];
+      if (![self _apxAt:"&#"]) { self->_i++; continue; }
+      [out appendString:[self _apxFrom:from to:self->_i]];
       self->_i += 2;
-      NSString *c = [self characterReference];
+      NSString *c = [self _apxCharacterReference];
       if (!c) return NO;
       [out appendString:c];
       from = self->_i;
     }
-    [out appendString:[self from:from to:self->_n]];
+    [out appendString:[self _apxFrom:from to:self->_n]];
     return YES;
   }];
   return ok ? out : nil;
 }
-- (BOOL)doctype {  // after "<!DOCTYPE"
-  if (![self spaces]) FAIL(65);
+- (BOOL)_apxDoctype {  // after "<!DOCTYPE"
+  if (![self _apxSpaces]) FAIL(65);
   if (![self name]) FAIL(68);
-  [self spaces];
+  [self _apxSpaces];
   NSString *p = nil, *s = nil;
-  if ([self externalID:&p system:&s]) {
+  if ([self _apxExternalID:&p system:&s]) {
     _publicID = p;
     _systemID = s;
     _sawExternalDTD = YES;
   }
-  [self spaces];
-  if ([self take:"["]) {
+  [self _apxSpaces];
+  if ([self _apxTake:"["]) {
     for (;;) {
-      [self spaces];
+      [self _apxSpaces];
       if (_i >= _n) FAIL(61);
-      if ([self take:"]"]) break;
-      if ([self take:"<!--"]) {
+      if ([self _apxTake:"]"]) break;
+      if ([self _apxTake:"<!--"]) {
         if ([self find:"-->"] == NSNotFound) FAIL(45);
-      } else if ([self take:"<?"]) {
+      } else if ([self _apxTake:"<?"]) {
         if ([self find:"?>"] == NSNotFound) FAIL(47);
-      } else if ([self take:"%"]) {
-        if (![self name] || ![self take:";"]) FAIL(68);
+      } else if ([self _apxTake:"%"]) {
+        if (![self name] || ![self _apxTake:";"]) FAIL(68);
         _sawExternalDTD = YES;
-      } else if ([self take:"<!ENTITY"]) {
-        [self spaces];
-        BOOL parameter = [self take:"%"];
-        [self spaces];
+      } else if ([self _apxTake:"<!ENTITY"]) {
+        [self _apxSpaces];
+        BOOL parameter = [self _apxTake:"%"];
+        [self _apxSpaces];
         NSString *name = [self name], *value, *a = nil, *b = nil;
         if (!name) FAIL(68);
-        if (![self spaces]) FAIL(65);
-        if ([self externalID:&a system:&b]) {
+        if (![self _apxSpaces]) FAIL(65);
+        if ([self _apxExternalID:&a system:&b]) {
           if ([self find:">"] == NSNotFound) FAIL(73);
           if (!parameter && !_entities[name]) {  // whoever refers to it asks the delegate
             NSData *d = _has.entity ? [_delegate parser:self resolveExternalEntityName:name systemID:b] : nil;
@@ -291,14 +291,14 @@ static NSString *predefined(NSString *name) {
           }
           continue;
         }
-        if (!(value = [self quotedLiteral])) FAIL(36);
-        if (!(value = [self entityValue:value])) return NO;
-        [self spaces];
-        if (![self take:">"]) FAIL(37);
+        if (!(value = [self _apxQuotedLiteral])) FAIL(36);
+        if (!(value = [self _apxEntityValue:value])) return NO;
+        [self _apxSpaces];
+        if (![self _apxTake:">"]) FAIL(37);
         if (parameter) continue;
         if (!_entities[name]) _entities[name] = value;
         if (_has.declaration) [_delegate parser:self foundInternalEntityDeclarationWithName:name value:value];
-      } else if ([self take:"<!"]) {  // ELEMENT, ATTLIST, NOTATION: over it, with the quotes in it
+      } else if ([self _apxTake:"<!"]) {  // ELEMENT, ATTLIST, NOTATION: over it, with the quotes in it
         unichar quote = 0;
         for (; _i < _n && (quote || _s[_i] != '>'); _i++) {
           if (quote ? _s[_i] == quote : _s[_i] == '"' || _s[_i] == '\'') quote = quote ? 0 : _s[_i];
@@ -306,9 +306,9 @@ static NSString *predefined(NSString *name) {
         if (_i++ >= _n) FAIL(61);
       } else FAIL(61);
     }
-    [self spaces];
+    [self _apxSpaces];
   }
-  if (![self take:">"]) FAIL(61);
+  if (![self _apxTake:">"]) FAIL(61);
   return YES;
 }
 
@@ -316,33 +316,33 @@ static NSString *predefined(NSString *name) {
 - (BOOL)comment {  // after "<!--"
   NSUInteger from = _i, to = [self find:"--"];
   if (to == NSNotFound) FAIL(45);
-  if (![self take:">"]) FAIL(80);
+  if (![self _apxTake:">"]) FAIL(80);
   if (!validText(_s + from, to - from)) FAIL(9);
-  if (_has.comment) [_delegate parser:self foundComment:[self from:from to:to]];
+  if (_has.comment) [_delegate parser:self foundComment:[self _apxFrom:from to:to]];
   return YES;
 }
-- (BOOL)instruction {  // after "<?"
+- (BOOL)_apxInstruction {  // after "<?"
   NSString *target = [self name];
   if (!target) FAIL(46);
   if ([target caseInsensitiveCompare:@"xml"] == NSOrderedSame) FAIL(64);  // the declaration, not at the start
-  if (![self spaces] && ![self at:"?>"]) FAIL(65);
+  if (![self _apxSpaces] && ![self _apxAt:"?>"]) FAIL(65);
   NSUInteger from = _i, to = [self find:"?>"];
   if (to == NSNotFound) FAIL(47);
-  if (_has.pi) [_delegate parser:self foundProcessingInstructionWithTarget:target data:to > from ? [self from:from to:to] : nil];
+  if (_has.pi) [_delegate parser:self foundProcessingInstructionWithTarget:target data:to > from ? [self _apxFrom:from to:to] : nil];
   return YES;
 }
-- (NSString *)uriOf:(NSString *)qualified local:(NSString **)local {
+- (NSString *)_apxUriOf:(NSString *)qualified local:(NSString **)local {
   NSRange colon = [qualified rangeOfString:@":"];
   *local = colon.length ? [qualified substringFromIndex:colon.location + 1] : qualified;
   NSString *prefix = colon.length ? [qualified substringToIndex:colon.location] : @"";
   NSString *uri = [prefix isEqualToString:@"xml"] ? @"http://www.w3.org/XML/1998/namespace" : _mapping[prefix];
   if (!uri && prefix.length) {
-    if (!_later) _later = [self errorWithCode:201];
+    if (!_later) _later = [self _apxErrorWithCode:201];
     *local = qualified;
   }
   return uri ?: @"";
 }
-- (BOOL)element {  // after "<"
+- (BOOL)_apxElement {  // after "<"
   __APXXMLElement *e = [__APXXMLElement new];
   if (!(e->_qualified = [self name])) FAIL(68);
   NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
@@ -350,20 +350,20 @@ static NSString *predefined(NSString *name) {
   BOOL empty = NO;
   e->_outer = _mapping;
   for (;;) {
-    BOOL spaced = [self spaces];
-    if ([self take:">"]) break;
-    if ([self take:"/>"]) { empty = YES; break; }
+    BOOL spaced = [self _apxSpaces];
+    if ([self _apxTake:">"]) break;
+    if ([self _apxTake:"/>"]) { empty = YES; break; }
     if (_i >= _n) FAIL(_depth ? 73 : 5);
     if (!spaced) FAIL(attributes.count || mapped ? 65 : 73);
     NSString *name = [self name];
     if (!name) FAIL(_s[_i] == '<' || _s[_i] == '/' ? 73 : 68);
-    [self spaces];
-    if (![self take:"="]) FAIL(41);
-    [self spaces];
+    [self _apxSpaces];
+    if (![self _apxTake:"="]) FAIL(41);
+    [self _apxSpaces];
     if (_i >= _n || (_s[_i] != '"' && _s[_i] != '\'')) FAIL(39);
     unichar quote = _s[_i++];
     NSMutableString *value = [NSMutableString string];
-    if (![self attributeText:value until:quote]) return NO;
+    if (![self _apxAttributeText:value until:quote]) return NO;
     BOOL xmlns = [name isEqualToString:@"xmlns"] || [name hasPrefix:@"xmlns:"];
     if (xmlns && (_namespaces || _prefixes)) {
       NSString *prefix = name.length > 6 ? [name substringFromIndex:6] : @"";
@@ -382,9 +382,9 @@ static NSString *predefined(NSString *name) {
   e->_prefixes = mapped;
   if (_namespaces) {
     NSString *local;
-    e->_uri = [self uriOf:e->_qualified local:&local];
+    e->_uri = [self _apxUriOf:e->_qualified local:&local];
     e->_local = local;
-    for (NSString *name in attributes) if ([name containsString:@":"]) [self uriOf:name local:&local];
+    for (NSString *name in attributes) if ([name containsString:@":"]) [self _apxUriOf:name local:&local];
   }
   if (_has.start)
     [_delegate parser:self didStartElement:_namespaces ? e->_local : e->_qualified namespaceURI:e->_uri qualifiedName:_namespaces ? e->_qualified : nil
@@ -401,11 +401,11 @@ static NSString *predefined(NSString *name) {
   _mapping = e->_outer;
   [_open removeLastObject];
 }
-- (BOOL)textUpTo:(NSUInteger)end from:(NSUInteger)from {
+- (BOOL)_apxTextUpTo:(NSUInteger)end from:(NSUInteger)from {
   if (end == from) return YES;
   NSUInteger good = from;
   while (good < end && validText(_s + good, 1)) good++;
-  if (good > from && _has.characters) [_delegate parser:self foundCharacters:[self from:from to:good]];
+  if (good > from && _has.characters) [_delegate parser:self foundCharacters:[self _apxFrom:from to:good]];
   if (good < end) { _i = good; FAIL(9); }
   return YES;
 }
@@ -416,74 +416,74 @@ static NSString *predefined(NSString *name) {
   while (_i < _n && (entity || _open.count >= open)) {
     if (_aborted) return NO;
     @autoreleasepool {
-      if (![self one:open entity:entity]) return NO;
+      if (![self _apxOne:open entity:entity]) return NO;
     }
     if (!entity && !_open.count) return YES;
   }
   if (_aborted) return NO;
-  if (entity) return _open.count == open ? YES : [self fail:85];
+  if (entity) return _open.count == open ? YES : [self _apxFail:85];
   FAIL(_badBytes ? 9 : 5);
 }
-- (BOOL)one:(NSUInteger)open entity:(BOOL)entity {
+- (BOOL)_apxOne:(NSUInteger)open entity:(BOOL)entity {
   if (_s[_i] == '<') {
-    if ([self take:"</"]) {
+    if ([self _apxTake:"</"]) {
       NSString *name = [self name];
       if (entity && _open.count <= open) FAIL(85);
       if (!name || ![name isEqualToString:_open.lastObject->_qualified]) FAIL(_i >= _n ? 5 : 76);
-      [self spaces];
-      if (![self take:">"]) FAIL(_i >= _n ? 5 : 73);
+      [self _apxSpaces];
+      if (![self _apxTake:">"]) FAIL(_i >= _n ? 5 : 73);
       [self close];
       return YES;
     }
-    if ([self take:"<!--"]) return [self comment];
-    if ([self take:"<?"]) return [self instruction];
-    if ([self take:"<![CDATA["]) {
+    if ([self _apxTake:"<!--"]) return [self comment];
+    if ([self _apxTake:"<?"]) return [self _apxInstruction];
+    if ([self _apxTake:"<![CDATA["]) {
       NSUInteger from = _i, to = [self find:"]]>"];
       if (to == NSNotFound) FAIL(63);
       if (!validText(_s + from, to - from)) FAIL(9);
-      if (_has.cdata) [_delegate parser:self foundCDATA:[[self from:from to:to] dataUsingEncoding:NSUTF8StringEncoding]];
-      else if (to > from && _has.characters) [_delegate parser:self foundCharacters:[self from:from to:to]];
+      if (_has.cdata) [_delegate parser:self foundCDATA:[[self _apxFrom:from to:to] dataUsingEncoding:NSUTF8StringEncoding]];
+      else if (to > from && _has.characters) [_delegate parser:self foundCharacters:[self _apxFrom:from to:to]];
       return YES;
     }
     _i++;
-    return [self element];
+    return [self _apxElement];
   }
   if (_s[_i] == '&') {
     _i++;
     NSString *text;
-    if ([self take:"#"]) {
-      if (!(text = [self characterReference])) return NO;
+    if ([self _apxTake:"#"]) {
+      if (!(text = [self _apxCharacterReference])) return NO;
     } else {
-      NSString *name = [self entityName];
+      NSString *name = [self _apxEntityName];
       if (!name) return NO;
       NSString *value = _entities[name];
-      if (!(text = predefined(name)) && value) return !value.length || [self inside:value read:^{ return [self content]; }];
-      if (!text && !(text = [self unknownEntity:name])) return NO;
+      if (!(text = predefined(name)) && value) return !value.length || [self _apxInside:value read:^{ return [self content]; }];
+      if (!text && !(text = [self _apxUnknownEntity:name])) return NO;
     }
     if (text.length && _has.characters) [_delegate parser:self foundCharacters:text];
     return YES;
   }
   NSUInteger from = _i;
   while (_i < _n && _s[_i] != '<' && _s[_i] != '&') {
-    if (_s[_i] == ']' && [self at:"]]>"]) {
-      if ([self textUpTo:_i from:from]) FAIL(62);
+    if (_s[_i] == ']' && [self _apxAt:"]]>"]) {
+      if ([self _apxTextUpTo:_i from:from]) FAIL(62);
       return NO;
     }
     _i++;
   }
-  return [self textUpTo:_i from:from];
+  return [self _apxTextUpTo:_i from:from];
 }
-- (BOOL)misc:(BOOL)dtd {  // comments, instructions and the DTD around the root element
+- (BOOL)_apxMisc:(BOOL)dtd {  // comments, instructions and the DTD around the root element
   for (;;) {
-    [self spaces];
+    [self _apxSpaces];
     if (_aborted) return NO;
-    if ([self take:"<!--"]) {
+    if ([self _apxTake:"<!--"]) {
       if (![self comment]) return NO;
-    } else if ([self take:"<?"]) {
-      if (![self instruction]) return NO;
-    } else if (dtd && !_hasDTD && [self take:"<!DOCTYPE"]) {
+    } else if ([self _apxTake:"<?"]) {
+      if (![self _apxInstruction]) return NO;
+    } else if (dtd && !_hasDTD && [self _apxTake:"<!DOCTYPE"]) {
       _hasDTD = YES;
-      if (![self doctype]) return NO;
+      if (![self _apxDoctype]) return NO;
     } else return YES;
   }
 }
@@ -499,7 +499,7 @@ static NSStringEncoding encodingNamed(NSString *name) {
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) if (!strcasecmp(name.UTF8String, all[i].name)) return all[i].e;
   return 0;
 }
-- (NSData *)decoded:(NSData *)data {  // as UTF-16 with \n for every line end; nil with _code set
+- (NSData *)_apxDecoded:(NSData *)data {  // as UTF-16 with \n for every line end; nil with _code set
   const uint8_t *p = data.bytes;
   NSUInteger n = data.length;
   NSStringEncoding e = NSUTF8StringEncoding;
@@ -514,7 +514,7 @@ static NSStringEncoding encodingNamed(NSString *name) {
         [NSCharacterSet characterSetWithCharactersInString:@"\"'"]] : nil;
     if (parts.count >= 3 && !(e = encodingNamed(parts[1]))) {
       e = [[parts[1] lowercaseString] hasPrefix:@"utf-16"] ? NSUTF8StringEncoding : 0;  // it was read as bytes, so it is not
-      if (!e) return [self fail:32], nil;
+      if (!e) return [self _apxFail:32], nil;
     }
   }
   unichar *out = malloc((n + 1) * 2);
@@ -540,7 +540,7 @@ static NSStringEncoding encodingNamed(NSString *name) {
     NSString *text = [[NSString alloc] initWithBytes:p length:n encoding:e];
     if (!text) {
       free(out);
-      return [self fail:9], nil;
+      return [self _apxFail:9], nil;
     }
     free(out);
     out = APXCopyChars(text, &count);
@@ -552,23 +552,23 @@ static NSStringEncoding encodingNamed(NSString *name) {
   }
   return [NSData dataWithBytesNoCopy:out length:to * 2 freeWhenDone:YES];
 }
-- (BOOL)document {
-  if ([self at:"<?xml"] && _n > 5 && space(_s[5])) {
+- (BOOL)_apxDocument {
+  if ([self _apxAt:"<?xml"] && _n > 5 && space(_s[5])) {
     if ([self find:"?>"] == NSNotFound) FAIL(57);
   }
   if ([_delegate respondsToSelector:@selector(parserDidStartDocument:)]) [_delegate parserDidStartDocument:self];
-  if (![self misc:YES]) return NO;
+  if (![self _apxMisc:YES]) return NO;
   if (_i >= _n) FAIL(_badBytes ? 9 : 5);
-  if (![self take:"<"]) FAIL(4);
-  if (![self element]) return NO;
+  if (![self _apxTake:"<"]) FAIL(4);
+  if (![self _apxElement]) return NO;
   if (_open.count && ![self content]) return NO;
-  if (![self misc:NO]) return NO;
+  if (![self _apxMisc:NO]) return NO;
   if (_i < _n || _badBytes) FAIL(_i < _n ? 5 : 9);
   return YES;
 }
-- (NSError *)errorWithCode:(int)code {
+- (NSError *)_apxErrorWithCode:(int)code {
   NSInteger line, column;
-  [self line:&line column:&column];
+  [self _apxLine:&line column:&column];
   NSDictionary *info = @{@"NSXMLParserErrorLineNumber" : @(line), @"NSXMLParserErrorColumn" : @(column), @"NSXMLParserErrorMessage" : @""};
   return [NSError errorWithDomain:NSXMLParserErrorDomain code:code userInfo:info];
 }
@@ -597,16 +597,16 @@ static NSStringEncoding encodingNamed(NSString *name) {
   _mapping = nil;
   _parsing = YES;
   if (!_data.length) _error = streamError ?: [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:nil];
-  NSData *text = _error ? nil : [self decoded:_data];
+  NSData *text = _error ? nil : [self _apxDecoded:_data];
   _document = _s = text.bytes;
   _n = text.length / 2;
-  BOOL ok = text && [self document] && !_aborted;
-  if (!ok && !_error) _error = [self errorWithCode:_aborted ? NSXMLParserDelegateAbortedParseError : _code ?: NSXMLParserInternalError];
+  BOOL ok = text && [self _apxDocument] && !_aborted;
+  if (!ok && !_error) _error = [self _apxErrorWithCode:_aborted ? NSXMLParserDelegateAbortedParseError : _code ?: NSXMLParserInternalError];
   if (ok && _later) _error = _later;
   if (_error) {
     if ([d respondsToSelector:@selector(parser:parseErrorOccurred:)]) [d parser:self parseErrorOccurred:_error];
   } else if ([d respondsToSelector:@selector(parserDidEndDocument:)]) [d parserDidEndDocument:self];
-  [self line:&_line column:&_column];
+  [self _apxLine:&_line column:&_column];
   _parsing = NO;
   _document = _s = NULL;
   _entities = nil;
