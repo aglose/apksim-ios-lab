@@ -220,6 +220,7 @@ class Build:
         obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
         # Not the driver: it wants a standard library for the target to be there first.
         cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, "-O", "-wmo", "-module-name", module,
+               *(["-parse-as-library"] if len(sources) == 1 else []),  # one file would be a program, whose globals main() sets
                "-module-link-name", link_name, "-swift-version", "5", "-enable-objc-interop", "-library-level", "api",
                *(["-enable-library-evolution"] if evolution else []), "-enforce-exclusivity=checked", "-suppress-warnings",
                "-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import",
@@ -328,6 +329,22 @@ class Build:
                          ["-enable-experimental-feature", "ExtensionMacros"], stdlib=False)
         self.link("swiftObservation", [obj, *self.native("swiftObservation", sorted(folder.glob("*.cpp")))], ["swiftCore", "swift_Concurrency"])
 
+    def regexbuilder(self):
+        obj = self.swift("RegexBuilder", "swiftRegexBuilder", sorted((self.matching / "Sources" / "RegexBuilder").glob("*.swift")), stdlib=False)
+        self.link("swiftRegexBuilder", [obj], ["swiftCore", "swift_RegexParser", "swift_StringProcessing"], cxx=False)
+
+    def float(self):
+        """<float.h>, which was in the Darwin library first and still has its name in the symbols."""
+        obj = self.swift("_Builtin_float", "swift_Builtin_float", [self.gyb(self.public / "ClangOverlays" / "float.swift.gyb")],
+                         ["-module-abi-name", "Darwin", "-autolink-force-load"], stdlib=False)
+        self.link("swift_Builtin_float", [obj], ["swiftCore"], cxx=False)
+
+    def distributed(self):
+        folder = self.public / "Distributed"
+        obj = self.swift("Distributed", "swiftDistributed", sorted(folder.glob("*.swift")),
+                         ["-parse-stdlib", "-strict-memory-safety", "-enable-experimental-feature", "AllowUnsafeAttribute"], stdlib=False)
+        self.link("swiftDistributed", [obj, *self.native("swiftDistributed", [folder / "DistributedActor.cpp"])], ["swiftCore", "swift_Concurrency"])
+
     # ---- Apps (build.py) ----
     def app(self, module, sources, out, flags=()):
         """An app's Swift code as Xcode compiles it: one object file, and MODULE-Swift.h for its Objective-C code."""
@@ -352,7 +369,7 @@ class Build:
         return obj
 
 
-LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation"]
+LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed"]
 
 
 def main():

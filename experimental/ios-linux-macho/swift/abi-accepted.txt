@@ -18,3 +18,8 @@ __swift_backtrace_demangle
 
 # Directives for Apple's linker about older systems, which no program refers to.
 /\$ld\$previous\$.*/
+
+= swift_Builtin_float
+
+# Directives for Apple's linker about older systems, which no program refers to.
+/\$ld\$previous\$.*/

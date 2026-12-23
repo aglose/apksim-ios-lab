@@ -15,7 +15,8 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 LISTS = {"swiftCore": "stdlib", "swift_Concurrency": "concurrency", "swift_StringProcessing": "string-processing",
-         "swiftSynchronization": "synchronization", "swiftObservation": "observation"}
+         "swiftSynchronization": "synchronization", "swiftObservation": "observation",
+         "swift_Builtin_float": "builtin_float", "swiftRegexBuilder": "regex-builder", "swiftDistributed": "distributed"}
 
 
 def load(path, name):
