@@ -21,7 +21,7 @@ void apx_symbolize(const void *pc, char *out, size_t cap);
 
 // ---- Launch parameters ----
 // Keys: bundlePath, bundleId, execName, dataDir (the app container: Documents, Library, tmp), locale, timezone,
-// appearance (dark|light), proxy (host:port), caCert (PEM path), fontsDir. NULL when not set.
+// appearance (dark|light), proxy (host:port), caCert (PEM path), noNetwork ("1"), fontsDir. NULL when not set.
 const char *apx_param(const char *key);
 void apx_set_param(const char *key, const char *value);
 
@@ -94,6 +94,39 @@ typedef struct {
 // Blocking: call from a worker thread. *cancel (may be NULL) polled during the transfer. Free with apx_http_free.
 ApxHttpResponse *apx_http(const ApxHttpRequest *req, volatile int *cancel);
 void apx_http_free(ApxHttpResponse *r);
+// The same in pieces. Every callback runs on the calling thread and may block (that holds the transfer up without
+// timing it out); one that returns other than 0 ends the transfer with -999. All but ctx may be NULL.
+typedef struct {
+  void *ctx;
+  int64_t (*read)(void *ctx, uint8_t *to, size_t max);  // the body, when the request has none: 0 at its end, -1 failed
+  int64_t read_len;                                     // its length, or -1 when it is not known
+  int (*sent)(void *ctx, int64_t sent, int64_t total);  // body bytes so far; total -1 when not known
+  // A new TLS connection whose certificate was verified, before anything is sent: the server's chain as PEM.
+  int (*trust)(void *ctx, const char *const *pem, int count);
+  // The response's header lines, "\n"-separated, the status line first.
+  int (*response)(void *ctx, int status, const char *headers);
+  int (*data)(void *ctx, const uint8_t *bytes, size_t n);  // decoded (gzip and so on)
+  double resource_timeout;                                 // seconds for all of it, 0 = none
+  const char *proxy;                                       // host:port, used when there is no launch parameter for one
+  const char *user, *password;                             // for digest authentication
+} ApxHttpStream;
+// 0, or the NSURLError code. text (may be NULL) gets a message to log.
+int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *stream, volatile int *cancel, char *text, size_t cap);
+void apx_worker(apx_fn fn, void *ctx);  // fn on a new thread
+
+// ---- Regular expressions (runtime/regex.c, PCRE2) ----
+typedef struct ApxRegex ApxRegex;  // may be used by several threads at once
+enum {
+  APX_REGEX_CASELESS = 1, APX_REGEX_COMMENTS = 2, APX_REGEX_LITERAL = 4, APX_REGEX_DOTALL = 8, APX_REGEX_MULTILINE = 16,
+  APX_REGEX_UNIX_LINES = 32, APX_REGEX_ANCHORED = 1, APX_REGEX_NO_ANCHORING_BOUNDS = 2, APX_REGEX_TRANSPARENT = 4
+};
+ApxRegex *apx_regex_compile(const uint16_t *pattern, size_t n, int options);  // NULL when the pattern is wrong
+void apx_regex_free(ApxRegex *r);
+int apx_regex_groups(const ApxRegex *r);
+int apx_regex_group_number(const ApxRegex *r, const uint16_t *name, size_t n);  // -1 when there is none of that name
+// The first match in s[from, to) that starts at `at` or later; len is the whole string's length. Fills ranges with
+// 2 * (groups + 1) offsets into s, SIZE_MAX for a group that took no part. 1 matched, 0 none, -1 gave up (backtracking).
+int apx_regex_match(const ApxRegex *r, const uint16_t *s, size_t len, size_t from, size_t to, size_t at, int options, size_t *ranges);
 
 // ---- Runtime extras (runtime/objc.c), beyond <objc/runtime.h> ----
 // Extra bytes after the ivars of an instance made with class_createInstance(cls, extra).
