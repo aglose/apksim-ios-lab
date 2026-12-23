@@ -252,7 +252,7 @@ def check(app):
     face("match")
     app.wait_text("Mira Holm")
     app.expect(cookies(server.last("/api/profile")) == {"trusted=yes"}, f"cookies after a relaunch: {server.last('/api/profile').get('Cookie')}")
-    app.expect(server.last("/api/profile")["Authorization"] == "Bearer access-2", "the renewed token was not kept")
+    app.expect(server.last("/api/profile")["Authorization"] == "Bearer access-2", f"the renewed token was not kept: {server.last('/api/profile')['Authorization']}, {server.paths()}")
 
     # The session ends on the server: back to the login, and nothing is left but the address.
     server.access.clear()

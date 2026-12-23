@@ -97,6 +97,7 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
 - (void)setDelegate:(id<UITableViewDelegate>)delegate {
   if (delegate == self.delegate) return;
   [super setDelegate:delegate];
+  [self _apxSetUpMenus];
   [self _apxHeightsChanged];
 }
 #define HEIGHT(setter, ivar)          \
@@ -562,6 +563,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   // Rows above what was already there push it down when they turn out taller than estimated: the offset follows.
   NSIndexPath *anchor = [_cells.allKeys sortedArrayUsingSelector:@selector(compare:)].firstObject;
   double anchor_y = anchor ? [self _apxRect:anchor].origin.y : 0;
+  UITableViewCell *above = nil;  // in the order of the rows
   for (NSInteger i = [self _apxSectionAt:top]; i < n; i++) {
     ApxTableSection *s = _sections[i];
     if (s->top >= bottom) break;
@@ -573,15 +575,14 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       NSIndexPath *p = [NSIndexPath indexPathForRow:r inSection:i];
       UITableViewCell *c = _cells[p];
       BOOL new = !c;
-      if (new) {
-        c = [self _apxMake:p];
+      if (new) c = _cells[p] = [self _apxMake:p];
+      if (!s->known[r]) {
         [self _apxMeasure:c at:p];
         if (!s->placed) {
           // Only what follows this row in its section moves; the rest is placed when the loop is done.
           for (NSInteger k = r + 1; k <= s->rows; k++) s->tops[k] = s->tops[k - 1] + s->heights[k - 1];
           s->placed = YES;
         }
-        _cells[p] = c;
       }
       CGRect f = CGRectMake(side, y, width, s->heights[r]);
       if (![p isEqual:_moving] && !CGRectEqualToRect(c.frame, f)) {
@@ -590,8 +591,10 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       }
       if (new) {
         if (tells) [d tableView:self willDisplayCell:c forRowAtIndexPath:p];
-        [self insertSubview:c atIndex:[self _apxLowest]];
+        if (above) [self insertSubview:c aboveSubview:above];
+        else [self insertSubview:c atIndex:[self _apxLowest]];
       }
+      above = c;
     }
     [self _apxPlace];
   }

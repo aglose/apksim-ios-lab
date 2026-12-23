@@ -75,7 +75,7 @@ typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpr
 ApxAnimState *ApxAnimCurrent(void);
 void ApxAnimPush(ApxAnimState *s);
 void ApxAnimPop(void);  // completes at once (next turn) when nothing was animated
-CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a);
+CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a, CALayer *layer);
 
 // ---- Traits and screen ----
 UITraitCollection *ApxMainTraits(void);
@@ -213,6 +213,8 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 - (void)_apxWheel:(CGPoint)delta;
 - (BOOL)_apxRevealRect:(CGRect)rect;  // jumps so that rect (own coordinates) is visible; YES when it moved
 - (UIEdgeInsets)_apxSafeAreaLeftForContent;
+// Where a flick ends, before the delegate is asked: for collection views, whose layouts have a say. Velocity per ms.
+- (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity;
 @end
 
 // ---- Accessibility and nodes ----

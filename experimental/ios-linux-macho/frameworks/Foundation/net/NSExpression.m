@@ -90,21 +90,21 @@ static NSExpression *pair(NSExpressionType type, NSExpression *a, NSExpression *
 }
 
 - (NSExpressionType)expressionType { return _type; }
-- (id)wrong:(SEL)sel {
+- (id)_apxWrong:(SEL)sel {
   APXRaise(NSInvalidArgumentException, @"*** -[NSExpression %s] is not defined for an expression of type %lu", sel_getName(sel), (unsigned long)_type);
 }
-- (id)constantValue { return _type == NSConstantValueExpressionType ? _constant : [self wrong:_cmd]; }
-- (NSString *)keyPath { return _type == NSKeyPathExpressionType ? _name : [self wrong:_cmd]; }
-- (NSString *)function { return _type == NSFunctionExpressionType ? _name : [self wrong:_cmd]; }
-- (NSString *)variable { return _type == NSVariableExpressionType || _type == NSSubqueryExpressionType ? _name : [self wrong:_cmd]; }
-- (NSExpression *)operand { return _operand ?: _type == NSKeyPathExpressionType ? [NSExpression expressionForEvaluatedObject] : [self wrong:_cmd]; }
+- (id)constantValue { return _type == NSConstantValueExpressionType ? _constant : [self _apxWrong:_cmd]; }
+- (NSString *)keyPath { return _type == NSKeyPathExpressionType ? _name : [self _apxWrong:_cmd]; }
+- (NSString *)function { return _type == NSFunctionExpressionType ? _name : [self _apxWrong:_cmd]; }
+- (NSString *)variable { return _type == NSVariableExpressionType || _type == NSSubqueryExpressionType ? _name : [self _apxWrong:_cmd]; }
+- (NSExpression *)operand { return _operand ?: _type == NSKeyPathExpressionType ? [NSExpression expressionForEvaluatedObject] : [self _apxWrong:_cmd]; }
 - (NSArray *)arguments { return _arguments; }
-- (id)collection { return _type == NSAggregateExpressionType ? _constant : _type == NSSubqueryExpressionType ? _operand : [self wrong:_cmd]; }
-- (NSPredicate *)predicate { return _predicate ?: [self wrong:_cmd]; }
-- (NSExpression *)leftExpression { return _type <= NSMinusSetExpressionType && _second ? _operand : [self wrong:_cmd]; }
-- (NSExpression *)rightExpression { return _type <= NSMinusSetExpressionType && _second ? _second : [self wrong:_cmd]; }
-- (NSExpression *)trueExpression { return _type == NSConditionalExpressionType ? _second : [self wrong:_cmd]; }
-- (NSExpression *)falseExpression { return _type == NSConditionalExpressionType ? _third : [self wrong:_cmd]; }
+- (id)collection { return _type == NSAggregateExpressionType ? _constant : _type == NSSubqueryExpressionType ? _operand : [self _apxWrong:_cmd]; }
+- (NSPredicate *)predicate { return _predicate ?: [self _apxWrong:_cmd]; }
+- (NSExpression *)leftExpression { return _type <= NSMinusSetExpressionType && _second ? _operand : [self _apxWrong:_cmd]; }
+- (NSExpression *)rightExpression { return _type <= NSMinusSetExpressionType && _second ? _second : [self _apxWrong:_cmd]; }
+- (NSExpression *)trueExpression { return _type == NSConditionalExpressionType ? _second : [self _apxWrong:_cmd]; }
+- (NSExpression *)falseExpression { return _type == NSConditionalExpressionType ? _third : [self _apxWrong:_cmd]; }
 - (id (^)(id, NSArray<NSExpression *> *, NSMutableDictionary *))expressionBlock { return _block; }
 - (void)allowEvaluation {}
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -184,7 +184,7 @@ static id cast(id v, NSString *type) {
   if ([type isEqualToString:@"NSUUID"]) return [v isKindOfClass:[NSString class]] ? [[NSUUID alloc] initWithUUIDString:v] : v;
   return v;
 }
-- (id)call:(NSArray *)v on:(id)target {  // only the functions NSExpression documents: any other selector is refused, as by iOS 15.2 on
+- (id)_apxCall:(NSArray *)v on:(id)target {  // only the functions NSExpression documents: any other selector is refused, as by iOS 15.2 on
   NSString *f = _name;
   id a = v.firstObject == NSNull.null ? nil : v.firstObject, b = v.count > 1 && v[1] != NSNull.null ? v[1] : nil;
   static NSSet *statistics, *two;
@@ -244,7 +244,7 @@ static id cast(id v, NSString *type) {
       if (_block) return _block(object, _arguments, [bindings mutableCopy]);
       NSMutableArray *v = [NSMutableArray array];
       for (NSExpression *e in _arguments) [v addObject:[e _value:object bindings:bindings] ?: NSNull.null];
-      return [self call:v on:[_operand _value:object bindings:bindings]];
+      return [self _apxCall:v on:[_operand _value:object bindings:bindings]];
     }
     case NSAggregateExpressionType: {
       NSMutableArray *v = [NSMutableArray array];

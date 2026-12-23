@@ -151,7 +151,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `display` | `<W>x<H> @<SCALE>x` | Current screen pixel dimensions and scale factor |
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
 | `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
-| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`) |
+| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept: the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 
 ### Input synthesis
@@ -227,7 +227,7 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:
-- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux CI with `scripts/ios_mock_runner.py`).
+- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux: `experimental/ios-linux-macho`'s `apksim-ios-linux`, which runs Objective-C apps, or `scripts/ios_mock_runner.py`).
 - Else on **macOS (`Darwin`)**:
   - `coresim` → `exec "$ROOT/work/runtime/apksim-ios-coresim" <args...> <TARGET>`
   - `uikitmac` → `exec "$ROOT/work/runtime/apksim-ios-uikitmac" <args...> <TARGET>`

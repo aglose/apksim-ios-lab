@@ -61,12 +61,18 @@ uses are listed as well. A test can assert that the list is empty; `tests/run.py
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone.
 
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
+with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 21 locales, for CheckFormat to compare with. Where iOS is known to
+differ from CLDR (English medium dates joined with "at"), both say so.
+
 ## Work on it
 ```bash
 python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C library
+./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 python3 tests/loader.py 4000                                                      # damaged files
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
@@ -75,5 +81,8 @@ under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` 
 The `test` stage of the Dockerfile holds the runner, the apps and their checks; running it runs everything
 (`.github/workflows/ios-linux-macho.yml` does, on an arm64 machine and under emulation).
 
+`scripts/ios-linux-e2e-check.py RUNNER` runs the launcher, `mcp.py`, `crawl.py` and `apksim serve` with this runner.
+
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
-can do). `build.py` says which other files change the build.
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. `build.py` says which other files
+change the build.

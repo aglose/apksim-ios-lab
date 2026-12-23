@@ -22,6 +22,7 @@ enum { ReadingCount = sizeof Readings / sizeof *Readings };
 	self.view.backgroundColor = UIColor.systemBackgroundColor;
 
 	_clock = [DLClockView new];
+	_clock.stopped = NSProcessInfo.processInfo.environment[@"DIALS_CLOCK"] != nil; // set for tests: a still screen
 	_gauges = @[ [DLGaugeView new], [DLGaugeView new], [DLGaugeView new] ];
 	NSArray<NSString *> *titles = @[ @"Processor", @"Memory", @"Disk" ];
 	[_gauges enumerateObjectsUsingBlock:^(DLGaugeView *gauge, NSUInteger i, BOOL *stop) {
@@ -38,7 +39,7 @@ enum { ReadingCount = sizeof Readings / sizeof *Readings };
 
 	// A banner with a gradient, a shadow outside and round corners inside: two layers, as clipping would cut the shadow.
 	_banner = [UIView new];
-	_banner.layer.shadowColor = UIColor.systemTealColor.CGColor;
+	_banner.layer.shadowColor = [UIColor colorWithRed:0.25 green:0.78 blue:0.88 alpha:1].CGColor;
 	_banner.layer.shadowOpacity = 0.8f;
 	_banner.layer.shadowRadius = 10;
 	_banner.layer.shadowOffset = CGSizeZero;

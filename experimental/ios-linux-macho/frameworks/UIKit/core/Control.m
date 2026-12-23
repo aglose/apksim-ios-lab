@@ -191,11 +191,13 @@ static char *cmdRotate(const char *to) {
   UIInterfaceOrientation now = ApxOrientation, next = now;
   // The four orientations in the order the device goes through when it is turned to the left.
   const UIInterfaceOrientation round[] = {UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight,
-                                          UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft};
+                                          UIInterfaceOrientationPortraitUpsideDown,
+                                          UIInterfaceOrientationLandscapeLeft};
   int at = 0;
   while (at < 3 && round[at] != now) at++;
   if (!strcmp(to, "portrait")) next = UIInterfaceOrientationPortrait;
-  else if (!strcmp(to, "landscape")) next = UIInterfaceOrientationIsLandscape(now) ? now : UIInterfaceOrientationLandscapeRight;
+  else if (!strcmp(to, "landscape"))
+    next = UIInterfaceOrientationIsLandscape(now) ? now : UIInterfaceOrientationLandscapeRight;
   else if (!strcmp(to, "left") || !strcmp(to, "right")) next = round[(at + (to[0] == 'l' ? 1 : 3)) % 4];
   else return errorOf(@"rotate left|right|portrait|landscape");
   UIWindow *w = ApxMainWindow();
@@ -327,7 +329,8 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   if (IS("appearance")) return cmdAppearance(argc, argv);
   if (IS("rotate")) return cmdRotate(argc > 1 ? argv[1] : "");
-  if (IS("device")) return argc > 1 ? resize([NSString stringWithUTF8String:rest(raw, 1)]) : strdup(ApxScreenDeviceName());
+  if (IS("device"))
+    return argc > 1 ? resize([NSString stringWithUTF8String:rest(raw, 1)]) : strdup(ApxScreenDeviceName());
   if (IS("size")) {
     double w, h, k = gScale();
     if (argc < 2 || sscanf(argv[1], "%lfx%lf", &w, &h) != 2) return errorOf(@"size WxH");
@@ -361,7 +364,8 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     if ([app.delegate respondsToSelector:@selector(applicationSignificantTimeChange:)]) {
       [app.delegate applicationSignificantTimeChange:app];
     }
-    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationSignificantTimeChangeNotification object:app];
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationSignificantTimeChangeNotification
+                                                        object:app];
     return ok();
   }
   // Read by the frameworks that need them.

@@ -86,8 +86,153 @@ def links(app):
     events(app, "link https://example.com/end the end")
 
 
+def fruit(app):
+    app.tap_text("Fruit")
+    left, top, right, bottom = node(app, "fruit").rect
+    x, middle = left + (right - left) // 6, (top + bottom) // 2
+    app.shot("fruit")
+    app.tap(x, middle + 62)  # the row below the chosen one
+    events(app, "5 in 0")
+    app.cmd(f"swipe {x} {middle} {x} {middle - 200} 1500")  # three rows, slowly
+    events(app, "8 in 0")
+    app.cmd(f"swipe {x} {middle} {x} {top + 10} 60")  # a flick turns further and stops at a row, or the end
+    app.settle()
+    app.expect(re.fullmatch(r"(9|10|11) in 0", node(app, "events").text), node(app, "events").text)
+    app.tap_node(node(app, "events"))
+    app.tap_text("green")
+    events(app, "1 in 2")
+    app.tap_text("Turn to Kiwi")  # by the app: no callback
+    app.settle()
+    app.expect(not node(app, "events").text, node(app, "events").text)
+    app.shot("fruit-turned")
+
+
+def wheels(app):
+    app.tap_text("Wheels")
+    app.shot("wheels")
+    app.tap_text("July")
+    events(app, "2026-07-03 09:41")
+    app.tap_text("31")
+    events(app, "2026-07-31 09:41")
+    app.tap_text("June")  # has 30 days
+    events(app, "2026-06-30 09:41")
+    app.tap_text("2027")
+    app.settle()
+    events(app, "2027-03-15 12:00")  # the maximum
+    app.tap_text("Thu Jun 4")
+    events(app, "2026-06-04 09:41")
+    app.tap_text("PM")
+    events(app, "2026-06-04 21:41")
+    app.tap_text("42")
+    app.settle()
+    app.expect("21:42" in node(app, "events").text or "s" in node(app, "events").text, node(app, "events").text)
+    app.shot("wheels-turned")
+
+
+def compact(app):
+    app.tap_text("Compact")
+    app.wait_text(re.compile("^9:41.AM$"))
+    app.wait_text("03.06.2026")
+    app.wait_text("09:41")
+    app.shot("compact")
+    app.tap_text("Jun 3, 2026")
+    app.wait_text("June 2026")
+    app.shot("compact-calendar")
+    app.tap_text("17")
+    events_popup(app, "2026-06-17 09:41")
+    app.tap_text("Next Month")
+    app.wait_text("July 2026")
+    app.tap_text("July 2026")
+    app.wait_text("June 2026")  # the wheels show the date's own month
+    app.settle()
+    app.shot("compact-months")
+    app.tap_text("August")
+    app.wait_text("August 2026")
+    app.tap(20, 1650)
+    app.no_text("August 2026")
+    app.wait_text("Aug 17, 2026")
+    app.tap_node(node(app, "events"))
+    app.tap_node(min((n for n in app.nodes() if re.match("9:41.AM$", n.text)), key=lambda n: n.rect[1]))
+    app.settle()
+    app.tap_text("10")
+    app.settle()
+    app.shot("compact-time")
+    app.tap(20, 1650)
+    events(app, "2026-08-17 10:41")
+
+
+def events_popup(app, wanted):
+    """The label is behind the popup, which a tap would close."""
+    app.wait_for(f"the callbacks {wanted!r}", lambda: node(app, "events") and node(app, "events").text == wanted)
+
+
+def inline(app):
+    app.tap_text("Inline")
+    app.shot("inline")
+    app.tap_text("Previous Month")
+    app.wait_text("May 2026")
+    app.tap_text("12")  # before the minimum
+    app.settle()
+    app.expect(not node(app, "events").text, node(app, "events").text)
+    app.tap_text("28")
+    events(app, "2026-05-28 09:41")
+    app.shot("inline-may")
+
+
+def old_alerts(app):
+    app.tap_text("Old")
+    app.tap_text("Ask")
+    app.wait_text("It cannot be undone.")
+    events_popup(app, "will present | presented")
+    app.shot("alert-view")
+    app.tap_text("Later")
+    app.no_text("Sure?")
+    events(app, "will present | presented | clicked 2 | will dismiss 2 | dismissed 2 0")
+    app.tap_text("Sign in")
+    app.wait_text("Cancel")
+    app.tap_text("OK")  # disabled without a name
+    app.settle()
+    events_popup(app, "will present | presented")
+    app.type("me")
+    app.tap_text("Password")
+    app.type("secret")
+    app.shot("alert-login")
+    app.tap_text("OK")
+    app.no_text("Cancel")
+    events(app, "will present | presented | clicked 1 | me/secret | will dismiss 1 | dismissed 1 0")
+    app.tap_text("Wait")
+    app.wait_text("Working…")
+    app.no_text("Working…")
+    events(app, "will present | presented | will dismiss -1 | dismissed -1 0")
+    app.tap_text("Choose")
+    app.wait_text("Photo")
+    app.settle()
+    app.shot("action-sheet")
+    app.tap_text("Remove")
+    app.no_text("Photo")
+    events(app, "will present | presented | clicked 0 | will dismiss 0 | dismissed 0")
+    app.tap_text("Choose")
+    app.wait_text("Photo")
+    app.settle()
+    app.tap(400, 300)  # outside
+    app.no_text("Photo")
+    events(app, "will present | presented | clicked 3 | will dismiss 3 | dismissed 3")
+    app.tap_text("Modal")
+    app.wait_text("Close it")
+    app.settle()
+    app.tap_text("Close it")
+    app.no_text("Close it")
+    events(app, "1")
+    app.expect(not any("FAIL" in line for line in app.log), "\n".join(line for line in app.log if "FAIL" in line))
+
+
 def check(app):
     units(app)
     editor(app)
     composer(app)
     links(app)
+    fruit(app)
+    wheels(app)
+    compact(app)
+    inline(app)
+    old_alerts(app)

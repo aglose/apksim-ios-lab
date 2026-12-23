@@ -42,6 +42,9 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 - (BOOL)_apxHasOwnAnimation;
 - (BOOL)_apxHidesBottomBar;  // hidesBottomBarWhenPushed somewhere in what it shows
 @end
+@interface UINavigationController (ApxInternal)
+- (void)_apxRelayout:(BOOL)animated;  // its bars' heights changed
+@end
 
 // Appearance callbacks of a controller and the children that come with it. Ending runs children first.
 void apx_vc_begin(UIViewController *vc, BOOL appearing, BOOL animated);

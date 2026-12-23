@@ -14,9 +14,12 @@
 - (NSString *)editingStringForObjectValue:(id)object { return [self stringForObjectValue:object]; }
 - (BOOL)getObjectValue:(id *)object forString:(NSString *)string errorDescription:(NSString **)error {
   APXRaise(NSInvalidArgumentException,
-           @"*** -getObjectValue:forString:errorDescription: only defined for abstract class.  Define %@!", APXMethodName(self, _cmd));
+           @"*** -getObjectValue:forString:errorDescription: only defined for abstract class.  Define %@!",
+           APXMethodName(self, _cmd));
 }
-- (BOOL)isPartialStringValid:(NSString *)partial newEditingString:(NSString **)replacement errorDescription:(NSString **)error {
+- (BOOL)isPartialStringValid:(NSString *)partial
+            newEditingString:(NSString **)replacement
+            errorDescription:(NSString **)error {
   if (replacement) *replacement = nil;
   if (error) *error = nil;
   return YES;
@@ -65,9 +68,13 @@
   NSString *last = strings.lastObject;
   if (strings.count > 1 && !strcmp(APXLangOfData(loc), "es") && last.length) {
     NSString *l = last.lowercaseString;
-    if (([l hasPrefix:@"i"] || [l hasPrefix:@"hi"] || [l hasPrefix:@"í"]) && ![l hasPrefix:@"hia"] && ![l hasPrefix:@"hie"]) {
-      NSString *head = APXJoinList(loc, "std", [[strings subarrayWithRange:NSMakeRange(0, strings.count - 1)] arrayByAddingObject:@"\uFFFC"]);
-      return [[head stringByReplacingOccurrencesOfString:@" y \uFFFC" withString:@" e \uFFFC"] stringByReplacingOccurrencesOfString:@"\uFFFC" withString:last];
+    if (([l hasPrefix:@"i"] || [l hasPrefix:@"hi"] || [l hasPrefix:@"í"]) && ![l hasPrefix:@"hia"] &&
+        ![l hasPrefix:@"hie"]) {
+      NSString *head = APXJoinList(
+          loc, "std", [[strings subarrayWithRange:NSMakeRange(0, strings.count - 1)] arrayByAddingObject:@"\uFFFC"]);
+      return [[head stringByReplacingOccurrencesOfString:@" y \uFFFC"
+                                              withString:@" e \uFFFC"] stringByReplacingOccurrencesOfString:@"\uFFFC"
+                                                                                                 withString:last];
     }
   }
   return APXJoinList(loc, "std", strings);
@@ -88,7 +95,8 @@
 - (void)setCalendar:(NSCalendar *)calendar { _calendar = [calendar copy]; }
 - (id)copyWithZone:(NSZone *)zone {
   NSRelativeDateTimeFormatter *f = [[[self class] alloc] init];
-  f->_locale = _locale, f->_calendar = [_calendar copy], f->_dateTimeStyle = _dateTimeStyle, f->_unitsStyle = _unitsStyle;
+  f->_locale = _locale, f->_calendar = [_calendar copy], f -> _dateTimeStyle = _dateTimeStyle,
+  f->_unitsStyle = _unitsStyle;
   f->_formattingContext = _formattingContext;
   return f;
 }
@@ -105,20 +113,24 @@
   if (!text) {
     NSNumberFormatter *f = [NSNumberFormatter new];
     f.locale = self.locale;
-    f.numberStyle = _unitsStyle == NSRelativeDateTimeFormatterUnitsStyleSpellOut ? NSNumberFormatterSpellOutStyle : NSNumberFormatterDecimalStyle;
+    f.numberStyle = _unitsStyle == NSRelativeDateTimeFormatterUnitsStyleSpellOut ? NSNumberFormatterSpellOutStyle
+                                                                                 : NSNumberFormatterDecimalStyle;
     NSString *number = [f stringFromNumber:@(labs(n))];
     int category = apx_plural_cardinal(APXLangOfData(loc), labs(n), labs(n), 0, 0, 0, 0);
     const char *pattern = APXLocF(loc, "r.%s.%c.%c.%s", unit, width, past ? 'p' : 'f', APXPluralNames[category])
                           ?: APXLocF(loc, "r.%s.%c.%c.other", unit, width, past ? 'p' : 'f');
     text = APXPattern(pattern, number, nil);
   }
-  return _formattingContext == NSFormattingContextBeginningOfSentence || _formattingContext == NSFormattingContextStandalone
-             ? APXCapitalizeFirst(text) : text;
+  return _formattingContext == NSFormattingContextBeginningOfSentence ||
+                 _formattingContext == NSFormattingContextStandalone
+             ? APXCapitalizeFirst(text)
+             : text;
 }
 - (NSString *)localizedStringFromDateComponents:(NSDateComponents *)c {
-  static const struct { NSCalendarUnit unit; const char *name; } units[] = {
-      {NSCalendarUnitYear, "year"}, {NSCalendarUnitMonth, "month"}, {NSCalendarUnitWeekOfYear, "week"}, {NSCalendarUnitWeekOfMonth, "week"},
-      {NSCalendarUnitDay, "day"}, {NSCalendarUnitHour, "hour"}, {NSCalendarUnitMinute, "minute"}, {NSCalendarUnitSecond, "second"}};
+  static const struct { NSCalendarUnit unit; const char *name;
+  } units[] = {{NSCalendarUnitYear, "year"},        {NSCalendarUnitMonth, "month"},  {NSCalendarUnitWeekOfYear, "week"},
+               {NSCalendarUnitWeekOfMonth, "week"}, {NSCalendarUnitDay, "day"},      {NSCalendarUnitHour, "hour"},
+               {NSCalendarUnitMinute, "minute"},    {NSCalendarUnitSecond, "second"}};
   const char *smallest = "second";
   for (size_t i = 0; i < sizeof units / sizeof *units; i++) {
     NSInteger v = [c valueForComponent:units[i].unit];
@@ -129,9 +141,10 @@
   return [self apx_string:0 unit:smallest past:NO];
 }
 - (NSString *)localizedStringForDate:(NSDate *)date relativeToDate:(NSDate *)reference {
-  NSCalendarUnit units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitWeekOfMonth | NSCalendarUnitDay | NSCalendarUnitHour |
-                         NSCalendarUnitMinute | NSCalendarUnitSecond;
-  return [self localizedStringFromDateComponents:[self.calendar components:units fromDate:reference toDate:date options:0]];
+  NSCalendarUnit units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitWeekOfMonth | NSCalendarUnitDay |
+                         NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond;
+  return [self localizedStringFromDateComponents:[self.calendar components:units fromDate:reference toDate:date
+                                                                   options:0]];
 }
 - (NSString *)localizedStringFromTimeInterval:(NSTimeInterval)interval {
   NSDate *now = [NSDate date];

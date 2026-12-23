@@ -128,6 +128,7 @@ void CheckHTTP(void) {
   EQI(a.data, nil);
   EQI(a.response, nil);
   EQI(get(s, @"/drop/half").error.code, NSURLErrorNetworkConnectionLost);
+  EQI(get(s, @"/nonsense").error.code, NSURLErrorCannotParseResponse);
   a = get(s, [NSURL URLWithString:@"http://127.0.0.1:1/x"]);
   EQI(a.error.code, NSURLErrorCannotConnectToHost);
   EQ(a.error.localizedDescription, @"Could not connect to the server.");
@@ -253,7 +254,7 @@ void CheckHTTP(void) {
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didReceiveChallenge:(NSURLAuthenticationChallenge *)c
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
   NSURLProtectionSpace *p = c.protectionSpace;
-  [self.log addObject:[NSString stringWithFormat:@"%@ %@ %ld", [p.authenticationMethod substringFromIndex:26], p.realm, (long)c.previousFailureCount]];
+  [self.log addObject:[NSString stringWithFormat:@"%@ %@ %ld", [p.authenticationMethod substringFromIndex:25], p.realm, (long)c.previousFailureCount]];
   done(c.previousFailureCount ? NSURLSessionAuthChallengePerformDefaultHandling : self.disposition, self.credential);
 }
 @end
@@ -283,6 +284,15 @@ void CheckState(void) {
   EQI(a.response.statusCode, 200);
   EQ(a.text, @"welcome");
   EQ(login.log, (@[@"HTTPBasic Check 0"]));
+  // From then on it is sent along, but not in the place of the app's own header, whose refusal is not the credential's.
+  EQ(get(s, @"/authorization").text, @"Basic dXNlcjpwYTpzcw==");
+  NSMutableURLRequest *bearer = request(@"/authorization", @"GET", nil);
+  [bearer setValue:@"Bearer t0ken" forHTTPHeaderField:@"Authorization"];
+  EQ(get(s, bearer).text, @"Bearer t0ken");
+  bearer.URL = at(@"/bearer");
+  EQI(get(s, bearer).response.statusCode, 401);
+  EQ(get(s, @"/authorization").text, @"Basic dXNlcjpwYTpzcw==");
+  EQI(login.log.count, 1);
   login.credential = [NSURLCredential credentialWithUser:@"user" password:@"secret" persistence:NSURLCredentialPersistenceNone];
   EQ(get(s, @"/digest").text, @"digested");
   EQ(login.log.lastObject, @"HTTPDigest Digest realm 0");

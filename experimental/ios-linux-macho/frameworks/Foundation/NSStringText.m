@@ -505,42 +505,72 @@ double APXParseDouble(const APXStr *s, NSUInteger from, NSUInteger *used) {
 }
 
 // ---- Case ----
-- (NSString *)uppercaseString {
-  APXStr s = APXStrOpen(self);
-  APXBuf b = {0};
-  APXBufReserve(&b, s.n);
-  for (NSUInteger i = 0, k; i < s.n; i += k) append_upper(&b, APXCodePointAt(&s, i, &k));
-  APXStrClose(&s);
-  return APXBufString(&b);
+// The languages with rules of their own: Turkish and Azeri have an i with a dot and one without, in Dutch ij is one
+// letter.
+typedef enum { PLAIN, DOTTED, DUTCH } CaseRules;
+static CaseRules rules_of(NSLocale *l) {
+  NSString *id = [l localeIdentifier];
+  NSString *language = [id length] >= 2 && ([id length] == 2 || !is_letter([id characterAtIndex:2]))
+                           ? [[id substringToIndex:2] lowercaseString]
+                           : nil;
+  if ([language isEqualToString:@"tr"] || [language isEqualToString:@"az"]) return DOTTED;
+  return [language isEqualToString:@"nl"] ? DUTCH : PLAIN;
 }
-- (NSString *)lowercaseString {
+// The lower case of the code point at i; *k is its length, more when what follows it is part of it.
+static void append_lower(APXBuf *b, const APXStr *s, NSUInteger i, NSUInteger *k, CaseRules rules) {
+  uint32_t c = APXCodePointAt(s, i, k);
+  if (rules == DOTTED && c == 'I') {
+    BOOL dot = i + 1 < s->n && APXAt(s, i + 1) == 0x307;
+    APXBufChar(b, dot ? 'i' : 0x131);
+    *k += dot;
+  } else if (c == 0x130) {
+    APXBufChar(b, 'i');
+    if (rules != DOTTED) APXBufChar(b, 0x307);
+  } else if (c == 0x3A3) {  // a sigma that ends a word has a form of its own
+    NSUInteger at;
+    BOOL last = i && is_letter(before(s, i, &at)) && !(i + 1 < s->n && is_letter(APXAt(s, i + 1)));
+    APXBufChar(b, last ? 0x3C2 : 0x3C3);
+  } else {
+    APXBufChar(b, APXToLower(c));
+  }
+}
+static NSString *upper(NSString *self, CaseRules rules) {
   APXStr s = APXStrOpen(self);
   APXBuf b = {0};
   APXBufReserve(&b, s.n);
   for (NSUInteger i = 0, k; i < s.n; i += k) {
     uint32_t c = APXCodePointAt(&s, i, &k);
-    if (c == 0x130) { APXBufChar(&b, 'i'); APXBufChar(&b, 0x307); continue; }
-    if (c == 0x3A3) {  // a sigma that ends a word has a form of its own
-      NSUInteger at;
-      BOOL last = i && is_letter(before(&s, i, &at)) && !(i + 1 < s.n && is_letter(APXAt(&s, i + 1)));
-      APXBufChar(&b, last ? 0x3C2 : 0x3C3);
-      continue;
-    }
-    APXBufChar(&b, APXToLower(c));
+    if (c == 'i' && rules == DOTTED) APXBufChar(&b, 0x130);
+    else append_upper(&b, c);
   }
   APXStrClose(&s);
   return APXBufString(&b);
 }
-- (NSString *)capitalizedString {
+static NSString *lower(NSString *self, CaseRules rules) {
+  APXStr s = APXStrOpen(self);
+  APXBuf b = {0};
+  APXBufReserve(&b, s.n);
+  for (NSUInteger i = 0, k; i < s.n; i += k) append_lower(&b, &s, i, &k, rules);
+  APXStrClose(&s);
+  return APXBufString(&b);
+}
+static NSString *capitalized(NSString *self, CaseRules rules) {
   APXStr s = APXStrOpen(self);
   APXBuf b = {0};
   BOOL inside = NO;
   for (NSUInteger i = 0, k; i < s.n; i += k) {
     uint32_t c = APXCodePointAt(&s, i, &k);
     if (is_letter(c)) {
-      if (inside) APXBufChar(&b, APXToLower(c));
-      else if (c == 0xDF) { APXBufChar(&b, 'S'); APXBufChar(&b, 's'); }
-      else APXBufChar(&b, APXToUpper(c));
+      if (inside) append_lower(&b, &s, i, &k, rules);
+      else if (c == 'i' && rules == DOTTED) APXBufChar(&b, 0x130);
+      else if ((c | 32) == 'i' && rules == DUTCH && i + 1 < s.n && (APXAt(&s, i + 1) | 32) == 'j') {
+        APXBufChar(&b, 'I');
+        APXBufChar(&b, 'J');
+        k++;
+      } else if (c == 0xDF) {
+        APXBufChar(&b, 'S');
+        APXBufChar(&b, 's');
+      } else APXBufChar(&b, APXToUpper(c));
       inside = YES;
     } else {
       if (c != '\'' && c != 0x2019) inside = NO;
@@ -550,12 +580,15 @@ double APXParseDouble(const APXStr *s, NSUInteger from, NSUInteger *used) {
   APXStrClose(&s);
   return APXBufString(&b);
 }
-- (NSString *)localizedUppercaseString { return [self uppercaseString]; }
-- (NSString *)localizedLowercaseString { return [self lowercaseString]; }
-- (NSString *)localizedCapitalizedString { return [self capitalizedString]; }
-- (NSString *)uppercaseStringWithLocale:(NSLocale *)l { return [self uppercaseString]; }
-- (NSString *)lowercaseStringWithLocale:(NSLocale *)l { return [self lowercaseString]; }
-- (NSString *)capitalizedStringWithLocale:(NSLocale *)l { return [self capitalizedString]; }
+- (NSString *)uppercaseString { return upper(self, PLAIN); }
+- (NSString *)lowercaseString { return lower(self, PLAIN); }
+- (NSString *)capitalizedString { return capitalized(self, PLAIN); }
+- (NSString *)uppercaseStringWithLocale:(NSLocale *)l { return upper(self, rules_of(l)); }
+- (NSString *)lowercaseStringWithLocale:(NSLocale *)l { return lower(self, rules_of(l)); }
+- (NSString *)capitalizedStringWithLocale:(NSLocale *)l { return capitalized(self, rules_of(l)); }
+- (NSString *)localizedUppercaseString { return upper(self, rules_of([NSLocale currentLocale])); }
+- (NSString *)localizedLowercaseString { return lower(self, rules_of([NSLocale currentLocale])); }
+- (NSString *)localizedCapitalizedString { return capitalized(self, rules_of([NSLocale currentLocale])); }
 
 // ---- Lines, paragraphs, words ----
 static NSUInteger newline_at(const APXStr *s, NSUInteger i, BOOL lines) {  // its length at i, or 0

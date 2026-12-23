@@ -56,7 +56,8 @@ static NSMutableDictionary<NSString *, UIPasteboard *> *gBoards;
 - (void)addItems:(NSArray<NSDictionary<NSString *, id> *> *)items {
   self.items = [_items arrayByAddingObjectsFromArray:items ?: @[]];
 }
-- (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items options:(NSDictionary<UIPasteboardOption, id> *)options {
+- (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items
+         options:(NSDictionary<UIPasteboardOption, id> *)options {
   self.items = items;
 }
 - (NSInteger)numberOfItems {

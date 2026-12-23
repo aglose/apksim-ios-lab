@@ -226,7 +226,7 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
 }
 - (instancetype)init { return [self _initInMemory]; }
 
-- (void)changed {  // under the lock
+- (void)_apxChanged {  // under the lock
   if (_file) {
     NSMutableArray *save = [NSMutableArray array];
     for (NSHTTPCookie *c in _cookies) if (!c.sessionOnly) [save addObject:c.properties];
@@ -250,7 +250,7 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
 static BOOL sameCookie(NSHTTPCookie *a, NSHTTPCookie *b) {
   return [a.name isEqualToString:b.name] && [a.domain isEqualToString:b.domain] && [a.path isEqualToString:b.path];
 }
-- (void)replace:(NSHTTPCookie *)cookie {  // under the lock
+- (void)_apxReplace:(NSHTTPCookie *)cookie {  // under the lock
   NSUInteger at = [_cookies indexOfObjectPassingTest:^BOOL(NSHTTPCookie *c, NSUInteger i, BOOL *stop) { return sameCookie(c, cookie); }];
   BOOL expired = cookie.expiresDate && cookie.expiresDate.timeIntervalSinceNow <= 0;
   if (at != NSNotFound && expired) [_cookies removeObjectAtIndex:at];
@@ -261,22 +261,22 @@ static BOOL sameCookie(NSHTTPCookie *a, NSHTTPCookie *b) {
   if (!cookie) return;
   @synchronized(self) {
     if (_policy == NSHTTPCookieAcceptPolicyNever) return;
-    [self replace:cookie];
-    [self changed];
+    [self _apxReplace:cookie];
+    [self _apxChanged];
   }
 }
 - (void)deleteCookie:(NSHTTPCookie *)cookie {
   @synchronized(self) {
     NSUInteger before = _cookies.count;
     for (NSUInteger i = before; i-- > 0;) if (sameCookie(_cookies[i], cookie)) [_cookies removeObjectAtIndex:i];
-    if (_cookies.count != before) [self changed];
+    if (_cookies.count != before) [self _apxChanged];
   }
 }
 - (void)removeCookiesSinceDate:(NSDate *)date {
   @synchronized(self) {
     for (NSUInteger i = _cookies.count; i-- > 0;)
       if ([_cookies[i].properties[CreatedKey] doubleValue] >= date.timeIntervalSinceReferenceDate) [_cookies removeObjectAtIndex:i];
-    [self changed];
+    [self _apxChanged];
   }
 }
 - (NSArray<NSHTTPCookie *> *)cookiesForURL:(NSURL *)url {
@@ -304,8 +304,8 @@ static BOOL sameCookie(NSHTTPCookie *a, NSHTTPCookie *b) {
       BOOL same = [a isEqualToString:b] || [a hasSuffix:[@"." stringByAppendingString:b]] || [b hasSuffix:[@"." stringByAppendingString:a]];
       if (!same) return;
     }
-    for (NSHTTPCookie *c in cookies) [self replace:c];
-    [self changed];
+    for (NSHTTPCookie *c in cookies) [self _apxReplace:c];
+    [self _apxChanged];
   }
 }
 - (NSHTTPCookieAcceptPolicy)cookieAcceptPolicy { return _policy; }

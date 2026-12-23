@@ -13,7 +13,8 @@ CALayerContentsGravity const kCAGravityCenter = @"center", kCAGravityTop = @"top
                              kCAGravityResizeAspect = @"resizeAspect", kCAGravityResizeAspectFill = @"resizeAspectFill";
 CALayerContentsFormat const kCAContentsFormatRGBA8Uint = @"RGBA8", kCAContentsFormatRGBA16Float = @"RGBAh",
                             kCAContentsFormatGray8Uint = @"Gray8";
-CALayerContentsFilter const kCAFilterNearest = @"nearest", kCAFilterLinear = @"linear", kCAFilterTrilinear = @"trilinear";
+CALayerContentsFilter const kCAFilterNearest = @"nearest", kCAFilterLinear = @"linear",
+                            kCAFilterTrilinear = @"trilinear";
 CALayerCornerCurve const kCACornerCurveCircular = @"circular", kCACornerCurveContinuous = @"continuous";
 NSString *const kCAOnOrderIn = @"onOrderIn", *const kCAOnOrderOut = @"onOrderOut", *const kCATransition = @"transition";
 
@@ -28,11 +29,42 @@ static NSSet *animatableKeys(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     keys = [NSSet setWithArray:@[
-      @"position", @"bounds", @"anchorPoint", @"zPosition", @"anchorPointZ", @"transform", @"sublayerTransform", @"opacity",
-      @"hidden", @"cornerRadius", @"borderWidth", @"borderColor", @"backgroundColor", @"shadowColor", @"shadowOpacity",
-      @"shadowOffset", @"shadowRadius", @"shadowPath", @"contents", @"contentsRect", @"contentsCenter", @"masksToBounds",
-      @"path", @"fillColor", @"strokeColor", @"strokeStart", @"strokeEnd", @"lineWidth", @"lineDashPhase", @"miterLimit",
-      @"colors", @"locations", @"startPoint", @"endPoint", @"fontSize", @"foregroundColor"
+      @"position",
+      @"bounds",
+      @"anchorPoint",
+      @"zPosition",
+      @"anchorPointZ",
+      @"transform",
+      @"sublayerTransform",
+      @"opacity",
+      @"hidden",
+      @"cornerRadius",
+      @"borderWidth",
+      @"borderColor",
+      @"backgroundColor",
+      @"shadowColor",
+      @"shadowOpacity",
+      @"shadowOffset",
+      @"shadowRadius",
+      @"shadowPath",
+      @"contents",
+      @"contentsRect",
+      @"contentsCenter",
+      @"masksToBounds",
+      @"path",
+      @"fillColor",
+      @"strokeColor",
+      @"strokeStart",
+      @"strokeEnd",
+      @"lineWidth",
+      @"lineDashPhase",
+      @"miterLimit",
+      @"colors",
+      @"locations",
+      @"startPoint",
+      @"endPoint",
+      @"fontSize",
+      @"foregroundColor"
     ]];
   });
   return keys;
@@ -154,7 +186,8 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
           match = strcmp(name, custom) == 0;
         } else if (colon) {
           size_t len = strlen(prop);
-          match = (size_t)(colon - name) == len + 3 && toupper(prop[0]) == name[3] && strncmp(prop + 1, name + 4, len - 1) == 0;
+          match = (size_t)(colon - name) == len + 3 && toupper(prop[0]) == name[3] &&
+                  strncmp(prop + 1, name + 4, len - 1) == 0;
         } else {
           match = strcmp(name, prop) == 0;
         }
@@ -233,7 +266,8 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
     _v.shadowOffset = CGSizeMake(0, -3);
     _v.opacity = 1;
     _v.speed = 1;
-    _v.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+    _v.maskedCorners =
+        kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     _v.edgeAntialiasingMask = kCALayerLeftEdge | kCALayerRightEdge | kCALayerTopEdge | kCALayerBottomEdge;
     _v.doubleSided = 1;
     _v.allowsGroupOpacity = 1;
@@ -460,7 +494,8 @@ BOOL_VALUE(shouldRasterize, shouldRasterize, ShouldRasterize)
   if (_v.hasTransform) {
     CGAffineTransform t = CATransform3DGetAffineTransform(_v.transform);
     if (t.a * t.d - t.b * t.c != 0) {
-      b.size = CGRectApplyAffineTransform(CGRectMake(0, 0, f.size.width, f.size.height), CGAffineTransformInvert(t)).size;
+      b.size =
+          CGRectApplyAffineTransform(CGRectMake(0, 0, f.size.width, f.size.height), CGAffineTransformInvert(t)).size;
     }
     CGRect r = CGRectMake(-a.x * b.size.width, -a.y * b.size.height, b.size.width, b.size.height);
     r = CGRectApplyAffineTransform(r, t);
@@ -576,7 +611,8 @@ OBJECT(NSDictionary *, style, Style, nil)
   if (view) {
     static IMP plain;
     if (!plain) plain = class_getMethodImplementation([UIView class], @selector(actionForLayer:forKey:));
-    _delegateHasActions = class_getMethodImplementation(object_getClass(delegate), @selector(actionForLayer:forKey:)) != plain;
+    _delegateHasActions = class_getMethodImplementation(object_getClass(delegate), @selector(actionForLayer:
+                                                                                                     forKey:)) != plain;
   }
 }
 - (CALayer *)mask {
@@ -712,7 +748,8 @@ static CGPoint project(CATransform3D m, CGFloat x, CGFloat y) {
 CGAffineTransform ApxLayerToParent(CALayer *l) {
   const ApxLayerValues *v = &l->_v;
   CGSize s = v->bounds.size;
-  CGPoint a = CGPointMake(v->bounds.origin.x + v->anchorPoint.x * s.width, v->bounds.origin.y + v->anchorPoint.y * s.height);
+  CGPoint a =
+      CGPointMake(v->bounds.origin.x + v->anchorPoint.x * s.width, v->bounds.origin.y + v->anchorPoint.y * s.height);
   CALayer *parent = l->_model ? l->_model->_superlayer : l->_superlayer;
   BOOL sub = parent && parent->_v.hasSublayerTransform && !l->_isMask;
   if (!v->hasTransform && !sub) return CGAffineTransformMakeTranslation(v->position.x - a.x, v->position.y - a.y);
@@ -848,7 +885,8 @@ BOOL ApxLayerHasDrawing(CALayer *l) {
   id d = l->_delegate;
   if (l->_view) {
     if ([(id<ApxLayerView>)l->_view _apxDrawsLayer]) return YES;
-  } else if ([d respondsToSelector:@selector(displayLayer:)] || [d respondsToSelector:@selector(drawLayer:inContext:)]) {
+  } else if ([d respondsToSelector:@selector(displayLayer:)] || [d respondsToSelector:@selector(drawLayer:
+                                                                                                inContext:)]) {
     return YES;
   }
   Class c = object_getClass(l);
@@ -975,7 +1013,7 @@ static BOOL isCairoOrder(CGContextRef ctx) {
   if (a) return a == (id)[NSNull null] ? nil : a;
   if (![animatableKeys() containsObject:event] || !isShown(self)) return nil;
   CABasicAnimation *basic = [CABasicAnimation animationWithKeyPath:event];
-  basic.fromValue = ApxLayerValue(_anims.count ? [self presentationLayer] : self, event);
+  basic.fromValue = ApxLayerValueToAnimate(_anims.count ? [self presentationLayer] : self, event);
   basic.duration = [CATransaction animationDuration];
   basic.timingFunction =
       [CATransaction animationTimingFunction] ?: [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];

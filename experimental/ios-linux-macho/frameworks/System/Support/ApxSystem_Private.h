@@ -9,6 +9,10 @@ NSString *ApxAppName(void);  // as the system's alerts call the app
 NSString *ApxUsage(NSString *key);  // an Info.plist text such as NSCameraUsageDescription, or nil
 void ApxOnMain(void (^block)(void));  // always later, never at once
 
+// Runs the block on the main thread after that time, unless the token is given to ApxCancel first.
+id ApxAfter(double seconds, void (^block)(void));
+void ApxCancel(id token);  // any thread, any number of times, nil too
+
 // ---- Files ----
 // A property list in <container>/Library/.apksim, which goes away with the app's data.
 id ApxStoreRead(NSString *name);

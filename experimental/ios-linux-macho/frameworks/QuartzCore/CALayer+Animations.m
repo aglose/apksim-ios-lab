@@ -264,7 +264,8 @@ static id keyframeValue(CAKeyframeAnimation *a, double p, double *angle) {
   // Catmull-Rom, as a Bezier built by repeated interpolation.
   id a0 = v[i], b0 = v[i + 1], zero = ApxValueSubtract(a0, a0);
   id ta = ApxValueSubtract(b0, i > 0 ? v[i - 1] : a0), tb = ApxValueSubtract(i + 2 < n ? v[i + 2] : b0, a0);
-  id c1 = ApxValueAdd(a0, ApxInterpolate(zero, ta, 1.0 / 6)), c2 = ApxValueSubtract(b0, ApxInterpolate(zero, tb, 1.0 / 6));
+  id c1 = ApxValueAdd(a0, ApxInterpolate(zero, ta, 1.0 / 6)),
+     c2 = ApxValueSubtract(b0, ApxInterpolate(zero, tb, 1.0 / 6));
   id x = ApxInterpolate(a0, c1, f), y = ApxInterpolate(c1, c2, f), z = ApxInterpolate(c2, b0, f);
   return ApxInterpolate(ApxInterpolate(x, y, f), ApxInterpolate(y, z, f), f);
 }
@@ -289,7 +290,7 @@ static void apply(CALayer *__strong *p, CALayer *l, CAAnimation *a, double s, do
     *p = [[[l class] alloc] initWithLayer:l];
     (*p)->_model = l;
   }
-  id base = ApxLayerValue(*p, path), value = nil, step = nil;
+  id base = ApxLayerValueToAnimate(*p, path), value = nil, step = nil;
   if ([a isKindOfClass:[CASpringAnimation class]]) u = [(CASpringAnimation *)a _apxValueAt:at];
   else if (a->_timingFunction) u = [a->_timingFunction _apxSolve:u];
   if ([a isKindOfClass:[CABasicAnimation class]]) {
@@ -376,11 +377,27 @@ void ApxAnimationsCommit(double now) {
   }
 }
 void ApxAnimationsStep(double now) {
-  for (ApxAnimRecord *r in [gRecords copy]) {
+  // After a frame that came late several may be over: they end in the order they would have ended in.
+  NSMutableArray<ApxAnimRecord *> *over = nil;
+  for (ApxAnimRecord *r in gRecords) {
     CAAnimation *a = r->_anim;
     if (!r->_started || r->_over || a->_apxClock) continue;
     double total = totalLength(a, a->_duration);
-    if (total != HUGE_VAL && ownTime(r, ApxLayerTime(r->_layer, now)) >= total - 1e-6) end(r, YES);
+    if (total == HUGE_VAL) continue;
+    double since = ownTime(r, ApxLayerTime(r->_layer, now)) - total;
+    if (since < -1e-6) continue;
+    r->_since = since * (r->_scale > 0 ? r->_scale : 1) / (a->_speed > 0 ? a->_speed : 1);
+    if (!over) over = [NSMutableArray array];
+    [over addObject:r];
+  }
+  if (over.count > 1) {
+    [over sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(ApxAnimRecord *a, ApxAnimRecord *b) {
+      if (fabs(a->_since - b->_since) < 1e-6 || a->_since == b->_since) return NSOrderedSame;
+      return a->_since > b->_since ? NSOrderedAscending : NSOrderedDescending;
+    }];
+  }
+  for (ApxAnimRecord *r in over) {
+    if (!r->_over) end(r, YES);
   }
 }
 int ApxAnimationsState(void) {

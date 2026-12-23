@@ -14,7 +14,9 @@
 + (instancetype)commandWithTitle:(NSString *)title image:(UIImage *)image action:(SEL)action input:(NSString *)input
                    modifierFlags:(UIKeyModifierFlags)modifierFlags propertyList:(id)propertyList
                       alternates:(NSArray<UICommandAlternate *> *)alternates NS_REFINED_FOR_SWIFT;
-+ (instancetype)keyCommandWithInput:(NSString *)input modifierFlags:(UIKeyModifierFlags)modifierFlags action:(SEL)action;
++ (instancetype)keyCommandWithInput:(NSString *)input
+                      modifierFlags:(UIKeyModifierFlags)modifierFlags
+                             action:(SEL)action;
 + (instancetype)keyCommandWithInput:(NSString *)input modifierFlags:(UIKeyModifierFlags)modifierFlags action:(SEL)action
                discoverabilityTitle:(NSString *)discoverabilityTitle;
 @end
