@@ -45,7 +45,8 @@ static BOOL moves(CALayer *l) {
   return NO;
 }
 void thaw(void) {
-  clockOf(stage.layer, 1, 1000);
+  static double ahead;  // of the clock: more every time, or only the first thaw would skip anything
+  clockOf(stage.layer, 1, ahead += 1000);
   spinUntil(^{ return (BOOL)!moves(stage.layer); });
 }
 BOOL spinUntil(BOOL (^done)(void)) {

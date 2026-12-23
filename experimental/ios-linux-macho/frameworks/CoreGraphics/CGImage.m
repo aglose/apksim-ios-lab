@@ -387,9 +387,14 @@ static ApxCGDataProvider *make_provider(ApxCGImage *i) {
   uint8_t *to = [data mutableBytes];
   bool rgba = !(i->bitmapInfo & kCGBitmapByteOrder32Little),
        straight = (i->bitmapInfo & kCGBitmapAlphaInfoMask) == kCGImageAlphaLast;
+  bool mask = cairo_image_surface_get_format(s) == CAIRO_FORMAT_A8;
   for (size_t y = 0; y < h; y++) {
     const uint8_t *p = from + y * stride;
     uint8_t *q = to + y * i->bytesPerRow;
+    if (mask) {  // the surface has what lets paint through, a mask's samples what keeps it back
+      for (size_t x = 0; x < w; x++) q[x] = 255 - p[x];
+      continue;
+    }
     if (!rgba) {
       memcpy(q, p, w * 4);
       continue;
@@ -433,10 +438,12 @@ CGImageRef CGImageCreateWithImageInRect(CGImageRef image, CGRect rect) {
       memcpy(cairo_image_surface_get_data(i->surface) + r * cairo_image_surface_get_stride(i->surface),
              cairo_image_surface_get_data(s) + (y + r) * stride + x, w);
     cairo_surface_mark_dirty(i->surface);
+    i->bitsPerComponent = i->bitsPerPixel = 8;  // the bytes made for it later, whatever the whole mask had
+    i->bytesPerRow = w;
   } else {
     i->surface = cairo_image_surface_create_for_data(cairo_image_surface_get_data(s) + y * stride + x * 4, format,
                                                      (int)w, (int)h, stride);
-    if (i->bitsPerPixel != 32) {  // the bytes made for it later are 32-bit
+    if (i->bitsPerPixel != 32 || i->space->model != kCGColorSpaceModelRGB) {  // the bytes made for it later are RGBA
       i->bitsPerPixel = 32;
       i->bitsPerComponent = 8;
       i->bitmapInfo = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;

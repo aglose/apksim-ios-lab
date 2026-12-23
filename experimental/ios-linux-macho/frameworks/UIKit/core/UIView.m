@@ -2,26 +2,34 @@
 #import <objc/runtime.h>
 #include <math.h>
 #include <objc/message.h>
+#include <pthread.h>
 
 // ---- What a class draws itself ----
 BOOL ApxViewClassDraws(Class c) {
   static CFMutableDictionaryRef known;
   static IMP plainRect, plainLayer;
   static Class base;
-  if (!known) {
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;  // views are also drawn on other threads
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
     base = [UIView class];
     known = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
     plainRect = class_getMethodImplementation(base, @selector(drawRect:));
     plainLayer = class_getMethodImplementation(base, @selector(drawLayer:inContext:));
-  }
+  });
   if (c == base) return NO;
-  const void *key = (__bridge const void *)c, *v = CFDictionaryGetValue(known, key);
+  const void *key = (__bridge const void *)c;
+  pthread_mutex_lock(&lock);
+  const void *v = CFDictionaryGetValue(known, key);
+  pthread_mutex_unlock(&lock);
   if (!v) {
     BOOL draws = class_getMethodImplementation(c, @selector(drawRect:)) != plainRect ||
                  class_getMethodImplementation(c, @selector(drawLayer:inContext:)) != plainLayer ||
                  class_respondsToSelector(c, @selector(displayLayer:));
     v = draws ? (void *)2 : (void *)1;
+    pthread_mutex_lock(&lock);
     CFDictionarySetValue(known, key, v);
+    pthread_mutex_unlock(&lock);
   }
   return v == (void *)2;
 }

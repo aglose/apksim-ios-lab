@@ -21,14 +21,18 @@
 #include FT_FREETYPE_H
 #include FT_ADVANCES_H
 #include FT_TRUETYPE_TABLES_H
+#include FT_TRUETYPE_TAGS_H
 // After stdio.h, which it needs.
 #include <jpeglib.h>
 
-// Drawing text as an outline (stroked text, clipping to text) is not part of apx.h's first contract.
+// Drawing text as an outline (stroked text, clipping to text) and which font has a character are not part of apx.h's
+// first contract.
 // SYMBOLS-BEGIN
-// X(apx_text_path)
+// X(apx_text_path) X(apx_font_has) X(apx_font_fallback)
 // SYMBOLS-END
 void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
+int apx_font_has(ApxFont *font, uint32_t c);
+int apx_font_fallback(ApxFont *font, const uint16_t *text, size_t n, char *name, size_t room);
 
 // One lock for FreeType, the font index and the glyph caches. cairo draws from faces of its own (see cairo_face).
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -43,6 +47,9 @@ typedef struct {
   int opened;  // family and the rest are known
   int failed;
   FT_Face face;               // for measuring
+  uint8_t *gsub;              // its GSUB table, once an emoji sequence was looked for
+  size_t gsub_len;
+  int gsub_known;
   cairo_font_face_t *cairo;   // for drawing, over a face of its own
 } File;
 
@@ -420,19 +427,129 @@ static int fallback_file(ApxFont *f, uint32_t c, int emoji) {
   return best;
 }
 
+// ---- Emoji sequences ----
+// A font has the picture for a flag, a family or a skin tone as a ligature: glyphs that one other glyph stands for
+// (GSUB lookup type 4, also behind an extension, type 7). Its numbers are not trusted: outside the table is 0.
+
+static size_t u16(const File *f, size_t at) {
+  return at < f->gsub_len && f->gsub_len - at >= 2 ? (size_t)f->gsub[at] << 8 | f->gsub[at + 1] : 0;
+}
+
+static int covered(const File *f, size_t at, int gid) {  // the glyph's index in a coverage table, or -1
+  int n = (int)u16(f, at + 2);
+  for (int i = 0; i < n; i++)
+    if (u16(f, at) == 1) {
+      if ((int)u16(f, at + 4 + 2 * i) == gid) return i;
+    } else {
+      int first = (int)u16(f, at + 4 + 6 * i), last = (int)u16(f, at + 6 + 6 * i);
+      if (gid >= first && gid <= last) return (int)u16(f, at + 8 + 6 * i) + gid - first;
+    }
+  return -1;
+}
+
+static int ligature(File *f, const int *gids, int n) {  // 0: the font has none
+  if (!f->gsub_known) {
+    f->gsub_known = 1;
+    FT_ULong len = 0;
+    if (!FT_Load_Sfnt_Table(f->face, TTAG_GSUB, 0, NULL, &len) && len && (f->gsub = malloc(len)) &&
+        !FT_Load_Sfnt_Table(f->face, TTAG_GSUB, 0, f->gsub, &len))
+      f->gsub_len = len;
+  }
+  size_t list = u16(f, 8);
+  for (size_t l = 0; l < u16(f, list); l++) {
+    size_t lookup = list + u16(f, list + 2 + 2 * l);
+    for (size_t s = 0; s < u16(f, lookup + 4); s++) {
+      size_t sub = lookup + u16(f, lookup + 6 + 2 * s), type = u16(f, lookup);
+      if (type == 7) {
+        type = u16(f, sub + 2);
+        sub += u16(f, sub + 4) << 16 | u16(f, sub + 6);
+      }
+      int at = type == 4 && u16(f, sub) == 1 ? covered(f, sub + u16(f, sub + 2), gids[0]) : -1;
+      if (at < 0 || (size_t)at >= u16(f, sub + 4)) continue;
+      size_t set = sub + u16(f, sub + 6 + 2 * at);
+      for (size_t i = 0; i < u16(f, set); i++) {
+        size_t lig = set + u16(f, set + 2 + 2 * i);
+        int k = 1;
+        if (u16(f, lig + 2) != (size_t)n) continue;
+        while (k < n && (int)u16(f, lig + 2 + 2 * k) == gids[k]) k++;
+        if (k == n) return (int)u16(f, lig);
+      }
+    }
+  }
+  return 0;
+}
+
+static uint32_t next_char(const uint16_t *text, size_t n, size_t *i) {
+  uint32_t c = text[(*i)++];
+  if (c >= 0xD800 && c < 0xDC00 && *i < n && text[*i] >= 0xDC00 && text[*i] < 0xE000)
+    return 0x10000 + ((c - 0xD800) << 10) + (text[(*i)++] - 0xDC00);
+  return c >= 0xD800 && c < 0xE000 ? 0xFFFD : c;
+}
+static uint32_t peek(const uint16_t *text, size_t n, size_t i) { return i < n ? next_char(text, n, &i) : 0; }
+static int is_regional(uint32_t c) { return c >= 0x1F1E6 && c <= 0x1F1FF; }
+static int is_tone(uint32_t c) { return c >= 0x1F3FB && c <= 0x1F3FF; }
+
+static int shows_as_emoji(uint32_t c, uint32_t next) {
+  return (is_emoji(c) && next != 0xFE0E) || next == 0xFE0F || (c >= 0x2600 && c < 0x2800 && is_tone(next));
+}
+
+#define SEQUENCE 16
+// The characters that show as one picture with the emoji `c`, which ends before *i: a pair of regional indicators; or
+// an emoji with its skin tone, keycap or tags, and those joined to it by U+200D. Moves *i behind them. Selectors are
+// left out, as fonts leave them out.
+static int sequence(const uint16_t *text, size_t n, uint32_t c, size_t *i, uint32_t out[SEQUENCE]) {
+  int count = 0;
+  out[count++] = c;
+  if (is_regional(c)) {
+    if (is_regional(peek(text, n, *i))) out[count++] = next_char(text, n, i);
+    return count;
+  }
+  while (*i < n) {
+    c = peek(text, n, *i);
+    if (c != 0x200D && c != 0xFE0F && c != 0x20E3 && !is_tone(c) && !(c >= 0xE0020 && c <= 0xE007F)) break;
+    next_char(text, n, i);
+    if (c != 0xFE0F && count < SEQUENCE) out[count++] = c;
+    if (c != 0x200D || peek(text, n, *i) < 0x2190) continue;  // it joins no letters to an emoji
+    c = next_char(text, n, i);
+    if (count < SEQUENCE) out[count++] = c;
+  }
+  return count;
+}
+
 static Glyph *find_slot(Glyph *table, int cap, uint32_t key) {
   uint32_t i = (key * 2654435761u) & (cap - 1);
   while (table[i].key && table[i].key != key) i = (i + 1) & (cap - 1);
   return &table[i];
 }
 
-static const Glyph *glyph_for(ApxFont *f, int cut, uint32_t c, int emoji) {
+static void measure(Glyph *g, FT_Face face, FT_UInt gid, int mark) {
+  double em = face->units_per_EM ? face->units_per_EM : 1000;
+  FT_Fixed adv;
+  if (FT_IS_SCALABLE(face) && !FT_Get_Advance(face, gid, FT_LOAD_NO_SCALE, &adv)) {
+    g->advance = adv / em;
+    g->right = g->advance;
+    if (mark && !FT_Load_Glyph(face, gid, FT_LOAD_NO_SCALE | FT_LOAD_NO_BITMAP)) {
+      g->left = face->glyph->metrics.horiBearingX / em;
+      g->right = g->left + face->glyph->metrics.width / em;
+    }
+  } else if (face->num_fixed_sizes > 0 && !FT_Select_Size(face, 0) && !FT_Load_Glyph(face, gid, FT_LOAD_COLOR)) {
+    // Bitmap-only colour fonts: advance of the first strike per its pixel size.
+    g->advance = face->glyph->advance.x / 64.0 / fmax(1, face->size->metrics.y_ppem);
+    g->right = g->advance;
+  } else {
+    g->advance = 1.2f;
+  }
+  g->gid = gid;
+}
+
+// `whole`: 0, or the glyph of a file (file << 16 | glyph) that stands for a sequence beginning with c.
+static const Glyph *glyph_for(ApxFont *f, int cut, uint32_t c, int emoji, uint32_t whole) {
   if (!f->glyphs[cut]) {
     f->cap_[cut] = 256;
     f->glyphs[cut] = calloc(256, sizeof(Glyph));
     if (!f->glyphs[cut]) abort();
   }
-  uint32_t key = (c + 1) | (emoji ? 0x1000000u : 0);
+  uint32_t key = whole ? whole | 0x80000000u : (c + 1) | (emoji ? 0x1000000u : 0);
   Glyph *g = find_slot(f->glyphs[cut], f->cap_[cut], key);
   if (g->key) return g;
   if (f->used_[cut] * 4 >= f->cap_[cut] * 3) {
@@ -446,8 +563,8 @@ static const Glyph *glyph_for(ApxFont *f, int cut, uint32_t c, int emoji) {
     f->cap_[cut] = cap;
     g = find_slot(bigger, cap, key);
   }
-  int own = cut ? f->display : f->primary, file = own;
-  if (emoji || !has_glyph(own, c)) {
+  int own = cut ? f->display : f->primary, file = whole ? (int)(whole >> 16) : own;
+  if (!whole && (emoji || !has_glyph(own, c))) {
     file = fallback_file(f, c, emoji);
     if (file < 0 && has_glyph(own, c)) file = own;
   }
@@ -455,25 +572,21 @@ static const Glyph *glyph_for(ApxFont *f, int cut, uint32_t c, int emoji) {
   f->used_[cut]++;
   FT_Face face = file >= 0 ? face_of(file) : NULL;
   if (!face) return g;
-  FT_UInt gid = FT_Get_Char_Index(face, c);
-  double em = face->units_per_EM ? face->units_per_EM : 1000;
-  FT_Fixed adv;
-  if (FT_IS_SCALABLE(face) && !FT_Get_Advance(face, gid, FT_LOAD_NO_SCALE, &adv)) {
-    g->advance = adv / em;
-    g->right = g->advance;
-    if (is_mark(c) && !FT_Load_Glyph(face, gid, FT_LOAD_NO_SCALE | FT_LOAD_NO_BITMAP)) {
-      g->left = face->glyph->metrics.horiBearingX / em;
-      g->right = g->left + face->glyph->metrics.width / em;
-    }
-  } else if (face->num_fixed_sizes > 0 && !FT_Select_Size(face, 0) && !FT_Load_Glyph(face, gid, FT_LOAD_COLOR)) {
-    // Bitmap-only colour fonts: advance of the first strike per its pixel size.
-    g->advance = face->glyph->advance.x / 64.0 / fmax(1, face->size->metrics.y_ppem);
-    g->right = g->advance;
-  } else {
-    g->advance = 1.2f;
-  }
+  measure(g, face, whole ? whole & 0xFFFF : FT_Get_Char_Index(face, c), !whole && is_mark(c));
   g->file = file;
-  g->gid = gid;
+  return g;
+}
+
+// The picture for a sequence, or for as much of its beginning as the font has one for: *n becomes how much.
+static const Glyph *glyph_for_sequence(ApxFont *f, int cut, const uint32_t *chars, int *n) {
+  const Glyph *g = glyph_for(f, cut, chars[0], 1, 0);
+  int gids[SEQUENCE], file = g->file;
+  FT_Face face = *n > 1 && file >= 0 && file < 0x8000 ? face_of(file) : NULL;
+  for (int i = 0; face && i < *n; i++) gids[i] = (int)FT_Get_Char_Index(face, chars[i]);
+  for (; *n > 1; --*n) {
+    int one = face ? ligature(&files[file], gids, *n) : 0;
+    if (one) return glyph_for(f, cut, chars[0], 1, (uint32_t)file << 16 | (uint32_t)one);
+  }
   return g;
 }
 
@@ -483,8 +596,9 @@ typedef struct {
   int file, gid;   // file -1: a box
   double size;     // of the glyph, in user space
   uint32_t ch;
-  cairo_font_face_t *face;  // both for text_out, which draws without the lock: `files` can move meanwhile
-  int slant;                // the font has no italic: draw it oblique
+  // For drawing, looked up under the lock: another thread may find one more font file, which moves the list of them.
+  cairo_font_face_t *face;
+  int upright;     // slant it when the font is to be italic
 } Placed;
 
 // Places text on one line. out has room for n entries; returns their number, total width in *width.
@@ -493,29 +607,16 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
   double x = 0;
   int cut = f->display >= 0 && size >= 20 ? 1 : 0;
   double gsize = size * f->scale, track = f->kind == KIND_SYSTEM ? sf_tracking(size) * size : 0;
-  int joined = 0;  // the previous character was a zero-width joiner inside an emoji sequence
   int prev = -1;   // the glyph a combining mark goes on
   double prev_track = 0;
-  int prev_emoji = 0;
   for (size_t i = 0; i < n;) {
     size_t at = i;
-    uint32_t c = text[i++];
-    if (c >= 0xD800 && c < 0xDC00 && i < n && text[i] >= 0xDC00 && text[i] < 0xE000)
-      c = 0x10000 + ((c - 0xD800) << 10) + (text[i++] - 0xDC00);
-    else if (c >= 0xD800 && c < 0xE000)
-      c = 0xFFFD;
-    if (is_invisible(c)) {
-      if (c == 0x200D && prev_emoji) joined = 1;
-      continue;
-    }
-    if (joined) {  // the rest of a ZWJ sequence: iOS shows one picture, we show its first
-      joined = 0;
-      continue;
-    }
-    if (prev_emoji && c >= 0x1F3FB && c <= 0x1F3FF) continue;  // skin tone
-    int vs15 = i < n && text[i] == 0xFE0E, vs16 = i < n && text[i] == 0xFE0F;
-    int emoji = (is_emoji(c) && !vs15) || vs16;
-    const Glyph *g = glyph_for(f, cut, c, emoji);
+    uint32_t c = next_char(text, n, &i);
+    if (is_invisible(c)) continue;
+    int emoji = shows_as_emoji(c, peek(text, n, i));
+    uint32_t chars[SEQUENCE];
+    int many = emoji ? sequence(text, n, c, &i, chars) : 1, shown = many;
+    const Glyph *g = emoji ? glyph_for_sequence(f, cut, chars, &shown) : glyph_for(f, cut, c, 0, 0);
     Placed *p = &out[count];
     *p = (Placed){.at = at, .file = g->file, .gid = g->gid, .size = g->file < 0 ? size : gsize, .ch = c};
     int arabic = is_arabic(c);
@@ -543,13 +644,42 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
     } else {
       p->advance += spacing;
     }
-    x += p->advance;
     prev = count++;
     prev_track = spacing;
-    prev_emoji = emoji;
+    for (int k = shown; k < many; k++) {
+      // No picture for all of it: the rest beside it, the letters of an unknown flag for one. It stays one character.
+      if (!is_emoji(chars[k]) || is_tone(chars[k])) continue;
+      const Glyph *rest = glyph_for(f, cut, chars[k], 1, 0);
+      out[count++] = (Placed){.x = x + p->advance, .at = at + k, .file = rest->file, .gid = rest->gid, .size = p->size};
+      p->advance += rest->advance * p->size + spacing;
+    }
+    x += p->advance;
   }
   *width = x;
   return count;
+}
+
+// Whether the font's own file has a character.
+int apx_font_has(ApxFont *f, uint32_t c) {
+  pthread_mutex_lock(&lock);
+  int has = f && has_glyph(f->primary, c);
+  pthread_mutex_unlock(&lock);
+  return has;
+}
+
+// The font that shows the first of the characters that f itself does not show, as a family for apx_font. 0 when f shows
+// them all, or no other does.
+int apx_font_fallback(ApxFont *f, const uint16_t *text, size_t n, char *name, size_t room) {
+  int found = 0;
+  pthread_mutex_lock(&lock);
+  for (size_t i = 0; f && i < n && !found;) {
+    uint32_t c = next_char(text, n, &i);
+    int file = is_invisible(c) ? -1 : glyph_for(f, 0, c, shows_as_emoji(c, peek(text, n, i)), 0)->file;
+    if (file >= 0 && file != f->primary)
+      found = snprintf(name, room, "%s#%d", files[file].path, files[file].face_index) < (int)room;
+  }
+  pthread_mutex_unlock(&lock);
+  return found;
 }
 
 #define STACK_GLYPHS 128
@@ -601,11 +731,12 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
   double width;
   pthread_mutex_lock(&lock);
   size_t count = shape(f, size, text, n, placed, &width);
-  for (size_t i = 0; i < count; i++) {
-    int file = placed[i].file;
-    placed[i].face = file >= 0 ? cairo_face(file) : NULL;
-    placed[i].slant = placed[i].face && f->slant && !files[file].italic && !files[file].color;
-  }
+  for (size_t i = 0; i < count; i++)
+    if (placed[i].file >= 0) {
+      const File *from = &files[placed[i].file];
+      placed[i].upright = !from->italic && !from->color;
+      if (!(placed[i].face = cairo_face(placed[i].file))) placed[i].file = -1;
+    }
   cairo_font_options_t *options = font_options();
   pthread_mutex_unlock(&lock);
 
@@ -626,15 +757,15 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
       i++;
       continue;
     }
-    cairo_font_face_t *face = placed[i].face;
-    int slant = placed[i].slant, k = 0;
-    double gsize = placed[i].size;
-    for (; i < count && k < STACK_GLYPHS && placed[i].face == face && placed[i].size == gsize; i++, k++)
+    const Placed *first = &placed[i];
+    int file = first->file, k = 0;
+    double gsize = first->size;
+    for (; i < count && k < STACK_GLYPHS && placed[i].file == file && placed[i].size == gsize; i++, k++)
       run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline};
     cairo_matrix_t m;
     cairo_matrix_init_scale(&m, gsize, gsize);
-    if (slant) m.xy = -0.21 * gsize;
-    cairo_set_font_face(cr, face);
+    if (f->slant && first->upright) m.xy = -0.21 * gsize;
+    cairo_set_font_face(cr, first->face);
     cairo_set_font_matrix(cr, &m);
     if (path)
       cairo_glyph_path(cr, run, k);

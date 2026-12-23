@@ -289,11 +289,12 @@ id ApxLayerValueToAnimate(CALayer *layer, NSString *path) {
   id value = ApxLayerValue(layer, path);
   if (value || !layer || !mayBeNil(path) || keyCode(path) == kShadowPath) return value;
   static CGColorRef clear;
-  if (!clear) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
     clear = CGColorCreate(rgb, (CGFloat[]){0, 0, 0, 0});
     CGColorSpaceRelease(rgb);
-  }
+  });
   return (__bridge id)clear;
 }
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
@@ -321,7 +322,7 @@ void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
   return _extra[key] ?: [[self class] defaultValueForKey:key];
 }
 - (void)setValue:(id)value forUndefinedKey:(NSString *)key {
-  id<CAAction> action = ApxLayerWillChange(self, key);
+  id<CAAction> action = ApxLayerWillChangeExtra(self, key);
   if (!_extra) _extra = [NSMutableDictionary dictionary];
   _extra[key] = value;
   if (!_model && [[self class] needsDisplayForKey:key]) [self setNeedsDisplay];

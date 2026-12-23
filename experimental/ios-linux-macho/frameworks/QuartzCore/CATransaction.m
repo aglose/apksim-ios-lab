@@ -23,7 +23,9 @@ static ApxTransaction *top(void) {
   }
   return gStack.lastObject;
 }
+// The stack is the main thread's: begin does nothing elsewhere, and a change made elsewhere is in none of these.
 static id lookUp(NSString *key) {
+  if (!apx_is_main_thread()) return nil;
   for (NSUInteger i = gStack.count; i-- > 0;) {
     id v = gStack[i]->_values[key];
     if (v) return v;
@@ -50,6 +52,7 @@ static void finishIfDone(ApxTransaction *t) {
 }
 
 NSArray<ApxTransaction *> *ApxTransactionsOpen(void) {
+  if (!apx_is_main_thread()) return nil;
   NSMutableArray *out = nil;
   for (ApxTransaction *t in gStack) {
     if (!t->_values[kCATransactionCompletionBlock]) continue;
@@ -113,7 +116,7 @@ void ApxTransactionFlushImplicit(void) {
   [self setValue:f forKey:kCATransactionAnimationTimingFunction];
 }
 + (BOOL)disableActions {
-  return gDisabled;
+  return gDisabled && apx_is_main_thread();
 }
 + (void)setDisableActions:(BOOL)flag {
   [self setValue:@(flag) forKey:kCATransactionDisableActions];
