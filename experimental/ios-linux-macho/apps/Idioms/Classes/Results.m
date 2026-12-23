@@ -58,7 +58,8 @@ static BOOL hasProperty(Class c, NSString *name) {
   [self show:@"UIAlertAction has _titleTextColor" as:@(hasIvar(UIAlertAction.class, @"_titleTextColor"))];
   [self show:@"UIAlertController has _attributedTitle" as:@(hasIvar(UIAlertController.class, @"_attributedTitle"))];
   [self show:@"UIPageControl has _pageImage" as:@(hasIvar(UIPageControl.class, @"_pageImage"))];
-  [self show:@"UITextField has _placeholderLabel" as:@(class_getInstanceVariable(UITextField.class, "_placeholderLabel") != NULL)];
+  [self show:@"UITextField has _placeholderLabel"
+          as:@(class_getInstanceVariable(UITextField.class, "_placeholderLabel") != NULL)];
   [self show:@"UIDatePicker has textColor" as:@(hasProperty(UIDatePicker.class, @"textColor"))];
   [self show:@"UITextView has font" as:@(hasProperty(UITextView.class, @"font"))];
 
@@ -72,7 +73,8 @@ static BOOL hasProperty(Class c, NSString *name) {
     return @"set";
   }];
   [self show:@"field placeholderLabel" of:^id { return [field valueForKey:@"placeholderLabel"]; }];
-  [self show:@"field _clearButton" of:^id { return @([[field valueForKey:@"_clearButton"] isKindOfClass:UIButton.class]); }];
+  [self show:@"field _clearButton"
+          of:^id { return @([[field valueForKey:@"_clearButton"] isKindOfClass:UIButton.class]); }];
 
   UISearchBar *bar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
   bar.showsCancelButton = YES;
@@ -99,7 +101,10 @@ static BOOL hasProperty(Class c, NSString *name) {
   }];
   [self show:@"nav _isTransitioning" of:^id { return [nav valueForKey:@"_isTransitioning"]; }];
   [self show:@"tab item view" of:^id { return [[nav.tabBarItem valueForKey:@"view"] class]; }];
-  UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:@"Go" style:UIBarButtonItemStylePlain target:self action:@selector(go)];
+  UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:@"Go"
+                                                           style:UIBarButtonItemStylePlain
+                                                          target:self
+                                                          action:@selector(go)];
   self.navigationItem.rightBarButtonItem = item;
   [nav.navigationBar layoutIfNeeded];
   [self show:@"bar item view" of:^id { return @([[item valueForKey:@"view"] isDescendantOfView:nav.navigationBar]); }];
@@ -135,11 +140,15 @@ static BOOL hasProperty(Class c, NSString *name) {
   NSArray *none = @[], *one = @[ @"a" ], *two = @[ @"a", @"b" ];
   NSMutableArray *changing = [two mutableCopy];
   NSMutableDictionary *map = [@{@"k" : @"v"} mutableCopy];
-  NSString *made = [NSString stringWithFormat:@"%@ and a longer text %d", @"made", 7], *shortOne = [NSString stringWithFormat:@"%d", 7];
+  NSString *made = [NSString stringWithFormat:@"%@ and a longer text %d", @"made", 7],
+           *shortOne = [NSString stringWithFormat:@"%d", 7];
   NSMutableString *growing = [NSMutableString stringWithString:@"abc"];
-  [self show:@"arrays" as:[NSString stringWithFormat:@"%@ %@ %@ %@", [none class], [one class], [two class], [changing class]]];
+  [self show:@"arrays"
+          as:[NSString stringWithFormat:@"%@ %@ %@ %@", [none class], [one class], [two class], [changing class]]];
   [self show:@"dictionaries" as:[NSString stringWithFormat:@"%@ %@", [@{@"a" : @1, @"b" : @2} class], [map class]]];
-  [self show:@"strings" as:[NSString stringWithFormat:@"%@ %@ %@ %@", [@"literal" class], [made class], [shortOne class], [growing class]]];
+  [self show:@"strings"
+          as:[NSString
+                 stringWithFormat:@"%@ %@ %@ %@", [@"literal" class], [made class], [shortOne class], [growing class]]];
   [self show:@"numbers" as:[NSString stringWithFormat:@"%@ %@", [@1.5 class], [@YES class]]];
   int before = guardsTaken();
   [self show:@"empty array" of:^id { return [none objectAtIndex:five]; }];
@@ -147,7 +156,12 @@ static BOOL hasProperty(Class c, NSString *name) {
   [self show:@"array" of:^id { return [two objectAtIndex:five]; }];
   [self show:@"array[]" of:^id { return two[five]; }];
   [self show:@"mutable array[]" of:^id { return changing[five]; }];
-  [self show:@"insert nil" of:^id { [changing addObject:nothing]; [changing insertObject:nothing atIndex:0]; return @(changing.count); }];
+  [self show:@"insert nil"
+          of:^id {
+            [changing addObject:nothing];
+            [changing insertObject:nothing atIndex:0];
+            return @(changing.count);
+          }];
   [self show:@"literal with nil" of:^id { return @([@[ @"a", nothing, @"b" ] count]); }];
   [self show:@"map with nil" of:^id { return @([@{ @"a" : @"b", @"c" : nothing } count]); }];
   [self show:@"set nil" of:^id { [map setObject:nothing forKey:@"x"]; map[@"y"] = nil; return @(map.count); }];
@@ -183,11 +197,17 @@ static int loaded, appeared, sent, sentByApp, laidOut, pushed, freed, inherited;
 @end
 @implementation UINavigationController (Idioms)
 + (void)load { swizzle(self, @selector(pushViewController:animated:), @selector(idiom_pushViewController:animated:)); }
-- (void)idiom_pushViewController:(UIViewController *)c animated:(BOOL)animated { pushed++; [self idiom_pushViewController:c animated:animated]; }
+- (void)idiom_pushViewController:(UIViewController *)c animated:(BOOL)animated {
+  pushed++;
+  [self idiom_pushViewController:c animated:animated];
+}
 @end
 @implementation UIControl (Idioms)
 + (void)load { swizzle(self, @selector(sendAction:to:forEvent:), @selector(idiom_sendAction:to:forEvent:)); }
-- (void)idiom_sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event { sent++; [self idiom_sendAction:action to:target forEvent:event]; }
+- (void)idiom_sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
+  sent++;
+  [self idiom_sendAction:action to:target forEvent:event];
+}
 @end
 @implementation UIApplication (Idioms)
 + (void)load { swizzle(self, @selector(sendAction:to:from:forEvent:), @selector(idiom_sendAction:to:from:forEvent:)); }
@@ -223,7 +243,8 @@ static int loaded, appeared, sent, sentByApp, laidOut, pushed, freed, inherited;
   _small = [UIButton buttonWithType:UIButtonTypeCustom];
   _small.frame = CGRectMake(SCREEN_WIDTH - 60, 300, 20, 20);
   _small.backgroundColor = kThemeColor;
-  objc_setAssociatedObject(_small, @selector(idiom_more), [NSValue valueWithUIEdgeInsets:UIEdgeInsetsMake(-30, -30, -30, -30)],
+  objc_setAssociatedObject(_small, @selector(idiom_more),
+                           [NSValue valueWithUIEdgeInsets:UIEdgeInsetsMake(-30, -30, -30, -30)],
                            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   [_small addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:_small];

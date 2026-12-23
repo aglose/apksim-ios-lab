@@ -47,7 +47,10 @@ UIImage *disc(UIColor *color, CGFloat size) {
   [bar setBarTintColor:kThemeColor];
   [bar setTintColor:[UIColor whiteColor]];
   [bar setTranslucent:NO];
-  [bar setTitleTextAttributes:@{NSForegroundColorAttributeName : [UIColor whiteColor], NSFontAttributeName : [UIFont boldSystemFontOfSize:18]}];
+  [bar setTitleTextAttributes:@{
+    NSForegroundColorAttributeName : [UIColor whiteColor],
+    NSFontAttributeName : [UIFont boldSystemFontOfSize:18]
+  }];
   if (@available(iOS 15.0, *)) {
     // Without these the bar of iOS 15 is clear while the list below it is at its top.
     UINavigationBarAppearance *look = [UINavigationBarAppearance new];
@@ -60,11 +63,31 @@ UIImage *disc(UIColor *color, CGFloat size) {
   UIBarButtonItem *item = [UIBarButtonItem appearance];
   [item setTitleTextAttributes:@{NSFontAttributeName : [UIFont systemFontOfSize:15]} forState:UIControlStateNormal];
   UITabBarItem *tab = [UITabBarItem appearance];
-  [tab setTitleTextAttributes:@{NSForegroundColorAttributeName : [UIColor grayColor], NSFontAttributeName : [UIFont systemFontOfSize:11]} forState:UIControlStateNormal];
+  [tab setTitleTextAttributes:@{
+    NSForegroundColorAttributeName : [UIColor grayColor],
+    NSFontAttributeName : [UIFont systemFontOfSize:11]
+  }
+                     forState:UIControlStateNormal];
   [tab setTitleTextAttributes:@{NSForegroundColorAttributeName : kThemeColor} forState:UIControlStateSelected];
   [[UITextField appearance] setTintColor:kThemeColor];
 }
-- (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
+- (UIInterfaceOrientationMask)application:(UIApplication *)application
+    supportedInterfaceOrientationsForWindow:(UIWindow *)window {
   return UIInterfaceOrientationMaskAllButUpsideDown;
+}
+- (void)application:(UIApplication *)application
+    didRegisterUserNotificationSettings:(UIUserNotificationSettings *)settings {
+  NSLog(@"registered for %d with %d categories", (int)settings.types, (int)settings.categories.count);
+}
+- (void)application:(UIApplication *)application didReceiveLocalNotification:(UILocalNotification *)notification {
+  NSLog(@"local notification while %@: %@",
+        application.applicationState == UIApplicationStateActive ? @"active" : @"inactive",
+        notification.userInfo[@"key"]);
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"local" object:notification.alertBody];
+}
+- (void)application:(UIApplication *)application handleActionWithIdentifier:(NSString *)identifier
+    forLocalNotification:(UILocalNotification *)notification completionHandler:(void (^)(void))completionHandler {
+  NSLog(@"action %@ of %@", identifier, notification.alertBody);
+  completionHandler();
 }
 @end

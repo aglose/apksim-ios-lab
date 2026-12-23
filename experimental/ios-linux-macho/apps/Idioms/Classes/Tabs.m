@@ -1,5 +1,5 @@
-// A tab bar of the app's own, put in with key-value coding, with a raised button in the middle; and a navigation controller
-// that hides the tab bar for what it pushes, draws its own back button and still goes back with a swipe.
+// A tab bar of the app's own, put in with key-value coding, with a raised button in the middle; and a navigation
+// controller that hides the tab bar for what it pushes, draws its own back button and still goes back with a swipe.
 #import "Idioms.h"
 
 @class RaisedTabBar;
@@ -24,7 +24,8 @@
   return self;
 }
 - (void)plusClick {
-  if ([self.raisedDelegate respondsToSelector:@selector(tabBarDidClickPlus:)]) [self.raisedDelegate tabBarDidClickPlus:self];
+  if ([self.raisedDelegate respondsToSelector:@selector(tabBarDidClickPlus:)])
+    [self.raisedDelegate tabBarDidClickPlus:self];
 }
 // The system's buttons make room for the one in the middle.
 - (void)layoutSubviews {
@@ -92,7 +93,9 @@
   [super pushViewController:viewController animated:animated];
 }
 - (void)back { [self popViewControllerAnimated:YES]; }
-- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer { return self.childViewControllers.count > 1; }
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+  return self.childViewControllers.count > 1;
+}
 @end
 
 @interface PlusViewController : UIViewController
@@ -152,9 +155,15 @@
 
 @implementation MenuViewController
 static NSArray *entries(void) {
-  return @[ @[ @"Guards", @"GuardsViewController" ], @[ @"Swizzles", @"SwizzlesViewController" ], @[ @"Windows", @"WindowsViewController" ],
-            @[ @"Fields", @"FieldsViewController" ], @[ @"Pages", @"PagesViewController" ], @[ @"Cells", @"CellsViewController" ],
-            @[ @"List", @"OldListViewController" ], @[ @"Banner", @"BannerViewController" ], @[ @"Drawer", @"DrawerViewController" ] ];
+  return @[
+    @[ @"Guards", @"GuardsViewController" ], @[ @"Swizzles", @"SwizzlesViewController" ],
+    @[ @"Windows", @"WindowsViewController" ], @[ @"Fields", @"FieldsViewController" ],
+    @[ @"Pages", @"PagesViewController" ], @[ @"Cells", @"CellsViewController" ],
+    @[ @"List", @"OldListViewController" ], @[ @"Banner", @"BannerViewController" ],
+    @[ @"Drawer", @"DrawerViewController" ], @[ @"Form", @"FormViewController" ],
+    @[ @"Old names", @"OldViewController" ],
+            @[ @"More", @"MoreViewController" ]
+  ];
 }
 - (void)viewDidLoad {
   [super viewDidLoad];

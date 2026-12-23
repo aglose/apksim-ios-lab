@@ -72,12 +72,15 @@
   if (to == _current) return;
   for (UIButton *b in _titles) b.selected = b == button;
   to.view.frame = _current.view.frame;
-  [self transitionFromViewController:_current toViewController:to duration:0.3 options:UIViewAnimationOptionTransitionCrossDissolve
-                          animations:^{ self->_line.center = CGPointMake(button.center.x, self->_line.center.y); }
-                          completion:^(BOOL done) {
-    self->_current = to;
-    NSLog(@"moved to %@, finished %d", to.title, done);
-  }];
+  [self transitionFromViewController:_current
+      toViewController:to
+      duration:0.3
+      options:UIViewAnimationOptionTransitionCrossDissolve
+      animations:^{ self->_line.center = CGPointMake(button.center.x, self->_line.center.y); }
+      completion:^(BOOL done) {
+        self->_current = to;
+        NSLog(@"moved to %@, finished %d", to.title, done);
+      }];
 }
 - (void)panned:(UIPanGestureRecognizer *)pan {
   CGPoint by = [pan translationInView:self.view];
@@ -87,14 +90,21 @@
     [pan setTranslation:CGPointZero inView:self.view];
   } else if (pan.state == UIGestureRecognizerStateEnded) {
     BOOL open = [pan velocityInView:self.view].x > 0 || _front.transform.tx > 200;
-    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.8 initialSpringVelocity:0.5 options:UIViewAnimationOptionCurveEaseOut animations:^{
-      self->_front.transform = open ? CGAffineTransformMakeTranslation(240, 0) : CGAffineTransformIdentity;
-    } completion:^(BOOL done) {
-      if (!open || self->_cover) return;
-      self->_cover = [[UIView alloc] initWithFrame:self->_front.bounds];
-      [self->_cover addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(close)]];
-      [self->_front addSubview:self->_cover];
-    }];
+    [UIView animateWithDuration:0.3
+        delay:0
+        usingSpringWithDamping:0.8
+        initialSpringVelocity:0.5
+        options:UIViewAnimationOptionCurveEaseOut
+        animations:^{
+          self->_front.transform = open ? CGAffineTransformMakeTranslation(240, 0) : CGAffineTransformIdentity;
+        }
+        completion:^(BOOL done) {
+          if (!open || self->_cover) return;
+          self->_cover = [[UIView alloc] initWithFrame:self->_front.bounds];
+          [self->_cover addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                                     action:@selector(close)]];
+          [self->_front addSubview:self->_cover];
+        }];
   }
 }
 - (void)close {

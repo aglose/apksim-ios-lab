@@ -1,5 +1,5 @@
-// What apps do to a table's cells: cards by an overridden setFrame:, pictures of their own in the controls that editing shows,
-// headers that scroll away with their rows, an accessory further from the edge.
+// What apps do to a table's cells: cards by an overridden setFrame:, pictures of their own in the controls that editing
+// shows, headers that scroll away with their rows, an accessory further from the edge.
 #import "Idioms.h"
 
 @interface CardCell : UITableViewCell
@@ -54,7 +54,8 @@
 // The bar's buttons go to the very edge, which a space of negative width did before iOS 11.
 - (void)margins:(CGFloat)space {
   for (UIView *v in self.navigationController.navigationBar.subviews)
-    if ([NSStringFromClass([v class]) containsString:@"ContentView"]) v.layoutMargins = UIEdgeInsetsMake(0, space, 0, space);
+    if ([NSStringFromClass([v class]) containsString:@"ContentView"])
+      v.layoutMargins = UIEdgeInsetsMake(0, space, 0, space);
 }
 - (void)pick:(UIButton *)button {
   button.selected = !button.selected;

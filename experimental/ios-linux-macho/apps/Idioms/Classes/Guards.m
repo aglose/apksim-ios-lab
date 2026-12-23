@@ -1,5 +1,5 @@
-// The guard that many apps have against crashes: methods of Foundation's hidden classes, found by name, are exchanged in
-// +load with ones that check first.
+// The guard that many apps have against crashes: methods of Foundation's hidden classes, found by name, are exchanged
+// in +load with ones that check first.
 #import "Idioms.h"
 
 void swizzle(Class c, SEL old, SEL new) {
@@ -94,7 +94,8 @@ int guardsTaken(void) { return guarded; }
 
 @implementation NSDictionary (Guard)
 + (void)load {
-  guard("__NSPlaceholderDictionary", @selector(initWithObjects:forKeys:count:), @selector(guard_initWithObjects:forKeys:count:));
+  guard("__NSPlaceholderDictionary", @selector(initWithObjects:forKeys:count:),
+        @selector(guard_initWithObjects:forKeys:count:));
   guard("__NSDictionaryM", @selector(setObject:forKey:), @selector(guardM_setObject:forKey:));
   guard("__NSDictionaryM", @selector(setObject:forKeyedSubscript:), @selector(guardM_setObject:forKeyedSubscript:));
   guard("__NSDictionaryM", @selector(removeObjectForKey:), @selector(guardM_removeObjectForKey:));
@@ -127,7 +128,8 @@ int guardsTaken(void) { return guarded; }
   // Strings made at run time, literals, and the short ones that are in their own pointer.
   guard("__NSCFString", @selector(substringFromIndex:), @selector(guard_substringFromIndex:));
   guard("__NSCFString", @selector(substringWithRange:), @selector(guard_substringWithRange:));
-  guard("__NSCFString", @selector(replaceCharactersInRange:withString:), @selector(guard_replaceCharactersInRange:withString:));
+  guard("__NSCFString", @selector(replaceCharactersInRange:withString:),
+        @selector(guard_replaceCharactersInRange:withString:));
   guard("__NSCFString", @selector(insertString:atIndex:), @selector(guard_insertString:atIndex:));
   guard("__NSCFString", @selector(deleteCharactersInRange:), @selector(guard_deleteCharactersInRange:));
   guard("__NSCFString", @selector(appendString:), @selector(guard_appendString:));
@@ -232,7 +234,9 @@ int guardsTaken(void) { return guarded; }
 }
 @end
 @implementation NSObject (Guard)
-+ (void)load { swizzle(NSObject.class, @selector(forwardingTargetForSelector:), @selector(guard_forwardingTargetForSelector:)); }
++ (void)load {
+  swizzle(NSObject.class, @selector(forwardingTargetForSelector:), @selector(guard_forwardingTargetForSelector:));
+}
 - (id)guard_forwardingTargetForSelector:(SEL)selector {
   id target = [self guard_forwardingTargetForSelector:selector];
   if (target || ![NSStringFromClass(self.class) hasPrefix:@"Idiom"]) return target;

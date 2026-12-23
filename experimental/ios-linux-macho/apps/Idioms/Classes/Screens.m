@@ -48,7 +48,8 @@
   background.backgroundColor = kThemeColor;
   background.alpha = alpha;
   // The picture grows when it is pulled.
-  if (scrollView.contentOffset.y < 0) _header.transform = CGAffineTransformMakeScale(1 - scrollView.contentOffset.y / 240, 1);
+  if (scrollView.contentOffset.y < 0)
+    _header.transform = CGAffineTransformMakeScale(1 - scrollView.contentOffset.y / 240, 1);
 }
 @end
 
@@ -195,7 +196,9 @@ static void toast(NSString *text) {
   [UIViewController attemptRotationToDeviceOrientation];
 }
 - (void)uncover:(UITapGestureRecognizer *)tap {
-  [UIView animateWithDuration:0.25 animations:^{ tap.view.alpha = 0; } completion:^(BOOL finished) { [tap.view removeFromSuperview]; }];
+  [UIView animateWithDuration:0.25
+      animations:^{ tap.view.alpha = 0; }
+      completion:^(BOOL finished) { [tap.view removeFromSuperview]; }];
 }
 @end
 

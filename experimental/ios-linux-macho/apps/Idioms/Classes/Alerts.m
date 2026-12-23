@@ -6,7 +6,8 @@
 @implementation AlertsViewController {
   NSString *_state;
 }
-static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a picker", @"Alert view", @"Prompt", @"Action sheet", @"With a view"};
+static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a picker", @"Alert view",
+                                  @"Prompt",         @"Action sheet",   @"With a view"};
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.tableView.rowHeight = 50;
@@ -17,7 +18,9 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
   [self.tableView reloadData];
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 7; }
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return _state ?: @"nothing yet"; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+  return _state ?: @"nothing yet";
+}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
   UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"c"];
   if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"c"];
@@ -25,7 +28,9 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
   return cell;
 }
 - (UIAlertController *)coloured:(UIAlertControllerStyle)style {
-  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Plain" message:@"plain" preferredStyle:style];
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Plain"
+                                                                 message:@"plain"
+                                                          preferredStyle:style];
   NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:@"Red title"];
   [title addAttribute:NSForegroundColorAttributeName value:[UIColor redColor] range:NSMakeRange(0, 3)];
   [title addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:22] range:NSMakeRange(0, title.length)];
@@ -33,9 +38,14 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
   NSMutableParagraphStyle *left = [NSMutableParagraphStyle new];
   left.alignment = NSTextAlignmentLeft;
   [alert setValue:[[NSAttributedString alloc] initWithString:@"A message to the left, in green."
-                                                  attributes:@{NSForegroundColorAttributeName : RGB(0, 140, 0), NSParagraphStyleAttributeName : left}]
+                                                  attributes:@{
+                                                    NSForegroundColorAttributeName : RGB(0, 140, 0),
+                                                    NSParagraphStyleAttributeName : left
+                                                  }]
            forKey:@"attributedMessage"];
-  UIAlertAction *photo = [UIAlertAction actionWithTitle:@"Photo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self say:@"photo chosen"]; }];
+  UIAlertAction *photo = [UIAlertAction actionWithTitle:@"Photo"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) { [self say:@"photo chosen"]; }];
   [photo setValue:RGB(255, 0, 255) forKey:@"titleTextColor"];
   [photo setValue:disc(RGB(0, 160, 255), 24) forKey:@"image"];
   [photo setValue:RGB(255, 140, 0) forKey:@"imageTintColor"];
@@ -49,7 +59,11 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
   [tableView deselectRowAtIndexPath:indexPath animated:YES];
   switch (indexPath.row) {
     case 6: {
-      UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Rate it" message:nil delegate:nil cancelButtonTitle:@"Fine" otherButtonTitles:nil];
+      UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Rate it"
+                                                      message:nil
+                                                     delegate:nil
+                                            cancelButtonTitle:@"Fine"
+                                            otherButtonTitles:nil];
       UIView *stars = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
       for (int i = 0; i < 5; i++) {
         UIImageView *star = [[UIImageView alloc] initWithImage:disc(RGB(255, 200, 0), 30)];
@@ -61,9 +75,13 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
       break;
     }
     case 0: [self presentViewController:[self coloured:UIAlertControllerStyleAlert] animated:YES completion:nil]; break;
-    case 1: [self presentViewController:[self coloured:UIAlertControllerStyleActionSheet] animated:YES completion:nil]; break;
+    case 1:
+      [self presentViewController:[self coloured:UIAlertControllerStyleActionSheet] animated:YES completion:nil];
+      break;
     case 2: {
-      UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"When?" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+      UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"When?"
+                                                                     message:nil
+                                                              preferredStyle:UIAlertControllerStyleActionSheet];
       UIViewController *content = [UIViewController new];
       UIDatePicker *picker = [[UIDatePicker alloc] initWithFrame:CGRectMake(0, 0, 300, 180)];
       if (@available(iOS 13.4, *)) picker.preferredDatePickerStyle = UIDatePickerStyleWheels;
@@ -75,7 +93,9 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
       [content.view addSubview:picker];
       content.preferredContentSize = CGSizeMake(300, 180);
       [alert setValue:content forKey:@"contentViewController"];
-      [alert addAction:[UIAlertAction actionWithTitle:@"Take it" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self say:@"date taken"]; }]];
+      [alert addAction:[UIAlertAction actionWithTitle:@"Take it"
+                                                style:UIAlertActionStyleDefault
+                                              handler:^(UIAlertAction *a) { [self say:@"date taken"]; }]];
       [self presentViewController:alert animated:YES completion:nil];
       break;
     }
@@ -87,7 +107,11 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
       break;
     }
     case 4: {
-      UIAlertView *view = [[UIAlertView alloc] initWithTitle:@"Name" message:nil delegate:self cancelButtonTitle:@"Cancel" otherButtonTitles:@"OK", nil];
+      UIAlertView *view = [[UIAlertView alloc] initWithTitle:@"Name"
+                                                     message:nil
+                                                    delegate:self
+                                           cancelButtonTitle:@"Cancel"
+                                           otherButtonTitles:@"OK", nil];
       view.alertViewStyle = UIAlertViewStylePlainTextInput;
       [view textFieldAtIndex:0].placeholder = @"New name";
       view.tag = 102;
@@ -105,9 +129,12 @@ static NSString *const names[] = {@"Coloured alert", @"Coloured sheet", @"With a
 - (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
   if (buttonIndex == alertView.cancelButtonIndex) return;
   if (alertView.tag == 102) [self say:[@"named " stringByAppendingString:[alertView textFieldAtIndex:0].text]];
-  else [self say:[NSString stringWithFormat:@"alert %ld: %@", (long)alertView.tag, [alertView buttonTitleAtIndex:buttonIndex]]];
+  else
+    [self say:[NSString
+                  stringWithFormat:@"alert %ld: %@", (long)alertView.tag, [alertView buttonTitleAtIndex:buttonIndex]]];
 }
 - (void)actionSheet:(UIActionSheet *)actionSheet didDismissWithButtonIndex:(NSInteger)buttonIndex {
-  [self say:[NSString stringWithFormat:@"sheet %ld: %@ %ld", (long)actionSheet.tag, [actionSheet buttonTitleAtIndex:buttonIndex], (long)buttonIndex]];
+  [self say:[NSString stringWithFormat:@"sheet %ld: %@ %ld", (long)actionSheet.tag,
+                                       [actionSheet buttonTitleAtIndex:buttonIndex], (long)buttonIndex]];
 }
 @end

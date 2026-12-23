@@ -1,8 +1,9 @@
-// A list with a pull to refresh written by hand, a picture above it that grows, and separators over the whole width; and a
-// banner that turns its pages by a timer, without an end.
+// A list with a pull to refresh written by hand, a picture above it that grows, and separators over the whole width;
+// and a banner that turns its pages by a timer, without an end.
 #import "Idioms.h"
 
-// Pull to refresh the way it was written before UIRefreshControl was good enough: a view above the rows that observes the table.
+// Pull to refresh the way it was written before UIRefreshControl was good enough: a view above the rows that observes
+// the table.
 @interface PullHeader : UIView
 @property(nonatomic, copy) void (^refresh)(void);
 @property(nonatomic, strong) UILabel *label;
@@ -35,7 +36,10 @@
   [_scroll addObserver:self forKeyPath:@"contentOffset" options:NSKeyValueObservingOptionNew context:nil];
   [_pan addObserver:self forKeyPath:@"state" options:NSKeyValueObservingOptionNew context:nil];
 }
-- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+- (void)observeValueForKeyPath:(NSString *)path
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
   if (_refreshing) return;
   if ([path isEqualToString:@"state"]) {
     if (_pan.state != UIGestureRecognizerStateEnded || !_ready) return;
@@ -115,9 +119,12 @@
   cell.detailTextLabel.text = [@(indexPath.row) stringValue];
   return cell;
 }
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+- (void)tableView:(UITableView *)tableView
+      willDisplayCell:(UITableViewCell *)cell
+    forRowAtIndexPath:(NSIndexPath *)indexPath {
   if ([cell respondsToSelector:@selector(setSeparatorInset:)]) [cell setSeparatorInset:UIEdgeInsetsZero];
-  if ([cell respondsToSelector:@selector(setPreservesSuperviewLayoutMargins:)]) [cell setPreservesSuperviewLayoutMargins:NO];
+  if ([cell respondsToSelector:@selector(setPreservesSuperviewLayoutMargins:)])
+    [cell setPreservesSuperviewLayoutMargins:NO];
   if ([cell respondsToSelector:@selector(setLayoutMargins:)]) [cell setLayoutMargins:UIEdgeInsetsZero];
 }
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
@@ -204,7 +211,10 @@ static NSArray *colours(void) { return @[ RGB(200, 60, 60), RGB(60, 160, 60), RG
   _timer = [NSTimer timerWithTimeInterval:1 target:self selector:@selector(next) userInfo:nil repeats:YES];
   [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
 }
-- (void)next { [_scroll setContentOffset:CGPointMake(SCREEN_WIDTH * (round(_scroll.contentOffset.x / SCREEN_WIDTH) + 1), 0) animated:YES]; }
+- (void)next {
+  [_scroll setContentOffset:CGPointMake(SCREEN_WIDTH * (round(_scroll.contentOffset.x / SCREEN_WIDTH) + 1), 0)
+                   animated:YES];
+}
 - (void)around {
   int page = (int)round(_scroll.contentOffset.x / SCREEN_WIDTH);
   if (page == 0) _scroll.contentOffset = CGPointMake(SCREEN_WIDTH * 3, 0);
@@ -221,11 +231,14 @@ static NSArray *colours(void) { return @[ RGB(200, 60, 60), RGB(60, 160, 60), RG
 }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView { [self around]; }
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView { [self around]; }
-- (void)tapped:(UITapGestureRecognizer *)tap { _log.text = [NSString stringWithFormat:@"tapped banner %d", (int)(tap.view.tag + 2) % 3 + 1]; }
+- (void)tapped:(UITapGestureRecognizer *)tap {
+  _log.text = [NSString stringWithFormat:@"tapped banner %d", (int)(tap.view.tag + 2) % 3 + 1];
+}
 - (void)send {
   _left = 3;
   _code.enabled = NO;
-  dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));
+  dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                                   dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));
   dispatch_source_set_timer(timer, dispatch_walltime(NULL, 0), (uint64_t)(0.5 * NSEC_PER_SEC), 0);
   dispatch_source_set_event_handler(timer, ^{
     int left = self->_left--;
