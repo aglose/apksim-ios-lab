@@ -82,6 +82,8 @@ static void prepareLayout(CALayer *root) {
 }
 - (void)setWindowScene:(UIWindowScene *)scene {
   _scene = scene;
+  BOOL shown = [ApxWindows containsObject:self];
+  if (scene && !shown && !self.hidden) [self _apxShow];
 }
 - (UIScreen *)screen {
   return [UIScreen mainScreen];
@@ -132,9 +134,12 @@ static void prepareLayout(CALayer *root) {
   }
   [super setHidden:NO];
   _order = ++gOrder;
+  if (!ApxSceneShows(self)) return;
+  [self _apxShow];
+}
+- (void)_apxShow {
   [ApxWindows addObject:self];
   sortWindows();
-  ApxAppSceneDidGetWindow(self);
   [self _apxLoadRoot];
   post(UIWindowDidBecomeVisibleNotification, self);
 }

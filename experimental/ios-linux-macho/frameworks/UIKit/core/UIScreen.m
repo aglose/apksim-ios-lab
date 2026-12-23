@@ -136,15 +136,18 @@ void ApxTraitsUpdate(void (^change)(void)) {
   gStyle = dark && strcasecmp(dark, "dark") == 0 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
   gTraits = nil;
   if ([ApxMainTraits() isEqual:before]) return;
-  for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
   ApxCASetDirty();
+  for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
 }
 void ApxScreenRotate(UIInterfaceOrientation to) {
-  if (to == ApxOrientation) return;
+  UIInterfaceOrientation was = ApxOrientation;
+  UITraitCollection *before = ApxMainTraits();
+  if (to == was) return;
   ApxTraitsUpdate(^{ ApxOrientation = to; });
   [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
                                                       object:[UIDevice currentDevice]];
   for (UIWindow *w in [ApxWindows copy]) [w _apxScreenChanged];
+  ApxSceneChanged(was, before);
 }
 
 // ---- UIScreen ----
