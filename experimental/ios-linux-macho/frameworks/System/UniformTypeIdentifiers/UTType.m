@@ -356,19 +356,19 @@ static void declareAppTypes(void) {
       }
   });
 }
-- (NSArray *)extensions {
+- (NSArray *)_apxExtensions {
   return _extensions
              ?: (_extensions = _row ? split(_row->extensions)
                                     : strings(_plist[@"UTTypeTagSpecification"][UTTagClassFilenameExtension]));
 }
-- (NSArray *)mimes {
+- (NSArray *)_apxMimes {
   return _mimes
              ?: (_mimes = _row ? split(_row->mimes) : strings(_plist[@"UTTypeTagSpecification"][UTTagClassMIMEType]));
 }
-- (NSArray *)parents {
+- (NSArray *)_apxParents {
   return _parents ?: (_parents = _row ? split(_row->parents) : strings(_plist[@"UTTypeConformsTo"]));
 }
-+ (instancetype)undeclared:(NSString *)identifier parent:(UTType *)parent {
++ (instancetype)_apxUndeclared:(NSString *)identifier parent:(UTType *)parent {
   UTType *t = [self new];
   t->_identifier = [identifier copy];
   t->_parents = @[ parent.identifier ?: @"public.data" ];
@@ -381,7 +381,7 @@ static void declareAppTypes(void) {
   NSArray *parts = [decoded(identifier) componentsSeparatedByString:@":"];
   if (parts.count < 2 || [parts[1] length] < 3 || ![parts[0] hasPrefix:@"?0="]) return nil;
   NSString *parent = [parts[0] substringFromIndex:3];
-  UTType *t = [self undeclared:identifier parent:gTypes[parent]];
+  UTType *t = [self _apxUndeclared:identifier parent:gTypes[parent]];
   if ([parts[1] hasPrefix:@"3="]) t->_mimes = @[ [parts[1] substringFromIndex:2] ];
   else t->_extensions = @[ [parts[1] substringFromIndex:2] ];
   return t;
@@ -393,10 +393,10 @@ static void declareAppTypes(void) {
   if (!tag.length) return @[];
   NSMutableArray *found = [NSMutableArray array];
   for (UTType *t in gOrder)
-    if ([mime ? t.mimes : t.extensions containsObject:tag] && (!supertype || [t conformsToType:supertype]))
+    if ([mime ? t._apxMimes : t._apxExtensions containsObject:tag] && (!supertype || [t conformsToType:supertype]))
       [found addObject:t];
   if (found.count) return found;
-  UTType *made = [self undeclared:encoded(tag, tagClass, supertype) parent:supertype];
+  UTType *made = [self _apxUndeclared:encoded(tag, tagClass, supertype) parent:supertype];
   if (mime) made->_mimes = @[ tag ];
   else made->_extensions = @[ tag ];
   return @[ made ];
@@ -420,15 +420,15 @@ static void declareAppTypes(void) {
   return [self exportedTypeWithIdentifier:i conformingToType:apx_UTTypeData];
 }
 + (UTType *)exportedTypeWithIdentifier:(NSString *)identifier conformingToType:(UTType *)parent {
-  return [self typeWithIdentifier:identifier] ?: [self undeclared:identifier parent:parent];
+  return [self typeWithIdentifier:identifier] ?: [self _apxUndeclared:identifier parent:parent];
 }
 + (UTType *)importedTypeWithIdentifier:(NSString *)i { return [self exportedTypeWithIdentifier:i]; }
 + (UTType *)importedTypeWithIdentifier:(NSString *)i conformingToType:(UTType *)p {
   return [self exportedTypeWithIdentifier:i conformingToType:p];
 }
 
-- (NSString *)preferredFilenameExtension { return self.extensions.firstObject; }
-- (NSString *)preferredMIMEType { return self.mimes.firstObject; }
+- (NSString *)preferredFilenameExtension { return self._apxExtensions.firstObject; }
+- (NSString *)preferredMIMEType { return self._apxMimes.firstObject; }
 - (NSString *)localizedDescription { return _row ? @(_row->text) : _plist[@"UTTypeDescription"]; }
 - (NSNumber *)version { return nil; }
 - (NSURL *)referenceURL {
@@ -440,8 +440,8 @@ static void declareAppTypes(void) {
 - (BOOL)isPublicType { return [_identifier hasPrefix:@"public."]; }
 - (NSDictionary *)tags {
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  if (self.extensions.count) d[UTTagClassFilenameExtension] = _extensions;
-  if (self.mimes.count) d[UTTagClassMIMEType] = _mimes;
+  if (self._apxExtensions.count) d[UTTagClassFilenameExtension] = _extensions;
+  if (self._apxMimes.count) d[UTTagClassMIMEType] = _mimes;
   return d;
 }
 - (NSSet<UTType *> *)supertypes {
@@ -450,7 +450,7 @@ static void declareAppTypes(void) {
   while (left.count) {
     UTType *t = left.lastObject;
     [left removeLastObject];
-    for (NSString *name in t.parents) {
+    for (NSString *name in t._apxParents) {
       UTType *parent = [UTType typeWithIdentifier:name];
       if (!parent || [all containsObject:parent]) continue;
       [all addObject:parent];

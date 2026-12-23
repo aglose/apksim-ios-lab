@@ -23,7 +23,7 @@
 @property (nonatomic, copy) NSURLRequest *request;
 @property (nonatomic, copy) NSData *data;  // of a page that the app gave
 @property (nonatomic, copy) NSString *type;
-@property (nonatomic) NSStringEncoding encoding;
+@property (nonatomic) NSStringEncoding _apxEncoding;
 @end
 @interface WKBackForwardList ()
 @property (nonatomic, readonly) NSMutableArray<WKBackForwardListItem *> *items;

@@ -154,7 +154,7 @@ static NSString *extensionFor(NSString *mime) {
   }
   return self;
 }
-+ (NSHTTPURLResponse *)_responseWithURL:(NSURL *)url status:(NSInteger)status lines:(const char *)lines {
++ (NSHTTPURLResponse *)_apxResponseWithURL:(NSURL *)url status:(NSInteger)status lines:(const char *)lines {
   NSMutableDictionary *fields = [NSMutableDictionary dictionary], *spelling = [NSMutableDictionary dictionary];
   for (const char *p = strchr(lines, '\n'); p; p = strchr(p, '\n')) {
     p++;

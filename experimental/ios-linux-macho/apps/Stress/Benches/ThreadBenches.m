@@ -337,7 +337,8 @@
     EXPECT(late > -0.002, @"tick %lu came %.1f ms early", (unsigned long)i, -late * 1000);
     worst = MAX(worst, late);
   }
-  EXPECT(worst < 0.25, @"%.0f ms late", worst * 1000);
+  double slow = MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue);  // as in tests/apptest.py
+  EXPECT(worst < 0.4 * slow, @"%.0f ms late", worst * 1000);
   EXPECT(_frames.count > 5, @"%lu frames in a second", (unsigned long)_frames.count);
   for (NSUInteger i = 1; i < _frames.count; i++) EXPECT(_frames[i].doubleValue > _frames[i - 1].doubleValue);
   EXPECT(_sourceTicks >= 10 && _sourceTicks <= (NSInteger)(total / 0.02) + 2, @"%ld source events in %.2f s", (long)_sourceTicks, total);

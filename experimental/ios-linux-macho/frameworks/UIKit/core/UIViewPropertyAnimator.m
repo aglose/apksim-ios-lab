@@ -181,7 +181,7 @@
 }
 
 // ---- What moves ----
-- (ApxAnimState *)_stateFrom:(double)begin length:(double)length {
+- (ApxAnimState *)_apxStateFrom:(double)begin length:(double)length {
   ApxAnimState *s = [ApxAnimState new];
   s->_enabled = YES;
   s->_clock = _clock;
@@ -197,9 +197,9 @@
   s->_curve = [CAMediaTimingFunction functionWithControlPoints:a.x:a.y:b.x:b.y];
   return s;
 }
-- (void)_run:(void (^)(void))block factor:(double)factor {
+- (void)_apxRun:(void (^)(void))block factor:(double)factor {
   double now = _state == UIViewAnimatingStateActive ? [_clock now] : 0, left = _duration - now;
-  ApxAnimPush([self _stateFrom:now + left * factor length:fmax(1e-6, left * (1 - factor))]);
+  ApxAnimPush([self _apxStateFrom:now + left * factor length:fmax(1e-6, left * (1 - factor))]);
   block();
   ApxAnimPop();
 }
@@ -212,13 +212,13 @@
     [NSException raise:NSInternalInconsistencyException
                 format:@"It is an error to add animations to a stopped animator"];
   }
-  if (_state == UIViewAnimatingStateActive) [self _run:block factor:factor];
+  if (_state == UIViewAnimatingStateActive) [self _apxRun:block factor:factor];
   else [_blocks addObject:@[ [block copy], @(factor) ]];
 }
 - (void)addCompletion:(void (^)(UIViewAnimatingPosition))completion {
   if (completion) [_completions addObject:[completion copy]];
 }
-- (void)_activate {
+- (void)_apxActivate {
   if (_state == UIViewAnimatingStateActive) return;
   _clock = [ApxClock new];
   _clock->_length = _duration;
@@ -226,7 +226,7 @@
   _toStart = NO;
   NSArray *blocks = _blocks;
   _blocks = [NSMutableArray array];
-  for (NSArray *b in blocks) [self _run:b[0] factor:[b[1] doubleValue]];
+  for (NSArray *b in blocks) [self _apxRun:b[0] factor:[b[1] doubleValue]];
   _state = UIViewAnimatingStateActive;
   _self = self;
 }
@@ -235,9 +235,9 @@
 static void animatorEnd(void *ctx) {
   UIViewPropertyAnimator *a = (__bridge UIViewPropertyAnimator *)ctx;
   a->_timer = NULL;
-  [a _reachedEnd];
+  [a _apxReachedEnd];
 }
-- (void)_setRate:(double)rate {
+- (void)_apxSetRate:(double)rate {
   if (_timer) apx_timer_stop(_timer);
   _timer = NULL;
   if (!_clock) return;
@@ -251,23 +251,23 @@ static void animatorEnd(void *ctx) {
   double left = (rate > 0 ? _clock->_length - _clock->_time : _clock->_time) / fabs(_clock->_rate);
   _timer = apx_timer_start(apx_now() + left, 0, animatorEnd, (__bridge void *)self);
 }
-- (void)_reachedEnd {
+- (void)_apxReachedEnd {
   _clock->_time = _clock->_rate > 0 ? _clock->_length : 0;
   _clock->_rate = 0;
   _running = NO;
   if (_pauses) return;
   BOOL atEnd = _clock->_time > 0;
-  [self _finishAt:atEnd != _toStart ? UIViewAnimatingPositionEnd : UIViewAnimatingPositionStart];
+  [self _apxFinishAt:atEnd != _toStart ? UIViewAnimatingPositionEnd : UIViewAnimatingPositionStart];
 }
 - (void)startAnimation {
   if (_state == UIViewAnimatingStateStopped) {
     [NSException raise:NSInternalInconsistencyException format:@"It is an error to start a stopped animator"];
   }
-  [self _cancelDelay];
-  [self _activate];
-  [self _setRate:_reversed ? -1 : 1];
+  [self _apxCancelDelay];
+  [self _apxActivate];
+  [self _apxSetRate:_reversed ? -1 : 1];
 }
-- (void)_cancelDelay {
+- (void)_apxCancelDelay {
   if (_startLater) dispatch_block_cancel(_startLater);
   _startLater = nil;
 }
@@ -278,9 +278,9 @@ static void animatorEnd(void *ctx) {
   }
   _delay = delay;
   // The changes are made now and what was there before is shown until the delay is over.
-  [self _activate];
+  [self _apxActivate];
   _running = YES;
-  [self _cancelDelay];
+  [self _apxCancelDelay];
   __weak UIViewPropertyAnimator *weak = self;
   _startLater = dispatch_block_create(0, ^{ [weak startAnimation]; });
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * ApxAnimScale * NSEC_PER_SEC)),
@@ -290,15 +290,15 @@ static void animatorEnd(void *ctx) {
   if (_state == UIViewAnimatingStateStopped) {
     [NSException raise:NSInternalInconsistencyException format:@"It is an error to pause a stopped animator"];
   }
-  [self _cancelDelay];
-  [self _activate];
-  [self _setRate:0];
+  [self _apxCancelDelay];
+  [self _apxActivate];
+  [self _apxSetRate:0];
 }
-- (double)_progressAt:(double)time {
+- (double)_apxProgressAt:(double)time {
   UISpringTimingParameters *spring = _timing.springTimingParameters;
   if (spring) {
     CASpringAnimation *a = [CASpringAnimation animationWithKeyPath:@"opacity"];
-    ApxAnimState *s = [self _stateFrom:0 length:_clock->_length];
+    ApxAnimState *s = [self _apxStateFrom:0 length:_clock->_length];
     ApxAnimTimed(s, a, nil);
     return [a _apxValueAt:time];
   }
@@ -310,7 +310,7 @@ static void animatorEnd(void *ctx) {
   if (!_clock || _state == UIViewAnimatingStateInactive) return 0;
   double t = [_clock now], f = t <= 0                 ? 0
                                : t >= _clock->_length ? 1
-                               : _linear              ? [self _progressAt:t]
+                               : _linear              ? [self _apxProgressAt:t]
                                                       : t / _clock->_length;
   return _toStart ? 1 - f : f;
 }
@@ -321,7 +321,7 @@ static void animatorEnd(void *ctx) {
   if (_linear && f > 0 && f < 1) {  // the moment at which the curve has come this far
     double lo = 0, hi = _clock->_length, step = hi / 64;
     for (double x = step; x < hi; x += step) {
-      if ([self _progressAt:x] >= f) {
+      if ([self _apxProgressAt:x] >= f) {
         hi = x;
         break;
       }
@@ -329,7 +329,7 @@ static void animatorEnd(void *ctx) {
     }
     for (int i = 0; i < 30; i++) {
       t = (lo + hi) / 2;
-      if ([self _progressAt:t] < f) lo = t;
+      if ([self _apxProgressAt:t] < f) lo = t;
       else hi = t;
     }
   }
@@ -342,7 +342,7 @@ static void animatorEnd(void *ctx) {
 - (void)setReversed:(BOOL)reversed {
   if (reversed == _reversed) return;
   _reversed = reversed;
-  if (_clock && _clock->_rate != 0) [self _setRate:_clock->_rate > 0 ? -1 : 1];
+  if (_clock && _clock->_rate != 0) [self _apxSetRate:_clock->_rate > 0 ? -1 : 1];
 }
 - (void)continueAnimationWithTimingParameters:(id<UITimingCurveProvider>)parameters durationFactor:(CGFloat)factor {
   if (_state != UIViewAnimatingStateActive) return;
@@ -350,7 +350,7 @@ static void animatorEnd(void *ctx) {
     [self startAnimation];
     return;
   }
-  [self _setRate:0];
+  [self _apxSetRate:0];
   double f = self.fractionComplete, left = factor > 0 ? factor * _duration : (_reversed ? f : 1 - f) * _duration;
   if (parameters) _timing = parameters;
   // What is shown now becomes the start of new animations that end where the animator was going.
@@ -360,7 +360,7 @@ static void animatorEnd(void *ctx) {
     id shown = ApxLayerValue(ApxLayerForRender(c->_layer, apx_now()), c->_key), target = _reversed ? c->_from : c->_to;
     [c->_layer removeAnimationForKey:c->_animKey];
     if (!shown) continue;
-    ApxAnimState *s = [self _stateFrom:0 length:clock->_length];
+    ApxAnimState *s = [self _apxStateFrom:0 length:clock->_length];
     CABasicAnimation *a = s->_spring.on ? [CASpringAnimation animationWithKeyPath:c->_key]
                                         : [CABasicAnimation animationWithKeyPath:c->_key];
     a.fromValue = shown;
@@ -373,16 +373,16 @@ static void animatorEnd(void *ctx) {
   }
   _clock = clock;
   _toStart = _reversed;
-  [self _setRate:1];
+  [self _apxSetRate:1];
 }
 
 // ---- The end ----
 - (void)stopAnimation:(BOOL)withoutFinishing {
   if (_state != UIViewAnimatingStateActive) return;
-  [self _cancelDelay];
-  [self _setRate:0];
+  [self _apxCancelDelay];
+  [self _apxSetRate:0];
   // Views stay where they are.
-  [self _settleAt:UIViewAnimatingPositionCurrent];
+  [self _apxSettleAt:UIViewAnimatingPositionCurrent];
   if (withoutFinishing) {
     [_completions removeAllObjects];
     [_changes removeAllObjects];
@@ -392,7 +392,7 @@ static void animatorEnd(void *ctx) {
     _state = UIViewAnimatingStateStopped;
   }
 }
-- (void)_settleAt:(UIViewAnimatingPosition)position {
+- (void)_apxSettleAt:(UIViewAnimatingPosition)position {
   NSArray<ApxChange *> *changes =
       position == UIViewAnimatingPositionEnd ? _changes : _changes.reverseObjectEnumerator.allObjects;
   NSMutableArray *values = [NSMutableArray array];
@@ -411,7 +411,7 @@ static void animatorEnd(void *ctx) {
     }];
   }];
 }
-- (void)_finishAt:(UIViewAnimatingPosition)position {
+- (void)_apxFinishAt:(UIViewAnimatingPosition)position {
   UIViewPropertyAnimator *keep = self;
   if (_state == UIViewAnimatingStateStopped) {  // the views were left where they were
     if (position != UIViewAnimatingPositionCurrent) {
@@ -425,7 +425,7 @@ static void animatorEnd(void *ctx) {
       }];
     }
   } else {
-    [self _settleAt:position];
+    [self _apxSettleAt:position];
   }
   if (_timer) apx_timer_stop(_timer);
   _timer = NULL;
@@ -443,7 +443,7 @@ static void animatorEnd(void *ctx) {
     [NSException raise:NSInternalInconsistencyException
                 format:@"finishAnimationAtPosition: should only be called on a stopped animator!"];
   }
-  [self _finishAt:position];
+  [self _apxFinishAt:position];
 }
 - (id)copyWithZone:(NSZone *)zone {
   UIViewPropertyAnimator *c = [[[self class] alloc] initWithDuration:_duration timingParameters:_timing];

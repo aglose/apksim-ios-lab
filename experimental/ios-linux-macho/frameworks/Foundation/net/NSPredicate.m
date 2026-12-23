@@ -40,15 +40,15 @@
   return p;
 }
 - (NSString *)predicateFormat { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
-- (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings { return [self evaluateWithObject:object substitutionVariables:bindings]; }
-- (NSPredicate *)_substitute:(NSDictionary *)variables { return self; }
-- (BOOL)_isCompound { return NO; }
-- (instancetype)predicateWithSubstitutionVariables:(NSDictionary<NSString *, id> *)v { return (id)[self _substitute:v ?: @{}]; }
+- (BOOL)_apxEvaluate:(id)object bindings:(NSDictionary *)bindings { return [self evaluateWithObject:object substitutionVariables:bindings]; }
+- (NSPredicate *)_apxSubstitute:(NSDictionary *)variables { return self; }
+- (BOOL)_apxIsCompound { return NO; }
+- (instancetype)predicateWithSubstitutionVariables:(NSDictionary<NSString *, id> *)v { return (id)[self _apxSubstitute:v ?: @{}]; }
 - (BOOL)evaluateWithObject:(id)object { return [self evaluateWithObject:object substitutionVariables:nil]; }
 - (BOOL)evaluateWithObject:(id)object substitutionVariables:(NSDictionary<NSString *, id> *)bindings {
-  if ([self methodForSelector:@selector(_evaluate:bindings:)] == [NSPredicate instanceMethodForSelector:@selector(_evaluate:bindings:)])
+  if ([self methodForSelector:@selector(_apxEvaluate:bindings:)] == [NSPredicate instanceMethodForSelector:@selector(_apxEvaluate:bindings:)])
     APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
-  return [self _evaluate:object bindings:bindings];
+  return [self _apxEvaluate:object bindings:bindings];
 }
 - (void)allowEvaluation {}
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -61,7 +61,7 @@
 
 @implementation __APXConstantPredicate
 - (NSString *)predicateFormat { return _constant ? @"TRUEPREDICATE" : @"FALSEPREDICATE"; }
-- (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings { return _constant; }
+- (BOOL)_apxEvaluate:(id)object bindings:(NSDictionary *)bindings { return _constant; }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeBool:_constant forKey:@"NSValue"]; }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) _constant = [c decodeBoolForKey:@"NSValue"];
@@ -70,7 +70,7 @@
 @end
 @implementation __APXBlockPredicate
 - (NSString *)predicateFormat { return [NSString stringWithFormat:@"BLOCKPREDICATE(%p)", _block]; }
-- (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings { return _block(object, bindings); }
+- (BOOL)_apxEvaluate:(id)object bindings:(NSDictionary *)bindings { return _block(object, bindings); }
 - (void)encodeWithCoder:(NSCoder *)c { APXRaise(NSInvalidArgumentException, @"NSBlockPredicate doesn't support encoding"); }
 @end
 
@@ -91,15 +91,15 @@
 + (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)p { return [[self alloc] initWithType:NSNotPredicateType subpredicates:@[p]]; }
 - (NSCompoundPredicateType)compoundPredicateType { return _type; }
 - (NSArray *)subpredicates { return _parts; }
-- (BOOL)_isCompound { return _type != NSNotPredicateType && _parts.count > 1; }
-- (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings {
-  if (_type == NSNotPredicateType) return ![_parts.firstObject _evaluate:object bindings:bindings];
-  for (NSPredicate *p in _parts) if ([p _evaluate:object bindings:bindings] == (_type == NSOrPredicateType)) return _type == NSOrPredicateType;
+- (BOOL)_apxIsCompound { return _type != NSNotPredicateType && _parts.count > 1; }
+- (BOOL)_apxEvaluate:(id)object bindings:(NSDictionary *)bindings {
+  if (_type == NSNotPredicateType) return ![_parts.firstObject _apxEvaluate:object bindings:bindings];
+  for (NSPredicate *p in _parts) if ([p _apxEvaluate:object bindings:bindings] == (_type == NSOrPredicateType)) return _type == NSOrPredicateType;
   return _type == NSAndPredicateType;
 }
-- (NSPredicate *)_substitute:(NSDictionary *)variables {
+- (NSPredicate *)_apxSubstitute:(NSDictionary *)variables {
   NSMutableArray *all = [NSMutableArray array];
-  for (NSPredicate *p in _parts) [all addObject:[p _substitute:variables]];
+  for (NSPredicate *p in _parts) [all addObject:[p _apxSubstitute:variables]];
   return [[NSCompoundPredicate alloc] initWithType:_type subpredicates:all];
 }
 - (NSString *)predicateFormat {
@@ -107,7 +107,7 @@
   NSMutableArray *all = [NSMutableArray array];
   for (NSPredicate *p in _parts) {
     BOOL same = [p isKindOfClass:[NSCompoundPredicate class]] && ((NSCompoundPredicate *)p)->_type == _type;
-    [all addObject:[p _isCompound] && !same ? [NSString stringWithFormat:@"(%@)", p.predicateFormat] : p.predicateFormat];
+    [all addObject:[p _apxIsCompound] && !same ? [NSString stringWithFormat:@"(%@)", p.predicateFormat] : p.predicateFormat];
   }
   if (_type == NSNotPredicateType) return [@"NOT " stringByAppendingString:all[0]];
   return [all componentsJoinedByString:_type == NSAndPredicateType ? @" AND " : @" OR "];
@@ -124,7 +124,7 @@
 
 // ---- Comparisons ----
 @interface NSComparisonPredicate ()
-@property(atomic) NSArray *compiled;  // the text of the last pattern and its expression
+@property(atomic) NSArray *_apxCompiled;  // the text of the last pattern and its expression
 @end
 @implementation NSComparisonPredicate {
   NSExpression *_left, *_right;
@@ -213,10 +213,10 @@ static NSString *patternOfLike(NSString *pattern) {
   }
   return re;
 }
-- (BOOL)matches:(NSString *)s pattern:(NSString *)given {
+- (BOOL)_apxMatches:(NSString *)s pattern:(NSString *)given {
   if (_options & NSDiacriticInsensitivePredicateOption) s = [s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:nil];
   // The same pattern for every object, mostly: its expression is kept. Predicates are used by several threads at once.
-  NSArray *compiled = self.compiled;
+  NSArray *compiled = self._apxCompiled;
   if (![compiled.firstObject isEqual:given]) {
     BOOL like = _type == NSLikePredicateOperatorType;
     NSString *pattern = like ? patternOfLike(given) : given;
@@ -226,7 +226,7 @@ static NSString *patternOfLike(NSString *pattern) {
     NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:[NSString stringWithFormat:@"\\A(?:%@)\\z", pattern] options:options error:NULL];
     if (!re) APXRaise(NSInvalidArgumentException, @"Can't do regex matching, reason: (Can't open pattern U_REGEX_RULE_SYNTAX (string %@, pattern %@, "
                                                   @"case %d, canon %d))", s, pattern, (int)(_options & 1), (int)(_options >> 1 & 1));
-    self.compiled = compiled = @[ [given copy], re ];
+    self._apxCompiled = compiled = @[ [given copy], re ];
   }
   return [compiled[1] firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
 }
@@ -246,7 +246,7 @@ static NSString *patternOfLike(NSString *pattern) {
     case NSMatchesPredicateOperatorType: case NSLikePredicateOperatorType:
       if (!a || !b) return NO;
       if (!isString(a) || !isString(b)) APXRaise(NSInvalidArgumentException, @"Can't do regex matching on object %@.", isString(a) ? b : a);
-      return [self matches:a pattern:b];
+      return [self _apxMatches:a pattern:b];
     case NSBeginsWithPredicateOperatorType: case NSEndsWithPredicateOperatorType: {
       if (!a || !b) return NO;
       if (!isString(a) || !isString(b))
@@ -266,8 +266,8 @@ static NSString *patternOfLike(NSString *pattern) {
   }
   return NO;
 }
-- (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings {
-  id a = [_left _value:object bindings:bindings], b = [_right _value:object bindings:bindings];
+- (BOOL)_apxEvaluate:(id)object bindings:(NSDictionary *)bindings {
+  id a = [_left _apxValue:object bindings:bindings], b = [_right _apxValue:object bindings:bindings];
   if (_modifier == NSDirectPredicateModifier) return [self _apxCompare:a with:b];
   if (!a) return _modifier == NSAllPredicateModifier;
   if (!isCollection(a))
@@ -277,9 +277,9 @@ static NSString *patternOfLike(NSString *pattern) {
   for (id item in a) if ([self _apxCompare:item with:b] == any) return any;
   return !any;
 }
-- (NSPredicate *)_substitute:(NSDictionary *)variables {
-  NSComparisonPredicate *p = [[NSComparisonPredicate alloc] initWithLeftExpression:[_left _substitute:variables]
-                                                                   rightExpression:[_right _substitute:variables] modifier:_modifier type:_type
+- (NSPredicate *)_apxSubstitute:(NSDictionary *)variables {
+  NSComparisonPredicate *p = [[NSComparisonPredicate alloc] initWithLeftExpression:[_left _apxSubstitute:variables]
+                                                                   rightExpression:[_right _apxSubstitute:variables] modifier:_modifier type:_type
                                                                            options:_options];
   p->_selector = _selector;
   return p;

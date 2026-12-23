@@ -23,7 +23,8 @@ static NSString *titles(UINavigationController *n) {
 @property(nonatomic) BOOL drops;
 @end
 @implementation SplitLog
-- (void)splitViewController:(UISplitViewController *)svc willChangeToDisplayMode:(UISplitViewControllerDisplayMode)mode {
+- (void)splitViewController:(UISplitViewController *)svc
+    willChangeToDisplayMode:(UISplitViewControllerDisplayMode)mode {
   [_log addObject:[NSString stringWithFormat:@"mode %ld", (long)mode]];
 }
 - (BOOL)splitViewController:(UISplitViewController *)s collapseSecondaryViewController:(UIViewController *)secondary
@@ -54,6 +55,42 @@ static void phone(UIWindow *w) {
   [s showDetailViewController:page(@"Other") sender:nil];
   until(^{ return (BOOL)(list.topViewController.viewIfLoaded.window != nil); });
   SAME(titles(list), @"List Other", "details are pushed");
+}
+
+// The width class changes while it is on the screen, as when a large phone turns.
+static void turning(UIWindow *w) {
+  UIViewController *outer = page(@"Outer");
+  UISplitViewController *s = [[UISplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+  UIViewController *list = page(@"List"), *more = page(@"More");
+  UINavigationController *detail = [[UINavigationController alloc] initWithRootViewController:page(@"Detail")];
+  [s setViewController:list forColumn:UISplitViewControllerColumnPrimary];
+  [s setViewController:detail forColumn:UISplitViewControllerColumnSecondary];
+  s.preferredDisplayMode = UISplitViewControllerDisplayModeOneBesideSecondary;
+  [outer addChildViewController:s];
+  s.view.frame = outer.view.bounds;
+  [outer.view addSubview:s.view];
+  [s didMoveToParentViewController:outer];
+  w.rootViewController = outer;
+  until(^{ return (BOOL)(s.viewControllers.count == 1); });
+  UINavigationController *all = list.navigationController;
+  SAME(titles(all), @"List Detail", "in one stack");
+  [all pushViewController:more animated:NO];
+  [outer setOverrideTraitCollection:[UITraitCollection
+                                        traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassRegular]
+             forChildViewController:s];
+  until(^{ return (BOOL)(!s.collapsed && list.view.window && more.view.window); });
+  CHECK(!s.collapsed && list.view.window && more.view.window, "both when it gets wide", "%d %d %d", s.collapsed,
+        list.view.window != nil, more.view.window != nil);
+  SAME(titles(detail), @"Detail More", "the details go back with what was pushed on them");
+  SAME(titles(list.navigationController), @"List", "and leave the list");
+  [outer setOverrideTraitCollection:[UITraitCollection
+                                        traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact]
+             forChildViewController:s];
+  until(^{ return (BOOL)(s.collapsed && more.view.window && !list.view.window); });
+  SAME(titles(list.navigationController), @"List Detail More", "one stack again");
+  CHECK(s.collapsed && more.view.window && !list.view.window, "with the last on top", "%d %d %d", s.collapsed,
+        more.view.window != nil, list.view.window != nil);
+  FRAME(s.viewControllers[0].view, 0, 0, w.bounds.size.width, w.bounds.size.height, "over the whole width");
 }
 
 static void tablet(UIWindow *w) {
@@ -116,7 +153,7 @@ static void tablet(UIWindow *w) {
 
 void split(UIWindow *w) {
   if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) tablet(w);
-  else phone(w);
+  else phone(w), turning(w);
 }
 
 UIViewController *splitDemo(void) {

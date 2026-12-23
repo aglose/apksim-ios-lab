@@ -125,14 +125,18 @@ ASKED(shouldSelectItemAtIndexPath, "may select")
 ASKED(shouldDeselectItemAtIndexPath, "may deselect")
 TOLD(didSelectItemAtIndexPath, "selected")
 TOLD(didDeselectItemAtIndexPath, "deselected")
-- (void)collectionView:(UICollectionView *)v willDisplayCell:(UICollectionViewCell *)c forItemAtIndexPath:(NSIndexPath *)p {
+- (void)collectionView:(UICollectionView *)v
+       willDisplayCell:(UICollectionViewCell *)c
+    forItemAtIndexPath:(NSIndexPath *)p {
   [_log addObject:F(@"will show %@", path(p))];
 }
 - (void)collectionView:(UICollectionView *)v didEndDisplayingCell:(UICollectionViewCell *)c
     forItemAtIndexPath:(NSIndexPath *)p {
   [_log addObject:F(@"gone %@", path(p))];
 }
-- (CGSize)collectionView:(UICollectionView *)v layout:(UICollectionViewLayout *)l sizeForItemAtIndexPath:(NSIndexPath *)p {
+- (CGSize)collectionView:(UICollectionView *)v
+                    layout:(UICollectionViewLayout *)l
+    sizeForItemAtIndexPath:(NSIndexPath *)p {
   return _size ? _size(p) : ((UICollectionViewFlowLayout *)l).itemSize;
 }
 @end
@@ -152,7 +156,9 @@ UICollectionView *grid(UICollectionViewLayout *layout, CGRect frame, Source *sou
   return v;
 }
 void done(UICollectionView *view) { [view removeFromSuperview]; }
-CGRect at(UICollectionView *v, NSInteger s, NSInteger i) { return [v layoutAttributesForItemAtIndexPath:P(s, i)].frame; }
+CGRect at(UICollectionView *v, NSInteger s, NSInteger i) {
+  return [v layoutAttributesForItemAtIndexPath:P(s, i)].frame;
+}
 NSArray<NSString *> *shown(UICollectionView *v) {
   NSMutableArray *all = [NSMutableArray array];
   for (NSIndexPath *p in [v.indexPathsForVisibleItems sortedArrayUsingSelector:@selector(compare:)])

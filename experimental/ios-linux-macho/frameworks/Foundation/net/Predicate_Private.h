@@ -12,13 +12,13 @@ NSPredicate *APXParsePredicate(NSString *format, APXArguments *arguments);  // b
 NSExpression *APXParseExpression(NSString *format, APXArguments *arguments);
 
 @interface NSPredicate ()
-- (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings;
-- (NSPredicate *)_substitute:(NSDictionary *)variables;
-- (BOOL)_isCompound;  // its format needs parentheses inside another compound
+- (BOOL)_apxEvaluate:(id)object bindings:(NSDictionary *)bindings;
+- (NSPredicate *)_apxSubstitute:(NSDictionary *)variables;
+- (BOOL)_apxIsCompound;  // its format needs parentheses inside another compound
 @end
 @interface NSExpression ()
-- (id)_value:(id)object bindings:(NSDictionary *)bindings;
-- (NSExpression *)_substitute:(NSDictionary *)variables;
-+ (NSExpression *)_keyPath:(NSString *)path of:(NSExpression *)operand;
+- (id)_apxValue:(id)object bindings:(NSDictionary *)bindings;
+- (NSExpression *)_apxSubstitute:(NSDictionary *)variables;
++ (NSExpression *)_apxKeyPath:(NSString *)path of:(NSExpression *)operand;
 @end
 #endif

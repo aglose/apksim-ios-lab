@@ -53,7 +53,7 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
 }
 @end
 @interface NSRegularExpression ()
-- (NSUInteger)_groupNamed:(NSString *)name;  // NSNotFound when there is none
+- (NSUInteger)_apxGroupNamed:(NSString *)name;  // NSNotFound when there is none
 @end
 
 @implementation NSTextCheckingResult
@@ -96,7 +96,7 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
   return _ranges ? _ranges[i] : _range;
 }
 - (NSRange)rangeWithName:(NSString *)name {
-  NSUInteger group = _expression ? [_expression _groupNamed:name] : NSNotFound;
+  NSUInteger group = _expression ? [_expression _apxGroupNamed:name] : NSNotFound;
   return group < _count ? [self rangeAtIndex:group] : NSMakeRange(NSNotFound, 0);
 }
 - (NSRegularExpression *)regularExpression { return _expression; }
@@ -196,7 +196,7 @@ static __APXPattern *compile(NSString *pattern, NSRegularExpressionOptions optio
 - (NSString *)pattern { return _pattern; }
 - (NSRegularExpressionOptions)options { return _options; }
 - (NSUInteger)numberOfCaptureGroups { return apx_regex_groups(_compiled->_regex); }
-- (NSUInteger)_groupNamed:(NSString *)name {
+- (NSUInteger)_apxGroupNamed:(NSString *)name {
   NSUInteger n;
   unichar *s = APXCopyChars(name, &n);
   int group = apx_regex_group_number(_compiled->_regex, s, n);

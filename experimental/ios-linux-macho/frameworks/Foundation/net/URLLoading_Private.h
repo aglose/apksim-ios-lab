@@ -10,30 +10,30 @@
 NSString *APXCanonicalHeader(NSString *name);  // "content-type" of HTTP/2 to "Content-Type"
 
 @interface NSURLRequest ()
-- (BOOL)_timeoutWasSet;
-- (NSMutableDictionary *)_protocolProperties;
+- (BOOL)_apxTimeoutWasSet;
+- (NSMutableDictionary *)_apxProtocolProperties;
 @end
 
 @interface NSHTTPURLResponse ()
 // From header lines ("\n"-separated, the status line first).
-+ (NSHTTPURLResponse *)_responseWithURL:(NSURL *)url status:(NSInteger)status lines:(const char *)lines;
++ (NSHTTPURLResponse *)_apxResponseWithURL:(NSURL *)url status:(NSInteger)status lines:(const char *)lines;
 @end
 
 // An RFC 1123, RFC 850 or asctime date, as headers and cookies carry them.
 NSDate *APXHTTPDate(NSString *s);
 
 @interface NSHTTPCookieStorage ()
-- (instancetype)_initInMemory;
+- (instancetype)_initApxInMemory;
 @end
 @interface NSURLCredentialStorage ()
-- (instancetype)_initInMemory;
+- (instancetype)_initApxInMemory;
 @end
 @interface NSURLAuthenticationChallenge ()
-- (NSString *)_authorizationWith:(NSURLCredential *)credential;
+- (NSString *)_apxAuthorizationWith:(NSURLCredential *)credential;
 @end
 
 @interface NSURLProtectionSpace ()
-- (instancetype)_initWithTrust:(NSArray<NSData *> *)certificates host:(NSString *)host port:(NSInteger)port;
+- (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates host:(NSString *)host port:(NSInteger)port;
 @end
 
 CFTypeRef APXTrustCreate(NSArray<NSData *> *certificates, NSString *host) CF_RETURNS_RETAINED;  // DER, the server's first

@@ -31,9 +31,9 @@
 @end
 
 @interface UIImageSymbolConfiguration ()
-- (CGFloat)size_;
-- (int)weight_;
-- (UIColor *)color_;
+- (CGFloat)_apxSize;
+- (int)_apxWeight;
+- (UIColor *)_apxColor;
 @end
 
 @implementation UIImage
@@ -178,8 +178,8 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
   UIImageSymbolConfiguration *symbol = [configuration isKindOfClass:[UIImageSymbolConfiguration class]]
                                            ? (id)configuration
                                            : [UIImageSymbolConfiguration unspecifiedConfiguration];
-  CGFloat size = [symbol size_], scale = ApxScreenScale(), aspect = ApxSymbolAspect(name);
-  int weight = [symbol weight_];
+  CGFloat size = [symbol _apxSize], scale = ApxScreenScale(), aspect = ApxSymbolAspect(name);
+  int weight = [symbol _apxWeight];
   static NSCache *cache;
   static dispatch_once_t once;
   dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; });
@@ -212,15 +212,15 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
     image->_baseline = h / 2 - size * 0.7046 / 2;  // capital letters beside it are centred on it
     [cache setObject:image forKey:key];
   }
-  UIImage *result = [image twin_];
+  UIImage *result = [image _apxTwin];
   result->_configuration = symbol;
-  UIColor *own = [symbol color_];
+  UIColor *own = [symbol _apxColor];
   return own ? [result imageWithTintColor:own renderingMode:UIImageRenderingModeAlwaysOriginal] : result;
 }
 
 + (UIImage *)animatedImageWithImages:(NSArray<UIImage *> *)images duration:(NSTimeInterval)duration {
   if (!images.count) return nil;
-  UIImage *image = [images[0] twin_];
+  UIImage *image = [images[0] _apxTwin];
   image.images = [images copy];
   image.duration = duration;
   return image;
@@ -286,7 +286,7 @@ static bool aside(UIImageOrientation o) {
 
 // ---- Changed copies ----
 
-- (UIImage *)twin_ {
+- (UIImage *)_apxTwin {
   UIImage *i = [[UIImage alloc] init];
   i->_cg = CGImageRetain(_cg);
   i->_ci = _ci;
@@ -308,7 +308,7 @@ static bool aside(UIImageOrientation o) {
   return i;
 }
 - (UIImage *)resizableImageWithCapInsets:(UIEdgeInsets)insets resizingMode:(UIImageResizingMode)mode {
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_capInsets = insets;
   i->_resizingMode = mode;
   return i;
@@ -326,18 +326,18 @@ static bool aside(UIImageOrientation o) {
   return i;
 }
 - (UIImage *)imageWithAlignmentRectInsets:(UIEdgeInsets)insets {
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_alignmentRectInsets = insets;
   return i;
 }
 - (UIImage *)imageWithRenderingMode:(UIImageRenderingMode)mode {
   if (mode == _renderingMode) return self;
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_renderingMode = mode;
   return i;
 }
 - (UIImage *)imageFlippedForRightToLeftLayoutDirection {
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_flips = YES;
   return i;
 }
@@ -346,18 +346,18 @@ static bool aside(UIImageOrientation o) {
       UIImageOrientationUpMirrored,   UIImageOrientationDownMirrored, UIImageOrientationRightMirrored,
       UIImageOrientationLeftMirrored, UIImageOrientationUp,           UIImageOrientationDown,
       UIImageOrientationRight,        UIImageOrientationLeft};
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_imageOrientation = other[_imageOrientation];
   return i;
 }
 - (UIImage *)imageWithBaselineOffsetFromBottom:(CGFloat)offset {
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_baseline = offset;
   i->_hasBaseline = YES;
   return i;
 }
 - (UIImage *)imageWithoutBaseline {
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_baseline = 0;
   i->_hasBaseline = NO;
   return i;
@@ -367,7 +367,7 @@ static bool aside(UIImageOrientation o) {
     UIImage *i = [UIImage systemImageNamed:_symbol withConfiguration:configuration];
     return _renderingMode == UIImageRenderingModeAutomatic ? i : [i imageWithRenderingMode:_renderingMode];
   }
-  UIImage *i = [self twin_];
+  UIImage *i = [self _apxTwin];
   i->_configuration = configuration;
   return i;
 }
@@ -408,7 +408,7 @@ static bool aside(UIImageOrientation o) {
   return [self imageWithTintColor:color renderingMode:_renderingMode];
 }
 - (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(UIImageRenderingMode)mode {
-  UIImage *source = [self twin_], *i = [self twin_];
+  UIImage *source = [self _apxTwin], *i = [self _apxTwin];
   source->_renderingMode = UIImageRenderingModeAlwaysTemplate;
   CGImageRef tinted = CGImageRetain([source _apxCGImageWithTint:color]);
   CGImageRelease(i->_cg);
@@ -494,7 +494,7 @@ static void put_parts(CGContextRef c, CGImageRef cg, CGRect r, CGSize own, CGFlo
   CGContextRestoreGState(c);
 }
 
-- (void)draw_:(CGRect)rect tint:(UIColor *)tint {
+- (void)_apxDraw:(CGRect)rect tint:(UIColor *)tint {
   CGContextRef c = UIGraphicsGetCurrentContext();
   CGImageRef cg = [self _apxCGImageWithTint:tint];
   rect = CGRectStandardize(rect);
@@ -519,12 +519,12 @@ static void put_parts(CGContextRef c, CGImageRef cg, CGRect r, CGSize own, CGFlo
     put_parts(c, cg, rect, own, _scale, e, _resizingMode == UIImageResizingModeTile);
   }
 }
-void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image draw_:rect tint:tint]; }
+void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image _apxDraw:rect tint:tint]; }
 
 - (void)drawInRect:(CGRect)rect {
   // On iOS a template drawn by hand is black, but takes the fill colour's place only through a tint: images know none
   // here.
-  [self draw_:rect tint:nil];
+  [self _apxDraw:rect tint:nil];
 }
 - (void)drawInRect:(CGRect)rect blendMode:(CGBlendMode)mode alpha:(CGFloat)alpha {
   CGContextRef c = UIGraphicsGetCurrentContext();
@@ -642,12 +642,12 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
 }
 - (UITraitCollection *)traitCollection { return _traits; }
 - (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits {
-  UIImageConfiguration *c = [self mutate_];
+  UIImageConfiguration *c = [self _apxMutate];
   c->_traits = traits;
   return (id)c;
 }
 - (instancetype)configurationByApplyingConfiguration:(UIImageConfiguration *)other { return other ? (id)other : self; }
-- (UIImageConfiguration *)mutate_ {
+- (UIImageConfiguration *)_apxMutate {
   UIImageConfiguration *c = [[[self class] alloc] init];
   c->_traits = _traits;
   return c;
@@ -665,8 +665,8 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
   UIFontTextStyle _style;
   UIColor *_color;
 }
-- (UIImageConfiguration *)mutate_ {
-  UIImageSymbolConfiguration *c = (id)[super mutate_];
+- (UIImageConfiguration *)_apxMutate {
+  UIImageSymbolConfiguration *c = (id)[super _apxMutate];
   c->_pointSize = _pointSize;
   c->_weight = _weight;
   c->_scale = _scale;
@@ -725,7 +725,7 @@ static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight
 + (instancetype)configurationPreferringMonochrome { return (id)make(0, 0, 0, nil); }
 - (instancetype)configurationByApplyingConfiguration:(UIImageConfiguration *)other {
   if (![other isKindOfClass:[UIImageSymbolConfiguration class]]) return self;
-  UIImageSymbolConfiguration *o = (id)other, *c = (id)[self mutate_];
+  UIImageSymbolConfiguration *o = (id)other, *c = (id)[self _apxMutate];
   if (o->_pointSize > 0) c->_pointSize = o->_pointSize, c->_style = nil;
   if (o->_style) c->_style = o->_style, c->_pointSize = 0;
   if (o->_weight) c->_weight = o->_weight;
@@ -735,7 +735,7 @@ static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight
 }
 #define WITHOUT(name, change) \
   -(instancetype)name { \
-    UIImageSymbolConfiguration *c = (id)[self mutate_]; \
+    UIImageSymbolConfiguration *c = (id)[self _apxMutate]; \
     change; \
     return (id)c; \
   }
@@ -744,14 +744,14 @@ WITHOUT(configurationWithoutScale, c->_scale = 0)
 WITHOUT(configurationWithoutWeight, c->_weight = 0)
 WITHOUT(configurationWithoutPointSizeAndWeight, (c->_pointSize = 0, c->_weight = 0))
 
-- (CGFloat)size_ {
+- (CGFloat)_apxSize {
   CGFloat size = _pointSize > 0 ? _pointSize : _style ? [UIFont preferredFontForTextStyle:_style].pointSize : 17;
   return size * (_scale == UIImageSymbolScaleSmall ? 0.8 : _scale == UIImageSymbolScaleLarge ? 1.28 : 1);
 }
-- (int)weight_ {
+- (int)_apxWeight {
   return _weight > 0 ? (int)_weight * 100 : [_style isEqualToString:UIFontTextStyleHeadline] ? 600 : 400;
 }
-- (UIColor *)color_ { return _color; }
+- (UIColor *)_apxColor { return _color; }
 - (BOOL)isEqualToConfiguration:(UIImageSymbolConfiguration *)o {
   return [o isKindOfClass:[UIImageSymbolConfiguration class]] && o->_pointSize == _pointSize && o->_weight == _weight &&
          o->_scale == _scale && (o->_style == _style || [o->_style isEqualToString:_style]) &&

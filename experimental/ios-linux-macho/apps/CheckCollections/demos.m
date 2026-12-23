@@ -27,7 +27,9 @@
   v.delegate = self;
 }
 #define SAY(...) printf("%s\n", F(__VA_ARGS__).UTF8String), fflush(stdout)
-- (NSInteger)collectionView:(UICollectionView *)v numberOfItemsInSection:(NSInteger)s { return _source.sections[s].count; }
+- (NSInteger)collectionView:(UICollectionView *)v numberOfItemsInSection:(NSInteger)s {
+  return _source.sections[s].count;
+}
 - (UICollectionViewCell *)collectionView:(UICollectionView *)v cellForItemAtIndexPath:(NSIndexPath *)p {
   return [_source collectionView:v cellForItemAtIndexPath:p];
 }
@@ -36,13 +38,17 @@
   return YES;
 }
 - (void)collectionView:(UICollectionView *)v didHighlightItemAtIndexPath:(NSIndexPath *)p { SAY(@"lit %@", path(p)); }
-- (void)collectionView:(UICollectionView *)v didUnhighlightItemAtIndexPath:(NSIndexPath *)p { SAY(@"unlit %@", path(p)); }
+- (void)collectionView:(UICollectionView *)v didUnhighlightItemAtIndexPath:(NSIndexPath *)p {
+  SAY(@"unlit %@", path(p));
+}
 - (BOOL)collectionView:(UICollectionView *)v shouldSelectItemAtIndexPath:(NSIndexPath *)p {
   SAY(@"may select %@", path(p));
   return p.item != 2;
 }
 - (void)collectionView:(UICollectionView *)v didSelectItemAtIndexPath:(NSIndexPath *)p { SAY(@"selected %@", path(p)); }
-- (void)collectionView:(UICollectionView *)v didDeselectItemAtIndexPath:(NSIndexPath *)p { SAY(@"deselected %@", path(p)); }
+- (void)collectionView:(UICollectionView *)v didDeselectItemAtIndexPath:(NSIndexPath *)p {
+  SAY(@"deselected %@", path(p));
+}
 - (void)collectionView:(UICollectionView *)v moveItemAtIndexPath:(NSIndexPath *)a toIndexPath:(NSIndexPath *)b {
   [_source collectionView:v moveItemAtIndexPath:a toIndexPath:b];
   SAY(@"moved %@ to %@", path(a), path(b));
@@ -78,7 +84,8 @@
                    heightDimension:[NSCollectionLayoutDimension absoluteDimension:index ? 100 : 160]];
         NSCollectionLayoutSection *s = [NSCollectionLayoutSection
             sectionWithGroup:[NSCollectionLayoutGroup horizontalGroupWithLayoutSize:size subitems:@[ item ]]];
-        if (!index) s.orthogonalScrollingBehavior = UICollectionLayoutSectionOrthogonalScrollingBehaviorGroupPagingCentered;
+        if (!index)
+          s.orthogonalScrollingBehavior = UICollectionLayoutSectionOrthogonalScrollingBehaviorGroupPagingCentered;
         return s;
       }];
   _view = [[UICollectionView alloc] initWithFrame:self.view.bounds collectionViewLayout:l];
@@ -140,7 +147,9 @@ typedef UICollectionViewDiffableDataSource<NSString *, NSString *> Data;
            }];
   _data = [[Data alloc] initWithCollectionView:_view
                                   cellProvider:^(UICollectionView *view, NSIndexPath *p, NSString *item) {
-                                    return [view dequeueConfiguredReusableCellWithRegistration:cells forIndexPath:p item:item];
+                                    return [view dequeueConfiguredReusableCellWithRegistration:cells
+                                                                                  forIndexPath:p
+                                                                                          item:item];
                                   }];
   _data.reorderingHandlers.canReorderItemHandler = ^(NSString *item) { return YES; };
   _data.reorderingHandlers.didReorderHandler = ^(NSDiffableDataSourceTransaction *t) {

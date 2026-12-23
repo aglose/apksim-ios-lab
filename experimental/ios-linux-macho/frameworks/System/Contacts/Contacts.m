@@ -57,7 +57,7 @@ NSString *const CNLabelHome = @"_$!<Home>!$_", *const CNLabelWork = @"_$!<Work>!
   if ((self = [super init])) _street = _city = _state = _postalCode = _country = _ISOCountryCode = @"";
   return self;
 }
-- (id)as:(Class)type {
+- (id)_apxAs:(Class)type {
   CNPostalAddress *a = [type new];
   a->_street = _street;
   a->_city = _city;
@@ -67,8 +67,8 @@ NSString *const CNLabelHome = @"_$!<Home>!$_", *const CNLabelWork = @"_$!<Work>!
   a->_ISOCountryCode = _ISOCountryCode;
   return a;
 }
-- (id)copyWithZone:(NSZone *)zone { return [self as:[CNPostalAddress class]]; }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [self as:[CNMutablePostalAddress class]]; }
+- (id)copyWithZone:(NSZone *)zone { return [self _apxAs:[CNPostalAddress class]]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxAs:[CNMutablePostalAddress class]]; }
 @end
 @implementation CNMutablePostalAddress
 @dynamic street, city, state, postalCode, country, ISOCountryCode;
@@ -88,13 +88,13 @@ NSString *const CNLabelHome = @"_$!<Home>!$_", *const CNLabelWork = @"_$!<Work>!
   }
   return self;
 }
-- (id)as:(Class)type {
+- (id)_apxAs:(Class)type {
   CNContact *c = [type new];
   c->_values = [_values mutableCopy];
   return c;
 }
-- (id)copyWithZone:(NSZone *)zone { return [self as:[CNContact class]]; }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [self as:[CNMutableContact class]]; }
+- (id)copyWithZone:(NSZone *)zone { return [self _apxAs:[CNContact class]]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxAs:[CNMutableContact class]]; }
 - (NSString *)identifier { return _values[@"identifier"]; }
 - (CNContactType)contactType { return [_values[@"contactType"] integerValue]; }
 #define TEXT(name) - (NSString *)name { return _values[@#name] ?: @""; }
@@ -177,7 +177,7 @@ static BOOL refuse(NSError **error, CNErrorCode code, NSString *why) {
     dispatch_async(dispatch_get_global_queue(0, 0), ^{ if (handler) handler(a > 0, error); });
   });
 }
-- (BOOL)allowed:(NSError **)error {
+- (BOOL)_apxAllowed:(NSError **)error {
   if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized)
     return YES;
   return refuse(error, CNErrorCodeAuthorizationDenied, @"Access Denied");
@@ -185,19 +185,19 @@ static BOOL refuse(NSError **error, CNErrorCode code, NSString *why) {
 - (NSArray *)unifiedContactsMatchingPredicate:(NSPredicate *)predicate
                                   keysToFetch:(NSArray *)keys
                                         error:(NSError **)error {
-  return [self allowed:error] ? @[] : nil;
+  return [self _apxAllowed:error] ? @[] : nil;
 }
 - (CNContact *)unifiedContactWithIdentifier:(NSString *)identifier keysToFetch:(NSArray *)keys error:(NSError **)error {
-  if ([self allowed:error]) refuse(error, CNErrorCodeRecordDoesNotExist, @"Updated Record Does Not Exist");
+  if ([self _apxAllowed:error]) refuse(error, CNErrorCodeRecordDoesNotExist, @"Updated Record Does Not Exist");
   return nil;
 }
 - (BOOL)enumerateContactsWithFetchRequest:(CNContactFetchRequest *)request
                                     error:(NSError **)error
                                usingBlock:(void (^)(CNContact *, BOOL *))block {
-  return [self allowed:error];
+  return [self _apxAllowed:error];
 }
 - (BOOL)executeSaveRequest:(CNSaveRequest *)request error:(NSError **)error {
-  if (![self allowed:error]) return NO;
+  if (![self _apxAllowed:error]) return NO;
   apx_gap("Contacts: saving (it fails)");
   return refuse(error, CNErrorCodeDataAccessError, @"Contacts cannot be saved here.");
 }

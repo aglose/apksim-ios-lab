@@ -104,8 +104,8 @@ static int category_index(UITraitCollection *traits) {
 }
 
 @interface UIFontDescriptor ()
-@property(nonatomic, readonly) ApxFontFace *face_;
-- (instancetype)initWithFace:(ApxFontFace *)face size:(CGFloat)size style:(NSString *)style;
+@property(nonatomic, readonly) ApxFontFace *_apxFace;
+- (instancetype)_initApxWithFace:(ApxFontFace *)face size:(CGFloat)size style:(NSString *)style;
 @end
 
 @implementation UIFont {
@@ -172,7 +172,7 @@ static int category_index(UITraitCollection *traits) {
 + (UIFont *)fontWithDescriptor:(UIFontDescriptor *)descriptor size:(CGFloat)size {
   if (!descriptor) return nil;
   CGFloat own = descriptor.pointSize;
-  UIFont *f = [self _apxFontWithFace:descriptor.face_ size:size > 0 ? size : own];
+  UIFont *f = [self _apxFontWithFace:descriptor._apxFace size:size > 0 ? size : own];
   f->_style = [descriptor objectForKey:UIFontDescriptorTextStyleAttribute];
   return f;
 }
@@ -210,7 +210,7 @@ static int category_index(UITraitCollection *traits) {
 - (CGFloat)capHeight { return _face->capHeight * _size; }
 - (CGFloat)xHeight { return _face->xHeight * _size; }
 - (CGFloat)lineHeight { return (_face->ascent + _face->descent + _face->leading) * _size; }
-- (UIFontDescriptor *)fontDescriptor { return [[UIFontDescriptor alloc] initWithFace:_face size:_size style:_style]; }
+- (UIFontDescriptor *)fontDescriptor { return [[UIFontDescriptor alloc] _initApxWithFace:_face size:_size style:_style]; }
 
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)object {
@@ -249,14 +249,14 @@ static int category_index(UITraitCollection *traits) {
   if ((self = [super init])) _attributes = attributes ? [attributes copy] : @{};
   return self;
 }
-- (instancetype)initWithFace:(ApxFontFace *)face size:(CGFloat)size style:(NSString *)style {
+- (instancetype)_initApxWithFace:(ApxFontFace *)face size:(CGFloat)size style:(NSString *)style {
   NSMutableDictionary *a = [NSMutableDictionary dictionary];
   a[UIFontDescriptorSizeAttribute] = @(size);
   if (style) a[UIFontDescriptorTextStyleAttribute] = style; else a[UIFontDescriptorNameAttribute] = face.postScriptName;
-  if ((self = [self initWithFontAttributes:a])) _face_ = face;
+  if ((self = [self initWithFontAttributes:a])) _face = face;
   return self;
 }
-@synthesize face_ = _face_;
+@synthesize _apxFace = _face;
 
 + (UIFontDescriptor *)fontDescriptorWithFontAttributes:(NSDictionary *)attributes {
   return [[self alloc] initWithFontAttributes:attributes];
@@ -274,8 +274,8 @@ static int category_index(UITraitCollection *traits) {
 }
 
 // What the attributes ask for. Unknown names give Helvetica, as on iOS.
-- (ApxFontFace *)face_ {
-  if (_face_) return _face_;
+- (ApxFontFace *)_apxFace {
+  if (_face) return _face;
   NSString *name = _attributes[UIFontDescriptorNameAttribute], *family = _attributes[UIFontDescriptorFamilyAttribute],
            *style = _attributes[UIFontDescriptorTextStyleAttribute],
            *faceName = _attributes[UIFontDescriptorFaceAttribute];
@@ -297,10 +297,10 @@ static int category_index(UITraitCollection *traits) {
   if (!weight && (s & UIFontDescriptorTraitBold) && w < 700) w = 700;
   BOOL italic = f->italic || (s & UIFontDescriptorTraitItalic);
   if (w != f->weight || italic != f->italic) f = [f faceWithWeight:w italic:italic];
-  return _face_ = f;
+  return _face = f;
 }
 
-- (NSString *)postscriptName { return self.face_.postScriptName; }
+- (NSString *)postscriptName { return self._apxFace.postScriptName; }
 - (CGFloat)pointSize {
   NSNumber *n = _attributes[UIFontDescriptorSizeAttribute];
   if (n) return n.doubleValue;
@@ -309,7 +309,7 @@ static int category_index(UITraitCollection *traits) {
 }
 - (CGAffineTransform)matrix { return CGAffineTransformIdentity; }
 - (UIFontDescriptorSymbolicTraits)symbolicTraits {
-  ApxFontFace *f = self.face_;
+  ApxFontFace *f = self._apxFace;
   UIFontDescriptorSymbolicTraits t = 0;
   if (f->italic) t |= UIFontDescriptorTraitItalic;
   if (f->weight >= 600) t |= UIFontDescriptorTraitBold;
@@ -322,7 +322,7 @@ static int category_index(UITraitCollection *traits) {
 - (id)objectForKey:(UIFontDescriptorAttributeName)key {
   id v = _attributes[key];
   if (v) return v;
-  ApxFontFace *f = self.face_;
+  ApxFontFace *f = self._apxFace;
   if ([key isEqualToString:UIFontDescriptorNameAttribute]) return f.postScriptName;
   if ([key isEqualToString:UIFontDescriptorFamilyAttribute]) return f.familyName;
   if ([key isEqualToString:UIFontDescriptorFaceAttribute]) return f.styleName;
@@ -340,22 +340,22 @@ static int category_index(UITraitCollection *traits) {
 }
 - (NSArray<UIFontDescriptor *> *)matchingFontDescriptorsWithMandatoryKeys:(NSSet *)keys { return @[ self ]; }
 
-- (UIFontDescriptor *)with_:(NSDictionary *)changes face:(ApxFontFace *)face {
+- (UIFontDescriptor *)_apxWith:(NSDictionary *)changes face:(ApxFontFace *)face {
   NSMutableDictionary *a = [_attributes mutableCopy];
   [a addEntriesFromDictionary:changes];
   UIFontDescriptor *d = [[UIFontDescriptor alloc] initWithFontAttributes:a];
-  d->_face_ = face;
+  d->_face = face;
   return d;
 }
 - (UIFontDescriptor *)fontDescriptorByAddingAttributes:(NSDictionary *)attributes {
   NSArray *settings = attributes[UIFontDescriptorFeatureSettingsAttribute];
-  ApxFontFace *f = self.face_;
+  ApxFontFace *f = self._apxFace;
   for (NSDictionary *s in settings) {
     // kNumberSpacingType (6), kMonospacedNumbersSelector (0): what monospacedDigitSystemFont was before it had a
     // method.
     if ([s[UIFontFeatureTypeIdentifierKey] intValue] == 6 && [s[UIFontFeatureSelectorIdentifierKey] intValue] == 0 &&
         f->system && f->design == ApxDesignDefault)
-      return [self with_:attributes
+      return [self _apxWith:attributes
                     face:[ApxFontFace systemFaceWithWeight:f->weight
                                                     italic:f->italic
                                                     design:ApxDesignMonospacedDigits]];
@@ -364,14 +364,14 @@ static int category_index(UITraitCollection *traits) {
   BOOL same = !attributes[UIFontDescriptorNameAttribute] && !attributes[UIFontDescriptorFamilyAttribute] &&
               !attributes[UIFontDescriptorFaceAttribute] && !attributes[UIFontDescriptorTraitsAttribute] &&
               !attributes[UIFontDescriptorTextStyleAttribute];
-  if (same) return [self with_:attributes face:f];
-  UIFontDescriptor *d = [self with_:attributes face:nil];
+  if (same) return [self _apxWith:attributes face:f];
+  UIFontDescriptor *d = [self _apxWith:attributes face:nil];
   if (attributes[UIFontDescriptorTraitsAttribute] && !attributes[UIFontDescriptorNameAttribute] &&
       !attributes[UIFontDescriptorFamilyAttribute]) {
     // Traits change the face this descriptor stands for, whatever attributes it was described by.
     NSNumber *w = attributes[UIFontDescriptorTraitsAttribute][UIFontWeightTrait],
              *s = attributes[UIFontDescriptorTraitsAttribute][UIFontSymbolicTrait];
-    d->_face_ = [f faceWithWeight:w                                                ? css_weight(w.doubleValue)
+    d->_face = [f faceWithWeight:w                                                ? css_weight(w.doubleValue)
                                   : s.unsignedIntValue & UIFontDescriptorTraitBold ? 700
                                                                                    : f->weight
                            italic:s ? (s.unsignedIntValue & UIFontDescriptorTraitItalic) != 0 : f->italic];
@@ -379,45 +379,45 @@ static int category_index(UITraitCollection *traits) {
   return d;
 }
 - (UIFontDescriptor *)fontDescriptorWithSymbolicTraits:(UIFontDescriptorSymbolicTraits)traits {
-  ApxFontFace *f = self.face_;
+  ApxFontFace *f = self._apxFace;
   BOOL bold = (traits & UIFontDescriptorTraitBold) != 0, italic = (traits & UIFontDescriptorTraitItalic) != 0;
   // Bold on a style that is already bold (headline) keeps its weight one step up, as San Francisco's emphasized styles
   // do.
   int w = bold ? 700 : f->weight >= 600 ? 400 : f->weight;
   if ((traits & UIFontDescriptorTraitMonoSpace) && f->system)
-    return [self with_:@{} face:[ApxFontFace systemFaceWithWeight:w italic:italic design:ApxDesignMonospaced]];
+    return [self _apxWith:@{} face:[ApxFontFace systemFaceWithWeight:w italic:italic design:ApxDesignMonospaced]];
   ApxFontFace *to = [f faceWithWeight:w italic:italic];
   if (to->italic != italic || (bold && to->weight < 600)) return nil;  // the family has no such face
-  return [self with_:f->system ? @{} : @{UIFontDescriptorNameAttribute : to.postScriptName} face:to];
+  return [self _apxWith:f->system ? @{} : @{UIFontDescriptorNameAttribute : to.postScriptName} face:to];
 }
 - (UIFontDescriptor *)fontDescriptorWithSize:(CGFloat)size {
-  return [self with_:@{UIFontDescriptorSizeAttribute : @(size)} face:self.face_];
+  return [self _apxWith:@{UIFontDescriptorSizeAttribute : @(size)} face:self._apxFace];
 }
 - (UIFontDescriptor *)fontDescriptorWithFace:(NSString *)face {
-  UIFontDescriptor *d = [self with_:@{UIFontDescriptorFaceAttribute : face} face:nil];
+  UIFontDescriptor *d = [self _apxWith:@{UIFontDescriptorFaceAttribute : face} face:nil];
   return d;
 }
 - (UIFontDescriptor *)fontDescriptorWithFamily:(NSString *)family {
-  ApxFontFace *f = self.face_;
-  return [self with_:@{UIFontDescriptorFamilyAttribute : family}
+  ApxFontFace *f = self._apxFace;
+  return [self _apxWith:@{UIFontDescriptorFamilyAttribute : family}
                 face:[ApxFontFace faceInFamily:family weight:f->weight italic:f->italic]];
 }
 - (UIFontDescriptor *)fontDescriptorWithDesign:(UIFontDescriptorSystemDesign)design {
-  ApxFontFace *f = self.face_;
+  ApxFontFace *f = self._apxFace;
   if (!f->system) return nil;
   ApxFontDesign d = [design isEqualToString:UIFontDescriptorSystemDesignMonospaced] ? ApxDesignMonospaced
                     : [design isEqualToString:UIFontDescriptorSystemDesignSerif]    ? ApxDesignSerif
                     : [design isEqualToString:UIFontDescriptorSystemDesignRounded]  ? ApxDesignRounded
                                                                                     : ApxDesignDefault;
-  return [self with_:@{} face:[ApxFontFace systemFaceWithWeight:f->weight italic:f->italic design:d]];
+  return [self _apxWith:@{} face:[ApxFontFace systemFaceWithWeight:f->weight italic:f->italic design:d]];
 }
 
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(id)o {
-  return o == self || ([o isKindOfClass:[UIFontDescriptor class]] && self.face_ == ((UIFontDescriptor *)o).face_ &&
+  return o == self || ([o isKindOfClass:[UIFontDescriptor class]] && self._apxFace == ((UIFontDescriptor *)o)._apxFace &&
                        self.pointSize == ((UIFontDescriptor *)o).pointSize);
 }
-- (NSUInteger)hash { return (NSUInteger)(__bridge void *)self.face_ >> 4; }
+- (NSUInteger)hash { return (NSUInteger)(__bridge void *)self._apxFace >> 4; }
 - (NSString *)description {
   return [NSString stringWithFormat:@"UICTFontDescriptor <%p> = %@", (__bridge void *)self, _attributes];
 }

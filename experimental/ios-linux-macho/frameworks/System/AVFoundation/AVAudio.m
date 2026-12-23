@@ -229,36 +229,36 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
 - (NSDictionary *)settings { return settingsOf(&_info); }
 - (NSTimeInterval)deviceCurrentTime { return apx_now(); }
 - (double)speed { return _enableRate ? MIN(2, MAX(0.5, _rate)) : 1; }
-- (double)place {  // counts on through the loops
+- (double)_apxPlace {  // counts on through the loops
   return _playing ? _at + MAX(0, apx_now() - _started) * self.speed : _at;
 }
 - (NSTimeInterval)currentTime {
   @synchronized(self) {
-    double t = self.place;
+    double t = self._apxPlace;
     return _info.seconds > 0 && t >= _info.seconds ? fmod(t, _info.seconds) : t;
   }
 }
-- (void)schedule {
+- (void)_apxSchedule {
   ApxCancel(_end);
   _end = nil;
   if (!_playing || _numberOfLoops < 0) return;
   double left = (_info.seconds * (_numberOfLoops + 1) - _at) / self.speed + _started - apx_now();
   __weak AVAudioPlayer *weak = self;
-  _end = ApxAfter(left, ^{ [weak finish]; });
+  _end = ApxAfter(left, ^{ [weak _apxFinish]; });
 }
-- (void)change:(void (^)(void))change {  // something that moves the end
+- (void)_apxChange:(void (^)(void))change {  // something that moves the end
   @synchronized(self) {
-    double here = self.place, now = apx_now();
+    double here = self._apxPlace, now = apx_now();
     change();
     if (!_playing) return;
     if (_started < now) {
       _at = here;
       _started = now;
     }
-    [self schedule];
+    [self _apxSchedule];
   }
 }
-- (void)finish {
+- (void)_apxFinish {
   @synchronized(self) {
     if (!_playing) return;
     _playing = NO;
@@ -276,7 +276,7 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
     if (_playing) return YES;
     _playing = YES;
     _started = MAX(time, apx_now());
-    [self schedule];
+    [self _apxSchedule];
   }
   return YES;
 }
@@ -293,15 +293,15 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
   @synchronized(self) {
     _at = MIN(MAX(0, time), _info.seconds);
     _started = apx_now();
-    [self schedule];
+    [self _apxSchedule];
   }
 }
 - (NSInteger)numberOfLoops { return _numberOfLoops; }
-- (void)setNumberOfLoops:(NSInteger)n { [self change:^{ self->_numberOfLoops = n; }]; }
+- (void)setNumberOfLoops:(NSInteger)n { [self _apxChange:^{ self->_numberOfLoops = n; }]; }
 - (float)rate { return _rate; }
-- (void)setRate:(float)rate { [self change:^{ self->_rate = rate; }]; }
+- (void)setRate:(float)rate { [self _apxChange:^{ self->_rate = rate; }]; }
 - (BOOL)enableRate { return _enableRate; }
-- (void)setEnableRate:(BOOL)enable { [self change:^{ self->_enableRate = enable; }]; }
+- (void)setEnableRate:(BOOL)enable { [self _apxChange:^{ self->_enableRate = enable; }]; }
 - (void)setVolume:(float)volume fadeDuration:(NSTimeInterval)duration { self.volume = volume; }
 - (void)updateMeters {}  // there is only silence to measure
 - (float)peakPowerForChannel:(NSUInteger)channel { return -160; }
@@ -457,7 +457,7 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   return self;
 }
 - (void)dealloc { ApxCancel(_next); }
-- (void)after:(double)seconds perform:(SEL)step {
+- (void)_apxAfter:(double)seconds perform:(SEL)step {
   __weak AVSpeechSynthesizer *weak = self;
   _next = ApxAfter(seconds, ^{
     AVSpeechSynthesizer *s = weak;
@@ -470,7 +470,7 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   if ([_queue indexOfObjectIdenticalTo:utterance] != NSNotFound)
     [NSException raise:NSInvalidArgumentException format:@"An AVSpeechUtterance shall not be enqueued twice"];
   [_queue addObject:utterance];
-  if (_queue.count == 1) [self after:utterance.preUtteranceDelay perform:@selector(begin)];
+  if (_queue.count == 1) [self _apxAfter:utterance.preUtteranceDelay perform:@selector(begin)];
 }
 - (void)begin {
   AVSpeechUtterance *u = _queue[0];
@@ -482,17 +482,17 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   _words = words;
   _word = 0;
   TELL(speechSynthesizer:didStartSpeechUtterance:, speechSynthesizer:self didStartSpeechUtterance:u);
-  if (_queue.firstObject == u) [self step];
+  if (_queue.firstObject == u) [self _apxStep];
 }
-- (void)step {
+- (void)_apxStep {
   if (_pausing) {
     _pausing = NO;
-    [self pauseNow];
+    [self _apxPauseNow];
     return;
   }
   AVSpeechUtterance *u = _queue[0];
   if (_word == _words.count) {
-    [self after:u.postUtteranceDelay perform:@selector(end)];
+    [self _apxAfter:u.postUtteranceDelay perform:@selector(end)];
     return;
   }
   NSRange r = _words[_word++].rangeValue;
@@ -503,14 +503,14 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   if (_queue.firstObject != u || _paused) return;  // the delegate stopped it
   // At the default rate a voice says about 170 words a minute, longer ones more slowly.
   double pace = pow(4, 2 * (MIN(1, MAX(0, u.rate)) - AVSpeechUtteranceDefaultSpeechRate));
-  [self after:(0.1 + 0.05 * r.length) / pace perform:@selector(step)];
+  [self _apxAfter:(0.1 + 0.05 * r.length) / pace perform:@selector(_apxStep)];
 }
 - (void)end {
   AVSpeechUtterance *u = _queue[0];
   [_queue removeObjectAtIndex:0];
   _next = nil;
   _words = nil;
-  if (_queue.count) [self after:_queue[0].preUtteranceDelay perform:@selector(begin)];
+  if (_queue.count) [self _apxAfter:_queue[0].preUtteranceDelay perform:@selector(begin)];
   TELL(speechSynthesizer:didFinishSpeechUtterance:, speechSynthesizer:self didFinishSpeechUtterance:u);
 }
 - (BOOL)stopSpeakingAtBoundary:(AVSpeechBoundary)boundary {
@@ -527,7 +527,7 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   });
   return YES;
 }
-- (void)pauseNow {
+- (void)_apxPauseNow {
   ApxCancel(_next);
   _next = nil;
   _paused = YES;
@@ -537,7 +537,7 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
 - (BOOL)pauseSpeakingAtBoundary:(AVSpeechBoundary)boundary {
   if (!_queue.count || _paused) return NO;
   if (boundary == AVSpeechBoundaryWord && _words) _pausing = YES;
-  else [self pauseNow];
+  else [self _apxPauseNow];
   return YES;
 }
 - (BOOL)continueSpeaking {
@@ -546,7 +546,7 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   AVSpeechUtterance *u = _queue.firstObject;
   if (!u) return YES;
   TELL(speechSynthesizer:didContinueSpeechUtterance:, speechSynthesizer:self didContinueSpeechUtterance:u);
-  [self after:0 perform:_words ? @selector(step) : @selector(begin)];
+  [self _apxAfter:0 perform:_words ? @selector(_apxStep) : @selector(begin)];
   return YES;
 }
 @end

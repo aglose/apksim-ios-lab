@@ -28,7 +28,7 @@
     session = [NSURLSession sessionWithConfiguration:self.configuration delegate:nil delegateQueue:q];
   });
   // The registered protocols are those of the moment.
-  [session _config].protocolClasses = self.configuration.protocolClasses;
+  [session _apxConfig].protocolClasses = self.configuration.protocolClasses;
   return session;
 }
 - (instancetype)initWithRequest:(NSURLRequest *)request delegate:(id)delegate startImmediately:(BOOL)start {

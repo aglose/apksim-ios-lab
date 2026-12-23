@@ -21,7 +21,7 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   CIColor *_ci;
 }
 
-- (instancetype)initWithSpace_:(CFStringRef)name components:(const CGFloat *)c {
+- (instancetype)_initApxWithSpace:(CFStringRef)name components:(const CGFloat *)c {
   if ((self = [super init])) {
     CGColorSpaceRef s = CGColorSpaceCreateWithName(name);
     _cg = CGColorCreate(s, c);
@@ -30,13 +30,13 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   return self;
 }
 - (UIColor *)initWithWhite:(CGFloat)white alpha:(CGFloat)alpha {
-  return [self initWithSpace_:kCGColorSpaceExtendedGray components:(CGFloat[]){white, alpha}];
+  return [self _initApxWithSpace:kCGColorSpaceExtendedGray components:(CGFloat[]){white, alpha}];
 }
 - (UIColor *)initWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
-  return [self initWithSpace_:kCGColorSpaceExtendedSRGB components:(CGFloat[]){red, green, blue, alpha}];
+  return [self _initApxWithSpace:kCGColorSpaceExtendedSRGB components:(CGFloat[]){red, green, blue, alpha}];
 }
 - (UIColor *)initWithDisplayP3Red:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
-  return [self initWithSpace_:kCGColorSpaceDisplayP3 components:(CGFloat[]){red, green, blue, alpha}];
+  return [self _initApxWithSpace:kCGColorSpaceDisplayP3 components:(CGFloat[]){red, green, blue, alpha}];
 }
 - (UIColor *)initWithHue:(CGFloat)h saturation:(CGFloat)s brightness:(CGFloat)v alpha:(CGFloat)a {
   h = h - floor(h);
@@ -127,10 +127,10 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   }
   return c;
 }
-- (UIColor *)now_ {
+- (UIColor *)_apxNow {
   return _provider ? [self resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]] : self;
 }
-- (CGColorRef)CGColor { return _provider ? [self now_]->_cg : _cg; }
+- (CGColorRef)CGColor { return _provider ? [self _apxNow]->_cg : _cg; }
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha {
   if (_provider) {

@@ -15,12 +15,14 @@ An app's test is apps/<Name>/check.py with a function `check(app)`; tests/run.py
 import os
 import pathlib
 import re
+import signal
 import socket
 import struct
 import subprocess
 import tempfile
 import threading
 import time
+import weakref
 import zlib
 from collections import namedtuple
 
@@ -29,6 +31,7 @@ OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
 # Installed next to the runner in the image, below build/ in a checkout.
 RUNNER = pathlib.Path(os.environ.get("APKSIM_IOS_RUNNER", OUT / "apksim-ios-linux"))
 SLOW = float(os.environ.get("APKSIM_TEST_SLOW", "1"))  # multiplies every wait: emulation on a busy machine
+MAX_MB = 1500  # of memory that an app may use here
 Node = namedtuple("Node", "text desc id role rect line")
 
 
@@ -89,6 +92,8 @@ def decode_png(data):
 
 
 class App:
+    live = weakref.WeakSet()
+
     def __init__(self, ipa, name=None, args=(), data=None, env=None, exits=False):
         """exits: the app's main returns by itself, so there is nothing to connect to: see wait_exit."""
         self.ipa, self.name, self.args = pathlib.Path(ipa), name or pathlib.Path(ipa).stem, list(args)
@@ -96,7 +101,11 @@ class App:
         self.data = pathlib.Path(data or self.tmp.name) / "data"
         self.env = {**os.environ, **(env or {})}
         self.log, self.proc, self.sock, self.exits = [], None, None, exits
-        self.launch()
+        try:
+            self.launch()
+        except BaseException as e:
+            self.close()
+            raise Failure(f"while it launched: {e}\n{self.tail(20)}") if isinstance(e, Failure) else e
 
     def launch(self, *extra):
         start = time.time()
@@ -113,16 +122,35 @@ class App:
                     port.append(int(m[1]))
                     ready.set()
             ready.set()
+        App.live.add(self)
         self.reader = threading.Thread(target=read, args=(self.proc,), daemon=True)
         self.reader.start()
+        threading.Thread(target=self.watch_memory, args=(self.proc,), daemon=True).start()
         if self.exits:
             return
         if not ready.wait(60 * SLOW) or not port:
-            raise Failure("the runner did not start:\n" + self.tail())
+            raise Failure("the runner did not start")
         self.sock = socket.create_connection(("127.0.0.1", port[0]), timeout=90 * SLOW)
         self.file = self.sock.makefile("rw", encoding="utf-8", newline="\n")
-        self.cmd("settle 20000")
+        self.settle(20000)
         self.launch_seconds = time.time() - start
+
+    def watch_memory(self, proc):
+        """Ends an app that grows without end, before it takes the machine with it. SIGABRT makes it print where it is."""
+        while proc.poll() is None:
+            try:
+                rss = int(re.search(r"RssAnon:\s+(\d+)", pathlib.Path(f"/proc/{proc.pid}/status").read_text())[1]) >> 10
+            except (OSError, TypeError):
+                return
+            if rss > MAX_MB:
+                self.log.append(f"(the app uses {rss} MB: ended, see where in the lines that follow)")
+                proc.send_signal(signal.SIGABRT)
+                try:
+                    proc.wait(5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                return
+            time.sleep(0.25)
 
     def tail(self, n=60):
         return "\n".join(self.log[-n:])

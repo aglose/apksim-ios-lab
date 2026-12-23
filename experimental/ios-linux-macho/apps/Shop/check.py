@@ -200,8 +200,8 @@ def arabic(app, s, english):
     app.wait_text(re.compile("^[7٧] قطع$"))
     app.expect(near(vase[0], w - english[2]) and near(vase[2], w - english[0]), f"mirrored: {english} {vase} in {w}")
     app.expect(bud[2] <= w / 2 <= vase[0], f"the first column is on the right: {vase} {bud}")
-    banner = app.wait_text("Spring glazes").rect
-    app.expect(near(banner[2], w - 36 * s, 3), f"the banner's text starts at the right: {banner}")
+    app.wait_for("the first banner, its text at the right",
+                 lambda: (n := app.find("Spring glazes")) and near(n.rect[2], w - 36 * s, 3), 16)
     sort = app.wait_text("مميز").rect
     app.expect(sort[2] < w / 2, f"the bar's trailing button is on the left: {sort}")
     tabs = [max((n for n in app.nodes() if t in (n.text, n.desc)), key=lambda n: n.rect[1]).rect[0] for t in ("المتجر", "السلة", "الحساب")]
