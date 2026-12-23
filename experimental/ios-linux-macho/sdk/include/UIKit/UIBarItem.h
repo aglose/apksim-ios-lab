@@ -6,7 +6,7 @@
 #import <UIKit/UIAppearance.h>
 #import <UIKit/UIBarCommon.h>
 #import <UIKit/UIMenu.h>
-@interface UIBarItem : NSObject <NSCoding, UIAppearance>
+@interface UIBarItem : NSObject <NSCoding>
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, strong) UIImage *image, *landscapeImagePhone, *largeContentSizeImage;
@@ -15,6 +15,8 @@
 @property (nonatomic, copy) NSString *accessibilityIdentifier;
 - (void)setTitleTextAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes forState:(UIControlState)state;
 - (NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(UIControlState)state;
+@end
+@interface UIBarItem (UIAppearance) <UIAppearance>
 @end
 typedef NS_ENUM(NSInteger, UIBarButtonItemStyle) {
   UIBarButtonItemStylePlain, UIBarButtonItemStyleBordered, UIBarButtonItemStyleDone,
