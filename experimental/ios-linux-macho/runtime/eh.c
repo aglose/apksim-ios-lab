@@ -312,8 +312,10 @@ static int landing_pad(struct _Unwind_Context *ctx, id object, uint64_t *pad, in
         uint64_t type = encoded(&t, type_enc);
         if (type && (type_enc & PE_INDIRECT)) {
           ApxImage *in = image_of(type);
-          if (!in || type + 8 > (uint64_t)in->base + in->vm_size) break;
-          type = *(uint64_t *)type;
+          if (!in) break;
+          Reader slot = {(const uint8_t *)type, in->base + in->vm_size, false};
+          type = fixed(&slot, 8);
+          if (slot.bad) break;
         }
         if (catches((const EHType *)type, object)) { *selector = filter; return CATCH; }
       }

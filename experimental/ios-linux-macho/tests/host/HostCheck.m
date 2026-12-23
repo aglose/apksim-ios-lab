@@ -322,6 +322,11 @@ static void *throw_often(void *n) {
 + (void)initialize { throw_range(); }
 + (int)value { return 7; }
 @end
+@interface Bomb : NSObject @end
+@implementation Bomb
+- (void)dealloc { throw_plain(); }
+@end
+static void throw_twice(void) { Bomb *b = [Bomb new]; throw_range(); (void)[b class]; }
 static int refuse(id self, SEL sel, ApxCallFrame *f) { throw_range(); return 1; }
 static void run_throw(void *ctx) { throw_range(); }
 extern int cxx_quiet(int n);
@@ -416,6 +421,7 @@ static void uncaught(const char *how) {
   if (!strcmp(how, "throw")) { objc_setUncaughtExceptionHandler(on_uncaught); spoil(2, throw_range); }
   if (!strcmp(how, "throw-finally")) @try { throw_range(); } @finally { printf("finally ran\n"); fflush(stdout); }
   if (!strcmp(how, "throw-queue")) @try { dispatch_sync(dispatch_queue_create("q", NULL), ^{ throw_range(); }); } @catch (id e) { printf("not on iOS\n"); }
+  if (!strcmp(how, "throw-cleanup")) @try { throw_twice(); } @catch (id e) { printf("not on iOS\n"); }
   if (!strcmp(how, "throw-thread")) { dispatch_async(dispatch_get_global_queue(0, 0), ^{ throw_plain(); }); sleep(20); }
 }
 static void done(void) {

@@ -1,6 +1,5 @@
 // A UIApplicationMain that runs the methods of an app built by Xcode (../../fixtures) and throws out of each at its first
 // message, then its second, and so on: exceptions through code whose unwind information Apple's compiler and linker wrote.
-// APX_NO_ARC
 #include <objc/objc-internal.h>
 #include <objc/runtime.h>
 #include <stdio.h>

@@ -75,6 +75,7 @@ def run():
                                 ("throw", 134, ["handler got NSRangeException\n", RANGE, "HostCheck`throw_range", "HostCheck`main"]),
                                 ("throw-finally", 134, ["finally ran\n", "first throw call stack", RANGE, "HostCheck`throw_range"]),
                                 ("throw-queue", 134, [RANGE, "HostCheck`throw_range"]),
+                                ("throw-cleanup", 134, ["uncaught exception of class 'Plain'", "HostCheck`-[Bomb dealloc]"]),
                                 ("throw-thread", 134, ["uncaught exception of class 'Plain'", "HostCheck`throw_plain"]),
                                 ("hang", 124, ["exit 124: --timeout 1 reached"])):
         rc, text = launch(*(["--timeout", "1"] if kind == "hang" else []), HOSTCHECK_CRASH=kind)
