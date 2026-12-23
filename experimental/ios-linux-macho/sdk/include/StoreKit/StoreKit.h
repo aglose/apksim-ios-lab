@@ -101,6 +101,27 @@ typedef NS_ENUM(NSInteger, SKPaymentTransactionState) {
 + (void)requestReviewInScene:(UIWindowScene *)windowScene;
 @end
 FOUNDATION_EXPORT NSString *const SKStoreProductParameterITunesItemIdentifier;
+FOUNDATION_EXPORT NSString *const SKStoreProductParameterAffiliateToken, *const SKStoreProductParameterCampaignToken,
+    *const SKStoreProductParameterProviderToken, *const SKStoreProductParameterAdvertisingPartnerToken,
+    *const SKStoreProductParameterCustomProductPageIdentifier, *const SKStoreProductParameterProductIdentifier,
+    *const SKStoreProductParameterAdNetworkAttributionSignature,
+    *const SKStoreProductParameterAdNetworkCampaignIdentifier, *const SKStoreProductParameterAdNetworkIdentifier,
+    *const SKStoreProductParameterAdNetworkNonce, *const SKStoreProductParameterAdNetworkSourceAppStoreIdentifier,
+    *const SKStoreProductParameterAdNetworkSourceIdentifier, *const SKStoreProductParameterAdNetworkTimestamp,
+    *const SKStoreProductParameterAdNetworkVersion;
+FOUNDATION_EXPORT NSString *const SKReceiptPropertyIsExpired, *const SKReceiptPropertyIsRevoked,
+    *const SKReceiptPropertyIsVolumePurchase;
+FOUNDATION_EXPORT NSString *const SKAdNetworkCoarseConversionValueHigh, *const SKAdNetworkCoarseConversionValueMedium,
+    *const SKAdNetworkCoarseConversionValueLow;
+FOUNDATION_EXPORT NSString *const SKCloudServiceSetupOptionsActionKey,
+    *const SKCloudServiceSetupOptionsAffiliateTokenKey, *const SKCloudServiceSetupOptionsCampaignTokenKey,
+    *const SKCloudServiceSetupOptionsITunesItemIdentifierKey, *const SKCloudServiceSetupOptionsMessageIdentifierKey,
+    *const SKCloudServiceSetupActionSubscribe, *const SKCloudServiceSetupMessageIdentifierAddMusic,
+    *const SKCloudServiceSetupMessageIdentifierConnect, *const SKCloudServiceSetupMessageIdentifierJoin,
+    *const SKCloudServiceSetupMessageIdentifierPlayMusic;
+FOUNDATION_EXPORT NSNotificationName const SKStorefrontCountryCodeDidChangeNotification,
+    SKStorefrontIdentifierDidChangeNotification, SKCloudServiceCapabilitiesDidChangeNotification;
+FOUNDATION_EXPORT NSErrorDomain const SKANErrorDomain;
 @class SKStoreProductViewController;
 @protocol SKStoreProductViewControllerDelegate <NSObject>
 @optional

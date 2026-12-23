@@ -156,9 +156,37 @@ static void *coalesced(ApxImage *img, const char *name) {
 static bool looks_like_constant(const char *s) {
   static const char *const ends[] = {"Notification", "Key", "Name", "Domain", "Mode", "Identifier", "Attribute",
                                      "AttributeName", "Type", "Exception", "Trait", "Style", "Scheme", "Option"};
+  // Families of constants. An app fills a set or a dictionary with such names before it asks whether the phone has the
+  // thing, also with those of frameworks that are not here at all: the second half.
+  static const char *const starts[] = {
+      "_AV", "_CLLocationPush", "_CNContact", "_CNContainer", "_CNError", "_CNGroup", "_CNInstantMessage", "_CNLabel",
+      "_CNPostalAddress", "_CNSocialProfile", "_CTCallState", "_CTRadioAccessTechnology", "_CTService", "_CTSubscriber",
+      "_EK", "_GCHaptic", "_GCInput", "_GCKey", "_GCProductCategory", "_LAError", "_MFMail", "_MFMessage",
+      "_MKAnnotation", "_MKLaunchOptions", "_MKMapItemType", "_MKMapViewDefault", "_MKPointOfInterest",
+      "_PHContentEditing", "_PHImage", "_PHLivePhoto", "_PHLocalIdentifier", "_SFAuthentication", "_SFContentBlocker",
+      "_SFExtension", "_SKAdNetwork", "_SKCloudService", "_SKReceipt", "_SKStore", "_UNNotification", "_UTType",
+      "_WKWebsiteDataType",
+      "_ACAccountType", "_ARBlendShapeLocation", "_ASAuthorization", "_CBAdvertisementData", "_CBCentralManager",
+      "_CBConnectPeripheral", "_CBPeripheralManager", "_CHHaptic", "_CKCurrentUserDefault", "_CKError",
+      "_CKOwnerDefault", "_CKRecord", "_CSSearchable", "_HKCategoryTypeIdentifier", "_HKCharacteristicTypeIdentifier",
+      "_HKCorrelationTypeIdentifier", "_HKMetadataKey", "_HKPredicateKeyPath", "_HKQuantityTypeIdentifier",
+      "_HMAccessoryCategoryType", "_HMCharacteristicType", "_HMServiceType", "_INPersonHandleLabel",
+      "_MPLanguageOption", "_MPMediaItemProperty", "_MPMediaPlaylistProperty", "_MPMovie", "_MPNowPlaying",
+      "_NLLanguage", "_NLTag", "_PKContactField", "_PKEncryptionScheme", "_PKPayment", "_PKPushType", "_SLServiceType",
+      "_VNBarcodeSymbology"};
+  static const char *const functions[] = {  // among those
+      "_AVCaptionDimensionMake", "_AVCaptionPointMake", "_AVCaptionSizeMake",
+      "_AVCaptureReactionSystemImageNameForType", "_AVSampleBufferAttachContentKey", "_GCInputArcadeButtonName",
+      "_GCInputBackLeftButton", "_GCInputBackRightButton", "_UTTypeCopyDeclaration", "_UTTypeCopyDeclaringBundleURL"};
   size_t n = strlen(s);
   if (s[1] == 'k' && s[2] >= 'A' && s[2] <= 'Z') return true;
-  if (strncmp(s, "_NS", 3) && strncmp(s, "_UI", 3) && strncmp(s, "_AV", 3) && strncmp(s, "_CA", 3)) return false;
+  for (size_t i = 0; i < sizeof functions / sizeof *functions; i++)
+    if (!strcmp(s, functions[i])) return false;
+  for (size_t i = 0; i < sizeof starts / sizeof *starts; i++)
+    if (!strncmp(s, starts[i], strlen(starts[i]))) return true;
+  if (n > 12 && !strcmp(s + n - 11, "ErrorDomain")) return true;
+  if (n > 12 && !strcmp(s + n - 12, "Notification") && (strstr(s, "Did") || strstr(s, "Will"))) return true;
+  if (strncmp(s, "_NS", 3) && strncmp(s, "_UI", 3) && strncmp(s, "_CA", 3)) return false;
   for (size_t i = 0; i < sizeof ends / sizeof *ends; i++) {
     size_t k = strlen(ends[i]);
     if (n > k && !strcmp(s + n - k, ends[i])) return true;
@@ -166,6 +194,7 @@ static bool looks_like_constant(const char *s) {
   return false;
 }
 static void *constant_named(const char *name) {
+  if (!strncmp(name, "_UTType", 7)) return apx_find_symbol("_UTTypeData");  // no string: what every file is
   void *cls = apx_find_symbol("___CFConstantStringClassReference");
   if (!cls) return NULL;
   struct { void *isa; uint64_t flags; const char *s; uint64_t n; } *str = malloc(sizeof *str);

@@ -38,7 +38,9 @@ with its stack.
 
 **Gaps.** What the runner lacks is not silent: the first use of a missing class, function, method or constant writes
 `[apksim] gap: ...`, the exit lines repeat them all, and the command `gaps` lists them. Classes an app links but never
-uses are listed as well. A test can assert that the list is empty; `tests/run.py` does.
+uses are listed as well. A test can assert that the list is empty; `tests/run.py` does. A missing constant is told from
+a missing function by its name (`looks_like_constant` in `runtime/macho.c`) and stands for that name, so an app can
+still put it into an array or a set.
 
 ## How it works
 - `runtime/` (C, one ELF executable): the host.

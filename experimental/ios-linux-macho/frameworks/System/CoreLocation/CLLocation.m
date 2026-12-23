@@ -8,7 +8,8 @@ const CLLocationAccuracy kCLLocationAccuracyBestForNavigation = -2, kCLLocationA
                          kCLLocationAccuracyKilometer = 1000, kCLLocationAccuracyThreeKilometers = 3000,
                          kCLLocationAccuracyReduced = __DBL_MAX__;
 const CLLocationCoordinate2D kCLLocationCoordinate2DInvalid = {-180, -180};
-NSErrorDomain const kCLErrorDomain = @"kCLErrorDomain";
+NSErrorDomain const kCLErrorDomain = @"kCLErrorDomain",
+                    CLLocationPushServiceErrorDomain = @"CLLocationPushServiceErrorDomain";
 NSString *const kCLErrorUserInfoAlternateRegionKey = @"AlternateRegion";
 
 BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D c) {

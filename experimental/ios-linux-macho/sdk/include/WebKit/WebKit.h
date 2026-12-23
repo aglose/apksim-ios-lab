@@ -50,6 +50,10 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
 FOUNDATION_EXPORT NSString *const WKWebsiteDataTypeDiskCache,
     *const WKWebsiteDataTypeMemoryCache, *const WKWebsiteDataTypeCookies, *const WKWebsiteDataTypeLocalStorage,
                                                                               *const WKWebsiteDataTypeSessionStorage;
+FOUNDATION_EXPORT NSString *const WKWebsiteDataTypeFetchCache, *const WKWebsiteDataTypeFileSystem,
+    *const WKWebsiteDataTypeHashSalt, *const WKWebsiteDataTypeIndexedDBDatabases, *const WKWebsiteDataTypeMediaKeys,
+    *const WKWebsiteDataTypeOfflineWebApplicationCache, *const WKWebsiteDataTypeSearchFieldRecentSearches,
+    *const WKWebsiteDataTypeServiceWorkerRegistrations, *const WKWebsiteDataTypeWebSQLDatabases;
 typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
   WKUserScriptInjectionTimeAtDocumentStart,
   WKUserScriptInjectionTimeAtDocumentEnd,

@@ -6,6 +6,9 @@ NSString *const MFMessageComposeViewControllerTextMessageAvailabilityDidChangeNo
     @"MFMessageComposeViewControllerTextMessageAvailabilityDidChangeNotification";
 NSString *const MFMessageComposeViewControllerTextMessageAvailabilityKey =
     @"MFMessageComposeViewControllerTextMessageAvailabilityKey";
+NSString *const MFMessageComposeViewControllerAttachmentURL = @"MFMessageComposeViewControllerAttachmentURL",
+                *const MFMessageComposeViewControllerAttachmentAlternateFilename =
+                    @"MFMessageComposeViewControllerAttachmentAlternateFilename";
 
 // Without an account there is no controller: init gives nil on iOS too.
 @implementation MFMailComposeViewController

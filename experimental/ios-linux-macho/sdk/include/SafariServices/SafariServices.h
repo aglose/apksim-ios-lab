@@ -2,6 +2,8 @@
 #define APX_SAFARISERVICES_H
 #import <UIKit/UIKit.h>
 NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT NSErrorDomain const SFErrorDomain, SFAuthenticationErrorDomain, SFContentBlockerErrorDomain;
+FOUNDATION_EXPORT NSString *const SFExtensionMessageKey, *const SFExtensionProfileKey;
 typedef NS_ENUM(NSInteger, SFSafariViewControllerDismissButtonStyle) {
   SFSafariViewControllerDismissButtonStyleDone,
   SFSafariViewControllerDismissButtonStyleClose,

@@ -2,6 +2,11 @@
 #import <WebKit/WebKit.h>
 #import "ApxSystem_Private.h"
 
+NSString *const SFErrorDomain = @"SFErrorDomain",
+                *const SFAuthenticationErrorDomain = @"com.apple.SafariServices.Authentication",
+                *const SFContentBlockerErrorDomain = @"SFContentBlockerErrorDomain";
+NSString *const SFExtensionMessageKey = @"message", *const SFExtensionProfileKey = @"profile";
+
 @implementation SFSafariViewControllerConfiguration
 - (instancetype)init {
   if ((self = [super init])) _barCollapsingEnabled = YES;
