@@ -83,6 +83,8 @@ static NSHashTable *gBleManagers = nil;
 static NSHashTable *gMotionManagers = nil;
 static NSHashTable *gPedometers = nil;
 static const void *kApksimBleQueueKey = &kApksimBleQueueKey;
+// Handlers and queues below are read on a control connection's thread, so they use the atomic association policies:
+// the _NONATOMIC ones return an object that a stop call on another thread may be releasing.
 static const void *kApksimAccelQueueKey = &kApksimAccelQueueKey;
 static const void *kApksimAccelHandlerKey = &kApksimAccelHandlerKey;
 static const void *kApksimGyroQueueKey = &kApksimGyroQueueKey;
@@ -809,6 +811,7 @@ static void apksim_vc_presentVC(id self, SEL _cmd, id vcToPresent, BOOL animated
 // Live AVCaptureSession / AVCaptureDevice / AVCaptureVideoDataOutput / AVCaptureVideoPreviewLayer hooks
 @interface ApksimWeakBox : NSObject
 @property (nonatomic, weak, nullable) id value;
+@property (atomic, assign) BOOL busy;  // a frame is queued or being handled; late ones are dropped, as AVFoundation does
 @end
 @implementation ApksimWeakBox
 @end
@@ -926,8 +929,9 @@ static void apksim_av_setSampleDelegate(id self, SEL _cmd, id delegate, dispatch
   (void)_cmd;
   ApksimWeakBox *box = [[ApksimWeakBox alloc] init];
   box.value = delegate;
-  objc_setAssociatedObject(self, kApksimAvOutDelegateKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  objc_setAssociatedObject(self, kApksimAvOutQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  // Read on the frame timer's thread, so the getter has to retain: the _NONATOMIC policies return an unretained object.
+  objc_setAssociatedObject(self, kApksimAvOutDelegateKey, box, OBJC_ASSOCIATION_RETAIN);
+  objc_setAssociatedObject(self, kApksimAvOutQueueKey, queue, OBJC_ASSOCIATION_RETAIN);
 }
 
 static BOOL apksim_av_canAdd(id self, SEL _cmd, id obj) {
@@ -1026,11 +1030,13 @@ static void svc_av_emit_frame(id session, uint64_t frameIdx) {
             ApksimWeakBox *box = objc_getAssociatedObject(outObj, kApksimAvOutDelegateKey);
             id del = box.value;
             dispatch_queue_t q = objc_getAssociatedObject(outObj, kApksimAvOutQueueKey);
-            if (del && [del respondsToSelector:selOut]) {
+            if (del && !box.busy && [del respondsToSelector:selOut]) {
+              box.busy = YES;
               CFRetain(sbuf);
               dispatch_queue_t targetQ = q ?: dispatch_get_main_queue();
               dispatch_async(targetQ, ^{
                 ((void (*)(id, SEL, id, CMSampleBufferRef, id))objc_msgSend)(del, selOut, outObj, sbuf, nil);
+                box.busy = NO;
                 CFRelease(sbuf);
               });
             }
@@ -1047,35 +1053,40 @@ static void svc_av_emit_frame(id session, uint64_t frameIdx) {
 
 static void apksim_av_startRunning(id self, SEL _cmd) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimAvSessRunningKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  dispatch_source_t old = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
-  if (old) return;
+  // Apps start sessions from global queues: two starts at once would leave a timer that nothing can cancel.
+  @synchronized (self) {
+    objc_setAssociatedObject(self, kApksimAvSessRunningKey, @YES, OBJC_ASSOCIATION_RETAIN);
+    dispatch_source_t old = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
+    if (old) return;
 
-  dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
-  dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
-  if (!timer) return;
-  __weak id weakSess = self;
-  __block uint64_t frameIdx = 0;
-  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, (uint64_t)(66 * NSEC_PER_MSEC), (uint64_t)(10 * NSEC_PER_MSEC));
-  dispatch_source_set_event_handler(timer, ^{
-    id strongSess = weakSess;
-    if (!strongSess) {
-      dispatch_source_cancel(timer);
-      return;
-    }
-    svc_av_emit_frame(strongSess, frameIdx++);
-  });
-  objc_setAssociatedObject(self, kApksimAvSessTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  dispatch_resume(timer);
+    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+    if (!timer) return;
+    __weak id weakSess = self;
+    __block uint64_t frameIdx = 0;
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, (uint64_t)(66 * NSEC_PER_MSEC), (uint64_t)(10 * NSEC_PER_MSEC));
+    dispatch_source_set_event_handler(timer, ^{
+      id strongSess = weakSess;
+      if (!strongSess) {
+        dispatch_source_cancel(timer);
+        return;
+      }
+      svc_av_emit_frame(strongSess, frameIdx++);
+    });
+    objc_setAssociatedObject(self, kApksimAvSessTimerKey, timer, OBJC_ASSOCIATION_RETAIN);
+    dispatch_resume(timer);
+  }
 }
 
 static void apksim_av_stopRunning(id self, SEL _cmd) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimAvSessRunningKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  dispatch_source_t timer = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
-  if (timer) {
-    dispatch_source_cancel(timer);
-    objc_setAssociatedObject(self, kApksimAvSessTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+  @synchronized (self) {
+    objc_setAssociatedObject(self, kApksimAvSessRunningKey, @NO, OBJC_ASSOCIATION_RETAIN);
+    dispatch_source_t timer = objc_getAssociatedObject(self, kApksimAvSessTimerKey);
+    if (timer) {
+      dispatch_source_cancel(timer);
+      objc_setAssociatedObject(self, kApksimAvSessTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    }
   }
 }
 
@@ -1238,8 +1249,8 @@ static id apksim_cm_gyroData(id self, SEL _cmd) {
 
 static void apksim_cm_startAccel(id self, SEL _cmd, NSOperationQueue *queue, ApksimMotionBlock handler) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimAccelQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  objc_setAssociatedObject(self, kApksimAccelHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimAccelQueueKey, queue, OBJC_ASSOCIATION_RETAIN);
+  objc_setAssociatedObject(self, kApksimAccelHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY);
   os_unfair_lock_lock(&gSvcLock);
   if (!gMotionManagers) gMotionManagers = [NSHashTable weakObjectsHashTable];
   [gMotionManagers addObject:self];
@@ -1257,8 +1268,8 @@ static void apksim_cm_stopAccel(id self, SEL _cmd) {
 
 static void apksim_cm_startGyro(id self, SEL _cmd, NSOperationQueue *queue, ApksimMotionBlock handler) {
   (void)_cmd;
-  objc_setAssociatedObject(self, kApksimGyroQueueKey, queue, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  objc_setAssociatedObject(self, kApksimGyroHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimGyroQueueKey, queue, OBJC_ASSOCIATION_RETAIN);
+  objc_setAssociatedObject(self, kApksimGyroHandlerKey, [handler copy], OBJC_ASSOCIATION_COPY);
   os_unfair_lock_lock(&gSvcLock);
   if (!gMotionManagers) gMotionManagers = [NSHashTable weakObjectsHashTable];
   [gMotionManagers addObject:self];
@@ -1277,7 +1288,7 @@ static void apksim_cm_stopGyro(id self, SEL _cmd) {
 static void apksim_ped_startUpdates(id self, SEL _cmd, NSDate *start, ApksimMotionBlock handler) {
   (void)_cmd;
   ApksimMotionBlock copy = [handler copy];
-  objc_setAssociatedObject(self, kApksimPedometerHandlerKey, copy, OBJC_ASSOCIATION_COPY_NONATOMIC);
+  objc_setAssociatedObject(self, kApksimPedometerHandlerKey, copy, OBJC_ASSOCIATION_COPY);
   os_unfair_lock_lock(&gSvcLock);
   if (!gPedometers) gPedometers = [NSHashTable weakObjectsHashTable];
   [gPedometers addObject:self];
@@ -1590,16 +1601,6 @@ void apksim_shim_controls_install_service_hooks(void) {
         }
       }
     }
-    Class avCls = NSClassFromString(@"AVCaptureDevice");
-    if (avCls) {
-      Method m;
-      if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"authorizationStatusForMediaType:")))) {
-        (void)method_setImplementation(m, (IMP)apksim_av_authStatus);
-      }
-      if ((m = class_getClassMethod(avCls, NSSelectorFromString(@"requestAccessForMediaType:completionHandler:")))) {
-        (void)method_setImplementation(m, (IMP)apksim_av_requestAccess);
-      }
-    }
   }
 
   if (!gAvCaptureHooksInstalled) {
@@ -1609,6 +1610,12 @@ void apksim_shim_controls_install_service_hooks(void) {
       gAvCaptureHooksInstalled = YES;
       Method m;
       if (avDevCls) {
+        if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"authorizationStatusForMediaType:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_authStatus);
+        }
+        if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"requestAccessForMediaType:completionHandler:")))) {
+          (void)method_setImplementation(m, (IMP)apksim_av_requestAccess);
+        }
         if ((m = class_getClassMethod(avDevCls, NSSelectorFromString(@"defaultDeviceWithMediaType:")))) {
           gOrigAvDefDev = (ApksimAvDefDevIMP)method_setImplementation(m, (IMP)apksim_av_defaultDev);
         }
