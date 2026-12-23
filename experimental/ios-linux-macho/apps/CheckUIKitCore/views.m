@@ -3,6 +3,7 @@
 @interface Loud : UIView
 @property(copy, nonatomic) NSString *name;
 @property(nonatomic) int layouts, draws;
+@property(nonatomic) BOOL insists;  // asks for the next drawing in each one
 @property(nonatomic) CGFloat slop;
 @end
 @implementation Loud
@@ -33,6 +34,7 @@
 @implementation Drawn
 - (void)drawRect:(CGRect)rect {
   self.draws++;
+  if (self.insists) [self setNeedsDisplay];
   [[UIColor redColor] setFill];
   UIRectFill(CGRectMake(0, 0, self.bounds.size.width / 2, self.bounds.size.height));
 }
@@ -248,6 +250,8 @@ static void safeArea(void) {
   [stage layoutIfNeeded];
   i = v.safeAreaInsets;
   CHECK(i.top == 0 && i.bottom == 0, "safe area of a view in the middle", "%g %g", i.top, i.bottom);
+  v.frame = CGRectMake(0, 852, 393, 783);  // a sheet that has yet to come up
+  CHECK(v.safeAreaInsets.bottom == 34, "safe area of a view below the screen", "%g", v.safeAreaInsets.bottom);
   UIView *loose = plain(0, 0, 10, 10);
   CHECK(UIEdgeInsetsEqualToEdgeInsets(loose.safeAreaInsets, UIEdgeInsetsZero), "safe area outside a window",
         "not zero");
@@ -321,6 +325,12 @@ static void drawing(void) {
   [v setNeedsDisplay];
   spin(0.05);
   CHECK(v.draws == 2, "setNeedsDisplay draws once", "%d", v.draws);
+  v.insists = YES;
+  [v setNeedsDisplay];
+  spin(0.1);
+  CHECK(v.draws == 3, "setNeedsDisplay in drawRect: does not draw forever", "%d", v.draws);
+  v.insists = NO;
+  v.draws = 2;
   v.frame = CGRectMake(0, 0, 80, 40);
   spin(0.05);
   CHECK(v.draws == 2, "scale to fill does not draw on a new size", "%d", v.draws);

@@ -31,7 +31,12 @@ UIResponder *ApxFirstResponder(void) {
 }
 - (BOOL)becomeFirstResponder {
   UIWindow *w = windowOf(self);
-  if (!w) return NO;
+  if (!w) {
+    // A view that asks too soon, as in viewDidLoad, gets it when it comes into a window.
+    static NSUInteger asked;
+    if ([self isKindOfClass:[UIView class]]) ((UIView *)self)->_askedForFirst = ++asked;
+    return NO;
+  }
   UIResponder *before = w->_firstResponder;
   if (before == self) return YES;
   if (!self.canBecomeFirstResponder) return NO;
@@ -51,6 +56,7 @@ UIResponder *ApxFirstResponder(void) {
   return YES;
 }
 - (BOOL)resignFirstResponder {
+  if ([self isKindOfClass:[UIView class]]) ((UIView *)self)->_askedForFirst = 0;
   UIWindow *w = windowOf(self);
   if (!w || w->_firstResponder != self) return YES;
   if (!self.canResignFirstResponder) return NO;

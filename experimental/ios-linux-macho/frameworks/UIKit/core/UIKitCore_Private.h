@@ -14,6 +14,7 @@
   NSMutableArray<UIView *> *_subviews;
   __unsafe_unretained UIView *_superview;
   __unsafe_unretained UIWindow *_window;
+  NSUInteger _askedForFirst;  // becomeFirstResponder came while it was in no window: how many had asked by then
   UIColor *_backgroundColor, *_tintColor;
   NSMutableArray<UIGestureRecognizer *> *_gestures;
   NSMutableDictionary *_rare;  // what few views have: masks, interactions, trait handlers...
