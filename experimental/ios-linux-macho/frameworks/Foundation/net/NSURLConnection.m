@@ -120,6 +120,11 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
   @synchronized(self) {
     if (_cancelled) return;
     _session = [NSURLSession sessionWithConfiguration:c delegate:self delegateQueue:q];
+    // The session is this connection's alone, but what it opens serves the next ones too, as iOS shares it within the
+    // app. A delegate that decides about certificates shares it with its class only: others may be stricter. (No other
+    // number is a class's address, as they count from 1.)
+    BOOL trust = _has.challenge || (_has.oldChallenge && _has.space);
+    [_session _apxSetConnections:trust ? (int64_t)(intptr_t)[_delegate class] : 0];
     _task = [_session dataTaskWithRequest:request];
   }
   [_task resume];

@@ -1051,10 +1051,8 @@ static NSString *originOf(NSURL *u) {
     for (NSUInteger i = 0; i < lines.count; i++) list[i] = lines[i].UTF8String;
     list[lines.count] = NULL;
     q.headers = list;
-    if ([self _apxTrustDelegate]) {
-      s.trust = on_trust;
-      s.connections = [_session _apxConnections];
-    }
+    s.connections = secure && [self _apxTrustDelegate] ? [_session _apxConnections] : 0;
+    if (s.connections) s.trust = on_trust;
     NSString *user = _digest.user, *password = _digest.password, *proxy = nil;
     s.user = user.UTF8String;
     s.password = password.UTF8String;

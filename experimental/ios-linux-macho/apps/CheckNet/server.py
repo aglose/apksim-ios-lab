@@ -127,6 +127,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(f"copy {count}", headers=[("Cache-Control", "no-store")])
         elif name == "count":
             self.send(str(self.counts.get("/" + "/".join(parts[1:]), 0)))
+        elif name == "port":  # the client's: which connection this is
+            self.send(str(self.client_address[1]), headers=[("Cache-Control", "no-store")])
         elif name == "named":
             self.send("x", headers=[("Content-Disposition", 'attachment; filename="report one.pdf"')], type_="application/pdf")
         else:

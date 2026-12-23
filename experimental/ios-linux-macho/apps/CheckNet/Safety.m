@@ -423,16 +423,30 @@ void CheckConnection(void) {
   old.refuse = pair.refuse = NO;
   run(old, secure(@"/text"));
   EQ(old.log, @"send0:/text ServerTrust0 response data finish ");
-  run(pair, secure(@"/text"));
+  run(pair, secure(@"/text"));  // what one class of delegates let through is not for another
   EQ(pair.log, @"send0:/text canServerTrust ServerTrust0 response data finish ");
-  pair.cannot = YES;  // the system decides
-  run(pair, secure(@"/text"));
+  // The connection stays open for the next one of the class, which is not asked again.
+  run(old, secure(@"/port"));
+  EQ(old.log, @"send0:/port response data finish ");
+  Old *next = [OldModern new];
+  run(next, secure(@"/port"));
+  EQ(next.log, @"send0:/port response data finish ");
+  EQ(text(next), text(old));
+  pair.cannot = YES;  // the system decides, on a connection of its own to another name of the server
+  NSString *here = [secure(@"/text").absoluteString stringByReplacingOccurrencesOfString:@"localhost"
+                                                                              withString:@"127.0.0.1"];
+  run(pair, [NSURL URLWithString:here]);
   EQ(pair.log, @"send0:/text canServerTrust response data finish ");
+  // Without a certificate to ask about, open connections are everybody's.
+  run(old, @"/port");
+  EQ(text(old), get(fresh(), @"/port").text);
 
   // Without canAuthenticate...; and the stored password, which is not used when the delegate says so.
   OldLast *last = [OldLast new];
   run(last, secure(@"/text"));
   EQ(last.log, @"send0:/text storage response data finish ");
+  run(last, secure(@"/port"));
+  EQ(text(last), get(fresh(), secure(@"/port")).text);
   last.credential = wrong;
   run(last, @"/auth");
   EQ(last.log, @"send0:/auth storage HTTPBasic0 HTTPBasic1 response data finish ");
