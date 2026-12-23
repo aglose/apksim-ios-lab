@@ -150,7 +150,7 @@ runtime, so existing tools work unchanged:
   (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`. A runner answers
   `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
   `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in
-  an app without a launch screen (no `UILaunch...` key in its `Info.plist`), which iOS may show scaled up from 320x480: a
+  an app without a launch screen (no `UILaunchScreen`, `UILaunchStoryboardName` or `UILaunchImages` in its `Info.plist`), which iOS may show scaled up from 320x480: a
   warning says so at launch.
 - **`apksim mcp --apps DIR`** launches `.ipa`, `.app.zip`, and unpacked `.app` bundles, passes safe
   `--ios-backend` / `--ios-profile` / `--ios-device` options, and drives `tap`, `type`, `swipe`, `nodes`,

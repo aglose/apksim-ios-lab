@@ -29,7 +29,8 @@ cp "$ROOT/scripts/train.sh" "$ROOT/scripts/instrument.py" "$ROOT/scripts/through
   "$ROOT/scripts/crawl.py" "$ROOT/scripts/crawl-select.py" "$ROOT/scripts/pr-evidence.py" "$ROOT/scripts/subsystem-audit.py" "$ROOT/scripts/drive.py" "$ROOT/scripts/journey.py" "$ROOT/scripts/flake-hunt.py" "$ROOT/scripts/device-profile-args.py" "$ROOT/scripts/droidsim-engine.py" "$CTX/"
 cp "$ROOT/scripts/compat.py" "$ROOT/scripts/ios_archive.py" "$ROOT/scripts/compat-stubs.tsv" "$ROOT/scripts/so-imports.py" "$CTX/"
 python3 -I "$ROOT/scripts/so-imports.py" --loader-tables linux > "$CTX/compat-loader.json"
-"$ROOT/scripts/shipped-scripts.sh" "$CTX"
+# The image has no Mac, no pinned releases and no saved options; `apksim mcp` and `apksim maestro` do not work in it.
+"$ROOT/scripts/shipped-scripts.sh" "$CTX" avd.sh finder.sh use.sh migrate-state.sh launch-config.sh mcp.py maestro.py
 cp "$ROOT/work/apksim.jar" "$CTX/apksim.jar"
 # The clips the build stage's decoder checks (native/linux/avdecoder_check.c, avaudio_check.c) decode; they are not shipped.
 mkdir -p "$CTX/media"
