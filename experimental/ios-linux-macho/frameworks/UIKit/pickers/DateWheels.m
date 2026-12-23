@@ -139,7 +139,8 @@ static const NSCalendarUnit PARTS = NSCalendarUnitEra | NSCalendarUnitYear | NSC
     NSInteger ahead = ((row - now) % period + period) % period;
     row = now + (ahead > period / 2 ? ahead - period : ahead);
   }
-  if (row != [_wheels selectedRowInComponent:component]) [_wheels selectRow:row inComponent:component animated:animated];
+  if (row != [_wheels selectedRowInComponent:component])
+    [_wheels selectRow:row inComponent:component animated:animated];
 }
 - (NSDate *)_apxDay:(NSInteger)row {
   return [[_picker _apxCalendar] dateByAddingUnit:NSCalendarUnitDay value:row - DAYS toDate:_today options:0];
@@ -178,7 +179,8 @@ static const NSCalendarUnit PARTS = NSCalendarUnitEra | NSCalendarUnitYear | NSC
 }
 - (NSString *)_apxNameOf:(NSCalendarUnit)unit count:(NSInteger)n {
   NSDateComponentsFormatter *f = [[NSDateComponentsFormatter alloc] init];
-  f.unitsStyle = unit == NSCalendarUnitHour ? NSDateComponentsFormatterUnitsStyleFull : NSDateComponentsFormatterUnitsStyleShort;
+  f.unitsStyle =
+      unit == NSCalendarUnitHour ? NSDateComponentsFormatterUnitsStyleFull : NSDateComponentsFormatterUnitsStyleShort;
   f.allowedUnits = unit;
   f.calendar = [_picker _apxCalendar];
   NSDateComponents *parts = [[NSDateComponents alloc] init];
@@ -243,7 +245,8 @@ static NSString *filled(NSString *pattern, unichar letter, NSInteger number) {  
       done = YES;
     }
   }
-  return done ? [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] : [NSString stringWithFormat:@"%ld", (long)number];
+  return done ? [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]
+              : [NSString stringWithFormat:@"%ld", (long)number];
 }
 - (NSString *)_apxTitle:(unichar)kind row:(NSInteger)row {
   UIDatePicker *p = _picker;
@@ -284,8 +287,9 @@ static NSString *filled(NSString *pattern, unichar letter, NSInteger number) {  
   BOOL possible = kind == 'H' || kind == 'N' || [self _apxPossible:[self _apxValue:row kind:kind] kind:kind];
   UIDatePicker *p = _picker;
   UIColor *color = possible && p.enabled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
-  return [[NSAttributedString alloc] initWithString:[self _apxTitle:kind row:row]
-                                         attributes:@{NSParagraphStyleAttributeName : style, NSForegroundColorAttributeName : color}];
+  return [[NSAttributedString alloc]
+      initWithString:[self _apxTitle:kind row:row]
+          attributes:@{NSParagraphStyleAttributeName : style, NSForegroundColorAttributeName : color}];
 }
 - (void)pickerView:(UIPickerView *)v didSelectRow:(NSInteger)row inComponent:(NSInteger)i {
   unichar kind = [_kinds characterAtIndex:(NSUInteger)i];

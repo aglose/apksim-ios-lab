@@ -6,15 +6,21 @@ static void keep(UIView *view, id object) { objc_setAssociatedObject(view, "kept
 @interface CTFruit : NSObject <UIPickerViewDataSource, UIPickerViewDelegate>
 @end
 @implementation CTFruit
-- (NSArray *)names { return [@"Apple Banana Cherry Date Elderberry Fig Grape Honeydew Imbe Jackfruit Kiwi Lemon" componentsSeparatedByString:@" "]; }
+- (NSArray *)names {
+  return [@"Apple Banana Cherry Date Elderberry Fig Grape Honeydew Imbe Jackfruit Kiwi Lemon"
+      componentsSeparatedByString:@" "];
+}
 - (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)v { return 3; }
 - (NSInteger)pickerView:(UIPickerView *)v numberOfRowsInComponent:(NSInteger)c { return c == 2 ? 3 : 12; }
 - (UIView *)pickerView:(UIPickerView *)v viewForRow:(NSInteger)r forComponent:(NSInteger)c reusingView:(UIView *)old {
   UILabel *l = (UILabel *)old ?: [[UILabel alloc] init];
   l.font = [UIFont systemFontOfSize:19];
   l.textAlignment = NSTextAlignmentCenter;
-  l.textColor = c == 2 ? @[ UIColor.systemRedColor, UIColor.systemGreenColor, UIColor.systemBlueColor ][(NSUInteger)r] : UIColor.labelColor;
-  l.text = c == 0 ? self.names[(NSUInteger)r] : c == 1 ? [NSString stringWithFormat:@"%ld kg", (long)r + 1] : @[ @"red", @"green", @"blue" ][(NSUInteger)r];
+  l.textColor = c == 2 ? @[ UIColor.systemRedColor, UIColor.systemGreenColor, UIColor.systemBlueColor ][(NSUInteger)r]
+                       : UIColor.labelColor;
+  l.text = c == 0   ? self.names[(NSUInteger)r]
+           : c == 1 ? [NSString stringWithFormat:@"%ld kg", (long)r + 1]
+                    : @[ @"red", @"green", @"blue" ][(NSUInteger)r];
   return l;
 }
 - (void)pickerView:(UIPickerView *)v didSelectRow:(NSInteger)r inComponent:(NSInteger)c {

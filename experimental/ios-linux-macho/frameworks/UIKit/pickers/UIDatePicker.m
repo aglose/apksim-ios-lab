@@ -1,4 +1,5 @@
-// UIDatePicker: the date, its limits, and which views show it (wheels, a calendar, or two small buttons that open them).
+// UIDatePicker: the date, its limits, and which views show it (wheels, a calendar, or two small buttons that open
+// them).
 #import "Pickers_Private.h"
 #include <math.h>
 
@@ -83,7 +84,9 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
   if (_closed) _closed();
   _closed = nil;
   if (!animated) return [self removeFromSuperview];
-  [UIView animateWithDuration:0.15 animations:^{ self.alpha = 0; } completion:^(BOOL done) { [self removeFromSuperview]; }];
+  [UIView animateWithDuration:0.15
+      animations:^{ self.alpha = 0; }
+      completion:^(BOOL done) { [self removeFromSuperview]; }];
 }
 @end
 
@@ -197,7 +200,8 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 
 - (BOOL)_apxCountsDown { return _datePickerMode == UIDatePickerModeCountDownTimer; }
 - (BOOL)_apxLimited {  // limits the wrong way round are none
-  return ![self _apxCountsDown] && !(_minimumDate && _maximumDate && [_minimumDate compare:_maximumDate] == NSOrderedDescending);
+  return ![self _apxCountsDown] &&
+         !(_minimumDate && _maximumDate && [_minimumDate compare:_maximumDate] == NSOrderedDescending);
 }
 - (BOOL)_apxAllows:(NSDate *)date unit:(NSCalendarUnit)unit {
   if (![self _apxLimited] || !date) return YES;
@@ -361,9 +365,10 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
   UIView *content = time ? [[ApxDateWheels alloc] initWithPicker:self mode:UIDatePickerModeTime]
                          : [[ApxMonthGrid alloc] initWithPicker:self];
   content.tintColor = self.tintColor;
-  ApxDatePopup *popup = [[ApxDatePopup alloc] initWithContent:content
-                                                         size:time ? CGSizeMake(220, 216) : CGSizeMake(320, [ApxMonthGrid height])
-                                                         from:pill];
+  ApxDatePopup *popup =
+      [[ApxDatePopup alloc] initWithContent:content
+                                       size:time ? CGSizeMake(220, 216) : CGSizeMake(320, [ApxMonthGrid height])
+                                       from:pill];
   pill.label.textColor = self.tintColor;
   __weak UIDatePicker *weak = self;
   popup.closed = ^{

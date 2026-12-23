@@ -6,7 +6,9 @@
 @end
 @implementation CTRows
 - (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)v { return (NSInteger)_rows.count; }
-- (NSInteger)pickerView:(UIPickerView *)v numberOfRowsInComponent:(NSInteger)c { return (NSInteger)_rows[(NSUInteger)c].count; }
+- (NSInteger)pickerView:(UIPickerView *)v numberOfRowsInComponent:(NSInteger)c {
+  return (NSInteger)_rows[(NSUInteger)c].count;
+}
 - (NSString *)pickerView:(UIPickerView *)v titleForRow:(NSInteger)r forComponent:(NSInteger)c {
   return _rows[(NSUInteger)c][(NSUInteger)r];
 }
@@ -59,7 +61,8 @@ void check_pickers(UIView *place) {
   UIDatePicker *d = [[UIDatePicker alloc] init];
   CTCounter *counter = [[CTCounter alloc] init];
   [d addTarget:counter action:@selector(changed:) forControlEvents:UIControlEventValueChanged];
-  CHECK(d.datePickerMode == UIDatePickerModeDateAndTime && d.minuteInterval == 1 && d.minimumDate == nil && d.maximumDate == nil);
+  CHECK(d.datePickerMode == UIDatePickerModeDateAndTime && d.minuteInterval == 1 && d.minimumDate == nil &&
+        d.maximumDate == nil);
   CHECK(d.preferredDatePickerStyle == UIDatePickerStyleAutomatic && d.datePickerStyle == UIDatePickerStyleCompact);
   CHECK(fabs(d.date.timeIntervalSinceNow) < 5);
   SAME(d.calendar.calendarIdentifier, NSCalendarIdentifierGregorian);

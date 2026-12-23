@@ -585,9 +585,15 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
   }
   p = _head[S];
   UITraitCollection *traits = v.traitCollection;
+  BOOL swipes = NO;
   for (ApxSolvedSection *t in _sections) {
     if (t->_index) p += _configuration.interSectionSpacing;
     NSCollectionLayoutSection *c = t->_section;
+    if (S && c->_list) {
+      p += [c->_list _apxSpaceAbove:t->_index];
+      swipes |= [c->_list _apxSwipes];
+      if (!t->_index) [v _apxSuggestBackground:c->_list.backgroundColor];
+    }
     NSDirectionalEdgeInsets own = c.contentInsets, outer = [self _apxInsetsOf:c.contentInsetsReference];
     t->_outer[0] = outer.leading, t->_outer[1] = outer.trailing;
     if (!S) t->_outer[0] = outer.top, t->_outer[1] = outer.bottom;
@@ -622,6 +628,7 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
     if (sideways) [self _apxMakeArea:t deep:deep scroll:S];
     else t->_area = nil;
   }
+  [v _apxSwipesNeeded:swipes];
   _total[S] = p + _tail[S];
   _total[X] = whole[X];
   if (held && !_ask) {
@@ -636,18 +643,24 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
   double at[2], size[2], content[2];
   at[X] = 0, at[S] = t->_origin[S];
   size[X] = t->_size[X], size[S] = deep;
+  a->_paging = (int)c.orthogonalScrollingBehavior;
+  BOOL centred = a->_paging == UICollectionLayoutSectionOrthogonalScrollingBehaviorGroupPagingCentered;
   content[X] = t->_origin[X] + t->_long + t->_after[X] + t->_inset[X][1], content[S] = deep;
+  if (centred && t->_groups) {  // the first and the last group as well
+    struct ApxPlacedGroup g = t->_group[0], end = t->_group[t->_groups - 1];
+    double more = MAX(0, (size[X] - g.start - g.end) / 2 - t->_origin[X]);
+    t->_origin[X] += more;
+    content[X] = MAX(content[X] + more, t->_origin[X] + (end.start + end.end + size[X]) / 2);
+  }
   a->_frame = rect(at, size);
   a->_content = CGSizeMake(content[0], content[1]);
   a->_down = X == 1;
-  a->_paging = (int)c.orthogonalScrollingBehavior;
   a->_rate = c.orthogonalScrollingProperties.decelerationRate;
   int bounce = (int)c.orthogonalScrollingProperties.bounce;
   a->_bounces = bounce != UICollectionLayoutSectionOrthogonalScrollingBounceNever;
   a->_always = bounce == UICollectionLayoutSectionOrthogonalScrollingBounceAlways;
   double last = MAX(0, content[X] - size[X]);
   NSMutableArray *stops = [NSMutableArray arrayWithCapacity:t->_groups];
-  BOOL centred = a->_paging == UICollectionLayoutSectionOrthogonalScrollingBehaviorGroupPagingCentered;
   for (int i = 0; i < t->_groups; i++) {
     struct ApxPlacedGroup g = t->_group[i];
     double s = centred ? t->_origin[X] + (g.start + g.end) / 2 - size[X] / 2 : g.start;
@@ -659,6 +672,9 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
   t->_area = a;
 }
 - (CGSize)collectionViewContentSize { return CGSizeMake(_total[0], _total[1]); }
+- (UICollectionLayoutListConfiguration *)_apxListOf:(NSInteger)section {
+  return section >= 0 && section < (NSInteger)_sections.count ? _sections[section]->_section->_list : nil;
+}
 
 // ---- Attributes ----
 

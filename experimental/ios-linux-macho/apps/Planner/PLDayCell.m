@@ -53,6 +53,12 @@ static const NSInteger PLMaximumDots = 3;
     [self updateColors];
 }
 
+- (void)tintColorDidChange
+{
+    [super tintColorDidChange];
+    [self updateColors];
+}
+
 - (void)traitCollectionDidChange:(UITraitCollection *)previous
 {
     [super traitCollectionDidChange:previous];

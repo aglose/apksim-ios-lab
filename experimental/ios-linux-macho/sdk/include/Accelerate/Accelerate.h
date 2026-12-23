@@ -22,7 +22,8 @@ enum { FFT_RADIX2 = kFFTRadix2 };
 enum { vDSP_HALF_WINDOW = 1, vDSP_HANN_DENORM = 0, vDSP_HANN_NORM = 2 };
 
 #define APX_VV(name, a, b) \
-  void name(const float *a, vDSP_Stride i##a, const float *b, vDSP_Stride i##b, float *c, vDSP_Stride ic, vDSP_Length n);
+  void name(const float *a, vDSP_Stride i##a, const float *b, vDSP_Stride i##b, float *c, vDSP_Stride ic, \
+            vDSP_Length n);
 APX_VV(vDSP_vadd, a, b)  // c = a + b
 APX_VV(vDSP_vsub, b, a)  // c = a - b: b comes first
 APX_VV(vDSP_vmul, a, b)
@@ -33,17 +34,20 @@ APX_VV(vDSP_vmin, a, b)
 void vDSP_vsadd(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vsmul(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vsdiv(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n);
-void vDSP_vsmsa(const float *a, vDSP_Stride ia, const float *b, const float *c, float *d, vDSP_Stride id, vDSP_Length n);
+void vDSP_vsmsa(const float *a, vDSP_Stride ia, const float *b, const float *c, float *d, vDSP_Stride id,
+                vDSP_Length n);
 void vDSP_vabs(const float *a, vDSP_Stride ia, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vneg(const float *a, vDSP_Stride ia, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vsq(const float *a, vDSP_Stride ia, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vclr(float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vfill(const float *a, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vramp(const float *start, const float *step, float *c, vDSP_Stride ic, vDSP_Length n);
-void vDSP_vclip(const float *a, vDSP_Stride ia, const float *low, const float *high, float *d, vDSP_Stride id, vDSP_Length n);
+void vDSP_vclip(const float *a, vDSP_Stride ia, const float *low, const float *high, float *d, vDSP_Stride id,
+                vDSP_Length n);
 void vDSP_vflt16(const short *a, vDSP_Stride ia, float *c, vDSP_Stride ic, vDSP_Length n);
 void vDSP_vfix16(const float *a, vDSP_Stride ia, short *c, vDSP_Stride ic, vDSP_Length n);
-void vDSP_vdbcon(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n, unsigned int flag);
+void vDSP_vdbcon(const float *a, vDSP_Stride ia, const float *b, float *c, vDSP_Stride ic, vDSP_Length n,
+                 unsigned int flag);
 void vDSP_sve(const float *a, vDSP_Stride ia, float *c, vDSP_Length n);
 void vDSP_svesq(const float *a, vDSP_Stride ia, float *c, vDSP_Length n);
 void vDSP_meanv(const float *a, vDSP_Stride ia, float *c, vDSP_Length n);
@@ -87,9 +91,9 @@ float cblas_sdot(const int n, const float *x, const int ix, const float *y, cons
 void cblas_sscal(const int n, const float a, float *x, const int ix);
 void cblas_saxpy(const int n, const float a, const float *x, const int ix, float *y, const int iy);
 float cblas_snrm2(const int n, const float *x, const int ix);
-void cblas_sgemm(const enum CBLAS_ORDER order, const enum CBLAS_TRANSPOSE ta, const enum CBLAS_TRANSPOSE tb, const int m,
-                 const int n, const int k, const float alpha, const float *a, const int lda, const float *b, const int ldb,
-                 const float beta, float *c, const int ldc);
+void cblas_sgemm(const enum CBLAS_ORDER order, const enum CBLAS_TRANSPOSE ta, const enum CBLAS_TRANSPOSE tb,
+                 const int m, const int n, const int k, const float alpha, const float *a, const int lda,
+                 const float *b, const int ldb, const float beta, float *c, const int ldc);
 
 // ---- vImage ----
 typedef unsigned long vImagePixelCount;
@@ -132,11 +136,12 @@ enum {
   kvImageColorSyncIsAbsent = -21779,
   kvImageOutOfPlaceOperationRequired = -21780,
 };
-vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImagePixelCount x,
-                                        vImagePixelCount y, uint32_t kernelHeight, uint32_t kernelWidth,
-                                        const Pixel_8888 background, vImage_Flags flags);
-vImage_Error vImageMatrixMultiply_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const int16_t matrix[16],
-                                           int32_t divisor, const int16_t *preBias, const int32_t *postBias, vImage_Flags flags);
+vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
+                                        vImagePixelCount x, vImagePixelCount y, uint32_t kernelHeight,
+                                        uint32_t kernelWidth, const Pixel_8888 background, vImage_Flags flags);
+vImage_Error vImageMatrixMultiply_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                           const int16_t matrix[16], int32_t divisor, const int16_t *preBias,
+                                           const int32_t *postBias, vImage_Flags flags);
 vImage_Error vImageScale_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
 vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
 vImage_Error vImageScale_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);

@@ -175,12 +175,25 @@ static const NSTimeInterval TGPopDuration = 0.35;
     return fallback;
 }
 
+/// Above the other tiles, but below what covers the board when the game ends.
+- (void)bringTileToFront:(TGTileView *)tile {
+    for (UIView *view in self.subviews.reverseObjectEnumerator) {
+        if (![view isKindOfClass:[TGTileView class]]) {
+            continue;
+        }
+        if (view != tile) {
+            [self insertSubview:tile aboveSubview:view];
+        }
+        return;
+    }
+}
+
 - (void)popTiles:(NSArray<TGTileView *> *)popping
          spawned:(TGTileView *)spawned
       completion:(void (^)(BOOL finished))completion {
     for (TGTileView *tile in popping) {
         tile.transform = CGAffineTransformMakeScale(1.18, 1.18);
-        [self bringSubviewToFront:tile];
+        [self bringTileToFront:tile];
     }
     [UIView animateWithDuration:TGPopDuration
                           delay:0.0

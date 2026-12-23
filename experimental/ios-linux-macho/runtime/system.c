@@ -657,9 +657,8 @@ const ApxSym apx_syms_system[] = {
     // files
     AS("_getxattr", sh_getxattr), AS("_fgetxattr", sh_fgetxattr), AS("_setxattr", sh_setxattr), AS("_fsetxattr", sh_fsetxattr),
     AS("_removexattr", sh_removexattr), AS("_fremovexattr", sh_fremovexattr), AS("_listxattr", sh_listxattr), AS("_flistxattr", sh_flistxattr),
-    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs),
     AS("_getfsstat", sh_getfsstat), AS("_getmntinfo", sh_getmntinfo), AS("_getprogname", sh_getprogname), AS("_setprogname", sh_setprogname),
-    AS("_utimes", sh_utimes),
+    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs), AS("_utimes", sh_utimes),
     AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens), AS("_utimensat", sh_utimensat), AS("_fchmod", sh_fchmod),
     AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
     X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)

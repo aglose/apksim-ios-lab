@@ -11,15 +11,16 @@ static vImage_Error check(const vImage_Buffer *src, const vImage_Buffer *dest) {
 static inline long clamp(long v, long last) { return v < 0 ? 0 : v > last ? last : v; }
 
 // The mean of a box around each pixel: sums of the columns that move down with the rows, and a sum along them.
-vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImagePixelCount x0,
-                                        vImagePixelCount y0, uint32_t kh, uint32_t kw, const Pixel_8888 background,
-                                        vImage_Flags flags) {
+vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
+                                        vImagePixelCount x0, vImagePixelCount y0, uint32_t kh, uint32_t kw,
+                                        const Pixel_8888 background, vImage_Flags flags) {
   if (flags & kvImageGetTempBufferSize) return 0;  // it takes what it needs itself
   vImage_Error e = check(src, dest);
   if (e) return e;
   if (!(kh & 1) || !(kw & 1)) return kvImageInvalidKernelSize;
   int fill = (flags & kvImageBackgroundColorFill) != 0;
-  if (!fill && !(flags & (kvImageEdgeExtend | kvImageTruncateKernel | kvImageCopyInPlace))) return kvImageInvalidEdgeStyle;
+  if (!fill && !(flags & (kvImageEdgeExtend | kvImageTruncateKernel | kvImageCopyInPlace)))
+    return kvImageInvalidEdgeStyle;
   if (x0 + dest->width > src->width || y0 + dest->height > src->height) return kvImageRoiLargerThanInputBuffer;
   if (fill && !background) return kvImageNullPointerArgument;
   long w = (long)src->width, h = (long)src->height, rx = kw / 2, ry = kh / 2;
@@ -67,8 +68,9 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
   return kvImageNoError;
 }
 // A pixel is a row vector: column c of the matrix makes channel c.
-vImage_Error vImageMatrixMultiply_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const int16_t matrix[16],
-                                           int32_t divisor, const int16_t *pre, const int32_t *post, vImage_Flags flags) {
+vImage_Error vImageMatrixMultiply_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                           const int16_t matrix[16], int32_t divisor, const int16_t *pre,
+                                           const int32_t *post, vImage_Flags flags) {
   vImage_Error e = check(src, dest);
   if (e) return e;
   if (!matrix) return kvImageNullPointerArgument;
@@ -113,7 +115,8 @@ static Reach *reaches(size_t from, size_t to, float **weights) {
     long first = (long)ceil(middle - radius), last = (long)floor(middle + radius);
     float *w = *weights + i * (size_t)most;
     int n = 0;
-    for (long k = first; k <= last && n < most; k++, n++) sum += w[n] = (float)fmax(0, 1 - fabs((double)k - middle) / radius);
+    for (long k = first; k <= last && n < most; k++, n++)
+      sum += w[n] = (float)fmax(0, 1 - fabs((double)k - middle) / radius);
     for (int k = 0; k < n; k++) w[k] /= (float)sum;
     all[i] = (Reach){first, n, w};
   }
@@ -207,7 +210,8 @@ vImage_Error vImageConvert_RGBA8888toRGB888(const vImage_Buffer *s, const vImage
     }                                                               \
   }                                                                 \
   return kvImageNoError;
-vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t map[4], vImage_Flags f) {
+vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t map[4],
+                                            vImage_Flags f) {
   if (!map) return kvImageNullPointerArgument;
   for (int c = 0; c < 4; c++)
     if (map[c] > 3) return kvImageInvalidParameter;

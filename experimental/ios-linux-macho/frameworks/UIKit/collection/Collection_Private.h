@@ -41,9 +41,11 @@
   BOOL _ofItem;                     // a supplementary view that belongs to an item, not to a section
   NSInteger _area;                  // the section whose scroll area it is in, or -1
   struct ApxListPlace {             // how a list cell looks where it is
-    BOOL inList, first, last, line, plain, sidebar, inset, header;
-    double lineLeading, lineTrailing;
+    BOOL inList, header, footer, first, last, line, topLine;  // first and last apart from a header
+    UICollectionLayoutListAppearance appearance;
+    double lineLeading, lineTrailing, topLeading, topTrailing;  // CGFLOAT_MAX: where the text begins
   } _list;
+  UIColor *_lineColor;
   UIColor *_fill;                   // of a decoration UIKit draws itself
 }
 - (id)_apxKey;
@@ -80,6 +82,7 @@
 - (void)_apxAreaScrolled:(NSInteger)section;
 - (void)_apxInsetsChanged;  // the content inset or the safe area
 - (void)_apxAttached;       // it has a collection view now
+- (UICollectionLayoutListConfiguration *)_apxListOf:(NSInteger)section;
 @end
 
 @interface UICollectionReusableView () {
@@ -95,8 +98,24 @@
 - (void)_apxConfigure;
 @end
 @interface UICollectionViewCell ()
-- (void)_apxSetShift:(double)shift actions:(ApxSwipeActions *)actions;
 - (void)_apxSetExpanded:(BOOL)expanded;  // its item in an outline
+- (void)_apxDressFor:(UICellConfigurationState *)state;  // what a kind of cell adds to a new state
+- (void)_apxChanged;                     // something about it that may want another size
+- (void)_apxPlaceFill:(double)shift;     // the backgrounds, moved aside
+- (CGSize)_apxSizeFor:(CGSize)size width:(BOOL)fitsWidth height:(BOOL)fitsHeight;
+@end
+@interface UICollectionViewListCell ()
+@property(nonatomic, readonly) double _apxShift;
+@property(nonatomic, readonly) ApxSwipeActions *_apxButtons;
+- (void)_apxSetShift:(double)shift actions:(ApxSwipeActions *)actions;
+- (BOOL)_apxTappedAsHeader;  // a tap opens or closes it instead of selecting it
+@end
+@interface UICellAccessory ()
+@property(nonatomic, readonly) BOOL _apxLeads;
+@property(nonatomic, readonly) void (^_apxAction)(void);
+@property(nonatomic, readonly) NSString *_apxLabel;  // of one that can be tapped
+- (double)_apxWidth:(double)own;
+- (UIView *)_apxView:(UIView *)old state:(UICellConfigurationState *)state cell:(UICollectionViewListCell *)cell;
 @end
 @interface UICollectionViewDiffableDataSource (ApxOutline)
 - (BOOL)_apxToggle:(NSIndexPath *)path;  // expands or collapses an item; NO when it is in no outline
@@ -120,7 +139,9 @@
 - (void)_apxAreaScrolled:(NSInteger)section to:(CGPoint)offset;
 - (BOOL)_apxHasItem:(NSIndexPath *)path;
 - (void)_apxStandardMovement:(BOOL)on;  // items move after a long press: of UICollectionViewController
-- (NSArray<ApxSwipeActions *> *)_apxSwipeActionsAt:(NSIndexPath *)path;
+- (void)_apxSwipesNeeded:(BOOL)on;       // a list has swipe actions
+- (void)_apxRevealSwipe:(UICollectionViewListCell *)cell;
+- (void)_apxSuggestBackground:(UIColor *)color;  // counts when the app sets none
 @end
 
 // The scroll view of an ApxScrollArea.

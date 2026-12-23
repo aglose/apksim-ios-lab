@@ -336,6 +336,49 @@ void CheckState(void) {
   EQ(([[NSString alloc] initWithData:c.data encoding:NSUTF8StringEncoding]), @"copy 2");
   [s.configuration.URLCache removeAllCachedResponses];
   EQ(get(s, @"/cached/a").text, @"copy 3");
+
+  // On disk it outlives the object, as it outlives the app; what is for the memory only does not.
+  NSURLCache *(^cache)(NSUInteger) = ^(NSUInteger disk) {
+    return [[NSURLCache alloc] initWithMemoryCapacity:100000 diskCapacity:disk diskPath:@"check"];
+  };
+  NSURLRequest *(^of)(NSString *) = ^(NSString *path) { return [NSURLRequest requestWithURL:at(path)]; };
+  NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+  config.URLCache = cache(100000);
+  EQ(get([NSURLSession sessionWithConfiguration:config], @"/cached/disk").text, @"copy 1");
+  c = [[NSCachedURLResponse alloc] initWithResponse:[[NSURLResponse alloc] initWithURL:at(@"/own") MIMEType:@"text/x-own" expectedContentLength:3
+                                                                      textEncodingName:@"utf-8"]
+                                               data:[NSData dataWithBytes:"own" length:3] userInfo:@{@"rank" : @7} storagePolicy:NSURLCacheStorageAllowed];
+  [config.URLCache storeCachedResponse:c forRequest:of(@"/own")];
+  c = [[NSCachedURLResponse alloc] initWithResponse:c.response data:c.data userInfo:nil storagePolicy:NSURLCacheStorageAllowedInMemoryOnly];
+  [config.URLCache storeCachedResponse:c forRequest:of(@"/memory")];
+  OK([config.URLCache cachedResponseForRequest:of(@"/memory")] != nil);
+  OK(config.URLCache.currentDiskUsage > 0);
+  config.URLCache = cache(100000);
+  config.requestCachePolicy = NSURLRequestReturnCacheDataDontLoad;
+  a = get([NSURLSession sessionWithConfiguration:config], @"/cached/disk");
+  EQ(a.text, @"copy 1");
+  EQI(a.response.statusCode, 200);
+  c = [config.URLCache cachedResponseForRequest:of(@"/own")];
+  EQ(c.response.MIMEType, @"text/x-own");
+  EQ(c.userInfo, @{@"rank" : @7});
+  EQ([config.URLCache cachedResponseForRequest:of(@"/memory")], nil);
+  [config.URLCache removeCachedResponseForRequest:of(@"/own")];
+  EQ([cache(100000) cachedResponseForRequest:of(@"/own")], nil);
+  OK([cache(100000) cachedResponseForRequest:of(@"/cached/disk")] != nil);
+  EQ([cache(0) cachedResponseForRequest:of(@"/cached/disk")], nil);
+  // A full disk: what was used the longest time ago goes.
+  [config.URLCache removeAllCachedResponses];
+  EQI(config.URLCache.currentDiskUsage, 0);
+  config.URLCache = cache(40000);
+  for (NSString *path in @[ @"/1", @"/2", @"/3", @"/1", @"/4" ]) {
+    c = [[NSCachedURLResponse alloc] initWithResponse:c.response ?: [[NSURLResponse alloc] init] data:[NSMutableData dataWithLength:10000]];
+    if (![config.URLCache cachedResponseForRequest:of(path)]) [config.URLCache storeCachedResponse:c forRequest:of(path)];
+  }
+  OK(config.URLCache.currentDiskUsage <= 40000 && config.URLCache.currentDiskUsage > 30000);
+  EQ([cache(40000) cachedResponseForRequest:of(@"/2")], nil);
+  OK([cache(40000) cachedResponseForRequest:of(@"/1")] != nil && [cache(40000) cachedResponseForRequest:of(@"/4")] != nil);
+  [config.URLCache removeCachedResponsesSinceDate:[NSDate dateWithTimeIntervalSinceNow:-60]];
+  EQI(cache(40000).currentDiskUsage, 0);
 }
 
 // ---- Delegates ----

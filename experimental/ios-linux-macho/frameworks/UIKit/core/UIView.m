@@ -41,14 +41,25 @@ UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style) {
   return made[style];
 }
 UITraitCollection *ApxTraitsOfView(UIView *view) {
+  UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+  UITraitCollection *more = nil;  // from the controllers' parents; the innermost wins
   for (UIView *v = view; v; v = v->_superview) {
-    if (v->_overrideStyle) return ApxTraitsWithStyle(v->_overrideStyle);
-    if (v->_controller) {
-      UIUserInterfaceStyle s = v->_controller.overrideUserInterfaceStyle;
-      if (s) return ApxTraitsWithStyle(s);
-    }
+    if (!style) style = v->_overrideStyle ?: v->_controller ? v->_controller.overrideUserInterfaceStyle : 0;
+    if (style && !apx_vc_overrides_traits) break;
+    UITraitCollection *t = v->_controller && apx_vc_overrides_traits ? apx_vc_override_traits(v->_controller) : nil;
+    if (!t) continue;
+    if (!style) style = t.userInterfaceStyle;
+    more = more ? [UITraitCollection traitCollectionWithTraitsFromCollections:@[ t, more ]] : t;
   }
-  return ApxMainTraits();
+  UITraitCollection *base = ApxTraitsWithStyle(style);
+  if (!more) return base;
+  static UITraitCollection *from, *with, *made;  // the last one, for the many views of one controller
+  if (from != base || with != more) {
+    from = base, with = more;
+    made = [[UITraitCollection traitCollectionWithTraitsFromCollections:@[ base, more ]]
+        traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.userInterfaceStyle = base.userInterfaceStyle; }];
+  }
+  return made;
 }
 
 @interface ApxTraitRegistration : NSObject <UITraitChangeRegistration> {
@@ -127,6 +138,7 @@ void ApxViewLayerGeometryChanged(id object, CGRect old, BOOL boundsChanged) {
 }
 - (void)_apxStart {
   _interaction = _resizesSubviews = _clearsContext = 1;
+  _told = ApxMainTraits();
   _margins = UIEdgeInsetsMake(8, 8, 8, 8);
   _layer = [[[[self class] layerClass] alloc] init];
   _layer->_v.contentsScale = _layer->_v.rasterizationScale = [UIScreen mainScreen].scale;
@@ -369,8 +381,9 @@ static void assignWindow(UIView *v, UIWindow *w) {
 static void didMoveTree(UIView *v, UIWindow *w) {
   if (v->_window != w) return;
   if (w) {
-    UITraitCollection *now = ApxTraitsOfView(v), *main = ApxMainTraits();
-    if (now.userInterfaceStyle != (v->_shownStyle ?: main.userInterfaceStyle)) [v _apxOwnTraitsChanged:main];
+    UITraitCollection *now = ApxTraitsOfView(v);
+    if (now != v->_told || (v->_shownStyle && now.userInterfaceStyle != v->_shownStyle))
+      [v _apxOwnTraitsChanged:v->_told];
   }
   apx_view_did_move_to_window(v);
   [v didMoveToWindow];
@@ -622,6 +635,11 @@ static void releaseFirstResponder(UIView *v) {
   _marginsSet = _marginsAreDirectional = 1;
   [self _apxMarginsChanged];
 }
+- (void)_apxChangeMargins:(NSDirectionalEdgeInsets)old to:(NSDirectionalEdgeInsets)m {
+  UIEdgeInsets was = UIEdgeInsetsMake(old.top, old.leading, old.bottom, old.trailing);
+  if (_marginsSet && !(_marginsAreDirectional && UIEdgeInsetsEqualToEdgeInsets(_margins, was))) return;
+  if (!_marginsSet || !NSDirectionalEdgeInsetsEqualToDirectionalEdgeInsets(old, m)) self.directionalLayoutMargins = m;
+}
 - (BOOL)preservesSuperviewLayoutMargins {
   return _preservesMargins;
 }
@@ -843,7 +861,8 @@ static void releaseFirstResponder(UIView *v) {
   ApxCASetDirty();
 }
 - (void)_apxOwnTraitsChanged:(UITraitCollection *)previous {
-  UITraitCollection *now = ApxTraitsOfView(self), *before = previous;
+  UITraitCollection *now = ApxTraitsOfView(self), *before = previous = _told ?: previous;
+  _told = now;
   if (_shownStyle && _shownStyle != previous.userInterfaceStyle) {
     UIUserInterfaceStyle style = _shownStyle;
     before = [previous traitCollectionByModifyingTraits:^(id<UIMutableTraits> t) { t.userInterfaceStyle = style; }];

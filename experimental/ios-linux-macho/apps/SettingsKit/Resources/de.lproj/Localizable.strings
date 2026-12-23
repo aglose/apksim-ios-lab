@@ -10,6 +10,7 @@
 "section.quiet" = "Ruhezeit";
 "section.devices" = "Geräte";
 "section.quiet.footer" = "Anrufe und Nachrichten sind ab %@ stumm.";
+"section.quiet.footer.off" = "Anrufe und Nachrichten klingeln immer.";
 
 /* Rows */
 "row.name" = "Name";

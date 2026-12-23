@@ -92,7 +92,8 @@ void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInter
   CGRect screen = UIScreen.mainScreen.bounds;
   for (UIWindow *w in [ApxWindows copy]) {
     UITraitCollection *old = w.traitCollection;
-    BOOL classes = traits.horizontalSizeClass != old.horizontalSizeClass || traits.verticalSizeClass != old.verticalSizeClass;
+    BOOL classes =
+        traits.horizontalSizeClass != old.horizontalSizeClass || traits.verticalSizeClass != old.verticalSizeClass;
     if (!w.rootViewController.viewIfLoaded || !CGRectEqualToRect(w.frame, screen)) continue;
     if (!classes && CGSizeEqualToSize(size, screen.size) && to == ApxOrientation) continue;
     ApxTransition *t = [[ApxTransition alloc] init];

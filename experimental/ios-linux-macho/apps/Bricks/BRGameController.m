@@ -256,7 +256,7 @@
   if (!touching)
     return;
   touching = NO;
-  if (!world.launched && [[touches anyObject] tapCount] > 0) {
+  if (!world.launched) {
     BRWorldLaunch(&world);
     [self updateLabels];
   }
