@@ -1156,6 +1156,8 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 - (NSArray<NSString *> *)componentsSeparatedByCharactersInSet:(NSCharacterSet *)separator;
 - (void)enumerateLinesUsingBlock:(void (^)(NSString *line, BOOL *stop))block;
 - (nullable NSData *)dataUsingEncoding:(NSStringEncoding)encoding;
+- (void)getCharacters:(unichar *)buffer range:(NSRange)range;
++ (instancetype)stringWithCharacters:(const unichar *)characters length:(NSUInteger)length;
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)useAuxiliaryFile encoding:(NSStringEncoding)enc error:(NSError * _Nullable * _Nullable)error;
 @end
 

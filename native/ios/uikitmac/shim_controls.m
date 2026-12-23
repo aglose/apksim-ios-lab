@@ -2970,8 +2970,30 @@ static BOOL parse_coordinate(const char *text, double limit, double *out) {
   return YES;
 }
 
+// UTF8String is NULL for a string with half a surrogate pair in it (a label cut inside an emoji).
+static NSString *replace_lone_surrogates(NSString *s) {
+  NSUInteger n = s.length;
+  unichar *u = malloc(n * sizeof(unichar));
+  if (!u) return @"";
+  [s getCharacters:u range:NSMakeRange(0, n)];
+  for (NSUInteger i = 0; i < n; i++) {
+    if ((u[i] & 0xFC00) == 0xD800 && i + 1 < n && (u[i + 1] & 0xFC00) == 0xDC00) {
+      i++;
+    } else if ((u[i] & 0xF800) == 0xD800) {
+      u[i] = 0xFFFD;
+    }
+  }
+  NSString *out = [NSString stringWithCharacters:u length:n];
+  free(u);
+  return out;
+}
+
 static void write_reply(NSString *reply, char *reply_buf, size_t reply_cap, char **heap_reply) {
   const char *utf8 = [reply UTF8String];
+  if (!utf8 && reply) {
+    reply = replace_lone_surrogates(reply);
+    utf8 = [reply UTF8String];
+  }
   if (!utf8) utf8 = "";
   size_t len = strlen(utf8);
   if (len + 1 <= reply_cap) {
@@ -2986,6 +3008,37 @@ static void write_reply(NSString *reply, char *reply_buf, size_t reply_cap, char
       reply_buf[reply_cap - 1] = '\0';
     }
   }
+}
+
+// The reply to an input command that shim_input did or did not carry out; [why] is the reason when there is a window.
+static NSString *input_reply(BOOL ok, const char *verb, NSString *why) {
+  if (ok) return @"ok";
+  __block BOOL hasWindow = NO;
+  run_ctrl_main_sync(^{
+    hasWindow = apksim_shim_key_window() != nil;
+  });
+  return [NSString stringWithFormat:@"error: %s failed (%@)", verb, hasWindow ? why : @"no window"];
+}
+
+// `activity`: the class of the view controller on top. crawl.py makes its screen ids from it.
+static NSString *handle_activity(void) {
+  __block NSString *name = @"none";
+  run_ctrl_main_sync(^{
+    UIWindow *win = apksim_shim_key_window();
+    if (!win) return;
+    UIViewController *vc = win.rootViewController;
+    for (UIViewController *next = vc; next != nil;) {
+      vc = next;
+      next = vc.presentedViewController;
+      if (!next && [vc isKindOfClass:[UINavigationController class]]) {
+        next = ((UINavigationController *)vc).topViewController;
+      } else if (!next && [vc isKindOfClass:[UITabBarController class]]) {
+        next = ((UITabBarController *)vc).selectedViewController;
+      }
+    }
+    name = NSStringFromClass([(vc ?: (id)win) class]);
+  });
+  return name;
 }
 
 int apksim_shim_controls_handle(void *ctx,
@@ -3116,6 +3169,11 @@ int apksim_shim_controls_handle(void *ctx,
       return 0;
     }
 
+    if (strcmp(verb, "activity") == 0) {
+      write_reply(handle_activity(), reply_buf, reply_cap, heap_reply);
+      return 0;
+    }
+
     if (strcmp(verb, "viewtree") == 0) {
       NSString *file = (argc >= 2) ? [NSString stringWithUTF8String:argv[1]] : nil;
       write_reply(apksim_shim_tree_viewtree(file), reply_buf, reply_cap, heap_reply);
@@ -3151,13 +3209,14 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "touch") == 0) {
-      if (argc < 4) {
+      NSString *act = (argc >= 4) ? ([NSString stringWithUTF8String:argv[1]] ?: @"") : @"";
+      if (![@[@"down", @"move", @"up", @"cancel"] containsObject:act]) {
         write_reply(@"error: touch down|move|up|cancel X Y", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      NSString *act = [NSString stringWithUTF8String:argv[1]] ?: @"";
-      (void)apksim_shim_input_touch(act, atof(argv[2]), atof(argv[3]));
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_touch(act, atof(argv[2]), atof(argv[3]));
+      write_reply(input_reply(ok, verb, @"no finger is down, or nothing there took it"),
+                  reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3167,8 +3226,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       int ms = (argc >= 6) ? atoi(argv[5]) : 300;
-      (void)apksim_shim_input_swipe(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_swipe(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(input_reply(ok, verb, @"nothing there took it"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3178,8 +3237,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       int ms = (argc >= 6) ? atoi(argv[5]) : 300;
-      (void)apksim_shim_input_drag(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_drag(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(input_reply(ok, verb, @"nothing there took it"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3189,8 +3248,8 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       int ms = (argc >= 6) ? atoi(argv[5]) : 300;
-      (void)apksim_shim_input_pinch(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_pinch(atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]), ms);
+      write_reply(input_reply(ok, verb, @"the touches could not be made"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3199,8 +3258,8 @@ int apksim_shim_controls_handle(void *ctx,
         write_reply(@"error: wheel X Y AMOUNT", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      (void)apksim_shim_input_wheel(atof(argv[1]), atof(argv[2]), atof(argv[3]));
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_wheel(atof(argv[1]), atof(argv[2]), atof(argv[3]));
+      write_reply(input_reply(ok, verb, @"nothing scrolls there"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
@@ -3239,8 +3298,8 @@ int apksim_shim_controls_handle(void *ctx,
           if (m) [mods addObject:m];
         }
       }
-      (void)apksim_shim_input_key(keyName, count, mods);
-      write_reply(@"ok", reply_buf, reply_cap, heap_reply);
+      BOOL ok = apksim_shim_input_key(keyName, count, mods);
+      write_reply(input_reply(ok, verb, @"no focused field, or not a key it takes"), reply_buf, reply_cap, heap_reply);
       return 0;
     }
 
