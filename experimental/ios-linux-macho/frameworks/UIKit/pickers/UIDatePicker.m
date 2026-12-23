@@ -82,8 +82,9 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 - (void)close:(BOOL)animated {
   BOOL first = self.userInteractionEnabled;
   self.userInteractionEnabled = NO;
-  if (_closed) _closed();
-  _closed = nil;
+  void (^closed)(void) = _closed;
+  _closed = nil;  // first: the app may take the picker away when it hears of it, which closes this again
+  if (closed) closed();
   if (!animated) return [self removeFromSuperview];  // now, also when it was fading: the picker may be going
   if (!first) return;
   [UIView animateWithDuration:0.15

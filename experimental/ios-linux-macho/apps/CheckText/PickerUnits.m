@@ -110,4 +110,19 @@ void check_pickers(UIView *place) {
     [small removeFromSuperview];
     CHECK(window.subviews.count == before);
   }
+  // The app takes it away itself when it hears of the end.
+  UIDatePicker *once = [[UIDatePicker alloc] init];
+  once.datePickerMode = UIDatePickerModeTime;
+  [place addSubview:once];
+  [once layoutIfNeeded];
+  __block int ends = 0;
+  __weak UIDatePicker *weak = once;
+  [once addAction:[UIAction actionWithHandler:^(UIAction *a) {
+          if (++ends < 5) [weak removeFromSuperview];
+        }]
+      forControlEvents:UIControlEventEditingDidEnd];
+  UIControl *shown = (UIControl *)once.subviews.firstObject;
+  [shown sendActionsForControlEvents:UIControlEventTouchUpInside];
+  [shown sendActionsForControlEvents:UIControlEventTouchUpInside];
+  CHECK(ends == 1 && !once.superview);
 }
