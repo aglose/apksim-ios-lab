@@ -90,14 +90,24 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
     return _properties[key];
   }
 }
+// What the app writes from now on goes out after the handshake, and only what is there already goes out as it is.
+- (void)want:(NSDictionary *)settings {
+  __APXStreamPipe *out = _out;
+  if (out && !_wanted != !settings) {
+    [out->_lock lock];
+    out->_plain = settings ? out->_bytes.length : NSNotFound;
+    [out->_lock unlock];
+  }
+  _wanted = settings;
+}
 - (BOOL)setProperty:(id)value forKey:(NSString *)key {
   @synchronized(self) {
     _properties[key] = value;
     if ([key isEqualToString:KEY(kCFStreamPropertyShouldCloseNativeSocket)]) _closes = [value boolValue];
-    else if ([key isEqualToString:KEY(kCFStreamPropertySSLSettings)]) _wanted = value;
+    else if ([key isEqualToString:KEY(kCFStreamPropertySSLSettings)]) [self want:value];
     else if ([key isEqualToString:NSStreamSocketSecurityLevelKey]) {
-      if ([value isEqual:NSStreamSocketSecurityLevelNone]) _wanted = nil;
-      else if (!_wanted) _wanted = @{};
+      if ([value isEqual:NSStreamSocketSecurityLevelNone]) [self want:nil];
+      else if (!_wanted) [self want:@{}];
     } else if ([key isEqualToString:NSStreamSOCKSProxyConfigurationKey]) apx_gap("a stream over a SOCKS proxy");
   }
   [self moved];
@@ -217,7 +227,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       BOOL moved = NO;
       if (out) {
         [out->_lock lock];
-        size_t n = MIN(out->_bytes.length, ROOM);
+        size_t n = MIN(MIN(out->_bytes.length, out->_plain), ROOM);
         memcpy(room, out->_bytes.bytes, n);
         [out->_lock unlock];
         long sent = n && open ? [self send:room length:n] : -1;
@@ -226,16 +236,19 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
           moved = YES;
           [out->_lock lock];
           [out->_bytes replaceBytesInRange:NSMakeRange(0, (NSUInteger)sent) withBytes:NULL length:0];
+          if (out->_plain != NSNotFound) out->_plain -= (NSUInteger)sent;
           [out->_lock broadcast];
           [out->_lock unlock];
           [out->_output _apxWake];
         }
       }
       BOOL pending = out && out->_bytes.length;
-      NSDictionary *settings;
+      NSDictionary *settings = nil;
       @synchronized(self) {
-        settings = pending && open ? nil : _wanted;  // what was written before it still goes out as it is
-        if (settings) _wanted = nil;
+        if (_wanted && !(out && out->_plain)) {
+          settings = _wanted, _wanted = nil;
+          if (out) out->_plain = NSNotFound;
+        }
       }
       if (settings && !_tls && !failure) {
         failure = [self startTLS:settings];

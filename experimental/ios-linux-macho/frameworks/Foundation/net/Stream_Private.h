@@ -18,6 +18,7 @@
   NSError *_failure;  // of the socket
   BOOL _there;        // a socket of the app has something to read, and it is still in the socket
   NSUInteger _asked;  // what a call of read:maxLength: waits for, of such a socket
+  NSUInteger _plain;  // how many of the bytes were written before TLS was asked for; NSNotFound: it is not awaited
 }
 - (instancetype)initWithCapacity:(NSUInteger)capacity;
 - (void)leave:(BOOL)writer;

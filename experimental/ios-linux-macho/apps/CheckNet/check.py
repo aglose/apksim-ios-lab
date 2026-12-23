@@ -12,6 +12,7 @@ ca, good, bad, padded, two = server.certificates(folder.name)
 port, tls, untrusted = server.serve(), server.serve(good), server.serve(bad)
 ENV = {"CHECKNET_HTTP": f"http://127.0.0.1:{port}", "CHECKNET_TLS": f"https://localhost:{tls}", "CHECKNET_UNTRUSTED": f"https://localhost:{untrusted}",
        "CHECKNET_PADDED": f"https://localhost:{server.serve(padded)}", "CHECKNET_CERTIFICATES": folder.name,
+       "CHECKNET_LATER": str(server.later(good)),
        "CHECKNET_TWO": f"https://localhost:{server.serve(two, server.QuietTwo, server.Two)}/two"}
 ARGS = ["--ios-ca-cert", str(ca)]
 EXITS, SECONDS = 0, 240

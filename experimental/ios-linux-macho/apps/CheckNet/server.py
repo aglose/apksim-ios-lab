@@ -200,6 +200,23 @@ class QuietTwo(socketserver.ThreadingTCPServer):
         pass
 
 
+class Later(socketserver.StreamRequestHandler):
+    """TLS after the first line, which has an answer when it is "STARTTLS"; what comes then is sent back"""
+    context = None
+    rbufsize = 0  # what follows the first line stays in the socket
+
+    def handle(self):
+        if self.rfile.readline() == b"STARTTLS\n":
+            self.wfile.write(b"go\n")
+        with self.context.wrap_socket(self.request, server_side=True) as inside:
+            inside.sendall(inside.recv(100))
+
+
+def later(context):
+    Later.context = context
+    return serve(None, QuietTwo, Later)
+
+
 def serve(context=None, kind=Quiet, handler=Handler):
     server = kind(("127.0.0.1", 0), handler)
     if context:

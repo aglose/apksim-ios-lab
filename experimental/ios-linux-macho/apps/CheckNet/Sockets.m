@@ -526,8 +526,39 @@ static void plain_streams(void) {
   CFRelease(in);
   CFRelease(out);
 }
+// TLS that begins on an open connection: what was written before it was asked for goes out as it is, and nothing else.
+static void later_tls(void) {
+  UInt32 port = (UInt32)env("CHECKNET_LATER").intValue;
+  for (int round = 0; round < 20; round++) {
+    CFReadStreamRef r;
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocketToHost(NULL, CFSTR("localhost"), port, &r, &w);
+    NSInputStream *in = CFBridgingRelease(r);
+    NSOutputStream *out = CFBridgingRelease(w);
+    uint8_t got[16] = {0};
+    [in open];
+    [out open];
+    BOOL asks = round > 0;
+    EQI([out write:(const uint8_t *)(asks ? "STARTTLS\n" : "nothing\n") maxLength:asks ? 9 : 8], asks ? 9 : 8);
+    if (asks) {
+      EQI([in read:got maxLength:sizeof got], 3);
+      EQ(@((char *)got), @"go\n");
+    }
+    NSStream *either = round % 2 ? in : out;
+    OK([either setProperty:NSStreamSocketSecurityLevelNegotiatedSSL forKey:NSStreamSocketSecurityLevelKey]);
+    EQI([out write:(const uint8_t *)"secret" maxLength:6], 6);
+    memset(got, 0, sizeof got);
+    NSInteger n = [in read:got maxLength:sizeof got];
+    EQI(n, 6);
+    EQ(@((char *)got), @"secret");
+    [in close];
+    [out close];
+    if (n < 0) break;
+  }
+}
 void CheckSocketStreams(void) {
   plain_streams();
+  later_tls();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
   Talk *t = [[Talk alloc] initTo:plain.host port:plain.port.intValue saying:ask];

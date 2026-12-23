@@ -18,6 +18,7 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
     _lock = [NSCondition new];
     _bytes = [NSMutableData data];
     _capacity = MAX(capacity, 1);
+    _plain = NSNotFound;
   }
   return self;
 }
