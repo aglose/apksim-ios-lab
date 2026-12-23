@@ -53,8 +53,8 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
-    _transitionStyle = [c decodeIntegerForKey:@"UIPageViewControllerTransitionStyle"];
-    _navigationOrientation = [c decodeIntegerForKey:@"UIPageViewControllerNavigationOrientation"];
+    _transitionStyle = [c decodeIntegerForKey:@"UITransitionStyle"];
+    _navigationOrientation = [c decodeIntegerForKey:@"UINavigationOrientation"];
     [self _apxStart];
   }
   return self;

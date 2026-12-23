@@ -25,6 +25,13 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
 @interface NSStream ()
 - (void)post:(NSStreamEvent)event;
 - (NSStreamEvent)pendingEvent;
+- (void)wake;
+@end
+@interface NSInputStream ()
+- (instancetype)initWithPipe:(__APXStreamPipe *)p;
+@end
+@interface NSOutputStream ()
+- (instancetype)initWithPipe:(__APXStreamPipe *)p;
 @end
 
 @implementation NSStream {
@@ -84,8 +91,8 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
   p->_lock = [NSCondition new];
   p->_bytes = [NSMutableData data];
   p->_capacity = MAX(size, 1);
-  NSInputStream *i = [[NSInputStream alloc] performSelector:@selector(initWithPipe:) withObject:p];
-  NSOutputStream *o = [[NSOutputStream alloc] performSelector:@selector(initWithPipe:) withObject:p];
+  NSInputStream *i = [[NSInputStream alloc] initWithPipe:p];
+  NSOutputStream *o = [[NSOutputStream alloc] initWithPipe:p];
   p->_input = i;
   p->_output = o;
   if (in) *in = i;
@@ -169,7 +176,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
     [p->_bytes replaceBytesInRange:NSMakeRange(0, n) withBytes:NULL length:0];
     [p->_lock broadcast];
     [p->_lock unlock];
-    if (n) [p->_output performSelector:@selector(wake)];
+    if (n) [p->_output wake];
   } else {
     do n = read(_fd, buffer, max); while (n < 0 && errno == EINTR);
     if (n < 0) [self failWith:errno];
@@ -301,7 +308,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
     _pipe->_writerClosed = YES;
     [_pipe->_lock broadcast];
     [_pipe->_lock unlock];
-    [_pipe->_input performSelector:@selector(wake)];
+    [_pipe->_input wake];
   }
   _status = NSStreamStatusClosed;
 }
@@ -325,7 +332,7 @@ NSStreamPropertyKey const NSStreamNetworkServiceType = @"kCFStreamNetworkService
     if (broken) {
       [self failWith:EPIPE];
       done = -1;
-    } else [p->_input performSelector:@selector(wake)];
+    } else [p->_input wake];
   } else {
     do done = write(_fd, bytes, n); while (done < 0 && errno == EINTR);
     if (done < 0) [self failWith:errno];

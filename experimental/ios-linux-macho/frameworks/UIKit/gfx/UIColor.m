@@ -72,7 +72,9 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
 }
 - (void)dealloc { CGColorRelease(_cg); }
 
-+ (UIColor *)colorWithWhite:(CGFloat)white alpha:(CGFloat)alpha { return [[self alloc] initWithWhite:white alpha:alpha]; }
++ (UIColor *)colorWithWhite:(CGFloat)white alpha:(CGFloat)alpha {
+  return [[self alloc] initWithWhite:white alpha:alpha];
+}
 + (UIColor *)colorWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha {
   return [[self alloc] initWithRed:red green:green blue:blue alpha:alpha];
 }
@@ -85,8 +87,12 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
 + (UIColor *)colorWithCGColor:(CGColorRef)cgColor { return [[self alloc] initWithCGColor:cgColor]; }
 + (UIColor *)colorWithPatternImage:(UIImage *)image { return [[self alloc] initWithPatternImage:image]; }
 + (UIColor *)colorWithDynamicProvider:(Provider)provider { return [[self alloc] initWithDynamicProvider:provider]; }
-+ (UIColor *)colorNamed:(NSString *)name { return [self colorNamed:name inBundle:nil compatibleWithTraitCollection:nil]; }
-+ (UIColor *)colorNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits {
++ (UIColor *)colorNamed:(NSString *)name {
+  return [self colorNamed:name inBundle:nil compatibleWithTraitCollection:nil];
+}
++ (UIColor *)colorNamed:(NSString *)name
+                         inBundle:(NSBundle *)bundle
+    compatibleWithTraitCollection:(UITraitCollection *)traits {
   return name ? apx_catalog_color(name, bundle, traits) : nil;
 }
 
@@ -110,7 +116,9 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   }
   return c;
 }
-- (UIColor *)now_ { return _provider ? [self resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]] : self; }
+- (UIColor *)now_ {
+  return _provider ? [self resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]] : self;
+}
 - (CGColorRef)CGColor { return _provider ? [self now_]->_cg : _cg; }
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha {
@@ -192,13 +200,16 @@ UIColor *apx_catalog_color(NSString *name, NSBundle *bundle, UITraitCollection *
   if (_provider || o->_provider) return _name && [_name isEqualToString:o->_name];
   return CGColorEqualToColor(_cg, o->_cg) || (_pattern && _pattern == o->_pattern);
 }
-- (NSUInteger)hash { return _provider ? (_name ? _name.hash : (NSUInteger)(__bridge void *)self >> 4) : [(__bridge id)_cg hash]; }
+- (NSUInteger)hash {
+  return _provider ? (_name ? _name.hash : (NSUInteger)(__bridge void *)self >> 4) : [(__bridge id)_cg hash];
+}
 - (NSString *)description {
   if (_name) return [NSString stringWithFormat:@"<UIDynamicSystemColor: %p; name = %@>", (__bridge void *)self, _name];
   if (_provider) return [NSString stringWithFormat:@"<UIDynamicProviderColor: %p>", (__bridge void *)self];
   if (_pattern) return [NSString stringWithFormat:@"UICGPatternColorSpace %@", _pattern];
   const CGFloat *c = CGColorGetComponents(_cg);
-  if (CGColorGetNumberOfComponents(_cg) == 2) return [NSString stringWithFormat:@"UIExtendedGrayColorSpace %g %g", c[0], c[1]];
+  if (CGColorGetNumberOfComponents(_cg) == 2)
+    return [NSString stringWithFormat:@"UIExtendedGrayColorSpace %g %g", c[0], c[1]];
   if (CGColorSpaceIsWideGamutRGB(CGColorGetColorSpace(_cg)))
     return [NSString stringWithFormat:@"UIDisplayP3ColorSpace %g %g %g %g", c[0], c[1], c[2], c[3]];
   return [NSString stringWithFormat:@"UIExtendedSRGBColorSpace %g %g %g %g", c[0], c[1], c[2], c[3]];
@@ -264,7 +275,9 @@ WHITE(lightTextColor, 1, 0.6)
 WHITE(darkTextColor, 0, 1)
 
 typedef struct { uint8_t r, g, b; float a; } Shade;
-static UIColor *shade(Shade s) { return [[UIColor alloc] initWithRed:s.r / 255.0 green:s.g / 255.0 blue:s.b / 255.0 alpha:s.a]; }
+static UIColor *shade(Shade s) {
+  return [[UIColor alloc] initWithRed:s.r / 255.0 green:s.g / 255.0 blue:s.b / 255.0 alpha:s.a];
+}
 
 // light, dark, and dark at the elevated level (sheets and popovers), where backgrounds are one step brighter.
 static UIColor *system_color(const char *name, Shade light, Shade dark, Shade elevated) {

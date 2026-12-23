@@ -30,6 +30,8 @@ typedef struct Protocol {
   ListHeader *properties;
   uint32_t size, flags;
   const char **ext_types;
+  const char *demangled;
+  ListHeader *cproperties;
 } Protocol;
 typedef struct { const char *name; ObjcClass *cls; ListHeader *imethods, *cmethods; void *protocols; ListHeader *properties, *cproperties; } Category;
 
@@ -50,7 +52,9 @@ typedef struct ClassRT {
   PtrList *protocols;      // Protocol lists
   PtrList *properties;     // ListHeader *
   PtrList *ivars;          // of a class made at run time: Ivar *
+  const uint8_t *ivar_layout, *weak_layout;  // of a class made at run time
   void *cxx_destruct, *cxx_construct;
+  int version;
   pthread_t init_thread;
   ApxImage *image;
 } ClassRT;
@@ -254,6 +258,9 @@ static void realize(ObjcClass *cls) {
   UNLOCK();
 }
 
+typedef int (*GetClassHook)(const char *name, ObjcClass **out);
+static int no_class(const char *name, ObjcClass **out) { (void)name; *out = NULL; return 0; }
+static GetClassHook get_class_hook = no_class;
 ObjcClass *objc_lookUpClass(const char *name) {
   if (!name) return NULL;
   LOCK();
@@ -262,8 +269,16 @@ ObjcClass *objc_lookUpClass(const char *name) {
   UNLOCK();
   return c;
 }
-static ObjcClass *objc_getMetaClass(const char *name) {
+static void objc_setHook_getClass(GetClassHook hook, GetClassHook *old) {
+  *old = get_class_hook;
+  get_class_hook = hook;
+}
+static ObjcClass *objc_getClass(const char *name) {  // lets a hook make the class
   ObjcClass *c = objc_lookUpClass(name);
+  return c || !name || get_class_hook(name, &c) ? c : NULL;
+}
+static ObjcClass *objc_getMetaClass(const char *name) {
+  ObjcClass *c = objc_getClass(name);
   return c ? c->isa : NULL;
 }
 
@@ -271,6 +286,7 @@ static void flush_caches(ObjcClass *cls) {
   cls->cache = EMPTY_CACHE;  // the old one may be in use by another thread: left to leak, it is small
   for (ObjcClass *s = cls->rt->subclasses; s; s = s->rt->next_sibling) flush_caches(s);
 }
+static void _objc_flush_caches(ObjcClass *cls) { LOCK(); if (cls && cls->rt) { flush_caches(cls); if (!is_meta(cls)) flush_caches(cls->isa); } UNLOCK(); }
 // objc_retain and the others go around -retain unless a class has its own. Blocks are the exception: see objc_init.
 static void set_custom_rr(ObjcClass *cls) {
   if (cls->rt->flags & RT_BLOCK) return;
@@ -432,6 +448,57 @@ static void objc_disposeClassPair(ObjcClass *cls) {
   UNLOCK();
 }
 
+// Moves the class, and its metaclass, below another. What its instances look like must already fit.
+static void adopt(ObjcClass *cls, ObjcClass *super) {
+  ObjcClass **at = cls->super && cls->super->rt ? &cls->super->rt->subclasses : NULL;
+  while (at && *at && *at != cls) at = &(*at)->rt->next_sibling;
+  if (at && *at) *at = cls->rt->next_sibling;
+  cls->super = super;
+  cls->rt->next_sibling = super ? super->rt->subclasses : NULL;
+  if (super) super->rt->subclasses = cls;
+}
+static ObjcClass *class_setSuperclass(ObjcClass *cls, ObjcClass *super) {
+  if (!cls || !super) return NULL;
+  LOCK();
+  realize(cls);
+  realize(super);
+  ObjcClass *old = cls->super;
+  adopt(cls, super);
+  adopt(cls->isa, super->isa);
+  if (super->rt->flags & RT_CUSTOM_RR) set_custom_rr(cls);
+  cls->rt->flags |= super->rt->flags & RT_HAS_CXX;
+  flush_caches(cls);
+  flush_caches(cls->isa);
+  UNLOCK();
+  return old;
+}
+static ObjcClass *objc_duplicateClass(ObjcClass *from, const char *name, size_t extra) {  // it shares the metaclass
+  if (!from || !name) return NULL;
+  LOCK();
+  realize(from);
+  ObjcClass *cls = calloc(1, sizeof *cls + extra);
+  cls->isa = from->isa;
+  cls->super = from->super;
+  ClassRT *rt = make_rt(cls, strdup(name), false), *was = from->rt;
+  *rt = *was;
+  rt->name = strdup(name);
+  rt->nonmeta = cls;
+  rt->image = NULL;
+  rt->subclasses = NULL;
+  rt->next_sibling = NULL;
+  rt->methods = NULL;
+  for (MethodList *m = was->methods, **end = &rt->methods; m; m = m->next, end = &(*end)->next) {
+    size_t size = sizeof *m + m->count * sizeof(Method);
+    *end = memcpy(malloc(size), m, size);
+  }
+  if (cls->super) { rt->next_sibling = cls->super->rt->subclasses; cls->super->rt->subclasses = cls; }
+  *map_slot(&classes, rt->name, true) = cls;
+  UNLOCK();
+  return cls;
+}
+static int class_getVersion(ObjcClass *cls) { return cls ? cls->rt->version : 0; }
+static void class_setVersion(ObjcClass *cls, int version) { if (cls) cls->rt->version = version; }
+
 void *apx_class_symbol(const char *name, bool meta) {
   ObjcClass *c = objc_lookUpClass(name);
   if (!c) {
@@ -454,6 +521,7 @@ void *apx_class_symbol(const char *name, bool meta) {
 
 // ---- Class queries ----
 ObjcClass *object_getClass(id o) { return o ? *(ObjcClass **)o : NULL; }
+static int object_isClass(id o) { return o && is_meta(*(ObjcClass **)o); }
 static ObjcClass *object_setClass(id o, ObjcClass *c) {
   if (!o) return NULL;
   realize(c);
@@ -673,6 +741,11 @@ static int ivar_ownership(id o, Ivar *iv) {
     if (at < first) return NOT_OWNED;
     return in_layout(ro->weak_layout, (at - first) / 8) ? WEAK : in_layout(ro->ivar_layout, (at - first) / 8) ? STRONG : NOT_OWNED;
   }
+  for (ObjcClass *c = *(ObjcClass **)o; c; c = c->super) {  // a class made at run time, whose layouts begin where its ivars do
+    uint32_t first = c->super ? (c->super->rt->instance_size + 7) & ~7u : 0, at = (uint32_t)*iv->offset;
+    for (PtrList *p = c->rt->ivars; p; p = p->next)
+      if (p->ptr == iv) return at < first ? NOT_OWNED : in_layout(c->rt->weak_layout, (at - first) / 8) ? WEAK : in_layout(c->rt->ivar_layout, (at - first) / 8) ? STRONG : NOT_OWNED;
+  }
   return NOT_OWNED;
 }
 static id objc_storeWeak(id *loc, id o), objc_loadWeak(id *loc);
@@ -704,8 +777,10 @@ static Ivar *object_setInstanceVariable(id o, const char *name, void *value) {
   return iv;
 }
 static Ivar *class_getClassVariable(ObjcClass *cls, const char *name) { return cls ? class_getInstanceVariable(cls->isa, name) : NULL; }
-static const void *class_getIvarLayout(ObjcClass *cls) { return cls && cls->rt->ro ? cls->rt->ro->ivar_layout : NULL; }
-static const void *class_getWeakIvarLayout(ObjcClass *cls) { return cls && cls->rt->ro ? cls->rt->ro->weak_layout : NULL; }
+static const void *class_getIvarLayout(ObjcClass *cls) { return !cls ? NULL : cls->rt->ro ? cls->rt->ro->ivar_layout : cls->rt->ivar_layout; }
+static const void *class_getWeakIvarLayout(ObjcClass *cls) { return !cls ? NULL : cls->rt->ro ? cls->rt->ro->weak_layout : cls->rt->weak_layout; }
+static void class_setIvarLayout(ObjcClass *cls, const char *l) { if (cls && cls->rt->flags & RT_DYNAMIC) cls->rt->ivar_layout = l ? (uint8_t *)strdup(l) : NULL; }
+static void class_setWeakIvarLayout(ObjcClass *cls, const char *l) { if (cls && cls->rt->flags & RT_DYNAMIC) cls->rt->weak_layout = l ? (uint8_t *)strdup(l) : NULL; }
 
 static Property **copy_properties(PtrList *lists, unsigned *count) {
   size_t n = 0, k = 0;
@@ -933,7 +1008,7 @@ static Protocol **objc_copyProtocolList(unsigned *count) {
 static Protocol *objc_allocateProtocol(const char *name) {
   if (!name || objc_getProtocol(name)) return NULL;
   Protocol *p = calloc(1, sizeof *p);
-  *p = (Protocol){.isa = cls_Protocol, .name = strdup(name), .size = offsetof(Protocol, ext_types)};
+  *p = (Protocol){.isa = cls_Protocol, .name = strdup(name), .size = sizeof *p};
   return p;
 }
 static void objc_registerProtocol(Protocol *p) {
@@ -966,6 +1041,23 @@ static Property **protocol_copyPropertyList(Protocol *p, unsigned *count) {
   return one.ptr ? copy_properties(&one, count) : NULL;
 }
 
+static Property **protocol_copyPropertyList2(Protocol *p, unsigned *count, int required, int instance) {  // optional ones are not recorded
+  if (count) *count = 0;
+  if (!(p = canonical(p)) || !(required & 1)) return NULL;
+  if (instance & 1) return protocol_copyPropertyList(p, count);
+  PtrList one = {NULL, p->size > offsetof(Protocol, cproperties) ? list(p->cproperties) : NULL};
+  return one.ptr ? copy_properties(&one, count) : NULL;
+}
+static void protocol_addProperty(Protocol *p, const char *name, const PropertyAttribute *attrs, unsigned n, int required, int instance) {
+  if (!p || !name || !(required & 1) || objc_getProtocol(p->name) == p) return;
+  ListHeader **slot = instance & 1 ? &p->properties : &p->cproperties, *l = *slot;
+  uint32_t k = l ? l->count : 0;
+  l = realloc(l, sizeof *l + (k + 1) * sizeof(Property));
+  *l = (ListHeader){sizeof(Property), k + 1};
+  ((Property *)(l + 1))[k] = (Property){strdup(name), attribute_string(attrs, n)};
+  *slot = l;
+}
+
 static Property *protocol_getProperty(Protocol *p, const char *name, int required, int instance) {
   if (!(p = canonical(p)) || !name || !(required & 1) || !(instance & 1)) return NULL;  // Apple's lists only these too
   unsigned n;
@@ -977,6 +1069,25 @@ static Property *protocol_getProperty(Protocol *p, const char *name, int require
   return found;
 }
 
+static ObjcClass **objc_copyClassList(unsigned *count);
+// Classes of an image (its header; NULL is the caller's, -1 those made at run time) that fit all the conditions given.
+static void objc_enumerateClasses(const void *image, const char *prefix, Protocol *conforming, ObjcClass *subclassing, void *block) {
+  ApxImage *img = NULL;
+  const uint8_t *at = image ? image : __builtin_return_address(0);
+  for (int i = 0; i < apx_image_count; i++) if (at >= apx_images[i]->base && at < apx_images[i]->base + apx_images[i]->vm_size) img = apx_images[i];
+  unsigned n;
+  signed char stop = 0;
+  ObjcClass **all = objc_copyClassList(&n);
+  for (unsigned i = 0; i < n && !stop; i++) {
+    ObjcClass *super = all[i];
+    if (all[i]->rt->image != img || (prefix && strncmp(all[i]->rt->name, prefix, strlen(prefix)))) continue;
+    while (subclassing && super && super != subclassing) super = super->super;
+    bool conforms = !conforming;
+    for (ObjcClass *c = all[i]; c && !conforms; c = c->super) conforms = class_conformsToProtocol(c, conforming);
+    if (super && conforms) ((void (*)(void *, ObjcClass *, signed char *))((ApxBlock *)block)->invoke)(block, all[i], &stop);
+  }
+  free(all);
+}
 static int objc_getClassList(ObjcClass **buf, int cap) {
   LOCK();
   int n = 0;
@@ -1032,6 +1143,28 @@ id class_createInstance(ObjcClass *cls, size_t extra) {
   return obj;
 }
 void *apx_extra_bytes(void *obj) { return (uint8_t *)obj + HDR(obj)->extra; }
+static void objc_copyWeak(id *dst, id *src);
+static id object_copy(id o, size_t extra) {  // bytes, with a retain for each strong ivar and a registration for each weak one
+  if (!o) return NULL;
+  ObjcClass *cls = *(ObjcClass **)o;
+  size_t size = HDR(o)->extra;
+  Header *h = calloc(1, sizeof *h + size + extra);
+  if (!h) return NULL;
+  *h = (Header){.rc = 1, .extra = size};
+  id copy = memcpy(h + 1, o, size);
+  for (ObjcClass *c = cls; c; c = c->super) {
+    unsigned n;
+    Ivar **l = class_copyIvarList(c, &n);
+    for (unsigned i = 0; i < n; i++) {
+      id *to = (id *)((uint8_t *)copy + *l[i]->offset);
+      int kind = ivar_ownership(o, l[i]);
+      if (kind == STRONG && *to) objc_retain(*to);
+      if (kind == WEAK) { *to = NULL; objc_copyWeak(to, (id *)((uint8_t *)o + *l[i]->offset)); }
+    }
+    free(l);
+  }
+  return copy;
+}
 static void *object_getIndexedIvars(id o) {
   if (!o) return NULL;
   if (is_meta(*(ObjcClass **)o)) return (ObjcClass *)o + 1;  // objc_allocateClassPair's extra bytes
@@ -1640,8 +1773,11 @@ const ApxSym apx_syms_objc[] = {
     X(objc_sync_enter) X(objc_sync_exit)
     X(objc_destructInstance) X(object_dispose) X(_objc_rootDealloc) X(_objc_rootRetain) X(_objc_rootRelease)
     X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)root_try_retain},
-    X(class_createInstance) X(objc_lookUpClass) {"_objc_getClass", (void *)objc_lookUpClass}, X(objc_getMetaClass)
-    {"_objc_getRequiredClass", (void *)objc_lookUpClass},
+    X(class_createInstance) X(objc_lookUpClass) X(objc_getClass) X(objc_getMetaClass) {"_objc_getRequiredClass", (void *)objc_getClass}, {"_objc_getFutureClass", (void *)objc_getClass},
+    X(objc_setHook_getClass) X(objc_enumerateClasses) X(objc_duplicateClass) X(object_copy) X(object_isClass) X(class_setSuperclass)
+    X(class_getVersion) X(class_setVersion) X(class_setIvarLayout) X(class_setWeakIvarLayout) X(_objc_flush_caches)
+    X(protocol_addProperty) X(protocol_copyPropertyList2)
+    {"__objc_autoreleasePoolPush", (void *)objc_autoreleasePoolPush}, {"__objc_autoreleasePoolPop", (void *)objc_autoreleasePoolPop},
     X(objc_getClassList) X(objc_copyClassList) X(object_getClass) X(object_setClass) X(object_getClassName)
     X(class_getName) X(class_getSuperclass) X(class_isMetaClass) X(class_getInstanceSize) X(class_getInstanceMethod)
     X(class_getClassMethod) X(class_respondsToSelector) X(class_getMethodImplementation) X(class_addMethod)

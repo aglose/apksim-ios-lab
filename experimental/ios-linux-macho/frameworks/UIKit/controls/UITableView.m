@@ -72,6 +72,11 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
     UIView *header = [c decodeObjectForKey:@"UITableHeaderView"], *footer = [c decodeObjectForKey:@"UITableFooterView"];
     if (header) self.tableHeaderView = header;
     if (footer) self.tableFooterView = footer;
+    if ([c containsValueForKey:@"UIEstimatedRowHeight"]) _estimatedRowHeight = [c decodeDoubleForKey:@"UIEstimatedRowHeight"];
+    if ([c containsValueForKey:@"UISeparatorInset"]) _separatorInset = [c decodeUIEdgeInsetsForKey:@"UISeparatorInset"];
+    UIColor *lines = [c decodeObjectForKey:@"UISeparatorColor"];
+    if (lines) self.separatorColor = lines;
+    apx_nib_decode_prototypes(self, c);
   }
   return self;
 }
@@ -988,6 +993,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       for (NSIndexPath *old in [_selection copy])
         if (![old isEqual:path]) [self _apxUserDeselects:old];
     [self _apxSet:path selected:YES animated:NO];
+    apx_cell_segue([self _apxShown:path], NO);
     if ([d respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
       [d tableView:self didSelectRowAtIndexPath:path];
   }

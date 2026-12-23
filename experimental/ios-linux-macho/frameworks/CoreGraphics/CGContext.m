@@ -1,8 +1,8 @@
 // CGContext over cairo. APX_NO_ARC
 //
-// Spaces: user -> (CTM) -> CG device space, y up from the bottom left as on iOS -> (base) -> cairo device space, y down.
-// cairo's matrix is always CTM * base, and its save/restore stack (for the clip) goes with ours. The current path is kept in
-// CG device space: like Core Graphics, points are transformed when they are added.
+// Spaces: user -> (CTM) -> CG device space, y up from the bottom left as on iOS -> (base) -> cairo device space, y
+// down. cairo's matrix is always CTM * base, and its save/restore stack (for the clip) goes with ours. The current path
+// is kept in CG device space: like Core Graphics, points are transformed when they are added.
 #import "CGInternal.h"
 #include <math.h>
 #include <stdlib.h>
@@ -54,7 +54,8 @@ static void sync_matrix(ApxCGContext *c) {
     double x0 = m.x0, y0 = m.y0;
     cairo_matrix_init(&m, 1e-6, 0, 0, 1e-6, isfinite(x0) ? x0 : 0, isfinite(y0) ? y0 : 0);
   }
-  if (!isfinite(m.xx) || !isfinite(m.xy) || !isfinite(m.yx) || !isfinite(m.yy) || !isfinite(m.x0) || !isfinite(m.y0)) return;
+  if (!isfinite(m.xx) || !isfinite(m.xy) || !isfinite(m.yx) || !isfinite(m.yy) || !isfinite(m.x0) || !isfinite(m.y0))
+    return;
   cairo_set_matrix(c->cr, &m);
 }
 
@@ -186,7 +187,9 @@ void CGContextSetBlendMode(CGContextRef ref, CGBlendMode v) { STATE(ref); g->ble
 void CGContextSetShouldAntialias(CGContextRef ref, bool v) { STATE(ref); g->noAntialias = !v; }
 void CGContextSetAllowsAntialiasing(CGContextRef ref, bool v) { STATE(ref); g->noAntialias = !v; }
 void CGContextSetInterpolationQuality(CGContextRef ref, CGInterpolationQuality v) { STATE(ref); g->interpolation = v; }
-CGInterpolationQuality CGContextGetInterpolationQuality(CGContextRef c) { return c ? obj(c)->g->interpolation : kCGInterpolationDefault; }
+CGInterpolationQuality CGContextGetInterpolationQuality(CGContextRef c) {
+  return c ? obj(c)->g->interpolation : kCGInterpolationDefault;
+}
 void CGContextSetRenderingIntent(CGContextRef ref, CGColorRenderingIntent v) {}
 void CGContextSetShadowWithColor(CGContextRef ref, CGSize offset, CGFloat blur, CGColorRef color) {
   STATE(ref);
@@ -209,17 +212,27 @@ void CGContextConcatCTM(CGContextRef ref, CGAffineTransform t) {
   g->ctm = CGAffineTransformConcat(t, g->ctm);
   sync_matrix(c);
 }
-void CGContextScaleCTM(CGContextRef c, CGFloat sx, CGFloat sy) { CGContextConcatCTM(c, CGAffineTransformMakeScale(sx, sy)); }
-void CGContextTranslateCTM(CGContextRef c, CGFloat tx, CGFloat ty) { CGContextConcatCTM(c, CGAffineTransformMakeTranslation(tx, ty)); }
+void CGContextScaleCTM(CGContextRef c, CGFloat sx, CGFloat sy) {
+  CGContextConcatCTM(c, CGAffineTransformMakeScale(sx, sy));
+}
+void CGContextTranslateCTM(CGContextRef c, CGFloat tx, CGFloat ty) {
+  CGContextConcatCTM(c, CGAffineTransformMakeTranslation(tx, ty));
+}
 void CGContextRotateCTM(CGContextRef c, CGFloat angle) { CGContextConcatCTM(c, CGAffineTransformMakeRotation(angle)); }
 CGAffineTransform CGContextGetCTM(CGContextRef c) { return c ? obj(c)->g->ctm : CGAffineTransformIdentity; }
 CGAffineTransform CGContextGetUserSpaceToDeviceSpaceTransform(CGContextRef c) { return CGContextGetCTM(c); }
 static CGAffineTransform back(CGContextRef c) { return CGAffineTransformInvert(CGContextGetCTM(c)); }
-CGPoint CGContextConvertPointToDeviceSpace(CGContextRef c, CGPoint p) { return CGPointApplyAffineTransform(p, CGContextGetCTM(c)); }
+CGPoint CGContextConvertPointToDeviceSpace(CGContextRef c, CGPoint p) {
+  return CGPointApplyAffineTransform(p, CGContextGetCTM(c));
+}
 CGPoint CGContextConvertPointToUserSpace(CGContextRef c, CGPoint p) { return CGPointApplyAffineTransform(p, back(c)); }
-CGSize CGContextConvertSizeToDeviceSpace(CGContextRef c, CGSize s) { return CGSizeApplyAffineTransform(s, CGContextGetCTM(c)); }
+CGSize CGContextConvertSizeToDeviceSpace(CGContextRef c, CGSize s) {
+  return CGSizeApplyAffineTransform(s, CGContextGetCTM(c));
+}
 CGSize CGContextConvertSizeToUserSpace(CGContextRef c, CGSize s) { return CGSizeApplyAffineTransform(s, back(c)); }
-CGRect CGContextConvertRectToDeviceSpace(CGContextRef c, CGRect r) { return CGRectApplyAffineTransform(r, CGContextGetCTM(c)); }
+CGRect CGContextConvertRectToDeviceSpace(CGContextRef c, CGRect r) {
+  return CGRectApplyAffineTransform(r, CGContextGetCTM(c));
+}
 CGRect CGContextConvertRectToUserSpace(CGContextRef c, CGRect r) { return CGRectApplyAffineTransform(r, back(c)); }
 
 // ---- Path ----
@@ -283,7 +296,8 @@ bool CGContextPathContainsPoint(CGContextRef c, CGPoint pt, CGPathDrawingMode mo
   CGPathRef p = CGContextCopyPath(c);
   if (!p) return false;
   bool hit = false;
-  if (mode != kCGPathStroke) hit = CGPathContainsPoint(p, NULL, pt, mode == kCGPathEOFill || mode == kCGPathEOFillStroke);
+  if (mode != kCGPathStroke)
+    hit = CGPathContainsPoint(p, NULL, pt, mode == kCGPathEOFill || mode == kCGPathEOFillStroke);
   if (!hit && mode >= kCGPathStroke) {
     ApxGState *g = obj(c)->g;
     CGPathRef s = CGPathCreateCopyByStrokingPath(p, NULL, g->lineWidth, g->cap, g->join, g->miterLimit);
@@ -297,7 +311,8 @@ bool CGContextPathContainsPoint(CGContextRef c, CGPoint pt, CGPathDrawingMode mo
 // ---- Sources ----
 
 // One cell of a pattern as an image, and the matrix from pattern space to its pixels.
-static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, double sx, double sy, bool swapped, cairo_matrix_t *m) {
+static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, double sx, double sy, bool swapped,
+                                     cairo_matrix_t *m) {
   sx = fmin(fmax(sx, 0.01), 4096 / fmax(p->xStep, 1e-3));
   sy = fmin(fmax(sy, 0.01), 4096 / fmax(p->yStep, 1e-3));
   int w = (int)fmax(1, round(p->xStep * sx)), h = (int)fmax(1, round(p->yStep * sy));
@@ -362,7 +377,8 @@ static void set_source(cairo_t *cr, ApxCGColor *color, bool swapped, double alph
   double a = CGColorGetAlpha((CGColorRef)color) * alpha;
   if (a < 0.999) {
     // cairo has no source alpha for surfaces: fade a copy of the cell.
-    cairo_surface_t *faded = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(cell), cairo_image_surface_get_height(cell));
+    cairo_surface_t *faded = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(cell),
+                                                        cairo_image_surface_get_height(cell));
     cairo_t *f = cairo_create(faded);
     cairo_set_source_surface(f, cell, 0, 0);
     cairo_paint_with_alpha(f, a);
@@ -405,19 +421,27 @@ static void set_paint(ApxCGContext *c, cairo_t *cr, ApxCGColor *color, double al
 // ---- The painting pipeline: shadow, mask, blend mode ----
 
 static int cairo_op(CGBlendMode m) {
-  static const uint8_t ops[] = {
-      CAIRO_OPERATOR_OVER, CAIRO_OPERATOR_MULTIPLY, CAIRO_OPERATOR_SCREEN, CAIRO_OPERATOR_OVERLAY, CAIRO_OPERATOR_DARKEN,
-      CAIRO_OPERATOR_LIGHTEN, CAIRO_OPERATOR_COLOR_DODGE, CAIRO_OPERATOR_COLOR_BURN, CAIRO_OPERATOR_SOFT_LIGHT, CAIRO_OPERATOR_HARD_LIGHT,
-      CAIRO_OPERATOR_DIFFERENCE, CAIRO_OPERATOR_EXCLUSION, CAIRO_OPERATOR_HSL_HUE, CAIRO_OPERATOR_HSL_SATURATION, CAIRO_OPERATOR_HSL_COLOR,
-      CAIRO_OPERATOR_HSL_LUMINOSITY, CAIRO_OPERATOR_CLEAR, CAIRO_OPERATOR_SOURCE, CAIRO_OPERATOR_IN, CAIRO_OPERATOR_OUT, CAIRO_OPERATOR_ATOP,
-      CAIRO_OPERATOR_DEST_OVER, CAIRO_OPERATOR_DEST_IN, CAIRO_OPERATOR_DEST_OUT, CAIRO_OPERATOR_DEST_ATOP, CAIRO_OPERATOR_XOR,
-      CAIRO_OPERATOR_COLOR_BURN, CAIRO_OPERATOR_ADD};
+  static const uint8_t ops[] = {CAIRO_OPERATOR_OVER,        CAIRO_OPERATOR_MULTIPLY,
+                                CAIRO_OPERATOR_SCREEN,      CAIRO_OPERATOR_OVERLAY,
+                                CAIRO_OPERATOR_DARKEN,      CAIRO_OPERATOR_LIGHTEN,
+                                CAIRO_OPERATOR_COLOR_DODGE, CAIRO_OPERATOR_COLOR_BURN,
+                                CAIRO_OPERATOR_SOFT_LIGHT,  CAIRO_OPERATOR_HARD_LIGHT,
+                                CAIRO_OPERATOR_DIFFERENCE,  CAIRO_OPERATOR_EXCLUSION,
+                                CAIRO_OPERATOR_HSL_HUE,     CAIRO_OPERATOR_HSL_SATURATION,
+                                CAIRO_OPERATOR_HSL_COLOR,   CAIRO_OPERATOR_HSL_LUMINOSITY,
+                                CAIRO_OPERATOR_CLEAR,       CAIRO_OPERATOR_SOURCE,
+                                CAIRO_OPERATOR_IN,          CAIRO_OPERATOR_OUT,
+                                CAIRO_OPERATOR_ATOP,        CAIRO_OPERATOR_DEST_OVER,
+                                CAIRO_OPERATOR_DEST_IN,     CAIRO_OPERATOR_DEST_OUT,
+                                CAIRO_OPERATOR_DEST_ATOP,   CAIRO_OPERATOR_XOR,
+                                CAIRO_OPERATOR_COLOR_BURN,  CAIRO_OPERATOR_ADD};
   if (m == kCGBlendModePlusDarker) apx_gap("kCGBlendModePlusDarker: drawn as colour burn");
   return m >= 0 && m < (int)sizeof ops ? ops[m] : CAIRO_OPERATOR_OVER;
 }
 // Operators that in cairo also change what the shape does not cover; Core Graphics changes only what it covers.
 static bool unbounded(int op) {
-  return op == CAIRO_OPERATOR_IN || op == CAIRO_OPERATOR_OUT || op == CAIRO_OPERATOR_DEST_IN || op == CAIRO_OPERATOR_DEST_ATOP;
+  return op == CAIRO_OPERATOR_IN || op == CAIRO_OPERATOR_OUT || op == CAIRO_OPERATOR_DEST_IN ||
+         op == CAIRO_OPERATOR_DEST_ATOP;
 }
 
 static void box_blur(uint8_t *data, int n, int step, int radius, uint8_t *line) {
@@ -435,7 +459,8 @@ static void box_blur(uint8_t *data, int n, int step, int radius, uint8_t *line) 
 void ApxBlurA8(cairo_surface_t *s, double sigma) {
   if (!s || sigma < 0.3 || cairo_image_surface_get_format(s) != CAIRO_FORMAT_A8) return;
   cairo_surface_flush(s);
-  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), stride = cairo_image_surface_get_stride(s);
+  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
+      stride = cairo_image_surface_get_stride(s);
   uint8_t *p = cairo_image_surface_get_data(s), *line = malloc(w > h ? w : h);
   if (!p || !line) {
     free(line);
@@ -467,8 +492,8 @@ static void device_clip(cairo_t *cr, int out[4]) {
   out[2] = (int)fmin(ceil(x1), 32000), out[3] = (int)fmin(ceil(y1), 32000);
 }
 
-// Runs fn, which paints with cr's current operator, with the state's shadow, mask and blend mode. dirty: what it can touch,
-// in user space (null = anything). bounded: fn leaves pixels outside its shape alone whatever the operator is.
+// Runs fn, which paints with cr's current operator, with the state's shadow, mask and blend mode. dirty: what it can
+// touch, in user space (null = anything). bounded: fn leaves pixels outside its shape alone whatever the operator is.
 static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *ctx) {
   ApxGState *g = c->g;
   cairo_t *cr = c->cr;
@@ -498,13 +523,17 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
     // Only the part of the shape that can reach the clip, itself or by its shadow.
     int area[4] = {clip[0], clip[1], clip[2], clip[3]};
     if (shadowed) {
-      area[0] = (int)floor(fmin(clip[0], clip[0] - dx)) - spread, area[1] = (int)floor(fmin(clip[1], clip[1] - dy)) - spread;
-      area[2] = (int)ceil(fmax(clip[2], clip[2] - dx)) + spread, area[3] = (int)ceil(fmax(clip[3], clip[3] - dy)) + spread;
+      area[0] = (int)floor(fmin(clip[0], clip[0] - dx)) - spread,
+      area[1] = (int)floor(fmin(clip[1], clip[1] - dy)) - spread;
+      area[2] = (int)ceil(fmax(clip[2], clip[2] - dx)) + spread,
+      area[3] = (int)ceil(fmax(clip[3], clip[3] - dy)) + spread;
     }
     if (!CGRectIsNull(dirty)) {
       CGRect d = CGRectApplyAffineTransform(dirty, (CGAffineTransform){m.xx, m.yx, m.xy, m.yy, m.x0, m.y0});
-      area[0] = (int)fmax(area[0], floor(CGRectGetMinX(d)) - 1), area[1] = (int)fmax(area[1], floor(CGRectGetMinY(d)) - 1);
-      area[2] = (int)fmin(area[2], ceil(CGRectGetMaxX(d)) + 1), area[3] = (int)fmin(area[3], ceil(CGRectGetMaxY(d)) + 1);
+      area[0] = (int)fmax(area[0], floor(CGRectGetMinX(d)) - 1),
+      area[1] = (int)fmax(area[1], floor(CGRectGetMinY(d)) - 1);
+      area[2] = (int)fmin(area[2], ceil(CGRectGetMaxX(d)) + 1),
+      area[3] = (int)fmin(area[3], ceil(CGRectGetMaxY(d)) + 1);
     }
     int w = area[2] - area[0], h = area[3] - area[1];
     if (w > 0 && h > 0) {
@@ -529,12 +558,14 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
         if (g->mask) {
           cairo_t *cut = cairo_create(blur);
           cairo_set_operator(cut, CAIRO_OPERATOR_DEST_IN);
-          cairo_set_source_surface(cut, g->mask, g->maskX - (area[0] - spread + dx), g->maskY - (area[1] - spread + dy));
+          cairo_set_source_surface(cut, g->mask, g->maskX - (area[0] - spread + dx),
+                                   g->maskY - (area[1] - spread + dy));
           cairo_paint(cut);
           cairo_destroy(cut);
         }
         cairo_set_operator(cr, op == CAIRO_OPERATOR_CLEAR ? CAIRO_OPERATOR_DEST : op);
-        cairo_set_source_rgba(cr, c->swapped ? shade[2] : shade[0], shade[1], c->swapped ? shade[0] : shade[2], shade[3]);
+        cairo_set_source_rgba(cr, c->swapped ? shade[2] : shade[0], shade[1], c->swapped ? shade[0] : shade[2],
+                              shade[3]);
         if (unbounded(op)) {
           cairo_new_path(cr);
           cairo_rectangle(cr, area[0] - spread + dx, area[1] - spread + dy, pw, ph);
@@ -618,7 +649,8 @@ static void draw_shape(ApxCGContext *c, cairo_t *cr, void *ctx) {
 
 static void shape(ApxCGContext *c, const Shape *s) {
   CGRect box = s->rect ? CGRectStandardize(*s->rect)
-                       : CGRectApplyAffineTransform(CGPathGetBoundingBox((CGPathRef)s->path), CGAffineTransformInvert(c->g->ctm));
+                       : CGRectApplyAffineTransform(CGPathGetBoundingBox((CGPathRef)s->path),
+                                                    CGAffineTransformInvert(c->g->ctm));
   if (s->stroke && !CGRectIsNull(box)) {
     CGFloat out = fmax(c->g->lineWidth, 1) / 2 * (c->g->join == kCGLineJoinMiter ? fmax(c->g->miterLimit, 1.5) : 1.5);
     box = CGRectInset(box, -out, -out);
@@ -708,7 +740,8 @@ static void add_stops(cairo_pattern_t *p, ApxCGGradient *g, bool swapped) {
   const ApxStop *s = g->stops;
   int r = swapped ? 2 : 0, b = swapped ? 0 : 2;
   if (s[0].at > 0) cairo_pattern_add_color_stop_rgba(p, 0, s[0].rgba[r], s[0].rgba[1], s[0].rgba[b], s[0].rgba[3]);
-  for (size_t i = 0; i < g->count; i++) cairo_pattern_add_color_stop_rgba(p, s[i].at, s[i].rgba[r], s[i].rgba[1], s[i].rgba[b], s[i].rgba[3]);
+  for (size_t i = 0; i < g->count; i++)
+    cairo_pattern_add_color_stop_rgba(p, s[i].at, s[i].rgba[r], s[i].rgba[1], s[i].rgba[b], s[i].rgba[3]);
   s += g->count - 1;
   if (s->at < 1) cairo_pattern_add_color_stop_rgba(p, 1, s->rgba[r], s->rgba[1], s->rgba[b], s->rgba[3]);
 }
@@ -767,9 +800,11 @@ static void ramp(CGContextRef ref, Ramp *r) {
   paint(obj(ref), CGRectNull, true, draw_ramp, r);
 }
 void CGContextDrawLinearGradient(CGContextRef c, CGGradientRef g, CGPoint a, CGPoint b, CGGradientDrawingOptions o) {
-  ramp(c, &(Ramp){(ApxCGGradient *)g, a, b, 0, 0, false, o & kCGGradientDrawsBeforeStartLocation, o & kCGGradientDrawsAfterEndLocation});
+  ramp(c, &(Ramp){(ApxCGGradient *)g, a, b, 0, 0, false, o & kCGGradientDrawsBeforeStartLocation,
+                  o & kCGGradientDrawsAfterEndLocation});
 }
-void CGContextDrawRadialGradient(CGContextRef c, CGGradientRef g, CGPoint a, CGFloat r0, CGPoint b, CGFloat r1, CGGradientDrawingOptions o) {
+void CGContextDrawRadialGradient(CGContextRef c, CGGradientRef g, CGPoint a, CGFloat r0, CGPoint b, CGFloat r1,
+                                 CGGradientDrawingOptions o) {
   ramp(c, &(Ramp){(ApxCGGradient *)g, a, b, fmax(r0, 0), fmax(r1, 0), true, o & kCGGradientDrawsBeforeStartLocation,
                   o & kCGGradientDrawsAfterEndLocation});
 }
@@ -819,11 +854,14 @@ static void draw_picture(ApxCGContext *c, cairo_t *cr, void *ctx) {
   cairo_pattern_t *pattern = cairo_pattern_create_for_surface(s);
   cairo_matrix_t m;
   // Row 0 is at the top of the rectangle where y goes up. (With UIKit's y down, that is upside down, as on iOS.)
-  cairo_matrix_init(&m, w / p->rect.size.width, 0, 0, -h / p->rect.size.height, -p->rect.origin.x * w / p->rect.size.width,
+  cairo_matrix_init(&m, w / p->rect.size.width, 0, 0, -h / p->rect.size.height,
+                    -p->rect.origin.x * w / p->rect.size.width,
                     (p->rect.origin.y + p->rect.size.height) * h / p->rect.size.height);
   cairo_pattern_set_matrix(pattern, &m);
-  cairo_pattern_set_filter(pattern, c->g->interpolation == kCGInterpolationNone ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
-  cairo_pattern_set_extend(pattern, p->tiled ? CAIRO_EXTEND_REPEAT : CAIRO_EXTEND_PAD);  // PAD: no fading edges when enlarged
+  cairo_pattern_set_filter(pattern,
+                           c->g->interpolation == kCGInterpolationNone ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
+  cairo_pattern_set_extend(pattern,
+                           p->tiled ? CAIRO_EXTEND_REPEAT : CAIRO_EXTEND_PAD);  // PAD: no fading edges when enlarged
   cairo_save(cr);
   if (!p->tiled) {
     cairo_new_path(cr);
@@ -967,8 +1005,14 @@ static void set_space(ApxCGColorSpace **slot, ApxCGColor **color, CGColorSpaceRe
   set_color(color, c);
   CGColorRelease(c);
 }
-void CGContextSetFillColorSpace(CGContextRef ref, CGColorSpaceRef v) { STATE(ref); set_space(&g->fillSpace, &g->fill, v); }
-void CGContextSetStrokeColorSpace(CGContextRef ref, CGColorSpaceRef v) { STATE(ref); set_space(&g->strokeSpace, &g->stroke, v); }
+void CGContextSetFillColorSpace(CGContextRef ref, CGColorSpaceRef v) {
+  STATE(ref);
+  set_space(&g->fillSpace, &g->fill, v);
+}
+void CGContextSetStrokeColorSpace(CGContextRef ref, CGColorSpaceRef v) {
+  STATE(ref);
+  set_space(&g->strokeSpace, &g->stroke, v);
+}
 void CGContextSetFillColor(CGContextRef ref, const CGFloat *v) {
   STATE(ref);
   CGColorRef color = CGColorCreate((CGColorSpaceRef)g->fillSpace, v);
@@ -989,8 +1033,14 @@ static void set_pattern(ApxCGColorSpace *space, ApxCGColor **slot, CGPatternRef 
   CGColorRelease(color);
   CGColorSpaceRelease(made);
 }
-void CGContextSetFillPattern(CGContextRef ref, CGPatternRef p, const CGFloat *v) { STATE(ref); set_pattern(g->fillSpace, &g->fill, p, v); }
-void CGContextSetStrokePattern(CGContextRef ref, CGPatternRef p, const CGFloat *v) { STATE(ref); set_pattern(g->strokeSpace, &g->stroke, p, v); }
+void CGContextSetFillPattern(CGContextRef ref, CGPatternRef p, const CGFloat *v) {
+  STATE(ref);
+  set_pattern(g->fillSpace, &g->fill, p, v);
+}
+void CGContextSetStrokePattern(CGContextRef ref, CGPatternRef p, const CGFloat *v) {
+  STATE(ref);
+  set_pattern(g->strokeSpace, &g->stroke, p, v);
+}
 void CGContextSetPatternPhase(CGContextRef ref, CGSize v) { STATE(ref); g->patternPhase = v; }
 
 static void components(ApxCGColorSpace **space, ApxCGColor **slot, CGColorSpaceRef made, const CGFloat *v) {
@@ -1084,8 +1134,8 @@ static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
   cairo_restore(cr);
 }
 
-void ApxCGContextDrawText(CGContextRef ref, ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x, CGFloat baseline, CGFloat spacing,
-                          bool stroke) {
+void ApxCGContextDrawText(CGContextRef ref, ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
+                          CGFloat baseline, CGFloat spacing, bool stroke) {
   if (!ref || !font || !n) return;
   Run r = {font, size, x, baseline, spacing, text, n, false, stroke, false};
   double width = apx_text_width(font, size, text, n, NULL) + fabs(spacing) * n;
@@ -1093,8 +1143,14 @@ void ApxCGContextDrawText(CGContextRef ref, ApxFont *font, CGFloat size, const u
 }
 
 void CGContextSetCharacterSpacing(CGContextRef ref, CGFloat v) { STATE(ref); g->spacing = v; }
-void CGContextSetTextPosition(CGContextRef ref, CGFloat x, CGFloat y) { STATE(ref); c->textMatrix.tx = x; c->textMatrix.ty = y; }
-CGPoint CGContextGetTextPosition(CGContextRef c) { return c ? CGPointMake(obj(c)->textMatrix.tx, obj(c)->textMatrix.ty) : CGPointZero; }
+void CGContextSetTextPosition(CGContextRef ref, CGFloat x, CGFloat y) {
+  STATE(ref);
+  c->textMatrix.tx = x;
+  c->textMatrix.ty = y;
+}
+CGPoint CGContextGetTextPosition(CGContextRef c) {
+  return c ? CGPointMake(obj(c)->textMatrix.tx, obj(c)->textMatrix.ty) : CGPointZero;
+}
 void CGContextSetTextMatrix(CGContextRef ref, CGAffineTransform t) { STATE(ref); c->textMatrix = t; }
 CGAffineTransform CGContextGetTextMatrix(CGContextRef c) { return c ? obj(c)->textMatrix : CGAffineTransformIdentity; }
 void CGContextSetTextDrawingMode(CGContextRef ref, CGTextDrawingMode v) { STATE(ref); g->textMode = v; }
@@ -1113,16 +1169,20 @@ void CGContextSelectFont(CGContextRef ref, const char *name, CGFloat size, CGTex
   CGFontRelease(f);
 }
 
-// Text at the text matrix, y up in its own space: what Core Text and the old text functions draw. Moves the text position.
+// Text at the text matrix, y up in its own space: what Core Text and the old text functions draw. Moves the text
+// position.
 void ApxCGContextShowText(CGContextRef ref, ApxFont *font, CGFloat size, const uint16_t *text, size_t n) {
   STATE(ref);
   if (!font || !n) return;
   CGTextDrawingMode mode = g->textMode;
-  bool fill = mode == kCGTextFill || mode == kCGTextFillStroke || mode == kCGTextFillClip || mode == kCGTextFillStrokeClip;
-  bool stroke = mode == kCGTextStroke || mode == kCGTextFillStroke || mode == kCGTextStrokeClip || mode == kCGTextFillStrokeClip;
+  bool fill =
+      mode == kCGTextFill || mode == kCGTextFillStroke || mode == kCGTextFillClip || mode == kCGTextFillStrokeClip;
+  bool stroke =
+      mode == kCGTextStroke || mode == kCGTextFillStroke || mode == kCGTextStrokeClip || mode == kCGTextFillStrokeClip;
   if (mode >= kCGTextFillClip) apx_gap("CGContextSetTextDrawingMode: clipping to text");
   double width = apx_text_width(font, size, text, n, NULL);
-  CGRect box = CGRectApplyAffineTransform(CGRectMake(-size, -size, width + g->spacing * n + 2 * size, 3 * size), c->textMatrix);
+  CGRect box =
+      CGRectApplyAffineTransform(CGRectMake(-size, -size, width + g->spacing * n + 2 * size, 3 * size), c->textMatrix);
   for (int pass = 0; pass < 2; pass++)
     if (pass ? stroke : fill) {
       Run r = {font, size, 0, 0, g->spacing, text, n, true, pass == 1, true};

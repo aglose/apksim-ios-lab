@@ -52,5 +52,30 @@ void objc_enumerationMutation(id);
 void objc_setEnumerationMutationHandler(void (*)(id));
 void *objc_autoreleasePoolPush(void);
 void objc_autoreleasePoolPop(void *);
+// The rest of Apple's list.
+BOOL object_isClass(id), class_addProperty(Class, const char *name, const objc_property_attribute_t *, unsigned count), sel_isMapped(SEL);
+void class_replaceProperty(Class, const char *name, const objc_property_attribute_t *, unsigned count);
+objc_property_attribute_t *property_copyAttributeList(objc_property_t, unsigned *);
+Ivar class_getClassVariable(Class, const char *);
+const char *class_getImageName(Class), **objc_copyImageNames(unsigned *), **objc_copyClassNamesForImage(const char *image, unsigned *);
+const uint8_t *class_getIvarLayout(Class), *class_getWeakIvarLayout(Class);
+void class_setIvarLayout(Class, const uint8_t *), class_setWeakIvarLayout(Class, const uint8_t *), object_setIvarWithStrongDefault(id, Ivar, id);
+int class_getVersion(Class);
+void class_setVersion(Class, int);
+Class class_setSuperclass(Class, Class), objc_duplicateClass(Class, const char *name, size_t extra), objc_getRequiredClass(const char *), objc_getFutureClass(const char *);
+typedef BOOL (*objc_hook_getClass)(const char *name, Class *out);
+void objc_setHook_getClass(objc_hook_getClass, objc_hook_getClass *old);
+void objc_enumerateClasses(const void *image, const char *name_prefix, Protocol *conforming_to, Class subclassing, __attribute__((noescape)) void (^)(Class, BOOL *stop));
+void method_getReturnType(Method, char *, size_t), method_getArgumentType(Method, unsigned, char *, size_t);
+struct objc_method_description *method_getDescription(Method);
+Protocol *__unsafe_unretained *objc_copyProtocolList(unsigned *), *__unsafe_unretained *protocol_copyProtocolList(Protocol *, unsigned *);
+objc_property_t protocol_getProperty(Protocol *, const char *name, BOOL required, BOOL instance), *protocol_copyPropertyList2(Protocol *, unsigned *, BOOL required, BOOL instance);
+Protocol *objc_allocateProtocol(const char *) __attribute__((ns_returns_retained));
+void objc_registerProtocol(Protocol *), protocol_addMethodDescription(Protocol *, SEL, const char *types, BOOL required, BOOL instance), protocol_addProtocol(Protocol *, Protocol *), protocol_addProperty(Protocol *, const char *name, const objc_property_attribute_t *, unsigned count, BOOL required, BOOL instance);
+#if !defined(__OBJC__) || !__has_feature(objc_arc)
+id object_copy(id, size_t);
+Ivar object_getInstanceVariable(id, const char *, void **), object_setInstanceVariable(id, const char *, void *);
+void *object_getIndexedIvars(id);
+#endif
 __END_DECLS
 #endif
