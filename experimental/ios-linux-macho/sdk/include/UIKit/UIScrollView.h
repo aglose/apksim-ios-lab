@@ -64,6 +64,7 @@ UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNorm
 @property(nonatomic, readonly, getter=isZooming) BOOL zooming;
 @property(nonatomic, readonly, getter=isZoomBouncing) BOOL zoomBouncing;
 @property(nonatomic) BOOL scrollsToTop;
+@property(nonatomic) BOOL transfersHorizontalScrollingToParent, transfersVerticalScrollingToParent;
 @property(nonatomic, readonly) UIPanGestureRecognizer *panGestureRecognizer;
 @property(nonatomic, readonly) UIPinchGestureRecognizer *pinchGestureRecognizer;
 @property(nonatomic, readonly) UIGestureRecognizer *directionalPressGestureRecognizer;

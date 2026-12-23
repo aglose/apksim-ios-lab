@@ -123,7 +123,7 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
   unsigned _bounces : 1, _bounceX : 1, _bounceY : 1, _lockable : 1, _paging : 1, _off : 1, _hideV : 1, _hideH : 1,
       _noDelay : 1, _noCancel : 1, _trackingNow : 1, _draggingNow : 1, _deceleratingNow : 1, _animatingNow : 1,
       _zoomingNow : 1, _noZoomBounce : 1, _insetting : 1, _noTop : 1, _zoomBounce : 1, _holdsLoop : 1,
-      _moving : 1;
+      _moving : 1, _keepsAcross : 1, _keepsDown : 1;
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
@@ -456,6 +456,18 @@ static CGPoint inside(CGPoint p, CGRect r) {
 - (void)setScrollsToTop:(BOOL)on {
   _noTop = !on;
 }
+- (BOOL)transfersHorizontalScrollingToParent {
+  return !_keepsAcross;
+}
+- (void)setTransfersHorizontalScrollingToParent:(BOOL)on {
+  _keepsAcross = !on;
+}
+- (BOOL)transfersVerticalScrollingToParent {
+  return !_keepsDown;
+}
+- (void)setTransfersVerticalScrollingToParent:(BOOL)on {
+  _keepsDown = !on;
+}
 - (BOOL)isTracking {
   return _trackingNow;
 }
@@ -493,6 +505,25 @@ static CGPoint inside(CGPoint p, CGRect r) {
   if (down) return r.size.height > 0.01 || (_bounces && _bounceY);
   return r.size.width > 0.01 || (_bounces && _bounceX);
 }
+// At an end of its content it leaves the finger to a scroll view around it, if that can go on in this direction and the
+// two do not follow the finger together.
+- (BOOL)_apxLeaves:(CGPoint)d down:(BOOL)down {
+  if (down ? _keepsDown : _keepsAcross) return NO;
+  double by = down ? d.y : d.x;
+  if ([self _apxRoom:down back:by > 0]) return NO;
+  for (UIView *v = _superview; v; v = v->_superview) {
+    if (![v isKindOfClass:[UIScrollView class]]) continue;
+    UIScrollView *s = (UIScrollView *)v;
+    if (!s->_off && [s _apxRoom:down back:by > 0]) return !ApxGoTogether(_pan, s->_pan);
+  }
+  return NO;
+}
+- (BOOL)_apxRoom:(BOOL)down back:(BOOL)back {
+  CGRect r = [self _apxRange];
+  CGPoint o = self.contentOffset;
+  double at = down ? o.y : o.x, low = down ? r.origin.y : r.origin.x, size = down ? r.size.height : r.size.width;
+  return back ? at > low + 0.5 : at < low + size - 0.5;
+}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
   if (g != _pan) return [super gestureRecognizerShouldBegin:g];
   if (_off || _zoomingNow) return NO;
@@ -502,6 +533,7 @@ static CGPoint inside(CGPoint p, CGRect r) {
                             : !down && !(across && fabs(d.x) > fabs(d.y) * 0.7)) {
     return NO;
   }
+  if ([self _apxLeaves:d down:fabs(d.x) > fabs(d.y) ? !across : down]) return NO;
   // Content that is being touched keeps the finger unless it may be taken away.
   for (UITouch *t in _pan->_seen) {
     if (!t->_beganSent || t->_viewDone || t->_view == self) continue;
@@ -909,16 +941,18 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   [self _apxZoom:fmin(_maxZoom, fmax(_minZoom, scale)) about:[self _apxMiddle] animated:animated];
 }
 - (void)_apxZoom:(double)scale about:(CGPoint)point animated:(BOOL)animated {
+  [self _apxZoom:[self _apxZoomed] animated:animated by:^{ [self _apxZoomTo:scale about:point]; }];
+}
+- (void)_apxZoom:(UIView *)v animated:(BOOL)animated by:(void (^)(void))go {
   id<UIScrollViewDelegate> d = _scrollDelegate;
-  UIView *v = [self _apxZoomed];
   if (!animated || !_window) {
-    [self _apxZoomTo:scale about:point];
+    go();
     return;
   }
   if ([d respondsToSelector:@selector(scrollViewWillBeginZooming:withView:)])
     [d scrollViewWillBeginZooming:self withView:v];
   [UIView animateWithDuration:0.3
-      animations:^{ [self _apxZoomTo:scale about:point]; }
+      animations:go
       completion:^(BOOL finished) {
         self->_zoomBounce = 0;
         id<UIScrollViewDelegate> e = self->_scrollDelegate;
@@ -932,13 +966,11 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   if (!v || rect.size.width <= 0 || rect.size.height <= 0) return;
   CGSize s = self.bounds.size;
   double scale = fmin(_maxZoom, fmax(_minZoom, fmin(s.width / rect.size.width, s.height / rect.size.height)));
-  void (^go)(void) = ^{
+  [self _apxZoom:v animated:animated by:^{
     [self _apxZoomTo:scale about:[self _apxMiddle]];
     CGPoint middle = CGPointMake(CGRectGetMidX(rect) * scale - s.width / 2, CGRectGetMidY(rect) * scale - s.height / 2);
     [self _apxSetOffset:inside(middle, [self _apxRange])];
-  };
-  if (animated && _window) [UIView animateWithDuration:0.3 animations:go];
-  else go();
+  }];
 }
 - (void)_apxPinch:(UIPinchGestureRecognizer *)pinch {
   id<UIScrollViewDelegate> d = _scrollDelegate;

@@ -56,7 +56,7 @@ static const double ROW = 32, HEIGHT = 216, MARGIN = 9;
     self.alwaysBounceVertical = YES;
     self.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.decelerationRate = 0.994;
-    self.scrollsToTop = NO;
+    self.scrollsToTop = self.transfersVerticalScrollingToParent = NO;
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
   }
   return self;

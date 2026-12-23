@@ -273,6 +273,14 @@ def check(app):
     same("a page", page[-1:], ["at 393,0"])
     same("not far enough for a page", events(app, f"drag {px(300, 400, 260, 400)} 300")[-1:], ["at 393,0"])
 
+    # One in another that goes the same way: at its end, a new drag is for the other.
+    left, right = f"swipe {px(300, 300, 100, 300)} 150", f"swipe {px(100, 300, 300, 300)} 150"
+    screen(app, "inside")
+    same("one in another", [events(app, way)[-1] for way in (left, left, right, right, left)],
+         ["at 207,0", "at 393,0", "at 0,0", "at 0,0", "at 207,0"])
+    screen(app, "insideKeeps")
+    same("one that keeps what is beyond its end", [events(app, left)[-1] for _ in range(2)], ["at 207,0"] * 2)
+
     screen(app, "zoom")
     zoomed = events(app, f"pinch {px(196, 400, 80, 240)} 300")
     app.expect(zoomed[:1] == ["willBeginZooming"] and zoomed[-1].startswith("didEndZooming ") and

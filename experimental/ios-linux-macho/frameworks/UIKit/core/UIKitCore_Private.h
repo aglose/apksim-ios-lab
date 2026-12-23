@@ -112,6 +112,7 @@ NSArray<UIWindow *> *apx_app_windows(void);
 extern NSMutableArray<UIWindow *> *ApxWindows;  // visible ones, bottom to top
 extern __weak UIWindow *ApxKeyWindow;
 UIResponder *ApxFirstResponder(void);
+BOOL ApxGoTogether(UIGestureRecognizer *a, UIGestureRecognizer *b);  // what their delegates say
 UIWindow *ApxMainWindow(void);  // the key window, else the topmost ordinary one
 void ApxAppBackground(void);
 void ApxAppForeground(void);

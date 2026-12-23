@@ -383,6 +383,18 @@ static NSString *stateName(UIGestureRecognizerState s) {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];
   s.pagingEnabled = YES;
 }
+- (void)insideScreen {  // a wide one in the first of three pages
+  UIScrollView *pages = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 3, 600)],
+               *s = [self scroller:CGRectMake(0, 100, 393, 400) content:CGSizeMake(600, 400)];
+  pages.pagingEnabled = YES;
+  s.backgroundColor = [UIColor cyanColor];
+  [pages addSubview:s];
+  _helper = s;
+}
+- (void)insideKeepsScreen {
+  [self insideScreen];
+  ((UIScrollView *)_helper).transfersHorizontalScrollingToParent = NO;
+}
 - (void)zoomScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 600)];
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 393, 600)];

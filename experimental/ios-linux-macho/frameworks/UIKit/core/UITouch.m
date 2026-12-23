@@ -356,14 +356,14 @@ static BOOL share(UIGestureRecognizer *a, UIGestureRecognizer *b) {
   }
   return NO;
 }
-static BOOL together(UIGestureRecognizer *a, UIGestureRecognizer *b) {
+BOOL ApxGoTogether(UIGestureRecognizer *a, UIGestureRecognizer *b) {
   id<UIGestureRecognizerDelegate> d = a->_delegate, e = b->_delegate;
   SEL s = @selector(gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:);
   return ([d respondsToSelector:s] && [d gestureRecognizer:a shouldRecognizeSimultaneouslyWithGestureRecognizer:b]) ||
          ([e respondsToSelector:s] && [e gestureRecognizer:b shouldRecognizeSimultaneouslyWithGestureRecognizer:a]);
 }
 static BOOL prevents(UIGestureRecognizer *a, UIGestureRecognizer *b) {
-  return [a canPreventGestureRecognizer:b] && [b canBePreventedByGestureRecognizer:a] && !together(a, b);
+  return [a canPreventGestureRecognizer:b] && [b canBePreventedByGestureRecognizer:a] && !ApxGoTogether(a, b);
 }
 static BOOL mayBegin(UIGestureRecognizer *g) {
   UITouch *t = g->_seen.firstObject;

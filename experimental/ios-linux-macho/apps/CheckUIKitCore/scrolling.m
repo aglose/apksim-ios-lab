@@ -13,6 +13,10 @@
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s { [Calls add:@"ended"]; }
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)s { return _zoomed; }
 - (void)scrollViewDidZoom:(UIScrollView *)s { [Calls add:@"zoom"]; }
+- (void)scrollViewWillBeginZooming:(UIScrollView *)s withView:(UIView *)v { [Calls add:@"zooms"]; }
+- (void)scrollViewDidEndZooming:(UIScrollView *)s withView:(UIView *)v atScale:(CGFloat)scale {
+  [Calls add:[NSString stringWithFormat:@"zoomed to %g", scale]];
+}
 @end
 
 // A control that refreshes holds the content down; however it goes away, the content comes up again.
@@ -181,4 +185,14 @@ void scrolling(void) {
   [s zoomToRect:CGRectMake(100, 100, 150, 200) animated:NO];
   NEAR(s.zoomScale, 2, 1e-6, "zoomToRect:");
   POINT(s.contentOffset, 200, 200, "offset of zoomToRect:");
+  [Calls take];
+  [s zoomToRect:CGRectMake(0, 0, 300, 400) animated:YES];
+  NSMutableArray<NSString *> *told = [NSMutableArray array];
+  spinUntil(^{
+    NSString *some = [Calls take];
+    if (some.length) [told addObject:some];
+    return [told.lastObject containsString:@"zoomed"];
+  });
+  NSString *all = [told componentsJoinedByString:@" "];
+  CHECK([all hasPrefix:@"zooms "] && [all hasSuffix:@" zoomed to 1"], "zoomToRect:animated:", "%s", all.UTF8String);
 }
