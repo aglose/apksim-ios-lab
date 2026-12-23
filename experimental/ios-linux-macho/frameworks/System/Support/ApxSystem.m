@@ -1,4 +1,5 @@
 #import "ApxSystem_Private.h"
+#import <objc/runtime.h>
 #include "UIKitCore_Private.h"
 #include <os/lock.h>
 
@@ -208,4 +209,45 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
   if (!gAlerts) gAlerts = [NSMutableArray array];
   [gAlerts addObject:show];
   if (gAlerts.count == 1) show();
+}
+
+// ---- Placeholders ----
+@interface ApxPressTarget : NSObject
+@property(nonatomic, copy) void (^press)(void);
+@end
+@implementation ApxPressTarget
+- (void)run { _press(); }
+@end
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text, void (^press)(void)) {
+  UIView *v = vc.view;
+  v.backgroundColor = UIColor.systemBackgroundColor;
+  ApxPressTarget *target = [ApxPressTarget new];
+  target.press = press;
+  static char key;
+  objc_setAssociatedObject(vc, &key, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectZero];
+  UINavigationItem *item = [[UINavigationItem alloc] initWithTitle:title];
+  item.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:button style:UIBarButtonItemStyleDone target:target action:@selector(run)];
+  bar.items = @[ item ];
+  UIView *body = content;
+  if (!body) {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.numberOfLines = 0;
+    label.textAlignment = NSTextAlignmentCenter;
+    label.textColor = UIColor.secondaryLabelColor;
+    body = label;
+  }
+  for (UIView *one in @[ body, bar ]) {
+    one.translatesAutoresizingMaskIntoConstraints = NO;
+    [v addSubview:one];
+    [one.leadingAnchor constraintEqualToAnchor:v.leadingAnchor].active = YES;
+    [one.trailingAnchor constraintEqualToAnchor:v.trailingAnchor].active = YES;
+  }
+  [bar.topAnchor constraintEqualToAnchor:v.safeAreaLayoutGuide.topAnchor].active = YES;
+  [body.topAnchor constraintEqualToAnchor:bar.bottomAnchor].active = YES;
+  [body.bottomAnchor constraintEqualToAnchor:v.bottomAnchor].active = YES;
+}
+void ApxDismiss(UIViewController *vc) {
+  if (vc.presentingViewController) [vc.presentingViewController dismissViewControllerAnimated:YES completion:nil];
 }

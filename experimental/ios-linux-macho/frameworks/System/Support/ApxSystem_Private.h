@@ -37,6 +37,12 @@ void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *wha
 @end
 void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *buttons, void (^done)(NSInteger index));
 
+// Fills the view of a controller that stands for a part of the system: a bar with a title and a button on the left, and
+// below it `content`, or a text in the middle.
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text, void (^press)(void));
+// Dismisses it if it is presented.
+void ApxDismiss(UIViewController *vc);
+
 // Calls `changed` on the main thread when a launch parameter gets another value through a control command.
 void ApxParameterObserve(NSString *key, void (^changed)(void));
 #endif
