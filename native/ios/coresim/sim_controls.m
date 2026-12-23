@@ -519,7 +519,8 @@ static int handle_command_locked(ApksimSimControls *c,
     if (sim_capture_wait_settle(c->capture, max_ms, quiet_ms)) {
       snprintf(reply_buf, reply_cap, "settled");
     } else {
-      snprintf(reply_buf, reply_cap, "error: not settled within %d ms: framebuffer still updating", max_ms);
+      snprintf(reply_buf, reply_cap, "error: not settled within %d ms: the screen still changes or cannot be read",
+               max_ms);
     }
     return 0;
   }
