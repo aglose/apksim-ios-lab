@@ -27,7 +27,9 @@ COPY experimental/ios-linux-macho/ ./
 RUN python3 build.py frameworks apps && python3 tests/headers.py && python3 tests/host.py build
 
 # Apps that use open-source libraries, whose sources (checked by SHA-256) are a layer that only fetch.py changes.
-FROM tools AS libraries
+FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS libraries
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /src/experimental/ios-linux-macho
 COPY experimental/ios-linux-macho/thirdparty/fetch.py thirdparty/
 RUN python3 thirdparty/fetch.py build/thirdparty/src
 
