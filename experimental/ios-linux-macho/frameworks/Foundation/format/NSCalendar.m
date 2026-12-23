@@ -143,6 +143,12 @@ COMPONENT(yearForWeekOfYear, setYearForWeekOfYear, iYearForWeekOfYear)
 }
 @end
 
+// A date's time, within the 4.7 million years around now that the calendar's sums hold for.
+static double time_of(NSDate *date) {
+  double t = date.timeIntervalSinceReferenceDate;
+  return t != t ? 0 : MAX(MIN(t, 1.5e14), -1.5e14);
+}
+
 @implementation NSCalendar
 
 // The first day of the week that is "week 1" of a period starting at day start.
@@ -290,7 +296,7 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
 - (NSDateComponents *)components:(NSCalendarUnit)flags fromDate:(NSDate *)date {
   if (!date) return nil;
   NSDateComponents *c = [[NSDateComponents alloc] init];
-  APXFields f = APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone);
+  APXFields f = APXFieldsAt(time_of(date), _zone);
   if (flags & NSCalendarUnitEra) c->_v[iEra] = f.year > 0;
   if (flags & NSCalendarUnitYear) c->_v[iYear] = era_year(f.year);
   if (flags & NSCalendarUnitMonth) c->_v[iMonth] = f.month, c->_leapSet = YES;
@@ -324,7 +330,7 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
   return [c components:all fromDate:date];
 }
 - (void)getEra:(NSInteger *)era year:(NSInteger *)year month:(NSInteger *)month day:(NSInteger *)day fromDate:(NSDate *)date {
-  APXFields f = APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone);
+  APXFields f = APXFieldsAt(time_of(date), _zone);
   if (era) *era = f.year > 0;
   if (year) *year = era_year(f.year);
   if (month) *month = f.month;
@@ -347,7 +353,7 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
          second:(NSInteger *)second
      nanosecond:(NSInteger *)nanosecond
        fromDate:(NSDate *)date {
-  APXFields f = APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone);
+  APXFields f = APXFieldsAt(time_of(date), _zone);
   if (hour) *hour = f.hour;
   if (minute) *minute = f.minute;
   if (second) *second = f.second;
@@ -440,7 +446,7 @@ static double add_unit(NSCalendar *c, double t, long n, NSCalendarUnit unit, BOO
   if (unit == NSCalendarUnitYear || unit == NSCalendarUnitMonth || unit == NSCalendarUnitQuarter) {
     long y = f.year, m = f.month - 1;
     if (unit == NSCalendarUnitYear) {
-      y += f.year > 0 ? n : -n;
+      y += n;
     } else {
       m += unit == NSCalendarUnitQuarter ? n * 3 : n;
       if (!wrap) y += APXFloorDiv(m, 12);
@@ -478,11 +484,11 @@ static double add_unit(NSCalendar *c, double t, long n, NSCalendarUnit unit, BOO
   return APXReferenceFromLocal((double)days * 86400 + clock, c->_zone, NO) + (t - floor(t));
 }
 - (NSDate *)apx_adding:(long)n unit:(NSCalendarUnit)unit to:(NSDate *)date {
-  return [NSDate dateWithTimeIntervalSinceReferenceDate:add_unit(self, date.timeIntervalSinceReferenceDate, n, unit, NO)];
+  return [NSDate dateWithTimeIntervalSinceReferenceDate:add_unit(self, time_of(date), n, unit, NO)];
 }
 - (NSDate *)dateByAddingUnit:(NSCalendarUnit)unit value:(NSInteger)value toDate:(NSDate *)date options:(NSCalendarOptions)options {
   if (!date) return nil;
-  return [NSDate dateWithTimeIntervalSinceReferenceDate:add_unit(self, date.timeIntervalSinceReferenceDate, value, unit,
+  return [NSDate dateWithTimeIntervalSinceReferenceDate:add_unit(self, time_of(date), value, unit,
                                                                  (options & NSCalendarWrapComponents) != 0)];
 }
 
@@ -492,7 +498,7 @@ static const int largest_first[] = {iYear, iYearForWeekOfYear, iQuarter, iMonth,
 
 - (NSDate *)dateByAddingComponents:(NSDateComponents *)comps toDate:(NSDate *)date options:(NSCalendarOptions)options {
   if (!date || !comps) return nil;
-  double t = date.timeIntervalSinceReferenceDate;
+  double t = time_of(date);
   EACH_UNIT(k) {
     int i = largest_first[k];
     if (comps->_v[i] != UNDEFINED) t = add_unit(self, t, comps->_v[i], component_units[i], (options & NSCalendarWrapComponents) != 0);
@@ -506,7 +512,7 @@ static const int largest_first[] = {iYear, iYearForWeekOfYear, iQuarter, iMonth,
                          options:(NSCalendarOptions)options {
   if (!start || !end) return nil;
   NSDateComponents *out = [NSDateComponents new];
-  double t = start.timeIntervalSinceReferenceDate, to = end.timeIntervalSinceReferenceDate;
+  double t = time_of(start), to = time_of(end);
   int sign = to >= t ? 1 : -1;
   if (flags & NSCalendarUnitEra) out.era = 0;
   if (flags & NSCalendarUnit_week) flags |= NSCalendarUnitWeekOfYear;
@@ -576,14 +582,14 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
 }
 - (BOOL)rangeOfUnit:(NSCalendarUnit)unit startDate:(NSDate **)datep interval:(NSTimeInterval *)tip forDate:(NSDate *)date {
   double start, length;
-  if (!date || !unit_around(self, unit, date.timeIntervalSinceReferenceDate, &start, &length)) return NO;
+  if (!date || !unit_around(self, unit, time_of(date), &start, &length)) return NO;
   if (datep) *datep = [NSDate dateWithTimeIntervalSinceReferenceDate:start];
   if (tip) *tip = length;
   return YES;
 }
 - (NSDate *)startOfDayForDate:(NSDate *)date {
   double start, length;
-  unit_around(self, NSCalendarUnitDay, date.timeIntervalSinceReferenceDate, &start, &length);
+  unit_around(self, NSCalendarUnitDay, time_of(date), &start, &length);
   return [NSDate dateWithTimeIntervalSinceReferenceDate:start];
 }
 
@@ -620,9 +626,9 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
 - (NSRange)rangeOfUnit:(NSCalendarUnit)smaller inUnit:(NSCalendarUnit)larger forDate:(NSDate *)date {
   NSRange none = NSMakeRange(NSNotFound, 0);
   if (!date) return none;
-  APXFields f = APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone);
+  APXFields f = APXFieldsAt(time_of(date), _zone);
   double start, length;
-  if (!unit_around(self, larger, date.timeIntervalSinceReferenceDate, &start, &length)) return none;
+  if (!unit_around(self, larger, time_of(date), &start, &length)) return none;
   long a = APXFieldsAt(start, _zone).days, days = lround(length / 86400);
   switch (smaller) {
     case NSCalendarUnitSecond:
@@ -660,7 +666,7 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
 }
 
 - (NSUInteger)ordinalityOfUnit:(NSCalendarUnit)smaller inUnit:(NSCalendarUnit)larger forDate:(NSDate *)date {
-  double t = date.timeIntervalSinceReferenceDate, start, length, seconds = unit_seconds(smaller);
+  double t = time_of(date), start, length, seconds = unit_seconds(smaller);
   if (!date || smaller == larger || !unit_around(self, larger, t, &start, &length)) return NSNotFound;
   if (seconds) return length < seconds ? NSNotFound : (NSUInteger)floor((t - start) / seconds) + 1;
   if (!(larger & LARGER_THAN_DAY)) return NSNotFound;
@@ -684,7 +690,7 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
 
 // ---- Comparing ----
 - (NSComparisonResult)compareDate:(NSDate *)a toDate:(NSDate *)b toUnitGranularity:(NSCalendarUnit)unit {
-  double x = a.timeIntervalSinceReferenceDate, y = b.timeIntervalSinceReferenceDate, length;
+  double x = time_of(a), y = time_of(b), length;
   if (!unit_around(self, unit, x, &x, &length) || !unit_around(self, unit, y, &y, &length)) return [a compare:b];
   return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
 }
@@ -693,7 +699,7 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
 }
 - (BOOL)isDate:(NSDate *)a inSameDayAsDate:(NSDate *)b { return [self isDate:a equalToDate:b toUnitGranularity:NSCalendarUnitDay]; }
 - (long)apx_daysFromToday:(NSDate *)date {
-  return APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone).days - APXFieldsAt(CFAbsoluteTimeGetCurrent(), _zone).days;
+  return APXFieldsAt(time_of(date), _zone).days - APXFieldsAt(CFAbsoluteTimeGetCurrent(), _zone).days;
 }
 - (BOOL)isDateInToday:(NSDate *)date { return [self apx_daysFromToday:date] == 0; }
 - (BOOL)isDateInYesterday:(NSDate *)date { return [self apx_daysFromToday:date] == -1; }
@@ -705,10 +711,10 @@ static BOOL is_weekend(NSCalendar *c, int weekday) {
   return from <= to ? weekday >= from && weekday <= to : weekday >= from || weekday <= to;
 }
 - (BOOL)isDateInWeekend:(NSDate *)date {
-  return is_weekend(self, APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone).weekday);
+  return is_weekend(self, APXFieldsAt(time_of(date), _zone).weekday);
 }
 - (BOOL)rangeOfWeekendStartDate:(NSDate **)datep interval:(NSTimeInterval *)tip containingDate:(NSDate *)date {
-  long days = APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone).days, end = days + 1;
+  long days = APXFieldsAt(time_of(date), _zone).days, end = days + 1;
   if (!is_weekend(self, APXWeekday(days))) return NO;
   while (is_weekend(self, APXWeekday(days - 1))) days--;
   while (is_weekend(self, APXWeekday(end))) end++;
@@ -718,7 +724,7 @@ static BOOL is_weekend(NSCalendar *c, int weekday) {
   return YES;
 }
 - (BOOL)nextWeekendStartDate:(NSDate **)datep interval:(NSTimeInterval *)tip options:(NSCalendarOptions)options afterDate:(NSDate *)date {
-  long days = APXFieldsAt(date.timeIntervalSinceReferenceDate, _zone).days;
+  long days = APXFieldsAt(time_of(date), _zone).days;
   int step = options & NSCalendarSearchBackwards ? -1 : 1;
   while (is_weekend(self, APXWeekday(days))) days += step;
   while (!is_weekend(self, APXWeekday(days))) days += step;
@@ -752,7 +758,7 @@ static BOOL day_matches(NSCalendar *c, long days, const NSInteger *v) {
   return YES;
 }
 - (BOOL)date:(NSDate *)date matchesComponents:(NSDateComponents *)comps {
-  APXFields f = APXFieldsAt(date.timeIntervalSinceReferenceDate, comps.timeZone ?: _zone);
+  APXFields f = APXFieldsAt(time_of(date), comps.timeZone ?: _zone);
   const NSInteger *v = comps->_v;
   return day_matches(self, f.days, v) && (v[iHour] == UNDEFINED || v[iHour] == f.hour) &&
          (v[iMinute] == UNDEFINED || v[iMinute] == f.minute) && (v[iSecond] == UNDEFINED || v[iSecond] == f.second) &&
@@ -802,7 +808,7 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
     if (i < iHour || i > iNanosecond) wantsDay = YES;
   }
   if (!anything) return;
-  double from = start.timeIntervalSinceReferenceDate, last = from;
+  double from = time_of(start), last = from;
   long day = APXFieldsAt(from, zone).days;
   // Which clock times of a day match: units above the largest given one take every value, those below it are zero.
   BOOL clockGiven = v[iHour] != UNDEFINED || v[iMinute] != UNDEFINED || v[iSecond] != UNDEFINED || v[iNanosecond] != UNDEFINED;

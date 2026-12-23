@@ -85,6 +85,10 @@ void CheckCalendar(void) {
   EQ(Text([c dateByAddingUnit:NSCalendarUnitDay value:1 toDate:At(@"2023-03-11 02:30:00", LA) options:0], LA), @"2023-03-12 03:30:00");
   NSDateComponents *add = Parts(^(NSDateComponents *x) { x.month = 1, x.day = 1, x.hour = -1; });
   EQ(Text([c dateByAddingComponents:add toDate:At(@"2023-01-31 00:30:00", LA) options:0], LA), @"2023-02-28 23:30:00");
+  NSDateComponents *bc = Parts(^(NSDateComponents *x) { x.era = 0, x.year = 2, x.month = 5, x.day = 4; });
+  NSDateComponents *later = [c components:NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
+                                 fromDate:[c dateByAddingUnit:NSCalendarUnitYear value:3 toDate:[c dateFromComponents:bc] options:0]];
+  EQ((@[@(later.era), @(later.year), @(later.month), @(later.day)]), (@[@1, @2, @5, @4]));  // 2 BC, 1 BC, 1, 2
 
   // Differences.
   NSDateComponents *diff = [c components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour

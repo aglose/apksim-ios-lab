@@ -1,5 +1,6 @@
 // What concerns every class of the folder: archives, copies, and use from several threads at once.
 #import "Check.h"
+#include <stdlib.h>
 
 void CheckArchive(void) {
   NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"Hello wörld" attributes:@{@"a" : @1}];
@@ -85,4 +86,70 @@ void CheckThreads(void) {
     }
   }
   NSLog(@"1000 new date formatters %.0f ms, number formatters %.0f ms", made * 1000, -start.timeIntervalSinceNow * 1000);
+}
+
+static NSString *random_text(const char *letters, int most) {
+  NSString *all = @(letters);
+  NSMutableString *s = [NSMutableString string];
+  for (int n = random() % (most + 1); n > 0; n--) [s appendFormat:@"%C", [all characterAtIndex:random() % all.length]];
+  return s;
+}
+
+// Odd input: nothing may crash, hang or raise. CHECK_SEED gives other input, and more of it.
+void CheckOdd(void) {
+  const char *seed = getenv("CHECK_SEED");
+  int rounds = seed ? 1500 : 300;
+  srandom(seed ? atoi(seed) : 11);
+  NSArray *ids = @[@"en_US", @"de_DE", @"ja_JP", @"zh_TW", @"", @"xx", @"_", @"en__POSIX", @"zh-Hant-HK", @"sr@calendar=buddhist", @"a-b-c-d-e"];
+  const double times[] = {0, 1e300, -1e300, NAN, INFINITY, -63114076800, 64092211200, -9e15, 9e15, 0.1};
+  NSCalendar *c = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+  c.timeZone = Zone(@"America/New_York");
+  NSCalendarUnit all = 0xfffe & ~(1 << 8);
+  for (int i = 0; i < rounds; i++) {
+    @autoreleasepool {
+      NSLocale *locale = Locale(ids[random() % ids.count]);
+      NSDate *date = [NSDate dateWithTimeIntervalSinceReferenceDate:i % 7 ? (double)random() - 5e8 : times[i / 7 % 10]];
+      NSDateFormatter *f = [NSDateFormatter new];
+      f.locale = locale;
+      f.lenient = i & 1;
+      f.dateFormat = random_text("yyyyMMMMddEEhhHHmmssSSaazzZZXxOvVGQqLcewWDFkKBb'' -/:.,Rj\u00e9\U0001f600", 14);
+      NSString *text = [f stringFromDate:date];
+      [f dateFromString:text];
+      [f dateFromString:random_text("0123456789 -/:.,TZ+ampmJulMonday\u5348", 20)];
+      [f setLocalizedDateFormatFromTemplate:random_text("yMdEjhHmsaBGzvQwLcSJC", 8)];
+      [f stringFromDate:date];
+      NSNumberFormatter *n = [NSNumberFormatter new];
+      n.locale = locale;
+      n.numberStyle = random() % 11;
+      [n stringFromNumber:@(times[i % 10])];
+      n.positiveFormat = random_text("##00,.;%\u00a4E+-'@abc", 12);
+      n.maximumFractionDigits = random() % 400;
+      n.minimumIntegerDigits = random() % 400;
+      text = [n stringFromNumber:@(i % 3 ? random() / 1e4 : times[i % 10])];
+      [n numberFromString:text];
+      [n numberFromString:random_text("0123456789.,-+E%$\u00a4()", 12)];
+      (void)[NSDecimalNumber decimalNumberWithString:random_text("0123456789.-+eE", 60)].stringValue;
+      NSScanner *s = [NSScanner scannerWithString:random_text("0123456789.,-+eExX abc\n", 20)];
+      while (!s.atEnd && ([s scanDouble:NULL] || [s scanHexLongLong:NULL] || [s scanUpToString:@"a" intoString:NULL] || [s scanString:@"a" intoString:NULL])) {
+      }
+      NSDateComponents *p = [c components:all fromDate:date];
+      [c dateFromComponents:p];
+      [c components:NSCalendarUnitYear | NSCalendarUnitDay fromDate:date toDate:NSDate.date options:0];
+      [c nextDateAfterDate:date matchingUnit:NSCalendarUnitHour value:random() % 30 options:NSCalendarMatchNextTime];
+      NSDateComponentsFormatter *d = [NSDateComponentsFormatter new];
+      d.unitsStyle = random() % 6;
+      d.allowedUnits = random() & all & (NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond | NSCalendarUnitWeekOfMonth);
+      [d stringFromTimeInterval:i % 3 ? random() % 100000 : times[i % 10]];
+      [NSByteCountFormatter stringFromByteCount:((long long)random() << 33) + random() countStyle:random() % 4];
+      [[NSISO8601DateFormatter new] dateFromString:random_text("0123456789-:TZ+.", 25)];
+      (void)[[NSUUID alloc] initWithUUIDString:random_text("0123456789abcdef-", 40)];
+      [locale localizedStringForLocaleIdentifier:random_text("enUSzh_-@=TWHant", 12)];
+      [NSTimeZone timeZoneWithName:random_text("GMT+-0123456789:/", 10)];
+      NSDateIntervalFormatter *between = [NSDateIntervalFormatter new];
+      between.locale = locale;
+      between.dateTemplate = random_text("yMdEjmsz", 6);
+      [between stringFromDate:date toDate:[NSDate dateWithTimeIntervalSinceReferenceDate:times[i % 10]]];
+      gChecks++;
+    }
+  }
 }

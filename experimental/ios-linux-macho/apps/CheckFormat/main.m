@@ -53,7 +53,7 @@ int main(int argc, char **argv) {
       {"intervals", CheckIntervals},
       {"zones", CheckZones}, {"calendar", CheckCalendar}, {"search", CheckSearch}, {"dates", CheckDateFormat}, {"parsing", CheckParsing},
       {"iso", CheckISO}, {"relative", CheckRelative}, {"durations", CheckDurations},
-      {"archive", CheckArchive}, {"threads", CheckThreads},
+      {"archive", CheckArchive}, {"threads", CheckThreads}, {"odd", CheckOdd},
   };
   const char *only = getenv("CHECK_ONLY");  // groups to run, with commas
   int total = 0, bad = 0;

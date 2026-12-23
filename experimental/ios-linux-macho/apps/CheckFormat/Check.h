@@ -27,4 +27,4 @@ void CheckSets(void), CheckIndexes(void), CheckAttributed(void), CheckScanner(vo
     CheckSpelling(void), CheckBytes(void), CheckZones(void), CheckLocales(void), CheckCalendar(void), CheckSearch(void),
     CheckDateFormat(void), CheckTemplates(void), CheckParsing(void), CheckISO(void), CheckRelative(void), CheckDurations(void),
     CheckIntervals(void), CheckMeasurements(void), CheckNumberTable(void), CheckDateTable(void), CheckRelativeTable(void),
-    CheckUnitTable(void), CheckProgress(void), CheckUndo(void), CheckArchive(void), CheckThreads(void);
+    CheckUnitTable(void), CheckProgress(void), CheckUndo(void), CheckArchive(void), CheckThreads(void), CheckOdd(void);

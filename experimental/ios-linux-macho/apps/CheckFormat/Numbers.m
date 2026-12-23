@@ -223,4 +223,11 @@ void CheckLocales(void) {
   OK(NSLocale.preferredLanguages.count > 0 && NSLocale.currentLocale.localeIdentifier.length > 0);
   OK([Locale(@"fr_FR") isEqual:Locale(@"fr_FR")] && ![us isEqual:de]);
   EQ(us.calendarIdentifier, NSCalendarIdentifierGregorian);
+  // What the runner was started with (--locale, --timezone), in every formatter's default.
+  NSDateFormatter *f = [NSDateFormatter new];
+  f.dateStyle = NSDateFormatterFullStyle;
+  f.timeStyle = NSDateFormatterFullStyle;
+  NSLog(@"%@ %@ %@: %@, %@", NSLocale.currentLocale.localeIdentifier, NSLocale.preferredLanguages, NSTimeZone.localTimeZone.name,
+        [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:0]],
+        [NSNumberFormatter localizedStringFromNumber:@1234.5 numberStyle:NSNumberFormatterCurrencyStyle]);
 }
