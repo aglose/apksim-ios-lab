@@ -832,6 +832,40 @@ static void own_descriptor(void) {
   close(two[0]);
   close(two[1]);
 }
+// A connection that is lost is not at its end, also when it is a write that hears of it: what came may be a part only.
+static void lost(void) {
+  for (int whole = 0; whole < 2; whole++) {  // whole: the peer ended what it had to say, and only then is gone
+    struct sockaddr_in a;
+    int listener = listening(&a), own = socket(AF_INET, SOCK_STREAM, 0);
+    EQI(connect(own, (struct sockaddr *)&a, sizeof a), 0);
+    int peer = accept(listener, NULL, NULL);
+    CFReadStreamRef r;
+    CFWriteStreamRef w;
+    CFStreamCreatePairWithSocket(NULL, own, &r, &w);
+    NSInputStream *in = CFBridgingRelease(r);
+    NSOutputStream *out = CFBridgingRelease(w);
+    [in open];
+    [out open];
+    // The streams' thread knows that there is something, and does not look at the socket until it is asked for it.
+    EQI(send(peer, "part", 4, 0), 4);
+    OK(Wait(5, ^{ return in.hasBytesAvailable; }));
+    if (whole) shutdown(peer, SHUT_WR);
+    EQI([out write:(const uint8_t *)"unread" maxLength:6], 6);
+    close(peer);  // with bytes that it has not read: a reset
+    EQI([out write:(const uint8_t *)"more" maxLength:4], -1);
+    EQI(out.streamStatus, NSStreamStatusError);
+    uint8_t got[16] = {0};
+    EQI([in read:got maxLength:sizeof got], 4);
+    EQ(@((char *)got), @"part");
+    EQI([in read:got maxLength:sizeof got], whole ? 0 : -1);
+    EQI(in.streamStatus, whole ? NSStreamStatusAtEnd : NSStreamStatusError);
+    if (!whole) EQI(in.streamError.code, ECONNRESET);
+    [in close];
+    [out close];
+    close(own);
+    close(listener);
+  }
+}
 // A call that waits returns when another thread closes the stream.
 static void closed_by_another(void) {
   int two[2];
@@ -867,6 +901,7 @@ void CheckSocketStreams(void) {
   later_tls();
   write_and_go();
   own_descriptor();
+  lost();
   closed_by_another();
   NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
   NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";

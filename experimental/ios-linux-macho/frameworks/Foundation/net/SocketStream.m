@@ -70,6 +70,7 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
   NSDictionary *_wanted;             // TLS settings that are not in force yet
   __APXStreamPipe *_rest;            // _out once the app closed it, until the thread has ended
   BOOL _over;                        // it has
+  atomic_bool _lost;                 // a direct write took the socket's error, and what comes now seems to end well
   id _trust;
   ApxTls *_tls;  // the thread's
 }
@@ -213,13 +214,23 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
 // it writes to it as well, shuts it down or closes it.
 - (BOOL)direct { return !_closes && !_secure; }
 - (NSInteger)write:(const uint8_t *)bytes length:(NSUInteger)n to:(__APXStreamPipe *)out {
-  long sent = [self send:bytes length:n];
-  if (sent == -2) out->_failure = posix(EPIPE);
-  else if (![self writable]) {
+  long sent = plain(send(_fd, bytes, n, 0));
+  if (sent == -2) {
+    if (errno != EPIPE) atomic_store(&_lost, true);  // EPIPE: only this direction is over, or the peer had ended its own before
+    out->_failure = posix(EPIPE);
+  } else if (![self writable]) {
     out->_full = YES;
     [self moved];  // the thread waits for space
   }
   return sent;
+}
+// Whether what comes ended with the connection. A write that is about to say so has its pipe's lock.
+- (BOOL)lost {
+  __APXStreamPipe *out = _out;
+  NSCondition *lock = out ? out->_lock : nil;
+  [lock lock];
+  [lock unlock];
+  return atomic_load(&_lost);
 }
 - (BOOL)writable {
   struct pollfd p = {_fd, POLLOUT, 0};
@@ -313,6 +324,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       if (watch) {
         char c;
         long n = plain(recv(_fd, &c, 1, MSG_PEEK));
+        if (!n && [self lost]) n = -2;
         if (n == -2) failure = posix(ECONNRESET);
         if (n >= 0) {
           moved = YES;
@@ -326,6 +338,7 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       }
       if (space) {
         long got = [self receive:room length:MIN(space, ROOM)];
+        if (!got && [self lost]) got = -2;
         if (got == -2) failure = posix(ECONNRESET);
         if (got >= 0) {
           moved = YES;
