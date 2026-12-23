@@ -49,7 +49,7 @@ typedef struct {
   char *(*command)(const char *raw, int argc, char **argv);
   // Lays out and draws the windows into premultiplied BGRA (cairo ARGB32), device pixels.
   void (*render)(uint8_t *pixels, int width, int height, int stride);
-  int (*needs_render)(void);  // something changed since the last render
+  int (*needs_render)(void);  // 1: something changed since the last render; 2: only an endless animation (a spinner) moved
   int (*busy)(void);          // an animation, a gesture or a transition is running (for `settle`)
   void (*screen_size)(int *width, int *height, double *scale);  // current device pixels, after rotation
 } ApxUI;

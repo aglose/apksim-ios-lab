@@ -375,7 +375,7 @@ static double probe_horizon;
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
   if (!have_ui) return strdup("the app has no window yet");
-  if (ui.needs_render()) { draw(); if (streaming) push(); return strdup("the screen is still changing"); }
+  if (ui.needs_render() == 1) { draw(); if (streaming) push(); return strdup("the screen is still changing"); }
   if (ui.busy()) return strdup("animations running");
   return strdup(apx_loop_pending(probe_horizon) ? "work is queued on the main thread" : "");
 }
