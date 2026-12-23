@@ -390,7 +390,7 @@ void apx_vc_status_bar_changed(void) {}
       [self willAnimateRotationToInterfaceOrientation:to duration:turn.duration];
     } completion:^(id context) { [self didRotateFromInterfaceOrientation:from]; }];
   }
-  for (UIViewController *child in _children) {
+  for (UIViewController *child in [_children copy]) {  // one may leave when it hears of it
     CGSize old = child->_view ? child->_view.bounds.size : CGSizeZero, now = [self sizeForChildContentContainer:child
                                                                                         withParentContainerSize:size];
     if (!CGSizeEqualToSize(old, now)) [child viewWillTransitionToSize:now withTransitionCoordinator:coordinator];
@@ -398,7 +398,7 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (void)willTransitionToTraitCollection:(UITraitCollection *)traits
               withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-  for (UIViewController *child in _children)
+  for (UIViewController *child in [_children copy])
     [child willTransitionToTraitCollection:traits withTransitionCoordinator:coordinator];
 }
 - (UIEdgeInsets)additionalSafeAreaInsets { return _extraInsets; }

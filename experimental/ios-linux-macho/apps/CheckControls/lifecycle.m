@@ -717,6 +717,88 @@ static void byChildren(UIWindow *w) {
   take();
 }
 
+// Code of the app runs all through a transition, and may ask for the next one there: in a callback, in a completion, as
+// the delegate of a field that loses the keyboard. A block of a Busy page runs once, when the page hears that callback.
+@interface Busy : Page <UITextFieldDelegate>
+@end
+@implementation Busy {
+  NSMutableDictionary<NSString *, void (^)(void)> *_on;
+}
+- (void)when:(NSString *)what do:(void (^)(void))block {
+  if (!_on) _on = [NSMutableDictionary dictionary];
+  _on[what] = block;
+}
+- (void)say:(NSString *)what {
+  [super say:what];
+  void (^block)(void) = _on[what];
+  [_on removeObjectForKey:what];
+  if (block) block();
+}
+- (void)edit {
+  UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 100, 200, 40)];
+  field.delegate = self;
+  [self.view addSubview:field];
+  [field becomeFirstResponder];
+}
+- (void)textFieldDidEndEditing:(UITextField *)field { [self say:@"ended"]; }
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+  [self say:@"size"];
+}
+- (void)willTransitionToTraitCollection:(UITraitCollection *)traits
+              withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  [super willTransitionToTraitCollection:traits withTransitionCoordinator:coordinator];
+  [self say:@"traits"];
+}
+@end
+
+// A root R, and on it one sheet above the other.
+static NSArray<Busy *> *stack(UIWindow *w, NSArray<NSString *> *names) {
+  Busy *top = [Busy named:@"R"];
+  NSMutableArray<Busy *> *all = [NSMutableArray arrayWithObject:top];
+  take();
+  w.rootViewController = top;
+  until(^{ return [heard containsObject:@"R.+did"]; });
+  for (NSString *name in names) {
+    Busy *p = [Busy named:name];
+    present(top, p, UIModalPresentationPageSheet, NO);
+    [all addObject:top = p];
+  }
+  take();
+  return all;
+}
+
+// Children that leave when they hear that the screen turns.
+static void leaves(UIWindow *w) {
+  Busy *r = stack(w, @[])[0], *k = [Busy named:@"K"], *l = [Busy named:@"L"], *m = [Busy named:@"M"];
+  for (Busy *p in @[ k, l, m ]) {
+    [r addChildViewController:p];
+    p.view.frame = CGRectMake(0, 0, 100, 100);
+    [r.view addSubview:p.view];
+    [p didMoveToParentViewController:r];
+  }
+  void (^leave)(Busy *) = ^(Busy *p) {
+    [p willMoveToParentViewController:nil];
+    [p.view removeFromSuperview];
+    [p removeFromParentViewController];
+  };
+  [k when:@"traits" do:^{ leave(k); }];
+  [l when:@"size" do:^{ leave(l); }];
+  spin(0.1);
+  take();
+  turn(w, UIInterfaceOrientationMaskLandscapeRight, YES);
+  SAME(take(), @"K.traits K.willLeave K.-will K.-did K.didLeave L.traits M.traits R.traits "
+               @"L.size L.willLeave L.-will L.-did L.didLeave M.size R.size", "their neighbours hear of it too");
+  CHECK([r.childViewControllers isEqual:@[ m ]], "one is left", "%s", r.childViewControllers.description.UTF8String);
+  turn(w, UIInterfaceOrientationMaskPortrait, NO);
+  take();
+}
+static void meanwhile(UIWindow *w) {
+  leaves(w);
+  root(w, @"R");
+}
+
 void lifecycle(UIWindow *w) {
   byChildren(w);
   returning(w);
@@ -726,4 +808,5 @@ void lifecycle(UIWindow *w) {
   children(w);
   hidden(w);
   besides(w);
+  meanwhile(w);
 }
