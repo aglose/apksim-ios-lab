@@ -17,7 +17,9 @@ def row(app, text):
 
 
 def result(app, launch):
-    app.tap_text("Check controllers")
+    app.wait_text("Check controllers")
+    app.settle()
+    app.cmd("tap-text Check controllers")  # and no settling: the checks show one screen after the other
     last = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:], 240)[0]
     app.expect(last.endswith(" 0 failed"), last)
 
