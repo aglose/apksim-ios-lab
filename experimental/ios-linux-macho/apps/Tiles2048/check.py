@@ -179,6 +179,8 @@ def check(app):
     app.expect(all(0 <= n.rect[0] < n.rect[2] <= w and 0 <= n.rect[1] < n.rect[3] <= h for n in tiles), "tiles off screen in landscape")
     app.expect(all(abs((n.rect[2] - n.rect[0]) - (n.rect[3] - n.rect[1])) <= 2 for n in tiles), "tiles are not square in landscape")
     app.expect(by_id(app, "score").rect[2] < min(n.rect[0] for n in tiles), "the scores are not beside the board")
+    status = by_id(app, "status").rect
+    app.expect(status[3] - status[1] >= 28 and status[3] <= h, f"the line below the board is cut: {status}")
     app.shot("landscape")
     d = next(d for d in range(4) if game.move(d))
     swipe(app, d)
@@ -219,6 +221,8 @@ def check(app):
     swipe(app, RIGHT)
     app.wait_text("Game over")
     same(app, game, "when the game is lost")
+    x1, y1, x2, y2 = by_id(app, "cell-15").rect
+    app.expect(not near(app.pixel(x1 + 16, y1 + 16), rgb(TILE[256])), "the last tile is not under the veil")
     app.shot("over")
     app.tap_text("Undo")
     app.no_text("Game over")

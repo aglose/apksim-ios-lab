@@ -86,6 +86,11 @@
 
     self.boardView = [[TGBoardView alloc] init];
     [self.boardView showBoard:self.game.board];
+    // It gives way before the line below it is cut.
+    [self.boardView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                                    forAxis:UILayoutConstraintAxisHorizontal];
+    [self.boardView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                                    forAxis:UILayoutConstraintAxisVertical];
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -104,7 +109,7 @@
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *wide = [self.contentStack.widthAnchor constraintEqualToAnchor:safe.widthAnchor constant:-32.0];
-    wide.priority = UILayoutPriorityDefaultHigh - 1; // the board gives way before the texts are cut
+    wide.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [self.boardView.widthAnchor constraintEqualToAnchor:self.boardView.heightAnchor],
         [self.contentStack.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
