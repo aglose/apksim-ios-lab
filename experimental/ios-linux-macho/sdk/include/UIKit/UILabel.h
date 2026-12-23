@@ -28,6 +28,8 @@ typedef NS_ENUM(NSInteger, UIBaselineAdjustment) {
 @property (nonatomic) BOOL adjustsFontSizeToFitWidth;
 @property (nonatomic) UIBaselineAdjustment baselineAdjustment;
 @property (nonatomic) CGFloat minimumScaleFactor;
+@property (nonatomic) CGFloat minimumFontSize;
+@property (nonatomic) BOOL adjustsLetterSpacingToFitWidth;
 @property (nonatomic) BOOL allowsDefaultTighteningForTruncation;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 @property (nonatomic) CGFloat preferredMaxLayoutWidth;

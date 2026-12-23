@@ -31,4 +31,6 @@ UIKIT_EXTERN NSNotificationName const UIKeyboardWillShowNotification, UIKeyboard
 UIKIT_EXTERN NSString *const UIKeyboardFrameBeginUserInfoKey, *const UIKeyboardFrameEndUserInfoKey,
     *const UIKeyboardAnimationDurationUserInfoKey, *const UIKeyboardAnimationCurveUserInfoKey,
     *const UIKeyboardIsLocalUserInfoKey;
+// From before iOS 3.2, and still in the notifications.
+UIKIT_EXTERN NSString *const UIKeyboardCenterBeginUserInfoKey, *const UIKeyboardCenterEndUserInfoKey, *const UIKeyboardBoundsUserInfoKey;
 #endif

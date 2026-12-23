@@ -71,7 +71,7 @@ def main():
     public = [c for c in sorted(declared) if c[0] != "?"]
     missing = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(declared[c]) if not implemented(c, m)]
     said = {m[1:] for ms in declared.values() for m in ms} | setters | KNOWN
-    private = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(methods[c]) if m[1:] not in said and not re.match(r"[-+]_?(set_?|init(With)?)?[aA]px", m)]
+    private = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(methods[c]) if m[1:] not in said and not re.match(r"[-+]_?(set_?|init(With)?)?[aA]px|\+automaticallyNotifiesObserversOf", m)]
     print(f"{len(public)} public classes with {sum(len(declared[c]) for c in public)} methods: {len(missing)} not implemented, "
           f"and {len(private)} private ones without `_apx`")
     for title, those in (("declared, not implemented", missing), ("private, without `_apx`", private)):

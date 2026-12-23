@@ -15,7 +15,7 @@ typedef NS_ENUM(NSInteger, UITabBarItemPositioning) {
 @property (nonatomic, copy) NSArray<UITabBarItem *> *items;
 @property (nonatomic, weak) UITabBarItem *selectedItem;
 - (void)setItems:(NSArray<UITabBarItem *> *)items animated:(BOOL)animated;
-@property (nonatomic, strong) UIColor *tintColor, *barTintColor, *unselectedItemTintColor;
+@property (nonatomic, strong) UIColor *tintColor, *barTintColor, *unselectedItemTintColor, *selectedImageTintColor;
 @property (nonatomic, strong) UIImage *backgroundImage, *selectionIndicatorImage, *shadowImage;
 @property (nonatomic) UITabBarItemPositioning itemPositioning;
 @property (nonatomic) CGFloat itemWidth, itemSpacing;

@@ -139,6 +139,7 @@ SET(NSLineBreakMode, setLineBreakMode, _lineBreakMode, [self _apxRestyle])
 SET(NSInteger, setNumberOfLines, _numberOfLines, [self _apxChanged])
 SET(BOOL, setAdjustsFontSizeToFitWidth, _adjustsFontSizeToFitWidth, [self _apxChanged])
 SET(CGFloat, setMinimumScaleFactor, _minimumScaleFactor, [self _apxChanged])
+SET(CGFloat, setMinimumFontSize, _minimumFontSize, [self _apxChanged])
 SET(UIBaselineAdjustment, setBaselineAdjustment, _baselineAdjustment, [self setNeedsDisplay])
 SET(CGFloat, setPreferredMaxLayoutWidth, _preferredMaxLayoutWidth, [self invalidateIntrinsicContentSize])
 SET(UIColor *, setHighlightedTextColor, _highlightedTextColor, [self _apxColorChanged])
@@ -219,7 +220,9 @@ SET(UIColor *, setShadowColor, _shadowColor, [self _apxColorChanged])
   l.truncation = _lineBreakMode;
   l.limitsToHeight = size.height > 0 && size.height < 1e6;
   if (_adjustsFontSizeToFitWidth && size.width > 0 && size.width < 1e6)
-    l.minimumScaleFactor = _minimumScaleFactor > 0 ? MIN(_minimumScaleFactor, 1) : 0.01;
+    l.minimumScaleFactor = _minimumScaleFactor > 0 ? MIN(_minimumScaleFactor, 1)
+                           : _minimumFontSize > 0  ? MIN(_minimumFontSize / fmax(self.font.pointSize, 1), 1)
+                                                   : 0.01;
   return l;
 }
 

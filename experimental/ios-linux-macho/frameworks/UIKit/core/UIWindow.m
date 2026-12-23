@@ -15,7 +15,10 @@ NSString *const UIKeyboardFrameBeginUserInfoKey = @"UIKeyboardFrameBeginUserInfo
                 *const UIKeyboardFrameEndUserInfoKey = @"UIKeyboardFrameEndUserInfoKey",
                 *const UIKeyboardAnimationDurationUserInfoKey = @"UIKeyboardAnimationDurationUserInfoKey",
                 *const UIKeyboardAnimationCurveUserInfoKey = @"UIKeyboardAnimationCurveUserInfoKey",
-                *const UIKeyboardIsLocalUserInfoKey = @"UIKeyboardIsLocalUserInfoKey";
+                *const UIKeyboardIsLocalUserInfoKey = @"UIKeyboardIsLocalUserInfoKey",
+                *const UIKeyboardCenterBeginUserInfoKey = @"UIKeyboardCenterBeginUserInfoKey",
+                *const UIKeyboardCenterEndUserInfoKey = @"UIKeyboardCenterEndUserInfoKey",
+                *const UIKeyboardBoundsUserInfoKey = @"UIKeyboardBoundsUserInfoKey";
 
 NSMutableArray<UIWindow *> *ApxWindows;
 __weak UIWindow *ApxKeyWindow;

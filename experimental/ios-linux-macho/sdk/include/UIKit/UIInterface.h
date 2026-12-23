@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, UIUserInterfaceLayoutDirection) {
 };
 typedef NS_ENUM(NSInteger, UIStatusBarStyle) {
   UIStatusBarStyleDefault = 0, UIStatusBarStyleLightContent = 1, UIStatusBarStyleDarkContent = 3,
-  UIStatusBarStyleBlackOpaque = 2
+  UIStatusBarStyleBlackTranslucent = 1, UIStatusBarStyleBlackOpaque = 2
 };
 typedef NS_ENUM(NSInteger, UIStatusBarAnimation) {
   UIStatusBarAnimationNone, UIStatusBarAnimationFade, UIStatusBarAnimationSlide

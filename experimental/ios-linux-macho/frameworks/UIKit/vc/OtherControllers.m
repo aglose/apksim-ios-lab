@@ -241,17 +241,20 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
   ]];
 }
+- (void)_apxTell:(UIActivityType)type completed:(BOOL)completed {
+  if (_completionWithItemsHandler) _completionWithItemsHandler(type, completed, nil, nil);
+  else if (_completionHandler) _completionHandler(type, completed);
+}
 - (void)_apxEnd:(UIActivityType)type completed:(BOOL)completed {
   if (_said) return;
   _said = YES;
-  UIActivityViewControllerCompletionWithItemsHandler handler = _completionWithItemsHandler;
-  [self dismissViewControllerAnimated:YES completion:^{ if (handler) handler(type, completed, nil, nil); }];
+  [self dismissViewControllerAnimated:YES completion:^{ [self _apxTell:type completed:completed]; }];
 }
 - (void)viewDidDisappear:(BOOL)animated {
   [super viewDidDisappear:animated];
   if (_said) return;
   _said = YES;
-  if (_completionWithItemsHandler) _completionWithItemsHandler(nil, NO, nil, nil);
+  [self _apxTell:nil completed:NO];
 }
 - (void)_apxClose { [self _apxEnd:nil completed:NO]; }
 - (void)_apxCopy {

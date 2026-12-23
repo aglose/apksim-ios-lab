@@ -5,9 +5,22 @@
 @end
 
 // iOS's names for the parts, which are two levels down: apps go through them to change or remove one.
-@interface UISearchBarTextField : UISearchTextField
+@interface UISearchBarTextField : UISearchTextField {
+ @package
+  UIOffset _iconOffset, _textOffset;
+}
 @end
 @implementation UISearchBarTextField
+// The text follows the glass: apps move the glass to have both in the middle.
+- (CGRect)leftViewRectForBounds:(CGRect)bounds {
+  return CGRectOffset([super leftViewRectForBounds:bounds], _iconOffset.horizontal, _iconOffset.vertical);
+}
+- (CGRect)textRectForBounds:(CGRect)bounds { return [self _apxMoved:[super textRectForBounds:bounds]]; }
+- (CGRect)editingRectForBounds:(CGRect)bounds { return [self _apxMoved:[super editingRectForBounds:bounds]]; }
+- (CGRect)_apxMoved:(CGRect)r {
+  return CGRectMake(r.origin.x + _textOffset.horizontal, r.origin.y + _textOffset.vertical,
+                    fmax(0, r.size.width - _textOffset.horizontal), r.size.height);
+}
 @end
 @interface UISearchBarBackground : UIView
 @end
@@ -217,6 +230,24 @@ static void check_key(NSString *key) {
     [_bookmark setImage:image forState:state];
   else apx_gap("-[UISearchBar setImage:forSearchBarIcon:state:]: the clear button's image");
 }
+- (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon {
+  if (icon != UISearchBarIconSearch) {
+    apx_gap("-[UISearchBar setPositionAdjustment:forSearchBarIcon:]: icons other than the glass");
+    return;
+  }
+  ((UISearchBarTextField *)_searchField)->_iconOffset = adjustment;
+  [_searchField setNeedsLayout];
+  [_searchField setNeedsDisplay];
+}
+- (UIOffset)positionAdjustmentForSearchBarIcon:(UISearchBarIcon)icon {
+  return icon == UISearchBarIconSearch ? ((UISearchBarTextField *)_searchField)->_iconOffset : UIOffsetZero;
+}
+- (void)setSearchTextPositionAdjustment:(UIOffset)adjustment {
+  ((UISearchBarTextField *)_searchField)->_textOffset = adjustment;
+  [_searchField setNeedsLayout];
+  [_searchField setNeedsDisplay];
+}
+- (UIOffset)searchTextPositionAdjustment { return ((UISearchBarTextField *)_searchField)->_textOffset; }
 - (void)setSearchFieldBackgroundImage:(UIImage *)image forState:(UIControlState)state {
   if (state == UIControlStateNormal)
     _searchField.background = image, _searchField.backgroundColor = image ? nil : UIColor.tertiarySystemFillColor;

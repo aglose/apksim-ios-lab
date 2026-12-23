@@ -56,6 +56,11 @@ UIKIT_EXTERN NSNotificationName const UIViewControllerShowDetailTargetDidChangeN
 - (void)updateViewConstraints;
 @property (nonatomic, copy) NSString *title;
 - (void)didReceiveMemoryWarning;
+// iOS 6 and later never call these two.
+- (void)viewWillUnload;
+- (void)viewDidUnload;
+@property (nonatomic) CGSize contentSizeForViewInPopover;
+@property (nonatomic) BOOL wantsFullScreenLayout;
 @property (nonatomic, weak, readonly) UIViewController *parentViewController;
 @property (nonatomic, readonly) UIViewController *presentedViewController, *presentingViewController;
 @property (nonatomic) BOOL definesPresentationContext, providesPresentationContextTransitionStyle;
@@ -89,6 +94,7 @@ UIKIT_EXTERN NSNotificationName const UIViewControllerShowDetailTargetDidChangeN
 @interface UIViewController (UIViewControllerRotation)
 + (void)attemptRotationToDeviceOrientation;
 - (void)setNeedsUpdateOfSupportedInterfaceOrientations;
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation;
 @property (nonatomic, readonly) BOOL shouldAutorotate;
 @property (nonatomic, readonly) UIInterfaceOrientationMask supportedInterfaceOrientations;
 @property (nonatomic, readonly) UIInterfaceOrientation preferredInterfaceOrientationForPresentation, interfaceOrientation;
@@ -96,6 +102,8 @@ UIKIT_EXTERN NSNotificationName const UIViewControllerShowDetailTargetDidChangeN
 - (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration;
 - (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration;
 - (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)from;
+- (UIView *)rotatingHeaderView;
+- (UIView *)rotatingFooterView;
 @end
 @interface UIViewController (UIViewControllerEditing)
 @property (nonatomic, getter=isEditing) BOOL editing;

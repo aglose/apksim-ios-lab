@@ -9,6 +9,11 @@ typedef NS_ENUM(NSInteger, UIImagePickerControllerSourceType) {
 typedef NS_ENUM(NSInteger, UIImagePickerControllerCameraDevice) {
   UIImagePickerControllerCameraDeviceRear, UIImagePickerControllerCameraDeviceFront,
 };
+typedef NS_ENUM(NSInteger, UIImagePickerControllerQualityType) {
+  UIImagePickerControllerQualityTypeHigh, UIImagePickerControllerQualityTypeMedium, UIImagePickerControllerQualityTypeLow,
+  UIImagePickerControllerQualityType640x480, UIImagePickerControllerQualityTypeIFrame1280x720,
+  UIImagePickerControllerQualityTypeIFrame960x540,
+};
 typedef NSString *UIImagePickerControllerInfoKey NS_TYPED_EXTENSIBLE_ENUM;
 UIKIT_EXTERN UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType, UIImagePickerControllerOriginalImage,
     UIImagePickerControllerEditedImage, UIImagePickerControllerCropRect, UIImagePickerControllerMediaURL,
@@ -27,6 +32,8 @@ UIKIT_EXTERN UIImagePickerControllerInfoKey const UIImagePickerControllerMediaTy
 @property (nonatomic) UIImagePickerControllerSourceType sourceType;
 @property (nonatomic, copy) NSArray<NSString *> *mediaTypes;
 @property (nonatomic) BOOL allowsEditing;
+@property (nonatomic) UIImagePickerControllerQualityType videoQuality;
+@property (nonatomic) NSTimeInterval videoMaximumDuration;
 @property (nonatomic) UIImagePickerControllerCameraDevice cameraDevice;
 @end
 #endif

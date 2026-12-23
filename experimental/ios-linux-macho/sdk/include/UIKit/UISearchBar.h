@@ -41,6 +41,9 @@ typedef NS_ENUM(NSUInteger, UISearchBarStyle) { UISearchBarStyleDefault, UISearc
 @property (nonatomic, strong) UIImage *backgroundImage, *scopeBarBackgroundImage;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 - (void)setImage:(UIImage *)iconImage forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state;
+- (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon;
+- (UIOffset)positionAdjustmentForSearchBarIcon:(UISearchBarIcon)icon;
+@property (nonatomic) UIOffset searchTextPositionAdjustment;
 - (void)setSearchFieldBackgroundImage:(UIImage *)backgroundImage forState:(UIControlState)state;
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
 @property (nonatomic) UITextAutocorrectionType autocorrectionType;

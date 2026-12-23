@@ -1,4 +1,5 @@
 #import "UIKitCore_Private.h"
+#import <UIKit/UITextInputMode.h>
 #import <objc/runtime.h>
 
 
@@ -136,7 +137,7 @@ UIResponder *ApxFirstResponder(void) {
   return nil;
 }
 - (UITextInputMode *)textInputMode {
-  return nil;
+  return [UITextInputMode currentInputMode];
 }
 - (NSString *)textInputContextIdentifier {
   return nil;

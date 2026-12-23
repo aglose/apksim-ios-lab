@@ -320,6 +320,13 @@ void apx_vc_status_bar_changed(void) {}
 - (void)viewWillLayoutSubviews {}
 - (void)viewDidLayoutSubviews {}
 - (void)updateViewConstraints { [self.view updateConstraints]; }
+- (void)viewWillUnload {}
+- (void)viewDidUnload {}
+- (UIView *)rotatingHeaderView { return self.navigationController.navigationBar; }
+- (UIView *)rotatingFooterView { return self.tabBarController.tabBar; }
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)to { return to == UIInterfaceOrientationPortrait; }
+- (CGSize)contentSizeForViewInPopover { return self.preferredContentSize; }
+- (void)setContentSizeForViewInPopover:(CGSize)size { self.preferredContentSize = size; }
 - (void)didReceiveMemoryWarning {}
 
 // ---- Responder chain and traits ----

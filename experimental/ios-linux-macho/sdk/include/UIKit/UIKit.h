@@ -52,6 +52,11 @@
 #import <UIKit/NSAttributedString.h>
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/NSStringDrawing.h>
+#import <UIKit/UIStringDrawing.h>
+#import <UIKit/UIAccelerometer.h>
+#import <UIKit/UITextInputMode.h>
+#import <UIKit/UIPopoverController.h>
+#import <UIKit/UILocalNotification.h>
 #import <UIKit/UIKitControls.h>
 #import <UIKit/UICommand.h>
 #import <UIKit/UIKeyCommand.h>

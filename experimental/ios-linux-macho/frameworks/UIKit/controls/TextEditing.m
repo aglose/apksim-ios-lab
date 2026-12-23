@@ -141,6 +141,9 @@ static void post(NSNotificationName name, CGRect from, CGRect to, NSTimeInterval
     UIKeyboardAnimationDurationUserInfoKey : @(duration),
     UIKeyboardAnimationCurveUserInfoKey : @7,
     UIKeyboardIsLocalUserInfoKey : @YES,
+    UIKeyboardCenterBeginUserInfoKey : [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(from), CGRectGetMidY(from))],
+    UIKeyboardCenterEndUserInfoKey : [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(to), CGRectGetMidY(to))],
+    UIKeyboardBoundsUserInfoKey : [NSValue valueWithCGRect:(CGRect){{0, 0}, to.size}],
   }];
 }
 
