@@ -72,7 +72,7 @@ static NSMethodSignature *signature_for(Class c, SEL sel, BOOL instance) {
 - (NSUInteger)hash { return (NSUInteger)self; }
 + (NSUInteger)hash { return (NSUInteger)self; }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%s: %p>", object_getClassName([self class] ? self : nil), self];
+  return [NSString stringWithFormat:@"<%s: %p>", class_getName([self class]), self];
 }
 - (NSString *)debugDescription { return [self description]; }
 + (NSString *)description { return NSStringFromClass(self); }
