@@ -682,6 +682,9 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   id completed = handler ? nil : [self _apxDelegateFor:@selector(URLSession:task:didCompleteWithError:)];
   NSURLResponse *response = _response;
   [session _apxEnqueue:^{
+    // Off the session's list first: a handler that counts the tasks, itself or on another thread, does not find this one.
+    BOOL last = [session _apxTaskFinished:face];
+    if (face != self) last |= [session _apxTaskFinished:self];
     if (handler && self->_toFile) {
       ((APXDownloadTaskCompletion)handler)(file, response, error);
       if (file) unlink(file.fileSystemRepresentation);
@@ -689,8 +692,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     else [completed URLSession:session task:face didCompleteWithError:error];
     self->_handler = nil;
     self->_resumeHandler = nil;
-    [session _apxTaskFinished:face];
-    if (face != self) [session _apxTaskFinished:self];
+    if (last) [session _apxInvalidated];
   }];
 }
 - (void)_apxStoreInCache {

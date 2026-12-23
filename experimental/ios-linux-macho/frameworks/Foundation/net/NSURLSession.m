@@ -162,14 +162,12 @@ static int64_t newConnections(void) {
     @synchronized(self) { self->_delegate = nil; }
   }];
 }
-- (void)_apxTaskFinished:(NSURLSessionTask *)t {
-  BOOL last;
+- (BOOL)_apxTaskFinished:(NSURLSessionTask *)t {
   @synchronized(self) {
     NSUInteger before = _tasks.count;
     [_tasks removeObjectIdenticalTo:t];
-    last = _invalid && before && !_tasks.count;
+    return _invalid && before && !_tasks.count;
   }
-  if (last) [self _apxInvalidated];
 }
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)r completionHandler:(APXDataTaskCompletion)h {
   return [self _apxTask:[NSURLSessionDataTask class] request:r handler:h];

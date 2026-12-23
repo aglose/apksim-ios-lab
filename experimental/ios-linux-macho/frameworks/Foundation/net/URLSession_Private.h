@@ -8,8 +8,9 @@
 // Runs the task on a thread of its own once its host has a connection free.
 - (void)_apxStart:(NSURLSessionTask *)task;
 - (void)_apxConnectionFreed:(NSURLSessionTask *)task;
-- (void)_apxTaskFinished:(NSURLSessionTask *)task;
+- (BOOL)_apxTaskFinished:(NSURLSessionTask *)task;  // YES: the last one of an invalidated session, which is told after its handler
 - (void)_apxAdopt:(NSURLSessionTask *)task;  // gives it the next identifier
+- (void)_apxInvalidated;                      // tells the delegate, once no task is left
 - (void)_apxEnqueue:(dispatch_block_t)block;  // on the delegate queue
 - (NSURLSessionConfiguration *)_apxConfig;    // the session's own, not a copy
 // Which open connections serve its requests when the delegate hears of certificates: a number of its own, as sessions

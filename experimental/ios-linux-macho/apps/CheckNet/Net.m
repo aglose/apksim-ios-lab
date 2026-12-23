@@ -211,6 +211,15 @@ void CheckHTTP(void) {
   [s getAllTasksWithCompletionHandler:^(NSArray *all) { open = all.count; }];
   OK(Wait(3, ^{ return (BOOL)(open != 9); }));
 
+  // A task that has ended is not one of the session's any more when its handler runs
+  NSURLSession *own = fresh();
+  __block NSUInteger left = 9;
+  [[own dataTaskWithURL:at(@"/text") completionHandler:^(NSData *d, NSURLResponse *q, NSError *e) {
+    [own getAllTasksWithCompletionHandler:^(NSArray *all) { left = all.count; }];
+  }] resume];
+  OK(Wait(20, ^{ return (BOOL)(left != 9); }));
+  EQI(left, 0);
+
   // Many at once
   __block int ok = 0;
   __block int ended = 0;
