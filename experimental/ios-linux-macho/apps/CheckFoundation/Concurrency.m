@@ -292,6 +292,14 @@ void check_operations(void) {
   CHECK(a.finished && s.finished && c.finished && !c.executing);
   until(^{ return completed; });
   CHECK(completed);
+  int counted = 0;  // who has waited for an operation finds it gone from the queue
+  for (int i = 0; i < 300; i++) {
+    NSOperation *quick = [NSBlockOperation blockOperationWithBlock:^{}];
+    [q addOperation:quick];
+    [quick waitUntilFinished];
+    counted += q.operationCount != 0 || !quick.finished;
+  }
+  INT(counted, 0);
   [order removeAllObjects];
   q.maxConcurrentOperationCount = 1;
   q.suspended = YES;
