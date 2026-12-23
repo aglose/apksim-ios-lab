@@ -7,6 +7,29 @@
 @implementation Listener
 - (void)hear:(NSNotification *)n { self.heard++; self.last = n; }
 @end
+static void check_gone_observers(void) {
+  NSNotificationCenter *c = [NSNotificationCenter new];
+  Listener *l = [Listener new];
+  NSObject *sender = [NSObject new];
+  [c addObserver:l selector:@selector(hear:) name:@"N" object:nil];
+  @autoreleasepool {
+    for (int i = 0; i < 2000; i++) {
+      Listener *gone = [Listener new];
+      [c addObserver:gone selector:@selector(hear:) name:@"N" object:i & 1 ? sender : nil];
+      [c addObserver:gone selector:@selector(hear:) name:i & 2 ? @"M" : nil object:nil];
+    }
+  }
+  [c addObserver:l selector:@selector(hear:) name:@"N" object:nil];
+  NSDictionary<NSString *, NSArray *> *named = [c valueForKey:@"named"];
+  NSArray *unnamed = [c valueForKey:@"unnamed"];
+  CHECK(named[@"N"].count == 2002 && named[@"M"].count == 1000 && unnamed.count == 1000);
+  [c postNotificationName:@"N" object:nil];
+  CHECK(l.heard == 2 && named[@"N"].count == 2 && named[@"M"].count == 1000 && unnamed.count == 0);
+  [c postNotificationName:@"M" object:nil];
+  CHECK(l.heard == 2 && !named[@"M"]);
+  [c removeObserver:l];
+  INT(named.count, 0);
+}
 void check_notifications(void) {
   NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
   Listener *l = [Listener new];
@@ -36,6 +59,7 @@ void check_notifications(void) {
   INT(blocks, 1);
   @autoreleasepool { [c addObserver:[Listener new] selector:@selector(hear:) name:@"N" object:nil]; }
   [c postNotificationName:@"N" object:nil];  // the observer is gone
+  check_gone_observers();
   [c addObserver:l selector:@selector(hear:) name:@"Q" object:nil];
   l.heard = 0;
   NSNotification *q = [NSNotification notificationWithName:@"Q" object:one];
