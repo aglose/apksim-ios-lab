@@ -71,6 +71,8 @@ still put it into an array or a set. A missing class whose name ends in `View` o
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
+- `swift/fixtures/`: test apps in Swift and SwiftUI, which a workflow builds with Xcode (its README). `swift/demand.py` lists what
+  `.ipa` files import from the system's libraries and what of that is not here yet; `tests/demand.py` checks it.
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
 emoji, Chinese and Japanese too, which also stand in for PingFang, Hiragino, Apple SD Gothic Neo and Apple Color Emoji:
