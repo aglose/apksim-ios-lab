@@ -276,7 +276,6 @@ static BOOL is_letter(uint32_t c) {
   int cat = APXUnicodeCategory(c);
   return cat >= UC_Lu && cat <= UC_Me;
 }
-static BOOL is_newline(uint32_t c) { return (c >= 0xA && c <= 0xD) || c == 0x85 || c == 0x2028 || c == 0x2029; }
 
 @implementation NSString (APXText)
 - (NSComparisonResult)compare:(NSString *)s { return [self compare:s options:0 range:NSMakeRange(0, [self length]) locale:nil]; }
@@ -470,7 +469,7 @@ double APXParseDouble(const APXStr *s, NSUInteger from, NSUInteger *used) {
 }
 - (float)floatValue {
   double d = [self doubleValue];
-  return d > FLT_MAX ? HUGE_VALF : d < -FLT_MAX ? -HUGE_VALF : (float)d;
+  return d > FLT_MAX ? INFINITY : d < -FLT_MAX ? -INFINITY : (float)d;
 }
 - (BOOL)boolValue {
   APXStr s = APXStrOpen(self);
