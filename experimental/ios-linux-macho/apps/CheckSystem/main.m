@@ -2,7 +2,7 @@
 
 #define PARTS(X) X(names) X(collation) X(notifications) X(crypto) X(keychain) X(certificates) X(face) \
   X(location) X(finder) X(reachability) X(audio) X(media) \
-  X(types) X(constants) X(absent) X(libraries) X(accelerate) X(web) X(map)
+  X(types) X(threads) X(constants) X(absent) X(libraries) X(accelerate) X(web) X(map)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 

@@ -14,6 +14,7 @@
 #import <SafariServices/SafariServices.h>
 #import <StoreKit/StoreKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <mach/mach.h>
 
 // NSValue's structures of UIKit and Core Graphics in an archive.
 static void check_values(void) {
@@ -93,6 +94,28 @@ void check_types(void) {
   }
 }
 @end
+// What a monitor of the app's load asks for all the time, and gives back by its count: nothing of it stays mapped.
+static vm_size_t mapped(void) {
+  mach_task_basic_info_data_t info = {0};
+  mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT;
+  INT(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &n), KERN_SUCCESS);
+  return info.virtual_size;
+}
+void check_threads(void) {
+  long long least = LLONG_MAX;  // of a few rounds: other threads map something too
+  for (int round = 0; round < 5; round++) {
+    long long before = (long long)mapped();
+    for (int i = 0; i < 300; i++) {
+      thread_act_array_t list = NULL;
+      mach_msg_type_number_t n = 0;
+      if (task_threads(mach_task_self(), &list, &n) != KERN_SUCCESS || !list || !n || !list[n - 1]) INT(i, -1);
+      vm_deallocate(mach_task_self(), (vm_address_t)list, n * sizeof *list);
+    }
+    least = MIN(least, (long long)mapped() - before);
+  }
+  CHECK(least < 1 << 20);
+}
+
 void check_absent(void) {
   CHECK(![MFMailComposeViewController canSendMail]);
   CHECK(![MFMessageComposeViewController canSendText]);
