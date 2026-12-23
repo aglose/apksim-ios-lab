@@ -1,7 +1,8 @@
 """The app checks bitmaps and numbers itself; here is what reaches the screen of a drawn view and of an image view."""
 
 # What the app does on purpose and the kit has no answer for.
-GAPS = ["-[NSAttributedString initWithData:options:documentAttributes:error:]: RTF"]
+GAPS = ["-[NSAttributedString initWithData:options:documentAttributes:error:]: RTF",
+        "image: a side of more than 32767 pixels, or more than 100 million of them"]
 
 RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
 PIXELS = ((10, 10, RED), (190, 190, BLUE), (100, 100, GREEN), (66, 66, RED),
