@@ -2,6 +2,14 @@
 #define APX_SYS_TYPES_H
 #include <stddef.h>
 #include <stdint.h>
+typedef int8_t __int8_t;
+typedef uint8_t __uint8_t;
+typedef int16_t __int16_t;
+typedef uint16_t __uint16_t;
+typedef int32_t __int32_t;
+typedef uint32_t __uint32_t;
+typedef int64_t __int64_t;
+typedef uint64_t __uint64_t;
 typedef long ssize_t;
 typedef int64_t off_t;
 typedef int32_t pid_t;

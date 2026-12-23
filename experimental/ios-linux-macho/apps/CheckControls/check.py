@@ -2,7 +2,10 @@
 
 
 def node(app, text):
-    return app.wait_for(f"{text!r}", lambda: next((n for n in app.nodes() if text in (n.text, n.desc)), None))
+    """The view with this text or label; a control's value follows its label in brackets."""
+    def named(n):
+        return text in (n.text, n.desc) or any((s or "").startswith(text + " (") for s in (n.text, n.desc))
+    return app.wait_for(f"{text!r}", lambda: next((n for n in app.nodes() if named(n)), None))
 
 
 def row(app, text):
@@ -77,3 +80,80 @@ def check(app):
     app.expect(got == want, f"after moving: {got}")
     app.tap_text("Done")
     app.wait_text("Edit")
+
+    controls(app, width)
+
+
+def controls(app, width):
+    app.tap_text("More")
+    app.wait_text("nothing yet")
+    app.settle()
+    app.shot("controls")
+    app.tap(*row(app, "power"))
+    app.wait_text("power on")
+    l, t, r, b = node(app, "level").rect
+    app.cmd(f"drag {l + (b - t) // 2} {(t + b) // 2} {(l + r) // 2} {(t + b) // 2} 300")
+    app.wait_text("level 5")
+    l, t, r, b = node(app, "count").rect
+    for want in ("count 1", "count 2"):
+        app.tap(r - 20, (t + b) // 2)
+        app.wait_text(want)
+    app.tap(l + 20, (t + b) // 2)
+    app.wait_text("count 1")
+    app.tap_text("Large")
+    app.wait_text("size Large")
+    l, t, r, b = node(app, "page").rect
+    app.tap(r - 4, (t + b) // 2)
+    app.wait_text("page 1")
+    # A press that ends elsewhere does nothing.
+    x, y = row(app, "Press")
+    app.cmd(f"touch down {x} {y}")
+    app.cmd(f"touch move {x + 200} {y - 300}")
+    app.cmd(f"touch up {x + 200} {y - 300}")
+    app.wait_text("page 1")
+    app.tap(x, y)
+    app.wait_text("Press 1")
+    app.tap_text("Menu")
+    app.shot("menu")
+    app.tap_text("Second")
+    app.wait_text("second")
+    app.no_text("First")
+
+    # More actions than fit scroll under the title.
+    app.tap_text("Many")
+    app.wait_text("Never mind")
+    app.settle()
+    x, y = row(app, "Choice 5")
+    app.shot("many")
+    app.cmd(f"swipe {x} {y} {x} {y - 800} 150")
+    app.settle()
+    app.tap_text("Choice 20")
+    app.wait_text("chose Choice 20")
+
+    app.tap_text("Name")
+    app.type("abcdefg")
+    app.wait_text("ABCDE")
+    app.cmd("key ENTER")
+    app.wait_text("name ABCDE")
+    app.settle()
+
+    # The way back follows the finger: half shown while it is down, nothing done when it turns round.
+    y = 1000
+    app.cmd(f"touch down 4 {y}")
+    for x in range(1, 9):
+        app.cmd(f"touch move {4 + width * x // 20} {y}")
+    left = node(app, "name ABCDE").rect[0]
+    app.expect(left > width // 4, f"the screen does not follow the finger: its text is at {left}")
+    app.wait_text("Row 1")
+    app.shot("back")
+    for x in range(8, 0, -1):
+        app.cmd(f"touch move {4 + width * x // 20} {y}")
+    app.cmd(f"touch up 4 {y}")
+    app.settle()
+    app.expect(node(app, "name ABCDE").rect[0] < width // 8, "a cancelled way back")
+    app.no_text("Row 1")
+    app.expect("panel gone" not in app.log, "it was never gone")
+    app.cmd(f"drag 4 {y} {width * 3 // 4} {y} 400")
+    app.wait_text("Row 1")
+    app.no_text("name ABCDE")
+    app.wait_for("the end of the panel", lambda: "panel gone" in app.log)

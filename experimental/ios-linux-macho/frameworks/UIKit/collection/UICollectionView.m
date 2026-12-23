@@ -602,7 +602,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if (c == _touchedCell) _touchedCell = nil;
     if (c.highlighted) c.highlighted = NO;
     if (c.selected) c.selected = NO;
-    [c _apxSetShift:0 actions:nil];
+    if (c == _swiped) [self _apxCloseSwipe:NO];
   }
   v->_moving = 0;
   v->_attributes = nil;
@@ -950,6 +950,12 @@ static double to_place(double low, double high, double start, double end, double
   _counts = nil;
   [self _apxLoadCounts];
   [u resolveFrom:was to:_counts];
+  NSMutableArray *now = [NSMutableArray array];
+  for (NSIndexPath *p in again) {
+    NSIndexPath *q = [u reloads:p] ? nil : [u pathAfter:p];
+    if (q) [now addObject:q];
+  }
+  again = now;
   [self _apxApply:u animated:YES reconfigure:again completion:^(BOOL finished) {
     for (void (^block)(BOOL) in done) block(finished);
   }];

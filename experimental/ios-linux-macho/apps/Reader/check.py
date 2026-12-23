@@ -173,6 +173,14 @@ def check(app):
         app.cmd(f"drag {middle:.0f} {y:.0f} {middle:.0f} {y - points * scale:.0f} 250")
         app.settle()
 
+    def scroll_to(text, tries):
+        for _ in range(tries):
+            n = app.find(text)
+            if n and "offscreen" not in n.line:
+                return
+            scroll(330)
+        app.expect(False, f"{text!r} did not come into view")
+
     def pull():
         app.cmd(f"drag {middle:.0f} {height * 0.35:.0f} {middle:.0f} {height * 0.85:.0f} 500")
         app.settle()
@@ -271,23 +279,15 @@ def check(app):
 
     # Paging: page 2 fails once. A story published meanwhile moves the pages, so story 20 comes twice.
     server.stories[99] = {"id": 99, "title": "Fog closes the airport", "image": "/img/99.png", "published_at": None}
-    for _ in range(12):
-        scroll(330)
-        if app.find("Couldn\u2019t load more. Tap to retry."):
-            break
-    app.wait_text("Couldn\u2019t load more. Tap to retry.")
+    scroll_to("Couldn\u2019t load more. Tap to retry.", 12)
     app.shot("page-failed")
     server.ids.insert(0, 99)
     app.tap_text("Couldn\u2019t load more. Tap to retry.")
     app.wait_text("37 unread articles")  # 20 and 20 less the one that came twice, 2 of them read
     app.no_text("Couldn\u2019t load more. Tap to retry.")
-    for _ in range(25):
-        scroll(330)
-        if app.find("You\u2019re all caught up"):
-            break
-    app.wait_text("You\u2019re all caught up")
+    scroll_to(like(title(COUNT)), 25)
+    scroll_to("You\u2019re all caught up", 3)
     app.wait_text("43 unread articles")
-    app.wait_text(like(title(COUNT)))
     time.sleep(1)
     app.settle()
     thumbnails_right("the end")

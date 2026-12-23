@@ -110,6 +110,7 @@
 #include <Foundation/NSUserDefaults.h>
 #include <Foundation/NSUUID.h>
 #include <Foundation/NSValue.h>
+#include <Foundation/NSValueTransformer.h>
 #include <Foundation/NSXMLParser.h>
 #include <Foundation/NSZone.h>
 #endif

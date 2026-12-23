@@ -1,4 +1,5 @@
 #import "UIFont_Private.h"
+#import <UIKit/NSAttributedString.h>
 #import <UIKit/UITraitCollection.h>
 #include <math.h>
 
@@ -111,6 +112,9 @@ static int category_index(UITraitCollection *traits) {
   ApxFontFace *_face;
   CGFloat _size;
   NSString *_style;
+ @public
+  UIFontMetrics *_metrics;  // it was scaled by these, from the size _unscaled
+  CGFloat _unscaled, _most;
 }
 
 + (UIFont *)_apxFontWithFace:(ApxFontFace *)face size:(CGFloat)size {
@@ -179,6 +183,23 @@ static int category_index(UITraitCollection *traits) {
 + (CGFloat)smallSystemFontSize { return 12; }
 + (CGFloat)systemFontSize { return 14; }
 
+- (UIFont *)_apxForTraits:(UITraitCollection *)traits {
+  if (_metrics) {
+    UIFont *f = [_metrics scaledFontForFont:[self fontWithSize:_unscaled]
+                           maximumPointSize:_most
+              compatibleWithTraitCollection:traits];
+    return f->_size == _size ? self : f;
+  }
+  if (!_style) return self;
+  const Style *s = style_named(_style);
+  BOOL own = NO;  // or the app gave it a size of its own
+  for (int i = 0; i < 12; i++) own |= s->size[i] == _size;
+  CGFloat size = s->size[category_index(traits)];
+  if (!own || size == _size) return self;
+  UIFont *f = [UIFont _apxFontWithFace:_face size:size];
+  f->_style = _style;
+  return f;
+}
 - (UIFont *)fontWithSize:(CGFloat)size { return [UIFont _apxFontWithFace:_face size:size]; }
 - (NSString *)familyName { return _face.familyName; }
 - (NSString *)fontName { return _face.postScriptName; }
@@ -437,7 +458,12 @@ static int category_index(UITraitCollection *traits) {
                  maximumPointSize:(CGFloat)max
     compatibleWithTraitCollection:(UITraitCollection *)traits {
   CGFloat size = [self scaledValueForValue:font.pointSize compatibleWithTraitCollection:traits];
-  return [font fontWithSize:max > 0 ? fmin(size, max) : size];
+  UIFont *f = [font fontWithSize:max > 0 ? fmin(size, max) : size];
+  if (!f) return nil;
+  f->_metrics = self;
+  f->_unscaled = font.pointSize;
+  f->_most = max;
+  return f;
 }
 - (UIFont *)scaledFontForFont:(UIFont *)font {
   return [self scaledFontForFont:font maximumPointSize:0 compatibleWithTraitCollection:nil];
@@ -449,3 +475,21 @@ static int category_index(UITraitCollection *traits) {
   return [self scaledFontForFont:font maximumPointSize:0 compatibleWithTraitCollection:traits];
 }
 @end
+
+BOOL apx_text_size_differs(UITraitCollection *a, UITraitCollection *b) {
+  return a && b && ![a.preferredContentSizeCategory isEqualToString:b.preferredContentSizeCategory];
+}
+UIFont *apx_font_for_traits(UIFont *font, UITraitCollection *traits) { return [font _apxForTraits:traits]; }
+NSAttributedString *apx_text_for_traits(NSAttributedString *text, UITraitCollection *traits) {
+  __block NSMutableAttributedString *out = nil;
+  [text enumerateAttribute:NSFontAttributeName
+                   inRange:NSMakeRange(0, text.length)
+                   options:0
+                usingBlock:^(UIFont *font, NSRange range, BOOL *stop) {
+                  UIFont *now = [font _apxForTraits:traits];
+                  if (now == font) return;
+                  if (!out) out = [text mutableCopy];
+                  [out addAttribute:NSFontAttributeName value:now range:range];
+                }];
+  return out ?: text;
+}

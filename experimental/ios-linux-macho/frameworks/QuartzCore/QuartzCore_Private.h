@@ -142,6 +142,9 @@ extern void (*ApxCAPrepareLayout)(CALayer *root);
 extern void (*ApxCADidCommit)(void);
 // Draws the roots into a cairo context scaled to device pixels.
 void ApxCARenderRoots(cairo_t *cr, double scale);
+// Paints a picture through `m`, which leads from its pixels to those of `to`; both premultiplied ARGB. `color` (RGBA,
+// not premultiplied) multiplies it, NULL leaves it; `add` adds the light instead of covering.
+void ApxCAPaintThrough(cairo_surface_t *from, cairo_surface_t *to, CATransform3D m, const double *color, BOOL add);
 // Draws one layer's tree in its own coordinates (bounds origin at bounds.origin).
 void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation);
 // A picture of the layer's bounds as it was last shown, +1.
@@ -164,6 +167,9 @@ id ApxInterpolate(id from, id to, double p);
 id ApxValueAdd(id a, id b);
 id ApxValueSubtract(id a, id b);
 CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, double velocity);
+
+// ---- Particles (CAEmitterLayer.m) ----
+int ApxEmittersState(void);  // as ApxAnimationsState: 1 while one goes on emitting, 2 while the last particles fade
 
 // ---- Transactions (CATransaction.m) ----
 @interface ApxTransaction : NSObject {

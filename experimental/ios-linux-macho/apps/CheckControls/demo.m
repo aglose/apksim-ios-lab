@@ -14,6 +14,11 @@
   _status.text = @"ready";
   self.tableView.tableHeaderView = _status;
   self.navigationItem.rightBarButtonItem = self.editButtonItem;
+  __weak Demo *me = self;
+  UIAction *more = [UIAction actionWithTitle:@"More" image:nil identifier:nil handler:^(UIAction *a) {
+    [me.navigationController pushViewController:panel() animated:YES];
+  }];
+  self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithPrimaryAction:more];
   NSMutableArray *rows = [NSMutableArray array];
   for (int i = 0; i < 30; i++) [rows addObject:[NSString stringWithFormat:@"Row %d", i]];
   _list = [List list:@[ rows ]];
