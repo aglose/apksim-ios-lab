@@ -108,6 +108,7 @@ static int category_index(UITraitCollection *traits) {
   return f;
 }
 - (ApxFontFace *)_apxFace { return _face; }
+- (CFTypeID)_cfTypeID { return (CFTypeID)(__bridge void *)[UIFont class]; }  // it is also a CTFont
 
 + (UIFont *)systemFontOfSize:(CGFloat)size { return [self systemFontOfSize:size weight:UIFontWeightRegular]; }
 + (UIFont *)boldSystemFontOfSize:(CGFloat)size { return [self systemFontOfSize:size weight:UIFontWeightBold]; }

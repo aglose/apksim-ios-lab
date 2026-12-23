@@ -38,7 +38,7 @@ typedef struct {
 @interface ApxTextLine ()
 @property(nonatomic) NSRange range, visibleRange;
 @property(nonatomic) CGRect rect, usedRect;
-@property(nonatomic) CGFloat baseline;
+@property(nonatomic) CGFloat baseline, ascent, descent;
 @property(nonatomic) BOOL truncated;
 @end
 @implementation ApxTextLine
@@ -570,6 +570,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     line.rect = CGRectMake(0, l->top, width, l->height);
     line.usedRect = CGRectMake(l->x, l->top, l->width, l->height);
     line.baseline = l->baseline;
+    line.ascent = l->ascent;
+    line.descent = l->descent;
     line.truncated = dots;
     [all addObject:line];
   }
@@ -603,8 +605,7 @@ static void rule(CGContextRef c, CGFloat x0, CGFloat x1, CGFloat y, CGFloat thic
 
 static CGColorRef color_of(id v, UIColor *otherwise) {
   if ([v isKindOfClass:[UIColor class]]) return [(UIColor *)v CGColor];
-  if (v && !otherwise) return (__bridge CGColorRef)v;
-  return otherwise.CGColor;
+  return v ? (__bridge CGColorRef)v : otherwise.CGColor;
 }
 
 // Characters [from, to) of one run and one line, which start at x.
@@ -612,7 +613,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   CGContextRef c = UIGraphicsGetCurrentContext();
   NSDictionary *a = r->attributes;
   BOOL link = a[NSLinkAttributeName] && !_plainLinks;
-  CGColorRef color = override ? override.CGColor : color_of(link ? [UIColor linkColor] : a[NSForegroundColorAttributeName], [UIColor blackColor]);
+  id own = link ? [UIColor linkColor] : a[NSForegroundColorAttributeName] ?: a[@"CTForegroundColor"];  // Core Text's: a CGColor
+  CGColorRef color = override ? override.CGColor : own ? color_of(own, nil) : [UIColor blackColor].CGColor;
   y -= r->raise;
   CGContextSaveGState(c);
   NSShadow *shadow = a[NSShadowAttributeName];
