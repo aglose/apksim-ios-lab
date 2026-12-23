@@ -136,8 +136,7 @@ void apx_nib_decode_controller(UIViewController *vc, NSCoder *c) {
   else if ([c containsValueForKey:@"UIContentSizeForViewInPopover"])
     vc.preferredContentSize = [c decodeCGSizeForKey:@"UIContentSizeForViewInPopover"];
   NSString *restore = [c decodeObjectForKey:@"UIRestorationIdentifier"];
-  if (restore && [vc respondsToSelector:@selector(setRestorationIdentifier:)])
-    [(id)vc setRestorationIdentifier:restore];
+  if (restore) vc.restorationIdentifier = restore;
 }
 id<ApxStaticTable> apx_static_table(UIViewController *vc) {
   ApxScene *s = scene_of(vc);

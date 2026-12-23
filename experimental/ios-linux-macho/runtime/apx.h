@@ -70,6 +70,8 @@ void apx_text_draw(void *cr, ApxFont *font, double size, const uint16_t *text, s
 // ---- Images (runtime/gfx.c) ----
 // PNG/JPEG bytes to a new cairo ARGB32 image surface, or NULL.
 void *apx_image_decode(const uint8_t *bytes, size_t len);
+// The same for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
+int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, size_t h);
 // Malloc'd PNG/JPEG bytes of a cairo ARGB32 surface; *len set. quality 1..100.
 uint8_t *apx_image_encode_png(void *surface, size_t *len);
 uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len);

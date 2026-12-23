@@ -107,16 +107,18 @@ static NSString *stateName(UIGestureRecognizerState s) {
 
 // Goes back by 1000 points whenever it comes near its end, which looks the same: scrolling without an end.
 @interface Endless : NSObject <UIScrollViewDelegate>
+@property(nonatomic) BOOL early;  // the other way as soon as the finger is gone, and no further
 @end
 @implementation Endless {
   int _jumps;
 }
 - (void)scrollViewDidScroll:(UIScrollView *)s {
-  if (s.contentOffset.y < 2000) return;
+  if (s.contentOffset.y < 2000 || _early) return;
   _jumps++;
   s.contentOffset = CGPointMake(0, s.contentOffset.y - 1000);
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)d {
+  if (_early) _jumps--, s.contentOffset = CGPointMake(0, s.contentOffset.y + 1000);
   event(@"let go %d", (int)s.contentOffset.y + 1000 * _jumps - 1800);
 }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)s {
@@ -375,13 +377,46 @@ static NSString *stateName(UIGestureRecognizerState s) {
   s.contentOffset = CGPointMake(0, 1800);
   s.delegate = _helper = [Endless new];
 }
+- (void)endlessEarlyScreen {
+  [self endlessScreen];
+  ((Endless *)_helper).early = YES;
+}
 - (void)roomScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
   s.delegate = _helper = [Room new];
 }
+// A refresh control that is only a subview, in a screen that has no table view controller: before iOS 10 there was no
+// other way.
+- (void)pulledScreen {
+  UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 3000)];
+  s.delegate = nil;
+  UIRefreshControl *r = [UIRefreshControl new];
+  [r addTarget:self action:@selector(refresh:) forControlEvents:UIControlEventValueChanged];
+  [s addSubview:r];
+}
+- (void)refresh:(UIRefreshControl *)r {
+  event(@"refreshes %d", r.refreshing);
+  [r performSelector:@selector(endRefreshing) withObject:nil afterDelay:0.1];
+}
 - (void)pagesScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 4, 600)];
   s.pagingEnabled = YES;
+}
+- (void)insideScreen {  // a wide one in the first of three pages
+  UIScrollView *pages = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393 * 3, 600)],
+               *s = [self scroller:CGRectMake(0, 100, 393, 400) content:CGSizeMake(600, 400)];
+  pages.pagingEnabled = YES;
+  s.backgroundColor = [UIColor cyanColor];
+  [pages addSubview:s];
+  _helper = s;
+}
+- (void)insideKeepsScreen {
+  [self insideScreen];
+  ((UIScrollView *)_helper).transfersHorizontalScrollingToParent = NO;
+}
+- (void)insideAloneScreen {
+  [self insideScreen];
+  ((UIScrollView *)((UIView *)_helper).superview).panGestureRecognizer.enabled = NO;
 }
 - (void)zoomScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 600)];
@@ -482,6 +517,9 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [super traitCollectionDidChange:old];
   if (old && old.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
     event(@"style %ld", (long)self.traitCollection.userInterfaceStyle);
+    dispatch_async(dispatch_get_main_queue(), ^{  // when no view is asked for anything
+      event(@"style %ld later", (long)[UITraitCollection currentTraitCollection].userInterfaceStyle);
+    });
   }
 }
 - (void)viewDidLayoutSubviews {

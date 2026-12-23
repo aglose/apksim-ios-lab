@@ -69,5 +69,6 @@ void views(void);
 void layers(void);
 void animations(void);
 void scrolling(void);
+void dynamics(void);
 void application(void);
 UIViewController *screenNamed(NSString *name);

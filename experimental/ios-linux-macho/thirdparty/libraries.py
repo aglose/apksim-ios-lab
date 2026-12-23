@@ -5,6 +5,9 @@ LIBRARIES   names from the table below, one a line. Those with "framework" are e
             use_frameworks! and Carthage do, the others are linked in.
 SOURCES     sources, a prefix header (.pch) or folders to include, as globs below build/thirdparty/src: a library's example or tests.
             A line with ! in front takes files out again.
+
+"uses" in the table below names libraries whose headers one needs, and "resources" what comes into the app beside its code, or into the
+framework that it is.
 """
 import functools
 import hashlib
@@ -29,6 +32,16 @@ LIBRARIES = {
     "DZNEmptyDataSet": {"sources": ["Source/*.m"], "headers": ["Source/*.h"]},
     "FDFullscreenPopGesture": {"sources": ["FDFullscreenPopGesture/*.m"], "headers": ["FDFullscreenPopGesture/*.h"]},
     "FDTemplateLayoutCell": {"sources": ["Classes/*.m"], "headers": ["Classes/*.h"], "folder": "UITableView+FDTemplateLayoutCell"},
+    "MJRefresh": {"sources": ["MJRefresh/**/*.m"], "headers": ["MJRefresh/**/*.h"], "resources": ["MJRefresh/MJRefresh.bundle"]},
+    "SVProgressHUD": {"sources": ["SVProgressHUD/*.m"], "headers": ["SVProgressHUD/*.h"], "resources": ["SVProgressHUD/SVProgressHUD.bundle"], "framework": True},
+    "SDCycleScrollView": {"sources": ["SDCycleScrollView/Lib/**/*.m"], "headers": ["SDCycleScrollView/Lib/**/*.h"], "uses": ["SDWebImage"]},
+    "FSCalendar": {"sources": ["FSCalendar/*.m"], "headers": ["FSCalendar/*.h"], "framework": True},
+    "HMSegmentedControl": {"sources": ["HMSegmentedControl/*.m"], "headers": ["HMSegmentedControl/*.h"]},
+    "iCarousel": {"sources": ["iCarousel/*.m"], "headers": ["iCarousel/*.h"]},
+    "Toast": {"sources": ["Toast/*.m"], "headers": ["Toast/*.h"]},
+    "PureLayout": {"sources": ["PureLayout/PureLayout/*.m"], "headers": ["PureLayout/PureLayout/include/*.h"]},
+    "SWRevealViewController": {"sources": ["SWRevealViewController/*.m"], "headers": ["SWRevealViewController/*.h"]},
+    "MMDrawerController": {"sources": ["MMDrawerController/*.m"], "headers": ["MMDrawerController/*.h"]},
 }
 
 
@@ -95,6 +108,10 @@ class Parts:
                 (to / n).symlink_to(h.resolve())  # not a copy: #import tells files apart, not contents
         return to
 
+    def resources(self, name):
+        """Files and bundles that belong beside the code."""
+        return [p for g in LIBRARIES[name].get("resources", []) for p in self.glob(self.root(name), g)]
+
     def libraries(self):
         """[(name, objects, as a framework)], compiled."""
         out = []
@@ -102,6 +119,7 @@ class Parts:
             lib, root, public = LIBRARIES[name], self.root(name), self.public(name)
             srcs = [p for g in lib["sources"] for p in self.glob(root, g)]
             own = [x for d in [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs})] for x in ("-I", d)]
+            own += [x for n in lib.get("uses", []) for d in (self.public(n).parent, self.public(n)) for x in ("-I", d)]
             key = self.b.stamp([*self.b.SDK.rglob("*.h"), *root.rglob("*.h")])
             cc = [self.b.tool("clang"), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc"]
             pch = ["-include", "UIKit/UIKit.h"]  # what the prefix header holds that CocoaPods writes for each library

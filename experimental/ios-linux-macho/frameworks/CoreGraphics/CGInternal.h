@@ -87,6 +87,7 @@ static inline int ApxPathPoints(int type) { return type == kCGPathElementCloseSu
   ApxCGColorSpace *space;
   CGBitmapInfo bitmapInfo;
   ApxCGDataProvider *provider;
+  ApxCGDataProvider *file;  // of a PNG with transparency, whose own bytes say more than the premultiplied surface
   CGFloat *decode;
   size_t decodeCount;
   CGFloat *maskingColors;

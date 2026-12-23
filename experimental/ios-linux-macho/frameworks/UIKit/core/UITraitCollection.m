@@ -64,7 +64,7 @@ static pthread_key_t currentKey(void) {
   dispatch_once(&once, ^{ pthread_key_create(&key, releaseTraits); });
   return key;
 }
-static UITraitCollection *swapCurrent(UITraitCollection *t) {
+UITraitCollection *ApxSwapTraits(UITraitCollection *t) {
   UITraitCollection *before = (__bridge_transfer id)pthread_getspecific(currentKey());
   pthread_setspecific(currentKey(), (__bridge_retained void *)t);
   return before;
@@ -207,12 +207,12 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
   return (__bridge id)pthread_getspecific(currentKey()) ?: ApxMainTraits();
 }
 + (void)setCurrentTraitCollection:(UITraitCollection *)t {
-  swapCurrent(t);
+  ApxSwapTraits(t);
 }
 - (void)performAsCurrentTraitCollection:(void (^)(void))actions {
-  UITraitCollection *before = swapCurrent(self);
+  UITraitCollection *before = ApxSwapTraits(self);
   actions();
-  swapCurrent(before);
+  ApxSwapTraits(before);
 }
 - (NSString *)description {
   static NSString *const styles[] = {@"Unspecified", @"Light", @"Dark"}, *const sizes[] = {@"Unspecified", @"Compact",

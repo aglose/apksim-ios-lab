@@ -63,6 +63,7 @@ module SQLite3 [system] { header "sqlite3.h" export * }
 module zlib [system] { header "zlib.h" export * }
 module Darwin [system] {
   module Availability { header "Availability.h" export * }
+  module AvailabilityMacros { header "AvailabilityMacros.h" export * }
   module Block { header "Block.h" export * }
   module TargetConditionals { header "TargetConditionals.h" export * }
   module alloca { header "alloca.h" export * }

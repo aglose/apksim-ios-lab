@@ -221,6 +221,8 @@ void check_libraries(void) {
 
   EKEventStore *store = [EKEventStore new];
   EKEvent *event = [EKEvent eventWithEventStore:store];
+  event.startDate = [NSDate dateWithTimeIntervalSince1970:86400];
+  SAME(event.occurrenceDate, event.startDate);
   CHECK(![store saveEvent:event span:EKSpanThisEvent error:&error]);
   SAME(error.domain, EKErrorDomain);
   INT(error.code, EKErrorNoCalendar);

@@ -163,6 +163,13 @@ typedef NS_OPTIONS(NSUInteger, UIRemoteNotificationType) {
     shouldAllowExtensionPointIdentifier:(UIApplicationExtensionPointIdentifier)extensionPointIdentifier;
 - (BOOL)application:(UIApplication *)application shouldSaveSecureApplicationState:(NSCoder *)coder;
 - (BOOL)application:(UIApplication *)application shouldRestoreSecureApplicationState:(NSCoder *)coder;
+- (BOOL)application:(UIApplication *)application shouldSaveApplicationState:(NSCoder *)coder;
+- (BOOL)application:(UIApplication *)application shouldRestoreApplicationState:(NSCoder *)coder;
+- (UIViewController *)application:(UIApplication *)application
+    viewControllerWithRestorationIdentifierPath:(NSArray<NSString *> *)identifierComponents
+                                          coder:(NSCoder *)coder;
+- (void)application:(UIApplication *)application willEncodeRestorableStateWithCoder:(NSCoder *)coder;
+- (void)application:(UIApplication *)application didDecodeRestorableStateWithCoder:(NSCoder *)coder;
 - (BOOL)application:(UIApplication *)application willContinueUserActivityWithType:(NSString *)userActivityType;
 - (BOOL)application:(UIApplication *)application
     continueUserActivity:(NSUserActivity *)userActivity

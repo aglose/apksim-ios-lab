@@ -80,6 +80,7 @@
 - (void)_apxRemember:(UICollectionViewLayoutAttributes *)preferred;
 - (ApxScrollArea *)_apxArea:(NSInteger)section;
 - (void)_apxAreaScrolled:(NSInteger)section;
+- (void)_apxComplete;       // prepareLayout of the class and all its subclasses is done
 - (void)_apxInsetsChanged;  // the content inset or the safe area
 - (void)_apxAttached;       // it has a collection view now
 - (UICollectionLayoutListConfiguration *)_apxListOf:(NSInteger)section;

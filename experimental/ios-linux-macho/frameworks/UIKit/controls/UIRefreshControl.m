@@ -4,6 +4,10 @@
 // until endRefreshing.
 static const double kHeight = 60, kPull = 110;
 
+@interface UIScrollView (ApxRefresh)
+- (void)_apxPulls:(UIRefreshControl *)control;  // tells it of every move from now on, while that is in it
+@end
+
 @implementation UIRefreshControl {
   UIActivityIndicatorView *_spinner;
   UILabel *_label;
@@ -75,6 +79,10 @@ static const double kHeight = 60, kPull = 110;
 - (void)willMoveToSuperview:(UIView *)view {
   [super willMoveToSuperview:view];
   if (_holding && view != self.superview) [self _apxLetGo];
+}
+- (void)didMoveToSuperview {
+  [super didMoveToSuperview];
+  [[self _apxScrollView] _apxPulls:self];
 }
 - (void)beginRefreshing {
   if (_refreshing) return;

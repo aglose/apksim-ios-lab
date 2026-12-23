@@ -97,6 +97,8 @@ void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInter
 const char *ApxScreenDeviceName(void);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
+// Makes t the current one until what this returns is put back: nil for the app's own, which may change meanwhile.
+UITraitCollection *ApxSwapTraits(UITraitCollection *t);
 
 // ---- Windows and the application (UIWindow.m, UIApplication.m) ----
 @interface UIWindow () {
@@ -115,6 +117,7 @@ NSArray<UIWindow *> *apx_app_windows(void);
 extern NSMutableArray<UIWindow *> *ApxWindows;  // visible ones, bottom to top
 extern __weak UIWindow *ApxKeyWindow;
 UIResponder *ApxFirstResponder(void);
+BOOL ApxGoTogether(UIGestureRecognizer *a, UIGestureRecognizer *b);  // what their delegates say
 UIWindow *ApxMainWindow(void);  // the key window, else the topmost ordinary one
 void ApxAppBackground(void);
 void ApxAppForeground(void);

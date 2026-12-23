@@ -1235,8 +1235,10 @@ void objc_autoreleasePoolPop(void *token) {
   }
 }
 void apx_autorelease_thread_exit(void) { objc_autoreleasePoolPop((void *)1); free(pool.v); pool.v = NULL; pool.cap = 0; }
+// An object in its dealloc is gone before a pool empties. Subviews ask one for their superview then: Apple's getters return
+// it as it is, ours, which are compiled with ARC, retain and autorelease it for callers without ARC.
 id _objc_rootAutorelease(id o) {
-  if (o && !(obj_flags(o) & RT_IMMORTAL)) pool_add(o);
+  if (o && !(obj_flags(o) & RT_IMMORTAL) && !(atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING)) pool_add(o);
   return o;
 }
 id objc_autorelease(id o) {

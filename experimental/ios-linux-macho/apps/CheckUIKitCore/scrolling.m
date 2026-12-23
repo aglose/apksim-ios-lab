@@ -13,6 +13,10 @@
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s { [Calls add:@"ended"]; }
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)s { return _zoomed; }
 - (void)scrollViewDidZoom:(UIScrollView *)s { [Calls add:@"zoom"]; }
+- (void)scrollViewWillBeginZooming:(UIScrollView *)s withView:(UIView *)v { [Calls add:@"zooms"]; }
+- (void)scrollViewDidEndZooming:(UIScrollView *)s withView:(UIView *)v atScale:(CGFloat)scale {
+  [Calls add:[NSString stringWithFormat:@"zoomed to %g", scale]];
+}
 @end
 
 // A control that refreshes holds the content down; however it goes away, the content comes up again.
@@ -42,6 +46,18 @@ static void refreshing(void) {
     s.refreshControl = nil;
   }
   [s removeFromSuperview];
+
+  // One that ends while it refreshes does so quietly.
+  Scrolled *d = [Scrolled new];
+  @autoreleasepool {
+    UIScrollView *ends = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
+    ends.contentSize = CGSizeMake(300, 2000);
+    ends.refreshControl = [UIRefreshControl new];
+    [ends.refreshControl beginRefreshing];
+    ends.contentOffset = CGPointMake(0, -100);
+    ends.delegate = d;
+  }
+  CHECK(d.scrolls == 0, "the end of a scroll view that refreshes", "told %d times", d.scrolls);
 }
 
 // Views that follow a scroll view observe its contentOffset, so every change has to go through the setter.
@@ -84,6 +100,37 @@ static void observing(void) {
   SAME([Calls take], @"", "more room at the top");
   [s removeObserver:s forKeyPath:@"contentOffset"];
   [holder removeFromSuperview];
+}
+
+// A row of pages without an end: the last looks like the first, and it jumps there as soon as it is in sight.
+@interface Carousel : NSObject <UIScrollViewDelegate>
+@end
+@implementation Carousel
+- (void)scrollViewDidScroll:(UIScrollView *)s {
+  if (s.contentOffset.x >= 600) s.contentOffset = CGPointZero;
+}
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s {
+  [Calls add:[NSString stringWithFormat:@"ended at %g", s.contentOffset.x]];
+  if (s.contentOffset.x == 0) [s setContentOffset:CGPointMake(300, 0) animated:YES];
+}
+@end
+static void turning(void) {
+  Carousel *d = [Carousel new];
+  UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 200)];
+  s.contentSize = CGSizeMake(900, 200);
+  s.contentOffset = CGPointMake(300, 0);
+  s.delegate = d;
+  [stage addSubview:s];
+  [Calls take];
+  [s setContentOffset:CGPointMake(600, 0) animated:YES];
+  __block NSString *all = @"";
+  spinUntil(^{
+    all = [all stringByAppendingString:[Calls take]];
+    return [all containsString:@"300"];
+  });
+  CHECK([all containsString:@"ended at 0"] && s.contentOffset.x == 300,
+        "an animated scroll ends, also when the app moves on from its end", "%s", all.UTF8String);
+  [s removeFromSuperview];
 }
 
 void scrolling(void) {
@@ -161,6 +208,7 @@ void scrolling(void) {
 
   refreshing();
   observing();
+  turning();
 
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
   s.contentInset = UIEdgeInsetsZero;
@@ -181,4 +229,14 @@ void scrolling(void) {
   [s zoomToRect:CGRectMake(100, 100, 150, 200) animated:NO];
   NEAR(s.zoomScale, 2, 1e-6, "zoomToRect:");
   POINT(s.contentOffset, 200, 200, "offset of zoomToRect:");
+  [Calls take];
+  [s zoomToRect:CGRectMake(0, 0, 300, 400) animated:YES];
+  NSMutableArray<NSString *> *told = [NSMutableArray array];
+  spinUntil(^{
+    NSString *some = [Calls take];
+    if (some.length) [told addObject:some];
+    return [told.lastObject containsString:@"zoomed"];
+  });
+  NSString *all = [told componentsJoinedByString:@" "];
+  CHECK([all hasPrefix:@"zooms "] && [all hasSuffix:@" zoomed to 1"], "zoomToRect:animated:", "%s", all.UTF8String);
 }

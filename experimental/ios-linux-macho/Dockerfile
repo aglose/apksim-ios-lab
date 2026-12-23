@@ -39,13 +39,13 @@ RUN python3 build.py thirdparty
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 libsqlite3-0 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
+    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpng16-16t64 libpcre2-16-0 libsqlite3-0 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
     fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS dev
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 openssl gcc libc6-dev zlib1g-dev libcairo2-dev libfreetype-dev libcurl4-openssl-dev libjpeg-dev libpcre2-dev \
+    python3 openssl gcc libc6-dev zlib1g-dev libcairo2-dev libfreetype-dev libcurl4-openssl-dev libjpeg-dev libpng-dev libpcre2-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM dev AS host

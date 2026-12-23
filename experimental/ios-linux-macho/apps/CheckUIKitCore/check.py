@@ -265,13 +265,30 @@ def check(app):
     app.expect(len(slow) == 1 and 470 < int(slow[0].split()[2]) <= 500, f"a drag goes on after a jump: {slow}")
     fast = events(app, f"swipe {px(200, 650, 200, 250)} 100")
     app.expect(len(fast) == 2 and int(fast[1].split()[1]) - int(fast[0].split()[2]) > 700, f"so does a flick: {fast}")
+    screen(app, "endlessEarly")
+    fast = events(app, f"swipe {px(200, 650, 200, 450)} 200")
+    app.expect(len(fast) == 2 and 100 < int(fast[1].split()[1]) - int(fast[0].split()[2]) < 1000,
+               f"and one that jumps when the finger lets go: {fast}")
     screen(app, "room")
     same("room at the top while something loads", events(app, f"swipe {px(200, 200, 200, 600)} 300"),
          ["loads at -60", "loaded at 0"])
+    screen(app, "pulled")
+    same("pull to refresh, twice", [events(app, f"swipe {px(200, 200, 200, 600)} 300") for _ in range(2)],
+         [["refreshes 1"]] * 2)
     screen(app, "pages")
     page = events(app, f"swipe {px(300, 400, 150, 400)} 150")
     same("a page", page[-1:], ["at 393,0"])
     same("not far enough for a page", events(app, f"drag {px(300, 400, 260, 400)} 300")[-1:], ["at 393,0"])
+
+    # One in another that goes the same way: at its end, a new drag is for the other.
+    left, right = f"swipe {px(300, 300, 100, 300)} 150", f"swipe {px(100, 300, 300, 300)} 150"
+    screen(app, "inside")
+    same("one in another", [events(app, way)[-1] for way in (left, left, right, right, left)],
+         ["at 207,0", "at 393,0", "at 0,0", "at 0,0", "at 207,0"])
+    screen(app, "insideKeeps")
+    same("one that keeps what is beyond its end", [events(app, left)[-1] for _ in range(2)], ["at 207,0"] * 2)
+    screen(app, "insideAlone")
+    same("one in another that no finger moves", [events(app, left)[-1:] for _ in range(2)], [["at 207,0"]] * 2)
 
     screen(app, "zoom")
     zoomed = events(app, f"pinch {px(196, 400, 80, 240)} 300")
@@ -368,6 +385,6 @@ def check(app):
     app.cmd("size 393x852")
     app.settle()
     dark = [e for e in events(app, "appearance dark") if e.startswith("style")]
-    same("dark", dark, ["style 2"])
-    same("light", [e for e in events(app, "appearance light") if e.startswith("style")], ["style 1"])
+    same("dark", dark, ["style 2", "style 2 later"])
+    same("light", [e for e in events(app, "appearance light") if e.startswith("style")], ["style 1", "style 1 later"])
     app.expect(not bad, "\n".join(bad))

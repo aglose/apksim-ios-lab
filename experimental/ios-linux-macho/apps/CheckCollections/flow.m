@@ -11,6 +11,19 @@ static CGRect header(UICollectionView *v, NSInteger section, NSString *kind) {
   return [v layoutAttributesForSupplementaryElementOfKind:kind atIndexPath:P(section, 0)].frame;
 }
 
+// Knows its sizes only once the class above has prepared itself, and goes on with what that computed.
+@interface Halves : UICollectionViewFlowLayout
+@property(nonatomic) CGRect second;
+@end
+@implementation Halves
+- (void)prepareLayout {
+  [super prepareLayout];
+  self.itemSize = CGSizeMake(self.collectionView.bounds.size.width / 2, 40);
+  _second = [super layoutAttributesForItemAtIndexPath:P(0, 1)].frame;
+  self.sectionInset = UIEdgeInsetsMake(30, 0, 0, 0);
+}
+@end
+
 void check_flow(void) {
   UICollectionViewFlowLayout *f = [[UICollectionViewFlowLayout alloc] init];
   CHECK(CGSizeEqualToSize(f.itemSize, CGSizeMake(50, 50)));
@@ -141,5 +154,22 @@ void check_flow(void) {
   [v layoutIfNeeded];
   RECT([v cellForItemAtIndexPath:P(0, 3)].frame, 160, 50, 160, 50);
   RECT(at(v, 0, 39), 160, 950, 160, 50);
+  done(v);
+  Halves *halves = [[Halves alloc] init];
+  halves.minimumLineSpacing = halves.minimumInteritemSpacing = 0;
+  v = grid(halves, CGRectMake(0, 0, 320, 300), [Source counts:@[ @40 ]]);
+  RECT(halves.second, 160, 0, 160, 40);
+  RECT([v cellForItemAtIndexPath:P(0, 3)].frame, 160, 70, 160, 40);
+  REAL(v.contentSize.height, 830);
+  done(v);
+
+  // One that is in no view has nothing to say, and a delegate may ask the layout while it is asked itself.
+  f = flow(50, 50, 0, 0);
+  CHECK(CGSizeEqualToSize(f.collectionViewContentSize, CGSizeZero) && ![f layoutAttributesForItemAtIndexPath:P(0, 0)] &&
+        ![f layoutAttributesForElementsInRect:CGRectMake(0, 0, 100, 100)].count);
+  s = [Source counts:@[ @4 ]];
+  s.size = ^(NSIndexPath *path) { return CGSizeMake(160, 40 + f.collectionViewContentSize.height); };
+  v = grid(f, CGRectMake(0, 0, 320, 300), s);
+  RECT(at(v, 0, 3), 160, 40, 160, 40);
   done(v);
 }

@@ -86,6 +86,12 @@ static void hierarchy(void) {
   CHECK([[Calls take] containsString:@"c.didWindow"] && c.window == window, "the whole tree enters", "no");
   [p removeFromSuperview];
   [Calls take];
+  @autoreleasepool {
+    UIView *going = [UIView new];
+    [going addSubview:c];
+    [Calls take];
+  }
+  CHECK([[Calls take] hasPrefix:@"c.willSuper(nil)"] && !c.superview, "the end of a superview", "nobody was told");
 
   UIView *a = plain(0, 0, 1, 1), *b = plain(0, 0, 1, 1), *d = plain(0, 0, 1, 1), *e = plain(0, 0, 1, 1);
   UIView *q = plain(0, 0, 10, 10);
@@ -207,6 +213,21 @@ static void autoresizing(void) {
   RECT(c.frame, 0, 0, 100, 100, "in a scroll view with its indicators");
 }
 
+@interface Ordered : UIView
+@end
+@implementation Ordered
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  [Calls add:[NSString stringWithFormat:@"%d", (int)self.tag]];
+}
+@end
+static UIView *ordered(int tag, UIView *in) {
+  UIView *v = [[Ordered alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+  v.tag = tag;
+  [in addSubview:v];
+  return v;
+}
+
 static void layout(void) {
   Loud *v = loud(@"v", CGRectMake(0, 200, 100, 100));  // away from the safe area, whose changes ask for layout
   [stage addSubview:v];
@@ -232,6 +253,13 @@ static void layout(void) {
   [stage setNeedsLayout];
   [stage layoutIfNeeded];
   CHECK(v.layouts == 4, "the superview's layout is not the subview's", "%d", v.layouts);
+
+  UIView *all = ordered(1, stage), *first = ordered(2, all), *second = ordered(3, all);
+  ordered(4, first), ordered(5, second);
+  [Calls take];
+  [all layoutIfNeeded];
+  SAME([Calls take], @"1 2 3 4 5", "a view, its subviews, then what is in those");
+  [all removeFromSuperview];
   CGSize s = [v sizeThatFits:CGSizeMake(10, 10)];
   CHECK(s.width == 120 && s.height == 100, "sizeThatFits: is the size it has", "%g %g", s.width, s.height);
 }

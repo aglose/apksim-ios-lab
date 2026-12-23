@@ -61,4 +61,13 @@
 #import <UIKit/UICommand.h>
 #import <UIKit/UIKeyCommand.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
+#import <UIKit/UIStateRestoration.h>
+#import <UIKit/UIDynamicAnimator.h>
+#import <UIKit/UIDynamicBehavior.h>
+#import <UIKit/UIAttachmentBehavior.h>
+#import <UIKit/UICollisionBehavior.h>
+#import <UIKit/UIDynamicItemBehavior.h>
+#import <UIKit/UIGravityBehavior.h>
+#import <UIKit/UIPushBehavior.h>
+#import <UIKit/UISnapBehavior.h>
 #endif

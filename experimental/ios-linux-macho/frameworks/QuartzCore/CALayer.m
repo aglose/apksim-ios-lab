@@ -925,6 +925,15 @@ static Way between(CALayer *from, CALayer *to) {
   id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(layoutSublayersOfLayer:)]) [d layoutSublayersOfLayer:self];
 }
+static void layoutOne(CALayer *l) {
+  l->_needsLayout = 0;
+  BOOL outer = l->_inLayout;
+  l->_inLayout = 1;
+  [l layoutSublayers];
+  l->_inLayout = outer;
+}
+// Top down: a layer, then all its sublayers, and only then what is in those. So by the time a view's subviews are laid
+// out its siblings have their own in place, which views that talk to a sibling from down there rely on.
 void ApxCALayoutTree(CALayer *l) {
   for (int pass = 0; l->_needsLayout || l->_subNeedsLayout; pass++) {
     if (pass == 100) {
@@ -932,15 +941,12 @@ void ApxCALayoutTree(CALayer *l) {
       l->_needsLayout = l->_subNeedsLayout = 0;
       return;
     }
-    if (l->_needsLayout) {
-      l->_needsLayout = 0;
-      BOOL outer = l->_inLayout;
-      l->_inLayout = 1;
-      [l layoutSublayers];
-      l->_inLayout = outer;
-    }
+    if (l->_needsLayout) layoutOne(l);
     if (l->_subNeedsLayout) {
       l->_subNeedsLayout = 0;
+      for (CALayer *s in [l->_sublayers copy]) {
+        if (s->_needsLayout && s->_superlayer == l) layoutOne(s);
+      }
       for (CALayer *s in [l->_sublayers copy]) {
         if ((s->_needsLayout || s->_subNeedsLayout) && s->_superlayer == l) ApxCALayoutTree(s);
       }

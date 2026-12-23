@@ -105,7 +105,7 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 - (instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 @property(nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
 @property(nonatomic) NSInteger tag;
-@property(nonatomic, readonly, strong) __kindof CALayer *layer;
+@property(nonatomic, readonly, strong) CALayer *layer;
 @property(nonatomic, readonly) BOOL canBecomeFocused;
 @property(readonly, nonatomic, getter=isFocused) BOOL focused;
 @property(nonatomic) UISemanticContentAttribute semanticContentAttribute;

@@ -113,8 +113,8 @@ def build_host():
     key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")))
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
-    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpcre2-16",
-                    "-lz", "-lm", "-ldl", "-lpthread"])
+    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
+                    "-lpcre2-16", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)
     if rc:
@@ -290,6 +290,8 @@ def build_app(folder):
             embed(lib, objects)
         else:
             static += objects
+        for p in third.resources(lib):
+            shutil.copytree(p, (embedded[-1].parent if framework else stage) / p.name)
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
         embed(d.name, [objs.pop(p) for p in srcs if d in p.parents])
     link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *static, *embedded)

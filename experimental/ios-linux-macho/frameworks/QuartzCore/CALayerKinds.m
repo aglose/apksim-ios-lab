@@ -410,11 +410,18 @@ CATextLayerAlignmentMode const kCAAlignmentNatural = @"natural", kCAAlignmentLef
     return _layout;
   }
   NSAttributedString *text = _string;
-  if (![text isKindOfClass:[NSAttributedString class]]) {
-    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
-    style.alignment = [_alignmentMode isEqualToString:kCAAlignmentRight]    ? NSTextAlignmentRight
-                      : [_alignmentMode isEqualToString:kCAAlignmentCenter] ? NSTextAlignmentCenter
-                                                                            : NSTextAlignmentNatural;
+  NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+  style.alignment = [_alignmentMode isEqualToString:kCAAlignmentRight]    ? NSTextAlignmentRight
+                    : [_alignmentMode isEqualToString:kCAAlignmentCenter] ? NSTextAlignmentCenter
+                                                                          : NSTextAlignmentNatural;
+  if ([text isKindOfClass:[NSAttributedString class]]) {  // brings its fonts and colours, but not where it stands
+    NSMutableAttributedString *placed = [text mutableCopy];
+    [text enumerateAttribute:NSParagraphStyleAttributeName inRange:NSMakeRange(0, text.length) options:0
+                  usingBlock:^(id own, NSRange r, BOOL *stop) {
+                    if (!own) [placed addAttribute:NSParagraphStyleAttributeName value:style range:r];
+                  }];
+    text = placed;
+  } else {
     text = [[NSAttributedString alloc] initWithString:_string ? [_string description] : @""
                                            attributes:@{
                                              NSFontAttributeName : [self _apxFont],

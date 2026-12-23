@@ -41,6 +41,19 @@ static void pools(void) {
   CHECK(gone == 1001);
 }
 
+// One that is autoreleased in its dealloc is gone when the pool empties, which must not release it again.
+@interface Going : NSObject @end
+@implementation Going
+- (void)dealloc { gone++; [[self retain] autorelease]; [super dealloc]; }
+@end
+static void pool_in_dealloc(void) {
+  gone = 0;
+  void *pool = objc_autoreleasePoolPush();
+  [[Going new] release];
+  objc_autoreleasePoolPop(pool);
+  CHECK(gone == 1);
+}
+
 // A thread's pool is emptied when it ends, however it ends.
 static void *leaves(void *how) {
   [[Thing new] autorelease];
@@ -211,6 +224,7 @@ int main(void) {
     done();
   }
   pools();
+  pool_in_dealloc();
   thread_pools();
   returned();
   weak();

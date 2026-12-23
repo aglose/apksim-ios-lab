@@ -1,6 +1,6 @@
 // Lines of items. Everything is computed once in plain arrays, "along" the scrolling and "across" it, and attributes
 // are made for what is asked for.
-#import "Collection_Private.h"
+#import "UICollectionView_Private.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -35,6 +35,7 @@ typedef struct { NSInteger first, count; double start, length; } Line;
 @implementation UICollectionViewFlowLayout {
   NSMutableArray<ApxFlowSection *> *_sections;
   BOOL _asked, _placed, _estimates;  // the delegate answered; the boxes are right
+  BOOL _asking;  // the delegate, which may ask the layout something before it answers: it gets what there was
   double _across, _length;
   CGSize _madeFor;
 }
@@ -222,6 +223,15 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
 }
 - (void)prepareLayout {
   [super prepareLayout];
+  [self _apxComplete];
+}
+// Subclasses set itemSize and the like in their prepareLayout after they called this class's, and may go on with
+// asking it for attributes: what they get already fits the new sizes.
+- (void)_apxLate {
+  UICollectionView *v = _collection;
+  if (!_placed && !_asking && v && v->_preparing) [self _apxComplete];
+}
+- (void)_apxComplete {
   UICollectionView *v = _collection;
   if (!v) return;
   BOOL down = _scrollDirection == UICollectionViewScrollDirectionVertical;
@@ -230,7 +240,11 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
   double across = down ? size.width - a.left - a.right : size.height - a.top - a.bottom;
   if (across < 0) across = 0;
   if (_asked && _placed && across == _across) return;
-  if (!_asked) [self _apxAsk];
+  if (!_asked) {
+    _asking = YES;
+    [self _apxAsk];
+    _asking = NO;
+  }
   _asked = _placed = YES;
   _across = across;
   [_measured enumerateKeysAndObjectsUsingBlock:^(id key, NSValue *value, BOOL *stop) {
@@ -244,6 +258,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
   _length = at;
 }
 - (CGSize)collectionViewContentSize {
+  [self _apxLate];
   return _scrollDirection == UICollectionViewScrollDirectionVertical ? CGSizeMake(_across, _length)
                                                                      : CGSizeMake(_length, _across);
 }
@@ -285,6 +300,7 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
   return a;
 }
 - (NSArray *)layoutAttributesForElementsInRect:(CGRect)rect {
+  [self _apxLate];
   NSMutableArray *found = [NSMutableArray array];
   BOOL down = _scrollDirection == UICollectionViewScrollDirectionVertical;
   double low = down ? CGRectGetMinY(rect) : CGRectGetMinX(rect),
@@ -324,6 +340,7 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
   return found;
 }
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
+  [self _apxLate];
   if (path.section < 0 || path.section >= (NSInteger)_sections.count) return nil;
   if (path.item < 0 || path.item >= _sections[path.section]->_count || !_sections[path.section]->_boxes) return nil;
   return [self _apxItem:path.item of:path.section];
@@ -332,6 +349,7 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
                                                                      atIndexPath:(NSIndexPath *)path {
   BOOL footer = [kind isEqualToString:UICollectionElementKindSectionFooter];
   if (!footer && ![kind isEqualToString:UICollectionElementKindSectionHeader]) return nil;
+  [self _apxLate];
   if (path.section < 0 || path.section >= (NSInteger)_sections.count || path.item != 0) return nil;
   return [self _apxEnd:footer of:path.section];
 }
