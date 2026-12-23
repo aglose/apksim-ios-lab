@@ -7,4 +7,12 @@
 #define __BEGIN_DECLS
 #define __END_DECLS
 #endif
+#define __unused __attribute__((__unused__))
+#define __used __attribute__((__used__))
+#define __deprecated __attribute__((__deprecated__))
+#define __deprecated_msg(message) __attribute__((__deprecated__(message)))
+#define __dead2 __attribute__((__noreturn__))
+#define __pure2 __attribute__((__const__))
+#define __printflike(format, first) __attribute__((__format__(__printf__, format, first)))
+#define __scanflike(format, first) __attribute__((__format__(__scanf__, format, first)))
 #endif

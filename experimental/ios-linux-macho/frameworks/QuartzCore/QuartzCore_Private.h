@@ -189,6 +189,7 @@ void ApxLayerDidChange(CALayer *layer, NSString *key, id<CAAction> action);
 
 // ---- KVC (CALayer+KVC.m) ----
 id ApxLayerValue(CALayer *layer, NSString *keyPath);  // fast path of -valueForKeyPath:
+id ApxLayerValueToAnimate(CALayer *layer, NSString *path);  // the same, and a clear colour for none
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *keyPath, id value);
 
 // ---- Implemented by UIKit/core (UIView.m, UIScreen.m) ----

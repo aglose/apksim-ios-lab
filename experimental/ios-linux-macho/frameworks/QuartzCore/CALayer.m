@@ -1013,7 +1013,7 @@ static BOOL isCairoOrder(CGContextRef ctx) {
   if (a) return a == (id)[NSNull null] ? nil : a;
   if (![animatableKeys() containsObject:event] || !isShown(self)) return nil;
   CABasicAnimation *basic = [CABasicAnimation animationWithKeyPath:event];
-  basic.fromValue = ApxLayerValue(_anims.count ? [self presentationLayer] : self, event);
+  basic.fromValue = ApxLayerValueToAnimate(_anims.count ? [self presentationLayer] : self, event);
   basic.duration = [CATransaction animationDuration];
   basic.timingFunction =
       [CATransaction animationTimingFunction] ?: [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];

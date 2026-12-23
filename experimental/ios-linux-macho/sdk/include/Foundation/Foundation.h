@@ -1,5 +1,6 @@
 #ifndef APX_FOUNDATION_H
 #define APX_FOUNDATION_H
+#include <Block.h>
 #include <assert.h>
 #include <ctype.h>
 #include <errno.h>
@@ -13,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/cdefs.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>

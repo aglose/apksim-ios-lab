@@ -331,7 +331,8 @@ static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t
   cairo_paint_with_alpha(cr, alpha);
 }
 
-// Where a mask can let something through, in the masked layer's coordinates. NO: it takes more than its own picture to say.
+// Where a mask can let something through, in the masked layer's coordinates. NO: it takes more than its own picture to
+// say.
 static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
   CALayer *p = pen->presentation ? ApxLayerForRender(mask, pen->now) : mask;
   CGRect r = p->_v.bounds;
