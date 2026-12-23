@@ -376,7 +376,7 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   if (resized && _superlayer && !_superlayer->_inLayout) _superlayer->_needsLayout = 1;
   markUp(self, YES, NO);
   if (resized && _v.needsDisplayOnBoundsChange) [self setNeedsDisplay];
-  if (_view) ApxViewLayerGeometryChanged(_view, old, YES);
+  if (_view) ApxViewLayerGeometryChanged(_view, self, old, YES);
   didChange(self, @"bounds", action);
 }
 - (CGPoint)position {
@@ -387,7 +387,7 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   checkFinite(self, "position", p.x, p.y, 0, 0);
   id<CAAction> action = willChange(self, @"position");
   _v.position = p;
-  if (_view && !_model && !_movesFirst) ApxViewLayerGeometryChanged(_view, _v.bounds, NO);
+  if (_view && !_model && !_movesFirst) ApxViewLayerGeometryChanged(_view, self, _v.bounds, NO);
   didChange(self, @"position", action);
 }
 #define VALUE(type, name, Name, same)                \
@@ -457,7 +457,7 @@ BOOL_VALUE(shouldRasterize, shouldRasterize, ShouldRasterize)
   id<CAAction> action = willChange(self, @"transform");
   _v.transform = t;
   _v.hasTransform = !CATransform3DIsIdentity(t);
-  if (_view && !_model) ApxViewLayerGeometryChanged(_view, _v.bounds, NO);
+  if (_view && !_model) ApxViewLayerGeometryChanged(_view, self, _v.bounds, NO);
   didChange(self, @"transform", action);
 }
 - (CGAffineTransform)affineTransform {

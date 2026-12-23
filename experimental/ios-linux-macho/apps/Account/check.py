@@ -219,6 +219,9 @@ def check(app):
     app.wait_text("That PIN was wrong. Try again.")
     app.no_text("0000")
     app.shot("pin")
+    x1, y1, x2, y2 = app.find("Open").rect  # the alert's buttons are in the window's tint, indigo, not in the system's blue
+    ink = max(((r, g, b) for r, g, b in app.region(x1, y1, x2, y2) if max(r, g, b) - min(r, g, b) > 90), key=lambda c: max(c) - min(c), default=None)
+    app.expect(ink and abs(ink[0] - ink[1]) < 30 and ink[2] > 150, f"the alert's button is {ink}, not indigo")
     app.type(PIN)
     app.tap_text("Open")
     app.wait_text(re.compile("Balance: 120.50"))
