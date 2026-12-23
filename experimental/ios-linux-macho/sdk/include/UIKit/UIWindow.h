@@ -25,6 +25,7 @@ typedef CGFloat UIWindowLevel NS_TYPED_EXTENSIBLE_ENUM;
 UIKIT_EXTERN const UIWindowLevel UIWindowLevelNormal, UIWindowLevelAlert, UIWindowLevelStatusBar;
 UIKIT_EXTERN NSNotificationName const UIWindowDidBecomeVisibleNotification, UIWindowDidBecomeHiddenNotification,
     UIWindowDidBecomeKeyNotification, UIWindowDidResignKeyNotification;
+// Posted when a text input becomes or stops being the first responder.
 UIKIT_EXTERN NSNotificationName const UIKeyboardWillShowNotification, UIKeyboardDidShowNotification,
     UIKeyboardWillHideNotification, UIKeyboardDidHideNotification, UIKeyboardWillChangeFrameNotification,
     UIKeyboardDidChangeFrameNotification;

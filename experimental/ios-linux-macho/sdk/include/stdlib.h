@@ -1,5 +1,6 @@
 #ifndef APX_STDLIB_H
 #define APX_STDLIB_H
+#include <alloca.h>
 #include <sys/cdefs.h>
 #include <sys/types.h>
 #define EXIT_SUCCESS 0
@@ -43,9 +44,7 @@ double erand48(unsigned short *);
 char *initstate(unsigned, char *, size_t), *setstate(const char *);
 void qsort_r(void *, size_t, size_t, void *, int (*)(void *, const void *, const void *));
 lldiv_t lldiv(long long, long long);
-size_t malloc_size(const void *);
 const char *getprogname(void);
 void setprogname(const char *);
 __END_DECLS
-#define alloca(n) __builtin_alloca(n)
 #endif

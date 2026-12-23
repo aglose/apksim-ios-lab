@@ -116,7 +116,7 @@ class Parts:
         self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
         self.flags += [f"-fmodule-map-file={self.module(n)}" for n in self.names if "module" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
-        self.headers += [h for n in self.names if "own" in LIBRARIES[n] for h in self.root(n).rglob("*.h")]  # compile again when these change
+        self.headers += [h for n in self.names for h in self.root(n).rglob("*.h")]  # compile again when these change
         self.cxx = any(p.suffix in (".mm", ".cpp") for n in self.names for g in LIBRARIES[n]["sources"] for p in self.glob(self.root(n), g))
 
     def root(self, name):
@@ -176,7 +176,9 @@ class Parts:
             folders = [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs}), made, *[HERE / "absent"] * ("absent" in lib)]
             own = [x for d in folders for x in ("-I", d)]
             own += [x for n in lib.get("uses", []) for d in (self.public(n).parent, self.public(n)) for x in ("-I", d)]
-            key = self.b.stamp([*self.b.SDK.rglob("*.h"), *root.rglob("*.h")])
+            seen = [self.b.SDK, root, made, *(self.root(n) for n in lib.get("uses", [])),
+                    *(HERE / "absent" / f for f in lib.get("absent", []))]
+            key = self.b.stamp([*(h for d in seen for h in d.rglob("*.h")), *self.b.cxx_headers(srcs)])
             cc = [*self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", *lib.get("flags", [])]
             pch = ["-include", "UIKit/UIKit.h"]  # what the prefix header holds that CocoaPods writes for each library
 

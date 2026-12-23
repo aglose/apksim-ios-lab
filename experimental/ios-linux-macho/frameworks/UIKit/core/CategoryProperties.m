@@ -7,8 +7,6 @@
 
 @implementation UIGestureRecognizer (UIGestureRecognizerProtected)
 @end
-@implementation UIScrollView (UIRefreshControl)
-@end
 @implementation UIResponder (UIResponderKeyCommands)
 @end
 @implementation UIResponder (UIResponderInputViewAdditions)

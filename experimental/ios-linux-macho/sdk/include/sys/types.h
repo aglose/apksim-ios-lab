@@ -30,4 +30,6 @@ typedef uint64_t u_int64_t, quad_t;
 typedef int64_t blkcnt_t;
 typedef int32_t blksize_t;
 typedef char *caddr_t;
+typedef long time_t;
+typedef unsigned long clock_t;
 #endif

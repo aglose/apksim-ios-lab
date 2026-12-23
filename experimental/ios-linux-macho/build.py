@@ -203,9 +203,15 @@ def cxx_flags(std="c++20"):
             "-isystem", CXX_SRC / "libcxxabi" / "include", "-isystem", CXX / "include", "-Drestrict=__restrict"]
 
 
+def cxx_headers(sources):
+    """What stands for those headers in the key of objects: ours, and the mark of fetch.py for LLVM's."""
+    if not any(p.suffix in (".mm", ".cpp") for p in sources):
+        return []
+    return [*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *CXX_SRC.glob("VERSION")]
+
+
 def build_cxx():
-    sys.path.insert(0, str(CXX))
-    import fetch
+    fetch = load(CXX / "fetch.py")  # not imported: thirdparty/ has one of that name as well
     fetch.fetch(CXX_SRC)
     lib, abi = CXX_SRC / "libcxx" / "src", CXX_SRC / "libcxxabi" / "src"
     # What CMakeLists.txt in both folders lists for Apple's platforms. operator new and delete are libc++abi's.
@@ -250,7 +256,7 @@ def build_app(folder):
     arc = [] if (folder / "NO_ARC").exists() else ["-fobjc-arc"]
     incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
     pch = sorted(folder.rglob("*.pch")) + (third.pch if third else [])
-    key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch, *(third.headers if third else [])])
+    key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch, *(third.headers if third else []), *cxx_headers(srcs)])
     cxx = [OUT / "libc++.1.dylib"] if any(p.suffix == ".mm" for p in srcs) or third and third.cxx else []
     more = (folder / "LDFLAGS").read_text().split() if (folder / "LDFLAGS").exists() else []
 

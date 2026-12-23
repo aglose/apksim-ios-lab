@@ -4,8 +4,11 @@
 A method that a header declares needs an implementation. And a private method of a public class has to have `apx` in its name
 (`_apxLayOut`, or `_initApx...`, which ARC takes for an initializer): an app's subclass or category with the same selector would
 take its place, as an app's -layoutSegments once did in UISegmentedControl.
+Each header has to compile alone, as it may be the only one that a file includes. And no two places may declare the same:
+what is added to one of them later would be missing where the other is read first.
 """
 import collections
+import concurrent.futures
 import os
 import pathlib
 import re
@@ -70,6 +73,25 @@ def bare_properties():
             if "@property" in m[3] and (m[1], m[2]) not in named]
 
 
+def faults():
+    """What clang says about the headers alone, and about all of them together."""
+    names = sorted(p.relative_to(SDK) for p in SDK.rglob("*.h"))
+    twice = ("duplicate-protocol", "duplicate-method-match", "objc-duplicate-category-definition", "macro-redefined")
+    # Not -isystem, as clang is silent about such headers.
+    clang = [LLVM + "clang", "-target", "arm64-apple-ios15.0", "-fblocks", "-isysroot", SDK.parent, "-I", SDK, "-fsyntax-only",
+             "-Wno-everything", *(f"-Werror={w}" for w in twice), "-ferror-limit=0", "-fno-color-diagnostics"]
+
+    def said(language, included):
+        source = "".join(f"#include <{n}>\n" for n in included)
+        r = subprocess.run([*clang, "-x", language, "-"], input=source, capture_output=True, text=True)
+        return [s.replace(f"{SDK}/", "") for s in r.stderr.splitlines() if " error: " in s]
+    c = [n for n in names if n.parts[0][0].islower()]  # the C library's, which serve C++ as well
+    jobs = [(lang, [n]) for n in c for lang in ("c", "c++")] + [("objective-c", [n]) for n in names if n not in c]
+    jobs += [("objective-c", names), ("objective-c++", names)]
+    with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", os.cpu_count() or 2))) as pool:
+        return len(names), sorted({s for found in pool.map(lambda job: said(*job), jobs) for s in found})
+
+
 def main():
     declared, above, setters = headers()
     kit = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", *(OUT / "frameworks").rglob("*.o")], capture_output=True, text=True, check=True)
@@ -91,7 +113,10 @@ def main():
           f"and {len(private)} private ones without `_apx`")
     for title, those in (("declared, not implemented", missing), ("private, without `_apx`", private)):
         print("".join(f"  {title}: {m}\n" for m in those), end="")
-    return bool(missing or private)
+    count, wrong = faults()
+    print(f"{count} headers: {len(wrong)} errors where one is compiled alone or two declare the same")
+    print("".join(f"  {s}\n" for s in wrong), end="")
+    return bool(missing or private or wrong)
 
 
 if __name__ == "__main__":

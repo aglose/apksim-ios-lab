@@ -21,7 +21,6 @@ __END_DECLS
 #define _CTYPE_X 0x10000L
 #define _CTYPE_B 0x20000L
 #define _CTYPE_R 0x40000L
-typedef uint32_t __uint32_t;
 typedef int __darwin_rune_t;
 typedef struct {
   char __magic[8], __encoding[32];
