@@ -2991,35 +2991,6 @@ static void set_protected_data_on_main(BOOL available) {
                                                       object:app];
 }
 
-// Soft in-process restart: dismisses modals, pops root navigation controllers, resets tab selection,
-// and optionally opens a deep link URL while keeping the control TCP server connected.
-static NSString *handle_restart(NSString *urlString) {
-  run_ctrl_main_sync(^{
-    UIWindow *win = apksim_shim_key_window();
-    UIViewController *root = win.rootViewController;
-    if (root) {
-      if (root.presentedViewController) {
-        [root dismissViewControllerAnimated:NO completion:nil];
-      }
-      if ([root isKindOfClass:[UINavigationController class]]) {
-        [(UINavigationController *)root popToRootViewControllerAnimated:NO];
-      } else if ([root isKindOfClass:[UITabBarController class]]) {
-        UITabBarController *tab = (UITabBarController *)root;
-        tab.selectedIndex = 0;
-        UIViewController *sel = tab.selectedViewController;
-        if ([sel isKindOfClass:[UINavigationController class]]) {
-          [(UINavigationController *)sel popToRootViewControllerAnimated:NO];
-        }
-      }
-    }
-  });
-  if (urlString.length > 0) {
-    return handle_open_url(urlString);
-  }
-  apksim_shim_capture_request_redraw();
-  return @"ok";
-}
-
 // Extracts the substring of raw_line immediately following `prefixToken` (plus single space).
 static NSString *payload_after_verb(const char *raw_line, const char *verb) {
   if (!raw_line || !verb) return @"";
@@ -4083,8 +4054,11 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "restart") == 0) {
-      NSString *url = (argc >= 2) ? payload_after_verb(raw_line, "restart") : nil;
-      write_reply(handle_restart(url), reply_buf, reply_cap, heap_reply);
+      // The app shares this process, so starting it again would end the connections, and macOS closes the sockets a
+      // process has when RunningBoard registers it (shim_init.m), so they cannot be handed to the next one.
+      write_reply(@"error: uikitmac cannot relaunch the app and keep its connections: quit, then launch it again on "
+                   "the same data slot",
+                  reply_buf, reply_cap, heap_reply);
       return 0;
     }
 

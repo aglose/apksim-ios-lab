@@ -32,7 +32,8 @@ SCRIPTS_DIR = os.path.dirname(os.path.realpath(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-# APKSIM_IOS_MOCK_NATIVE=1 answers as the native runners do: these verbs, which only this mock implements, are unknown.
+# APKSIM_IOS_MOCK_NATIVE=1 answers as the native runners do: these verbs, which only this mock implements, are unknown,
+# and with --ios-backend uikitmac `restart` is an error.
 NATIVE_VERBS = os.environ.get("APKSIM_IOS_MOCK_NATIVE") == "1"
 MOCK_ONLY_VERBS = {"claim", "config", "events", "ui-tree", "ui", "mode", "fontscale", "clock", "a11y",
                    "autofill", "deps", "netprobe"}
@@ -1038,6 +1039,9 @@ class MockIosRunner:
                     return "settled (app in background)"
                 return "settled"
             if verb == "restart":
+                if NATIVE_VERBS and self.backend == "uikitmac":
+                    return ("error: uikitmac cannot relaunch the app and keep its connections: quit, then launch it "
+                            "again on the same data slot")
                 self.screen = "MainViewController"
                 self.backgrounded = False
                 self.locked = False

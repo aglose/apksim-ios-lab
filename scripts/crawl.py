@@ -950,6 +950,25 @@ class Instance(snapshot.Worker):
                 for f in changed:
                     self.ctx["relaunch_files"][f] = self.ctx["relaunch_files"].get(f, 0) + 1
 
+    def restart(self, start, relaunch, count_failures):
+        """`restart`, at the deep link [start] when there is one. An iOS runner that cannot start its app again under its
+        connections (uikitmac) says so: it is launched again instead, unless the instance was set up first (not
+        [relaunch], see fresh_start)."""
+        try:
+            self.expect_ok("restart" + (f" {start}" if start else ""))
+            return
+        except ReplayFailed as e:
+            if not relaunch or "cannot relaunch the app" not in str(e):
+                raise
+        self.quit()
+        self.launch()
+        self.fresh_at_root = False
+        if count_failures:
+            self.failures_base = 0
+        self.configure(DEFAULT_COMBO)
+        if start:
+            self.expect_ok(f"open {start}")
+
     def from_launch_data(self):
         """Whether replays start from the data the app had at its launch: an emptied slot (--fresh) or, with --keep-data,
         a new copy of the prepared one. Not with --keep-app-state."""
@@ -1022,7 +1041,7 @@ class Instance(snapshot.Worker):
         else:
             self.fresh_at_root = False
             self.say(f"clock {CLOCK}")
-            self.expect_ok("restart" + (f" {path['start']}" if path.get("start") else ""))
+            self.restart(path.get("start"), relaunch, count_failures)
             self.signin_checked = False
             if self.ctx.get("autofill") and not self.no_signin:
                 self.say("autofill on")  # an app that signs in per start shows its form again

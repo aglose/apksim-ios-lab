@@ -516,11 +516,18 @@ def test_mcp_native_verbs(tmp, dir_app):
         proc.stdin.close()
         proc.wait(timeout=10)
 
-    out = os.path.join(tmp, "crawl-native")
-    r = subprocess.run([sys.executable, CRAWL, dir_app, "--out", out, "--max-screens", "3", "--max-seconds", "20"],
-                       capture_output=True, text=True, env=env, timeout=90)
-    ids = [x["id"] for x in json.load(open(os.path.join(out, "crawl.json")))["screens"]] if r.returncode == 0 else r.stderr[-400:]
-    check(r.returncode == 0 and ids and all(re.fullmatch(r"(Main|Details)ViewController-[0-9a-f]+", x) for x in ids), f"crawl.py (native verbs) screen ids ({ids})")
+    for backend in ("coresim", "uikitmac"):  # uikitmac cannot `restart` its app: the crawl launches it again
+        out = os.path.join(tmp, f"crawl-native-{backend}")
+        r = subprocess.run([sys.executable, CRAWL, dir_app, "--out", out, "--max-screens", "3", "--max-seconds", "20",
+                            "--start", "demo://item/7", "--", "--ios-backend", backend],
+                           capture_output=True, text=True, env=env, timeout=90)
+        if r.returncode == 0:
+            with open(os.path.join(out, "crawl.json")) as f:
+                ids = [x["id"] for x in json.load(f)["screens"]]
+        else:
+            ids = (r.stdout + r.stderr)[-400:]
+        check(r.returncode == 0 and ids and all(re.fullmatch(r"(Main|Details)ViewController-[0-9a-f]+", x) for x in ids),
+              f"crawl.py (native verbs, {backend}) screen ids ({ids})")
 
 
 # ------------------------------------------------------------------ test 5: Serve/Catalog E2E (if built with iOS support)
