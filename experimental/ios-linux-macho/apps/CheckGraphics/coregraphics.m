@@ -323,6 +323,48 @@ static void images_in_cg(void) {
   CGDataProviderRelease(md);
   CGContextRelease(c);
 
+  // a part of an image mask has bytes of its own, one a pixel, that say the same as the whole one's
+  uint8_t coarse[4 * 3], fine[3] = {0x0F, 0xA5, 0xF0};
+  for (int i = 0; i < 12; i++) coarse[i] = i * 20;
+  md = CGDataProviderCreateWithCFData((__bridge CFDataRef)[NSData dataWithBytes:coarse length:12]);
+  m = CGImageMaskCreate(4, 3, 8, 8, 4, md, NULL, false);
+  masked = CGImageCreateWithImageInRect(m, CGRectMake(1, 1, 2, 2));
+  copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(masked)));
+  CHECK(CGImageIsMask(masked) && CGImageGetBytesPerRow(masked) == 2, "part of an image mask",
+        "mask %d, %zu bytes a row", CGImageIsMask(masked), CGImageGetBytesPerRow(masked));
+  SAME(copy, ([NSData dataWithBytes:(uint8_t[]){100, 120, 180, 200} length:4]), "bytes of a part of an image mask");
+  CGImageRelease(masked);
+  CGImageRelease(m);
+  CGDataProviderRelease(md);
+  md = CGDataProviderCreateWithCFData((__bridge CFDataRef)[NSData dataWithBytes:fine length:3]);
+  m = CGImageMaskCreate(8, 3, 1, 1, 1, md, NULL, false);
+  masked = CGImageCreateWithImageInRect(m, CGRectMake(2, 0, 4, 2));
+  copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(masked)));
+  CHECK(CGImageGetBitsPerPixel(masked) == 8 && CGImageGetBitsPerComponent(masked) == 8 &&
+            CGImageGetBytesPerRow(masked) == 4,
+        "part of a mask of bits", "%zu bits a pixel, %zu bytes a row", CGImageGetBitsPerPixel(masked),
+        CGImageGetBytesPerRow(masked));
+  SAME(copy, ([NSData dataWithBytes:(uint8_t[]){0, 0, 255, 255, 255, 0, 0, 255} length:8]),
+       "bytes of a part of a mask of bits");
+  CGImageRelease(masked);
+  CGImageRelease(m);
+  CGDataProviderRelease(md);
+
+  // a part of a CMYK image, whose pixels have four bytes too, is RGB
+  uint8_t ink[] = {0, 255, 255, 0, 255, 0, 255, 0};
+  CGColorSpaceRef cmyk = CGColorSpaceCreateDeviceCMYK();
+  md = CGDataProviderCreateWithCFData((__bridge CFDataRef)[NSData dataWithBytes:ink length:8]);
+  m = CGImageCreate(2, 1, 8, 32, 8, cmyk, (CGBitmapInfo)kCGImageAlphaNone, md, NULL, false, kCGRenderingIntentDefault);
+  masked = CGImageCreateWithImageInRect(m, CGRectMake(1, 0, 1, 1));
+  copy = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(masked)));
+  CHECK(CGColorSpaceGetModel(CGImageGetColorSpace(masked)) == kCGColorSpaceModelRGB, "part of a CMYK image",
+        "colour space model %d", CGColorSpaceGetModel(CGImageGetColorSpace(masked)));
+  SAME(copy, ([NSData dataWithBytes:(uint8_t[]){0, 255, 0, 255} length:4]), "bytes of a part of a CMYK image");
+  CGImageRelease(masked);
+  CGImageRelease(m);
+  CGDataProviderRelease(md);
+  CGColorSpaceRelease(cmyk);
+
   // other formats
   uint32_t argb[4] = {0};
   c = CGBitmapContextCreate(argb, 2, 2, 8, 8, rgb,

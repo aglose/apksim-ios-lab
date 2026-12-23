@@ -112,7 +112,7 @@ static CGPoint placeOf(ApxParticle *p, double t) {
 static double sizeOf(ApxParticle *p, double t) { return p->_size + p->_cell.scaleSpeed * (t - p->_born); }
 
 // ---- CAEmitterLayer ----
-static NSHashTable<CAEmitterLayer *> *gEmitters;
+static NSHashTable<CAEmitterLayer *> *gEmitters;  // the main thread's
 
 @implementation CAEmitterLayer {
   NSArray<CAEmitterCell *> *_emitterCells;
@@ -125,7 +125,7 @@ static NSHashTable<CAEmitterLayer *> *gEmitters;
   NSMutableArray<ApxParticle *> *_particles;
   double *_owed, _stepped;
   NSUInteger _owedCount;
-  BOOL _started, _emits;
+  BOOL _started, _emits, _unmet;
   uint64_t _random;
 }
 - (instancetype)init {
@@ -150,6 +150,7 @@ static NSHashTable<CAEmitterLayer *> *gEmitters;
   return self;
 }
 - (void)dealloc {
+  if (_unmet) ApxCACountUnmet(-1);
   free(_owed);
 }
 
@@ -189,11 +190,20 @@ SET(CGFloat, emitterDepth, EmitterDepth, old == value)
   [self _apxStep];
   _emitterCells = [cells copy];
   if (_model) return;
-  if (cells.count) {
-    if (!gEmitters) gEmitters = [NSHashTable weakObjectsHashTable];
-    [gEmitters addObject:self];
+  if (cells.count && !_unmet) {
+    _unmet = YES;
+    ApxCACountUnmet(1);
   }
+  if (apx_is_main_thread()) [self _apxMet];
   ApxCASetDirty();
+}
+- (void)_apxMet {
+  [super _apxMet];
+  if (!_unmet) return;
+  _unmet = NO;
+  ApxCACountUnmet(-1);
+  if (!gEmitters) gEmitters = [NSHashTable weakObjectsHashTable];
+  [gEmitters addObject:self];
 }
 
 // ---- "emitterCells.NAME.birthRate" ----

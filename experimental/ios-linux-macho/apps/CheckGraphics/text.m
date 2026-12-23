@@ -143,6 +143,44 @@ static void positions(void) {
         "never inside an emoji", "wrong");
 }
 
+// Several characters that show as one picture are one for measuring, breaking and carets.
+static void emoji(void) {
+  UIFont *f = [UIFont systemFontOfSize:20];
+  CGFloat one = width(@"\U0001F600", f);
+  NSString *flag = @"\U0001F1EB\U0001F1F7", *other = @"\U0001F1EF\U0001F1F5";
+  struct {
+    const char *name;
+    NSString *text;
+  } all[] = {
+      {"a flag", flag},
+      {"a flag made of tags", @"\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F"},
+      {"a skin tone", @"\U0001F44D\U0001F3FD"},
+      {"a skin tone of an older character", @"\u270C\U0001F3FD"},
+      {"a family", @"\U0001F468\u200D\U0001F469\u200D\U0001F467"},
+      {"a heart on fire", @"\u2764\uFE0F\u200D\U0001F525"},
+      {"a keycap", @"7\uFE0F\u20E3"},
+  };
+  for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+    NSString *t = all[i].text, *two = [t stringByAppendingString:t];
+    NEAR(width(t, f), one, 0.01, all[i].name);
+    SAME(lines(layout(two, f, one * 1.5, 0, 0)), ([NSString stringWithFormat:@"%@|%@", t, t]), all[i].name);
+    ApxTextLayout *l = layout(two, f, 1000, 0, 0);
+    CGFloat last = [l caretRectForIndex:t.length - 1].origin.x;
+    CHECK(last == [l caretRectForIndex:0].origin.x, all[i].name, "a caret inside, at %g", last);
+    CHECK([l closestIndexToPoint:CGPointMake(one * 0.9, 5)] == t.length, all[i].name, "closest index: %lu",
+          (unsigned long)[l closestIndexToPoint:CGPointMake(one * 0.9, 5)]);
+  }
+  NSString *three = [NSString stringWithFormat:@"%@%@\U0001F1E9", flag, other];
+  SAME(lines(layout(three, f, one * 1.2, 0, 0)), ([NSString stringWithFormat:@"%@|%@|\U0001F1E9", flag, other]),
+       "flags are pairs from the left");
+  // No country XX: its letters, one character all the same.
+  NSString *unknown = @"\U0001F1FD\U0001F1FD";
+  NEAR(width(unknown, f), 2 * width(@"\U0001F1FD", f), 0.01, "an unknown flag is its letters");
+  CHECK([layout(unknown, f, 1000, 0, 0) caretRectForIndex:2].origin.x == 0, "an unknown flag", "a caret inside");
+  SAME(lines(layout([unknown stringByAppendingString:@"a"], f, one * 1.5, 0, 0)),
+       ([NSString stringWithFormat:@"%@|a", unknown]), "an unknown flag does not break");
+}
+
 static CGRect ink(CGImageRef image, int threshold) {  // of pixels darker than white
   int w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image), x0 = w, y0 = h, x1 = -1, y1 = -1;
   CGContextRef c = bitmap(w, h);
@@ -168,6 +206,18 @@ static void pixels(void) {
   NEAR(CGRectGetMaxY(r), 10 + f.ascender, 1.1, "an H stands on the baseline");
   NEAR(r.size.height, f.capHeight, 1.1, "an H is capHeight high");
   CHECK(r.origin.x > 20 && r.origin.x < 28, "an H starts at the point", "%g", r.origin.x);
+  UIFont *f20 = [UIFont systemFontOfSize:20];
+  i = render(CGSizeMake(40, 30), ^{
+    [@"\U0001F1EB\U0001F1F7" drawAtPoint:CGPointZero withAttributes:with(f20)];
+  });
+  r = ink(i.CGImage, 200);
+  int y = (int)CGRectGetMidY(r);
+  Px left = pixel(i.CGImage, (int)(r.origin.x + r.size.width * 0.17), y);
+  Px middle = pixel(i.CGImage, (int)CGRectGetMidX(r), y);
+  Px right = pixel(i.CGImage, (int)(r.origin.x + r.size.width * 0.83), y);
+  CHECK(left.b > left.r + 60 && middle.r > 200 && middle.g > 200 && middle.b > 200 && right.r > right.b + 60,
+        "the flag of France", "%d,%d,%d  %d,%d,%d  %d,%d,%d", left.r, left.g, left.b, middle.r, middle.g, middle.b,
+        right.r, right.g, right.b);
   NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
   p.alignment = NSTextAlignmentRight;
   i = render(CGSizeMake(200, 100), ^{
@@ -236,5 +286,6 @@ void text(void) {
   metrics();
   breaking();
   positions();
+  emoji();
   pixels();
 }

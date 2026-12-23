@@ -198,7 +198,18 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   NSMutableArray *rest = [_stack mutableCopy];
   [rest removeObjectIdenticalTo:child];
   self.viewControllers = rest;
+  // It has left when this returns, as the caller may give it to somebody else at once. Only one that is just coming or
+  // going leaves when that is over.
+  if (child != _shown && child != _move.to) [self _apxLeft:child];
+  else if (_view && !_move && (child->_appearance == ApxAppeared || child->_appearance == ApxDisappeared)) {
+    [self _apxStartPending];
+    [_move finishNow];
+  }
   return YES;
+}
+- (void)_apxLeft:(UIViewController *)vc {
+  vc->_movingFromParent = vc->_movingToParent = NO;  // it may never have got here: a push that was cancelled
+  [vc _apxLeaveParent];
 }
 
 // Moves run with the next layout pass, so what the caller sets on the controller after pushing it still counts.
@@ -214,10 +225,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 }
 - (void)_apxSettleParents {
   for (UIViewController *vc in [_children copy])
-    if (![_stack containsObject:vc] && vc != _shown) {
-      vc->_movingFromParent = vc->_movingToParent = NO;  // it may never have got here: a push that was cancelled
-      [vc _apxLeaveParent];
-    }
+    if (![_stack containsObject:vc] && vc != _shown) [self _apxLeft:vc];
 }
 
 - (void)_apxSyncItems {
@@ -230,6 +238,10 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   if (!_pending || !_view) return;
   _pending = NO;
   UIViewController *to = _stack.lastObject, *from = _shown;
+  if (_move && _move.to == to) {  // others were changed below the one that is on its way; its end takes care of them
+    [self _apxSyncItems];
+    return;
+  }
   if (_move) [_move finishNow], from = _shown;
   [to loadViewIfNeeded];
   [self _apxSyncItems];

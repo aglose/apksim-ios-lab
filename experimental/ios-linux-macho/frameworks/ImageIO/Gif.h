@@ -1,22 +1,66 @@
-// Pictures of several frames, GIF and APNG: every frame composed over the ones before it.
+// Files of one or more pictures, GIF and PNG. Reading one only finds out which frames there are and where they are in
+// the file: a small file can hold many large ones. The pixels of a frame are made when they are asked for, composed
+// over the frames before it.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "CoreGraphics/CGCairo.h"
+// What becomes of a frame's place before the next one is drawn.
+typedef enum { APX_KEEP, APX_CLEAR, APX_RESTORE } ApxAfter;
 typedef struct {
-  double delay;  // seconds, as in the file
-  uint32_t *pixels;  // premultiplied ARGB, width x height
-} ApxGifFrame;
+  double delay;     // seconds, as in the file
+  size_t from, to;  // its data in the file
+  int x, y, w, h;   // its place, which in a GIF may go over the edges
+  int clear;        // GIF: the colour that is not drawn, or -1
+  uint8_t colours;  // GIF: the bits of its own table of colours, which is before its data; 0 = the common one
+  uint8_t after;    // ApxAfter
+  bool interlaced, blend;
+  bool whole;   // all of its data is there
+  bool opaque;  // the picture has no clear pixels; before ApxMovieAdd: neither has the data
+  bool fresh;   // there is nothing on the canvas before it
+} ApxFrame;
 typedef struct {
+  const uint8_t *data;  // borrowed
+  size_t length;
+  bool png, animated;
   int width, height, count, loops;  // loops: 0 = for ever, -1 = no loop count in the file
-  ApxGifFrame *frames;
-} ApxGif;
-// At most maxFrames frames. NULL for what is not a GIF or has no whole frame.
-ApxGif *ApxGifDecode(const uint8_t *data, size_t length, int maxFrames);
-// The same for a PNG, animated or not. Of a file that is cut off, as much as there is, and clear pixels for the rest.
-ApxGif *ApxPngDecode(const uint8_t *data, size_t length, int maxFrames);
-bool ApxPngIsAnimated(const uint8_t *data, size_t length);
-// malloc'ed files. GIF: at most 255 colours a frame, a pixel is there or it is not, delays in 1/100 s; loops -1 = none is written.
-uint8_t *ApxGifEncode(const ApxGif *gif, size_t *length);
-uint8_t *ApxPngEncode(const ApxGif *png, size_t *length);  // an animation, delays in ms
-void ApxGifFree(ApxGif *gif);
+  ApxFrame *frames;
+  bool colours;           // GIF: there is a common table
+  uint32_t palette[256];  // straight ARGB
+  // PNG: bits, 0 gray 2 RGB 3 palette 4 gray and alpha 6 RGBA, colours in the palette, the colour that is clear or -1
+  int depth, kind, entries, key[3];
+  bool interlaced;
+  uint32_t *canvas;  // the picture as frame `at` leaves it
+  int at, room;
+  bool full, empty;  // whether the canvas after the last frame has no clear pixel, or nothing else
+} ApxMovie;
+
+// Pixels, as in runtime/gfx.c. A picture beyond that is not drawn.
+enum { APX_PICTURE_SIDE = 32767, APX_PICTURE_AREA = 100 << 20 };
+
+// NULL for what is neither, or has no frame. The data has to last as long as the movie.
+ApxMovie *ApxMovieRead(const uint8_t *data, size_t length);
+void ApxMovieFree(ApxMovie *movie);
+// More of the same file has come: takes the canvas over from what was read of it before.
+void ApxMovieGoOn(ApxMovie *movie, ApxMovie *before);
+// Frame i as width x height premultiplied ARGB, with clear pixels, or those of the frames before, where data is
+// missing. It costs least for one frame after the other. False when there is nothing to see or no memory for it.
+bool ApxMovieDraw(ApxMovie *movie, int i, uint32_t *pixels);
+
+// Between Movie.c, Gif.c and Png.c. The last two return whether there was a pixel of the frame.
+void ApxGifScan(ApxMovie *movie);
+void ApxPngScan(ApxMovie *movie);
+bool ApxMovieAdd(ApxMovie *movie, const ApxFrame *frame);
+bool ApxGifFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+bool ApxPngFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+
+// Writing: malloc'ed files, NULL when there is no memory for one or a frame is NULL.
+typedef struct {
+  int width, height, count, loops;
+  const double *delays;  // seconds
+  uint32_t *(*frame)(void *context, int i);  // malloc'ed premultiplied ARGB, asked for one after the other
+  void *context;
+} ApxFilm;
+// At most 255 colours a frame, a pixel is there or it is not, delays in 1/100 s; loops -1 = none is written.
+uint8_t *ApxGifEncode(const ApxFilm *film, size_t *length);
+uint8_t *ApxPngEncode(const ApxFilm *film, size_t *length);  // an animation, delays in ms

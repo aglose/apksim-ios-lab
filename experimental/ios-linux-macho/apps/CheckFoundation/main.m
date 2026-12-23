@@ -1,3 +1,6 @@
+#import <AVFoundation/AVFoundation.h>
+#import <Security/Security.h>
+#import <UserNotifications/UserNotifications.h>
 #import "Check.h"
 #import <UIKit/UIKit.h>
 int checks, failures;
@@ -39,7 +42,8 @@ static void run(const Area *a, int count) {
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
   self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
   self.window.rootViewController = [UIViewController new];
-  self.label = [[UILabel alloc] initWithFrame:CGRectMake(20, 80, 300, 30)];
+  self.label = [[UILabel alloc] initWithFrame:CGRectMake(10, 80, 370, 80)];
+  self.label.numberOfLines = 0;
   self.label.text = F(@"%d checks, %d failed", checks, failures);
   [self.window.rootViewController.view addSubview:self.label];
   [self.window makeKeyAndVisible];
@@ -58,18 +62,55 @@ static NSString *cookie(NSString *name) {
   for (NSHTTPCookie *c in NSHTTPCookieStorage.sharedHTTPCookieStorage.cookies) if ([c.name isEqual:name]) return c.value;
   return nil;
 }
-// For check.py. mark/X: X is the "mark" in the user defaults and among the cookies. set/X, save/X: so it is, and a thread
-// sets something else all the time, and saves it. show: the thread ends and the window has both marks.
+static void setSecret(NSString *name, NSString *value) {
+  NSMutableDictionary *item = [@{(id)kSecClass : (id)kSecClassGenericPassword, (id)kSecAttrAccount : name} mutableCopy];
+  SecItemDelete((__bridge CFDictionaryRef)item);
+  item[(id)kSecValueData] = [value dataUsingEncoding:NSUTF8StringEncoding];
+  SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+}
+static NSString *secret(NSString *name) {
+  CFTypeRef data = NULL;
+  SecItemCopyMatching((__bridge CFDictionaryRef) @{
+    (id)kSecClass : (id)kSecClassGenericPassword, (id)kSecAttrAccount : name, (id)kSecReturnData : @YES
+  }, &data);
+  return data ? [[NSString alloc] initWithData:CFBridgingRelease(data) encoding:NSUTF8StringEncoding] : nil;
+}
+static void setReminder(NSString *name) {
+  UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+  UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+  content.title = name;
+  UNNotificationTrigger *later = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:3600 repeats:NO];
+  [center removeAllPendingNotificationRequests];
+  [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:name content:content trigger:later]
+           withCompletionHandler:nil];
+}
+static NSString *reminders(void) {
+  __block NSString *all;
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  [UNUserNotificationCenter.currentNotificationCenter
+      getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotificationRequest *> *requests) {
+        all = [[requests valueForKey:@"identifier"] componentsJoinedByString:@"+"];
+        dispatch_semaphore_signal(done);
+      }];
+  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+  return all;
+}
+// For check.py. mark/X: X is the "mark" in the user defaults, among the cookies and in the keychain, and the only
+// pending notification. set/X, save/X: so it is, and a thread sets something else all the time, and saves it. show: the
+// thread ends and the window has all marks and whether the camera is allowed.
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
   NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
   NSString *what = url.host;
   if ([what isEqual:@"show"]) {
     _busy = NO;
-    self.label.text = F(@"mark %@, cookie %@", [d stringForKey:@"mark"], cookie(@"mark"));
+    self.label.text = F(@"mark %@, cookie %@, secret %@, reminder %@, camera %d", [d stringForKey:@"mark"], cookie(@"mark"),
+                        secret(@"mark"), reminders(), (int)[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo]);
     return YES;
   }
   [d setObject:url.lastPathComponent forKey:@"mark"];
   setCookie(@"mark", url.lastPathComponent);
+  setSecret(@"mark", url.lastPathComponent);
+  setReminder(url.lastPathComponent);
   if ([what isEqual:@"mark"]) return YES;
   _busy = YES;
   dispatch_semaphore_t begun = dispatch_semaphore_create(0);
@@ -78,7 +119,8 @@ static NSString *cookie(NSString *name) {
       [d setInteger:i forKey:@"turn"];
       if ([what isEqual:@"save"]) {
         [d synchronize];
-        setCookie(@"turn", @(i).stringValue);  // saved at once
+        setCookie(@"turn", @(i).stringValue);  // saved at once, as is
+        setSecret(@"turn", @(i).stringValue);
       }
       dispatch_semaphore_signal(begun);
     }

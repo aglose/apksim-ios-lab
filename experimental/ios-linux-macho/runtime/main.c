@@ -463,7 +463,7 @@ static void save_defaults(void) {
   if (d) ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("standardUserDefaults")), sel_registerName("synchronize"));
 }
 static void tell_stores(const char *what) {  // a class method that those who keep a file of the container in memory have for cmd_import
-  static const char *const stores[] = {"NSUserDefaults", "NSHTTPCookieStorage"};
+  static const char *const stores[] = {"ApxStores", "NSUserDefaults", "NSHTTPCookieStorage"};
   for (size_t i = 0; i < sizeof stores / sizeof *stores; i++) {
     ObjcClass *c = objc_lookUpClass(stores[i]);
     if (c) ((id (*)(id, SEL))objc_msgSend)(c, sel_registerName(what));

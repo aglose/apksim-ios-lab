@@ -47,11 +47,11 @@ def lines(path):
 
 @functools.cache
 def module_cache(out, sdk):
-    """A folder for the modules that clang makes of the SDK's headers as they are now: several compilers at once that find outdated ones
-    there damage them for each other."""
+    """A folder for the modules that clang makes of the SDK's and our XCTest's headers as they are now: several compilers at once that find
+    outdated ones there damage them for each other."""
     h = hashlib.sha256()
-    for path in sorted(p for p in sdk.rglob("*") if p.is_file()):
-        h.update(f"{path.relative_to(sdk)} {path.stat().st_size} {path.stat().st_mtime_ns}\n".encode())
+    for path in sorted(p for folder in (sdk, HERE / "xctest") for p in folder.rglob("*") if p.suffix in (".h", ".modulemap")):
+        h.update(f"{path} {path.stat().st_size} {path.stat().st_mtime_ns}\n".encode())
     folder = out / "thirdparty" / "modules" / h.hexdigest()[:16]
     for old in folder.parent.glob("*"):
         if old != folder:
@@ -79,6 +79,7 @@ class Parts:
         self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent, "-I", self.public(n))), "-Wno-everything"]
         self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
+        self.headers += [h for n in self.names if "own" in LIBRARIES[n] for h in self.root(n).rglob("*.h")]  # compile again when these change
 
     def root(self, name):
         own = LIBRARIES[name].get("own")

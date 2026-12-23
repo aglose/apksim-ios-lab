@@ -1,6 +1,7 @@
 #import "check.h"
 #import <CoreText/CoreText.h>
 #import <UIKit/UIKit.h>
+#include <string.h>
 
 static NSAttributedString *styled(NSString *s, id font) {
   return [[NSAttributedString alloc] initWithString:s attributes:@{(__bridge NSString *)kCTFontAttributeName : font}];
@@ -46,6 +47,114 @@ static void fonts(void) {
   NEAR(CTFontGetSize(bold), 100, 0, "size 0 keeps the size");
   if (bold) CFRelease(bold);
   CFRelease(system);
+}
+
+// Whichever glyphs of a run are asked for, they are the same: apps go through them one by one.
+static void parts(CTRunRef run, const char *name) {
+  CGGlyph all[32], some[32];
+  CFIndex n = MIN(CTRunGetGlyphCount(run), 32), wrong = 0;
+  CTRunGetGlyphs(run, CFRangeMake(0, n), all);
+  for (CFIndex from = 0; from < n; from++)
+    for (CFIndex length = 1; length <= n - from; length++) {
+      CTRunGetGlyphs(run, CFRangeMake(from, length), some);
+      wrong += memcmp(some, all + from, length * sizeof *all) != 0;
+    }
+  CHECK(!wrong, name, "%ld parts of %ld glyphs differ", (long)wrong, (long)n);
+}
+
+// A character beyond U+FFFF is one glyph; one that the font lacks is none, and another font has it.
+static void glyphs(void) {
+  id keep = CFBridgingRelease(CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 40, NULL));
+  CTFontRef system = (__bridge CTFontRef)keep;
+  CFStringRef text = CFSTR("a\U0001F600b");
+  UniChar units[4];
+  CGGlyph g[4] = {9, 9, 9, 9};
+  CFStringGetCharacters(text, CFRangeMake(0, 4), units);
+  CHECK(!CTFontGetGlyphsForCharacters(system, units, g, 4) && g[0] && !g[1] && !g[2] && g[3],
+        "glyphs of a text with an emoji the font lacks", "%d %d %d %d", g[0], g[1], g[2], g[3]);
+  UniChar none = 0xE123;  // for private use
+  CHECK(!CTFontGetGlyphsForCharacters(system, &none, g, 1) && !g[0], "the glyph of a character the font lacks", "%d",
+        g[0]);
+
+  id same = CFBridgingRelease(CTFontCreateForString(system, text, CFRangeMake(0, 1)));
+  CHECK(same == keep, "CTFontCreateForString: the font itself", "another");
+  id other = CFBridgingRelease(CTFontCreateForString(system, text, CFRangeMake(0, 4)));
+  CTFontRef emoji = (__bridge CTFontRef)other;
+  CHECK(other != keep && CTFontGetSize(emoji) == 40, "CTFontCreateForString: another font for the emoji", "%g",
+        CTFontGetSize(emoji));
+  CHECK(CTFontGetGlyphsForCharacters(emoji, units + 1, g, 2) && g[0] && !g[1], "glyphs of an emoji in its font",
+        "%d %d", g[0], g[1]);
+  CGSize advances[2];
+  CGFloat width = [@"\U0001F600" sizeWithAttributes:@{NSFontAttributeName : other}].width;
+  NEAR(CTFontGetAdvancesForGlyphs(emoji, kCTFontOrientationDefault, g, advances, 2), width, 0.01, "an emoji's advance");
+  NEAR(advances[1].width, 0, 0, "no advance for the second half");
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(NULL, 120, 60, 8, 0, rgb,
+                                         (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(rgb);
+  CTFontDrawGlyphs(emoji, g, (CGPoint[]){{10, 15}, {70, 15}}, 2, c);
+  CGRect r = ink(c);
+  CHECK(r.origin.x >= 9 && CGRectGetMaxX(r) < 65 && r.size.width > 30 && r.size.height > 30, "an emoji is drawn once",
+        "%g...%g, %g high", r.origin.x, CGRectGetMaxX(r), r.size.height);
+  Px p = at(c, (int)CGRectGetMidX(r), (int)(60 - CGRectGetMidY(r)));
+  CHECK(p.a == 255 && p.b > p.r + 60, "an emoji is drawn in colour", "%d,%d,%d,%d", p.b, p.g, p.r, p.a);  // BGRA
+  CGContextRelease(c);
+
+  // A run's glyphs, drawn one by one, give what drawing the line gives.
+  UIFont *f = [UIFont systemFontOfSize:20];
+  CTLineRef l = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)styled(
+      @"a\U0001F1EB\U0001F1F7b\U0001F468\u200D\U0001F469\u200D\U0001F467\u2764\uFE0F", f));
+  CGContextRef whole = bitmap(120, 40), single = bitmap(120, 40);
+  CGContextSetTextPosition(whole, 5, 10);
+  CTLineDraw(l, whole);
+  for (id run in (__bridge NSArray *)CTLineGetGlyphRuns(l)) {
+    CGGlyph all[32];
+    CGPoint places[32];
+    CFIndex n = MIN(CTRunGetGlyphCount((__bridge CTRunRef)run), 32);
+    CTRunGetGlyphs((__bridge CTRunRef)run, CFRangeMake(0, n), all);
+    CTRunGetPositions((__bridge CTRunRef)run, CFRangeMake(0, n), places);
+    for (CFIndex i = 0; i < n; i++) places[i].x += 5, places[i].y += 10;
+    CTFontDrawGlyphs((__bridge CTFontRef)f, all, places, n, single);
+    parts((__bridge CTRunRef)run, "a part of a run has the glyphs of the whole");
+  }
+  int differ = 0;
+  for (int y = 0; y < 40; y++)
+    for (int x = 0; x < 120; x++) {
+      Px a = at(whole, x, y), b = at(single, x, y);
+      differ += abs(a.r - b.r) > 40 || abs(a.g - b.g) > 40 || abs(a.b - b.b) > 40 || abs(a.a - b.a) > 40;
+    }
+  CHECK(differ < 20 && ink(whole).size.width > 80, "a run's glyphs drawn one by one", "%d pixels differ", differ);
+  CGRect box = CTLineGetImageBounds(l, NULL), drawn = ink(whole);
+  NEAR(CGRectGetMaxX(box) + 5, CGRectGetMaxX(drawn), 2.5, "CTLineGetImageBounds of a line that ends with an emoji");
+  CGContextRelease(whole);
+  CGContextRelease(single);
+  CFRelease(l);
+
+  l = CTLineCreateWithAttributedString(
+      (__bridge CFAttributedStringRef)styled(@"\u05D0\U0001F468\u200D\U0001F469\u05D1", f));
+  CFArrayRef runs = CTLineGetGlyphRuns(l);
+  CHECK(CFArrayGetCount(runs) == 1 && CTRunGetStatus(CFArrayGetValueAtIndex(runs, 0)) & kCTRunStatusRightToLeft,
+        "an emoji between Hebrew letters", "%ld runs", (long)CFArrayGetCount(runs));
+  for (id run in (__bridge NSArray *)runs)
+    parts((__bridge CTRunRef)run, "a part of a run from right to left has the glyphs of the whole");
+  CFRelease(l);
+  // Half an emoji in another colour is a run of its own, and draws what its characters are without the others.
+  NSMutableAttributedString *two = [styled(@"\U0001F468\u200D\U0001F469", f) mutableCopy];
+  [two addAttribute:NSForegroundColorAttributeName value:[UIColor redColor] range:NSMakeRange(3, 2)];
+  l = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)two);
+  runs = CTLineGetGlyphRuns(l);
+  CGGlyph second[2] = {0, 9};
+  if (CFArrayGetCount(runs) == 2) CTRunGetGlyphs(CFArrayGetValueAtIndex(runs, 1), CFRangeMake(0, 0), second);
+  CHECK(second[0] && !second[1], "a run that begins inside an emoji", "%d %d", second[0], second[1]);
+  CFRelease(l);
+  // A hand is a character below U+FFFF, and its skin tone one beyond.
+  l = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)styled(@"\u270C\U0001F3FD", f));
+  CGGlyph hand[3] = {0, 9, 9};
+  CTRunGetGlyphs(CFArrayGetValueAtIndex(CTLineGetGlyphRuns(l), 0), CFRangeMake(0, 0), hand);
+  CHECK(hand[0] && !hand[1] && !hand[2], "a hand with a skin tone is one glyph", "%d %d %d", hand[0], hand[1], hand[2]);
+  NEAR(CTFontGetAdvancesForGlyphs((__bridge CTFontRef)f, kCTFontOrientationDefault, hand, NULL, 3),
+       CTLineGetTypographicBounds(l, NULL, NULL, NULL), 0.01, "the advance of a hand with a skin tone");
+  CFRelease(l);
 }
 
 static void line(void) {
@@ -188,6 +297,7 @@ static void html(void) {
 
 void core_text(void) {
   fonts();
+  glyphs();
   line();
   frame();
   html();
