@@ -136,10 +136,12 @@ def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
     key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h"]])
 
+    # The parts' private headers, by name alone.
+    private = [x for d in sorted({h.parent for h in (HERE / "frameworks").rglob("*.h")}) for x in ("-iquote", d)]
     def flags(src):
         arc = "-fno-objc-arc" if b"APX_NO_ARC" in src.read_bytes() else "-fobjc-arc"
         return [tool("clang"), *MACHO, *([arc] if src.suffix == ".m" else []), "-I", HERE / "runtime",
-                "-I", HERE / "frameworks"]
+                "-I", HERE / "frameworks", *private]
 
     objs = compile_all(srcs, OUT / "frameworks", flags, key)
     lib = OUT / "ApksimKit.dylib"
