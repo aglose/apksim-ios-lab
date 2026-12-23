@@ -180,6 +180,7 @@ void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *wha
   return self;
 }
 - (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)_apxIsSystem { return YES; }
 @end
 
 static NSMutableArray<void (^)(void)> *gAlerts;  // the first one is on the screen
