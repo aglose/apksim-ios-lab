@@ -2486,7 +2486,8 @@ def parse_build_native_ios_targets() -> list[dict]:
             "frameworks": frameworks,
             "sources": sources,
             "target": target_m.group(1) if target_m else "arm64-apple-macos15.0",
-            "is_catalyst": ("macabi" in s or "simulator" in s),
+            "platform": "simulator" if "-simulator" in s else "catalyst" if "macabi" in s else "macos",
+            "defines": re.findall(r"\s(-D\w+(?:=\w+)?)", s),
         })
     return targets
 
@@ -2669,15 +2670,19 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
         return ["clang not found on PATH"]
 
     errors: list[str] = []
-    checked_pairs: set[tuple[str, bool]] = set()
+    symbols: dict[tuple[str, str], tuple[set[str], set[str]]] = {}  # (source, platform) -> defined, called
 
     for t in targets:
-        is_cat = t["is_catalyst"]
+        platform = t["platform"]
+        failed = len(errors)
+        defined: set[str] = set()
+        called: set[str] = set()
         for src in t["sources"]:
-            key = (src, is_cat)
-            if key in checked_pairs:
+            key = (src, platform)
+            if key in symbols:
+                defined |= symbols[key][0]
+                called |= symbols[key][1]
                 continue
-            checked_pairs.add(key)
 
             src_path = REPO_ROOT / src
             is_objc = src_path.suffix == ".m"
@@ -2698,7 +2703,7 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
                 cmd += ["-x", "c", "-std=gnu11"]
 
             cmd += [
-                "-fsyntax-only",
+                "-S", "-emit-llvm", "-O0", "-o", "-",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
@@ -2712,18 +2717,29 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
                 "-D__APPLE__=1",
                 "-DTARGET_OS_MAC=1",
             ]
-            if is_cat:
+            if platform == "simulator":
+                cmd += ["-DTARGET_OS_SIMULATOR=1", "-DTARGET_OS_MACCATALYST=0", "-DTARGET_OS_IPHONE=1", "-DTARGET_OS_OSX=0"]
+            elif platform == "catalyst":
                 cmd += ["-DTARGET_OS_MACCATALYST=1", "-DTARGET_OS_IPHONE=1", "-DTARGET_OS_OSX=0"]
             else:
                 cmd += ["-DTARGET_OS_OSX=1", "-DTARGET_OS_MACCATALYST=0", "-DTARGET_OS_IPHONE=0"]
 
+            cmd += t["defines"]
             cmd.append(str(src_path))
             proc = subprocess.run(cmd, capture_output=True, text=True)
-            tag = "catalyst" if is_cat else "macos"
             if proc.returncode != 0:
-                errors.append(f"=== {src} [{tag}] ===\n{proc.stderr.strip()}")
+                errors.append(f"=== {src} [{platform}] ===\n{proc.stderr.strip()}")
             elif verbose:
-                print(f"OK  {src} [{tag}]")
+                print(f"OK  {src} [{platform}]")
+            symbols[key] = (
+                set(re.findall(r"^define (?!internal ).*?@((?:apksim|sim)_\w+)\(", proc.stdout, re.M)),
+                set(re.findall(r"^declare .*?@((?:apksim|sim)_\w+)\(", proc.stdout, re.M)),
+            )
+            defined |= symbols[key][0]
+            called |= symbols[key][1]
+        # The link needs the Mac's SDK; a function of ours that no source of this target defines fails it all the same.
+        for name in sorted(called - defined) if len(errors) == failed else ():
+            errors.append(f"{t['name']}: `{name}` is called but no source of this target in build-native.sh defines it")
 
     return errors
 
