@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the Linux iOS runner: host (ELF, arm64), frameworks (Mach-O dylib), libc++ (Mach-O dylib) and test apps (.ipa).
 
-  build.py [host] [frameworks] [cxx] [apps] [APP...]   default: host, frameworks and apps; an app's folder name builds only that app
+  build.py [host] [frameworks] [cxx] [apps] [thirdparty] [APP...]   default: host, frameworks and apps; a folder name builds only that app
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
@@ -13,6 +13,8 @@ apps        apps/<Name>/**/*.{m,c} + Info.plist + Resources/ -> build/apps/<Name
             Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
             Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
+thirdparty  thirdparty/apps/<Name>/, apps that use well-known open-source libraries, which thirdparty/fetch.py fetches into
+            build/thirdparty/src -> build/apps/<Name>.ipa. thirdparty/libraries.py says how those are compiled.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
 """
 import ast
@@ -166,6 +168,10 @@ def build_frameworks():
     host = host_symbols()
     defined = nm(lib, "--defined-only", "--extern-only")
     missing = sorted(s for s in nm(lib, "--undefined-only") - host if not s.startswith("_cairo_"))
+    modules = (SDK / "module.modulemap").read_text()
+    for d in sorted(SDK.iterdir()):
+        if (d / f"{d.name}.h").exists() and d.name[0].isupper() and f"module {d.name} " not in modules:
+            print(f"build.py: WARNING: sdk/include/module.modulemap has no module {d.name}, so `@import {d.name};` fails", file=sys.stderr)
     if missing:
         print("build.py: WARNING: neither the frameworks nor the host define: " + " ".join(missing), file=sys.stderr)
     names = sorted(defined | host)
@@ -225,14 +231,22 @@ def build_cxx():
     print(f"built {out} ({out.stat().st_size >> 10} kB)")
 
 
+def third_party():
+    if str(HERE / "thirdparty") not in sys.path:
+        sys.path.insert(0, str(HERE / "thirdparty"))
+    import libraries
+    return libraries
+
+
 def build_app(folder):
     name = folder.name
-    srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".c") and "Resources" not in p.parts)
+    third = third_party().Parts(sys.modules[__name__], folder) if folder.parent.parent.name == "thirdparty" else None
+    srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".c") and "Resources" not in p.parts) + (third.sources if third else [])
     info = plistlib.loads((folder / "Info.plist").read_bytes())
     arc = [] if (folder / "NO_ARC").exists() else ["-fobjc-arc"]
     incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
-    pch = sorted(folder.rglob("*.pch"))
-    key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch])
+    pch = sorted(folder.rglob("*.pch")) + (third.pch if third else [])
+    key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch, *(third.headers if third else [])])
     more = (folder / "LDFLAGS").read_text().split() if (folder / "LDFLAGS").exists() else []
 
     def flags(src):
@@ -243,7 +257,7 @@ def build_app(folder):
                 out += ["-include", p]
         for i in incs:
             out += ["-I", i]
-        return out
+        return out + (third.flags if third else [])
 
     objs = dict(zip(srcs, compile_all(srcs, OUT / "appobj" / name, flags, key)))
     stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
@@ -257,22 +271,32 @@ def build_app(folder):
         if rc:
             sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
 
-    embedded = []
-    for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
-        dylib = stage / "Frameworks" / f"{d.name}.framework" / d.name
-        link(dylib, "-dylib", "-install_name", f"@rpath/{d.name}.framework/{d.name}", *[objs.pop(p) for p in srcs if d in p.parents], *embedded)
+    embedded, static = [], list(third.link) if third else []
+
+    def embed(name, objects):
+        dylib = stage / "Frameworks" / f"{name}.framework" / name
+        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded, *(third.link if third else []))
         with (dylib.parent / "Info.plist").open("wb") as f:
-            plistlib.dump({"CFBundleExecutable": d.name, "CFBundleName": d.name, "CFBundlePackageType": "FMWK",
-                           "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{d.name}"}, f, fmt=plistlib.FMT_BINARY)
+            plistlib.dump({"CFBundleExecutable": name, "CFBundleName": name, "CFBundlePackageType": "FMWK",
+                           "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{name}"}, f, fmt=plistlib.FMT_BINARY)
         embedded.append(dylib)
-    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *embedded)
+
+    for lib, objects, framework in third.libraries() if third else []:
+        if framework:
+            embed(lib, objects)
+        else:
+            static += objects
+    for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
+        embed(d.name, [objs.pop(p) for p in srcs if d in p.parents])
+    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *static, *embedded)
     with (stage / "Info.plist").open("wb") as f:
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
     if (folder / "resources.py").exists():
-        load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"))
+        load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"),
+                                            *([third.src] if third else []))
     ipa = OUT / "apps" / f"{name}.ipa"
     ipa.parent.mkdir(parents=True, exist_ok=True)
     tmp = ipa.with_suffix(".tmp")
@@ -294,9 +318,11 @@ def main():
     if "cxx" in args:
         build_cxx()
     known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
-    chosen = known.values() if "apps" in args else [known[a] for a in args if a in known]
+    third = {p.name: p for p in sorted((HERE / "thirdparty" / "apps").glob("*")) if (p / "Info.plist").exists()}
+    chosen = [p for n, p in [*known.items(), *third.items()] if n in args or ("thirdparty" if n in third else "apps") in args]
+    known.update(third)
     for a in args:
-        if a not in ("host", "frameworks", "cxx", "apps") and a not in known:
+        if a not in ("host", "frameworks", "cxx", "apps", "thirdparty") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
         print(f"built {build_app(folder)}")
