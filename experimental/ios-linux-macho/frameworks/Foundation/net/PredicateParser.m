@@ -376,6 +376,16 @@ static NSExpression *call(NSString *name, NSExpression *a, NSExpression *b) { re
     case TokenWord: {
       NSString *w = t->_upper;
       if ([self symbol:@"("]) return [self function:t->_value];
+      if ([self symbol:@":"]) {  // a whole selector: modulus:by:(7, 4)
+        NSMutableString *name = [NSMutableString stringWithFormat:@"%@:", t->_value];
+        while ([self token]->_kind == TokenWord) {
+          [name appendFormat:@"%@:", [self token]->_value];
+          _at++;
+          [self want:@":"];
+        }
+        [self want:@"("];
+        return [NSExpression expressionForFunction:name arguments:[self listUntil:@")"]];
+      }
       if ([w isEqualToString:@"SELF"]) return NSExpression.expressionForEvaluatedObject;
       if ([w isEqualToString:@"TRUE"] || [w isEqualToString:@"YES"]) return [NSExpression expressionForConstantValue:@YES];
       if ([w isEqualToString:@"FALSE"] || [w isEqualToString:@"NO"]) return [NSExpression expressionForConstantValue:@NO];

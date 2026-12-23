@@ -17,3 +17,6 @@ void CheckJSON(void);
 void CheckPlist(void);
 void CheckArchive(void);
 void CheckCollections(void);
+void CheckRegex(void);
+void CheckPredicate(void);
+void CheckXML(void);
