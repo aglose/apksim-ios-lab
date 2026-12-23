@@ -65,7 +65,9 @@ const char *APXRootData(const char *table, const char *item) { return item ? APX
 
 const char *APXLangOfData(int loc) {
   while (apx_locales[loc].parent >= 0) loc = apx_locales[loc].parent;
-  return !strncmp(apx_locales[loc].name, "zh", 2) ? "zh" : !strcmp(apx_locales[loc].name, "nb") ? "no" : apx_locales[loc].name;
+  return !strncmp(apx_locales[loc].name, "zh", 2) ? "zh"
+         : !strcmp(apx_locales[loc].name, "nb")   ? "no"
+                                                  : apx_locales[loc].name;
 }
 
 const char *APXPluralLang(int loc) { return !strcmp(apx_locales[loc].name, "pt_PT") ? "pt-PT" : APXLangOfData(loc); }
@@ -179,7 +181,8 @@ static void parse_identifier(NSString *identifier, char language[9], char script
   if (at.length) {
     for (NSString *pair in [[identifier substringFromIndex:NSMaxRange(at)] componentsSeparatedByString:@";"]) {
       NSRange eq = [pair rangeOfString:@"="];
-      if (eq.length) keywords[[pair substringToIndex:eq.location].lowercaseString] = [pair substringFromIndex:NSMaxRange(eq)];
+      if (eq.length)
+        keywords[[pair substringToIndex:eq.location].lowercaseString] = [pair substringFromIndex:NSMaxRange(eq)];
     }
     identifier = [identifier substringToIndex:at.location];
   }
@@ -217,7 +220,9 @@ const char *APXLocaleRegion(NSLocale *locale) {
 }
 
 + (BOOL)supportsSecureCoding { return YES; }
-+ (instancetype)localeWithLocaleIdentifier:(NSString *)identifier { return [[self alloc] initWithLocaleIdentifier:identifier]; }
++ (instancetype)localeWithLocaleIdentifier:(NSString *)identifier {
+  return [[self alloc] initWithLocaleIdentifier:identifier];
+}
 - (instancetype)initWithLocaleIdentifier:(NSString *)identifier {
   if (!(self = [super init])) return nil;
   if (!identifier) return nil;
@@ -261,7 +266,8 @@ const char *APXLocaleRegion(NSLocale *locale) {
 - (NSString *)collationIdentifier { return _keywords[@"collation"]; }
 - (NSString *)calendarIdentifier { return _keywords[@"calendar"] ?: @"gregorian"; }
 - (BOOL)isEqual:(id)object {
-  return object == self || ([object isKindOfClass:[NSLocale class]] && [_identifier isEqualToString:((NSLocale *)object)->_identifier]);
+  return object == self ||
+         ([object isKindOfClass:[NSLocale class]] && [_identifier isEqualToString:((NSLocale *)object)->_identifier]);
 }
 - (NSUInteger)hash { return _identifier.hash; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p> %@", [self class], self, _identifier]; }
@@ -332,7 +338,8 @@ const char *APXLocaleRegion(NSLocale *locale) {
   return APXPluralForm(forms, 5, 'd', name, sizeof name) ? [NSString stringWithUTF8String:name] : nil;
 }
 - (NSString *)localizedStringForCalendarIdentifier:(NSString *)identifier {
-  return [identifier isEqual:NSCalendarIdentifierGregorian] && _data == find_locale("en") ? @"Gregorian Calendar" : identifier;
+  return [identifier isEqual:NSCalendarIdentifierGregorian] && _data == find_locale("en") ? @"Gregorian Calendar"
+                                                                                          : identifier;
 }
 - (NSString *)localizedStringForLocaleIdentifier:(NSString *)identifier {
   char language[9], script[5], region[4], variant[16];
@@ -340,8 +347,10 @@ const char *APXLocaleRegion(NSLocale *locale) {
   const char *name = APXLocF(_data, "L.%s", language);
   if (!name) return nil;
   NSMutableArray *inside = [NSMutableArray array];
-  if (*script) [inside addObject:APXLocString(_data, [@"S." stringByAppendingString:no_nil(script)].UTF8String) ?: no_nil(script)];
-  if (*region) [inside addObject:APXLocString(_data, [@"T." stringByAppendingString:no_nil(region)].UTF8String) ?: no_nil(region)];
+  if (*script)
+    [inside addObject:APXLocString(_data, [@"S." stringByAppendingString:no_nil(script)].UTF8String) ?: no_nil(script)];
+  if (*region)
+    [inside addObject:APXLocString(_data, [@"T." stringByAppendingString:no_nil(region)].UTF8String) ?: no_nil(region)];
   NSString *first = [NSString stringWithUTF8String:name];
   if (!inside.count) return first;
   NSString *both = inside[0];
@@ -368,16 +377,19 @@ static NSArray<NSString *> *names_with_prefix(const char *prefix, size_t length)
   size_t n = strlen(prefix);
   for (int i = 0; i < apx_loc_key_count; i++) {
     const char *key = apx_loc_pool + apx_loc_keys[i];
-    if (!strncmp(key, prefix, n) && (!length || strlen(key + n) == length)) [out addObject:[NSString stringWithUTF8String:key + n]];
+    if (!strncmp(key, prefix, n) && (!length || strlen(key + n) == length))
+      [out addObject:[NSString stringWithUTF8String:key + n]];
   }
   return out;
 }
 + (NSArray<NSString *> *)availableLocaleIdentifiers {
   NSMutableArray *out = [NSMutableArray array];
   for (int i = 1; i < apx_locale_count; i++) [out addObject:[NSString stringWithUTF8String:apx_locales[i].name]];
-  [out addObjectsFromArray:@[@"en_US", @"de_DE", @"fr_FR", @"es_ES", @"it_IT", @"nl_NL", @"pt_BR", @"ja_JP", @"zh_Hans_CN",
-                             @"zh_Hant_TW", @"ko_KR", @"ru_RU", @"sv_SE", @"da_DK", @"nb_NO", @"fi_FI", @"pl_PL", @"tr_TR",
-                             @"uk_UA", @"cs_CZ", @"en_US_POSIX"]];
+  [out addObjectsFromArray:@[
+    @"en_US", @"de_DE",      @"fr_FR",      @"es_ES", @"it_IT", @"nl_NL", @"pt_BR",
+    @"ja_JP", @"zh_Hans_CN", @"zh_Hant_TW", @"ko_KR", @"ru_RU", @"sv_SE", @"da_DK",
+    @"nb_NO", @"fi_FI",      @"pl_PL",      @"tr_TR", @"uk_UA", @"cs_CZ", @"en_US_POSIX"
+  ]];
   return out;
 }
 + (NSArray<NSString *> *)ISOLanguageCodes {
@@ -438,8 +450,11 @@ static NSArray<NSString *> *names_with_prefix(const char *prefix, size_t length)
   char language[9], script[5], region[4], variant[16];
   parse_identifier(code ?: @"", language, script, region, variant, nil);
   if (!*language) return NSLocaleLanguageDirectionUnknown;
-  if (*script) return !strcmp(script, "Arab") || !strcmp(script, "Hebr") ? NSLocaleLanguageDirectionRightToLeft : NSLocaleLanguageDirectionLeftToRight;
-  static const char *const rtl[] = {"ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug", "arz", "iw", "ks", "lrc", "mzn"};
+  if (*script)
+    return !strcmp(script, "Arab") || !strcmp(script, "Hebr") ? NSLocaleLanguageDirectionRightToLeft
+                                                              : NSLocaleLanguageDirectionLeftToRight;
+  static const char *const rtl[] = {"ar", "he", "fa",  "ur", "yi", "ps",  "ckb", "dv",
+                                    "sd", "ug", "arz", "iw", "ks", "lrc", "mzn"};
   for (size_t i = 0; i < sizeof rtl / sizeof *rtl; i++)
     if (!strcmp(language, rtl[i])) return NSLocaleLanguageDirectionRightToLeft;
   return NSLocaleLanguageDirectionLeftToRight;
@@ -453,7 +468,9 @@ CFLocaleRef CFLocaleGetSystem(void) { return (__bridge CFLocaleRef)NSLocale.syst
 CFLocaleRef CFLocaleCreate(CFAllocatorRef allocator, CFStringRef identifier) {
   return CFBridgingRetain([NSLocale localeWithLocaleIdentifier:(__bridge NSString *)identifier]);
 }
-CFStringRef CFLocaleGetIdentifier(CFLocaleRef locale) { return (__bridge CFStringRef)[(__bridge NSLocale *)locale localeIdentifier]; }
+CFStringRef CFLocaleGetIdentifier(CFLocaleRef locale) {
+  return (__bridge CFStringRef)[(__bridge NSLocale *)locale localeIdentifier];
+}
 CFArrayRef CFLocaleCopyPreferredLanguages(void) { return CFBridgingRetain(NSLocale.preferredLanguages); }
 CFTypeRef CFLocaleGetValue(CFLocaleRef locale, CFStringRef key) {
   id value = [(__bridge NSLocale *)locale objectForKey:(__bridge NSString *)key];

@@ -99,7 +99,8 @@ static Big big_divide(Big *a, const Big *b) {
 // ---- NSDecimal ----
 static NSDecimal nan_decimal(void) { return (NSDecimal){._isNegative = 1}; }
 
-// Whether dropping digits rounds the magnitude up: first dropped digit, whether something nonzero follows, last kept digit odd.
+// Whether dropping digits rounds the magnitude up: first dropped digit, whether something nonzero follows, last kept
+// digit odd.
 static BOOL rounds_up(NSRoundingMode mode, BOOL negative, uint32_t digit, BOOL more, BOOL odd) {
   switch (mode) {
     case NSRoundDown: return negative && (digit || more);
@@ -265,7 +266,8 @@ NSCalculationError NSDecimalMultiply(NSDecimal *result, const NSDecimal *l, cons
     return NSCalculationNoError;
   }
   Big a = big_from(l), b = big_from(r);
-  return store(result, big_multiply(&a, &b), (long)l->_exponent + r->_exponent, l->_isNegative != r->_isNegative, NO, mode);
+  return store(result, big_multiply(&a, &b), (long)l->_exponent + r->_exponent, l->_isNegative != r->_isNegative, NO,
+               mode);
 }
 NSCalculationError NSDecimalDivide(NSDecimal *result, const NSDecimal *l, const NSDecimal *r, NSRoundingMode mode) {
   if (NSDecimalIsNotANumber(l) || NSDecimalIsNotANumber(r)) {
@@ -300,7 +302,8 @@ NSCalculationError NSDecimalPower(NSDecimal *result, const NSDecimal *number, NS
   *result = r;
   return worst;
 }
-NSCalculationError NSDecimalMultiplyByPowerOf10(NSDecimal *result, const NSDecimal *number, short power, NSRoundingMode mode) {
+NSCalculationError NSDecimalMultiplyByPowerOf10(NSDecimal *result, const NSDecimal *number, short power,
+                                                NSRoundingMode mode) {
   if (NSDecimalIsNotANumber(number)) {
     *result = *number;
     return NSCalculationNoError;
@@ -336,7 +339,8 @@ static NSDecimal decimal_with(unsigned long long mantissa, long exponent, BOOL n
   return d;
 }
 
-// Scales the double into 64 bits by powers of ten, as Foundation does, so that 3.133 gives 3.132999999999999488 there too.
+// Scales the double into 64 bits by powers of ten, as Foundation does, so that 3.133 gives 3.132999999999999488 there
+// too.
 static NSDecimal decimal_from_double(double v) {
   if (v != v || isinf(v)) return nan_decimal();
   if (v == 0) return (NSDecimal){0};
@@ -489,7 +493,9 @@ static id<NSDecimalNumberBehaviors> default_behavior;
 - (id)copyWithZone:(NSZone *)zone { return self; }
 
 #define FROM_SIGNED(name, factory, type) \
-  -(id)name : (type)v { return [self initWithDecimal:decimal_with(v < 0 ? -(unsigned long long)v : (unsigned long long)v, 0, v < 0)]; } \
+  -(id)name : (type)v { \
+    return [self initWithDecimal:decimal_with(v < 0 ? -(unsigned long long)v : (unsigned long long)v, 0, v < 0)]; \
+  } \
   +(id)factory : (type)v { return [[self alloc] name:v]; }
 #define FROM_UNSIGNED(name, factory, type) \
   -(id)name : (type)v { return [self initWithDecimal:decimal_with(v, 0, NO)]; } \
@@ -512,7 +518,9 @@ FROM_UNSIGNED(initWithBool, numberWithBool, BOOL)
 + (id)numberWithDouble:(double)v { return [[self alloc] initWithDouble:v]; }
 + (id)numberWithFloat:(float)v { return [[self alloc] initWithFloat:v]; }
 
-+ (NSDecimalNumber *)decimalNumberWithMantissa:(unsigned long long)mantissa exponent:(short)exponent isNegative:(BOOL)negative {
++ (NSDecimalNumber *)decimalNumberWithMantissa:(unsigned long long)mantissa
+                                      exponent:(short)exponent
+                                    isNegative:(BOOL)negative {
   return [[self alloc] initWithMantissa:mantissa exponent:exponent isNegative:negative];
 }
 + (NSDecimalNumber *)decimalNumberWithDecimal:(NSDecimal)d { return [[self alloc] initWithDecimal:d]; }
@@ -556,12 +564,16 @@ static NSDecimal largest(BOOL negative) {
 - (float)floatValue { return (float)self.doubleValue; }
 - (BOOL)boolValue { return _d._length != 0; }
 #define INTEGER(name, type) -(type)name { return (type)self.apx_integer; }
-INTEGER(charValue, char) INTEGER(unsignedCharValue, unsigned char) INTEGER(shortValue, short)
-INTEGER(unsignedShortValue, unsigned short) INTEGER(intValue, int) INTEGER(unsignedIntValue, unsigned) INTEGER(longValue, long)
-INTEGER(unsignedLongValue, unsigned long) INTEGER(longLongValue, long long)
-INTEGER(unsignedLongLongValue, unsigned long long) INTEGER(integerValue, NSInteger) INTEGER(unsignedIntegerValue, NSUInteger)
+INTEGER(charValue, char)
+    INTEGER(unsignedCharValue, unsigned char) INTEGER(shortValue, short) INTEGER(unsignedShortValue, unsigned short)
+        INTEGER(intValue, int) INTEGER(unsignedIntValue, unsigned) INTEGER(longValue, long)
+            INTEGER(unsignedLongValue, unsigned long) INTEGER(longLongValue, long long)
+                INTEGER(unsignedLongLongValue, unsigned long long) INTEGER(integerValue, NSInteger)
+                    INTEGER(unsignedIntegerValue, NSUInteger)
 
-- (NSString *)stringValue { return NSDecimalString(&_d, nil); }
+    - (NSString *)stringValue {
+  return NSDecimalString(&_d, nil);
+}
 - (NSString *)description { return NSDecimalString(&_d, nil); }
 - (NSString *)descriptionWithLocale:(id)locale { return NSDecimalString(&_d, locale); }
 - (NSComparisonResult)compare:(NSNumber *)other {
@@ -585,7 +597,8 @@ static NSDecimalNumber *finish(NSDecimalNumber *self, SEL cmd, NSDecimal d, NSCa
   if (error != NSCalculationOverflow && error != NSCalculationDivideByZero && scale != NSDecimalNoScale) {
     NSDecimal before = d;
     NSDecimalRound(&d, &before, scale, [behavior roundingMode]);
-    if (error == NSCalculationNoError && NSDecimalCompare(&d, &before) != NSOrderedSame) error = NSCalculationLossOfPrecision;
+    if (error == NSCalculationNoError && NSDecimalCompare(&d, &before) != NSOrderedSame)
+      error = NSCalculationLossOfPrecision;
   }
   if (error != NSCalculationNoError) {
     id other = [behavior exceptionDuringOperation:cmd error:error leftOperand:self rightOperand:right];
@@ -609,7 +622,8 @@ BINARY(decimalNumberByDividingBy, NSDecimalDivide)
 - (NSDecimalNumber *)decimalNumberByRaisingToPower:(NSUInteger)power {
   return [self decimalNumberByRaisingToPower:power withBehavior:nil];
 }
-- (NSDecimalNumber *)decimalNumberByRaisingToPower:(NSUInteger)power withBehavior:(id<NSDecimalNumberBehaviors>)behavior {
+- (NSDecimalNumber *)decimalNumberByRaisingToPower:(NSUInteger)power
+                                      withBehavior:(id<NSDecimalNumberBehaviors>)behavior {
   if (!behavior) behavior = NSDecimalNumber.defaultBehavior;
   NSDecimal r;
   NSCalculationError e = NSDecimalPower(&r, &_d, power, [behavior roundingMode]);

@@ -8,24 +8,34 @@ NSCalendarIdentifier const NSCalendarIdentifierGregorian = @"gregorian", NSCalen
                            NSCalendarIdentifierEthiopicAmeteAlem = @"ethiopic-amete-alem",
                            NSCalendarIdentifierHebrew = @"hebrew", NSCalendarIdentifierISO8601 = @"iso8601",
                            NSCalendarIdentifierIndian = @"indian", NSCalendarIdentifierIslamic = @"islamic",
-                           NSCalendarIdentifierIslamicCivil = @"islamic-civil", NSCalendarIdentifierJapanese = @"japanese",
-                           NSCalendarIdentifierPersian = @"persian", NSCalendarIdentifierRepublicOfChina = @"roc",
+                           NSCalendarIdentifierIslamicCivil = @"islamic-civil",
+                           NSCalendarIdentifierJapanese = @"japanese", NSCalendarIdentifierPersian = @"persian",
+                           NSCalendarIdentifierRepublicOfChina = @"roc",
                            NSCalendarIdentifierIslamicTabular = @"islamic-tbla",
                            NSCalendarIdentifierIslamicUmmAlQura = @"islamic-umalqura";
 
 #define UNDEFINED NSDateComponentUndefined
-#define WEEK_UNITS (NSCalendarUnitWeekOfYear | NSCalendarUnitWeekOfMonth | NSCalendarUnitWeekdayOrdinal | NSCalendarUnit_week)
+#define WEEK_UNITS \
+  (NSCalendarUnitWeekOfYear | NSCalendarUnitWeekOfMonth | NSCalendarUnitWeekdayOrdinal | NSCalendarUnit_week)
 #define NSCalendarUnit_week (1UL << 8)  // the old NSWeekCalendarUnit
 
 // ---- NSDateComponents ----
-enum { iEra, iYear, iMonth, iDay, iHour, iMinute, iSecond, iNanosecond, iWeekday, iWeekdayOrdinal, iQuarter, iWeekOfMonth,
-       iWeekOfYear, iYearForWeekOfYear, iCount };
-static const NSCalendarUnit component_units[iCount] = {
-    NSCalendarUnitEra, NSCalendarUnitYear, NSCalendarUnitMonth, NSCalendarUnitDay, NSCalendarUnitHour, NSCalendarUnitMinute,
-    NSCalendarUnitSecond, NSCalendarUnitNanosecond, NSCalendarUnitWeekday, NSCalendarUnitWeekdayOrdinal, NSCalendarUnitQuarter,
-    NSCalendarUnitWeekOfMonth, NSCalendarUnitWeekOfYear, NSCalendarUnitYearForWeekOfYear};
-static NSString *const component_names[iCount] = {@"Era", @"Calendar Year", @"Month", @"Day", @"Hour", @"Minute", @"Second",
-    @"Nanosecond", @"Weekday", @"Weekday Ordinal", @"Quarter", @"Week of Month", @"Week of Year", @"Year for Week of Year"};
+enum { iEra, iYear, iMonth, iDay, iHour, iMinute, iSecond, iNanosecond, iWeekday, iWeekdayOrdinal, iQuarter,
+       iWeekOfMonth, iWeekOfYear, iYearForWeekOfYear, iCount };
+static const NSCalendarUnit component_units[iCount] = {NSCalendarUnitEra,        NSCalendarUnitYear,
+                                                       NSCalendarUnitMonth,      NSCalendarUnitDay,
+                                                       NSCalendarUnitHour,       NSCalendarUnitMinute,
+                                                       NSCalendarUnitSecond,     NSCalendarUnitNanosecond,
+                                                       NSCalendarUnitWeekday,    NSCalendarUnitWeekdayOrdinal,
+                                                       NSCalendarUnitQuarter,    NSCalendarUnitWeekOfMonth,
+                                                       NSCalendarUnitWeekOfYear, NSCalendarUnitYearForWeekOfYear};
+static NSString *const component_names[iCount] = {@"Era",          @"Calendar Year",
+                                                  @"Month",        @"Day",
+                                                  @"Hour",         @"Minute",
+                                                  @"Second",       @"Nanosecond",
+                                                  @"Weekday",      @"Weekday Ordinal",
+                                                  @"Quarter",      @"Week of Month",
+                                                  @"Week of Year", @"Year for Week of Year"};
 
 @interface NSDateComponents () {
  @package
@@ -98,7 +108,8 @@ COMPONENT(yearForWeekOfYear, setYearForWeekOfYear, iYearForWeekOfYear)
   if (object == self) return YES;
   if (![object isKindOfClass:[NSDateComponents class]]) return NO;
   NSDateComponents *o = object;
-  return !memcmp(o->_v, _v, sizeof _v) && o->_leap == _leap && (o->_calendar == _calendar || [o->_calendar isEqual:_calendar]) &&
+  return !memcmp(o->_v, _v, sizeof _v) && o->_leap == _leap &&
+         (o->_calendar == _calendar || [o->_calendar isEqual:_calendar]) &&
          (o->_timeZone == _timeZone || [o->_timeZone isEqual:_timeZone]);
 }
 - (NSUInteger)hash {
@@ -194,12 +205,13 @@ static void take_locale(NSCalendar *c) {
     static NSSet *others;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-      others = [NSSet setWithObjects:NSCalendarIdentifierBuddhist, NSCalendarIdentifierChinese, NSCalendarIdentifierCoptic,
-                                     NSCalendarIdentifierEthiopicAmeteMihret, NSCalendarIdentifierEthiopicAmeteAlem,
-                                     NSCalendarIdentifierHebrew, NSCalendarIdentifierIndian, NSCalendarIdentifierIslamic,
-                                     NSCalendarIdentifierIslamicCivil, NSCalendarIdentifierJapanese,
-                                     NSCalendarIdentifierPersian, NSCalendarIdentifierRepublicOfChina,
-                                     NSCalendarIdentifierIslamicTabular, NSCalendarIdentifierIslamicUmmAlQura, nil];
+      others =
+          [NSSet setWithObjects:NSCalendarIdentifierBuddhist, NSCalendarIdentifierChinese, NSCalendarIdentifierCoptic,
+                                NSCalendarIdentifierEthiopicAmeteMihret, NSCalendarIdentifierEthiopicAmeteAlem,
+                                NSCalendarIdentifierHebrew, NSCalendarIdentifierIndian, NSCalendarIdentifierIslamic,
+                                NSCalendarIdentifierIslamicCivil, NSCalendarIdentifierJapanese,
+                                NSCalendarIdentifierPersian, NSCalendarIdentifierRepublicOfChina,
+                                NSCalendarIdentifierIslamicTabular, NSCalendarIdentifierIslamicUmmAlQura, nil];
     });
     if (!identifier || ![others containsObject:identifier]) return nil;
     APXGap(self, _cmd, [@"calculates as Gregorian: " stringByAppendingString:identifier].UTF8String);
@@ -241,8 +253,10 @@ static void take_locale(NSCalendar *c) {
 }
 - (NSUInteger)hash { return _identifier.hash ^ _zone.hash; }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p> {identifier = %@, locale = %@, time zone = %@, first weekday = %d, minimum days in "
-                                    @"first week = %d}", [self class], self, _identifier, _locale.localeIdentifier ?: @"", _zone.name, _first, _minimum];
+  return [NSString
+      stringWithFormat:@"<%@: %p> {identifier = %@, locale = %@, time zone = %@, first weekday = %d, minimum days in "
+                       @"first week = %d}",
+                       [self class], self, _identifier, _locale.localeIdentifier ?: @"", _zone.name, _first, _minimum];
 }
 
 - (NSCalendarIdentifier)calendarIdentifier { return _identifier; }
@@ -266,7 +280,8 @@ static void take_locale(NSCalendar *c) {
 - (NSArray<NSString *> *)apx_names:(const char *)prefix from:(int)first count:(int)count {
   int loc = APXLocaleIndex(_locale ?: NSLocale.systemLocale);
   NSMutableArray *out = [NSMutableArray arrayWithCapacity:count];
-  for (int i = first; i < first + count; i++) [out addObject:[NSString stringWithUTF8String:APXLocF(loc, "%s.%d", prefix, i) ?: ""]];
+  for (int i = first; i < first + count; i++)
+    [out addObject:[NSString stringWithUTF8String:APXLocF(loc, "%s.%d", prefix, i) ?: ""]];
   return [out copy];
 }
 #define NAMES(name, prefix, first, n) \
@@ -329,7 +344,11 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
   for (int i = 0; i < iCount; i++) all |= component_units[i];
   return [c components:all fromDate:date];
 }
-- (void)getEra:(NSInteger *)era year:(NSInteger *)year month:(NSInteger *)month day:(NSInteger *)day fromDate:(NSDate *)date {
+- (void)getEra:(NSInteger *)era
+          year:(NSInteger *)year
+         month:(NSInteger *)month
+           day:(NSInteger *)day
+      fromDate:(NSDate *)date {
   APXFields f = APXFieldsAt(time_of(date), _zone);
   if (era) *era = f.year > 0;
   if (year) *year = era_year(f.year);
@@ -341,8 +360,9 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
            weekOfYear:(NSInteger *)week
               weekday:(NSInteger *)weekday
              fromDate:(NSDate *)date {
-  NSDateComponents *c = [self components:NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitWeekOfYear | NSCalendarUnitWeekday
-                                fromDate:date];
+  NSDateComponents *c = [self
+      components:NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitWeekOfYear | NSCalendarUnitWeekday
+        fromDate:date];
   if (era) *era = c.era;
   if (year) *year = c.yearForWeekOfYear;
   if (week) *week = c.weekOfYear;
@@ -362,8 +382,8 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
 
 static NSInteger value_or(NSInteger v, NSInteger fallback) { return v == UNDEFINED ? fallback : v; }
 
-// The day of a set of components (missing ones: the first of their kind), as ICU resolves them: a day of the month wins over
-// weeks and weekdays.
+// The day of a set of components (missing ones: the first of their kind), as ICU resolves them: a day of the month wins
+// over weeks and weekdays.
 static long resolve_day(NSCalendar *c, const NSInteger *v) {
   NSInteger year = value_or(v[iYear], 1);
   year = MAX(MIN(year, 5000000), -5000000);
@@ -397,8 +417,8 @@ static long resolve_day(NSCalendar *c, const NSInteger *v) {
 - (NSDate *)dateFromComponents:(NSDateComponents *)comps {
   if (!comps) return nil;
   const NSInteger *v = comps->_v;
-  double local = (double)resolve_day(self, v) * 86400 + (double)value_or(v[iHour], 0) * 3600 + (double)value_or(v[iMinute], 0) * 60 +
-                 value_or(v[iSecond], 0);
+  double local = (double)resolve_day(self, v) * 86400 + (double)value_or(v[iHour], 0) * 3600 +
+                 (double)value_or(v[iMinute], 0) * 60 + value_or(v[iSecond], 0);
   double t = APXReferenceFromLocal(local, comps.timeZone ?: _zone, NO);
   if (v[iNanosecond] != UNDEFINED) t += v[iNanosecond] * 1e-9;
   return [NSDate dateWithTimeIntervalSinceReferenceDate:t];
@@ -467,7 +487,8 @@ static double add_unit(NSCalendar *c, double t, long n, NSCalendarUnit unit, BOO
     days += n;
   } else if (unit & WEEK_UNITS) {
     if (wrap && unit == NSCalendarUnitWeekOfYear) {
-      long start, y = week_year(c, days, f.year, &start), weeks = (first_week(c, APXDaysFromDate(y + 1, 1, 1)) - start) / 7;
+      long start, y = week_year(c, days, f.year, &start),
+                  weeks = (first_week(c, APXDaysFromDate(y + 1, 1, 1)) - start) / 7;
       days = start + APXFloorMod((days - start) / 7 + n, weeks) * 7 + (days - start) % 7;
     } else {
       days += n * 7;
@@ -486,14 +507,18 @@ static double add_unit(NSCalendar *c, double t, long n, NSCalendarUnit unit, BOO
 - (NSDate *)apx_adding:(long)n unit:(NSCalendarUnit)unit to:(NSDate *)date {
   return [NSDate dateWithTimeIntervalSinceReferenceDate:add_unit(self, time_of(date), n, unit, NO)];
 }
-- (NSDate *)dateByAddingUnit:(NSCalendarUnit)unit value:(NSInteger)value toDate:(NSDate *)date options:(NSCalendarOptions)options {
+- (NSDate *)dateByAddingUnit:(NSCalendarUnit)unit
+                       value:(NSInteger)value
+                      toDate:(NSDate *)date
+                     options:(NSCalendarOptions)options {
   if (!date) return nil;
   return [NSDate dateWithTimeIntervalSinceReferenceDate:add_unit(self, time_of(date), value, unit,
                                                                  (options & NSCalendarWrapComponents) != 0)];
 }
 
-static const int largest_first[] = {iYear, iYearForWeekOfYear, iQuarter, iMonth, iWeekOfYear, iWeekOfMonth, iWeekdayOrdinal,
-                                    iDay, iWeekday, iHour, iMinute, iSecond, iNanosecond};
+static const int largest_first[] = {
+    iYear, iYearForWeekOfYear, iQuarter, iMonth,  iWeekOfYear, iWeekOfMonth, iWeekdayOrdinal,
+    iDay,  iWeekday,           iHour,    iMinute, iSecond,     iNanosecond};
 #define EACH_UNIT(k) for (size_t k = 0; k < sizeof largest_first / sizeof *largest_first; k++)
 
 - (NSDate *)dateByAddingComponents:(NSDateComponents *)comps toDate:(NSDate *)date options:(NSCalendarOptions)options {
@@ -501,7 +526,8 @@ static const int largest_first[] = {iYear, iYearForWeekOfYear, iQuarter, iMonth,
   double t = time_of(date);
   EACH_UNIT(k) {
     int i = largest_first[k];
-    if (comps->_v[i] != UNDEFINED) t = add_unit(self, t, comps->_v[i], component_units[i], (options & NSCalendarWrapComponents) != 0);
+    if (comps->_v[i] != UNDEFINED)
+      t = add_unit(self, t, comps->_v[i], component_units[i], (options & NSCalendarWrapComponents) != 0);
   }
   return [NSDate dateWithTimeIntervalSinceReferenceDate:t];
 }
@@ -542,7 +568,8 @@ static const int largest_first[] = {iYear, iYearForWeekOfYear, iQuarter, iMonth,
               fromDateComponents:(NSDateComponents *)start
                 toDateComponents:(NSDateComponents *)end
                          options:(NSCalendarOptions)options {
-  return [self components:flags fromDate:[self dateFromComponents:start] toDate:[self dateFromComponents:end] options:options];
+  return [self components:flags fromDate:[self dateFromComponents:start] toDate:[self dateFromComponents:end]
+                  options:options];
 }
 
 // ---- Ranges ----
@@ -562,7 +589,8 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
   } else if (unit == NSCalendarUnitWeekdayOrdinal) {
     a = f.days - (f.day - 1) % 7, b = a + 7;
   } else if (unit == NSCalendarUnitMonth || unit == NSCalendarUnitQuarter) {
-    int m = unit == NSCalendarUnitMonth ? f.month : (f.month - 1) / 3 * 3 + 1, n = m + (unit == NSCalendarUnitMonth ? 1 : 3);
+    int m = unit == NSCalendarUnitMonth ? f.month : (f.month - 1) / 3 * 3 + 1,
+        n = m + (unit == NSCalendarUnitMonth ? 1 : 3);
     a = APXDaysFromDate(f.year, m, 1), b = APXDaysFromDate(f.year + (n > 12), n > 12 ? n - 12 : n, 1);
   } else if (unit == NSCalendarUnitYear) {
     a = APXDaysFromDate(f.year, 1, 1), b = APXDaysFromDate(f.year + 1, 1, 1);
@@ -580,7 +608,10 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
   *length = APXReferenceFromLocal(b * 86400.0, c->_zone, NO) - *start;
   return YES;
 }
-- (BOOL)rangeOfUnit:(NSCalendarUnit)unit startDate:(NSDate **)datep interval:(NSTimeInterval *)tip forDate:(NSDate *)date {
+- (BOOL)rangeOfUnit:(NSCalendarUnit)unit
+          startDate:(NSDate **)datep
+           interval:(NSTimeInterval *)tip
+            forDate:(NSDate *)date {
   double start, length;
   if (!date || !unit_around(self, unit, time_of(date), &start, &length)) return NO;
   if (datep) *datep = [NSDate dateWithTimeIntervalSinceReferenceDate:start];
@@ -622,7 +653,9 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
   }
 }
 
-#define LARGER_THAN_DAY (NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitQuarter | NSCalendarUnitMonth | WEEK_UNITS)
+#define LARGER_THAN_DAY                                                                               \
+  (NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitQuarter | \
+   NSCalendarUnitMonth | WEEK_UNITS)
 - (NSRange)rangeOfUnit:(NSCalendarUnit)smaller inUnit:(NSCalendarUnit)larger forDate:(NSDate *)date {
   NSRange none = NSMakeRange(NSNotFound, 0);
   if (!date) return none;
@@ -645,7 +678,8 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
       if (larger == NSCalendarUnitQuarter) return NSMakeRange((f.month - 1) / 3 * 3 + 1, 3);
       return larger & (NSCalendarUnitYear | NSCalendarUnitEra) ? NSMakeRange(1, 12) : none;
     case NSCalendarUnitQuarter: return larger & (NSCalendarUnitYear | NSCalendarUnitEra) ? NSMakeRange(1, 4) : none;
-    case NSCalendarUnitWeekdayOrdinal: return larger & LARGER_THAN_DAY ? NSMakeRange(1, larger == NSCalendarUnitMonth ? (days + 6) / 7 : 5) : none;
+    case NSCalendarUnitWeekdayOrdinal:
+      return larger & LARGER_THAN_DAY ? NSMakeRange(1, larger == NSCalendarUnitMonth ? (days + 6) / 7 : 5) : none;
     case NSCalendarUnitWeekOfMonth:
       if (larger != NSCalendarUnitMonth) return larger & LARGER_THAN_DAY ? NSMakeRange(1, 5) : none;
       return NSMakeRange(1, (week_start(self, a + days - 1) - week_start(self, a)) / 7 + 1);
@@ -681,7 +715,8 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
     case NSCalendarUnitWeekdayOrdinal: return (f.days - a.days) / 7 + 1;
     case NSCalendarUnitMonth: return larger & WEEK_UNITS ? NSNotFound : (f.year - a.year) * 12 + f.month - a.month + 1;
     case NSCalendarUnitQuarter:
-      return larger & (WEEK_UNITS | NSCalendarUnitMonth) ? NSNotFound : (f.year - a.year) * 4 + (f.month - a.month) / 3 + 1;
+      return larger & (WEEK_UNITS | NSCalendarUnitMonth) ? NSNotFound
+                                                         : (f.year - a.year) * 4 + (f.month - a.month) / 3 + 1;
     case NSCalendarUnitYear:
     case NSCalendarUnitYearForWeekOfYear: return larger == NSCalendarUnitEra ? era_year(f.year) : NSNotFound;
     default: return NSNotFound;
@@ -697,7 +732,9 @@ static BOOL unit_around(NSCalendar *c, NSCalendarUnit unit, double t, double *st
 - (BOOL)isDate:(NSDate *)a equalToDate:(NSDate *)b toUnitGranularity:(NSCalendarUnit)unit {
   return [self compareDate:a toDate:b toUnitGranularity:unit] == NSOrderedSame;
 }
-- (BOOL)isDate:(NSDate *)a inSameDayAsDate:(NSDate *)b { return [self isDate:a equalToDate:b toUnitGranularity:NSCalendarUnitDay]; }
+- (BOOL)isDate:(NSDate *)a inSameDayAsDate:(NSDate *)b {
+  return [self isDate:a equalToDate:b toUnitGranularity:NSCalendarUnitDay];
+}
 - (long)apx_daysFromToday:(NSDate *)date {
   return APXFieldsAt(time_of(date), _zone).days - APXFieldsAt(CFAbsoluteTimeGetCurrent(), _zone).days;
 }
@@ -723,22 +760,27 @@ static BOOL is_weekend(NSCalendar *c, int weekday) {
   if (tip) *tip = APXReferenceFromLocal(end * 86400.0, _zone, NO) - start;
   return YES;
 }
-- (BOOL)nextWeekendStartDate:(NSDate **)datep interval:(NSTimeInterval *)tip options:(NSCalendarOptions)options afterDate:(NSDate *)date {
+- (BOOL)nextWeekendStartDate:(NSDate **)datep
+                    interval:(NSTimeInterval *)tip
+                     options:(NSCalendarOptions)options
+                   afterDate:(NSDate *)date {
   long days = APXFieldsAt(time_of(date), _zone).days;
   int step = options & NSCalendarSearchBackwards ? -1 : 1;
   while (is_weekend(self, APXWeekday(days))) days += step;
   while (!is_weekend(self, APXWeekday(days))) days += step;
-  return [self rangeOfWeekendStartDate:datep
-                              interval:tip
-                        containingDate:[NSDate dateWithTimeIntervalSinceReferenceDate:APXReferenceFromLocal(days * 86400.0 + 43200, _zone, NO)]];
+  return [self
+      rangeOfWeekendStartDate:datep
+                     interval:tip
+               containingDate:[NSDate dateWithTimeIntervalSinceReferenceDate:APXReferenceFromLocal(
+                                                                                 days * 86400.0 + 43200, _zone, NO)]];
 }
 
 // ---- Searching ----
 static BOOL day_matches(NSCalendar *c, long days, const NSInteger *v) {
   if (v[iWeekday] != UNDEFINED && APXWeekday(days) != v[iWeekday]) return NO;
-  if (v[iEra] == UNDEFINED && v[iYear] == UNDEFINED && v[iMonth] == UNDEFINED && v[iDay] == UNDEFINED && v[iQuarter] == UNDEFINED &&
-      v[iWeekdayOrdinal] == UNDEFINED && v[iWeekOfMonth] == UNDEFINED && v[iWeekOfYear] == UNDEFINED &&
-      v[iYearForWeekOfYear] == UNDEFINED)
+  if (v[iEra] == UNDEFINED && v[iYear] == UNDEFINED && v[iMonth] == UNDEFINED && v[iDay] == UNDEFINED &&
+      v[iQuarter] == UNDEFINED && v[iWeekdayOrdinal] == UNDEFINED && v[iWeekOfMonth] == UNDEFINED &&
+      v[iWeekOfYear] == UNDEFINED && v[iYearForWeekOfYear] == UNDEFINED)
     return YES;
   long year, start;
   int month, day;
@@ -749,7 +791,8 @@ static BOOL day_matches(NSCalendar *c, long days, const NSInteger *v) {
   if (v[iEra] != UNDEFINED && (year > 0) != v[iEra]) return NO;
   if (v[iQuarter] != UNDEFINED && (month - 1) / 3 + 1 != v[iQuarter]) return NO;
   if (v[iWeekdayOrdinal] != UNDEFINED && (day - 1) / 7 + 1 != v[iWeekdayOrdinal]) return NO;
-  if (v[iWeekOfMonth] != UNDEFINED && APXFloorDiv(days - first_week(c, days - day + 1), 7) + 1 != v[iWeekOfMonth]) return NO;
+  if (v[iWeekOfMonth] != UNDEFINED && APXFloorDiv(days - first_week(c, days - day + 1), 7) + 1 != v[iWeekOfMonth])
+    return NO;
   if (v[iWeekOfYear] != UNDEFINED || v[iYearForWeekOfYear] != UNDEFINED) {
     long y = week_year(c, days, year, &start);
     if (v[iWeekOfYear] != UNDEFINED && (days - start) / 7 + 1 != v[iWeekOfYear]) return NO;
@@ -792,11 +835,13 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
                              usingBlock:(void(NS_NOESCAPE ^)(NSDate *date, BOOL exactMatch, BOOL *stop))block {
   if (!start || !comps) APXRaise(NSInvalidArgumentException, @"*** %@: nil argument", APXMethodName(self, _cmd));
   int policies = !!(opts & NSCalendarMatchStrictly) + !!(opts & NSCalendarMatchNextTime) +
-                 !!(opts & NSCalendarMatchNextTimePreservingSmallerUnits) + !!(opts & NSCalendarMatchPreviousTimePreservingSmallerUnits);
+                 !!(opts & NSCalendarMatchNextTimePreservingSmallerUnits) +
+                 !!(opts & NSCalendarMatchPreviousTimePreservingSmallerUnits);
   if (!policies)
     APXRaise(NSInvalidArgumentException,
              @"*** %@: Exactly one option from the set {NSCalendarMatchPreviousTimePreservingSmallerUnits, "
-             @"NSCalendarMatchNextTimePreservingSmallerUnits, NSCalendarMatchNextTime, NSCalendarMatchStrictly} must be specified.",
+             @"NSCalendarMatchNextTimePreservingSmallerUnits, NSCalendarMatchNextTime, NSCalendarMatchStrictly} must "
+             @"be specified.",
              APXMethodName(self, _cmd));
   NSTimeZone *zone = comps.timeZone ?: _zone;
   const NSInteger *v = comps->_v;
@@ -811,7 +856,8 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
   double from = time_of(start), last = from;
   long day = APXFieldsAt(from, zone).days;
   // Which clock times of a day match: units above the largest given one take every value, those below it are zero.
-  BOOL clockGiven = v[iHour] != UNDEFINED || v[iMinute] != UNDEFINED || v[iSecond] != UNDEFINED || v[iNanosecond] != UNDEFINED;
+  BOOL clockGiven =
+      v[iHour] != UNDEFINED || v[iMinute] != UNDEFINED || v[iSecond] != UNDEFINED || v[iNanosecond] != UNDEFINED;
   int h0 = 0, h1 = 0, m0 = 0, m1 = 0, s0 = 0, s1 = 0;
   if (v[iHour] != UNDEFINED) h0 = h1 = (int)v[iHour];
   else if (clockGiven && !wantsDay) h1 = 23;
@@ -834,14 +880,16 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
     long at = day;
     BOOL exactDay = !wantsDay || day_matches(self, day, v);
     if (!exactDay) {
-      // A day this month does not have (June 31, February 29): the next day, or the last one with the "previous" option.
+      // A day this month does not have (June 31, February 29): the next day, or the last one with the "previous"
+      // option.
       if (strict || v[iDay] == UNDEFINED || v[iDay] < 29 || v[iDay] > 31 || v[iWeekday] != UNDEFINED) continue;
       long year;
       int month, d;
       APXDateFromDays(day, &year, &month, &d);
       int size = APXDaysInMonth(year, month);
       if (d != size || v[iDay] <= size) continue;
-      if ((v[iMonth] != UNDEFINED && v[iMonth] != month) || (v[iYear] != UNDEFINED && v[iYear] != era_year(year))) continue;
+      if ((v[iMonth] != UNDEFINED && v[iMonth] != month) || (v[iYear] != UNDEFINED && v[iYear] != era_year(year)))
+        continue;
       if (!(opts & NSCalendarMatchPreviousTimePreservingSmallerUnits)) at = day + 1;
     }
     for (int hi = 0; hi <= h1 - h0 && !stop; hi++) {
@@ -862,15 +910,21 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
     if (left < 36600 - 3000 && last == from && !yearGiven) break;  // nothing in 8 years
   }
 }
-- (NSDate *)nextDateAfterDate:(NSDate *)date matchingComponents:(NSDateComponents *)comps options:(NSCalendarOptions)options {
+- (NSDate *)nextDateAfterDate:(NSDate *)date
+           matchingComponents:(NSDateComponents *)comps
+                      options:(NSCalendarOptions)options {
   __block NSDate *found = nil;
-  [self enumerateDatesStartingAfterDate:date matchingComponents:comps options:options usingBlock:^(NSDate *d, BOOL exact, BOOL *stop) {
-    found = d;
-    *stop = YES;
-  }];
+  [self enumerateDatesStartingAfterDate:date matchingComponents:comps options:options
+                             usingBlock:^(NSDate *d, BOOL exact, BOOL *stop) {
+                               found = d;
+                               *stop = YES;
+                             }];
   return found;
 }
-- (NSDate *)nextDateAfterDate:(NSDate *)date matchingUnit:(NSCalendarUnit)unit value:(NSInteger)value options:(NSCalendarOptions)options {
+- (NSDate *)nextDateAfterDate:(NSDate *)date
+                 matchingUnit:(NSCalendarUnit)unit
+                        value:(NSInteger)value
+                      options:(NSCalendarOptions)options {
   NSDateComponents *c = [NSDateComponents new];
   [c setValue:value forComponent:unit];
   return [self nextDateAfterDate:date matchingComponents:c options:options];
@@ -886,7 +940,10 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
 }
 #define POLICIES (NSCalendarMatchStrictly | NSCalendarMatchNextTime | NSCalendarMatchNextTimePreservingSmallerUnits | \
                   NSCalendarMatchPreviousTimePreservingSmallerUnits)
-- (NSDate *)dateBySettingUnit:(NSCalendarUnit)unit value:(NSInteger)value ofDate:(NSDate *)date options:(NSCalendarOptions)options {
+- (NSDate *)dateBySettingUnit:(NSCalendarUnit)unit
+                        value:(NSInteger)value
+                       ofDate:(NSDate *)date
+                      options:(NSCalendarOptions)options {
   if ([self component:unit fromDate:date] == value) return date;
   if (!(options & POLICIES)) options |= NSCalendarMatchNextTime;
   return [self nextDateAfterDate:date matchingUnit:unit value:value options:options];
@@ -898,6 +955,7 @@ static double resolve_clock(NSCalendar *c, NSTimeZone *zone, long days, long clo
                       options:(NSCalendarOptions)options {
   if (!(options & POLICIES)) options |= NSCalendarMatchNextTime;
   NSDate *before = [[self startOfDayForDate:date] dateByAddingTimeInterval:-0.5];
-  return [self nextDateAfterDate:before matchingHour:hour minute:minute second:second options:options & ~NSCalendarSearchBackwards];
+  return [self nextDateAfterDate:before matchingHour:hour minute:minute second:second
+                         options:options & ~NSCalendarSearchBackwards];
 }
 @end

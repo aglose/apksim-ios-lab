@@ -83,7 +83,8 @@ static BOOL sign(const APXStr *s, NSUInteger *at) {
   unsigned long long v;
   if (!digits(&_s, &i, 10, &v)) return NO;
   _at = i;
-  if (result) *result = negative ? (v > LLONG_MAX ? LLONG_MIN : -(long long)v) : (long long)MIN(v, (unsigned long long)LLONG_MAX);
+  if (result)
+    *result = negative ? (v > LLONG_MAX ? LLONG_MIN : -(long long)v) : (long long)MIN(v, (unsigned long long)LLONG_MAX);
   return YES;
 }
 - (BOOL)scanInteger:(NSInteger *)result {
@@ -109,7 +110,8 @@ static BOOL sign(const APXStr *s, NSUInteger *at) {
 }
 - (BOOL)scanHexLongLong:(unsigned long long *)result {
   NSUInteger i = skipped(self);
-  if (i + 2 < _s.n && APXAt(&_s, i) == '0' && (APXAt(&_s, i + 1) | 32) == 'x' && digit(APXAt(&_s, i + 2), 16) >= 0) i += 2;
+  if (i + 2 < _s.n && APXAt(&_s, i) == '0' && (APXAt(&_s, i + 1) | 32) == 'x' && digit(APXAt(&_s, i + 2), 16) >= 0)
+    i += 2;
   unsigned long long v;
   if (!digits(&_s, &i, 16, &v)) return NO;
   _at = i;
@@ -213,7 +215,8 @@ static BOOL sign(const APXStr *s, NSUInteger *at) {
 - (BOOL)scanUpToString:(NSString *)string intoString:(NSString **)result {
   NSUInteger i = skipped(self);
   if (i >= _s.n) return NO;
-  NSRange found = [_string rangeOfString:string ?: @"" options:_caseSensitive ? 0 : NSCaseInsensitiveSearch range:NSMakeRange(i, _s.n - i)];
+  NSRange found = [_string rangeOfString:string ?: @"" options:_caseSensitive ? 0 : NSCaseInsensitiveSearch
+                                   range:NSMakeRange(i, _s.n - i)];
   return [self apx_take:i to:found.length ? found.location : _s.n into:result];
 }
 - (BOOL)scanCharactersFromSet:(NSCharacterSet *)set intoString:(NSString **)result {
