@@ -3,6 +3,9 @@ UIKit exchanged in +load, bars of their own class, windows of their own, a launc
 import re
 
 
+GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
+
+
 def near(a, b, by=6):
     return all(abs(x - y) <= by for x, y in zip(a, b))
 
