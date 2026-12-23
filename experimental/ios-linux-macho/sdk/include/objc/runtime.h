@@ -47,7 +47,7 @@ void objc_removeAssociatedObjects(id);
 IMP imp_implementationWithBlock(id);
 id imp_getBlock(IMP);
 BOOL imp_removeBlock(IMP);
-int objc_sync_enter(id), objc_sync_exit(id);
+int objc_sync_enter(id _Nonnull obj), objc_sync_exit(id _Nonnull obj);
 void objc_enumerationMutation(id);
 void objc_setEnumerationMutationHandler(void (*)(id));
 void *objc_autoreleasePoolPush(void);

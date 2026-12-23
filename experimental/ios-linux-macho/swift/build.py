@@ -9,6 +9,7 @@ them from $APKSIM_SWIFT_HOME. Each step is run again only when something it read
 compares the exports with the lists of Apple's libraries that the Swift project keeps.
 JOBS limits what runs at once; the compiler itself uses one core for each module here.
 """
+import concurrent.futures
 import hashlib
 import importlib.util
 import json
@@ -85,24 +86,16 @@ def digest(*parts):
     return h.hexdigest()
 
 
-def files_key(paths):
-    return digest(*[x for p in sorted(paths) for x in (p.name, p.read_bytes())])
-
-
 class Build:
     def __init__(self):
         where = fetch.fetch(OUT / "from")
-        self.tools, self.src, self.regex = where["toolchain"] / "usr", where["swift-src"], where["string-processing"]
+        self.tools, self.src, self.matching = where["toolchain"] / "usr", where["swift-src"], where["string-processing"]
         self.public = self.src / "stdlib" / "public"
         self.shims = self.public / "SwiftShims"
         b.load(b.CXX / "fetch.py").fetch(b.CXX_SRC)
         for d in (LIB, MODULES, GEN, OUT / "keys"):
             d.mkdir(parents=True, exist_ok=True)
-        # What every step reads besides its sources: the release (by its version), the SDK's C headers and these scripts.
-        c = [p for p in b.SDK.rglob("*") if p.is_file() and (p.suffix in (".h", ".modulemap", ".apinotes"))]
-        self.base = digest(fetch.TAG, files_key(p for p in c if not p.relative_to(b.SDK).parts[0][0].isupper()))
-        self.objc = digest(self.base, files_key(c))
-        self.cxx = digest(self.base, files_key([*b.CXX.rglob("*.h"), *(b.CXX / "config").iterdir(), *(HERE / "include").rglob("*.h")]))
+        self.seen = {}
         self.generate()
 
     # ---- Generated sources ----
@@ -120,7 +113,6 @@ class Build:
             changed[name] = text.replace(old, new)
         roots = [{"name": str(self.src / n), "type": "file", "external-contents": str(self.write(GEN / "patched" / n, t))} for n, t in changed.items()]
         self.vfs = self.write(GEN / "vfs.yaml", json.dumps({"version": 0, "use-external-names": False, "roots": roots}))
-        self.cxx = digest(self.cxx, repr(PATCHES))
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,19 +132,39 @@ class Build:
     def run(self, *cmd, show=False):
         r = subprocess.run([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if r.returncode:
-            errors = [i for i, line in enumerate(r.stdout.splitlines()) if "error" in line]
             lines = r.stdout.splitlines()
-            keep = [lines[i] for e in errors[:40] for i in range(e, min(e + 4, len(lines)))] or lines[-60:]
+            errors = [i for i, line in enumerate(lines) if "error: " in line]
+            keep = [lines[i] for i in sorted({i for e in errors[:40] for i in range(e, min(e + 3, len(lines)))})] or lines[-60:]
             sys.exit("swift/build.py: failed: " + " ".join(str(c) for c in cmd[:3]) + " ...\n" + "\n".join(keep))
         if show and r.stdout.strip():
             print(r.stdout, file=sys.stderr)
 
-    def fresh(self, step, key, *outputs):
-        mark = OUT / "keys" / step
-        return mark.exists() and mark.read_text() == key and all(o.exists() for o in outputs)
+    def sha(self, path):
+        if path not in self.seen:
+            p = pathlib.Path(path)
+            self.seen[path] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else ""
+        return self.seen[path]
 
-    def done(self, step, key):
-        (OUT / "keys" / step).write_text(key)
+    def fresh(self, step, key, *outputs):
+        """Was the step done with this key, and is every file that it read then still the same?"""
+        mark = OUT / "keys" / step
+        if not mark.exists() or not all(o.exists() for o in outputs):
+            return False
+        try:
+            was = json.loads(mark.read_text())
+        except ValueError:  # an interrupted build's
+            return False
+        return was["key"] == key and all(self.sha(p) == h for p, h in was["read"].items())
+
+    def done(self, step, key, read=(), made=()):
+        """`read`: the files besides those in the key; or the make rules that the compiler wrote, whose files they are."""
+        if isinstance(read, pathlib.Path):
+            words = re.sub(r"\\\n", " ", read.read_text()).replace("\\ ", "\0").split()
+            read = {w.replace("\0", " ") for w in words if not w.endswith(":")}
+        for o in made:
+            self.seen.pop(str(o), None)
+        skip = str(OUT / "cache")
+        (OUT / "keys" / step).write_text(json.dumps({"key": key, "read": {str(p): self.sha(str(p)) for p in sorted(map(str, read)) if not str(p).startswith(skip)}}))
 
     def c_flags(self, name):
         inc = [HERE / "include", GEN / "include", self.src / "include", self.src / "stdlib" / "include", self.shims, self.public]
@@ -164,19 +176,47 @@ class Build:
     def native(self, name, sources, extra=()):
         """The C, C++ and Objective-C part of a library."""
         cxx = ["-std=c++17", "-fno-rtti", "-fno-exceptions", "-funwind-tables", "-fvisibility-inlines-hidden"]
+        folder = OUT / "obj" / name
+        folder.mkdir(parents=True, exist_ok=True)
 
-        def flags(src):
-            c = src.suffix in (".c", ".m")
-            out = [self.tools / "bin" / "clang", *([] if c else [*b.cxx_flags("c++17"), *cxx]), *self.c_flags(name), *extra]
-            return out + (["-fobjc-arc"] if "ARC" in src.name else [])
-        any_objc = any(s.suffix in (".m", ".mm") for s in sources)
-        return b.compile_all(sources, OUT / "obj" / name, flags, self.cxx + (self.objc if any_objc else ""))
+        def one(src):
+            obj = folder / f"{src.parent.name}-{src.name}.o"  # there are two Errors.cpp
+            cmd = [self.tools / "bin" / "clang", *([] if src.suffix in (".c", ".m") else [*b.cxx_flags("c++17"), *cxx]), *self.c_flags(name), *extra,
+                   *(["-fobjc-arc"] if "ARC" in src.name else []), "-c", src, "-o", obj]
+            step, key, rules = f"{name}-{obj.stem}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
+            if not self.fresh(step, key, obj):
+                self.run(*cmd, "-MD", "-MF", rules)
+                self.done(step, key, rules)
+            return obj
+        with concurrent.futures.ThreadPoolExecutor(b.JOBS) as pool:
+            return list(pool.map(one, sources))
 
-    def swift(self, module, link_name, sources, flags=(), needs=(), evolution=True, stdlib=True):
+    def where(self):
+        """The SDK and the compiler's own files, without the modules for Linux that the toolchain has beside them."""
+        own = OUT / "resource"
+        own.mkdir(exist_ok=True)
+        for name, to in (("clang", self.tools / "lib/swift/clang"), ("shims", self.shims / "swift" / "shims")):
+            if not (own / name).is_symlink() or (own / name).resolve() != to.resolve():
+                (own / name).unlink(missing_ok=True)
+                (own / name).symlink_to(to)
+        return ["-sdk", b.SDK.parent, "-Isystem", b.SDK, "-resource-dir", own, "-plugin-path", self.tools / "lib/swift/host/plugins",
+                "-module-cache-path", OUT / "cache"]
+
+    def available(self):
+        """The names for versions that the sources use. StdlibDeploymentTarget is the version that has something, or our target if older."""
+        out, target = [], [int(n) for n in MIN_IOS.split(".")]
+        for line in (self.src / "utils" / "availability-macros.def").read_text().splitlines():
+            if not (line := line.split("#")[0].strip()):
+                continue
+            out += ["-define-availability", line]
+            if m := re.match(r"SwiftStdlib (\S+?):.*?\biOS ([\d.]+)", line):
+                if m[1] != "9999":
+                    out += ["-define-availability", f"StdlibDeploymentTarget {m[1]}:iOS " + ".".join(map(str, min([int(n) for n in m[2].split(".")], target)))]
+        return out
+
+    def swift(self, module, link_name, sources, flags=(), evolution=True, stdlib=True):
         """One module of Swift code: its object file; its .swiftmodule goes to MODULES."""
         obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
-        macros = (self.src / "utils" / "availability-macros.def").read_text().splitlines()
-        available = [x for line in macros if (t := line.split("#")[0].strip()) for x in ("-define-availability", t)]
         # Not the driver: it wants a standard library for the target to be there first.
         cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, "-O", "-wmo", "-module-name", module,
                "-module-link-name", link_name, "-swift-version", "5", "-enable-objc-interop", "-library-level", "api",
@@ -184,28 +224,32 @@ class Build:
                "-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import",
                "-disable-autolinking-runtime-compatibility-dynamic-replacements", "-runtime-compatibility-version", "none",
                "-disable-autolinking-runtime-compatibility-concurrency", "-enable-lexical-lifetimes=false", "-enable-ossa-modules",
-               *[x for f in FEATURES for x in ("-enable-experimental-feature", f)], *available, *[x for d in SWIFT_DEFINES for x in ("-D", d)],
-               "-plugin-path", self.tools / "lib/swift/host/plugins", "-sdk", b.SDK.parent, "-Isystem", b.SDK, "-module-cache-path", OUT / "cache",
-               "-I", self.shims, "-I", MODULES, "-Xcc", "-fno-modules-validate-system-headers", "-Xcc", f"-D{link_name}_EXPORTS",
+               *[x for f in FEATURES for x in ("-enable-experimental-feature", f)], *self.available(), *[x for d in SWIFT_DEFINES for x in ("-D", d)],
+               *self.where(),
+               "-I", self.shims, "-I", MODULES, "-Xcc", "-fmodules-validate-system-headers", "-Xcc", f"-D{link_name}_EXPORTS",
                "-Xcc", "-DSWIFT_STDLIB_HAS_ENVIRON", *(["-nostdimport"] if stdlib else []), *flags,
                "-emit-module-path", out, "-o", obj]
-        key = digest(self.base, repr([str(c) for c in cmd]), files_key(sources), *[(MODULES / f"{n}.swiftmodule").read_bytes() for n in needs])
+        key = digest(fetch.TAG, *cmd, *sources)
         if not self.fresh(module, key, obj, out):
             obj.parent.mkdir(parents=True, exist_ok=True)
             print(f"compiling {module}", flush=True)
-            listed = self.write(OUT / "obj" / f"{module}.files", "\n".join(map(str, sources)) + "\n")
-            self.run(*cmd, f"@{listed}")
-            self.done(module, key)
+            listed, rules = self.write(OUT / "obj" / f"{module}.files", "\n".join(map(str, sources)) + "\n"), obj.with_suffix(".d")
+            self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules, f"@{listed}")
+            self.done(module, key, rules, [out])
         return obj
 
     def link(self, name, objects, needs=(), cxx=True):
         out = LIB / f"lib{name}.dylib"
-        rc, text = b.run([b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", MIN_IOS, "17.0", "-dylib", "-fixup_chains", "-undefined",
-                          "dynamic_lookup", "-install_name", f"/usr/lib/swift/lib{name}.dylib", "-dead_strip", "--ignore-auto-link-option=-lobjc",
-                          "--ignore-auto-link-option=-lc++", "-o", out, *objects,
-                          *[LIB / f"lib{n}.dylib" for n in needs], *([b.OUT / "libc++.1.dylib"] if cxx else [])])
-        if rc:
-            sys.exit(f"swift/build.py: {name}: link failed\n{text}")
+        libraries = [LIB / f"lib{n}.dylib" for n in needs] + ([b.OUT / "libc++.1.dylib"] if cxx else [])
+        cmd = [b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", MIN_IOS, "17.0", "-dylib", "-fixup_chains", "-undefined",
+               "dynamic_lookup", "-install_name", f"/usr/lib/swift/lib{name}.dylib", "-dead_strip", "--ignore-auto-link-option=-lobjc",
+               "--ignore-auto-link-option=-lc++", "-o", out, *objects,
+               *libraries]
+        step, key = f"link-{name}", digest(*cmd)
+        if self.fresh(step, key, out):
+            return
+        self.run(*cmd)
+        self.done(step, key, [*objects, *libraries], [out, *objects])
         print(f"built {out} ({out.stat().st_size >> 10} kB)")
 
     # ---- The libraries ----
@@ -221,7 +265,7 @@ class Build:
         plain = [folder / n for n in dict.fromkeys(names) if not n.endswith(".gyb")]
         sources = plain + [self.gyb(folder / n) for n in dict.fromkeys(names) if n.endswith(".gyb")]
         swift = self.swift("Swift", "swiftCore", sources, ["-parse-stdlib", "-disable-objc-attr-requires-foundation-module",
-                                                           "-enable-experimental-concise-pound-file", "-Xllvm", "-sil-inline-generics",
+                                                           "-enable-experimental-concise-pound-file", "-strict-memory-safety", "-Xllvm", "-sil-inline-generics",
                                                            "-Xllvm", "-sil-partial-specialization"])
         rt, stubs, lib = self.public / "runtime", self.public / "stubs", self.src / "lib"
         cpp = [rt / n for n in self.listed(rt / "CMakeLists.txt", r"^\s+(\w+\.(?:cpp|mm))\)?\s*$")
@@ -246,7 +290,7 @@ class Build:
         sources = [self.gyb(folder / n) if n.endswith(".gyb") else folder / n for n in names]
         swift = self.swift("_Concurrency", "swift_Concurrency", sources,
                            ["-parse-stdlib", "-I", folder / "InternalShims", "-swift-async-frame-pointer=always", "-strict-memory-safety",
-                            "-enable-experimental-feature", "IsolatedAny"], ["Swift"], stdlib=False)
+                            "-enable-experimental-feature", "IsolatedAny"], stdlib=False)
         cpp = [n for n in dict.fromkeys(re.findall(r"^\s+(\w+\.cpp)\s*$", text, re.M)) if n != "CooperativeGlobalExecutor.cpp"]
         cpp = [folder / n for n in cpp] + [self.public / "CompatibilityOverride" / "CompatibilityOverride.cpp"]
         self.link("swift_Concurrency", [swift, *self.native("swift_Concurrency", cpp, ["-fswift-async-fp=always", "-I", folder])], ["swiftCore"])
@@ -255,16 +299,16 @@ class Build:
         """What code that is not optimized calls: specializations of the standard library's generic functions."""
         obj = self.swift("SwiftOnoneSupport", "swiftSwiftOnoneSupport", [self.public / "SwiftOnoneSupport" / "SwiftOnoneSupport.swift"],
                          ["-parse-stdlib", "-Xllvm", "-sil-inline-generics=false", "-validate-tbd-against-ir=none", "-check-onone-completeness",
-                          "-disable-access-control", "-strict-memory-safety"], ["Swift"], stdlib=False)
+                          "-disable-access-control", "-strict-memory-safety"], stdlib=False)
         self.link("swiftSwiftOnoneSupport", [obj], ["swiftCore"], cxx=False)
 
     def regex(self):
-        parser = self.swift("_RegexParser", "swift_RegexParser", sorted((self.regex / "Sources" / "_RegexParser").rglob("*.swift")),
-                            ["-enable-experimental-feature", "AllowRuntimeSymbolDeclarations"], ["Swift", "_Concurrency"], evolution=False, stdlib=False)
+        parser = self.swift("_RegexParser", "swift_RegexParser", sorted((self.matching / "Sources" / "_RegexParser").rglob("*.swift")),
+                            ["-enable-experimental-feature", "AllowRuntimeSymbolDeclarations"], evolution=False, stdlib=False)
         self.link("swift_RegexParser", [parser], ["swiftCore", "swift_Concurrency"], cxx=False)
-        folder = self.regex / "Sources"
+        folder = self.matching / "Sources"
         swift = self.swift("_StringProcessing", "swift_StringProcessing", sorted((folder / "_StringProcessing").rglob("*.swift")),
-                           ["-DRESILIENT_LIBRARIES", "-I", folder / "_CUnicode" / "include"], ["Swift", "_Concurrency", "_RegexParser"], stdlib=False)
+                           ["-DRESILIENT_LIBRARIES", "-I", folder / "_CUnicode" / "include"], stdlib=False)
         c = self.native("swift_StringProcessing", sorted((folder / "_CUnicode").rglob("*.c")), ["-I", folder / "_CUnicode" / "include"])
         self.link("swift_StringProcessing", [swift, *c], ["swiftCore", "swift_RegexParser", "swift_Concurrency"], cxx=False)
 
@@ -274,13 +318,13 @@ class Build:
                    folder / "Mutex" / "Mutex.swift", *[self.gyb(p) for p in sorted((folder / "Atomics").glob("*.gyb"))]]
         obj = self.swift("Synchronization", "swiftSynchronization", sources,
                          ["-enable-builtin-module", "-strict-memory-safety", "-enable-experimental-feature", "RawLayout",
-                          "-enable-experimental-feature", "StaticExclusiveOnly"], ["Swift"], stdlib=False)
+                          "-enable-experimental-feature", "StaticExclusiveOnly"], stdlib=False)
         self.link("swiftSynchronization", [obj], ["swiftCore"], cxx=False)
 
     def observation(self):
         folder = self.public / "Observation" / "Sources" / "Observation"
         obj = self.swift("Observation", "swiftObservation", sorted(folder.glob("*.swift")),
-                         ["-enable-experimental-feature", "ExtensionMacros"], ["Swift", "_Concurrency"], stdlib=False)
+                         ["-enable-experimental-feature", "ExtensionMacros"], stdlib=False)
         self.link("swiftObservation", [obj, *self.native("swiftObservation", sorted(folder.glob("*.cpp")))], ["swiftCore", "swift_Concurrency"])
 
     # ---- Apps (build.py) ----
@@ -291,20 +335,19 @@ class Build:
         obj, header = out / f"{module}.swift.o", out / f"{module}-Swift.h"
         optimize = [] if any(str(f).startswith("-O") for f in flags) else ["-O"]
         cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, *optimize, "-wmo", "-module-name", module,
-               "-swift-version", "5", "-enable-objc-interop", "-sdk", b.SDK.parent, "-Isystem", b.SDK, "-module-cache-path", OUT / "cache", "-I", MODULES,
+               "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES,
                "-I", self.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
-               "-disable-autolinking-runtime-compatibility-concurrency", "-plugin-path", self.tools / "lib/swift/host/plugins",
-               "-Xcc", "-fno-modules-validate-system-headers", *[x for h in bridge for x in ("-import-objc-header", h)],
+               "-disable-autolinking-runtime-compatibility-concurrency",
+               "-Xcc", "-fmodules-validate-system-headers", *[x for h in bridge for x in ("-import-objc-header", h)],
                *(["-parse-as-library"] if all(s.name != "main.swift" for s in sources) else []), *flags,
                "-emit-objc-header-path", header, "-o", obj, *sources]
-        have = sorted(MODULES.glob("*.swiftmodule"))
         for f in ("_Concurrency", "_StringProcessing"):
             if not (MODULES / f"{f}.swiftmodule").exists():
                 cmd[2:2] = ["-disable-implicit-concurrency-module-import" if f == "_Concurrency" else "-disable-implicit-string-processing-module-import"]
-        key = digest(self.objc, repr([str(c) for c in cmd]), files_key([*sources, *bridge, *have]), *[h.read_bytes() for s in sources for h in s.parent.glob("*.h")])
-        if not self.fresh(f"app-{module}", key, obj, header):
-            self.run(*cmd)
-            self.done(f"app-{module}", key)
+        step, key, rules = f"app-{module}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
+        if not self.fresh(step, key, obj, header):
+            self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
+            self.done(step, key, rules)
         return obj
 
 

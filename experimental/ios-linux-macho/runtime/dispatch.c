@@ -657,11 +657,14 @@ static void alarm_remove(struct Source *s) {
   while (found--) drop(s);
 }
 
-// A dispatch_time_t is nanoseconds of uptime, or minus the nanoseconds since 1970 for a wall time.
+// A dispatch_time_t is nanoseconds of uptime, or minus the nanoseconds since 1970 for a wall time, whose two top bits are set
+// then. With the first alone it is a time that also passes while the phone sleeps (Swift's ContinuousClock): here the same.
+static uint64_t uptime_of(uint64_t t) { return t >> 62 == 2 ? t & ~(1ull << 63) : t; }
 static int64_t wall_ns(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 static uint64_t dispatch_time(uint64_t base, int64_t delta) {
   if (base == ~0ull) return base;
   if (base == ~1ull) base = (uint64_t)-wall_ns();  // DISPATCH_WALLTIME_NOW
+  base = uptime_of(base);
   if ((int64_t)base < 0) { int64_t w = -(int64_t)base + delta; return w > 1 ? (uint64_t)-w : ~0ull; }
   int64_t t = base ? (int64_t)base : (int64_t)(apx_now() * 1e9);
   if (delta > 0 && t > INT64_MAX - delta) return ~0ull;
@@ -675,6 +678,7 @@ static uint64_t dispatch_walltime(const struct timespec *t, int64_t delta) {
 static double when(uint64_t t) {  // on apx_now()'s clock
   if (t == ~0ull) return INFINITY;
   if (!t || t == ~1ull) return apx_now();
+  t = uptime_of(t);
   if ((int64_t)t < 0) return apx_now() + (double)(-(int64_t)t - wall_ns()) / 1e9;
   return (double)t / 1e9;
 }

@@ -689,6 +689,17 @@ static void os_unfair_lock_assert_owner(_Atomic uint32_t *l) {
 static void os_unfair_lock_assert_not_owner(_Atomic uint32_t *l) {
   if ((atomic_load(l) & ~WAITERS) == self_id()) apx_fail(134, "BUG IN CLIENT OF LIBPLATFORM: Assertion failed: Lock unexpectedly owned by current thread");
 }
+// The same, which its owner may lock again: the lock and how often it was.
+typedef struct { _Atomic uint32_t lock; uint32_t again; } RecursiveLock;
+static void os_unfair_recursive_lock_lock_with_options(RecursiveLock *l, uint32_t options) {
+  (void)options;
+  if ((atomic_load(&l->lock) & ~WAITERS) == self_id()) { l->again++; return; }
+  os_unfair_lock_lock(&l->lock);
+}
+static void os_unfair_recursive_lock_unlock(RecursiveLock *l) {
+  if (l->again && (atomic_load(&l->lock) & ~WAITERS) == self_id()) { l->again--; return; }
+  os_unfair_lock_unlock(&l->lock);
+}
 
 static int32_t OSAtomicAdd32(int32_t n, _Atomic int32_t *p) { return atomic_fetch_add(p, n) + n; }
 static int32_t OSAtomicIncrement32(_Atomic int32_t *p) { return atomic_fetch_add(p, 1) + 1; }
@@ -1082,6 +1093,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_pthread_getspecific", sh_getspecific), X(sched_yield)
     X(os_unfair_lock_lock) X(os_unfair_lock_trylock) X(os_unfair_lock_unlock)
     AS("_os_unfair_lock_lock_with_options", os_unfair_lock_lock),
+    X(os_unfair_recursive_lock_lock_with_options) X(os_unfair_recursive_lock_unlock)
     X(os_unfair_lock_assert_owner) X(os_unfair_lock_assert_not_owner)
     AS("_OSSpinLockLock", lock_word), AS("_OSSpinLockTry", trylock_word), AS("_OSSpinLockUnlock", unlock_word),
     X(OSAtomicAdd32) X(OSAtomicIncrement32) X(OSAtomicDecrement32) X(OSAtomicAdd64) X(OSAtomicIncrement64) X(OSAtomicDecrement64)
