@@ -246,11 +246,13 @@ class Build:
             self.done(module, key, rules, [out])
         return obj
 
-    def link(self, name, objects, needs=(), cxx=True):
+    def link(self, name, objects, needs=(), cxx=True, framework=None):
+        """`framework`: the one that this is, for a framework that has no side but Swift's. Apps know it by that name."""
         out = LIB / f"lib{name}.dylib"
+        path = f"/System/Library/Frameworks/{framework}.framework/{framework}" if framework else f"/usr/lib/swift/lib{name}.dylib"
         libraries = [LIB / f"lib{n}.dylib" for n in needs] + ([b.OUT / "libc++.1.dylib"] if cxx else [])
         cmd = [b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", MIN_IOS, "17.0", "-dylib", "-fixup_chains", "-undefined",
-               "dynamic_lookup", "-install_name", f"/usr/lib/swift/lib{name}.dylib", "-dead_strip", "--ignore-auto-link-option=-lobjc",
+               "dynamic_lookup", "-install_name", path, "-dead_strip", "--ignore-auto-link-option=-lobjc",
                "--ignore-auto-link-option=-lc++", "-L", LIB, "-o", out, *objects,
                *libraries]
         step, key = f"link-{name}", digest(*cmd)
@@ -358,6 +360,12 @@ class Build:
                          ["-parse-stdlib", "-strict-memory-safety", "-enable-experimental-feature", "AllowUnsafeAttribute"], stdlib=False)
         self.link("swiftDistributed", [obj, *self.native("swiftDistributed", [folder / "DistributedActor.cpp"])], ["swiftCore", "swift_Concurrency"])
 
+    def combine(self):
+        """Ours, from Apple's documentation. The names that an app is linked with are those of Combine.framework."""
+        obj = self.swift("Combine", "swiftCombine", sorted((HERE / "Combine").glob("*.swift")), stdlib=False)
+        self.link("swiftCombine", [obj], ["swiftCore", "swift_Concurrency"], cxx=False, framework="Combine")
+        self.stub("Combine", b.nm(LIB / "libswiftCombine.dylib", "--defined-only", "--extern-only"))
+
     # ---- Apps (build.py) ----
     def app(self, module, sources, out, flags=()):
         """The Swift code of an app or of a framework in it as Xcode compiles it: one object file, MODULE.swiftmodule for the
@@ -398,7 +406,7 @@ class Build:
         self.done(step, key, [names, *libraries])
 
 
-LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed"]
+LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed", "combine"]
 
 
 def main(wanted):
