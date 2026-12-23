@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <objc/NSObject.h>
 #include <objc/message.h>
 #include <objc/objc-internal.h>
 #include <objc/runtime.h>
@@ -22,11 +23,6 @@
 #include <unistd.h>
 #include "apx.h"
 
-@protocol NSObject @end
-@interface NSObject <NSObject> { Class isa; }
-+ (instancetype)alloc; + (instancetype)new; + (Class)class; + (Class)superclass; + (BOOL)respondsToSelector:(SEL)s;
-- (instancetype)init; - (Class)class; - (BOOL)isKindOfClass:(Class)c; - (BOOL)respondsToSelector:(SEL)s; - (id)copy;
-@end
 @interface NSString : NSObject - (const char *)UTF8String; - (unsigned long)length; @end
 static int failed, passed;
 #define CHECK(...) do { if (__VA_ARGS__) passed++; else { failed++; printf("FAIL %s:%d %s\n", __func__, __LINE__, #__VA_ARGS__); } } while (0)
