@@ -52,15 +52,19 @@ static NSString *path(NSString *name) { return [NSTemporaryDirectory() stringByA
 void check_files(void) {
   NSFileManager *f = NSFileManager.defaultManager;
   NSError *e = nil;
-  NSString *home = NSHomeDirectory(), *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+  NSString *home = NSHomeDirectory(),
+           *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
   SAME(docs, [home stringByAppendingPathComponent:@"Documents"]);
-  SAME(NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES), @[ [home stringByAppendingPathComponent:@"Library/Caches"] ]);
+  SAME(NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES),
+       @[ [home stringByAppendingPathComponent:@"Library/Caches"] ]);
   SAME(NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, NO), @[ @"~/Documents" ]);
   SAME([f URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject.path, docs);
   SAME(@"~/x".stringByExpandingTildeInPath, [home stringByAppendingPathComponent:@"x"]);
   BOOL dir = NO;
-  CHECK([f fileExistsAtPath:docs isDirectory:&dir] && dir && [f fileExistsAtPath:NSTemporaryDirectory()] && [NSTemporaryDirectory() hasSuffix:@"/"]);
-  for (NSString *old in [f contentsOfDirectoryAtPath:NSTemporaryDirectory() error:NULL]) [f removeItemAtPath:path(old) error:NULL];
+  CHECK([f fileExistsAtPath:docs isDirectory:&dir] && dir && [f fileExistsAtPath:NSTemporaryDirectory()] &&
+        [NSTemporaryDirectory() hasSuffix:@"/"]);
+  for (NSString *old in [f contentsOfDirectoryAtPath:NSTemporaryDirectory() error:NULL])
+    [f removeItemAtPath:path(old) error:NULL];
   CHECK([@"one" writeToFile:path(@"a.txt") atomically:YES encoding:NSUTF8StringEncoding error:&e] && !e);
   SAME([NSString stringWithContentsOfFile:path(@"a.txt") encoding:NSUTF8StringEncoding error:&e], @"one");
   SAME([NSData dataWithContentsOfFile:path(@"a.txt")], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
@@ -78,11 +82,14 @@ void check_files(void) {
   CHECK(![f createDirectoryAtPath:path(@"d") withIntermediateDirectories:NO attributes:nil error:&e]);
   INT(e.code, NSFileWriteFileExistsError);
   CHECK([f createFileAtPath:path(@"d/x") contents:[NSData dataWithBytes:"12345" length:5] attributes:nil]);
-  CHECK([f copyItemAtPath:path(@"d") toPath:path(@"copy") error:&e] && [f contentsEqualAtPath:path(@"d/x") andPath:path(@"copy/x")]);
+  CHECK([f copyItemAtPath:path(@"d") toPath:path(@"copy") error:&e] && [f contentsEqualAtPath:path(@"d/x")
+                                                                                      andPath:path(@"copy/x")]);
   CHECK(![f copyItemAtPath:path(@"a.txt") toPath:path(@"copy") error:&e] && e.code == NSFileWriteFileExistsError);
   CHECK([f moveItemAtPath:path(@"copy/x") toPath:path(@"copy/y") error:&e] && ![f fileExistsAtPath:path(@"copy/x")]);
-  SAME([[f contentsOfDirectoryAtPath:path(@"copy") error:&e] sortedArrayUsingSelector:@selector(compare:)], (@[ @"e", @"y" ]));
-  SAME([[f subpathsOfDirectoryAtPath:path(@"copy") error:&e] sortedArrayUsingSelector:@selector(compare:)], (@[ @"e", @"e/f", @"y" ]));
+  SAME([[f contentsOfDirectoryAtPath:path(@"copy") error:&e] sortedArrayUsingSelector:@selector(compare:)],
+       (@[ @"e", @"y" ]));
+  SAME([[f subpathsOfDirectoryAtPath:path(@"copy") error:&e] sortedArrayUsingSelector:@selector(compare:)],
+       (@[ @"e", @"e/f", @"y" ]));
   NSMutableSet *seen = [NSMutableSet set];
   NSDirectoryEnumerator *walk = [f enumeratorAtPath:path(@"copy")];
   for (NSString *p in walk) { [seen addObject:p]; if ([p isEqual:@"e"]) [walk skipDescendants]; }
@@ -93,7 +100,12 @@ void check_files(void) {
   CHECK(fabs(at.fileModificationDate.timeIntervalSinceNow) < 60 && at[NSFileSystemFileNumber] != nil);
   SAME([f attributesOfItemAtPath:path(@"d") error:&e].fileType, NSFileTypeDirectory);
   NSDate *then = [NSDate dateWithTimeIntervalSince1970:1000000000];
-  CHECK([f setAttributes:@{NSFileModificationDate : then, NSFilePosixPermissions : @0600} ofItemAtPath:path(@"d/x") error:&e]);
+  CHECK([f setAttributes:@{
+    NSFileModificationDate : then,
+    NSFilePosixPermissions : @0600
+  }
+            ofItemAtPath:path(@"d/x")
+                   error:&e]);
   at = [f attributesOfItemAtPath:path(@"d/x") error:&e];
   SAME(at.fileModificationDate, then);
   INT(at.filePosixPermissions, 0600);
@@ -103,20 +115,29 @@ void check_files(void) {
   CHECK([f removeItemAtPath:path(@"d") error:&e] && ![f fileExistsAtPath:path(@"d/e")]);
   CHECK(![f removeItemAtPath:path(@"d") error:&e] && e.code == NSFileNoSuchFileError);
   SAME(e.localizedDescription, @"“d” couldn’t be removed.");
-  NSDictionary *plist = @{@"n" : @1, @"s" : @"t", @"a" : @[ @YES, @1.5 ], @"d" : [NSData dataWithBytes:"x" length:1], @"t" : then};
+  NSDictionary *plist =
+      @{@"n" : @1,
+        @"s" : @"t",
+        @"a" : @[ @YES, @1.5 ],
+        @"d" : [NSData dataWithBytes:"x" length:1],
+        @"t" : then};
   CHECK([plist writeToFile:path(@"p.plist") atomically:YES]);
   SAME([NSDictionary dictionaryWithContentsOfFile:path(@"p.plist")], plist);
-  CHECK([@[ @1, @"b" ] writeToFile:path(@"l.plist") atomically:YES] && [[NSArray arrayWithContentsOfFile:path(@"l.plist")] isEqual:(@[ @1, @"b" ])]);
+  CHECK([@[ @1, @"b" ] writeToFile:path(@"l.plist") atomically:YES] &&
+        [[NSArray arrayWithContentsOfFile:path(@"l.plist")] isEqual:(@[ @1, @"b" ])]);
   NSURL *u = [NSURL fileURLWithPath:path(@"a.txt")];
   SAME([NSString stringWithContentsOfURL:u encoding:NSUTF8StringEncoding error:&e], @"one");
-  NSArray *urls = [f contentsOfDirectoryAtURL:[NSURL fileURLWithPath:path(@"copy")] includingPropertiesForKeys:nil options:0 error:&e];
+  NSArray *urls = [f contentsOfDirectoryAtURL:[NSURL fileURLWithPath:path(@"copy")] includingPropertiesForKeys:nil
+                                      options:0
+                                        error:&e];
   INT(urls.count, 2);
   CHECK([[f attributesOfFileSystemForPath:home error:&e][NSFileSystemFreeSize] longLongValue] > 0);
   CHECK([f changeCurrentDirectoryPath:path(@"copy")] && [f fileExistsAtPath:@"y"]);
   SAME([f displayNameAtPath:path(@"a.txt")], @"a.txt");
   NSProcessInfo *info = NSProcessInfo.processInfo;
   INT(info.operatingSystemVersion.majorVersion, 17);
-  CHECK([info isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 0, 0}] && info.processorCount > 0 && info.physicalMemory > 1 << 20);
+  CHECK([info isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 0, 0}] && info.processorCount > 0 &&
+        info.physicalMemory > 1 << 20);
   SAME(info.processName, @"CheckFoundation");
 }
 
@@ -126,10 +147,39 @@ void check_files(void) {
 - (void)observeValueForKeyPath:(NSString *)p ofObject:(id)o change:(NSDictionary *)c context:(void *)x { changes++; }
 @end
 static NSDictionary *stored(void) {
-  return @{@"int" : @-5, @"bool" : @YES, @"double" : @2.5, @"string" : @"héllo", @"array" : @[ @1, @{@"x" : @"y"} ],
-           @"data" : [NSData dataWithBytes:"\0\1" length:2], @"date" : [NSDate dateWithTimeIntervalSince1970:1234567890]};
+  return @{
+    @"int" : @-5,
+    @"bool" : @YES,
+    @"double" : @2.5,
+    @"string" : @"héllo",
+    @"array" : @[ @1, @{@"x" : @"y"} ],
+    @"data" : [NSData dataWithBytes:"\0\1" length:2],
+    @"date" : [NSDate dateWithTimeIntervalSince1970:1234567890]
+  };
+}
+static id archived(id o) {
+  NSError *e = nil;
+  NSData *d = [NSKeyedArchiver archivedDataWithRootObject:o requiringSecureCoding:NO error:&e];
+  NSKeyedUnarchiver *u = d ? [[NSKeyedUnarchiver alloc] initForReadingFromData:d error:&e] : nil;
+  u.requiresSecureCoding = NO;
+  return [u decodeObjectForKey:NSKeyedArchiveRootObjectKey] ?: e;
+}
+static void check_archives(void) {
+  NSError *error = [NSError errorWithDomain:@"d" code:3 userInfo:@{NSLocalizedDescriptionKey : @"what"}];
+  for (id o in @[
+         @"é", @(-1.5), @YES, @(1ull << 40), [NSData dataWithBytes:"\0x" length:2], NSNull.null, @[ @1, @[] ],
+         @{@"k" : @{@2 : @"v"}}, [NSSet setWithObjects:@1, @2, nil], [NSOrderedSet orderedSetWithObjects:@2, @1, nil],
+         [NSCountedSet setWithArray:@[ @1, @1 ]], [NSValue valueWithRange:NSMakeRange(3, 4)], error
+       ])
+    SAME(archived(o), o);
+  INT([archived([NSCountedSet setWithArray:@[ @1, @1 ]]) countForObject:@1], 2);
+  NSMutableArray *a = archived([NSMutableArray arrayWithObject:[NSMutableString stringWithString:@"x"]]);
+  [a[0] appendString:@"y"];
+  [a addObject:@1];
+  SAME(a, (@[ @"xy", @1 ]));
 }
 void check_defaults(void) {
+  check_archives();
   NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
   [d registerDefaults:@{@"reg" : @"registered", @"int" : @99}];
   SAME([d stringForKey:@"reg"], @"registered");
@@ -140,7 +190,8 @@ void check_defaults(void) {
   for (NSString *k in @[ @"string", @"array", @"data", @"date" ]) [d setObject:stored()[k] forKey:k];
   for (NSString *k in stored()) SAME([d objectForKey:k], stored()[k]);
   INT([d integerForKey:@"int"], -5);
-  CHECK([d boolForKey:@"bool"] && [d doubleForKey:@"double"] == 2.5 && [d arrayForKey:@"array"].count == 2 && [d dataForKey:@"data"].length == 2);
+  CHECK([d boolForKey:@"bool"] && [d doubleForKey:@"double"] == 2.5 && [d arrayForKey:@"array"].count == 2 &&
+        [d dataForKey:@"data"].length == 2);
   SAME([d stringForKey:@"int"], @"-5");
   SAME([d arrayForKey:@"string"], nil);
   [d setObject:@"12abc" forKey:@"text"];
@@ -160,8 +211,8 @@ void check_defaults(void) {
   INT(s->changes, 1);
   [d removeObserver:s forKeyPath:@"watched"];
   __block int told = 0;
-  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil
-                                                         usingBlock:^(NSNotification *n) { told++; }];
+  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil
+                                                              queue:nil usingBlock:^(NSNotification *n) { told++; }];
   [d setInteger:2 forKey:@"watched"];
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
   CHECK(told > 0);
@@ -199,10 +250,14 @@ void check_bundle(void) {
   SAME([b pathForResource:@"none" ofType:@"txt"], nil);
   SAME([b pathForResource:@"inner" ofType:@"txt" inDirectory:@"folder"].lastPathComponent, @"inner.txt");
   SAME([b URLForResource:@"plain" withExtension:@"txt"].path, [b pathForResource:@"plain" ofType:@"txt"]);
-  SAME(([NSDictionary dictionaryWithContentsOfFile:[b pathForResource:@"values" ofType:@"plist"]]), (@{@"n" : @3, @"list" : @[ @"a", @YES ]}));
+  SAME(([NSDictionary dictionaryWithContentsOfFile:[b pathForResource:@"values" ofType:@"plist"]]),
+       (
+           @{@"n" : @3,
+             @"list" : @[ @"a", @YES ]}));
   SAME([b.localizations sortedArrayUsingSelector:@selector(compare:)], (@[ @"de", @"en" ]));
   SAME(b.preferredLocalizations, @[ german ? @"de" : @"en" ]);
-  SAME([NSString stringWithContentsOfFile:[b pathForResource:@"note" ofType:@"txt"] encoding:4 error:NULL], german ? @"deutsch" : @"english");
+  SAME([NSString stringWithContentsOfFile:[b pathForResource:@"note" ofType:@"txt"] encoding:4 error:NULL],
+       german ? @"deutsch" : @"english");
   SAME(NSLocalizedString(@"hello", nil), german ? @"Hallo" : @"Hello");
   SAME(F(NSLocalizedString(@"named", nil), @"Ann", 3), german ? @"Hallo Ann, du bist 3" : @"Hi Ann, you are 3");
   SAME(NSLocalizedString(@"missing", nil), @"missing");
@@ -219,5 +274,6 @@ void check_bundle(void) {
   CHECK([NSBundle bundleForClass:[Listener class]] == b && [NSBundle bundleForClass:[NSString class]] != b);
   SAME([NSBundle bundleWithIdentifier:@"dev.apksim.checkfoundation"], b);
   SAME((__bridge id)CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleVersionKey), @"42");
-  SAME(([NSBundle preferredLocalizationsFromArray:@[ @"fr", @"en", @"pt-BR" ] forPreferences:@[ @"pt" ]]), @[ @"pt-BR" ]);
+  SAME(([NSBundle preferredLocalizationsFromArray:@[ @"fr", @"en", @"pt-BR" ] forPreferences:@[ @"pt" ]]),
+       @[ @"pt-BR" ]);
 }

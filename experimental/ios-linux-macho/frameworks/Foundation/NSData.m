@@ -66,10 +66,16 @@ static void (^free_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { free(
 
 @implementation NSData
 + (id)allocWithZone:(NSZone *)zone { return self == [NSData class] ? (id)&placeholder : class_createInstance(self, 0); }
-- (NSUInteger)length { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
-- (const void *)bytes { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+- (NSUInteger)length {
+  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
+}
+- (const void *)bytes {
+  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
+}
 - (id)copyWithZone:(NSZone *)zone { return (id)make([self bytes], [self length]); }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableData alloc] initWithBytes:[self bytes] length:[self length]]; }
+- (id)mutableCopyWithZone:(NSZone *)zone {
+  return [[NSMutableData alloc] initWithBytes:[self bytes] length:[self length]];
+}
 + (BOOL)supportsSecureCoding { return YES; }
 - (Class)classForCoder { return [self isKindOfClass:[NSMutableData class]] ? [NSMutableData class] : [NSData class]; }
 - (id)initWithCoder:(NSCoder *)c { return [self initWithData:[c decodeObjectForKey:@"NS.data"] ?: [NSData data]]; }
@@ -78,7 +84,8 @@ static void (^free_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { free(
 
 // Reads a whole file. Sizes of 0 (as /proc has) are read until the end.
 static NSData *read_file(NSString *path, NSError **error) {
-  if (!path) APXRaise(NSInvalidArgumentException, @"*** -[NSData initWithContentsOfFile:options:error:]: nil file argument");
+  if (!path)
+    APXRaise(NSInvalidArgumentException, @"*** -[NSData initWithContentsOfFile:options:error:]: nil file argument");
   int fd = open([path fileSystemRepresentation], O_RDONLY | O_CLOEXEC);
   struct stat st;
   int err = fd < 0 ? errno : fstat(fd, &st) ? errno : S_ISDIR(st.st_mode) ? EISDIR : 0;
@@ -138,8 +145,12 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
 
 @implementation NSData (NSDataCreation)
 + (id)data { return [[[self alloc] init] autorelease]; }
-+ (id)dataWithBytes:(const void *)p length:(NSUInteger)n { return [[[self alloc] initWithBytes:p length:n] autorelease]; }
-+ (id)dataWithBytesNoCopy:(void *)p length:(NSUInteger)n { return [[[self alloc] initWithBytesNoCopy:p length:n] autorelease]; }
++ (id)dataWithBytes:(const void *)p length:(NSUInteger)n {
+  return [[[self alloc] initWithBytes:p length:n] autorelease];
+}
++ (id)dataWithBytesNoCopy:(void *)p length:(NSUInteger)n {
+  return [[[self alloc] initWithBytesNoCopy:p length:n] autorelease];
+}
 + (id)dataWithBytesNoCopy:(void *)p length:(NSUInteger)n freeWhenDone:(BOOL)f {
   return [[[self alloc] initWithBytesNoCopy:p length:n freeWhenDone:f] autorelease];
 }
@@ -149,11 +160,17 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
 + (id)dataWithContentsOfURL:(NSURL *)url options:(NSDataReadingOptions)o error:(NSError **)e {
   return [[[self alloc] initWithContentsOfURL:url options:o error:e] autorelease];
 }
-+ (id)dataWithContentsOfFile:(NSString *)path { return [[[self alloc] initWithContentsOfFile:path options:0 error:NULL] autorelease]; }
-+ (id)dataWithContentsOfURL:(NSURL *)url { return [[[self alloc] initWithContentsOfURL:url options:0 error:NULL] autorelease]; }
++ (id)dataWithContentsOfFile:(NSString *)path {
+  return [[[self alloc] initWithContentsOfFile:path options:0 error:NULL] autorelease];
+}
++ (id)dataWithContentsOfURL:(NSURL *)url {
+  return [[[self alloc] initWithContentsOfURL:url options:0 error:NULL] autorelease];
+}
 + (id)dataWithData:(NSData *)d { return [[[self alloc] initWithData:d] autorelease]; }
 - (id)initWithBytes:(const void *)p length:(NSUInteger)n { return [super init]; }
-- (id)initWithBytesNoCopy:(void *)p length:(NSUInteger)n { return [self initWithBytesNoCopy:p length:n deallocator:free_bytes]; }
+- (id)initWithBytesNoCopy:(void *)p length:(NSUInteger)n {
+  return [self initWithBytesNoCopy:p length:n deallocator:free_bytes];
+}
 - (id)initWithBytesNoCopy:(void *)p length:(NSUInteger)n freeWhenDone:(BOOL)f {
   return [self initWithBytesNoCopy:p length:n deallocator:f ? free_bytes : nil];
 }
@@ -231,8 +248,12 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
   CHECK_RANGE(r, [self length]);
   return [(NSData *)make((const char *)[self bytes] + r.location, r.length) autorelease];
 }
-- (BOOL)writeToFile:(NSString *)path atomically:(BOOL)a { return [self writeToFile:path options:a ? NSDataWritingAtomic : 0 error:NULL]; }
-- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)a { return [self writeToURL:url options:a ? NSDataWritingAtomic : 0 error:NULL]; }
+- (BOOL)writeToFile:(NSString *)path atomically:(BOOL)a {
+  return [self writeToFile:path options:a ? NSDataWritingAtomic : 0 error:NULL];
+}
+- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)a {
+  return [self writeToURL:url options:a ? NSDataWritingAtomic : 0 error:NULL];
+}
 - (BOOL)writeToFile:(NSString *)path options:(NSDataWritingOptions)o error:(NSError **)e {
   return write_file(path, [self bytes], [self length], o, e);
 }
@@ -267,7 +288,9 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
 // ---- Base 64 ----
 static const char digits64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 static char *encode64(const uint8_t *p, NSUInteger n, NSDataBase64EncodingOptions o, NSUInteger *length) {
-  NSUInteger line = o & NSDataBase64Encoding64CharacterLineLength ? 64 : o & NSDataBase64Encoding76CharacterLineLength ? 76 : 0;
+  NSUInteger line = o & NSDataBase64Encoding64CharacterLineLength   ? 64
+                    : o & NSDataBase64Encoding76CharacterLineLength ? 76
+                                                                    : 0;
   BOOL cr = o & NSDataBase64EncodingEndLineWithCarriageReturn, lf = o & NSDataBase64EncodingEndLineWithLineFeed;
   if (!cr && !lf) cr = lf = YES;
   NSUInteger size = (n + 2) / 3 * 4, k = 0, col = 0;
@@ -297,7 +320,11 @@ static NSData *decode64(const uint8_t *p, NSUInteger n, BOOL lenient) {
     if (value[c] < 0) { if (lenient) continue; goto bad; }
     if (pad) { if (lenient) break; goto bad; }
     bits = bits << 6 | (uint32_t)value[c];
-    if (++have % 4 == 0) { out[k++] = (uint8_t)(bits >> 16); out[k++] = (uint8_t)(bits >> 8); out[k++] = (uint8_t)bits; }
+    if (++have % 4 == 0) {
+      out[k++] = (uint8_t)(bits >> 16);
+      out[k++] = (uint8_t)(bits >> 8);
+      out[k++] = (uint8_t)bits;
+    }
   }
   NSUInteger rest = have % 4;
   if (rest == 1 || (rest ? pad != 4 - rest : pad)) goto bad;
@@ -379,9 +406,13 @@ static void grow(NSConcreteMutableData *d, NSUInteger want) {
 + (id)allocWithZone:(NSZone *)zone {
   return class_createInstance(self == [NSMutableData class] ? [NSConcreteMutableData class] : self, 0);
 }
-- (void *)mutableBytes { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+- (void *)mutableBytes {
+  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
+}
 - (NSUInteger)length { return [super length]; }
-- (void)setLength:(NSUInteger)n { APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd)); }
+- (void)setLength:(NSUInteger)n {
+  APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(self, _cmd));
+}
 @end
 @implementation NSMutableData (NSMutableDataCreation)
 + (id)dataWithCapacity:(NSUInteger)n { return [[[self alloc] initWithCapacity:n] autorelease]; }
@@ -429,7 +460,10 @@ static void grow(NSConcreteMutableData *d, NSUInteger want) {
   NSInteger _uses;
 }
 - (id)init { if ((self = [super init])) { _store = [[NSMutableData alloc] init]; _uses = 1; } return self; }
-- (id)initWithBytes:(const void *)p length:(NSUInteger)n { if ((self = [self init])) [_store appendBytes:p length:n]; return self; }
+- (id)initWithBytes:(const void *)p length:(NSUInteger)n {
+  if ((self = [self init])) [_store appendBytes:p length:n];
+  return self;
+}
 - (void)dealloc { [_store release]; [super dealloc]; }
 - (NSUInteger)length { return [_store length]; }
 - (void)setLength:(NSUInteger)n { [_store setLength:n]; }

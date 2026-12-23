@@ -183,8 +183,13 @@ static int sh_fstatfs(int fd, DarwinStatfs *d) { struct statfs s; return statfs_
 typedef struct { uint64_t bsize, frsize; uint32_t blocks, bfree, bavail, files, ffree, favail; uint64_t fsid, flag, namemax; } DarwinStatvfs;
 static int statvfs_out(int r, const struct statvfs *s, DarwinStatvfs *d) {
   if (r) return r;
-  *d = (DarwinStatvfs){1 << 20, s->f_frsize, (uint32_t)s->f_blocks, (uint32_t)s->f_bfree, (uint32_t)s->f_bavail, (uint32_t)s->f_files,
-                       (uint32_t)s->f_ffree, (uint32_t)s->f_favail, 1, 0, 255};
+  uint64_t by = 1;  // its counts have 32 bits: larger blocks for a larger disk
+  while (s->f_blocks / by > UINT32_MAX) by *= 2;
+#define SMALL(v) (uint32_t)((v) > UINT32_MAX ? UINT32_MAX : (v))
+  *d = (DarwinStatvfs){.bsize = 1 << 20, .frsize = s->f_frsize * by, .blocks = SMALL(s->f_blocks / by), .bfree = SMALL(s->f_bfree / by),
+                       .bavail = SMALL(s->f_bavail / by), .files = SMALL(s->f_files), .ffree = SMALL(s->f_ffree),
+                       .favail = SMALL(s->f_favail), .fsid = 1, .namemax = 255};
+#undef SMALL
   return 0;
 }
 static int sh_statvfs(const char *p, DarwinStatvfs *d) { struct statvfs s; return statvfs_out(statvfs(p, &s), &s, d); }
@@ -213,6 +218,7 @@ static int sh_utimensat(int dir, const char *p, const struct timespec *t, int fl
   return utimensat(at_dir(dir), p, times_in(t, v), flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0);
 }
 static int sh_fchmod(int fd, uint16_t mode) { return fchmod(fd, mode); }
+static int sh_fchmodat(int dir, const char *p, uint16_t mode, int flags) { return fchmodat(at_dir(dir), p, mode, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0); }
 static int sh_unlinkat(int dir, const char *p, int flags) { return unlinkat(at_dir(dir), p, flags & 0x80 ? AT_REMOVEDIR : 0); }
 static int sh_mkdirat(int dir, const char *p, uint16_t mode) { return mkdirat(at_dir(dir), p, mode); }
 static int sh_renameat(int a, const char *from, int b, const char *to) { return renameat(at_dir(a), from, at_dir(b), to); }
@@ -254,6 +260,8 @@ static int copyfile(const char *from, const char *to, void *state, uint32_t flag
   return r;
 }
 static int fcopyfile(int from, int to, void *state, uint32_t flags) { (void)state; return flags & COPY_DATA ? copy_data(from, to) : 0; }
+static void *copyfile_state_alloc(void) { return calloc(1, 64); }
+static int copyfile_state_free(void *s) { free(s); return 0; }
 static int clonefile(const char *from, const char *to, uint32_t flags) { (void)flags; return copyfile(from, to, NULL, COPY_DATA | COPY_EXCL); }
 
 // ---- Limits and usage ----
@@ -656,10 +664,10 @@ const ApxSym apx_syms_system[] = {
     AS("_removexattr", sh_removexattr), AS("_fremovexattr", sh_fremovexattr), AS("_listxattr", sh_listxattr), AS("_flistxattr", sh_flistxattr),
     AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs), AS("_utimes", sh_utimes),
     AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens), AS("_utimensat", sh_utimensat), AS("_fchmod", sh_fchmod),
-    AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
+    AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
     X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)
     X(setbuf) X(setlinebuf) X(flockfile) X(funlockfile) X(getc_unlocked) X(putc_unlocked) X(getchar_unlocked) X(putchar_unlocked)
-    X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(fcopyfile) X(clonefile)
+    X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(fcopyfile) X(copyfile_state_alloc) X(copyfile_state_free) X(clonefile)
     // limits, process, user
     AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
     AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),
@@ -688,7 +696,7 @@ const ApxSym apx_syms_system[] = {
     X(vm_read_overwrite) AS("_mach_vm_allocate", vm_allocate), AS("_mach_vm_deallocate", vm_deallocate), AS("_mach_vm_protect", vm_protect),
     AS("_mach_vm_read_overwrite", vm_read_overwrite), X(mach_error_string) AS("_mach_port_deallocate", zero), AS("_thread_policy_set", zero),
     // images
-    X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_dladdr", sh_dladdr), AS("_backtrace", sh_backtrace),
+    X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace),
     AS("_backtrace_symbols", sh_backtrace_symbols), AS("_backtrace_symbols_fd", sh_backtrace_symbols_fd),
     // malloc zones
     X(malloc_default_zone) X(malloc_create_zone) AS("_malloc_destroy_zone", zero), X(malloc_zone_from_ptr) X(malloc_zone_malloc) X(malloc_zone_calloc)

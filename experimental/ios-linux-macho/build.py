@@ -122,13 +122,18 @@ def build_host():
 
 def host_symbols():
     """The Mach-O names the host resolves: the tables in runtime/*.c and the apx_ API."""
-    names = {"__tlv_bootstrap", "dyld_stub_binder"}
-    for f in (HERE / "runtime").glob("*.c"):
+    names, twice = {"__tlv_bootstrap", "dyld_stub_binder"}, []
+    for f in sorted((HERE / "runtime").glob("*.c")):
         text = f.read_text()
         for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
-            names.update(re.findall(r'"(_[A-Za-z0-9_$]+)"', block))
-            names.update("_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block))
-            names.update(f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block))
+            found = re.findall(r'"(_[A-Za-z0-9_$]+)"', block)
+            found += ["_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block)]
+            found += [f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block)]
+            for n in found:
+                twice += [n] if n in names else []
+                names.add(n)
+    if twice:
+        sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
     names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
     names.update(["_apx_set_forward_handler", "_apx_invoke"])  # sdk/include/objc/objc-internal.h
     return names
@@ -183,7 +188,7 @@ CXX_SRC = pathlib.Path(os.environ.get("APKSIM_LLVM_SRC", OUT / "cxx-src"))
 
 
 def cxx_flags(std="c++20"):
-    """For C++ and Objective-C++ against our libc++: before MACHO, whose SDK the C headers in cxx/include complete."""
+    """For C++ and Objective-C++ against our libc++: before MACHO, as libc++'s headers wrap the SDK's."""
     return [f"-std={std}", "-nostdinc++", "-isystem", CXX / "config", "-isystem", CXX_SRC / "libcxx" / "include",
             "-isystem", CXX_SRC / "libcxxabi" / "include", "-isystem", CXX / "include", "-Drestrict=__restrict"]
 
@@ -196,7 +201,8 @@ def build_cxx():
     # What CMakeLists.txt in both folders lists for Apple's platforms. operator new and delete are libc++abi's.
     skip = {"new.cpp", "tz.cpp", "tzdb_list.cpp", "int128_builtins.cpp", "cxa_noexception.cpp", "cxa_thread_atexit.cpp"}
     srcs = [p for d in (lib, lib / "filesystem", lib / "ryu", abi) for p in sorted(d.glob("*.cpp")) if p.name not in skip]
-    key = stamp([p for p in [*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *SDK.rglob("*.h")]]) + fetch.SHA256
+    c = [p for d in ("", "sys", "mach", "mach-o") for p in (SDK / d).glob("*.h")]  # all that the Dockerfile's cxx stage has of the SDK
+    key = stamp([*CXX.rglob("*.h"), *(CXX / "config").iterdir(), *c]) + fetch.SHA256
 
     def flags(src):
         own = ["-D_LIBCXXABI_BUILDING_LIBRARY"] if src.parent == abi else ["-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES"]

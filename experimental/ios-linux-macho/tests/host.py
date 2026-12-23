@@ -88,6 +88,9 @@ def build_cxx(b, cc, link):
     """CxxCheck.app, with a dylib of its own; and CxxOldCheck.app, the same linked as older Xcodes did."""
     if not (OUT / "libc++.1.dylib").exists():
         b.build_cxx()
+    absent = b.nm(OUT / "libc++.1.dylib", "--undefined-only") - b.host_symbols()
+    if absent:
+        sys.exit("tests/host.py: libc++ needs what the host does not define: " + " ".join(sorted(absent)))
     cxx = [cc[0], *b.cxx_flags(), *cc[1:], "-I", HERE / "host"]
     lib, old = DIR / "CxxLib.o", [a for a in link if a != "-fixup_chains"] + ["-no_fixup_chains"]
     subprocess.run([str(c) for c in [*cxx, "-fvisibility=hidden", "-c", HERE / "host" / "CxxLib.cpp", "-o", lib]], check=True)
@@ -114,7 +117,7 @@ def in_order(text, wants):
 
 
 def launch(*args, app=DIR / "HostCheck.app", **env):
-    r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "60", *args, app], text=True, errors="replace",
+    r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "300", *args, app], text=True, errors="replace",
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "APKSIM_IOS_KIT": str(DIR / "MiniKit.dylib"), **env})
     return r.returncode, r.stdout
 

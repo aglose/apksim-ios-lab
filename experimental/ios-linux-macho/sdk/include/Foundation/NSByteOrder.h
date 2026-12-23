@@ -2,7 +2,11 @@
 #define APX_NSBYTEORDER_H
 #include <CoreFoundation/CFByteOrder.h>
 #include <Foundation/NSObjCRuntime.h>
-enum { NS_UnknownByteOrder = CFByteOrderUnknown, NS_LittleEndian = CFByteOrderLittleEndian, NS_BigEndian = CFByteOrderBigEndian };
+enum {
+  NS_UnknownByteOrder = CFByteOrderUnknown,
+  NS_LittleEndian = CFByteOrderLittleEndian,
+  NS_BigEndian = CFByteOrderBigEndian
+};
 NS_INLINE long NSHostByteOrder(void) { return NS_LittleEndian; }
 #define APX_SWAP(name, type, bits) \
   NS_INLINE type NSSwap##name(type v) { return (type)__builtin_bswap##bits(v); } \

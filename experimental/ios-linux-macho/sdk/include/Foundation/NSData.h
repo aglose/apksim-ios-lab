@@ -18,7 +18,10 @@ typedef NS_OPTIONS(NSUInteger, NSDataWritingOptions) {
   NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication = 0x40000000,
   NSDataWritingFileProtectionMask = 0xf0000000
 };
-typedef NS_OPTIONS(NSUInteger, NSDataSearchOptions) { NSDataSearchBackwards = 1UL << 0, NSDataSearchAnchored = 1UL << 1 };
+typedef NS_OPTIONS(NSUInteger, NSDataSearchOptions) {
+  NSDataSearchBackwards = 1UL << 0,
+  NSDataSearchAnchored = 1UL << 1
+};
 typedef NS_OPTIONS(NSUInteger, NSDataBase64EncodingOptions) {
   NSDataBase64Encoding64CharacterLineLength = 1UL << 0,
   NSDataBase64Encoding76CharacterLineLength = 1UL << 1,
@@ -74,7 +77,8 @@ typedef NS_ENUM(NSInteger, NSDataCompressionAlgorithm) {
 + (instancetype)dataWithData:(NSData *)data;
 @end
 @interface NSData (NSDataBase64Encoding)
-- (nullable instancetype)initWithBase64EncodedString:(NSString *)base64String options:(NSDataBase64DecodingOptions)options;
+- (nullable instancetype)initWithBase64EncodedString:(NSString *)base64String
+                                             options:(NSDataBase64DecodingOptions)options;
 - (NSString *)base64EncodedStringWithOptions:(NSDataBase64EncodingOptions)options;
 - (nullable instancetype)initWithBase64EncodedData:(NSData *)base64Data options:(NSDataBase64DecodingOptions)options;
 - (NSData *)base64EncodedDataWithOptions:(NSDataBase64EncodingOptions)options;

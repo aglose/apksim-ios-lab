@@ -1,10 +1,11 @@
 #import "Format_Private.h"
 
 enum { YEAR, MONTH, WEEK, DAY, HOUR, MINUTE, SECOND, COUNT };
-static const struct { NSCalendarUnit unit; const char *name; double seconds; } units[COUNT] = {
-    {NSCalendarUnitYear, "year", 31556952}, {NSCalendarUnitMonth, "month", 2629746}, {NSCalendarUnitWeekOfMonth, "week", 604800},
-    {NSCalendarUnitDay, "day", 86400}, {NSCalendarUnitHour, "hour", 3600}, {NSCalendarUnitMinute, "minute", 60},
-    {NSCalendarUnitSecond, "second", 1}};
+static const struct { NSCalendarUnit unit; const char *name; double seconds;
+} units[COUNT] = {{NSCalendarUnitYear, "year", 31556952},      {NSCalendarUnitMonth, "month", 2629746},
+                  {NSCalendarUnitWeekOfMonth, "week", 604800}, {NSCalendarUnitDay, "day", 86400},
+                  {NSCalendarUnitHour, "hour", 3600},          {NSCalendarUnitMinute, "minute", 60},
+                  {NSCalendarUnitSecond, "second", 1}};
 
 @implementation NSDateComponentsFormatter
 - (instancetype)init {
@@ -15,23 +16,32 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds; } u
 - (id)copyWithZone:(NSZone *)zone {
   NSDateComponentsFormatter *f = [[[self class] alloc] init];
   f->_unitsStyle = _unitsStyle, f->_allowedUnits = _allowedUnits, f->_zeroFormattingBehavior = _zeroFormattingBehavior;
-  f->_calendar = [_calendar copy], f->_referenceDate = _referenceDate, f->_allowsFractionalUnits = _allowsFractionalUnits;
+  f->_calendar = [_calendar copy], f -> _referenceDate = _referenceDate,
+  f->_allowsFractionalUnits = _allowsFractionalUnits;
   f->_maximumUnitCount = _maximumUnitCount, f->_collapsesLargestUnit = _collapsesLargestUnit;
-  f->_includesApproximationPhrase = _includesApproximationPhrase, f->_includesTimeRemainingPhrase = _includesTimeRemainingPhrase;
+  f->_includesApproximationPhrase = _includesApproximationPhrase,
+  f->_includesTimeRemainingPhrase = _includesTimeRemainingPhrase;
   f->_formattingContext = _formattingContext;
   return f;
 }
 
-- (NSString *)apx_unit:(int)u value:(long)v style:(NSDateComponentsFormatterUnitsStyle)style loc:(int)loc numbers:(NSNumberFormatter *)numbers {
+- (NSString *)apx_unit:(int)u
+                 value:(long)v
+                 style:(NSDateComponentsFormatterUnitsStyle)style
+                   loc:(int)loc
+               numbers:(NSNumberFormatter *)numbers {
   int category = apx_plural_cardinal(APXLangOfData(loc), labs(v), labs(v), 0, 0, 0, 0);
-  char width = style == NSDateComponentsFormatterUnitsStyleFull || style == NSDateComponentsFormatterUnitsStyleSpellOut ? 'l'
-               : style == NSDateComponentsFormatterUnitsStyleShort || style == NSDateComponentsFormatterUnitsStyleBrief ? 's' : 'n';
+  char width =
+      style == NSDateComponentsFormatterUnitsStyleFull || style == NSDateComponentsFormatterUnitsStyleSpellOut ? 'l'
+      : style == NSDateComponentsFormatterUnitsStyleShort || style == NSDateComponentsFormatterUnitsStyleBrief ? 's'
+                                                                                                               : 'n';
   NSString *number = [numbers stringFromNumber:@(v)];
   // Minutes and months are told apart in English.
   if (width == 'n' && u == MONTH && !strcmp(APXLangOfData(loc), "en")) return [number stringByAppendingString:@"mo"];
   NSString *s = APXUnitString(loc, width, units[u].name, category, number);
   if (style != NSDateComponentsFormatterUnitsStyleBrief) return s;
-  return [[s stringByReplacingOccurrencesOfString:@" " withString:@""] stringByReplacingOccurrencesOfString:@"\u00a0" withString:@""];
+  return [[s stringByReplacingOccurrencesOfString:@" " withString:@""] stringByReplacingOccurrencesOfString:@"\u00a0"
+                                                                                                 withString:@""];
 }
 
 - (NSString *)apx_from:(NSDate *)start to:(NSDate *)end {
@@ -72,7 +82,8 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds; } u
     if (_maximumUnitCount <= 0) break;
     // Units of zero are not counted when they are left out.
     int shown = 0, i = first;
-    BOOL drops = zero & (NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle) || (!positional && zero & NSDateComponentsFormatterZeroFormattingBehaviorDefault);
+    BOOL drops = zero & (NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle) ||
+                 (!positional && zero & NSDateComponentsFormatterZeroFormattingBehaviorDefault);
     for (; i <= last; i++)
       if ((v[use[i]] || !drops) && ++shown == _maximumUnitCount) break;
     if (i >= last) break;
@@ -83,10 +94,13 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds; } u
     v[use[first++]] = 0;
   }
 
-  BOOL pad = zero & NSDateComponentsFormatterZeroFormattingBehaviorPad, standard = zero & NSDateComponentsFormatterZeroFormattingBehaviorDefault;
+  BOOL pad = zero & NSDateComponentsFormatterZeroFormattingBehaviorPad,
+       standard = zero & NSDateComponentsFormatterZeroFormattingBehaviorDefault;
   BOOL dropFirst = !pad && (standard || zero & NSDateComponentsFormatterZeroFormattingBehaviorDropLeading);
-  BOOL dropMiddle = !pad && ((standard && !positional) || zero & NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle);
-  BOOL dropLast = !pad && ((standard && !positional) || zero & NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing);
+  BOOL dropMiddle =
+      !pad && ((standard && !positional) || zero & NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle);
+  BOOL dropLast =
+      !pad && ((standard && !positional) || zero & NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing);
   int final = last;
   while (final > first && !v[use[final]]) final--;
   int count = 0, show[COUNT];
@@ -98,14 +112,18 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds; } u
 
   NSNumberFormatter *numbers = [NSNumberFormatter new];
   numbers.locale = locale;
-  numbers.numberStyle = style == NSDateComponentsFormatterUnitsStyleSpellOut ? NSNumberFormatterSpellOutStyle : NSNumberFormatterDecimalStyle;
+  numbers.numberStyle = style == NSDateComponentsFormatterUnitsStyleSpellOut ? NSNumberFormatterSpellOutStyle
+                                                                             : NSNumberFormatterDecimalStyle;
   NSMutableArray *parts = [NSMutableArray array];
   NSMutableString *clock = nil;
   for (int k = 0; k < count; k++) {
     int u = show[k];
     long value = negative && !k ? -v[u] : v[u];
     if (!positional || u < HOUR) {
-      [parts addObject:[self apx_unit:u value:value style:positional ? NSDateComponentsFormatterUnitsStyleAbbreviated : style loc:loc numbers:numbers]];
+      [parts addObject:[self apx_unit:u value:value
+                                style:positional ? NSDateComponentsFormatterUnitsStyleAbbreviated : style
+                                  loc:loc
+                              numbers:numbers]];
       continue;
     }
     if (!clock) [parts addObject:clock = [NSMutableString string]];
@@ -115,8 +133,11 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds; } u
     if (two) [clock appendFormat:@"%02ld", v[u]];
     else [clock appendString:[numbers stringFromNumber:@(v[u])]];
   }
-  const char *list = positional || style == NSDateComponentsFormatterUnitsStyleAbbreviated || style == NSDateComponentsFormatterUnitsStyleBrief ? "un"
-                     : style == NSDateComponentsFormatterUnitsStyleShort ? "us" : "ul";
+  const char *list = positional || style == NSDateComponentsFormatterUnitsStyleAbbreviated ||
+                             style == NSDateComponentsFormatterUnitsStyleBrief
+                         ? "un"
+                     : style == NSDateComponentsFormatterUnitsStyleShort ? "us"
+                                                                         : "ul";
   NSString *text = APXJoinList(loc, list, parts);
   if (_includesApproximationPhrase || _includesTimeRemainingPhrase) {
     if (strcmp(APXLangOfData(loc), "en")) {
@@ -141,9 +162,11 @@ static const struct { NSCalendarUnit unit; const char *name; double seconds; } u
 - (NSString *)stringFromDateComponents:(NSDateComponents *)components {
   if (!components) return nil;
   NSDate *start = [self apx_reference];
-  return [self apx_from:start to:[_calendar ?: NSCalendar.currentCalendar dateByAddingComponents:components toDate:start options:0]];
+  return [self apx_from:start to:[_calendar ?: NSCalendar.currentCalendar dateByAddingComponents:components toDate:start
+                                                                                         options:0]];
 }
-+ (NSString *)localizedStringFromDateComponents:(NSDateComponents *)components unitsStyle:(NSDateComponentsFormatterUnitsStyle)style {
++ (NSString *)localizedStringFromDateComponents:(NSDateComponents *)components
+                                     unitsStyle:(NSDateComponentsFormatterUnitsStyle)style {
   NSDateComponentsFormatter *f = [NSDateComponentsFormatter new];
   f.unitsStyle = style;
   return [f stringFromDateComponents:components];

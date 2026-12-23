@@ -1,7 +1,7 @@
 # iOS apps on Linux
 
-Runs unmodified arm64 iOS apps written in Objective-C with UIKit in an ordinary Linux container: no Mac, no virtual
-machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
+Runs unmodified arm64 iOS apps written in Objective-C or Objective-C++ with UIKit in an ordinary Linux container: no Mac,
+no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
 channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
 **What it does not run:** apps with Swift or SwiftUI code (most new apps), App Store builds (encrypted) and simulator
@@ -48,25 +48,39 @@ uses are listed as well. A test can assert that the list is empty; `tests/run.py
   - `objc.c`, `msgsend.S`: the Objective-C runtime with Apple's ABI (classes and categories from the binary, ivar
     sliding, ARC entry points, weak references, associated objects, `+load`/`+initialize`, forwarding).
   - `eh.c`: exceptions. Apple's compact unwind tables are turned into the DWARF that Linux's unwinder reads.
+  - `cxx.c`: what C++ needs of the system: `atexit` and `thread_local` destructors, dyld's list of images, locales.
   - `libc.c`, `thunks.c`: the C library calls whose types, constants or calling convention differ (Apple passes variadic
     arguments on the stack). `dispatch.c`: GCD and the main loop. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
     the frameworks.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
 - `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
   smaller system frameworks. Apps bind to it as they would to Apple's.
-- `sdk/include/`: the headers that the frameworks and the test apps are compiled against.
+- `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
+  `std::string` layout, 64-bit `long double`). `fetch.py` gets the sources from Ubuntu's package archive and checks them;
+  they are not in this repository. The runner loads the library, from beside its executable, for the first image that links
+  `/usr/lib/libc++.1.dylib` or `libc++abi.dylib`; other apps do not pay for it, and where it is missing an app that needs it
+  is refused with a sentence. From then on an Objective-C exception is a C++ one, as on iOS, so `@catch (...)` and
+  `catch (...)` see both. Its locales are `C` and `C.UTF-8`: other names with UTF-8 get the latter, with a gap. Not there:
+  the time zones of `<chrono>`, and exceptions thrown by other languages' runtimes.
+- `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well.
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone.
 
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
+with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 21 locales, for CheckFormat to compare with. Where iOS is known to
+differ from CLDR (English medium dates joined with "at"), both say so.
+
 ## Work on it
 ```bash
 python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
-python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C library
+python3 build.py cxx                  # libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
+python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 python3 tests/loader.py 4000                                                      # damaged files
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
@@ -76,4 +90,5 @@ The `test` stage of the Dockerfile holds the runner, the apps and their checks; 
 (`.github/workflows/ios-linux-macho.yml` does, on an arm64 machine and under emulation).
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
-can do). `build.py` says which other files change the build.
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. `build.py` says which other files
+change the build.

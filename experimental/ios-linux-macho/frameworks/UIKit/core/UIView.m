@@ -547,10 +547,11 @@ static void releaseFirstResponder(UIView *v) {
   UIEdgeInsets s = [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
   if (noInsets(s)) return s;
   CGRect f = self.frame, b = up->_layer->_v.bounds;
-  return UIEdgeInsetsMake(fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))),
-                          fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))),
-                          fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))),
-                          fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))));
+  // An edge where nothing covers the superview stays 0, however far this view reaches past it (a page on its way in).
+  return UIEdgeInsetsMake(s.top > 0 ? fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))) : 0,
+                          s.left > 0 ? fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))) : 0,
+                          s.bottom > 0 ? fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))) : 0,
+                          s.right > 0 ? fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))) : 0);
 }
 - (void)_apxSafeAreaFromParent {
   UIEdgeInsets now = [self _apxInheritedSafeArea];

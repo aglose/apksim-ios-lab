@@ -273,16 +273,11 @@ int sh_swprintf(wchar_t *s, size_t cap, const wchar_t *fmt, char *ap) {
 extern void apx_va_snprintf_l(), apx_va_sprintf_l(), apx_va_fprintf_l(), apx_va_asprintf_l(), apx_va_sscanf_l(), apx_va_swprintf();
 
 // ---- Files, for std::filesystem ----
-static int sh_fchmodat(int dir, const char *p, uint16_t mode, int flags) {
-  return fchmodat(dir == -2 ? AT_FDCWD : dir, p, mode, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0);
-}
 static long sh_pathconf(const char *p, int name) {  // the first nine names agree, from 1 here and from 0 there
   if (name == 5) return 1024;                       // PATH_MAX
   if (name < 1 || name > 9) { errno = EINVAL; return -1; }
   return pathconf(p, name - 1);
 }
-static void *copyfile_state_alloc(void) { return calloc(1, 64); }
-static int copyfile_state_free(void *s) { free(s); return 0; }
 
 // ---- Threads and atomics ----
 // UL_COMPARE_AND_WAIT and its 64-bit form: waits while the value is there. The low bits of an error are Darwin's errno.
@@ -331,7 +326,7 @@ const ApxSym apx_syms_cxx[] = {
     X(wcstol) X(wcstoul) X(wcstoll) X(wcstoull) X(wcstod) X(wcstof) AS("_wcstold", wcstod), X(wcsftime) AS("_swprintf", apx_va_swprintf),
     AS("_vswprintf", sh_swprintf), X(fgetwc) X(fputwc) X(getwc) X(putwc) X(ungetwc) X(fgetws) X(fputws) X(fwide)
     // files, threads, arithmetic
-    AS("_fchmodat", sh_fchmodat), AS("_pathconf", sh_pathconf), X(copyfile_state_alloc) X(copyfile_state_free) AS("___ulock_wait", ulock_wait), AS("___ulock_wake", ulock_wake),
+    AS("_pathconf", sh_pathconf), AS("___ulock_wait", ulock_wait), AS("___ulock_wake", ulock_wake),
     X(__divti3) X(__modti3) X(__udivti3) X(__umodti3)
     // SYMBOLS-END
     {NULL, NULL}};

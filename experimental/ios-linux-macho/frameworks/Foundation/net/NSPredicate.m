@@ -222,7 +222,7 @@ static BOOL matches(NSString *s, NSString *pattern, NSComparisonPredicateOptions
                                                 @"case %d, canon %d))", s, pattern, (int)(o & 1), (int)(o >> 1 & 1));
   return [re firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
 }
-- (BOOL)compare:(id)a with:(id)b {
+- (BOOL)_apxCompare:(id)a with:(id)b {
   if (a == NSNull.null) a = nil;
   if (b == NSNull.null) b = nil;
   switch (_type) {
@@ -260,13 +260,13 @@ static BOOL matches(NSString *s, NSString *pattern, NSComparisonPredicateOptions
 }
 - (BOOL)_evaluate:(id)object bindings:(NSDictionary *)bindings {
   id a = [_left _value:object bindings:bindings], b = [_right _value:object bindings:bindings];
-  if (_modifier == NSDirectPredicateModifier) return [self compare:a with:b];
+  if (_modifier == NSDirectPredicateModifier) return [self _apxCompare:a with:b];
   if (!a) return _modifier == NSAllPredicateModifier;
   if (!isCollection(a))
     APXRaise(NSInvalidArgumentException, @"The left hand side for an ALL or ANY operator must be either an NSArray or an NSSet.");
   if ([a isKindOfClass:[NSDictionary class]]) a = [a allValues];
   BOOL any = _modifier == NSAnyPredicateModifier;
-  for (id item in a) if ([self compare:item with:b] == any) return any;
+  for (id item in a) if ([self _apxCompare:item with:b] == any) return any;
   return !any;
 }
 - (NSPredicate *)_substitute:(NSDictionary *)variables {

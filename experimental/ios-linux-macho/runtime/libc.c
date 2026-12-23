@@ -263,13 +263,13 @@ static int sh_fstat(int fd, DarwinStat *d) { return stat_at(fd, "", AT_EMPTY_PAT
 static int sh_fstatat(int dir, const char *p, DarwinStat *d, int flags) { return stat_at(dir == -2 ? AT_FDCWD : dir, p, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0, d); }
 typedef struct { uint64_t ino, seekoff; uint16_t reclen, namlen; uint8_t type; char name[1024]; } DarwinDirent;
 typedef struct { DIR *dir; DarwinDirent entry; } Dir;
-static Dir *sh_opendir(const char *path) {
-  DIR *d = opendir(path);
+static Dir *dir_of(DIR *d) {
   if (!d) return NULL;
   Dir *w = calloc(1, sizeof *w);
   w->dir = d;
   return w;
 }
+static Dir *sh_opendir(const char *path) { return dir_of(opendir(path)); }
 static DarwinDirent *sh_readdir(Dir *w) {
   struct dirent *e = readdir(w->dir);
   if (!e) return NULL;
@@ -284,13 +284,7 @@ static void sh_rewinddir(Dir *w) { rewinddir(w->dir); }
 static int sh_dirfd(Dir *w) { return dirfd(w->dir); }
 static long sh_telldir(Dir *w) { return telldir(w->dir); }
 static void sh_seekdir(Dir *w, long at) { seekdir(w->dir, at); }
-static Dir *sh_fdopendir(int fd) {
-  DIR *d = fdopendir(fd);
-  if (!d) return NULL;
-  Dir *w = calloc(1, sizeof *w);
-  w->dir = d;
-  return w;
-}
+static Dir *sh_fdopendir(int fd) { return dir_of(fdopendir(fd)); }
 enum { ENTRY_HEAD = offsetof(DarwinDirent, name) };
 static size_t entry_size(const DarwinDirent *e) { return (ENTRY_HEAD + e->namlen + 1u + 7) & ~7ul; }
 static int sh_readdir_r(Dir *w, DarwinDirent *entry, DarwinDirent **out) {

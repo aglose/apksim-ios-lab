@@ -139,6 +139,11 @@ static BOOL repeats(CALayer *layer, NSString *key) {
   CALayer *layer = object;
   ApxAnimState *s = _state;
   id now = ApxLayerValue(layer, key);
+  if (!now != !_old && CFGetTypeID((__bridge CFTypeRef)(now ?: _old)) == CGColorGetTypeID()) {
+    id clear = (__bridge id)UIColor.clearColor.CGColor;  // no colour fades like a clear one
+    if (now) _old = clear;
+    else now = clear;
+  }
   if (!s || !now || [now isEqual:_old]) return;
   BOOL loops = s->_repeatCount > 1, replaces = loops || repeats(layer, key);
   BOOL additive = !s->_keyframes && !replaces && adds(now) && adds(_old);

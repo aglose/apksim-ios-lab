@@ -16,7 +16,8 @@ static NSString *with_unit(NSNumberFormatter *f, char width, const char *unit, d
   return APXUnitString(loc, width, unit, APXPluralOfFormatted(loc, fabs(value), number, f.decimalSeparator), number);
 }
 static NSString *unit_only(NSNumberFormatter *f, char width, const char *unit, double value) {
-  NSString *s = [with_unit(f, width, unit, value) stringByReplacingOccurrencesOfString:[f stringFromNumber:@(value)] withString:@""];
+  NSString *s = [with_unit(f, width, unit, value) stringByReplacingOccurrencesOfString:[f stringFromNumber:@(value)]
+                                                                            withString:@""];
   return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
 }
 typedef enum { METRIC, US, UK } System;
@@ -64,22 +65,31 @@ static System system_of(NSLocale *locale) {
 static NSArray<NSDimension *> *scale(NSDimension *unit, System system) {
 #define KIND(c) [unit isKindOfClass:[c class]]
   if (KIND(NSUnitLength))
-    return system == METRIC ? @[NSUnitLength.kilometers, NSUnitLength.meters, NSUnitLength.centimeters, NSUnitLength.millimeters]
-                            : @[NSUnitLength.miles, NSUnitLength.feet, NSUnitLength.inches];
+    return system == METRIC
+               ? @[NSUnitLength.kilometers, NSUnitLength.meters, NSUnitLength.centimeters, NSUnitLength.millimeters]
+               : @[NSUnitLength.miles, NSUnitLength.feet, NSUnitLength.inches];
   if (KIND(NSUnitMass))
-    return system == US ? @[NSUnitMass.shortTons, NSUnitMass.poundsMass, NSUnitMass.ounces]
-                        : @[NSUnitMass.metricTons, NSUnitMass.kilograms, NSUnitMass.grams, NSUnitMass.milligrams, NSUnitMass.micrograms];
+    return system == US ? @[NSUnitMass.shortTons, NSUnitMass.poundsMass, NSUnitMass.ounces] : @[
+      NSUnitMass.metricTons, NSUnitMass.kilograms, NSUnitMass.grams, NSUnitMass.milligrams, NSUnitMass.micrograms
+    ];
   if (KIND(NSUnitArea))
-    return system == METRIC ? @[NSUnitArea.squareKilometers, NSUnitArea.hectares, NSUnitArea.squareMeters, NSUnitArea.squareCentimeters]
+    return system == METRIC ? @[NSUnitArea.squareKilometers, NSUnitArea.hectares, NSUnitArea.squareMeters,
+                                NSUnitArea.squareCentimeters]
                             : @[NSUnitArea.squareMiles, NSUnitArea.acres, NSUnitArea.squareFeet, NSUnitArea.squareInches];
   if (KIND(NSUnitVolume))
-    return system == US ? @[NSUnitVolume.gallons, NSUnitVolume.quarts, NSUnitVolume.pints, NSUnitVolume.cups, NSUnitVolume.fluidOunces]
+    return system == US ? @[NSUnitVolume.gallons, NSUnitVolume.quarts, NSUnitVolume.pints, NSUnitVolume.cups,
+                            NSUnitVolume.fluidOunces]
                         : @[NSUnitVolume.liters, NSUnitVolume.milliliters];
   if (KIND(NSUnitDuration))
-    return @[NSUnitDuration.hours, NSUnitDuration.minutes, NSUnitDuration.seconds, NSUnitDuration.milliseconds, NSUnitDuration.microseconds];
+    return @[
+      NSUnitDuration.hours, NSUnitDuration.minutes, NSUnitDuration.seconds, NSUnitDuration.milliseconds,
+      NSUnitDuration.microseconds
+    ];
   if (KIND(NSUnitEnergy)) return @[NSUnitEnergy.kilocalories, NSUnitEnergy.calories];
-  if (KIND(NSUnitPower)) return @[NSUnitPower.gigawatts, NSUnitPower.megawatts, NSUnitPower.kilowatts, NSUnitPower.watts];
-  if (KIND(NSUnitFrequency)) return @[NSUnitFrequency.gigahertz, NSUnitFrequency.megahertz, NSUnitFrequency.kilohertz, NSUnitFrequency.hertz];
+  if (KIND(NSUnitPower))
+    return @[NSUnitPower.gigawatts, NSUnitPower.megawatts, NSUnitPower.kilowatts, NSUnitPower.watts];
+  if (KIND(NSUnitFrequency))
+    return @[NSUnitFrequency.gigahertz, NSUnitFrequency.megahertz, NSUnitFrequency.kilohertz, NSUnitFrequency.hertz];
   if (KIND(NSUnitInformationStorage))
     return @[NSUnitInformationStorage.petabytes, NSUnitInformationStorage.terabytes, NSUnitInformationStorage.gigabytes,
              NSUnitInformationStorage.megabytes, NSUnitInformationStorage.kilobytes, NSUnitInformationStorage.bytes];
@@ -97,21 +107,47 @@ static NSDimension *counterpart(NSDimension *unit, System system) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     us = @{
-      @"km" : NSUnitLength.miles, @"m" : NSUnitLength.feet, @"cm" : NSUnitLength.inches, @"mm" : NSUnitLength.inches,
-      @"kg" : NSUnitMass.poundsMass, @"g" : NSUnitMass.ounces, @"t" : NSUnitMass.shortTons, @"km²" : NSUnitArea.squareMiles,
-      @"m²" : NSUnitArea.squareFeet, @"cm²" : NSUnitArea.squareInches, @"ha" : NSUnitArea.acres, @"L" : NSUnitVolume.gallons,
-      @"mL" : NSUnitVolume.fluidOunces, @"km/h" : NSUnitSpeed.milesPerHour, @"m/s" : NSUnitSpeed.milesPerHour
+      @"km": NSUnitLength.miles,
+      @"m": NSUnitLength.feet,
+      @"cm": NSUnitLength.inches,
+      @"mm": NSUnitLength.inches,
+      @"kg": NSUnitMass.poundsMass,
+      @"g": NSUnitMass.ounces,
+      @"t": NSUnitMass.shortTons,
+      @"km²": NSUnitArea.squareMiles,
+      @"m²": NSUnitArea.squareFeet,
+      @"cm²": NSUnitArea.squareInches,
+      @"ha": NSUnitArea.acres,
+      @"L": NSUnitVolume.gallons,
+      @"mL": NSUnitVolume.fluidOunces,
+      @"km/h": NSUnitSpeed.milesPerHour,
+      @"m/s": NSUnitSpeed.milesPerHour
     };
     metric = @{
-      @"mi" : NSUnitLength.kilometers, @"yd" : NSUnitLength.meters, @"ft" : NSUnitLength.meters, @"in" : NSUnitLength.centimeters,
-      @"lb" : NSUnitMass.kilograms, @"oz" : NSUnitMass.grams, @"ton" : NSUnitMass.metricTons, @"st" : NSUnitMass.kilograms,
-      @"mi²" : NSUnitArea.squareKilometers, @"ft²" : NSUnitArea.squareMeters, @"yd²" : NSUnitArea.squareMeters,
-      @"in²" : NSUnitArea.squareCentimeters, @"ac" : NSUnitArea.hectares, @"gal" : NSUnitVolume.liters, @"qt" : NSUnitVolume.liters,
-      @"pt" : NSUnitVolume.milliliters, @"fl oz" : NSUnitVolume.milliliters, @"mph" : NSUnitSpeed.kilometersPerHour
+      @"mi": NSUnitLength.kilometers,
+      @"yd": NSUnitLength.meters,
+      @"ft": NSUnitLength.meters,
+      @"in": NSUnitLength.centimeters,
+      @"lb": NSUnitMass.kilograms,
+      @"oz": NSUnitMass.grams,
+      @"ton": NSUnitMass.metricTons,
+      @"st": NSUnitMass.kilograms,
+      @"mi²": NSUnitArea.squareKilometers,
+      @"ft²": NSUnitArea.squareMeters,
+      @"yd²": NSUnitArea.squareMeters,
+      @"in²": NSUnitArea.squareCentimeters,
+      @"ac": NSUnitArea.hectares,
+      @"gal": NSUnitVolume.liters,
+      @"qt": NSUnitVolume.liters,
+      @"pt": NSUnitVolume.milliliters,
+      @"fl oz": NSUnitVolume.milliliters,
+      @"mph": NSUnitSpeed.kilometersPerHour
     };
   });
   // Britain drives by the mile and weighs by the kilogram.
-  BOOL imperial = system == US || (system == UK && ([unit isKindOfClass:[NSUnitLength class]] || [unit isKindOfClass:[NSUnitSpeed class]]));
+  BOOL imperial =
+      system == US ||
+      (system == UK && ([unit isKindOfClass:[NSUnitLength class]] || [unit isKindOfClass:[NSUnitSpeed class]]));
   NSDimension *to = (imperial ? us : metric)[unit.symbol];
   return to && dimension_of(to) == dimension_of(unit) ? to : unit;
 }
@@ -121,7 +157,8 @@ static NSDimension *counterpart(NSDimension *unit, System system) {
   NSDimension *unit = (NSDimension *)m.unit;
   if ([unit isKindOfClass:[NSUnitTemperature class]]) {
     const char *region = APXLocaleRegion(self.locale), *t = APXRootData("mt", region) ?: APXRootData("ms", region);
-    return [m measurementByConvertingToUnit:t && !strcmp(t, "US") ? NSUnitTemperature.fahrenheit : NSUnitTemperature.celsius];
+    return [m
+        measurementByConvertingToUnit:t && !strcmp(t, "US") ? NSUnitTemperature.fahrenheit : NSUnitTemperature.celsius];
   }
   System system = system_of(self.locale);
   if (_unitOptions & NSMeasurementFormatterUnitOptionsNaturalScale) {
@@ -140,7 +177,8 @@ static NSDimension *counterpart(NSDimension *unit, System system) {
   NSMeasurement *m = [self apx_measurementToShow:measurement];
   NSNumberFormatter *f = self.numberFormatter;
   const char *unit = APXUnitName(m.unit);
-  if (_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit && [m.unit isKindOfClass:[NSUnitTemperature class]])
+  if (_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit &&
+      [m.unit isKindOfClass:[NSUnitTemperature class]])
     unit = "generic";
   return (unit ? with_unit(f, width_of(_unitStyle), unit, m.doubleValue) : nil)
              ?: [NSString stringWithFormat:@"%@ %@", [f stringFromNumber:@(m.doubleValue)], m.unit.symbol];
@@ -232,7 +270,8 @@ SIMPLE_FORMATTER(NSLengthFormatter, NSLengthFormatterUnit, _forPersonHeightUse, 
   double inches = rint(fabs(meters) / 0.0254), feet = floor(inches / 12);
   NSString *a = [self stringFromValue:meters < 0 ? -feet : feet unit:NSLengthFormatterUnitFoot];
   NSString *b = [self stringFromValue:inches - feet * 12 unit:NSLengthFormatterUnitInch];
-  return APXJoinList(APXLocaleIndex(self.numberFormatter.locale), _unitStyle == NSFormattingUnitStyleShort ? "un" : "us", @[a, b]);
+  return APXJoinList(APXLocaleIndex(self.numberFormatter.locale),
+                     _unitStyle == NSFormattingUnitStyleShort ? "un" : "us", @[a, b]);
 }
 - (NSString *)unitStringFromMeters:(double)meters usedUnit:(NSLengthFormatterUnit *)used {
   NSLengthFormatterUnit unit;

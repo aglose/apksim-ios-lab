@@ -11,7 +11,8 @@
 }
 - (id)init { return [self initWithName:@"" object:nil userInfo:nil]; }
 - (id)initWithName:(NSNotificationName)name object:(id)object userInfo:(NSDictionary *)info {
-  if (!name) APXRaise(NSInvalidArgumentException, @"*** %@: notification name cannot be nil", APXMethodName(self, _cmd));
+  if (!name)
+    APXRaise(NSInvalidArgumentException, @"*** %@: notification name cannot be nil", APXMethodName(self, _cmd));
   if ((self = [super init])) {
     _name = [name copy];
     _object = [object retain];
@@ -29,7 +30,9 @@
   [c encodeObject:_userInfo forKey:@"NS.userinfo"];
 }
 - (void)dealloc { [_name release]; [_object release]; [_userInfo release]; [super dealloc]; }
-+ (id)notificationWithName:(NSNotificationName)name object:(id)object { return [self notificationWithName:name object:object userInfo:nil]; }
++ (id)notificationWithName:(NSNotificationName)name object:(id)object {
+  return [self notificationWithName:name object:object userInfo:nil];
+}
 + (id)notificationWithName:(NSNotificationName)name object:(id)object userInfo:(NSDictionary *)info {
   return [[[self alloc] initWithName:name object:object userInfo:info] autorelease];
 }
@@ -108,7 +111,7 @@ enum { BUCKETS = 512 };
   [super dealloc];
 }
 static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t)p >> 13) % BUCKETS; }
-- (void)add:(_APXObservation *)o observer:(id)observer name:(NSString *)name object:(id)object {
+- (void)_apxAdd:(_APXObservation *)o observer:(id)observer name:(NSString *)name object:(id)object {
   o->_address = (const void *)observer;
   o->_object = (const void *)object;
   o->_name = [name copy];
@@ -126,7 +129,7 @@ static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t
   if (!observer || !sel) return;
   _APXObservation *o = [[_APXObservation alloc] init];
   o->_selector = sel;
-  [self add:o observer:observer name:name object:object];
+  [self _apxAdd:o observer:observer name:name object:object];
   [o release];
 }
 - (id<NSObject>)addObserverForName:(NSNotificationName)name object:(id)object queue:(NSOperationQueue *)queue
@@ -135,8 +138,8 @@ static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t
   _APXObservation *o = [[_APXObservation alloc] init];
   o->_block = [block copy];
   o->_queue = [queue retain];
-  [self add:o observer:token name:name object:object];
-  objc_setAssociatedObject(o, @selector(add:observer:name:object:), token, OBJC_ASSOCIATION_RETAIN);
+  [self _apxAdd:o observer:token name:name object:object];
+  objc_setAssociatedObject(o, @selector(_apxAdd:observer:name:object:), token, OBJC_ASSOCIATION_RETAIN);
   [o release];
   return [token autorelease];
 }
@@ -160,7 +163,9 @@ static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t
   pthread_mutex_unlock(&_lock);
   [dead release];
 }
-- (void)postNotificationName:(NSNotificationName)name object:(id)object { [self postNotificationName:name object:object userInfo:nil]; }
+- (void)postNotificationName:(NSNotificationName)name object:(id)object {
+  [self postNotificationName:name object:object userInfo:nil];
+}
 - (void)postNotificationName:(NSNotificationName)name object:(id)object userInfo:(NSDictionary *)info {
   NSNotification *n = [[NSNotification alloc] initWithName:name object:object userInfo:info];
   [self postNotification:n];
@@ -189,7 +194,8 @@ static NSUInteger collect(NSArray *list, const void *object, _APXObservation **o
           o->_block(note);
         } else {  // the poster waits for the block, as on iOS
           void (^block)(NSNotification *) = o->_block;
-          [o->_queue addOperations:@[[NSBlockOperation blockOperationWithBlock:^{ block(note); }]] waitUntilFinished:YES];
+          [o->_queue addOperations:@[ [NSBlockOperation blockOperationWithBlock:^{ block(note); }] ]
+                 waitUntilFinished:YES];
         }
       } else {
         id observer = objc_loadWeakRetained(&o->_weak);
@@ -224,19 +230,22 @@ static NSUInteger collect(NSArray *list, const void *object, _APXObservation **o
 }
 - (void)dealloc { [_center release]; [_waiting release]; [super dealloc]; }
 - (void)enqueueNotification:(NSNotification *)n postingStyle:(NSPostingStyle)style {
-  [self enqueueNotification:n postingStyle:style coalesceMask:NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender
+  [self enqueueNotification:n postingStyle:style
+               coalesceMask:NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender
                    forModes:nil];
 }
-- (void)enqueueNotification:(NSNotification *)n postingStyle:(NSPostingStyle)style coalesceMask:(NSNotificationCoalescing)mask
+- (void)enqueueNotification:(NSNotification *)n
+               postingStyle:(NSPostingStyle)style
+               coalesceMask:(NSNotificationCoalescing)mask
                    forModes:(NSArray *)modes {
   if (mask) [self dequeueNotificationsMatching:n coalesceMask:mask];
   if (style == NSPostNow) { [_center postNotification:n]; return; }
   [_waiting addObject:n];
   if (_scheduled) return;
   _scheduled = YES;  // both other styles are posted on the next turn of the loop
-  [self performSelector:@selector(post) withObject:nil afterDelay:0];
+  [self performSelector:@selector(_apxPost) withObject:nil afterDelay:0];
 }
-- (void)post {
+- (void)_apxPost {
   NSArray *now = [[_waiting copy] autorelease];
   [_waiting removeAllObjects];
   _scheduled = NO;

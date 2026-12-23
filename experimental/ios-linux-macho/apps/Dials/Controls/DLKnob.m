@@ -17,9 +17,9 @@
 	_body.shadowRadius = 8;
 	_body.shadowOffset = CGSizeMake(0, 6);
 	_pointer = [CAShapeLayer layer];
-	_pointer.fillColor = UIColor.systemTealColor.CGColor;
 	[self.layer addSublayer:_body];
 	[self.layer addSublayer:_pointer];
+	[self colorPointer];
 	self.isAccessibilityElement = YES;
 	self.accessibilityTraits = UIAccessibilityTraitAdjustable;
 	self.accessibilityLabel = @"Volume";
@@ -119,9 +119,20 @@
 	[self sendActionsForControlEvents:UIControlEventValueChanged];
 }
 
+// A CGColor does not follow the light and dark styles, so it is taken for the view's own style, and again when that changes.
+- (void)colorPointer {
+	UIColor *color = self.highlighted ? UIColor.systemYellowColor : UIColor.systemTealColor;
+	_pointer.fillColor = [color resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+	[super traitCollectionDidChange:previous];
+	if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]) [self colorPointer];
+}
+
 - (void)setHighlighted:(BOOL)highlighted {
 	[super setHighlighted:highlighted];
-	_pointer.fillColor = (highlighted ? UIColor.systemYellowColor : UIColor.systemTealColor).CGColor;
+	[self colorPointer];
 }
 
 - (void)setEnabled:(BOOL)enabled {
