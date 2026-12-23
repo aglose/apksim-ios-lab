@@ -47,7 +47,8 @@
     if ([old isKindOfClass:[NSArray class]]) all = [old arrayByAddingObjectsFromArray:all];
   }
   id value = [_kind containsString:@"Mutable"] ? [all mutableCopy] : [all copy];
-  if ([_kind hasSuffix:@"Set"]) value = [_kind containsString:@"Mutable"] ? [NSMutableSet setWithArray:all] : [NSSet setWithArray:all];
+  if ([_kind hasSuffix:@"Set"])
+    value = [_kind containsString:@"Mutable"] ? [NSMutableSet setWithArray:all] : [NSSet setWithArray:all];
   [_source setValue:value forKey:_label];
 }
 @end
@@ -218,11 +219,14 @@ static BOOL applies(UITraitCollection *t, UITraitCollection *now) { return !t ||
     _object = [c decodeObjectForKey:@"UIObject"];
     _path = [c decodeObjectForKey:@"UIKeyPath"];
     _records = [[c decodeObjectForKey:@"UIRecords"] sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
-      int x = particular(((_UIRelationshipTraitStorageRecord *)a)->_traits), y = particular(((_UIRelationshipTraitStorageRecord *)b)->_traits);
+      int x = particular(((_UIRelationshipTraitStorageRecord *)a)->_traits),
+          y = particular(((_UIRelationshipTraitStorageRecord *)b)->_traits);
       return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
     }];
     id all = [c decodeObjectForKey:@"UIRelationshipCandidates"];
-    _candidates = [all isKindOfClass:[NSArray class]] ? all : [all isKindOfClass:[NSOrderedSet class]] ? [all array] : [all allObjects];
+    _candidates = [all isKindOfClass:[NSArray class]]        ? all
+                  : [all isKindOfClass:[NSOrderedSet class]] ? [all array]
+                                                             : [all allObjects];
   }
   return self;
 }
@@ -259,7 +263,8 @@ static char kTraitStorages;
     // Subviews first: a constraint needs its views in the tree.
     NSMutableArray *views = [NSMutableArray array], *rest = [NSMutableArray array];
     for (id s in [c decodeObjectForKey:@"UITraitStorages"]) {
-      BOOL tree = [s isKindOfClass:[_UIRelationshipTraitStorage class]] && [((_UIRelationshipTraitStorage *)s)->_path hasSuffix:@"Subviews"];
+      BOOL tree = [s isKindOfClass:[_UIRelationshipTraitStorage class]] &&
+                  [((_UIRelationshipTraitStorage *)s)->_path hasSuffix:@"Subviews"];
       [tree ? views : rest addObject:s];
     }
     _storages = [views arrayByAddingObjectsFromArray:rest];
@@ -296,7 +301,8 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   }
   [k _apxInstallOn:view];
 }
-@interface NSIBPrototypingLayoutConstraint : NSLayoutConstraint  // what Interface Builder made up for a view without its own
+@interface NSIBPrototypingLayoutConstraint
+    : NSLayoutConstraint  // what Interface Builder made up for a view without its own
 @end
 @implementation NSIBPrototypingLayoutConstraint
 @end
@@ -347,9 +353,12 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   [view addLayoutGuide:self];
   UILayoutGuide *safe = view.safeAreaLayoutGuide;
   [NSLayoutConstraint activateConstraints:@[
-    [self.leadingAnchor constraintEqualToAnchor:view.leadingAnchor], [self.widthAnchor constraintEqualToConstant:0],
-    _bottom ? [self.bottomAnchor constraintEqualToAnchor:view.bottomAnchor] : [self.topAnchor constraintEqualToAnchor:view.topAnchor],
-    _bottom ? [self.topAnchor constraintEqualToAnchor:safe.bottomAnchor] : [self.bottomAnchor constraintEqualToAnchor:safe.topAnchor],
+    [self.leadingAnchor constraintEqualToAnchor:view.leadingAnchor],
+    [self.widthAnchor constraintEqualToConstant:0],
+    _bottom ? [self.bottomAnchor constraintEqualToAnchor:view.bottomAnchor]
+            : [self.topAnchor constraintEqualToAnchor:view.topAnchor],
+    _bottom ? [self.topAnchor constraintEqualToAnchor:safe.bottomAnchor]
+            : [self.bottomAnchor constraintEqualToAnchor:safe.topAnchor],
   ]];
 }
 @end
@@ -415,9 +424,11 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
 @implementation UIButtonConfiguration (ApxNib)
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSInteger style = [c decodeIntegerForKey:@"UIButtonConfigurationButtonStyle"];
-  if (style) apx_gap([NSString stringWithFormat:@"nib: button configuration style %d, shown as plain", (int)style].UTF8String);
+  if (style)
+    apx_gap([NSString stringWithFormat:@"nib: button configuration style %d, shown as plain", (int)style].UTF8String);
   self = [UIButtonConfiguration plainButtonConfiguration];
-  NSString *title = [c decodeObjectForKey:@"UIButtonConfigurationTitle"], *subtitle = [c decodeObjectForKey:@"UIButtonConfigurationSubtitle"];
+  NSString *title = [c decodeObjectForKey:@"UIButtonConfigurationTitle"],
+           *subtitle = [c decodeObjectForKey:@"UIButtonConfigurationSubtitle"];
   if ([title isKindOfClass:[NSAttributedString class]]) {
     NSAttributedString *a = (NSAttributedString *)title;
     if (a.length && [a attributesAtIndex:0 effectiveRange:NULL].count) self.attributedTitle = a;
@@ -428,7 +439,8 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   if ([subtitle isKindOfClass:[NSAttributedString class]]) subtitle = ((NSAttributedString *)subtitle).string;
   if (subtitle.length) self.subtitle = subtitle;
   self.image = [c decodeObjectForKey:@"UIButtonConfigurationImage"];
-  UIColor *front = [c decodeObjectForKey:@"UIButtonConfigurationBaseForegroundColor"], *back = [c decodeObjectForKey:@"UIButtonConfigurationBaseBackgroundColor"];
+  UIColor *front = [c decodeObjectForKey:@"UIButtonConfigurationBaseForegroundColor"],
+          *back = [c decodeObjectForKey:@"UIButtonConfigurationBaseBackgroundColor"];
   if (front) self.baseForegroundColor = front;
   if (back) self.baseBackgroundColor = back;
   UIBackgroundConfiguration *background = [c decodeObjectForKey:@"UIButtonConfigurationBackground"];
@@ -436,7 +448,8 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   if (background.cornerRadius > 0) self.background.cornerRadius = background.cornerRadius;
   if (background.strokeColor) self.background.strokeColor = background.strokeColor;
   if (background.strokeWidth > 0) self.background.strokeWidth = background.strokeWidth;
-  UIImageSymbolConfiguration *symbol = [c decodeObjectForKey:@"UIButtonConfigurationPreferredSymbolConfigurationForImage"];
+  UIImageSymbolConfiguration *symbol =
+      [c decodeObjectForKey:@"UIButtonConfigurationPreferredSymbolConfigurationForImage"];
   if (symbol) self.preferredSymbolConfigurationForImage = symbol;
   self.cornerStyle = [c decodeIntegerForKey:@"UIButtonConfigurationCornerStyle"];
   self.buttonSize = [c decodeIntegerForKey:@"UIButtonConfigurationButtonSize"];
@@ -463,8 +476,12 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
 @implementation UITapRecognizer
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super init])) {
-    _taps = [c containsValueForKey:@"UITapRecognizer.numberOfTapsRequired"] ? [c decodeIntegerForKey:@"UITapRecognizer.numberOfTapsRequired"] : 1;
-    _touches = [c containsValueForKey:@"UITapRecognizer.numberOfTouchesRequired"] ? [c decodeIntegerForKey:@"UITapRecognizer.numberOfTouchesRequired"] : 1;
+    _taps = [c containsValueForKey:@"UITapRecognizer.numberOfTapsRequired"]
+                ? [c decodeIntegerForKey:@"UITapRecognizer.numberOfTapsRequired"]
+                : 1;
+    _touches = [c containsValueForKey:@"UITapRecognizer.numberOfTouchesRequired"]
+                   ? [c decodeIntegerForKey:@"UITapRecognizer.numberOfTouchesRequired"]
+                   : 1;
   }
   return self;
 }

@@ -48,8 +48,8 @@ static void show(ApxCar *c, const char *name, const ApxCarTraits *t, ApxCarWant 
   } else if (a.kind == APX_CAR_COLOR) {
     ApxCarColor k;
     if (apx_car_color(c, &a, &k)) {
-      snprintf(what, sizeof what, "space %d: %.3f %.3f %.3f %.3f %s", k.space, k.components[0], k.components[1], k.components[2],
-               k.components[3], k.system_name);
+      snprintf(what, sizeof what, "space %d: %.3f %.3f %.3f %.3f %s", k.space, k.components[0], k.components[1],
+               k.components[2], k.components[3], k.system_name);
     }
   } else {
     size_t n;
@@ -60,10 +60,12 @@ static void show(ApxCar *c, const char *name, const ApxCarTraits *t, ApxCarWant 
     free(owned);
   }
   if (quiet) return;
-  printf("%s @%d idiom %d dark %d: kind %d %dx%d scale %d %s mode %d caps %g %g %g %g tile %d align %g %g %g %g %s | %08x %s\n", name,
-         t->scale, t->idiom, t->dark, a.kind, a.width, a.height, a.scale, a.format, a.rendering_mode, a.cap_top, a.cap_left,
-         a.cap_bottom, a.cap_right, a.resizable ? a.tile : -1, a.align_top, a.align_left, a.align_bottom, a.align_right, a.file, h,
-         what);
+  printf(
+      "%s @%d idiom %d dark %d: kind %d %dx%d scale %d %s mode %d caps %g %g %g %g tile %d align %g %g %g %g %s | %08x "
+      "%s\n",
+      name, t->scale, t->idiom, t->dark, a.kind, a.width, a.height, a.scale, a.format, a.rendering_mode, a.cap_top,
+      a.cap_left, a.cap_bottom, a.cap_right, a.resizable ? a.tile : -1, a.align_top, a.align_left, a.align_bottom,
+      a.align_right, a.file, h, what);
 }
 
 static int car(const uint8_t *b, size_t n, int limit) {

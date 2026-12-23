@@ -3,7 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint32_t rd32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t rd32(const uint8_t *p) {
+  return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
 static uint64_t rd64(const uint8_t *p) { return rd32(p) | (uint64_t)rd32(p + 4) << 32; }
 
 // Output so far, shared by the blocks of a stream: matches may reach back into earlier blocks.
@@ -257,7 +259,9 @@ static size_t fse_block(Out *o, const uint8_t *s, size_t n, int v2, Scratch *t) 
   int mt = fse_table(t->m, M_STATES, f + L_SYMBOLS, M_SYMBOLS, m_extra);
   int dt = fse_table(t->d, D_STATES, f + L_SYMBOLS + M_SYMBOLS, D_SYMBOLS, d_extra);
   int litt = fse_table(t->lit, LIT_STATES, f + L_SYMBOLS + M_SYMBOLS + D_SYMBOLS, LIT_SYMBOLS, NULL);
-  if (lt < 0 || mt < 0 || dt < 0 || litt < 0 || (h.matches && (lt != 1 || mt != 1 || dt != 1)) || (h.literals && litt != 1)) return 0;
+  if (lt < 0 || mt < 0 || dt < 0 || litt < 0 || (h.matches && (lt != 1 || mt != 1 || dt != 1)) ||
+      (h.literals && litt != 1))
+    return 0;
 
   const uint8_t *p = s + h.size;
   Bits b = {p, (size_t)h.literal_bytes * 8, 0};
@@ -384,7 +388,8 @@ static int symbol(In *in, const Huffman *h) {
 static int inflate_codes(Out *o, In *in, const Huffman *literals, const Huffman *distances) {
   static const uint16_t length_base[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
                                            31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
-  static const uint8_t length_extra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+  static const uint8_t length_extra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+                                           2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
   for (;;) {
     int s = symbol(in, literals);
     if (s < 0) return 0;

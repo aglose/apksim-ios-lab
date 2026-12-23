@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Reads and writes nibs (NIBArchive) and storyboards, for test apps on a machine without Xcode.
 
-An app's apps/<Name>/resources.py describes what Interface Builder would hold; build.py calls it (see "Test resources" there):
+An app's apps/<Name>/resources.py describes what Interface Builder would hold; build.py calls it (see "Test resources"
+there):
 
     def build(app, nib, car):                    # the .app folder, this module, make_car
         title = nib.label("Hello", (20, 100, 280, 30))
@@ -11,13 +12,14 @@ An app's apps/<Name>/resources.py describes what Interface Builder would hold; b
         first.outlet("titleLabel", title)
         sb.write(app)
 
-An object is Obj(class, {key: value}) with the keys a real nib has. Values: None, bool, int, float (F(x): 32 bits), str, bytes,
-geometry (rect, point, size, insets), list, dict, Obj. What real nibs hold was learnt from the nibs of published apps; keys
-that none of them had are marked "unverified" where they are used.
+An object is Obj(class, {key: value}) with the keys a real nib has. Values: None, bool, int, float (F(x): 32 bits), str,
+bytes, geometry (rect, point, size, insets), list, dict, Obj. What real nibs hold was learnt from the nibs of published
+apps; keys that none of them had are marked "unverified" where they are used.
 
     make_nib.py FILE.nib...      prints the objects
-    make_nib.py --check FILE...  reads each nib, writes it again and compares: the writer knows all that the reader found
+    make_nib.py --check FILE...  reads each nib, writes it again and compares: does the writer know it all?
 """
+
 import pathlib
 import plistlib
 import struct
@@ -56,7 +58,8 @@ def varint(n):
 
 
 class File:
-    """What a nib holds: objects [(class, first value, count)], values [(key, type, value)], classes [(name, fallbacks)]."""
+    """What a nib holds: objects [(class, first value, count)], values [(key, type, value)], classes [(name,
+    fallbacks)]."""
 
     def __init__(self, objects, values, classes, version=9, tail=b""):
         self.objects, self.values, self.classes, self.version, self.tail = objects, values, classes, version, tail
@@ -75,7 +78,9 @@ class File:
 def read(b):
     if b[:10] != b"NIBArchive":
         raise Bad("not a NIBArchive")
-    one, version, n_objects, p, n_keys, at_keys, n_values, at_values, n_classes, at_classes = struct.unpack_from("<10I", b, 10)
+    one, version, n_objects, p, n_keys, at_keys, n_values, at_values, n_classes, at_classes = struct.unpack_from(
+        "<10I", b, 10
+    )
     if one != 1:
         raise Bad("format")
     objects, keys, values, classes = [], [], [], []
@@ -131,8 +136,10 @@ def write(f):
             values += struct.pack(NUMBERS[kind], value)
         elif kind == DATA:
             values += varint(len(value)) + value
-    classes = b"".join(varint(len(n.encode()) + 1) + varint(len(e)) + struct.pack(f"<{len(e)}i", *e) + n.encode() + b"\0"
-                       for n, e in f.classes)
+    classes = b"".join(
+        varint(len(n.encode()) + 1) + varint(len(e)) + struct.pack(f"<{len(e)}i", *e) + n.encode() + b"\0"
+        for n, e in f.classes
+    )
     parts += [bytes(values), classes]
     counts = [len(f.objects), len(keys), len(f.values), len(f.classes)]
     at, header = 50, []
@@ -228,7 +235,9 @@ class Encoder:
         if isinstance(v, bool):
             return key, TRUE if v else FALSE, None
         if isinstance(v, int):
-            kind = INT8 if -128 <= v < 128 else INT16 if -32768 <= v < 32768 else INT32 if -2**31 <= v < 2**31 else INT64
+            kind = (
+                INT8 if -128 <= v < 128 else INT16 if -32768 <= v < 32768 else INT32 if -(2**31) <= v < 2**31 else INT64
+            )
             return key, kind, v
         if isinstance(v, float):
             return key, FLOAT if isinstance(v, F) else DOUBLE, float(v)
@@ -265,7 +274,9 @@ class Nib:
             list(top), list(connections), [], [], [], {}
 
     def outlet(self, label, to, source=OWNER):
-        self.connections.append(Obj("UIRuntimeOutletConnection", {"UILabel": label, "UISource": source, "UIDestination": to}))
+        self.connections.append(
+            Obj("UIRuntimeOutletConnection", {"UILabel": label, "UISource": source, "UIDestination": to})
+        )
         return self
 
     def collection(self, label, to, source=OWNER, adds=False, kind="NSArray"):
@@ -296,24 +307,61 @@ class Nib:
 
     def vary(self, o, path, records):
         """Values by size class: {(width, height): value}, 0 for any."""
-        self.traits.append(Obj("_UIAttributeTraitStorage", {"UIObject": o, "UIKeyPath": path, "UIRecords": [
-            Obj("_UIAttributeTraitStorageRecord", {
-                "UITraitCollection": traits(*k) if any(k) else None,
-                "UIValue": Obj("_NSLayoutConstraintConstant", {"UISymbolicConstant": None, "UINumericConstant": float(v)})
-                if path == "encodedConstant" else boxed(v)})
-            for k, v in records.items()]}))
+        self.traits.append(
+            Obj(
+                "_UIAttributeTraitStorage",
+                {
+                    "UIObject": o,
+                    "UIKeyPath": path,
+                    "UIRecords": [
+                        Obj(
+                            "_UIAttributeTraitStorageRecord",
+                            {
+                                "UITraitCollection": traits(*k) if any(k) else None,
+                                "UIValue": (
+                                    Obj(
+                                        "_NSLayoutConstraintConstant",
+                                        {"UISymbolicConstant": None, "UINumericConstant": float(v)},
+                                    )
+                                    if path == "encodedConstant"
+                                    else boxed(v)
+                                ),
+                            },
+                        )
+                        for k, v in records.items()
+                    ],
+                },
+            )
+        )
         return self
 
     def vary_members(self, view, path, records):
-        """Which constraints ("traitStorageConstraints") or subviews ("traitStorageSubviews"): {(w, h): (added, removed)}."""
+        """Which constraints ("traitStorageConstraints") or subviews ("traitStorageSubviews"): {(w, h): (added,
+        removed)}."""
         everything = []
         for added, removed in records.values():
             everything += [x for x in [*added, *removed] if not any(x is y for y in everything)]
-        self.traits.append(Obj("_UIRelationshipTraitStorage", {
-            "UIObject": view, "UIKeyPath": path, "UIRelationshipCandidates": everything,
-            "UIRecords": [Obj("_UIRelationshipTraitStorageRecord", {
-                "UITraitCollection": traits(*k) if any(k) else None, "UIAddedObjects": list(a), "UIRemovedObjects": list(r)})
-                for k, (a, r) in records.items()]}))
+        self.traits.append(
+            Obj(
+                "_UIRelationshipTraitStorage",
+                {
+                    "UIObject": view,
+                    "UIKeyPath": path,
+                    "UIRelationshipCandidates": everything,
+                    "UIRecords": [
+                        Obj(
+                            "_UIRelationshipTraitStorageRecord",
+                            {
+                                "UITraitCollection": traits(*k) if any(k) else None,
+                                "UIAddedObjects": list(a),
+                                "UIRemovedObjects": list(r),
+                            },
+                        )
+                        for k, (a, r) in records.items()
+                    ],
+                },
+            )
+        )
         return self
 
     def data(self):
@@ -337,10 +385,20 @@ class Nib:
         proxies = [OWNER, RESPONDER]
         lists = [Obj("_UITraitStorageList", {"UITopLevelObject": self.top[0], "UITraitStorages": self.traits,
                                              "UIDescendants": []})] if self.traits else []
-        encoder.number_of(Obj("NSObject", {
-            "UINibTopLevelObjectsKey": proxies + self.top, "UINibObjectsKey": proxies + objects,
-            "UINibConnectionsKey": self.connections, "UINibVisibleWindowsKey": [], "UINibAccessibilityConfigurationsKey": self.accessibility,
-            "UINibTraitStorageListsKey": lists, "UINibKeyValuePairsKey": self.pairs}))
+        encoder.number_of(
+            Obj(
+                "NSObject",
+                {
+                    "UINibTopLevelObjectsKey": proxies + self.top,
+                    "UINibObjectsKey": proxies + objects,
+                    "UINibConnectionsKey": self.connections,
+                    "UINibVisibleWindowsKey": [],
+                    "UINibAccessibilityConfigurationsKey": self.accessibility,
+                    "UINibTraitStorageListsKey": lists,
+                    "UINibKeyValuePairsKey": self.pairs,
+                },
+            )
+        )
         return write(encoder.file())
 
     def write(self, app, name):
@@ -349,8 +407,18 @@ class Nib:
         path.write_bytes(self.data())
 
 
-PLAIN = {"UIProxyObject", "UIColor", "UIFont", "UIFontDescriptor", "UIImageNibPlaceholder", "UIButtonContent", "UISegment",
-         "UITapRecognizer", "UITraitCollection", "UINib"}
+PLAIN = {
+    "UIProxyObject",
+    "UIColor",
+    "UIFont",
+    "UIFontDescriptor",
+    "UIImageNibPlaceholder",
+    "UIButtonContent",
+    "UISegment",
+    "UITapRecognizer",
+    "UITraitCollection",
+    "UINib",
+}
 
 
 def boxed(v):
@@ -372,8 +440,17 @@ def traits(width=0, height=0):
 
 # ---- Views ----
 def color(name=None, r=0.0, g=0.0, b=0.0, a=1.0):
-    values = {"UIColorComponentCount": 4, "UIRed": F(r), "UIGreen": F(g), "UIBlue": F(b), "UIAlpha": F(a), "UIRed-Double": float(r),
-              "UIGreen-Double": float(g), "UIBlue-Double": float(b), "UIAlpha-Double": float(a)}
+    values = {
+        "UIColorComponentCount": 4,
+        "UIRed": F(r),
+        "UIGreen": F(g),
+        "UIBlue": F(b),
+        "UIAlpha": F(a),
+        "UIRed-Double": float(r),
+        "UIGreen-Double": float(g),
+        "UIBlue-Double": float(b),
+        "UIAlpha-Double": float(a),
+    }
     return Obj("UIColor", {**({"UISystemColorName": name} if name else {}), **values})
 
 
@@ -406,8 +483,16 @@ def custom(o, cls):
 
 def view(frame, subviews=(), cls="UIView", background=None, autolayout=False, constraints=(), **more):
     x, y, w, h = frame
-    o = Obj(cls, {"UIBounds": rect(0.0, 0.0, w, h), "UICenter": point(x + w / 2, y + h / 2), "UIAutoresizeSubviews": True,
-                  "UIAutoresizingMask": 0, "UIOpaque": True})
+    o = Obj(
+        cls,
+        {
+            "UIBounds": rect(0.0, 0.0, w, h),
+            "UICenter": point(x + w / 2, y + h / 2),
+            "UIAutoresizeSubviews": True,
+            "UIAutoresizingMask": 0,
+            "UIOpaque": True,
+        },
+    )
     if subviews:
         o.values["UISubviews"] = list(subviews)
     if background:
@@ -422,22 +507,43 @@ def view(frame, subviews=(), cls="UIView", background=None, autolayout=False, co
 
 def label(string, frame=(0, 0, 0, 0), points=17.0, **more):
     kind = more.pop("font", None) or font(points)
-    base = {"UIContentMode": 7, "UIUserInteractionDisabled": True, "UIText": string, "UIFont": kind,
-            "UITextColor": color("darkTextColor"), "UIShadowOffset": size(0.0, -1.0), "UITextAlignment": 4, "UIOpaque": False,
-            "UIViewContentHuggingPriority": "{251, 251}"}
+    base = {
+        "UIContentMode": 7,
+        "UIUserInteractionDisabled": True,
+        "UIText": string,
+        "UIFont": kind,
+        "UITextColor": color("darkTextColor"),
+        "UIShadowOffset": size(0.0, -1.0),
+        "UITextAlignment": 4,
+        "UIOpaque": False,
+        "UIViewContentHuggingPriority": "{251, 251}",
+    }
     return view(frame, cls="UILabel", **{**base, **more})
 
 
 def button(title, frame=(0, 0, 0, 0), kind=1, contents=None, **more):
     states = contents or {0: {"UITitle": title}}
-    return view(frame, cls="UIButton", **{
-        "UIOpaque": False, "UIButtonType": kind, "UIFont": font(15.0), "UIButtonStatefulContent": {
-            s: Obj("UIButtonContent", {"UIShadowColor": color(r=.5, g=.5, b=.5), **c}) for s, c in states.items()}, **more})
+    return view(
+        frame,
+        cls="UIButton",
+        **{
+            "UIOpaque": False,
+            "UIButtonType": kind,
+            "UIFont": font(15.0),
+            "UIButtonStatefulContent": {
+                s: Obj("UIButtonContent", {"UIShadowColor": color(r=0.5, g=0.5, b=0.5), **c}) for s, c in states.items()
+            },
+            **more,
+        },
+    )
 
 
 def image_view(picture, frame=(0, 0, 0, 0), mode=0, **more):
-    return view(frame, cls="UIImageView", **{"UIContentMode": mode, "UIUserInteractionDisabled": True, "UIImage": picture,
-                                             "UIOpaque": False, **more})
+    return view(
+        frame,
+        cls="UIImageView",
+        **{"UIContentMode": mode, "UIUserInteractionDisabled": True, "UIImage": picture, "UIOpaque": False, **more},
+    )
 
 
 def text_field(placeholder, frame=(0, 0, 0, 0), **more):
@@ -448,24 +554,54 @@ def text_field(placeholder, frame=(0, 0, 0, 0), **more):
 
 
 def switch(on, frame=(0, 0, 51, 31), **more):
-    return view(frame, cls="UISwitch", **{"UIOpaque": False, "UISwitchEnabled": True, **({"UISwitchOn": True} if on else {}), **more})
+    return view(
+        frame,
+        cls="UISwitch",
+        **{"UIOpaque": False, "UISwitchEnabled": True, **({"UISwitchOn": True} if on else {}), **more},
+    )
 
 
 def slider(value, low=0.0, high=1.0, frame=(0, 0, 0, 0), **more):
-    return view(frame, cls="UISlider", **{"UIOpaque": False, "UIValue": F(value), "UIMinValue": F(low), "UIMaxValue": F(high), **more})
+    return view(
+        frame,
+        cls="UISlider",
+        **{"UIOpaque": False, "UIValue": F(value), "UIMinValue": F(low), "UIMaxValue": F(high), **more},
+    )
 
 
 def segments(titles, selected=0, frame=(0, 0, 0, 0), **more):
-    return view(frame, cls="UISegmentedControl", **{
-        "UIOpaque": False, "UISelectedSegmentIndex": selected,
-        "UISegments": [Obj("UISegment", {"UISegmentInfo": t, "UISegmentPosition": i}) for i, t in enumerate(titles)], **more})
+    return view(
+        frame,
+        cls="UISegmentedControl",
+        **{
+            "UIOpaque": False,
+            "UISelectedSegmentIndex": selected,
+            "UISegments": [
+                Obj("UISegment", {"UISegmentInfo": t, "UISegmentPosition": i}) for i, t in enumerate(titles)
+            ],
+            **more,
+        },
+    )
 
 
 def stack(arranged, vertical=False, spacing=0.0, alignment=0, distribution=0, frame=(0, 0, 0, 0), **more):
-    return view(frame, arranged, "UIStackView", **{
-        "UIOpaque": False, "UIStackViewAxis": int(vertical), "UIStackViewDistribution": distribution, "UIStackViewAlignment": alignment,
-        "UIStackViewSpacing": float(spacing), "UIStackViewBaselineRelative": False, "UIStackViewLayoutMarginsRelative": False,
-        "UIStackViewArrangedSubviews": list(arranged), "UIViewLayoutMargins": insets(0.0, 0.0, 0.0, 0.0), **more})
+    return view(
+        frame,
+        arranged,
+        "UIStackView",
+        **{
+            "UIOpaque": False,
+            "UIStackViewAxis": int(vertical),
+            "UIStackViewDistribution": distribution,
+            "UIStackViewAlignment": alignment,
+            "UIStackViewSpacing": float(spacing),
+            "UIStackViewBaselineRelative": False,
+            "UIStackViewLayoutMarginsRelative": False,
+            "UIStackViewArrangedSubviews": list(arranged),
+            "UIViewLayoutMargins": insets(0.0, 0.0, 0.0, 0.0),
+            **more,
+        },
+    )
 
 
 def scroll_view(frame, subviews=(), cls="UIScrollView", **more):
@@ -490,19 +626,29 @@ def tap(taps=1, touches=1):
 
 
 def safe_area(owner):
-    guide = Obj("UILayoutGuide", {"UILayoutGuideIdentifier": "UIViewSafeAreaLayoutGuide", "UILayoutGuideOwningView": owner})
+    guide = Obj(
+        "UILayoutGuide", {"UILayoutGuideIdentifier": "UIViewSafeAreaLayoutGuide", "UILayoutGuideOwningView": owner}
+    )
     owner.values.setdefault("UIViewLayoutGuides", []).append(guide)
     return guide
 
 
-ATTRIBUTES = {n: i + 1 for i, n in enumerate(
-    "left right top bottom leading trailing width height centerX centerY lastBaseline firstBaseline leftMargin rightMargin "
-    "topMargin bottomMargin leadingMargin trailingMargin centerXMargins centerYMargins".split())}
+ATTRIBUTES = {
+    n: i + 1
+    for i, n in enumerate(
+        "left right top bottom leading trailing width height centerX centerY lastBaseline firstBaseline leftMargin "
+        "rightMargin topMargin bottomMargin leadingMargin trailingMargin centerXMargins centerYMargins".split()
+    )
+}
 
 
 def constraint(first, attribute, second=None, attribute2=None, constant=0.0, multiplier=1.0, relation=0, priority=1000,
                identifier=None):
-    values = {"NSFirstItem": first, "NSFirstAttribute": ATTRIBUTES[attribute], "NSFirstAttributeV2": ATTRIBUTES[attribute]}
+    values = {
+        "NSFirstItem": first,
+        "NSFirstAttribute": ATTRIBUTES[attribute],
+        "NSFirstAttributeV2": ATTRIBUTES[attribute],
+    }
     if second is not None:
         a = ATTRIBUTES[attribute2 or attribute]
         values.update(NSSecondItem=second, NSSecondAttribute=a, NSSecondAttributeV2=a)
@@ -526,21 +672,70 @@ def pin(child, to, top=0, leading=0, bottom=0, trailing=0):
 
 
 # ---- Tables: prototype cells and fixed rows (keys unverified) ----
-def cell(identifier, content=(), frame=(0, 0, 393, 44), style=0, cls="UITableViewCell", constraints=(), **more):
-    inner = view((0, 0, frame[2], frame[3]), content, "UITableViewCellContentView", constraints=constraints,
+def cell(identifier, content=(), frame=(0, 0, 393, 44), cls="UITableViewCell", constraints=(), **more):
+    """A cell of a table or (cls="UICollectionViewCell") a collection view. constraints: may name the content view
+    "content"."""
+    table_cell = cls == "UITableViewCell"
+    inner = view((0, 0, frame[2], frame[3]), content, "UITableViewCellContentView" if table_cell else "UIView",
                  **{"UIMultipleTouchEnabled": True, "UIClipsToBounds": True, "UIOpaque": False})
-    return view(frame, [inner], cls, **{"UIContentView": inner, "UIReuseIdentifier": identifier, "UITableViewCellStyle": style, **more})
+    for k in constraints:
+        k.values = {key: inner if v == "content" else v for key, v in k.values.items()}
+    inner.values["UIViewAutolayoutConstraints"] = list(constraints) or None
+    return view(frame, [inner], cls, **{"UIContentView": inner, "UIReuseIdentifier": identifier,
+                                        **({"UITableViewCellStyle": 0} if table_cell else {}), **more})
 
 
 def table(frame, style=0, cls="UITableView", **more):
-    return scroll_view(frame, cls=cls, **{
-        "UIStyle": style, "UITableViewStyle": style, "UISeparatorStyle": 1, "UIRowHeight": F(-1), "UIEstimatedRowHeight": F(-1),
-        "UISectionHeaderHeight": F(-1), "UISectionFooterHeight": F(-1), "UIAlwaysBounceVertical": True,
-        "UIBackgroundColor": color("systemBackgroundColor"), **more})
+    return scroll_view(
+        frame,
+        cls=cls,
+        **{
+            "UIStyle": style,
+            "UITableViewStyle": style,
+            "UISeparatorStyle": 1,
+            "UIRowHeight": F(-1),
+            "UIEstimatedRowHeight": F(-1),
+            "UISectionHeaderHeight": F(-1),
+            "UISectionFooterHeight": F(-1),
+            "UIAlwaysBounceVertical": True,
+            "UIBackgroundColor": color("systemBackgroundColor"),
+            **more,
+        },
+    )
+
+
+def flow_layout(item=(50.0, 50.0), line=10.0, between=10.0, header=(0.0, 0.0), inset=(0.0, 0.0, 0.0, 0.0)):
+    return Obj(
+        "UICollectionViewFlowLayout",
+        {
+            "UILineSpacing": F(line),
+            "UIInteritemSpacing": F(between),
+            "UIItemSize": size(*item),
+            "UIEstimatedItemSize": size(0.0, 0.0),
+            "UIHeaderReferenceSize": size(*header),
+            "UISectionInset": insets(*inset),
+            "UIScrollDirection": 0,
+        },
+    )
+
+
+def collection(frame, layout, **more):
+    return scroll_view(
+        frame,
+        cls="UICollectionView",
+        **{
+            "UICollectionLayout": layout,
+            "UIBackgroundColor": color("systemBackgroundColor"),
+            "UIAlwaysBounceVertical": True,
+            **more,
+        },
+    )
 
 
 def nested(nib):
-    return Obj("UINib", {"captureEnclosingNIBBundleOnDecode": True, "archiveData": Obj("NSData", {"NS.bytes": nib.data()})})
+    return Obj(
+        "UINib", {"captureEnclosingNIBBundleOnDecode": True, "archiveData": Obj("NSData", {"NS.bytes": nib.data()})}
+    )
 
 
 def fixed_rows(*sections):
@@ -568,8 +763,8 @@ def tab_item(title, picture=None, selected=None, **more):
 
 
 class Scene:
-    """One controller with its view. Connections are made as in Interface Builder, with the controller as OWNER; which of
-    the two nibs (the scene's or its view's) they belong to is worked out here."""
+    """One controller with its view. Connections are made as in Interface Builder, with the controller as OWNER; which
+    of the two nibs (the scene's or its view's) they belong to is worked out here."""
 
     def __init__(self, board, name, vc, root):
         self.board, self.name, self.vc, self.root, self.segues = board, name, vc, root, []
@@ -600,15 +795,20 @@ class Scene:
         self.scene_connections.append(("action", item, selector, self.vc))
         return self
 
-    def segue(self, kind, to=None, identifier=None, source=None, events=TOUCH_UP_INSIDE, label=None, container=None, **more):
-        """kind: Show, ShowDetail, Embed (as real storyboards have them); Push, Modal, Presentation, PopoverPresentation,
-        Unwind (keys unverified). source: the control or gesture recognizer in the view, a bar item, or a cell."""
+    def segue(
+        self, kind, to=None, identifier=None, source=None, events=TOUCH_UP_INSIDE, label=None, container=None, **more
+    ):
+        """kind: Show, ShowDetail, Embed (as real storyboards have them); Push, Modal, Presentation,
+        PopoverPresentation, Unwind (keys unverified). source: the control or gesture recognizer in the view, a bar
+        item, or a cell."""
         values = {"UIIdentifier": identifier} if identifier else {}
         name = {"ShowDetail": "Show"}.get(kind, kind)
         if to:
             values["UIDestinationViewControllerIdentifier"] = to
         if name == "Show":
-            values["UIActionName"] = "showDetailViewController:sender:" if kind == "ShowDetail" else "showViewController:sender:"
+            values["UIActionName"] = (
+                "showDetailViewController:sender:" if kind == "ShowDetail" else "showViewController:sender:"
+            )
         if kind == "Embed":
             values.update(UIPerformOnViewLoad=True, UIContainerView=None)
         values.update(more)
@@ -623,6 +823,23 @@ class Scene:
             self.scene_connections.append(("action", source, "perform:", template))
         elif source is not None:
             self.view_nib.action(source, "perform:", template, events if "Gesture" not in source.cls else 0)
+        return self
+
+    def prototype(self, row, segue=None, kind=None, **outlets):
+        """A prototype cell of the scene's table or collection view, or with a kind a header or footer of the latter;
+        the keys are unverified. segue: one of the scene's, for the cell's selection."""
+        name, nib = row.values["UIReuseIdentifier"], Nib([row])
+        for label, o in outlets.items():
+            nib.outlet(label, o, row)
+        words = ("UITableViewCellPrototypeNibs", "UITableViewCellPrototypeNibExternalObjects")
+        if "UICollectionLayout" in self.root.values:
+            words = ("UICollectionViewCellNibDict", "UICollectionViewCellPrototypeNibExternalObjects")
+        if kind:
+            name, words = f"{kind}/{name}", ("UICollectionViewSupplementaryViewNibDict", None)
+        if segue:
+            nib.outlet("selectionSegueTemplate", proxy("UpstreamPlaceholder-segue"), row)
+            self.root.values.setdefault(words[1], {})[name] = {"UpstreamPlaceholder-segue": segue}
+        self.root.values.setdefault(words[0], {})[name] = nested(nib)
         return self
 
     def prepare(self):
@@ -661,9 +878,13 @@ class Storyboard:
     def container(self, name, base, scenes, bar=None, cls=None, **more):
         """A UINavigationController or UITabBarController with the scenes whose controllers it starts with."""
         vcs = [s.vc for s in scenes]
-        key, bar_cls = ("UINavigationBar", "UINavigationBar") if base == "UINavigationController" else ("UITabBar", "UITabBar")
+        key, bar_cls = (
+            ("UINavigationBar", "UINavigationBar") if base == "UINavigationController" else ("UITabBar", "UITabBar")
+        )
         bar = bar or view((0, 0, 393, 44 if key == "UINavigationBar" else 49), cls=bar_cls)
-        s = self.scene(name, controller(cls or base, base, UIViewControllers=vcs, UIChildViewControllers=vcs, **{key: bar}, **more))
+        s = self.scene(
+            name, controller(cls or base, base, UIViewControllers=vcs, UIChildViewControllers=vcs, **{key: bar}, **more)
+        )
         s.children = list(scenes)
         return s
 

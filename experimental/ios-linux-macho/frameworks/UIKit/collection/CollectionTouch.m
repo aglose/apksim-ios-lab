@@ -65,6 +65,7 @@
         [d collectionView:self didDeselectItemAtIndexPath:p];
     }
   [self _apxSelect:path];
+  apx_cell_segue([self cellForItemAtIndexPath:path], NO);
   if ([d respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
     [d collectionView:self didSelectItemAtIndexPath:path];
   if (self.editing || ![d respondsToSelector:@selector(collectionView:performPrimaryActionForItemAtIndexPath:)]) return;

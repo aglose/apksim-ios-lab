@@ -228,7 +228,7 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
   if (!a) [target setValue:value forUndefinedKey:key];
   else if (a->kind == METHOD)
     set_by_method(target, a->sel, class_getMethodImplementation([target class], a -> sel), a->type, value);
-  else object_setIvar(target, a->ivar, [value retain]);
+  else object_setIvarWithStrongDefault(target, a->ivar, value);
 }
 @implementation NSKeyValueMutableArray
 - (void)dealloc { [_target release]; [_key release]; [super dealloc]; }
@@ -338,6 +338,7 @@ static void __attribute__((noreturn)) undefined(id self, NSString *key, const ch
   const Access *a = key ? access_to(object_getClass(self), key, NO) : NULL;
   if (!a) return [self valueForUndefinedKey:key];
   if (a->kind == METHOD) return get_by_method(self, a->sel, a->type);
+  if (a->kind == IVAR && *a->type == '@') return [[object_getIvar(self, a->ivar) retain] autorelease];
   if (a->kind == IVAR) return box((char *)self + ivar_getOffset(a->ivar), a->type);
   return collection_proxy(self, a);
 }
@@ -349,7 +350,7 @@ static void __attribute__((noreturn)) undefined(id self, NSString *key, const ch
   BOOL tell = APXIsObserved(self) && [[self class] automaticallyNotifiesObserversForKey:key];
   if (tell) [self willChangeValueForKey:key];
   void *p = (char *)self + ivar_getOffset(a->ivar);
-  if (*a->type == '@') { id old = *(id *)p; *(id *)p = [value retain]; [old release]; }
+  if (*a->type == '@') object_setIvarWithStrongDefault(self, a->ivar, value);  // a weak one, such as an outlet, stays weak
   else unbox(value, a->type, p);
   if (tell) [self didChangeValueForKey:key];
 }

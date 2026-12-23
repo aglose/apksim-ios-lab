@@ -53,7 +53,7 @@ int apx_car_find(const ApxCar *car, const char *name, ApxCarWant want, const Apx
 uint8_t *apx_car_pixels(ApxCar *car, const ApxCarAsset *asset, const char **why);
 
 typedef struct {
-  int space;          // 1 sRGB, 3 Display P3, 2 gray gamma 2.2, 4 extended sRGB, 5 extended linear sRGB, 6 extended gray
+  int space;  // 1 sRGB, 3 Display P3, 2 gray gamma 2.2, 4 extended sRGB, 5 extended linear sRGB, 6 extended gray
   int count;
   double components[5];  // the last one is alpha
   char system_name[64];  // "" or the system colour this stands for, such as "systemBackgroundColor"

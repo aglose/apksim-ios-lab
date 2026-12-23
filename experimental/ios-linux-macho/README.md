@@ -53,7 +53,8 @@ uses are listed as well. A test can assert that the list is empty; `tests/run.py
     the frameworks.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
 - `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
-  smaller system frameworks. Apps bind to it as they would to Apple's.
+  smaller system frameworks. Apps bind to it as they would to Apple's. `UIKit/resources/` reads asset catalogs
+  (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards; `tests/resources.py` feeds the readers damaged files.
 - `sdk/include/`: the headers that the frameworks and the test apps are compiled against.
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
@@ -74,6 +75,7 @@ python3 build.py                      # host, frameworks, apps; needs clang and 
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 python3 tests/loader.py 4000                                                      # damaged files
+python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
 under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.
@@ -84,5 +86,6 @@ The `test` stage of the Dockerfile holds the runner, the apps and their checks; 
 `scripts/ios-linux-e2e-check.py RUNNER` runs the launcher, `mcp.py`, `crawl.py` and `apksim serve` with this runner.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
-can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. `build.py` says which other files
-change the build.
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. Storyboards, nibs and `Assets.car`
+are written without Xcode by a `resources.py` in the app's folder, with `tests/tools/make_nib.py` and `make_car.py` (they
+describe how; `apps/CheckStoryboard`, `apps/CheckAssets`). `build.py` says which other files change the build.
