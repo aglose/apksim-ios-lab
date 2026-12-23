@@ -25,6 +25,8 @@ const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode
   BOOL _invalid;
 }
 - (void)apxFire;
+- (nullable instancetype)initWithFireDate:(NSDate *)date interval:(NSTimeInterval)ti target:(nullable id)t
+                                selector:(nullable SEL)s userInfo:(nullable id)ui repeats:(BOOL)rep;
 @end
 @interface __CFRunLoopSource : NSObject {
   @package
