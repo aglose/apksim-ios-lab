@@ -9,7 +9,7 @@ Exercises real multi-process flows end-to-end using APKSIM_IOS_RUNNER=scripts/io
        verify binary JPEG frames stream over WebSocket and cache reuse on second start
      - Full "With its data" handoff: mutate state + write sentinel file into first iOS session's
        container, trigger WebSocket `handoff` (`export-data` -> `SlotPack.wrapContainer` ->
-       `GET /api/beam/data` -> `SlotPack.unpack` -> `import-data` on target session), and verify
+       `GET /api/beam/data` -> `SlotPack.unpack` -> the target session's data slot), and verify
        both the sentinel file and mutated UI state appear inside the target session's container
   2. Live `Serve --inspect-network` + `StandaloneProxy` HTTP & HTTPS MITM + HAR record & replay E2E:
      - Serve `--inspect-network` spawns StandaloneProxy, passes `--ios-net-proxy` + `--ios-ca-cert`,
@@ -34,6 +34,7 @@ import http.client
 import http.server
 import json
 import os
+import pathlib
 import plistlib
 import re
 import shutil
@@ -544,7 +545,7 @@ def test_serve_beam_and_handoff(tmp, sim_zip, dev_ipa):
 
         # 1e. "With its data" handoff E2E on SimApp.app.zip:
         #     Start on Serve -> mutate UI + write sentinel file into container -> send `handoff`
-        #     -> beam agent fetches /api/beam/data -> target runner receives `import-data` -> verify!
+        #     -> beam agent fetches /api/beam/data -> target runner starts on it -> verify!
         ws_src = WsClient(sp, f"/ws?app={u2['id']}&codec=jpeg", origin=S)
         handoff_msg = {}
         try:
@@ -646,9 +647,13 @@ def test_serve_beam_and_handoff(tmp, sim_zip, dev_ipa):
                     sp_path = os.path.join(dst_data_dir, "Documents", "handoff_sentinel.txt")
                     got_val = open(sp_path, encoding="utf-8").read() if os.path.isfile(sp_path) else None
                     check(sentinel_found and got_val == "ios-beam-handoff-verified-9911",
-                          f"target iOS container received Documents/handoff_sentinel.txt via import-data (got={got_val!r}, dir={dst_data_dir})")
+                          f"target iOS container received Documents/handoff_sentinel.txt (got={got_val!r}, dir={dst_data_dir})")
                     check("Count: 1" in dst_nodes and "handoff-marker-77" in dst_nodes,
                           f"target iOS session restored mutated UI state from imported container ({dst_nodes[:140]})")
+                    # The runner starts the app in the slot the data was unpacked into: no import under the running app.
+                    log = "".join(p.read_text(errors="replace") for p in pathlib.Path(beam_state).rglob("*.log"))
+                    check("[serve] iOS data: the app started in the slot" in log and "iOS import-data" not in log,
+                          "nothing was imported under the app, which started on its data")
             finally:
                 ws_dst.close()
     finally:
