@@ -19,9 +19,27 @@ typedef struct {
   bool fresh;                // If true, uninstalls previous app data slot before install
   const char *net_proxy;     // Optional HOST:PORT passed to app env + simulator proxy
   const char *ca_cert_path;  // Optional PEM root CA installed via simctl keychain
+  bool no_network;           // Start the app with its URL loading offline
+  bool full_profile;         // Needs every daemon: reboots a simulator an earlier run put on a diet
 } ApksimSimPoolConfig;
 
-// Opens or creates a headless pooled simulator matching cfg->device_name and boots it.
+// What a run leaves behind in the warm simulator. Kept in the simulator's lock file, so the next run
+// (also after a crash) knows what to undo.
+enum {
+  APKSIM_SIM_READY = 1u << 0,  // bootstatus finished since the last boot
+  APKSIM_SIM_DIET = 1u << 1,
+  APKSIM_SIM_PROXY = 1u << 2,
+  APKSIM_SIM_APPEARANCE = 1u << 3,
+  APKSIM_SIM_LOCALE = 1u << 4,
+  APKSIM_SIM_TIMEZONE = 1u << 5,
+  APKSIM_SIM_LOCATION = 1u << 6,
+  APKSIM_SIM_BIOMETRICS = 1u << 7,
+};
+bool sim_pool_state(const ApksimSimPool *pool, unsigned flag);
+void sim_pool_set_state(ApksimSimPool *pool, unsigned flag, bool on);
+
+// Opens or creates a headless pooled simulator matching cfg->device_name and boots it. The simulator
+// is locked for this process until sim_pool_release: a concurrent run gets another one.
 // Returns NULL on failure (writes diagnostic into err_buf).
 ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, size_t err_cap);
 
@@ -57,12 +75,17 @@ bool sim_pool_app_container(const ApksimSimPool *pool,
                             char *out_path,
                             size_t out_cap);
 
-// Configures CA cert and HTTP proxy on the booted simulator (no-op if neither set).
+// Configures CA cert and HTTP proxy on the booted simulator (NULL leaves that part as it is; an empty
+// net_proxy turns the proxy off). The app sees a changed proxy from its next launch.
 bool sim_pool_configure_network(ApksimSimPool *pool,
                                 const char *net_proxy,
                                 const char *ca_cert_path,
                                 char *err_buf,
                                 size_t err_cap);
+
+// Whether launches from now on start the app offline.
+void sim_pool_set_offline(ApksimSimPool *pool, bool offline);
+bool sim_pool_offline(const ApksimSimPool *pool);
 
 // Accessors
 const char *sim_pool_dir(const ApksimSimPool *pool);
