@@ -4,8 +4,9 @@
 A method that a header declares needs an implementation. And a private method of a public class has to have `apx` in its name
 (`_apxLayOut`, or `_initApx...`, which ARC takes for an initializer): an app's subclass or category with the same selector would
 take its place, as an app's -layoutSegments once did in UISegmentedControl.
-Each header has to compile alone, as it may be the only one that a file includes. And no two places may declare the same:
-what is added to one of them later would be missing where the other is read first.
+Each header has to compile alone, as it may be the only one that a file includes. And no two places may declare the same
+protocol, category or macro: what is added to one of them later would be missing where the other is read first. (clang does
+not tell of a function, constant or type that is declared twice, nor of a method in a class and in its category.)
 """
 import collections
 import concurrent.futures

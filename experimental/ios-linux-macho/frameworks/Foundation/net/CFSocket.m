@@ -17,7 +17,7 @@ enum { READS = 3 };  // reading, accepting or data: one of them
   CFOptionFlags _types, _flags, _enabled;
   CFSocketCallBack _callback;
   CFSocketContext _context;
-  BOOL _valid, _connected;
+  BOOL _valid, _connected;  // _connected: the app knows how the connection went
   dispatch_source_t _watch[2];  // to read, to write: made when first wanted, and paused from an event until the callback was called
   BOOL _paused[2];
   atomic_uint _ready;  // CFSocketCallBackType, of what has happened
@@ -53,8 +53,8 @@ static __APXSocket *K(CFSocketRef s) { return (__bridge __APXSocket *)s; }
 // Waits for what the enabled callbacks need.
 - (void)look {
   if (!_valid || !_source) return;
-  CFOptionFlags wanted[2] = {_enabled & _types & READS, _enabled & _types & (kCFSocketWriteCallBack | kCFSocketConnectCallBack)};
-  if (!_connected && (_types & kCFSocketConnectCallBack)) wanted[1] |= kCFSocketConnectCallBack;
+  CFOptionFlags wanted[2] = {_enabled & _types & READS, _enabled & _types & kCFSocketWriteCallBack};
+  if (!_connected) wanted[1] |= _types & kCFSocketConnectCallBack;  // once: what is connected can always be written to
   for (int i = 0; i < 2; i++) {
     if (!wanted[i]) continue;
     if (!_watch[i]) {
@@ -165,6 +165,10 @@ CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTim
   int r = connect(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address)), error = r ? errno : 0;
   if (timeout < 0) {  // in the background: the connect callback says how it went, and the socket stays as it is
     fcntl(s->_fd, F_SETFL, flags);
+    if (error == EINPROGRESS) @synchronized(s) {
+      s->_connected = NO;  // another attempt may have failed before
+      [s look];
+    }
     return r && error != EINPROGRESS ? kCFSocketError : kCFSocketSuccess;
   }
   if (error == EINPROGRESS) {
@@ -176,7 +180,7 @@ CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTim
     }
   }
   fcntl(s->_fd, F_SETFL, flags);
-  if (!error) s->_connected = YES;  // which the caller knows, so that no callback says it
+  if (error != ETIMEDOUT) s->_connected = YES;  // what the caller is told here, no callback says again
   return !error ? kCFSocketSuccess : error == ETIMEDOUT ? kCFSocketTimeout : kCFSocketError;
 }
 void CFSocketInvalidate(CFSocketRef s) { @synchronized(K(s)) { [K(s) invalidate]; } }

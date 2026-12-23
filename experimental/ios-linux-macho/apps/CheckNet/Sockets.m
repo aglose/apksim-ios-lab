@@ -73,6 +73,16 @@ static void on_event(CFSocketRef s, CFSocketCallBackType type, CFDataRef address
   else if (type == kCFSocketDataCallBack) [told appendFormat:@"data %ld ", (long)CFDataGetLength(data)];
   else [told appendFormat:@"%lu ", (unsigned long)type];
 }
+// How often the run loop turns when there is nothing to do.
+static int turns_when_idle(void) {
+  __block int turns = 0;
+  CFRunLoopObserverRef o = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeSources, YES, 0, ^(CFRunLoopObserverRef me, CFRunLoopActivity what) { turns++; });
+  CFRunLoopAddObserver(CFRunLoopGetCurrent(), o, kCFRunLoopDefaultMode);
+  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+  CFRunLoopRemoveObserver(CFRunLoopGetCurrent(), o, kCFRunLoopDefaultMode);
+  CFRelease(o);
+  return turns;
+}
 // What a socket's callbacks hear when the source is on the run loop before anything is asked of the socket.
 static void source_first(void) {
   int listener = socket(AF_INET, SOCK_STREAM, 0), closed = socket(AF_INET, SOCK_STREAM, 0);
@@ -94,6 +104,7 @@ static void source_first(void) {
       {kCFSocketConnectCallBack | kCFSocketWriteCallBack, YES, -1, "connect 0 8 "},
       {kCFSocketReadCallBack, YES, -1, ""},
       {kCFSocketConnectCallBack, YES, 5, ""},
+      {kCFSocketConnectCallBack, NO, 5, ""},  // the caller was told
       {kCFSocketConnectCallBack | kCFSocketWriteCallBack, YES, 5, "8 "},
       {kCFSocketConnectCallBack, YES, -2, "connect 0 "}};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
@@ -105,14 +116,16 @@ static void source_first(void) {
     before = [told copy];
     [told setString:@""];
     CFDataRef address = (__bridge CFDataRef)(all[i].good ? good : bad);
-    if (all[i].timeout > -2) EQI(CFSocketConnectToAddress(s, address, all[i].timeout), kCFSocketSuccess);
+    if (all[i].timeout > -2) EQI(CFSocketConnectToAddress(s, address, all[i].timeout), all[i].good || all[i].timeout < 0 ? kCFSocketSuccess : kCFSocketError);
     else EQI(connect(CFSocketGetNative(s), (const struct sockaddr *)CFDataGetBytePtr(address), n), 0);
     NSString *hears = @(all[i].hears);
     if (hears.length) Wait(5, ^{ return [told hasPrefix:hears]; });
     Wait(0.1, ^{ return NO; });  // and no more
     EQ(before, @"");
-    if (all[i].good) EQ(told, hears);
+    if (all[i].good || !hears.length) EQ(told, hears);
     else OK([told hasPrefix:hears]);  // whether the end of what never began is data is not documented
+    int turns = turns_when_idle();
+    if (turns > 20) Report("Sockets.m", __LINE__, [NSString stringWithFormat:@"%d turns", turns], @"a socket that waits for nothing");
     CFSocketInvalidate(s);
     CFRelease(s);
   }
