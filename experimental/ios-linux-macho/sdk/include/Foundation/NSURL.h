@@ -3,7 +3,7 @@
 #include <Foundation/NSCharacterSet.h>
 #include <Foundation/NSDictionary.h>
 #include <Foundation/NSString.h>
-@class NSNumber, NSError;
+@class NSNumber, NSError, NSData;
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *NSURLResourceKey;
 FOUNDATION_EXPORT NSString *const NSURLFileScheme;
@@ -11,7 +11,19 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
     NSURLIsSymbolicLinkKey, NSURLIsPackageKey, NSURLIsHiddenKey, NSURLIsReadableKey, NSURLIsWritableKey,
     NSURLCreationDateKey, NSURLContentModificationDateKey, NSURLFileSizeKey, NSURLPathKey, NSURLParentDirectoryURLKey,
     NSURLIsExcludedFromBackupKey, NSURLTotalFileAllocatedSizeKey, NSURLFileAllocatedSizeKey, NSURLTypeIdentifierKey,
-    NSURLVolumeAvailableCapacityKey, NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeTotalCapacityKey;
+    NSURLVolumeAvailableCapacityKey, NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeTotalCapacityKey,
+    NSURLIsExecutableKey, NSURLContentAccessDateKey, NSURLAttributeModificationDateKey, NSURLIsVolumeKey,
+    NSURLFileResourceTypeKey, NSURLContentTypeKey;
+FOUNDATION_EXPORT NSString *const NSURLFileResourceTypeRegular, *const NSURLFileResourceTypeDirectory,
+    *const NSURLFileResourceTypeSymbolicLink, *const NSURLFileResourceTypeUnknown;
+typedef NS_OPTIONS(NSUInteger, NSURLBookmarkCreationOptions) {
+  NSURLBookmarkCreationMinimalBookmark = 1UL << 9,
+  NSURLBookmarkCreationSuitableForBookmarkFile = 1UL << 10,
+};
+typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
+  NSURLBookmarkResolutionWithoutUI = 1UL << 8,
+  NSURLBookmarkResolutionWithoutMounting = 1UL << 9,
+};
 @interface NSURL : NSObject <NSSecureCoding, NSCopying>
 - (instancetype)initFileURLWithPath:(NSString *)path
                         isDirectory:(BOOL)isDir
@@ -19,6 +31,12 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
 - (instancetype)initFileURLWithPath:(NSString *)path relativeToURL:(nullable NSURL *)baseURL;
 - (instancetype)initFileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir;
 - (instancetype)initFileURLWithPath:(NSString *)path;
+- (instancetype)initFileURLWithFileSystemRepresentation:(const char *)path
+                                            isDirectory:(BOOL)isDir
+                                          relativeToURL:(nullable NSURL *)baseURL;
++ (NSURL *)fileURLWithFileSystemRepresentation:(const char *)path
+                                   isDirectory:(BOOL)isDir
+                                 relativeToURL:(nullable NSURL *)baseURL;
 + (NSURL *)fileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir relativeToURL:(nullable NSURL *)baseURL;
 + (NSURL *)fileURLWithPath:(NSString *)path relativeToURL:(nullable NSURL *)baseURL;
 + (NSURL *)fileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir;
@@ -47,6 +65,8 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
 @property(nullable, readonly, copy) NSString *relativePath;
 @property(readonly) BOOL hasDirectoryPath;
 @property(readonly) const char *fileSystemRepresentation NS_RETURNS_INNER_POINTER;
+- (BOOL)getFileSystemRepresentation:(char *)buffer maxLength:(NSUInteger)maxBufferLength;
+@property(readonly, copy) NSData *dataRepresentation;
 @property(readonly, getter=isFileURL) BOOL fileURL;
 @property(nullable, readonly, copy) NSURL *standardizedURL;
 @property(nullable, readonly, copy) NSURL *filePathURL;
@@ -57,6 +77,22 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
                                                                  error:(NSError **)error;
 - (BOOL)setResourceValue:(nullable id)value forKey:(NSURLResourceKey)key error:(NSError **)error;
 - (BOOL)setResourceValues:(NSDictionary<NSURLResourceKey, id> *)keyedValues error:(NSError **)error;
+- (void)removeCachedResourceValueForKey:(NSURLResourceKey)key;
+- (void)removeAllCachedResourceValues;
+- (nullable NSData *)bookmarkDataWithOptions:(NSURLBookmarkCreationOptions)options
+              includingResourceValuesForKeys:(nullable NSArray<NSURLResourceKey> *)keys
+                               relativeToURL:(nullable NSURL *)relativeURL
+                                       error:(NSError **)error;
+- (nullable instancetype)initByResolvingBookmarkData:(NSData *)bookmarkData
+                                             options:(NSURLBookmarkResolutionOptions)options
+                                       relativeToURL:(nullable NSURL *)relativeURL
+                                 bookmarkDataIsStale:(BOOL *_Nullable)isStale
+                                               error:(NSError **)error;
++ (nullable instancetype)URLByResolvingBookmarkData:(NSData *)bookmarkData
+                                            options:(NSURLBookmarkResolutionOptions)options
+                                      relativeToURL:(nullable NSURL *)relativeURL
+                                bookmarkDataIsStale:(BOOL *_Nullable)isStale
+                                              error:(NSError **)error;
 - (BOOL)startAccessingSecurityScopedResource;
 - (void)stopAccessingSecurityScopedResource;
 @end
@@ -90,6 +126,8 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
 + (nullable instancetype)componentsWithURL:(NSURL *)url resolvingAgainstBaseURL:(BOOL)resolve;
 - (nullable instancetype)initWithString:(NSString *)URLString;
 + (nullable instancetype)componentsWithString:(NSString *)URLString;
+- (nullable instancetype)initWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
++ (nullable instancetype)componentsWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
 @property(nullable, readonly, copy) NSURL *URL;
 - (nullable NSURL *)URLRelativeToURL:(nullable NSURL *)baseURL;
 @property(nullable, readonly, copy) NSString *string;
@@ -97,8 +135,8 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
 @property(nullable, copy) NSString *user, *password, *host;
 @property(nullable, copy) NSNumber *port;
 @property(nullable, copy) NSString *path, *query, *fragment;
-@property(nullable, copy) NSString *percentEncodedUser, *percentEncodedPassword, *percentEncodedHost, *percentEncodedPath,
-    *percentEncodedQuery, *percentEncodedFragment;
+@property(nullable, copy) NSString *percentEncodedUser, *percentEncodedPassword, *percentEncodedHost, *encodedHost,
+    *percentEncodedPath, *percentEncodedQuery, *percentEncodedFragment;
 @property(readonly) NSRange rangeOfScheme, rangeOfUser, rangeOfPassword, rangeOfHost, rangeOfPort, rangeOfPath,
     rangeOfQuery, rangeOfFragment;
 @property(nullable, copy) NSArray<NSURLQueryItem *> *queryItems;
