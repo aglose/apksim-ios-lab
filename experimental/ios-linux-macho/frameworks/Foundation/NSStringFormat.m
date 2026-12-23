@@ -103,7 +103,7 @@ static void put_number(APXBuf *b, const Spec *s, Arg a, int width, int precision
   char spec[32], small[128], *text = small;
   int k = 0;
   spec[k++] = '%';
-  BOOL regroup = locale != nil && (s->group || kind_of(s) == DOUBLE);
+  BOOL decimal = strchr("diuDUfFgG", s->type) != NULL, regroup = locale != nil && (decimal || kind_of(s) == DOUBLE);
   for (const char *p = s->flags; *p; p++) spec[k++] = *p;
   if (width >= 0 && !regroup) k += snprintf(spec + k, 12, "%d", width);
   if (precision >= 0) k += snprintf(spec + k, 13, ".%d", precision);
@@ -129,7 +129,7 @@ static void put_number(APXBuf *b, const Spec *s, Arg a, int width, int precision
     n = snprintf(text, cap, spec, v);
     if ((size_t)n >= cap) { text = malloc(cap = (size_t)n + 1); snprintf(text, cap, spec, v); }
   }
-  if (regroup) put_text(b, s, localize(text, s->group, locale), width, -1);
+  if (regroup) put_text(b, s, localize(text, decimal && !strchr(text, 'e'), locale), width, -1);
   else APXBufAscii(b, text, strlen(text));
   if (text != small) free(text);
 }
