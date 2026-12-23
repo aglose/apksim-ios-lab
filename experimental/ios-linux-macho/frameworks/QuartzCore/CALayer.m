@@ -285,7 +285,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
 - (void)dealloc {
   for (CALayer *s in _sublayers) s->_superlayer = nil;
   if (_mask && _mask->_superlayer == self) _mask->_superlayer = nil;
-  if (_anims && ApxAnimatedLayers) CFSetRemoveValue(ApxAnimatedLayers, (__bridge const void *)self);
+  if (_anims.count) ApxLayerEndAll(self);
   CGColorRelease(_backgroundColor);
   CGColorRelease(_borderColor);
   CGColorRelease(_shadowColor);
@@ -673,7 +673,6 @@ OBJECT(NSDictionary *, style, Style, nil)
   }
   _superlayer = nil;
   [parent->_sublayers removeObjectIdenticalTo:keep];
-  if (_anims.count) ApxLayerAnimationsLeaveTree(self);
   if (!parent->_inLayout) {
     parent->_needsLayout = 1;
     markUp(parent, YES, NO);

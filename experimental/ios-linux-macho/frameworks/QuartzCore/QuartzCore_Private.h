@@ -72,10 +72,6 @@ typedef struct {
   void (^_apxDone)(BOOL finished);
   ApxClock *_apxClock;      // a UIViewPropertyAnimator drives the time
   BOOL _apxTouchThrough;    // UIViewAnimationOptionAllowUserInteraction
-  // One piece of a UIView keyframe animation: the whole's curve bends the time first.
-  CAMediaTimingFunction *_apxWarp;
-  CFTimeInterval _apxWarpDuration, _apxPieceStart;
-  NSUInteger _apxPhases;    // the piece repeats with its whole
 }
 @end
 
@@ -95,12 +91,11 @@ typedef struct {
  @package
   CAAnimation *_anim;
   NSString *_key;
-  double _start;       // the layer's time at which it starts; negative until the first commit
-  double _length;      // of the whole, repeats included; HUGE_VAL when endless
-  double _scale;       // animscale when it was added
-  BOOL _started, _over;
+  __unsafe_unretained CALayer *_layer;  // the layer ends its records when it goes away
+  double _added, _begin;  // the layer's time when it was added and when it begins (scaled); NAN until the commit
+  double _scale;          // ApxAnimScale when it was added
+  BOOL _started, _told, _over;
   NSArray<ApxTransaction *> *_transactions;
-  id _fromContents;    // CATransition: the old picture, a CGImage
 }
 @end
 
@@ -108,6 +103,12 @@ typedef struct {
  @package
   id _apxFrom;       // CGImage taken before the change (UIView transitions), else taken when added
   int _apxFlip;      // 0, or 1..4: flip from left, right, top, bottom
+}
+@end
+
+@interface CADisplayLink () {
+ @package
+  BOOL _apxFinite;  // the kit's own, which ends by itself: `settle` waits for it
 }
 @end
 
@@ -124,6 +125,7 @@ void ApxCASetDirty(void);
 // The picture changed without needing a commit (an animation frame).
 void ApxCANeedsRender(void);
 int ApxCANeedsRenderFlag(void);
+void ApxCADidRender(void);
 void ApxCACommit(void);
 // Finite animations are running or about to.
 int ApxCABusy(void);
@@ -143,13 +145,14 @@ void ApxCAFrameNow(void);  // steps display links and animations to apx_now()
 
 // ---- Animations (CALayer+Animations.m) ----
 extern double ApxAnimScale;  // 0 = instantly
-extern CFMutableSetRef ApxAnimatedLayers;
 double ApxLayerTime(CALayer *layer, double t);  // from CACurrentMediaTime to the layer's time
-void ApxLayerStartAnimations(CALayer *layer, double now);
-BOOL ApxLayerStepAnimations(CALayer *layer, double now);  // ends what is over; YES when some still run
-CALayer *ApxLayerForRender(CALayer *layer, double now);
-void ApxLayerRemoveRecord(CALayer *layer, ApxAnimRecord *r, BOOL finished);
-void ApxLayerAnimationsLeaveTree(CALayer *layer);
+void ApxAnimationsCommit(double now);  // begins what was added since the last commit
+void ApxAnimationsStep(double now);    // starts and ends: delegates and completions
+int ApxAnimationsState(void);          // 0 none, 1 endless ones only, 2 finite ones
+CALayer *ApxLayerForRender(CALayer *layer, double now);  // the layer itself when nothing animates it
+void ApxLayerEndAll(CALayer *layer);
+// The transition running on the layer and how far it is, or nil.
+CATransition *ApxLayerTransition(CALayer *layer, double now, double *progress);
 id ApxInterpolate(id from, id to, double p);
 id ApxValueAdd(id a, id b);
 id ApxValueSubtract(id a, id b);
