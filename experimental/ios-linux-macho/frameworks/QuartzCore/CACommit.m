@@ -159,13 +159,16 @@ static NSDate *nextFrame(void) {
   updateTimer();
 }
 - (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
-  [_timer invalidate];
-  _timer = nil;
-  if (!_onLoop) return;
-  if (!apx_is_main_thread()) {
+  if (_timer) {
+    [_timer invalidate];
+    _timer = nil;
+    return;
+  }
+  if (!apx_is_main_thread()) {  // after what was asked for before from there
     dispatch_async(dispatch_get_main_queue(), ^{ [self removeFromRunLoop:loop forMode:mode]; });
     return;
   }
+  if (!_onLoop) return;
   _onLoop = NO;
   [gLinks removeObjectIdenticalTo:self];
 }

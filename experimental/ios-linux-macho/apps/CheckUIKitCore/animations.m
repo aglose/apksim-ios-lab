@@ -260,12 +260,15 @@ static void links(void) {
   CHECK(slow.ticks == before, "invalidated", "%d", slow.ticks - before);
 
   // On a thread of the app's own, as players have it, and for the main loop from another thread.
-  Ticker *own = [Ticker new], *here = [Ticker new];
+  Ticker *own = [Ticker new], *here = [Ticker new], *never = [Ticker new];
   l = [CADisplayLink displayLinkWithTarget:own selector:@selector(tick:)];
   s = [CADisplayLink displayLinkWithTarget:here selector:@selector(tick:)];
   __block BOOL ended = NO;
   [NSThread detachNewThreadWithBlock:^{
     [s addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    CADisplayLink *brief = [CADisplayLink displayLinkWithTarget:never selector:@selector(tick:)];
+    [brief addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    [brief removeFromRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     [l addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
     while (own.ticks < 5) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
     [l invalidate];
@@ -274,6 +277,7 @@ static void links(void) {
   CHECK(spinUntil(^{ return (BOOL)(ended && here.ticks >= 2); }), "display links and other threads", "%d %d", own.ticks,
         here.ticks);
   [s invalidate];
+  CHECK(!never.ticks, "a link that another thread adds and removes", "%d ticks", never.ticks);
   CHECK(own.shortest > 0.9 * FRAME && own.ticks < 9, "a display link of a thread", "%d ticks, %g s apart", own.ticks,
         own.shortest);
 }
