@@ -45,6 +45,10 @@
 - (void)_apxTapped:(NSIndexPath *)path {
   id<UICollectionViewDelegate> d = self.delegate;
   BOOL many = self._apxMaySelectMany;
+  UICollectionViewCell *cell = [self cellForItemAtIndexPath:path];
+  if (!self.editing && [cell isKindOfClass:[UICollectionViewListCell class]] &&
+      [(UICollectionViewListCell *)cell _apxTappedAsHeader])
+    return;
   if (many && [_selection containsObject:path]) {
     if ([d respondsToSelector:@selector(collectionView:shouldDeselectItemAtIndexPath:)] &&
         ![d collectionView:self shouldDeselectItemAtIndexPath:path])
@@ -286,9 +290,98 @@
   }
 }
 
-- (void)_apxSwipesNeeded {}
-- (void)_apxCloseSwipe:(BOOL)animated {}
-- (NSArray<ApxSwipeActions *> *)_apxSwipeActionsAt:(NSIndexPath *)path { return nil; }
+// ---- Swiping a list cell aside ----
+
+- (void)_apxSwipesNeeded:(BOOL)on {
+  if (on == (_swipePan != nil)) return;
+  if (on) {
+    _swipePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSwiping:)];
+    _swipePan.maximumNumberOfTouches = 1;
+    [self addGestureRecognizer:_swipePan];
+  } else {
+    [self removeGestureRecognizer:_swipePan];
+    _swipePan = nil;
+  }
+}
+- (BOOL)_apxOpen:(UICollectionViewCell *)c leading:(BOOL)leading {
+  NSIndexPath *path = [c isKindOfClass:[UICollectionViewListCell class]] ? [self indexPathForCell:c] : nil;
+  if (!path) return NO;
+  UICollectionLayoutListConfiguration *list = [_layout _apxListOf:path.section];
+  UICollectionLayoutListSwipeActionsConfigurationProvider provider =
+      leading ? list.leadingSwipeActionsConfigurationProvider : list.trailingSwipeActionsConfigurationProvider;
+  UISwipeActionsConfiguration *actions = provider ? provider(path) : nil;
+  if (!actions.actions.count) return NO;
+  if (_swiped) [self _apxCloseSwipe:YES];
+  __weak UICollectionView *weak = self;
+  _swiped = (UICollectionViewListCell *)c;
+  [_swiped _apxSetShift:0 actions:[[ApxSwipeActions alloc] initWithConfiguration:actions leading:leading
+                                                                            done:^{ [weak _apxCloseSwipe:YES]; }]];
+  return YES;
+}
+static void slide(UICollectionViewListCell *c, double shift, void (^then)(void)) {
+  [UIView animateWithDuration:0.25 animations:^{
+    [c _apxSetShift:shift actions:c._apxButtons];
+    [c layoutIfNeeded];
+    [c._apxButtons layoutIfNeeded];
+  } completion:^(BOOL finished) {
+    if (then) then();
+  }];
+}
+- (void)_apxCloseSwipe:(BOOL)animated {
+  UICollectionViewListCell *c = _swiped;
+  if (!c) return;
+  _swiped = nil;
+  ApxSwipeActions *actions = c._apxButtons;
+  if (!animated) return [c _apxSetShift:0 actions:nil];
+  slide(c, 0, ^{
+    if (c._apxButtons == actions) [c _apxSetShift:0 actions:nil];
+  });
+}
+- (void)_apxRevealSwipe:(UICollectionViewListCell *)c {
+  if (![self _apxOpen:c leading:NO]) return;
+  slide(c, (apx_right_to_left(self) ? 1 : -1) * c._apxButtons.wanted, nil);
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+  if (g != _swipePan) return [super gestureRecognizerShouldBegin:g];
+  CGPoint moved = [_swipePan translationInView:self], at = [_swipePan locationInView:self];
+  if (fabs(moved.x) <= fabs(moved.y) || _updates || _drag) return NO;
+  NSIndexPath *path = [self indexPathForItemAtPoint:CGPointMake(at.x - moved.x, at.y - moved.y)];
+  UICollectionViewCell *c = path ? [self cellForItemAtIndexPath:path] : nil;
+  if (!c) return NO;
+  return c == _swiped || [self _apxOpen:c leading:(moved.x > 0) != apx_right_to_left(self)];
+}
+- (void)_apxSwiping:(UIPanGestureRecognizer *)g {
+  UICollectionViewListCell *c = _swiped;
+  ApxSwipeActions *actions = c._apxButtons;
+  if (!actions) return;
+  double way = actions.leading != apx_right_to_left(self) ? 1 : -1, width = c.bounds.size.width;
+  switch (g.state) {
+    case UIGestureRecognizerStateBegan:
+      [self _apxUnlight];
+      _swipeFrom = c._apxShift;
+      break;
+    case UIGestureRecognizerStateChanged: {
+      double open = MAX(0, way * (_swipeFrom + [g translationInView:self].x)), over = open - actions.wanted;
+      if (over > 0 && !actions.fullSwipe) open = actions.wanted + over / (1 + over / 60);
+      [c _apxSetShift:way * MIN(open, width) actions:actions];
+      break;
+    }
+    case UIGestureRecognizerStateEnded: {
+      double open = way * c._apxShift, speed = way * [g velocityInView:self].x;
+      if (actions.fullSwipe && open > MAX(width * 0.6, actions.wanted + 30)) {
+        slide(c, way * width, nil);
+        [actions performFirst];
+      } else if (open + speed * 0.1 > actions.wanted / 2 && open > 10) {
+        slide(c, way * actions.wanted, nil);
+      } else {
+        [self _apxCloseSwipe:YES];
+      }
+      break;
+    }
+    case UIGestureRecognizerStateCancelled: [self _apxCloseSwipe:YES]; break;
+    default: break;
+  }
+}
 @end
 
 // ---- A section that scrolls by itself ----

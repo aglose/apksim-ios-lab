@@ -188,6 +188,7 @@ static void area(const char *name, void (*run)(void)) {
     area("layouts", check_layouts);
     area("compositional", check_compositional);
     area("diffable", check_diffable);
+    area("lists", check_lists);
     [UIView setAnimationsEnabled:YES];
     printf("%d checks, %d failed\n", checks, failures);
     fflush(stdout);
