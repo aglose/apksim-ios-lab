@@ -215,6 +215,9 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 - (UIEdgeInsets)_apxSafeAreaLeftForContent;
 // Where a flick ends, before the delegate is asked: for collection views, whose layouts have a say. Velocity per ms.
 - (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity;
+// The content grew or moved while the view may be on its way: scrolls by that much, and a drag or a flick goes on from
+// there, to the edges of the content as it is now.
+- (void)_apxFollow:(CGPoint)by;
 @end
 
 // ---- Accessibility and nodes ----

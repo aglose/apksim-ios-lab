@@ -200,8 +200,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)_apxSetContent:(CGSize)content {
   CGSize was = self.contentSize;
   self.contentSize = content;
-  if (self.tracking || self.dragging || self.decelerating || (content.width >= was.width && content.height >= was.height))
-    return;
+  if (self.decelerating) return [self _apxFollow:CGPointZero];
+  if (self.tracking || self.dragging || (content.width >= was.width && content.height >= was.height)) return;
   UIEdgeInsets in = self.adjustedContentInset;
   CGRect b = self.bounds, old = b;
   b.origin.x = MIN(b.origin.x, MAX(-in.left, content.width + in.right - b.size.width));
@@ -212,15 +212,11 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   [self _apxLoadCounts];
   if (_ready || _preparing || !_layout) return;
   [self _apxPrepare];
-  CGPoint more = _adjust;
-  _adjust = CGPointZero;
+  CGPoint more = CGPointMake(_adjust.x + _layout->_shift.x, _adjust.y + _layout->_shift.y);
+  _adjust = _layout->_shift = CGPointZero;
   CGSize content = [_layout collectionViewContentSize];
   if (!CGSizeEqualToSize(content, self.contentSize)) [self _apxSetContent:content];
-  if (more.x != 0 || more.y != 0) {
-    CGRect b = self.bounds;
-    b.origin.x += more.x, b.origin.y += more.y;
-    self.bounds = b;
-  }
+  if (more.x != 0 || more.y != 0) [self _apxFollow:more];
 }
 - (void)_apxBoundsWillBe:(CGRect)b {
   CGRect now = self.bounds;
@@ -239,6 +235,16 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setFrame:(CGRect)f {
   [self _apxBoundsWillBe:(CGRect){self.bounds.origin, f.size}];
   [super setFrame:f];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)old {
+  [super traitCollectionDidChange:old];
+  UITraitCollection *now = self.traitCollection;
+  if (!old || (now.horizontalSizeClass == old.horizontalSizeClass && now.verticalSizeClass == old.verticalSizeClass &&
+               [now.preferredContentSizeCategory isEqual:old.preferredContentSizeCategory] &&
+               now.layoutDirection == old.layoutDirection))
+    return;
+  for (UICollectionReusableView *v in _elements.allValues) v->_askedAt = v->_fitted = CGSizeZero;
+  [_layout invalidateLayout];
 }
 - (void)adjustedContentInsetDidChange {
   [super adjustedContentInsetDidChange];
@@ -262,7 +268,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     CGRect wide = CGRectMake(x, y, ceil((CGRectGetMaxX(rect) - x) / page.width) * page.width,
                              ceil((CGRectGetMaxY(rect) - y) / page.height) * page.height);
     NSArray *all = [_layout layoutAttributesForElementsInRect:wide];
-    if (_layout.flipsHorizontallyInOppositeLayoutDirection && apx_right_to_left(self)) {
+    if (self._apxMirrors) {
       double width = _layout.collectionViewContentSize.width;
       CGRect mirrored = CGRectMake(width - CGRectGetMaxX(wide), wide.origin.y, wide.size.width, wide.size.height);
       all = [_layout layoutAttributesForElementsInRect:mirrored];
@@ -270,7 +276,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     NSMutableArray *unique = [NSMutableArray arrayWithCapacity:all.count];
     NSMutableSet *seen = [NSMutableSet setWithCapacity:all.count];
     for (UICollectionViewLayoutAttributes *a in all) {
-      if (a->_indexPath.length != 2) continue;
+      if (a->_indexPath.length != 2 && a->_category == UICollectionElementCategoryCell) continue;
       if (a->_category == UICollectionElementCategoryCell && ![self _apxHasItem:a->_indexPath])
         fail(@"UICollectionView received layout attributes for a cell with an index path that does not exist: %@",
              a->_indexPath);
@@ -289,7 +295,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 // Mirrored, when the layout wants that in right-to-left interfaces.
 - (UICollectionViewLayoutAttributes *)_apxTurned:(UICollectionViewLayoutAttributes *)a {
-  if (!a || !_layout.flipsHorizontallyInOppositeLayoutDirection || !apx_right_to_left(self)) return a;
+  if (!a || !self._apxMirrors) return a;
   a = [a copy];
   a->_center.x = _layout.collectionViewContentSize.width - a->_center.x;
   return a;
@@ -299,7 +305,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   if ([key isKindOfClass:[NSIndexPath class]])
     return [self _apxTurned:[self _apxHasItem:key] ? [_layout layoutAttributesForItemAtIndexPath:key] : nil];
   ApxElementKey *k = key;
-  if (k->_path.section >= (NSInteger)_counts.count) return nil;
+  if (k->_path.length == 2 && k->_path.section >= (NSInteger)_counts.count) return nil;
   return [self _apxTurned:k->_category == UICollectionElementCategorySupplementaryView
                               ? [_layout layoutAttributesForSupplementaryViewOfKind:k->_kind atIndexPath:k->_path]
                               : [_layout layoutAttributesForDecorationViewOfKind:k->_kind atIndexPath:k->_path]];
@@ -476,14 +482,36 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 
 // ---- Where views are ----
 
+- (BOOL)_apxMirrors { return _layout.flipsHorizontallyInOppositeLayoutDirection && apx_right_to_left(self); }
+// A section's scroll area as it is on the screen: from right to left it begins at the right, and so does its content.
+- (ApxScrollArea *)_apxAreaOf:(NSInteger)section {
+  ApxScrollArea *a = section >= 0 ? [_layout _apxArea:section] : nil;
+  if (!a || !self._apxMirrors) return a;
+  ApxScrollArea *m = [[ApxScrollArea alloc] init];
+  m->_frame = a->_frame, m->_content = a->_content, m->_offset = a->_offset;
+  m->_paging = a->_paging, m->_rate = a->_rate, m->_down = a->_down;
+  m->_bounces = a->_bounces, m->_always = a->_always;
+  m->_frame.origin.x = _layout.collectionViewContentSize.width - CGRectGetMaxX(a->_frame);
+  if (a->_down) {
+    m->_stops = a->_stops;
+    return m;
+  }
+  double last = MAX(0, a->_content.width - a->_frame.size.width);
+  m->_offset.x = last - a->_offset.x;
+  NSMutableArray *stops = [NSMutableArray arrayWithCapacity:a->_stops.count];
+  for (NSNumber *n in a->_stops) [stops addObject:@(last - n.doubleValue)];
+  m->_stops = stops;
+  return m;
+}
+
 - (CGPoint)_apxCentre:(UICollectionViewLayoutAttributes *)a {  // in the view that holds it
-  ApxScrollArea *area = a->_area >= 0 ? [_layout _apxArea:a->_area] : nil;
+  ApxScrollArea *area = [self _apxAreaOf:a->_area];
   if (!area) return a->_center;
   return CGPointMake(a->_center.x - area->_frame.origin.x + area->_offset.x,
                      a->_center.y - area->_frame.origin.y + area->_offset.y);
 }
 - (UIScrollView *)_apxHost:(UICollectionViewLayoutAttributes *)a {
-  ApxScrollArea *area = a->_area >= 0 ? [_layout _apxArea:a->_area] : nil;
+  ApxScrollArea *area = [self _apxAreaOf:a->_area];
   if (!area) return self;
   ApxAreaView *v = _areas[@(a->_area)];
   if (!v) {
@@ -499,9 +527,11 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   for (UIView *s in host->_subviews.reverseObjectEnumerator) {
     if (s == view) continue;
     NSInteger other;
-    if ([s isKindOfClass:[UICollectionReusableView class]] && ((UICollectionReusableView *)s)->_collection == self)
-      other = ((UICollectionReusableView *)s)->_attributes->_zIndex;
-    else if ([s isKindOfClass:[ApxAreaView class]]) other = 0;
+    if ([s isKindOfClass:[UICollectionReusableView class]] && ((UICollectionReusableView *)s)->_collection == self) {
+      UICollectionViewLayoutAttributes *a = ((UICollectionReusableView *)s)->_attributes;
+      if (!a) continue;  // on its way out
+      other = a->_zIndex;
+    } else if ([s isKindOfClass:[ApxAreaView class]]) other = 0;
     else continue;
     if (other <= z) {
       above = s;
@@ -670,7 +700,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if (!v->_shown) [self _apxTellShown:v];
   [self _apxClearIdle];
   for (NSNumber *section in _areas.allKeys) {
-    ApxScrollArea *area = [_layout _apxArea:section.integerValue];
+    ApxScrollArea *area = [self _apxAreaOf:section.integerValue];
     ApxAreaView *v = _areas[section];
     if (area && CGRectIntersectsRect(area->_frame, self.bounds)) [v place:area];
     else if (!_applying && !v->_subviews.count) {
@@ -699,6 +729,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (void)_apxAreaScrolled:(NSInteger)section to:(CGPoint)offset {
   ApxScrollArea *area = [_layout _apxArea:section];
+  if (area && !area->_down && self._apxMirrors)
+    offset.x = MAX(0, area->_content.width - area->_frame.size.width) - offset.x;
   if (!area || CGPointEqualToPoint(area->_offset, offset)) return;
   area->_offset = offset;
   [_layout _apxAreaScrolled:section];
@@ -753,6 +785,11 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (UICollectionReusableView *)supplementaryViewForElementKind:(NSString *)kind atIndexPath:(NSIndexPath *)path {
   if (!kind || !path) return nil;
+  UICollectionReusableView *v =
+      _elements[[ApxElementKey kind:kind path:path category:UICollectionElementCategorySupplementaryView]];
+  if (v || path.length != 1) return v;
+  // A header of a whole compositional layout: see -_apxGlobalPath: there.
+  path = [NSIndexPath indexPathForItem:0 inSection:0];
   return _elements[[ApxElementKey kind:kind path:path category:UICollectionElementCategorySupplementaryView]];
 }
 - (NSArray<NSIndexPath *> *)indexPathsForVisibleSupplementaryElementsOfKind:(NSString *)kind {
@@ -805,7 +842,7 @@ static double to_place(double low, double high, double start, double end, double
     UICollectionViewLayoutAttributes *a = [self _apxPlaceOf:path];
     if (!a) return;
     CGRect f = a.frame, sight = UIEdgeInsetsInsetRect(self.bounds, self.adjustedContentInset);
-    ApxScrollArea *area = a->_area >= 0 ? [_layout _apxArea:a->_area] : nil;
+    ApxScrollArea *area = [self _apxAreaOf:a->_area];
     if (area) {
       CGRect r = area->_frame;
       CGPoint o = area->_offset;
@@ -920,6 +957,7 @@ static double to_place(double low, double high, double start, double end, double
 - (id)_apxKey:(id)key after:(ApxListUpdates *)u of:(UICollectionReusableView *)v {
   if ([key isKindOfClass:[NSIndexPath class]]) return [u reloads:key] ? nil : [u pathAfter:key];
   ApxElementKey *k = key;
+  if (k->_path.length < 2) return k;
   if (v && v->_attributes && v->_attributes->_ofItem) {
     NSIndexPath *p = [u reloads:k->_path] ? nil : [u pathAfter:k->_path];
     return p ? [ApxElementKey kind:k->_kind path:p category:k->_category] : nil;
