@@ -137,7 +137,7 @@ static NSMutableArray<NSString *> *gCalls;
   SAME([gLaunch componentsJoinedByString:@" "], @"will:1 did:1 nDidFinish active nActive", "order of the launch");
   gLaunch = nil;
   struct { const char *name; void (*run)(void); } all[] = {{"application", application}, {"views", views},
-      {"layers", layers}, {"animations", animations}, {"scrolling", scrolling}};
+      {"layers", layers}, {"animations", animations}, {"scrolling", scrolling}, {"dynamics", dynamics}};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
     @autoreleasepool {
       double began = CACurrentMediaTime();
