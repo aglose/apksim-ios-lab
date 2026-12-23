@@ -47,7 +47,7 @@ FOUNDATION_EXPORT UTType
     *const UTTypeCSS, *const UTTypeSourceCode, *const UTTypeScript, *const UTTypeShellScript,
     *const UTTypePythonScript, *const UTTypeSwiftSource, *const UTTypeCSource, *const UTTypeObjectiveCSource,
     *const UTTypeCHeader, *const UTTypeJavaScript, *const UTTypeJSON, *const UTTypePropertyList,
-    *const UTTypeXMLPropertyList, *const UTTypeBinaryPropertyList, *const UTTypePDF, *const UTTypeURL,
+    *const UTTypeXMLPropertyList, *const UTTypeBinaryPropertyList, *const UTTypePDF, *const UTTypeX509Certificate, *const UTTypeURL,
     *const UTTypeFileURL, *const UTTypeVCard, *const UTTypeEmailMessage, *const UTTypeCalendarEvent,
     *const UTTypeToDoItem, *const UTTypeImage, *const UTTypeJPEG, *const UTTypePNG, *const UTTypeGIF,
     *const UTTypeTIFF, *const UTTypeHEIC, *const UTTypeHEIF, *const UTTypeWebP, *const UTTypeBMP, *const UTTypeICO,

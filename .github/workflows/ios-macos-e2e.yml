@@ -22,7 +22,8 @@ jobs:
           xcrun simctl list runtimes
       - name: Run Python iOS compat check
         run: python3 scripts/ios-compat-check.py
-      # Fails on any coresim failure, and on a uikitmac one once its app has started; a runner on which the app cannot
-      # start at all leaves a warning on the run instead (--strict-uikitmac makes that a failure too).
+      # Fails on any coresim failure, on an error of the uikitmac launcher and on whatever fails once its app has started. A
+      # machine where macOS kills the app, or where it says nothing, leaves a warning on the run instead (--strict-uikitmac
+      # makes that a failure too).
       - name: Run real Apple Silicon iOS E2E
         run: python3 -u scripts/ios-macos-e2e-check.py

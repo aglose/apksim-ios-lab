@@ -88,6 +88,7 @@ CFStringRef CFStringCreateWithBytes(CFAllocatorRef a, const UInt8 *bytes, CFInde
   if (!bytes && n) return NULL;
   if (external && e == kCFStringEncodingUTF8 && n >= 3 && !memcmp(bytes, "\xEF\xBB\xBF", 3)) { bytes += 3; n -= 3; }
   if (!external && e == kCFStringEncodingUnicode) e = kCFStringEncodingUTF16LE;  // no byte order mark to look for
+  if (!external && e == kCFStringEncodingUTF32) e = kCFStringEncodingUTF32LE;
   return (CFStringRef)[[NSString alloc] initWithBytes:bytes length:(NSUInteger)n encoding:NSENC(e)];
 }
 CFStringRef CFStringCreateWithCString(CFAllocatorRef a, const char *s, CFStringEncoding e) {

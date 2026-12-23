@@ -2,6 +2,7 @@
 // loop, and a frame timer runs only while something moves. Nothing here waits for the host to draw.
 #import "QuartzCore_Private.h"
 #include <math.h>
+#include <objc/message.h>
 
 #define FRAME (1.0 / 60)
 
@@ -147,8 +148,7 @@ int ApxCABusy(void) {
   _next = shown + [self _apxStep];
   _timestamp = shown;
   id target = _target;
-  void (*call)(id, SEL, CADisplayLink *) = (void *)[target methodForSelector:_sel];
-  call(target, _sel, self);
+  ((void (*)(id, SEL, CADisplayLink *))objc_msgSend)(target, _sel, self);
 }
 - (BOOL)isPaused {
   return _paused;

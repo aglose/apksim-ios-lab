@@ -292,9 +292,14 @@ static NSData *utf8(NSData *data) {
 }
 
 // ---- Writing ----
-static void writeString(APXBytes *b, NSString *s, NSJSONWritingOptions opt) {
-  APXBytes raw = {0};
-  APXBytesString(&raw, s);
+static void writeString(APXBytes *b, NSString *s, NSJSONWritingOptions opt, BOOL *lone) {  // lone: half a surrogate pair, which has no UTF-8
+  NSUInteger length;
+  unichar *u = APXCopyChars(s, &length);
+  APXBytes raw = {.p = malloc(length * 3 + 1)};
+  BOOL half = NO;
+  raw.n = APXToUTF8(u, length, raw.p, &half);
+  free(u);
+  *lone = *lone || half;
   APXBytesByte(b, '"');
   for (size_t i = 0; i < raw.n; i++) {
     uint8_t c = raw.p[i];
@@ -345,9 +350,9 @@ static NSString *problem(id o, int depth) {
   return [NSString stringWithFormat:@"Invalid type in JSON write (%@)", [o class]];
 }
 
-static void emit(APXBytes *b, id o, NSJSONWritingOptions opt, int level) {
+static void emit(APXBytes *b, id o, NSJSONWritingOptions opt, int level, BOOL *lone) {
   if ([o isKindOfClass:[NSString class]]) {
-    writeString(b, o, opt);
+    writeString(b, o, opt, lone);
   } else if (o == [NSNull null]) {
     APXBytesCStr(b, "null");
   } else if (APXIsBool(o)) {
@@ -373,7 +378,7 @@ static void emit(APXBytes *b, id o, NSJSONWritingOptions opt, int level) {
       if (!first) APXBytesByte(b, ',');
       first = NO;
       newline(b, opt, level + 1);
-      emit(b, v, opt, level + 1);
+      emit(b, v, opt, level + 1, lone);
     }
     if (first) newline(b, opt, 0);
     newline(b, opt, level);
@@ -391,9 +396,9 @@ static void emit(APXBytes *b, id o, NSJSONWritingOptions opt, int level) {
       if (!first) APXBytesByte(b, ',');
       first = NO;
       newline(b, opt, level + 1);
-      writeString(b, k, opt);
+      writeString(b, k, opt, lone);
       APXBytesCStr(b, opt & NSJSONWritingPrettyPrinted ? " : " : ":");
-      emit(b, [o objectForKey:k], opt, level + 1);
+      emit(b, [o objectForKey:k], opt, level + 1, lone);
     }
     if (first) newline(b, opt, 0);
     newline(b, opt, level);
@@ -414,8 +419,12 @@ static void emit(APXBytes *b, id o, NSJSONWritingOptions opt, int level) {
   NSString *why = problem(o, 1);
   if (why) APXRaise(NSInvalidArgumentException, @"%@", why);
   APXBytes b = {0};
-  emit(&b, o, opt, 0);
-  return APXBytesData(&b);
+  BOOL lone = NO;
+  emit(&b, o, opt, 0, &lone);
+  if (!lone) return APXBytesData(&b);
+  free(b.p);
+  if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListWriteInvalidError userInfo:@{NSDebugDescriptionErrorKey : @"Invalid string in JSON write"}];
+  return nil;
 }
 
 + (id)JSONObjectWithData:(NSData *)data options:(NSJSONReadingOptions)opt error:(NSError **)error {

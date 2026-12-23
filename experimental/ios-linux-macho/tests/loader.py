@@ -41,7 +41,8 @@ def main():
         subprocess.run([cc, "-g", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-D_GNU_SOURCE", "-DAPX_FUZZ", "-fsanitize=address,undefined",
                         "-fno-sanitize-recover=undefined", "-fno-sanitize=alignment", HERE / "loader_fuzz.c", ROOT / "runtime/macho.c",
                         ROOT / "runtime/archive.c", "-o", exe, "-lz", "-ldl", "-lpthread"], check=True)
-        env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0"}
+        # GCC's undefined-behaviour sanitizer does not name itself, and ends with 1 as a refusal does.
+        env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "exitcode=99"}
 
         def run(*args):
             r = subprocess.run([exe, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env)

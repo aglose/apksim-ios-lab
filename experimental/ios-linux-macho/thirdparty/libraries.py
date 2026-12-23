@@ -4,6 +4,7 @@ An app of thirdparty/apps/<Name>/ is built as one of apps/ (see build.py). Two m
 LIBRARIES   names from the table below, one a line. Those with "framework" are embedded as dynamic frameworks, as CocoaPods'
             use_frameworks! and Carthage do, the others are linked in.
 SOURCES     sources, a prefix header (.pch) or folders to include, as globs below build/thirdparty/src: a library's example or tests.
+            A line with ! in front takes files out again.
 """
 import pathlib
 import shutil
@@ -20,6 +21,7 @@ LIBRARIES = {
     "MBProgressHUD": {"sources": ["MBProgressHUD.m"], "headers": ["MBProgressHUD.h"]},
     "CocoaLumberjack": {"sources": ["Sources/CocoaLumberjack/**/*.m"], "headers": ["Sources/CocoaLumberjack/include/CocoaLumberjack/*.h",
                                                                                     "Sources/CocoaLumberjack/Supporting Files/*.h"]},
+    "XCTest": {"own": "xctest", "sources": ["*.m"], "headers": ["XCTest/*.h"]},  # ours: an app with it runs the tests of its SOURCES
     "Mantle": {"sources": ["Mantle/*.m", "Mantle/extobjc/*.m"], "headers": ["Mantle/include/*.h"], "private": ["Mantle/extobjc/include"], "framework": True},
 }
 
@@ -29,7 +31,7 @@ def lines(path):
 
 
 def flags(b):
-    """As Xcode's defaults are for a new target; `include` holds the headers of what the runner does not have."""
+    """As Xcode's defaults are for a new target."""
     return ["-fmodules", f"-fmodules-cache-path={b.OUT / 'thirdparty' / 'modules'}"]
 
 
@@ -38,16 +40,20 @@ class Parts:
 
     def __init__(self, b, folder):
         self.b, self.src, self.names = b, b.OUT / "thirdparty" / "src", lines(folder / "LIBRARIES")
-        self.extra = [p for s in lines(folder / "SOURCES") for p in self.glob(self.src, s)]
-        for name in {*self.names, *(p.relative_to(self.src).parts[0] for p in self.extra)}:
+        for name in {*(n for n in self.names if "own" not in LIBRARIES[n]), *(s.lstrip("!").split("/")[0] for s in lines(folder / "SOURCES"))}:
             fetch.fetch(self.src, name)
-        self.extra = [p for s in lines(folder / "SOURCES") for p in self.glob(self.src, s)]
+        self.extra = [p for s in lines(folder / "SOURCES") if s[0] != "!" for p in self.glob(self.src, s)]
+        self.extra = [p for p in self.extra if p not in {q for s in lines(folder / "SOURCES") if s[0] == "!" for q in self.glob(self.src, s[1:])}]
         self.sources = [p for p in self.extra if p.suffix in (".m", ".c")]
         self.pch = [p for p in self.extra if p.suffix == ".pch"]
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
         self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent)), "-Wno-everything"]
+        self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
-        self.link = []
+
+    def root(self, name):
+        own = LIBRARIES[name].get("own")
+        return HERE / own if own else self.src / name
 
     @staticmethod
     def glob(root, pattern):
@@ -60,7 +66,7 @@ class Parts:
         """The folder that makes #import <Library/Header.h> work, which CocoaPods makes too."""
         lib = LIBRARIES[name]
         to = self.b.OUT / "thirdparty" / "headers" / name / lib.get("folder", name)
-        want = {h.name: h for g in lib["headers"] for h in self.glob(self.src / name, g)}
+        want = {h.name: h for g in lib["headers"] for h in self.glob(self.root(name), g)}
         if {p.name: p.resolve() for p in to.glob("*")} != {n: h.resolve() for n, h in want.items()}:
             shutil.rmtree(to, ignore_errors=True)
             to.mkdir(parents=True)
@@ -72,10 +78,10 @@ class Parts:
         """[(name, objects, as a framework)], compiled."""
         out = []
         for name in self.names:
-            lib, root, public = LIBRARIES[name], self.src / name, self.public(name)
+            lib, root, public = LIBRARIES[name], self.root(name), self.public(name)
             srcs = [p for g in lib["sources"] for p in self.glob(root, g)]
             own = [x for d in [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs})] for x in ("-I", d)]
-            key = self.b.stamp([*self.b.SDK.rglob("*.h"), *(HERE / "include").rglob("*.h"), *root.rglob("*.h")])
+            key = self.b.stamp([*self.b.SDK.rglob("*.h"), *root.rglob("*.h")])
             cc = [self.b.tool("clang"), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc"]
             objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, lambda s: [*cc, *flags(self.b), "-I", public.parent, *own], key)
             out.append((name, objs, lib.get("framework", False)))

@@ -194,6 +194,9 @@ void check_strings(void) {
   SAME([@"ü" dataUsingEncoding:NSISOLatin1StringEncoding], [NSData dataWithBytes:"\xFC" length:1]);
   SAME([@"ü" dataUsingEncoding:NSASCIIStringEncoding], nil);
   INT([@"ab" dataUsingEncoding:NSUTF16StringEncoding].length, 6);
+  INT([[[NSString alloc] initWithBytes:"\x01\x02" length:2 encoding:NSUTF16StringEncoding] characterAtIndex:0], 0x102);
+  INT([[[NSString alloc] initWithBytes:"\xff\xfe\x01\x02" length:4 encoding:NSUTF16StringEncoding] characterAtIndex:0], 0x201);
+  INT([[[NSString alloc] initWithBytes:"\0\0\x01\x02" length:4 encoding:NSUTF32StringEncoding] characterAtIndex:0], 0x102);
   SAME([[NSString alloc] initWithData:[NSData dataWithBytes:"\xff" length:1] encoding:NSUTF8StringEncoding], nil);
   SAME([[NSString alloc] initWithBytes:"a\0b" length:3 encoding:NSUTF8StringEncoding],
        ([NSString stringWithFormat:@"a%Cb", (unichar)0]));

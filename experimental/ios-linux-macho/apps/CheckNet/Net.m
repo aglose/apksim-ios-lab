@@ -343,6 +343,11 @@ void CheckState(void) {
   };
   NSURLRequest *(^of)(NSString *) = ^(NSString *path) { return [NSURLRequest requestWithURL:at(path)]; };
   NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+  config.HTTPAdditionalHeaders = @{@"X-Kept" : @"yes"};
+  NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:config requiringSecureCoding:YES error:NULL];
+  NSURLSessionConfiguration *back = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSURLSessionConfiguration class] fromData:archive error:NULL];
+  EQ(back.HTTPAdditionalHeaders, config.HTTPAdditionalHeaders);
+  EQI(back.HTTPCookieStorage != nil && back.HTTPCookieStorage != NSHTTPCookieStorage.sharedHTTPCookieStorage, YES);  // still keeps nothing
   config.URLCache = cache(100000);
   EQ(get([NSURLSession sessionWithConfiguration:config], @"/cached/disk").text, @"copy 1");
   c = [[NSCachedURLResponse alloc] initWithResponse:[[NSURLResponse alloc] initWithURL:at(@"/own") MIMEType:@"text/x-own" expectedContentLength:3
@@ -576,12 +581,14 @@ void CheckProtocol(void) {
 @interface Trust : NSObject <NSURLSessionDelegate>
 @property int asked;
 @property BOOL refuse;
+@property id trust;
 @end
 @implementation Trust
 - (void)URLSession:(NSURLSession *)s didReceiveChallenge:(NSURLAuthenticationChallenge *)c
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
   if ([c.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust]) self.asked++;
   SecTrustRef t = c.protectionSpace.serverTrust;
+  self.trust = (__bridge id)t;
   if (self.refuse || !t) done(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
   else done(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:t]);
 }
@@ -606,6 +613,81 @@ void CheckTLS(void) {
   trust.refuse = YES;
   s = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:trust delegateQueue:nil];
   EQI(get(s, good).error.code, NSURLErrorCancelled);
+}
+
+// ---- Chains of certificates ----
+static id certificate(NSString *name) {
+  NSString *pem = [NSString stringWithContentsOfFile:[[env("CHECKNET_CERTIFICATES") stringByAppendingPathComponent:name] stringByAppendingPathExtension:@"pem"]
+                                            encoding:NSUTF8StringEncoding error:NULL];
+  NSArray *parts = [pem componentsSeparatedByString:@"-----"];
+  NSData *der = [[NSData alloc] initWithBase64EncodedString:parts[2] options:NSDataBase64DecodingIgnoreUnknownCharacters];
+  return CFBridgingRelease(SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der));
+}
+static NSArray *chainOf(id trust) { return CFBridgingRelease(SecTrustCopyCertificateChain((__bridge SecTrustRef)trust)); }
+static NSInteger evaluate(id trust) {  // 0: trusted
+  CFErrorRef error = NULL;
+  bool ok = SecTrustEvaluateWithError((__bridge SecTrustRef)trust, &error);
+  NSError *e = CFBridgingRelease(error);
+  return ok == !e ? e.code : -1;
+}
+static id trustOf(NSArray *certificates, NSArray *anchors, NSString *host) {
+  SecTrustRef t = NULL;
+  id policy = CFBridgingRelease(host ? SecPolicyCreateSSL(true, (__bridge CFStringRef)host) : SecPolicyCreateBasicX509());
+  EQI(SecTrustCreateWithCertificates((__bridge CFTypeRef)certificates, (__bridge CFTypeRef)policy, &t), errSecSuccess);
+  if (anchors) SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef)anchors);
+  return CFBridgingRelease(t);
+}
+void CheckTrust(void) {
+  id ca = certificate(@"ca"), good = certificate(@"good"), bad = certificate(@"bad");
+  // A session's challenge: the path up to the root, which the server does not send
+  Trust *trust = [Trust new];
+  NSURLSession *s = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:trust delegateQueue:nil];
+  EQI(get(s, [NSURL URLWithString:[env("CHECKNET_TLS") stringByAppendingString:@"/text"]]).response.statusCode, 200);
+  EQ(chainOf(trust.trust), (@[ good, ca ]));
+  SecTrustRef t = (__bridge SecTrustRef)trust.trust;
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ ca ]);
+  EQI(evaluate(trust.trust), 0);
+  EQ(chainOf(trust.trust), (@[ good, ca ]));
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ good ]);
+  EQI(evaluate(trust.trust), 0);
+  EQ(chainOf(trust.trust), (@[ good ]));
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);
+  EQI(evaluate(trust.trust), errSecNotTrusted);
+  SecTrustSetAnchorCertificatesOnly(t, false);
+  EQI(evaluate(trust.trust), 0);
+  // A server that sends somebody else's certificate behind its own: it is not part of the path, and trust in it does not help
+  EQI(get(s, [NSURL URLWithString:[env("CHECKNET_PADDED") stringByAppendingString:@"/text"]]).response.statusCode, 200);
+  t = (__bridge SecTrustRef)trust.trust;
+  EQI(SecTrustGetCertificateCount(t), 2);
+  EQ((__bridge id)SecTrustGetCertificateAtIndex(t, 1), ca);
+  EQ(chainOf(trust.trust), (@[ good, ca ]));
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);
+  EQI(evaluate(trust.trust), errSecNotTrusted);
+  EQI([chainOf(trust.trust) containsObject:bad], NO);
+  // Chains of the app's own
+  EQI(evaluate(trustOf(@[ good, bad ], @[ bad ], nil)), errSecNotTrusted);
+  EQI(evaluate(trustOf(@[ good ], @[ ca ], @"localhost")), 0);
+  EQI(evaluate(trustOf(@[ good ], @[ ca ], @"127.0.0.1")), 0);
+  EQI(evaluate(trustOf(@[ good ], @[ ca ], @"example.com")), errSecHostNameMismatch);
+  EQI(evaluate(trustOf(@[ good ], @[], nil)), errSecNotTrusted);
+  EQI(evaluate(trustOf(@[ bad ], nil, nil)), errSecNotTrusted);
+  EQI(evaluate(trustOf(@[ bad ], @[ bad ], @"localhost")), 0);
+  id later = trustOf(@[ good ], @[ ca ], nil);
+  t = (__bridge SecTrustRef)later;
+  SecTrustResultType result;
+  SecTrustSetVerifyDate(t, (__bridge CFDateRef)[NSDate dateWithTimeIntervalSinceNow:400 * 86400.0]);
+  EQI(evaluate(later), errSecCertificateExpired);
+  SecTrustEvaluate(t, &result);
+  EQI(result, kSecTrustResultRecoverableTrustFailure);
+  NSData *exceptions = CFBridgingRelease(SecTrustCopyExceptions(t));
+  EQI(SecTrustSetExceptions(t, (__bridge CFDataRef)exceptions), YES);
+  SecTrustEvaluate(t, &result);
+  EQI(result, kSecTrustResultProceed);
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);  // another error than the one that was accepted
+  EQI(evaluate(later), errSecNotTrusted);
+  SecTrustSetVerifyDate(t, (__bridge CFDateRef)[NSDate dateWithTimeIntervalSinceNow:-86400.0]);
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ ca ]);
+  EQI(evaluate(later), errSecCertificateNotValidYet);
 }
 
 // ---- With other launch options ----
