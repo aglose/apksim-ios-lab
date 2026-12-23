@@ -71,7 +71,7 @@ UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
  @public
   UIView *_container;
   UIModalPresentationStyle _style;
-  __unsafe_unretained UIViewController *_presentedVC;
+  __weak UIViewController *_presentedVC;
   UIViewController *_presentingVC;
 }
 - (void)_apxLayout;

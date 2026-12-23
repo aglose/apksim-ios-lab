@@ -105,7 +105,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (UIViewController *)topViewController { return _stack.lastObject; }
 - (UIViewController *)visibleViewController {
   UIViewController *vc = _presented && !_presented->_beingDismissed ? _presented : _stack.lastObject;
-  if (vc == _stack.lastObject && vc->_presented) vc = vc->_presented;
+  if (vc && vc == _stack.lastObject && vc->_presented) vc = vc->_presented;
   return [vc isKindOfClass:[UINavigationController class]] ? ((UINavigationController *)vc).visibleViewController : vc;
 }
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers {
@@ -203,9 +203,9 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     [self.tabBarController _apxItemChanged];
     return;
   }
-  if (!from || from->_appearance == ApxDisappeared || from->_appearance == ApxDisappearing) {
+  if (!from || !to || from->_appearance == ApxDisappeared || from->_appearance == ApxDisappearing) {
     // Out of sight, or the first one: it appears with this container, or through the window hooks.
-    [from->_view removeFromSuperview];
+    [from.viewIfLoaded removeFromSuperview];
     _shown = to;
     if (to) {
       to->_view.frame = [self _apxFrameFor:to];

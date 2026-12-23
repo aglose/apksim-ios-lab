@@ -79,13 +79,13 @@
   BOOL wanted = _active && _results &&
                 (_automaticallyShowsSearchResultsController ? _bar.text.length > 0 : _showsSearchResultsController);
   UIView *over = host.viewIfLoaded;
-  if (wanted && over && _results->_parent != host) {
+  if (wanted && over && _results.parentViewController != host) {
     [host addChildViewController:_results];
     _results.view.frame = over.bounds;
     _results.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [over addSubview:_results.view];
     [_results didMoveToParentViewController:host];
-  } else if (!wanted && _results->_parent) {
+  } else if (!wanted && _results.parentViewController) {
     [_results willMoveToParentViewController:nil];
     [_results.viewIfLoaded removeFromSuperview];
     [_results removeFromParentViewController];
