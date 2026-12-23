@@ -40,10 +40,12 @@ enum { CHUNK = 1 << 16 };
 @implementation __APXTransfer
 @end
 
-// A descriptor, for as long as something is asked of it or a channel has it.
+// A descriptor, for as long as something is asked of it or a channel has it. That is over before the last handler is called:
+// the handler may close the descriptor, and its number is then soon another file's.
 @interface __APXFile : NSObject {
  @package
   int _fd, _flags;
+  NSUInteger _users;  // operations of dispatch_read and dispatch_write, and channels
   BOOL _regular;
   dispatch_queue_t _work;
   NSMutableArray<__APXTransfer *> *_transfers[2];  // to read, to write
@@ -51,29 +53,37 @@ enum { CHUNK = 1 << 16 };
 }
 @end
 
-static NSMapTable<NSNumber *, __APXFile *> *files;  // weak values
-static __APXFile *file_of(int fd) {
+static NSMutableDictionary<NSNumber *, __APXFile *> *files;
+static __APXFile *file_enter(int fd) {  // the caller is one user more
   @synchronized(__APXFile.class) {
-    if (!files) files = [NSMapTable strongToWeakObjectsMapTable];
-    __APXFile *f = [files objectForKey:@(fd)];
-    if (f) return f;
+    if (!files) files = [NSMutableDictionary dictionary];
+    __APXFile *f = files[@(fd)];
+    if (f) {
+      f->_users++;
+      return f;
+    }
     f = [__APXFile new];
     struct stat s;
     f->_fd = fd;
+    f->_users = 1;
     f->_flags = fcntl(fd, F_GETFL);
     f->_regular = !fstat(fd, &s) && (S_ISREG(s.st_mode) || S_ISDIR(s.st_mode));
     if (!f->_regular && f->_flags >= 0 && !(f->_flags & O_NONBLOCK)) fcntl(fd, F_SETFL, f->_flags | O_NONBLOCK);
     f->_work = dispatch_queue_create("com.apple.libdispatch-io.stream", NULL);
     for (int i = 0; i < 2; i++) f->_transfers[i] = [NSMutableArray array];
-    [files setObject:f forKey:@(fd)];
+    files[@(fd)] = f;
     return f;
+  }
+}
+static void file_leave(__APXFile *f) {
+  @synchronized(__APXFile.class) {
+    if (--f->_users) return;
+    if (!f->_regular && f->_flags >= 0 && !(f->_flags & O_NONBLOCK)) fcntl(f->_fd, F_SETFL, f->_flags);
+    [files removeObjectForKey:@(f->_fd)];
   }
 }
 
 @implementation __APXFile
-- (void)dealloc {  // the descriptor is its owner's again
-  if (!_regular && _flags >= 0 && !(_flags & O_NONBLOCK)) fcntl(_fd, F_SETFL, _flags);
-}
 - (void)start:(__APXTransfer *)t {
   dispatch_async(_work, ^{
     [self->_transfers[t->_writes] addObject:t];
@@ -85,9 +95,10 @@ static void deliver(__APXTransfer *t, bool done, dispatch_data_t data, int error
   dispatch_async(t->_queue, ^{ handler(done, data, error); });
 }
 - (void)end:(__APXTransfer *)t error:(int)error {
+  [_transfers[t->_writes] removeObjectAtIndex:0];
+  if (!t->_channel) file_leave(self);
   if (t->_writes) deliver(t, true, t->_left ? t->_data : nil, error);
   else deliver(t, true, t->_data, error);
-  [_transfers[t->_writes] removeObjectAtIndex:0];
   if (t->_channel) dispatch_group_leave(t->_channel->_busy);
 }
 // As much as can be done now; a source says when there is more.
@@ -175,16 +186,17 @@ static __APXTransfer *transfer(BOOL writes, off_t offset, size_t length, dispatc
   return t;
 }
 void dispatch_read(dispatch_fd_t fd, size_t length, dispatch_queue_t queue, void (^handler)(dispatch_data_t, int)) {
-  [file_of(fd) start:transfer(NO, -1, length, nil, queue, ^(bool done, dispatch_data_t data, int error) { handler(data ?: dispatch_data_empty, error); })];
+  [file_enter(fd) start:transfer(NO, -1, length, nil, queue, ^(bool done, dispatch_data_t data, int error) { handler(data ?: dispatch_data_empty, error); })];
 }
 void dispatch_write(dispatch_fd_t fd, dispatch_data_t data, dispatch_queue_t queue, void (^handler)(dispatch_data_t, int)) {
-  [file_of(fd) start:transfer(YES, -1, dispatch_data_get_size(data), data, queue, ^(bool done, dispatch_data_t left, int error) { handler(left, error); })];
+  [file_enter(fd) start:transfer(YES, -1, dispatch_data_get_size(data), data, queue, ^(bool done, dispatch_data_t left, int error) { handler(left, error); })];
 }
 
 @implementation __APXChannel
 - (void)finish {
   void (^cleanup)(int) = _cleanup;
   _cleanup = nil;
+  if (_file) file_leave(_file);
   _file = nil;
   if (cleanup) dispatch_async(_queue, ^{ cleanup(0); });
 }
@@ -205,7 +217,7 @@ dispatch_io_t dispatch_io_create(dispatch_io_type_t type, dispatch_fd_t fd, disp
     if (cleanup) dispatch_async(queue, ^{ cleanup(error); });
     return nil;
   }
-  return channel(type, file_of(fd), queue, cleanup);
+  return channel(type, file_enter(fd), queue, cleanup);
 }
 dispatch_io_t dispatch_io_create_with_path(dispatch_io_type_t type, const char *path, int flags, mode_t mode, dispatch_queue_t queue, void (^cleanup)(int)) {
   if (path[0] != '/') return nil;
@@ -222,7 +234,7 @@ dispatch_io_t dispatch_io_create_with_path(dispatch_io_type_t type, const char *
 }
 dispatch_io_t dispatch_io_create_with_io(dispatch_io_type_t type, dispatch_io_t io, dispatch_queue_t queue, void (^cleanup)(int)) {
   __APXFile *file = ((__APXChannel *)io)->_file;
-  return file ? channel(type, file, queue, ^(int error) {
+  return file ? channel(type, file_enter(file->_fd), queue, ^(int error) {
     (void)io;  // which so keeps the descriptor open
     if (cleanup) cleanup(error);
   }) : nil;
