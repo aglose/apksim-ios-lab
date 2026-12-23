@@ -23,7 +23,8 @@ NSString *const kCAOnOrderIn = @"onOrderIn", *const kCAOnOrderOut = @"onOrderOut
 }
 @end
 
-// The properties that get an implicit animation when a layer without a view changes them.
+// The properties that get an implicit animation when a layer without a view changes them. path and shadowPath are not
+// among them, as documented: only an explicit animation or a UIView block goes from one path to another.
 static NSSet *animatableKeys(void) {
   static NSSet *keys;
   static dispatch_once_t once;
@@ -46,12 +47,10 @@ static NSSet *animatableKeys(void) {
       @"shadowOpacity",
       @"shadowOffset",
       @"shadowRadius",
-      @"shadowPath",
       @"contents",
       @"contentsRect",
       @"contentsCenter",
       @"masksToBounds",
-      @"path",
       @"fillColor",
       @"strokeColor",
       @"strokeStart",

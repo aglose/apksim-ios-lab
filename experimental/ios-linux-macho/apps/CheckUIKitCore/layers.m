@@ -227,6 +227,34 @@ static void implicit(void) {
   [CATransaction setCompletionBlock:^{ done = YES; }];
   [CATransaction commit];
   CHECK(spinUntil(^{ return done; }), "completion without animations", "never");
+
+  // Paths have no implicit animation: the new one is there at once.
+  CAShapeLayer *shape = [CAShapeLayer layer];
+  shape.path = shape.shadowPath = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 10, 10)].CGPath;
+  [stage.layer addSublayer:shape];
+  spin(0.02);
+  UIBezierPath *oval = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 40, 40)];
+  shape.path = shape.shadowPath = oval.CGPath;
+  shape.lineWidth = 3;
+  SAME(shape.animationKeys, @[ @"lineWidth" ], "implicit animations of a shape");
+  CAShapeLayer *seen = (CAShapeLayer *)shape.presentationLayer;
+  CHECK(CGPathEqualToPath(seen.path, oval.CGPath) && CGPathEqualToPath(seen.shadowPath, oval.CGPath),
+        "a new path is shown at once", "the old one is");
+  UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 50, 50)];
+  v.layer.shadowPath = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 10, 10)].CGPath;
+  [stage addSubview:v];
+  spin(0.02);
+  freeze();
+  [UIView animateWithDuration:1
+                        delay:0
+                      options:UIViewAnimationOptionCurveLinear
+                   animations:^{
+                     v.layer.shadowPath = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 30, 30)].CGPath;
+                   }
+                   completion:nil];
+  at(0.5);
+  NEAR(CGPathGetBoundingBox(v.layer.presentationLayer.shadowPath).size.width, 20, 0.1, "a shadow path in a view's block");
+  thaw();
 }
 
 @interface Stops : NSObject <CAAnimationDelegate>
