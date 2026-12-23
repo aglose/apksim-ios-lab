@@ -114,6 +114,8 @@ typedef struct {
 // 0, or the NSURLError code. text (may be NULL) gets a message to log.
 int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *stream, volatile int *cancel, char *text, size_t cap);
 void apx_worker(apx_fn fn, void *ctx);  // fn on a new thread
+int apx_pipe(int fd[2]);  // pipe, closed on exec
+int apx_fd_wait(int fd, int writing, int timeout_ms);  // poll: 1 when it can be read (or written) or has ended, 0 not yet, -1
 
 // ---- Regular expressions (runtime/regex.c, PCRE2) ----
 typedef struct ApxRegex ApxRegex;  // may be used by several threads at once

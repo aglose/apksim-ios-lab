@@ -14,7 +14,7 @@
 // ---- Host symbol tables: names as a Mach-O import spells them (leading underscore) ----
 typedef struct { const char *name; void *addr; } ApxSym;
 #define X(n) {"_" #n, (void *)n},
-extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[], apx_syms_cxx[];
+extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[], apx_syms_system[], apx_syms_cxx[];
 
 // A Darwin va_list is a pointer to 8-byte slots, which is AAPCS64's stack area with no registers left.
 #ifdef __aarch64__

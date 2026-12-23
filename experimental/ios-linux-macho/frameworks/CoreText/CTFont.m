@@ -50,15 +50,20 @@ CTFontDescriptorRef CTFontDescriptorCreateWithNameAndSize(CFStringRef name, CGFl
   return GIVE(CTFontDescriptorRef, [UIFontDescriptor fontDescriptorWithName:(__bridge NSString *)name size:size]);
 }
 CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attributes) {
-  return GIVE(CTFontDescriptorRef, [UIFontDescriptor fontDescriptorWithFontAttributes:(__bridge NSDictionary *)attributes]);
+  return GIVE(CTFontDescriptorRef,
+              [UIFontDescriptor fontDescriptorWithFontAttributes:(__bridge NSDictionary *)attributes]);
 }
 CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef d, CFDictionaryRef attributes) {
-  return d ? GIVE(CTFontDescriptorRef, [descriptor(d) fontDescriptorByAddingAttributes:(__bridge NSDictionary *)attributes]) : NULL;
+  return d ? GIVE(CTFontDescriptorRef,
+                  [descriptor(d) fontDescriptorByAddingAttributes:(__bridge NSDictionary *)attributes])
+           : NULL;
 }
 CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef d, CFStringRef key) {
   return d ? GIVE(CFTypeRef, [descriptor(d) objectForKey:(__bridge NSString *)key]) : NULL;
 }
-CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef d) { return d ? GIVE(CFDictionaryRef, descriptor(d).fontAttributes) : NULL; }
+CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef d) {
+  return d ? GIVE(CFDictionaryRef, descriptor(d).fontAttributes) : NULL;
+}
 
 // ---- Fonts ----
 
@@ -72,7 +77,8 @@ CTFontRef CTFontCreateWithName(CFStringRef name, CGFloat size, const CGAffineTra
   UIFont *f = [UIFont fontWithName:(__bridge NSString *)name size:size];
   return give(f ?: [UIFont fontWithName:@"Helvetica" size:size], m);  // never NULL, as on iOS
 }
-CTFontRef CTFontCreateWithNameAndOptions(CFStringRef name, CGFloat size, const CGAffineTransform *m, CTFontOptions options) {
+CTFontRef CTFontCreateWithNameAndOptions(CFStringRef name, CGFloat size, const CGAffineTransform *m,
+                                         CTFontOptions options) {
   return CTFontCreateWithName(name, size, m);
 }
 CTFontRef CTFontCreateWithFontDescriptor(CTFontDescriptorRef d, CGFloat size, const CGAffineTransform *m) {
@@ -81,7 +87,8 @@ CTFontRef CTFontCreateWithFontDescriptor(CTFontDescriptorRef d, CGFloat size, co
 CTFontRef CTFontCreateUIFontForLanguage(CTFontUIFontType type, CGFloat size, CFStringRef language) {
   bool bold = type == kCTFontUIFontEmphasizedSystem || type == kCTFontUIFontSmallEmphasizedSystem;
   if (size <= 0) size = type == kCTFontUIFontSmallSystem || type == kCTFontUIFontSmallEmphasizedSystem ? 11 : 13;
-  if (type == kCTFontUIFontUserFixedPitch) return GIVE(CTFontRef, [UIFont monospacedSystemFontOfSize:size weight:UIFontWeightRegular]);
+  if (type == kCTFontUIFontUserFixedPitch)
+    return GIVE(CTFontRef, [UIFont monospacedSystemFontOfSize:size weight:UIFontWeightRegular]);
   return GIVE(CTFontRef, bold ? [UIFont boldSystemFontOfSize:size] : [UIFont systemFontOfSize:size]);
 }
 CTFontRef CTFontCreateCopyWithAttributes(CTFontRef f, CGFloat size, const CGAffineTransform *m, CTFontDescriptorRef d) {
@@ -90,13 +97,16 @@ CTFontRef CTFontCreateCopyWithAttributes(CTFontRef f, CGFloat size, const CGAffi
   if (d) all = [all fontDescriptorByAddingAttributes:descriptor(d).fontAttributes];
   return give([UIFont fontWithDescriptor:all size:size > 0 ? size : font(f).pointSize], m);
 }
-CTFontRef CTFontCreateCopyWithSymbolicTraits(CTFontRef f, CGFloat size, const CGAffineTransform *m, CTFontSymbolicTraits value, CTFontSymbolicTraits mask) {
+CTFontRef CTFontCreateCopyWithSymbolicTraits(CTFontRef f, CGFloat size, const CGAffineTransform *m,
+                                             CTFontSymbolicTraits value, CTFontSymbolicTraits mask) {
   if (!f) return NULL;
   UIFontDescriptor *d = font(f).fontDescriptor;
   d = [d fontDescriptorWithSymbolicTraits:(d.symbolicTraits & ~mask) | (value & mask)];
   return d ? give([UIFont fontWithDescriptor:d size:size > 0 ? size : font(f).pointSize], m) : NULL;
 }
-CTFontRef CTFontCreateForString(CTFontRef f, CFStringRef string, CFRange range) { return f ? CFRetain(f) : NULL; }  // glyphs of other fonts are found when drawing
+CTFontRef CTFontCreateForString(CTFontRef f, CFStringRef string, CFRange range) {
+  return f ? CFRetain(f) : NULL;
+}  // glyphs of other fonts are found when drawing
 CTFontRef CTFontCreateWithGraphicsFont(CGFontRef g, CGFloat size, const CGAffineTransform *m, CTFontDescriptorRef d) {
   NSString *name = CFBridgingRelease(CGFontCopyPostScriptName(g));
   return name ? CTFontCreateWithName((__bridge CFStringRef)name, size, m) : NULL;
@@ -105,11 +115,17 @@ CGFontRef CTFontCopyGraphicsFont(CTFontRef f, CTFontDescriptorRef *d) {
   if (d) *d = f ? CTFontCopyFontDescriptor(f) : NULL;
   return f ? CGFontCreateWithFontName((__bridge CFStringRef)font(f).fontName) : NULL;
 }
-CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef f) { return f ? GIVE(CTFontDescriptorRef, font(f).fontDescriptor) : NULL; }
-CFTypeRef CTFontCopyAttribute(CTFontRef f, CFStringRef key) { return f ? GIVE(CFTypeRef, [font(f).fontDescriptor objectForKey:(__bridge NSString *)key]) : NULL; }
+CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef f) {
+  return f ? GIVE(CTFontDescriptorRef, font(f).fontDescriptor) : NULL;
+}
+CFTypeRef CTFontCopyAttribute(CTFontRef f, CFStringRef key) {
+  return f ? GIVE(CFTypeRef, [font(f).fontDescriptor objectForKey:(__bridge NSString *)key]) : NULL;
+}
 CGFloat CTFontGetSize(CTFontRef f) { return font(f).pointSize; }
 CGAffineTransform CTFontGetMatrix(CTFontRef f) { return CGAffineTransformIdentity; }
-CTFontSymbolicTraits CTFontGetSymbolicTraits(CTFontRef f) { return (CTFontSymbolicTraits)font(f).fontDescriptor.symbolicTraits; }
+CTFontSymbolicTraits CTFontGetSymbolicTraits(CTFontRef f) {
+  return (CTFontSymbolicTraits)font(f).fontDescriptor.symbolicTraits;
+}
 CFDictionaryRef CTFontCopyTraits(CTFontRef f) { return CTFontCopyAttribute(f, kCTFontTraitsAttribute); }
 CFStringRef CTFontCopyPostScriptName(CTFontRef f) { return f ? GIVE(CFStringRef, font(f).fontName) : NULL; }
 CFStringRef CTFontCopyFamilyName(CTFontRef f) { return f ? GIVE(CFStringRef, font(f).familyName) : NULL; }
@@ -131,9 +147,11 @@ bool CTFontGetGlyphsForCharacters(CTFontRef f, const UniChar text[], CGGlyph gly
   memcpy(glyphs, text, n * sizeof *glyphs);
   return true;
 }
-double CTFontGetAdvancesForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGSize advances[], CFIndex n) {
+double CTFontGetAdvancesForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGSize advances[],
+                                  CFIndex n) {
   if (!f || n <= 0) return 0;
-  double *each = malloc(n * sizeof *each), width = apx_text_width(font(f)._apxFace->font, font(f).pointSize, glyphs, n, each);
+  double *each = malloc(n * sizeof *each),
+         width = apx_text_width(font(f)._apxFace->font, font(f).pointSize, glyphs, n, each);
   for (CFIndex i = 0; advances && i < n; i++) advances[i] = CGSizeMake(each[i], 0);
   free(each);
   return width;
@@ -152,7 +170,8 @@ CGPathRef CTFontCreatePathForGlyph(CTFontRef f, CGGlyph glyph, const CGAffineTra
     const cairo_path_data_t *d = &all->data[i];
     if (d->header.type == 0) CGPathMoveToPoint(p, &up, d[1].point.x, d[1].point.y);
     else if (d->header.type == 1) CGPathAddLineToPoint(p, &up, d[1].point.x, d[1].point.y);
-    else if (d->header.type == 2) CGPathAddCurveToPoint(p, &up, d[1].point.x, d[1].point.y, d[2].point.x, d[2].point.y, d[3].point.x, d[3].point.y);
+    else if (d->header.type == 2)
+      CGPathAddCurveToPoint(p, &up, d[1].point.x, d[1].point.y, d[2].point.x, d[2].point.y, d[3].point.x, d[3].point.y);
     else CGPathCloseSubpath(p);
   }
   cairo_path_destroy(all);
@@ -164,7 +183,8 @@ CGPathRef CTFontCreatePathForGlyph(CTFontRef f, CGGlyph glyph, const CGAffineTra
   }
   return p;
 }
-CGRect CTFontGetBoundingRectsForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGRect rects[], CFIndex n) {
+CGRect CTFontGetBoundingRectsForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGRect rects[],
+                                       CFIndex n) {
   CGRect all = CGRectNull;
   for (CFIndex i = 0; i < n; i++) {
     CGPathRef p = CTFontCreatePathForGlyph(f, glyphs[i], NULL);
@@ -193,7 +213,10 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
 // ---- Fonts of files ----
 
 static bool fail(CFErrorRef *error, CTFontManagerError code) {
-  if (error) *error = GIVE(CFErrorRef, [NSError errorWithDomain:(__bridge NSString *)kCTFontManagerErrorDomain code:code userInfo:nil]);
+  if (error)
+    *error = GIVE(CFErrorRef, [NSError errorWithDomain:(__bridge NSString *)kCTFontManagerErrorDomain
+                                                  code:code
+                                              userInfo:nil]);
   return false;
 }
 CFArrayRef CTFontManagerCopyAvailableFontFamilyNames(void) { return GIVE(CFArrayRef, [UIFont familyNames]); }
@@ -204,14 +227,17 @@ CFArrayRef CTFontManagerCopyAvailablePostScriptNames(void) {
 }
 CFArrayRef CTFontManagerCreateFontDescriptorsFromURL(CFURLRef url) {
   NSMutableArray *all = [NSMutableArray array];
-  for (ApxFontFace *f in [ApxFontFace registerFile:[(__bridge NSURL *)url path]]) [all addObject:[UIFont _apxFontWithFace:f size:12].fontDescriptor];
+  for (ApxFontFace *f in [ApxFontFace registerFile:[(__bridge NSURL *)url path]])
+    [all addObject:[UIFont _apxFontWithFace:f size:12].fontDescriptor];
   return all.count ? GIVE(CFArrayRef, all) : NULL;
 }
 CTFontDescriptorRef CTFontManagerCreateFontDescriptorFromData(CFDataRef data) {
   CGDataProviderRef p = CGDataProviderCreateWithCFData(data);
   CGFontRef f = p ? CGFontCreateWithDataProvider(p) : NULL;
   CGDataProviderRelease(p);
-  CTFontDescriptorRef d = f ? CTFontDescriptorCreateWithNameAndSize((__bridge CFStringRef)(NSString *)CFBridgingRelease(CGFontCopyPostScriptName(f)), 0) : NULL;
+  CTFontDescriptorRef d = f ? CTFontDescriptorCreateWithNameAndSize(
+                                  (__bridge CFStringRef)(NSString *)CFBridgingRelease(CGFontCopyPostScriptName(f)), 0)
+                            : NULL;
   CGFontRelease(f);
   return d;
 }
@@ -228,19 +254,26 @@ bool CTFontManagerRegisterFontsForURL(CFURLRef url, CTFontManagerScope scope, CF
   }
   return true;
 }
-bool CTFontManagerUnregisterFontsForURL(CFURLRef url, CTFontManagerScope scope, CFErrorRef *error) { return true; }  // the font stays: nothing asks for it any more
-bool CTFontManagerRegisterGraphicsFont(CGFontRef f, CFErrorRef *error) { return f ? true : fail(error, kCTFontManagerErrorUnrecognizedFormat); }
+bool CTFontManagerUnregisterFontsForURL(CFURLRef url, CTFontManagerScope scope, CFErrorRef *error) {
+  return true;
+}  // the font stays: nothing asks for it any more
+bool CTFontManagerRegisterGraphicsFont(CGFontRef f, CFErrorRef *error) {
+  return f ? true : fail(error, kCTFontManagerErrorUnrecognizedFormat);
+}
 bool CTFontManagerUnregisterGraphicsFont(CGFontRef f, CFErrorRef *error) { return true; }
 
 // ---- Paragraph styles: NSParagraphStyle ----
 
 CFTypeID CTParagraphStyleGetTypeID(void) { return (CFTypeID)(__bridge void *)[NSParagraphStyle class]; }
-#define NUMBERS(X) \
-  X(FirstLineHeadIndent, firstLineHeadIndent) X(HeadIndent, headIndent) X(TailIndent, tailIndent) X(DefaultTabInterval, defaultTabInterval) \
-  X(LineHeightMultiple, lineHeightMultiple) X(MaximumLineHeight, maximumLineHeight) X(MinimumLineHeight, minimumLineHeight) \
-  X(LineSpacing, lineSpacing) X(ParagraphSpacing, paragraphSpacing) X(ParagraphSpacingBefore, paragraphSpacingBefore) \
-  X(LineSpacingAdjustment, lineSpacing) X(MinimumLineSpacing, lineSpacing)
-static const NSTextAlignment to_ns[] = {NSTextAlignmentLeft, NSTextAlignmentRight, NSTextAlignmentCenter, NSTextAlignmentJustified, NSTextAlignmentNatural};
+#define NUMBERS(X)                                                                                                  \
+  X(FirstLineHeadIndent, firstLineHeadIndent)                                                                       \
+  X(HeadIndent, headIndent) X(TailIndent, tailIndent) X(DefaultTabInterval, defaultTabInterval)                     \
+      X(LineHeightMultiple, lineHeightMultiple) X(MaximumLineHeight, maximumLineHeight)                             \
+          X(MinimumLineHeight, minimumLineHeight) X(LineSpacing, lineSpacing) X(ParagraphSpacing, paragraphSpacing) \
+              X(ParagraphSpacingBefore, paragraphSpacingBefore) X(LineSpacingAdjustment, lineSpacing)               \
+                  X(MinimumLineSpacing, lineSpacing)
+static const NSTextAlignment to_ns[] = {NSTextAlignmentLeft, NSTextAlignmentRight, NSTextAlignmentCenter,
+                                        NSTextAlignmentJustified, NSTextAlignmentNatural};
 CTParagraphStyleRef CTParagraphStyleCreate(const CTParagraphStyleSetting *s, size_t n) {
   NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
   for (size_t i = 0; i < n; i++) {
@@ -259,7 +292,8 @@ CTParagraphStyleRef CTParagraphStyleCreate(const CTParagraphStyleSetting *s, siz
   return GIVE(CTParagraphStyleRef, [p copy]);
 }
 CTParagraphStyleRef CTParagraphStyleCreateCopy(CTParagraphStyleRef p) { return p ? CFRetain(p) : NULL; }
-bool CTParagraphStyleGetValueForSpecifier(CTParagraphStyleRef ref, CTParagraphStyleSpecifier spec, size_t size, void *out) {
+bool CTParagraphStyleGetValueForSpecifier(CTParagraphStyleRef ref, CTParagraphStyleSpecifier spec, size_t size,
+                                          void *out) {
   NSParagraphStyle *p = (__bridge NSParagraphStyle *)ref;
   if (!p || !out) return false;
   switch (spec) {

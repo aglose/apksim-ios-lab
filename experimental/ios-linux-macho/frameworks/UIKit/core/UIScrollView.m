@@ -122,17 +122,19 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done) {
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
-- (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [super initWithFrame:frame])) {
-    _bounces = 1;
-    _rate = UIScrollViewDecelerationRateNormal;
-    _zoom = _minZoom = _maxZoom = 1;
-    _autoBars = YES;
-    self.clipsToBounds = YES;
-    _pan = [[ApxScrollPan alloc] initWithTarget:self action:@selector(_apxPan:)];
-    _pan.delegate = self;
-    [self addGestureRecognizer:_pan];
-  }
+- (void)_apxStart {
+  [super _apxStart];
+  _bounces = 1;
+  _rate = UIScrollViewDecelerationRateNormal;
+  _zoom = _minZoom = _maxZoom = 1;
+  _autoBars = YES;
+  self.clipsToBounds = YES;
+  _pan = [[ApxScrollPan alloc] initWithTarget:self action:@selector(_apxPan:)];
+  _pan.delegate = self;
+  [self addGestureRecognizer:_pan];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) apx_nib_decode_scroll_view(self, coder);
   return self;
 }
 - (void)dealloc {

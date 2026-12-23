@@ -18,7 +18,8 @@ CG_EXTERN void CTRunGetGlyphs(CTRunRef run, CFRange range, CGGlyph buffer[]);
 CG_EXTERN void CTRunGetPositions(CTRunRef run, CFRange range, CGPoint buffer[]);
 CG_EXTERN void CTRunGetAdvances(CTRunRef run, CFRange range, CGSize buffer[]);
 CG_EXTERN void CTRunGetStringIndices(CTRunRef run, CFRange range, CFIndex buffer[]);
-CG_EXTERN double CTRunGetTypographicBounds(CTRunRef run, CFRange range, CGFloat *ascent, CGFloat *descent, CGFloat *leading);
+CG_EXTERN double CTRunGetTypographicBounds(CTRunRef run, CFRange range, CGFloat *ascent, CGFloat *descent,
+                                           CGFloat *leading);
 CG_EXTERN void CTRunDraw(CTRunRef run, CGContextRef context, CFRange range);
 CG_END_AUDITED
 #endif

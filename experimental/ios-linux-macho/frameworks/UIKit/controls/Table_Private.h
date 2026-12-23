@@ -15,6 +15,61 @@ double apx_content_height(UIView *content, UIView *configured, double width);
 - (void)performFirst;
 @end
 
+@interface ApxTableSection : NSObject {
+ @package
+  NSInteger rows;
+  double *heights, *tops;  // tops: rows + 1 of them, from the first row's top
+  BOOL *known;             // measured or given; otherwise heights holds an estimate
+  double top, pad;         // where the section starts, and the room above its header
+  double header, footer;
+  BOOL headerKnown, footerKnown, placed;
+  UIView *headerView, *footerView;  // while they are on the screen
+}
+- (instancetype)initWithRows:(NSInteger)rows;
+@end
+
+@interface UITableView () {
+ @package
+  UITableViewStyle _style;
+  NSMutableArray<ApxTableSection *> *_sections;
+  BOOL _loaded, _placed, _rowsDirty, _laying, _dressAll;
+  double _laidWidth, _total;
+  NSMutableDictionary<NSIndexPath *, UITableViewCell *> *_cells;  // on the screen
+  NSMutableDictionary<NSIndexPath *, UITableViewCell *> *_ready;  // made early, to be measured
+  NSMutableDictionary<NSString *, NSMutableArray *> *_pool, *_headerPool;
+  NSMutableDictionary<NSString *, id> *_registered, *_registeredHeaders;  // a class or a UINib
+  NSMutableArray<UITableViewHeaderFooterView *> *_titlePool;
+  NSMutableArray<NSIndexPath *> *_selection;
+  NSIndexPath *_pressed, *_scrollingTo;
+  UITableViewScrollPosition _scrollingAt;
+  int _updateDepth;
+  ApxListUpdates *_updates;
+  // Editing (TableEditing.m)
+  NSIndexPath *_swiped, *_moving, *_movingTo;
+  UIPanGestureRecognizer *_swipe;
+  UILongPressGestureRecognizer *_press;
+  double _swipeFrom, _dragY;
+  UIView *_index;
+  NSIndexPath *_prefetched;  // the last row the data source was asked to prepare
+}
+- (void)_apxLoadIfNeeded;
+- (void)_apxPlace;
+- (void)_apxLayoutNow;                       // the rows on the screen are up to date
+- (UITableViewCell *)_apxShown:(NSIndexPath *)path;
+- (BOOL)_apxHas:(NSIndexPath *)path;
+- (CGRect)_apxRect:(NSIndexPath *)path;
+- (void)_apxDress:(UITableViewCell *)cell at:(NSIndexPath *)path;
+- (void)_apxRestyle;                         // dresses what is on the screen again
+- (void)_apxMove:(NSIndexPath *)from to:(NSIndexPath *)to;  // after the data source was told
+@end
+@interface UITableView (ApxEditing)  // TableEditing.m
+- (void)_apxSetUpEditing;
+- (void)_apxCloseSwipe;
+- (void)_apxDressEditing:(UITableViewCell *)cell at:(NSIndexPath *)path;
+- (void)_apxLayoutIndex;
+- (void)_apxReloadIndex;
+@end
+
 @interface UITableView (ApxCells)
 - (void)_apxSignTapped:(UITableViewCell *)cell;       // the minus or plus in front of a row being edited
 - (void)_apxAccessoryTapped:(UITableViewCell *)cell;
@@ -33,6 +88,7 @@ double apx_content_height(UIView *content, UIView *configured, double width);
   UITableViewCellEditingStyle _editStyle;
   int _corners;               // of an inset section: 1 top, 2 bottom
 }
+- (void)_apxSetReuseIdentifier:(NSString *)identifier;
 - (void)_apxTableChanged;     // after any of these changed
 - (void)_apxConfigure;        // runs a pending configuration update
 - (double)_apxLine;           // height of the separator, 0 without one

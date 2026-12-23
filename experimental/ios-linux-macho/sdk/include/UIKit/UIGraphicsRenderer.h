@@ -12,6 +12,7 @@
 
 @interface UIGraphicsRendererContext : NSObject
 @property(nonatomic, readonly) CGContextRef CGContext;
+- (CGContextRef)CGContext NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;
 @property(nonatomic, readonly) __kindof UIGraphicsRendererFormat *format;
 - (void)fillRect:(CGRect)rect;
 - (void)fillRect:(CGRect)rect blendMode:(CGBlendMode)blendMode;

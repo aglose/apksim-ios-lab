@@ -87,6 +87,8 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
     NSString *action = [c decodeObjectForKey:@"UIAction"];
     if (action) _action = NSSelectorFromString(action);
     _customView = [c decodeObjectForKey:@"UICustomView"];
+    UIColor *tint = [c decodeObjectForKey:@"UITintColor"];
+    if (tint) self.tintColor = tint;
     if ([c containsValueForKey:@"UISystemItem"]) [self _apxBecome:[c decodeIntegerForKey:@"UISystemItem"]];
   }
   return self;
@@ -317,7 +319,7 @@ double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButt
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
-    _selectedImage = [c decodeObjectForKey:@"UISelectedImage"];
+    _selectedImage = [c decodeObjectForKey:@"UISelectedTemplateImage"] ?: [c decodeObjectForKey:@"UISelectedImage"];
     _badgeValue = [[c decodeObjectForKey:@"UIBadgeValue"] copy];
   }
   return self;

@@ -106,7 +106,7 @@ static uint64_t hash_name(const char *s) {
 }
 static void *host_symbol(const char *name) {
   if (!host_table) {
-    const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_cxx};
+    const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx};
     enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
     for (int t = 0; t < TABLES; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;

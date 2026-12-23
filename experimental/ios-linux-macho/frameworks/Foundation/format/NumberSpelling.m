@@ -85,7 +85,7 @@ static void apply(const Rules *r, const RuleSet *set, const Rule *rule, double v
       BOOL ordinal = p[2] == 'o';
       const char *end = strstr(p, ")$");
       int c = ordinal ? apx_plural_ordinal(APXLangOfData(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0)
-                      : apx_plural_cardinal(APXLangOfData(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0);
+                      : apx_plural_cardinal(APXPluralLang(r->loc), whole, (long)fmod(whole, 1e15), 0, 0, 0, 0);
       for (int pass = 0; pass < 2; pass++) {
         char want[16];
         int n = snprintf(want, sizeof want, "%s{", pass ? "other" : APXPluralNames[c]);
@@ -141,7 +141,10 @@ static void spell(const Rules *r, const RuleSet *set, double v, APXBuf *out, int
     if (kind ? rule->kind == kind : rule->kind == 0 && rule->base <= v) found = rule;
     if (kind && found) break;
   }
-  if (!found && kind == '.') return spell(r, set, floor(v + 0.5), out, depth + 1);
+  if (!found && kind == '.') {  // by the rule for the nearest integer, which may hand the fraction on
+    for (int i = 0; i < set->count; i++)
+      if (set->rules[i].kind == 0 && set->rules[i].base <= floor(v + 0.5)) found = &set->rules[i];
+  }
   if (!found && kind == '-') {
     APXBufAscii(out, "-", 1);
     return spell(r, set, -v, out, depth + 1);

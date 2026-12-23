@@ -17,7 +17,8 @@
 @end
 
 CFTypeID CGDataProviderGetTypeID(void) { return (CFTypeID)[ApxCGDataProvider class]; }
-CGDataProviderRef CGDataProviderCreateWithData(void *info, const void *data, size_t size, CGDataProviderReleaseDataCallback release) {
+CGDataProviderRef CGDataProviderCreateWithData(void *info, const void *data, size_t size,
+                                               CGDataProviderReleaseDataCallback release) {
   ApxCGDataProvider *p = [[ApxCGDataProvider alloc] init];
   p->info = info;
   p->bytes = data;
@@ -37,7 +38,9 @@ CGDataProviderRef CGDataProviderCreateWithURL(CFURLRef url) {
   return CGDataProviderCreateWithCFData((CFDataRef)[NSData dataWithContentsOfURL:(NSURL *)url]);
 }
 CGDataProviderRef CGDataProviderCreateWithFilename(const char *path) {
-  return path ? CGDataProviderCreateWithCFData((CFDataRef)[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path]]) : NULL;
+  return path ? CGDataProviderCreateWithCFData(
+                    (CFDataRef)[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path]])
+              : NULL;
 }
 CGDataProviderRef CGDataProviderRetain(CGDataProviderRef p) { return (CGDataProviderRef)[(id)p retain]; }
 void CGDataProviderRelease(CGDataProviderRef p) { [(id)p release]; }
@@ -95,16 +98,17 @@ void CGDataConsumerRelease(CGDataConsumerRef c) { [(id)c release]; }
 }
 - (CFTypeID)_cfTypeID { return CGImageGetTypeID(); }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<CGImage %p> %zu x %zu, %zu bpc, %zu bpp, info 0x%x", (void *)self, width, height, bitsPerComponent,
-                                    bitsPerPixel, (unsigned)bitmapInfo];
+  return [NSString stringWithFormat:@"<CGImage %p> %zu x %zu, %zu bpc, %zu bpp, info 0x%x", (void *)self, width, height,
+                                    bitsPerComponent, bitsPerPixel, (unsigned)bitmapInfo];
 }
 @end
 
 CFTypeID CGImageGetTypeID(void) { return (CFTypeID)[ApxCGImage class]; }
 static ApxCGImage *obj(CGImageRef i) { return (ApxCGImage *)i; }
 
-CGImageRef CGImageCreate(size_t width, size_t height, size_t bpc, size_t bpp, size_t bpr, CGColorSpaceRef space, CGBitmapInfo info,
-                         CGDataProviderRef provider, const CGFloat *decode, bool interpolate, CGColorRenderingIntent intent) {
+CGImageRef CGImageCreate(size_t width, size_t height, size_t bpc, size_t bpp, size_t bpr, CGColorSpaceRef space,
+                         CGBitmapInfo info, CGDataProviderRef provider, const CGFloat *decode, bool interpolate,
+                         CGColorRenderingIntent intent) {
   if (!width || !height || !provider || !bpr || width > 65535 || height > 65535) return NULL;
   if (bpr < (width * bpp + 7) / 8) return NULL;
   ApxCGImage *i = [[ApxCGImage alloc] init];
@@ -126,10 +130,11 @@ CGImageRef CGImageCreate(size_t width, size_t height, size_t bpc, size_t bpp, si
   return (CGImageRef)i;
 }
 
-CGImageRef CGImageMaskCreate(size_t width, size_t height, size_t bpc, size_t bpp, size_t bpr, CGDataProviderRef provider, const CGFloat *decode,
-                             bool interpolate) {
+CGImageRef CGImageMaskCreate(size_t width, size_t height, size_t bpc, size_t bpp, size_t bpr,
+                             CGDataProviderRef provider, const CGFloat *decode, bool interpolate) {
   CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-  CGImageRef image = CGImageCreate(width, height, bpc, bpp, bpr, gray, (CGBitmapInfo)kCGImageAlphaNone, provider, decode, interpolate, kCGRenderingIntentDefault);
+  CGImageRef image = CGImageCreate(width, height, bpc, bpp, bpr, gray, (CGBitmapInfo)kCGImageAlphaNone, provider,
+                                   decode, interpolate, kCGRenderingIntentDefault);
   CGColorSpaceRelease(gray);
   ApxCGImage *i = obj(image);
   if (i) {
@@ -151,13 +156,16 @@ CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface) {
   i->bitsPerPixel = 32;
   i->bytesPerRow = i->width * 4;
   i->space = (ApxCGColorSpace *)CGColorSpaceCreateDeviceRGB();
-  i->bitmapInfo = (CGBitmapInfo)((cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24 ? (uint32_t)kCGImageAlphaNoneSkipFirst : (uint32_t)kCGImageAlphaPremultipliedFirst) |
+  i->bitmapInfo = (CGBitmapInfo)((cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24
+                                      ? (uint32_t)kCGImageAlphaNoneSkipFirst
+                                      : (uint32_t)kCGImageAlphaPremultipliedFirst) |
                                  kCGBitmapByteOrder32Little);
   return (CGImageRef)i;
 }
 
 static bool opaque(cairo_surface_t *s) {
-  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), stride = cairo_image_surface_get_stride(s);
+  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
+      stride = cairo_image_surface_get_stride(s);
   const uint8_t *p = cairo_image_surface_get_data(s);
   for (int y = 0; y < h; y++, p += stride)
     for (int x = 0; x < w; x++)
@@ -177,11 +185,13 @@ static CGImageRef decode_file(CGDataProviderRef provider, NSString *type) {
   obj(image)->type = [type copy];
   return image;
 }
-CGImageRef CGImageCreateWithPNGDataProvider(CGDataProviderRef p, const CGFloat *decode, bool interpolate, CGColorRenderingIntent intent) {
+CGImageRef CGImageCreateWithPNGDataProvider(CGDataProviderRef p, const CGFloat *decode, bool interpolate,
+                                            CGColorRenderingIntent intent) {
   ApxCGDataProvider *d = (ApxCGDataProvider *)p;
   return d && d->size > 8 && !memcmp(d->bytes, "\x89PNG", 4) ? decode_file(p, @"public.png") : NULL;
 }
-CGImageRef CGImageCreateWithJPEGDataProvider(CGDataProviderRef p, const CGFloat *decode, bool interpolate, CGColorRenderingIntent intent) {
+CGImageRef CGImageCreateWithJPEGDataProvider(CGDataProviderRef p, const CGFloat *decode, bool interpolate,
+                                             CGColorRenderingIntent intent) {
   ApxCGDataProvider *d = (ApxCGDataProvider *)p;
   return d && d->size > 4 && !memcmp(d->bytes, "\xFF\xD8", 2) ? decode_file(p, @"public.jpeg") : NULL;
 }
@@ -193,7 +203,8 @@ CGImageRef CGImageCreateCopy(CGImageRef i) { return CGImageRetain(i); }
 static ApxCGImage *twin(ApxCGImage *from) {
   ApxCGImage *i = [[ApxCGImage alloc] init];
   i->width = from->width, i->height = from->height;
-  i->bitsPerComponent = from->bitsPerComponent, i->bitsPerPixel = from->bitsPerPixel, i->bytesPerRow = from->bytesPerRow;
+  i->bitsPerComponent = from->bitsPerComponent, i->bitsPerPixel = from->bitsPerPixel,
+  i->bytesPerRow = from->bytesPerRow;
   i->space = [from->space retain];
   i->bitmapInfo = from->bitmapInfo;
   i->provider = [from->provider retain];
@@ -204,7 +215,8 @@ static ApxCGImage *twin(ApxCGImage *from) {
 
 CGImageRef CGImageCreateCopyWithColorSpace(CGImageRef image, CGColorSpaceRef space) {
   if (!image || !space || obj(image)->isMask) return NULL;
-  if (CGColorSpaceGetNumberOfComponents(space) != CGColorSpaceGetNumberOfComponents((CGColorSpaceRef)obj(image)->space)) return NULL;
+  if (CGColorSpaceGetNumberOfComponents(space) != CGColorSpaceGetNumberOfComponents((CGColorSpaceRef)obj(image)->space))
+    return NULL;
   cairo_surface_t *s = ApxCGImageGetSurface(image);
   ApxCGImage *i = twin(obj(image));
   [i->space release];
@@ -241,7 +253,8 @@ static cairo_surface_t *convert(ApxCGImage *i) {
     uint8_t *out = cairo_image_surface_get_data(s);
     int stride = cairo_image_surface_get_stride(s);
     for (int y = 0; y < h && (y + 1) * i->bytesPerRow <= size; y++)
-      for (int x = 0; x < w; x++) out[y * stride + x] = 255 - decoded(i->decode, 0, sample(bytes + y * i->bytesPerRow, x, (int)i->bitsPerPixel));
+      for (int x = 0; x < w; x++)
+        out[y * stride + x] = 255 - decoded(i->decode, 0, sample(bytes + y * i->bytesPerRow, x, (int)i->bitsPerPixel));
     cairo_surface_mark_dirty(s);
     return s;
   }
@@ -250,13 +263,15 @@ static cairo_surface_t *convert(ApxCGImage *i) {
   CGColorSpaceModel model = i->space->model;
   int color = model == kCGColorSpaceModelMonochrome ? 1 : model == kCGColorSpaceModelCMYK ? 4 : 3;
   if (alpha == kCGImageAlphaOnly) color = 0;
-  bool first = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaFirst || alpha == kCGImageAlphaNoneSkipFirst;
-  bool has = alpha != kCGImageAlphaNone, real = has && alpha != kCGImageAlphaNoneSkipLast && alpha != kCGImageAlphaNoneSkipFirst;
+  bool first =
+      alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaFirst || alpha == kCGImageAlphaNoneSkipFirst;
+  bool has = alpha != kCGImageAlphaNone,
+       real = has && alpha != kCGImageAlphaNoneSkipLast && alpha != kCGImageAlphaNoneSkipFirst;
   bool premultiplied = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaPremultipliedLast;
   int channels = color + (has ? 1 : 0), bits = (int)i->bitsPerComponent, bpp = (int)i->bitsPerPixel;
   bool packed = bits == 5 && bpp == 16, small = bits < 8 && !packed;
-  if ((i->bitmapInfo & kCGBitmapFloatComponents) || (!packed && !small && bits != 8 && bits != 16) || (small && channels != 1) ||
-      (!packed && bpp < bits * channels) || model > kCGColorSpaceModelCMYK) {
+  if ((i->bitmapInfo & kCGBitmapFloatComponents) || (!packed && !small && bits != 8 && bits != 16) ||
+      (small && channels != 1) || (!packed && bpp < bits * channels) || model > kCGColorSpaceModelCMYK) {
     apx_gap("CGImage: float, indexed or unusual pixel format");
     return NULL;
   }
@@ -297,7 +312,8 @@ static cairo_surface_t *convert(ApxCGImage *i) {
       }
       if (i->maskingColors) {
         bool inside = true;
-        for (int k = 0; k < color; k++) inside = inside && c[k] >= i->maskingColors[2 * k] && c[k] <= i->maskingColors[2 * k + 1];
+        for (int k = 0; k < color; k++)
+          inside = inside && c[k] >= i->maskingColors[2 * k] && c[k] <= i->maskingColors[2 * k + 1];
         if (inside) {
           q[0] = q[1] = q[2] = q[3] = 0;
           continue;
@@ -369,7 +385,8 @@ static ApxCGDataProvider *make_provider(ApxCGImage *i) {
   int stride = cairo_image_surface_get_stride(s);
   NSMutableData *data = [NSMutableData dataWithLength:i->bytesPerRow * h];
   uint8_t *to = [data mutableBytes];
-  bool rgba = !(i->bitmapInfo & kCGBitmapByteOrder32Little), straight = (i->bitmapInfo & kCGBitmapAlphaInfoMask) == kCGImageAlphaLast;
+  bool rgba = !(i->bitmapInfo & kCGBitmapByteOrder32Little),
+       straight = (i->bitmapInfo & kCGBitmapAlphaInfoMask) == kCGImageAlphaLast;
   for (size_t y = 0; y < h; y++) {
     const uint8_t *p = from + y * stride;
     uint8_t *q = to + y * i->bytesPerRow;
@@ -417,7 +434,8 @@ CGImageRef CGImageCreateWithImageInRect(CGImageRef image, CGRect rect) {
              cairo_image_surface_get_data(s) + (y + r) * stride + x, w);
     cairo_surface_mark_dirty(i->surface);
   } else {
-    i->surface = cairo_image_surface_create_for_data(cairo_image_surface_get_data(s) + y * stride + x * 4, format, (int)w, (int)h, stride);
+    i->surface = cairo_image_surface_create_for_data(cairo_image_surface_get_data(s) + y * stride + x * 4, format,
+                                                     (int)w, (int)h, stride);
     if (i->bitsPerPixel != 32) {  // the bytes made for it later are 32-bit
       i->bitsPerPixel = 32;
       i->bitsPerComponent = 8;
@@ -426,20 +444,22 @@ CGImageRef CGImageCreateWithImageInRect(CGImageRef image, CGRect rect) {
       i->space = (ApxCGColorSpace *)CGColorSpaceCreateDeviceRGB();
     } else if (i->bitmapInfo != (kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little)) {
       CGImageAlphaInfo a = (CGImageAlphaInfo)(i->bitmapInfo & kCGBitmapAlphaInfoMask);
-      if (a != kCGImageAlphaLast && a != kCGImageAlphaNoneSkipLast) i->bitmapInfo = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
+      if (a != kCGImageAlphaLast && a != kCGImageAlphaNoneSkipLast)
+        i->bitmapInfo = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
     }
     i->bytesPerRow = w * 4;
   }
   return (CGImageRef)i;
 }
 
-// How much of the paint a mask lets through, w by h, as A8. An image mask: 0 lets it through; any other image: its alpha, or
-// its brightness when it has none.
+// How much of the paint a mask lets through, w by h, as A8. An image mask: 0 lets it through; any other image: its
+// alpha, or its brightness when it has none.
 static cairo_surface_t *coverage(ApxCGImage *mask, int w, int h) {
   cairo_surface_t *s = ApxCGImageGetSurface((CGImageRef)mask), *out = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
   if (!s || cairo_surface_status(out)) return out;
   CGImageAlphaInfo a = (CGImageAlphaInfo)(mask->bitmapInfo & kCGBitmapAlphaInfoMask);
-  bool bright = !mask->isMask && (a == kCGImageAlphaNone || a == kCGImageAlphaNoneSkipLast || a == kCGImageAlphaNoneSkipFirst);
+  bool bright =
+      !mask->isMask && (a == kCGImageAlphaNone || a == kCGImageAlphaNoneSkipLast || a == kCGImageAlphaNoneSkipFirst);
   cairo_surface_t *scaled = s;
   if (bright || (int)mask->width != w || (int)mask->height != h) {
     scaled = cairo_image_surface_create(bright ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_A8, w, h);
@@ -493,7 +513,8 @@ CGImageRef CGImageCreateWithMaskingColors(CGImageRef image, const CGFloat *compo
   if (!image || !components || obj(image)->isMask) return NULL;
   ApxCGImage *from = obj(image);
   CGImageAlphaInfo a = CGImageGetAlphaInfo(image);
-  if (a != kCGImageAlphaNone && a != kCGImageAlphaNoneSkipLast && a != kCGImageAlphaNoneSkipFirst) return NULL;  // as documented
+  if (a != kCGImageAlphaNone && a != kCGImageAlphaNoneSkipLast && a != kCGImageAlphaNoneSkipFirst)
+    return NULL;  // as documented
   CGImageGetDataProvider(image);
   ApxCGImage *i = twin(from);
   size_t n = CGColorSpaceGetNumberOfComponents((CGColorSpaceRef)i->space) * 2;
@@ -509,10 +530,16 @@ size_t CGImageGetBitsPerComponent(CGImageRef i) { return i ? obj(i)->bitsPerComp
 size_t CGImageGetBitsPerPixel(CGImageRef i) { return i ? obj(i)->bitsPerPixel : 0; }
 size_t CGImageGetBytesPerRow(CGImageRef i) { return i ? obj(i)->bytesPerRow : 0; }
 CGColorSpaceRef CGImageGetColorSpace(CGImageRef i) { return i ? (CGColorSpaceRef)obj(i)->space : NULL; }
-CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef i) { return (CGImageAlphaInfo)(i ? obj(i)->bitmapInfo & kCGBitmapAlphaInfoMask : 0); }
+CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef i) {
+  return (CGImageAlphaInfo)(i ? obj(i)->bitmapInfo & kCGBitmapAlphaInfoMask : 0);
+}
 CGBitmapInfo CGImageGetBitmapInfo(CGImageRef i) { return i ? obj(i)->bitmapInfo : (CGBitmapInfo)0; }
-CGImageByteOrderInfo CGImageGetByteOrderInfo(CGImageRef i) { return (CGImageByteOrderInfo)(i ? obj(i)->bitmapInfo & kCGBitmapByteOrderMask : 0); }
+CGImageByteOrderInfo CGImageGetByteOrderInfo(CGImageRef i) {
+  return (CGImageByteOrderInfo)(i ? obj(i)->bitmapInfo & kCGBitmapByteOrderMask : 0);
+}
 const CGFloat *CGImageGetDecode(CGImageRef i) { return i ? obj(i)->decode : NULL; }
 bool CGImageGetShouldInterpolate(CGImageRef i) { return i && obj(i)->interpolate; }
-CGColorRenderingIntent CGImageGetRenderingIntent(CGImageRef i) { return i ? obj(i)->intent : kCGRenderingIntentDefault; }
+CGColorRenderingIntent CGImageGetRenderingIntent(CGImageRef i) {
+  return i ? obj(i)->intent : kCGRenderingIntentDefault;
+}
 CFStringRef CGImageGetUTType(CGImageRef i) { return i ? (CFStringRef)obj(i)->type : NULL; }

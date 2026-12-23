@@ -2,6 +2,7 @@
 #ifndef UIKITCORE_PRIVATE_H
 #define UIKITCORE_PRIVATE_H
 #import <UIKit/UIKit.h>
+#import "Resources_Private.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #include "../../QuartzCore/QuartzCore_Private.h"
 #include "../layout/UIKitBridge_Private.h"
@@ -29,6 +30,7 @@
   unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
       _preservesMargins : 1, _ignoreSafeAreaInMargins : 1, _marginsSet : 1, _marginsAreDirectional : 1, _tintSeen : 1;
 }
+- (void)_apxStart;  // before a frame or a nib says anything; both ways of making a view call it
 - (void)_apxSetWindow:(UIWindow *)window;
 - (void)_apxTraitsChanged:(UITraitCollection *)previous;
 - (void)_apxTintChanged;
@@ -164,6 +166,21 @@ void ApxTouchTimerStop(ApxTouchTimer **timer);  // and sets it to NULL
   UIEventSubtype _subtype;
 }
 @end
+@interface UIPress () {
+ @package
+  double _time;
+  UIPressPhase _phase;
+  UIPressType _type;
+  UIWindow *_window;
+  id _responder;
+  UIKey *_key;
+}
+@end
+@interface UIPressesEvent () {
+ @package
+  NSSet<UIPress *> *_presses;
+}
+@end
 @interface UIGestureRecognizer () {
  @package
   __unsafe_unretained UIView *_view;
@@ -188,6 +205,8 @@ CGPoint ApxFromScreen(CGPoint p, UIView *view);
 void ApxGesturesProcess(void);  // after a timer changed a recognizer
 void ApxGestureForget(UIGestureRecognizer *g);  // it was removed or disabled
 UIScrollView *ApxScrollViewAround(UIView *view);  // nearest ancestor that is one
+// A key of a hardware keyboard, by the control channel's names. -1: no such key, 0: nobody wanted it.
+int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 
 // ---- Scroll views (UIScrollView.m) ----
 @interface UIScrollView (ApxCore)

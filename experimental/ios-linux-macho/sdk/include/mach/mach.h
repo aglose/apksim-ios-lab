@@ -1,0 +1,41 @@
+#ifndef APX_MACH_MACH_H
+#define APX_MACH_MACH_H
+#include <sys/cdefs.h>
+#include <mach/mach_types.h>
+struct mach_task_basic_info { mach_vm_size_t virtual_size, resident_size, resident_size_max; time_value_t user_time, system_time; int policy, suspend_count; };
+typedef struct mach_task_basic_info mach_task_basic_info_data_t;
+struct task_vm_info {
+  mach_vm_size_t virtual_size; integer_t region_count, page_size;
+  mach_vm_size_t resident_size, resident_size_peak, device, device_peak, internal, internal_peak, external, external_peak, reusable, reusable_peak, purgeable_volatile_pmap, purgeable_volatile_resident, purgeable_volatile_virtual, compressed, compressed_peak, compressed_lifetime, phys_footprint;
+  mach_vm_address_t min_address, max_address;
+};
+typedef struct task_vm_info task_vm_info_data_t;
+struct thread_basic_info { time_value_t user_time, system_time; integer_t cpu_usage, policy, run_state, flags, suspend_count, sleep_time; };
+typedef struct thread_basic_info thread_basic_info_data_t;
+typedef struct __attribute__((aligned(8))) {
+  natural_t free_count, active_count, inactive_count, wire_count;
+  uint64_t zero_fill_count, reactivations, pageins, pageouts, faults, cow_faults, lookups, hits, purges;
+  natural_t purgeable_count, speculative_count;
+  uint64_t decompressions, compressions, swapins, swapouts;
+  natural_t compressor_page_count, throttled_count, external_page_count, internal_page_count;
+  uint64_t total_uncompressed_pages_in_compressor;
+} vm_statistics64_data_t;
+#define MACH_TASK_BASIC_INFO 20
+#define MACH_TASK_BASIC_INFO_COUNT (sizeof(mach_task_basic_info_data_t) / sizeof(natural_t))
+#define TASK_VM_INFO 22
+#define TASK_VM_INFO_COUNT ((mach_msg_type_number_t)(sizeof(task_vm_info_data_t) / sizeof(natural_t)))
+#define THREAD_BASIC_INFO 3
+#define THREAD_BASIC_INFO_COUNT (sizeof(thread_basic_info_data_t) / sizeof(natural_t))
+#define HOST_VM_INFO64 4
+#define HOST_VM_INFO64_COUNT ((mach_msg_type_number_t)(sizeof(vm_statistics64_data_t) / sizeof(integer_t)))
+__BEGIN_DECLS
+extern mach_port_t mach_task_self_;
+extern vm_size_t vm_page_size;
+#define mach_task_self() mach_task_self_
+mach_port_t mach_host_self(void), mach_thread_self(void);
+kern_return_t task_info(task_name_t, task_flavor_t, task_info_t, mach_msg_type_number_t *), thread_info(thread_act_t, thread_flavor_t, thread_info_t, mach_msg_type_number_t *), task_threads(task_t, thread_act_array_t *, mach_msg_type_number_t *);
+kern_return_t host_statistics64(host_t, int, host_info64_t, mach_msg_type_number_t *), host_page_size(host_t, vm_size_t *), mach_port_deallocate(mach_port_t, mach_port_name_t);
+kern_return_t vm_allocate(vm_map_t, vm_address_t *, vm_size_t, int), vm_deallocate(vm_map_t, vm_address_t, vm_size_t), vm_protect(vm_map_t, vm_address_t, vm_size_t, boolean_t, vm_prot_t), vm_read_overwrite(vm_map_t, vm_address_t, vm_size_t, vm_address_t, vm_size_t *);
+char *mach_error_string(kern_return_t);
+__END_DECLS
+#endif

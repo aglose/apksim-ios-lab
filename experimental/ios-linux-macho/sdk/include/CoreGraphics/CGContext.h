@@ -65,16 +65,16 @@ CG_EXTERN CGRect CGContextConvertRectToUserSpace(CGContextRef c, CGRect rect);
 CG_EXTERN void CGContextBeginPath(CGContextRef c);
 CG_EXTERN void CGContextMoveToPoint(CGContextRef c, CGFloat x, CGFloat y);
 CG_EXTERN void CGContextAddLineToPoint(CGContextRef c, CGFloat x, CGFloat y);
-CG_EXTERN void CGContextAddCurveToPoint(CGContextRef c, CGFloat cp1x, CGFloat cp1y, CGFloat cp2x, CGFloat cp2y, CGFloat x,
-                                        CGFloat y);
+CG_EXTERN void CGContextAddCurveToPoint(CGContextRef c, CGFloat cp1x, CGFloat cp1y, CGFloat cp2x, CGFloat cp2y,
+                                        CGFloat x, CGFloat y);
 CG_EXTERN void CGContextAddQuadCurveToPoint(CGContextRef c, CGFloat cpx, CGFloat cpy, CGFloat x, CGFloat y);
 CG_EXTERN void CGContextClosePath(CGContextRef c);
 CG_EXTERN void CGContextAddRect(CGContextRef c, CGRect rect);
 CG_EXTERN void CGContextAddRects(CGContextRef c, const CGRect *rects, size_t count);
 CG_EXTERN void CGContextAddLines(CGContextRef c, const CGPoint *points, size_t count);
 CG_EXTERN void CGContextAddEllipseInRect(CGContextRef c, CGRect rect);
-CG_EXTERN void CGContextAddArc(CGContextRef c, CGFloat x, CGFloat y, CGFloat radius, CGFloat startAngle, CGFloat endAngle,
-                               int clockwise);
+CG_EXTERN void CGContextAddArc(CGContextRef c, CGFloat x, CGFloat y, CGFloat radius, CGFloat startAngle,
+                               CGFloat endAngle, int clockwise);
 CG_EXTERN void CGContextAddArcToPoint(CGContextRef c, CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat radius);
 CG_EXTERN void CGContextAddPath(CGContextRef c, CGPathRef path);
 CG_EXTERN void CGContextReplacePathWithStrokedPath(CGContextRef c);
@@ -98,8 +98,9 @@ CG_EXTERN void CGContextStrokeEllipseInRect(CGContextRef c, CGRect rect);
 CG_EXTERN void CGContextStrokeLineSegments(CGContextRef c, const CGPoint *points, size_t count);
 CG_EXTERN void CGContextDrawLinearGradient(CGContextRef c, CGGradientRef gradient, CGPoint startPoint, CGPoint endPoint,
                                            CGGradientDrawingOptions options);
-CG_EXTERN void CGContextDrawRadialGradient(CGContextRef c, CGGradientRef gradient, CGPoint startCenter, CGFloat startRadius,
-                                           CGPoint endCenter, CGFloat endRadius, CGGradientDrawingOptions options);
+CG_EXTERN void CGContextDrawRadialGradient(CGContextRef c, CGGradientRef gradient, CGPoint startCenter,
+                                           CGFloat startRadius, CGPoint endCenter, CGFloat endRadius,
+                                           CGGradientDrawingOptions options);
 CG_EXTERN void CGContextDrawConicGradient(CGContextRef c, CGGradientRef gradient, CGPoint center, CGFloat angle);
 CG_EXTERN void CGContextDrawShading(CGContextRef c, CGShadingRef shading);
 CG_EXTERN void CGContextDrawImage(CGContextRef c, CGRect rect, CGImageRef image);

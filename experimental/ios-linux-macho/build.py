@@ -11,11 +11,14 @@ cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++
 apps        apps/<Name>/**/*.{m,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
             NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
             Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
+            Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
+            Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
 """
 import ast
 import concurrent.futures
 import hashlib
+import importlib.util
 import os
 import pathlib
 import platform
@@ -168,6 +171,13 @@ def build_frameworks():
     print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
 
 
+def load(path):
+    spec = importlib.util.spec_from_file_location(f"{path.parent.name}_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 CXX = HERE / "cxx"
 CXX_SRC = pathlib.Path(os.environ.get("APKSIM_LLVM_SRC", OUT / "cxx-src"))
 
@@ -255,6 +265,8 @@ def build_app(folder):
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
+    if (folder / "resources.py").exists():
+        load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"))
     ipa = OUT / "apps" / f"{name}.ipa"
     ipa.parent.mkdir(parents=True, exist_ok=True)
     tmp = ipa.with_suffix(".tmp")
