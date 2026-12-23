@@ -260,11 +260,11 @@ class Build:
         self.done(step, key, [*objects, *libraries], [out, *objects])
         print(f"built {out} ({out.stat().st_size >> 10} kB)")
 
-    def stub(self, framework, names):
+    def stub(self, framework, names, folder=STUBS):
         """What the linker takes for a framework of the system with these names in it."""
         quoted = ", ".join(f"'{n}'" for n in sorted(names))
         where = f"/System/Library/Frameworks/{framework}.framework/{framework}"
-        self.write(STUBS / f"{framework}.framework" / f"{framework}.tbd", "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\n"
+        self.write(folder / f"{framework}.framework" / f"{framework}.tbd", "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\n"
                    f"install-name:    '{where}'\nexports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
 
     # ---- The libraries ----

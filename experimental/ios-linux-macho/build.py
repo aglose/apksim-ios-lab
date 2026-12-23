@@ -17,6 +17,7 @@ apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<N
             SWIFTFLAGS: more options for them, -Onone for a debug build. <Name>-Bridging-Header.h: what they see of the app's C.
             LDFLAGS with `-framework UIKit`: Swift's side of UIKit is linked as Xcode does it, from the framework.
             Those of swift/fixtures/, which Xcode builds, are built here too if SwiftUI is not in them.
+            Absent/<Framework>/: Swift code of a framework that the app is linked with and that is not there when it runs.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
             Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
 thirdparty  thirdparty/apps/<Name>/, apps that use well-known open-source libraries, which thirdparty/fetch.py fetches into
@@ -301,6 +302,10 @@ def build_app(folder):
     swift, done = {}, []
     if swift_srcs:  # first, since it makes the header for the Objective-C files
         made, compiler = OUT / "appswift" / name, load(HERE / "swift" / "build.py").Build()
+        for part in sorted((folder / "Absent").glob("*")):  # a framework of the system's that the runner lacks: only linked with
+            done += (own := [p for p in swift_srcs if part in p.parents])
+            names = nm(compiler.app(part.name, own, made, ["-enable-library-evolution"]), "--defined-only", "--extern-only")
+            compiler.stub(part.name, names, made)
         parts = [*sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()), folder]
         for part in parts:
             own = [p for p in swift_srcs if part in p.parents and p not in done]
@@ -310,7 +315,7 @@ def build_app(folder):
                 swift[part] = compiler.app(part.name, own, made, flags_file.read_text().split() if flags_file.exists() else [])
         incs.append(str(made))
         key += stamp(sorted(made.glob("*.h")))
-        cxx += ["-L", OUT / "swift" / "lib", "-F", OUT / "swift" / "frameworks"]  # the object names what it needs
+        cxx += ["-L", OUT / "swift" / "lib", "-F", OUT / "swift" / "frameworks", "-F", made]  # the object names what it needs
     objs = dict(zip(srcs, compile_all(srcs, OUT / "appobj" / name, flags, key)))
     stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
