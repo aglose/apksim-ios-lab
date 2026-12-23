@@ -123,10 +123,12 @@ class Build:
 
     def gyb(self, template):
         """Runs the release's own template tool."""
-        out = GEN / template.name.removesuffix(".gyb")
-        if not self.fresh("gyb-" + out.name, digest(fetch.TAG, template.read_bytes()), out):
+        out = GEN / template.parent.name / template.name.removesuffix(".gyb")  # there are two AtomicInt.swift
+        step = f"gyb-{template.parent.name}-{out.name}"
+        if not self.fresh(step, digest(fetch.TAG, template.read_bytes()), out):
+            out.parent.mkdir(parents=True, exist_ok=True)
             self.run(sys.executable, "-B", self.src / "utils" / "gyb.py", "-DCMAKE_SIZEOF_VOID_P=8", "--line-directive=", "-o", out, template)
-            self.done("gyb-" + out.name, digest(fetch.TAG, template.read_bytes()))
+            self.done(step, digest(fetch.TAG, template.read_bytes()))
         return out
 
     # ---- Steps ----
@@ -363,7 +365,7 @@ class Build:
         for f in ("_Concurrency", "_StringProcessing"):
             if not (MODULES / f"{f}.swiftmodule").exists():
                 cmd[2:2] = ["-disable-implicit-concurrency-module-import" if f == "_Concurrency" else "-disable-implicit-string-processing-module-import"]
-        step, key, rules = f"app-{module}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
+        step, key, rules = f"app-{out.name}-{module}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
         if not self.fresh(step, key, obj, header):
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
             self.done(step, key, rules, [out / f"{module}.swiftmodule"])

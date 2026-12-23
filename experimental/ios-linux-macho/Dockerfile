@@ -20,9 +20,21 @@ COPY experimental/ios-linux-macho/sdk/include/mach/ sdk/include/mach/
 COPY experimental/ios-linux-macho/sdk/include/mach-o/ sdk/include/mach-o/
 RUN python3 build.py cxx
 
-FROM tools AS macho
+# Swift's libraries for the apps written in it, and its compiler for the test apps. The toolchain and the sources of the same
+# release (3.6 GB, checked by SHA-256) are a layer that only fetch.py changes; compiling takes some ten minutes.
+FROM tools AS swift
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libuuid1 zlib1g libstdc++6 && rm -rf /var/lib/apt/lists/*
+COPY experimental/ios-linux-macho/swift/fetch.py swift/
+RUN python3 swift/fetch.py build/swift/from
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/ build/cxx-src/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib build/
+COPY experimental/ios-linux-macho/build.py ./
+COPY experimental/ios-linux-macho/cxx/ cxx/
+COPY experimental/ios-linux-macho/sdk/ sdk/
+COPY experimental/ios-linux-macho/swift/ swift/
+RUN python3 swift/build.py && python3 swift/check_abi.py
+
+FROM swift AS macho
 COPY experimental/ios-linux-macho/ ./
 RUN python3 build.py frameworks apps && python3 tests/headers.py && python3 tests/host.py build
 
@@ -59,6 +71,8 @@ COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/a
 COPY --from=macho /src/experimental/ios-linux-macho/build/ApksimKit.dylib /opt/apksim-ios-linux/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib /opt/apksim-ios-linux/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/libcxx/LICENSE.TXT /opt/apksim-ios-linux/LICENSE.libc++.txt
+COPY --from=swift /src/experimental/ios-linux-macho/build/swift/lib/ /opt/apksim-ios-linux/swift/lib/
+COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/swift-src/LICENSE.txt /opt/apksim-ios-linux/LICENSE.swift.txt
 RUN ln -s /opt/apksim-ios-linux/apksim-ios-linux /usr/local/bin/apksim-ios-linux
 EXPOSE 7600
 ENTRYPOINT ["/usr/local/bin/apksim-ios-linux"]
