@@ -49,7 +49,6 @@ ApxImage *apx_image_load(const char *path, bool is_app);
 void apx_image_run_initializers(ApxImage *img);
 void *apx_image_export(ApxImage *img, const char *symbol);
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
-void apx_symbolize(const void *pc, char *out, size_t cap);
 void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));
 extern int apx_argc;
 extern char **apx_argv;

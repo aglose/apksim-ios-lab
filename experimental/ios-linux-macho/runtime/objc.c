@@ -1158,8 +1158,12 @@ static void objc_copyStruct(void *dst, const void *src, ptrdiff_t size, int atom
   memmove(dst, src, (size_t)size);
   pthread_mutex_unlock(&atomic_lock);
 }
+// Foundation sets the handler, which throws NSGenericException.
+static void (*mutation_handler)(id);
+static void objc_setEnumerationMutationHandler(void (*h)(id)) { mutation_handler = h; }
 static void objc_enumerationMutation(id o) {
-  apx_fail(134, "NSGenericException: collection <%s: %p> was mutated while being enumerated", object_getClassName(o), o);
+  if (mutation_handler) mutation_handler(o);
+  apx_fail(134, "a collection of class %s was changed while it was enumerated", object_getClassName(o));
 }
 
 typedef struct SyncEntry { struct SyncEntry *next; id obj; int users; pthread_mutex_t m; } SyncEntry;
@@ -1333,7 +1337,7 @@ const ApxSym apx_syms_objc[] = {
     X(objc_getProperty) X(objc_setProperty) X(objc_setProperty_atomic) X(objc_setProperty_atomic_copy)
     {"_objc_setProperty_nonatomic", (void *)objc_setProperty_atomic},
     {"_objc_setProperty_nonatomic_copy", (void *)objc_setProperty_atomic_copy},
-    X(objc_copyStruct) X(objc_enumerationMutation) X(objc_sync_enter) X(objc_sync_exit)
+    X(objc_copyStruct) X(objc_enumerationMutation) X(objc_setEnumerationMutationHandler) X(objc_sync_enter) X(objc_sync_exit)
     X(objc_destructInstance) X(object_dispose) X(_objc_rootDealloc) X(_objc_rootRetain) X(_objc_rootRelease)
     X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)root_try_retain},
     X(class_createInstance) X(objc_lookUpClass) {"_objc_getClass", (void *)objc_lookUpClass}, X(objc_getMetaClass)
