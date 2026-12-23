@@ -201,6 +201,7 @@ static UIScrollView *first_scroll(UIView *view, int depth) {
   return nil;
 }
 UIScrollView *apx_vc_content_scroll(UIViewController *vc) {
+  if (!vc) return nil;
   UIScrollView *own = [vc contentScrollViewForEdge:NSDirectionalRectEdgeTop];
   return own ?: vc->_view ? first_scroll(vc->_view, 2) : nil;
 }

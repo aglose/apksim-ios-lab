@@ -273,6 +273,20 @@ static void calledOff(UIWindow *w) {
   until(^{ return [heard containsObject:@"F.didLeave"]; });
   SAME(take(), @"F.willLeave F.-will(from) R.+will F.-did(from) R.+did F.didLeave", "a pop");
   n.delegate = nil;
+  // Nothing is left while one is on its way in, and then there is something again.
+  [n pushViewController:f animated:YES];
+  [w layoutIfNeeded];
+  n.viewControllers = @[];
+  [w layoutIfNeeded];
+  spin(0.05);
+  CHECK(!n.topViewController && !f.view.window && !r.view.window && !f.parentViewController, "a stack without any", "%s",
+        n.viewControllers.description.UTF8String);
+  n.viewControllers = @[ r ];
+  [w layoutIfNeeded];
+  spin(0.05);
+  CHECK(n.topViewController == r && r.view.window && !f.view.window, "and with one again", "%s",
+        n.viewControllers.description.UTF8String);
+  take();
 
   // Presentations: called off on the way up and on the way down. The presenter's view comes out of the animator's.
   r = root(w, @"R");
