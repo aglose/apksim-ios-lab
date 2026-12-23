@@ -97,7 +97,7 @@ class Build:
         b.load(b.CXX / "fetch.py").fetch(b.CXX_SRC)
         for d in (LIB, MODULES, GEN, OUT / "keys"):
             d.mkdir(parents=True, exist_ok=True)
-        self.seen, self.gen_dir, self.digest_of = {}, GEN, digest
+        self.seen, self.gen_dir, self.digest_of, self.load = {}, GEN, digest, load
         self.generate()
 
     def part(self, name):
@@ -222,22 +222,27 @@ class Build:
                     out += ["-define-availability", f"StdlibDeploymentTarget {m[1]}:iOS " + ".".join(map(str, min([int(n) for n in m[2].split(".")], target)))]
         return out
 
+    def swift_command(self, module, link_name, flags=(), evolution=True, stdlib=True, single=False):
+        """What compiles one module, but for the names of its files."""
+        obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
+        # Not the driver: it wants a standard library for the target to be there first.
+        return [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, "-O", "-wmo", "-module-name", module,
+                *(["-parse-as-library"] if single else []),  # one file would be a program, whose globals main() sets
+                "-module-link-name", link_name, "-swift-version", "5", "-enable-objc-interop", "-library-level", "api",
+                *(["-enable-library-evolution"] if evolution else []), "-enforce-exclusivity=checked", "-suppress-warnings",
+                "-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import",
+                "-disable-autolinking-runtime-compatibility-dynamic-replacements", "-runtime-compatibility-version", "none",
+                "-disable-autolinking-runtime-compatibility-concurrency", "-enable-lexical-lifetimes=false", "-enable-ossa-modules",
+                *[x for f in FEATURES for x in ("-enable-experimental-feature", f)], *self.available(), *[x for d in SWIFT_DEFINES for x in ("-D", d)],
+                *self.where(),
+                "-I", self.shims, "-I", MODULES, "-Xcc", "-fmodules-validate-system-headers", "-Xcc", f"-D{link_name}_EXPORTS",
+                "-Xcc", "-DSWIFT_STDLIB_HAS_ENVIRON", *(["-nostdimport"] if stdlib else []), *flags,
+                "-emit-module-path", out, "-o", obj]
+
     def swift(self, module, link_name, sources, flags=(), evolution=True, stdlib=True):
         """One module of Swift code: its object file; its .swiftmodule goes to MODULES."""
         obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
-        # Not the driver: it wants a standard library for the target to be there first.
-        cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, "-O", "-wmo", "-module-name", module,
-               *(["-parse-as-library"] if len(sources) == 1 else []),  # one file would be a program, whose globals main() sets
-               "-module-link-name", link_name, "-swift-version", "5", "-enable-objc-interop", "-library-level", "api",
-               *(["-enable-library-evolution"] if evolution else []), "-enforce-exclusivity=checked", "-suppress-warnings",
-               "-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import",
-               "-disable-autolinking-runtime-compatibility-dynamic-replacements", "-runtime-compatibility-version", "none",
-               "-disable-autolinking-runtime-compatibility-concurrency", "-enable-lexical-lifetimes=false", "-enable-ossa-modules",
-               *[x for f in FEATURES for x in ("-enable-experimental-feature", f)], *self.available(), *[x for d in SWIFT_DEFINES for x in ("-D", d)],
-               *self.where(),
-               "-I", self.shims, "-I", MODULES, "-Xcc", "-fmodules-validate-system-headers", "-Xcc", f"-D{link_name}_EXPORTS",
-               "-Xcc", "-DSWIFT_STDLIB_HAS_ENVIRON", *(["-nostdimport"] if stdlib else []), *flags,
-               "-emit-module-path", out, "-o", obj]
+        cmd = self.swift_command(module, link_name, flags, evolution, stdlib, len(sources) == 1)
         key = digest(fetch.TAG, *cmd, *sources)
         if not self.fresh(module, key, obj, out):
             obj.parent.mkdir(parents=True, exist_ok=True)

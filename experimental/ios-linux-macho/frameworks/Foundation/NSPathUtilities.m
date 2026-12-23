@@ -159,6 +159,7 @@ NSString *APXDataDir(void) {
   return dir;
 }
 NSString *NSHomeDirectory(void) { return APXDataDir(); }
+NSString *NSHomeDirectoryForUser(NSString *user) { return !user || [user isEqualToString:NSUserName()] ? NSHomeDirectory() : nil; }
 NSString *NSTemporaryDirectory(void) { return [APXDataDir() stringByAppendingString:@"/tmp/"]; }
 NSString *NSOpenStepRootDirectory(void) { return @"/"; }
 NSString *NSUserName(void) { return @"mobile"; }

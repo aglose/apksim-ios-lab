@@ -39,7 +39,19 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLIsApplicationKey, NSURLApplication
     NSURLUbiquitousItemContainerDisplayNameKey, NSURLUbiquitousItemIsSharedKey,
     NSURLUbiquitousSharedItemCurrentUserRoleKey, NSURLUbiquitousSharedItemCurrentUserPermissionsKey,
     NSURLUbiquitousSharedItemOwnerNameComponentsKey, NSURLUbiquitousSharedItemMostRecentEditorNameComponentsKey,
-    NSURLFileProtectionKey, NSURLTotalFileSizeKey, NSURLIsAliasFileKey;
+    NSURLFileProtectionKey, NSURLTotalFileSizeKey, NSURLIsAliasFileKey, NSURLFileIdentifierKey,
+    NSURLFileContentIdentifierKey, NSURLMayHaveExtendedAttributesKey, NSURLIsPurgeableKey, NSURLIsSparseKey,
+    NSURLMayShareFileContentKey, NSURLDirectoryEntryCountKey, NSURLUbiquitousItemIsExcludedFromSyncKey,
+    NSURLVolumeTypeNameKey, NSURLVolumeSubtypeKey, NSURLVolumeMountFromLocationKey;
+typedef NSString *NSURLUbiquitousItemDownloadingStatus NS_TYPED_ENUM NS_SWIFT_NAME(URLUbiquitousItemDownloadingStatus);
+typedef NSString *NSURLUbiquitousSharedItemRole NS_TYPED_ENUM NS_SWIFT_NAME(URLUbiquitousSharedItemRole);
+typedef NSString *NSURLUbiquitousSharedItemPermissions NS_TYPED_ENUM NS_SWIFT_NAME(URLUbiquitousSharedItemPermissions);
+FOUNDATION_EXPORT NSURLUbiquitousItemDownloadingStatus const NSURLUbiquitousItemDownloadingStatusNotDownloaded,
+    NSURLUbiquitousItemDownloadingStatusDownloaded, NSURLUbiquitousItemDownloadingStatusCurrent;
+FOUNDATION_EXPORT NSURLUbiquitousSharedItemRole const NSURLUbiquitousSharedItemRoleOwner,
+    NSURLUbiquitousSharedItemRoleParticipant;
+FOUNDATION_EXPORT NSURLUbiquitousSharedItemPermissions const NSURLUbiquitousSharedItemPermissionsReadOnly,
+    NSURLUbiquitousSharedItemPermissionsReadWrite;
 typedef NSString *NSURLFileResourceType NS_TYPED_ENUM NS_SWIFT_NAME(URLFileResourceType);
 typedef NSString *NSURLFileProtectionType NS_TYPED_ENUM NS_SWIFT_NAME(URLFileProtection);
 FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeRegular, NSURLFileResourceTypeDirectory,
@@ -52,6 +64,10 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
   NSURLBookmarkResolutionWithoutUI = 1UL << 8,
   NSURLBookmarkResolutionWithoutMounting = 1UL << 9,
 };
+// Of a file, for NSURLFileSecurityKey; the public interface of it is CoreFoundation's.
+@interface NSFileSecurity : NSObject <NSCopying, NSSecureCoding>
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+@end
 @interface NSURL : NSObject <NSSecureCoding, NSCopying>
 - (instancetype)initFileURLWithPath:(NSString *)path
                         isDirectory:(BOOL)isDir
@@ -111,6 +127,19 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
 - (BOOL)setResourceValues:(NSDictionary<NSURLResourceKey, id> *)keyedValues error:(NSError **)error;
 - (void)removeCachedResourceValueForKey:(NSURLResourceKey)key;
 - (void)removeAllCachedResourceValues;
+- (void)setTemporaryResourceValue:(nullable id)value forKey:(NSURLResourceKey)key;
+- (BOOL)isFileReferenceURL;
+- (BOOL)checkPromisedItemIsReachableAndReturnError:(NSError **)error __attribute__((swift_error(none)));
+- (nullable NSDictionary<NSURLResourceKey, id> *)promisedItemResourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys
+                                                                             error:(NSError **)error;
++ (nullable NSDictionary<NSURLResourceKey, id> *)resourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys
+                                                      fromBookmarkData:(NSData *)bookmarkData;
++ (BOOL)writeBookmarkData:(NSData *)bookmarkData
+                    toURL:(NSURL *)bookmarkFileURL
+                  options:(NSUInteger)options
+                    error:(NSError **)error;
++ (nullable instancetype)URLByResolvingAliasFileAtURL:(NSURL *)url options:(NSURLBookmarkResolutionOptions)options error:(NSError **)error;
++ (nullable NSData *)bookmarkDataWithContentsOfURL:(NSURL *)bookmarkFileURL error:(NSError **)error;
 - (nullable NSData *)bookmarkDataWithOptions:(NSURLBookmarkCreationOptions)options
               includingResourceValuesForKeys:(nullable NSArray<NSURLResourceKey> *)keys
                                relativeToURL:(nullable NSURL *)relativeURL

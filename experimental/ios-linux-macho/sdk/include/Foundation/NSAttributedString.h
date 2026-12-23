@@ -8,6 +8,27 @@ typedef NS_OPTIONS(NSUInteger, NSAttributedStringEnumerationOptions) {
   NSAttributedStringEnumerationReverse = (1UL << 1),
   NSAttributedStringEnumerationLongestEffectiveRangeNotRequired = (1UL << 20)
 };
+// What Markdown's text formatting means.
+typedef NS_OPTIONS(NSUInteger, NSInlinePresentationIntent) {
+  NSInlinePresentationIntentEmphasized = 1 << 0,
+  NSInlinePresentationIntentStronglyEmphasized = 1 << 1,
+  NSInlinePresentationIntentCode = 1 << 2,
+  NSInlinePresentationIntentStrikethrough = 1 << 5,
+  NSInlinePresentationIntentSoftBreak = 1 << 6,
+  NSInlinePresentationIntentLineBreak = 1 << 7,
+  NSInlinePresentationIntentInlineHTML = 1 << 8,
+  NSInlinePresentationIntentBlockHTML = 1 << 9
+} NS_SWIFT_NAME(InlinePresentationIntent);
+FOUNDATION_EXPORT NSAttributedStringKey const NSInlinePresentationIntentAttributeName NS_SWIFT_NAME(inlinePresentationIntent);
+FOUNDATION_EXPORT NSAttributedStringKey const NSAlternateDescriptionAttributeName NS_SWIFT_NAME(alternateDescription);
+FOUNDATION_EXPORT NSAttributedStringKey const NSImageURLAttributeName NS_SWIFT_NAME(imageURL);
+FOUNDATION_EXPORT NSAttributedStringKey const NSLanguageIdentifierAttributeName NS_SWIFT_NAME(languageIdentifier);
+FOUNDATION_EXPORT NSAttributedStringKey const NSReplacementIndexAttributeName NS_SWIFT_NAME(replacementIndex);
+FOUNDATION_EXPORT NSAttributedStringKey const NSMorphologyAttributeName NS_SWIFT_NAME(morphology);
+FOUNDATION_EXPORT NSAttributedStringKey const NSInflectionRuleAttributeName NS_SWIFT_NAME(inflectionRule);
+FOUNDATION_EXPORT NSAttributedStringKey const NSInflectionAlternativeAttributeName NS_SWIFT_NAME(inflectionAlternative);
+FOUNDATION_EXPORT NSAttributedStringKey const NSPresentationIntentAttributeName;
+FOUNDATION_EXPORT NSAttributedStringKey const NSMarkdownSourcePositionAttributeName NS_SWIFT_NAME(markdownSourcePosition);
 @interface NSAttributedString : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
 @property(readonly, copy) NSString *string;
 - (NSDictionary<NSAttributedStringKey, id> *)attributesAtIndex:(NSUInteger)location
@@ -56,6 +77,10 @@ typedef NS_OPTIONS(NSUInteger, NSAttributedStringEnumerationOptions) {
 - (void)setAttributedString:(NSAttributedString *)attrString;
 - (void)beginEditing;
 - (void)endEditing;
+@end
+// The value of the attribute that asks for a number in the manner of the locale, as Objective-C code sees it: in Swift, LocalizedNumberFormatAttribute.
+@interface __NSLocalizedNumberFormatRule : NSObject <NSCopying, NSSecureCoding>
++ (instancetype)automatic;
 @end
 NS_ASSUME_NONNULL_END
 #endif
