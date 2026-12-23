@@ -97,6 +97,7 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
 - (void)setDelegate:(id<UITableViewDelegate>)delegate {
   if (delegate == self.delegate) return;
   [super setDelegate:delegate];
+  [self _apxSetUpMenus];
   [self _apxHeightsChanged];
 }
 #define HEIGHT(setter, ivar)          \
