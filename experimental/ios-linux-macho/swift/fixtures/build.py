@@ -2,8 +2,10 @@
 """Builds the Swift fixture apps with Xcode, on a Mac: `build.py [--targets 15.0 17.0] [--out DIR] [NAME...]`
 
 Each app is built for the device (arm64) in Release, optimized and stripped as an archive is, without a signature, once for every
-deployment target that it can have, and packed as DIR/NAME-ios15.ipa. An app that does not compile does not stop the others; the
-exit status is 1 then. The Xcode project is written anew each time (`--project-only` ends there, on any system).
+deployment target that it can have, and packed as DIR/NAME-ios15.ipa; those of DEBUG are built in Debug as well, as DIR/NAME-ios15-debug.ipa,
+since such a build calls functions that an optimized one has inside. An app that does not compile does not stop the others; the exit
+status is 1 then. LayoutProbe names more of the interface than any one Xcode has: what does not compile is taken out of a copy, a line
+at a time, and named. The Xcode project is written anew each time (`--project-only` ends there, on any system).
 
 Nothing of Apple's may be in the packages: one with a library beside the app (Xcode puts Swift's into apps for older systems) is
 refused.
@@ -13,6 +15,7 @@ import hashlib
 import json
 import pathlib
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -21,7 +24,9 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 # The first iOS that has what the app uses.
 APPS = {"HelloSwift": 15, "HelloUI": 15, "SwiftCheck": 15, "Counter": 15, "Feed": 15, "Classic": 15, "Quotes": 15, "Ledger": 15,
-        "Todo": 17, "Layouts": 17, "Notebook": 17}
+        "Todo": 17, "Layouts": 17, "Notebook": 17, "LayoutProbe": 15}
+DEBUG = ("Counter", "Layouts")
+PROBE = "LayoutProbe"
 
 
 def project(folder):
@@ -33,14 +38,14 @@ def project(folder):
         objects[key] = {"isa": kind, **fields}
         return key
 
-    def configurations(name, settings):
-        c = add("XCBuildConfiguration", name, name="Release", buildSettings=settings)
-        return add("XCConfigurationList", name, buildConfigurations=[c], defaultConfigurationIsVisible="0", defaultConfigurationName="Release")
+    def configurations(name, settings, **more):
+        c = [add("XCBuildConfiguration", f"{name} {n}", name=n, buildSettings={**settings, **more.get(n, {})}) for n in ("Release", "Debug")]
+        return add("XCConfigurationList", name, buildConfigurations=c, defaultConfigurationIsVisible="0", defaultConfigurationName="Release")
 
     targets, products, groups = [], [], []
     for app, first in APPS.items():
         files = []
-        for p in sorted((HERE / app).glob("*.swift")):
+        for p in sorted((copied(folder) if app == PROBE else HERE / app).glob("*.swift")):
             files.append(add("PBXFileReference", f"{app}/{p.name}", lastKnownFileType="sourcecode.swift", path=str(p), sourceTree="<absolute>"))
         groups.append(add("PBXGroup", app, children=files, name=app, sourceTree="<group>"))
         product = add("PBXFileReference", f"{app}.app", explicitFileType="wrapper.application", includeInIndex="0", path=f"{app}.app",
@@ -65,10 +70,13 @@ def project(folder):
                mainGroup=add("PBXGroup", "main", children=[*groups, products], sourceTree="<group>"), productRefGroup=products, targets=targets,
                buildConfigurationList=configurations("project", {
                    "SDKROOT": "iphoneos", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator", "SWIFT_VERSION": "5.0",
-                   "SWIFT_OPTIMIZATION_LEVEL": "-O", "SWIFT_COMPILATION_MODE": "wholemodule", "ENABLE_NS_ASSERTIONS": "NO",
                    "ALWAYS_SEARCH_USER_PATHS": "NO", "CLANG_ENABLE_MODULES": "YES", "DEAD_CODE_STRIPPING": "YES",
                    "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym", "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
-                   "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/Frameworks"}))
+                   "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/Frameworks"},
+                   Release={"SWIFT_OPTIMIZATION_LEVEL": "-O", "SWIFT_COMPILATION_MODE": "wholemodule", "ENABLE_NS_ASSERTIONS": "NO"},
+                   # No library of the app's own code beside a program that starts it: that program has a piece of Xcode's in it.
+                   Debug={"SWIFT_OPTIMIZATION_LEVEL": "-Onone", "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG", "GCC_OPTIMIZATION_LEVEL": "0",
+                          "ENABLE_TESTABILITY": "YES", "ENABLE_DEBUG_DYLIB": "NO"}))
     out = folder / "Fixtures.xcodeproj" / "project.pbxproj"
     out.parent.mkdir(parents=True, exist_ok=True)
     data = {"archiveVersion": "1", "classes": {}, "objectVersion": "56", "objects": objects, "rootObject": root}
@@ -86,6 +94,47 @@ def openstep(v, depth=0):
     return json.dumps(v, ensure_ascii=False)
 
 
+def copied(folder):
+    """A fresh copy of the probe's sources, from which lines may be taken."""
+    to = folder / PROBE
+    to.mkdir(parents=True, exist_ok=True)
+    for p in (HERE / PROBE).glob("*.swift"):
+        shutil.copyfile(p, to / p.name)
+    return to
+
+
+def drop(folder, log):
+    """Takes out of the probe's copy what the compiler's `log` complains of: a line `type("X", ...)` or `value("x") ...`, which becomes
+    `dropped("x")`, or a declaration below `// DROP`. Returns what it took, with the reason; nothing when an error is anywhere else."""
+    errors = re.findall(r"^(\S.*?/([\w+]+\.swift)):(\d+):\d+: error: (.*)$", log, re.M)
+    if not errors:  # the compiler itself fell over: its last words name the place
+        errors = [(*m, "the compiler crashed") for m in re.findall(r"((?:/[^:\s\[\]]*)?/([\w+]+\.swift)):(\d+):\d+", log[log.rfind("Stack dump"):] if "Stack dump" in log else "")[-1:]]
+    gone = {}
+    for _, name, number, why in errors:
+        if not (folder / name).exists():
+            return {}
+        lines, n = (folder / name).read_text().split("\n"), int(number) - 1
+        step = re.match(r'    (?:type|value)\((#".*?"#|"[^"]*")', lines[n])
+        if step:
+            gone[step[1].strip('#"')] = why
+            lines[n] = f"    dropped({step[1]})"
+        elif lines[n].startswith("    dropped(") or not lines[n]:
+            continue  # its second error
+        else:
+            first = last = n
+            while first and lines[first]:
+                first -= 1
+            while last < len(lines) and lines[last]:
+                last += 1
+            if "// DROP" not in lines[first : last]:
+                return {}
+            gone[f"declaration at {name}:{first + 2}"] = why
+            keep = [x for x in lines[first : last] if x.startswith("#")]  # its `#if` may stand right above it
+            lines[first : last] = keep + [""] * (last - first - len(keep))
+        (folder / name).write_text("\n".join(lines))
+    return gone
+
+
 def pack(app, ipa):
     foreign = [str(p.relative_to(app)) for p in app.rglob("*") if p.suffix in (".dylib", ".framework", ".swiftinterface", ".tbd")]
     if foreign:
@@ -94,6 +143,27 @@ def pack(app, ipa):
         for p in sorted(app.rglob("*")):
             if p.is_file():
                 z.write(p, pathlib.Path("Payload") / app.name / p.relative_to(app))
+
+
+def build(xcodeproj, name, configuration, target, out, label):
+    """Runs Xcode and returns the app's folder; the probe is built again without what did not compile, until it does."""
+    work, probe = out / "work" / label, copied(xcodeproj.parent) if name == PROBE else None
+    strip = ["DEPLOYMENT_POSTPROCESSING=YES", "STRIP_INSTALLED_PRODUCT=YES"] if configuration == "Release" else []
+    for attempt in range(12):
+        shutil.rmtree(work, ignore_errors=True)
+        r = subprocess.run(["xcodebuild", "-project", xcodeproj, "-target", name, "-configuration", configuration, "-sdk", "iphoneos",
+                            "ARCHS=arm64", f"IPHONEOS_DEPLOYMENT_TARGET={target}", f"SYMROOT={work}/products", f"OBJROOT={work}/objects",
+                            "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", *strip, "build"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        (out / f"{label}.log").write_text(r.stdout)
+        if not r.returncode:
+            return work / "products" / f"{configuration}-iphoneos" / f"{name}.app"
+        gone = drop(probe, r.stdout) if probe else {}
+        if not gone:
+            break
+        print(f"{label}: built again without {len(gone)}:", *(f"\n  {what}: {why}" for what, why in gone.items()), flush=True)
+    lines = [x for x in dict.fromkeys(r.stdout.splitlines()) if "error:" in x] or r.stdout.splitlines()[-20:]
+    raise RuntimeError("\n  ".join(["it does not build:", *lines[:40]]))
 
 
 def main():
@@ -116,25 +186,16 @@ def main():
         for name in a.apps or APPS:
             if float(target) < APPS[name]:
                 continue
-            label = f"{name}-ios{target.removesuffix('.0')}"
-            work = a.out / "work" / label
-            shutil.rmtree(work, ignore_errors=True)
-            r = subprocess.run(["xcodebuild", "-project", xcodeproj, "-target", name, "-configuration", "Release", "-sdk", "iphoneos",
-                                "ARCHS=arm64", f"IPHONEOS_DEPLOYMENT_TARGET={target}", f"SYMROOT={work}/products", f"OBJROOT={work}/objects",
-                                "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "DEPLOYMENT_POSTPROCESSING=YES",
-                                "STRIP_INSTALLED_PRODUCT=YES", "build"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            (a.out / f"{label}.log").write_text(r.stdout)
-            try:
-                if r.returncode:
-                    lines = [x for x in dict.fromkeys(r.stdout.splitlines()) if "error:" in x] or r.stdout.splitlines()[-20:]
-                    raise RuntimeError("\n  ".join(["it does not build:", *lines[:40]]))
-                built = work / "products" / "Release-iphoneos" / f"{name}.app"
-                info = plistlib.loads((built / "Info.plist").read_bytes())
-                pack(built, a.out / f"{label}.ipa")
-                print(f"{label}: {(a.out / f'{label}.ipa').stat().st_size >> 10} KB, SDK {info.get('DTSDKName')}, Xcode {info.get('DTXcode')}", flush=True)
-            except (RuntimeError, OSError) as e:
-                failed.append(label)
-                print(f"{label}: {e}", flush=True)
+            for configuration in ("Release", "Debug") if name in DEBUG else ("Release",):
+                label = f"{name}-ios{target.removesuffix('.0')}" + ("-debug" if configuration == "Debug" else "")
+                try:
+                    built = build(xcodeproj, name, configuration, target, a.out, label)
+                    info = plistlib.loads((built / "Info.plist").read_bytes())
+                    pack(built, a.out / f"{label}.ipa")
+                    print(f"{label}: {(a.out / f'{label}.ipa').stat().st_size >> 10} KB, SDK {info.get('DTSDKName')}, Xcode {info.get('DTXcode')}", flush=True)
+                except (RuntimeError, OSError) as e:
+                    failed.append(label)
+                    print(f"{label}: {e}", flush=True)
     if failed:
         sys.exit(f"{len(failed)} not built: {' '.join(failed)}")
 
