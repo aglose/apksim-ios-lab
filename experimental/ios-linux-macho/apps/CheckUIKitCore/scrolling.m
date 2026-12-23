@@ -15,6 +15,35 @@
 - (void)scrollViewDidZoom:(UIScrollView *)s { [Calls add:@"zoom"]; }
 @end
 
+// A control that refreshes holds the content down; however it goes away, the content comes up again.
+static void refreshing(void) {
+  UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
+  s.contentSize = CGSizeMake(300, 2000);
+  s.contentInset = UIEdgeInsetsMake(10, 0, 0, 0);
+  [stage addSubview:s];
+  void (^ways[])(UIRefreshControl *) = {
+      ^(UIRefreshControl *r) { [r endRefreshing]; }, ^(UIRefreshControl *r) { s.refreshControl = nil; },
+      ^(UIRefreshControl *r) { s.refreshControl = [UIRefreshControl new]; },
+      ^(UIRefreshControl *r) { [r removeFromSuperview]; }};
+  const char *names[] = {"ended", "set to nil", "replaced", "removed"};
+  for (int i = 0; i < 4; i++) {
+    UIRefreshControl *r = [UIRefreshControl new];
+    s.refreshControl = r;
+    [r beginRefreshing];
+    double held = s.contentInset.top - 10;
+    CHECK(held > 40, "a refresh makes room", "%g", held);
+    s.contentOffset = CGPointMake(0, -10 - held);
+    ways[i](r);
+    NEAR(s.contentInset.top, 10, 0, names[i]);
+    CHECK(spinUntil(^{ return (BOOL)(s.contentOffset.y == -10); }), names[i], "the content stays at %g",
+          s.contentOffset.y);
+    [r endRefreshing];
+    NEAR(s.contentInset.top, 10, 0, "endRefreshing afterwards");
+    s.refreshControl = nil;
+  }
+  [s removeFromSuperview];
+}
+
 void scrolling(void) {
   UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
   CHECK(s.clipsToBounds && s.scrollEnabled && s.bounces && !s.pagingEnabled && !s.alwaysBounceVertical &&
@@ -87,6 +116,8 @@ void scrolling(void) {
   full.frame = CGRectMake(0, 20, 393, 200);
   SAME(tops, @"39 ", "one change of the insets for one frame");
   [holder removeFromSuperview];
+
+  refreshing();
 
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
   s.contentInset = UIEdgeInsetsZero;
