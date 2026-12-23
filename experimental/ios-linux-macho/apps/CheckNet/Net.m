@@ -384,9 +384,9 @@ void CheckState(void) {
 // ---- Delegates ----
 @interface TaskWatcher : NSObject <NSURLSessionDataDelegate, NSURLSessionDownloadDelegate>
 @property(strong) NSMutableString *log;
-@property BOOL done, refuse, toDownload, offMain;
+@property BOOL done, refuse, toDownload, offMain, slow;  // slow: more comes while the delegate is still busy
 @property(strong) NSError *error;
-@property int64_t received, expected;
+@property int64_t received, expected, body;
 @property(strong) NSString *file;
 @property(strong) NSURLSessionTaskMetrics *metrics;
 @end
@@ -394,6 +394,11 @@ void CheckState(void) {
 - (void)say:(NSString *)s {
   if (!NSThread.isMainThread) self.offMain = YES;
   if (![self.log hasSuffix:[s stringByAppendingString:@" "]]) [self.log appendFormat:@"%@ ", s];
+}
+// The counts of a task are those that its delegate was told, not more: apps take them for their progress bars.
+- (void)told:(int64_t)told count:(int64_t (^)(void))count {
+  if (self.slow) usleep(150000);
+  EQI(count(), told);
 }
 - (void)URLSession:(NSURLSession *)s didBecomeInvalidWithError:(NSError *)e { [self say:e ? @"invalid-error" : @"invalid"]; }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t willPerformHTTPRedirection:(NSHTTPURLResponse *)r newRequest:(NSURLRequest *)q
@@ -406,6 +411,7 @@ void CheckState(void) {
   [self say:@"sent"];
   self.received = sent;
   self.expected = all;
+  [self told:sent count:^{ return t.countOfBytesSent; }];
 }
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveResponse:(NSURLResponse *)r
     completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
@@ -416,12 +422,15 @@ void CheckState(void) {
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)d {
   [self say:@"data"];
   self.received += d.length;
+  self.body += d.length;
+  [self told:self.body count:^{ return t.countOfBytesReceived; }];
 }
 - (void)URLSession:(NSURLSession *)s downloadTask:(NSURLSessionDownloadTask *)t didWriteData:(int64_t)n totalBytesWritten:(int64_t)w
     totalBytesExpectedToWrite:(int64_t)all {
   [self say:@"wrote"];
   self.received = w;
   self.expected = all;
+  [self told:w count:^{ return t.countOfBytesReceived; }];
 }
 - (void)URLSession:(NSURLSession *)s downloadTask:(NSURLSessionDownloadTask *)t didResumeAtOffset:(int64_t)o expectedTotalBytes:(int64_t)all {
   [self say:o > 0 && all == 40000000 ? @"resumed" : @"resumed-wrong"];
@@ -511,6 +520,22 @@ void CheckDelegates(void) {
   long wrong = 0;
   for (long i = 0; i < 40000000 && all.length == 40000000; i += 97) wrong += b[i] != i % 251;
   EQI(wrong, 0);
+
+  // A delegate that takes its time
+  NSURLSession * (^busy)(TaskWatcher *) = ^(TaskWatcher *x) {
+    x.slow = YES;
+    return plain(x);
+  };
+  w = watch(busy, ^(NSURLSession *t) { return (NSURLSessionTask *)[t dataTaskWithURL:at(@"/slow?n=8")]; });
+  EQI(w.received, 80);
+  w = watch(busy, ^(NSURLSession *t) { return (NSURLSessionTask *)[t downloadTaskWithURL:at(@"/slow?n=8")]; });
+  EQI(w.received, 80);
+  w = watch(busy, ^(NSURLSession *t) {
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:at(@"/echo")];
+    r.HTTPMethod = @"POST";
+    return (NSURLSessionTask *)[t uploadTaskWithRequest:r fromData:[NSMutableData dataWithLength:20000000]];
+  });
+  OK([w.log hasPrefix:@"sent response"]);
 
   // Suspend, resume and progress
   w = [TaskWatcher new];

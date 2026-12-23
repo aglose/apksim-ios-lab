@@ -239,7 +239,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
 
   // What arrived and was not handed over yet
   NSMutableData *_pending;
-  int64_t _reported, _reportedSent;
+  int64_t _reported, _reportedSent;  // what the delegate heard of, which is what the app sees as the counts
   BOOL _reportQueued, _sentQueued;
   NSMutableData *_collected;
   BOOL _collect, _cacheable;
@@ -347,8 +347,8 @@ LOCKED(NSURLRequest *, currentRequest, _current)
 LOCKED(NSURLResponse *, response, _response)
 LOCKED(NSError *, error, _error)
 LOCKED(NSURLSessionTaskState, state, _state)
-LOCKED(int64_t, countOfBytesReceived, _received)
-LOCKED(int64_t, countOfBytesSent, _sent)
+LOCKED(int64_t, countOfBytesReceived, _reported)
+LOCKED(int64_t, countOfBytesSent, _reportedSent)
 LOCKED(int64_t, countOfBytesExpectedToSend, _expectSend)
 LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 - (NSProgress *)progress { return _progress; }
@@ -546,23 +546,36 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   SEL method = _toFile ? @selector(URLSession:downloadTask:didWriteData:totalBytesWritten:totalBytesExpectedToWrite:)
                        : @selector(URLSession:dataTask:didReceiveData:);
   id d = _handler ? nil : [self _apxDelegateFor:method];
-  NSURLSessionTask *face = self._apxFace;
-  [self willChangeValueForKey:@"countOfBytesReceived"];
   [_cond lock];
   _received += n;
-  if (face != self) face->_received = _received;
   if (d && !_toFile) {
     if (!_pending) _pending = [NSMutableData data];
     [_pending appendBytes:bytes length:n];
   }
   BOOL queue = d && !_reportQueued;
   if (queue) _reportQueued = YES;
+  int64_t all = _received;
   [_cond unlock];
-  [self didChangeValueForKey:@"countOfBytesReceived"];
+  if (!d) [self _apxShowReceived:all];
   [self _apxUpdateProgress];
   // What arrives before the delegate gets to it is handed over in one piece.
   if (queue) [_session _apxEnqueue:^{ [self _apxReport:d]; }];
   return YES;
+}
+- (void)_apxShowReceived:(int64_t)count {
+  NSURLSessionTask *face = self._apxFace;
+  [face willChangeValueForKey:@"countOfBytesReceived"];
+  [_cond lock];
+  _reported = face->_reported = count;
+  [_cond unlock];
+  [face didChangeValueForKey:@"countOfBytesReceived"];
+}
+- (void)_apxShowSent:(int64_t)count {
+  [self willChangeValueForKey:@"countOfBytesSent"];
+  [_cond lock];
+  _reportedSent = count;
+  [_cond unlock];
+  [self didChangeValueForKey:@"countOfBytesSent"];
 }
 - (void)_apxReport:(id)d {
   [_cond lock];
@@ -570,10 +583,10 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   NSData *data = _pending;
   _pending = nil;
   int64_t written = _received - _reported, total = _received, expected = _expectReceive;
-  _reported = _received;
   BOOL gone = _cancelled != 0;
   [_cond unlock];
   if (gone) return;
+  [self _apxShowReceived:total];
   if (_toFile)
     [d URLSession:_session downloadTask:(NSURLSessionDownloadTask *)self._apxFace didWriteData:written totalBytesWritten:total
         totalBytesExpectedToWrite:expected];
@@ -581,20 +594,19 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 }
 - (int)_apxDidSend:(int64_t)sent total:(int64_t)total {
   id d = [self _apxDelegateFor:@selector(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:)];
-  [self willChangeValueForKey:@"countOfBytesSent"];
   [_cond lock];
   _sent = sent;
   BOOL queue = d && !_sentQueued;
   if (queue) _sentQueued = YES;
   [_cond unlock];
-  [self didChangeValueForKey:@"countOfBytesSent"];
+  if (!d) [self _apxShowSent:sent];
   [self _apxUpdateProgress];
   if (queue) [_session _apxEnqueue:^{
     [self->_cond lock];
     self->_sentQueued = NO;
     int64_t now = self->_sent, piece = now - self->_reportedSent;
-    self->_reportedSent = now;
     [self->_cond unlock];
+    [self _apxShowSent:now];
     if (piece > 0) [d URLSession:self->_session task:self didSendBodyData:piece totalBytesSent:now totalBytesExpectedToSend:total];
   }];
   return ![self _apxGoOn];
