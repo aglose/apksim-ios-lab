@@ -88,7 +88,7 @@ def feeds(app, scale):
         app.cmd("swipe 393 1300 393 400 200")
     app.settle()
     app.shot("weibo-further")
-    app.tap(727, 161)
+    app.cmd("tap 727 161")
     app.wait_text("发微博")
     still(app)
     app.cmd("type Hello #topic# @someone ")  # the text view asked for the keyboard before it was on the screen
