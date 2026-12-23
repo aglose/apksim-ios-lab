@@ -41,6 +41,7 @@ static const CGFloat kWidth = 51, kHeight = 31, kKnob = 27;
   [super setBounds:bounds];
 }
 - (CGSize)intrinsicContentSize { return CGSizeMake(kWidth - 2, kHeight); }
+- (UILayoutPriority)_apxDefaultHugging:(UILayoutConstraintAxis)axis { return UILayoutPriorityDefaultHigh; }
 - (UIEdgeInsets)alignmentRectInsets { return UIEdgeInsetsMake(0, 0, 0, 2); }
 - (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(kWidth, kHeight); }
 
