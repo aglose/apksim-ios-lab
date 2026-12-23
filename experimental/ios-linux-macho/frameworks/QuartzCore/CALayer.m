@@ -751,12 +751,13 @@ static CGAffineTransform toRoot(CALayer *l, CALayer *__strong *root) {
   *root = l;
   return t;
 }
+static CALayer *modelOf(CALayer *l) { return l && l->_model ? l->_model : l; }
 static CGAffineTransform between(CALayer *from, CALayer *to) {
   if (from == to) return CGAffineTransformIdentity;
   if (from && to && from->_superlayer == to && !from->_model && !to->_model) return ApxLayerToParent(from);
   CALayer *a, *b;
   CGAffineTransform s = toRoot(from, &a), t = toRoot(to, &b);
-  if ((a->_model ?: a) != (b->_model ?: b)) {  // two trees, or no layer: what the roots' positions are in
+  if (modelOf(a) != modelOf(b)) {  // two trees, or no layer: what the roots' positions are in
     if (a) s = CGAffineTransformConcat(s, ApxLayerToParent(a));
     if (b) t = CGAffineTransformConcat(t, ApxLayerToParent(b));
   }
