@@ -58,6 +58,7 @@ static const double kEditWidth = 38, kReorderWidth = 36;
   }
   return self;
 }
+- (void)_apxSetReuseIdentifier:(NSString *)identifier { _reuseIdentifier = [identifier copy]; }
 - (void)_apxTableChanged {
   UIEdgeInsets m = UIEdgeInsetsMake(11, _margin, 11, _margin);
   if (!UIEdgeInsetsEqualToEdgeInsets(_contentView.layoutMargins, m)) _contentView.layoutMargins = m;
