@@ -24,7 +24,7 @@ FROM tools AS macho
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/ build/cxx-src/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib build/
 COPY experimental/ios-linux-macho/ ./
-RUN python3 build.py frameworks apps && python3 tests/host.py build
+RUN python3 build.py frameworks apps && python3 tests/private.py && python3 tests/host.py build
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \

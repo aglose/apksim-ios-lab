@@ -103,7 +103,7 @@ SETTER(setSectionFootersPinToVisibleBounds, BOOL, _sectionFootersPinToVisibleBou
 
 // ---- Computing ----
 
-- (void)_ask {
+- (void)_apxAsk {
   UICollectionView *v = _collection;
   id<UICollectionViewDelegateFlowLayout> d = (id)v.delegate;
   BOOL sizes = [d respondsToSelector:@selector(collectionView:layout:sizeForItemAtIndexPath:)];
@@ -171,7 +171,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
     x += b[i].breadth + gap;
   }
 }
-- (double)_place:(ApxFlowSection *)f from:(double)at down:(BOOL)down {
+- (double)_apxPlace:(ApxFlowSection *)f from:(double)at down:(BOOL)down {
   double before = down ? f->_inset.left : f->_inset.top, after = down ? f->_inset.right : f->_inset.bottom;
   double breadth = MAX(0, _across - before - after);
   f->_start = at;
@@ -230,7 +230,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
   double across = down ? size.width - a.left - a.right : size.height - a.top - a.bottom;
   if (across < 0) across = 0;
   if (_asked && _placed && across == _across) return;
-  if (!_asked) [self _ask];
+  if (!_asked) [self _apxAsk];
   _asked = _placed = YES;
   _across = across;
   [_measured enumerateKeysAndObjectsUsingBlock:^(id key, NSValue *value, BOOL *stop) {
@@ -240,7 +240,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
     self->_sections[p.section]->_sizes[p.item] = value.CGSizeValue;
   }];
   double at = 0;
-  for (ApxFlowSection *f in _sections) at = [self _place:f from:at down:down];
+  for (ApxFlowSection *f in _sections) at = [self _apxPlace:f from:at down:down];
   _length = at;
 }
 - (CGSize)collectionViewContentSize {
@@ -253,7 +253,7 @@ static void placeLine(ApxFlowSection *f, Line *line, double breadth, double befo
 static CGRect rectOf(BOOL down, double along, double across, double length, double breadth) {
   return down ? CGRectMake(across, along, breadth, length) : CGRectMake(along, across, length, breadth);
 }
-- (UICollectionViewLayoutAttributes *)_item:(NSInteger)i of:(NSInteger)s {
+- (UICollectionViewLayoutAttributes *)_apxItem:(NSInteger)i of:(NSInteger)s {
   Box *b = &_sections[s]->_boxes[i];
   UICollectionViewLayoutAttributes *a = [[[self class] layoutAttributesClass]
       layoutAttributesForCellWithIndexPath:[NSIndexPath indexPathForItem:i inSection:s]];
@@ -263,7 +263,7 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
   return a;
 }
 // A pinned view stays in sight as long as its section does.
-- (UICollectionViewLayoutAttributes *)_end:(BOOL)footer of:(NSInteger)s {
+- (UICollectionViewLayoutAttributes *)_apxEnd:(BOOL)footer of:(NSInteger)s {
   ApxFlowSection *f = _sections[s];
   double length = footer ? f->_footer : f->_header, at = footer ? f->_end - length : f->_start;
   if (length <= 0) return nil;
@@ -313,11 +313,11 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
             Box *box = &f->_boxes[i];
             if (box->along < high && box->along + box->length > low && box->across < right &&
                 box->across + box->breadth > left)
-              [found addObject:[self _item:i of:s]];
+              [found addObject:[self _apxItem:i of:s]];
           }
         }
       }
-      UICollectionViewLayoutAttributes *end = [self _end:footer of:s];
+      UICollectionViewLayoutAttributes *end = [self _apxEnd:footer of:s];
       if (end && CGRectIntersectsRect(end.frame, rect)) [found addObject:end];
     }
   }
@@ -326,14 +326,14 @@ static CGRect rectOf(BOOL down, double along, double across, double length, doub
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
   if (path.section < 0 || path.section >= (NSInteger)_sections.count) return nil;
   if (path.item < 0 || path.item >= _sections[path.section]->_count || !_sections[path.section]->_boxes) return nil;
-  return [self _item:path.item of:path.section];
+  return [self _apxItem:path.item of:path.section];
 }
 - (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind
                                                                      atIndexPath:(NSIndexPath *)path {
   BOOL footer = [kind isEqualToString:UICollectionElementKindSectionFooter];
   if (!footer && ![kind isEqualToString:UICollectionElementKindSectionHeader]) return nil;
   if (path.section < 0 || path.section >= (NSInteger)_sections.count || path.item != 0) return nil;
-  return [self _end:footer of:path.section];
+  return [self _apxEnd:footer of:path.section];
 }
 
 - (BOOL)shouldInvalidateLayoutForBoundsChange:(CGRect)bounds {

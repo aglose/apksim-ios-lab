@@ -44,9 +44,9 @@ static void abstract(Class cls, SEL method) {
 - (void)startLoading { abstract([self class], _cmd); }
 - (void)stopLoading { abstract([self class], _cmd); }
 
-+ (id)propertyForKey:(NSString *)key inRequest:(NSURLRequest *)r { return [r _protocolProperties][key]; }
-+ (void)setProperty:(id)value forKey:(NSString *)key inRequest:(NSMutableURLRequest *)r { [r _protocolProperties][key] = value; }
-+ (void)removePropertyForKey:(NSString *)key inRequest:(NSMutableURLRequest *)r { [[r _protocolProperties] removeObjectForKey:key]; }
++ (id)propertyForKey:(NSString *)key inRequest:(NSURLRequest *)r { return [r _apxProtocolProperties][key]; }
++ (void)setProperty:(id)value forKey:(NSString *)key inRequest:(NSMutableURLRequest *)r { [r _apxProtocolProperties][key] = value; }
++ (void)removePropertyForKey:(NSString *)key inRequest:(NSMutableURLRequest *)r { [[r _apxProtocolProperties] removeObjectForKey:key]; }
 
 + (BOOL)registerClass:(Class)cls {
   if (![cls isSubclassOfClass:[NSURLProtocol class]]) return NO;

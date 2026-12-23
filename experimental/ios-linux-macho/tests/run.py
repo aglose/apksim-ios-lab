@@ -12,7 +12,7 @@ import argparse
 import concurrent.futures
 import os
 import pathlib
-import subprocess
+import signal
 import sys
 import threading
 import time
@@ -73,6 +73,13 @@ def main():
     if unknown:
         sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")
     failed, lock = [], threading.Lock()
+
+    def stop(signum, _):  # the apps would run on without us
+        for app in list(App.live):
+            app.proc.kill()
+        os._exit(128 + signum)
+    for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, stop)
 
     def one(name):
         r = run(name, *tests[name])

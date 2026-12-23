@@ -299,7 +299,7 @@ static NSExpression *call(NSString *name, NSExpression *a, NSExpression *b) { re
       __APXToken *t = [self token];
       if (t->_kind != TokenWord && t->_kind != TokenAt && t->_kind != TokenKeyPath) [self fail];
       _at++;
-      e = [NSExpression _keyPath:t->_value of:e];
+      e = [NSExpression _apxKeyPath:t->_value of:e];
     } else if ([self symbol:@"["]) {
       NSString *word = [self token]->_upper;
       NSExpression *index;

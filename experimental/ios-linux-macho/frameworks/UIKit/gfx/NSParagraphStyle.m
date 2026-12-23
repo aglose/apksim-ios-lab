@@ -122,7 +122,7 @@ SCALARS(X)
     if ([language hasPrefix:rtl]) return NSWritingDirectionRightToLeft;
   return NSWritingDirectionLeftToRight;
 }
-- (void)take_:(NSParagraphStyle *)o {
+- (void)_apxTake:(NSParagraphStyle *)o {
 #define X(type, name, setter, coding) _##name = o->_##name;
   SCALARS(X)
 #undef X
@@ -131,12 +131,12 @@ SCALARS(X)
 - (id)copyWithZone:(NSZone *)zone {
   if ([self class] == [NSParagraphStyle class]) return self;
   NSParagraphStyle *p = [[NSParagraphStyle alloc] init];
-  [p take_:self];
+  [p _apxTake:self];
   return p;
 }
 - (id)mutableCopyWithZone:(NSZone *)zone {
   NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
-  [p take_:self];
+  [p _apxTake:self];
   return p;
 }
 - (BOOL)isEqual:(id)object {
@@ -202,7 +202,7 @@ SCALARS(X)
   _tabStops = [rest copy];
 }
 - (void)setParagraphStyle:(NSParagraphStyle *)style {
-  if (style) [self take_:style];
+  if (style) [self _apxTake:style];
 }
 @end
 

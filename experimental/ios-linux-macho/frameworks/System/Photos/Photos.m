@@ -202,16 +202,16 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
 @implementation PHPickerFilter {
   NSString *_name;
 }
-+ (PHPickerFilter *)named:(NSString *)name {
++ (PHPickerFilter *)_apxNamed:(NSString *)name {
   PHPickerFilter *f = [self new];
   f->_name = name;
   return f;
 }
-+ (PHPickerFilter *)imagesFilter { return [self named:@"images"]; }
-+ (PHPickerFilter *)videosFilter { return [self named:@"videos"]; }
-+ (PHPickerFilter *)livePhotosFilter { return [self named:@"live photos"]; }
++ (PHPickerFilter *)imagesFilter { return [self _apxNamed:@"images"]; }
++ (PHPickerFilter *)videosFilter { return [self _apxNamed:@"videos"]; }
++ (PHPickerFilter *)livePhotosFilter { return [self _apxNamed:@"live photos"]; }
 + (PHPickerFilter *)anyFilterMatchingSubfilters:(NSArray *)filters {
-  return [self named:[[filters valueForKey:@"description"] componentsJoinedByString:@", "]];
+  return [self _apxNamed:[[filters valueForKey:@"description"] componentsJoinedByString:@", "]];
 }
 - (NSString *)description { return _name; }
 - (id)copyWithZone:(NSZone *)zone { return self; }

@@ -308,11 +308,11 @@ const char *APXLocaleRegion(NSLocale *locale) {
 - (NSUInteger)hash { return _identifier.hash; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p> %@", [self class], self, _identifier]; }
 
-- (NSString *)measurementSystem {
+- (NSString *)_apxMeasurementSystem {
   const char *s = APXRootData("ms", APXLocaleRegion(self)) ?: "metric";
   return !strcmp(s, "US") ? @"U.S." : !strcmp(s, "UK") ? @"U.K." : @"Metric";
 }
-- (BOOL)usesMetricSystem { return ![self.measurementSystem isEqualToString:@"U.S."]; }
+- (BOOL)usesMetricSystem { return ![self._apxMeasurementSystem isEqualToString:@"U.S."]; }
 - (NSString *)decimalSeparator { return APXLocString(_data, "n.dec"); }
 - (NSString *)groupingSeparator { return APXLocString(_data, "n.grp"); }
 - (NSString *)currencyCode {
@@ -339,7 +339,7 @@ const char *APXLocaleRegion(NSLocale *locale) {
   if ([key isEqual:NSLocaleVariantCode]) return self.variantCode;
   if ([key isEqual:NSLocaleCollationIdentifier]) return self.collationIdentifier;
   if ([key isEqual:NSLocaleUsesMetricSystem]) return @(self.usesMetricSystem);
-  if ([key isEqual:NSLocaleMeasurementSystem]) return self.measurementSystem;
+  if ([key isEqual:NSLocaleMeasurementSystem]) return self._apxMeasurementSystem;
   if ([key isEqual:NSLocaleDecimalSeparator]) return self.decimalSeparator;
   if ([key isEqual:NSLocaleGroupingSeparator]) return self.groupingSeparator;
   if ([key isEqual:NSLocaleCurrencySymbol]) return self.currencySymbol;

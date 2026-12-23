@@ -268,7 +268,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
             countOfBytesClientExpectsToSend = _clientSend, countOfBytesClientExpectsToReceive = _clientReceive,
             prefersIncrementalDelivery = _incremental;
 
-- (instancetype)_initWithSession:(NSURLSession *)session request:(NSURLRequest *)request handler:(id)handler {
+- (instancetype)_initApxWithSession:(NSURLSession *)session request:(NSURLRequest *)request handler:(id)handler {
   if (!(self = [super init])) return nil;
   _session = session;
   _cond = [[NSCondition alloc] init];
@@ -285,7 +285,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   _metrics->_all = [NSMutableArray array];
   _metrics->_created = [NSDate date];
   NSMutableURLRequest *r = [request mutableCopy];
-  NSDictionary *extra = [session _config].HTTPAdditionalHeaders;
+  NSDictionary *extra = [session _apxConfig].HTTPAdditionalHeaders;
   for (id k in extra) {
     NSString *name = [k description];
     if (![r valueForHTTPHeaderField:name]) [r setValue:[extra[k] description] forHTTPHeaderField:name];
@@ -298,12 +298,12 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   return self;
 }
 - (instancetype)init {
-  return [self _initWithSession:NSURLSession.sharedSession request:[NSURLRequest requestWithURL:(NSURL *_Nonnull)nil] handler:nil];
+  return [self _initApxWithSession:NSURLSession.sharedSession request:[NSURLRequest requestWithURL:(NSURL *_Nonnull)nil] handler:nil];
 }
 - (void)dealloc {
   if (_file >= 0) close(_file);
 }
-- (void)_setUploadData:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed {
+- (void)_apxSetUploadData:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed {
   _uploadData = [data copy];
   _uploadFile = file;
   _streamed = streamed;
@@ -317,7 +317,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   NSString *given = [_current valueForHTTPHeaderField:@"Content-Length"];
   return given.length ? given.longLongValue : NSURLSessionTransferSizeUnknown;
 }
-- (void)_setResume:(NSDictionary *)info {
+- (void)_apxSetResume:(NSDictionary *)info {
   NSString *path = info[@"NSURLSessionResumeInfoTempFileName"];
   if (![path isKindOfClass:[NSString class]]) return;
   path = [NSTemporaryDirectory() stringByAppendingPathComponent:path.lastPathComponent];
@@ -379,7 +379,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [_cond broadcast];
   [_cond unlock];
   if (running) [self setState:NSURLSessionTaskStateRunning];
-  if (first) [_session _start:self];
+  if (first) [_session _apxStart:self];
 }
 - (void)suspend {
   if (_engine) return [_engine suspend];
@@ -411,7 +411,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 - (BOOL)_apxAsk:(void (^)(dispatch_block_t done))block {
   __block BOOL answered = NO;
   NSCondition *cond = _cond;
-  [_session _enqueue:^{
+  [_session _apxEnqueue:^{
     block(^{
       [cond lock];
       answered = YES;
@@ -471,8 +471,8 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   return NO;
 }
 - (BOOL)_apxBecomeDownload:(NSURLResponse *)r {
-  NSURLSessionDownloadTask *t = [[NSURLSessionDownloadTask alloc] _initWithSession:_session request:_original handler:nil];
-  [_session _adopt:t];
+  NSURLSessionDownloadTask *t = [[NSURLSessionDownloadTask alloc] _initApxWithSession:_session request:_original handler:nil];
+  [_session _apxAdopt:t];
   t->_engine = self;
   t->_started = t->_running = YES;
   t->_suspends = 0;
@@ -484,7 +484,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   _become = t;
   _toFile = YES;
   id d = [self _apxDelegateFor:@selector(URLSession:dataTask:didBecomeDownloadTask:)];
-  [_session _enqueue:^{ [d URLSession:self->_session dataTask:(NSURLSessionDataTask *)self didBecomeDownloadTask:t]; }];
+  [_session _apxEnqueue:^{ [d URLSession:self->_session dataTask:(NSURLSessionDataTask *)self didBecomeDownloadTask:t]; }];
   return [self _apxOpenFile:r];
 }
 - (BOOL)_apxOpenFile:(NSURLResponse *)r {
@@ -512,7 +512,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     _expectReceive = total;
     [_cond unlock];
     id d = [self _apxDelegateFor:@selector(URLSession:downloadTask:didResumeAtOffset:expectedTotalBytes:)];
-    if (d && !_handler) [_session _enqueue:^{
+    if (d && !_handler) [_session _apxEnqueue:^{
       [d URLSession:self->_session downloadTask:(NSURLSessionDownloadTask *)self._apxFace didResumeAtOffset:at expectedTotalBytes:total];
     }];
   }
@@ -534,7 +534,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   } else if (_collect || _cacheable) {
     if (!_collected) _collected = [NSMutableData data];
     [_collected appendBytes:bytes length:n];
-    if (!_collect && _collected.length > MAX([_session _config].URLCache.memoryCapacity, [_session _config].URLCache.diskCapacity / 20)) {
+    if (!_collect && _collected.length > MAX([_session _apxConfig].URLCache.memoryCapacity, [_session _apxConfig].URLCache.diskCapacity / 20)) {
       _cacheable = NO;
       _collected = nil;
     }
@@ -557,7 +557,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [self didChangeValueForKey:@"countOfBytesReceived"];
   [self _apxUpdateProgress];
   // What arrives before the delegate gets to it is handed over in one piece.
-  if (queue) [_session _enqueue:^{ [self _apxReport:d]; }];
+  if (queue) [_session _apxEnqueue:^{ [self _apxReport:d]; }];
   return YES;
 }
 - (void)_apxReport:(id)d {
@@ -585,7 +585,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [_cond unlock];
   [self didChangeValueForKey:@"countOfBytesSent"];
   [self _apxUpdateProgress];
-  if (queue) [_session _enqueue:^{
+  if (queue) [_session _apxEnqueue:^{
     [self->_cond lock];
     self->_sentQueued = NO;
     int64_t now = self->_sent, piece = now - self->_reportedSent;
@@ -630,7 +630,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   _done = YES;
   [_cond unlock];
   if (done) return;
-  [_session _connectionFreed:self];
+  [_session _apxConnectionFreed:self];
   if (_cancelled) error = APXURLError(NSURLErrorCancelled, _current.URL);
   if (_file >= 0) close(_file);
   _file = -1;
@@ -654,19 +654,19 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   id handler = _handler;
   NSData *data = _collected ?: [NSData data];
   NSURL *file = _path && !error ? [NSURL fileURLWithPath:_path isDirectory:NO] : nil;
-  if (resumeHandler) [session _enqueue:^{ resumeHandler(resume); }];
+  if (resumeHandler) [session _apxEnqueue:^{ resumeHandler(resume); }];
   if (_toFile && !handler && file) {
     id d = [self _apxDelegateFor:@selector(URLSession:downloadTask:didFinishDownloadingToURL:)];
-    [session _enqueue:^{
+    [session _apxEnqueue:^{
       [d URLSession:session downloadTask:(NSURLSessionDownloadTask *)face didFinishDownloadingToURL:file];
       unlink(file.fileSystemRepresentation);  // unless the delegate moved it
     }];
   }
   id measured = [self _apxDelegateFor:@selector(URLSession:task:didFinishCollectingMetrics:)];
-  if (measured) [session _enqueue:^{ [measured URLSession:session task:face didFinishCollectingMetrics:self->_metrics]; }];
+  if (measured) [session _apxEnqueue:^{ [measured URLSession:session task:face didFinishCollectingMetrics:self->_metrics]; }];
   id completed = handler ? nil : [self _apxDelegateFor:@selector(URLSession:task:didCompleteWithError:)];
   NSURLResponse *response = _response;
-  [session _enqueue:^{
+  [session _apxEnqueue:^{
     if (handler && self->_toFile) {
       ((APXDownloadTaskCompletion)handler)(file, response, error);
       if (file) unlink(file.fileSystemRepresentation);
@@ -674,13 +674,13 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     else [completed URLSession:session task:face didCompleteWithError:error];
     self->_handler = nil;
     self->_resumeHandler = nil;
-    [session _taskFinished:face];
-    if (face != self) [session _taskFinished:self];
+    [session _apxTaskFinished:face];
+    if (face != self) [session _apxTaskFinished:self];
   }];
 }
 - (void)_apxStoreInCache {
   if (!_cacheable || !_collected) return;
-  NSURLCache *cache = [_session _config].URLCache;
+  NSURLCache *cache = [_session _apxConfig].URLCache;
   __block NSCachedURLResponse *c = [[NSCachedURLResponse alloc] initWithResponse:_response data:_collected];
   id d = _handler ? nil : [self _apxDelegateFor:@selector(URLSession:dataTask:willCacheResponse:completionHandler:)];
   if (d && ![self _apxAsk:^(dispatch_block_t done) {
@@ -693,7 +693,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 }
 
 // ---- Loading ----
-- (void)_run {
+- (void)_apxRun {
   [_cond lock];
   BOOL done = _done;
   _running = YES;
@@ -710,7 +710,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     NSURLRequest *request = _current;
     if (redirects > MaxRedirects) return APXURLError(NSURLErrorHTTPTooManyRedirects, request.URL);
     if (!request.URL.scheme) return APXURLError(NSURLErrorUnsupportedURL, request.URL);
-    Class cls = [_session _protocolClassForTask:self];
+    Class cls = [_session _apxProtocolClassForTask:self];
     if (!cls) return APXURLError(NSURLErrorUnsupportedURL, request.URL);
     NSURLSessionTaskTransactionMetrics *m = [NSURLSessionTaskTransactionMetrics new];
     m->_request = request;
@@ -728,7 +728,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     [self _apxSetCurrent:_next];
   }
 }
-- (BOOL)_apxIsBackground { return [_session _config].identifier != nil; }
+- (BOOL)_apxIsBackground { return [_session _apxConfig].identifier != nil; }
 
 - (NSError *)_apxLoadFile:(NSURL *)url {
   NSString *path = url.path;
@@ -780,7 +780,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   return nil;
 }
 
-- (double)_apxTimeoutFor:(NSURLRequest *)r { return [r _timeoutWasSet] ? r.timeoutInterval : [_session _config].timeoutIntervalForRequest; }
+- (double)_apxTimeoutFor:(NSURLRequest *)r { return [r _apxTimeoutWasSet] ? r.timeoutInterval : [_session _apxConfig].timeoutIntervalForRequest; }
 
 - (NSError *)_apxLoadWithProtocol:(Class)cls {
   [self _apxSetCurrent:[cls canonicalRequestForRequest:_current]];
@@ -788,7 +788,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   __APXProtocolClient *client = [__APXProtocolClient new];
   client->_cond = _cond;
   client->_events = [NSMutableArray array];
-  NSCachedURLResponse *cached = [[_session _config].URLCache cachedResponseForRequest:_current];
+  NSCachedURLResponse *cached = [[_session _apxConfig].URLCache cachedResponseForRequest:_current];
   __block NSURLProtocol *loader = nil;
   [__APXProtocolThread perform:^{
     loader = [[cls alloc] initWithTask:self cachedResponse:cached client:client];
@@ -936,7 +936,7 @@ static NSString *originOf(NSURL *u) {
 }
 
 - (NSMutableDictionary<NSString *, NSString *> *)_apxHeadersFor:(NSURLRequest *)request hasBody:(BOOL)hasBody {
-  NSURLSessionConfiguration *config = [_session _config];
+  NSURLSessionConfiguration *config = [_session _apxConfig];
   NSMutableURLRequest *r = [request mutableCopy];
   if (![r valueForHTTPHeaderField:@"Accept"]) [r setValue:@"*/*" forHTTPHeaderField:@"Accept"];
   if (![r valueForHTTPHeaderField:@"User-Agent"]) [r setValue:userAgent() forHTTPHeaderField:@"User-Agent"];
@@ -950,7 +950,7 @@ static NSString *originOf(NSURL *u) {
   if (_credential && [_space.authenticationMethod isEqualToString:NSURLAuthenticationMethodHTTPBasic]) {
     NSURLAuthenticationChallenge *c = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:_space proposedCredential:nil
         previousFailureCount:0 failureResponse:nil error:nil sender:nil];
-    [r setValue:[c _authorizationWith:_credential] forHTTPHeaderField:@"Authorization"];
+    [r setValue:[c _apxAuthorizationWith:_credential] forHTTPHeaderField:@"Authorization"];
   }
   if (_offset) {
     [r setValue:[NSString stringWithFormat:@"bytes=%lld-", (long long)_offset] forHTTPHeaderField:@"Range"];
@@ -967,12 +967,12 @@ static NSString *originOf(NSURL *u) {
 
 - (NSCachedURLResponse *)_apxCachedFor:(NSURLRequest *)request usable:(BOOL *)usable only:(BOOL *)only {
   NSURLRequestCachePolicy policy = request.cachePolicy;
-  if (policy == NSURLRequestUseProtocolCachePolicy) policy = [_session _config].requestCachePolicy;
+  if (policy == NSURLRequestUseProtocolCachePolicy) policy = [_session _apxConfig].requestCachePolicy;
   *only = policy == NSURLRequestReturnCacheDataDontLoad;
   if (_toFile || policy == NSURLRequestReloadIgnoringLocalCacheData || policy == NSURLRequestReloadIgnoringLocalAndRemoteCacheData) return nil;
   for (NSString *own in @[@"If-None-Match", @"If-Modified-Since", @"If-Match", @"If-Range", @"Range"])
     if ([request valueForHTTPHeaderField:own]) return nil;
-  NSCachedURLResponse *c = [[_session _config].URLCache cachedResponseForRequest:request];
+  NSCachedURLResponse *c = [[_session _apxConfig].URLCache cachedResponseForRequest:request];
   *usable = c && (policy == NSURLRequestReturnCacheDataElseLoad || *only ||
                   (policy == NSURLRequestUseProtocolCachePolicy && APXCacheFreshness(c, request) == APXFresh));
   return c;
@@ -985,7 +985,7 @@ static NSString *originOf(NSURL *u) {
 
 - (NSError *)_apxLoadHTTP:(NSURLRequest *)request {
   NSURL *url = request.URL;
-  NSURLSessionConfiguration *config = [_session _config];
+  NSURLSessionConfiguration *config = [_session _apxConfig];
   BOOL secure = [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame, usable = NO, only = NO;
   if (!url.host.length) return APXURLError(NSURLErrorBadURL, url);
   if (!secure && !mayLoadCleartext(url)) {
@@ -1004,7 +1004,7 @@ static NSString *originOf(NSURL *u) {
   NSDictionary *had = [cached.response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)cached.response).allHeaderFields : nil;
   _revalidating = had[@"ETag"] || had[@"Last-Modified"] ? cached : nil;
   // An Authorization header of the app's own goes out as it is.
-  _credential = [request valueForHTTPHeaderField:@"Authorization"] ? nil : [_session _credentialForOrigin:originOf(url)];
+  _credential = [request valueForHTTPHeaderField:@"Authorization"] ? nil : [_session _apxCredentialForOrigin:originOf(url)];
   _space = _credential ? [[NSURLProtectionSpace alloc] initWithHost:url.host port:[self _apxPortOf:url] protocol:url.scheme realm:nil
                                                authenticationMethod:NSURLAuthenticationMethodHTTPBasic] : nil;
   _digest = nil;
@@ -1035,7 +1035,7 @@ static NSString *originOf(NSURL *u) {
     q.headers = list;
     if ([self _apxTrustDelegate]) {
       s.trust = on_trust;
-      s.connections = [_session _connections];
+      s.connections = [_session _apxConnections];
     }
     NSString *user = _digest.user, *password = _digest.password, *proxy = nil;
     s.user = user.UTF8String;
@@ -1076,8 +1076,8 @@ static NSString *originOf(NSURL *u) {
 }
 - (BOOL)_apxWaitForConnectivity {
   id d = [self _apxDelegateFor:@selector(URLSession:taskIsWaitingForConnectivity:)];
-  if (d) [_session _enqueue:^{ [d URLSession:self->_session taskIsWaitingForConnectivity:self]; }];
-  double limit = apx_now() + [_session _config].timeoutIntervalForResource;
+  if (d) [_session _apxEnqueue:^{ [d URLSession:self->_session taskIsWaitingForConnectivity:self]; }];
+  double limit = apx_now() + [_session _apxConfig].timeoutIntervalForResource;
   BOOL offline = YES;
   [_cond lock];
   while (offline && !_cancelled && apx_now() < limit) {
@@ -1099,14 +1099,14 @@ static NSString *originOf(NSURL *u) {
   NSHTTPURLResponse *r = [[NSHTTPURLResponse alloc] initWithURL:old.URL statusCode:old.statusCode HTTPVersion:nil headerFields:fields];
   NSCachedURLResponse *c = [[NSCachedURLResponse alloc] initWithResponse:r data:_revalidating.data userInfo:_revalidating.userInfo
                                                            storagePolicy:_revalidating.storagePolicy];
-  [[_session _config].URLCache storeCachedResponse:c forRequest:_current];
+  [[_session _apxConfig].URLCache storeCachedResponse:c forRequest:_current];
   [self _apxDeliverCached:c];
 }
 
 - (int)_apxGotStatus:(int)status headers:(const char *)headers {
   NSURL *url = _current.URL;
-  NSURLSessionConfiguration *config = [_session _config];
-  NSHTTPURLResponse *r = [NSHTTPURLResponse _responseWithURL:url status:status lines:headers];
+  NSURLSessionConfiguration *config = [_session _apxConfig];
+  NSHTTPURLResponse *r = [NSHTTPURLResponse _apxResponseWithURL:url status:status lines:headers];
   if (_current.HTTPShouldHandleCookies && config.HTTPShouldSetCookies && config.HTTPCookieAcceptPolicy != NSHTTPCookieAcceptPolicyNever) {
     NSArray *cookies = [NSHTTPCookie cookiesWithResponseHeaderFields:r.allHeaderFields forURL:url];
     if (cookies.count) [config.HTTPCookieStorage setCookies:cookies forURL:url mainDocumentURL:_current.mainDocumentURL];
@@ -1140,7 +1140,7 @@ static NSString *originOf(NSURL *u) {
       return 0;
     }
   } else if (_credential && _credential.persistence != NSURLCredentialPersistenceNone && _space.realm) {
-    if (!_digest) [_session _setCredential:_credential forOrigin:originOf(url)];
+    if (!_digest) [_session _apxSetCredential:_credential forOrigin:originOf(url)];
     [config.URLCredentialStorage setDefaultCredential:_credential forProtectionSpace:_space];
   }
   _cacheable = !_toFile && config.URLCache && APXMayCache(_current, r);
@@ -1200,7 +1200,7 @@ static NSString *originOf(NSURL *u) {
     NSData *der = derOf(pem[i]);
     if (der) [chain addObject:der];
   }
-  NSURLProtectionSpace *space = [[NSURLProtectionSpace alloc] _initWithTrust:chain host:url.host port:[self _apxPortOf:url]];
+  NSURLProtectionSpace *space = [[NSURLProtectionSpace alloc] _initApxWithTrust:chain host:url.host port:[self _apxPortOf:url]];
   NSURLAuthenticationChallenge *c = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:space proposedCredential:nil
       previousFailureCount:0 failureResponse:nil error:nil sender:nil];
   NSURLSessionAuthChallengeDisposition answer = NSURLSessionAuthChallengePerformDefaultHandling;
@@ -1222,7 +1222,7 @@ static NSString *originOf(NSURL *u) {
     if (digest) [spaces insertObject:s atIndex:0];  // the stronger one first
     else [spaces addObject:s];
   }
-  if (_credential) [_session _setCredential:nil forOrigin:originOf(url)];  // otherwise something else was refused
+  if (_credential) [_session _apxSetCredential:nil forOrigin:originOf(url)];  // otherwise something else was refused
   if (_credential && !_guessed) _failures++;
   if (_guessed) _credential = nil;
   _guessed = NO;
@@ -1230,7 +1230,7 @@ static NSString *originOf(NSURL *u) {
     NSURLCredential *proposed = nil;
     if (url.user.length) proposed = [NSURLCredential credentialWithUser:url.user.stringByRemovingPercentEncoding ?: url.user
         password:url.password.stringByRemovingPercentEncoding ?: @"" persistence:NSURLCredentialPersistenceForSession];
-    if (!proposed) proposed = [[_session _config].URLCredentialStorage defaultCredentialForProtectionSpace:space];
+    if (!proposed) proposed = [[_session _apxConfig].URLCredentialStorage defaultCredentialForProtectionSpace:space];
     NSURLAuthenticationChallenge *c = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:space proposedCredential:proposed
         previousFailureCount:_failures failureResponse:r error:nil sender:nil];
     NSURLSessionAuthChallengeDisposition answer = NSURLSessionAuthChallengePerformDefaultHandling;
@@ -1264,7 +1264,7 @@ static NSString *originOf(NSURL *u) {
   BOOL done = t->_done;
   if (!done) t->_resumeHandler = [handler copy];
   [t->_cond unlock];
-  if (done) [t->_session _enqueue:^{ handler(nil); }];
+  if (done) [t->_session _apxEnqueue:^{ handler(nil); }];
   else [t cancel];
 }
 @end

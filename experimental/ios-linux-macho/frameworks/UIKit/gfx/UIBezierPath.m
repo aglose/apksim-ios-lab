@@ -25,7 +25,7 @@
   CGPathRelease(_shared);
   free(_dash);
 }
-- (CGMutablePathRef)edit_ {
+- (CGMutablePathRef)_apxEdit {
   CGPathRelease(_shared);
   _shared = NULL;
   return _path;
@@ -88,16 +88,16 @@
 }
 - (void)setCGPath:(CGPathRef)path {
   CGMutablePathRef copy = path ? CGPathCreateMutableCopy(path) : CGPathCreateMutable();
-  CGPathRelease([self edit_]);
+  CGPathRelease([self _apxEdit]);
   _path = copy;
 }
-- (void)moveToPoint:(CGPoint)p { CGPathMoveToPoint([self edit_], NULL, p.x, p.y); }
-- (void)addLineToPoint:(CGPoint)p { CGPathAddLineToPoint([self edit_], NULL, p.x, p.y); }
+- (void)moveToPoint:(CGPoint)p { CGPathMoveToPoint([self _apxEdit], NULL, p.x, p.y); }
+- (void)addLineToPoint:(CGPoint)p { CGPathAddLineToPoint([self _apxEdit], NULL, p.x, p.y); }
 - (void)addCurveToPoint:(CGPoint)p controlPoint1:(CGPoint)a controlPoint2:(CGPoint)b {
-  CGPathAddCurveToPoint([self edit_], NULL, a.x, a.y, b.x, b.y, p.x, p.y);
+  CGPathAddCurveToPoint([self _apxEdit], NULL, a.x, a.y, b.x, b.y, p.x, p.y);
 }
 - (void)addQuadCurveToPoint:(CGPoint)p controlPoint:(CGPoint)c {
-  CGPathAddQuadCurveToPoint([self edit_], NULL, c.x, c.y, p.x, p.y);
+  CGPathAddQuadCurveToPoint([self _apxEdit], NULL, c.x, c.y, p.x, p.y);
 }
 - (void)addArcWithCenter:(CGPoint)c
                   radius:(CGFloat)r
@@ -105,16 +105,16 @@
                 endAngle:(CGFloat)b
                clockwise:(BOOL)clockwise {
   // Clockwise on the screen, where y goes down, is Core Graphics' counterclockwise.
-  CGPathAddArc([self edit_], NULL, c.x, c.y, r, a, b, !clockwise);
+  CGPathAddArc([self _apxEdit], NULL, c.x, c.y, r, a, b, !clockwise);
 }
-- (void)closePath { CGPathCloseSubpath([self edit_]); }
+- (void)closePath { CGPathCloseSubpath([self _apxEdit]); }
 - (void)removeAllPoints { self.CGPath = NULL; }
 - (void)appendPath:(UIBezierPath *)other {
-  if (other) CGPathAddPath([self edit_], NULL, other->_path);
+  if (other) CGPathAddPath([self _apxEdit], NULL, other->_path);
 }
 - (void)applyTransform:(CGAffineTransform)t {
   CGMutablePathRef moved = CGPathCreateMutableCopyByTransformingPath(_path, &t);
-  CGPathRelease([self edit_]);
+  CGPathRelease([self _apxEdit]);
   _path = moved;
 }
 - (BOOL)isEmpty { return CGPathIsEmpty(_path); }
@@ -185,7 +185,7 @@ static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
   if (phase) *phase = _dashPhase;
 }
 
-- (void)paint_:(CGPathDrawingMode)mode blend:(CGBlendMode)blend alpha:(CGFloat)alpha set:(BOOL)set {
+- (void)_apxPaint:(CGPathDrawingMode)mode blend:(CGBlendMode)blend alpha:(CGFloat)alpha set:(BOOL)set {
   CGContextRef c = UIGraphicsGetCurrentContext();
   if (!c) return;
   CGContextSaveGState(c);
@@ -206,14 +206,14 @@ static void count(void *info, const CGPathElement *e) { ++*(size_t *)info; }
   CGContextRestoreGState(c);
 }
 - (void)fill {
-  [self paint_:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:kCGBlendModeNormal alpha:1 set:NO];
+  [self _apxPaint:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:kCGBlendModeNormal alpha:1 set:NO];
 }
-- (void)stroke { [self paint_:kCGPathStroke blend:kCGBlendModeNormal alpha:1 set:NO]; }
+- (void)stroke { [self _apxPaint:kCGPathStroke blend:kCGBlendModeNormal alpha:1 set:NO]; }
 - (void)fillWithBlendMode:(CGBlendMode)mode alpha:(CGFloat)alpha {
-  [self paint_:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:mode alpha:alpha set:YES];
+  [self _apxPaint:_usesEvenOddFillRule ? kCGPathEOFill : kCGPathFill blend:mode alpha:alpha set:YES];
 }
 - (void)strokeWithBlendMode:(CGBlendMode)mode alpha:(CGFloat)alpha {
-  [self paint_:kCGPathStroke blend:mode alpha:alpha set:YES];
+  [self _apxPaint:kCGPathStroke blend:mode alpha:alpha set:YES];
 }
 - (void)addClip {
   CGContextRef c = UIGraphicsGetCurrentContext();
