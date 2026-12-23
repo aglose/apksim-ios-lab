@@ -29,6 +29,7 @@
 #define APKSIM_RETRY_MS 200
 #define APKSIM_MAX_LINE_LEN (256 * 1024)
 #define APKSIM_CTRL_BUF_SZ 4096
+#define APKSIM_DESTROY_WAIT_MS 4000  // under the 5 s Session gives a runner to quit
 
 // ---- Clocks & Helpers ----
 
@@ -73,7 +74,9 @@ static inline void write_be64(uint8_t *p, uint64_t v) {
   write_be32(p + 4, (uint32_t)(v & 0xffffffffu));
 }
 
-static int send_all(int fd, const void *buf, size_t len) {
+// For a non-blocking fd (accept_loop). Gives up once the server stops, so a client that no longer reads its replies does
+// not hold apksim_server_destroy() up forever.
+static int send_all(int fd, const _Atomic bool *running_flag, const void *buf, size_t len) {
   const uint8_t *p = (const uint8_t *)buf;
   size_t off = 0;
   while (off < len) {
@@ -84,6 +87,12 @@ static int send_all(int fd, const void *buf, size_t len) {
 #endif
     if (n < 0) {
       if (errno == EINTR) continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        if (!atomic_load(running_flag)) return -1;
+        struct pollfd pfd = {fd, POLLOUT, 0};
+        if (poll(&pfd, 1, 100) < 0 && errno != EINTR) return -1;
+        continue;
+      }
       return -1;
     }
     if (n == 0) return -1;
@@ -127,6 +136,12 @@ static bool write_text_file(const char *path, const char *text) {
   return ok;
 }
 
+// Not isspace(): in macOS UTF-8 locales (an app may call setlocale) that is true for 0x85 and 0xA0, the last bytes of
+// characters such as U+00E0, so `type` text lost half a character.
+static bool is_space(char c) {
+  return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
 // Constant-time byte comparison for --control-token-file authentication.
 static bool const_time_eq(const char *a, size_t alen, const char *b, size_t blen) {
   if (alen != blen) return false;
@@ -140,15 +155,15 @@ static bool const_time_eq(const char *a, size_t alen, const char *b, size_t blen
 // Matches Control.looksLikeHttp: ^\s*\S+\s+\S+\s+HTTP/\d.*
 static bool looks_like_http(const char *line) {
   const char *p = line;
-  while (*p && isspace((unsigned char)*p)) p++;
+  while (*p && is_space(*p)) p++;
   if (!*p) return false;
-  while (*p && !isspace((unsigned char)*p)) p++;  // method
-  if (!*p || !isspace((unsigned char)*p)) return false;
-  while (*p && isspace((unsigned char)*p)) p++;
+  while (*p && !is_space(*p)) p++;  // method
+  if (!*p || !is_space(*p)) return false;
+  while (*p && is_space(*p)) p++;
   if (!*p) return false;
-  while (*p && !isspace((unsigned char)*p)) p++;  // path
-  if (!*p || !isspace((unsigned char)*p)) return false;
-  while (*p && isspace((unsigned char)*p)) p++;
+  while (*p && !is_space(*p)) p++;  // path
+  if (!*p || !is_space(*p)) return false;
+  while (*p && is_space(*p)) p++;
   return strncmp(p, "HTTP/", 5) == 0 && isdigit((unsigned char)p[5]);
 }
 
@@ -166,9 +181,9 @@ char *apksim_sanitize_one_line(const char *src) {
   if (!has_br) return strdup(src);
 
   size_t start = 0;
-  while (start < len && isspace((unsigned char)src[start])) start++;
+  while (start < len && is_space(src[start])) start++;
   size_t end = len;
-  while (end > start && isspace((unsigned char)src[end - 1])) end--;
+  while (end > start && is_space(src[end - 1])) end--;
 
   // Worst case: every '\n' expands to "; " (2 bytes).
   char *out = (char *)malloc((end - start) * 2 + 1);
@@ -205,9 +220,9 @@ static char *read_token_file(const char *path) {
   buf[n] = '\0';
 
   size_t start = 0;
-  while (start < n && isspace((unsigned char)buf[start])) start++;
+  while (start < n && is_space(buf[start])) start++;
   size_t end = n;
-  while (end > start && isspace((unsigned char)buf[end - 1])) end--;
+  while (end > start && is_space(buf[end - 1])) end--;
 
   size_t tlen = end - start;
   if (tlen < 16) {
@@ -215,7 +230,7 @@ static char *read_token_file(const char *path) {
     return NULL;
   }
   for (size_t i = start; i < end; i++) {
-    if (isspace((unsigned char)buf[i])) {
+    if (is_space(buf[i])) {
       fprintf(stderr, "[apksim] control token in %s must not contain whitespace\n", path);
       return NULL;
     }
@@ -245,7 +260,9 @@ static void ctrl_reader_init(CtrlReader *r, int fd, const _Atomic bool *running_
 }
 
 // Reads one '\n'-terminated line (stripping trailing '\r'), returning malloc'd string or NULL on EOF/error/shutdown.
-static char *ctrl_reader_readline(CtrlReader *r, size_t max_len) {
+// A longer line is read to its end, but only its first max_len bytes are returned and *truncated is set.
+static char *ctrl_reader_readline(CtrlReader *r, size_t max_len, bool *truncated) {
+  *truncated = false;
   size_t cap = 256;
   size_t out_len = 0;
   char *out = (char *)malloc(cap);
@@ -272,6 +289,8 @@ static char *ctrl_reader_readline(CtrlReader *r, size_t max_len) {
           cap = ncap;
         }
         out[out_len++] = (char)c;
+      } else {
+        *truncated = true;
       }
     }
     for (;;) {
@@ -294,7 +313,7 @@ static char *ctrl_reader_readline(CtrlReader *r, size_t max_len) {
     }
     ssize_t n = recv(r->fd, r->buf, sizeof(r->buf), 0);
     if (n < 0) {
-      if (errno == EINTR) continue;
+      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
       free(out);
       return NULL;
     }
@@ -365,7 +384,7 @@ typedef struct StreamSub {
   _Atomic int refcount;
   struct StreamSub *next;
   ApksimServer *srv;
-  int fd;
+  int fd;                // owned: closed with the last reference, as the reader thread and sub_close still use it
   bool is_video;         // true for h264, false for jpeg
   char codec[16];        // "h264" or "jpeg"
   bool bars;
@@ -375,7 +394,8 @@ typedef struct StreamSub {
   // Guarded by srv->lock:
   int64_t pace_ns;
   int bitrate_kbps;
-  bool needs_frame;
+  int needs_frame;       // 0: has the current screen, 1: wants it, 2: the encode in progress is for it (a `viewport`
+                         // that arrives during that encode sets 1 again, so its frame is not taken for the new size's)
   int view_w;
   int view_h;
 
@@ -403,6 +423,7 @@ static void sub_release(StreamSub *s) {
     }
     pthread_cond_destroy(&s->cond);
     pthread_mutex_destroy(&s->lock);
+    close(s->fd);
     free(s);
   }
 }
@@ -469,8 +490,13 @@ struct ApksimServer {
   bool stopped;
   int active_conns;
 
+  int api_calls;  // threads inside apksim_server_wait() / apksim_server_stop(), which destroy must outlast
+
   pthread_t accept_thread;
   bool accept_started;
+
+  pthread_mutex_t active_lock;  // serializes backend.on_stream_active calls
+  bool active_reported;
 
   // FrameStream encoder state (guarded by lock)
   pthread_mutex_t lock;
@@ -627,6 +653,21 @@ static void want_key(ApksimServer *srv) {
   pthread_mutex_unlock(&srv->lock);
 }
 
+// Reports the subscriber count's 0 <-> >0 transitions. The count is read under active_lock, so a viewer that leaves as
+// another joins cannot deliver its `false` after the other's `true`.
+static void report_stream_active(ApksimServer *srv) {
+  if (!srv->backend.on_stream_active) return;
+  pthread_mutex_lock(&srv->active_lock);
+  pthread_mutex_lock(&srv->lock);
+  bool active = srv->sub_count > 0;
+  pthread_mutex_unlock(&srv->lock);
+  if (active != srv->active_reported) {
+    srv->active_reported = active;
+    srv->backend.on_stream_active(srv->backend.ctx, active);
+  }
+  pthread_mutex_unlock(&srv->active_lock);
+}
+
 // Snapshot current subscribers (incrementing refcount on each). Caller releases each.
 static int snapshot_subs(ApksimServer *srv, StreamSub ***out_arr) {
   pthread_mutex_lock(&srv->lock);
@@ -679,7 +720,7 @@ static bool sub_offer(StreamSub *s, EncodedFrame *f) {
 
   if (accepted) {
     pthread_mutex_lock(&s->srv->lock);
-    s->needs_frame = false;
+    if (s->needs_frame == 2) s->needs_frame = 0;
     pthread_mutex_unlock(&s->srv->lock);
   }
   return ask_key;
@@ -812,8 +853,11 @@ static void *still_loop(void *arg) {
         img_len = png.len;
 
         pthread_mutex_lock(&srv->still_lock);
-        uint8_t *cached_pix = (uint8_t *)malloc(pix_len);
-        uint8_t *cached_img = (uint8_t *)malloc(img_len);
+        pthread_mutex_lock(&srv->lock);
+        bool wanted = wants_still_locked(srv);  // released meanwhile (still_release_cache): nothing kept
+        pthread_mutex_unlock(&srv->lock);
+        uint8_t *cached_pix = wanted ? (uint8_t *)malloc(pix_len) : NULL;
+        uint8_t *cached_img = wanted ? (uint8_t *)malloc(img_len) : NULL;
         if (cached_pix && cached_img) {
           memcpy(cached_pix, j->pix, pix_len);
           memcpy(cached_img, img_copy, img_len);
@@ -1015,6 +1059,9 @@ static void *encoder_loop(void *arg) {
     bool needy_jpeg = any_needs_frame_kind_locked(srv, false);
     bool needy_video = any_needs_frame_kind_locked(srv, true);
     want_still = wants_still_locked(srv);
+    for (StreamSub *s = srv->subs; s; s = s->next) {
+      if (s->needs_frame) s->needs_frame = 2;
+    }
     pthread_mutex_unlock(&srv->lock);
 
     const uint8_t *pix = raw;
@@ -1162,13 +1209,14 @@ static void *stream_eof_thread(void *arg) {
   ApksimServer *srv = s->srv;
 
   for (;;) {
-    char *line = ctrl_reader_readline(&ctx->reader, 128);
+    bool truncated = false;
+    char *line = ctrl_reader_readline(&ctx->reader, 128, &truncated);
     if (!line) break;
     // Trim leading/trailing spaces
     char *p = line;
-    while (*p && isspace((unsigned char)*p)) p++;
+    while (*p && is_space(*p)) p++;
     size_t len = strlen(p);
-    while (len > 0 && isspace((unsigned char)p[len - 1])) p[--len] = '\0';
+    while (len > 0 && is_space(p[len - 1])) p[--len] = '\0';
 
     if (s->is_video && strcmp(p, "key") == 0) {
       want_key(srv);
@@ -1205,7 +1253,7 @@ static void *stream_eof_thread(void *arg) {
         if (s->view_w != vw || s->view_h != vh) {
           s->view_w = vw;
           s->view_h = vh;
-          s->needs_frame = true;
+          s->needs_frame = 1;
           srv->wake = true;
           pthread_cond_broadcast(&srv->cond);
         }
@@ -1225,6 +1273,15 @@ static void *stream_eof_thread(void *arg) {
   return NULL;
 }
 
+// A `stream` argument that is no number means the default, not 0 (which clamps to the worst quality).
+static int stream_arg(int argc, char **argv, int i, int def, int lo, int hi) {
+  if (argc <= i) return def;
+  char *endp = NULL;
+  long v = strtol(argv[i], &endp, 10);
+  if (endp == argv[i] || *endp) return def;
+  return v < lo ? lo : (v > hi ? hi : (int)v);
+}
+
 static const char *pick_codec(ApksimServer *srv, const char *requested) {
   if (!requested || !*requested) return "jpeg";
   pthread_mutex_lock(&srv->lock);
@@ -1239,9 +1296,9 @@ static const char *pick_codec(ApksimServer *srv, const char *requested) {
 
   char *saveptr = NULL;
   for (char *tok = strtok_r(buf, ",", &saveptr); tok; tok = strtok_r(NULL, ",", &saveptr)) {
-    while (*tok && isspace((unsigned char)*tok)) tok++;
+    while (*tok && is_space(*tok)) tok++;
     size_t l = strlen(tok);
-    while (l > 0 && isspace((unsigned char)tok[l - 1])) tok[--l] = '\0';
+    while (l > 0 && is_space(tok[l - 1])) tok[--l] = '\0';
     if (active_copy[0]) {
       if (strcmp(tok, active_copy) == 0) return "h264";
     } else {
@@ -1251,6 +1308,7 @@ static const char *pick_codec(ApksimServer *srv, const char *requested) {
   return "jpeg";
 }
 
+// Takes over reader->fd and closes it.
 static void serve_stream(ApksimServer *srv,
                          CtrlReader *reader,
                          int argc,
@@ -1266,25 +1324,22 @@ static void serve_stream(ApksimServer *srv,
     still = true;
     argc--;
   }
-  int quality = (argc > 1) ? atoi(argv[1]) : 80;
-  if (quality < 10) quality = 10;
-  if (quality > 100) quality = 100;
+  int quality = stream_arg(argc, argv, 1, 80, 10, 100);
 
   const char *asked = (argc > 2) ? argv[2] : NULL;
   const char *chosen = asked ? pick_codec(srv, asked) : "jpeg";
   bool is_video = (strcmp(chosen, "jpeg") != 0);
 
-  int kbps = (argc > 3) ? atoi(argv[3]) : 4000;
-  if (kbps < 100) kbps = 100;
-  if (kbps > 100000) kbps = 100000;
+  int kbps = stream_arg(argc, argv, 3, 4000, 100, 100000);
 
   char handshake[64];
   int hn = asked ? snprintf(handshake, sizeof(handshake), "ok stream %s\n", chosen)
                  : snprintf(handshake, sizeof(handshake), "ok stream\n");
-  if (hn <= 0) return;
-
   StreamSub *s = (StreamSub *)calloc(1, sizeof(StreamSub));
-  if (!s) return;
+  if (!s) {
+    close(reader->fd);
+    return;
+  }
   atomic_init(&s->refcount, 1);
   s->srv = srv;
   s->fd = reader->fd;
@@ -1294,27 +1349,25 @@ static void serve_stream(ApksimServer *srv,
   s->still = is_video && still;
   s->initial_kbps = is_video ? kbps : 0;
   s->bitrate_kbps = s->initial_kbps;
-  s->needs_frame = true;
+  s->needs_frame = 1;
   s->wait_key = true;
   pthread_mutex_init(&s->lock, NULL);
   pthread_cond_init(&s->cond, NULL);
 
   // Register subscriber BEFORE flushing handshake so frames pushed immediately
   // after the client sees `ok stream` are already queued for this subscriber.
-  bool became_active = false;
   pthread_mutex_lock(&srv->lock);
   srv->quality = quality;
   s->next = srv->subs;
   srv->subs = sub_retain(s);
   srv->sub_count++;
-  became_active = (srv->sub_count == 1);
   recompute_pace_locked(srv);
   recompute_bitrate_locked(srv);
   srv->wake = true;
   pthread_cond_broadcast(&srv->cond);
   pthread_mutex_unlock(&srv->lock);
 
-  bool setup_ok = (send_all(reader->fd, handshake, (size_t)hn) == 0);
+  bool setup_ok = (send_all(reader->fd, &srv->running_flag, handshake, (size_t)hn) == 0);
   if (setup_ok) {
     // Start reader thread for `key`, `pace`, `bitrate`, `viewport`, and EOF detection.
     StreamReadCtx *rctx = (StreamReadCtx *)malloc(sizeof(StreamReadCtx));
@@ -1343,9 +1396,7 @@ static void serve_stream(ApksimServer *srv,
   }
 
   if (setup_ok) {
-    if (became_active && srv->backend.on_stream_active) {
-      srv->backend.on_stream_active(srv->backend.ctx, true);
-    }
+    report_stream_active(srv);
     if (srv->backend.request_redraw) {
       srv->backend.request_redraw(srv->backend.ctx);
     }
@@ -1375,9 +1426,9 @@ static void serve_stream(ApksimServer *srv,
     write_be64(hdr + 12, (uint64_t)f->present_micros);
     write_be32(hdr + 20, (uint32_t)f->encode_micros);
 
-    int rc = send_all(s->fd, hdr, sizeof(hdr));
+    int rc = send_all(s->fd, &srv->running_flag, hdr, sizeof(hdr));
     if (rc == 0 && f->len > 0) {
-      rc = send_all(s->fd, f->data, f->len);
+      rc = send_all(s->fd, &srv->running_flag, f->data, f->len);
     }
     frame_release(f);
     if (rc != 0) break;
@@ -1386,7 +1437,6 @@ static void serve_stream(ApksimServer *srv,
   sub_close(s);
 
   // Unlink subscriber from server list.
-  bool became_inactive = false;
   bool release_stills = false;
   pthread_mutex_lock(&srv->lock);
   int before_w = 0, before_h = 0, before_k = 1;
@@ -1408,21 +1458,18 @@ static void serve_stream(ApksimServer *srv,
     int after_w = 0, after_h = 0, after_k = 1;
     compute_target_locked(srv, srv->last_w, srv->last_h, &after_w, &after_h, &after_k);
     if (before_w != after_w || before_h != after_h || before_k != after_k) {
-      for (StreamSub *o = srv->subs; o; o = o->next) o->needs_frame = true;
+      for (StreamSub *o = srv->subs; o; o = o->next) o->needs_frame = 1;
     }
   }
   recompute_pace_locked(srv);
   recompute_bitrate_locked(srv);
   if (s->still && !wants_still_locked(srv)) release_stills = true;
-  became_inactive = (srv->sub_count == 0);
   srv->wake = true;
   pthread_cond_broadcast(&srv->cond);
   pthread_mutex_unlock(&srv->lock);
 
   if (release_stills) still_release_cache(srv);
-  if (became_inactive && srv->backend.on_stream_active) {
-    srv->backend.on_stream_active(srv->backend.ctx, false);
-  }
+  report_stream_active(srv);
 
   sub_release(s);  // local reference
 }
@@ -1438,10 +1485,10 @@ static int split_tokens(char *buf, char **argv, int max_args) {
   int argc = 0;
   char *p = buf;
   while (*p && argc < max_args) {
-    while (*p && isspace((unsigned char)*p)) p++;
+    while (*p && is_space(*p)) p++;
     if (!*p) break;
     argv[argc++] = p;
-    while (*p && !isspace((unsigned char)*p)) p++;
+    while (*p && !is_space(*p)) p++;
     if (*p) *p++ = '\0';
   }
   return argc;
@@ -1464,57 +1511,71 @@ static void *conn_thread(void *arg) {
 
   bool first = true;
   for (;;) {
-    char *line = ctrl_reader_readline(&reader, APKSIM_MAX_LINE_LEN);
+    bool truncated = false;
+    char *line = ctrl_reader_readline(&reader, APKSIM_MAX_LINE_LEN, &truncated);
     if (!line) break;
+    if (!atomic_load(&srv->running_flag)) {  // lines already buffered must not run once destroy may have given up on us
+      free(line);
+      break;
+    }
 
     if (first) {
       first = false;
-      if (looks_like_http(line)) {
+      // A cut-off first line may be an HTTP request whose `HTTP/1.1` came after a very long URL.
+      if (truncated || looks_like_http(line)) {
         free(line);
         break;  // Refuse HTTP silently (CSRF protection)
       }
       char *trimmed = line;
-      while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
+      while (*trimmed && is_space(*trimmed)) trimmed++;
       size_t tlen = strlen(trimmed);
-      while (tlen > 0 && isspace((unsigned char)trimmed[tlen - 1])) trimmed[--tlen] = '\0';
+      while (tlen > 0 && is_space(trimmed[tlen - 1])) trimmed[--tlen] = '\0';
 
       bool is_auth = (strcmp(trimmed, "auth") == 0 || strncmp(trimmed, "auth ", 5) == 0);
       if (srv->token) {
         if (!is_auth) {
           static const char kErr[] =
               "error: this control channel wants `auth TOKEN` first (--control-token-file)\n";
-          (void)send_all(fd, kErr, sizeof(kErr) - 1);
+          (void)send_all(fd, &srv->running_flag, kErr, sizeof(kErr) - 1);
           free(line);
           break;
         }
         const char *given = (tlen > 4) ? (trimmed + 4) : "";
-        while (*given && isspace((unsigned char)*given)) given++;
+        while (*given && is_space(*given)) given++;
         if (!const_time_eq(given, strlen(given), srv->token, strlen(srv->token))) {
           static const char kErr[] =
               "error: this control channel wants `auth TOKEN` first (--control-token-file)\n";
-          (void)send_all(fd, kErr, sizeof(kErr) - 1);
+          (void)send_all(fd, &srv->running_flag, kErr, sizeof(kErr) - 1);
           free(line);
           break;
         }
-        (void)send_all(fd, "ok\n", 3);
+        (void)send_all(fd, &srv->running_flag, "ok\n", 3);
         free(line);
         continue;
       } else if (is_auth) {
-        (void)send_all(fd, "ok\n", 3);
+        (void)send_all(fd, &srv->running_flag, "ok\n", 3);
         free(line);
         continue;
       }
     }
 
+    if (truncated) {
+      free(line);
+      char err[80];
+      int en = snprintf(err, sizeof(err), "error: command line longer than %d bytes\n", APKSIM_MAX_LINE_LEN);
+      if (send_all(fd, &srv->running_flag, err, (size_t)en) != 0) break;
+      continue;
+    }
+
     // Trim raw line
     char *raw = line;
-    while (*raw && isspace((unsigned char)*raw)) raw++;
+    while (*raw && is_space(*raw)) raw++;
     size_t rlen = strlen(raw);
-    while (rlen > 0 && isspace((unsigned char)raw[rlen - 1])) raw[--rlen] = '\0';
+    while (rlen > 0 && is_space(raw[rlen - 1])) raw[--rlen] = '\0';
 
     if (rlen == 0) {
       free(line);
-      (void)send_all(fd, "unknown command: \n", 18);
+      (void)send_all(fd, &srv->running_flag, "unknown command: \n", 18);
       continue;
     }
 
@@ -1533,6 +1594,7 @@ static void *conn_thread(void *arg) {
 
     if (strcmp(argv[0], "stream") == 0) {
       serve_stream(srv, &reader, argc, argv);
+      fd = -1;
       free(tok_copy);
       free(line);
       break;
@@ -1561,7 +1623,7 @@ static void *conn_thread(void *arg) {
     bool ok_send = false;
     if (sanitized) {
       size_t slen = strlen(sanitized);
-      ok_send = (send_all(fd, sanitized, slen) == 0 && send_all(fd, "\n", 1) == 0);
+      ok_send = (send_all(fd, &srv->running_flag, sanitized, slen) == 0 && send_all(fd, &srv->running_flag, "\n", 1) == 0);
       free(sanitized);
     }
 
@@ -1572,7 +1634,7 @@ static void *conn_thread(void *arg) {
     if (!ok_send) break;
   }
 
-  close(fd);
+  if (fd >= 0) close(fd);
   pthread_mutex_lock(&srv->state_lock);
   if (srv->active_conns > 0) srv->active_conns--;
   if (srv->active_conns == 0) pthread_cond_broadcast(&srv->stop_cond);
@@ -1605,8 +1667,11 @@ static void *accept_loop(void *arg) {
     if (cfd < 0) {
       if (errno == EINTR) continue;
       if (!atomic_load(&srv->running_flag)) break;
+      usleep(20000);  // out of file descriptors: the connection stays pending, so poll() returns at once
       continue;
     }
+    (void)fcntl(cfd, F_SETFD, FD_CLOEXEC);
+    (void)fcntl(cfd, F_SETFL, fcntl(cfd, F_GETFL, 0) | O_NONBLOCK);
     ConnCtx *cc = (ConnCtx *)malloc(sizeof(ConnCtx));
     if (!cc) {
       close(cfd);
@@ -1642,12 +1707,21 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
     if (!tok) return NULL;
   }
 
+  if (cfg->port < 0 || cfg->port > 65535) {
+    fprintf(stderr, "[apksim] invalid control port: %d\n", cfg->port);
+    free(tok);
+    return NULL;
+  }
+
   int sfd = socket(AF_INET, SOCK_STREAM, 0);
   if (sfd < 0) {
     fprintf(stderr, "[apksim] socket() failed: %s\n", strerror(errno));
     free(tok);
     return NULL;
   }
+
+  // The runner's children (simctl, a log stream) must not keep the port or a client's connection open.
+  (void)fcntl(sfd, F_SETFD, FD_CLOEXEC);
 
   int one = 1;
   setsockopt(sfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -1705,6 +1779,7 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
 
   pthread_mutex_init(&srv->state_lock, NULL);
   pthread_cond_init(&srv->stop_cond, NULL);
+  pthread_mutex_init(&srv->active_lock, NULL);
   pthread_mutex_init(&srv->lock, NULL);
   pthread_cond_init(&srv->cond, NULL);
   pthread_mutex_init(&srv->still_lock, NULL);
@@ -1831,9 +1906,12 @@ void apksim_server_force_redraw(ApksimServer *srv) {
 void apksim_server_wait(ApksimServer *srv) {
   if (!srv) return;
   pthread_mutex_lock(&srv->state_lock);
+  srv->api_calls++;
   while (srv->running) {
     pthread_cond_wait(&srv->stop_cond, &srv->state_lock);
   }
+  srv->api_calls--;
+  pthread_cond_broadcast(&srv->stop_cond);
   pthread_mutex_unlock(&srv->state_lock);
 }
 
@@ -1844,6 +1922,16 @@ void apksim_server_stop(ApksimServer *srv) {
     pthread_mutex_unlock(&srv->state_lock);
     return;
   }
+  // Before anything wakes: a runner may leave with _exit() as soon as apksim_server_wait() returns.
+  if (srv->discovery_dir[0]) {
+    char f1[1100], f2[1100];
+    snprintf(f1, sizeof(f1), "%s/control.port", srv->discovery_dir);
+    snprintf(f2, sizeof(f2), "%s/launch.info", srv->discovery_dir);
+    unlink(f1);
+    unlink(f2);
+    rmdir(srv->discovery_dir);
+  }
+  srv->api_calls++;
   srv->running = false;
   atomic_store(&srv->running_flag, false);
   pthread_cond_broadcast(&srv->stop_cond);
@@ -1866,10 +1954,15 @@ void apksim_server_stop(ApksimServer *srv) {
   pthread_mutex_lock(&srv->still_lock);
   pthread_cond_broadcast(&srv->still_cond);
   pthread_mutex_unlock(&srv->still_lock);
+
+  pthread_mutex_lock(&srv->state_lock);
+  srv->api_calls--;
+  pthread_cond_broadcast(&srv->stop_cond);
+  pthread_mutex_unlock(&srv->state_lock);
 }
 
-void apksim_server_destroy(ApksimServer *srv) {
-  if (!srv) return;
+bool apksim_server_destroy(ApksimServer *srv) {
+  if (!srv) return true;
   apksim_server_stop(srv);
 
   if (srv->accept_started) pthread_join(srv->accept_thread, NULL);
@@ -1880,8 +1973,16 @@ void apksim_server_destroy(ApksimServer *srv) {
   if (srv->encoder_started) pthread_join(srv->encoder_thread, NULL);
   if (srv->still_started) pthread_join(srv->still_thread, NULL);
 
+  int64_t give_up = apksim_mono_nanos() + (int64_t)APKSIM_DESTROY_WAIT_MS * 1000000LL;
   pthread_mutex_lock(&srv->state_lock);
-  while (srv->active_conns > 0) {
+  while (srv->active_conns > 0 || srv->api_calls > 0) {
+    if (apksim_mono_nanos() >= give_up) {
+      pthread_mutex_unlock(&srv->state_lock);
+      fprintf(stderr, "[apksim] a control command is still running after %d ms: stopping without it\n",
+              APKSIM_DESTROY_WAIT_MS);
+      fflush(stderr);
+      return false;
+    }
     struct timespec dl = realtime_after_ms(200);
     (void)pthread_cond_timedwait(&srv->stop_cond, &srv->state_lock, &dl);
   }
@@ -1892,20 +1993,13 @@ void apksim_server_destroy(ApksimServer *srv) {
   free(srv->last_encoded);
   free(srv->token);
 
-  if (srv->discovery_dir[0]) {
-    char f1[1100], f2[1100];
-    snprintf(f1, sizeof(f1), "%s/control.port", srv->discovery_dir);
-    snprintf(f2, sizeof(f2), "%s/launch.info", srv->discovery_dir);
-    unlink(f1);
-    unlink(f2);
-    rmdir(srv->discovery_dir);
-  }
-
   pthread_cond_destroy(&srv->still_cond);
   pthread_mutex_destroy(&srv->still_lock);
   pthread_cond_destroy(&srv->cond);
   pthread_mutex_destroy(&srv->lock);
+  pthread_mutex_destroy(&srv->active_lock);
   pthread_cond_destroy(&srv->stop_cond);
   pthread_mutex_destroy(&srv->state_lock);
   free(srv);
+  return true;
 }

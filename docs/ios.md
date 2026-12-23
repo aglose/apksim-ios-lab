@@ -93,6 +93,8 @@ exact reason).
 Common `apksim` flags — `--headless`, `--fresh`, `--control auto|PORT`, `--control-token-file`, `--device`,
 `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`,
 `--no-network`, `--timeout`, `--shot`, and `--exit-after-first-frame` — work alongside the iOS flags.
+Other launch options belong to the Android runtime: the launcher names the ones it left out on standard error, and
+refuses `--instrument` and `--network record|replay`.
 
 ## Browser previews (`apksim serve`) and Beam (`apksim beam`)
 
