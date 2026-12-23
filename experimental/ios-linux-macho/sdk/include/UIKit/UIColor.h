@@ -38,6 +38,7 @@
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha;
 - (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traitCollection;
 @property(nonatomic, readonly) CGColorRef CGColor;
+- (CGColorRef)CGColor NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;
 @end
 
 @interface UIColor (UIColorSystemColors)

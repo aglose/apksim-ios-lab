@@ -216,7 +216,7 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
 
 // ---- Properties ----
 
-- (CGImageRef)CGImage { return _cg; }
+- (CGImageRef)CGImage { return _cg ? (CGImageRef)CFAutorelease(CGImageRetain(_cg)) : NULL; }
 static bool aside(UIImageOrientation o) {
   return o == UIImageOrientationLeft || o == UIImageOrientationRight || o == UIImageOrientationLeftMirrored || o == UIImageOrientationRightMirrored;
 }
