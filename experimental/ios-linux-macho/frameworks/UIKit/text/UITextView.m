@@ -690,9 +690,13 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
                        inRange:NSMakeRange(0, _storage.length)
                        options:0
                     usingBlock:^(id link, NSRange range, BOOL *stop) {
-                      if (!link) return;
+                      NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+                      NSString *all = self->_storage.string;
+                      for (; range.length && [space characterIsMember:[all characterAtIndex:range.location]]; range.length--)
+                        range.location++;
+                      if (!link || !range.length) return;
                       UIAccessibilityElement *e = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:self];
-                      e.accessibilityLabel = [self->_storage.string substringWithRange:range];
+                      e.accessibilityLabel = [[all substringWithRange:range] stringByTrimmingCharactersInSet:space];
                       e.accessibilityTraits = UIAccessibilityTraitLink;
                       e.accessibilityFrameInContainerSpace = [self firstRectForRange:[ApxTextRange range:range]];
                       [links addObject:e];

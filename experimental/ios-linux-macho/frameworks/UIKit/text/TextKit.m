@@ -54,7 +54,16 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
 }
 - (void)endEditing {
   [super endEditing];
-  if (_depth > 0 && --_depth == 0 && _editedMask) [self processEditing];
+  if (_depth == 1) [self _apxProcess];
+  if (_depth > 0) _depth--;
+}
+// Still inside of the edit: what processEditing (an app's own, or the delegate) changes belongs to this one.
+- (void)_apxProcess {
+  if (!_editedMask) return;
+  NSInteger depth = _depth;
+  _depth = MAX(depth, 1);
+  [self processEditing];
+  _depth = depth;
 }
 - (void)edited:(NSTextStorageEditActions)mask range:(NSRange)range changeInLength:(NSInteger)delta {
   NSUInteger end = (NSUInteger)((NSInteger)NSMaxRange(range) + delta);
@@ -69,10 +78,9 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
     _delta += delta;
   }
   _editedMask |= mask;
-  if (!_depth) [self processEditing];
+  if (!_depth) [self _apxProcess];
 }
 - (void)processEditing {
-  _depth++;  // edits by the delegate belong to this one
   NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
   id<NSTextStorageDelegate> d = _delegate;
   [center postNotificationName:NSTextStorageWillProcessEditingNotification object:self];
@@ -88,7 +96,6 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
   _editedMask = 0;
   _editedRange = NSMakeRange(NSNotFound, 0);
   _delta = 0;
-  _depth--;
   for (NSLayoutManager *m in [_managers copy])
     [m processEditingForTextStorage:self edited:mask range:range changeInLength:delta invalidatedRange:range];
 }
