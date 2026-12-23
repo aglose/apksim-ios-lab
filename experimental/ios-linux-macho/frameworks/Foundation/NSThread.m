@@ -112,7 +112,8 @@ static void *run_thread(void *t) {
 }
 - (void)start {
   prepare();
-  if (_state || _main) APXRaise(NSInvalidArgumentException, @"*** %@: attempt to start the thread again", APXMethodName(self, _cmd));
+  if (_state || _main)
+    APXRaise(NSInvalidArgumentException, @"*** %@: attempt to start the thread again", APXMethodName(self, _cmd));
   _state = 1;
   several = YES;
   pthread_attr_t attr;
@@ -122,7 +123,9 @@ static void *run_thread(void *t) {
   pthread_t p;
   int err = pthread_create(&p, &attr, run_thread, [self retain]);
   pthread_attr_destroy(&attr);
-  if (err) APXRaise(NSInvalidArgumentException, @"*** %@: Thread creation failed with error %d", APXMethodName(self, _cmd), err);
+  if (err)
+    APXRaise(NSInvalidArgumentException, @"*** %@: Thread creation failed with error %d", APXMethodName(self, _cmd),
+             err);
 }
 - (void)main {
   if (_block) _block();
@@ -168,7 +171,8 @@ static void *run_thread(void *t) {
 + (NSArray *)callStackReturnAddresses {
   NSMutableArray *a = [NSMutableArray array];
   uintptr_t *fp = __builtin_frame_address(0), start = (uintptr_t)fp;
-  for (int i = 0; i < 64 && fp && !((uintptr_t)fp & 7) && (uintptr_t)fp >= start && (uintptr_t)fp < start + (512 << 10); i++) {
+  for (int i = 0; i < 64 && fp && !((uintptr_t)fp & 7) && (uintptr_t)fp >= start && (uintptr_t)fp < start + (512 << 10);
+       i++) {
     if (!fp[1]) break;
     [a addObject:@(fp[1])];
     if (fp[0] <= (uintptr_t)fp) break;
@@ -178,7 +182,8 @@ static void *run_thread(void *t) {
 }
 + (NSArray *)callStackSymbols { return APXCallSymbols([self callStackReturnAddresses]); }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p>{number = %d, name = %@}", [self class], self, _main ? 1 : 2, _main ? @"main" : _name];
+  return [NSString
+      stringWithFormat:@"<%@: %p>{number = %d, name = %@}", [self class], self, _main ? 1 : 2, _main ? @"main" : _name];
 }
 @end
 
@@ -192,7 +197,11 @@ static void *run_thread(void *t) {
 - (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait {
   [self performSelector:sel onThread:thread withObject:arg waitUntilDone:wait modes:@[ NSRunLoopCommonModes ]];
 }
-- (void)performSelector:(SEL)sel onThread:(NSThread *)thread withObject:(id)arg waitUntilDone:(BOOL)wait modes:(NSArray *)modes {
+- (void)performSelector:(SEL)sel
+               onThread:(NSThread *)thread
+             withObject:(id)arg
+          waitUntilDone:(BOOL)wait
+                  modes:(NSArray *)modes {
   if (wait && thread == [NSThread currentThread]) { ((void (*)(id, SEL, id))objc_msgSend)(self, sel, arg); return; }
   if (![modes count]) return;
   dispatch_semaphore_t done = wait ? dispatch_semaphore_create(0) : NULL;
@@ -204,7 +213,9 @@ static void *run_thread(void *t) {
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
   [(id)done release];
 }
-- (void)performSelectorInBackground:(SEL)sel withObject:(id)arg { [NSThread detachNewThreadSelector:sel toTarget:self withObject:arg]; }
+- (void)performSelectorInBackground:(SEL)sel withObject:(id)arg {
+  [NSThread detachNewThreadSelector:sel toTarget:self withObject:arg];
+}
 @end
 
 // ---- Locks ----
@@ -291,7 +302,7 @@ NAMED
 }
 - (void)dealloc { [_cond release]; [_name release]; [super dealloc]; }
 - (NSInteger)condition { return _value; }
-- (BOOL)take:(BOOL)any condition:(NSInteger)c until:(NSDate *)limit {
+- (BOOL)_apxTake:(BOOL)any condition:(NSInteger)c until:(NSDate *)limit {
   [_cond lock];
   BOOL ok;
   while (!(ok = !_held && (any || _value == c)) && [_cond waitUntilDate:limit]) {}
@@ -300,12 +311,12 @@ NAMED
   [_cond unlock];
   return ok;
 }
-- (void)lock { [self take:YES condition:0 until:[NSDate distantFuture]]; }
-- (void)lockWhenCondition:(NSInteger)c { [self take:NO condition:c until:[NSDate distantFuture]]; }
-- (BOOL)tryLock { return [self take:YES condition:0 until:[NSDate distantPast]]; }
-- (BOOL)tryLockWhenCondition:(NSInteger)c { return [self take:NO condition:c until:[NSDate distantPast]]; }
-- (BOOL)lockBeforeDate:(NSDate *)limit { return [self take:YES condition:0 until:limit]; }
-- (BOOL)lockWhenCondition:(NSInteger)c beforeDate:(NSDate *)limit { return [self take:NO condition:c until:limit]; }
+- (void)lock { [self _apxTake:YES condition:0 until:[NSDate distantFuture]]; }
+- (void)lockWhenCondition:(NSInteger)c { [self _apxTake:NO condition:c until:[NSDate distantFuture]]; }
+- (BOOL)tryLock { return [self _apxTake:YES condition:0 until:[NSDate distantPast]]; }
+- (BOOL)tryLockWhenCondition:(NSInteger)c { return [self _apxTake:NO condition:c until:[NSDate distantPast]]; }
+- (BOOL)lockBeforeDate:(NSDate *)limit { return [self _apxTake:YES condition:0 until:limit]; }
+- (BOOL)lockWhenCondition:(NSInteger)c beforeDate:(NSDate *)limit { return [self _apxTake:NO condition:c until:limit]; }
 - (void)unlock { [self unlockWithCondition:_value]; }
 - (void)unlockWithCondition:(NSInteger)c {
   [_cond lock];

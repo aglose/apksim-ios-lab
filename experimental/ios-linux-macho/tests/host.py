@@ -27,6 +27,23 @@ CRASHES = [
 RANGE = "*** Terminating app due to uncaught exception 'NSRangeException', reason: 'index 5 beyond bounds [0 .. 2]'"
 
 
+# C++: the check's HOSTCHECK_CRASH, the exit status, what the log says (in this order) and what it does not.
+THROWN = "terminating due to uncaught exception of type LibError: a reason that is too long for the string object itself"
+ENDS = ["~thread_local", "atexit 2", "atexit from atexit", "atexit 1", "~app static 2", "~app static 1", "~inline variable", "~lib static"]
+CXX = [
+    ("return", 3, [*ENDS, "exit 3: the app's main returned"], "FAIL"),
+    ("exit", 3, [*ENDS[1:], "exit 3: the app called exit"], "~thread_local"),
+    ("throw", 134, ["CxxLib.dylib`_Z9lib_throw", "CxxCheck`main", f"exit 134: {THROWN}"], "~"),
+    ("throw-int", 134, ["exit 134: terminating due to uncaught exception of type int"], "~"),
+    ("throw-objc", 134, ["first throw call stack", "CxxCheck`_ZL10throw_objcv", "uncaught exception 'Name', reason: 'because'"], "~"),
+    ("noexcept", 134, ["must_not_throw", f"exit 134: {THROWN}"], "caught\n"),
+    ("queue", 134, ["CxxLib.dylib`_Z9lib_throw", f"exit 134: {THROWN}"], "~"),
+    ("thread", 134, ["CxxLib.dylib`_Z9lib_throw", f"exit 134: {THROWN}"], "~"),
+    ("handler", 134, ["own handler", "exit 134: native crash: Aborted"], "terminating"),
+    ("verbose", 134, ["exit 134: the library gives up"], "~"),
+]
+
+
 def build():
     sys.path.insert(0, str(HERE.parent))
     import build as b
@@ -60,10 +77,40 @@ def build():
             subprocess.run([str(c) for c in cmd], check=True)
         (own / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key>'
                                         f"<string>{name}</string><key>CFBundleIdentifier</key><string>dev.apksim.{name.lower()}</string></dict></plist>")
+    build_cxx(b, cc, link)
     (app / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>Nested</key><dict><key>CFBundleExecutable</key>'
                                     "<string>wrong</string></dict><key>CFBundleExecutable</key><string>HostCheck</string>"
                                     "<key>CFBundleIdentifier</key><string>dev.apksim.hostcheck</string></dict></plist>")
     print(f"built {app}")
+
+
+def build_cxx(b, cc, link):
+    """CxxCheck.app, with a dylib of its own; and CxxOldCheck.app, the same linked as older Xcodes did."""
+    if not (OUT / "libc++.1.dylib").exists():
+        b.build_cxx()
+    cxx = [cc[0], *b.cxx_flags(), *cc[1:], "-I", HERE / "host"]
+    lib, old = DIR / "CxxLib.o", [a for a in link if a != "-fixup_chains"] + ["-no_fixup_chains"]
+    subprocess.run([str(c) for c in [*cxx, "-fvisibility=hidden", "-c", HERE / "host" / "CxxLib.cpp", "-o", lib]], check=True)
+    subprocess.run([str(c) for c in [*cxx, "-fobjc-arc", "-c", HERE / "host" / "CxxCheck.mm", "-o", DIR / "CxxCheck.o"]], check=True)
+    for name, ld in (("CxxCheck", link), ("CxxOldCheck", old)):
+        own = DIR / f"{name}.app"
+        dylib = own / "Frameworks" / "CxxLib.dylib"
+        dylib.parent.mkdir(parents=True, exist_ok=True)
+        more = ["-undefined", "dynamic_lookup", OUT / "libc++.1.dylib"]
+        for cmd in ([*ld, "-dylib", "-install_name", "@rpath/CxxLib.dylib", "-o", dylib, lib, *more],
+                    [*ld, "-e", "_main", "-rpath", "@executable_path/Frameworks", "-o", own / "CxxCheck", DIR / "CxxCheck.o", dylib, *more, DIR / "MiniKit.dylib"]):
+            subprocess.run([str(c) for c in cmd], check=True)
+        (own / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key>'
+                                        f"<string>CxxCheck</string><key>CFBundleIdentifier</key><string>dev.apksim.{name.lower()}</string></dict></plist>")
+
+
+def in_order(text, wants):
+    at = 0
+    for w in wants:
+        at = text.find(w, at) + 1
+        if not at:
+            return False
+    return True
 
 
 def launch(*args, app=DIR / "HostCheck.app", **env):
@@ -104,6 +151,16 @@ def run():
                                 ("hang", 124, ["the main thread is busy at:", "HostCheck`main", "exit 124: --timeout 1 reached with the main thread busy"])):
         rc, text = launch(*(["--timeout", "1"] if kind == "hang" else []), HOSTCHECK_CRASH=kind)
         check(kind, rc == status and all(w in text for w in wants), f"status {rc}, wanted {status} and {wants}\n{text}")
+    for name in ("CxxCheck", "CxxOldCheck"):
+        rc, text = launch(app=DIR / f"{name}.app")
+        check(name, rc == 0 and " 0 failed" in text and "gap:" not in text, f"status {rc}\n{text}")
+    for kind, status, wants, never in CXX:
+        rc, text = launch(app=DIR / "CxxCheck.app", HOSTCHECK_CRASH=kind)
+        check(f"C++: {kind}", rc == status and in_order(text, wants) and never not in text, f"status {rc}, wanted {status}, {wants} and not {never!r}\n{text}")
+    rc, text = launch(app=DIR / "CxxCheck.app", APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")
+    check("C++ without the library", rc == 1 and "needs the C++ library, and this installation of the runner has no /nowhere/libc++.1.dylib" in text, f"status {rc}\n{text}")
+    rc, text = launch(APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")
+    check("no C++ library for an app without C++", rc == 0, f"status {rc}\n{text}")
     for name, throws in (("DemoApp", 30), ("MultiScreenApp", 50)):
         rc, text = launch(app=HERE.parent / "fixtures" / f"{name}.ipa", APKSIM_IOS_KIT=str(DIR / "FixtureKit.dylib"))
         m = re.search(r"fixture: (\d+) exceptions, \d+ methods returned, 0 lost a register", text)

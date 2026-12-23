@@ -101,7 +101,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UIView *_largeClip;
   UIButton *_back;
   void (^_backAction)(void);
-  BOOL _scrolled, _inSheet;
+  BOOL _scrolled, _inSheet, _searching;
   double _large;
   NSMutableDictionary *_images;
   NSMutableSet<UIView *> *_placed;
@@ -250,7 +250,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 // ---- Large titles ----
 
 - (double)_apxLargeTitleHeight {
-  if (!_prefersLargeTitles || !_items.count || self.window.bounds.size.width > self.window.bounds.size.height) return 0;
+  if (_searching || !_prefersLargeTitles || !_items.count || self.window.bounds.size.width > self.window.bounds.size.height) return 0;
   NSInteger mode = UINavigationItemLargeTitleDisplayModeAlways;  // the first item's automatic mode shows it
   for (UINavigationItem *i in _items)
     if (i.largeTitleDisplayMode != UINavigationItemLargeTitleDisplayModeAutomatic) mode = i.largeTitleDisplayMode;
@@ -264,7 +264,14 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 }
 - (BOOL)_apxInSheet { return _inSheet; }
 - (void)set_apxInSheet:(BOOL)sheet { _inSheet = sheet; }
-- (double)_apxRowHeight { return (_inSheet ? 56 : 44) + (self.topItem.prompt.length ? 30 : 0); }
+- (BOOL)_apxSearching { return _searching; }
+- (void)set_apxSearching:(BOOL)searching {
+  if (searching == _searching) return;
+  _searching = searching;
+  _large = -1;
+  [self setNeedsLayout];
+}
+- (double)_apxRowHeight { return _searching ? 0 : (_inSheet ? 56 : 44) + (self.topItem.prompt.length ? 30 : 0); }
 - (CGSize)sizeThatFits:(CGSize)size {
   double w = size.width > 0 && size.width < 1e6 ? size.width : self.superview.bounds.size.width;
   return CGSizeMake(w, [self _apxRowHeight] + (_large >= 0 ? _large : [self _apxLargeTitleHeight]));
@@ -322,7 +329,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   [self sendSubviewToBack:_backdrop];
 
   double large = _large >= 0 ? _large : [self _apxLargeTitleHeight], full = [self _apxLargeTitleHeight];
-  double prompt = item.prompt.length ? 30 : 0, row = [self _apxRowHeight] - prompt;
+  double prompt = item.prompt.length && !_searching ? 30 : 0, row = [self _apxRowHeight] - prompt;
   if (b.size.height < row) row = b.size.height;
   CGRect area = CGRectMake(safe.left, prompt, b.size.width - safe.left - safe.right, row);
   if (prompt && !_promptLabel) {
@@ -405,6 +412,9 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   for (UIView *view in _placed)
     if (![now containsObject:view] && view.superview == self) [view removeFromSuperview];
   _placed = now;
+  for (UIView *view in now)
+    if (view != title) view.alpha = _searching ? 0 : 1;
+  if (_searching) title.alpha = _titleLabel.alpha = 0;
 }
 - (double)_apxTitleWidth:(UINavigationBarAppearance *)look {
   if (self.topItem.titleView) return self.topItem.titleView.bounds.size.width;

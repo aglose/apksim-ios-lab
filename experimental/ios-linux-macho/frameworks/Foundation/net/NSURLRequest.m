@@ -37,7 +37,7 @@
 + (instancetype)requestWithURL:(NSURL *)url cachePolicy:(NSURLRequestCachePolicy)policy timeoutInterval:(NSTimeInterval)timeout {
   return [[self alloc] initWithURL:url cachePolicy:policy timeoutInterval:timeout];
 }
-- (NSURLRequest *)copyInto:(Class)cls {
+- (NSURLRequest *)_apxCopyInto:(Class)cls {
   NSURLRequest *r = [[cls alloc] initWithURL:_URL cachePolicy:_policy timeoutInterval:_timeout];
   r->_timeoutSet = _timeoutSet;
   r->_mainDocumentURL = _mainDocumentURL;
@@ -54,8 +54,8 @@
   r->_properties = [_properties mutableCopy];
   return r;
 }
-- (id)copyWithZone:(NSZone *)zone { return [self copyInto:[NSURLRequest class]]; }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [self copyInto:[NSMutableURLRequest class]]; }
+- (id)copyWithZone:(NSZone *)zone { return [self _apxCopyInto:[NSURLRequest class]]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxCopyInto:[NSMutableURLRequest class]]; }
 
 - (NSURL *)URL { return _URL; }
 - (NSURLRequestCachePolicy)cachePolicy { return _policy; }
@@ -141,7 +141,7 @@
   _stream = s;
   if (s) _body = nil;
 }
-- (NSString *)keyFor:(NSString *)field {
+- (NSString *)_apxKeyFor:(NSString *)field {
   for (NSString *k in _headers) if ([k caseInsensitiveCompare:field] == NSOrderedSame) return k;
   return field;
 }
@@ -150,7 +150,7 @@
   for (NSString *k in d) [self setValue:d[k] forHTTPHeaderField:k];
 }
 - (void)setValue:(NSString *)value forHTTPHeaderField:(NSString *)field {
-  NSString *key = [self keyFor:field];
+  NSString *key = [self _apxKeyFor:field];
   if (value && !_headers) _headers = [NSMutableDictionary dictionary];
   if (value) _headers[key] = [value copy];
   else [_headers removeObjectForKey:key];

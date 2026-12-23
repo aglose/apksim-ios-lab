@@ -4,14 +4,15 @@
 extern int APXUpperSpecial(uint32_t cp, uint32_t *out);
 extern uint32_t APXCompose(uint32_t a, uint32_t b);
 
-NSStringTransform const NSStringTransformToLatin = @"Any-Latin", NSStringTransformStripCombiningMarks = @"NFD; [:M:] Remove; NFC",
-    NSStringTransformStripDiacritics = @"NFD; [:Mn:] Remove; NFC",
-    NSStringTransformFullwidthToHalfwidth = @"Fullwidth-Halfwidth";
+NSStringTransform const NSStringTransformToLatin = @"Any-Latin",
+                        NSStringTransformStripCombiningMarks = @"NFD; [:M:] Remove; NFC",
+                        NSStringTransformStripDiacritics = @"NFD; [:Mn:] Remove; NFC",
+                        NSStringTransformFullwidthToHalfwidth = @"Fullwidth-Halfwidth";
 
-#define CHECK_RANGE(r, n) \
-  if ((r).location > (n) || (r).length > (n) - (r).location) \
-    APXRaise(NSRangeException, @"*** %@: Range {%lu, %lu} out of bounds; string length %lu", APXMethodName(self, _cmd), \
-             (unsigned long)(r).location, (unsigned long)(r).length, (unsigned long)(n))
+#define CHECK_RANGE(r, n)                                                                                             \
+  if ((r).location > (n) || (r).length > (n) - (r).location)                                                          \
+  APXRaise(NSRangeException, @"*** %@: Range {%lu, %lu} out of bounds; string length %lu", APXMethodName(self, _cmd), \
+           (unsigned long)(r).location, (unsigned long)(r).length, (unsigned long)(n))
 #define CHECK_ARG(s) \
   if (!(s)) APXRaise(NSInvalidArgumentException, @"*** %@: nil argument", APXMethodName(self, _cmd))
 
@@ -92,7 +93,13 @@ static uint32_t fold_next(Fold *f) {
     f->i += k;
     if (f->opts & NSWidthInsensitiveSearch && c >= 0xFF01 && c <= 0xFF5E) c -= 0xFEE0;
     if (f->opts & NSCaseInsensitiveSearch) {
-      if (c == 0xDF && !(f->opts & NSLiteralSearch)) { f->pend[0] = 's'; f->pend[1] = 's'; f->count = 2; f->next = 0; continue; }
+      if (c == 0xDF && !(f->opts & NSLiteralSearch)) {
+        f->pend[0] = 's';
+        f->pend[1] = 's';
+        f->count = 2;
+        f->next = 0;
+        continue;
+      }
       c = APXToLower(c);
     }
     if (f->opts & NSLiteralSearch && !(f->opts & NSDiacriticInsensitiveSearch)) return c;
@@ -154,7 +161,10 @@ static uint32_t primary(uint32_t c) {
   if (c == 0x2019) return primary('\'') + 1;
   int cat = APXUnicodeCategory(c);
   if (cat == UC_Lu || cat == UC_Ll || cat == UC_Lt || cat == UC_Lm || cat == UC_Lo) {
-    static const struct { uint32_t c; char after; } latin[] = {{0xF8, 'o'}, {0x111, 'd'}, {0x142, 'l'}, {0x131, 'i'}, {0xFE, 'z'}};
+    static const struct {
+      uint32_t c;
+      char after;
+    } latin[] = {{0xF8, 'o'}, {0x111, 'd'}, {0x142, 'l'}, {0x131, 'i'}, {0xFE, 'z'}};
     for (int i = 0; i < 5; i++) if (latin[i].c == c) return primary((uint32_t)latin[i].after) + 1;
     return 0x1000 + c;
   }
@@ -170,9 +180,12 @@ static uint32_t letter_next(Letters *l, BOOL take) {
     uint32_t c = APXCodePointAt(l->s, l->i, &k);
     l->i += k;
     l->next = 0;
-    if (c == 0xDF) { l->pend[0] = l->pend[1] = 's'; l->count = 2; }
-    else if (c == 0xE6 || c == 0xC6) { l->pend[0] = c == 0xE6 ? 'a' : 'A'; l->pend[1] = c == 0xE6 ? 'e' : 'E'; l->count = 2; }
-    else l->count = APXDecompose(c, NO, l->pend);
+    if (c == 0xDF) { l->pend[0] = l->pend[1] = 's'; l->count = 2;
+    } else if (c == 0xE6 || c == 0xC6) {
+      l->pend[0] = c == 0xE6 ? 'a' : 'A';
+      l->pend[1] = c == 0xE6 ? 'e' : 'E';
+      l->count = 2;
+    } else l->count = APXDecompose(c, NO, l->pend);
   }
   return l->pend[take ? l->next++ : l->next];
 }
@@ -278,7 +291,9 @@ static BOOL is_letter(uint32_t c) {
 }
 
 @implementation NSString (APXText)
-- (NSComparisonResult)compare:(NSString *)s { return [self compare:s options:0 range:NSMakeRange(0, [self length]) locale:nil]; }
+- (NSComparisonResult)compare:(NSString *)s {
+  return [self compare:s options:0 range:NSMakeRange(0, [self length]) locale:nil];
+}
 - (NSComparisonResult)compare:(NSString *)s options:(NSStringCompareOptions)o {
   return [self compare:s options:o range:NSMakeRange(0, [self length]) locale:nil];
 }
@@ -305,9 +320,12 @@ static NSComparisonResult localized(NSString *a, NSString *b, NSUInteger opts) {
   return (NSComparisonResult)c;
 }
 - (NSComparisonResult)localizedCompare:(NSString *)s { return localized(self, s, 0); }
-- (NSComparisonResult)localizedCaseInsensitiveCompare:(NSString *)s { return localized(self, s, NSCaseInsensitiveSearch); }
+- (NSComparisonResult)localizedCaseInsensitiveCompare:(NSString *)s {
+  return localized(self, s, NSCaseInsensitiveSearch);
+}
 - (NSComparisonResult)localizedStandardCompare:(NSString *)s {
-  return localized(self, s, NSCaseInsensitiveSearch | NSNumericSearch | NSWidthInsensitiveSearch | NSForcedOrderingSearch);
+  return localized(self, s,
+                   NSCaseInsensitiveSearch | NSNumericSearch | NSWidthInsensitiveSearch | NSForcedOrderingSearch);
 }
 - (BOOL)hasPrefix:(NSString *)s {
   CHECK_ARG(s);
@@ -334,7 +352,9 @@ static NSComparisonResult localized(NSString *a, NSString *b, NSUInteger opts) {
 - (BOOL)localizedCaseInsensitiveContainsString:(NSString *)s {
   return [self rangeOfString:s options:NSCaseInsensitiveSearch].location != NSNotFound;
 }
-- (BOOL)localizedStandardContainsString:(NSString *)s { return [self localizedStandardRangeOfString:s].location != NSNotFound; }
+- (BOOL)localizedStandardContainsString:(NSString *)s {
+  return [self localizedStandardRangeOfString:s].location != NSNotFound;
+}
 - (NSRange)localizedStandardRangeOfString:(NSString *)s {
   return [self rangeOfString:s options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch];
 }
@@ -347,7 +367,9 @@ static NSComparisonResult localized(NSString *a, NSString *b, NSUInteger opts) {
   if (o & NSRegularExpressionSearch) {
     CHECK_RANGE(r, [self length]);
     NSRegularExpression *re = [NSRegularExpression
-        regularExpressionWithPattern:s options:o & NSCaseInsensitiveSearch ? NSRegularExpressionCaseInsensitive : 0 error:NULL];
+        regularExpressionWithPattern:s
+                             options:o & NSCaseInsensitiveSearch ? NSRegularExpressionCaseInsensitive : 0
+                               error:NULL];
     if (!re) return NSMakeRange(NSNotFound, 0);
     return [re rangeOfFirstMatchInString:self options:o & NSAnchoredSearch ? NSMatchingAnchored : 0 range:r];
   }
@@ -566,7 +588,8 @@ static NSUInteger newline_at(const APXStr *s, NSUInteger i, BOOL lines) {  // it
   if (c == '\r') return i + 1 < s->n && APXAt(s, i + 1) == '\n' ? 2 : 1;
   return c == '\n' || c == 0x2029 || (lines && (c == 0x85 || c == 0x2028 || c == 0xB || c == 0xC)) ? 1 : 0;
 }
-static void line_bounds(const APXStr *s, NSRange r, BOOL lines, NSUInteger *start, NSUInteger *end, NSUInteger *contents) {
+static void line_bounds(const APXStr *s, NSRange r, BOOL lines, NSUInteger *start, NSUInteger *end,
+                        NSUInteger *contents) {
   NSUInteger a = r.location;
   if (a && a < s->n && APXAt(s, a - 1) == '\r' && APXAt(s, a) == '\n') a--;
   while (a && !newline_at(s, a - 1, lines)) a--;
@@ -600,7 +623,8 @@ static void line_bounds(const APXStr *s, NSRange r, BOOL lines, NSUInteger *star
   return NSMakeRange(a, b - a);
 }
 static BOOL ideograph(uint32_t c) {
-  return (c >= 0x3040 && c < 0x3100) || (c >= 0x3400 && c < 0xA000) || (c >= 0xF900 && c < 0xFB00) || (c >= 0x20000 && c < 0x32000);
+  return (c >= 0x3040 && c < 0x3100) || (c >= 0x3400 && c < 0xA000) || (c >= 0xF900 && c < 0xFB00) ||
+         (c >= 0x20000 && c < 0x32000);
 }
 static BOOL word_char(uint32_t c) {
   int cat = APXUnicodeCategory(c);
@@ -622,7 +646,11 @@ static BOOL next_word(const APXStr *s, NSUInteger *i, NSUInteger end, NSRange *w
       BOOL numbers = APXUnicodeCategory(c) == UC_Nd && (d == '.' || d == ',' || d == '\'' || d == ';');
       NSUInteger m;
       uint32_t e = b + 1 < end ? APXCodePointAt(s, b + 1, &m) : 0;
-      if ((letters && is_letter(e) && !ideograph(e)) || (numbers && APXUnicodeCategory(e) == UC_Nd)) { b += 1 + m; c = e; continue; }
+      if ((letters && is_letter(e) && !ideograph(e)) || (numbers && APXUnicodeCategory(e) == UC_Nd)) {
+        b += 1 + m;
+        c = e;
+        continue;
+      }
       break;
     }
   }
@@ -638,7 +666,9 @@ static NSUInteger sentence_end(const APXStr *s, NSUInteger i, NSUInteger end) {
     i++;
     if (c == 0x3002 || c == 0xFF01 || c == 0xFF1F) return i;
     if (c != '.' && c != '!' && c != '?' && c != 0x2026) continue;
-    while (i < end && (strchr(".!?\"')]", APXAt(s, i) < 128 ? APXAt(s, i) : 1) || APXAt(s, i) == 0x201D || APXAt(s, i) == 0x2019)) i++;
+    while (i < end &&
+           (strchr(".!?\"')]", APXAt(s, i) < 128 ? APXAt(s, i) : 1) || APXAt(s, i) == 0x201D || APXAt(s, i) == 0x2019))
+      i++;
     NSUInteger space = i;
     while (space < end && APXIsWhitespace(APXAt(s, space), NO)) space++;
     if (space == end || newline_at(s, space, NO)) { i = space; continue; }
@@ -766,10 +796,13 @@ static NSUInteger sentence_end(const APXStr *s, NSUInteger i, NSUInteger end) {
 - (NSString *)stringByReplacingOccurrencesOfString:(NSString *)t withString:(NSString *)w {
   return [self stringByReplacingOccurrencesOfString:t withString:w options:0 range:NSMakeRange(0, [self length])];
 }
-- (NSString *)stringByReplacingOccurrencesOfString:(NSString *)t withString:(NSString *)w options:(NSStringCompareOptions)o
+- (NSString *)stringByReplacingOccurrencesOfString:(NSString *)t
+                                        withString:(NSString *)w
+                                           options:(NSStringCompareOptions)o
                                              range:(NSRange)r {
   NSMutableString *m = [[self mutableCopy] autorelease];
-  return [m replaceOccurrencesOfString:t withString:w options:o range:r] ? [[m copy] autorelease] : [[self copy] autorelease];
+  return [m replaceOccurrencesOfString:t withString:w options:o range:r] ? [[m copy] autorelease]
+                                                                         : [[self copy] autorelease];
 }
 - (NSString *)stringByReplacingCharactersInRange:(NSRange)r withString:(NSString *)w {
   CHECK_ARG(w);
@@ -792,7 +825,11 @@ static NSString *normalize(NSString *string, BOOL compat, BOOL compose, BOOL str
   APXStrClose(&s);
   for (NSUInteger i = 1; i < n; i++) {  // canonical order: marks by class, stable
     int cls = APXCombiningClass(c[i]);
-    for (NSUInteger j = i; cls && j && APXCombiningClass(c[j - 1]) > cls; j--) { uint32_t t = c[j]; c[j] = c[j - 1]; c[j - 1] = t; }
+    for (NSUInteger j = i; cls && j && APXCombiningClass(c[j - 1]) > cls; j--) {
+      uint32_t t = c[j];
+      c[j] = c[j - 1];
+      c[j - 1] = t;
+    }
   }
   if (strip) {
     NSUInteger m = 0;
@@ -840,7 +877,8 @@ static NSString *normalize(NSString *string, BOOL compat, BOOL compose, BOOL str
   if (!reverse && [t isEqualToString:NSStringTransformToLatin]) {
     APXStr s = APXStrOpen(self);
     BOOL latin = YES;
-    for (NSUInteger i = 0; i < s.n; i++) if (APXAt(&s, i) >= 0x370 && is_letter(APXAt(&s, i)) && !is_mark(APXAt(&s, i))) latin = NO;
+    for (NSUInteger i = 0; i < s.n; i++)
+      if (APXAt(&s, i) >= 0x370 && is_letter(APXAt(&s, i)) && !is_mark(APXAt(&s, i))) latin = NO;
     APXStrClose(&s);
     if (latin) return [[self copy] autorelease];
   }

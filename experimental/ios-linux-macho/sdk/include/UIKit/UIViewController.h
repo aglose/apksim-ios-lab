@@ -154,4 +154,10 @@ UIKIT_EXTERN NSExceptionName const UIViewControllerHierarchyInconsistencyExcepti
 @interface UIViewController (UISearchDisplayControllerSupport)
 @property (nonatomic, readonly, strong) UISearchController *searchDisplayController;
 @end
+// From before iOS 5; only apps with an old deployment target still use them.
+@interface UIViewController (UIModalViewControllers)
+@property (nonatomic, readonly) UIViewController *modalViewController;
+- (void)presentModalViewController:(UIViewController *)modalViewController animated:(BOOL)animated;
+- (void)dismissModalViewControllerAnimated:(BOOL)animated;
+@end
 #endif

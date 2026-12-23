@@ -13,9 +13,11 @@ def near(a, b, tolerance=12):
 
 
 def node(app, text, role=None):
+    """The view with this text or label; `nodes` writes one that has a value too as "label (value)"."""
     def find():
         for n in app.nodes():
-            if text in (n.text, n.desc) and (role is None or n.role.lower() == role):
+            says = text in (n.text, n.desc) or n.desc.startswith(text + " (")
+            if says and (role is None or n.role.lower() == role):
                 return n
     return app.wait_for(f"{text!r}", find)
 
@@ -189,9 +191,9 @@ def check(app):
     # Delete from the menu, then everything else as it was after a relaunch.
     long_press(app, x, y)
     app.tap_text("Delete")
-    app.no_text("Star")
+    app.no_text(re.compile(r"^Star"))
     app.tap_text("Undo Delete Sticker")
-    app.wait_text("Star")
+    node(app, "Star")
     app.relaunch()
     app.wait_text("Layer 2: 1 stroke")
     expect_pixel(app, 275, y2 + 50, BLUE, "layer 2 after a relaunch")

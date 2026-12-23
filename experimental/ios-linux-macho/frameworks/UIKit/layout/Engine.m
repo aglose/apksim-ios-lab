@@ -238,6 +238,17 @@ static void part(Build *b, int item, int q, double k, Expr *e) {
   e->c += k * it->c[q];
 }
 
+static CGSize intrinsic_size(UIView *view, ApxLayoutState *s);
+// A baseline moves with the text when the view is higher than its text needs.
+static void extra_height(Build *b, int index, double k, BOOL last, Expr *e) {
+  UIView *view = b->items[index].obj;
+  double place = [view _apxTextPlace], need = place < 0 ? 0 : intrinsic_size(view, apx_state(view)).height;
+  if (need <= 0) return;
+  k *= last ? place - 1 : place;
+  part(b, index, 3, k, e);
+  e->c -= k * need;
+}
+
 // Adds k * (attribute of the item). content: the edges of a scroll view as its content sees them.
 // rtl: the direction of the view that holds the constraint, for both of its sides.
 static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL content, BOOL rtl, Expr *e) {
@@ -292,9 +303,11 @@ static void attribute(Build *b, int index, NSLayoutAttribute a, double k, BOOL c
       } else if (last) {
         part(b, index, 1, k, e), part(b, index, 3, k, e);
         e->c -= k * [view _apxLastBaseline];
+        if (!guide) extra_height(b, index, k, YES, e);
       } else {
         part(b, index, 1, k, e);
         e->c += k * [view _apxFirstBaseline];
+        if (!guide) extra_height(b, index, k, NO, e);
       }
       break;
     }
@@ -1053,6 +1066,7 @@ ANCHOR(heightAnchor, NSLayoutAttributeHeight, NSLayoutDimension)
   double y = base.bounds.size.height - [base _apxLastBaseline];
   return self.bounds.size.height - [base convertPoint:CGPointMake(0, y) toView:self].y;
 }
+- (CGFloat)_apxTextPlace { return -1; }
 - (void)_apxInvalidatePlacement { apx_invalidate_place(self); }
 @end
 

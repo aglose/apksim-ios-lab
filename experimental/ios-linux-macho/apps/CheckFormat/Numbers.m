@@ -5,7 +5,8 @@
 void CheckDecimal(void) {
   EQ([D(@"0.1") decimalNumberByAdding:D(@"0.2")].stringValue, @"0.3");
   EQ([D(@"1") decimalNumberBySubtracting:D(@"0.9")].stringValue, @"0.1");
-  EQ([D(@"123456789012345678901234567890") decimalNumberByMultiplyingBy:D(@"2")].stringValue, @"246913578024691357802469135780");
+  EQ([D(@"123456789012345678901234567890") decimalNumberByMultiplyingBy:D(@"2")].stringValue,
+     @"246913578024691357802469135780");
   EQ([D(@"1") decimalNumberByDividingBy:D(@"3")].stringValue, @"0.33333333333333333333333333333333333333");
   EQ([D(@"2") decimalNumberByDividingBy:D(@"3")].stringValue, @"0.66666666666666666666666666666666666666");
   EQ([D(@"10") decimalNumberByDividingBy:D(@"4")].stringValue, @"2.5");
@@ -19,14 +20,17 @@ void CheckDecimal(void) {
   EQ([NSDecimalNumber decimalNumberWithString:@"1,5" locale:Locale(@"de_DE")].stringValue, @"1.5");
   EQ([D(@"1234.5") descriptionWithLocale:Locale(@"fr_FR")], @"1234,5");
   EQ(NSDecimalNumber.maximumDecimalNumber.stringValue,
-     [@"340282366920938463463374607431768211455" stringByAppendingString:[@"" stringByPaddingToLength:127 withString:@"0" startingAtIndex:0]]);
-  NSString *(^round)(NSRoundingMode, short, NSString *) = ^(NSRoundingMode mode, short scale, NSString *text) {
-    return [D(text) decimalNumberByRoundingAccordingToBehavior:[NSDecimalNumberHandler decimalNumberHandlerWithRoundingMode:mode
-                                                                                                                       scale:scale
-                                                                                                            raiseOnExactness:NO
-                                                                                                             raiseOnOverflow:NO
-                                                                                                            raiseOnUnderflow:NO
-                                                                                                         raiseOnDivideByZero:NO]]
+     [@"340282366920938463463374607431768211455" stringByAppendingString:[@"" stringByPaddingToLength:127
+                                                                                           withString:@"0"
+                                                                                      startingAtIndex:0]]);
+  NSString * (^round)(NSRoundingMode, short, NSString *) = ^(NSRoundingMode mode, short scale, NSString *text) {
+    return [D(text) decimalNumberByRoundingAccordingToBehavior:[NSDecimalNumberHandler
+                                                                   decimalNumberHandlerWithRoundingMode:mode
+                                                                                                  scale:scale
+                                                                                       raiseOnExactness:NO
+                                                                                        raiseOnOverflow:NO
+                                                                                       raiseOnUnderflow:NO
+                                                                                    raiseOnDivideByZero:NO]]
         .stringValue;
   };
   EQ(round(NSRoundPlain, 2, @"1.005"), @"1.01");
@@ -52,8 +56,10 @@ void CheckDecimal(void) {
   srandom(5);
   int wrong = 0;
   for (int i = 0; i < 500; i++) {
-    NSDecimalNumber *x = [NSDecimalNumber decimalNumberWithMantissa:random() + 1 exponent:-(short)(random() % 12) isNegative:i & 1];
-    NSDecimalNumber *y = [NSDecimalNumber decimalNumberWithMantissa:random() + 1 exponent:-(short)(random() % 12) isNegative:i & 2];
+    NSDecimalNumber *x = [NSDecimalNumber decimalNumberWithMantissa:random() + 1 exponent:-(short)(random() % 12)
+                                                         isNegative:i & 1];
+    NSDecimalNumber *y = [NSDecimalNumber decimalNumberWithMantissa:random() + 1 exponent:-(short)(random() % 12)
+                                                         isNegative:i & 2];
     NSDecimalNumber *back = [[x decimalNumberByDividingBy:y] decimalNumberByMultiplyingBy:y];
     if (fabs(back.doubleValue / x.doubleValue - 1) > 1e-15) wrong++;
     if (![[[x decimalNumberByAdding:y] decimalNumberBySubtracting:y] isEqual:x]) wrong++;
@@ -223,4 +229,11 @@ void CheckLocales(void) {
   OK(NSLocale.preferredLanguages.count > 0 && NSLocale.currentLocale.localeIdentifier.length > 0);
   OK([Locale(@"fr_FR") isEqual:Locale(@"fr_FR")] && ![us isEqual:de]);
   EQ(us.calendarIdentifier, NSCalendarIdentifierGregorian);
+  // What the runner was started with (--locale, --timezone), in every formatter's default.
+  NSDateFormatter *f = [NSDateFormatter new];
+  f.dateStyle = NSDateFormatterFullStyle;
+  f.timeStyle = NSDateFormatterFullStyle;
+  NSLog(@"%@ %@ %@: %@, %@", NSLocale.currentLocale.localeIdentifier, NSLocale.preferredLanguages,
+        NSTimeZone.localTimeZone.name, [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:0]],
+        [NSNumberFormatter localizedStringFromNumber:@1234.5 numberStyle:NSNumberFormatterCurrencyStyle]);
 }

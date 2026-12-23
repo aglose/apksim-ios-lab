@@ -1,7 +1,12 @@
 // Rule-based number formats (RBNF, UTS 35 part 3): numbers in words and ordinals, from CLDR's rules.
 #import "Format_Private.h"
 
-typedef struct { double base; double divisor; const char *body; char kind; } Rule;  // kind: 0 a number, '-' -x, '.' x.x, 'I' Inf, 'N' NaN
+typedef struct {
+  double base;
+  double divisor;
+  const char *body;
+  char kind;
+} Rule;  // kind: 0 a number, '-' -x, '.' x.x, 'I' Inf, 'N' NaN
 typedef struct { char name[64]; Rule *rules; int count; } RuleSet;
 typedef struct { RuleSet *sets; int count; int loc; } Rules;
 
@@ -72,7 +77,8 @@ static void put_decimal(const Rules *r, double v, const char *pattern, size_t n,
 #define RIGHT "\xe2\x86\x92"  // →
 
 static void apply(const Rules *r, const RuleSet *set, const Rule *rule, double v, APXBuf *out, int depth) {
-  double whole = rule->kind == 0 ? floor(v / rule->divisor) : floor(v), rest = rule->kind == 0 ? fmod(v, rule->divisor) : v;
+  double whole = rule->kind == 0 ? floor(v / rule->divisor) : floor(v),
+         rest = rule->kind == 0 ? fmod(v, rule->divisor) : v;
   const char *p = rule->body;
   while (*p) {
     if (*p == '[') {  // left out for an even multiple
@@ -151,8 +157,8 @@ static void spell(const Rules *r, const RuleSet *set, double v, APXBuf *out, int
   }
   if (!found) return;
   // "one hundred", not "ten hundred-zero": an even multiple goes by the rule before, when this one's base is not one.
-  if (!kind && found > set->rules && fmod(v, found->divisor) == 0 && fmod(found->base, found->divisor) != 0 && strstr(found->body, RIGHT) &&
-      found[-1].kind == 0)
+  if (!kind && found > set->rules && fmod(v, found->divisor) == 0 && fmod(found->base, found->divisor) != 0 &&
+      strstr(found->body, RIGHT) && found[-1].kind == 0)
     found--;
   apply(r, set, found, v, out, depth);
 }

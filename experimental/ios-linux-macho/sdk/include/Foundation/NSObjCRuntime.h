@@ -70,7 +70,8 @@
 #define NS_DIRECT
 #define NS_DIRECT_MEMBERS
 #if __has_feature(objc_arc)
-#define NS_AUTOMATED_REFCOUNT_UNAVAILABLE __attribute__((unavailable("not available in automatic reference counting mode")))
+#define NS_AUTOMATED_REFCOUNT_UNAVAILABLE \
+  __attribute__((unavailable("not available in automatic reference counting mode")))
 #else
 #define NS_AUTOMATED_REFCOUNT_UNAVAILABLE
 #endif
