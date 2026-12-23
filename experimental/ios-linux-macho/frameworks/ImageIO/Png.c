@@ -97,7 +97,6 @@ int ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   if (m->crushed && (m->depth != 8 || (m->kind != 2 && m->kind != 6))) return 0;  // a gap in runtime/gfx.c
   size_t bits = (size_t)CHANNELS[m->kind] * m->depth, step = (bits + 7) / 8, widest = (f->w * bits + 7) / 8 + 1;
   uint32_t *place = canvas + (size_t)f->y * m->width + f->x;
-  for (int y = 0; y < f->h && !f->blend; y++) memset(place + (size_t)y * m->width, 0, (size_t)f->w * 4);
   uint8_t *rows = malloc(widest * 2);
   z_stream z = {0};
   if (!rows || inflateInit2(&z, m->crushed ? -MAX_WBITS : MAX_WBITS) != Z_OK) {
@@ -105,8 +104,8 @@ int ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
     return -1;
   }
   Chunks chunks = {m->data, f->from, f->to};
-  bool any = false, more = true;
-  int how = Z_OK;
+  bool more = true;
+  int how = Z_OK, last = 0;
   for (int p = m->interlaced ? 0 : 7; p < (m->interlaced ? 7 : 8) && more; p++) {
     if (f->w <= x0[p] || f->h <= y0[p]) continue;
     size_t cols = (size_t)((f->w - x0[p] + dx[p] - 1) / dx[p]), stride = (cols * bits + 7) / 8;
@@ -118,12 +117,12 @@ int ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
       uint32_t *to = place + (size_t)y * m->width + x0[p];
       for (size_t x = 0; x < cols; x++, to += dx[p])
         *to = f->blend ? over(colour(m, row + 1, x), *to) : colour(m, row + 1, x);
-      any = true, up = row, row = row == rows ? rows + widest : rows;
+      last = y + 1 > last ? y + 1 : last, up = row, row = row == rows ? rows + widest : rows;
     }
   }
   inflateEnd(&z);
   free(rows);
-  return how == Z_MEM_ERROR ? -1 : any;
+  return how == Z_MEM_ERROR ? -1 : last;
 }
 
 size_t ApxPngHeader(const uint8_t *data, size_t length) {

@@ -140,6 +140,8 @@ static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   if (to && ApxMovieDraw(m, i, (uint32_t *)to)) {  // the rows of such a surface have nothing between them
     cairo_surface_mark_dirty(s);
     image = ApxCGImageCreateDecoded(s, TYPES[m->png ? PNG : GIF], m->frames[i].opaque);
+  } else if (to && m->costly) {
+    apx_gap("image: a frame of an animation that needs billions of pixels of the frames before it");
   }
   cairo_surface_destroy(s);
   return image;

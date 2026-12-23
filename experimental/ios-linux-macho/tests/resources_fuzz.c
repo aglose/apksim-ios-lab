@@ -7,7 +7,8 @@
 //   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
 //   rewrite FILE gif|png OUT                     reads and writes again
 //   cost FILE FRAMES                             reads it and draws the first frames and the last: peak MB, ms of CPU,
-//                                                those of the reading, frames
+//                                                those of the reading, frames, how often the last one had to be asked
+//                                                for, 0 when there is nothing to see of it
 //   noroom FILE                                  draws all frames and writes them, with the first allocation failing,
 //                                                the second, ... : how many there are
 //   fuzz SEED COUNT FILE...                      damages the files in memory and parses them
@@ -151,19 +152,25 @@ static uint32_t rnd(void) {
 
 static bool is_png(const uint8_t *b, size_t n) { return n >= 4 && !memcmp(b, "\x89PNG", 4); }
 static bool is_picture(const uint8_t *b, size_t n) { return is_png(b, n) || (n >= 4 && !memcmp(b, "GIF8", 4)); }
-// Frame i of a movie, malloc'ed; NULL when there is nothing to see. Also what the encoders ask for.
-static uint32_t *drawn(void *movie, int i) {
-  ApxMovie *m = movie;
-  size_t area = (size_t)m->width * (size_t)m->height;
-  uint32_t *pixels = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
-  if (pixels && ApxMovieDraw(m, i, pixels)) return pixels;
-  free(pixels);
-  return NULL;
-}
 
 static void wrong(const char *what, int i) {
   fprintf(stderr, "Sanitizer of our own: frame %d %s\n", i, what);
   abort();
+}
+
+// Frame i of a movie, malloc'ed; NULL when there is nothing to see. Also what the encoders ask for. With the small
+// APX_REPLAY of tests/resources.py it often has to be asked for more than once.
+static uint32_t *drawn(void *movie, int i) {
+  ApxMovie *m = movie;
+  size_t area = (size_t)m->width * (size_t)m->height;
+  uint32_t *pixels = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
+  for (int asked = 1; pixels; asked++) {
+    if (ApxMovieDraw(m, i, pixels)) return pixels;
+    if (!m->costly) break;
+    if (asked > i) wrong("gets no nearer", i);
+  }
+  free(pixels);
+  return NULL;
 }
 
 // Every pixel is read, so that one that was never written is noticed here. Returns whether none of them is clear.
@@ -288,14 +295,19 @@ static int cost(const uint8_t *b, size_t n, int frames) {
   clock_t start = clock();
   ApxMovie *m = ApxMovieRead(b, n);
   long read = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC), kb = 0;
-  for (int i = 0; m && i < frames && i < m->count; i++) free(drawn(m, i));
-  if (m && m->count > frames) free(drawn(m, m->count - 1));
+  for (int i = 0; m && i < frames && i < m->count - 1; i++) free(drawn(m, i));
+  size_t area = m ? (size_t)m->width * (size_t)m->height : 0;
+  uint32_t *last = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
+  bool there = m && last && ApxMovieDraw(m, m->count - 1, last);
   long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
   char line[256];
   FILE *f = fopen("/proc/self/status", "r");  // ru_maxrss would be the parent's when that is larger
   while (f && fgets(line, sizeof line, f)) sscanf(line, "VmHWM: %ld", &kb);
   if (f) fclose(f);
-  printf("%ld %ld %ld %d\n", kb / 1024, ms, read, m ? m->count : 0);
+  int asked = 1;
+  while (!there && m && m->costly) there = ApxMovieDraw(m, m->count - 1, last), asked++;
+  printf("%ld %ld %ld %d %d\n", kb / 1024, ms, read, m ? m->count : 0, there ? asked : 0);
+  free(last);
   ApxMovieFree(m);
   return 0;
 }

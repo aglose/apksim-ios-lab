@@ -201,8 +201,8 @@ def png(rows, depth=8, kind=6, interlaced=False, colours=None, clear=None, piece
 
 
 def crushed(rows, kind=6, interlaced=False):
-    """An RGBA picture as Xcode puts it into an app: a chunk of its own comes first, the data has no zlib header, and the
-    pixels are premultiplied with blue first."""
+    """An RGBA picture as Xcode puts it into an app: a chunk of its own comes first, the data has no zlib header, and
+    the pixels are premultiplied with blue first."""
     rows = [[(b, g, r, a)[: CHANNELS[kind]] for r, g, b, a in map(premultiplied, row)] for row in rows]
     pack = zlib.compressobj(9, zlib.DEFLATED, -15)
     data = pack.compress(raw(rows, 8, kind, interlaced)) + pack.flush()

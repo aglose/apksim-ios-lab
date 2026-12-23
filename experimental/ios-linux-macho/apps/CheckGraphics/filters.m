@@ -151,15 +151,22 @@ static void animations(CGImageRef halves) {
 
 static void add(NSMutableData *d, const char *bytes, NSUInteger n) { [d appendBytes:bytes length:n]; }
 static void add_word(NSMutableData *d, int v) { add(d, (char[]){(char)v, (char)(v >> 8)}, 2); }
+static NSMutableData *gif_head(int w, int h) {
+  NSMutableData *d = [NSMutableData dataWithBytes:"GIF89a" length:6];
+  add_word(d, w), add_word(d, h), add(d, "\x80\0\0\xff\0\0\0\xff\0", 9);
+  return d;
+}
+// A frame of which only the first pixel is there, red or green.
+static void add_frame(NSMutableData *d, CGRect at, bool green, int delay, int after) {
+  add(d, "\x21\xf9\4", 3), add(d, (char[]){(char)(after << 2)}, 1), add_word(d, delay), add(d, "\0\0\x2c", 3);
+  add_word(d, (int)at.origin.x), add_word(d, (int)at.origin.y);
+  add_word(d, (int)at.size.width), add_word(d, (int)at.size.height);
+  add(d, green ? "\0\2\2\x4c\1\0" : "\0\2\2\x44\1\0", 6);  // clear, 0 or 1, end
+}
 // A GIF without a loop count; its frames are one pixel each, red and green in turn, one row below the other.
 static NSMutableData *gif(int w, int h, int frames, int delay, int after) {
-  NSMutableData *d = [NSMutableData data];
-  add(d, "GIF89a", 6), add_word(d, w), add_word(d, h), add(d, "\x80\0\0\xff\0\0\0\xff\0", 9);
-  for (int i = 0; i < frames; i++) {
-    add(d, "\x21\xf9\4", 3), add(d, (char[]){(char)(after << 2)}, 1), add_word(d, delay), add(d, "\0\0\x2c", 3);
-    add_word(d, 0), add_word(d, i), add_word(d, 1), add_word(d, 1);
-    add(d, i % 2 ? "\0\2\2\x4c\1\0" : "\0\2\2\x44\1\0", 6);  // clear, 0 or 1, end
-  }
+  NSMutableData *d = gif_head(w, h);
+  for (int i = 0; i < frames; i++) add_frame(d, CGRectMake(0, i, 1, 1), i % 2, delay, after);
   add(d, "\x3b", 1);
   return d;
 }
@@ -286,6 +293,17 @@ static void large_animations(void) {
   in = source(gif(40000, 10, 1, 0, 0));
   CHECK([own(in, 0)[@"PixelWidth"] intValue] == 40000 && !CGImageSourceCreateImageAtIndex(in, 0, NULL),
         "a very wide picture", "%s", own(in, 0).description.UTF8String);
+  CFRelease(in);
+  // Two corners stay, and what is between them is cleared again and again. To draw the last frame at once is another gap;
+  // when it is asked for again it is there.
+  NSMutableData *d = gif_head(2000, 2000);
+  add_frame(d, CGRectMake(0, 0, 1, 1), true, 5, 0), add_frame(d, CGRectMake(1999, 1999, 1, 1), true, 5, 0);
+  for (int i = 0; i < 700; i++) add_frame(d, CGRectMake(1, 0, 1998, 2000), false, 5, 2);
+  in = source(d);
+  CHECK(CGImageSourceGetCount(in) == 702 && !CGImageSourceCreateImageAtIndex(in, 701, NULL), "too much work", "%zu",
+        CGImageSourceGetCount(in));
+  PIXEL(of(in, 701, 0, 0), 0, 255, 0, 255, 0, "a corner that stayed");
+  PIXEL(of(in, 701, 1, 0), 255, 0, 0, 255, 0, "the last frame");
   CFRelease(in);
 }
 

@@ -114,8 +114,9 @@ int ApxGifFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   int columns = m->width - f->x, rows = m->height - f->y;
   Place p = {.f = f, .canvas = canvas, .table = f->colours ? own : m->palette, .width = m->width};
   p.columns = columns < f->w ? columns : f->w, p.rows = rows < f->h ? rows : f->h;
-  // Beside the canvas it shows nothing, and is there all the same.
-  return p.columns <= 0 || p.rows <= 0 || unpack(&in, &p);
+  if (p.columns <= 0 || p.rows <= 0) return 1;  // beside the canvas it shows nothing, and is there all the same
+  if (!unpack(&in, &p)) return 0;
+  return f->interlaced || p.y >= p.rows ? p.rows : p.y + 1;
 }
 
 void ApxGifScan(ApxMovie *m) {
