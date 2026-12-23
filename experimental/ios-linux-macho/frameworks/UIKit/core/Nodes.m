@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+@interface UIPickerView (ApxWheels)
+- (BOOL)_apxRevealRow:(NSString *)title;
+@end
+
 #define DEPTH 256
 #define LIMIT 4000
 
@@ -343,12 +347,24 @@ static BOOL findView(UIView *v, NSString *wanted, int depth, NSHashTable *seen, 
   }
   return NO;
 }
+// Rows of a picker's wheel exist only while they show: turns to one of that name.
+static BOOL turnWheel(UIView *v, NSString *wanted, int depth) {
+  if (v.hidden || v.alpha <= 0.001 || depth > DEPTH) return NO;
+  if ([v isKindOfClass:[UIPickerView class]] && [(UIPickerView *)v _apxRevealRow:wanted]) return YES;
+  for (UIView *s in v.subviews) {
+    if (turnWheel(s, wanted, depth + 1)) return YES;
+  }
+  return NO;
+}
 BOOL ApxFindText(NSString *text, CGPoint *at) {
   NSString *wanted =
       [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
   if (!wanted.length) return NO;
   for (UIWindow *w in ApxWindows.reverseObjectEnumerator.allObjects) {
     if (w.alpha > 0.001 && findView(w, wanted, 0, newSeen(), at)) return YES;
+  }
+  for (UIWindow *w in ApxWindows.reverseObjectEnumerator.allObjects) {
+    if (turnWheel(w, wanted, 0)) return findView(w, wanted, 0, newSeen(), at);
   }
   return NO;
 }
