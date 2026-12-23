@@ -237,6 +237,14 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
     _v.edgeAntialiasingMask = kCALayerLeftEdge | kCALayerRightEdge | kCALayerTopEdge | kCALayerBottomEdge;
     _v.doubleSided = 1;
     _v.allowsGroupOpacity = 1;
+    static CGColorRef black;
+    if (!black) {
+      CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+      black = CGColorCreate(space, (CGFloat[]){0, 0, 0, 1});
+      CGColorSpaceRelease(space);
+    }
+    _borderColor = CGColorRetain(black);
+    _shadowColor = CGColorRetain(black);
     Class c = [self class];
     if (c != [CALayer class]) {
       static IMP plain;

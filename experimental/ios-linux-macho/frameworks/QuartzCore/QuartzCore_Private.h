@@ -2,6 +2,7 @@
 #ifndef QUARTZCORE_PRIVATE_H
 #define QUARTZCORE_PRIVATE_H
 #import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIGeometry.h>
 #include "../CoreGraphics/CGPrivate.h"
 #include "apx.h"
 
@@ -184,7 +185,8 @@ void ApxLayerDidChange(CALayer *layer, NSString *key, id<CAAction> action);
 id ApxLayerValue(CALayer *layer, NSString *keyPath);  // fast path of -valueForKeyPath:
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *keyPath, id value);
 
-// ---- Implemented by UIKit/core (UIView.m) ----
+// ---- Implemented by UIKit/core (UIView.m, UIScreen.m) ----
+void ApxScreenSize(int *width, int *height, double *scale);
 @protocol ApxLayerView
 - (BOOL)_apxDrawsLayer;  // drawRect: or a layer delegate drawing method is implemented by the class
 @end
