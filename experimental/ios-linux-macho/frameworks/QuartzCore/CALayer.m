@@ -237,6 +237,14 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
     _v.edgeAntialiasingMask = kCALayerLeftEdge | kCALayerRightEdge | kCALayerTopEdge | kCALayerBottomEdge;
     _v.doubleSided = 1;
     _v.allowsGroupOpacity = 1;
+    static CGColorRef black;
+    if (!black) {
+      CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+      black = CGColorCreate(space, (CGFloat[]){0, 0, 0, 1});
+      CGColorSpaceRelease(space);
+    }
+    _borderColor = CGColorRetain(black);
+    _shadowColor = CGColorRetain(black);
     Class c = [self class];
     if (c != [CALayer class]) {
       static IMP plain;
@@ -285,7 +293,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
 - (void)dealloc {
   for (CALayer *s in _sublayers) s->_superlayer = nil;
   if (_mask && _mask->_superlayer == self) _mask->_superlayer = nil;
-  if (_anims && ApxAnimatedLayers) CFSetRemoveValue(ApxAnimatedLayers, (__bridge const void *)self);
+  if (_anims.count) ApxLayerEndAll(self);
   CGColorRelease(_backgroundColor);
   CGColorRelease(_borderColor);
   CGColorRelease(_shadowColor);
@@ -673,7 +681,6 @@ OBJECT(NSDictionary *, style, Style, nil)
   }
   _superlayer = nil;
   [parent->_sublayers removeObjectIdenticalTo:keep];
-  if (_anims.count) ApxLayerAnimationsLeaveTree(self);
   if (!parent->_inLayout) {
     parent->_needsLayout = 1;
     markUp(parent, YES, NO);
