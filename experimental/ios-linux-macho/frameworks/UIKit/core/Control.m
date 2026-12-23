@@ -141,45 +141,21 @@ static char *cmdKey(int argc, char **argv) {
   if (argc < 2) return errorOf(@"key NAME [COUNT] [ctrl|shift|alt|meta]");
   int count = 1, i = 2;
   if (argc > 2 && atoi(argv[2]) > 0) count = MIN(500, atoi(argv[i++]));
-  BOOL shift = NO, command = NO;
+  UIKeyModifierFlags flags = 0;
   for (; i < argc; i++) {
-    if (!strcasecmp(argv[i], "shift")) shift = YES;
-    if (!strcasecmp(argv[i], "ctrl") || !strcasecmp(argv[i], "meta") || !strcasecmp(argv[i], "cmd")) command = YES;
+    if (!strcasecmp(argv[i], "shift")) flags |= UIKeyModifierShift;
+    if (!strcasecmp(argv[i], "ctrl")) flags |= UIKeyModifierControl;
+    if (!strcasecmp(argv[i], "alt")) flags |= UIKeyModifierAlternate;
+    if (!strcasecmp(argv[i], "meta") || !strcasecmp(argv[i], "cmd")) flags |= UIKeyModifierCommand;
   }
-  const char *name = argv[1];
-  if (!strcasecmp(name, "HOME")) {
+  if (!strcasecmp(argv[1], "HOME")) {
     ApxAppBackground();
     return ok();
   }
-  UIResponder *r = ApxFirstResponder();
-  if (!r) return errorOf(@"no focused text input");
-  BOOL letter = strlen(name) == 1;
-  if (command && letter) {
-    char c = name[0] | 32;
-    SEL s = c == 'a' ? @selector(selectAll:) : c == 'c' ? @selector(copy:) : c == 'v' ? @selector(paste:)
-            : c == 'x' ? @selector(cut:) : c == 'z' ? @selector(undo:) : NULL;
-    if (s == @selector(undo:)) [r.undoManager undo];
-    else if (s) [[UIApplication sharedApplication] sendAction:s to:nil from:nil forEvent:nil];
-    return ok();
-  }
-  if (!strcasecmp(name, "ESCAPE") || !strcasecmp(name, "ESC")) {
-    [r resignFirstResponder];
-    return ok();
-  }
-  NSString *text = nil;
-  if (!strcasecmp(name, "DEL") || !strcasecmp(name, "BACKSPACE") || !strcasecmp(name, "DELETE")) text = @"\b";
-  else if (!strcasecmp(name, "ENTER") || !strcasecmp(name, "RETURN")) text = @"\n";
-  else if (!strcasecmp(name, "SPACE")) text = @" ";
-  else if (!strcasecmp(name, "TAB")) text = @"\t";
-  else if (letter) {
-    text = [NSString stringWithUTF8String:name];
-    text = shift ? text.uppercaseString : text.lowercaseString;
-  }
-  if (!text) return errorOf([NSString stringWithFormat:@"no key %s", name]);
   for (int n = 0; n < count; n++) {
-    r = ApxFirstResponder();
-    if (!r) break;
-    if (!apx_type_text(r, text)) return errorOf(@"no focused text input");
+    int used = ApxKeyPress(argv[1], flags);
+    if (used < 0) return errorOf([NSString stringWithFormat:@"no key %s", argv[1]]);
+    if (!used) return errorOf(@"no focused text input");
   }
   return ok();
 }

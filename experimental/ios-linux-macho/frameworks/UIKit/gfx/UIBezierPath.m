@@ -76,7 +76,7 @@
 }
 - (CGPathRef)CGPath {
   if (!_shared) _shared = CGPathCreateCopy(_path);
-  return _shared;
+  return (CGPathRef)CFAutorelease(CGPathRetain(_shared));  // apps keep it longer than the bezier path
 }
 - (void)setCGPath:(CGPathRef)path {
   CGMutablePathRef copy = path ? CGPathCreateMutableCopy(path) : CGPathCreateMutable();

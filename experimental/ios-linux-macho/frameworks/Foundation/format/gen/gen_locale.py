@@ -115,10 +115,10 @@ def collect(loc):
     for style, s in STYLE.items():
         out[f"d.{s}"] = pattern(g["dateFormats"][style])
         out[f"t.{s}"] = pattern(g["timeFormats"][style])
-        out[f"g.{s}"] = pattern((at if style in ("full", "long") else dt)[style])
-        out[f"h.{s}"] = pattern(dt[style])
+        out[f"g.{s}"] = pattern(at[style])
+    out["h.M"] = pattern(dt["medium"])
     if loc in MEDIUM_GLUE:
-        out["g.M"] = out["h.F"] = out["h.L"] = out["h.M"] = out["g.L"]
+        out["g.M"] = out["g.L"]
     for k, v in dt["availableFormats"].items():
         if "-count-" in k:
             k, count = k.split("-count-")
@@ -319,8 +319,9 @@ CATS = ["zero", "one", "two", "few", "many", "other"]
 def plural_c(name, kind):
     out = [f"int {name}(const char *lang, double n, long i, int v, int w, long f, long t) {{", "  (void)w, (void)t, (void)f, (void)v;"]
     bodies = {}
-    for lang in sorted({l.split("-")[0] for l in LOCALES}):
-        rules = supp["plurals" if kind == "cardinal" else "ordinals"][f"plurals-type-{kind}"][lang]
+    table = supp["plurals" if kind == "cardinal" else "ordinals"][f"plurals-type-{kind}"]
+    for lang in sorted({l.split("-")[0] for l in LOCALES} | {"pt-PT"} & set(table)):
+        rules = table[lang]
         body = ""
         for k, rule in rules.items():
             cat = k.rsplit("-", 1)[1]

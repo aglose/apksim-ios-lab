@@ -68,6 +68,8 @@ const char *APXLangOfData(int loc) {
   return !strncmp(apx_locales[loc].name, "zh", 2) ? "zh" : !strcmp(apx_locales[loc].name, "nb") ? "no" : apx_locales[loc].name;
 }
 
+const char *APXPluralLang(int loc) { return !strcmp(apx_locales[loc].name, "pt_PT") ? "pt-PT" : APXLangOfData(loc); }
+
 const char *const APXPluralNames[6] = {"zero", "one", "two", "few", "many", "other"};
 const char *APXPluralForm(const char *forms, int category, int kind, char *buf, size_t size) {
   if (!forms) return NULL;
