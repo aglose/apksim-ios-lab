@@ -15,7 +15,11 @@ typedef bool BOOL;
 #define NO __objc_no
 #define Nil __DARWIN_NULL_OBJ
 #define nil __DARWIN_NULL_OBJ
+#ifdef __cplusplus
+#define __DARWIN_NULL_OBJ nullptr
+#else
 #define __DARWIN_NULL_OBJ ((void *)0)
+#endif
 #define OBJC_EXPORT extern
 #define __strong_ref
 #endif

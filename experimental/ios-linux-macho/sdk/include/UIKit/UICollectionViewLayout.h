@@ -12,6 +12,7 @@ typedef NS_ENUM(NSUInteger, UICollectionElementCategory) {
 @property (nonatomic) CGRect frame, bounds;
 @property (nonatomic) CGPoint center;
 @property (nonatomic) CGSize size;
+@property (nonatomic) CATransform3D transform3D;
 @property (nonatomic) CGAffineTransform transform;
 @property (nonatomic) CGFloat alpha;
 @property (nonatomic) NSInteger zIndex;
@@ -26,7 +27,14 @@ typedef NS_ENUM(NSUInteger, UICollectionElementCategory) {
 @interface UICollectionViewLayoutInvalidationContext : NSObject
 @property (nonatomic, readonly) BOOL invalidateEverything, invalidateDataSourceCounts;
 - (void)invalidateItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+- (void)invalidateSupplementaryElementsOfKind:(NSString *)elementKind atIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+- (void)invalidateDecorationElementsOfKind:(NSString *)elementKind atIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
 @property (nonatomic, readonly) NSArray<NSIndexPath *> *invalidatedItemIndexPaths;
+@property (nonatomic, readonly) NSDictionary<NSString *, NSArray<NSIndexPath *> *> *invalidatedSupplementaryIndexPaths,
+    *invalidatedDecorationIndexPaths;
+@property (nonatomic, readonly, copy) NSArray<NSIndexPath *> *previousIndexPathsForInteractivelyMovingItems,
+    *targetIndexPathsForInteractivelyMovingItems;
+@property (nonatomic, readonly) CGPoint interactiveMovementTarget;
 @property (nonatomic) CGPoint contentOffsetAdjustment;
 @property (nonatomic) CGSize contentSizeAdjustment;
 @end
@@ -62,6 +70,7 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (CGPoint)targetContentOffsetForProposedContentOffset:(CGPoint)proposedContentOffset withScrollingVelocity:(CGPoint)velocity;
 - (CGPoint)targetContentOffsetForProposedContentOffset:(CGPoint)proposedContentOffset;
 @property (nonatomic, readonly) CGSize collectionViewContentSize;
+@property (nonatomic, readonly) UIUserInterfaceLayoutDirection developmentLayoutDirection;
 @property (nonatomic, readonly) BOOL flipsHorizontallyInOppositeLayoutDirection;
 - (void)prepareForCollectionViewUpdates:(NSArray<UICollectionViewUpdateItem *> *)updateItems;
 - (void)finalizeCollectionViewUpdates;
@@ -69,6 +78,38 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (void)finalizeAnimatedBoundsChange;
 - (UICollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
 - (UICollectionViewLayoutAttributes *)finalLayoutAttributesForDisappearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
+- (UICollectionViewLayoutAttributes *)
+    initialLayoutAttributesForAppearingSupplementaryElementOfKind:(NSString *)elementKind
+                                                      atIndexPath:(NSIndexPath *)elementIndexPath;
+- (UICollectionViewLayoutAttributes *)
+    finalLayoutAttributesForDisappearingSupplementaryElementOfKind:(NSString *)elementKind
+                                                       atIndexPath:(NSIndexPath *)elementIndexPath;
+- (UICollectionViewLayoutAttributes *)
+    initialLayoutAttributesForAppearingDecorationElementOfKind:(NSString *)elementKind
+                                                   atIndexPath:(NSIndexPath *)decorationIndexPath;
+- (UICollectionViewLayoutAttributes *)
+    finalLayoutAttributesForDisappearingDecorationElementOfKind:(NSString *)elementKind
+                                                    atIndexPath:(NSIndexPath *)decorationIndexPath;
+- (NSArray<NSIndexPath *> *)indexPathsToDeleteForSupplementaryViewOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsToDeleteForDecorationViewOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsToInsertForSupplementaryViewOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsToInsertForDecorationViewOfKind:(NSString *)elementKind;
+- (void)prepareForTransitionToLayout:(UICollectionViewLayout *)newLayout;
+- (void)prepareForTransitionFromLayout:(UICollectionViewLayout *)oldLayout;
+- (void)finalizeLayoutTransition;
+- (NSIndexPath *)targetIndexPathForInteractivelyMovingItem:(NSIndexPath *)previousIndexPath
+                                              withPosition:(CGPoint)position;
+- (UICollectionViewLayoutAttributes *)layoutAttributesForInteractivelyMovingItemAtIndexPath:(NSIndexPath *)indexPath
+                                                                         withTargetPosition:(CGPoint)position;
+- (UICollectionViewLayoutInvalidationContext *)
+    invalidationContextForInteractivelyMovingItems:(NSArray<NSIndexPath *> *)targetIndexPaths
+                                withTargetPosition:(CGPoint)targetPosition
+                                previousIndexPaths:(NSArray<NSIndexPath *> *)previousIndexPaths
+                                  previousPosition:(CGPoint)previousPosition;
+- (UICollectionViewLayoutInvalidationContext *)
+    invalidationContextForEndingInteractiveMovementOfItemsToFinalIndexPaths:(NSArray<NSIndexPath *> *)indexPaths
+                                                         previousIndexPaths:(NSArray<NSIndexPath *> *)previousIndexPaths
+                                                          movementCancelled:(BOOL)movementCancelled;
 @end
 
 UIKIT_EXTERN NSString *const UICollectionElementKindSectionHeader, *const UICollectionElementKindSectionFooter;

@@ -13,6 +13,9 @@ static _Atomic NSInteger sAlive;
 - (void)dealloc { atomic_fetch_sub(&sAlive, 1); }
 @end
 
+// ARC turns the autorelease of an object nobody uses into a release; what CoreFoundation autoreleases it leaves alone.
+static void Autoreleased(void) { CFAutorelease(CFBridgingRetain([Token new])); }
+
 @interface PoolBench : Bench
 @end
 
@@ -26,8 +29,7 @@ static _Atomic NSInteger sAlive;
   double single = Milliseconds(^{
     @autoreleasepool {
       for (NSInteger i = 0; i < total; i++) {
-        id __autoreleasing token = [Token new];
-        (void)token;
+        Autoreleased();
       }
       most = sAlive;
     }
@@ -40,8 +42,7 @@ static _Atomic NSInteger sAlive;
     for (NSInteger i = 0; i < total / 100; i++) {
       @autoreleasepool {
         for (NSInteger j = 0; j < 100; j++) {
-          id __autoreleasing token = [Token new];
-          (void)token;
+          Autoreleased();
         }
         most = MAX(most, sAlive);
       }
@@ -57,8 +58,7 @@ static _Atomic NSInteger sAlive;
   [NSThread detachNewThreadWithBlock:^{
     @autoreleasepool {
       for (int i = 0; i < 1000; i++) {
-        id __autoreleasing token = [Token new];
-        (void)token;
+        Autoreleased();
       }
     }
   }];
