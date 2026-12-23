@@ -1,11 +1,13 @@
 // NSMethodSignature, NSInvocation and message forwarding, by the arm64 calling convention. APX_NO_ARC
 #import "Foundation_Private.h"
+#include <ctype.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 
 // Where an argument travels.
 typedef struct {
-  const char *type;     // in the signature's text
+  const char *text;     // the type as the signature gives it
+  const char *type;     // the same behind its qualifiers (const, inout, oneway...)
   NSUInteger size, align;
   int fregs, fsize;     // floats and homogeneous aggregates of them: how many registers, 4 or 8 bytes each
   int reg;              // first register (x or q), or -1: on the stack at `stack`
@@ -45,7 +47,7 @@ static const char *floats(const char *t, int *n, int *size, BOOL *ok) {
   return end > t ? end : t + 1;
 }
 static Place place_of(const char *type) {
-  Place p = {.type = skip_qualifiers(type)};
+  Place p = {.text = type, .type = skip_qualifiers(type)};
   p.size = APXTypeSize(p.type, &p.align, NULL);
   int n = 0, size = 0;
   BOOL ok = YES;
@@ -87,7 +89,9 @@ static Place place_of(const char *type) {
     APXTypeSize(t, NULL, &end);
     if (end <= t) end = t + 1;
     starts[count++] = out;
-    memcpy(out, t, (size_t)(end - t));
+    size_t length = (size_t)(end - t);
+    while (length > 1 && isdigit((unsigned char)t[length - 1])) length--;  // the offset behind it
+    memcpy(out, t, length);
     if (count == 1) for (const char *q = t; q < end && strchr("rnNoORV", *q); q++) if (*q == 'V') _oneway = YES;
     out += end - t + 1;
     t = end;
@@ -125,11 +129,11 @@ static Place place_of(const char *type) {
   if (i >= _count)
     APXRaise(NSInvalidArgumentException, @"-[NSMethodSignature getArgumentTypeAtIndex:]: index (%lu) out of bounds [0, %ld]",
              (unsigned long)i, (long)_count - 1);
-  return _args[i].type;
+  return _args[i].text;
 }
 - (NSUInteger)frameLength { return 224; }
 - (BOOL)isOneway { return _oneway; }
-- (const char *)methodReturnType { return _result.type; }
+- (const char *)methodReturnType { return _result.text; }
 - (NSUInteger)methodReturnLength { return _result.size; }
 - (BOOL)isEqual:(id)o {
   if (o == self) return YES;
@@ -254,7 +258,9 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
   f.sp = stack;
   for (NSUInteger i = 0; i < _sig->_count; i++) to_registers(&_sig->_args[i], _values[i], &f, stack);
   if (_sig->_result.by_address) f.x[8] = (uint64_t)_return;
-  apx_invoke((void *)objc_msgSend, &f, _sig->_stack);
+  void *code = (void *)objc_msgSend;
+  if (_sig->_count && !strncmp(_sig->_args[0].type, "@?", 2)) code = ((void **)target)[2];  // a block's signature: its function
+  apx_invoke(code, &f, _sig->_stack);
   free(stack);
   const Place *r = &_sig->_result;
   if (r->fregs) for (int i = 0; i < r->fregs; i++) memcpy(_return + i * r->fsize, &f.q[i], (size_t)r->fsize);
@@ -266,8 +272,9 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 }
 @end
 
-// Is it the app's mistake, so that iOS would throw? It is when another class has the method, and this one is the app's own
-// down to NSObject or one of the value classes, which are complete here. Anything else may be missing from this Foundation.
+// Is it the app's mistake, so that iOS would throw? It is when another class has the method or nobody knows it, and this
+// one is the app's own down to NSObject or one of the value classes, which are complete here. Anything else may be missing
+// from this Foundation.
 static BOOL wrong_receiver(Class c, SEL sel) {
   Class first = c;
   while (c && (!APXImageOf(c) || !strstr(APXImageOf(c), "ApksimKit"))) c = class_getSuperclass(c);
@@ -278,6 +285,10 @@ static BOOL wrong_receiver(Class c, SEL sel) {
       for (unsigned i = 0; i < sizeof complete / sizeof *complete; i++) value |= !strcmp(class_getName(k), complete[i]);
     if (!value) return NO;
   }
+  // A selector made from text at run time, that no image mentions: no SDK header promised it to the app. The private ones
+  // (with an underscore) may still exist on a phone.
+  const char *name = sel_getName(sel);
+  if (*name != '_' && !APXImageOf(name)) return YES;
   unsigned n = 0;
   Class *all = objc_copyClassList(&n);
   BOOL known = NO;

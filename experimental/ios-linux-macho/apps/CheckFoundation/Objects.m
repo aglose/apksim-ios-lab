@@ -63,6 +63,8 @@ void check_objects(void) {
   CHECK(NSProtocolFromString(@"Speaks") == @protocol(Speaks) || [NSProtocolFromString(@"Speaks") isEqual:@protocol(Speaks)]);
   CHECK([Dog superclass] == [Animal class] && [d superclass] == [Animal class]);
   THROWS(NSInvalidArgumentException, [(id)d objectAtIndex:3]);
+  THROWS(NSInvalidArgumentException, [d performSelector:NSSelectorFromString(@"madeUpAtRunTime")]);
+  THROWS(NSInvalidArgumentException, [NSClassFromString(@"NSObject") performSelector:NSSelectorFromString(@"madeUpAtRunTime")]);
   @try { [(id)d objectAtIndex:3]; } @catch (NSException *e) {
     SAME(e.reason, F(@"-[Dog objectAtIndex:]: unrecognized selector sent to instance %p", d));
     CHECK(e.callStackSymbols.count > 2 && [[e.callStackSymbols componentsJoinedByString:@"\n"] containsString:@"check_objects"]);
