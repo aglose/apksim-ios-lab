@@ -1,5 +1,7 @@
-// Pages and their dots.
+// Pages and their dots, a controller's own style.
 #import "check.h"
+
+static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
 
 // A data source that counts how often it is asked.
 @interface Album : NSObject <UIPageViewControllerDataSource>
@@ -85,6 +87,39 @@ static void pages(UIWindow *w) {
   CHECK(!dots_of(p), "no data source, no dots", "they stay");
 }
 
+static void styles(UIWindow *w) {
+  Page *p = [Page named:@"P"];
+  p.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+  CHECK(!p.viewLoaded && p.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark,
+        "a style loads no view", "it does");
+  CHECK(style_of(p) == UIUserInterfaceStyleDark, "the view has it from the start", "%ld", (long)style_of(p));
+  UIView *other = [UIView new], *inner = [UIView new];
+  [other addSubview:inner];
+  p.view = other;
+  CHECK(inner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark, "and a view that is set", "no");
+  w.rootViewController = p;
+  until(^{ return [heard containsObject:@"P.+did"]; });
+  __block int told = 0;
+  [inner registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+                     withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { told++; }];
+  p.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+  CHECK(told == 1 && style_of(p) == UIUserInterfaceStyleLight, "back to the screen's", "%d %ld", told,
+        (long)style_of(p));
+  // One that is on the screen when a controller takes it.
+  UIView *shown = [UIView new];
+  [p.view addSubview:shown];
+  Page *q = [Page named:@"Q"];
+  q.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+  told = 0;
+  [shown registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+                     withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { told++; }];
+  q.view = shown;
+  CHECK(told == 1 && style_of(q) == UIUserInterfaceStyleDark, "a view on the screen that gets a controller", "%d",
+        told);
+  take();
+}
+
 void lifecycle(UIWindow *w) {
   pages(w);
+  styles(w);
 }

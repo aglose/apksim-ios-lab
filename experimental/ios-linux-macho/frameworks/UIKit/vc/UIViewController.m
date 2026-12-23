@@ -1,8 +1,5 @@
+#import "UIKitCore_Private.h"
 #import "VC_Private.h"
-
-@interface UIView (ApxTraits)
-- (void)_apxTraitsChanged:(UITraitCollection *)previous;
-@end
 
 NSNotificationName const UIViewControllerShowDetailTargetDidChangeNotification =
     @"UIViewControllerShowDetailTargetDidChangeNotification";
@@ -240,6 +237,7 @@ void apx_vc_status_bar_changed(void) {}
   _ownsView = view != nil;
   view._apxViewController = self;
   if (view) [view setNeedsLayout];
+  if (view.window && _overrideUserInterfaceStyle) [view _apxTraitsChanged:ApxMainTraits()];
 }
 - (void)loadViewIfNeeded {
   if (_view) return;
@@ -291,8 +289,10 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {}
 - (void)setOverrideUserInterfaceStyle:(UIUserInterfaceStyle)style {
+  if (style == _overrideUserInterfaceStyle) return;
   _overrideUserInterfaceStyle = style;
-  self.view.overrideUserInterfaceStyle = style;
+  // Views take it from their controller, so a view that is not loaded yet has it from the start.
+  [_view _apxTraitsChanged:ApxMainTraits()];
 }
 - (UIUserInterfaceStyle)preferredUserInterfaceStyle { return UIUserInterfaceStyleUnspecified; }
 - (void)setOverrideTraitCollection:(UITraitCollection *)traits forChildViewController:(UIViewController *)child {
