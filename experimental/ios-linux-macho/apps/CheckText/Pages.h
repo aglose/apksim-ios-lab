@@ -9,3 +9,9 @@ void event(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 - (void)showComposer;
 - (void)showLinks;
 @end
+@interface CTPagesController (Pickers)
+- (void)showFruit;
+- (void)showWheels;
+- (void)showCompact;
+- (void)showInline;
+@end
