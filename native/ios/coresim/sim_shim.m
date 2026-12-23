@@ -47,6 +47,27 @@ static void sim_write_all(int fd, const char *buf, size_t len) {
   }
 }
 
+// `activity`: the class of the view controller on top, as handle_activity() in uikitmac/shim_controls.m gives it.
+static NSString *sim_handle_activity(void) {
+  __block NSString *name = @"none";
+  dispatch_sync(dispatch_get_main_queue(), ^{
+    UIWindow *win = apksim_shim_key_window();
+    if (!win) return;
+    UIViewController *vc = win.rootViewController;
+    for (UIViewController *next = vc; next != nil;) {
+      vc = next;
+      next = vc.presentedViewController;
+      if (!next && [vc isKindOfClass:[UINavigationController class]]) {
+        next = ((UINavigationController *)vc).topViewController;
+      } else if (!next && [vc isKindOfClass:[UITabBarController class]]) {
+        next = ((UITabBarController *)vc).selectedViewController;
+      }
+    }
+    name = NSStringFromClass([(vc ?: (id)win) class]);
+  });
+  return name;
+}
+
 static NSString *sim_handle_line(NSString *raw) {
   NSString *line = [raw stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]];
   if (line.length == 0) return @"error: empty";
@@ -54,6 +75,7 @@ static NSString *sim_handle_line(NSString *raw) {
   if ([line isEqualToString:@"viewtree"]) {
     return apksim_shim_tree_viewtree(nil) ?: @"";
   }
+  if ([line isEqualToString:@"activity"]) return sim_handle_activity();
   if ([line isEqualToString:@"nodes"] || [line hasPrefix:@"nodes "]) {
     NSArray<NSString *> *parts = [line componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     BOOL treeMode = NO, includeAll = NO, includeIds = NO;

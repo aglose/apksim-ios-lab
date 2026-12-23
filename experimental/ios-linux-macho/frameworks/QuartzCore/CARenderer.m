@@ -1,0 +1,428 @@
+// Draws layer trees with cairo: per layer the shadow, background, contents, sublayers and border, bottom to top.
+#import "QuartzCore_Private.h"
+#include <math.h>
+#include <string.h>
+
+typedef struct { cairo_t *cr; double now; BOOL presentation; } Pen;
+static void drawLayer(Pen *pen, CALayer *layer, double alpha);
+static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha);
+
+static double alphaOf(CGColorRef c) { return c ? CGColorGetAlpha(c) : 0; }
+
+// The outline of the bounds with the corners that maskedCorners names rounded.
+static void addOutline(cairo_t *cr, CGRect r, double radius, CACornerMask corners) {
+  radius = fmin(radius, fmin(r.size.width, r.size.height) / 2);
+  if (radius <= 0 || !(corners & 15)) {
+    cairo_rectangle(cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
+    return;
+  }
+  double x0 = r.origin.x, y0 = r.origin.y, x1 = x0 + r.size.width, y1 = y0 + r.size.height, d = radius;
+  cairo_new_sub_path(cr);
+  if (corners & kCALayerMinXMinYCorner) cairo_arc(cr, x0 + d, y0 + d, d, M_PI, 1.5 * M_PI);
+  else cairo_line_to(cr, x0, y0);
+  if (corners & kCALayerMaxXMinYCorner) cairo_arc(cr, x1 - d, y0 + d, d, -M_PI / 2, 0);
+  else cairo_line_to(cr, x1, y0);
+  if (corners & kCALayerMaxXMaxYCorner) cairo_arc(cr, x1 - d, y1 - d, d, 0, M_PI / 2);
+  else cairo_line_to(cr, x1, y1);
+  if (corners & kCALayerMinXMaxYCorner) cairo_arc(cr, x0 + d, y1 - d, d, M_PI / 2, M_PI);
+  else cairo_line_to(cr, x0, y1);
+  cairo_close_path(cr);
+}
+
+// Fills cr's path with a colour or a pattern colour.
+static void fillPath(cairo_t *cr, CGColorRef color, double alpha) {
+  CGFloat c[4];
+  if (ApxCGColorGetRGBA(color, c)) {
+    cairo_set_source_rgba(cr, c[0], c[1], c[2], c[3] * alpha);
+    cairo_fill(cr);
+    return;
+  }
+  cairo_save(cr);
+  cairo_clip(cr);
+  ApxCairoSetSource(cr, color);
+  cairo_paint_with_alpha(cr, alpha);
+  cairo_restore(cr);
+}
+
+// ---- Contents ----
+static void drawPart(cairo_t *cr, cairo_surface_t *s, CGRect src, CGRect dst, double alpha, int filter) {
+  if (dst.size.width <= 0 || dst.size.height <= 0 || src.size.width <= 0 || src.size.height <= 0) return;
+  cairo_matrix_t m;
+  double sx = src.size.width / dst.size.width, sy = src.size.height / dst.size.height;
+  cairo_matrix_init(&m, sx, 0, 0, sy, src.origin.x - dst.origin.x * sx, src.origin.y - dst.origin.y * sy);
+  cairo_pattern_t *p = cairo_pattern_create_for_surface(s);
+  cairo_pattern_set_matrix(p, &m);
+  cairo_pattern_set_filter(p, filter);
+  cairo_pattern_set_extend(p, CAIRO_EXTEND_PAD);
+  cairo_set_source(cr, p);
+  cairo_pattern_destroy(p);
+  cairo_rectangle(cr, dst.origin.x, dst.origin.y, dst.size.width, dst.size.height);
+  if (alpha >= 1) {
+    cairo_fill(cr);
+  } else {
+    cairo_save(cr);
+    cairo_clip(cr);
+    cairo_paint_with_alpha(cr, alpha);
+    cairo_restore(cr);
+  }
+}
+static cairo_surface_t *surfaceOf(CALayer *p) {
+  if (p->_contents) {
+    if (CFGetTypeID((__bridge CFTypeRef)p->_contents) != CGImageGetTypeID()) return NULL;
+    return ApxCGImageGetSurface((__bridge CGImageRef)p->_contents);
+  }
+  return p->_backing;
+}
+static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alpha) {
+  const ApxLayerValues *v = &p->_v;
+  double w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), scale = v->contentsScale ?: 1;
+  CGRect src = CGRectMake(v->contentsRect.origin.x * w, v->contentsRect.origin.y * h, v->contentsRect.size.width * w,
+                          v->contentsRect.size.height * h);
+  CGRect b = v->bounds, dst = b;
+  CGSize own = CGSizeMake(src.size.width / scale, src.size.height / scale);
+  NSString *g = p->_contentsGravity;
+  if (!g || [g isEqualToString:kCAGravityResize]) {
+    // A backing store is a whole number of pixels: do not squeeze the last one.
+    if (!p->_contents && fabs(own.width - b.size.width) * scale < 1 && fabs(own.height - b.size.height) * scale < 1) {
+      dst.size = own;
+    }
+  } else if ([g isEqualToString:kCAGravityResizeAspect] || [g isEqualToString:kCAGravityResizeAspectFill]) {
+    double kx = b.size.width / own.width, ky = b.size.height / own.height;
+    double k = [g isEqualToString:kCAGravityResizeAspect] ? fmin(kx, ky) : fmax(kx, ky);
+    dst.size = CGSizeMake(own.width * k, own.height * k);
+    dst.origin.x += (b.size.width - dst.size.width) / 2;
+    dst.origin.y += (b.size.height - dst.size.height) / 2;
+  } else {
+    // The names are for y up, as in the documentation of the Mac: UIKit's top is Core Animation's bottom.
+    double fx = [g hasSuffix:@"eft"] ? 0 : [g hasSuffix:@"ight"] ? 1 : 0.5;
+    double fy = [g hasPrefix:@"bottom"] ? 0 : [g hasPrefix:@"top"] ? 1 : 0.5;
+    dst.size = own;
+    dst.origin.x += (b.size.width - own.width) * fx;
+    dst.origin.y += (b.size.height - own.height) * fy;
+  }
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  double shrink = src.size.width / fmax(1e-6, dst.size.width * hypot(m.xx, m.yx));
+  int filter = [p->_magnificationFilter isEqualToString:kCAFilterNearest] && shrink <= 1 ? CAIRO_FILTER_NEAREST
+               : shrink > 1.5                                                            ? CAIRO_FILTER_GOOD
+                                                                                         : CAIRO_FILTER_BILINEAR;
+  CGRect c = v->contentsCenter;
+  if (c.size.width >= 1 && c.size.height >= 1) {
+    drawPart(cr, s, src, dst, alpha, filter);
+    return;
+  }
+  // Nine parts: the corners keep their size.
+  double sx[4] = {0, c.origin.x * src.size.width, (c.origin.x + c.size.width) * src.size.width, src.size.width};
+  double sy[4] = {0, c.origin.y * src.size.height, (c.origin.y + c.size.height) * src.size.height, src.size.height};
+  double dx[4] = {0, sx[1] / scale, dst.size.width - (sx[3] - sx[2]) / scale, dst.size.width};
+  double dy[4] = {0, sy[1] / scale, dst.size.height - (sy[3] - sy[2]) / scale, dst.size.height};
+  for (int j = 0; j < 3; j++) {
+    for (int i = 0; i < 3; i++) {
+      drawPart(cr, s, CGRectMake(src.origin.x + sx[i], src.origin.y + sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j]),
+               CGRectMake(dst.origin.x + dx[i], dst.origin.y + dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]), alpha, filter);
+    }
+  }
+}
+
+// ---- Shadow ----
+static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
+  cairo_t *cr = pen->cr;
+  const ApxLayerValues *v = &p->_v;
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  double scale = sqrt(fabs(m.xx * m.yy - m.xy * m.yx)), sigma = fmax(0, v->shadowRadius);
+  if (scale <= 0 || scale > 64) return;
+  BOOL solid = !p->_shadowPath && alphaOf(p->_backgroundColor) > 0;
+  CGRect shape = v->bounds;
+  if (p->_shadowPath) {
+    shape = CGPathGetBoundingBox(p->_shadowPath);
+  } else if (!solid) {
+    // The shape is that of everything the layer draws; sublayers may reach out of the bounds.
+    double x0, y0, x1, y1;
+    cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+    CGRect reach = v->bounds;
+    for (CALayer *s in layer->_sublayers) {
+      if (!s->_v.hidden) reach = CGRectUnion(reach, CGRectApplyAffineTransform(s->_v.bounds, ApxLayerToParent(s)));
+    }
+    shape = CGRectIntersection(reach, CGRectInset(CGRectMake(x0, y0, x1 - x0, y1 - y0), -4 * sigma, -4 * sigma));
+  }
+  if (CGRectIsNull(shape) || CGRectIsInfinite(shape) || CGRectIsEmpty(shape)) return;
+  double pad = ceil(3 * sigma * scale) + 1;
+  int w = (int)ceil(shape.size.width * scale + 2 * pad), h = (int)ceil(shape.size.height * scale + 2 * pad);
+  if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return;
+  double key[8] = {w, h, scale, sigma, v->cornerRadius, v->maskedCorners, shape.origin.x - v->bounds.origin.x,
+                   shape.origin.y - v->bounds.origin.y};
+  BOOL cached = solid || p->_shadowPath;
+  cairo_surface_t *s = NULL;
+  if (cached && layer->_shadowCache && memcmp(key, layer->_shadowKey, sizeof key) == 0) {
+    s = cairo_surface_reference(layer->_shadowCache);
+  } else {
+    s = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
+    cairo_t *c = cairo_create(s);
+    cairo_translate(c, pad, pad);
+    cairo_scale(c, scale, scale);
+    cairo_translate(c, -shape.origin.x, -shape.origin.y);
+    if (p->_shadowPath) {
+      ApxCairoAddPath(c, p->_shadowPath);
+      cairo_fill(c);
+    } else if (solid) {
+      addOutline(c, v->bounds, v->cornerRadius, v->maskedCorners);
+      cairo_fill(c);
+    } else {
+      Pen inner = {c, pen->now, pen->presentation};
+      float opacity = p->_v.shadowOpacity;
+      p->_v.shadowOpacity = 0;
+      drawBody(&inner, layer, p, 1);
+      p->_v.shadowOpacity = opacity;
+    }
+    cairo_destroy(c);
+    cairo_surface_flush(s);
+    if (sigma > 0) ApxBlurA8(s, sigma * scale);
+    if (cached) {
+      if (layer->_shadowCache) cairo_surface_destroy(layer->_shadowCache);
+      layer->_shadowCache = cairo_surface_reference(s);
+      memcpy(layer->_shadowKey, key, sizeof key);
+    }
+  }
+  CGFloat color[4];
+  ApxCGColorGetRGBA(p->_shadowColor, color);
+  double a = color[3] * v->shadowOpacity * alpha * (solid ? alphaOf(p->_backgroundColor) : 1);
+  cairo_save(cr);
+  cairo_translate(cr, shape.origin.x + v->shadowOffset.width, shape.origin.y + v->shadowOffset.height);
+  cairo_scale(cr, 1 / scale, 1 / scale);
+  cairo_set_source_rgba(cr, color[0], color[1], color[2], fmin(1, a));
+  cairo_mask_surface(cr, s, -pad, -pad);
+  cairo_restore(cr);
+  cairo_surface_destroy(s);
+}
+
+// ---- Sublayers ----
+static void drawSublayers(Pen *pen, CALayer *layer, double alpha) {
+  NSArray<CALayer *> *subs = ApxLayerSorted(layer);
+  if (!subs.count) return;
+  if (![layer isKindOfClass:[CAReplicatorLayer class]]) {
+    for (CALayer *s in subs) drawLayer(pen, s, alpha);
+    return;
+  }
+  CALayer *shown = pen->presentation ? ApxLayerForRender(layer, pen->now) : layer;
+  CAReplicatorLayer *r = (CAReplicatorLayer *)shown;
+  CGRect b = r.bounds;
+  CATransform3D t = r.instanceTransform;
+  NSInteger n = r.instanceCount;
+  double cx = b.origin.x + b.size.width * r.anchorPoint.x, cy = b.origin.y + b.size.height * r.anchorPoint.y;
+  double start = pen->now, a = r.instanceColor ? alphaOf(r.instanceColor) : 1;
+  cairo_save(pen->cr);
+  for (NSInteger i = 0; i < n; i++) {
+    pen->now = start - i * r.instanceDelay;
+    double shownAlpha = fmin(1, a + i * r.instanceAlphaOffset);
+    if (shownAlpha > 0) {
+      for (CALayer *s in subs) drawLayer(pen, s, alpha * shownAlpha);
+    }
+    cairo_matrix_t m;
+    cairo_matrix_init(&m, t.m11, t.m12, t.m21, t.m22, t.m41, t.m42);
+    if (fabs(t.m11 * t.m22 - t.m12 * t.m21) < 1e-9) break;
+    cairo_translate(pen->cr, cx, cy);
+    cairo_transform(pen->cr, &m);
+    cairo_translate(pen->cr, -cx, -cy);
+  }
+  pen->now = start;
+  cairo_restore(pen->cr);
+}
+
+// What the layer itself shows, in its own coordinates. `p` has the animated values, `layer` the tree.
+static void drawParts(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
+  cairo_t *cr = pen->cr;
+  const ApxLayerValues *v = &p->_v;
+  CGRect b = v->bounds;
+  BOOL rounded = v->cornerRadius > 0, sized = b.size.width > 0 && b.size.height > 0;
+  cairo_surface_t *s = surfaceOf(p);
+  BOOL own = [p _apxHasOwnContent];
+  if (v->masksToBounds) {
+    if (!sized) return;
+    if (!rounded || s || own || layer->_sublayers.count) {
+      addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+      cairo_clip(cr);
+    }
+  } else if (v->shadowOpacity > 0 && alphaOf(p->_shadowColor) > 0) {
+    drawShadow(pen, layer, p, alpha);
+  }
+  if (sized && alphaOf(p->_backgroundColor) > 0) {
+    addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+    fillPath(cr, p->_backgroundColor, alpha);
+  }
+  if (s && sized) drawContents(cr, p, s, alpha);
+  if (own) {
+    cairo_save(cr);
+    if (rounded && !v->masksToBounds && [p isKindOfClass:[CAGradientLayer class]]) {
+      addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+      cairo_clip(cr);
+    }
+    [p _apxDrawContentInCairo:cr alpha:alpha];
+    cairo_restore(cr);
+  }
+  drawSublayers(pen, layer, alpha);
+  if (sized && v->borderWidth > 0 && alphaOf(p->_borderColor) > 0) {
+    double w = fmin(v->borderWidth, fmin(b.size.width, b.size.height) / 2);
+    addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+    addOutline(cr, CGRectInset(b, w, w), fmax(0, v->cornerRadius - w), v->maskedCorners);
+    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+    fillPath(cr, p->_borderColor, alpha);
+    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_WINDING);
+  }
+}
+
+// How many things are drawn on top of each other: with one, its opacity can go straight into its colour.
+static int overlapping(CALayer *layer, CALayer *p) {
+  int n = (alphaOf(p->_backgroundColor) > 0) + (surfaceOf(p) != NULL) + ([p _apxHasOwnContent] ? 1 : 0) +
+          (p->_v.borderWidth > 0 && alphaOf(p->_borderColor) > 0) + (p->_v.shadowOpacity > 0 && !p->_v.masksToBounds);
+  for (CALayer *s in layer->_sublayers) n += !s->_v.hidden && s->_v.opacity > 0;
+  return n;
+}
+
+static void drawImage(cairo_t *cr, id image, CGRect b, double alpha) {
+  cairo_surface_t *s = image ? ApxCGImageGetSurface((__bridge CGImageRef)image) : NULL;
+  if (!s) return;
+  CGRect src = CGRectMake(0, 0, cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
+  drawPart(cr, s, src, b, alpha, CAIRO_FILTER_BILINEAR);
+}
+static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t, double u, double alpha) {
+  cairo_t *cr = pen->cr;
+  CGRect b = p->_v.bounds;
+  NSString *type = t.type, *from = t.subtype;
+  if (t->_apxFlip) {
+    double c = cos(M_PI * u), k = fmax(1e-3, fabs(c)), x = CGRectGetMidX(b), y = CGRectGetMidY(b);
+    cairo_translate(cr, x, y);
+    if (t->_apxFlip <= 2) cairo_scale(cr, k, 1);
+    else cairo_scale(cr, 1, k);
+    cairo_translate(cr, -x, -y);
+    if (c > 0) drawImage(cr, t->_apxFrom, b, alpha);
+    else drawParts(pen, layer, p, alpha);
+    return;
+  }
+  if ([type isEqualToString:kCATransitionPush] || [type isEqualToString:kCATransitionMoveIn] ||
+      [type isEqualToString:kCATransitionReveal]) {
+    double dx = 0, dy = 0;
+    if ([from isEqualToString:kCATransitionFromRight]) dx = b.size.width;
+    else if ([from isEqualToString:kCATransitionFromTop]) dy = b.size.height;  // y up in the constants' names
+    else if ([from isEqualToString:kCATransitionFromBottom]) dy = -b.size.height;
+    else dx = -b.size.width;
+    BOOL reveal = [type isEqualToString:kCATransitionReveal], push = [type isEqualToString:kCATransitionPush];
+    CGRect old = b;
+    if (reveal || push) old = CGRectOffset(b, -dx * u, -dy * u);
+    cairo_rectangle(cr, b.origin.x, b.origin.y, b.size.width, b.size.height);
+    cairo_clip(cr);
+    if (!reveal) drawImage(cr, t->_apxFrom, old, alpha);
+    cairo_save(cr);
+    if (!reveal) cairo_translate(cr, dx * (1 - u), dy * (1 - u));
+    drawParts(pen, layer, p, alpha);
+    cairo_restore(cr);
+    if (reveal) drawImage(cr, t->_apxFrom, old, alpha);
+    return;
+  }
+  cairo_push_group(cr);
+  cairo_push_group(cr);
+  drawParts(pen, layer, p, 1);
+  cairo_pop_group_to_source(cr);
+  cairo_paint_with_alpha(cr, u);
+  cairo_set_operator(cr, CAIRO_OPERATOR_ADD);
+  drawImage(cr, t->_apxFrom, b, 1 - u);
+  cairo_pop_group_to_source(cr);
+  cairo_paint_with_alpha(cr, alpha);
+}
+
+static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
+  cairo_t *cr = pen->cr;
+  CALayer *mask = p->_mask;
+  double u;
+  CATransition *t = pen->presentation && layer->_anims.count ? ApxLayerTransition(layer, pen->now, &u) : nil;
+  if (mask) {
+    if (mask->_v.hidden) return;
+    cairo_push_group(cr);
+    if (t) drawTransition(pen, layer, p, t, u, 1);
+    else drawParts(pen, layer, p, 1);
+    cairo_pattern_t *body = cairo_pop_group(cr);
+    cairo_push_group_with_content(cr, CAIRO_CONTENT_ALPHA);
+    drawLayer(pen, mask, alpha);
+    cairo_pattern_t *shape = cairo_pop_group(cr);
+    cairo_set_source(cr, body);
+    cairo_mask(cr, shape);
+    cairo_pattern_destroy(body);
+    cairo_pattern_destroy(shape);
+    return;
+  }
+  if (t) {
+    drawTransition(pen, layer, p, t, u, alpha);
+    return;
+  }
+  if (alpha < 1 && p->_v.allowsGroupOpacity && overlapping(layer, p) > 1) {
+    if (p->_v.masksToBounds) {  // keeps the group small
+      CGRect b = p->_v.bounds;
+      cairo_rectangle(cr, b.origin.x, b.origin.y, b.size.width, b.size.height);
+      cairo_clip(cr);
+    }
+    cairo_push_group(cr);
+    drawParts(pen, layer, p, 1);
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, alpha);
+    return;
+  }
+  drawParts(pen, layer, p, alpha);
+}
+
+static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
+  CALayer *p = pen->presentation ? ApxLayerForRender(layer, pen->now) : layer;
+  const ApxLayerValues *v = &p->_v;
+  if (v->hidden || v->opacity <= 0.001) return;
+  CGAffineTransform t = ApxLayerToParent(p);
+  double det = t.a * t.d - t.b * t.c;
+  if (fabs(det) < 1e-9 || (!v->doubleSided && det < 0)) return;
+  cairo_t *cr = pen->cr;
+  cairo_save(cr);
+  cairo_matrix_t m;
+  cairo_matrix_init(&m, t.a, t.b, t.c, t.d, t.tx, t.ty);
+  cairo_transform(cr, &m);
+  if (v->masksToBounds || !layer->_sublayers.count) {
+    double x0, y0, x1, y1, d = v->shadowOpacity > 0 ? 3 * v->shadowRadius + fmax(fabs(v->shadowOffset.width),
+                                                                                  fabs(v->shadowOffset.height)) : 0;
+    cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+    CGRect b = v->bounds;
+    BOOL free = !v->masksToBounds && ([p _apxHasOwnContent] || p->_shadowPath);
+    if (!free && (b.origin.x - d >= x1 || b.origin.y - d >= y1 || CGRectGetMaxX(b) + d <= x0 || CGRectGetMaxY(b) + d <= y0)) {
+      cairo_restore(cr);
+      return;
+    }
+  }
+  drawBody(pen, layer, p, alpha * v->opacity);
+  cairo_restore(cr);
+}
+
+void ApxCARenderRoots(cairo_t *cr, double scale) {
+  Pen pen = {cr, apx_now(), YES};
+  cairo_save(cr);
+  cairo_scale(cr, scale, scale);
+  for (CALayer *root in ApxCARoots ? ApxCARoots() : nil) drawLayer(&pen, root, 1);
+  cairo_restore(cr);
+}
+void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation) {
+  Pen pen = {cr, apx_now(), presentation};
+  CALayer *model = layer->_model ?: layer;
+  drawBody(&pen, model, layer->_model ? layer : presentation ? ApxLayerForRender(model, pen.now) : model, 1);
+}
+CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) {
+  if (scale <= 0) {
+    int w, h;
+    ApxScreenSize(&w, &h, &scale);
+  }
+  int w = (int)ceil(rect.size.width * scale), h = (int)ceil(rect.size.height * scale);
+  if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return NULL;
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_t *cr = cairo_create(s);
+  cairo_scale(cr, scale, scale);
+  cairo_translate(cr, -rect.origin.x, -rect.origin.y);
+  ApxCARenderLayer(layer, cr, scale, presentation);
+  cairo_destroy(cr);
+  cairo_surface_flush(s);
+  CGImageRef image = ApxCGImageCreateWithSurface(s);
+  cairo_surface_destroy(s);
+  return image;
+}
