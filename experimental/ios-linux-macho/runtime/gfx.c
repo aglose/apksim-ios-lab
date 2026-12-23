@@ -899,7 +899,8 @@ static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
     }
     at += 12 + (size_t)n;
   }
-  if (!raw || !z.total_out) goto done;
+  // As cairo gives nothing for a PNG that is cut off: frameworks/ImageIO/Png.c then draws all the rows that came.
+  if (!raw || !z.total_out || !ended) goto done;
   surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
   if (cairo_surface_status(surface)) {
     cairo_surface_destroy(surface);
@@ -919,7 +920,7 @@ static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
     const uint8_t *above = NULL;
     for (uint32_t y = sy; y < h; y += iy) {
       if ((size_t)(end - in) < row + 1 || !unfilter(in + 1, above, row, bpp, in[0]))
-        goto drawn;  // cut short: keep what there is
+        goto drawn;  // damaged: keep what there is
       above = in + 1;
       const uint8_t *p = in + 1;
       for (uint32_t x = sx; x < w; x += ix, p += bpp) {
