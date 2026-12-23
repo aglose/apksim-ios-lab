@@ -29,6 +29,7 @@ typedef NS_ENUM(NSInteger, UIDeviceBatteryState) {
 @property(nonatomic, readonly) UIUserInterfaceIdiom userInterfaceIdiom;
 - (void)playInputClick;
 @end
+// An input view that answers YES may click: -[UIDevice playInputClick].
 @protocol UIInputViewAudioFeedback <NSObject>
 @optional
 @property(nonatomic, readonly) BOOL enableInputClicksWhenVisible;

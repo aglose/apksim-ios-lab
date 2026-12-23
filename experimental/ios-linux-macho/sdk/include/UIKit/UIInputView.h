@@ -11,11 +11,6 @@ typedef NS_ENUM(NSInteger, UIInputViewStyle) {
 @property (nonatomic, readonly) UIInputViewStyle inputViewStyle;
 @property (nonatomic) BOOL allowsSelfSizing;  // as high as its constraints say
 @end
-// An input view that answers YES may click: -[UIDevice playInputClick].
-@protocol UIInputViewAudioFeedback <NSObject>
-@optional
-@property (nonatomic, readonly) BOOL enableInputClicksWhenVisible;
-@end
 @interface UIInputViewController : UIViewController
 @property (nonatomic, strong) UIInputView *inputView;  // the controller's view
 @property (nonatomic, copy) NSString *primaryLanguage;

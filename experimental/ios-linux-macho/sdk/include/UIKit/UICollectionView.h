@@ -192,8 +192,4 @@ typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__
 @property (nonatomic, readonly) UIContextMenuInteraction *contextMenuInteraction;
 @property (nonatomic) UICollectionViewReorderingCadence reorderingCadence;
 @end
-@interface NSIndexPath (UICollectionViewAdditions)
-+ (instancetype)indexPathForItem:(NSInteger)item inSection:(NSInteger)section;
-@property (nonatomic, readonly) NSInteger item;
-@end
 #endif

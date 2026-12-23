@@ -66,7 +66,7 @@ FOUNDATION_EXPORT UTType
     *const UTTypeAppleScript, *const UTTypeOSAScript, *const UTTypeOSAScriptBundle, *const UTTypeWebArchive,
     *const UTTypeUSD, *const UTTypeRealityFile, *const UTTypeSceneKitScene, *const UTTypeARReferenceObject,
     *const UTTypeAHAP, *const UTTypeAppleProtectedMPEG4Video, *const UTTypeAppleArchive, *const UTTypeInternetShortcut,
-    *const UTTypePKCS12, *const UTTypeX509Certificate, *const UTTypePluginBundle, *const UTTypeSpotlightImporter,
+    *const UTTypePKCS12, *const UTTypePluginBundle, *const UTTypeSpotlightImporter,
     *const UTTypeQuickLookGenerator, *const UTTypeXPCService, *const UTTypeApplicationExtension,
     *const UTTypeUnixExecutable, *const UTTypeEXE, *const UTTypeSystemPreferencesPane;
 @interface NSString (UTAdditions)

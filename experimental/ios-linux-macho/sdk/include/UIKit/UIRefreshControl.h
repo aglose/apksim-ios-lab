@@ -12,7 +12,4 @@
 - (void)beginRefreshing;
 - (void)endRefreshing;
 @end
-@interface UIScrollView (UIRefreshControl)
-@property (nonatomic, strong) UIRefreshControl *refreshControl;
-@end
 #endif
