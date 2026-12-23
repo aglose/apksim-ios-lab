@@ -168,7 +168,7 @@ def run():
     if "-v" in sys.argv:
         print(text)
     for name in CHECKS:
-        rc, text = launch(app=DIR / f"{name}.app")
+        rc, text = launch(app=DIR / f"{name}.app", **({"MALLOC_PERTURB_": "165"} if name == "StressCheck" else {}))  # freed memory is overwritten
         check(name, rc == 0 and " 0 failed" in text and "gap:" not in text, f"status {rc}\n{text}")
     for name, kind, wants in CRASHES:
         rc, text = launch(app=DIR / f"{name}.app", HOSTCHECK_CRASH=kind)

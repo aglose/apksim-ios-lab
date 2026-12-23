@@ -483,6 +483,8 @@ typedef struct {
   int file, gid;   // file -1: a box
   double size;     // of the glyph, in user space
   uint32_t ch;
+  cairo_font_face_t *face;  // both for text_out, which draws without the lock: `files` can move meanwhile
+  int slant;                // the font has no italic: draw it oblique
 } Placed;
 
 // Places text on one line. out has room for n entries; returns their number, total width in *width.
@@ -599,8 +601,11 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
   double width;
   pthread_mutex_lock(&lock);
   size_t count = shape(f, size, text, n, placed, &width);
-  for (size_t i = 0; i < count; i++)
-    if (placed[i].file >= 0 && !cairo_face(placed[i].file)) placed[i].file = -1;
+  for (size_t i = 0; i < count; i++) {
+    int file = placed[i].file;
+    placed[i].face = file >= 0 ? cairo_face(file) : NULL;
+    placed[i].slant = placed[i].face && f->slant && !files[file].italic && !files[file].color;
+  }
   cairo_font_options_t *options = font_options();
   pthread_mutex_unlock(&lock);
 
@@ -608,7 +613,7 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
   if (!path) cairo_new_path(cr);
   cairo_set_font_options(cr, options);
   for (size_t i = 0; i < count;) {
-    if (placed[i].file < 0) {
+    if (!placed[i].face) {
       if (path) {
         cairo_rectangle(cr, x + placed[i].x, baseline - size * 0.7, size * 0.5, size * 0.7);
       } else {
@@ -621,14 +626,15 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
       i++;
       continue;
     }
-    int file = placed[i].file, k = 0;
+    cairo_font_face_t *face = placed[i].face;
+    int slant = placed[i].slant, k = 0;
     double gsize = placed[i].size;
-    for (; i < count && k < STACK_GLYPHS && placed[i].file == file && placed[i].size == gsize; i++, k++)
+    for (; i < count && k < STACK_GLYPHS && placed[i].face == face && placed[i].size == gsize; i++, k++)
       run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline};
     cairo_matrix_t m;
     cairo_matrix_init_scale(&m, gsize, gsize);
-    if (f->slant && !files[file].italic && !files[file].color) m.xy = -0.21 * gsize;
-    cairo_set_font_face(cr, files[file].cairo);
+    if (slant) m.xy = -0.21 * gsize;
+    cairo_set_font_face(cr, face);
     cairo_set_font_matrix(cr, &m);
     if (path)
       cairo_glyph_path(cr, run, k);
