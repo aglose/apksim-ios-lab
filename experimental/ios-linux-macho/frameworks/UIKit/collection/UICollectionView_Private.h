@@ -50,10 +50,8 @@
   UILongPressGestureRecognizer *_movePress;
   UIPanGestureRecognizer *_swipePan;
   UICollectionViewListCell *_swiped;
-  ApxSwipeActions *_swipeButtons[2];  // leading, trailing
   double _swipeFrom;
 }
-- (void)_apxSuggestBackground:(UIColor *)color;
 - (void)_apxUpdateSight;
 - (void)_apxPut:(UICollectionReusableView *)v at:(UICollectionViewLayoutAttributes *)a;
 - (UICollectionViewLayoutAttributes *)_apxPlaceOf:(id)key;
@@ -71,6 +69,5 @@
 - (void)_apxMenuNeeded;
 - (void)_apxDropSelection;
 - (void)_apxMovePress:(UILongPressGestureRecognizer *)press;
-- (void)_apxSwipesNeeded;
 - (void)_apxCloseSwipe:(BOOL)animated;
 @end
