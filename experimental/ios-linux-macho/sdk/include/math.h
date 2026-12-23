@@ -12,6 +12,7 @@
 #define M_SQRT1_2 0.707106781186547524401
 #define HUGE_VAL __builtin_huge_val()
 #define HUGE_VALF __builtin_huge_valf()
+#define HUGE 0x1.fffffep+127f
 #define INFINITY __builtin_inff()
 #define NAN __builtin_nanf("")
 #ifndef __cplusplus  // functions there, from <cmath>
