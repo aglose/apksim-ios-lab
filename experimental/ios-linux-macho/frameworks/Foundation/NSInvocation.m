@@ -267,9 +267,9 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
   f.sp = stack;
   for (NSUInteger i = 0; i < _sig->_count; i++) to_registers(&_sig->_args[i], _values[i], &f, stack);
   if (_sig->_result.by_address) f.x[8] = (uint64_t)_return;
-  void *code = (void *)objc_msgSend;
-  if (_sig->_count && !strncmp(_sig->_args[0].type, "@?", 2)) code = ((void **)target)[2];  // a block's signature: its function
-  apx_invoke(code, &f, _sig->_stack);
+  // With the signature of a block the target is the block, and there is no selector.
+  BOOL block = _sig->_count && !strncmp(_sig->_args[0].type, "@?", 2);
+  apx_invoke(block ? ((void **)target)[2] : (void *)objc_msgSend, &f, _sig->_stack);
   free(stack);
   const Place *r = &_sig->_result;
   if (r->fregs) for (int i = 0; i < r->fregs; i++) memcpy(_return + i * r->fsize, &f.q[i], (size_t)r->fsize);
