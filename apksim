@@ -1009,11 +1009,12 @@ fi
 if [[ -n "$IOS_TARGET" ]]; then
   if [[ "$IOS_TARGET" == /* ]]; then IOS_PATH="$IOS_TARGET"; else IOS_PATH="$PWD/${IOS_TARGET#./}"; fi
   [[ -e "$IOS_PATH" ]] || { echo "[apksim] no such iOS bundle: $IOS_TARGET" >&2; exit 2; }
+  [[ -z "${TEST_RUN:-}" ]] || { echo "[apksim] --instrument runs Android tests: it cannot run an iOS app's" >&2; exit 2; }
   IOS_RUN_ARGS=(--state "$STATE" --ios-profile "${IOS_PROFILE:-diet}")
   [[ -n "${IOS_DEVICE:-}" ]] && IOS_RUN_ARGS+=(--ios-device "$IOS_DEVICE")
   [[ -n "${IOS_NET_PROXY:-}" ]] && IOS_RUN_ARGS+=(--ios-net-proxy "$IOS_NET_PROXY")
   [[ -n "${IOS_CA_CERT:-}" ]] && IOS_RUN_ARGS+=(--ios-ca-cert "$IOS_CA_CERT")
-  IOS_BIO=""
+  IOS_BIO="" IOS_IGNORED=""
   for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
     case "$e" in
       -Dapksim.control=*) IOS_RUN_ARGS+=(--control "${e#*=}") ;;
@@ -1036,8 +1037,17 @@ if [[ -n "$IOS_TARGET" ]]; then
         IOS_SHOT="${e#*=}"; [[ "$IOS_SHOT" == /* ]] || IOS_SHOT="$PWD/${IOS_SHOT#./}"
         IOS_RUN_ARGS+=(--shot "$IOS_SHOT") ;;
       -Dapksim.exitAfterFirstFrame=true) IOS_RUN_ARGS+=(--exit-after-first-frame) ;;
+      -Dapksim.network=*)
+        echo "[apksim] --network record|replay is Android-only: for an iOS app, pass --ios-net-proxy HOST:PORT" >&2; exit 2 ;;
+      -Dapksim.noAutofill=*) ;;  # mcp.py's and crawl.py's default
+      *) e="${e#-Dapksim.}"; e="${e%%=*}"; e="${e%%.*}"
+        [[ "$IOS_IGNORED " == *" $e "* ]] || IOS_IGNORED+=" $e" ;;
     esac
   done
+  [[ -n "${PROFILE_FILE:-}" ]] && IOS_IGNORED+=" record-profile"
+  [[ -n "${NET_HOSTS:-}" ]] && IOS_IGNORED+=" network-host"
+  # Names only: a value can be a secret.
+  [[ -z "$IOS_IGNORED" ]] || echo "[apksim] options without effect on an iOS app:$IOS_IGNORED" >&2
   [[ -n "$IOS_BIO" ]] && IOS_RUN_ARGS+=(--biometrics "$IOS_BIO")
   [[ -n "${WINDOW_MODE:-}" ]] && IOS_RUN_ARGS+=(--window "$WINDOW_MODE")
   [[ -n "${NO_NET:-}" ]] && IOS_RUN_ARGS+=(--no-network)

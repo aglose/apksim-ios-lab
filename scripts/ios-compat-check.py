@@ -467,6 +467,23 @@ def check_launcher_routing(fixtures, tmp):
     assert "--ios-backend" in got["argv"] and got["argv"][got["argv"].index("--ios-backend") + 1] == "auto", got
     assert "--ios-profile" in got["argv"] and got["argv"][got["argv"].index("--ios-profile") + 1] == "diet", got
 
+    # Options only the Android runtime implements: refused when the run would not be what was asked for, else named
+    har = tmp / "x.har"
+    har.write_text("{}")
+    for refused in (["--instrument", str(tmp / "test.apk")], ["--network", "replay", str(har)]):
+        r = subprocess.run([launcher, *refused, str(fixtures["app_zip"])],
+                           capture_output=True, text=True, env=env, cwd=tmp)
+        assert r.returncode == 2 and not r.stdout and refused[0] in r.stderr, (refused, r)
+    r = subprocess.run([launcher, "--headless", "--no-autofill", "--audio", "off", "--setting", "secure:tok=s3cret",
+                        "--network-profile", "offline", str(fixtures["app_zip"])],
+                       capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0 and "--headless" in json.loads(r.stdout)["argv"], r
+    assert "without effect on an iOS app: audio setting networkProfile" in r.stderr, r.stderr
+    assert "s3cret" not in r.stderr and "headless" not in r.stderr and "noAutofill" not in r.stderr, r.stderr
+    r = subprocess.run([launcher, "--headless", str(fixtures["app_zip"])],
+                       capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0 and not r.stderr, r
+
     # Validation errors on bad iOS flags
     for bad_args in (
         ["--ios-backend", "bogus", str(fixtures["dev_ipa"])],
