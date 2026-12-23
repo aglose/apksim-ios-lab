@@ -56,19 +56,33 @@ NSString *apksim_shim_input_last_down(void) {
   return [NSString stringWithFormat:@"%d,%d", x, y];
 }
 
-// Finds the topmost visible window and converts device pixels to UIKit points.
+// Converts device pixels of the captured frame to a window's points.
+static CGPoint point_in_window(UIWindow *win, double px, double py) {
+  CGFloat scale = apksim_shim_display_scale(win);
+  CGPoint off = apksim_shim_window_offset(win);
+  return CGPointMake((CGFloat)(px / scale) - off.x, (CGFloat)(py / scale) - off.y);
+}
+
+// Finds the window a touch at (px, py) lands in and converts device pixels to its points: the key window, or an app
+// window drawn above it (an alert's or an overlay's own window) that has a view there.
 static UIWindow *resolve_window_and_point(double px, double py, CGPoint *ptOut) {
   UIWindow *win = apksim_shim_key_window();
-  if (!win) {
-    NSArray<UIWindow *> *wins = apksim_shim_all_windows(YES);
-    win = wins.lastObject;
-  }
   if (!win) return nil;
-  CGFloat scale = apksim_shim_display_scale(win);
-  if (ptOut) {
-    ptOut->x = (CGFloat)(px / scale);
-    ptOut->y = (CGFloat)(py / scale);
+  for (UIWindow *w in [apksim_shim_all_windows(YES) reverseObjectEnumerator]) {
+    if (w == win) break;
+    // UIKit's own windows (text effects, keyboard) cover the whole screen and are left out.
+    NSString *cls = NSStringFromClass([w class]) ?: @"";
+    if (w.windowScene != win.windowScene || [cls hasPrefix:@"UITextEffects"] ||
+        [cls hasPrefix:@"UIRemoteKeyboard"] || [cls hasPrefix:@"_UI"]) {
+      continue;
+    }
+    UIView *hit = [w hitTest:point_in_window(w, px, py) withEvent:nil];
+    if (hit && hit != w) {
+      win = w;
+      break;
+    }
   }
+  if (ptOut) *ptOut = point_in_window(win, px, py);
   return win;
 }
 
@@ -335,19 +349,27 @@ static BOOL fallback_tap_in_window(UIWindow *window, CGPoint pt) {
   return NO;
 }
 
-static UIScrollView *find_scroll_view_at(UIWindow *window, CGPoint pt) {
+// The innermost scroll view at pt with content to scroll along the axis (a carousel's row inside a list does not take
+// a vertical scroll), else the innermost one.
+static UIScrollView *find_scroll_view_at(UIWindow *window, CGPoint pt, BOOL vertical) {
   UIView *hit = [window hitTest:pt withEvent:nil];
+  UIScrollView *innermost = nil;
   for (UIView *v = hit; v != nil; v = v.superview) {
     if ([v isKindOfClass:[UIScrollView class]]) {
       UIScrollView *sv = (UIScrollView *)v;
-      if (sv.scrollEnabled) return sv;
+      if (!sv.scrollEnabled) continue;
+      UIEdgeInsets inset = sv.adjustedContentInset;
+      CGFloat room = vertical ? sv.contentSize.height + inset.top + inset.bottom - sv.bounds.size.height
+                              : sv.contentSize.width + inset.left + inset.right - sv.bounds.size.width;
+      if (room > 0.5) return sv;
+      if (!innermost) innermost = sv;
     }
   }
-  return nil;
+  return innermost;
 }
 
 static BOOL fallback_scroll_in_window(UIWindow *window, CGPoint startPt, CGFloat dx, CGFloat dy) {
-  UIScrollView *sv = find_scroll_view_at(window, startPt);
+  UIScrollView *sv = find_scroll_view_at(window, startPt, fabs(dy) >= fabs(dx));
   if (!sv) return NO;
   CGPoint off = sv.contentOffset;
   UIEdgeInsets inset = sv.adjustedContentInset;
@@ -408,11 +430,18 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
   }
   __block BOOL ok = NO;
   run_main_sync(^{
+    // A touch belongs to the window it went down in until it is lifted.
+    BOOL isDown = [action isEqualToString:@"down"];
     CGPoint pt = CGPointZero;
-    UIWindow *win = resolve_window_and_point(x, y, &pt);
+    UIWindow *win = gActiveWindow;
+    if (isDown || !win) {
+      win = resolve_window_and_point(x, y, &pt);
+    } else {
+      pt = point_in_window(win, x, y);
+    }
     if (!win) return;
 
-    if ([action isEqualToString:@"down"]) {
+    if (isDown) {
       if (gActiveTouch) {
         update_synthetic_touch(gActiveTouch, gActiveHitView, gActivePointPts, UITouchPhaseCancelled);
         dispatch_touches_event(@[gActiveTouch], gActiveHitView);
@@ -439,10 +468,10 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
         ok = fallback_scroll_in_window(gActiveWindow, prev, pt.x - prev.x, pt.y - prev.y);
       }
     } else if ([action isEqualToString:@"up"]) {
+      double moveDist = hypot((double)(pt.x - gActiveDownPointPts.x),
+                              (double)(pt.y - gActiveDownPointPts.y));
       if (gActiveTouch) {
         UIView *upHit = gActiveHitView;
-        double moveDist = hypot((double)(pt.x - gActiveDownPointPts.x),
-                                (double)(pt.y - gActiveDownPointPts.y));
         update_synthetic_touch(gActiveTouch, gActiveHitView, pt, UITouchPhaseEnded);
         ok = dispatch_touches_event(@[gActiveTouch], gActiveHitView);
         if (moveDist <= 14.0 && upHit &&
@@ -452,8 +481,9 @@ BOOL apksim_shim_input_touch(NSString *action, double x, double y) {
         gActiveTouch = nil;
         gActiveHitView = nil;
         gActiveWindow = nil;
-      } else {
-        ok = fallback_tap_in_window(win, pt);
+      } else if (gActiveWindow) {
+        // Without a synthesized touch a `move` scrolled already: only an unmoved finger is a tap.
+        ok = moveDist > 14.0 || fallback_tap_in_window(win, pt);
         gActiveWindow = nil;
       }
     } else if ([action isEqualToString:@"cancel"]) {
@@ -488,7 +518,7 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
       win = resolve_window_and_point(x1, y1, &startPt);
       if (!win) return;
       CGFloat scale = apksim_shim_display_scale(win);
-      endPt = CGPointMake((CGFloat)(x2 / scale), (CGFloat)(y2 / scale));
+      endPt = CGPointMake(startPt.x + (CGFloat)((x2 - x1) / scale), startPt.y + (CGFloat)((y2 - y1) / scale));
       touch = create_synthetic_touch(win, startPt, UITouchPhaseBegan, 1);
       if (touch) {
         hitView = touch.view;
@@ -502,7 +532,7 @@ static BOOL perform_linear_gesture(double x1, double y1, double x2, double y2, i
     if (steps < 2) steps = 2;
     useconds_t stepUs = (useconds_t)(((int64_t)durationMs * 1000) / steps);
 
-    if (!touch) {
+    if (!touch || !ok) {
       // Fallback scroll when UITouch private setters are unavailable.
       run_main_sync(^{
         ok = fallback_scroll_in_window(win, startPt, endPt.x - startPt.x, endPt.y - startPt.y);
@@ -658,7 +688,7 @@ BOOL apksim_shim_input_wheel(double x, double y, double amount) {
     CGPoint pt = CGPointZero;
     UIWindow *win = resolve_window_and_point(x, y, &pt);
     if (!win) return;
-    // Positive wheel scrolls content up (revealing lower content); scale amount to points.
+    // A positive amount scrolls up (reveals the content above), as Android's AXIS_VSCROLL; scaled to points.
     CGFloat dy = (CGFloat)(amount * 40.0);
     ok = fallback_scroll_in_window(win, pt, 0, dy);
   });
@@ -685,17 +715,74 @@ static UIResponder *current_first_responder(void) {
   return nil;
 }
 
+// The characters a key press replaces: the selection, or for a delete at a caret the character before it.
+static NSRange edited_range(id<UITextInput> input, NSString *content, BOOL deleting) {
+  NSRange range = NSMakeRange(content.length, 0);
+  UITextRange *sel = input.selectedTextRange;
+  if (sel) {
+    NSInteger from = [input offsetFromPosition:input.beginningOfDocument toPosition:sel.start];
+    NSInteger to = [input offsetFromPosition:input.beginningOfDocument toPosition:sel.end];
+    if (from >= 0 && to >= from && (NSUInteger)to <= content.length) {
+      range = NSMakeRange((NSUInteger)from, (NSUInteger)(to - from));
+    }
+  }
+  if (deleting && range.length == 0 && range.location > 0) {
+    range = [content rangeOfComposedCharacterSequenceAtIndex:range.location - 1];
+  }
+  return range;
+}
+
+// Asks a text view's delegate about an edit. UIKit does this for its keyboard, not in -insertText: and
+// -deleteBackward, so without it a field that formats or limits what is typed never does.
+static BOOL delegate_allows_edit(UIResponder *r, NSString *text, BOOL deleting) {
+  if ([r isKindOfClass:[UITextField class]]) {
+    UITextField *tf = (UITextField *)r;
+    id<UITextFieldDelegate> d = tf.delegate;
+    if (![d respondsToSelector:@selector(textField:shouldChangeCharactersInRange:replacementString:)]) return YES;
+    NSRange range = edited_range((id<UITextInput>)tf, tf.text ?: @"", deleting);
+    if (deleting && range.length == 0) return YES;
+    return [d textField:tf shouldChangeCharactersInRange:range replacementString:text];
+  }
+  if ([r isKindOfClass:[UITextView class]]) {
+    UITextView *tv = (UITextView *)r;
+    id<UITextViewDelegate> d = tv.delegate;
+    if (![d respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)]) return YES;
+    NSRange range = edited_range((id<UITextInput>)tv, tv.text ?: @"", deleting);
+    if (deleting && range.length == 0) return YES;
+    return [d textView:tv shouldChangeTextInRange:range replacementText:text];
+  }
+  return YES;
+}
+
+static BOOL insert_text(UIResponder *r, NSString *text) {
+  if (![r conformsToProtocol:@protocol(UIKeyInput)]) return NO;
+  if (delegate_allows_edit(r, text, NO)) [(id<UIKeyInput>)r insertText:text];
+  return YES;
+}
+
 BOOL apksim_shim_input_type(NSString *text) {
   if (!text) return NO;
+  if (text.length == 0) {
+    __block BOOL focused = NO;
+    run_main_sync(^{
+      focused = [current_first_responder() conformsToProtocol:@protocol(UIKeyInput)];
+    });
+    return focused;
+  }
+  // One character (as the user sees it: an emoji or a letter with its accents whole) per main queue turn, to whatever
+  // has the focus then: a one-digit-per-box code entry moves it after each.
   __block BOOL ok = NO;
-  run_main_sync(^{
-    UIResponder *r = current_first_responder();
-    if (r && [r conformsToProtocol:@protocol(UIKeyInput)]) {
-      id<UIKeyInput> keyInput = (id<UIKeyInput>)r;
-      [keyInput insertText:text];
-      ok = YES;
-    }
-  });
+  NSUInteger i = 0;
+  while (i < text.length) {
+    NSRange ch = [text rangeOfComposedCharacterSequenceAtIndex:i];
+    __block BOOL typed = NO;
+    run_main_sync(^{
+      typed = insert_text(current_first_responder(), [text substringWithRange:ch]);
+    });
+    if (!typed) break;
+    ok = YES;
+    i = NSMaxRange(ch);
+  }
   return ok;
 }
 
@@ -750,6 +837,9 @@ BOOL apksim_shim_input_key(NSString *keyName, int count, NSArray<NSString *> *mo
       return;
     }
 
+    // Any other shortcut types nothing.
+    if (hasCtrlOrMeta && upper.length == 1) return;
+
     if (![r conformsToProtocol:@protocol(UIKeyInput)]) {
       return;
     }
@@ -757,30 +847,30 @@ BOOL apksim_shim_input_key(NSString *keyName, int count, NSArray<NSString *> *mo
 
     for (int i = 0; i < count; i++) {
       if ([upper isEqualToString:@"DEL"] || [upper isEqualToString:@"BACKSPACE"] || [upper isEqualToString:@"DELETE"]) {
-        [keyInput deleteBackward];
+        if (delegate_allows_edit(r, @"", YES)) [keyInput deleteBackward];
         ok = YES;
       } else if ([upper isEqualToString:@"ENTER"] || [upper isEqualToString:@"RETURN"]) {
         if ([r isKindOfClass:[UITextField class]]) {
           UITextField *tf = (UITextField *)r;
           id<UITextFieldDelegate> tfDelegate = tf.delegate;
-          if ([tfDelegate respondsToSelector:@selector(textFieldShouldReturn:)]) {
-            (void)[tfDelegate textFieldShouldReturn:tf];
-          } else {
-            [tf resignFirstResponder];
+          BOOL asks = [tfDelegate respondsToSelector:@selector(textFieldShouldReturn:)];
+          if (!asks || [tfDelegate textFieldShouldReturn:tf]) {
+            [tf sendActionsForControlEvents:UIControlEventEditingDidEndOnExit | UIControlEventPrimaryActionTriggered];
           }
+          if (!asks) [tf resignFirstResponder];
         } else {
-          [keyInput insertText:@"\n"];
+          (void)insert_text(r, @"\n");
         }
         ok = YES;
       } else if ([upper isEqualToString:@"SPACE"]) {
-        [keyInput insertText:@" "];
+        (void)insert_text(r, @" ");
         ok = YES;
       } else if ([upper isEqualToString:@"TAB"]) {
-        [keyInput insertText:@"\t"];
+        (void)insert_text(r, @"\t");
         ok = YES;
       } else if (keyName.length == 1) {
         NSString *chStr = hasShift ? upper : keyName.lowercaseString;
-        [keyInput insertText:chStr];
+        (void)insert_text(r, chStr);
         ok = YES;
       }
     }
@@ -794,10 +884,7 @@ BOOL apksim_shim_input_paste(void) {
     NSString *str = UIPasteboard.generalPasteboard.string;
     if (!str) return;
     UIResponder *r = current_first_responder();
-    if (r && [r conformsToProtocol:@protocol(UIKeyInput)]) {
-      [(id<UIKeyInput>)r insertText:str];
-      ok = YES;
-    }
+    if (r) ok = insert_text(r, str);
   });
   return ok;
 }
