@@ -80,6 +80,7 @@ static const char *const messages[] = {
     "STREAM ioctl timeout", "Operation not supported on socket", "Policy not found", "State not recoverable",
     "Previous owner died", "Interface output queue is full"};
 enum { MESSAGES = sizeof messages / sizeof *messages };
+static const int message_count = MESSAGES;
 static char *sh_strerror(int e) {
   static __thread char unknown[40];
   if (e >= 0 && e < MESSAGES) return (char *)messages[e];
@@ -965,7 +966,7 @@ const ApxSym apx_syms_libc[] = {
     X(getentropy) X(qsort) X(qsort_b) AS("_qsort_r", sh_qsort_r), X(bsearch) X(getenv) X(setenv) X(unsetenv) X(realpath)
     AS("_realpath$DARWIN_EXTSN", realpath), X(mkdtemp) X(mkstemp) X(div) X(ldiv) AS("_system", sh_system),
     // errno, files
-    AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
+    {"_sys_errlist", (void *)messages}, {"_sys_nerr", (void *)&message_count}, AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
     AS("_ioctl", apx_va_ioctl), X(close) X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
     X(chdir) X(isatty) AS("_gethostname", sh_gethostname), X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) X(dup) X(dup2) X(pipe)
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_fstatat", sh_fstatat), AS("_mkdir", sh_mkdir),
