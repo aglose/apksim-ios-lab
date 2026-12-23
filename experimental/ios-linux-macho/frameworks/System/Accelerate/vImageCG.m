@@ -1,4 +1,6 @@
-// vImage's way between CGImage and buffers. An image is drawn as 32-bit sRGB and put in the layout asked for from there.
+// vImage's way between CGImage and buffers. An image is drawn as 32-bit sRGB and put in the layout asked for from
+// there. APX_NO_ARC
+#import <Foundation/Foundation.h>
 #include <Accelerate/Accelerate.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +38,95 @@ static void put(uint8_t *pixel, const Layout *l, int channel, float v) {
   for (int i = 0; i < l->bytes; i++)
     pixel[(channel * l->bytes + i) ^ l->swapped] = (uint8_t)(u >> 8 * (l->bytes - 1 - i));
 }
+static float get(const uint8_t *pixel, const Layout *l, int channel) {
+  uint32_t u = 0;
+  for (int i = 0; i < l->bytes; i++)
+    u |= (uint32_t)pixel[(channel * l->bytes + i) ^ l->swapped] << 8 * (l->bytes - 1 - i);
+  if (l->bytes < 4) return (float)u / (l->bytes == 1 ? 255 : 65535);
+  float v;
+  memcpy(&v, &u, 4);
+  return v;
+}
+
+@interface ApxImageConverter : NSObject {
+ @public
+  Layout from, to;
+  float background[3];
+}
+@end
+@implementation ApxImageConverter
+- (CFTypeID)_cfTypeID { return vImageConverter_GetTypeID(); }
+@end
+CFTypeID vImageConverter_GetTypeID(void) { return (CFTypeID)[ApxImageConverter class]; }
+static bool is_rgb(CGColorSpaceRef space) {
+  static CGColorSpaceRef device, standard;
+  if (!device) {
+    device = CGColorSpaceCreateDeviceRGB();
+    standard = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  }
+  return !space || CGColorSpaceGetNumberOfComponents(space) == 1 || CFEqual(space, device) || CFEqual(space, standard);
+}
+vImageConverterRef vImageConverter_CreateWithCGImageFormat(const vImage_CGImageFormat *from,
+                                                           const vImage_CGImageFormat *to, const CGFloat *background,
+                                                           vImage_Flags flags, vImage_Error *error) {
+  vImage_Error none;
+  if (!error) error = &none;
+  ApxImageConverter *c = [[ApxImageConverter alloc] init];
+  *error = !from || !to ? kvImageNullPointerArgument
+           : layout(from, &c->from) && layout(to, &c->to) ? kvImageNoError : kvImageInvalidImageFormat;
+  if (*error) {
+    [c release];
+    return NULL;
+  }
+  if (!is_rgb(from->colorSpace) || !is_rgb(to->colorSpace))
+    apx_gap("vImageConverter: color spaces other than sRGB; taken as sRGB");
+  for (int i = 0; background && i < 3; i++)
+    c->background[i] = (float)background[c->to.channels - (c->to.alpha >= 0) < 3 ? 0 : i];
+  return (vImageConverterRef)c;
+}
+void vImageConverter_Retain(vImageConverterRef c) { if (c) CFRetain(c); }
+void vImageConverter_Release(vImageConverterRef c) { if (c) CFRelease(c); }
+unsigned long vImageConverter_GetNumberOfSourceBuffers(vImageConverterRef c) { return 1; }
+unsigned long vImageConverter_GetNumberOfDestinationBuffers(vImageConverterRef c) { return 1; }
+vImage_Error vImageConverter_MustOperateOutOfPlace(vImageConverterRef converter, const vImage_Buffer *s,
+                                                   const vImage_Buffer *d, vImage_Flags flags) {
+  const ApxImageConverter *c = (const ApxImageConverter *)converter;
+  return c->from.bytes * c->from.channels == c->to.bytes * c->to.channels ? kvImageNoError
+                                                                          : kvImageOutOfPlaceOperationRequired;
+}
+vImage_Error vImageConvert_AnyToAny(vImageConverterRef converter, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                    void *temp, vImage_Flags flags) {
+  if (flags & kvImageGetTempBufferSize) return 0;
+  const ApxImageConverter *c = (const ApxImageConverter *)converter;
+  if (!c || !src || !dest || !src->data || !dest->data) return kvImageNullPointerArgument;
+  if (dest->width > src->width || dest->height > src->height) return kvImageRoiLargerThanInputBuffer;
+  const Layout *from = &c->from, *to = &c->to;
+  size_t in = (size_t)(from->bytes * from->channels), out = (size_t)(to->bytes * to->channels);
+  bool gray = from->color >= 0 && from->channels - (from->alpha >= 0) < 3,
+       to_gray = to->color >= 0 && to->channels - (to->alpha >= 0) < 3;
+  for (size_t y = 0; y < dest->height; y++) {
+    const uint8_t *p = (const uint8_t *)src->data + y * src->rowBytes;
+    uint8_t *q = (uint8_t *)dest->data + y * dest->rowBytes;
+    for (size_t x = 0; x < dest->width; x++, p += in, q += out) {
+      float v[3] = {0, 0, 0}, a = from->alpha >= 0 ? get(p, from, from->alpha) : 1;
+      for (int i = 0; from->color >= 0 && i < 3; i++) v[i] = get(p, from, from->color + (gray ? 0 : i));
+      // Colors go without alpha in between, and one on top of the background when there is no room for alpha.
+      for (int i = 0; i < 3; i++) {
+        if (to->alpha < 0) v[i] = (from->premultiplied ? v[i] : v[i] * a) + (1 - a) * c->background[i];
+        else if (from->premultiplied && !to->premultiplied) v[i] = a > 0 ? (v[i] > a ? 1 : v[i] / a) : 0;
+        else if (!from->premultiplied && to->premultiplied) v[i] *= a;
+      }
+      uint8_t pixel[16];
+      memset(pixel, 255, sizeof pixel);
+      if (to->alpha >= 0) put(pixel, to, to->alpha, a);
+      if (to_gray) put(pixel, to, to->color, gray ? v[0] : 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2]);
+      else if (to->color >= 0) for (int i = 0; i < 3; i++) put(pixel, to, to->color + i, v[i]);
+      memcpy(q, pixel, out);
+    }
+  }
+  return kvImageNoError;
+}
+
 vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *b, vImage_CGImageFormat *f, const CGFloat *background, CGImageRef image, vImage_Flags flags) {
   if (!b || !f || !image) return kvImageNullPointerArgument;
   if (!f->bitsPerComponent && !f->bitsPerPixel) {  // an empty format takes the image's own

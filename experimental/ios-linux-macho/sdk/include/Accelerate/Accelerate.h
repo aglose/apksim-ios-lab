@@ -95,6 +95,20 @@ void cblas_sgemm(const enum CBLAS_ORDER order, const enum CBLAS_TRANSPOSE ta, co
                  const int m, const int n, const int k, const float alpha, const float *a, const int lda,
                  const float *b, const int ldb, const float beta, float *c, const int ldc);
 
+// ---- LAPACK ----
+typedef int __CLPK_integer;
+typedef float __CLPK_real;
+typedef double __CLPK_doublereal;
+// A square or other matrix, by columns, into P * L * U, and the inverse from that.
+int sgetrf_(__CLPK_integer *m, __CLPK_integer *n, __CLPK_real *a, __CLPK_integer *lda, __CLPK_integer *ipiv,
+            __CLPK_integer *info);
+int dgetrf_(__CLPK_integer *m, __CLPK_integer *n, __CLPK_doublereal *a, __CLPK_integer *lda, __CLPK_integer *ipiv,
+            __CLPK_integer *info);
+int sgetri_(__CLPK_integer *n, __CLPK_real *a, __CLPK_integer *lda, __CLPK_integer *ipiv, __CLPK_real *work,
+            __CLPK_integer *lwork, __CLPK_integer *info);
+int dgetri_(__CLPK_integer *n, __CLPK_doublereal *a, __CLPK_integer *lda, __CLPK_integer *ipiv, __CLPK_doublereal *work,
+            __CLPK_integer *lwork, __CLPK_integer *info);
+
 // ---- vImage ----
 typedef unsigned long vImagePixelCount;
 typedef ssize_t vImage_Error;
@@ -148,6 +162,10 @@ vImage_Error vImageScale_Planar16U(const vImage_Buffer *src, const vImage_Buffer
 vImage_Error vImageScale_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
 vImage_Error vImageScale_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
 vImage_Error vImageScale_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+vImage_Error vImageVerticalReflect_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageHorizontalReflect_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageVerticalReflect_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageHorizontalReflect_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 // These drop the first channel, or the last, and may work in place.
 vImage_Error vImageConvert_ARGB8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImageConvert_ARGB16UtoRGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
@@ -155,8 +173,20 @@ vImage_Error vImageConvert_ARGBFFFFtoRGBFFF(const vImage_Buffer *src, const vIma
 vImage_Error vImageConvert_RGBA8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t map[4],
                                             vImage_Flags flags);
+vImage_Error vImagePremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageUnpremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImagePremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+typedef struct vImage_AffineTransform { float a, b, c, d, tx, ty; } vImage_AffineTransform;
+typedef struct vImage_AffineTransform_Double { double a, b, c, d, tx, ty; } vImage_AffineTransform_Double;
+typedef vImage_AffineTransform_Double vImage_CGAffineTransform;
+// The origin is the lower left corner, as in Core Graphics.
+vImage_Error vImageAffineWarp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
+                                       const vImage_AffineTransform *transform, const Pixel_8888 background,
+                                       vImage_Flags flags);
+vImage_Error vImageAffineWarpCG_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
+                                         const vImage_CGAffineTransform *transform, const Pixel_8888 background,
+                                         vImage_Flags flags);
 typedef struct vImage_CGImageFormat {
   uint32_t bitsPerComponent, bitsPerPixel;
   CGColorSpaceRef colorSpace;  // NULL is sRGB
@@ -171,6 +201,19 @@ vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buffer, vImage_CGImageF
 CGImageRef vImageCreateCGImageFromBuffer(const vImage_Buffer *buffer, const vImage_CGImageFormat *format,
                                          void (*callback)(void *userData, void *data), void *userData, vImage_Flags flags,
                                          vImage_Error *error) CF_RETURNS_RETAINED;
+typedef const struct CF_BRIDGED_TYPE(id) vImageConverter *vImageConverterRef;
+CFTypeID vImageConverter_GetTypeID(void);
+vImageConverterRef vImageConverter_CreateWithCGImageFormat(const vImage_CGImageFormat *from,
+                                                           const vImage_CGImageFormat *to, const CGFloat *background,
+                                                           vImage_Flags flags, vImage_Error *error) CF_RETURNS_RETAINED;
+void vImageConverter_Retain(vImageConverterRef converter);
+void vImageConverter_Release(vImageConverterRef converter);
+unsigned long vImageConverter_GetNumberOfSourceBuffers(vImageConverterRef converter);
+unsigned long vImageConverter_GetNumberOfDestinationBuffers(vImageConverterRef converter);
+vImage_Error vImageConverter_MustOperateOutOfPlace(vImageConverterRef converter, const vImage_Buffer *srcs,
+                                                   const vImage_Buffer *dests, vImage_Flags flags);
+vImage_Error vImageConvert_AnyToAny(vImageConverterRef converter, const vImage_Buffer *srcs, const vImage_Buffer *dests,
+                                    void *temp, vImage_Flags flags);
 #if defined(__cplusplus)
 }
 #endif
