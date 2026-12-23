@@ -444,13 +444,21 @@ static void check_thread_ends(void) {
   dispatch_semaphore_signal(h->go);
   until(^{ return h->thread.finished; });
   INT(waited(d, @selector(take:), h->thread), -1);
-  __weak Doer *weak;
+  __weak id weak;
   @autoreleasepool {
     Doer *late = [Doer new];
     weak = late;
     [late performSelector:@selector(take:) onThread:h->thread withObject:nil waitUntilDone:NO];
   }
   CHECK(weak == nil);  // what never comes is not kept
+  @autoreleasepool {
+    Holder *held = [Holder new];
+    weak = held;
+    [held->thread start];
+    dispatch_semaphore_signal(held->go);
+  }
+  until(^BOOL { return weak == nil; });
+  CHECK(weak == nil);  // it has the thread, and the end of that lets go of it
   // The thread ends with the call still waiting, just before it or just after; somebody has its run loop.
   for (int i = 0; i < 60; i++) {
     h = [Holder new];

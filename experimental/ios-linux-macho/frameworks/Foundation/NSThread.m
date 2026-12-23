@@ -48,6 +48,13 @@ static void thread_gone(void *t) {
   thread->_state = 2;
   APXRunLoopEnd(thread);  // first: the app's code below may wait for somebody who waits for this thread
   [[NSNotificationCenter defaultCenter] postNotificationName:NSThreadWillExitNotification object:thread];
+  // What it was given goes now and not with the NSThread, which is often in an ivar of its target.
+  id target = thread->_target, argument = thread->_argument, block = (id)thread->_block;
+  thread->_target = thread->_argument = nil;
+  thread->_block = nil;
+  [target release];
+  [argument release];
+  [block release];
   NSMutableDictionary *dictionary;
   @synchronized(thread) {
     dictionary = thread->_dictionary;
