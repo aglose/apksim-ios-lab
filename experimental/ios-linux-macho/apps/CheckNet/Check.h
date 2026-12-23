@@ -5,6 +5,7 @@ extern int gChecks, gFailures;
 extern const char *gGroup;
 void Report(const char *file, int line, NSString *what, NSString *detail);
 void Same(const char *file, int line, NSString *what, id got, id want);
+int Rounds(int all);  // of damaged input: a tenth, or all of them with CHECKNET_FUZZ set
 NSString *Raises(void (^block)(void));  // the exception's name, or nil
 
 #define OK(cond) do { gChecks++; if (!(cond)) Report(__FILE__, __LINE__, @#cond, nil); } while (0)

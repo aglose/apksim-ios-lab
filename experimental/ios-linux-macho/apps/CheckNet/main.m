@@ -17,6 +17,7 @@ void Same(const char *file, int line, NSString *what, id got, id want) {
   if (got == want || [got isEqual:want]) return;
   Report(file, line, what, [NSString stringWithFormat:@"got %@, want %@", got, want]);
 }
+int Rounds(int all) { return getenv("CHECKNET_FUZZ") ? all : all / 10; }
 NSString *Raises(void (^block)(void)) {
   @try {
     block();
