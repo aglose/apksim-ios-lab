@@ -97,7 +97,7 @@
   return self;
 }
 
-- (void)_apxInsert:(ApxSegment *)s at:(NSUInteger)index {
+- (void)_apxInsertSegment:(ApxSegment *)s at:(NSUInteger)index {
   ApxSegmentView *v = [[ApxSegmentView alloc] initWithFrame:CGRectZero];
   v.segment = s;
   v.userInteractionEnabled = NO;
@@ -122,19 +122,19 @@
 - (void)insertSegmentWithTitle:(NSString *)title atIndex:(NSUInteger)index animated:(BOOL)animated {
   ApxSegment *s = [[ApxSegment alloc] init];
   s->title = [title copy];
-  [self _apxInsert:s at:index];
+  [self _apxInsertSegment:s at:index];
 }
 - (void)insertSegmentWithImage:(UIImage *)image atIndex:(NSUInteger)index animated:(BOOL)animated {
   ApxSegment *s = [[ApxSegment alloc] init];
   s->image = image;
-  [self _apxInsert:s at:index];
+  [self _apxInsertSegment:s at:index];
 }
 - (void)insertSegmentWithAction:(UIAction *)action atIndex:(NSUInteger)index animated:(BOOL)animated {
   ApxSegment *s = [[ApxSegment alloc] init];
   s->action = action;
   s->title = action.image ? nil : action.title;
   s->image = action.image;
-  [self _apxInsert:s at:index];
+  [self _apxInsertSegment:s at:index];
 }
 - (void)removeSegmentAtIndex:(NSUInteger)index animated:(BOOL)animated {
   if (!_all.count) return;
