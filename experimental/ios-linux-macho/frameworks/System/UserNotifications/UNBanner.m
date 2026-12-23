@@ -152,7 +152,6 @@ static UILabel *label(NSString *text, UIFont *font, UIColor *color, NSInteger li
 - (void)_apxSend { [self _apxChoose:_reply.identifier text:_field.text ?: @""]; }
 - (void)_apxChoose:(NSString *)action text:(NSString *)text {
   void (^chosen)(NSString *, NSString *) = _chosen;
-  [_field resignFirstResponder];
   ApxBannerWithdraw(nil);
   chosen(action, text);
 }
@@ -163,6 +162,7 @@ void ApxBannerWithdraw(NSArray<NSString *> *identifiers) {
   if (!c || (identifiers && ![identifiers containsObject:c->_notification.request.identifier])) return;
   [gTimer invalidate];
   gTimer = nil;
+  [gWindow endEditing:YES];  // a hidden window does not take the keyboard with it
   ApxBannerWindow *old = gWindow;
   gWindow = nil;
   old.userInteractionEnabled = NO;
@@ -173,6 +173,7 @@ void ApxBannerWithdraw(NSArray<NSString *> *identifiers) {
 void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
                    void (^chosen)(NSString *, NSString *)) {
   [gTimer invalidate];
+  [gWindow endEditing:YES];
   gWindow.hidden = YES;  // a new one takes the old one's place
   ApxBannerController *c = [ApxBannerController new];
   c->_notification = notification;

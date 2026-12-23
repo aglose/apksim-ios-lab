@@ -1,3 +1,4 @@
+#import <CoreLocation/CoreLocation.h>
 #import "UN_Private.h"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 
@@ -352,9 +353,32 @@ APX_PLIST_VALUE
 @implementation UNLocationNotificationTrigger
 + (instancetype)triggerWithRegion:(CLRegion *)region repeats:(BOOL)repeats {
   UNLocationNotificationTrigger *t = [[self alloc] initWithApxPlist:@{@"repeats" : @(repeats)}];
-  t->_region = region;
+  t->_region = [region copy];
   apx_gap("UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)");
   return t;
+}
+- (NSDictionary *)_apxPlist {
+  NSMutableDictionary *d = [[super _apxPlist] mutableCopy];
+  d[@"region"] = _region.identifier;
+  d[@"entry"] = @(_region.notifyOnEntry);
+  d[@"exit"] = @(_region.notifyOnExit);
+  if ([_region isKindOfClass:[CLCircularRegion class]]) {
+    CLCircularRegion *r = (CLCircularRegion *)_region;
+    d[@"latitude"] = @(r.center.latitude);
+    d[@"longitude"] = @(r.center.longitude);
+    d[@"radius"] = @(r.radius);
+  }
+  return d;
+}
+- (instancetype)initWithApxPlist:(NSDictionary *)d {
+  if ((self = [super initWithApxPlist:d]) && d[@"radius"]) {
+    CLLocationCoordinate2D center = {[d[@"latitude"] doubleValue], [d[@"longitude"] doubleValue]};
+    double radius = [d[@"radius"] doubleValue];
+    _region = [[CLCircularRegion alloc] initWithCenter:center radius:radius identifier:d[@"region"]];
+    _region.notifyOnEntry = [d[@"entry"] boolValue];
+    _region.notifyOnExit = [d[@"exit"] boolValue];
+  }
+  return self;
 }
 @end
 

@@ -13,6 +13,7 @@ GAPS = {
     "WKWebView shows the text of pages (no style sheets, scripts, images or forms)",
     "-[WKWebView evaluateJavaScript:completionHandler:] (there is no script engine)",
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
+    "UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)",
 }
 
 
@@ -77,6 +78,14 @@ def notifications(app):
     app.type("on my way")
     app.tap_text("Send")
     app.wait_text(re.compile("^REPLY value on my way"))
+
+    app.tap_text("Drop")
+    title = app.wait_text("Meeting")
+    app.settle()
+    app.cmd(f"tap {title.rect[0] + 20} {title.rect[1] + 10} 800")
+    app.settle()
+    app.tap_text("Reply")
+    app.wait_text("keyboard gone")
 
     app.tap_text("Miss")
     app.wait_text("leave now")
