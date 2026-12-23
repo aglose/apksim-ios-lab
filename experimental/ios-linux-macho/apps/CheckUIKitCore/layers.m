@@ -414,6 +414,85 @@ static void explicitly(void) {
   CHECK(fabsf(c[0] - 0.42f) < 1e-6 && c[1] == 0, "ease in, ease out", "%g %g", c[0], c[1]);
 }
 
+// What the stage shows on the screen, animations and all.
+static Px onStage(double x, double y) {
+  UIGraphicsBeginImageContextWithOptions(stage.bounds.size, YES, 1);
+  [stage drawViewHierarchyInRect:stage.bounds afterScreenUpdates:NO];
+  CGImageRef cg = UIGraphicsGetImageFromCurrentImageContext().CGImage;
+  UIGraphicsEndImageContext();
+  CALayer *l = box(0, 0, CGImageGetWidth(cg), CGImageGetHeight(cg), nil);
+  l.contents = (__bridge id)cg;
+  return pixelOf(l, x, y);
+}
+#define SHOWN(x, y, R, G, B, name) \
+  do { \
+    Px p_ = onStage(x, y); \
+    CHECK(like(p_, R, G, B, 255), name, "got %d,%d,%d", p_.r, p_.g, p_.b); \
+  } while (0)
+
+// A transition fades from what the last commit showed, whether the change comes before it or after it.
+static void transitions(void) {
+  UIColor *was = stage.backgroundColor;
+  stage.backgroundColor = [UIColor whiteColor];
+  UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 60)];
+  UIView *red = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 20, 60)];
+  UIView *blue = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 20, 60)];
+  red.backgroundColor = [UIColor redColor];
+  blue.backgroundColor = [UIColor blueColor];
+  CAShapeLayer *shape = [CAShapeLayer layer];
+  UIBezierPath *high = [UIBezierPath bezierPathWithRect:CGRectMake(40, 0, 20, 30)];
+  UIBezierPath *low = [UIBezierPath bezierPathWithRect:CGRectMake(40, 30, 20, 30)];
+  shape.fillColor = [UIColor blackColor].CGColor;
+  [v.layer addSublayer:shape];
+  [stage addSubview:v];
+  CATransition *fade = [CATransition animation];
+  fade.duration = 1;
+  for (int after = 0; after < 2; after++) {
+    [blue removeFromSuperview];
+    [v addSubview:red];
+    v.backgroundColor = [UIColor greenColor];
+    shape.path = high.CGPath;
+    [v.layer removeAllAnimations];
+    spin(0.02);
+    freeze();
+    [CATransaction flush];
+    if (after) [v.layer addAnimation:fade forKey:nil];
+    [red removeFromSuperview];
+    [v addSubview:blue];
+    v.backgroundColor = [UIColor whiteColor];
+    shape.path = low.CGPath;
+    if (!after) [v.layer addAnimation:fade forKey:nil];
+    at(0);
+    SHOWN(10, 10, 255, 0, 0, "at the start of a transition: the view that was removed");
+    SHOWN(30, 10, 0, 255, 0, "at the start of a transition: the old background");
+    SHOWN(50, 10, 0, 0, 0, "at the start of a transition: the old path");
+    SHOWN(50, 50, 0, 255, 0, "at the start of a transition: not the new path");
+    at(0.5);
+    SHOWN(10, 10, 128, 0, 128, "halfway through a transition: both views");
+    SHOWN(30, 10, 128, 255, 128, "halfway through a transition: both backgrounds");
+    SHOWN(50, 50, 0, 128, 0, "halfway through a transition: the new path");
+    thaw();
+    SHOWN(10, 10, 0, 0, 255, "after a transition");
+    CHECK(blue.superview == v && !red.superview && v.layer.sublayers.count == 2 &&
+              CGPathEqualToPath(shape.path, low.CGPath),
+          "after a transition: the layers", "%d sublayers", (int)v.layer.sublayers.count);
+  }
+  // A layer that is new has nothing to fade from.
+  UIView *late = [[UIView alloc] initWithFrame:CGRectMake(70, 0, 20, 20)];
+  late.backgroundColor = [UIColor blackColor];
+  freeze();
+  [stage addSubview:late];
+  [late.layer addAnimation:fade forKey:nil];
+  at(0);
+  SHOWN(80, 10, 255, 255, 255, "at the start of a new layer's transition");
+  at(0.5);
+  SHOWN(80, 10, 128, 128, 128, "halfway through a new layer's transition");
+  thaw();
+  [late removeFromSuperview];
+  [v removeFromSuperview];
+  stage.backgroundColor = was;
+}
+
 // Trees of layers are made and drawn on other threads while the main one commits its own.
 static BOOL drawsElsewhere(int seed) {
   CALayer *all = box(0, 0, 40, 40, [UIColor whiteColor]), *deep = all;
@@ -495,5 +574,6 @@ void layers(void) {
   places();
   implicit();
   explicitly();
+  transitions();
   elsewhere();
 }

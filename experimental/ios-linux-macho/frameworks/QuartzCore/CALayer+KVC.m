@@ -322,7 +322,7 @@ void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
   return _extra[key] ?: [[self class] defaultValueForKey:key];
 }
 - (void)setValue:(id)value forUndefinedKey:(NSString *)key {
-  id<CAAction> action = ApxLayerWillChange(self, key);
+  id<CAAction> action = ApxLayerWillChangeExtra(self, key);
   if (!_extra) _extra = [NSMutableDictionary dictionary];
   _extra[key] = value;
   if (!_model && [[self class] needsDisplayForKey:key]) [self setNeedsDisplay];

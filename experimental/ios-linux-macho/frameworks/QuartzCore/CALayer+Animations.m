@@ -353,6 +353,7 @@ CALayer *ApxLayerForRender(CALayer *l, double now) {
   BOOL redraw = NO;
   double t = ApxLayerTime(l, now);
   for (ApxAnimRecord *r in l->_anims) {
+    if (ApxDrawingBefore && !r->_started) continue;
     double s = ownTime(r, t);
     if (s == HUGE_VAL && r->_anim->_removedOnCompletion) continue;
     apply(&p, l, r->_anim, s, r->_anim->_duration, &redraw);
@@ -363,7 +364,7 @@ CALayer *ApxLayerForRender(CALayer *l, double now) {
 
 CATransition *ApxLayerTransition(CALayer *l, double now, double *progress) {
   for (ApxAnimRecord *r in l->_anims) {
-    if (![r->_anim isKindOfClass:[CATransition class]]) continue;
+    if (![r->_anim isKindOfClass:[CATransition class]] || (ApxDrawingBefore && !r->_started)) continue;
     CATransition *a = (CATransition *)r->_anim;
     double s = ownTime(r, ApxLayerTime(l, now)), at;
     int run;
@@ -481,7 +482,7 @@ void ApxLayerEndAll(CALayer *l) {
   r->_transactions = ApxTransactionsOpen();
   if (transition) {
     CATransition *t = (CATransition *)r->_anim;
-    if (!t->_apxFrom && inTree(self)) t->_apxFrom = (__bridge_transfer id)ApxCASnapshot(self, _v.bounds, 0, YES);
+    if (!t->_apxFrom) t->_apxFrom = (__bridge_transfer id)ApxLayerPictureBefore(self);
   }
   if (!_anims) _anims = [NSMutableArray array];
   [_anims addObject:r];

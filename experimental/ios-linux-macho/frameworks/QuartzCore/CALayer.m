@@ -71,19 +71,27 @@ static NSSet *animatableKeys(void) {
 }
 
 // The action has to be found before the change (it starts from the old value) and run after it.
-id<CAAction> ApxLayerWillChange(CALayer *l, NSString *key) {
+static id<CAAction> willChange(CALayer *l, NSString *key) {
   if (l->_model) return nil;
+  ApxLayerRemember(l);
   if (l->_view && !l->_delegateHasActions && !l->_ownActions && !(ApxViewAnimationActive && apx_is_main_thread()))
     return nil;
   if ([CATransaction disableActions]) return nil;
   id<CAAction> a = [l actionForKey:key];
   return a == (id)[NSNull null] ? nil : a;
 }
+id<CAAction> ApxLayerWillChange(CALayer *l, NSString *key) {
+  ApxLayerRememberKind(l);
+  return willChange(l, key);
+}
+id<CAAction> ApxLayerWillChangeExtra(CALayer *l, NSString *key) {
+  ApxLayerRememberExtra(l);
+  return willChange(l, key);
+}
 void ApxLayerDidChange(CALayer *l, NSString *key, id<CAAction> action) {
   if (action) [action runActionForKey:key object:l arguments:nil];
   if (!l->_model) ApxCASetDirty();
 }
-#define willChange ApxLayerWillChange
 #define didChange ApxLayerDidChange
 
 static void setColor(CGColorRef *slot, CGColorRef color) {
@@ -111,6 +119,7 @@ void ApxLayersCommitted(void) {
   gFresh = nil;
   pthread_mutex_unlock(&gFreshLock);
   for (CALayer *l in fresh) l->_committed = YES;
+  ApxLayersForget();
 }
 static void addFresh(CALayer *l) {
   l->_committed = NO;
@@ -124,7 +133,7 @@ CALayer *ApxLayerRoot(CALayer *l) {
   while (l->_superlayer) l = l->_superlayer;
   return l;
 }
-static BOOL isShown(CALayer *l) {
+BOOL ApxLayerIsShown(CALayer *l) {
   for (; l; l = l->_superlayer) {
     if (l->_isRoot) return YES;
     if (!l->_committed) return NO;
@@ -138,7 +147,7 @@ static id dynamicGet(CALayer *l, NSString *key) {
   return v ?: [[l class] defaultValueForKey:key];
 }
 static void dynamicSet(CALayer *l, NSString *key, id value) {
-  id<CAAction> action = willChange(l, key);
+  id<CAAction> action = ApxLayerWillChangeExtra(l, key);
   [l willChangeValueForKey:key];
   if (!l->_extra) l->_extra = [NSMutableDictionary dictionary];
   l->_extra[key] = value;
@@ -349,7 +358,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
 // ---- Presentation ----
 - (instancetype)presentationLayer {
   if (_model) return self;
-  if (!isShown(self)) return nil;
+  if (!ApxLayerIsShown(self)) return nil;
   CALayer *p = _anims.count ? ApxLayerForRender(self, CACurrentMediaTime()) : self;
   if (p == self) {
     p = [[[self class] alloc] initWithLayer:self];
@@ -523,6 +532,7 @@ BOOL_VALUE(shouldRasterize, shouldRasterize, ShouldRasterize)
 }
 - (void)setContentsScale:(CGFloat)scale {
   if (_v.contentsScale == scale) return;
+  ApxLayerRemember(self);
   _v.contentsScale = scale;
   if (_backing) [self setNeedsDisplay];
   ApxCASetDirty();
@@ -576,6 +586,7 @@ COLOR(shadowColor, ShadowColor)
     return _##name ?: dflt;            \
   }                                    \
   -(void)set##Name : (type)value {     \
+    ApxLayerRemember(self);            \
     _##name = [value copy];            \
     ApxCASetDirty();                   \
   }
@@ -634,6 +645,9 @@ OBJECT(NSDictionary *, style, Style, nil)
 }
 - (void)setMask:(CALayer *)mask {
   if (mask == _mask) return;
+  ApxLayerRemember(self);
+  if (_mask) ApxLayerRemember(_mask);
+  if (mask) ApxLayerRemember(mask);
   if (_mask) {
     _mask->_superlayer = nil;
     _mask->_isMask = 0;
@@ -676,6 +690,8 @@ OBJECT(NSDictionary *, style, Style, nil)
       [NSException raise:@"CALayerInvalid" format:@"layer %@ is a part of cycle in its layer tree", layer];
     }
   }
+  ApxLayerRememberTree(self);
+  ApxLayerRemember(layer);
   if (!_sublayers) _sublayers = [NSMutableArray array];
   if (layer->_superlayer == self && !layer->_isMask) {
     NSUInteger now = [_sublayers indexOfObjectIdenticalTo:layer];
@@ -731,6 +747,8 @@ OBJECT(NSDictionary *, style, Style, nil)
     id<CAAction> action = willChange(self, kCAOnOrderOut);
     if (action) [action runActionForKey:kCAOnOrderOut object:self arguments:nil];
   }
+  ApxLayerRememberTree(parent);
+  ApxLayerRemember(self);
   _superlayer = nil;
   [parent->_sublayers removeObjectIdenticalTo:keep];
   if (!parent->_inLayout) {
@@ -990,6 +1008,7 @@ void ApxCADisplayTree(CALayer *l) {
     [d displayLayer:self];
     return;
   }
+  ApxLayerRemember(self);
   double scale = _v.contentsScale;
   int w = (int)ceil(_v.bounds.size.width * scale - 0.01), h = (int)ceil(_v.bounds.size.height * scale - 0.01);
   if (_backing) cairo_surface_destroy(_backing);
@@ -1074,7 +1093,7 @@ static BOOL isCairoOrder(CGContextRef ctx) {
   id<CAAction> a = _actions[event] ?: ((NSDictionary *)_style[@"actions"])[event];
   if (!a) a = [[self class] defaultActionForKey:event];
   if (a) return a == (id)[NSNull null] ? nil : a;
-  if (![animatableKeys() containsObject:event] || !isShown(self)) return nil;
+  if (![animatableKeys() containsObject:event] || !ApxLayerIsShown(self)) return nil;
   CABasicAnimation *basic = [CABasicAnimation animationWithKeyPath:event];
   basic.fromValue = ApxLayerValueToAnimate(_anims.count ? [self presentationLayer] : self, event);
   basic.duration = [CATransaction animationDuration];

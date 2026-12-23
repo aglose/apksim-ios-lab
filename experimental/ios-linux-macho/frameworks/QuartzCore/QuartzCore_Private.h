@@ -6,7 +6,7 @@
 #include "../CoreGraphics/CGPrivate.h"
 #include "apx.h"
 
-@class UIView, ApxAnimRecord, ApxTransaction, ApxClock;
+@class UIView, ApxAnimRecord, ApxLayerBefore, ApxTransaction, ApxClock;
 
 // Plain values of a layer: copied in one assignment to its presentation copy.
 typedef struct {
@@ -48,6 +48,7 @@ typedef struct {
   NSMutableDictionary *_extra;  // keys CALayer has no property for, and @dynamic properties of subclasses
   NSMutableArray<ApxAnimRecord *> *_anims;
   __unsafe_unretained CALayer *_model;  // set on presentation copies only
+  ApxLayerBefore *_before;         // how it was at the last commit, if it has changed since
   cairo_surface_t *_backing;       // what display drew; _contents wins
   cairo_surface_t *_shadowCache;   // A8, device pixels
   double _shadowKey[8];
@@ -110,7 +111,7 @@ typedef struct {
 
 @interface CATransition () {
  @package
-  id _apxFrom;       // CGImage taken before the change (UIView transitions), else taken when added
+  id _apxFrom;       // CGImage taken before the change (UIView transitions), else what the last commit showed
   int _apxFlip;      // 0, or 1..4: flip from left, right, top, bottom
 }
 @end
@@ -196,8 +197,22 @@ NSArray<CALayer *> *ApxLayerSorted(CALayer *layer);
 void ApxLayersCommitted(void);
 CALayer *ApxLayerRoot(CALayer *layer);
 // Around a change of a property: the first finds the action, which starts from the old value, the second runs it.
-id<CAAction> ApxLayerWillChange(CALayer *layer, NSString *key);
+id<CAAction> ApxLayerWillChange(CALayer *layer, NSString *key);  // of what one of Apple's subclasses adds
+id<CAAction> ApxLayerWillChangeExtra(CALayer *layer, NSString *key);  // of a value in _extra
 void ApxLayerDidChange(CALayer *layer, NSString *key, id<CAAction> action);
+// In a window since the last commit or longer.
+BOOL ApxLayerIsShown(CALayer *layer);
+
+// ---- The last commit's layers (CALayer+Before.m) ----
+// Before any change of a layer that shows; the others for its sublayers, for _extra and for a subclass's variables.
+void ApxLayerRemember(CALayer *layer);
+void ApxLayerRememberTree(CALayer *layer);
+void ApxLayerRememberExtra(CALayer *layer);
+void ApxLayerRememberKind(CALayer *layer);
+void ApxLayersForget(void);  // at the commit
+// What the layer showed at the last commit, in its bounds of then. NULL when it was in no window.
+CGImageRef ApxLayerPictureBefore(CALayer *layer) CF_RETURNS_RETAINED;
+extern BOOL ApxDrawingBefore;  // that is being drawn: animations added since the commit do not count
 
 // ---- KVC (CALayer+KVC.m) ----
 id ApxLayerValue(CALayer *layer, NSString *keyPath);  // fast path of -valueForKeyPath:
