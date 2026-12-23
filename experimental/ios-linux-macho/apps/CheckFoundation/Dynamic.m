@@ -74,7 +74,8 @@ void check_invocation(void) {
   SAME(@([sig getArgumentTypeAtIndex:3]), @"{Pair=dd}");
   SAME(@([sig getArgumentTypeAtIndex:5]), @"^{Pair}");
   THROWS(NSInvalidArgumentException, [NSObject performSelector:NSSelectorFromString(@"noSuchMethod")]);
-  THROWS(NSInvalidArgumentException, [[NSObject new] performSelector:NSSelectorFromString(@"noSuchMethod:") withObject:@1]);
+  THROWS(NSInvalidArgumentException, [[NSObject new] performSelector:NSSelectorFromString(@"noSuchMethod:")
+                                                          withObject:@1]);
   THROWS(NSInvalidArgumentException, [(id)[Callee class] performSelector:@selector(half:) withObject:nil]);
   NSInvocation *i = invocation(c, @selector(many::::::::::::));
   char a = -1;
@@ -96,8 +97,10 @@ void check_invocation(void) {
   [i getReturnValue:&s];
   SAME(s, @"-1 -2 3 1099511627776 1.5 2.25 1 obj 8,9 1,2,3 200 77");
   // A block, called by its signature.
-  double (^area)(NSString *, CGSize, int) = ^(NSString *text, CGSize size, int times) { return text.length + size.width * size.height * times + n; };
-  i = [NSInvocation invocationWithMethodSignature:[NSMethodSignature signatureWithObjCTypes:"d44@?0@8{CGSize=dd}16i32"]];
+  double (^area)(NSString *, CGSize, int) =
+      ^(NSString *text, CGSize size, int times) { return text.length + size.width * size.height * times + n; };
+  i = [NSInvocation
+      invocationWithMethodSignature:[NSMethodSignature signatureWithObjCTypes:"d44@?0@8{CGSize=dd}16i32"]];
   CGSize size = {2, 5};
   [i setArgument:&h atIndex:1];
   [i setArgument:&size atIndex:2];
