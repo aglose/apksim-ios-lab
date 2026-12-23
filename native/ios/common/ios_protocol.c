@@ -383,7 +383,8 @@ typedef struct StreamSub {
   // Guarded by srv->lock:
   int64_t pace_ns;
   int bitrate_kbps;
-  bool needs_frame;
+  int needs_frame;       // 0: has the current screen, 1: wants it, 2: the encode in progress is for it (a `viewport`
+                         // that arrives during that encode sets 1 again, so its frame is not taken for the new size's)
   int view_w;
   int view_h;
 
@@ -482,6 +483,9 @@ struct ApksimServer {
 
   pthread_t accept_thread;
   bool accept_started;
+
+  pthread_mutex_t active_lock;  // serializes backend.on_stream_active calls
+  bool active_reported;
 
   // FrameStream encoder state (guarded by lock)
   pthread_mutex_t lock;
@@ -638,6 +642,21 @@ static void want_key(ApksimServer *srv) {
   pthread_mutex_unlock(&srv->lock);
 }
 
+// Reports the subscriber count's 0 <-> >0 transitions. The count is read under active_lock, so a viewer that leaves as
+// another joins cannot deliver its `false` after the other's `true`.
+static void report_stream_active(ApksimServer *srv) {
+  if (!srv->backend.on_stream_active) return;
+  pthread_mutex_lock(&srv->active_lock);
+  pthread_mutex_lock(&srv->lock);
+  bool active = srv->sub_count > 0;
+  pthread_mutex_unlock(&srv->lock);
+  if (active != srv->active_reported) {
+    srv->active_reported = active;
+    srv->backend.on_stream_active(srv->backend.ctx, active);
+  }
+  pthread_mutex_unlock(&srv->active_lock);
+}
+
 // Snapshot current subscribers (incrementing refcount on each). Caller releases each.
 static int snapshot_subs(ApksimServer *srv, StreamSub ***out_arr) {
   pthread_mutex_lock(&srv->lock);
@@ -690,7 +709,7 @@ static bool sub_offer(StreamSub *s, EncodedFrame *f) {
 
   if (accepted) {
     pthread_mutex_lock(&s->srv->lock);
-    s->needs_frame = false;
+    if (s->needs_frame == 2) s->needs_frame = 0;
     pthread_mutex_unlock(&s->srv->lock);
   }
   return ask_key;
@@ -823,8 +842,11 @@ static void *still_loop(void *arg) {
         img_len = png.len;
 
         pthread_mutex_lock(&srv->still_lock);
-        uint8_t *cached_pix = (uint8_t *)malloc(pix_len);
-        uint8_t *cached_img = (uint8_t *)malloc(img_len);
+        pthread_mutex_lock(&srv->lock);
+        bool wanted = wants_still_locked(srv);  // released meanwhile (still_release_cache): nothing kept
+        pthread_mutex_unlock(&srv->lock);
+        uint8_t *cached_pix = wanted ? (uint8_t *)malloc(pix_len) : NULL;
+        uint8_t *cached_img = wanted ? (uint8_t *)malloc(img_len) : NULL;
         if (cached_pix && cached_img) {
           memcpy(cached_pix, j->pix, pix_len);
           memcpy(cached_img, img_copy, img_len);
@@ -1026,6 +1048,9 @@ static void *encoder_loop(void *arg) {
     bool needy_jpeg = any_needs_frame_kind_locked(srv, false);
     bool needy_video = any_needs_frame_kind_locked(srv, true);
     want_still = wants_still_locked(srv);
+    for (StreamSub *s = srv->subs; s; s = s->next) {
+      if (s->needs_frame) s->needs_frame = 2;
+    }
     pthread_mutex_unlock(&srv->lock);
 
     const uint8_t *pix = raw;
@@ -1216,7 +1241,7 @@ static void *stream_eof_thread(void *arg) {
         if (s->view_w != vw || s->view_h != vh) {
           s->view_w = vw;
           s->view_h = vh;
-          s->needs_frame = true;
+          s->needs_frame = 1;
           srv->wake = true;
           pthread_cond_broadcast(&srv->cond);
         }
@@ -1234,6 +1259,15 @@ static void *stream_eof_thread(void *arg) {
   if (srv->active_conns == 0) pthread_cond_broadcast(&srv->stop_cond);
   pthread_mutex_unlock(&srv->state_lock);
   return NULL;
+}
+
+// A `stream` argument that is no number means the default, not 0 (which clamps to the worst quality).
+static int stream_arg(int argc, char **argv, int i, int def, int lo, int hi) {
+  if (argc <= i) return def;
+  char *endp = NULL;
+  long v = strtol(argv[i], &endp, 10);
+  if (endp == argv[i] || *endp) return def;
+  return v < lo ? lo : (v > hi ? hi : (int)v);
 }
 
 static const char *pick_codec(ApksimServer *srv, const char *requested) {
@@ -1278,17 +1312,13 @@ static void serve_stream(ApksimServer *srv,
     still = true;
     argc--;
   }
-  int quality = (argc > 1) ? atoi(argv[1]) : 80;
-  if (quality < 10) quality = 10;
-  if (quality > 100) quality = 100;
+  int quality = stream_arg(argc, argv, 1, 80, 10, 100);
 
   const char *asked = (argc > 2) ? argv[2] : NULL;
   const char *chosen = asked ? pick_codec(srv, asked) : "jpeg";
   bool is_video = (strcmp(chosen, "jpeg") != 0);
 
-  int kbps = (argc > 3) ? atoi(argv[3]) : 4000;
-  if (kbps < 100) kbps = 100;
-  if (kbps > 100000) kbps = 100000;
+  int kbps = stream_arg(argc, argv, 3, 4000, 100, 100000);
 
   char handshake[64];
   int hn = asked ? snprintf(handshake, sizeof(handshake), "ok stream %s\n", chosen)
@@ -1307,20 +1337,18 @@ static void serve_stream(ApksimServer *srv,
   s->still = is_video && still;
   s->initial_kbps = is_video ? kbps : 0;
   s->bitrate_kbps = s->initial_kbps;
-  s->needs_frame = true;
+  s->needs_frame = 1;
   s->wait_key = true;
   pthread_mutex_init(&s->lock, NULL);
   pthread_cond_init(&s->cond, NULL);
 
   // Register subscriber BEFORE flushing handshake so frames pushed immediately
   // after the client sees `ok stream` are already queued for this subscriber.
-  bool became_active = false;
   pthread_mutex_lock(&srv->lock);
   srv->quality = quality;
   s->next = srv->subs;
   srv->subs = sub_retain(s);
   srv->sub_count++;
-  became_active = (srv->sub_count == 1);
   recompute_pace_locked(srv);
   recompute_bitrate_locked(srv);
   srv->wake = true;
@@ -1356,9 +1384,7 @@ static void serve_stream(ApksimServer *srv,
   }
 
   if (setup_ok) {
-    if (became_active && srv->backend.on_stream_active) {
-      srv->backend.on_stream_active(srv->backend.ctx, true);
-    }
+    report_stream_active(srv);
     if (srv->backend.request_redraw) {
       srv->backend.request_redraw(srv->backend.ctx);
     }
@@ -1399,7 +1425,6 @@ static void serve_stream(ApksimServer *srv,
   sub_close(s);
 
   // Unlink subscriber from server list.
-  bool became_inactive = false;
   bool release_stills = false;
   pthread_mutex_lock(&srv->lock);
   int before_w = 0, before_h = 0, before_k = 1;
@@ -1421,21 +1446,18 @@ static void serve_stream(ApksimServer *srv,
     int after_w = 0, after_h = 0, after_k = 1;
     compute_target_locked(srv, srv->last_w, srv->last_h, &after_w, &after_h, &after_k);
     if (before_w != after_w || before_h != after_h || before_k != after_k) {
-      for (StreamSub *o = srv->subs; o; o = o->next) o->needs_frame = true;
+      for (StreamSub *o = srv->subs; o; o = o->next) o->needs_frame = 1;
     }
   }
   recompute_pace_locked(srv);
   recompute_bitrate_locked(srv);
   if (s->still && !wants_still_locked(srv)) release_stills = true;
-  became_inactive = (srv->sub_count == 0);
   srv->wake = true;
   pthread_cond_broadcast(&srv->cond);
   pthread_mutex_unlock(&srv->lock);
 
   if (release_stills) still_release_cache(srv);
-  if (became_inactive && srv->backend.on_stream_active) {
-    srv->backend.on_stream_active(srv->backend.ctx, false);
-  }
+  report_stream_active(srv);
 
   sub_release(s);  // local reference
 }
@@ -1725,6 +1747,7 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
 
   pthread_mutex_init(&srv->state_lock, NULL);
   pthread_cond_init(&srv->stop_cond, NULL);
+  pthread_mutex_init(&srv->active_lock, NULL);
   pthread_mutex_init(&srv->lock, NULL);
   pthread_cond_init(&srv->cond, NULL);
   pthread_mutex_init(&srv->still_lock, NULL);
@@ -1934,6 +1957,7 @@ void apksim_server_destroy(ApksimServer *srv) {
   pthread_mutex_destroy(&srv->still_lock);
   pthread_cond_destroy(&srv->cond);
   pthread_mutex_destroy(&srv->lock);
+  pthread_mutex_destroy(&srv->active_lock);
   pthread_cond_destroy(&srv->stop_cond);
   pthread_mutex_destroy(&srv->state_lock);
   free(srv);
