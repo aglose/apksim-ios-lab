@@ -12,11 +12,23 @@ static int keyCode(NSString *key) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     codes = @{
-      @"bounds" : @(kBounds), @"position" : @(kPosition), @"frame" : @(kFrame), @"anchorPoint" : @(kAnchor),
-      @"contentsRect" : @(kContentsRect), @"contentsCenter" : @(kContentsCenter), @"shadowOffset" : @(kShadowOffset),
-      @"transform" : @(kTransform), @"sublayerTransform" : @(kSublayer), @"opacity" : @(kOpacity),
-      @"cornerRadius" : @(kCornerRadius), @"zPosition" : @(kZ), @"hidden" : @(kHidden), @"backgroundColor" : @(kBackground),
-      @"borderColor" : @(kBorderColor), @"shadowColor" : @(kShadowColor), @"shadowPath" : @(kShadowPath),
+      @"bounds" : @(kBounds),
+      @"position" : @(kPosition),
+      @"frame" : @(kFrame),
+      @"anchorPoint" : @(kAnchor),
+      @"contentsRect" : @(kContentsRect),
+      @"contentsCenter" : @(kContentsCenter),
+      @"shadowOffset" : @(kShadowOffset),
+      @"transform" : @(kTransform),
+      @"sublayerTransform" : @(kSublayer),
+      @"opacity" : @(kOpacity),
+      @"cornerRadius" : @(kCornerRadius),
+      @"zPosition" : @(kZ),
+      @"hidden" : @(kHidden),
+      @"backgroundColor" : @(kBackground),
+      @"borderColor" : @(kBorderColor),
+      @"shadowColor" : @(kShadowColor),
+      @"shadowPath" : @(kShadowPath),
       @"borderWidth" : @(kBorderWidth)
     };
   });
@@ -60,7 +72,11 @@ static CATransform3D join(Parts p) {
 // The part that "rotation.z", "scale", "translation.x"... names; axis -1 is the whole.
 static double *part(Parts *p, NSString *sub, int *axis) {
   NSArray *w = [sub componentsSeparatedByString:@"."];
-  *axis = w.count < 2 ? -1 : [w[1] isEqualToString:@"x"] ? 0 : [w[1] isEqualToString:@"y"] ? 1 : [w[1] isEqualToString:@"z"] ? 2 : -2;
+  *axis = w.count < 2                   ? -1
+          : [w[1] isEqualToString:@"x"] ? 0
+          : [w[1] isEqualToString:@"y"] ? 1
+          : [w[1] isEqualToString:@"z"] ? 2
+                                        : -2;
   if (*axis == -2) return NULL;
   if ([w[0] isEqualToString:@"rotation"]) return p->r;
   if ([w[0] isEqualToString:@"scale"]) return p->s;
@@ -191,7 +207,10 @@ static BOOL set(CALayer *l, NSString *key, NSString *sub, id value) {
     case kFrame:
     case kContentsRect:
     case kContentsCenter:
-      r = code == kBounds ? v->bounds : code == kFrame ? l.frame : code == kContentsRect ? v->contentsRect : v->contentsCenter;
+      r = code == kBounds         ? v->bounds
+          : code == kFrame        ? l.frame
+          : code == kContentsRect ? v->contentsRect
+                                  : v->contentsCenter;
       if (!rectSet(&r, sub, value)) return NO;
       if (code == kBounds) l.bounds = r;
       else if (code == kFrame) l.frame = r;
@@ -254,10 +273,16 @@ static NSString *splitPath(NSString *path, NSString **sub) {
   return [path substringToIndex:dot.location];
 }
 
+// Colours and the shadow's path may be nil, which NSObject would turn into a value that holds a null pointer.
+static BOOL mayBeNil(NSString *key) {
+  int code = keyCode(key);
+  return code == kBackground || code == kBorderColor || code == kShadowColor || code == kShadowPath;
+}
 id ApxLayerValue(CALayer *layer, NSString *path) {
   if (!layer || !path) return nil;
   NSString *sub, *key = splitPath(path, &sub);
-  return get(layer, key, sub) ?: [layer valueForKeyPath:path];
+  id value = get(layer, key, sub);
+  return value || (!sub && mayBeNil(key)) ? value : [layer valueForKeyPath:path];
 }
 void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
   NSString *sub, *key = splitPath(path, &sub);
@@ -266,7 +291,8 @@ void ApxLayerSetPresentationValue(CALayer *layer, NSString *path, id value) {
 
 @implementation CALayer (KVC)
 - (id)valueForKey:(NSString *)key {
-  return get(self, key, nil) ?: [super valueForKey:key];
+  id value = get(self, key, nil);
+  return value || mayBeNil(key) ? value : [super valueForKey:key];
 }
 - (void)setValue:(id)value forKey:(NSString *)key {
   if (!set(self, key, nil, value)) [super setValue:value forKey:key];

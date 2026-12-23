@@ -1,26 +1,88 @@
-# Experimental Linux ARM64 Mach-O `.ipa` Runner
+# iOS apps on Linux
 
-Clean-room proof-of-concept that unpacks and executes unmodified Xcode-compiled `arm64` `PLATFORM_IOS` `.ipa`
-binaries directly inside an Ubuntu 24.04 Linux container (no macOS VM, no Xcode inside the container).
+Runs unmodified arm64 iOS apps written in Objective-C with UIKit in an ordinary Linux container: no Mac, no virtual
+machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
+channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
-## What it implements
-- **Mach-O loader**: `mmap`, `LC_DYLD_CHAINED_FIXUPS` (symbol binds + rebases), `__objc_classlist` registration with
-  non-fragile ivar sliding, relative `__objc_methlist` decoding, `__objc_classrefs` / `__objc_superrefs` patching,
-  and `mprotect(PROT_READ|PROT_EXEC)` + icache flush.
-- **ARM64 Objective-C ABI**: `objc_msgSend` / `objc_msgSendSuper2` preserving `x0-x8` / `d0-d7`, Apple Darwin
-  stack-passed varargs (`NSString +stringWithFormat:`), and heap promotion of capturing Objective-C blocks
-  (`_objc_retainBlock` / `_NSConcreteStackBlock`).
-- **Mini-Foundation & Mini-UIKit**: `NSString`, `NSArray`/`NSMutableArray`, persistent `NSUserDefaults`, `UIColor`,
-  `UIFont`, `UIScreen`, `UIView`/`CALayer`, `UILabel`, `UIButton`, `UITextField`, `UISwitch`, `UIScrollView`,
-  `UIViewController`, `UINavigationController`, `UIAlertController`/`UIAlertAction`, software `786x1704 @2x` RGBA/PNG
-  renderer, and the `apksim` TCP `--control` server.
+**What it does not run:** apps with Swift or SwiftUI code (most new apps), App Store builds (encrypted) and simulator
+builds (x86_64 or `iphonesimulator`). Each is refused at start with a sentence that says so and what to use instead: the
+`uikitmac` and `coresim` backends on a Mac (docs/ios.md). OpenGL ES, Metal, WebKit pages, maps and video are not there
+either; see "Gaps".
 
-## Scope & Limits
-This proves the clean-room Linux Mach-O + mini-UIKit model works for basic Objective-C UIKit `.ipa`s (~21 ms boot,
-~7 MB RSS). Production SwiftUI/Metal/WebKit/MapKit apps still require the macOS `uikitmac` or `coresim` backends.
+It is an experiment in the lab repository. UIKit here is written from its public behaviour, so a passing test says that
+the app's own logic works with it, not that a screen is pixel for pixel what a phone shows.
 
-## Run
+## Use
+From the repository's root, on an arm64 machine, or on x86_64 with QEMU registered (`docker/setup-qemu-action`):
 ```bash
-docker build -t apksim-ios-linux experimental/ios-linux-macho
-docker run --rm --entrypoint python3 apksim-ios-linux /opt/apksim-ios-linux/verify_linux_ipa.py
+docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
+docker run --rm -v "$PWD:/w" apksim-ios-linux --exit-after-first-frame --shot /w/first.png /w/MyApp.ipa
+docker run --rm -p 7600:7600 -v "$PWD:/w" apksim-ios-linux --control 7600 --control-bind 0.0.0.0 /w/MyApp.ipa
+python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'quit'
 ```
+`--control-bind 0.0.0.0` lets everyone who reaches the port drive the app: publish it to `127.0.0.1` only, or use
+`--control-token-file`. `apksim-ios-linux --help` lists the options, docs/internals/ios-protocol.md the commands. Files
+named in commands (`shot`) are on the runner's side.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | `quit`, `--exit-after-first-frame`, or the app's `main` returned 0 |
+| 1 | the app cannot run here; the last line says why |
+| 2 | wrong options, or a file that is not an app |
+| 124 | `--timeout` was reached |
+| 134 | the app crashed, or an exception nobody caught; the log has the reason and the stack |
+| other | what the app gave to `exit` |
+
+When the main thread does not answer a command, or `--timeout` finds it busy, the log says `the main thread is busy at:`
+with its stack.
+
+**Gaps.** What the runner lacks is not silent: the first use of a missing class, function, method or constant writes
+`[apksim] gap: ...`, the exit lines repeat them all, and the command `gaps` lists them. Classes an app links but never
+uses are listed as well. A test can assert that the list is empty; `tests/run.py` does.
+
+## How it works
+- `runtime/` (C, one ELF executable): the host.
+  - `macho.c` maps the app and its embedded frameworks, applies both forms of fixups (chained, and `LC_DYLD_INFO` of
+    older Xcodes) and binds names; `archive.c` unpacks `.ipa` files. Both treat their input as hostile: `tests/loader.py`
+    feeds them damaged files under the address and undefined-behaviour sanitizers.
+  - `objc.c`, `msgsend.S`: the Objective-C runtime with Apple's ABI (classes and categories from the binary, ivar
+    sliding, ARC entry points, weak references, associated objects, `+load`/`+initialize`, forwarding).
+  - `eh.c`: exceptions. Apple's compact unwind tables are turned into the DWARF that Linux's unwinder reads.
+  - `libc.c`, `thunks.c`: the C library calls whose types, constants or calling convention differ (Apple passes variadic
+    arguments on the stack). `dispatch.c`: GCD and the main loop. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
+    the frameworks.
+  - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
+- `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
+  smaller system frameworks. Apps bind to it as they would to Apple's.
+- `sdk/include/`: the headers that the frameworks and the test apps are compiled against.
+- `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
+  others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
+- `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
+
+Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone.
+
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
+with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 21 locales, for CheckFormat to compare with. Where iOS is known to
+differ from CLDR (English medium dates joined with "at"), both say so.
+
+## Work on it
+```bash
+python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
+./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
+./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
+python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C library
+./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
+python3 tests/loader.py 4000                                                      # damaged files
+```
+On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
+under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.
+
+The `test` stage of the Dockerfile holds the runner, the apps and their checks; running it runs everything
+(`.github/workflows/ios-linux-macho.yml` does, on an arm64 machine and under emulation).
+
+`scripts/ios-linux-e2e-check.py RUNNER` runs the launcher, `mcp.py`, `crawl.py` and `apksim serve` with this runner.
+
+A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. `build.py` says which other files
+change the build.

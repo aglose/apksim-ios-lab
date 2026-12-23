@@ -2,6 +2,12 @@
 import re
 import time
 
+GAPS = {
+    "CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)",
+    "AVCaptureSession (this phone has no camera)",
+    "AVFoundation: video (nothing decodes it: items, images and exports fail)",
+}
+
 
 def assertions(app, after=0):
     done = app.wait_for("the assertions", lambda: next((s for s in app.log[after:] if s.startswith("DONE")), None), 60)
@@ -74,7 +80,86 @@ def notifications(app):
     assertions(app, after)
 
 
+def face(app):
+    at = len(app.log)
+    app.tap_text("Face")
+    app.wait_text("asking")
+    app.cmd("biometrics match")
+    app.wait_text("face matched, type 2")
+    order(app, at, "app resigns", "app active")
+    app.cmd("biometrics nomatch")  # before its prompt
+    app.tap_text("Face")
+    app.wait_text("face error -1")
+    app.tap_text("Face")
+    app.wait_text("asking")
+    app.cmd("biometrics cancel")
+    app.wait_text("face error -2")
+    app.cmd("biometrics unenroll")
+    app.tap_text("Face")
+    app.wait_text("cannot -7 type 2")
+    app.cmd("biometrics enroll")
+    app.tap_text("Withdraw")
+    app.wait_text("withdrawn 0 -9")
+    app.tap_text("Vault")
+    app.cmd("biometrics cancel")
+    app.wait_text("vault -128 -")
+    app.tap_text("Vault")
+    app.cmd("biometrics match")
+    app.wait_text("vault 0 gold")
+
+
+def location(app):
+    at = len(app.log)
+    app.tap_text("Where")
+    app.wait_text("Allow “System” to use your location?")
+    app.wait_text("To find you")
+    order(app, at, "authorization 0")
+    app.shot("4-location")
+    app.tap_text("Allow While Using App")
+    app.wait_text("location error 0")  # allowed, but this phone does not know where it is
+    order(app, at, "authorization 0", "authorization 4")
+    app.cmd("location 37.33 -122.03")
+    app.wait_text("at 37.33 -122.03")
+    app.cmd("location 51.5,-0.12")
+    app.wait_text("at 51.50 -0.12")
+    app.tap_text("Once")
+    app.wait_text("at 51.50 -0.12")
+    app.cmd("location 1 2")
+    app.settle()
+    app.no_text("at 1.00 2.00")
+    app.cmd("permission revoke location")
+    order(app, at, "authorization 4", "authorization 2")
+    app.tap_text("Once")
+    app.wait_text("location error 1")
+
+
+def network(app):
+    app.cmd("network offline")
+    app.tap_text("Network")
+    app.wait_text("reports: 0, path 2")
+    app.cmd("network online")
+    app.tap_text("Network")
+    app.wait_text("reports: 2, path 1 wifi")
+
+
+def media(app):
+    app.tap_text("Camera")
+    app.wait_text("“System” Would Like to Access the Camera")
+    app.tap_text("Don’t Allow")
+    app.wait_text("camera 0 2")
+    app.tap_text("Video")
+    app.wait_text("video 2 -11828")
+    app.settle()
+    app.shot("5-video")
+    app.tap_text("Close")
+    app.wait_text("Video")
+
+
 def check(app):
     assertions(app)
+    face(app)
+    location(app)
+    network(app)
+    media(app)
     notifications(app)
     failed(app)

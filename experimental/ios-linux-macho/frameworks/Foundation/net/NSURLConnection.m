@@ -19,7 +19,7 @@
   c.protocolClasses = [APXRegisteredProtocols() arrayByAddingObjectsFromArray:c.protocolClasses];
   return c;
 }
-+ (NSURLSession *)common {
++ (NSURLSession *)_apxCommon {
   static NSURLSession *session;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
@@ -68,7 +68,7 @@
   for (Class c in [APXRegisteredProtocols() arrayByAddingObjectsFromArray:APXBuiltinProtocols()]) if ([c canInitWithRequest:request]) return YES;
   return NO;
 }
-- (void)tell:(void (^)(id delegate))block {
+- (void)_apxTell:(void (^)(id delegate))block {
   dispatch_block_t b = ^{
     if (!self->_cancelled && self->_delegate) block(self->_delegate);
   };
@@ -77,14 +77,14 @@
 }
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveResponse:(NSURLResponse *)r
     completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
-  [self tell:^(id d) { if ([d respondsToSelector:@selector(connection:didReceiveResponse:)]) [d connection:self didReceiveResponse:r]; }];
+  [self _apxTell:^(id d) { if ([d respondsToSelector:@selector(connection:didReceiveResponse:)]) [d connection:self didReceiveResponse:r]; }];
   done(NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)data {
-  [self tell:^(id d) { if ([d respondsToSelector:@selector(connection:didReceiveData:)]) [d connection:self didReceiveData:data]; }];
+  [self _apxTell:^(id d) { if ([d respondsToSelector:@selector(connection:didReceiveData:)]) [d connection:self didReceiveData:data]; }];
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)error {
-  [self tell:^(id d) {
+  [self _apxTell:^(id d) {
     self->_delegate = nil;
     if (error && [d respondsToSelector:@selector(connection:didFailWithError:)]) [d connection:self didFailWithError:error];
     if (!error && [d respondsToSelector:@selector(connectionDidFinishLoading:)]) [d connectionDidFinishLoading:self];
@@ -97,7 +97,7 @@
   __block NSURLResponse *r = nil;
   __block NSError *e = nil;
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  [[self.common dataTaskWithRequest:request completionHandler:^(NSData *d, NSURLResponse *answer, NSError *failed) {
+  [[self._apxCommon dataTaskWithRequest:request completionHandler:^(NSData *d, NSURLResponse *answer, NSError *failed) {
     data = d;
     r = answer;
     e = failed;
@@ -110,7 +110,7 @@
 }
 + (void)sendAsynchronousRequest:(NSURLRequest *)request queue:(NSOperationQueue *)queue
               completionHandler:(void (^)(NSURLResponse *, NSData *, NSError *))handler {
-  [[self.common dataTaskWithRequest:request completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+  [[self._apxCommon dataTaskWithRequest:request completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
     [queue addOperationWithBlock:^{ handler(r, d, e); }];
   }] resume];
 }

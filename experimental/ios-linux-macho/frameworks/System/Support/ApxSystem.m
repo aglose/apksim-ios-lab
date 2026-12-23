@@ -11,7 +11,38 @@ NSString *ApxUsage(NSString *key) {
   id s = [[NSBundle mainBundle] objectForInfoDictionaryKey:key];
   return [s isKindOfClass:[NSString class]] ? s : nil;
 }
-void ApxOnMain(void (^block)(void)) { dispatch_async(dispatch_get_main_queue(), block); }
+static void runBlock(void *block) { ((void (^)(void))CFBridgingRelease(block))(); }
+void ApxOnMain(void (^block)(void)) {  // not a block of the main queue: it runs in a run loop inside one of those, too
+  apx_main_async(runBlock, (void *)CFBridgingRetain([block copy]));
+}
+@interface ApxDelay : NSObject {
+ @public
+  ApxTimer *_timer;
+  void (^_block)(void);  // until it ran or was cancelled
+}
+@end
+@implementation ApxDelay
+@end
+static void (^take(ApxDelay *d))(void) {
+  @synchronized(d) {
+    void (^block)(void) = d->_block;
+    d->_block = nil;
+    return block;
+  }
+}
+static void delayOver(void *ctx) {
+  void (^block)(void) = take(CFBridgingRelease(ctx));
+  if (block) block();
+}
+id ApxAfter(double seconds, void (^block)(void)) {
+  ApxDelay *d = [ApxDelay new];
+  d->_block = [block copy];
+  d->_timer = apx_timer_start(apx_now() + MAX(0, seconds), 0, delayOver, (void *)CFBridgingRetain(d));
+  return d;
+}
+void ApxCancel(id token) {  // the timer stays and does nothing: stopping it would race with it firing
+  if (token) take(token);
+}
 void ApxParameterObserve(NSString *key, void (^changed)(void)) {
   [[NSNotificationCenter defaultCenter] addObserverForName:@"ApxParameterDidChange" object:nil queue:nil
                                                 usingBlock:^(NSNotification *n) {

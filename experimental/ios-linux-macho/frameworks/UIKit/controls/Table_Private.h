@@ -90,6 +90,9 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
 - (double)_apxIndexRoom;
 - (void)_apxIndexed:(NSInteger)title;
 @end
+@interface UITableView (ApxMenus)  // TableMenus.m
+- (void)_apxSetUpMenus;
+@end
 
 @interface UITableView (ApxCells)
 - (void)_apxSignTapped:(UITableViewCell *)cell;       // the minus or plus in front of a row being edited

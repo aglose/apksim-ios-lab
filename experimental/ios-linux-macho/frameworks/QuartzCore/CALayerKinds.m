@@ -125,6 +125,12 @@ COPIED(NSArray<NSNumber *> *, lineDashPattern, LineDashPattern)
 - (BOOL)_apxHasOwnContent {
   return _path != NULL;
 }
+- (CGRect)_apxContentReach {
+  if (!_path) return self.bounds;
+  double line = 0;
+  if (_strokeColor && _lineWidth > 0) line = _lineWidth * ([_lineJoin isEqualToString:kCALineJoinMiter] ? fmax(2, _miterLimit) : 2) / 2;
+  return CGRectUnion(self.bounds, CGRectInset(CGPathGetBoundingBox(_path), -line, -line));
+}
 // Leaves in cr only the part of its path between two fractions of its length.
 static void trimPath(cairo_t *cr, double from, double to) {
   cairo_path_t *flat = cairo_copy_path_flat(cr);
@@ -177,8 +183,12 @@ static void trimPath(cairo_t *cr, double from, double to) {
   if (_strokeColor && _lineWidth > 0 && CGColorGetAlpha(_strokeColor) > 0 && to > from) {
     if (from > 0 || to < 1) trimPath(cr, from, to);
     cairo_set_line_width(cr, _lineWidth);
-    cairo_set_line_cap(cr, [_lineCap isEqualToString:kCALineCapRound] ? 1 : [_lineCap isEqualToString:kCALineCapSquare] ? 2 : 0);
-    cairo_set_line_join(cr, [_lineJoin isEqualToString:kCALineJoinRound] ? 1 : [_lineJoin isEqualToString:kCALineJoinBevel] ? 2 : 0);
+    cairo_set_line_cap(cr, [_lineCap isEqualToString:kCALineCapRound]    ? 1
+                           : [_lineCap isEqualToString:kCALineCapSquare] ? 2
+                                                                         : 0);
+    cairo_set_line_join(cr, [_lineJoin isEqualToString:kCALineJoinRound]   ? 1
+                            : [_lineJoin isEqualToString:kCALineJoinBevel] ? 2
+                                                                           : 0);
     cairo_set_miter_limit(cr, _miterLimit);
     int n = (int)MIN(_lineDashPattern.count, 32u);
     double dash[32], sum = 0;
@@ -291,8 +301,9 @@ COPIED(NSString *, type, Type)
 // ---- CATextLayer ----
 CATextLayerTruncationMode const kCATruncationNone = @"none", kCATruncationStart = @"start", kCATruncationEnd = @"end",
                                 kCATruncationMiddle = @"middle";
-CATextLayerAlignmentMode const kCAAlignmentNatural = @"natural", kCAAlignmentLeft = @"left", kCAAlignmentRight = @"right",
-                               kCAAlignmentCenter = @"center", kCAAlignmentJustified = @"justified";
+CATextLayerAlignmentMode const kCAAlignmentNatural = @"natural", kCAAlignmentLeft = @"left",
+                               kCAAlignmentRight = @"right", kCAAlignmentCenter = @"center",
+                               kCAAlignmentJustified = @"justified";
 @implementation CATextLayer {
   id _string, _font;
   CGFloat _fontSize;
@@ -389,7 +400,9 @@ CATextLayerAlignmentMode const kCAAlignmentNatural = @"natural", kCAAlignmentLef
 }
 - (ApxTextLayout *)_apxLayout {
   CGSize size = CGSizeMake(_wrapped || ![_truncationMode isEqualToString:kCATruncationNone] ||
-                                   ![_alignmentMode isEqualToString:kCAAlignmentNatural] ? _v.bounds.size.width : CGFLOAT_MAX,
+                                   ![_alignmentMode isEqualToString:kCAAlignmentNatural]
+                               ? _v.bounds.size.width
+                               : CGFLOAT_MAX,
                            CGFLOAT_MAX);
   if (_layout) {
     if (_layout.size.width != size.width) _layout.size = size;

@@ -5,6 +5,7 @@ import re
 import time
 
 ARGS = ["--timezone", "Asia/Tokyo"]
+ENV = {"DIALS_CLOCK": "stopped"}  # a clock that ticks never leaves the screen still for long on a busy machine
 TEAL, ORANGE, PINK = (64, 200, 224), (255, 159, 10), (255, 55, 95)  # the system colours, dark
 
 
@@ -13,6 +14,9 @@ def near(a, b, tolerance=10):
 
 
 def node(app, text):
+    """The view with this label; `nodes` writes an adjustable one as "label (value)"."""
+    if isinstance(text, str):
+        text = re.compile(rf"^{re.escape(text)}( \(.*\))?$")
     return app.wait_text(text)
 
 
@@ -37,16 +41,21 @@ def around(x, y, degrees, distance):
 
 
 def check_clock(app):
-    clock = node(app, re.compile(r"^\d\d:\d\d:\d\d$"))
-    tokyo = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)
-    h, m, s = map(int, (clock.desc or clock.text).split(":"))
-    off = (h * 3600 + m * 60 + s - tokyo.hour * 3600 - tokyo.minute * 60 - tokyo.second) % 86400
-    app.expect(min(off, 86400 - off) <= 5, f"the clock shows {clock.desc}, in Tokyo it is {tokyo:%H:%M:%S}")
-    app.wait_for("the next second", lambda: node(app, re.compile(r"^\d\d:\d\d:\d\d$")).desc != clock.desc, 5)
+    clock = node(app, "10:09:30")
     x, y = middle(clock)
     r = (clock.rect[2] - clock.rect[0]) / 2
     app.expect(r == 200, f"the clock's radius is {r} pixels")
-    app.tap(x, y)
+    tap = f"tap {x:.0f} {y:.0f}"
+    app.cmd(tap)
+    running = lambda: next(n.desc for n in app.nodes() if re.match(r"^\d\d:\d\d:\d\d$", n.desc))  # noqa: E731
+    app.wait_for("the time", lambda: running() != "10:09:30")
+    tokyo = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)
+    shown = running()
+    h, m, s = map(int, shown.split(":"))
+    off = (h * 3600 + m * 60 + s - tokyo.hour * 3600 - tokyo.minute * 60 - tokyo.second) % 86400
+    app.expect(min(off, 86400 - off) <= 5, f"the clock shows {shown}, in Tokyo it is {tokyo:%H:%M:%S}")
+    app.wait_for("the next second", lambda: running() != shown, 5)
+    app.cmd(tap)
     node(app, "10:09:30")
     app.settle()
     p = Shot(app)

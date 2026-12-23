@@ -5,8 +5,9 @@
 #include <time.h>
 #include <unistd.h>
 
-NSNotificationName const NSProcessInfoThermalStateDidChangeNotification = @"NSProcessInfoThermalStateDidChangeNotification",
-    NSProcessInfoPowerStateDidChangeNotification = @"NSProcessInfoPowerStateDidChangeNotification";
+NSNotificationName const NSProcessInfoThermalStateDidChangeNotification =
+                             @"NSProcessInfoThermalStateDidChangeNotification",
+                         NSProcessInfoPowerStateDidChangeNotification = @"NSProcessInfoPowerStateDidChangeNotification";
 extern char ***_NSGetArgv(void), ***_NSGetEnviron(void);
 extern int *_NSGetArgc(void);
 
@@ -45,13 +46,15 @@ static NSString *sys_string(const char *name, NSString *otherwise) {
 - (NSString *)hostName { return sys_string("kern.hostname", @"localhost"); }
 - (NSString *)processName {
   const char *exec = apx_param("execName");
-  return _name ?: exec ? [NSString stringWithUTF8String:exec] : [[[self arguments] firstObject] lastPathComponent] ?: @"";
+  if (_name) return _name;
+  return exec ? [NSString stringWithUTF8String:exec] : [[[self arguments] firstObject] lastPathComponent] ?: @"";
 }
 - (void)setProcessName:(NSString *)name { [_name autorelease]; _name = [name copy]; }
 - (int)processIdentifier { return getpid(); }
 - (NSString *)globallyUniqueString {
   static volatile int count;
-  return [NSString stringWithFormat:@"%@-%d-%08X", [[NSUUID UUID] UUIDString], getpid(), __sync_add_and_fetch(&count, 1)];
+  return
+      [NSString stringWithFormat:@"%@-%d-%08X", [[NSUUID UUID] UUIDString], getpid(), __sync_add_and_fetch(&count, 1)];
 }
 - (NSOperatingSystemVersion)operatingSystemVersion {
   NSArray *v = [sys_string("kern.osproductversion", @"17.0") componentsSeparatedByString:@"."];
@@ -82,7 +85,11 @@ static long long sys_number(const char *name, long long otherwise) {
   return [[[_APXActivity alloc] init] autorelease];  // nothing here sleeps or ends an idle app
 }
 - (void)endActivity:(id<NSObject>)activity {}
-- (void)performActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason usingBlock:(void (^)(void))block { block(); }
+- (void)performActivityWithOptions:(NSActivityOptions)options
+                            reason:(NSString *)reason
+                        usingBlock:(void (^)(void))block {
+  block();
+}
 - (void)performExpiringActivityWithReason:(NSString *)reason usingBlock:(void (^)(BOOL))block {
   dispatch_async(dispatch_get_global_queue(0, 0), ^{ block(NO); });
 }

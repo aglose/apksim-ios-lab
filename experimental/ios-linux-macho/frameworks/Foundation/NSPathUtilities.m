@@ -16,7 +16,9 @@ static NSString *squeeze(NSString *path) {
   APXStrClose(&s);
   return APXBufString(&b);
 }
-static NSUInteger last_slash(NSString *s) { return [s rangeOfString:@"/" options:NSBackwardsSearch | NSLiteralSearch].location; }
+static NSUInteger last_slash(NSString *s) {
+  return [s rangeOfString:@"/" options:NSBackwardsSearch | NSLiteralSearch].location;
+}
 
 @implementation NSString (NSStringPathExtensions)
 + (NSString *)pathWithComponents:(NSArray *)parts {
@@ -51,7 +53,8 @@ static NSUInteger last_slash(NSString *s) { return [s rangeOfString:@"/" options
 // An extension has no space or slash in it, and the name before it is not empty.
 static NSUInteger extension_dot(NSString *s) {
   NSUInteger dot = [s rangeOfString:@"." options:NSBackwardsSearch | NSLiteralSearch].location, slash = last_slash(s);
-  if (dot == NSNotFound || dot == 0 || (slash != NSNotFound && dot <= slash + 1) || dot + 1 == [s length]) return NSNotFound;
+  if (dot == NSNotFound || dot == 0 || (slash != NSNotFound && dot <= slash + 1) || dot + 1 == [s length])
+    return NSNotFound;
   if ([s rangeOfString:@" " options:NSLiteralSearch range:NSMakeRange(dot, [s length] - dot)].length) return NSNotFound;
   return dot;
 }
@@ -75,11 +78,14 @@ static NSUInteger extension_dot(NSString *s) {
 - (NSString *)stringByAbbreviatingWithTildeInPath {
   NSString *home = NSHomeDirectory(), *s = squeeze(self);
   if ([s isEqualToString:home]) return @"~";
-  return [s hasPrefix:[home stringByAppendingString:@"/"]] ? [@"~" stringByAppendingString:[s substringFromIndex:[home length]]] : s;
+  return [s hasPrefix:[home stringByAppendingString:@"/"]]
+             ? [@"~" stringByAppendingString:[s substringFromIndex:[home length]]]
+             : s;
 }
 - (NSString *)stringByExpandingTildeInPath {
   if ([self isEqualToString:@"~"]) return NSHomeDirectory();
-  return [self hasPrefix:@"~/"] ? [NSHomeDirectory() stringByAppendingPathComponent:[self substringFromIndex:2]] : squeeze(self);
+  return [self hasPrefix:@"~/"] ? [NSHomeDirectory() stringByAppendingPathComponent:[self substringFromIndex:2]]
+                                : squeeze(self);
 }
 - (NSString *)stringByStandardizingPath {
   NSString *s = [self stringByExpandingTildeInPath];
@@ -145,16 +151,27 @@ NSString *NSTemporaryDirectory(void) { return [APXDataDir() stringByAppendingStr
 NSString *NSOpenStepRootDirectory(void) { return @"/"; }
 NSString *NSUserName(void) { return @"mobile"; }
 NSString *NSFullUserName(void) { return @"Mobile User"; }
-NSArray<NSString *> *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory dir, NSSearchPathDomainMask mask, BOOL expand) {
-  static const struct { NSSearchPathDirectory dir; const char *path; } known[] = {
-      {NSApplicationDirectory, "Applications"}, {NSLibraryDirectory, "Library"}, {NSUserDirectory, "Users"},
-      {NSDocumentationDirectory, "Library/Documentation"}, {NSDocumentDirectory, "Documents"},
-      {NSAutosavedInformationDirectory, "Library/Autosave Information"}, {NSDesktopDirectory, "Desktop"},
-      {NSCachesDirectory, "Library/Caches"}, {NSApplicationSupportDirectory, "Library/Application Support"},
-      {NSDownloadsDirectory, "Downloads"}, {NSInputMethodsDirectory, "Library/Input Methods"}, {NSMoviesDirectory, "Movies"},
-      {NSMusicDirectory, "Music"}, {NSPicturesDirectory, "Pictures"}, {NSSharedPublicDirectory, "Public"},
-      {NSPreferencePanesDirectory, "Library/PreferencePanes"}, {NSAllLibrariesDirectory, "Library"},
-      {NSTrashDirectory, ".Trash"}};
+NSArray<NSString *> *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory dir, NSSearchPathDomainMask mask,
+                                                         BOOL expand) {
+  static const struct { NSSearchPathDirectory dir; const char *path;
+  } known[] = {{NSApplicationDirectory, "Applications"},
+               {NSLibraryDirectory, "Library"},
+               {NSUserDirectory, "Users"},
+               {NSDocumentationDirectory, "Library/Documentation"},
+               {NSDocumentDirectory, "Documents"},
+               {NSAutosavedInformationDirectory, "Library/Autosave Information"},
+               {NSDesktopDirectory, "Desktop"},
+               {NSCachesDirectory, "Library/Caches"},
+               {NSApplicationSupportDirectory, "Library/Application Support"},
+               {NSDownloadsDirectory, "Downloads"},
+               {NSInputMethodsDirectory, "Library/Input Methods"},
+               {NSMoviesDirectory, "Movies"},
+               {NSMusicDirectory, "Music"},
+               {NSPicturesDirectory, "Pictures"},
+               {NSSharedPublicDirectory, "Public"},
+               {NSPreferencePanesDirectory, "Library/PreferencePanes"},
+               {NSAllLibrariesDirectory, "Library"},
+               {NSTrashDirectory, ".Trash"}};
   for (NSUInteger i = 0; i < sizeof known / sizeof *known; i++) {
     if (known[i].dir != dir) continue;
     NSString *p = [NSString stringWithUTF8String:known[i].path];

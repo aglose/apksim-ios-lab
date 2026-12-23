@@ -15,7 +15,8 @@ extern APXEntry *APXTableAdd(APXTable *t, id key, NSUInteger hash, id value);  /
 extern void APXTableRemove(APXTable *t, APXEntry *entry);
 extern void APXTableFree(APXTable *t);
 extern void APXTableReserve(APXTable *t, NSUInteger count);
-extern NSUInteger APXTableEnumerate(APXTable *t, NSFastEnumerationState *state, id __unsafe_unretained *buf, NSUInteger n);
+extern NSUInteger APXTableEnumerate(APXTable *t, NSFastEnumerationState *state, id __unsafe_unretained *buf,
+                                    NSUInteger n);
 #define APX_EACH(t, entry) \
   for (APXEntry *entry = (t)->e, *entry##_end = (t)->e + (t)->used; entry < entry##_end; entry++) if (entry->key)
 #endif

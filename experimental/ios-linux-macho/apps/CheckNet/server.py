@@ -1,0 +1,232 @@
+"""What CheckNet talks to: an HTTP server, the same over TLS, one with a certificate nobody trusts, and a proxy that keeps a record."""
+import base64
+import gzip
+import hashlib
+import http.server
+import json
+import pathlib
+import select
+import socket
+import ssl
+import subprocess
+import threading
+import time
+import urllib.parse
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    counts = {}
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, body=b"", status=200, headers=(), type_="text/plain; charset=utf-8"):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(status)
+        if type_:
+            self.send_header("Content-Type", type_)
+        for k, v in headers:
+            self.send_header(k, v)
+        if status != 304:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def body(self):
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            out = b""
+            while True:
+                n = int(self.rfile.readline().split(b";")[0], 16)
+                out += self.rfile.read(n)
+                self.rfile.readline()
+                if not n:
+                    return out
+        return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+
+    def chunk(self, data):
+        self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+        self.wfile.flush()
+
+    def answer(self):
+        url = urllib.parse.urlsplit(self.path)
+        parts = url.path.strip("/").split("/")
+        query = dict(urllib.parse.parse_qsl(url.query))
+        body = self.body()
+        count = self.counts[url.path] = self.counts.get(url.path, 0) + 1
+        name = parts[0]
+        if name == "text":
+            self.send("hello")
+        elif name == "echo":
+            self.send(json.dumps({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
+                                  "length": len(body), "body": body[:2000].decode("latin1"), "sha": hashlib.sha256(body).hexdigest()}), type_="application/json")
+        elif name == "status":
+            self.send("" if parts[1] == "204" else "status " + parts[1], int(parts[1]))
+        elif name == "redirect":
+            left = int(parts[1])
+            self.send("moved", int(query.get("code", 302)), [("Location", f"/redirect/{left - 1}" if left > 1 else query.get("to", "/text"))])
+        elif name == "loop":
+            self.send("", 302, [("Location", "/loop")])
+        elif name == "slow":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            for i in range(int(query.get("n", 5))):
+                self.chunk(b"%d" % (i % 10) * 10)
+                time.sleep(0.1)
+            self.chunk(b"")
+        elif name == "stall":
+            time.sleep(float(query.get("s", 6)))
+            self.close_connection = True
+        elif name == "gzip":
+            self.send(gzip.compress(b"squeezed " * 1000), headers=[("Content-Encoding", "gzip")])
+        elif name == "cookie":
+            if len(parts) > 1:
+                self.send("set", headers=[("Set-Cookie", "a=1; Path=/"), ("Set-Cookie", "b=2; Path=/cookie; Max-Age=3600; HttpOnly"),
+                                          ("Set-Cookie", "c=3; Path=/elsewhere")])
+            else:
+                self.send(self.headers.get("Cookie", "none"))
+        elif name == "auth":
+            want = "Basic " + base64.b64encode(b"user:pa:ss").decode()
+            if self.headers.get("Authorization") == want:
+                self.send("welcome")
+            else:
+                self.send("who?", 401, [("WWW-Authenticate", 'Basic realm="Check"')])
+        elif name == "authorization":
+            self.send(self.headers.get("Authorization", "none"))
+        elif name == "bearer":
+            self.send("who?", 401, [("WWW-Authenticate", 'Bearer error="invalid_token"')])
+        elif name == "digest":
+            self.digest()
+        elif name == "drop":
+            if len(parts) > 1:
+                self.send_response(200)
+                self.send_header("Content-Length", "1000")
+                self.end_headers()
+                self.wfile.write(b"x" * 100)
+                self.wfile.flush()
+            self.close_connection = True
+            self.connection.shutdown(socket.SHUT_RDWR)
+        elif name == "nonsense":
+            self.wfile.write(b"this is not HTTP\r\n\r\n")
+            self.close_connection = True
+        elif name == "big":
+            self.big(int(parts[1]))
+        elif name == "cached":
+            self.send(f"copy {count}", headers=[("Cache-Control", "max-age=60")])
+        elif name == "etag":
+            if self.headers.get("If-None-Match") == '"v1"':
+                self.send("", 304, [("ETag", '"v1"')], None)
+            else:
+                self.send(f"tagged {count}", headers=[("ETag", '"v1"'), ("Cache-Control", "no-cache")])
+        elif name == "nostore":
+            self.send(f"copy {count}", headers=[("Cache-Control", "no-store")])
+        elif name == "count":
+            self.send(str(self.counts.get("/" + "/".join(parts[1:]), 0)))
+        elif name == "named":
+            self.send("x", headers=[("Content-Disposition", 'attachment; filename="report one.pdf"')], type_="application/pdf")
+        else:
+            self.send("no such page", 404)
+
+    do_GET = do_POST = do_PUT = do_HEAD = do_DELETE = do_PATCH = answer
+
+    def big(self, n):
+        """n bytes that say where they are; in parts for whoever asks for a range"""
+        start, status, more = 0, 200, []
+        wanted = self.headers.get("Range")
+        if wanted:
+            start = int(wanted.split("=")[1].split("-")[0])
+            status, more = 206, [("Content-Range", f"bytes {start}-{n - 1}/{n}")]
+        self.send_response(status)
+        for k, v in [("Content-Type", "application/octet-stream"), ("Accept-Ranges", "bytes"), ("ETag", '"big"'), ("Content-Length", str(n - start)), *more]:
+            self.send_header(k, v)
+        self.end_headers()
+        block = bytes(range(251)) * 261
+        while start < n:
+            part = block[start % 251:][:n - start]
+            self.wfile.write(part)
+            start += len(part)
+
+    def digest(self):
+        def md5(s):
+            return hashlib.md5(s.encode()).hexdigest()
+        given = self.headers.get("Authorization", "")
+        if given.startswith("Digest "):
+            f = {k.strip(): v.strip().strip('"') for k, v in (x.split("=", 1) for x in given[7:].split(","))}
+            a1, a2 = md5("user:Digest realm:secret"), md5(f"{self.command}:{f.get('uri')}")
+            if f.get("response") == md5(f"{a1}:{f.get('nonce')}:{f.get('nc')}:{f.get('cnonce')}:{f.get('qop')}:{a2}"):
+                return self.send("digested")
+        self.send("who?", 401, [("WWW-Authenticate", 'Digest realm="Digest realm", qop="auth", nonce="abc123", algorithm=MD5')])
+
+
+class Quiet(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, address):  # a client that leaves early is part of the test
+        pass
+
+
+def serve(context=None):
+    server = Quiet(("127.0.0.1", 0), Handler)
+    if context:
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_address[1]
+
+
+def certificates(folder):
+    """A CA of our own, a certificate from it for localhost, and a self-signed one"""
+    folder = pathlib.Path(folder)
+
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True)
+    key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+    openssl("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/CN=CheckNet CA", "-addext", "basicConstraints=critical,CA:TRUE")
+    openssl("req", *key, "-keyout", "good.key", "-out", "good.csr", "-subj", "/CN=localhost")
+    (folder / "ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+    openssl("x509", "-req", "-in", "good.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "good.pem", "-days", "30", "-extfile", "ext")
+    openssl("req", "-x509", *key, "-keyout", "bad.key", "-out", "bad.pem", "-days", "30", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1")
+
+    def context(name):
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        c.load_cert_chain(folder / f"{name}.pem", folder / f"{name}.key")
+        return c
+    return folder / "ca.pem", context("good"), context("bad")
+
+
+class Proxy(http.server.BaseHTTPRequestHandler):
+    seen = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_CONNECT(self):
+        self.seen.append(f"CONNECT {self.path}")
+        host, port = self.path.rsplit(":", 1)
+        with socket.create_connection((host, int(port))) as there:
+            self.send_response(200, "Connection established")
+            self.end_headers()
+            pair = {self.connection: there, there: self.connection}
+            while True:
+                for s in select.select(list(pair), [], [], 30)[0]:
+                    data = s.recv(65536)
+                    if not data:
+                        return
+                    pair[s].sendall(data)
+
+    def do_GET(self):
+        self.seen.append(f"GET {self.path}")
+        body = b"from the proxy"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def proxy():
+    server = Quiet(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_address[1], Proxy.seen

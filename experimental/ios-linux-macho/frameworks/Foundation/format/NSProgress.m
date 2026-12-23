@@ -52,7 +52,9 @@ static NSString *const current_key = @"APXCurrentProgress";
   p.totalUnitCount = count;
   return p;
 }
-+ (NSProgress *)progressWithTotalUnitCount:(int64_t)count parent:(NSProgress *)parent pendingUnitCount:(int64_t)pending {
++ (NSProgress *)progressWithTotalUnitCount:(int64_t)count
+                                    parent:(NSProgress *)parent
+                          pendingUnitCount:(int64_t)pending {
   NSProgress *p = [self discreteProgressWithTotalUnitCount:count];
   [parent addChild:p withPendingUnitCount:pending];
   return p;
@@ -85,7 +87,8 @@ static NSString *const current_key = @"APXCurrentProgress";
 - (void)resignCurrent {
   NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
   if (thread[current_key] != self)
-    APXRaise(NSInvalidArgumentException, @"NSProgress was not the current progress on this thread %@", NSThread.currentThread);
+    APXRaise(NSInvalidArgumentException, @"NSProgress was not the current progress on this thread %@",
+             NSThread.currentThread);
   thread[current_key] = _previous;
   _previous = nil;
   if (!_currentUsed && _currentPending) self.completedUnitCount = self.completedUnitCount + _currentPending;
@@ -101,7 +104,9 @@ static NSString *const current_key = @"APXCurrentProgress";
   if (!child) return;
   BOOL taken;
   LOCKED(taken = child->_parent != nil; if (!taken) child->_parent = self);
-  if (taken) APXRaise(NSInvalidArgumentException, @"NSProgress %@ was already the child of another progress %@", child, child->_parent);
+  if (taken)
+    APXRaise(NSInvalidArgumentException, @"NSProgress %@ was already the child of another progress %@", child,
+             child->_parent);
   child->_pending = units;
   [self apx_change:^{
     if (!self->_children) self->_children = [NSMutableArray array];
@@ -121,7 +126,9 @@ static double fraction(NSProgress *p) {
   for (NSProgress *child in p->_children) done += fraction(child) * child->_pending;
   return done / p->_total;
 }
-static BOOL indeterminate(NSProgress *p) { return p->_total < 0 || p->_completed < 0 || (p->_total == 0 && p->_completed == 0); }
+static BOOL indeterminate(NSProgress *p) {
+  return p->_total < 0 || p->_completed < 0 || (p->_total == 0 && p->_completed == 0);
+}
 
 // Runs a change of the counts, telling observers of this progress and of those above it.
 - (void)apx_change:(void(NS_NOESCAPE ^)(void))change {
@@ -161,7 +168,8 @@ static BOOL indeterminate(NSProgress *p) { return p->_total < 0 || p->_completed
   static NSSet *own;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    own = [NSSet setWithObjects:@"totalUnitCount", @"completedUnitCount", @"localizedDescription", @"localizedAdditionalDescription", nil];
+    own = [NSSet setWithObjects:@"totalUnitCount", @"completedUnitCount", @"localizedDescription",
+                                @"localizedAdditionalDescription", nil];
   });
   return ![own containsObject:key];
 }
@@ -177,7 +185,8 @@ static BOOL indeterminate(NSProgress *p) { return p->_total < 0 || p->_completed
 }
 - (void)setTotalUnitCount:(int64_t)count {
   [self willChangeValueForKey:@"totalUnitCount"];
-  BOOL was = self.indeterminate, will = count < 0 || self.completedUnitCount < 0 || (!count && !self.completedUnitCount);
+  BOOL was = self.indeterminate,
+       will = count < 0 || self.completedUnitCount < 0 || (!count && !self.completedUnitCount);
   if (was != will) [self willChangeValueForKey:@"indeterminate"];
   [self apx_change:^{ self->_total = count; }];
   if (was != will) [self didChangeValueForKey:@"indeterminate"];
@@ -304,7 +313,8 @@ INFO(NSNumber, fileCompletedCount, setFileCompletedCount, NSProgressFileComplete
   [self didChangeValueForKey:@"localizedAdditionalDescription"];
 }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@: %p> - Parent: %p / Fraction completed: %.4f / Completed: %lld of %lld", [self class], self,
-                                    _parent, self.fractionCompleted, self.completedUnitCount, self.totalUnitCount];
+  return [NSString stringWithFormat:@"<%@: %p> - Parent: %p / Fraction completed: %.4f / Completed: %lld of %lld",
+                                    [self class], self, _parent, self.fractionCompleted, self.completedUnitCount,
+                                    self.totalUnitCount];
 }
 @end

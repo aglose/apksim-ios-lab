@@ -1,0 +1,692 @@
+// The rest of libSystem that apps import: Darwin-only string functions, locales, regular expressions, extended attributes,
+// file systems, limits, signals, Mach calls, sections of the images, malloc zones, signposts. See libc.c for the rules.
+#undef _FORTIFY_SOURCE
+#include "host.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <iconv.h>
+#include <inttypes.h>
+#include <libgen.h>
+#include <locale.h>
+#include <malloc.h>
+#include <math.h>
+#include <regex.h>
+#include <sched.h>
+#include <semaphore.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/sysinfo.h>
+#include <sys/time.h>
+#include <sys/times.h>
+#include <sys/vfs.h>
+#include <sys/xattr.h>
+#include <time.h>
+#include <unistd.h>
+#include <wchar.h>
+#include <wctype.h>
+
+int apx_to_darwin(int e);
+int sh_vformat(char **out, const char *fmt, char *ap);
+
+// ---- Strings ----
+static char *strnstr(const char *s, const char *find, size_t n) {
+  size_t k = strlen(find);
+  return !k ? (char *)s : memmem(s, strnlen(s, n), find, k);
+}
+static int memset_s(void *p, size_t cap, int c, size_t n) {
+  if (!p) return 22;
+  memset(p, c, n < cap ? n : cap);
+  __asm__ volatile("" : : "r"(p) : "memory");  // the write stays, though nobody reads it
+  return n > cap ? 84 : 0;                      // EOVERFLOW
+}
+static int timingsafe_bcmp(const void *a, const void *b, size_t n) {
+  const volatile uint8_t *x = a, *y = b;
+  uint8_t d = 0;
+  while (n--) d |= *x++ ^ *y++;
+  return d != 0;
+}
+static int fls(int v) { return v ? 32 - __builtin_clz((unsigned)v) : 0; }
+static int flsl(long v) { return v ? 64 - __builtin_clzl((unsigned long)v) : 0; }
+static int sh_ffsl(long v) { return __builtin_ffsl(v); }
+// Darwin's return a buffer of the thread and leave the path alone.
+static char *sh_basename(const char *path) {
+  static __thread char out[1024];
+  snprintf(out, sizeof out, "%s", path && *path ? path : ".");
+  size_t n = strlen(out);
+  while (n > 1 && out[n - 1] == '/') out[--n] = 0;
+  char *slash = strrchr(out, '/');
+  return slash && slash[1] ? slash + 1 : out;
+}
+static char *sh_dirname(const char *path) {
+  static __thread char out[1024];
+  snprintf(out, sizeof out, "%s", path && *path ? path : ".");
+  return dirname(out);
+}
+static void *bsearch_b(const void *key, const void *base, size_t n, size_t size, void *block) {
+  int (*compare)(void *, const void *, const void *) = (void *)((ApxBlock *)block)->invoke;
+  for (size_t lo = 0, hi = n; lo < hi;) {
+    size_t mid = lo + (hi - lo) / 2;
+    const uint8_t *p = (const uint8_t *)base + mid * size;
+    int c = compare(block, key, p);
+    if (!c) return (void *)p;
+    if (c < 0) hi = mid; else lo = mid + 1;
+  }
+  return NULL;
+}
+static int mergesort(void *base, size_t n, size_t size, int (*compare)(const void *, const void *)) {  // keeps equal ones in order
+  uint8_t *from = base, *to = malloc(n * size + 1), *spare = to;
+  if (!to) return -1;
+  for (size_t run = 1; run < n; run *= 2) {
+    for (size_t at = 0; at < n; at += 2 * run) {
+      size_t a = at, mid = at + run < n ? at + run : n, b = mid, end = at + 2 * run < n ? at + 2 * run : n;
+      for (size_t k = at; k < end; k++) {
+        size_t *take = a < mid && (b == end || compare(from + a * size, from + b * size) <= 0) ? &a : &b;
+        memcpy(to + k * size, from + *take * size, size);
+        ++*take;
+      }
+    }
+    uint8_t *t = from;
+    from = to;
+    to = t;
+  }
+  if (from != base) memcpy(base, from, n * size);
+  free(spare);
+  return 0;
+}
+static int heapsort(void *base, size_t n, size_t size, int (*compare)(const void *, const void *)) { qsort(base, n, size, compare); return 0; }
+
+// ---- Locales: an iPhone's processes run in "C" until the app asks for another ----
+static locale_t c_locale;
+static locale_t locale_of(void *l) { return !l || l == LC_GLOBAL_LOCALE ? c_locale : l; }
+static double sh_atof_l(const char *s, void *l) { return strtod_l(s, NULL, locale_of(l)); }
+static long sh_strtol_l(const char *s, char **e, int base, void *l) { return strtol_l(s, e, base, locale_of(l)); }
+static unsigned long sh_strtoul_l(const char *s, char **e, int base, void *l) { return strtoul_l(s, e, base, locale_of(l)); }
+static char *sh_strptime_l(const char *s, const char *f, struct tm *t, void *l) { (void)l; return strptime(s, f, t); }
+static int sh_strcasecmp_l(const char *a, const char *b, void *l) { return strcasecmp_l(a, b, locale_of(l)); }
+static int sh_strncasecmp_l(const char *a, const char *b, size_t n, void *l) { return strncasecmp_l(a, b, n, locale_of(l)); }
+static int sh_tolower_l(int c, void *l) { (void)l; return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int sh_toupper_l(int c, void *l) { (void)l; return c >= 'a' && c <= 'z' ? c - 32 : c; }
+
+// ---- Regular expressions: Darwin's regex_t is smaller, its offsets are 64 bits wide, two flags are swapped ----
+typedef struct { int magic; size_t nsub; const char *end; regex_t *re; } DarwinRegex;
+typedef struct { int64_t so, eo; } DarwinMatch;
+static int sh_regcomp(DarwinRegex *out, const char *pattern, int flags) {
+  *out = (DarwinRegex){.re = calloc(1, sizeof(regex_t))};
+  int r = regcomp(out->re, pattern, (flags & 3) | (flags & 4 ? REG_NOSUB : 0) | (flags & 8 ? REG_NEWLINE : 0));
+  out->nsub = out->re->re_nsub;
+  if (r) { free(out->re); out->re = NULL; }
+  return r;
+}
+static int sh_regexec(const DarwinRegex *d, const char *s, size_t n, DarwinMatch *m, int flags) {
+  if (!d->re) return REG_BADPAT;
+  regmatch_t *mine = calloc(n + 1, sizeof *mine);
+  if (flags & 4 && m) mine[0] = (regmatch_t){(regoff_t)m[0].so, (regoff_t)m[0].eo};  // REG_STARTEND
+  int r = regexec(d->re, s, n, mine, (flags & 3) | (flags & 4 ? REG_STARTEND : 0));
+  for (size_t i = 0; !r && m && i < n; i++) m[i] = (DarwinMatch){mine[i].rm_so, mine[i].rm_eo};
+  free(mine);
+  return r;
+}
+static size_t sh_regerror(int e, const DarwinRegex *d, char *out, size_t n) { return regerror(e, d ? d->re : NULL, out, n); }
+static void sh_regfree(DarwinRegex *d) { if (d->re) { regfree(d->re); free(d->re); d->re = NULL; } }
+
+// ---- Extended attributes: Linux lets a process set those that begin with "user." ----
+static const char *attr(const char *name, char *out) { snprintf(out, 256, "user.%s", name); return out; }
+static int attr_flags(int options) { return (options & 2 ? XATTR_CREATE : 0) | (options & 4 ? XATTR_REPLACE : 0); }
+static ssize_t sh_getxattr(const char *path, const char *name, void *v, size_t n, uint32_t at, int o) {
+  char b[256];
+  (void)at;
+  return (o & 1 ? lgetxattr : getxattr)(path, attr(name, b), v, v ? n : 0);
+}
+static ssize_t sh_fgetxattr(int fd, const char *name, void *v, size_t n, uint32_t at, int o) {
+  char b[256];
+  (void)at; (void)o;
+  return fgetxattr(fd, attr(name, b), v, v ? n : 0);
+}
+static int sh_setxattr(const char *path, const char *name, const void *v, size_t n, uint32_t at, int o) {
+  char b[256];
+  (void)at;
+  return (o & 1 ? lsetxattr : setxattr)(path, attr(name, b), v, n, attr_flags(o));
+}
+static int sh_fsetxattr(int fd, const char *name, const void *v, size_t n, uint32_t at, int o) {
+  char b[256];
+  (void)at;
+  return fsetxattr(fd, attr(name, b), v, n, attr_flags(o));
+}
+static int sh_removexattr(const char *path, const char *name, int o) { char b[256]; return (o & 1 ? lremovexattr : removexattr)(path, attr(name, b)); }
+static int sh_fremovexattr(int fd, const char *name, int o) { char b[256]; (void)o; return fremovexattr(fd, attr(name, b)); }
+static ssize_t list_attrs(const char *all, ssize_t n, char *out, size_t cap) {
+  ssize_t used = 0;
+  for (const char *p = all; p < all + n; p += strlen(p) + 1) {
+    if (strncmp(p, "user.", 5)) continue;
+    size_t k = strlen(p + 5) + 1;
+    if (out && (size_t)used + k > cap) { errno = ERANGE; return -1; }
+    if (out) memcpy(out + used, p + 5, k);
+    used += (ssize_t)k;
+  }
+  return used;
+}
+static ssize_t sh_listxattr(const char *path, char *out, size_t cap, int o) {
+  char all[65536];
+  ssize_t n = (o & 1 ? llistxattr : listxattr)(path, all, sizeof all);
+  return n < 0 ? n : list_attrs(all, n, out, cap);
+}
+static ssize_t sh_flistxattr(int fd, char *out, size_t cap, int o) {
+  char all[65536];
+  (void)o;
+  ssize_t n = flistxattr(fd, all, sizeof all);
+  return n < 0 ? n : list_attrs(all, n, out, cap);
+}
+
+// ---- File systems, times, streams ----
+typedef struct {
+  uint32_t bsize; int32_t iosize; uint64_t blocks, bfree, bavail, files, ffree; int32_t fsid[2]; uint32_t owner, type, flags, subtype;
+  char fstype[16], on[1024], from[1024]; uint32_t flags_ext, reserved[7];
+} DarwinStatfs;
+_Static_assert(sizeof(DarwinStatfs) == 2168, "struct statfs");
+static int statfs_out(int r, const struct statfs *s, DarwinStatfs *d) {
+  if (r) return r;
+  *d = (DarwinStatfs){.bsize = (uint32_t)s->f_bsize, .iosize = 1 << 20, .blocks = s->f_blocks, .bfree = s->f_bfree, .bavail = s->f_bavail,
+                      .files = s->f_files, .ffree = s->f_ffree, .type = 26, .flags = 0x04800000, .fstype = "apfs", .on = "/private/var", .from = "/dev/disk0s1s2"};
+  return 0;
+}
+static int sh_statfs(const char *p, DarwinStatfs *d) { struct statfs s; return statfs_out(statfs(p, &s), &s, d); }
+static int sh_fstatfs(int fd, DarwinStatfs *d) { struct statfs s; return statfs_out(fstatfs(fd, &s), &s, d); }
+typedef struct { uint64_t bsize, frsize; uint32_t blocks, bfree, bavail, files, ffree, favail; uint64_t fsid, flag, namemax; } DarwinStatvfs;
+
+typedef struct { int64_t sec; int32_t usec, pad; } DarwinTimeval;  // apps leave the padding as it was
+static const struct timeval *timevals(const DarwinTimeval *t, struct timeval *v) {
+  for (int i = 0; t && i < 2; i++) v[i] = (struct timeval){t[i].sec, t[i].usec};
+  return t ? v : NULL;
+}
+static int sh_utimes(const char *p, const DarwinTimeval *t) { struct timeval v[2]; return utimes(p, timevals(t, v)); }
+static int sh_lutimes(const char *p, const DarwinTimeval *t) { struct timeval v[2]; return lutimes(p, timevals(t, v)); }
+static int sh_futimes(int fd, const DarwinTimeval *t) { struct timeval v[2]; return futimes(fd, timevals(t, v)); }
+static const struct timespec *times_in(const struct timespec *t, struct timespec *v) {  // UTIME_NOW is -1 and UTIME_OMIT -2
+  for (int i = 0; t && i < 2; i++) {
+    v[i] = t[i];
+    if (t[i].tv_nsec == -1) v[i].tv_nsec = UTIME_NOW;
+    if (t[i].tv_nsec == -2) v[i].tv_nsec = UTIME_OMIT;
+  }
+  return t ? v : NULL;
+}
+static int at_dir(int dir) { return dir == -2 ? AT_FDCWD : dir; }
+static int sh_futimens(int fd, const struct timespec *t) { struct timespec v[2]; return futimens(fd, times_in(t, v)); }
+static int sh_mkdirat(int dir, const char *p, uint16_t mode) { return mkdirat(at_dir(dir), p, mode); }
+static int sh_renameat(int a, const char *from, int b, const char *to) { return renameat(at_dir(a), from, at_dir(b), to); }
+static int renamex_np(const char *from, const char *to, unsigned flags) {  // RENAME_SWAP 2, RENAME_EXCL 4
+  return renameat2(AT_FDCWD, from, AT_FDCWD, to, (flags & 2 ? RENAME_EXCHANGE : 0) | (flags & 4 ? RENAME_NOREPLACE : 0));
+}
+static int chflags(const char *p, unsigned flags) { (void)flags; return access(p, F_OK); }
+static int sh_fgetpos(FILE *f, int64_t *at) { *at = ftello(f); return *at < 0 ? -1 : 0; }
+static int sh_fsetpos(FILE *f, const int64_t *at) { return fseeko(f, *at, SEEK_SET); }
+static int fpurge(FILE *f) { extern void __fpurge(FILE *); __fpurge(f); return 0; }
+static char *fgetln(FILE *f, size_t *n) {  // valid until the next call
+  static __thread char *line;
+  static __thread size_t cap;
+  ssize_t k = getline(&line, &cap, f);
+  *n = k > 0 ? (size_t)k : 0;
+  return k > 0 ? line : NULL;
+}
+static int copy_data(int in, int out) {
+  char buf[65536];
+  for (ssize_t n; (n = read(in, buf, sizeof buf));) {
+    if (n < 0) return -1;
+    for (ssize_t at = 0, k; at < n; at += k) if ((k = write(out, buf + at, (size_t)(n - at))) < 0) return -1;
+  }
+  return 0;
+}
+enum { COPY_DATA = 8, COPY_EXCL = 1 << 17, COPY_UNLINK = 1 << 21 };
+static int copyfile(const char *from, const char *to, void *state, uint32_t flags) {  // the data and the mode of one file
+  (void)state;
+  struct stat st;
+  int in = open(from, O_RDONLY | O_CLOEXEC);
+  if (in < 0) return -1;
+  if (fstat(in, &st) || S_ISDIR(st.st_mode)) { close(in); errno = EOPNOTSUPP; return -1; }
+  if (flags & COPY_UNLINK) unlink(to);
+  int out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | (flags & COPY_DATA ? O_TRUNC : 0) | (flags & COPY_EXCL ? O_EXCL : 0), st.st_mode & 07777);
+  int r = out < 0 ? -1 : flags & COPY_DATA ? copy_data(in, out) : 0, e = errno;
+  close(in);
+  if (out >= 0) close(out);
+  errno = e;
+  return r;
+}
+static int clonefile(const char *from, const char *to, uint32_t flags) { (void)flags; return copyfile(from, to, NULL, COPY_DATA | COPY_EXCL); }
+
+// ---- Limits and usage ----
+static int limit_of(int d) {
+  static const int host[] = {RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_DATA, RLIMIT_STACK, RLIMIT_CORE, RLIMIT_AS, RLIMIT_MEMLOCK, RLIMIT_NPROC, RLIMIT_NOFILE};
+  return (d & 0xfff) < 9 ? host[d & 0xfff] : -1;
+}
+static const uint64_t NO_LIMIT = INT64_MAX;
+static int sh_getrlimit(int what, uint64_t *out) {
+  struct rlimit r;
+  if (getrlimit(limit_of(what), &r)) return -1;
+  out[0] = r.rlim_cur == RLIM_INFINITY ? NO_LIMIT : r.rlim_cur;
+  out[1] = r.rlim_max == RLIM_INFINITY ? NO_LIMIT : r.rlim_max;
+  return 0;
+}
+static int sh_setrlimit(int what, const uint64_t *in) {
+  struct rlimit r = {in[0] >= NO_LIMIT ? RLIM_INFINITY : in[0], in[1] >= NO_LIMIT ? RLIM_INFINITY : in[1]};
+  return setrlimit(limit_of(what), &r);
+}
+static int sh_getrusage(int who, struct rusage *out) {
+  int r = getrusage(who, out);
+  if (!r) out->ru_maxrss *= 1024;  // bytes on Darwin
+  return r;
+}
+
+// ---- Signals ----
+// The runner reports crashes itself, so an app's handler does not replace that. It runs when the app raises the signal, and
+// sigaction gives it back, as crash reporters that call the one before theirs expect.
+typedef struct { void *handler; uint32_t mask; int32_t flags; } DarwinSigaction;
+static DarwinSigaction handlers[32];
+static pthread_mutex_t handlers_lock = PTHREAD_MUTEX_INITIALIZER;
+static int sh_sigaction(int sig, const DarwinSigaction *act, DarwinSigaction *old) {
+  if (sig < 1 || sig > 31 || (act && (sig == 9 || sig == 17))) { errno = EINVAL; return -1; }  // SIGKILL, SIGSTOP
+  pthread_mutex_lock(&handlers_lock);
+  DarwinSigaction was = handlers[sig];
+  if (act) handlers[sig] = *act;
+  pthread_mutex_unlock(&handlers_lock);
+  if (old) *old = was;
+  return 0;
+}
+static void *sh_signal(int sig, void *handler) {
+  DarwinSigaction act = {handler, 0, 2 /* SA_RESTART */}, old;
+  return sh_sigaction(sig, &act, &old) ? (void *)-1 : old.handler;
+}
+static int signal_of(int d) {
+  static const uint8_t host[] = {0, SIGHUP, SIGINT, SIGQUIT, SIGILL, SIGTRAP, SIGABRT, 0, SIGFPE, SIGKILL, SIGBUS, SIGSEGV, SIGSYS, SIGPIPE, SIGALRM,
+                                 SIGTERM, SIGURG, SIGSTOP, SIGTSTP, SIGCONT, SIGCHLD, SIGTTIN, SIGTTOU, SIGIO, SIGXCPU, SIGXFSZ, SIGVTALRM,
+                                 SIGPROF, SIGWINCH, 0, SIGUSR1, SIGUSR2};
+  return d >= 0 && d < 32 && (host[d] || !d) ? host[d] : -1;
+}
+static bool handled(int sig) {  // by the app's own handler, called here and now
+  DarwinSigaction h;
+  if (sig < 1 || sig > 31 || sh_sigaction(sig, NULL, &h) || !h.handler) return false;
+  if (h.handler == (void *)1) return true;  // SIG_IGN
+  if (h.flags & 4) sh_signal(sig, NULL);    // SA_RESETHAND
+  struct { int signo, error, code, pid; uint32_t uid; int status; uint64_t more[10]; } info = {sig, 0, 0x10001 /* SI_USER */, getpid(), getuid(), 0, {0}};
+  uint64_t context[128] = {0};
+  if (h.flags & 0x40) ((void (*)(int, void *, void *))h.handler)(sig, &info, context);  // SA_SIGINFO
+  else ((void (*)(int))h.handler)(sig);
+  return true;
+}
+static int sh_raise(int sig) { return handled(sig) ? 0 : raise(signal_of(sig)); }
+static int sh_kill(int pid, int sig) { return pid == getpid() && handled(sig) ? 0 : kill(pid, signal_of(sig)); }
+static int sh_pthread_kill(pthread_t t, int sig) { return pthread_equal(t, pthread_self()) && handled(sig) ? 0 : apx_to_darwin(pthread_kill(t, signal_of(sig))); }
+static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {  // kept only to be given back
+  static __thread uint32_t mask;
+  uint32_t was = mask;
+  if (set) mask = how == 1 ? was | *set : how == 2 ? was & ~*set : *set;  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
+  if (old) *old = was;
+  return 0;
+}
+static int sh_sigaltstack(const void *stack, uint64_t *old) { (void)stack; if (old) { old[0] = old[1] = 0; old[2] = 4; } return 0; }  // SS_DISABLE
+static int sh_sigpending(uint32_t *set) { *set = 0; return 0; }
+static int sh_sigemptyset(uint32_t *set) { *set = 0; return 0; }
+static int sh_sigfillset(uint32_t *set) { *set = ~0u; return 0; }
+static int sh_sigaddset(uint32_t *set, int sig) { *set |= 1u << (sig - 1); return 0; }
+static int sh_sigdelset(uint32_t *set, int sig) { *set &= ~(1u << (sig - 1)); return 0; }
+static int sh_sigismember(const uint32_t *set, int sig) { return *set >> (sig - 1) & 1; }
+static const char *sh_strsignal(int sig) { return strsignal(signal_of(sig)); }
+// An app may not start processes. A missing function returns 0, which fork's caller would take for being the child.
+static int not_permitted(void) { errno = EPERM; return -1; }
+static int spawn_not_permitted(void) { return EPERM; }
+static void *no_stream(void) { errno = EPERM; return NULL; }
+static int zero(void) { return 0; }
+
+// ---- The user ----
+typedef struct { char *name, *passwd; uint32_t uid, gid; int64_t change; char *class, *gecos, *dir, *shell; int64_t expire; int32_t fields; } DarwinPasswd;
+static DarwinPasswd *mobile(void) {
+  static DarwinPasswd p = {"mobile", "", 501, 501, 0, "", "Mobile User", "/var/mobile", "/bin/sh", 0, 0};
+  p.uid = getuid();
+  p.gid = getgid();
+  return &p;
+}
+static DarwinPasswd *sh_getpwuid(uint32_t uid) { return uid == getuid() ? mobile() : NULL; }
+static DarwinPasswd *sh_getpwnam(const char *name) { return !strcmp(name, "mobile") ? mobile() : NULL; }
+static int sh_getpwuid_r(uint32_t uid, DarwinPasswd *out, char *buf, size_t n, DarwinPasswd **found) {
+  (void)buf; (void)n;
+  *found = NULL;
+  if (uid == getuid()) { *out = *mobile(); *found = out; }
+  return 0;
+}
+static size_t sh_confstr(int name, char *out, size_t n) {  // the app's own folder, its tmp and its caches
+  const char *data = apx_param("dataDir"), *sub = name == 65537 ? "tmp/" : name == 65538 ? "Library/Caches/" : name == 65536 ? "" : NULL;
+  if (!sub || !data) { errno = EINVAL; return 0; }
+  return (size_t)snprintf(out, out ? n : 0, "%s/%s", data, sub) + 1;
+}
+
+// ---- Mach ----
+enum { KERN_SUCCESS, KERN_INVALID_ADDRESS, KERN_NO_SPACE = 3, KERN_INVALID_ARGUMENT = 4, KERN_FAILURE = 5 };
+static void memory_now(uint64_t *virtual, uint64_t *resident) {
+  unsigned long v = 0, r = 0;
+  FILE *f = fopen("/proc/self/statm", "re");
+  if (f && fscanf(f, "%lu %lu", &v, &r) != 2) v = r = 0;
+  if (f) fclose(f);
+  *virtual = v * (uint64_t)getpagesize();
+  *resident = r * (uint64_t)getpagesize();
+}
+static int copy_info(void *out, uint32_t *count, const void *info, size_t size) {
+  size_t cap = *count * 4ul;
+  memcpy(out, info, cap < size ? cap : size);
+  if (cap > size) *count = (uint32_t)(size / 4);
+  return KERN_SUCCESS;
+}
+static int task_info(uint32_t task, uint32_t flavor, void *out, uint32_t *count) {
+  (void)task;
+  struct rusage u;
+  uint64_t virtual, resident;
+  getrusage(RUSAGE_SELF, &u);
+  memory_now(&virtual, &resident);
+  uint64_t peak = (uint64_t)u.ru_maxrss * 1024;
+  int32_t user[2] = {(int32_t)u.ru_utime.tv_sec, (int32_t)u.ru_utime.tv_usec}, system[2] = {(int32_t)u.ru_stime.tv_sec, (int32_t)u.ru_stime.tv_usec};
+  if (flavor == 20) {  // MACH_TASK_BASIC_INFO
+    struct { uint64_t v, r, max; int32_t user[2], system[2], policy, suspended; } i = {virtual, resident, peak, {user[0], user[1]}, {system[0], system[1]}, 1, 0};
+    return copy_info(out, count, &i, sizeof i);
+  }
+  if (flavor == 5 || flavor == 18) {  // TASK_BASIC_INFO_64
+    struct __attribute__((packed)) { int32_t suspended; uint64_t v, r; int32_t user[2], system[2], policy; } i = {0, virtual, resident, {user[0], user[1]}, {system[0], system[1]}, 1};
+    return copy_info(out, count, &i, sizeof i);
+  }
+  if (flavor == 22) {  // TASK_VM_INFO: what counts against the app is phys_footprint, the 19th
+    uint64_t i[47] = {virtual, (uint64_t)getpagesize() << 32, resident, peak, [6] = resident, [7] = peak, [18] = resident, [19] = 0x100000000, [20] = 0x7000000000};
+    return copy_info(out, count, i, sizeof i);
+  }
+  if (flavor == 3) {  // TASK_THREAD_TIMES_INFO
+    int32_t i[4] = {user[0], user[1], system[0], system[1]};
+    return copy_info(out, count, i, sizeof i);
+  }
+  return KERN_INVALID_ARGUMENT;
+}
+static int thread_info(uint32_t thread, uint32_t flavor, void *out, uint32_t *count) {  // THREAD_BASIC_INFO, with times of the caller only
+  if (flavor != 3) return KERN_INVALID_ARGUMENT;
+  struct timespec t = {0};
+  if (thread == (uint32_t)gettid()) clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  int32_t i[10] = {(int32_t)t.tv_sec, (int32_t)(t.tv_nsec / 1000), 0, 0, 0, 1, 1};
+  return copy_info(out, count, i, sizeof i);
+}
+static int task_threads(uint32_t task, uint32_t **list, uint32_t *count) { (void)task; *list = NULL; *count = 0; return KERN_FAILURE; }
+static int host_info(uint32_t host, int flavor, void *out, uint32_t *count) {
+  (void)host;
+  if (flavor != 1) return KERN_INVALID_ARGUMENT;  // HOST_BASIC_INFO
+  int cpus = (int)sysconf(_SC_NPROCESSORS_ONLN);
+  uint64_t memory = (uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)getpagesize();
+  struct { int32_t max, avail; uint32_t memory; int32_t type, subtype, threads, physical, physical_max, logical, logical_max; uint64_t max_mem; } i =
+      {cpus, cpus, memory > UINT32_MAX ? UINT32_MAX : (uint32_t)memory, 0x0100000c, 2, 0, cpus, cpus, cpus, cpus, memory};
+  return copy_info(out, count, &i, sizeof i);
+}
+static int host_statistics64(uint32_t host, int flavor, void *out, uint32_t *count) {
+  (void)host;
+  if (flavor == 4 || flavor == 2) {  // HOST_VM_INFO64, HOST_VM_INFO: both begin with free, active, inactive and wired pages
+    struct sysinfo s;
+    sysinfo(&s);
+    uint64_t page = (uint64_t)getpagesize(), total = s.totalram * (uint64_t)s.mem_unit / page, unused = (s.freeram + s.bufferram) * (uint64_t)s.mem_unit / page;
+    uint32_t i[38] = {(uint32_t)unused, (uint32_t)((total - unused) / 2), (uint32_t)((total - unused) / 4), (uint32_t)((total - unused) / 4)};
+    return copy_info(out, count, i, flavor == 4 ? sizeof i : 15 * 4);
+  }
+  if (flavor != 3) return KERN_INVALID_ARGUMENT;
+  unsigned long user = 0, nice = 0, system = 0, idle = 0;  // HOST_CPU_LOAD_INFO: user, system, idle, nice ticks
+  FILE *f = fopen("/proc/stat", "re");
+  if (f && fscanf(f, "cpu %lu %lu %lu %lu", &user, &nice, &system, &idle) != 4) user = nice = system = idle = 0;
+  if (f) fclose(f);
+  uint32_t i[4] = {(uint32_t)user, (uint32_t)system, (uint32_t)idle, (uint32_t)nice};
+  return copy_info(out, count, i, sizeof i);
+}
+static int host_page_size(uint32_t host, uint64_t *size) { (void)host; *size = (uint64_t)getpagesize(); return KERN_SUCCESS; }
+static int host_processor_info(uint32_t host, int flavor, uint32_t *cpus, void **info, uint32_t *count) {
+  (void)host; (void)flavor;
+  *cpus = 0;
+  *info = NULL;
+  *count = 0;
+  return KERN_FAILURE;
+}
+static uint32_t mach_host_self(void) { return 2; }
+static uint32_t mach_task_self(void) { return 1; }
+static size_t os_proc_available_memory(void) { return (size_t)sysconf(_SC_AVPHYS_PAGES) * (size_t)getpagesize(); }
+static uint64_t whole_pages(uint64_t n) { uint64_t page = (uint64_t)getpagesize(); return (n + page - 1) & ~(page - 1); }
+static int vm_allocate(uint32_t task, uint64_t *addr, uint64_t size, int flags) {  // VM_FLAGS_ANYWHERE 1
+  (void)task;
+  void *want = flags & 1 ? NULL : (void *)*addr;
+  void *p = mmap(want, whole_pages(size), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | (want ? MAP_FIXED_NOREPLACE : 0), -1, 0);
+  if (p == MAP_FAILED) return KERN_NO_SPACE;
+  *addr = (uint64_t)p;
+  return KERN_SUCCESS;
+}
+static int vm_deallocate(uint32_t task, uint64_t addr, uint64_t size) { (void)task; return !size || !munmap((void *)addr, whole_pages(size)) ? KERN_SUCCESS : KERN_INVALID_ARGUMENT; }
+static int vm_protect(uint32_t task, uint64_t addr, uint64_t size, int maximum, int prot) {
+  (void)task;
+  return maximum || !mprotect((void *)addr, whole_pages(size), prot & 7) ? KERN_SUCCESS : KERN_FAILURE;
+}
+static int vm_read_overwrite(uint32_t task, uint64_t from, uint64_t size, uint64_t to, uint64_t *got) {  // of an address that may be bad:
+  (void)task;                                                                                           // write() reports that
+  int fd[2];
+  uint64_t at = 0;
+  if (pipe2(fd, O_CLOEXEC)) return KERN_FAILURE;
+  while (at < size) {
+    size_t n = size - at < 4096 ? size - at : 4096;
+    ssize_t k = write(fd[1], (const void *)(from + at), n);
+    if (k <= 0 || read(fd[0], (void *)(to + at), (size_t)k) != k) break;
+    at += (uint64_t)k;
+  }
+  close(fd[0]);
+  close(fd[1]);
+  if (got) *got = at;
+  return at == size ? KERN_SUCCESS : KERN_INVALID_ADDRESS;
+}
+static const char *mach_error_string(int e) {
+  return !e ? "(os/kern) successful" : e == 1 ? "(os/kern) invalid address" : e == 3 ? "(os/kern) no space available" : e == 4 ? "(os/kern) invalid argument" : "(os/kern) failure";
+}
+
+// ---- The images: their sections, the function around an address ----
+typedef struct { uint32_t magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags, reserved; } MachHeader;
+typedef struct { uint32_t cmd, cmdsize; char segname[16]; uint64_t vmaddr, vmsize, fileoff, filesize; uint32_t maxprot, initprot, nsects, flags; } Segment;
+typedef struct { char sectname[16], segname[16]; uint64_t addr, size; uint32_t offset, align, reloff, nreloc, flags, r1, r2, r3; } Section;
+static ApxImage *image_at(const void *address) {
+  const uint8_t *p = address;
+  for (int i = 0; i < apx_image_count; i++) if (p >= apx_images[i]->base && p < apx_images[i]->base + apx_images[i]->vm_size) return apx_images[i];
+  return NULL;
+}
+static uint64_t find_section(const MachHeader *h, const char *segment, const char *section, unsigned long *size) {  // its address in the file
+  const uint8_t *c = (const uint8_t *)(h + 1);
+  if (size) *size = 0;
+  for (uint32_t i = 0; i < h->ncmds; i++, c += ((const Segment *)c)->cmdsize) {
+    const Segment *s = (const Segment *)c;
+    if (s->cmd != 0x19) continue;  // LC_SEGMENT_64
+    if (!section && !strncmp(s->segname, segment, 16)) {
+      if (size) *size = s->vmsize;
+      return s->vmaddr;
+    }
+    const Section *x = (const Section *)(s + 1);
+    for (uint32_t k = 0; section && k < s->nsects; k++) {
+      if (strncmp(x[k].segname, segment, 16) || strncmp(x[k].sectname, section, 16)) continue;
+      if (size) *size = x[k].size;
+      return x[k].addr;
+    }
+  }
+  return 0;
+}
+static void *in_image(const MachHeader *h, const char *segment, const char *section, unsigned long *size) {
+  ApxImage *img = image_at(h);
+  if (size) *size = 0;
+  if (!img || (const uint8_t *)h != img->text) return NULL;
+  uint64_t at = find_section(h, segment, section, size);
+  return at ? (void *)(at + (uint64_t)img->slide) : NULL;
+}
+static void *getsectiondata(const MachHeader *h, const char *segment, const char *section, unsigned long *size) { return section ? in_image(h, segment, section, size) : NULL; }
+static void *getsegmentdata(const MachHeader *h, const char *segment, unsigned long *size) { return in_image(h, segment, NULL, size); }
+static uint64_t getsectdata(const char *segment, const char *section, unsigned long *size) {  // of the executable; the caller adds its slide
+  for (int i = 0; i < apx_image_count; i++) if (((MachHeader *)apx_images[i]->text)->filetype == 2) return find_section((MachHeader *)apx_images[i]->text, segment, section, size);
+  return 0;
+}
+// Follows the frame pointers, which every function of an app keeps. [0] is the caller, like Apple's.
+static int sh_backtrace(void **out, int cap) {
+  uint64_t *fp = __builtin_frame_address(0);
+  pthread_attr_t a;
+  void *low;
+  size_t size;
+  if (cap <= 0 || pthread_getattr_np(pthread_self(), &a)) return 0;
+  pthread_attr_getstack(&a, &low, &size);
+  pthread_attr_destroy(&a);
+  int n = 0;
+  while (n < cap && (void *)fp >= low && (uint8_t *)fp < (uint8_t *)low + size - 16 && !((uintptr_t)fp & 15) && fp[1]) {
+    out[n++] = (void *)fp[1];
+    if (fp[0] <= (uint64_t)fp) break;
+    fp = (uint64_t *)fp[0];
+  }
+  return n;
+}
+static void describe(int i, void *address, char *out, size_t cap) {  // "3   Name     0x0000000100003f00 function + 32"
+  const char *symbol, *file = "apksim-ios-linux", *tick;
+  const uint8_t *start = NULL;
+  char where[256];
+  ApxImage *img = apx_image_at(address, &symbol, &start);
+  if (img) file = img->name;
+  if (img && symbol) snprintf(where, sizeof where, "%s + %td", symbol, (uint8_t *)address - start);
+  else if (img) snprintf(where, sizeof where, "%p + %td", (void *)img->base, (uint8_t *)address - img->base);
+  else {
+    apx_symbolize(address, where, sizeof where);
+    if ((tick = strchr(where, '`'))) memmove(where, tick + 1, strlen(tick));
+  }
+  snprintf(out, cap, "%-3d %-35s 0x%016lx %s", i, file, (unsigned long)address, where);
+}
+enum { LINE = 384 };
+static char **sh_backtrace_symbols(void *const *frames, int n) {  // one block, strings and all
+  if (n < 0) return NULL;
+  char **out = malloc((size_t)n * (sizeof *out + LINE) + 1), *text = (char *)(out + n);
+  for (int i = 0; i < n; i++, text += LINE) describe(i, frames[i], out[i] = text, LINE);
+  return out;
+}
+static void sh_backtrace_symbols_fd(void *const *frames, int n, int fd) {
+  char line[LINE];
+  for (int i = 0; i < n; i++) { describe(i, frames[i], line, sizeof line); dprintf(fd, "%s\n", line); }
+}
+
+// ---- malloc zones: one, whose memory is malloc's ----
+static size_t malloc_zone_size(void *z, const void *p) { (void)z; return malloc_usable_size((void *)p); }
+static void *malloc_zone_malloc(void *z, size_t n) { (void)z; return malloc(n); }
+static void *malloc_zone_calloc(void *z, size_t n, size_t size) { (void)z; return calloc(n, size); }
+static void *malloc_zone_valloc(void *z, size_t n) { (void)z; return valloc(n); }
+static void *malloc_zone_realloc(void *z, void *p, size_t n) { (void)z; return realloc(p, n ? n : 1); }
+static void *malloc_zone_memalign(void *z, size_t align, size_t n) { (void)z; void *p; return posix_memalign(&p, align, n) ? NULL : p; }
+static void malloc_zone_free(void *z, void *p) { (void)z; free(p); }
+static void keep_zone(void *z) { (void)z; }
+static struct { void *reserved[2], *functions[7]; const char *name; void *more[16]; } zone = {
+    .functions = {(void *)malloc_zone_size, (void *)malloc_zone_malloc, (void *)malloc_zone_calloc, (void *)malloc_zone_valloc, (void *)malloc_zone_free,
+                  (void *)malloc_zone_realloc, (void *)keep_zone},
+    .name = "DefaultMallocZone"};
+static void *malloc_default_zone(void) { return &zone; }
+static void *malloc_create_zone(size_t start, unsigned flags) { (void)start; (void)flags; return &zone; }
+static void *malloc_zone_from_ptr(const void *p) { return p ? &zone : NULL; }
+static size_t malloc_good_size(size_t n) { return n ? (n + 15) & ~15ul : 16; }
+static void malloc_zone_statistics(void *z, uint64_t *out) {  // blocks (32 bits), size in use, most in use, allocated
+  (void)z;
+  struct mallinfo2 m = mallinfo2();
+  out[0] = (uint32_t)m.ordblks;
+  out[1] = out[2] = m.uordblks;
+  out[3] = m.arena + m.hblkhd;
+}
+
+// ---- Threads, semaphores ----
+// Priorities are 0 to 63 with 31 for a new thread; setting one is accepted and does nothing.
+static int lowest_priority(int policy) { (void)policy; return 15; }
+static int highest_priority(int policy) { (void)policy; return 47; }
+static int sh_getschedparam(pthread_t t, int *policy, int *param) { (void)t; *policy = 1; *param = 31; return 0; }  // SCHED_OTHER
+static int sh_attr_getschedparam(const void *a, int *param) { (void)a; *param = 31; return 0; }
+void *sh_sem_open(const char *name, int flags, uint32_t *ap) {
+  sem_t *s = sem_open(name, (flags & 0x200 ? O_CREAT : 0) | (flags & 0x800 ? O_EXCL : 0), flags & 0x200 ? ap[0] : 0, flags & 0x200 ? ap[2] : 0);
+  return s == SEM_FAILED ? (void *)-1 : s;
+}
+extern void apx_va_sem_open();
+static int no_unnamed_semaphores(void) { errno = ENOSYS; return -1; }  // on Darwin too: code there falls back to another kind
+
+// ---- syslog, signposts, activities ----
+static uint64_t os_signpost_id_generate(void *log) { static _Atomic uint64_t next = 1; (void)log; return atomic_fetch_add(&next, 1); }
+static uint64_t os_signpost_id_make_with_pointer(void *log, const void *p) { return p ? (uint64_t)p : os_signpost_id_generate(log); }
+void sh_syslog(int priority, const char *fmt, char *ap) {
+  (void)priority;
+  char *line = NULL;
+  if (sh_vformat(&line, fmt, ap) >= 0 && line) apx_log(line);
+  free(line);
+}
+extern void apx_va_syslog();
+static struct { void *isa; uint64_t pad[7]; } activity_current, activity_none;
+static void *os_activity_create(void *dso, const char *name, void *parent, uint32_t flags) { (void)dso; (void)name; (void)parent; (void)flags; return &activity_none; }
+static void os_activity_initiate(void *dso, const char *name, uint32_t flags, void *block) { (void)dso; (void)name; (void)flags; CALL_BLOCK(block); }
+static void os_activity_apply(void *activity, void *block) { (void)activity; CALL_BLOCK(block); }
+
+__attribute__((constructor)) static void init(void) { c_locale = newlocale(LC_ALL_MASK, "C", NULL); }
+void apx_system_init(void) {
+  extern ObjcClass *apx_os_object_class(void);
+  activity_current.isa = activity_none.isa = apx_os_object_class();
+}
+
+#define AS(name, fn) {name, (void *)fn}
+const ApxSym apx_syms_system[] = {
+    // SYMBOLS-BEGIN
+    X(strnstr) X(memset_s) X(timingsafe_bcmp) X(fls) X(flsl) AS("_flsll", flsl), AS("_ffsl", sh_ffsl), AS("_ffsll", sh_ffsl),
+    AS("_basename", sh_basename), AS("_dirname", sh_dirname), X(bsearch_b) X(mergesort) X(heapsort) X(memccpy) X(swab)
+    // locales
+    AS("_atof_l", sh_atof_l), AS("_strtol_l", sh_strtol_l),
+    AS("_strtoul_l", sh_strtoul_l), AS("_strptime_l", sh_strptime_l),
+    AS("_strcasecmp_l", sh_strcasecmp_l), AS("_strncasecmp_l", sh_strncasecmp_l),
+    AS("_tolower_l", sh_tolower_l), AS("_toupper_l", sh_toupper_l),
+    // wide characters
+    X(iconv_open) X(iconv) X(iconv_close)
+    // regular expressions
+    AS("_regcomp", sh_regcomp), AS("_regexec", sh_regexec), AS("_regerror", sh_regerror), AS("_regfree", sh_regfree),
+    // files
+    AS("_getxattr", sh_getxattr), AS("_fgetxattr", sh_fgetxattr), AS("_setxattr", sh_setxattr), AS("_fsetxattr", sh_fsetxattr),
+    AS("_removexattr", sh_removexattr), AS("_fremovexattr", sh_fremovexattr), AS("_listxattr", sh_listxattr), AS("_flistxattr", sh_flistxattr),
+    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_utimes", sh_utimes),
+    AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens),
+    AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
+    X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)
+    X(setbuf) X(setlinebuf) X(flockfile) X(funlockfile) X(getc_unlocked) X(putc_unlocked) X(getchar_unlocked) X(putchar_unlocked)
+    X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(clonefile)
+    // limits, process, user
+    AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
+    AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),
+    AS("_sigprocmask", sh_sigmask), AS("_pthread_sigmask", sh_sigmask), AS("_sigaltstack", sh_sigaltstack), AS("_sigpending", sh_sigpending),
+    AS("_sigemptyset", sh_sigemptyset), AS("_sigfillset", sh_sigfillset), AS("_sigaddset", sh_sigaddset), AS("_sigdelset", sh_sigdelset),
+    AS("_sigismember", sh_sigismember), AS("_siginterrupt", zero), AS("_strsignal", sh_strsignal), AS("_fork", not_permitted),
+    AS("_vfork", not_permitted), AS("_execv", not_permitted), AS("_execve", not_permitted), AS("_execvp", not_permitted), AS("_execl", not_permitted),
+    AS("_posix_spawn", spawn_not_permitted), AS("_posix_spawnp", spawn_not_permitted), AS("_popen", no_stream), AS("_pclose", not_permitted), X(creat) AS("_ptrace", zero),
+    AS("_issetugid", zero), AS("_getpwuid", sh_getpwuid), AS("_getpwnam", sh_getpwnam), AS("_getpwuid_r", sh_getpwuid_r), AS("_confstr", sh_confstr),
+    X(getpgrp) X(getpgid) X(getsid) X(nrand48) X(erand48) X(initstate) X(setstate) AS("_arc4random_stir", zero), AS("_arc4random_addrandom", zero),
+    X(asctime_r) X(ctime_r) X(lldiv) X(imaxabs) X(imaxdiv) X(a64l) X(l64a) X(getsubopt)
+    // threads
+    AS("_pthread_set_qos_class_self_np", zero), AS("_pthread_attr_set_qos_class_np", zero), AS("_pthread_attr_setschedparam", zero),
+    AS("_pthread_attr_setschedpolicy", zero), AS("_pthread_attr_setinheritsched", zero), AS("_pthread_attr_setscope", zero),
+    AS("_pthread_setschedparam", zero), AS("_pthread_mutexattr_setprotocol", zero), AS("_pthread_mutexattr_setpshared", zero),
+    AS("_pthread_rwlockattr_init", zero), AS("_pthread_rwlockattr_destroy", zero), AS("_pthread_rwlockattr_setpshared", zero),
+    AS("_pthread_condattr_init", zero), AS("_pthread_condattr_destroy", zero), AS("_pthread_condattr_setpshared", zero),
+    AS("_pthread_setcanceltype", zero), AS("_pthread_setcancelstate", zero), AS("_pthread_testcancel", zero), X(pthread_atfork)
+    AS("_sched_get_priority_min", lowest_priority), AS("_sched_get_priority_max", highest_priority),
+    AS("_pthread_getschedparam", sh_getschedparam), AS("_pthread_attr_getschedparam", sh_attr_getschedparam),
+    AS("_sem_open", apx_va_sem_open), X(sem_close) X(sem_unlink) X(sem_wait) X(sem_trywait) X(sem_post) AS("_sem_init", no_unnamed_semaphores),
+    AS("_sem_destroy", no_unnamed_semaphores), AS("_sem_getvalue", no_unnamed_semaphores),
+    // Mach
+    X(task_info) X(thread_info) X(task_threads) X(host_info) X(host_statistics64) AS("_host_statistics", host_statistics64), X(host_page_size)
+    X(host_processor_info) X(mach_host_self) X(mach_task_self) X(os_proc_available_memory) X(vm_allocate) X(vm_deallocate) X(vm_protect)
+    X(vm_read_overwrite) AS("_mach_vm_allocate", vm_allocate), AS("_mach_vm_deallocate", vm_deallocate), AS("_mach_vm_protect", vm_protect),
+    AS("_mach_vm_read_overwrite", vm_read_overwrite), X(mach_error_string) AS("_mach_port_deallocate", zero), AS("_thread_policy_set", zero),
+    // images
+    X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace),
+    AS("_backtrace_symbols", sh_backtrace_symbols), AS("_backtrace_symbols_fd", sh_backtrace_symbols_fd),
+    // malloc zones
+    X(malloc_default_zone) X(malloc_create_zone) AS("_malloc_destroy_zone", zero), X(malloc_zone_from_ptr) X(malloc_zone_malloc) X(malloc_zone_calloc)
+    X(malloc_zone_valloc) X(malloc_zone_realloc) X(malloc_zone_memalign) X(malloc_zone_free) X(malloc_good_size) X(malloc_zone_statistics)
+    AS("_malloc_set_zone_name", zero), AS("_malloc_zone_pressure_relief", zero),
+    // logs
+    AS("_syslog", apx_va_syslog), AS("_openlog", zero), AS("_closelog", zero), AS("_setlogmask", zero), X(os_signpost_id_generate)
+    X(os_signpost_id_make_with_pointer) AS("_os_signpost_enabled", zero), AS("__os_signpost_emit_with_name_impl", zero),
+    {"__os_activity_current", &activity_current}, {"__os_activity_none", &activity_none}, AS("__os_activity_create", os_activity_create),
+    AS("__os_activity_initiate", os_activity_initiate), AS("_os_activity_apply", os_activity_apply), AS("_os_activity_scope_enter", zero),
+    AS("_os_activity_scope_leave", zero), AS("_os_activity_get_identifier", zero),
+    // SYMBOLS-END
+    {NULL, NULL}};

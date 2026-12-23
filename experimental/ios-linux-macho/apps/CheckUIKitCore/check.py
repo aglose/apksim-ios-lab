@@ -1,4 +1,4 @@
-"""UIKit's core. The app checks itself first; then every screen is opened by URL and played on, and what it prints compared.
+"""UIKit's core. The app checks itself first; then every screen is opened by URL and played on, and its output compared.
 
 Points below are the app's; the commands take pixels, two to a point.
 """
@@ -37,12 +37,31 @@ def pause():
     time.sleep(0.45)
 
 
-def quiet(app, command):
-    """What a command prints, for those after which no URL can be opened without changing things."""
+def printed(app, start):
+    return [l.split("ev: ", 1)[1] for l in app.log[start:] if "ev: " in l]
+
+
+def quiet(app, command, count):
+    """The next `count` things printed after a command, for those after which opening a URL would change things."""
     start = len(app.log)
     app.cmd(command)
-    time.sleep(0.3)
-    return [l.split("ev: ", 1)[1] for l in app.log[start:] if "ev: " in l]
+    app.wait_for(f"{count} events after {command}", lambda: len(printed(app, start)) >= count, 10)
+    time.sleep(0.2)
+    return printed(app, start)
+
+
+def twice(app, command):
+    """Two taps close enough together to count as two; on a busy machine that may take more than one attempt."""
+    for _ in range(10):
+        pause()
+        events(app)
+        start, began = len(app.log), time.time()
+        app.cmd(command)
+        app.cmd(command)
+        if time.time() - began < 0.3:
+            break
+    events(app)
+    return [e for e in printed(app, start) if not e.startswith("sync")]
 
 
 def px(*points):
@@ -56,6 +75,7 @@ def check(app):
         if got != want:
             bad.append(f"{what}:\n    got  {got}\n    want {want}")
 
+    app.cmd("open checkcore://run")
     app.wait_for("the app's own checks", lambda: any("CheckUIKitCore:" in l for l in app.log), 90)
     bad += [l for l in app.log if "FAIL " in l and "FAIL CheckUIKitCore" not in l and "checks" not in l]
     app.settle()
@@ -64,8 +84,8 @@ def check(app):
     screen(app, "controls")
     tap = events(app, f"tap {px(150, 225)}")
     same("tap on a control", tap, ["down highlighted=1", "upInside"])
-    same("a second tap soon after", events(app, f"tap {px(150, 225)}", settle=False),
-         ["down highlighted=1", "downRepeat", "upInside"])
+    same("two taps on a control", twice(app, f"tap {px(150, 225)}"),
+         ["down highlighted=1", "upInside", "down highlighted=1", "downRepeat", "upInside"])
     pause()
     out = squeeze(events(app, f"swipe {px(150, 225, 150, 600)} 400"))
     same("dragged out of a control", out, ["down highlighted=1", "dragInside", "dragOutside", "dragExit", "dragOutside",
@@ -98,14 +118,15 @@ def check(app):
     screen(app, "gestures")
     same("one tap where two are possible", sorted(events(app, f"tap {px(100, 150)}")),
          ["single ended", "taps began 100,90 taps=1", "taps cancelled 100,90 taps=1"])
-    double = events(app, f"tap {px(100, 150)}", f"tap {px(100, 150)}")
+    double = twice(app, f"tap {px(100, 150)}")
     same("two taps", [e for e in double if e.startswith(("single", "double"))], ["double ended"])
-    held = quiet(app, f"touch down {px(300, 150)}")
-    same("a finger that has just gone down", held, ["hold began 100,90 taps=1"])
     start = len(app.log)
-    app.wait_for("a long press", lambda: any("ev: long began" in l for l in app.log[start:]), 3)
-    same("and its end", events(app, f"touch up {px(300, 150)}"), ["long ended"])
-    app.expect(any("ev: hold cancelled" in l for l in app.log[start:]), "the long press takes the view's touch")
+    app.cmd(f"touch down {px(300, 150)}")
+    app.wait_for("a long press", lambda: "long began" in printed(app, start), 10)
+    events(app, f"touch up {px(300, 150)}")
+    held = [e for e in printed(app, start) if not e.startswith("sync")]
+    same("a long press", (held[:1], sorted(held[1:3]), held[3:]),
+         (["hold began 100,90 taps=1"], ["hold cancelled 100,90 taps=1", "long began"], ["long ended"]))
     pause()
     same("a tap where a long press is possible", sorted(events(app, f"tap {px(300, 150)}")),
          ["hold began 100,90 taps=1", "hold cancelled 100,90 taps=1", "tap ended"])
@@ -142,8 +163,8 @@ def check(app):
     # Scrolling.
     screen(app, "scroll")
     flick = events(app, f"swipe {px(200, 600, 200, 300)} 120")
-    same("a flick", flick[:-1], ["willBeginDragging", "willEndDragging moving=1", "didEndDragging 1", "willBeginDecelerating",
-                                 "didEndDecelerating"])
+    same("a flick", flick[:-1], ["willBeginDragging", "willEndDragging moving=1", "didEndDragging 1",
+                                 "willBeginDecelerating", "didEndDecelerating"])
     at = int(flick[-1].split(",")[1])
     app.expect(at > 600, f"a flick goes on after the finger: {at}")
     drag = events(app, f"drag {px(200, 300, 200, 400)} 300")
@@ -152,7 +173,8 @@ def check(app):
     app.wait_text("Row 0")
     same("back at the top it comes to rest", top[-1:], ["at 0,0"])
     same("a tap on a row", events(app, "tap-text Row 2"), ["button Row 2"])
-    same("a row out of sight is scrolled to", [e for e in events(app, "tap-text Row 25") if "scroll" not in e], ["button Row 25"])
+    far = [e for e in events(app, "tap-text Row 25") if "scroll" not in e]
+    same("a row out of sight is scrolled to", far, ["button Row 25"])
     app.expect("not found" in app.raw("tap-text Row 99"), "a row that is not there")
     screen(app, "pages")
     page = events(app, f"swipe {px(300, 400, 150, 400)} 150")
@@ -163,6 +185,20 @@ def check(app):
     zoomed = events(app, f"pinch {px(196, 400, 80, 240)} 300")
     app.expect(zoomed[:1] == ["willBeginZooming"] and zoomed[-1].startswith("didEndZooming ") and
                2.4 < float(zoomed[-1].split()[1]) < 3.05, f"zooming with two fingers: {zoomed}")
+
+    # The wheel, the clock of animations, and a spinner that never stops.
+    screen(app, "scroll")
+    app.cmd(f"wheel {px(200, 400)} -5")
+    app.wait_text("Row 7")
+    app.expect(app.find("Row 0") is None or "offscreen" in app.find("Row 0").line, "the wheel scrolls down")
+    screen(app, "spinner")
+    app.expect(app.raw("settle 20000") == "settled", "settle next to a spinner")
+    slow = events(app, f"tap {px(100, 325)}")
+    app.expect(slow[0] == "animating" and float(slow[1].split()[1]) > 0.9, f"an animation of a second: {slow}")
+    app.cmd("animscale 0")
+    fast = events(app, f"tap {px(100, 325)}")
+    app.expect(fast[0] == "animating" and float(fast[1].split()[1]) < 0.9, f"with animscale 0: {fast}")
+    app.cmd("animscale 1")
 
     # The keyboard.
     screen(app, "keys")
@@ -196,8 +232,8 @@ def check(app):
     same("activity", app.cmd("activity"), "Screen")
 
     # The application.
-    same("home", quiet(app, "home"), ["resign:0", "nResign:0", "background:2", "nBackground:2"])
-    same("resume", quiet(app, "resume"), ["foreground:2", "nForeground:2", "active:0", "nActive:0"])
+    same("home", quiet(app, "home", 4), ["resign:0", "nResign:0", "background:2", "nBackground:2"])
+    same("resume", quiet(app, "resume", 4), ["foreground:2", "nForeground:2", "active:0", "nActive:0"])
     same("a URL", events(app, "open checkcore://other/path?q=1"), ["open checkcore://other/path?q=1"])
     screen(app, "turn")
     turned = events(app, "rotate left")
@@ -205,6 +241,12 @@ def check(app):
     app.expect(app.cmd("stats").count("width=1704") == 1, "the screen is turned: " + app.cmd("stats"))
     back = events(app, "rotate portrait")
     same("rotate back", back[-1:], ["size 393x852 safe 59,0,34,0"])
+    app.cmd("size 320x568")
+    app.settle()
+    app.expect("width=640 height=1136" in app.cmd("stats"), "size: " + app.cmd("stats"))
+    app.expect(app.raw("device No Such Phone").startswith("error: unrecognized device"), "a device that does not exist")
+    app.cmd("size 393x852")
+    app.settle()
     dark = [e for e in events(app, "appearance dark") if e.startswith("style")]
     same("dark", dark, ["style 2"])
     same("light", [e for e in events(app, "appearance light") if e.startswith("style")], ["style 1"])

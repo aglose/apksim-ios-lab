@@ -27,6 +27,8 @@
     [self _apxSetUp];
     if ([c containsValueForKey:@"UIActivityIndicatorViewStyle"])
       self.activityIndicatorViewStyle = [c decodeIntegerForKey:@"UIActivityIndicatorViewStyle"];
+    if ([c containsValueForKey:@"UIActivityIndicatorViewStyle-Modern"])
+      self.activityIndicatorViewStyle = [c decodeIntegerForKey:@"UIActivityIndicatorViewStyle-Modern"];
     if ([c containsValueForKey:@"UIHidesWhenStopped"])
       self.hidesWhenStopped = [c decodeBoolForKey:@"UIHidesWhenStopped"];
     UIColor *color = [c decodeObjectForKey:@"UIColor"];

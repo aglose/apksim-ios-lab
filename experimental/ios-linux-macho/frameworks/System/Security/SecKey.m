@@ -69,6 +69,7 @@ static NSString *nameOf(Der subject, uint8_t kind) {  // an attribute 2.5.4.kind
 }
 @end
 @implementation __APXKey
+- (CFTypeID)_cfTypeID { return SecKeyGetTypeID(); }
 - (BOOL)isEqual:(id)o {
   if (![o isKindOfClass:[__APXKey class]]) return NO;
   __APXKey *k = o;
@@ -177,8 +178,19 @@ CFDataRef SecKeyCreateDecryptedData(SecKeyRef k, SecKeyAlgorithm algorithm, CFDa
 Boolean SecKeyIsAlgorithmSupported(SecKeyRef k, SecKeyOperationType operation, SecKeyAlgorithm algorithm) { return false; }
 
 // ---- Certificates ----
-CFTypeID SecCertificateGetTypeID(void) { return (CFTypeID)(__bridge void *)NSClassFromString(@"__APXCertificate"); }
-CFTypeID SecTrustGetTypeID(void) { return (CFTypeID)(__bridge void *)NSClassFromString(@"__APXTrust"); }
+// These two classes are in Foundation/net/SecTrust.m.
+@interface __APXCertificate : NSObject
+@end
+@interface __APXTrust : NSObject
+@end
+@implementation __APXCertificate (TypeID)
+- (CFTypeID)_cfTypeID { return SecCertificateGetTypeID(); }
+@end
+@implementation __APXTrust (TypeID)
+- (CFTypeID)_cfTypeID { return SecTrustGetTypeID(); }
+@end
+CFTypeID SecCertificateGetTypeID(void) { return (CFTypeID)(__bridge void *)[__APXCertificate class]; }
+CFTypeID SecTrustGetTypeID(void) { return (CFTypeID)(__bridge void *)[__APXTrust class]; }
 CFStringRef SecCertificateCopySubjectSummary(SecCertificateRef certificate) {
   Fields f;
   if (!certificate || !fields(CFBridgingRelease(SecCertificateCopyData(certificate)), &f)) return NULL;

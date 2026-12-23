@@ -1,5 +1,6 @@
 // Shared by controls/ and vc/.
 #import "Layout_Private.h"
+#import "Resources_Private.h"
 #import "ApxTextLayout.h"
 #import "apx.h"
 
@@ -44,6 +45,9 @@ void apx_apply_item_appearance(UIBarItem *item, UIView *bar);
 void apx_send_value_changed(UIControl *control);
 // The menu of a button or bar item, as a popup over the window (MenuPopup.m).
 void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
+@interface UIView (ApxMenu)
+- (CGRect)_apxMenuPlace:(CGPoint)p;  // what the menu of a long press at p stands next to
+@end
 
 // Text editing shared by UITextField, UITextView (TextEditing.m).
 @interface ApxTextPosition : UITextPosition

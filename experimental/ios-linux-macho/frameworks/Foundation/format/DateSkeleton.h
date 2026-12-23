@@ -4,7 +4,8 @@
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *APXPatternForTemplate(NSString *template_, NSLocale *_Nullable locale);
 FOUNDATION_EXPORT char APXPreferredHour(NSLocale *locale);  // h H K k
-// Formats a reference time by a pattern, with a formatter's locale, zone, calendar and symbols; nil for an invalid pattern.
+// Formats a reference time by a pattern, with a formatter's locale, zone, calendar and symbols; nil for an invalid
+// pattern.
 @interface NSDateFormatter (APXPattern)
 - (nullable NSString *)apx_string:(NSTimeInterval)reference pattern:(NSString *)pattern;
 @end

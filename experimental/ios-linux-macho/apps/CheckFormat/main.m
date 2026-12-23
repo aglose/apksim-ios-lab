@@ -9,7 +9,8 @@ static int gFailures;
 void Report(const char *file, int line, NSString *what, NSString *detail) {
   gFailures++;
   const char *name = strrchr(file, '/');
-  printf("FAIL %s:%d: %s%s%s\n", name ? name + 1 : file, line, what.UTF8String, detail ? ": " : "", detail ? detail.UTF8String : "");
+  printf("FAIL %s:%d: %s%s%s\n", name ? name + 1 : file, line, what.UTF8String, detail ? ": " : "",
+         detail ? detail.UTF8String : "");
   fflush(stdout);
 }
 static NSString *visible(id value) {
@@ -45,16 +46,42 @@ NSDate *At(NSString *local, NSString *zone) {
 }
 
 int main(int argc, char **argv) {
-  static const struct { const char *name; void (*run)(void); } groups[] = {
-      {"sets", CheckSets}, {"indexes", CheckIndexes}, {"attributed", CheckAttributed}, {"undo", CheckUndo}, {"progress", CheckProgress},
-      {"scanner", CheckScanner}, {"bytes", CheckBytes}, {"measurements", CheckMeasurements},
-      {"tnumbers", CheckNumberTable}, {"tdates", CheckDateTable}, {"trelative", CheckRelativeTable}, {"tunits", CheckUnitTable},
+  static const struct { const char *name; void (*run)(void);
+  } groups[] = {
+      {"sets", CheckSets},
+      {"indexes", CheckIndexes},
+      {"attributed", CheckAttributed},
+      {"undo", CheckUndo},
+      {"progress", CheckProgress},
+      {"scanner", CheckScanner},
+      {"bytes", CheckBytes},
+      {"measurements", CheckMeasurements},
+      {"decimal", CheckDecimal},
+      {"numbers", CheckNumbers},
+      {"spelling", CheckSpelling},
+      {"locales", CheckLocales},
+      {"tnumbers", CheckNumberTable},
+      {"tdates", CheckDateTable},
+      {"trelative", CheckRelativeTable},
+      {"tunits", CheckUnitTable},
       {"intervals", CheckIntervals},
+      {"zones", CheckZones},
+      {"calendar", CheckCalendar},
+      {"search", CheckSearch},
+      {"dates", CheckDateFormat},
+      {"parsing", CheckParsing},
+      {"iso", CheckISO},
+      {"relative", CheckRelative},
+      {"durations", CheckDurations},
+      {"archive", CheckArchive},
+      {"threads", CheckThreads},
+      {"odd", CheckOdd},
   };
-  const char *only = getenv("CHECK_ONLY");
+  const char *only = getenv("CHECK_ONLY");  // groups to run, with commas
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
-    if (only && !strstr(only, groups[i].name)) continue;
+    const char *at = only ? strstr(only, groups[i].name) : "";
+    if (!at || (at != only && *at && at[-1] != ',')) continue;
     int checks = gChecks, failures = gFailures;
     @autoreleasepool {
       @try {

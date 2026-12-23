@@ -20,7 +20,10 @@
 @property(nonatomic, readonly) NSArray<UICommandAlternate *> *alternates;
 + (instancetype)commandWithTitle:(NSString *)title image:(UIImage *)image action:(SEL)action
                     propertyList:(id)propertyList NS_REFINED_FOR_SWIFT;
-+ (instancetype)commandWithTitle:(NSString *)title image:(UIImage *)image action:(SEL)action
-                    propertyList:(id)propertyList alternates:(NSArray<UICommandAlternate *> *)alternates NS_REFINED_FOR_SWIFT;
++ (instancetype)commandWithTitle:(NSString *)title
+                           image:(UIImage *)image
+                          action:(SEL)action
+                    propertyList:(id)propertyList
+                      alternates:(NSArray<UICommandAlternate *> *)alternates NS_REFINED_FOR_SWIFT;
 @end
 #endif

@@ -1,5 +1,5 @@
-// Text and images for the frameworks (apx.h "Text" and "Images"): FreeType measures, cairo draws, cairo/libpng, zlib and
-// libjpeg decode and encode.
+// Text and images for the frameworks (apx.h "Text" and "Images"): FreeType measures, cairo draws, cairo/libpng, zlib
+// and libjpeg decode and encode.
 //
 // The system font is Inter, sized and spaced to stand in for San Francisco: scaled so that its capitals are as tall as
 // SF Pro's, and tracked per size as SF Pro is. Widths of ordinary labels come out within about 1% of iOS, so text wraps
@@ -51,7 +51,8 @@ static int file_count, file_cap, scanned;
 
 static int is_font_name(const char *name) {
   const char *dot = strrchr(name, '.');
-  return dot && (!strcasecmp(dot, ".ttf") || !strcasecmp(dot, ".otf") || !strcasecmp(dot, ".ttc") || !strcasecmp(dot, ".otc"));
+  return dot &&
+         (!strcasecmp(dot, ".ttf") || !strcasecmp(dot, ".otf") || !strcasecmp(dot, ".ttc") || !strcasecmp(dot, ".otc"));
 }
 
 static int add_file(const char *path, int face_index) {
@@ -218,7 +219,8 @@ static int any_sans(int weight, int italic) {
 }
 
 static int inter(const char *cut, int weight, int italic) {
-  static const char *const names[] = {"Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"};
+  static const char *const names[] = {"Thin",     "ExtraLight", "Light",     "Regular", "Medium",
+                                      "SemiBold", "Bold",       "ExtraBold", "Black"};
   int step = (weight + 50) / 100 - 1;
   step = step < 0 ? 0 : step > 8 ? 8 : step;
   char name[64];
@@ -288,12 +290,15 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
     f->slant = italic && !files[f->primary].italic;
     TT_OS2 *os2 = FT_Get_Sfnt_Table(face, FT_SFNT_OS2);
     double em = face->units_per_EM ? face->units_per_EM : 1000;
-    f->cap = os2 && os2->version != 0xFFFF && os2->version >= 2 && os2->sCapHeight > 0 ? os2->sCapHeight / em : glyph_top(face, 'H');
-    f->x = os2 && os2->version != 0xFFFF && os2->version >= 2 && os2->sxHeight > 0 ? os2->sxHeight / em : glyph_top(face, 'x');
+    f->cap = os2 && os2->version != 0xFFFF && os2->version >= 2 && os2->sCapHeight > 0 ? os2->sCapHeight / em
+                                                                                       : glyph_top(face, 'H');
+    f->x = os2 && os2->version != 0xFFFF && os2->version >= 2 && os2->sxHeight > 0 ? os2->sxHeight / em
+                                                                                   : glyph_top(face, 'x');
     if (f->kind != KIND_PLAIN && f->cap > 0.3) f->scale = SF_CAP / f->cap;
     for (int c = '0'; c <= '9'; c++) {
       FT_Fixed adv;
-      if (!FT_Get_Advance(face, FT_Get_Char_Index(face, c), FT_LOAD_NO_SCALE, &adv)) f->digit = fmax(f->digit, adv / em);
+      if (!FT_Get_Advance(face, FT_Get_Char_Index(face, c), FT_LOAD_NO_SCALE, &adv))
+        f->digit = fmax(f->digit, adv / em);
     }
     if (fixed > 0 && FT_IS_FIXED_WIDTH(face) && f->digit > 0) f->scale = fixed / f->digit;
   }
@@ -330,10 +335,10 @@ void apx_font_metrics(ApxFont *f, double size, double out[5]) {
 
 // SF Pro's spacing per size, relative to scaled Inter (em): SF's published tracking table, shifted so that 17 pt is 0.
 static double sf_tracking(double size) {
-  static const float t[][2] = {{6, .0653f}, {7, .0582f}, {8, .0516f}, {9, .0442f}, {10, .0373f}, {11, .0308f}, {12, .0253f},
-                               {13, .0191f}, {14, .0146f}, {15, .0100f}, {16, .0059f}, {17, 0}, {19.99f, .0016f},
-                               {20, .0400f}, {22, .0340f}, {24, .0270f}, {26, .0200f}, {28, .0136f}, {34, .0120f},
-                               {40, .0100f}, {48, .0080f}, {64, 0}};
+  static const float t[][2] = {{6, .0653f},      {7, .0582f},  {8, .0516f},  {9, .0442f},  {10, .0373f}, {11, .0308f},
+                               {12, .0253f},     {13, .0191f}, {14, .0146f}, {15, .0100f}, {16, .0059f}, {17, 0},
+                               {19.99f, .0016f}, {20, .0400f}, {22, .0340f}, {24, .0270f}, {26, .0200f}, {28, .0136f},
+                               {34, .0120f},     {40, .0100f}, {48, .0080f}, {64, 0}};
   enum { N = sizeof t / sizeof *t };
   if (size <= t[0][0]) return t[0][1];
   for (int i = 1; i < N; i++)
@@ -342,24 +347,28 @@ static double sf_tracking(double size) {
 }
 
 static int is_mark(uint32_t c) {
-  return (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5BD) || (c >= 0x64B && c <= 0x65F) ||
-         (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE20 && c <= 0xFE2F) ||
-         c == 0xE31 || (c >= 0xE34 && c <= 0xE3A) || (c >= 0xE47 && c <= 0xE4E);
+  return (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5BD) ||
+         (c >= 0x64B && c <= 0x65F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) ||
+         (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE20 && c <= 0xFE2F) || c == 0xE31 || (c >= 0xE34 && c <= 0xE3A) ||
+         (c >= 0xE47 && c <= 0xE4E);
 }
 
 // Characters that take no space and show nothing.
 static int is_invisible(uint32_t c) {
-  return c < 0x20 || (c >= 0x7F && c < 0xA0) || c == 0xAD || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) ||
-         (c >= 0x2060 && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0xFFFC || (c >= 0xE0000 && c <= 0xE0FFF);
+  return c < 0x20 || (c >= 0x7F && c < 0xA0) || c == 0xAD || (c >= 0x200B && c <= 0x200F) ||
+         (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF ||
+         c == 0xFFFC || (c >= 0xE0000 && c <= 0xE0FFF);
 }
 
 // Emoji unless a text-style selector follows (Unicode's Emoji_Presentation).
 static int is_emoji(uint32_t c) {
-  static const uint16_t bmp[][2] = {{0x231A, 0x231B}, {0x23E9, 0x23EC}, {0x23F0, 0x23F0}, {0x23F3, 0x23F3}, {0x25FD, 0x25FE},
-    {0x2614, 0x2615}, {0x2648, 0x2653}, {0x267F, 0x267F}, {0x2693, 0x2693}, {0x26A1, 0x26A1}, {0x26AA, 0x26AB}, {0x26BD, 0x26BE},
-    {0x26C4, 0x26C5}, {0x26CE, 0x26CE}, {0x26D4, 0x26D4}, {0x26EA, 0x26EA}, {0x26F2, 0x26F3}, {0x26F5, 0x26F5}, {0x26FA, 0x26FA},
-    {0x26FD, 0x26FD}, {0x2705, 0x2705}, {0x270A, 0x270B}, {0x2728, 0x2728}, {0x274C, 0x274C}, {0x274E, 0x274E}, {0x2753, 0x2755},
-    {0x2757, 0x2757}, {0x2795, 0x2797}, {0x27B0, 0x27B0}, {0x27BF, 0x27BF}, {0x2B1B, 0x2B1C}, {0x2B50, 0x2B50}, {0x2B55, 0x2B55}};
+  static const uint16_t bmp[][2] = {
+      {0x231A, 0x231B}, {0x23E9, 0x23EC}, {0x23F0, 0x23F0}, {0x23F3, 0x23F3}, {0x25FD, 0x25FE}, {0x2614, 0x2615},
+      {0x2648, 0x2653}, {0x267F, 0x267F}, {0x2693, 0x2693}, {0x26A1, 0x26A1}, {0x26AA, 0x26AB}, {0x26BD, 0x26BE},
+      {0x26C4, 0x26C5}, {0x26CE, 0x26CE}, {0x26D4, 0x26D4}, {0x26EA, 0x26EA}, {0x26F2, 0x26F3}, {0x26F5, 0x26F5},
+      {0x26FA, 0x26FA}, {0x26FD, 0x26FD}, {0x2705, 0x2705}, {0x270A, 0x270B}, {0x2728, 0x2728}, {0x274C, 0x274C},
+      {0x274E, 0x274E}, {0x2753, 0x2755}, {0x2757, 0x2757}, {0x2795, 0x2797}, {0x27B0, 0x27B0}, {0x27BF, 0x27BF},
+      {0x2B1B, 0x2B1C}, {0x2B50, 0x2B50}, {0x2B55, 0x2B55}};
   if (c >= 0x1F1E6 && c <= 0x1FAFF) return 1;
   if (c == 0x1F004 || c == 0x1F0CF || c == 0x1F18E || (c >= 0x1F191 && c <= 0x1F19A)) return 1;
   if (c < 0x231A || c > 0x2B55) return 0;
@@ -395,7 +404,8 @@ static int fallback_file(ApxFont *f, uint32_t c, int emoji) {
   for (int i = 0; i < file_count; i++) {
     describe(&files[i]);
     if (files[i].failed || !has_glyph(i, c)) continue;
-    int score = abs(files[i].weight - f->weight) + (files[i].italic != f->italic ? 1000 : 0) + (files[i].mono ? 200 : 0) + (files[i].symbol ? 100 : 0);
+    int score = abs(files[i].weight - f->weight) + (files[i].italic != f->italic ? 1000 : 0) +
+                (files[i].mono ? 200 : 0) + (files[i].symbol ? 100 : 0);
     if (score < best_score) best = i, best_score = score;
   }
   return best;
@@ -566,7 +576,8 @@ static cairo_font_options_t *font_options(void) {
   return options;
 }
 
-static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text, size_t n, double x, double baseline, int path) {
+static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text, size_t n, double x, double baseline,
+                     int path) {
   if (!cr || !f || !n || !(size > 0) || !isfinite(x) || !isfinite(baseline)) return;
   Placed local[STACK_GLYPHS], *placed = n <= STACK_GLYPHS ? local : malloc(n * sizeof *placed);
   cairo_glyph_t run[STACK_GLYPHS];
@@ -634,7 +645,9 @@ void apx_text_path(void *cr, ApxFont *f, double size, const uint16_t *text, size
 #define MAX_PIXELS (100u << 20)
 #define MAX_SIDE 32767
 
-static int size_ok(uint32_t w, uint32_t h) { return w && h && w <= MAX_SIDE && h <= MAX_SIDE && (uint64_t)w * h <= MAX_PIXELS; }
+static int size_ok(uint32_t w, uint32_t h) {
+  return w && h && w <= MAX_SIDE && h <= MAX_SIDE && (uint64_t)w * h <= MAX_PIXELS;
+}
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
@@ -678,7 +691,8 @@ static uint8_t paeth(int a, int b, int c) {
 
 static int unfilter(uint8_t *row, const uint8_t *above, size_t n, int bpp, int filter) {
   for (size_t i = 0; i < n; i++) {
-    int a = i >= (size_t)bpp ? row[i - bpp] : 0, b = above ? above[i] : 0, c = above && i >= (size_t)bpp ? above[i - bpp] : 0;
+    int a = i >= (size_t)bpp ? row[i - bpp] : 0, b = above ? above[i] : 0,
+        c = above && i >= (size_t)bpp ? above[i - bpp] : 0;
     switch (filter) {
       case 0: return 1;
       case 1: row[i] += a; break;
@@ -691,8 +705,8 @@ static int unfilter(uint8_t *row, const uint8_t *above, size_t n, int bpp, int f
   return 1;
 }
 
-// The PNGs Xcode puts in an app ("pngcrush -iphone"): a CgBI chunk first, deflate data without its zlib wrapper, and for
-// 8-bit colour the channels as BGR(A), already premultiplied. No standard decoder reads them.
+// The PNGs Xcode puts in an app ("pngcrush -iphone"): a CgBI chunk first, deflate data without its zlib wrapper, and
+// for 8-bit colour the channels as BGR(A), already premultiplied. No standard decoder reads them.
 static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
   uint32_t w = 0, h = 0;
   int depth = 0, type = 0, interlace = 0;
@@ -712,7 +726,8 @@ static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
         return NULL;
       }
       // Interlaced: seven passes, whose rows add at most h filter bytes each time over.
-      raw_len = ((size_t)w * (type == 6 ? 4 : 3) + 1) * h + (interlace ? (size_t)h * 2 + 16 : 0) + (interlace ? 16u * 4 * 7 : 0);
+      raw_len = ((size_t)w * (type == 6 ? 4 : 3) + 1) * h + (interlace ? (size_t)h * 2 + 16 : 0) +
+                (interlace ? 16u * 4 * 7 : 0);
       raw = calloc(1, raw_len);
       if (!raw || inflateInit2(&z, -15) != Z_OK) goto done;
       started = 1;
@@ -737,15 +752,18 @@ static cairo_surface_t *decode_cgbi(const uint8_t *bytes, size_t len) {
   }
   uint8_t *out = cairo_image_surface_get_data(surface);
   int stride = cairo_image_surface_get_stride(surface), bpp = type == 6 ? 4 : 3;
-  static const uint8_t x0[] = {0, 4, 0, 2, 0, 1, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1}, dx[] = {8, 8, 4, 4, 2, 2, 1}, dy[] = {8, 8, 8, 4, 4, 2, 2};
+  static const uint8_t x0[] = {0, 4, 0, 2, 0, 1, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1}, dx[] = {8, 8, 4, 4, 2, 2, 1},
+                       dy[] = {8, 8, 8, 4, 4, 2, 2};
   uint8_t *in = raw, *end = raw + z.total_out;
   for (int pass = 0; pass < (interlace ? 7 : 1); pass++) {
-    uint32_t sx = interlace ? x0[pass] : 0, sy = interlace ? y0[pass] : 0, ix = interlace ? dx[pass] : 1, iy = interlace ? dy[pass] : 1;
+    uint32_t sx = interlace ? x0[pass] : 0, sy = interlace ? y0[pass] : 0, ix = interlace ? dx[pass] : 1,
+             iy = interlace ? dy[pass] : 1;
     if (sx >= w || sy >= h) continue;
     size_t row = (size_t)((w - sx + ix - 1) / ix) * bpp;
     const uint8_t *above = NULL;
     for (uint32_t y = sy; y < h; y += iy) {
-      if ((size_t)(end - in) < row + 1 || !unfilter(in + 1, above, row, bpp, in[0])) goto drawn;  // cut short: keep what there is
+      if ((size_t)(end - in) < row + 1 || !unfilter(in + 1, above, row, bpp, in[0]))
+        goto drawn;  // cut short: keep what there is
       above = in + 1;
       const uint8_t *p = in + 1;
       for (uint32_t x = sx; x < w; x += ix, p += bpp) {
@@ -807,7 +825,8 @@ static cairo_surface_t *decode_jpeg(const uint8_t *bytes, size_t len) {
   if (!size_ok(c.image_width, c.image_height)) longjmp(err.jump, 1);
   int four = c.jpeg_color_space == JCS_CMYK || c.jpeg_color_space == JCS_YCCK;
   c.out_color_space = four ? JCS_CMYK : JCS_EXT_BGRA;
-  c.buffered_image = c.progressive_mode;  // to count scans: a small file can ask for thousands of passes over a large image
+  c.buffered_image =
+      c.progressive_mode;  // to count scans: a small file can ask for thousands of passes over a large image
   jpeg_start_decompress(&c);
   if (c.buffered_image) {
     int rc;
@@ -886,7 +905,8 @@ uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len) {
   cairo_surface_flush(surface);
   const uint8_t *data = cairo_image_surface_get_data(surface);
   int w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
-  int stride = cairo_image_surface_get_stride(surface), opaque = cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24;
+  int stride = cairo_image_surface_get_stride(surface),
+      opaque = cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24;
   if (!data || w <= 0 || h <= 0 || w > 65500 || h > 65500) return NULL;
   struct jpeg_compress_struct c;
   JpegError err;

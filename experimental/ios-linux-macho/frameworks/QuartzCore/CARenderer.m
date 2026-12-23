@@ -119,7 +119,8 @@ static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alp
   for (int j = 0; j < 3; j++) {
     for (int i = 0; i < 3; i++) {
       drawPart(cr, s, CGRectMake(src.origin.x + sx[i], src.origin.y + sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j]),
-               CGRectMake(dst.origin.x + dx[i], dst.origin.y + dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]), alpha, filter);
+               CGRectMake(dst.origin.x + dx[i], dst.origin.y + dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]), alpha,
+               filter);
     }
   }
 }
@@ -330,6 +331,21 @@ static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t
   cairo_paint_with_alpha(cr, alpha);
 }
 
+// Where a mask can let something through, in the masked layer's coordinates. NO: it takes more than its own picture to say.
+static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
+  CALayer *p = pen->presentation ? ApxLayerForRender(mask, pen->now) : mask;
+  CGRect r = p->_v.bounds;
+  if (!p->_v.masksToBounds) {
+    NSString *g = p->_contentsGravity;
+    if (mask->_sublayers.count || p->_v.shadowOpacity > 0) return NO;
+    if (surfaceOf(p) && g && ![g isEqualToString:kCAGravityResize]) return NO;
+    r = [p _apxContentReach];
+  }
+  if (CGRectIsNull(r) || CGRectIsInfinite(r)) return NO;
+  *reach = CGRectInset(CGRectApplyAffineTransform(r, ApxLayerToParent(p)), -1, -1);
+  return YES;
+}
+
 static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_t *cr = pen->cr;
   CALayer *mask = p->_mask;
@@ -337,6 +353,11 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   CATransition *t = pen->presentation && layer->_anims.count ? ApxLayerTransition(layer, pen->now, &u) : nil;
   if (mask) {
     if (mask->_v.hidden) return;
+    CGRect reach;
+    if (maskReach(pen, mask, &reach)) {  // keeps the groups small
+      cairo_rectangle(cr, reach.origin.x, reach.origin.y, reach.size.width, reach.size.height);
+      cairo_clip(cr);
+    }
     cairo_push_group(cr);
     if (t) drawTransition(pen, layer, p, t, u, 1);
     else drawParts(pen, layer, p, 1);
@@ -387,7 +408,8 @@ static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
     cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
     CGRect b = v->bounds;
     BOOL free = !v->masksToBounds && ([p _apxHasOwnContent] || p->_shadowPath);
-    if (!free && (b.origin.x - d >= x1 || b.origin.y - d >= y1 || CGRectGetMaxX(b) + d <= x0 || CGRectGetMaxY(b) + d <= y0)) {
+    if (!free &&
+        (b.origin.x - d >= x1 || b.origin.y - d >= y1 || CGRectGetMaxX(b) + d <= x0 || CGRectGetMaxY(b) + d <= y0)) {
       cairo_restore(cr);
       return;
     }
