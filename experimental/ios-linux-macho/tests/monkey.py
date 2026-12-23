@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Random input: taps on what can be tapped, swipes, text, turns, dark mode, home and back, restarts. An app must neither end nor hang.
 
-  tests/monkey.py [-s SECONDS] [-j JOBS] [--seed N] [APP...]     APP: a name from apps/ (default: all that are built) or an .ipa
+  tests/monkey.py [-s SECONDS] [-j JOBS] [--seed N] [APP...]     APP: a name from apps/ or an .ipa; default: all that are built, without
+                                                         the libraries' own tests, which want their server and to be left alone
 
 The seed also chooses the device, the language and what the user permits. A failure prints those, the last commands and the end
 of the log. The same seed gives the same choices, but not the same timing.
@@ -95,7 +96,7 @@ def main():
     a = p.parse_args()
     ends = {f.parent.name for f in (HERE / "apps").glob("*/check.py") if "EXITS" in f.read_text()}
     ipas = [pathlib.Path(n) if n.endswith(".ipa") else OUT / "apps" / f"{n}.ipa" for n in a.apps] or sorted(
-        i for i in (OUT / "apps").glob("*.ipa") if i.stem not in ends)
+        i for i in (OUT / "apps").glob("*.ipa") if i.stem not in ends and not i.stem.startswith("Test"))
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
         results = []
         for r in pool.map(lambda i: run(i, a.s, a.seed), ipas):
