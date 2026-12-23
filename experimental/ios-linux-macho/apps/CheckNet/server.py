@@ -178,13 +178,17 @@ def serve(context=None):
 
 
 def certificates(folder):
-    """A CA of our own, a certificate from it for localhost, a self-signed one, and the good one with the self-signed one sent behind it"""
+    """A CA of our own, a certificate from it for localhost, a self-signed one, and the good one with the self-signed
+    one sent behind it. twin.pem has the CA's name, another key and nothing that tells whose key signed"""
     folder = pathlib.Path(folder)
 
     def openssl(*args):
         subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True)
     key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
-    openssl("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/CN=CheckNet CA", "-addext", "basicConstraints=critical,CA:TRUE")
+    ca = ["-days", "30", "-subj", "/CN=CheckNet CA", "-addext", "basicConstraints=critical,CA:TRUE"]
+    openssl("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", *ca)
+    openssl("req", "-x509", *key, "-keyout", "twin.key", "-out", "twin.pem", *ca,
+            "-addext", "subjectKeyIdentifier=none", "-addext", "authorityKeyIdentifier=none")
     openssl("req", *key, "-keyout", "good.key", "-out", "good.csr", "-subj", "/CN=localhost")
     (folder / "ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
     openssl("x509", "-req", "-in", "good.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "good.pem", "-days", "30", "-extfile", "ext")

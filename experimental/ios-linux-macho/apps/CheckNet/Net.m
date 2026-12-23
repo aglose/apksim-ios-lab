@@ -645,6 +645,12 @@ void CheckTrust(void) {
   EQI(evaluate(trust.trust), errSecNotTrusted);
   SecTrustSetAnchorCertificatesOnly(t, false);
   EQI(evaluate(trust.trust), 0);
+  SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);  // only these again
+  EQI(evaluate(trust.trust), errSecNotTrusted);
+  SecTrustSetAnchorCertificates(t, NULL);
+  EQI(evaluate(trust.trust), 0);
+  SecTrustSetAnchorCertificatesOnly(t, true);  // none at all
+  EQI(evaluate(trust.trust), errSecNotTrusted);
   // A server that sends somebody else's certificate behind its own: it is not part of the path, and trust in it does not help
   EQI(get(s, [NSURL URLWithString:[env("CHECKNET_PADDED") stringByAppendingString:@"/text"]]).response.statusCode, 200);
   t = (__bridge SecTrustRef)trust.trust;
@@ -654,6 +660,10 @@ void CheckTrust(void) {
   SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ bad ]);
   EQI(evaluate(trust.trust), errSecNotTrusted);
   EQI([chainOf(trust.trust) containsObject:bad], NO);
+  // One that has the name of the CA but did not sign is not part of the path either.
+  id twin = certificate(@"twin"), alone = trustOf(@[ good, twin ], @[ twin ], nil);
+  EQI(evaluate(alone), errSecNotTrusted);
+  EQ(chainOf(alone), (@[ good ]));
   // Chains of the app's own
   EQI(evaluate(trustOf(@[ good, bad ], @[ bad ], nil)), errSecNotTrusted);
   EQI(evaluate(trustOf(@[ good ], @[ ca ], @"localhost")), 0);
