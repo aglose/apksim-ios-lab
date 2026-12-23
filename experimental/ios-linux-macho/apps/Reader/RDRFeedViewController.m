@@ -329,11 +329,22 @@ static NSString *const kHeaderIdentifier = @"Header";
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.row >= (NSInteger)self.articles.count - 3 && !self.store.loadMoreError) {
+    if ([self isNearEnd:indexPath]) {
         // Not from here: the store's change reloads the table, which is laying itself out now.
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self.store loadMore];
+            [self loadMoreIfNeeded];
         });
+    }
+}
+
+- (BOOL)isNearEnd:(NSIndexPath *)indexPath {
+    return indexPath && indexPath.row >= (NSInteger)self.articles.count - 3;
+}
+
+/// Looks again, because the page may have arrived or failed since. After a failure it is up to the reader.
+- (void)loadMoreIfNeeded {
+    if (!self.store.loadMoreError && [self isNearEnd:self.tableView.indexPathsForVisibleRows.lastObject]) {
+        [self.store loadMore];
     }
 }
 
