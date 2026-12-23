@@ -118,6 +118,25 @@ static void source_first(void) {
   close(listener);
   close(closed);
 }
+// An empty datagram is one like any other, and not the end.
+static void empty_datagram(void) {
+  told = [NSMutableString string];
+  CFSocketRef s = CFSocketCreate(NULL, PF_INET, SOCK_DGRAM, IPPROTO_UDP, kCFSocketDataCallBack, on_event, NULL);
+  struct sockaddr_in a = local4(0);
+  EQI(CFSocketSetAddress(s, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketSuccess);
+  NSData *address = CFBridgingRelease(CFSocketCopyAddress(s));
+  add_source(s);
+  int from = socket(AF_INET, SOCK_DGRAM, 0);
+  for (int i = 0; i < 3; i++) {
+    EQI(sendto(from, "four", i == 1 ? 4 : 0, 0, address.bytes, (socklen_t)address.length), i == 1 ? 4 : 0);
+    NSUInteger had = told.length;
+    Wait(5, ^{ return (BOOL)(told.length > had); });
+  }
+  EQ(told, @"data 0 data 4 data 0 ");
+  close(from);
+  CFSocketInvalidate(s);
+  CFRelease(s);
+}
 void CheckSockets(void) {
   own_address_v6(SOCK_STREAM);
   own_address_v6(SOCK_DGRAM);
@@ -167,6 +186,7 @@ void CheckSockets(void) {
   CFRelease(client);
   CFRelease(listener);
   source_first();
+  empty_datagram();
 
   // dispatch_read and dispatch_write hand over what there is, and at the end nothing
   __block int turns = 0;

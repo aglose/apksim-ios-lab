@@ -87,6 +87,12 @@ static NSData *address_of(int (*get)(int, struct sockaddr *, socklen_t *), int f
   socklen_t n = sizeof a;
   return get(fd, (struct sockaddr *)&a, &n) ? nil : [NSData dataWithBytes:&a length:n];
 }
+static int type_of(int fd) {
+  int type = 0;
+  socklen_t n = sizeof type;
+  getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &n);
+  return type;
+}
 - (void)perform {
   __APXSocket *keep = self;  // a callback may let go of it
   unsigned ready = atomic_exchange(&_ready, 0);
@@ -115,7 +121,7 @@ static NSData *address_of(int (*get)(int, struct sockaddr *, socklen_t *), int f
       struct sockaddr_storage a;
       socklen_t n = sizeof a;
       ssize_t got = recvfrom(_fd, bytes, sizeof bytes, 0, (struct sockaddr *)&a, &n);
-      if (!got) _enabled &= ~type;  // the end is an empty piece of data, once
+      if (!got && type_of(_fd) == SOCK_STREAM) _enabled &= ~type;  // the end is an empty piece of data, once
       if (got >= 0) [self call:type address:n ? [NSData dataWithBytes:&a length:n] : address_of(getpeername, _fd) data:(__bridge CFDataRef)[NSData dataWithBytes:bytes length:got]];
     }
   }
@@ -149,10 +155,7 @@ CFSocketRef CFSocketCreate(CFAllocatorRef a, SInt32 family, SInt32 type, SInt32 
 CFSocketError CFSocketSetAddress(CFSocketRef ref, CFDataRef address) {
   __APXSocket *s = K(ref);
   if (!address || bind(s->_fd, (const struct sockaddr *)CFDataGetBytePtr(address), (socklen_t)CFDataGetLength(address))) return kCFSocketError;
-  int type = 0;
-  socklen_t n = sizeof type;
-  getsockopt(s->_fd, SOL_SOCKET, SO_TYPE, &type, &n);
-  return type == SOCK_STREAM && listen(s->_fd, 256) ? kCFSocketError : kCFSocketSuccess;
+  return type_of(s->_fd) == SOCK_STREAM && listen(s->_fd, 256) ? kCFSocketError : kCFSocketSuccess;
 }
 CFSocketError CFSocketConnectToAddress(CFSocketRef ref, CFDataRef address, CFTimeInterval timeout) {
   __APXSocket *s = K(ref);
