@@ -7,7 +7,9 @@ host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-l
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
-apps        apps/<Name>/**/*.{m,c,mm} + Info.plist + other files -> build/apps/<Name>.ipa
+apps        apps/<Name>/**/*.{m,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
+            NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
+            Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
 """
 import concurrent.futures
@@ -115,7 +117,7 @@ def build_host():
 
 def host_symbols():
     """The Mach-O names the host resolves: the tables in runtime/*.c and the apx_ API."""
-    names = {"__tlv_bootstrap"}
+    names = {"__tlv_bootstrap", "dyld_stub_binder"}
     for f in (HERE / "runtime").glob("*.c"):
         text = f.read_text()
         for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
@@ -172,6 +174,7 @@ def build_app(folder):
     incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
     pch = sorted(folder.rglob("*.pch"))
     key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch])
+    more = (folder / "LDFLAGS").read_text().split() if (folder / "LDFLAGS").exists() else []
 
     def flags(src):
         out = [tool("clang"), *MACHO, "-Wno-unused-variable", "-Wno-unused-function"]
@@ -183,14 +186,27 @@ def build_app(folder):
             out += ["-I", i]
         return out
 
-    objs = compile_all(srcs, OUT / "appobj" / name, flags, key)
+    objs = dict(zip(srcs, compile_all(srcs, OUT / "appobj" / name, flags, key)))
     stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
     stage.mkdir(parents=True)
-    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-fixup_chains", "-ObjC",
-                    "-e", "_main", "-o", stage / info["CFBundleExecutable"], *objs, OUT / "sdk.tbd"])
-    if rc:
-        sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
+
+    def link(out, *args):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-ObjC",
+                        *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), *more, "-o", out, *args, OUT / "sdk.tbd"])
+        if rc:
+            sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
+
+    embedded = []
+    for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
+        dylib = stage / "Frameworks" / f"{d.name}.framework" / d.name
+        link(dylib, "-dylib", "-install_name", f"@rpath/{d.name}.framework/{d.name}", *[objs.pop(p) for p in srcs if d in p.parents], *embedded)
+        with (dylib.parent / "Info.plist").open("wb") as f:
+            plistlib.dump({"CFBundleExecutable": d.name, "CFBundleName": d.name, "CFBundlePackageType": "FMWK",
+                           "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{d.name}"}, f, fmt=plistlib.FMT_BINARY)
+        embedded.append(dylib)
+    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *embedded)
     with (stage / "Info.plist").open("wb") as f:
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
     res = folder / "Resources"
