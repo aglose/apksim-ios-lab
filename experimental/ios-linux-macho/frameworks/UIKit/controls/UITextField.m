@@ -121,7 +121,10 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   [self _apxTextChanged];
 }
 - (UIFont *)font { return _attributes[NSFontAttributeName]; }
-- (void)setFont:(UIFont *)font { [self _apxSet:NSFontAttributeName value:font ?: [UIFont systemFontOfSize:17]]; }
+- (void)setFont:(UIFont *)font {
+  [self _apxSet:NSFontAttributeName value:font ?: [UIFont systemFontOfSize:17]];
+  _placeholderLabel.font = self.font;
+}
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
   [super traitCollectionDidChange:previous];
   UITraitCollection *now = self.traitCollection;
@@ -147,6 +150,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   NSParagraphStyle *p = _attributes[NSParagraphStyleAttributeName];
   if (p) _textAlignment = p.alignment;
   [_storage setAttributes:_attributes range:NSMakeRange(0, _storage.length)];
+  _placeholderLabel.font = self.font;
   [self _apxTextChanged];
 }
 - (NSString *)placeholder { return _placeholderRich.string; }

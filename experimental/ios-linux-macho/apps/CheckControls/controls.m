@@ -478,6 +478,8 @@ static void skins(UIWindow *w) {
   // Names of UIKit's own that apps ask for with key-value coding, and those that iOS 13 and later refuse.
   UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
   field.placeholder = @"Name";
+  field.font = [UIFont systemFontOfSize:30];
+  NEAR([[field valueForKeyPath:@"placeholderLabel.font.pointSize"] doubleValue], 30, 0.01, "a placeholder has the field's font");
   REFUSED(field, "_placeholderLabel");
   UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
   REFUSED(search, "_searchField");
