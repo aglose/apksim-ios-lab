@@ -35,7 +35,7 @@ NSNotificationName const UIMenuControllerWillShowMenuNotification = @"UIMenuCont
 @end
 
 @interface UIMenuController ()
-@property (nonatomic, copy) NSArray<UIMenuItem *> * (^apxOther)(NSArray<UIMenuItem *> *items);
+@property (nonatomic, copy) NSArray<UIMenuItem *> * (^apxOther)(NSArray<UIMenuItem *> *items);  // until it is hidden
 - (void)_apxFire:(ApxEditMenuButton *)button;
 - (void)_apxNext;
 @end
@@ -72,9 +72,59 @@ void apx_show_edit_menu(UIView *view, CGRect rect, UIMenu * (^other)(NSArray<UIM
     return out;
   };
   [menu showMenuFromView:view rect:rect];
-  menu.apxOther = nil;
+  if (!menu.menuVisible) menu.apxOther = nil;
 }
 void apx_hide_edit_menu(void) { [UIMenuController.sharedMenuController hideMenu]; }
+
+// Cutting, copying and pasting is the delegate's business; the app's own items are that of the cell, which may be of a
+// class with these actions.
+@interface ApxCellPress : UILongPressGestureRecognizer <UIGestureRecognizerDelegate>
+@end
+@implementation ApxCellPress {
+  __weak UIView *_cell;
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {  // without a menu the press goes on to select the cell
+  _cell = [self.view _apxCellWithMenuAt:[self locationInView:self.view]];
+  return _cell != nil;
+}
+- (void)_apxPressed {
+  UIView *list = self.view, *cell = _cell;
+  if (self.state != UIGestureRecognizerStateBegan || !cell) return;
+  apx_show_edit_menu(cell, cell.bounds, ^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+    UIMenuController *menu = UIMenuController.sharedMenuController;
+    NSMutableArray *all = [NSMutableArray array];
+    for (NSArray<NSString *> *each in @[ @[ @"Cut", @"cut:" ], @[ @"Copy", @"copy:" ], @[ @"Paste", @"paste:" ] ]) {
+      SEL action = NSSelectorFromString(each[1]);
+      if (![list _apxCell:cell can:action sender:menu]) continue;
+      [all addObject:[UIAction actionWithTitle:apx_kit_string(each[0])
+                                         image:nil
+                                    identifier:nil
+                                       handler:^(UIAction *a) { [list _apxCell:cell perform:action sender:menu]; }]];
+    }
+    for (UIMenuItem *item in menu.menuItems) {
+      SEL action = item.action;
+      if (!action || ![cell canPerformAction:action withSender:menu] || ![list _apxCell:cell can:action sender:menu])
+        continue;
+      void (^tell)(UIAction *) = ^(UIAction *a) {
+        [UIApplication.sharedApplication sendAction:action to:cell from:menu forEvent:nil];
+      };
+      [all addObject:[UIAction actionWithTitle:item.title image:nil identifier:nil handler:tell]];
+    }
+    return [UIMenu menuWithChildren:all];
+  });
+}
+@end
+void apx_set_cell_menus(UIView *list, BOOL wanted) {
+  ApxCellPress *mine = nil;
+  for (UIGestureRecognizer *g in list.gestureRecognizers)
+    if ([g isKindOfClass:[ApxCellPress class]]) mine = (ApxCellPress *)g;
+  if (!wanted && mine) [list removeGestureRecognizer:mine];
+  if (!wanted || mine) return;
+  mine = [[ApxCellPress alloc] init];
+  [mine addTarget:mine action:@selector(_apxPressed)];
+  mine.delegate = mine;
+  [list addGestureRecognizer:mine];
+}
 
 enum { BAR = 44, ARROW = 9, EDGE = 8 };
 @interface ApxEditMenu : UIView {
@@ -136,7 +186,7 @@ static void post(NSNotificationName name) {
   }
   for (UIMenuItem *item in _menuItems)
     if (item.action && [first targetForAction:item.action withSender:self]) [out addObject:item];
-  return out;
+  return _apxOther ? _apxOther(out) : out;
 }
 
 - (void)_apxFill {
@@ -233,7 +283,6 @@ static void post(NSNotificationName name) {
   if (visible) {
     if (!_view.window) return;
     _shown = [self _apxItems];
-    if (_apxOther) _shown = _apxOther(_shown);
     if (!_shown.count) return;  // nothing to offer: no menu
     post(UIMenuControllerWillShowMenuNotification);
     _visible = YES;
@@ -248,6 +297,8 @@ static void post(NSNotificationName name) {
   }
   post(UIMenuControllerWillHideMenuNotification);
   _visible = NO;
+  _shown = nil;  // there is one controller, and what the titles do may hold a whole page
+  _apxOther = nil;
   ApxEditMenu *menu = _menu;
   _menu = nil;
   menu.userInteractionEnabled = NO;

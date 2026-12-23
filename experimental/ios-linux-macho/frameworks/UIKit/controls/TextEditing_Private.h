@@ -7,6 +7,13 @@
 // of what is suggested; nil keeps that.
 void apx_show_edit_menu(UIView *view, CGRect rect, UIMenu * (^other)(NSArray<UIMenuElement *> *suggested));
 void apx_hide_edit_menu(void);
+// The edit menu that a press on a row of a table or an item of a collection view gets, where the delegate wants one.
+@interface UIView (ApxCellMenu)
+- (UIView *)_apxCellWithMenuAt:(CGPoint)point;  // nil: the delegate wants none there
+- (BOOL)_apxCell:(UIView *)cell can:(SEL)action sender:(id)sender;
+- (void)_apxCell:(UIView *)cell perform:(SEL)action sender:(id)sender;
+@end
+void apx_set_cell_menus(UIView *list, BOOL wanted);
 // Implemented by UITextField and UITextView; called by apx_first_responder_changed.
 @interface NSObject (ApxEditing)
 - (void)_apxBeganEditing;

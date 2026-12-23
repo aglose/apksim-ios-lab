@@ -42,7 +42,89 @@
 }
 @end
 
+// Rows and items that can be copied by the old methods of their delegates, and marked by one of their own.
+@interface CTRow : UITableViewCell
+@end
+@implementation CTRow
+- (void)mark:(id)sender {
+  event(@"mark %@%@", self.textLabel.text, sender == UIMenuController.sharedMenuController ? @"" : @" from nowhere");
+}
+@end
+@interface CTLists : NSObject <UITableViewDataSource, UITableViewDelegate, UICollectionViewDataSource,
+                               UICollectionViewDelegate>
+@end
+@implementation CTLists
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section { return 2; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path {
+  CTRow *row = [[CTRow alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+  row.textLabel.text = path.row ? @"second row" : @"first row";
+  return row;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)path { event(@"selected %ld", path.row); }
+- (BOOL)tableView:(UITableView *)t shouldShowMenuForRowAtIndexPath:(NSIndexPath *)path {
+  UIMenuController.sharedMenuController.menuItems = @[
+    [[UIMenuItem alloc] initWithTitle:@"Mark" action:@selector(mark:)],
+    [[UIMenuItem alloc] initWithTitle:@"Not of the cell" action:NSSelectorFromString(@"nobodyDoesThis:")]
+  ];
+  return path.row == 1;
+}
+- (BOOL)tableView:(UITableView *)t
+     canPerformAction:(SEL)action
+    forRowAtIndexPath:(NSIndexPath *)path
+           withSender:(id)sender {
+  return action != @selector(cut:);
+}
+- (void)tableView:(UITableView *)t
+        performAction:(SEL)action
+    forRowAtIndexPath:(NSIndexPath *)path
+           withSender:(id)sender {
+  event(@"%@ row %ld", NSStringFromSelector(action), path.row);
+}
+- (NSInteger)collectionView:(UICollectionView *)c numberOfItemsInSection:(NSInteger)section { return 3; }
+- (UICollectionViewCell *)collectionView:(UICollectionView *)c cellForItemAtIndexPath:(NSIndexPath *)path {
+  UICollectionViewCell *cell = [c dequeueReusableCellWithReuseIdentifier:@"item" forIndexPath:path];
+  cell.backgroundColor = UIColor.systemTealColor;
+  cell.isAccessibilityElement = YES;
+  cell.accessibilityLabel = [NSString stringWithFormat:@"item %ld", path.item];
+  return cell;
+}
+- (BOOL)collectionView:(UICollectionView *)c shouldShowMenuForItemAtIndexPath:(NSIndexPath *)path { return YES; }
+- (BOOL)collectionView:(UICollectionView *)c
+      canPerformAction:(SEL)action
+    forItemAtIndexPath:(NSIndexPath *)path
+            withSender:(id)sender {
+  return action == @selector(copy:);
+}
+- (void)collectionView:(UICollectionView *)c
+         performAction:(SEL)action
+    forItemAtIndexPath:(NSIndexPath *)path
+            withSender:(id)sender {
+  event(@"%@ item %ld", NSStringFromSelector(action), path.item);
+}
+@end
+
 @implementation CTPagesController (Menu)
+- (void)showRows {
+  static CTLists *lists;
+  static __weak UITableView *shown;
+  __weak UITableView *last = shown;
+  if (lists)
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(),
+                   ^{ event(@"the last table is %@", last ? @"still there" : @"gone"); });
+  else lists = [[CTLists alloc] init];
+  UITableView *t = [[UITableView alloc] initWithFrame:CGRectMake(0, 100, 320, 120)];
+  shown = t;
+  t.rowHeight = 50;
+  t.dataSource = lists;
+  t.delegate = lists;
+  [self.page addSubview:t];
+  UICollectionViewFlowLayout *flow = [[UICollectionViewFlowLayout alloc] init];
+  UICollectionView *c = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 260, 320, 60) collectionViewLayout:flow];
+  [c registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"item"];
+  c.dataSource = lists;
+  c.delegate = lists;
+  [self.page addSubview:c];
+}
 - (void)showMenu {
   static NSMutableArray *observers;  // the callbacks of a page come from the menu in the order it sends them
   if (!observers) {

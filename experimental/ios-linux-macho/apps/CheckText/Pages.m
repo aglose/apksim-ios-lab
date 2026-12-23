@@ -21,7 +21,8 @@ void event(NSString *format, ...) {
   _names.distribution = UIStackViewDistributionFillEqually;
   UIStackView *line = nil;
   for (NSString *name in @[
-         @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old", @"Dock", @"Menu"
+         @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old", @"Dock",
+         @"Menu", @"Rows"
        ]) {
     if (!line || line.arrangedSubviews.count == 5) {
       line = [[UIStackView alloc] init];

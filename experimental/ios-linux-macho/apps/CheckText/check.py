@@ -178,6 +178,35 @@ def menus(app):
     app.cmd("key ESCAPE")
 
 
+def cell_menus(app):
+    """The edit menu of rows and items, by the methods that their delegates had before context menus."""
+    app.tap_text("Rows")
+    app.wait_text("second row")
+    press(app, app.find("second row"))
+    app.shot("edit-menu-of-row")
+    for item in ("Copy", "Paste", "Mark"):
+        app.wait_text(item)
+    app.no_text("Cut")
+    app.no_text("Not of the cell")
+    app.tap_text("Copy")
+    events(app, "copy: row 1")
+    press(app, app.find("second row"))
+    app.tap_text("Mark")
+    events(app, "mark second row")
+    press(app, app.find("first row"))  # the delegate wants no menu for this one, so a press is a slow tap
+    app.no_text("Copy")
+    events(app, "selected 0")
+    press(app, app.find("second row"))
+    app.tap_text("Copy")
+    events(app, "copy: row 1")
+    app.tap_text("Rows")  # again: a menu that has gone keeps nothing of the page
+    events(app, "the last table is gone")
+    press(app, app.find("item 2"))
+    app.no_text("Paste")
+    app.tap_text("Copy")
+    events(app, "copy: item 2")
+
+
 def fruit(app):
     app.tap_text("Fruit")
     left, top, right, bottom = node(app, "fruit").rect
@@ -339,6 +368,7 @@ def check(app):
     docked(app)
     links(app)
     menus(app)
+    cell_menus(app)
     fruit(app)
     picker_for_keyboard(app)
     wheels(app)

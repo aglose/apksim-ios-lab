@@ -1,5 +1,6 @@
 // Fingers on a collection view: selecting, menus, items that are moved, and the sections that scroll by themselves.
 #import "UICollectionView_Private.h"
+#import "UIKit/controls/TextEditing_Private.h"
 #include <math.h>
 
 @implementation ApxDrag
@@ -140,6 +141,11 @@
   BOOL wants =
       [d respondsToSelector:@selector(collectionView:contextMenuConfigurationForItemAtIndexPath:point:)] ||
       [d respondsToSelector:@selector(collectionView:contextMenuConfigurationForItemsAtIndexPaths:point:)];
+  // The older way, which takes all three methods.
+  apx_set_cell_menus(
+      self, !wants && [d respondsToSelector:@selector(collectionView:shouldShowMenuForItemAtIndexPath:)] &&
+                [d respondsToSelector:@selector(collectionView:canPerformAction:forItemAtIndexPath:withSender:)] &&
+                [d respondsToSelector:@selector(collectionView:performAction:forItemAtIndexPath:withSender:)]);
   if (wants == (_menu != nil)) return;
   if (wants) {
     _menu = [[UIContextMenuInteraction alloc] initWithDelegate:self];
@@ -162,6 +168,20 @@
   }
   if (c) [self _apxUnlight];  // the finger holds a menu now, and lifting it selects nothing
   return c;
+}
+- (UIView *)_apxCellWithMenuAt:(CGPoint)p {
+  NSIndexPath *path = [self indexPathForItemAtPoint:p];
+  return path && [self.delegate collectionView:self shouldShowMenuForItemAtIndexPath:path]
+             ? [self cellForItemAtIndexPath:path]
+             : nil;
+}
+- (BOOL)_apxCell:(UIView *)cell can:(SEL)action sender:(id)sender {
+  NSIndexPath *path = [self indexPathForCell:(UICollectionViewCell *)cell];
+  return path && [self.delegate collectionView:self canPerformAction:action forItemAtIndexPath:path withSender:sender];
+}
+- (void)_apxCell:(UIView *)cell perform:(SEL)action sender:(id)sender {
+  NSIndexPath *path = [self indexPathForCell:(UICollectionViewCell *)cell];
+  if (path) [self.delegate collectionView:self performAction:action forItemAtIndexPath:path withSender:sender];
 }
 
 // ---- Moving an item ----
