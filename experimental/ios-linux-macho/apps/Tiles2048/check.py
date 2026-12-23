@@ -166,6 +166,7 @@ def check(app):
     for d in (DOWN, LEFT, UP):
         game.move(d)
         swipe(app, d)
+        best = max(best, game.score)
     same(app, game, "after moves in the relaunched game")
 
     # Landscape: header beside the board, all of it on screen.
@@ -181,6 +182,7 @@ def check(app):
     app.shot("landscape")
     d = next(d for d in range(4) if game.move(d))
     swipe(app, d)
+    best = max(best, game.score)
     same(app, game, "after a move in landscape")
     app.cmd("rotate portrait")
     app.settle()

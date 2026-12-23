@@ -104,7 +104,7 @@
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *wide = [self.contentStack.widthAnchor constraintEqualToAnchor:safe.widthAnchor constant:-32.0];
-    wide.priority = UILayoutPriorityDefaultHigh;
+    wide.priority = UILayoutPriorityDefaultHigh - 1; // the board gives way before the texts are cut
     [NSLayoutConstraint activateConstraints:@[
         [self.boardView.widthAnchor constraintEqualToAnchor:self.boardView.heightAnchor],
         [self.contentStack.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
