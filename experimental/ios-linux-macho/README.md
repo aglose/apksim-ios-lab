@@ -68,7 +68,9 @@ uses are listed as well. A test can assert that the list is empty; `tests/run.py
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
 
-Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone.
+Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
+emoji, Chinese and Japanese too. Text in a script without a font shows as boxes: install one, or put it into
+`/usr/local/share/fonts` (Korean: `fonts-nanum`). Right-to-left scripts are drawn unjoined, from left to right.
 
 Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,

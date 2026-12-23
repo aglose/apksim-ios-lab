@@ -84,6 +84,9 @@ UIEdgeInsets ApxScreenSafeArea(void);
 extern UIInterfaceOrientation ApxOrientation;
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
+int ApxScreenResize(const char *spec);  // the same for a running app
+// UIKit/vc: tells the windows' controllers, while the screen is still the old one. Call the result after the change.
+void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInterfaceOrientation to))(void);
 const char *ApxScreenDeviceName(void);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
@@ -215,6 +218,9 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 - (UIEdgeInsets)_apxSafeAreaLeftForContent;
 // Where a flick ends, before the delegate is asked: for collection views, whose layouts have a say. Velocity per ms.
 - (CGPoint)_apxTargetOffset:(CGPoint)target velocity:(CGPoint)velocity;
+// The content grew or moved while the view may be on its way: scrolls by that much, and a drag or a flick goes on from
+// there, to the edges of the content as it is now.
+- (void)_apxFollow:(CGPoint)by;
 @end
 
 // ---- Accessibility and nodes ----

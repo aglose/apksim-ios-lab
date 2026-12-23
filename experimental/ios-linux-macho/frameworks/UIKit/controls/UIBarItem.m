@@ -35,6 +35,19 @@ CHANGE(UIImage *, setImage, _image)
   _title = [title copy];
   [self _apxChanged];
 }
+// The bar's button says what its item says, also when that changes alone.
+- (void)setAccessibilityLabel:(NSString *)label {
+  [super setAccessibilityLabel:label];
+  [self _apxChanged];
+}
+- (void)setAccessibilityHint:(NSString *)hint {
+  [super setAccessibilityHint:hint];
+  [self _apxChanged];
+}
+- (void)setAccessibilityValue:(NSString *)value {
+  [super setAccessibilityValue:value];
+  [self _apxChanged];
+}
 - (NSString *)accessibilityIdentifier { return _identifierText; }
 - (void)setAccessibilityIdentifier:(NSString *)identifier {
   _identifierText = [identifier copy];
@@ -238,6 +251,8 @@ CHANGE(UIColor *, setTintColor, _tintColor)
   b.menu = _menu;
   b.showsMenuAsPrimaryAction = _menu && !_action && !_primaryAction;
   b.accessibilityLabel = self.accessibilityLabel ?: self.title ?: s.label ?: image.accessibilityLabel;
+  b.accessibilityHint = self.accessibilityHint;
+  b.accessibilityValue = self.accessibilityValue;
   b.accessibilityIdentifier = self.accessibilityIdentifier;
   return b;
 }

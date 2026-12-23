@@ -2,12 +2,16 @@
 #define APX_UICOLLECTIONVIEWCOMPOSITIONALLAYOUT_H
 #import <UIKit/UICollectionViewLayout.h>
 #import <UIKit/UITraitCollection.h>
+@class NSCollectionLayoutSupplementaryItem, NSCollectionLayoutGroupCustomItem, UICollectionLayoutListConfiguration,
+    UISwipeActionsConfiguration, UIVisualEffect;
+@protocol NSCollectionLayoutEnvironment;
 @interface NSCollectionLayoutDimension : NSObject <NSCopying>
 + (instancetype)fractionalWidthDimension:(CGFloat)fractionalWidth;
 + (instancetype)fractionalHeightDimension:(CGFloat)fractionalHeight;
 + (instancetype)absoluteDimension:(CGFloat)absoluteDimension;
 + (instancetype)estimatedDimension:(CGFloat)estimatedDimension;
-@property (nonatomic, readonly) BOOL isFractionalWidth, isFractionalHeight, isAbsolute, isEstimated;
++ (instancetype)uniformAcrossSiblingsWithEstimate:(CGFloat)estimatedDimension;
+@property (nonatomic, readonly) BOOL isFractionalWidth, isFractionalHeight, isAbsolute, isEstimated, isUniformAcrossSiblings;
 @property (nonatomic, readonly) CGFloat dimension;
 @end
 @interface NSCollectionLayoutSize : NSObject <NSCopying>
@@ -31,21 +35,26 @@
 + (instancetype)layoutAnchorWithEdges:(NSDirectionalRectEdge)edges fractionalOffset:(CGPoint)fractionalOffset;
 @property (nonatomic, readonly) NSDirectionalRectEdge edges;
 @property (nonatomic, readonly) CGPoint offset;
+@property (nonatomic, readonly) BOOL isAbsoluteOffset, isFractionalOffset;
 @end
 @interface NSCollectionLayoutItem : NSObject <NSCopying>
 + (instancetype)itemWithLayoutSize:(NSCollectionLayoutSize *)layoutSize;
-+ (instancetype)itemWithLayoutSize:(NSCollectionLayoutSize *)layoutSize supplementaryItems:(NSArray *)supplementaryItems;
++ (instancetype)itemWithLayoutSize:(NSCollectionLayoutSize *)layoutSize
+                supplementaryItems:(NSArray<NSCollectionLayoutSupplementaryItem *> *)supplementaryItems;
 @property (nonatomic) NSDirectionalEdgeInsets contentInsets;
 @property (nonatomic, copy) NSCollectionLayoutEdgeSpacing *edgeSpacing;
 @property (nonatomic, readonly) NSCollectionLayoutSize *layoutSize;
-@property (nonatomic, readonly) NSArray *supplementaryItems;
+@property (nonatomic, readonly) NSArray<NSCollectionLayoutSupplementaryItem *> *supplementaryItems;
 @end
 @interface NSCollectionLayoutSupplementaryItem : NSCollectionLayoutItem
 + (instancetype)supplementaryItemWithLayoutSize:(NSCollectionLayoutSize *)layoutSize elementKind:(NSString *)elementKind
                                 containerAnchor:(NSCollectionLayoutAnchor *)containerAnchor;
++ (instancetype)supplementaryItemWithLayoutSize:(NSCollectionLayoutSize *)layoutSize elementKind:(NSString *)elementKind
+                                containerAnchor:(NSCollectionLayoutAnchor *)containerAnchor
+                                     itemAnchor:(NSCollectionLayoutAnchor *)itemAnchor;
 @property (nonatomic) NSInteger zIndex;
 @property (nonatomic, readonly) NSString *elementKind;
-@property (nonatomic, readonly) NSCollectionLayoutAnchor *containerAnchor;
+@property (nonatomic, readonly) NSCollectionLayoutAnchor *containerAnchor, *itemAnchor;
 @end
 @interface NSCollectionLayoutBoundarySupplementaryItem : NSCollectionLayoutSupplementaryItem
 + (instancetype)boundarySupplementaryItemWithLayoutSize:(NSCollectionLayoutSize *)layoutSize elementKind:(NSString *)elementKind
@@ -61,6 +70,14 @@
 @property (nonatomic) NSInteger zIndex;
 @property (nonatomic, readonly) NSString *elementKind;
 @end
+typedef NSArray<NSCollectionLayoutGroupCustomItem *> * (^NSCollectionLayoutGroupCustomItemProvider)(
+    id<NSCollectionLayoutEnvironment> layoutEnvironment);
+@interface NSCollectionLayoutGroupCustomItem : NSObject <NSCopying>
++ (instancetype)customItemWithFrame:(CGRect)frame;
++ (instancetype)customItemWithFrame:(CGRect)frame zIndex:(NSInteger)zIndex;
+@property (nonatomic, readonly) CGRect frame;
+@property (nonatomic, readonly) NSInteger zIndex;
+@end
 @interface NSCollectionLayoutGroup : NSCollectionLayoutItem
 + (instancetype)horizontalGroupWithLayoutSize:(NSCollectionLayoutSize *)layoutSize subitem:(NSCollectionLayoutItem *)subitem
                                         count:(NSInteger)count;
@@ -74,9 +91,12 @@
                            repeatingSubitem:(NSCollectionLayoutItem *)subitem count:(NSInteger)count;
 + (instancetype)verticalGroupWithLayoutSize:(NSCollectionLayoutSize *)layoutSize
                                    subitems:(NSArray<NSCollectionLayoutItem *> *)subitems;
-@property (nonatomic, copy) NSArray *supplementaryItems;
++ (instancetype)customGroupWithLayoutSize:(NSCollectionLayoutSize *)layoutSize
+                             itemProvider:(NSCollectionLayoutGroupCustomItemProvider)itemProvider;
+@property (nonatomic, copy) NSArray<NSCollectionLayoutSupplementaryItem *> *supplementaryItems;
 @property (nonatomic, copy) NSCollectionLayoutSpacing *interItemSpacing;
 @property (nonatomic, readonly) NSArray<NSCollectionLayoutItem *> *subitems;
+- (NSString *)visualDescription;
 @end
 typedef NS_ENUM(NSInteger, UICollectionLayoutSectionOrthogonalScrollingBehavior) {
   UICollectionLayoutSectionOrthogonalScrollingBehaviorNone,
@@ -98,11 +118,33 @@ typedef NS_ENUM(NSInteger, UIContentInsetsReference) {
 @property (nonatomic, readonly) id<NSCollectionLayoutContainer> container;
 @property (nonatomic, readonly) UITraitCollection *traitCollection;
 @end
-@class UICollectionLayoutListConfiguration;
+// A cell or another view of a section, as its handler sees and changes it.
+@protocol NSCollectionLayoutVisibleItem <NSObject>
+@property (nonatomic) CGFloat alpha;
+@property (nonatomic) NSInteger zIndex;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic) CGPoint center;
+@property (nonatomic) CGAffineTransform transform;
+@property (nonatomic) CATransform3D transform3D;
+@property (nonatomic, readonly) NSString *name;
+@property (nonatomic, readonly) NSIndexPath *indexPath;
+@property (nonatomic, readonly) CGRect frame, bounds;
+@property (nonatomic, readonly) UICollectionElementCategory representedElementCategory;
+@property (nonatomic, readonly) NSString *representedElementKind;
+@end
+typedef void (^NSCollectionLayoutSectionVisibleItemsInvalidationHandler)(
+    NSArray<id<NSCollectionLayoutVisibleItem>> *visibleItems, CGPoint contentOffset,
+    id<NSCollectionLayoutEnvironment> layoutEnvironment);
+typedef NS_ENUM(NSInteger, UICollectionLayoutSectionOrthogonalScrollingBounce) {
+  UICollectionLayoutSectionOrthogonalScrollingBounceAutomatic, UICollectionLayoutSectionOrthogonalScrollingBounceAlways,
+  UICollectionLayoutSectionOrthogonalScrollingBounceNever,
+};
+@interface UICollectionLayoutSectionOrthogonalScrollingProperties : NSObject <NSCopying>
+@property (nonatomic) CGFloat decelerationRate;
+@property (nonatomic) UICollectionLayoutSectionOrthogonalScrollingBounce bounce;
+@end
 @interface NSCollectionLayoutSection : NSObject <NSCopying>
 + (instancetype)sectionWithGroup:(NSCollectionLayoutGroup *)group;
-+ (instancetype)sectionWithListConfiguration:(UICollectionLayoutListConfiguration *)configuration
-                           layoutEnvironment:(id<NSCollectionLayoutEnvironment>)layoutEnvironment;
 @property (nonatomic) NSDirectionalEdgeInsets contentInsets;
 @property (nonatomic) CGFloat interGroupSpacing;
 @property (nonatomic) UIContentInsetsReference contentInsetsReference;
@@ -110,11 +152,15 @@ typedef NS_ENUM(NSInteger, UIContentInsetsReference) {
 @property (nonatomic, copy) NSArray<NSCollectionLayoutBoundarySupplementaryItem *> *boundarySupplementaryItems;
 @property (nonatomic, copy) NSArray<NSCollectionLayoutDecorationItem *> *decorationItems;
 @property (nonatomic) BOOL supplementariesFollowContentInsets;
+@property (nonatomic) UIContentInsetsReference supplementaryContentInsetsReference;
+@property (nonatomic, readonly) UICollectionLayoutSectionOrthogonalScrollingProperties *orthogonalScrollingProperties;
+@property (nonatomic, copy) NSCollectionLayoutSectionVisibleItemsInvalidationHandler visibleItemsInvalidationHandler;
 @end
 @interface UICollectionViewCompositionalLayoutConfiguration : NSObject <NSCopying>
 @property (nonatomic) UICollectionViewScrollDirection scrollDirection;
 @property (nonatomic) CGFloat interSectionSpacing;
 @property (nonatomic, copy) NSArray<NSCollectionLayoutBoundarySupplementaryItem *> *boundarySupplementaryItems;
+@property (nonatomic) UIContentInsetsReference contentInsetsReference;
 @end
 typedef NSCollectionLayoutSection * (^UICollectionViewCompositionalLayoutSectionProvider)(
     NSInteger section, id<NSCollectionLayoutEnvironment> layoutEnvironment);
@@ -125,28 +171,7 @@ typedef NSCollectionLayoutSection * (^UICollectionViewCompositionalLayoutSection
 - (instancetype)initWithSectionProvider:(UICollectionViewCompositionalLayoutSectionProvider)sectionProvider;
 - (instancetype)initWithSectionProvider:(UICollectionViewCompositionalLayoutSectionProvider)sectionProvider
                           configuration:(UICollectionViewCompositionalLayoutConfiguration *)configuration;
-+ (instancetype)layoutWithListConfiguration:(UICollectionLayoutListConfiguration *)configuration;
 @property (nonatomic, copy) UICollectionViewCompositionalLayoutConfiguration *configuration;
 @end
-typedef NS_ENUM(NSInteger, UICollectionLayoutListAppearance) {
-  UICollectionLayoutListAppearancePlain, UICollectionLayoutListAppearanceGrouped, UICollectionLayoutListAppearanceInsetGrouped,
-  UICollectionLayoutListAppearanceSidebar, UICollectionLayoutListAppearanceSidebarPlain,
-};
-typedef NS_ENUM(NSInteger, UICollectionLayoutListHeaderMode) {
-  UICollectionLayoutListHeaderModeNone, UICollectionLayoutListHeaderModeSupplementary,
-  UICollectionLayoutListHeaderModeFirstItemInSection,
-};
-typedef NS_ENUM(NSInteger, UICollectionLayoutListFooterMode) {
-  UICollectionLayoutListFooterModeNone, UICollectionLayoutListFooterModeSupplementary,
-};
-@interface UICollectionLayoutListConfiguration : NSObject <NSCopying>
-- (instancetype)initWithAppearance:(UICollectionLayoutListAppearance)appearance;
-@property (nonatomic, readonly) UICollectionLayoutListAppearance appearance;
-@property (nonatomic) BOOL showsSeparators;
-@property (nonatomic, strong) UIColor *backgroundColor;
-@property (nonatomic) UICollectionLayoutListHeaderMode headerMode;
-@property (nonatomic) UICollectionLayoutListFooterMode footerMode;
-@property (nonatomic, copy) UISwipeActionsConfiguration * (^leadingSwipeActionsConfigurationProvider)(NSIndexPath *);
-@property (nonatomic, copy) UISwipeActionsConfiguration * (^trailingSwipeActionsConfigurationProvider)(NSIndexPath *);
-@end
+#import <UIKit/UICollectionLayoutList.h>
 #endif

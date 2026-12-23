@@ -131,6 +131,7 @@ def check(app):
     app.tap_node(part(app, "Mar 11, 2010, 610 km"))
     app.wait_text("Moving house & back; two stops")
     app.wait_text("Partial")
+    app.wait_text("69.50 €")
     app.tap_text("Rename Vehicle…")
     app.wait_text("Rename Vehicle")
     app.tap_text("Rename")

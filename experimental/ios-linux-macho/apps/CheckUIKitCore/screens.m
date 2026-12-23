@@ -278,6 +278,22 @@ static NSString *stateName(UIGestureRecognizerState s) {
         (int)i.right);
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
+  if ([_name isEqualToString:@"turn"]) {
+    event(@"will %dx%d from %d", (int)size.width, (int)size.height, (int)self.view.bounds.size.width);
+    [c animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+      event(@"alongside %d", (int)self.view.bounds.size.width);
+    } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) { event(@"done %d", context.isCancelled); }];
+  }
+  [super viewWillTransitionToSize:size withTransitionCoordinator:c];
+}
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration {
+  if ([_name isEqualToString:@"turn"]) event(@"willRotate %ld", (long)to);
+  [super willRotateToInterfaceOrientation:to duration:duration];
+}
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)from {
+  if ([_name isEqualToString:@"turn"]) event(@"didRotate %ld", (long)from);
+}
 @end
 
 UIViewController *screenNamed(NSString *name) {

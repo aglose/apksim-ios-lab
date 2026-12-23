@@ -644,20 +644,23 @@ ATTRIBUTES = {
 
 def constraint(first, attribute, second=None, attribute2=None, constant=0.0, multiplier=1.0, relation=0, priority=1000,
                identifier=None):
-    values = {
-        "NSFirstItem": first,
-        "NSFirstAttribute": ATTRIBUTES[attribute],
-        "NSFirstAttributeV2": ATTRIBUTES[attribute],
-    }
+    a, b = ATTRIBUTES[attribute], ATTRIBUTES[attribute2 or attribute]
+    # The keys without V2 are for systems without margins: there a margin is the edge, 8 points further.
+    plain = lambda x: {13: 1, 14: 2, 15: 3, 16: 4, 17: 5, 18: 6, 19: 9, 20: 10}.get(x, x)
+    inset = lambda x: {13: 8, 15: 8, 17: 8, 14: -8, 16: -8, 18: -8}.get(x, 0)
+    old = constant - inset(a)
+    values = {"NSFirstItem": first, "NSFirstAttribute": plain(a), "NSFirstAttributeV2": a}
     if second is not None:
-        a = ATTRIBUTES[attribute2 or attribute]
-        values.update(NSSecondItem=second, NSSecondAttribute=a, NSSecondAttributeV2=a)
+        values.update(NSSecondItem=second, NSSecondAttribute=plain(b), NSSecondAttributeV2=b)
+        old += inset(b)
     if relation:
         values["NSRelation"] = relation
     if multiplier != 1:
         values["NSMultiplier"] = float(multiplier)
+    if old:
+        values["NSConstant"] = float(old)
     if constant:
-        values.update(NSConstant=float(constant), NSConstantV2=float(constant))
+        values["NSConstantV2"] = float(constant)
     if priority != 1000:
         values["NSPriority"] = priority
     if identifier:

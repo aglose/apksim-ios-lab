@@ -92,6 +92,10 @@ UIKIT_EXTERN NSNotificationName const UIViewControllerShowDetailTargetDidChangeN
 @property (nonatomic, readonly) BOOL shouldAutorotate;
 @property (nonatomic, readonly) UIInterfaceOrientationMask supportedInterfaceOrientations;
 @property (nonatomic, readonly) UIInterfaceOrientation preferredInterfaceOrientationForPresentation, interfaceOrientation;
+// Deprecated, and called by viewWillTransitionToSize:withTransitionCoordinator: when the device turns.
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration;
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration;
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)from;
 @end
 @interface UIViewController (UIViewControllerEditing)
 @property (nonatomic, getter=isEditing) BOOL editing;

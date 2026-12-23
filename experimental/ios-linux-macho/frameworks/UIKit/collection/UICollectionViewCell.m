@@ -56,7 +56,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 @implementation UICollectionViewCell {
   UIView<UIContentView> *_configured;  // the content view, when a configuration made it
   UIView *_fill;
-  BOOL _needsConfiguration, _configuring, _ownBackground;
+  BOOL _needsConfiguration, _configuring, _expanded;
 }
 @synthesize contentView = _contentView;
 - (void)_apxSetUp {
@@ -114,7 +114,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 - (UICellConfigurationState *)configurationState {
   UICellConfigurationState *s = [[UICellConfigurationState alloc] init];
   s.selected = _selected, s.highlighted = _highlighted, s.disabled = !self.userInteractionEnabled;
-  s.editing = _collection.editing;
+  s.editing = _collection.editing, s.expanded = _expanded;
   return s;
 }
 - (void)setNeedsUpdateConfiguration {
@@ -246,4 +246,9 @@ static void light(UIView *v, BOOL on) {
   l.borderColor = [(c.strokeColor ?: self.tintColor) resolvedColorWithTraitCollection:self.traitCollection].CGColor;
 }
 - (void)_apxSetShift:(double)shift actions:(ApxSwipeActions *)actions {}
+- (void)_apxSetExpanded:(BOOL)expanded {
+  if (expanded == _expanded) return;
+  _expanded = expanded;
+  [self setNeedsUpdateConfiguration];
+}
 @end
