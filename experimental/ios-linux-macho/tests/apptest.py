@@ -38,6 +38,15 @@ class Failure(AssertionError):
 
 def read_png(data):
     """8-bit RGB or RGBA PNG to (width, height, channels, rows)."""
+    if data != read_png.last[0]:  # several looks at one screen
+        read_png.last = data, decode_png(data)
+    return read_png.last[1]
+
+
+read_png.last = None, None
+
+
+def decode_png(data):
     pos, idat = 8, b""
     while pos < len(data):
         n, kind = struct.unpack(">I4s", data[pos:pos + 8])
@@ -48,14 +57,23 @@ def read_png(data):
             idat += body
         pos += 12 + n
     ch = {2: 3, 6: 4}[color]
-    raw, rows, prev = zlib.decompress(idat), [], bytearray(w * ch)
+    raw, rows, prev = zlib.decompress(idat), [], bytes(w * ch)
+    size = w * ch
+    low, high = (int.from_bytes(bytes([b]) * size, "little") for b in (0x7F, 0x80))
+
+    def add(a, b):  # byte by byte, a row at a time: a loop over the bytes takes most of a test's time under emulation
+        return ((a & low) + (b & low)) ^ ((a ^ b) & high)
+
     for y in range(h):
-        f, row = raw[y * (w * ch + 1)], bytearray(raw[y * (w * ch + 1) + 1:(y + 1) * (w * ch + 1)])
-        if f == 1:
-            for i in range(ch, len(row)):
-                row[i] = (row[i] + row[i - ch]) & 255
+        f, row = raw[y * (size + 1)], bytearray(raw[y * (size + 1) + 1:(y + 1) * (size + 1)])
+        if f == 1:  # the sum of all before: twice as many with each step
+            x, shift = int.from_bytes(row, "little"), ch * 8
+            while shift < size * 8:
+                x = add(x, (x << shift) & (low | high))
+                shift *= 2
+            row = x.to_bytes(size, "little")
         elif f == 2:
-            row = bytearray((a + b) & 255 for a, b in zip(row, prev))
+            row = add(int.from_bytes(row, "little"), int.from_bytes(prev, "little")).to_bytes(size, "little")
         elif f == 3:
             for i in range(len(row)):
                 row[i] = (row[i] + ((row[i - ch] if i >= ch else 0) + prev[i]) // 2) & 255
