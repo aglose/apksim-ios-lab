@@ -103,7 +103,7 @@ def build_host():
         cc, extra = [os.environ.get("CC", "cc")], []
         inc = pathlib.Path("/usr/include")
     else:
-        root = pathlib.Path(os.environ.get("APKSIM_ARM64_SYSROOT", "/home/user/sysroot-arm64"))
+        root = pathlib.Path(os.environ.get("APKSIM_ARM64_SYSROOT") or HERE / "build" / "sysroot-arm64")
         if not (root / "usr" / "include").is_dir():
             sys.exit("build.py host: set APKSIM_ARM64_SYSROOT to a copy of the dev image's /usr (see Dockerfile)")
         cc = [tool("clang"), "--target=aarch64-linux-gnu", f"--sysroot={root}"]
