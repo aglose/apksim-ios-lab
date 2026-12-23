@@ -1,38 +1,63 @@
 name: ios-linux-macho
 
+# The Linux iOS runner (experimental/ios-linux-macho): its image is built and its test apps run in it, on an arm64 machine
+# and, as an x86_64 CI user would, under emulation.
 on:
   push:
-    branches: [ios-linux-macho-proto]
-    paths:
+    branches: [ios-support]
+    paths: &paths
       - 'experimental/ios-linux-macho/**'
+      - 'native/ios/common/**'
       - '.github/workflows/ios-linux-macho.yml'
+  pull_request:
+    paths: *paths
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ios-linux-macho-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  native-arm64:
-    runs-on: ubuntu-24.04-arm
+  hostile-files:
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Build and verify real arm64 .ipa fixtures natively on Linux arm64
-        run: |
-          docker build -t apksim-ios-linux experimental/ios-linux-macho
-          docker run --rm --entrypoint python3 apksim-ios-linux /opt/apksim-ios-linux/verify_linux_ipa.py
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
+      - run: python3 experimental/ios-linux-macho/tests/loader.py 20000
 
-  qemu-x86_64:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+      - name: Run the host's tests and every test app
+        run: docker run --name tests apksim-ios-linux:test
+      - name: Keep the screenshots
+        if: always()
+        run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-shots
+          path: shots
+          if-no-files-found: ignore
+
+  emulated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
       - uses: docker/setup-buildx-action@v3
-      - name: Build and verify real arm64 .ipa fixtures on x86_64 Linux via QEMU
-        run: |
-          docker buildx build --platform linux/arm64 --load -t apksim-ios-linux experimental/ios-linux-macho
-          docker run --rm --platform linux/arm64 --entrypoint python3 apksim-ios-linux /opt/apksim-ios-linux/verify_linux_ipa.py
+      - name: Build the image
+        run: docker buildx build --platform linux/arm64 --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+      - name: Run the host's tests and every test app
+        run: docker run --platform linux/arm64 -e APKSIM_TEST_SLOW=3 apksim-ios-linux:test
