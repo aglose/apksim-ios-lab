@@ -282,13 +282,51 @@ static void realize_now(ObjcClass *cls) {
   UNLOCK();
 }
 
+// A Swift class or protocol that is in a module and nothing else has a name such as _TtC6Module4Name (_TtP...4Name_) in the
+// image and is Module.Name to those who ask. Both find it. The names of nested, private and generic ones stay as they are.
+static const char *readable_name(const char *raw) {
+  if (!raw || strncmp(raw, "_Tt", 3) || (raw[3] != 'C' && raw[3] != 'P')) return raw;
+  const char *at = raw + 4, *part[2];
+  int length[2];
+  size_t left = strlen(at);
+  for (int i = 0; i < 2; i++) {
+    char *end;
+    if (*at < '1' || *at > '9') return raw;  // an operator, a substitution such as "s" for the module Swift, a nested type
+    unsigned long n = strtoul(at, &end, 10);
+    if (n > left - (size_t)(end - at)) return raw;
+    left -= (size_t)(end - at) + n;
+    part[i] = end;
+    length[i] = (int)n;
+    at = end + n;
+  }
+  if (strcmp(at, raw[3] == 'P' ? "_" : "")) return raw;
+  static Map known;
+  LOCK();
+  void **slot = map_slot(&known, raw, true);
+  char *name = *slot;
+  if (!name && asprintf(&name, "%.*s.%.*s", length[0], part[0], length[1], part[1]) >= 0) *slot = name;
+  UNLOCK();
+  return name ? name : raw;
+}
+// The entry for a name, or for the one in an image that it is short for; under the lock.
+static void **named_slot(Map *map, const char *name, char kind) {
+  void **slot = map_slot(map, name, false);
+  const char *dot = slot && *slot ? NULL : strchr(name, '.');
+  char *raw;
+  if (!dot || dot == name || !dot[1] || strchr(dot + 1, '.')) return slot;
+  if (asprintf(&raw, "_Tt%c%zu%.*s%zu%s%s", kind, (size_t)(dot - name), (int)(dot - name), name, strlen(dot + 1), dot + 1, kind == 'P' ? "_" : "") < 0) return slot;
+  slot = map_slot(map, raw, false);
+  free(raw);
+  return slot;
+}
+
 typedef int (*GetClassHook)(const char *name, ObjcClass **out);
 static int no_class(const char *name, ObjcClass **out) { (void)name; *out = NULL; return 0; }
 static GetClassHook get_class_hook = no_class;
 ObjcClass *objc_lookUpClass(const char *name) {
   if (!name) return NULL;
   LOCK();
-  void **slot = map_slot(&classes, name, false);
+  void **slot = named_slot(&classes, name, 'C');
   ObjcClass *c = slot ? *slot : NULL;
   UNLOCK();
   return c;
@@ -950,7 +988,7 @@ static Protocol *canonical(Protocol *p) {
 }
 static Protocol *objc_getProtocol(const char *name) {
   LOCK();
-  void **slot = name ? map_slot(&protocols, name, false) : NULL;
+  void **slot = name ? named_slot(&protocols, name, 'P') : NULL;
   Protocol *p = slot ? *slot : NULL;
   UNLOCK();
   return p;
@@ -1000,7 +1038,7 @@ static Protocol **class_copyProtocolList(ObjcClass *cls, unsigned *count) {
   }
   return out;
 }
-static const char *protocol_getName(Protocol *p) { return p ? p->name : NULL; }
+static const char *protocol_getName(Protocol *p) { return p ? readable_name(p->name) : NULL; }
 typedef struct { SEL name; const char *types; } MethodDesc;
 static MethodDesc *protocol_copyMethodDescriptionList(Protocol *p, int required, int instance, unsigned *count) {
   if (count) *count = 0;
@@ -1750,9 +1788,10 @@ static int objc_sync_exit(id o) {
 static void add_class(ObjcClass *cls, ApxImage *img) {
   ClassRO *ro = (ClassRO *)(cls->data & ~7ul);
   ObjcClass *meta = cls->isa;
-  make_rt(cls, ro->name, false)->ro = ro;
+  const char *name = readable_name(ro->name);
+  make_rt(cls, name, false)->ro = ro;
   cls->rt->image = img;
-  ClassRT *mrt = make_rt(meta, ro->name, true);
+  ClassRT *mrt = make_rt(meta, name, true);
   mrt->ro = (ClassRO *)(meta->data & ~7ul);
   mrt->nonmeta = cls;
   mrt->image = img;
