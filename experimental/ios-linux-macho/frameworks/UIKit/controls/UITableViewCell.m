@@ -513,8 +513,10 @@ static CGSize size_of(UIView *v) {
 
   BOOL closing = _grouped && _last;
   UIEdgeInsets i = self.separatorInset;
-  if (!_ownInset && _imageView.image && !_configured) i.left = CGRectGetMinX(_textLabel.frame);
+  if (!_ownInset && _imageView.image && !_configured)
+    i.left = rtl ? f.size.width - CGRectGetMaxX(_textLabel.frame) : CGRectGetMinX(_textLabel.frame);
   if ([self _apxShowsEdit]) i.left += kEditWidth;
+  if (rtl) i = UIEdgeInsetsMake(i.top, i.right, i.bottom, i.left);  // the left inset is the leading one
   double left = closing ? 0 : i.left + _safe.left, right = closing ? 0 : i.right + _safe.right;
   _line = [self _apxLine:_line shown:_lines && !(closing && _corners)
                    frame:CGRectMake(left, b.size.height - line, MAX(0, b.size.width - left - right), line)];
