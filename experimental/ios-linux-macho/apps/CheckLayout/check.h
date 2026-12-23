@@ -41,3 +41,4 @@ void solver(void);
 void guides(void);
 void visual(void);
 void stacks(void);
+void questions(void);
