@@ -1,6 +1,7 @@
 #ifndef APX_DISPATCH_DISPATCH_H
 #define APX_DISPATCH_DISPATCH_H
 #include <objc/objc.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <sys/cdefs.h>
 #include <sys/types.h>
@@ -17,6 +18,7 @@ APX_DISPATCH_DECL(dispatch_queue);
 APX_DISPATCH_DECL(dispatch_group);
 APX_DISPATCH_DECL(dispatch_semaphore);
 APX_DISPATCH_DECL(dispatch_source);
+APX_DISPATCH_DECL(dispatch_data);
 typedef dispatch_queue_t dispatch_queue_global_t, dispatch_queue_main_t, dispatch_queue_serial_t, dispatch_queue_concurrent_t;
 typedef void *dispatch_queue_attr_t;
 typedef void (^dispatch_block_t)(void);
@@ -48,6 +50,24 @@ typedef const struct dispatch_source_type_s *dispatch_source_type_t;
 #define DISPATCH_SOURCE_TYPE_DATA_ADD ((dispatch_source_type_t)&_dispatch_source_type_data_add)
 #define DISPATCH_SOURCE_TYPE_DATA_OR ((dispatch_source_type_t)&_dispatch_source_type_data_or)
 #define DISPATCH_SOURCE_TYPE_DATA_REPLACE ((dispatch_source_type_t)&_dispatch_source_type_data_replace)
+#define DISPATCH_SOURCE_TYPE_READ ((dispatch_source_type_t)&_dispatch_source_type_read)
+#define DISPATCH_SOURCE_TYPE_WRITE ((dispatch_source_type_t)&_dispatch_source_type_write)
+#define DISPATCH_SOURCE_TYPE_VNODE ((dispatch_source_type_t)&_dispatch_source_type_vnode)
+#define DISPATCH_SOURCE_TYPE_SIGNAL ((dispatch_source_type_t)&_dispatch_source_type_signal)
+#define DISPATCH_SOURCE_TYPE_MEMORYPRESSURE ((dispatch_source_type_t)&_dispatch_source_type_memorypressure)
+#define DISPATCH_SOURCE_TYPE_PROC ((dispatch_source_type_t)&_dispatch_source_type_proc)
+#define DISPATCH_SOURCE_TYPE_MACH_RECV ((dispatch_source_type_t)&_dispatch_source_type_mach_recv)
+#define DISPATCH_VNODE_DELETE 0x1
+#define DISPATCH_VNODE_WRITE 0x2
+#define DISPATCH_VNODE_EXTEND 0x4
+#define DISPATCH_VNODE_ATTRIB 0x8
+#define DISPATCH_VNODE_LINK 0x10
+#define DISPATCH_VNODE_RENAME 0x20
+#define DISPATCH_VNODE_REVOKE 0x40
+#define DISPATCH_VNODE_FUNLOCK 0x100
+#define DISPATCH_MEMORYPRESSURE_NORMAL 0x01
+#define DISPATCH_MEMORYPRESSURE_WARN 0x02
+#define DISPATCH_MEMORYPRESSURE_CRITICAL 0x04
 #define DISPATCH_TIMER_STRICT 1ul
 #define DISPATCH_WALLTIME_NOW (~1ull)
 #define DISPATCH_TARGET_QUEUE_DEFAULT NULL
@@ -67,7 +87,7 @@ typedef const struct dispatch_source_type_s *dispatch_source_type_t;
 __BEGIN_DECLS
 extern struct dispatch_queue_s _dispatch_main_q;
 extern struct dispatch_queue_attr_s { char apx_opaque[64]; } _dispatch_queue_attr_concurrent;
-extern struct dispatch_source_type_apx { char apx_opaque[64]; } _dispatch_source_type_timer, _dispatch_source_type_data_add, _dispatch_source_type_data_or, _dispatch_source_type_data_replace;
+extern struct dispatch_source_type_apx { char apx_opaque[64]; } _dispatch_source_type_timer, _dispatch_source_type_data_add, _dispatch_source_type_data_or, _dispatch_source_type_data_replace, _dispatch_source_type_read, _dispatch_source_type_write, _dispatch_source_type_vnode, _dispatch_source_type_signal, _dispatch_source_type_memorypressure, _dispatch_source_type_proc, _dispatch_source_type_mach_recv;
 #ifdef __OBJC__
 #define dispatch_get_main_queue() ((__bridge dispatch_queue_main_t)(void *)&_dispatch_main_q)
 #else
@@ -113,6 +133,22 @@ void dispatch_source_set_registration_handler(dispatch_source_t, dispatch_block_
 uintptr_t dispatch_source_get_data(dispatch_source_t), dispatch_source_get_handle(dispatch_source_t), dispatch_source_get_mask(dispatch_source_t);
 dispatch_block_t dispatch_block_create_with_qos_class(unsigned long flags, dispatch_qos_class_t, int, dispatch_block_t) __attribute__((ns_returns_retained));
 dispatch_qos_class_t dispatch_queue_get_qos_class(dispatch_queue_t, int *), qos_class_self(void), qos_class_main(void);
+// Bytes in pieces.
+typedef bool (^dispatch_data_applier_t)(dispatch_data_t region, size_t offset, const void *buffer, size_t size);
+extern struct dispatch_data_s { char apx_opaque[64]; } _dispatch_data_empty;
+extern const dispatch_block_t _dispatch_data_destructor_free, _dispatch_data_destructor_munmap;
+#ifdef __OBJC__
+#define dispatch_data_empty ((__bridge dispatch_data_t)(void *)&_dispatch_data_empty)
+#else
+#define dispatch_data_empty ((dispatch_data_t)(void *)&_dispatch_data_empty)
+#endif
+#define DISPATCH_DATA_DESTRUCTOR_DEFAULT NULL
+#define DISPATCH_DATA_DESTRUCTOR_FREE _dispatch_data_destructor_free
+#define DISPATCH_DATA_DESTRUCTOR_MUNMAP _dispatch_data_destructor_munmap
+dispatch_data_t dispatch_data_create(const void *buffer, size_t, dispatch_queue_t, dispatch_block_t destructor) __attribute__((ns_returns_retained)), dispatch_data_create_map(dispatch_data_t, const void **, size_t *) __attribute__((ns_returns_retained));
+dispatch_data_t dispatch_data_create_concat(dispatch_data_t, dispatch_data_t) __attribute__((ns_returns_retained)), dispatch_data_create_subrange(dispatch_data_t, size_t offset, size_t length) __attribute__((ns_returns_retained)), dispatch_data_copy_region(dispatch_data_t, size_t location, size_t *offset) __attribute__((ns_returns_retained));
+size_t dispatch_data_get_size(dispatch_data_t);
+bool dispatch_data_apply(dispatch_data_t, __attribute__((noescape)) dispatch_data_applier_t);
 #ifdef __OBJC__
 #if __has_feature(objc_arc)
 #define APX_DISPATCH_COUNTED __attribute__((unavailable("ARC counts dispatch objects")))

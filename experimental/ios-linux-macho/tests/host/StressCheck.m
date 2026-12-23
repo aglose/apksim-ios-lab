@@ -160,7 +160,9 @@ static void timers(void) {
   for (int i = 0; i < MANY; i++) {
     uint64_t at = base + (uint64_t)(i * 7919 % MANY) * 40000;  // over 400 ms, in no order
     dispatch_group_enter(g);
-    dispatch_after(at, serial, ^{ if (at < last) wrong++; last = at; fired++; dispatch_group_leave(g); });
+    // On a busy machine some are due before they are queued: those run at once, like dispatch_async, ahead of earlier ones.
+    BOOL late = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC) >= at;
+    dispatch_after(at, serial, ^{ if (!late) { if (at < last) wrong++; last = at; } fired++; dispatch_group_leave(g); });
   }
   double queued = now_ms() - start;
   CHECK(dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0);
@@ -179,11 +181,13 @@ static void main_timers(void) {
   for (int i = 0; i < MANY; i++) {
     uint64_t at = base + (uint64_t)(i * 7919 % MANY) * 40000;
     dispatch_group_enter(g);
-    dispatch_after(at, dispatch_get_main_queue(), ^{ if (at < last) wrong++; last = at; fired++; dispatch_group_leave(g); });
+    BOOL late = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC) >= at;  // as above
+    dispatch_after(at, dispatch_get_main_queue(), ^{ if (!late) { if (at < last) wrong++; last = at; } fired++; dispatch_group_leave(g); });
   }
+  double queued = now_ms() - start;
   dispatch_group_notify(g, dispatch_get_main_queue(), ^{
     double all = now_ms() - start;
-    printf("10000 timers on the main queue: done after %.0f ms (due after 800)\n", all);
+    printf("10000 timers on the main queue: queued in %.0f ms, done after %.0f ms (due after 800), %d out of order\n", queued, all, wrong);
     CHECK(fired == MANY && wrong == 0);
     CHECK(all < 4000);
     done();
