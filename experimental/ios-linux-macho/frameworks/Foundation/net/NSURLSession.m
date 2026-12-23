@@ -94,7 +94,7 @@ static void run_task(void *ctx) {
     [_tasks addObject:t];
   }
 }
-- (id)task:(Class)cls request:(NSURLRequest *)request handler:(id)handler {
+- (id)_apxTask:(Class)cls request:(NSURLRequest *)request handler:(id)handler {
   @synchronized(self) {
     if (_invalid) APXRaise(NSGenericException, @"Task created in a session that has been invalidated");
   }
@@ -141,7 +141,7 @@ static void run_task(void *ctx) {
   }
   if (next) apx_worker(run_task, (void *)CFBridgingRetain(next));
 }
-- (void)invalidated {  // no task is left
+- (void)_apxInvalidated {  // no task is left
   [self _enqueue:^{
     id d = self.delegate;
     if ([d respondsToSelector:@selector(URLSession:didBecomeInvalidWithError:)]) [d URLSession:self didBecomeInvalidWithError:nil];
@@ -155,33 +155,33 @@ static void run_task(void *ctx) {
     [_tasks removeObjectIdenticalTo:t];
     last = _invalid && before && !_tasks.count;
   }
-  if (last) [self invalidated];
+  if (last) [self _apxInvalidated];
 }
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)r completionHandler:(APXDataTaskCompletion)h {
-  return [self task:[NSURLSessionDataTask class] request:r handler:h];
+  return [self _apxTask:[NSURLSessionDataTask class] request:r handler:h];
 }
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)r { return [self dataTaskWithRequest:r completionHandler:nil]; }
 - (NSURLSessionDataTask *)dataTaskWithURL:(NSURL *)u { return [self dataTaskWithURL:u completionHandler:nil]; }
 - (NSURLSessionDataTask *)dataTaskWithURL:(NSURL *)u completionHandler:(APXDataTaskCompletion)h {
   return [self dataTaskWithRequest:[NSURLRequest requestWithURL:u] completionHandler:h];
 }
-- (NSURLSessionUploadTask *)upload:(NSURLRequest *)r data:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed handler:(APXDataTaskCompletion)h {
-  NSURLSessionUploadTask *t = [self task:[NSURLSessionUploadTask class] request:r handler:h];
+- (NSURLSessionUploadTask *)_apxUpload:(NSURLRequest *)r data:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed handler:(APXDataTaskCompletion)h {
+  NSURLSessionUploadTask *t = [self _apxTask:[NSURLSessionUploadTask class] request:r handler:h];
   [t _setUploadData:data file:file streamed:streamed];
   return t;
 }
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)r fromFile:(NSURL *)f { return [self uploadTaskWithRequest:r fromFile:f completionHandler:nil]; }
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)r fromData:(NSData *)d { return [self uploadTaskWithRequest:r fromData:d completionHandler:nil]; }
-- (NSURLSessionUploadTask *)uploadTaskWithStreamedRequest:(NSURLRequest *)r { return [self upload:r data:nil file:nil streamed:YES handler:nil]; }
+- (NSURLSessionUploadTask *)uploadTaskWithStreamedRequest:(NSURLRequest *)r { return [self _apxUpload:r data:nil file:nil streamed:YES handler:nil]; }
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)r fromFile:(NSURL *)f completionHandler:(APXDataTaskCompletion)h {
   if (!f.isFileURL) APXRaise(NSInvalidArgumentException, @"Cannot read file at %@", f);
-  return [self upload:r data:nil file:f streamed:NO handler:h];
+  return [self _apxUpload:r data:nil file:f streamed:NO handler:h];
 }
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)r fromData:(NSData *)d completionHandler:(APXDataTaskCompletion)h {
-  return [self upload:r data:d ?: r.HTTPBody file:nil streamed:NO handler:h];
+  return [self _apxUpload:r data:d ?: r.HTTPBody file:nil streamed:NO handler:h];
 }
 - (NSURLSessionDownloadTask *)downloadTaskWithRequest:(NSURLRequest *)r completionHandler:(APXDownloadTaskCompletion)h {
-  return [self task:[NSURLSessionDownloadTask class] request:r handler:h];
+  return [self _apxTask:[NSURLSessionDownloadTask class] request:r handler:h];
 }
 - (NSURLSessionDownloadTask *)downloadTaskWithRequest:(NSURLRequest *)r { return [self downloadTaskWithRequest:r completionHandler:nil]; }
 - (NSURLSessionDownloadTask *)downloadTaskWithURL:(NSURL *)u { return [self downloadTaskWithURL:u completionHandler:nil]; }
@@ -202,7 +202,7 @@ static void run_task(void *ctx) {
 }
 - (NSURLSessionWebSocketTask *)webSocketTaskWithRequest:(NSURLRequest *)r {
   APXGap(self, _cmd, "web sockets");
-  return [self task:[NSURLSessionWebSocketTask class] request:r handler:nil];
+  return [self _apxTask:[NSURLSessionWebSocketTask class] request:r handler:nil];
 }
 - (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)u { return [self webSocketTaskWithRequest:[NSURLRequest requestWithURL:u]]; }
 - (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)u protocols:(NSArray<NSString *> *)p { return [self webSocketTaskWithURL:u]; }
@@ -216,7 +216,7 @@ static void run_task(void *ctx) {
     _invalid = YES;
     done = !_tasks.count;
   }
-  if (done) [self invalidated];
+  if (done) [self _apxInvalidated];
 }
 - (void)invalidateAndCancel {
   if (_shared) return;

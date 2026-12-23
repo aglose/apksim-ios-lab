@@ -22,7 +22,7 @@ NSString *const NSFileHandleNotificationDataItem = @"NSFileHandleNotificationDat
 @end
 
 @interface NSFileHandle ()
-- (void)watch:(BOOL)writing;
+- (void)_apxWatch:(BOOL)writing;
 @end
 
 @implementation NSFileHandle {
@@ -54,27 +54,27 @@ STANDARD(fileHandleWithStandardOutput, 1)
 STANDARD(fileHandleWithStandardError, 2)
 STANDARD(fileHandleWithNullDevice, open("/dev/null", O_RDWR | O_CLOEXEC))
 
-+ (instancetype)path:(NSString *)path flags:(int)flags error:(NSError **)error {
++ (instancetype)_apxPath:(NSString *)path flags:(int)flags error:(NSError **)error {
   int fd = path ? open(path.fileSystemRepresentation, flags | O_CLOEXEC) : -1;
   if (fd >= 0) return [[self alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
   APXSetError(error, APXPosixError(path ? errno : ENOENT, path, flags != O_RDONLY));
   return nil;
 }
-+ (instancetype)fileHandleForReadingAtPath:(NSString *)p { return [self path:p flags:O_RDONLY error:NULL]; }
-+ (instancetype)fileHandleForWritingAtPath:(NSString *)p { return [self path:p flags:O_WRONLY error:NULL]; }
-+ (instancetype)fileHandleForUpdatingAtPath:(NSString *)p { return [self path:p flags:O_RDWR error:NULL]; }
-+ (instancetype)fileHandleForReadingFromURL:(NSURL *)u error:(NSError **)e { return [self path:u.path flags:O_RDONLY error:e]; }
-+ (instancetype)fileHandleForWritingToURL:(NSURL *)u error:(NSError **)e { return [self path:u.path flags:O_WRONLY error:e]; }
-+ (instancetype)fileHandleForUpdatingURL:(NSURL *)u error:(NSError **)e { return [self path:u.path flags:O_RDWR error:e]; }
++ (instancetype)fileHandleForReadingAtPath:(NSString *)p { return [self _apxPath:p flags:O_RDONLY error:NULL]; }
++ (instancetype)fileHandleForWritingAtPath:(NSString *)p { return [self _apxPath:p flags:O_WRONLY error:NULL]; }
++ (instancetype)fileHandleForUpdatingAtPath:(NSString *)p { return [self _apxPath:p flags:O_RDWR error:NULL]; }
++ (instancetype)fileHandleForReadingFromURL:(NSURL *)u error:(NSError **)e { return [self _apxPath:u.path flags:O_RDONLY error:e]; }
++ (instancetype)fileHandleForWritingToURL:(NSURL *)u error:(NSError **)e { return [self _apxPath:u.path flags:O_WRONLY error:e]; }
++ (instancetype)fileHandleForUpdatingURL:(NSURL *)u error:(NSError **)e { return [self _apxPath:u.path flags:O_RDWR error:e]; }
 - (int)fileDescriptor { return _fd; }
 
 // ---- With errors ----
-- (BOOL)failed:(int)err writing:(BOOL)writing error:(NSError **)error {
+- (BOOL)_apxFailed:(int)err writing:(BOOL)writing error:(NSError **)error {
   APXSetError(error, APXPosixError(err, nil, writing));
   return NO;
 }
 // Up to `max` bytes; until there are that many, or with `once` only what one read gives.
-- (NSData *)read:(NSUInteger)max once:(BOOL)once error:(NSError **)error {
+- (NSData *)_apxRead:(NSUInteger)max once:(BOOL)once error:(NSError **)error {
   NSMutableData *d = [NSMutableData data];
   struct stat st;
   NSUInteger step = 65536;
@@ -90,58 +90,58 @@ STANDARD(fileHandleWithNullDevice, open("/dev/null", O_RDWR | O_CLOEXEC))
     d.length = had + MAX(n, 0);
     if (n < 0 && err == EINTR) continue;
     if (n < 0) {
-      [self failed:err writing:NO error:error];
+      [self _apxFailed:err writing:NO error:error];
       return nil;
     }
     if (n == 0 || once) break;
   }
   return d;
 }
-- (NSData *)readDataToEndOfFileAndReturnError:(NSError **)e { return [self read:NSUIntegerMax once:NO error:e]; }
-- (NSData *)readDataUpToLength:(NSUInteger)n error:(NSError **)e { return [self read:n once:NO error:e]; }
+- (NSData *)readDataToEndOfFileAndReturnError:(NSError **)e { return [self _apxRead:NSUIntegerMax once:NO error:e]; }
+- (NSData *)readDataUpToLength:(NSUInteger)n error:(NSError **)e { return [self _apxRead:n once:NO error:e]; }
 - (BOOL)writeData:(NSData *)data error:(NSError **)error {
   const uint8_t *p = data.bytes;
   for (NSUInteger left = data.length; left;) {
     ssize_t n = write(_fd, p, left);
     if (n < 0 && errno == EINTR) continue;
-    if (n < 0) return [self failed:errno writing:YES error:error];
+    if (n < 0) return [self _apxFailed:errno writing:YES error:error];
     p += n;
     left -= n;
   }
   return YES;
 }
-- (BOOL)seek:(off_t)at from:(int)whence to:(unsigned long long *)offset error:(NSError **)error {
+- (BOOL)_apxSeek:(off_t)at from:(int)whence to:(unsigned long long *)offset error:(NSError **)error {
   off_t now = lseek(_fd, at, whence);
-  if (now < 0) return [self failed:errno writing:NO error:error];
+  if (now < 0) return [self _apxFailed:errno writing:NO error:error];
   if (offset) *offset = now;
   return YES;
 }
-- (BOOL)getOffset:(unsigned long long *)o error:(NSError **)e { return [self seek:0 from:SEEK_CUR to:o error:e]; }
-- (BOOL)seekToEndReturningOffset:(unsigned long long *)o error:(NSError **)e { return [self seek:0 from:SEEK_END to:o error:e]; }
-- (BOOL)seekToOffset:(unsigned long long)o error:(NSError **)e { return [self seek:o from:SEEK_SET to:NULL error:e]; }
+- (BOOL)getOffset:(unsigned long long *)o error:(NSError **)e { return [self _apxSeek:0 from:SEEK_CUR to:o error:e]; }
+- (BOOL)seekToEndReturningOffset:(unsigned long long *)o error:(NSError **)e { return [self _apxSeek:0 from:SEEK_END to:o error:e]; }
+- (BOOL)seekToOffset:(unsigned long long)o error:(NSError **)e { return [self _apxSeek:o from:SEEK_SET to:NULL error:e]; }
 - (BOOL)truncateAtOffset:(unsigned long long)o error:(NSError **)e {
-  return ftruncate(_fd, o) ? [self failed:errno writing:YES error:e] : [self seekToOffset:o error:e];
+  return ftruncate(_fd, o) ? [self _apxFailed:errno writing:YES error:e] : [self seekToOffset:o error:e];
 }
-- (BOOL)synchronizeAndReturnError:(NSError **)e { return fsync(_fd) ? [self failed:errno writing:YES error:e] : YES; }
+- (BOOL)synchronizeAndReturnError:(NSError **)e { return fsync(_fd) ? [self _apxFailed:errno writing:YES error:e] : YES; }
 - (BOOL)closeAndReturnError:(NSError **)e {
   self.readabilityHandler = nil;
   self.writeabilityHandler = nil;
   int fd = _fd;
   _fd = -1;
-  return fd >= 0 && close(fd) ? [self failed:errno writing:YES error:e] : YES;
+  return fd >= 0 && close(fd) ? [self _apxFailed:errno writing:YES error:e] : YES;
 }
 
 // ---- With exceptions ----
-- (void)raise:(NSError *)e in:(SEL)sel {
+- (void)_apxRaise:(NSError *)e in:(SEL)sel {
   NSError *under = e.userInfo[NSUnderlyingErrorKey] ?: e;
   APXRaise(NSFileHandleOperationException, @"*** %@: %s", APXMethodName(self, sel), strerror((int)under.code));
 }
-#define CHECKED(call) NSError *e = nil; if (!(call)) [self raise:e in:_cmd]
+#define CHECKED(call) NSError *e = nil; if (!(call)) [self _apxRaise:e in:_cmd]
 - (NSData *)availableData {
   struct stat st;
   BOOL file = !fstat(_fd, &st) && S_ISREG(st.st_mode);
   NSData *d;
-  CHECKED(d = [self read:file ? NSUIntegerMax : 65536 once:!file error:&e]);
+  CHECKED(d = [self _apxRead:file ? NSUIntegerMax : 65536 once:!file error:&e]);
   return d;
 }
 - (NSData *)readDataToEndOfFile { NSData *d; CHECKED(d = [self readDataToEndOfFileAndReturnError:&e]); return d; }
@@ -175,7 +175,7 @@ static void watch(void *context) {
     }
   }
 }
-- (void)watch:(BOOL)writing {  // with the lock
+- (void)_apxWatch:(BOOL)writing {  // with the lock
   if (_watching[writing] || _fd < 0) return;
   _watching[writing] = YES;
   __APXFileWatch *w = [__APXFileWatch new];
@@ -189,17 +189,17 @@ static void watch(void *context) {
 - (void)setReadabilityHandler:(void (^)(NSFileHandle *))h {
   @synchronized(self) {
     _reader = [h copy];
-    if (h) [self watch:NO];
+    if (h) [self _apxWatch:NO];
   }
 }
 - (void)setWriteabilityHandler:(void (^)(NSFileHandle *))h {
   @synchronized(self) {
     _writer = [h copy];
-    if (h) [self watch:YES];
+    if (h) [self _apxWatch:YES];
   }
 }
 
-- (void)background:(NSData * (^)(void))work notify:(NSString *)name modes:(NSArray *)modes {
+- (void)_apxBackground:(NSData * (^)(void))work notify:(NSString *)name modes:(NSArray *)modes {
   NSRunLoop *loop = NSRunLoop.currentRunLoop;
   void (^job)(void) = ^{
     NSData *d = work();
@@ -210,16 +210,16 @@ static void watch(void *context) {
   dispatch_async(dispatch_get_global_queue(0, 0), job);
 }
 - (void)readInBackgroundAndNotifyForModes:(NSArray<NSRunLoopMode> *)modes {
-  [self background:^{ return [self read:65536 once:YES error:NULL] ?: [NSData data]; } notify:NSFileHandleReadCompletionNotification modes:modes];
+  [self _apxBackground:^{ return [self _apxRead:65536 once:YES error:NULL] ?: [NSData data]; } notify:NSFileHandleReadCompletionNotification modes:modes];
 }
 - (void)readInBackgroundAndNotify { [self readInBackgroundAndNotifyForModes:nil]; }
 - (void)readToEndOfFileInBackgroundAndNotifyForModes:(NSArray<NSRunLoopMode> *)modes {
-  [self background:^{ return [self readDataToEndOfFileAndReturnError:NULL] ?: [NSData data]; } notify:NSFileHandleReadToEndOfFileCompletionNotification
+  [self _apxBackground:^{ return [self readDataToEndOfFileAndReturnError:NULL] ?: [NSData data]; } notify:NSFileHandleReadToEndOfFileCompletionNotification
              modes:modes];
 }
 - (void)readToEndOfFileInBackgroundAndNotify { [self readToEndOfFileInBackgroundAndNotifyForModes:nil]; }
 - (void)waitForDataInBackgroundAndNotifyForModes:(NSArray<NSRunLoopMode> *)modes {
-  [self background:^{
+  [self _apxBackground:^{
     while (self->_fd >= 0 && !apx_fd_wait(self->_fd, 0, 100)) {}
     return (NSData *)nil;
   } notify:NSFileHandleDataAvailableNotification modes:modes];
