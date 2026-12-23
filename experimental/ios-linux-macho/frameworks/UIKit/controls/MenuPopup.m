@@ -231,6 +231,13 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
 
 // ---- Long presses ----
 
+@implementation UIView (ApxMenu)
+- (CGRect)_apxMenuPlace:(CGPoint)p {
+  BOOL small = self.bounds.size.height < self.window.bounds.size.height / 2;
+  return small ? self.bounds : CGRectMake(p.x, p.y, 0, 0);
+}
+@end
+
 @implementation UIContextMenuInteraction {
   UILongPressGestureRecognizer *_press;
   __weak ApxMenuPopup *_shown;
@@ -256,10 +263,9 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
   UIContextMenuConfiguration *c = [_delegate contextMenuInteraction:self configurationForMenuAtLocation:p];
   UIMenu *menu = [c _apxMenu];
   if (!menu) return;
-  CGPoint at = [view convertPoint:p toView:nil];
   ApxMenuPopup *popup = [[ApxMenuPopup alloc] initWithMenu:menu
                                                     source:view
-                                                      from:CGRectMake(at.x, at.y, 0, 0)
+                                                      from:[view convertRect:[view _apxMenuPlace:p] toView:nil]
                                                     chosen:nil];
   _shown = popup;
 }
