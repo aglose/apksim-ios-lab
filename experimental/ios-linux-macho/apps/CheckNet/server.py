@@ -178,7 +178,7 @@ def serve(context=None):
 
 
 def certificates(folder):
-    """A CA of our own, a certificate from it for localhost, and a self-signed one"""
+    """A CA of our own, a certificate from it for localhost, a self-signed one, and the good one with the self-signed one sent behind it"""
     folder = pathlib.Path(folder)
 
     def openssl(*args):
@@ -194,7 +194,9 @@ def certificates(folder):
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         c.load_cert_chain(folder / f"{name}.pem", folder / f"{name}.key")
         return c
-    return folder / "ca.pem", context("good"), context("bad")
+    (folder / "padded.pem").write_text((folder / "good.pem").read_text() + (folder / "bad.pem").read_text())
+    (folder / "padded.key").write_text((folder / "good.key").read_text())
+    return folder / "ca.pem", context("good"), context("bad"), context("padded")
 
 
 class Proxy(http.server.BaseHTTPRequestHandler):
