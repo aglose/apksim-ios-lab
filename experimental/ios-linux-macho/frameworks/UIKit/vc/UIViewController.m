@@ -686,9 +686,9 @@ void apx_vc_status_bar_changed(void) {}
 // "Back" dismisses what may be swiped away, as the gesture would, and goes up from there.
 - (BOOL)_apxBack {
   if (!_presenting || _beingDismissed) return NO;
-  if (_presentationController && [_presentationController _apxUserDismiss]) return YES;
-  if (_presentationController->_style != UIModalPresentationFullScreen) return YES;  // it answered no
-  return NO;
+  UIPresentationController *pc = _presentationController;  // which is gone when the delegate dismisses it itself
+  if (!pc || [pc _apxUserDismiss]) return pc != nil;
+  return pc->_style != UIModalPresentationFullScreen;  // it answered no
 }
 
 // ---- Showing by context ----

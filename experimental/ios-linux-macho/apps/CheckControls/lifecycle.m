@@ -288,6 +288,17 @@ static void calledOff(UIWindow *w) {
         n.viewControllers.description.UTF8String);
   take();
 
+  // The lower of two screens goes while the upper one is on its way out.
+  r = root(w, @"R");
+  Page *lower = [Page named:@"L"], *upper = [Page named:@"U"];
+  present(r, lower, UIModalPresentationPageSheet, NO);
+  present(lower, upper, UIModalPresentationPageSheet, NO);
+  [lower dismissViewControllerAnimated:YES completion:nil];
+  dismiss(r, NO);
+  CHECK(!r.presentedViewController && !lower.presentedViewController && !lower.view.window && !upper.view.window,
+        "both are gone", "%s", r.presentedViewController.description.UTF8String);
+  take();
+
   // Presentations: called off on the way up and on the way down. The presenter's view comes out of the animator's.
   r = root(w, @"R");
   UIView *beside = [UIView new];

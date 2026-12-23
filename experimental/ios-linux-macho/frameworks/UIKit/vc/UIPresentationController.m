@@ -594,6 +594,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   UIViewController *top = vc;
   while (top->_presented) {
     [top->_transition finishNow];
+    if (!top->_presented) break;  // it was on its way out
     top = top->_presented;
   }
   UIPresentationController *pc = vc->_presentationController, *top_pc = top->_presentationController;
