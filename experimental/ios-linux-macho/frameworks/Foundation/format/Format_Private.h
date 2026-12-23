@@ -61,6 +61,17 @@ FOUNDATION_EXPORT void APXBufPattern(APXBuf *b, const char *pattern, NSString *a
 FOUNDATION_EXPORT NSString *APXPattern(const char *pattern, NSString *a0, NSString *_Nullable a1);
 FOUNDATION_EXPORT NSString *APXJoinList(int loc, const char *kind, NSArray<NSString *> *items);  // kind std ul us un
 FOUNDATION_EXPORT NSString *APXCapitalizeFirst(NSString *s);
+// The zero of the locale's digits: '0', or U+0660 where numbers are written ٠١٢. APXLocalDigits puts them for 0...9.
+FOUNDATION_EXPORT unichar APXZeroDigit(int loc);
+FOUNDATION_EXPORT NSString *APXLocalDigits(int loc, NSString *text);
+// The value of a decimal digit of any of the scripts that formatted text may come in, or -1.
+NS_INLINE int APXDigitValue(uint32_t c) {
+  if (c < 0x80) return c >= '0' && c <= '9' ? (int)c - '0' : -1;
+  static const uint16_t zeros[] = {0x660, 0x6f0, 0x966, 0x9e6, 0xe50, 0xff10};
+  for (int i = 0; i < 6; i++)
+    if (c >= zeros[i] && c < zeros[i] + 10u) return (int)c - zeros[i];
+  return -1;
+}
 // The integer with the locale's grouping and digits; the CLDR plural category of what a formatter printed for v.
 FOUNDATION_EXPORT int APXPluralOfFormatted(int loc, double v, NSString *text, NSString *decimalSeparator);
 FOUNDATION_EXPORT NSString *_Nullable APXZoneName(NSTimeZone *zone, int loc, const char *region,
