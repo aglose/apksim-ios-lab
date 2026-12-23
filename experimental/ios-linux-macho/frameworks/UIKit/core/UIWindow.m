@@ -133,10 +133,12 @@ NSArray<UIWindow *> *apx_app_windows(void) {
 - (void)setHidden:(BOOL)hidden {
   if (hidden == self.hidden) return;
   if (hidden) {
-    [super setHidden:YES];
-    if (ApxKeyWindow == self) [self _apxGiveUpKey];
-    [ApxWindows removeObjectIdenticalTo:self];
-    ApxCASetDirty();
+    apx_vc_window_hides(self, ^{
+      [super setHidden:YES];
+      if (ApxKeyWindow == self) [self _apxGiveUpKey];
+      [ApxWindows removeObjectIdenticalTo:self];
+      ApxCASetDirty();
+    });
     post(UIWindowDidBecomeHiddenNotification, self);
     return;
   }
@@ -149,6 +151,7 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   [ApxWindows addObject:self];
   sortWindows();
   [self _apxLoadRoot];
+  apx_vc_window_shown(self);
   post(UIWindowDidBecomeVisibleNotification, self);
 }
 - (void)_apxGiveUpKey {

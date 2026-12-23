@@ -1,4 +1,4 @@
-// Views that come back after a presentation, flags of what was called off, pages and their dots, styles, children.
+// Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide.
 #import "check.h"
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
@@ -466,10 +466,86 @@ static void children(UIWindow *w) {
   take();
 }
 
+// Hiding a window is leaving the screen for all that it shows.
+static void hidden(UIWindow *w) {
+  UIWindow *second = [[UIWindow alloc] initWithFrame:w.bounds];
+  second.windowLevel = 10;
+  Page *r = [Page named:@"R"], *k = [Page named:@"K"];
+  [r addChildViewController:k];
+  [r.view addSubview:k.view];
+  [k didMoveToParentViewController:r];
+  take();
+  second.rootViewController = r;
+  void (^show)(BOOL) = ^(BOOL shown) {
+    second.hidden = !shown;
+    spin(0.1);
+  };
+  show(YES);
+  SAME(take(), @"R.+will K.+will K.+did R.+did", "a window that is shown");
+  second.hidden = NO;
+  second.hidden = YES;
+  SAME(take(), @"R.-will K.-will K.-did R.-did", "a window that is hidden");
+  spin(0.1);
+  second.hidden = YES;
+  SAME(take(), @"", "hidden again: nothing");
+  // What is done to it meanwhile is heard when it is shown.
+  Page *more = [Page named:@"M"];
+  [r addChildViewController:more];
+  [r.view addSubview:more.view];
+  [more didMoveToParentViewController:r];
+  spin(0.1);
+  SAME(take(), @"M.willMove M.load M.didMove", "a child in a hidden window waits");
+  second.hidden = NO;
+  SAME(take(), @"R.+will K.+will M.+will", "shown again");
+  until(^{ return [heard containsObject:@"R.+did"]; });
+  SAME(take(), @"K.+did M.+did R.+did", "and there");
+  second.hidden = YES;
+  second.hidden = NO;
+  second.hidden = YES;
+  spin(0.1);
+  SAME(take(), @"R.-will K.-will M.-will K.-did M.-did R.-did R.+will K.+will M.+will R.-will K.-will M.-will "
+               @"K.-did M.-did R.-did", "on and off in one turn");
+  show(YES);
+  take();
+
+  // A sheet is seen together with what is below it; a full screen alone.
+  Page *s = [Page named:@"S"], *full = [Page named:@"F"];
+  present(r, s, UIModalPresentationPageSheet, NO);
+  take();
+  show(NO);
+  SAME(take(), @"R.-will K.-will M.-will S.-will K.-did M.-did R.-did S.-did", "with a sheet");
+  show(YES);
+  SAME(take(), @"R.+will K.+will M.+will S.+will K.+did M.+did R.+did S.+did", "and back with it");
+  dismiss(r, NO);
+  present(r, full, UIModalPresentationFullScreen, NO);
+  take();
+  show(NO);
+  SAME(take(), @"F.-will F.-did", "with a full screen");
+  show(YES);
+  SAME(take(), @"F.+will F.+did", "and back with it");
+  CHECK(!r.view.window, "what it covers stays away", "it is back");
+  dismiss(r, NO);
+  SAME(take(), @"F.-will R.+will K.+will M.+will K.+did M.+did R.+did F.-did", "until the dismissal");
+  // In the context of a child.
+  k.definesPresentationContext = YES;
+  present(k, full, UIModalPresentationCurrentContext, NO);
+  take();
+  show(NO);
+  SAME(take(), @"R.-will M.-will F.-will M.-did R.-did F.-did", "with one in a child's place");
+  show(YES);
+  SAME(take(), @"R.+will M.+will F.+will M.+did R.+did F.+did", "and back with it");
+  dismiss(k, NO);
+  show(NO);
+  second.rootViewController = nil;
+  [w makeKeyAndVisible];
+  take();
+}
+
 void lifecycle(UIWindow *w) {
   returning(w);
   calledOff(w);
   pages(w);
   styles(w);
   children(w);
+  hidden(w);
 }

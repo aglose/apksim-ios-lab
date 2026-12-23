@@ -79,8 +79,10 @@ void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
   if (!vc || vc->_managed || left_to_app(vc) || (window != nil) == (view.window != nil)) return;
   UIViewController *parent = vc->_parent;
   // In the view of a controller that has not appeared yet, it appears when that one does: the presenter of a dismissal
-  // whose view is back already.
-  if (window && parent && parent->_appearance == ApxDisappeared && [view isDescendantOfView:parent->_view]) return;
+  // whose view is back already, the root of a window that is hidden.
+  if (window && parent && parent->_appearance == ApxDisappeared &&
+      (window.hidden || [view isDescendantOfView:parent->_view]))
+    return;
   apx_vc_begin(vc, window != nil, parent && parent->_appearance == ApxAppearing && parent->_appearAnimated);
 }
 
@@ -96,6 +98,30 @@ void apx_view_did_move_to_window(UIView *view) {
   if (parent && parent->_appearance == want && (want == ApxAppearing || !parent->_view.window)) return;
   if (want == ApxDisappearing) apx_vc_end(vc);
   else end_after_layout(vc);
+}
+
+// Those that no parent tells: the root controller and what is presented, also in the context of a child. A controller
+// whose view a presentation has taken away is not among them.
+static void add_shown(UIViewController *vc, UIWindow *window, NSMutableArray<UIViewController *> *all) {
+  if (!vc->_parent && vc->_view.window == window) [all addObject:vc];
+  for (UIViewController *child in vc->_children) add_shown(child, window, all);
+  if (vc->_presented) add_shown(vc->_presented, window, all);
+}
+void apx_vc_window_hides(UIWindow *window, void (^hide)(void)) {
+  NSMutableArray<UIViewController *> *all = [NSMutableArray array];
+  if (window.rootViewController) add_shown(window.rootViewController, window, all);
+  for (UIViewController *vc in all) apx_vc_begin(vc, NO, NO);
+  hide();
+  for (UIViewController *vc in all) apx_vc_end(vc);
+}
+void apx_vc_window_shown(UIWindow *window) {
+  NSMutableArray<UIViewController *> *all = [NSMutableArray array];
+  if (window.rootViewController) add_shown(window.rootViewController, window, all);
+  for (UIViewController *vc in all) {
+    if (vc->_appearance == ApxAppearing || vc->_appearance == ApxAppeared) continue;  // its view has just come
+    apx_vc_begin(vc, YES, NO);
+    end_after_layout(vc);
+  }
 }
 
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited) {
