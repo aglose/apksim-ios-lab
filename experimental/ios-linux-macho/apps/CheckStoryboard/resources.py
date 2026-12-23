@@ -9,23 +9,16 @@ def build(app, n, car):
     # ---- Trips: a table with a prototype cell whose selection shows the trip ----
     name = n.label("Name", autolayout=True, points=17.0)
     days = n.label("Days", autolayout=True, points=13.0, UITextColor=n.color("secondaryLabelColor"))
-    margins = lambda child, parent: [
-        n.constraint(child, "leading", parent, constant=20), n.constraint(child, "centerY", parent)]
     row = n.custom(n.cell("trip", [name, days], constraints=[
-        *margins(name, None or "content"), n.constraint(days, "centerY", "content"),
-        n.constraint(days, "trailing", "content", constant=-20)], UIAccessoryType=1), "TripCell")
-    content = row.values["UIContentView"]
-    for k in content.values["UIViewAutolayoutConstraints"]:
-        k.values = {key: content if v == "content" else v for key, v in k.values.items()}
+        n.constraint(name, "leading", "content", constant=20), n.constraint(name, "centerY", "content"),
+        n.constraint(days, "trailing", "content", constant=-20), n.constraint(days, "centerY", "content")],
+        UIAccessoryType=1), "TripCell")
     add = n.bar_item(system=4)
     trips = sb.scene("trips", n.controller("TripsViewController", "UITableViewController", UITitle="Trips",
                                            UINavigationItem=n.navigation_item("Trips", right=add)), n.table(screen))
     trips.segue("Show", "trip", "showTrip")
     trips.segue("Presentation", "add", "addTrip", source=add)
-    prototype = n.Nib([row]).outlet("nameLabel", name, row).outlet("daysLabel", days, row)
-    prototype.outlet("selectionSegueTemplate", n.proxy("trips-show"), row)
-    trips.root.values["UITableViewCellPrototypeNibs"] = {"trip": n.nested(prototype)}
-    trips.root.values["UITableViewCellPrototypeNibExternalObjects"] = {"trip": {"trips-show": trips.segues[0]}}
+    trips.prototype(row, segue=trips.segues[0], nameLabel=name, daysLabel=days)
     trips.outlet("dataSource", n.OWNER, trips.root).outlet("delegate", n.OWNER, trips.root)
 
     # ---- One trip: Auto Layout, an embedded controller, buttons with and without code ----
@@ -93,11 +86,31 @@ def build(app, n, car):
     controls.describe(badge, label="Rank", identifier="rank", element=True)
     controls.vary(high, "encodedConstant", {(0, 0): 40.0, (1, 2): 60.0, (2, 2): 90.0})
 
+    # ---- A collection view with prototypes of a cell and a header, whose cells lead to a text, a date and a picker ----
+    letter = n.label("A", (0, 0, 100, 100), UITextAlignment=1, UIAutoresizingMask=18)
+    photo = n.custom(n.cell("photo", [letter], (0, 0, 100, 100), "UICollectionViewCell",
+                            UIBackgroundColor=n.color("systemIndigoColor")), "PhotoCell")
+    heading = n.label("Header", (16, 0, 300, 40))
+    header = n.custom(n.view((0, 0, 393, 40), [heading], "UICollectionReusableView", UIReuseIdentifier="heading"), "PhotoHeader")
+    photos = sb.scene("photos", n.controller("PhotosViewController", "UICollectionViewController", UITitle="Photos",
+                                             UINavigationItem=n.navigation_item("Photos")),
+                      n.collection(screen, n.flow_layout((100.0, 100.0), 12.0, 8.0, (50.0, 40.0), (0.0, 16.0, 10.0, 16.0))))
+    photos.segue("Show", "note", "showNote")
+    photos.prototype(photo, segue=photos.segues[0], letter=letter).prototype(header, kind="UICollectionElementKindSectionHeader",
+                                                                              heading=heading)
+    photos.outlet("dataSource", n.OWNER, photos.root).outlet("delegate", n.OWNER, photos.root)
+
+    words = n.scroll_view((16, 110, 361, 120), cls="UITextView", UIText="Written in the storyboard", UIFont=n.font(16.0),
+                          UITextColor=n.color("labelColor"), UIEditable=False, UIBackgroundColor=n.color("systemGray6Color"),
+                          UIAutocapitalizationType=2)
+    size = n.view((16, 240, 361, 160), cls="UIPickerView")
+    root = n.view(screen, [words, size], background=white)
+    note = sb.scene("note", n.controller("NoteViewController"), root)
+    note.outlet("words", words).outlet("size", size).outlet("dataSource", n.OWNER, size).outlet("delegate", n.OWNER, size)
+
     # ---- A fixed table ----
-    def fixed(title_, detail=None):
-        text = n.label(title_, (20, 12, 200, 20))
-        c = n.cell(None, [text])
-        return c
+    def fixed(title):
+        return n.cell(None, [n.label(title, (20, 12, 200, 20))])
     settings = sb.scene("settings", n.controller("SettingsViewController", "UITableViewController", UITitle="Settings",
         UITabBarItem=n.tab_item("Settings", n.image(symbol="gearshape")),
         UIStaticDataSource=n.fixed_rows(("General", [fixed("Language"), fixed("Units")], None),
@@ -105,7 +118,8 @@ def build(app, n, car):
     settings.outlet("dataSource", n.OWNER, settings.root).outlet("delegate", n.OWNER, settings.root)
 
     home = sb.container("home", "UINavigationController", [trips], UITabBarItem=n.tab_item("Trips", n.image(symbol="airplane")))
-    sb.container("tabs", "UITabBarController", [home, controls, settings])
+    album = sb.container("album", "UINavigationController", [photos], UITabBarItem=n.tab_item("Photos", n.image(symbol="photo")))
+    sb.container("tabs", "UITabBarController", [home, controls, album, settings])
     # The card is opened by a segue class of the app's and by name.
     line = n.label("A card", (20, 100, 300, 30))
     close = n.button("Close", (20, 150, 100, 40))

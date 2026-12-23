@@ -65,6 +65,19 @@ def check(app):
     app.settle()
     app.wait_text("2 taps")
 
+    # A collection view from the storyboard: its layout, a cell, a header, the segue of a cell; a text view and a picker.
+    app.tap_text("Photos")
+    app.wait_text("This week")
+    app.wait_text("Older")
+    app.shot("photos")
+    a, b, d = (next(n for n in app.nodes() if n.text == t).rect for t in "ABD")
+    step = ((b[0] - a[0]) / scale, (d[1] - a[1]) / scale)
+    app.expect(a[0] == 16 * scale and step == (130.5, 112), f"the flow layout of the storyboard: {a} {b} {d}")
+    app.tap_text("B")
+    app.wait_text("Photo B")
+    app.wait_text("Written in the storyboard, fixed, capitals 2")
+    app.shot("note")
+
     # A table whose rows are in the storyboard, a view from a nib, a controller from its own nib.
     app.tap_text("Settings")
     app.wait_text("1 object, the banner")

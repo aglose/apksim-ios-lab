@@ -526,10 +526,16 @@ def pin(child, to, top=0, leading=0, bottom=0, trailing=0):
 
 
 # ---- Tables: prototype cells and fixed rows (keys unverified) ----
-def cell(identifier, content=(), frame=(0, 0, 393, 44), style=0, cls="UITableViewCell", constraints=(), **more):
-    inner = view((0, 0, frame[2], frame[3]), content, "UITableViewCellContentView", constraints=constraints,
+def cell(identifier, content=(), frame=(0, 0, 393, 44), cls="UITableViewCell", constraints=(), **more):
+    """A cell of a table or (cls="UICollectionViewCell") a collection view. constraints: may name the content view "content"."""
+    table_cell = cls == "UITableViewCell"
+    inner = view((0, 0, frame[2], frame[3]), content, "UITableViewCellContentView" if table_cell else "UIView",
                  **{"UIMultipleTouchEnabled": True, "UIClipsToBounds": True, "UIOpaque": False})
-    return view(frame, [inner], cls, **{"UIContentView": inner, "UIReuseIdentifier": identifier, "UITableViewCellStyle": style, **more})
+    for k in constraints:
+        k.values = {key: inner if v == "content" else v for key, v in k.values.items()}
+    inner.values["UIViewAutolayoutConstraints"] = list(constraints) or None
+    return view(frame, [inner], cls, **{"UIContentView": inner, "UIReuseIdentifier": identifier,
+                                        **({"UITableViewCellStyle": 0} if table_cell else {}), **more})
 
 
 def table(frame, style=0, cls="UITableView", **more):
@@ -537,6 +543,17 @@ def table(frame, style=0, cls="UITableView", **more):
         "UIStyle": style, "UITableViewStyle": style, "UISeparatorStyle": 1, "UIRowHeight": F(-1), "UIEstimatedRowHeight": F(-1),
         "UISectionHeaderHeight": F(-1), "UISectionFooterHeight": F(-1), "UIAlwaysBounceVertical": True,
         "UIBackgroundColor": color("systemBackgroundColor"), **more})
+
+
+def flow_layout(item=(50.0, 50.0), line=10.0, between=10.0, header=(0.0, 0.0), inset=(0.0, 0.0, 0.0, 0.0)):
+    return Obj("UICollectionViewFlowLayout", {
+        "UILineSpacing": F(line), "UIInteritemSpacing": F(between), "UIItemSize": size(*item), "UIEstimatedItemSize": size(0.0, 0.0),
+        "UIHeaderReferenceSize": size(*header), "UISectionInset": insets(*inset), "UIScrollDirection": 0})
+
+
+def collection(frame, layout, **more):
+    return scroll_view(frame, cls="UICollectionView", **{
+        "UICollectionLayout": layout, "UIBackgroundColor": color("systemBackgroundColor"), "UIAlwaysBounceVertical": True, **more})
 
 
 def nested(nib):
@@ -623,6 +640,23 @@ class Scene:
             self.scene_connections.append(("action", source, "perform:", template))
         elif source is not None:
             self.view_nib.action(source, "perform:", template, events if "Gesture" not in source.cls else 0)
+        return self
+
+    def prototype(self, row, segue=None, kind=None, **outlets):
+        """A prototype cell of the scene's table or collection view, or with a kind a header or footer of the latter; the keys
+        are unverified. segue: one of the scene's, for the cell's selection."""
+        name, nib = row.values["UIReuseIdentifier"], Nib([row])
+        for label, o in outlets.items():
+            nib.outlet(label, o, row)
+        words = ("UITableViewCellPrototypeNibs", "UITableViewCellPrototypeNibExternalObjects")
+        if "UICollectionLayout" in self.root.values:
+            words = ("UICollectionViewCellNibDict", "UICollectionViewCellPrototypeNibExternalObjects")
+        if kind:
+            name, words = f"{kind}/{name}", ("UICollectionViewSupplementaryViewNibDict", None)
+        if segue:
+            nib.outlet("selectionSegueTemplate", proxy("UpstreamPlaceholder-segue"), row)
+            self.root.values.setdefault(words[1], {})[name] = {"UpstreamPlaceholder-segue": segue}
+        self.root.values.setdefault(words[0], {})[name] = nested(nib)
         return self
 
     def prepare(self):

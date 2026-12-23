@@ -47,6 +47,61 @@
 - (IBAction)badgeTapped:(UITapGestureRecognizer *)tap { self.state.text = [NSString stringWithFormat:@"%lu taps", tap.numberOfTapsRequired]; }
 @end
 
+// ---- Photos: a collection view, its cells and headers are the storyboard's ----
+@interface PhotoCell : UICollectionViewCell
+@property (nonatomic, weak) IBOutlet UILabel *letter;
+@end
+@implementation PhotoCell
+@end
+@interface PhotoHeader : UICollectionReusableView
+@property (nonatomic, weak) IBOutlet UILabel *heading;
+@end
+@implementation PhotoHeader
+@end
+
+@interface NoteViewController : UIViewController <UIPickerViewDataSource, UIPickerViewDelegate>
+@property (nonatomic, copy) NSString *photo;
+@property (nonatomic, weak) IBOutlet UITextView *words;
+@property (nonatomic, weak) IBOutlet UIPickerView *size;
+@end
+@implementation NoteViewController
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.title = [@"Photo " stringByAppendingString:self.photo];
+  self.words.text = [NSString stringWithFormat:@"%@, %@, capitals %ld", self.words.text, self.words.editable ? @"editable" : @"fixed",
+                                               (long)self.words.autocapitalizationType];
+}
+- (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)pickerView { return 1; }
+- (NSInteger)pickerView:(UIPickerView *)pickerView numberOfRowsInComponent:(NSInteger)component { return 3; }
+- (NSString *)pickerView:(UIPickerView *)pickerView titleForRow:(NSInteger)row forComponent:(NSInteger)component {
+  return @[ @"Small", @"Medium", @"Large" ][row];
+}
+@end
+
+@interface PhotosViewController : UICollectionViewController
+@end
+@implementation PhotosViewController
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 2; }
+- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section { return section ? 2 : 5; }
+static NSString *letter(NSIndexPath *path) { return [NSString stringWithFormat:@"%c", (char)('A' + path.section * 5 + path.item)]; }
+- (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
+  PhotoCell *cell = [view dequeueReusableCellWithReuseIdentifier:@"photo" forIndexPath:path];
+  cell.letter.text = letter(path);
+  return cell;
+}
+- (UICollectionReusableView *)collectionView:(UICollectionView *)view
+           viewForSupplementaryElementOfKind:(NSString *)kind
+                                 atIndexPath:(NSIndexPath *)path {
+  PhotoHeader *header = [view dequeueReusableSupplementaryViewOfKind:kind withReuseIdentifier:@"heading" forIndexPath:path];
+  header.heading.text = path.section ? @"Older" : @"This week";
+  return header;
+}
+- (void)prepareForSegue:(UIStoryboardSegue *)segue sender:(id)sender {
+  NoteViewController *note = segue.destinationViewController;
+  note.photo = letter([self.collectionView indexPathForCell:sender]);
+}
+@end
+
 // ---- Settings: the rows are the storyboard's ----
 @interface SettingsViewController : UITableViewController
 @property (nonatomic, strong) IBOutlet UIView *banner;
@@ -72,7 +127,7 @@
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
   UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;  // made from the storyboard already
-  if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 3) NSLog(@"FAIL: no storyboard");
+  if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4) NSLog(@"FAIL: no storyboard");
   return YES;
 }
 @end

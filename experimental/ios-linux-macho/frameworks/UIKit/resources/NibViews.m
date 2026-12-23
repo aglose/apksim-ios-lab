@@ -132,6 +132,7 @@ void apx_nib_decode_prototypes(UIView *list, NSCoder *c) {
   each_object(c, ^(NSString *key, id value) {
     if (![value isKindOfClass:[NSDictionary class]]) return;
     for (NSString *name in value) {
+      if ([name containsString:@"/"]) continue;  // a header or footer of a collection view, which reads those itself
       id o = value[name];
       if ([o isKindOfClass:[UINib class]]) nibs[name] = o;
       else if ([o isKindOfClass:[NSDictionary class]]) objects[name] = o;
