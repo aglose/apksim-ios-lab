@@ -52,12 +52,13 @@ bool ApxMovieDraw(ApxMovie *movie, int i, uint32_t *pixels);
 // of Xcode's the second, after one of its own.
 size_t ApxPngHeader(const uint8_t *data, size_t length);
 
-// Between Movie.c, Gif.c and Png.c. The last two return whether there was a pixel of the frame.
+// Between Movie.c, Gif.c and Png.c. The last two return 1 when there was a pixel of the frame, 0 when there was none,
+// and -1 when there was no memory: then the canvas has something between what it was and what it should be.
 void ApxGifScan(ApxMovie *movie);
 void ApxPngScan(ApxMovie *movie);
 bool ApxMovieAdd(ApxMovie *movie, const ApxFrame *frame);
-bool ApxGifFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
-bool ApxPngFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+int ApxGifFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+int ApxPngFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
 
 // Writing: malloc'ed files, NULL when there is no memory for one or a frame is NULL.
 typedef struct {

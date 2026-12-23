@@ -47,7 +47,7 @@ void ApxMovieGoOn(ApxMovie *m, ApxMovie *before) {
   before->canvas = NULL, before->at = -1;
 }
 
-static bool draw(const ApxMovie *m, int i, uint32_t *canvas) {
+static int draw(const ApxMovie *m, int i, uint32_t *canvas) {
   return m->png ? ApxPngFrameDraw(m, &m->frames[i], canvas) : ApxGifFrameDraw(m, &m->frames[i], canvas);
 }
 static void leave(const ApxMovie *m, const ApxFrame *f) {
@@ -63,7 +63,7 @@ bool ApxMovieDraw(ApxMovie *m, int i, uint32_t *pixels) {
   const ApxFrame *f = &m->frames[i];
   if (m->count == 1) {  // no other needs a canvas
     memset(pixels, 0, area * 4);
-    return draw(m, i, pixels);
+    return draw(m, i, pixels) > 0;
   }
   int from = i;
   while (!m->frames[from].fresh && from != m->at + 1) from--;
@@ -71,20 +71,22 @@ bool ApxMovieDraw(ApxMovie *m, int i, uint32_t *pixels) {
   if (m->frames[from].fresh) memset(m->canvas, 0, area * 4);
   for (; from < i; from++) {
     const ApxFrame *old = &m->frames[from];
-    if (old->after == APX_KEEP) draw(m, from, m->canvas);
-    else if (old->after == APX_CLEAR) leave(m, old);
+    if (old->after == APX_KEEP && draw(m, from, m->canvas) < 0) return m->at = -1, false;
+    if (old->after == APX_CLEAR) leave(m, old);
   }
   m->at = i - 1;
   // A frame that goes away again, and one that is not all there yet, is drawn beside the canvas, which stays as it is.
-  bool beside = f->after == APX_RESTORE || !f->whole, any;
+  bool beside = f->after == APX_RESTORE || !f->whole;
+  int any;
   if (beside) {
     memcpy(pixels, m->canvas, area * 4);
     any = draw(m, i, pixels);
   } else {
     any = draw(m, i, m->canvas);
+    if (any < 0) return m->at = -1, false;  // the next one starts from a clear canvas
     memcpy(pixels, m->canvas, area * 4);
     if (f->after == APX_CLEAR) leave(m, f);
     m->at = i;
   }
-  return any || i;
+  return any > 0 || (!any && i);
 }

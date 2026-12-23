@@ -107,7 +107,7 @@ static bool unpack(In *in, Place *p) {
   return any;
 }
 
-bool ApxGifFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
+int ApxGifFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   In in = {m->data + f->from, m->data + m->length};
   uint32_t own[256];
   if (f->colours) read_table(in.p - (3 << f->colours), own, f->colours - 1);

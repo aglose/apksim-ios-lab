@@ -8,25 +8,35 @@
 //   rewrite FILE gif|png OUT                     reads and writes again
 //   cost FILE FRAMES                             reads it and draws the first frames and the last: peak MB, ms of CPU,
 //                                                those of the reading, frames
-//   noroom FILE                                  the same and writes it, with the first allocation failing, the
-//                                                second, ... : how many there are
+//   noroom FILE                                  draws all frames and writes them, with the first allocation failing,
+//                                                the second, ... : how many there are
 //   fuzz SEED COUNT FILE...                      damages the files in memory and parses them
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <time.h>
+#include <zlib.h>
 
 #include "../frameworks/ImageIO/Gif.h"
 #include "../frameworks/UIKit/resources/ApxCar.h"
 #include "../frameworks/UIKit/resources/ApxNib.h"
 
-// Linked with --wrap: the allocation with this number gets no memory.
-static size_t allocations, fails;
+// Linked with --wrap: the allocation with this number gets no memory. Volatile, as compilers know malloc and that it
+// changes no variable of ours.
+static volatile size_t allocations, fails;
 void *__real_malloc(size_t n), *__real_calloc(size_t n, size_t size), *__real_realloc(void *p, size_t n);
 void *__wrap_malloc(size_t n) { return ++allocations == fails ? NULL : __real_malloc(n); }
 void *__wrap_calloc(size_t n, size_t size) { return ++allocations == fails ? NULL : __real_calloc(n, size); }
 void *__wrap_realloc(void *p, size_t n) { return ++allocations == fails ? NULL : __real_realloc(p, n); }
+// zlib's own are in a library, where --wrap does not see them.
+static void *give(void *context, uInt n, uInt size) { return (void)context, calloc(n, size); }
+static void take(void *context, void *p) { (void)context, free(p); }
+int __real_inflateInit2_(z_streamp z, int bits, const char *version, int size);
+int __wrap_inflateInit2_(z_streamp z, int bits, const char *version, int size) {
+  z->zalloc = give, z->zfree = take;
+  return __real_inflateInit2_(z, bits, version, size);
+}
 
 static uint8_t *slurp(const char *path, size_t *n) {
   FILE *f = fopen(path, "rb");
@@ -291,10 +301,25 @@ static int cost(const uint8_t *b, size_t n, int frames) {
 }
 
 static int noroom(const uint8_t *b, size_t n) {
+  ApxMovie *whole = ApxMovieRead(b, n);
+  int frames = whole->count;
+  size_t area = (size_t)whole->width * (size_t)whole->height;
+  uint32_t **want = calloc((size_t)frames, sizeof *want);
+  for (int i = 0; i < frames; i++) want[i] = drawn(whole, i);
+  ApxMovieFree(whole);
   for (fails = 1;; fails++) {
     allocations = 0;
     ApxMovie *m = ApxMovieRead(b, n);
-    for (int i = 0; m && i < m->count; i++) free(drawn(m, i));
+    // From the last one back, each of which needs those before it, and then one after the other. One that there was no
+    // memory for is left out, and those after it look as they always do.
+    for (int k = 0; m && k < m->count * 2; k++) {
+      int i = k < m->count ? m->count - 1 - k : k - m->count;
+      size_t before = allocations;
+      uint32_t *got = drawn(m, i);
+      if (!got && (fails <= before || fails > allocations)) wrong("is not there, and no memory was missing", i);
+      if (got && memcmp(got, want[i], area * 4)) wrong("is another picture when there was no memory for a while", i);
+      free(got);
+    }
     for (int png = 0; m && png < 2; png++) {
       double delays[64] = {0};
       ApxFilm film = {m->width, m->height, m->count < 64 ? m->count : 64, m->loops, delays, drawn, m};
@@ -304,8 +329,11 @@ static int noroom(const uint8_t *b, size_t n) {
       free(file);
     }
     ApxMovieFree(m);
-    if (allocations < fails) return printf("%zu\n", allocations), 0;
+    if (allocations < fails) break;
   }
+  for (int i = 0; i < frames; i++) free(want[i]);
+  free(want);
+  return printf("%zu\n", allocations), 0;
 }
 
 // Leaves out, repeats and moves chunks of a PNG, which random bytes hardly ever do. Returns a new file of *size bytes.

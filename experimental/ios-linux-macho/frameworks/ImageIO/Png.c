@@ -67,16 +67,18 @@ static void feed(Chunks *c, z_stream *z) {
     if (is && n > skip) z->next_in = (Bytef *)p + 8 + skip, z->avail_in = (uInt)(n - skip);
   }
 }
-static bool read_row(Chunks *c, z_stream *z, uint8_t *row, size_t n) {
+// Z_OK, or what kept it from reading all of the row.
+static int read_row(Chunks *c, z_stream *z, uint8_t *row, size_t n) {
   z->next_out = row, z->avail_out = (uInt)n;
   while (z->avail_out) {
     feed(c, z);
     uInt in = z->avail_in, out = z->avail_out;
     int how = inflate(z, Z_NO_FLUSH);  // which may have something left when there is no more data
-    if (z->avail_out && ((how != Z_OK && how != Z_BUF_ERROR) || (z->avail_in == in && z->avail_out == out)))
-      return false;
+    if (!z->avail_out) break;
+    if (how != Z_OK && how != Z_BUF_ERROR) return how;
+    if (z->avail_in == in && z->avail_out == out) return Z_BUF_ERROR;
   }
-  return true;
+  return Z_OK;
 }
 
 static uint32_t over(uint32_t c, uint32_t under) {
@@ -89,10 +91,10 @@ static uint32_t over(uint32_t c, uint32_t under) {
   return sum;
 }
 
-bool ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
+int ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   static const int x0[] = {0, 4, 0, 2, 0, 1, 0, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1, 0}, dx[] = {8, 8, 4, 4, 2, 2, 1, 1},
                    dy[] = {8, 8, 8, 4, 4, 2, 2, 1};
-  if (m->crushed && (m->depth != 8 || (m->kind != 2 && m->kind != 6))) return false;  // a gap in runtime/gfx.c
+  if (m->crushed && (m->depth != 8 || (m->kind != 2 && m->kind != 6))) return 0;  // a gap in runtime/gfx.c
   size_t bits = (size_t)CHANNELS[m->kind] * m->depth, step = (bits + 7) / 8, widest = (f->w * bits + 7) / 8 + 1;
   uint32_t *place = canvas + (size_t)f->y * m->width + f->x;
   for (int y = 0; y < f->h && !f->blend; y++) memset(place + (size_t)y * m->width, 0, (size_t)f->w * 4);
@@ -100,16 +102,18 @@ bool ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   z_stream z = {0};
   if (!rows || inflateInit2(&z, m->crushed ? -MAX_WBITS : MAX_WBITS) != Z_OK) {
     free(rows);
-    return false;
+    return -1;
   }
   Chunks chunks = {m->data, f->from, f->to};
   bool any = false, more = true;
+  int how = Z_OK;
   for (int p = m->interlaced ? 0 : 7; p < (m->interlaced ? 7 : 8) && more; p++) {
     if (f->w <= x0[p] || f->h <= y0[p]) continue;
     size_t cols = (size_t)((f->w - x0[p] + dx[p] - 1) / dx[p]), stride = (cols * bits + 7) / 8;
     uint8_t *row = rows, *up = NULL;
     for (int y = y0[p]; y < f->h; y += dy[p]) {
-      more = read_row(&chunks, &z, row, stride + 1) && unfilter(row + 1, up ? up + 1 : NULL, stride, step, row[0]);
+      how = read_row(&chunks, &z, row, stride + 1);
+      more = how == Z_OK && unfilter(row + 1, up ? up + 1 : NULL, stride, step, row[0]);
       if (!more) break;
       uint32_t *to = place + (size_t)y * m->width + x0[p];
       for (size_t x = 0; x < cols; x++, to += dx[p])
@@ -119,7 +123,7 @@ bool ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   }
   inflateEnd(&z);
   free(rows);
-  return any;
+  return how == Z_MEM_ERROR ? -1 : any;
 }
 
 size_t ApxPngHeader(const uint8_t *data, size_t length) {

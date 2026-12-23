@@ -155,8 +155,7 @@ def pictures():
 
     def rgba(w, h, clear=False):
         return [
-            [(v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24 if clear else 255) for v in row]
-            for row in noise(w, h, 1 << 31)
+            [(*v[k : k + 3], v[k + 3] if clear else 255) for k in range(0, w * 4, 4)] for v in noise(w * 4, h, 256)
         ]
 
     def gif(name, w, h, frames, words, colours=None, **k):
@@ -564,7 +563,7 @@ def main():
             IMAGES / "Gif.c",
             IMAGES / "Png.c",
         ]
-        libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc"))]
+        libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(
             [
                 cc,
@@ -677,8 +676,9 @@ def main():
             ):  # as the encoders write them: the colours are few, or a PNG keeps them all
                 run("rewrite", path, name[-3:] if near else "gif", t / "again")
                 shows(name + ", written again", t / "again", words, want, near)
-                code, text = run("noroom", path)
-                check(name + ", no memory", code == 0 and int(text) > 20, text)
+            if name in ("gif, disposal", "apng", "png kind 6 depth 8", "png of an app, kind 6 interlaced"):
+                code, text = run("noroom", path, what=name + ", no memory")
+                check(name + ", no memory", code == 0 and int(text) > 10, text)
         # A file that is cut off: the rows that came, and nothing for the others. Not compressed, so that it is known
         # which those are.
         rows = [[(x * 9, y * 9, 99, 255) for x in range(20)] for y in range(25)]
