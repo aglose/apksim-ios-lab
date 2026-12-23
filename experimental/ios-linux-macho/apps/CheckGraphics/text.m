@@ -182,6 +182,16 @@ static void pixels(void) {
         withAttributes:@{NSFontAttributeName : f, NSParagraphStyleAttributeName : p}];
   });
   NEAR(CGRectGetMidX(ink(i.CGImage, 100)), 100, 1.5, "centre alignment");
+  CATextLayer *layer = [CATextLayer layer];  // one that has attributed text says itself where that stands
+  layer.frame = CGRectMake(0, 0, 200, 100);
+  layer.string = [[NSAttributedString alloc] initWithString:@"H" attributes:with(f)];
+  for (int k = 0; k < 2; k++) {
+    layer.alignmentMode = k ? kCAAlignmentRight : kCAAlignmentCenter;
+    i = render(CGSizeMake(200, 100), ^{ [layer renderInContext:UIGraphicsGetCurrentContext()]; });
+    r = ink(i.CGImage, 100);
+    CHECK(k ? CGRectGetMaxX(r) > 190 : fabs(CGRectGetMidX(r) - 100) < 1.5, "alignmentMode", "%g to %g", r.origin.x,
+          CGRectGetMaxX(r));
+  }
 
   i = render(CGSizeMake(100, 60), ^{
     [@" " drawAtPoint:CGPointZero
