@@ -39,6 +39,57 @@ static void source_perform(void *p) { performed++; if (p) *(int *)p += 1; }
 static void timer_fired(CFRunLoopTimerRef t, void *info) { fired++; *(int *)info += 10; }
 static void stop_loop(CFRunLoopTimerRef t, void *info) { CFRunLoopStop(CFRunLoopGetCurrent()); }
 
+// A stop or a source of another thread is noticed at once, whatever the loop is doing at that moment.
+static void loop_woken(BOOL stop) {
+  static _Atomic int entered;  // the round that has begun
+  __block int round = 0;
+  entered = 0;
+  CFRunLoopRef loop = CFRunLoopGetCurrent();
+  CFStringRef mode = CFSTR("dev.apksim.woken");
+  __block int hits = 0;
+  CFRunLoopSourceContext sc = {.info = &hits, .perform = source_perform};
+  CFRunLoopSourceRef s = CFRunLoopSourceCreate(NULL, 0, &sc);
+  CFRunLoopAddSource(loop, s, mode);
+  CFRunLoopObserverRef o = CFRunLoopObserverCreateWithHandler(
+      NULL, kCFRunLoopEntry, true, 0, ^(CFRunLoopObserverRef x, CFRunLoopActivity a) { entered = round; });
+  CFRunLoopAddObserver(loop, o, mode);
+  enum { ROUNDS = 5000 };
+  int late = 0, wrong = 0;
+  dispatch_group_t g = dispatch_group_create();
+  dispatch_group_async(g, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    for (int i = 0; i < ROUNDS; i++) {
+      while (entered <= i) {}
+      for (CFAbsoluteTime end = CFAbsoluteTimeGetCurrent() + i % 200 * 1e-7; CFAbsoluteTimeGetCurrent() < end;) {}
+      if (!stop) CFRunLoopSourceSignal(s);
+      if (stop) CFRunLoopStop(loop); else CFRunLoopWakeUp(loop);
+    }
+  });
+  for (int i = 0; i < ROUNDS; i++) {
+    round = i + 1;
+    CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
+    CFRunLoopRunResult r = CFRunLoopRunInMode(mode, late ? 0.2 : 3, true);
+    late += CFAbsoluteTimeGetCurrent() - t > (late ? 0.15 : 2.5);
+    wrong += r != (stop ? kCFRunLoopRunStopped : kCFRunLoopRunHandledSource);
+    if (late > 5) { report(NO, __FILE__, __LINE__, "woken", F(@"late in round %d", i)); entered = ROUNDS; break; }
+  }
+  dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+  INT(late, 0);
+  if (!late) INT(wrong, 0);
+  CFRunLoopObserverInvalidate(o);
+  CFRelease(o);
+  // An observer that stops the run it is told of ends it before it waits.
+  o = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopEntry, true, 0,
+                                         ^(CFRunLoopObserverRef x, CFRunLoopActivity a) { CFRunLoopStop(loop); });
+  CFRunLoopAddObserver(loop, o, mode);
+  CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
+  INT(CFRunLoopRunInMode(mode, 2, false), kCFRunLoopRunStopped);
+  CHECK(CFAbsoluteTimeGetCurrent() - t < 1);
+  CFRunLoopObserverInvalidate(o);
+  CFRelease(o);
+  CFRunLoopSourceInvalidate(s);
+  CFRelease(s);
+}
+
 void check_loop(void) {
   Doer *d = [Doer new];
   double start = NSProcessInfo.processInfo.systemUptime;
@@ -177,6 +228,12 @@ void check_loop(void) {
   CFRunLoopAddTimer(CFRunLoopGetCurrent(), ct, kCFRunLoopCommonModes);
   INT(CFRunLoopRunInMode(kCFRunLoopDefaultMode, 5, false), kCFRunLoopRunStopped);
   CFRelease(ct);
+  loop_woken(NO);
+  loop_woken(YES);
+  NSThread *other = [[NSThread alloc] initWithBlock:^{ loop_woken(NO); loop_woken(YES); d->done = -1; }];
+  [other start];
+  until(^{ return (BOOL)(d->done == -1); });
+  INT(d->done, -1);
   __block BOOL blockRan = NO;
   CFRunLoopPerformBlock(CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, ^{ blockRan = YES; });
   CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);

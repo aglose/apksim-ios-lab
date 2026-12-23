@@ -2,6 +2,7 @@
 #include "Check.h"
 #include <alloca.h>
 #include <copyfile.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <inttypes.h>
@@ -143,6 +144,81 @@ static void files(void) {
   CHECK(fsetpos(f, &pos.at) == 0 && fgetc(f) == 'm');
   fclose(f);
   CHECK(open(in_dir("none"), O_RDONLY) == -1 && errno == ENOENT && open(path, O_CREAT | O_EXCL | O_RDWR, 0600) == -1 && errno == EEXIST);
+}
+
+static const char *put(const char *name, const char *text) {
+  const char *path = in_dir(name);
+  FILE *f = fopen(path, "w");
+  fputs(text, f);
+  fclose(f);
+  return path;
+}
+static _Bool holds(const char *path, const char *text) {
+  char b[64] = "";
+  FILE *f = fopen(path, "r");
+  if (!f) return 0;
+  b[fread(b, 1, sizeof b - 1, f)] = 0;
+  fclose(f);
+  return !strcmp(b, text);
+}
+static void copies(void) {
+  char a[256], b[256], c[256];
+  strcpy(a, put("copy-a", "0123456789"));
+  strcpy(b, in_dir("copy-b"));
+  strcpy(c, in_dir("copy-c"));
+  struct stat st;
+  struct timeval tv[2] = {{1000, 0}, {2000, 0}};
+  CHECK(chmod(a, 0440) == 0 && setxattr(a, "com.example.a", "value", 5, 0, 0) == 0 && utimes(a, tv) == 0);
+  // A clone has everything the file has, and does not replace another file.
+  int clone[] = {COPYFILE_CLONE, COPYFILE_CLONE_FORCE, COPYFILE_ALL};
+  for (int i = 0; i < 3; i++) {
+    CHECK(copyfile(a, b, NULL, clone[i]) == 0 && holds(b, "0123456789"));
+    CHECK(getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
+    CHECK(stat(b, &st) == 0 && (st.st_mode & 07777) == 0440 && st.st_mtimespec.tv_sec == 2000);
+    errno = 0;
+    put("copy-c", "other");
+    CHECK(i == 2 || (copyfile(c, b, NULL, clone[i]) == -1 && errno == EEXIST && holds(b, "0123456789")));
+    CHECK(unlink(b) == 0);
+  }
+  CHECK(clonefile(a, b, 0) == 0 && holds(b, "0123456789") && getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
+  CHECK(clonefile(a, b, 0) == -1 && errno == EEXIST && unlink(b) == 0);
+  // Onto itself, by its own name or another one.
+  chmod(a, 0644);
+  CHECK(copyfile(a, a, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));
+  CHECK(link(a, b) == 0 && copyfile(a, b, NULL, COPYFILE_ALL) == 0 && holds(a, "0123456789") && unlink(b) == 0);
+  CHECK(symlink(a, b) == 0 && copyfile(a, b, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));
+  int in = open(a, O_RDONLY), out = open(a, O_WRONLY);
+  CHECK(fcopyfile(in, out, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));
+  CHECK(copyfile(a, a, NULL, COPYFILE_DATA | COPYFILE_EXCL) == -1 && errno == EEXIST);
+  // Links: the target's contents or the link itself.
+  put("copy-c", "a longer text than that");
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL) == 0 && holds(c, "0123456789") && lstat(c, &st) == 0 && S_ISREG(st.st_mode));
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC | COPYFILE_UNLINK) == 0);
+  CHECK(lstat(c, &st) == 0 && S_ISLNK(st.st_mode));
+  CHECK(copyfile(put("copy-d", "new"), c, NULL, COPYFILE_DATA | COPYFILE_NOFOLLOW_DST) == -1 && holds(a, "0123456789"));
+  CHECK(copyfile(in_dir("copy-d"), c, NULL, COPYFILE_DATA | COPYFILE_UNLINK) == 0);
+  CHECK(holds(a, "0123456789") && holds(c, "new"));
+  // Moved, looked at only.
+  CHECK(copyfile(c, b, NULL, COPYFILE_ALL | COPYFILE_MOVE | COPYFILE_UNLINK) == 0);
+  CHECK(holds(b, "new") && access(c, F_OK) == -1 && holds(a, "0123456789"));
+  CHECK(copyfile(a, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == COPYFILE_XATTR);
+  CHECK(copyfile(b, c, NULL, COPYFILE_ALL | COPYFILE_CHECK) == 0 && access(c, F_OK) == -1);
+  errno = 0;
+  CHECK(copyfile(NULL, c, NULL, COPYFILE_ALL) == -1 && errno == EINVAL);
+  CHECK(copyfile(a, c, NULL, COPYFILE_DATA | COPYFILE_PACK) == -1 && errno == ENOTSUP && access(c, F_OK) == -1);
+  // Folders: alone, or with what is in them, also when the copy is made inside.
+  char inner[256];
+  CHECK(mkdir(c, 0750) == 0 && mkdir(in_dir("copy-c/sub"), 0700) == 0 && symlink("one", in_dir("copy-c/link")) == 0);
+  put("copy-c/one", "1");
+  put("copy-c/sub/two", "2");
+  CHECK(copyfile(c, in_dir("copy-e"), NULL, COPYFILE_ALL) == 0 && access(in_dir("copy-e/one"), F_OK) == -1);
+  CHECK(stat(in_dir("copy-e"), &st) == 0 && (st.st_mode & 07777) == 0750);
+  strcpy(inner, in_dir("copy-c/sub/copy"));
+  CHECK(copyfile(c, inner, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0);
+  CHECK(holds(in_dir("copy-c/sub/copy/sub/two"), "2") && access(in_dir("copy-c/sub/copy/sub/copy"), F_OK) == -1);
+  CHECK(clonefile(c, in_dir("copy-f"), 0) == 0 && holds(in_dir("copy-f/sub/copy/one"), "1"));
+  CHECK(lstat(in_dir("copy-f/link"), &st) == 0 && S_ISLNK(st.st_mode));
+  CHECK(clonefile(c, in_dir("copy-f"), 0) == -1 && errno == EEXIST);
 }
 
 static void devices(void) {
@@ -299,6 +375,144 @@ static _Atomic int signalled;
 static void on_signal(int sig) { signalled = sig; }
 static void on_info(int sig, siginfo_t *info, void *context) { signalled = info->si_signo * 100 + (context != NULL); }
 __attribute__((noinline, noreturn)) static void jump(int with) { longjmp(place, with); }
+typedef struct { sigset_t set; int got[3]; long canary; _Atomic int count; } Waited;
+static void *wait_for_signals(void *p) {
+  Waited *w = p;
+  for (int i = 0; i < 2; i++) { w->got[0] = sigwait(&w->set, w->got + 1 + i); w->count++; }
+  return NULL;
+}
+static _Bool counted(Waited *w, int n) {
+  for (int i = 0; i < 1000 && w->count < n; i++) usleep(5000);
+  return w->count == n;
+}
+static void signals(void) {
+  // A thread that waits for signals gets Darwin's numbers, of a mask of 4 bytes, and before a handler does.
+  static Waited w;
+  signalled = 0;
+  w.canary = -1;
+  sigset_t old, pending;
+  pthread_t t;
+  CHECK(!sigemptyset(&w.set) && !sigaddset(&w.set, SIGUSR1));
+  CHECK(!sigaddset(&w.set, SIGBUS) && !sigaddset(&w.set, SIGURG));
+  CHECK(signal(SIGUSR1, on_signal) != SIG_ERR && !pthread_sigmask(SIG_BLOCK, &w.set, &old));
+  CHECK(!pthread_create(&t, NULL, wait_for_signals, &w));
+  CHECK(!kill(getpid(), SIGUSR1) && counted(&w, 1) && w.got[0] == 0 && w.got[1] == SIGUSR1 && signalled == 0);
+  CHECK(!pthread_kill(t, SIGBUS) && counted(&w, 2) && w.got[2] == SIGBUS && w.canary == -1);
+  if (w.count == 2) pthread_join(t, NULL);
+  // Blocked, it is pending; unblocked, it comes.
+  CHECK(!raise(SIGUSR1) && !signalled && !sigpending(&pending) && pending == 1u << (SIGUSR1 - 1));
+  CHECK(!pthread_sigmask(SIG_SETMASK, &old, NULL) && signalled == SIGUSR1 && !sigpending(&pending) && !pending);
+  int got = 0;
+  CHECK(!pthread_sigmask(SIG_BLOCK, &w.set, NULL) && !kill(getpid(), SIGURG));
+  CHECK(!sigwait(&w.set, &got) && got == SIGURG);
+  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  errno = 0;
+  CHECK(sigaddset(&w.set, 0) == -1 && errno == EINVAL);
+  CHECK(sigdelset(&w.set, NSIG) == -1 && sigismember(&w.set, -1) == -1);
+  signal(SIGUSR1, SIG_DFL);
+}
+// Signals for another thread, which has them for itself. Without the mask or the handler they would end the process.
+typedef struct { sigset_t set; int got, more; _Atomic int step; int pipe[2]; ssize_t red; int error; } Target;
+static _Atomic pthread_t interrupted;
+static void on_interrupt(int sig) { interrupted = pthread_self(); signalled = sig; }
+static _Bool reached(Target *t, int step) {
+  for (int i = 0; i < 2000 && t->step < step; i++) usleep(5000);
+  return t->step >= step;
+}
+static void *busy_first(void *p) {  // in sigwait only after the signals were sent
+  Target *t = p;
+  t->step = 1;
+  while (t->step < 2) usleep(1000);
+  sigwait(&t->set, &t->got);
+  sigwait(&t->set, &t->more);
+  return NULL;
+}
+static void *reads_pipe(void *p) {
+  Target *t = p;
+  char c;
+  t->step = 1;
+  t->red = read(t->pipe[0], &c, 1);
+  t->error = errno;
+  t->step = 2;
+  return NULL;
+}
+static long kept_below(long n) {  // for a while, below the stack pointer, where iOS lets a function keep 128 bytes
+  __asm__("str %0, [sp, #-16]\n mov x9, #500\n 1: subs x9, x9, #1\n b.ne 1b\n ldr %0, [sp, #-16]"
+          : "+r"(n) : : "x9", "cc", "memory");
+  return n;
+}
+static void *keeps_below(void *p) {
+  Target *t = p;
+  t->more = 0;
+  t->step = 1;
+  for (long n = 0; t->step < 2; n++) t->more += kept_below(n) != n;
+  return NULL;
+}
+static void *exits_in_handler(void *p) { ((Target *)p)->step = 1; for (;;) usleep(1000); }
+static void on_exit_thread(int sig) { pthread_exit((void *)(intptr_t)sig); }
+static void signals_for_threads(void) {
+  static Target t;
+  sigset_t old, pending;
+  pthread_t thread = NULL;
+  signalled = 0;
+  sigemptyset(&t.set);
+  sigaddset(&t.set, SIGUSR1);
+  sigaddset(&t.set, SIGUSR2);
+  // To a thread that has them blocked, at once after its start and before it waits; they are pending for it alone.
+  CHECK(!pthread_sigmask(SIG_BLOCK, &t.set, &old) && !pthread_create(&thread, NULL, busy_first, &t));
+  CHECK(!pthread_kill(thread, SIGUSR1) && reached(&t, 1) && !pthread_kill(thread, SIGUSR2));
+  CHECK(!sigpending(&pending) && !pending);
+  t.step = 2;
+  CHECK(!pthread_join(thread, NULL) && t.got + t.more == SIGUSR1 + SIGUSR2);
+  // To the process, of whose threads none takes it: GCD's do not either.
+  dispatch_semaphore_t sent = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ kill(getpid(), SIGUSR1); dispatch_semaphore_signal(sent); });
+  dispatch_semaphore_wait(sent, DISPATCH_TIME_FOREVER);
+  CHECK(!sigpending(&pending) && pending == 1u << (SIGUSR1 - 1) && !sigwait(&t.set, &t.got) && t.got == SIGUSR1);
+  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  // The main thread takes it: its handler runs there.
+  signal(SIGUSR1, on_interrupt);
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ kill(getpid(), SIGUSR1); });
+  for (int i = 0; i < 2000 && !signalled; i++) usleep(5000);
+  CHECK(signalled == SIGUSR1 && interrupted == pthread_self());
+  // A handler runs in the thread that the signal is for, and a call that waits there ends, without SA_RESTART.
+  struct sigaction act = {.sa_handler = on_interrupt};
+  t.step = 0;
+  CHECK(!pipe(t.pipe) && !sigaction(SIGUSR1, &act, NULL));
+  CHECK(!pthread_create(&thread, NULL, reads_pipe, &t) && reached(&t, 1));
+  for (int i = 0; i < 1000 && t.step < 2; i++) { pthread_kill(thread, SIGUSR1); usleep(10000); }
+  CHECK(t.step == 2 && t.red == -1 && t.error == EINTR && interrupted == thread);
+  if (t.step < 2) write(t.pipe[1], "", 1);
+  // One that is ignored is nothing to a thread, and one with SA_RESTART does not end the call.
+  signal(SIGUSR1, SIG_IGN);
+  signal(SIGUSR2, on_interrupt);
+  pthread_join(thread, NULL);
+  t.step = signalled = 0;
+  CHECK(!pthread_create(&thread, NULL, reads_pipe, &t) && reached(&t, 1) && !pthread_kill(thread, SIGUSR1));
+  usleep(20000);
+  CHECK(!pthread_kill(thread, SIGUSR2));
+  for (int i = 0; i < 2000 && !signalled; i++) usleep(5000);
+  CHECK(signalled == SIGUSR2 && interrupted == thread && t.step == 1);
+  CHECK(write(t.pipe[1], "", 1) == 1 && !pthread_join(thread, NULL) && t.red == 1);
+  // Many at once leave the thread's own work and its stack alone.
+  t.step = 0;
+  signal(SIGUSR1, on_interrupt);
+  CHECK(!pthread_create(&thread, NULL, keeps_below, &t) && reached(&t, 1));
+  int refused = 0;
+  for (int i = 0; i < 5000; i++) refused += pthread_kill(thread, i & 1 ? SIGUSR1 : SIGUSR2) != 0;
+  t.step = 2;
+  CHECK(!pthread_join(thread, NULL) && !refused && !t.more);
+  // A handler may end its thread.
+  void *result = NULL;
+  t.step = 0;
+  signal(SIGUSR1, on_exit_thread);
+  CHECK(!pthread_create(&thread, NULL, exits_in_handler, &t) && reached(&t, 1) && !pthread_kill(thread, SIGUSR1));
+  CHECK(!pthread_join(thread, &result) && result == (void *)SIGUSR1);
+  close(t.pipe[0]);
+  close(t.pipe[1]);
+  signal(SIGUSR1, SIG_DFL);
+  signal(SIGUSR2, SIG_DFL);
+}
 static void posix(void) {
   volatile int kept = 1; double volatile d = 1.5;
   int how = setjmp(place);
@@ -373,10 +587,13 @@ int main(void) {
   mkdir(dir, 0755);
   text();
   files();
+  copies();
   devices();
   maths();
   threads();
   images();
+  signals();
+  signals_for_threads();
   posix();
   logging();
   atexit(ended);

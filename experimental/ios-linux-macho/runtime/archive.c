@@ -49,18 +49,47 @@ static bool safe_name(const char *n) {
   }
   return true;
 }
-// Whether a link at `name` (relative to the root) with this target stays inside the root.
+// Whether a link at `name` (relative to the root) with this target stays inside the root. The folders before it are
+// real ones (open_folder), but what the target names may be links themselves, and ".." after one leads out of the
+// folder that it points at, wherever that is: so ".." may only come first.
 static bool safe_link(const char *name, const char *target) {
   if (!*target || *target == '/') return false;
-  int depth = 0;
-  for (const char *p = name; (p = strchr(p, '/')); p++) depth++;
+  int depth = -1;  // of the folder the link is in: "l" is in the root
+  bool named = false;
+  for (const char *p = name; *p;) {
+    const char *e = strchrnul(p, '/');
+    if (e != p && !(e - p == 1 && *p == '.')) depth++;
+    p = *e ? e + 1 : e;
+  }
   for (const char *p = target; *p;) {
     const char *e = strchrnul(p, '/');
-    if (e - p == 2 && !strncmp(p, "..", 2)) { if (--depth < 0) return false; }
-    else if (e != p && !(e - p == 1 && *p == '.')) depth++;
+    if (e - p == 2 && !strncmp(p, "..", 2)) { if (named || --depth < 0) return false; }
+    else if (e != p && !(e - p == 1 && *p == '.')) named = true;
     p = *e ? e + 1 : e;
   }
   return true;
+}
+// Opens the folder that the first n characters of `name` lead to from root, and makes what is missing of it; -1: errno.
+// Each part is opened in the one before it and none may be a link: an entry would go wherever an earlier entry points.
+static int open_folder(int root, const char *name, size_t n) {
+  int at = openat(root, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  for (const char *p = name, *end = name + n; p < end && at >= 0;) {
+    const char *e = memchr(p, '/', (size_t)(end - p));
+    if (!e) e = end;
+    if (e != p && !(e - p == 1 && *p == '.')) {
+      char part[PATH_MAX];
+      snprintf(part, sizeof part, "%.*s", (int)(e - p), p);
+      int next = -1;
+      if (!mkdirat(at, part, 0755) || errno == EEXIST)
+        next = openat(at, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      int why = errno;
+      close(at);
+      errno = why;
+      at = next;
+    }
+    p = e + 1;
+  }
+  return at;
 }
 
 static char *inflate_to(int fd, const uint8_t *in, uint32_t in_len, uint32_t method, uint32_t size, uint32_t crc, const char *name) {
@@ -101,7 +130,7 @@ static char *inflate_to(int fd, const uint8_t *in, uint32_t in_len, uint32_t met
   return got != size || sum != crc ? say("%s is damaged (checksum)", name) : NULL;
 }
 
-static char *unzip_entry(Bytes z, const uint8_t *c, const char *name, const char *dir) {
+static char *unzip_entry(Bytes z, const uint8_t *c, const char *name, int root) {
   uint32_t flags = u16(c + 8), method = u16(c + 10), crc = u32(c + 16), clen = u32(c + 20), size = u32(c + 24), off = u32(c + 42);
   uint32_t mode = u32(c + 38) >> 16;
   if (flags & 1) return say("%s is encrypted with a password", name);
@@ -109,30 +138,31 @@ static char *unzip_entry(Bytes z, const uint8_t *c, const char *name, const char
   if (off > z.n || z.n - off < 30 || u32(z.p + off) != 0x04034b50) return say("%s: damaged entry", name);
   size_t data = (size_t)off + 30 + u16(z.p + off + 26) + u16(z.p + off + 28);
   if (data > z.n || clen > z.n - data) return say("%s runs past the end of the archive", name);
-  char path[PATH_MAX];
-  if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) return say("%s: name too long", name);
-  size_t len = strlen(path);
-  if (path[len - 1] == '/') { path[len - 1] = 0; return apx_mkdirs(path) ? say("cannot create %s: %s", path, strerror(errno)) : NULL; }
-  char *slash = strrchr(path, '/');
-  *slash = 0;
-  if (apx_mkdirs(path)) return say("cannot create %s: %s", path, strerror(errno));
-  *slash = '/';
-  if (S_ISLNK(mode)) {
-    if (size >= 1024) return say("%s: link too long", name);
+  const char *slash = strrchr(name, '/'), *last = slash ? slash + 1 : name;
+  int dir = open_folder(root, name, (size_t)(last - name));
+  if (dir < 0 && (errno == ENOTDIR || errno == ELOOP))
+    return say("%s goes through something that is not a folder", name);
+  if (dir < 0) return say("cannot create %s: %s", name, strerror(errno));
+  char *err = NULL, target[1024] = {0};
+  if (S_ISLNK(mode) && *last) {
     int mem = memfd_create("link", MFD_CLOEXEC);
-    char *err = mem < 0 ? say("memfd: %s", strerror(errno)) : inflate_to(mem, z.p + data, clen, method, size, crc, name);
-    char target[1024] = {0};
+    if (size >= sizeof target) err = say("%s: link too long", name);
+    else if (mem < 0) err = say("memfd: %s", strerror(errno));
+    else err = inflate_to(mem, z.p + data, clen, method, size, crc, name);
     if (!err && pread(mem, target, size, 0) != (ssize_t)size) err = say("%s: cannot read link", name);
     if (mem >= 0) close(mem);
-    if (err) return err;
-    if (strlen(target) != size || !safe_link(name, target)) return say("%s links outside the archive", name);
-    return symlink(target, path) ? say("cannot create %s: %s", path, strerror(errno)) : NULL;
+    if (!err && (strlen(target) != size || !safe_link(name, target))) err = say("%s links outside the archive", name);
+    if (!err && symlinkat(target, dir, last)) err = say("cannot create %s: %s", name, strerror(errno));
+  } else if (*last) {
+    // O_EXCL and O_NOFOLLOW: an entry can neither replace an earlier one nor write through a link.
+    int fd = openat(dir, last, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode & 0111 ? 0755 : 0644);
+    if (fd < 0)
+      err = errno == EEXIST ? say("%s is in the archive twice", name)
+                            : say("cannot create %s: %s", name, strerror(errno));
+    else err = inflate_to(fd, z.p + data, clen, method, size, crc, name);
+    if (fd >= 0 && close(fd) && !err) err = say("cannot write %s: %s", name, strerror(errno));
   }
-  // O_EXCL and O_NOFOLLOW: an entry can neither replace an earlier one nor write through a link.
-  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode & 0111 ? 0755 : 0644);
-  if (fd < 0) return errno == EEXIST ? say("%s is in the archive twice", name) : say("cannot create %s: %s", path, strerror(errno));
-  char *err = inflate_to(fd, z.p + data, clen, method, size, crc, name);
-  if (close(fd) && !err) err = say("cannot write %s: %s", path, strerror(errno));
+  close(dir);
   return err;
 }
 
@@ -145,11 +175,16 @@ char *apx_unzip(const char *zip, const char *dir) {
   close(fd);
   if (z.p == MAP_FAILED) return say("cannot map %s", zip);
   char *err = NULL;
+  int root = -1;
   size_t end = z.n - 22, low = z.n > 65557 ? z.n - 65557 : 0;
   while (u32(z.p + end) != 0x06054b50) { if (end == low) { err = say("%s is not a zip archive", zip); goto out; } end--; }
   uint32_t count = u16(z.p + end + 10), clen = u32(z.p + end + 12), coff = u32(z.p + end + 16);
   if (count == 0xffff || coff == 0xffffffff) { err = say("%s is a zip64 archive, which is not supported", zip); goto out; }
   if (coff > end || clen > end - coff) { err = say("%s: damaged directory", zip); goto out; }
+  if (apx_mkdirs(dir) || (root = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) < 0) {
+    err = say("cannot create %s: %s", dir, strerror(errno));
+    goto out;
+  }
   uint64_t total = 0;
   const uint8_t *c = z.p + coff, *stop = c + clen;
   for (uint32_t i = 0; i < count && !err; i++) {
@@ -162,10 +197,11 @@ char *apx_unzip(const char *zip, const char *dir) {
     total += u32(c + 24);
     if (strlen(name) != nlen || !safe_name(name)) err = say("%s holds an unsafe path: %s", zip, name);
     else if (total > (8ull << 30)) err = say("%s unpacks to more than 8 GB", zip);
-    else if (strncmp(name, "__MACOSX/", 9)) err = unzip_entry(z, c, name, dir);
+    else if (strncmp(name, "__MACOSX/", 9)) err = unzip_entry(z, c, name, root);
     c += 46 + nlen + more;
   }
 out:
+  if (root >= 0) close(root);
   munmap((void *)z.p, z.n);
   return err;
 }
@@ -258,6 +294,53 @@ char *apx_zip_dirs(const char *zip, const char *root, const char *const *names, 
   if (w.err) unlink(tmp);
   else *bytes = size;
   return w.err;
+}
+
+// The new folders are made in full beside the old ones, on the same disk, and then only renamed: a bad archive or a
+// full disk changes nothing, and a rename that fails takes back those before it.
+char *apx_unzip_dirs(const char *zip, const char *root, const char *const *names) {
+  enum { MOST = 8 };
+  char *work = say("%s/.import-XXXXXX", root), *in = NULL, *out = NULL, *err = NULL;
+  char *live[MOST] = {0}, *fresh[MOST] = {0}, *old[MOST] = {0};
+  bool moved[MOST] = {0}, any = false;
+  int n = 0;
+  if (!mkdtemp(work)) err = say("cannot write to %s: %s", root, strerror(errno));
+  in = say("%s/new", work);
+  out = say("%s/old", work);
+  if (!err && (apx_mkdirs(in) || apx_mkdirs(out))) err = say("cannot write to %s: %s", root, strerror(errno));
+  if (!err) err = apx_unzip(zip, in);
+  for (; n < MOST && names[n]; n++) {
+    struct stat s;
+    live[n] = say("%s/%s", root, names[n]);
+    fresh[n] = say("%s/%s", in, names[n]);
+    old[n] = say("%s/%s", out, names[n]);
+    if (err) continue;
+    if (!lstat(fresh[n], &s) && S_ISDIR(s.st_mode)) { any = true; continue; }
+    err = apx_remove_tree(fresh[n]);  // it has none of this name: an empty one
+    if (!err && mkdir(fresh[n], 0755)) err = say("cannot write to %s: %s", root, strerror(errno));
+  }
+  if (!err && !any) err = say("not an app container archive (no Documents, Library or tmp at its top): %s", zip);
+  for (int i = 0; i < n && !err; i++) {
+    moved[i] = !rename(live[i], old[i]);
+    if ((moved[i] || errno == ENOENT) && !rename(fresh[i], live[i])) continue;
+    err = say("cannot replace %s: %s", live[i], strerror(errno));
+    for (int k = i; k >= 0; k--) {
+      if (k < i && rename(live[k], fresh[k])) continue;
+      if (moved[k]) moved[k] = rename(old[k], live[k]) != 0;
+    }
+  }
+  if (err) {  // what is in `out` now could not be put back, and is the only copy
+    free(apx_remove_tree(in));
+    if (rmdir(out) && (errno == ENOTEMPTY || errno == EEXIST)) {
+      char *why = err;
+      err = say("%s; the old data is in %s", why, out);
+      free(why);
+    }
+    else rmdir(work);
+  } else free(apx_remove_tree(work));
+  for (int i = 0; i < n; i++) { free(live[i]); free(fresh[i]); free(old[i]); }
+  free(work); free(in); free(out);
+  return err;
 }
 
 // ---- Bundles ----

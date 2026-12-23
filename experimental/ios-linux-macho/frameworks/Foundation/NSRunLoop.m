@@ -147,7 +147,7 @@ NSRunLoop *APXRunLoopOfThread(NSThread *t) {
 - (NSRunLoopMode)currentMode { return _mode ?: _main ? NSDefaultRunLoopMode : nil; }
 
 - (void)_apxWake {
-  if (_main) { _wakes++; apx_run_loop_wake(); return; }
+  if (_main) { apx_run_loop_wake(); return; }
   pthread_mutex_lock(&_lock);
   _wakes++;
   pthread_cond_signal(&_cond);
@@ -324,17 +324,23 @@ static BOOL fire_due(NSRunLoop *l, double *next) {  // next: when the next timer
   [due release];
   return due != nil;
 }
-// One turn; YES when a source was handled.
-static BOOL turn(NSRunLoop *l, double limit, BOOL one) {
-  unsigned wakes = l->_wakes;
+static unsigned wakes_of(NSRunLoop *l) {
+  if (l->_main) return apx_run_loop_wakes();
+  pthread_mutex_lock(&l->_lock);
+  unsigned n = l->_wakes;
+  pthread_mutex_unlock(&l->_lock);
+  return n;
+}
+// One turn; YES when a source was handled. It does not wait when the loop was woken since it had `wakes`.
+static BOOL turn(NSRunLoop *l, double limit, BOOL one, unsigned wakes) {
   tell_turn(l);
   if (l->_main) {
     if (run_sources(l, one)) return YES;
-    if (wakes != l->_wakes) return NO;  // stopped by an observer, perhaps
+    if (wakes != wakes_of(l)) return NO;  // stopped by an observer, perhaps
     l->_told = YES;
     unsigned blocks = apx_loop_main_blocks();  // GCD's main queue is a source too
     l->_served = NO;
-    if (!apx_run_loop_pass() && apx_run_loop(limit, 1)) apx_run_loop_pass();
+    if (!apx_run_loop_pass() && apx_run_loop_since(wakes, limit, 1)) apx_run_loop_pass();
     l->_told = l->_waiting = NO;
     return l->_served || blocks != apx_loop_main_blocks();
   }
@@ -371,8 +377,10 @@ static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL o
   tell(l, kCFRunLoopEntry);
   CFRunLoopRunResult r = 0;
   while (!r) {
+    unsigned wakes = wakes_of(l);  // before the look at `_stops`, and turn's at the sources
+    if (l->_stops != stops) { r = kCFRunLoopRunStopped; break; }
     void *pool = objc_autoreleasePoolPush();
-    BOOL source = turn(l, limit, one);
+    BOOL source = turn(l, limit, one, wakes);
     objc_autoreleasePoolPop(pool);
     if (source && one) r = kCFRunLoopRunHandledSource;
     else if (l->_stops != stops) r = kCFRunLoopRunStopped;

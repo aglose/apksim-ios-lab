@@ -12,6 +12,7 @@ import os
 import pathlib
 import plistlib
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -83,7 +84,17 @@ def main():
                 ("..", [("../evil", b"x", F)], "unsafe path"), ("inner ..", [("a/../../evil", b"x", F)], "unsafe path"),
                 ("absolute", [("/evil", b"x", F)], "unsafe path"), ("absolute link", [("l", b"/etc", L)], "outside"),
                 ("escaping link", [("a/l", b"../../x", L)], "outside"), ("through a link", [("l", b".", L), ("l", b"x", F)], "twice"),
-                ("down through a link", [("d", b"..", L)], "outside"), ("twice", [("a", b"1", F), ("a", b"2", F)], "twice")):
+                ("down through a link", [("d", b"..", L)], "outside"),
+                ("twice", [("a", b"1", F), ("a", b"2", F)], "twice"),
+                # ".." means the folder above what a link points at, not the one above the link.
+                ("up after a link", [("A", b".", L), ("B", b"A/..", L), ("B/evil", b"x", F)], "outside"),
+                ("up after a folder", [("a/b/f", b"x", F), ("l", b"a/b/../..", L)], "outside"),
+                ("a link made through a link", [("A", b".", L), ("A/x", b"..", L), ("x/evil", b"x", F)],
+                 "not a folder"),
+                ("a file through a link", [("a/f", b"x", F), ("l", b"a", L), ("l/g", b"x", F)], "not a folder"),
+                ("a folder through a link", [("a/l", b"..", L), ("a/l/b/", b"", 0o40755)], "not a folder"),
+                ("a link in ./", [("./l", b"..", L)], "outside"), ("a link in a//", [("a//l", b"../..", L)], "outside"),
+                ("through a file", [("a", b"x", F), ("a/b", b"x", F)], "not a folder")):
             rc, text, out = unzip(entries)
             check(what, rc == 1 and message in text, f"{rc} {text}")
         good = [("a/b", b"hello" * 100, F)]
@@ -110,6 +121,41 @@ def main():
         (t / "again").mkdir()
         rc, text = run("unzip", t / "export.zip", t / "again")
         check("import", rc == 0 and (t / "again/Documents/a/notes.txt").read_bytes() == b"n" * 5000 and (t / "again/Documents/inside").is_symlink(), text)
+
+        # Importing replaces three folders, or none of them.
+        def tree(at):
+            return {str(p.relative_to(at)): os.readlink(p) if p.is_symlink() else p.is_file() and p.read_bytes()
+                    for p in at.rglob("*")}
+
+        def below(files, *folders):
+            return {k: v for k, v in files.items() if k.startswith(folders)}
+
+        def import_(entries, *fails):
+            box = t / f"box{next(n)}"
+            shutil.copytree(data, box, symlinks=True)
+            before = tree(box)
+            rc, text = run("import", archive(entries), box, *fails)
+            return rc, text, tree(box), before
+        new = [("Documents/new", b"new", F), ("tmp/", b"", 0o40755)]
+        rc, text, now, before = import_(new)
+        check("import what there is", rc == 0 and now == {"Documents": False, "Documents/new": b"new", "Library": False,
+                                                          "tmp": False}, f"{text} {now}")
+        for what, entries, message in (
+                ("another archive", [("Payload/A.app/A", b"x", F)], "not an app container"),
+                ("a container in a folder", [("backup/Documents/new", b"new", F)], "not an app container"),
+                ("a file of the name", [("Documents", b"x", F)], "not an app container"),
+                ("a link of the name", [("a/f", b"x", F), ("Library", b"a", L)], "not an app container"),
+                ("a bad entry at the end", [*new, ("../evil", b"x", F)], "unsafe path")):
+            rc, text, now, before = import_(entries)
+            check(f"import {what}", rc == 1 and message in text and now == before, f"{text} {now}")
+        for at in range(1, 7):  # each folder moves away and its successor in: six renames
+            rc, text, now, before = import_(new, at)
+            check(f"import: rename {at} fails", rc == 1 and "cannot replace" in text and now == before, f"{text} {now}")
+        rc, text, now, before = import_(new, 4, 7)  # Library's successor, and then the way back of Documents
+        kept = {k.split("/old/", 1)[1]: v for k, v in now.items() if "/old/" in k}
+        check("import: what cannot be put back is kept", rc == 1 and "the old data is in" in text and
+              kept == below(before, "Documents") and
+              below(now, "Library", "tmp") == below(before, "Library", "tmp"), f"{text} {now}")
 
         # Property lists.
         d = {"Before": [1, {"Name": "inner"}], "Name": "Ünï & <x>", "Long": "y" * 300, "Number": 5, "After": {"Name": "later"}}
@@ -152,6 +198,36 @@ def main():
                            ("past the address space", (b"__DATA", 0, 2 ** 64 - 4096)), ("past the file", (b"__TEXT", 2, 2 ** 63))):
             rc, text = segment(*args)
             check(what, rc == 1 and "damaged" in text, text)
+
+        # A library with nothing but re-exports and one import: `names` is the table of names, and starts with its name.
+        def library(exports, names=b"\0"):
+            nodes, trie = {}, b""
+            for _ in range(3):  # until the offsets fit
+                trie = b"\0" + bytes([len(exports)]) + b"".join(k + b"\0" + bytes([nodes.get(k, 0)]) for k in exports)
+                for k, other in exports.items():
+                    nodes[k] = len(trie)
+                    node = b"\x08\0" + other + b"\0" if other else b"\0\x10"  # another name's, or something at 16
+                    trie += bytes([len(node)]) + node + b"\0"
+            fixups = struct.pack("<7I", 0, 28, 32, 36, 1, 1, 0) + struct.pack("<2I", 0, 0xfe) + names
+            fixups += b"\0" * (-len(fixups) % 8)
+            cmds = b""
+            for name, at, size in ((b"__TEXT", 0, 0x4000), (b"__LINKEDIT", 0x4000, len(fixups + trie))):
+                cmds += struct.pack("<2I16s4Q4I", 0x19, 72, name, at, 0x4000, at, size, 5, 5, 0, 0)
+            cmds += struct.pack("<4I", 0x80000034, 16, 0x4000, len(fixups))
+            cmds += struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
+            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 4, len(cmds), 0, 0)
+            p = t / "library"
+            p.write_bytes((header + cmds).ljust(0x4000, b"\0") + fixups + trie)
+            return run("macho", 1, 1, p)
+        for what, exports, found in (("a name of its own", {b"_main": b""}, True),
+                                     ("another name", {b"_main": b"_a", b"_a": b"_b", b"_b": b""}, True),
+                                     ("two names of each other", {b"_main": b"_a", b"_a": b"_main"}, False),
+                                     ("names of each other", {b"_main": b"_a", b"_a": b"_b", b"_b": b"_a"}, False)):
+            rc, text = library(exports)
+            check(f"re-export: {what}", rc == 0 and ("_main found" if found else "_main not found") in text, text)
+        for name, gap in ((b"_kThing\0", "constant kThing"), (b"_\0kThing\0", ""), (b"\0kThing\0", ""), (b"\0", "")):
+            rc, text = library({b"_main": b""}, name)
+            check(f"an import called {name}", rc == 0 and text.endswith(f"gap: {gap}".strip()), text)
         jobs = os.cpu_count() or 2
         fixtures = []
         for f in ("DemoApp", "MultiScreenApp"):

@@ -564,7 +564,7 @@ static int sh_pthread_create(pthread_t *t, const DarwinAttr *attr, void *(*fn)(v
   pthread_attr_init(&a);
   if (attr && attr->detached) pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
   if (attr && attr->stack) pthread_attr_setstacksize(&a, attr->stack < 262144 ? 262144 : attr->stack);
-  int r = pthread_create(t, &a, thread_main, s);
+  int r = apx_thread_create(t, &a, thread_main, s);
   pthread_attr_destroy(&a);
   if (r) free(s);
   return to_darwin(r);

@@ -89,7 +89,31 @@ def build():
     subprocess.run([str(c) for c in [*link, "-e", "_main", "-o", bare / "NoImports", DIR / "bare.o"]], check=True)
     (bare / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NoImports</string>'
                                      "<key>CFBundleIdentifier</key><string>dev.apksim.noimports</string></dict></plist>")
+    build_siblings(cc, link)
     print(f"built {app}")
+
+
+def build_siblings(cc, link):
+    """Siblings.app, whose framework One finds Two beside it; and Outside.app, where Two is next to the bundle."""
+    for name, path, status in (("Siblings", "@loader_path/../Two.framework/Two", 7),
+                               ("Outside", "@loader_path/../../../Two", 8)):
+        own = DIR / f"{name}.app"
+        one = own / "Frameworks/One.framework/One"
+        two = pathlib.Path(os.path.normpath(one.parent / path.split("/", 1)[1]))
+        source = DIR / "siblings.c"
+        for part, out, text, args in (
+                ("two", two, f"int two(void) {{ return {status}; }}", ["-dylib", "-install_name", path]),
+                ("one", one, "int two(void); int one(void) { return two(); }",
+                 ["-dylib", "-install_name", "@rpath/One.framework/One", two]),
+                ("main", own / name, "int one(void); int main(void) { return one(); }",
+                 ["-e", "_main", "-rpath", "@executable_path/Frameworks", one])):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(text + "\n")
+            subprocess.run([str(c) for c in [*cc, "-c", source, "-o", DIR / f"{part}.o"]], check=True)
+            subprocess.run([str(c) for c in [*link, *args, "-o", out, DIR / f"{part}.o"]], check=True)
+        (own / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key>'
+                                        f"<string>{name}</string><key>CFBundleIdentifier</key>"
+                                        f"<string>dev.apksim.{name.lower()}</string></dict></plist>")
 
 
 def build_cxx(b, cc, link):
@@ -148,7 +172,8 @@ def run():
     if "-v" in sys.argv:
         print(text)
     for name in CHECKS:
-        rc, text = launch(app=DIR / f"{name}.app")
+        overwrite_freed = {"MALLOC_PERTURB_": "165"} if name == "StressCheck" else {}
+        rc, text = launch(app=DIR / f"{name}.app", **overwrite_freed)
         check(name, rc == 0 and " 0 failed" in text and "gap:" not in text, f"status {rc}\n{text}")
     for name, kind, wants in CRASHES:
         rc, text = launch(app=DIR / f"{name}.app", HOSTCHECK_CRASH=kind)
@@ -173,6 +198,11 @@ def run():
         check(f"C++: {kind}", rc == status and in_order(text, wants) and never not in text, f"status {rc}, wanted {status}, {wants} and not {never!r}\n{text}")
     rc, text = launch(app=DIR / "NoImports.app")
     check("an app that imports nothing", rc == 5, f"status {rc}\n{text}")
+    rc, text = launch(app=DIR / "Siblings.app")
+    check("a framework that needs the one beside it", rc == 7, f"status {rc}\n{text}")
+    rc, text = launch(app=DIR / "Outside.app")
+    refused = "One needs @loader_path/../../../Two, which is not in the app's bundle"
+    check("a framework that needs a library outside the bundle", rc == 1 and refused in text, f"status {rc}\n{text}")
     rc, text = launch(app=DIR / "CxxCheck.app", APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")
     check("C++ without the library", rc == 1 and "needs the C++ library, and this installation of the runner has no /nowhere/libc++.1.dylib" in text, f"status {rc}\n{text}")
     rc, text = launch(APKSIM_IOS_CXX="/nowhere/libc++.1.dylib")

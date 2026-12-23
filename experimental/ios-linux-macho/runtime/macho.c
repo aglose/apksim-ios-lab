@@ -58,6 +58,18 @@ static int64_t sleb(const uint8_t **p, const uint8_t *end) {
   BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
 }
 
+// The symbol that an export of another name stands for, which may be one again. Names that stand for each other have no
+// end: a chain gives up at 16, and a file whose chains branch at every image is damaged.
+static __thread int following, followed;
+static void *follow(ApxImage *img, const char *other) {
+  if (!following) followed = 0;
+  if (following == 16) return NULL;
+  if (++followed > 10000) BAD("%s: damaged: its exports are other names of each other", img->path);
+  following++;
+  void *a = apx_find_symbol(other);
+  following--;
+  return a;
+}
 void *apx_image_export(ApxImage *img, const char *symbol) {
   if (!img->exports || !img->exports_size) return NULL;
   const uint8_t *start = img->exports, *end = start + img->exports_size, *p = start;
@@ -72,7 +84,7 @@ void *apx_image_export(ApxImage *img, const char *symbol) {
         uleb(&p, end);
         const char *other = (const char *)p;
         if (!memchr(p, 0, (size_t)(end - p))) return NULL;
-        return *other && strcmp(other, symbol) ? apx_find_symbol(other) : NULL;
+        return *other && strcmp(other, symbol) ? follow(img, other) : NULL;
       }
       uint64_t off = uleb(&p, end);
       if ((flags & 3) == 2) return (void *)off;  // absolute
@@ -157,7 +169,7 @@ static bool looks_like_constant(const char *s) {
   static const char *const ends[] = {"Notification", "Key", "Name", "Domain", "Mode", "Identifier", "Attribute",
                                      "AttributeName", "Type", "Exception", "Trait", "Style", "Scheme", "Option"};
   size_t n = strlen(s);
-  if (s[1] == 'k' && s[2] >= 'A' && s[2] <= 'Z') return true;
+  if (n > 2 && s[1] == 'k' && s[2] >= 'A' && s[2] <= 'Z') return true;
   if (strncmp(s, "_NS", 3) && strncmp(s, "_UI", 3) && strncmp(s, "_AV", 3) && strncmp(s, "_CA", 3)) return false;
   for (size_t i = 0; i < sizeof ends / sizeof *ends; i++) {
     size_t k = strlen(ends[i]);
@@ -165,11 +177,12 @@ static bool looks_like_constant(const char *s) {
   }
   return false;
 }
+static const char *plain(const char *name) { return name + (*name == '_'); }  // as in the source; a name can be empty
 static void *constant_named(const char *name) {
   void *cls = apx_find_symbol("___CFConstantStringClassReference");
   if (!cls) return NULL;
   struct { void *isa; uint64_t flags; const char *s; uint64_t n; } *str = malloc(sizeof *str);
-  char *copy = strdup(name + 1);
+  char *copy = strdup(plain(name));
   *str = (typeof(*str)){cls, 0x7c8, copy, strlen(copy)};
   void **var = malloc(sizeof *var);
   *var = str;
@@ -184,7 +197,7 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!a) a = apx_find_symbol(name);
   if (!a) a = apx_image_export(img, name);  // not in the list yet
   if (!a && ordinal > 0 && ordinal == img->gnu_cxx)
-    BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, name + 1);
+    BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, plain(name));
   if (a || weak) return a;
   if (!strcmp(name, "__tlv_bootstrap")) { extern void apx_tlv_get(void); return (void *)apx_tlv_get; }
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
@@ -193,16 +206,16 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!strncmp(name, "_OBJC_EHTYPE_$_", 15)) return apx_ehtype_symbol(name + 15);
   if (!img->is_app) {
     char line[300];
-    snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", name + 1);
+    snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", plain(name));
     apx_log(line);
   }
   if (looks_like_constant(name)) {
     char what[300];
-    snprintf(what, sizeof what, "constant %s", name + 1);
+    snprintf(what, sizeof what, "constant %s", plain(name));
     apx_gap(what);
     return constant_named(name);
   }
-  return apx_thunk_missing(strdup(name + 1));
+  return apx_thunk_missing(strdup(plain(name)));
 }
 
 // ---- Chained fixups ----
@@ -396,22 +409,35 @@ static void note_section(ApxImage *img, const Section *s) {
 }
 
 static bool exists(const char *p) { return !access(p, R_OK); }
+// The file at `rest` below the folder, or NULL. A path that goes up (@loader_path/../Other.framework/Other) must still
+// end in the bundle.
+static char *file_below(const char *folder, const char *rest, const char *bundle) {
+  char *out = NULL;
+  if (asprintf(&out, "%s%s", folder, rest) < 0) return NULL;
+  bool ok = exists(out);
+  if (ok && strstr(rest, "/..")) {
+    char *real = realpath(out, NULL), *top = realpath(bundle, NULL);
+    size_t n = top ? strlen(top) : 0;
+    ok = real && top && !strncmp(real, top, n) && real[n] == '/';
+    free(real);
+    free(top);
+  }
+  if (ok) return out;
+  free(out);
+  return NULL;
+}
 // @rpath, @executable_path and @loader_path inside the bundle; NULL for the system's libraries.
 static char *dependency_path(const char *name, const char *loader) {
   if (name[0] != '@') return NULL;
-  const char *bundle = apx_param("bundlePath");
-  char *dir = strdup(loader), *slash = strrchr(dir, '/');
+  const char *bundle = apx_param("bundlePath"), *rest = strchr(name, '/');
+  if (!rest || !bundle) return NULL;
+  char *dir = strdup(loader), *slash = strrchr(dir, '/'), *frameworks = NULL, *out = NULL;
   if (slash) *slash = 0;
-  const char *rest = strchr(name, '/');
-  if (!rest || !bundle || strstr(rest, "/../")) { free(dir); return NULL; }
-  const char *fmts[] = {"%s/Frameworks%s", "%s%s"};
-  char *out = NULL;
-  for (int i = 0; i < 2 && !out; i++) {
-    if (asprintf(&out, fmts[i], bundle, rest) < 0) out = NULL;
-    if (out && !exists(out)) { free(out); out = NULL; }
-  }
-  if (!out && !strncmp(name, "@loader_path", 12) && asprintf(&out, "%s%s", dir, rest) > 0 && !exists(out)) { free(out); out = NULL; }
+  if (!strncmp(name, "@loader_path/", 13)) out = file_below(dir, rest, bundle);
+  if (!out && asprintf(&frameworks, "%s/Frameworks", bundle) > 0) out = file_below(frameworks, rest, bundle);
+  if (!out) out = file_below(bundle, rest, bundle);
   free(dir);
+  free(frameworks);
   return out;
 }
 
@@ -430,7 +456,7 @@ static ApxImage *cxx_library(const char *needed_by) {
 
 #ifdef APX_FUZZ
 void apx_load_reset(void);
-void apx_load_reset(void) { current = NULL; apx_main_image = NULL; }
+void apx_load_reset(void) { current = NULL; apx_main_image = NULL; following = 0; }
 #endif
 
 ApxImage *apx_image_load(const char *path, bool is_app) {

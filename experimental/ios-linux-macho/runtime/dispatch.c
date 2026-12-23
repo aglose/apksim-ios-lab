@@ -166,10 +166,15 @@ static void run_item(Item **at) {
   in_main_queue -= gcd;
   pthread_mutex_lock(&main_lock);
 }
-int apx_run_loop(double until, int once) {
+unsigned apx_run_loop_wakes(void) {
+  pthread_mutex_lock(&main_lock);
+  unsigned n = wakes;
+  pthread_mutex_unlock(&main_lock);
+  return n;
+}
+int apx_run_loop_since(unsigned seen, double until, int once) {
   int handled = 0;
   pthread_mutex_lock(&main_lock);
-  unsigned seen = wakes;
   for (;;) {
     double now = apx_now(), next = until;
     int before = handled;
@@ -207,6 +212,7 @@ int apx_run_loop(double until, int once) {
   pthread_mutex_unlock(&main_lock);
   return handled;
 }
+int apx_run_loop(double until, int once) { return apx_run_loop_since(apx_run_loop_wakes(), until, once); }
 // One pass of a run loop, without waiting: every timer and item that was ready when it began. A run whose time is over on a
 // busy machine still gets a whole one: else the frame timer, which is due again by then, would keep the rest out.
 int apx_run_loop_pass(void) {
@@ -274,6 +280,7 @@ typedef struct Queue {
   struct Queue *_Atomic target;  // NULL: a global queue
   void *context;
   apx_fn finalizer;
+  Object *object;    // what the app knows it by, as long as there is one
 } Queue;
 struct { void *isa; Queue *impl; char pad[48]; } apx_main_queue;
 typedef struct { void *isa; bool concurrent, inactive; uint8_t qos; int8_t relative; char pad[48]; } Attr;  // apps retain them
@@ -312,7 +319,14 @@ static Object *queue_create(const char *label, const Attr *attr, Queue *target) 
   Queue *q = queue_new(label, attr && attr->concurrent);
   if (attr) { q->qos = attr->qos; q->relative = attr->relative; q->suspended = q->inactive = attr->inactive; }
   if (target && !target->global) q->target = hold(target);
-  return object(cls_queue, q);
+  return q->object = object(cls_queue, q);
+}
+static void queue_dealloc(Object *o, SEL sel) {
+  Queue *q = o->impl;
+  pthread_mutex_lock(&q->lock);
+  if (q->object == o) q->object = NULL;
+  pthread_mutex_unlock(&q->lock);
+  object_dealloc(o, sel);
 }
 static Object *dispatch_queue_create(const char *label, const Attr *attr) { return queue_create(label, attr, NULL); }
 static Object *dispatch_queue_create_with_target(const char *label, const Attr *attr, Object *target) {
@@ -713,6 +727,12 @@ static Source *watched;
 static int watch_wake = -1;  // an eventfd that makes the thread look at the list again
 static void source_ready(Source *s);
 static int source_fd(Source *s) { return s->kind == VNODE ? s->notify : (int)s->handle; }
+static int64_t file_left(int fd) {  // of a regular file to read; -1: something else
+  struct stat st;
+  if (fstat(fd, &st) || !S_ISREG(st.st_mode)) return -1;
+  off_t at = lseek(fd, 0, SEEK_CUR);
+  return st.st_size > at ? st.st_size - at : 0;
+}
 static void *watch_main(void *arg) {
   (void)arg;
   pthread_setname_np(pthread_self(), "gcd-watch");
@@ -727,12 +747,15 @@ static void *watch_main(void *arg) {
     if (!fds || !of) apx_fail(134, "out of memory");
     fds[0] = (struct pollfd){.fd = watch_wake, .events = POLLIN};
     n = 1;
+    int wait = -1;
     for (Source *s = watched; s; s = s->next_watched, n++) {
       of[n] = s;
       fds[n] = (struct pollfd){.fd = source_fd(s), .events = s->kind == WRITE ? POLLOUT : POLLIN};
+      // poll calls a regular file ready at its end too. The source waits until it grows or is rewound, so look again.
+      if (s->kind == READ && !file_left(fds[n].fd)) { fds[n].fd = -1; wait = 50; }
     }
     pthread_mutex_unlock(&watch_lock);
-    if (poll(fds, n, -1) < 0) continue;
+    if (poll(fds, n, wait) < 0) continue;
     uint64_t count;
     if (fds[0].revents && read(watch_wake, &count, sizeof count) < 0) continue;
     for (size_t i = 1; i < n; i++) {
@@ -822,8 +845,8 @@ static int64_t ready_bytes(Source *s) {
   int listening = 0;
   socklen_t len = sizeof listening;
   if (!getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &listening, &len) && listening) return 1;
-  struct stat st;
-  if (!fstat(fd, &st) && S_ISREG(st.st_mode)) { off_t at = lseek(fd, 0, SEEK_CUR); return st.st_size > at ? st.st_size - at : 0; }
+  int64_t left = file_left(fd);
+  if (left >= 0) return left ? left : -1;
   return ioctl(fd, FIONREAD, &n) ? 1 : n;  // 0 at the end
 }
 static void source_dealloc(Object *o, SEL sel) {
@@ -866,7 +889,7 @@ static void source_ended(Source *s) {
 static void source_event(void *p) {
   Source *s = p;
   pthread_mutex_lock(&s->lock);
-  bool ok = !s->cancelled && !s->suspended;
+  bool ok = !s->cancelled && !s->suspended && s->pending;  // nothing pending: the timer was set again since
   if (ok) { s->data = s->pending; s->pending = 0; }
   if (ok && (s->kind == READ || s->kind == WRITE)) {
     int64_t bytes = ready_bytes(s);
@@ -964,7 +987,8 @@ static void dispatch_source_set_timer(Object *o, uint64_t start_at, uint64_t int
   s->armed = false;
   s->pending = 0;
   s->next_at = when(start_at);
-  s->interval = interval && interval != ~0ull && (int64_t)interval > 0 ? (double)(interval < 1000 ? 1000 : interval) / 1e9 : 0;
+  // An interval of 0 is one of a nanosecond on iOS; FOREVER is for one event.
+  s->interval = (int64_t)interval < 0 ? 0 : (double)(interval < 1000 ? 1000 : interval) / 1e9;
   source_arm(s);
   pthread_mutex_unlock(&s->lock);
 }
@@ -1338,7 +1362,7 @@ static void state_dispose(const void *p) { const StateBlock *s = p; _Block_relea
 static void state_invoke(void *p, ...) {
   StateBlock *s = p;
   if (!atomic_load(&s->state->cancelled)) CALL_BLOCK(s->inner);
-  if (atomic_exchange(&s->state->cancelled, atomic_load(&s->state->cancelled) | 2) < 2) dispatch_group_leave(s->state->group);
+  if (atomic_fetch_or(&s->state->cancelled, 2) < 2) dispatch_group_leave(s->state->group);
 }
 static const struct { uintptr_t reserved, size; void (*copy)(void *, const void *); void (*dispose)(const void *); } state_desc = {0, sizeof(StateBlock), state_copy, state_dispose};
 extern void *_NSConcreteStackBlock[];
@@ -1381,7 +1405,15 @@ static unsigned qos_class_self(void) {
 static unsigned qos_class_main(void) { return 0x21; }
 static Object *dispatch_get_current_queue(void) {
   Queue *q = current_queue();
-  return !q || q->main ? (Object *)&apx_main_queue : q->global ? &global_queues[q->slot] : objc_autorelease(object(cls_queue, hold(q)));
+  if (!q) q = DEFAULT_QUEUE;  // a thread that is not GCD's
+  if (q->main) return (Object *)&apx_main_queue;
+  if (q->global) return &global_queues[q->slot];
+  // Apps compare it with the queue they made. When that is gone while its last work runs, a new object takes its place.
+  pthread_mutex_lock(&q->lock);
+  Object *o = q->object;
+  if (!o || !apx_try_retain(o)) o = q->object = object(cls_queue, hold(q));
+  pthread_mutex_unlock(&q->lock);
+  return objc_autorelease(o);
 }
 
 void apx_dispatch_early_init(void) {
@@ -1397,7 +1429,8 @@ void apx_dispatch_init(void) {
   const char *names[] = {"OS_dispatch_queue", "OS_dispatch_queue_static", "OS_dispatch_group", "OS_dispatch_semaphore", "OS_dispatch_source", "OS_object"};
   for (int i = 0; i < 6; i++) {
     *classes[i] = objc_allocateClassPair(root, names[i], 0);
-    if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), i == 4 ? (void *)source_dealloc : (void *)object_dealloc, "v16@0:8");
+    void *dealloc = !i ? (void *)queue_dealloc : i == 4 ? (void *)source_dealloc : (void *)object_dealloc;
+    if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), dealloc, "v16@0:8");
     objc_registerClassPair(*classes[i]);
   }
   ObjcClass *data = objc_lookUpClass("NSData"), *empty;  // the tests' small kit has none

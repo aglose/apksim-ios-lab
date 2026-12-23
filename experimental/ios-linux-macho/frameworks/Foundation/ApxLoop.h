@@ -6,6 +6,10 @@
 void apx_loop_observe(void (*fn)(int waiting));
 unsigned apx_loop_main_blocks(void);  // how many blocks of GCD's main queue have run
 int apx_run_loop_pass(void);  // all that is ready now, without waiting; how many that were
+unsigned apx_run_loop_wakes(void);  // how often the main loop was woken
+// apx_run_loop, but a wake after apx_run_loop_wakes() returned `seen` ends it too. Whoever looks for something to do
+// before the wait asks first: what another thread adds after the look would not be noticed otherwise.
+int apx_run_loop_since(unsigned seen, double until, int once);
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 FOUNDATION_EXPORT NSRunLoop *APXRunLoopOfThread(NSThread *t);

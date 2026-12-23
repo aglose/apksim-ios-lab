@@ -3,11 +3,13 @@
 #undef _FORTIFY_SOURCE
 #include "host.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <iconv.h>
 #include <inttypes.h>
 #include <libgen.h>
+#include <limits.h>
 #include <malloc.h>
 #include <math.h>
 #include <regex.h>
@@ -258,25 +260,113 @@ static int copy_data(int in, int out) {
   }
   return 0;
 }
-enum { COPY_DATA = 8, COPY_EXCL = 1 << 17, COPY_UNLINK = 1 << 21 };
-static int copyfile(const char *from, const char *to, void *state, uint32_t flags) {  // the data and the mode of one file
+// copyfile(3) and clonefile(2). There are no access control lists, no packed (AppleDouble) files and no owner to copy.
+enum {
+  COPY_STAT = 1 << 1, COPY_XATTR = 1 << 2, COPY_DATA = 1 << 3, COPY_ALL = 15, COPY_RECURSIVE = 1 << 15,
+  COPY_CHECK = 1 << 16, COPY_EXCL = 1 << 17, COPY_NOFOLLOW_SRC = 1 << 18, COPY_NOFOLLOW_DST = 1 << 19,
+  COPY_MOVE = 1 << 20, COPY_UNLINK = 1 << 21, COPY_PACKED = 3 << 22, COPY_CLONE = 1 << 24, COPY_CLONE_FORCE = 1 << 25
+};
+static int refuse(int e) { errno = e; return -1; }
+static bool same_file(const struct stat *a, const struct stat *b) {
+  return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+static int copy_attrs(int in, int out) {
+  char all[65536], v[65536];
+  ssize_t n = flistxattr(in, all, sizeof all);
+  for (const char *p = all; p < all + n; p += strlen(p) + 1) {
+    ssize_t k = strncmp(p, "user.", 5) ? -2 : fgetxattr(in, p, v, sizeof v);
+    if (k != -2 && (k < 0 || fsetxattr(out, p, v, (size_t)k, 0)) && errno != EOPNOTSUPP) return -1;
+  }
+  return 0;
+}
+static int fcopyfile(int in, int out, void *state, uint32_t flags) {
   (void)state;
-  struct stat st;
-  int in = open(from, O_RDONLY | O_CLOEXEC);
-  if (in < 0) return -1;
-  if (fstat(in, &st) || S_ISDIR(st.st_mode)) { close(in); errno = EOPNOTSUPP; return -1; }
-  if (flags & COPY_UNLINK) unlink(to);
-  int out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | (flags & COPY_DATA ? O_TRUNC : 0) | (flags & COPY_EXCL ? O_EXCL : 0), st.st_mode & 07777);
-  int r = out < 0 ? -1 : flags & COPY_DATA ? copy_data(in, out) : 0, e = errno;
-  close(in);
-  if (out >= 0) close(out);
-  errno = e;
+  struct stat st, there;
+  if (fstat(in, &st) || fstat(out, &there)) return -1;
+  if (same_file(&st, &there)) return 0;  // it has all of it, and would be emptied below
+  if (flags & COPY_DATA && !S_ISDIR(st.st_mode)) {
+    if (copy_data(in, out)) return -1;
+    if (S_ISREG(there.st_mode) && ftruncate(out, lseek(out, 0, SEEK_CUR))) return -1;  // it was longer before
+  }
+  if (flags & COPY_XATTR && copy_attrs(in, out)) return -1;
+  if (flags & COPY_STAT) {  // last: the rest changes the times. As on iOS, no error
+    struct timespec t[2] = {st.st_atim, st.st_mtim};
+    if (fchmod(out, st.st_mode & 07777) || futimens(out, t)) errno = 0;
+  }
+  return 0;
+}
+static int copy_item(const char *from, const char *to, uint32_t flags, const struct stat *top);
+static int copy_items(const char *from, const char *to, uint32_t flags, const struct stat *top) {  // those of a folder
+  DIR *d = opendir(from);
+  if (!d) return -1;
+  int r = 0;
+  if (flags & COPY_CLONE_FORCE) flags |= COPY_NOFOLLOW_SRC;  // links stay links
+  for (struct dirent *e; !r && (e = readdir(d));) {
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    char *a = NULL, *b = NULL;
+    if (asprintf(&a, "%s/%s", from, e->d_name) < 0 || asprintf(&b, "%s/%s", to, e->d_name) < 0)
+      apx_fail(134, "out of memory");
+    r = copy_item(a, b, flags, top);
+    int saved = errno;
+    free(a);
+    free(b);
+    errno = saved;
+  }
+  int saved = errno;
+  closedir(d);
+  errno = saved;
   return r;
 }
-static int fcopyfile(int from, int to, void *state, uint32_t flags) { (void)state; return flags & COPY_DATA ? copy_data(from, to) : 0; }
+// top: the folder that all of the copy is in, which can be inside the original. NULL: this is the outermost item.
+static int copy_item(const char *from, const char *to, uint32_t flags, const struct stat *top) {
+  struct stat st, there;
+  if ((flags & COPY_NOFOLLOW_SRC ? lstat : stat)(from, &st)) return -1;
+  if (top && same_file(&st, top)) return 0;
+  if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode)) return refuse(EOPNOTSUPP);
+  bool exists = !(flags & COPY_UNLINK || S_ISLNK(st.st_mode) ? lstat : stat)(to, &there);
+  if (exists && same_file(&st, &there)) return flags & COPY_EXCL && !(flags & COPY_UNLINK) ? refuse(EEXIST) : 0;
+  bool whole = S_ISDIR(st.st_mode) && flags & (COPY_RECURSIVE | COPY_CLONE_FORCE);
+  if (whole && exists && !(flags & COPY_EXCL)) return refuse(EOPNOTSUPP);  // iOS merges the two in some way
+  if (flags & COPY_UNLINK && remove(to) && errno != ENOENT) return -1;
+  mode_t mode = (st.st_mode & 07777) | (flags & COPY_STAT ? S_IWUSR : 0);  // for attributes; set right after them
+  if (S_ISLNK(st.st_mode)) {
+    char target[PATH_MAX] = "";
+    if (readlink(from, target, sizeof target - 1) < 0 || symlink(target, to)) return -1;
+    struct timespec t[2] = {st.st_atim, st.st_mtim};
+    if (flags & COPY_STAT && utimensat(AT_FDCWD, to, t, AT_SYMLINK_NOFOLLOW)) errno = 0;
+  } else {
+    int in = open(from, O_RDONLY | O_CLOEXEC), out = -1, r = -1;
+    int follow = flags & COPY_NOFOLLOW_DST ? O_NOFOLLOW : 0;
+    if (in < 0) return -1;
+    if (!S_ISDIR(st.st_mode))
+      out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | follow | (flags & COPY_EXCL ? O_EXCL : 0), mode);
+    else if (!mkdir(to, mode | S_IRWXU) || (errno == EEXIST && !(flags & COPY_EXCL)))
+      out = open(to, O_RDONLY | O_DIRECTORY | O_CLOEXEC | follow);
+    if (out >= 0 && !fstat(out, &there) && !(whole && copy_items(from, to, flags, top ? top : &there)))
+      r = fcopyfile(in, out, NULL, flags);
+    int e = errno;
+    close(in);
+    if (out >= 0 && close(out) && !r) return -1;  // some file systems report a full disk here
+    if (r) return refuse(e);
+  }
+  if (flags & COPY_MOVE) { int e = errno; remove(from); errno = e; }  // as on iOS, no error
+  return 0;
+}
+static int copyfile(const char *from, const char *to, void *state, uint32_t flags) {
+  (void)state;
+  if (!from || (!to && !(flags & COPY_CHECK))) return refuse(EINVAL);
+  if (flags & COPY_CHECK)
+    return flags & COPY_XATTR && sh_listxattr(from, NULL, 0, flags & COPY_NOFOLLOW_SRC ? 1 : 0) > 0 ? COPY_XATTR : 0;
+  if (flags & COPY_RECURSIVE && flags & (COPY_MOVE | COPY_UNLINK | COPY_PACKED)) return refuse(EINVAL);
+  if (flags & COPY_PACKED) return refuse(EOPNOTSUPP);
+  if (flags & (COPY_CLONE | COPY_CLONE_FORCE)) flags |= COPY_ALL | COPY_EXCL | COPY_NOFOLLOW_SRC;
+  return copy_item(from, to, flags, NULL);
+}
 static void *copyfile_state_alloc(void) { return calloc(1, 64); }
 static int copyfile_state_free(void *s) { free(s); return 0; }
-static int clonefile(const char *from, const char *to, uint32_t flags) { (void)flags; return copyfile(from, to, NULL, COPY_DATA | COPY_EXCL); }
+static int clonefile(const char *from, const char *to, uint32_t flags) {  // CLONE_NOFOLLOW 1
+  return copy_item(from, to, COPY_ALL | COPY_EXCL | COPY_CLONE_FORCE | (flags & 1 ? COPY_NOFOLLOW_SRC : 0), NULL);
+}
 
 // ---- Limits and usage ----
 static int limit_of(int d) {
@@ -302,17 +392,57 @@ static int sh_getrusage(int who, struct rusage *out) {
 }
 
 // ---- Signals ----
-// The runner reports crashes itself, so an app's handler does not replace that. It runs when the app raises the signal, and
-// sigaction gives it back, as crash reporters that call the one before theirs expect.
+// The runner reports crashes itself, so an app's handler does not replace that. It runs when the app sends the signal,
+// and sigaction gives it back, as crash reporters that call the one before theirs expect.
+//
+// Masks and sigwait, too, are about the signals that the app sends itself; on iOS nobody else sends it any. Linux's own
+// mask stays as the runner needs it, whose threads take SIGINT, SIGTERM, SIGHUP and SIGUSR2.
+//
+// A signal for another thread is noted in its entry here, and SIGRTMIN has that thread look; or SIGRTMIN + 1, after
+// which waiting calls go on (SA_RESTART). These two run on a stack of their own: Linux would put them right below the
+// thread's stack pointer, where iOS lets code keep 128 bytes.
 typedef struct { void *handler; uint32_t mask; int32_t flags; } DarwinSigaction;
+typedef struct SignalThread {
+  pthread_t id;
+  uint32_t mask, mine, awaited;  // blocked by the thread; pending for it alone; what it is in sigwait for
+  void *stack;
+  void *(*fn)(void *), *arg;
+  struct SignalThread *next;
+} SignalThread;
+enum { SIGNAL_STACK = 1 << 18 };
+static const uint32_t UNBLOCKABLE = 1u << 8 | 1u << 16;  // SIGKILL, SIGSTOP
+// What GCD's threads block: all but these two, SIGPIPE, SIGPROF and what an instruction of the thread itself can raise.
+static const uint32_t GCD_MASK = ~(0x1fd8u | 1u << 16 | 1u << 26);
+static __thread SignalThread *me;  // NULL: a thread of GCD's or of the runner's, with the mask above
+static pthread_mutex_t handlers_lock = PTHREAD_MUTEX_INITIALIZER;  // for the next four, and for all entries
 static DarwinSigaction handlers[32];
-static pthread_mutex_t handlers_lock = PTHREAD_MUTEX_INITIALIZER;
+static SignalThread *threads;      // newest first
+static uint32_t pending;           // for the process
+static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
+static pthread_key_t leaving;
+
+static void deliveries(int how, sigset_t *was) {
+  sigset_t both;
+  sigemptyset(&both);
+  sigaddset(&both, SIGRTMIN);
+  sigaddset(&both, SIGRTMIN + 1);
+  pthread_sigmask(how, &both, was);
+}
+static void lock_signals(sigset_t *was) {  // what comes meanwhile waits, because it needs the lock too
+  deliveries(SIG_BLOCK, was);
+  pthread_mutex_lock(&handlers_lock);
+}
+static void unlock_signals(const sigset_t *was) {
+  pthread_mutex_unlock(&handlers_lock);
+  pthread_sigmask(SIG_SETMASK, was, NULL);
+}
 static int sh_sigaction(int sig, const DarwinSigaction *act, DarwinSigaction *old) {
   if (sig < 1 || sig > 31 || (act && (sig == 9 || sig == 17))) { errno = EINVAL; return -1; }  // SIGKILL, SIGSTOP
-  pthread_mutex_lock(&handlers_lock);
+  sigset_t held;
+  lock_signals(&held);
   DarwinSigaction was = handlers[sig];
   if (act) handlers[sig] = *act;
-  pthread_mutex_unlock(&handlers_lock);
+  unlock_signals(&held);
   if (old) *old = was;
   return 0;
 }
@@ -326,6 +456,7 @@ static int signal_of(int d) {
                                  SIGPROF, SIGWINCH, 0, SIGUSR1, SIGUSR2};
   return d >= 0 && d < 32 && (host[d] || !d) ? host[d] : -1;
 }
+static uint32_t bit_of(int sig) { return sig > 0 && sig < 32 ? 1u << (sig - 1) : 0; }
 static bool handled(int sig) {  // by the app's own handler, called here and now
   DarwinSigaction h;
   if (sig < 1 || sig > 31 || sh_sigaction(sig, NULL, &h) || !h.handler) return false;
@@ -337,23 +468,197 @@ static bool handled(int sig) {  // by the app's own handler, called here and now
   else ((void (*)(int))h.handler)(sig);
   return true;
 }
-static int sh_raise(int sig) { return handled(sig) ? 0 : raise(signal_of(sig)); }
-static int sh_kill(int pid, int sig) { return pid == getpid() && handled(sig) ? 0 : kill(pid, signal_of(sig)); }
-static int sh_pthread_kill(pthread_t t, int sig) { return pthread_equal(t, pthread_self()) && handled(sig) ? 0 : apx_to_darwin(pthread_kill(t, signal_of(sig))); }
-static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {  // kept only to be given back
-  static __thread uint32_t mask;
-  uint32_t was = mask;
-  if (set) mask = how == 1 ? was | *set : how == 2 ? was & ~*set : *set;  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
-  if (old) *old = was;
+static int take(uint32_t set) {  // the first of these that is pending for the thread, or 0; with handlers_lock
+  uint32_t ready = (me->mine | pending) & set;
+  if (!ready) return 0;
+  uint32_t bit = ready & -ready;
+  if (me->mine & bit) me->mine &= ~bit;
+  else pending &= ~bit;
+  return __builtin_ctz(bit) + 1;
+}
+static void take_unblocked(void) {
+  for (int sig = 1; sig;) {
+    sigset_t was;
+    lock_signals(&was);
+    sig = take(~me->mask);
+    unlock_signals(&was);
+    if (sig && !handled(sig)) raise(signal_of(sig));
+  }
+}
+static void on_delivery(int sig, siginfo_t *info, void *context) {
+  (void)sig; (void)info;
+  uint64_t sp = ((const ucontext_t *)context)->uc_mcontext.sp;
+  if (sp - (uint64_t)me->stack < SIGNAL_STACK) return;  // inside a handler: take_unblocked goes on after it
+  int saved = errno;
+  deliveries(SIG_UNBLOCK, NULL);  // now, because a handler may leave with longjmp
+  take_unblocked();
+  errno = saved;
+}
+
+static void enter(SignalThread *t) {  // the calling thread's entry
+  stack_t s = {.ss_size = SIGNAL_STACK};
+  s.ss_sp = t->stack = mmap(NULL, SIGNAL_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  sigaltstack(&s, NULL);
+  pthread_setspecific(leaving, t);
+  me = t;
+  deliveries(SIG_UNBLOCK, NULL);
+}
+static void leave(void *entry) {  // at the thread's end, also after pthread_exit
+  SignalThread *t = entry;
+  sigset_t was;
+  lock_signals(&was);
+  SignalThread **at = &threads;
+  while (*at != t) at = &(*at)->next;
+  *at = t->next;
+  unlock_signals(&was);
+  stack_t none = {.ss_flags = SS_DISABLE};
+  sigaltstack(&none, NULL);
+  munmap(t->stack, SIGNAL_STACK);
+  me = NULL;
+  free(t);
+}
+static void need_entry(void) {
+  if (me) return;
+  SignalThread *t = calloc(1, sizeof *t);
+  t->id = pthread_self();
+  t->mask = GCD_MASK;
+  enter(t);
+  sigset_t was;
+  lock_signals(&was);
+  t->next = threads;
+  threads = t;
+  unlock_signals(&was);
+}
+static void *thread_main(void *entry) {
+  SignalThread *t = entry;
+  enter(t);
+  return t->fn(t->arg);
+}
+int apx_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+  SignalThread *t = calloc(1, sizeof *t);
+  *t = (SignalThread){.mask = me ? me->mask : GCD_MASK, .fn = fn, .arg = arg};
+  sigset_t was;
+  lock_signals(&was);  // others may send it signals as soon as they know of it
+  int error = pthread_create(thread, attr, thread_main, t);
+  if (!error) {
+    t->id = *thread;
+    t->next = threads;
+    threads = t;
+  }
+  unlock_signals(&was);
+  if (error) free(t);
+  return error;
+}
+void apx_signals_init(void) {
+  pthread_key_create(&leaving, leave);
+  struct sigaction a = {.sa_sigaction = on_delivery, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+  sigaddset(&a.sa_mask, SIGRTMIN);  // one at a time: Linux queues these, and would put them all on the stack at once
+  sigaddset(&a.sa_mask, SIGRTMIN + 1);
+  sigaction(SIGRTMIN, &a, NULL);
+  a.sa_flags |= SA_RESTART;
+  sigaction(SIGRTMIN + 1, &a, NULL);
+  need_entry();
+  me->mask = 0;
+}
+
+static int send_to(SignalThread *t, int sig) {  // with handlers_lock
+  void *handler = handlers[sig].handler;
+  bool waits = (t->mask | t->awaited) & bit_of(sig);
+  if (!waits && !handler) return pthread_kill(t->id, signal_of(sig));
+  if (!waits && handler == (void *)1) return 0;  // SIG_IGN
+  t->mine |= bit_of(sig);
+  pthread_cond_broadcast(&arrived);
+  if (!waits) pthread_kill(t->id, handlers[sig].flags & 2 ? SIGRTMIN + 1 : SIGRTMIN);  // fails when enough are queued
+  return 0;
+}
+static int sh_raise(int sig) {
+  // On a GCD thread that keeps the mask it came with, the handler runs all the same: the app did not ask for that mask.
+  if (!me || me->mask == GCD_MASK || !(me->mask & bit_of(sig))) return handled(sig) ? 0 : raise(signal_of(sig));
+  sigset_t was;
+  lock_signals(&was);
+  me->mine |= bit_of(sig);
+  unlock_signals(&was);
+  return 0;
+}
+static int sh_kill(int pid, int sig) {
+  uint32_t bit = bit_of(sig);
+  if (pid != getpid() || !bit) return kill(pid, signal_of(sig));
+  // The calling thread takes it if it can, or else the oldest that can: the main thread, mostly.
+  bool mine = !((me ? me->mask : GCD_MASK) & bit), awaited = false, done;
+  SignalThread *other = NULL;
+  sigset_t was;
+  lock_signals(&was);
+  for (SignalThread *t = threads; t; t = t->next) {
+    awaited |= (t->awaited & bit) != 0;
+    if (!(t->mask & bit)) other = t;
+  }
+  if ((done = awaited || (!mine && !other))) {
+    pending |= bit;
+    pthread_cond_broadcast(&arrived);
+  } else if (!mine && handlers[sig].handler) {
+    done = !send_to(other, sig);
+  }
+  unlock_signals(&was);
+  return done || (mine && handled(sig)) ? 0 : kill(pid, signal_of(sig));
+}
+static int sh_pthread_kill(pthread_t thread, int sig) {
+  if (pthread_equal(thread, pthread_self())) return sh_raise(sig) ? apx_to_darwin(errno) : 0;
+  sigset_t was;
+  lock_signals(&was);
+  SignalThread *t = threads;
+  while (t && !pthread_equal(t->id, thread)) t = t->next;
+  // One without an entry never takes what it blocks.
+  int error = t && bit_of(sig) ? send_to(t, sig) : pthread_kill(thread, bit_of(sig) & GCD_MASK ? 0 : signal_of(sig));
+  unlock_signals(&was);
+  return apx_to_darwin(error);
+}
+static int sh_sigmask(int how, const uint32_t *set, uint32_t *old) {
+  uint32_t mask = me ? me->mask : GCD_MASK, now = mask;
+  // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK
+  if (set) now = (how == 1 ? mask | *set : how == 2 ? mask & ~*set : *set) & ~UNBLOCKABLE;
+  if (old) *old = mask;
+  if (now == mask) return 0;
+  need_entry();
+  sigset_t was;
+  lock_signals(&was);
+  me->mask = now;
+  unlock_signals(&was);
+  take_unblocked();
+  return 0;
+}
+static int sh_sigwait(const uint32_t *set, int *out) {
+  uint32_t of = *set & ~UNBLOCKABLE;
+  need_entry();
+  sigset_t was;
+  lock_signals(&was);
+  me->awaited = of;
+  while (!(*out = take(of))) {
+    if (!(me->mine & ~me->mask)) { pthread_cond_wait(&arrived, &handlers_lock); continue; }
+    me->awaited = 0;
+    unlock_signals(&was);
+    take_unblocked();  // others have handlers that run meanwhile
+    lock_signals(&was);
+    me->awaited = of;
+  }
+  me->awaited = 0;
+  unlock_signals(&was);
   return 0;
 }
 static int sh_sigaltstack(const void *stack, uint64_t *old) { (void)stack; if (old) { old[0] = old[1] = 0; old[2] = 4; } return 0; }  // SS_DISABLE
-static int sh_sigpending(uint32_t *set) { *set = 0; return 0; }
+static int sh_sigpending(uint32_t *set) {
+  sigset_t was;
+  lock_signals(&was);
+  *set = pending | (me ? me->mine : 0);
+  unlock_signals(&was);
+  return 0;
+}
 static int sh_sigemptyset(uint32_t *set) { *set = 0; return 0; }
 static int sh_sigfillset(uint32_t *set) { *set = ~0u; return 0; }
-static int sh_sigaddset(uint32_t *set, int sig) { *set |= 1u << (sig - 1); return 0; }
-static int sh_sigdelset(uint32_t *set, int sig) { *set &= ~(1u << (sig - 1)); return 0; }
-static int sh_sigismember(const uint32_t *set, int sig) { return *set >> (sig - 1) & 1; }
+static int sh_sigaddset(uint32_t *set, int sig) { *set |= bit_of(sig); return bit_of(sig) ? 0 : refuse(EINVAL); }
+static int sh_sigdelset(uint32_t *set, int sig) { *set &= ~bit_of(sig); return bit_of(sig) ? 0 : refuse(EINVAL); }
+static int sh_sigismember(const uint32_t *set, int sig) {
+  return bit_of(sig) ? (*set & bit_of(sig)) != 0 : refuse(EINVAL);
+}
 static const char *sh_strsignal(int sig) { return strsignal(signal_of(sig)); }
 // An app may not start processes. A missing function returns 0, which fork's caller would take for being the child.
 static int not_permitted(void) { errno = EPERM; return -1; }
@@ -668,6 +973,7 @@ const ApxSym apx_syms_system[] = {
     AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
     AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),
     AS("_sigprocmask", sh_sigmask), AS("_pthread_sigmask", sh_sigmask), AS("_sigaltstack", sh_sigaltstack), AS("_sigpending", sh_sigpending),
+    AS("_sigwait", sh_sigwait),
     AS("_sigemptyset", sh_sigemptyset), AS("_sigfillset", sh_sigfillset), AS("_sigaddset", sh_sigaddset), AS("_sigdelset", sh_sigdelset),
     AS("_sigismember", sh_sigismember), AS("_siginterrupt", zero), AS("_strsignal", sh_strsignal), AS("_fork", not_permitted),
     AS("_vfork", not_permitted), AS("_execv", not_permitted), AS("_execve", not_permitted), AS("_execvp", not_permitted), AS("_execl", not_permitted),

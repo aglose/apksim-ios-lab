@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """`restart`: the runner replaces its process, and what is connected to it must not notice, except for the app's fresh start.
+And `import-data`, which must not lose the app's data.
 
   tests/control.py [APP.ipa]        in the arm64 image (../run-dev.sh --exec python3 tests/control.py)
 """
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 RUNNER = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build")) / "apksim-ios-linux"
@@ -73,6 +75,18 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
             pass
         small = stream.frame() if b("redraw") == "ok" else None
         (data / "Documents" / "kept.txt").write_text("kept")
+        saved, wrong = tmp / "saved.zip", tmp / "wrong.zip"
+        with zipfile.ZipFile(wrong, "w") as z:
+            z.writestr("saved/Documents/other.txt", "other")
+        check(b(f"export-data {saved}").startswith("ok "), "export-data")
+        got = b(f"import-data {wrong}")
+        kept = data / "Documents" / "kept.txt"
+        check(got.startswith("error: not an app container") and kept.exists(),
+              "import-data of another archive changes nothing", got)
+        kept.write_text("changed since")
+        got = b(f"import-data {saved}")
+        check(got == "ok" and kept.read_text() == "kept" and (data / "Library" / "Caches").is_dir() and
+              not list(data.glob(".import*")), "import-data brings the data back", got)
         b("appearance dark")
         b("locale de_DE")
         b("location 3,4")

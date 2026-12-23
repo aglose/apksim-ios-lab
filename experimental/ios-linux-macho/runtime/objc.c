@@ -1185,7 +1185,7 @@ id _objc_rootRetain(id o) {
   if (o && !(obj_flags(o) & RT_IMMORTAL)) atomic_fetch_add_explicit(&HDR(o)->rc, 1, memory_order_relaxed);
   return o;
 }
-static int root_try_retain(id o) {
+int apx_try_retain(id o) {
   if (obj_flags(o) & RT_IMMORTAL) return 1;
   if (atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING) return 0;
   uint32_t rc = atomic_load(&HDR(o)->rc);
@@ -1330,7 +1330,7 @@ static void objc_destroyWeak(id *loc) { objc_storeWeak(loc, NULL); }
 static id objc_loadWeakRetained(id *loc) {
   pthread_mutex_lock(&weak_lock);
   id o = *loc;
-  if (o && !root_try_retain(o)) o = NULL;
+  if (o && !apx_try_retain(o)) o = NULL;
   pthread_mutex_unlock(&weak_lock);
   return o;
 }
@@ -1750,7 +1750,7 @@ void apx_objc_init(void) {
   pthread_mutexattr_init(&a);
   pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&rt_lock, &a);
-  pthread_key_create(&pool_key, (void (*)(void *))apx_autorelease_thread_exit);  // the process's first key: an app never sees 0
+  pthread_key_create(&pool_key, (void (*)(void *))apx_autorelease_thread_exit);  // before the app's: none of them is 0
 }
 
 extern void objc_msgSendSuper(void), objc_msgSendSuper2(void);
@@ -1787,7 +1787,7 @@ const ApxSym apx_syms_objc[] = {
     X(objc_copyStruct) X(objc_copyCppObjectAtomic) X(objc_enumerationMutation) X(objc_setEnumerationMutationHandler)
     X(objc_sync_enter) X(objc_sync_exit)
     X(objc_destructInstance) X(object_dispose) X(_objc_rootDealloc) X(_objc_rootRetain) X(_objc_rootRelease)
-    X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)root_try_retain},
+    X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)apx_try_retain},
     X(class_createInstance) X(objc_lookUpClass) X(objc_getClass) X(objc_getMetaClass) {"_objc_getRequiredClass", (void *)objc_getClass}, {"_objc_getFutureClass", (void *)objc_getClass},
     X(objc_setHook_getClass) X(objc_enumerateClasses) X(objc_duplicateClass) X(object_copy) X(object_isClass) X(class_setSuperclass)
     X(class_getVersion) X(class_setVersion) X(class_setIvarLayout) X(class_setWeakIvarLayout) X(_objc_flush_caches)

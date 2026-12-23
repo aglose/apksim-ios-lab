@@ -1,5 +1,6 @@
 // Races: the same calls as the other checks, from several threads at once, for as long as a race needs to show.
 #include "Check.h"
+#include <glob.h>
 
 IMP class_getMethodImplementation(Class, SEL);
 enum { THREADS = 6 };
@@ -268,6 +269,66 @@ static void short_lived(void) {
   CHECK(ran == THREADS * 300 * 3);
 }
 
+// ---- Block objects cancelled at the moment they end ----
+static void cancelled(void) {
+  dispatch_queue_t q = dispatch_queue_create("stress.cancel", NULL);
+  static _Atomic int running;
+  int lost = 0;
+  double end = now_ms() + 800;
+  for (int i = 0; now_ms() < end; i++) @autoreleasepool {
+    running = 0;
+    dispatch_block_t b = dispatch_block_create(0, ^{ running = 1; });
+    dispatch_async(q, b);
+    while (!running) {}
+    for (volatile int wait = i % 64; wait; wait--) {}
+    dispatch_block_cancel(b);
+    dispatch_sync(q, ^{});
+    lost += !dispatch_block_testcancel(b);
+  }
+  CHECK(lost == 0);
+}
+
+// ---- Text drawn while another thread opens fonts ----
+typedef struct ApxFont ApxFont;  // runtime/apx.h
+ApxFont *apx_font(const char *family, int weight, int italic);
+void apx_text_draw(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
+void *cairo_image_surface_create(int format, int width, int height), *cairo_create(void *surface);
+void cairo_destroy(void *cr), cairo_surface_destroy(void *surface);
+static void fonts(void) {
+  glob_t found;
+  if (glob("/usr/share/fonts/truetype/*/*.ttf", 0, NULL, &found) || !found.gl_pathc) {
+    printf("no font files to open\n");
+    return;
+  }
+  ApxFont *font = apx_font("system", 400, 0);
+  uint16_t text[64];
+  for (int i = 0; i < 64; i++) text[i] = i & 1 ? 0x2603 : 'A';  // from two fonts, so that each letter is drawn alone
+  const uint16_t *letters = text;
+  stop = 0;
+  dispatch_group_t g = dispatch_group_create();
+  for (int i = 0; i < THREADS; i++) dispatch_group_async(g, dispatch_get_global_queue(0, 0), ^{
+    void *surface = cairo_image_surface_create(0, 64, 16), *cr = cairo_create(surface);
+    while (!stop) apx_text_draw(cr, font, 12, letters, 64, 0, 12);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+  });
+  // The list of files grows by doubling. A file has as many names as there are ways to write its folder.
+  const char *path = found.gl_pathv[0], *name = strrchr(path, '/');
+  int bad = 0;
+  for (int i = 0; i < 1200; i++) {
+    char other[1024];
+    int at = snprintf(other, sizeof other, "%.*s", (int)(name - path), path);
+    for (int bit = 0; bit < 11; bit++) at += snprintf(other + at, sizeof other - (size_t)at, i >> bit & 1 ? "/." : "/");
+    snprintf(other + at, sizeof other - (size_t)at, "%s", name);
+    usleep(200);  // the others are drawing again
+    bad += !apx_font(other, 400, 0);
+  }
+  stop = 1;
+  dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+  globfree(&found);
+  CHECK(bad == 0);
+}
+
 #define TIMED(f) do { double t_ = now_ms(); f(); printf("%s: %.0f ms\n", #f, now_ms() - t_); fflush(stdout); } while (0)
 int main(void) {
   TIMED(swizzled);
@@ -279,6 +340,8 @@ int main(void) {
   TIMED(hierarchy);
   TIMED(blocked);
   TIMED(timers);
+  TIMED(cancelled);
+  TIMED(fonts);
   main_timers();
   dispatch_main();
 }
