@@ -230,6 +230,11 @@ int main(int argc, char **argv) {
 
     dispatch_source_t sigint_src = watch_signal(SIGINT);
     dispatch_source_t sigterm_src = watch_signal(SIGTERM);
+    dispatch_source_t sighup_src = NULL;
+    struct sigaction hup;
+    if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) {  // not under nohup
+      sighup_src = watch_signal(SIGHUP);
+    }
     if (opt.timeout_sec > 0) {
       pthread_t to_tid;
       if (pthread_create(&to_tid, NULL, timeout_thread_fn, (void *)(intptr_t)opt.timeout_sec) == 0) {
@@ -402,6 +407,7 @@ int main(int argc, char **argv) {
 
     dispatch_source_cancel(sigint_src);
     dispatch_source_cancel(sigterm_src);
+    if (sighup_src) dispatch_source_cancel(sighup_src);
     pthread_mutex_lock(&g_end_lock);
     g_server = NULL;
     g_cleaning_up = true;
