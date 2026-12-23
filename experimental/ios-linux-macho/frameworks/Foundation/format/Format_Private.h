@@ -48,6 +48,9 @@ FOUNDATION_EXPORT const char *APXLangOfData(int loc);  // for the plural rules
 // kind 0: by category (0...5); 'p' or 'd' (display name): that part. Copies into buf.
 FOUNDATION_EXPORT const char *_Nullable APXPluralForm(const char *_Nullable forms, int category, int kind, char *buf, size_t size);
 extern const char *_Nonnull const APXPluralNames[6];
+// A unit's forms at a width (l s n; a width without its own takes the next wider), and a number with the unit.
+FOUNDATION_EXPORT const char *_Nullable APXUnitForms(int loc, char width, const char *unit);
+FOUNDATION_EXPORT NSString *_Nullable APXUnitString(int loc, char width, const char *unit, int category, NSString *number);
 // Appends pattern with {0} and {1} replaced.
 FOUNDATION_EXPORT void APXBufPattern(APXBuf *b, const char *pattern, NSString *a0, NSString *_Nullable a1);
 FOUNDATION_EXPORT NSString *APXPattern(const char *pattern, NSString *a0, NSString *_Nullable a1);

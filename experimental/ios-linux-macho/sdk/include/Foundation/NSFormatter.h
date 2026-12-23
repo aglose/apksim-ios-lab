@@ -24,6 +24,14 @@ typedef NS_ENUM(NSInteger, NSFormattingUnitStyle) {
 - (BOOL)getObjectValue:(out id _Nullable *_Nullable)obj
              forString:(NSString *)string
       errorDescription:(out NSString *_Nullable *_Nullable)error;
+- (BOOL)isPartialStringValid:(NSString *)partialString
+            newEditingString:(NSString *_Nullable *_Nullable)newString
+            errorDescription:(NSString *_Nullable *_Nullable)error;
+- (BOOL)isPartialStringValid:(NSString *_Nonnull *_Nonnull)partialStringPtr
+       proposedSelectedRange:(nullable NSRangePointer)proposedSelRangePtr
+              originalString:(NSString *)origString
+       originalSelectedRange:(NSRange)origSelRange
+            errorDescription:(NSString *_Nullable *_Nullable)error;
 @end
 NS_ASSUME_NONNULL_END
 #endif
