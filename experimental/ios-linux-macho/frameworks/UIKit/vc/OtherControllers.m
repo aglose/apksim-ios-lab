@@ -182,6 +182,24 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 @end
 
 // Items as text rows, "Copy", the app's own activities and a close button.
+@implementation UIActivityItemProvider {  // a value that takes a while to make: -item runs when an activity was chosen
+  id _value;
+}
+- (instancetype)init { return [self initWithPlaceholderItem:nil]; }
+- (instancetype)initWithPlaceholderItem:(id)item {
+  if ((self = [super init])) _placeholderItem = item;
+  return self;
+}
+- (id)item { return _placeholderItem; }
+- (void)main { _value = self.item; }
+- (id)activityViewControllerPlaceholderItem:(UIViewController *)controller { return _placeholderItem; }
+- (id)activityViewController:(UIViewController *)controller itemForActivityType:(UIActivityType)type {
+  _activityType = [type copy];
+  if (!self.finished && !self.executing) [self start];
+  return _value;
+}
+@end
+
 @implementation UIActivityViewController {
   NSArray *_items;
   NSArray<UIActivity *> *_activities;

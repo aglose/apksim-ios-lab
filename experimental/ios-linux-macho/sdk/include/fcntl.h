@@ -1,5 +1,6 @@
 #ifndef APX_FCNTL_H
 #define APX_FCNTL_H
+#include <sys/_s_ifmt.h>
 #include <sys/cdefs.h>
 #include <sys/types.h>
 #define O_RDONLY 0

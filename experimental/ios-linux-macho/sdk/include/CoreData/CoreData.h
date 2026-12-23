@@ -15,7 +15,7 @@ enum {
   NSPersistentStoreOpenError = 134080,
   NSManagedObjectValidationError = 1550,
 };
-@class NSManagedObject, NSManagedObjectContext, NSManagedObjectModel, NSPersistentStoreCoordinator;
+@class NSEntityDescription, NSManagedObject, NSManagedObjectContext, NSManagedObjectModel, NSPersistentStoreCoordinator;
 @interface NSEntityDescription : NSObject
 + (nullable NSEntityDescription *)entityForName:(NSString *)entityName
                          inManagedObjectContext:(NSManagedObjectContext *)context;
@@ -29,6 +29,7 @@ enum {
 - (instancetype)initWithContext:(NSManagedObjectContext *)moc;
 @property (nullable, nonatomic, readonly, assign) NSManagedObjectContext *managedObjectContext;
 @property (nonatomic, readonly) NSManagedObjectID *objectID;
+@property (nonatomic, readonly, strong) NSEntityDescription *entity;
 @end
 @interface NSFetchRequest<__covariant ResultType> : NSObject <NSCopying>
 + (instancetype)fetchRequestWithEntityName:(NSString *)entityName;
