@@ -66,6 +66,8 @@ static NSString *colour(UIImage *image, double x, double y) {
   // The image at the same address has changed
   TRY([self load:@"/changing.png" options:SDWebImageRefreshCached context:nil]);
   SAME(colour(_image, 1, 1), @"ffff0000");
+  // A request joins a download of the same address that is not quite over, and gets its picture
+  while (SDWebImageDownloader.sharedDownloader.currentDownloadCount) usleep(1000);
   [self load:@"/changing.png" options:SDWebImageRefreshCached context:nil];  // the old one at once, and the new one when it is there
   for (int i = 0; i < 500 && ![colour([cache imageFromCacheForKey:at(@"/changing.png").absoluteString], 1, 1) isEqual:@"ff0000ff"]; i++) usleep(20000);
   SAME(colour([cache imageFromCacheForKey:at(@"/changing.png").absoluteString], 1, 1), @"ff0000ff");
