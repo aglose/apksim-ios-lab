@@ -5,7 +5,8 @@
 @implementation ApxDrag
 @end
 
-#pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"  // UICollectionView.m leaves these to this file
+// UICollectionView.m leaves these to this file.
+#pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 
 @implementation UICollectionView (ApxTouch)
 
@@ -13,7 +14,9 @@
 
 - (NSArray<NSIndexPath *> *)indexPathsForSelectedItems { return [_selection copy]; }
 - (BOOL)_apxMaySelect { return self.editing ? self.allowsSelectionDuringEditing : self.allowsSelection; }
-- (BOOL)_apxMaySelectMany { return self.editing ? self.allowsMultipleSelectionDuringEditing : self.allowsMultipleSelection; }
+- (BOOL)_apxMaySelectMany {
+  return self.editing ? self.allowsMultipleSelectionDuringEditing : self.allowsMultipleSelection;
+}
 - (void)_apxSelect:(NSIndexPath *)path {
   if (![_selection containsObject:path]) [_selection addObject:path];
   [self cellForItemAtIndexPath:path].selected = YES;
@@ -224,7 +227,8 @@
            (collectionView:targetIndexPathForMoveOfItemFromOriginalIndexPath:atCurrentIndexPath:toProposedIndexPath:)])
       to = [d collectionView:self targetIndexPathForMoveOfItemFromOriginalIndexPath:g->_from
               atCurrentIndexPath:now toProposedIndexPath:to];
-    else if ([d respondsToSelector:@selector(collectionView:targetIndexPathForMoveFromItemAtIndexPath:toProposedIndexPath:)])
+    else if ([d respondsToSelector:@selector(collectionView:
+                                       targetIndexPathForMoveFromItemAtIndexPath:toProposedIndexPath:)])
       to = [d collectionView:self targetIndexPathForMoveFromItemAtIndexPath:g->_from toProposedIndexPath:to];
   }
   if (to && ![to isEqual:now]) {
@@ -434,7 +438,8 @@ static void slide(UICollectionViewListCell *c, double shift, void (^then)(void))
   BOOL down = _area->_down;
   double to = down ? target->y : target->x, now = down ? self.contentOffset.y : self.contentOffset.x;
   double v = down ? velocity.y : velocity.x;
-  double last = down ? _area->_content.height - self.bounds.size.height : _area->_content.width - self.bounds.size.width;
+  double last =
+      down ? _area->_content.height - self.bounds.size.height : _area->_content.width - self.bounds.size.width;
   if (how != UICollectionLayoutSectionOrthogonalScrollingBehaviorContinuousGroupLeadingBoundary && fabs(v) > 0.2) {
     // One group further than the one it is at, however hard the flick.
     double next = v > 0 ? last : 0;

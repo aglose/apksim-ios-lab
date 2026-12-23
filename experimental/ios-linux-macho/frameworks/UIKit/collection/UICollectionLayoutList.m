@@ -51,7 +51,8 @@ const NSDirectionalEdgeInsets UIListSeparatorAutomaticInsets = {CGFLOAT_MAX, CGF
   return c;
 }
 - (BOOL)_apxGrouped {
-  return _appearance == UICollectionLayoutListAppearanceGrouped || _appearance == UICollectionLayoutListAppearanceInsetGrouped;
+  return _appearance == UICollectionLayoutListAppearanceGrouped ||
+         _appearance == UICollectionLayoutListAppearanceInsetGrouped;
 }
 - (BOOL)_apxSwipes { return _leadingSwipeActionsConfigurationProvider || _trailingSwipeActionsConfigurationProvider; }
 - (double)_apxSpaceAbove:(NSInteger)section {
@@ -60,7 +61,10 @@ const NSDirectionalEdgeInsets UIListSeparatorAutomaticInsets = {CGFLOAT_MAX, CGF
   if (self._apxGrouped) return section ? 0 : kGroupedGap - apx_ceil(kGroupedGap / 2);
   return _appearance == UICollectionLayoutListAppearancePlain ? kPlainPadding : 0;
 }
-- (void)_apxDress:(UICollectionViewLayoutAttributes *)a item:(NSInteger)item of:(NSInteger)count section:(NSInteger)section {
+- (void)_apxDress:(UICollectionViewLayoutAttributes *)a
+             item:(NSInteger)item
+               of:(NSInteger)count
+          section:(NSInteger)section {
   struct ApxListPlace *p = &a->_list;
   BOOL headed = _headerMode == UICollectionLayoutListHeaderModeFirstItemInSection;
   BOOL inset = _appearance == UICollectionLayoutListAppearanceInsetGrouped;
@@ -96,7 +100,8 @@ const NSDirectionalEdgeInsets UIListSeparatorAutomaticInsets = {CGFLOAT_MAX, CGF
       sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1]
              heightDimension:[NSCollectionLayoutDimension estimatedDimension:44]];
   NSCollectionLayoutGroup *g =
-      [NSCollectionLayoutGroup verticalGroupWithLayoutSize:row subitems:@[ [NSCollectionLayoutItem itemWithLayoutSize:row] ]];
+      [NSCollectionLayoutGroup verticalGroupWithLayoutSize:row
+                                                  subitems:@[ [NSCollectionLayoutItem itemWithLayoutSize:row] ]];
   NSCollectionLayoutSection *s = [self sectionWithGroup:g];
   s->_list = c;
   BOOL cards = c.appearance == UICollectionLayoutListAppearanceInsetGrouped ||

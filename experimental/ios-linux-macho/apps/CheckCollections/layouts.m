@@ -66,7 +66,8 @@
   return all;
 }
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)p { return _items[p.item]; }
-- (UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)p {
+- (UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)kind
+                                                                  atIndexPath:(NSIndexPath *)p {
   UICollectionViewLayoutAttributes *a = [UICollectionViewLayoutAttributes layoutAttributesForDecorationViewOfKind:kind
                                                                                                    withIndexPath:p];
   a.frame = CGRectMake(0, 0, 100, 100);
@@ -80,7 +81,8 @@
 - (void)prepareForCollectionViewUpdates:(NSArray<UICollectionViewUpdateItem *> *)items {
   [super prepareForCollectionViewUpdates:items];
   for (UICollectionViewUpdateItem *i in items)
-    [_log addObject:F(@"update %ld %@ %@", (long)i.updateAction, path(i.indexPathBeforeUpdate), path(i.indexPathAfterUpdate))];
+    [_log addObject:F(@"update %ld %@ %@", (long)i.updateAction, path(i.indexPathBeforeUpdate),
+                      path(i.indexPathAfterUpdate))];
 }
 - (void)finalizeCollectionViewUpdates {
   [super finalizeCollectionViewUpdates];

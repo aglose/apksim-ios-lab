@@ -8,7 +8,8 @@ static UICollectionView *list(UICollectionLayoutListConfiguration *c, NSArray *c
                               void (^dress)(UICollectionViewListCell *cell, NSIndexPath *p)) {
   Source *s = [Source counts:counts];
   s.cellIdentifier = @"list";
-  UICollectionView *v = grid([UICollectionViewCompositionalLayout layoutWithListConfiguration:c], CGRectMake(0, 0, 320, 500), nil);
+  UICollectionView *v =
+      grid([UICollectionViewCompositionalLayout layoutWithListConfiguration:c], CGRectMake(0, 0, 320, 500), nil);
   [v registerClass:[UICollectionViewListCell class] forCellWithReuseIdentifier:@"list"];
   for (NSString *kind in @[ UICollectionElementKindSectionHeader, UICollectionElementKindSectionFooter ])
     [v registerClass:[Header class] forSupplementaryViewOfKind:kind withReuseIdentifier:@"header"];
@@ -126,19 +127,23 @@ static void headers(void) {
 }
 
 static void accessories(void) {
-  UICollectionView *v = list(style(UICollectionLayoutListAppearancePlain), @[ @3 ], ^(UICollectionViewListCell *c, NSIndexPath *p) {
-    UICellAccessoryLabel *label = [[UICellAccessoryLabel alloc] initWithText:@"12"];
-    UICellAccessoryCustomView *own =
-        [[UICellAccessoryCustomView alloc] initWithCustomView:[[UISwitch alloc] init] placement:UICellAccessoryPlacementTrailing];
-    own.position = UICellAccessoryPositionBeforeAccessoryOfClass([UICellAccessoryDisclosureIndicator class]);
-    NSArray *kinds[] = {
-      @[ [[UICellAccessoryDisclosureIndicator alloc] init] ],
-      @[ label, [[UICellAccessoryDisclosureIndicator alloc] init], own ],
-      @[ [[UICellAccessoryDelete alloc] init], [[UICellAccessoryMultiselect alloc] init], [[UICellAccessoryReorder alloc] init],
-         [[UICellAccessoryCheckmark alloc] init] ],
-    };
-    c.accessories = kinds[p.item];
-  });
+  UICollectionView *v =
+      list(style(UICollectionLayoutListAppearancePlain), @[ @3 ], ^(UICollectionViewListCell *c, NSIndexPath *p) {
+        UICellAccessoryLabel *label = [[UICellAccessoryLabel alloc] initWithText:@"12"];
+        UICellAccessoryCustomView *own =
+            [[UICellAccessoryCustomView alloc] initWithCustomView:[[UISwitch alloc] init]
+                                                        placement:UICellAccessoryPlacementTrailing];
+        own.position = UICellAccessoryPositionBeforeAccessoryOfClass([UICellAccessoryDisclosureIndicator class]);
+        NSArray *kinds[] = {
+          @[ [[UICellAccessoryDisclosureIndicator alloc] init] ],
+          @[ label, [[UICellAccessoryDisclosureIndicator alloc] init], own ],
+          @[
+            [[UICellAccessoryDelete alloc] init], [[UICellAccessoryMultiselect alloc] init],
+            [[UICellAccessoryReorder alloc] init], [[UICellAccessoryCheckmark alloc] init]
+          ],
+        };
+        c.accessories = kinds[p.item];
+      });
   // An arrow 12 wide, 16 from the edge; the text has the rest, with 8 before the arrow.
   UICollectionViewListCell *c = cell(v, 0, 0);
   RECT(view_of(c, [UIImageView class]).frame, 292, 11, 12, 22);
@@ -182,7 +187,9 @@ static void outline(void) {
            }];
   Data *d = [[Data alloc] initWithCollectionView:v
                                     cellProvider:^(UICollectionView *view, NSIndexPath *p, NSString *item) {
-                                      return [view dequeueConfiguredReusableCellWithRegistration:cells forIndexPath:p item:item];
+                                      return [view dequeueConfiguredReusableCellWithRegistration:cells
+                                                                                    forIndexPath:p
+                                                                                            item:item];
                                     }];
   d.sectionSnapshotHandlers.shouldExpandItemHandler = ^(NSString *item) {
     asked++;

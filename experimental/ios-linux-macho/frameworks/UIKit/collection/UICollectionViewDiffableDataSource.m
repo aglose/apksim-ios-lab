@@ -78,7 +78,8 @@
   }
   UICollectionView *v = _view;
   NSDiffableDataSourceSnapshot *before = _now;
-  if (!before.numberOfSections || v.dataSource != self) return [self applySnapshotUsingReloadData:snapshot completion:completion];
+  if (!before.numberOfSections || v.dataSource != self)
+    return [self applySnapshotUsingReloadData:snapshot completion:completion];
   ApxSnapshotDiff *d = [snapshot _apxDiffFrom:before];
   void (^after)(BOOL) = ^(BOOL finished) {
     if (completion) completion();
@@ -126,11 +127,15 @@
 
 // ---- Outlines ----
 
-- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot *)snapshot toSection:(id)section animatingDifferences:(BOOL)animating {
+- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot *)snapshot
+               toSection:(id)section
+    animatingDifferences:(BOOL)animating {
   [self applySnapshot:snapshot toSection:section animatingDifferences:animating completion:nil];
 }
-- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot *)outline toSection:(id)section animatingDifferences:(BOOL)animating
-           completion:(void (^)(void))completion {
+- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot *)outline
+               toSection:(id)section
+    animatingDifferences:(BOOL)animating
+              completion:(void (^)(void))completion {
   NSDiffableDataSourceSnapshot *next = [_now copy];
   if ([next indexOfSectionIdentifier:section] == NSNotFound) [next appendSectionsWithIdentifiers:@[ section ]];
   else [next deleteItemsWithIdentifiers:[next itemIdentifiersInSectionWithIdentifier:section]];
@@ -156,7 +161,8 @@
   UICollectionView *v = _view;
   NSInteger s = [_now indexOfSectionIdentifier:section];
   for (NSIndexPath *p in v.indexPathsForVisibleItems)
-    if (p.section == s) [self _apxDress:[v cellForItemAtIndexPath:p] item:[_now _apxItemAt:p] outline:_outlines[section]];
+    if (p.section == s)
+      [self _apxDress:[v cellForItemAtIndexPath:p] item:[_now _apxItemAt:p] outline:_outlines[section]];
 }
 - (BOOL)_apxToggle:(NSIndexPath *)path {
   id section = [_now _apxSectionAt:path.section], item = [_now _apxItemAt:path];
@@ -198,10 +204,11 @@
   id item = [_now _apxItemAt:path];
   UICollectionViewCell *cell = _provider(view, path, item);
   if (!cell)
-    [NSException raise:NSInternalInconsistencyException
-                format:@"UICollectionViewDiffableDataSource cell provider returned nil for index path %@ with item "
-                       @"identifier '%@', which is not allowed. You must always return a cell to the collection view: %@",
-                       path, item, view];
+    [NSException
+         raise:NSInternalInconsistencyException
+        format:@"UICollectionViewDiffableDataSource cell provider returned nil for index path %@ with item "
+               @"identifier '%@', which is not allowed. You must always return a cell to the collection view: %@",
+               path, item, view];
   if (_outlines.count) [self _apxDress:cell item:item outline:_outlines[[_now _apxSectionAt:path.section]]];
   return cell;
 }
@@ -214,12 +221,14 @@
   return item && _reorderingHandlers.canReorderItemHandler && _reorderingHandlers.canReorderItemHandler(item);
 }
 - (void)collectionView:(UICollectionView *)view moveItemAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
-  id item = [_now _apxItemAt:from], sectionTo = [_now _apxSectionAt:to.section], sectionFrom = [_now _apxSectionAt:from.section];
+  id item = [_now _apxItemAt:from], sectionTo = [_now _apxSectionAt:to.section],
+     sectionFrom = [_now _apxSectionAt:from.section];
   if (!item || !sectionTo) return;
   NSDiffableDataSourceSnapshot *next = [_now copy];
   [next deleteItemsWithIdentifiers:@[ item ]];
   NSArray *there = [next itemIdentifiersInSectionWithIdentifier:sectionTo];
-  if (to.item < (NSInteger)there.count) [next insertItemsWithIdentifiers:@[ item ] beforeItemWithIdentifier:there[to.item]];
+  if (to.item < (NSInteger)there.count)
+    [next insertItemsWithIdentifiers:@[ item ] beforeItemWithIdentifier:there[to.item]];
   else [next appendItemsWithIdentifiers:@[ item ] intoSectionWithIdentifier:sectionTo];
 
   NSDiffableDataSourceTransaction *t = [[NSDiffableDataSourceTransaction alloc] init];

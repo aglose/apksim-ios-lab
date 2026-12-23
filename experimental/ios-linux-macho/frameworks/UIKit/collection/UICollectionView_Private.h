@@ -1,8 +1,8 @@
 #import "Collection_Private.h"
 #import "UIKitCore_Private.h"
 
-// An item that follows a finger. The view shows the order as if it had been dropped already; the data source learns of it
-// at the end, so until then its own index paths are others (_apxModelPath).
+// An item that follows a finger. The view shows the order as if it had been dropped already; the data source learns of
+// it at the end, so until then its own index paths are others (_apxModelPath).
 @interface ApxDrag : NSObject {
  @public
   UICollectionReusableView *_view;

@@ -88,8 +88,8 @@
 - (NSArray *)movedItems { return _moved; }
 - (NSArray *)reconfiguredItems { return _reconfigured; }
 - (BOOL)empty {
-  return !_gone.count && !_came.count && !_again.count && !_movedSections.count && !_deleted.count && !_inserted.count &&
-         !_reloaded.count && !_moved.count;
+  return !_gone.count && !_came.count && !_again.count && !_movedSections.count && !_deleted.count &&
+         !_inserted.count && !_reloaded.count && !_moved.count;
 }
 @end
 
@@ -212,7 +212,8 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
 }
 - (NSIndexPath *)_apxPathOfItem:(id)item { return item ? [[_contents lookup] objectForKey:item] : nil; }
 - (id)_apxItemAt:(NSIndexPath *)path {
-  if (!path || path.length != 2 || path.section < 0 || path.section >= (NSInteger)_contents->_sections.count) return nil;
+  if (!path || path.length != 2 || path.section < 0 || path.section >= (NSInteger)_contents->_sections.count)
+    return nil;
   NSArray *items = _contents->_sections[path.section]->_items;
   return path.item >= 0 && path.item < (NSInteger)items.count ? items[path.item] : nil;
 }
@@ -233,12 +234,14 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
     [here addObject:i];
   }
   if (!here.count) return;
-  NSLog(@"Diffable data source detected an attempt to insert or append %lu item identifier%@ that already exist%@ in the "
-        @"snapshot. The existing item identifier%@ will be moved into place instead, but this operation will be more "
-        @"expensive. For best performance, inserted item identifiers should always be unique. Item identifier%@ that "
-        @"already exist%@: %@",
-        (unsigned long)here.count, here.count == 1 ? @"" : @"s", here.count == 1 ? @"s" : @"", here.count == 1 ? @"" : @"s",
-        here.count == 1 ? @"" : @"s", here.count == 1 ? @"s" : @"", [here componentsJoinedByString:@", "]);
+  NSLog(
+      @"Diffable data source detected an attempt to insert or append %lu item identifier%@ that already exist%@ in the "
+      @"snapshot. The existing item identifier%@ will be moved into place instead, but this operation will be more "
+      @"expensive. For best performance, inserted item identifiers should always be unique. Item identifier%@ that "
+      @"already exist%@: %@",
+      (unsigned long)here.count, here.count == 1 ? @"" : @"s", here.count == 1 ? @"s" : @"",
+      here.count == 1 ? @"" : @"s", here.count == 1 ? @"" : @"s", here.count == 1 ? @"s" : @"",
+      [here componentsJoinedByString:@", "]);
   [self _remove:here from:c];
 }
 - (void)_remove:(NSArray *)identifiers from:(ApxSnapshotContents *)c {
@@ -266,7 +269,8 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
   }
 }
 - (void)_put:(NSArray *)identifiers into:(ApxSnapshotSection *)s at:(NSInteger)index of:(ApxSnapshotContents *)c {
-  [s->_items insertObjects:identifiers atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, identifiers.count)]];
+  [s->_items insertObjects:identifiers
+                 atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, identifiers.count)]];
   for (id i in identifiers) [c->_sectionOf setObject:s forKey:i];
 }
 - (void)appendItemsWithIdentifiers:(NSArray *)identifiers {
@@ -343,7 +347,8 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
   NSMutableArray *here = [NSMutableArray array];
   for (id i in identifiers)
     if ([_contents->_byIdentifier objectForKey:i]) [here addObject:i];
-  if (here.count) fail(@"Fatal: supplied section identifiers are not unique. Duplicate identifiers: %@", [NSSet setWithArray:here]);
+  if (here.count)
+    fail(@"Fatal: supplied section identifiers are not unique. Duplicate identifiers: %@", [NSSet setWithArray:here]);
   ApxSnapshotContents *c = [self _toChange];
   for (id i in identifiers) {
     ApxSnapshotSection *s = [[ApxSnapshotSection alloc] init];
@@ -392,8 +397,12 @@ static void requireUnique(NSArray *identifiers, NSString *what) {
   if (a < b) b--;
   [c->_sections insertObject:s atIndex:b + (after ? 1 : 0)];
 }
-- (void)moveSectionWithIdentifier:(id)from beforeSectionWithIdentifier:(id)to { [self _moveSection:from to:to after:NO]; }
-- (void)moveSectionWithIdentifier:(id)from afterSectionWithIdentifier:(id)to { [self _moveSection:from to:to after:YES]; }
+- (void)moveSectionWithIdentifier:(id)from beforeSectionWithIdentifier:(id)to {
+  [self _moveSection:from to:to after:NO];
+}
+- (void)moveSectionWithIdentifier:(id)from afterSectionWithIdentifier:(id)to {
+  [self _moveSection:from to:to after:YES];
+}
 - (void)reloadSectionsWithIdentifiers:(NSArray *)identifiers {
   for (id i in identifiers)
     if (![_contents->_byIdentifier objectForKey:i])
