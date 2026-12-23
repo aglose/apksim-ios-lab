@@ -349,7 +349,8 @@ void check_bundle(void) {
   SAME([b localizedStringForKey:@"missing" value:@"fallback" table:nil], @"fallback");
   NSString *files = NSLocalizedString(@"%d files in %@", nil);
   SAME(([NSString localizedStringWithFormat:files, 1, @"x"]), german ? @"eine Datei in x" : @"one file in x");
-  SAME(([NSString localizedStringWithFormat:files, 5, @"x"]), german ? @"5 Dateien in x" : @"5 files in x");
+  SAME(([NSString localizedStringWithFormat:files, 5, @"x"]), german ? @"5 Dateien in x"
+       : [NSLocale.currentLocale.localeIdentifier isEqual:@"ar_EG"] ? @"٥ files in x" : @"5 files in x");
   SAME(([NSString localizedStringWithFormat:files, 0, @"x"]), @"no files in x");
   if (!german) {
     SAME(NSLocalizedString(@"quoted", nil), @"a \"b\"\né");

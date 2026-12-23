@@ -286,7 +286,9 @@ void check_format(void) {
            @{@"k" : @{@"x" : @[ @1.5, @"é\"" ]}}),
        @"{\n    k =     {\n        x =         (\n            \"1.5\",\n            \"\\U00e9\\\"\"\n        );\n    "
        @"};\n}");
-  SAME(([NSString localizedStringWithFormat:@"%d", 1234]), @"1,234");
+  NSString *here = NSLocale.currentLocale.localeIdentifier;
+  SAME(([NSString localizedStringWithFormat:@"%d", 1234]),
+       [here hasPrefix:@"de"] ? @"1.234" : [here isEqual:@"ar_EG"] ? @"١٬٢٣٤" : @"1,234");
   SAME(F(@"%@", [NSNull null]), @"<null>");
   SAME(([[NSString alloc] initWithFormat:@"%d" locale:[NSLocale localeWithLocaleIdentifier:@"en_US"], 1234567]),
        @"1,234,567");
