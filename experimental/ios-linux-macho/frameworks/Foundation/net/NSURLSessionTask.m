@@ -412,6 +412,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   __block BOOL answered = NO;
   NSCondition *cond = _cond;
   [_session _apxEnqueue:^{
+    if (self->_cancelled) return;  // nobody waits any more
     block(^{
       [cond lock];
       answered = YES;
@@ -637,7 +638,6 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   NSData *resume = error ? [self _apxResumeData] : nil;
   if (error && !resume && _path) unlink(_path.fileSystemRepresentation);
   error = [self _apxErrorFor:error resumeData:resume];
-  if (!error) [self _apxStoreInCache];
   if (!error && _progress.totalUnitCount <= 0) _progress.totalUnitCount = _progress.completedUnitCount = MAX(1, _sent + _received);
   if (_metrics->_all.lastObject) {
     _metrics->_all.lastObject->_end = [NSDate date];
@@ -698,8 +698,12 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   BOOL done = _done;
   _running = YES;
   [_cond unlock];
-  if (!done) [self _apxFinish:[self load]];
-  else [_session _apxConnectionFreed:self];  // cancelled while it was being resumed, which took the place after the end
+  NSError *error = done ? nil : [self load];
+  // Also when it was cancelled while it was being resumed, which took the place after the end.
+  [_session _apxConnectionFreed:self];
+  if (done) return;
+  if (!error) [self _apxStoreInCache];  // this may wait for the delegate, so the end is not yet: a cancel has to count
+  [self _apxFinish:error];
 }
 - (NSError *)load {
   if (_earliestBeginDate && [self _apxIsBackground]) {

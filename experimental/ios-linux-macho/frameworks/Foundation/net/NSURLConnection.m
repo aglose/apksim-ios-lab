@@ -42,7 +42,7 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
   NSURLRequest *_original;
   NSURLSession *_session;  // from the start on
   NSURLSessionDataTask *_task;
-  id _delegate;  // until the connection ends
+  id _delegate;  // until the connection ends or is cancelled
   // What the delegate implements
   struct { BOOL request, storage, challenge, oldChallenge, space, sent, stream, cache; } _has;
   NSOperationQueue *_queue;
@@ -125,7 +125,10 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
   [_task resume];
 }
 - (void)cancel {
-  @synchronized(self) { _cancelled = YES; }
+  @synchronized(self) {
+    _cancelled = YES;
+    _delegate = nil;
+  }
   [_session invalidateAndCancel];
 }
 - (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
@@ -140,14 +143,16 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
 }
 - (void)_apxTell:(void (^)(id delegate))block {
   dispatch_block_t b = ^{
-    if (!self->_cancelled && self->_delegate) block(self->_delegate);
+    id d;
+    @synchronized(self) { d = self->_delegate; }
+    if (d) block(d);
   };
   if (_queue) [_queue addOperationWithBlock:b];
   else [_loop performInModes:_modes block:b];
 }
 - (void)_apxEnd:(NSError *)error {
   [self _apxTell:^(id d) {
-    self->_delegate = nil;
+    @synchronized(self) { self->_delegate = nil; }
     if (error) {
       if ([d respondsToSelector:@selector(connection:didFailWithError:)]) [d connection:self didFailWithError:error];
     } else if ([d respondsToSelector:@selector(connectionDidFinishLoading:)]) [d connectionDidFinishLoading:self];

@@ -2,6 +2,7 @@
 // connections that the app has refused. And the old NSURLConnection, whose delegate decides about the same things.
 #import "Net.h"
 #import <Security/Security.h>
+#include <unistd.h>
 
 static NSURLSession *with(id delegate) {
   NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
@@ -300,6 +301,17 @@ static NSString *methodOf(NSURLProtectionSpace *p) {
   return !self.noStorage;
 }
 @end
+// Cancels in its first data. The load is over by then, but for what the delegate says about the cache.
+@interface OldLeaver : Old
+@end
+@implementation OldLeaver
+- (void)connection:(NSURLConnection *)c didReceiveData:(NSData *)d {
+  [super connection:c didReceiveData:d];
+  usleep(500000);
+  [c cancel];
+  self.done = YES;
+}
+@end
 static void run(Old *old, id what) {
   [old.log setString:@""];
   old.data.length = 0;
@@ -347,6 +359,23 @@ void CheckConnection(void) {
   run(old, @"/cached/old");
   EQ(text(old), @"copy 2");
   [NSURLCache.sharedURLCache removeAllCachedResponses];
+  // Cancelled before it says so: neither the load nor the delegate stays behind.
+  __weak Old *asked = nil;
+  __weak NSURLConnection *left = nil;
+  NSURLConnection *kept = nil;
+  for (int keep = 0; keep < 2; keep++) {
+    @autoreleasepool {
+      OldLeaver *leaver = [OldLeaver new];
+      asked = leaver;
+      left = [NSURLConnection connectionWithRequest:request(@"/cached/left", @"GET", nil) delegate:leaver];
+      if (keep) kept = left;
+      OK(Wait(10, ^{ return leaver.done; }));
+      Wait(0.2, ^{ return NO; });
+      EQ(leaver.log, @"send0:/cached/left response data ");
+    }
+    OK(Wait(5, ^{ return (BOOL)(!asked && (keep || !left)); }));
+  }
+  EQ([NSURLCache.sharedURLCache cachedResponseForRequest:kept.originalRequest], nil);
 
   // Passwords
   NSURLCredentialPersistence none = NSURLCredentialPersistenceNone;
@@ -434,13 +463,29 @@ void CheckConnection(void) {
   EQ(old.log, @"");
 }
 
-// ---- Cancelled while it starts ----
+// ---- Cancelled while it starts, or as it ends ----
 @interface Hasty : NSObject
 @end
 @implementation Hasty
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)task change:(NSDictionary *)change context:(void *)x {
   if ([task state] == NSURLSessionTaskStateRunning) [task cancel];
 }
+@end
+@interface Leaver : NSObject <NSURLSessionDataDelegate>
+@property(strong) NSError *error;
+@property BOOL asked;
+@end
+@implementation Leaver
+- (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)d {
+  usleep(500000);  // all of it is there by then
+  [t cancel];
+}
+- (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t willCacheResponse:(NSCachedURLResponse *)r
+    completionHandler:(void (^)(NSCachedURLResponse *))done {
+  self.asked = YES;
+  done(r);
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e { self.error = e; }
 @end
 void CheckSlots(void) {
   NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
@@ -466,4 +511,14 @@ void CheckSlots(void) {
   }
   OK(Wait(5, ^{ return (BOOL)(answers == 3); }));
   [s invalidateAndCancel];
+  // With all of its data there, a task can still be cancelled.
+  Leaver *leaver = [Leaver new];
+  s = with(leaver);
+  NSURLSessionTask *t = [s dataTaskWithURL:at(@"/cached/leaver")];
+  [t resume];
+  OK(Wait(10, ^{ return (BOOL)(t.state == NSURLSessionTaskStateCompleted); }));
+  OK(Wait(5, ^{ return (BOOL)(leaver.error != nil); }));
+  EQI(leaver.error.code, NSURLErrorCancelled);
+  EQI(leaver.asked, NO);
+  EQ([s.configuration.URLCache cachedResponseForRequest:t.originalRequest], nil);
 }
