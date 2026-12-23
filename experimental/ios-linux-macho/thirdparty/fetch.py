@@ -33,6 +33,10 @@ LIBRARIES = {
     "CocoaLumberjack": ("CocoaLumberjack/CocoaLumberjack", "c2854577b6ad72dd81a322258189f484ba3e583d", "a32c9374d0ddb5031da8616d0710ef7cd08ef08fdcaa2137e7bdb0aa1af4e923",
                         ("LICENSE", "Sources/CocoaLumberjack/", "Tests/CocoaLumberjackTests/", "Demos/")),
     "Mantle": ("Mantle/Mantle", "2a8e2123a3931038179ee06105c9e6ec336b12ea", "9c3ac9ef5d7627545c0408a90dde4c5f5bf922dc29abb56904699469b286ed10", ("LICENSE.md", "Mantle/", "MantleTests/")),
+    "YYKit": ("ibireme/YYKit", "4e1bd1cfcdb3331244b219cbd37cc9b1ccb62b7a", "f9d5d2b82d4b4e01baf950d29182ecc1960a1a0786e7dd5dc2d8f8ff24a9777f", ("LICENSE", "YYKit/", "Demo/YYKitDemo/")),
+    "TTTAttributedLabel": ("TTTAttributedLabel/TTTAttributedLabel", "e73ed542ee311873ba501aba087f4126d4cd864d", "c0d6599f8ed8e4318f4d6b27c3f147259716b221da9c25b5ccb72fc7cf367c42", ("LICENSE", "TTTAttributedLabel/", "Example/")),
+    "pop": ("facebookarchive/pop", "87d1f8b74cdaa4699d7a9f6be1ff5202014c581f", "b4df59eec3843bdd6245781256e361aa1227af5a14f14d4192ace79eb0755d7e", ("LICENSE", "PATENTS", "pop/", "pop-tests/")),
+    "Lottie": ("airbnb/lottie-ios", "65402f3cf81e9148bc6daad1d6e5f8e310169711", "963e7c64699525900d46fd366bb21cb7054ba794a921af5fda0d990f1e7227af", ("LICENSE", "lottie-ios/", "Example/Tests/", "Example/lottie-ios/")),
 }
 
 

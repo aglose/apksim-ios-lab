@@ -25,6 +25,10 @@ LIBRARIES = {
                                                                                     "Sources/CocoaLumberjack/Supporting Files/*.h"]},
     "XCTest": {"own": "xctest", "sources": ["*.m"], "headers": ["XCTest/*.h"]},  # ours: an app with it runs the tests of its SOURCES
     "Mantle": {"sources": ["Mantle/*.m", "Mantle/extobjc/*.m"], "headers": ["Mantle/include/*.h"], "private": ["Mantle/extobjc/include"], "framework": True},
+    "YYKit": {"sources": ["YYKit/**/*.m"], "headers": ["YYKit/**/*.h"], "no_arc": ["NSObject+YYAddForARC.m", "NSThread+YYAdd.m"]},
+    "TTTAttributedLabel": {"sources": ["TTTAttributedLabel/*.m"], "headers": ["TTTAttributedLabel/*.h"]},
+    "pop": {"sources": ["pop/**/*.mm", "pop/**/*.cpp"], "headers": ["pop/POP*.h"]},
+    "Lottie": {"sources": ["lottie-ios/Classes/**/*.m"], "headers": ["lottie-ios/Classes/PublicHeaders/*.h"]},
 }
 
 
@@ -60,12 +64,14 @@ class Parts:
             fetch.fetch(self.src, name)
         self.extra = [p for s in lines(folder / "SOURCES") if s[0] != "!" for p in self.glob(self.src, s)]
         self.extra = [p for p in self.extra if p not in {q for s in lines(folder / "SOURCES") if s[0] == "!" for q in self.glob(self.src, s[1:])}]
-        self.sources = [p for p in self.extra if p.suffix in (".m", ".c")]
+        self.sources = [p for p in self.extra if p.suffix in (".m", ".mm", ".c")]
         self.pch = [p for p in self.extra if p.suffix == ".pch"]
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
         self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent)), "-Wno-everything"]
         self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
+
+        self.cxx = any(p.suffix in (".mm", ".cpp") for n in self.names for g in LIBRARIES[n]["sources"] for p in self.glob(self.root(n), g))
 
     def root(self, name):
         own = LIBRARIES[name].get("own")
@@ -98,7 +104,12 @@ class Parts:
             srcs = [p for g in lib["sources"] for p in self.glob(root, g)]
             own = [x for d in [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs})] for x in ("-I", d)]
             key = self.b.stamp([*self.b.SDK.rglob("*.h"), *root.rglob("*.h")])
-            cc = [self.b.tool("clang"), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", "-fobjc-arc"]
-            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, lambda s: [*cc, *flags(self.b), "-I", public.parent, *own], key)
+
+            def cc(src):
+                cxx = src.suffix in (".mm", ".cpp")  # without modules, as Xcode compiles them
+                return [self.b.tool("clang"), *(self.b.cxx_flags("c++11") if cxx else []), *self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access",
+                        "-Werror=implicit-function-declaration", "-fno-objc-arc" if src.name in lib.get("no_arc", []) else "-fobjc-arc",
+                        *([] if cxx else flags(self.b)), "-I", public.parent, *own]
+            objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, cc, key)
             out.append((name, objs, lib.get("framework", False)))
         return out
