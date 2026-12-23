@@ -13,7 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 @optional
 - (void)contactPickerDidCancel:(CNContactPickerViewController *)picker;
 - (void)contactPicker:(CNContactPickerViewController *)picker didSelectContact:(CNContact *)contact;
-- (void)contactPicker:(CNContactPickerViewController *)picker didSelectContactProperty:(CNContactProperty *)contactProperty;
+- (void)contactPicker:(CNContactPickerViewController *)picker
+    didSelectContactProperty:(CNContactProperty *)contactProperty;
 - (void)contactPicker:(CNContactPickerViewController *)picker didSelectContacts:(NSArray<CNContact *> *)contacts;
 @end
 @interface CNContactPickerViewController : UIViewController  // an empty address book; Cancel ends it

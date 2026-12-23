@@ -5,8 +5,9 @@
 NSErrorDomain const PHPhotosErrorDomain = @"PHPhotosErrorDomain";
 CGSize const PHImageManagerMaximumSize = {-1, -1};
 NSString *const PHImageErrorKey = @"PHImageErrorKey", *const PHImageResultIsDegradedKey = @"PHImageResultIsDegradedKey",
-         *const PHImageCancelledKey = @"PHImageCancelledKey", *const PHImageResultIsInCloudKey = @"PHImageResultIsInCloudKey",
-         *const PHImageResultRequestIDKey = @"PHImageResultRequestIDKey";
+                *const PHImageCancelledKey = @"PHImageCancelledKey",
+                *const PHImageResultIsInCloudKey = @"PHImageResultIsInCloudKey",
+                *const PHImageResultRequestIDKey = @"PHImageResultRequestIDKey";
 
 @implementation PHObject
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -38,7 +39,9 @@ NSString *const PHImageErrorKey = @"PHImageErrorKey", *const PHImageResultIsDegr
 - (NSArray *)objectsAtIndexes:(NSIndexSet *)indexes { return [_all objectsAtIndexes:indexes]; }
 - (void)enumerateObjectsUsingBlock:(void (^)(id, NSUInteger, BOOL *))block { [_all enumerateObjectsUsingBlock:block]; }
 - (NSUInteger)countOfAssetsWithMediaType:(PHAssetMediaType)type { return 0; }
-- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained[])buffer count:(NSUInteger)n {
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state
+                                  objects:(id __unsafe_unretained[])buffer
+                                    count:(NSUInteger)n {
   return [_all countByEnumeratingWithState:state objects:buffer count:n];
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -49,9 +52,15 @@ static PHFetchResult *nothing(void) {
 }
 @implementation PHAsset
 + (PHFetchResult *)fetchAssetsWithOptions:(PHFetchOptions *)options { return nothing(); }
-+ (PHFetchResult *)fetchAssetsWithMediaType:(PHAssetMediaType)type options:(PHFetchOptions *)options { return nothing(); }
-+ (PHFetchResult *)fetchAssetsWithLocalIdentifiers:(NSArray *)identifiers options:(PHFetchOptions *)options { return nothing(); }
-+ (PHFetchResult *)fetchAssetsInAssetCollection:(PHAssetCollection *)collection options:(PHFetchOptions *)options { return nothing(); }
++ (PHFetchResult *)fetchAssetsWithMediaType:(PHAssetMediaType)type options:(PHFetchOptions *)options {
+  return nothing();
+}
++ (PHFetchResult *)fetchAssetsWithLocalIdentifiers:(NSArray *)identifiers options:(PHFetchOptions *)options {
+  return nothing();
+}
++ (PHFetchResult *)fetchAssetsInAssetCollection:(PHAssetCollection *)collection options:(PHFetchOptions *)options {
+  return nothing();
+}
 @end
 @implementation PHCollection
 @end
@@ -104,7 +113,9 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
 }
 + (void)requestAuthorizationForAccessLevel:(PHAccessLevel)level handler:(void (^)(PHAuthorizationStatus))handler {
   void (^done)(NSInteger) = ^(NSInteger a) {
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{ if (handler) handler([self authorizationStatusForAccessLevel:level]); });
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      if (handler) handler([self authorizationStatusForAccessLevel:level]);
+    });
   };
   if (level == PHAccessLevelAddOnly) {
     if ([self authorizationStatusForAccessLevel:level] != PHAuthorizationStatusNotDetermined) done(0);
@@ -113,8 +124,8 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
   }
   ApxPermissionAsk(@"photos", @"NSPhotoLibraryUsageDescription",
                    [NSString stringWithFormat:@"“%@” Would Like to Access Your Photo Library", ApxAppName()],
-                   ApxUsage(@"NSPhotoLibraryUsageDescription"), @[ @"Limit Access…", @"Allow Full Access", @"Don’t Allow" ],
-                   @[ @2, @1, @-1 ], done);
+                   ApxUsage(@"NSPhotoLibraryUsageDescription"),
+                   @[ @"Limit Access…", @"Allow Full Access", @"Don’t Allow" ], @[ @2, @1, @-1 ], done);
 }
 + (void)requestAuthorization:(void (^)(PHAuthorizationStatus))handler {
   [self requestAuthorizationForAccessLevel:PHAccessLevelReadWrite handler:^(PHAuthorizationStatus s) {
@@ -129,9 +140,11 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
     BOOL denied = may == PHAuthorizationStatusDenied;
     if (gChanges && !denied) apx_gap("Photos: changing the library (it fails)");
     if (error)
-      *error = !gChanges ? nil : [NSError errorWithDomain:PHPhotosErrorDomain
-                                                     code:denied ? PHPhotosErrorAccessUserDenied : PHPhotosErrorChangeNotSupported
-                                                 userInfo:nil];
+      *error = !gChanges
+                   ? nil
+                   : [NSError errorWithDomain:PHPhotosErrorDomain
+                                         code:denied ? PHPhotosErrorAccessUserDenied : PHPhotosErrorChangeNotSupported
+                                     userInfo:nil];
     return !gChanges;
   }
 }
@@ -197,7 +210,9 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
 + (PHPickerFilter *)imagesFilter { return [self named:@"images"]; }
 + (PHPickerFilter *)videosFilter { return [self named:@"videos"]; }
 + (PHPickerFilter *)livePhotosFilter { return [self named:@"live photos"]; }
-+ (PHPickerFilter *)anyFilterMatchingSubfilters:(NSArray *)filters { return [self named:[[filters valueForKey:@"description"] componentsJoinedByString:@", "]]; }
++ (PHPickerFilter *)anyFilterMatchingSubfilters:(NSArray *)filters {
+  return [self named:[[filters valueForKey:@"description"] componentsJoinedByString:@", "]];
+}
 - (NSString *)description { return _name; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end

@@ -124,7 +124,8 @@ FOUNDATION_EXPORT BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b);
 // ---- Views ----
 FOUNDATION_EXPORT NSString *const MKMapViewDefaultAnnotationViewReuseIdentifier;
 @interface MKAnnotationView : UIView
-- (instancetype)initWithAnnotation:(nullable id<MKAnnotation>)annotation reuseIdentifier:(nullable NSString *)reuseIdentifier;
+- (instancetype)initWithAnnotation:(nullable id<MKAnnotation>)annotation
+                   reuseIdentifier:(nullable NSString *)reuseIdentifier;
 @property (nonatomic, readonly, nullable) NSString *reuseIdentifier;
 - (void)prepareForReuse;
 - (void)prepareForDisplay;
@@ -185,7 +186,9 @@ typedef NS_ENUM(NSInteger, MKOverlayLevel) { MKOverlayLevelAboveRoads = 0, MKOve
 - (void)mapViewDidFinishRenderingMap:(MKMapView *)mapView fullyRendered:(BOOL)fullyRendered;
 - (nullable MKAnnotationView *)mapView:(MKMapView *)mapView viewForAnnotation:(id<MKAnnotation>)annotation;
 - (void)mapView:(MKMapView *)mapView didAddAnnotationViews:(NSArray<MKAnnotationView *> *)views;
-- (void)mapView:(MKMapView *)mapView annotationView:(MKAnnotationView *)view calloutAccessoryControlTapped:(UIControl *)control;
+- (void)mapView:(MKMapView *)mapView
+                   annotationView:(MKAnnotationView *)view
+    calloutAccessoryControlTapped:(UIControl *)control;
 - (void)mapView:(MKMapView *)mapView didSelectAnnotationView:(MKAnnotationView *)view;
 - (void)mapView:(MKMapView *)mapView didDeselectAnnotationView:(MKAnnotationView *)view;
 - (void)mapView:(MKMapView *)mapView didUpdateUserLocation:(MKUserLocation *)userLocation;
@@ -224,7 +227,8 @@ typedef NS_ENUM(NSInteger, MKOverlayLevel) { MKOverlayLevelAboveRoads = 0, MKOve
 @property (nonatomic, readonly) NSArray<id<MKAnnotation>> *annotations;
 - (nullable MKAnnotationView *)viewForAnnotation:(id<MKAnnotation>)annotation;
 - (nullable MKAnnotationView *)dequeueReusableAnnotationViewWithIdentifier:(NSString *)identifier;
-- (MKAnnotationView *)dequeueReusableAnnotationViewWithIdentifier:(NSString *)identifier forAnnotation:(id<MKAnnotation>)annotation;
+- (MKAnnotationView *)dequeueReusableAnnotationViewWithIdentifier:(NSString *)identifier
+                                                    forAnnotation:(id<MKAnnotation>)annotation;
 - (void)registerClass:(nullable Class)viewClass forAnnotationViewWithReuseIdentifier:(NSString *)identifier;
 - (void)selectAnnotation:(id<MKAnnotation>)annotation animated:(BOOL)animated;
 - (void)deselectAnnotation:(nullable id<MKAnnotation>)annotation animated:(BOOL)animated;
@@ -265,7 +269,8 @@ FOUNDATION_EXPORT NSString *const MKLaunchOptionsDirectionsModeKey, *const MKLau
 - (instancetype)initWithPlacemark:(MKPlacemark *)placemark;
 + (MKMapItem *)mapItemForCurrentLocation;
 - (BOOL)openInMapsWithLaunchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
-+ (BOOL)openMapsWithItems:(NSArray<MKMapItem *> *)mapItems launchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
++ (BOOL)openMapsWithItems:(NSArray<MKMapItem *> *)mapItems
+            launchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
 @end
 @interface MKLocalSearchRequest : NSObject <NSCopying>
 - (instancetype)initWithNaturalLanguageQuery:(NSString *)naturalLanguageQuery;
@@ -278,7 +283,8 @@ FOUNDATION_EXPORT NSString *const MKLaunchOptionsDirectionsModeKey, *const MKLau
 @end
 @interface MKLocalSearch : NSObject
 - (instancetype)initWithRequest:(MKLocalSearchRequest *)request;
-- (void)startWithCompletionHandler:(void (^)(MKLocalSearchResponse *_Nullable response, NSError *_Nullable error))completionHandler;
+- (void)startWithCompletionHandler:(void (^)(MKLocalSearchResponse *_Nullable response,
+                                             NSError *_Nullable error))completionHandler;
 - (void)cancel;
 @property (nonatomic, readonly, getter=isSearching) BOOL searching;
 @end

@@ -26,7 +26,9 @@ static NSError *missing(void) { return [NSError errorWithDomain:CMErrorDomain co
 @implementation CMMotionManager
 + (CMAttitudeReferenceFrame)availableAttitudeReferenceFrames { return 0; }
 - (void)startAccelerometerUpdates { gap(); }
-- (void)startAccelerometerUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMAccelerometerHandler)handler { gap(); }
+- (void)startAccelerometerUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMAccelerometerHandler)handler {
+  gap();
+}
 - (void)stopAccelerometerUpdates {}
 - (void)startGyroUpdates { gap(); }
 - (void)startGyroUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMGyroHandler)handler { gap(); }
@@ -70,13 +72,16 @@ static NSError *missing(void) { return [NSError errorWithDomain:CMErrorDomain co
   gap();
   [queue addOperationWithBlock:^{ handler(nil, missing()); }];
 }
-- (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMMotionActivity *))handler { gap(); }
+- (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMMotionActivity *))handler {
+  gap();
+}
 - (void)stopActivityUpdates {}
 @end
 @implementation CMAltimeter
 + (BOOL)isRelativeAltitudeAvailable { return NO; }
 + (CMAuthorizationStatus)authorizationStatus { return CMAuthorizationStatusNotDetermined; }
-- (void)startRelativeAltitudeUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMAltitudeData *, NSError *))handler {
+- (void)startRelativeAltitudeUpdatesToQueue:(NSOperationQueue *)queue
+                                withHandler:(void (^)(CMAltitudeData *, NSError *))handler {
   gap();
   [queue addOperationWithBlock:^{ handler(nil, missing()); }];
 }

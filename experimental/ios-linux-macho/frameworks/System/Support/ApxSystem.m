@@ -218,7 +218,8 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
 @implementation ApxPressTarget
 - (void)run { _press(); }
 @end
-void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text, void (^press)(void)) {
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
+                    void (^press)(void)) {
   UIView *v = vc.view;
   v.backgroundColor = UIColor.systemBackgroundColor;
   ApxPressTarget *target = [ApxPressTarget new];
@@ -227,7 +228,8 @@ void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIV
   objc_setAssociatedObject(vc, &key, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectZero];
   UINavigationItem *item = [[UINavigationItem alloc] initWithTitle:title];
-  item.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:button style:UIBarButtonItemStyleDone target:target action:@selector(run)];
+  item.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:button style:UIBarButtonItemStyleDone target:target
+                                                           action:@selector(run)];
   bar.items = @[ item ];
   UIView *body = content;
   if (!body) {
