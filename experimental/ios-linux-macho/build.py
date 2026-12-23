@@ -128,7 +128,10 @@ def host_symbols():
     names, twice = {"__tlv_bootstrap", "dyld_stub_binder"}, []
     for f in sorted((HERE / "runtime").glob("*.c")):
         text = f.read_text()
-        for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
+        blocks = re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S)
+        if len(re.findall("SYMBOLS-(?:BEGIN|END)", text)) != 2 * len(blocks):  # its names would be missing without a word
+            sys.exit(f"build.py: runtime/{f.name}: a list of names must be between `// SYMBOLS-BEGIN` and `// SYMBOLS-END`")
+        for block in blocks:
             found = re.findall(r'"(_[A-Za-z0-9_$]+)"', block)
             found += ["_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block)]
             found += [f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block)]
