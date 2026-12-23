@@ -379,6 +379,17 @@ static id makeImage(ApxNibDecoder *d) {
   NSInteger mode = [d decodeIntegerForKey:@"UIRenderingMode"];
   return image && mode ? [image imageWithRenderingMode:mode] : image;
 }
+// An image inside another object, such as a button's configuration, is archived as itself.
+static id makeArchivedImage(ApxNibDecoder *d) {
+  NSString *name = [d decodeObjectForKey:@"UIImageName"];
+  if (!name) return [[UIImage alloc] initWithCoder:d];
+  UIImage *image = [d decodeBoolForKey:@"UIIsSystemImage"]
+                       ? [UIImage systemImageNamed:name
+                                 withConfiguration:[d decodeObjectForKey:@"UIImageSymbolConfiguration"]]
+                       : [UIImage imageNamed:name inBundle:d->_bundle compatibleWithTraitCollection:nil];
+  NSInteger mode = [d decodeIntegerForKey:@"UIRenderingMode"];
+  return image && mode ? [image imageWithRenderingMode:mode] : image;
+}
 static id makeSymbolConfiguration(ApxNibDecoder *d) {
   NSInteger scale = [d decodeIntegerForKey:@"UISymbolScale"], weight = [d decodeIntegerForKey:@"UISymbolWeight"];
   double size = [d decodeDoubleForKey:@"UIPointSize"];
@@ -416,12 +427,15 @@ static Maker makerFor(const char *name) {
     {"NSString", makeString}, {"NSArray", makeArray}, {"NSMutableArray", makeMutableArray}, {"NSNumber", makeNumber},
     {"NSDictionary", makeDictionary}, {"NSMutableDictionary", makeMutableDictionary}, {"UIColor", makeColor},
     {"UIFont", makeFont}, {"UIFontDescriptor", makeFontDescriptor}, {"UIImageNibPlaceholder", makeImage},
+    {"UIImage", makeArchivedImage},
     {"UIProxyObject", makeProxy}, {"UILayoutGuide", makeGuide}, {"_UIScrollViewLayoutGuide", makeGuide},
     {"NSLocalizableString", makeLocalized}, {"NSMutableString", makeMutableString}, {"NSValue", makeValue},
     {"NSSet", makeSet}, {"NSMutableSet", makeMutableSet}, {"NSOrderedSet", makeOrderedSet}, {"NSNull", makeNull},
     {"NSData", makeData}, {"NSMutableData", makeData}, {"UICustomObject", makeCustom}, {"NSCustomObject", makeCustom},
     {"UITraitCollection", makeTraits}, {"UIImageSymbolConfiguration", makeSymbolConfiguration},
     {"_NSLayoutConstraintConstant", makeConstant}, {"_UILayoutSupportConstraint", makeNothing},
+    // Cells and buttons make these themselves.
+    {"_UITableViewCellSeparatorView", makeNothing}, {"_UISystemBackgroundView", makeNothing},
   };
   for (size_t i = 0; i < sizeof makers / sizeof *makers; i++) if (!strcmp(name, makers[i].name)) return makers[i].make;
   return NULL;
