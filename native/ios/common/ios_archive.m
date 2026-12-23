@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -42,6 +43,9 @@
 
 #define APKSIM_MAX_SPAWN_OUTPUT (4u * 1024u * 1024u)
 #define APKSIM_MAX_FAT_ARCHES 64u
+#define APKSIM_MAX_ZIP_SYMLINKS 4096u
+// These walks recurse on control connection threads, whose stacks are 512 KB on macOS.
+#define APKSIM_MAX_DEPTH 72u
 
 static void set_err(char *buf, size_t cap, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void set_err(char *buf, size_t cap, const char *fmt, ...) {
@@ -256,6 +260,8 @@ bool apksim_remove_tree(const char *path) {
   if (!S_ISDIR(st.st_mode)) {
     return unlink(path) == 0;
   }
+  // An archive can carry folders its extractor recreates without owner rwx; nothing inside could be unlinked.
+  if ((st.st_mode & 0700) != 0700) (void)chmod(path, 0700);
   DIR *d = opendir(path);
   if (!d) return false;
   bool ok = true;
@@ -353,13 +359,13 @@ static bool inspect_macho_slice(int fd, uint64_t file_size, uint64_t slice_off, 
     cmds_off = slice_off + sizeof(struct mach_header);
   }
 
+  uint64_t cmds_end = cmds_off + (uint64_t)sizeofcmds;
+  if (cmds_end > slice_off + slice_size || ncmds > 4096u) return false;
+
   if (cputype == (uint32_t)CPU_TYPE_ARM64) info->has_arm64 = true;
   else if (cputype == (uint32_t)CPU_TYPE_X86_64) info->has_x86_64 = true;
   else if (cputype == (uint32_t)CPU_TYPE_ARM) info->has_armv7 = true;
   else if (cputype == (uint32_t)CPU_TYPE_I386) info->has_i386 = true;
-
-  uint64_t cmds_end = cmds_off + (uint64_t)sizeofcmds;
-  if (cmds_end > slice_off + slice_size || ncmds > 4096u) return false;
 
   uint64_t cur = cmds_off;
   ApksimIosPlatform slice_plat = APKSIM_IOS_PLATFORM_UNKNOWN;
@@ -459,18 +465,19 @@ bool apksim_inspect_macho(const char *exec_path, ApksimMachoInfo *out_info) {
   }
 
   bool ok = false;
+  bool swap = magic == FAT_CIGAM || magic == FAT_CIGAM_64;  // big-endian, as lipo writes them
   if (magic == FAT_MAGIC || magic == FAT_CIGAM) {
     struct fat_header fh;
     if (pread_exact(fd, &fh, sizeof(fh), 0)) {
-      uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+      uint32_t nfat = maybe_swap32(fh.nfat_arch, swap);
       if (nfat > 0 && nfat <= APKSIM_MAX_FAT_ARCHES) {
         out_info->is_universal = true;
         for (uint32_t i = 0; i < nfat; i++) {
           struct fat_arch fa;
           uint64_t arch_off = sizeof(struct fat_header) + (uint64_t)i * sizeof(struct fat_arch);
           if (!pread_exact(fd, &fa, sizeof(fa), arch_off)) break;
-          uint64_t off = OSSwapBigToHostInt32(fa.offset);
-          uint64_t sz = OSSwapBigToHostInt32(fa.size);
+          uint64_t off = maybe_swap32(fa.offset, swap);
+          uint64_t sz = maybe_swap32(fa.size, swap);
           if (inspect_macho_slice(fd, file_size, off, sz, out_info)) ok = true;
         }
       }
@@ -478,15 +485,15 @@ bool apksim_inspect_macho(const char *exec_path, ApksimMachoInfo *out_info) {
   } else if (magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64) {
     struct fat_header fh;
     if (pread_exact(fd, &fh, sizeof(fh), 0)) {
-      uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+      uint32_t nfat = maybe_swap32(fh.nfat_arch, swap);
       if (nfat > 0 && nfat <= APKSIM_MAX_FAT_ARCHES) {
         out_info->is_universal = true;
         for (uint32_t i = 0; i < nfat; i++) {
           struct fat_arch_64 fa;
           uint64_t arch_off = sizeof(struct fat_header) + (uint64_t)i * sizeof(struct fat_arch_64);
           if (!pread_exact(fd, &fa, sizeof(fa), arch_off)) break;
-          uint64_t off = OSSwapBigToHostInt64(fa.offset);
-          uint64_t sz = OSSwapBigToHostInt64(fa.size);
+          uint64_t off = swap ? OSSwapInt64(fa.offset) : fa.offset;
+          uint64_t sz = swap ? OSSwapInt64(fa.size) : fa.size;
           if (inspect_macho_slice(fd, file_size, off, sz, out_info)) ok = true;
         }
       }
@@ -569,6 +576,15 @@ bool apksim_read_app_info(const char *app_bundle_path, ApksimIosAppInfo *out_inf
 
     if (out_info->bundle_id[0] == '\0') {
       set_err(out_info->error, sizeof(out_info->error), "Info.plist missing CFBundleIdentifier");
+      return false;
+    }
+    // It becomes a simctl argument, a launch.info line and part of a `stats` reply.
+    bool id_ok = out_info->bundle_id[0] != '-';
+    for (const char *c = out_info->bundle_id; *c; c++) {
+      if ((unsigned char)*c <= ' ' || *c == 0x7f) id_ok = false;
+    }
+    if (!id_ok) {
+      set_err(out_info->error, sizeof(out_info->error), "invalid CFBundleIdentifier in Info.plist");
       return false;
     }
     if (out_info->executable_name[0] == '\0') {
@@ -666,6 +682,47 @@ static bool is_safe_archive_entry_path(const char *name, size_t len) {
   return true;
 }
 
+// The name as the file system sees it: no empty or "." segments, ASCII case folded (APFS ignores case).
+// Writes at most len + 1 bytes to out.
+static void fold_entry_path(const char *name, size_t len, char *out) {
+  size_t o = 0, i = 0;
+  while (i < len) {
+    size_t e = i;
+    while (e < len && name[e] != '/') e++;
+    if (e > i && !(e - i == 1 && name[i] == '.')) {
+      if (o > 0) out[o++] = '/';
+      for (size_t k = i; k < e; k++) {
+        char c = name[k];
+        out[o++] = (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+      }
+    }
+    i = e + 1;
+  }
+  out[o] = '\0';
+}
+
+// unzip extracts under the name in an Info-ZIP Unicode Path field (0x7075) in place of the header's.
+static bool unicode_path_agrees(const char *name, size_t name_len, const uint8_t *extra, size_t extra_len) {
+  size_t p = 0;
+  while (p + 4 <= extra_len) {
+    size_t sz = rd_le16(extra + p + 2);
+    if (sz > extra_len - p - 4) break;
+    if (rd_le16(extra + p) == 0x7075u && sz >= 5) {
+      const char *u = (const char *)(extra + p + 9);
+      size_t ul = sz - 5;
+      if (ul != name_len || memcmp(u, name, ul) != 0) {
+        bool ascii = true;
+        for (size_t i = 0; i < name_len; i++) {
+          if ((unsigned char)name[i] >= 0x80) ascii = false;
+        }
+        if (ascii || !is_safe_archive_entry_path(u, ul)) return false;
+      }
+    }
+    p += 4 + sz;
+  }
+  return true;
+}
+
 bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
   if (!zip_path || !zip_path[0]) {
     set_err(err_buf, err_cap, "empty zip path");
@@ -694,15 +751,14 @@ bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
     return false;
   }
 
-  // Locate End of Central Directory (PK\x05\x06).
+  // Locate End of Central Directory (PK\x05\x06). The last one must be it: unzip uses that one whatever its
+  // comment length says, so an earlier match would validate a different directory from the one extracted.
   int64_t eocd_rel = -1;
   for (int64_t i = (int64_t)tail_len - 22; i >= 0; i--) {
     if (rd_le32(tail + i) == 0x06054b50u) {
       uint16_t comment_len = rd_le16(tail + i + 20);
-      if ((size_t)i + 22u + comment_len == tail_len) {
-        eocd_rel = i;
-        break;
-      }
+      if ((size_t)i + 22u + comment_len == tail_len) eocd_rel = i;
+      break;
     }
   }
   if (eocd_rel < 0) {
@@ -777,9 +833,34 @@ bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
       ok = false;
       break;
     }
+    unsigned segments = 1;
+    for (size_t i = 0; i + 1 < name_len; i++) {
+      if (name[i] == '/') segments++;
+    }
+    if (segments > APKSIM_MAX_DEPTH) {
+      set_err(err_buf, err_cap, "folders nested too deep in ZIP archive");
+      ok = false;
+      break;
+    }
+
+    if (!unicode_path_agrees(name, name_len, cd + pos + 46 + name_len, extra_len)) {
+      set_err(err_buf, err_cap, "ZIP entry has two different names (rejected)");
+      ok = false;
+      break;
+    }
+    if (rd_le16(cd + pos + 8) & 1u) {  // unzip would ask for the password on the terminal, and wait
+      set_err(err_buf, err_cap, "ZIP archive is password-protected");
+      ok = false;
+      break;
+    }
 
     uint32_t mode = (ext_attr >> 16) & 0170000u;
     if (mode == 0120000u) {
+      if (sym_count == APKSIM_MAX_ZIP_SYMLINKS) {
+        set_err(err_buf, err_cap, "too many symlinks in ZIP archive");
+        ok = false;
+        break;
+      }
       if (sym_count == sym_cap) {
         size_t ncap = sym_cap ? sym_cap * 2 : 16;
         char **grown = (char **)realloc(symlinks, ncap * sizeof(char *));
@@ -797,11 +878,7 @@ bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
         set_err(err_buf, err_cap, "out of memory");
         break;
       }
-      memcpy(copy, name, name_len);
-      copy[name_len] = '\0';
-      // Strip trailing slash if any
-      size_t cl = name_len;
-      while (cl > 0 && copy[cl - 1] == '/') copy[--cl] = '\0';
+      fold_entry_path(name, name_len, copy);
       symlinks[sym_count++] = copy;
     }
 
@@ -810,16 +887,22 @@ bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
   }
 
   // Pass 2: if any symlinks exist, verify no other entry writes through a symlink prefix.
+  char *folded = (ok && sym_count > 0) ? (char *)malloc(65536) : NULL;
+  if (ok && sym_count > 0 && !folded) {
+    set_err(err_buf, err_cap, "out of memory");
+    ok = false;
+  }
   if (ok && sym_count > 0) {
     pos = 0;
     while (pos + 46 <= cd_size) {
       uint16_t name_len = rd_le16(cd + pos + 28);
       uint16_t extra_len = rd_le16(cd + pos + 30);
       uint16_t comment_len = rd_le16(cd + pos + 32);
-      const char *name = (const char *)(cd + pos + 46);
+      fold_entry_path((const char *)(cd + pos + 46), name_len, folded);
+      size_t fl = strlen(folded);
       for (size_t s = 0; s < sym_count; s++) {
         size_t sl = strlen(symlinks[s]);
-        if (sl > 0 && name_len > sl && memcmp(name, symlinks[s], sl) == 0 && name[sl] == '/') {
+        if (sl > 0 && fl > sl && memcmp(folded, symlinks[s], sl) == 0 && folded[sl] == '/') {
           set_err(err_buf, err_cap, "ZIP entry traverses through symlink '%s' (rejected)", symlinks[s]);
           ok = false;
           break;
@@ -837,6 +920,7 @@ bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
 
   for (size_t s = 0; s < sym_count; s++) free(symlinks[s]);
   free(symlinks);
+  free(folded);
   free(cd);
   return ok;
 }
@@ -845,7 +929,10 @@ bool apksim_validate_zip(const char *zip_path, char *err_buf, size_t err_cap) {
 static bool verify_symlinks_contained(const char *dir, const char *root_real, size_t root_len,
                                       char *err_buf, size_t err_cap) {
   DIR *d = opendir(dir);
-  if (!d) return true;
+  if (!d) {
+    set_err(err_buf, err_cap, "unreadable folder in archive: %s", strerror(errno));
+    return false;
+  }
   bool ok = true;
   struct dirent *ent;
   while (ok && (ent = readdir(d)) != NULL) {
@@ -884,7 +971,8 @@ static bool verify_symlinks_contained(const char *dir, const char *root_real, si
           break;
         }
       } else {
-        // Broken symlink: verify lexical depth from root cannot go negative.
+        // Broken symlink: verify lexical depth from root cannot go negative. ".." after a named segment is refused:
+        // that segment may be a symlink itself, which makes the lexical depth wrong.
         char dir_real[PATH_MAX];
         if (!realpath(dir, dir_real)) {
           ok = false;
@@ -896,19 +984,21 @@ static bool verify_symlinks_contained(const char *dir, const char *root_real, si
             if (*p == '/') depth++;
           }
         }
+        bool named = false;
         const char *seg = link_target;
         while (*seg) {
           const char *slash = strchr(seg, '/');
           size_t slen = slash ? (size_t)(slash - seg) : strlen(seg);
           if (slen == 2 && seg[0] == '.' && seg[1] == '.') {
             depth--;
-            if (depth < 0) {
+            if (depth < 0 || named) {
               set_err(err_buf, err_cap, "escaping broken symlink '%s' -> '%s' rejected", child, link_target);
               ok = false;
               break;
             }
           } else if (slen > 0 && !(slen == 1 && seg[0] == '.')) {
             depth++;
+            named = true;
           }
           if (!slash) break;
           seg = slash + 1;
@@ -939,10 +1029,29 @@ bool apksim_safe_unzip(const char *zip_path,
 
   char safe_zip[PATH_MAX];
   char safe_dest[PATH_MAX];
+  char alias[PATH_MAX] = {0};
   const char *zip_arg = zip_path;
   const char *dest_arg = dest_dir;
-  if (zip_path[0] == '-') {
-    snprintf(safe_zip, sizeof(safe_zip), "./%s", zip_path);
+  if (strpbrk(zip_path, "*?[\\") != NULL) {
+    // unzip reads its archive argument as a pattern, with no way to quote it: "App[1].ipa" opens a neighbouring
+    // "App1.ipa". It gets a link with a plain name instead.
+    char real_zip[PATH_MAX];
+    int an = snprintf(alias, sizeof(alias), "%s.src-%ld.zip", dest_dir, (long)getpid());
+    if (an <= 0 || (size_t)an >= sizeof(alias) || !realpath(zip_path, real_zip)) {
+      set_err(err_buf, err_cap, "cannot resolve archive %s", zip_path);
+      apksim_remove_tree(dest_dir);
+      return false;
+    }
+    (void)unlink(alias);
+    if (symlink(real_zip, alias) != 0) {
+      set_err(err_buf, err_cap, "cannot link archive %s: %s", zip_path, strerror(errno));
+      apksim_remove_tree(dest_dir);
+      return false;
+    }
+    zip_arg = alias;
+  }
+  if (zip_arg[0] == '-') {
+    snprintf(safe_zip, sizeof(safe_zip), "./%s", zip_arg);
     zip_arg = safe_zip;
   }
   if (dest_dir[0] == '-') {
@@ -953,6 +1062,7 @@ bool apksim_safe_unzip(const char *zip_path,
   const char *argv[] = {"/usr/bin/unzip", "-q", "-o", zip_arg, "-d", dest_arg, NULL};
   char *out = NULL;
   int rc = apksim_spawn_exec(argv, NULL, NULL, 120000, true, &out, NULL);
+  if (alias[0]) (void)unlink(alias);
   if (rc != 0) {
     set_err(err_buf, err_cap, "unzip failed (exit %d): %s", rc, out ? out : "");
     free(out);
@@ -976,26 +1086,27 @@ bool apksim_safe_unzip(const char *zip_path,
 
 // ---- Bundle Locator & Unpacker ----
 
-static bool find_app_in_dir(const char *dir, char *out_path, size_t out_cap) {
+// Sets `out_path` to the <Name>.app/ with an Info.plist in `dir` that sorts before what it holds already, whatever
+// order the folder lists them in. scripts/ios_archive.py, which picks the backend, chooses the same one.
+static void find_app_in_dir(const char *dir, char *out_path, size_t out_cap) {
   DIR *d = opendir(dir);
-  if (!d) return false;
+  if (!d) return;
   struct dirent *ent;
   while ((ent = readdir(d)) != NULL) {
-    if (ent->d_name[0] == '.' || strcmp(ent->d_name, "__MACOSX") == 0) continue;
+    if (strcmp(ent->d_name, "__MACOSX") == 0) continue;
     size_t nl = strlen(ent->d_name);
-    if (nl > 4 && strcmp(ent->d_name + nl - 4, ".app") == 0) {
-      char cand[PATH_MAX];
-      snprintf(cand, sizeof(cand), "%s/%s", dir, ent->d_name);
-      struct stat st;
-      if (lstat(cand, &st) == 0 && S_ISDIR(st.st_mode)) {
-        snprintf(out_path, out_cap, "%s", cand);
-        closedir(d);
-        return true;
-      }
-    }
+    if (nl <= 4 || strcmp(ent->d_name + nl - 4, ".app") != 0) continue;
+    char cand[PATH_MAX];
+    int n = snprintf(cand, sizeof(cand), "%s/%s", dir, ent->d_name);
+    if (n <= 0 || (size_t)n + sizeof("/Info.plist") > sizeof(cand) || (size_t)n + 2 > out_cap) continue;
+    struct stat st;
+    if (lstat(cand, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+    memcpy(cand + n, "/Info.plist", sizeof("/Info.plist"));
+    if (stat(cand, &st) != 0) continue;
+    cand[n + 1] = '\0';
+    if (!out_path[0] || strcmp(cand, out_path) < 0) snprintf(out_path, out_cap, "%s", cand);
   }
   closedir(d);
-  return false;
 }
 
 bool apksim_unpack_ios_bundle(const char *input_path,
@@ -1036,47 +1147,112 @@ bool apksim_unpack_ios_bundle(const char *input_path,
 
   char app_path[PATH_MAX] = {0};
   // 1. Payload/<Name>.app (.ipa)
-  char payload_dir[PATH_MAX];
-  snprintf(payload_dir, sizeof(payload_dir), "%s/Payload", extract_dir);
-  bool found = find_app_in_dir(payload_dir, app_path, sizeof(app_path));
+  size_t input_len = strlen(input_path);
+  if (input_len > 4 && strcasecmp(input_path + input_len - 4, ".ipa") == 0) {
+    char payload_dir[PATH_MAX];
+    snprintf(payload_dir, sizeof(payload_dir), "%s/Payload", extract_dir);
+    find_app_in_dir(payload_dir, app_path, sizeof(app_path));
+  }
   // 2. Top-level <Name>.app (.app.zip)
-  if (!found) found = find_app_in_dir(extract_dir, app_path, sizeof(app_path));
+  if (!app_path[0]) find_app_in_dir(extract_dir, app_path, sizeof(app_path));
   // 3. One directory deep (<Wrapper>/<Name>.app)
-  if (!found) {
+  if (!app_path[0]) {
     DIR *d = opendir(extract_dir);
     if (d) {
       struct dirent *ent;
-      while (!found && (ent = readdir(d)) != NULL) {
+      while ((ent = readdir(d)) != NULL) {
         if (ent->d_name[0] == '.' || strcmp(ent->d_name, "__MACOSX") == 0) continue;
         char sub[PATH_MAX];
         snprintf(sub, sizeof(sub), "%s/%s", extract_dir, ent->d_name);
         struct stat sst;
         if (lstat(sub, &sst) == 0 && S_ISDIR(sst.st_mode)) {
-          found = find_app_in_dir(sub, app_path, sizeof(app_path));
+          find_app_in_dir(sub, app_path, sizeof(app_path));
         }
       }
       closedir(d);
     }
   }
 
-  if (!found) {
+  if (!app_path[0]) {
     set_err(out_info->error, sizeof(out_info->error), "no .app bundle found inside %s", input_path);
     return false;
   }
+  app_path[strlen(app_path) - 1] = '\0';
   return apksim_read_app_info(app_path, out_info);
 }
 
 // ---- Beam Data Container Packer / Unpacker (ZIP) ----
 
+// Not inlined: its buffer would otherwise be in every frame of copy_tree_safe's recursion.
+static __attribute__((noinline)) bool copy_file_contents(const char *src, const char *dst, mode_t mode) {
+  int in_fd = open(src, O_RDONLY);
+  if (in_fd < 0) return true;  // gone meanwhile, or not readable: left out
+  int out_fd = open(dst, O_WRONLY | O_CREAT | O_TRUNC, mode);
+  if (out_fd < 0) {
+    int err = errno;
+    close(in_fd);
+    errno = err;
+    return false;
+  }
+  bool ok = true;
+  int err = 0;
+  uint8_t buf[32768];
+  for (;;) {
+    ssize_t n = read(in_fd, buf, sizeof(buf));
+    if (n < 0 && errno == EINTR) continue;
+    if (n == 0) break;
+    size_t off = 0;
+    while (n > 0 && off < (size_t)n) {
+      ssize_t w = write(out_fd, buf + off, (size_t)n - off);
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) break;
+      off += (size_t)w;
+    }
+    if (n < 0 || off < (size_t)n) {
+      err = errno;
+      ok = false;
+      break;
+    }
+  }
+  if (close(out_fd) != 0 && ok) {
+    err = errno;
+    ok = false;
+  }
+  close(in_fd);
+  if (!ok) errno = err;
+  return ok;
+}
+
+// Omits symlinks that are absolute or escape the root.
+static __attribute__((noinline)) bool copy_contained_symlink(const char *src, const char *dst,
+                                                             const char *root_real, size_t root_len) {
+  char target[PATH_MAX];
+  ssize_t tl = readlink(src, target, sizeof(target) - 1);
+  if (tl <= 0 || target[0] == '/') return true;
+  target[tl] = '\0';
+  char resolved[PATH_MAX];
+  if (!realpath(src, resolved)) return true;
+  bool inside = (strncmp(resolved, root_real, root_len) == 0 &&
+                 (resolved[root_len] == '\0' || resolved[root_len] == '/'));
+  if (!inside) return true;
+  return symlink(target, dst) == 0 || errno == EEXIST;
+}
+
+// Skips what it cannot read or must not follow; false (with errno) when something could not be written in full.
 static bool copy_tree_safe(const char *src_dir, const char *dst_dir,
                            const char *src_root_real, size_t src_root_len,
-                           bool skip_caches) {
+                           bool skip_caches, unsigned depth) {
   struct stat st;
   if (lstat(src_dir, &st) != 0 || !S_ISDIR(st.st_mode)) return true;
+  if (depth + 2 > APKSIM_MAX_DEPTH) {  // a file in here has depth + 2 path segments
+    errno = ENAMETOOLONG;
+    return false;
+  }
   if (mkdir_p_local(dst_dir, 0700) != 0) return false;
 
   DIR *d = opendir(src_dir);
   if (!d) return true;
+  int err = 0;
   struct dirent *ent;
   while ((ent = readdir(d)) != NULL) {
     if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
@@ -1090,46 +1266,26 @@ static bool copy_tree_safe(const char *src_dir, const char *dst_dir,
     char spath[PATH_MAX], dpath[PATH_MAX];
     int sn = snprintf(spath, sizeof(spath), "%s/%s", src_dir, ent->d_name);
     int dn = snprintf(dpath, sizeof(dpath), "%s/%s", dst_dir, ent->d_name);
-    if (sn <= 0 || (size_t)sn >= sizeof(spath) || dn <= 0 || (size_t)dn >= sizeof(dpath)) continue;
+    if (sn <= 0 || (size_t)sn >= sizeof(spath) || dn <= 0 || (size_t)dn >= sizeof(dpath)) {
+      err = ENAMETOOLONG;
+      continue;
+    }
 
     struct stat cst;
     if (lstat(spath, &cst) != 0) continue;
+    bool ok = true;
     if (S_ISLNK(cst.st_mode)) {
-      // Omit symlinks that are absolute or escape container_dir.
-      char target[PATH_MAX];
-      ssize_t tl = readlink(spath, target, sizeof(target) - 1);
-      if (tl <= 0 || target[0] == '/') continue;
-      target[tl] = '\0';
-      char resolved[PATH_MAX];
-      if (!realpath(spath, resolved)) continue;
-      bool inside = (strncmp(resolved, src_root_real, src_root_len) == 0 &&
-                     (resolved[src_root_len] == '\0' || resolved[src_root_len] == '/'));
-      if (!inside) continue;
-      (void)symlink(target, dpath);
+      ok = copy_contained_symlink(spath, dpath, src_root_real, src_root_len);
     } else if (S_ISDIR(cst.st_mode)) {
-      (void)copy_tree_safe(spath, dpath, src_root_real, src_root_len, false);
+      ok = copy_tree_safe(spath, dpath, src_root_real, src_root_len, false, depth + 1);
     } else if (S_ISREG(cst.st_mode)) {
-      int in_fd = open(spath, O_RDONLY);
-      if (in_fd < 0) continue;
-      int out_fd = open(dpath, O_WRONLY | O_CREAT | O_TRUNC, cst.st_mode & 0777);
-      if (out_fd >= 0) {
-        uint8_t buf[32768];
-        ssize_t n;
-        while ((n = read(in_fd, buf, sizeof(buf))) > 0) {
-          size_t off = 0;
-          while (off < (size_t)n) {
-            ssize_t w = write(out_fd, buf + off, (size_t)n - off);
-            if (w <= 0) break;
-            off += (size_t)w;
-          }
-        }
-        close(out_fd);
-      }
-      close(in_fd);
+      ok = copy_file_contents(spath, dpath, cst.st_mode & 0777);
     }
+    if (!ok) err = errno ? errno : EIO;
   }
   closedir(d);
-  return true;
+  errno = err;
+  return err == 0;
 }
 
 bool apksim_pack_container(const char *container_dir,
@@ -1164,8 +1320,12 @@ bool apksim_pack_container(const char *container_dir,
     char src[PATH_MAX], dst[PATH_MAX];
     snprintf(src, sizeof(src), "%s/%s", root_real, subdirs[i]);
     snprintf(dst, sizeof(dst), "%s/%s", stage, subdirs[i]);
-    (void)mkdir_p_local(dst, 0700);
-    copy_tree_safe(src, dst, root_real, rlen, strcmp(subdirs[i], "Library") == 0);
+    if (mkdir_p_local(dst, 0700) != 0 ||
+        !copy_tree_safe(src, dst, root_real, rlen, strcmp(subdirs[i], "Library") == 0, 0)) {
+      set_err(err_buf, err_cap, "failed copying %s for export: %s", subdirs[i], strerror(errno));
+      apksim_remove_tree(stage);
+      return false;
+    }
   }
 
   char abs_out[PATH_MAX];
@@ -1259,17 +1419,71 @@ bool apksim_unpack_container(const char *zip_path,
   // Replace Documents, Library, tmp safely from the validated staging directory.
   const char *subdirs[3] = {"Documents", "Library", "tmp"};
   size_t slen = strlen(stage_real);
+  char src[3][PATH_MAX];
+  bool have[3], any = false;
   for (int i = 0; i < 3; i++) {
-    char src[PATH_MAX], dst[PATH_MAX];
-    snprintf(src, sizeof(src), "%s/%s", stage_real, subdirs[i]);
-    snprintf(dst, sizeof(dst), "%s/%s", container_dir, subdirs[i]);
     struct stat sst;
-    if (lstat(src, &sst) == 0 && S_ISDIR(sst.st_mode)) {
-      apksim_remove_tree(dst);
-      copy_tree_safe(src, dst, stage_real, slen, false);
-    }
+    int n = snprintf(src[i], sizeof(src[i]), "%s/%s", stage_real, subdirs[i]);
+    have[i] = n > 0 && (size_t)n < sizeof(src[i]) && lstat(src[i], &sst) == 0 && S_ISDIR(sst.st_mode);
+    any = any || have[i];
+  }
+  if (!any) {
+    apksim_remove_tree(stage);
+    set_err(err_buf, err_cap, "not an app container archive (no Documents, Library or tmp)");
+    return false;
   }
 
+  // Copied in full beside the folders it replaces, then swapped in by rename: a full disk must leave the old data.
+  char incoming[PATH_MAX];
+  int in = snprintf(incoming, sizeof(incoming), "%s/.apksim-import-XXXXXX", container_dir);
+  if (in <= 0 || (size_t)in >= sizeof(incoming) || !mkdtemp(incoming)) {
+    set_err(err_buf, err_cap, "failed creating import dir in the app container: %s", strerror(errno));
+    apksim_remove_tree(stage);
+    return false;
+  }
+  char fresh[3][PATH_MAX] = {{0}}, live[3][PATH_MAX], old[3][PATH_MAX];
+  bool ok = true;
+  for (int i = 0; ok && i < 3; i++) {
+    int fn = snprintf(fresh[i], sizeof(fresh[i]), "%s/%s", incoming, subdirs[i]);
+    int on = snprintf(old[i], sizeof(old[i]), "%s/old-%s", incoming, subdirs[i]);
+    int ln = snprintf(live[i], sizeof(live[i]), "%s/%s", container_dir, subdirs[i]);
+    if (fn <= 0 || (size_t)fn >= sizeof(fresh[i]) || on <= 0 || (size_t)on >= sizeof(old[i]) ||
+        ln <= 0 || (size_t)ln >= sizeof(live[i])) {
+      errno = ENAMETOOLONG;
+      ok = false;
+    } else {
+      ok = mkdir_p_local(fresh[i], 0700) == 0 &&
+           (!have[i] || copy_tree_safe(src[i], fresh[i], stage_real, slen, false, 0));
+    }
+    if (!ok) set_err(err_buf, err_cap, "failed copying %s into the app container: %s", subdirs[i], strerror(errno));
+  }
   apksim_remove_tree(stage);
+
+  bool moved[3] = {false, false, false};
+  for (int i = 0; ok && i < 3; i++) {
+    moved[i] = rename(live[i], old[i]) == 0;
+    ok = (moved[i] || errno == ENOENT) && rename(fresh[i], live[i]) == 0;
+    if (ok) continue;
+    set_err(err_buf, err_cap, "failed replacing %s in the app container: %s", subdirs[i], strerror(errno));
+    for (int k = i; k >= 0; k--) {
+      if (k < i) (void)rename(live[k], fresh[k]);
+      if (moved[k]) (void)rename(old[k], live[k]);
+    }
+  }
+  if (!ok) {
+    // Never the old-* folders: one is still here only if it could not be put back.
+    for (int i = 0; i < 3; i++) (void)apksim_remove_tree(fresh[i]);
+    (void)rmdir(incoming);
+    return false;
+  }
+  (void)apksim_remove_tree(incoming);
+
+  // The archive leaves the caches out; iOS always gives an app these folders.
+  const char *always[2] = {"Library/Caches", "Library/Preferences"};
+  for (int i = 0; i < 2; i++) {
+    char dst[PATH_MAX];
+    int n = snprintf(dst, sizeof(dst), "%s/%s", container_dir, always[i]);
+    if (n > 0 && (size_t)n < sizeof(dst)) (void)mkdir_p_local(dst, 0700);
+  }
   return true;
 }
