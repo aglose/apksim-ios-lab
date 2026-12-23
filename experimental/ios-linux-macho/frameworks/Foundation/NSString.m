@@ -648,6 +648,11 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   return self;
 }
 - (id)initWithContentsOfFile:(NSString *)path encoding:(NSStringEncoding)e error:(NSError **)error {
+  if (!path) {
+    if (error) *error = APXCocoaError(NSFileReadInvalidFileNameError, nil);
+    [self release];
+    return nil;
+  }
   NSData *data = [NSData dataWithContentsOfFile:path options:0 error:error];
   if (!data) { [self release]; return nil; }
   const uint8_t *s = [data bytes];

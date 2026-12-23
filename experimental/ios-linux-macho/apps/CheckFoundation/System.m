@@ -96,6 +96,14 @@ void check_files(void) {
   CHECK([@"one" writeToFile:path(@"a.txt") atomically:YES encoding:NSUTF8StringEncoding error:&e] && !e);
   SAME([NSString stringWithContentsOfFile:path(@"a.txt") encoding:NSUTF8StringEncoding error:&e], @"one");
   SAME([NSData dataWithContentsOfFile:path(@"a.txt")], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
+  // pathForResource:ofType: gave nothing: apps look at the result.
+  NSString *none = nil;
+  NSURL *nowhere = nil;
+  CHECK(![NSData dataWithContentsOfFile:none] && ![[NSData alloc] initWithContentsOfFile:none]);
+  CHECK(![NSData dataWithContentsOfURL:nowhere] && ![[NSData alloc] initWithContentsOfURL:nowhere]);
+  NSError *unnamed = nil;
+  CHECK(![NSString stringWithContentsOfFile:none encoding:NSUTF8StringEncoding error:&unnamed]);
+  INT(unnamed.code, NSFileReadInvalidFileNameError);
   SAME([NSString stringWithContentsOfFile:path(@"no.txt") encoding:NSUTF8StringEncoding error:&e], nil);
   INT(e.code, NSFileReadNoSuchFileError);
   SAME(e.domain, NSCocoaErrorDomain);

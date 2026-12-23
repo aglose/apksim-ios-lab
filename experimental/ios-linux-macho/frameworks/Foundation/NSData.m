@@ -161,11 +161,9 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
   return [[[self alloc] initWithContentsOfURL:url options:o error:e] autorelease];
 }
 + (id)dataWithContentsOfFile:(NSString *)path {
-  return [[[self alloc] initWithContentsOfFile:path options:0 error:NULL] autorelease];
+  return [[[self alloc] initWithContentsOfFile:path] autorelease];
 }
-+ (id)dataWithContentsOfURL:(NSURL *)url {
-  return [[[self alloc] initWithContentsOfURL:url options:0 error:NULL] autorelease];
-}
++ (id)dataWithContentsOfURL:(NSURL *)url { return [[[self alloc] initWithContentsOfURL:url] autorelease]; }
 + (id)dataWithData:(NSData *)d { return [[[self alloc] initWithData:d] autorelease]; }
 - (id)initWithBytes:(const void *)p length:(NSUInteger)n { return [super init]; }
 - (id)initWithBytesNoCopy:(void *)p length:(NSUInteger)n {
@@ -202,8 +200,15 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
   if (!body || failure) { [body release]; [self release]; return nil; }
   return [self initWithData:[body autorelease]];
 }
-- (id)initWithContentsOfFile:(NSString *)path { return [self initWithContentsOfFile:path options:0 error:NULL]; }
-- (id)initWithContentsOfURL:(NSURL *)url { return [self initWithContentsOfURL:url options:0 error:NULL]; }
+// Unlike the methods with options, these do not mind nil: what [bundle pathForResource:ofType:] answers for no file.
+- (id)initWithContentsOfFile:(NSString *)path {
+  if (!path) { [self release]; return nil; }
+  return [self initWithContentsOfFile:path options:0 error:NULL];
+}
+- (id)initWithContentsOfURL:(NSURL *)url {
+  if (!url) { [self release]; return nil; }
+  return [self initWithContentsOfURL:url options:0 error:NULL];
+}
 - (id)initWithData:(NSData *)d {
   if ((id)self == (id)&placeholder) return d ? [d copy] : (id)make(NULL, 0);
   return [self initWithBytes:[d bytes] length:[d length]];
