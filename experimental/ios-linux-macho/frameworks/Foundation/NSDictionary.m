@@ -496,8 +496,7 @@ static NSArray *half(NSDictionary *d, BOOL values) {
 static BOOL plain(const APXStr *s) {
   for (NSUInteger i = 0; i < s->n; i++) {
     unichar c = APXAt(s, i);
-    if (!((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && c != '_' && c != '$' && c != '/' && c != ':' &&
-        c != '.') return NO;
+    if (!((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9')) return NO;
   }
   return s->n > 0;
 }
@@ -506,12 +505,6 @@ NSString *APXNestedDescription(id o, id locale, NSUInteger level) {
   if ([o isKindOfClass:[NSArray class]] || [o isKindOfClass:[NSDictionary class]]) return [o descriptionWithLocale:locale indent:level];
   NSString *text = [o respondsToSelector:@selector(descriptionWithLocale:)] && locale ? [o descriptionWithLocale:locale]
                                                                                      : [o description];
-  if ([o isKindOfClass:[NSNumber class]]) {
-    APXStr n = APXStrOpen(text);
-    BOOL bare = plain(&n) && !strchr([text UTF8String], '.');
-    APXStrClose(&n);
-    if (bare) return text;
-  }
   APXStr s = APXStrOpen(text);
   if (plain(&s)) { APXStrClose(&s); return text; }
   APXBuf b = {0};
