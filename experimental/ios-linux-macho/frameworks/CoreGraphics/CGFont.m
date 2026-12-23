@@ -1,0 +1,53 @@
+// CGFont: a face without a size. APX_NO_ARC
+#import "ApxFonts.h"
+#import "CGInternal.h"
+#include <math.h>
+
+@implementation ApxCGFont
+- (void)dealloc {
+  [face release];
+  [super dealloc];
+}
+- (CFTypeID)_cfTypeID { return CGFontGetTypeID(); }
+@end
+
+CFTypeID CGFontGetTypeID(void) { return (CFTypeID)[ApxCGFont class]; }
+CGFontRef ApxCGFontCreateWithFace(ApxFontFace *face) {
+  if (!face) return NULL;
+  ApxCGFont *f = [[ApxCGFont alloc] init];
+  f->face = [face retain];
+  f->font = face->font;
+  return (CGFontRef)f;
+}
+ApxFontFace *ApxCGFontGetFace(CGFontRef f) { return f ? ((ApxCGFont *)f)->face : nil; }
+
+CGFontRef CGFontCreateWithFontName(CFStringRef name) { return ApxCGFontCreateWithFace([ApxFontFace faceNamed:(NSString *)name]); }
+
+// The host opens fonts by path: bytes go through a file in the app's tmp. The font is known by name from here on, a little
+// earlier than on iOS, where CTFontManagerRegisterGraphicsFont does that.
+CGFontRef CGFontCreateWithDataProvider(CGDataProviderRef provider) {
+  NSData *data = (NSData *)CGDataProviderCopyData(provider);
+  CGFontRef font = NULL;
+  if ([data length]) {
+    NSUInteger h = [data length];
+    const uint8_t *p = [data bytes];
+    for (NSUInteger i = 0; i < [data length]; i++) h = h * 1099511628211u ^ p[i];
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"apx-font-%lx.ttf", (unsigned long)h]];
+    if ([data writeToFile:path atomically:YES]) font = ApxCGFontCreateWithFace([[ApxFontFace registerFile:path] firstObject]);
+  }
+  [data release];
+  return font;
+}
+CGFontRef CGFontRetain(CGFontRef f) { return (CGFontRef)[(id)f retain]; }
+void CGFontRelease(CGFontRef f) { [(id)f release]; }
+#define FACE(f) ((ApxCGFont *)f)->face
+int CGFontGetUnitsPerEm(CGFontRef f) { return f ? 2048 : 0; }
+int CGFontGetAscent(CGFontRef f) { return f ? (int)lround(FACE(f)->ascent * 2048) : 0; }
+int CGFontGetDescent(CGFontRef f) { return f ? -(int)lround(FACE(f)->descent * 2048) : 0; }
+int CGFontGetLeading(CGFontRef f) { return f ? (int)lround(FACE(f)->leading * 2048) : 0; }
+int CGFontGetCapHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->capHeight * 2048) : 0; }
+int CGFontGetXHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->xHeight * 2048) : 0; }
+CFStringRef CGFontCopyPostScriptName(CGFontRef f) { return f ? (CFStringRef)[[FACE(f) postScriptName] copy] : NULL; }
+CFStringRef CGFontCopyFullName(CGFontRef f) {
+  return f ? (CFStringRef)[[NSString alloc] initWithFormat:@"%@ %@", [FACE(f) familyName], [FACE(f) styleName]] : NULL;
+}
