@@ -93,9 +93,10 @@ enum {
 }
 - (void)setViewController:(UIViewController *)vc forColumn:(Column)column {
   if ([self _apxOld])
-    [NSException raise:NSInternalInconsistencyException
-                format:@"-[UISplitViewController setViewController:forColumn:] is not supported for a split view controller "
-                       @"with an unspecified style."];
+    [NSException
+         raise:NSInternalInconsistencyException
+        format:@"-[UISplitViewController setViewController:forColumn:] is not supported for a split view controller "
+               @"with an unspecified style."];
   if (_columns[@(column)] == vc) return;
   [self _apxGiveBack];
   if (_expanded) [self _apxLeave:[self _apxShownAt:column]];
@@ -265,7 +266,8 @@ enum {
   if (main && main != [self _apxShownAt:PRIMARY] && main != [self _apxShownAt:MIDDLE] &&
       main != [self _apxShownAt:SECONDARY])
     [self _apxLeave:main];
-  UITraitCollection *narrow = [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact];
+  UITraitCollection *narrow =
+      [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact];
   for (int c = PRIMARY; c <= SECONDARY; c++) {
     UIViewController *vc = [self _apxShownAt:c];
     if (!vc) continue;
@@ -472,7 +474,8 @@ static double column_width(double all, double preferred, double fraction, double
 - (Mode)_apxTwo {
   if ([self _apxLies]) return UISplitViewControllerDisplayModeTwoOverSecondary;
   return self.splitBehavior == UISplitViewControllerSplitBehaviorDisplace
-             ? UISplitViewControllerDisplayModeTwoDisplaceSecondary : UISplitViewControllerDisplayModeTwoBesideSecondary;
+             ? UISplitViewControllerDisplayModeTwoDisplaceSecondary
+             : UISplitViewControllerDisplayModeTwoBesideSecondary;
 }
 - (void)_apxToggle {
   if (_mode == ONLY) _chosen = [self _apxOne];
@@ -493,7 +496,8 @@ static double column_width(double all, double preferred, double fraction, double
 // With columns the button is in the bar of the first one that shows, where the app has no item of its own.
 - (void)_apxPlaceItem {
   if ([self _apxOld]) return;
-  BOOL wanted = _presentsWithGesture && _displayModeButtonVisibility != UISplitViewControllerDisplayModeButtonVisibilityNever &&
+  BOOL wanted = _presentsWithGesture &&
+                _displayModeButtonVisibility != UISplitViewControllerDisplayModeButtonVisibilityNever &&
                 ([self _apxAt:PRIMARY] || [self _apxAt:MIDDLE]);
   UINavigationItem *host = nil;
   for (int c = PRIMARY; c <= SECONDARY && wanted && !host; c++)
