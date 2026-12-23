@@ -45,4 +45,5 @@ BOOL APXMayCache(NSURLRequest *request, NSHTTPURLResponse *response);
 
 NSError *APXURLError(NSInteger code, NSURL *url);  // NSURLErrorDomain, with iOS's text and keys
 NSArray<Class> *APXRegisteredProtocols(void);      // +[NSURLProtocol registerClass:], the newest first
+NSArray<Class> *APXBuiltinProtocols(void);         // HTTP, data, file and about, in this order
 #endif
