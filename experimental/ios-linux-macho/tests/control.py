@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""`restart`: the runner replaces its process, and what is connected to it must not notice, except for the app's fresh start.
+
+  tests/control.py [APP.ipa]        in the arm64 image (../run-dev.sh --exec python3 tests/control.py)
+"""
+import os
+import pathlib
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+RUNNER = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build")) / "apksim-ios-linux"
+IPA = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "fixtures/MultiScreenApp.ipa").resolve()
+TOKEN = "a-secret-of-this-test"
+failed = 0
+
+
+def check(ok, what, detail=""):
+    global failed
+    failed += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {what}{'' if ok else f': {detail}'}", flush=True)
+
+
+class Channel:
+    def __init__(self, port, token=None):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=60)
+        self.file = self.sock.makefile("rwb")
+        if token:
+            assert self("auth " + token) == "ok"
+
+    def send(self, text):
+        self.file.write(text.encode())
+        self.file.flush()
+
+    def line(self):
+        return self.file.readline().decode().rstrip("\n")
+
+    def __call__(self, command):
+        self.send(command + "\n")
+        return self.line()
+
+    def frame(self):
+        n, w, h, _, _ = struct.unpack(">iiiqi", self.file.read(24))
+        data = self.file.read(n - 20)
+        return w, h, data[:2] == b"\xff\xd8" and data[-2:] == b"\xff\xd9"
+
+
+def pid_state(pid):
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return None
+
+
+with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
+    tmp = pathlib.Path(tmp)
+    (tmp / "token").write_text(TOKEN + "\n")
+    log = tmp / "log"
+    with log.open("wb") as out:
+        proc = subprocess.Popen([RUNNER, "--state", tmp / "state", "--control", "auto", "--control-token-file", tmp / "token", "--fresh",
+                                 "--location", "1,2", IPA], stdout=out, stderr=out, env={**os.environ, "HOME": str(tmp), "APX_TEST": "kept"})
+    try:
+        port, until = None, time.time() + 60
+        while not port and time.time() < until and proc.poll() is None:
+            port = next((int(s.split()[-1]) for s in log.read_text().splitlines() if "control port" in s), None)
+            time.sleep(0.05)
+        assert port, "the runner did not start"
+        a, b, idle, stream = (Channel(port, TOKEN) for _ in range(4))
+        silent = Channel(port)  # has not said its token yet
+        a("settle")
+        data = pathlib.Path(dict(w.split("=", 1) for w in a("stats").split() if "=" in w)["data"])
+        check(stream("stream 60") == "ok stream", "a stream")
+        size = stream.frame()
+        stream.send("viewport 393 852\n")
+        while stream.frame() == size:
+            pass
+        small = stream.frame() if b("redraw") == "ok" else None
+        (data / "Documents" / "kept.txt").write_text("kept")
+        b("appearance dark")
+        b("locale de_DE")
+        b("location 3,4")
+        before = {c: b(c) for c in ("display", "gaps")}
+
+        for turn in (1, 2):
+            since = time.time()
+            a.send("restart\nactivity\nping\n")  # two lines more, before any answer
+            check(a.line() == "ok", f"restart {turn}")
+            check(bool(a.line()) and a.line() == "pong", "the lines behind `restart` are answered in order")
+            check(b("ping") == "pong" and idle("ping") == "pong", "other connections go on")
+            got = stream.frame()
+            for _ in range(3):
+                b("redraw")
+                got = stream.frame()
+            check(got == small and got[2], "the stream goes on, at the size its viewer asked for", f"{got}, before {small}")
+            check({c: b(c) for c in before} == before, "device and gaps are the same", {c: b(c) for c in before})
+            print(f"     {time.time() - since:.2f} s")
+        check(silent("ping").startswith("error:"), "a connection without a token is still refused", "answered")
+        late = Channel(port, TOKEN)
+        check(late("ping") == "pong", "new connections are accepted")
+        check((data / "Documents" / "kept.txt").read_text() == "kept", "the app's data is kept, even with --fresh")
+        check(f"data={data} " in late("stats") + " ", "the data slot is the same", late("stats"))
+        check(late("stats").count(f"pid={proc.pid} ") == 1 or pid_state(proc.pid) is not None, "the process is the same")
+        second = subprocess.run([RUNNER, "--state", tmp / "state", "--exit-after-first-frame", IPA], capture_output=True, text=True, timeout=90)
+        check(f"data slot {data}-2 " in second.stderr, "the slot is still locked against a second instance", second.stderr[:300])
+        check(late("restart demo://from/a-link") == "ok", "restart URL")
+        check(late("restart " + "x" * 5000).startswith("error:"), "a URL that is too long is refused")
+        check(late("quit") == "ok" and proc.wait(20) == 0, "quit after restarts", proc.poll())
+        text = log.read_text()
+        check(text.count("[apksim] restart") == 3 and text.count("control port") == 1, "the log tells of each restart", text[-500:])
+    finally:
+        if failed or sys.exc_info()[0]:
+            print("\n".join("  " + x[:200] for x in log.read_text().splitlines()[-40:]))
+        if proc.poll() is None:
+            proc.kill()
+print(f"control check: {failed} failed" if failed else "control check: ok")
+sys.exit(bool(failed))
