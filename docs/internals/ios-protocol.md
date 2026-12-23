@@ -239,7 +239,7 @@ Arguments passed to the runner include `--state "$STATE"`, any parsed `--ios-*` 
 
 `uikitmac` has these from `docs/exit-statuses.md`, each with its `[apksim] exit N: REASON` line: `--timeout SEC` ends the run with 124, counted from the runner's start and enforced by the launcher, whatever the app is doing; `--exit-after-first-frame` ends it with 1 when there was no window within 15 s or `--shot` could not be saved; 2 when the control server cannot start; 130 when the launcher was killed.
 
-`--data-slots NAME` runs the app on `STATE/cache/data/<bundle id>/NAME-N`, the first one that no running instance has, as for Android (`uikitmac`; a value with a `/` is a folder that holds `<bundle id>`). The launcher and the app keep a `flock` on its `.lock`.
+`--data-slots NAME` runs the app on `STATE/cache/data/<bundle id>/NAME-N`, the first one that no running instance has, as for Android (`uikitmac` and `linux`; a value with a `/` is a folder that holds `<bundle id>`). The launcher and the app keep a `flock` on its `.lock`. `serve` and `mcp.py --fresh` depend on it: a runner that ignored the option would empty the data of the owner's own launches.
 
 ### Internal `uikitmac` shim environment variables
 Because the wrapped iOS binary parses its own `argv`, `apksim-ios-uikitmac` passes configuration to `libapksim_ios_shim.dylib` (loaded via `DYLD_INSERT_LIBRARIES`) through environment variables:
