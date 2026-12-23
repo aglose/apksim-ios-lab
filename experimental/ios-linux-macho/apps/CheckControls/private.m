@@ -151,6 +151,34 @@ static void row_menu(void) {
   CHECK(until(^{ return (BOOL)(page == nil); }), "the page of a menu that was closed", "is still there");
 }
 
+// The buttons of an alert are in the window's tint, and so are their pictures.
+static void alert_tint(void) {
+  UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  window.tintColor = UIColor.purpleColor;
+  window.rootViewController = [[UIViewController alloc] init];
+  window.hidden = NO;
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Rate" message:nil preferredStyle:UIAlertControllerStyleAlert];
+  UIAlertAction *star = [UIAlertAction actionWithTitle:@"Star" style:UIAlertActionStyleDefault handler:nil];
+  [star setValue:[UIImage systemImageNamed:@"star"] forKey:@"image"];
+  [alert addAction:star];
+  [alert loadViewIfNeeded];  // before it is in the window
+  [window.rootViewController presentViewController:alert animated:NO completion:nil];
+  CHECK(until(^{ return (BOOL)(alert.view.window != nil); }), "an alert", "is not shown");
+  UILabel *label = nil;
+  UIImageView *picture = nil;
+  NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:alert.view];
+  for (NSUInteger i = 0; i < views.count; i++) {
+    UIView *v = views[i];
+    if ([v isKindOfClass:UILabel.class] && [((UILabel *)v).text isEqual:@"Star"]) label = (UILabel *)v;
+    if ([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image) picture = (UIImageView *)v;
+    [views addObjectsFromArray:v.subviews];
+  }
+  SAME(label.textColor, UIColor.purpleColor, "an alert button's colour");
+  SAME(picture.tintColor, UIColor.purpleColor, "its picture's");
+  [window.rootViewController dismissViewControllerAnimated:NO completion:nil];
+  window.hidden = YES;
+}
+
 @interface Card : UILabel
 @end
 @implementation Card
@@ -236,6 +264,7 @@ void private_names(UIWindow *window) {
   bars();
   fields();
   alerts();
+  alert_tint();
   menus(window);
   row_menu();
   old_controllers();

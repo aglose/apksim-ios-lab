@@ -93,6 +93,7 @@
 - (void)_apxShow:(UIImage *)image in:(UIImageView *__strong *)view {
   if (image && !*view) [self addSubview:*view = [[UIImageView alloc] initWithFrame:CGRectZero]];
   (*view).image = image;
+  (*view).tintColor = _label.textColor;  // not the button's own: it would not hear of the window's any more
 }
 - (void)layoutSubviews {
   [super layoutSubviews];
@@ -416,7 +417,6 @@ static UIView *panel(UIView *parent, double radius) {
                         : b.action.style == UIAlertActionStyleDestructive ? UIColor.systemRedColor
                                                                           : _view.tintColor;
     b.label.textAlignment = b.action.titleTextAlignment;
-    b.tintColor = b.label.textColor;
     [b _apxShow:b.action.image in:&b->_picture];
     [b _apxShow:b.action.checked ? [UIImage systemImageNamed:@"checkmark"] : nil in:&b->_check];
     [b setNeedsLayout];
