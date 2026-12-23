@@ -930,6 +930,9 @@ void ApxCADisplayTree(CALayer *l) {
 - (BOOL)_apxHasOwnContent {
   return NO;
 }
+- (CGRect)_apxContentReach {
+  return _v.bounds;
+}
 
 // ---- Actions ----
 - (id<CAAction>)actionForKey:(NSString *)event {
