@@ -142,6 +142,14 @@ static void alerts(void) {
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 2; }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
   UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+  __block id got = nil;
+  SAME(raised(^{ [action setValue:@"s" forKey:@"keyCommandInput"], got = [action valueForKey:@"keyCommandInput"]; }), nil, "keyCommandInput");
+  SAME(got, @"s", "an action's key");
+  for (NSString *name in @[ @"image", @"keyCommandInput", @"_isPreferred", @"_alertController" ])  // what FLEX lists
+    CHECK(class_getProperty(UIAlertAction.class, name.UTF8String), "class_getProperty", "no %s", name.UTF8String);
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Rate" message:nil preferredStyle:UIAlertControllerStyleAlert];
+  SAME(raised(^{ [alert setValue:star forKey:@"image"], got = [alert valueForKey:@"image"]; }), nil, "image");
+  SAME(got, star, "an alert's image");
   cell.textLabel.text = @"Line";
   return cell;
 }
@@ -189,13 +197,8 @@ static void alert_tint(void) {
   CHECK(until(^{ return (BOOL)(alert.view.window != nil); }), "an alert", "is not shown");
   UILabel *label = nil;
   UIImageView *picture = nil;
-  NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:alert.view];
-  for (NSUInteger i = 0; i < views.count; i++) {
-    UIView *v = views[i];
-    if ([v isKindOfClass:UILabel.class] && [((UILabel *)v).text isEqual:@"Star"]) label = (UILabel *)v;
-    if ([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image) picture = (UIImageView *)v;
-    [views addObjectsFromArray:v.subviews];
-  }
+  for (UILabel *each in inside(alert.view, UILabel.class)) if ([each.text isEqual:@"Star"]) label = each;
+  for (UIImageView *each in inside(alert.view, UIImageView.class)) if (each.image) picture = each;
   SAME(label.textColor, UIColor.purpleColor, "an alert button's colour");
   SAME(picture.tintColor, UIColor.purpleColor, "its picture's");
   [window.rootViewController dismissViewControllerAnimated:NO completion:nil];
@@ -212,6 +215,13 @@ static void alert_tint(void) {
 @end
 static void menus(UIWindow *window) {
   Card *card = [[Card alloc] initWithFrame:CGRectMake(100, 300, 100, 40)];
+  // The rest of what an app can set is seen at once as well.
+  [star setValue:@YES forKey:@"checked"];
+  [star setValue:@(NSTextAlignmentLeft) forKey:@"titleTextAlignment"];
+  int pictures = 0;
+  for (UIImageView *each in inside(alert.view, UIImageView.class)) pictures += each.image && !each.hidden;
+  CHECK(pictures == 2, "the check mark of an action that is shown", "%d pictures", pictures);
+  CHECK(label.textAlignment == NSTextAlignmentLeft, "the alignment of an action that is shown", "%ld", label.textAlignment);
   [window addSubview:card];
   UIMenuController *menu = UIMenuController.sharedMenuController;
   menu.menuItems = @[ [[UIMenuItem alloc] initWithTitle:@"Pin" action:@selector(pin:)] ];

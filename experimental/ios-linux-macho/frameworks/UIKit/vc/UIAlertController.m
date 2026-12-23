@@ -6,10 +6,15 @@
   // Private on iOS as well, but many apps set them with setValue:forKey:.
   UIColor *_titleTextColor, *_imageTintColor;
   UIImage *_image;
-  NSNumber *_titleTextAlignment;  // of the title, in the middle without one
+  NSTextAlignment _titleTextAlignment;
   BOOL _checked;
   __weak UIAlertController *_controller;
 }
+// Inspectors look for these among the properties of the class.
+@property(nonatomic, strong) UIImage *image;
+@property(nonatomic, copy) NSString *keyCommandInput;
+@property(nonatomic, readonly, weak) UIAlertController *_alertController;
+@property(nonatomic, readonly) BOOL _isPreferred;
 @end
 @interface UIAlertController () {
  @public
@@ -17,6 +22,7 @@
   UIAlertAction *_chosen;
   void (^_choosing)(UIAlertAction *);
 }
+@property(nonatomic, strong) UIImage *image;  // private on iOS as well
 - (UIAlertAction *)_apxCancelAction;
 - (void)_apxChoose:(UIAlertAction *)action;
 - (CGRect)_apxFrameIn:(UIView *)container;
@@ -32,6 +38,7 @@
   a->_style = style;
   a->_handler = [handler copy];
   a->_enabled = YES;
+  a->_titleTextAlignment = NSTextAlignmentCenter;
   return a;
 }
 - (id)copyWithZone:(NSZone *)zone {
@@ -41,6 +48,7 @@
   a->_image = _image;
   a->_titleTextAlignment = _titleTextAlignment;
   a->_checked = _checked;
+  a->_keyCommandInput = _keyCommandInput;
   return a;
 }
 - (void)setEnabled:(BOOL)enabled {
@@ -64,6 +72,14 @@
   [_controller _apxActionChanged];
 }
 - (UIColor *)imageTintColor { return _imageTintColor; }
+- (void)setChecked:(BOOL)checked {
+  _checked = checked;
+  [_controller _apxActionChanged];
+}
+- (void)setTitleTextAlignment:(NSTextAlignment)alignment {
+  _titleTextAlignment = alignment;
+  [_controller _apxActionChanged];
+}
 @end
 
 // ---- The pieces ----
@@ -171,6 +187,10 @@ UIPresentationController *apx_alert_presentation(UIViewController *alert, UIView
   double _headHeight, _buttonsHeight;
 }
 @dynamic title;
+- (void)setImage:(UIImage *)image {
+  _image = image;
+  if (image) apx_gap("-[UIAlertController setImage:]: the picture is kept and not shown");
+}
 
 + (instancetype)alertControllerWithTitle:(NSString *)title
                                  message:(NSString *)message
@@ -381,7 +401,6 @@ static UIView *panel(UIView *parent, double radius) {
     b.enabled = a.enabled;
     b.label = [[UILabel alloc] initWithFrame:CGRectZero];
     b.label.text = a.title;
-    b.label.textAlignment = NSTextAlignmentCenter;
     b.label.adjustsFontSizeToFitWidth = YES;
     b.label.minimumScaleFactor = 0.6;
     b.label.font = [UIFont systemFontOfSize:sheet ? 20 : 17
@@ -402,8 +421,7 @@ static UIView *panel(UIView *parent, double radius) {
                         : b.action->_titleTextColor                      ? b.action->_titleTextColor
                         : b.action.style == UIAlertActionStyleDestructive ? UIColor.systemRedColor
                                                                           : _view.tintColor;
-    if (b.action->_titleTextAlignment)
-      b.label.textAlignment = (NSTextAlignment)b.action->_titleTextAlignment.integerValue;
+    b.label.textAlignment = b.action->_titleTextAlignment;
     if (b.action->_image && !b.picture) [b addSubview:b.picture = [[UIImageView alloc] initWithFrame:CGRectZero]];
     UIImage *image = b.action->_image;  // coloured like the title, unless the app says that its colours are to stay
     if (image.renderingMode == UIImageRenderingModeAutomatic)
