@@ -38,6 +38,7 @@ void CFCharacterSetAddCharactersInString(CFMutableCharacterSetRef theSet, CFStri
 void CFCharacterSetRemoveCharactersInRange(CFMutableCharacterSetRef theSet, CFRange theRange);
 void CFCharacterSetRemoveCharactersInString(CFMutableCharacterSetRef theSet, CFStringRef theString);
 void CFCharacterSetUnion(CFMutableCharacterSetRef theSet, CFCharacterSetRef theOtherSet);
+void CFCharacterSetIntersect(CFMutableCharacterSetRef theSet, CFCharacterSetRef theOtherSet);
 void CFCharacterSetInvert(CFMutableCharacterSetRef theSet);
 CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END

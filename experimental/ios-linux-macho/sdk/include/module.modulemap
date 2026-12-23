@@ -7,6 +7,7 @@ module Accelerate [system] { umbrella header "Accelerate/Accelerate.h" export * 
 module AdSupport [system] { umbrella header "AdSupport/AdSupport.h" export * module * { export * } }
 module AppTrackingTransparency [system] { umbrella header "AppTrackingTransparency/AppTrackingTransparency.h" export * module * { export * } }
 module AudioToolbox [system] { umbrella header "AudioToolbox/AudioToolbox.h" export * module * { export * } }
+module CFNetwork [system] { umbrella header "CFNetwork/CFNetwork.h" export * module * { export * } }
 module CommonCrypto [system] { umbrella header "CommonCrypto/CommonCrypto.h" export * module * { export * } }
 module Contacts [system] { umbrella header "Contacts/Contacts.h" export * module * { export * } }
 module ContactsUI [system] { umbrella header "ContactsUI/ContactsUI.h" export * module * { export * } }
@@ -67,6 +68,7 @@ module zlib [system] { header "zlib.h" export * }
 module Darwin [system] {
   module Availability { header "Availability.h" export * }
   module AvailabilityMacros { header "AvailabilityMacros.h" export * }
+  module AvailabilityVersions { header "AvailabilityVersions.h" export * }
   module Block { header "Block.h" export * }
   module TargetConditionals { header "TargetConditionals.h" export * }
   module alloca { header "alloca.h" export * }
@@ -76,6 +78,7 @@ module Darwin [system] {
   module ctype { header "ctype.h" export * }
   module dirent { header "dirent.h" export * }
   module dlfcn { header "dlfcn.h" export * }
+  module dns_sd { header "dns_sd.h" export * }
   module errno { header "errno.h" export * }
   module execinfo { header "execinfo.h" export * }
   module fcntl { header "fcntl.h" export * }
@@ -107,6 +110,7 @@ module Darwin [system] {
   module syslog { header "syslog.h" export * }
   module time { header "time.h" export * }
   module unistd { header "unistd.h" export * }
+  module utime { header "utime.h" export * }
   module wchar { header "wchar.h" export * }
   module wctype { header "wctype.h" export * }
   module xlocale { header "xlocale.h" export * }
@@ -117,8 +121,12 @@ module Darwin [system] {
   module mach_o_getsect { header "mach-o/getsect.h" export * }
   module mach_o_ldsyms { header "mach-o/ldsyms.h" export * }
   module mach_o_loader { header "mach-o/loader.h" export * }
+  module mach_o_nlist { header "mach-o/nlist.h" export * }
   module mach_mach { header "mach/mach.h" export * }
   module mach_mach_time { header "mach/mach_time.h" export * }
+  module mach_clock { header "mach/clock.h" export * }
+  module mach_vm_map { header "mach/vm_map.h" export * }
+  module mach_vm_region { header "mach/vm_region.h" export * }
   module mach_mach_types { header "mach/mach_types.h" export * }
   module malloc_malloc { header "malloc/malloc.h" export * }
   module net_if { header "net/if.h" export * }
@@ -126,6 +134,7 @@ module Darwin [system] {
   module netinet_in { header "netinet/in.h" export * }
   module netinet_tcp { header "netinet/tcp.h" export * }
   module netinet6_in6 { header "netinet6/in6.h" export * }
+  module sys_s_ifmt { header "sys/_s_ifmt.h" export * }
   module sys_cdefs { header "sys/cdefs.h" export * }
   module sys_clonefile { header "sys/clonefile.h" export * }
   module sys_errno { header "sys/errno.h" export * }

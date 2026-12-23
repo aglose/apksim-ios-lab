@@ -15,6 +15,7 @@ void CheckDecimal(void) {
   EQ(D(@"-12.500").stringValue, @"-12.5");
   EQ(D(@"1e3").stringValue, @"1000");
   EQ(D(@"abc"), NSDecimalNumber.notANumber);
+  OK(D(@"abc") == NSDecimalNumber.notANumber);  // libraries compare the pointers
   EQ(NSDecimalNumber.notANumber.stringValue, @"NaN");
   EQ([NSDecimalNumber decimalNumberWithMantissa:12345 exponent:-2 isNegative:YES].stringValue, @"-123.45");
   EQ([NSDecimalNumber decimalNumberWithString:@"1,5" locale:Locale(@"de_DE")].stringValue, @"1.5");

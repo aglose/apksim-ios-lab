@@ -16,7 +16,7 @@
   __unsafe_unretained UIWindow *_window;
   NSUInteger _askedForFirst;  // becomeFirstResponder came while it was in no window: how many had asked by then
   UIColor *_backgroundColor, *_tintColor;
-  NSMutableArray<UIGestureRecognizer *> *_gestures;
+  NSMutableArray<UIGestureRecognizer *> *_gestureRecognizers;
   NSMutableDictionary *_rare;  // what few views have: masks, interactions, trait handlers...
   UIEdgeInsets _safeArea;
   UIEdgeInsets _margins;

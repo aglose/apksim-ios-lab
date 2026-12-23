@@ -262,6 +262,14 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 - (void)invoke { [self invokeWithTarget:[self target]]; }
 - (void)invokeWithTarget:(id)target {
   if (target != [self target]) [self setTarget:target];
+  // With the signature of a block the target is the block, and there is no selector.
+  BOOL block = _sig->_count && !strncmp(_sig->_args[0].type, "@?", 2);
+  [self _apxInvoke:block && target ? ((void **)target)[2] : (void *)objc_msgSend];
+}
+// Private on iOS too: inspectors call one implementation of several with it.
+- (void)invokeUsingIMP:(IMP)imp { [self _apxInvoke:(void *)imp]; }
+- (void)_apxInvoke:(void *)function {
+  id target = [self target];
   if (!target) { memset(_return, 0, _sig->_result.size); return; }
   ApxCallFrame f;
   memset(&f, 0, sizeof f);
@@ -269,9 +277,7 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
   f.sp = stack;
   for (NSUInteger i = 0; i < _sig->_count; i++) to_registers(&_sig->_args[i], _values[i], &f, stack);
   if (_sig->_result.by_address) f.x[8] = (uint64_t)_return;
-  // With the signature of a block the target is the block, and there is no selector.
-  BOOL block = _sig->_count && !strncmp(_sig->_args[0].type, "@?", 2);
-  apx_invoke(block ? ((void **)target)[2] : (void *)objc_msgSend, &f, _sig->_stack);
+  apx_invoke(function, &f, _sig->_stack);
   free(stack);
   const Place *r = &_sig->_result;
   if (r->fregs) for (int i = 0; i < r->fregs; i++) memcpy(_return + i * r->fsize, &f.q[i], (size_t)r->fsize);

@@ -18,10 +18,17 @@ LLVM = "/usr/lib/llvm-18/bin/"
 SDK = HERE / "sdk" / "include"
 # Called by the Objective-C runtime or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
 KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "allowsWeakReference", "retainWeakReference", "forward::", "_cfTypeID",
-         "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:", "_isTransitioning",
-         "_setTabBar:", "_setNavigationBar:", "view", "_clearButton", "_setCancelButtonText:", "image", "imageTintColor", "setImageTintColor:",
-         "textColor", "highlightsToday", "setHighlightsToday:", "statusBar", "statusBarWindow", "textInputTraits", "accessoryView", "setAccessoryView:",
-         "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:"}
+         "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:",
+         "_isTransitioning", "_setTabBar:", "_setNavigationBar:", "view", "_clearButton", "_setCancelButtonText:", "image", "imageTintColor",
+         "setImageTintColor:", "textColor", "highlightsToday", "setHighlightsToday:", "statusBar", "statusBarWindow", "textInputTraits",
+         "accessoryView", "setAccessoryView:", "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:",
+         "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:", "invokeUsingIMP:",
+         "allWindowsIncludingInternalWindows:onlyVisibleWindows:", "firstResponder", "_searchBarTextField", "_setWidth:", "setTabBar:",
+         "setNavigationBar:", "setOrientation:", "searchField", "cancelButton", "cancelButtonText", "setCancelButtonText:", "clearButton",
+         "placeholderLabel", "_setHidesShadow:", "_hidesShadow", "setImage:", "checked", "setChecked:", "titleTextAlignment",
+         "setTitleTextAlignment:", "keyCommandInput", "setKeyCommandInput:", "_alertController", "_isPreferred", "setTextColor:", "activityItems",
+         "setActivityItems:", "applicationActivities", "setApplicationActivities:", "allowFileAccessFromFileURLs", "setAllowFileAccessFromFileURLs:",
+         "developerExtrasEnabled", "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:"}
 
 
 def headers():
@@ -55,6 +62,14 @@ def headers():
     return declared, above, setters
 
 
+def bare_properties():
+    """Properties of a category that no @implementation names: class_getProperty would not find them (CategoryProperties.m)."""
+    named = {m.groups() for p in (HERE / "frameworks").rglob("*.m") for m in re.finditer(r"@implementation\s+(\w+)\s*\(\s*(\w+)\s*\)", p.read_text())}
+    return [f"@property of {m[1]} ({m[2]})" for p in sorted(SDK.rglob("*.h"))
+            for m in re.finditer(r"@interface\s+(\w+)(?:<[^>]*>)?\s*\(\s*(\w+)\s*\)(.*?)@end", p.read_text(), re.S)
+            if "@property" in m[3] and (m[1], m[2]) not in named]
+
+
 def main():
     declared, above, setters = headers()
     kit = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", *(OUT / "frameworks").rglob("*.o")], capture_output=True, text=True, check=True)
@@ -69,7 +84,7 @@ def main():
             cls = above.get(cls)
         return "-" + method[1:] in methods["NSObject"]  # a class is an object as well
     public = [c for c in sorted(declared) if c[0] != "?"]
-    missing = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(declared[c]) if not implemented(c, m)]
+    missing = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(declared[c]) if not implemented(c, m)] + bare_properties()
     said = {m[1:] for ms in declared.values() for m in ms} | setters | KNOWN
     private = [f"{m[0]}[{c} {m[1:]}]" for c in public for m in sorted(methods[c]) if m[1:] not in said and not re.match(r"[-+]_?(set_?|init(With)?)?[aA]px|\+automaticallyNotifiesObserversOf", m)]
     print(f"{len(public)} public classes with {sum(len(declared[c]) for c in public)} methods: {len(missing)} not implemented, "

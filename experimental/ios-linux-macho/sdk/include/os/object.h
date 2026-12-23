@@ -9,4 +9,14 @@
 #define OS_OBJECT_USE_OBJC 0
 #endif
 #endif
+#ifndef OS_OBJECT_USE_OBJC_RETAIN_RELEASE
+#if OS_OBJECT_USE_OBJC && __has_feature(objc_arc)
+#define OS_OBJECT_USE_OBJC_RETAIN_RELEASE 1
+#else
+#define OS_OBJECT_USE_OBJC_RETAIN_RELEASE 0
+#endif
+#endif
+#if OS_OBJECT_USE_OBJC
+#define OS_OBJECT_DECL(name) @protocol OS_##name @end typedef NSObject<OS_##name> *name##_t
+#endif
 #endif

@@ -356,7 +356,14 @@ static NSTimeZone *zone_named(NSString *name) {
 }
 - (instancetype)initWithName:(NSString *)name {
   if (!name) APXRaise(NSInvalidArgumentException, @"*** %@: nil argument", APXMethodName(self, _cmd));
-  return (id)zone_named(name);
+  NSTimeZone *z = zone_named(name);
+  NSString *full = z ? nil : abbreviations()[name];
+  if (!full || !(z = zone_named(full))) return (id)z;
+  NSTimeZone *named = [[NSTimeZone alloc] init];  // the abbreviation stays its name
+  if (!parse_zone(named, z.data.bytes, (ssize_t)z.data.length)) return nil;
+  named->_name = [name copy];
+  named->_data = z.data;
+  return named;
 }
 - (instancetype)initWithName:(NSString *)name data:(NSData *)data {
   if (data) APXGap(self, _cmd, "zone data of the caller's own");

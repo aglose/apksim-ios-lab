@@ -20,6 +20,9 @@
 @end
 
 // The wheels for a mode, which may differ from the picker's own (a compact picker's time).
+@interface UIDatePicker (ApxInternal)
+- (UIColor *)textColor;
+@end
 @interface ApxDateWheels : UIView
 - (instancetype)initWithPicker:(UIDatePicker *)picker mode:(UIDatePickerMode)mode;
 - (void)show:(BOOL)animated;  // the picker's date

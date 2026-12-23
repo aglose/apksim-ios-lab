@@ -35,6 +35,7 @@ NSString *paths(NSArray<NSIndexPath *> *paths);  // "0.1 0.2"
 void tables(UIWindow *window);
 void controls(UIWindow *window);
 void controllers(UIWindow *window);
+void private_names(UIWindow *window);
 UIViewController *panel(void);
 UITabBarController *tabs(void);
 void split(UIWindow *window);

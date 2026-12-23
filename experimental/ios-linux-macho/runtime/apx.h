@@ -121,6 +121,13 @@ typedef struct {
 } ApxHttpStream;
 // 0, or the NSURLError code. text (may be NULL) gets a message to log.
 int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *stream, volatile int *cancel, char *text, size_t cap);
+// TLS over a connected socket, which stays the caller's. verify: 0 no, 1 the certificates, 2 also that they are peer's.
+// chain is called with what the server sent. NULL on a failure: *error is the NSURLError code. send and recv: bytes, 0 at the end, -1 not now, -2 lost.
+typedef struct ApxTls ApxTls;
+ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error);
+long apx_tls_send(ApxTls *tls, const void *bytes, size_t n);
+long apx_tls_recv(ApxTls *tls, void *bytes, size_t n);
+void apx_tls_close(ApxTls *tls);
 void apx_worker(apx_fn fn, void *ctx);  // fn on a new thread
 int apx_pipe(int fd[2]);  // pipe, closed on exec
 int apx_fd_wait(int fd, int writing, int timeout_ms);  // poll: 1 when it can be read (or written) or has ended, 0 not yet, -1

@@ -1,5 +1,6 @@
 #import "Check.h"
 #import <MapKit/MapKit.h>
+#import <UIKit/UIWebView.h>
 #import <WebKit/WebKit.h>
 
 @interface Pages : NSObject <WKNavigationDelegate, WKUIDelegate>
@@ -40,7 +41,59 @@
   if ([v length]) [_said addObject:F(@"%@ %@", path, v)];
 }
 @end
+// The colour that a view shows over a red one: its red, green and blue.
+static NSString *over_red(UIView *view) {
+  UIView *red = [[UIView alloc] initWithFrame:view.bounds];
+  red.backgroundColor = UIColor.redColor;
+  [red addSubview:view];
+  uint8_t px[4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, rgb, kCGImageAlphaPremultipliedLast);
+  [red.layer renderInContext:c];
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  return F(@"%d %d %d", px[0], px[1], px[2]);
+}
+@interface OldPages : NSObject <UIWebViewDelegate>
+@property (nonatomic) NSMutableArray *said;
+@end
+@implementation OldPages
+- (BOOL)webView:(UIWebView *)w shouldStartLoadWithRequest:(NSURLRequest *)r navigationType:(UIWebViewNavigationType)type {
+  [_said addObject:F(@"ask %d %@", (int)type, r.URL.absoluteString)];
+  return ![r.URL.scheme isEqual:@"app"];
+}
+- (void)webViewDidStartLoad:(UIWebView *)w { [_said addObject:@"start"]; }
+- (void)webViewDidFinishLoad:(UIWebView *)w { [_said addObject:@"finish"]; }
+- (void)webView:(UIWebView *)w didFailLoadWithError:(NSError *)e { [_said addObject:F(@"fail %d", (int)e.code)]; }
+@end
+static void check_old_web(void) {
+  UIWebView *web = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  OldPages *pages = [OldPages new];
+  pages.said = [NSMutableArray array];
+  web.delegate = pages;
+  [web loadHTMLString:@"<title>Old</title><p>Text with <a href='app://do'>a link</a></p>" baseURL:[NSURL URLWithString:@"https://example.com/"]];
+  WAIT([pages.said.lastObject isEqual:@"finish"]);
+  SAME([web stringByEvaluatingJavaScriptFromString:@"document.title"], @"Old");
+  UITextView *text = web.scrollView.subviews.firstObject;
+  [text.delegate textView:text shouldInteractWithURL:[NSURL URLWithString:@"app://do"] inRange:NSMakeRange(0, 1) interaction:UITextItemInteractionInvokeDefaultAction];
+  WAIT([pages.said.lastObject isEqual:@"ask 0 app://do"]);
+  SAME([pages.said componentsJoinedByString:@"|"], @"ask 5 https://example.com/|start|finish|ask 0 app://do");
+}
+static void check_transparent_web(void) {
+  UIWebView *web = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  SAME(over_red(web), @"255 255 255");
+  web.backgroundColor = UIColor.clearColor;
+  web.opaque = NO;
+  SAME(over_red(web), @"255 0 0");
+  WKWebView *other = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  SAME(over_red(other), @"255 255 255");
+  other.backgroundColor = UIColor.clearColor;
+  other.opaque = NO;
+  SAME(over_red(other), @"255 0 0");
+}
 void check_web(void) {
+  check_old_web();
+  check_transparent_web();
   static Pages *pages;
   pages = [Pages new];
   pages.said = [NSMutableArray array];

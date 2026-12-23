@@ -19,7 +19,7 @@
 @end
 
 @implementation UIControl {
-  NSMutableArray<ApxControlTarget *> *_entries;
+  NSMutableArray<ApxControlTarget *> *_targetActions;
   UIControlContentVerticalAlignment _vertical;
   UIControlContentHorizontalAlignment _horizontal;
   NSString *_toolTip;
@@ -91,7 +91,7 @@
 // ---- Targets ----
 - (void)addTarget:(id)target action:(SEL)selector forControlEvents:(UIControlEvents)events {
   if (!selector) return;
-  for (ApxControlTarget *e in _entries) {
+  for (ApxControlTarget *e in _targetActions) {
     if (e->_selector != selector || e->_toNil != !target || e->_target != target) continue;
     e->_events |= events;
     return;
@@ -101,19 +101,19 @@
   e->_toNil = !target;
   e->_selector = selector;
   e->_events = events;
-  if (!_entries) _entries = [NSMutableArray array];
-  [_entries addObject:e];
+  if (!_targetActions) _targetActions = [NSMutableArray array];
+  [_targetActions addObject:e];
 }
 - (void)removeTarget:(id)target action:(SEL)selector forControlEvents:(UIControlEvents)events {
-  for (ApxControlTarget *e in [_entries copy]) {
+  for (ApxControlTarget *e in [_targetActions copy]) {
     if (e->_action || (target && e->_target != target) || (selector && e->_selector != selector)) continue;
     e->_events &= ~events;
-    if (!e->_events) [_entries removeObjectIdenticalTo:e];
+    if (!e->_events) [_targetActions removeObjectIdenticalTo:e];
   }
 }
 - (void)addAction:(UIAction *)action forControlEvents:(UIControlEvents)events {
   if (!action) return;
-  for (ApxControlTarget *e in [_entries copy]) {
+  for (ApxControlTarget *e in [_targetActions copy]) {
     if (![e->_action.identifier isEqual:action.identifier]) continue;
     if (e->_action == action) {
       e->_events |= events;
@@ -124,34 +124,34 @@
   ApxControlTarget *e = [ApxControlTarget new];
   e->_action = action;
   e->_events = events;
-  if (!_entries) _entries = [NSMutableArray array];
-  [_entries addObject:e];
+  if (!_targetActions) _targetActions = [NSMutableArray array];
+  [_targetActions addObject:e];
 }
 - (void)removeAction:(UIAction *)action forControlEvents:(UIControlEvents)events {
   [self removeActionForIdentifier:action.identifier forControlEvents:events];
 }
 - (void)removeActionForIdentifier:(NSString *)identifier forControlEvents:(UIControlEvents)events {
-  for (ApxControlTarget *e in [_entries copy]) {
+  for (ApxControlTarget *e in [_targetActions copy]) {
     if (!e->_action || ![e->_action.identifier isEqual:identifier]) continue;
     e->_events &= ~events;
-    if (!e->_events) [_entries removeObjectIdenticalTo:e];
+    if (!e->_events) [_targetActions removeObjectIdenticalTo:e];
   }
 }
 - (NSSet *)allTargets {
   NSMutableSet *all = [NSMutableSet set];
-  for (ApxControlTarget *e in _entries) {
+  for (ApxControlTarget *e in _targetActions) {
     if (!e->_action) [all addObject:e->_target ?: [NSNull null]];
   }
   return all;
 }
 - (UIControlEvents)allControlEvents {
   UIControlEvents all = 0;
-  for (ApxControlTarget *e in _entries) all |= e->_events;
+  for (ApxControlTarget *e in _targetActions) all |= e->_events;
   return all;
 }
 - (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)event {
   NSMutableArray *names = nil;
-  for (ApxControlTarget *e in _entries) {
+  for (ApxControlTarget *e in _targetActions) {
     if (e->_action || !(e->_events & event) || e->_toNil != !target || e->_target != target) continue;
     if (!names) names = [NSMutableArray array];
     [names addObject:NSStringFromSelector(e->_selector)];
@@ -160,7 +160,7 @@
 }
 - (void)enumerateEventHandlers:(void (^)(UIAction *, id, SEL, UIControlEvents, BOOL *))block {
   BOOL stop = NO;
-  for (ApxControlTarget *e in [_entries copy]) {
+  for (ApxControlTarget *e in [_targetActions copy]) {
     block(e->_action, e->_target, e->_selector, e->_events, &stop);
     if (stop) return;
   }
@@ -172,7 +172,7 @@
   [action _apxPerformWithSender:self];
 }
 - (void)_apxSend:(UIControlEvents)events for:(UIEvent *)event {
-  for (ApxControlTarget *e in [_entries copy]) {
+  for (ApxControlTarget *e in [_targetActions copy]) {
     if (!(e->_events & events)) continue;
     if (e->_action) {
       [self sendAction:e->_action];

@@ -34,6 +34,8 @@ enum { APXTaskData, APXTaskUpload, APXTaskDownload };
 - (void)_apxSetUploadData:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed;
 - (void)_apxSetResume:(NSDictionary *)info;
 - (void)_apxRun;  // on a worker thread
+// Starts a task that is another class's own affair: apps replace -resume to see the tasks they made, and only those.
+- (void)_apxResume;
 @end
 
 @interface NSURLSessionTaskTransactionMetrics () {

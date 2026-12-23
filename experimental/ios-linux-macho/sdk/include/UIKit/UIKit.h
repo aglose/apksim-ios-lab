@@ -13,6 +13,7 @@
 #import <UIKit/UITouch.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIView.h>
+#import <UIKit/UIWebView.h>
 #import <UIKit/UIWindow.h>
 #import <UIKit/UIScreen.h>
 #import <UIKit/UIDevice.h>
@@ -36,6 +37,7 @@
 #import <UIKit/UIMenuController.h>
 #import <UIKit/UIPasteboard.h>
 #import <UIKit/UIReferenceLibraryViewController.h>
+#import <UIKit/UIDocumentInteractionController.h>
 #import <UIKit/UITimingCurveProvider.h>
 #import <UIKit/UIViewAnimating.h>
 #import <UIKit/UIViewPropertyAnimator.h>

@@ -34,6 +34,7 @@ NSString *raised(void (^block)(void)) {
 - (void)rest {
   BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
   if (!pad) controllers(self.window);
+  private_names(self.window);
   split(self.window);
   self.window.rootViewController = pad ? splitDemo() : demo();
   printf("%s CheckControls: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);

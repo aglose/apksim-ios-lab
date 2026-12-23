@@ -55,7 +55,7 @@ void apx_vc_end(UIViewController *vc);
 UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
 
 // The root view of a container: lays out its controller's bars and children in layoutSubviews.
-@interface ApxContainerView : UIView
+__attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContainerView : UIView
 @end
 
 @interface ApxTransition : NSObject <UIViewControllerContextTransitioning, UIViewControllerTransitionCoordinator>

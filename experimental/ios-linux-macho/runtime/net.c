@@ -146,6 +146,13 @@ static int on_progress(void *u, curl_off_t dt, curl_off_t down, curl_off_t ut, c
   if (down != t->down) t->down = down, t->active = apx_now();
   return report_sent(t, up);
 }
+static int certificates(const struct curl_certinfo *info, const char *pem[16]) {
+  int count = 0;
+  for (int i = 0; info && i < info->num_of_certs && count < 16; i++)
+    for (struct curl_slist *l = info->certinfo[i]; l; l = l->next)
+      if (!strncmp(l->data, "Cert:", 5)) { pem[count++] = l->data + 5; break; }
+  return count;
+}
 static int on_connected(void *u, char *ip, char *local, int port, int lport) {
   (void)ip, (void)local, (void)port, (void)lport;
   Transfer *t = u;
@@ -160,10 +167,7 @@ static int on_connected(void *u, char *ip, char *local, int port, int lport) {
   }
   if (!handshake || (!info && !t->s->unverified)) return CURL_PREREQFUNC_OK;
   const char *pem[16];
-  int count = 0;
-  for (int i = 0; info && i < info->num_of_certs && count < 16; i++)
-    for (struct curl_slist *l = info->certinfo[i]; l; l = l->next)
-      if (!strncmp(l->data, "Cert:", 5)) { pem[count++] = l->data + 5; break; }
+  int count = certificates(info, pem);
   t->refused = !count && t->s->unverified ? 1 : check(t, t->s->trust(t->s->ctx, pem, count));
   return t->refused ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
 }
@@ -199,11 +203,19 @@ static bool has_header(const char *const *headers, const char *name, const char 
   return false;
 }
 
+// CAs one by one from the system's hashed folder: the whole bundle would be parsed for every new connection.
+static void trust_anchors(CURL *curl) {
+  const curl_version_info_data *built = curl_version_info(CURLVERSION_NOW);
+  const char *ca = apx_param("caCert");
+  curl_easy_setopt(curl, CURLOPT_CAPATH, built->capath ? built->capath : "/etc/ssl/certs");
+  if (ca) curl_easy_setopt(curl, CURLOPT_CAINFO, ca);
+}
+
 int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile int *cancel, char *text, size_t cap) {
   static pthread_once_t once = PTHREAD_ONCE_INIT;
   pthread_once(&once, init);
   if (text && cap) *text = 0;
-  const char *offline = apx_param("noNetwork"), *proxy = apx_param("proxy"), *ca = apx_param("caCert"), *v;
+  const char *offline = apx_param("noNetwork"), *proxy = apx_param("proxy"), *v;
   if (offline && !strcmp(offline, "1")) return OFFLINE;
   Transfer t = {.req = req, .s = s, .curl = curl_easy_init(), .digest = s->user != NULL, .active = apx_now()};
   char message[CURL_ERROR_SIZE] = "";
@@ -223,10 +235,7 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
     SET(FOLLOWLOCATION, 1L);
     SET(MAXREDIRS, 20L);
   }
-  // CAs one by one from the system's hashed folder: the whole bundle would be parsed for every new connection.
-  const curl_version_info_data *built = curl_version_info(CURLVERSION_NOW);
-  SET(CAPATH, built->capath ? built->capath : "/etc/ssl/certs");
-  if (ca) SET(CAINFO, ca);
+  trust_anchors(t.curl);
   // Without either, curl follows the environment's http_proxy, HTTPS_PROXY and no_proxy.
   if (!proxy || !*proxy) proxy = s->proxy;
   if (proxy && *proxy) {
@@ -315,6 +324,67 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   else give_multi(multi, s->connections);
   free(t.head);
   return error;
+}
+
+// ---- TLS for a socket that somebody else connected ----
+struct ApxTls { CURL *curl; int fd; };
+static curl_socket_t same_socket(void *fd, curlsocktype purpose, struct curl_sockaddr *address) { (void)purpose, (void)address; return (int)(intptr_t)fd; }
+static int is_connected(void *u, curl_socket_t fd, curlsocktype purpose) { (void)u, (void)fd, (void)purpose; return CURL_SOCKOPT_ALREADY_CONNECTED; }
+static int leave_open(void *u, curl_socket_t fd) { (void)u, (void)fd; return 0; }
+ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, init);
+  CURL *c = curl_easy_init();
+  char url[400];
+  snprintf(url, sizeof url, strchr(peer, ':') ? "https://[%s]/" : "https://%s/", peer);
+  curl_easy_setopt(c, CURLOPT_URL, url);
+  struct curl_slist *nowhere = curl_slist_append(NULL, "::127.0.0.1:1");  // so that the name is only looked at in the certificate
+  curl_easy_setopt(c, CURLOPT_CONNECT_TO, nowhere);
+  curl_easy_setopt(c, CURLOPT_PROXY, "");
+  curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(c, CURLOPT_CONNECT_ONLY, 1L);
+  curl_easy_setopt(c, CURLOPT_SSL_ENABLE_ALPN, 0L);
+  curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)timeout_ms);
+  curl_easy_setopt(c, CURLOPT_OPENSOCKETFUNCTION, same_socket);
+  curl_easy_setopt(c, CURLOPT_OPENSOCKETDATA, (void *)(intptr_t)fd);
+  curl_easy_setopt(c, CURLOPT_SOCKOPTFUNCTION, is_connected);
+  curl_easy_setopt(c, CURLOPT_CLOSESOCKETFUNCTION, leave_open);
+  curl_easy_setopt(c, CURLOPT_CERTINFO, 1L);
+  curl_easy_setopt(c, CURLOPT_SSL_SESSIONID_CACHE, 0L);  // a resumed session brings no certificates
+  trust_anchors(c);
+  if (!verify) curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
+  if (verify < 2) curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
+  CURLcode done = curl_easy_perform(c);
+  struct curl_certinfo *info = NULL;
+  long result = 0;
+  curl_easy_getinfo(c, CURLINFO_CERTINFO, &info);
+  curl_easy_getinfo(c, CURLINFO_SSL_VERIFYRESULT, &result);
+  const char *pem[16];
+  int count = certificates(info, pem);
+  if (count && chain) chain(ctx, pem, count);
+  curl_easy_setopt(c, CURLOPT_CONNECT_TO, NULL);
+  curl_slist_free_all(nowhere);
+  *error = code_of(done, result);
+  if (done) {
+    curl_easy_cleanup(c);
+    return NULL;
+  }
+  ApxTls *tls = malloc(sizeof *tls);
+  *tls = (ApxTls){c, fd};
+  return tls;
+}
+static long moved(CURLcode c, size_t n) { return c == CURLE_OK ? (long)n : c == CURLE_AGAIN ? -1 : -2; }
+long apx_tls_send(ApxTls *tls, const void *bytes, size_t n) {
+  size_t done = 0;
+  return moved(curl_easy_send(tls->curl, bytes, n, &done), done);
+}
+long apx_tls_recv(ApxTls *tls, void *bytes, size_t n) {
+  size_t done = 0;
+  return moved(curl_easy_recv(tls->curl, bytes, n, &done), done);
+}
+void apx_tls_close(ApxTls *tls) {
+  if (tls) curl_easy_cleanup(tls->curl);
+  free(tls);
 }
 
 // ---- The whole response at once ----

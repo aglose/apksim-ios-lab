@@ -540,7 +540,7 @@ int ApxGesturesPending(void) {
 static void findRecognizers(UITouch *t) {
   t->_recognizers = [NSMutableArray array];
   for (UIView *v = t->_view; v; v = v->_superview) {
-    for (UIGestureRecognizer *g in v->_gestures.reverseObjectEnumerator.allObjects) {
+    for (UIGestureRecognizer *g in v->_gestureRecognizers.reverseObjectEnumerator.allObjects) {
       if (!g->_enabled || g->_state != UIGestureRecognizerStatePossible || g->_wanted) {
         if (!(g->_enabled &&
               (g->_state == UIGestureRecognizerStateBegan || g->_state == UIGestureRecognizerStateChanged))) {

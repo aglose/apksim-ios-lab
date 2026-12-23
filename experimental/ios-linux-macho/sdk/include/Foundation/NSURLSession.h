@@ -101,8 +101,31 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 @interface NSURLSessionDownloadTask : NSURLSessionTask
 - (void)cancelByProducingResumeData:(void (^)(NSData *_Nullable resumeData))completionHandler;
 @end
-// Web sockets are a gap: the class exists so that apps link.
+// Web sockets are a gap: every call ends with an error.
+typedef NS_ENUM(NSInteger, NSURLSessionWebSocketMessageType) { NSURLSessionWebSocketMessageTypeData = 0, NSURLSessionWebSocketMessageTypeString = 1 };
+@interface NSURLSessionWebSocketMessage : NSObject
+- (instancetype)initWithData:(NSData *)data NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithString:(NSString *)string NS_DESIGNATED_INITIALIZER;
+@property(readonly) NSURLSessionWebSocketMessageType type;
+@property(nullable, readonly, copy) NSData *data;
+@property(nullable, readonly, copy) NSString *string;
+@end
+typedef NS_ENUM(NSInteger, NSURLSessionWebSocketCloseCode) {
+  NSURLSessionWebSocketCloseCodeInvalid = 0, NSURLSessionWebSocketCloseCodeNormalClosure = 1000, NSURLSessionWebSocketCloseCodeGoingAway = 1001,
+  NSURLSessionWebSocketCloseCodeProtocolError = 1002, NSURLSessionWebSocketCloseCodeUnsupportedData = 1003, NSURLSessionWebSocketCloseCodeNoStatusReceived = 1005,
+  NSURLSessionWebSocketCloseCodeAbnormalClosure = 1006, NSURLSessionWebSocketCloseCodeInvalidFramePayloadData = 1007,
+  NSURLSessionWebSocketCloseCodePolicyViolation = 1008, NSURLSessionWebSocketCloseCodeMessageTooBig = 1009,
+  NSURLSessionWebSocketCloseCodeMandatoryExtensionMissing = 1010, NSURLSessionWebSocketCloseCodeInternalServerError = 1011,
+  NSURLSessionWebSocketCloseCodeTLSHandshakeFailure = 1015
+};
 @interface NSURLSessionWebSocketTask : NSURLSessionTask
+- (void)sendMessage:(NSURLSessionWebSocketMessage *)message completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (void)receiveMessageWithCompletionHandler:(void (^)(NSURLSessionWebSocketMessage *_Nullable message, NSError *_Nullable error))completionHandler;
+- (void)sendPingWithPongReceiveHandler:(void (^)(NSError *_Nullable error))pongReceiveHandler;
+- (void)cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)closeCode reason:(nullable NSData *)reason;
+@property NSInteger maximumMessageSize;
+@property(readonly) NSURLSessionWebSocketCloseCode closeCode;
+@property(nullable, readonly, copy) NSData *closeReason;
 @end
 @interface NSURLSessionConfiguration : NSObject <NSCopying>
 @property(class, readonly, strong) NSURLSessionConfiguration *defaultSessionConfiguration;

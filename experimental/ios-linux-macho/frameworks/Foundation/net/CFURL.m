@@ -36,6 +36,30 @@ CFStringRef CFURLCopyPath(CFURLRef url) {  // still percent-encoded
   NSURLComponents *c = [NSURLComponents componentsWithURL:U(url) resolvingAgainstBaseURL:NO];
   return KEEP(c.percentEncodedPath);
 }
+static NSURLComponents *parts(CFURLRef url) { return [NSURLComponents componentsWithURL:U(url) resolvingAgainstBaseURL:NO]; }
+CFStringRef CFURLCopyNetLocation(CFURLRef url) {  // user:password@host:port
+  NSURLComponents *c = parts(url);
+  if (!c.percentEncodedHost) return NULL;
+  NSString *user = !c.percentEncodedUser ? @"" : c.percentEncodedPassword ? [NSString stringWithFormat:@"%@:%@@", c.percentEncodedUser, c.percentEncodedPassword]
+                                                                          : [c.percentEncodedUser stringByAppendingString:@"@"];
+  return KEEP(([NSString stringWithFormat:@"%@%@%@", user, c.percentEncodedHost, c.port ? [NSString stringWithFormat:@":%@", c.port] : @""]));
+}
+CFStringRef CFURLCopyResourceSpecifier(CFURLRef url) {  // what comes after the path
+  NSURLComponents *c = parts(url);
+  NSString *s = [NSString stringWithFormat:@"%@%@%@%@", c.percentEncodedQuery ? @"?" : @"", c.percentEncodedQuery ?: @"", c.percentEncodedFragment ? @"#" : @"", c.percentEncodedFragment ?: @""];
+  return s.length ? KEEP(s) : NULL;
+}
+CFStringRef CFURLCopyUserName(CFURLRef url) { return KEEP(U(url).user); }
+CFStringRef CFURLCopyPassword(CFURLRef url) { return KEEP(U(url).password); }
+static CFStringRef unescaped(NSString *s, CFStringRef leave) {  // leave NULL: as it is
+  return !s ? NULL : leave ? CFURLCreateStringByReplacingPercentEscapes(NULL, (__bridge CFStringRef)s, leave) : KEEP(s);
+}
+CFStringRef CFURLCopyQueryString(CFURLRef url, CFStringRef leave) { return unescaped(parts(url).percentEncodedQuery, leave); }
+CFStringRef CFURLCopyFragment(CFURLRef url, CFStringRef leave) { return unescaped(parts(url).percentEncodedFragment, leave); }
+CFURLRef CFURLGetBaseURL(CFURLRef url) { return (__bridge CFURLRef)U(url).baseURL; }
+SInt32 CFURLGetPortNumber(CFURLRef url) { return U(url).port ? U(url).port.intValue : -1; }
+Boolean CFURLCanBeDecomposed(CFURLRef url) { return !U(url).scheme || [U(url).resourceSpecifier hasPrefix:@"/"]; }
+Boolean CFURLHasDirectoryPath(CFURLRef url) { return U(url).hasDirectoryPath; }
 CFStringRef CFURLCopyFileSystemPath(CFURLRef url, CFURLPathStyle style) { return KEEP(U(url).relativePath); }
 CFStringRef CFURLCopyLastPathComponent(CFURLRef url) { return KEEP(U(url).lastPathComponent); }
 CFStringRef CFURLCopyPathExtension(CFURLRef url) { return U(url).pathExtension.length ? KEEP(U(url).pathExtension) : NULL; }

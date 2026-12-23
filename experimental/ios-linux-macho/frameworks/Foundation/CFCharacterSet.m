@@ -6,12 +6,6 @@ static NSCharacterSet *set(CFCharacterSetRef s) { return (__bridge NSCharacterSe
 static NSMutableCharacterSet *own(CFMutableCharacterSetRef s) { return (__bridge NSMutableCharacterSet *)s; }
 #define KEEP(object) CFBridgingRetain(object)
 
-CFTypeID CFCharacterSetGetTypeID(void) {
-  static CFTypeID type;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ type = CFGetTypeID((__bridge CFTypeRef)[NSCharacterSet letterCharacterSet]); });
-  return type;
-}
 CFCharacterSetRef CFCharacterSetGetPredefined(CFCharacterSetPredefinedSet which) {
   static NSArray *all;
   static dispatch_once_t once;
@@ -63,5 +57,8 @@ void CFCharacterSetRemoveCharactersInString(CFMutableCharacterSetRef s, CFString
 }
 void CFCharacterSetUnion(CFMutableCharacterSetRef s, CFCharacterSetRef other) {
   [own(s) formUnionWithCharacterSet:set(other)];
+}
+void CFCharacterSetIntersect(CFMutableCharacterSetRef s, CFCharacterSetRef other) {
+  [own(s) formIntersectionWithCharacterSet:set(other)];
 }
 void CFCharacterSetInvert(CFMutableCharacterSetRef s) { [own(s) invert]; }

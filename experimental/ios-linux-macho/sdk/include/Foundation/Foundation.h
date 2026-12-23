@@ -67,6 +67,7 @@
 #include <Foundation/NSMeasurement.h>
 #include <Foundation/NSMeasurementFormatter.h>
 #include <Foundation/NSMethodSignature.h>
+#include <Foundation/NSNetServices.h>
 #include <Foundation/NSNotification.h>
 #include <Foundation/NSNull.h>
 #include <Foundation/NSNumberFormatter.h>

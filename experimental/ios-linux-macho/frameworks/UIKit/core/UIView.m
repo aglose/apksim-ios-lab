@@ -185,7 +185,7 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
     s->_superview = nil;
     if (s->_window) [s _apxSetWindow:nil];
   }
-  for (UIGestureRecognizer *g in _gestures) g->_view = nil;
+  for (UIGestureRecognizer *g in _gestureRecognizers) g->_view = nil;
   _layer.delegate = nil;
 }
 - (UIResponder *)nextResponder {

@@ -136,7 +136,26 @@ void check_files(void) {
                    error:&e]);
   at = [f attributesOfItemAtPath:path(@"d/x") error:&e];
   SAME(at.fileModificationDate, then);
+  SAME(at.fileCreationDate, then);  // no file is older than its creation
   INT(at.filePosixPermissions, 0600);
+  NSDate *earlier = [then dateByAddingTimeInterval:-86400.25], *created = nil;
+  CHECK([f setAttributes:@{NSFileCreationDate : earlier} ofItemAtPath:path(@"d/x") error:&e]);
+  SAME([f attributesOfItemAtPath:path(@"d/x") error:&e].fileCreationDate, earlier);
+  CHECK([[NSURL fileURLWithPath:path(@"d/x")] getResourceValue:&created forKey:NSURLCreationDateKey error:&e]);
+  SAME(created, earlier);
+  // A copy has the dates of what it was made from, a folder too, whatever was written into it since.
+  CHECK([f setAttributes:@{NSFileModificationDate : then, NSFileCreationDate : earlier} ofItemAtPath:path(@"d/x") error:&e]);
+  CHECK([f setAttributes:@{NSFileModificationDate : then, NSFileCreationDate : earlier} ofItemAtPath:path(@"d") error:&e]);
+  CHECK([f copyItemAtPath:path(@"d") toPath:path(@"dated") error:&e]);
+  for (NSString *name in @[ @"dated", @"dated/x" ]) {
+    SAME([f attributesOfItemAtPath:path(name) error:&e].fileModificationDate, then);
+    SAME([f attributesOfItemAtPath:path(name) error:&e].fileCreationDate, earlier);
+  }
+  [f removeItemAtPath:path(@"dated") error:NULL];
+  // A name is found however its accents are composed.
+  CHECK([@"é" writeToFile:path(@"Acce\u0301nt.txt") atomically:NO encoding:NSUTF8StringEncoding error:&e]);
+  CHECK([f fileExistsAtPath:path(@"Acc\u00e9nt.txt")] && [f fileExistsAtPath:path(@"Acce\u0301nt.txt")]);
+  CHECK([[NSURL fileURLWithPath:path(@"Acc\u00e9nt.txt")] checkResourceIsReachableAndReturnError:&e]);
   CHECK([f createSymbolicLinkAtPath:path(@"link") withDestinationPath:path(@"a.txt") error:&e]);
   SAME([f destinationOfSymbolicLinkAtPath:path(@"link") error:&e], path(@"a.txt"));
   SAME([NSString stringWithContentsOfFile:path(@"link") encoding:NSUTF8StringEncoding error:&e], @"one");
@@ -342,4 +361,17 @@ void check_bundle(void) {
   SAME((__bridge id)CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleVersionKey), @"42");
   SAME(([NSBundle preferredLocalizationsFromArray:@[ @"fr", @"en", @"pt-BR" ] forPreferences:@[ @"pt" ]]),
        @[ @"pt-BR" ]);
+
+  // A bundle in the Mac's form, as some libraries bring it.
+  NSString *mac = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Mac.bundle"],
+           *english = [mac stringByAppendingPathComponent:@"Contents/Resources/en.lproj"];
+  [NSFileManager.defaultManager createDirectoryAtPath:english withIntermediateDirectories:YES attributes:nil error:NULL];
+  [@{@"CFBundleIdentifier" : @"dev.apksim.mac"} writeToFile:[mac stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES];
+  [@"page" writeToFile:[mac stringByAppendingPathComponent:@"Contents/Resources/index.html"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  [@"\"a\" = \"b\";" writeToFile:[english stringByAppendingPathComponent:@"Localizable.strings"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+  b = [NSBundle bundleWithPath:mac];
+  SAME(b.bundleIdentifier, @"dev.apksim.mac");
+  SAME([b pathForResource:@"index" ofType:@"html"], [mac stringByAppendingPathComponent:@"Contents/Resources/index.html"]);
+  SAME(b.resourcePath, [mac stringByAppendingPathComponent:@"Contents/Resources"]);
+  SAME([b localizedStringForKey:@"a" value:nil table:nil], @"b");
 }

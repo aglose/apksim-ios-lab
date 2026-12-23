@@ -1,0 +1,546 @@
+// Sockets of the app's own: BSD calls, CFSocket, dispatch_read and the streams of a connection.
+#import "Net.h"
+#import <CFNetwork/CFNetwork.h>
+#import <CoreFoundation/CFSocket.h>
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static struct sockaddr_in local4(int port) {
+  return (struct sockaddr_in){.sin_len = sizeof(struct sockaddr_in), .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+}
+static NSData *bytes(NSString *s) { return [s dataUsingEncoding:NSUTF8StringEncoding]; }
+
+static void own_address_v6(int type) {
+  int one = socket(AF_INET6, type, 0), two = socket(AF_INET6, type, 0), on = 1;
+  struct sockaddr_in6 a = {.sin6_len = sizeof a, .sin6_family = AF_INET6, .sin6_addr = in6addr_any}, b;
+  socklen_t n = sizeof b;
+  char text[64];
+  OK(one >= 0 && two >= 0);
+  EQI(setsockopt(one, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof on), 0);
+  EQI(bind(one, (struct sockaddr *)&a, sizeof a), 0);
+  EQI(getsockname(one, (struct sockaddr *)&b, &n), 0);
+  EQI(b.sin6_family, AF_INET6);
+  OK(b.sin6_port != 0);
+  if (type == SOCK_STREAM) EQI(listen(one, 4), 0);
+  a.sin6_addr = in6addr_loopback;
+  a.sin6_port = b.sin6_port;
+  EQI(connect(two, (struct sockaddr *)&a, sizeof a), 0);
+  EQI(send(two, "six", 3, 0), 3);
+  if (type == SOCK_STREAM) {
+    n = sizeof b;
+    int in = accept(one, (struct sockaddr *)&b, &n);
+    EQI(recv(in, text, sizeof text, 0), 3);
+    close(in);
+  } else {
+    n = sizeof b;
+    EQI(recvfrom(one, text, sizeof text, 0, (struct sockaddr *)&b, &n), 3);
+    EQI(sendto(one, "back", 4, 0, (struct sockaddr *)&b, n), 4);
+    EQI(recv(two, text, sizeof text, 0), 4);
+  }
+  EQ(@(inet_ntop(AF_INET6, &b.sin6_addr, text, sizeof text)), @"::1");
+  n = sizeof b;
+  EQI(getpeername(two, (struct sockaddr *)&b, &n), 0);
+  EQI(b.sin6_port, a.sin6_port);
+  close(one);
+  close(two);
+}
+static int accepted;
+static void on_accept(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
+  EQI(type, kCFSocketAcceptCallBack);
+  EQ((__bridge id)info, @"info");
+  EQI(((const struct sockaddr *)CFDataGetBytePtr(address))->sa_family, AF_INET);
+  accepted = *(const int *)data;
+}
+static NSMutableData *received;
+static void on_data(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
+  EQI(type, kCFSocketDataCallBack);
+  [received appendData:(__bridge NSData *)data];
+}
+void CheckSockets(void) {
+  own_address_v6(SOCK_STREAM);
+  own_address_v6(SOCK_DGRAM);
+
+  // A datagram is at most the send buffer, which is 9216 bytes at first.
+  int from = socket(AF_INET, SOCK_DGRAM, 0), to = socket(AF_INET, SOCK_DGRAM, 0), size = 0;
+  struct sockaddr_in a = local4(0);
+  socklen_t n = sizeof a;
+  bind(to, (struct sockaddr *)&a, sizeof a);
+  getsockname(to, (struct sockaddr *)&a, &n);
+  char big[20000] = {0};
+  EQI(sendto(from, big, 9216, 0, (struct sockaddr *)&a, n), 9216);
+  EQI(sendto(from, big, 9217, 0, (struct sockaddr *)&a, n), -1);
+  EQI(errno, EMSGSIZE);
+  n = sizeof size;
+  EQI(getsockopt(from, SOL_SOCKET, SO_SNDBUF, &size, &n), 0);
+  EQI(size, 9216);
+  size = 20000;
+  EQI(setsockopt(from, SOL_SOCKET, SO_SNDBUF, &size, sizeof size), 0);
+  EQI(sendto(from, big, 20000, 0, (struct sockaddr *)&a, sizeof a), 20000);
+  close(from);
+  close(to);
+
+  // CFSocket: a listener and a client on the run loop
+  CFSocketContext context = {.info = (__bridge void *)@"info"};
+  CFSocketRef listener = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, kCFSocketAcceptCallBack, on_accept, &context);
+  OK(listener && CFSocketIsValid(listener) && CFGetTypeID(listener) == CFSocketGetTypeID());
+  a = local4(0);
+  EQI(CFSocketSetAddress(listener, (__bridge CFDataRef)[NSData dataWithBytes:&a length:sizeof a]), kCFSocketSuccess);
+  NSData *address = CFBridgingRelease(CFSocketCopyAddress(listener));
+  EQI(address.length, sizeof a);
+  CFRunLoopSourceRef source = CFSocketCreateRunLoopSource(NULL, listener, 0);
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+  CFRelease(source);
+  received = [NSMutableData data];
+  CFSocketRef client = CFSocketCreate(NULL, PF_INET, SOCK_STREAM, IPPROTO_TCP, kCFSocketDataCallBack, on_data, NULL);
+  EQI(CFSocketConnectToAddress(client, (__bridge CFDataRef)address, 5), kCFSocketSuccess);
+  source = CFSocketCreateRunLoopSource(NULL, client, 0);
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+  CFRelease(source);
+  OK(Wait(5, ^{ return (BOOL)(accepted > 0); }));
+  EQI(CFSocketSendData(client, NULL, (__bridge CFDataRef)bytes(@"ping"), 5), kCFSocketSuccess);
+  EQI(recv(accepted, big, sizeof big, 0), 4);
+  send(accepted, "pong", 4, 0);
+  OK(Wait(5, ^{ return (BOOL)(received.length == 4); }));
+  EQ(CFBridgingRelease(CFSocketCopyPeerAddress(client)), address);
+  CFSocketInvalidate(client);
+  OK(!CFSocketIsValid(client));
+  EQI(recv(accepted, big, sizeof big, 0), 0);  // it closed its descriptor
+  CFSocketInvalidate(listener);
+  CFRelease(client);
+  CFRelease(listener);
+
+  // dispatch_read and dispatch_write hand over what there is, and at the end nothing
+  __block int turns = 0;
+  __block NSString *text = nil;
+  dispatch_queue_t queue = dispatch_get_main_queue();
+  int pair[2];
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  dispatch_write(pair[0], dispatch_data_create("written", 7, queue, DISPATCH_DATA_DESTRUCTOR_DEFAULT), queue, ^(dispatch_data_t left, int error) {
+    OK(!left && !error);
+    turns++;
+  });
+  dispatch_read(pair[1], SIZE_MAX, queue, ^(dispatch_data_t data, int error) {
+    text = [[NSString alloc] initWithData:(NSData *)data encoding:NSUTF8StringEncoding];
+    EQI(error, 0);
+    turns++;
+  });
+  OK(Wait(5, ^{ return (BOOL)(turns == 2); }));
+  EQ(text, @"written");
+  // The descriptor is as it was when the handler runs, which may close it: its number is soon another socket's.
+  const int other = pair[1];
+  __block int changed = 0;
+  dispatch_semaphore_t read = dispatch_semaphore_create(0);
+  for (int i = 0; i < 200; i++) {
+    write(pair[0], "x", 1);
+    dispatch_read(other, SIZE_MAX, dispatch_get_global_queue(0, 0), ^(dispatch_data_t data, int error) {
+      if (fcntl(other, F_GETFL) & O_NONBLOCK) changed++;
+      dispatch_semaphore_signal(read);
+    });
+    if (dispatch_semaphore_wait(read, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) OK(!"read");
+  }
+  EQI(changed, 0);
+  close(pair[0]);
+  dispatch_read(pair[1], SIZE_MAX, queue, ^(dispatch_data_t data, int error) {
+    EQI(dispatch_data_get_size(data), 0);
+    turns++;
+  });
+  OK(Wait(5, ^{ return (BOOL)(turns == 3); }));
+  close(pair[1]);
+
+  // A channel reads a file to its end, in parts of at most the high water mark
+  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"channel"];
+  [[NSMutableData dataWithLength:100000] writeToFile:path atomically:NO];
+  dispatch_io_t channel = dispatch_io_create_with_path(DISPATCH_IO_STREAM, path.fileSystemRepresentation, O_RDONLY, 0, queue, ^(int error) { turns++; });
+  dispatch_io_set_high_water(channel, 30000);
+  __block size_t all = 0, most = 0;
+  dispatch_io_read(channel, 0, SIZE_MAX, queue, ^(bool done, dispatch_data_t data, int error) {
+    size_t part = data ? dispatch_data_get_size(data) : 0;
+    all += part;
+    if (part > most) most = part;
+    if (done) turns++;
+  });
+  dispatch_io_close(channel, 0);
+  OK(Wait(5, ^{ return (BOOL)(turns == 5); }));
+  EQI(all, 100000);
+  OK(most <= 30000);
+
+  // A channel made from another one: both work, and the first is not cleaned up before the second.
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  NSMutableString *ends = [NSMutableString string];
+  dispatch_io_t second = nil;
+  @autoreleasepool {
+    dispatch_io_t first = dispatch_io_create(DISPATCH_IO_STREAM, pair[1], queue, ^(int error) { [ends appendString:@"first "]; });
+    second = dispatch_io_create_with_io(DISPATCH_IO_STREAM, first, queue, ^(int error) { [ends appendString:@"second "]; });
+  }
+  __block BOOL heard = NO;
+  dispatch_io_read(second, 0, 2, queue, ^(bool done, dispatch_data_t data, int error) { heard = heard || (done && [(NSData *)data isEqual:bytes(@"hi")]); });
+  write(pair[0], "hi", 2);
+  OK(Wait(5, ^{ return heard; }));
+  EQ(ends, @"");
+  dispatch_io_close(second, 0);
+  second = nil;
+  OK(Wait(5, ^{ return [ends isEqual:@"second first "]; }));
+  close(pair[0]);
+  close(pair[1]);
+
+  // A barrier runs after what was asked before it and before what was asked after it, also when the close was asked for already.
+  NSMutableString *order = [NSMutableString string];
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  channel = dispatch_io_create(DISPATCH_IO_STREAM, pair[1], queue, ^(int error) { [order appendFormat:@"closed %d", error]; });
+  for (int i = 0; i < 2; i++) {
+    dispatch_io_read(channel, 0, 2, queue, ^(bool done, dispatch_data_t data, int error) {
+      if (done) [order appendFormat:@"%.*s ", (int)((NSData *)data).length, (const char *)((NSData *)data).bytes];
+    });
+    dispatch_io_barrier(channel, ^{
+      BOOL there = dispatch_io_get_descriptor(channel) >= 0;
+      dispatch_async(queue, ^{ [order appendString:there ? @"| " : @"none "]; });
+    });
+  }
+  dispatch_io_close(channel, 0);
+  Wait(0.2, ^{ return NO; });
+  write(pair[0], "abcd", 4);
+  OK(Wait(5, ^{ return [order hasSuffix:@"closed 0"]; }));
+  EQ(order, @"ab | cd | closed 0");
+  close(pair[0]);
+  close(pair[1]);
+
+  // The channel of a file that is not there: its cleanup handler hears why, and so does whoever asks something of it.
+  [order setString:@""];
+  channel = dispatch_io_create_with_path(DISPATCH_IO_STREAM, "/nowhere/file", O_RDONLY, 0, queue, ^(int error) { [order appendFormat:@"cleanup %d ", error]; });
+  OK(channel != nil);
+  if (channel) dispatch_io_read(channel, 0, SIZE_MAX, queue, ^(bool done, dispatch_data_t data, int error) { [order appendFormat:@"%d %d ", done, error]; });
+  OK(Wait(5, ^{ return (BOOL)([order containsString:@"cleanup 2"] && [order containsString:@"1 2 "]); }));
+
+  // A low water mark of SIZE_MAX asks for all in one piece, however it arrives.
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  channel = dispatch_io_create(DISPATCH_IO_STREAM, pair[1], queue, ^(int error) { turns++; });
+  dispatch_io_set_low_water(channel, SIZE_MAX);
+  __block int calls = 0;
+  turns = 0;
+  dispatch_io_read(channel, 0, 6, queue, ^(bool done, dispatch_data_t data, int error) {
+    calls++;
+    if (done) text = [[NSString alloc] initWithData:(NSData *)data encoding:NSUTF8StringEncoding];
+  });
+  for (int i = 0; i < 3; i++) {
+    write(pair[0], &"ababab"[i * 2], 2);
+    Wait(0.1, ^{ return NO; });
+  }
+  dispatch_io_close(channel, 0);
+  OK(Wait(5, ^{ return (BOOL)(turns == 1); }));
+  EQI(calls, 1);
+  EQ(text, @"ababab");
+  close(pair[0]);
+  close(pair[1]);
+
+  // The limit of a datagram is that of the socket, and not of the next one with its number.
+  from = socket(AF_INET, SOCK_DGRAM, 0);
+  close(from);
+  EQI(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  EQI(pair[0], from);
+  EQI(send(pair[0], big, sizeof big, 0), sizeof big);
+  close(pair[0]);
+  close(pair[1]);
+}
+
+// ---- CFNetwork's messages, and what CFURL takes apart ----
+static CFComparisonResult larger_first(const void *a, const void *b, void *info) {
+  return (intptr_t)a > (intptr_t)b ? kCFCompareLessThan : (intptr_t)a < (intptr_t)b ? kCFCompareGreaterThan : kCFCompareEqualTo;
+}
+void CheckCFNetwork(void) {
+  NSURL *url = [NSURL URLWithString:@"http://user:secret@example.com:8080/a%20b/c?q=1#part"];
+  CFURLRef u = (__bridge CFURLRef)url;
+  EQ(CFBridgingRelease(CFURLCopyNetLocation(u)), @"user:secret@example.com:8080");
+  EQ(CFBridgingRelease(CFURLCopyUserName(u)), @"user");
+  EQ(CFBridgingRelease(CFURLCopyPassword(u)), @"secret");
+  EQ(CFBridgingRelease(CFURLCopyQueryString(u, NULL)), @"q=1");
+  EQ(CFBridgingRelease(CFURLCopyFragment(u, NULL)), @"part");
+  EQI(CFURLGetPortNumber(u), 8080);
+  EQI(CFURLGetPortNumber((__bridge CFURLRef)[NSURL URLWithString:@"http://example.com"]), -1);
+  OK(CFURLCanBeDecomposed(u) && !CFURLCanBeDecomposed((__bridge CFURLRef)[NSURL URLWithString:@"mailto:a@example.com"]));
+  EQ(CFBridgingRelease(CFURLCreateStringByReplacingPercentEscapes(NULL, CFSTR("a%20b%2Fc"), CFSTR("/"))), @"a b%2Fc");
+
+  CFHTTPMessageRef m = CFHTTPMessageCreateRequest(NULL, CFSTR("GET"), (__bridge CFURLRef)[NSURL URLWithString:@"http://example.com/x?y"], kCFHTTPVersion1_1);
+  CFHTTPMessageSetHeaderFieldValue(m, CFSTR("Host"), CFSTR("example.com"));
+  NSString *text = [[NSString alloc] initWithData:CFBridgingRelease(CFHTTPMessageCopySerializedMessage(m)) encoding:NSUTF8StringEncoding];
+  EQ(text, @"GET /x?y HTTP/1.1\r\nHost: example.com\r\n\r\n");
+  OK(CFHTTPMessageIsRequest(m));
+  CFRelease(m);
+  m = CFHTTPMessageCreateEmpty(NULL, false);
+  const char *parts[] = {"HTTP/1.1 206 Partial Con", "tent\r\nContent-Length: 3\r\nX-Two: a\r\nx-two: b\r\n", "\r\nab"};
+  for (int i = 0; i < 3; i++) {
+    OK(CFHTTPMessageAppendBytes(m, (const UInt8 *)parts[i], (CFIndex)strlen(parts[i])));
+    EQI(CFHTTPMessageIsHeaderComplete(m), i == 2);
+  }
+  EQI(CFHTTPMessageGetResponseStatusCode(m), 206);
+  EQ(CFBridgingRelease(CFHTTPMessageCopyResponseStatusLine(m)), @"HTTP/1.1 206 Partial Content");
+  EQ(CFBridgingRelease(CFHTTPMessageCopyHeaderFieldValue(m, CFSTR("content-length"))), @"3");
+  EQ(CFBridgingRelease(CFHTTPMessageCopyHeaderFieldValue(m, CFSTR("X-Two"))), @"a, b");
+  EQ(CFBridgingRelease(CFHTTPMessageCopyBody(m)), bytes(@"ab"));
+  CFRelease(m);
+
+  CFBinaryHeapCallBacks numbers = {.compare = larger_first};
+  CFBinaryHeapRef heap = CFBinaryHeapCreate(NULL, 0, &numbers, NULL);
+  for (intptr_t i = 1; i <= 50; i++) CFBinaryHeapAddValue(heap, (void *)(i * 37 % 51));
+  EQI(CFBinaryHeapGetCount(heap), 50);
+  for (intptr_t i = 50; i > 0; i--) {
+    EQI((intptr_t)CFBinaryHeapGetMinimum(heap), i);
+    CFBinaryHeapRemoveMinimumValue(heap);
+  }
+  CFRelease(heap);
+  CFCharacterSetRef set = CFCharacterSetGetPredefined(kCFCharacterSetDecimalDigit);
+  OK(CFCharacterSetIsCharacterMember(set, '7') && !CFCharacterSetIsCharacterMember(set, 'x'));
+  NSDictionary *txt = @{@"a" : bytes(@"1"), @"long" : bytes(@"value")};
+  EQ([NSNetService dictionaryFromTXTRecordData:[NSNetService dataFromTXTRecordDictionary:txt]], txt);
+  EQI([NSNetService dataFromTXTRecordDictionary:txt].length, 4 + 11);
+}
+
+// ---- Streams of a connection ----
+@interface Talk : NSObject <NSStreamDelegate> {
+ @public
+  NSInputStream *_in;
+  NSOutputStream *_out;
+  NSMutableData *_got;
+  NSMutableArray<NSNumber *> *_seen;
+  NSData *_say;
+}
+@property BOOL ended;
+@end
+@implementation Talk
+- (instancetype)initTo:(NSString *)host port:(NSInteger)port saying:(NSString *)what {
+  if ((self = [super init])) {
+    NSInputStream *in;
+    NSOutputStream *out;
+    [NSStream getStreamsToHostWithName:host port:port inputStream:&in outputStream:&out];
+    _in = in, _out = out;
+    _got = [NSMutableData data];
+    _seen = [NSMutableArray array];
+    _say = bytes(what);
+    for (NSStream *s in @[ _in, _out ]) {
+      s.delegate = self;
+      [s scheduleInRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
+    }
+  }
+  return self;
+}
+- (void)open {
+  [_in open];
+  [_out open];
+}
+- (NSString *)text { return [[NSString alloc] initWithData:_got encoding:NSUTF8StringEncoding]; }
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e {
+  [_seen addObject:@((s == _out ? 100 : 0) + (int)e)];
+  if (e == NSStreamEventHasBytesAvailable) {
+    uint8_t buffer[512];
+    NSInteger n = [_in read:buffer maxLength:sizeof buffer];
+    if (n > 0) [_got appendBytes:buffer length:n];
+  } else if (e == NSStreamEventHasSpaceAvailable && _say.length) {
+    NSInteger n = [_out write:_say.bytes maxLength:_say.length];
+    _say = [_say subdataWithRange:NSMakeRange(n, _say.length - n)];
+  } else if (e == NSStreamEventEndEncountered || e == NSStreamEventErrorOccurred) {
+    self.ended = YES;
+  }
+}
+- (void)dealloc {
+  [_in close];
+  [_out close];
+}
+@end
+// Reads what comes, on the thread that scheduled it.
+@interface Reader : NSObject <NSStreamDelegate> {
+ @public
+  NSInputStream *_in;
+  NSThread *_mine;
+  NSInteger _got, _elsewhere;
+  BOOL _ended;
+}
+@end
+@implementation Reader
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e {
+  uint8_t some[100];
+  _elsewhere += NSThread.currentThread != _mine;
+  if (e == NSStreamEventHasBytesAvailable) _got += [_in read:some maxLength:sizeof some];
+  if (e == NSStreamEventEndEncountered) _ended = YES;
+}
+@end
+// A stream that is taken from its run loop and put back while data arrives loses no event.
+static void reschedule(void) {
+  for (int round = 0; round < 100; round++) @autoreleasepool {
+    int two[2];
+    CFReadStreamRef in;
+    OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+    CFStreamCreatePairWithSocket(NULL, two[0], &in, NULL);
+    Reader *r = [Reader new];
+    r->_mine = NSThread.currentThread;
+    r->_in = CFBridgingRelease(in);
+    r->_in.delegate = r;
+    [r->_in open];
+    int peer = two[1];
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      for (int i = 0; i < 300; i++) {
+        write(peer, "0123456789", 10);
+        if (i % 7 == 0) usleep(100);
+      }
+      close(peer);
+    });
+    NSRunLoop *loop = NSRunLoop.currentRunLoop;
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (!r->_ended && until.timeIntervalSinceNow > 0) {
+      [r->_in scheduleInRunLoop:loop forMode:NSDefaultRunLoopMode];
+      [loop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+      [r->_in removeFromRunLoop:loop forMode:NSDefaultRunLoopMode];
+    }
+    EQI(r->_got, 3000);
+    EQI(r->_elsewhere, 0);
+    [r->_in close];
+    close(two[0]);
+    if (!r->_ended) break;  // the others would wait as long
+  }
+}
+static NSMutableString *client_log;
+static void on_read(CFReadStreamRef s, CFStreamEventType type, void *info) {
+  UInt8 buffer[2048];
+  [client_log appendFormat:@"%lu ", (unsigned long)type];
+  if (type == kCFStreamEventHasBytesAvailable) CFReadStreamRead(s, buffer, sizeof buffer);
+}
+// Streams that need no connection, made with the functions of Core Foundation.
+static void plain_streams(void) {
+  NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"stream"]];
+  UInt8 got[16] = {0};
+  CFWriteStreamRef out = CFWriteStreamCreateWithFile(NULL, (__bridge CFURLRef)file);
+  OK(CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)"in a file", 9), 9);
+  CFWriteStreamClose(out);
+  CFRelease(out);
+  CFReadStreamRef in = CFReadStreamCreateWithFile(NULL, (__bridge CFURLRef)file);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusNotOpen);
+  OK(CFReadStreamOpen(in));
+  EQI(CFReadStreamRead(in, got, 5), 5);
+  EQ(@((char *)got), @"in a ");
+  CFReadStreamClose(in);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusClosed);
+  CFRelease(in);
+
+  UInt8 *own = malloc(5);
+  memcpy(own, "bytes", 5);
+  in = CFReadStreamCreateWithBytesNoCopy(NULL, own, 5, kCFAllocatorMalloc);  // which it frees
+  OK(CFReadStreamOpen(in) && CFReadStreamHasBytesAvailable(in));
+  EQI(CFReadStreamRead(in, got, sizeof got), 5);
+  EQI(CFReadStreamRead(in, got, sizeof got), 0);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusAtEnd);
+  CFRelease(in);
+
+  out = CFWriteStreamCreateWithAllocatedBuffers(NULL, NULL);
+  OK(CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)"kept", 4), 4);
+  NSData *data = CFBridgingRelease(CFWriteStreamCopyProperty(out, kCFStreamPropertyDataWritten));
+  EQ(data, bytes(@"kept"));
+  CFWriteStreamClose(out);
+  CFRelease(out);
+
+  CFStreamCreateBoundPair(NULL, &in, &out, 8);
+  OK(CFReadStreamOpen(in) && CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)"0123456789", 10), 8);  // as much as there is room for
+  OK(!CFWriteStreamCanAcceptBytes(out));
+  EQI(CFReadStreamRead(in, got, sizeof got), 8);
+  CFWriteStreamClose(out);
+  EQI(CFReadStreamRead(in, got, sizeof got), 0);
+  CFRelease(in);
+  CFRelease(out);
+}
+void CheckSocketStreams(void) {
+  plain_streams();
+  NSURL *plain = at(@"/"), *secure = [NSURL URLWithString:env("CHECKNET_TLS")], *untrusted = [NSURL URLWithString:env("CHECKNET_UNTRUSTED")];
+  NSString *ask = @"GET /text HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+  Talk *t = [[Talk alloc] initTo:plain.host port:plain.port.intValue saying:ask];
+  EQI(t->_in.streamStatus, NSStreamStatusNotOpen);
+  [t open];
+  EQI(t->_in.streamStatus, NSStreamStatusOpening);
+  OK(Wait(10, ^{ return t.ended; }));
+  OK([t.text hasPrefix:@"HTTP/1.1 200 OK\r\n"] && [t.text hasSuffix:@"\r\n\r\nhello"]);
+  OK([t->_seen containsObject:@1] && [t->_seen containsObject:@101] && [t->_seen containsObject:@104] && [t->_seen containsObject:@16]);
+  EQI(t->_in.streamStatus, NSStreamStatusAtEnd);
+  EQI([t->_out propertyForKey:(__bridge NSString *)kCFStreamPropertySocketNativeHandle] != nil, YES);
+
+  // TLS, by the level or by settings, and who is not trusted
+  t = [[Talk alloc] initTo:secure.host port:secure.port.intValue saying:ask];
+  OK([t->_in setProperty:NSStreamSocketSecurityLevelNegotiatedSSL forKey:NSStreamSocketSecurityLevelKey]);
+  [t open];
+  OK(Wait(10, ^{ return t.ended; }));
+  OK([t.text hasSuffix:@"\r\n\r\nhello"]);
+  t = [[Talk alloc] initTo:untrusted.host port:untrusted.port.intValue saying:ask];
+  [t->_in setProperty:NSStreamSocketSecurityLevelNegotiatedSSL forKey:NSStreamSocketSecurityLevelKey];
+  [t open];
+  OK(Wait(10, ^{ return t.ended; }));
+  EQI(t->_got.length, 0);
+  EQI(t->_in.streamStatus, NSStreamStatusError);
+  EQ(t->_in.streamError.domain, NSOSStatusErrorDomain);
+  t = [[Talk alloc] initTo:untrusted.host port:untrusted.port.intValue saying:ask];
+  [t->_in setProperty:@{(__bridge id)kCFStreamSSLValidatesCertificateChain : @NO} forKey:(__bridge NSString *)kCFStreamPropertySSLSettings];
+  [t open];
+  OK(Wait(10, ^{ return t.ended; }));
+  OK([t.text hasSuffix:@"\r\n\r\nhello"]);
+
+  // Nobody listens there, and nobody has that name
+  int closed = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in a = local4(0);
+  socklen_t n = sizeof a;
+  bind(closed, (struct sockaddr *)&a, sizeof a);
+  getsockname(closed, (struct sockaddr *)&a, &n);
+  t = [[Talk alloc] initTo:@"127.0.0.1" port:ntohs(a.sin_port) saying:ask];
+  [t open];
+  OK(Wait(10, ^{ return t.ended; }));
+  EQ(t->_in.streamError.domain, NSPOSIXErrorDomain);
+  EQI(t->_in.streamError.code, ECONNREFUSED);
+  close(closed);
+  t = [[Talk alloc] initTo:@"nobody.invalid" port:80 saying:ask];
+  [t open];
+  OK(Wait(20, ^{ return t.ended; }));
+  EQI(t->_in.streamStatus, NSStreamStatusError);
+  OK(t->_in.streamError != nil);
+
+  // The same with Core Foundation's calls, on a queue
+  CFReadStreamRef in;
+  CFWriteStreamRef out;
+  CFStreamCreatePairWithSocketToHost(NULL, (__bridge CFStringRef)plain.host, plain.port.unsignedIntValue, &in, &out);
+  client_log = [NSMutableString string];
+  CFStreamClientContext context = {0};
+  OK(CFReadStreamSetClient(in, kCFStreamEventOpenCompleted | kCFStreamEventHasBytesAvailable | kCFStreamEventEndEncountered, on_read, &context));
+  CFReadStreamSetDispatchQueue(in, dispatch_get_main_queue());
+  OK(CFReadStreamOpen(in) && CFWriteStreamOpen(out));
+  EQI(CFWriteStreamWrite(out, (const UInt8 *)ask.UTF8String, (CFIndex)ask.length), ask.length);  // waits for the connection
+  OK(Wait(10, ^{ return [client_log hasSuffix:@"16 "]; }));
+  OK([client_log hasPrefix:@"1 2 "]);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusAtEnd);
+  CFReadStreamClose(in);
+  CFWriteStreamClose(out);
+  CFRelease(in);
+  CFRelease(out);
+
+  // On a socket of the app's own the streams take only what they are asked for: GCDAsyncSocket opens such a pair to hear
+  // of the end, and reads the socket itself.
+  int two[2];
+  char bytes[8] = "";
+  OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+  CFStreamCreatePairWithSocket(NULL, two[0], &in, &out);
+  OK(CFReadStreamOpen(in) && CFWriteStreamOpen(out));
+  EQI(write(two[1], "abcdef", 6), 6);
+  OK(Wait(5, ^BOOL { return CFReadStreamHasBytesAvailable(in); }));
+  EQI(read(two[0], bytes, 2), 2);
+  EQI(CFReadStreamRead(in, (UInt8 *)bytes + 2, 2), 2);
+  EQI(read(two[0], bytes + 4, 4), 2);
+  EQ(@(bytes), @"abcdef");
+  close(two[1]);
+  EQI(CFReadStreamRead(in, (UInt8 *)bytes, 1), 0);
+  EQI(CFReadStreamGetStatus(in), kCFStreamStatusAtEnd);
+  CFReadStreamClose(in);
+  CFWriteStreamClose(out);
+  CFRelease(in);
+  CFRelease(out);
+  close(two[0]);
+  reschedule();
+}

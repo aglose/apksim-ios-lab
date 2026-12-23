@@ -43,6 +43,7 @@
 // The background of a bar as its appearance describes it. It is the bar's first subview and has the name it has on iOS: apps
 // look for it to fade it, to colour it, or to take the line below it away.
 @interface _UIBarBackground : UIView
+@property(nonatomic) BOOL hidesShadow;
 - (void)showAppearance:(UIBarAppearance *)appearance hairlineAtBottom:(BOOL)bottom;
 @end
 UIFont *apx_title_font(void);

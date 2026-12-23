@@ -278,9 +278,9 @@ def build_app(folder):
 
     embedded, static = [], []
 
-    def embed(name, objects):
+    def embed(name, objects, more=()):
         dylib = stage / "Frameworks" / f"{name}.framework" / name
-        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded)
+        link(dylib, "-dylib", "-install_name", f"@rpath/{name}.framework/{name}", *objects, *embedded, *more)
         with (dylib.parent / "Info.plist").open("wb") as f:
             plistlib.dump({"CFBundleExecutable": name, "CFBundleName": name, "CFBundlePackageType": "FMWK",
                            "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{name}"}, f, fmt=plistlib.FMT_BINARY)
@@ -288,9 +288,9 @@ def build_app(folder):
 
     for lib, objects, framework in third.libraries() if third else []:
         if framework:
-            embed(lib, objects)
+            embed(lib, objects, third.links(lib))
         else:
-            static += objects
+            static += [*objects, *third.links(lib)]
         for p in third.resources(lib):
             shutil.copytree(p, (embedded[-1].parent if framework else stage) / p.name)
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):

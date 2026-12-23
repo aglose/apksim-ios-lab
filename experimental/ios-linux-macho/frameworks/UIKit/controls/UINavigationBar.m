@@ -179,6 +179,12 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   _large = -1;
   [self _apxItemsChanged];
 }
+// Private on iOS too: [bar setValue:@YES forKey:@"hidesShadow"] is the line below the bar gone.
+- (void)_setHidesShadow:(BOOL)hides {
+  _backdrop.hidesShadow = hides;
+  [self setNeedsLayout];
+}
+- (BOOL)_hidesShadow { return _backdrop.hidesShadow; }
 - (UINavigationItem *)topItem { return _items.lastObject; }
 - (UINavigationItem *)backItem { return _items.count > 1 ? _items[_items.count - 2] : nil; }
 - (void)pushNavigationItem:(UINavigationItem *)item animated:(BOOL)animated {

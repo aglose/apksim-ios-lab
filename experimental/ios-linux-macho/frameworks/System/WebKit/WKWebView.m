@@ -233,7 +233,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
       [_session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         ApxOnMain(^{ [weak _apxWebAnswer:response data:data error:error item:item navigation:n index:index]; });
       }];
-  [_task resume];
+  [_task _apxResume];
 }
 - (void)_apxWebAnswer:(NSURLResponse *)response
               data:(NSData *)data

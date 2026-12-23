@@ -87,6 +87,15 @@ static NSArray *names_in(NSString *path, int *err) {
 static NSDate *date_of(struct timespec t) {
   return [NSDate dateWithTimeIntervalSince1970:(double)t.tv_sec + (double)t.tv_nsec / 1e9];
 }
+extern int apx_set_mtime(const char *path, double seconds), apx_set_birth(const char *path, double seconds);  // runtime/foundation.c
+// As APFS does: a file that was changed before it was created was created then.
+NSDate *APXCreationDate(const char *path, const struct stat *st) {
+  extern bool apx_birth(const char *path, double *seconds);  // runtime/foundation.c
+  double set;
+  NSDate *date = apx_birth(path, &set) ? [NSDate dateWithTimeIntervalSince1970:set]
+                 : date_of(st->st_birthtimespec.tv_sec ? st->st_birthtimespec : st->st_ctimespec);
+  return [date earlierDate:date_of(st->st_mtimespec)];
+}
 - (NSDictionary *)attributesOfItemAtPath:(NSString *)path error:(NSError **)error {
   CHECK_PATH(path);
   struct stat st;
@@ -101,7 +110,7 @@ static NSDate *date_of(struct timespec t) {
   if ((m & 0170000) == 0060000) type = NSFileTypeBlockSpecial;
   NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:@{
     NSFileType : type, NSFileSize : @(st.st_size), NSFileModificationDate : date_of(st.st_mtimespec),
-    NSFileCreationDate : date_of(st.st_birthtimespec.tv_sec ? st.st_birthtimespec : st.st_ctimespec),
+    NSFileCreationDate : APXCreationDate(FS(path), &st),
     NSFilePosixPermissions : @(m & 07777), NSFileReferenceCount : @(st.st_nlink), NSFileSystemNumber : @(st.st_dev),
     NSFileSystemFileNumber : @(st.st_ino), NSFileOwnerAccountID : @(501), NSFileGroupOwnerAccountID : @(501),
     NSFileOwnerAccountName : @"mobile", NSFileGroupOwnerAccountName : @"mobile", NSFileExtensionHidden : @NO}];
@@ -116,10 +125,10 @@ static NSDate *date_of(struct timespec t) {
   if (mode && chmod(FS(path), (mode_t)[mode unsignedShortValue])) return fail(errno, path, YES, error);
   NSDate *date = [attrs objectForKey:NSFileModificationDate];
   if (date) {
-    extern int apx_set_mtime(const char *path, double seconds);  // runtime/foundation.c
     if (apx_set_mtime(FS(path), [date timeIntervalSince1970])) return fail(errno, path, YES, error);
   }
-  return YES;  // protection classes and dates of creation do not exist here
+  if ((date = [attrs objectForKey:NSFileCreationDate])) apx_set_birth(FS(path), [date timeIntervalSince1970]);
+  return YES;  // protection classes do not exist here
 }
 - (NSDictionary *)attributesOfFileSystemForPath:(NSString *)path error:(NSError **)error {
   CHECK_PATH(path);
@@ -211,6 +220,11 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
   if (out >= 0) close(out);
   return err;
 }
+// A copy has the dates of what it was made from.
+static void copy_dates(const char *from, const char *to, const struct stat *st) {
+  apx_set_mtime(to, [date_of(st->st_mtimespec) timeIntervalSince1970]);
+  apx_set_birth(to, [APXCreationDate(from, st) timeIntervalSince1970]);
+}
 - (int)_apxCopy:(NSString *)from to:(NSString *)to {
   struct stat st, there;
   if (lstat(FS(from), &st)) return errno;
@@ -224,14 +238,18 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
     dest[n] = 0;
     return symlink(dest, FS(to)) ? errno : 0;
   }
-  if (!S_ISDIR(st.st_mode)) return copy_file(FS(from), FS(to), &st);
   int err;
+  if (!S_ISDIR(st.st_mode)) {
+    if (!(err = copy_file(FS(from), FS(to), &st))) copy_dates(FS(from), FS(to), &st);
+    return err;
+  }
   NSArray *names = names_in(from, &err);
   if (!names) return err;
   if (mkdir(FS(to), st.st_mode & 0777)) return errno;
   for (NSString *name in names)
     if ((err = [self _apxCopy:[from stringByAppendingPathComponent:name] to:[to stringByAppendingPathComponent:name]]))
       return err;
+  copy_dates(FS(from), FS(to), &st);
   return 0;
 }
 - (BOOL)copyItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {

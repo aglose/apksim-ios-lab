@@ -65,6 +65,16 @@ LIBRARIES = {
     "TTTAttributedLabel": ("TTTAttributedLabel/TTTAttributedLabel", "e73ed542ee311873ba501aba087f4126d4cd864d", "c0d6599f8ed8e4318f4d6b27c3f147259716b221da9c25b5ccb72fc7cf367c42", ("LICENSE", "TTTAttributedLabel/", "Example/")),
     "pop": ("facebookarchive/pop", "87d1f8b74cdaa4699d7a9f6be1ff5202014c581f", "b4df59eec3843bdd6245781256e361aa1227af5a14f14d4192ace79eb0755d7e", ("LICENSE", "PATENTS", "pop/", "pop-tests/")),
     "Lottie": ("airbnb/lottie-ios", "65402f3cf81e9148bc6daad1d6e5f8e310169711", "963e7c64699525900d46fd366bb21cb7054ba794a921af5fda0d990f1e7227af", ("LICENSE", "lottie-ios/", "Example/Tests/", "Example/lottie-ios/")),
+    "FLEX": ("FLEXTool/FLEX", "dac6130e0c7aca0bbf7ff8c0b57ba284776bfdff", "5d649eadf33ff0bec70b584df365f254d01a5de018e61c352160429a03ad5c97", ("LICENSE", "Classes/", "FLEXTests/")),
+    "ReactiveObjC": ("ReactiveCocoa/ReactiveObjC", "1af6617f007cae727dce48d2031cc1e66d06f04a", "f38b9f01f71a5e50880a81b2819277e36f16f3d58fdeec1b33ededd158b93409", ("LICENSE.md", "ReactiveObjC/", "ReactiveObjCTests/")),
+    "KVOController": ("facebookarchive/KVOController", "1ee564830a466f96e86c403f55fbe125c04af5f4", "daa5aa044fee915f65f489e1b952b66f2f4239cbf0812b25366b938e1763090a", ("LICENSE", "FBKVOController/", "FBKVOControllerTests/")),
+    "JSONModel": ("jsonmodel/jsonmodel", "78f8da09899348e203cd9ac7b729c92b4a24c458", "20c5a37b7d739524d2331132ac4444440240877b5d37d2b60bef8181fd892a8a", ("LICENSE", "JSONModel/", "Examples/Tests/")),
+    "MJExtension": ("CoderMJLee/MJExtension", "03ceefbcb51be045e0b4d252442a2fb2939d52ae", "ddac4ca49a0988540d1c752eac8801c508d31abc032caec8f6ced28108966457", ("LICENSE", "MJExtension/", "MJExtensionTests/")),
+    "GCDWebServer": ("swisspol/GCDWebServer", "c6d118f4ecc1d9c2c6130fe8522b50889e78524b", "e3ab3df7658ee2f44bb01e9d9f2b7799be69c1d801582813f1f2faa2782e0aa8",
+                     ("LICENSE", "GCDWebServer/", "GCDWebDAVServer/", "GCDWebUploader/", "Frameworks/", "Tests/")),
+    "CocoaAsyncSocket": ("robbiehanson/CocoaAsyncSocket", "5ddba5e72f38e56010dbfac08b44478ee5000c0c", "052cc01ad6dda6f09ef8164bdcd43507c855a756a70f4b6556cb860452fea88a", ("LICENSE.txt", "Source/GCD/", "Tests/Shared/ObjC/")),
+    "SSZipArchive": ("ZipArchive/ZipArchive", "acc61be58181e635ae77718e66530b4ee7dea4be", "dd0012b69ef3a69a2e270618eee90c10dad5396d5e38eb9366d13de3081670f8", ("LICENSE.txt", "SSZipArchive/", "Example/ObjectiveCExampleTests/")),
+    "WebViewJavascriptBridge": ("marcuswestin/WebViewJavascriptBridge", "9a1ae72d99241065cdad6e56f9474c107820e61a", "eec0bf1173dd9592ca684379e243d08ac83728fa2f7b39a7bf13c870c2f28a10", ("LICENSE", "WebViewJavascriptBridge/", "Example Apps/ExampleApp-iOS/")),
 }
 
 

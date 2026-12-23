@@ -46,6 +46,11 @@ static const double kEditWidth = 38, kReorderWidth = 36;
 @end
 
 // iOS's names. The delegate of a tap recognizer on the whole screen asks a touch's view for the first one, to leave the rows alone.
+// The names that apps look for among the subviews of a cell, to hide the line or to move it.
+@interface _UITableViewCellSeparatorView : UIView
+@end
+@implementation _UITableViewCellSeparatorView
+@end
 @interface UITableViewCellContentView : UIView
 @end
 @implementation UITableViewCellContentView
@@ -533,7 +538,7 @@ static CGSize size_of(UIView *v) {
     return nil;
   }
   if (!line) {
-    line = [[UIView alloc] initWithFrame:frame];
+    line = [[_UITableViewCellSeparatorView alloc] initWithFrame:frame];
     line.userInteractionEnabled = NO;
     [self addSubview:line];
   }

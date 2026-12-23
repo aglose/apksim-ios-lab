@@ -257,6 +257,7 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
 }
 
 - (UIView *)view { return _customView ?: _view; }
+- (void)_setWidth:(CGFloat)width { self.width = width; }  // private on iOS too
 - (NSString *)_apxShownTitle { return self.title ?: _isSystem ? system_item(_system).title : nil; }
 - (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance {
   if (_customView) return _customView;

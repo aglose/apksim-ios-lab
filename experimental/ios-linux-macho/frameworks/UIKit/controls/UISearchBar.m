@@ -97,6 +97,7 @@
 - (id<ApxSearchBarOwner>)_apxOwner { return _owner; }
 - (void)set_apxOwner:(id<ApxSearchBarOwner>)owner { _owner = owner; }
 - (UISearchTextField *)searchTextField { return _searchField; }
+- (UISearchTextField *)_searchBarTextField { return _searchField; }
 // Apps get at the parts with key-value coding. iOS 13 and later refuse the names that begin with a line.
 static void check_key(NSString *key) {
   if ([@[ @"_searchField", @"_cancelButton", @"_cancelButtonText" ] containsObject:key]) apx_forbidden_key(@"UISearchBar", key);
@@ -258,10 +259,16 @@ static void check_key(NSString *key) {
 FORWARD(UITextAutocapitalizationType, autocapitalizationType, setAutocapitalizationType)
 FORWARD(UITextAutocorrectionType, autocorrectionType, setAutocorrectionType)
 FORWARD(UITextSpellCheckingType, spellCheckingType, setSpellCheckingType)
+FORWARD(UITextSmartQuotesType, smartQuotesType, setSmartQuotesType)
+FORWARD(UITextSmartDashesType, smartDashesType, setSmartDashesType)
+FORWARD(UITextSmartInsertDeleteType, smartInsertDeleteType, setSmartInsertDeleteType)
+FORWARD(UITextContentType, textContentType, setTextContentType)
 FORWARD(UIKeyboardType, keyboardType, setKeyboardType)
 FORWARD(UIKeyboardAppearance, keyboardAppearance, setKeyboardAppearance)
 FORWARD(UIReturnKeyType, returnKeyType, setReturnKeyType)
 FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
+- (BOOL)isSecureTextEntry { return _searchField.isSecureTextEntry; }
+- (void)setSecureTextEntry:(BOOL)secure { _searchField.secureTextEntry = secure; }
 
 - (BOOL)canBecomeFirstResponder { return _enabled; }
 - (BOOL)becomeFirstResponder { return [_searchField becomeFirstResponder]; }

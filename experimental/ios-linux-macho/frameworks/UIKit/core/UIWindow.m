@@ -60,6 +60,14 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   return all;
 }
 @implementation UIWindow
+// Private on iOS too, and asked for by many apps and inspectors.
++ (NSArray<UIWindow *> *)allWindowsIncludingInternalWindows:(BOOL)internal onlyVisibleWindows:(BOOL)visible {
+  NSMutableArray *all = [NSMutableArray array];
+  for (UIWindow *w in ApxWindows)
+    if (!visible || !w.hidden) [all addObject:w];
+  return all;
+}
+- (UIResponder *)firstResponder { return _firstResponder; }
 - (BOOL)_apxIsSystem { return NO; }
 + (void)initialize {
   if (self != [UIWindow class]) return;

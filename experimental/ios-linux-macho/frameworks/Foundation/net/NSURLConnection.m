@@ -127,7 +127,7 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
     [_session _apxSetConnections:trust ? (int64_t)(intptr_t)[_delegate class] : 0];
     _task = [_session dataTaskWithRequest:request];
   }
-  [_task resume];
+  [_task _apxResume];
 }
 - (void)cancel {
   @synchronized(self) {
@@ -239,7 +239,7 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
     r = answer;
     e = failed;
     dispatch_semaphore_signal(done);
-  }] resume];
+  }] _apxResume];
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
   if (response) *response = r;
   if (e) APXSetError(error, e);
@@ -249,6 +249,6 @@ typedef void (^Answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
               completionHandler:(void (^)(NSURLResponse *, NSData *, NSError *))handler {
   [[self._apxCommon dataTaskWithRequest:request completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
     [queue addOperationWithBlock:^{ handler(r, d, e); }];
-  }] resume];
+  }] _apxResume];
 }
 @end

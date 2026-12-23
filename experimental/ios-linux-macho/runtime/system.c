@@ -846,6 +846,26 @@ static int vm_protect(uint32_t task, uint64_t addr, uint64_t size, int maximum, 
   (void)task;
   return maximum || !mprotect((void *)addr, whole_pages(size), prot & 7) ? KERN_SUCCESS : KERN_FAILURE;
 }
+// The region at the address, or the first one after it. count: of ints, as the caller's structure has room for.
+static int vm_region_64(uint32_t task, uint64_t *addr, uint64_t *size, int flavor, void *info, uint32_t *count, uint32_t *object) {
+  (void)task;
+  if (flavor != 9 && flavor != 10) return KERN_INVALID_ARGUMENT;
+  FILE *f = fopen("/proc/self/maps", "re");
+  if (!f) return KERN_FAILURE;
+  char line[512], access[5];
+  int found = 0;
+  unsigned long from, to;
+  while (!found && fgets(line, sizeof line, f)) found = sscanf(line, "%lx-%lx %4s", &from, &to, access) == 3 && to > *addr;
+  fclose(f);
+  if (!found) return KERN_INVALID_ADDRESS;
+  int prot = (access[0] == 'r' ? 1 : 0) | (access[1] == 'w' ? 2 : 0) | (access[2] == 'x' ? 4 : 0);
+  *addr = from, *size = to - from;
+  if (object) *object = 0;
+  struct __attribute__((packed)) { int prot, max; uint32_t inherit, shared, reserved; uint64_t offset; int behavior; uint16_t wired, pad; } wide = {
+      prot, 7, 1, access[3] == 's', 0, 0, 0, 0, 0};
+  struct { int prot, max; uint32_t inherit, shared, reserved, offset; int behavior; uint16_t wired, pad; } narrow = {prot, 7, 1, access[3] == 's', 0, 0, 0, 0, 0};
+  return flavor == 9 ? copy_info(info, count, &wide, sizeof wide) : copy_info(info, count, &narrow, sizeof narrow);
+}
 static int vm_read_overwrite(uint32_t task, uint64_t from, uint64_t size, uint64_t to, uint64_t *got) {  // of an address that may be bad:
   (void)task;                                                                                           // write() reports that
   int fd[2];
@@ -964,6 +984,12 @@ static struct { void *reserved[2], *functions[7]; const char *name; void *more[1
                   (void *)malloc_zone_realloc, (void *)keep_zone},
     .name = "DefaultMallocZone"};
 static void *malloc_default_zone(void) { return &zone; }
+static int malloc_get_all_zones(uint32_t task, void *reader, uint64_t **zones, unsigned *count) {
+  (void)task, (void)reader;
+  apx_gap("malloc_get_all_zones: the heap's blocks cannot be listed");
+  *zones = NULL, *count = 0;
+  return KERN_FAILURE;
+}
 static void *malloc_create_zone(size_t start, unsigned flags) { (void)start; (void)flags; return &zone; }
 static void *malloc_zone_from_ptr(const void *p) { return p ? &zone : NULL; }
 static size_t malloc_good_size(size_t n) { return n ? (n + 15) & ~15ul : 16; }
@@ -1051,14 +1077,14 @@ const ApxSym apx_syms_system[] = {
     AS("_sem_destroy", no_unnamed_semaphores), AS("_sem_getvalue", no_unnamed_semaphores),
     // Mach
     X(task_info) X(thread_info) X(task_threads) X(host_info) X(host_statistics64) AS("_host_statistics", host_statistics64), X(host_page_size)
-    X(host_processor_info) X(mach_host_self) X(mach_task_self) X(os_proc_available_memory) X(vm_allocate) X(vm_deallocate) X(vm_protect)
+    X(host_processor_info) X(mach_host_self) X(mach_task_self) X(os_proc_available_memory) X(vm_allocate) X(vm_deallocate) X(vm_protect) X(vm_region_64)
     X(vm_read_overwrite) AS("_mach_vm_allocate", vm_allocate), AS("_mach_vm_deallocate", vm_deallocate), AS("_mach_vm_protect", vm_protect),
     AS("_mach_vm_read_overwrite", vm_read_overwrite), X(mach_error_string) AS("_mach_port_deallocate", zero), AS("_thread_policy_set", zero),
     // images
     X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace),
     AS("_backtrace_symbols", sh_backtrace_symbols), AS("_backtrace_symbols_fd", sh_backtrace_symbols_fd),
     // malloc zones
-    X(malloc_default_zone) X(malloc_create_zone) AS("_malloc_destroy_zone", zero), X(malloc_zone_from_ptr) X(malloc_zone_malloc) X(malloc_zone_calloc)
+    X(malloc_default_zone) X(malloc_get_all_zones) X(malloc_create_zone) AS("_malloc_destroy_zone", zero), X(malloc_zone_from_ptr) X(malloc_zone_malloc) X(malloc_zone_calloc)
     X(malloc_zone_valloc) X(malloc_zone_realloc) X(malloc_zone_memalign) X(malloc_zone_free) X(malloc_good_size) X(malloc_zone_statistics)
     AS("_malloc_set_zone_name", zero), AS("_malloc_zone_pressure_relief", zero),
     // logs

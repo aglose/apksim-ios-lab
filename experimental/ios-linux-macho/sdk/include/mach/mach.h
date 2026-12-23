@@ -2,6 +2,8 @@
 #define APX_MACH_MACH_H
 #include <sys/cdefs.h>
 #include <mach/mach_types.h>
+#include <mach/clock.h>
+#include <mach/vm_map.h>
 struct mach_task_basic_info { mach_vm_size_t virtual_size, resident_size, resident_size_max; time_value_t user_time, system_time; int policy, suspend_count; };
 typedef struct mach_task_basic_info mach_task_basic_info_data_t, *mach_task_basic_info_t;
 #pragma pack(push, 4)
@@ -86,7 +88,6 @@ kern_return_t host_statistics64(host_t, int, host_info64_t, mach_msg_type_number
     host_statistics(host_t, int, host_info_t, mach_msg_type_number_t *), host_page_size(host_t, vm_size_t *),
     host_processor_info(host_t, processor_flavor_t, natural_t *, processor_info_array_t *, mach_msg_type_number_t *),
     mach_port_deallocate(mach_port_t, mach_port_name_t);
-kern_return_t vm_allocate(vm_map_t, vm_address_t *, vm_size_t, int), vm_deallocate(vm_map_t, vm_address_t, vm_size_t), vm_protect(vm_map_t, vm_address_t, vm_size_t, boolean_t, vm_prot_t), vm_read_overwrite(vm_map_t, vm_address_t, vm_size_t, vm_address_t, vm_size_t *);
 char *mach_error_string(kern_return_t);
 __END_DECLS
 #endif

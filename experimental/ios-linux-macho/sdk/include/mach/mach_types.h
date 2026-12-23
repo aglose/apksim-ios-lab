@@ -7,6 +7,7 @@ typedef unsigned natural_t, mach_msg_type_number_t, mach_port_name_t;
 typedef natural_t mach_port_t, task_t, thread_t, host_t, vm_map_t, task_name_t, thread_act_t, processor_flavor_t, task_flavor_t, thread_flavor_t;
 typedef uintptr_t vm_size_t, vm_address_t, vm_offset_t;
 typedef uint64_t mach_vm_address_t, mach_vm_size_t;
+typedef struct { vm_address_t address; vm_size_t size; } vm_range_t;
 typedef integer_t *task_info_t, *thread_info_t, *host_info_t, *host_info64_t, *processor_info_array_t;
 typedef thread_t *thread_act_array_t, *thread_array_t;
 typedef integer_t task_info_data_t[1024], thread_info_data_t[32];
@@ -18,6 +19,7 @@ typedef struct { integer_t seconds, microseconds; } time_value_t;
 #define KERN_INVALID_ARGUMENT 4
 #define KERN_FAILURE 5
 #define MACH_PORT_NULL 0
+#define TASK_NULL ((task_t)0)
 #define VM_PROT_READ 1
 #define VM_PROT_WRITE 2
 #define VM_PROT_EXECUTE 4

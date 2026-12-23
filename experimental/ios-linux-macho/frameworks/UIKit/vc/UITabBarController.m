@@ -35,7 +35,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 @end
 
 @implementation UITabBarController {
-  UITabBar *_bar;
+  UITabBar *_tabBar;
   UIView *_content;
   NSArray<UIViewController *> *_tabs;
   NSUInteger _index;  // NSNotFound without tabs
@@ -51,16 +51,16 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
   if ((self = [super initWithNibName:nib bundle:bundle])) {
     _index = NSNotFound;
-    _bar = [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 49)];
-    _bar.delegate = self;
+    _tabBar = [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 49)];
+    _tabBar.delegate = self;
   }
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     _index = NSNotFound;
-    _bar = [c decodeObjectForKey:@"UITabBar"] ?: [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, 375, 49)];
-    _bar.delegate = self;
+    _tabBar = [c decodeObjectForKey:@"UITabBar"] ?: [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, 375, 49)];
+    _tabBar.delegate = self;
     NSArray *children = [c decodeObjectForKey:@"UIViewControllers"] ?: [c decodeObjectForKey:@"UIChildViewControllers"];
     if (children.count) self.viewControllers = children;
   }
@@ -72,21 +72,21 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   _content = [[UIView alloc] initWithFrame:v.bounds];
   _content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [v addSubview:_content];
-  [v addSubview:_bar];
+  [v addSubview:_tabBar];
   self.view = v;
 }
 
 // ---- Tabs ----
 
-- (UITabBar *)tabBar { return _bar; }
+- (UITabBar *)tabBar { return _tabBar; }
 // The property is read-only, and yet many apps put in a bar of their own class, with key-value coding.
 - (void)_setTabBar:(UITabBar *)bar {
-  if (!bar || bar == _bar) return;
-  UITabBar *old = _bar;
-  _bar = bar;
-  if (!_bar.delegate) _bar.delegate = self;
+  if (!bar || bar == _tabBar) return;
+  UITabBar *old = _tabBar;
+  _tabBar = bar;
+  if (!_tabBar.delegate) _tabBar.delegate = self;
   old.items = nil;
-  if (_view) [_view insertSubview:_bar aboveSubview:_content];
+  if (_view) [_view insertSubview:_tabBar aboveSubview:_content];
   [old removeFromSuperview];
   [self _apxSyncItems];
   [_view setNeedsLayout];
@@ -147,8 +147,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [items removeObjectsInRange:NSMakeRange(MOST - 1, items.count - (MOST - 1))];
     [items addObject:_more.tabBarItem];
   }
-  if (![_bar.items isEqualToArray:items]) _bar.items = items;
-  _bar.selectedItem = [self _apxScreen].tabBarItem;
+  if (![_tabBar.items isEqualToArray:items]) _tabBar.items = items;
+  _tabBar.selectedItem = [self _apxScreen].tabBarItem;
 }
 
 // ---- More ----
@@ -344,11 +344,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 
 // ---- Layout ----
 
-- (BOOL)_apxBarGone { return _bar.hidden || [[self _apxScreen] _apxHidesBottomBar]; }
+- (BOOL)_apxBarGone { return _tabBar.hidden || [[self _apxScreen] _apxHidesBottomBar]; }
 - (double)_apxBarHeight { return 49 + _view.safeAreaInsets.bottom; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
   CGRect b = _content.bounds;
-  if (![self _apxBarGone] && !_bar.translucent && !vc.extendedLayoutIncludesOpaqueBars)
+  if (![self _apxBarGone] && !_tabBar.translucent && !vc.extendedLayoutIncludesOpaqueBars)
     b.size.height -= [self _apxBarHeight];
   return b;
 }
@@ -372,7 +372,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   BOOL gone = [[self _apxScreen] _apxHidesBottomBar];
   CGRect f = CGRectMake(gone ? (apx_right_to_left(_view) ? b.size.width : -b.size.width) : 0, b.size.height - h,
                         b.size.width, h);
-  if (!CGRectEqualToRect(_bar.frame, f)) _bar.frame = f;
+  if (!CGRectEqualToRect(_tabBar.frame, f)) _tabBar.frame = f;
 }
 - (void)_apxItemChanged {
   if (_tabs) [self _apxSyncItems];

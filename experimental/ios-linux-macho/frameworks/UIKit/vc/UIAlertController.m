@@ -52,6 +52,8 @@
   [_controller _apxActionChanged];
 }
 - (UIColor *)titleTextColor { return _titleTextColor; }
+- (UIAlertController *)_alertController { return _controller; }
+- (BOOL)_isPreferred { return _controller.preferredAction == self; }
 - (void)setImage:(UIImage *)image {
   _image = image;
   [_controller _apxActionChanged];

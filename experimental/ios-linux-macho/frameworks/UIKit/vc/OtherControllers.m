@@ -181,19 +181,39 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 - (void)activityDidFinish:(BOOL)completed {}
 @end
 
+@implementation UIActivityItemProvider {  // a value that takes a while to make: -item runs when an activity was chosen
+  id _value;
+}
+- (instancetype)init { return [self initWithPlaceholderItem:nil]; }
+- (instancetype)initWithPlaceholderItem:(id)item {
+  if ((self = [super init])) _placeholderItem = item;
+  return self;
+}
+- (id)item { return _placeholderItem; }
+- (void)main { _value = self.item; }
+- (id)activityViewControllerPlaceholderItem:(UIViewController *)controller { return _placeholderItem; }
+- (id)activityViewController:(UIViewController *)controller itemForActivityType:(UIActivityType)type {
+  _activityType = [type copy];
+  if (!self.finished && !self.executing) [self start];
+  return _value;
+}
+@end
+
 // Items as text rows, "Copy", the app's own activities and a close button.
+@interface UIActivityViewController ()  // private on iOS too
+@property(nonatomic, copy) NSArray *activityItems;
+@property(nonatomic, copy) NSArray<UIActivity *> *applicationActivities;
+@end
 @implementation UIActivityViewController {
-  NSArray *_items;
-  NSArray<UIActivity *> *_activities;
   BOOL _said;
 }
 - (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {
   if ((self = [super initWithNibName:nil bundle:nil])) {
-    _items = [items copy];
+    _activityItems = [items copy];
     NSMutableArray *can = [NSMutableArray array];
     for (UIActivity *a in activities)
       if ([a canPerformWithActivityItems:items]) [can addObject:a];
-    _activities = can;
+    _applicationActivities = can;
   }
   return self;
 }
@@ -211,7 +231,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
-  for (id item in _items) {
+  for (id item in _activityItems) {
     id shown = [item conformsToProtocol:@protocol(UIActivityItemSource)]
                    ? [item activityViewControllerPlaceholderItem:self]
                    : item;
@@ -230,8 +250,8 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   };
   if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard])
     add(apx_kit_string(@"Copy"), @selector(_apxCopy), 0);
-  for (NSUInteger i = 0; i < _activities.count; i++)
-    add(_activities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
+  for (NSUInteger i = 0; i < _applicationActivities.count; i++)
+    add(_applicationActivities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
   add(apx_kit_string(@"Close"), @selector(_apxClose), 0);
   [self.view addSubview:stack];
   UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
@@ -258,7 +278,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 }
 - (void)_apxClose { [self _apxEnd:nil completed:NO]; }
 - (void)_apxCopy {
-  for (id item in _items) {
+  for (id item in _activityItems) {
     id value = [self _apxValue:item type:UIActivityTypeCopyToPasteboard];
     if ([value isKindOfClass:[NSString class]]) UIPasteboard.generalPasteboard.string = value;
     else if ([value isKindOfClass:[NSURL class]]) UIPasteboard.generalPasteboard.URL = value;
@@ -267,9 +287,9 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   [self _apxEnd:UIActivityTypeCopyToPasteboard completed:YES];
 }
 - (void)_apxOwn:(UIButton *)button {
-  UIActivity *a = _activities[(NSUInteger)button.tag];
+  UIActivity *a = _applicationActivities[(NSUInteger)button.tag];
   NSMutableArray *values = [NSMutableArray array];
-  for (id item in _items) {
+  for (id item in _activityItems) {
     id value = [self _apxValue:item type:a.activityType];
     if (value) [values addObject:value];
   }

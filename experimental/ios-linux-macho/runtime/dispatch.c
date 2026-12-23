@@ -5,6 +5,7 @@
 #include "host.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <math.h>
 #include <poll.h>
@@ -766,7 +767,8 @@ static void *watch_main(void *arg) {
       Source *s = *at;
       if (s) *at = s->next_watched;
       pthread_mutex_unlock(&watch_lock);
-      if (s && !(fds[i].revents & POLLNVAL)) source_ready(s);  // a closed descriptor has no events any more
+      // A closed descriptor has no events any more. The list may be older than that, and s a new source at the same address.
+      if (s && (!(fds[i].revents & POLLNVAL) || fcntl(source_fd(s), F_GETFD) >= 0)) source_ready(s);
       drop(s);
     }
   }

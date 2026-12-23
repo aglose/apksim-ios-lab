@@ -24,6 +24,43 @@ static int family_out(int f) { return f == AF_INET6 ? D_INET6 : f; }
 // ---- Addresses ----
 typedef struct { uint8_t len, family; uint8_t rest[126]; } DarwinAddr;
 typedef union { struct sockaddr a; struct sockaddr_storage s; struct sockaddr_un u; struct sockaddr_in in; struct sockaddr_in6 in6; } Addr;
+
+// iOS always has IPv6, if only to itself. On a kernel without it an IPv6 socket is a Unix one, and its address the name
+// APX6 port (abstract, so of this network namespace as the loopback is): from it the calls below know such a socket again.
+// What is not there: IPv4 connections to a socket on ::, and other machines.
+#define APX6 "apksim.ipv6."
+static bool no_ipv6;
+static socklen_t ipv6_name(Addr *a, unsigned port) {
+  memset(a, 0, sizeof *a);
+  a->a.sa_family = AF_UNIX;
+  return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + (size_t)snprintf(a->u.sun_path + 1, 40, APX6 "%u", port));
+}
+static bool is_ipv6_name(const Addr *a, socklen_t len) {
+  return no_ipv6 && len > offsetof(struct sockaddr_un, sun_path) + sizeof APX6 && a->a.sa_family == AF_UNIX && !memcmp(a->u.sun_path + 1, APX6, sizeof APX6 - 1);
+}
+static bool is_unix(int fd) { int d = 0; socklen_t n = sizeof d; return no_ipv6 && !getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &d, &n) && d == AF_UNIX; }
+static int bind_ipv6(int fd, unsigned port) {
+  Addr a;
+  if (port) return bind(fd, &a.a, ipv6_name(&a, port));
+  for (int i = 0; i < 100; i++) {
+    unsigned any = 49152 + arc4random_uniform(16384);
+    if (!bind(fd, &a.a, ipv6_name(&a, any))) return 0;
+    if (errno != EADDRINUSE) return -1;
+  }
+  return -1;
+}
+// Before a call that names a peer: the socket gets a port of its own, as such a call gives one.
+static bool peer_ipv6(int fd, Addr *a, socklen_t *len) {
+  if (a->a.sa_family != AF_INET6 || !is_unix(fd)) return true;
+  if (!IN6_IS_ADDR_LOOPBACK(&a->in6.sin6_addr) && !IN6_IS_ADDR_UNSPECIFIED(&a->in6.sin6_addr)) { errno = ENETUNREACH; return false; }
+  unsigned port = ntohs(a->in6.sin6_port);
+  Addr own;
+  socklen_t n = sizeof own;
+  if (!getsockname(fd, &own.a, &n) && !is_ipv6_name(&own, n) && bind_ipv6(fd, 0)) return false;
+  *len = ipv6_name(a, port);
+  return true;
+}
+
 static socklen_t addr_in(Addr *to, const DarwinAddr *d, socklen_t len) {
   if (!d || len < 2) return 0;
   memset(to, 0, sizeof *to);
@@ -39,6 +76,15 @@ static socklen_t addr_size(const struct sockaddr *a, socklen_t len) {
 }
 static void addr_out(void *to, socklen_t *cap, const Addr *from, socklen_t len) {
   if (!to || !cap) return;
+  Addr six;
+  if (is_ipv6_name(from, len)) {
+    char port[8] = {0};
+    size_t n = len - offsetof(struct sockaddr_un, sun_path) - sizeof APX6;
+    memcpy(port, from->u.sun_path + sizeof APX6, n < 7 ? n : 7);
+    memset(&six, 0, sizeof six);
+    six.in6.sin6_family = AF_INET6, six.in6.sin6_port = htons((uint16_t)atoi(port)), six.in6.sin6_addr = in6addr_loopback;
+    from = &six, len = sizeof six.in6;
+  }
   DarwinAddr d = {0};
   if (len > sizeof d) len = sizeof d;
   memcpy(&d, from, len);
@@ -59,19 +105,41 @@ static bool reachable(const Addr *a) {
 }
 
 // ---- Calls. Descriptors are closed when the runner restarts itself (main.c); an app cannot run another program ----
-static int sh_socket(int family, int type, int protocol) { return socket(family_in(family), type | SOCK_CLOEXEC, protocol); }
-static int sh_socketpair(int family, int type, int protocol, int *two) { return socketpair(family_in(family), type | SOCK_CLOEXEC, protocol, two); }
-static int sh_bind(int fd, const void *a, socklen_t len) { Addr l; len = addr_in(&l, a, len); return bind(fd, &l.a, len); }
+// A datagram of more than the send buffer (9216 bytes when the app does not say) cannot be sent on iOS.
+enum { DATAGRAM = 9216 };
+static _Atomic unsigned datagram_limit[1024];  // of the UDP sockets, by descriptor
+static int remember(int fd, unsigned limit) { if (fd >= 0 && fd < 1024) datagram_limit[fd] = limit; return fd; }
+static bool fits(int fd, size_t n) {
+  if (fd < 0 || fd >= 1024 || !datagram_limit[fd] || n <= datagram_limit[fd]) return true;
+  errno = EMSGSIZE;
+  return false;
+}
+static int sh_socket(int family, int type, int protocol) {
+  int fd = remember(socket(family_in(family), type | SOCK_CLOEXEC, protocol), type == SOCK_DGRAM && family != AF_UNIX ? DATAGRAM : 0);
+  if (fd >= 0 || family != D_INET6 || errno != EAFNOSUPPORT || (type != SOCK_STREAM && type != SOCK_DGRAM)) return fd;
+  no_ipv6 = true;
+  return remember(socket(AF_UNIX, type | SOCK_CLOEXEC, 0), type == SOCK_DGRAM ? DATAGRAM : 0);
+}
+static int sh_socketpair(int family, int type, int protocol, int *two) {
+  if (socketpair(family_in(family), type | SOCK_CLOEXEC, protocol, two)) return -1;
+  remember(two[0], 0), remember(two[1], 0);
+  return 0;
+}
+static int sh_bind(int fd, const void *a, socklen_t len) {
+  Addr l;
+  len = addr_in(&l, a, len);
+  return len && l.a.sa_family == AF_INET6 && is_unix(fd) ? bind_ipv6(fd, ntohs(l.in6.sin6_port)) : bind(fd, &l.a, len);
+}
 static int sh_connect(int fd, const void *a, socklen_t len) {
   Addr l;
   len = addr_in(&l, a, len);
   if (!reachable(&l)) { errno = ENETUNREACH; return -1; }
-  return connect(fd, &l.a, len);
+  return !len || peer_ipv6(fd, &l, &len) ? connect(fd, &l.a, len) : -1;
 }
 static int sh_accept(int fd, void *a, socklen_t *cap) {
   Addr l;
   socklen_t len = sizeof l;
-  int r = accept4(fd, &l.a, &len, SOCK_CLOEXEC);
+  int r = remember(accept4(fd, &l.a, &len, SOCK_CLOEXEC), 0);
   if (r >= 0) addr_out(a, cap, &l, len);
   return r;
 }
@@ -93,12 +161,13 @@ static const struct { int darwin, linux_; } message_flags[] = {{1, MSG_OOB}, {2,
     {0x10, MSG_TRUNC}, {0x20, MSG_CTRUNC}, {0x40, MSG_WAITALL}, {0x80, MSG_DONTWAIT}};
 static int flags_in(int f) { int r = 0; for (int i = 0; i < 8; i++) if (f & message_flags[i].darwin) r |= message_flags[i].linux_; return r; }
 static int flags_out(int f) { int r = 0; for (int i = 0; i < 8; i++) if (f & message_flags[i].linux_) r |= message_flags[i].darwin; return r; }
-static ssize_t sh_send(int fd, const void *p, size_t n, int flags) { return send(fd, p, n, flags_in(flags) | MSG_NOSIGNAL); }
+static ssize_t sh_send(int fd, const void *p, size_t n, int flags) { return fits(fd, n) ? send(fd, p, n, flags_in(flags) | MSG_NOSIGNAL) : -1; }
 static ssize_t sh_recv(int fd, void *p, size_t n, int flags) { return recv(fd, p, n, flags_in(flags)); }
 static ssize_t sh_sendto(int fd, const void *p, size_t n, int flags, const void *a, socklen_t len) {
   Addr l;
   len = addr_in(&l, a, len);
   if (len && !reachable(&l)) { errno = ENETUNREACH; return -1; }
+  if (!fits(fd, n) || (len && !peer_ipv6(fd, &l, &len))) return -1;
   return sendto(fd, p, n, flags_in(flags) | MSG_NOSIGNAL, len ? &l.a : NULL, len);
 }
 static ssize_t sh_recvfrom(int fd, void *p, size_t n, int flags, void *a, socklen_t *cap) {
@@ -114,6 +183,9 @@ static ssize_t sh_sendmsg(int fd, const DarwinMsg *d, int flags) {
   Addr l;
   socklen_t len = addr_in(&l, d->name, d->namelen);
   if (len && !reachable(&l)) { errno = ENETUNREACH; return -1; }
+  size_t n = 0;
+  for (int i = 0; i < d->iovlen; i++) n += d->iov[i].iov_len;
+  if (!fits(fd, n) || (len && !peer_ipv6(fd, &l, &len))) return -1;
   if (d->control && d->controllen) apx_gap("sendmsg with control data, which is not sent");
   struct msghdr m = {.msg_name = len ? &l : NULL, .msg_namelen = len, .msg_iov = d->iov, .msg_iovlen = (size_t)d->iovlen};
   return sendmsg(fd, &m, flags_in(flags) | MSG_NOSIGNAL);
@@ -160,14 +232,16 @@ typedef struct { int64_t sec; int32_t usec, pad; } DarwinTime;
 static int sh_setsockopt(int fd, int level, int name, const void *v, socklen_t len) {
   const Option *o = option(level, name);
   if (!o) return -1;
-  if (o->kind == IGNORED) return 0;
+  if (o->kind == IGNORED || ((level == 41 || level == 6) && is_unix(fd))) return 0;
   if (o->kind == TIMEOUT) {
     if (!v || len < 12) { errno = EINVAL; return -1; }
     const DarwinTime *d = v;
     struct timeval t = {.tv_sec = d->sec, .tv_usec = d->usec};
     return setsockopt(fd, o->to_level, o->to, &t, sizeof t);
   }
-  return setsockopt(fd, o->to_level, o->to, v, len);
+  int r = setsockopt(fd, o->to_level, o->to, v, len);
+  if (!r && o->to == SO_SNDBUF && level == D_SOL_SOCKET && len >= 4 && fd < 1024 && datagram_limit[fd]) datagram_limit[fd] = *(const unsigned *)v;
+  return r;
 }
 static int sh_getsockopt(int fd, int level, int name, void *v, socklen_t *len) {
   if (level == D_SOL_SOCKET && (name == 0x1020 || name == 0x1024) && v && len && *len >= 4) {  // SO_NREAD, SO_NWRITE
@@ -176,7 +250,7 @@ static int sh_getsockopt(int fd, int level, int name, void *v, socklen_t *len) {
   }
   const Option *o = option(level, name);
   if (!o) return -1;
-  if (o->kind == IGNORED) { if (v && len && *len >= 4) { *(int *)v = name == 0x1022; *len = 4; } return 0; }
+  if (o->kind == IGNORED || ((level == 41 || level == 6) && is_unix(fd))) { if (v && len && *len >= 4) { *(int *)v = name == 0x1022; *len = 4; } return 0; }
   if (o->kind == TIMEOUT) {
     struct timeval t;
     socklen_t n = sizeof t;
@@ -184,6 +258,10 @@ static int sh_getsockopt(int fd, int level, int name, void *v, socklen_t *len) {
     DarwinTime d = {.sec = t.tv_sec, .usec = (int32_t)t.tv_usec};
     if (*len > sizeof d) *len = sizeof d;
     memcpy(v, &d, *len);
+    return 0;
+  }
+  if (o->to == SO_SNDBUF && level == D_SOL_SOCKET && fd >= 0 && fd < 1024 && datagram_limit[fd] && len && *len >= 4) {
+    *(unsigned *)v = datagram_limit[fd], *len = 4;
     return 0;
   }
   int r = getsockopt(fd, o->to_level, o->to, v, len);

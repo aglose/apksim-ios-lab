@@ -75,7 +75,7 @@ static BOOL editable(UIView *v) {
 }
 static BOOL secret(UIView *v) { return [v isKindOfClass:[UITextField class]] && ((UITextField *)v).secureTextEntry; }
 static BOOL has(UIView *v, Class recognizer) {
-  for (UIGestureRecognizer *g in v->_gestures) {
+  for (UIGestureRecognizer *g in v->_gestureRecognizers) {
     if (g.enabled && [g isKindOfClass:recognizer]) return YES;
   }
   return NO;
