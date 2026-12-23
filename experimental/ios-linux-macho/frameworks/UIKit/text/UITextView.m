@@ -1,6 +1,7 @@
 // The text view: a scroll view over one container of a TextKit stack. What is on screen (and a little around it) is drawn
 // by one subview, so an app's own drawRect: of the text view shows below the text, as on iOS.
 #import "TextEditing_Private.h"
+#import "UIKit/gfx/UIFont_Private.h"
 #import "TextKit_Private.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 
@@ -245,9 +246,18 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
   [super traitCollectionDidChange:previous];
   [_content setNeedsDisplay];
-  if (_adjustsFontForContentSizeCategory && previous &&
-      ![previous.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory])
-    [_layoutManager _apxInvalidate];
+  UITraitCollection *now = self.traitCollection;
+  if (!_adjustsFontForContentSizeCategory || !apx_text_size_differs(previous, now)) return;
+  UIFont *plain = _plain[NSFontAttributeName];
+  if (plain) _plain[NSFontAttributeName] = apx_font_for_traits(plain, now);
+  if (_typing[NSFontAttributeName]) {
+    NSMutableDictionary *t = [_typing mutableCopy];
+    t[NSFontAttributeName] = apx_font_for_traits(t[NSFontAttributeName], now);
+    _typing = t;
+  }
+  NSAttributedString *text = apx_text_for_traits(_storage, now);
+  if (text != _storage) [_storage setAttributedString:text];
+  [_layoutManager _apxInvalidate];
 }
 - (void)setSecureTextEntry:(BOOL)secure {
   _secureTextEntry = secure;

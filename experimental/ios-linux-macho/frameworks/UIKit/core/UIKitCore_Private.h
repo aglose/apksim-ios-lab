@@ -23,6 +23,7 @@
   UIViewContentMode _contentMode;
   UIViewAutoresizing _autoresizing;
   UIUserInterfaceStyle _overrideStyle, _shownStyle;
+  UITraitCollection *_told;  // the traits it was made with, or was last told of
   UIViewTintAdjustmentMode _tintMode;
   UISemanticContentAttribute _semantic;
   id _apxLayoutState;

@@ -28,10 +28,14 @@ def tap(app, what):
     app.tap_node(reveal(app, what))
 
 
+def labelled(node, label):
+    return re.fullmatch(re.escape(label) + r"( \(.*\))?", node.desc) is not None
+
+
 def control(app, label):
-    """The control with that accessibility label: the row's text has the same words, but further left."""
+    """The control with that accessibility label (`nodes` writes its value behind it: "Sounds (1)")."""
     reveal(app, label)
-    return max((n for n in app.nodes() if label in (n.text, n.desc)), key=lambda n: n.rect[0])
+    return app.wait_for(f"control {label!r}", lambda: next((n for n in app.nodes() if labelled(n, label)), None))
 
 
 def count(app, node, color):
@@ -148,6 +152,7 @@ def quiet_hours(app):
     app.no_text("11")
     app.tap_node(control(app, "Scheduled"))
     app.no_text("From")
+    app.wait_text("Calls and messages always ring.")
 
 
 def text_size(app):
@@ -159,7 +164,7 @@ def text_size(app):
         return [app.wait_text(t).rect[3] - app.wait_text(t).rect[1] for t in ("Preview", body, "Aa")]
     before = heights()
     app.shot("7-text-size")
-    slider = app.wait_for("the slider", lambda: next((n for n in app.nodes() if n.desc == "Text size"), None)).rect
+    slider = app.wait_for("the slider", lambda: next((n for n in app.nodes() if labelled(n, "Text size")), None)).rect
     y = (slider[1] + slider[3]) // 2
     app.cmd(f"drag {(slider[0] + slider[2]) // 2} {y} {slider[2]} {y} 400")
     app.settle()
@@ -182,6 +187,7 @@ def links(app):
 
     app.cmd("open settingskit://about")
     app.wait_text(re.compile(r"Version 5\.2 \(5201\)"))
+    app.settle()
     app.shot("9-about")
     app.raw("open settingskit://nowhere")  # no such screen: the app stays where it is
     app.settle()

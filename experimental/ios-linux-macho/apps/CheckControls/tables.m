@@ -141,6 +141,28 @@ static void sections(UIWindow *w) {
   NEAR([t headerViewForSection:1].frame.origin.y, 528, 0, "which is not pinned yet");
   [t removeFromSuperview];
 
+  // Beside a cutout: the content of rows, headers and footers keeps clear of it, their backgrounds do not.
+  l.footers = @[ @"end" ];
+  t = table(w, l, UITableViewStylePlain, 390, 400);
+  t.sectionHeaderTopPadding = 0;
+  [t layoutIfNeeded];
+  UIView *title = [t headerViewForSection:0].contentView;
+  FRAME(title, 0, 0, 390, 28, "a header's content without a cutout");
+  w.rootViewController.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 59, 0, 30);
+  t.frame = CGRectMake(0, 0, w.bounds.size.width, 700);
+  [t layoutIfNeeded];
+  NEAR(t.safeAreaInsets.left, 59, 0, "the table's safe area");
+  double clear = w.bounds.size.width - 59 - 30;
+  FRAME([t headerViewForSection:0], 0, 0, w.bounds.size.width, 28, "a header is as wide as the table");
+  FRAME(title, 59, 0, clear, 28, "a header's content beside a cutout");
+  FRAME([t footerViewForSection:0].contentView, 59, 0, clear, [t footerViewForSection:0].bounds.size.height, "a footer's");
+  NEAR([t cellForRowAtIndexPath:PATH(0, 0)].contentView.frame.origin.x, 59, 0, "a row's");
+  t.insetsContentViewsToSafeArea = NO;
+  [t layoutIfNeeded];
+  FRAME(title, 0, 0, w.bounds.size.width, 28, "unless the table does not want it");
+  w.rootViewController.additionalSafeAreaInsets = UIEdgeInsetsZero;
+  [t removeFromSuperview];
+
   List *g = [List list:@[ many(2), many(1) ]];
   t = table(w, g, UITableViewStyleInsetGrouped, 390, 600);
   FRAME([t cellForRowAtIndexPath:PATH(0, 0)], 16, 35, 358, 50, "inset rows below the first gap");

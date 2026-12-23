@@ -16,6 +16,10 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
   UIScreenEdgePanGestureRecognizer *_edgePan;
   UIPercentDrivenInteractiveTransition *_edgePop;  // the pop under the finger
   id _gate;
+  UIPanGestureRecognizer *_barPan;
+  UITapGestureRecognizer *_barTap;
+  id _barGate;
+  BOOL _tookTools, _wasCompact;
 }
 - (BOOL)_apxBackVisible;
 @end
@@ -26,6 +30,23 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 @end
 @implementation ApxPopGate
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return [_owner _apxBackVisible]; }
+@end
+
+// Of the gestures that hide the bars: they work beside those of the content, but not on controls and bars.
+@interface ApxBarGate : NSObject <UIGestureRecognizerDelegate>
+@end
+@implementation ApxBarGate
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
+  return YES;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+  for (UIView *v = touch.view; v && v != recognizer.view; v = v.superview)
+    if ([v isKindOfClass:[UINavigationBar class]] || [v isKindOfClass:[UIToolbar class]] ||
+        ([v isKindOfClass:[UIControl class]] && [recognizer isKindOfClass:[UITapGestureRecognizer class]]))
+      return NO;
+  return YES;
+}
 @end
 
 static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>", [vc class], vc]; }
@@ -97,6 +118,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _edgePan.delegate = gate;
   [v addGestureRecognizer:_edgePan];
   self.view = v;
+  [self _apxWatchForBars];
 }
 
 // ---- The stack ----
@@ -316,7 +338,10 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 }
 
 - (NSArray<UIViewController *> *)_apxVisibleChildren { return _shown ? @[ _shown ] : @[]; }
-- (void)_apxPrepareToAppear { [self _apxStartPending]; }
+- (void)_apxPrepareToAppear {
+  [self _apxFollowCompact];
+  [self _apxStartPending];
+}
 - (void)_apxDidAppear {
   if (_toldDid || !_shown) return;
   _toldDid = YES;
@@ -459,31 +484,85 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _toolbarHidden = hidden;
   [self _apxRelayout:animated];
 }
+
+// ---- Bars that hide by themselves ----
+
+- (void)_apxSetBarsGone:(BOOL)gone animated:(BOOL)animated {
+  if (gone == _barHidden) return;
+  if (gone) _tookTools = !_toolbarHidden;
+  [self setNavigationBarHidden:gone animated:animated];
+  if (_tookTools) [self setToolbarHidden:gone animated:animated];
+}
+- (void)_apxBarSwiped:(UIPanGestureRecognizer *)pan {
+  if (!_hidesBarsOnSwipe || (pan.state != UIGestureRecognizerStateChanged && pan.state != UIGestureRecognizerStateEnded))
+    return;
+  CGPoint t = [pan translationInView:_view];
+  if (fabs(t.y) < 24 || fabs(t.y) < fabs(t.x)) return;
+  [pan setTranslation:CGPointZero inView:_view];  // a finger that turns round counts from there
+  [self _apxSetBarsGone:t.y < 0 animated:YES];
+}
+- (BOOL)_apxCompact { return _view.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact; }
+- (void)_apxBarTapped:(UITapGestureRecognizer *)tap {
+  if (_hidesBarsOnTap || (_hidesBarsWhenVerticallyCompact && [self _apxCompact]))
+    [self _apxSetBarsGone:!_barHidden animated:YES];
+}
+- (void)_apxKeyboardComes:(NSNotification *)note {
+  if (_hidesBarsWhenKeyboardAppears && _view.window) [self _apxSetBarsGone:YES animated:YES];
+}
+- (void)_apxFollowCompact {
+  if (!_hidesBarsWhenVerticallyCompact || !_view || [self _apxCompact] == _wasCompact) return;
+  _wasCompact = [self _apxCompact];
+  [self _apxSetBarsGone:_wasCompact animated:NO];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  [self _apxFollowCompact];
+}
+- (void)_apxWatchForBars {
+  if (!_view) return;
+  if (_hidesBarsOnSwipe) [_view addGestureRecognizer:self.barHideOnSwipeGestureRecognizer];
+  if (_hidesBarsOnTap || _hidesBarsWhenVerticallyCompact) [_view addGestureRecognizer:self.barHideOnTapGestureRecognizer];
+  [self _apxFollowCompact];
+}
 - (void)setHidesBarsOnSwipe:(BOOL)hides {
   _hidesBarsOnSwipe = hides;
-  if (hides) apx_gap("-[UINavigationController setHidesBarsOnSwipe:]");
+  [self _apxWatchForBars];
 }
 - (void)setHidesBarsOnTap:(BOOL)hides {
   _hidesBarsOnTap = hides;
-  if (hides) apx_gap("-[UINavigationController setHidesBarsOnTap:]");
+  [self _apxWatchForBars];
+}
+- (void)setHidesBarsWhenVerticallyCompact:(BOOL)hides {
+  _hidesBarsWhenVerticallyCompact = hides;
+  [self _apxWatchForBars];
 }
 - (void)setHidesBarsWhenKeyboardAppears:(BOOL)hides {
+  if (hides == _hidesBarsWhenKeyboardAppears) return;
   _hidesBarsWhenKeyboardAppears = hides;
-  if (hides) apx_gap("-[UINavigationController setHidesBarsWhenKeyboardAppears:]");
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  if (hides)
+    [center addObserver:self selector:@selector(_apxKeyboardComes:) name:UIKeyboardWillShowNotification object:nil];
+  else [center removeObserver:self name:UIKeyboardWillShowNotification object:nil];
 }
 - (UIPanGestureRecognizer *)barHideOnSwipeGestureRecognizer {
-  static char key;
-  UIPanGestureRecognizer *g = objc_getAssociatedObject(self, &key);
-  if (!g)
-    objc_setAssociatedObject(self, &key, g = [[UIPanGestureRecognizer alloc] init], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  return g;
+  if (!_barPan) {
+    _barPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxBarSwiped:)];
+    _barPan.delegate = [self _apxBarGate];
+    _barPan.cancelsTouchesInView = NO;
+  }
+  return _barPan;
 }
 - (UITapGestureRecognizer *)barHideOnTapGestureRecognizer {
-  static char key;
-  UITapGestureRecognizer *g = objc_getAssociatedObject(self, &key);
-  if (!g)
-    objc_setAssociatedObject(self, &key, g = [[UITapGestureRecognizer alloc] init], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  return g;
+  if (!_barTap) {
+    _barTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxBarTapped:)];
+    _barTap.delegate = [self _apxBarGate];
+    _barTap.cancelsTouchesInView = NO;
+  }
+  return _barTap;
+}
+- (ApxBarGate *)_apxBarGate {
+  if (!_barGate) _barGate = [[ApxBarGate alloc] init];
+  return _barGate;
 }
 - (BOOL)navigationBar:(UINavigationBar *)bar shouldPushItem:(UINavigationItem *)item { return YES; }
 - (BOOL)navigationBar:(UINavigationBar *)bar shouldPopItem:(UINavigationItem *)item { return YES; }

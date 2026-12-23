@@ -1,5 +1,6 @@
-// The cache is in memory only: a run starts without one, as a test expects. Both capacities together limit it.
+// The cache: what was used last in memory, and on disk one file per response below Library/Caches, where it outlives the app.
 #import "URLLoading_Private.h"
+#include <CommonCrypto/CommonDigest.h>
 
 @implementation NSCachedURLResponse {
   NSURLResponse *_response;
@@ -29,15 +30,19 @@
   [c encodeObject:_response forKey:@"response"];
   [c encodeObject:_data forKey:@"data"];
   [c encodeInteger:_policy forKey:@"storagePolicy"];
+  if (_userInfo && [NSPropertyListSerialization propertyList:_userInfo isValidForFormat:NSPropertyListBinaryFormat_v1_0])
+    [c encodeObject:_userInfo forKey:@"userInfo"];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   return [self initWithResponse:[c decodeObjectOfClass:[NSURLResponse class] forKey:@"response"]
-                           data:[c decodeObjectOfClass:[NSData class] forKey:@"data"] userInfo:nil
+                           data:[c decodeObjectOfClass:[NSData class] forKey:@"data"]
+                       userInfo:[c decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class],
+                                                              [NSNumber class], [NSDate class], [NSData class], nil] forKey:@"userInfo"]
                   storagePolicy:[c decodeIntegerForKey:@"storagePolicy"]];
 }
 @end
 
-@interface __APXCacheEntry : NSObject {
+@interface __APXCacheEntry : NSObject <NSSecureCoding> {
  @public
   NSCachedURLResponse *_cached;
   NSURLRequest *_request;
@@ -46,11 +51,37 @@
 }
 @end
 @implementation __APXCacheEntry
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:_cached forKey:@"cached"];
+  [c encodeObject:_request forKey:@"request"];
+  [c encodeDouble:_date forKey:@"date"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super init])) {
+    _cached = [c decodeObjectOfClass:[NSCachedURLResponse class] forKey:@"cached"];
+    _request = [c decodeObjectOfClass:[NSURLRequest class] forKey:@"request"];
+    _date = [c decodeDoubleForKey:@"date"];
+    if (!_cached.response || !_request) return nil;
+    _size = _cached.data.length + 512;
+  }
+  return self;
+}
+@end
+@interface __APXCacheFile : NSObject {
+ @public
+  double _date;
+  NSUInteger _size, _used;
+}
+@end
+@implementation __APXCacheFile
 @end
 
 @implementation NSURLCache {
   NSMutableDictionary<NSString *, __APXCacheEntry *> *_entries;
-  NSUInteger _memory, _disk, _size, _clock;
+  NSMutableDictionary<NSString *, __APXCacheFile *> *_files;  // by name; nil until the folder has been read
+  NSString *_folder;
+  NSUInteger _memory, _disk, _size, _diskSize, _clock;
 }
 static NSURLCache *shared;
 + (NSURLCache *)sharedURLCache {
@@ -60,11 +91,16 @@ static NSURLCache *shared;
   }
 }
 + (void)setSharedURLCache:(NSURLCache *)c { @synchronized(self) { shared = c; } }
+// The path is a folder's name in Library/Caches; without one it is the app's identifier.
 - (instancetype)initWithMemoryCapacity:(NSUInteger)m diskCapacity:(NSUInteger)d diskPath:(NSString *)path {
   if ((self = [super init])) {
     _entries = [NSMutableDictionary dictionary];
     _memory = m;
     _disk = d;
+    if (!path.length) path = NSBundle.mainBundle.bundleIdentifier ?: @"URLCache";
+    if (!path.isAbsolutePath)
+      path = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:path];
+    _folder = [path stringByAppendingPathComponent:@"fsCachedData"];
   }
   return self;
 }
@@ -89,22 +125,101 @@ static BOOL variesTo(__APXCacheEntry *e, NSURLRequest *r) {
   }
   return NO;
 }
-- (void)_apxTrim {  // under the lock: the least recently used go first
-  while (_size > _memory + _disk) {
+
+// ---- In memory, and on disk; all of it under the lock ----
+- (void)_apxForget:(NSString *)key {
+  if (_entries[key]) _size -= _entries[key]->_size;
+  [_entries removeObjectForKey:key];
+}
+- (void)_apxRemember:(__APXCacheEntry *)e key:(NSString *)key {
+  [self _apxForget:key];
+  if (e->_size > _memory) return;
+  _size += e->_size;
+  e->_used = ++_clock;
+  _entries[key] = e;
+  [self _apxTrim];
+}
+static NSString *fileOf(NSString *key) {
+  NSData *utf8 = [key dataUsingEncoding:NSUTF8StringEncoding];
+  unsigned char sha[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(utf8.bytes, (CC_LONG)utf8.length, sha);
+  char hex[2 * sizeof sha + 1];
+  for (size_t i = 0; i < sizeof sha; i++) snprintf(hex + 2 * i, 3, "%02x", sha[i]);
+  return @(hex);
+}
+- (NSMutableDictionary<NSString *, __APXCacheFile *> *)_apxFiles {
+  if (_files) return _files;
+  _files = [NSMutableDictionary dictionary];
+  NSFileManager *fm = NSFileManager.defaultManager;
+  for (NSString *name in [fm contentsOfDirectoryAtPath:_folder error:NULL]) {
+    NSDictionary *a = [fm attributesOfItemAtPath:[_folder stringByAppendingPathComponent:name] error:NULL];
+    if (name.length != 2 * CC_SHA256_DIGEST_LENGTH || !a) continue;
+    __APXCacheFile *f = [__APXCacheFile new];
+    f->_size = (NSUInteger)a.fileSize;
+    f->_date = a.fileModificationDate.timeIntervalSinceReferenceDate;
+    _diskSize += f->_size;
+    _files[name] = f;
+  }
+  return _files;
+}
+- (void)_apxDelete:(NSString *)name {
+  if ([self _apxFiles][name]) _diskSize -= _files[name]->_size;
+  [_files removeObjectForKey:name];
+  unlink([_folder stringByAppendingPathComponent:name].fileSystemRepresentation);
+}
+- (void)_apxWrite:(__APXCacheEntry *)e key:(NSString *)key {
+  NSString *name = fileOf(key);
+  NSData *data = _disk && e->_cached.storagePolicy == NSURLCacheStorageAllowed
+                     ? [NSKeyedArchiver archivedDataWithRootObject:e requiringSecureCoding:YES error:NULL] : nil;
+  [self _apxDelete:name];
+  if (!data || data.length > _disk) return;
+  [NSFileManager.defaultManager createDirectoryAtPath:_folder withIntermediateDirectories:YES attributes:nil error:NULL];
+  if (![data writeToFile:[_folder stringByAppendingPathComponent:name] atomically:YES]) return;
+  __APXCacheFile *f = [__APXCacheFile new];
+  f->_size = data.length;
+  f->_date = e->_date;
+  f->_used = ++_clock;
+  _diskSize += f->_size;
+  _files[name] = f;
+  [self _apxTrim];
+}
+- (__APXCacheEntry *)_apxRead:(NSString *)key {
+  if (!_disk) return nil;
+  NSString *name = fileOf(key);
+  NSData *data = [NSData dataWithContentsOfFile:[_folder stringByAppendingPathComponent:name]];
+  __APXCacheEntry *e = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:[__APXCacheEntry class] fromData:data error:NULL] : nil;
+  return e && [keyOf(e->_request) isEqualToString:key] ? e : nil;
+}
+- (void)_apxTrim {  // the least recently used go first; of those from an earlier run, the oldest
+  while (_size > _memory) {
     NSString *oldest = nil;
     for (NSString *k in _entries) if (!oldest || _entries[k]->_used < _entries[oldest]->_used) oldest = k;
     if (!oldest) break;
-    _size -= _entries[oldest]->_size;
-    [_entries removeObjectForKey:oldest];
+    [self _apxForget:oldest];
+  }
+  while (_diskSize > _disk) {
+    NSString *oldest = nil;
+    for (NSString *n in _files) {
+      __APXCacheFile *f = _files[n], *o = oldest ? _files[oldest] : nil;
+      if (!o || f->_used < o->_used || (f->_used == o->_used && f->_date < o->_date)) oldest = n;
+    }
+    if (!oldest) break;
+    [self _apxDelete:oldest];
   }
 }
+
 - (NSCachedURLResponse *)cachedResponseForRequest:(NSURLRequest *)request {
   NSString *k = keyOf(request);
   if (!k) return nil;
   @synchronized(self) {
     __APXCacheEntry *e = _entries[k];
+    if (!e && (e = [self _apxRead:k])) [self _apxRemember:e key:k];
     if (!e || variesTo(e, request)) return nil;
     e->_used = ++_clock;
+    if (_files) {
+      __APXCacheFile *f = _files[fileOf(k)];
+      if (f) f->_used = _clock;
+    }
     return e->_cached;
   }
 }
@@ -117,42 +232,38 @@ static BOOL variesTo(__APXCacheEntry *e, NSURLRequest *r) {
   e->_date = NSDate.timeIntervalSinceReferenceDate;
   e->_size = c.data.length + 512;
   @synchronized(self) {
-    if (e->_size > MAX(_memory, _disk)) return;
-    _size += e->_size - (_entries[k] ? _entries[k]->_size : 0);
-    e->_used = ++_clock;
-    _entries[k] = e;
-    [self _apxTrim];
+    [self _apxRemember:e key:k];
+    [self _apxWrite:e key:k];
   }
 }
 - (void)removeCachedResponseForRequest:(NSURLRequest *)request {
   NSString *k = keyOf(request);
   if (!k) return;
   @synchronized(self) {
-    if (_entries[k]) _size -= _entries[k]->_size;
-    [_entries removeObjectForKey:k];
+    [self _apxForget:k];
+    [self _apxDelete:fileOf(k)];
   }
 }
 - (void)removeAllCachedResponses {
   @synchronized(self) {
     [_entries removeAllObjects];
     _size = 0;
+    for (NSString *name in [self _apxFiles].allKeys) [self _apxDelete:name];
   }
 }
 - (void)removeCachedResponsesSinceDate:(NSDate *)date {
+  double since = date.timeIntervalSinceReferenceDate;
   @synchronized(self) {
-    for (NSString *k in _entries.allKeys) {
-      if (_entries[k]->_date < date.timeIntervalSinceReferenceDate) continue;
-      _size -= _entries[k]->_size;
-      [_entries removeObjectForKey:k];
-    }
+    for (NSString *k in _entries.allKeys) if (_entries[k]->_date >= since) [self _apxForget:k];
+    for (NSString *n in [self _apxFiles].allKeys) if (_files[n]->_date >= since) [self _apxDelete:n];
   }
 }
 - (NSUInteger)memoryCapacity { return _memory; }
 - (void)setMemoryCapacity:(NSUInteger)n { @synchronized(self) { _memory = n; [self _apxTrim]; } }
 - (NSUInteger)diskCapacity { return _disk; }
-- (void)setDiskCapacity:(NSUInteger)n { @synchronized(self) { _disk = n; [self _apxTrim]; } }
+- (void)setDiskCapacity:(NSUInteger)n { @synchronized(self) { _disk = n; [self _apxFiles]; [self _apxTrim]; } }
 - (NSUInteger)currentMemoryUsage { @synchronized(self) { return _size; } }
-- (NSUInteger)currentDiskUsage { return 0; }
+- (NSUInteger)currentDiskUsage { @synchronized(self) { [self _apxFiles]; return _diskSize; } }
 - (void)storeCachedResponse:(NSCachedURLResponse *)c forDataTask:(NSURLSessionDataTask *)t { [self storeCachedResponse:c forRequest:t.currentRequest]; }
 - (void)getCachedResponseForDataTask:(NSURLSessionDataTask *)t completionHandler:(void (^)(NSCachedURLResponse *))handler {
   handler([self cachedResponseForRequest:t.currentRequest]);
