@@ -129,7 +129,7 @@ CGImageRef CGImageCreate(size_t width, size_t height, size_t bpc, size_t bpp, si
 CGImageRef CGImageMaskCreate(size_t width, size_t height, size_t bpc, size_t bpp, size_t bpr, CGDataProviderRef provider, const CGFloat *decode,
                              bool interpolate) {
   CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-  CGImageRef image = CGImageCreate(width, height, bpc, bpp, bpr, gray, kCGImageAlphaNone, provider, decode, interpolate, kCGRenderingIntentDefault);
+  CGImageRef image = CGImageCreate(width, height, bpc, bpp, bpr, gray, (CGBitmapInfo)kCGImageAlphaNone, provider, decode, interpolate, kCGRenderingIntentDefault);
   CGColorSpaceRelease(gray);
   ApxCGImage *i = obj(image);
   if (i) {
@@ -151,8 +151,8 @@ CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface) {
   i->bitsPerPixel = 32;
   i->bytesPerRow = i->width * 4;
   i->space = (ApxCGColorSpace *)CGColorSpaceCreateDeviceRGB();
-  i->bitmapInfo = (cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24 ? kCGImageAlphaNoneSkipFirst : kCGImageAlphaPremultipliedFirst) |
-                  kCGBitmapByteOrder32Little;
+  i->bitmapInfo = (CGBitmapInfo)((cairo_image_surface_get_format(surface) == CAIRO_FORMAT_RGB24 ? (uint32_t)kCGImageAlphaNoneSkipFirst : (uint32_t)kCGImageAlphaPremultipliedFirst) |
+                                 kCGBitmapByteOrder32Little);
   return (CGImageRef)i;
 }
 

@@ -3,6 +3,7 @@
 #import <UIKit/UIImage.h>
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
+#include "apx.h"
 #include <math.h>
 
 typedef UIColor * (^Provider)(UITraitCollection *);
