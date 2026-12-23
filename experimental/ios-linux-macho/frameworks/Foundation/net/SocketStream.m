@@ -114,9 +114,9 @@ static void run(void *ctx) {
 }
 - (void)takeWake {
   char c[8];
-  atomic_store(&_told, false);
   struct pollfd p = {_wake[0], POLLIN, 0};
   if (poll(&p, 1, 0) > 0) read(_wake[0], c, sizeof c);
+  atomic_store(&_told, false);  // cleared last: were it set with the byte taken, nobody would be heard any more
 }
 
 static NSError *posix(int code) { return [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil]; }
