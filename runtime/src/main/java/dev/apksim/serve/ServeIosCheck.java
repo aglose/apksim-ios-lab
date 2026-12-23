@@ -27,6 +27,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -46,6 +47,7 @@ public final class ServeIosCheck {
       testSessionCheckAllowlist();
       testSlotPackIosContainer(tmp);
       testStandaloneProxy(tmp);
+      testProxyTransfers(tmp);
       testServeApiAndBeamFlow(tmp);
       System.out.println("ServeIosCheck: all " + passed + " checks passed");
     } finally {
@@ -248,7 +250,172 @@ public final class ServeIosCheck {
     passed++;
   }
 
-  // ------------------------------------------------------------------ 5. Live Serve + Beam + Mock Runner E2E
+  // ------------------------------------------------------------------ 5. StandaloneProxy: bodies, framing, upgrades
+
+  private static final int BIG = 6 << 20;
+
+  private static byte[] ascii(String s) {
+    return s.getBytes(StandardCharsets.ISO_8859_1);
+  }
+
+  /** What the scripted upstream of {@link #testProxyTransfers} answers, by path; it closes each connection after one. */
+  private static void answerProxyCase(Socket s, CountDownLatch streamGate) throws Exception {
+    s.setSoTimeout(5000);
+    BufferedInputStream in = new BufferedInputStream(s.getInputStream());
+    OutputStream out = s.getOutputStream();
+    StringBuilder head = new StringBuilder();
+    while (head.indexOf("\r\n\r\n") < 0) {
+      int c = in.read();
+      if (c < 0) return;
+      head.append((char) c);
+    }
+    String path = head.toString().split(" ")[1];
+    String lower = head.toString().toLowerCase(java.util.Locale.ROOT);
+    switch (path) {
+      case "/big" -> {
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: " + BIG + "\r\n\r\n"));
+        out.write(new byte[BIG]);
+      }
+      case "/upload" -> {
+        int length = lower.contains("content-length: ") ? Integer.parseInt(lower.split("content-length: ")[1].split("\r\n")[0]) : -1;
+        String got = length < 0 ? "no length" : length + " " + in.readNBytes(length).length;
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: " + got.length() + "\r\n\r\n" + got));
+      }
+      case "/short" -> out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nonly this"));
+      case "/unfinished" -> out.write(ascii("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nhalf\r\n"));
+      case "/badchunk" -> out.write(ascii("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhalf\r\n"));
+      case "/chunks" -> out.write(ascii("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\nTrailer: t\r\n\r\n"));
+      case "/head" -> out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n"));
+      case "/none" -> out.write(ascii("HTTP/1.1 204 No Content\r\n\r\n"));
+      case "/early" -> out.write(ascii("HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfinal"));
+      case "/stream" -> {
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: one\n\n"));
+        out.flush();
+        streamGate.await(4, TimeUnit.SECONDS);
+        out.write(ascii("data: two\n\n"));
+      }
+      case "/ws" -> {
+        boolean asked = lower.contains("\r\nupgrade: websocket") && lower.contains("\r\nconnection: upgrade");
+        out.write(ascii(asked ? "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nhi"
+            : "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"));
+        if (asked) out.write(in.readNBytes(4));
+      }
+      default -> out.write(ascii("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"));
+    }
+    out.flush();
+  }
+
+  /** What an app sees of each answer through the proxy, live and replayed. */
+  private static void testProxyTransfers(Path tmp) throws Exception {
+    List<String> wrong = new ArrayList<>();
+    CountDownLatch streamGate = new CountDownLatch(1);
+    try (ServerSocket upstream = new ServerSocket(0, 16, InetAddress.getLoopbackAddress())) {
+      Thread.ofVirtual().start(() -> {
+        while (!upstream.isClosed()) {
+          try {
+            Socket s = upstream.accept();
+            Thread.ofVirtual().start(() -> {
+              try (s) {
+                answerProxyCase(s, streamGate);
+              } catch (Exception ignored) {
+                // its client went away
+              }
+            });
+          } catch (IOException e) {
+            return;
+          }
+        }
+      });
+      String at = "127.0.0.1:" + upstream.getLocalPort();
+      String host = " HTTP/1.1\r\nHost: " + at + "\r\n";
+      Path har = tmp.resolve("transfers.har");
+      try (StandaloneProxy proxy = StandaloneProxy.start(tmp.resolve("ca"),
+          new StandaloneProxy.Options(0, "online", har, null, false, true, e -> {}))) {
+        String r = proxyGet(proxy, at, "/big");
+        int body = r.length() - r.indexOf("\r\n\r\n") - 4;
+        if (body != BIG) wrong.add("an answer of " + BIG + " bytes arrives as " + body);
+
+        String post = "POST http://" + at + "/upload" + host;
+        r = proxySend(proxy, post + "Content-Length: " + BIG + "\r\n\r\n" + "x".repeat(BIG));
+        if (!r.endsWith("\r\n\r\n" + BIG + " " + BIG)) wrong.add("an upload of " + BIG + " bytes: the server got " + r.substring(r.lastIndexOf('\n') + 1));
+        r = proxySend(proxy, post + "Content-Length: 0\r\n\r\n");
+        if (!r.endsWith("\r\n\r\n0 0")) wrong.add("an empty POST's Content-Length is not passed on: " + r);
+
+        try (Socket s = new Socket("127.0.0.1", proxy.port())) {
+          s.setSoTimeout(3000);
+          s.getOutputStream().write(ascii(post + "Expect: 100-continue\r\nContent-Length: 3\r\n\r\n"));
+          r = new String(s.getInputStream().readNBytes(25), StandardCharsets.ISO_8859_1);
+          s.getOutputStream().write(ascii("abc"));
+          r += new String(s.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+          if (!r.startsWith("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200") || !r.endsWith("3 3")) wrong.add("Expect: 100-continue: " + r);
+        } catch (IOException e) {
+          wrong.add("Expect: 100-continue is never answered: " + e);
+        }
+
+        r = proxyGet(proxy, at, "/short");
+        if (!r.contains("Content-Length: 100\r\n")) wrong.add("an answer cut short is passed on as whole: " + r);
+        r = proxyGet(proxy, at, "/chunks");
+        if (!r.contains("abc") || !r.contains("de") || r.contains("Content-Length") && !r.endsWith("abcde")) wrong.add("a chunked answer: " + r);
+        for (String path : List.of("/unfinished", "/badchunk")) {
+          r = proxyGet(proxy, at, path);
+          if (r.isEmpty() || r.startsWith("HTTP/1.1 200") && (!r.contains("Transfer-Encoding: chunked") || r.endsWith("0\r\n\r\n"))) {
+            wrong.add(path + ": an answer without its last chunk is passed on as whole, or not at all: " + r);
+          }
+        }
+        r = proxySend(proxy, "HEAD http://" + at + "/head" + host + "\r\n");
+        if (!r.contains("Content-Length: 1234\r\n")) wrong.add("HEAD loses the answer's Content-Length: " + r);
+        r = proxyGet(proxy, at, "/none");
+        if (r.contains("Content-Length") || r.contains("Transfer-Encoding")) wrong.add("a 204 is given a body: " + r);
+        r = proxyGet(proxy, at, "/early");
+        if (!r.startsWith("HTTP/1.1 200") || !r.contains("final")) wrong.add("an interim answer is taken for the final one: " + r);
+
+        try (Socket s = new Socket("127.0.0.1", proxy.port())) {
+          s.setSoTimeout(2000);
+          s.getOutputStream().write(ascii("GET http://" + at + "/stream" + host + "\r\n"));
+          StringBuilder seen = new StringBuilder();
+          for (int c; seen.indexOf("data: one") < 0 && (c = s.getInputStream().read()) >= 0; ) seen.append((char) c);
+          streamGate.countDown();
+          if (!new String(s.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1).contains("data: two")) wrong.add("an event stream's second event is lost: " + seen);
+        } catch (IOException e) {
+          wrong.add("an event stream reaches the app only when it ends: " + e);
+        }
+        streamGate.countDown();
+
+        String ws = "GET http://" + at + "/ws" + host + "Upgrade: websocket\r\nConnection: Upgrade\r\n\r\nping";
+        r = proxySend(proxy, ws);
+        if (!r.startsWith("HTTP/1.1 101") || !r.endsWith("\r\n\r\nhiping")) wrong.add("a WebSocket upgrade: " + r);
+        r = proxySend(proxy, "CONNECT " + at + host + "\r\n" + ws.replace("http://" + at, ""));
+        if (!r.contains("\r\n\r\nHTTP/1.1 101") || !r.endsWith("\r\n\r\nhiping")) wrong.add("a WebSocket without TLS, over CONNECT: " + r);
+        check(proxy.command("network save").startsWith("saved"), "HAR saved");
+      }
+      // An exchange that was cut short is not replayed as a whole one, and a big one is replayed with all of its body.
+      try (StandaloneProxy replay = StandaloneProxy.start(tmp.resolve("ca"),
+          new StandaloneProxy.Options(0, "online", null, har, false, true, null))) {
+        String r = proxyGet(replay, at, "/big");
+        int body = r.length() - r.indexOf("\r\n\r\n") - 4;
+        if (!r.startsWith("HTTP/1.1 200") || body != BIG) wrong.add("replayed, an answer of " + BIG + " bytes has " + body);
+        r = proxyGet(replay, at, "/short");
+        if (!r.startsWith("HTTP/1.1 599")) wrong.add("an answer cut short is replayed as whole: " + r);
+      }
+    }
+    check(wrong.isEmpty(), "proxy transfers:\n  " + String.join("\n  ", wrong));
+    passed++;
+  }
+
+  /** The answer, or why there is none: one case's failure leaves the others to run. */
+  private static String proxySend(StandaloneProxy proxy, String request) {
+    try {
+      return sendViaHttpProxy(proxy.port(), request);
+    } catch (IOException e) {
+      return e.toString();
+    }
+  }
+
+  private static String proxyGet(StandaloneProxy proxy, String at, String path) {
+    return proxySend(proxy, "GET http://" + at + path + " HTTP/1.1\r\nHost: " + at + "\r\n\r\n");
+  }
+
+  // ------------------------------------------------------------------ 6. Live Serve + Beam + Mock Runner E2E
 
   private static void testServeApiAndBeamFlow(Path tmp) throws Exception {
     Path appsDir = Files.createDirectories(tmp.resolve("serve-apps"));
