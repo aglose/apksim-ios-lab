@@ -190,6 +190,20 @@ bundles on Apple Silicon Macs:
     - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
       `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
 
+## Objective-C apps on Linux (`experimental/ios-linux-macho`)
+Its README has use, layout and tests; this is what a session changing something near it needs to know.
+- It speaks `ios-protocol.md` through the same `native/ios/common/ios_protocol.c` as the Mac runners (`backend=linux`), so
+  a change there needs `ios_protocol_test.c`, and on Linux `tests/host.py` and `tests/control.py`.
+- `APKSIM_IOS_RUNNER=.../apksim-ios-linux` puts it behind the launcher, `serve`, `mcp.py` and `crawl.py`;
+  `scripts/ios-linux-e2e-check.py RUNNER` checks those with the two fixtures. The launcher never picks it by itself.
+- `restart` replaces the process (`execve`): `apksim_server_handover()` stops each connection at the end of a line or
+  frame, their sockets stay open across the exec, and `$APKSIM_RESUME` names a file with the device's state, the data
+  slot's lock and those sockets. The process id stays, so `docker run` and `serve` see no exit. The new process answers the
+  `restart` line once it has drawn. `tests/control.py` holds pipelined lines, streams, tokens and the slot lock to that.
+- Everything missing goes through `apx_gap()`; a test app fails on any gap its `check.py` does not list. Do not stub a
+  method silently.
+- Private methods of public classes start with `_apx`: an app's subclass or category with the same selector replaces them.
+
 ## Standalone network proxy (`dev.apksim.net.StandaloneProxy`)
 Unlike `dev.apksim.net.Net` (static per-JVM state for Android instances), each `StandaloneProxy` owns isolated
 `Conditions`, `Recording` (HAR record/replay), `DeviceCa` root CA (`ca.crt`), `TrafficCounters`, and sockets on
@@ -220,6 +234,8 @@ routes `network ...` commands to it.
   line on standard error and exit 2.
 - `apksim` (the launcher): options that only the Android runtime has are named on standard error and left out;
   `--instrument` and `--network record|replay` are refused with exit 2, as nothing would run or be recorded.
+- `scripts/mcp.py`: a clickable node and a plain text with the same label inside it (a `UIButton` and its label) are one
+  node, or `tap "Increment"` would be ambiguous.
 - `scripts/ctl.py`, `scripts/mcp.py`, `scripts/crawl.py`: lightweight updates to read `launch.info` iOS fields
   (`platform`, `backend`, `bundleId`), accept `.app` directory bundles alongside files, fall back to `display`
   when `config` lacks `mBounds`, allow `--ios-backend`/`--ios-profile`/`--ios-device` and `biometrics` in MCP,

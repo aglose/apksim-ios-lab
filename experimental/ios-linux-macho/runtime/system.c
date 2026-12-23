@@ -531,25 +531,6 @@ static uint64_t getsectdata(const char *segment, const char *section, unsigned l
   for (int i = 0; i < apx_image_count; i++) if (((MachHeader *)apx_images[i]->text)->filetype == 2) return find_section((MachHeader *)apx_images[i]->text, segment, section, size);
   return 0;
 }
-typedef struct { const char *fname; void *fbase; const char *sname; void *saddr; } DarwinDlInfo;
-static int sh_dladdr(const void *address, DarwinDlInfo *out) {
-  ApxImage *img = image_at(address);
-  if (!img) return 0;
-  *out = (DarwinDlInfo){.fname = img->path, .fbase = img->text};
-  typedef struct { uint32_t strx; uint8_t type, sect; uint16_t desc; uint64_t value; } Nlist;
-  uint64_t vm = (uint64_t)((const uint8_t *)address - img->base) + img->min_vm;
-  for (uint32_t k = 0; k < img->nsyms; k++) {
-    Nlist n;
-    memcpy(&n, img->symtab + k * sizeof n, sizeof n);
-    if ((n.type & 0xe0) || (n.type & 0xe) != 0xe || n.value > vm || n.value < img->min_vm || n.strx >= img->strsize) continue;
-    uint8_t *at = img->base + (n.value - img->min_vm);
-    if (at <= (uint8_t *)out->saddr) continue;
-    const char *name = (const char *)img->strtab + n.strx;
-    out->saddr = at;
-    out->sname = *name == '_' ? name + 1 : name;
-  }
-  return 1;
-}
 // Follows the frame pointers, which every function of an app keeps. [0] is the caller, like Apple's.
 static int sh_backtrace(void **out, int cap) {
   uint64_t *fp = __builtin_frame_address(0);
@@ -568,14 +549,14 @@ static int sh_backtrace(void **out, int cap) {
   return n;
 }
 static void describe(int i, void *address, char *out, size_t cap) {  // "3   Name     0x0000000100003f00 function + 32"
-  DarwinDlInfo d;
-  const char *file = "apksim-ios-linux";
-  char where[256], *tick;
-  if (sh_dladdr(address, &d)) {
-    file = strrchr(d.fname, '/') ? strrchr(d.fname, '/') + 1 : d.fname;
-    if (d.sname) snprintf(where, sizeof where, "%s + %ld", d.sname, (long)((char *)address - (char *)d.saddr));
-    else snprintf(where, sizeof where, "%p + %ld", d.fbase, (long)((char *)address - (char *)d.fbase));
-  } else {
+  const char *symbol, *file = "apksim-ios-linux", *tick;
+  const uint8_t *start = NULL;
+  char where[256];
+  ApxImage *img = apx_image_at(address, &symbol, &start);
+  if (img) file = img->name;
+  if (img && symbol) snprintf(where, sizeof where, "%s + %td", symbol, (uint8_t *)address - start);
+  else if (img) snprintf(where, sizeof where, "%p + %td", (void *)img->base, (uint8_t *)address - img->base);
+  else {
     apx_symbolize(address, where, sizeof where);
     if ((tick = strchr(where, '`'))) memmove(where, tick + 1, strlen(tick));
   }

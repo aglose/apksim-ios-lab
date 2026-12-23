@@ -7,7 +7,9 @@
 #import <UIKit/UIView.h>
 @class UIBezierPath, UIAccessibilityCustomAction;
 typedef NS_ENUM(NSInteger, UIAccessibilityNavigationStyle) {
-  UIAccessibilityNavigationStyleAutomatic, UIAccessibilityNavigationStyleSeparate, UIAccessibilityNavigationStyleCombined
+  UIAccessibilityNavigationStyleAutomatic,
+  UIAccessibilityNavigationStyleSeparate,
+  UIAccessibilityNavigationStyleCombined
 };
 typedef NS_ENUM(NSInteger, UIAccessibilityContainerType) {
   UIAccessibilityContainerTypeNone, UIAccessibilityContainerTypeDataTable, UIAccessibilityContainerTypeList,

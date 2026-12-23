@@ -51,9 +51,10 @@ static void defaults(void) {
   UIView *v = [UIView new];
   RECT(v.frame, 0, 0, 0, 0, "frame of a new view");
   CHECK(v.alpha == 1 && !v.hidden && v.opaque && !v.clipsToBounds && v.userInteractionEnabled, "defaults", "wrong");
-  CHECK(!v.multipleTouchEnabled && !v.exclusiveTouch && v.autoresizesSubviews && v.autoresizingMask == 0, "more defaults",
+  CHECK(!v.multipleTouchEnabled && !v.exclusiveTouch && v.autoresizesSubviews && v.autoresizingMask == 0,
+        "more defaults", "wrong");
+  CHECK(v.contentMode == UIViewContentModeScaleToFill && v.tag == 0 && v.backgroundColor == nil, "content defaults",
         "wrong");
-  CHECK(v.contentMode == UIViewContentModeScaleToFill && v.tag == 0 && v.backgroundColor == nil, "content defaults", "wrong");
   CHECK(v.layer.delegate == (id)v && [UIView layerClass] == [CALayer class], "the layer's delegate is the view", "no");
   CHECK(v.subviews && v.subviews.count == 0, "subviews of a new view", "nil");
   CHECK(!v.canBecomeFirstResponder && v.nextResponder == nil, "a new view as a responder", "wrong");
@@ -106,11 +107,12 @@ static void hierarchy(void) {
   CHECK(q.layer.sublayers.count == 4 && q.layer.sublayers[0] == e.layer && q.layer.sublayers[3] == b.layer,
         "layers follow the views", "%lu", (unsigned long)q.layer.sublayers.count);
   [stage addSubview:a];
-  CHECK(a.superview == stage && q.subviews.count == 3, "a view has one superview", "%lu", (unsigned long)q.subviews.count);
+  CHECK(a.superview == stage && q.subviews.count == 3, "a view has one superview", "%lu",
+        (unsigned long)q.subviews.count);
   a.tag = 7;
   CHECK([stage viewWithTag:7] == a && ![stage viewWithTag:8], "viewWithTag:", "wrong");
-  CHECK([a isDescendantOfView:window] && [a isDescendantOfView:a] && ![stage isDescendantOfView:a], "isDescendantOfView:",
-        "wrong");
+  CHECK([a isDescendantOfView:window] && [a isDescendantOfView:a] && ![stage isDescendantOfView:a],
+        "isDescendantOfView:", "wrong");
   __weak UIView *gone;
   @autoreleasepool {
     UIView *t = plain(0, 0, 1, 1);
@@ -159,14 +161,15 @@ static void geometry(void) {
 }
 
 static void autoresizing(void) {
-  struct { UIViewAutoresizing mask; double x, w; const char *name; } t[] = {
+  struct { UIViewAutoresizing mask; double x, w; const char *name;
+  } t[] = {
       {0, 10, 50, "no mask"},
       {UIViewAutoresizingFlexibleWidth, 10, 150, "flexible width"},
       {UIViewAutoresizingFlexibleLeftMargin, 110, 50, "flexible left margin"},
       {UIViewAutoresizingFlexibleRightMargin, 10, 50, "flexible right margin"},
       {UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin, 30, 50, "both margins"},
-      {UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleRightMargin, 20,
-       100, "everything"},
+      {UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleRightMargin,
+       20, 100, "everything"},
   };
   for (size_t i = 0; i < sizeof t / sizeof *t; i++) {
     UIView *p = plain(0, 0, 100, 100), *c = plain(10, 5, 50, 20);
@@ -216,8 +219,8 @@ static void layout(void) {
 
 static void safeArea(void) {
   UIEdgeInsets i = stage.safeAreaInsets;
-  CHECK(i.top == 59 && i.bottom == 34 && i.left == 0 && i.right == 0, "safe area of the screen", "%g %g %g %g", i.top, i.left,
-        i.bottom, i.right);
+  CHECK(i.top == 59 && i.bottom == 34 && i.left == 0 && i.right == 0, "safe area of the screen", "%g %g %g %g", i.top,
+        i.left, i.bottom, i.right);
   UIView *v = plain(0, 20, 393, 300);
   [stage addSubview:v];
   i = v.safeAreaInsets;
@@ -227,7 +230,8 @@ static void safeArea(void) {
   i = v.safeAreaInsets;
   CHECK(i.top == 0 && i.bottom == 0, "safe area of a view in the middle", "%g %g", i.top, i.bottom);
   UIView *loose = plain(0, 0, 10, 10);
-  CHECK(UIEdgeInsetsEqualToEdgeInsets(loose.safeAreaInsets, UIEdgeInsetsZero), "safe area outside a window", "not zero");
+  CHECK(UIEdgeInsetsEqualToEdgeInsets(loose.safeAreaInsets, UIEdgeInsetsZero), "safe area outside a window",
+        "not zero");
   UILayoutGuide *g = stage.safeAreaLayoutGuide;
   RECT(g.layoutFrame, 0, 59, 393, 852 - 59 - 34, "safeAreaLayoutGuide");
 }
@@ -248,8 +252,8 @@ static void tint(void) {
   c.tintColor = nil;
   SAME(c.tintColor, [UIColor blueColor], "nil inherits again");
   p.tintAdjustmentMode = UIViewTintAdjustmentModeDimmed;
-  CHECK(c.tintAdjustmentMode == UIViewTintAdjustmentModeDimmed && ![c.tintColor isEqual:[UIColor blueColor]], "dimmed tint",
-        "not dimmed");
+  CHECK(c.tintAdjustmentMode == UIViewTintAdjustmentModeDimmed && ![c.tintColor isEqual:[UIColor blueColor]],
+        "dimmed tint", "not dimmed");
 }
 
 static void hits(void) {
@@ -328,7 +332,8 @@ static void drawing(void) {
 @end
 static void traits(void) {
   UITraitCollection *t = stage.traitCollection;
-  CHECK(t.horizontalSizeClass == UIUserInterfaceSizeClassCompact && t.verticalSizeClass == UIUserInterfaceSizeClassRegular,
+  CHECK(t.horizontalSizeClass == UIUserInterfaceSizeClassCompact &&
+            t.verticalSizeClass == UIUserInterfaceSizeClassRegular,
         "size classes", "%ld %ld", (long)t.horizontalSizeClass, (long)t.verticalSizeClass);
   CHECK(t.displayScale == 2 && t.userInterfaceIdiom == UIUserInterfaceIdiomPhone, "scale and idiom", "wrong");
   CHECK(t.userInterfaceStyle == UIUserInterfaceStyleLight, "starts light", "%ld", (long)t.userInterfaceStyle);

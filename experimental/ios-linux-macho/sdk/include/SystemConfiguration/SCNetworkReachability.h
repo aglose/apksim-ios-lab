@@ -11,7 +11,8 @@ typedef struct {
   void (*release)(const void *info);
   CFStringRef (*copyDescription)(const void *info);
 } SCNetworkReachabilityContext;
-typedef CF_OPTIONS(uint32_t, SCNetworkReachabilityFlags) {
+typedef uint32_t SCNetworkReachabilityFlags;
+enum {
   kSCNetworkReachabilityFlagsTransientConnection = 1 << 0,
   kSCNetworkReachabilityFlagsReachable = 1 << 1,
   kSCNetworkReachabilityFlagsConnectionRequired = 1 << 2,

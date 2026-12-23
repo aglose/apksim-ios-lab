@@ -89,13 +89,15 @@ static Place place_of(const char *type) {
     if (*t == '+' || *t == '-' || (*t >= '0' && *t <= '9')) { t++; continue; }  // offsets
     APXTypeSize(t, NULL, &end);
     if (end <= t) end = t + 1;
+    const char *next = end;
+    while (end > t + 1 && end[-1] >= '0' && end[-1] <= '9') end--;  // it is behind the offset too
     starts[count++] = out;
     size_t length = (size_t)(end - t);
     while (length > 1 && isdigit((unsigned char)t[length - 1])) length--;  // the offset behind it
     memcpy(out, t, length);
     if (count == 1) for (const char *q = t; q < end && strchr("rnNoORV", *q); q++) if (*q == 'V') _oneway = YES;
     out += end - t + 1;
-    t = end;
+    t = next;
   }
   if (!count) starts[count++] = "v";
   _result = place_of(starts[0]);
@@ -285,6 +287,7 @@ static void from_registers(const Place *a, void *value, const ApxCallFrame *f) {
 // from this Foundation.
 static BOOL wrong_receiver(Class c, SEL sel) {
   Class first = c;
+  if (c == [NSObject class]) return YES;  // and nothing else: whatever it does not know, it does not know on iOS either
   while (c && (!APXImageOf(c) || !strstr(APXImageOf(c), "ApksimKit"))) c = class_getSuperclass(c);
   if (c != [NSObject class]) {
     static const char *const complete[] = {"NSString", "NSNumber", "NSArray", "NSDictionary",

@@ -7,6 +7,13 @@
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
+#include <poll.h>
+#include <sys/eventfd.h>
+#include <sys/inotify.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -668,11 +675,12 @@ static void after(uint64_t t, Object *o, Work *w) {
 static void dispatch_after(uint64_t t, Object *q, void *block) { after(t, q, work_block(block)); }
 static void dispatch_after_f(uint64_t t, Object *q, void *ctx, apx_fn fn) { after(t, q, work_fn(fn, ctx)); }
 
-// ---- Sources: timers and merged data. Other kinds (files, signals, processes) never fire and are reported ----
+// ---- Sources: timers, merged data, descriptors that can be read or written, and files that change. Signals and memory
+// pressure never come here; the other kinds (processes, Mach ports) never fire either and are reported ----
 typedef struct Source {
   Counted c;
   pthread_mutex_t lock;
-  enum { TIMER, DATA_ADD, DATA_OR, DATA_REPLACE, UNSUPPORTED } kind;
+  enum { TIMER, DATA_ADD, DATA_OR, DATA_REPLACE, READ, WRITE, VNODE, NEVER } kind;
   Queue *queue;
   void *handler, *cancel_handler, *registration;
   apx_fn handler_f, cancel_f;
@@ -683,13 +691,140 @@ typedef struct Source {
   double interval, next_at;
   uint64_t pending, data;
   uintptr_t handle, mask;
+  struct Source *next_watched;  // READ, WRITE, VNODE while armed
+  int notify;                   // VNODE: its inotify descriptor
+  int64_t size, links;          // VNODE: of the file when last looked at
 } Source;
-static char source_timer[64], source_add[64], source_or[64], source_replace[64];
+static char source_types[11][64];  // in the order of source_kinds
+static const struct { const char *name; int kind; } source_kinds[11] = {
+    {"timer", TIMER}, {"data_add", DATA_ADD}, {"data_or", DATA_OR}, {"data_replace", DATA_REPLACE}, {"read", READ}, {"write", WRITE},
+    {"vnode", VNODE}, {"signal", NEVER}, {"memorypressure", NEVER}, {"proc", -1}, {"mach_recv", -1}};
 static void source_destroy(void *p) {
   Source *s = p;
+  if (s->kind == VNODE && s->notify >= 0) close(s->notify);
   _Block_release(s->handler); _Block_release(s->cancel_handler); _Block_release(s->registration);
   drop(s->queue);
   pthread_mutex_destroy(&s->lock);
+}
+
+// One thread polls the descriptors of all armed sources. Each is armed for one event, and again when its handler is through.
+static pthread_mutex_t watch_lock = PTHREAD_MUTEX_INITIALIZER;
+static Source *watched;
+static int watch_wake = -1;  // an eventfd that makes the thread look at the list again
+static void source_ready(Source *s);
+static int source_fd(Source *s) { return s->kind == VNODE ? s->notify : (int)s->handle; }
+static void *watch_main(void *arg) {
+  (void)arg;
+  pthread_setname_np(pthread_self(), "gcd-watch");
+  struct pollfd *fds = NULL;
+  Source **of = NULL;
+  size_t cap = 0;
+  for (;;) {
+    size_t n = 1;
+    pthread_mutex_lock(&watch_lock);
+    for (Source *s = watched; s; s = s->next_watched) n++;
+    if (n > cap) { cap = n * 2; fds = realloc(fds, cap * sizeof *fds); of = realloc(of, cap * sizeof *of); }
+    if (!fds || !of) apx_fail(134, "out of memory");
+    fds[0] = (struct pollfd){.fd = watch_wake, .events = POLLIN};
+    n = 1;
+    for (Source *s = watched; s; s = s->next_watched, n++) {
+      of[n] = s;
+      fds[n] = (struct pollfd){.fd = source_fd(s), .events = s->kind == WRITE ? POLLOUT : POLLIN};
+    }
+    pthread_mutex_unlock(&watch_lock);
+    if (poll(fds, n, -1) < 0) continue;
+    uint64_t count;
+    if (fds[0].revents && read(watch_wake, &count, sizeof count) < 0) continue;
+    for (size_t i = 1; i < n; i++) {
+      if (!fds[i].revents) continue;
+      pthread_mutex_lock(&watch_lock);  // it may have been cancelled meanwhile, and be gone
+      Source **at = &watched;
+      while (*at && *at != of[i]) at = &(*at)->next_watched;
+      Source *s = *at;
+      if (s) *at = s->next_watched;
+      pthread_mutex_unlock(&watch_lock);
+      if (s && !(fds[i].revents & POLLNVAL)) source_ready(s);  // a closed descriptor has no events any more
+      drop(s);
+    }
+  }
+}
+static void watch_poke(void) { uint64_t one = 1; if (write(watch_wake, &one, sizeof one) < 0) return; }
+static void watch_add(Source *s) {
+  hold(s);
+  pthread_mutex_lock(&watch_lock);
+  s->next_watched = watched;
+  watched = s;
+  if (watch_wake < 0) {
+    pthread_t t;
+    if ((watch_wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0 || pthread_create(&t, NULL, watch_main, NULL)) apx_fail(134, "cannot start the thread that watches descriptors");
+    pthread_detach(t);
+  }
+  pthread_mutex_unlock(&watch_lock);
+  watch_poke();
+}
+static void watch_remove(Source *s) {
+  pthread_mutex_lock(&watch_lock);
+  Source **at = &watched;
+  while (*at && *at != s) at = &(*at)->next_watched;
+  bool found = *at;
+  if (found) *at = s->next_watched;
+  pthread_mutex_unlock(&watch_lock);
+  if (found) { watch_poke(); drop(s); }  // the app may close the descriptor now, and get its number for another file
+}
+static void watch_file(Source *s) {
+  char path[40];
+  struct stat st = {0};
+  fstat((int)s->handle, &st);
+  s->size = st.st_size;
+  s->links = (int64_t)st.st_nlink;
+  s->notify = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+  snprintf(path, sizeof path, "/proc/self/fd/%d", (int)s->handle);  // leads to the file itself, whatever its name is now
+  if (s->notify < 0 || inotify_add_watch(s->notify, path, (S_ISDIR(st.st_mode) ? 0 : IN_MODIFY) | IN_ATTRIB | IN_MOVE_SELF | IN_DELETE_SELF | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO) < 0) {
+    char line[120];
+    snprintf(line, sizeof line, "dispatch_source_create: descriptor %d cannot be watched: %s", (int)s->handle, strerror(errno));
+    apx_log(line);
+  }
+}
+enum { NOTE_DELETE = 1, NOTE_WRITE = 2, NOTE_EXTEND = 4, NOTE_ATTRIB = 8, NOTE_LINK = 16, NOTE_RENAME = 32 };
+static uint64_t file_changes(Source *s) {
+  _Alignas(struct inotify_event) char buf[4096];
+  uint64_t out = 0;
+  for (ssize_t n; (n = read(s->notify, buf, sizeof buf)) > 0;)
+    for (char *p = buf; p < buf + n; p += sizeof(struct inotify_event) + ((struct inotify_event *)(void *)p)->len) {
+      uint32_t m = ((struct inotify_event *)(void *)p)->mask;
+      if (((struct inotify_event *)(void *)p)->len) m &= ~(uint32_t)IN_ATTRIB;  // of a file in the folder
+      if (m & (IN_MODIFY | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)) out |= NOTE_WRITE;
+      if (m & IN_MOVE_SELF) out |= NOTE_RENAME;
+      if (m & IN_DELETE_SELF) out |= NOTE_DELETE;
+      if (m & IN_ATTRIB) out |= NOTE_ATTRIB;
+    }
+  struct stat st;
+  if (!fstat((int)s->handle, &st)) {
+    if (!S_ISDIR(st.st_mode) && st.st_size > s->size) out |= NOTE_EXTEND;
+    if ((int64_t)st.st_nlink != s->links) out = (out & ~(uint64_t)NOTE_ATTRIB) | NOTE_LINK;  // the open file keeps its last name's removal from being IN_DELETE_SELF
+    if (!st.st_nlink && s->links) out |= NOTE_DELETE;
+    s->size = st.st_size;
+    s->links = (int64_t)st.st_nlink;
+  }
+  return out & s->mask;
+}
+// How much can be read or written without waiting, or -1 when nothing can: what was there may have been taken since.
+static int64_t ready_bytes(Source *s) {
+  int fd = (int)s->handle, n = 0;
+  struct pollfd p = {.fd = fd, .events = s->kind == WRITE ? POLLOUT : POLLIN};
+  if (poll(&p, 1, 0) <= 0 || p.revents & POLLNVAL) return -1;
+  if (s->kind == WRITE) {
+    int room = 0;
+    socklen_t len = sizeof room;
+    if (getsockopt(fd, SOL_SOCKET, SO_SNDBUF, &room, &len)) return 4096;
+    return ioctl(fd, TIOCOUTQ, &n) || n >= room ? 1 : room - n;
+  }
+  int listening = 0;
+  socklen_t len = sizeof listening;
+  if (!getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &listening, &len) && listening) return 1;
+  struct stat st;
+  if (!fstat(fd, &st) && S_ISREG(st.st_mode)) { off_t at = lseek(fd, 0, SEEK_CUR); return st.st_size > at ? st.st_size - at : 0; }
+  return ioctl(fd, FIONREAD, &n) ? 1 : n;  // 0 at the end
 }
 static void source_dealloc(Object *o, SEL sel) {
   (void)sel;
@@ -698,6 +833,7 @@ static void source_dealloc(Object *o, SEL sel) {
   s->cancelled = true;
   pthread_mutex_unlock(&s->lock);
   alarm_remove(s);
+  watch_remove(s);
   // A block that is part of the source may be running, so it is not touched here: the last reference releases it.
   drop(s);
   object_dispose(o);
@@ -707,18 +843,23 @@ static Object *dispatch_source_create(const void *type, uintptr_t handle, uintpt
   pthread_mutex_init(&s->lock, NULL);
   s->handle = handle;
   s->mask = mask;
-  s->kind = type == source_timer ? TIMER : type == source_add ? DATA_ADD : type == source_or ? DATA_OR : type == source_replace ? DATA_REPLACE : UNSUPPORTED;
-  if (s->kind == UNSUPPORTED) apx_gap("dispatch_source_create for a kind other than timer or data");
+  size_t i = 0;
+  while (i < 11 && type != source_types[i]) i++;
+  s->kind = i < 11 && source_kinds[i].kind >= 0 ? source_kinds[i].kind : NEVER;
+  if (i == 11 || source_kinds[i].kind < 0) apx_gap("dispatch_source_create for a process or a Mach port");
+  if (s->kind == VNODE) watch_file(s);
   s->queue = hold(queue ? IMPL(Queue, queue) : DEFAULT_QUEUE);
   s->suspended = s->inactive = 1;
   s->next_at = INFINITY;
   return object(cls_source, s);
 }
 static void source_next(Source *s);
+static void source_arm(Source *s);
 static void source_ended(Source *s) {
   pthread_mutex_lock(&s->lock);
   s->busy = false;
   source_next(s);
+  source_arm(s);
   pthread_mutex_unlock(&s->lock);
   drop(s);
 }
@@ -727,6 +868,11 @@ static void source_event(void *p) {
   pthread_mutex_lock(&s->lock);
   bool ok = !s->cancelled && !s->suspended;
   if (ok) { s->data = s->pending; s->pending = 0; }
+  if (ok && (s->kind == READ || s->kind == WRITE)) {
+    int64_t bytes = ready_bytes(s);
+    ok = bytes >= 0;
+    s->data = (uint64_t)bytes;
+  }
   void *b = ok && s->handler ? _Block_copy(s->handler) : NULL;
   apx_fn f = ok ? s->handler_f : NULL;
   pthread_mutex_unlock(&s->lock);
@@ -774,9 +920,24 @@ static void source_set_queue(Source *s, Queue *q) {
   drop(old);
 }
 static void source_arm(Source *s) {  // lock held
-  if (s->kind || s->armed || s->suspended || s->cancelled || s->next_at == INFINITY) return;
+  if (s->armed || s->suspended || s->cancelled) return;
+  if (s->kind >= READ && s->kind <= VNODE && !s->busy && !s->pending && source_fd(s) >= 0) {
+    s->armed = true;
+    watch_add(s);
+  }
+  if (s->kind != TIMER || s->next_at == INFINITY) return;
   s->armed = true;
   alarm_add(s->next_at, (Alarm){.source = hold(s)});
+}
+static void source_ready(Source *s) {  // its descriptor is
+  pthread_mutex_lock(&s->lock);
+  s->armed = false;
+  if (!s->cancelled) {
+    s->pending |= s->kind == VNODE ? file_changes(s) : 1;
+    source_next(s);
+    source_arm(s);  // a change of a kind that the app did not ask for
+  }
+  pthread_mutex_unlock(&s->lock);
 }
 static void source_fire(Source *s, double at) {
   pthread_mutex_lock(&s->lock);
@@ -825,6 +986,7 @@ static void dispatch_source_cancel(Object *o) {
   alarm_remove(s);
   pthread_mutex_lock(&s->lock);
   s->cancelled = true;
+  watch_remove(s);  // before the cancel handler, which closes the descriptor
   source_next(s);
   pthread_mutex_unlock(&s->lock);
 }
@@ -871,6 +1033,140 @@ static void dispatch_activate(Object *o) {  // starts an inactive object; no eff
   if (o->isa == cls_source && IMPL(Source, o)->inactive) resume_source(IMPL(Source, o));
   else if (o->isa == cls_queue && IMPL(Queue, o)->inactive) resume_queue(IMPL(Queue, o));
 }
+
+// ---- dispatch_data: bytes in pieces, which are never copied until someone wants them in a row. An NSData too, as on iOS ----
+typedef struct { Counted c; void *bytes, *destructor; Queue *queue; } Store;
+typedef struct { Store *store; const uint8_t *at; size_t size; } Piece;
+typedef struct Data { Counted c; pthread_mutex_t lock; size_t size, count; Store *flat; Piece pieces[]; } Data;
+static ObjcClass *cls_data;
+static Object data_empty;
+static char data_free[64], data_munmap[64];  // blocks by name only: what they stand for is done here
+static void *data_free_p = data_free, *data_munmap_p = data_munmap;
+static void store_destroy(void *p) {
+  Store *s = p;
+  if (s->destructor) enqueue(s->queue ? s->queue : DEFAULT_QUEUE, work_block(s->destructor));
+  else free(s->bytes);
+  _Block_release(s->destructor);
+  drop(s->queue);
+}
+static void data_destroy(void *p) {
+  Data *d = p;
+  for (size_t i = 0; i < d->count; i++) drop(d->pieces[i].store);
+  drop(d->flat);
+  pthread_mutex_destroy(&d->lock);
+}
+static Data *data_new(size_t count) {
+  Data *d = counted(sizeof *d + count * sizeof(Piece), data_destroy);
+  pthread_mutex_init(&d->lock, NULL);
+  return d;
+}
+static void data_add(Data *d, Store *store, const uint8_t *at, size_t size) {
+  if (!size) return;
+  d->pieces[d->count++] = (Piece){hold(store), at, size};
+  d->size += size;
+}
+static Object *data_object(Data *d) {
+  if (d->size) return object(cls_data, d);
+  drop(d);
+  return &data_empty;
+}
+static Store *store_new(void *bytes, Object *q, void *destructor) {
+  Store *s = counted(sizeof *s, store_destroy);
+  s->bytes = bytes;
+  s->destructor = destructor ? _Block_copy(destructor) : NULL;
+  s->queue = q ? hold(checked(q)) : NULL;
+  return s;
+}
+static Object *dispatch_data_create(const void *bytes, size_t size, Object *q, void *destructor) {
+  Data *d = data_new(1);
+  Store *s;
+  if (!destructor || destructor == data_munmap) {
+    void *copy = malloc(size ? size : 1);
+    if (!copy) apx_fail(134, "out of memory");
+    s = store_new(memcpy(copy, bytes, size), NULL, NULL);
+    if (destructor) munmap((void *)(uintptr_t)bytes, size);
+  } else s = store_new((void *)(uintptr_t)bytes, q, destructor == data_free ? NULL : destructor);
+  data_add(d, s, s->bytes, size);
+  drop(s);
+  return data_object(d);
+}
+static const uint8_t *data_bytes(Data *d) {
+  if (d->count < 2) return d->count ? d->pieces[0].at : NULL;
+  pthread_mutex_lock(&d->lock);
+  if (!d->flat) {
+    uint8_t *p = malloc(d->size), *to = p;
+    if (!p) apx_fail(134, "out of memory");
+    for (size_t i = 0; i < d->count; to += d->pieces[i++].size) memcpy(to, d->pieces[i].at, d->pieces[i].size);
+    d->flat = store_new(p, NULL, NULL);
+  }
+  pthread_mutex_unlock(&d->lock);
+  return d->flat->bytes;
+}
+static Data *data_of(Object *o) {  // +1, of an NSData as well
+  if (o == &data_empty || !o) return data_new(0);
+  if (o->isa == cls_data) return hold(o->impl);
+  size_t n = ((size_t (*)(Object *, SEL))objc_msgSend)(o, sel_registerName("length"));
+  const void *p = ((const void *(*)(Object *, SEL))objc_msgSend)(o, sel_registerName("bytes"));
+  Object *made = dispatch_data_create(p, n, NULL, NULL);
+  if (made == &data_empty) return data_new(0);
+  Data *d = hold(made->impl);
+  objc_release(made);
+  return d;
+}
+static size_t dispatch_data_get_size(Object *o) { Data *d = data_of(o); size_t n = d->size; drop(d); return n; }
+static Object *dispatch_data_create_concat(Object *a, Object *b) {
+  Data *x = data_of(a), *y = data_of(b), *d = data_new(x->count + y->count);
+  for (size_t i = 0; i < x->count; i++) data_add(d, x->pieces[i].store, x->pieces[i].at, x->pieces[i].size);
+  for (size_t i = 0; i < y->count; i++) data_add(d, y->pieces[i].store, y->pieces[i].at, y->pieces[i].size);
+  drop(x); drop(y);
+  return data_object(d);
+}
+static Object *dispatch_data_create_subrange(Object *o, size_t from, size_t size) {
+  Data *x = data_of(o), *d = data_new(x->count);
+  for (size_t i = 0; i < x->count && size; from = from > x->pieces[i].size ? from - x->pieces[i].size : 0, i++) {
+    Piece *p = &x->pieces[i];
+    if (from >= p->size) continue;
+    size_t n = p->size - from < size ? p->size - from : size;
+    data_add(d, p->store, p->at + from, n);
+    size -= n;
+  }
+  drop(x);
+  return data_object(d);
+}
+static Object *dispatch_data_create_map(Object *o, const void **bytes, size_t *size) {
+  Data *x = data_of(o);
+  const uint8_t *p = data_bytes(x);
+  if (bytes) *bytes = p;
+  if (size) *size = x->size;
+  return data_object(x);  // the same data, whose bytes are in a row now
+}
+static int dispatch_data_apply(Object *o, void *block) {
+  Data *x = data_of(o);
+  int more = 1;
+  size_t at = 0;
+  for (size_t i = 0; i < x->count && more; at += x->pieces[i++].size) {
+    Data *one = data_new(1);
+    data_add(one, x->pieces[i].store, x->pieces[i].at, x->pieces[i].size);
+    Object *region = data_object(one);
+    // The block returns a bool, whose upper bits are anything.
+    more = (uint8_t)((unsigned (*)(void *, Object *, size_t, const void *, size_t))((ApxBlock *)block)->invoke)(block, region, at, x->pieces[i].at, x->pieces[i].size);
+    objc_release(region);
+  }
+  drop(x);
+  return more;
+}
+static Object *dispatch_data_copy_region(Object *o, size_t location, size_t *offset) {
+  Data *x = data_of(o), *d = data_new(1);
+  size_t at = 0;
+  for (size_t i = 0; i < x->count; at += x->pieces[i++].size)
+    if (location < at + x->pieces[i].size) { data_add(d, x->pieces[i].store, x->pieces[i].at, x->pieces[i].size); break; }
+  *offset = d->size ? at : x->size;
+  drop(x);
+  return data_object(d);
+}
+static size_t data_length(Object *o, SEL sel) { (void)sel; return o == &data_empty ? 0 : IMPL(Data, o)->size; }
+static const void *data_row(Object *o, SEL sel) { (void)sel; return o == &data_empty ? NULL : data_bytes(o->impl); }
+static id data_copy(Object *o, SEL sel, void *zone) { (void)sel, (void)zone; return objc_retain(o); }
 
 // ---- Groups ----
 typedef struct Group { Counted c; pthread_mutex_t lock; pthread_cond_t cond; long count; Work *notify, **notify_tail; } Group;
@@ -1104,6 +1400,18 @@ void apx_dispatch_init(void) {
     if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), i == 4 ? (void *)source_dealloc : (void *)object_dealloc, "v16@0:8");
     objc_registerClassPair(*classes[i]);
   }
+  ObjcClass *data = objc_lookUpClass("NSData"), *empty;  // the tests' small kit has none
+  for (int i = 0; i < 2; i++) {
+    ObjcClass *c = objc_allocateClassPair(data ? data : root, i ? "OS_dispatch_data_empty" : "OS_dispatch_data", 0);
+    if (i) empty = c; else cls_data = c;
+    if (!i) class_addMethod(c, sel_registerName("dealloc"), (void *)object_dealloc, "v16@0:8");
+    class_addMethod(c, sel_registerName("length"), (void *)data_length, "Q16@0:8");
+    class_addMethod(c, sel_registerName("bytes"), (void *)data_row, "r^v16@0:8");
+    class_addMethod(c, sel_registerName("copyWithZone:"), (void *)data_copy, "@24@0:8^{_NSZone=}16");
+    objc_registerClassPair(c);
+  }
+  apx_class_set_immortal(empty);
+  data_empty.isa = empty;
   apx_class_set_immortal(cls_static);
   apx_main_queue.isa = cls_static;
   apx_main_queue.impl = queue_new("com.apple.main-thread", false);
@@ -1125,8 +1433,12 @@ void apx_dispatch_init(void) {
 const ApxSym apx_syms_dispatch[] = {
     // SYMBOLS-BEGIN
     {"__dispatch_main_q", &apx_main_queue}, {"__dispatch_queue_attr_concurrent", &queue_attr_concurrent},
-    {"__dispatch_source_type_timer", source_timer}, {"__dispatch_source_type_data_add", source_add},
-    {"__dispatch_source_type_data_or", source_or}, {"__dispatch_source_type_data_replace", source_replace},
+    {"__dispatch_source_type_timer", source_types[0]}, {"__dispatch_source_type_data_add", source_types[1]},
+    {"__dispatch_source_type_data_or", source_types[2]}, {"__dispatch_source_type_data_replace", source_types[3]},
+    {"__dispatch_source_type_read", source_types[4]}, {"__dispatch_source_type_write", source_types[5]},
+    {"__dispatch_source_type_vnode", source_types[6]}, {"__dispatch_source_type_signal", source_types[7]},
+    {"__dispatch_source_type_memorypressure", source_types[8]}, {"__dispatch_source_type_proc", source_types[9]},
+    {"__dispatch_source_type_mach_recv", source_types[10]},
     X(dispatch_queue_create) AS("_dispatch_queue_create_with_target$V2", dispatch_queue_create_with_target),
     AS("_dispatch_queue_create_with_target", dispatch_queue_create_with_target),
     X(dispatch_queue_attr_make_with_qos_class) X(dispatch_queue_attr_make_initially_inactive)
@@ -1145,6 +1457,9 @@ const ApxSym apx_syms_dispatch[] = {
     X(dispatch_source_create) X(dispatch_source_set_timer) X(dispatch_source_set_event_handler) X(dispatch_source_set_event_handler_f)
     X(dispatch_source_set_cancel_handler) X(dispatch_source_set_cancel_handler_f) X(dispatch_source_set_registration_handler)
     X(dispatch_source_cancel) X(dispatch_source_testcancel) X(dispatch_source_get_data) X(dispatch_source_get_handle) X(dispatch_source_get_mask) X(dispatch_source_merge_data)
+    {"__dispatch_data_empty", &data_empty}, {"__dispatch_data_destructor_free", &data_free_p}, {"__dispatch_data_destructor_munmap", &data_munmap_p},
+    X(dispatch_data_create) X(dispatch_data_get_size) X(dispatch_data_create_concat) X(dispatch_data_create_subrange)
+    X(dispatch_data_create_map) X(dispatch_data_apply) X(dispatch_data_copy_region)
     X(dispatch_resume) X(dispatch_suspend) X(dispatch_activate) AS("_dispatch_retain", objc_retain), AS("_dispatch_release", objc_release),
     X(dispatch_set_context) X(dispatch_get_context) X(dispatch_set_finalizer_f) X(dispatch_queue_get_qos_class) X(qos_class_self)
     X(qos_class_main) X(dispatch_get_current_queue) AS("_dispatch_main", apx_run_loop_forever),
