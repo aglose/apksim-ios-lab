@@ -56,7 +56,7 @@ static void inactive(void) {
   dispatch_resume(q);
   CHECK(dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0 && ran == 4);
   // ARC retains these, and the constants too.
-  id attr = (__bridge id)DISPATCH_QUEUE_CONCURRENT, attr2 = (__bridge id)dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
+  id attr = (id)DISPATCH_QUEUE_CONCURRENT, attr2 = (id)dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
   objc_setAssociatedObject(g, "attr", attr, OBJC_ASSOCIATION_RETAIN);
   objc_setAssociatedObject(g, "attr2", attr2, OBJC_ASSOCIATION_RETAIN);
   int rel = 5;

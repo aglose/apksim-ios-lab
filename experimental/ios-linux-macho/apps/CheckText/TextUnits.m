@@ -1,6 +1,7 @@
 #import "Check.h"
 
-@interface CTStorage : NSTextStorage  // the usual kind of app storage: its own backing, and a style applied as text is typed
+@interface CTStorage
+    : NSTextStorage  // the usual kind of app storage: its own backing, and a style applied as text is typed
 @end
 @implementation CTStorage {
   NSMutableAttributedString *_text;
@@ -45,10 +46,16 @@
   if ((self = [super init])) _calls = [NSMutableArray array];
   return self;
 }
-- (void)textStorage:(NSTextStorage *)s willProcessEditing:(NSTextStorageEditActions)mask range:(NSRange)r changeInLength:(NSInteger)d {
+- (void)textStorage:(NSTextStorage *)s
+    willProcessEditing:(NSTextStorageEditActions)mask
+                 range:(NSRange)r
+        changeInLength:(NSInteger)d {
   [_calls addObject:[NSString stringWithFormat:@"will %lu %@ %ld", (unsigned long)mask, NSStringFromRange(r), (long)d]];
 }
-- (void)textStorage:(NSTextStorage *)s didProcessEditing:(NSTextStorageEditActions)mask range:(NSRange)r changeInLength:(NSInteger)d {
+- (void)textStorage:(NSTextStorage *)s
+    didProcessEditing:(NSTextStorageEditActions)mask
+                range:(NSRange)r
+       changeInLength:(NSInteger)d {
   [_calls addObject:[NSString stringWithFormat:@"did %lu %@ %ld", (unsigned long)mask, NSStringFromRange(r), (long)d]];
 }
 @end
@@ -68,11 +75,12 @@ void check_textkit(void) {
   [manager ensureLayoutForTextContainer:box];
   CGRect used = [manager usedRectForTextContainer:box];
   NSMutableArray *lines = [NSMutableArray array];
-  [manager enumerateLineFragmentsForGlyphRange:NSMakeRange(0, manager.numberOfGlyphs)
-                                    usingBlock:^(CGRect rect, CGRect usedRect, NSTextContainer *c, NSRange r, BOOL *stop) {
-    CHECK(c == box && rect.size.width == 110 && usedRect.size.width <= 110);
-    [lines addObject:[text.string substringWithRange:r]];
-  }];
+  [manager
+      enumerateLineFragmentsForGlyphRange:NSMakeRange(0, manager.numberOfGlyphs)
+                               usingBlock:^(CGRect rect, CGRect usedRect, NSTextContainer *c, NSRange r, BOOL *stop) {
+                                 CHECK(c == box && rect.size.width == 110 && usedRect.size.width <= 110);
+                                 [lines addObject:[text.string substringWithRange:r]];
+                               }];
   SAME([lines componentsJoinedByString:@""], text.string);
   CHECK(lines.count >= 3 && lines.count <= 4);
   NEAR(used.size.height, lines.count * font.lineHeight);
@@ -88,7 +96,9 @@ void check_textkit(void) {
   NSUInteger at = [manager characterIndexForPoint:CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r)) inTextContainer:box
          fractionOfDistanceBetweenInsertionPoints:&fraction];
   CHECK(NSLocationInRange(at, word) && fraction >= 0 && fraction <= 1);
-  at = [manager characterIndexForPoint:CGPointMake(5000, 5000) inTextContainer:box fractionOfDistanceBetweenInsertionPoints:&fraction];
+  at = [manager characterIndexForPoint:CGPointMake(5000, 5000)
+                               inTextContainer:box
+      fractionOfDistanceBetweenInsertionPoints:&fraction];
   CHECK(at == text.length - 1 && fraction == 1);
   CHECK([manager glyphIndexForPoint:CGPointMake(0, 0) inTextContainer:box] == 0);
   NSRange line;
@@ -98,7 +108,8 @@ void check_textkit(void) {
   CGPoint place = [manager locationForGlyphAtIndex:word.location];
   NEAR(place.x, r.origin.x);
   NEAR(place.y, font.ascender);
-  RANGE([manager glyphRangeForBoundingRect:CGRectMake(0, 0, 110, font.lineHeight - 1) inTextContainer:box], 0, [lines[0] length]);
+  RANGE([manager glyphRangeForBoundingRect:CGRectMake(0, 0, 110, font.lineHeight - 1) inTextContainer:box], 0,
+        [lines[0] length]);
   // Truncated to one line.
   box.maximumNumberOfLines = 1;
   box.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -163,7 +174,8 @@ void check_textkit(void) {
 - (BOOL)textViewShouldEndEditing:(UITextView *)v { return [_calls addObject:@"should-end"], !_refuses; }
 - (void)textViewDidEndEditing:(UITextView *)v { [_calls addObject:@"ended"]; }
 - (BOOL)textView:(UITextView *)v shouldChangeTextInRange:(NSRange)r replacementText:(NSString *)t {
-  [_calls addObject:[NSString stringWithFormat:@"change{%lu,%lu}%@", (unsigned long)r.location, (unsigned long)r.length, t]];
+  [_calls addObject:[NSString
+                        stringWithFormat:@"change{%lu,%lu}%@", (unsigned long)r.location, (unsigned long)r.length, t]];
   return YES;
 }
 - (void)textViewDidChange:(UITextView *)v { [_calls addObject:@"changed"]; }
@@ -192,7 +204,8 @@ void check_text_view(UIView *place) {
   v.text = @"Hello";
   SAME(v.font, font);
   RANGE(v.selectedRange, 5, 0);
-  NEAR([v sizeThatFits:CGSizeMake(200, CGFLOAT_MAX)].width, [@"Hello" sizeWithAttributes:@{NSFontAttributeName : font}].width + 10);
+  NEAR([v sizeThatFits:CGSizeMake(200, CGFLOAT_MAX)].width,
+       [@"Hello" sizeWithAttributes:@{NSFontAttributeName : font}].width + 10);
   NEAR(v.contentSize.height, line + 16);
   NEAR(v.contentSize.width, 200);
   v.text = @"One\ntwo\n";
@@ -219,8 +232,11 @@ void check_text_view(UIView *place) {
   SAME([v.attributedText attribute:NSForegroundColorAttributeName atIndex:2 effectiveRange:NULL], UIColor.greenColor);
   v.textAlignment = NSTextAlignmentCenter;
   CHECK(v.textAlignment == NSTextAlignmentCenter);
-  CHECK([[v.attributedText attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL] alignment] == NSTextAlignmentCenter);
-  v.attributedText = [[NSAttributedString alloc] initWithString:@"rich" attributes:@{NSFontAttributeName : [UIFont boldSystemFontOfSize:20]}];
+  CHECK([[v.attributedText attribute:NSParagraphStyleAttributeName atIndex:0
+                      effectiveRange:NULL] alignment] == NSTextAlignmentCenter);
+  v.attributedText =
+      [[NSAttributedString alloc] initWithString:@"rich"
+                                      attributes:@{NSFontAttributeName : [UIFont boldSystemFontOfSize:20]}];
   SAME(v.font, [UIFont boldSystemFontOfSize:20]);
   v.text = @"plain";
   SAME(v.font, [UIFont boldSystemFontOfSize:20]);
@@ -298,7 +314,9 @@ void check_text_view(UIView *place) {
   RANGE(range_of(v, [v.tokenizer rangeEnclosingPosition:[v positionFromPosition:v.beginningOfDocument offset:5]
                                          withGranularity:UITextGranularityWord inDirection:0]), 4, 4);
   CHECK([v selectionRectsForRange:[v textRangeFromPosition:v.beginningOfDocument toPosition:end]].count >= 2);
-  CGRect first = [v firstRectForRange:[v textRangeFromPosition:v.beginningOfDocument toPosition:[v positionFromPosition:v.beginningOfDocument offset:3]]];
+  CGRect first = [v firstRectForRange:[v textRangeFromPosition:v.beginningOfDocument
+                                                    toPosition:[v positionFromPosition:v.beginningOfDocument
+                                                                                offset:3]]];
   RANGE(range_of(v, [v characterRangeAtPoint:CGPointMake(CGRectGetMinX(first) + 2, CGRectGetMidY(first))]), 0, 1);
   CHECK([v markedTextRange] == nil);
 
@@ -330,7 +348,8 @@ void check_text_view(UIView *place) {
   NEAR(v.contentOffset.y, 0);
   CHECK(v.contentSize.height > 100 * line);
   [v scrollRangeToVisible:[many rangeOfString:@"50"]];
-  CGRect shown = [v caretRectForPosition:[v positionFromPosition:v.beginningOfDocument offset:(NSInteger)[many rangeOfString:@"50"].location]];
+  CGRect shown = [v caretRectForPosition:[v positionFromPosition:v.beginningOfDocument
+                                                          offset:(NSInteger)[many rangeOfString:@"50"].location]];
   CHECK(CGRectContainsRect(CGRectInset(v.bounds, -5, -1), shown));
   // A stack of the app's own.
   CTStorage *own = [[CTStorage alloc] init];

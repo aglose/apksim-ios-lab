@@ -126,14 +126,14 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
   return CGSizeMake(size.width, [self _apxHeightFor:size.width] ?: self.bounds.size.height);
 }
 - (void)layoutSubviews {
-  CGRect all = self.bounds, b = UIEdgeInsetsInsetRect(all, UIEdgeInsetsMake(0, _safe.left, 0, _safe.right));
-  if (!CGRectEqualToRect(_contentView.frame, b)) _contentView.frame = b;
+  CGRect b = self.bounds, inner = UIEdgeInsetsInsetRect(b, _safe);
+  if (!CGRectEqualToRect(_contentView.frame, inner)) _contentView.frame = inner;
   UIEdgeInsets m = UIEdgeInsetsMake(8, _margin, 8, _margin);
   if (!UIEdgeInsetsEqualToEdgeInsets(_contentView.layoutMargins, m)) _contentView.layoutMargins = m;
   [super layoutSubviews];
-  _backgroundView.frame = _fill.frame = _backgroundConfiguration.customView.frame = all;
+  _backgroundView.frame = _fill.frame = _backgroundConfiguration.customView.frame = b;
   if (!_textLabel) return;
-  double w = MAX(0, b.size.width - 2 * _margin), h = [_textLabel sizeThatFits:CGSizeMake(w, 0)].height;
+  double w = MAX(0, inner.size.width - 2 * _margin), h = [_textLabel sizeThatFits:CGSizeMake(w, 0)].height;
   // Grouped titles sit near the rows they belong to, plain ones in the middle.
   double y = !_grouped ? (b.size.height - h) / 2 : _footer ? 8 : b.size.height - h - 6;
   _textLabel.frame = CGRectMake(_margin, apx_pixel(y), w, h);

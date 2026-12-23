@@ -20,7 +20,8 @@ void event(NSString *format, ...) {
   _names.axis = UILayoutConstraintAxisVertical;
   _names.distribution = UIStackViewDistributionFillEqually;
   UIStackView *line = nil;
-  for (NSString *name in @[ @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old" ]) {
+  for (NSString *name in
+       @[ @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old", @"Dock" ]) {
     if (!line || line.arrangedSubviews.count == 5) {
       line = [[UIStackView alloc] init];
       line.distribution = UIStackViewDistributionFillEqually;
@@ -55,9 +56,13 @@ void event(NSString *format, ...) {
     [_page.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
   ]];
 }
+- (BOOL)canBecomeFirstResponder { return _dock != nil; }
+- (UIView *)inputAccessoryView { return _dock; }
 - (void)clear { log_label.text = @""; }
 - (void)open:(UIButton *)button {
   [self.view endEditing:YES];
+  [self resignFirstResponder];
+  self.dock = nil;
   for (UIView *v in _page.subviews) [v removeFromSuperview];
   [self clear];
   [self.view layoutIfNeeded];

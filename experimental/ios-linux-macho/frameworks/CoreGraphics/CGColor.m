@@ -112,6 +112,9 @@ CGColorSpaceRef CGColorSpaceGetBaseColorSpace(CGColorSpaceRef s) {
   return s ? (CGColorSpaceRef)((ApxCGColorSpace *)s)->base : NULL;
 }
 bool CGColorSpaceIsWideGamutRGB(CGColorSpaceRef s) { return s && ((ApxCGColorSpace *)s)->gamut == 1; }
+bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef s) { return false; }
+bool CGColorSpaceIsHDR(CGColorSpaceRef s) { return false; }
+bool CGColorSpaceUsesExtendedRange(CGColorSpaceRef s) { return s && [((ApxCGColorSpace *)s)->name rangeOfString:@"Extended"].length > 0; }
 bool CGColorSpaceSupportsOutput(CGColorSpaceRef s) { return CGColorSpaceGetModel(s) <= kCGColorSpaceModelCMYK; }
 
 static CGFloat clamp(CGFloat v) { return v < 0 || isnan(v) ? 0 : v > 1 ? 1 : v; }

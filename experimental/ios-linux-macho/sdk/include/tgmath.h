@@ -1,8 +1,8 @@
 #ifndef APX_TGMATH_H
 #define APX_TGMATH_H
 #include <math.h>
-#define __APX_TG1(f, x) _Generic((x), float: f##f, default: f)(x)
-#define __APX_TG2(f, x, y) _Generic((x) + (y), float: f##f, default: f)(x, y)
+#define __APX_TG1(name, x) _Generic((x), float: name##f, default: name)(x)
+#define __APX_TG2(name, x, y) _Generic((x) + (y), float: name##f, default: name)(x, y)
 #define floor(x) __APX_TG1(floor, x)
 #define ceil(x) __APX_TG1(ceil, x)
 #define round(x) __APX_TG1(round, x)

@@ -42,7 +42,8 @@
   [self button:@"Choose" at:160 does:^{
     UIActionSheet *s = [[UIActionSheet alloc] initWithTitle:@"Photo" delegate:weak cancelButtonTitle:@"Cancel"
                                      destructiveButtonTitle:@"Remove" otherButtonTitles:@"Camera", @"Library", nil];
-    CHECK(s.destructiveButtonIndex == 0 && s.firstOtherButtonIndex == 1 && s.cancelButtonIndex == 3 && s.numberOfButtons == 4);
+    CHECK(s.destructiveButtonIndex == 0 && s.firstOtherButtonIndex == 1 && s.cancelButtonIndex == 3 &&
+          s.numberOfButtons == 4);
     [s showInView:weak.page];
   }];
   [self button:@"Modal" at:210 does:^{

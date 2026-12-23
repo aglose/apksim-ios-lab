@@ -123,7 +123,7 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
  @package
   BOOL _grouped, _footer, _titled;
   double _margin;
-  UIEdgeInsets _safe;
+  UIEdgeInsets _safe;  // what its content leaves free at the sides
 }
 - (void)_apxSetTitle:(NSString *)title;
 - (double)_apxHeightFor:(double)width;  // 0: its content does not say

@@ -28,6 +28,7 @@
 - (UIImage *)backgroundImageForBarMetrics:(UIBarMetrics)barMetrics;
 @property (nonatomic, strong) UIImage *shadowImage;
 @property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *titleTextAttributes, *largeTitleTextAttributes;
+- (CGFloat)titleVerticalPositionAdjustmentForBarMetrics:(UIBarMetrics)barMetrics;
 - (void)setTitleVerticalPositionAdjustment:(CGFloat)adjustment forBarMetrics:(UIBarMetrics)barMetrics;
 @property (nonatomic, strong) UIImage *backIndicatorImage, *backIndicatorTransitionMaskImage;
 @property (nonatomic, copy) UINavigationBarAppearance *standardAppearance, *compactAppearance, *scrollEdgeAppearance,

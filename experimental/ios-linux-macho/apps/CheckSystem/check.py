@@ -6,6 +6,13 @@ GAPS = {
     "CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)",
     "AVCaptureSession (this phone has no camera)",
     "AVFoundation: video (nothing decodes it: items, images and exports fail)",
+    "Core Data (stores do not load, fetches and saves fail)",
+    "StoreKit: payments (they fail)",
+    "PHPickerViewController (its library is empty: Cancel is all there is)",
+    "CNContactPickerViewController (its address book is empty: Cancel is all there is)",
+    "WKWebView shows the text of pages (no style sheets, scripts, images or forms)",
+    "-[WKWebView evaluateJavaScript:completionHandler:] (there is no script engine)",
+    "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
 }
 
 
@@ -148,11 +155,77 @@ def media(app):
     app.tap_text("Don’t Allow")
     app.wait_text("camera 0 2")
     app.tap_text("Video")
-    app.wait_text("video 2 -11828")
     app.settle()
     app.shot("5-video")
     app.tap_text("Close")
-    app.wait_text("Video")
+    app.wait_text("video 2 -11828")
+
+
+def libraries(app):
+    app.tap_text("Photos")
+    app.wait_text("“System” Would Like to Access Your Photo Library")
+    app.wait_text("To look at them")
+    app.settle()
+    app.shot("6-photos")
+    app.tap_text("Limit Access…")
+    app.wait_text("photos 4 main 0 old 3")
+    app.tap_text("Contacts")
+    app.wait_text("“System” Would Like to Access Your Contacts")
+    app.tap_text("Don’t Allow")
+    app.wait_text("contacts 0 100")
+    app.tap_text("Calendar")
+    app.wait_text("To plan")
+    app.tap_text("Allow")
+    app.wait_text("calendar 1 3")
+    app.tap_text("Track")
+    app.wait_text(re.compile("^Allow “System” to track your activity"))
+    app.tap_text("Allow")
+    app.wait_text("tracking 3 zeros 0")
+    app.tap_text("Pick")
+    app.wait_text("No Photos")
+    app.tap_text("Cancel")
+    app.wait_text("picked 0")
+    app.tap_text("Person")
+    app.wait_text("No Contacts")
+    app.tap_text("Cancel")
+    app.wait_text("no contact")
+
+
+def pages(app):
+    at = len(app.log)
+    app.tap_text("Safari")
+    app.wait_text("127.0.0.1")
+    app.wait_text(re.compile("http://127.0.0.1:9/page"))
+    app.wait_for("the page to fail", lambda: any("safari loaded 0" in s for s in app.log[at:]))
+    app.settle()
+    app.shot("7-safari")
+    app.tap_text("Done")
+    app.wait_text("safari done")
+
+    app.tap_text("Web")
+    app.settle()
+    app.shot("8-web")
+    app.tap_text("a link")
+    app.wait_text("policy 0 https://example.com/dir/two.html")
+
+
+def atlas(app):
+    app.tap_text("Map")
+    app.settle()
+    app.tap_text("Paris, France")  # the pin
+    app.wait_text("France")
+    app.shot("9-map")
+    at = len(app.log)
+    app.tap_text("Details")
+    app.wait_for("the accessory", lambda: any("accessory Paris" in s for s in app.log[at:]))
+    before = app.wait_text("France").rect
+    app.cmd("swipe 200 1200 200 900 300")
+    app.settle()
+    after = app.wait_text("France").rect
+    app.expect(after[0] == before[0] and before[1] - 340 < after[1] < before[1] - 240, f"the pin went from {before} to {after}")
+    app.shot("10-map-moved")
+    app.tap(100, 1500)
+    app.no_text("France")
 
 
 def check(app):
@@ -161,5 +234,8 @@ def check(app):
     location(app)
     network(app)
     media(app)
+    libraries(app)
+    pages(app)
     notifications(app)
+    atlas(app)
     failed(app)

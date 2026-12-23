@@ -1,6 +1,7 @@
 #import <UIKit/UIGraphics.h>
 #import <UIKit/UIImage.h>
 @interface UIImage (Apx)
+@property(nonatomic, readonly) CGImageRef _apxPixels;  // CGImage, or the CIImage drawn
 // What UIImageView, buttons and bars show: the pixels to put in a layer. Template images (and symbols) come in the tint
 // colour; the result for the last tint is kept, so this is cheap to call again. Not turned by imageOrientation.
 - (CGImageRef)_apxCGImageWithTint:(UIColor *)tint;

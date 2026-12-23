@@ -65,7 +65,12 @@
   [menu setTitle:@"Menu" forState:UIControlStateNormal];
   menu.showsMenuAsPrimaryAction = YES;
   __weak Panel *me = self;
-  UIAction *first = [UIAction actionWithTitle:@"First" image:nil identifier:nil handler:^(UIAction *a) { [me say:@"first"]; }];
+  UIAction *first = [UIAction actionWithTitle:@"First"
+                                        image:nil
+                                   identifier:nil
+                                      handler:^(UIAction *a) {
+                                        [me say:@"first"];
+                                      }];
   UIAction *second = [UIAction actionWithTitle:@"Second" image:nil identifier:nil
                                        handler:^(UIAction *a) { [me say:@"second"]; }];
   menu.menu = [UIMenu menuWithTitle:@"" children:@[ first, second ]];
@@ -75,6 +80,11 @@
   [alert addTarget:self action:@selector(many) forControlEvents:UIControlEventTouchUpInside];
   [_stack addArrangedSubview:alert];
 
+  UIButton *seven = [UIButton buttonWithType:UIButtonTypeSystem];
+  [seven setTitle:@"Tabs" forState:UIControlStateNormal];
+  [seven addTarget:self action:@selector(seven) forControlEvents:UIControlEventTouchUpInside];
+  [_stack addArrangedSubview:seven];
+
   UITextField *name = [[UITextField alloc] init];
   name.borderStyle = UITextBorderStyleRoundedRect;
   name.placeholder = @"Name";
@@ -83,13 +93,26 @@
   [name.widthAnchor constraintEqualToConstant:200].active = YES;
   [_stack addArrangedSubview:name];
 }
+- (void)seven {
+  UITabBarController *t = tabs();
+  t.modalPresentationStyle = UIModalPresentationFullScreen;
+  __weak UIViewController *weak = t;
+  UIAction *done = [UIAction actionWithTitle:@"Leave" image:nil identifier:nil handler:^(UIAction *a) {
+    [weak dismissViewControllerAnimated:YES completion:nil];
+  }];
+  t.moreNavigationController.topViewController.navigationItem.leftBarButtonItem =
+      [[UIBarButtonItem alloc] initWithPrimaryAction:done];
+  [self presentViewController:t animated:YES completion:nil];
+}
 - (void)many {
   UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Many" message:nil
                                                       preferredStyle:UIAlertControllerStyleActionSheet];
   for (int i = 1; i <= 20; i++)
     [a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"Choice %d", i]
                                           style:UIAlertActionStyleDefault
-                                        handler:^(UIAlertAction *x) { [self say:[@"chose " stringByAppendingString:x.title]]; }]];
+                                        handler:^(UIAlertAction *x) {
+                                          [self say:[@"chose " stringByAppendingString:x.title]];
+                                        }]];
   [a addAction:[UIAlertAction actionWithTitle:@"Never mind" style:UIAlertActionStyleCancel handler:nil]];
   [self presentViewController:a animated:YES completion:nil];
 }

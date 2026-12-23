@@ -76,10 +76,10 @@ LOOK(BOOL, setHidesForSinglePage, _hidesForSinglePage)
       color = on ? UIColor.labelColor : UIColor.tertiaryLabelColor;
     d.hidden = hide;
     d.frame = CGRectMake(at, y - 4, 8, 8);
-    d.image = _preferredIndicatorImage;
+    d.image = _images[@(i)] ?: _preferredIndicatorImage;
     d.tintColor = color;
-    d.backgroundColor = _preferredIndicatorImage ? nil : color;
-    d.layer.cornerRadius = _preferredIndicatorImage ? 0 : 4;
+    d.backgroundColor = d.image ? nil : color;
+    d.layer.cornerRadius = d.image ? 0 : 4;
   }
 }
 // A tap right of the current dot goes on, left of it back.
@@ -92,8 +92,10 @@ LOOK(BOOL, setHidesForSinglePage, _hidesForSinglePage)
   NSInteger to = MAX(0, MIN(_numberOfPages - 1, _currentPage + (on ? 1 : -1)));
   if (to == _currentPage) return;
   _currentPage = to;
+  _interactionState = UIPageControlInteractionStateDiscrete;
   if (!_defersCurrentPageDisplay) [self setNeedsLayout];
   apx_send_value_changed(self);
+  _interactionState = UIPageControlInteractionStateNone;
 }
 - (BOOL)isAccessibilityElement { return YES; }
 - (UIAccessibilityTraits)accessibilityTraits { return [super accessibilityTraits] | UIAccessibilityTraitAdjustable; }
@@ -108,11 +110,11 @@ LOOK(BOOL, setHidesForSinglePage, _hidesForSinglePage)
   self.currentPage--;
   apx_send_value_changed(self);
 }
-- (void)setBackgroundImage:(UIImage *)image { apx_gap("-[UIPageControl setBackgroundImage:]"); }
 - (void)setIndicatorImage:(UIImage *)image forPage:(NSInteger)page {
   if (!_images) _images = [NSMutableDictionary dictionary];
   if (image) _images[@(page)] = image;
   else [_images removeObjectForKey:@(page)];
+  [self setNeedsLayout];
 }
 - (UIImage *)indicatorImageForPage:(NSInteger)page { return _images[@(page)]; }
 @end

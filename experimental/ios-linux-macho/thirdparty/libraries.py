@@ -30,7 +30,7 @@ def lines(path):
 
 def flags(b):
     """As Xcode's defaults are for a new target; `include` holds the headers of what the runner does not have."""
-    return ["-isystem", HERE / "include", "-fmodules", f"-fmodules-cache-path={b.OUT / 'thirdparty' / 'modules'}"]
+    return ["-fmodules", f"-fmodules-cache-path={b.OUT / 'thirdparty' / 'modules'}"]
 
 
 class Parts:
@@ -47,7 +47,7 @@ class Parts:
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
         self.flags = [*flags(b), *(x for n in self.names for x in ("-I", self.public(n).parent)), "-Wno-everything"]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
-        self.link = [HERE / "absent.tbd"]
+        self.link = []
 
     @staticmethod
     def glob(root, pattern):

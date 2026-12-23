@@ -209,6 +209,14 @@ static void place(NSMutableArray<UICellAccessory *> *side, UICellAccessory *a) {
 // ---- Places ----
 
 static double width_of(UIView *v) { return v.bounds.size.width > 0 ? v.bounds.size.width : [v sizeThatFits:CGSizeZero].width; }
+static void set_margins(UIView *content, const double margins[2]) {
+  // The margins are all of the cell's making: the layout keeps cells clear of the safe area already, and content that is
+  // swiped aside must not make room for what it crosses.
+  if (content.insetsLayoutMarginsFromSafeArea) content.insetsLayoutMarginsFromSafeArea = NO;
+  if (content.preservesSuperviewLayoutMargins) content.preservesSuperviewLayoutMargins = NO;
+  NSDirectionalEdgeInsets m = NSDirectionalEdgeInsetsMake(11, margins[0], 11, margins[1]), was = content.directionalLayoutMargins;
+  if (memcmp(&m, &was, sizeof m)) content.directionalLayoutMargins = m;
+}
 // What the accessories leave for the content view, and the margins in it.
 - (void)_apxContent:(double[2])from margins:(double[2])margins {
   double indent = _indentationLevel * _indentationWidth;
@@ -226,7 +234,7 @@ static double width_of(UIView *v) { return v.bounds.size.width > 0 ? v.bounds.si
   double from[2], margins[2];
   [self _apxContent:from margins:margins];
   UIView *content = self.contentView;
-  content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(11, margins[0], 11, margins[1]);
+  set_margins(content, margins);
   double beside = from[0] + from[1];
   CGSize s = apx_fitting_size(content, nil, CGSizeMake(MAX(0, size.width - beside), size.height), fitsWidth, fitsHeight);
   s.width = fitsWidth ? s.width + beside : size.width;
@@ -282,7 +290,7 @@ static double width_of(UIView *v) { return v.bounds.size.width > 0 ? v.bounds.si
   UIView *content = self.contentView;
   CGRect f = CGRectMake((rtl ? from[1] : from[0]) + _shift, 0, MAX(0, b.width - from[0] - from[1]), b.height);
   if (!CGRectEqualToRect(content.frame, f)) content.frame = f;
-  content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(11, margins[0], 11, margins[1]);
+  set_margins(content, margins);
   [super layoutSubviews];
   double x = kMargin + (_indentsAccessories ? _indentationLevel * _indentationWidth : 0);
   for (NSUInteger i = 0; i < _marks.count; i++) {

@@ -64,7 +64,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   NSMutableDictionary *a = [_attributes mutableCopy];
   if (!a[NSParagraphStyleAttributeName]) {
     NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
-    p.alignment = _textAlignment;
+    p.alignment = _textAlignment == NSTextAlignmentNatural && apx_right_to_left(self) ? NSTextAlignmentRight
+                                                                                      : _textAlignment;
     p.lineBreakMode = NSLineBreakByClipping;
     a[NSParagraphStyleAttributeName] = p;
   }

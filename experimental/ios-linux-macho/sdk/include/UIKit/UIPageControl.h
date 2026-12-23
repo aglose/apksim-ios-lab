@@ -6,6 +6,9 @@
 typedef NS_ENUM(NSInteger, UIPageControlBackgroundStyle) {
   UIPageControlBackgroundStyleAutomatic, UIPageControlBackgroundStyleProminent, UIPageControlBackgroundStyleMinimal,
 };
+typedef NS_ENUM(NSInteger, UIPageControlInteractionState) {
+  UIPageControlInteractionStateNone, UIPageControlInteractionStateDiscrete, UIPageControlInteractionStateContinuous,
+};
 @interface UIPageControl : UIControl
 @property (nonatomic) NSInteger numberOfPages, currentPage;
 @property (nonatomic) BOOL hidesForSinglePage;
@@ -14,6 +17,9 @@ typedef NS_ENUM(NSInteger, UIPageControlBackgroundStyle) {
 @property (nonatomic) BOOL allowsContinuousInteraction;
 @property (nonatomic, strong) UIImage *preferredIndicatorImage;
 @property (nonatomic) BOOL defersCurrentPageDisplay;
+@property (nonatomic, readonly) UIPageControlInteractionState interactionState;
+- (UIImage *)indicatorImageForPage:(NSInteger)page;
+- (void)setIndicatorImage:(UIImage *)image forPage:(NSInteger)page;
 - (void)updateCurrentPageDisplay;
 - (CGSize)sizeForNumberOfPages:(NSInteger)pageCount;
 @end

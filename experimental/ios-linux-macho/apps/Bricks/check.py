@@ -10,7 +10,7 @@ def near(a, b, tolerance=6):
 
 
 def rect(app, label):
-    n = app.wait_for(label, lambda: next((n for n in app.nodes() if n.desc == label), None))
+    n = app.wait_for(label, lambda: next((n for n in app.nodes() if label in (n.text, n.desc)), None))
     return n.rect
 
 
