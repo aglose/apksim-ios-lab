@@ -111,6 +111,46 @@ static void alerts(void) {
   SAME([web.preferences valueForKey:@"developerExtrasEnabled"], @YES, "developerExtrasEnabled");
 }
 
+// A list whose rows have the menu that a long press shows.
+@interface Lines : UITableViewController
+@end
+@implementation Lines
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return 2; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+  cell.textLabel.text = @"Line";
+  return cell;
+}
+- (BOOL)tableView:(UITableView *)table shouldShowMenuForRowAtIndexPath:(NSIndexPath *)path { return YES; }
+- (BOOL)tableView:(UITableView *)table canPerformAction:(SEL)action forRowAtIndexPath:(NSIndexPath *)path withSender:(id)sender { return action == @selector(copy:); }
+- (void)tableView:(UITableView *)table performAction:(SEL)action forRowAtIndexPath:(NSIndexPath *)path withSender:(id)sender {}
+@end
+@interface Press : UILongPressGestureRecognizer
+@end
+@implementation Press
+- (UIGestureRecognizerState)state { return UIGestureRecognizerStateBegan; }
+- (CGPoint)locationInView:(UIView *)view { return CGPointMake(50, 20); }
+@end
+// The menu, which there is one of, keeps nothing of the page that showed it.
+static void row_menu(void) {
+  __weak UIViewController *page;
+  UIMenuController *menu = UIMenuController.sharedMenuController;
+  @autoreleasepool {
+    UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    Lines *lines = [[Lines alloc] init];
+    page = lines;
+    window.rootViewController = lines;
+    window.hidden = NO;
+    [window layoutIfNeeded];
+    ((void (*)(id, SEL, id))objc_msgSend)(lines.tableView, NSSelectorFromString(@"_apxRowPressed:"), [[Press alloc] init]);
+    CHECK(menu.menuVisible, "the menu of a row", "is not visible");
+    [menu hideMenu];
+    window.hidden = YES;
+    window.rootViewController = nil;
+  }
+  CHECK(until(^{ return (BOOL)(page == nil); }), "the page of a menu that was closed", "is still there");
+}
+
 @interface Card : UILabel
 @end
 @implementation Card
@@ -164,5 +204,6 @@ void private_names(UIWindow *window) {
   fields();
   alerts();
   menus(window);
+  row_menu();
   old_controllers();
 }

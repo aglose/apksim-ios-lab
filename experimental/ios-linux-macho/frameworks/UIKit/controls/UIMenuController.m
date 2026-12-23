@@ -170,6 +170,7 @@ static const double kBar = 44, kGap = 8;
 - (void)_apxSay:(NSNotificationName)name { [NSNotificationCenter.defaultCenter postNotificationName:name object:self]; }
 - (void)setMenuVisible:(BOOL)visible animated:(BOOL)animated {
   if (!visible) {
+    _can = nil, _perform = nil;  // they keep the table and its delegate
     if (!_bar) return;
     [self _apxSay:UIMenuControllerWillHideMenuNotification];
     [_bar removeFromSuperview];
@@ -179,7 +180,7 @@ static const double kBar = 44, kGap = 8;
   }
   UIWindow *window = _view.window;
   NSArray *items = window ? [self _apxItems] : nil;
-  if (!items.count) return;
+  if (!items.count) return [self hideMenu];
   BOOL was = _bar != nil;
   if (!was) [self _apxSay:UIMenuControllerWillShowMenuNotification];
   [_bar removeFromSuperview];
