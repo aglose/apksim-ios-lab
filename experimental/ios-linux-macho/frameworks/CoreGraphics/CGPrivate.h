@@ -10,6 +10,10 @@ extern "C" {
 // A context over an existing cairo context, whose user space must have y down (a cairo surface's own space, scaled).
 // scale: device pixels per point, for hairlines and shadows. cr is referenced, its state is left as it was on release.
 CGContextRef ApxCGContextCreateWithCairo(cairo_t *cr, CGFloat scale);
+// Makes the current CTM the one shadows and patterns are relative to: UIKit's flipped, scaled coordinates.
+void ApxCGContextSetBase(CGContextRef c);
+// A colour that tiles an image at scale pixels per point.
+CGColorRef ApxCGColorCreateWithPatternImage(CGImageRef image, CGFloat scale);
 // The cairo context behind a CGContext, with the CTM and clip of the CGContext applied. Pair every call with a cairo_save/
 // cairo_restore around what you change.
 cairo_t *ApxCGContextGetCairo(CGContextRef c);
@@ -23,6 +27,13 @@ bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]);
 void ApxCairoSetSource(cairo_t *cr, CGColorRef color);
 // Appends path to cr's current path.
 void ApxCairoAddPath(cairo_t *cr, CGPathRef path);
+// One run of text of one font with the state's fill (or stroke) colour, shadow, alpha and blend mode. For y-down contexts;
+// (x, baseline) in user space. spacing: added after every character.
+struct ApxFont;
+void ApxCGContextDrawText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
+                          CGFloat baseline, CGFloat spacing, bool stroke);
+// The same at the text matrix, y up, moving the text position: for Core Text.
+void ApxCGContextShowText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n);
 // Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
 void ApxBlurA8(cairo_surface_t *surface, double sigma);
 // CoreAnimation's and UIBezierPath's rounded rectangle, radii clamped to half the size.
