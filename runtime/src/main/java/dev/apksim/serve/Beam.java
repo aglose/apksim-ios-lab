@@ -273,7 +273,7 @@ final class Beam {
     notifyOwner(origin);
     String what = name == null || name.isBlank() ? "an app" : "“" + name + "”";
     String sz = size > 0 ? " (" + Math.max(1, size >> 20) + " MB)" : "";
-    boolean ios = dev.apksim.ios.IosArchive.isIosName(name);
+    boolean ios = dev.apksim.ios.IosArchive.isIosArchiveName(name);
     String text = origin + " wants to run " + what + sz + " on this Mac.\n\n"
         + (ios
             ? "The page sends the iOS build here and shows the app in its tab. The app runs locally on this Mac and can reach the network this Mac reaches."
