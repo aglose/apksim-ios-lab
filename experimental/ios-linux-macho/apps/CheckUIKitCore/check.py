@@ -287,6 +287,8 @@ def check(app):
          ["at 207,0", "at 393,0", "at 0,0", "at 0,0", "at 207,0"])
     screen(app, "insideKeeps")
     same("one that keeps what is beyond its end", [events(app, left)[-1] for _ in range(2)], ["at 207,0"] * 2)
+    screen(app, "insideAlone")
+    same("one in another that no finger moves", [events(app, left)[-1:] for _ in range(2)], [["at 207,0"]] * 2)
 
     screen(app, "zoom")
     zoomed = events(app, f"pinch {px(196, 400, 80, 240)} 300")

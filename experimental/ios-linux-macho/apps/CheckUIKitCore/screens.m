@@ -414,6 +414,10 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [self insideScreen];
   ((UIScrollView *)_helper).transfersHorizontalScrollingToParent = NO;
 }
+- (void)insideAloneScreen {
+  [self insideScreen];
+  ((UIScrollView *)((UIView *)_helper).superview).panGestureRecognizer.enabled = NO;
+}
 - (void)zoomScreen {
   UIScrollView *s = [self scroller:CGRectMake(0, 100, 393, 600) content:CGSizeMake(393, 600)];
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 393, 600)];

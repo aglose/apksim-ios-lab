@@ -523,7 +523,7 @@ static CGPoint inside(CGPoint p, CGRect r) {
   for (UIView *v = _superview; v; v = v->_superview) {
     if (![v isKindOfClass:[UIScrollView class]]) continue;
     UIScrollView *s = (UIScrollView *)v;
-    if (!s->_off && [s _apxRoom:down back:by > 0]) return !ApxGoTogether(_pan, s->_pan);
+    if (s->_pan.enabled && [s _apxRoom:down back:by > 0]) return !ApxGoTogether(_pan, s->_pan);
   }
   return NO;
 }
