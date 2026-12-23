@@ -35,7 +35,7 @@ static int made;
 }
 @end
 
-#define OK(c) expect_c((c) ? 1 : 0, #c)
+#define OK(...) expect_c((__VA_ARGS__) ? 1 : 0, #__VA_ARGS__)
 int checks_in_objc(void) {
   int before = [OldAnimal made];
   Robot *r = [[Robot alloc] initWithSerial:41];
@@ -76,6 +76,28 @@ int checks_in_objc(void) {
   OK(made3.count == 3 && ((Robot *)made3[2]).serial == 2);
   return 0;
 }
+
+// Swift's own strings and collections, which are objects of its library with NSString, NSArray and so on above them.
+void takes_swift_values(NSString *s, NSString *l, NSArray *a, NSError *e) {
+  OK([s isKindOfClass:NSString.class] && s.length == 5 && [s isEqualToString:@"smörg"] && [@"smörg" isEqual:s] && s.hash == @"smörg".hash);
+  OK(l.length == 42 && [l characterAtIndex:41] == 0x20ac && [[l substringToIndex:5] isEqual:@"a lon"] && [l hasSuffix:@"€"]);
+  OK([[s stringByAppendingString:l] length] == 47 && !strcmp(s.UTF8String, "sm\xc3\xb6rg") && [[s uppercaseString] isEqual:@"SMÖRG"]);
+  OK([[NSString stringWithFormat:@"%@|%@", s, l] hasPrefix:@"smörg|a lon"] && [[s copy] isEqual:s] && [[l mutableCopy] length] == 42);
+  OK([a isKindOfClass:NSArray.class] && a.count == 3 && [a[0] isEqual:@"x"] && [a indexOfObject:@"z"] == 2 && [[a lastObject] isEqual:@"z"]);
+  NSMutableString *all = [NSMutableString string];
+  for (NSString *x in a) [all appendString:x];
+  OK([all hasPrefix:@"xyz"] && all.length == 3);
+  OK([[a componentsJoinedByString:@"-"] isEqual:@"x-y-z"] && [[a arrayByAddingObject:@"w"] count] == 4 && [a isEqual:@[@"x", @"y", @"z"]] && [@[@"x", @"y", @"z"] isEqual:a]);
+  NSDictionary *d = @{s : l, l : a};  // as keys too
+  OK([d[@"smörg"] isEqual:l] && d[[NSString stringWithString:l]] == a && [NSSet setWithObjects:s, @"smörg", nil].count == 1);
+  OK([e isKindOfClass:NSError.class] && [e.domain isEqual:@"CheckSwiftObjC.Mishap"] && e.code == 1 && [[e description] length] > 0);
+  NSMutableArray *sorted = [a mutableCopy];
+  [sorted sortUsingComparator:^(id p, id q) { return [q compare:p]; }];
+  OK([sorted[0] isEqual:@"z"]);
+  OK([[NSJSONSerialization dataWithJSONObject:@[a, s] options:0 error:NULL] length] == 24);
+}
+NSString *objc_string(int which) { return which ? [NSString stringWithFormat:@"%d – formatted, längst nicht kurz", which] : @"constant"; }
+NSArray *objc_array(void) { return @[@"one", @"two", [NSString stringWithFormat:@"%d", 3]]; }
 
 // An object of a Swift class that has no Objective-C class above it, in the hands of the Objective-C runtime.
 int uses_native_object(id object) {

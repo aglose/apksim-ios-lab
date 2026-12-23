@@ -1,5 +1,6 @@
 // Swift classes that Objective-C sees, and the other way round.
 import Foundation
+@_spi(Foundation) import Swift
 
 nonisolated(unsafe) var passed = 0, failed = 0
 func expect<T: Equatable>(_ got: T, _ want: T, line: Int = #line) {
@@ -66,4 +67,15 @@ expect(ended, 1); expect(Robot.alive, 0)
 do { weak var w: Native?; do { let n = Native(); w = n; objc_setAssociatedObject(n, "k", Native(), 0x301); expect(w != nil, true) }; expect(w == nil, true) }
 expect(ended, 3)
 _ = checks_in_objc()
+enum Mishap: Error { case first, second }
+do {  // by the functions of the library that Foundation's Swift side is made of
+  let long = "a long string with more than fifteen byte" + "€"
+  func o(_ s: String) -> AnyObject { s._bridgeToObjectiveCImpl() }
+  takes_swift_values(o("smörg"), o(long), ["x", "y", "z"].map(o)._bridgeToObjectiveCImpl(), _bridgeErrorToNSError(Mishap.second))
+  // And what Objective-C has, as Swift's.
+  func string(_ which: Int32) -> String { String(_cocoaString: objc_string(which)!) }
+  expect(string(0), "constant"); expect(string(7).count, 32); expect(string(7).utf8.count, 35); expect(string(7).hasSuffix("kurz"), true); expect(string(0) == string(0) + "", true)
+  expect([AnyObject](_immutableCocoaArray: objc_array()!).map { String(_cocoaString: $0) }, ["one", "two", "3"])
+  let back: AnyObject = _bridgeErrorToNSError(Mishap.second); expect((back as? Mishap) == .second, true); expect((back as? any Error).map { "\($0)" }, "second")
+}
 print("DONE \(passed + failed) checks, \(failed) failed")

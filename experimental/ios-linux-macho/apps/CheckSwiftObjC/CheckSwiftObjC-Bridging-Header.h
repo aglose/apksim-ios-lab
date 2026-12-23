@@ -23,4 +23,7 @@
 
 int checks_in_objc(void);  // of what Swift defines, through the header that the compiler wrote
 int uses_native_object(id object);
+void takes_swift_values(id string, id longString, id array, id error);
+NSString *objc_string(int which);
+NSArray *objc_array(void);
 void expect_c(int ok, const char *what);
