@@ -15,7 +15,6 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/uio.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -96,9 +95,14 @@ static void finish(int code, const char *why) {
   if (server && code != 134) apksim_server_destroy(server);  // removes the discovery files; bounded
   _exit(code);
 }
+// Reads memory that may not be mapped: the kernel refuses to copy a bad address into a pipe.
 static bool peek(uint64_t addr, void *out, size_t n) {
-  struct iovec to = {out, n}, from = {(void *)addr, n};
-  return process_vm_readv(getpid(), &to, 1, &from, 1, 0) == (ssize_t)n;
+  int p[2];
+  if (pipe2(p, O_CLOEXEC | O_NONBLOCK)) return false;
+  bool ok = write(p[1], (void *)addr, n) == (ssize_t)n && read(p[0], out, n) == (ssize_t)n;
+  close(p[0]);
+  close(p[1]);
+  return ok;
 }
 static void backtrace_from(uint64_t fp, int depth) {
   uint64_t f[2];

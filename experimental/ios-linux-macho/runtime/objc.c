@@ -60,6 +60,7 @@ enum { OBJ_DEALLOCATING = 1, OBJ_WEAK = 2, OBJ_ASSOC = 4 };
 #define HDR(o) ((Header *)(o) - 1)
 
 static struct { uint64_t mask, pad; struct { SEL sel; void *imp; } e[1]; } empty_cache;  // an ApxCache with no entry
+#define EMPTY_CACHE ((ApxCache *)(void *)&empty_cache)
 ObjcClass _NSConcreteStackBlock, _NSConcreteGlobalBlock, _NSConcreteMallocBlock;
 static ObjcClass block_metas[3];
 static pthread_mutex_t rt_lock;  // recursive
@@ -164,7 +165,7 @@ static ClassRT *make_rt(ObjcClass *cls, const char *name, bool meta) {
   rt->flags = meta ? RT_META : 0;
   rt->nonmeta = meta ? NULL : cls;
   cls->rt = rt;
-  cls->cache = &empty_cache.c;
+  cls->cache = EMPTY_CACHE;
   return rt;
 }
 static bool is_meta(ObjcClass *c) { return c->rt && (c->rt->flags & RT_META); }
@@ -256,7 +257,7 @@ static ObjcClass *objc_getMetaClass(const char *name) {
 }
 
 static void flush_caches(ObjcClass *cls) {
-  cls->cache = &empty_cache.c;  // the old one may be in use by another thread: left to leak, it is small
+  cls->cache = EMPTY_CACHE;  // the old one may be in use by another thread: left to leak, it is small
   for (ObjcClass *s = cls->rt->subclasses; s; s = s->rt->next_sibling) flush_caches(s);
 }
 static void attach_category(ObjcClass *cls, Category *cat, bool meta) {
@@ -271,12 +272,12 @@ static void attach_category(ObjcClass *cls, Category *cat, bool meta) {
 static void cache_fill(ObjcClass *cls, SEL sel, void *imp) {
   LOCK();
   ApxCache *c = cls->cache;
-  size_t used = c == &empty_cache.c ? 0 : c->pad;
-  if (c == &empty_cache.c || (used + 1) * 4 > (c->mask + 1) * 3) {
-    size_t cap = c == &empty_cache.c ? 16 : (c->mask + 1) * 2;
+  size_t used = c == EMPTY_CACHE ? 0 : c->pad;
+  if (c == EMPTY_CACHE || (used + 1) * 4 > (c->mask + 1) * 3) {
+    size_t cap = c == EMPTY_CACHE ? 16 : (c->mask + 1) * 2;
     ApxCache *n = calloc(1, sizeof *n + cap * sizeof n->e[0]);
     n->mask = cap - 1;
-    for (size_t i = 0; c != &empty_cache.c && i <= c->mask; i++) {
+    for (size_t i = 0; c != EMPTY_CACHE && i <= c->mask; i++) {
       if (!c->e[i].sel) continue;
       size_t j = ((uintptr_t)c->e[i].sel >> 3) & n->mask;
       while (n->e[j].sel) j = (j + 1) & n->mask;
