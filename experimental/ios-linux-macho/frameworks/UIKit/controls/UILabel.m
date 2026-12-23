@@ -72,11 +72,23 @@
                                                  attributes:[self _apxAttributesWithColor:self.textColor]]
                : nil;
 }
+// The label takes the font and colour of the first character for its own. What of the text has none keeps those it had.
+static NSAttributedString *filled(NSAttributedString *text, NSAttributedStringKey key, id value) {
+  __block NSMutableAttributedString *m = nil;
+  [text enumerateAttribute:key inRange:NSMakeRange(0, text.length) options:0 usingBlock:^(id has, NSRange r, BOOL *stop) {
+    if (has || !value) return;
+    if (!m) m = [text mutableCopy];
+    [m addAttribute:key value:value range:r];
+  }];
+  return m ?: text;
+}
 - (void)setAttributedText:(NSAttributedString *)text {
   _rich = [text copy];
   _text = nil;
   if (_rich.length) {
     NSDictionary *a = [_rich attributesAtIndex:0 effectiveRange:NULL];
+    if (a[NSFontAttributeName]) _rich = filled(_rich, NSFontAttributeName, self.font);
+    if (a[NSForegroundColorAttributeName]) _rich = filled(_rich, NSForegroundColorAttributeName, self.textColor);
     if (a[NSFontAttributeName]) _font = a[NSFontAttributeName];
     if (a[NSForegroundColorAttributeName]) _textColor = a[NSForegroundColorAttributeName];
     NSParagraphStyle *p = a[NSParagraphStyleAttributeName];

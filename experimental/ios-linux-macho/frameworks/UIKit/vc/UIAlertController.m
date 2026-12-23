@@ -3,7 +3,11 @@
 @interface UIAlertAction () {
  @public
   void (^_handler)(UIAlertAction *);
-  UIColor *_titleTextColor;
+  // Private on iOS as well, but many apps set them with setValue:forKey:.
+  UIColor *_titleTextColor, *_imageTintColor;
+  UIImage *_image;
+  NSNumber *_titleTextAlignment;  // of the title, in the middle without one
+  BOOL _checked;
   __weak UIAlertController *_controller;
 }
 @end
@@ -33,6 +37,10 @@
 - (id)copyWithZone:(NSZone *)zone {
   UIAlertAction *a = [[self class] actionWithTitle:_title style:_style handler:_handler];
   a->_enabled = _enabled;
+  a->_titleTextColor = _titleTextColor, a->_imageTintColor = _imageTintColor;
+  a->_image = _image;
+  a->_titleTextAlignment = _titleTextAlignment;
+  a->_checked = _checked;
   return a;
 }
 - (void)setEnabled:(BOOL)enabled {
@@ -44,6 +52,16 @@
   [_controller _apxActionChanged];
 }
 - (UIColor *)titleTextColor { return _titleTextColor; }
+- (void)setImage:(UIImage *)image {
+  _image = image;
+  [_controller _apxActionChanged];
+}
+- (UIImage *)image { return _image; }
+- (void)setImageTintColor:(UIColor *)color {
+  _imageTintColor = color;
+  [_controller _apxActionChanged];
+}
+- (UIColor *)imageTintColor { return _imageTintColor; }
 @end
 
 // ---- The pieces ----
@@ -51,8 +69,30 @@
 @interface ApxAlertButton : UIControl
 @property(nonatomic, strong) UIAlertAction *action;
 @property(nonatomic, strong) UILabel *label;
+@property(nonatomic, strong) UIImageView *picture, *check;
 @end
 @implementation ApxAlertButton
+// The title is in the middle of the whole row, with a picture at its beginning or a check mark at its end as well.
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  CGRect b = self.bounds;
+  double left = 8, right = 8;
+  BOOL rtl = apx_right_to_left(self);
+  if (_picture.image) {
+    CGSize s = _picture.image.size;
+    _picture.frame = CGRectMake(rtl ? b.size.width - 16 - s.width : 16, (b.size.height - s.height) / 2, s.width, s.height);
+    left = 16 + s.width + 8;
+  }
+  if (_check.image) {
+    CGSize s = _check.image.size;
+    _check.frame = CGRectMake(rtl ? 16 : b.size.width - 16 - s.width, (b.size.height - s.height) / 2, s.width, s.height);
+    right = 16 + s.width + 8;
+  }
+  double both = MAX(left, right);  // unless it needs the room at the other side
+  if (_label.textAlignment == NSTextAlignmentCenter && _label.intrinsicContentSize.width <= b.size.width - 2 * both)
+    left = right = both;
+  _label.frame = CGRectMake(rtl ? right : left, 0, MAX(0, b.size.width - left - right), b.size.height);
+}
 - (BOOL)_apxActsOnTap { return YES; }
 - (void)setHighlighted:(BOOL)on {
   [super setHighlighted:on];
@@ -360,6 +400,19 @@ static UIView *panel(UIView *parent, double radius) {
                         : b.action->_titleTextColor                      ? b.action->_titleTextColor
                         : b.action.style == UIAlertActionStyleDestructive ? UIColor.systemRedColor
                                                                           : _view.tintColor;
+    if (b.action->_titleTextAlignment)
+      b.label.textAlignment = (NSTextAlignment)b.action->_titleTextAlignment.integerValue;
+    if (b.action->_image && !b.picture) [b addSubview:b.picture = [[UIImageView alloc] initWithFrame:CGRectZero]];
+    UIImage *image = b.action->_image;  // coloured like the title, unless the app says that its colours are to stay
+    if (image.renderingMode == UIImageRenderingModeAutomatic)
+      image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    b.picture.image = image;
+    b.picture.tintColor = b.action->_imageTintColor ?: b.label.textColor;
+    if (b.action->_checked && !b.check)
+      [b addSubview:b.check = [[UIImageView alloc] initWithImage:apx_glyph(ApxGlyphCheck, 17)]];
+    b.check.hidden = !b.action->_checked;
+    b.check.tintColor = b.label.textColor;
+    [b setNeedsLayout];
   }
 }
 
@@ -417,7 +470,6 @@ static UIView *panel(UIView *parent, double radius) {
       ApxAlertButton *b = _buttons[i];
       double w = beside ? width / 2 : width;
       b.frame = beside ? CGRectMake(i * w, 0, w, each) : CGRectMake(0, i * each, w, each);
-      b.label.frame = CGRectInset(b.bounds, 8, 0);
       if (i == 0 && !head) continue;
       UIView *line = [[UIView alloc] initWithFrame:beside && i ? CGRectMake(w, 0, hair, each)
                                                                : CGRectMake(0, b.frame.origin.y, width, hair)];
@@ -430,7 +482,6 @@ static UIView *panel(UIView *parent, double radius) {
       _cancelPanel.frame = CGRectMake(0, head_shown + rows_shown + (n || head ? 8 : 0), width, each);
       ApxAlertButton *b = _buttons.lastObject;
       b.frame = _cancelPanel.bounds;
-      b.label.frame = CGRectInset(b.bounds, 8, 0);
     }
   }
   return CGSizeMake(width, head_shown + rows_shown + (below ? each + (n || head ? 8 : 0) : 0));
