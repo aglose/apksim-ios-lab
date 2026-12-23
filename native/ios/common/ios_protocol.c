@@ -73,7 +73,9 @@ static inline void write_be64(uint8_t *p, uint64_t v) {
   write_be32(p + 4, (uint32_t)(v & 0xffffffffu));
 }
 
-static int send_all(int fd, const void *buf, size_t len) {
+// For a non-blocking fd (accept_loop). Gives up once the server stops, so a client that no longer reads its replies does
+// not hold apksim_server_destroy() up forever.
+static int send_all(int fd, const _Atomic bool *running_flag, const void *buf, size_t len) {
   const uint8_t *p = (const uint8_t *)buf;
   size_t off = 0;
   while (off < len) {
@@ -84,6 +86,12 @@ static int send_all(int fd, const void *buf, size_t len) {
 #endif
     if (n < 0) {
       if (errno == EINTR) continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        if (!atomic_load(running_flag)) return -1;
+        struct pollfd pfd = {fd, POLLOUT, 0};
+        if (poll(&pfd, 1, 100) < 0 && errno != EINTR) return -1;
+        continue;
+      }
       return -1;
     }
     if (n == 0) return -1;
@@ -294,7 +302,7 @@ static char *ctrl_reader_readline(CtrlReader *r, size_t max_len) {
     }
     ssize_t n = recv(r->fd, r->buf, sizeof(r->buf), 0);
     if (n < 0) {
-      if (errno == EINTR) continue;
+      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
       free(out);
       return NULL;
     }
@@ -365,7 +373,7 @@ typedef struct StreamSub {
   _Atomic int refcount;
   struct StreamSub *next;
   ApksimServer *srv;
-  int fd;
+  int fd;                // owned: closed with the last reference, as the reader thread and sub_close still use it
   bool is_video;         // true for h264, false for jpeg
   char codec[16];        // "h264" or "jpeg"
   bool bars;
@@ -403,6 +411,7 @@ static void sub_release(StreamSub *s) {
     }
     pthread_cond_destroy(&s->cond);
     pthread_mutex_destroy(&s->lock);
+    close(s->fd);
     free(s);
   }
 }
@@ -468,6 +477,8 @@ struct ApksimServer {
   _Atomic bool running_flag;
   bool stopped;
   int active_conns;
+
+  int api_calls;  // threads inside apksim_server_wait() / apksim_server_stop(), which destroy must outlast
 
   pthread_t accept_thread;
   bool accept_started;
@@ -1251,6 +1262,7 @@ static const char *pick_codec(ApksimServer *srv, const char *requested) {
   return "jpeg";
 }
 
+// Takes over reader->fd and closes it.
 static void serve_stream(ApksimServer *srv,
                          CtrlReader *reader,
                          int argc,
@@ -1281,10 +1293,11 @@ static void serve_stream(ApksimServer *srv,
   char handshake[64];
   int hn = asked ? snprintf(handshake, sizeof(handshake), "ok stream %s\n", chosen)
                  : snprintf(handshake, sizeof(handshake), "ok stream\n");
-  if (hn <= 0) return;
-
   StreamSub *s = (StreamSub *)calloc(1, sizeof(StreamSub));
-  if (!s) return;
+  if (!s) {
+    close(reader->fd);
+    return;
+  }
   atomic_init(&s->refcount, 1);
   s->srv = srv;
   s->fd = reader->fd;
@@ -1314,7 +1327,7 @@ static void serve_stream(ApksimServer *srv,
   pthread_cond_broadcast(&srv->cond);
   pthread_mutex_unlock(&srv->lock);
 
-  bool setup_ok = (send_all(reader->fd, handshake, (size_t)hn) == 0);
+  bool setup_ok = (send_all(reader->fd, &srv->running_flag, handshake, (size_t)hn) == 0);
   if (setup_ok) {
     // Start reader thread for `key`, `pace`, `bitrate`, `viewport`, and EOF detection.
     StreamReadCtx *rctx = (StreamReadCtx *)malloc(sizeof(StreamReadCtx));
@@ -1375,9 +1388,9 @@ static void serve_stream(ApksimServer *srv,
     write_be64(hdr + 12, (uint64_t)f->present_micros);
     write_be32(hdr + 20, (uint32_t)f->encode_micros);
 
-    int rc = send_all(s->fd, hdr, sizeof(hdr));
+    int rc = send_all(s->fd, &srv->running_flag, hdr, sizeof(hdr));
     if (rc == 0 && f->len > 0) {
-      rc = send_all(s->fd, f->data, f->len);
+      rc = send_all(s->fd, &srv->running_flag, f->data, f->len);
     }
     frame_release(f);
     if (rc != 0) break;
@@ -1483,7 +1496,7 @@ static void *conn_thread(void *arg) {
         if (!is_auth) {
           static const char kErr[] =
               "error: this control channel wants `auth TOKEN` first (--control-token-file)\n";
-          (void)send_all(fd, kErr, sizeof(kErr) - 1);
+          (void)send_all(fd, &srv->running_flag, kErr, sizeof(kErr) - 1);
           free(line);
           break;
         }
@@ -1492,15 +1505,15 @@ static void *conn_thread(void *arg) {
         if (!const_time_eq(given, strlen(given), srv->token, strlen(srv->token))) {
           static const char kErr[] =
               "error: this control channel wants `auth TOKEN` first (--control-token-file)\n";
-          (void)send_all(fd, kErr, sizeof(kErr) - 1);
+          (void)send_all(fd, &srv->running_flag, kErr, sizeof(kErr) - 1);
           free(line);
           break;
         }
-        (void)send_all(fd, "ok\n", 3);
+        (void)send_all(fd, &srv->running_flag, "ok\n", 3);
         free(line);
         continue;
       } else if (is_auth) {
-        (void)send_all(fd, "ok\n", 3);
+        (void)send_all(fd, &srv->running_flag, "ok\n", 3);
         free(line);
         continue;
       }
@@ -1514,7 +1527,7 @@ static void *conn_thread(void *arg) {
 
     if (rlen == 0) {
       free(line);
-      (void)send_all(fd, "unknown command: \n", 18);
+      (void)send_all(fd, &srv->running_flag, "unknown command: \n", 18);
       continue;
     }
 
@@ -1533,6 +1546,7 @@ static void *conn_thread(void *arg) {
 
     if (strcmp(argv[0], "stream") == 0) {
       serve_stream(srv, &reader, argc, argv);
+      fd = -1;
       free(tok_copy);
       free(line);
       break;
@@ -1561,7 +1575,7 @@ static void *conn_thread(void *arg) {
     bool ok_send = false;
     if (sanitized) {
       size_t slen = strlen(sanitized);
-      ok_send = (send_all(fd, sanitized, slen) == 0 && send_all(fd, "\n", 1) == 0);
+      ok_send = (send_all(fd, &srv->running_flag, sanitized, slen) == 0 && send_all(fd, &srv->running_flag, "\n", 1) == 0);
       free(sanitized);
     }
 
@@ -1572,7 +1586,7 @@ static void *conn_thread(void *arg) {
     if (!ok_send) break;
   }
 
-  close(fd);
+  if (fd >= 0) close(fd);
   pthread_mutex_lock(&srv->state_lock);
   if (srv->active_conns > 0) srv->active_conns--;
   if (srv->active_conns == 0) pthread_cond_broadcast(&srv->stop_cond);
@@ -1605,8 +1619,11 @@ static void *accept_loop(void *arg) {
     if (cfd < 0) {
       if (errno == EINTR) continue;
       if (!atomic_load(&srv->running_flag)) break;
+      usleep(20000);  // out of file descriptors: the connection stays pending, so poll() returns at once
       continue;
     }
+    (void)fcntl(cfd, F_SETFD, FD_CLOEXEC);
+    (void)fcntl(cfd, F_SETFL, fcntl(cfd, F_GETFL, 0) | O_NONBLOCK);
     ConnCtx *cc = (ConnCtx *)malloc(sizeof(ConnCtx));
     if (!cc) {
       close(cfd);
@@ -1648,6 +1665,9 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
     free(tok);
     return NULL;
   }
+
+  // The runner's children (simctl, a log stream) must not keep the port or a client's connection open.
+  (void)fcntl(sfd, F_SETFD, FD_CLOEXEC);
 
   int one = 1;
   setsockopt(sfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -1831,9 +1851,12 @@ void apksim_server_force_redraw(ApksimServer *srv) {
 void apksim_server_wait(ApksimServer *srv) {
   if (!srv) return;
   pthread_mutex_lock(&srv->state_lock);
+  srv->api_calls++;
   while (srv->running) {
     pthread_cond_wait(&srv->stop_cond, &srv->state_lock);
   }
+  srv->api_calls--;
+  pthread_cond_broadcast(&srv->stop_cond);
   pthread_mutex_unlock(&srv->state_lock);
 }
 
@@ -1844,6 +1867,16 @@ void apksim_server_stop(ApksimServer *srv) {
     pthread_mutex_unlock(&srv->state_lock);
     return;
   }
+  // Before anything wakes: a runner may leave with _exit() as soon as apksim_server_wait() returns.
+  if (srv->discovery_dir[0]) {
+    char f1[1100], f2[1100];
+    snprintf(f1, sizeof(f1), "%s/control.port", srv->discovery_dir);
+    snprintf(f2, sizeof(f2), "%s/launch.info", srv->discovery_dir);
+    unlink(f1);
+    unlink(f2);
+    rmdir(srv->discovery_dir);
+  }
+  srv->api_calls++;
   srv->running = false;
   atomic_store(&srv->running_flag, false);
   pthread_cond_broadcast(&srv->stop_cond);
@@ -1866,6 +1899,11 @@ void apksim_server_stop(ApksimServer *srv) {
   pthread_mutex_lock(&srv->still_lock);
   pthread_cond_broadcast(&srv->still_cond);
   pthread_mutex_unlock(&srv->still_lock);
+
+  pthread_mutex_lock(&srv->state_lock);
+  srv->api_calls--;
+  pthread_cond_broadcast(&srv->stop_cond);
+  pthread_mutex_unlock(&srv->state_lock);
 }
 
 void apksim_server_destroy(ApksimServer *srv) {
@@ -1881,7 +1919,7 @@ void apksim_server_destroy(ApksimServer *srv) {
   if (srv->still_started) pthread_join(srv->still_thread, NULL);
 
   pthread_mutex_lock(&srv->state_lock);
-  while (srv->active_conns > 0) {
+  while (srv->active_conns > 0 || srv->api_calls > 0) {
     struct timespec dl = realtime_after_ms(200);
     (void)pthread_cond_timedwait(&srv->stop_cond, &srv->state_lock, &dl);
   }
@@ -1891,15 +1929,6 @@ void apksim_server_destroy(ApksimServer *srv) {
   free(srv->latest);
   free(srv->last_encoded);
   free(srv->token);
-
-  if (srv->discovery_dir[0]) {
-    char f1[1100], f2[1100];
-    snprintf(f1, sizeof(f1), "%s/control.port", srv->discovery_dir);
-    snprintf(f2, sizeof(f2), "%s/launch.info", srv->discovery_dir);
-    unlink(f1);
-    unlink(f2);
-    rmdir(srv->discovery_dir);
-  }
 
   pthread_cond_destroy(&srv->still_cond);
   pthread_mutex_destroy(&srv->still_lock);
