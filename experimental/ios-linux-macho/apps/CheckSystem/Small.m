@@ -149,6 +149,12 @@ void check_absent(void) {
   }
 }
 
+static id again(id<NSSecureCoding> o) {  // archived and read
+  NSError *error = nil;
+  NSData *d = [NSKeyedArchiver archivedDataWithRootObject:o requiringSecureCoding:YES error:&error];
+  id read = d ? [NSKeyedUnarchiver unarchivedObjectOfClass:[(id)o class] fromData:d error:&error] : nil;
+  return read ?: error;
+}
 static NSString *rights(void) {
   return F(@"photos %d add %d calendar %d reminders %d contacts %d",
            (int)[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite],
@@ -196,6 +202,22 @@ void check_libraries(void) {
   SAME([CNLabeledValue localizedStringForLabel:CNLabelHome], @"home");
   SAME(copy.nickname, @"");
   SAME(CNContactGivenNameKey, @"givenName");
+  SAME([ada copy], ada);
+  CHECK(![copy isEqual:ada]);
+  INT([[ada copy] hash], ada.hash);
+  SAME(again(copy), copy);
+  CNMutablePostalAddress *home = [CNMutablePostalAddress new];
+  home.street = @"12 St James's Square";
+  home.city = @"London";
+  CNPostalAddress *there = [home copy];
+  SAME(there, home);
+  INT(there.hash, home.hash);
+  SAME(((CNPostalAddress *)again(there)).city, @"London");
+  home.city = @"Paris";
+  CHECK(![there isEqual:home]);
+  CNLabeledValue *labeled = [CNLabeledValue labeledValueWithLabel:CNLabelWork value:there];
+  SAME(again(labeled), labeled);
+  CHECK(![labeled isEqual:[CNLabeledValue labeledValueWithLabel:CNLabelWork value:there]]);  // of another identifier
 
   EKEventStore *store = [EKEventStore new];
   EKEvent *event = [EKEvent eventWithEventStore:store];

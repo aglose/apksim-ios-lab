@@ -45,7 +45,42 @@ FOUNDATION_EXPORT NSString *const CNContactIdentifierKey,
                                                                             *const CNContactUrlAddressesKey;
 FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabelOther, *const CNLabelPhoneNumberiPhone,
     *const CNLabelPhoneNumberMobile, *const CNLabelPhoneNumberMain;
-@interface CNLabeledValue<ValueType> : NSObject <NSCopying>
+FOUNDATION_EXPORT NSString *const CNContactPhoneticGivenNameKey, *const CNContactPhoneticMiddleNameKey,
+    *const CNContactPhoneticFamilyNameKey, *const CNContactPreviousFamilyNameKey,
+    *const CNContactPhoneticOrganizationNameKey, *const CNContactRelationsKey, *const CNContactSocialProfilesKey,
+    *const CNContactInstantMessageAddressesKey, *const CNContactDatesKey, *const CNContactNonGregorianBirthdayKey;
+FOUNDATION_EXPORT NSString *const CNLabelSchool, *const CNLabelURLAddressHomePage, *const CNLabelDateAnniversary,
+    *const CNLabelPhoneNumberHomeFax, *const CNLabelPhoneNumberWorkFax, *const CNLabelPhoneNumberOtherFax,
+    *const CNLabelPhoneNumberPager, *const CNLabelEmailiCloud, *const CNLabelPhoneNumberAppleWatch;
+FOUNDATION_EXPORT NSString *const CNLabelContactRelationFather, *const CNLabelContactRelationMother,
+    *const CNLabelContactRelationParent, *const CNLabelContactRelationBrother, *const CNLabelContactRelationSister,
+    *const CNLabelContactRelationSibling, *const CNLabelContactRelationSon, *const CNLabelContactRelationDaughter,
+    *const CNLabelContactRelationChild, *const CNLabelContactRelationFriend, *const CNLabelContactRelationSpouse,
+    *const CNLabelContactRelationPartner, *const CNLabelContactRelationAssistant, *const CNLabelContactRelationManager,
+    *const CNLabelContactRelationColleague, *const CNLabelContactRelationTeacher, *const CNLabelContactRelationWife,
+    *const CNLabelContactRelationHusband, *const CNLabelContactRelationGrandparent,
+    *const CNLabelContactRelationGrandchild;
+FOUNDATION_EXPORT NSString *const CNPostalAddressStreetKey, *const CNPostalAddressSubLocalityKey,
+    *const CNPostalAddressCityKey, *const CNPostalAddressSubAdministrativeAreaKey, *const CNPostalAddressStateKey,
+    *const CNPostalAddressPostalCodeKey, *const CNPostalAddressCountryKey, *const CNPostalAddressISOCountryCodeKey;
+FOUNDATION_EXPORT NSString *const CNSocialProfileURLStringKey, *const CNSocialProfileUsernameKey,
+    *const CNSocialProfileUserIdentifierKey, *const CNSocialProfileServiceKey, *const CNSocialProfileServiceFacebook,
+    *const CNSocialProfileServiceFlickr, *const CNSocialProfileServiceLinkedIn, *const CNSocialProfileServiceMySpace,
+    *const CNSocialProfileServiceSinaWeibo, *const CNSocialProfileServiceTencentWeibo,
+    *const CNSocialProfileServiceTwitter, *const CNSocialProfileServiceYelp, *const CNSocialProfileServiceGameCenter;
+FOUNDATION_EXPORT NSString *const CNInstantMessageAddressUsernameKey, *const CNInstantMessageAddressServiceKey,
+    *const CNInstantMessageServiceAIM, *const CNInstantMessageServiceFacebook, *const CNInstantMessageServiceGaduGadu,
+    *const CNInstantMessageServiceGoogleTalk, *const CNInstantMessageServiceICQ, *const CNInstantMessageServiceJabber,
+    *const CNInstantMessageServiceMSN, *const CNInstantMessageServiceQQ, *const CNInstantMessageServiceSkype,
+    *const CNInstantMessageServiceYahoo;
+FOUNDATION_EXPORT NSString *const CNContactRelationNameKey, *const CNContactPropertyNotFetchedExceptionName,
+    *const CNContactPropertyAttribute;
+FOUNDATION_EXPORT NSString *const CNErrorUserInfoAffectedRecordsKey, *const CNErrorUserInfoAffectedRecordIdentifiersKey,
+    *const CNErrorUserInfoValidationErrorsKey, *const CNErrorUserInfoKeyPathsKey;
+FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNameKey, *const CNContainerTypeKey,
+    *const CNGroupIdentifierKey, *const CNGroupNameKey, *const CNPostalAddressPropertyAttribute,
+    *const CNPostalAddressLocalizedPropertyNameAttribute;
+@interface CNLabeledValue<ValueType> : NSObject <NSCopying, NSSecureCoding>
 + (instancetype)labeledValueWithLabel:(nullable NSString *)label value:(ValueType)value;
 - (instancetype)initWithLabel:(nullable NSString *)label value:(ValueType)value;
 @property (copy, nonatomic, readonly) NSString *identifier;
@@ -53,12 +88,12 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 @property (copy, nonatomic, readonly) ValueType value;
 + (NSString *)localizedStringForLabel:(NSString *)label;
 @end
-@interface CNPhoneNumber : NSObject <NSCopying>
+@interface CNPhoneNumber : NSObject <NSCopying, NSSecureCoding>
 + (nullable instancetype)phoneNumberWithStringValue:(NSString *)stringValue;
 - (nullable instancetype)initWithStringValue:(NSString *)string;
 @property (copy, nonatomic, readonly) NSString *stringValue;
 @end
-@interface CNPostalAddress : NSObject <NSCopying, NSMutableCopying> {
+@interface CNPostalAddress : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
  @protected
   NSString *_street, *_city, *_state, *_postalCode, *_country, *_ISOCountryCode;
 }
@@ -67,14 +102,15 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 @interface CNMutablePostalAddress : CNPostalAddress
 @property (copy, nonatomic) NSString *street, *city, *state, *postalCode, *country, *ISOCountryCode;
 @end
-@interface CNContact : NSObject <NSCopying, NSMutableCopying> {
+@interface CNContact : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
  @protected
   NSMutableDictionary<NSString *, id> *_values;
 }
 @property (copy, nonatomic, readonly) NSString *identifier;
 @property (nonatomic, readonly) CNContactType contactType;
 @property (copy, nonatomic, readonly) NSString *namePrefix, *givenName, *middleName, *familyName, *nameSuffix,
-    *nickname, *organizationName, *departmentName, *jobTitle, *note;
+    *nickname, *organizationName, *departmentName, *jobTitle, *note, *phoneticGivenName, *phoneticMiddleName,
+    *phoneticFamilyName, *previousFamilyName, *phoneticOrganizationName;
 @property (copy, nonatomic, readonly, nullable) NSData *imageData;
 @property (copy, nonatomic, readonly, nullable) NSData *thumbnailImageData;
 @property (nonatomic, readonly) BOOL imageDataAvailable;
@@ -82,7 +118,9 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
-@property (copy, nonatomic, readonly, nullable) NSDateComponents *birthday;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue *> *contactRelations, *socialProfiles,
+    *instantMessageAddresses, *dates;
+@property (copy, nonatomic, readonly, nullable) NSDateComponents *birthday, *nonGregorianBirthday;
 - (BOOL)isKeyAvailable:(NSString *)key;
 - (BOOL)areKeysAvailable:(NSArray<id<CNKeyDescriptor>> *)keyDescriptors;
 + (NSPredicate *)predicateForContactsMatchingName:(NSString *)name;
@@ -91,13 +129,16 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 @interface CNMutableContact : CNContact
 @property (nonatomic) CNContactType contactType;
 @property (copy, nonatomic) NSString *namePrefix, *givenName, *middleName, *familyName, *nameSuffix, *nickname,
-    *organizationName, *departmentName, *jobTitle, *note;
+    *organizationName, *departmentName, *jobTitle, *note, *phoneticGivenName, *phoneticMiddleName, *phoneticFamilyName,
+    *previousFamilyName, *phoneticOrganizationName;
 @property (copy, nonatomic, nullable) NSData *imageData;
 @property (copy, nonatomic) NSArray<CNLabeledValue<CNPhoneNumber *> *> *phoneNumbers;
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
 @property (copy, nonatomic) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
-@property (copy, nonatomic, nullable) NSDateComponents *birthday;
+@property (copy, nonatomic) NSArray<CNLabeledValue *> *contactRelations, *socialProfiles, *instantMessageAddresses,
+    *dates;
+@property (copy, nonatomic, nullable) NSDateComponents *birthday, *nonGregorianBirthday;
 @end
 typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
   CNContactFormatterStyleFullName,
