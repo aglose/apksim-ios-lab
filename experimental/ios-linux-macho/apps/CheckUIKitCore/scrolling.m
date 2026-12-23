@@ -44,6 +44,48 @@ static void refreshing(void) {
   [s removeFromSuperview];
 }
 
+// Views that follow a scroll view observe its contentOffset, so every change has to go through the setter.
+@interface Observed : UIScrollView
+@property(nonatomic) int set;
+@end
+@implementation Observed
+- (void)setContentOffset:(CGPoint)p {
+  _set++;
+  [super setContentOffset:p];
+}
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)o change:(NSDictionary *)change context:(void *)context {
+  [Calls add:[NSString stringWithFormat:@"%g", [change[NSKeyValueChangeNewKey] CGPointValue].y]];
+}
+@end
+static void observing(void) {
+  UIView *holder = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 393, 300)];
+  [stage addSubview:holder];
+  Observed *s = [[Observed alloc] initWithFrame:CGRectMake(0, 100, 393, 200)];
+  s.contentSize = CGSizeMake(393, 2000);
+  [holder addSubview:s];
+  [s addObserver:s forKeyPath:@"contentOffset" options:NSKeyValueObservingOptionNew context:nil];
+  [Calls take];
+  [s setContentOffset:CGPointMake(0, 40) animated:NO];
+  SAME([Calls take], @"40", "setContentOffset:animated:NO is observed");
+  [s setContentOffset:CGPointMake(0, 90) animated:YES];
+  CHECK(spinUntil(^{ return (BOOL)(s.contentOffset.y == 90); }), "an animated scroll", "at %g", s.contentOffset.y);
+  NSString *all = [Calls take];
+  CHECK([all hasSuffix:@" 90"], "an animated scroll is observed", "%s", all.UTF8String);
+  s.contentInset = UIEdgeInsetsMake(50, 0, 0, 0);
+  s.contentOffset = CGPointMake(0, -50);
+  s.set = 0;
+  [Calls take];
+  s.contentInset = UIEdgeInsetsMake(20, 0, 0, 0);  // room that is taken away does not stay in sight
+  SAME([Calls take], @"-20", "less room at the top");
+  s.contentInset = UIEdgeInsetsZero;
+  CHECK(s.set == 2 && s.contentOffset.y == 0, "it goes through the setter", "%d, at %g", s.set, s.contentOffset.y);
+  [Calls take];
+  s.contentInset = UIEdgeInsetsMake(20, 0, 0, 0);  // new room is not shown by itself
+  SAME([Calls take], @"", "more room at the top");
+  [s removeObserver:s forKeyPath:@"contentOffset"];
+  [holder removeFromSuperview];
+}
+
 void scrolling(void) {
   UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
   CHECK(s.clipsToBounds && s.scrollEnabled && s.bounces && !s.pagingEnabled && !s.alwaysBounceVertical &&
@@ -118,6 +160,7 @@ void scrolling(void) {
   [holder removeFromSuperview];
 
   refreshing();
+  observing();
 
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
   s.contentInset = UIEdgeInsetsZero;
