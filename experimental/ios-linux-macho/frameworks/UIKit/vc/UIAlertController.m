@@ -58,6 +58,10 @@
   self.backgroundColor = on ? UIColor.tertiarySystemFillColor : UIColor.clearColor;
 }
 - (BOOL)isAccessibilityElement { return YES; }
+- (void)tintColorDidChange {  // the window's, or alert.view.tintColor set by the app
+  [super tintColorDidChange];
+  [_action->_controller _apxActionChanged];
+}
 - (NSString *)accessibilityLabel { return _action.title; }
 - (UIAccessibilityTraits)accessibilityTraits {
   return UIAccessibilityTraitButton | (self.enabled ? 0 : UIAccessibilityTraitNotEnabled);

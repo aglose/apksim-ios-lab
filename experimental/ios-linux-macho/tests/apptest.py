@@ -23,6 +23,7 @@ import threading
 import time
 import zlib
 from collections import namedtuple
+from itertools import accumulate
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
@@ -49,13 +50,15 @@ def read_png(data):
         pos += 12 + n
     ch = {2: 3, 6: 4}[color]
     raw, rows, prev = zlib.decompress(idat), [], bytearray(w * ch)
+    low, full = int.from_bytes(b"\x7f" * (w * ch), "little"), (1 << 8 * w * ch) - 1
     for y in range(h):
         f, row = raw[y * (w * ch + 1)], bytearray(raw[y * (w * ch + 1) + 1:(y + 1) * (w * ch + 1)])
         if f == 1:
-            for i in range(ch, len(row)):
-                row[i] = (row[i] + row[i - ch]) & 255
-        elif f == 2:
-            row = bytearray((a + b) & 255 for a, b in zip(row, prev))
+            for c in range(ch):
+                row[c::ch] = bytes(v & 255 for v in accumulate(row[c::ch]))
+        elif f == 2:  # nearly every row: all of its bytes in one addition
+            a, b = int.from_bytes(row, "little"), int.from_bytes(prev, "little")
+            row = bytearray((((a & low) + (b & low)) ^ ((a ^ b) & ~low & full)).to_bytes(w * ch, "little"))
         elif f == 3:
             for i in range(len(row)):
                 row[i] = (row[i] + ((row[i - ch] if i >= ch else 0) + prev[i]) // 2) & 255

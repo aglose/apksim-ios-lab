@@ -87,7 +87,8 @@ static CATransform3D lerpFlat(CATransform3D a, CATransform3D b, double p) {
   double d = ang[1] - ang[0];
   if (d > M_PI + 1e-9) d -= 2 * M_PI;
   if (d < -M_PI - 1e-9) d += 2 * M_PI;
-  double an = ang[0] + d * p, x = sx[0] + (sx[1] - sx[0]) * p, y = sy[0] + (sy[1] - sy[0]) * p, k = sh[0] + (sh[1] - sh[0]) * p;
+  double an = ang[0] + d * p, x = sx[0] + (sx[1] - sx[0]) * p, y = sy[0] + (sy[1] - sy[0]) * p,
+         k = sh[0] + (sh[1] - sh[0]) * p;
   double c = cos(an), s = sin(an);
   CATransform3D r = CATransform3DIdentity;
   r.m11 = x * c;
@@ -118,7 +119,8 @@ static Turn turnOf(CATransform3D m) {
     t.q[1] = (r[2][0] - r[0][2]) / s;
     t.q[2] = (r[0][1] - r[1][0]) / s;
   } else {
-    int i = r[0][0] > r[1][1] ? (r[0][0] > r[2][2] ? 0 : 2) : (r[1][1] > r[2][2] ? 1 : 2), j = (i + 1) % 3, k = (i + 2) % 3;
+    int i = r[0][0] > r[1][1] ? (r[0][0] > r[2][2] ? 0 : 2) : (r[1][1] > r[2][2] ? 1 : 2), j = (i + 1) % 3,
+        k = (i + 2) % 3;
     double s = 2 * sqrt(fmax(1e-12, 1 + r[i][i] - r[j][j] - r[k][k]));
     t.q[i] = s / 4;
     t.q[3] = (r[j][k] - r[k][j]) / s;
@@ -191,7 +193,9 @@ static id lerpPath(id a, id b, double p) {
     switch (types[i]) {
       case kCGPathElementMoveToPoint: CGPathMoveToPoint(out, NULL, q[0].x, q[0].y); break;
       case kCGPathElementAddLineToPoint: CGPathAddLineToPoint(out, NULL, q[0].x, q[0].y); break;
-      case kCGPathElementAddQuadCurveToPoint: CGPathAddQuadCurveToPoint(out, NULL, q[0].x, q[0].y, q[1].x, q[1].y); break;
+      case kCGPathElementAddQuadCurveToPoint:
+        CGPathAddQuadCurveToPoint(out, NULL, q[0].x, q[0].y, q[1].x, q[1].y);
+        break;
       case kCGPathElementAddCurveToPoint:
         CGPathAddCurveToPoint(out, NULL, q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y);
         break;

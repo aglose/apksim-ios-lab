@@ -14,7 +14,8 @@
 // ---- Host symbol tables: names as a Mach-O import spells them (leading underscore) ----
 typedef struct { const char *name; void *addr; } ApxSym;
 #define X(n) {"_" #n, (void *)n},
-extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[], apx_syms_system[], apx_syms_cxx[];
+extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[], apx_syms_system[], apx_syms_cxx[],
+    apx_syms_sockets[], apx_syms_libs[];
 
 // A Darwin va_list is a pointer to 8-byte slots, which is AAPCS64's stack area with no registers left.
 #ifdef __aarch64__
@@ -61,6 +62,7 @@ void apx_image_run_initializers(ApxImage *img);
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap);  // dlopen; NULL and the reason
 ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **start);  // dladdr
 void *apx_image_export(ApxImage *img, const char *symbol);
+void *apx_sqlite(const char *name);  // libs.c
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
 void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));
 extern int apx_argc;
