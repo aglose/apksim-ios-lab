@@ -246,6 +246,18 @@ public final class Serve {
     return System.getProperty("os.name", "").startsWith("Mac");
   }
 
+  static final String IOS_NEEDS_MAC = "iOS apps run locally on your Mac via apksim beam (this server runs on Linux)";
+
+  /** Offers the tab its own Mac for an iOS build this host has no runner for. */
+  void offerBeam(WebSocket ws, Catalog.AppMeta m) {
+    ws.sendText("d {\"platform\":\"ios\",\"iosTarget\":" + Http.q(m.iosTarget() == null ? "unknown" : m.iosTarget())
+        + (m.bundleId() != null ? ",\"bundleId\":" + Http.q(m.bundleId()) : "")
+        + ",\"beamRequired\":true,\"allowBeam\":" + allowBeam + ",\"reason\":" + Http.q(IOS_NEEDS_MAC) + "}");
+  }
+
+  /** The iOS data slots this server's sessions hold (Session.takeIosSlot). */
+  final java.util.Set<Integer> iosSlots = ConcurrentHashMap.newKeySet();
+
   Path iosCaDir() {
     return state.resolve(home).resolve("ios-ca");
   }
@@ -2233,16 +2245,14 @@ public final class Serve {
       return;
     }
     if (appMeta.isIos() && !localIosSupported()) {
-      String why = "iOS apps run locally on your Mac via apksim beam (this server runs on Linux)";
+      String why = IOS_NEEDS_MAC;
       if (seed != null) {
         reopened.remove(seed);
         reopenedChanged.remove(seed);
       }
       SlotPack.dropSeed(state, seed, null, System.err::println);
       releaseSeed(seed);
-      ws.sendText("d {\"platform\":\"ios\",\"iosTarget\":" + Http.q(appMeta.iosTarget() == null ? "unknown" : appMeta.iosTarget())
-          + (appMeta.bundleId() != null ? ",\"bundleId\":" + Http.q(appMeta.bundleId()) : "")
-          + ",\"beamRequired\":true,\"allowBeam\":" + allowBeam + ",\"reason\":" + Http.q(why) + "}");
+      offerBeam(ws, appMeta);
       ws.sendText("e {\"reason\":\"beam-required\",\"beamRequired\":true,\"platform\":\"ios\",\"allowBeam\":" + allowBeam
           + ",\"text\":" + Http.q(why) + "}");
       ws.sendText("x " + why);
@@ -2479,7 +2489,8 @@ public final class Serve {
   private Path downloadableBuild(Path file) throws IOException {
     if (!Files.isDirectory(file)) return file;
     String dirHash = catalog.sha256(file);
-    Path out = state.resolve(home + "/downloads").resolve("dir-" + dirHash.substring(0, 24) + ".app.zip");
+    String of = "dir-" + java.util.UUID.nameUUIDFromBytes(file.toString().getBytes(StandardCharsets.UTF_8)) + "-";
+    Path out = state.resolve(home + "/downloads").resolve(of + dirHash.substring(0, 24) + ".app.zip");
     if (Files.isRegularFile(out)) return out;
     Files.createDirectories(out.getParent());
     Path tmp = Files.createTempFile(out.getParent(), "pack-", ".app.zip.tmp");
@@ -2506,6 +2517,9 @@ public final class Serve {
         }
       }
       Files.move(tmp, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+      try (var packed = Files.newDirectoryStream(out.getParent(), of + "*")) {
+        for (Path old : packed) if (!old.equals(out)) Files.deleteIfExists(old);  // each rebuild's would stay for good
+      }
     } finally {
       Files.deleteIfExists(tmp);
     }
@@ -2544,8 +2558,13 @@ public final class Serve {
     StringBuilder opts = new StringBuilder("[");
     for (String o : launch) opts.append(opts.length() > 1 ? "," : "").append(Http.q(o));
     String sha = catalog.sha256(apk);
-    String wireName = Files.isDirectory(a.path() == null ? apk : a.path()) && a.name().endsWith(".app")
-        ? a.name() + ".zip" : a.name();
+    String wireName = a.name();
+    if (catalog.metaOfPath(apk, wireName).isIos() && !dev.apksim.ios.IosArchive.isIosArchiveName(wireName)) {
+      // The agent takes an iOS build only under an iOS archive's name (Session.start), of at most 80 characters.
+      String ext = apk.toString().endsWith(".ipa") ? ".ipa" : ".app.zip";
+      wireName = (wireName.endsWith(".app") ? wireName.substring(0, wireName.length() - 4) : wireName);
+      wireName = wireName.substring(0, Math.min(wireName.length(), 72)) + ext;
+    }
     Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(wireName) + appMetaJson(a)
         + ",\"size\":" + Files.size(apk)
         + ",\"sha256\":" + Http.q(sha) + ",\"options\":" + opts.append(']') + ",\"ticket\":" + Http.q(tickets.mint(a.id(), sha))
@@ -3628,7 +3647,7 @@ public final class Serve {
       throws IOException {
     boolean iosRoute = from != null && from.endsWith("/api/beam/app");
     java.net.URI u = pageAddress(origin, from, iosRoute ? "/api/beam/app" : "/api/beam/apk");
-    boolean acceptOctet = iosRoute || dev.apksim.ios.IosArchive.isIosName(name);
+    boolean acceptOctet = iosRoute || dev.apksim.ios.IosArchive.isIosArchiveName(name);
     return beamDownloadApk(origin, u.resolve(u.getRawPath() + "?ticket=" + java.net.URLEncoder.encode(ticket, StandardCharsets.UTF_8)),
         null, acceptOctet, sha, name, size, launch);
   }
@@ -3925,7 +3944,7 @@ public final class Serve {
         }
         if (code != 200) throw new IOException("the server answered " + code);
         String type = resp.headers().firstValue("content-type").orElse("");
-        boolean iosName = dev.apksim.ios.IosArchive.isIosName(name);
+        boolean iosName = dev.apksim.ios.IosArchive.isIosArchiveName(name);
         if (!(type.startsWith("application/vnd.android.package-archive") || (anyBinary || iosName) && type.startsWith("application/octet-stream"))) {
           throw new IOException("the server sent " + (type.isEmpty() ? "no content type" : type) + ", not an APK");
         }
