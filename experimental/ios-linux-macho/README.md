@@ -89,7 +89,9 @@ Objective-C, and the unit of the clock that timers use.
   directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
   programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
   the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
-  `tests/swift_suite.py` runs the Swift project's own tests of its library and runtime.
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 475 pass, 8 fail for reasons
+  that `tests/swift_suite.txt` gives, 208 do not compile here, nearly all for want of Foundation's and Dispatch's Swift side, and the
+  others need another system or tools of the compiler.
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -118,7 +120,7 @@ python3 build.py                      # host, frameworks, apps; needs clang and 
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 swift/build.py && python3 swift/check_abi.py   # Swift's libraries, which the apps with Swift need; fetches 1 GB once
-./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: some 380, an hour under emulation
+./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
 python3 build.py cxx                  # libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
