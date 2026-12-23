@@ -35,7 +35,7 @@ When `APKSIM_STATE` (or `--state DIR`) is provided, the runner creates `<STATE>/
   device=<device name>
   owner=<owner label>
   platform=ios
-  backend=<coresim|uikitmac|mock>
+  backend=<coresim|uikitmac|linux|mock>
   bundleId=<CFBundleIdentifier>
   ```
 Remove `<STATE>/tmp/<PID>/` on clean exit.
@@ -152,6 +152,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
 | `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
 | `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept: the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn |
+| `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 
 ### Input synthesis
@@ -164,6 +165,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `pinch CX CY FROM TO [MS]` | `ok` | Two-finger pinch centered at `(CX, CY)` |
 | `wheel X Y AMOUNT` | `ok` | Scroll/wheel gesture at `(X, Y)` |
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
+| `paste` | `ok` | Types the pasteboard's text into the focused field. `uikitmac` and `linux` |
 | `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
 | `home` | `ok` | iOS Home button / gesture |
 | `lock` / `unlock` | `ok` | Lock/unlock screen |
@@ -189,6 +191,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `open URL` | `ok` | Opens deep link / universal link in the running app |
 | `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
+| `bluetooth on\|off\|unauthorized\|unsupported\|status` (`ble`), `push JSON\|KEY=VALUE\|TITLE BODY`, `pick FILE\|cancel`, `camera pattern\|image PATH\|off\|status`, `sensor accel\|gyro\|steps\|shake`, `health steps\|heart-rate\|energy\|distance\|grant\|deny` | `ok`, the status or `error: ...` | `uikitmac` only (ios.md, "service hooks") |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
 | `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name only, and an error to any other (`--ios-device` chooses it) |

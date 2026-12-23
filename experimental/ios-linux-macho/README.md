@@ -17,10 +17,10 @@ From the repository's root, on an arm64 machine, or on x86_64 with QEMU register
 ```bash
 docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
 docker run --rm -v "$PWD:/w" apksim-ios-linux --exit-after-first-frame --shot /w/first.png /w/MyApp.ipa
-docker run --rm -p 7600:7600 -v "$PWD:/w" apksim-ios-linux --control 7600 --control-bind 0.0.0.0 /w/MyApp.ipa
+docker run --rm -p 127.0.0.1:7600:7600 -v "$PWD:/w" apksim-ios-linux --control 7600 --control-bind 0.0.0.0 /w/MyApp.ipa
 python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'quit'
 ```
-`--control-bind 0.0.0.0` lets everyone who reaches the port drive the app: publish it to `127.0.0.1` only, or use
+`--control-bind 0.0.0.0` lets everyone who reaches the port drive the app, so publish it to `127.0.0.1` as here, or use
 `--control-token-file`. `apksim-ios-linux --help` lists the options, docs/internals/ios-protocol.md the commands. Files
 named in commands (`shot`) are on the runner's side.
 

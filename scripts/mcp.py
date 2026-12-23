@@ -68,7 +68,7 @@ class Fail(Exception):
 
 ENTRY = re.compile(r"\s*;\s*(?=\[-?\d+,-?\d+,-?\d+,-?\d+\] |\s*$)")
 HEAD = re.compile(r"\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\] ?((?:(?:password-field|field|clickable|offscreen)(?: |$))*)(.*)", re.S)
-ATTR = re.compile(r'(text|hint|desc|id|resId|role|actions)="(.*?)"(?= (?:text|hint|desc|id|resId|role|actions)="|\s*$)', re.S)
+ATTR = re.compile(r'(text|hint|desc|id|role|actions)="(.*?)"(?= (?:text|hint|desc|id|role|actions)="|\s*$)', re.S)
 
 
 UNESC = re.compile(r"\\(.)")

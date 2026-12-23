@@ -170,7 +170,7 @@ def main():
                 stderr=subprocess.STDOUT,
                 text=True,
                 errors="replace",
-                env={**os.environ, "ASAN_OPTIONS": f"detect_leaks={int(args[0] == 'fuzz')}"},
+                env={**os.environ, "ASAN_OPTIONS": f"detect_leaks={int(args[0] == 'fuzz')}", "UBSAN_OPTIONS": "exitcode=99"},
             )
             if r.returncode not in (0, 1) or "Sanitizer" in r.stdout:
                 check(" ".join(map(str, args[:2])), False, r.stdout[-2500:])
