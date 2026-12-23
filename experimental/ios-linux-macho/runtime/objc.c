@@ -1643,6 +1643,21 @@ static void add_class(ObjcClass *cls, ApxImage *img) {
   }
 }
 
+// Registers a class that is laid out as the compiler does it. ARCLite, which is in every app for iOS 8 and older, takes a
+// system without this function for an old one and replaces methods of it, such as -[NSManagedObject init], which is NSObject's.
+static ObjcClass *objc_readClassPair(ObjcClass *cls, const uint32_t *info) {
+  (void)info;
+  if (!cls || !cls->isa || (cls->super && !cls->super->rt)) return NULL;
+  LOCK();
+  bool taken = objc_lookUpClass(((ClassRO *)(cls->data & ~7ul))->name) != NULL;
+  if (!taken) {
+    add_class(cls, NULL);
+    realize(cls);
+  }
+  UNLOCK();
+  return taken ? NULL : cls;
+}
+
 void apx_objc_add_image(ApxImage *img) {
   LOCK();
   SEL *sels = (SEL *)img->selrefs.addr;
@@ -1796,7 +1811,7 @@ const ApxSym apx_syms_objc[] = {
     X(objc_getProtocol) X(protocol_isEqual) X(protocol_conformsToProtocol) X(protocol_getName)
     X(protocol_getMethodDescription) X(protocol_copyMethodDescriptionList) X(protocol_copyPropertyList)
     X(class_conformsToProtocol) X(class_addProtocol) X(class_copyProtocolList)
-    X(objc_allocateClassPair) X(objc_registerClassPair) X(objc_disposeClassPair)
+    X(objc_allocateClassPair) X(objc_registerClassPair) X(objc_disposeClassPair) X(objc_readClassPair)
     X(sel_registerName) {"_sel_getUid", (void *)sel_registerName}, X(sel_getName) X(sel_isEqual) X(sel_isMapped)
     X(objc_setAssociatedObject) X(objc_getAssociatedObject) X(objc_removeAssociatedObjects)
     X(imp_implementationWithBlock) X(imp_getBlock) X(imp_removeBlock)
