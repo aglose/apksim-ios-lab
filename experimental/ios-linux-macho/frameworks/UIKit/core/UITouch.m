@@ -349,6 +349,7 @@ static BOOL mayBegin(UIGestureRecognizer *g) {
     if (v == g->_view) break;
   }
   id<UIGestureRecognizerDelegate> d = g->_delegate;
+  if ((id)d == g->_view) return YES;  // a scroll view is the delegate of its own recognizers
   return ![d respondsToSelector:@selector(gestureRecognizerShouldBegin:)] || [d gestureRecognizerShouldBegin:g];
 }
 static BOOL mustWait(UIGestureRecognizer *g, UIGestureRecognizer *o) {
