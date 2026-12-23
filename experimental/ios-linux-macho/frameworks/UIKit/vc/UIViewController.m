@@ -404,7 +404,7 @@ void apx_vc_status_bar_changed(void) {}
   [self _apxUpdateEditButton];
 }
 - (void)_apxUpdateEditButton {
-  _editButton.title = _editing ? @"Done" : @"Edit";
+  _editButton.title = apx_kit_string(_editing ? @"Done" : @"Edit");
   _editButton.style = _editing ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 }
 - (UIBarButtonItem *)editButtonItem {
