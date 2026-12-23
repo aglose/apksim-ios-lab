@@ -150,6 +150,7 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
   if (text.length) [_out appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:[self attributesFor:_stack.lastObject]]];
 }
 - (void)endLine {  // a block starts or ends: what is there closes its line
+  if (!_start && [_out.string hasSuffix:@" "]) [_out deleteCharactersInRange:NSMakeRange(_out.length - 1, 1)];
   if (!_start) [self put:@"\n"];
   _start = YES;
   _space = NO;
@@ -380,7 +381,7 @@ static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NS
 @implementation NSAttributedString (NSAttributedStringDocumentFormats)
 - (instancetype)initWithData:(NSData *)data
                      options:(NSDictionary *)options
-          documentAttributes:(NSDictionary **)found
+          documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> **)found
                        error:(NSError **)error {
   NSString *type = options[NSDocumentTypeDocumentOption];
   const char *b = data.bytes;
