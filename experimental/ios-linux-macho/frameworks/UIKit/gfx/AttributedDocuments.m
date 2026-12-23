@@ -248,7 +248,7 @@ static NSDictionary *attributes_of(NSString *s) {  // of a tag: name="value"
 }
 
 static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NSString stringWithFormat:@" %@ ", t]].length > 0; }
-#define BLOCKS @" p div h1 h2 h3 h4 h5 h6 ul ol li blockquote pre section article table tr body "
+#define BLOCKS @" p div h1 h2 h3 h4 h5 h6 ul ol li blockquote pre section article table tr "
 #define EMPTY @" br img hr meta link input "
 
 - (void)open:(NSString *)t with:(NSDictionary *)a {

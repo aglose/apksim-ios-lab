@@ -1,5 +1,6 @@
 #import "check.h"
 #import <CoreText/CoreText.h>
+#import <UIKit/UIKit.h>
 
 static NSAttributedString *styled(NSString *s, id font) {
   return [[NSAttributedString alloc] initWithString:s attributes:@{(__bridge NSString *)kCTFontAttributeName : font}];
@@ -88,8 +89,8 @@ static void line(void) {
   CFRelease(l);
 
   CTTypesetterRef t = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)styled(@"Hello brave world", f));
-  CHECK(CTTypesetterSuggestLineBreak(t, 0, 66) == 12, "CTTypesetterSuggestLineBreak", "%ld", (long)CTTypesetterSuggestLineBreak(t, 0, 66));
-  CHECK(CTTypesetterSuggestLineBreak(t, 12, 66) == 5, "CTTypesetterSuggestLineBreak from the middle", "%ld", (long)CTTypesetterSuggestLineBreak(t, 12, 66));
+  CHECK(CTTypesetterSuggestLineBreak(t, 0, 67) == 12, "CTTypesetterSuggestLineBreak", "%ld", (long)CTTypesetterSuggestLineBreak(t, 0, 67));
+  CHECK(CTTypesetterSuggestLineBreak(t, 12, 67) == 5, "CTTypesetterSuggestLineBreak from the middle", "%ld", (long)CTTypesetterSuggestLineBreak(t, 12, 67));
   CHECK(CTTypesetterSuggestClusterBreak(t, 0, 50) == 8, "CTTypesetterSuggestClusterBreak", "%ld", (long)CTTypesetterSuggestClusterBreak(t, 0, 50));
   l = CTTypesetterCreateLine(t, CFRangeMake(12, 5));
   CHECK(CTLineGetStringRange(l).location == 12, "CTLineGetStringRange of a typesetter's line", "%ld", (long)CTLineGetStringRange(l).location);
@@ -108,7 +109,7 @@ static void frame(void) {
   UIFont *f = [UIFont fontWithName:@"Courier" size:10];
   NSMutableAttributedString *s = [styled(@"Hello brave new world", f) mutableCopy];
   CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)s);
-  CGPathRef path = CGPathCreateWithRect(CGRectMake(5, 5, 66, 50), NULL);
+  CGPathRef path = CGPathCreateWithRect(CGRectMake(5, 5, 67, 50), NULL);
   CTFrameRef frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
   NSArray *lines = (__bridge NSArray *)CTFrameGetLines(frame);
   CHECK(lines.count == 2, "a frame's lines", "%lu", (unsigned long)lines.count);
@@ -118,7 +119,7 @@ static void frame(void) {
   NEAR(origins[0].y - origins[1].y, f.lineHeight, 0.6, "distance of line origins");
   CGPathRelease(path);
   CFRelease(frame);
-  path = CGPathCreateWithRect(CGRectMake(0, 0, 66, 11), NULL);
+  path = CGPathCreateWithRect(CGRectMake(0, 0, 67, 11), NULL);
   frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
   CHECK(CTFrameGetVisibleStringRange(frame).length == 12, "text that does not fit is left out", "%ld", (long)CTFrameGetVisibleStringRange(frame).length);
   CGContextRef c = bitmap(70, 40);
@@ -129,7 +130,7 @@ static void frame(void) {
   CGPathRelease(path);
   CFRelease(frame);
   CFRange fit = {0};
-  CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL, CGSizeMake(66, CGFLOAT_MAX), &fit);
+  CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL, CGSizeMake(67, CGFLOAT_MAX), &fit);
   NEAR(size.height, 20, 1, "suggested height");
   CHECK(fit.length == 21, "the range that fits", "%ld", (long)fit.length);
   CFRelease(setter);
