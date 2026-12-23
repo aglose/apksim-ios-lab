@@ -1,0 +1,123 @@
+"""What Interface Builder would hold for this app: Main.storyboard, More.storyboard, two xibs."""
+
+
+def build(app, n, car):
+    screen = (0, 0, 393, 852)
+    white = n.color("systemBackgroundColor")
+    sb = n.Storyboard("Main", initial="tabs")
+
+    # ---- Trips: a table with a prototype cell whose selection shows the trip ----
+    name = n.label("Name", autolayout=True, points=17.0)
+    days = n.label("Days", autolayout=True, points=13.0, UITextColor=n.color("secondaryLabelColor"))
+    margins = lambda child, parent: [
+        n.constraint(child, "leading", parent, constant=20), n.constraint(child, "centerY", parent)]
+    row = n.custom(n.cell("trip", [name, days], constraints=[
+        *margins(name, None or "content"), n.constraint(days, "centerY", "content"),
+        n.constraint(days, "trailing", "content", constant=-20)], UIAccessoryType=1), "TripCell")
+    content = row.values["UIContentView"]
+    for k in content.values["UIViewAutolayoutConstraints"]:
+        k.values = {key: content if v == "content" else v for key, v in k.values.items()}
+    add = n.bar_item(system=4)
+    trips = sb.scene("trips", n.controller("TripsViewController", "UITableViewController", UITitle="Trips",
+                                           UINavigationItem=n.navigation_item("Trips", right=add)), n.table(screen))
+    trips.segue("Show", "trip", "showTrip")
+    trips.segue("Presentation", "add", "addTrip", source=add)
+    prototype = n.Nib([row]).outlet("nameLabel", name, row).outlet("daysLabel", days, row)
+    prototype.outlet("selectionSegueTemplate", n.proxy("trips-show"), row)
+    trips.root.values["UITableViewCellPrototypeNibs"] = {"trip": n.nested(prototype)}
+    trips.root.values["UITableViewCellPrototypeNibExternalObjects"] = {"trip": {"trips-show": trips.segues[0]}}
+    trips.outlet("dataSource", n.OWNER, trips.root).outlet("delegate", n.OWNER, trips.root)
+
+    # ---- One trip: Auto Layout, an embedded controller, buttons with and without code ----
+    title = n.label("Title", autolayout=True, font=n.font(28.0, "Bold"))
+    hint = n.label(n.text("Pack light", "hint.text"), autolayout=True)
+    book = n.button("Book", autolayout=True)
+    never = n.button("Forbidden", autolayout=True)
+    sheet = n.button("Card", autolayout=True)
+    box = n.view((0, 0, 0, 0), background=n.color(r=.9, g=.95, b=1.0), autolayout=True)
+    root = n.view(screen, [title, hint, book, never, sheet, box], background=white)
+    safe = n.safe_area(root)
+    root.values["UIViewAutolayoutConstraints"] = [
+        n.constraint(title, "top", safe, constant=16), n.constraint(title, "leading", safe, constant=20),
+        n.constraint(hint, "top", title, "bottom", constant=8), n.constraint(hint, "leading", title),
+        n.constraint(book, "top", hint, "bottom", constant=24), n.constraint(book, "leading", title),
+        n.constraint(never, "centerY", book), n.constraint(never, "leading", book, "trailing", constant=24),
+        n.constraint(sheet, "centerY", book), n.constraint(sheet, "leading", never, "trailing", constant=24),
+        n.constraint(box, "top", book, "bottom", constant=24, identifier="gap"), n.constraint(box, "leading", safe, constant=20),
+        n.constraint(box, "trailing", safe, constant=-20), n.constraint(box, "height", constant=120)]
+    trip = sb.scene("trip", n.controller("TripViewController"), root)
+    trip.outlet("titleLabel", title).outlet("box", box).action(book, "book:")
+    trip.segue("Embed", "map", "embedMap", container=box)
+    trip.segue("Show", "map", "forbidden", source=never)
+    trip.segue("Show", "card", "card", source=sheet, UISegueClassName="CardSegue")
+
+    where = n.label("Map", (10, 10, 200, 30))
+    sb.scene("map", n.controller("MapViewController"), n.view(screen, [where], background=n.color("clearColor"))) \
+        .outlet("label", where)
+
+    # ---- Adding a trip: text, an unwind segue home ----
+    field = n.text_field("Where to?", autolayout=True, UIAutocorrectionType=1, UIReturnKeyType=9)
+    save, cancel = n.button("Save", autolayout=True), n.button("Cancel", autolayout=True)
+    form = n.stack([field, save, cancel], vertical=True, spacing=12.0, autolayout=True)
+    root = n.view(screen, [form], background=white)
+    safe = n.safe_area(root)
+    root.values["UIViewAutolayoutConstraints"] = n.pin(form, safe, 24, 20, None, 20)
+    adding = sb.scene("add", n.controller("AddViewController"), root)
+    adding.outlet("field", field)
+    adding.segue("Unwind", identifier="save", source=save, UIAction="saveTrip:")
+    adding.segue("Unwind", identifier="cancel", source=cancel, UIAction="cancelTrip:")
+
+    # ---- Controls, outlet collections, gestures, runtime attributes, size classes ----
+    on, amount = n.switch(True, autolayout=True), n.slider(3.0, 0.0, 10.0, autolayout=True)
+    pick = n.segments(["Day", "Week", "Month"], 1, autolayout=True)
+    stars = [n.label("★", autolayout=True, UITag=i + 1) for i in range(3)]
+    row_of_stars = n.stack(stars, spacing=6.0, autolayout=True)
+    state = n.label("ready", autolayout=True, UINumberOfLines=0)
+    badge = n.custom(n.view((0, 0, 0, 0), autolayout=True, background=n.color("systemOrangeColor")), "BadgeView")
+    all_of_it = n.stack([state, on, amount, pick, row_of_stars, badge], vertical=True, spacing=16.0, alignment=1, autolayout=True)
+    root = n.view(screen, [all_of_it], background=white)
+    safe = n.safe_area(root)
+    high = n.constraint(badge, "height", constant=40)
+    badge.values["UIViewAutolayoutConstraints"] = [n.constraint(badge, "width", constant=120), high]
+    amount.values["UIViewAutolayoutConstraints"] = [n.constraint(amount, "width", constant=200)]
+    root.values["UIViewAutolayoutConstraints"] = n.pin(all_of_it, safe, 20, 20, None, None)
+    controls = sb.scene("controls", n.controller("ControlsViewController", UITabBarItem=n.tab_item(
+        "Controls", n.image(symbol="slider.horizontal.3"))), root)
+    controls.outlet("state", state).outlet("badge", badge).collection("stars", stars).outlet("high", high)
+    controls.action(on, "changed:", events=n.VALUE_CHANGED).action(amount, "changed:", events=n.VALUE_CHANGED)
+    controls.action(pick, "changed:", events=n.VALUE_CHANGED)
+    twice = n.tap(2)
+    controls.gesture(badge, twice).action(twice, "badgeTapped:", events=0)
+    controls.attribute(badge, "caption", "Gold").attribute(badge, "layer.cornerRadius", 12)
+    controls.attribute(badge, "caps", True)
+    controls.describe(badge, label="Rank", identifier="rank", element=True)
+    controls.vary(high, "encodedConstant", {(0, 0): 40.0, (1, 2): 60.0, (2, 2): 90.0})
+
+    # ---- A fixed table ----
+    def fixed(title_, detail=None):
+        text = n.label(title_, (20, 12, 200, 20))
+        c = n.cell(None, [text])
+        return c
+    settings = sb.scene("settings", n.controller("SettingsViewController", "UITableViewController", UITitle="Settings",
+        UITabBarItem=n.tab_item("Settings", n.image(symbol="gearshape")),
+        UIStaticDataSource=n.fixed_rows(("General", [fixed("Language"), fixed("Units")], None),
+                                        ("About", [fixed("Licences")], "Version 1.0"))), n.table(screen, 1))
+    settings.outlet("dataSource", n.OWNER, settings.root).outlet("delegate", n.OWNER, settings.root)
+
+    home = sb.container("home", "UINavigationController", [trips], UITabBarItem=n.tab_item("Trips", n.image(symbol="airplane")))
+    sb.container("tabs", "UITabBarController", [home, controls, settings])
+    # The card is opened by a segue class of the app's and by name.
+    line = n.label("A card", (20, 100, 300, 30))
+    close = n.button("Close", (20, 150, 100, 40))
+    sb.scene("card", n.controller("CardViewController"), n.view(screen, [line, close], background=n.color("systemYellowColor"))) \
+        .action(close, "close:").outlet("line", line)
+    sb.write(app, "Base")
+
+    # ---- Nibs without a storyboard ----
+    caption = n.label("caption", (8, 8, 200, 24))
+    top = n.view((0, 0, 240, 40), [caption], background=n.color("systemTealColor"))
+    n.Nib([top]).outlet("banner", top).outlet("bannerLabel", caption).write(app, "Banner")
+    text = n.label("From its own nib", (20, 120, 300, 30))
+    close = n.button("Done", (20, 170, 100, 40))
+    root = n.view(screen, [text, close], background=white)
+    n.Nib([root]).outlet("view", root).outlet("text", text).action(close, "done:").write(app, "HelpView")

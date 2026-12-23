@@ -547,10 +547,12 @@ static void releaseFirstResponder(UIView *v) {
   UIEdgeInsets s = [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
   if (noInsets(s)) return s;
   CGRect f = self.frame, b = up->_layer->_v.bounds;
-  return UIEdgeInsetsMake(fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))),
-                          fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))),
-                          fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))),
-                          fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))));
+  // An edge that nothing covers has no inset, also where the view lies outside: a controller waiting to slide in is as wide
+  // as it will be.
+  return UIEdgeInsetsMake(s.top == 0 ? 0 : fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))),
+                          s.left == 0 ? 0 : fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))),
+                          s.bottom == 0 ? 0 : fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))),
+                          s.right == 0 ? 0 : fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))));
 }
 - (void)_apxSafeAreaFromParent {
   UIEdgeInsets now = [self _apxInheritedSafeArea];
