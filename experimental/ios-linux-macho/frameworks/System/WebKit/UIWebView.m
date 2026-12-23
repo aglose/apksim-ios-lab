@@ -12,20 +12,27 @@
   NSURLRequest *_request;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [super initWithFrame:frame])) [self _apxStart];
+  if ((self = [super initWithFrame:frame])) [self _apxWebStart];
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [super initWithCoder:coder])) [self _apxStart];
+  if ((self = [super initWithCoder:coder])) [self _apxWebStart];
   return self;
 }
-- (void)_apxStart {
+- (void)_apxWebStart {
   _web = [[WKWebView alloc] initWithFrame:self.bounds];
   _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   _web.navigationDelegate = self;
   _mediaPlaybackRequiresUserAction = _mediaPlaybackAllowsAirPlay = _keyboardDisplayRequiresUserAction = YES;
   _dataDetectorTypes = UIDataDetectorTypePhoneNumber;
   [self addSubview:_web];
+  [self setOpaque:self.opaque];
+}
+// The page is white, whatever the view's own colour is, until the view is not opaque.
+- (void)setOpaque:(BOOL)opaque {
+  [super setOpaque:opaque];
+  _web.opaque = opaque;
+  _web.backgroundColor = opaque ? UIColor.whiteColor : UIColor.clearColor;
 }
 - (UIScrollView *)scrollView { return _web.scrollView; }
 - (NSURLRequest *)request { return _request; }
