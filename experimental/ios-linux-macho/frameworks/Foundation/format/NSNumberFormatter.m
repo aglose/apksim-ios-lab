@@ -169,7 +169,7 @@ typedef NS_ENUM(int, Text) {
   long _set[sSettingCount];
   uint32_t _isSet;
   NSString *_text[tTextCount];
-  NSNumber *_multiplier, *_increment;
+  NSNumber *_multiplier, *_increment, *_minimum, *_maximum;
   // Worked out from the above.
   BOOL _ready;
   int _loc;
@@ -188,6 +188,7 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
   return self;
 }
 - (id)copyWithZone:(NSZone *)zone {
+  HOLD;
   NSNumberFormatter *f = [[[self class] alloc] init];
   f->_style = _style, f->_locale = _locale, f->_isSet = _isSet, f->_multiplier = _multiplier,
   f->_increment = _increment;
@@ -212,6 +213,7 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
+  HOLD;
   [coder encodeInteger:_style forKey:@"NS.numberstyle"];
   if (_locale) [coder encodeObject:_locale forKey:@"NS.locale"];
   [coder encodeInt32:_isSet forKey:@"APXSet"];
@@ -228,6 +230,7 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
   ((s) == NSNumberFormatterCurrencyStyle || (s) == NSNumberFormatterCurrencyISOCodeStyle || \
    (s) == NSNumberFormatterCurrencyPluralStyle || (s) == NSNumberFormatterCurrencyAccountingStyle)
 - (void)apx_prepare {
+  HOLD;
   if (_ready) return;
   _loc = APXLocaleIndex(self.locale);
   BOOL posix = [self.locale.localeIdentifier isEqualToString:@"en_US_POSIX"];
@@ -258,21 +261,23 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
   }
   _ready = YES;
 }
-- (void)apx_changed { _ready = NO; }
 
 - (NSNumberFormatterStyle)numberStyle { return _style; }
 - (void)setNumberStyle:(NSNumberFormatterStyle)style {
+  HOLD;
   _style = style;
   _text[tPositiveFormat] = _text[tNegativeFormat] = nil;
   _ready = NO;
 }
-- (NSLocale *)locale { return _locale ?: NSLocale.currentLocale; }
+- (NSLocale *)locale { HOLD; return _locale ?: NSLocale.currentLocale; }
 - (void)setLocale:(NSLocale *)locale {
+  HOLD;
   _locale = [locale copy];
   _ready = NO;
 }
 
 - (long)apx_setting:(Setting)s {
+  HOLD;
   if (_isSet >> s & 1) return _set[s];
   [self apx_prepare];
   switch (s) {
@@ -291,6 +296,7 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
   }
 }
 - (void)apx_set:(Setting)s to:(long)value {
+  HOLD;
   _set[s] = value;
   _isSet |= 1u << s;
 }
@@ -307,44 +313,55 @@ NUMBER(NSNumberFormatterRoundingMode, roundingMode, setRoundingMode, sRounding)
 NUMBER(BOOL, usesSignificantDigits, setUsesSignificantDigits, sSignificant)
 - (NSUInteger)minimumIntegerDigits { return [self apx_setting:sMinInt]; }
 - (void)setMinimumIntegerDigits:(NSUInteger)v {
+  HOLD;
   [self apx_set:sMinInt to:v];
   if (self.maximumIntegerDigits < v) [self apx_set:sMaxInt to:v];
 }
 - (NSUInteger)maximumIntegerDigits { return [self apx_setting:sMaxInt]; }
 - (void)setMaximumIntegerDigits:(NSUInteger)v {
+  HOLD;
   [self apx_set:sMaxInt to:v];
   if (self.minimumIntegerDigits > v) [self apx_set:sMinInt to:v];
 }
 - (NSUInteger)minimumFractionDigits { return [self apx_setting:sMinFraction]; }
 - (void)setMinimumFractionDigits:(NSUInteger)v {
+  HOLD;
   [self apx_set:sMinFraction to:v];
   if (self.maximumFractionDigits < v) [self apx_set:sMaxFraction to:v];
 }
 - (NSUInteger)maximumFractionDigits { return [self apx_setting:sMaxFraction]; }
 - (void)setMaximumFractionDigits:(NSUInteger)v {
+  HOLD;
   [self apx_set:sMaxFraction to:v];
   if (self.minimumFractionDigits > v) [self apx_set:sMinFraction to:v];
 }
 - (NSUInteger)minimumSignificantDigits { return [self apx_setting:sMinSignificant]; }
 - (void)setMinimumSignificantDigits:(NSUInteger)v {
+  HOLD;
   [self apx_set:sMinSignificant to:v];
   [self apx_set:sSignificant to:YES];
   if (self.maximumSignificantDigits < v) [self apx_set:sMaxSignificant to:v];
 }
 - (NSUInteger)maximumSignificantDigits { return [self apx_setting:sMaxSignificant]; }
 - (void)setMaximumSignificantDigits:(NSUInteger)v {
+  HOLD;
   [self apx_set:sMaxSignificant to:v];
   [self apx_set:sSignificant to:YES];
   if (self.minimumSignificantDigits > v) [self apx_set:sMinSignificant to:v];
 }
 - (NSNumber *)multiplier {
+  HOLD;
   if (_multiplier) return _multiplier;
   [self apx_prepare];
   return _plus.multiplier == 1 ? nil : @(_plus.multiplier);
 }
-- (void)setMultiplier:(NSNumber *)m { _multiplier = [m copy]; }
-- (NSNumber *)roundingIncrement { return _increment ?: @0; }
-- (void)setRoundingIncrement:(NSNumber *)n { _increment = [n copy]; }
+- (void)setMultiplier:(NSNumber *)m { HOLD; _multiplier = [m copy]; }
+- (NSNumber *)roundingIncrement { HOLD; return _increment ?: @0; }
+- (void)setRoundingIncrement:(NSNumber *)n { HOLD; _increment = [n copy]; }
+- (NSNumber *)minimum { HOLD; return _minimum; }
+- (void)setMinimum:(NSNumber *)n { HOLD; _minimum = [n copy]; }
+- (NSNumber *)maximum { HOLD; return _maximum; }
+- (void)setMaximum:(NSNumber *)n { HOLD; _maximum = [n copy]; }
 
 - (NSString *)apx_symbol:(const char *)key { return APXLocString(APXLocaleIndex(self.locale), key); }
 // ¤ and the signs of an affix filled in; before: it stands before the number.
@@ -380,6 +397,7 @@ NUMBER(BOOL, usesSignificantDigits, setUsesSignificantDigits, sSignificant)
 }
 
 - (NSString *)apx_text:(Text)t {
+  HOLD;
   if (_text[t]) return _text[t];
   switch (t) {
     case tPositiveFormat: case tNegativeFormat: {
@@ -426,7 +444,7 @@ NUMBER(BOOL, usesSignificantDigits, setUsesSignificantDigits, sSignificant)
 }
 #define TEXT(getter, setter, t) \
   -(NSString *)getter { return [self apx_text:t]; } \
-  -(void)setter : (NSString *)s { _text[t] = [s copy], _ready = NO; }
+  -(void)setter : (NSString *)s { HOLD; _text[t] = [s copy], _ready = NO; }
 TEXT(negativeFormat, setNegativeFormat, tNegativeFormat)
 TEXT(positiveFormat, setPositiveFormat, tPositiveFormat)
 TEXT(zeroSymbol, setZeroSymbol, tZero)
@@ -541,6 +559,7 @@ static Digits digits_of(NSNumber *n) {
 }
 
 - (NSString *)stringFromNumber:(NSNumber *)number {
+  HOLD;
   if (!number) return _text[tNil] ?: @"";
   [self apx_prepare];
   double value = number.doubleValue;
@@ -609,6 +628,7 @@ static Digits digits_of(NSNumber *n) {
   return [f stringFromNumber:number];
 }
 - (NSString *)stringForObjectValue:(id)object {
+  HOLD;
   if (!object) return _text[tNil] ?: @"";
   return [object isKindOfClass:[NSNumber class]] ? [self stringFromNumber:object] : nil;
 }
@@ -637,6 +657,7 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
 }
 
 - (NSNumber *)apx_numberFrom:(const APXStr *)s range:(NSRange *)used {
+  HOLD;
   [self apx_prepare];
   NSUInteger i = used->location;
   while (i < s->n && is_space(APXAt(s, i))) i++;
@@ -736,6 +757,7 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
   return [self getObjectValue:&n forString:string errorDescription:NULL] ? n : nil;
 }
 - (BOOL)getObjectValue:(id *)object forString:(NSString *)string errorDescription:(NSString **)error {
+  HOLD;
   NSNumber *n = nil;
   NSString *why = [NSString stringWithFormat:@"The value “%@” is invalid.", string];
   if (string.length) {
@@ -762,6 +784,7 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
   return n != nil;
 }
 - (BOOL)getObjectValue:(id *)object forString:(NSString *)string range:(NSRange *)range error:(NSError **)error {
+  HOLD;
   APXStr s = APXStrOpen(string);
   NSRange used = range ? *range : NSMakeRange(0, s.n);
   NSUInteger whole = s.n;

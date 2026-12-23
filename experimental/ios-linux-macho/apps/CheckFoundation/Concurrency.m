@@ -146,6 +146,32 @@ void check_loop(void) {
   [NSObject cancelPreviousPerformRequestsWithTarget:d];
   spin(0.02);
   INT(d->done, 1);
+  // A thread that ends without running its loop takes its requests along, and what they hold.
+  __weak Doer *left;
+  @autoreleasepool {
+    Doer *asked = [Doer new];
+    left = asked;
+    NSThread *thread = [[NSThread alloc] initWithBlock:^{
+      for (int i = 0; i < 50; i++) [asked performSelector:@selector(take:) withObject:@(i) afterDelay:0];
+      [d performSelector:@selector(take:) withObject:@"never" afterDelay:0];
+    }];
+    [thread start];
+    until(^{ return thread.finished; });
+  }
+  until(^BOOL { return left == nil; });
+  CHECK(left == nil);
+  // Another thread's requests are not this one's to cancel.
+  [d performSelector:@selector(take:) withObject:@"mine" afterDelay:0];
+  __block BOOL over = NO;
+  [NSThread detachNewThreadWithBlock:^{
+    [NSObject cancelPreviousPerformRequestsWithTarget:d];
+    over = YES;
+  }];
+  until(^{ return over; });
+  spin(0.02);
+  SAME(d->order.lastObject, @"mine");
+  [NSObject cancelPreviousPerformRequestsWithTarget:d];
+  INT(d->done, 2);
   // Modes
   NSRunLoopMode mine = @"dev.apksim.mode";
   CHECK(![NSRunLoop.mainRunLoop runMode:mine beforeDate:NSDate.distantFuture]);  // nothing in it
@@ -330,6 +356,35 @@ void check_threads(void) {
   });
 }
 @end
+static void check_queue_progress(void) {
+  NSOperationQueue *q = [NSOperationQueue new];
+  NSProgress *p = q.progress;
+  [q addOperationWithBlock:^{}];
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(p == q.progress && p.totalUnitCount == 0 && p.completedUnitCount == 0);  // nobody has said how many
+  p.totalUnitCount = 400;
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < 197; i++) [all addObject:[NSBlockOperation blockOperationWithBlock:^{ usleep(100); }]];
+  [q addOperations:all waitUntilFinished:YES];
+  INT(p.completedUnitCount, 197);
+  q.suspended = YES;
+  NSOperation *cancelled = [NSBlockOperation blockOperationWithBlock:^{}];
+  [q addOperation:cancelled];
+  [cancelled cancel];
+  Slow *own = [Slow new];  // with a -start of its own
+  [q addOperation:own];
+  __block int64_t before = 0;
+  [q addBarrierBlock:^{
+    before = p.completedUnitCount;
+    p.totalUnitCount = 200;
+  }];
+  q.suspended = NO;
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(own.finished && before == 198 && p.completedUnitCount == 198 && !p.finished);
+  for (int i = 0; i < 2; i++) [q addOperationWithBlock:^{}];
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(p.completedUnitCount == 200 && p.finished && p.fractionCompleted == 1);
+}
 void check_operations(void) {
   NSOperationQueue *q = [NSOperationQueue new];
   NSMutableArray *order = [NSMutableArray array];
@@ -396,4 +451,5 @@ void check_operations(void) {
                                                                      object:nil];
   [io start];
   SAME(io.result, @"ABC");
+  check_queue_progress();
 }

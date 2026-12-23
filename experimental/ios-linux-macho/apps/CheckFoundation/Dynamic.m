@@ -196,6 +196,127 @@ void check_invocation(void) {
 - (id)valueForUndefinedKey:(NSString *)key { return [@"no " stringByAppendingString:key]; }
 - (void)setNilValueForKey:(NSString *)key { [self setValue:@-1 forKey:key]; }
 @end
+// Collections that have only an instance variable.
+@interface Bare : NSObject {
+  @public
+  NSMutableArray *_list, *_none;
+  NSArray *_fixed;
+  NSMutableSet *_group;
+  NSSet *_fixedGroup;
+  NSMutableOrderedSet *_row;
+  NSOrderedSet *_fixedRow;
+}
+@property(copy) NSArray *set;  // has a setter
+@property(copy) NSOrderedSet *steps;
+@property(strong) Bare *next;
+@end
+@implementation Bare
+@end
+// Collections with accessors and no setter. What it keeps is not what it shows: each object is in an array of its own.
+@interface Wrapped : NSObject {
+  @public
+  NSMutableArray *_items, *_steps;
+  NSMutableSet *_tags;
+}
+@property(readonly) NSArray *items;
+@property(readonly) NSOrderedSet *steps;
+@property(readonly) NSSet *tags;
+@end
+@implementation Wrapped
+- (instancetype)init {
+  if ((self = [super init])) _items = [NSMutableArray new], _steps = [NSMutableArray new], _tags = [NSMutableSet new];
+  return self;
+}
+- (NSArray *)items { return [_items valueForKeyPath:@"@unionOfArrays.self"]; }
+- (void)insertObject:(id)o inItemsAtIndex:(NSUInteger)i { [_items insertObject:@[ o ] atIndex:i]; }
+- (void)removeObjectFromItemsAtIndex:(NSUInteger)i { [_items removeObjectAtIndex:i]; }
+- (NSOrderedSet *)steps { return [NSOrderedSet orderedSetWithArray:[_steps valueForKeyPath:@"@unionOfArrays.self"]]; }
+- (void)insertObject:(id)o inStepsAtIndex:(NSUInteger)i { [_steps insertObject:@[ o ] atIndex:i]; }
+- (void)removeObjectFromStepsAtIndex:(NSUInteger)i { [_steps removeObjectAtIndex:i]; }
+- (NSSet *)tags { return [_tags valueForKeyPath:@"@distinctUnionOfSets.self"]; }
+- (void)addTagsObject:(id)o { [_tags addObject:[NSSet setWithObject:o]]; }
+- (void)removeTagsObject:(id)o { [_tags removeObject:[NSSet setWithObject:o]]; }
+@end
+static void check_accessors(void) {
+  Wrapped *w = [Wrapped new];
+  NSMutableArray *m = [w mutableArrayValueForKey:@"items"];
+  [m addObjectsFromArray:@[ @1, @2, @3 ]];
+  SAME(m[0], @1);
+  INT([m indexOfObject:@2], 1);
+  [m removeObject:@2];
+  SAME(w->_items, (@[ @[ @1 ], @[ @3 ] ]));
+  m[1] = @4;  // there is no accessor to replace: one goes and one comes
+  SAME(w->_items, (@[ @[ @1 ], @[ @4 ] ]));
+  SAME(m, (@[ @1, @4 ]));
+  NSMutableOrderedSet *o = [w mutableOrderedSetValueForKey:@"steps"];
+  [o addObjectsFromArray:@[ @1, @2, @1 ]];
+  CHECK(o.count == 2 && [o containsObject:@2] && [o indexOfObject:@2] == 1);
+  [o removeObject:@1];
+  o[0] = @5;
+  SAME(w->_steps, (@[ @[ @5 ] ]));
+  NSMutableSet *s = [w mutableSetValueForKey:@"tags"];
+  [s addObject:@1];
+  [s addObject:@2];
+  CHECK(s.count == 2 && [s containsObject:@1]);
+  [s removeObject:@1];
+  SAME(s.allObjects, @[ @2 ]);
+  SAME(w->_tags, [NSSet setWithObject:[NSSet setWithObject:@2]]);
+}
+static void check_variables(void) {
+  Bare *b = [Bare new];
+  NSMutableArray *list = b->_list = [NSMutableArray arrayWithObjects:@1, @2, nil];
+  NSMutableArray *m = [b mutableArrayValueForKey:@"list"];
+  [m addObject:@3];
+  [m removeObjectAtIndex:0];
+  m[0] = @9;
+  CHECK(b->_list == list);
+  SAME(list, (@[ @9, @3 ]));
+  [list addObject:@4];
+  INT(m.count, 3);
+  NSArray *fixed = b->_fixed = @[ @1 ];
+  [[b mutableArrayValueForKey:@"fixed"] addObject:@2];
+  SAME(b->_fixed, (@[ @1, @2 ]));
+  SAME(fixed, @[ @1 ]);
+  [[b mutableArrayValueForKey:@"none"] addObject:@2];
+  SAME(b->_none, @[ @2 ]);
+  NSMutableArray *given = [NSMutableArray arrayWithObject:@1];
+  b.set = given;
+  [[b mutableArrayValueForKey:@"set"] addObject:@2];
+  SAME(b.set, (@[ @1, @2 ]));
+  INT(given.count, 1);
+
+  NSMutableSet *group = b->_group = [NSMutableSet setWithObject:@1];
+  NSMutableSet *s = [b mutableSetValueForKey:@"group"];
+  [s addObject:@2];
+  [s removeObject:@1];
+  CHECK(b->_group == group);
+  SAME(group, [NSSet setWithObject:@2]);
+  b->_fixedGroup = [NSSet setWithObject:@1];
+  [[b mutableSetValueForKey:@"fixedGroup"] addObject:@2];
+  SAME(b->_fixedGroup, ([NSSet setWithObjects:@1, @2, nil]));
+
+  NSMutableOrderedSet *row = b->_row = [NSMutableOrderedSet orderedSetWithArray:@[ @1, @2, @3 ]];
+  NSMutableOrderedSet *o = [b mutableOrderedSetValueForKey:@"row"];
+  [o addObject:@4];
+  [o addObject:@2];  // is there
+  [o removeObject:@1];
+  CHECK(b->_row == row && o.count == 3 && [o containsObject:@4] && ![o containsObject:@1] && [o indexOfObject:@3] == 1);
+  SAME(row.array, (@[ @2, @3, @4 ]));
+  [o exchangeObjectAtIndex:0 withObjectAtIndex:2];
+  SAME(row.array, (@[ @4, @3, @2 ]));
+  [o sortUsingComparator:^(id x, id y) { return [x compare:y]; }];
+  SAME(o.array, (@[ @2, @3, @4 ]));
+  o[1] = @7;
+  [o moveObjectsAtIndexes:[NSIndexSet indexSetWithIndex:0] toIndex:2];
+  SAME(row.array, (@[ @7, @4, @2 ]));
+  CHECK([o isEqual:row] && [o.set isEqual:row.set] && [[o copy] isEqual:row]);
+  b->_fixedRow = [NSOrderedSet orderedSetWithObject:@1];
+  [[b mutableOrderedSetValueForKey:@"fixedRow"] insertObject:@0 atIndex:0];
+  SAME(b->_fixedRow.array, (@[ @0, @1 ]));
+  b.next = [Bare new];
+  [[b mutableOrderedSetValueForKeyPath:@"next.steps"] unionSet:[NSSet setWithObject:@5]];
+  SAME(b.next.steps.array, @[ @5 ]);
+}
 void check_kvc(void) {
   Person *p = [Person new];
   [p setValue:@"Ann" forKey:@"name"];
@@ -274,6 +395,8 @@ void check_kvc(void) {
   SAME(p.name, @"Cy");
   [[p mutableArrayValueForKey:@"friends"] removeObjectAtIndex:1];
   INT(p.friends.count, 1);
+  check_variables();
+  check_accessors();
 }
 
 // ---- KVO ----
@@ -334,6 +457,60 @@ void check_kvc(void) {
 }
 - (void)dealloc { [self removeObserver:self forKeyPath:@"n"]; }
 @end
+// A property of each shape that a structure can have on its way to a setter.
+#define SHAPES \
+  SHAPE(struct { float v[1]; }, oneFloat, {{1}}) \
+  SHAPE(struct { float a; float b; }, twoFloats, {1, 2}) \
+  SHAPE(Colour, threeFloats, {1, 2, 3}) \
+  SHAPE(struct { struct { float a; float b; } x[2]; }, fourFloats, {{{1, 2}, {3, 4}}}) \
+  SHAPE(struct { float v[5]; }, fiveFloats, {{1, 2, 3, 4, 5}}) \
+  SHAPE(struct { double v; }, oneDouble, {1}) \
+  SHAPE(Pair, twoDoubles, {1, 2}) \
+  SHAPE(struct { double v[3]; }, threeDoubles, {{1, 2, 3}}) \
+  SHAPE(CGRect, rect, {{1, 2}, {3, 4}}) \
+  SHAPE(CGAffineTransform, transform, {1, 2, 3, 4, 5, 6}) \
+  SHAPE(Mixed, mixed, {7, 1.5f}) \
+  SHAPE(struct { float f; double d; }, wide, {1.5f, 2.5}) \
+  SHAPE(struct { double d; id __unsafe_unretained o; }, withObject, {2.5, @"o"}) \
+  SHAPE(struct { char c[3]; }, bytes, {{1, 2, 3}}) \
+  SHAPE(struct { int a; int b; int c; }, threeInts, {1, 2, 3}) \
+  SHAPE(Big, big, {1, 2, 3})
+#define SHAPE(type, name, ...) typedef type T_##name;
+SHAPES
+#undef SHAPE
+@interface Shapes : NSObject
+#define SHAPE(type, name, ...) @property T_##name name;
+SHAPES
+#undef SHAPE
+@end
+@implementation Shapes
+@end
+static void check_shapes(void) {
+#define SHAPE(type, name, ...) \
+  { \
+    T_##name value, zero, got; \
+    memset(&value, 0, sizeof value); \
+    memset(&zero, 0, sizeof zero); \
+    value = (T_##name)__VA_ARGS__; \
+    Shapes *o = [Shapes new]; \
+    Watcher *w = [Watcher new]; \
+    NSValue *boxed = [NSValue valueWithBytes:&value objCType:@encode(T_##name)]; \
+    [o setValue:boxed forKey:@#name]; \
+    got = o.name; \
+    CHECK(!memcmp(&got, &value, sizeof got)); \
+    [[o valueForKey:@#name] getValue:&got]; \
+    CHECK(!memcmp(&got, &value, sizeof got)); \
+    o.name = zero; \
+    [o addObserver:w forKeyPath:@#name options:0 context:NULL]; \
+    o.name = value; \
+    got = o.name; \
+    CHECK(!memcmp(&got, &value, sizeof got)); \
+    SAME([w take], @#name " kind=1"); \
+    [o removeObserver:w forKeyPath:@#name]; \
+  }
+  SHAPES
+#undef SHAPE
+}
 void check_kvo(void) {
   enum { BOTH = NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld };
   static char context;
@@ -399,6 +576,29 @@ void check_kvo(void) {
        @"friends kind=2 new=[3] indexes=2; friends kind=3 old=[1] indexes=0; friends kind=4 old=[2] new=[9] indexes=0");
   SAME(p.friends, (@[ @9, @3 ]));
   [p removeObserver:w forKeyPath:@"friends"];
+  Bare *bare = [Bare new];
+  bare->_list = [NSMutableArray arrayWithObject:@1];
+  bare->_group = [NSMutableSet setWithObject:@1];
+  bare->_row = [NSMutableOrderedSet orderedSetWithObject:@1];
+  for (NSString *key in @[ @"list", @"group", @"row" ])
+    [bare addObserver:w forKeyPath:key options:BOTH context:NULL];
+  m = [bare mutableArrayValueForKey:@"list"];
+  [m addObject:@2];
+  [m removeObjectAtIndex:0];
+  SAME([w take], @"list kind=2 new=[2] indexes=1; list kind=3 old=[1] indexes=0");
+  [[bare mutableSetValueForKey:@"group"] addObject:@2];
+  SAME([w take], F(@"group kind=2 new=%@", [NSSet setWithObject:@2]));
+  [[bare mutableOrderedSetValueForKey:@"row"] addObject:@2];
+  [[bare mutableOrderedSetValueForKey:@"row"] removeObject:@1];
+  SAME([w take], @"row kind=2 new=[2] indexes=1; row kind=3 old=[1] indexes=0");
+  for (NSString *key in @[ @"list", @"group", @"row" ]) [bare removeObserver:w forKeyPath:key];
+  Wrapped *wrapped = [Wrapped new];
+  [[wrapped mutableArrayValueForKey:@"items"] addObject:@1];
+  [wrapped addObserver:w forKeyPath:@"items" options:BOTH context:NULL];
+  [wrapped mutableArrayValueForKey:@"items"][0] = @2;
+  SAME([w take], @"items kind=3 old=[1] indexes=0; items kind=2 new=[2] indexes=0");
+  [wrapped removeObserver:w forKeyPath:@"items"];
+  check_shapes();
   Manual *man = [Manual new];
   [man addObserver:w forKeyPath:@"value" options:BOTH context:NULL];
   man.value = 0;

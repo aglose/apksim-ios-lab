@@ -34,6 +34,10 @@ static void prepare(void) {
   NSOperation *_barrier;  // the last one: what is added after it waits for it
 }
 - (void)apxNext;
+- (void)_apxCount;
+@end
+@interface NSProgress (NSOperationQueue)
+- (void)_apxAddCompleted:(int64_t)units;
 @end
 
 @implementation NSOperation {
@@ -46,7 +50,7 @@ static void prepare(void) {
   NSQualityOfService _qos;
   double _threadPriority;
   NSString *_name;
-  BOOL _cancelled, _executing, _finished, _ending, _ended, _started;
+  BOOL _cancelled, _executing, _finished, _ending, _ended, _started, _isBarrier;
 }
 + (void)initialize { prepare(); }
 - (id)init {
@@ -126,6 +130,13 @@ static void ended(NSOperation *op) {
     void *pool = objc_autoreleasePoolPush();
     [self main];
     objc_autoreleasePoolPop(pool);
+  }
+  if (!_isBarrier) {  // before those who wait for the operation go on
+    LOCK;
+    NSOperationQueue *queue = _ended ? nil : [_queue retain];
+    UNLOCK;
+    [queue _apxCount];
+    [queue release];
   }
   if (run) [self willChangeValueForKey:@"isExecuting"];
   [self willChangeValueForKey:@"isFinished"];
@@ -375,6 +386,7 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
 }
 - (void)addBarrierBlock:(void (^)(void))block {
   NSOperation *op = [NSBlockOperation blockOperationWithBlock:block];
+  op->_isBarrier = YES;
   for (NSOperation *o in [self operations]) [op addDependency:o];
   [self addOperation:op];
   LOCK;
@@ -422,8 +434,15 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
   _own = _under = q;
 }
 - (NSProgress *)progress {
-  @synchronized(self) { if (!_progress) _progress = [[NSProgress progressWithTotalUnitCount:0] retain]; }
+  @synchronized(self) { if (!_progress) _progress = [[NSProgress discreteProgressWithTotalUnitCount:0] retain]; }
   return _progress;
+}
+// An operation came to the end of -start, cancelled or not: a unit, once the app has said how many there are. A -start
+// of its own that does not call super gives none, nor does a barrier, in which an app sets the number.
+- (void)_apxCount {
+  NSProgress *p;
+  @synchronized(self) { p = _progress; }
+  if ([p totalUnitCount] > 0) [p _apxAddCompleted:1];
 }
 - (void)cancelAllOperations { for (NSOperation *op in [self operations]) [op cancel]; }
 - (void)waitUntilAllOperationsAreFinished {

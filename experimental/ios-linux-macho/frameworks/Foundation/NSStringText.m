@@ -686,56 +686,89 @@ static NSUInteger sentence_end(const APXStr *s, NSUInteger i, NSUInteger end) {
   }
   return end;
 }
+// The parts of a range, one after another: only as much is read as the next part takes.
+typedef struct {
+  const APXStr *s;
+  NSUInteger kind, i, end;
+  NSUInteger from;  // for words: where what encloses the next one begins
+  NSRange word;     // and the next one, when there is one more
+  BOOL more;
+} Parts;
+static Parts parts_of(const APXStr *s, NSUInteger kind, NSRange r) {
+  Parts p = {.s = s, .kind = kind, .i = r.location, .end = NSMaxRange(r), .from = r.location};
+  if (kind == NSStringEnumerationByWords) p.more = next_word(s, &p.i, p.end, &p.word);
+  return p;
+}
+static BOOL next_part(Parts *p, NSRange *sub, NSRange *whole) {
+  const APXStr *s = p->s;
+  NSUInteger a = p->i, b, c, end = p->end;
+  if (p->kind == NSStringEnumerationByWords) {  // what encloses a word goes on to the next one
+    if (!p->more) return NO;
+    *sub = p->word;
+    p->more = next_word(s, &p->i, end, &p->word);
+    b = p->more ? p->word.location : end;
+    *whole = NSMakeRange(p->from, b - p->from);
+    p->from = b;
+    return YES;
+  }
+  if (a >= end) return NO;
+  if (p->kind == NSStringEnumerationByComposedCharacterSequences) {
+    b = a + 1;
+    while (b < end && !boundary(s, b)) b++;
+    c = b;
+  } else if (p->kind == NSStringEnumerationBySentences) {
+    c = b = MIN(sentence_end(s, a, end), end);  // the range may end inside a "\r\n"
+  } else {
+    line_bounds(s, NSMakeRange(a, 0), p->kind == NSStringEnumerationByLines, NULL, &b, &c);
+    b = MIN(b, end);
+    c = MAX(MIN(c, end), a);  // before a, when the range begins inside a "\r\n"
+  }
+  *sub = NSMakeRange(a, c - a);
+  *whole = NSMakeRange(a, b - a);
+  p->i = b;
+  return YES;
+}
+// Calls the block with one part, at its place after what earlier calls changed; YES when it wants no more.
+static BOOL tell_part(NSString *text, NSStringEnumerationOptions opts, NSRange sub, NSRange whole, NSInteger moved,
+                      void (^block)(NSString *, NSRange, NSRange, BOOL *)) {
+  BOOL stop = NO;
+  void *pool = objc_autoreleasePoolPush();
+  NSString *part = opts & NSStringEnumerationSubstringNotRequired ? nil : [text substringWithRange:sub];
+  sub.location += (NSUInteger)moved;
+  whole.location += (NSUInteger)moved;
+  block(part, sub, whole, &stop);
+  objc_autoreleasePoolPop(pool);
+  return stop;
+}
 - (void)enumerateSubstringsInRange:(NSRange)r options:(NSStringEnumerationOptions)opts
                         usingBlock:(void(NS_NOESCAPE ^)(NSString *, NSRange, NSRange, BOOL *))block {
   NSString *text = [[self copy] autorelease];  // the block may change a mutable receiver
   APXStr s = APXStrOpen(text);
   CHECK_RANGE(r, s.n);
-  NSUInteger kind = opts & 0xFF, count = 0, cap = 0, i = r.location, end = NSMaxRange(r);
-  NSRange *found = NULL;  // pairs: substring, enclosing
-  while (i < end) {
-    NSRange sub, whole;
-    if (kind == NSStringEnumerationByComposedCharacterSequences) {
-      NSUInteger b = i + 1;
-      while (b < end && !boundary(&s, b)) b++;
-      sub = whole = NSMakeRange(i, b - i);
-      i = b;
-    } else if (kind == NSStringEnumerationByWords) {
-      if (!next_word(&s, &i, end, &sub)) break;
-      whole = sub;  // widened below to touch its neighbours
-    } else if (kind == NSStringEnumerationBySentences) {
-      NSUInteger b = sentence_end(&s, i, end);
-      sub = whole = NSMakeRange(i, b - i);
-      i = b;
-    } else {
-      NSUInteger b, c;
-      line_bounds(&s, NSMakeRange(i, 0), kind == NSStringEnumerationByLines, NULL, &b, &c);
-      b = MIN(b, end);
-      c = MIN(c, end);
-      sub = NSMakeRange(i, c - i);
-      whole = NSMakeRange(i, b - i);
-      i = b;
-    }
-    if (count + 2 > cap) found = realloc(found, sizeof *found * (cap = cap * 2 + 32));
-    found[count++] = sub;
-    found[count++] = whole;
-  }
-  APXStrClose(&s);
-  if (kind == NSStringEnumerationByWords) {
-    for (NSUInteger w = 0; w < count; w += 2) {
-      NSUInteger a = w ? found[w].location : r.location, b = w + 2 < count ? found[w + 2].location : end;
-      found[w + 1] = NSMakeRange(a, b - a);
-    }
-  }
+  Parts parts = parts_of(&s, opts & 0xFF, r);
+  NSRange sub, whole, *found = NULL;
   BOOL stop = NO;
-  for (NSUInteger j = 0; j < count && !stop; j += 2) {
-    NSUInteger at = opts & NSStringEnumerationReverse ? count - 2 - j : j;
-    void *pool = objc_autoreleasePoolPush();
-    NSString *part = opts & NSStringEnumerationSubstringNotRequired ? nil : [text substringWithRange:found[at]];
-    block(part, found[at], found[at + 1], &stop);
-    objc_autoreleasePoolPop(pool);
+  @try {
+    if (opts & NSStringEnumerationReverse) {  // where words and sentences begin is known only from the front
+      NSUInteger count = 0, cap = 0;
+      while (next_part(&parts, &sub, &whole)) {
+        if (count + 2 > cap) found = realloc(found, sizeof *found * (cap = cap * 2 + 32));
+        found[count++] = sub;
+        found[count++] = whole;
+      }
+      for (; count && !stop; count -= 2) stop = tell_part(text, opts, found[count - 2], found[count - 1], 0, block);
+      return;
+    }
+    // The block may change what the enclosing range holds: the parts after it move by the change in length.
+    NSInteger moved = 0;
+    while (!stop && next_part(&parts, &sub, &whole)) {
+      stop = tell_part(text, opts, sub, whole, moved, block);
+      if (text != self) moved = (NSInteger)[self length] - (NSInteger)s.n;
+    }
+  } @finally {
+    APXStrClose(&s);
+    free(found);
   }
-  free(found);
 }
 - (void)enumerateLinesUsingBlock:(void(NS_NOESCAPE ^)(NSString *, BOOL *))block {
   [self enumerateSubstringsInRange:NSMakeRange(0, [self length]) options:NSStringEnumerationByLines

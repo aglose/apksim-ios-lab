@@ -85,6 +85,34 @@ void CheckMeasurements(void) {
   NSUnit *own = [[NSUnit alloc] initWithSymbol:@"wugs"];
   EQ([f stringFromMeasurement:m(3, own)], @"3 wugs");
 
+  // Out of an archive a unit is as good as it was; one that only has the symbol of another does not become it.
+  NSDimension *longer = [[NSUnitLength alloc]
+      initWithSymbol:@"km"
+           converter:[[NSUnitConverterLinear alloc] initWithCoefficient:1852]];
+  NSArray<NSUnit *> *units = @[
+    NSUnitLength.kilometers, NSUnitTemperature.fahrenheit, NSUnitFuelEfficiency.milesPerGallon,
+    NSUnitFuelEfficiency.milesPerImperialGallon, NSUnitFuelEfficiency.litersPer100Kilometers, NSUnitVolume.gallons,
+    NSUnitVolume.imperialGallons, NSUnitVolume.imperialPints, NSUnitAngle.gradians,
+    [NSUnitConcentrationMass millimolesPerLiterWithGramsPerMole:2], longer, own
+  ];
+  f.unitStyle = NSFormattingUnitStyleLong;
+  for (NSUnit *unit in units) {
+    NSMeasurement *before = m(5, unit);
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:before requiringSecureCoding:YES error:NULL];
+    NSMeasurement *after = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSMeasurement class] fromData:data error:NULL];
+    EQ(after, before);
+    for (NSString *place in @[ @"en_US", @"de_DE", @"ja_JP" ]) {
+      f.locale = Locale(place);
+      f.numberFormatter = nil;
+      f.unitOptions = NSMeasurementFormatterUnitOptionsProvidedUnit;
+      EQ([f stringFromMeasurement:after], [f stringFromMeasurement:before]);
+      EQ([f stringFromUnit:after.unit], [f stringFromUnit:unit]);
+      f.unitOptions = 0;
+      EQ([f stringFromMeasurement:after], [f stringFromMeasurement:before]);
+    }
+  }
+  EQ([f stringFromUnit:longer], @"km");
+
   NSLengthFormatter *l = [NSLengthFormatter new];
   EQ([l stringFromValue:5 unit:NSLengthFormatterUnitKilometer], @"5 km");
   EQ([l stringFromMeters:1609.34], @"1 mi");

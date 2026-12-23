@@ -53,7 +53,7 @@
 @interface _APXObservation : NSObject {
   @package
   const void *_address;  // the observer, to find it by; _weak is what is called
-  id _weak;
+  id _weak;              // nil once the observer is gone, which takes the registration out at the next post
   SEL _selector;
   const void *_object;
   NSString *_name;
@@ -171,20 +171,48 @@ static NSUInteger bucket(const void *p) { return ((uintptr_t)p >> 4 ^ (uintptr_t
   [self postNotification:n];
   [n release];
 }
-static NSUInteger collect(NSArray *list, const void *object, _APXObservation **out) {
+static NSUInteger collect(NSArray *list, const void *object, _APXObservation **out, BOOL *gone) {
   NSUInteger n = 0;
-  for (_APXObservation *o in list) if (!o->_object || o->_object == object) out[n++] = [o retain];
+  for (_APXObservation *o in list) {
+    if (!o->_weak) *gone = YES;
+    else if (!o->_object || o->_object == object) out[n++] = [o retain];
+  }
   return n;
+}
+// Takes the registrations of observers that are gone out of a list; the caller releases them outside the lock.
+- (void)_apxForgetGoneIn:(NSMutableArray *)list into:(NSMutableArray *)dead {
+  NSMutableIndexSet *at = [NSMutableIndexSet indexSet];
+  NSUInteger i = 0;
+  for (_APXObservation *o in list) {
+    if (!o->_weak) {
+      _APXObservation **p = &_byObserver[bucket(o->_address)];
+      while (*p && *p != o) p = &(*p)->_chain;
+      if (*p) *p = o->_chain;
+      o->_gone = YES;
+      [dead addObject:o];
+      [at addIndex:i];
+    }
+    i++;
+  }
+  [list removeObjectsAtIndexes:at];
 }
 - (void)postNotification:(NSNotification *)note {
   if (!note) APXRaise(NSInvalidArgumentException, @"*** %@: notification is nil", APXMethodName(self, _cmd));
   const void *object = (const void *)[note object];
   pthread_mutex_lock(&_lock);
-  NSArray *named = [_named objectForKey:[note name]];
+  NSMutableArray *named = [_named objectForKey:[note name]], *dead = nil;
   NSUInteger max = [named count] + [_unnamed count];
   _APXObservation **all = max ? malloc(max * sizeof *all) : NULL;
-  NSUInteger a = collect(named, object, all), n = a + collect(_unnamed, object, all + a);
+  BOOL gone = NO;
+  NSUInteger a = collect(named, object, all, &gone), n = a + collect(_unnamed, object, all + a, &gone);
+  if (gone) {
+    dead = [[NSMutableArray alloc] init];
+    [self _apxForgetGoneIn:named into:dead];
+    [self _apxForgetGoneIn:_unnamed into:dead];
+    if (named && ![named count]) [_named removeObjectForKey:[note name]];
+  }
   pthread_mutex_unlock(&_lock);
+  [dead release];
   // Both lists are in the order of registration: take the older of the two heads.
   for (NSUInteger i = 0, j = a; i < a || j < n;) {
     _APXObservation *o = j == n || (i < a && all[i]->_order < all[j]->_order) ? all[i++] : all[j++];

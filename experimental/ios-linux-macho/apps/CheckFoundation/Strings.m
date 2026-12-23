@@ -1,5 +1,81 @@
 #import "Check.h"
+// A text of what the rules for lines, words, sentences and composed characters look at.
+static NSMutableString *random_text(unsigned *seed, int pieces) {
+  static NSString *const pool[] = {@"a", @"Bc", @"1", @"23", @".", @",", @"'", @"\u2019", @":", @"-", @" ", @" ", @"\t",
+                                   @"\n", @"\r", @"\r\n", @"!", @"?", @"\"", @"\u2029", @"\u2028", @"é", @"\u0301",
+                                   @"\u200D", @"\U0001F468", @"\U0001F1E9", @"中", @"か", @"。", @"한"};
+  NSMutableString *s = [NSMutableString string];
+  while (pieces--) {
+    *seed = *seed * 1103515245u + 12345;
+    [s appendString:pool[(*seed >> 16) % (sizeof pool / sizeof *pool)]];
+  }
+  return s;
+}
+static NSArray *parts(NSString *s, NSRange r, NSStringEnumerationOptions options, NSUInteger most) {
+  NSMutableArray *out = [NSMutableArray array];
+  [s enumerateSubstringsInRange:r options:options usingBlock:^(NSString *part, NSRange at, NSRange around, BOOL *stop) {
+    [out addObject:F(@"%@ %@ %@", NSStringFromRange(at), NSStringFromRange(around), part)];
+    *stop = out.count == most;
+  }];
+  return out;
+}
+static void check_parts(void) {
+  unsigned seed = 1;
+  for (int i = 0; i < 1500; i++) @autoreleasepool {
+    NSString *s = random_text(&seed, i % 40);
+    NSStringEnumerationOptions kind = (NSStringEnumerationOptions)(i % 5) | (i % 2 ? NSStringEnumerationLocalized : 0);
+    NSRange all = NSMakeRange(0, s.length), r = i % 3 ? all : NSMakeRange(s.length / 3, s.length / 2);
+    NSArray *there = parts(s, r, kind, 0), *back = parts(s, r, kind | NSStringEnumerationReverse, 0);
+    SAME(back.reverseObjectEnumerator.allObjects, there);
+    if (there.count > 2) SAME(parts(s, r, kind, 2), [there subarrayWithRange:NSMakeRange(0, 2)]);
+    __block NSUInteger next = r.location, n = 0;  // what encloses the parts is the whole range, once
+    [s enumerateSubstringsInRange:r options:kind | NSStringEnumerationSubstringNotRequired
+                       usingBlock:^(NSString *part, NSRange at, NSRange around, BOOL *stop) {
+                         NSString *want = [s substringWithRange:at];
+                         SAME(F(@"%@ %@ %@", NSStringFromRange(at), NSStringFromRange(around), want), there[n++]);
+                         CHECK(!part && around.location == next && NSIntersectionRange(at, around).length == at.length);
+                         next = NSMaxRange(around);
+                       }];
+    INT(n, there.count);
+    if (n) INT(next, NSMaxRange(r));
+  }
+  SAME(parts(@"a\r\nb", NSMakeRange(2, 2), NSStringEnumerationByLines, 0),
+       (@[ @"{2, 0} {2, 1} ", @"{3, 1} {3, 1} b" ]));
+  SAME(parts(@"a.\r\nb", NSMakeRange(0, 3), NSStringEnumerationBySentences, 0), @[ @"{0, 3} {0, 3} a.\r" ]);
+  // The block may change what encloses the part: the enumeration goes on behind it.
+  NSMutableString *m = [NSMutableString stringWithString:@"Hello World, and  you"];
+  NSMutableArray *seen = [NSMutableArray array];
+  [m enumerateSubstringsInRange:NSMakeRange(0, m.length) options:NSStringEnumerationByWords
+                     usingBlock:^(NSString *word, NSRange at, NSRange around, BOOL *stop) {
+                       SAME([m substringWithRange:at], word);
+                       [seen addObject:word];
+                       [m replaceCharactersInRange:around withString:word];
+                     }];
+  SAME(seen, (@[ @"Hello", @"World", @"and", @"you" ]));
+  SAME(m, @"HelloWorldandyou");
+  [m setString:@"one\ntwo\n\nfour"];
+  [m enumerateSubstringsInRange:NSMakeRange(0, m.length) options:NSStringEnumerationByLines
+                     usingBlock:^(NSString *line, NSRange at, NSRange around, BOOL *stop) {
+                       [m insertString:@"> " atIndex:at.location];
+                     }];
+  SAME(m, @"> one\n> two\n> \n> four");
+  [m enumerateSubstringsInRange:NSMakeRange(0, m.length) options:NSStringEnumerationByWords | NSStringEnumerationReverse
+                     usingBlock:^(NSString *word, NSRange at, NSRange around, BOOL *stop) {
+                       [m replaceCharactersInRange:at withString:F(@"%lu", word.length)];
+                     }];
+  SAME(m, @"> 3\n> 3\n> \n> 4");
+  // Taking the words one by one costs no more than the text is long: a fraction of a second, not minutes.
+  NSString *book = [@"" stringByPaddingToLength:100000 withString:@"never more " startingAtIndex:0];
+  double start = NSProcessInfo.processInfo.systemUptime;
+  CFStringTokenizerRef t = CFStringTokenizerCreate(NULL, (__bridge CFStringRef)book, CFRangeMake(0, 100000),
+                                                   kCFStringTokenizerUnitWord, NULL);
+  int words = 0;
+  while (NSProcessInfo.processInfo.systemUptime < start + 20 && CFStringTokenizerAdvanceToNextToken(t)) words++;
+  INT(words, 18182);
+  CFRelease(t);
+}
 void check_strings(void) {
+  check_parts();
   SAME(@"abc", [NSString stringWithUTF8String:"abc"]);
   INT(@"a\u00e9\U0001F600".length, 4);
   INT(@"abc".hash, [NSMutableString stringWithString:@"abc"].hash);

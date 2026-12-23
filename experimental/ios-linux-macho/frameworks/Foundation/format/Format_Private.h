@@ -3,7 +3,20 @@
 #define APX_FORMAT_PRIVATE_H
 #import "Foundation/Foundation_Private.h"
 #include "LocaleData.h"
+#include <pthread.h>
 NS_ASSUME_NONNULL_BEGIN
+
+// ---- Threads ----
+// Several threads may use one formatter, and one of them may set something meanwhile. A method that starts with HOLD
+// has the formatter for itself until it returns or raises; those that it calls may say HOLD again.
+@interface NSFormatter () {
+ @package
+  pthread_mutex_t _apxLock;
+}
+@end
+NS_INLINE pthread_mutex_t *APXHold(pthread_mutex_t *lock) { pthread_mutex_lock(lock); return lock; }
+NS_INLINE void APXLetGo(pthread_mutex_t *_Nonnull *_Nonnull lock) { pthread_mutex_unlock(*lock); }
+#define HOLD pthread_mutex_t *held __attribute__((cleanup(APXLetGo), unused)) = APXHold(&_apxLock)
 
 // ---- Days and clock times ----
 #define UNIX_TO_REFERENCE 978307200LL  // seconds from 1970 to 2001

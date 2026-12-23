@@ -45,13 +45,17 @@ static const char *floats(const char *t, int *n, int *size, BOOL *ok) {
   APXTypeSize(t, NULL, &end);
   return end > t ? end : t + 1;
 }
+int APXFloatRegisters(const char *type, int *size) {
+  int n = 0;
+  BOOL ok = YES;
+  *size = 0;
+  floats(type, &n, size, &ok);
+  return ok && n <= 4 ? n : 0;
+}
 static Place place_of(const char *type) {
   Place p = {.text = type, .type = skip_qualifiers(type)};
   p.size = APXTypeSize(p.type, &p.align, NULL);
-  int n = 0, size = 0;
-  BOOL ok = YES;
-  floats(p.type, &n, &size, &ok);
-  if (ok && n && n <= 4) { p.fregs = n; p.fsize = size; }
+  p.fregs = APXFloatRegisters(p.type, &p.fsize);
   p.by_address = !p.fregs && *p.type == '{' && p.size > 16;
   return p;
 }

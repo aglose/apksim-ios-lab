@@ -215,14 +215,22 @@ static void set_by_method(id o, SEL sel, IMP imp, const char *t, id value) {
 @end
 
 // What -mutableArrayValueForKey: returns. It changes the property through its indexed accessors when it has them, else
-// by setting a changed copy, and tells observers which indexes changed.
+// by setting a changed copy; both read it through the getter, which may show something else than is kept. Without a
+// setter it reads and changes the object in the instance variable. Observers hear which indexes changed.
 @interface NSKeyValueMutableArray : NSMutableArray {
   @package
   id _target;
   NSString *_key;
+  Class _kind;  // NSMutableArray, or NSMutableOrderedSet: this is then the order of an NSKeyValueMutableOrderedSet
   SEL _insert, _remove, _replace;
 }
 @end
+// The collection in the instance variable of a key that has no setter, if it can be changed in place.
+static id variable(id target, NSString *key, Class kind) {
+  const Access *a = access_to([target class], key, YES);
+  id v = a && a->kind == IVAR && *a->type == '@' ? object_getIvar(target, a->ivar) : nil;
+  return [v isKindOfClass:kind] ? v : nil;
+}
 static void set_quietly(id target, NSString *key, id value) {  // by the class's own setter, past the observing one
   const Access *a = access_to([target class], key, YES);
   if (!a) [target setValue:value forUndefinedKey:key];
@@ -232,7 +240,7 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 }
 @implementation NSKeyValueMutableArray
 - (void)dealloc { [_target release]; [_key release]; [super dealloc]; }
-- (NSArray *)now { return [_target valueForKey:_key]; }
+- (NSArray *)now { return (_insert ? nil : variable(_target, _key, _kind)) ?: [_target valueForKey:_key]; }
 - (NSUInteger)count { return [[self now] count]; }
 - (id)objectAtIndex:(NSUInteger)i { return [[self now] objectAtIndex:i]; }
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
@@ -254,9 +262,10 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
   else if (sel && kind == NSKeyValueChangeRemoval) ((void (*)(id, SEL, NSUInteger))[self _apxOwn:sel])(_target, sel, i);
   else if (sel) ((void (*)(id, SEL, NSUInteger, id))[self _apxOwn:sel])(_target, sel, i, o);
   else {
-    NSMutableArray *copy = [NSMutableArray arrayWithArray:[self now] ?: @[]];
-    edit(copy);
-    set_quietly(_target, _key, copy);
+    id own = variable(_target, _key, _kind), copy = own ? nil : [[[self now] mutableCopy] autorelease];
+    if (!own && !copy) copy = [[[_kind alloc] init] autorelease];
+    edit(own ?: copy);
+    if (!own) set_quietly(_target, _key, copy);
   }
   if (tell) [_target didChange:kind valuesAtIndexes:set forKey:_key];
 }
@@ -270,6 +279,12 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
             object:nil];
 }
 - (void)replaceObjectAtIndex:(NSUInteger)i withObject:(id)o {
+  if (_insert && !_replace) {  // the accessor for it is optional
+    [[o retain] autorelease];
+    [self removeObjectAtIndex:i];
+    [self insertObject:o atIndex:i];
+    return;
+  }
   [self _apxChange:NSKeyValueChangeReplacement at:i by:^(NSMutableArray *a) { [a replaceObjectAtIndex:i withObject:o]; }
             direct:_replace
             object:o];
@@ -284,7 +299,7 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
 @end
 @implementation NSKeyValueMutableSet
 - (void)dealloc { [_target release]; [_key release]; [super dealloc]; }
-- (NSSet *)now { return [_target valueForKey:_key]; }
+- (NSSet *)now { return (_add ? nil : variable(_target, _key, [NSMutableSet class])) ?: [_target valueForKey:_key]; }
 - (NSUInteger)count { return [[self now] count]; }
 - (id)member:(id)o { return [[self now] member:o]; }
 - (NSEnumerator *)objectEnumerator { return [[self now] objectEnumerator]; }
@@ -294,15 +309,67 @@ static void set_quietly(id target, NSString *key, id value) {  // by the class's
   if (tell) [_target willChangeValueForKey:_key withSetMutation:kind usingObjects:objects];
   if (sel) ((void (*)(id, SEL, id))class_getMethodImplementation([_target class], sel))(_target, sel, o);
   else {
-    NSMutableSet *copy = [NSMutableSet setWithSet:[self now] ?: [NSSet set]];
-    if (kind == NSKeyValueUnionSetMutation) [copy addObject:o];
-    else [copy removeObject:o];
-    set_quietly(_target, _key, copy);
+    NSMutableSet *own = variable(_target, _key, [NSMutableSet class]);
+    NSMutableSet *set = own ?: [NSMutableSet setWithSet:[self now] ?: [NSSet set]];
+    if (kind == NSKeyValueUnionSetMutation) [set addObject:o];
+    else [set removeObject:o];
+    if (!own) set_quietly(_target, _key, set);
   }
   if (tell) [_target didChangeValueForKey:_key withSetMutation:kind usingObjects:objects];
 }
 - (void)addObject:(id)o { [self _apxChange:NSKeyValueUnionSetMutation object:o direct:_add]; }
 - (void)removeObject:(id)o { [self _apxChange:NSKeyValueMinusSetMutation object:o direct:_remove]; }
+@end
+// An ordered set keeps an array and a set of its members. Here the array is a proxy, which makes the changes, and the
+// set only says what the property has.
+@interface _APXKeyedMembers : NSMutableSet {
+  @package
+  NSKeyValueMutableArray *_order;
+}
+@end
+@implementation _APXKeyedMembers
+- (void)dealloc { [_order release]; [super dealloc]; }
+- (NSUInteger)count { return [_order count]; }
+- (id)member:(id)o {
+  NSUInteger i = o ? [[_order now] indexOfObject:o] : NSNotFound;
+  return i == NSNotFound ? nil : [_order objectAtIndex:i];
+}
+- (NSEnumerator *)objectEnumerator { return [_order objectEnumerator]; }
+- (void)addObject:(id)o {}
+- (void)removeObject:(id)o {}
+@end
+@interface NSKeyValueMutableOrderedSet : NSMutableOrderedSet
+@end
+@implementation NSKeyValueMutableOrderedSet
+- (id)_initApxWithOrder:(NSKeyValueMutableArray *)order {
+  if (!(self = [super init])) return nil;
+  _APXKeyedMembers *members = [[_APXKeyedMembers alloc] init];
+  members->_order = [order retain];
+  [self _apxKeepOrder:order members:members];
+  [members release];
+  return self;
+}
+// Nothing may be there twice, not even for a moment, so objects move by leaving first.
+- (void)exchangeObjectAtIndex:(NSUInteger)i withObjectAtIndex:(NSUInteger)j {
+  if (i == j) return;
+  NSUInteger low = MIN(i, j), high = MAX(i, j);
+  id a = [[[self objectAtIndex:low] retain] autorelease], b = [[[self objectAtIndex:high] retain] autorelease];
+  [self removeObjectAtIndex:high];
+  [self removeObjectAtIndex:low];
+  [self insertObject:b atIndex:low];
+  [self insertObject:a atIndex:high];
+}
+- (void)sortUsingComparator:(NSComparator NS_NOESCAPE)c {
+  NSUInteger to = 0;
+  for (id o in [self sortedArrayUsingComparator:c]) {
+    NSUInteger from = [self indexOfObject:o];
+    if (from != to) {
+      [self removeObjectAtIndex:from];
+      [self insertObject:o atIndex:to];
+    }
+    to++;
+  }
+}
 @end
 
 static id collection_proxy(id o, const Access *a) {
@@ -359,12 +426,13 @@ static void __attribute__((noreturn)) undefined(id self, NSString *key, const ch
   if (!has(object_getClass(self), sel)) return YES;
   return ((BOOL(*)(id, SEL, id *, NSError **))objc_msgSend)(self, sel, value, error);
 }
-- (NSMutableArray *)mutableArrayValueForKey:(NSString *)key {
+static NSKeyValueMutableArray *array_proxy(id o, NSString *key, Class kind) {
   NSKeyValueMutableArray *p = [[[NSKeyValueMutableArray alloc] init] autorelease];
   const char *k = [key UTF8String];
-  Class c = object_getClass(self);
-  p->_target = [self retain];
+  Class c = object_getClass(o);
+  p->_target = [o retain];
   p->_key = [key copy];
+  p->_kind = kind;
   SEL insert = selector("insertObject:in", k, YES, "AtIndex:"),
       remove = selector("removeObjectFrom", k, YES, "AtIndex:");
   SEL replace = selector("replaceObjectIn", k, YES, "AtIndex:withObject:");
@@ -374,6 +442,9 @@ static void __attribute__((noreturn)) undefined(id self, NSString *key, const ch
     if (has(c, replace)) p->_replace = replace;
   }
   return p;
+}
+- (NSMutableArray *)mutableArrayValueForKey:(NSString *)key {
+  return array_proxy(self, key, [NSMutableArray class]);
 }
 - (NSMutableSet *)mutableSetValueForKey:(NSString *)key {
   NSKeyValueMutableSet *p = [[[NSKeyValueMutableSet alloc] init] autorelease];
@@ -386,8 +457,8 @@ static void __attribute__((noreturn)) undefined(id self, NSString *key, const ch
   return p;
 }
 - (NSMutableOrderedSet *)mutableOrderedSetValueForKey:(NSString *)key {
-  APXGap(self, _cmd, "changes to the returned set do not reach the property");
-  return [[[self valueForKey:key] mutableCopy] autorelease];
+  NSKeyValueMutableArray *order = array_proxy(self, key, [NSMutableOrderedSet class]);
+  return [[[NSKeyValueMutableOrderedSet alloc] _initApxWithOrder:order] autorelease];
 }
 static BOOL split(NSString *path, NSString **first, NSString **rest) {
   NSRange dot = [path rangeOfString:@"." options:NSLiteralSearch];
@@ -419,6 +490,11 @@ static BOOL split(NSString *path, NSString **first, NSString **rest) {
   NSString *first, *rest;
   return split(path, &first, &rest) ? [[self valueForKey:first] mutableSetValueForKeyPath:rest]
                                     : [self mutableSetValueForKey:path];
+}
+- (NSMutableOrderedSet *)mutableOrderedSetValueForKeyPath:(NSString *)path {
+  NSString *first, *rest;
+  return split(path, &first, &rest) ? [[self valueForKey:first] mutableOrderedSetValueForKeyPath:rest]
+                                    : [self mutableOrderedSetValueForKey:path];
 }
 - (id)valueForUndefinedKey:(NSString *)key { undefined(self, key, "valueForUndefinedKey:"); }
 - (void)setValue:(id)value forUndefinedKey:(NSString *)key { undefined(self, key, "setValue:forUndefinedKey:"); }

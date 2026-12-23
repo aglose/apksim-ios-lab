@@ -455,6 +455,13 @@ static void save_defaults(void) {
   ObjcClass *d = objc_lookUpClass("NSUserDefaults");
   if (d) ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("standardUserDefaults")), sel_registerName("synchronize"));
 }
+static void tell_stores(const char *what) {  // a class method that those who keep a file of the container in memory have for cmd_import
+  static const char *const stores[] = {"NSUserDefaults", "NSHTTPCookieStorage"};
+  for (size_t i = 0; i < sizeof stores / sizeof *stores; i++) {
+    ObjcClass *c = objc_lookUpClass(stores[i]);
+    if (c) ((id (*)(id, SEL))objc_msgSend)(c, sel_registerName(what));
+  }
+}
 static const char *const container[] = {"Documents", "Library", "tmp", NULL};
 static int make_container(const char *data) {  // the folders that iOS gives every app
   static const char *const dirs[] = {"Documents", "Library/Preferences", "Library/Caches",
@@ -483,10 +490,13 @@ static char *cmd_import(char *raw, int argc, char **argv) {
   const char *path = raw + strcspn(raw, " \t"), *data = apx_param("dataDir");
   path += strspn(path, " \t");
   if (!*path) return strdup("error: usage: import-data FILE.zip");
+  tell_stores("_apxHoldFiles");
   char *err = apx_unzip_dirs(path, data, container);
-  if (!err) make_container(data);  // an export has no caches
-  ObjcClass *d = objc_lookUpClass("NSUserDefaults");
-  if (d && !err) ((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("resetStandardUserDefaults"));
+  if (!err) {
+    make_container(data);  // an export has no caches
+    tell_stores("_apxLoadFiles");
+  }
+  tell_stores("_apxLetGoOfFiles");
   char *r = err ? say("error: %s", err) : strdup("ok");
   free(err);
   return r;

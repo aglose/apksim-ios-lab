@@ -11,17 +11,15 @@ typedef struct { char name[64]; Rule *rules; int count; } RuleSet;
 typedef struct { RuleSet *sets; int count; int loc; } Rules;
 
 static const Rules *load_rules(int loc, const char *key) {
-  static struct { int loc; char kind; Rules rules; } cache[16];
-  static int used;
+  static Rules *cache[2];  // of each locale, read once and kept: other threads may be spelling with them
   @synchronized([NSNumberFormatter class]) {
-    for (int i = 0; i < used; i++)
-      if (cache[i].loc == loc && cache[i].kind == key[2]) return cache[i].rules.count ? &cache[i].rules : NULL;
-    if (used == 16) used = 0;
+    Rules **kind = &cache[key[2] == 'o'];
+    if (!*kind) *kind = calloc(apx_locale_count, sizeof(Rules));
+    Rules *r = &(*kind)[loc];
+    if (r->count) return r;
     const char *source = APXLoc(loc, key);
-    Rules *r = &cache[used].rules;
-    cache[used].loc = loc, cache[used].kind = key[2], used++;
-    *r = (Rules){NULL, 0, loc};
     if (!source) return NULL;
+    r->loc = loc;
     char *text = strdup(source);  // the bodies point into it
     for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
       if (*line == '%') {

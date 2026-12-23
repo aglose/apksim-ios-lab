@@ -7,6 +7,29 @@
 @implementation Listener
 - (void)hear:(NSNotification *)n { self.heard++; self.last = n; }
 @end
+static void check_gone_observers(void) {
+  NSNotificationCenter *c = [NSNotificationCenter new];
+  Listener *l = [Listener new];
+  NSObject *sender = [NSObject new];
+  [c addObserver:l selector:@selector(hear:) name:@"N" object:nil];
+  @autoreleasepool {
+    for (int i = 0; i < 2000; i++) {
+      Listener *gone = [Listener new];
+      [c addObserver:gone selector:@selector(hear:) name:@"N" object:i & 1 ? sender : nil];
+      [c addObserver:gone selector:@selector(hear:) name:i & 2 ? @"M" : nil object:nil];
+    }
+  }
+  [c addObserver:l selector:@selector(hear:) name:@"N" object:nil];
+  NSDictionary<NSString *, NSArray *> *named = [c valueForKey:@"named"];
+  NSArray *unnamed = [c valueForKey:@"unnamed"];
+  CHECK(named[@"N"].count == 2002 && named[@"M"].count == 1000 && unnamed.count == 1000);
+  [c postNotificationName:@"N" object:nil];
+  CHECK(l.heard == 2 && named[@"N"].count == 2 && named[@"M"].count == 1000 && unnamed.count == 0);
+  [c postNotificationName:@"M" object:nil];
+  CHECK(l.heard == 2 && !named[@"M"]);
+  [c removeObserver:l];
+  INT(named.count, 0);
+}
 void check_notifications(void) {
   NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
   Listener *l = [Listener new];
@@ -36,6 +59,7 @@ void check_notifications(void) {
   INT(blocks, 1);
   @autoreleasepool { [c addObserver:[Listener new] selector:@selector(hear:) name:@"N" object:nil]; }
   [c postNotificationName:@"N" object:nil];  // the observer is gone
+  check_gone_observers();
   [c addObserver:l selector:@selector(hear:) name:@"Q" object:nil];
   l.heard = 0;
   NSNotification *q = [NSNotification notificationWithName:@"Q" object:one];
@@ -221,6 +245,32 @@ void check_defaults(void) {
   [suite setObject:@"shared" forKey:@"in suite"];
   SAME([[[NSUserDefaults alloc] initWithSuiteName:@"group.check"] objectForKey:@"in suite"], @"shared");
   SAME([d objectForKey:@"in suite"], nil);
+  [d addSuiteNamed:@"group.check"];
+  SAME([d objectForKey:@"in suite"], @"shared");
+  dispatch_apply(4, dispatch_get_global_queue(0, 0), ^(size_t i) {
+    NSString *name = i ? F(@"group.check.%zu", i) : @"group.check";
+    for (int k = 0; k < 2000; k++) @autoreleasepool {
+      if (!i) SAME([d objectForKey:@"in suite"], @"shared");
+      else [d addSuiteNamed:name], [d removeSuiteNamed:name];
+    }
+  });
+  [d removeSuiteNamed:@"group.check"];
+  SAME([d objectForKey:@"in suite"], nil);
+  // A reset saves what was just set, and then reads the files again.
+  [d setObject:@"just set" forKey:@"fresh"];
+  [NSUserDefaults resetStandardUserDefaults];
+  d = NSUserDefaults.standardUserDefaults;
+  SAME([d stringForKey:@"fresh"], @"just set");
+  SAME([d stringForKey:@"AppleLocale"], NSLocale.currentLocale.localeIdentifier);
+  CHECK([d stringArrayForKey:@"AppleLanguages"].count > 0);
+  NSString *file = [NSHomeDirectory()
+      stringByAppendingPathComponent:F(@"Library/Preferences/%@.plist", NSBundle.mainBundle.bundleIdentifier)];
+  NSMutableDictionary *saved = [NSMutableDictionary dictionaryWithContentsOfFile:file];
+  SAME(saved[@"fresh"], @"just set");
+  saved[@"fresh"] = @"put there";
+  CHECK([saved writeToFile:file atomically:YES]);
+  [NSUserDefaults resetStandardUserDefaults];
+  SAME([NSUserDefaults.standardUserDefaults stringForKey:@"fresh"], @"put there");
   NSMutableArray *list = [NSMutableArray arrayWithObject:@1];
   [d setObject:list forKey:@"list"];
   [list addObject:@2];

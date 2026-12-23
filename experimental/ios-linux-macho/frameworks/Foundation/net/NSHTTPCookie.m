@@ -230,16 +230,27 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
   dispatch_once(&once, ^{
     shared = [[self alloc] _initApxInMemory];
     shared->_file = [APXDataDir() stringByAppendingPathComponent:@"Library/Cookies/Cookies.plist"];
-    NSData *d = [NSData dataWithContentsOfFile:shared->_file];
-    NSArray *saved = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
-    if (![saved isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *p in saved) {
-      NSHTTPCookie *c = [p isKindOfClass:[NSDictionary class]] ? [NSHTTPCookie cookieWithProperties:p] : nil;
-      if (c && c.expiresDate.timeIntervalSinceNow > 0) [shared->_cookies addObject:c];
-    }
+    [shared _apxLoad];
   });
   return shared;
 }
+- (void)_apxLoad {
+  NSData *d = [NSData dataWithContentsOfFile:_file];
+  NSArray *saved = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
+  [_cookies removeAllObjects];
+  if (![saved isKindOfClass:[NSArray class]]) return;
+  for (NSDictionary *p in saved) {
+    NSHTTPCookie *c = [p isKindOfClass:[NSDictionary class]] ? [NSHTTPCookie cookieWithProperties:p] : nil;
+    if (c && c.expiresDate.timeIntervalSinceNow > 0) [_cookies addObject:c];
+  }
+}
+// For the host's import-data, as in NSUserDefaults: each change writes the whole list, and would put the old one back.
++ (void)_apxHoldFiles { objc_sync_enter(self.sharedHTTPCookieStorage); }
++ (void)_apxLoadFiles {
+  [self.sharedHTTPCookieStorage _apxLoad];
+  [self.sharedHTTPCookieStorage _apxTell];
+}
++ (void)_apxLetGoOfFiles { objc_sync_exit(self.sharedHTTPCookieStorage); }
 + (NSHTTPCookieStorage *)sharedCookieStorageForGroupContainerIdentifier:(NSString *)identifier { return self.sharedHTTPCookieStorage; }
 - (instancetype)_initApxInMemory {
   if ((self = [super init])) {
@@ -259,6 +270,9 @@ static BOOL domainMatches(NSString *host, NSString *domain) {
                                                   error:NULL];
     [d writeToFile:_file atomically:YES];
   }
+  [self _apxTell];
+}
+- (void)_apxTell {
   dispatch_async(dispatch_get_main_queue(), ^{
     [NSNotificationCenter.defaultCenter postNotificationName:NSHTTPCookieManagerCookiesChangedNotification object:self];
   });

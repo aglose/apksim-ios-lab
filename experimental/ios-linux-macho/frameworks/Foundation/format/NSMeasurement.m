@@ -86,6 +86,7 @@
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p> %@", [self class], self, _symbol]; }
 @end
 
+static const char *name_of(NSDimension *unit);
 @implementation NSDimension
 - (instancetype)initWithSymbol:(NSString *)symbol converter:(NSUnitConverter *)converter {
   if (!(self = [super initWithSymbol:symbol])) return nil;
@@ -96,8 +97,10 @@
   return [self initWithSymbol:symbol converter:[[NSUnitConverterLinear alloc] initWithCoefficient:1]];
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  return [self initWithSymbol:[coder decodeObjectOfClass:[NSString class] forKey:@"NS.symbol"]
+  self = [self initWithSymbol:[coder decodeObjectOfClass:[NSString class] forKey:@"NS.symbol"]
                     converter:[coder decodeObjectOfClass:[NSUnitConverter class] forKey:@"NS.converter"]];
+  if (self) _cldr = name_of(self);
+  return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
   [super encodeWithCoder:coder];
@@ -117,16 +120,15 @@
 - (NSUInteger)hash { return _symbol.hash; }
 @end
 
+static NSUnitConverter *converter_for(Class cls, double factor, double constant) {
+  if (cls != [NSUnitFuelEfficiency class] || factor == 1)
+    return [[NSUnitConverterLinear alloc] initWithCoefficient:factor constant:constant];
+  NSUnitConverterReciprocal *r = [NSUnitConverterReciprocal new];
+  r.reciprocal = factor;
+  return r;
+}
 static id apx_unit(Class cls, NSString *symbol, double factor, double constant, const char *cldr) {
-  NSUnitConverter *converter;
-  if (cls == [NSUnitFuelEfficiency class] && factor != 1) {
-    NSUnitConverterReciprocal *r = [NSUnitConverterReciprocal new];
-    r.reciprocal = factor;
-    converter = r;
-  } else {
-    converter = [[NSUnitConverterLinear alloc] initWithCoefficient:factor constant:constant];
-  }
-  NSDimension *unit = [[cls alloc] initWithSymbol:symbol converter:converter];
+  NSDimension *unit = [[cls alloc] initWithSymbol:symbol converter:converter_for(cls, factor, constant)];
   unit->_cldr = cldr;
   return unit;
 }
@@ -137,7 +139,26 @@ static id apx_unit(Class cls, NSString *symbol, double factor, double constant, 
     dispatch_once(&once, ^{ unit = apx_unit([cls class], symbol, factor, constant, cldr); }); \
     return unit; \
   }
+typedef struct {
+  NSString *__unsafe_unretained cls, *__unsafe_unretained symbol;
+  double factor, constant;
+  const char *cldr;
+} NamedUnit;
 #include "Units.inc"
+// The CLDR name of a unit that equals one of Foundation's. An app's own unit may have the same symbol, but another
+// converter.
+static const char *name_of(NSDimension *unit) {
+  Class cls = [unit class];
+  NSString *name = NSStringFromClass(cls);
+  for (size_t i = 0; i < sizeof named_units / sizeof *named_units; i++) {
+    const NamedUnit *u = &named_units[i];
+    if ([u->symbol isEqualToString:unit->_symbol] && [u->cls isEqualToString:name] &&
+        [converter_for(cls, u->factor, u->constant) isEqual:unit->_converter])
+      return u->cldr;
+  }
+  BOOL millimoles = cls == [NSUnitConcentrationMass class] && [unit->_symbol isEqualToString:@"mmol/L"];
+  return millimoles ? "millimole-per-liter" : NULL;  // whose factor depends on the substance
+}
 
 const char *APXUnitName(NSUnit *unit) {
   return [unit isKindOfClass:[NSDimension class]] ? ((NSDimension *)unit)->_cldr : NULL;

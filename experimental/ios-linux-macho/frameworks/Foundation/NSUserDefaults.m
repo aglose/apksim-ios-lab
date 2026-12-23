@@ -127,6 +127,21 @@ static NSString *app_domain(void) {
 }
 static NSUserDefaults *standard;
 static NSMutableDictionary *registered, *arguments, *volatiles;
+static void add_system_values(void) {  // what the system's own settings put into the global domain
+  const char *loc = apx_param("locale");
+  NSString *locale = [NSString stringWithUTF8String:loc && *loc ? loc : "en_US"];
+  NSString *language = [locale stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
+  NSMutableDictionary *global = domain(NSGlobalDomain)->_values;
+  [global setObject:locale forKey:@"AppleLocale"];
+  [global setObject:@[language] forKey:@"AppleLanguages"];
+}
+static void load_all(BOOL drop) {  // reads the files again; drop: also of domains with values that are not saved
+  for (NSString *name in domains) {
+    _APXDomain *d = [domains objectForKey:name];
+    if (drop || !d->_dirty) [d load];
+  }
+  add_system_values();
+}
 + (void)initialize {
   if (self != [NSUserDefaults class]) return;
   domain(app_domain());
@@ -146,22 +161,26 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
     [arguments setObject:value forKey:[key substringFromIndex:1]];
     i++;
   }
-  // What the system's own settings put into the global domain.
-  const char *loc = apx_param("locale");
-  NSString *locale = [NSString stringWithUTF8String:loc && *loc ? loc : "en_US"];
-  NSString *language = [locale stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
-  NSMutableDictionary *global = domain(NSGlobalDomain)->_values;
-  [global setObject:locale forKey:@"AppleLocale"];
-  [global setObject:@[language] forKey:@"AppleLanguages"];
+  add_system_values();
 }
 + (NSUserDefaults *)standardUserDefaults {
   @synchronized(self) { if (!standard) standard = [[self alloc] init]; }
   return standard;
 }
-// The files may have been replaced: the next read is from them.
+// What was set and not saved yet is saved first. Then the values are read again, as the files may have been replaced; a
+// domain that could not be saved keeps those it has.
 + (void)resetStandardUserDefaults {
-  @synchronized(domains) { for (NSString *name in domains) [(_APXDomain *)[domains objectForKey:name] load]; }
+  @synchronized(domains) {
+    save_all();
+    load_all(NO);
+  }
 }
+// For the host's import-data, which puts other files in the place of all domains'. It does so between _apxHoldFiles and
+// _apxLetGoOfFiles, while no thread can read or save values. What was not saved yet belongs to the data that goes, so
+// _apxLoadFiles drops it.
++ (void)_apxHoldFiles { objc_sync_enter(domains); }
++ (void)_apxLoadFiles { load_all(YES); }
++ (void)_apxLetGoOfFiles { objc_sync_exit(domains); }
 - (id)init { return [self initWithSuiteName:nil]; }
 - (id)initWithSuiteName:(NSString *)suite {
   if ([suite isEqualToString:NSGlobalDomain] || [suite isEqualToString:app_domain()]) {
@@ -256,8 +275,12 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
 - (void)registerDefaults:(NSDictionary *)d {
   @synchronized(domains) { [registered addEntriesFromDictionary:d]; }
 }
-- (void)addSuiteNamed:(NSString *)name { if (![_suites containsObject:name]) [_suites addObject:name]; }
-- (void)removeSuiteNamed:(NSString *)name { [_suites removeObject:name]; }
+- (void)addSuiteNamed:(NSString *)name {
+  @synchronized(domains) { if (![_suites containsObject:name]) [_suites addObject:name]; }
+}
+- (void)removeSuiteNamed:(NSString *)name {
+  @synchronized(domains) { [_suites removeObject:name]; }
+}
 - (NSDictionary *)dictionaryRepresentation {
   @synchronized(domains) {
     NSMutableDictionary *d = [[registered mutableCopy] autorelease];

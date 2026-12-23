@@ -365,6 +365,12 @@ STORED
   }
   return self;
 }
+- (void)_apxKeepOrder:(NSMutableArray *)order members:(NSMutableSet *)members {
+  [_order autorelease];
+  [_members autorelease];
+  _order = [order retain];
+  _members = [members retain];
+}
 - (void)dealloc { [_order release]; [_members release]; [super dealloc]; }
 - (NSUInteger)count { return [_order count]; }
 - (id)objectAtIndex:(NSUInteger)i {
