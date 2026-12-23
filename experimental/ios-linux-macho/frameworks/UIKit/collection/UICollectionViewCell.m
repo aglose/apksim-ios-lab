@@ -48,7 +48,8 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
   if (old == a || [old isEqual:a]) return;
   self.hidden = a->_hidden;
   self.alpha = a->_alpha;
-  if (a->_turned || (old && old->_turned) || !CATransform3DIsIdentity(self.transform3D)) self.transform3D = a->_transform3D;
+  if (a->_turned || (old && old->_turned) || !CATransform3DIsIdentity(self.transform3D))
+    self.transform3D = a->_transform3D;
   [self applyLayoutAttributes:a];
 }
 @end
@@ -81,7 +82,8 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
       content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
       if (content.superview != self) [self addSubview:content];
     }
-    UIView *back = [c decodeObjectForKey:@"UIBackgroundView"], *lit = [c decodeObjectForKey:@"UISelectedBackgroundView"];
+    UIView *back = [c decodeObjectForKey:@"UIBackgroundView"],
+           *lit = [c decodeObjectForKey:@"UISelectedBackgroundView"];
     if (back) self.backgroundView = back;
     if (lit) self.selectedBackgroundView = lit;
   }
@@ -105,7 +107,8 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
               verticalFittingPriority:(UILayoutPriority)down {
   [self _apxConfigure];
   UIView *v = apx_has_constraints(self) ? nil : _contentView;
-  if (!v) return [super systemLayoutSizeFittingSize:size withHorizontalFittingPriority:across verticalFittingPriority:down];
+  if (!v)
+    return [super systemLayoutSizeFittingSize:size withHorizontalFittingPriority:across verticalFittingPriority:down];
   return [v systemLayoutSizeFittingSize:size withHorizontalFittingPriority:across verticalFittingPriority:down];
 }
 

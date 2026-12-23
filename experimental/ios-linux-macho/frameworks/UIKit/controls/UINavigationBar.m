@@ -338,6 +338,9 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UINavigationItem *item = self.topItem;
   UINavigationBarAppearance *look = [self _apxAppearance];
   UIEdgeInsets safe = self.safeAreaInsets;
+  // Right to left, everything is placed as from left to right in a bar seen in a mirror, and turned over at the end.
+  BOOL rtl = apx_right_to_left(self);
+  if (rtl) safe = UIEdgeInsetsMake(safe.top, safe.right, safe.bottom, safe.left);
   // The background reaches up under the status bar.
   CGPoint origin = [self convertPoint:CGPointZero toView:nil];
   double up = _inSheet                                                                                ? 0
@@ -361,10 +364,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     [self addSubview:_promptLabel];
   }
   _promptLabel.text = item.prompt;
-  _promptLabel.frame = CGRectMake(16, 6, b.size.width - 32, prompt ? 18 : 0);
+  double side = apx_side_margin(b.size.width);
+  _promptLabel.frame = CGRectMake(side, 6, b.size.width - 2 * side, prompt ? 18 : 0);
 
   NSMutableSet<UIView *> *now = [NSMutableSet set];
-  double left = CGRectGetMinX(area) + 16, right = CGRectGetMaxX(area) - 16;
+  double left = CGRectGetMinX(area) + side, right = CGRectGetMaxX(area) - side;
   NSArray<UIBarButtonItem *> *lefts = item.leftBarButtonItems, *rights = item.rightBarButtonItems;
   right = apx_place_items(self, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
   BOOL back = _items.count > 1 && !item.hidesBackButton && (!lefts.count || item.leftItemsSupplementBackButton);
@@ -373,8 +377,8 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     UIButton *button = [self _apxBackButton:look room:MAX(44, (area.size.width - title_width) / 2 - 8)];
     CGSize size = button.intrinsicContentSize;
     button.frame = CGRectMake(CGRectGetMinX(area) + 8, CGRectGetMidY(area) - 22, MAX(size.width, 44), 44);
-    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    button.titleEdgeInsets = UIEdgeInsetsMake(0, 2, 0, -2);
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    button.titleEdgeInsets = rtl ? UIEdgeInsetsMake(0, -2, 0, 2) : UIEdgeInsetsMake(0, 2, 0, -2);
     if (button.superview != self) [self addSubview:button];
     [now addObject:button];
     left = CGRectGetMaxX(button.frame) + 8;
@@ -388,10 +392,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UIView *title = item.titleView;
   if (title) {
     CGSize size = title.bounds.size;
-    if (!title.translatesAutoresizingMaskIntoConstraints || size.width <= 0) {
+    if ([title isKindOfClass:[UISearchBar class]]) {  // fills what the buttons leave
+      size = CGSizeMake(right - left, title.intrinsicContentSize.height);
+    } else if (!title.translatesAutoresizingMaskIntoConstraints || size.width <= 0) {
       CGSize fit = [title systemLayoutSizeFittingSize:UILayoutFittingCompressedSize], own = title.intrinsicContentSize;
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
-      if ([title isKindOfClass:[UISearchBar class]]) size.width = right - left;
     }
     size.width = MIN(size.width, MAX(0, right - left - 16)), size.height = MIN(size.height, row);
     double x = MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width));
@@ -428,8 +433,13 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     double top = CGRectGetMaxY(area);
     _largeClip.frame = CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top));
     _largeLabel.frame =
-        CGRectMake(safe.left + 16, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 32, 41);
+        CGRectMake(safe.left + side, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 2 * side, 41);
     _largeClip.hidden = full <= 0 || large < 26 || !item.title.length;
+  }
+  if (rtl) {
+    for (UIView *view in now) view.center = CGPointMake(b.size.width - view.center.x, view.center.y);
+    _titleLabel.center = CGPointMake(b.size.width - _titleLabel.center.x, _titleLabel.center.y);
+    _largeLabel.center = CGPointMake(b.size.width - _largeLabel.center.x, _largeLabel.center.y);
   }
   for (UIView *view in _placed)
     if (![now containsObject:view] && view.superview == self) [view removeFromSuperview];

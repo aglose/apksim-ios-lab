@@ -53,7 +53,8 @@ typedef struct {
   double _shadowKey[8];
   CGPoint _shadowOrigin;
   unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1,
-      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1;
+      _committed : 1, _isMask : 1, _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,
+      _movesFirst : 1;  // setFrame: is between the position and the bounds
 }
 // Draws what a subclass shows in place of (or over) contents, in the layer's own coordinates.
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;
@@ -208,5 +209,5 @@ void ApxScreenSize(int *width, int *height, double *scale);
 - (BOOL)_apxDrawsLayer;  // drawRect: or a layer delegate drawing method is implemented by the class
 @end
 extern BOOL ApxViewAnimationActive;  // inside an animation block
-void ApxViewLayerGeometryChanged(id view, CGRect oldBounds, BOOL boundsChanged);
+void ApxViewLayerGeometryChanged(id view, CALayer *layer, CGRect oldBounds, BOOL boundsChanged);  // any layer a view is the delegate of
 #endif

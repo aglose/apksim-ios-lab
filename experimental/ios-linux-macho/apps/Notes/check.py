@@ -128,11 +128,13 @@ def list_and_search(app):
 
 def pin_and_reorder(app):
     pinned = ["Zürich trip", "Books to read", "Groceries"]
+    top = app.wait_text("Today").rect[1]
     for name in pinned:
         slide(app, name, 200)
         app.tap_text("Pin")
         app.no_text("Pin")
-    app.wait_text("Pinned")
+    app.settle()
+    app.expect(app.wait_text("Pinned").rect[1] == top, "the new first section is not at the top of the list")
     app.no_text("Previous 7 Days")  # its only note moved
     app.expect(order(app, SAMPLES) == pinned + ["Café ideas", "Call the plumber"], f"pinned first: {order(app, SAMPLES)}")
 

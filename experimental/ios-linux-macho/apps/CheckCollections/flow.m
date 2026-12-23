@@ -63,7 +63,8 @@ void check_flow(void) {
   RECT(at(v, 2, 0), 10, 315, 50, 50);
   REAL(v.contentSize.height, 400);
   INT([v visibleSupplementaryViewsOfKind:UICollectionElementKindSectionHeader].count, 3);
-  SAME(((Header *)[v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(2, 0)]).label.text,
+  SAME(((Header *)[v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(2, 0)])
+           .label.text,
        @"UICollectionElementKindSectionHeader 2");
   done(v);
 
@@ -108,11 +109,14 @@ void check_flow(void) {
   CHECK([v.subviews indexOfObject:h] > [v.subviews indexOfObject:[v cellForItemAtIndexPath:P(0, 1)]]);
   v.contentOffset = CGPointMake(0, 520);  // the section ends at 540
   [v layoutIfNeeded];
-  RECT([v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(0, 0)].frame, 0, 500, 320, 40);
-  RECT([v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(1, 0)].frame, 0, 540, 320, 40);
+  RECT([v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(0, 0)].frame, 0, 500, 320,
+       40);
+  RECT([v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(1, 0)].frame, 0, 540, 320,
+       40);
   v.contentOffset = CGPointZero;
   [v layoutIfNeeded];
-  RECT([v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(0, 0)].frame, 0, 0, 320, 40);
+  RECT([v supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:P(0, 0)].frame, 0, 0, 320,
+       40);
   done(v);
 
   // Cells that say how large they are.

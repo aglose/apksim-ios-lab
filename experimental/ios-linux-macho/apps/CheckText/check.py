@@ -83,7 +83,7 @@ def docked(app):
     app.settle()
     up, text = node(app, "dock").rect, node(app, "docked").rect
     app.expect(up[3] < height - 400 and up[3] - text[3] == 16, f"on the keyboard: {up}, {text}")
-    app.type("enough words to need a second line in here")
+    app.type("more words than fit beside each other, so that a second line is needed")
     app.settle()
     high = node(app, "dock").rect
     app.expect(high[3] == up[3] and high[1] < up[1] - 36, f"grown upwards: {high}, was {up}")
@@ -92,12 +92,23 @@ def docked(app):
     app.settle()
     low = node(app, "dock").rect
     app.expect(low[3] == height, f"back at the edge: {low}")
-    app.tap_text("Present")
-    app.wait_text("Above")
-    app.settle()
-    app.expect(not node(app, "dock"), "the dock stays while something is presented")
-    app.tap_text("Fine")
-    app.wait_for("the dock to come back", lambda: node(app, "dock"))
+
+    def high():
+        a, b, c, d = node(app, "docked").rect
+        return d - b
+    before = high()
+    for start in ("the keyboard", "the edge"):  # on the keyboard the dock is lower, without the home indicator's part
+        if start == "the keyboard":
+            app.tap_node(node(app, "docked"))
+            app.settle()
+        app.tap_text("Present")
+        app.wait_text("Above")
+        app.settle()
+        app.expect(not node(app, "dock"), "the dock stays while something is presented")
+        app.tap_text("Fine")
+        app.wait_for("the dock to come back", lambda: node(app, "dock"))
+        app.settle()
+        app.expect(high() == before, f"presented from {start}, the text is {high()} high afterwards, was {before}")
 
 
 def links(app):
@@ -134,6 +145,20 @@ def fruit(app):
     app.settle()
     app.expect(not node(app, "events").text, node(app, "events").text)
     app.shot("fruit-turned")
+
+
+def picker_for_keyboard(app):
+    """A picker as an inputView is as high each time it is shown."""
+    width, height = map(int, re.match(r"(\d+)x(\d+)", app.cmd("display")).groups())
+    rects = []
+    for _ in range(2):
+        app.tap_node(node(app, "field"))
+        app.wait_for("the picker", lambda: node(app, "keys"))
+        app.settle()
+        rects.append(node(app, "keys").rect)
+        app.cmd("key ESCAPE")
+        app.wait_for("the picker to go", lambda: not node(app, "keys"))
+    app.expect(rects[0] == rects[1] and rects[0][3] == height and rects[0][3] - rects[0][1] == 500, f"{rects}")
 
 
 def wheels(app):
@@ -262,6 +287,7 @@ def check(app):
     docked(app)
     links(app)
     fruit(app)
+    picker_for_keyboard(app)
     wheels(app)
     compact(app)
     inline(app)

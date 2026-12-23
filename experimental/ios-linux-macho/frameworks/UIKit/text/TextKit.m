@@ -587,13 +587,16 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   // The insertion point nearest to it, then the character on the side of the point.
   double y = CGRectGetMidY(lines[low].rect);
   NSUInteger at = [l closestIndexToPoint:CGPointMake(point.x, y)];
-  BOOL before = at > line.location && (at >= NSMaxRange(line) || point.x < [l caretRectForIndex:at].origin.x);
+  CGFloat caret = [l caretRectForIndex:at].origin.x;
+  BOOL rtl = [l rightToLeftAtIndex:at < NSMaxRange(line) ? at : NSMaxRange(line) - 1];
+  BOOL before = at > line.location && (at >= NSMaxRange(line) || (rtl ? point.x > caret : point.x < caret));
   NSString *text = _textStorage.string;
   NSUInteger start = slot.range.location;
   NSRange c = [text rangeOfComposedCharacterSequenceAtIndex:MIN(start + at - (before ? 1 : 0), text.length - 1)];
   if (fraction) {
     CGRect r = [l rectsForRange:NSMakeRange(c.location - start, c.length)].firstObject.CGRectValue;
     *fraction = r.size.width > 0 ? MAX(0, MIN(1, (point.x - r.origin.x) / r.size.width)) : 0;
+    if (rtl && r.size.width > 0) *fraction = 1 - *fraction;
   }
   return c.location;
 }

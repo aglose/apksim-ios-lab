@@ -74,7 +74,7 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
   }
   return self;
 }
-- (instancetype)_initWithTrust:(NSArray<NSData *> *)certificates host:(NSString *)host port:(NSInteger)port {
+- (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates host:(NSString *)host port:(NSInteger)port {
   self = [self initWithHost:host port:port protocol:@"https" realm:nil authenticationMethod:NSURLAuthenticationMethodServerTrust];
   if (self) _trust = CFBridgingRelease(APXTrustCreate(certificates, host));
   return self;
@@ -143,7 +143,7 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
 - (NSURLResponse *)failureResponse { return _response; }
 - (NSError *)error { return _error; }
 - (id<NSURLAuthenticationChallengeSender>)sender { return _sender; }
-- (NSString *)_authorizationWith:(NSURLCredential *)c {
+- (NSString *)_apxAuthorizationWith:(NSURLCredential *)c {
   NSData *d = [[NSString stringWithFormat:@"%@:%@", c.user ?: @"", c.password ?: @""] dataUsingEncoding:NSUTF8StringEncoding];
   return [@"Basic " stringByAppendingString:[d base64EncodedStringWithOptions:0]];
 }
@@ -157,17 +157,17 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
 + (NSURLCredentialStorage *)sharedCredentialStorage {
   static NSURLCredentialStorage *shared;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ shared = [[self alloc] _initInMemory]; });
+  dispatch_once(&once, ^{ shared = [[self alloc] _initApxInMemory]; });
   return shared;
 }
-- (instancetype)_initInMemory {
+- (instancetype)_initApxInMemory {
   if ((self = [super init])) {
     _all = [NSMutableDictionary dictionary];
     _defaults = [NSMutableDictionary dictionary];
   }
   return self;
 }
-- (instancetype)init { return [self _initInMemory]; }
+- (instancetype)init { return [self _initApxInMemory]; }
 - (NSDictionary *)allCredentials { @synchronized(self) { return [_all copy]; } }
 - (NSDictionary *)credentialsForProtectionSpace:(NSURLProtectionSpace *)s { @synchronized(self) { return [_all[s] copy]; } }
 - (void)setCredential:(NSURLCredential *)c forProtectionSpace:(NSURLProtectionSpace *)s {

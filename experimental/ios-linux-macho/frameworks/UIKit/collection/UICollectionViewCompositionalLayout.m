@@ -11,7 +11,7 @@
  @public
   NSCollectionLayoutSupplementaryItem *_item;
   NSIndexPath *_path;
-  CGRect _frame;
+  CGRect _frame, _host;  // _host: what it is anchored to
 }
 @end
 @implementation ApxPlacedExtra
@@ -25,7 +25,8 @@
   BOOL _dirty, _estimates;
   // What views asked for, by item; kept while the section is solved again
   CGSize *_asked;
-  unsigned char *_known;  // bit 0: _asked is set; bits 1, 2: the width, the height is an estimate; bit 3: _frames has it
+  unsigned char
+      *_known;  // bit 0: _asked is set; bits 1, 2: the width, the height is an estimate; bit 3: _frames has it
   // The solution: frames from the top left corner of the groups
   CGRect *_frames;
   NSInteger *_z;  // NULL unless a custom group has some
@@ -72,7 +73,8 @@ static BOOL guessed(ApxDim d) { return d.type >= ApxEstimated; }
 static double edges(const ApxNode *n, int axis) { return n->edge[axis][0].value + n->edge[axis][1].value; }
 
 static void place_extras(Solver *s, const ApxNode *n, CGRect r, NSIndexPath *path);
-static void place(Solver *s, const ApxNode *n, const double room[2], const double at[2], const double fixed[2], double out[2]);
+static void place(Solver *s, const ApxNode *n, const double room[2], const double at[2], const double fixed[2],
+                  double out[2]);
 
 static void place_leaf(Solver *s, const ApxNode *n, const double room[2], const double at[2], const double fixed[2],
                        double out[2]) {
@@ -84,8 +86,9 @@ static void place_leaf(Solver *s, const ApxNode *n, const double room[2], const 
     else out[a] = apx_length(n->size[a], room);
   }
   if (!s->dry && s->next < s->to->_count) {
-    CGRect r = CGRectMake(at[0] + n->inset[0][0], at[1] + n->inset[1][0], MAX(0, out[0] - n->inset[0][0] - n->inset[0][1]),
-                          MAX(0, out[1] - n->inset[1][0] - n->inset[1][1]));
+    CGRect r =
+        CGRectMake(at[0] + n->inset[0][0], at[1] + n->inset[1][0], MAX(0, out[0] - n->inset[0][0] - n->inset[0][1]),
+                   MAX(0, out[1] - n->inset[1][0] - n->inset[1][1]));
     s->to->_frames[s->next] = r;
     int has = s->to->_known[s->next] & 1;
     s->to->_known[s->next] = has | flags | (has || !flags ? 8 : 0);
@@ -245,9 +248,10 @@ static CGRect at_anchor(NSCollectionLayoutSupplementaryItem *i, CGRect r, CGSize
 static void place_extras(Solver *s, const ApxNode *n, CGRect r, NSIndexPath *path) {
   for (NSCollectionLayoutSupplementaryItem *i in n->extras) {
     double room[2] = {r.size.width, r.size.height};
-    CGSize size = {apx_length(apx_dim(i.layoutSize.widthDimension), room), apx_length(apx_dim(i.layoutSize.heightDimension), room)};
+    CGSize size = {apx_length(apx_dim(i.layoutSize.widthDimension), room),
+                   apx_length(apx_dim(i.layoutSize.heightDimension), room)};
     ApxPlacedExtra *e = [[ApxPlacedExtra alloc] init];
-    e->_item = i, e->_path = path;
+    e->_item = i, e->_path = path, e->_host = r;
     e->_frame = at_anchor(i, r, size);
     if (!s->to->_extras) s->to->_extras = [NSMutableArray array];
     [s->to->_extras addObject:e];
@@ -316,7 +320,8 @@ static void solve(ApxSolvedSection *t, const double room[2], int along, UITraitC
     s.group = t->_groups;
     place(&s, n, room, at, none, size);
     if (s.next == first)
-      [NSException raise:NSInternalInconsistencyException format:@"the group of section %ld has no items", (long)t->_index];
+      [NSException raise:NSInternalInconsistencyException
+                  format:@"the group of section %ld has no items", (long)t->_index];
     *g = (struct ApxPlacedGroup){at[along], at[along] + size[along], first};
     p = g->end + n->edge[along][1].value;
     t->_wide = MAX(t->_wide, size[across] + edges(n, across));
@@ -367,7 +372,9 @@ static CGRect rect(const double at[2], const double size[2]) { return CGRectMake
   CGSize _container;           // what it was solved for
   double _total[2], _head[2], _tail[2];
 }
-- (instancetype)initWithSection:(NSCollectionLayoutSection *)section { return [self initWithSection:section configuration:nil]; }
+- (instancetype)initWithSection:(NSCollectionLayoutSection *)section {
+  return [self initWithSection:section configuration:nil];
+}
 - (instancetype)initWithSection:(NSCollectionLayoutSection *)section
                   configuration:(UICollectionViewCompositionalLayoutConfiguration *)configuration {
   if ((self = [super init])) {
@@ -534,11 +541,14 @@ static CGRect rect(const double at[2], const double size[2]) { return CGRectMake
   }
 }
 // The size of a boundary item in a room, measured or as it says.
-- (CGSize)_apxSizeOf:(NSCollectionLayoutBoundarySupplementaryItem *)b path:(NSIndexPath *)path room:(const double *)room {
+- (CGSize)_apxSizeOf:(NSCollectionLayoutBoundarySupplementaryItem *)b
+                path:(NSIndexPath *)path
+                room:(const double *)room {
   ApxDim w = apx_dim(b.layoutSize.widthDimension), h = apx_dim(b.layoutSize.heightDimension);
   CGSize s = CGSizeMake(apx_length(w, room), apx_length(h, room));
   if (!guessed(w) && !guessed(h)) return s;
-  NSValue *was = _measured[[ApxElementKey kind:b.elementKind path:path category:UICollectionElementCategorySupplementaryView]];
+  NSValue *was =
+      _measured[[ApxElementKey kind:b.elementKind path:path category:UICollectionElementCategorySupplementaryView]];
   if (!was) return s;
   if (guessed(w)) s.width = was.CGSizeValue.width;
   if (guessed(h)) s.height = was.CGSizeValue.height;
@@ -555,7 +565,8 @@ static int side(NSRectAlignment a, int scroll, int *end) {
   *end = axis ? bottom : trailing;
   return axis;
 }
-static void extend(double before[2], double after[2], NSRectAlignment alignment, CGSize size, CGPoint offset, int scroll) {
+static void extend(double before[2], double after[2], NSRectAlignment alignment, CGSize size, CGPoint offset,
+                   int scroll) {
   int end, axis = side(alignment, scroll, &end);
   double length = axis ? size.height : size.width, by = axis ? offset.y : offset.x;
   double *to = end ? &after[axis] : &before[axis];
@@ -580,7 +591,8 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
   double whole[2] = {inside.width, inside.height}, p = 0;
   _head[0] = _head[1] = _tail[0] = _tail[1] = 0;
   for (NSCollectionLayoutBoundarySupplementaryItem *b in _configuration.boundarySupplementaryItems) {
-    if (b.extendsBoundary) extend(_head, _tail, b.alignment, [self _apxSizeOf:b path:[self _apxGlobalPath:b] room:whole], b.offset, S);
+    if (b.extendsBoundary)
+      extend(_head, _tail, b.alignment, [self _apxSizeOf:b path:[self _apxGlobalPath:b] room:whole], b.offset, S);
     _pins |= b.pinToVisibleBounds;
   }
   p = _head[S];
@@ -600,7 +612,8 @@ static void extend(double before[2], double after[2], NSRectAlignment alignment,
     t->_inset[0][0] = own.leading + outer.leading, t->_inset[0][1] = own.trailing + outer.trailing;
     t->_inset[1][0] = own.top + outer.top, t->_inset[1][1] = own.bottom + outer.bottom;
     t->_before[0] = t->_before[1] = t->_after[0] = t->_after[1] = 0;
-    double room[2] = {MAX(0, whole[0] - t->_inset[0][0] - t->_inset[0][1]), MAX(0, whole[1] - t->_inset[1][0] - t->_inset[1][1])};
+    double room[2] = {MAX(0, whole[0] - t->_inset[0][0] - t->_inset[0][1]),
+                      MAX(0, whole[1] - t->_inset[1][0] - t->_inset[1][1])};
     double beside[2] = {room[0], room[1]};
     if (!c.supplementariesFollowContentInsets) beside[X] = MAX(0, whole[X] - t->_outer[0] - t->_outer[1]);
     NSIndexPath *zero = [NSIndexPath indexPathForItem:0 inSection:t->_index];
@@ -747,7 +760,16 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
   UICollectionViewLayoutAttributes *a =
       [[[self class] layoutAttributesClass] layoutAttributesForSupplementaryViewOfKind:e->_item.elementKind
                                                                          withIndexPath:e->_path];
-  CGRect r = CGRectOffset(e->_frame, t->_origin[0], t->_origin[1]);
+  CGRect r = e->_frame;
+  a->_fitsWidth = guessed(apx_dim(e->_item.layoutSize.widthDimension));
+  a->_fitsHeight = guessed(apx_dim(e->_item.layoutSize.heightDimension));
+  NSValue *was = a->_fitsWidth || a->_fitsHeight ? _measured[[a _apxKey]] : nil;
+  if (was) {
+    CGSize z = was.CGSizeValue;
+    r = at_anchor(e->_item, e->_host, CGSizeMake(a->_fitsWidth ? z.width : r.size.width,
+                                                 a->_fitsHeight ? z.height : r.size.height));
+  }
+  r = CGRectOffset(r, t->_origin[0], t->_origin[1]);
   if (t->_area) {
     r = CGRectOffset(r, -t->_area->_offset.x, -t->_area->_offset.y);
     a->_area = t->_index;
@@ -759,9 +781,12 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
 }
 // A header, footer or side view. `at` and `size` are the section's or the whole content's place, `from` and `to` what
 // they leave free across.
-- (UICollectionViewLayoutAttributes *)_apxBoundary:(NSCollectionLayoutBoundarySupplementaryItem *)b path:(NSIndexPath *)path
-                                                at:(const double *)at size:(const double *)size
-                                              from:(const double *)from room:(const double *)room {
+- (UICollectionViewLayoutAttributes *)_apxBoundary:(NSCollectionLayoutBoundarySupplementaryItem *)b
+                                              path:(NSIndexPath *)path
+                                                at:(const double *)at
+                                              size:(const double *)size
+                                              from:(const double *)from
+                                              room:(const double *)room {
   int S = [self _apxScroll], end, axis = side(b.alignment, S, &end), other = 1 - axis;
   CGSize z = [self _apxSizeOf:b path:path room:room];
   double length[2] = {z.width, z.height}, p[2];
@@ -788,7 +813,8 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
     else p[S] = MIN(MAX(last, first), MAX(p[S], low));
   }
   UICollectionViewLayoutAttributes *a =
-      [[[self class] layoutAttributesClass] layoutAttributesForSupplementaryViewOfKind:b.elementKind withIndexPath:path];
+      [[[self class] layoutAttributesClass] layoutAttributesForSupplementaryViewOfKind:b.elementKind
+                                                                         withIndexPath:path];
   NSDirectionalEdgeInsets i = b.contentInsets;
   ApxDim w = apx_dim(b.layoutSize.widthDimension), h = apx_dim(b.layoutSize.heightDimension);
   a->_fitsWidth = guessed(w), a->_fitsHeight = guessed(h);
@@ -799,10 +825,12 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
   a->_zIndex = b.zIndex ?: b.pinToVisibleBounds ? 2 : 1;
   return a;
 }
-- (UICollectionViewLayoutAttributes *)_apxBoundary:(NSCollectionLayoutBoundarySupplementaryItem *)b of:(ApxSolvedSection *)t {
+- (UICollectionViewLayoutAttributes *)_apxBoundary:(NSCollectionLayoutBoundarySupplementaryItem *)b
+                                                of:(ApxSolvedSection *)t {
   int S = [self _apxScroll], X = 1 - S;
   double from[2], room[2];
-  for (int k = 0; k < 2; k++) from[k] = t->_inset[k][0], room[k] = MAX(0, _container.width - t->_inset[k][0] - t->_inset[k][1]);
+  for (int k = 0; k < 2; k++)
+    from[k] = t->_inset[k][0], room[k] = MAX(0, _container.width - t->_inset[k][0] - t->_inset[k][1]);
   room[1] = MAX(0, _container.height - t->_inset[1][0] - t->_inset[1][1]);
   if (!t->_section.supplementariesFollowContentInsets) {
     from[X] = t->_outer[0];
@@ -815,15 +843,19 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
 }
 - (UICollectionViewLayoutAttributes *)_apxGlobal:(NSCollectionLayoutBoundarySupplementaryItem *)b {
   double zero[2] = {0, 0}, room[2] = {_container.width, _container.height};
-  UICollectionViewLayoutAttributes *a = [self _apxBoundary:b path:[self _apxGlobalPath:b] at:zero size:_total from:zero room:room];
+  UICollectionViewLayoutAttributes *a = [self _apxBoundary:b
+                                                      path:[self _apxGlobalPath:b]
+                                                        at:zero
+                                                      size:_total
+                                                      from:zero
+                                                      room:room];
   if (!b.zIndex) a->_zIndex++;
   return a;
 }
 - (UICollectionViewLayoutAttributes *)_apxBackground:(NSCollectionLayoutDecorationItem *)d of:(ApxSolvedSection *)t {
-  UICollectionViewLayoutAttributes *a =
-      [[[self class] layoutAttributesClass] layoutAttributesForDecorationViewOfKind:d.elementKind
-                                                                      withIndexPath:[NSIndexPath indexPathForItem:0
-                                                                                                        inSection:t->_index]];
+  UICollectionViewLayoutAttributes *a = [[[self class] layoutAttributesClass]
+      layoutAttributesForDecorationViewOfKind:d.elementKind
+                                withIndexPath:[NSIndexPath indexPathForItem:0 inSection:t->_index]];
   NSDirectionalEdgeInsets i = d.contentInsets;
   CGRect r = rect(t->_at, t->_size);
   a.frame = CGRectMake(r.origin.x + i.leading, r.origin.y + i.top, MAX(0, r.size.width - i.leading - i.trailing),
@@ -859,7 +891,8 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
   }
   for (ApxPlacedExtra *e in t->_extras) {
     double a = along ? e->_frame.origin.y : e->_frame.origin.x;
-    if (a < to && a + (along ? e->_frame.size.height : e->_frame.size.width) > from) [all addObject:[self _apxExtra:e of:t]];
+    if (a < to && a + (along ? e->_frame.size.height : e->_frame.size.width) > from)
+      [all addObject:[self _apxExtra:e of:t]];
   }
   for (NSCollectionLayoutBoundarySupplementaryItem *b in t->_section.boundarySupplementaryItems) {
     UICollectionViewLayoutAttributes *a = [self _apxBoundary:b of:t];
@@ -874,11 +907,13 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
     ApxVisibleItem *v = [[ApxVisibleItem alloc] init];
     v->_a = a;
     if (t->_area && a->_area >= 0)
-      v->_shift = CGPointMake(t->_area->_offset.x - t->_area->_frame.origin.x, t->_area->_offset.y - t->_area->_frame.origin.y);
+      v->_shift =
+          CGPointMake(t->_area->_offset.x - t->_area->_frame.origin.x, t->_area->_offset.y - t->_area->_frame.origin.y);
     [visible addObject:v];
   }
   NSDirectionalEdgeInsets none = NSDirectionalEdgeInsetsZero;
-  t->_section.visibleItemsInvalidationHandler(visible, t->_area ? t->_area->_offset : sight.origin, [self _apxEnvironment:none]);
+  t->_section.visibleItemsInvalidationHandler(visible, t->_area ? t->_area->_offset : sight.origin,
+                                              [self _apxEnvironment:none]);
 }
 - (NSArray<UICollectionViewLayoutAttributes *> *)layoutAttributesForElementsInRect:(CGRect)r {
   int S = [self _apxScroll];
@@ -898,10 +933,12 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
   ApxSolvedSection *t = p.section < (NSInteger)_sections.count ? _sections[p.section] : nil;
   return t && p.item < t->_count ? [self _apxItem:p.item of:t] : nil;
 }
-- (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)p {
+- (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind
+                                                                     atIndexPath:(NSIndexPath *)p {
   if (p.length < 2 || (p.section == 0 && p.item == 0))
     for (NSCollectionLayoutBoundarySupplementaryItem *b in _configuration.boundarySupplementaryItems)
-      if ([b.elementKind isEqualToString:kind] && (p.length < 2 || [self _apxGlobalPath:b].length == 2)) return [self _apxGlobal:b];
+      if ([b.elementKind isEqualToString:kind] && (p.length < 2 || [self _apxGlobalPath:b].length == 2))
+        return [self _apxGlobal:b];
   if (p.length < 2 || p.section >= (NSInteger)_sections.count) return nil;
   ApxSolvedSection *t = _sections[p.section];
   if (p.item == 0)
@@ -911,7 +948,8 @@ static int group_at(ApxSolvedSection *t, double at) {  // the first that ends af
     if (e->_path.item == p.item && [e->_item.elementKind isEqualToString:kind]) return [self _apxExtra:e of:t];
   return nil;
 }
-- (UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)p {
+- (UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)kind
+                                                                  atIndexPath:(NSIndexPath *)p {
   if (p.section >= (NSInteger)_sections.count) return nil;
   ApxSolvedSection *t = _sections[p.section];
   for (NSCollectionLayoutDecorationItem *d in t->_section.decorationItems)

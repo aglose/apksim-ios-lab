@@ -103,6 +103,8 @@ static void buttons(void) {
 
   __block int runs = 0;
   UIAction *a = [UIAction actionWithTitle:@"Act" image:nil identifier:nil handler:^(UIAction *x) { runs++; }];
+  SAME([UIButton buttonWithType:UIButtonTypeClose].accessibilityLabel, @"Close", "a close button says so");
+  SAME([UIButton buttonWithType:UIButtonTypeDetailDisclosure].accessibilityLabel, @"More Info", "and one for details");
   UIButton *c = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:a];
   SAME(c.currentTitle, @"Act", "titled by its action");
   [c sendActionsForControlEvents:UIControlEventTouchUpInside];
@@ -160,6 +162,35 @@ static void fields(UIWindow *w) {
   [d.log removeAllObjects];
   CHECK([w endEditing:NO] && !f.editing, "endEditing:", "still editing");
   SAME([d.log componentsJoinedByString:@" "], @"shouldEnd end", "what the delegate hears at the end");
+
+  // An input view is as high the third time as the first, and so is an accessory that is as high as its contents.
+  UITextField *other = [[UITextField alloc] initWithFrame:CGRectMake(20, 150, 200, 34)];
+  [w.rootViewController.view addSubview:other];
+  UIPickerView *picker = [[UIPickerView alloc] init];
+  UIView *above = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 10)], *in = [[UIView alloc] init];
+  above.autoresizingMask = UIViewAutoresizingFlexibleHeight;
+  in.translatesAutoresizingMaskIntoConstraints = NO;
+  [above addSubview:in];
+  [NSLayoutConstraint activateConstraints:@[
+    [in.heightAnchor constraintEqualToConstant:40], [in.topAnchor constraintEqualToAnchor:above.topAnchor],
+    [in.bottomAnchor constraintEqualToAnchor:above.bottomAnchor], [in.leadingAnchor constraintEqualToAnchor:above.leadingAnchor],
+  ]];
+  f.inputView = picker;
+  f.inputAccessoryView = above;
+  [f becomeFirstResponder];
+  double first = picker.bounds.size.height;
+  CHECK(first > 200 && above.bounds.size.height == 40, "an input view and an accessory", "%g and %g high", first, above.bounds.size.height);
+  for (int i = 0; i < 2; i++) {
+    [other becomeFirstResponder];
+    CHECK(!picker.window && !above.window, "they go with their field", "still there");
+    [f becomeFirstResponder];
+  }
+  CHECK(picker.bounds.size.height == first, "the input view again", "%g high, was %g", picker.bounds.size.height, first);
+  in.constraints.firstObject.constant = 60;
+  [f reloadInputViews];
+  CHECK(above.bounds.size.height == 60 && above.autoresizingMask != 0, "the accessory again, with more in it", "%g high", above.bounds.size.height);
+  [w endEditing:YES];
+  [other removeFromSuperview];
   [f removeFromSuperview];
 }
 

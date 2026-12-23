@@ -110,3 +110,7 @@ void apx_invalidate_place(UIView *view);        // solve again what places view
 double apx_pixel(double points);                // rounded to the screen's pixels
 void apx_keyboard_guide_changed(void);
 CGFloat apx_keyboard_overlap(UIView *view);     // how much of the view's bottom the keyboard covers (vc/ or controls/)
+// About the engine's solution: a view's or a guide's place and size, or one of its attributes.
+BOOL apx_layout_ambiguous(id item, BOOL guide, NSLayoutAttribute attribute);
+NSArray<NSLayoutConstraint *> *apx_layout_affecting(id item, BOOL guide, NSLayoutAttribute attribute, int axis);
+int apx_layout_axis(NSLayoutAttribute attribute);

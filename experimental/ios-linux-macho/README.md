@@ -70,11 +70,13 @@ uses are listed as well. A test can assert that the list is empty; `tests/run.py
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
 emoji, Chinese and Japanese too. Text in a script without a font shows as boxes: install one, or put it into
-`/usr/local/share/fonts` (Korean: `fonts-nanum`). Right-to-left scripts are drawn unjoined, from left to right.
+`/usr/local/share/fonts` (Korean: `fonts-nanum`). Text is ordered by the Unicode bidirectional
+algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
+must have (DejaVu Sans does); other scripts that need shaping, such as Devanagari, are drawn letter by letter.
 
-Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 19 languages; others fall back to English
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21 languages; others fall back to English
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
-and `apps/CheckFormat/expect.js` what ICU 73 formats in 21 locales, for CheckFormat to compare with. Where iOS is known to
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 24 locales, for CheckFormat to compare with. Where iOS is known to
 differ from CLDR (English medium dates joined with "at"), both say so.
 
 ## Work on it
@@ -87,6 +89,7 @@ python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run    
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
+python3 tests/private.py              # after `build.py frameworks`: methods an app could replace without knowing need `_apx`
 ```
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
 under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.

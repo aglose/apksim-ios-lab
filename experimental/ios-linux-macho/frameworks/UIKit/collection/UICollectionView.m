@@ -314,7 +314,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 // ---- Making views ----
 
 - (void)registerClass:(Class)c forCellWithReuseIdentifier:(NSString *)identifier {
-  [self _apxRegister:c queue:queue_name(UICollectionElementCategoryCell, nil, identifier) base:[UICollectionViewCell class]];
+  [self _apxRegister:c
+               queue:queue_name(UICollectionElementCategoryCell, nil, identifier)
+                base:[UICollectionViewCell class]];
 }
 - (void)registerNib:(UINib *)nib forCellWithReuseIdentifier:(NSString *)identifier {
   [self _apxRegister:nib queue:queue_name(UICollectionElementCategoryCell, nil, identifier) base:nil];
@@ -323,12 +325,15 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   [self _apxRegister:c queue:queue_name(UICollectionElementCategorySupplementaryView, kind, identifier)
                 base:[UICollectionReusableView class]];
 }
-- (void)registerNib:(UINib *)nib forSupplementaryViewOfKind:(NSString *)kind withReuseIdentifier:(NSString *)identifier {
+- (void)registerNib:(UINib *)nib
+    forSupplementaryViewOfKind:(NSString *)kind
+           withReuseIdentifier:(NSString *)identifier {
   [self _apxRegister:nib queue:queue_name(UICollectionElementCategorySupplementaryView, kind, identifier) base:nil];
 }
 - (void)_apxRegister:(id)maker queue:(NSString *)queue base:(Class)base {
   if ([queue isEqualToString:@"c/"] || [queue hasSuffix:@"/(null)"])
-    [NSException raise:NSInvalidArgumentException format:@"must pass a valid reuse identifier to -[%@ %@]", [self class],
+    [NSException raise:NSInvalidArgumentException
+                format:@"must pass a valid reuse identifier to -[%@ %@]", [self class],
                        @"registerClass:forCellWithReuseIdentifier:"];
   if (base && maker && ![maker isSubclassOfClass:base])
     [NSException raise:NSInvalidArgumentException format:@"must pass a class of kind %@", base];
@@ -344,8 +349,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     [v prepareForReuse];
   } else {
     if (!maker)
-      fail(@"could not dequeue a view of kind: %@ with identifier %@ - must register a nib or a class for the identifier or "
-           @"connect a prototype cell in a storyboard", kind, identifier);
+      fail(@"could not dequeue a view of kind: %@ with identifier %@ - must register a nib or a class for the "
+           @"identifier or connect a prototype cell in a storyboard",
+           kind, identifier);
     CGRect f = a ? a.frame : CGRectZero;
     if ([maker isKindOfClass:[UINib class]]) {
       for (id object in [(UINib *)maker instantiateWithOwner:nil options:nil])
@@ -354,8 +360,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
           break;
         }
       if (!v)
-        fail(@"invalid nib registered for identifier (%@) - nib must contain exactly one top level object which must be a "
-             @"UICollectionReusableView instance", identifier);
+        fail(@"invalid nib registered for identifier (%@) - nib must contain exactly one top level object which must "
+             @"be a UICollectionReusableView instance",
+             identifier);
       if (v->_reuseIdentifier.length && identifier && ![v->_reuseIdentifier isEqualToString:identifier])
         fail(@"view reuse identifier in nib (%@) does not match the identifier used to register the nib (%@)",
              v->_reuseIdentifier, identifier);
@@ -383,18 +390,23 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (__kindof UICollectionViewCell *)dequeueReusableCellWithReuseIdentifier:(NSString *)identifier
                                                              forIndexPath:(NSIndexPath *)path {
-  return [self _apxCell:queue_name(UICollectionElementCategoryCell, nil, identifier) identifier:identifier at:path maker:nil];
+  return [self _apxCell:queue_name(UICollectionElementCategoryCell, nil, identifier)
+             identifier:identifier
+                     at:path
+                  maker:nil];
 }
 - (UICollectionViewCell *)_apxCell:(NSString *)queue identifier:(NSString *)identifier at:(NSIndexPath *)path
                              maker:(id)maker {
-  if (!path) fail(@"must pass a non-nil index path to -[UICollectionView dequeueReusableCellWithReuseIdentifier:forIndexPath:]");
+  if (!path)
+    fail(@"must pass a non-nil index path to -[UICollectionView dequeueReusableCellWithReuseIdentifier:forIndexPath:]");
   if (_reconfiguring && [path isEqual:_reconfiguring]) {
     UICollectionReusableView *v = _elements[path];
     if (![v->_queue isEqualToString:queue])
       fail(@"attempted to dequeue a cell for a different registration or reuse identifier than the existing cell when "
            @"reconfiguring an item, which is not allowed. You must dequeue a cell using the same registration or reuse "
-           @"identifier that was used to dequeue the cell for the item originally. Dequeued reuse identifier: %@; Original "
-           @"reuse identifier: %@; Existing cell: %@", identifier, v->_reuseIdentifier, v);
+           @"identifier that was used to dequeue the cell for the item originally. Dequeued reuse identifier: %@; "
+           @"Original reuse identifier: %@; Existing cell: %@",
+           identifier, v->_reuseIdentifier, v);
     v->_dequeued = YES;
     return (UICollectionViewCell *)v;
   }
@@ -407,10 +419,17 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   NSString *queue = queue_name(UICollectionElementCategorySupplementaryView, kind, identifier);
   return [self _apxSupplementary:queue kind:kind identifier:identifier at:path maker:_makers[queue]];
 }
-- (UICollectionReusableView *)_apxSupplementary:(NSString *)queue kind:(NSString *)kind identifier:(NSString *)identifier
-                                             at:(NSIndexPath *)path maker:(id)maker {
+- (UICollectionReusableView *)_apxSupplementary:(NSString *)queue
+                                           kind:(NSString *)kind
+                                     identifier:(NSString *)identifier
+                                             at:(NSIndexPath *)path
+                                          maker:(id)maker {
   id key = path ? [ApxElementKey kind:kind path:path category:UICollectionElementCategorySupplementaryView] : nil;
-  return [self _apxTake:queue identifier:identifier kind:kind attributes:[self _apxAttributesForDequeue:key] maker:maker];
+  return [self _apxTake:queue
+             identifier:identifier
+                   kind:kind
+             attributes:[self _apxAttributesForDequeue:key]
+                  maker:maker];
 }
 - (__kindof UICollectionViewCell *)
     dequeueConfiguredReusableCellWithRegistration:(UICollectionViewCellRegistration *)registration
@@ -453,8 +472,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     NSIndexPath *path = [self _apxModelPath:a->_indexPath];
     v = [d collectionView:self cellForItemAtIndexPath:path];
     if (![v isKindOfClass:[UICollectionViewCell class]])
-      fail(@"the collection view's data source did not return a valid cell from -collectionView:cellForItemAtIndexPath: for "
-           @"index path %@", path);
+      fail(@"the collection view's data source did not return a valid cell from "
+           @"-collectionView:cellForItemAtIndexPath: for index path %@",
+           path);
     if (!v->_dequeued)
       fail(@"the view returned from -collectionView:cellForItemAtIndexPath: (%@) was not retrieved by calling "
            @"-dequeueReusableCellWithReuseIdentifier:forIndexPath:", v);
@@ -471,8 +491,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
            @"-collectionView:viewForSupplementaryElementOfKind:atIndexPath: for the element kind '%@' at index path %@",
            a->_kind, a->_indexPath);
     if (!v->_dequeued)
-      fail(@"the view returned from -collectionView:viewForSupplementaryElementOfKind:atIndexPath (%@) was not retrieved by "
-           @"calling -dequeueReusableSupplementaryViewOfKind:withReuseIdentifier:forIndexPath:", v);
+      fail(@"the view returned from -collectionView:viewForSupplementaryElementOfKind:atIndexPath (%@) was not "
+           @"retrieved by calling -dequeueReusableSupplementaryViewOfKind:withReuseIdentifier:forIndexPath:",
+           v);
   }
   _making = outer;
   v->_dequeued = NO;
@@ -575,7 +596,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if ([d respondsToSelector:@selector(collectionView:didEndDisplayingCell:forItemAtIndexPath:)])
       [d collectionView:self didEndDisplayingCell:(UICollectionViewCell *)v forItemAtIndexPath:key];
   } else if (a->_category == UICollectionElementCategorySupplementaryView &&
-             [d respondsToSelector:@selector(collectionView:didEndDisplayingSupplementaryView:forElementOfKind:atIndexPath:)]) {
+             [d respondsToSelector:@selector(collectionView:
+                                       didEndDisplayingSupplementaryView:forElementOfKind:atIndexPath:)]) {
     [d collectionView:self didEndDisplayingSupplementaryView:v forElementOfKind:a->_kind
           atIndexPath:((ApxElementKey *)key)->_path];
   }
@@ -590,7 +612,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
       [d collectionView:self willDisplayCell:(UICollectionViewCell *)v
           forItemAtIndexPath:[self _apxModelPath:a->_indexPath]];
   } else if (a->_category == UICollectionElementCategorySupplementaryView &&
-             [d respondsToSelector:@selector(collectionView:willDisplaySupplementaryView:forElementKind:atIndexPath:)]) {
+             [d respondsToSelector:@selector(collectionView:
+                                       willDisplaySupplementaryView:forElementKind:atIndexPath:)]) {
     [d collectionView:self willDisplaySupplementaryView:v forElementKind:a->_kind atIndexPath:a->_indexPath];
   }
 }
@@ -624,10 +647,12 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   v->_askedAt = a->_size;
   v->_fitted = p ? p.size : a->_size;
   if (!p || ![_layout shouldInvalidateLayoutForPreferredLayoutAttributes:p withOriginalAttributes:a]) return;
-  [_layout invalidateLayoutWithContext:[_layout invalidationContextForPreferredLayoutAttributes:p withOriginalAttributes:a]];
+  [_layout invalidateLayoutWithContext:[_layout invalidationContextForPreferredLayoutAttributes:p
+                                                                         withOriginalAttributes:a]];
 }
 - (void)_apxRefit:(UICollectionReusableView *)v {
-  if (!v->_shown || !v->_attributes || _selfSizingInvalidation == UICollectionViewSelfSizingInvalidationDisabled) return;
+  if (!v->_shown || !v->_attributes || _selfSizingInvalidation == UICollectionViewSelfSizingInvalidationDisabled)
+    return;
   v->_askedAt = v->_fitted = CGSizeZero;
   if ([_layout _apxAsksViews:v->_attributes]) [self setNeedsLayout];
 }
@@ -766,8 +791,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (NSIndexPath *)indexPathForSupplementaryView:(UICollectionReusableView *)view {
   UICollectionViewLayoutAttributes *a = view ? view->_attributes : nil;
-  return a && a->_category == UICollectionElementCategorySupplementaryView && _elements[[a _apxKey]] == view ? a->_indexPath
-                                                                                                             : nil;
+  return a && a->_category == UICollectionElementCategorySupplementaryView && _elements[[a _apxKey]] == view
+             ? a->_indexPath
+             : nil;
 }
 - (UICollectionViewCell *)cellForItemAtIndexPath:(NSIndexPath *)path {
   return path ? (UICollectionViewCell *)_elements[path] : nil;
@@ -811,7 +837,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 
 // ---- Scrolling to an item ----
 
-static double to_place(double low, double high, double start, double end, double now, int where) {  // 1 start 2 middle 3 end
+static double to_place(double low, double high, double start, double end, double now,
+                       int where) {  // 1 start 2 middle 3 end
   double room = high - low;
   if (where == 1) return now + start - low;
   if (where == 2) return now + (start + end) / 2 - (low + room / 2);
@@ -825,9 +852,10 @@ static double to_place(double low, double high, double start, double end, double
   [self _apxLoadCounts];
   if (path && path.length == 2 && path.item == NSNotFound) return;
   if (![self _apxHasItem:path])
-    fail(@"Attempted to scroll the collection view to an out-of-bounds item (%ld) when there are only %ld items in section "
-         @"%ld. Collection view: %@.", (long)path.item,
-         (long)(path.section < (NSInteger)_counts.count ? _counts[path.section].integerValue : 0), (long)path.section, self);
+    fail(@"Attempted to scroll the collection view to an out-of-bounds item (%ld) when there are only %ld items in "
+         @"section %ld. Collection view: %@.",
+         (long)path.item, (long)(path.section < (NSInteger)_counts.count ? _counts[path.section].integerValue : 0),
+         (long)path.section, self);
   int down = position & UICollectionViewScrollPositionTop                  ? 1
              : position & UICollectionViewScrollPositionCenteredVertically ? 2
              : position & UICollectionViewScrollPositionBottom             ? 3
@@ -846,7 +874,8 @@ static double to_place(double low, double high, double start, double end, double
     if (area) {
       CGRect r = area->_frame;
       CGPoint o = area->_offset;
-      if (area->_down) o.y = to_place(CGRectGetMinY(r), CGRectGetMaxY(r), CGRectGetMinY(f), CGRectGetMaxY(f), o.y, down);
+      if (area->_down)
+        o.y = to_place(CGRectGetMinY(r), CGRectGetMaxY(r), CGRectGetMinY(f), CGRectGetMaxY(f), o.y, down);
       else o.x = to_place(CGRectGetMinX(r), CGRectGetMaxX(r), CGRectGetMinX(f), CGRectGetMaxX(f), o.x, across);
       o.x = MIN(MAX(0, o.x), MAX(0, area->_content.width - r.size.width));
       o.y = MIN(MAX(0, o.y), MAX(0, area->_content.height - r.size.height));
@@ -857,7 +886,8 @@ static double to_place(double low, double high, double start, double end, double
                       : CGRectMake(r.origin.x, f.origin.y, r.size.width, f.size.height);
     }
     CGPoint p = self.contentOffset, was = p;
-    p.x = to_place(CGRectGetMinX(sight), CGRectGetMaxX(sight), CGRectGetMinX(f), CGRectGetMaxX(f), p.x, area ? 0 : across);
+    p.x = to_place(CGRectGetMinX(sight), CGRectGetMaxX(sight), CGRectGetMinX(f), CGRectGetMaxX(f), p.x,
+                   area ? 0 : across);
     p.y = to_place(CGRectGetMinY(sight), CGRectGetMaxY(sight), CGRectGetMinY(f), CGRectGetMaxY(f), p.y,
                    area && area->_down ? 0 : down);
     UIEdgeInsets i = self.adjustedContentInset;
@@ -893,7 +923,8 @@ static double to_place(double low, double high, double start, double end, double
   else b.origin.y += (moved.y < 0 ? -1 : 1) * b.size.height;
   NSMutableSet *near = [NSMutableSet set];
   for (UICollectionViewLayoutAttributes *a in [_layout layoutAttributesForElementsInRect:b])
-    if (a->_category == UICollectionElementCategoryCell && CGRectIntersectsRect(a.frame, b) && !_elements[a->_indexPath])
+    if (a->_category == UICollectionElementCategoryCell && CGRectIntersectsRect(a.frame, b) &&
+        !_elements[a->_indexPath])
       [near addObject:a->_indexPath];
   NSMutableArray *new = [NSMutableArray array], *gone = [NSMutableArray array];
   for (NSIndexPath *p in near)
@@ -902,7 +933,9 @@ static double to_place(double low, double high, double start, double end, double
     if (![near containsObject:p] && !_elements[p]) [gone addObject:p];
   _prefetched = near;
   BOOL back = across ? moved.x < 0 : moved.y < 0;
-  [new sortUsingComparator:^NSComparisonResult(NSIndexPath *p, NSIndexPath *q) { return back ? [q compare:p] : [p compare:q]; }];
+  [new sortUsingComparator:^NSComparisonResult(NSIndexPath *p, NSIndexPath *q) {
+    return back ? [q compare:p] : [p compare:q];
+  }];
   if (new.count) [d collectionView:self prefetchItemsAtIndexPaths:new];
   if (gone.count && [d respondsToSelector:@selector(collectionView:cancelPrefetchingForItemsAtIndexPaths:)])
     [d collectionView:self cancelPrefetchingForItemsAtIndexPaths:gone];
@@ -919,8 +952,8 @@ static double to_place(double low, double high, double start, double end, double
   _before = [NSMutableDictionary dictionary];
   if (_ready && self.window) {
     CGRect b = self.bounds;
-    for (UICollectionViewLayoutAttributes *a in [_layout layoutAttributesForElementsInRect:CGRectInset(b, -b.size.width / 2,
-                                                                                                       -b.size.height)])
+    for (UICollectionViewLayoutAttributes *a in
+         [_layout layoutAttributesForElementsInRect:CGRectInset(b, -b.size.width / 2, -b.size.height)])
       _before[[a _apxKey]] = [self _apxTurned:a];
   }
   for (id key in _elements) _before[key] = ((UICollectionReusableView *)_elements[key])->_attributes;
@@ -971,7 +1004,9 @@ static double to_place(double low, double high, double start, double end, double
   NSInteger s = [u sectionAfter:k->_path.section];
   if (s == NSNotFound || [u reloadsSection:k->_path.section]) return nil;
   if (s == k->_path.section) return k;
-  return [ApxElementKey kind:k->_kind path:[NSIndexPath indexPathForItem:k->_path.item inSection:s] category:k->_category];
+  return [ApxElementKey kind:k->_kind
+                        path:[NSIndexPath indexPathForItem:k->_path.item inSection:s]
+                    category:k->_category];
 }
 - (void)_apxApply:(ApxListUpdates *)u animated:(BOOL)animated reconfigure:(NSArray<NSIndexPath *> *)again
        completion:(void (^)(BOOL))completion {
@@ -1067,8 +1102,8 @@ static double to_place(double low, double high, double start, double end, double
   if (again.count) [self _apxReconfigure:again];
   if (!animated) after(YES);
 }
-// The attributes that a new element comes from, and a leaving one goes to. The layout decides; what it answers unless it
-// is overridden is _apxInitial and _apxFinal below.
+// The attributes that a new element comes from, and a leaving one goes to. The layout decides; what it answers unless
+// it is overridden is _apxInitial and _apxFinal below.
 - (UICollectionViewLayoutAttributes *)_apxAppearing:(UICollectionViewLayoutAttributes *)a {
   if (a->_category == UICollectionElementCategoryCell)
     return [_layout initialLayoutAttributesForAppearingItemAtIndexPath:a->_indexPath];
@@ -1085,7 +1120,8 @@ static double to_place(double low, double high, double start, double end, double
 }
 - (UICollectionViewLayoutAttributes *)_apxInitial:(UICollectionElementCategory)category kind:(NSString *)kind
                                                at:(NSIndexPath *)path {
-  id key = category == UICollectionElementCategoryCell ? path : (id)[ApxElementKey kind:kind path:path category:category];
+  id key =
+      category == UICollectionElementCategoryCell ? path : (id)[ApxElementKey kind:kind path:path category:category];
   UICollectionViewLayoutAttributes *now = [self _apxPlaceOf:key], *was = _arriving[key];
   if (was) {
     was = [was copy];
@@ -1099,7 +1135,8 @@ static double to_place(double low, double high, double start, double end, double
 }
 - (UICollectionViewLayoutAttributes *)_apxFinal:(UICollectionElementCategory)category kind:(NSString *)kind
                                              at:(NSIndexPath *)path {
-  id key = category == UICollectionElementCategoryCell ? path : (id)[ApxElementKey kind:kind path:path category:category];
+  id key =
+      category == UICollectionElementCategoryCell ? path : (id)[ApxElementKey kind:kind path:path category:category];
   UICollectionViewLayoutAttributes *was = [_before[key] copy];
   id next = _applying ? [self _apxKey:key after:_applying of:nil] : nil;
   UICollectionViewLayoutAttributes *now = next ? [[self _apxPlaceOf:next] copy] : nil;
@@ -1145,7 +1182,9 @@ static double to_place(double low, double high, double start, double end, double
 - (void)setCollectionViewLayout:(UICollectionViewLayout *)layout animated:(BOOL)animated {
   [self setCollectionViewLayout:layout animated:animated completion:nil];
 }
-- (void)setCollectionViewLayout:(UICollectionViewLayout *)layout animated:(BOOL)animated completion:(void (^)(BOOL))completion {
+- (void)setCollectionViewLayout:(UICollectionViewLayout *)layout
+                       animated:(BOOL)animated
+                     completion:(void (^)(BOOL))completion {
   if (!layout) fail(@"UICollectionView must have a non-nil layout");
   UICollectionViewLayout *old = _layout;
   if (layout == old) {
@@ -1181,7 +1220,9 @@ static NSString *new_identifier(void) {
   return [NSString stringWithFormat:@"registration-%lu", ++n];
 }
 @implementation UICollectionViewCellRegistration
-+ (instancetype)_apxClass:(Class)c nib:(UINib *)nib handler:(UICollectionViewCellRegistrationConfigurationHandler)handler {
++ (instancetype)_apxClass:(Class)c
+                      nib:(UINib *)nib
+                  handler:(UICollectionViewCellRegistrationConfigurationHandler)handler {
   UICollectionViewCellRegistration *r = [[self alloc] init];
   r->_cellClass = c, r->_cellNib = nib, r->_configurationHandler = [handler copy];
   r->__apxIdentifier = new_identifier();
@@ -1205,12 +1246,16 @@ static NSString *new_identifier(void) {
   r->__apxIdentifier = new_identifier();
   return r;
 }
-+ (instancetype)registrationWithSupplementaryClass:(Class)c elementKind:(NSString *)kind
-                              configurationHandler:(UICollectionViewSupplementaryRegistrationConfigurationHandler)handler {
++ (instancetype)registrationWithSupplementaryClass:(Class)c
+                                       elementKind:(NSString *)kind
+                              configurationHandler:
+                                  (UICollectionViewSupplementaryRegistrationConfigurationHandler)handler {
   return [self _apxClass:c nib:nil kind:kind handler:handler];
 }
-+ (instancetype)registrationWithSupplementaryNib:(UINib *)nib elementKind:(NSString *)kind
-                            configurationHandler:(UICollectionViewSupplementaryRegistrationConfigurationHandler)handler {
++ (instancetype)registrationWithSupplementaryNib:(UINib *)nib
+                                     elementKind:(NSString *)kind
+                            configurationHandler:
+                                (UICollectionViewSupplementaryRegistrationConfigurationHandler)handler {
   return [self _apxClass:nil nib:nib kind:kind handler:handler];
 }
 - (UINib *)_apxNib { return _supplementaryNib; }

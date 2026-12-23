@@ -42,6 +42,7 @@
   return s == UIActivityIndicatorViewStyleLarge || s == UIActivityIndicatorViewStyleWhiteLarge ? 37 : 20;
 }
 - (CGSize)intrinsicContentSize { return CGSizeMake([self _apxSide], [self _apxSide]); }
+- (UILayoutPriority)_apxDefaultHugging:(UILayoutConstraintAxis)axis { return UILayoutPriorityDefaultHigh; }
 - (CGSize)sizeThatFits:(CGSize)size { return self.intrinsicContentSize; }
 - (UIColor *)color {
   if (_color) return _color;

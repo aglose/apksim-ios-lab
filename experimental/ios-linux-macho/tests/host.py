@@ -9,6 +9,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE.parent / "build"))
@@ -123,9 +124,12 @@ def in_order(text, wants):
     return True
 
 
+STATE = tempfile.TemporaryDirectory(prefix="apksim-ios-")  # the checks expect no data of an earlier run
+
+
 def launch(*args, app=DIR / "HostCheck.app", **env):
     r = subprocess.run([OUT / "apksim-ios-linux", "--timeout", "300", *args, app], text=True, errors="replace",
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "APKSIM_IOS_KIT": str(DIR / "MiniKit.dylib"), **env})
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "APKSIM_IOS_KIT": str(DIR / "MiniKit.dylib"), "APKSIM_STATE": STATE.name, **env})
     return r.returncode, r.stdout
 
 

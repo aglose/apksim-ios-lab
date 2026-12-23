@@ -215,6 +215,8 @@ static BOOL name_char(unichar c, BOOL first) {
       NSLayoutAttribute from = previous ? end : standard ? start_margin : start;
       NSLayoutAttribute to = view ? start : standard ? end_margin : end;
       if (standard && previous && view) gaps[0].constant = 8;
+      if (vertical && previous && view && options & NSLayoutFormatSpacingBaselineToBaseline)
+        from = NSLayoutAttributeLastBaseline, to = NSLayoutAttributeFirstBaseline;
       for (int i = 0; i < count; i++) {
         NSLayoutConstraint *k = reversed ? [NSLayoutConstraint constraintWithItem:first
                                                                         attribute:from
@@ -256,8 +258,6 @@ static BOOL name_char(unichar c, BOOL first) {
       [out addObject:[NSLayoutConstraint constraintWithItem:chain[i - 1] attribute:a relatedBy:NSLayoutRelationEqual
                                                      toItem:chain[i] attribute:a multiplier:1 constant:0]];
   }
-  if (options & NSLayoutFormatSpacingBaselineToBaseline)
-    apx_gap("+[NSLayoutConstraint constraintsWithVisualFormat:...]: NSLayoutFormatSpacingBaselineToBaseline");
   return out;
 }
 @end

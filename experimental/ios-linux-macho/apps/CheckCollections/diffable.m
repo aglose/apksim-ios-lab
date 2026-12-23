@@ -68,7 +68,9 @@ static void applying(void) {
            }];
   Data *d = [[Data alloc] initWithCollectionView:v
                                     cellProvider:^(UICollectionView *view, NSIndexPath *p, NSString *item) {
-                                      return [view dequeueConfiguredReusableCellWithRegistration:cells forIndexPath:p item:item];
+                                      return [view dequeueConfiguredReusableCellWithRegistration:cells
+                                                                                    forIndexPath:p
+                                                                                            item:item];
                                     }];
   CHECK(v.dataSource == d);
   INT(v.numberOfSections, 0);

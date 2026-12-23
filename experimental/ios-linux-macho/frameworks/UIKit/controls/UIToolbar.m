@@ -97,7 +97,8 @@ CHANGE(UIToolbarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
 
   double fixed = 0, flexible = 0;
   double height = MIN(b.size.height - safe.bottom, 44);
-  CGRect area = CGRectMake(safe.left + 16, 0, b.size.width - safe.left - safe.right - 32, height);
+  double side = apx_side_margin(b.size.width);
+  CGRect area = CGRectMake(safe.left + side, 0, b.size.width - safe.left - safe.right - 2 * side, height);
   NSMutableArray<NSNumber *> *widths = [NSMutableArray array];
   BOOL after = NO;  // the item before is a button: buttons side by side keep a gap
   for (UIBarButtonItem *i in _all) {

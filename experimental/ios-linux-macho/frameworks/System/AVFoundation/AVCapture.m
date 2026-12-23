@@ -167,7 +167,7 @@ static NSString *serviceOf(AVMediaType type) {
 - (void)removeOutput:(AVCaptureOutput *)output { [_out removeObject:output]; }
 - (void)beginConfiguration {}
 - (void)commitConfiguration {}
-- (void)run:(BOOL)run {
+- (void)_apxRun:(BOOL)run {
   if (run == _running) return;
   [self willChangeValueForKey:@"running"];
   _running = run;
@@ -175,8 +175,8 @@ static NSString *serviceOf(AVMediaType type) {
   NSString *name = run ? AVCaptureSessionDidStartRunningNotification : AVCaptureSessionDidStopRunningNotification;
   ApxOnMain(^{ [[NSNotificationCenter defaultCenter] postNotificationName:name object:self]; });
 }
-- (void)startRunning { [self run:YES]; }
-- (void)stopRunning { [self run:NO]; }
+- (void)startRunning { [self _apxRun:YES]; }
+- (void)stopRunning { [self _apxRun:NO]; }
 @end
 @implementation AVCaptureVideoPreviewLayer {
   AVLayerVideoGravity _gravity;

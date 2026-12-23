@@ -351,7 +351,7 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)inherited { return inherited; }
 - (NSDirectionalEdgeInsets)systemMinimumLayoutMargins {
-  double side = _view.bounds.size.width >= 414 ? 20 : 16;
+  double side = apx_side_margin(_view.bounds.size.width);
   return NSDirectionalEdgeInsetsMake(0, side, 0, side);
 }
 - (void)viewLayoutMarginsDidChange {}

@@ -58,9 +58,15 @@ typedef NS_ENUM(NSInteger, Slot) {
   switch (type) {
     case UIButtonTypeDetailDisclosure: case UIButtonTypeInfoLight: case UIButtonTypeInfoDark:
       [b setImage:apx_glyph(ApxGlyphInfo, 22) forState:UIControlStateNormal];
+      b.accessibilityLabel = apx_kit_string(@"More Info");
       break;
     case UIButtonTypeContactAdd: [b setImage:apx_glyph(ApxGlyphPlus, 22) forState:UIControlStateNormal]; break;
-    case UIButtonTypeClose: [b setImage:apx_glyph(ApxGlyphClear, 30) forState:UIControlStateNormal]; break;
+    case UIButtonTypeClose:
+      [b setImage:[apx_glyph(ApxGlyphClear, 30) imageWithTintColor:UIColor.secondaryLabelColor
+                                                     renderingMode:UIImageRenderingModeAlwaysOriginal]
+          forState:UIControlStateNormal];
+      b.accessibilityLabel = apx_kit_string(@"Close");
+      break;
     default: break;
   }
   if (type != UIButtonTypeCustom && b->_slots[SlotImage]) [b sizeToFit];

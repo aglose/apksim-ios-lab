@@ -316,7 +316,7 @@ extern char *optarg;
 static void small_things(void) {
   CHECK(fnmatch("*.txt", "a/b.txt", FNM_PATHNAME) == FNM_NOMATCH && fnmatch("*.TXT", "b.txt", FNM_CASEFOLD) == 0 && fnmatch("a\\*", "a*", 0) == 0 && fnmatch("a\\*", "a\\b", FNM_NOESCAPE) == 0);
   glob_t g;
-  CHECK(glob("/et[c]", GLOB_MARK, NULL, &g) == 0 && g.gl_pathc == 1 && !strcmp(g.gl_pathv[0], "/etc/"));
+  CHECK(glob("/us[r]", GLOB_MARK, NULL, &g) == 0 && g.gl_pathc == 1 && !strcmp(g.gl_pathv[0], "/usr/"));
   globfree(&g);
   CHECK(glob("/no-such-*", 0, NULL, &g) == GLOB_NOMATCH);
   unsigned s = 0;

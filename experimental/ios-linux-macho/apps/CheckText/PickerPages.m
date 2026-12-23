@@ -62,6 +62,14 @@ static NSDate *day(NSInteger year, NSInteger month, NSInteger day, NSInteger hou
   [b addAction:[UIAction actionWithHandler:^(UIAction *a) { [v selectRow:10 inComponent:0 animated:YES]; }]
       forControlEvents:UIControlEventTouchUpInside];
   [self.page addSubview:b];
+  UIPickerView *keys = [[UIPickerView alloc] init];  // instead of the keyboard
+  keys.accessibilityIdentifier = @"keys";
+  keys.dataSource = fruit;
+  UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 290, 300, 40)];
+  field.borderStyle = UITextBorderStyleRoundedRect;
+  field.accessibilityIdentifier = @"field";
+  field.inputView = keys;
+  [self.page addSubview:field];
 }
 - (UIDatePicker *)picker:(UIDatePickerMode)mode style:(UIDatePickerStyle)style at:(CGFloat)y {
   CTDates *dates = [[CTDates alloc] init];

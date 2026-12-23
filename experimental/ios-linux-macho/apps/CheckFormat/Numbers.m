@@ -183,6 +183,9 @@ void CheckSpelling(void) {
   EQ(s(@"en_US", 342), @"three hundred forty-two");
   EQ(s(@"en_US", 1234567), @"one million two hundred thirty-four thousand five hundred sixty-seven");
   EQ(s(@"en_US", -5), @"minus five");
+  EQ(s(@"en_GB", 21), @"twenty-one");
+  EQ(s(@"de_AT", 5), @"fünf");
+  EQ(s(@"es_MX", 5), @"cinco");
   EQ(s(@"en_US", 3.14), @"three point one four");
   EQ(s(@"de_DE", 21), @"ein­und­zwanzig");
   EQ(s(@"fr_FR", 80), @"quatre-vingts");
@@ -190,6 +193,39 @@ void CheckSpelling(void) {
   EQ(s(@"es_ES", 22), @"veintidós");
   EQ(s(@"it_IT", 23), @"venti­tré");
   EQ(s(@"ja_JP", 1234), @"千二百三十四");
+  EQ(s(@"ar_EG", 21), @"واحد وعشرون");
+  EQ(s(@"he_IL", 21), @"עשרים ואחת");
+}
+
+// Arabic digits both ways, and lists whose "and" depends on the word after it. Tables.m has more of these languages.
+void CheckOtherDigits(void) {
+  NSLocale *egypt = Locale(@"ar_EG");
+  NSNumberFormatter *f = [NSNumberFormatter new];
+  f.numberStyle = NSNumberFormatterDecimalStyle;
+  f.locale = egypt;
+  EQ([f stringFromNumber:@1234.5], @"١٬٢٣٤٫٥");
+  EQ([f numberFromString:@"١٬٢٣٤٫٥"], @1234.5);
+  EQ([f numberFromString:@"1234"], @1234);
+  EQ([f numberFromString:[f stringFromNumber:@(-7.25)]], @(-7.25));
+  EQ([f numberFromString:@"-٧"], @(-7));  // typed: without the mark of direction that is printed
+  f.locale = Locale(@"ar@numbers=latn");
+  EQ([f stringFromNumber:@1234.5], @"1,234.5");
+  f.locale = Locale(@"ar_AE");
+  EQ([f stringFromNumber:@1234.5], @"1,234.5");
+  EQ(([[NSString alloc] initWithFormat:@"%d %.1f %03d %x" locale:egypt, 12, 2.5, 7, 255]), @"١٢ ٢٫٥ ٠٠٧ ff");
+  NSDateComponentsFormatter *clock = [NSDateComponentsFormatter new];
+  NSCalendar *calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+  calendar.locale = egypt;
+  clock.calendar = calendar;
+  clock.unitsStyle = NSDateComponentsFormatterUnitsStylePositional;
+  EQ([clock stringFromTimeInterval:3930], @"١:٠٥:٣٠");
+  EQ([Locale(@"iw_IL") localizedStringForLanguageCode:@"he"], @"עברית");
+  NSListFormatter *l = [NSListFormatter new];
+  l.locale = Locale(@"es_ES");
+  EQ([l stringFromItems:(@[ @"Francia", @"Italia" ])], @"Francia e Italia");
+  EQ([l stringFromItems:(@[ @"agua", @"madera", @"hierro" ])], @"agua, madera y hierro");
+  l.locale = Locale(@"he_IL");
+  EQ([l stringFromItems:(@[ @"א", @"ב" ])], @"א וב");
 }
 
 void CheckLocales(void) {

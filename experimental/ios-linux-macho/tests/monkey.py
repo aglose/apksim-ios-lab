@@ -50,7 +50,7 @@ def step(app, rnd, size):
 
 def run(ipa, seconds, seed):
     rnd, done = random.Random(f"{seed} {ipa.stem}"), []
-    app = App(ipa, name=ipa.stem)
+    app = App(ipa, args=["--no-network"])  # it types into address fields too
     try:
         end = time.time() + seconds
         while time.time() < end:

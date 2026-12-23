@@ -59,6 +59,11 @@
   [self _apxShow];
 }
 
+- (void)setSemanticContentAttribute:(UISemanticContentAttribute)attribute {
+  [super setSemanticContentAttribute:attribute];
+  if (_image.flipsForRightToLeftLayoutDirection) [self _apxShow];
+}
+
 - (UIImage *)_apxConfigured:(UIImage *)image {
   if (!image.isSymbolImage || !_preferredSymbolConfiguration) return image;
   return [image imageByApplyingSymbolConfiguration:_preferredSymbolConfiguration] ?: image;
@@ -89,8 +94,8 @@
   BOOL stretched =
       self.contentMode == UIViewContentModeScaleToFill && !UIEdgeInsetsEqualToEdgeInsets(caps, UIEdgeInsetsZero);
   CGImageRef pixels = image._apxPixels;
-  if (stretched || !pixels || image.imageOrientation != UIImageOrientationUp ||
-      image.flipsForRightToLeftLayoutDirection) {
+  BOOL mirrored = image.flipsForRightToLeftLayoutDirection && apx_right_to_left(self);
+  if (stretched || !pixels || image.imageOrientation != UIImageOrientationUp || mirrored) {
     // UIImage knows how to draw it: into a bitmap of the view's size when it stretches in parts, else of its own.
     _sized = stretched;
     _madeFor = size;
@@ -100,6 +105,7 @@
       return;
     }
     UIGraphicsBeginImageContextWithOptions(box, NO, stretched ? 0 : image.scale);
+    if (mirrored) CGContextConcatCTM(UIGraphicsGetCurrentContext(), CGAffineTransformMake(-1, 0, 0, 1, box.width, 0));
     [image drawInRect:CGRectMake(0, 0, box.width, box.height)];
     image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();

@@ -474,7 +474,7 @@ BOOL apx_cell_segue(UIView *cell, BOOL accessory) {
 // ---- Unwinding ----
 @implementation UIStoryboardUnwindSegueSource
 @synthesize sourceViewController = _controller, unwindAction = _action, sender = _sender;
-- (instancetype)initWithController:(UIViewController *)vc action:(SEL)action sender:(id)sender {
+- (instancetype)_initApxWithController:(UIViewController *)vc action:(SEL)action sender:(id)sender {
   if ((self = [super init])) _controller = vc, _action = action, _sender = sender;
   return self;
 }
@@ -548,7 +548,7 @@ static UIViewController *search(UIViewController *vc, UIStoryboardUnwindSegueSou
   UIViewController *source = _viewController, *to = nil;
   SEL action = _action ? NSSelectorFromString(_action) : NULL;
   if (!source || !action) return;
-  UIStoryboardUnwindSegueSource *what = [[UIStoryboardUnwindSegueSource alloc] initWithController:source
+  UIStoryboardUnwindSegueSource *what = [[UIStoryboardUnwindSegueSource alloc] _initApxWithController:source
                                                                                            action:action
                                                                                            sender:sender];
   // Up through the containers and those that present them; each looks into its other children first.

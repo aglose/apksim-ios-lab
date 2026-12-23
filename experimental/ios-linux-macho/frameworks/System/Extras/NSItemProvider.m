@@ -43,7 +43,7 @@ NSString *const NSItemProviderErrorDomain = @"NSItemProviderErrorDomain";
   return NO;
 }
 // Strings, links and images; and any class that reads data of a type offered here.
-- (NSString *)typeReadBy:(Class)type {
+- (NSString *)_apxTypeReadBy:(Class)type {
   if (![type respondsToSelector:@selector(readableTypeIdentifiersForItemProvider)]) return nil;
   for (NSString *one in [type readableTypeIdentifiersForItemProvider])
     if ([self hasItemConformingToTypeIdentifier:one]) return one;
@@ -53,7 +53,7 @@ NSString *const NSItemProviderErrorDomain = @"NSItemProviderErrorDomain";
   if ([_object isKindOfClass:type]) return YES;
   if (type == [UIImage class]) return [self hasItemConformingToTypeIdentifier:@"public.image"];
   if (type == [NSString class]) return [self hasItemConformingToTypeIdentifier:@"public.plain-text"];
-  return [self typeReadBy:type] != nil;
+  return [self _apxTypeReadBy:type] != nil;
 }
 static NSError *failure(NSInteger code, NSString *why) {
   return [NSError errorWithDomain:NSItemProviderErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : why}];
@@ -71,8 +71,8 @@ static NSProgress *finished(void) {
       return;
     }
     NSString *read = type == [UIImage class] || type == [NSString class] ? self.registeredTypeIdentifiers.firstObject
-                                                                         : [self typeReadBy:type];
-    NSData *data = read && [self canLoadObjectOfClass:type] ? [self dataOf:read] : nil;
+                                                                         : [self _apxTypeReadBy:type];
+    NSData *data = read && [self canLoadObjectOfClass:type] ? [self _apxDataOf:read] : nil;
     NSError *error = nil;
     id made = !data                      ? nil
               : type == [UIImage class]  ? [UIImage imageWithData:data]
@@ -82,7 +82,7 @@ static NSProgress *finished(void) {
   });
   return finished();
 }
-- (NSData *)dataOf:(NSString *)type {
+- (NSData *)_apxDataOf:(NSString *)type {
   if ([_object isKindOfClass:[NSData class]]) return _object;
   if ([_object isKindOfClass:[NSURL class]])
     return _type && [_object isFileURL] ? [NSData dataWithContentsOfURL:_object]
@@ -102,7 +102,7 @@ static NSProgress *finished(void) {
   BOOL has = [self hasItemConformingToTypeIdentifier:type];
   if (has && [_object respondsToSelector:@selector(loadDataWithTypeIdentifier:forItemProviderCompletionHandler:)])
     return [_object loadDataWithTypeIdentifier:type forItemProviderCompletionHandler:answer];
-  dispatch_async(dispatch_get_global_queue(0, 0), ^{ answer(has ? [self dataOf:type] : nil, nil); });
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ answer(has ? [self _apxDataOf:type] : nil, nil); });
   return finished();
 }
 - (void)loadItemForTypeIdentifier:(NSString *)type

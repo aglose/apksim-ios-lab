@@ -3,7 +3,7 @@
 @implementation NSURLSessionConfiguration {
   NSString *_identifier;
 }
-- (instancetype)_init {
+- (instancetype)_initApx {
   if ((self = [super init])) {
     _timeoutIntervalForRequest = 60;
     _timeoutIntervalForResource = 604800;
@@ -17,18 +17,18 @@
   }
   return self;
 }
-- (instancetype)init { return [self _init]; }
-+ (NSURLSessionConfiguration *)defaultSessionConfiguration { return [[self alloc] _init]; }
+- (instancetype)init { return [self _initApx]; }
++ (NSURLSessionConfiguration *)defaultSessionConfiguration { return [[self alloc] _initApx]; }
 + (NSURLSessionConfiguration *)ephemeralSessionConfiguration {
-  NSURLSessionConfiguration *c = [[self alloc] _init];
-  c.HTTPCookieStorage = [[NSHTTPCookieStorage alloc] _initInMemory];
-  c.URLCredentialStorage = [[NSURLCredentialStorage alloc] _initInMemory];
+  NSURLSessionConfiguration *c = [[self alloc] _initApx];
+  c.HTTPCookieStorage = [[NSHTTPCookieStorage alloc] _initApxInMemory];
+  c.URLCredentialStorage = [[NSURLCredentialStorage alloc] _initApxInMemory];
   c.URLCache = [[NSURLCache alloc] initWithMemoryCapacity:512000 diskCapacity:0 diskPath:nil];
   return c;
 }
 // An ordinary session: what it loads ends with the process.
 + (NSURLSessionConfiguration *)backgroundSessionConfigurationWithIdentifier:(NSString *)identifier {
-  NSURLSessionConfiguration *c = [[self alloc] _init];
+  NSURLSessionConfiguration *c = [[self alloc] _initApx];
   c->_identifier = [identifier copy];
   c.URLCache = nil;
   c.sessionSendsLaunchEvents = YES;
@@ -37,7 +37,7 @@
 }
 - (NSString *)identifier { return _identifier; }
 - (id)copyWithZone:(NSZone *)zone {
-  NSURLSessionConfiguration *c = [[[self class] alloc] _init];
+  NSURLSessionConfiguration *c = [[[self class] alloc] _initApx];
   c->_identifier = _identifier;
   c->_requestCachePolicy = _requestCachePolicy;
   c->_timeoutIntervalForRequest = _timeoutIntervalForRequest;
