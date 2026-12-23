@@ -66,8 +66,10 @@ def month_grid(app):
     left, y, right = cells[0].rect[0] + 60, cells[21].rect[1], cells[6].rect[2] - 60
     app.cmd(f"swipe {right} {y} {left} {y} 150")
     app.wait_text("January 2027")
+    app.settle()  # while the page turns the grid takes no touches: the animation does not allow user interaction
     app.cmd(f"swipe {left} {y} {right} {y} 150")
     app.wait_text("December 2026")
+    app.settle()
     app.tap_node(day(app, "Friday, January 1, 2027"))
     app.wait_text("January 2027")
 
