@@ -13,7 +13,9 @@
 static struct timespec abs_time(double t) {
   if (t > 4e9) t = 4e9;
   if (t < 0) t = 0;
-  struct timespec ts = {(time_t)t, (long)((t - floor(t)) * 1e9)};
+  long ns = (long)((t - floor(t)) * 1e9) + 100;  // a wait must not end before its time by a rounding
+  if (ns > 999999999) ns = 999999999;
+  struct timespec ts = {(time_t)t, ns};
   return ts;
 }
 double apx_now(void) {
@@ -103,6 +105,8 @@ void apx_run_loop_wake(void) {
 // Run loop observers (frameworks/Foundation/ApxLoop.h): fn(1) before the main loop waits, fn(0) after.
 static void (*loop_observer)(int waiting);
 void apx_loop_observe(void (*fn)(int waiting)) { loop_observer = fn; }
+static unsigned main_blocks;
+unsigned apx_loop_main_blocks(void) { return main_blocks; }
 // Whether something is queued or a one-shot timer falls due within `horizon` seconds: `settle` waits for those.
 int apx_loop_pending(double horizon) {
   double limit = apx_now() + horizon;
@@ -154,6 +158,7 @@ int apx_run_loop(double until, int once) {
       if (!(*at = i->next)) items_tail = at;
       bool gcd = i->gcd;
       in_main_queue += gcd;
+      main_blocks += gcd;
       pthread_mutex_unlock(&main_lock);
       apx_fn fn = i->fn;
       void *ctx = i->ctx;

@@ -6,6 +6,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <locale.h>
@@ -814,19 +815,38 @@ static intptr_t image_slide(uint32_t i) { return i < (uint32_t)apx_image_count ?
 static __thread char dl_error[256];
 static __thread bool dl_failed;
 static void *sh_dlopen(const char *path, int mode) {
-  (void)mode;
-  if (!path || !strncmp(path, "/System/Library/", 16) || !strncmp(path, "/usr/lib/", 9)) return (void *)-2;
-  dl_failed = true;
-  snprintf(dl_error, sizeof dl_error, "dlopen(%s): loading libraries at run time is not supported", path);
-  return NULL;
+  // The system's libraries are all in one image, which RTLD_DEFAULT (-2) finds.
+  if (!path || !strncmp(path, "/System/Library/Frameworks/", 27) || !strncmp(path, "/usr/lib/", 9)) return (void *)-2;
+  void *img = apx_image_open(path, !(mode & 0x10), dl_error, sizeof dl_error);  // RTLD_NOLOAD
+  if (!img) dl_failed = true;
+  return img;
 }
 static void *sh_dlsym(void *handle, const char *name) {
-  (void)handle;
   char sym[512];
   snprintf(sym, sizeof sym, "_%s", name);
-  void *p = apx_find_symbol(sym);
+  void *p = NULL;
+  ApxImage *img = NULL;
+  for (int i = 0; i < apx_image_count && !img; i++) if (apx_images[i] == handle) img = apx_images[i];
+  if (img) {
+    p = apx_image_export(img, sym);
+    for (int i = 0; i < img->ndeps && !p; i++) if (img->deps[i]) p = apx_image_export(img->deps[i], sym);
+  } else {
+    p = apx_find_symbol(sym);
+  }
   if (!p) { dl_failed = true; snprintf(dl_error, sizeof dl_error, "dlsym(%s): symbol not found", name); }
   return p;
+}
+static int sh_dladdr(const void *pc, Dl_info *d) {
+  const char *name;
+  const uint8_t *start = NULL;
+  ApxImage *img = apx_image_at(pc, &name, &start);
+  if (!img) return dladdr(pc, d);
+  *d = (Dl_info){.dli_fname = img->path, .dli_fbase = img->text, .dli_sname = name, .dli_saddr = (void *)start};
+  return 1;
+}
+static bool sh_dlopen_preflight(const char *path) {
+  char why[8];
+  return !strncmp(path, "/System/Library/Frameworks/", 27) || !strncmp(path, "/usr/lib/", 9) || !access(path, R_OK) || apx_image_open(path, false, why, sizeof why);
 }
 static char *sh_dlerror(void) { if (!dl_failed) return NULL; dl_failed = false; return dl_error; }
 static int sh_dlclose(void *h) { (void)h; return 0; }
@@ -993,7 +1013,8 @@ const ApxSym apx_syms_libc[] = {
     AS("__NSGetExecutablePath", get_executable_path), AS("__NSGetEnviron", ns_environ), AS("__NSGetArgc", ns_argc),
     AS("__NSGetArgv", ns_argv), AS("__dyld_image_count", image_count), AS("__dyld_get_image_name", image_name),
     AS("__dyld_get_image_header", image_header), AS("__dyld_get_image_vmaddr_slide", image_slide),
-    AS("_dlopen", sh_dlopen), AS("_dlsym", sh_dlsym), AS("_dlerror", sh_dlerror), AS("_dlclose", sh_dlclose),
+    AS("_dlopen", sh_dlopen), AS("_dlsym", sh_dlsym), AS("_dlerror", sh_dlerror), AS("_dlclose", sh_dlclose), AS("_dladdr", sh_dladdr),
+    AS("_dlopen_preflight", sh_dlopen_preflight),
     AS("_setjmp", apx_setjmp), AS("__setjmp", apx_setjmp), AS("_longjmp", apx_longjmp), AS("__longjmp", apx_longjmp),
     AS("_sigsetjmp", apx_setjmp), AS("_siglongjmp", apx_longjmp),
     // time, device

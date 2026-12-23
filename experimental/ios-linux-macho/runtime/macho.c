@@ -38,7 +38,7 @@ static uint8_t *vm_range(ApxImage *img, uint64_t vm, uint64_t len) {
 // ---- Symbols ----
 static uint64_t uleb(const uint8_t **p, const uint8_t *end) {
   uint64_t v = 0;
-  for (int shift = 0; *p < end; shift += 7) {
+  for (unsigned shift = 0; *p < end; shift += 7) {
     uint8_t b = *(*p)++;
     if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
     if (!(b & 0x80)) return v;
@@ -46,13 +46,13 @@ static uint64_t uleb(const uint8_t **p, const uint8_t *end) {
   BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
 }
 static int64_t sleb(const uint8_t **p, const uint8_t *end) {
-  int64_t v = 0;
-  int shift = 0;
+  uint64_t v = 0;
+  unsigned shift = 0;
   while (*p < end) {
     uint8_t b = *(*p)++;
-    if (shift < 64) v |= (int64_t)(b & 0x7f) << shift;
+    if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
     shift += 7;
-    if (!(b & 0x80)) return shift < 64 && (b & 0x40) ? v | -(1LL << shift) : v;
+    if (!(b & 0x80)) return (int64_t)(shift < 64 && (b & 0x40) ? v | ~0ULL << shift : v);
   }
   BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
 }
@@ -610,26 +610,60 @@ void apx_image_run_initializers(ApxImage *img) {
   for (size_t i = 0; i < img->init_offsets.size / 4; i++) ((Init)(img->text + o[i]))(apx_argc, apx_argv, environ, apple);
 }
 
-void apx_symbolize(const void *pc, char *out, size_t cap) {
+// The image that holds pc, the nearest symbol before it (NULL if none; without the leading underscore, ends in a 0) and
+// the symbol's address.
+ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **start) {
+  *symbol = NULL;
   for (int i = 0; i < apx_image_count; i++) {
     ApxImage *img = apx_images[i];
     const uint8_t *p = pc;
     if (p < img->base || p >= img->base + img->vm_size) continue;
     uint64_t vm = (uint64_t)(p - img->base) + img->min_vm, best = 0;
-    const char *name = NULL;
     for (uint32_t k = 0; k < img->nsyms; k++) {
       Nlist n;
       memcpy(&n, img->symtab + k * sizeof n, sizeof n);
-      if ((n.type & 0xe0) || (n.type & 0xe) != 0xe || n.value > vm || n.value < best || n.strx >= img->strsize) continue;
+      if ((n.type & 0xe0) || (n.type & 0xe) != 0xe || n.value > vm || n.value < best || n.value < img->min_vm || n.strx >= img->strsize) continue;
+      const char *name = (const char *)img->strtab + n.strx;
+      if (!memchr(name, 0, img->strsize - n.strx)) continue;
       best = n.value;
-      name = (const char *)img->strtab + n.strx;
+      *symbol = name + (*name == '_');
+      *start = img->base + (n.value - img->min_vm);
     }
-    if (name) {
-      if (*name == '_') name++;
-      int left = (int)((const char *)img->strtab + img->strsize - name);
-      snprintf(out, cap, "%s`%.*s + %llu", img->name, left, name, (unsigned long long)(vm - best));
-    }
-    else snprintf(out, cap, "%s + %#llx", img->name, (unsigned long long)(vm - img->min_vm));
+    return img;
+  }
+  return NULL;
+}
+
+// dlopen's work: an image of the app's bundle or data folder, loaded with what it needs and its initializers run.
+ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap) {
+  static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
+  char *file = path[0] == '@' ? dependency_path(path, apx_argv[0]) : path[0] == '/' ? strdup(path) : NULL;
+  char *real = file ? realpath(file, NULL) : NULL;
+  free(file);
+  if (!real) { snprintf(why, cap, "dlopen(%s): no such file", path); return NULL; }
+  uint32_t magic = 0;
+  int fd = open(real, O_RDONLY | O_CLOEXEC);
+  bool macho = fd >= 0 && read(fd, &magic, 4) == 4 && (magic == 0xfeedfacf || magic == 0xbebafecau || magic == 0xbfbafecau);
+  if (fd >= 0) close(fd);
+  ApxImage *img = NULL;
+  pthread_mutex_lock(&lock);
+  for (int i = 0; i < apx_image_count && !img; i++) if (!strcmp(apx_images[i]->path, real)) img = apx_images[i];
+  if (!img && !macho) snprintf(why, cap, "dlopen(%s): not a mach-o file", path);
+  else if (!img && !load) snprintf(why, cap, "dlopen(%s): not loaded", path);
+  else if (!img) img = apx_image_load(real, true);
+  if (img) apx_image_run_initializers(img);
+  pthread_mutex_unlock(&lock);
+  free(real);
+  return img;
+}
+
+void apx_symbolize(const void *pc, char *out, size_t cap) {
+  const char *name;
+  const uint8_t *start;
+  ApxImage *img = apx_image_at(pc, &name, &start);
+  if (img) {
+    if (name) snprintf(out, cap, "%s`%s + %td", img->name, name, (const uint8_t *)pc - start);
+    else snprintf(out, cap, "%s + %#tx", img->name, (const uint8_t *)pc - img->base);
     return;
   }
   // A host function that is not exported has only its offset in the file, which addr2line takes.

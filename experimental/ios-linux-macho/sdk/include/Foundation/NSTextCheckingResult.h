@@ -2,7 +2,8 @@
 #define APX_NSTEXTCHECKINGRESULT_H
 #include <Foundation/NSObject.h>
 #include <Foundation/NSRange.h>
-@class NSString, NSArray<ObjectType>, NSURL, NSRegularExpression, NSDate;
+@class NSString, NSArray<ObjectType>, NSURL, NSRegularExpression, NSDate, NSTimeZone,
+    NSDictionary<KeyType, ObjectType>;
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(uint64_t, NSTextCheckingType) {
   NSTextCheckingTypeOrthography = 1ULL << 0,
@@ -12,9 +13,12 @@ typedef NS_OPTIONS(uint64_t, NSTextCheckingType) {
   NSTextCheckingTypeLink = 1ULL << 5,
   NSTextCheckingTypeRegularExpression = 1ULL << 10,
   NSTextCheckingTypePhoneNumber = 1ULL << 11,
+  NSTextCheckingTypeTransitInformation = 1ULL << 12
 };
+enum { NSTextCheckingAllTypes = 0xffffffffffffffffULL };
+typedef NSString *NSTextCheckingKey;
 typedef uint64_t NSTextCheckingTypes;
-@interface NSTextCheckingResult : NSObject <NSCopying>
+@interface NSTextCheckingResult : NSObject <NSCopying, NSSecureCoding>
 @property(readonly) NSTextCheckingType resultType;
 @property(readonly) NSRange range;
 @property(readonly) NSUInteger numberOfRanges;
@@ -22,6 +26,10 @@ typedef uint64_t NSTextCheckingTypes;
 @property(nullable, readonly, copy) NSURL *URL;
 @property(nullable, readonly, copy) NSString *phoneNumber;
 @property(nullable, readonly, copy) NSDate *date;
+@property(nullable, readonly, copy) NSTimeZone *timeZone;
+@property(readonly) double duration;
+@property(nullable, readonly, copy) NSDictionary<NSTextCheckingKey, NSString *> *components;
+@property(nullable, readonly, copy) NSDictionary<NSTextCheckingKey, NSString *> *addressComponents;
 - (NSRange)rangeAtIndex:(NSUInteger)idx;
 - (NSRange)rangeWithName:(NSString *)name;
 - (NSTextCheckingResult *)resultByAdjustingRangesWithOffset:(NSInteger)offset;

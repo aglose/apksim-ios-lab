@@ -1,0 +1,223 @@
+// Notifications, files, user defaults, bundles.
+#import "Check.h"
+@interface Listener : NSObject
+@property int heard;
+@property(strong) NSNotification *last;
+@end
+@implementation Listener
+- (void)hear:(NSNotification *)n { self.heard++; self.last = n; }
+@end
+void check_notifications(void) {
+  NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
+  Listener *l = [Listener new];
+  id one = [NSObject new], two = [NSObject new];
+  [c addObserver:l selector:@selector(hear:) name:@"N" object:one];
+  [c postNotificationName:@"N" object:two];
+  [c postNotificationName:@"M" object:one];
+  INT(l.heard, 0);
+  [c postNotificationName:@"N" object:one userInfo:@{@"k" : @1}];
+  INT(l.heard, 1);
+  SAME(l.last.userInfo, @{@"k" : @1});
+  CHECK(l.last.object == one && [l.last.name isEqual:@"N"]);
+  [c removeObserver:l name:@"M" object:nil];
+  [c postNotificationName:@"N" object:one];
+  INT(l.heard, 2);
+  [c addObserver:l selector:@selector(hear:) name:@"N" object:nil];
+  [c postNotificationName:@"N" object:one];
+  INT(l.heard, 4);
+  [c removeObserver:l];
+  [c postNotificationName:@"N" object:one];
+  INT(l.heard, 4);
+  __block int blocks = 0;
+  id token = [c addObserverForName:@"B" object:nil queue:nil usingBlock:^(NSNotification *n) { blocks++; }];
+  [c postNotificationName:@"B" object:nil];
+  [c removeObserver:token];
+  [c postNotificationName:@"B" object:nil];
+  INT(blocks, 1);
+  @autoreleasepool { [c addObserver:[Listener new] selector:@selector(hear:) name:@"N" object:nil]; }
+  [c postNotificationName:@"N" object:nil];  // the observer is gone
+  [c addObserver:l selector:@selector(hear:) name:@"Q" object:nil];
+  l.heard = 0;
+  NSNotification *q = [NSNotification notificationWithName:@"Q" object:one];
+  for (int i = 0; i < 3; i++) [NSNotificationQueue.defaultQueue enqueueNotification:q postingStyle:NSPostASAP];
+  INT(l.heard, 0);
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  INT(l.heard, 1);
+  [NSNotificationQueue.defaultQueue enqueueNotification:q postingStyle:NSPostNow];
+  INT(l.heard, 2);
+  [c removeObserver:l];
+}
+
+static NSString *path(NSString *name) { return [NSTemporaryDirectory() stringByAppendingPathComponent:name]; }
+void check_files(void) {
+  NSFileManager *f = NSFileManager.defaultManager;
+  NSError *e = nil;
+  NSString *home = NSHomeDirectory(), *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+  SAME(docs, [home stringByAppendingPathComponent:@"Documents"]);
+  SAME(NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES), @[ [home stringByAppendingPathComponent:@"Library/Caches"] ]);
+  SAME(NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, NO), @[ @"~/Documents" ]);
+  SAME([f URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject.path, docs);
+  SAME(@"~/x".stringByExpandingTildeInPath, [home stringByAppendingPathComponent:@"x"]);
+  BOOL dir = NO;
+  CHECK([f fileExistsAtPath:docs isDirectory:&dir] && dir && [f fileExistsAtPath:NSTemporaryDirectory()] && [NSTemporaryDirectory() hasSuffix:@"/"]);
+  for (NSString *old in [f contentsOfDirectoryAtPath:NSTemporaryDirectory() error:NULL]) [f removeItemAtPath:path(old) error:NULL];
+  CHECK([@"one" writeToFile:path(@"a.txt") atomically:YES encoding:NSUTF8StringEncoding error:&e] && !e);
+  SAME([NSString stringWithContentsOfFile:path(@"a.txt") encoding:NSUTF8StringEncoding error:&e], @"one");
+  SAME([NSData dataWithContentsOfFile:path(@"a.txt")], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
+  SAME([NSString stringWithContentsOfFile:path(@"no.txt") encoding:NSUTF8StringEncoding error:&e], nil);
+  INT(e.code, NSFileReadNoSuchFileError);
+  SAME(e.domain, NSCocoaErrorDomain);
+  SAME(e.localizedDescription, @"The file “no.txt” couldn’t be opened because there is no such file.");
+  SAME(e.userInfo[NSFilePathErrorKey], path(@"no.txt"));
+  INT([e.userInfo[NSUnderlyingErrorKey] code], 2);
+  CHECK(![@"x" writeToFile:path(@"none/a.txt") atomically:NO encoding:NSUTF8StringEncoding error:&e]);
+  INT(e.code, NSFileNoSuchFileError);
+  CHECK(![f createDirectoryAtPath:path(@"d/e/f") withIntermediateDirectories:NO attributes:nil error:&e]);
+  CHECK([f createDirectoryAtPath:path(@"d/e/f") withIntermediateDirectories:YES attributes:nil error:&e]);
+  CHECK([f createDirectoryAtPath:path(@"d/e/f") withIntermediateDirectories:YES attributes:nil error:&e]);
+  CHECK(![f createDirectoryAtPath:path(@"d") withIntermediateDirectories:NO attributes:nil error:&e]);
+  INT(e.code, NSFileWriteFileExistsError);
+  CHECK([f createFileAtPath:path(@"d/x") contents:[NSData dataWithBytes:"12345" length:5] attributes:nil]);
+  CHECK([f copyItemAtPath:path(@"d") toPath:path(@"copy") error:&e] && [f contentsEqualAtPath:path(@"d/x") andPath:path(@"copy/x")]);
+  CHECK(![f copyItemAtPath:path(@"a.txt") toPath:path(@"copy") error:&e] && e.code == NSFileWriteFileExistsError);
+  CHECK([f moveItemAtPath:path(@"copy/x") toPath:path(@"copy/y") error:&e] && ![f fileExistsAtPath:path(@"copy/x")]);
+  SAME([[f contentsOfDirectoryAtPath:path(@"copy") error:&e] sortedArrayUsingSelector:@selector(compare:)], (@[ @"e", @"y" ]));
+  SAME([[f subpathsOfDirectoryAtPath:path(@"copy") error:&e] sortedArrayUsingSelector:@selector(compare:)], (@[ @"e", @"e/f", @"y" ]));
+  NSMutableSet *seen = [NSMutableSet set];
+  NSDirectoryEnumerator *walk = [f enumeratorAtPath:path(@"copy")];
+  for (NSString *p in walk) { [seen addObject:p]; if ([p isEqual:@"e"]) [walk skipDescendants]; }
+  SAME(seen, ([NSSet setWithObjects:@"e", @"y", nil]));
+  NSDictionary *at = [f attributesOfItemAtPath:path(@"d/x") error:&e];
+  INT(at.fileSize, 5);
+  SAME(at.fileType, NSFileTypeRegular);
+  CHECK(fabs(at.fileModificationDate.timeIntervalSinceNow) < 60 && at[NSFileSystemFileNumber] != nil);
+  SAME([f attributesOfItemAtPath:path(@"d") error:&e].fileType, NSFileTypeDirectory);
+  NSDate *then = [NSDate dateWithTimeIntervalSince1970:1000000000];
+  CHECK([f setAttributes:@{NSFileModificationDate : then, NSFilePosixPermissions : @0600} ofItemAtPath:path(@"d/x") error:&e]);
+  at = [f attributesOfItemAtPath:path(@"d/x") error:&e];
+  SAME(at.fileModificationDate, then);
+  INT(at.filePosixPermissions, 0600);
+  CHECK([f createSymbolicLinkAtPath:path(@"link") withDestinationPath:path(@"a.txt") error:&e]);
+  SAME([f destinationOfSymbolicLinkAtPath:path(@"link") error:&e], path(@"a.txt"));
+  SAME([NSString stringWithContentsOfFile:path(@"link") encoding:NSUTF8StringEncoding error:&e], @"one");
+  CHECK([f removeItemAtPath:path(@"d") error:&e] && ![f fileExistsAtPath:path(@"d/e")]);
+  CHECK(![f removeItemAtPath:path(@"d") error:&e] && e.code == NSFileNoSuchFileError);
+  SAME(e.localizedDescription, @"“d” couldn’t be removed.");
+  NSDictionary *plist = @{@"n" : @1, @"s" : @"t", @"a" : @[ @YES, @1.5 ], @"d" : [NSData dataWithBytes:"x" length:1], @"t" : then};
+  CHECK([plist writeToFile:path(@"p.plist") atomically:YES]);
+  SAME([NSDictionary dictionaryWithContentsOfFile:path(@"p.plist")], plist);
+  CHECK([@[ @1, @"b" ] writeToFile:path(@"l.plist") atomically:YES] && [[NSArray arrayWithContentsOfFile:path(@"l.plist")] isEqual:(@[ @1, @"b" ])]);
+  NSURL *u = [NSURL fileURLWithPath:path(@"a.txt")];
+  SAME([NSString stringWithContentsOfURL:u encoding:NSUTF8StringEncoding error:&e], @"one");
+  NSArray *urls = [f contentsOfDirectoryAtURL:[NSURL fileURLWithPath:path(@"copy")] includingPropertiesForKeys:nil options:0 error:&e];
+  INT(urls.count, 2);
+  CHECK([[f attributesOfFileSystemForPath:home error:&e][NSFileSystemFreeSize] longLongValue] > 0);
+  CHECK([f changeCurrentDirectoryPath:path(@"copy")] && [f fileExistsAtPath:@"y"]);
+  SAME([f displayNameAtPath:path(@"a.txt")], @"a.txt");
+  NSProcessInfo *info = NSProcessInfo.processInfo;
+  INT(info.operatingSystemVersion.majorVersion, 17);
+  CHECK([info isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 0, 0}] && info.processorCount > 0 && info.physicalMemory > 1 << 20);
+  SAME(info.processName, @"CheckFoundation");
+}
+
+@interface Seer : NSObject { @public int changes; }
+@end
+@implementation Seer
+- (void)observeValueForKeyPath:(NSString *)p ofObject:(id)o change:(NSDictionary *)c context:(void *)x { changes++; }
+@end
+static NSDictionary *stored(void) {
+  return @{@"int" : @-5, @"bool" : @YES, @"double" : @2.5, @"string" : @"héllo", @"array" : @[ @1, @{@"x" : @"y"} ],
+           @"data" : [NSData dataWithBytes:"\0\1" length:2], @"date" : [NSDate dateWithTimeIntervalSince1970:1234567890]};
+}
+void check_defaults(void) {
+  NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+  [d registerDefaults:@{@"reg" : @"registered", @"int" : @99}];
+  SAME([d stringForKey:@"reg"], @"registered");
+  INT([d integerForKey:@"int"], 99);
+  [d setInteger:-5 forKey:@"int"];
+  [d setBool:YES forKey:@"bool"];
+  [d setDouble:2.5 forKey:@"double"];
+  for (NSString *k in @[ @"string", @"array", @"data", @"date" ]) [d setObject:stored()[k] forKey:k];
+  for (NSString *k in stored()) SAME([d objectForKey:k], stored()[k]);
+  INT([d integerForKey:@"int"], -5);
+  CHECK([d boolForKey:@"bool"] && [d doubleForKey:@"double"] == 2.5 && [d arrayForKey:@"array"].count == 2 && [d dataForKey:@"data"].length == 2);
+  SAME([d stringForKey:@"int"], @"-5");
+  SAME([d arrayForKey:@"string"], nil);
+  [d setObject:@"12abc" forKey:@"text"];
+  INT([d integerForKey:@"text"], 12);
+  [d setObject:@"YES" forKey:@"text"];
+  CHECK([d boolForKey:@"text"]);
+  [d setObject:@"later" forKey:@"reg"];
+  SAME([d stringForKey:@"reg"], @"later");
+  [d removeObjectForKey:@"reg"];
+  SAME([d stringForKey:@"reg"], @"registered");
+  INT([d integerForKey:@"nothing"], 0);
+  CHECK(d.dictionaryRepresentation[@"reg"] != nil && d.dictionaryRepresentation[@"string"] != nil);
+  THROWS(NSInvalidArgumentException, [d setObject:[NSObject new] forKey:@"bad"]);
+  Seer *s = [Seer new];
+  [d addObserver:s forKeyPath:@"watched" options:0 context:NULL];
+  [d setInteger:1 forKey:@"watched"];
+  INT(s->changes, 1);
+  [d removeObserver:s forKeyPath:@"watched"];
+  __block int told = 0;
+  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil
+                                                         usingBlock:^(NSNotification *n) { told++; }];
+  [d setInteger:2 forKey:@"watched"];
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  CHECK(told > 0);
+  [NSNotificationCenter.defaultCenter removeObserver:token];
+  NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"group.check"];
+  [suite setObject:@"shared" forKey:@"in suite"];
+  SAME([[[NSUserDefaults alloc] initWithSuiteName:@"group.check"] objectForKey:@"in suite"], @"shared");
+  SAME([d objectForKey:@"in suite"], nil);
+  NSMutableArray *list = [NSMutableArray arrayWithObject:@1];
+  [d setObject:list forKey:@"list"];
+  [list addObject:@2];
+  SAME([d objectForKey:@"list"], @[ @1 ]);
+  CHECK(![[d objectForKey:@"list"] isKindOfClass:[NSMutableArray class]] || [[d objectForKey:@"list"] count] == 1);
+  CFPreferencesSetAppValue(CFSTR("cf"), CFSTR("value"), kCFPreferencesCurrentApplication);
+  SAME([d stringForKey:@"cf"], @"value");
+}
+void check_again(void) {  // in the second launch
+  NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+  for (NSString *k in stored()) SAME([d objectForKey:k], stored()[k]);
+  SAME([d objectForKey:@"reg"], nil);
+  SAME([[[NSUserDefaults alloc] initWithSuiteName:@"group.check"] objectForKey:@"in suite"], @"shared");
+  [NSUserDefaults.standardUserDefaults removePersistentDomainForName:NSBundle.mainBundle.bundleIdentifier];
+  SAME([d objectForKey:@"string"], nil);
+}
+
+void check_bundle(void) {
+  NSBundle *b = NSBundle.mainBundle;
+  BOOL german = [NSLocale.preferredLanguages.firstObject hasPrefix:@"de"];
+  SAME(b.bundleIdentifier, @"dev.apksim.checkfoundation");
+  SAME([b objectForInfoDictionaryKey:@"CFBundleShortVersionString"], @"2.5");
+  SAME(b.infoDictionary[@"CFBundleVersion"], @"42");
+  SAME(b.bundlePath.lastPathComponent, @"CheckFoundation.app");
+  SAME([b pathForResource:@"plain" ofType:@"txt"], [b.bundlePath stringByAppendingPathComponent:@"plain.txt"]);
+  SAME([b pathForResource:@"plain.txt" ofType:nil], [b.bundlePath stringByAppendingPathComponent:@"plain.txt"]);
+  SAME([b pathForResource:@"none" ofType:@"txt"], nil);
+  SAME([b pathForResource:@"inner" ofType:@"txt" inDirectory:@"folder"].lastPathComponent, @"inner.txt");
+  SAME([b URLForResource:@"plain" withExtension:@"txt"].path, [b pathForResource:@"plain" ofType:@"txt"]);
+  SAME(([NSDictionary dictionaryWithContentsOfFile:[b pathForResource:@"values" ofType:@"plist"]]), (@{@"n" : @3, @"list" : @[ @"a", @YES ]}));
+  SAME([b.localizations sortedArrayUsingSelector:@selector(compare:)], (@[ @"de", @"en" ]));
+  SAME(b.preferredLocalizations, @[ german ? @"de" : @"en" ]);
+  SAME([NSString stringWithContentsOfFile:[b pathForResource:@"note" ofType:@"txt"] encoding:4 error:NULL], german ? @"deutsch" : @"english");
+  SAME(NSLocalizedString(@"hello", nil), german ? @"Hallo" : @"Hello");
+  SAME(F(NSLocalizedString(@"named", nil), @"Ann", 3), german ? @"Hallo Ann, du bist 3" : @"Hi Ann, you are 3");
+  SAME(NSLocalizedString(@"missing", nil), @"missing");
+  SAME([b localizedStringForKey:@"missing" value:@"fallback" table:nil], @"fallback");
+  NSString *files = NSLocalizedString(@"%d files in %@", nil);
+  SAME(([NSString localizedStringWithFormat:files, 1, @"x"]), german ? @"eine Datei in x" : @"one file in x");
+  SAME(([NSString localizedStringWithFormat:files, 5, @"x"]), german ? @"5 Dateien in x" : @"5 files in x");
+  SAME(([NSString localizedStringWithFormat:files, 0, @"x"]), @"no files in x");
+  if (!german) {
+    SAME(NSLocalizedString(@"quoted", nil), @"a \"b\"\né");
+    SAME(F(NSLocalizedString(@"swap", nil), @"a", @"b"), @"b of a");
+    SAME(NSLocalizedStringFromTable(@"hello", @"Other", nil), @"Hello from the other table");
+  }
+  CHECK([NSBundle bundleForClass:[Listener class]] == b && [NSBundle bundleForClass:[NSString class]] != b);
+  SAME([NSBundle bundleWithIdentifier:@"dev.apksim.checkfoundation"], b);
+  SAME((__bridge id)CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleVersionKey), @"42");
+  SAME(([NSBundle preferredLocalizationsFromArray:@[ @"fr", @"en", @"pt-BR" ] forPreferences:@[ @"pt" ]]), @[ @"pt-BR" ]);
+}

@@ -4,6 +4,7 @@
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
 #import "ImageIO/ImageIO_Private.h"
+#import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
 
@@ -105,12 +106,22 @@ static NSString *variant(NSString *path) {
 
 // ---- By name ----
 
-+ (UIImage *)imageNamed:(NSString *)name { return [self imageNamed:name inBundle:nil withConfiguration:nil]; }
+// UIKit/resources/Catalog.m: the image of the bundle's Assets.car, nil when it has none of that name.
+UIImage *apx_catalog_image(NSString *name, NSBundle *bundle, UITraitCollection *traits);
+static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *traits);
+
++ (UIImage *)imageNamed:(NSString *)name { return named(name, nil, nil); }
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits {
-  return [self imageNamed:name inBundle:bundle withConfiguration:nil];
+  return named(name, bundle, traits);
 }
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle withConfiguration:(UIImageConfiguration *)configuration {
+  UIImage *image = named(name, bundle, configuration.traitCollection);
+  return configuration ? [image imageWithConfiguration:configuration] : image;
+}
+static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *traits) {
   if (!name.length) return nil;
+  UIImage *listed = apx_catalog_image(name, bundle, traits);
+  if (listed) return listed;
   NSString *folder = (bundle ?: [NSBundle mainBundle]).resourcePath;
   if (!folder) return nil;
   NSString *path = [folder stringByAppendingPathComponent:name];
@@ -124,11 +135,7 @@ static NSString *variant(NSString *path) {
   NSString *file = variant(path);
   UIImage *image = nil;
   if (file) image = [[UIImage alloc] initWithData:[NSData dataWithContentsOfFile:file] scale:scale_in_name(file)];
-  if (!image) {
-    if ([[NSFileManager defaultManager] fileExistsAtPath:[folder stringByAppendingPathComponent:@"Assets.car"]])
-      apx_gap([NSString stringWithFormat:@"+[UIImage imageNamed:]: \"%@\" is not a file, and Assets.car is not read", name].UTF8String);
-    return nil;
-  }
+  if (!image) return nil;
   @synchronized(cache) { cache[path] = image; }
   return image;
 }
@@ -210,7 +217,7 @@ static NSString *variant(NSString *path) {
 
 // ---- Properties ----
 
-- (CGImageRef)CGImage { return _cg; }
+- (CGImageRef)CGImage { return _cg ? (CGImageRef)CFAutorelease(CGImageRetain(_cg)) : NULL; }
 static bool aside(UIImageOrientation o) {
   return o == UIImageOrientationLeft || o == UIImageOrientationRight || o == UIImageOrientationLeftMirrored || o == UIImageOrientationRightMirrored;
 }

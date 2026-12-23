@@ -60,7 +60,7 @@ static NSString *with_unit(int loc, int unit, int category, NSString *number) {
   if (!size && _allowsNonnumericFormatting) {
     NSString *zero = APXSpell(loc, "R.s", @0);
     if (zero.length > 1)
-      return with_unit(loc, _allowedUnits != NSByteCountFormatterUseBytes, apx_plural_cardinal(APXLangOfData(loc), 0, 0, 0, 0, 0, 0),
+      return with_unit(loc, _allowedUnits != NSByteCountFormatterUseBytes, apx_plural_cardinal(APXPluralLang(loc), 0, 0, 0, 0, 0, 0),
                        APXCapitalizeFirst(zero));
   }
   if (!size && !_allowedUnits) unit = 1;
@@ -79,7 +79,7 @@ static NSString *with_unit(int loc, int unit, int category, NSString *number) {
   NSString *text = with_unit(loc, unit, category, number);
   if (_includesActualByteCount && unit) {
     f.maximumFractionDigits = 0;
-    int c = apx_plural_cardinal(APXLangOfData(loc), size, (long)size, 0, 0, 0, 0);
+    int c = apx_plural_cardinal(APXPluralLang(loc), size, (long)size, 0, 0, 0, 0);
     text = [NSString stringWithFormat:@"%@ (%@)", text, with_unit(loc, 0, c, [f stringFromNumber:@(count)])];
   }
   return text;

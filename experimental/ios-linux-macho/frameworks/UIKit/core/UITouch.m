@@ -224,8 +224,13 @@ UIScrollView *ApxScrollViewAround(UIView *view) {
 @end
 
 @implementation UIPress
-@synthesize timestamp = _timestamp, phase = _phase, type = _type, window = _window, responder = _responder,
-            gestureRecognizers = _recognizers, force = _force, key = _key;
+@synthesize timestamp = _time, phase = _phase, type = _type, window = _window, responder = _responder, key = _key;
+- (NSArray<UIGestureRecognizer *> *)gestureRecognizers {
+  return @[];
+}
+- (CGFloat)force {
+  return _phase == UIPressPhaseEnded ? 0 : 1;
+}
 @end
 @implementation UIPressesEvent
 @synthesize allPresses = _presses;

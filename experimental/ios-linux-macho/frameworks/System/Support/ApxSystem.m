@@ -1,0 +1,171 @@
+#import "ApxSystem_Private.h"
+#include "UIKitCore_Private.h"
+#include <os/lock.h>
+
+NSString *ApxAppName(void) {
+  NSBundle *b = [NSBundle mainBundle];
+  return [b objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: [b objectForInfoDictionaryKey:@"CFBundleName"]
+      ?: [NSProcessInfo processInfo].processName;
+}
+NSString *ApxUsage(NSString *key) {
+  id s = [[NSBundle mainBundle] objectForInfoDictionaryKey:key];
+  return [s isKindOfClass:[NSString class]] ? s : nil;
+}
+void ApxOnMain(void (^block)(void)) { dispatch_async(dispatch_get_main_queue(), block); }
+void ApxParameterObserve(NSString *key, void (^changed)(void)) {
+  [[NSNotificationCenter defaultCenter] addObserverForName:@"ApxParameterDidChange" object:nil queue:nil
+                                                usingBlock:^(NSNotification *n) {
+                                                  if ([n.object isEqual:key]) changed();
+                                                }];
+}
+
+// ---- Files ----
+static NSString *storePath(NSString *name) {
+  return [NSString stringWithFormat:@"%@/Library/.apksim/%@.plist", NSHomeDirectory(), name];
+}
+id ApxStoreRead(NSString *name) {
+  NSData *d = [NSData dataWithContentsOfFile:storePath(name)];
+  return d ? [NSPropertyListSerialization propertyListWithData:d options:NSPropertyListMutableContainers format:NULL error:NULL] : nil;
+}
+void ApxStoreWrite(NSString *name, id plist) {
+  NSString *path = storePath(name);
+  NSFileManager *files = [NSFileManager defaultManager];
+  if (!plist) {
+    [files removeItemAtPath:path error:NULL];
+    return;
+  }
+  [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+  NSError *error;
+  NSData *d = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
+  if (!d || ![d writeToFile:path options:NSDataWritingAtomic error:&error])
+    apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
+}
+
+// ---- Permissions ----
+static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableDictionary<NSString *, NSNumber *> *gAnswers;  // service, or "*" for all, to answer
+static char *gApplied;  // the parameter's value that is already in gAnswers
+static NSArray *kServices(void) {
+  return @[ @"location", @"camera", @"microphone", @"notifications", @"photos", @"contacts", @"calendar", @"reminders",
+            @"tracking", @"motion", @"speech" ];
+}
+static void applyParameter(void) {  // with the lock held
+  if (!gAnswers) gAnswers = ApxStoreRead(@"permissions") ?: [NSMutableDictionary dictionary];
+  const char *p = apx_param("permissions");
+  if (!p || (gApplied && !strcmp(p, gApplied))) return;
+  free(gApplied);
+  gApplied = strdup(p);
+  for (NSString *one in [@(p) componentsSeparatedByString:@","]) {
+    NSMutableArray<NSString *> *words = [[one componentsSeparatedByString:@" "] mutableCopy];
+    [words removeObject:@""];
+    NSString *verb = words.firstObject.lowercaseString, *name = words.count > 1 ? words[1].lowercaseString : @"all";
+    if ([name isEqualToString:@"calendars"]) name = @"calendar";
+    BOOL yes = [@[ @"grant", @"allow", @"all", @"yes" ] containsObject:verb ?: @""];
+    BOOL no = [@[ @"deny", @"revoke", @"none", @"no" ] containsObject:verb ?: @""], reset = [verb isEqualToString:@"reset"];
+    if (![name isEqualToString:@"all"] && ![kServices() containsObject:name]) {
+      apx_log([NSString stringWithFormat:@"permissions: no service is called %@", name].UTF8String);
+    } else if (!yes && !no && !reset) {
+      if (verb && ![verb isEqualToString:@"ask"] && ![verb isEqualToString:@"prompt"])
+        apx_log([NSString stringWithFormat:@"permissions: %@ is not grant, deny or reset", one].UTF8String);
+    } else if ([name isEqualToString:@"all"]) {
+      [gAnswers removeAllObjects];
+      if (!reset) gAnswers[@"*"] = yes ? @1 : @-1;
+    } else if (reset) {
+      gAnswers[name] = @0;
+    } else {
+      gAnswers[name] = yes ? @1 : @-1;
+    }
+  }
+  ApxStoreWrite(@"permissions", gAnswers);
+}
+NSInteger ApxPermission(NSString *service) {
+  os_unfair_lock_lock(&gLock);
+  applyParameter();
+  NSInteger a = [gAnswers[service] ?: gAnswers[@"*"] integerValue];
+  os_unfair_lock_unlock(&gLock);
+  return a;
+}
+void ApxPermissionSet(NSString *service, NSInteger answer) {
+  os_unfair_lock_lock(&gLock);
+  applyParameter();
+  gAnswers[service] = @(answer);
+  ApxStoreWrite(@"permissions", gAnswers);
+  os_unfair_lock_unlock(&gLock);
+}
+void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message, NSArray<NSString *> *buttons,
+                      NSArray<NSNumber *> *answers, void (^done)(NSInteger)) {
+  if (usageKey && !ApxUsage(usageKey).length) {
+    apx_log([NSString stringWithFormat:@"This app has crashed because it attempted to access privacy-sensitive data without a usage "
+             @"description.  The app's Info.plist must contain an %@ key with a string value explaining to the user how the app "
+             @"uses this data.", usageKey].UTF8String);
+    abort();
+  }
+  ApxOnMain(^{
+    // Another request of the same service may have got its answer in the meantime.
+    static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
+    NSInteger known = ApxPermission(service);
+    if (known) {
+      done(known);
+      return;
+    }
+    if (!waiting) waiting = [NSMutableDictionary dictionary];
+    if (waiting[service]) {
+      [waiting[service] addObject:[done copy]];
+      return;
+    }
+    waiting[service] = [NSMutableArray arrayWithObject:[done copy]];
+    ApxSystemAlert(title, message, buttons, ^(NSInteger index) {
+      NSInteger answer = answers[index].integerValue;
+      ApxPermissionSet(service, answer);
+      NSArray *all = waiting[service];
+      [waiting removeObjectForKey:service];
+      for (void (^one)(NSInteger) in all) one(answer);
+    });
+  });
+}
+void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *what, void (^done)(NSInteger)) {
+  ApxPermissionAsk(service, usageKey, [NSString stringWithFormat:@"“%@” Would Like to %@", ApxAppName(), what],
+                   usageKey ? ApxUsage(usageKey) : nil, @[ @"Don’t Allow", @"Allow" ], @[ @-1, @1 ], done);
+}
+
+// ---- System windows ----
+@implementation ApxSystemWindow
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    self.windowLevel = 1e7;
+    self.backgroundColor = nil;
+    self.windowScene = ApxScene;
+  }
+  return self;
+}
+- (BOOL)canBecomeKeyWindow { return NO; }
+@end
+
+static NSMutableArray<void (^)(void)> *gAlerts;  // the first one is on the screen
+static void nextAlert(void) {
+  [gAlerts removeObjectAtIndex:0];
+  if (gAlerts.count) gAlerts[0]();
+  else if (ApxAppState() == UIApplicationStateInactive) ApxAppForeground();
+}
+void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *buttons, void (^done)(NSInteger)) {
+  void (^show)(void) = ^{
+    __block ApxSystemWindow *window = [[ApxSystemWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    window.rootViewController = [UIViewController new];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [buttons enumerateObjectsUsingBlock:^(NSString *name, NSUInteger i, BOOL *stop) {
+      [alert addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        window.hidden = YES;
+        window = nil;
+        done(i);
+        nextAlert();
+      }]];
+    }];
+    ApxAppResignActive();
+    window.hidden = NO;
+    [window.rootViewController presentViewController:alert animated:YES completion:nil];
+  };
+  if (!gAlerts) gAlerts = [NSMutableArray array];
+  [gAlerts addObject:show];
+  if (gAlerts.count == 1) show();
+}
