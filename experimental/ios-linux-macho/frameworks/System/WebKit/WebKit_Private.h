@@ -24,6 +24,7 @@
 @property (nonatomic, copy) NSData *data;  // of a page that the app gave
 @property (nonatomic, copy) NSString *type;
 @property (nonatomic) NSStringEncoding _apxEncoding;
+@property (nonatomic) id _apxPage;  // the same for all #places in a page
 @end
 @interface WKBackForwardList ()
 @property (nonatomic, readonly) NSMutableArray<WKBackForwardListItem *> *items;

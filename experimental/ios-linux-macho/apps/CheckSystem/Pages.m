@@ -4,9 +4,10 @@
 
 @interface Pages : NSObject <WKNavigationDelegate, WKUIDelegate>
 @property (nonatomic) NSMutableArray *said;
-@property (nonatomic) WKNavigation *last;
+@property (nonatomic) WKNavigation *last, *failed;
 @property (nonatomic) NSError *error;
 @property (nonatomic) BOOL refuse;
+@property (nonatomic, copy) void (^started)(void);  // done once, at the next start
 @end
 @implementation Pages
 - (void)webView:(WKWebView *)w
@@ -20,6 +21,9 @@
 }
 - (void)webView:(WKWebView *)w didStartProvisionalNavigation:(WKNavigation *)n {
   [_said addObject:F(@"start %d", w.loading)];
+  void (^started)(void) = _started;
+  _started = nil;
+  if (started) started();
 }
 - (void)webView:(WKWebView *)w didCommitNavigation:(WKNavigation *)n { [_said addObject:@"commit"]; }
 - (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
@@ -27,7 +31,7 @@
   [_said addObject:F(@"finish %d", w.loading)];
 }
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
-  _last = n;
+  _last = _failed = n;
   _error = e;
   [_said addObject:@"fail"];
 }
@@ -98,6 +102,65 @@ void check_web(void) {
   INT(pages.error.code, NSURLErrorCannotConnectToHost);
   SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
   CHECK(!web.loading);
+
+  // Another #place in the page: the policy is asked, and then only the address and the list change.
+  NSURL *place = [NSURL URLWithString:@"https://example.com/dir/one.html#two"];
+  [pages.said removeAllObjects];
+  [web loadRequest:[NSURLRequest requestWithURL:place]];
+  WAIT(web.canGoBack);
+  SAME(web.URL, place);
+  SAME(web.title, @"Tom & J");
+  CHECK(!web.loading && !web.canGoForward);
+  CHECK([web goBack] != nil);
+  WAIT(!web.canGoBack);
+  SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
+  SAME([pages.said componentsJoinedByString:@"|"], @"policy -1 https://example.com/dir/one.html#two");
+  [web evaluateJavaScript:@"document.body.innerText" completionHandler:^(id v, NSError *e) { got = v ?: e; }];
+  WAIT([got isKindOfClass:[NSString class]]);
+  CHECK([got containsString:@"Text with a link"]);
+
+  // A load that another one replaces fails, and the page and the address are the other one's.
+  UITextView *text = web.scrollView.subviews.firstObject;
+  void (^tap)(NSString *) = ^(NSString *link) {
+    [text.delegate textView:text
+        shouldInteractWithURL:[NSURL URLWithString:link]
+                      inRange:NSMakeRange(0, 1)
+                  interaction:UITextItemInteractionInvokeDefaultAction];
+  };
+  NSURLRequest *nobody = [NSURLRequest requestWithURL:[NSURL URLWithString:@"http://127.0.0.1:9/"]];
+  NSString *plain = [NSURL fileURLWithPath:file].absoluteString;
+  [pages.said removeAllObjects];
+  pages.error = nil;
+  pages.started = ^{ tap(plain); };
+  WKNavigation *replaced = [web loadRequest:nobody];
+  WAIT([pages.said.lastObject isEqual:@"finish 0"]);
+  CHECK(pages.failed == replaced);
+  INT(pages.error.code, NSURLErrorCancelled);
+  SAME([pages.said componentsJoinedByString:@"|"],
+       F(@"policy -1 http://127.0.0.1:9/|start 1|fail|policy 0 %@|start 1|commit|finish 0", plain));
+  SAME(web.URL.absoluteString, plain);
+
+  // A link belongs to the page that is shown, not to the one that still loads.
+  CHECK([web goBack] != nil);
+  WAIT(!web.canGoBack && !web.loading);
+  [pages.said removeAllObjects];
+  pages.started = ^{
+    pages.refuse = YES;
+    tap(@"two.html");
+  };
+  [web loadRequest:nobody];
+  WAIT(!web.loading);
+  pages.refuse = NO;
+  CHECK([pages.said containsObject:@"policy 0 https://example.com/dir/two.html"]);
+  SAME(web.URL.absoluteString, @"https://example.com/dir/one.html");
+  WAIT([pages.said containsObject:@"fail"]);
+
+  // One that has not started has nothing to report.
+  [pages.said removeAllObjects];
+  [web loadRequest:nobody];
+  [web stopLoading];
+  WAIT(!web.loading);
+  CHECK(![pages.said containsObject:@"fail"]);
   [web removeObserver:pages forKeyPath:@"title"];
   [web removeFromSuperview];
 
