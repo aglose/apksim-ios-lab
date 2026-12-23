@@ -232,6 +232,7 @@ static void realize(ObjcClass *cls) {
     push(&rt->protocols, ro->protocols);
     push(&rt->properties, list(ro->properties));
   }
+  if (rt->flags & RT_MISSING) rt->instance_size = cls->super->rt->instance_size;
   // Oldest first, so the last one loaded wins.
   PtrList *in_order = NULL;
   for (PtrList *n = rt->categories, *next; n; n = next) { next = n->next; n->next = in_order; in_order = n; }
@@ -499,6 +500,23 @@ static ObjcClass *objc_duplicateClass(ObjcClass *from, const char *name, size_t 
 static int class_getVersion(ObjcClass *cls) { return cls ? cls->rt->version : 0; }
 static void class_setVersion(ObjcClass *cls, int version) { if (cls) cls->rt->version = version; }
 
+// What stands in for a class that the frameworks lack: an empty view for a view, so that the rest of the screen is there.
+static ObjcClass *stand_in_base(const char *name) {
+  static const char *const kinds[][2] = {{"ViewController", "UIViewController"}, {"View", "UIView"}};
+  for (int i = 0; i < 2; i++) {
+    size_t n = strlen(name), k = strlen(kinds[i][0]);
+    ObjcClass *base = n > k && !strcmp(name + n - k, kinds[i][0]) ? objc_lookUpClass(kinds[i][1]) : NULL;
+    if (base) return base;
+  }
+  return cls_NSObject;
+}
+static void stand_in_place(ObjcClass *cls) {
+  ObjcClass *base = stand_in_base(cls->rt->name);
+  if (!base) return;  // the frameworks are not there yet: apx_objc_init does it
+  cls->super = base;
+  cls->isa->super = base->isa;
+  cls->isa->isa = cls_NSObject->isa;
+}
 void *apx_class_symbol(const char *name, bool meta) {
   ObjcClass *c = objc_lookUpClass(name);
   if (!c) {
@@ -507,8 +525,9 @@ void *apx_class_symbol(const char *name, bool meta) {
     void **slot = map_slot(&missing_classes, strdup(name), true);
     if (!*slot) {
       ObjcClass *cls = calloc(1, sizeof *cls), *m = calloc(1, sizeof *m);
-      init_pair(cls, m, cls_NSObject, strdup(name));
+      init_pair(cls, m, NULL, strdup(name));
       cls->rt->flags |= RT_MISSING;
+      stand_in_place(cls);
       *slot = cls;
       char what[300];
       snprintf(what, sizeof what, "class %s", name);
@@ -1688,7 +1707,7 @@ void apx_objc_add_image(ApxImage *img) {
     }
     for (size_t i = 0; i < missing_classes.cap; i++) {
       ObjcClass *m = missing_classes.k[i] ? missing_classes.v[i] : NULL;
-      if (m) { m->super = cls_NSObject; m->isa->super = cls_NSObject->isa; m->isa->isa = cls_NSObject->isa; }
+      if (m) stand_in_place(m);
     }
   }
   Protocol **pl = (Protocol **)img->protolist.addr;

@@ -20,6 +20,16 @@ extern AVCaptureDeviceType const AVCaptureDeviceTypeOfTomorrow;
 extern NSString *const CNLabelOfTomorrow;
 extern UTType *const UTTypeOfTomorrow;
 extern CFDictionaryRef UTTypeCopyDeclaration(CFStringRef type);
+@interface SceneOfTomorrowView : UIView
+@property(nonatomic) BOOL allowsCameraControl;
+@end
+@interface TomorrowViewController : UIViewController
+@end
+@interface OwnTomorrowView : SceneOfTomorrowView
+@property(nonatomic) int mark;
+@end
+@implementation OwnTomorrowView
+@end
 
 void check_constants(void) {
   NSArray *cameras = @[
@@ -74,4 +84,16 @@ void check_constants(void) {
   SAME(CNLabelOfTomorrow, @"CNLabelOfTomorrow");
   SAME((@[ UTTypeOfTomorrow, UTTypePNG ]).firstObject, UTTypeData);
   CHECK(UTTypeCopyDeclaration(kUTTypePNG) == NULL);  // a function stays one
+
+  // An empty view stands in for a view, so that the rest of the screen is there.
+  UIView *screen = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  SceneOfTomorrowView *scene = [SceneOfTomorrowView new];
+  scene.allowsCameraControl = YES;
+  scene.frame = screen.bounds;
+  [screen addSubview:scene];
+  OwnTomorrowView *own = [[OwnTomorrowView alloc] initWithFrame:CGRectMake(1, 2, 3, 4)];
+  own.mark = 5;
+  [scene addSubview:own];
+  CHECK(screen.subviews.firstObject == scene && CGRectEqualToRect(own.frame, CGRectMake(1, 2, 3, 4)) && own.mark == 5);
+  CHECK([TomorrowViewController new].view.subviews.count == 0);
 }

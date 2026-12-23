@@ -18,6 +18,9 @@ GAPS = {
     "constant CNLabelOfTomorrow",
     "constant UTTypeOfTomorrow",
     "function UTTypeCopyDeclaration",
+    "class SceneOfTomorrowView",
+    "-[SceneOfTomorrowView setAllowsCameraControl:]",
+    "class TomorrowViewController",
 }
 
 

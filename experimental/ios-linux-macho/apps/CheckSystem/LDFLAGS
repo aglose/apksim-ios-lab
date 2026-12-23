@@ -1,1 +1,2 @@
 -U _AVCaptureDeviceTypeOfTomorrow -U _CNLabelOfTomorrow -U _UTTypeOfTomorrow -U _UTTypeCopyDeclaration
+-U _OBJC_CLASS_$_SceneOfTomorrowView -U _OBJC_METACLASS_$_SceneOfTomorrowView -U _OBJC_CLASS_$_TomorrowViewController
