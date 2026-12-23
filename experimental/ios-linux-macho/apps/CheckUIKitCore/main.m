@@ -90,7 +90,9 @@ static NSMutableArray<NSString *> *gCalls;
 @interface Delegate : UIResponder <UIApplicationDelegate>
 @property(strong, nonatomic) UIWindow *window;
 @end
-@implementation Delegate
+@implementation Delegate {
+  UIWindow *_second;
+}
 - (BOOL)application:(UIApplication *)app willFinishLaunchingWithOptions:(NSDictionary *)options {
   gLaunch = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"will:%ld", (long)app.applicationState]];
   NSDictionary *names = @{UIApplicationDidFinishLaunchingNotification : @"nDidFinish",
@@ -130,8 +132,19 @@ static NSMutableArray<NSString *> *gCalls;
   else if ([url.host isEqualToString:@"ignore"]) [app beginIgnoringInteractionEvents];
   else if ([url.host isEqualToString:@"heed"]) [app endIgnoringInteractionEvents];
   else if ([url.host isEqualToString:@"screen"]) window.rootViewController = screenNamed(url.lastPathComponent);
+  else if ([url.host isEqualToString:@"second"]) [self second];
   else event(@"open %@", url.absoluteString);
   return YES;
+}
+- (void)second {  // a window like the app's own, for as long as something needs the screen on its side
+  if (_second) {
+    _second.hidden = YES;
+    _second = nil;
+    return;
+  }
+  _second = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  _second.rootViewController = screenNamed(@"wide");
+  [_second makeKeyAndVisible];
 }
 - (void)run {
   SAME([gLaunch componentsJoinedByString:@" "], @"will:1 did:1 nDidFinish active nActive", "order of the launch");

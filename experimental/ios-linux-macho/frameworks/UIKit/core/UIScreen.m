@@ -48,6 +48,16 @@ static UIUserInterfaceStyle gStyle;
 static NSString *gTextSize;
 static BOOL gRead;
 
+// An app that is not for the screen as it is, such as a game that is played sideways, starts the other way round.
+static void launchTurned(void) {
+  UIInterfaceOrientationMask allowed = ApxInfoOrientations(gModel.pad);
+  if (allowed & (1 << ApxOrientation)) return;
+  NSString *said = [NSBundle mainBundle].infoDictionary[@"UIInterfaceOrientation"];
+  const UIInterfaceOrientation left = UIInterfaceOrientationLandscapeLeft, right = UIInterfaceOrientationLandscapeRight;
+  const UIInterfaceOrientation first = [said isEqual:@"UIInterfaceOrientationLandscapeLeft"] ? left : right,
+                               order[] = {first, left, right, UIInterfaceOrientationPortrait};
+  for (int i = 0; i < 4 && !(allowed & (1 << ApxOrientation)); i++) ApxOrientation = order[i];
+}
 static void readLaunch(void) {
   if (gRead) return;
   gRead = YES;
@@ -58,6 +68,7 @@ static void readLaunch(void) {
     snprintf(line, sizeof line, "unknown device %.100s: the screen stays 393x852 points", device);
     apx_log(line);
   }
+  launchTurned();
 }
 const char *ApxScreenDeviceName(void) {
   readLaunch();
@@ -192,8 +203,17 @@ void ApxScreenRotate(UIInterfaceOrientation to) {
   ApxDeviceTurned = to;
   turn(to, NO);
 }
+// The window whose controller decides. One that lies over the app's own, such as an alert or a floating button, does
+// not, although it may be the key window.
+static UIWindow *turningWindow(void) {
+  UIWindow *key = ApxMainWindow();
+  if (key.windowLevel <= UIWindowLevelNormal) return key;
+  for (UIWindow *w in ApxWindows.reverseObjectEnumerator)
+    if (w.windowLevel == UIWindowLevelNormal && w.rootViewController) return w;
+  return key;
+}
 BOOL ApxOrientationAllowed(UIInterfaceOrientation to) {
-  UIWindow *w = ApxMainWindow();
+  UIWindow *w = turningWindow();
   UIInterfaceOrientationMask allowed = [[UIApplication sharedApplication] supportedInterfaceOrientationsForWindow:w];
   UIViewController *decides = apx_vc_that_turns(w);
   if (decides) allowed &= decides.supportedInterfaceOrientations;
@@ -203,7 +223,7 @@ void ApxFollowDevice(void) {
   if (!ApxDeviceTurned) ApxDeviceTurned = ApxOrientation;
   if (ApxOrientationAllowed(ApxDeviceTurned)) return turn(ApxDeviceTurned, NO);
   if (ApxOrientationAllowed(ApxOrientation)) return;
-  const UIInterfaceOrientation all[] = {apx_vc_that_turns(ApxMainWindow()).preferredInterfaceOrientationForPresentation,
+  const UIInterfaceOrientation all[] = {apx_vc_that_turns(turningWindow()).preferredInterfaceOrientationForPresentation,
                                         UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight,
                                         UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationPortraitUpsideDown};
   for (int i = 0; i < 5; i++)

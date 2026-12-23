@@ -153,6 +153,7 @@ NSArray<UIWindow *> *apx_app_windows(void) {
 - (void)_apxShow {
   [ApxWindows addObject:self];
   sortWindows();
+  ApxFollowTop();  // before the first controller's view is made, which then has its size from the start
   [self _apxLoadRoot];
   apx_vc_window_shown(self);
   post(UIWindowDidBecomeVisibleNotification, self);
@@ -188,6 +189,7 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   ApxKeyWindow = self;
   [self becomeKeyWindow];
   post(UIWindowDidBecomeKeyNotification, self);
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowTop(); });
 }
 - (void)makeKeyAndVisible {
   if (self.hidden) {
@@ -210,7 +212,9 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   if (oldView.superview == self) [oldView removeFromSuperview];
   else if (old) apx_vc_loses_place(old);
   // On a device the view is loaded when the window is shown.
-  if (!self.hidden) [self _apxLoadRoot];
+  if (self.hidden) return;
+  [self _apxLoadRoot];
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowTop(); });
 }
 - (void)_apxLoadRoot {
   if (_rootController && apx_vc_view_is_away(_rootController)) return;

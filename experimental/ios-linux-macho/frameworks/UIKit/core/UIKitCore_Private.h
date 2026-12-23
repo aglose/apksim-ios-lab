@@ -84,6 +84,7 @@ UITraitCollection *ApxMainTraits(void);
 void ApxTraitsUpdate(void (^change)(void));  // appearance, size, text size: tells every window
 UIEdgeInsets ApxScreenSafeArea(void);
 extern UIInterfaceOrientation ApxOrientation;
+UIInterfaceOrientationMask ApxInfoOrientations(BOOL pad);  // what the app's Info.plist allows
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
 extern UIInterfaceOrientation ApxDeviceTurned;  // how the device is held, which the interface follows when it may

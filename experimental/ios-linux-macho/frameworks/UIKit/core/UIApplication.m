@@ -223,8 +223,10 @@ static id no_status_bar(void) {
   if ([_delegate respondsToSelector:@selector(application:supportedInterfaceOrientationsForWindow:)]) {
     return [_delegate application:self supportedInterfaceOrientationsForWindow:window];
   }
+  return ApxInfoOrientations([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+}
+UIInterfaceOrientationMask ApxInfoOrientations(BOOL pad) {
   NSDictionary *info = [NSBundle mainBundle].infoDictionary;
-  BOOL pad = [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
   NSArray *names = pad ? info[@"UISupportedInterfaceOrientations~ipad"] : nil;
   if (!names) names = info[@"UISupportedInterfaceOrientations"];
   if (!names.count) return pad ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskAllButUpsideDown;

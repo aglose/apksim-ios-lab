@@ -565,6 +565,7 @@ static NSString *stateName(UIGestureRecognizerState s) {
 @end
 @implementation Upright {
   BOOL _free;
+  UIWindow *_above;
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -592,9 +593,14 @@ static NSString *stateName(UIGestureRecognizerState s) {
     _free = YES;
     [UIDevice.currentDevice setValue:@(UIInterfaceOrientationLandscapeRight) forKey:@"orientation"];
     [UIViewController attemptRotationToDeviceOrientation];
-  } else {
+  } else if (y < 600) {
     _free = NO;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
+  } else {  // a window over the app's own, whose controller would allow all
+    _above = [[UIWindow alloc] initWithFrame:CGRectMake(200, 400, 100, 100)];
+    _above.windowLevel = UIWindowLevelAlert;
+    _above.rootViewController = [UIViewController new];
+    [_above makeKeyAndVisible];
   }
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
@@ -604,6 +610,7 @@ static NSString *stateName(UIGestureRecognizerState s) {
 
 UIViewController *screenNamed(NSString *name) {
   if ([name isEqualToString:@"upright"]) return [Upright new];
+  if ([name isEqualToString:@"wide"]) return [Wide new];
   if ([name isEqualToString:@"thrown"]) return [Thrown new];
   Screen *s = [Screen new];
   s.name = name;
