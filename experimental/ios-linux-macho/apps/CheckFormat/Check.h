@@ -5,7 +5,8 @@ void Report(const char *file, int line, NSString *what, NSString *detail);
 void Same(const char *file, int line, NSString *what, id got, id want);
 NSString *Raises(void (^block)(void));  // the name of the exception, or nil
 
-// Values are what iOS 17 gives (its documentation, or ICU 73 with Apple's known differences), never what this code printed.
+// Values are what iOS 17 gives (its documentation, or ICU 73 with Apple's known differences), never what this code
+// printed.
 #define OK(...) ((__VA_ARGS__) ? (void)gChecks++ : (gChecks++, Report(__FILE__, __LINE__, @#__VA_ARGS__, nil)))
 #define EQ(got, ...) Same(__FILE__, __LINE__, @#got, (got), (__VA_ARGS__))
 #define EQN(got, ...) Same(__FILE__, __LINE__, @#got, @(got), @(__VA_ARGS__))
@@ -23,8 +24,9 @@ NSLocale *Locale(NSString *identifier);
 NSTimeZone *Zone(NSString *name);
 NSDate *At(NSString *local, NSString *zone);  // "2023-07-04 15:08:09"
 
-void CheckSets(void), CheckIndexes(void), CheckAttributed(void), CheckScanner(void), CheckDecimal(void), CheckNumbers(void),
-    CheckSpelling(void), CheckBytes(void), CheckZones(void), CheckLocales(void), CheckCalendar(void), CheckSearch(void),
-    CheckDateFormat(void), CheckTemplates(void), CheckParsing(void), CheckISO(void), CheckRelative(void), CheckDurations(void),
-    CheckIntervals(void), CheckMeasurements(void), CheckNumberTable(void), CheckDateTable(void), CheckRelativeTable(void),
-    CheckUnitTable(void), CheckProgress(void), CheckUndo(void), CheckArchive(void), CheckThreads(void);
+void CheckSets(void), CheckIndexes(void), CheckAttributed(void), CheckScanner(void), CheckDecimal(void),
+    CheckNumbers(void), CheckSpelling(void), CheckBytes(void), CheckZones(void), CheckLocales(void),
+    CheckCalendar(void), CheckSearch(void), CheckDateFormat(void), CheckTemplates(void), CheckParsing(void),
+    CheckISO(void), CheckRelative(void), CheckDurations(void), CheckIntervals(void), CheckMeasurements(void),
+    CheckNumberTable(void), CheckDateTable(void), CheckRelativeTable(void), CheckUnitTable(void), CheckProgress(void),
+    CheckUndo(void), CheckArchive(void), CheckThreads(void), CheckOdd(void);

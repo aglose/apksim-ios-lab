@@ -1,5 +1,5 @@
-// Two dates as one text, the fields they share written once: the locale's interval patterns name, for a skeleton and the largest
-// field that differs, a pattern that has the start's fields and then the end's.
+// Two dates as one text, the fields they share written once: the locale's interval patterns name, for a skeleton and
+// the largest field that differs, a pattern that has the start's fields and then the end's.
 #import "DateSkeleton.h"
 
 // The fields of a template, in the order of the interval data's names.
@@ -33,8 +33,8 @@ static BOOL has(const Fields *f, int from, int to) {
   return NO;
 }
 
-// The interval pattern for a set of fields when the given one ("y M d a h m") is the largest to differ, its names as wide as
-// asked for; nil when the locale has none.
+// The interval pattern for a set of fields when the given one ("y M d a h m") is the largest to differ, its names as
+// wide as asked for; nil when the locale has none.
 static NSString *interval_pattern(int loc, const Fields *want, char differs) {
   int lo = 0, hi = apx_loc_key_count;
   while (lo < hi) {
@@ -195,7 +195,8 @@ static NSString *interval_pattern(int loc, const Fields *want, char differs) {
     text = APXPattern(APXLoc(loc, "i.fb"), [_dates apx_string:from pattern:full], [_dates apx_string:to pattern:full]);
   }
   if (!(date && time && sameDay)) return text;
-  NSString *glue = [[NSString stringWithUTF8String:APXLoc(loc, "h.M")] stringByReplacingOccurrencesOfString:@"'" withString:@""];
+  NSString *glue = [[NSString stringWithUTF8String:APXLoc(loc, "h.M")] stringByReplacingOccurrencesOfString:@"'"
+                                                                                                 withString:@""];
   return APXPattern(glue.UTF8String, text, [_dates apx_string:from pattern:APXPatternForTemplate(dates, locale)]);
 }
 - (NSString *)stringFromDate:(NSDate *)from toDate:(NSDate *)to {
