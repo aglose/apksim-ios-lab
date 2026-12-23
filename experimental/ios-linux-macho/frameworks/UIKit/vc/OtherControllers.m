@@ -228,10 +228,11 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:b];
   };
-  if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard]) add(@"Copy", @selector(_apxCopy), 0);
+  if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard])
+    add(apx_kit_string(@"Copy"), @selector(_apxCopy), 0);
   for (NSUInteger i = 0; i < _activities.count; i++)
     add(_activities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
-  add(@"Close", @selector(_apxClose), 0);
+  add(apx_kit_string(@"Close"), @selector(_apxClose), 0);
   [self.view addSubview:stack];
   UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
   [NSLayoutConstraint activateConstraints:@[

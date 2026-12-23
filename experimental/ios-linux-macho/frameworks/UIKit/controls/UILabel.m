@@ -1,4 +1,5 @@
 #import "Controls_Private.h"
+#import "UIKit/gfx/UIFont_Private.h"
 
 @implementation UILabel {
   NSAttributedString *_rich;      // what was set through attributedText
@@ -142,7 +143,11 @@ SET(UIColor *, setShadowColor, _shadowColor, [self _apxColorChanged])
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
   [super traitCollectionDidChange:previous];
-  if (_adjustsFontForContentSizeCategory) [self _apxChanged];
+  UITraitCollection *now = self.traitCollection;
+  if (!_adjustsFontForContentSizeCategory || !apx_text_size_differs(previous, now)) return;
+  _font = apx_font_for_traits(_font, now);
+  _rich = [apx_text_for_traits(_rich, now) copy];
+  [self _apxChanged];
 }
 
 - (NSParagraphStyle *)_apxParagraph {

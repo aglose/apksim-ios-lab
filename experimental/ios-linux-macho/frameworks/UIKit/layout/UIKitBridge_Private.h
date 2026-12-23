@@ -50,6 +50,9 @@ void apx_view_did_move_to_window(UIView *view);
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the
 // controller's additionalSafeAreaInsets and what its container's bars cover.
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
+// What the controller's parent set for it with setOverrideTraitCollection:forChildViewController:, or nil.
+UITraitCollection *apx_vc_override_traits(UIViewController *vc);
+extern BOOL apx_vc_overrides_traits;  // some controller did so in this run
 // The `back` control command: dismisses the top presentation or pops the visible navigation stack. 1 if it did
 // something.
 int apx_vc_back(UIWindow *window);
