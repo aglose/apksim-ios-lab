@@ -48,13 +48,18 @@ int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } groups[] = {
       {"sets", CheckSets}, {"indexes", CheckIndexes}, {"attributed", CheckAttributed}, {"undo", CheckUndo}, {"progress", CheckProgress},
       {"scanner", CheckScanner}, {"bytes", CheckBytes}, {"measurements", CheckMeasurements},
+      {"decimal", CheckDecimal}, {"numbers", CheckNumbers}, {"spelling", CheckSpelling}, {"locales", CheckLocales},
       {"tnumbers", CheckNumberTable}, {"tdates", CheckDateTable}, {"trelative", CheckRelativeTable}, {"tunits", CheckUnitTable},
       {"intervals", CheckIntervals},
+      {"zones", CheckZones}, {"calendar", CheckCalendar}, {"search", CheckSearch}, {"dates", CheckDateFormat}, {"parsing", CheckParsing},
+      {"iso", CheckISO}, {"relative", CheckRelative}, {"durations", CheckDurations},
+      {"archive", CheckArchive}, {"threads", CheckThreads},
   };
   const char *only = getenv("CHECK_ONLY");
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
-    if (only && !strstr(only, groups[i].name)) continue;
+    const char *at = only ? strstr(only, groups[i].name) : "";
+    if (!at || (at != only && *at && at[-1] != ',')) continue;
     int checks = gChecks, failures = gFailures;
     @autoreleasepool {
       @try {

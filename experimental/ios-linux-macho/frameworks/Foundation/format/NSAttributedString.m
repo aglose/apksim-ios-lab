@@ -179,7 +179,15 @@ static inline void check_range(NSRange range, NSUInteger length, NSString *what)
 // The archive holds the string, the different attributes, and pairs (length, which of them) as variable-length integers.
 - (instancetype)initWithCoder:(NSCoder *)coder {
   NSString *string = [coder decodeObjectOfClass:[NSString class] forKey:@"NSString"] ?: @"";
-  id attributes = [coder decodeObjectForKey:@"NSAttributes"];
+  // The values the text systems put there, and what the caller allows.
+  NSMutableSet *classes = [NSMutableSet setWithArray:@[[NSDictionary class], [NSArray class], [NSString class], [NSNumber class],
+                                                       [NSURL class], [NSData class], [NSDate class]]];
+  for (NSString *name in @[@"UIFont", @"UIColor", @"NSParagraphStyle", @"NSShadow", @"NSTextAttachment"]) {
+    Class c = NSClassFromString(name);
+    if (c) [classes addObject:c];
+  }
+  if (coder.allowedClasses) [classes unionSet:coder.allowedClasses];
+  id attributes = [coder decodeObjectOfClasses:classes forKey:@"NSAttributes"];
   NSData *info = [coder decodeObjectOfClass:[NSData class] forKey:@"NSAttributeInfo"];
   if (!info) return [self initWithString:string attributes:[attributes isKindOfClass:[NSDictionary class]] ? attributes : nil];
   if (!(self = [self initWithString:string attributes:nil])) return nil;
