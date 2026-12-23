@@ -193,6 +193,66 @@ void check_map(void) {
   [map addOverlay:line];
   CHECK([[map rendererForOverlay:line] isKindOfClass:[MKPolylineRenderer class]]);
 
+  // Beyond 180° the world goes on with its other side.
+  NEAR(MKCoordinateForMapPoint(MKMapPointMake(MKMapSizeWorld.width * 1.25, 0)).longitude, -90, 1e-9);
+  NEAR(MKCoordinateForMapPoint(MKMapPointMake(MKMapSizeWorld.width, 0)).longitude, 180, 0);
+  MKMapView *date = [[MKMapView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
+  date.region = MKCoordinateRegionMake(CLLocationCoordinate2DMake(0, 179), MKCoordinateSpanMake(4, 6));
+  [date layoutIfNeeded];
+  MKPointAnnotation *east = [[MKPointAnnotation alloc] initWithCoordinate:CLLocationCoordinate2DMake(0, -179)];
+  [date addAnnotation:east];
+  CHECK(![date viewForAnnotation:east].hidden);
+  NEAR([date viewForAnnotation:east].center.x, 250, 0.01);
+  NEAR([date convertPoint:CGPointMake(250, 200) toCoordinateFromView:date].longitude, -179, 1e-6);
+  NEAR([date convertCoordinate:east.coordinate toPointToView:date].x, 250, 0.01);
+  MKMapRect moved = date.visibleMapRect;
+  moved.origin.x += 2 * MKMapSizeWorld.width / 360;
+  date.visibleMapRect = moved;
+  NEAR(date.centerCoordinate.longitude, -179, 1e-6);
+  NEAR(date.region.span.longitudeDelta, 6, 1e-9);
+  SAME(thrown(^{ date.region = date.region; }), nil);
+  NEAR([date viewForAnnotation:east].center.x, 150, 0.01);
+
+  // An overlay from the other side is drawn, and by a delegate that came after it.
+  MKPolyline *equator =
+      [MKPolyline polylineWithCoordinates:(CLLocationCoordinate2D[]){{0, 179}, {0, 179.9}} count:2];
+  [date addOverlay:equator];
+  SAME([date rendererForOverlay:equator], nil);
+  date.delegate = atlas;
+  uint8_t pixels[300 * 4] = {0};
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef line200 = CGBitmapContextCreate(pixels, 300, 1, 8, sizeof pixels, rgb, kCGImageAlphaPremultipliedLast);
+  CGContextTranslateCTM(line200, 0, 201);  // the row at 200 from the top
+  CGContextScaleCTM(line200, 1, -1);
+  [root().view addSubview:date];
+  [date.subviews.firstObject.layer setNeedsDisplay];
+  [date.layer renderInContext:line200];
+  [date removeFromSuperview];
+  CHECK([[date rendererForOverlay:equator] isKindOfClass:[MKPolylineRenderer class]]);
+  SAME(hex(pixels + 4 * 70, 4), @"0000ffff");  // 2 to 1.1 degrees west of the middle: 50 to 95
+  CHECK(![hex(pixels + 4 * 120, 4) isEqual:@"0000ffff"]);
+  CGContextRelease(line200);
+  CGColorSpaceRelease(rgb);
+
+  // Near a pole, before there is a size.
+  MKMapView *north = [MKMapView new];
+  north.region = MKCoordinateRegionMake(CLLocationCoordinate2DMake(87, 0), MKCoordinateSpanMake(1, 1));
+  CHECK(north.region.span.latitudeDelta >= 0);
+  SAME(thrown(^{ north.region = north.region; }), nil);
+
+  // A callout takes touches only where it is seen.
+  [map selectAnnotation:tower animated:NO];
+  UIView *pin = [map viewForAnnotation:tower];
+  CGPoint above = CGPointMake(150, pin.frame.origin.y - 20);
+  CHECK([[map hitTest:above withEvent:nil] isDescendantOfView:pin]);
+  map.hidden = YES;
+  SAME([map hitTest:above withEvent:nil], nil);
+  map.hidden = NO;
+  map.centerCoordinate = CLLocationCoordinate2DMake(0, 0);
+  CHECK(pin.hidden && ![[map hitTest:above withEvent:nil] isDescendantOfView:pin]);
+  map.centerCoordinate = paris;
+  [map deselectAnnotation:tower animated:NO];
+
   button(@"Map", ^{
     UIViewController *vc = [UIViewController new];
     vc.view = map;

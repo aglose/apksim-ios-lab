@@ -218,6 +218,8 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   double high = _ground.bounds.size.height * _scale;
   _origin.y = high >= MKMapSizeWorld.height ? (MKMapSizeWorld.height - high) / 2
                                             : MIN(MKMapSizeWorld.height - high, MAX(0, _origin.y));
+  double world = MKMapSizeWorld.width, middle = _origin.x + _ground.bounds.size.width * _scale / 2;
+  if (middle < 0 || middle > world) _origin.x -= floor(middle / world) * world;
 }
 - (void)_apxMapChange:(BOOL)animated by:(void (^)(void))change {
   id<MKMapViewDelegate> d = _delegate;
@@ -275,7 +277,14 @@ REDRAWN(GlyphText, NSString *, _glyphText)
   [self setVisibleMapRect:r animated:animated];
 }
 - (CLLocationCoordinate2D)centerCoordinate { return MKCoordinateForMapPoint(apx_middle([self visibleMapRect])); }
-- (CGPoint)_apxMapPlace:(MKMapPoint)p { return CGPointMake((p.x - _origin.x) / _scale, (p.y - _origin.y) / _scale); }
+// The world goes on to both sides. This brings x to the copy of it that is nearest to the view's middle.
+- (double)_apxMapTurn:(double)x {
+  double away = x - _origin.x - _ground.bounds.size.width * _scale / 2;
+  return -MKMapSizeWorld.width * round(away / MKMapSizeWorld.width);
+}
+- (CGPoint)_apxMapPlace:(MKMapPoint)p {
+  return CGPointMake((p.x + [self _apxMapTurn:p.x] - _origin.x) / _scale, (p.y - _origin.y) / _scale);
+}
 - (CGPoint)convertCoordinate:(CLLocationCoordinate2D)c toPointToView:(UIView *)view {
   [self layoutIfNeeded];
   CGPoint p = [self _apxMapPlace:MKMapPointForCoordinate(c)];
@@ -519,12 +528,11 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 }
 // The callout is outside of its annotation's view, and it may have a button.
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
-  UIView *box = [self viewForAnnotation:_selected.firstObject].apxCallout;
-  if (box) {
-    UIView *hit = [box hitTest:[box convertPoint:p fromView:self] withEvent:event];
-    if (hit) return hit;
-  }
-  return [super hitTest:p withEvent:event];
+  UIView *hit = [super hitTest:p withEvent:event];
+  if (!hit) return nil;  // hidden, without interaction, or outside of the map
+  MKAnnotationView *v = [self viewForAnnotation:_selected.firstObject];
+  UIView *box = v.hidden ? nil : v.apxCallout;
+  return (box ? [box hitTest:[box convertPoint:p fromView:self] withEvent:event] : nil) ?: hit;
 }
 - (void)showAnnotations:(NSArray *)annotations animated:(BOOL)animated {
   NSMutableArray *more = [NSMutableArray array];
@@ -546,13 +554,18 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 - (NSArray *)overlays { return [_overlays copy]; }
 - (void)addOverlay:(id<MKOverlay>)o { [self addOverlays:@[ o ]]; }
 - (void)addOverlay:(id<MKOverlay>)o level:(MKOverlayLevel)level { [self addOverlays:@[ o ]]; }
+// Asked again until there is one: an overlay may be there before the delegate is, or before its data.
+- (MKOverlayRenderer *)_apxMapRenderer:(id<MKOverlay>)o {
+  MKOverlayRenderer *r = [_renderers objectForKey:o];
+  if (r || ![_delegate respondsToSelector:@selector(mapView:rendererForOverlay:)]) return r;
+  if ((r = [_delegate mapView:self rendererForOverlay:o])) [_renderers setObject:r forKey:o];
+  return r;
+}
 - (void)addOverlays:(NSArray *)more {
   for (id<MKOverlay> o in more) {
     if ([_overlays indexOfObjectIdenticalTo:o] != NSNotFound) continue;
     [_overlays addObject:o];
-    if (![_delegate respondsToSelector:@selector(mapView:rendererForOverlay:)]) continue;
-    MKOverlayRenderer *r = [_delegate mapView:self rendererForOverlay:o];
-    if (r) [_renderers setObject:r forKey:o];
+    [self _apxMapRenderer:o];
   }
   [_ground setNeedsDisplay];
 }
@@ -585,7 +598,7 @@ REDRAWN(GlyphText, NSString *, _glyphText)
     NSForegroundColorAttributeName : [dark ? UIColor.whiteColor : UIColor.blackColor colorWithAlphaComponent:0.45]
   };
   int digits = MAX(0, (int)ceil(-log10(step)));
-  double west = region.center.longitude - region.span.longitudeDelta / 2, east = west + region.span.longitudeDelta;
+  double west = _origin.x / MKMapSizeWorld.width * 360 - 180, east = west + region.span.longitudeDelta;
   double north = MKCoordinateForMapPoint(_origin).latitude;
   double south = MKCoordinateForMapPoint((MKMapPoint){_origin.x, _origin.y + size.height * _scale}).latitude;
   [line setFill];
@@ -606,9 +619,15 @@ REDRAWN(GlyphText, NSString *, _glyphText)
     [line setFill];
   }
   MKMapRect seen = [self visibleMapRect];
-  for (id<MKOverlay> o in _overlays)
-    if (MKMapRectIntersectsRect(seen, MKMapRectInset(o.boundingMapRect, -20 * _scale, -20 * _scale)))
-      [[_renderers objectForKey:o] apxDraw:context place:^(MKMapPoint p) { return [self _apxMapPlace:p]; }];
+  for (id<MKOverlay> o in [_overlays copy]) {  // the delegate may change them
+    MKMapRect r = MKMapRectInset(o.boundingMapRect, -20 * _scale, -20 * _scale);
+    double turn = [self _apxMapTurn:apx_middle(r).x];  // the same for all points, or the shape is torn
+    r.origin.x += turn;
+    if (!MKMapRectIntersectsRect(seen, r)) continue;
+    [[self _apxMapRenderer:o] apxDraw:context place:^(MKMapPoint p) {
+      return CGPointMake((p.x + turn - self->_origin.x) / self->_scale, (p.y - self->_origin.y) / self->_scale);
+    }];
+  }
 }
 
 // ---- Where the user is ----
