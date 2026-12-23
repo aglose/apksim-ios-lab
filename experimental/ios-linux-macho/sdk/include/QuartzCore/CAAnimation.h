@@ -81,8 +81,8 @@ CA_EXTERN BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange range, CAFrameRat
 @property(copy) NSArray<CAAnimation *> *animations;
 @end
 
-CA_EXTERN CAAnimationCalculationMode const kCAAnimationLinear, kCAAnimationDiscrete, kCAAnimationPaced, kCAAnimationCubic,
-    kCAAnimationCubicPaced;
+CA_EXTERN CAAnimationCalculationMode const kCAAnimationLinear, kCAAnimationDiscrete, kCAAnimationPaced,
+    kCAAnimationCubic, kCAAnimationCubicPaced;
 CA_EXTERN CAAnimationRotationMode const kCAAnimationRotateAuto, kCAAnimationRotateAutoReverse;
 CA_EXTERN CATransitionType const kCATransitionFade, kCATransitionMoveIn, kCATransitionPush, kCATransitionReveal;
 CA_EXTERN CATransitionSubtype const kCATransitionFromRight, kCATransitionFromLeft, kCATransitionFromTop,

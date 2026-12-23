@@ -22,11 +22,11 @@ static NSInteger rank(NSString *category) {
   static NSArray *all;
   if (!all) {
     all = @[
-      UIContentSizeCategoryExtraSmall, UIContentSizeCategorySmall, UIContentSizeCategoryMedium, UIContentSizeCategoryLarge,
-      UIContentSizeCategoryExtraLarge, UIContentSizeCategoryExtraExtraLarge, UIContentSizeCategoryExtraExtraExtraLarge,
-      UIContentSizeCategoryAccessibilityMedium, UIContentSizeCategoryAccessibilityLarge,
-      UIContentSizeCategoryAccessibilityExtraLarge, UIContentSizeCategoryAccessibilityExtraExtraLarge,
-      UIContentSizeCategoryAccessibilityExtraExtraExtraLarge
+      UIContentSizeCategoryExtraSmall, UIContentSizeCategorySmall, UIContentSizeCategoryMedium,
+      UIContentSizeCategoryLarge, UIContentSizeCategoryExtraLarge, UIContentSizeCategoryExtraExtraLarge,
+      UIContentSizeCategoryExtraExtraExtraLarge, UIContentSizeCategoryAccessibilityMedium,
+      UIContentSizeCategoryAccessibilityLarge, UIContentSizeCategoryAccessibilityExtraLarge,
+      UIContentSizeCategoryAccessibilityExtraExtraLarge, UIContentSizeCategoryAccessibilityExtraExtraExtraLarge
     ];
   }
   NSUInteger i = category ? [all indexOfObject:category] : NSNotFound;
@@ -187,8 +187,8 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
 }
 - (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(UITraitCollection *)o {
   if (!o) return YES;
-  return o->_v.style != _v.style || o->_v.contrast != _v.contrast || o->_v.level != _v.level || o->_v.gamut != _v.gamut ||
-         o->_v.active != _v.active;
+  return o->_v.style != _v.style || o->_v.contrast != _v.contrast || o->_v.level != _v.level ||
+         o->_v.gamut != _v.gamut || o->_v.active != _v.active;
 }
 + (UITraitCollection *)currentTraitCollection {
   return gCurrent ?: ApxMainTraits();
@@ -207,14 +207,19 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
   gCurrent = before;
 }
 - (NSString *)description {
-  static NSString *const styles[] = {@"Unspecified", @"Light", @"Dark"}, *const sizes[] = {@"Unspecified", @"Compact", @"Regular"};
+  static NSString *const styles[] = {@"Unspecified", @"Light", @"Dark"}, *const sizes[] = {@"Unspecified", @"Compact",
+                                                                                           @"Regular"};
   return [NSString stringWithFormat:@"<UITraitCollection: %p; UserInterfaceIdiom = %@, DisplayScale = %g, "
                                     @"HorizontalSizeClass = %@, VerticalSizeClass = %@, UserInterfaceStyle = %@, "
                                     @"PreferredContentSizeCategory = %@>",
-                                    self, _v.idiom == 0 ? @"Phone" : _v.idiom == 1 ? @"Pad" : @"Unspecified", _v.scale,
-                                    sizes[_v.horizontal], sizes[_v.vertical], styles[_v.style],
-                                    [self.preferredContentSizeCategory stringByReplacingOccurrencesOfString:@"UICTContentSizeCategory"
-                                                                                                 withString:@""]];
+                                    self,
+                                    _v.idiom == 0   ? @"Phone"
+                                    : _v.idiom == 1 ? @"Pad"
+                                                    : @"Unspecified",
+                                    _v.scale, sizes[_v.horizontal], sizes[_v.vertical], styles[_v.style],
+                                    [self.preferredContentSizeCategory
+                                        stringByReplacingOccurrencesOfString:@"UICTContentSizeCategory"
+                                                                  withString:@""]];
 }
 @end
 

@@ -34,7 +34,6 @@ static void prepare(void) {
   NSOperation *_barrier;  // the last one: what is added after it waits for it
 }
 - (void)apxNext;
-- (void)apxDone:(NSOperation *)op;
 @end
 
 @implementation NSOperation {
@@ -47,7 +46,7 @@ static void prepare(void) {
   NSQualityOfService _qos;
   double _threadPriority;
   NSString *_name;
-  BOOL _cancelled, _executing, _finished, _ended, _started;
+  BOOL _cancelled, _executing, _finished, _ending, _ended, _started;
 }
 + (void)initialize { prepare(); }
 - (id)init {
@@ -61,23 +60,37 @@ static void prepare(void) {
   [_name release];
   [super dealloc];
 }
-// The end of an operation, whoever noticed: once.
+// The end of an operation, whoever noticed: once. It is gone from its queue when those who wait for it go on.
 static void ended(NSOperation *op) {
   LOCK;
-  if (op->_ended) { UNLOCK; return; }
-  op->_ended = YES;
+  if (op->_ending) { UNLOCK; return; }
+  op->_ending = YES;
   [op retain];
-  NSArray *after = [[op->_dependents allObjects] retain];
   NSOperationQueue *queue = [op->_queue retain];
+  UNLOCK;
+  [queue willChangeValueForKey:@"operationCount"];
+  [queue willChangeValueForKey:@"operations"];
+  LOCK;
+  op->_ended = YES;
+  NSArray *after = [[op->_dependents allObjects] retain];
   void (^completion)(void) = op->_completion;
   op->_completion = nil;
+  BOOL empty = NO;
+  if (queue) {
+    [queue->_running removeObjectIdenticalTo:op];
+    [queue->_waiting removeObjectIdenticalTo:op];
+    empty = ![queue->_running count] && ![queue->_waiting count];
+  }
   pthread_cond_broadcast(&op_done);
   UNLOCK;
+  [queue didChangeValueForKey:@"operations"];
+  [queue didChangeValueForKey:@"operationCount"];
   for (NSOperation *o in after) {
     [o willChangeValueForKey:@"isReady"];
     [o didChangeValueForKey:@"isReady"];
   }
-  [queue apxDone:op];
+  [queue apxNext];
+  if (empty) [queue release];  // addOperations' retain
   if (completion) {
     dispatch_async(dispatch_get_global_queue(0, 0), ^{ completion(); });
     [completion release];
@@ -87,9 +100,11 @@ static void ended(NSOperation *op) {
   [op release];
 }
 - (void)didChangeValueForKey:(NSString *)key {
+  BOOL finish = [key isEqualToString:@"isFinished"] || [key isEqualToString:@"finished"];
+  if (finish && [self isFinished]) ended(self);  // first: an observer may wait for the operation
   [super didChangeValueForKey:key];
-  if (([key isEqualToString:@"isFinished"] || [key isEqualToString:@"finished"]) && [self isFinished]) ended(self);
-  else if ([key isEqualToString:@"isReady"] || [key isEqualToString:@"ready"]) [_queue apxNext];
+  // An operation that has ended no longer keeps its queue alive.
+  if (!_ended && ([key isEqualToString:@"isReady"] || [key isEqualToString:@"ready"])) [_queue apxNext];
 }
 - (void)start {
   LOCK;
@@ -168,7 +183,7 @@ static void ended(NSOperation *op) {
 }
 - (void)waitUntilFinished {
   LOCK;
-  while (!_ended && ![self isFinished]) pthread_cond_wait(&op_done, &op_lock);
+  while (!_ended && (_queue || ![self isFinished])) pthread_cond_wait(&op_done, &op_lock);
   UNLOCK;
 }
 - (NSOperationQueuePriority)queuePriority { return _priority; }
@@ -328,22 +343,6 @@ static void run_operation(NSOperationQueue *queue, NSOperation *op) {
                                   : dispatch_get_global_queue(0, 0),
                    ^{ run_operation(self, op); });
   }
-}
-- (void)apxDone:(NSOperation *)op {
-  [self willChangeValueForKey:@"operationCount"];
-  [self willChangeValueForKey:@"operations"];
-  LOCK;
-  BOOL had =
-      [_running indexOfObjectIdenticalTo:op] != NSNotFound || [_waiting indexOfObjectIdenticalTo:op] != NSNotFound;
-  [_running removeObjectIdenticalTo:op];
-  [_waiting removeObjectIdenticalTo:op];
-  BOOL empty = ![_running count] && ![_waiting count];
-  pthread_cond_broadcast(&op_done);
-  UNLOCK;
-  [self didChangeValueForKey:@"operations"];
-  [self didChangeValueForKey:@"operationCount"];
-  [self apxNext];
-  if (had && empty) [self autorelease];
 }
 - (void)addOperation:(NSOperation *)op { [self addOperations:op ? @[op] : @[] waitUntilFinished:NO]; }
 - (void)addOperations:(NSArray *)ops waitUntilFinished:(BOOL)wait {

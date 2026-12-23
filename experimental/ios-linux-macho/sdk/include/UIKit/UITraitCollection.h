@@ -65,7 +65,8 @@ typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
 @protocol UITraitDefinition <NSObject>
 @end
 typedef Class<UITraitDefinition> UITrait;
-typedef void (^UITraitChangeHandler)(__kindof id<UITraitEnvironment> traitEnvironment, UITraitCollection *previousCollection);
+typedef void (^UITraitChangeHandler)(__kindof id<UITraitEnvironment> traitEnvironment,
+                                     UITraitCollection *previousCollection);
 @protocol UITraitChangeObservable <NSObject>
 - (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
                                              withHandler:(UITraitChangeHandler)handler;
@@ -94,13 +95,14 @@ typedef void (^UITraitChangeHandler)(__kindof id<UITraitEnvironment> traitEnviro
 @interface UITraitAccessibilityContrast : NSObject <UITraitDefinition>
 @end
 UIKIT_EXTERN UIContentSizeCategory const UIContentSizeCategoryUnspecified, UIContentSizeCategoryExtraSmall,
-    UIContentSizeCategorySmall, UIContentSizeCategoryMedium, UIContentSizeCategoryLarge, UIContentSizeCategoryExtraLarge,
-    UIContentSizeCategoryExtraExtraLarge, UIContentSizeCategoryExtraExtraExtraLarge,
+    UIContentSizeCategorySmall, UIContentSizeCategoryMedium, UIContentSizeCategoryLarge,
+    UIContentSizeCategoryExtraLarge, UIContentSizeCategoryExtraExtraLarge, UIContentSizeCategoryExtraExtraExtraLarge,
     UIContentSizeCategoryAccessibilityMedium, UIContentSizeCategoryAccessibilityLarge,
     UIContentSizeCategoryAccessibilityExtraLarge, UIContentSizeCategoryAccessibilityExtraExtraLarge,
     UIContentSizeCategoryAccessibilityExtraExtraExtraLarge;
 UIKIT_EXTERN NSNotificationName const UIContentSizeCategoryDidChangeNotification;
 UIKIT_EXTERN NSString *const UIContentSizeCategoryNewValueKey;
 UIKIT_EXTERN BOOL UIContentSizeCategoryIsAccessibilityCategory(UIContentSizeCategory category);
-UIKIT_EXTERN NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs, UIContentSizeCategory rhs);
+UIKIT_EXTERN NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs,
+                                                                       UIContentSizeCategory rhs);
 #endif

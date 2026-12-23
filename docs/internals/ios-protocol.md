@@ -227,7 +227,7 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:
-- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux CI with `scripts/ios_mock_runner.py`).
+- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux: `experimental/ios-linux-macho`'s `apksim-ios-linux`, which runs Objective-C apps, or `scripts/ios_mock_runner.py`).
 - Else on **macOS (`Darwin`)**:
   - `coresim` → `exec "$ROOT/work/runtime/apksim-ios-coresim" <args...> <TARGET>`
   - `uikitmac` → `exec "$ROOT/work/runtime/apksim-ios-uikitmac" <args...> <TARGET>`

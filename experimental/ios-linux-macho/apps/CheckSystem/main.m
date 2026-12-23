@@ -1,7 +1,7 @@
 #import "Check.h"
 
 #define PARTS(X) X(names) X(collation) X(notifications) X(crypto) X(keychain) X(certificates) X(face) \
-  X(location) X(finder) X(reachability)
+  X(location) X(finder) X(reachability) X(audio) X(media)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 

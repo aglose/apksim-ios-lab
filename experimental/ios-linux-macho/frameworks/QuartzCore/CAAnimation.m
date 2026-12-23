@@ -146,9 +146,9 @@ BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange a, CAFrameRateRange b) {
 @implementation CAKeyframeAnimation {
   CGPathRef _path;
 }
-@synthesize values = _values, keyTimes = _keyTimes, timingFunctions = _timingFunctions, calculationMode = _calculationMode,
-            tensionValues = _tensionValues, continuityValues = _continuityValues, biasValues = _biasValues,
-            rotationMode = _rotationMode;
+@synthesize values = _values, keyTimes = _keyTimes, timingFunctions = _timingFunctions,
+            calculationMode = _calculationMode, tensionValues = _tensionValues, continuityValues = _continuityValues,
+            biasValues = _biasValues, rotationMode = _rotationMode;
 - (instancetype)init {
   if ((self = [super init])) _calculationMode = kCAAnimationLinear;
   return self;

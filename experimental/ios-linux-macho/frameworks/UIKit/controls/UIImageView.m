@@ -64,7 +64,7 @@
   if (_timer && frames.count) return frames[_frame % frames.count];
   UIImage *image = _highlighted && _highlightedImage ? _highlightedImage : _image;
   if (image.images.count) return image.images[_frame % image.images.count];
-  return [self _apxConfigured:image];
+  return [self _apxConfigured:apx_image_for_traits(image, self.traitCollection)];
 }
 
 - (void)_apxShow {

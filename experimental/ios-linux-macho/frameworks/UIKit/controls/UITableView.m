@@ -97,6 +97,7 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
 - (void)setDelegate:(id<UITableViewDelegate>)delegate {
   if (delegate == self.delegate) return;
   [super setDelegate:delegate];
+  [self _apxSetUpMenus];
   [self _apxHeightsChanged];
 }
 #define HEIGHT(setter, ivar)          \
@@ -501,13 +502,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
     _dressAll = YES;
   }
   [self _apxLoadIfNeeded];
-  if (_rowsDirty) {  // nothing on the screen can be trusted
-    NSDictionary *old = _cells;
-    _cells = [NSMutableDictionary dictionary];
-    for (NSIndexPath *p in old) [self _apxRecycle:old[p] from:p shown:YES];
-    [self _apxEmptyReady];
-    _rowsDirty = NO;
-  }
+  [self _apxDropDirtyRows];
   [self _apxPlace];
   if (_dressAll) {
     _dressAll = NO;
@@ -521,6 +516,14 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   [self _apxLayoutIndex];
   _laying = NO;
   [self _apxPrefetch];
+}
+- (void)_apxDropDirtyRows {  // after reloadData nothing on the screen can be trusted
+  if (!_rowsDirty) return;
+  _rowsDirty = NO;
+  NSDictionary *old = _cells;
+  _cells = [NSMutableDictionary dictionary];
+  for (NSIndexPath *p in old) [self _apxRecycle:old[p] from:p shown:YES];
+  [self _apxEmptyReady];
 }
 - (void)_apxEmptyReady {
   NSDictionary *ready = _ready;
@@ -1163,7 +1166,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
 
 - (void)_apxCommit:(ApxListUpdates *)u {
   if (_swiped) [self _apxCloseSwipe];
-  if (_rowsDirty) [self _apxLayoutRows];  // reloadData came just before, and nothing was shown since
+  [self _apxDropDirtyRows];  // reloadData came just before; the data has changed since, so no row can be asked for
   NSMutableArray *before = [NSMutableArray array];
   for (ApxTableSection *s in _sections) [before addObject:@(s->rows)];
   NSArray<NSNumber *> *after = counts(self);
