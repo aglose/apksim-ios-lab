@@ -175,6 +175,30 @@ static void sections(UIWindow *w) {
   [t removeFromSuperview];
 }
 
+// Where the line below the first row begins, and how far from the right edge it ends.
+static UIEdgeInsets separator(UITableView *t) {
+  [t layoutIfNeeded];
+  UITableViewCell *c = [t cellForRowAtIndexPath:PATH(0, 0)];
+  [c setNeedsLayout];
+  [c layoutIfNeeded];
+  for (UIView *v in c.subviews)
+    if ([v.backgroundColor isEqual:t.separatorColor])
+      return UIEdgeInsetsMake(0, v.frame.origin.x, 0, c.bounds.size.width - CGRectGetMaxX(v.frame));
+  return UIEdgeInsetsMake(0, -1, 0, -1);
+}
+static void separators(UIWindow *w) {
+  List *l = [List list:@[ many(3) ]];
+  UITableView *t = table(w, l, UITableViewStylePlain, 320, 400);
+  t.separatorColor = UIColor.redColor;
+  [t reloadData];
+  UIEdgeInsets i = separator(t);
+  CHECK(i.left == 16 && i.right == 0, "a separator is inset where the text begins", "%g, %g", i.left, i.right);
+  [t cellForRowAtIndexPath:PATH(0, 0)].semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+  i = separator(t);
+  CHECK(i.left == 0 && i.right == 16, "on the right in a right-to-left cell", "%g, %g", i.left, i.right);
+  [t removeFromSuperview];
+}
+
 static void updates(UIWindow *w) {
   List *l = [List list:@[ @[ @"a", @"b", @"c", @"d" ], @[ @"x", @"y" ] ]];
   UITableView *t = table(w, l, UITableViewStylePlain, 320, 600);
@@ -356,6 +380,7 @@ void tables(UIWindow *w) {
   rows(w);
   sizes(w);
   sections(w);
+  separators(w);
   updates(w);
   choosing(w);
   editing(w);
