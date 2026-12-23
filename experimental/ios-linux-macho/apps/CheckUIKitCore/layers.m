@@ -9,10 +9,11 @@ static CALayer *box(CGFloat x, CGFloat y, CGFloat w, CGFloat h, UIColor *c) {
 
 static void model(void) {
   CALayer *l = [CALayer layer];
-  CHECK(l.opacity == 1 && !l.hidden && !l.masksToBounds && l.cornerRadius == 0 && l.borderWidth == 0, "defaults", "wrong");
+  CHECK(l.opacity == 1 && !l.hidden && !l.masksToBounds && l.cornerRadius == 0 && l.borderWidth == 0, "defaults",
+        "wrong");
   POINT(l.anchorPoint, 0.5, 0.5, "anchorPoint");
-  CHECK(l.shadowOpacity == 0 && l.shadowRadius == 3 && l.shadowOffset.width == 0 && l.shadowOffset.height == -3, "shadow",
-        "%g %g", l.shadowRadius, l.shadowOffset.height);
+  CHECK(l.shadowOpacity == 0 && l.shadowRadius == 3 && l.shadowOffset.width == 0 && l.shadowOffset.height == -3,
+        "shadow", "%g %g", l.shadowRadius, l.shadowOffset.height);
   CHECK(l.backgroundColor == NULL && l.sublayers == nil && l.contents == nil && l.mask == nil, "empty", "wrong");
   SAME(l.contentsGravity, kCAGravityResize, "contentsGravity");
   l.frame = CGRectMake(10, 20, 100, 50);
@@ -60,8 +61,8 @@ static void values(void) {
   NEAR(q.y, 21, 1e-9, "CATransform3DConcat y");
   CATransform3D i = CATransform3DConcat(m, CATransform3DInvert(m));
   CHECK(fabs(i.m11 - 1) < 1e-9 && fabs(i.m41) < 1e-9 && fabs(i.m12) < 1e-9, "CATransform3DInvert", "wrong");
-  CHECK(CATransform3DEqualToTransform(CATransform3DTranslate(CATransform3DIdentity, 10, 20, 0), t), "CATransform3DTranslate",
-        "wrong");
+  CHECK(CATransform3DEqualToTransform(CATransform3DTranslate(CATransform3DIdentity, 10, 20, 0), t),
+        "CATransform3DTranslate", "wrong");
 }
 
 static void drawn(void) {
@@ -188,14 +189,20 @@ static void delegates(void) {
 static void implicit(void) {
   CALayer *l = box(0, 0, 50, 50, [UIColor redColor]);
   [stage.layer addSublayer:l];
-  spin(0.05);
+  spin(0.02);
+  freeze();
   l.opacity = 0;
   CABasicAnimation *a = (CABasicAnimation *)[l animationForKey:@"opacity"];
-  CHECK([a isKindOfClass:[CABasicAnimation class]] && [a.keyPath isEqualToString:@"opacity"], "an implicit animation", "none");
-  spin(0.12);
-  CHECK(l.opacity == 0 && l.presentationLayer.opacity > 0.02 && l.presentationLayer.opacity < 0.98, "it is on its way",
+  CHECK([a isKindOfClass:[CABasicAnimation class]] && [a.keyPath isEqualToString:@"opacity"], "an implicit animation",
+        "none");
+  at(0.12);
+  CHECK(l.opacity == 0 && l.presentationLayer.opacity > 0.1 && l.presentationLayer.opacity < 0.9, "it is on its way",
         "%g %g", l.opacity, l.presentationLayer.opacity);
-  spin(0.3);
+  at(0.24);
+  CHECK(l.presentationLayer.opacity > 0 && l.presentationLayer.opacity < 0.1, "just before 0.25 s", "%g",
+        l.presentationLayer.opacity);
+  thaw();
+  spinUntil(^{ return (BOOL)![l animationForKey:@"opacity"]; });
   CHECK(![l animationForKey:@"opacity"] && l.presentationLayer.opacity == 0, "after 0.25 s", "%g",
         l.presentationLayer.opacity);
   [CATransaction begin];
@@ -214,12 +221,12 @@ static void implicit(void) {
   l.position = CGPointMake(200, 200);
   [CATransaction commit];
   CHECK(!done && [[l animationForKey:@"position"] duration] == 0.1, "setAnimationDuration:", "wrong");
-  CHECK(spinUntil(1, ^{ return done; }), "a transaction's completion", "never");
+  CHECK(spinUntil(^{ return done; }), "a transaction's completion", "never");
   done = NO;
   [CATransaction begin];
   [CATransaction setCompletionBlock:^{ done = YES; }];
   [CATransaction commit];
-  CHECK(spinUntil(0.3, ^{ return done; }), "completion without animations", "never");
+  CHECK(spinUntil(^{ return done; }), "completion without animations", "never");
 }
 
 @interface Stops : NSObject <CAAnimationDelegate>
@@ -238,32 +245,35 @@ static void explicitly(void) {
   a.toValue = @200;
   a.duration = 0.1;
   a.delegate = d;
+  freeze();
   [l addAnimation:a forKey:@"x"];
   CHECK([l animationForKey:@"x"] != a, "a layer copies its animation", "it does not");
   SAME(l.animationKeys, @[ @"x" ], "animationKeys");
-  spin(0.06);
-  CGFloat x = l.presentationLayer.position.x;
-  CHECK(x > 100 && x < 200 && l.position.x == 25, "the model does not move", "%g %g", x, l.position.x);
-  CHECK(spinUntil(1, ^{ return (BOOL)!l.animationKeys.count; }), "it is removed when it ends", "no");
-  spin(0.02);
+  at(0.03);
+  NEAR(l.presentationLayer.position.x, 130, 0.01, "linear without a timing function");
+  CHECK(l.position.x == 25, "the model does not move", "%g", l.position.x);
+  thaw();
+  CHECK(spinUntil(^{ return (BOOL)!l.animationKeys.count; }), "it is removed when it ends", "no");
+  spin(0);
   SAME([Calls take], @"start stop1", "animationDidStart: and animationDidStop:");
   CHECK(l.presentationLayer.position.x == 25, "it jumps back", "%g", l.presentationLayer.position.x);
 
   a.fillMode = kCAFillModeForwards;
   a.removedOnCompletion = NO;
+  freeze();
   [l addAnimation:a forKey:@"x"];
-  spin(0.2);
+  at(0.2);
   CHECK(l.presentationLayer.position.x == 200 && [l animationForKey:@"x"], "fillMode forwards", "%g",
         l.presentationLayer.position.x);
-  [Calls take];
+  thaw();
   [l removeAnimationForKey:@"x"];
   a.removedOnCompletion = YES;
-  a.duration = 5;
+  a.duration = 500;
   [l addAnimation:a forKey:@"x"];
-  spin(0.05);
+  spin(0.02);
   [Calls take];
   [l removeAllAnimations];
-  spin(0.03);
+  spin(0.02);
   SAME([Calls take], @"stop0", "removed before it ended");
   CHECK(l.presentationLayer.position.x == 25, "removeAllAnimations", "%g", l.presentationLayer.position.x);
 
@@ -322,9 +332,10 @@ static void places(void) {
   [p addSublayer:top];
   POINT([c convertPoint:CGPointMake(1, 1) toLayer:p], 21, 21, "convertPoint:toLayer:");
   POINT([c convertPoint:CGPointMake(1, 1) toLayer:top], -9, -9, "between siblings");
-  CHECK([p hitTest:CGPointMake(50, 50)] == top && [p hitTest:CGPointMake(35, 35)] == c, "hitTest: takes the parent's point",
+  CHECK([p hitTest:CGPointMake(50, 50)] == top && [p hitTest:CGPointMake(35, 35)] == c,
+        "hitTest: takes the parent's point", "wrong");
+  CHECK([p hitTest:CGPointMake(5, 5)] == nil && [p containsPoint:CGPointMake(5, 5)], "containsPoint: takes its own",
         "wrong");
-  CHECK([p hitTest:CGPointMake(5, 5)] == nil && [p containsPoint:CGPointMake(5, 5)], "containsPoint: takes its own", "wrong");
 }
 
 void layers(void) {

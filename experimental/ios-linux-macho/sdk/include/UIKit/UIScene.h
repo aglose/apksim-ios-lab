@@ -30,7 +30,8 @@
 @property(nonatomic, copy) NSPredicate *prefersToActivateForTargetContentIdentifierPredicate;
 @end
 @interface UIScene : UIResponder
-- (instancetype)initWithSession:(UISceneSession *)session connectionOptions:(UISceneConnectionOptions *)connectionOptions;
+- (instancetype)initWithSession:(UISceneSession *)session
+              connectionOptions:(UISceneConnectionOptions *)connectionOptions;
 @property(nonatomic, readonly) UISceneSession *session;
 @property(nonatomic, strong) id<UISceneDelegate> delegate;
 @property(nonatomic, readonly) UISceneActivationState activationState;
@@ -56,7 +57,9 @@
 - (void)scene:(UIScene *)scene restoreInteractionStateWithUserActivity:(NSUserActivity *)stateRestorationActivity;
 - (void)scene:(UIScene *)scene willContinueUserActivityWithType:(NSString *)userActivityType;
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;
-- (void)scene:(UIScene *)scene didFailToContinueUserActivityWithType:(NSString *)userActivityType error:(NSError *)error;
+- (void)scene:(UIScene *)scene
+    didFailToContinueUserActivityWithType:(NSString *)userActivityType
+                                    error:(NSError *)error;
 - (void)scene:(UIScene *)scene didUpdateUserActivity:(NSUserActivity *)userActivity;
 @end
 UIKIT_EXTERN NSNotificationName const UISceneWillConnectNotification, UISceneDidDisconnectNotification,

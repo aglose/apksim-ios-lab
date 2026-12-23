@@ -16,7 +16,8 @@ typedef NS_ENUM(NSInteger, UIDeviceBatteryState) {
 @property(nonatomic, readonly, strong) NSString *systemVersion;
 @property(nonatomic, readonly) UIDeviceOrientation orientation;
 @property(nonatomic, readonly, strong) NSUUID *identifierForVendor;
-@property(nonatomic, readonly, getter=isGeneratingDeviceOrientationNotifications) BOOL generatesDeviceOrientationNotifications;
+@property(nonatomic, readonly, getter=isGeneratingDeviceOrientationNotifications)
+    BOOL generatesDeviceOrientationNotifications;
 - (void)beginGeneratingDeviceOrientationNotifications;
 - (void)endGeneratingDeviceOrientationNotifications;
 @property(nonatomic, getter=isBatteryMonitoringEnabled) BOOL batteryMonitoringEnabled;
@@ -29,6 +30,7 @@ typedef NS_ENUM(NSInteger, UIDeviceBatteryState) {
 - (void)playInputClick;
 @end
 static inline UIUserInterfaceIdiom UI_USER_INTERFACE_IDIOM(void) { return UIDevice.currentDevice.userInterfaceIdiom; }
-UIKIT_EXTERN NSNotificationName const UIDeviceOrientationDidChangeNotification, UIDeviceBatteryStateDidChangeNotification,
-    UIDeviceBatteryLevelDidChangeNotification, UIDeviceProximityStateDidChangeNotification;
+UIKIT_EXTERN NSNotificationName const UIDeviceOrientationDidChangeNotification,
+    UIDeviceBatteryStateDidChangeNotification, UIDeviceBatteryLevelDidChangeNotification,
+    UIDeviceProximityStateDidChangeNotification;
 #endif

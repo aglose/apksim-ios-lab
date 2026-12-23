@@ -1,5 +1,5 @@
-// When things happen: changes are committed (layout, display, start of animations) at the end of a turn of the main loop,
-// and a frame timer runs only while something moves. Nothing here waits for the host to draw.
+// When things happen: changes are committed (layout, display, start of animations) at the end of a turn of the main
+// loop, and a frame timer runs only while something moves. Nothing here waits for the host to draw.
 #import "QuartzCore_Private.h"
 #include <math.h>
 
@@ -31,7 +31,7 @@ int ApxCANeedsRenderFlag(void) { return gNeedsRender ? 1 : gOnlyEndless ? 2 : 0;
 void ApxCADidRender(void) { gNeedsRender = gOnlyEndless = 0; }
 
 @interface CADisplayLink (Apx)
-- (void)_apxFire:(double)now;
+- (void)_apxFire:(double)shown;
 - (BOOL)_apxRuns;
 @end
 
@@ -45,7 +45,7 @@ static void updateTimer(void) {
   BOOL runs = ApxAnimationsState() != 0;
   for (CADisplayLink *l in gLinks) runs |= [l _apxRuns];
   if (runs && !gTimer) {
-    gTimer = apx_timer_start(apx_now() + FRAME, FRAME, frame, NULL);
+    gTimer = apx_timer_start((floor(apx_now() / FRAME) + 1) * FRAME, FRAME, frame, NULL);
   } else if (!runs && gTimer) {
     apx_timer_stop(gTimer);
     gTimer = NULL;
@@ -53,7 +53,9 @@ static void updateTimer(void) {
 }
 void ApxCAFrameNow(void) {
   double now = apx_now();
-  for (CADisplayLink *l in [gLinks copy]) [l _apxFire:now];
+  // Display links count in multiples of a frame, so one that is called late is on time again for the next.
+  double shown = floor(now / FRAME + 0.1) * FRAME;
+  for (CADisplayLink *l in [gLinks copy]) [l _apxFire:shown];
   int state = ApxAnimationsState();
   if (state == 1) gOnlyEndless = 1;
   else if (state) gNeedsRender = 1;
@@ -139,10 +141,10 @@ int ApxCABusy(void) {
   if (fps > 0 && fps < 60) return round(60 / fps) * FRAME;
   return MAX(1, _interval) * FRAME;
 }
-- (void)_apxFire:(double)now {
-  if (!_onLoop || _paused || !_target || now < _next - FRAME / 4) return;
-  _next = now + [self _apxStep];
-  _timestamp = now;
+- (void)_apxFire:(double)shown {
+  if (!_onLoop || _paused || !_target || shown < _next - FRAME / 4) return;
+  _next = shown + [self _apxStep];
+  _timestamp = shown;
   id target = _target;
   void (*call)(id, SEL, CADisplayLink *) = (void *)[target methodForSelector:_sel];
   call(target, _sel, self);

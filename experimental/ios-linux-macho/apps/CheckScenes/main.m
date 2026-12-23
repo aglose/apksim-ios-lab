@@ -26,8 +26,9 @@ static void event(NSString *format, ...) {
   }
   return YES;
 }
-- (UISceneConfiguration *)application:(UIApplication *)app configurationForConnectingSceneSession:(UISceneSession *)session
-                              options:(UISceneConnectionOptions *)options {
+- (UISceneConfiguration *)application:(UIApplication *)app
+    configurationForConnectingSceneSession:(UISceneSession *)session
+                                   options:(UISceneConnectionOptions *)options {
   event(@"app.configuration %@ %@", session.role, session.configuration.name);
   return session.configuration;
 }
@@ -46,7 +47,9 @@ static void event(NSString *format, ...) {
 @property(strong, nonatomic) UIWindow *window;
 @end
 @implementation SceneDelegate
-- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)options {
   UIWindowScene *ws = (UIWindowScene *)scene;
   CGSize s = ws.screen.bounds.size;
   event(@"scene.connect size=%dx%d urls=%lu", (int)s.width, (int)s.height, (unsigned long)options.URLContexts.count);

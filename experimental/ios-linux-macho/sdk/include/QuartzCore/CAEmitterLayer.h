@@ -37,6 +37,6 @@ CA_EXTERN CAEmitterLayerEmitterShape const kCAEmitterLayerPoint, kCAEmitterLayer
     kCAEmitterLayerCuboid, kCAEmitterLayerCircle, kCAEmitterLayerSphere;
 CA_EXTERN CAEmitterLayerEmitterMode const kCAEmitterLayerPoints, kCAEmitterLayerOutline, kCAEmitterLayerSurface,
     kCAEmitterLayerVolume;
-CA_EXTERN CAEmitterLayerRenderMode const kCAEmitterLayerUnordered, kCAEmitterLayerOldestFirst, kCAEmitterLayerOldestLast,
-    kCAEmitterLayerBackToFront, kCAEmitterLayerAdditive;
+CA_EXTERN CAEmitterLayerRenderMode const kCAEmitterLayerUnordered, kCAEmitterLayerOldestFirst,
+    kCAEmitterLayerOldestLast, kCAEmitterLayerBackToFront, kCAEmitterLayerAdditive;
 #endif

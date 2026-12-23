@@ -145,10 +145,11 @@ typedef NS_OPTIONS(NSUInteger, CACornerMask) {
 - (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)event;
 @end
 
-CA_EXTERN CALayerContentsGravity const kCAGravityCenter, kCAGravityTop, kCAGravityBottom, kCAGravityLeft, kCAGravityRight,
-    kCAGravityTopLeft, kCAGravityTopRight, kCAGravityBottomLeft, kCAGravityBottomRight, kCAGravityResize,
-    kCAGravityResizeAspect, kCAGravityResizeAspectFill;
-CA_EXTERN CALayerContentsFormat const kCAContentsFormatRGBA8Uint, kCAContentsFormatRGBA16Float, kCAContentsFormatGray8Uint;
+CA_EXTERN CALayerContentsGravity const kCAGravityCenter, kCAGravityTop, kCAGravityBottom, kCAGravityLeft,
+    kCAGravityRight, kCAGravityTopLeft, kCAGravityTopRight, kCAGravityBottomLeft, kCAGravityBottomRight,
+    kCAGravityResize, kCAGravityResizeAspect, kCAGravityResizeAspectFill;
+CA_EXTERN CALayerContentsFormat const kCAContentsFormatRGBA8Uint, kCAContentsFormatRGBA16Float,
+    kCAContentsFormatGray8Uint;
 CA_EXTERN CALayerContentsFilter const kCAFilterNearest, kCAFilterLinear, kCAFilterTrilinear;
 CA_EXTERN CALayerCornerCurve const kCACornerCurveCircular, kCACornerCurveContinuous;
 CA_EXTERN NSString *const kCAOnOrderIn, *const kCAOnOrderOut, *const kCATransition;

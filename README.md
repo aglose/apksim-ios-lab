@@ -158,7 +158,7 @@ Use a real device for release verification. Check the [compatibility guide](http
 - Each app has [one process](https://apksim.dev/latest/limitations/#one-process-per-app). Activities, services and receivers share statics and native libraries even when declared with `android:process`. Providers declared in a separate process are skipped.
 - Native libraries must match the host ABI. On Apple Silicon, use `arm64-v8a` and generally 16 KB page alignment.
 - Split APKs can run from a `.apks`, `.xapk` or `.apkm` archive or a folder of APKs. Isolated splits and on-demand delivery are unsupported.
-- iOS app execution ([docs/ios.md](docs/ios.md)) is macOS-only (Xcode Simulator runtime for `iphonesimulator` builds; Apple Silicon macOS for unencrypted `arm64` `.ipa` builds). FairPlay-encrypted App Store `.ipa` files are unsupported. Linux hosts can inspect iOS bundles with `apksim compat` and serve them to Mac visitors via `apksim beam`.
+- iOS app execution ([docs/ios.md](docs/ios.md)) needs macOS for most apps (Xcode Simulator runtime for `iphonesimulator` builds; Apple Silicon macOS for unencrypted `arm64` `.ipa` builds). FairPlay-encrypted App Store `.ipa` files are unsupported. Linux hosts can inspect iOS bundles with `apksim compat` and serve them to Mac visitors via `apksim beam`. An experimental runner executes unencrypted Objective-C/UIKit builds in a Linux container.
 
 ## Contributing
 
