@@ -47,6 +47,7 @@ NSDate *At(NSString *local, NSString *zone) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } groups[] = {
       {"sets", CheckSets}, {"indexes", CheckIndexes}, {"attributed", CheckAttributed}, {"undo", CheckUndo}, {"progress", CheckProgress},
+      {"scanner", CheckScanner}, {"bytes", CheckBytes}, {"measurements", CheckMeasurements},
   };
   const char *only = getenv("CHECK_ONLY");
   int total = 0, bad = 0;

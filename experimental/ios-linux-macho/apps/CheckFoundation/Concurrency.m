@@ -1,0 +1,256 @@
+// Run loops, timers, threads, locks, operations.
+#import "Check.h"
+@interface Doer : NSObject { @public int done, main; NSMutableArray *order; NSThread *on; }
+@end
+@implementation Doer
+- (instancetype)init { if ((self = [super init])) order = [NSMutableArray array]; return self; }
+- (void)tick:(NSTimer *)t { done++; if (t.userInfo) [order addObject:t.userInfo]; }
+- (void)take:(id)x { done++; on = NSThread.currentThread; if (NSThread.isMainThread) main++; if (x) [order addObject:x]; }
+- (void)loop { @autoreleasepool { [NSRunLoop.currentRunLoop addPort:[NSPort port] forMode:NSDefaultRunLoopMode]; while (!NSThread.currentThread.cancelled) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; done = 100; } }
+- (void)quit { [NSThread.currentThread cancel]; }
+@end
+static void spin(double seconds) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+static int infoKept, infoLet, performed, scheduled, cancelled, fired;
+static const void *info_retain(const void *p) { infoKept++; return p; }
+static void info_release(const void *p) { infoLet++; }
+static void source_scheduled(void *p, CFRunLoopRef l, CFRunLoopMode m) { scheduled++; }
+static void source_cancelled(void *p, CFRunLoopRef l, CFRunLoopMode m) { cancelled++; }
+static void source_perform(void *p) { performed++; if (p) *(int *)p += 1; }
+static void timer_fired(CFRunLoopTimerRef t, void *info) { fired++; *(int *)info += 10; }
+static void stop_loop(CFRunLoopTimerRef t, void *info) { CFRunLoopStop(CFRunLoopGetCurrent()); }
+
+void check_loop(void) {
+  Doer *d = [Doer new];
+  double start = NSProcessInfo.processInfo.systemUptime;
+  spin(0.05);
+  double took = NSProcessInfo.processInfo.systemUptime - start;
+  CHECK(took >= 0.049 && took < 1);
+  NSTimer *t = [NSTimer scheduledTimerWithTimeInterval:0.02 target:d selector:@selector(tick:) userInfo:@"x" repeats:YES];
+  CHECK(t.valid && t.timeInterval == 0.02 && [t.userInfo isEqual:@"x"]);
+  while (d->done < 3) spin(0.01);
+  [t invalidate];
+  int seen = d->done;
+  spin(0.05);
+  CHECK(d->done == seen && !t.valid);
+  t = [NSTimer scheduledTimerWithTimeInterval:0.001 target:d selector:@selector(tick:) userInfo:nil repeats:NO];
+  spin(0.03);
+  CHECK(d->done == seen + 1 && !t.valid && t.timeInterval == 0);
+  [d->order removeAllObjects];
+  for (NSNumber *delay in @[ @0.03, @0.01, @0.02 ])
+    [NSRunLoop.mainRunLoop addTimer:[NSTimer timerWithTimeInterval:delay.doubleValue target:d selector:@selector(tick:) userInfo:delay repeats:NO] forMode:NSRunLoopCommonModes];
+  spin(0.1);
+  SAME(d->order, (@[ @0.01, @0.02, @0.03 ]));
+  __weak Doer *weak;
+  @autoreleasepool {
+    Doer *held = [Doer new];
+    weak = held;
+    t = [NSTimer scheduledTimerWithTimeInterval:100 target:held selector:@selector(tick:) userInfo:nil repeats:YES];
+    held = nil;
+  }
+  CHECK(weak != nil);  // a timer keeps its target
+  @autoreleasepool { [t invalidate]; }
+  CHECK(weak == nil);
+  // Delayed performing
+  d->done = 0;
+  [d->order removeAllObjects];
+  [d performSelector:@selector(take:) withObject:@"kept" afterDelay:0];
+  [d performSelector:@selector(take:) withObject:@"dropped" afterDelay:0];
+  [NSObject cancelPreviousPerformRequestsWithTarget:d selector:@selector(take:) object:@"dropped"];
+  INT(d->done, 0);
+  spin(0.02);
+  SAME(d->order, @[ @"kept" ]);
+  [d performSelector:@selector(take:) withObject:nil afterDelay:0.001];
+  [NSObject cancelPreviousPerformRequestsWithTarget:d];
+  spin(0.02);
+  INT(d->done, 1);
+  // Modes
+  NSRunLoopMode mine = @"dev.apksim.mode";
+  CHECK(![NSRunLoop.mainRunLoop runMode:mine beforeDate:NSDate.distantFuture]);  // nothing in it
+  INT(CFRunLoopRunInMode((__bridge CFStringRef)mine, 1, false), kCFRunLoopRunFinished);
+  INT(CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false), kCFRunLoopRunTimedOut);
+  d->done = 0;
+  [NSTimer scheduledTimerWithTimeInterval:0.01 target:d selector:@selector(tick:) userInfo:nil repeats:NO];
+  __block int inMine = 0;
+  __block NSString *mode = nil;
+  NSTimer *own = [NSTimer timerWithTimeInterval:0.01 repeats:YES block:^(NSTimer *x) { inMine++; mode = NSRunLoop.currentRunLoop.currentMode; }];
+  [NSRunLoop.mainRunLoop addTimer:own forMode:mine];
+  INT(CFRunLoopRunInMode((__bridge CFStringRef)mine, 0.05, false), kCFRunLoopRunTimedOut);
+  CHECK(inMine >= 1 && d->done == 0);
+  SAME(mode, mine);
+  seen = inMine;
+  spin(0.04);
+  CHECK(inMine == seen && d->done == 1);  // and now the other way round
+  [own invalidate];
+  // Observers see a run's stages in order.
+  NSMutableArray *stages = [NSMutableArray array];
+  CFRunLoopObserverRef o = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopAllActivities, true, 0, ^(CFRunLoopObserverRef x, CFRunLoopActivity a) { [stages addObject:@(a)]; });
+  CFRunLoopAddObserver(CFRunLoopGetCurrent(), o, (__bridge CFStringRef)mine);
+  int info = 0;
+  CFRunLoopTimerContext tc = {0, &info, info_retain, info_release, NULL};
+  CFRunLoopTimerRef ct = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 0.02, 0, 0, 0, timer_fired, &tc);
+  CFRunLoopAddTimer(CFRunLoopGetCurrent(), ct, (__bridge CFStringRef)mine);
+  CHECK(CFRunLoopContainsTimer(CFRunLoopGetCurrent(), ct, (__bridge CFStringRef)mine) && !CFRunLoopContainsTimer(CFRunLoopGetCurrent(), ct, kCFRunLoopDefaultMode));
+  INT(CFRunLoopRunInMode((__bridge CFStringRef)mine, 1, false), kCFRunLoopRunFinished);  // the only timer is over
+  INT(info, 10);
+  CHECK(!CFRunLoopTimerIsValid(ct));
+  CFRelease(ct);
+  CHECK(infoKept == 1 && infoLet == 1);
+  SAME(stages, (@[ @(kCFRunLoopEntry), @(kCFRunLoopBeforeTimers), @(kCFRunLoopBeforeSources), @(kCFRunLoopBeforeWaiting), @(kCFRunLoopAfterWaiting), @(kCFRunLoopExit) ]));
+  CFRunLoopObserverInvalidate(o);
+  CHECK(!CFRunLoopContainsObserver(CFRunLoopGetCurrent(), o, (__bridge CFStringRef)mine));
+  CFRelease(o);
+  // Sources
+  int hits = 0;
+  CFRunLoopSourceContext sc = {.info = &hits, .retain = info_retain, .release = info_release, .schedule = source_scheduled, .cancel = source_cancelled, .perform = source_perform};
+  CFRunLoopSourceRef s = CFRunLoopSourceCreate(NULL, 0, &sc);
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), s, kCFRunLoopDefaultMode);
+  INT(scheduled, 1);
+  CFRunLoopSourceSignal(s);
+  CFRunLoopSourceSignal(s);
+  INT(CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, true), kCFRunLoopRunHandledSource);
+  INT(hits, 1);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20000000), dispatch_get_global_queue(0, 0), ^{ CFRunLoopSourceSignal(s); CFRunLoopWakeUp(CFRunLoopGetMain()); });
+  INT(CFRunLoopRunInMode(kCFRunLoopDefaultMode, 5, true), kCFRunLoopRunHandledSource);
+  INT(hits, 2);
+  CFRunLoopSourceInvalidate(s);
+  CHECK(cancelled == 1 && !CFRunLoopSourceIsValid(s) && !CFRunLoopContainsSource(CFRunLoopGetCurrent(), s, kCFRunLoopDefaultMode));
+  CFRelease(s);
+  ct = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 0.01, 0, 0, 0, stop_loop, NULL);
+  CFRunLoopAddTimer(CFRunLoopGetCurrent(), ct, kCFRunLoopCommonModes);
+  INT(CFRunLoopRunInMode(kCFRunLoopDefaultMode, 5, false), kCFRunLoopRunStopped);
+  CFRelease(ct);
+  __block BOOL blockRan = NO;
+  CFRunLoopPerformBlock(CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, ^{ blockRan = YES; });
+  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+  CHECK(blockRan);
+  // A loop inside a block of the main queue leaves the queue's other blocks, but serves timers.
+  __block int queued = 0, timed = 0;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_async(dispatch_get_main_queue(), ^{ queued++; });
+    [NSTimer scheduledTimerWithTimeInterval:0.001 repeats:NO block:^(NSTimer *x) { timed++; }];
+    spin(0.03);
+    CHECK(queued == 0 && timed == 1);
+  });
+  spin(0.08);
+  INT(queued, 1);
+}
+
+void check_threads(void) {
+  CHECK(NSThread.isMainThread && NSThread.currentThread == NSThread.mainThread);
+  Doer *d = [Doer new];
+  NSThread *t = [[NSThread alloc] initWithTarget:d selector:@selector(loop) object:nil];
+  t.name = @"worker";
+  CHECK(!t.executing);
+  [t start];
+  [d performSelector:@selector(take:) onThread:t withObject:@"a" waitUntilDone:YES];
+  CHECK(d->done == 1 && d->main == 0 && d->on == t && [d->on.name isEqual:@"worker"]);
+  [d performSelector:@selector(quit) onThread:t withObject:nil waitUntilDone:NO];
+  for (int i = 0; i < 500 && !t.finished; i++) usleep(2000);
+  CHECK(t.finished && d->done == 100);
+  [NSThread detachNewThreadWithBlock:^{ [d performSelectorOnMainThread:@selector(take:) withObject:@"main" waitUntilDone:YES]; d->done = 7; }];
+  for (int i = 0; i < 500 && d->done != 7; i++) spin(0.002);
+  CHECK(d->main == 1 && d->done == 7);
+  __block int total = 0;
+  NSLock *lock = [NSLock new];
+  NSObject *token = [NSObject new];
+  dispatch_group_t g = dispatch_group_create();
+  for (int i = 0; i < 4; i++) dispatch_group_async(g, dispatch_get_global_queue(0, 0), ^{
+    for (int k = 0; k < 500; k++) { if (k % 2) { [lock lock]; @synchronized(token) { total++; } [lock unlock]; } else { [lock lock]; total++; [lock unlock]; } }
+  });
+  dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+  INT(total, 2000);
+  CHECK([lock tryLock] && ![lock tryLock]);
+  CHECK(![lock lockBeforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]);
+  [lock unlock];
+  NSRecursiveLock *r = [NSRecursiveLock new];
+  [r lock];
+  CHECK([r tryLock]);
+  [r unlock];
+  [r unlock];
+  NSCondition *c = [NSCondition new];
+  __block BOOL ready = NO;
+  [NSThread detachNewThreadWithBlock:^{ [c lock]; ready = YES; [c signal]; [c unlock]; }];
+  [c lock];
+  while (!ready) [c wait];
+  CHECK(![c waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]);
+  [c unlock];
+  NSConditionLock *cl = [[NSConditionLock alloc] initWithCondition:0];
+  [NSThread detachNewThreadWithBlock:^{ [cl lockWhenCondition:0]; [cl unlockWithCondition:5]; }];
+  [cl lockWhenCondition:5];
+  INT(cl.condition, 5);
+  [cl unlock];
+  NSThread.currentThread.threadDictionary[@"k"] = @1;
+  SAME(NSThread.currentThread.threadDictionary[@"k"], @1);
+  CHECK(!NSThread.isMainThread || [NSThread callStackSymbols].count > 0);
+}
+
+@interface Slow : NSOperation { BOOL _on, _over; }
+@end
+@implementation Slow
+- (BOOL)isAsynchronous { return YES; }
+- (BOOL)isExecuting { return _on; }
+- (BOOL)isFinished { return _over; }
+- (void)start {
+  [self willChangeValueForKey:@"isExecuting"]; _on = YES; [self didChangeValueForKey:@"isExecuting"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10000000), dispatch_get_global_queue(0, 0), ^{
+    [self willChangeValueForKey:@"isExecuting"]; [self willChangeValueForKey:@"isFinished"];
+    self->_on = NO; self->_over = YES;
+    [self didChangeValueForKey:@"isFinished"]; [self didChangeValueForKey:@"isExecuting"];
+  });
+}
+@end
+void check_operations(void) {
+  NSOperationQueue *q = [NSOperationQueue new];
+  NSMutableArray *order = [NSMutableArray array];
+  void (^note)(id) = ^(id x) { @synchronized(order) { [order addObject:x]; } };
+  NSOperation *a = [NSBlockOperation blockOperationWithBlock:^{ usleep(20000); note(@"a"); }];
+  NSOperation *b = [NSBlockOperation blockOperationWithBlock:^{ note(@"b"); }];
+  NSOperation *c = [NSBlockOperation blockOperationWithBlock:^{ note(@"c"); }];
+  Slow *s = [Slow new];
+  [b addDependency:a];
+  [s addDependency:b];
+  [c addDependency:s];
+  CHECK(!b.ready && a.ready);
+  __block BOOL completed = NO;
+  c.completionBlock = ^{ completed = YES; };
+  [q addOperations:@[ c, s, b, a ] waitUntilFinished:YES];
+  SAME(order, (@[ @"a", @"b", @"c" ]));
+  CHECK(a.finished && s.finished && c.finished && !c.executing);
+  for (int i = 0; i < 200 && !completed; i++) usleep(1000);
+  CHECK(completed);
+  [order removeAllObjects];
+  q.maxConcurrentOperationCount = 1;
+  q.suspended = YES;
+  NSOperation *low = [NSBlockOperation blockOperationWithBlock:^{ note(@"low"); }], *high = [NSBlockOperation blockOperationWithBlock:^{ note(@"high"); }];
+  low.queuePriority = NSOperationQueuePriorityLow;
+  high.queuePriority = NSOperationQueuePriorityVeryHigh;
+  [q addOperation:low];
+  [q addOperationWithBlock:^{ note(@"mid"); }];
+  [q addOperation:high];
+  usleep(10000);
+  INT(order.count, 0);
+  INT(q.operationCount, 3);
+  q.suspended = NO;
+  [q waitUntilAllOperationsAreFinished];
+  SAME(order, (@[ @"high", @"mid", @"low" ]));
+  [order removeAllObjects];
+  q.suspended = YES;
+  NSOperation *gone = [NSBlockOperation blockOperationWithBlock:^{ note(@"cancelled ran"); }];
+  [q addOperation:gone];
+  [q cancelAllOperations];
+  q.suspended = NO;
+  [q waitUntilAllOperationsAreFinished];
+  CHECK(gone.cancelled && gone.finished && order.count == 0);
+  NSBlockOperation *many = [NSBlockOperation blockOperationWithBlock:^{ note(@1); }];
+  [many addExecutionBlock:^{ note(@2); }];
+  [many start];
+  INT(order.count, 2);
+  __block int on = 0;
+  [NSOperationQueue.mainQueue addOperationWithBlock:^{ on = NSThread.isMainThread && NSOperationQueue.currentQueue == NSOperationQueue.mainQueue ? 1 : 2; }];
+  for (int i = 0; i < 100 && !on; i++) spin(0.002);
+  INT(on, 1);
+  THROWS(NSInvalidArgumentException, [q addOperation:many]);
+  NSInvocationOperation *io = [[NSInvocationOperation alloc] initWithTarget:@"abc" selector:@selector(uppercaseString) object:nil];
+  [io start];
+  SAME(io.result, @"ABC");
+}

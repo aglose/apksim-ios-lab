@@ -299,7 +299,7 @@ static int forward(id self, SEL sel, ApxCallFrame *f) {
   if (imp == plain && wrong_receiver(named, sel)) [self doesNotRecognizeSelector:sel];
   if (imp == plain || imp == proxy) return 0;
   NSMethodSignature *sig = [self methodSignatureForSelector:sel];
-  if (!sig) return 0;
+  if (!sig) [self doesNotRecognizeSelector:sel];
   void *pool = objc_autoreleasePoolPush();
   NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
   uint64_t result_at = f->x[8];

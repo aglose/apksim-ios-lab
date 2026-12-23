@@ -104,7 +104,7 @@ void check_invocation(void) {
   [(id)proxy addObject:@1];
   INT([(id)proxy count], 1);
   CHECK([(id)proxy isKindOfClass:[NSArray class]]);
-  SAME([(id)proxy description], @"(\n    1\n)");
+  SAME([(id)proxy description], F(@"<Proxy: %p>", proxy));
 }
 
 // ---- KVC ----
@@ -207,7 +207,7 @@ void check_kvc(void) {
   SAME([all valueForKeyPath:@"@count"], @2);
   SAME([all valueForKey:@"@count"], @2);
   SAME(([@[ @1, @2, @2 ] valueForKeyPath:@"@sum.self"]), @5);
-  SAME([[@[ @1, @2, @2 ] valueForKeyPath:@"@distinctUnionOfObjects.self"] sortedArrayUsingSelector:@selector(compare:)], (@[ @1, @2 ]));
+  SAME(([[@[ @1, @2, @2 ] valueForKeyPath:@"@distinctUnionOfObjects.self"] sortedArrayUsingSelector:@selector(compare:)]), (@[ @1, @2 ]));
   SAME(([@[ @[ p ], @[ q ] ] valueForKeyPath:@"@unionOfArrays.name"]), (@[ @"Ann", @"Bob" ]));
   SAME([p valueForKeyPath:@"friends.name"], (@[ @"Bob", [NSNull null] ]));
   SAME([p valueForKeyPath:@"friends.@count"], @2);
