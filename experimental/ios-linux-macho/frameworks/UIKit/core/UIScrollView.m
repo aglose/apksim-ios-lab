@@ -292,16 +292,14 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   if (moves && p.y <= -before.top + 0.01 && top != 0) p.y = fmin(p.y - top, -now.top);
   if (moves && p.x <= -before.left + 0.01 && left != 0) p.x = fmin(p.x - left, -now.left);
   _insetting = 0;
+  // Before anyone is told: they may lay out, which changes the insets again and starts from the offset found here.
+  if (!_draggingNow && !_deceleratingNow && !CGPointEqualToPoint(p, was)) [self _apxSetOffset:p];
   [self adjustedContentInsetDidChange];
   id<UIScrollViewDelegate> d = _scrollDelegate;
   if ([d respondsToSelector:@selector(scrollViewDidChangeAdjustedContentInset:)]) {
     [d scrollViewDidChangeAdjustedContentInset:self];
   }
   apx_layout_insets_changed(self);
-  if (!_draggingNow && !_deceleratingNow && !CGPointEqualToPoint(p, was) &&
-      CGPointEqualToPoint(self.contentOffset, was)) {
-    [self _apxSetOffset:p];
-  }
 }
 - (void)safeAreaInsetsDidChange {
   [super safeAreaInsetsDidChange];

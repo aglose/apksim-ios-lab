@@ -3,8 +3,12 @@
 @interface Scrolled : NSObject <UIScrollViewDelegate>
 @property(strong, nonatomic) UIView *zoomed;
 @property(nonatomic) int scrolls;
+@property(copy, nonatomic) void (^adjusted)(void);
 @end
 @implementation Scrolled
+- (void)scrollViewDidChangeAdjustedContentInset:(UIScrollView *)s {
+  if (_adjusted) _adjusted();
+}
 - (void)scrollViewDidScroll:(UIScrollView *)s { _scrolls++; }
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)s { [Calls add:@"ended"]; }
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)s { return _zoomed; }
@@ -58,6 +62,31 @@ void scrolling(void) {
   CHECK(full.adjustedContentInset.top == 0, "UIScrollViewContentInsetAdjustmentNever", "%g",
         full.adjustedContentInset.top);
   [full removeFromSuperview];
+
+  // The insets change while the delegate is told of a change: the content still begins at the edge.
+  full = [[UIScrollView alloc] initWithFrame:stage.bounds];
+  full.contentSize = CGSizeMake(393, 3000);
+  UIView *holder = [[UIView alloc] initWithFrame:stage.bounds];
+  [holder addSubview:full];
+  [stage addSubview:holder];
+  NEAR(full.contentOffset.y, -59, 0, "content starts below the status bar, in a view");
+  Scrolled *turned = [Scrolled new];
+  __block int changes = 0;
+  turned.adjusted = ^{
+    if (!changes++) holder.frame = CGRectMake(0, 10, 393, 852);
+  };
+  full.delegate = turned;
+  holder.frame = CGRectMake(0, 59, 393, 852);
+  NEAR(full.adjustedContentInset.top, 49, 0, "the last inset");
+  NEAR(full.contentOffset.y, -49, 0, "content at the edge after two changes at once");
+  // A new frame is one change: no inset for the new position with the old size.
+  holder.frame = CGRectMake(0, 0, 393, 300);
+  full.frame = CGRectMake(0, 0, 393, 300);
+  NSMutableString *tops = [NSMutableString string];
+  turned.adjusted = ^{ [tops appendFormat:@"%g ", full.adjustedContentInset.top]; };
+  full.frame = CGRectMake(0, 20, 393, 200);
+  SAME(tops, @"39 ", "one change of the insets for one frame");
+  [holder removeFromSuperview];
 
   UIView *page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 400)];
   s.contentInset = UIEdgeInsetsZero;

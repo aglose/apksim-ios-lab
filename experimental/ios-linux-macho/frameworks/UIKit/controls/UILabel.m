@@ -169,11 +169,23 @@ SET(UIColor *, setShadowColor, _shadowColor, [self _apxColorChanged])
   }
   return a;
 }
+// Natural alignment is that of the interface, whatever the text is written in.
+- (NSParagraphStyle *)_apxAligned:(NSParagraphStyle *)style {
+  if (style.alignment != NSTextAlignmentNatural) return style;
+  NSMutableParagraphStyle *p = [style mutableCopy];
+  p.alignment = apx_right_to_left(self) ? NSTextAlignmentRight : NSTextAlignmentLeft;
+  return p;
+}
+- (void)setSemanticContentAttribute:(UISemanticContentAttribute)attribute {
+  [super setSemanticContentAttribute:attribute];
+  [self _apxColorChanged];
+}
 - (NSAttributedString *)_apxShown {
   if (_shown) return _shown;
   UIColor *color = _highlighted && _highlightedTextColor ? _highlightedTextColor : self.textColor;
   if (!_enabled) color = [color colorWithAlphaComponent:0.44];
-  NSDictionary *own = [self _apxAttributesWithColor:color];
+  NSMutableDictionary *own = [[self _apxAttributesWithColor:color] mutableCopy];
+  own[NSParagraphStyleAttributeName] = [self _apxAligned:own[NSParagraphStyleAttributeName]];
   if (!_rich) return _shown = [[NSAttributedString alloc] initWithString:_text ?: @"" attributes:own];
   NSMutableAttributedString *m = [_rich mutableCopy];
   BOOL recolor = !_enabled || (_highlighted && _highlightedTextColor);
@@ -182,6 +194,9 @@ SET(UIColor *, setShadowColor, _shadowColor, [self _apxColorChanged])
     for (NSAttributedStringKey key in own)
       if (!a[key] || (recolor && [key isEqualToString:NSForegroundColorAttributeName]))
         [m addAttribute:key value:own[key] range:range];
+    NSParagraphStyle *p = a[NSParagraphStyleAttributeName];
+    if (p.alignment == NSTextAlignmentNatural && p)
+      [m addAttribute:NSParagraphStyleAttributeName value:[self _apxAligned:p] range:range];
   }];
   return _shown = m;
 }
