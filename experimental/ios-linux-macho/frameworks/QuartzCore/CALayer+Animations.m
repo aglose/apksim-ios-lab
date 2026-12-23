@@ -371,7 +371,8 @@ void ApxAnimationsCommit(double now) {
     if (!shown) continue;
     CAAnimation *a = r->_anim;
     r->_added = ApxLayerTime(r->_layer, now);
-    r->_begin = a->_beginTime == 0 ? r->_added : r->_added + (a->_beginTime - r->_added) * r->_scale;
+    double wait = a->_apxDelay > 0 ? a->_apxDelay : a->_beginTime == 0 ? 0 : a->_beginTime - r->_added;
+    r->_begin = r->_added + wait * r->_scale;
     r->_started = YES;
     tellStarted(r);
   }

@@ -77,6 +77,7 @@ typedef struct {
   void (^_apxDone)(BOOL finished);
   ApxClock *_apxClock;      // a UIViewPropertyAnimator drives the time
   BOOL _apxTouchThrough;    // UIViewAnimationOptionAllowUserInteraction
+  double _apxDelay;  // of a UIView animation: from the commit, like the start of those without one
 }
 @end
 
