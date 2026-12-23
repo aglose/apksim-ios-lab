@@ -139,7 +139,7 @@ static void row_menu(void) {
     for (UIGestureRecognizer *press in lines.tableView.gestureRecognizers)
       if ([NSStringFromClass(press.class) isEqual:@"ApxCellPress"]) {
         [press setValue:lines.tableView.visibleCells[0] forKey:@"cell"];
-        [press setValue:@(UIGestureRecognizerStateBegan) forKey:@"state"];
+        [press setValue:@(UIGestureRecognizerStateBegan) forKey:@"_state"];
         ((void (*)(id, SEL))objc_msgSend)(press, NSSelectorFromString(@"_apxPressed"));
       }
     CHECK(menu.menuVisible, "the menu of a row", "is not visible");
