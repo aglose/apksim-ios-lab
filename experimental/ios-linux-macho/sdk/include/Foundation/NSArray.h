@@ -145,15 +145,52 @@ typedef NS_ENUM(NSInteger, NSCollectionChangeType) { NSCollectionChangeInsert, N
 @property(readonly, strong, nullable) ObjectType object;
 @property(readonly) NSCollectionChangeType changeType;
 @property(readonly) NSUInteger index;
-@property(readonly) NSUInteger associatedIndex;
+@property(readonly) NSUInteger associatedIndex;  // of the other half of a move, or NSNotFound
++ (NSOrderedCollectionChange<ObjectType> *)changeWithObject:(nullable ObjectType)anObject
+                                                       type:(NSCollectionChangeType)type
+                                                      index:(NSUInteger)index
+                                            associatedIndex:(NSUInteger)associatedIndex;
+- (id)init NS_UNAVAILABLE;
+- (instancetype)initWithObject:(nullable ObjectType)anObject type:(NSCollectionChangeType)type index:(NSUInteger)index;
+- (instancetype)initWithObject:(nullable ObjectType)anObject
+                          type:(NSCollectionChangeType)type
+                         index:(NSUInteger)index
+               associatedIndex:(NSUInteger)associatedIndex NS_DESIGNATED_INITIALIZER;
 @end
-@interface NSOrderedCollectionDifference<ObjectType> : NSObject
+typedef NS_OPTIONS(NSUInteger, NSOrderedCollectionDifferenceCalculationOptions) {
+  NSOrderedCollectionDifferenceCalculationOmitInsertedObjects = 1UL << 0,
+  NSOrderedCollectionDifferenceCalculationOmitRemovedObjects = 1UL << 1,
+  NSOrderedCollectionDifferenceCalculationInferMoves = 1UL << 2
+};
+// Enumerated in the order to apply it in: removals from the highest index down, then insertions from the lowest up.
+@interface NSOrderedCollectionDifference<ObjectType> : NSObject <NSFastEnumeration>
+- (instancetype)initWithChanges:(NSArray<NSOrderedCollectionChange<ObjectType> *> *)changes;
+- (instancetype)initWithInsertIndexes:(NSIndexSet *)inserts
+                      insertedObjects:(nullable NSArray<ObjectType> *)insertedObjects
+                        removeIndexes:(NSIndexSet *)removes
+                       removedObjects:(nullable NSArray<ObjectType> *)removedObjects
+                    additionalChanges:(NSArray<NSOrderedCollectionChange<ObjectType> *> *)changes
+    NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithInsertIndexes:(NSIndexSet *)inserts
+                      insertedObjects:(nullable NSArray<ObjectType> *)insertedObjects
+                        removeIndexes:(NSIndexSet *)removes
+                       removedObjects:(nullable NSArray<ObjectType> *)removedObjects;
+- (NSOrderedCollectionDifference<id> *)differenceByTransformingChangesWithBlock:
+    (NSOrderedCollectionChange<id> *(NS_NOESCAPE ^)(NSOrderedCollectionChange<ObjectType> *))block;
+- (instancetype)inverseDifference;
 @property(strong, readonly) NSArray<NSOrderedCollectionChange<ObjectType> *> *insertions;
 @property(strong, readonly) NSArray<NSOrderedCollectionChange<ObjectType> *> *removals;
 @property(assign, readonly) BOOL hasChanges;
 @end
 @interface NSArray<ObjectType> (NSArrayDiffing)
 - (NSOrderedCollectionDifference<ObjectType> *)differenceFromArray:(NSArray<ObjectType> *)other;
+- (NSOrderedCollectionDifference<ObjectType> *)
+    differenceFromArray:(NSArray<ObjectType> *)other
+            withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options;
+- (NSOrderedCollectionDifference<ObjectType> *)
+     differenceFromArray:(NSArray<ObjectType> *)other
+             withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options
+    usingEquivalenceTest:(BOOL(NS_NOESCAPE ^)(ObjectType obj1, ObjectType obj2))block;
 - (nullable NSArray<ObjectType> *)arrayByApplyingDifference:(NSOrderedCollectionDifference<ObjectType> *)difference;
 @end
 NS_ASSUME_NONNULL_END

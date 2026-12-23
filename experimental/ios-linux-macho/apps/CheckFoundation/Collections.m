@@ -15,6 +15,7 @@ static NSString *join(id<NSFastEnumeration> c) {
   return [a componentsJoinedByString:@" "];
 }
 
+static void check_differences(void);
 void check_collections(void) {
   NSArray *a = @[ @3, @1, @2 ];
   INT(a.count, 3);
@@ -130,11 +131,72 @@ void check_collections(void) {
   NSMapTable *weak = [NSMapTable strongToWeakObjectsMapTable];
   @autoreleasepool { id o = [NSObject new]; [weak setObject:o forKey:@"k"]; CHECK([weak objectForKey:@"k"] == o); }
   SAME([weak objectForKey:@"k"], nil);
+  check_differences();
   NSHashTable *h = [NSHashTable weakObjectsHashTable];
   @autoreleasepool { [h addObject:[NSObject new]]; }
   INT(h.allObjects.count, 0);
 }
 
+static NSString *told(id<NSFastEnumeration> changes) {
+  NSMutableArray *a = [NSMutableArray array];
+  for (NSOrderedCollectionChange *c in changes) {
+    NSString *move = c.associatedIndex == NSNotFound ? @"" : F(@">%lu", (unsigned long)c.associatedIndex);
+    [a addObject:F(@"%@%lu%@%@", c.changeType == NSCollectionChangeInsert ? @"+" : @"-", (unsigned long)c.index,
+                   c.object ?: @"", move)];
+  }
+  return [a componentsJoinedByString:@" "];
+}
+static void check_differences(void) {
+  NSArray *old = @[ @"a", @"b", @"c", @"d", @"e" ], *new = @[ @"x", @"b", @"e", @"d", @"y" ];
+  NSOrderedCollectionDifference *d = [new differenceFromArray:old];
+  // In the order to apply it in: removals from the end, then insertions from the start.
+  NSMutableArray *rows = [old mutableCopy];
+  NSUInteger last = NSNotFound, seen = 0;
+  BOOL inserting = NO, ordered = YES;
+  for (NSOrderedCollectionChange *c in d) {
+    seen++;
+    if (c.changeType == NSCollectionChangeRemove) {
+      ordered &= !inserting && c.index < last;
+      [rows removeObjectAtIndex:c.index];
+    } else {
+      ordered &= !inserting || c.index > last;
+      inserting = YES;
+      [rows insertObject:c.object atIndex:c.index];
+    }
+    last = c.index;
+  }
+  CHECK(ordered && seen == d.insertions.count + d.removals.count && seen == 6);
+  SAME(rows, new);
+  SAME([old arrayByApplyingDifference:d], new);
+  SAME([new arrayByApplyingDifference:d.inverseDifference], old);
+  CHECK(d.hasChanges && ![old differenceFromArray:old].hasChanges && [told([old differenceFromArray:old]) isEqual:@""]);
+  SAME(told([@[ @"b", @"a" ] differenceFromArray:@[ @"a", @"b" ]
+                                     withOptions:NSOrderedCollectionDifferenceCalculationInferMoves])
+                   .length > 0
+           ? @"moves"
+           : @"",
+       @"moves");
+  d = [@[ @"b", @"c", @"a" ] differenceFromArray:@[ @"a", @"b", @"c" ]
+                                     withOptions:NSOrderedCollectionDifferenceCalculationInferMoves];
+  SAME(told(d), @"-0a>2 +2a>0");
+  enum {
+    OMIT = NSOrderedCollectionDifferenceCalculationOmitInsertedObjects |
+           NSOrderedCollectionDifferenceCalculationOmitRemovedObjects
+  };
+  SAME(told([@[ @"b", @"c" ] differenceFromArray:@[ @"a", @"b" ] withOptions:OMIT]), @"-0 +1");
+  d = [@[ @"A", @"c" ] differenceFromArray:@[ @"a", @"b" ] withOptions:0
+                      usingEquivalenceTest:^(id x, id y) { return (BOOL) ![x caseInsensitiveCompare:y]; }];
+  SAME(told(d), @"-1b +1c");
+  NSOrderedCollectionChange *one = [NSOrderedCollectionChange changeWithObject:@"z" type:NSCollectionChangeInsert
+                                                                         index:3];
+  THROWS(NSInvalidArgumentException, [[NSOrderedCollectionDifference alloc] initWithChanges:@[ one, one ]]);
+  SAME(told([[NSOrderedCollectionDifference alloc] initWithInsertIndexes:[NSIndexSet indexSetWithIndex:1]
+                                                         insertedObjects:@[ @"i" ]
+                                                           removeIndexes:[NSIndexSet indexSetWithIndex:4]
+                                                          removedObjects:nil
+                                                       additionalChanges:@[ one ]]),
+       @"-4 +1i +3z");
+}
 void check_data(void) {
   NSData *d = [NSData dataWithBytes:"hello" length:5];
   INT(d.length, 5);
