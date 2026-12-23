@@ -29,7 +29,7 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
   return self;
 }
 - (UIViewController *)presentedViewController { return _presentedVC; }
-- (UIViewController *)presentingViewController { return _presentingVC ?: _presentedVC->_presenting; }
+- (UIViewController *)presentingViewController { return _presentingVC ?: _presentedVC.presentingViewController; }
 - (UIModalPresentationStyle)presentationStyle { return _style; }
 - (UIModalPresentationStyle)adaptivePresentationStyle { return UIModalPresentationNone; }
 - (UIView *)containerView { return _container; }
@@ -46,7 +46,8 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 - (void)dismissalTransitionWillBegin {}
 - (void)dismissalTransitionDidEnd:(BOOL)completed {}
 - (void)_apxLayout {
-  if (_presentedVC->_transition || self.presentingViewController->_transition) return;
+  UIViewController *presented = _presentedVC, *presenting = self.presentingViewController;
+  if (!presented || presented->_transition || (presenting && presenting->_transition)) return;
   CGRect f = self.frameOfPresentedViewInContainerView;
   UIView *view = self.presentedView;
   if (view.superview == _container && !CGRectEqualToRect(view.frame, f) && CGAffineTransformIsIdentity(view.transform))
@@ -67,7 +68,7 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
     return NO;
   }
   if ([d respondsToSelector:@selector(presentationControllerWillDismiss:)]) [d presentationControllerWillDismiss:self];
-  apx_dismiss(_presentedVC->_presenting, YES, ^{
+  apx_dismiss(_presentedVC.presentingViewController, YES, ^{
     if ([d respondsToSelector:@selector(presentationControllerDidDismiss:)]) [d presentationControllerDidDismiss:self];
   });
   return YES;
@@ -557,7 +558,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
 }
 
 void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void)) {
-  UIViewController *vc = presenter->_presented;
+  UIViewController *vc = presenter ? presenter->_presented : nil;
   if (!vc || vc->_beingDismissed) return;
   [presenter->_transition finishNow];
   if (presenter->_presented != vc) return;
