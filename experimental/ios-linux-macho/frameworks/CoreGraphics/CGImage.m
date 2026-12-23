@@ -173,16 +173,22 @@ static bool opaque(cairo_surface_t *s) {
   return true;
 }
 
+CGImageRef ApxCGImageCreateDecoded(cairo_surface_t *surface, CFStringRef type, bool opaque) {
+  CGImageRef image = ApxCGImageCreateWithSurface(surface);
+  if (!image) return NULL;
+  // What ImageIO says of a decoded file: RGBA in that order, not premultiplied; the bytes are made when asked for.
+  obj(image)->bitmapInfo = (CGBitmapInfo)(opaque ? kCGImageAlphaNoneSkipLast : kCGImageAlphaLast);
+  obj(image)->type = [(id)type copy];
+  return image;
+}
+
 static CGImageRef decode_file(CGDataProviderRef provider, NSString *type) {
   ApxCGDataProvider *p = (ApxCGDataProvider *)provider;
   if (!p) return NULL;
   cairo_surface_t *s = apx_image_decode(p->bytes, p->size);
   if (!s) return NULL;
-  CGImageRef image = ApxCGImageCreateWithSurface(s);
+  CGImageRef image = ApxCGImageCreateDecoded(s, (CFStringRef)type, opaque(s));
   cairo_surface_destroy(s);
-  // What ImageIO says of a decoded file: RGBA in that order, not premultiplied; the bytes are made when asked for.
-  obj(image)->bitmapInfo = (CGBitmapInfo)(opaque(s) ? kCGImageAlphaNoneSkipLast : kCGImageAlphaLast);
-  obj(image)->type = [type copy];
   return image;
 }
 CGImageRef CGImageCreateWithPNGDataProvider(CGDataProviderRef p, const CGFloat *decode, bool interpolate,
