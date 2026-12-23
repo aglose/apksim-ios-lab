@@ -29,11 +29,15 @@ NSString *Raises(void (^block)(void)) {
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } groups[] = {{"url", CheckURL}, {"json", CheckJSON}, {"plist", CheckPlist},
       {"archive", CheckArchive}, {"collections", CheckCollections}, {"regex", CheckRegex},
-      {"predicate", CheckPredicate}, {"xml", CheckXML}};
+      {"predicate", CheckPredicate}, {"xml", CheckXML}, {"streams", CheckStreams}, {"http", CheckHTTP},
+      {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS}, {"offline", CheckOffline},
+      {"proxy", CheckProxy}};
   const char *only = getenv("CHECKNET_ONLY");
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
-    if (only && !strstr(only, groups[i].name)) continue;
+    BOOL other = groups[i].run == CheckOffline || groups[i].run == CheckProxy;  // only with their launch options
+    BOOL network = i >= 9;                                                      // against the server of check.py
+    if (only && *only ? !strstr(only, groups[i].name) : other || (network && !getenv("CHECKNET_HTTP"))) continue;
     gChecks = gFailures = 0;
     gGroup = groups[i].name;
     @autoreleasepool { groups[i].run(); }
@@ -44,5 +48,7 @@ int main(int argc, char **argv) {
     bad += gFailures;
   }
   printf("%s: %d checks, %d failed\n", bad ? "FAILED" : "OK", total, bad);
+  fflush(stdout);
+  if (getenv("CHECKNET_HTTP") && !bad) [[NSRunLoop mainRunLoop] run];  // for check.py to ask for gaps and to quit
   return bad ? 1 : 0;
 }
