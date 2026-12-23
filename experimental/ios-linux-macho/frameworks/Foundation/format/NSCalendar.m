@@ -283,8 +283,8 @@ NAMES(quarterSymbols, "Q.fw", 1, 4)
 NAMES(shortQuarterSymbols, "Q.fa", 1, 4)
 NAMES(standaloneQuarterSymbols, "Q.sw", 1, 4)
 NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
-- (NSString *)AMSymbol { return APXLocString(APXLocaleIndex(_locale ?: NSLocale.systemLocale), "P.fa.am"); }
-- (NSString *)PMSymbol { return APXLocString(APXLocaleIndex(_locale ?: NSLocale.systemLocale), "P.fa.pm"); }
+- (NSString *)AMSymbol { return APXLocString(APXLocaleIndex(_locale ?: NSLocale.systemLocale), "P.fw.am"); }
+- (NSString *)PMSymbol { return APXLocString(APXLocaleIndex(_locale ?: NSLocale.systemLocale), "P.fw.pm"); }
 
 // ---- Components ----
 - (NSDateComponents *)components:(NSCalendarUnit)flags fromDate:(NSDate *)date {

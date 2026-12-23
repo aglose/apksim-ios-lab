@@ -4,6 +4,7 @@
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
 #import "ImageIO/ImageIO_Private.h"
+#import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
 
@@ -106,7 +107,7 @@ static NSString *variant(NSString *path) {
 // ---- By name ----
 
 // UIKit/resources/Catalog.m: the image of the bundle's Assets.car, nil when it has none of that name.
-UIImage *apx_catalog_image(NSString *name, NSBundle *bundle, UITraitCollection *traits) __attribute__((weak_import));
+UIImage *apx_catalog_image(NSString *name, NSBundle *bundle, UITraitCollection *traits);
 static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *traits);
 
 + (UIImage *)imageNamed:(NSString *)name { return named(name, nil, nil); }
@@ -119,7 +120,7 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
 }
 static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *traits) {
   if (!name.length) return nil;
-  UIImage *listed = apx_catalog_image ? apx_catalog_image(name, bundle, traits) : nil;
+  UIImage *listed = apx_catalog_image(name, bundle, traits);
   if (listed) return listed;
   NSString *folder = (bundle ?: [NSBundle mainBundle]).resourcePath;
   if (!folder) return nil;
@@ -216,7 +217,7 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
 
 // ---- Properties ----
 
-- (CGImageRef)CGImage { return _cg; }
+- (CGImageRef)CGImage { return _cg ? (CGImageRef)CFAutorelease(CGImageRetain(_cg)) : NULL; }
 static bool aside(UIImageOrientation o) {
   return o == UIImageOrientationLeft || o == UIImageOrientationRight || o == UIImageOrientationLeftMirrored || o == UIImageOrientationRightMirrored;
 }

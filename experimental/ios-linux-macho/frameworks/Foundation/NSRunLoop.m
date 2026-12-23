@@ -89,7 +89,7 @@ static uint32_t mode_bits(NSArray *modes) {
   NSMutableArray *_timers, *_blocks, *_sources, *_observers;
   unsigned _stops, _wakes, _ports;
   uint32_t _common, _running;  // the common modes; the mode of the innermost run, 0 outside any
-  BOOL _waiting, _told, _quiet;  // told: of this turn's timers and sources; quiet: what ran was no source
+  BOOL _waiting, _told, _served;  // told: of this turn's timers and sources; served: a source, in this turn
   NSString *_mode;
 }
 static BOOL in_mode(NSRunLoop *l, uint32_t modes, uint32_t mode) { return modes & mode || (modes & COMMON && l->_common & mode); }
@@ -151,11 +151,10 @@ static void fire_from_host(void *p) {
   NSTimer *t = p;
   NSRunLoop *l = t->_loop;
   if (!l) return;
-  l->_quiet = YES;
   if (active(l, t->_modes)) [t apxFire];
   else t->_held = YES;
 }
-static void release_later(void *t) { [NSRunLoop mainRunLoop]->_quiet = YES; [(id)t release]; }
+static void release_later(void *t) { [(id)t release]; }
 - (void)addTimer:(NSTimer *)t forMode:(NSRunLoopMode)mode {
   if (!t || t->_invalid || (t->_loop && t->_loop != self)) return;
   t->_modes |= mode_bit(mode);
@@ -233,7 +232,7 @@ static BOOL run_block(NSRunLoop *l) {  // the first of this mode
   if (found) [l->_blocks removeObjectIdenticalTo:found];
   pthread_mutex_unlock(&l->_lock);
   if (!found) return NO;
-  l->_quiet = !found->_source;
+  if (found->_source) l->_served = YES;
   found->_block();
   [found release];
   return YES;
@@ -247,22 +246,15 @@ static BOOL run_sources(NSRunLoop *l, BOOL one) {
   for (__CFRunLoopSource *s in all) {
     if (!s->_signalled || s->_invalid || s->_loop != l || !active(l, s->_modes)) continue;
     s->_signalled = NO;
-    did = YES;
+    did = l->_served = YES;
     if (s->_context.perform) s->_context.perform(s->_context.info);
     if (one) break;
   }
   [all release];
   return did;
 }
-static void main_block(void *unused) {
-  NSRunLoop *l = [NSRunLoop mainRunLoop];
-  l->_quiet = YES;
-  run_block(l);
-}
-static void main_sources(void *unused) {
-  NSRunLoop *l = [NSRunLoop mainRunLoop];
-  l->_quiet = !run_sources(l, NO);
-}
+static void main_block(void *unused) { run_block([NSRunLoop mainRunLoop]); }
+static void main_sources(void *unused) { run_sources([NSRunLoop mainRunLoop], NO); }
 static void fire_held(void *p) {
   NSTimer *t = p;
   if (t->_held && !t->_invalid) { t->_held = NO; fire_from_host(t); }
@@ -334,15 +326,16 @@ static BOOL turn(NSRunLoop *l, double limit, BOOL one) {
     if (run_sources(l, one)) return YES;
     if (wakes != l->_wakes) return NO;  // stopped by an observer, perhaps
     l->_told = YES;
-    l->_quiet = NO;
-    int did = apx_run_loop(limit, 1);
+    unsigned blocks = apx_loop_main_blocks();  // GCD's main queue is a source too
+    l->_served = NO;
+    apx_run_loop(limit, 1);
     l->_told = l->_waiting = NO;
-    return did && !l->_quiet;
+    return l->_served || blocks != apx_loop_main_blocks();
   }
-  BOOL source = NO;
-  while (run_block(l)) source |= !l->_quiet;
-  source |= run_sources(l, one);
-  if (source) { while (run_block(l)) {} return YES; }
+  l->_served = NO;
+  while (run_block(l)) {}
+  run_sources(l, one);
+  if (l->_served) { while (run_block(l)) {} return YES; }
   double next = limit;
   if (fire_due(l, &next) || apx_now() >= limit) return NO;
   tell(l, kCFRunLoopBeforeWaiting);

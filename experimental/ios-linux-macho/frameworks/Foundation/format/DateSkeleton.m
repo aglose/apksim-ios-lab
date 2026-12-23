@@ -95,7 +95,15 @@ static int distance(const Skeleton *want, const Skeleton *have, int mask, int *m
 
 typedef struct { const char *pattern; Skeleton skeleton; BOOL listed; } Candidate;
 
-// The locale's formats: the styles' own patterns, then the available ones.
+// The same fields, each a number in both or a name of the same width.
+static BOOL same_base(const Skeleton *a, const Skeleton *b) {
+  for (int f = 0; f < 16; f++) {
+    int ka = a->c[f] ? kind_of(a->c[f], a->n[f]) : 0, kb = b->c[f] ? kind_of(b->c[f], b->n[f]) : 0;
+    if (ka != kb && (ka <= 0 || kb <= 0)) return NO;
+  }
+  return YES;
+}
+// The locale's formats: the available ones, then the styles' own patterns where there is no other for the same fields.
 static NSData *candidates(int loc) {
   static NSMutableDictionary *cache;
   static dispatch_once_t once;
@@ -119,7 +127,9 @@ static NSData *candidates(int loc) {
     for (const char *k = "dFdLdMdStFtLtMtS"; *k; k += 2) {
       Candidate c = {APXLocF(loc, "%c.%c", k[0], k[1]), {{0}, {0}}, NO};
       c.skeleton = read_skeleton(c.pattern);
-      [d appendBytes:&c length:sizeof c];
+      BOOL known = NO;
+      for (NSUInteger i = 0; i < d.length / sizeof c && !known; i++) known = same_base(&c.skeleton, &((const Candidate *)d.bytes)[i].skeleton);
+      if (!known) [d appendBytes:&c length:sizeof c];
     }
     cache[@(loc)] = d;
     return d;
@@ -262,7 +272,7 @@ NSString *APXPatternForTemplate(NSString *template, NSLocale *locale) {
     NSString *date = half(loc, &want, DATE_FIELDS), *time = half(loc, &want, 0xffff & ~DATE_FIELDS);
     if (date && time) {
       int month = want.c[MONTH] ? want.n[MONTH] : 0;
-      const char *glue = APXLocF(loc, "h.%c", month == 4 ? (want.c[WEEKDAY] ? 'F' : 'L') : month == 3 ? 'M' : 'S');
+      const char *glue = APXLocF(loc, "g.%c", month == 4 ? (want.c[WEEKDAY] ? 'F' : 'L') : month == 3 ? 'M' : 'S');
       out = APXPattern(glue, time, date);
     } else {
       out = date ?: time;

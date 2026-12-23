@@ -149,6 +149,9 @@ void images(void) {
   CHECK([UIImage imageNamed:@"flag.png"].scale == scale, "imageNamed: with extension", "wrong scale");
   UIImage *two = [UIImage imageNamed:@"only2x"];
   CHECK(two.size.width == 6 && two.scale == 2, "imageNamed: only @2x", "%g @%g", two.size.width, two.scale);
+  CGPathRef kept[20];
+  for (int i = 0; i < 20; i++) kept[i] = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(i, 0, 10, 10)].CGPath;
+  for (int i = 0; i < 20; i++) NEAR(CGPathGetBoundingBox(kept[i]).origin.x, i, 0.01, "a CGPath outlives its bezier path");
   CHECK(![UIImage imageNamed:@"no such image"], "imageNamed: without such a file", "an image");
   CHECK(![UIColor colorNamed:@"no such colour"], "colorNamed: without such a colour", "a colour");
   CHECK(![UIImage imageNamed:@"nothing"], "imageNamed: unknown", "not nil");
