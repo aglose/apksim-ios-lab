@@ -14,6 +14,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <unistd.h>
 
 int apx_to_darwin(int e);  // libc.c
 
@@ -25,7 +26,7 @@ static int family_out(int f) { return f == AF_INET6 ? D_INET6 : f; }
 typedef struct { uint8_t len, family; uint8_t rest[126]; } DarwinAddr;
 typedef union { struct sockaddr a; struct sockaddr_storage s; struct sockaddr_un u; struct sockaddr_in in; struct sockaddr_in6 in6; } Addr;
 
-// iOS always has IPv6, if only to itself. On a kernel without it an IPv6 socket is a Unix one, and its address the name
+// iOS always has IPv6, if only to itself. On a kernel without it, or in a container that has no ::1, an IPv6 socket is a Unix one, and its address the name
 // APX6 port (abstract, so of this network namespace as the loopback is): from it the calls below know such a socket again.
 // What is not there: IPv4 connections to a socket on ::, and other machines.
 #define APX6 "apksim.ipv6."
@@ -117,11 +118,21 @@ static bool fits(int fd, size_t n) {
   errno = EMSGSIZE;
   return false;
 }
+// All sockets go one way: a real one cannot reach one that stands in.
+static void look_for_ipv6(void) {
+  struct sockaddr_in6 own = {.sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT};
+  int fd = socket(AF_INET6, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  no_ipv6 = fd < 0 ? errno == EAFNOSUPPORT : bind(fd, (struct sockaddr *)&own, sizeof own) && errno == EADDRNOTAVAIL;
+  if (fd >= 0) close(fd);
+}
 static int sh_socket(int family, int type, int protocol) {
-  int fd = remember(socket(family_in(family), type | SOCK_CLOEXEC, protocol), type == SOCK_DGRAM && family != AF_UNIX ? DATAGRAM : 0);
-  if (fd >= 0 || family != D_INET6 || errno != EAFNOSUPPORT || (type != SOCK_STREAM && type != SOCK_DGRAM)) return fd;
-  no_ipv6 = true;
-  return remember(socket(AF_UNIX, type | SOCK_CLOEXEC, 0), type == SOCK_DGRAM ? DATAGRAM : 0);
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  if (family == D_INET6) {
+    pthread_once(&once, look_for_ipv6);
+    if (no_ipv6 && (type == SOCK_STREAM || type == SOCK_DGRAM))
+      return remember(socket(AF_UNIX, type | SOCK_CLOEXEC, 0), type == SOCK_DGRAM ? DATAGRAM : 0);
+  }
+  return remember(socket(family_in(family), type | SOCK_CLOEXEC, protocol), type == SOCK_DGRAM && family != AF_UNIX ? DATAGRAM : 0);
 }
 static int sh_socketpair(int family, int type, int protocol, int *two) {
   if (socketpair(family_in(family), type | SOCK_CLOEXEC, protocol, two)) return -1;
@@ -131,7 +142,17 @@ static int sh_socketpair(int family, int type, int protocol, int *two) {
 static int sh_bind(int fd, const void *a, socklen_t len) {
   Addr l;
   len = addr_in(&l, a, len);
-  return len && l.a.sa_family == AF_INET6 && is_unix(fd) ? bind_ipv6(fd, ntohs(l.in6.sin6_port)) : bind(fd, &l.a, len);
+  bool six = len && l.a.sa_family == AF_INET6;
+  if (six && is_unix(fd)) return bind_ipv6(fd, ntohs(l.in6.sin6_port));
+  int r = bind(fd, &l.a, len), reuse = 0, only = 1;
+  if (!r || errno != EADDRINUSE || !six || !IN6_IS_ADDR_UNSPECIFIED(&l.in6.sin6_addr)) return r;
+  // With SO_REUSEADDR iOS lets :: have the port of an IPv4 socket, which keeps the IPv4 connections. Linux does when the
+  // new one takes none. (The other way round, IPv4 after ::, Linux does not.)
+  socklen_t n = sizeof reuse;
+  if (!getsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, &n) && reuse && !setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &only, sizeof only))
+    return bind(fd, &l.a, len);
+  errno = EADDRINUSE;
+  return -1;
 }
 static int sh_connect(int fd, const void *a, socklen_t len) {
   Addr l;

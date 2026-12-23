@@ -238,6 +238,7 @@ class App:
 
     def tap_text(self, text):
         self.wait_text(text)
+        self.settle()  # what is still on its way in takes no touch, on iOS neither
         self.cmd(f"tap-text {text}")
         self.settle()
 

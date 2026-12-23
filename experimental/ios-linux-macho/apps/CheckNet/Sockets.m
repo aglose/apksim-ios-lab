@@ -51,6 +51,35 @@ static void own_address_v6(int type) {
   close(one);
   close(two);
 }
+// A server listens on one port with both, as CocoaAsyncSocket does. Each connection comes to the socket of its family.
+static void one_port(void) {
+  int four = socket(AF_INET, SOCK_STREAM, 0), six = socket(AF_INET6, SOCK_STREAM, 0), on = 1;
+  struct sockaddr_in a = local4(0);
+  a.sin_addr.s_addr = htonl(INADDR_ANY);
+  socklen_t n = sizeof a;
+  EQI(setsockopt(four, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on), 0);
+  EQI(bind(four, (struct sockaddr *)&a, sizeof a), 0);
+  EQI(listen(four, 4), 0);
+  EQI(getsockname(four, (struct sockaddr *)&a, &n), 0);
+  struct sockaddr_in6 b = {.sin6_len = sizeof b, .sin6_family = AF_INET6, .sin6_addr = in6addr_any, .sin6_port = a.sin_port};
+  EQI(setsockopt(six, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on), 0);
+  EQI(bind(six, (struct sockaddr *)&b, sizeof b), 0);
+  EQI(listen(six, 4), 0);
+  a = local4(ntohs(a.sin_port));
+  b.sin6_addr = in6addr_loopback;
+  int to_four = socket(AF_INET, SOCK_STREAM, 0), to_six = socket(AF_INET6, SOCK_STREAM, 0);
+  EQI(connect(to_four, (struct sockaddr *)&a, sizeof a), 0);
+  EQI(connect(to_six, (struct sockaddr *)&b, sizeof b), 0);
+  struct sockaddr_storage from;
+  n = sizeof from;
+  int in = accept(four, (struct sockaddr *)&from, &n);
+  EQI(from.ss_family, AF_INET);
+  close(in);
+  n = sizeof from;
+  in = accept(six, (struct sockaddr *)&from, &n);
+  EQI(from.ss_family, AF_INET6);
+  for (NSNumber *fd in @[ @(in), @(to_four), @(to_six), @(four), @(six) ]) close(fd.intValue);
+}
 static int accepted;
 static void on_accept(CFSocketRef s, CFSocketCallBackType type, CFDataRef address, const void *data, void *info) {
   EQI(type, kCFSocketAcceptCallBack);
@@ -253,6 +282,7 @@ static void invalidated(void) {
 }
 void CheckSockets(void) {
   own_address_v6(SOCK_STREAM);
+  one_port();
   own_address_v6(SOCK_DGRAM);
 
   // A datagram is at most the send buffer, which is 9216 bytes at first.
