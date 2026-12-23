@@ -39,4 +39,5 @@ Px pixel(CGImageRef image, int x, int y);
 void core_graphics(void);
 void colors_and_fonts(void);
 void text(void);
+void core_text(void);
 void images(void);

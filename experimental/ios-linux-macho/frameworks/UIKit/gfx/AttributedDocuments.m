@@ -18,7 +18,7 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
 
 @interface ApxHtmlStyle : NSObject <NSCopying> {
  @public
-  NSString *tag, *family, *link;
+  NSString *tag, *block, *family, *link;  // block: the innermost element that is a paragraph
   CGFloat size, raise;
   int weight;
   BOOL italic, underline, strike, pre;
@@ -31,7 +31,7 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
 @implementation ApxHtmlStyle
 - (id)copyWithZone:(NSZone *)zone {
   ApxHtmlStyle *s = [[ApxHtmlStyle alloc] init];
-  s->tag = tag, s->family = family, s->link = link, s->size = size, s->raise = raise, s->weight = weight, s->italic = italic;
+  s->tag = tag, s->block = block, s->family = family, s->link = link, s->size = size, s->raise = raise, s->weight = weight, s->italic = italic;
   s->underline = underline, s->strike = strike, s->pre = pre, s->color = color, s->back = back, s->align = align, s->depth = depth, s->item = item;
   return s;
 }
@@ -128,7 +128,7 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
 - (NSDictionary *)attributesFor:(ApxHtmlStyle *)s {
   NSMutableParagraphStyle *p = [[NSMutableParagraphStyle alloc] init];
   p.alignment = s->align;
-  if ([s->tag isEqualToString:@"p"] || [s->tag hasPrefix:@"h"]) p.paragraphSpacing = s->size;
+  if ([s->block isEqualToString:@"p"] || [s->block hasPrefix:@"h"]) p.paragraphSpacing = s->size;
   if (s->depth) {
     CGFloat in = 36 * s->depth;
     p.headIndent = in;
@@ -248,13 +248,14 @@ static NSDictionary *attributes_of(NSString *s) {  // of a tag: name="value"
 }
 
 static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NSString stringWithFormat:@" %@ ", t]].length > 0; }
-#define BLOCKS @" p div h1 h2 h3 h4 h5 h6 ul ol li blockquote pre section article header footer table tr body html "
+#define BLOCKS @" p div h1 h2 h3 h4 h5 h6 ul ol li blockquote pre section article table tr body "
 #define EMPTY @" br img hr meta link input "
 
 - (void)open:(NSString *)t with:(NSDictionary *)a {
   if (one_of(t, BLOCKS)) [self endLine];
   if ([t isEqualToString:@"br"]) {
-    [self put:@"\u2028"];
+    NSString *b = _stack.lastObject->block;
+    [self put:[b isEqualToString:@"p"] || [b isEqualToString:@"li"] || [b hasPrefix:@"h"] ? @"\u2028" : @"\n"];
     _start = YES;
     _space = NO;
     return;
@@ -262,7 +263,7 @@ static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NS
   if ([t isEqualToString:@"img"]) apx_gap("NSHTMLTextDocumentType: images are left out");
   if (one_of(t, EMPTY)) return;
   ApxHtmlStyle *s = [_stack.lastObject copy];
-  s->tag = [t isEqualToString:@"li"] || one_of(t, BLOCKS) ? t : s->tag;
+  if (one_of(t, BLOCKS)) s->block = t;
   static const CGFloat scale[] = {2, 1.5, 1.17, 1, 0.83, 0.67};
   if (one_of(t, @" b strong th ")) s->weight = 700;
   else if (one_of(t, @" i em cite ")) s->italic = YES;
@@ -331,7 +332,7 @@ static bool one_of(NSString *t, NSString *list) { return [list rangeOfString:[NS
   _rules = [NSMutableArray array];
   _start = YES;
   ApxHtmlStyle *base = [[ApxHtmlStyle alloc] init];
-  base->tag = @"";
+  base->tag = base->block = @"";
   base->size = 12;
   base->weight = 400;
   base->color = [UIColor colorWithRed:0 green:0 blue:0 alpha:1];

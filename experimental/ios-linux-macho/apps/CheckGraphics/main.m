@@ -32,6 +32,7 @@ int main(int argc, char **argv) {
     core_graphics();
     colors_and_fonts();
     text();
+    core_text();
     images();
   }
   printf("%s CheckGraphics: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
