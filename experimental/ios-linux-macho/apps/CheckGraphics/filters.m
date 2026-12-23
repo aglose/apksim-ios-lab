@@ -258,7 +258,8 @@ static void what_files_say(void) {
     if (i > 1) file = [file subdataWithRange:NSMakeRange(0, file.length / 2)];
     CGImageSourceRef app = source(file);
     NSDictionary *want = @{
-      @"PixelWidth" : @20, @"PixelHeight" : @30, @"Depth" : @8, @"ColorModel" : @"RGB", @"HasAlpha" : @(channels == 4)
+      @"PixelWidth" : @20, @"PixelHeight" : @30, @"Depth" : @8, @"ColorModel" : @"RGB", @"HasAlpha" : @(channels == 4),
+      @"{PNG}" : @{@"InterlaceType" : @0}
     };
     SAME(own(app, 0), want, "a PNG of an app");
     SAME([CIImage imageWithData:file].properties, want, "Core Image's of it");

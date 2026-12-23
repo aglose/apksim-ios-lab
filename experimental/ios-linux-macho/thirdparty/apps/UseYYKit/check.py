@@ -8,6 +8,12 @@ def node(app, identifier):
     return next(n for n in app.nodes() if n.id == identifier)
 
 
+def still(app):
+    """For screens where one is typing: YYTextView's caret fades during 0.2 s of each 0.5 s, and settle waits for 0.2 s
+    without any movement, which a busy machine may never see."""
+    app.cmd("settle 30000 50")
+
+
 def back(app):
     app.cmd("back")
     app.settle()
@@ -48,15 +54,17 @@ def editing(app):
     """YYTextView has its own selection and menu; the menu's bar and the pasteboard are UIKit's."""
     app.tap_text("Text")
     app.wait_text("Copy and Paste")
-    app.tap_text("Copy and Paste")
-    app.settle()
-    app.tap(300, 400)
+    app.cmd("tap-text Copy and Paste")
+    app.wait_text("Done")
+    still(app)
+    app.cmd("tap 300 400")
     time.sleep(1)
-    app.type("Hi ")
+    app.cmd("type Hi ")
     app.wait_text(re.compile("Hi"))
     for _ in range(2):
         app.cmd("tap 60 262")
-    app.tap_text("Select All")
+    app.wait_text("Select All")
+    app.cmd("tap-text Select All")
     app.wait_text("Cut")
     app.shot("editing")
     app.cmd("tap-text Cut")
@@ -82,9 +90,9 @@ def feeds(app, scale):
     app.shot("weibo-further")
     app.tap(727, 161)
     app.wait_text("发微博")
-    app.settle()
-    app.type("Hello #topic# @someone ")  # the text view asked for the keyboard before it was on the screen
-    app.settle()
+    still(app)
+    app.cmd("type Hello #topic# @someone ")  # the text view asked for the keyboard before it was on the screen
+    still(app)
     app.shot("compose")
     app.cmd("tap-text 取消")
     app.settle()
