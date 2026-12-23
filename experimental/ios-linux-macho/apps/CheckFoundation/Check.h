@@ -3,7 +3,7 @@
 extern int checks, failures;
 void report(BOOL ok, const char *file, int line, const char *what, NSString *detail);
 BOOL same(id a, id b);
-#define CHECK(cond) do { BOOL ok_ = (cond) ? YES : NO; report(ok_, __FILE__, __LINE__, #cond, ok_ ? nil : @"is false"); } while (0)
+#define CHECK(...) do { BOOL ok_ = (__VA_ARGS__) ? YES : NO; report(ok_, __FILE__, __LINE__, #__VA_ARGS__, ok_ ? nil : @"is false"); } while (0)
 #define SAME(got, ...) do { id g_ = (got), w_ = (__VA_ARGS__); BOOL ok_ = same(g_, w_); \
     report(ok_, __FILE__, __LINE__, #got, ok_ ? nil : [NSString stringWithFormat:@"got <%@>, want <%@>", g_, w_]); } while (0)
 #define INT(got, want) do { long long g_ = (long long)(got), w_ = (long long)(want); \
@@ -19,3 +19,4 @@ BOOL same(id a, id b);
 void check_objects(void), check_strings(void), check_format(void), check_numbers(void), check_collections(void), check_data(void);
 void check_kvc(void), check_kvo(void), check_invocation(void), check_loop(void), check_threads(void), check_operations(void);
 void check_notifications(void), check_files(void), check_defaults(void), check_bundle(void), check_core(void), check_errors(void);
+void check_again(void);

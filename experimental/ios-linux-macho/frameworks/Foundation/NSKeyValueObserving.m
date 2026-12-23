@@ -366,7 +366,7 @@ static BOOL remove_observer(id self, id observer, NSString *path, void *context,
   LOCK;
   NSKeyValueObservationInfo *info = info_of(self);
   BOOL found = NO;
-  for (NSUInteger i = [info->_starts count]; info && i--;) {
+  for (NSUInteger i = info ? [info->_starts count] : 0; i--;) {
     _APXObservance *w = [info->_starts objectAtIndex:i];
     if (w->_observer != observer || ![w->_path isEqualToString:path] || (!any && w->_context != context)) continue;
     [[w retain] autorelease];
