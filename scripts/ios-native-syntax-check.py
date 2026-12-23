@@ -1233,6 +1233,11 @@ static inline NSRect NSRectFromCGRect(CGRect cgrect) { return cgrect; }
 - (void)appendData:(NSData *)other;
 @end
 
+@interface NSException : NSObject
+@property (readonly, copy) NSString *name;
+@property (nullable, readonly, copy) NSString *reason;
+@end
+
 @interface NSError : NSObject
 @property (readonly, copy) NSErrorDomain domain;
 @property (readonly) NSInteger code;
@@ -2729,8 +2734,8 @@ def main() -> int:
     args = ap.parse_args()
 
     targets = parse_build_native_ios_targets()
-    if len(targets) != 3:
-        print(f"FAIL: expected 3 iOS targets in scripts/build-native.sh, found {len(targets)}", file=sys.stderr)
+    if len(targets) != 4:
+        print(f"FAIL: expected 4 iOS targets in scripts/build-native.sh, found {len(targets)}", file=sys.stderr)
         return 1
 
     all_errors: list[str] = []

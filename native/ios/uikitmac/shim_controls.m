@@ -2168,7 +2168,43 @@ void apksim_shim_controls_copy_quit_reason(char *buf, size_t cap) {
   os_unfair_lock_unlock(&gCtrlLock);
 }
 
+static void (*gOrigCALayerSetPosition)(id, SEL, CGPoint) = NULL;
+static void (*gOrigCALayerSetBounds)(id, SEL, CGRect) = NULL;
+
+static void apksim_calayer_setPosition(id selfObj, SEL _cmd, CGPoint pos) {
+  if (!isfinite(pos.x)) pos.x = 0.0;
+  if (!isfinite(pos.y)) pos.y = 0.0;
+  if (gOrigCALayerSetPosition) gOrigCALayerSetPosition(selfObj, _cmd, pos);
+}
+
+static void apksim_calayer_setBounds(id selfObj, SEL _cmd, CGRect b) {
+  if (!isfinite(b.origin.x)) b.origin.x = 0.0;
+  if (!isfinite(b.origin.y)) b.origin.y = 0.0;
+  if (!isfinite(b.size.width)) b.size.width = 0.0;
+  if (!isfinite(b.size.height)) b.size.height = 0.0;
+  if (gOrigCALayerSetBounds) gOrigCALayerSetBounds(selfObj, _cmd, b);
+}
+
+static void install_calayer_nan_guard(void) {
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class layerCls = NSClassFromString(@"CALayer");
+    if (!layerCls) return;
+    Method mPos = class_getInstanceMethod(layerCls, NSSelectorFromString(@"setPosition:"));
+    if (mPos) {
+      gOrigCALayerSetPosition = (void (*)(id, SEL, CGPoint))method_getImplementation(mPos);
+      method_setImplementation(mPos, (IMP)apksim_calayer_setPosition);
+    }
+    Method mBnd = class_getInstanceMethod(layerCls, NSSelectorFromString(@"setBounds:"));
+    if (mBnd) {
+      gOrigCALayerSetBounds = (void (*)(id, SEL, CGRect))method_getImplementation(mBnd);
+      method_setImplementation(mBnd, (IMP)apksim_calayer_setBounds);
+    }
+  });
+}
+
 void apksim_shim_controls_init(ApksimShimConfig *cfg) {
+  install_calayer_nan_guard();
   if (!cfg) return;
   os_unfair_lock_lock(&gCtrlLock);
   gDataDir = [cfg.dataDir copy];
