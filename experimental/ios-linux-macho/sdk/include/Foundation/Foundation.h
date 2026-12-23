@@ -78,6 +78,7 @@
 #include <Foundation/NSScanner.h>
 #include <Foundation/NSSet.h>
 #include <Foundation/NSSortDescriptor.h>
+#include <Foundation/NSStream.h>
 #include <Foundation/NSString.h>
 #include <Foundation/NSTextCheckingResult.h>
 #include <Foundation/NSThread.h>
@@ -97,6 +98,7 @@
 #include <Foundation/NSUserDefaults.h>
 #include <Foundation/NSUUID.h>
 #include <Foundation/NSValue.h>
+#include <Foundation/NSXMLParser.h>
 #include <Foundation/NSZone.h>
 #endif
 #endif

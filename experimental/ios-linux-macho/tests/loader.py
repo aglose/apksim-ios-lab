@@ -36,7 +36,7 @@ def main():
         t = pathlib.Path(t)
         exe = t / "loader_fuzz"
         cc = os.environ.get("CC") or ("clang" if subprocess.run(["which", "clang"], stdout=subprocess.DEVNULL).returncode == 0 else "cc")
-        subprocess.run([cc, "-g", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-D_GNU_SOURCE", "-fsanitize=address,undefined",
+        subprocess.run([cc, "-g", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-D_GNU_SOURCE", "-DAPX_FUZZ", "-fsanitize=address,undefined",
                         "-fno-sanitize-recover=undefined", "-fno-sanitize=alignment", HERE / "loader_fuzz.c", ROOT / "runtime/macho.c",
                         ROOT / "runtime/archive.c", "-o", exe, "-lz", "-ldl", "-lpthread"], check=True)
         env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0"}
@@ -131,13 +131,30 @@ def main():
                 run("unzip", p, t / f"o{seed}")
             else:
                 run("plist", p, "Name")
+        # One field of a load command changed at a time; what the segment is called, and the message.
+        def segment(name, field, value):
+            b = bytearray(thin)
+            at = 32
+            for _ in range(struct.unpack_from("<I", b, 16)[0]):
+                cmd, size = struct.unpack_from("<2I", b, at)
+                if cmd == 0x19 and b[at + 8:at + 24].rstrip(b"\0") == name:
+                    struct.pack_into("<Q", b, at + 24 + 8 * field, value)
+                at += size
+            p = t / "edited"
+            p.write_bytes(b)
+            return run("macho", 1, 1, p)
+        with zipfile.ZipFile(ROOT / "fixtures/DemoApp.ipa") as z:
+            thin = z.read("Payload/DemoApp.app/DemoApp")
+        for what, args in (("contents without memory", (b"__DATA", 1, 0)), ("contents larger than memory", (b"__DATA", 1, 16)),
+                           ("past the address space", (b"__DATA", 0, 2 ** 64 - 4096)), ("past the file", (b"__TEXT", 2, 2 ** 63))):
+            rc, text = segment(*args)
+            check(what, rc == 1 and "damaged" in text, text)
         jobs = os.cpu_count() or 2
         fixtures = []
         for f in ("DemoApp", "MultiScreenApp"):
             with zipfile.ZipFile(ROOT / "fixtures" / f"{f}.ipa") as z:
                 (t / f).write_bytes(z.read(f"Payload/{f}.app/{f}"))
                 fixtures.append(t / f)
-        thin = fixtures[0].read_bytes()
         (t / "Fat").write_bytes(struct.pack(">7I", 0xcafebabe, 1, 0x0100000c, 0, 4096, len(thin), 12).ljust(4096, b"\0") + thin)
         for q in sorted((ROOT / "build" / "apps").glob("*.ipa"))[:2]:  # linked with chained fixups, where the fixtures may not be
             with zipfile.ZipFile(q) as z:
@@ -145,8 +162,8 @@ def main():
                 fixtures.append(t / q.stem)
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             list(pool.map(mutated, [rng.randrange(1 << 40) for _ in range(count // 10)]))
-            per = max(1, count // jobs)
-            for r in pool.map(lambda a: run("macho", a[1] * 1000003 + 1, per, a[0]), [(f, j) for f in [*fixtures, t / "Fat"] for j in range(jobs)]):
+            # In runs of 2000: a loaded image keeps its file mapped, and thousands of mappings make each new one slow.
+            for r in pool.map(lambda a: run("macho", a[1] * 1000003 + 1, 2000, a[0]), [(f, j) for f in [*fixtures, t / "Fat"] for j in range(max(1, count // 2000))]):
                 check("loads", r[0] == 0, r[1])
         print(run("macho", 1, 200, fixtures[0])[1])
     print("loader check:", f"{failed} failed" if failed else f"ok ({count} mutations per image)")

@@ -24,8 +24,13 @@ typedef NS_ENUM(NSUInteger, NSLocaleLanguageDirection) {
 @property(nullable, readonly, copy) NSString *countryCode;
 @property(nullable, readonly, copy) NSString *regionCode;
 - (nullable NSString *)localizedStringForCountryCode:(NSString *)countryCode;
+- (nullable NSString *)localizedStringForRegionCode:(NSString *)regionCode;
 @property(nullable, readonly, copy) NSString *scriptCode;
+- (nullable NSString *)localizedStringForScriptCode:(NSString *)scriptCode;
+@property(nullable, readonly, copy) NSString *variantCode;
+@property(nullable, readonly, copy) NSString *collationIdentifier;
 @property(readonly, copy) NSString *calendarIdentifier;
+- (nullable NSString *)localizedStringForCalendarIdentifier:(NSString *)calendarIdentifier;
 @property(readonly) BOOL usesMetricSystem;
 @property(readonly, copy) NSString *decimalSeparator;
 @property(readonly, copy) NSString *groupingSeparator;
@@ -34,6 +39,8 @@ typedef NS_ENUM(NSUInteger, NSLocaleLanguageDirection) {
 - (nullable NSString *)localizedStringForCurrencyCode:(NSString *)currencyCode;
 @property(readonly, copy) NSString *quotationBeginDelimiter;
 @property(readonly, copy) NSString *quotationEndDelimiter;
+@property(readonly, copy) NSString *alternateQuotationBeginDelimiter;
+@property(readonly, copy) NSString *alternateQuotationEndDelimiter;
 @property(class, readonly, strong) NSLocale *autoupdatingCurrentLocale;
 @property(class, readonly, copy) NSLocale *currentLocale;
 @property(class, readonly, copy) NSLocale *systemLocale;
@@ -49,11 +56,13 @@ typedef NS_ENUM(NSUInteger, NSLocaleLanguageDirection) {
 + (NSString *)canonicalLocaleIdentifierFromString:(NSString *)string;
 + (NSString *)canonicalLanguageIdentifierFromString:(NSString *)string;
 + (NSLocaleLanguageDirection)characterDirectionForLanguage:(NSString *)isoLangCode;
++ (NSLocaleLanguageDirection)lineDirectionForLanguage:(NSString *)isoLangCode;
 @end
 FOUNDATION_EXPORT NSString *const NSCurrentLocaleDidChangeNotification;
 FOUNDATION_EXPORT NSLocaleKey const NSLocaleIdentifier, NSLocaleLanguageCode, NSLocaleCountryCode, NSLocaleScriptCode,
     NSLocaleVariantCode, NSLocaleExemplarCharacterSet, NSLocaleCalendar, NSLocaleCollationIdentifier,
     NSLocaleUsesMetricSystem, NSLocaleMeasurementSystem, NSLocaleDecimalSeparator, NSLocaleGroupingSeparator,
-    NSLocaleCurrencySymbol, NSLocaleCurrencyCode, NSLocaleQuotationBeginDelimiterKey, NSLocaleQuotationEndDelimiterKey;
+    NSLocaleCurrencySymbol, NSLocaleCurrencyCode, NSLocaleQuotationBeginDelimiterKey, NSLocaleQuotationEndDelimiterKey,
+    NSLocaleAlternateQuotationBeginDelimiterKey, NSLocaleAlternateQuotationEndDelimiterKey, NSLocaleCollatorIdentifier;
 NS_ASSUME_NONNULL_END
 #endif

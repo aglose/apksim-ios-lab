@@ -1,0 +1,42 @@
+#import "Controls_Private.h"
+@interface UIBarItem () {
+ @public
+  __weak UIView *_owner;  // the bar that shows it
+}
+- (void)_apxChanged;
+@end
+@interface UIBarButtonItem () {
+ @public
+  UIView *_view;
+  UIBarButtonSystemItem _system;
+  BOOL _isSystem, _isSpace, _isFlexible, _isBack;
+}
+// The view a bar shows for the item (its custom view, or a button made on demand), its attributes for the bar.
+- (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance;
+- (UIView *)view;  // what [item valueForKey:@"view"] finds, as on iOS
+@end
+@protocol ApxBar <NSObject>
+- (void)_apxItemsChanged;
+@end
+@interface UINavigationItem () {
+ @public
+  __weak UINavigationBar *_bar;
+}
+@end
+@interface UINavigationBar (ApxInternal)
+- (void)_apxSetBack:(void (^)(void))action;  // what the back button does; without it the bar pops its own item
+- (void)_apxSetScrolled:(BOOL)scrolled large:(double)height;  // content is under it; height of the large title now
+- (double)_apxLargeTitleHeight;  // when it is all there; 0 when the top item shows none
+@property(nonatomic) BOOL _apxInSheet;
+@end
+@interface UITabBar (ApxInternal)
+- (void)_apxSetScrolledUnder:(BOOL)under;
+@end
+// The background of a bar as its appearance describes it.
+@interface ApxBarBackground : UIView
+- (void)showAppearance:(UIBarAppearance *)appearance hairlineAtBottom:(BOOL)bottom;
+@end
+UIFont *apx_title_font(void);
+// Places bar button items from an edge inwards; returns the room left. The first item is the outermost.
+double apx_place_items(UIView *bar, NSArray<UIBarButtonItem *> *items, UIBarButtonItemAppearance *plain,
+                       UIBarButtonItemAppearance *done, double x, BOOL from_right, CGRect area);

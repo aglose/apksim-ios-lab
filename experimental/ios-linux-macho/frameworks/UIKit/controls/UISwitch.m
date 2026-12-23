@@ -82,11 +82,11 @@ static const CGFloat kWidth = 51, kHeight = 31, kKnob = 27;
   CGRect near = CGRectInset(self.bounds, -30, -30);
   if (!touch || !CGRectContainsPoint(near, [touch locationInView:self])) return;
   [self setOn:!_on animated:YES];
-  [self sendActionsForControlEvents:UIControlEventValueChanged];
+  apx_send_value_changed(self);
 }
 - (BOOL)accessibilityActivate {
   [self setOn:!_on animated:YES];
-  [self sendActionsForControlEvents:UIControlEventValueChanged];
+  apx_send_value_changed(self);
   return YES;
 }
 - (BOOL)isAccessibilityElement { return YES; }

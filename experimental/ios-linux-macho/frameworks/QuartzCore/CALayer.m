@@ -41,7 +41,7 @@ static NSSet *animatableKeys(void) {
 // The action has to be found before the change (it starts from the old value) and run after it.
 id<CAAction> ApxLayerWillChange(CALayer *l, NSString *key) {
   if (l->_model) return nil;
-  if (l->_delegateIsView && !l->_delegateHasActions && !l->_ownActions && !ApxViewAnimationActive) return nil;
+  if (l->_view && !l->_delegateHasActions && !l->_ownActions && !ApxViewAnimationActive) return nil;
   if ([CATransaction disableActions]) return nil;
   id<CAAction> a = [l actionForKey:key];
   return a == (id)[NSNull null] ? nil : a;
@@ -342,7 +342,7 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   if (resized && _superlayer && !_superlayer->_inLayout) _superlayer->_needsLayout = 1;
   markUp(self, YES, NO);
   if (resized && _v.needsDisplayOnBoundsChange) [self setNeedsDisplay];
-  if (_delegateIsView) ApxViewLayerGeometryChanged(_delegate, old, YES);
+  if (_view) ApxViewLayerGeometryChanged(_view, old, YES);
   didChange(self, @"bounds", action);
 }
 - (CGPoint)position {
@@ -353,7 +353,7 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   checkFinite(self, "position", p.x, p.y, 0, 0);
   id<CAAction> action = willChange(self, @"position");
   _v.position = p;
-  if (_delegateIsView && !_model) ApxViewLayerGeometryChanged(_delegate, _v.bounds, NO);
+  if (_view && !_model) ApxViewLayerGeometryChanged(_view, _v.bounds, NO);
   didChange(self, @"position", action);
 }
 #define VALUE(type, name, Name, same)                \
@@ -423,7 +423,7 @@ BOOL_VALUE(shouldRasterize, shouldRasterize, ShouldRasterize)
   id<CAAction> action = willChange(self, @"transform");
   _v.transform = t;
   _v.hasTransform = !CATransform3DIsIdentity(t);
-  if (_delegateIsView && !_model) ApxViewLayerGeometryChanged(_delegate, _v.bounds, NO);
+  if (_view && !_model) ApxViewLayerGeometryChanged(_view, _v.bounds, NO);
   didChange(self, @"transform", action);
 }
 - (CGAffineTransform)affineTransform {
@@ -565,13 +565,14 @@ OBJECT(NSDictionary *, style, Style, nil)
   _actions = [actions copy];
 }
 - (id<CALayerDelegate>)delegate {
-  return _delegate;
+  return _view ?: (id)_delegate;
 }
 - (void)setDelegate:(id<CALayerDelegate>)delegate {
-  _delegate = delegate;
-  _delegateIsView = [(id)delegate isKindOfClass:[UIView class]];
+  BOOL view = [(id)delegate isKindOfClass:[UIView class]];
+  _view = view ? (UIView *)delegate : nil;
+  _delegate = view ? nil : delegate;
   _delegateHasActions = 0;
-  if (_delegateIsView) {
+  if (view) {
     static IMP plain;
     if (!plain) plain = class_getMethodImplementation([UIView class], @selector(actionForLayer:forKey:));
     _delegateHasActions = class_getMethodImplementation(object_getClass(delegate), @selector(actionForLayer:forKey:)) != plain;
@@ -641,7 +642,7 @@ OBJECT(NSDictionary *, style, Style, nil)
   layer->_needsLayout = 1;
   if (!_inLayout) _needsLayout = 1;
   markUp(layer, YES, layer->_needsDisplay || layer->_subNeedsDisplay);
-  if (!layer->_delegateIsView && (layer->_ownActions || layer->_delegate || layer->_actions)) {
+  if (!layer->_view && (layer->_ownActions || layer->_delegate || layer->_actions)) {
     id<CAAction> action = willChange(layer, kCAOnOrderIn);
     if (action) [action runActionForKey:kCAOnOrderIn object:layer arguments:nil];
   }
@@ -675,7 +676,7 @@ OBJECT(NSDictionary *, style, Style, nil)
     parent.mask = nil;
     return;
   }
-  if (!_delegateIsView && (_ownActions || _delegate || _actions)) {
+  if (!_view && (_ownActions || _delegate || _actions)) {
     id<CAAction> action = willChange(self, kCAOnOrderOut);
     if (action) [action runActionForKey:kCAOnOrderOut object:self arguments:nil];
   }
@@ -739,7 +740,7 @@ CGAffineTransform ApxLayerToParent(CALayer *l) {
   t.ty = p0.y - (x * t.b + y * t.d);
   return t;
 }
-static CGAffineTransform toRoot(CALayer *l) {
+static CGAffineTransform toRoot(CALayer *l, CALayer *__strong *root) {
   CGAffineTransform t = CGAffineTransformIdentity;
   while (l) {
     CALayer *up = l->_model ? l->_model->_superlayer : l->_superlayer;
@@ -747,17 +748,19 @@ static CGAffineTransform toRoot(CALayer *l) {
     t = CGAffineTransformConcat(t, ApxLayerToParent(l));
     l = l->_model ? ([up presentationLayer] ?: up) : up;
   }
+  *root = l;
   return t;
 }
 static CGAffineTransform between(CALayer *from, CALayer *to) {
   if (from == to) return CGAffineTransformIdentity;
   if (from && to && from->_superlayer == to && !from->_model && !to->_model) return ApxLayerToParent(from);
-  CGAffineTransform a = from ? toRoot(from) : CGAffineTransformIdentity;
-  CGAffineTransform b = to ? toRoot(to) : CGAffineTransformIdentity;
-  // Points without a layer are in the coordinates that the root layer's position is in.
-  if (!from && to) b = CGAffineTransformConcat(b, ApxLayerToParent(ApxLayerRoot(to->_model ?: to)));
-  if (!to && from) a = CGAffineTransformConcat(a, ApxLayerToParent(ApxLayerRoot(from->_model ?: from)));
-  return CGAffineTransformConcat(a, CGAffineTransformInvert(b));
+  CALayer *a, *b;
+  CGAffineTransform s = toRoot(from, &a), t = toRoot(to, &b);
+  if ((a->_model ?: a) != (b->_model ?: b)) {  // two trees, or no layer: what the roots' positions are in
+    if (a) s = CGAffineTransformConcat(s, ApxLayerToParent(a));
+    if (b) t = CGAffineTransformConcat(t, ApxLayerToParent(b));
+  }
+  return CGAffineTransformConcat(s, CGAffineTransformInvert(t));
 }
 - (CGPoint)convertPoint:(CGPoint)p fromLayer:(CALayer *)l {
   return CGPointApplyAffineTransform(p, between(l, self));
@@ -798,7 +801,7 @@ static CGAffineTransform between(CALayer *from, CALayer *to) {
   return _needsLayout;
 }
 - (void)layoutSublayers {
-  id d = _delegate;
+  id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(layoutSublayersOfLayer:)]) [d layoutSublayersOfLayer:self];
 }
 void ApxCALayoutTree(CALayer *l) {
@@ -841,8 +844,8 @@ BOOL ApxLayerHasDrawing(CALayer *l) {
     display = class_getMethodImplementation([CALayer class], @selector(display));
   }
   id d = l->_delegate;
-  if (l->_delegateIsView) {
-    if ([(id<ApxLayerView>)d _apxDrawsLayer]) return YES;
+  if (l->_view) {
+    if ([(id<ApxLayerView>)l->_view _apxDrawsLayer]) return YES;
   } else if ([d respondsToSelector:@selector(displayLayer:)] || [d respondsToSelector:@selector(drawLayer:inContext:)]) {
     return YES;
   }
@@ -879,7 +882,7 @@ void ApxCADisplayTree(CALayer *l) {
   if (l->_mask) ApxCADisplayTree(l->_mask);
 }
 - (void)display {
-  id d = _delegate;
+  id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(displayLayer:)]) {
     [d displayLayer:self];
     return;
@@ -909,7 +912,7 @@ void ApxCADisplayTree(CALayer *l) {
   _backing = surface;
 }
 - (void)drawInContext:(CGContextRef)ctx {
-  id d = _delegate;
+  id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(drawLayer:inContext:)]) [d drawLayer:self inContext:ctx];
 }
 - (void)renderInContext:(CGContextRef)ctx {
@@ -929,7 +932,7 @@ void ApxCADisplayTree(CALayer *l) {
 
 // ---- Actions ----
 - (id<CAAction>)actionForKey:(NSString *)event {
-  id d = _delegate;
+  id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(actionForLayer:forKey:)]) {
     id<CAAction> a = [d actionForLayer:self forKey:event];
     if (a) return a == (id)[NSNull null] ? nil : a;
