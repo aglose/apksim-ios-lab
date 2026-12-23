@@ -637,6 +637,127 @@ static id trustOf(NSArray *certificates, NSArray *anchors, NSString *host) {
   if (anchors) SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef)anchors);
   return CFBridgingRelease(t);
 }
+static void setAnchors(id trust, NSArray *anchors) {
+  EQI(SecTrustSetAnchorCertificates((__bridge SecTrustRef)trust, (__bridge CFArrayRef)anchors), errSecSuccess);
+}
+static void setAnchorsOnly(id trust, BOOL only) {
+  EQI(SecTrustSetAnchorCertificatesOnly((__bridge SecTrustRef)trust, only), errSecSuccess);
+}
+static void CheckAnchors(id ca, id good, id bad) {
+  // The CA is one of the system's here (check.py). Anchors of the app's own take their place until it says otherwise.
+  id trust = trustOf(@[ good ], nil, @"localhost");
+  EQI(evaluate(trust), 0);
+  setAnchorsOnly(trust, YES);
+  EQI(evaluate(trust), errSecNotTrusted);
+  setAnchorsOnly(trust, NO);
+  EQI(evaluate(trust), 0);
+  setAnchors(trust, @[ bad ]);
+  EQI(evaluate(trust), errSecNotTrusted);
+  setAnchorsOnly(trust, NO);
+  EQI(evaluate(trust), 0);
+  setAnchors(trust, @[ bad ]);
+  EQI(evaluate(trust), errSecNotTrusted);
+  setAnchors(trust, nil);
+  EQI(evaluate(trust), 0);
+  // Somebody else's certificate with the CA's name as its issuer: the CA did not sign it, so it is not in the path,
+  // where an app would find its pinned certificate
+  id evil = certificate(@"evil");
+  for (NSArray *sent in @[ @[ evil ], @[ evil, ca ] ])
+    for (id anchors in @[ @[ ca ], @[], NSNull.null ]) {
+      trust = trustOf(sent, anchors == NSNull.null ? nil : anchors, @"localhost");
+      EQI(evaluate(trust), errSecNotTrusted);
+      EQ(chainOf(trust), @[ evil ]);
+    }
+  trust = trustOf(@[ evil, certificate(@"other") ], @[ ca ], @"localhost");
+  EQI(evaluate(trust), errSecNotTrusted);
+  EQ(chainOf(trust), (@[ evil, certificate(@"other") ]));
+}
+static void CheckServerCertificates(id ca, id good) {
+  NSDictionary *wanted = @{
+    @"client" : @(errSecNotTrusted),
+    @"nothing" : @(errSecNotTrusted),
+    @"days825" : @0,
+    @"days826" : @(errSecCertificateValidityPeriodTooLong),
+    @"sha1" : @(errSecNotTrusted),
+    @"rsa1024" : @(errSecNotTrusted),
+    @"rsa2048" : @0,
+  };
+  for (NSString *name in wanted) {
+    EQ((@[ name, @(evaluate(trustOf(@[ certificate(name) ], @[ ca ], @"localhost"))) ]), (@[ name, wanted[name] ]));
+    EQ((@[ name, @(evaluate(trustOf(@[ certificate(name) ], @[ ca ], nil))) ]), (@[ name, @0 ]));  // for anything
+  }
+  // A client's
+  id policy = CFBridgingRelease(SecPolicyCreateSSL(false, NULL));
+  for (NSString *name in @[ @"client", @"nothing", @"good" ]) {
+    id trust = trustOf(@[ certificate(name) ], @[ ca ], nil);
+    EQI(SecTrustSetPolicies((__bridge SecTrustRef)trust, (__bridge CFTypeRef)policy), errSecSuccess);
+    EQI(evaluate(trust), [name isEqual:@"good"] ? errSecNotTrusted : 0);
+  }
+  // Names
+  EQI(evaluate(trustOf(@[ good ], @[ ca ], @"localhost.")), 0);
+  EQI(evaluate(trustOf(@[ good ], @[ ca ], @"LOCALHOST")), 0);
+  unichar half = 0xD800;
+  for (NSString *name in @[
+         @"", @".", @".localhost", @"localhost..", @"localhost\0", @"localhost\0.example.com",
+         [NSString stringWithCharacters:&half length:1]
+       ])
+    EQI(evaluate(trustOf(@[ good ], @[ ca ], name)), errSecHostNameMismatch);
+  // Without policies there would be nothing left to check
+  id trust = trustOf(@[ good ], @[ ca ], @"example.com");
+  EQI(SecTrustSetPolicies((__bridge SecTrustRef)trust, NULL), errSecParam);
+  EQI(evaluate(trust), errSecHostNameMismatch);
+}
+static void setHost(id trust, NSString *host) {
+  id policy = CFBridgingRelease(SecPolicyCreateSSL(true, (__bridge CFStringRef)host));
+  EQI(SecTrustSetPolicies((__bridge SecTrustRef)trust, (__bridge CFTypeRef)policy), errSecSuccess);
+}
+static void CheckExceptions(id ca, id good) {
+  // What was wrong when the app took the exceptions is accepted, and nothing else.
+  id trust = trustOf(@[ good ], @[], @"localhost");
+  SecTrustRef t = (__bridge SecTrustRef)trust;
+  EQI(evaluate(trust), errSecNotTrusted);
+  EQI(SecTrustSetExceptions(t, (__bridge CFDataRef)CFBridgingRelease(SecTrustCopyExceptions(t))), YES);
+  EQI(evaluate(trust), 0);
+  setHost(trust, @"example.com");
+  EQI(evaluate(trust), errSecHostNameMismatch);
+  setHost(trust, @"localhost");
+  EQI(evaluate(trust), 0);
+  NSDate *later = [NSDate dateWithTimeIntervalSinceNow:400 * 86400.0];
+  SecTrustSetVerifyDate(t, (__bridge CFDateRef)later);
+  EQI(evaluate(trust), errSecCertificateExpired);
+  // Several at once
+  setHost(trust, @"example.com");
+  EQI(SecTrustSetExceptions(t, (__bridge CFDataRef)CFBridgingRelease(SecTrustCopyExceptions(t))), YES);
+  EQI(evaluate(trust), 0);
+  EQI(SecTrustSetExceptions(t, NULL), NO);
+  EQI(evaluate(trust), errSecNotTrusted);
+  id another = trustOf(@[ certificate(@"bad") ], @[], @"localhost");
+  EQI(SecTrustSetExceptions((__bridge SecTrustRef)another,
+                            (__bridge CFDataRef)CFBridgingRelease(SecTrustCopyExceptions(t))),
+      NO);
+}
+static void CheckTrustInThreads(id ca, id good, id bad) {
+  id trust = trustOf(@[ good ], @[ ca ], @"localhost");
+  SecTrustRef t = (__bridge SecTrustRef)trust;
+  __block _Atomic int wrong = 0;
+  dispatch_apply(400, dispatch_get_global_queue(0, 0), ^(size_t i) {
+    CFArrayRef anchors = NULL, policies = NULL;
+    SecTrustResultType result;
+    switch (i % 5) {
+      case 0: SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ i % 2 ? ca : bad ]); break;
+      case 1: SecTrustSetVerifyDate(t, (__bridge CFDateRef)[NSDate date]); break;
+      case 2: SecTrustSetExceptions(t, (__bridge CFDataRef)CFBridgingRelease(SecTrustCopyExceptions(t))); break;
+      case 3: setHost(trust, @"localhost"); break;
+      default: SecTrustEvaluate(t, &result);
+    }
+    SecTrustCopyCustomAnchorCertificates(t, &anchors), SecTrustCopyPolicies(t, &policies);
+    if (CFArrayGetCount(anchors) != 1 || CFArrayGetCount(policies) != 1 || !SecTrustGetCertificateCount(t) ||
+        !SecTrustGetVerifyTime(t))
+      wrong++;
+    CFRelease(anchors), CFRelease(policies);
+  });
+  EQI(wrong, 0);
+}
 void CheckTrust(void) {
   id ca = certificate(@"ca"), good = certificate(@"good"), bad = certificate(@"bad");
   // A session's challenge: the path up to the root, which the server does not send
@@ -688,6 +809,10 @@ void CheckTrust(void) {
   SecTrustSetVerifyDate(t, (__bridge CFDateRef)[NSDate dateWithTimeIntervalSinceNow:-86400.0]);
   SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef) @[ ca ]);
   EQI(evaluate(later), errSecCertificateNotValidYet);
+  CheckAnchors(ca, good, bad);
+  CheckServerCertificates(ca, good);
+  CheckExceptions(ca, good);
+  CheckTrustInThreads(ca, good, bad);
 }
 
 // ---- With other launch options ----

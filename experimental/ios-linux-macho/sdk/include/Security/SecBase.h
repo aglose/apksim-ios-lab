@@ -45,6 +45,7 @@ enum {
   errSecCertificateNotValidYet = -67819,
   errSecNotTrusted = -67843,
   errSecHostNameMismatch = -67602,
+  errSecCertificateValidityPeriodTooLong = -67901,
 };
 CF_EXTERN_C_BEGIN
 CFStringRef SecCopyErrorMessageString(OSStatus status, void *reserved);
