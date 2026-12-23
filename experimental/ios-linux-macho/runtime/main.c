@@ -80,7 +80,8 @@ static atomic_bool exiting;
 static __thread bool reporting;
 static double started;
 
-// Every way out: the exit line, the gaps, then the process ends without running the app's destructors.
+// Every way out: the exit line, the gaps, then the process ends. The app's own exit handlers have run if it called exit or
+// its main returned, and not after `quit`, a signal, a crash or --timeout: iOS kills an app too.
 static void finish(int code, const char *why) {
   if (atomic_exchange(&exiting, true)) { if (reporting) _exit(code); for (;;) pause(); }
   fprintf(stderr, "[apksim] exit %d: %s\n", code, why);
@@ -130,6 +131,8 @@ void apx_fail(int code, const char *fmt, ...) {
   _exit(code);
 }
 void apx_exit(int code, const char *why) { finish(code, why ? why : "the app ended"); }
+static const char *_Atomic abort_message;
+void apx_crash_message(const char *why) { abort_message = why; }
 static void on_crash(int sig, siginfo_t *info, void *context) {
   if (reporting) _exit(134);
   reporting = true;
@@ -138,7 +141,8 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
   char at[512], why[700];
   apx_symbolize((void *)m->pc, at, sizeof at);
   bool overflow = sig == SIGSEGV && llabs((int64_t)((uint64_t)info->si_addr - m->sp)) < 65536 && (uint64_t)info->si_addr > 4096;
-  snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
+  if (sig == SIGABRT && abort_message) snprintf(why, sizeof why, "%s", abort_message);
+  else snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
   fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
   char lr[512];
   apx_symbolize((void *)(m->regs[30] - 4), lr, sizeof lr);
@@ -674,6 +678,8 @@ int main(int argc, char **argv) {
   *strrchr(exe, '/') = 0;
   const char *kit = getenv("APKSIM_IOS_KIT");
   if (!kit) { snprintf(path, sizeof path, "%s/ApksimKit.dylib", exe); kit = strdup(path); }
+  snprintf(path, sizeof path, "%s/libc++.1.dylib", exe);
+  apx_set_param("cxxLibrary", getenv("APKSIM_IOS_CXX") ? getenv("APKSIM_IOS_CXX") : path);
   snprintf(path, sizeof path, "%s/%s", bundle, exec);
   apx_argv = calloc(2, sizeof *apx_argv);
   apx_argv[0] = strdup(path);
@@ -700,5 +706,6 @@ int main(int argc, char **argv) {
   start_ticking(NULL);
   if (shot_path || exit_after_first) pthread_create(&t, NULL, first_frame_thread, NULL);
   int code = ((int (*)(int, char **, char **, char **))(app->text + app->entryoff))(apx_argc, apx_argv, environ, (char *[]){NULL});
+  apx_exit_handlers();
   finish(code, "the app's main returned");
 }

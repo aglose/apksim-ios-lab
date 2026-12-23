@@ -1,11 +1,12 @@
 // Exceptions: @throw, landing pads, and the unwind tables of Mach-O images rewritten as the .eh_frame that libgcc's
 // unwinder reads. It walks our own frames too: they have tables from the compiler and the .cfi lines of msgsend.S.
+// Once libc++ is loaded (macho.c, only for apps that link it), an Objective-C exception is a C++ one with a type_info of
+// its own kind, as on iOS: libc++abi then keeps what is caught, and @catch (...) and catch (...) see both languages.
 #include "host.h"
 
 #include <unwind.h>
 
 extern void __register_frame(void *);
-extern void *apx_objc_lookup(id self, SEL sel, ObjcClass *cls);
 static _Unwind_Reason_Code objc_personality_v0(int, _Unwind_Action, _Unwind_Exception_Class, struct _Unwind_Exception *, struct _Unwind_Context *);
 
 // ---- Reading: nothing in a file is trusted; `bad` is set by a read past the end ----
@@ -240,26 +241,53 @@ static void register_images(void) {
 
 // ---- Exceptions in flight and caught ----
 #define OURS 0x415058004f424a43ull  // "APX\0OBJC"
-typedef struct Thrown {
-  struct Thrown *next;  // below it in `caught`
-  id object;
-  int handlers;         // @catch blocks it is in; negative from a rethrow until the next one
-  bool rethrown;
+typedef struct { void **vtable; const char *name; ObjcClass *cls; } EHType;  // what @catch (X *) refers to; begins as a type_info
+typedef struct {
+  id object;            // first: a C++ handler gets the address of this
+  EHType type;          // for libc++abi
   int depth;
   void *stack[48];      // return addresses at the @throw
+} Object;
+typedef struct Thrown {
+  struct Thrown *next;  // below it in `caught`
+  int handlers;         // @catch blocks it is in; negative from a rethrow until the next one
+  Object what;
   struct _Unwind_Exception unwind;
 } Thrown;
 static __thread Thrown *caught, *flying;
 #define THROWN(ue) ((Thrown *)(void *)((char *)(ue) - offsetof(Thrown, unwind)))
 
-typedef struct { void *vtable; const char *name; ObjcClass *cls; } EHType;  // what @catch (X *) refers to
-static void *ehtype_vtable[8];
+// libc++abi's functions, once it is loaded.
+static struct {
+  _Unwind_Reason_Code (*personality)(int, _Unwind_Action, _Unwind_Exception_Class, struct _Unwind_Exception *, struct _Unwind_Context *);
+  void *(*allocate)(size_t), *(*begin)(void *), *(*primary)(void);
+  void (*throw_)(void *, EHType *, void (*)(void *)) __attribute__((noreturn));
+  void (*end)(void);
+  void (*rethrow)(void) __attribute__((noreturn)), (*terminate)(void) __attribute__((noreturn));
+  const EHType *(*current)(void);
+  void (*unhandled)(void);  // its own terminate handler, which logs a C++ exception
+} cxx;
+
+static uint64_t can_catch(const EHType *type, const EHType *thrown, void **object);
+static uint64_t no(void) { return 0; }
+// As a type_info's: offset to top, type_info, two destructors, noop1, noop2, can_catch, and the searches of a dynamic_cast.
+static void *ehtype_vtable[16];
 static EHType ehtype_id = {&ehtype_vtable[2], "id", NULL};
+__attribute__((constructor)) static void init(void) {
+  ehtype_vtable[1] = &ehtype_id;
+  for (int i = 2; i < 16; i++) ehtype_vtable[i] = (void *)no;
+  ehtype_vtable[6] = (void *)can_catch;
+}
 static bool catches(const EHType *type, id object) {
   if (!type || type == &ehtype_id) return true;               // @catch (...), @finally, @catch (id)
   if (type->vtable != &ehtype_vtable[2]) return false;        // a C++ type
   for (ObjcClass *c = object_getClass(object); c; c = class_getSuperclass(c)) if (c == type->cls) return true;
   return false;
+}
+static uint64_t can_catch(const EHType *type, const EHType *thrown, void **object) {
+  if (thrown->vtable != &ehtype_vtable[2]) return 0;
+  *object = *(void **)*object;
+  return catches(type, *object);
 }
 void *apx_ehtype_symbol(const char *name) {
   EHType *t = malloc(sizeof *t);
@@ -332,8 +360,9 @@ static _Unwind_Reason_Code objc_personality_v0(int version, _Unwind_Action phase
                                                struct _Unwind_Exception *ue, struct _Unwind_Context *ctx) {
   uint64_t pad = 0;
   int64_t selector = 0;
-  if (version != 1 || cls != OURS) return _URC_CONTINUE_UNWIND;  // pthread_exit, which runs no landing pads on iOS
-  int what = landing_pad(ctx, THROWN(ue)->object, &pad, &selector);
+  if (version != 1 || (phase & _UA_FORCE_UNWIND)) return _URC_CONTINUE_UNWIND;  // pthread_exit runs no landing pads on iOS
+  if (cls != OURS) return cxx.personality ? cxx.personality(version, phase, cls, ue, ctx) : _URC_CONTINUE_UNWIND;
+  int what = landing_pad(ctx, THROWN(ue)->what.object, &pad, &selector);
   if (what == STOP) return phase & _UA_SEARCH_PHASE ? _URC_FATAL_PHASE1_ERROR : _URC_FATAL_PHASE2_ERROR;
   if (what == NOTHING || (what == CLEANUP && (phase & _UA_SEARCH_PHASE))) return _URC_CONTINUE_UNWIND;
   if (phase & _UA_SEARCH_PHASE) return _URC_HANDLER_FOUND;
@@ -345,11 +374,11 @@ static _Unwind_Reason_Code objc_personality_v0(int version, _Unwind_Action phase
 // Of apx_callout (msgsend.S): ends the search, so that the process ends with the thrower's stack still there.
 _Unwind_Reason_Code apx_callout_personality(int version, _Unwind_Action phase, _Unwind_Exception_Class cls,
                                             struct _Unwind_Exception *ue, struct _Unwind_Context *ctx) {
-  (void)version; (void)ue; (void)ctx;
-  return cls != OURS ? _URC_CONTINUE_UNWIND : phase & _UA_SEARCH_PHASE ? _URC_FATAL_PHASE1_ERROR : _URC_FATAL_PHASE2_ERROR;
+  (void)version; (void)cls; (void)ue; (void)ctx;
+  return phase & _UA_FORCE_UNWIND ? _URC_CONTINUE_UNWIND : phase & _UA_SEARCH_PHASE ? _URC_FATAL_PHASE1_ERROR : _URC_FATAL_PHASE2_ERROR;
 }
 
-static int return_addresses(void **out, int cap) {  // by frame pointers, which every arm64 iOS function keeps
+static __attribute__((noinline)) int return_addresses(void **out, int cap) {  // by frame pointers, which every arm64 iOS function keeps
   static __thread uint64_t top;
   pthread_attr_t a;
   if (!top && !pthread_getattr_np(pthread_self(), &a)) {
@@ -377,13 +406,17 @@ static void *objc_setUncaughtExceptionHandler(void (*h)(id)) { return (void *)at
 // Sees every exception as it is thrown, and says which one to throw: Foundation notes the call stack there.
 static id (*_Atomic preprocessor)(id);
 static void *objc_setExceptionPreprocessor(id (*h)(id)) { return (void *)atomic_exchange(&preprocessor, h); }
-static _Noreturn void terminate(Thrown *t) {
+static _Noreturn void terminate(const Object *t) {
   static __thread int nested;  // the handler or -reason may throw as well: then that exception is reported
   id e = t->object;
   void (*handler)(id) = atomic_load(&uncaught);
   if (!nested++ && handler) handler(e);
   const char *name = nested < 3 ? text_of(e, "name") : NULL, *reason = nested < 3 ? text_of(e, "reason") : NULL;
-  if (t->rethrown) {
+  // Rethrown, if the frame that it was thrown from is gone: then the stack of the report below does not show where.
+  void *now[256];
+  int n = return_addresses(now, 256), at = 0;
+  while (at < n && t->depth > 1 && now[at] != t->stack[1]) at++;
+  if (at == n && n < 256) {
     fprintf(stderr, "[apksim] first throw call stack:\n");
     for (int i = 0; i < t->depth; i++) {
       char s[512];
@@ -398,26 +431,32 @@ static _Noreturn void raise_thrown(Thrown *t) {
   flying = t;
   register_images();
   _Unwind_RaiseException(&t->unwind);  // comes back, with nothing unwound, when nobody catches it
-  terminate(t);
+  terminate(&t->what);
 }
+static void destroy(void *o) { objc_release(((Object *)o)->object); }
 _Noreturn void objc_exception_throw(id object) {
-  Thrown *t = calloc(1, sizeof *t);
-  if (!t) apx_fail(134, "out of memory for an exception");
   id (*first)(id) = atomic_load(&preprocessor);
-  t->object = objc_retain(first ? first(object) : object);
+  Thrown *t = cxx.throw_ ? NULL : calloc(1, sizeof *t);
+  Object *o = t ? &t->what : cxx.throw_ ? cxx.allocate(sizeof *o) : NULL;
+  if (!o) apx_fail(134, "out of memory for an exception");
+  o->object = objc_retain(first ? first(object) : object);
+  o->depth = return_addresses(o->stack, sizeof o->stack / sizeof *o->stack);
+  o->type = (EHType){&ehtype_vtable[2], object_getClassName(o->object), object_getClass(o->object)};
+  if (!t) cxx.throw_(o, &o->type, destroy);
   t->unwind.exception_class = OURS;
-  t->depth = return_addresses(t->stack, sizeof t->stack / sizeof *t->stack);
   raise_thrown(t);
 }
 static id objc_begin_catch(struct _Unwind_Exception *ue) {
+  if (ue->exception_class != OURS) return cxx.begin(ue);
   Thrown *t = THROWN(ue);
   t->handlers = abs(t->handlers) + 1;
   if (t != caught) { t->next = caught; caught = t; }
   flying = NULL;
-  return t->object;
+  return t->what.object;
 }
 static void objc_end_catch(void) {
   Thrown *t = caught;
+  if (!t && cxx.end) cxx.end();
   if (!t) return;
   if (t->handlers < 0) {  // rethrown: it only leaves this @catch
     if (!++t->handlers) caught = t->next;
@@ -425,25 +464,58 @@ static void objc_end_catch(void) {
   }
   if (--t->handlers) return;
   caught = t->next;
-  id object = t->object;
+  id object = t->what.object;
   free(t);
   objc_release(object);
 }
 _Noreturn void objc_exception_rethrow(void) {
   Thrown *t = caught;
+  if (!t && cxx.current && cxx.current()) cxx.rethrow();
   if (!t) apx_fail(134, "@throw without an exception, outside @catch");
   t->handlers = -t->handlers;
-  t->rethrown = true;
   raise_thrown(t);
 }
 _Noreturn void objc_terminate(void) {  // an exception left code that must not throw, such as a landing pad
-  if (flying || caught) terminate(flying ? flying : caught);
+  if (flying || caught) terminate(flying ? &flying->what : &caught->what);
+  if (cxx.terminate) cxx.terminate();
   apx_fail(134, "objc_terminate was called");
 }
+
+// std::terminate's handler, unless the app sets one.
+static void unhandled(void) {
+  const EHType *type = cxx.current();
+  if (type && type->vtable == &ehtype_vtable[2]) terminate(cxx.primary());
+  cxx.unhandled();
+}
+void apx_eh_use_cxx(ApxImage *lib) {
+  static const struct { size_t at; const char *name; } wanted[] = {
+#define F(f, name) {offsetof(__typeof__(cxx), f), name}
+      F(personality, "___gxx_personality_v0"), F(allocate, "___cxa_allocate_exception"), F(begin, "___cxa_begin_catch"),
+      F(primary, "___cxa_current_primary_exception"), F(end, "___cxa_end_catch"), F(rethrow, "___cxa_rethrow"),
+      F(terminate, "__ZSt9terminatev"), F(current, "___cxa_current_exception_type"), F(throw_, "___cxa_throw")};
+#undef F
+  for (size_t i = 0; i < sizeof wanted / sizeof *wanted; i++) {
+    void *f = apx_image_export(lib, wanted[i].name);
+    if (!f) apx_fail(1, "%s is not the libc++ of this runner: it has no %s", lib->path, wanted[i].name + 1);
+    memcpy((char *)&cxx + wanted[i].at, &f, sizeof f);
+  }
+  void (*(*set)(void (*)(void)))(void) = (void (*(*)(void (*)(void)))(void))apx_image_export(lib, "__ZSt13set_terminatePFvvE");
+  if (!set) apx_fail(1, "%s is not the libc++ of this runner: it has no set_terminate", lib->path);
+  cxx.unhandled = set(unhandled);
+}
+
+// What libc++abi and other languages' runtimes call. The tables must be registered before the walk begins.
+static _Unwind_Reason_Code raise_exception(struct _Unwind_Exception *e) { register_images(); return _Unwind_RaiseException(e); }
+static _Unwind_Reason_Code resume_or_rethrow(struct _Unwind_Exception *e) { register_images(); return _Unwind_Resume_or_Rethrow(e); }
+static _Unwind_Reason_Code walk(_Unwind_Trace_Fn f, void *arg) { register_images(); return _Unwind_Backtrace(f, arg); }
 
 const ApxSym apx_syms_eh[] = {
     // SYMBOLS-BEGIN
     {"___objc_personality_v0", (void *)objc_personality_v0}, {"__Unwind_Resume", (void *)_Unwind_Resume},
+    {"__Unwind_RaiseException", (void *)raise_exception}, {"__Unwind_Resume_or_Rethrow", (void *)resume_or_rethrow},
+    {"__Unwind_Backtrace", (void *)walk}, X(_Unwind_DeleteException) X(_Unwind_GetCFA) X(_Unwind_GetGR) X(_Unwind_GetIP)
+    X(_Unwind_GetIPInfo) X(_Unwind_GetLanguageSpecificData) X(_Unwind_GetRegionStart) X(_Unwind_SetGR) X(_Unwind_SetIP)
+    X(_Unwind_FindEnclosingFunction)
     X(objc_exception_throw) X(objc_exception_rethrow) X(objc_begin_catch) X(objc_end_catch) X(objc_terminate)
     X(objc_setUncaughtExceptionHandler) X(objc_setExceptionPreprocessor) {"_objc_ehtype_vtable", ehtype_vtable}, {"_OBJC_EHTYPE_id", &ehtype_id},
     // SYMBOLS-END

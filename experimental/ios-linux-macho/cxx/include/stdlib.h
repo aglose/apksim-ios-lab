@@ -11,7 +11,5 @@ int posix_memalign(void **, size_t, size_t), system(const char *);
 void *aligned_alloc(size_t, size_t);
 int mblen(const char *, size_t), mbtowc(wchar_t *, const char *, size_t), wctomb(char *, wchar_t);
 size_t mbstowcs(wchar_t *, const char *, size_t), wcstombs(char *, const wchar_t *, size_t);
-int at_quick_exit(void (*)(void));
-void quick_exit(int) __attribute__((noreturn));
 __END_DECLS
 #endif

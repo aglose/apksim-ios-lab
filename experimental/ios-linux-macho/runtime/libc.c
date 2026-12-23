@@ -58,12 +58,6 @@ static char *sh_strerror(int e) { return strerror(from_darwin(e)); }
 static int sh_strerror_r(int e, char *buf, size_t n) { snprintf(buf, n, "%s", strerror(from_darwin(e))); return 0; }
 
 // ---- printf and scanf ----
-// A Darwin va_list is a pointer to 8-byte slots, which is AAPCS64's stack area with no registers left.
-static void to_va(va_list *out, char *ap) {
-  struct { void *stack, *gr_top, *vr_top; int gr_offs, vr_offs; } v = {ap, NULL, NULL, 0, 0};
-  _Static_assert(sizeof v == sizeof(va_list), "AAPCS64 va_list");
-  memcpy(out, &v, sizeof v);
-}
 // %Lf is a double here. Returns fmt itself or a copy to free.
 static const char *fix_format(const char *fmt, char **copy, bool scan) {
   *copy = NULL;
@@ -83,7 +77,7 @@ static const char *fix_format(const char *fmt, char **copy, bool scan) {
   char *copy_;                                                                                                                   \
   const char *f = fix_format(fmt, &copy_, scan);                                                                                 \
   va_list va;                                                                                                                    \
-  to_va(&va, ap);                                                                                                                \
+  apx_to_va(&va, ap);                                                                                                                \
   int n = call;                                                                                                                  \
   free(copy_);                                                                                                                   \
   return n
@@ -168,13 +162,14 @@ static int sh_lstat(const char *p, DarwinStat *d) { struct stat s; return stat_o
 static int sh_fstat(int fd, DarwinStat *d) { struct stat s; return stat_out(fstat(fd, &s), &s, d); }
 typedef struct { uint64_t ino, seekoff; uint16_t reclen, namlen; uint8_t type; char name[1024]; } DarwinDirent;
 typedef struct { DIR *dir; DarwinDirent entry; } Dir;
-static Dir *sh_opendir(const char *path) {
-  DIR *d = opendir(path);
+static Dir *dir_of(DIR *d) {
   if (!d) return NULL;
   Dir *w = calloc(1, sizeof *w);
   w->dir = d;
   return w;
 }
+static Dir *sh_opendir(const char *path) { return dir_of(opendir(path)); }
+static Dir *sh_fdopendir(int fd) { return dir_of(fdopendir(fd)); }
 static DarwinDirent *sh_readdir(Dir *w) {
   struct dirent *e = readdir(w->dir);
   if (!e) return NULL;
@@ -442,10 +437,13 @@ static struct {
   uint8_t rest[256];
 } rune_locale = {.magic = "RuneMagA"};
 static void *current_rune_locale = &rune_locale;
-static int sh_maskrune(int c, unsigned long mask) { return c >= 0 && c < 256 ? (int)(rune_locale.type[c] & mask) : 0; }
+int apx_ascii_mask(int c, unsigned long mask) { return (int)(rune_locale.type[c] & mask); }
+static int sh_maskrune(int c, unsigned long mask) { return c >= 0 && c < 128 ? apx_ascii_mask(c, mask) : apx_wide_mask(c, mask); }
+static int sh_tolower(int c) { return c < 128 ? tolower(c) : apx_wide_lower(c); }
+static int sh_toupper(int c) { return c < 128 ? toupper(c) : apx_wide_upper(c); }
 
 // ---- Process ----
-static void sh_exit(int code) { fflush(NULL); apx_exit(code, "the app called exit"); }
+static void sh_exit(int code) { apx_exit_handlers(); fflush(NULL); apx_exit(code, "the app called exit"); }
 static void sh_assert_rtn(const char *fn, const char *file, int line, const char *expr) {
   apx_fail(134, "Assertion failed: (%s), function %s, file %s, line %d.", expr, fn ? fn : "?", file, line);
 }
@@ -465,9 +463,9 @@ static char ***ns_environ(void) { return &environ; }
 static int *ns_argc(void) { return &apx_argc; }
 static char ***ns_argv(void) { return &apx_argv; }
 static uint32_t image_count(void) { return (uint32_t)apx_image_count; }
-static const char *image_name(uint32_t i) { return i < (uint32_t)apx_image_count ? apx_images[i]->path : NULL; }
-static const void *image_header(uint32_t i) { return i < (uint32_t)apx_image_count ? apx_images[i]->text : NULL; }
-static intptr_t image_slide(uint32_t i) { return i < (uint32_t)apx_image_count ? apx_images[i]->slide : 0; }
+static const char *image_name(uint32_t i) { ApxImage *img = apx_image_by_index(i); return img ? img->path : NULL; }
+static const void *image_header(uint32_t i) { ApxImage *img = apx_image_by_index(i); return img ? img->text : NULL; }
+static intptr_t image_slide(uint32_t i) { ApxImage *img = apx_image_by_index(i); return img ? img->slide : 0; }
 static __thread char dl_error[256];
 static __thread bool dl_failed;
 static void *sh_dlopen(const char *path, int mode) {
@@ -614,7 +612,7 @@ const ApxSym apx_syms_libc[] = {
     // ctype
     X(isalnum) X(isalpha) X(isascii) X(isblank) X(iscntrl) X(isdigit) X(isgraph) X(islower) X(isprint) X(ispunct)
     X(isspace) X(isupper) X(isxdigit) X(tolower) X(toupper)
-    AS("___tolower", tolower), AS("___toupper", toupper), AS("___maskrune", sh_maskrune), {"__DefaultRuneLocale", &rune_locale},
+    AS("___tolower", sh_tolower), AS("___toupper", sh_toupper), AS("___maskrune", sh_maskrune), {"__DefaultRuneLocale", &rune_locale},
     {"__CurrentRuneLocale", &current_rune_locale},
     // string
     X(memcpy) X(memmove) X(memset) X(memchr) X(memmem) X(memcmp) X(strcmp) X(strncmp) X(strcasecmp) X(strncasecmp)
@@ -639,7 +637,7 @@ const ApxSym apx_syms_libc[] = {
     X(fgets) X(getline) X(remove) X(rename) X(setvbuf) X(tmpfile) X(fmemopen) X(open_memstream)
     // stdlib
     X(malloc) X(calloc) X(realloc) X(reallocf) X(free) X(posix_memalign) X(aligned_alloc) X(valloc)
-    AS("_malloc_size", malloc_usable_size), X(abort) AS("_exit", sh_exit), X(_Exit) X(atexit) X(atoi) X(atol) X(atoll) X(atof)
+    AS("_malloc_size", malloc_usable_size), X(abort) AS("_exit", sh_exit), X(_Exit) X(atoi) X(atol) X(atoll) X(atof)
     X(abs) X(labs) X(llabs) X(rand) X(rand_r) X(random) X(drand48) X(lrand48) X(srand) X(srandom) X(srand48) X(strtod) X(strtof)
     X(strtol) X(strtoul) X(strtoll) X(strtoull) X(strtoimax) X(strtoumax) X(arc4random) X(arc4random_uniform) X(arc4random_buf)
     X(getentropy) X(qsort) X(qsort_b) AS("_qsort_r", sh_qsort_r), X(bsearch) X(getenv) X(setenv) X(unsetenv) X(realpath)
@@ -649,7 +647,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_ioctl", apx_va_ioctl), X(close) X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
     X(chdir) X(isatty) X(gethostname) X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) X(dup) X(dup2) X(pipe)
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_mkdir", sh_mkdir),
-    AS("_chmod", sh_chmod), AS("_opendir", sh_opendir), AS("_readdir", sh_readdir), AS("_closedir", sh_closedir),
+    AS("_chmod", sh_chmod), AS("_opendir", sh_opendir), AS("_fdopendir", sh_fdopendir), AS("_readdir", sh_readdir), AS("_closedir", sh_closedir),
     AS("_rewinddir", sh_rewinddir), AS("_dirfd", sh_dirfd), AS("_mmap", sh_mmap), X(munmap) X(mprotect) X(madvise) X(msync)
     AS("_sysconf", sh_sysconf), X(getpagesize) {"_vm_page_size", &vm_page_size}, X(flock)
     // process
@@ -662,7 +660,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_dlopen", sh_dlopen), AS("_dlsym", sh_dlsym), AS("_dlerror", sh_dlerror), AS("_dlclose", sh_dlclose), AS("_dladdr", sh_dladdr),
     AS("_dlopen_preflight", sh_dlopen_preflight),
     AS("_setjmp", apx_setjmp), AS("__setjmp", apx_setjmp), AS("_longjmp", apx_longjmp), AS("__longjmp", apx_longjmp),
-    AS("_sigsetjmp", apx_setjmp), AS("_siglongjmp", apx_longjmp), X(setlocale) X(localeconv)
+    AS("_sigsetjmp", apx_setjmp), AS("_siglongjmp", apx_longjmp),
     // time, device
     X(time) X(mktime) X(timegm) X(clock) X(difftime) X(gmtime) X(localtime) X(gmtime_r) X(localtime_r) X(strftime) X(strptime)
     X(nanosleep) X(tzset) X(gettimeofday) X(asctime) X(ctime) AS("_clock_gettime", sh_clock_gettime),

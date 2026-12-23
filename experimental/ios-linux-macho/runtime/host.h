@@ -2,6 +2,7 @@
 #ifndef HOST_H
 #define HOST_H
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -13,7 +14,16 @@
 // ---- Host symbol tables: names as a Mach-O import spells them (leading underscore) ----
 typedef struct { const char *name; void *addr; } ApxSym;
 #define X(n) {"_" #n, (void *)n},
-extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[];
+extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[], apx_syms_cxx[];
+
+// A Darwin va_list is a pointer to 8-byte slots, which is AAPCS64's stack area with no registers left.
+#ifdef __aarch64__
+static inline void apx_to_va(va_list *out, char *ap) {
+  struct { void *stack, *gr_top, *vr_top; int gr_offs, vr_offs; } v = {ap, NULL, NULL, 0, 0};
+  _Static_assert(sizeof v == sizeof(va_list), "AAPCS64 va_list");
+  memcpy(out, &v, sizeof v);
+}
+#endif
 
 // ---- Mach-O images (macho.c) ----
 typedef struct { uint8_t *addr; size_t size; } ApxSect;
@@ -43,6 +53,7 @@ typedef struct ApxImage {
 
 extern ApxImage *apx_images[256];
 extern int apx_image_count;
+extern ApxImage *apx_main_image;  // the app's executable, once loaded
 
 // Loads a dylib or executable and what it needs; exits the process with a message when it cannot run here.
 ApxImage *apx_image_load(const char *path, bool is_app);
@@ -90,6 +101,14 @@ typedef struct { void *isa; int flags, reserved; void (*invoke)(void *, ...); vo
 void *apx_ehtype_symbol(const char *name);  // _OBJC_EHTYPE_$_NAME, for an image that expects it of the frameworks
 // Calls fn(a, b), which may not throw past here: such an exception ends the process, as libdispatch does on iOS.
 void apx_callout(void *fn, void *a, size_t b);  // msgsend.S
+void apx_eh_use_cxx(ApxImage *lib);  // libc++ was loaded: exceptions are its own from here on
+
+// ---- What C++ needs of the system (cxx.c) ----
+void apx_exit_handlers(void);  // what a normal exit runs first: thread_local destructors, then atexit's, newest first
+void apx_images_added(void);   // tells _dyld_register_func_for_add_image's callbacks
+ApxImage *apx_image_by_index(uint32_t i);  // in dyld's order, the app's executable first
+int apx_wide_mask(int c, unsigned long mask);   // the ctype bits of a character past ASCII, in the current locale
+int apx_wide_lower(int c), apx_wide_upper(int c);
 
 // ---- Main loop and GCD (dispatch.c) ----
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject
