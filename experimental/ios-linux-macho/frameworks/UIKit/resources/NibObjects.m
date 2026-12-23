@@ -323,7 +323,8 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   NSInteger relation = [c decodeIntegerForKey:@"NSRelation"];
   _relation = relation < 0 ? -1 : relation > 0;
   if (second && [c containsValueForKey:@"NSMultiplier"]) _multiplier = [c decodeDoubleForKey:@"NSMultiplier"];
-  _constant = [c decodeDoubleForKey:[c containsValueForKey:@"NSConstantV2"] ? @"NSConstantV2" : @"NSConstant"];
+  // Systems before margins used the keys without V2, where a constant also holds a margin of 8.
+  _constant = [c decodeDoubleForKey:[c containsValueForKey:@"NSFirstAttributeV2"] ? @"NSConstantV2" : @"NSConstant"];
   if ([c containsValueForKey:@"NSPriority"]) _priority = [c decodeDoubleForKey:@"NSPriority"];
   if ([c decodeObjectForKey:@"NSSymbolicConstant"] && [c decodeDoubleForKey:@"NSConstant"] == 0) {
     // The standard distance: to the view around it, or between neighbours.
@@ -346,6 +347,13 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   if ((self = [self init])) {
     self.identifier = [c decodeObjectForKey:@"_UILayoutGuideIdentifier"];
     _bottom = [self.identifier hasSuffix:@"Bottom"];
+    // Where Interface Builder thought the bars would be.
+    NSArray *unwanted = [c decodeObjectForKey:@"_UILayoutGuideConstraintsToRemove"];
+    if (unwanted && [c isKindOfClass:[ApxNibDecoder class]]) {
+      ApxNibDecoder *d = (ApxNibDecoder *)c;
+      if (!d->_unwanted) d->_unwanted = [NSMutableSet set];
+      [d->_unwanted addObjectsFromArray:unwanted];
+    }
   }
   return self;
 }

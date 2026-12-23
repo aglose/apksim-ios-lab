@@ -34,7 +34,7 @@ def build(app, n, car):
         n.constraint(title, "top", safe, constant=16),
         n.constraint(title, "leading", safe, constant=20),
         n.constraint(hint, "top", title, "bottom", constant=8),
-        n.constraint(hint, "leading", title),
+        n.constraint(hint, "leading", root, "leadingMargin"),
         n.constraint(book, "top", hint, "bottom", constant=24),
         n.constraint(book, "leading", title),
         n.constraint(never, "centerY", book),

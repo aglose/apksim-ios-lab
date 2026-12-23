@@ -22,6 +22,7 @@
   NSDictionary<NSString *, id> *_externals;
   UIStoryboard *_storyboard;
   uint32_t _creatorObject;  // the object that _creator makes
+  NSMutableSet<NSLayoutConstraint *> *_unwanted;  // Interface Builder's own, that nothing should install
   UIStoryboardViewControllerCreator _creator;
 }
 - (instancetype)initWithFile:(ApxNibFile *)file bundle:(NSBundle *)bundle table:(NSString *)table;

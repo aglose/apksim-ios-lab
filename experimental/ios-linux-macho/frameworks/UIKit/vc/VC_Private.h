@@ -68,8 +68,10 @@ UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
 @property(nonatomic, copy) void (^before)(void);      // state the default animation starts from
 @property(nonatomic, copy) void (^animations)(void);  // the default animation
 @property(nonatomic, copy) void (^finished)(BOOL completed);
+@property(nonatomic) UIInterfaceOrientation turnsFrom, turnsTo;  // of the device; 0: it does not turn
 - (void)run;
 - (void)finishNow;
+- (void)follow;  // the change is made already: only what was asked to run alongside
 // For UIPercentDrivenInteractiveTransition.
 - (void)_apxScrub;                 // starts the animator with time standing still
 - (void)_apxSeek:(double)percent;

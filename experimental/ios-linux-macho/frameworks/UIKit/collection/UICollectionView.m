@@ -950,6 +950,12 @@ static double to_place(double low, double high, double start, double end, double
   _counts = nil;
   [self _apxLoadCounts];
   [u resolveFrom:was to:_counts];
+  NSMutableArray *now = [NSMutableArray array];
+  for (NSIndexPath *p in again) {
+    NSIndexPath *q = [u reloads:p] ? nil : [u pathAfter:p];
+    if (q) [now addObject:q];
+  }
+  again = now;
   [self _apxApply:u animated:YES reconfigure:again completion:^(BOOL finished) {
     for (void (^block)(BOOL) in done) block(finished);
   }];

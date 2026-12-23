@@ -1,5 +1,6 @@
 // One running transition between two controllers: what a custom animator gets as its context, and the coordinator that
 // controllers animate alongside.
+#import "UIKitCore_Private.h"
 #import "VC_Private.h"
 
 UITransitionContextViewControllerKey const UITransitionContextFromViewControllerKey =
@@ -75,6 +76,40 @@ UITransitionContextViewKey const UITransitionContextFromViewKey = @"UITransition
       [self _apxRunAlongside];
     } completion:^(BOOL finished) { [self completeTransition:YES]; }];
   });
+}
+
+- (void)follow {
+  [_container layoutIfNeeded];
+  if (!_alongside.count) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self completeTransition:YES]; });
+    return;
+  }
+  [UIView animateWithDuration:_duration animations:^{ [self _apxRunAlongside]; }
+                   completion:^(BOOL finished) { [self completeTransition:YES]; }];
+}
+void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInterfaceOrientation to))(void) {
+  NSMutableArray<ApxTransition *> *all = [NSMutableArray array];
+  CGRect screen = UIScreen.mainScreen.bounds;
+  for (UIWindow *w in [ApxWindows copy]) {
+    UITraitCollection *old = w.traitCollection;
+    BOOL classes = traits.horizontalSizeClass != old.horizontalSizeClass || traits.verticalSizeClass != old.verticalSizeClass;
+    if (!w.rootViewController.viewIfLoaded || !CGRectEqualToRect(w.frame, screen)) continue;
+    if (!classes && CGSizeEqualToSize(size, screen.size) && to == ApxOrientation) continue;
+    ApxTransition *t = [[ApxTransition alloc] init];
+    t.container = w;
+    t.animates = YES;
+    if (to != ApxOrientation) { t.turnsFrom = ApxOrientation; t.turnsTo = to; }
+    [all addObject:t];
+    UIViewController *vc = w.rootViewController;
+    if (classes) [vc willTransitionToTraitCollection:traits withTransitionCoordinator:t];
+    [vc viewWillTransitionToSize:size withTransitionCoordinator:t];
+    while ((vc = vc.presentedViewController)) {
+      UIPresentationController *p = vc.presentationController;
+      if (classes) [p willTransitionToTraitCollection:traits withTransitionCoordinator:t];
+      [p viewWillTransitionToSize:size withTransitionCoordinator:t];
+    }
+  }
+  return ^{ for (ApxTransition *t in all) [t follow]; };
 }
 
 - (void)finishNow {
