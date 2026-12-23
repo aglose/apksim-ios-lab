@@ -15,5 +15,13 @@ CFTypeRef CFAttributedStringGetAttribute(CFAttributedStringRef aStr, CFIndex loc
                                          CFRange *effectiveRange);
 void CFAttributedStringReplaceString(CFMutableAttributedStringRef aStr, CFRange range, CFStringRef replacement);
 void CFAttributedStringSetAttribute(CFMutableAttributedStringRef aStr, CFRange range, CFStringRef attrName, CFTypeRef value);
+CFAttributedStringRef CFAttributedStringCreateCopy(CFAllocatorRef alloc, CFAttributedStringRef aStr);
+CFAttributedStringRef CFAttributedStringCreateWithSubstring(CFAllocatorRef alloc, CFAttributedStringRef aStr, CFRange range);
+void CFAttributedStringReplaceAttributedString(CFMutableAttributedStringRef aStr, CFRange range, CFAttributedStringRef replacement);
+void CFAttributedStringSetAttributes(CFMutableAttributedStringRef aStr, CFRange range, CFDictionaryRef replacement,
+                                     Boolean clearOtherAttributes);
+void CFAttributedStringRemoveAttribute(CFMutableAttributedStringRef aStr, CFRange range, CFStringRef attrName);
+void CFAttributedStringBeginEditing(CFMutableAttributedStringRef aStr);
+void CFAttributedStringEndEditing(CFMutableAttributedStringRef aStr);
 CF_EXTERN_C_END
 #endif
