@@ -3,7 +3,7 @@
 #include <Foundation/NSDate.h>
 #include <Foundation/NSDictionary.h>
 #include <Foundation/NSURL.h>
-@class NSData;
+@class NSData, NSInputStream;
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSUInteger, NSURLRequestCachePolicy) {
   NSURLRequestUseProtocolCachePolicy = 0,
@@ -36,6 +36,9 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 @property(nullable, readonly, copy) NSURL *mainDocumentURL;
 @property(readonly) NSURLRequestNetworkServiceType networkServiceType;
 @property(readonly) BOOL allowsCellularAccess;
+@property(readonly) BOOL allowsExpensiveNetworkAccess;
+@property(readonly) BOOL allowsConstrainedNetworkAccess;
+@property(class, readonly) BOOL supportsSecureCoding;
 @end
 @interface NSMutableURLRequest : NSURLRequest
 @property(nullable, copy) NSURL *URL;
@@ -44,12 +47,15 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 @property(nullable, copy) NSURL *mainDocumentURL;
 @property NSURLRequestNetworkServiceType networkServiceType;
 @property BOOL allowsCellularAccess;
+@property BOOL allowsExpensiveNetworkAccess;
+@property BOOL allowsConstrainedNetworkAccess;
 @end
 @interface NSURLRequest (NSHTTPURLRequest)
 @property(nullable, readonly, copy) NSString *HTTPMethod;
 @property(nullable, readonly, copy) NSDictionary<NSString *, NSString *> *allHTTPHeaderFields;
 - (nullable NSString *)valueForHTTPHeaderField:(NSString *)field;
 @property(nullable, readonly, copy) NSData *HTTPBody;
+@property(nullable, readonly, retain) NSInputStream *HTTPBodyStream;
 @property(readonly) BOOL HTTPShouldHandleCookies;
 @property(readonly) BOOL HTTPShouldUsePipelining;
 @end
@@ -59,6 +65,7 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 - (void)setValue:(nullable NSString *)value forHTTPHeaderField:(NSString *)field;
 - (void)addValue:(NSString *)value forHTTPHeaderField:(NSString *)field;
 @property(nullable, copy) NSData *HTTPBody;
+@property(nullable, retain) NSInputStream *HTTPBodyStream;
 @property BOOL HTTPShouldHandleCookies;
 @property BOOL HTTPShouldUsePipelining;
 @end
