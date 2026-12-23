@@ -2,6 +2,7 @@
 #import "check.h"
 #import <Accelerate/Accelerate.h>
 #import <CoreImage/CoreImage.h>
+#import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
 
 static CGImageRef halves(void) CF_RETURNS_RETAINED;  // 40 x 20: red on the left, blue on the right, the lower half white
@@ -69,10 +70,86 @@ static void v_image(CGImageRef image) {
   free(in.data), free(out.data);
 }
 
+static NSData *written(CFStringRef type, NSArray *images, NSDictionary *common, NSDictionary *each) {
+  NSMutableData *out = [NSMutableData data];
+  CGImageDestinationRef d = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out, type, images.count, NULL);
+  CGImageDestinationSetProperties(d, (__bridge CFDictionaryRef)common);
+  for (id image in images) CGImageDestinationAddImage(d, (__bridge CGImageRef)image, (__bridge CFDictionaryRef)each);
+  bool ok = CGImageDestinationFinalize(d);
+  CFRelease(d);
+  return ok ? out : nil;
+}
+
+static void animations(CGImageRef halves) {
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+  format.scale = 1;
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(40, 20) format:format];
+  UIImage *many = [renderer imageWithActions:^(UIGraphicsImageRendererContext *c) {
+    for (int i = 0; i < 800; i++) {
+      [[UIColor colorWithRed:i % 40 / 39.0 green:i / 40 / 19.0 blue:0.5 alpha:1] setFill];
+      [c fillRect:CGRectMake(i % 40, i / 40, 1, 1)];
+    }
+  }];
+  UIImage *hole = [renderer imageWithActions:^(UIGraphicsImageRendererContext *c) {
+    [UIColor.greenColor setFill];
+    [c fillRect:CGRectMake(0, 0, 20, 20)];
+  }];
+  NSArray *frames = @[ (__bridge id)halves, (__bridge id)many.CGImage, (__bridge id)hole.CGImage ];
+  for (int png = 0; png < 2; png++) {
+    CFStringRef group = png ? kCGImagePropertyPNGDictionary : kCGImagePropertyGIFDictionary;
+    NSString *key = (__bridge NSString *)group, *what = png ? @"APNG" : @"GIF";
+    NSData *file = written(png ? CFSTR("public.png") : CFSTR("com.compuserve.gif"), frames, @{key : @{@"LoopCount" : @4}}, @{key : @{@"DelayTime" : @0.25}});
+    CGImageSourceRef in = CGImageSourceCreateWithData((__bridge CFDataRef)file ?: (__bridge CFDataRef)[NSData data], NULL);
+    CHECK(CGImageSourceGetCount(in) == 3, "written animation", "%s: %zu frames, %lu bytes", what.UTF8String, CGImageSourceGetCount(in), file.length);
+    NSDictionary *common = CFBridgingRelease(CGImageSourceCopyProperties(in, NULL)), *own = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(in, 1, NULL));
+    CHECK([common[key][@"LoopCount"] intValue] == 4 && fabs([own[key][@"UnclampedDelayTime"] doubleValue] - 0.25) < 1e-6, "its loops and delays", "%s", [NSString stringWithFormat:@"%@ %@", common, own].UTF8String);
+    CGImageRef a = CGImageSourceCreateImageAtIndex(in, 0, NULL), b = CGImageSourceCreateImageAtIndex(in, 1, NULL), c = CGImageSourceCreateImageAtIndex(in, 2, NULL);
+    PIXEL(pixel(a, 2, 2), 255, 0, 0, 255, 0, "frame 1, left");
+    PIXEL(pixel(a, 38, 2), 0, 0, 255, 255, 0, "frame 1, right");
+    PIXEL(pixel(b, 1, 18), 7, 242, 128, 255, png ? 1 : 16, "frame 2, of 800 colours");
+    PIXEL(pixel(b, 38, 1), 248, 13, 128, 255, png ? 1 : 16, "frame 2, of 800 colours");
+    PIXEL(pixel(c, 2, 2), 0, 255, 0, 255, 0, "frame 3, left");
+    PIXEL(pixel(c, 38, 2), 0, 0, 0, 0, 0, "frame 3, nothing there");
+    CGImageRelease(a), CGImageRelease(b), CGImageRelease(c);
+    CFRelease(in);
+  }
+
+  CGContextRef noise = bitmap(64, 64);
+  uint32_t seed = 1;
+  for (int i = 0; i < 4096; i++) {
+    seed = seed * 1103515245 + 12345;
+    CGContextSetRGBFillColor(noise, i < 64 ? 1 : (seed >> 16 & 255) / 255.0, i < 64 ? 0 : (seed >> 8 & 255) / 255.0, i < 4032 ? 0 : 1, 1);
+    CGContextFillRect(noise, CGRectMake(i % 64, 63 - i / 64, 1, 1));
+  }
+  CGImageRef noisy = CGBitmapContextCreateImage(noise);
+  NSData *whole = UIImagePNGRepresentation([UIImage imageWithCGImage:noisy]);
+  CGImageRelease(noisy);
+  CGContextRelease(noise);
+  CGImageSourceRef growing = CGImageSourceCreateIncremental(NULL);
+  CGImageSourceUpdateData(growing, (__bridge CFDataRef)[whole subdataWithRange:NSMakeRange(0, 33)], false);
+  NSDictionary *early = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(growing, 0, NULL));
+  CHECK([early[@"PixelWidth"] intValue] == 64 && [early[@"PixelHeight"] intValue] == 64, "the size from the first bytes", "%s", early.description.UTF8String);
+  CGImageSourceUpdateData(growing, (__bridge CFDataRef)[whole subdataWithRange:NSMakeRange(0, whole.length / 2)], false);
+  CHECK(CGImageSourceGetStatus(growing) == kCGImageStatusIncomplete, "half a file", "status %d", CGImageSourceGetStatus(growing));
+  CGImageRef half = CGImageSourceCreateImageAtIndex(growing, 0, NULL);
+  CHECK(CGImageGetWidth(half) == 64 && CGImageGetHeight(half) == 64, "is a whole picture", "%zu x %zu", CGImageGetWidth(half), CGImageGetHeight(half));
+  PIXEL(pixel(half, 38, 0), 255, 0, 0, 255, 0, "with what is there");
+  PIXEL(pixel(half, 38, 63), 0, 0, 0, 0, 0, "and nothing below");
+  CGImageRelease(half);
+  CGImageSourceUpdateData(growing, (__bridge CFDataRef)whole, true);
+  half = CGImageSourceCreateImageAtIndex(growing, 0, NULL);
+  Px last = pixel(half, 38, 63);
+  CHECK(last.b == 255 && last.a == 255, "until the rest comes", "%d %d", last.b, last.a);
+  CHECK(CGImageSourceGetStatus(growing) == kCGImageStatusComplete, "all of the file", "status %d", CGImageSourceGetStatus(growing));
+  CGImageRelease(half);
+  CFRelease(growing);
+}
+
 void filters(void) {
   CGImageRef image = halves();
   core_image(image);
   v_image(image);
+  animations(image);
   CGImageRelease(image);
   NSValue *box = @(CGRectMake(1, 2, 3, 4)), *insets = @(UIEdgeInsetsMake(1, 2, 3, 4));
   RECT(box.CGRectValue, 1, 2, 3, 4, 0, "a boxed rectangle");

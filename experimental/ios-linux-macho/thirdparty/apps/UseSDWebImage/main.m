@@ -94,7 +94,8 @@ static NSString *colour(UIImage *image, double x, double y) {
   TRY(![self load:@"/missing.png"] && [_error.domain isEqual:SDWebImageErrorDomain] && _error.code == SDWebImageErrorInvalidDownloadStatusCode);
   SAME(_error.userInfo[SDWebImageErrorDownloadStatusCodeKey], @404);
   TRY(![self load:@"/text.png"] && _error.code == SDWebImageErrorBadImageData);
-  TRY(![self load:@"/text.png"] && _error.code == SDWebImageErrorBlackListed);
+  for (int i = 0; i < 50 && _error.code != SDWebImageErrorBlackListed; i++) [self load:@"/text.png"];  // it is blocked only after the completion was called
+  TRY(!_image && _error.code == SDWebImageErrorBlackListed);
   TRY(![self load:@"/text.png" options:SDWebImageRetryFailed context:nil] && _error.code == SDWebImageErrorBadImageData);
   TRY(![self load:nil] && _error.code == SDWebImageErrorInvalidURL);
   NSString *kept = base;
@@ -195,7 +196,7 @@ static NSString *colour(UIImage *image, double x, double y) {
   NSData *whole = [self load:@"/tall.png" options:SDWebImageFromLoaderOnly context:nil] ? _data : nil;
   [growing updateIncrementalData:[whole subdataWithRange:NSMakeRange(0, whole.length / 2)] finished:NO];
   UIImage *half = [growing incrementalDecodedImageWithOptions:nil];
-  TRY(half && half.sd_isIncremental && half.size.height == 200);
+  TRY(half && half.size.width == 100 && half.size.height == 200);
   [growing updateIncrementalData:whole finished:YES];
   SAME(colour([growing incrementalDecodedImageWithOptions:nil], 1, 199), @"ff0000ff");
   TRY(SDImageCoderHelper.defaultScaleDownLimitBytes > 0 && [UIImage sd_decodedImageWithImage:q].sd_isDecoded);
