@@ -86,6 +86,12 @@ static void hierarchy(void) {
   CHECK([[Calls take] containsString:@"c.didWindow"] && c.window == window, "the whole tree enters", "no");
   [p removeFromSuperview];
   [Calls take];
+  @autoreleasepool {
+    UIView *going = [UIView new];
+    [going addSubview:c];
+    [Calls take];
+  }
+  CHECK([[Calls take] hasPrefix:@"c.willSuper(nil)"] && !c.superview, "the end of a superview", "nobody was told");
 
   UIView *a = plain(0, 0, 1, 1), *b = plain(0, 0, 1, 1), *d = plain(0, 0, 1, 1), *e = plain(0, 0, 1, 1);
   UIView *q = plain(0, 0, 10, 10);

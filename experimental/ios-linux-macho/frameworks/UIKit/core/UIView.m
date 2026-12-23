@@ -170,7 +170,10 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
   apx_gap("-[UIView encodeWithCoder:]");
 }
 - (void)dealloc {
-  for (UIView *s in _subviews) {
+  for (UIView *s in [_subviews copy]) {
+    // Views that watch the one they are in, or have a timer, end that here: it still is their superview.
+    if (s->_superview == self) [s willMoveToSuperview:nil];
+    if (s->_superview != self) continue;
     s->_superview = nil;
     if (s->_window) [s _apxSetWindow:nil];
   }
