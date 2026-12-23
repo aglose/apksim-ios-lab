@@ -20,8 +20,10 @@ void check_strings(void) {
   RANGE([@"hello" rangeOfString:@"lo" options:NSAnchoredSearch | NSBackwardsSearch], 3, 2);
   RANGE([@"cafe\u0301 x" rangeOfString:@"é"], 3, 2);
   RANGE([@"abc123" rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]], 3, 1);
-  CHECK([@"hello" hasPrefix:@"he"] && [@"hello" hasSuffix:@"lo"] && ![@"hello" hasPrefix:@""] && [@"hello" containsString:@"ell"]);
-  CHECK([@"Hello World" localizedCaseInsensitiveContainsString:@"WORLD"] && [@"Café" localizedStandardContainsString:@"cafe"]);
+  CHECK([@"hello" hasPrefix:@"he"] && [@"hello" hasSuffix:@"lo"] && ![@"hello" hasPrefix:@""] &&
+        [@"hello" containsString:@"ell"]);
+  CHECK([@"Hello World" localizedCaseInsensitiveContainsString:@"WORLD"] &&
+        [@"Café" localizedStandardContainsString:@"cafe"]);
   INT([@"a" compare:@"b"], NSOrderedAscending);
   INT([@"B" caseInsensitiveCompare:@"b"], NSOrderedSame);
   INT([@"file10" compare:@"file9" options:NSNumericSearch], NSOrderedDescending);
@@ -34,12 +36,21 @@ void check_strings(void) {
   SAME(@"Straße".uppercaseString, @"STRASSE");
   SAME(@"ÀÉ".lowercaseString, @"àé");
   SAME(@"hello big-world it's".capitalizedString, @"Hello Big-World It's");
+  NSLocale *turkish = [NSLocale localeWithLocaleIdentifier:@"tr_TR"], *dutch = [NSLocale localeWithLocaleIdentifier:@"nl_NL"];
+  SAME([@"istanbul ılık" uppercaseStringWithLocale:turkish], @"\u0130STANBUL ILIK");
+  SAME([@"\u0130STANBUL ILIK" lowercaseStringWithLocale:turkish], @"istanbul ılık");
+  SAME([@"izmir DIŞ" capitalizedStringWithLocale:turkish], @"\u0130zmir Dış");
+  SAME([@"istanbul" uppercaseStringWithLocale:nil], @"ISTANBUL");
+  SAME([@"ijmuiden" capitalizedStringWithLocale:dutch], @"IJmuiden");
+  SAME(@"ΟΔΟΣ ΣΑΣ".lowercaseString, @"οδος σας");
   SAME([@"a,b,,c" componentsSeparatedByString:@","], @[ @"a", @"b", @"", @"c" ]);
   SAME([@"" componentsSeparatedByString:@","], @[ @"" ]);
   SAME([@"a b\tc" componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet], @[ @"a", @"b", @"c" ]);
   SAME([@"  x y \n" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet], @"x y");
   SAME([@"aXbXc" stringByReplacingOccurrencesOfString:@"X" withString:@"--"], @"a--b--c");
-  SAME([@"aXbxc" stringByReplacingOccurrencesOfString:@"x" withString:@"" options:NSCaseInsensitiveSearch range:NSMakeRange(0, 5)], @"abc");
+  SAME([@"aXbxc" stringByReplacingOccurrencesOfString:@"x" withString:@"" options:NSCaseInsensitiveSearch
+                                                range:NSMakeRange(0, 5)],
+       @"abc");
   SAME([@"hello" stringByReplacingCharactersInRange:NSMakeRange(0, 1) withString:@"J"], @"Jello");
   SAME([@"ab" stringByPaddingToLength:5 withString:@"xy" startingAtIndex:1], @"abyxy");
   SAME([@"abcdef" stringByPaddingToLength:3 withString:@" " startingAtIndex:0], @"abc");
@@ -51,7 +62,8 @@ void check_strings(void) {
   REAL(@"3.25e2x".doubleValue, 325);
   REAL(@".5".floatValue, 0.5);
   REAL(@"abc".doubleValue, 0);
-  CHECK(@"YES".boolValue && @"true".boolValue && @"1".boolValue && @"-0012".boolValue && !@"no".boolValue && !@"0".boolValue && !@"".boolValue);
+  CHECK(@"YES".boolValue && @"true".boolValue && @"1".boolValue && @"-0012".boolValue && !@"no".boolValue &&
+        !@"0".boolValue && !@"".boolValue);
   SAME(@"/a/b/c.tar.gz".lastPathComponent, @"c.tar.gz");
   SAME(@"/a/b/c.tar.gz".pathExtension, @"gz");
   SAME(@"/a/b/c.tar.gz".stringByDeletingPathExtension, @"/a/b/c.tar");
@@ -76,12 +88,16 @@ void check_strings(void) {
   THROWS(NSRangeException, [m insertString:@"y" atIndex:2]);
   THROWS(NSInvalidArgumentException, [m appendString:(id _Nonnull)nil]);
   NSMutableArray *found = [NSMutableArray array];
-  [@"One, two three" enumerateSubstringsInRange:NSMakeRange(0, 14) options:NSStringEnumerationByWords
-                                     usingBlock:^(NSString *s, NSRange r, NSRange e, BOOL *stop) { [found addObject:s]; }];
+  [@"One, two three"
+      enumerateSubstringsInRange:NSMakeRange(0, 14)
+                         options:NSStringEnumerationByWords
+                      usingBlock:^(NSString *s, NSRange r, NSRange e, BOOL *stop) { [found addObject:s]; }];
   SAME(found, @[ @"One", @"two", @"three" ]);
   [found removeAllObjects];
-  [@"e\u0301\U0001F468\u200D\U0001F469x" enumerateSubstringsInRange:NSMakeRange(0, 8) options:NSStringEnumerationByComposedCharacterSequences
-                                     usingBlock:^(NSString *s, NSRange r, NSRange e, BOOL *stop) { [found addObject:@(r.length)]; }];
+  [@"e\u0301\U0001F468\u200D\U0001F469x"
+      enumerateSubstringsInRange:NSMakeRange(0, 8)
+                         options:NSStringEnumerationByComposedCharacterSequences
+                      usingBlock:^(NSString *s, NSRange r, NSRange e, BOOL *stop) { [found addObject:@(r.length)]; }];
   SAME(found, @[ @2, @5, @1 ]);
   [found removeAllObjects];
   [@"a\nb\r\nc" enumerateLinesUsingBlock:^(NSString *line, BOOL *stop) { [found addObject:line]; }];
@@ -93,7 +109,8 @@ void check_strings(void) {
   SAME(@"\uFB01".precomposedStringWithCompatibilityMapping, @"fi");
   SAME([@"Ünï" stringByFoldingWithOptions:NSDiacriticInsensitiveSearch | NSCaseInsensitiveSearch locale:nil], @"uni");
   SAME([@"Ünï" stringByApplyingTransform:NSStringTransformStripDiacritics reverse:NO], @"Uni");
-  SAME([@"a b&c/ü" stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet], @"a%20b&c/%C3%BC");
+  SAME([@"a b&c/ü" stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet],
+       @"a%20b&c/%C3%BC");
   SAME(@"a%20b%C3%BC".stringByRemovingPercentEncoding, @"a bü");
   SAME(@"%zz".stringByRemovingPercentEncoding, nil);
   SAME([@"ü" dataUsingEncoding:NSUTF8StringEncoding], [NSData dataWithBytes:"\xC3\xBC" length:2]);
@@ -101,7 +118,8 @@ void check_strings(void) {
   SAME([@"ü" dataUsingEncoding:NSASCIIStringEncoding], nil);
   INT([@"ab" dataUsingEncoding:NSUTF16StringEncoding].length, 6);
   SAME([[NSString alloc] initWithData:[NSData dataWithBytes:"\xff" length:1] encoding:NSUTF8StringEncoding], nil);
-  SAME([[NSString alloc] initWithBytes:"a\0b" length:3 encoding:NSUTF8StringEncoding], ([NSString stringWithFormat:@"a%Cb", (unichar)0]));
+  SAME([[NSString alloc] initWithBytes:"a\0b" length:3 encoding:NSUTF8StringEncoding],
+       ([NSString stringWithFormat:@"a%Cb", (unichar)0]));
   SAME(([[NSString alloc] initWithCharacters:(unichar[]){0x48, 0x69} length:2]), @"Hi");
   SAME([@"abc" commonPrefixWithString:@"abd" options:0], @"ab");
   THROWS(NSInvalidArgumentException, [[NSString alloc] initWithUTF8String:(const char *_Nonnull)NULL]);
@@ -109,7 +127,8 @@ void check_strings(void) {
 void check_format(void) {
   SAME(F(@"%d %i %u %ld %lu %lld %zd", -1, 2, 3u, -4L, 5UL, -6LL, (ssize_t)7), @"-1 2 3 -4 5 -6 7");
   SAME(F(@"%x %X %o %#x %05d|%-5d|%+d|% d", 255, 255, 8, 255, 42, 42, 42, 42), @"ff FF 10 0xff 00042|42   |+42| 42");
-  SAME(F(@"%f %.2f %e %g %g %10.3f|", 1.5, 2.005, 12345.678, 0.0001, 1e10, 3.14159), @"1.500000 2.00 1.234568e+04 0.0001 1e+10      3.142|");
+  SAME(F(@"%f %.2f %e %g %g %10.3f|", 1.5, 2.005, 12345.678, 0.0001, 1e10, 3.14159),
+       @"1.500000 2.00 1.234568e+04 0.0001 1e+10      3.142|");
   SAME(F(@"%s %c %C %%", "utf", 'x', (unichar)0xe9), @"utf x é %");
   SAME(F(@"%@ %@ %@", @"s", @5, nil), @"s 5 (null)");
   SAME(F(@"%5@|%-5@|%.2@", @"ab", @"ab", @"abcd"), @"   ab|ab   |ab");
@@ -125,11 +144,15 @@ void check_format(void) {
   SAME(F(@"%@", (@[ @"a", @"b c", @1 ])), @"(\n    a,\n    \"b c\",\n    1\n)");
   SAME(F(@"%@", @{@"k" : @"v"}), @"{\n    k = v;\n}");
   SAME(F(@"%@", @[ @[ @1 ] ]), @"(\n        (\n        1\n    )\n)");
-  SAME(F(@"%@", @{@"k" : @{@"x" : @[ @1.5, @"é\"" ]}}),
-       @"{\n    k =     {\n        x =         (\n            \"1.5\",\n            \"\\U00e9\\\"\"\n        );\n    };\n}");
+  SAME(F(
+           @"%@",
+           @{@"k" : @{@"x" : @[ @1.5, @"é\"" ]}}),
+       @"{\n    k =     {\n        x =         (\n            \"1.5\",\n            \"\\U00e9\\\"\"\n        );\n    "
+       @"};\n}");
   SAME(([NSString localizedStringWithFormat:@"%d", 1234]), @"1,234");
   SAME(F(@"%@", [NSNull null]), @"<null>");
-  SAME(([[NSString alloc] initWithFormat:@"%d" locale:[NSLocale localeWithLocaleIdentifier:@"en_US"], 1234567]), @"1,234,567");
+  SAME(([[NSString alloc] initWithFormat:@"%d" locale:[NSLocale localeWithLocaleIdentifier:@"en_US"], 1234567]),
+       @"1,234,567");
 }
 void check_numbers(void) {
   SAME(@1, @1.0);
@@ -137,8 +160,9 @@ void check_numbers(void) {
   CHECK(@YES == @YES && [@YES isEqual:@1] && (id)@YES == (id)kCFBooleanTrue);
   SAME(@YES.description, @"1");
   SAME(NSStringFromClass([@YES class]), @"__NSCFBoolean");
-  CHECK(!strcmp(@YES.objCType, "c") && !strcmp(@(1).objCType, "i") && !strcmp(@(1.5).objCType, "d") && !strcmp(@(1L).objCType, "q") &&
-        !strcmp(@(1.5f).objCType, "f") && !strcmp([NSNumber numberWithUnsignedInt:1].objCType, "q"));
+  CHECK(!strcmp(@YES.objCType, "c") && !strcmp(@(1).objCType, "i") && !strcmp(@(1.5).objCType, "d") &&
+        !strcmp(@(1L).objCType, "q") && !strcmp(@(1.5f).objCType, "f") &&
+        !strcmp([NSNumber numberWithUnsignedInt:1].objCType, "q"));
   SAME(@(0.1).stringValue, @"0.1");
   SAME(@(0.1f).stringValue, @"0.1");
   SAME(@(1e20).stringValue, @"1e+20");
@@ -169,5 +193,6 @@ void check_numbers(void) {
   struct { int a; double b; } s = {1, 2}, t = {0, 0};
   [[NSValue valueWithBytes:&s objCType:@encode(typeof(s))] getValue:&t];
   CHECK(t.a == 1 && t.b == 2);
-  CHECK([NSValue valueWithPointer:&s].pointerValue == &s && [NSValue valueWithNonretainedObject:v].nonretainedObjectValue == v);
+  CHECK([NSValue valueWithPointer:&s].pointerValue == &s &&
+        [NSValue valueWithNonretainedObject:v].nonretainedObjectValue == v);
 }

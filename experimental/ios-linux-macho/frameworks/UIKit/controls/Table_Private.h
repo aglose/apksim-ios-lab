@@ -69,6 +69,9 @@ double apx_content_height(UIView *content, UIView *configured, double width);
 - (void)_apxLayoutIndex;
 - (void)_apxReloadIndex;
 @end
+@interface UITableView (ApxMenus)  // TableMenus.m
+- (void)_apxSetUpMenus;
+@end
 
 @interface UITableView (ApxCells)
 - (void)_apxSignTapped:(UITableViewCell *)cell;       // the minus or plus in front of a row being edited

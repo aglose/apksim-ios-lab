@@ -31,13 +31,15 @@ static void responders(void) {
   UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
   [stage addSubview:v];
   UIViewController *root = window.rootViewController;
-  CHECK(v.nextResponder == stage && stage.nextResponder == root.view && root.view.nextResponder == root, "chain of views",
-        "wrong");
-  CHECK(root.nextResponder == window, "a root controller's next responder", "%s", object_getClassName(root.nextResponder));
+  CHECK(v.nextResponder == stage && stage.nextResponder == root.view && root.view.nextResponder == root,
+        "chain of views", "wrong");
+  CHECK(root.nextResponder == window, "a root controller's next responder", "%s",
+        object_getClassName(root.nextResponder));
   UIApplication *app = [UIApplication sharedApplication];
   UIResponder *r = window.nextResponder;
   if (r != app) r = r.nextResponder;  // the scene
-  CHECK(r == app && app.nextResponder == (id)app.delegate, "the chain ends at the delegate", "%s", object_getClassName(r));
+  CHECK(r == app && app.nextResponder == (id)app.delegate, "the chain ends at the delegate", "%s",
+        object_getClassName(r));
 
   Field *a = [[Field alloc] initWithFrame:CGRectZero], *b = [[Field alloc] initWithFrame:CGRectZero];
   a.name = @"a";
@@ -79,7 +81,8 @@ static void controls(void) {
   SAME([Calls take], @"none one5", "sendActionsForControlEvents:");
   [c sendActionsForControlEvents:UIControlEventValueChanged];
   SAME([Calls take], @"one5 two", "several targets");
-  SAME([c actionsForTarget:t forControlEvent:UIControlEventTouchUpInside], (@[ @"none", @"one:" ]), "actionsForTarget:");
+  SAME([c actionsForTarget:t forControlEvent:UIControlEventTouchUpInside], (@[ @"none", @"one:" ]),
+       "actionsForTarget:");
   CHECK([c actionsForTarget:t forControlEvent:UIControlEventTouchDown] == nil, "no actions", "not nil");
   CHECK(c.allTargets.count == 1 && c.allControlEvents == (UIControlEventTouchUpInside | UIControlEventValueChanged),
         "allTargets and allControlEvents", "%lx", (unsigned long)c.allControlEvents);
@@ -89,8 +92,10 @@ static void controls(void) {
   [c removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
   [c sendActionsForControlEvents:UIControlEventAllEvents];
   SAME([Calls take], @"", "removing everything");
-  UIAction *a = [UIAction actionWithTitle:@"" image:nil identifier:@"x" handler:^(UIAction *x) { [Calls add:@"block"]; }];
-  UIAction *b = [UIAction actionWithTitle:@"" image:nil identifier:@"x" handler:^(UIAction *x) { [Calls add:@"block2"]; }];
+  UIAction *a = [UIAction actionWithTitle:@"" image:nil identifier:@"x"
+                                  handler:^(UIAction *x) { [Calls add:@"block"]; }];
+  UIAction *b = [UIAction actionWithTitle:@"" image:nil identifier:@"x"
+                                  handler:^(UIAction *x) { [Calls add:@"block2"]; }];
   [c addAction:a forControlEvents:UIControlEventTouchDown];
   [c addAction:b forControlEvents:UIControlEventTouchDown];
   [c sendActionsForControlEvents:UIControlEventTouchDown];
@@ -140,11 +145,12 @@ static void device(void) {
   UIDevice *d = [UIDevice currentDevice];
   SAME(d.model, @"iPhone", "UIDevice.model");
   SAME(d.systemName, @"iOS", "UIDevice.systemName");
-  CHECK(d.systemVersion.integerValue >= 15 && d.userInterfaceIdiom == UIUserInterfaceIdiomPhone && d.identifierForVendor,
-        "UIDevice", "%s", d.systemVersion.UTF8String);
+  CHECK(
+      d.systemVersion.integerValue >= 15 && d.userInterfaceIdiom == UIUserInterfaceIdiomPhone && d.identifierForVendor,
+      "UIDevice", "%s", d.systemVersion.UTF8String);
   UIApplication *app = [UIApplication sharedApplication];
-  CHECK(app.applicationState == UIApplicationStateActive && [app.delegate respondsToSelector:@selector(window)], "UIApplication",
-        "%ld", (long)app.applicationState);
+  CHECK(app.applicationState == UIApplicationStateActive && [app.delegate respondsToSelector:@selector(window)],
+        "UIApplication", "%ld", (long)app.applicationState);
   CHECK([app canOpenURL:[NSURL URLWithString:@"checkcore://x"]], "canOpenURL: of its own scheme", "NO");
   UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithExpirationHandler:nil];
   CHECK(task != UIBackgroundTaskInvalid, "beginBackgroundTask", "invalid");
@@ -165,7 +171,8 @@ static void device(void) {
 static void accessibility(void) {
   UIView *v = [[UIView alloc] initWithFrame:CGRectMake(10, 20, 30, 40)];
   [stage addSubview:v];
-  CHECK(!v.isAccessibilityElement && v.accessibilityLabel == nil && v.accessibilityTraits == 0, "a plain view", "wrong");
+  CHECK(!v.isAccessibilityElement && v.accessibilityLabel == nil && v.accessibilityTraits == 0, "a plain view",
+        "wrong");
   RECT(v.accessibilityFrame, 10, 20, 30, 40, "accessibilityFrame");
   v.accessibilityIdentifier = @"id";
   v.accessibilityLabel = @"label";
@@ -174,14 +181,16 @@ static void accessibility(void) {
   UILabel *l = [UILabel new];
   l.text = @"text";
   SAME(l.accessibilityLabel, @"text", "a label's label is its text");
-  CHECK(l.isAccessibilityElement && l.accessibilityTraits & UIAccessibilityTraitStaticText, "a label's traits", "wrong");
+  CHECK(l.isAccessibilityElement && l.accessibilityTraits & UIAccessibilityTraitStaticText, "a label's traits",
+        "wrong");
   UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
   CHECK(b.isAccessibilityElement && b.accessibilityTraits & UIAccessibilityTraitButton, "a button's traits", "wrong");
   UIAccessibilityElement *e = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:v];
   e.accessibilityFrameInContainerSpace = CGRectMake(1, 2, 3, 4);
   RECT(e.accessibilityFrame, 11, 22, 3, 4, "accessibilityFrameInContainerSpace");
   v.accessibilityElements = @[ e ];
-  CHECK(v.accessibilityElementCount == 1 && [v accessibilityElementAtIndex:0] == e && [v indexOfAccessibilityElement:e] == 0,
+  CHECK(v.accessibilityElementCount == 1 && [v accessibilityElementAtIndex:0] == e &&
+            [v indexOfAccessibilityElement:e] == 0,
         "accessibilityElements", "wrong");
 }
 

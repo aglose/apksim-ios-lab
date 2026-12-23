@@ -23,7 +23,8 @@ UIKIT_EXTERN UIPasteboardName const UIPasteboardNameGeneral;
 @property(readonly, nonatomic) NSInteger numberOfItems;
 @property(nonatomic, copy) NSArray<NSDictionary<NSString *, id> *> *items;
 - (void)addItems:(NSArray<NSDictionary<NSString *, id> *> *)items;
-- (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items options:(NSDictionary<UIPasteboardOption, id> *)options;
+- (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items
+         options:(NSDictionary<UIPasteboardOption, id> *)options;
 @property(nonatomic, copy) NSString *string;
 @property(nonatomic, copy) NSArray<NSString *> *strings;
 @property(nonatomic, copy) NSURL *URL;

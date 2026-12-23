@@ -284,10 +284,15 @@ void CheckState(void) {
   EQI(a.response.statusCode, 200);
   EQ(a.text, @"welcome");
   EQ(login.log, (@[@"HTTPBasic Check 0"]));
-  EQ([get(s, @"/echo").json[@"headers"][@"authorization"] substringToIndex:6], @"Basic ");  // unasked, once it was good
-  r = request(@"/echo", @"GET", nil);
-  [r setValue:@"Bearer x" forHTTPHeaderField:@"Authorization"];
-  EQ(get(s, r).json[@"headers"][@"authorization"], @"Bearer x");
+  // From then on it is sent along, but not in the place of the app's own header, whose refusal is not the credential's.
+  EQ(get(s, @"/authorization").text, @"Basic dXNlcjpwYTpzcw==");
+  NSMutableURLRequest *bearer = request(@"/authorization", @"GET", nil);
+  [bearer setValue:@"Bearer t0ken" forHTTPHeaderField:@"Authorization"];
+  EQ(get(s, bearer).text, @"Bearer t0ken");
+  bearer.URL = at(@"/bearer");
+  EQI(get(s, bearer).response.statusCode, 401);
+  EQ(get(s, @"/authorization").text, @"Basic dXNlcjpwYTpzcw==");
+  EQI(login.log.count, 1);
   login.credential = [NSURLCredential credentialWithUser:@"user" password:@"secret" persistence:NSURLCredentialPersistenceNone];
   EQ(get(s, @"/digest").text, @"digested");
   EQ(login.log.lastObject, @"HTTPDigest Digest realm 0");

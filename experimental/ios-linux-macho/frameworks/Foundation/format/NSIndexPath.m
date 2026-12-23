@@ -24,7 +24,8 @@
   return [self initWithIndexes:d.bytes length:d.length / sizeof(NSUInteger)];
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
-  [coder encodeObject:[NSData dataWithBytes:_more ? _more : _two length:_length * sizeof(NSUInteger)] forKey:@"APXIndexes"];
+  [coder encodeObject:[NSData dataWithBytes:_more ? _more : _two length:_length * sizeof(NSUInteger)]
+               forKey:@"APXIndexes"];
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 
@@ -34,7 +35,8 @@
 }
 - (void)getIndexes:(NSUInteger *)indexes range:(NSRange)range {
   if (range.location > _length || range.length > _length - range.location)
-    APXRaise(NSRangeException, @"*** %@: range %@ beyond bounds (%lu)", APXMethodName(self, _cmd), NSStringFromRange(range), _length);
+    APXRaise(NSRangeException, @"*** %@: range %@ beyond bounds (%lu)", APXMethodName(self, _cmd),
+             NSStringFromRange(range), _length);
   memcpy(indexes, (_more ? _more : _two) + range.location, range.length * sizeof(NSUInteger));
 }
 - (void)getIndexes:(NSUInteger *)indexes { [self getIndexes:indexes range:NSMakeRange(0, _length)]; }
@@ -58,7 +60,8 @@
   if (object == self) return YES;
   if (![object isKindOfClass:[NSIndexPath class]]) return NO;
   NSIndexPath *o = object;
-  return o->_length == _length && !memcmp(o->_more ? o->_more : o->_two, _more ? _more : _two, _length * sizeof(NSUInteger));
+  return o->_length == _length &&
+         !memcmp(o->_more ? o->_more : o->_two, _more ? _more : _two, _length * sizeof(NSUInteger));
 }
 - (NSUInteger)hash {
   NSUInteger h = _length;
@@ -73,10 +76,12 @@
 
 - (NSUInteger)apx_position:(NSUInteger)i {
   if (_length != 2)
-    APXRaise(NSInternalInconsistencyException,
-             @"Invalid index path for use with UITableView. Index paths passed to table view must contain exactly two indices "
-             @"specifying the section and row. Please use the category on NSIndexPath in NSIndexPath+UIKitAdditions.h if "
-             @"possible.");
+    APXRaise(
+        NSInternalInconsistencyException,
+        @"Invalid index path for use with UITableView. Index paths passed to table view must contain exactly two "
+        @"indices "
+        @"specifying the section and row. Please use the category on NSIndexPath in NSIndexPath+UIKitAdditions.h if "
+        @"possible.");
   return _two[i];
 }
 @end

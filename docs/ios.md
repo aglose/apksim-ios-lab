@@ -10,8 +10,9 @@ apksim MyApp.ipa
 apksim compat MyApp.ipa
 ```
 
-iOS app execution is **macOS-only**. On Linux, `apksim compat` inspects iOS bundles locally, and `apksim serve`
-can catalog and upload iOS builds so macOS visitors run them locally via `apksim beam`.
+iOS apps run on macOS. On Linux, `apksim compat` inspects iOS bundles, `apksim serve` can catalog and upload iOS
+builds so macOS visitors run them locally via `apksim beam`, and an experimental runner executes one kind of app:
+unencrypted `arm64` builds written in Objective-C with UIKit ([below](#objective-c-apps-on-linux-experimental)).
 
 ## Two macOS backends
 
@@ -151,11 +152,37 @@ runtime, so existing tools work unchanged:
   `drive.py`, `ctl.py`, `mcp.py`, and `apksim serve` stack against synthetic `.ipa` / `.app.zip` / `.app`
   fixtures (`scripts/ios-e2e-check.py` and `scripts/ios-compat-check.py`).
 
+## Objective-C apps on Linux (experimental)
+
+`experimental/ios-linux-macho` runs an unencrypted `arm64` `.ipa` in an ordinary Linux container, without a Mac, a
+virtual machine or anything of Apple's: it loads the app's own machine code and gives it an Objective-C runtime,
+Foundation, UIKit and smaller frameworks written for apksim. It is made for CI. The control protocol is the same, so
+every tool here works with it:
+
+```bash
+docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
+docker run --rm -p 127.0.0.1:7600:7600 -v "$PWD:/w" apksim-ios-linux --control 7600 --control-bind 0.0.0.0 /w/MyApp.ipa
+
+# Or in place of the Mac runners, on an arm64 Linux machine that has the image's /opt/apksim-ios-linux:
+export APKSIM_IOS_RUNNER=/opt/apksim-ios-linux/apksim-ios-linux
+apksim MyApp.ipa            # also crawl.py, mcp.py, ctl.py, drive.py
+apksim serve --apps ./builds
+```
+
+- **Refused at start, with the reason:** apps with Swift or SwiftUI code, encrypted App Store builds, simulator builds.
+- **Not there:** OpenGL ES, Metal, WebKit pages, maps, video. The first use of anything missing is logged as
+  `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
+  the app.
+- UIKit is imitated from its documented behaviour, and the font is Inter, not San Francisco: compare screenshots with
+  others from this runner, not with an iPhone's.
+
+Its [README](../experimental/ios-linux-macho/README.md) has the options, exit statuses and design.
+
 ## Limitations
 
-- **macOS required for real execution:** Neither CoreSimulator nor UIKitForMac runs on Linux. Linux hosts can
-  run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam` clients, and run protocol tests
-  against `scripts/ios_mock_runner.py`.
+- **macOS for most apps:** neither CoreSimulator nor UIKitForMac runs on Linux, and the Linux runner above takes only
+  Objective-C apps. Linux hosts can also run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam`
+  clients, and run protocol tests against `scripts/ios_mock_runner.py`.
 - **No FairPlay-encrypted App Store `.ipa` files:** Binaries with `LC_ENCRYPTION_INFO(_64)` `cryptid != 0`
   cannot be decrypted or re-signed and are rejected by `apksim compat` and both runners.
 - **UIKitForMac scope:** Requires Apple Silicon (`arm64`) macOS and an unencrypted `arm64` `iphoneos` binary.

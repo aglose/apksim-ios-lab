@@ -998,7 +998,7 @@ static NSString *originOf(NSURL *u) {
   if (only) return APXURLError(NSURLErrorResourceUnavailable, url);
   NSDictionary *had = [cached.response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)cached.response).allHeaderFields : nil;
   _revalidating = had[@"ETag"] || had[@"Last-Modified"] ? cached : nil;
-  // What the app itself put into the header goes first.
+  // An Authorization header of the app's own goes out as it is.
   _credential = [request valueForHTTPHeaderField:@"Authorization"] ? nil : [_session _credentialForOrigin:originOf(url)];
   _space = _credential ? [[NSURLProtectionSpace alloc] initWithHost:url.host port:[self _apxPortOf:url] protocol:url.scheme realm:nil
                                                authenticationMethod:NSURLAuthenticationMethodHTTPBasic] : nil;
@@ -1217,10 +1217,10 @@ static NSString *originOf(NSURL *u) {
     if (digest) [spaces insertObject:s atIndex:0];  // the stronger one first
     else [spaces addObject:s];
   }
+  if (_credential) [_session _setCredential:nil forOrigin:originOf(url)];  // otherwise something else was refused
   if (_credential && !_guessed) _failures++;
   if (_guessed) _credential = nil;
   _guessed = NO;
-  [_session _setCredential:nil forOrigin:originOf(url)];
   for (NSURLProtectionSpace *space in spaces) {
     NSURLCredential *proposed = nil;
     if (url.user.length) proposed = [NSURLCredential credentialWithUser:url.user.stringByRemovingPercentEncoding ?: url.user

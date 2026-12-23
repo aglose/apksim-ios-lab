@@ -1,8 +1,26 @@
 #import "DateSkeleton.h"
 
-typedef NS_ENUM(int, Names) { nEra, nLongEra, nMonth, nShortMonth, nTinyMonth, nAloneMonth, nShortAloneMonth, nTinyAloneMonth,
-  nDay, nShortDay, nTinyDay, nAloneDay, nShortAloneDay, nTinyAloneDay, nQuarter, nShortQuarter, nAloneQuarter,
-  nShortAloneQuarter, nCount };
+typedef NS_ENUM(int, Names) {
+  nEra,
+  nLongEra,
+  nMonth,
+  nShortMonth,
+  nTinyMonth,
+  nAloneMonth,
+  nShortAloneMonth,
+  nTinyAloneMonth,
+  nDay,
+  nShortDay,
+  nTinyDay,
+  nAloneDay,
+  nShortAloneDay,
+  nTinyAloneDay,
+  nQuarter,
+  nShortQuarter,
+  nAloneQuarter,
+  nShortAloneQuarter,
+  nCount
+};
 static const struct { const char *key; int first, count; } names_info[nCount] = {
     {"E.a", 0, 2}, {"E.w", 0, 2}, {"M.fw", 1, 12}, {"M.fa", 1, 12}, {"M.fn", 1, 12}, {"M.sw", 1, 12}, {"M.sa", 1, 12},
     {"M.sn", 1, 12}, {"D.fw", 0, 7}, {"D.fa", 0, 7}, {"D.fn", 0, 7}, {"D.sw", 0, 7}, {"D.sa", 0, 7}, {"D.sn", 0, 7},
@@ -47,7 +65,8 @@ static NSDateFormatterBehavior default_behavior = NSDateFormatterBehavior10_4;
 }
 - (id)copyWithZone:(NSZone *)zone {
   NSDateFormatter *f = [[[self class] alloc] init];
-  f->_locale = _locale, f->_zone = _zone, f->_calendar = [_calendar copy], f->_format = _format, f->_dateStyle = _dateStyle;
+  f->_locale = _locale, f->_zone = _zone, f->_calendar = [_calendar copy], f -> _format = _format,
+  f->_dateStyle = _dateStyle;
   f->_timeStyle = _timeStyle, f->_am = _am, f->_pm = _pm, f->_relative = _relative;
   for (int i = 0; i < nCount; i++) f->_names[i] = _names[i];
   f->_lenient = _lenient, f->_twoDigitStartDate = _twoDigitStartDate, f->_defaultDate = _defaultDate;
@@ -95,8 +114,11 @@ static char style_letter(NSDateFormatterStyle s) { return " SMLF"[s > 4 ? 4 : s]
   NSString *date = _dateStyle ? [NSString stringWithUTF8String:APXLocF(loc, "d.%c", style_letter(_dateStyle))] : nil;
   NSString *time = _timeStyle ? [NSString stringWithUTF8String:APXLocF(loc, "t.%c", style_letter(_timeStyle))] : nil;
   if (time && hour && [time rangeOfString:hour == 'h' ? @"h" : @"H"].length == 0)
-    time = APXPatternForTemplate(_timeStyle == NSDateFormatterShortStyle ? @"jmm" : _timeStyle == NSDateFormatterMediumStyle ? @"jmmss"
-                                 : _timeStyle == NSDateFormatterLongStyle ? @"jmmssz" : @"jmmsszzzz", self.locale);
+    time = APXPatternForTemplate(_timeStyle == NSDateFormatterShortStyle    ? @"jmm"
+                                 : _timeStyle == NSDateFormatterMediumStyle ? @"jmmss"
+                                 : _timeStyle == NSDateFormatterLongStyle   ? @"jmmssz"
+                                                                            : @"jmmsszzzz",
+                                 self.locale);
   if (date && time) _pattern = APXPattern(APXLocF(loc, "g.%c", style_letter(_dateStyle)), time, date);
   else _pattern = date ?: time ?: @"";
   return _pattern;
@@ -105,14 +127,18 @@ static char style_letter(NSDateFormatterStyle s) { return " SMLF"[s > 4 ? 4 : s]
 + (NSString *)dateFormatFromTemplate:(NSString *)template options:(NSUInteger)options locale:(NSLocale *)locale {
   return template ? APXPatternForTemplate(template, locale) : nil;
 }
-- (void)setLocalizedDateFormatFromTemplate:(NSString *)template { self.dateFormat = APXPatternForTemplate(template, self.locale); }
+- (void)setLocalizedDateFormatFromTemplate:(NSString *)template {
+  self.dateFormat = APXPatternForTemplate(template, self.locale);
+}
 
 - (NSArray<NSString *> *)apx_names:(Names)which {
   if (_names[which]) return _names[which];
   int loc = APXLocaleIndex(self.locale);
   NSMutableArray *out = [NSMutableArray array];
   for (int i = 0; i < names_info[which].count; i++)
-    [out addObject:[NSString stringWithUTF8String:APXLocF(loc, "%s.%d", names_info[which].key, names_info[which].first + i) ?: ""]];
+    [out addObject:[NSString
+                       stringWithUTF8String:APXLocF(loc, "%s.%d", names_info[which].key, names_info[which].first + i)
+                                                ?: ""]];
   return [out copy];
 }
 #define SYMBOLS(getter, setter, which) \
@@ -163,7 +189,8 @@ static void put_offset(APXBuf *b, int offset, BOOL colon, BOOL minutes, BOOL sec
   APXBufUTF8(b, s, strlen(s));
 }
 
-// "in the afternoon", "noon": b (noon only) and B. Never "midnight", which does not say of which day; ICU leaves it out as well.
+// "in the afternoon", "noon": b (noon only) and B. Never "midnight", which does not say of which day; ICU leaves it out
+// as well.
 static const char *day_period(int loc, char field, int width, const APXFields *f, BOOL onTheHour) {
   char w = width == 4 ? 'w' : width == 5 ? 'n' : 'a';
   const char *rules = APXRootData("dp", APXLangOfData(loc)), *name = NULL;
@@ -172,7 +199,9 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     int from, to;
     if (sscanf(p, "%15s %d %d", period, &from, &to) != 3) break;
     BOOL point = from == to;
-    BOOL in = point ? onTheHour && f->hour == from % 24 : from < to ? f->hour >= from && f->hour < to : f->hour >= from || f->hour < to;
+    BOOL in = point       ? onTheHour && f->hour == from % 24
+              : from < to ? f->hour >= from && f->hour < to
+                          : f->hour >= from || f->hour < to;
     if (in && (point ? from == 12 : field == 'B') && (name = APXLocF(loc, "P.f%c.%s", w, period))) return name;
     p = strchr(p, ';');
     if (p) p++;
@@ -180,8 +209,15 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
   return APXLocF(loc, "P.f%c.%s", field == 'b' && w == 'a' ? 'w' : w, f->hour < 12 ? "am" : "pm");
 }
 
-- (BOOL)apx_put:(APXBuf *)b field:(char)c width:(int)n fields:(const APXFields *)f time:(double)t pattern:(const APXStr *)pattern
-         locale:(int)loc zone:(NSTimeZone *)zone calendar:(NSCalendar *)calendar {
+- (BOOL)apx_put:(APXBuf *)b
+          field:(char)c
+          width:(int)n
+         fields:(const APXFields *)f
+           time:(double)t
+        pattern:(const APXStr *)pattern
+         locale:(int)loc
+           zone:(NSTimeZone *)zone
+       calendar:(NSCalendar *)calendar {
   switch (c) {
     case 'G':
       if (n == 5) {
@@ -200,21 +236,37 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     case 'Y': case 'w': case 'W': {
       NSCalendar *cal = [calendar copy];
       cal.timeZone = zone;
-      NSDateComponents *w = [cal components:NSCalendarUnitWeekOfYear | NSCalendarUnitWeekOfMonth | NSCalendarUnitYearForWeekOfYear
-                                   fromDate:[NSDate dateWithTimeIntervalSinceReferenceDate:t]];
-      put_number(b, c == 'w' ? w.weekOfYear : c == 'W' ? w.weekOfMonth : n == 2 ? w.yearForWeekOfYear % 100 : w.yearForWeekOfYear, n);
+      NSDateComponents *w =
+          [cal components:NSCalendarUnitWeekOfYear | NSCalendarUnitWeekOfMonth | NSCalendarUnitYearForWeekOfYear
+                 fromDate:[NSDate dateWithTimeIntervalSinceReferenceDate:t]];
+      put_number(b,
+                 c == 'w'   ? w.weekOfYear
+                 : c == 'W' ? w.weekOfMonth
+                 : n == 2   ? w.yearForWeekOfYear % 100
+                            : w.yearForWeekOfYear,
+                 n);
       return YES;
     }
     case 'Q': case 'q': {
       int q = (f->month - 1) / 3;
       if (n <= 2) put_number(b, q + 1, n);
       else if (n == 5) put_number(b, q + 1, 1);
-      else [self apx_put:loc names:c == 'Q' ? (n == 4 ? nQuarter : nShortQuarter) : n == 4 ? nAloneQuarter : nShortAloneQuarter index:q into:b];
+      else
+        [self apx_put:loc names:c == 'Q' ? (n == 4 ? nQuarter : nShortQuarter)
+                                : n == 4 ? nAloneQuarter
+                                         : nShortAloneQuarter
+                index:q
+                 into:b];
       return YES;
     }
     case 'M': case 'L':
       if (n <= 2) put_number(b, f->month, n);
-      else [self apx_put:loc names:(c == 'M' ? nMonth : nAloneMonth) + (n == 4 ? 0 : n == 3 ? 1 : 2) index:f->month - 1 into:b];
+      else
+        [self apx_put:loc names:(c == 'M' ? nMonth : nAloneMonth) + (n == 4   ? 0
+                                                                     : n == 3 ? 1
+                                                                              : 2)
+                index:f->month - 1
+                 into:b];
       return YES;
     case 'd': put_number(b, f->day, n); return YES;
     case 'D': put_number(b, f->days - APXDaysFromDate(f->year, 1, 1) + 1, n); return YES;
@@ -230,7 +282,11 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
         const char *s = APXLocF(loc, "D.%cs.%d", c == 'c' ? 's' : 'f', f->weekday - 1);
         APXBufUTF8(b, s, strlen(s));
       } else {
-        [self apx_put:loc names:(c == 'c' ? nAloneDay : nDay) + (n == 4 ? 0 : n == 5 ? 2 : 1) index:f->weekday - 1 into:b];
+        [self apx_put:loc names:(c == 'c' ? nAloneDay : nDay) + (n == 4   ? 0
+                                                                 : n == 5 ? 2
+                                                                          : 1)
+                index:f->weekday - 1
+                 into:b];
       }
       return YES;
     case 'a': case 'b': case 'B': {
@@ -263,7 +319,9 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
       for (int i = 0; i < n; i++) APXBufAscii(b, i < 3 ? digits + i : "0", 1);
       return YES;
     }
-    case 'A': put_number(b, (f->hour * 3600L + f->minute * 60 + f->second) * 1000 + f->nanosecond / 1000000, n); return YES;
+    case 'A':
+      put_number(b, (f->hour * 3600L + f->minute * 60 + f->second) * 1000 + f->nanosecond / 1000000, n);
+      return YES;
     case 'Z':
       if (n == 4) APXBufStr(b, APXZoneGMT(loc, f->offset, 'l'));
       else if (n == 5 && !f->offset) APXBufAscii(b, "Z", 1);
@@ -291,7 +349,8 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
       APXZoneOffset(zone, t, &daylight);
       char width = n == 4 ? 'l' : 's', kind = c == 'v' ? 'g' : daylight ? 'd' : 's';
       NSString *name = APXZoneName(zone, loc, "", t, width, kind);
-      if (!name && c == 'v' && [zone.name rangeOfString:@"/"].length) name = [zone localizedName:NSTimeZoneNameStyleGeneric locale:self.locale];
+      if (!name && c == 'v' && [zone.name rangeOfString:@"/"].length)
+        name = [zone localizedName:NSTimeZoneNameStyleGeneric locale:self.locale];
       APXBufStr(b, name ?: APXZoneGMT(loc, f->offset, width));
       return YES;
     }
@@ -325,7 +384,8 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
       NSUInteger n = 1;
       while (i + n < p.n && APXAt(&p, i + n) == c) n++;
-      ok = [self apx_put:&b field:(char)c width:(int)MIN(n, 60ul) fields:&f time:t pattern:&p locale:loc zone:zone calendar:calendar];
+      ok = [self apx_put:&b field:(char)c width:(int)MIN(n, 60ul) fields:&f time:t pattern:&p locale:loc zone:zone
+                calendar:calendar];
       i += n;
     } else {
       NSUInteger n = 1;
@@ -359,7 +419,8 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     if (name) {
       s = APXCapitalizeFirst([NSString stringWithUTF8String:name]);
       if (_timeStyle) {
-        NSString *time = [self apx_string:t pattern:[NSString stringWithUTF8String:APXLocF(loc, "t.%c", style_letter(_timeStyle))]];
+        NSString *time =
+            [self apx_string:t pattern:[NSString stringWithUTF8String:APXLocF(loc, "t.%c", style_letter(_timeStyle))]];
         NSString *glue = [NSString stringWithUTF8String:APXLocF(loc, "g.%c", style_letter(_dateStyle))];
         s = APXPattern([glue stringByReplacingOccurrencesOfString:@"'" withString:@""].UTF8String, time, s);
       }
@@ -367,11 +428,14 @@ static const char *day_period(int loc, char field, int width, const APXFields *f
     }
   }
   s = [self apx_string:t pattern:self.dateFormat];
-  if (_formattingContext == NSFormattingContextBeginningOfSentence || _formattingContext == NSFormattingContextStandalone)
+  if (_formattingContext == NSFormattingContextBeginningOfSentence ||
+      _formattingContext == NSFormattingContextStandalone)
     s = APXCapitalizeFirst(s);
   return s;
 }
-+ (NSString *)localizedStringFromDate:(NSDate *)date dateStyle:(NSDateFormatterStyle)dstyle timeStyle:(NSDateFormatterStyle)tstyle {
++ (NSString *)localizedStringFromDate:(NSDate *)date
+                            dateStyle:(NSDateFormatterStyle)dstyle
+                            timeStyle:(NSDateFormatterStyle)tstyle {
   NSDateFormatter *f = [[NSDateFormatter alloc] init];
   f.dateStyle = dstyle;
   f.timeStyle = tstyle;
@@ -528,29 +592,44 @@ static BOOL read_offset(const APXStr *s, NSUInteger *at, int *offset) {
   return YES;
 }
 
-- (BOOL)apx_read:(const APXStr *)s at:(NSUInteger *)at field:(char)c width:(NSUInteger)n abutting:(BOOL)abutting into:(Parsed *)r
+- (BOOL)apx_read:(const APXStr *)s
+              at:(NSUInteger *)at
+           field:(char)c
+           width:(NSUInteger)n
+        abutting:(BOOL)abutting
+            into:(Parsed *)r
             zone:(NSTimeZone **)zone {
   NSUInteger i = skip_space(s, *at), count = 0;
   long v = 0;
   BOOL names = NO;
   long *slot = NULL;
   switch (c) {
-    case 'G': r->era = match_list(s, &i, @[[self apx_names:nLongEra], [self apx_names:nEra]]); names = YES; slot = &r->era; break;
+    case 'G':
+      r->era = match_list(s, &i, @[[self apx_names:nLongEra], [self apx_names:nEra]]);
+      names = YES;
+      slot = &r->era;
+      break;
     case 'M': case 'L':
       if (n < 3) break;
       names = YES, slot = &r->month;
-      v = match_list(s, &i, @[[self apx_names:nMonth], [self apx_names:nAloneMonth], [self apx_names:nShortMonth], [self apx_names:nShortAloneMonth]]);
+      v = match_list(s, &i, @[
+        [self apx_names:nMonth], [self apx_names:nAloneMonth], [self apx_names:nShortMonth],
+        [self apx_names:nShortAloneMonth]
+      ]);
       r->month = v < 0 ? -1 : v + 1;
       break;
     case 'E': case 'e': case 'c':
       if (c != 'E' && n < 3) break;
       names = YES, slot = &r->weekday;
-      v = match_list(s, &i, @[[self apx_names:nDay], [self apx_names:nAloneDay], [self apx_names:nShortDay], [self apx_names:nShortAloneDay]]);
+      v = match_list(s, &i, @[
+        [self apx_names:nDay], [self apx_names:nAloneDay], [self apx_names:nShortDay], [self apx_names:nShortAloneDay]
+      ]);
       r->weekday = v < 0 ? -1 : v + 1;
       break;
     case 'Q': case 'q':
       if (n < 3) break;
-      v = match_list(s, &i, @[[self apx_names:nQuarter], [self apx_names:nShortQuarter], [self apx_names:nAloneQuarter]]);
+      v = match_list(s, &i,
+                     @[[self apx_names:nQuarter], [self apx_names:nShortQuarter], [self apx_names:nAloneQuarter]]);
       if (v < 0) return NO;
       if (r->month == LONG_MIN) r->month = v * 3 + 1;
       *at = i;
@@ -570,7 +649,10 @@ static BOOL read_offset(const APXStr *s, NSUInteger *at, int *offset) {
           longest = k, r->periods |= 1u << h % 24;
         }
       if (longest) i += longest, r->half = 0;
-      else r->half = match_list(s, &i, @[@[self.AMSymbol, self.PMSymbol], @[APXLocString(loc, "P.fa.am"), APXLocString(loc, "P.fa.pm")], tiny]);
+      else
+        r->half = match_list(
+            s, &i,
+            @[@[self.AMSymbol, self.PMSymbol], @[APXLocString(loc, "P.fa.am"), APXLocString(loc, "P.fa.pm")], tiny]);
       break;
     }
     case 'z': case 'Z': case 'O': case 'v': case 'V': case 'X': case 'x': {
@@ -599,7 +681,11 @@ static BOOL read_offset(const APXStr *s, NSUInteger *at, int *offset) {
     case 'd': r->day = v; break;
     case 'D': r->dayOfYear = v; break;
     case 'e': case 'c': r->weekday = APXFloorMod(v - 1 + (long)self.calendar.firstWeekday - 1, 7) + 1; break;
-    case 'h': case 'K': r->hour = c == 'h' && v == 12 ? 0 : v, r->twelve = YES; if (v > 12 && !_lenient) return NO; break;
+    case 'h':
+    case 'K':
+      r->hour = c == 'h' && v == 12 ? 0 : v, r->twelve = YES;
+      if (v > 12 && !_lenient) return NO;
+      break;
     case 'H': case 'k': r->hour = c == 'k' && v == 24 ? 0 : v; break;
     case 'm': r->minute = v; break;
     case 's': r->second = v; break;
@@ -608,7 +694,9 @@ static BOOL read_offset(const APXStr *s, NSUInteger *at, int *offset) {
       r->fraction = v / pow(10, count);
       break;
     }
-    case 'A': r->hour = v / 3600000, r->minute = v / 60000 % 60, r->second = v / 1000 % 60, r->fraction = v % 1000 / 1000.0; break;
+    case 'A':
+      r->hour = v / 3600000, r->minute = v / 60000 % 60, r->second = v / 1000 % 60, r->fraction = v % 1000 / 1000.0;
+      break;
     case 'F': case 'W': case 'g': break;
     default: return NO;
   }
@@ -645,7 +733,8 @@ static BOOL is_numeric(char c, NSUInteger n) {
       unichar next = i + n < p.n ? APXAt(&p, i + n) : 0;
       NSUInteger nextWidth = 0;
       while (next && i + n + nextWidth < p.n && APXAt(&p, i + n + nextWidth) == next) nextWidth++;
-      BOOL abutting = next < 128 && next && isalpha(next) && is_numeric((char)c, n) && is_numeric((char)next, nextWidth);
+      BOOL abutting =
+          next < 128 && next && isalpha(next) && is_numeric((char)c, n) && is_numeric((char)next, nextWidth);
       // The last of a run of adjacent numbers has its own width too ("yyyyMMdd").
       if (!abutting && i && is_numeric((char)c, n)) {
         unichar before = APXAt(&p, i - 1);
@@ -663,7 +752,8 @@ static BOOL is_numeric(char c, NSUInteger n) {
       continue;
     }
     if (at < s->n && APXAt(s, at) != c && APXIsWhitespace(APXAt(s, at), YES)) at = skip_space(s, at);
-    ok = at < s->n && (APXAt(s, at) == c || ((c == '-' || c == 0x2013) && (APXAt(s, at) == '-' || APXAt(s, at) == 0x2013)));
+    ok = at < s->n &&
+         (APXAt(s, at) == c || ((c == '-' || c == 0x2013) && (APXAt(s, at) == '-' || APXAt(s, at) == 0x2013)));
     if (ok) at++;
     i++;
   }
@@ -683,7 +773,9 @@ static BOOL is_numeric(char c, NSUInteger n) {
     if (_twoDigitStartDate) from = APXFieldsAt(_twoDigitStartDate.timeIntervalSinceReferenceDate, zone);
     r->year += APXFloorDiv(from.year, 100) * 100;
     long month = GIVEN(month) ? r->month : 1, day = GIVEN(day) ? r->day : 1;
-    if (r->year < from.year || (r->year == from.year && (month < from.month || (month == from.month && day < from.day)))) r->year += 100;
+    if (r->year < from.year ||
+        (r->year == from.year && (month < from.month || (month == from.month && day < from.day))))
+      r->year += 100;
   }
   long year = GIVEN(year) ? r->year : base.year;
   if (r->era == 0 && GIVEN(year)) year = 1 - year;
@@ -743,7 +835,8 @@ static BOOL is_numeric(char c, NSUInteger n) {
   s.n = whole;
   APXStrClose(&s);
   if (!date) {
-    if (error) *error = APXCocoaError(NSFormattingError, [NSString stringWithFormat:@"The value “%@” is invalid.", string]);
+    if (error)
+      *error = APXCocoaError(NSFormattingError, [NSString stringWithFormat:@"The value “%@” is invalid.", string]);
     return NO;
   }
   if (range) *range = used;

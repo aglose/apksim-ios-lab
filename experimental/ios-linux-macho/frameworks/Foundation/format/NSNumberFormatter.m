@@ -108,14 +108,16 @@ static Pattern read_pattern(NSString *text) {
     }
     if (!quoted && stage == 1 && c == 'E') {
       r.scientific = YES;
-      while (i + 1 < p.n && (APXAt(&p, i + 1) == '0' || APXAt(&p, i + 1) == '+')) r.minExponent += APXAt(&p, ++i) == '0';
+      while (i + 1 < p.n && (APXAt(&p, i + 1) == '0' || APXAt(&p, i + 1) == '+'))
+        r.minExponent += APXAt(&p, ++i) == '0';
       stage = 2;
       continue;
     }
     if (!quoted && c == '*' && i + 1 < p.n) { i++; continue; }
     if (!quoted && c == ';') break;
     if (stage == 1) stage = 2;
-    if (quoted && (c == 0xa4 || c == '%' || c == 0x2030 || c == '-' || c == '+')) [out[stage != 0] appendFormat:@"%C", (unichar)0xe000];
+    if (quoted && (c == 0xa4 || c == '%' || c == 0x2030 || c == '-' || c == '+'))
+      [out[stage != 0] appendFormat:@"%C", (unichar)0xe000];
     if (!quoted && c == '%') r.multiplier = 100;
     if (!quoted && c == 0x2030) r.multiplier = 1000;
     [out[stage != 0] appendFormat:@"%C", c];
@@ -134,9 +136,31 @@ typedef NS_ENUM(int, Setting) {
   sSignificant, sAlwaysPoint, sWidth, sPadPosition, sRounding, sSettingCount
 };
 typedef NS_ENUM(int, Text) {
-  tNegativeFormat, tPositiveFormat, tZero, tNil, tNaN, tPlusInfinity, tMinusInfinity, tPlusPrefix, tPlusSuffix, tMinusPrefix,
-  tMinusSuffix, tCurrencyCode, tCurrencySymbol, tInternationalSymbol, tPercent, tPerMill, tMinus, tPlus, tExponent, tDecimal,
-  tCurrencyDecimal, tGroup, tCurrencyGroup, tPadding, tTextCount
+  tNegativeFormat,
+  tPositiveFormat,
+  tZero,
+  tNil,
+  tNaN,
+  tPlusInfinity,
+  tMinusInfinity,
+  tPlusPrefix,
+  tPlusSuffix,
+  tMinusPrefix,
+  tMinusSuffix,
+  tCurrencyCode,
+  tCurrencySymbol,
+  tInternationalSymbol,
+  tPercent,
+  tPerMill,
+  tMinus,
+  tPlus,
+  tExponent,
+  tDecimal,
+  tCurrencyDecimal,
+  tGroup,
+  tCurrencyGroup,
+  tPadding,
+  tTextCount
 };
 
 @implementation NSNumberFormatter {
@@ -165,7 +189,8 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
 }
 - (id)copyWithZone:(NSZone *)zone {
   NSNumberFormatter *f = [[[self class] alloc] init];
-  f->_style = _style, f->_locale = _locale, f->_isSet = _isSet, f->_multiplier = _multiplier, f->_increment = _increment;
+  f->_style = _style, f->_locale = _locale, f->_isSet = _isSet, f->_multiplier = _multiplier,
+  f->_increment = _increment;
   memcpy(f->_set, _set, sizeof _set);
   for (int i = 0; i < tTextCount; i++) f->_text[i] = _text[i];
   f->_generatesDecimalNumbers = _generatesDecimalNumbers, f->_lenient = _lenient, f->_allowsFloats = _allowsFloats;
@@ -199,8 +224,9 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
 }
 
 // ---- What the style, the locale and the app's settings come to ----
-#define CURRENCY_STYLE(s) ((s) == NSNumberFormatterCurrencyStyle || (s) == NSNumberFormatterCurrencyISOCodeStyle || \
-                           (s) == NSNumberFormatterCurrencyPluralStyle || (s) == NSNumberFormatterCurrencyAccountingStyle)
+#define CURRENCY_STYLE(s)                                                                   \
+  ((s) == NSNumberFormatterCurrencyStyle || (s) == NSNumberFormatterCurrencyISOCodeStyle || \
+   (s) == NSNumberFormatterCurrencyPluralStyle || (s) == NSNumberFormatterCurrencyAccountingStyle)
 - (void)apx_prepare {
   if (_ready) return;
   _loc = APXLocaleIndex(self.locale);
@@ -216,7 +242,8 @@ static NSNumberFormatterBehavior default_behavior = NSNumberFormatterBehavior10_
   NSString *pattern = [NSString stringWithUTF8String:APXLoc(_loc, key)];
   if (_style == NSNumberFormatterNoStyle) pattern = @"#";
   else if (posix && !strcmp(key, "n.fdec")) pattern = @"0.######";
-  if (_style == NSNumberFormatterCurrencyISOCodeStyle) pattern = [pattern stringByReplacingOccurrencesOfString:@"¤" withString:@"¤¤"];
+  if (_style == NSNumberFormatterCurrencyISOCodeStyle)
+    pattern = [pattern stringByReplacingOccurrencesOfString:@"¤" withString:@"¤¤"];
   NSString *own = _text[tPositiveFormat], *negative = _text[tNegativeFormat];
   if (own.length) pattern = own;
   NSRange semicolon = [pattern rangeOfString:@";"];
@@ -358,8 +385,11 @@ NUMBER(BOOL, usesSignificantDigits, setUsesSignificantDigits, sSignificant)
     case tPositiveFormat: case tNegativeFormat: {
       if (_style == NSNumberFormatterNoStyle) return t == tPositiveFormat ? @"#" : @"-#";
       [self apx_prepare];
-      const char *key = _style == NSNumberFormatterPercentStyle ? "n.fpct" : _style == NSNumberFormatterScientificStyle ? "n.fsci"
-                        : _style == NSNumberFormatterCurrencyAccountingStyle ? "n.facc" : CURRENCY_STYLE(_style) ? "n.fcur" : "n.fdec";
+      const char *key = _style == NSNumberFormatterPercentStyle              ? "n.fpct"
+                        : _style == NSNumberFormatterScientificStyle         ? "n.fsci"
+                        : _style == NSNumberFormatterCurrencyAccountingStyle ? "n.facc"
+                        : CURRENCY_STYLE(_style)                             ? "n.fcur"
+                                                                             : "n.fdec";
       NSArray *halves = [APXLocString(_loc, key) componentsSeparatedByString:@";"];
       if (t == tPositiveFormat) return halves[0];
       return halves.count > 1 ? halves[1] : [@"-" stringByAppendingString:halves[0]];
@@ -371,7 +401,8 @@ NUMBER(BOOL, usesSignificantDigits, setUsesSignificantDigits, sSignificant)
     case tPlusSuffix: [self apx_prepare]; return [self apx_affix:_plus.suffix before:NO];
     case tMinusPrefix:
       [self apx_prepare];
-      return _hasMinus ? [self apx_affix:_minus.prefix before:YES] : [self.minusSign stringByAppendingString:[self apx_affix:_plus.prefix before:YES]];
+      return _hasMinus ? [self apx_affix:_minus.prefix before:YES]
+                       : [self.minusSign stringByAppendingString:[self apx_affix:_plus.prefix before:YES]];
     case tMinusSuffix: [self apx_prepare]; return [self apx_affix:_hasMinus ? _minus.suffix : _plus.suffix before:NO];
     case tCurrencyCode: return self.locale.currencyCode ?: @"XXX";
     case tCurrencySymbol: {
@@ -499,11 +530,14 @@ static Digits digits_of(NSNumber *n) {
   if (whole > 1 && x->n) m.point = whole, exponent -= whole - 1;
   NSNumberFormatterRoundingMode mode = self.roundingMode;
   int before = m.point;
-  round_at(&m, self.usesSignificantDigits ? (int)self.maximumSignificantDigits
-                                          : (int)MIN((long)m.point + (long)MIN(self.maximumFractionDigits, 1000ul), 2000L), mode);
+  round_at(&m,
+           self.usesSignificantDigits ? (int)self.maximumSignificantDigits
+                                      : (int)MIN((long)m.point + (long)MIN(self.maximumFractionDigits, 1000ul), 2000L),
+           mode);
   if (m.n && m.point > before) m.point--, exponent++;
   NSString *mantissa = [self apx_plain:&m point:point group:@""];
-  return [NSString stringWithFormat:@"%@%@%@%0*d", mantissa, self.exponentSymbol, exponent < 0 ? self.minusSign : @"", MAX(_plus.minExponent, 1), abs(exponent)];
+  return [NSString stringWithFormat:@"%@%@%@%0*d", mantissa, self.exponentSymbol, exponent < 0 ? self.minusSign : @"",
+                                    MAX(_plus.minExponent, 1), abs(exponent)];
 }
 
 - (NSString *)stringFromNumber:(NSNumber *)number {
@@ -525,9 +559,13 @@ static Digits digits_of(NSNumber *n) {
   if (multiplier) {
     double m = multiplier.doubleValue;
     factor = m == 100 ? 100 : m == 1000 ? 1000 : 1;
-    if (factor == 1 && m != 1) x = [number isKindOfClass:[NSDecimalNumber class]]
-        ? read_digits([(NSDecimalNumber *)number decimalNumberByMultiplyingBy:[NSDecimalNumber decimalNumberWithDecimal:multiplier.decimalValue]].stringValue.UTF8String)
-        : digits_of(@(value * m));
+    if (factor == 1 && m != 1)
+      x = [number isKindOfClass:[NSDecimalNumber class]]
+              ? read_digits(
+                    [(NSDecimalNumber *)number
+                        decimalNumberByMultiplyingBy:[NSDecimalNumber decimalNumberWithDecimal:multiplier.decimalValue]]
+                        .stringValue.UTF8String)
+              : digits_of(@(value * m));
   }
   if (x.n) x.point += factor == 100 ? 2 : factor == 1000 ? 3 : 0;
   BOOL currency = CURRENCY_STYLE(_style) || [_text[tPositiveFormat] rangeOfString:@"¤"].length;
@@ -544,7 +582,8 @@ static Digits digits_of(NSNumber *n) {
   if (_style == NSNumberFormatterCurrencyPluralStyle && !_text[tPositiveFormat]) {
     char name[128], category[16];
     int c = APXPluralOfFormatted(_loc, fabs(value), body, point);
-    const char *forms = APXLocF(_loc, "c.n.%s", self.currencyCode.UTF8String), *unit = APXPluralForm(forms, c, 0, name, sizeof name);
+    const char *forms = APXLocF(_loc, "c.n.%s", self.currencyCode.UTF8String),
+               *unit = APXPluralForm(forms, c, 0, name, sizeof name);
     snprintf(category, sizeof category, "n.ucp.%s", APXPluralNames[c]);
     const char *pattern = APXLoc(_loc, category) ?: APXLoc(_loc, "n.ucp.other");
     body = APXPattern(pattern, body, unit ? [NSString stringWithUTF8String:unit] : self.currencyCode);
@@ -552,7 +591,9 @@ static Digits digits_of(NSNumber *n) {
   }
   NSUInteger width = self.formatWidth, length = prefix.length + body.length + suffix.length;
   if (width > length) {
-    NSString *pad = [@"" stringByPaddingToLength:width - length withString:self.paddingCharacter.length ? self.paddingCharacter : @" " startingAtIndex:0];
+    NSString *pad = [@"" stringByPaddingToLength:width - length
+                                      withString:self.paddingCharacter.length ? self.paddingCharacter : @" "
+                                 startingAtIndex:0];
     switch (self.paddingPosition) {
       case NSNumberFormatterPadBeforePrefix: prefix = [pad stringByAppendingString:prefix]; break;
       case NSNumberFormatterPadAfterPrefix: prefix = [prefix stringByAppendingString:pad]; break;
@@ -638,7 +679,8 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
       continue;
     }
     // A separator counts only between digits.
-    if (grouping && !fraction && any && (k = match(s, i, group)) > 0 && i + k < s->n && isdigit(MIN(APXAt(s, i + k), 127))) {
+    if (grouping && !fraction && any && (k = match(s, i, group)) > 0 && i + k < s->n &&
+        isdigit(MIN(APXAt(s, i + k), 127))) {
       i += k;
       continue;
     }
@@ -666,7 +708,9 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
     NSDecimalNumber *d = [NSDecimalNumber decimalNumberWithString:[NSString stringWithUTF8String:text]];
     double m = self.multiplier ? self.multiplier.doubleValue : 1;
     if (m == 100) return [d decimalNumberByMultiplyingByPowerOf10:-2];
-    return m == 1 || m == 0 ? d : [d decimalNumberByDividingBy:[NSDecimalNumber decimalNumberWithDecimal:self.multiplier.decimalValue]];
+    return m == 1 || m == 0
+               ? d
+               : [d decimalNumberByDividingBy:[NSDecimalNumber decimalNumberWithDecimal:self.multiplier.decimalValue]];
   }
   double m = self.multiplier ? self.multiplier.doubleValue : 1;
   if (m == 1 && !strpbrk(text, ".e") && strlen(text) < 19) return @(atoll(text));
@@ -677,7 +721,8 @@ static long match(const APXStr *s, NSUInteger i, NSString *text) {
 }
 
 - (BOOL)apx_accepts:(NSNumber *)n error:(NSString **)error {
-  if (!_allowsFloats && n.doubleValue != trunc(n.doubleValue)) return *error = @"Floating point values are not allowed.", NO;
+  if (!_allowsFloats && n.doubleValue != trunc(n.doubleValue))
+    return *error = @"Floating point values are not allowed.", NO;
   if (_minimum && [n compare:_minimum] == NSOrderedAscending) return *error = @"The value is too small.", NO;
   if (_maximum && [n compare:_maximum] == NSOrderedDescending) return *error = @"The value is too large.", NO;
   return YES;

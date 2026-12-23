@@ -20,6 +20,7 @@ typedef void (*CFDictionaryApplierFunction)(const void *key, const void *value, 
 typedef const struct CF_BRIDGED_TYPE(NSDictionary) __CFDictionary *CFDictionaryRef;
 typedef struct CF_BRIDGED_MUTABLE_TYPE(NSMutableDictionary) __CFDictionary *CFMutableDictionaryRef;
 CF_EXTERN_C_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 extern const CFDictionaryKeyCallBacks kCFTypeDictionaryKeyCallBacks, kCFCopyStringDictionaryKeyCallBacks;
 extern const CFDictionaryValueCallBacks kCFTypeDictionaryValueCallBacks;
 CFTypeID CFDictionaryGetTypeID(void);
@@ -30,7 +31,8 @@ CFDictionaryRef CFDictionaryCreateCopy(CFAllocatorRef allocator, CFDictionaryRef
 CFMutableDictionaryRef CFDictionaryCreateMutable(CFAllocatorRef allocator, CFIndex capacity,
                                                  const CFDictionaryKeyCallBacks *keyCallBacks,
                                                  const CFDictionaryValueCallBacks *valueCallBacks);
-CFMutableDictionaryRef CFDictionaryCreateMutableCopy(CFAllocatorRef allocator, CFIndex capacity, CFDictionaryRef theDict);
+CFMutableDictionaryRef CFDictionaryCreateMutableCopy(CFAllocatorRef allocator, CFIndex capacity,
+                                                     CFDictionaryRef theDict);
 CFIndex CFDictionaryGetCount(CFDictionaryRef theDict);
 CFIndex CFDictionaryGetCountOfKey(CFDictionaryRef theDict, const void *key);
 CFIndex CFDictionaryGetCountOfValue(CFDictionaryRef theDict, const void *value);
@@ -45,5 +47,6 @@ void CFDictionarySetValue(CFMutableDictionaryRef theDict, const void *key, const
 void CFDictionaryReplaceValue(CFMutableDictionaryRef theDict, const void *key, const void *value);
 void CFDictionaryRemoveValue(CFMutableDictionaryRef theDict, const void *key);
 void CFDictionaryRemoveAllValues(CFMutableDictionaryRef theDict);
+CF_IMPLICIT_BRIDGING_DISABLED
 CF_EXTERN_C_END
 #endif

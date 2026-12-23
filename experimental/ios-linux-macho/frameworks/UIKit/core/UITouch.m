@@ -173,8 +173,9 @@ UIScrollView *ApxScrollViewAround(UIView *view) {
 - (NSString *)description {
   static const char *const phases[] = {"Began", "Moved", "Stationary", "Ended", "Cancelled"};
   CGPoint p = [self locationInView:nil];
-  return [NSString stringWithFormat:@"<UITouch: %p> phase: %s tap count: %ld window: %p view: %p location in window: {%g, %g}",
-                                    self, phases[MIN((int)_phase, 4)], (long)_taps, _window, _view, p.x, p.y];
+  return [NSString
+      stringWithFormat:@"<UITouch: %p> phase: %s tap count: %ld window: %p view: %p location in window: {%g, %g}", self,
+                       phases[MIN((int)_phase, 4)], (long)_taps, _window, _view, p.x, p.y];
 }
 @end
 
@@ -496,7 +497,8 @@ static void findRecognizers(UITouch *t) {
   for (UIView *v = t->_view; v; v = v->_superview) {
     for (UIGestureRecognizer *g in v->_gestures.reverseObjectEnumerator.allObjects) {
       if (!g->_enabled || g->_state != UIGestureRecognizerStatePossible || g->_wanted) {
-        if (!(g->_enabled && (g->_state == UIGestureRecognizerStateBegan || g->_state == UIGestureRecognizerStateChanged))) {
+        if (!(g->_enabled &&
+              (g->_state == UIGestureRecognizerStateBegan || g->_state == UIGestureRecognizerStateChanged))) {
           continue;
         }
       }
@@ -531,7 +533,8 @@ static void toRecognizer(UIGestureRecognizer *g, NSArray<UITouch *> *touches) {
   for (int p = 0; p < 5; p++) {
     if (!sets[p]) continue;
     UIGestureRecognizerState s = g->_state;
-    if (s == UIGestureRecognizerStateFailed || s == UIGestureRecognizerStateEnded || s == UIGestureRecognizerStateCancelled) {
+    if (s == UIGestureRecognizerStateFailed || s == UIGestureRecognizerStateEnded ||
+        s == UIGestureRecognizerStateCancelled) {
       break;
     }
     switch (p) {

@@ -10,6 +10,8 @@
 @property (nonatomic, readonly, copy) NSString *reuseIdentifier;
 - (void)prepareForReuse;
 - (void)applyLayoutAttributes:(UICollectionViewLayoutAttributes *)layoutAttributes;
+- (void)willTransitionFromLayout:(UICollectionViewLayout *)oldLayout toLayout:(UICollectionViewLayout *)newLayout;
+- (void)didTransitionFromLayout:(UICollectionViewLayout *)oldLayout toLayout:(UICollectionViewLayout *)newLayout;
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes;
 @end
 typedef void (^UICollectionViewCellConfigurationUpdateHandler)(__kindof UICollectionViewCell *cell,
@@ -24,21 +26,10 @@ typedef void (^UICollectionViewCellConfigurationUpdateHandler)(__kindof UICollec
 @property (nonatomic, readonly) UIView *contentView;
 @property (nonatomic, getter=isSelected) BOOL selected;
 @property (nonatomic, getter=isHighlighted) BOOL highlighted;
+- (UIBackgroundConfiguration *)defaultBackgroundConfiguration;
 @property (nonatomic, copy) UIBackgroundConfiguration *backgroundConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesBackgroundConfiguration;
 @property (nonatomic, strong) UIView *backgroundView, *selectedBackgroundView;
 @end
-@interface UICellAccessory : NSObject <NSCopying>
-@end
-@interface UICellAccessoryDisclosureIndicator : UICellAccessory
-@end
-@interface UICellAccessoryCheckmark : UICellAccessory
-@end
-@interface UICellAccessoryDelete : UICellAccessory
-@end
-@interface UICollectionViewListCell : UICollectionViewCell
-- (UIListContentConfiguration *)defaultContentConfiguration;
-@property (nonatomic) NSInteger indentationLevel;
-@property (nonatomic) CGFloat indentationWidth;
-@property (nonatomic, copy) NSArray<UICellAccessory *> *accessories;
-@end
+#import <UIKit/UICollectionViewListCell.h>
 #endif

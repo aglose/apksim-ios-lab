@@ -124,8 +124,8 @@
   UIViewPropertyAnimator *_self;  // lives while it runs
 }
 @synthesize timingParameters = _timing, duration = _duration, delay = _delay, state = _state, running = _running,
-            userInteractionEnabled = _interaction, manualHitTestingEnabled = _manualHits, interruptible = _interruptible,
-            scrubsLinearly = _linear, pausesOnCompletion = _pauses;
+            userInteractionEnabled = _interaction, manualHitTestingEnabled = _manualHits,
+            interruptible = _interruptible, scrubsLinearly = _linear, pausesOnCompletion = _pauses;
 - (instancetype)init {
   return [self initWithDuration:0.2 timingParameters:[UICubicTimingParameters new]];
 }
@@ -141,8 +141,11 @@
   }
   return self;
 }
-- (instancetype)initWithDuration:(NSTimeInterval)duration curve:(UIViewAnimationCurve)curve animations:(void (^)(void))block {
-  self = [self initWithDuration:duration timingParameters:[[UICubicTimingParameters alloc] initWithAnimationCurve:curve]];
+- (instancetype)initWithDuration:(NSTimeInterval)duration
+                           curve:(UIViewAnimationCurve)curve
+                      animations:(void (^)(void))block {
+  self = [self initWithDuration:duration
+               timingParameters:[[UICubicTimingParameters alloc] initWithAnimationCurve:curve]];
   if (block) [self addAnimations:block];
   return self;
 }
@@ -156,7 +159,8 @@
   return self;
 }
 - (instancetype)initWithDuration:(NSTimeInterval)duration dampingRatio:(CGFloat)ratio animations:(void (^)(void))block {
-  self = [self initWithDuration:duration timingParameters:[[UISpringTimingParameters alloc] initWithDampingRatio:ratio]];
+  self = [self initWithDuration:duration
+               timingParameters:[[UISpringTimingParameters alloc] initWithDampingRatio:ratio]];
   if (block) [self addAnimations:block];
   return self;
 }
@@ -188,7 +192,8 @@
   UISpringTimingParameters *spring = _timing.springTimingParameters;
   UICubicTimingParameters *cubic = _timing.cubicTimingParameters;
   if (spring) s->_spring = spring->_spring;
-  CGPoint a = cubic ? cubic.controlPoint1 : CGPointMake(0.42, 0), b = cubic ? cubic.controlPoint2 : CGPointMake(0.58, 1);
+  CGPoint a = cubic ? cubic.controlPoint1 : CGPointMake(0.42, 0),
+          b = cubic ? cubic.controlPoint2 : CGPointMake(0.58, 1);
   s->_curve = [CAMediaTimingFunction functionWithControlPoints:a.x:a.y:b.x:b.y];
   return s;
 }
@@ -204,7 +209,8 @@
 - (void)addAnimations:(void (^)(void))block delayFactor:(CGFloat)factor {
   if (!block) return;
   if (_state == UIViewAnimatingStateStopped) {
-    [NSException raise:NSInternalInconsistencyException format:@"It is an error to add animations to a stopped animator"];
+    [NSException raise:NSInternalInconsistencyException
+                format:@"It is an error to add animations to a stopped animator"];
   }
   if (_state == UIViewAnimatingStateActive) [self _run:block factor:factor];
   else [_blocks addObject:@[ [block copy], @(factor) ]];
@@ -277,8 +283,8 @@ static void animatorEnd(void *ctx) {
   [self _cancelDelay];
   __weak UIViewPropertyAnimator *weak = self;
   _startLater = dispatch_block_create(0, ^{ [weak startAnimation]; });
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * ApxAnimScale * NSEC_PER_SEC)), dispatch_get_main_queue(),
-                 _startLater);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * ApxAnimScale * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), _startLater);
 }
 - (void)pauseAnimation {
   if (_state == UIViewAnimatingStateStopped) {
@@ -293,15 +299,19 @@ static void animatorEnd(void *ctx) {
   if (spring) {
     CASpringAnimation *a = [CASpringAnimation animationWithKeyPath:@"opacity"];
     ApxAnimState *s = [self _stateFrom:0 length:_clock->_length];
-    ApxAnimTimed(s, a);
+    ApxAnimTimed(s, a, nil);
     return [a _apxValueAt:time];
   }
   CGPoint a = _timing.cubicTimingParameters.controlPoint1, b = _timing.cubicTimingParameters.controlPoint2;
-  return [[CAMediaTimingFunction functionWithControlPoints:a.x:a.y:b.x:b.y] _apxSolve:time / fmax(1e-9, _clock->_length)];
+  return
+      [[CAMediaTimingFunction functionWithControlPoints:a.x:a.y:b.x:b.y] _apxSolve:time / fmax(1e-9, _clock->_length)];
 }
 - (CGFloat)fractionComplete {
   if (!_clock || _state == UIViewAnimatingStateInactive) return 0;
-  double t = [_clock now], f = t <= 0 ? 0 : t >= _clock->_length ? 1 : _linear ? [self _progressAt:t] : t / _clock->_length;
+  double t = [_clock now], f = t <= 0                 ? 0
+                               : t >= _clock->_length ? 1
+                               : _linear              ? [self _progressAt:t]
+                                                      : t / _clock->_length;
   return _toStart ? 1 - f : f;
 }
 - (void)setFractionComplete:(CGFloat)fraction {
@@ -355,7 +365,7 @@ static void animatorEnd(void *ctx) {
                                         : [CABasicAnimation animationWithKeyPath:c->_key];
     a.fromValue = shown;
     a.toValue = target;
-    CAAnimation *timed = ApxAnimTimed(s, a);
+    CAAnimation *timed = ApxAnimTimed(s, a, c->_layer);
     timed->_apxClock = clock;
     timed->_apxDone = ^(BOOL finished) {};
     timed->_apxTouchThrough = _interaction;
@@ -383,7 +393,8 @@ static void animatorEnd(void *ctx) {
   }
 }
 - (void)_settleAt:(UIViewAnimatingPosition)position {
-  NSArray<ApxChange *> *changes = position == UIViewAnimatingPositionEnd ? _changes : _changes.reverseObjectEnumerator.allObjects;
+  NSArray<ApxChange *> *changes =
+      position == UIViewAnimatingPositionEnd ? _changes : _changes.reverseObjectEnumerator.allObjects;
   NSMutableArray *values = [NSMutableArray array];
   for (ApxChange *c in changes) {
     id v = position == UIViewAnimatingPositionEnd     ? c->_to
@@ -395,7 +406,8 @@ static void animatorEnd(void *ctx) {
     [changes enumerateObjectsUsingBlock:^(ApxChange *c, NSUInteger i, BOOL *stop) {
       [c->_layer removeAnimationForKey:c->_animKey];
       // At the end the model has its value already, or a later one of the app's.
-      if (position != UIViewAnimatingPositionEnd && values[i] != [NSNull null]) [c->_layer setValue:values[i] forKeyPath:c->_key];
+      if (position != UIViewAnimatingPositionEnd && values[i] != [NSNull null])
+        [c->_layer setValue:values[i] forKeyPath:c->_key];
     }];
   }];
 }

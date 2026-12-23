@@ -8,8 +8,11 @@ typedef NS_ENUM(NSInteger, UIScrollViewIndicatorStyle) {
   UIScrollViewIndicatorStyleDefault, UIScrollViewIndicatorStyleBlack, UIScrollViewIndicatorStyleWhite
 };
 typedef NS_ENUM(NSInteger, UIScrollViewKeyboardDismissMode) {
-  UIScrollViewKeyboardDismissModeNone, UIScrollViewKeyboardDismissModeOnDrag, UIScrollViewKeyboardDismissModeInteractive,
-  UIScrollViewKeyboardDismissModeOnDragWithAccessory, UIScrollViewKeyboardDismissModeInteractiveWithAccessory
+  UIScrollViewKeyboardDismissModeNone,
+  UIScrollViewKeyboardDismissModeOnDrag,
+  UIScrollViewKeyboardDismissModeInteractive,
+  UIScrollViewKeyboardDismissModeOnDragWithAccessory,
+  UIScrollViewKeyboardDismissModeInteractiveWithAccessory
 };
 typedef NS_ENUM(NSInteger, UIScrollViewIndexDisplayMode) {
   UIScrollViewIndexDisplayModeAutomatic, UIScrollViewIndexDisplayModeAlwaysHidden

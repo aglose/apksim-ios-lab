@@ -247,14 +247,20 @@ static char *read_token_file(const char *path) {
 typedef struct {
   int fd;
   const _Atomic bool *running_flag;
+  const _Atomic bool *park_flag;  // set by a handover: stop reading at the end of a line, with nothing lost
+  bool drain;                     // park only once everything received has been read
+  bool parked;
   uint8_t buf[APKSIM_CTRL_BUF_SZ];
   size_t pos;
   size_t len;
 } CtrlReader;
 
-static void ctrl_reader_init(CtrlReader *r, int fd, const _Atomic bool *running_flag) {
+static void ctrl_reader_init(CtrlReader *r, int fd, const _Atomic bool *running_flag, const _Atomic bool *park_flag) {
   r->fd = fd;
   r->running_flag = running_flag;
+  r->park_flag = park_flag;
+  r->drain = false;
+  r->parked = false;
   r->pos = 0;
   r->len = 0;
 }
@@ -269,6 +275,11 @@ static char *ctrl_reader_readline(CtrlReader *r, size_t max_len, bool *truncated
   if (!out) return NULL;
 
   for (;;) {
+    if (out_len == 0 && !*truncated && r->park_flag && atomic_load(r->park_flag) && (!r->drain || r->pos == r->len)) {
+      r->parked = true;
+      free(out);
+      return NULL;
+    }
     while (r->pos < r->len) {
       uint8_t c = r->buf[r->pos++];
       if (c == '\n') {
@@ -295,6 +306,11 @@ static char *ctrl_reader_readline(CtrlReader *r, size_t max_len, bool *truncated
     }
     for (;;) {
       if (r->running_flag && !atomic_load(r->running_flag)) {
+        free(out);
+        return NULL;
+      }
+      if (out_len == 0 && !*truncated && r->park_flag && atomic_load(r->park_flag)) {
+        r->parked = true;
         free(out);
         return NULL;
       }
@@ -407,6 +423,7 @@ typedef struct StreamSub {
   int q_count;
   bool wait_key;
   bool closed;
+  bool moved;  // its connection goes on in the process that replaces this one
 } StreamSub;
 
 static StreamSub *sub_retain(StreamSub *s) {
@@ -423,7 +440,7 @@ static void sub_release(StreamSub *s) {
     }
     pthread_cond_destroy(&s->cond);
     pthread_mutex_destroy(&s->lock);
-    close(s->fd);
+    if (!s->moved) close(s->fd);
     free(s);
   }
 }
@@ -456,9 +473,10 @@ static EncodedFrame *sub_pop_locked(StreamSub *s) {
 static void sub_close(StreamSub *s) {
   pthread_mutex_lock(&s->lock);
   s->closed = true;
+  bool moved = s->moved;
   pthread_cond_broadcast(&s->cond);
   pthread_mutex_unlock(&s->lock);
-  shutdown(s->fd, SHUT_RDWR);
+  if (!moved) shutdown(s->fd, SHUT_RDWR);
 }
 
 // ---- Still Frame Job State ----
@@ -489,6 +507,10 @@ struct ApksimServer {
   _Atomic bool running_flag;
   bool stopped;
   int active_conns;
+
+  _Atomic bool handing_over;
+  char *handover;      // guarded by state_lock: the connections given up so far, one line each
+  size_t handover_len;
 
   int api_calls;  // threads inside apksim_server_wait() / apksim_server_stop(), which destroy must outlast
 
@@ -1196,6 +1218,62 @@ static void *encoder_loop(void *arg) {
   }
 }
 
+// ---- Handover: the process replaces itself (`restart`), and its connections go on in the next one ----
+
+static void to_hex(const uint8_t *in, size_t n, char *out) {
+  for (size_t i = 0; i < n; i++) snprintf(out + 2 * i, 3, "%02x", in[i]);
+  out[2 * n] = '\0';
+}
+
+static size_t from_hex(const char *in, uint8_t *out, size_t cap) {
+  size_t n = 0;
+  unsigned byte;
+  while (n < cap && sscanf(in + 2 * n, "%2x", &byte) == 1) out[n++] = (uint8_t)byte;
+  return n;
+}
+
+// Writes down one connection for the next process. `text` is what it still has to read, or the `stream` line.
+static void handover_add(ApksimServer *srv, const char *kind, int fd, int a, int b, const uint8_t *text, size_t n) {
+  char *hex = (char *)malloc(2 * n + 1);
+  if (!hex) return;
+  to_hex(text, n, hex);
+  pthread_mutex_lock(&srv->state_lock);
+  size_t cap = srv->handover_len + 2 * n + 80;
+  char *grown = (char *)realloc(srv->handover, cap);
+  if (grown) {
+    srv->handover = grown;
+    srv->handover_len += (size_t)snprintf(grown + srv->handover_len, cap - srv->handover_len, "%s %d %d %d x%s\n", kind, fd, a, b, hex);
+    (void)fcntl(fd, F_SETFD, 0);
+  }
+  pthread_mutex_unlock(&srv->state_lock);
+  free(hex);
+}
+
+char *apksim_server_handover(ApksimServer *srv, int timeout_ms) {
+  atomic_store(&srv->handing_over, true);
+  if (srv->accept_started) {
+    pthread_join(srv->accept_thread, NULL);
+    srv->accept_started = false;
+  }
+  pthread_mutex_lock(&srv->lock);
+  for (StreamSub *s = srv->subs; s; s = s->next) {
+    pthread_mutex_lock(&s->lock);
+    pthread_cond_broadcast(&s->cond);
+    pthread_mutex_unlock(&s->lock);
+  }
+  pthread_mutex_unlock(&srv->lock);
+  struct timespec until = realtime_after_ms(timeout_ms);
+  pthread_mutex_lock(&srv->state_lock);
+  while (srv->active_conns > 0 && pthread_cond_timedwait(&srv->stop_cond, &srv->state_lock, &until) == 0) {}
+  // A connection still in the middle of a line or a long command is dropped: its descriptor closes with this process.
+  size_t cap = srv->handover_len + 40;
+  char *out = (char *)malloc(cap);
+  if (out) snprintf(out, cap, "listen %d\n%s", srv->listen_fd, srv->handover ? srv->handover : "");
+  (void)fcntl(srv->listen_fd, F_SETFD, 0);
+  pthread_mutex_unlock(&srv->state_lock);
+  return out;
+}
+
 // ---- Stream Subscriber Reader & Writer ----
 
 typedef struct {
@@ -1263,7 +1341,7 @@ static void *stream_eof_thread(void *arg) {
     free(line);
   }
 
-  sub_close(s);
+  if (!ctx->reader.parked) sub_close(s);  // parked: the writer hands the connection over
   sub_release(s);
   free(ctx);
   pthread_mutex_lock(&srv->state_lock);
@@ -1308,11 +1386,15 @@ static const char *pick_codec(ApksimServer *srv, const char *requested) {
   return "jpeg";
 }
 
-// Takes over reader->fd and closes it.
+// Takes over reader->fd and closes it. `resumed`: the previous process answered this `stream` line already.
 static void serve_stream(ApksimServer *srv,
                          CtrlReader *reader,
+                         const char *line,
                          int argc,
-                         char **argv) {
+                         char **argv,
+                         bool resumed,
+                         int view_w,
+                         int view_h) {
   // stream [QUALITY] [CODEC [KBPS] [still]] [bars]
   bool bars = false;
   if (argc > 1 && strcmp(argv[argc - 1], "bars") == 0) {
@@ -1351,6 +1433,8 @@ static void serve_stream(ApksimServer *srv,
   s->bitrate_kbps = s->initial_kbps;
   s->needs_frame = 1;
   s->wait_key = true;
+  s->view_w = view_w;
+  s->view_h = view_h;
   pthread_mutex_init(&s->lock, NULL);
   pthread_cond_init(&s->cond, NULL);
 
@@ -1367,7 +1451,7 @@ static void serve_stream(ApksimServer *srv,
   pthread_cond_broadcast(&srv->cond);
   pthread_mutex_unlock(&srv->lock);
 
-  bool setup_ok = (send_all(reader->fd, &srv->running_flag, handshake, (size_t)hn) == 0);
+  bool setup_ok = resumed || (send_all(reader->fd, &srv->running_flag, handshake, (size_t)hn) == 0);
   if (setup_ok) {
     // Start reader thread for `key`, `pace`, `bitrate`, `viewport`, and EOF detection.
     StreamReadCtx *rctx = (StreamReadCtx *)malloc(sizeof(StreamReadCtx));
@@ -1376,6 +1460,7 @@ static void serve_stream(ApksimServer *srv,
     } else {
       rctx->sub = sub_retain(s);
       rctx->reader = *reader;
+      rctx->reader.drain = true;
 
       pthread_mutex_lock(&srv->state_lock);
       srv->active_conns++;
@@ -1405,8 +1490,17 @@ static void serve_stream(ApksimServer *srv,
   // Writer loop: send exact FrameStream big-endian packets.
   while (setup_ok) {
     pthread_mutex_lock(&s->lock);
-    while (s->q_count == 0 && !s->closed) {
+    while (s->q_count == 0 && !s->closed && !atomic_load(&srv->handing_over)) {
       pthread_cond_wait(&s->cond, &s->lock);
+    }
+    if (!s->closed && atomic_load(&srv->handing_over)) {
+      s->moved = true;
+      pthread_mutex_unlock(&s->lock);
+      pthread_mutex_lock(&srv->lock);
+      int vw = s->view_w, vh = s->view_h;
+      pthread_mutex_unlock(&srv->lock);
+      handover_add(srv, "stream", s->fd, vw, vh, (const uint8_t *)line, strlen(line));
+      break;
     }
     if (s->closed) {
       pthread_mutex_unlock(&s->lock);
@@ -1479,6 +1573,14 @@ static void serve_stream(ApksimServer *srv,
 typedef struct {
   ApksimServer *srv;
   int fd;
+  // From the process before this one (apksim_server_handover):
+  bool resumed;
+  bool first;  // it has not sent its first line yet
+  int view_w;
+  int view_h;
+  char *stream;  // its `stream` line, or NULL for a connection that sends commands
+  uint8_t *pending;
+  size_t npending;
 } ConnCtx;
 
 static int split_tokens(char *buf, char **argv, int max_args) {
@@ -1498,7 +1600,6 @@ static void *conn_thread(void *arg) {
   ConnCtx *cc = (ConnCtx *)arg;
   ApksimServer *srv = cc->srv;
   int fd = cc->fd;
-  free(cc);
 
   int one = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
@@ -1507,10 +1608,24 @@ static void *conn_thread(void *arg) {
 #endif
 
   CtrlReader reader;
-  ctrl_reader_init(&reader, fd, &srv->running_flag);
+  ctrl_reader_init(&reader, fd, &srv->running_flag, &srv->handing_over);
 
-  bool first = true;
-  for (;;) {
+  bool first = !cc->resumed || cc->first;
+  if (cc->npending) memcpy(reader.buf, cc->pending, reader.len = cc->npending);
+  if (cc->stream) {
+    char *argv[64], *copy = strdup(cc->stream);
+    int argc = copy ? split_tokens(copy, argv, 64) : 0;
+    if (argc) {
+      serve_stream(srv, &reader, cc->stream, argc, argv, true, cc->view_w, cc->view_h);
+      fd = -1;
+    }
+    free(copy);
+  }
+  bool resumed_stream = cc->stream != NULL;
+  free(cc->stream);
+  free(cc->pending);
+  free(cc);
+  while (!resumed_stream) {
     bool truncated = false;
     char *line = ctrl_reader_readline(&reader, APKSIM_MAX_LINE_LEN, &truncated);
     if (!line) break;
@@ -1593,7 +1708,7 @@ static void *conn_thread(void *arg) {
     }
 
     if (strcmp(argv[0], "stream") == 0) {
-      serve_stream(srv, &reader, argc, argv);
+      serve_stream(srv, &reader, raw, argc, argv, false, 0, 0);
       fd = -1;
       free(tok_copy);
       free(line);
@@ -1612,6 +1727,20 @@ static void *conn_thread(void *arg) {
           srv->backend.ctx, raw, argc, argv, reply_buf, sizeof(reply_buf), &heap_reply);
     } else {
       snprintf(reply_buf, sizeof(reply_buf), "unknown command: %s", argv[0]);
+    }
+
+    if (shutdown_req == APKSIM_REPLACE_PROCESS) {  // the next process answers this line
+      free(heap_reply);
+      free(tok_copy);
+      free(line);
+      uint8_t rest[sizeof(reply_buf) + APKSIM_CTRL_BUF_SZ];
+      size_t n = strlen(reply_buf);
+      memcpy(rest, reply_buf, n);
+      memcpy(rest + n, reader.buf + reader.pos, reader.len - reader.pos);
+      handover_add(srv, "conn", fd, 0, 0, rest, n + reader.len - reader.pos);
+      fd = -1;
+      if (srv->backend.replace_process) srv->backend.replace_process(srv->backend.ctx);
+      break;
     }
 
     const char *raw_reply = heap_reply ? heap_reply : (reply_buf[0] ? reply_buf : "ok");
@@ -1634,7 +1763,11 @@ static void *conn_thread(void *arg) {
     if (!ok_send) break;
   }
 
-  if (fd >= 0) close(fd);
+  if (fd >= 0 && reader.parked) {
+    handover_add(srv, "conn", fd, first, 0, reader.buf + reader.pos, reader.len - reader.pos);
+  } else if (fd >= 0) {
+    close(fd);
+  }
   pthread_mutex_lock(&srv->state_lock);
   if (srv->active_conns > 0) srv->active_conns--;
   if (srv->active_conns == 0) pthread_cond_broadcast(&srv->stop_cond);
@@ -1642,12 +1775,59 @@ static void *conn_thread(void *arg) {
   return NULL;
 }
 
+// Takes over cc and its connection.
+static void start_conn(ConnCtx *cc) {
+  ApksimServer *srv = cc->srv;
+  int fd = cc->fd;
+  pthread_mutex_lock(&srv->state_lock);
+  srv->active_conns++;
+  pthread_mutex_unlock(&srv->state_lock);
+  pthread_t tid;
+  if (pthread_create(&tid, NULL, conn_thread, cc) == 0) {
+    pthread_detach(tid);
+    return;
+  }
+  pthread_mutex_lock(&srv->state_lock);
+  if (srv->active_conns > 0) srv->active_conns--;
+  pthread_mutex_unlock(&srv->state_lock);
+  free(cc->stream);
+  free(cc->pending);
+  free(cc);
+  close(fd);
+}
+
+static void resume_conns(ApksimServer *srv, const char *handover) {
+  for (const char *p = handover; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) {
+    char kind[8];
+    int fd = -1, vw = 0, vh = 0, at = 0;
+    if (sscanf(p, "%7s %d %d %d x%n", kind, &fd, &vw, &vh, &at) < 4 || !at || fcntl(fd, F_SETFD, FD_CLOEXEC)) continue;
+    size_t n = strcspn(p + at, "\n") / 2;
+    bool stream = !strcmp(kind, "stream");
+    ConnCtx *cc = (ConnCtx *)calloc(1, sizeof(ConnCtx));
+    uint8_t *text = (uint8_t *)calloc(1, n + 1);
+    if (!cc || !text || (!stream && n > APKSIM_CTRL_BUF_SZ)) {
+      free(cc);
+      free(text);
+      close(fd);
+      continue;
+    }
+    from_hex(p + at, text, n);
+    *cc = (ConnCtx){.srv = srv, .fd = fd, .resumed = true, .first = !stream && vw, .view_w = vw, .view_h = vh};
+    if (stream) cc->stream = (char *)text;
+    else {
+      cc->pending = text;
+      cc->npending = n;
+    }
+    start_conn(cc);
+  }
+}
+
 // ---- Accept Thread ----
 
 static void *accept_loop(void *arg) {
   ApksimServer *srv = (ApksimServer *)arg;
   for (;;) {
-    if (!atomic_load(&srv->running_flag)) break;
+    if (!atomic_load(&srv->running_flag) || atomic_load(&srv->handing_over)) break;
     struct pollfd pfd;
     pfd.fd = srv->listen_fd;
     pfd.events = POLLIN;
@@ -1672,26 +1852,14 @@ static void *accept_loop(void *arg) {
     }
     (void)fcntl(cfd, F_SETFD, FD_CLOEXEC);
     (void)fcntl(cfd, F_SETFL, fcntl(cfd, F_GETFL, 0) | O_NONBLOCK);
-    ConnCtx *cc = (ConnCtx *)malloc(sizeof(ConnCtx));
+    ConnCtx *cc = (ConnCtx *)calloc(1, sizeof(ConnCtx));
     if (!cc) {
       close(cfd);
       continue;
     }
     cc->srv = srv;
     cc->fd = cfd;
-    pthread_mutex_lock(&srv->state_lock);
-    srv->active_conns++;
-    pthread_mutex_unlock(&srv->state_lock);
-    pthread_t tid;
-    if (pthread_create(&tid, NULL, conn_thread, cc) != 0) {
-      pthread_mutex_lock(&srv->state_lock);
-      if (srv->active_conns > 0) srv->active_conns--;
-      pthread_mutex_unlock(&srv->state_lock);
-      free(cc);
-      close(cfd);
-      continue;
-    }
-    pthread_detach(tid);
+    start_conn(cc);
   }
   return NULL;
 }
@@ -1713,7 +1881,9 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
     return NULL;
   }
 
-  int sfd = socket(AF_INET, SOCK_STREAM, 0);
+  int inherited = -1;
+  if (cfg->handover && sscanf(cfg->handover, "listen %d", &inherited) != 1) inherited = -1;
+  int sfd = inherited >= 0 ? inherited : socket(AF_INET, SOCK_STREAM, 0);
   if (sfd < 0) {
     fprintf(stderr, "[apksim] socket() failed: %s\n", strerror(errno));
     free(tok);
@@ -1738,7 +1908,7 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
     return NULL;
   }
 
-  if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+  if (inherited < 0 && bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
     fprintf(stderr, "[apksim] bind(%s:%d) failed: %s\n", bind_ip, cfg->port, strerror(errno));
     close(sfd);
     free(tok);
@@ -1823,6 +1993,10 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
     return NULL;
   }
   srv->accept_started = true;
+  if (inherited >= 0) {
+    resume_conns(srv, cfg->handover);
+    return srv;
+  }
 
   if (cfg->port == 0 || cfg->announce_port) {
     fprintf(stderr, "[apksim] control port %d\n", bound_port);
@@ -1992,6 +2166,7 @@ bool apksim_server_destroy(ApksimServer *srv) {
   free(srv->latest);
   free(srv->last_encoded);
   free(srv->token);
+  free(srv->handover);
 
   pthread_cond_destroy(&srv->still_cond);
   pthread_mutex_destroy(&srv->still_lock);

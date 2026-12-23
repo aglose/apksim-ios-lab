@@ -117,18 +117,24 @@ def build_host():
         print(text, file=sys.stderr)
     if rc:
         sys.exit("build.py: host link failed")
+    host_symbols()  # stops at a name in two tables
     print(f"built {exe}")
 
 
 def host_symbols():
     """The Mach-O names the host resolves: the tables in runtime/*.c and the apx_ API."""
-    names = {"__tlv_bootstrap", "dyld_stub_binder"}
-    for f in (HERE / "runtime").glob("*.c"):
+    names, twice = {"__tlv_bootstrap", "dyld_stub_binder"}, []
+    for f in sorted((HERE / "runtime").glob("*.c")):
         text = f.read_text()
         for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
-            names.update(re.findall(r'"(_[A-Za-z0-9_$]+)"', block))
-            names.update("_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block))
-            names.update(f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block))
+            found = re.findall(r'"(_[A-Za-z0-9_$]+)"', block)
+            found += ["_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block)]
+            found += [f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block)]
+            for n in found:
+                twice += [n] if n in names else []
+                names.add(n)
+    if twice:
+        sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
     names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
     names.update(["_apx_set_forward_handler", "_apx_invoke"])  # sdk/include/objc/objc-internal.h
     return names

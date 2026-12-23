@@ -41,6 +41,7 @@ void apx_run_loop_wake(void);
 // Ends the outermost apx_run_loop_forever and the process.
 void apx_run_loop_forever(void);
 void apx_exit(int code, const char *why);
+void apx_crash_message(const char *why);  // what an abort() that follows is reported as; keeps the pointer
 
 // ---- UIKit's side, called by the host on the main thread ----
 typedef struct {
