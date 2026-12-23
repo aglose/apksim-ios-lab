@@ -123,8 +123,10 @@ int apx_run_loop(double until, int once) {
     if (i) {
       if (!(items = i->next)) items_tail = &items;
       pthread_mutex_unlock(&main_lock);
-      run(i->fn, i->ctx);
-      free(i);
+      apx_fn fn = i->fn;
+      void *ctx = i->ctx;
+      free(i);  // first: an exception may leave the loop
+      run(fn, ctx);
       pthread_mutex_lock(&main_lock);
       handled++;
       if (once) break;
@@ -304,8 +306,8 @@ static void call(Queue *q, Work *w) {
   Frame f = {frame, q};
   frame = &f;
   void *pool = objc_autoreleasePoolPush();
-  if (w->block) CALL_BLOCK(w->block);
-  else w->fn(w->ctx);
+  if (w->block) apx_callout((void *)((ApxBlock *)w->block)->invoke, w->block, 0);
+  else apx_callout((void *)w->fn, w->ctx, 0);
   objc_autoreleasePoolPop(pool);
   frame = f.up;
 }
@@ -810,8 +812,8 @@ static void once(_Atomic long *p, void *block, apx_fn fn, void *ctx) {
   if (atomic_load(p) == ~0l) { pthread_mutex_unlock(&once_lock); return; }
   atomic_store(p, 1);
   pthread_mutex_unlock(&once_lock);
-  if (block) CALL_BLOCK(block);
-  else fn(ctx);
+  if (block) apx_callout((void *)((ApxBlock *)block)->invoke, block, 0);
+  else apx_callout((void *)fn, ctx, 0);
   pthread_mutex_lock(&once_lock);
   atomic_store(p, ~0l);
   pthread_cond_broadcast(&once_cond);
@@ -825,7 +827,7 @@ static void apply_destroy(void *p) { Apply *a = p; pthread_mutex_destroy(&a->loc
 static void apply_run(void *p) {
   Apply *a = p;
   for (size_t i; (i = atomic_fetch_add(&a->next, 1)) < a->n;) {
-    ((void (*)(void *, size_t))(void *)((ApxBlock *)a->block)->invoke)(a->block, i);
+    apx_callout((void *)((ApxBlock *)a->block)->invoke, a->block, i);
     if (atomic_fetch_add(&a->done, 1) + 1 == a->n) {
       pthread_mutex_lock(&a->lock);
       pthread_cond_signal(&a->cond);

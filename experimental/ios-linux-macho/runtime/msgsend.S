@@ -21,9 +21,23 @@
     b 1b
 .endm
 
+// Functions with a frame describe it to the unwinder (eh.c), since what they call may throw.
+.macro PUSH_FRAME size
+    stp x29, x30, [sp, #-\size]!
+    .cfi_def_cfa_offset \size
+    .cfi_offset 29, -\size
+    .cfi_offset 30, 8 - \size
+.endm
+.macro POP_FRAME size
+    ldp x29, x30, [sp], #\size
+    .cfi_def_cfa_offset 0
+    .cfi_restore 29
+    .cfi_restore 30
+.endm
+
 // Keeps every argument register over a call to C.
 .macro SAVE_ARGS
-    stp x29, x30, [sp, #-224]!
+    PUSH_FRAME 224
     mov x29, sp
     stp x0, x1, [sp, #16]
     stp x2, x3, [sp, #32]
@@ -45,14 +59,20 @@
     ldp x4, x5, [sp, #48]
     ldp x2, x3, [sp, #32]
     ldp x0, x1, [sp, #16]
-    ldp x29, x30, [sp], #224
+    POP_FRAME 224
 .endm
 
+    .set in_function, 0
 .macro FUNC name
+    .if in_function
+    .cfi_endproc
+    .endif
+    .set in_function, 1
     .p2align 4
     .globl \name
     .type \name, %function
 \name:
+    .cfi_startproc
 .endm
 
 FUNC objc_msgSend
@@ -95,7 +115,7 @@ FUNC objc_msgSendSuper
 // The IMP of a message nobody implements. Builds an ApxCallFrame {x0-x8, pad, q0-q7, sp} for apx_objc_forward, which returns
 // a new receiver to send to (forwardingTargetForSelector:), or NULL with the result in the frame.
 FUNC apx_forward_imp
-    stp x29, x30, [sp, #-240]!
+    PUSH_FRAME 240
     mov x29, sp
     stp x0, x1, [sp, #16]
     stp x2, x3, [sp, #32]
@@ -115,23 +135,28 @@ FUNC apx_forward_imp
     ldp q2, q3, [sp, #128]
     ldp x0, x1, [sp, #16]
     cbnz x9, 6f
-    ldp x29, x30, [sp], #240
+    .cfi_remember_state
+    POP_FRAME 240
     ret
+    .cfi_restore_state
 6:  ldp x2, x3, [sp, #32]
     ldp x4, x5, [sp, #48]
     ldp x6, x7, [sp, #64]
     ldr x8, [sp, #80]
     ldp q4, q5, [sp, #160]
     ldp q6, q7, [sp, #192]
-    ldp x29, x30, [sp], #240
+    POP_FRAME 240
     mov x0, x9
     b objc_msgSend
 
 // void apx_invoke(void *fn, ApxCallFrame *frame, size_t stack_len)
 FUNC apx_invoke
-    stp x29, x30, [sp, #-32]!
+    PUSH_FRAME 32
     mov x29, sp
+    .cfi_def_cfa_register 29
     stp x19, x20, [sp, #16]
+    .cfi_offset 19, -16
+    .cfi_offset 20, -8
     mov x19, x1
     mov x16, x0
     add x9, x2, #15
@@ -158,8 +183,23 @@ FUNC apx_invoke
     stp q0, q1, [x19, #80]
     stp q2, q3, [x19, #112]
     mov sp, x29
+    .cfi_def_cfa_register 31
     ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #32
+    .cfi_restore 19
+    .cfi_restore 20
+    POP_FRAME 32
+    ret
+
+// void apx_callout(void *fn, void *a, size_t b): see host.h.
+FUNC apx_callout
+    .cfi_personality 0x1b, apx_callout_personality
+    PUSH_FRAME 16
+    mov x29, sp
+    mov x9, x0
+    mov x0, x1
+    mov x1, x2
+    blr x9
+    POP_FRAME 16
     ret
 
 // objc_retain_xN / objc_release_xN: the ordinary call with the argument in register N.
@@ -200,17 +240,17 @@ FUNC objc_release_x\n
 
 // Where thunks (thunks.c) go. x17 = the name; logs a gap once per call site name and returns zeros.
 FUNC apx_missing_common
-    stp x29, x30, [sp, #-16]!
+    PUSH_FRAME 16
     mov x29, sp
     mov x0, x17
     bl apx_missing_called
-    ldp x29, x30, [sp], #16
+    POP_FRAME 16
     b apx_return_zero
 
 // Darwin's thread-local access: x0 = descriptor {thunk, image, offset}; returns the address in x0 and may change only x0,
 // x16, x17 and flags.
 FUNC apx_tlv_get
-    stp x29, x30, [sp, #-400]!
+    PUSH_FRAME 400
     mov x29, sp
     stp x1, x2, [sp, #16]
     stp x3, x4, [sp, #32]
@@ -229,6 +269,7 @@ FUNC apx_tlv_get
     stp q20, q21, [sp, #336]
     stp q22, q23, [sp, #368]
     sub sp, sp, #128
+    .cfi_adjust_cfa_offset 128
     stp q24, q25, [sp]
     stp q26, q27, [sp, #32]
     stp q28, q29, [sp, #64]
@@ -239,6 +280,7 @@ FUNC apx_tlv_get
     ldp q28, q29, [sp, #64]
     ldp q30, q31, [sp, #96]
     add sp, sp, #128
+    .cfi_adjust_cfa_offset -128
     ldp x1, x2, [sp, #16]
     ldp x3, x4, [sp, #32]
     ldp x5, x6, [sp, #48]
@@ -255,7 +297,7 @@ FUNC apx_tlv_get
     ldp q18, q19, [sp, #304]
     ldp q20, q21, [sp, #336]
     ldp q22, q23, [sp, #368]
-    ldp x29, x30, [sp], #400
+    POP_FRAME 400
     ret
 
 // Variadic C functions: Darwin passes the variable arguments on the stack only, so the address of the first one is SP at
@@ -314,5 +356,6 @@ FUNC apx_longjmp
     cmp w1, #0
     csinc w0, w1, wzr, ne
     ret
+    .cfi_endproc
 
     .section .note.GNU-stack,"",%progbits

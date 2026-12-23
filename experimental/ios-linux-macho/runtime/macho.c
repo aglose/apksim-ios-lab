@@ -169,6 +169,7 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
   if (!strncmp(name, "_OBJC_CLASS_$_", 14)) return apx_class_symbol(name + 14, false);
   if (!strncmp(name, "_OBJC_METACLASS_$_", 18)) return apx_class_symbol(name + 18, true);
+  if (!strncmp(name, "_OBJC_EHTYPE_$_", 15)) return apx_ehtype_symbol(name + 15);
   if (!img->is_app) {
     char line[300];
     snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", name + 1);

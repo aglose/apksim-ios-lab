@@ -134,7 +134,10 @@ static void put_number(APXBuf *b, const Spec *s, Arg a, int width, int precision
   if (text != small) free(text);
 }
 
+extern NSString *APXLocalizedFormat(NSString *format, const void *args);  // NSBundle.m
 void APXBufFormat(APXBuf *b, NSString *format, id locale, va_list args) {
+  if (!format) return;
+  format = APXLocalizedFormat(format, args);
   APXStr f = APXStrOpen(format);
   // First the types of all arguments: with positions ("%2$@") they are not in the order of the text.
   int next = 0, count = 0, kinds[64];

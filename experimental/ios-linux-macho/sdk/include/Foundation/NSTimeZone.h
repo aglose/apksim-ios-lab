@@ -36,6 +36,9 @@ typedef NS_ENUM(NSInteger, NSTimeZoneNameStyle) {
 + (instancetype)timeZoneForSecondsFromGMT:(NSInteger)seconds;
 + (nullable instancetype)timeZoneWithAbbreviation:(NSString *)abbreviation;
 - (nullable instancetype)initWithName:(NSString *)tzName;
+- (nullable instancetype)initWithName:(NSString *)tzName data:(nullable NSData *)aData;
++ (nullable instancetype)timeZoneWithName:(NSString *)tzName data:(nullable NSData *)aData;
+@property(class, readonly, copy) NSString *timeZoneDataVersion;
 @end
 FOUNDATION_EXPORT NSString *const NSSystemTimeZoneDidChangeNotification;
 NS_ASSUME_NONNULL_END
