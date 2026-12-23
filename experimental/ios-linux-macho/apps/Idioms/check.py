@@ -1,0 +1,205 @@
+"""What older Objective-C apps do beside the documented ways: private names through key-value coding, guards against crashes and methods of
+UIKit exchanged in +load, bars of their own class, windows of their own, a launch image above the first screen."""
+import re
+
+
+def near(a, b, by=6):
+    return all(abs(x - y) <= by for x, y in zip(a, b))
+
+
+RED = (220, 60, 40)
+
+
+def check(app):
+    def logged(line):
+        app.wait_for(f"{line!r} in the log", lambda: any(line in s for s in app.log))
+
+    def seen(rect, colour, by=6):
+        l, t, r, b = rect
+        return sum(n for c, n in app.region(l, t, r, b).items() if near(c, colour, by))
+
+    def back():
+        app.tap(80, 162)  # the button of the app's own
+        app.settle()
+
+    def last_field():
+        return [n for n in app.nodes() if "EditText" in n.line]
+
+    # The launch image, a view above the first screen, has faded by now.
+    app.wait_text("Guards")
+    app.wait_for("the launch image to go", lambda: app.find("Launch image") is None)
+    app.settle()
+
+    # A tab bar of the app's own class, set for a property that is read-only: the system's buttons make room for one in the middle.
+    tabs = [app.wait_text(t).rect for t in ("Home", "Alerts", "Fade", "Keys")]
+    home = [n for n in app.nodes() if n.desc == "Home"][0].rect
+    app.expect(home[0] == 0 and home[2] == 157, f"a fifth of the width: {home}")
+    icons = [app.region(x, 1550, x + 157, 1600) for x in (0, 157, 472, 629)]
+    app.expect(all(sum(n for c, n in i.items() if near(c, k)) > 800 for i, k in zip(icons, (RED, (60, 120, 60), (60, 60, 160), (160, 60, 160)))), "each tab's picture")
+    app.expect(near(app.pixel(79, 1575), RED), "in the middle of the button as it is now")
+    app.expect(near(app.pixel(10, 60), RED) and near(app.pixel(300, 204), (255, 255, 0)), "the colour from the appearance proxy, and the bar's own stripe")
+    app.shot("home")
+    app.tap(393, 1520)  # the half that is above the bar
+    app.wait_text("Close it")
+    app.tap_text("Close it")
+    app.no_text("Close it")
+
+    # Guards against crashes: exchanged methods of the hidden classes behind arrays, dictionaries, strings and numbers.
+    app.tap_text("Guards")
+    app.settle()
+    app.expect(app.find("Alerts") is None or app.find("Alerts").rect[0] < 0, "hidesBottomBarWhenPushed, set in the overridden pushViewController:")
+    logged("arrays: __NSArray0 __NSSingleObjectArrayI __NSArrayI __NSArrayM")
+    logged("dictionaries: __NSDictionaryI __NSDictionaryM")
+    logged("strings: __NSCFConstantString __NSCFString NSTaggedPointerString __NSCFString")
+    logged("numbers: __NSCFNumber __NSCFBoolean")
+    for line in ("empty array: (null)", "array of one: (null)", "array: (null)", "array[]: (null)", "mutable array[]: (null)", "insert nil: 2", "literal with nil: 2",
+                 "map with nil: 1", "set nil: 1", "substring: (null)", "substring of a literal: (null)", "substring of a short one: (null)", "mutable string: abc",
+                 "number: 0", "null: 0", "unknown message: (null)", "guards taken: 21"):
+        logged(line)
+    app.expect(not [s for s in app.log if "guard: no" in s], "each class and method is there")
+    app.expect(not [s for s in app.log if "raised" in s], "and nothing was raised")
+    back()
+
+    # Methods of UIKit's classes exchanged in categories, also ones that a class only inherits.
+    app.tap_text("Swizzles")
+    for line in ("viewDidLoad: 1", "viewWillAppear: 1", "pushViewController: 1", "layoutSubviews: 1", "inherited: 1", "dealloc: 1"):
+        app.wait_text(line)
+    app.tap(740, 826)  # beside the small button
+    app.wait_text("tapped beside it, sent by control and app: 1")
+    # The edge swipe still works with the app's own back button, once the app is its delegate.
+    app.cmd("swipe 2 900 700 900 300")
+    app.wait_text("Windows")
+    app.settle()
+
+    # Windows of the app's own.
+    app.tap_text("Windows")
+    app.wait_text("windows 1, key is the app's: 1")
+    app.tap_text("Float")
+    app.wait_text("windows 2, key is the app's: 1")
+    ball = app.wait_text("Ball").rect
+    app.expect(near(app.pixel((ball[0] + ball[2]) // 2, (ball[1] + ball[3]) // 2), (0, 160, 90)), "the ball is above")
+    app.cmd(f"swipe {ball[0] + 50} {ball[1] + 50} 300 1200 300")
+    app.settle()
+    app.expect(abs(app.wait_text("Ball").rect[0] - 250) < 30, "dragged")
+    app.tap_text("Ball")
+    logged("ball tapped, key window is it: 0")
+    app.raw("tap-text Toast")  # touches beside the ball reach the window below
+    app.wait_text("Saved")
+    app.no_text("Saved")
+    app.tap_text("Sink")
+    app.wait_text("windows 1, key is the app's: 1")
+    app.no_text("Ball")
+    app.tap_text("Cover")
+    app.settle()
+    app.expect(near(app.pixel(10, 60), (110, 30, 20)), "a cover on the key window dims the bar as well")
+    app.tap(393, 1300)
+    app.wait_for("the cover to go", lambda: near(app.pixel(10, 60), RED))
+    app.tap_text("Turn")
+    app.settle()
+    app.wait_for("the screen on its side", lambda: app.wait_text("Windows").rect[2] > 786)
+    app.shot("turned")
+    app.tap_text("Turn back")
+    app.wait_for("the screen upright", lambda: app.wait_text("Windows").rect[2] <= 786)
+    app.settle()
+    app.tap_text("Log out")
+    app.wait_text("Log in")
+    app.settle()
+    app.no_text("Turn back")
+    app.tap_text("Log in")
+    app.wait_text("Guards")
+    app.settle()
+
+    # Parts of controls by their private names.
+    app.tap_text("Fields")
+    app.wait_text("Search it")
+    app.settle()
+    logged("found the search bar's background")
+    field = app.wait_text("Write something").rect
+    app.expect(near(field[:2], (50, 262), 4), f"the text view places the placeholder it was given where its text begins: {field}")
+    app.expect(seen(app.wait_text("Search it").rect, (255, 240, 200)) > 500, "searchField")
+    app.expect(seen(app.wait_text("Enough").rect, RED, 30) > 20, "cancelButton")
+    name = last_field()[-1].rect
+    app.expect(seen((name[2] - 50, name[1], name[2], name[3]), RED) > 300, "_clearButton has the app's picture")
+    app.shot("fields")
+    app.tap(300, 330)
+    app.type("hey")
+    app.no_text("Write something")
+    app.cmd("key BACKSPACE")
+    app.cmd("key BACKSPACE")
+    app.cmd("key BACKSPACE")
+    app.wait_text("Write something")
+    back()
+    app.tap_text("Pages")
+    app.settle()
+    app.expect(seen((250, 320, 550, 390), (0, 160, 90)) > 3 * 200 and seen((250, 320, 550, 390), RED) > 200, "dots with pictures")
+    app.expect(seen((250, 440, 550, 520), (0, 90, 200)) > 3 * 200 and seen((250, 440, 550, 520), RED) > 200, "by the other names")
+    app.shot("pages")
+    back()
+
+    # Alerts with colours, pictures and a controller inside.
+    app.tap_text("Alerts")
+    logged("bounced Alerts")  # the tab's view, found through its item
+    app.tap_text("Coloured alert")
+    title = app.wait_text("Red title").rect
+    app.settle()
+    middle = (title[0] + title[2]) // 2
+    app.expect(seen(title, (255, 0, 0), 40) > 30 and seen((middle, title[1], title[2], title[3]), (0, 0, 0), 40) > 30, "attributedTitle: a red word and a black one")
+    app.expect(seen(app.wait_text("A message to the left, in green.").rect, (0, 140, 0), 50) > 20, "attributedMessage")
+    photo = app.wait_text("Photo").rect
+    app.expect(seen(photo, (255, 0, 255), 40) > 30 and seen((393, photo[1], 480, photo[3]), (255, 140, 0)) > 300, "titleTextColor, image and imageTintColor")
+    app.shot("alert")
+    app.tap_text("Photo")
+    app.wait_text("photo chosen")
+    app.tap_text("Coloured sheet")
+    app.settle()
+    app.expect(seen(app.wait_text("Not now").rect, (0, 120, 120), 40) > 30, "_titleTextColor")
+    app.shot("sheet")
+    app.tap_text("Not now")
+    app.tap_text("With a picker")
+    app.wait_text("When?")
+    app.settle()
+    app.expect(seen((160, 1290, 580, 1350), (200, 0, 0), 60) > 100, "contentViewController, with wheels in the picker's textColor")
+    app.shot("picker")
+    app.tap_text("Take it")
+    app.wait_text("date taken")
+    app.tap_text("Alert view")
+    app.tap_text("Later")
+    app.wait_text("alert 101: Later")
+    app.tap_text("Prompt")
+    app.wait_text("OK")
+    app.type("Bob")
+    app.tap_text("OK")
+    app.wait_text("named Bob")
+    app.tap_text("Action sheet")
+    app.tap_text("Copy")
+    app.wait_text("sheet 7: Copy 2")
+
+    # A clear bar whose background, its first subview, gets its colour as the list moves.
+    app.tap_text("Fade")
+    app.wait_text("A picture under the bar")
+    app.settle()
+    app.expect(near(app.pixel(10, 60), (60, 60, 160)), "the picture shows through")
+    app.cmd("swipe 400 1000 400 930 300")
+    app.settle()
+    some = app.pixel(10, 60)
+    app.expect(some[0] > 70 and some[2] < 150, f"on the way: {some}")
+    app.cmd("swipe 400 1000 400 500 300")
+    app.settle()
+    app.expect(near(app.pixel(10, 60), RED), "the bar's own colour")
+    app.shot("fade")
+
+    # Private names: what is there, and what iOS 13 and later refuse.
+    app.tap_text("Keys")
+    for line in ("UITextView has _placeholderLabel: 1", "UIAlertAction has _titleTextColor: 1", "UIAlertController has _attributedTitle: 1", "UIPageControl has _pageImage: 1",
+                 "UITextField has _placeholderLabel: 1", "UIDatePicker has textColor: 1", "UITextView has font: 1", "field _placeholderLabel.textColor: raised NSGenericException",
+                 "field _clearButton: 1", "search searchField: 1", "search _searchField: raised NSGenericException", "search cancelButton: Cancel",
+                 "search _cancelButton: raised NSGenericException", "search cancelButtonText: Enough", "search _cancelButtonText: raised NSGenericException", "pop targets: 1",
+                 "nav _isTransitioning: 0", "tab item view: UITabBarButton", "bar item view: 1", "app statusBar: raised NSInternalInconsistencyException",
+                 "bar behind: _UIBarBackground", "nav bar: IdiomNavigationBar", "tab bar: RaisedTabBar", "guarded message: not known"):
+        logged(line)
+    app.wait_text(re.compile("^field placeholderLabel: <UITextFieldLabel"))
+
+    app.cmd("appearance dark")
+    app.tap_text("Home")
+    app.settle()
+    app.shot("dark")
