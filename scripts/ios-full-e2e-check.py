@@ -766,6 +766,7 @@ def start_mock_via_launcher(state_dir, bundle_path, extra_args):
 def test_serve_and_standalone_proxy(tmp, sim_zip):
     print("\n=== 2. Live Serve (--inspect-network) + StandaloneProxy HTTP/HTTPS MITM + HAR Record/Replay E2E ===", flush=True)
     http_srv, http_port, https_srv, https_port, truststore = start_origin_servers(tmp)
+    check(https_port is not None, "openssl made the HTTPS origin's certificate (without it the HTTPS checks below are left out)")
     try:
         # 2A. Serve --inspect-network wires StandaloneProxy into iOS runner, enforces SSRF guard, and routes WS `network` commands
         s_state = os.path.join(tmp, "state-serve-proxy")
