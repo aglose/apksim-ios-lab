@@ -98,6 +98,8 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
     char *list_out = NULL;
     int rc = sim_pool_simctl(pool, list_args, 15000, &list_out);
     if (rc != 0 || !list_out) {
+      fprintf(stderr, "[apksim] warning: coresim diet skipped: listing the simulator's daemons failed\n");
+      fflush(stderr);
       free(list_out);
       return false;
     }

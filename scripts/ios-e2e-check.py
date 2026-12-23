@@ -7,9 +7,10 @@ Creates synthetic Mach-O + Info.plist fixtures (.ipa, .app.zip, .app), exercises
      export-data/import-data round-trip + zip-slip refusal, binary JPEG + viewport stream)
   2. Token auth (--control-token-file) + H.264/still binary stream mode
   3. ./apksim launcher routing via APKSIM_IOS_RUNNER on .ipa
-  4. scripts/mcp.py stdio JSON-RPC against an unpacked .app directory bundle
+  4. scripts/mcp.py stdio JSON-RPC against an unpacked .app directory bundle, and again with only the
+     commands the native runners implement (APKSIM_IOS_MOCK_NATIVE=1)
   5. End-to-end `apksim serve` + Catalog + WebSocket session with iOS apps when work/apksim.jar
-     is built with iOS Serve support.
+     is built with iOS Serve support (--require-serve: fail without it).
 """
 import base64
 import hashlib
@@ -33,9 +34,11 @@ MOCK_RUNNER = os.path.join(ROOT, "scripts", "ios_mock_runner.py")
 DRIVE = os.path.join(ROOT, "scripts", "drive.py")
 CTL = os.path.join(ROOT, "scripts", "ctl.py")
 MCP = os.path.join(ROOT, "scripts", "mcp.py")
+CRAWL = os.path.join(ROOT, "scripts", "crawl.py")
 LAUNCHER = os.path.join(ROOT, "apksim")
 
 FAILS = []
+SKIPS = []
 
 
 def check(cond, msg):
@@ -160,6 +163,13 @@ def send_ctl(port, cmd, token=None):
             s.sendall(f"auth {token}\n".encode())
             assert read_line_raw(s) == "ok"
         s.sendall((cmd + "\n").encode())
+        return read_line_raw(s)
+
+
+def send_raw(port, line):
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.settimeout(5)
+        s.sendall(line + b"\n")
         return read_line_raw(s)
 
 
@@ -340,6 +350,7 @@ def test_auth_and_h264_still(tmp, dev_ipa):
             s.sendall(b"ping\n")
             reply = read_line_raw(s)
             check(reply.startswith("error:") and "auth TOKEN" in reply, "unauthenticated control rejected")
+        check("auth TOKEN" in send_raw(port, "auth t\u00f6ken".encode()), "a wrong token outside ASCII is answered, not dropped")
 
         # Authenticated drive.py succeeds
         rc, out, _ = run_drive(port, "ping", env=dict(os.environ, APKSIM_CONTROL_TOKEN_FILE=tok_file))
@@ -369,6 +380,12 @@ def test_auth_and_h264_still(tmp, dev_ipa):
 
         send_ctl(port, "quit", token=token)
         check(proc.wait(timeout=10) == 0, "token-gated runner exited 0")
+
+        with open(tok_file, "w") as f:
+            f.write("short\n")
+        weak = subprocess.run([sys.executable, MOCK_RUNNER, "--headless", "--control", "auto", "--timeout", "5",
+                               "--control-token-file", tok_file, dev_ipa], capture_output=True, text=True, timeout=20)
+        check(weak.returncode != 0 and "at least 16" in weak.stderr, "a control token under 16 characters is refused")
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -459,6 +476,48 @@ def test_mcp_ios(tmp, dir_app):
         proc.wait(timeout=10)
 
 
+def test_mcp_native_verbs(tmp, dir_app):
+    """mcp.py and crawl.py against a runner that knows only the native runners' commands (APKSIM_IOS_MOCK_NATIVE)."""
+    state = os.path.join(tmp, "state-mcp-native")
+    os.makedirs(state, exist_ok=True)
+    env = dict(os.environ, APKSIM_IOS_RUNNER=MOCK_RUNNER, APKSIM_HOME=state, APKSIM_STANDBY="0", APKSIM_IOS_MOCK_NATIVE="1")
+    proc = subprocess.Popen(
+        [sys.executable, MCP, "--apps", os.path.dirname(dir_app), "--out", os.path.join(tmp, "mcp-native-out"),
+         "--apksim", LAUNCHER],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env,
+    )
+
+    def tool(name, **kwargs):
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": name, "arguments": kwargs,
+            "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}}) + "\n")
+        proc.stdin.flush()
+        res = json.loads(proc.stdout.readline())["result"]
+        return "".join(c.get("text", "") for c in res.get("content", [])), bool(res.get("isError"))
+
+    try:
+        txt, bad = tool("launch", apk=dir_app)
+        check(not bad and "Increment" in txt, "mcp (native verbs) launched the app")
+        txt, bad = tool("nodes")
+        check(not bad and '"Increment" click' in txt and "resId" not in txt, f"mcp (native verbs) labels hold the text alone ({txt!r})")
+        txt, bad = tool("tap", text="Increment")
+        check(not bad and "Count: 1" in txt, "mcp (native verbs) tap Increment updated Count: 1")
+        for name, args in (("tap", {"text": "Increment", "until": "text=Never"}), ("device", {"setting": "fontscale", "value": "1.3"}),
+                           ("inspect", {}), ("activity", {}), ("record", {"action": "start"})):
+            txt, bad = tool(name, **args)
+            check(bad and "not supported by instance" in txt, f"mcp (native verbs) {name} {args} fails as unsupported ({txt.splitlines()[0]!r})")
+        tool("quit")
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+    out = os.path.join(tmp, "crawl-native")
+    r = subprocess.run([sys.executable, CRAWL, dir_app, "--out", out, "--max-screens", "3", "--max-seconds", "20"],
+                       capture_output=True, text=True, env=env, timeout=90)
+    ids = [x["id"] for x in json.load(open(os.path.join(out, "crawl.json")))["screens"]] if r.returncode == 0 else r.stderr[-400:]
+    check(r.returncode == 0 and ids and all(re.fullmatch(r"app-[0-9a-f]+", x) for x in ids), f"crawl.py (native verbs) screen ids ({ids})")
+
+
 # ------------------------------------------------------------------ test 5: Serve/Catalog E2E (if built with iOS support)
 
 def ws_handshake(sock, host, path):
@@ -520,17 +579,22 @@ def ws_send_text(sock, text):
     sock.sendall(bytes(hdr) + masked)
 
 
+def skip_serve(why):
+    print(f"skip Serve E2E ({why})", flush=True)
+    SKIPS.append(f"Serve E2E: {why}")
+    if "--require-serve" in sys.argv[1:]:
+        FAILS.append(f"Serve E2E skipped: {why}")
+
+
 def test_serve_e2e(tmp, sim_zip, dev_ipa):
     jar = os.path.join(ROOT, "work", "apksim.jar")
     if not os.path.isfile(jar):
-        print("skip Serve E2E (work/apksim.jar not built)", flush=True)
-        return
+        return skip_serve("work/apksim.jar not built")
     # Verify jar contains iOS Serve + StandaloneProxy support
     with zipfile.ZipFile(jar) as zf:
         names = set(zf.namelist())
         if "dev/apksim/ios/IosArchive.class" not in names or "dev/apksim/net/StandaloneProxy.class" not in names:
-            print("skip Serve E2E (work/apksim.jar does not yet contain full iOS Serve support)", flush=True)
-            return
+            return skip_serve("work/apksim.jar predates iOS support: run scripts/build.sh")
 
     apps_dir = os.path.join(tmp, "serve-apps")
     os.makedirs(apps_dir, exist_ok=True)
@@ -617,6 +681,7 @@ def main():
         test_auth_and_h264_still(tmp, dev_ipa)
         test_launcher_dispatch(tmp, dev_ipa)
         test_mcp_ios(tmp, dir_app)
+        test_mcp_native_verbs(tmp, dir_app)
         test_serve_e2e(tmp, sim_zip, dev_ipa)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -626,7 +691,7 @@ def main():
         for f in FAILS:
             print("  - " + f, file=sys.stderr)
         return 1
-    print("\nios-e2e-check: all checks passed")
+    print("\nios-e2e-check: all checks passed" + "".join(f" (skipped {x})" for x in SKIPS))
     return 0
 
 

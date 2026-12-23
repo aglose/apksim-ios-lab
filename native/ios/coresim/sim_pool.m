@@ -3,6 +3,7 @@
 // CoreSimulator.framework via dlopen when available.
 #import "sim_pool.h"
 #import "ios_archive.h"
+#import "ios_protocol.h"
 
 #import <Foundation/Foundation.h>
 
@@ -10,6 +11,7 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <limits.h>
 #include <stdatomic.h>
@@ -17,8 +19,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+// How long a run waits for a locked simulator before it creates another: a run that is just quitting
+// frees its warm one within this, and a new one costs a cold boot.
+#define APKSIM_POOL_WAIT_MS 5000
 
 // Minimal ObjC protocol mirrors for private CoreSimulator classes loaded via dlopen.
 @protocol ApksimSimServiceContextProto <NSObject>
@@ -43,6 +50,9 @@ struct ApksimSimPool {
   char ca_cert_path[PATH_MAX];
   char shim_port_file[PATH_MAX];
   _Atomic int app_pid;
+  bool offline;
+  int lock_fd;     // flock held on run-<udid>.lock for as long as this run uses the simulator
+  unsigned state;  // APKSIM_SIM_* bits, mirrored in the lock file
 
   void *cs_dl;
   CFTypeRef sim_device_cf;  // Retained SimDevice reference (if CoreSimulator loaded)
@@ -95,12 +105,24 @@ int sim_pool_simctl(const ApksimSimPool *pool,
   return rc;
 }
 
+// The last non-blank line of a simctl reply, trimmed in place: stderr is merged into the output, so
+// a warning can come before the answer.
+static char *last_line(char *text) {
+  size_t l = strlen(text);
+  while (l > 0 && isspace((unsigned char)text[l - 1])) text[--l] = '\0';
+  char *nl = strrchr(text, '\n');
+  char *p = nl ? nl + 1 : text;
+  while (*p && isspace((unsigned char)*p)) p++;
+  return p;
+}
+
 static NSDictionary *parse_json_dict(const char *text) {
   if (!text || !text[0]) return nil;
   // Find first '{' in case xcrun printed a warning preamble.
   const char *brace = strchr(text, '{');
-  if (!brace) return nil;
-  NSData *data = [NSData dataWithBytes:brace length:strlen(brace)];
+  const char *end = strrchr(text, '}');
+  if (!brace || !end || end < brace) return nil;
+  NSData *data = [NSData dataWithBytes:brace length:(size_t)(end - brace) + 1];
   id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   return [obj isKindOfClass:[NSDictionary class]] ? (NSDictionary *)obj : nil;
 }
@@ -267,98 +289,174 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
   }
 }
 
-static bool find_or_create_pooled_device(ApksimSimPool *pool, char *err_buf, size_t err_cap) {
+bool sim_pool_state(const ApksimSimPool *pool, unsigned flag) {
+  return pool && (pool->state & flag) != 0;
+}
+
+void sim_pool_set_state(ApksimSimPool *pool, unsigned flag, bool on) {
+  if (!pool || pool->lock_fd < 0) return;
+  unsigned next = on ? (pool->state | flag) : (pool->state & ~flag);
+  if (next == pool->state) return;
+  pool->state = next;
+  char buf[16];
+  int n = snprintf(buf, sizeof(buf), "%u\n", next);
+  if (ftruncate(pool->lock_fd, 0) != 0 || pwrite(pool->lock_fd, buf, (size_t)n, 0) != n) {
+    fprintf(stderr, "[apksim] coresim: cannot record simulator state: %s\n", strerror(errno));
+    fflush(stderr);
+  }
+}
+
+// Claims a simulator for this process without waiting. The kernel drops the lock with the process, so
+// a crashed run leaves nothing to clean up; close-on-exec keeps simctl children from holding it.
+// False with *busy when another run has it, false without when the lock file cannot be used at all.
+static bool lock_device(ApksimSimPool *pool, const char *udid, bool *busy, char *err_buf, size_t err_cap) {
+  *busy = false;
+  char path[PATH_MAX];
+  int n = snprintf(path, sizeof(path), "%s/run-%s.lock", pool->pool_dir, udid);
+  int fd = (n > 0 && (size_t)n < sizeof(path)) ? open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600) : -1;
+  if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    *busy = (fd >= 0 && errno == EWOULDBLOCK);
+    if (!*busy) pool_err(err_buf, err_cap, "cannot lock simulator %s in %s: %s", udid, pool->pool_dir, strerror(errno));
+    if (fd >= 0) close(fd);
+    return false;
+  }
+  char buf[16] = {0};
+  pool->state = (pread(fd, buf, sizeof(buf) - 1, 0) > 0) ? (unsigned)strtoul(buf, NULL, 10) : 0;
+  pool->lock_fd = fd;
+  snprintf(pool->udid, sizeof(pool->udid), "%s", udid);
+  return true;
+}
+
+static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, char *err_buf, size_t err_cap) {
+  if (booted && full_profile && sim_pool_state(pool, APKSIM_SIM_DIET)) {
+    const char *down_args[] = {"shutdown", pool->udid, NULL};
+    char *down_out = NULL;
+    (void)sim_pool_simctl(pool, down_args, 60000, &down_out);
+    free(down_out);
+    booted = false;
+  }
+  if (booted && sim_pool_state(pool, APKSIM_SIM_READY)) return true;
+
+  if (!booted) {
+    // A boot brings back the daemons an earlier run booted out.
+    sim_pool_set_state(pool, APKSIM_SIM_READY | APKSIM_SIM_DIET, false);
+    // Boot headlessly (never launches Simulator.app). A killed run can leave the simulator still on
+    // its way up or down, and `boot` refuses both.
+    for (int tries = 0;; tries++) {
+      const char *boot_args[] = {"boot", pool->udid, NULL};
+      char *boot_out = NULL;
+      int rc = sim_pool_simctl(pool, boot_args, 90000, &boot_out);
+      const char *state = boot_out ? strstr(boot_out, "current state: ") : NULL;
+      state = state ? state + strlen("current state: ") : "";
+      if (rc == 0 || strncmp(state, "Boot", 4) == 0) {  // Booted, Booting
+        free(boot_out);
+        break;
+      }
+      bool going_down = strncmp(state, "Shutting Down", 13) == 0;
+      if (!going_down || tries >= 30) {
+        pool_err(err_buf, err_cap, "simctl boot %s failed: %s", pool->udid, boot_out ? boot_out : "timed out");
+        free(boot_out);
+        return false;
+      }
+      free(boot_out);
+      sleep(1);
+    }
+  }
+
+  // Wait for simulator services to finish booting.
+  const char *status_args[] = {"bootstatus", pool->udid, "-b", NULL};
+  char *status_out = NULL;
+  int rc = sim_pool_simctl(pool, status_args, 120000, &status_out);
+  free(status_out);
+  if (rc != 0) {
+    pool_err(err_buf, err_cap, "simulator %s failed to reach booted state", pool->udid);
+    return false;
+  }
+  sim_pool_set_state(pool, APKSIM_SIM_READY, true);
+  return true;
+}
+
+// Locks the first matching simulator no other run holds, booted ones first. True with lock_fd still
+// -1 when there is none; *any_busy then says that some exist but are in use.
+static bool lock_pooled_device(ApksimSimPool *pool, bool *booted, bool *any_busy, char *err_buf, size_t err_cap) {
   @autoreleasepool {
+    *any_busy = false;
     const char *list_args[] = {"list", "-j", "devices", NULL};
     char *out = NULL;
     int rc = sim_pool_simctl(pool, list_args, 30000, &out);
     NSDictionary *json = (rc == 0) ? parse_json_dict(out) : nil;
     free(out);
+    if (![json[@"devices"] isKindOfClass:[NSDictionary class]]) {
+      pool_err(err_buf, err_cap, "xcrun simctl list devices failed");
+      return false;
+    }
 
     NSString *want_rt = [NSString stringWithUTF8String:pool->runtime_id];
     NSString *want_dt = [NSString stringWithUTF8String:pool->device_type_id];
     NSString *want_name = [NSString stringWithFormat:@"apksim-%s", pool->device_name];
+    NSArray *devs = json[@"devices"][want_rt];
+    if (![devs isKindOfClass:[NSArray class]]) return true;
 
-    NSString *booted_udid = nil;
-    NSString *shutdown_udid = nil;
-
-    if (json && [json[@"devices"] isKindOfClass:[NSDictionary class]]) {
-      NSDictionary *by_rt = json[@"devices"];
-      NSArray *devs = by_rt[want_rt];
-      if ([devs isKindOfClass:[NSArray class]]) {
-        for (id item in devs) {
-          if (![item isKindOfClass:[NSDictionary class]]) continue;
-          NSDictionary *d = (NSDictionary *)item;
-          NSNumber *avail = d[@"isAvailable"];
-          if (avail && ![avail boolValue]) continue;
-          NSString *dt = d[@"deviceTypeIdentifier"];
-          NSString *name = d[@"name"];
-          NSString *udid = d[@"udid"];
-          NSString *state = d[@"state"];
-          if (![udid isKindOfClass:[NSString class]]) continue;
-          bool matches = ([dt isKindOfClass:[NSString class]] && [dt isEqualToString:want_dt]) ||
-                         ([name isKindOfClass:[NSString class]] && [name isEqualToString:want_name]);
-          if (!matches) continue;
-          if ([state isKindOfClass:[NSString class]] && [state isEqualToString:@"Booted"]) {
-            booted_udid = udid;
-            break;
-          }
-          if (!shutdown_udid) shutdown_udid = udid;
+    for (int pass = 0; pass < 2; pass++) {
+      for (id item in devs) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSDictionary *d = (NSDictionary *)item;
+        NSNumber *avail = d[@"isAvailable"];
+        if (avail && ![avail boolValue]) continue;
+        NSString *dt = d[@"deviceTypeIdentifier"];
+        NSString *name = d[@"name"];
+        NSString *udid = d[@"udid"];
+        NSString *state = d[@"state"];
+        if (![udid isKindOfClass:[NSString class]]) continue;
+        bool matches = ([dt isKindOfClass:[NSString class]] && [dt isEqualToString:want_dt]) ||
+                       ([name isKindOfClass:[NSString class]] && [name isEqualToString:want_name]);
+        if (!matches) continue;
+        bool is_booted = [state isKindOfClass:[NSString class]] && [state isEqualToString:@"Booted"];
+        if (is_booted != (pass == 0)) continue;
+        bool busy = false;
+        if (lock_device(pool, [udid UTF8String], &busy, err_buf, err_cap)) {
+          *booted = is_booted;
+          return true;
         }
+        if (!busy) return false;
+        *any_busy = true;
       }
     }
+    return true;
+  }
+}
 
-    if (booted_udid) {
-      snprintf(pool->udid, sizeof(pool->udid), "%s", [booted_udid UTF8String]);
-      return true;
-    }
+static bool find_or_create_pooled_device(ApksimSimPool *pool, bool full_profile, char *err_buf, size_t err_cap) {
+  @autoreleasepool {
+    bool booted = false;
+    int64_t give_up = apksim_mono_nanos() + APKSIM_POOL_WAIT_MS * 1000000LL;
+    while (pool->lock_fd < 0) {
+      bool any_busy = false;
+      if (!lock_pooled_device(pool, &booted, &any_busy, err_buf, err_cap)) return false;
+      if (pool->lock_fd >= 0) break;
+      if (any_busy && apksim_mono_nanos() < give_up) {
+        usleep(250000);
+        continue;
+      }
 
-    if (shutdown_udid) {
-      snprintf(pool->udid, sizeof(pool->udid), "%s", [shutdown_udid UTF8String]);
-    } else {
+      NSString *name = [NSString stringWithFormat:@"apksim-%s", pool->device_name];
       const char *create_args[] = {
-          "create", [want_name UTF8String], pool->device_type_id, pool->runtime_id, NULL};
+          "create", [name UTF8String], pool->device_type_id, pool->runtime_id, NULL};
       char *create_out = NULL;
-      rc = sim_pool_simctl(pool, create_args, 60000, &create_out);
-      if (rc != 0 || !create_out || !create_out[0]) {
+      int rc = sim_pool_simctl(pool, create_args, 60000, &create_out);
+      char *udid = create_out ? last_line(create_out) : NULL;
+      if (rc != 0 || !udid || ![[NSUUID alloc] initWithUUIDString:[NSString stringWithUTF8String:udid] ?: @""]) {
         pool_err(err_buf, err_cap, "simctl create failed: %s", create_out ? create_out : "unknown error");
         free(create_out);
         return false;
       }
-      // Trim whitespace/newlines from created UDID.
-      char *p = create_out;
-      while (*p && isspace((unsigned char)*p)) p++;
-      size_t l = strlen(p);
-      while (l > 0 && isspace((unsigned char)p[l - 1])) p[--l] = '\0';
-      snprintf(pool->udid, sizeof(pool->udid), "%s", p);
+      // Another run can list and lock the new one first: then look again.
+      bool busy = false;
+      bool locked = lock_device(pool, udid, &busy, err_buf, err_cap);
       free(create_out);
-      if (pool->udid[0] == '\0') {
-        pool_err(err_buf, err_cap, "simctl create returned empty UDID");
-        return false;
-      }
+      if (!locked && !busy) return false;
     }
-
-    // Boot headlessly (never launches Simulator.app).
-    const char *boot_args[] = {"boot", pool->udid, NULL};
-    char *boot_out = NULL;
-    rc = sim_pool_simctl(pool, boot_args, 90000, &boot_out);
-    if (rc != 0 && (!boot_out || strstr(boot_out, "Unable to boot device in current state: Booted") == NULL)) {
-      pool_err(err_buf, err_cap, "simctl boot %s failed: %s", pool->udid, boot_out ? boot_out : "");
-      free(boot_out);
-      return false;
-    }
-    free(boot_out);
-
-    // Wait for simulator services to finish booting.
-    const char *status_args[] = {"bootstatus", pool->udid, "-b", NULL};
-    char *status_out = NULL;
-    rc = sim_pool_simctl(pool, status_args, 120000, &status_out);
-    free(status_out);
-    if (rc != 0) {
-      pool_err(err_buf, err_cap, "simulator %s failed to reach booted state", pool->udid);
-      return false;
-    }
-    return true;
+    return boot_device(pool, booted, full_profile, err_buf, err_cap);
   }
 }
 
@@ -417,6 +515,8 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
     pool_err(err_buf, err_cap, "out of memory");
     return NULL;
   }
+  pool->lock_fd = -1;
+  pool->offline = cfg->no_network;
 
   const char *state = (cfg->state_dir && cfg->state_dir[0]) ? cfg->state_dir : "/tmp/apksim-state";
   snprintf(pool->pool_dir, sizeof(pool->pool_dir), "%s/ios/pool", state);
@@ -426,30 +526,20 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
     return NULL;
   }
 
-  if (cfg->net_proxy && cfg->net_proxy[0]) {
-    snprintf(pool->net_proxy, sizeof(pool->net_proxy), "%s", cfg->net_proxy);
-  }
-  if (cfg->ca_cert_path && cfg->ca_cert_path[0]) {
-    snprintf(pool->ca_cert_path, sizeof(pool->ca_cert_path), "%s", cfg->ca_cert_path);
-  }
-
-  if (!pick_runtime_and_devicetype(pool, cfg->device_name, err_buf, err_cap)) {
-    free(pool);
-    return NULL;
-  }
-  if (!find_or_create_pooled_device(pool, err_buf, err_cap)) {
-    free(pool);
+  if (!pick_runtime_and_devicetype(pool, cfg->device_name, err_buf, err_cap) ||
+      !find_or_create_pooled_device(pool, cfg->full_profile, err_buf, err_cap)) {
+    sim_pool_release(pool, false);
     return NULL;
   }
 
   attach_coresim_device(pool);
 
-  if (pool->net_proxy[0] || pool->ca_cert_path[0]) {
-    char net_err[256] = {0};
-    if (!sim_pool_configure_network(pool, pool->net_proxy, pool->ca_cert_path, net_err, sizeof(net_err))) {
-      fprintf(stderr, "[apksim] coresim network setup warning: %s\n", net_err);
-      fflush(stderr);
-    }
+  // An empty proxy also clears the one an earlier run left in the simulator's preferences.
+  char net_err[256] = {0};
+  if (!sim_pool_configure_network(pool, cfg->net_proxy ? cfg->net_proxy : "", cfg->ca_cert_path,
+                                  net_err, sizeof(net_err))) {
+    fprintf(stderr, "[apksim] coresim network setup warning: %s\n", net_err);
+    fflush(stderr);
   }
 
   return pool;
@@ -461,7 +551,7 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
                                 char *err_buf,
                                 size_t err_cap) {
   if (!pool) return false;
-  if (net_proxy && net_proxy[0]) {
+  if (net_proxy) {
     snprintf(pool->net_proxy, sizeof(pool->net_proxy), "%s", net_proxy);
   }
   if (ca_cert_path && ca_cert_path[0]) {
@@ -477,7 +567,18 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
     free(kc_out);
   }
 
-  if (pool->net_proxy[0]) {
+  if (net_proxy && !net_proxy[0] && sim_pool_state(pool, APKSIM_SIM_PROXY)) {
+    const char *const keys[] = {"CFNetworkHTTPProxy", "CFNetworkHTTPProxyPort"};
+    for (int i = 0; i < 2; i++) {
+      const char *d_args[] = {"spawn", pool->udid, "defaults", "delete", "-g", keys[i], NULL};
+      char *out = NULL;
+      (void)sim_pool_simctl(pool, d_args, 15000, &out);
+      free(out);
+    }
+    sim_pool_set_state(pool, APKSIM_SIM_PROXY, false);
+  }
+
+  if (net_proxy && net_proxy[0]) {
     // Parse HOST:PORT and write proxy keys into simulator's CFNetwork / GlobalPreferences
     // so both NSURLSession and CFNetwork clients route through StandaloneProxy.
     char host[256] = {0};
@@ -490,20 +591,24 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
       host[hlen] = '\0';
       port = atoi(colon + 1);
     }
-    if (host[0] && port > 0 && port <= 65535) {
-      char port_str[16];
-      snprintf(port_str, sizeof(port_str), "%d", port);
-      const char *p_args[] = {
-          "spawn", pool->udid, "defaults", "write", "-g", "CFNetworkHTTPProxy", host, NULL};
-      char *out = NULL;
-      (void)sim_pool_simctl(pool, p_args, 15000, &out);
-      free(out);
-      const char *p2_args[] = {
-          "spawn", pool->udid, "defaults", "write", "-g", "CFNetworkHTTPProxyPort", "-int", port_str, NULL};
-      out = NULL;
-      (void)sim_pool_simctl(pool, p2_args, 15000, &out);
-      free(out);
+    if (!host[0] || port <= 0 || port > 65535) {
+      pool_err(err_buf, err_cap, "expected HOST:PORT, got %s", net_proxy);
+      pool->net_proxy[0] = '\0';
+      return false;
     }
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%d", port);
+    sim_pool_set_state(pool, APKSIM_SIM_PROXY, true);
+    const char *p_args[] = {
+        "spawn", pool->udid, "defaults", "write", "-g", "CFNetworkHTTPProxy", host, NULL};
+    char *out = NULL;
+    (void)sim_pool_simctl(pool, p_args, 15000, &out);
+    free(out);
+    const char *p2_args[] = {
+        "spawn", pool->udid, "defaults", "write", "-g", "CFNetworkHTTPProxyPort", "-int", port_str, NULL};
+    out = NULL;
+    (void)sim_pool_simctl(pool, p2_args, 15000, &out);
+    free(out);
   }
   return true;
 }
@@ -519,7 +624,13 @@ bool sim_pool_install_app(ApksimSimPool *pool,
     (void)sim_pool_terminate_app(pool, bundle_id);
     const char *un_args[] = {"uninstall", pool->udid, bundle_id, NULL};
     char *un_out = NULL;
-    (void)sim_pool_simctl(pool, un_args, 30000, &un_out);
+    int un_rc = sim_pool_simctl(pool, un_args, 30000, &un_out);
+    char container[PATH_MAX];
+    if (un_rc != 0 && sim_pool_app_container(pool, bundle_id, container, sizeof(container))) {
+      pool_err(err_buf, err_cap, "--fresh could not remove the installed app: %s", un_out ? un_out : "timed out");
+      free(un_out);
+      return false;
+    }
     free(un_out);
   }
 
@@ -574,6 +685,7 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
     snprintf(tmp, sizeof(tmp), "SIMCTL_CHILD_APKSIM_IOS_CA_CERT=%s", pool->ca_cert_path);
     env_list[idx++] = strdup(tmp);
   }
+  if (pool->offline) env_list[idx++] = strdup("SIMCTL_CHILD_APKSIM_IOS_NO_NETWORK=1");
 
   // Locate libapksim_ios_sim_shim.dylib beside apksim-ios-coresim for in-process UIKit/SwiftUI
   // accessibility tree inspection and loopback --ios-net-proxy interception.
@@ -618,7 +730,7 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
   // Output format: "<bundle_id>: <pid>\n"
   atomic_store(&pool->app_pid, 0);
   if (out) {
-    const char *colon = strchr(out, ':');
+    const char *colon = strrchr(last_line(out), ':');
     if (colon) {
       long pid_val = strtol(colon + 1, NULL, 10);
       if (pid_val > 0) atomic_store(&pool->app_pid, (int)pid_val);
@@ -658,14 +770,17 @@ bool sim_pool_app_container(const ApksimSimPool *pool,
     free(out);
     return false;
   }
-  char *p = out;
-  while (*p && isspace((unsigned char)*p)) p++;
-  size_t l = strlen(p);
-  while (l > 0 && isspace((unsigned char)p[l - 1])) p[--l] = '\0';
-  snprintf(out_path, out_cap, "%s", p);
+  const char *p = last_line(out);
+  if (p[0] == '/' && strlen(p) < out_cap) snprintf(out_path, out_cap, "%s", p);
   free(out);
   return out_path[0] != '\0';
 }
+
+void sim_pool_set_offline(ApksimSimPool *pool, bool offline) {
+  if (pool) pool->offline = offline;
+}
+
+bool sim_pool_offline(const ApksimSimPool *pool) { return pool && pool->offline; }
 
 const char *sim_pool_dir(const ApksimSimPool *pool) { return pool ? pool->pool_dir : ""; }
 const char *sim_pool_udid(const ApksimSimPool *pool) { return pool ? pool->udid : ""; }
@@ -702,5 +817,6 @@ void sim_pool_release(ApksimSimPool *pool, bool shutdown_sim) {
     dlclose(pool->cs_dl);
     pool->cs_dl = NULL;
   }
+  if (pool->lock_fd >= 0) close(pool->lock_fd);
   free(pool);
 }

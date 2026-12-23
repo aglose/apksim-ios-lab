@@ -1,0 +1,95 @@
+// The ELF host's own declarations.
+#ifndef HOST_H
+#define HOST_H
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "apx.h"
+
+// ---- Host symbol tables: names as a Mach-O import spells them (leading underscore) ----
+typedef struct { const char *name; void *addr; } ApxSym;
+#define X(n) {"_" #n, (void *)n},
+extern const ApxSym apx_syms_objc[], apx_syms_libc[], apx_syms_dispatch[], apx_syms_eh[];
+
+// ---- Mach-O images (macho.c) ----
+typedef struct { uint8_t *addr; size_t size; } ApxSect;
+typedef struct ApxImage {
+  char *path;
+  const char *name;           // last component of path
+  bool is_app;                // from the app's bundle, not ours
+  uint8_t *base;              // where min_vm is mapped
+  uint64_t min_vm, vm_size;
+  intptr_t slide;             // address = vmaddr + slide
+  const uint8_t *exports;     // export trie
+  size_t exports_size;
+  uint64_t entryoff;
+  uint8_t *text;              // __TEXT (entryoff and init offsets are relative to it)
+  uint64_t text_size;
+  const uint8_t *symtab, *strtab;  // in the file mapping, for backtraces
+  uint32_t nsyms, strsize;
+  struct ApxImage *deps[256];
+  int ndeps;
+  ApxSect classlist, nlclslist, catlist, catlist2, nlcatlist, protolist, protorefs, selrefs, imageinfo;
+  ApxSect mod_init, init_offsets, tlv, tlv_data, tlv_bss;
+  ApxSect unwind_info, eh_frame;
+  size_t tlv_size;
+  pthread_key_t tlv_key;
+  bool initialized;
+} ApxImage;
+
+extern ApxImage *apx_images[256];
+extern int apx_image_count;
+
+// Loads a dylib or executable and what it needs; exits the process with a message when it cannot run here.
+ApxImage *apx_image_load(const char *path, bool is_app);
+void apx_image_run_initializers(ApxImage *img);
+void *apx_image_export(ApxImage *img, const char *symbol);
+void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
+void apx_symbolize(const void *pc, char *out, size_t cap);
+void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));
+extern int apx_argc;
+extern char **apx_argv;
+extern char **environ;
+
+// ---- Objective-C (objc.c) ----
+typedef struct ObjcClass ObjcClass;
+typedef void *id;
+typedef const char *SEL;
+void apx_objc_init(void);
+void apx_objc_add_image(ApxImage *img);   // registers classes, categories, protocols and selectors
+void apx_objc_run_loads(ApxImage *img);   // +load
+SEL sel_registerName(const char *name);
+ObjcClass *objc_lookUpClass(const char *name);
+void *apx_class_symbol(const char *name, bool meta);  // a class the frameworks lack: a stand-in that logs its use
+id objc_retain(id obj);
+void objc_release(id obj);
+id objc_autorelease(id obj);
+void *objc_autoreleasePoolPush(void);
+void objc_autoreleasePoolPop(void *token);
+void *_Block_copy(const void *block);
+void _Block_release(const void *block);
+id class_createInstance(ObjcClass *cls, size_t extra);
+ObjcClass *objc_allocateClassPair(ObjcClass *super, const char *name, size_t extra);
+void objc_registerClassPair(ObjcClass *cls);
+int class_addMethod(ObjcClass *cls, SEL sel, void *imp, const char *types);
+id object_dispose(id obj);
+extern void *objc_msgSend(id self, SEL sel, ...);
+typedef struct { void *isa; int flags, reserved; void (*invoke)(void *, ...); void *descriptor; } ApxBlock;
+#define CALL_BLOCK(b) ((void (*)(void *))((ApxBlock *)(b))->invoke)(b)
+
+// ---- Main loop and GCD (dispatch.c) ----
+void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject
+
+// ---- Thunks (thunks.c): executable stubs that carry one pointer ----
+void *apx_thunk_block(void *block);        // an IMP that calls the block with (self, args...)
+void *apx_thunk_block_get(void *imp);      // the block of such an IMP, or NULL
+void *apx_thunk_missing(const char *name);  // a function that logs name as a gap and returns 0
+
+// ---- Gaps, crashes (main.c) ----
+char *apx_gaps_text(void);  // malloc'd, one per line
+void apx_install_crash_handler(void);
+#endif

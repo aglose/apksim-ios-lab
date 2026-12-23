@@ -5,6 +5,7 @@
 #import <Security/Security.h>
 #import <objc/runtime.h>
 #import <os/lock.h>
+#include <stdio.h>
 
 static os_unfair_lock gNetLock = OS_UNFAIR_LOCK_INIT;
 static NSString *gProxyHost = nil;
@@ -169,8 +170,13 @@ static BOOL evaluate_with_custom_ca(SecTrustRef trust, NSArray *extraAnchors) {
 }
 
 - (BOOL)respondsToSelector:(SEL)aSelector {
-  if (aSelector == @selector(URLSession:didReceiveChallenge:completionHandler:) ||
-      aSelector == @selector(URLSession:task:didReceiveChallenge:completionHandler:)) {
+  if (aSelector == @selector(URLSession:didReceiveChallenge:completionHandler:)) {
+    // The session asks the task method for server trust only when this one is missing. An app that has the task
+    // method alone must still get its challenges there.
+    return [self.innerDelegate respondsToSelector:aSelector] ||
+           ![self.innerDelegate respondsToSelector:@selector(URLSession:task:didReceiveChallenge:completionHandler:)];
+  }
+  if (aSelector == @selector(URLSession:task:didReceiveChallenge:completionHandler:)) {
     return YES;
   }
   return [super respondsToSelector:aSelector] || [self.innerDelegate respondsToSelector:aSelector];
@@ -358,10 +364,15 @@ static void swizzle_class_method(Class cls, SEL orig, SEL replacement) {
 void apksim_shim_net_install(NSString *proxyHostPort, NSString *caCertPath, BOOL startOffline) {
   NSString *host = nil;
   NSInteger port = 0;
-  if (proxyHostPort.length > 0 && parse_host_port(proxyHostPort, &host, &port)) {
-    // Parsed cleanly.
+  if (proxyHostPort.length > 0 && !parse_host_port(proxyHostPort, &host, &port)) {
+    fprintf(stderr, "[apksim] --ios-net-proxy %s is not HOST:PORT: the app connects directly\n",
+            proxyHostPort.UTF8String);
   }
   NSArray *certs = load_ca_certificates(caCertPath);
+  if (caCertPath.length > 0 && certs.count == 0) {
+    fprintf(stderr, "[apksim] no certificate in --ios-ca-cert %s: HTTPS through the proxy will fail\n",
+            caCertPath.UTF8String);
+  }
 
   os_unfair_lock_lock(&gNetLock);
   gProxyHost = host;
@@ -445,6 +456,7 @@ NSString *apksim_shim_net_command(NSArray<NSString *> *args) {
     [old finishTasksAndInvalidate];
     return @"ok";
   }
-  // Conditions like 3g/lossy/latency/bandwidth/failures are handled by StandaloneProxy when active.
-  return @"ok";
+  // `apksim serve` hands these to its StandaloneProxy; one that arrives here changes nothing.
+  return [NSString stringWithFormat:@"error: network %@ needs apksim's proxy: `apksim serve` applies it "
+                                     "(here: online, offline, proxy HOST:PORT|off, status)", sub];
 }

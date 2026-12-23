@@ -1,0 +1,659 @@
+// The runner's command line, launch sequence, control commands, exits and crash reports.
+// Options, replies and exit statuses follow docs/internals/ios-protocol.md and docs/exit-statuses.md.
+#include "host.h"
+#include "archive.h"
+#include "ios_encoder.h"
+#include "ios_protocol.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <malloc.h>
+#include <math.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <ucontext.h>
+#include <unistd.h>
+
+extern void apx_dispatch_early_init(void), apx_libc_init(void);
+extern int apx_loop_pending(double horizon);
+
+int apx_argc = 1;
+char **apx_argv;
+
+// ---- Log, gaps, parameters ----
+static atomic_bool log_on = true;
+void apx_log(const char *line) { if (atomic_load(&log_on)) fprintf(stderr, "[app] %s\n", line); }
+
+static pthread_mutex_t gap_lock = PTHREAD_MUTEX_INITIALIZER;
+static char **gaps;
+static size_t ngaps;
+void apx_gap(const char *what) {
+  pthread_mutex_lock(&gap_lock);
+  size_t i = 0;
+  while (i < ngaps && strcmp(gaps[i], what)) i++;
+  if (i == ngaps) {
+    if (!(ngaps & (ngaps + 1)) || !gaps) gaps = realloc(gaps, sizeof *gaps * (ngaps * 2 + 16));
+    gaps[ngaps++] = strdup(what);
+    fprintf(stderr, "[apksim] gap: %s\n", what);
+  }
+  pthread_mutex_unlock(&gap_lock);
+}
+char *apx_gaps_text(void) {
+  char *out;
+  size_t n;
+  FILE *f = open_memstream(&out, &n);
+  pthread_mutex_lock(&gap_lock);
+  for (size_t i = 0; i < ngaps; i++) fprintf(f, "%s%s", i ? "\n" : "", gaps[i]);
+  if (!ngaps) fputs("none", f);
+  pthread_mutex_unlock(&gap_lock);
+  fclose(f);
+  return out;
+}
+
+static struct { char *key, *value; } params[64];
+static pthread_mutex_t param_lock = PTHREAD_MUTEX_INITIALIZER;
+const char *apx_param(const char *key) {
+  const char *v = NULL;
+  pthread_mutex_lock(&param_lock);
+  for (int i = 0; i < 64 && params[i].key && !v; i++) if (!strcmp(params[i].key, key)) v = params[i].value;
+  pthread_mutex_unlock(&param_lock);
+  return v;
+}
+void apx_set_param(const char *key, const char *value) {
+  pthread_mutex_lock(&param_lock);
+  int i = 0;
+  while (i < 63 && params[i].key && strcmp(params[i].key, key)) i++;
+  if (!params[i].key) params[i].key = strdup(key);
+  params[i].value = value ? strdup(value) : NULL;  // the old value may still be in use: a few bytes per change
+  pthread_mutex_unlock(&param_lock);
+}
+
+// ---- Exits and crashes ----
+static ApksimServer *server;
+static atomic_bool exiting;
+static __thread bool reporting;
+static double started;
+
+// Every way out: the exit line, the gaps, then the process ends without running the app's destructors.
+static void finish(int code, const char *why) {
+  if (atomic_exchange(&exiting, true)) { if (reporting) _exit(code); for (;;) pause(); }
+  fprintf(stderr, "[apksim] exit %d: %s\n", code, why);
+  if (!pthread_mutex_trylock(&gap_lock)) {
+    if (ngaps) {
+      fputs("[apksim] known gaps in this run: ", stderr);
+      for (size_t i = 0; i < ngaps; i++) fprintf(stderr, "%s%s", i ? ", " : "", gaps[i]);
+      fputs("\n", stderr);
+    }
+    pthread_mutex_unlock(&gap_lock);
+  }
+  fflush(NULL);
+  if (server && code != 134) apksim_server_destroy(server);  // removes the discovery files; bounded
+  _exit(code);
+}
+// Reads memory that may not be mapped: the kernel refuses to copy a bad address into a pipe.
+static bool peek(uint64_t addr, void *out, size_t n) {
+  int p[2];
+  if (pipe2(p, O_CLOEXEC | O_NONBLOCK)) return false;
+  bool ok = write(p[1], (void *)addr, n) == (ssize_t)n && read(p[0], out, n) == (ssize_t)n;
+  close(p[0]);
+  close(p[1]);
+  return ok;
+}
+static void backtrace_from(uint64_t fp, int depth) {
+  uint64_t f[2];
+  for (; depth < 64 && fp && !(fp & 15) && peek(fp, f, sizeof f) && f[1]; depth++) {
+    char s[512];
+    apx_symbolize((void *)(f[1] - 4), s, sizeof s);
+    fprintf(stderr, "  #%d %s\n", depth, s);
+    if (f[0] <= fp) break;
+    fp = f[0];
+  }
+}
+void apx_fail(int code, const char *fmt, ...) {
+  char why[2048];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(why, sizeof why, fmt, ap);
+  va_end(ap);
+  if (code == 134 && !reporting) {
+    reporting = true;
+    fprintf(stderr, "[apksim] fatal: %s\n", why);
+    backtrace_from((uint64_t)__builtin_frame_address(0), 0);
+  }
+  finish(code, why);
+  _exit(code);
+}
+void apx_exit(int code, const char *why) { finish(code, why ? why : "the app ended"); }
+static void on_crash(int sig, siginfo_t *info, void *context) {
+  if (reporting) _exit(134);
+  reporting = true;
+  const ucontext_t *u = context;
+  const mcontext_t *m = &u->uc_mcontext;
+  char at[512], why[700];
+  apx_symbolize((void *)m->pc, at, sizeof at);
+  bool overflow = sig == SIGSEGV && llabs((int64_t)((uint64_t)info->si_addr - m->sp)) < 65536 && (uint64_t)info->si_addr > 4096;
+  snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
+  fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
+  char lr[512];
+  apx_symbolize((void *)(m->regs[30] - 4), lr, sizeof lr);
+  fprintf(stderr, "  lr %s\n", lr);
+  backtrace_from(m->regs[29], 1);
+  for (int i = 0; i < 31; i++) fprintf(stderr, "%s x%d=%llx", i % 8 ? "" : i ? "\n " : " ", i, (unsigned long long)m->regs[i]);
+  fprintf(stderr, " sp=%llx pc=%llx\n", (unsigned long long)m->sp, (unsigned long long)m->pc);
+  finish(134, why);
+  _exit(134);
+}
+void apx_install_crash_handler(void) {
+  stack_t s = {.ss_size = 1 << 18};
+  s.ss_sp = mmap(NULL, s.ss_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  sigaltstack(&s, NULL);
+  struct sigaction a = {.sa_sigaction = on_crash, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+  int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
+  for (size_t i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &a, NULL);
+  signal(SIGPIPE, SIG_IGN);
+}
+static sigset_t end_signals;
+static void *signal_thread(void *arg) {  // Ctrl-C, SIGTERM: taken here, so that no handler runs on the app's stack
+  (void)arg;
+  int sig = 0;
+  sigwait(&end_signals, &sig);
+  finish(128 + sig, sig == SIGINT ? "interrupted" : "terminated");
+  return NULL;
+}
+static void *timeout_thread(void *arg) {
+  double seconds = *(double *)arg;
+  struct timespec t = {(time_t)seconds, (long)((seconds - floor(seconds)) * 1e9)};
+  while (nanosleep(&t, &t)) {}
+  char why[64];
+  snprintf(why, sizeof why, "--timeout %g reached", seconds);
+  finish(124, why);
+  return NULL;
+}
+
+// ---- Frames ----
+static ApxUI ui;
+static bool have_ui;
+void apx_ui_register(const ApxUI *u) { ui = *u; have_ui = true; }
+static uint8_t *frame;
+static int frame_w, frame_h, frame_stride;
+static long frames;
+static const char *shot_path;
+static bool exit_after_first;
+static double max_fps = 60, frame_cost;
+static ApxTimer *ticker;
+static bool streaming;
+
+static bool draw(void) {
+  int w = 0, h = 0;
+  double scale = 0;
+  if (!have_ui) return false;
+  ui.screen_size(&w, &h, &scale);
+  if (w <= 0 || h <= 0) return false;
+  if (w != frame_w || h != frame_h) {
+    free(frame);
+    frame_w = w;
+    frame_h = h;
+    frame_stride = w * 4;
+    frame = malloc((size_t)frame_stride * (size_t)h);
+  }
+  double t = apx_now();
+  ui.render(frame, w, h, frame_stride);
+  frame_cost = apx_now() - t;
+  if (!frames++) fprintf(stderr, "[apksim] first frame %.0f ms\n", (apx_now() - started) * 1000);
+  return true;
+}
+static void push(void) { apksim_server_push_frame(server, frame, frame_w, frame_h, frame_stride, true); }
+static void tick(void *ctx) {
+  (void)ctx;
+  if (!have_ui) return;
+  if (ui.needs_render() && draw() && streaming) push();
+  if (streaming || !frames || exit_after_first || shot_path) return;
+  apx_timer_stop(ticker);  // nobody watches: draw again when somebody asks
+  ticker = NULL;
+}
+static void start_ticking(void *ctx) { (void)ctx; if (!ticker) ticker = apx_timer_start(apx_now(), 1 / max_fps, tick, NULL); }
+static void stream_changed(void *ctx) { streaming = ctx != NULL; if (streaming) start_ticking(NULL); }
+static void on_stream_active(void *ctx, bool active) { (void)ctx; apx_main_async(stream_changed, active ? (void *)1 : NULL); }
+static void redraw(void *ctx) { (void)ctx; if (draw()) push(); }
+static void request_redraw(void *ctx) { (void)ctx; apx_main_async(redraw, NULL); }
+
+// ---- Commands: run on the main thread for a connection's thread ----
+typedef struct {
+  atomic_int refs;
+  pthread_mutex_t lock;
+  pthread_cond_t cond;
+  bool done;
+  char *raw, *words;
+  int argc;
+  char *argv[64];
+  char *(*fn)(char *raw, int argc, char **argv);
+  char *reply;
+} Call;
+static void call_drop(Call *c) {
+  if (atomic_fetch_sub(&c->refs, 1) != 1) return;
+  free(c->raw); free(c->words); free(c->reply);
+  free(c);
+}
+static void call_run(void *p) {
+  Call *c = p;
+  char *r = c->fn(c->raw, c->argc, c->argv);
+  pthread_mutex_lock(&c->lock);
+  c->reply = r;
+  c->done = true;
+  pthread_cond_signal(&c->cond);
+  pthread_mutex_unlock(&c->lock);
+  call_drop(c);
+}
+static char *say(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  char *s = NULL;
+  if (vasprintf(&s, fmt, ap) < 0) s = NULL;
+  va_end(ap);
+  return s;
+}
+// Runs fn on the main thread and waits. A main thread that hangs gives an error reply, not a hung connection.
+static char *on_main(char *(*fn)(char *, int, char **), const char *raw, int argc, char **argv, double seconds) {
+  Call *c = calloc(1, sizeof *c);
+  c->refs = 2;
+  pthread_mutex_init(&c->lock, NULL);
+  pthread_cond_init(&c->cond, NULL);
+  c->fn = fn;
+  c->raw = strdup(raw);
+  size_t n = 1;
+  for (int i = 0; i < argc; i++) n += strlen(argv[i]) + 1;
+  char *w = c->words = malloc(n);
+  for (; c->argc < argc && c->argc < 63; c->argc++) { c->argv[c->argc] = w; w = stpcpy(w, argv[c->argc]) + 1; }
+  apx_main_async(call_run, c);
+  double end = apx_now() + seconds;
+  pthread_mutex_lock(&c->lock);
+  while (!c->done && !atomic_load(&exiting) && apx_now() < end) {  // in slices, to notice an app that ends meanwhile
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    if ((t.tv_nsec += 100000000) >= 1000000000) { t.tv_sec++; t.tv_nsec -= 1000000000; }
+    pthread_cond_timedwait(&c->cond, &c->lock, &t);
+  }
+  char *reply = c->done ? c->reply : atomic_load(&exiting) ? strdup("error: the app has ended") : say("error: the main thread did not answer for %.0f s", seconds);
+  if (c->done) c->reply = NULL;
+  pthread_mutex_unlock(&c->lock);
+  call_drop(c);
+  return reply;
+}
+
+static char *cmd_ui(char *raw, int argc, char **argv) {
+  char *r = have_ui ? ui.command(raw, argc, argv) : NULL;
+  return r ? r : say("unknown command: %s", argv[0]);
+}
+static char *cmd_display(char *raw, int argc, char **argv) {
+  (void)raw; (void)argc; (void)argv;
+  int w = 0, h = 0;
+  double scale = 1;
+  if (have_ui) ui.screen_size(&w, &h, &scale);
+  return say("%dx%d @%gx", w, h, scale);
+}
+static long proc_kb(const char *file, const char *key) {
+  char line[256];
+  long v = 0;
+  FILE *f = fopen(file, "r");
+  while (f && fgets(line, sizeof line, f)) if (!strncmp(line, key, strlen(key))) { v = atol(line + strlen(key)); break; }
+  if (f) fclose(f);
+  return v;
+}
+static char *cmd_stats(char *raw, int argc, char **argv) {
+  (void)raw; (void)argc; (void)argv;
+  int w = 0, h = 0;
+  double scale = 1;
+  if (have_ui) ui.screen_size(&w, &h, &scale);
+  struct timespec cpu;
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu);
+  return say("frames=%ld heapUsedMb=%zu footprintMb=%ld cpuMs=%ld renderMs=%.1f pid=%d data=%s width=%d height=%d platform=ios backend=linux bundleId=%s",
+             frames, mallinfo2().uordblks >> 20, proc_kb("/proc/self/smaps_rollup", "Pss_Anon:") / 1024,
+             cpu.tv_sec * 1000 + cpu.tv_nsec / 1000000, frame_cost * 1000, getpid(), apx_param("dataDir"), w, h, apx_param("bundleId"));
+}
+static char *shoot(const char *path) {
+  if (!draw()) return say("error: the app has no window yet");
+  if (!apksim_write_png_file(path, frame, frame_w, frame_h, frame_stride, true, true)) return say("error: cannot write %s: %s", path, strerror(errno));
+  return strdup("ok");
+}
+static char *cmd_shot(char *raw, int argc, char **argv) {
+  (void)raw;
+  int i = 1;
+  if (i < argc && !strcmp(argv[i], "--display")) i++;
+  return i < argc ? shoot(argv[i]) : strdup("error: usage: shot FILE.png");
+}
+static double probe_horizon;
+static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
+  (void)raw; (void)argc; (void)argv;
+  if (!have_ui) return strdup("the app has no window yet");
+  if (ui.needs_render()) { draw(); if (streaming) push(); return strdup("the screen is still changing"); }
+  if (ui.busy()) return strdup("animations running");
+  return strdup(apx_loop_pending(probe_horizon) ? "work is queued on the main thread" : "");
+}
+static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
+  if (max_ms < 50) max_ms = 5000;
+  if (max_ms > 60000) max_ms = 60000;
+  if (quiet_ms < 20) quiet_ms = 200;
+  if (quiet_ms > max_ms) quiet_ms = max_ms;
+  probe_horizon = horizon_ms / 1000.0;
+  double start = apx_now(), quiet = -1;
+  char *busy = NULL;
+  for (;;) {
+    char *r = on_main(probe, "", 0, NULL, 30);
+    double now = apx_now();
+    if (*r) { quiet = -1; free(busy); busy = r; }
+    else { free(r); if (quiet < 0) quiet = now; }
+    if (quiet >= 0 && now - quiet >= quiet_ms / 1000.0) { free(busy); return strdup("settled"); }
+    if (now - start >= max_ms / 1000.0) { r = say("error: not settled within %d ms: %s", max_ms, busy ? busy : "it was quiet for too short a time"); free(busy); return r; }
+    usleep(10000);
+  }
+}
+static void save_defaults(void) {
+  ObjcClass *d = objc_lookUpClass("NSUserDefaults");
+  if (d) ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("standardUserDefaults")), sel_registerName("synchronize"));
+}
+static const char *const container[] = {"Documents", "Library", "tmp", NULL};
+static char *cmd_export(char *raw, int argc, char **argv) {
+  (void)argc; (void)argv;
+  const char *path = raw + strcspn(raw, " \t");
+  path += strspn(path, " \t");
+  if (!*path) return strdup("error: usage: export-data FILE.zip");
+  save_defaults();
+  long bytes = 0;
+  char *err = apx_zip_dirs(path, apx_param("dataDir"), container, &bytes);
+  char *r = err ? say("error: %s", err) : say("ok %ld", bytes);
+  free(err);
+  return r;
+}
+static char *cmd_import(char *raw, int argc, char **argv) {
+  (void)argc; (void)argv;
+  const char *path = raw + strcspn(raw, " \t"), *data = apx_param("dataDir");
+  path += strspn(path, " \t");
+  if (!*path) return strdup("error: usage: import-data FILE.zip");
+  // Unpacked beside the container first, then swapped in by renames: a bad archive or a full disk changes nothing.
+  char fresh[PATH_MAX], old[PATH_MAX], a[PATH_MAX + 32], b[PATH_MAX + 32], c[PATH_MAX + 32];
+  snprintf(fresh, sizeof fresh, "%s/.import", data);
+  snprintf(old, sizeof old, "%s/.replaced", data);
+  char *err = apx_remove_tree(fresh);
+  if (!err) err = apx_remove_tree(old);
+  if (!err && (apx_mkdirs(fresh) || apx_mkdirs(old))) err = say("cannot write to %s: %s", data, strerror(errno));
+  if (!err) err = apx_unzip(path, fresh);
+  for (int i = 0; container[i] && !err; i++) {
+    snprintf(a, sizeof a, "%s/%s", data, container[i]);
+    snprintf(b, sizeof b, "%s/%s", old, container[i]);
+    snprintf(c, sizeof c, "%s/%s", fresh, container[i]);
+    if (rename(a, b) && errno != ENOENT) err = say("cannot replace %s: %s", a, strerror(errno));
+    else if (rename(c, a) && (errno != ENOENT || apx_mkdirs(a))) { err = say("cannot replace %s: %s", a, strerror(errno)); rename(b, a); }
+  }
+  free(apx_remove_tree(fresh));
+  free(apx_remove_tree(old));
+  ObjcClass *d = objc_lookUpClass("NSUserDefaults");
+  if (d && !err) ((id (*)(id, SEL))objc_msgSend)(d, sel_registerName("resetStandardUserDefaults"));
+  char *r = err ? say("error: %s", err) : strdup("ok");
+  free(err);
+  return r;
+}
+static char *quit_why;
+static char *cmd_quit(char *raw, int argc, char **argv) {
+  (void)argc; (void)argv;
+  if (have_ui) free(ui.command("will-terminate", 1, (char *[]){"will-terminate", NULL}));
+  save_defaults();
+  const char *why = raw + strcspn(raw, " \t");
+  why += strspn(why, " \t");
+  quit_why = say("quit%s%s", *why ? ": " : "", why);
+  return strdup("ok");
+}
+
+static int handle_command(void *ctx, const char *raw, int argc, char **argv, char *reply, size_t cap, char **heap) {
+  (void)ctx;
+  const char *verb = argv[0];
+  (void)cap;
+  if (!strcmp(verb, "ping")) { strcpy(reply, "pong"); return 0; }
+  if (!strcmp(verb, "gaps")) { *heap = apx_gaps_text(); return 0; }
+  if (!strcmp(verb, "logcat")) { atomic_store(&log_on, !(argc > 1 && !strcmp(argv[1], "off"))); strcpy(reply, "ok"); return 0; }
+  if (!strcmp(verb, "maxfps")) {
+    double f = argc > 1 ? atof(argv[1]) : 0;
+    if (f < 1 || f > 120) { strcpy(reply, "error: usage: maxfps 1..120"); return 0; }
+    max_fps = f;  // for the next stream
+    strcpy(reply, "ok");
+    return 0;
+  }
+  if (!strcmp(verb, "settle")) {
+    *heap = settle(argc > 1 ? atoi(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0);
+    return 0;
+  }
+  if (!strcmp(verb, "redraw")) { request_redraw(NULL); strcpy(reply, "ok"); return 0; }
+  if (!strcmp(verb, "quit")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
+  static const struct { const char *verb; char *(*fn)(char *, int, char **); } own[] = {
+      {"display", cmd_display}, {"stats", cmd_stats}, {"shot", cmd_shot}, {"export-data", cmd_export}, {"import-data", cmd_import}};
+  char *(*fn)(char *, int, char **) = cmd_ui;
+  for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcmp(verb, own[i].verb)) fn = own[i].fn;
+  *heap = on_main(fn, raw, argc, argv, 60);
+  return 0;
+}
+static void *server_thread(void *arg) {  // ends the process after `quit`
+  (void)arg;
+  apksim_server_wait(server);
+  if (atomic_load(&exiting)) return NULL;
+  apksim_server_destroy(server);
+  server = NULL;
+  finish(0, quit_why ? quit_why : "quit");
+  return NULL;
+}
+
+// --shot and --exit-after-first-frame: once the first screen has been drawn and is quiet.
+static void *first_frame_thread(void *arg) {
+  (void)arg;
+  free(settle(10000, 200, 0));
+  if (shot_path) {
+    char *argv[] = {"shot", (char *)shot_path, NULL}, *r = on_main(cmd_shot, "shot", 2, argv, 30);
+    if (strcmp(r, "ok")) fprintf(stderr, "[apksim] --shot: %s\n", r);
+    if (exit_after_first && strcmp(r, "ok")) finish(1, "--exit-after-first-frame, but no frame could be written");
+    free(r);
+  }
+  if (exit_after_first) finish(frames ? 0 : 1, frames ? "--exit-after-first-frame" : "--exit-after-first-frame, but the app drew nothing");
+  return NULL;
+}
+
+// ---- Launch ----
+static const char usage[] =
+    "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip\n"
+    "Runs an unencrypted arm64 iOS app written in Objective-C on Linux, without a Mac.\n"
+    "  --control PORT|auto            TCP control channel (docs/internals/ios-protocol.md)\n"
+    "  --control-bind ADDR            address to listen on (default 127.0.0.1)\n"
+    "  --control-token-file FILE      ask for `auth TOKEN` first\n"
+    "  --state DIR, --data DIR        where unpacked apps and app data go; the app's container itself\n"
+    "  --fresh                        start with empty app data\n"
+    "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
+    "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
+    "  --timeout SEC                  end with status 124 after that long\n"
+    "  --shot FILE.png  --exit-after-first-frame\n";
+
+static void die(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  char why[2048];
+  vsnprintf(why, sizeof why, fmt, ap);
+  va_end(ap);
+  fprintf(stderr, "apksim-ios-linux: %s\n", why);
+  finish(2, why);
+}
+// A container nobody else runs in: DIR, or DIR-2, DIR-3... while another instance holds it.
+static char *claim_data(const char *base) {
+  for (int i = 1; i < 64; i++) {
+    char *dir = i == 1 ? strdup(base) : say("%s-%d", base, i), lock[PATH_MAX];
+    if (apx_mkdirs(dir)) die("cannot create %s: %s", dir, strerror(errno));
+    snprintf(lock, sizeof lock, "%s.lock", dir);
+    int fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0) die("cannot create %s: %s", lock, strerror(errno));
+    if (!flock(fd, LOCK_EX | LOCK_NB)) return dir;  // held until the process ends
+    close(fd);
+    free(dir);
+  }
+  die("too many instances of this app are running");
+  return NULL;
+}
+static uint64_t hash_text(uint64_t h, const char *s) { for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211u; return h; }
+// Unpacks an archive once per version of the file; later launches find it there.
+static char *unpack(const char *archive, const char *state) {
+  struct stat st;
+  if (stat(archive, &st)) die("cannot open %s: %s", archive, strerror(errno));
+  char key[128], dir[PATH_MAX], tmp[PATH_MAX];
+  char *real = realpath(archive, NULL);
+  snprintf(key, sizeof key, "%lld-%lld-%ld", (long long)st.st_size, (long long)st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
+  snprintf(dir, sizeof dir, "%s/ios-linux/apps/%016llx", state, (unsigned long long)hash_text(hash_text(1469598103934665603u, real), key));
+  free(real);
+  char *app = apx_find_app(dir);
+  if (app) return app;
+  snprintf(tmp, sizeof tmp, "%s.%d", dir, getpid());
+  free(apx_remove_tree(tmp));
+  if (apx_mkdirs(tmp)) die("cannot create %s: %s", tmp, strerror(errno));
+  char *err = apx_unzip(archive, tmp);
+  if (err) { free(apx_remove_tree(tmp)); die("%s", err); }
+  if (rename(tmp, dir)) free(apx_remove_tree(tmp));  // another launch was first
+  app = apx_find_app(dir);
+  if (!app) { free(apx_remove_tree(dir)); die("%s holds no app (Payload/NAME.app with an Info.plist)", archive); }
+  return app;
+}
+
+int main(int argc, char **argv) {
+  setvbuf(stderr, NULL, _IOLBF, 0);
+  started = apx_now();
+  const char *state = getenv("APKSIM_STATE"), *data = NULL, *control = NULL, *target = NULL, *device = NULL;
+  static double timeout;
+  bool fresh = false;
+  ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
+  for (int i = 1; i < argc; i++) {
+    const char *a = argv[i], *v = NULL, *eq = strchr(a, '=');
+    if (a[0] != '-') { if (target) die("more than one app given: %s and %s", target, a); target = a; continue; }
+    if (!strcmp(a, "-h") || !strcmp(a, "--help")) { fputs(usage, stdout); return 0; }
+    if (!strcmp(a, "--fresh")) { fresh = true; continue; }
+    if (!strcmp(a, "--headless")) continue;
+    if (!strcmp(a, "--no-network")) { apx_set_param("noNetwork", "1"); continue; }
+    if (!strcmp(a, "--exit-after-first-frame")) { exit_after_first = true; continue; }
+    char name[64];
+    snprintf(name, sizeof name, "%.*s", eq ? (int)(eq - a) : (int)strlen(a), a);
+    static const struct { const char *opt, *param; } options[] = {
+        {"--device", "device"}, {"--ios-device", "device"}, {"--appearance", "appearance"}, {"--locale", "locale"},
+        {"--timezone", "timezone"}, {"--location", "location"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
+        {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
+        {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
+        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}};
+    size_t k = 0, count = sizeof options / sizeof *options;
+    while (k < count && strcmp(options[k].opt, name)) k++;
+    if (k == count) die("unknown option %s (see --help)", a);
+    if (eq) v = eq + 1;
+    else if (i + 1 < argc) v = argv[++i];
+    else die("%s needs a value", a);
+    if (options[k].param) apx_set_param(options[k].param, v);
+    if (!strcmp(name, "--state")) state = v;
+    else if (!strcmp(name, "--data")) data = v;
+    else if (!strcmp(name, "--control")) control = v;
+    else if (!strcmp(name, "--control-bind")) cfg.bind_addr = v;
+    else if (!strcmp(name, "--control-token-file")) cfg.token_file = v;
+    else if (!strcmp(name, "--owner")) cfg.owner_name = v;
+    else if (!strcmp(name, "--shot")) shot_path = v;
+    else if (!strcmp(name, "--timeout")) { timeout = atof(v); if (timeout <= 0) die("--timeout wants seconds, not %s", v); }
+    else if (!strcmp(name, "--max-fps")) { max_fps = atof(v); if (max_fps < 1 || max_fps > 120) die("--max-fps wants 1..120, not %s", v); }
+    else if (strstr(name, "device")) device = v;
+  }
+  if (!target) { fputs(usage, stderr); return 2; }
+  if (control && strcmp(control, "auto")) {
+    char *end;
+    long port = strtol(control, &end, 10);
+    if (*end || port < 0 || port > 65535 || !*control) die("--control wants a port or `auto`, not %s", control);
+    cfg.port = (int)port;
+  }
+
+  apx_install_crash_handler();
+  sigemptyset(&end_signals);
+  sigaddset(&end_signals, SIGINT);
+  sigaddset(&end_signals, SIGTERM);
+  sigaddset(&end_signals, SIGHUP);
+  pthread_sigmask(SIG_BLOCK, &end_signals, NULL);
+  pthread_t t;
+  pthread_create(&t, NULL, signal_thread, NULL);
+  if (timeout > 0) pthread_create(&t, NULL, timeout_thread, &timeout);
+
+  char fallback[PATH_MAX], path[PATH_MAX], exe[PATH_MAX];
+  if (!state || !*state) {
+    const char *home = getenv("HOME");
+    if (home && *home && !access(home, W_OK)) snprintf(fallback, sizeof fallback, "%s/.apksim", home);
+    else snprintf(fallback, sizeof fallback, "/tmp/apksim-%u", getuid());
+    state = fallback;
+  }
+  if (apx_mkdirs(state)) die("cannot create %s: %s", state, strerror(errno));
+  state = realpath(state, NULL);
+  struct stat st;
+  if (stat(target, &st)) die("cannot open %s: %s", target, strerror(errno));
+  char *found = S_ISDIR(st.st_mode) ? strdup(target) : unpack(target, state), *bundle = realpath(found, NULL);
+  snprintf(path, sizeof path, "%s/Info.plist", bundle);
+  if (access(path, R_OK)) die("%s has no Info.plist", bundle);
+  char *exec = apx_plist_string(path, "CFBundleExecutable"), *id = apx_plist_string(path, "CFBundleIdentifier");
+  if (!exec || strchr(exec, '/')) die("%s: no usable CFBundleExecutable in Info.plist", bundle);
+  if (!id || strchr(id, '/') || id[0] == '.') die("%s: no usable CFBundleIdentifier in Info.plist", bundle);
+  apx_set_param("bundlePath", bundle);
+  apx_set_param("bundleId", id);
+  apx_set_param("execName", exec);
+
+  if (!data) { snprintf(path, sizeof path, "%s/ios-linux/data/%s", state, id); data = path; }
+  char *slot = claim_data(data), *container_dir = realpath(slot, NULL);
+  if (fresh) for (int i = 0; container[i]; i++) {
+    snprintf(path, sizeof path, "%s/%s", container_dir, container[i]);
+    char *err = apx_remove_tree(path);
+    if (err) die("--fresh: %s", err);
+  }
+  static const char *const dirs[] = {"Documents", "Library/Preferences", "Library/Caches", "Library/Application Support", "tmp"};
+  for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+    snprintf(path, sizeof path, "%s/%s", container_dir, dirs[i]);
+    if (apx_mkdirs(path)) die("cannot create %s: %s", path, strerror(errno));
+  }
+  apx_set_param("dataDir", container_dir);
+  fprintf(stderr, "[apksim] data slot %s pid %d\n", container_dir, getpid());
+  setenv("HOME", container_dir, 1);
+  setenv("CFFIXED_USER_HOME", container_dir, 1);
+  snprintf(path, sizeof path, "%s/tmp/", container_dir);
+  setenv("TMPDIR", path, 1);
+  if (!apx_param("locale")) apx_set_param("locale", "en_US");
+  if (!apx_param("appearance")) apx_set_param("appearance", "light");
+  if (apx_param("timezone")) setenv("TZ", apx_param("timezone"), 1);
+  else apx_set_param("timezone", getenv("TZ") && *getenv("TZ") ? getenv("TZ") : "UTC");
+  tzset();
+
+  ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+  exe[n < 0 ? 0 : n] = 0;
+  *strrchr(exe, '/') = 0;
+  const char *kit = getenv("APKSIM_IOS_KIT");
+  if (!kit) { snprintf(path, sizeof path, "%s/ApksimKit.dylib", exe); kit = strdup(path); }
+  snprintf(path, sizeof path, "%s/%s", bundle, exec);
+  apx_argv = calloc(2, sizeof *apx_argv);
+  apx_argv[0] = strdup(path);
+
+  apx_dispatch_early_init();
+  apx_objc_init();
+  if (control) {
+    cfg.state_dir = state;
+    cfg.app_path = bundle;
+    cfg.device_name = device ? device : "iPhone";
+    cfg.bundle_id = id;
+    static ApksimBackend backend = {NULL, handle_command, request_redraw, on_stream_active};
+    server = apksim_server_start(&cfg, &backend);
+    if (!server) die("cannot start the control channel");
+    pthread_create(&t, NULL, server_thread, NULL);
+  }
+  ApxImage *frameworks = apx_image_load(kit, false);
+  apx_dispatch_init();
+  apx_libc_init();
+  apx_image_run_initializers(frameworks);
+  ApxImage *app = apx_image_load(apx_argv[0], true);
+  if (!app->entryoff) die("%s has no entry point (LC_MAIN)", exec);
+  apx_image_run_initializers(app);
+  start_ticking(NULL);
+  if (shot_path || exit_after_first) pthread_create(&t, NULL, first_frame_thread, NULL);
+  int code = ((int (*)(int, char **, char **, char **))(app->text + app->entryoff))(apx_argc, apx_argv, environ, (char *[]){NULL});
+  finish(code, "the app's main returned");
+}

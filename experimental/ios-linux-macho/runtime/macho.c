@@ -1,0 +1,616 @@
+// Loads arm64 iOS Mach-O images: segments, chained fixups and the older dyld opcodes, export tries, thread-locals,
+// initializers. The file is untrusted: every offset is checked before use, and a bad one ends the process with a message.
+#include "host.h"
+
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+enum { LC_SEGMENT_64 = 0x19, LC_SYMTAB = 2, LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_LOAD_WEAK_DYLIB = 0x80000018,
+       LC_REEXPORT_DYLIB = 0x8000001f, LC_LOAD_UPWARD_DYLIB = 0x80000023, LC_RPATH = 0x8000001c, LC_MAIN = 0x80000028,
+       LC_DYLD_INFO = 0x22, LC_DYLD_INFO_ONLY = 0x80000022, LC_DYLD_EXPORTS_TRIE = 0x80000033,
+       LC_DYLD_CHAINED_FIXUPS = 0x80000034, LC_ENCRYPTION_INFO_64 = 0x2c, LC_BUILD_VERSION = 0x32 };
+typedef struct { uint32_t cmd, cmdsize; char segname[16]; uint64_t vmaddr, vmsize, fileoff, filesize; uint32_t maxprot, initprot, nsects, flags; } Segment;
+typedef struct { char sectname[16], segname[16]; uint64_t addr, size; uint32_t offset, align, reloff, nreloc, flags, r1, r2, r3; } Section;
+typedef struct { uint32_t strx; uint8_t type, sect; uint16_t desc; uint64_t value; } Nlist;
+
+ApxImage *apx_images[256];
+int apx_image_count;
+
+typedef struct { const char *path; const uint8_t *file; size_t size; ApxImage *img; Segment seg[32]; int nseg; } Load;
+
+static __thread const char *loading;
+#define BAD(...) apx_fail(1, __VA_ARGS__)
+static const uint8_t *file_range(Load *l, uint64_t off, uint64_t len) {
+  if (off > l->size || len > l->size - off) BAD("%s: damaged: offset %llu+%llu is past the end of the file", l->path, (unsigned long long)off, (unsigned long long)len);
+  return l->file + off;
+}
+static uint8_t *vm_range(ApxImage *img, uint64_t vm, uint64_t len) {
+  uint64_t off = vm - img->min_vm;
+  if (vm < img->min_vm || off > img->vm_size || len > img->vm_size - off) BAD("%s: damaged: address %#llx is outside the image", img->path, (unsigned long long)vm);
+  return img->base + off;
+}
+
+// ---- Symbols ----
+static uint64_t uleb(const uint8_t **p, const uint8_t *end) {
+  uint64_t v = 0;
+  for (int shift = 0; *p < end; shift += 7) {
+    uint8_t b = *(*p)++;
+    if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
+    if (!(b & 0x80)) return v;
+  }
+  BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
+}
+static int64_t sleb(const uint8_t **p, const uint8_t *end) {
+  int64_t v = 0;
+  int shift = 0;
+  while (*p < end) {
+    uint8_t b = *(*p)++;
+    if (shift < 64) v |= (int64_t)(b & 0x7f) << shift;
+    shift += 7;
+    if (!(b & 0x80)) return shift < 64 && (b & 0x40) ? v | -(1LL << shift) : v;
+  }
+  BAD("%s: damaged: a number runs past its table", loading ? loading : "image");
+}
+
+void *apx_image_export(ApxImage *img, const char *symbol) {
+  const uint8_t *start = img->exports, *end = start + img->exports_size, *p = start;
+  if (!start || !img->exports_size) return NULL;
+  const char *s = symbol;
+  for (int depth = 0; depth < 4096; depth++) {
+    uint64_t terminal = uleb(&p, end);
+    if (terminal > (uint64_t)(end - p)) return NULL;
+    if (!*s) {
+      if (!terminal) return NULL;
+      uint64_t flags = uleb(&p, end);
+      if (flags & 8) {  // re-export: library ordinal, name there ("" = the same)
+        uleb(&p, end);
+        const char *other = (const char *)p;
+        if (!memchr(p, 0, (size_t)(end - p))) return NULL;
+        return *other && strcmp(other, symbol) ? apx_find_symbol(other) : NULL;
+      }
+      uint64_t off = uleb(&p, end);
+      if ((flags & 3) == 2) return (void *)off;  // absolute
+      return off < img->vm_size ? img->text + off : NULL;
+    }
+    p += terminal;
+    if (p >= end) return NULL;
+    int children = *p++;
+    const uint8_t *next = NULL;
+    while (children-- && !next) {
+      size_t n = 0;
+      bool match = true;
+      while (p < end && *p) { if (match && s[n] == (char)*p) n++; else match = false; p++; }
+      if (p >= end) return NULL;
+      p++;
+      uint64_t off = uleb(&p, end);
+      if (match) { if (off >= img->exports_size) return NULL; next = start + off; s += n; }
+    }
+    if (!next) return NULL;
+    p = next;
+  }
+  return NULL;
+}
+
+static const ApxSym **host_table;
+static size_t host_cap;
+static uint64_t hash_name(const char *s) {
+  uint64_t h = 5381;
+  for (; *s; s++) h = h * 33 ^ (uint8_t)*s;
+  return h;
+}
+static void *host_symbol(const char *name) {
+  if (!host_table) {
+    const ApxSym *tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh};
+    size_t n = 0;
+    for (int t = 0; t < 4; t++) for (const ApxSym *s = tables[t]; s->name; s++) n++;
+    for (host_cap = 1024; host_cap < n * 2;) host_cap *= 2;
+    host_table = calloc(host_cap, sizeof *host_table);
+    for (int t = 0; t < 4; t++)
+      for (const ApxSym *s = tables[t]; s->name; s++) {
+        size_t i = hash_name(s->name) & (host_cap - 1);
+        while (host_table[i] && strcmp(host_table[i]->name, s->name)) i = (i + 1) & (host_cap - 1);
+        if (!host_table[i]) host_table[i] = s;
+      }
+  }
+  for (size_t i = hash_name(name) & (host_cap - 1); host_table[i]; i = (i + 1) & (host_cap - 1))
+    if (!strcmp(host_table[i]->name, name)) return host_table[i]->addr;
+  // The host's own API, and cairo's, whose calls are the same in both conventions.
+  if (!strncmp(name, "_apx_", 5) || !strncmp(name, "_cairo_", 7)) return dlsym(RTLD_DEFAULT, name + 1);
+  return NULL;
+}
+void *apx_find_symbol(const char *symbol) {
+  void *a = NULL;
+  for (int i = 0; i < apx_image_count && !a; i++)
+    if (!apx_images[i]->is_app) a = apx_image_export(apx_images[i], symbol);
+  if (!a) a = host_symbol(symbol);
+  for (int i = 0; i < apx_image_count && !a; i++)
+    if (apx_images[i]->is_app) a = apx_image_export(apx_images[i], symbol);
+  return a;
+}
+
+// A string constant the frameworks lack (NSFooNotification, kUTTypeX, UIKeyboardYKey): code only compares and stores such
+// a value, so a string of its own name serves. Told from a function by its spelling, since an import does not say.
+static bool looks_like_constant(const char *s) {
+  static const char *const ends[] = {"Notification", "Key", "Name", "Domain", "Mode", "Identifier", "Attribute",
+                                     "AttributeName", "Type", "Exception", "Trait", "Style", "Scheme", "Option"};
+  size_t n = strlen(s);
+  if (s[1] == 'k' && s[2] >= 'A' && s[2] <= 'Z') return true;
+  if (strncmp(s, "_NS", 3) && strncmp(s, "_UI", 3) && strncmp(s, "_AV", 3) && strncmp(s, "_CA", 3)) return false;
+  for (size_t i = 0; i < sizeof ends / sizeof *ends; i++) {
+    size_t k = strlen(ends[i]);
+    if (n > k && !strcmp(s + n - k, ends[i])) return true;
+  }
+  return false;
+}
+static void *constant_named(const char *name) {
+  void *cls = apx_find_symbol("___CFConstantStringClassReference");
+  if (!cls) return NULL;
+  struct { void *isa; uint64_t flags; const char *s; uint64_t n; } *str = malloc(sizeof *str);
+  char *copy = strdup(name + 1);
+  *str = (typeof(*str)){cls, 0x7c8, copy, strlen(copy)};
+  void **var = malloc(sizeof *var);
+  *var = str;
+  return var;
+}
+
+static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
+  void *a = NULL;
+  if (ordinal > 0 && ordinal <= img->ndeps && img->deps[ordinal - 1]) a = apx_image_export(img->deps[ordinal - 1], name);
+  if (!a && (ordinal == 0 || ordinal == -3)) a = apx_image_export(img, name);
+  if (!a) a = apx_find_symbol(name);
+  if (!a) a = apx_image_export(img, name);  // not in the list yet
+  if (a || weak) return a;
+  if (!strcmp(name, "__tlv_bootstrap")) { extern void apx_tlv_get(void); return (void *)apx_tlv_get; }
+  if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
+  if (!strncmp(name, "_OBJC_CLASS_$_", 14)) return apx_class_symbol(name + 14, false);
+  if (!strncmp(name, "_OBJC_METACLASS_$_", 18)) return apx_class_symbol(name + 18, true);
+  if (!img->is_app) {
+    char line[300];
+    snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", name + 1);
+    apx_log(line);
+  }
+  if (looks_like_constant(name)) {
+    char what[300];
+    snprintf(what, sizeof what, "constant %s", name + 1);
+    apx_gap(what);
+    return constant_named(name);
+  }
+  return apx_thunk_missing(strdup(name + 1));
+}
+
+// ---- Chained fixups ----
+typedef struct { uint32_t version, starts, imports, symbols, imports_count, imports_format, symbols_format; } FixupsHeader;
+static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
+  ApxImage *img = l->img;
+  const uint8_t *fx = file_range(l, off, size);
+#define IN(o, n) ((uint64_t)(o) <= size && (uint64_t)(n) <= size - (o))
+#define NEED(c) do { if (!(c)) BAD("%s: damaged chained fixups", l->path); } while (0)
+  NEED(size >= sizeof(FixupsHeader));
+  FixupsHeader h;
+  memcpy(&h, fx, sizeof h);
+  if (h.symbols_format) BAD("%s: compressed fixup symbols are not supported", l->path);
+  NEED(h.imports_format >= 1 && h.imports_format <= 3 && h.symbols < size);
+  size_t entry = h.imports_format == 1 ? 4 : h.imports_format == 2 ? 8 : 16;
+  NEED(IN(h.imports, (uint64_t)h.imports_count * entry));
+  const char *syms = (const char *)fx + h.symbols;
+  size_t syms_len = size - h.symbols;
+  uint64_t *bound = calloc((size_t)h.imports_count + 1, sizeof *bound);
+  for (uint32_t i = 0; i < h.imports_count; i++) {
+    const uint8_t *e = fx + h.imports + i * entry;
+    int ordinal;
+    bool weak;
+    uint64_t name;
+    int64_t addend = 0;
+    if (h.imports_format == 3) {
+      uint64_t v[2];
+      memcpy(v, e, 16);
+      ordinal = (int16_t)(v[0] & 0xffff); weak = v[0] >> 16 & 1; name = v[0] >> 32; addend = (int64_t)v[1];
+    } else {
+      uint32_t v;
+      memcpy(&v, e, 4);
+      ordinal = (v & 0xff) > 0xf0 ? (int8_t)(v & 0xff) : (int)(v & 0xff); weak = v >> 8 & 1; name = v >> 9;
+      if (h.imports_format == 2) { int32_t a; memcpy(&a, e + 4, 4); addend = a; }
+    }
+    NEED(name < syms_len && memchr(syms + name, 0, syms_len - name));
+    void *a = resolve(img, ordinal, syms + name, weak);
+    bound[i] = a ? (uint64_t)a + (uint64_t)addend : 0;
+  }
+  NEED(IN(h.starts, 4));
+  uint32_t nseg;
+  memcpy(&nseg, fx + h.starts, 4);
+  NEED(IN(h.starts + 4, (uint64_t)nseg * 4));
+  for (uint32_t s = 0; s < nseg; s++) {
+    uint32_t so;
+    memcpy(&so, fx + h.starts + 4 + s * 4, 4);
+    if (!so) continue;
+    uint64_t at = (uint64_t)h.starts + so;
+    NEED(IN(at, 22));
+    uint16_t page_size, format, pages;
+    uint64_t seg_off;
+    memcpy(&page_size, fx + at + 4, 2);
+    memcpy(&format, fx + at + 6, 2);
+    memcpy(&seg_off, fx + at + 8, 8);
+    memcpy(&pages, fx + at + 20, 2);
+    NEED(IN(at + 22, (uint64_t)pages * 2));
+    if (format != 2 && format != 6) BAD("%s: fixup format %u (arm64e?) is not supported", l->path, format);
+    for (uint32_t pg = 0; pg < pages; pg++) {
+      uint16_t start;
+      memcpy(&start, fx + at + 22 + pg * 2, 2);
+      if (start == 0xffff) continue;
+      uint64_t o = seg_off + (uint64_t)pg * page_size + start;
+      for (;;) {
+        NEED(o <= img->vm_size - 8);
+        uint64_t *slot = (uint64_t *)(img->base + o), v = *slot;
+        if (v >> 63) {
+          uint32_t ord = v & 0xffffff;
+          NEED(ord < h.imports_count);
+          *slot = bound[ord] ? bound[ord] + (v >> 24 & 0xff) : 0;
+        } else {
+          uint64_t target = v & 0xfffffffffULL, high = (v >> 36 & 0xff) << 56;
+          uint64_t rel = format == 6 ? target : target - img->min_vm;
+          NEED(rel <= img->vm_size);
+          *slot = ((uint64_t)img->base + rel) | high;
+        }
+        uint64_t next = (v >> 51 & 0xfff) * 4;
+        if (!next) break;
+        o += next;
+      }
+    }
+  }
+  free(bound);
+#undef NEED
+#undef IN
+}
+
+// ---- LC_DYLD_INFO: rebase and bind opcodes (deployment targets before iOS 13.4) ----
+static uint64_t *info_slot(Load *l, int seg, uint64_t off) {
+  if (seg < 0 || seg >= l->nseg || l->seg[seg].vmsize < 8 || off > l->seg[seg].vmsize - 8) BAD("%s: damaged dyld info", l->path);
+  return (uint64_t *)vm_range(l->img, l->seg[seg].vmaddr + off, 8);
+}
+static void rebase_opcodes(Load *l, const uint8_t *p, const uint8_t *end) {
+  int seg = -1;
+  uint64_t off = 0;
+  while (p < end) {
+    uint8_t op = *p & 0xf0, imm = *p & 0xf;
+    p++;
+    uint64_t count = 0, skip = 0;
+    switch (op) {
+      case 0x00: return;
+      case 0x10: continue;
+      case 0x20: seg = imm; off = uleb(&p, end); continue;
+      case 0x30: off += uleb(&p, end); continue;
+      case 0x40: off += imm * 8u; continue;
+      case 0x50: count = imm; break;
+      case 0x60: count = uleb(&p, end); break;
+      case 0x70: count = 1; skip = uleb(&p, end); break;
+      case 0x80: count = uleb(&p, end); skip = uleb(&p, end); break;
+      default: BAD("%s: unknown rebase opcode %#x", l->path, op);
+    }
+    for (; count; count--, off += 8 + skip) *info_slot(l, seg, off) += (uint64_t)l->img->slide;
+  }
+}
+static void bind_opcodes(Load *l, const uint8_t *p, const uint8_t *end, bool lazy, bool weak_table) {
+  int seg = -1, ordinal = 0;
+  uint64_t off = 0;
+  int64_t addend = 0;
+  const char *name = NULL;
+  bool weak = false;
+  void *addr = NULL;
+  while (p < end) {
+    uint8_t op = *p & 0xf0, imm = *p & 0xf;
+    p++;
+    uint64_t count = 0, skip = 0;
+    switch (op) {
+      case 0x00: if (lazy) continue; return;
+      case 0x10: ordinal = imm; continue;
+      case 0x20: ordinal = (int)uleb(&p, end); continue;
+      case 0x30: ordinal = imm ? (int8_t)(0xf0 | imm) : 0; continue;
+      case 0x40:
+        name = (const char *)p;
+        weak = imm & 1;
+        while (p < end && *p) p++;
+        if (p++ >= end) BAD("%s: damaged bind table", l->path);
+        addr = weak_table ? NULL : resolve(l->img, ordinal, name, weak);
+        // Weak (coalesced) symbols already point at a definition; only another image's earlier one replaces it.
+        if (weak_table) addr = apx_find_symbol(name);
+        continue;
+      case 0x50: continue;
+      case 0x60: addend = sleb(&p, end); continue;
+      case 0x70: seg = imm; off = uleb(&p, end); continue;
+      case 0x80: off += uleb(&p, end); continue;
+      case 0x90: count = 1; break;
+      case 0xa0: count = 1; skip = uleb(&p, end); break;
+      case 0xb0: count = 1; skip = imm * 8u; break;
+      case 0xc0: count = uleb(&p, end); skip = uleb(&p, end); break;
+      default: BAD("%s: unknown bind opcode %#x", l->path, op);
+    }
+    for (; count; count--, off += 8 + skip) {
+      uint64_t *slot = info_slot(l, seg, off);
+      if (addr) *slot = (uint64_t)addr + (uint64_t)addend;
+      else if (!weak_table) *slot = 0;
+    }
+  }
+}
+
+// ---- Thread-locals ----
+typedef struct { void *thunk; uint64_t key, offset; } TlvDescriptor;
+void *apx_tlv_address(TlvDescriptor *d) {
+  ApxImage *img = apx_images[d->key];
+  uint8_t *block = pthread_getspecific(img->tlv_key);
+  if (!block) {
+    block = calloc(1, img->tlv_size + 16);
+    memcpy(block, img->tlv_data.addr, img->tlv_data.size);
+    pthread_setspecific(img->tlv_key, block);
+  }
+  return block + d->offset;
+}
+
+// ---- Loading ----
+static bool sect_is(const Section *s, const char *name) { return !strncmp(s->sectname, name, 16); }
+static void note_section(ApxImage *img, const Section *s) {
+  static const struct { const char *name; size_t field; } known[] = {
+#define F(n, f) {n, offsetof(ApxImage, f)}
+      F("__objc_classlist", classlist), F("__objc_nlclslist", nlclslist), F("__objc_catlist", catlist),
+      F("__objc_catlist2", catlist2), F("__objc_nlcatlist", nlcatlist), F("__objc_protolist", protolist),
+      F("__objc_protorefs", protorefs), F("__objc_selrefs", selrefs), F("__objc_imageinfo", imageinfo),
+      F("__unwind_info", unwind_info), F("__eh_frame", eh_frame)};
+#undef F
+  if (!s->size) return;
+  uint32_t type = s->flags & 0xff;
+  ApxSect here = {vm_range(img, s->addr, s->size), s->size};
+  if (type == 9) img->mod_init = here;
+  else if (type == 0x16) img->init_offsets = here;
+  else if (type == 0x13) img->tlv = here;
+  else if (type == 0x11) img->tlv_data = here;
+  else if (type == 0x12) img->tlv_bss = here;
+  for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+    if (sect_is(s, known[i].name)) *(ApxSect *)((uint8_t *)img + known[i].field) = here;
+}
+
+static bool exists(const char *p) { return !access(p, R_OK); }
+// @rpath, @executable_path and @loader_path inside the bundle; NULL for the system's libraries.
+static char *dependency_path(const char *name, const char *loader) {
+  if (name[0] != '@') return NULL;
+  const char *bundle = apx_param("bundlePath");
+  char *dir = strdup(loader), *slash = strrchr(dir, '/');
+  if (slash) *slash = 0;
+  const char *rest = strchr(name, '/');
+  if (!rest || !bundle || strstr(rest, "/../")) { free(dir); return NULL; }
+  const char *fmts[] = {"%s/Frameworks%s", "%s%s"};
+  char *out = NULL;
+  for (int i = 0; i < 2 && !out; i++) {
+    if (asprintf(&out, fmts[i], bundle, rest) < 0) out = NULL;
+    if (out && !exists(out)) { free(out); out = NULL; }
+  }
+  if (!out && !strncmp(name, "@loader_path", 12) && asprintf(&out, "%s%s", dir, rest) > 0 && !exists(out)) { free(out); out = NULL; }
+  free(dir);
+  return out;
+}
+
+ApxImage *apx_image_load(const char *path, bool is_app) {
+  char *real = realpath(path, NULL);
+  if (!real) BAD("cannot open %s", path);
+  for (int i = 0; i < apx_image_count; i++)
+    if (!strcmp(apx_images[i]->path, real)) { free(real); return apx_images[i]; }
+  int fd = open(real, O_RDONLY | O_CLOEXEC);
+  struct stat st;
+  if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 32) BAD("%s is not a Mach-O file", path);
+  Load l = {.path = real, .size = (size_t)st.st_size};
+  l.file = mmap(NULL, l.size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (l.file == MAP_FAILED) BAD("cannot map %s", path);
+  const char *before = loading;
+  loading = real;
+
+  uint32_t magic;
+  memcpy(&magic, l.file, 4);
+  if (magic == 0xbebafecau || magic == 0xbfbafecau) {  // universal, big-endian
+    bool wide = magic == 0xbfbafecau;
+    uint32_t n;
+    memcpy(&n, l.file + 4, 4);
+    n = __builtin_bswap32(n);
+    size_t esz = wide ? 32 : 20;
+    const uint8_t *e = file_range(&l, 8, (uint64_t)(n > 64 ? 64 : n) * esz);
+    uint64_t off = 0, size = 0;
+    for (uint32_t i = 0; i < n && i < 64; i++, e += esz) {
+      uint32_t w[5];
+      memcpy(w, e, 20);
+      if (__builtin_bswap32(w[0]) != 0x0100000c || (__builtin_bswap32(w[1]) & 0xff) == 2) continue;  // arm64, not arm64e
+      if (wide) { uint64_t q[2]; memcpy(q, e + 8, 16); off = __builtin_bswap64(q[0]); size = __builtin_bswap64(q[1]); }
+      else { off = __builtin_bswap32(w[2]); size = __builtin_bswap32(w[3]); }
+    }
+    if (!size) BAD("%s has no arm64 slice", path);
+    l.file = file_range(&l, off, size);
+    l.size = size;
+  }
+  if (l.size < 32) BAD("%s is not a Mach-O file", path);
+  uint32_t h[8];
+  memcpy(h, l.file, 32);
+  if (h[0] != 0xfeedfacf) BAD("%s is not a 64-bit Mach-O file", path);
+  if (h[1] != 0x0100000c) BAD("%s is not built for arm64", path);
+  uint32_t ncmds = h[4], cmds = h[5];
+  const uint8_t *lc = file_range(&l, 32, cmds), *lc_end = lc + cmds;
+
+  ApxImage *img = l.img = calloc(1, sizeof *img);
+  img->path = real;
+  img->name = strrchr(real, '/') ? strrchr(real, '/') + 1 : real;
+  img->is_app = is_app;
+  uint64_t lo = UINT64_MAX, hi = 0;
+  struct { uint32_t off, size; } fixups = {0}, info[5] = {{0}}, trie = {0};  // info: rebase, bind, weak, lazy, export
+  // Commands are walked twice: once to check and size, once for what needs the mapping.
+#define EACH_COMMAND(...)                                                                                                        \
+  do {                                                                                                                           \
+    const uint8_t *c_ = lc;                                                                                                      \
+    for (uint32_t i_ = 0; i_ < ncmds; i_++) {                                                                                    \
+      uint32_t cmd[2];                                                                                                           \
+      if (lc_end - c_ < 8) BAD("%s: damaged load commands", real);                                                               \
+      memcpy(cmd, c_, 8);                                                                                                        \
+      if (cmd[1] < 8 || cmd[1] % 4 || cmd[1] > (size_t)(lc_end - c_)) BAD("%s: damaged load commands", real);                    \
+      const uint8_t *c = c_;                                                                                                     \
+      __VA_ARGS__                                                                                                                \
+      c_ += cmd[1];                                                                                                              \
+    }                                                                                                                            \
+  } while (0)
+#define WANT(n) do { if (cmd[1] < (n)) BAD("%s: damaged load command %#x", real, cmd[0]); } while (0)
+  EACH_COMMAND({
+    if (cmd[0] == LC_SEGMENT_64) {
+      WANT(sizeof(Segment));
+      Segment s;
+      memcpy(&s, c, sizeof s);
+      if ((uint64_t)s.nsects * sizeof(Section) > cmd[1] - sizeof s) BAD("%s: damaged segment", real);
+      if (l.nseg == 32) BAD("%s has too many segments", real);
+      l.seg[l.nseg++] = s;
+      if (strncmp(s.segname, "__PAGEZERO", 16) && s.vmsize) {
+        if (s.vmaddr + s.vmsize < s.vmaddr || s.filesize > s.vmsize) BAD("%s: damaged segment", real);
+        if (s.filesize) file_range(&l, s.fileoff, s.filesize);
+        if (s.vmaddr < lo) lo = s.vmaddr;
+        if (s.vmaddr + s.vmsize > hi) hi = s.vmaddr + s.vmsize;
+      }
+    } else if (cmd[0] == LC_MAIN) {
+      WANT(24);
+      memcpy(&img->entryoff, c + 8, 8);
+    } else if (cmd[0] == LC_DYLD_CHAINED_FIXUPS || cmd[0] == LC_DYLD_EXPORTS_TRIE) {
+      WANT(16);
+      memcpy(cmd[0] == LC_DYLD_EXPORTS_TRIE ? (void *)&trie : (void *)&fixups, c + 8, 8);
+    } else if (cmd[0] == LC_DYLD_INFO || cmd[0] == LC_DYLD_INFO_ONLY) {
+      WANT(48);
+      memcpy(info, c + 8, 40);
+    } else if (cmd[0] == LC_SYMTAB) {
+      WANT(24);
+      uint32_t s[4];
+      memcpy(s, c + 8, 16);
+      img->symtab = file_range(&l, s[0], (uint64_t)s[1] * sizeof(Nlist));
+      img->nsyms = s[1];
+      img->strtab = file_range(&l, s[2], s[3]);
+      img->strsize = s[3];
+    } else if (cmd[0] == LC_ENCRYPTION_INFO_64) {
+      WANT(20);
+      uint32_t id;
+      memcpy(&id, c + 16, 4);
+      if (id) BAD("%s is encrypted (an App Store build): it cannot run anywhere but on a device signed in to its owner's account", img->name);
+    } else if (cmd[0] == LC_BUILD_VERSION) {
+      WANT(24);
+      uint32_t platform;
+      memcpy(&platform, c + 8, 4);
+      if (is_app && platform == 7) BAD("%s is a simulator build; the Linux runner takes device builds (iphoneos, arm64)", img->name);
+      if (platform != 2 && platform != 7) BAD("%s is not an iOS binary (platform %u)", img->name, platform);
+    }
+  });
+  if (lo >= hi || hi - lo > (1ull << 32)) BAD("%s: damaged: no usable segments", real);
+  img->min_vm = lo;
+  img->vm_size = hi - lo;
+  img->base = mmap(NULL, img->vm_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (img->base == MAP_FAILED) BAD("cannot reserve %llu bytes for %s", (unsigned long long)img->vm_size, real);
+  img->slide = (intptr_t)img->base - (intptr_t)lo;
+  img->text = img->base;
+  for (int i = 0; i < l.nseg; i++) {
+    Segment *s = &l.seg[i];
+    if (!s->filesize || !strncmp(s->segname, "__PAGEZERO", 16)) continue;
+    memcpy(img->base + (s->vmaddr - lo), l.file + s->fileoff, s->filesize);
+    if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; }
+  }
+  if (trie.size) { img->exports = file_range(&l, trie.off, trie.size); img->exports_size = trie.size; }
+  else if (info[4].size) { img->exports = file_range(&l, info[4].off, info[4].size); img->exports_size = info[4].size; }
+
+  const char *swift = NULL;
+  EACH_COMMAND({
+    if (cmd[0] == LC_SEGMENT_64) {
+      Segment s;
+      memcpy(&s, c, sizeof s);
+      for (uint32_t k = 0; k < s.nsects; k++) {
+        Section sect;
+        memcpy(&sect, c + sizeof s + k * sizeof sect, sizeof sect);
+        if (s.vmsize && strncmp(s.segname, "__PAGEZERO", 16)) note_section(img, &sect);
+      }
+    } else if (cmd[0] == LC_LOAD_DYLIB || cmd[0] == LC_LOAD_WEAK_DYLIB || cmd[0] == LC_REEXPORT_DYLIB ||
+               cmd[0] == LC_LOAD_UPWARD_DYLIB) {
+      WANT(24);
+      uint32_t name_off;
+      memcpy(&name_off, c + 8, 4);
+      if (name_off >= cmd[1] || !memchr(c + name_off, 0, cmd[1] - name_off)) BAD("%s: damaged library name", real);
+      const char *name = (const char *)c + name_off, *last = strrchr(name, '/');
+      if (img->ndeps == 256) BAD("%s needs too many libraries", real);
+      int slot = img->ndeps++;
+      if (!strncmp(last ? last + 1 : name, "libswift", 8) || strstr(name, "/SwiftUI.framework/")) {
+        if (cmd[0] != LC_LOAD_WEAK_DYLIB) swift = strdup(last ? last + 1 : name);
+      } else {
+        char *dep = is_app ? dependency_path(name, real) : NULL;
+        if (dep) {
+          if (apx_image_count == 0) BAD("the frameworks must be loaded first");
+          img->deps[slot] = apx_image_load(dep, true);
+          free(dep);
+        } else if (name[0] == '@' && cmd[0] != LC_LOAD_WEAK_DYLIB) {
+          BAD("%s needs %s, which is not in the app's bundle", img->name, name);
+        }
+      }
+    }
+  });
+  if (swift)
+    BAD("%s is written in Swift (it needs %s), which the Linux runner does not support: use the uikitmac or coresim backend on a Mac", img->name, swift);
+
+  if (fixups.size) chained_fixups(&l, fixups.off, fixups.size);
+  if (info[0].size) { const uint8_t *p = file_range(&l, info[0].off, info[0].size); rebase_opcodes(&l, p, p + info[0].size); }
+  if (info[1].size) { const uint8_t *p = file_range(&l, info[1].off, info[1].size); bind_opcodes(&l, p, p + info[1].size, false, false); }
+  if (info[3].size) { const uint8_t *p = file_range(&l, info[3].off, info[3].size); bind_opcodes(&l, p, p + info[3].size, true, false); }
+  if (info[2].size) { const uint8_t *p = file_range(&l, info[2].off, info[2].size); bind_opcodes(&l, p, p + info[2].size, false, true); }
+
+  if (apx_image_count == 256) BAD("too many images");
+  int index = apx_image_count;
+  if (img->tlv.size) {
+    img->tlv_size = img->tlv_data.size + img->tlv_bss.size;
+    if (img->tlv_data.addr && img->tlv_bss.addr) img->tlv_size = (size_t)(img->tlv_bss.addr + img->tlv_bss.size - img->tlv_data.addr);
+    pthread_key_create(&img->tlv_key, free);
+    extern void apx_tlv_get(void);
+    TlvDescriptor *d = (TlvDescriptor *)img->tlv.addr;
+    for (size_t i = 0; i < img->tlv.size / sizeof *d; i++) { d[i].thunk = (void *)apx_tlv_get; d[i].key = (uint64_t)index; }
+  }
+  if (img->text_size) {
+    __builtin___clear_cache((char *)img->text, (char *)img->text + img->text_size);
+    if (mprotect(img->text, img->text_size, PROT_READ | PROT_EXEC)) BAD("cannot make %s's code executable (is this container's seccomp or SELinux policy forbidding it?)", img->name);
+  }
+  apx_images[apx_image_count++] = img;
+  loading = before;
+  apx_objc_add_image(img);
+  return img;
+}
+
+void apx_image_run_initializers(ApxImage *img) {
+  if (img->initialized) return;
+  img->initialized = true;
+  for (int i = 0; i < img->ndeps; i++)
+    if (img->deps[i]) apx_image_run_initializers(img->deps[i]);
+  apx_objc_run_loads(img);
+  typedef void (*Init)(int, char **, char **, char **);
+  char *apple[] = {NULL};
+  Init *f = (Init *)img->mod_init.addr;
+  for (size_t i = 0; i < img->mod_init.size / 8; i++) f[i](apx_argc, apx_argv, environ, apple);
+  uint32_t *o = (uint32_t *)img->init_offsets.addr;
+  for (size_t i = 0; i < img->init_offsets.size / 4; i++) ((Init)(img->text + o[i]))(apx_argc, apx_argv, environ, apple);
+}
+
+void apx_symbolize(const void *pc, char *out, size_t cap) {
+  for (int i = 0; i < apx_image_count; i++) {
+    ApxImage *img = apx_images[i];
+    const uint8_t *p = pc;
+    if (p < img->base || p >= img->base + img->vm_size) continue;
+    uint64_t vm = (uint64_t)(p - img->base) + img->min_vm, best = 0;
+    const char *name = NULL;
+    for (uint32_t k = 0; k < img->nsyms; k++) {
+      Nlist n;
+      memcpy(&n, img->symtab + k * sizeof n, sizeof n);
+      if ((n.type & 0xe0) || (n.type & 0xe) != 0xe || n.value > vm || n.value < best || n.strx >= img->strsize) continue;
+      best = n.value;
+      name = (const char *)img->strtab + n.strx;
+    }
+    if (name) snprintf(out, cap, "%s`%s + %llu", img->name, *name == '_' ? name + 1 : name, (unsigned long long)(vm - best));
+    else snprintf(out, cap, "%s + %#llx", img->name, (unsigned long long)(vm - img->min_vm));
+    return;
+  }
+  Dl_info d;
+  if (dladdr(pc, &d) && d.dli_sname) snprintf(out, cap, "%s`%s + %ld", strrchr(d.dli_fname, '/') ? strrchr(d.dli_fname, '/') + 1 : d.dli_fname, d.dli_sname, (long)((char *)pc - (char *)d.dli_saddr));
+  else snprintf(out, cap, "%p", pc);
+}

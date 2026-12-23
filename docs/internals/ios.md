@@ -102,17 +102,22 @@ bundles on Apple Silicon Macs:
 
 - **Wrapper & cache (`wrapper.h/.m`):** Unpacks the `.ipa` via `ios_archive` (with zip-slip protection),
   creates the macOS iOS-on-Mac `Wrapper/<Name>.app` bundle and `WrappedBundle` symlink inside the app's cache
-  slot keyed by a deterministic input stamp (`v2`).
+  slot keyed by a deterministic input stamp (`v3`: a file's size, times and inode; for an `.app` folder every file's
+  path, size, time and mode, so a changed resource or framework is noticed). One launch of an app prepares at a time
+  (`.prepare.lock`), and the launcher and the app hold a `flock` on the bundle and on the data folder they run from: a
+  different build launched meanwhile gets `bundle-1`, and a second instance `data-1`, instead of replacing what a
+  running app reads. A launch removes what a killed one left half prepared.
 - **Mach-O platform rewrite, entitlement sanitization & signing (`codesign.h/.m`):** Reads existing
   entitlements via `Security.framework` (`SecStaticCodeCreateWithPath`), strips restricted entitlements that
-  fail ad-hoc signing (`aps-environment`, `com.apple.developer.associated-domains`,
-  `com.apple.developer.icloud-*`, foreign `keychain-access-groups`, `application-identifier`), injects
+  fail ad-hoc signing (`aps-environment`, every `com.apple.developer.*` and `com.apple.private.*`, foreign
+  `keychain-access-groups`, `application-identifier`), injects
   `com.apple.security.get-task-allow`, `com.apple.security.cs.disable-library-validation`, and
   `com.apple.security.cs.allow-dyld-environment-variables`, rewrites `LC_BUILD_VERSION` `PLATFORM_IOS` (2)
   slices to `PLATFORM_MACCATALYST` (6) across all Mach-O files in the wrapped copy (with `/usr/bin/vtool`
   fallback for legacy `LC_VERSION_MIN_IPHONEOS` binaries) so SIP-enabled Apple Silicon macOS executes ad-hoc
   binaries without AMFI `SIGKILL` (exit 137) and matches `libapksim_ios_shim.dylib`'s Catalyst ABI, and
   ad-hoc signs embedded frameworks, plugins, and the app bundle bottom-up via `posix_spawn("/usr/bin/codesign", ...)`.
+  A main executable that could not be rewritten (no `vtool`) fails the launch; it would be killed without a word.
 - **Direct launch (`launcher.m`):** Verifies Apple Silicon macOS host, passes configuration via `APKSIM_IOS_*`
   environment variables (`APKSIM_IOS_SHIM=1`, `APKSIM_IOS_CONTROL`, `APKSIM_IOS_NET_PROXY`,
   `APKSIM_IOS_CA_CERT`, etc.) and `DYLD_INSERT_LIBRARIES=<runtime>/libapksim_ios_shim.dylib`, forwards stderr
@@ -171,7 +176,7 @@ bundles on Apple Silicon Macs:
       (`NSItemProvider` + `PHPickerResult`) without blocking on macOS modals, and drive live 15 fps synthetic
       `CVPixelBuffer`/`CMSampleBuffer` frames into `AVCaptureSession` (`AVCaptureVideoDataOutput`) and
       `AVCaptureVideoPreviewLayer`.
-    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|mag|steps|shake`
+    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|steps|shake`
       delivers live sensor samples and `UIEventSubtypeMotionShake`.
     - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
       `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
@@ -198,7 +203,13 @@ routes `network ...` commands to it.
   `--control` + binary `stream` wire protocol (standards-compliant baseline JFIF JPEG + RGB PNG encoders,
   optional synthetic Annex B H.264 + flag-2 PNG still mode via `APKSIM_IOS_MOCK_CODEC=h264`, HTTP/CSRF guard,
   `--control-token-file` auth, `netprobe` proxy verification, container `export-data`/`import-data` with
-  zip-slip validation).
+  zip-slip validation). `APKSIM_IOS_MOCK_NATIVE=1` makes it answer as the native runners do: `unknown command: X` for
+  the Android-only verbs they lack (`config`, `activity`, `clock`, `a11y`, `rec` and others), and `resId=` in `nodes`.
+- `scripts/ios_archive.py`: the launcher's and `apksim compat`'s parser. A password, an unknown ZIP version or method,
+  a bad stream, or an entry over its limit (4 MiB for a plist, 4 KiB for a symlink, 1 GiB for the executable) is one
+  line on standard error and exit 2.
+- `apksim` (the launcher): options that only the Android runtime has are named on standard error and left out;
+  `--instrument` and `--network record|replay` are refused with exit 2, as nothing would run or be recorded.
 - `scripts/ctl.py`, `scripts/mcp.py`, `scripts/crawl.py`: lightweight updates to read `launch.info` iOS fields
   (`platform`, `backend`, `bundleId`), accept `.app` directory bundles alongside files, fall back to `display`
   when `config` lacks `mBounds`, allow `--ios-backend`/`--ios-profile`/`--ios-device` and `biometrics` in MCP,
@@ -239,9 +250,17 @@ routes `network ...` commands to it.
     - **Live Chrome `apksim serve` (Linux) → `apksim beam` (macOS):** verified end-to-end on Linux with mock
       runner + headless Chrome; physical MacBook Chrome Beam smoke check still optional.
 - **Checked on Linux (x86_64 devbox, OpenJDK 25):**
-  - `scripts/ios-native-syntax-check.py`: all 19 `native/ios/` files / 22 macOS + Mac Catalyst units pass
-    `clang -fobjc-arc -Wall -Wextra -Werror` against mock Apple SDK headers + 1:1 C prototype & framework audit.
+  - `scripts/ios-native-syntax-check.py`: all 20 `native/ios/` files / 25 macOS, Mac Catalyst and simulator units (each
+    with its target's own `-D` flags) pass `clang -fobjc-arc -Wall -Wextra -Werror` against mock Apple SDK headers + 1:1 C
+    prototype & framework audit, a list of functions a target calls and does not define, and a comparison of the sources
+    that `ios-macos-e2e-check.py` compiles with those of `build-native.sh`.
   - `native/ios/common/ios_protocol_test.c`: 8/8 pass under `clang -O2 -Werror` and `gcc -fsanitize=address,undefined`.
+  - `scripts/ios-archive-check.py`: `ios_archive.m` without its `Info.plist` reader, with the real `unzip` and `zip`:
+    archives that `unzip` would extract differently from what the validator read, container import and export that
+    cannot finish, deep folders on a 512 KB stack, the choice among several apps and fat headers against
+    `ios_archive.py`, and 8000 mutated files under AddressSanitizer and UBSan.
+  - `scripts/ios-shim-exit-check.py`: the exit status and line of `--timeout`, `quit` and the app's own `exit()`, with
+    the functions of `shim_init.m` that decide it and the real control server.
   - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
     `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
     MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).
@@ -249,4 +268,12 @@ routes `network ...` commands to it.
     iOS controls, View-only Share sync, upload, Linux→Beam card, Encrypted IPA card, Android regression, and
     side-by-side `compare.html` divergence — 0 console/page errors).
   - `IosArchiveCheck` (11/11), `ServeIosCheck` (5/5), `scripts/check-launch-options.py`,
-    `scripts/docs-site.py --no-build --strict`, and 65/65 runnable checks in `scripts/run-quick-checks.py`.
+    `scripts/docs-site.py --no-build --strict`, and 65/65 runnable checks in `scripts/run-quick-checks.py`. All of
+    these but the browser check and `docs-site.py` run in CI's `quick-checks` job, from `CHECKS` in that script.
+    `ios-e2e-check.py` leaves out what needs `work/apksim.jar` when it is not built, and says so in its last line;
+    `--require-serve` (what CI passes) makes that a failure.
+- **Tightened since, and not yet run on a Mac:** `ios-macos-e2e-check.py` and `ios-realworld-e2e-check.py` now fail on
+  an `error: ...` reply, require the app's counter to go up for `tap-text` and for a `tap` at the button's pixels,
+  require the saved count and the proxy hit on both backends, and read a runner's output for as long as it runs.
+  Without `--strict-uikitmac` only an app that never brought up its control port is tolerated, and the last line then
+  says `uikitmac NOT CHECKED`. This logic was driven on Linux against the mock runner only.

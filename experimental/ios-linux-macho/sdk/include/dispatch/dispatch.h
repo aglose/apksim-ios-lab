@@ -75,5 +75,9 @@ intptr_t dispatch_source_testcancel(dispatch_source_t);
 void dispatch_resume(dispatch_object_t), dispatch_suspend(dispatch_object_t), dispatch_activate(dispatch_object_t);
 void dispatch_queue_set_specific(dispatch_queue_t, const void *key, void *context, dispatch_function_t);
 void *dispatch_get_specific(const void *key);
+dispatch_block_t dispatch_block_create(unsigned long flags, dispatch_block_t) __attribute__((ns_returns_retained));
+void dispatch_block_cancel(dispatch_block_t), dispatch_block_perform(unsigned long flags, __attribute__((noescape)) dispatch_block_t), dispatch_block_notify(dispatch_block_t, dispatch_queue_t, dispatch_block_t);
+intptr_t dispatch_block_testcancel(dispatch_block_t), dispatch_block_wait(dispatch_block_t, dispatch_time_t);
+void dispatch_main(void) __attribute__((noreturn));
 __END_DECLS
 #endif

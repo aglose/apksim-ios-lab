@@ -50,7 +50,7 @@ typedef struct {
   void (*request_redraw)(void *ctx);
 
   // Called when active stream subscriber count transitions 0 <-> >0 so runners
-  // can pause/resume high-fps framebuffer capture. Optional (may be NULL).
+  // can pause/resume high-fps framebuffer capture. Never called by two threads at once. Optional (may be NULL).
   void (*on_stream_active)(void *ctx, bool active);
 } ApksimBackend;
 
@@ -81,12 +81,14 @@ void apksim_server_force_redraw(ApksimServer *srv);
 // Blocks until apksim_server_stop() is called (or a command returns 1, e.g. `quit`).
 void apksim_server_wait(ApksimServer *srv);
 
-// Signals the server to stop accepting connections and wake apksim_server_wait().
+// Removes the discovery files, stops accepting connections and wakes apksim_server_wait().
 // Safe to call from any thread or after a signal flag triggers.
 void apksim_server_stop(ApksimServer *srv);
 
-// Stops (if not already stopped), joins threads, removes discovery files, and frees srv.
-void apksim_server_destroy(ApksimServer *srv);
+// Stops (if not already stopped), joins threads, and frees srv. Waits for a handle_command call still running and for
+// threads inside apksim_server_wait() or apksim_server_stop(), 4 s at most. Returns false if one was still there: srv is
+// then not freed, and the backend's ctx is still in use, so the caller should exit without freeing that either.
+bool apksim_server_destroy(ApksimServer *srv);
 
 // Utility clocks and formatting helpers shared by runners.
 int64_t apksim_epoch_micros(void);

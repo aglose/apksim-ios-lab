@@ -162,7 +162,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `pinch CX CY FROM TO [MS]` | `ok` | Two-finger pinch centered at `(CX, CY)` |
 | `wheel X Y AMOUNT` | `ok` | Scroll/wheel gesture at `(X, Y)` |
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
-| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`, `DPAD_*`) |
+| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
 | `home` | `ok` | iOS Home button / gesture |
 | `lock` / `unlock` | `ok` | Lock/unlock screen |
 | `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
@@ -173,7 +173,8 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 |---|---|---|
 | `shot [--display] FILE.png` | `ok` | Captures current screen as PNG to `FILE.png` (never exposed to browser tabs) |
 | `viewtree [FILE]` | `<tree>` or `ok, N lines in <PATH>` | Indented `UIWindow`/`UIView` or accessibility dump (`; `-joined inline; lines in `FILE`) |
-| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `resId="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `id="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `activity` | `<CLASS>` or `none` | `uikitmac` only: class of the view controller on top (presented, navigation top, selected tab); `none` without a window. `crawl.py` makes its screen ids from it |
 | `tap-text TEXT` | `tapped X,Y` or `not found: TEXT` | Finds first matching node and taps its center |
 
 ### Device, simulator & network controls
@@ -184,24 +185,24 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
 | `open URL` | `ok` | Opens deep link / universal link in the running app |
-| `permission allow\|deny\|grant NAME\|revoke NAME\|reset` | `ok` | App privacy permissions (`camera`, `photos`, `location`, `notifications`, etc.) |
+| `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
-| `device NAME\|WxH[@SCALE]` | `ok` | Device size/profile |
-| `size WxH` | `ok` | Display size in points |
+| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name only, and an error to any other (`--ios-device` chooses it) |
+| `size WxH` | `ok` or `error: ...` | Display size in points, on `uikitmac`; `coresim` answers an error |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
 | `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
 | `animscale N` | `ok` | Animation speed scale |
 | `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
-| `network [online\|offline\|3g\|lossy\|latency MS\|bandwidth KBPS\|failures\|status\|...]` | `ok` or status | Managed by `StandaloneProxy` when configured, else runner-local |
+| `network [status\|online\|offline\|proxy HOST:PORT\|proxy off]` | `ok`, the status or `error: ...` | What a runner applies itself. The conditions (`3g`, `lossy`, `latency MS`, `bandwidth KBPS`, `failures`, ...) are `StandaloneProxy`'s: `apksim serve` hands every `network` command to it when a session has one, and a runner answers an error to them |
 
 ### Container data handoff (server / beam / CLI only — never allowed from browser tabs)
 | Command | Reply | Notes |
 |---|---|---|
 | `export-data PATH` | `ok <BYTES>` | Packs the app's data container (`Documents/`, `Library/` excluding transient caches, `tmp/`) into a ZIP archive at `PATH` (atomic temp-file write + rename; omits symlinks escaping container) |
-| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), clears old container files, and unpacks `PATH` into the app's data container |
+| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data |
 
 ---
 
@@ -233,6 +234,10 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
   - Exit `2` with an actionable message explaining that iOS app execution requires macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds), while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
 
 Arguments passed to the runner include `--state "$STATE"`, any parsed `--ios-*` flags, and any applicable common launch flags (`--control`, `--control-bind`, `--control-token-file`, `--headless`, `--window`, `--fresh`, `--data-slots`, `--device`, `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`, `--no-network`, `--timeout`, `--shot`, `--exit-after-first-frame`), followed by the resolved bundle path `<TARGET>`.
+
+`uikitmac` has these from `docs/exit-statuses.md`, each with its `[apksim] exit N: REASON` line: `--timeout SEC` ends the run with 124, counted from the runner's start and enforced by the launcher, whatever the app is doing; `--exit-after-first-frame` ends it with 1 when there was no window within 15 s or `--shot` could not be saved; 2 when the control server cannot start; 130 when the launcher was killed.
+
+`--data-slots NAME` runs the app on `STATE/cache/data/<bundle id>/NAME-N`, the first one that no running instance has, as for Android (`uikitmac`; a value with a `/` is a folder that holds `<bundle id>`). The launcher and the app keep a `flock` on its `.lock`.
 
 ### Internal `uikitmac` shim environment variables
 Because the wrapped iOS binary parses its own `argv`, `apksim-ios-uikitmac` passes configuration to `libapksim_ios_shim.dylib` (loaded via `DYLD_INSERT_LIBRARIES`) through environment variables:

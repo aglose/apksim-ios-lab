@@ -114,14 +114,16 @@ def build_host():
 
 
 def host_symbols():
-    """The Mach-O names the host resolves: the tables in runtime/*.c (X(name) lines) and the apx_ API."""
-    names = set()
+    """The Mach-O names the host resolves: the tables in runtime/*.c and the apx_ API."""
+    names = {"__tlv_bootstrap"}
     for f in (HERE / "runtime").glob("*.c"):
         text = f.read_text()
         for block in re.findall(r"// SYMBOLS-BEGIN(.*?)// SYMBOLS-END", text, re.S):
             names.update(re.findall(r'"(_[A-Za-z0-9_$]+)"', block))
-            names.update("_" + n for n in re.findall(r"\bX\((\w+)[,)]", block))
+            names.update("_" + n for n in re.findall(r"\b(?:X|FF)\((\w+)[,)]", block))
+            names.update(f"_{n}f" for n in re.findall(r"\bFF\((\w+)\)", block))
     names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
+    names.update(["_apx_set_forward_handler", "_apx_invoke"])  # sdk/include/objc/objc-internal.h
     return names
 
 
