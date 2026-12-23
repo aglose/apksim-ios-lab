@@ -39,11 +39,12 @@
   [_photo setImageWithURLRequest:photo placeholderImage:placeholder success:^(NSURLRequest *r, NSHTTPURLResponse *response, UIImage *image) {
     view.image = image;
     count([NSString stringWithFormat:@"photo %.0fx%.0f", image.size.width * image.scale, image.size.height * image.scale]);
-    // Again: now from the image cache, at once and without a response.
-    [view setImageWithURLRequest:photo placeholderImage:nil success:^(NSURLRequest *again, NSHTTPURLResponse *none, UIImage *same) {
-      view.image = same;
-      count(!none && same == image ? @"cached" : @"loaded twice");
-    } failure:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{  // again: now from the image cache, at once and without a response
+      [view setImageWithURLRequest:photo placeholderImage:nil success:^(NSURLRequest *again, NSHTTPURLResponse *none, UIImage *same) {
+        view.image = same;
+        count(!none && same == image ? @"cached" : @"loaded twice");
+      } failure:nil];
+    });
   } failure:^(NSURLRequest *r, NSHTTPURLResponse *response, NSError *error) { count(@"photo failed"); }];
   [_missing setImageWithURLRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"nobody.png" relativeToURL:self.server]] placeholderImage:placeholder
                            success:nil failure:^(NSURLRequest *r, NSHTTPURLResponse *response, NSError *error) {

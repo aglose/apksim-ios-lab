@@ -186,6 +186,8 @@ static void more(UIWindow *w) {
   t.viewControllers = [all subarrayWithRange:NSMakeRange(0, 3)];
   CHECK(t.tabBar.items.count == 3 && t.selectedIndex < 3, "three tabs without More", "%lu",
         (unsigned long)t.selectedIndex);
+}
+
 // A popover that stays one on the phone: a bubble that points at its source.
 @interface Keeper : NSObject <UIPopoverPresentationControllerDelegate>
 @end

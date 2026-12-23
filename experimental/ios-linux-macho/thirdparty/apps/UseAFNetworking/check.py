@@ -12,7 +12,6 @@ import urllib.parse
 import zlib
 
 ARGS = ["--locale", "en_US", "--timezone", "UTC"]
-GAPS = {"class WKWebView"}  # its category is part of the library; nothing here makes a web view
 REPORT = b"0123456789" * 30000
 
 

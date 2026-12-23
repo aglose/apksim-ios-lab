@@ -284,6 +284,8 @@ int ApxScreenResize(const char *spec) { return changeScreen(^BOOL { return ApxSc
 - (id<UICoordinateSpace>)fixedCoordinateSpace {
   return _space;
 }
+- (CGFloat)potentialEDRHeadroom { return 1; }
+- (CGFloat)currentEDRHeadroom { return 1; }
 - (NSInteger)maximumFramesPerSecond {
   return 60;
 }

@@ -22,6 +22,10 @@ typedef enum CGInterpolationQuality : int32_t {
   kCGInterpolationDefault = 0, kCGInterpolationNone = 1, kCGInterpolationLow = 2, kCGInterpolationMedium = 4,
   kCGInterpolationHigh = 3
 } CGInterpolationQuality;
+typedef enum CGImagePixelFormatInfo : uint32_t {
+  kCGImagePixelFormatMask = 0xF0000, kCGImagePixelFormatPacked = 0, kCGImagePixelFormatRGB555 = 1 << 16, kCGImagePixelFormatRGB565 = 2 << 16,
+  kCGImagePixelFormatRGB101010 = 3 << 16, kCGImagePixelFormatRGBCIF10 = 4 << 16,
+} CGImagePixelFormatInfo;
 CG_BEGIN_AUDITED
 CG_EXTERN CFTypeID CGImageGetTypeID(void);
 CG_EXTERN CGImageRef CGImageCreate(size_t width, size_t height, size_t bitsPerComponent, size_t bitsPerPixel,
@@ -51,6 +55,7 @@ CG_EXTERN size_t CGImageGetBytesPerRow(CGImageRef image);
 CG_EXTERN CGColorSpaceRef CGImageGetColorSpace(CGImageRef image);
 CG_EXTERN CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef image);
 CG_EXTERN CGBitmapInfo CGImageGetBitmapInfo(CGImageRef image);
+CG_EXTERN CGImagePixelFormatInfo CGImageGetPixelFormatInfo(CGImageRef image);
 CG_EXTERN CGImageByteOrderInfo CGImageGetByteOrderInfo(CGImageRef image);
 CG_EXTERN CGDataProviderRef CGImageGetDataProvider(CGImageRef image);
 CG_EXTERN const CGFloat *CGImageGetDecode(CGImageRef image);

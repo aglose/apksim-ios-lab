@@ -1,5 +1,6 @@
 #ifndef APX_ACCELERATE_H
 #define APX_ACCELERATE_H
+#include <CoreGraphics/CoreGraphics.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -98,7 +99,9 @@ void cblas_sgemm(const enum CBLAS_ORDER order, const enum CBLAS_TRANSPOSE ta, co
 typedef unsigned long vImagePixelCount;
 typedef ssize_t vImage_Error;
 typedef uint32_t vImage_Flags;
-typedef uint8_t Pixel_8, Pixel_8888[4];
+typedef uint8_t Pixel_8, Pixel_88[2], Pixel_8888[4];
+typedef uint16_t Pixel_16U, Pixel_ARGB_16U[4];
+typedef float Pixel_F, Pixel_FFFF[4];
 typedef struct vImage_Buffer {
   void *data;
   vImagePixelCount height, width;
@@ -114,6 +117,8 @@ enum {
   kvImageHighQualityResampling = 32,
   kvImageTruncateKernel = 64,
   kvImageGetTempBufferSize = 128,
+  kvImagePrintDiagnosticsToConsole = 256,
+  kvImageNoAllocate = 512,
 };
 enum {
   kvImageNoError = 0,
@@ -124,6 +129,12 @@ enum {
   kvImageNullPointerArgument = -21772,
   kvImageInvalidParameter = -21773,
   kvImageBufferSizeMismatch = -21774,
+  kvImageUnknownFlagsBit = -21775,
+  kvImageInternalError = -21776,
+  kvImageInvalidRowBytes = -21777,
+  kvImageInvalidImageFormat = -21778,
+  kvImageColorSyncIsAbsent = -21779,
+  kvImageOutOfPlaceOperationRequired = -21780,
 };
 vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp,
                                         vImagePixelCount x, vImagePixelCount y, uint32_t kernelHeight,
@@ -132,10 +143,34 @@ vImage_Error vImageMatrixMultiply_ARGB8888(const vImage_Buffer *src, const vImag
                                            const int16_t matrix[16], int32_t divisor, const int16_t *preBias,
                                            const int32_t *postBias, vImage_Flags flags);
 vImage_Error vImageScale_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+vImage_Error vImageScale_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+vImage_Error vImageScale_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+vImage_Error vImageScale_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+vImage_Error vImageScale_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags);
+// These drop the first channel, or the last, and may work in place.
+vImage_Error vImageConvert_ARGB8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageConvert_ARGB16UtoRGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageConvert_ARGBFFFFtoRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+vImage_Error vImageConvert_RGBA8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t map[4],
                                             vImage_Flags flags);
 vImage_Error vImagePremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+typedef struct vImage_CGImageFormat {
+  uint32_t bitsPerComponent, bitsPerPixel;
+  CGColorSpaceRef colorSpace;  // NULL is sRGB
+  CGBitmapInfo bitmapInfo;
+  uint32_t version;  // 0
+  const CGFloat *decode;
+  CGColorRenderingIntent renderingIntent;
+} vImage_CGImageFormat;
+vImage_Error vImageBuffer_Init(vImage_Buffer *buffer, vImagePixelCount height, vImagePixelCount width, uint32_t pixelBits, vImage_Flags flags);
+vImage_Error vImageBuffer_InitWithCGImage(vImage_Buffer *buffer, vImage_CGImageFormat *format, const CGFloat *background, CGImageRef image,
+                                          vImage_Flags flags);
+CGImageRef vImageCreateCGImageFromBuffer(const vImage_Buffer *buffer, const vImage_CGImageFormat *format,
+                                         void (*callback)(void *userData, void *data), void *userData, vImage_Flags flags,
+                                         vImage_Error *error) CF_RETURNS_RETAINED;
 #if defined(__cplusplus)
 }
 #endif

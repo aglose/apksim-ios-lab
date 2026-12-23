@@ -408,6 +408,24 @@ static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, 
   errno = ENOENT;
   return -1;
 }
+// What @available asks, through the copy of compiler-rt in every app: whether this system is at least `version` of its platform.
+static int sh_availability_version_check(uint32_t n, const struct { uint32_t platform, version; } *wanted) {
+  char text[16];
+  size_t size = sizeof text;
+  unsigned v[3] = {0, 0, 0};
+  sysctlbyname("kern.osproductversion", text, &size, NULL, 0);
+  sscanf(text, "%u.%u.%u", v, v + 1, v + 2);
+  for (uint32_t i = 0; i < n; i++)
+    if (wanted[i].platform == 2) return wanted[i].version <= (v[0] << 16 | v[1] << 8 | v[2]);  // PLATFORM_IOS
+  return 0;
+}
+// compiler-rt's own functions, for apps linked without it.
+static int sh_isPlatformVersionAtLeast(uint32_t platform, uint32_t major, uint32_t minor, uint32_t patch) {
+  return sh_availability_version_check(1, (void *)(uint32_t[]){platform, major << 16 | minor << 8 | patch});
+}
+static int sh_isOSVersionAtLeast(int major, int minor, int patch) {
+  return sh_isPlatformVersionAtLeast(2, (uint32_t)major, (uint32_t)minor, (uint32_t)patch);
+}
 // KERN_PROC: whether a debugger is attached (P_TRACED, never set), when the process started, its parent.
 static struct timespec launched;
 static int process_info(void *old, size_t *oldlen) {
@@ -985,6 +1003,8 @@ const ApxSym apx_syms_libc[] = {
     {"_timezone", &timezone}, {"_daylight", &daylight}, {"_tzname", tzname},
     AS("_clock_gettime_nsec_np", sh_clock_gettime_nsec_np), X(mach_absolute_time) AS("_mach_continuous_time", mach_absolute_time),
     X(mach_timebase_info) X(mach_wait_until) {"_mach_task_self_", &mach_task_self_}, X(sysctl) X(sysctlbyname) X(sysctlnametomib)
+    AS("__availability_version_check", sh_availability_version_check), AS("___isPlatformVersionAtLeast", sh_isPlatformVersionAtLeast),
+    AS("___isOSVersionAtLeast", sh_isOSVersionAtLeast),
     AS("_uname", sh_uname),
     // threads, locks, atomics
     AS("_pthread_mutex_init", sh_mutex_init), AS("_pthread_mutex_destroy", sh_mutex_destroy), AS("_pthread_mutex_lock", sh_mutex_lock),

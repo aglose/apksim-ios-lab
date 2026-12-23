@@ -35,4 +35,15 @@ CG_EXTERN const CFStringRef kCGImagePropertyGIFDelayTime;
 CG_EXTERN const CFStringRef kCGImagePropertyGIFUnclampedDelayTime;
 CG_EXTERN const CFStringRef kCGImagePropertyGIFHasGlobalColorMap;
 CG_EXTERN const CFStringRef kCGImagePropertyTIFFOrientation;
+CG_EXTERN const CFStringRef kCGImagePropertyAPNGLoopCount;
+CG_EXTERN const CFStringRef kCGImagePropertyAPNGDelayTime;
+CG_EXTERN const CFStringRef kCGImagePropertyAPNGUnclampedDelayTime;
+CG_EXTERN const CFStringRef kCGImagePropertyHEICSDictionary;
+CG_EXTERN const CFStringRef kCGImagePropertyHEICSLoopCount;
+CG_EXTERN const CFStringRef kCGImagePropertyHEICSDelayTime;
+CG_EXTERN const CFStringRef kCGImagePropertyHEICSUnclampedDelayTime;
+CG_EXTERN const CFStringRef kCGImagePropertyWebPDictionary;
+CG_EXTERN const CFStringRef kCGImagePropertyWebPLoopCount;
+CG_EXTERN const CFStringRef kCGImagePropertyWebPDelayTime;
+CG_EXTERN const CFStringRef kCGImagePropertyWebPUnclampedDelayTime;
 #endif

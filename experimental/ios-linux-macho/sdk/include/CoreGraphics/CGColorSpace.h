@@ -31,5 +31,8 @@ CG_EXTERN CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef space);
 CG_EXTERN CGColorSpaceRef CGColorSpaceGetBaseColorSpace(CGColorSpaceRef space);
 CG_EXTERN bool CGColorSpaceIsWideGamutRGB(CGColorSpaceRef space);
 CG_EXTERN bool CGColorSpaceSupportsOutput(CGColorSpaceRef space);
+CG_EXTERN bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef space);  // PQ or HLG: none of the spaces above
+CG_EXTERN bool CGColorSpaceUsesExtendedRange(CGColorSpaceRef space);
+CG_EXTERN bool CGColorSpaceIsHDR(CGColorSpaceRef space);
 CG_END_AUDITED
 #endif
