@@ -3,7 +3,8 @@
 
   tests/monkey.py [-s SECONDS] [-j JOBS] [--seed N] [APP...]     APP: a name from apps/ (default: all that are built) or an .ipa
 
-A failure prints the last commands and the end of the log. The same seed gives the same choices, but not the same timing.
+The seed also chooses the device, the language and what the user permits. A failure prints those, the last commands and the end
+of the log. The same seed gives the same choices, but not the same timing.
 """
 import argparse
 import concurrent.futures
@@ -17,6 +18,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from apptest import OUT, App, Failure  # noqa: E402
 
 TEXTS = ["Milk", "12,50", "1", "", "ä日本語😀", "a much longer text that has to wrap somewhere in the field, twice if it is narrow", "0x7f", "%@ %s"]
+# Chosen from, an entry of each; most often the first.
+OPTIONS = [[[], ["--device", "iPhone SE"], ["--device", "iPad"]],
+           [[], ["--locale", "de_DE"], ["--locale", "ar_EG"], ["--locale", "ja_JP"]],
+           [[], ["--permissions", "deny"]], [[], ["--appearance", "dark"]], [[], ["--timezone", "Asia/Kathmandu"]]]
 HERE = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -50,8 +55,10 @@ def step(app, rnd, size):
 
 def run(ipa, seconds, seed):
     rnd, done = random.Random(f"{seed} {ipa.stem}"), []
-    app = App(ipa, args=["--no-network"])  # it types into address fields too
+    args = [a for o in OPTIONS for a in (o[0] if rnd.random() < 0.5 else rnd.choice(o))]
+    app = None
     try:
+        app = App(ipa, args=["--no-network", *args])  # it types into address fields too
         end = time.time() + seconds
         while time.time() < end:
             m = re.match(r"(\d+)x(\d+)", app.raw("display"))
@@ -71,10 +78,11 @@ def run(ipa, seconds, seed):
             raise Failure(f"the app ended with status {status}")
         return f"ok   {ipa.stem}: {len(done)} commands"
     except (Failure, OSError) as e:
-        log = [l for l in app.log if not re.match(r"\s+x\d+=", l)]
-        return f"FAIL {ipa.stem} (seed {seed}): {e}\n  last commands: {'; '.join(done[-12:])}\n  " + "\n  ".join(log[-28:])
+        log = [l for l in (app.log if app else ()) if not re.match(r"\s+x\d+=", l)]
+        return f"FAIL {ipa.stem} (seed {seed}{''.join(' ' + a for a in args)}): {e}\n  last commands: {'; '.join(done[-12:])}\n  " + "\n  ".join(log[-28:])
     finally:
-        app.close()
+        if app:
+            app.close()
 
 
 def main():
