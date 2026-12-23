@@ -191,20 +191,20 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
-| `device NAME\|WxH[@SCALE]` | `ok` | Device size/profile. `coresim`: `ok` for the name it already has, else `error: this simulator is an NAME: relaunch with --ios-device to use another` |
-| `size WxH` | `ok` | Display size in points. `coresim`: `error: a simulator's size is fixed: relaunch with --ios-device` |
+| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name only, and an error to any other (`--ios-device` chooses it) |
+| `size WxH` | `ok` or `error: ...` | Display size in points, on `uikitmac`; `coresim` answers an error |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
 | `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
 | `animscale N` | `ok` | Animation speed scale |
 | `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
-| `network [online\|offline\|3g\|lossy\|latency MS\|bandwidth KBPS\|failures\|status\|...]` | `ok` or status | Managed by `StandaloneProxy` when configured, else runner-local. `coresim` itself has only `status`, `proxy`, `ca`, `online` and `offline`; a condition is `error: network X needs apksim's proxy: ...`. `offline` and `proxy` need the hooks an app gets at launch with a network option, else `error: the running app has no network hooks: ...` until `restart` |
+| `network [status\|online\|offline\|proxy HOST:PORT\|proxy off]` | `ok`, the status or `error: ...` | What a runner applies itself. The conditions (`3g`, `lossy`, `latency MS`, `bandwidth KBPS`, `failures`, ...) are `StandaloneProxy`'s: `apksim serve` hands every `network` command to it when a session has one, and a runner answers an error to them. On `coresim`, `offline` and `proxy` need the hooks an app gets at launch when a network option is given; without them the reply is an error and `restart` applies the change |
 
 ### Container data handoff (server / beam / CLI only — never allowed from browser tabs)
 | Command | Reply | Notes |
 |---|---|---|
 | `export-data PATH` | `ok <BYTES>` | Packs the app's data container (`Documents/`, `Library/` excluding transient caches, `tmp/`) into a ZIP archive at `PATH` (atomic temp-file write + rename; omits symlinks escaping container) |
-| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), clears old container files, and unpacks `PATH` into the app's data container |
+| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data |
 
 ---
 
@@ -236,6 +236,10 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
   - Exit `2` with an actionable message explaining that iOS app execution requires macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds), while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
 
 Arguments passed to the runner include `--state "$STATE"`, any parsed `--ios-*` flags, and any applicable common launch flags (`--control`, `--control-bind`, `--control-token-file`, `--headless`, `--window`, `--fresh`, `--data-slots`, `--device`, `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`, `--no-network`, `--timeout`, `--shot`, `--exit-after-first-frame`), followed by the resolved bundle path `<TARGET>`.
+
+`uikitmac` has these from `docs/exit-statuses.md`, each with its `[apksim] exit N: REASON` line: `--timeout SEC` ends the run with 124, counted from the runner's start and enforced by the launcher, whatever the app is doing; `--exit-after-first-frame` ends it with 1 when there was no window within 15 s or `--shot` could not be saved; 2 when the control server cannot start; 130 when the launcher was killed.
+
+`--data-slots NAME` runs the app on `STATE/cache/data/<bundle id>/NAME-N`, the first one that no running instance has, as for Android (`uikitmac`; a value with a `/` is a folder that holds `<bundle id>`). The launcher and the app keep a `flock` on its `.lock`.
 
 ### Internal `uikitmac` shim environment variables
 Because the wrapped iOS binary parses its own `argv`, `apksim-ios-uikitmac` passes configuration to `libapksim_ios_shim.dylib` (loaded via `DYLD_INSERT_LIBRARIES`) through environment variables:

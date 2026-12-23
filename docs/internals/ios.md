@@ -111,17 +111,22 @@ bundles on Apple Silicon Macs:
 
 - **Wrapper & cache (`wrapper.h/.m`):** Unpacks the `.ipa` via `ios_archive` (with zip-slip protection),
   creates the macOS iOS-on-Mac `Wrapper/<Name>.app` bundle and `WrappedBundle` symlink inside the app's cache
-  slot keyed by a deterministic input stamp (`v2`).
+  slot keyed by a deterministic input stamp (`v3`: a file's size, times and inode; for an `.app` folder every file's
+  path, size, time and mode, so a changed resource or framework is noticed). One launch of an app prepares at a time
+  (`.prepare.lock`), and the launcher and the app hold a `flock` on the bundle and on the data folder they run from: a
+  different build launched meanwhile gets `bundle-1`, and a second instance `data-1`, instead of replacing what a
+  running app reads. A launch removes what a killed one left half prepared.
 - **Mach-O platform rewrite, entitlement sanitization & signing (`codesign.h/.m`):** Reads existing
   entitlements via `Security.framework` (`SecStaticCodeCreateWithPath`), strips restricted entitlements that
-  fail ad-hoc signing (`aps-environment`, `com.apple.developer.associated-domains`,
-  `com.apple.developer.icloud-*`, foreign `keychain-access-groups`, `application-identifier`), injects
+  fail ad-hoc signing (`aps-environment`, every `com.apple.developer.*` and `com.apple.private.*`, foreign
+  `keychain-access-groups`, `application-identifier`), injects
   `com.apple.security.get-task-allow`, `com.apple.security.cs.disable-library-validation`, and
   `com.apple.security.cs.allow-dyld-environment-variables`, rewrites `LC_BUILD_VERSION` `PLATFORM_IOS` (2)
   slices to `PLATFORM_MACCATALYST` (6) across all Mach-O files in the wrapped copy (with `/usr/bin/vtool`
   fallback for legacy `LC_VERSION_MIN_IPHONEOS` binaries) so SIP-enabled Apple Silicon macOS executes ad-hoc
   binaries without AMFI `SIGKILL` (exit 137) and matches `libapksim_ios_shim.dylib`'s Catalyst ABI, and
   ad-hoc signs embedded frameworks, plugins, and the app bundle bottom-up via `posix_spawn("/usr/bin/codesign", ...)`.
+  A main executable that could not be rewritten (no `vtool`) fails the launch; it would be killed without a word.
 - **Direct launch (`launcher.m`):** Verifies Apple Silicon macOS host, passes configuration via `APKSIM_IOS_*`
   environment variables (`APKSIM_IOS_SHIM=1`, `APKSIM_IOS_CONTROL`, `APKSIM_IOS_NET_PROXY`,
   `APKSIM_IOS_CA_CERT`, etc.) and `DYLD_INSERT_LIBRARIES=<runtime>/libapksim_ios_shim.dylib`, forwards stderr
@@ -265,6 +270,12 @@ routes `network ...` commands to it.
   - `scripts/ios-shim-logic-check.py`: `shim_input.m` and `shim_tree.m` run against `scripts/ios-shim-logic/` (the UIKit
     they use, small, on GNUstep Base), their replies read with `crawl.py`'s and `mcp.py`'s parsers; from
     `shim_capture.m` the frame hash and the wide pixel formats. Capture and the private touch SPI need a Mac.
+  - `scripts/ios-archive-check.py`: `ios_archive.m` without its `Info.plist` reader, with the real `unzip` and `zip`:
+    archives that `unzip` would extract differently from what the validator read, container import and export that
+    cannot finish, deep folders on a 512 KB stack, the choice among several apps and fat headers against
+    `ios_archive.py`, and 8000 mutated files under AddressSanitizer and UBSan.
+  - `scripts/ios-shim-exit-check.py`: the exit status and line of `--timeout`, `quit` and the app's own `exit()`, with
+    the functions of `shim_init.m` that decide it and the real control server.
   - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
     `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
     MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).

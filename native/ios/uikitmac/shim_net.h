@@ -14,7 +14,7 @@ void apksim_shim_net_install(NSString * _Nullable proxyHostPort,
                              NSString * _Nullable caCertPath,
                              BOOL startOffline);
 
-/// Handles `network ...` control commands in-process when StandaloneProxy is not intercepting.
+/// Handles `network online|offline|proxy|status` in-process; conditions such as `3g` are an error (StandaloneProxy's).
 /// Returns a single-line control response string.
 NSString *apksim_shim_net_command(NSArray<NSString *> *args);
 
