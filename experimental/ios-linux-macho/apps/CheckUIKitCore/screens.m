@@ -65,6 +65,15 @@ static NSString *stateName(UIGestureRecognizerState s) {
   self.state = UIGestureRecognizerStateFailed;
 }
 @end
+// This one recognises a tap shortly after the finger is gone.
+@interface Delayed : UIGestureRecognizer
+@end
+@implementation Delayed
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  [self performSelector:@selector(recognise) withObject:nil afterDelay:0.05];
+}
+- (void)recognise { self.state = UIGestureRecognizerStateRecognized; }
+@end
 // And this one only watches.
 @interface Watcher : UIGestureRecognizer
 @end
@@ -248,8 +257,13 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [[self add:[UITapGestureRecognizer class] to:wait name:@"tap"]
       requireGestureRecognizerToFail:[self add:[Late class] to:wait name:@"late"]];
   Touched *watched = [self pad:@"watched" at:CGRectMake(0, 260, 190, 190) color:[UIColor greenColor]];
-  [self add:[Watcher class] to:watched name:@"watcher"];
+  UIGestureRecognizer *watcher = [self add:[Watcher class] to:watched name:@"watcher"];
   [self button:@"Under" at:CGRectMake(20, 20, 100, 50) in:watched];
+  Touched *beside = [self pad:@"beside" at:CGRectMake(200, 260, 190, 190) color:[UIColor cyanColor]];
+  [[self add:[UITapGestureRecognizer class] to:beside name:@"tap beside"] requireGestureRecognizerToFail:watcher];
+  Touched *both = [self pad:@"both" at:CGRectMake(0, 660, 390, 190) color:[UIColor yellowColor]];
+  [[self add:[Delayed class] to:both name:@"delayed"]
+      requireGestureRecognizerToFail:[self add:[Late class] to:both name:@"late"]];
 }
 
 // ---- Scrolling ----

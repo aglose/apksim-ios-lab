@@ -181,15 +181,21 @@ def check(app):
     same("two strokes", (strokes[:3], sorted(strokes[3:])),
          (["strokes began 100,90 taps=1", "strokes ended 100,90 taps=1", "strokes began 100,90 taps=1"],
           ["strokes cancelled 100,90 taps=1", "two strokes ended"]))
-    start = len(app.log)
-    app.cmd(f"tap {px(300, 150)}")
-    app.wait_for("the tap", lambda: "tap ended" in printed(app, start))
-    same("a tap waits until the other recognizer gives up", [e for e in printed(app, start) if "taps=" not in e],
-         ["late gives up", "tap ended"])
+    for name, x, y in ("tap", 300, 150), ("delayed", 200, 750):
+        start = len(app.log)
+        app.cmd(f"tap {px(x, y)}")
+        app.wait_for(f"the {name}", lambda: f"{name} ended" in printed(app, start))
+        same(f"a {name} waits until the other recognizer gives up",
+             [e for e in printed(app, start) if "taps=" not in e], ["late gives up", f"{name} ended"])
     for _ in range(2):
         pause()
         same("a button under a recognizer that never decides", events(app, "tap-text Under"),
              ["watched", "button Under"])
+    # A tap elsewhere, which needs that one to fail, does not wait for it: it has no part in the touch.
+    for _ in range(2):
+        pause()
+        same("a tap beside a recognizer that never decided", sorted(events(app, f"tap {px(300, 350)}")),
+             ["beside began 100,90 taps=1", "beside cancelled 100,90 taps=1", "tap beside ended"])
     screen(app, "touches")
 
     def freed():

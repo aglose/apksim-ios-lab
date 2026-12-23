@@ -245,8 +245,8 @@ static BOOL undecided(UIGestureRecognizer *g) {
   return g->_state == UIGestureRecognizerStatePossible && (g->_wanted || g->_touches.count || [g _apxBetweenTouches]);
 }
 // A recognizer of the app's own kind says itself when it has failed: with no finger down it may wait for another stroke
-// of a figure, or the second tap. Recognizers that need it to fail wait for that. Views are not kept waiting, and nor
-// is `settle`, because many of these recognizers only watch the touches and never decide.
+// of a figure, or the second tap. Recognizers of its touches that need it to fail wait for that. Views are not kept
+// waiting, and nor is `settle`, because many of these recognizers only watch the touches and never decide.
 static BOOL decidesItself(UIGestureRecognizer *g) {
   if ([g isMemberOfClass:[UIGestureRecognizer class]]) return NO;
   Class kinds[] = {[UITapGestureRecognizer class],   [UILongPressGestureRecognizer class],
@@ -385,6 +385,13 @@ static BOOL mustWait(UIGestureRecognizer *g, UIGestureRecognizer *o) {
          ([e respondsToSelector:@selector(gestureRecognizer:shouldBeRequiredToFailByGestureRecognizer:)] &&
           [e gestureRecognizer:o shouldBeRequiredToFailByGestureRecognizer:g]);
 }
+// Whether `o`, one of the app's own kind, still has to decide about a touch of `g`'s. If it waits since another touch,
+// `g` has nothing to wait for. Two that both wait with no finger down have let go of their touches (forgetOldTouches),
+// which were the same if they belong to one view.
+static BOOL stillDecides(UIGestureRecognizer *o, UIGestureRecognizer *g) {
+  return o->_state == UIGestureRecognizerStatePossible && decidesItself(o) &&
+         (share(g, o) || (!g->_seen.count && g->_view == o->_view));
+}
 static void fail(UIGestureRecognizer *g) {
   g->_wanted = 0;
   g->_state = UIGestureRecognizerStateFailed;
@@ -410,7 +417,7 @@ static void tryRecognise(UIGestureRecognizer *g) {
     }
   }
   for (UIGestureRecognizer *o in all) {
-    BOOL open = undecided(o) || (o->_state == UIGestureRecognizerStatePossible && decidesItself(o));
+    BOOL open = undecided(o) || stillDecides(o, g);
     if (o != g && open && mustWait(g, o) && ![o->_waitsFor containsObject:g]) return;
   }
   g->_state = g->_wanted;
