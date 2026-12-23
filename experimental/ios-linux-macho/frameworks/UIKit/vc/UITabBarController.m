@@ -357,7 +357,9 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (_shown != [self _apxScreen] || !_shown) [self _apxShowSelected:nil];
 }
 - (UIViewController *)_apxTopChild { return [self _apxScreen]; }
-- (id<UIViewControllerTransitionCoordinator>)transitionCoordinator { return _move ?: [super transitionCoordinator]; }
+- (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
+  return _move && !_move._apxDone ? _move : [super transitionCoordinator];
+}
 
 // ---- Layout ----
 

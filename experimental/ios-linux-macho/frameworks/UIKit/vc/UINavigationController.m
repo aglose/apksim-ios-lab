@@ -403,7 +403,8 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (UIViewController *)_apxTopChild { return _stack.lastObject; }
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
   if (_pending && _appearance == ApxAppeared) [self _apxStartPending];
-  return _move ?: [super transitionCoordinator];
+  // While a move ends it takes nothing any more, and those who find no coordinator go on at once.
+  return _move && !_move._apxDone ? _move : [super transitionCoordinator];
 }
 
 // ---- Layout ----

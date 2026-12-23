@@ -766,6 +766,13 @@ static NSString *wrong(NSArray<Page *> *pages, Page *shown) {
           [NSString stringWithFormat:@"%@ (%@)", bad, [heard componentsJoinedByString:@" "]].UTF8String); \
   } while (0)
 
+// What many apps have to go on after a move: with its coordinator, or at once when there is none.
+static void afterMove(UIViewController *container, void (^then)(void)) {
+  id<UIViewControllerTransitionCoordinator> c = container.transitionCoordinator;
+  if (c) [c animateAlongsideTransition:nil completion:^(id context) { then(); }];
+  else then();
+}
+
 // Selects another tab, or changes the list, while a switch is on.
 @interface TabMover : Mover <UITabBarControllerDelegate>
 @property(nonatomic, copy) void (^asked)(void);
@@ -826,6 +833,26 @@ static void tabsMeanwhile(UIWindow *w) {
   CHECK(t.selectedViewController == c && t.selectedIndex == 1, "the tab that was tapped", "%lu",
         (unsigned long)t.selectedIndex);
   SHOWS(c, (@[ a, c ]), "is shown", @"");
+  take();
+
+  // One that is taken off the list and put back in the same callback stays.
+  mover.asked = nil;
+  Eager *d = eager(@"D");
+  NSArray *three = @[ a, c, d ];
+  t.viewControllers = three;
+  __block int went = 0;
+  d.at[@"+will"] = ^{
+    t.viewControllers = @[ a, c ];
+    t.viewControllers = three;
+    t.selectedIndex = 2;
+  };
+  // Its coordinator is of no use to those who ask when the switch is over.
+  d.at[@"+did"] = ^{ afterMove(t, ^{ went++; }); };
+  [t tabBar:t.tabBar didSelectItem:d.tabBarItem];
+  spin(0.4);
+  CHECK(d.parentViewController == t && d.view.window && t.selectedIndex == 2, "a tab that is put back", "%lu",
+        (unsigned long)t.selectedIndex);
+  CHECK(went == 1, "what waits for a switch that is over", "ran %d times", went);
   take();
 }
 
@@ -909,7 +936,29 @@ static void stackMeanwhile(UIWindow *w) {
   CHECK([n.viewControllers isEqual:(@[ a, b, c ])] && c.view.window, "a push after a pop that was called off", "%s",
         n.viewControllers.description.UTF8String);
 
+  // Those who ask for the coordinator when a move is over do not get that of this move, which takes nothing any more.
+  start(@[ a, b ]);
+  __block int went = 0;
+  mover.callsOff = YES;
+  b.at[@"+will"] = ^{ afterMove(n, ^{ went++; }); };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"A.-did"]; });
+  spin(0.05);
+  CHECK(went == 1, "what goes with a page that comes back", "ran %d times", went);
+  mover.callsOff = NO;
   n.delegate = nil;
+  start(@[ a, b ]);
+  went = 0;
+  b.at[@"-did"] = ^{
+    [n pushViewController:c animated:YES];
+    afterMove(n, ^{ went++; });
+  };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"C.+did"]; });
+  spin(0.05);
+  CHECK(went == 1 && n.topViewController == c && c.view.window, "a push from viewDidDisappear: with a completion",
+        "ran %d times", went);
+
   // One that is popped while the stack is covered is let go of, though no move takes it away.
   __weak Page *gone;
   start(@[ a ]);
