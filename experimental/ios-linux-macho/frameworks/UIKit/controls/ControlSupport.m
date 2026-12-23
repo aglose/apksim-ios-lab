@@ -97,7 +97,10 @@ static UIImage *draw_glyph(ApxGlyph glyph, double size) {
   else [p stroke];
   UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
   UIGraphicsEndImageContext();
-  return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+  image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+  return glyph == ApxGlyphChevronBack || glyph == ApxGlyphChevronForward
+             ? [image imageFlippedForRightToLeftLayoutDirection]
+             : image;
 }
 
 UIImage *apx_glyph(ApxGlyph glyph, CGFloat size) {
