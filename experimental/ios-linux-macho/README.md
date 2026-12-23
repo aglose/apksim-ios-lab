@@ -67,7 +67,10 @@ still put it into an array or a set. A missing class whose name ends in `View` o
   is refused with a sentence. From then on an Objective-C exception is a C++ one, as on iOS, so `@catch (...)` and
   `catch (...)` see both. Its locales are `C` and `C.UTF-8`: other names with UTF-8 get the latter, with a gap. Not there:
   the time zones of `<chrono>`, and exceptions thrown by other languages' runtimes.
-- `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well.
+- `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well, and
+  `module.modulemap` makes modules of them for `@import` and for Swift. They say what Apple's documentation says of each name:
+  what may be nil, enumerations and option sets, Swift names, designated initializers, what runs on the main actor.
+- `overlays/`: what `import UIKit`, `import Dispatch` and so on add to these headers for Swift ("Swift headers and overlays").
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
@@ -83,6 +86,31 @@ Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
 and `apps/CheckFormat/expect.js` what ICU 73 formats in 24 locales, for CheckFormat to compare with. Where iOS is known to
 differ from CLDR (English medium dates joined with "at"), both say so.
+
+## Swift headers and overlays
+Nothing here runs Swift code yet; this is what Swift files are compiled against. `sdk` is laid out as `swiftc -sdk` expects.
+Apple's Swift libraries are overlays: a module of Swift code of the same name as the Objective-C framework, which it exports.
+Their sources were in the Swift project until 5.4. `overlays/fetch.py` gets the files that are used of the pinned releases (Apache
+License 2.0) and checks them; they are not in this repository. `overlays/modules.py` says which overlay is made of which, with
+what has to be changed in them; `overlays/<Name>/*.swift` is ours, written from the documentation, for what came later
+(`UIButton.Configuration`, `UICollectionView.CellRegistration`, diffable data sources, `Logger`, `UTType`, `PHPickerViewController`, ...).
+```bash
+export APKSIM_SWIFT_TOOLCHAIN=/opt/swift/usr APKSIM_SWIFT_CORE=/path/to/core   # swift.org's toolchain 6.2.4; Swift.swiftmodule for arm64 iOS
+python3 overlays/build.py                      # the modules, into build/swift/lib/swift
+$APKSIM_SWIFT_TOOLCHAIN/bin/swiftc -typecheck -target arm64-apple-ios15.0 -sdk sdk -resource-dir build/swift/lib/swift x.swift
+python3 overlays/build.py objects UIKit        # the overlay's code, and in build/swift/symbols/UIKit.txt the names it defines
+python3 tests/swift_sdk.py                     # each module imports alone, and tests/swift/*.swift type-checks
+```
+- **The names of an overlay's symbols hold the types of the headers.** A wrong `nullable`, or an enumeration that is an integer, gives a
+  function another name than the one an app imports, so a change to a header is a change to the ABI. `tests/swift/types.swift` checks
+  types to the letter, and that what may be nil has to be unwrapped.
+- A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
+  where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
+  shared one is written to (`overlays/UIKit/SharedObject.swift`).
+- `_Concurrency` and `Foundation` are stand-ins for type-checking, without code. When `APKSIM_SWIFT_CORE` has the real ones, or Combine,
+  they are used, and the parts of the overlays that need them are compiled too (`APKSIM_ATTRIBUTED_STRING`, `APKSIM_COMBINE`).
+- Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
+  AVFoundation, `CLLocationUpdate`, and in UIKit the content unavailable view, corner configurations, focus and drag and drop.
 
 ## Work on it
 ```bash
