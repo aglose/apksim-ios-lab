@@ -217,7 +217,7 @@ static void on_where(int sig, siginfo_t *info, void *context) {
   bool idle = false;
   for (int i = 0; i < 4 && !idle && fp && peek(fp, f, sizeof f); i++, fp = f[0]) {  // waiting in the loop itself?
     apx_symbolize((void *)(f[1] - 4), s, sizeof s);
-    idle = strstr(s, "`apx_run_loop ") != NULL;
+    idle = strstr(s, "`apx_run_loop_since ") != NULL;
   }
   if (!idle) {
     apx_symbolize((void *)m->pc, s, sizeof s);

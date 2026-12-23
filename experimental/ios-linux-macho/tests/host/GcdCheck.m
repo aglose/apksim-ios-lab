@@ -5,6 +5,9 @@
 
 double apx_now(void);  // runtime/apx.h
 int apx_run_loop(double until, int once);
+unsigned apx_run_loop_wakes(void);  // frameworks/Foundation/ApxLoop.h
+int apx_run_loop_since(unsigned seen, double until, int once);
+void apx_run_loop_wake(void);
 void apx_main_async(void (*fn)(void *), void *ctx);
 
 static dispatch_queue_t serial(const char *name) { return dispatch_queue_create(name, DISPATCH_QUEUE_SERIAL); }
@@ -242,6 +245,19 @@ static void regular_files(void) {
   CHECK(dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0);
   close(out);
 }
+static void woken(void) {
+  // A wake between a look at what there is to do and the wait for more ends the wait: 0, as nothing was done in it.
+  // One that finds a frame timer due says 1, but not every time.
+  int ended = 0;
+  for (int i = 0; i < 20 && !ended; i++) {
+    unsigned seen = apx_run_loop_wakes();
+    dispatch_sync(dispatch_get_global_queue(0, 0), ^{ apx_run_loop_wake(); });
+    ended = !apx_run_loop_since(seen, apx_now() + 1000, 1);
+  }
+  CHECK(ended);
+  double start = apx_now();
+  CHECK(apx_run_loop_since(apx_run_loop_wakes(), start + 0.01, 1) || apx_now() - start >= 0.01);  // one before it does not
+}
 static void *on_a_thread(void *p) {
   *(_Bool *)p = dispatch_get_current_queue() == dispatch_get_global_queue(0, 0);
   return NULL;
@@ -427,6 +443,7 @@ int main(void) {
   times();
   sources();
   timers();
+  woken();
   regular_files();
   current_queue();
   functions();

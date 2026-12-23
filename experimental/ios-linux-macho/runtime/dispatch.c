@@ -166,10 +166,15 @@ static void run_item(Item **at) {
   in_main_queue -= gcd;
   pthread_mutex_lock(&main_lock);
 }
-int apx_run_loop(double until, int once) {
+unsigned apx_run_loop_wakes(void) {
+  pthread_mutex_lock(&main_lock);
+  unsigned n = wakes;
+  pthread_mutex_unlock(&main_lock);
+  return n;
+}
+int apx_run_loop_since(unsigned seen, double until, int once) {
   int handled = 0;
   pthread_mutex_lock(&main_lock);
-  unsigned seen = wakes;
   for (;;) {
     double now = apx_now(), next = until;
     int before = handled;
@@ -207,6 +212,7 @@ int apx_run_loop(double until, int once) {
   pthread_mutex_unlock(&main_lock);
   return handled;
 }
+int apx_run_loop(double until, int once) { return apx_run_loop_since(apx_run_loop_wakes(), until, once); }
 // One pass of a run loop, without waiting: every timer and item that was ready when it began. A run whose time is over on a
 // busy machine still gets a whole one: else the frame timer, which is due again by then, would keep the rest out.
 int apx_run_loop_pass(void) {

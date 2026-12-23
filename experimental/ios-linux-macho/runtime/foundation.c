@@ -10,7 +10,7 @@
 
 // Resolved by name, as all apx_ functions are; build.py reads them here.
 // SYMBOLS-BEGIN X(apx_set_mtime) X(apx_disk_space) X(apx_loop_observe) X(apx_loop_main_blocks) X(apx_run_loop_pass)
-// SYMBOLS-END
+// X(apx_run_loop_wakes) X(apx_run_loop_since) SYMBOLS-END
 
 // Both return 0, or -1 with errno set.
 int apx_set_mtime(const char *path, double seconds) {
