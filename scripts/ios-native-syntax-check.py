@@ -2178,10 +2178,24 @@ typedef struct UIEdgeInsets {
 @protocol UIUserActivityRestoring <NSObject>
 @end
 
+@interface UISceneOpenURLOptions : NSObject
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, nullable) NSString *sourceApplication;
+@property (nonatomic, readonly) BOOL openInPlace;
+@end
+
+@interface UIOpenURLContext : NSObject
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly, strong) UISceneOpenURLOptions *options;
+@end
+
 @protocol UISceneDelegate <NSObject>
 @optional
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;
-- (void)scene:(UIScene *)scene openURLContexts:(NSSet *)URLContexts;
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts;
 @end
 
 @protocol UIApplicationDelegate <NSObject>

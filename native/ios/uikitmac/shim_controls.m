@@ -2858,6 +2858,20 @@ static NSString *handle_settle(int maxMs, int quietMs) {
   return [NSString stringWithFormat:@"error: not settled after %dms: %@", maxMs, lastReason];
 }
 
+// What UIKit hands a scene's delegate with a URL. It has no public initializer, so this answers its two properties.
+@interface ApksimOpenURLContext : UIOpenURLContext
+@property (nonatomic, copy) NSURL *apksimURL;
+@end
+
+@implementation ApksimOpenURLContext
+- (NSURL *)URL {
+  return self.apksimURL;
+}
+- (UISceneOpenURLOptions *)options {
+  return [UISceneOpenURLOptions alloc];
+}
+@end
+
 // Routes a deep link or universal link to the running app's UISceneDelegate / UIApplicationDelegate.
 static NSString *handle_open_url(NSString *urlString) {
   NSURL *url = [NSURL URLWithString:urlString];
@@ -2866,8 +2880,6 @@ static NSString *handle_open_url(NSString *urlString) {
   }
 
   __block BOOL handled = NO;
-  __block BOOL viaSystem = NO, systemOpened = NO;
-  dispatch_semaphore_t answered = dispatch_semaphore_create(0);
   run_ctrl_main_sync(^{
     UIApplication *app = [UIApplication sharedApplication];
     if (!app) return;
@@ -2895,27 +2907,27 @@ static NSString *handle_open_url(NSString *urlString) {
       }
     }
 
-    // 2. Custom URL scheme (or fallback): invoke UIApplicationDelegate application:openURL:options:.
+    // 2. The scene's delegate, as UIKit does for an app with scenes. Not UIApplication's openURL:, which gives the URL
+    // to macOS: that opens it in a browser, or in another app.
+    if (!handled) {
+      ApksimOpenURLContext *context = [ApksimOpenURLContext alloc];
+      context.apksimURL = url;
+      for (UIScene *scene in app.connectedScenes) {
+        id<UISceneDelegate> sceneDelegate = scene.delegate;
+        if ([sceneDelegate respondsToSelector:@selector(scene:openURLContexts:)]) {
+          [sceneDelegate scene:scene openURLContexts:[NSSet setWithObject:context]];
+          handled = YES;
+          break;
+        }
+      }
+    }
+
+    // 3. The application's delegate, for an app without scenes.
     id<UIApplicationDelegate> urlDelegate = app.delegate;
     if (!handled && [urlDelegate respondsToSelector:@selector(application:openURL:options:)]) {
       handled = [urlDelegate application:app openURL:url options:@{}];
     }
-
-    // 3. Fallback: try UISceneDelegate openURLContexts via UIApplication openURL:options:completionHandler:.
-    if (!handled) {
-      viaSystem = YES;
-      [app openURL:url options:@{} completionHandler:^(BOOL success) {
-        systemOpened = success;
-        dispatch_semaphore_signal(answered);
-      }];
-    }
   });
-  if (viaSystem) {
-    // The answer comes on the main queue. None within 5 s is not a refusal.
-    handled = [NSThread isMainThread] ||
-              dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC))) != 0 ||
-              systemOpened;
-  }
   apksim_shim_capture_request_redraw();
   return handled ? @"ok" : [NSString stringWithFormat:@"error: app did not handle URL %@", urlString];
 }

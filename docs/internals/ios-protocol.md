@@ -188,7 +188,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR` |
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
-| `open URL` | `ok` | Opens deep link / universal link in the running app |
+| `open URL` | `ok` | Opens deep link / universal link in the running app. `uikitmac` hands it to the app's scene delegate, else to its application delegate, and answers an error when neither takes it; it never leaves it to macOS, which would open a browser or another app |
 | `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation. `cancel` is an error on `coresim`: a simulator has a match and a non-match only |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
