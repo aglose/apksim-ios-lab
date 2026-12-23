@@ -110,6 +110,28 @@ CGFloat apksim_shim_display_scale(UIWindow *window) {
   return 2.0;
 }
 
+CGPoint apksim_shim_window_offset(UIWindow *window) {
+  if (!window) return CGPointZero;
+#ifdef APKSIM_SIM_SHIM_ONLY
+  return window.frame.origin;  // The simulator's framebuffer is the whole screen.
+#else
+  UIWindow *primary = apksim_shim_key_window() ?: window;
+  return CGPointMake(window.frame.origin.x - primary.frame.origin.x,
+                     window.frame.origin.y - primary.frame.origin.y);
+#endif
+}
+
+// Bounds the recursion only (`seen` stops cycles): React Native and nested SwiftUI hierarchies pass 48 levels.
+static const int kMaxTreeDepth = 256;
+
+// Visited elements, by identity. Holds them strongly: an accessibilityElements getter that makes its elements
+// afresh would otherwise free them mid-walk, and the next container's, at the same addresses, would look visited.
+static NSHashTable *new_seen_set(void) {
+  return [[NSHashTable alloc] initWithOptions:(NSPointerFunctionsStrongMemory |
+                                               NSPointerFunctionsObjectPointerPersonality)
+                                     capacity:256];
+}
+
 // Escapes quotes, backslashes, and line breaks identically to Nodes.quote().
 static NSString *quote_value(NSString *v) {
   if (v.length == 0) return @"";
@@ -119,6 +141,28 @@ static NSString *quote_value(NSString *v) {
   [s replaceOccurrencesOfString:@"\n" withString:@"\\n" options:0 range:NSMakeRange(0, s.length)];
   [s replaceOccurrencesOfString:@"\r" withString:@"\\r" options:0 range:NSMakeRange(0, s.length)];
   return s;
+}
+
+// A `nodes tree` field: fields are separated by tabs and records by \x1e, so those and line breaks become spaces.
+static NSString *flat_value(NSString *v) {
+  if (v.length == 0) return @"";
+  NSMutableString *s = [v mutableCopy];
+  for (NSString *sep in @[@"\t", @"\n", @"\r", @"\x1e"]) {
+    [s replaceOccurrencesOfString:sep withString:@" " options:0 range:NSMakeRange(0, s.length)];
+  }
+  return s;
+}
+
+// One `nodes tree` record exactly as Nodes.tree() writes it (scripts/crawl.py parses both): depth, class, id, flags,
+// bounds, text, description, hint and, with `ids`, the node's id.
+static void append_tree_record(NSMutableString *out, int depth, id el, NSString *resId, NSString *flags,
+                               int l, int t, int r, int b, NSString *text, NSString *desc, NSString *hint,
+                               int nodeId) {
+  [out appendFormat:@"%d\t%@\t%@\t%@\t%d,%d,%d,%d\t%@\t%@\t%@", depth,
+      NSStringFromClass([el class]) ?: @"UIView", flat_value(resId), flags, l, t, r, b,
+      flat_value(text), flat_value(desc), flat_value(hint)];
+  if (nodeId > 0) [out appendFormat:@"\tv%d", nodeId];
+  [out appendString:@"\x1e"];
 }
 
 static NSString *extract_view_text(UIView *v) {
@@ -238,9 +282,15 @@ static NSString *view_role(UIView *v) {
   return NSStringFromClass([v class]) ?: @"UIView";
 }
 
+// A window-space rect in device pixels of the captured frame.
+static CGRect frame_pixels(CGRect r, UIWindow *w, CGFloat scale) {
+  CGPoint off = apksim_shim_window_offset(w);
+  return CGRectMake((r.origin.x + off.x) * scale, (r.origin.y + off.y) * scale,
+                    r.size.width * scale, r.size.height * scale);
+}
+
 static CGRect pixel_rect_in_window(UIView *v, UIWindow *w, CGFloat scale) {
-  CGRect r = [w convertRect:v.bounds fromView:v];
-  return CGRectMake(r.origin.x * scale, r.origin.y * scale, r.size.width * scale, r.size.height * scale);
+  return frame_pixels([w convertRect:v.bounds fromView:v], w, scale);
 }
 
 // Collects non-UIView accessibility child elements (e.g. SwiftUI AccessibilityNode / UIAccessibilityElement).
@@ -316,8 +366,7 @@ static CGRect a11y_elem_pixel_rect(id el, UIView *hostView, UIWindow *win, CGFlo
       }
     }
   }
-  return CGRectMake(pts.origin.x * scale, pts.origin.y * scale,
-                    pts.size.width * scale, pts.size.height * scale);
+  return frame_pixels(pts, win, scale);
 }
 
 static NSString *a11y_traits_role(UIAccessibilityTraits traits, id el) {
@@ -332,13 +381,12 @@ static NSString *a11y_traits_role(UIAccessibilityTraits traits, id el) {
 }
 
 static void walk_a11y_viewtree(id el, UIView *hostView, UIWindow *win, CGFloat scale,
-                               int depth, NSMutableSet<NSValue *> *seen,
+                               int depth, NSHashTable *seen,
                                NSMutableString *out, int *count) {
-  if (!el || depth > 48 || *count >= 4000) return;
+  if (!el || depth > kMaxTreeDepth || *count >= 4000) return;
   if ([el isKindOfClass:[UIView class]]) return;  // UIViews are walked via subviews.
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
-  if ([seen containsObject:key]) return;
-  [seen addObject:key];
+  if ([seen containsObject:el]) return;
+  [seen addObject:el];
 
   (*count)++;
   for (int i = 0; i < depth; i++) [out appendString:@"  "];
@@ -348,7 +396,7 @@ static void walk_a11y_viewtree(id el, UIView *hostView, UIWindow *win, CGFloat s
 
   NSString *aid = a11y_elem_string(el, @selector(accessibilityIdentifier));
   if (aid.length > 0) {
-    [out appendFormat:@" #%@", aid];
+    [out appendFormat:@" #%@", quote_value(aid)];
   }
 
   CGRect px = a11y_elem_pixel_rect(el, hostView, win, scale);
@@ -382,11 +430,10 @@ static void walk_a11y_viewtree(id el, UIView *hostView, UIWindow *win, CGFloat s
 }
 
 static void walk_viewtree(UIView *v, UIWindow *win, CGFloat scale, int depth,
-                          NSMutableSet<NSValue *> *seen, NSMutableString *out, int *count) {
-  if (!v || depth > 48 || *count >= 4000) return;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
-  if ([seen containsObject:key]) return;
-  [seen addObject:key];
+                          NSHashTable *seen, NSMutableString *out, int *count) {
+  if (!v || depth > kMaxTreeDepth || *count >= 4000) return;
+  if ([seen containsObject:v]) return;
+  [seen addObject:v];
 
   (*count)++;
   for (int i = 0; i < depth; i++) [out appendString:@"  "];
@@ -396,7 +443,7 @@ static void walk_viewtree(UIView *v, UIWindow *win, CGFloat scale, int depth,
 
   NSString *aid = v.accessibilityIdentifier;
   if (aid.length > 0) {
-    [out appendFormat:@" #%@", aid];
+    [out appendFormat:@" #%@", quote_value(aid)];
   }
 
   CGRect px = pixel_rect_in_window(v, win, scale);
@@ -453,7 +500,7 @@ NSString *apksim_shim_tree_viewtree(NSString *outFile) {
           w.isKeyWindow ? @" focused" : @"",
           w.hidden ? @" hidden" : @""];
       int count = 0;
-      NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+      NSHashTable *seen = new_seen_set();
       walk_viewtree(w, w, scale, 1, seen, b, &count);
       [b appendFormat:@"  (%d %@)\n", count, count == 1 ? @"view" : @"views"];
     }
@@ -476,12 +523,11 @@ NSString *apksim_shim_tree_viewtree(NSString *outFile) {
 
 static void walk_a11y_nodes(id el, UIView *hostView, UIWindow *win, CGFloat scale, CGRect winPx,
                             int depth, BOOL treeMode, BOOL includeIds,
-                            NSMutableSet<NSValue *> *seen, int *seqId, NSMutableString *out) {
-  if (!el || depth > 48 || *seqId >= 4000) return;
+                            NSHashTable *seen, int *seqId, NSMutableString *out) {
+  if (!el || depth > kMaxTreeDepth || *seqId >= 4000) return;
   if ([el isKindOfClass:[UIView class]]) return;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
-  if ([seen containsObject:key]) return;
-  [seen addObject:key];
+  if ([seen containsObject:el]) return;
+  [seen addObject:el];
 
   int myId = ++(*seqId);
   CGRect px = a11y_elem_pixel_rect(el, hostView, win, scale);
@@ -504,18 +550,9 @@ static void walk_a11y_nodes(id el, UIView *hostView, UIWindow *win, CGFloat scal
   BOOL useful = text.length > 0 || hint.length > 0 || desc.length > 0 || resId.length > 0 || clickable;
 
   if (treeMode) {
-    if (out.length > 0) [out appendString:@"\x1e"];
-    [out appendFormat:@"%d %@ ", depth, NSStringFromClass([el class]) ?: @"AccessibilityElement"];
-    if (includeIds) [out appendFormat:@"id=v%d ", myId];
-    [out appendFormat:@"[%d,%d,%d,%d] ", l, t, r, b];
-    if (clickable) [out appendString:@"clickable "];
-    if (offscreen) [out appendString:@"offscreen "];
-    if (text.length > 0) [out appendFormat:@"text=\"%@\" ", quote_value(text)];
-    if (hint.length > 0) [out appendFormat:@"hint=\"%@\" ", quote_value(hint)];
-    if (desc.length > 0) [out appendFormat:@"desc=\"%@\" ", quote_value(desc)];
-    if (resId.length > 0) [out appendFormat:@"resId=\"%@\" ", quote_value(resId)];
-    [out appendFormat:@"role=\"%@\" ", quote_value(a11y_traits_role(traits, el))];
-    if (clickable) [out appendString:@"actions=\"click\" "];
+    NSString *flags = [NSString stringWithFormat:@"%s%s%s", clickable ? "c" : "",
+        (traits & UIAccessibilityTraitNotEnabled) ? "d" : "", offscreen ? "" : "v"];
+    append_tree_record(out, depth, el, resId, flags, l, t, r, b, text, desc, hint, includeIds ? myId : 0);
   } else if (useful) {
     [out appendFormat:@"[%d,%d,%d,%d] ", l, t, r, b];
     if (clickable) [out appendString:@"clickable "];
@@ -523,7 +560,7 @@ static void walk_a11y_nodes(id el, UIView *hostView, UIWindow *win, CGFloat scal
     if (text.length > 0) [out appendFormat:@"text=\"%@\" ", quote_value(text)];
     if (hint.length > 0) [out appendFormat:@"hint=\"%@\" ", quote_value(hint)];
     if (desc.length > 0) [out appendFormat:@"desc=\"%@\" ", quote_value(desc)];
-    if (resId.length > 0) [out appendFormat:@"resId=\"%@\" ", quote_value(resId)];
+    if (resId.length > 0) [out appendFormat:@"id=\"%@\" ", quote_value(resId)];
     [out appendFormat:@"role=\"%@\" ", quote_value(a11y_traits_role(traits, el))];
     if (clickable) [out appendString:@"actions=\"click\" "];
     [out appendString:@"; "];
@@ -536,12 +573,11 @@ static void walk_a11y_nodes(id el, UIView *hostView, UIWindow *win, CGFloat scal
 }
 
 static void walk_nodes(UIView *v, UIWindow *win, CGFloat scale, CGRect winPx, int depth,
-                       BOOL treeMode, BOOL includeIds, NSMutableSet<NSValue *> *seen,
+                       BOOL treeMode, BOOL includeIds, NSHashTable *seen,
                        int *seqId, NSMutableString *out) {
-  if (!v || v.hidden || v.alpha <= 0.001 || depth > 48 || *seqId >= 4000) return;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
-  if ([seen containsObject:key]) return;
-  [seen addObject:key];
+  if (!v || v.hidden || v.alpha <= 0.001 || depth > kMaxTreeDepth || *seqId >= 4000) return;
+  if ([seen containsObject:v]) return;
+  [seen addObject:v];
 
   int myId = ++(*seqId);
   CGRect px = pixel_rect_in_window(v, win, scale);
@@ -571,22 +607,17 @@ static void walk_nodes(UIView *v, UIWindow *win, CGFloat scale, CGRect winPx, in
   if (scrollable) [actions addObject:@"scroll"];
 
   if (treeMode) {
-    if (out.length > 0) [out appendString:@"\x1e"];
-    [out appendFormat:@"%d %@ ", depth, NSStringFromClass([v class]) ?: @"UIView"];
-    if (includeIds) [out appendFormat:@"id=v%d ", myId];
-    [out appendFormat:@"[%d,%d,%d,%d] ", l, t, r, b];
-    if (editable) [out appendString:password ? @"password-field " : @"field "];
-    if (clickable) [out appendString:@"clickable "];
-    if (scrollable) [out appendString:@"scrollable "];
-    if (offscreen) [out appendString:@"offscreen "];
-    if (text.length > 0) [out appendFormat:@"text=\"%@\" ", password ? @"•••" : quote_value(text)];
-    if (hint.length > 0) [out appendFormat:@"hint=\"%@\" ", quote_value(hint)];
-    if (desc.length > 0) [out appendFormat:@"desc=\"%@\" ", quote_value(desc)];
-    if (resId.length > 0) [out appendFormat:@"resId=\"%@\" ", quote_value(resId)];
-    [out appendFormat:@"role=\"%@\" ", quote_value(view_role(v))];
-    if (actions.count > 0) {
-      [out appendFormat:@"actions=\"%@\" ", [actions componentsJoinedByString:@","]];
-    }
+    BOOL isSwitch = [v isKindOfClass:[UISwitch class]];
+    BOOL disabled = [v isKindOfClass:[UIControl class]] && !((UIControl *)v).enabled;
+    // A reader skips everything under a record that is not visible, and a view that does not clip can have visible
+    // children while it is empty or off screen itself.
+    BOOL visible = !offscreen || (!v.clipsToBounds && v.subviews.count > 0);
+    NSString *flags = [NSString stringWithFormat:@"%s%s%s%s%s%s%s%s%s", clickable ? "c" : "",
+        longClickable ? "l" : "", editable ? "e" : "", isSwitch ? "k" : "",
+        (isSwitch && ((UISwitch *)v).isOn) ? "K" : "", scrollable ? "s" : "", password ? "p" : "",
+        disabled ? "d" : "", visible ? "v" : ""];
+    append_tree_record(out, depth, v, resId, flags, l, t, r, b, password ? @"" : text, desc, hint,
+                       includeIds ? myId : 0);
   } else if (useful) {
     [out appendFormat:@"[%d,%d,%d,%d] ", l, t, r, b];
     if (editable) [out appendString:password ? @"password-field " : @"field "];
@@ -595,7 +626,7 @@ static void walk_nodes(UIView *v, UIWindow *win, CGFloat scale, CGRect winPx, in
     if (text.length > 0) [out appendFormat:@"text=\"%@\" ", password ? @"•••" : quote_value(text)];
     if (hint.length > 0) [out appendFormat:@"hint=\"%@\" ", quote_value(hint)];
     if (desc.length > 0) [out appendFormat:@"desc=\"%@\" ", quote_value(desc)];
-    if (resId.length > 0) [out appendFormat:@"resId=\"%@\" ", quote_value(resId)];
+    if (resId.length > 0) [out appendFormat:@"id=\"%@\" ", quote_value(resId)];
     [out appendFormat:@"role=\"%@\" ", quote_value(view_role(v))];
     if (actions.count > 0) {
       [out appendFormat:@"actions=\"%@\" ", [actions componentsJoinedByString:@","]];
@@ -621,8 +652,8 @@ NSString *apksim_shim_tree_nodes(BOOL treeMode, BOOL includeAll, BOOL includeIds
     int seqId = 0;
     for (UIWindow *w in wins) {
       CGFloat scale = apksim_shim_display_scale(w);
-      CGRect winPx = CGRectMake(0, 0, w.bounds.size.width * scale, w.bounds.size.height * scale);
-      NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+      CGRect winPx = pixel_rect_in_window(w, w, scale);
+      NSHashTable *seen = new_seen_set();
       walk_nodes(w, w, scale, winPx, 0, treeMode, includeIds, seen, &seqId, out);
     }
     result = [out copy];
@@ -643,19 +674,33 @@ static BOOL a11y_elem_matches_query(id el, NSString *wantLower) {
   return NO;
 }
 
+// The centre of the part of px that is on screen; NO when none is, as a tap there would reach nothing.
+static BOOL visible_centre(CGRect px, UIWindow *win, CGFloat scale, int *cxOut, int *cyOut) {
+  CGRect vis = CGRectIntersection(px, pixel_rect_in_window(win, win, scale));
+  if (CGRectIsNull(vis) || vis.size.width <= 0.0 || vis.size.height <= 0.0) return NO;
+  *cxOut = (int)llround(CGRectGetMidX(vis));
+  *cyOut = (int)llround(CGRectGetMidY(vis));
+  return YES;
+}
+
 static BOOL find_centre_in_a11y(id el, UIView *hostView, UIWindow *win, CGFloat scale,
-                                NSString *wantLower, int depth, NSMutableSet<NSValue *> *seen,
+                                NSString *wantLower, int depth, NSHashTable *seen,
                                 int *cxOut, int *cyOut, id __autoreleasing *matchedA11yOut) {
-  if (!el || depth > 48 || [el isKindOfClass:[UIView class]]) return NO;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
-  if ([seen containsObject:key]) return NO;
-  [seen addObject:key];
+  if (!el || depth > kMaxTreeDepth || [el isKindOfClass:[UIView class]]) return NO;
+  if ([seen containsObject:el]) return NO;
+  [seen addObject:el];
 
   if (a11y_elem_matches_query(el, wantLower)) {
     CGRect px = a11y_elem_pixel_rect(el, hostView, win, scale);
-    if (px.size.width > 0.0 && px.size.height > 0.0) {
+    BOOL onScreen = visible_centre(px, win, scale, cxOut, cyOut);
+    // A SwiftUI element is activated, not tapped, which works off screen too.
+    if (!onScreen && px.size.width > 0.0 && px.size.height > 0.0 &&
+        [NSStringFromClass([el class]) containsString:@"SwiftUI"]) {
       *cxOut = (int)llround(CGRectGetMidX(px));
       *cyOut = (int)llround(CGRectGetMidY(px));
+      onScreen = YES;
+    }
+    if (onScreen) {
       if (matchedA11yOut) *matchedA11yOut = el;
       return YES;
     }
@@ -687,22 +732,18 @@ static BOOL view_matches_query(UIView *v, NSString *wantLower) {
 }
 
 static BOOL find_centre_in_view(UIView *v, UIWindow *win, CGFloat scale, NSString *wantLower,
-                                int depth, NSMutableSet<NSValue *> *seen, int *cxOut, int *cyOut,
+                                int depth, NSHashTable *seen, int *cxOut, int *cyOut,
                                 id __autoreleasing *matchedA11yOut) {
-  if (!v || v.hidden || v.alpha <= 0.001 || depth > 48) return NO;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
-  if ([seen containsObject:key]) return NO;
-  [seen addObject:key];
+  if (!v || v.hidden || v.alpha <= 0.001 || depth > kMaxTreeDepth) return NO;
+  if ([seen containsObject:v]) return NO;
+  [seen addObject:v];
 
   if (view_matches_query(v, wantLower)) {
-    CGRect px = pixel_rect_in_window(v, win, scale);
-    if (px.size.width > 0.0 && px.size.height > 0.0) {
-      *cxOut = (int)llround(CGRectGetMidX(px));
-      *cyOut = (int)llround(CGRectGetMidY(px));
-      return YES;
-    }
+    if (visible_centre(pixel_rect_in_window(v, win, scale), win, scale, cxOut, cyOut)) return YES;
   }
-  for (UIView *sub in v.subviews) {
+  // A window's own subviews are its presentations (a sheet, an alert) over what they cover: topmost first.
+  NSArray<UIView *> *subs = depth == 0 ? v.subviews.reverseObjectEnumerator.allObjects : v.subviews;
+  for (UIView *sub in subs) {
     if (find_centre_in_view(sub, win, scale, wantLower, depth + 1, seen, cxOut, cyOut, matchedA11yOut)) {
       return YES;
     }
@@ -730,7 +771,7 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
     // Search topmost windows first so alerts/sheets win over background windows.
     for (UIWindow *w in [wins reverseObjectEnumerator]) {
       CGFloat scale = apksim_shim_display_scale(w);
-      NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+      NSHashTable *seen = new_seen_set();
       id matchedA11y = nil;
       if (find_centre_in_view(w, w, scale, wantLower, 0, seen, &cx, &cy, &matchedA11y)) {
         found = YES;
@@ -763,12 +804,11 @@ NSString *apksim_shim_tree_tap_text(NSString *query) {
 }
 
 static void find_swiftui_a11y_at_point(id el, UIView *hostView, UIWindow *win, CGFloat scale,
-                                       CGPoint ptPx, int depth, NSMutableSet<NSValue *> *seen,
+                                       CGPoint ptPx, int depth, NSHashTable *seen,
                                        id __strong *bestElem, double *bestArea, BOOL *bestIsControl) {
-  if (!el || depth > 48 || [el isKindOfClass:[UIView class]]) return;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)el];
-  if ([seen containsObject:key]) return;
-  [seen addObject:key];
+  if (!el || depth > kMaxTreeDepth || [el isKindOfClass:[UIView class]]) return;
+  if ([seen containsObject:el]) return;
+  [seen addObject:el];
 
   NSString *clsName = NSStringFromClass([el class]) ?: @"";
   if ([clsName containsString:@"SwiftUI"]) {
@@ -799,12 +839,11 @@ static void find_swiftui_a11y_at_point(id el, UIView *hostView, UIWindow *win, C
 }
 
 static void walk_views_for_swiftui_at_point(UIView *v, UIWindow *win, CGFloat scale,
-                                            CGPoint ptPx, int depth, NSMutableSet<NSValue *> *seen,
+                                            CGPoint ptPx, int depth, NSHashTable *seen,
                                             id __strong *bestElem, double *bestArea, BOOL *bestIsControl) {
-  if (!v || v.hidden || v.alpha <= 0.001 || depth > 48) return;
-  NSValue *key = [NSValue valueWithPointer:(__bridge const void *)v];
-  if ([seen containsObject:key]) return;
-  [seen addObject:key];
+  if (!v || v.hidden || v.alpha <= 0.001 || depth > kMaxTreeDepth) return;
+  if ([seen containsObject:v]) return;
+  [seen addObject:v];
 
   for (UIView *sub in v.subviews) {
     walk_views_for_swiftui_at_point(sub, win, scale, ptPx, depth + 1, seen,
@@ -817,16 +856,27 @@ static void walk_views_for_swiftui_at_point(UIView *v, UIWindow *win, CGFloat sc
   }
 }
 
-BOOL apksim_shim_tree_activate_swiftui_at(UIWindow *window, double px, double py) {
+// The root view of the presentation hitView is in (the window's root view controller, or a presented sheet or alert).
+// What that presentation covers is still in the window, and has elements at the same point.
+static UIView *presentation_root(UIView *hitView, UIWindow *window) {
+  if (hitView.window != window) return window;
+  UIResponder *r = hitView;
+  while (r && ![r isKindOfClass:[UIViewController class]]) r = r.nextResponder;
+  UIViewController *vc = (UIViewController *)r;
+  while (vc.parentViewController) vc = vc.parentViewController;
+  return vc.viewIfLoaded ?: window;
+}
+
+BOOL apksim_shim_tree_activate_swiftui_at(UIWindow *window, UIView *hitView, double px, double py) {
   if (!window) return NO;
   ensure_catalyst_a11y_enabled_on_main();
   CGFloat scale = apksim_shim_display_scale(window);
   CGPoint ptPx = CGPointMake((CGFloat)px, (CGFloat)py);
-  NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+  NSHashTable *seen = new_seen_set();
   id bestElem = nil;
   double bestArea = 1e30;
   BOOL bestIsControl = NO;
-  walk_views_for_swiftui_at_point(window, window, scale, ptPx, 0, seen,
+  walk_views_for_swiftui_at_point(presentation_root(hitView, window), window, scale, ptPx, 0, seen,
                                   &bestElem, &bestArea, &bestIsControl);
   if (bestElem && [bestElem respondsToSelector:@selector(accessibilityActivate)]) {
     return [(NSObject *)bestElem accessibilityActivate];

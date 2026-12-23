@@ -16,20 +16,26 @@ UIWindow * _Nullable apksim_shim_key_window(void);
 /// Returns the display scale factor (pixels per point) for a window. Must be called on the main thread.
 CGFloat apksim_shim_display_scale(UIWindow * _Nullable window);
 
+/// Where a window's origin lies in the captured frame, in points: (0, 0) for the key window, whose bounds the frame
+/// has. Must be called on the main thread.
+CGPoint apksim_shim_window_offset(UIWindow * _Nullable window);
+
 /// Handles `viewtree [FILE]`: walks all windows and views on the main thread.
 /// When outFile is non-nil, writes multiline output to outFile and returns "ok, N lines in PATH".
 NSString *apksim_shim_tree_viewtree(NSString * _Nullable outFile);
 
-/// Handles `nodes [tree] [all] [ids]`: walks accessibility/UIView properties on the main thread.
+/// Handles `nodes [tree] [all] [ids]`: walks accessibility/UIView properties on the main thread. With treeMode the
+/// records are Nodes.tree()'s (tab-separated fields, \x1e after each).
 NSString *apksim_shim_tree_nodes(BOOL treeMode, BOOL includeAll, BOOL includeIds);
 
 /// Handles `tap-text TEXT`: locates the first visible element matching TEXT (case-insensitive)
 /// and taps its center pixel via shim_input. Returns "tapped X,Y" or "not found: TEXT".
 NSString *apksim_shim_tree_tap_text(NSString *query);
 
-/// Invokes `accessibilityActivate` on the deepest interactive SwiftUI accessibility element
-/// containing device-pixel coordinate (px, py) in `window`. Must be called on the main thread.
-BOOL apksim_shim_tree_activate_swiftui_at(UIWindow *window, double px, double py);
+/// Invokes `accessibilityActivate` on the deepest interactive SwiftUI accessibility element containing
+/// device-pixel coordinate (px, py) in the presentation `hitView` (the touched view) belongs to, so that nothing
+/// a sheet or an alert covers is activated. Must be called on the main thread.
+BOOL apksim_shim_tree_activate_swiftui_at(UIWindow *window, UIView * _Nullable hitView, double px, double py);
 
 NS_ASSUME_NONNULL_END
 

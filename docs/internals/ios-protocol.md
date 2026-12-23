@@ -162,7 +162,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `pinch CX CY FROM TO [MS]` | `ok` | Two-finger pinch centered at `(CX, CY)` |
 | `wheel X Y AMOUNT` | `ok` | Scroll/wheel gesture at `(X, Y)` |
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
-| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`, `DPAD_*`) |
+| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
 | `home` | `ok` | iOS Home button / gesture |
 | `lock` / `unlock` | `ok` | Lock/unlock screen |
 | `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
@@ -173,7 +173,8 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 |---|---|---|
 | `shot [--display] FILE.png` | `ok` | Captures current screen as PNG to `FILE.png` (never exposed to browser tabs) |
 | `viewtree [FILE]` | `<tree>` or `ok, N lines in <PATH>` | Indented `UIWindow`/`UIView` or accessibility dump (`; `-joined inline; lines in `FILE`) |
-| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `resId="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `id="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `activity` | `<CLASS>` or `none` | `uikitmac` only: class of the view controller on top (presented, navigation top, selected tab); `none` without a window. `crawl.py` makes its screen ids from it |
 | `tap-text TEXT` | `tapped X,Y` or `not found: TEXT` | Finds first matching node and taps its center |
 
 ### Device, simulator & network controls
@@ -184,7 +185,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
 | `open URL` | `ok` | Opens deep link / universal link in the running app |
-| `permission allow\|deny\|grant NAME\|revoke NAME\|reset` | `ok` | App privacy permissions (`camera`, `photos`, `location`, `notifications`, etc.) |
+| `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |

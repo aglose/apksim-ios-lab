@@ -171,7 +171,7 @@ bundles on Apple Silicon Macs:
       (`NSItemProvider` + `PHPickerResult`) without blocking on macOS modals, and drive live 15 fps synthetic
       `CVPixelBuffer`/`CMSampleBuffer` frames into `AVCaptureSession` (`AVCaptureVideoDataOutput`) and
       `AVCaptureVideoPreviewLayer`.
-    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|mag|steps|shake`
+    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|steps|shake`
       delivers live sensor samples and `UIEventSubtypeMotionShake`.
     - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
       `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
