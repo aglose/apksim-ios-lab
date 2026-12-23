@@ -11,18 +11,23 @@
   - (id)copyWithZone:(NSZone *)zone { return self; } \
   APX_PLIST_VALUE_BUT_COPY
 #define APX_PLIST_VALUE_BUT_COPY \
-  - (instancetype)initWithCoder:(NSCoder *)coder { \
+  -(instancetype)initWithCoder : (NSCoder *)coder { \
     NSSet *kinds = [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], \
                                          [NSDate class], [NSData class], nil]; \
     NSDictionary *d = [coder decodeObjectOfClasses:kinds forKey:@"value"]; \
     return d ? [self initWithApxPlist:d] : nil; \
   } \
-  - (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:[self _apxPlist] forKey:@"value"]; } \
-  - (BOOL)isEqual:(id)other { \
-    return other == self || ([other respondsToSelector:@selector(_apxPlist)] && [[self _apxPlist] isEqual:[other _apxPlist]]); \
+  -(void)encodeWithCoder : (NSCoder *)coder { \
+    [coder encodeObject:[self _apxPlist] forKey:@"value"]; \
   } \
-  - (NSUInteger)hash { return [self _apxPlist].hash; } \
-  - (NSString *)description { \
+  -(BOOL)isEqual : (id)other { \
+    return other == self || \
+           ([other respondsToSelector:@selector(_apxPlist)] && [[self _apxPlist] isEqual:[other _apxPlist]]); \
+  } \
+  -(NSUInteger)hash { \
+    return [self _apxPlist].hash; \
+  } \
+  -(NSString *)description { \
     return [NSString stringWithFormat:@"<%@: %p; %@>", NSStringFromClass([self class]), self, [self _apxPlist]]; \
   }
 
@@ -61,5 +66,6 @@
 @end
 
 // The banner at the top of the screen. `chosen` gets the action's identifier (and the text of a text input action).
-void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category, void (^chosen)(NSString *action, NSString *text));
+void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
+                   void (^chosen)(NSString *action, NSString *text));
 void ApxBannerWithdraw(NSArray<NSString *> *identifiers);  // nil: any

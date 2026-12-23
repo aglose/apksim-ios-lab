@@ -5,30 +5,44 @@
 #import "AudioFile_Private.h"
 
 #define K(type, name) type const name = @ #name;
-K(NSString *, AVFormatIDKey) K(NSString *, AVSampleRateKey) K(NSString *, AVLinearPCMBitDepthKey)
-K(NSString *, AVLinearPCMIsBigEndianKey) K(NSString *, AVLinearPCMIsFloatKey) K(NSString *, AVLinearPCMIsNonInterleaved)
-K(NSString *, AVEncoderAudioQualityKey) K(NSString *, AVEncoderBitRateKey) K(NSString *, AVNumberOfChannelsKey)
-K(AVAudioSessionCategory, AVAudioSessionCategoryAmbient) K(AVAudioSessionCategory, AVAudioSessionCategorySoloAmbient)
-K(AVAudioSessionCategory, AVAudioSessionCategoryPlayback) K(AVAudioSessionCategory, AVAudioSessionCategoryRecord)
-K(AVAudioSessionCategory, AVAudioSessionCategoryPlayAndRecord) K(AVAudioSessionCategory, AVAudioSessionCategoryMultiRoute)
-K(AVAudioSessionMode, AVAudioSessionModeDefault) K(AVAudioSessionMode, AVAudioSessionModeVoiceChat)
-K(AVAudioSessionMode, AVAudioSessionModeGameChat) K(AVAudioSessionMode, AVAudioSessionModeVideoRecording)
-K(AVAudioSessionMode, AVAudioSessionModeMeasurement) K(AVAudioSessionMode, AVAudioSessionModeMoviePlayback)
-K(AVAudioSessionMode, AVAudioSessionModeVideoChat) K(AVAudioSessionMode, AVAudioSessionModeSpokenAudio)
-K(AVAudioSessionMode, AVAudioSessionModeVoicePrompt)
-AVAudioSessionPort const AVAudioSessionPortBuiltInMic = @"MicrophoneBuiltIn", AVAudioSessionPortHeadsetMic = @"MicrophoneWired",
-    AVAudioSessionPortLineOut = @"LineOut", AVAudioSessionPortHeadphones = @"Headphones",
-    AVAudioSessionPortBluetoothA2DP = @"BluetoothA2DPOutput", AVAudioSessionPortBuiltInReceiver = @"Receiver",
-    AVAudioSessionPortBuiltInSpeaker = @"Speaker", AVAudioSessionPortHDMI = @"HDMIOutput", AVAudioSessionPortAirPlay = @"AirPlay",
-    AVAudioSessionPortBluetoothLE = @"BluetoothLE", AVAudioSessionPortBluetoothHFP = @"BluetoothHFP";
-K(NSNotificationName, AVAudioSessionInterruptionNotification) K(NSNotificationName, AVAudioSessionRouteChangeNotification)
-K(NSNotificationName, AVAudioSessionMediaServicesWereLostNotification)
-K(NSNotificationName, AVAudioSessionMediaServicesWereResetNotification)
-K(NSNotificationName, AVAudioSessionSilenceSecondaryAudioHintNotification)
-K(NSString *, AVAudioSessionInterruptionTypeKey) K(NSString *, AVAudioSessionInterruptionOptionKey)
-K(NSString *, AVAudioSessionRouteChangeReasonKey) K(NSString *, AVAudioSessionRouteChangePreviousRouteKey)
+K(NSString *, AVFormatIDKey)
+K(NSString *, AVSampleRateKey) K(NSString *, AVLinearPCMBitDepthKey) K(NSString *, AVLinearPCMIsBigEndianKey)
+    K(NSString *, AVLinearPCMIsFloatKey) K(NSString *, AVLinearPCMIsNonInterleaved)
+        K(NSString *, AVEncoderAudioQualityKey) K(NSString *, AVEncoderBitRateKey) K(NSString *, AVNumberOfChannelsKey)
+            K(AVAudioSessionCategory, AVAudioSessionCategoryAmbient)
+                K(AVAudioSessionCategory, AVAudioSessionCategorySoloAmbient)
+                    K(AVAudioSessionCategory, AVAudioSessionCategoryPlayback)
+                        K(AVAudioSessionCategory, AVAudioSessionCategoryRecord)
+                            K(AVAudioSessionCategory, AVAudioSessionCategoryPlayAndRecord)
+                                K(AVAudioSessionCategory, AVAudioSessionCategoryMultiRoute)
+                                    K(AVAudioSessionMode, AVAudioSessionModeDefault)
+                                        K(AVAudioSessionMode, AVAudioSessionModeVoiceChat)
+                                            K(AVAudioSessionMode, AVAudioSessionModeGameChat)
+                                                K(AVAudioSessionMode, AVAudioSessionModeVideoRecording)
+                                                    K(AVAudioSessionMode, AVAudioSessionModeMeasurement)
+                                                        K(AVAudioSessionMode, AVAudioSessionModeMoviePlayback)
+                                                            K(AVAudioSessionMode, AVAudioSessionModeVideoChat)
+                                                                K(AVAudioSessionMode, AVAudioSessionModeSpokenAudio)
+                                                                    K(AVAudioSessionMode,
+                                                                      AVAudioSessionModeVoicePrompt) AVAudioSessionPort
+    const AVAudioSessionPortBuiltInMic = @"MicrophoneBuiltIn",
+          AVAudioSessionPortHeadsetMic = @"MicrophoneWired", AVAudioSessionPortLineOut = @"LineOut",
+          AVAudioSessionPortHeadphones = @"Headphones", AVAudioSessionPortBluetoothA2DP = @"BluetoothA2DPOutput",
+          AVAudioSessionPortBuiltInReceiver = @"Receiver", AVAudioSessionPortBuiltInSpeaker = @"Speaker",
+          AVAudioSessionPortHDMI = @"HDMIOutput", AVAudioSessionPortAirPlay = @"AirPlay",
+          AVAudioSessionPortBluetoothLE = @"BluetoothLE", AVAudioSessionPortBluetoothHFP = @"BluetoothHFP";
+K(NSNotificationName, AVAudioSessionInterruptionNotification)
+K(NSNotificationName, AVAudioSessionRouteChangeNotification)
+    K(NSNotificationName, AVAudioSessionMediaServicesWereLostNotification)
+        K(NSNotificationName, AVAudioSessionMediaServicesWereResetNotification)
+            K(NSNotificationName, AVAudioSessionSilenceSecondaryAudioHintNotification)
+                K(NSString *, AVAudioSessionInterruptionTypeKey) K(NSString *, AVAudioSessionInterruptionOptionKey)
+                    K(NSString *, AVAudioSessionRouteChangeReasonKey)
+                        K(NSString *, AVAudioSessionRouteChangePreviousRouteKey)
 
-static NSError *failure(OSStatus code) { return [NSError errorWithDomain:NSOSStatusErrorDomain code:code userInfo:nil]; }
+                            static NSError *failure(OSStatus code) {
+  return [NSError errorWithDomain:NSOSStatusErrorDomain code:code userInfo:nil];
+}
 
 // ---- AVAudioSession ----
 @implementation AVAudioSessionPortDescription
@@ -71,12 +85,18 @@ static NSError *failure(OSStatus code) { return [NSError errorWithDomain:NSOSSta
             AVAudioSessionCategoryRecord, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute ];
 }
 - (NSArray *)availableModes {
-  return @[ AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat, AVAudioSessionModeGameChat, AVAudioSessionModeVideoRecording,
-            AVAudioSessionModeMeasurement, AVAudioSessionModeMoviePlayback, AVAudioSessionModeVideoChat,
-            AVAudioSessionModeSpokenAudio, AVAudioSessionModeVoicePrompt ];
+  return @[
+    AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat, AVAudioSessionModeGameChat,
+    AVAudioSessionModeVideoRecording, AVAudioSessionModeMeasurement, AVAudioSessionModeMoviePlayback,
+    AVAudioSessionModeVideoChat, AVAudioSessionModeSpokenAudio, AVAudioSessionModeVoicePrompt
+  ];
 }
-- (BOOL)setCategory:(AVAudioSessionCategory)c error:(NSError **)error { return [self setCategory:c mode:_mode options:0 error:error]; }
-- (BOOL)setCategory:(AVAudioSessionCategory)c withOptions:(AVAudioSessionCategoryOptions)options error:(NSError **)error {
+- (BOOL)setCategory:(AVAudioSessionCategory)c error:(NSError **)error {
+  return [self setCategory:c mode:_mode options:0 error:error];
+}
+- (BOOL)setCategory:(AVAudioSessionCategory)c
+        withOptions:(AVAudioSessionCategoryOptions)options
+              error:(NSError **)error {
   return [self setCategory:c mode:_mode options:options error:error];
 }
 - (BOOL)setCategory:(AVAudioSessionCategory)category
@@ -84,11 +104,15 @@ static NSError *failure(OSStatus code) { return [NSError errorWithDomain:NSOSSta
             options:(AVAudioSessionCategoryOptions)options
               error:(NSError **)error {
   // Sharing with other apps is for categories that would silence them; the speaker, for one that uses the receiver.
-  NSArray *mixing = @[ AVAudioSessionCategoryPlayback, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute ];
-  BOOL fine = [self.availableCategories containsObject:category ?: @""] && [self.availableModes containsObject:mode ?: @""];
-  if ((options & AVAudioSessionCategoryOptionDefaultToSpeaker) && ![category isEqual:AVAudioSessionCategoryPlayAndRecord]) fine = NO;
-  if ((options & AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers) && ![mixing containsObject:category ?: @""] &&
-      ![category isEqual:AVAudioSessionCategoryAmbient])
+  NSArray *mixing =
+      @[ AVAudioSessionCategoryPlayback, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute ];
+  BOOL fine =
+      [self.availableCategories containsObject:category ?: @""] && [self.availableModes containsObject:mode ?: @""];
+  if ((options & AVAudioSessionCategoryOptionDefaultToSpeaker) &&
+      ![category isEqual:AVAudioSessionCategoryPlayAndRecord])
+    fine = NO;
+  if ((options & AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers) &&
+      ![mixing containsObject:category ?: @""] && ![category isEqual:AVAudioSessionCategoryAmbient])
     fine = NO;
   if (error) *error = fine ? nil : failure(-50);
   if (!fine) return NO;
@@ -242,7 +266,8 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
     _end = nil;
   }
   id<AVAudioPlayerDelegate> d = _delegate;
-  if ([d respondsToSelector:@selector(audioPlayerDidFinishPlaying:successfully:)]) [d audioPlayerDidFinishPlaying:self successfully:YES];
+  if ([d respondsToSelector:@selector(audioPlayerDidFinishPlaying:successfully:)])
+    [d audioPlayerDidFinishPlaying:self successfully:YES];
 }
 - (BOOL)prepareToPlay { return YES; }
 - (BOOL)play { return [self playAtTime:apx_now()]; }
@@ -306,13 +331,15 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
 @end
 
 // ---- Speech ----
-const float AVSpeechUtteranceMinimumSpeechRate = 0, AVSpeechUtteranceMaximumSpeechRate = 1, AVSpeechUtteranceDefaultSpeechRate = 0.5;
+const float AVSpeechUtteranceMinimumSpeechRate = 0, AVSpeechUtteranceMaximumSpeechRate = 1,
+            AVSpeechUtteranceDefaultSpeechRate = 0.5;
 NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.Alex";
 @implementation AVSpeechSynthesisVoice
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_identifier forKey:@"identifier"]; }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  return (id)[AVSpeechSynthesisVoice voiceWithIdentifier:[c decodeObjectOfClass:[NSString class] forKey:@"identifier"] ?: @""];
+  return (id)
+      [AVSpeechSynthesisVoice voiceWithIdentifier:[c decodeObjectOfClass:[NSString class] forKey:@"identifier"] ?: @""];
 }
 - (instancetype)initApxLanguage:(NSString *)language name:(NSString *)name {
   if ((self = [super init])) {
@@ -327,12 +354,15 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   static NSArray *all;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    NSArray *names = @[ @"ar-001 Maged", @"cs-CZ Zuzana", @"da-DK Sara", @"de-DE Anna", @"el-GR Melina", @"en-AU Karen", @"en-GB Daniel",
-                        @"en-IE Moira", @"en-IN Rishi", @"en-US Samantha", @"en-ZA Tessa", @"es-ES Mónica", @"es-MX Paulina",
-                        @"fi-FI Satu", @"fr-CA Amélie", @"fr-FR Thomas", @"he-IL Carmit", @"hi-IN Lekha", @"hu-HU Mariska",
-                        @"id-ID Damayanti", @"it-IT Alice", @"ja-JP Kyoko", @"ko-KR Yuna", @"nb-NO Nora", @"nl-BE Ellen",
-                        @"nl-NL Xander", @"pl-PL Zosia", @"pt-BR Luciana", @"pt-PT Joana", @"ro-RO Ioana", @"ru-RU Milena",
-                        @"sk-SK Laura", @"sv-SE Alva", @"th-TH Kanya", @"tr-TR Yelda", @"zh-CN Tingting", @"zh-HK Sinji", @"zh-TW Meijia" ];
+    NSArray *names = @[
+      @"ar-001 Maged",  @"cs-CZ Zuzana",    @"da-DK Sara",   @"de-DE Anna",     @"el-GR Melina", @"en-AU Karen",
+      @"en-GB Daniel",  @"en-IE Moira",     @"en-IN Rishi",  @"en-US Samantha", @"en-ZA Tessa",  @"es-ES Mónica",
+      @"es-MX Paulina", @"fi-FI Satu",      @"fr-CA Amélie", @"fr-FR Thomas",   @"he-IL Carmit", @"hi-IN Lekha",
+      @"hu-HU Mariska", @"id-ID Damayanti", @"it-IT Alice",  @"ja-JP Kyoko",    @"ko-KR Yuna",   @"nb-NO Nora",
+      @"nl-BE Ellen",   @"nl-NL Xander",    @"pl-PL Zosia",  @"pt-BR Luciana",  @"pt-PT Joana",  @"ro-RO Ioana",
+      @"ru-RU Milena",  @"sk-SK Laura",     @"sv-SE Alva",   @"th-TH Kanya",    @"tr-TR Yelda",  @"zh-CN Tingting",
+      @"zh-HK Sinji",   @"zh-TW Meijia"
+    ];
     NSMutableArray *voices = [NSMutableArray array];
     for (NSString *one in names) {
       NSArray *pair = [one componentsSeparatedByString:@" "];
@@ -349,11 +379,13 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
 }
 + (AVSpeechSynthesisVoice *)voiceWithLanguage:(NSString *)code {
   if (!code) code = [self currentLanguageCode];
-  NSDictionary *usual = @{@"en" : @"en-US", @"es" : @"es-ES", @"fr" : @"fr-FR", @"nl" : @"nl-NL", @"pt" : @"pt-BR", @"zh" : @"zh-CN"};
+  NSDictionary *usual =
+      @{@"en" : @"en-US", @"es" : @"es-ES", @"fr" : @"fr-FR", @"nl" : @"nl-NL", @"pt" : @"pt-BR", @"zh" : @"zh-CN"};
   code = [usual[code] ?: code stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
   for (AVSpeechSynthesisVoice *v in [self speechVoices]) if ([v.language isEqualToString:code]) return v;
   if (code.length == 2)
-    for (AVSpeechSynthesisVoice *v in [self speechVoices]) if ([v.language hasPrefix:[code stringByAppendingString:@"-"]]) return v;
+    for (AVSpeechSynthesisVoice *v in [self speechVoices])
+      if ([v.language hasPrefix:[code stringByAppendingString:@"-"]]) return v;
   return nil;
 }
 + (AVSpeechSynthesisVoice *)voiceWithIdentifier:(NSString *)identifier {
@@ -363,7 +395,9 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
 @end
 @implementation AVSpeechUtterance
 + (instancetype)speechUtteranceWithString:(NSString *)s { return [[self alloc] initWithString:s]; }
-+ (instancetype)speechUtteranceWithAttributedString:(NSAttributedString *)s { return [[self alloc] initWithAttributedString:s]; }
++ (instancetype)speechUtteranceWithAttributedString:(NSAttributedString *)s {
+  return [[self alloc] initWithAttributedString:s];
+}
 - (instancetype)initWithAttributedString:(NSAttributedString *)s {
   if ((self = [self initWithString:s.string])) _attributedSpeechString = [s copy];
   return self;
@@ -442,7 +476,9 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   AVSpeechUtterance *u = _queue[0];
   NSMutableArray *words = [NSMutableArray array];
   [u.speechString enumerateSubstringsInRange:NSMakeRange(0, u.speechString.length) options:NSStringEnumerationByWords
-                                  usingBlock:^(NSString *s, NSRange r, NSRange all, BOOL *stop) { [words addObject:[NSValue valueWithRange:r]]; }];
+                                  usingBlock:^(NSString *s, NSRange r, NSRange all, BOOL *stop) {
+                                    [words addObject:[NSValue valueWithRange:r]];
+                                  }];
   _words = words;
   _word = 0;
   TELL(speechSynthesizer:didStartSpeechUtterance:, speechSynthesizer:self didStartSpeechUtterance:u);
@@ -460,7 +496,10 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
     return;
   }
   NSRange r = _words[_word++].rangeValue;
-  TELL(speechSynthesizer:willSpeakRangeOfSpeechString:utterance:, speechSynthesizer:self willSpeakRangeOfSpeechString:r utterance:u);
+  TELL(speechSynthesizer:willSpeakRangeOfSpeechString:utterance:, speechSynthesizer
+       : self willSpeakRangeOfSpeechString
+       : r utterance
+       : u);
   if (_queue.firstObject != u || _paused) return;  // the delegate stopped it
   // At the default rate a voice says about 170 words a minute, longer ones more slowly.
   double pace = pow(4, 2 * (MIN(1, MAX(0, u.rate)) - AVSpeechUtteranceDefaultSpeechRate));
@@ -483,7 +522,8 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
   NSArray *all = _queue;
   _queue = [NSMutableArray array];
   ApxOnMain(^{
-    for (AVSpeechUtterance *u in all) TELL(speechSynthesizer:didCancelSpeechUtterance:, speechSynthesizer:self didCancelSpeechUtterance:u);
+    for (AVSpeechUtterance *u in all)
+      TELL(speechSynthesizer:didCancelSpeechUtterance:, speechSynthesizer : self didCancelSpeechUtterance : u);
   });
   return YES;
 }

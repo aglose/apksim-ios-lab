@@ -93,6 +93,7 @@ CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a, CALayer *layer) 
     a.fillMode = kCAFillModeBoth;
   } else if (s->_delay > 0) {
     a.beginTime = layerNow(layer) + s->_delay;
+    a->_apxDelay = s->_delay;
     a.fillMode = kCAFillModeBoth;
   }
   a.repeatCount = s->_repeatCount;
@@ -120,6 +121,7 @@ static CAAnimation *keyframe(ApxAnimState *s, CABasicAnimation *a, NSString *key
   g.timingFunction = s->_curve;
   if (s->_delay > 0) {
     g.beginTime = layerNow(layer) + s->_delay;
+    g->_apxDelay = s->_delay;
     g.fillMode = kCAFillModeBoth;
   }
   g.repeatCount = s->_repeatCount;
@@ -341,6 +343,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
   t.timingFunction = s->_curve;
   if (s->_delay > 0) {
     t.beginTime = layerNow(view->_layer) + s->_delay;
+    t->_apxDelay = s->_delay;
     t.fillMode = kCAFillModeBoth;
   }
   t->_apxTouchThrough = (s->_options & UIViewAnimationOptionAllowUserInteraction) != 0;

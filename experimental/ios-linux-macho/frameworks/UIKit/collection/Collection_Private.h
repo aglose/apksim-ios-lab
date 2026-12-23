@@ -11,8 +11,8 @@
   CGPoint _offset;
   int _paging;        // UICollectionLayoutSectionOrthogonalScrollingBehavior
   NSArray<NSNumber *> *_stops;  // offsets where groups begin, for the behaviours that stop there
-  double _groupLength;
-  BOOL _down, _bounces;
+  double _rate;
+  BOOL _down, _bounces, _always;  // _always: also when everything fits
 }
 @end
 
@@ -51,7 +51,7 @@
 
 @interface UICollectionViewLayoutInvalidationContext () {
  @package
-  BOOL _everything, _counts;
+  BOOL _everything, _counts, _light;  // _light: only what depends on the offset, or sizes the layout knows already
   NSMutableArray<NSIndexPath *> *_items;
   NSMutableDictionary<NSString *, NSMutableArray<NSIndexPath *> *> *_supplementary, *_decorations;
   NSArray<NSIndexPath *> *_movingFrom, *_movingTo;
@@ -71,6 +71,7 @@
   __unsafe_unretained UICollectionView *_collection;
   NSMutableDictionary<NSString *, id> *_registered;  // decoration views: class or nib
   NSMutableDictionary<id, NSValue *> *_measured;     // element key: size its view asked for
+  CGPoint _shift;  // set while preparing: how far to scroll so that what is in sight stays where it is
 }
 - (BOOL)_apxAsksViews:(UICollectionViewLayoutAttributes *)attributes;  // for the size they prefer
 - (void)_apxDataChanged:(ApxListUpdates *)updates;  // index paths mean something else now; nil: nothing is known
@@ -95,6 +96,10 @@
 @end
 @interface UICollectionViewCell ()
 - (void)_apxSetShift:(double)shift actions:(ApxSwipeActions *)actions;
+- (void)_apxSetExpanded:(BOOL)expanded;  // its item in an outline
+@end
+@interface UICollectionViewDiffableDataSource (ApxOutline)
+- (BOOL)_apxToggle:(NSIndexPath *)path;  // expands or collapses an item; NO when it is in no outline
 @end
 
 @interface UICollectionViewCellRegistration ()

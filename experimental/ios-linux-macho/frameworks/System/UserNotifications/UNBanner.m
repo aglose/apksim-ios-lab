@@ -93,7 +93,8 @@ static UILabel *label(NSString *text, UIFont *font, UIColor *color, NSInteger li
       [_panel addSubview:line];
       UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
       [b setTitle:a.title forState:UIControlStateNormal];
-      if (a.options & UNNotificationActionOptionDestructive) [b setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
+      if (a.options & UNNotificationActionOptionDestructive)
+        [b setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
       b.frame = CGRectMake(0, y, width, 48);
       b.tag = [_category.actions indexOfObjectIdenticalTo:a];
       [b addTarget:self action:@selector(_apxAction:) forControlEvents:UIControlEventTouchUpInside];
@@ -103,7 +104,8 @@ static UILabel *label(NSString *text, UIFont *font, UIColor *color, NSInteger li
   }
   if (_reply) {
     UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
-    [send setTitle:_reply.textInputButtonTitle.length ? _reply.textInputButtonTitle : @"Send" forState:UIControlStateNormal];
+    [send setTitle:_reply.textInputButtonTitle.length ? _reply.textInputButtonTitle : @"Send"
+          forState:UIControlStateNormal];
     [send sizeToFit];
     double w = send.bounds.size.width + 16;
     send.frame = CGRectMake(width - w - 6, y, w, 36);
@@ -164,10 +166,12 @@ void ApxBannerWithdraw(NSArray<NSString *> *identifiers) {
   ApxBannerWindow *old = gWindow;
   gWindow = nil;
   old.userInteractionEnabled = NO;
-  [UIView animateWithDuration:0.25 animations:^{ old.transform = CGAffineTransformMakeTranslation(0, -CGRectGetMaxY(old.frame)); }
-                   completion:^(BOOL finished) { old.hidden = YES; }];
+  [UIView animateWithDuration:0.25
+      animations:^{ old.transform = CGAffineTransformMakeTranslation(0, -CGRectGetMaxY(old.frame)); }
+      completion:^(BOOL finished) { old.hidden = YES; }];
 }
-void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category, void (^chosen)(NSString *, NSString *)) {
+void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
+                   void (^chosen)(NSString *, NSString *)) {
   [gTimer invalidate];
   gWindow.hidden = YES;  // a new one takes the old one's place
   ApxBannerController *c = [ApxBannerController new];

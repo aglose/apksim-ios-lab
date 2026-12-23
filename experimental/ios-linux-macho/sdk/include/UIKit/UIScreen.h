@@ -26,6 +26,7 @@ typedef NS_ENUM(NSInteger, UIScreenOverscanCompensation) {
 @property(readonly, nonatomic) id<UICoordinateSpace> coordinateSpace;
 @property(readonly, nonatomic) id<UICoordinateSpace> fixedCoordinateSpace;
 @property(nonatomic, readonly) NSInteger maximumFramesPerSecond;
+@property(nonatomic, readonly) CGFloat potentialEDRHeadroom, currentEDRHeadroom;  // 1: no extended range
 - (CADisplayLink *)displayLinkWithTarget:(id)target selector:(SEL)sel;
 - (UIView *)snapshotViewAfterScreenUpdates:(BOOL)afterUpdates;
 @end

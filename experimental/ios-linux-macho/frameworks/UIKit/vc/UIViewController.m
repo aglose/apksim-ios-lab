@@ -313,8 +313,19 @@ void apx_vc_status_bar_changed(void) {}
 - (CGSize)sizeForChildContentContainer:(id<UIContentContainer>)container withParentContainerSize:(CGSize)size {
   return size;
 }
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration {}
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)to duration:(NSTimeInterval)duration {}
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)from {}
 - (void)viewWillTransitionToSize:(CGSize)size
        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  ApxTransition *turn = [(id)coordinator isKindOfClass:[ApxTransition class]] ? (ApxTransition *)coordinator : nil;
+  if (turn.turnsTo) {
+    UIInterfaceOrientation to = turn.turnsTo, from = turn.turnsFrom;
+    [self willRotateToInterfaceOrientation:to duration:turn.duration];
+    [turn animateAlongsideTransition:^(id context) {
+      [self willAnimateRotationToInterfaceOrientation:to duration:turn.duration];
+    } completion:^(id context) { [self didRotateFromInterfaceOrientation:from]; }];
+  }
   for (UIViewController *child in _children) {
     CGSize old = child->_view ? child->_view.bounds.size : CGSizeZero, now = [self sizeForChildContentContainer:child
                                                                                         withParentContainerSize:size];
@@ -404,7 +415,7 @@ void apx_vc_status_bar_changed(void) {}
   [self _apxUpdateEditButton];
 }
 - (void)_apxUpdateEditButton {
-  _editButton.title = _editing ? @"Done" : @"Edit";
+  _editButton.title = apx_kit_string(_editing ? @"Done" : @"Edit");
   _editButton.style = _editing ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 }
 - (UIBarButtonItem *)editButtonItem {

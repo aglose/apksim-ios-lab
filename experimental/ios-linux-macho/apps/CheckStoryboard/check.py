@@ -1,5 +1,7 @@
-"""A storyboard app: launch from UIMainStoryboardFile, prototype and fixed cells, segues of every kind, unwinding, embedding,
-outlets, actions, gestures, runtime attributes, size classes, plain nibs, and texts translated by .strings files."""
+"""A storyboard app: launch from UIMainStoryboardFile, prototype and fixed cells, segues of every kind, unwinding,
+embedding, outlets, actions, gestures, runtime attributes, size classes, plain nibs, and texts translated by .strings
+files."""
+
 import re
 ARGS = ["--locale", "en_US"]
 
@@ -17,6 +19,10 @@ def check(app):
     app.shot("trip")
     title, box = app.find("Oslo").rect, app.find("Map of Oslo").rect
     app.expect(box[1] > title[1], f"the embedded map is below the title: {title} {box}")
+    scale = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
+    app.expect(title[0] == 20 * scale, f"the title is 20 points inside the safe area: {title}")
+    hint = app.find("Pack light").rect
+    app.expect(hint[0] == 16 * scale, f"the hint is at the margin of a controller's view, 16 points: {hint}")
     app.tap_text("Forbidden")
     app.wait_text("No, thanks")
     app.tap_text("Card")
@@ -32,7 +38,9 @@ def check(app):
     app.wait_text("Lisbon")
 
     # A bar button's segue to a sheet, and unwinding from it.
-    add = app.wait_for("the add button", lambda: next((n for n in app.nodes() if n.desc == "Add" or n.text == "Add"), None))
+    add = app.wait_for(
+        "the add button", lambda: next((n for n in app.nodes() if n.desc == "Add" or n.text == "Add"), None)
+    )
     app.tap_node(add)
     app.wait_text("Save")
     app.type("Rome")
@@ -51,9 +59,16 @@ def check(app):
     app.shot("controls")
     rank = app.wait_text("Rank")
     app.expect(rank.id == "rank", f"the identifier of the badge: {rank}")
-    scale = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
     size = ((rank.rect[2] - rank.rect[0]) / scale, (rank.rect[3] - rank.rect[1]) / scale)
     app.expect(size == (120, 60), f"the badge's size: {size}")
+    app.cmd("rotate left")
+    app.settle()
+    turned = app.wait_text("Rank").rect
+    app.shot("controls-turned")
+    app.expect(turned[3] - turned[1] == 40 * scale, f"the badge in a landscape window, compact both ways: {turned}")
+    app.cmd("rotate portrait")
+    app.settle()
+    app.expect(app.wait_text("Rank").rect == rank.rect, f"the badge after turning back: {app.find('Rank').rect}")
     toggle = next(n for n in app.nodes() if "witch" in n.role)
     app.tap_node(toggle)
     app.wait_text("switch off")
@@ -64,6 +79,20 @@ def check(app):
     app.cmd(f"tap {x} {y}")
     app.settle()
     app.wait_text("2 taps")
+
+    # A collection view from the storyboard: its layout, a cell, a header, the segue of a cell; a text view and a
+    # picker.
+    app.tap_text("Photos")
+    app.wait_text("This week")
+    app.wait_text("Older")
+    app.shot("photos")
+    a, b, d = (next(n for n in app.nodes() if n.text == t).rect for t in "ABD")
+    step = ((b[0] - a[0]) / scale, (d[1] - a[1]) / scale)
+    app.expect(a[0] == 16 * scale and step == (130.5, 112), f"the flow layout of the storyboard: {a} {b} {d}")
+    app.tap_text("B")
+    app.wait_text("Photo B")
+    app.wait_text("Written in the storyboard, fixed, capitals 2")
+    app.shot("note")
 
     # A table whose rows are in the storyboard, a view from a nib, a controller from its own nib.
     app.tap_text("Settings")

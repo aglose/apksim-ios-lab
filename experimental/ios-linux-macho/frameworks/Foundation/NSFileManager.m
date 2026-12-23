@@ -348,6 +348,7 @@ static int remove_all(NSString *path) {
   return APXStringUTF8(s, n) ?: @"";
 }
 
+- (NSURL *)temporaryDirectory { return [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]; }
 - (NSArray *)URLsForDirectory:(NSSearchPathDirectory)dir inDomains:(NSSearchPathDomainMask)mask {
   NSMutableArray *a = [NSMutableArray array];
   for (NSString *p in NSSearchPathForDirectoriesInDomains(dir, mask, YES))

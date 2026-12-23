@@ -1,4 +1,5 @@
 #import "UIImage_Private.h"
+#import <CoreImage/CoreImage.h>
 #import <UIKit/UIGraphicsImageRenderer.h>
 #import <UIKit/UIScreen.h>
 #import <UIKit/UITraitCollection.h>
@@ -10,6 +11,7 @@
 
 @interface UIImage () {
   CGImageRef _cg;
+  CIImage *_ci;  // then _cg is what it looks like, and not for the app
   NSString *_symbol;  // drawn again when the configuration changes
   UIImageConfiguration *_configuration;
   BOOL _hasRenderingMode, _flips;
@@ -48,6 +50,17 @@
 }
 - (instancetype)initWithCGImage:(CGImageRef)cg {
   return [self initWithCGImage:cg scale:1 orientation:UIImageOrientationUp];
+}
+- (instancetype)initWithCIImage:(CIImage *)ci scale:(CGFloat)scale orientation:(UIImageOrientation)orientation {
+  CGImageRef cg = ci ? [[CIContext context] createCGImage:ci fromRect:ci.extent] : NULL;
+  if ((self = [self initWithCGImage:cg scale:scale orientation:orientation])) _ci = ci;
+  CGImageRelease(cg);
+  return self;
+}
+- (instancetype)initWithCIImage:(CIImage *)ci { return [self initWithCIImage:ci scale:1 orientation:UIImageOrientationUp]; }
++ (UIImage *)imageWithCIImage:(CIImage *)ci { return [[self alloc] initWithCIImage:ci]; }
++ (UIImage *)imageWithCIImage:(CIImage *)ci scale:(CGFloat)scale orientation:(UIImageOrientation)orientation {
+  return [[self alloc] initWithCIImage:ci scale:scale orientation:orientation];
 }
 - (instancetype)initWithData:(NSData *)data scale:(CGFloat)scale {
   static const UIImageOrientation turns[] = {UIImageOrientationUp,
@@ -237,7 +250,9 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
 
 // ---- Properties ----
 
-- (CGImageRef)CGImage { return _cg ? (CGImageRef)CFAutorelease(CGImageRetain(_cg)) : NULL; }
+- (CIImage *)CIImage { return _ci; }
+- (CGImageRef)_apxPixels { return _cg; }
+- (CGImageRef)CGImage { return _cg && !_ci ? (CGImageRef)CFAutorelease(CGImageRetain(_cg)) : NULL; }
 static bool aside(UIImageOrientation o) {
   return o == UIImageOrientationLeft || o == UIImageOrientationRight || o == UIImageOrientationLeftMirrored ||
          o == UIImageOrientationRightMirrored;
@@ -260,6 +275,7 @@ static bool aside(UIImageOrientation o) {
   f.opaque = _cg && (a == kCGImageAlphaNone || a == kCGImageAlphaNoneSkipFirst || a == kCGImageAlphaNoneSkipLast);
   return f;
 }
+- (BOOL)isHighDynamicRange { return NO; }
 - (BOOL)flipsForRightToLeftLayoutDirection { return _flips; }
 - (CGFloat)baselineOffsetFromBottom { return _baseline; }
 - (BOOL)hasBaseline { return _hasBaseline; }
@@ -273,6 +289,7 @@ static bool aside(UIImageOrientation o) {
 - (UIImage *)twin_ {
   UIImage *i = [[UIImage alloc] init];
   i->_cg = CGImageRetain(_cg);
+  i->_ci = _ci;
   i->_symbol = _symbol;
   i->_configuration = _configuration;
   i->_scale = _scale;
@@ -570,6 +587,7 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image draw_:rec
                          scale:[coder decodeDoubleForKey:@"UIScale"]
                    orientation:turn >= 0 && turn < 8 ? turn : 0];
   CGImageRelease(cg);
+  if (!self) return nil;
   _renderingMode = [coder decodeIntegerForKey:@"UIRenderingMode"];
   return self;
 }
@@ -741,4 +759,11 @@ WITHOUT(configurationWithoutPointSizeAndWeight, (c->_pointSize = 0, c->_weight =
 }
 - (BOOL)isEqual:(id)o { return o == self || [self isEqualToConfiguration:o]; }
 - (NSUInteger)hash { return (NSUInteger)(_pointSize * 16) ^ (NSUInteger)_weight << 8 ^ (NSUInteger)_scale << 16; }
+@end
+
+@implementation CIImage (UIKitAdditions)
+- (instancetype)initWithImage:(UIImage *)image { return [self initWithImage:image options:nil]; }
+- (instancetype)initWithImage:(UIImage *)image options:(NSDictionary *)options {
+  return image.CIImage ? (id)image.CIImage : [self initWithCGImage:image.CGImage options:options];
+}
 @end

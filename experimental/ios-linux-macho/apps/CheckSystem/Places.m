@@ -6,7 +6,8 @@
 #import <arpa/inet.h>
 
 static double metres(double a, double b, double c, double d) {
-  return [[[CLLocation alloc] initWithLatitude:a longitude:b] distanceFromLocation:[[CLLocation alloc] initWithLatitude:c longitude:d]];
+  return [[[CLLocation alloc] initWithLatitude:a longitude:b]
+      distanceFromLocation:[[CLLocation alloc] initWithLatitude:c longitude:d]];
 }
 void check_location(void) {
   // On WGS 84: Vincenty's own example (Flinders Peak to Buninyon), a degree along the equator and one along a meridian.
@@ -24,14 +25,19 @@ void check_location(void) {
   NEAR(l.speed, -1, 0);
   CHECK([l.description hasPrefix:@"<+1.50000000,-2.50000000> +/- 0.00m (speed -1.00 mps / course -1.00) @ "]);
   CLLocation *back = [NSKeyedUnarchiver unarchivedObjectOfClass:[CLLocation class]
-                                                       fromData:[NSKeyedArchiver archivedDataWithRootObject:l requiringSecureCoding:YES error:NULL]
+                                                       fromData:[NSKeyedArchiver archivedDataWithRootObject:l
+                                                                                      requiringSecureCoding:YES
+                                                                                                      error:NULL]
                                                           error:NULL];
   NEAR(back.coordinate.longitude, -2.5, 0);
   SAME(back.timestamp, l.timestamp);
-  CLCircularRegion *r = [[CLCircularRegion alloc] initWithCenter:CLLocationCoordinate2DMake(0, 0) radius:120000 identifier:@"home"];
-  CHECK([r containsCoordinate:CLLocationCoordinate2DMake(1, 0)] && ![r containsCoordinate:CLLocationCoordinate2DMake(1, 1)]);
+  CLCircularRegion *r = [[CLCircularRegion alloc] initWithCenter:CLLocationCoordinate2DMake(0, 0) radius:120000
+                                                      identifier:@"home"];
+  CHECK([r containsCoordinate:CLLocationCoordinate2DMake(1, 0)] &&
+        ![r containsCoordinate:CLLocationCoordinate2DMake(1, 1)]);
   __block NSError *error = nil;
-  [[CLGeocoder new] geocodeAddressString:@"1 Main Street" completionHandler:^(NSArray *marks, NSError *e) { error = e; }];
+  [[CLGeocoder new] geocodeAddressString:@"1 Main Street"
+                       completionHandler:^(NSArray *marks, NSError *e) { error = e; }];
   WAIT(error);
   SAME(error.domain, kCLErrorDomain);
   INT(error.code, kCLErrorNetwork);

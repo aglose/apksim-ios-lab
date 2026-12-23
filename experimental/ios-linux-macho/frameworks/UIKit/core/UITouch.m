@@ -260,10 +260,13 @@ static BOOL blocked(UITouch *t, UITouchPhase phase) {
 }
 static void tellView(UIView *view, UITouchPhase phase, NSSet *touches) {
   UITouchPhase before[16];
+  CGPoint at[16];
   int n = 0;
   for (UITouch *t in touches) {
-    if (n < 16) before[n++] = t->_phase;
+    if (n < 16) before[n] = t->_phase, at[n++] = t->_at;
     t->_phase = phase;
+    // A start that was held back is told where the finger went down; a move tells where it is now.
+    if (phase == UITouchPhaseBegan) t->_at = t->_before = t->_downAt;
   }
   switch (phase) {
     case UITouchPhaseBegan: [view touchesBegan:touches withEvent:gEvent]; break;
@@ -273,7 +276,7 @@ static void tellView(UIView *view, UITouchPhase phase, NSSet *touches) {
   }
   n = 0;
   for (UITouch *t in touches) {
-    if (n < 16) t->_phase = before[n++];
+    if (n < 16) t->_phase = before[n], t->_at = at[n], n++;
   }
 }
 static void flushViews(void) {

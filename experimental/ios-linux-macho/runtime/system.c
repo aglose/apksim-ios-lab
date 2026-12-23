@@ -1,5 +1,5 @@
-// The rest of libSystem that apps import: Darwin-only string functions, locales, regular expressions, extended attributes,
-// file systems, limits, signals, Mach calls, sections of the images, malloc zones, signposts. See libc.c for the rules.
+// The rest of libSystem that apps import: Darwin-only string functions, regular expressions, extended attributes,
+// file systems, limits, signals, Mach calls, sections of the images, malloc zones, signposts. Locales are in cxx.c. See libc.c for the rules.
 #undef _FORTIFY_SOURCE
 #include "host.h"
 
@@ -8,7 +8,6 @@
 #include <iconv.h>
 #include <inttypes.h>
 #include <libgen.h>
-#include <locale.h>
 #include <malloc.h>
 #include <math.h>
 #include <regex.h>
@@ -26,8 +25,6 @@
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
-#include <wchar.h>
-#include <wctype.h>
 
 int apx_to_darwin(int e);
 int sh_vformat(char **out, const char *fmt, char *ap);
@@ -98,18 +95,6 @@ static int mergesort(void *base, size_t n, size_t size, int (*compare)(const voi
   return 0;
 }
 static int heapsort(void *base, size_t n, size_t size, int (*compare)(const void *, const void *)) { qsort(base, n, size, compare); return 0; }
-
-// ---- Locales: an iPhone's processes run in "C" until the app asks for another ----
-static locale_t c_locale;
-static locale_t locale_of(void *l) { return !l || l == LC_GLOBAL_LOCALE ? c_locale : l; }
-static double sh_atof_l(const char *s, void *l) { return strtod_l(s, NULL, locale_of(l)); }
-static long sh_strtol_l(const char *s, char **e, int base, void *l) { return strtol_l(s, e, base, locale_of(l)); }
-static unsigned long sh_strtoul_l(const char *s, char **e, int base, void *l) { return strtoul_l(s, e, base, locale_of(l)); }
-static char *sh_strptime_l(const char *s, const char *f, struct tm *t, void *l) { (void)l; return strptime(s, f, t); }
-static int sh_strcasecmp_l(const char *a, const char *b, void *l) { return strcasecmp_l(a, b, locale_of(l)); }
-static int sh_strncasecmp_l(const char *a, const char *b, size_t n, void *l) { return strncasecmp_l(a, b, n, locale_of(l)); }
-static int sh_tolower_l(int c, void *l) { (void)l; return c >= 'A' && c <= 'Z' ? c + 32 : c; }
-static int sh_toupper_l(int c, void *l) { (void)l; return c >= 'a' && c <= 'z' ? c - 32 : c; }
 
 // ---- Regular expressions: Darwin's regex_t is smaller, its offsets are 64 bits wide, two flags are swapped ----
 typedef struct { int magic; size_t nsub; const char *end; regex_t *re; } DarwinRegex;
@@ -210,6 +195,19 @@ static const char *sh_getprogname(void) { return program ?: apx_param("execName"
 static void sh_setprogname(const char *name) { program = strdup(name); }
 static int sh_getmntinfo(DarwinStatfs **d, int how) { static DarwinStatfs all[2]; *d = all; return sh_getfsstat(all, sizeof all, how); }
 typedef struct { uint64_t bsize, frsize; uint32_t blocks, bfree, bavail, files, ffree, favail; uint64_t fsid, flag, namemax; } DarwinStatvfs;
+static int statvfs_out(int r, const struct statvfs *s, DarwinStatvfs *d) {
+  if (r) return r;
+  uint64_t by = 1;  // its counts have 32 bits: larger blocks for a larger disk
+  while (s->f_blocks / by > UINT32_MAX) by *= 2;
+#define SMALL(v) (uint32_t)((v) > UINT32_MAX ? UINT32_MAX : (v))
+  *d = (DarwinStatvfs){.bsize = 1 << 20, .frsize = s->f_frsize * by, .blocks = SMALL(s->f_blocks / by), .bfree = SMALL(s->f_bfree / by),
+                       .bavail = SMALL(s->f_bavail / by), .files = SMALL(s->f_files), .ffree = SMALL(s->f_ffree),
+                       .favail = SMALL(s->f_favail), .fsid = 1, .namemax = 255};
+#undef SMALL
+  return 0;
+}
+static int sh_statvfs(const char *p, DarwinStatvfs *d) { struct statvfs s; return statvfs_out(statvfs(p, &s), &s, d); }
+static int sh_fstatvfs(int fd, DarwinStatvfs *d) { struct statvfs s; return statvfs_out(fstatvfs(fd, &s), &s, d); }
 
 typedef struct { int64_t sec; int32_t usec, pad; } DarwinTimeval;  // apps leave the padding as it was
 static const struct timeval *timevals(const DarwinTimeval *t, struct timeval *v) {
@@ -229,6 +227,13 @@ static const struct timespec *times_in(const struct timespec *t, struct timespec
 }
 static int at_dir(int dir) { return dir == -2 ? AT_FDCWD : dir; }
 static int sh_futimens(int fd, const struct timespec *t) { struct timespec v[2]; return futimens(fd, times_in(t, v)); }
+static int sh_utimensat(int dir, const char *p, const struct timespec *t, int flags) {
+  struct timespec v[2];
+  return utimensat(at_dir(dir), p, times_in(t, v), flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0);
+}
+static int sh_fchmod(int fd, uint16_t mode) { return fchmod(fd, mode); }
+static int sh_fchmodat(int dir, const char *p, uint16_t mode, int flags) { return fchmodat(at_dir(dir), p, mode, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0); }
+static int sh_unlinkat(int dir, const char *p, int flags) { return unlinkat(at_dir(dir), p, flags & 0x80 ? AT_REMOVEDIR : 0); }
 static int sh_mkdirat(int dir, const char *p, uint16_t mode) { return mkdirat(at_dir(dir), p, mode); }
 static int sh_renameat(int a, const char *from, int b, const char *to) { return renameat(at_dir(a), from, at_dir(b), to); }
 static int renamex_np(const char *from, const char *to, unsigned flags) {  // RENAME_SWAP 2, RENAME_EXCL 4
@@ -268,6 +273,9 @@ static int copyfile(const char *from, const char *to, void *state, uint32_t flag
   errno = e;
   return r;
 }
+static int fcopyfile(int from, int to, void *state, uint32_t flags) { (void)state; return flags & COPY_DATA ? copy_data(from, to) : 0; }
+static void *copyfile_state_alloc(void) { return calloc(1, 64); }
+static int copyfile_state_free(void *s) { free(s); return 0; }
 static int clonefile(const char *from, const char *to, uint32_t flags) { (void)flags; return copyfile(from, to, NULL, COPY_DATA | COPY_EXCL); }
 
 // ---- Limits and usage ----
@@ -633,7 +641,6 @@ static void *os_activity_create(void *dso, const char *name, void *parent, uint3
 static void os_activity_initiate(void *dso, const char *name, uint32_t flags, void *block) { (void)dso; (void)name; (void)flags; CALL_BLOCK(block); }
 static void os_activity_apply(void *activity, void *block) { (void)activity; CALL_BLOCK(block); }
 
-__attribute__((constructor)) static void init(void) { c_locale = newlocale(LC_ALL_MASK, "C", NULL); }
 void apx_system_init(void) {
   extern ObjcClass *apx_os_object_class(void);
   activity_current.isa = activity_none.isa = apx_os_object_class();
@@ -644,26 +651,20 @@ const ApxSym apx_syms_system[] = {
     // SYMBOLS-BEGIN
     X(strnstr) X(memset_s) X(timingsafe_bcmp) X(fls) X(flsl) AS("_flsll", flsl), AS("_ffsl", sh_ffsl), AS("_ffsll", sh_ffsl),
     AS("_basename", sh_basename), AS("_dirname", sh_dirname), X(bsearch_b) X(mergesort) X(heapsort) X(memccpy) X(swab)
-    // locales
-    AS("_atof_l", sh_atof_l), AS("_strtol_l", sh_strtol_l),
-    AS("_strtoul_l", sh_strtoul_l), AS("_strptime_l", sh_strptime_l),
-    AS("_strcasecmp_l", sh_strcasecmp_l), AS("_strncasecmp_l", sh_strncasecmp_l),
-    AS("_tolower_l", sh_tolower_l), AS("_toupper_l", sh_toupper_l),
-    // wide characters
     X(iconv_open) X(iconv) X(iconv_close)
     // regular expressions
     AS("_regcomp", sh_regcomp), AS("_regexec", sh_regexec), AS("_regerror", sh_regerror), AS("_regfree", sh_regfree),
     // files
     AS("_getxattr", sh_getxattr), AS("_fgetxattr", sh_fgetxattr), AS("_setxattr", sh_setxattr), AS("_fsetxattr", sh_fsetxattr),
     AS("_removexattr", sh_removexattr), AS("_fremovexattr", sh_fremovexattr), AS("_listxattr", sh_listxattr), AS("_flistxattr", sh_flistxattr),
-    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_getfsstat", sh_getfsstat), AS("_getmntinfo", sh_getmntinfo),
-    AS("_getprogname", sh_getprogname), AS("_setprogname", sh_setprogname),
+    AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs),
+    AS("_getfsstat", sh_getfsstat), AS("_getmntinfo", sh_getmntinfo), AS("_getprogname", sh_getprogname), AS("_setprogname", sh_setprogname),
     AS("_utimes", sh_utimes),
-    AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens),
-    AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
+    AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens), AS("_utimensat", sh_utimensat), AS("_fchmod", sh_fchmod),
+    AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
     X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)
     X(setbuf) X(setlinebuf) X(flockfile) X(funlockfile) X(getc_unlocked) X(putc_unlocked) X(getchar_unlocked) X(putchar_unlocked)
-    X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(clonefile)
+    X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(fcopyfile) X(copyfile_state_alloc) X(copyfile_state_free) X(clonefile)
     // limits, process, user
     AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
     AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),

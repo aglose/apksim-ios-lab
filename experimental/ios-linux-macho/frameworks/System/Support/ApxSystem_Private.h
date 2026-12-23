@@ -19,15 +19,15 @@ id ApxStoreRead(NSString *name);
 void ApxStoreWrite(NSString *name, id plist);  // nil removes it
 
 // ---- Permissions ----
-// Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion, speech.
-// The answer: 0 not asked yet, -1 no, 1 yes, others as the service defines them. --permissions and the `permission` command come first, then what the
-// user chose in an earlier alert.
+// Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
+// speech. The answer: 0 not asked yet, -1 no, 1 yes, others as the service defines them. --permissions and the
+// `permission` command come first, then what the user chose in an earlier alert.
 NSInteger ApxPermission(NSString *service);
 void ApxPermissionSet(NSString *service, NSInteger answer);
 // Asks if there is no answer yet. `done` runs on the main thread, later. Info.plist needs a text under usageKey (nil:
 // needs none); without it the app ends, as on a device.
-void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message, NSArray<NSString *> *buttons,
-                      NSArray<NSNumber *> *answers, void (^done)(NSInteger answer));
+void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message,
+                      NSArray<NSString *> *buttons, NSArray<NSNumber *> *answers, void (^done)(NSInteger answer));
 // The usual two buttons.
 void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *what, void (^done)(NSInteger answer));
 
@@ -36,6 +36,13 @@ void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *wha
 @interface ApxSystemWindow : UIWindow
 @end
 void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *buttons, void (^done)(NSInteger index));
+
+// Fills the view of a controller that stands for a part of the system: a bar with a title and a button on the left, and
+// below it `content`, or a text in the middle.
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
+                    void (^press)(void));
+// Dismisses it if it is presented.
+void ApxDismiss(UIViewController *vc);
 
 // Calls `changed` on the main thread when a launch parameter gets another value through a control command.
 void ApxParameterObserve(NSString *key, void (^changed)(void));

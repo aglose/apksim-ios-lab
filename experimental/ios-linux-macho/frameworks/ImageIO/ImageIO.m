@@ -11,6 +11,9 @@
 KEY(kCGImageSourceTypeIdentifierHint, "kCGImageSourceTypeIdentifierHint");
 KEY(kCGImageSourceShouldCache, "kCGImageSourceShouldCache");
 KEY(kCGImageSourceShouldCacheImmediately, "kCGImageSourceShouldCacheImmediately");
+KEY(kCGImageSourceDecodeRequest, "kCGImageSourceDecodeRequest");
+KEY(kCGImageSourceDecodeToSDR, "kCGImageSourceDecodeToSDR");
+KEY(kCGImageSourceDecodeToHDR, "kCGImageSourceDecodeToHDR");
 KEY(kCGImageSourceShouldAllowFloat, "kCGImageSourceShouldAllowFloat");
 KEY(kCGImageSourceCreateThumbnailFromImageIfAbsent, "kCGImageSourceCreateThumbnailFromImageIfAbsent");
 KEY(kCGImageSourceCreateThumbnailFromImageAlways, "kCGImageSourceCreateThumbnailFromImageAlways");
@@ -19,6 +22,7 @@ KEY(kCGImageSourceCreateThumbnailWithTransform, "kCGImageSourceCreateThumbnailWi
 KEY(kCGImageSourceSubsampleFactor, "kCGImageSourceSubsampleFactor");
 KEY(kCGImageDestinationLossyCompressionQuality, "kCGImageDestinationLossyCompressionQuality");
 KEY(kCGImageDestinationBackgroundColor, "kCGImageDestinationBackgroundColor");
+KEY(kCGImageDestinationEmbedThumbnail, "kCGImageDestinationEmbedThumbnail");
 KEY(kCGImageDestinationImageMaxPixelSize, "kCGImageDestinationImageMaxPixelSize");
 KEY(kCGImagePropertyFileSize, "FileSize");
 KEY(kCGImagePropertyPixelWidth, "PixelWidth");
@@ -42,6 +46,17 @@ KEY(kCGImagePropertyGIFLoopCount, "LoopCount");
 KEY(kCGImagePropertyGIFDelayTime, "DelayTime");
 KEY(kCGImagePropertyGIFUnclampedDelayTime, "UnclampedDelayTime");
 KEY(kCGImagePropertyGIFHasGlobalColorMap, "HasGlobalColorMap");
+KEY(kCGImagePropertyAPNGLoopCount, "LoopCount");
+KEY(kCGImagePropertyAPNGDelayTime, "DelayTime");
+KEY(kCGImagePropertyAPNGUnclampedDelayTime, "UnclampedDelayTime");
+KEY(kCGImagePropertyHEICSLoopCount, "LoopCount");
+KEY(kCGImagePropertyHEICSDelayTime, "DelayTime");
+KEY(kCGImagePropertyHEICSUnclampedDelayTime, "UnclampedDelayTime");
+KEY(kCGImagePropertyWebPLoopCount, "LoopCount");
+KEY(kCGImagePropertyWebPDelayTime, "DelayTime");
+KEY(kCGImagePropertyWebPUnclampedDelayTime, "UnclampedDelayTime");
+KEY(kCGImagePropertyHEICSDictionary, "{HEICS}");
+KEY(kCGImagePropertyWebPDictionary, "{WebP}");
 KEY(kCGImagePropertyTIFFOrientation, "Orientation");
 
 typedef enum { UNKNOWN, PNG, JPEG, GIF } Kind;

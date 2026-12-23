@@ -76,6 +76,7 @@ BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange a, CAFrameRateRange b) {
   c->_apxDone = _apxDone;
   c->_apxClock = _apxClock;
   c->_apxTouchThrough = _apxTouchThrough;
+  c->_apxDelay = _apxDelay;
   return c;
 }
 - (void)runActionForKey:(NSString *)event object:(id)object arguments:(NSDictionary *)dict {

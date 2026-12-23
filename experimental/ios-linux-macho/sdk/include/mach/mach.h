@@ -20,12 +20,20 @@ typedef struct __attribute__((aligned(8))) {
   natural_t compressor_page_count, throttled_count, external_page_count, internal_page_count;
   uint64_t total_uncompressed_pages_in_compressor;
 } vm_statistics64_data_t;
+struct vm_statistics {
+  natural_t free_count, active_count, inactive_count, wire_count, zero_fill_count, reactivations, pageins, pageouts, faults, cow_faults, lookups, hits,
+      purgeable_count, purges, speculative_count;
+};
+typedef struct vm_statistics vm_statistics_data_t;
+typedef struct vm_statistics *vm_statistics_t;
 #define MACH_TASK_BASIC_INFO 20
 #define MACH_TASK_BASIC_INFO_COUNT (sizeof(mach_task_basic_info_data_t) / sizeof(natural_t))
 #define TASK_VM_INFO 22
 #define TASK_VM_INFO_COUNT ((mach_msg_type_number_t)(sizeof(task_vm_info_data_t) / sizeof(natural_t)))
 #define THREAD_BASIC_INFO 3
 #define THREAD_BASIC_INFO_COUNT (sizeof(thread_basic_info_data_t) / sizeof(natural_t))
+#define HOST_VM_INFO 2
+#define HOST_VM_INFO_COUNT ((mach_msg_type_number_t)(sizeof(vm_statistics_data_t) / sizeof(integer_t)))
 #define HOST_VM_INFO64 4
 #define HOST_VM_INFO64_COUNT ((mach_msg_type_number_t)(sizeof(vm_statistics64_data_t) / sizeof(integer_t)))
 __BEGIN_DECLS
@@ -34,7 +42,7 @@ extern vm_size_t vm_page_size;
 #define mach_task_self() mach_task_self_
 mach_port_t mach_host_self(void), mach_thread_self(void);
 kern_return_t task_info(task_name_t, task_flavor_t, task_info_t, mach_msg_type_number_t *), thread_info(thread_act_t, thread_flavor_t, thread_info_t, mach_msg_type_number_t *), task_threads(task_t, thread_act_array_t *, mach_msg_type_number_t *);
-kern_return_t host_statistics64(host_t, int, host_info64_t, mach_msg_type_number_t *), host_page_size(host_t, vm_size_t *), mach_port_deallocate(mach_port_t, mach_port_name_t);
+kern_return_t host_statistics64(host_t, int, host_info64_t, mach_msg_type_number_t *), host_statistics(host_t, int, host_info_t, mach_msg_type_number_t *), host_page_size(host_t, vm_size_t *), mach_port_deallocate(mach_port_t, mach_port_name_t);
 kern_return_t vm_allocate(vm_map_t, vm_address_t *, vm_size_t, int), vm_deallocate(vm_map_t, vm_address_t, vm_size_t), vm_protect(vm_map_t, vm_address_t, vm_size_t, boolean_t, vm_prot_t), vm_read_overwrite(vm_map_t, vm_address_t, vm_size_t, vm_address_t, vm_size_t *);
 char *mach_error_string(kern_return_t);
 __END_DECLS

@@ -5,7 +5,8 @@ const CMTime kCMTimeInvalid = {0}, kCMTimeIndefinite = {0, 0, kCMTimeFlags_Valid
              kCMTimePositiveInfinity = {0, 0, kCMTimeFlags_Valid | kCMTimeFlags_PositiveInfinity, 0},
              kCMTimeNegativeInfinity = {0, 0, kCMTimeFlags_Valid | kCMTimeFlags_NegativeInfinity, 0},
              kCMTimeZero = {0, 1, kCMTimeFlags_Valid, 0};
-const CMTimeRange kCMTimeRangeZero = {{0, 1, kCMTimeFlags_Valid, 0}, {0, 1, kCMTimeFlags_Valid, 0}}, kCMTimeRangeInvalid = {{0}, {0}};
+const CMTimeRange kCMTimeRangeZero = {{0, 1, kCMTimeFlags_Valid, 0}, {0, 1, kCMTimeFlags_Valid, 0}},
+                  kCMTimeRangeInvalid = {{0}, {0}};
 typedef __int128 Wide;
 
 static Wide divide(Wide a, uint32_t b, CMTimeRoundingMethod method, BOOL *rounded) {
@@ -74,7 +75,8 @@ static CMTime sum(CMTime a, CMTime b, int sign) {
   a = CMTimeConvertScale(a, scale, kCMTimeRoundingMethod_Default);
   b = CMTimeConvertScale(b, scale, kCMTimeRoundingMethod_Default);
   if (!CMTIME_IS_NUMERIC(a) || !CMTIME_IS_NUMERIC(b)) return sum(a, b, sign);
-  return make((Wide)a.value + sign * (Wide)b.value, scale, CMTIME_HAS_BEEN_ROUNDED(a) || CMTIME_HAS_BEEN_ROUNDED(b), a.epoch);
+  return make((Wide)a.value + sign * (Wide)b.value, scale, CMTIME_HAS_BEEN_ROUNDED(a) || CMTIME_HAS_BEEN_ROUNDED(b),
+              a.epoch);
 }
 CMTime CMTimeAdd(CMTime a, CMTime b) { return sum(a, b, 1); }
 CMTime CMTimeSubtract(CMTime a, CMTime b) { return sum(a, b, -1); }
@@ -85,7 +87,8 @@ CMTime CMTimeMultiplyByRatio(CMTime t, int32_t multiplier, int32_t divisor) {
   uint32_t by = divisor < 0 ? -(uint32_t)divisor : divisor;
   BOOL rounded = CMTIME_HAS_BEEN_ROUNDED(t), inexact = NO;
   Wide q = divide(value, by, kCMTimeRoundingMethod_Default, &inexact);
-  if (inexact && (uint64_t)t.timescale * by <= kCMTimeMaxTimescale) return make(value, t.timescale * (int32_t)by, rounded, t.epoch);
+  if (inexact && (uint64_t)t.timescale * by <= kCMTimeMaxTimescale)
+    return make(value, t.timescale * (int32_t)by, rounded, t.epoch);
   return make(q, t.timescale, rounded || inexact, t.epoch);
 }
 CMTime CMTimeMultiply(CMTime t, int32_t multiplier) { return CMTimeMultiplyByRatio(t, multiplier, 1); }
@@ -97,7 +100,11 @@ CMTime CMTimeMultiplyByFloat64(CMTime t, Float64 multiplier) {
 }
 // Invalid < negative infinity < numbers < indefinite < positive infinity.
 static int rank(CMTime t) {
-  return !CMTIME_IS_VALID(t) ? 0 : CMTIME_IS_NEGATIVE_INFINITY(t) ? 1 : CMTIME_IS_INDEFINITE(t) ? 3 : CMTIME_IS_POSITIVE_INFINITY(t) ? 4 : 2;
+  return !CMTIME_IS_VALID(t)              ? 0
+         : CMTIME_IS_NEGATIVE_INFINITY(t) ? 1
+         : CMTIME_IS_INDEFINITE(t)        ? 3
+         : CMTIME_IS_POSITIVE_INFINITY(t) ? 4
+                                          : 2;
 }
 int32_t CMTimeCompare(CMTime a, CMTime b) {
   int x = rank(a), y = rank(b);
@@ -116,14 +123,19 @@ CMTime CMTimeAbsoluteValue(CMTime t) {
 }
 static NSString *text(CMTime t) {
   if (!CMTIME_IS_VALID(t)) return @"{INVALID}";
-  if (!CMTIME_IS_NUMERIC(t)) return CMTIME_IS_INDEFINITE(t) ? @"{INDEFINITE}" : t.flags & kCMTimeFlags_PositiveInfinity ? @"{+INFINITY}" : @"{-INFINITY}";
+  if (!CMTIME_IS_NUMERIC(t))
+    return CMTIME_IS_INDEFINITE(t)                   ? @"{INDEFINITE}"
+           : t.flags & kCMTimeFlags_PositiveInfinity ? @"{+INFINITY}"
+                                                     : @"{-INFINITY}";
   return [NSString stringWithFormat:@"{%lld/%d = %.3f%@}", (long long)t.value, t.timescale, CMTimeGetSeconds(t),
           CMTIME_HAS_BEEN_ROUNDED(t) ? @", rounded" : @""];
 }
 CFStringRef CMTimeCopyDescription(CFAllocatorRef allocator, CMTime t) { return (CFStringRef)CFBridgingRetain(text(t)); }
 void CMTimeShow(CMTime t) { fprintf(stderr, "%s\n", text(t).UTF8String); }
 CMTimeRange CMTimeRangeMake(CMTime start, CMTime duration) { return (CMTimeRange){start, duration}; }
-CMTimeRange CMTimeRangeFromTimeToTime(CMTime start, CMTime end) { return (CMTimeRange){start, CMTimeSubtract(end, start)}; }
+CMTimeRange CMTimeRangeFromTimeToTime(CMTime start, CMTime end) {
+  return (CMTimeRange){start, CMTimeSubtract(end, start)};
+}
 CMTime CMTimeRangeGetEnd(CMTimeRange r) { return CMTimeAdd(r.start, r.duration); }
 Boolean CMTimeRangeContainsTime(CMTimeRange r, CMTime t) {
   return CMTIMERANGE_IS_VALID(r) && CMTimeCompare(t, r.start) >= 0 && CMTimeCompare(t, CMTimeRangeGetEnd(r)) < 0;
@@ -139,7 +151,9 @@ Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b) {
   if (!strcmp(self.objCType, @encode(CMTime))) [self getValue:&t];
   return t;
 }
-+ (NSValue *)valueWithCMTimeRange:(CMTimeRange)range { return [NSValue valueWithBytes:&range objCType:@encode(CMTimeRange)]; }
++ (NSValue *)valueWithCMTimeRange:(CMTimeRange)range {
+  return [NSValue valueWithBytes:&range objCType:@encode(CMTimeRange)];
+}
 - (CMTimeRange)CMTimeRangeValue {
   CMTimeRange r = kCMTimeRangeInvalid;
   if (!strcmp(self.objCType, @encode(CMTimeRange))) [self getValue:&r];

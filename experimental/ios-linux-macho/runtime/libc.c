@@ -80,6 +80,7 @@ static const char *const messages[] = {
     "STREAM ioctl timeout", "Operation not supported on socket", "Policy not found", "State not recoverable",
     "Previous owner died", "Interface output queue is full"};
 enum { MESSAGES = sizeof messages / sizeof *messages };
+static const int message_count = MESSAGES;
 static char *sh_strerror(int e) {
   static __thread char unknown[40];
   if (e >= 0 && e < MESSAGES) return (char *)messages[e];
@@ -137,7 +138,7 @@ static const char *fix_format(const char *fmt, char **ap, char **copy, bool scan
   char *copy_;                                                                                                                   \
   const char *f = fix_format(fmt, &ap, &copy_, scan);                                                                                \
   va_list va;                                                                                                                    \
-  apx_to_va(&va, ap);                                                                                                                \
+  apx_to_va(&va, ap);                                                                                                            \
   int n = call;                                                                                                                  \
   free(copy_);                                                                                                                   \
   return n
@@ -155,15 +156,9 @@ int sh_snprintf_chk(char *s, size_t n, int flag, size_t cap, const char *fmt, ch
 int sh_fprintf_chk(FILE *o, int flag, const char *fmt, char *ap) { (void)flag; return sh_fprintf(o, fmt, ap); }
 int sh_printf_chk(int flag, const char *fmt, char *ap) { (void)flag; return sh_fprintf(stdout, fmt, ap); }
 int sh_scanf(const char *fmt, char *ap) { return sh_fscanf(stdin, fmt, ap); }
-// The _l functions (more in cxx.c): these are only for "C" formats.
-extern int sh_snprintf_l(char *, size_t, locale_t, const char *, char *), sh_asprintf_l(char **, locale_t, const char *, char *),
-    sh_sscanf_l(const char *, locale_t, const char *, char *);
-int sh_sprintf_l(char *s, void *loc, const char *fmt, char *ap) { (void)loc; return sh_sprintf(s, fmt, ap); }
-int sh_fprintf_l(FILE *o, void *loc, const char *fmt, char *ap) { (void)loc; return sh_fprintf(o, fmt, ap); }
 extern void apx_va_printf(), apx_va_fprintf(), apx_va_sprintf(), apx_va_snprintf(), apx_va_asprintf(), apx_va_sscanf(),
     apx_va_fscanf(), apx_va_dprintf(), apx_va_open(), apx_va_openat(), apx_va_fcntl(), apx_va_ioctl(), apx_va_sprintf_chk(),
-    apx_va_snprintf_chk(), apx_va_fprintf_chk(), apx_va_printf_chk(), apx_va_scanf(), apx_va_snprintf_l(), apx_va_sprintf_l(),
-    apx_va_fprintf_l(), apx_va_asprintf_l(), apx_va_sscanf_l();
+    apx_va_snprintf_chk(), apx_va_fprintf_chk(), apx_va_printf_chk(), apx_va_scanf();
 extern int apx_setjmp(void *);
 extern void apx_longjmp(void *, int);
 
@@ -276,7 +271,6 @@ static Dir *dir_of(DIR *d) {
   return w;
 }
 static Dir *sh_opendir(const char *path) { return dir_of(opendir(path)); }
-static Dir *sh_fdopendir(int fd) { return dir_of(fdopendir(fd)); }
 static DarwinDirent *sh_readdir(Dir *w) {
   struct dirent *e = readdir(w->dir);
   if (!e) return NULL;
@@ -291,6 +285,7 @@ static void sh_rewinddir(Dir *w) { rewinddir(w->dir); }
 static int sh_dirfd(Dir *w) { return dirfd(w->dir); }
 static long sh_telldir(Dir *w) { return telldir(w->dir); }
 static void sh_seekdir(Dir *w, long at) { seekdir(w->dir, at); }
+static Dir *sh_fdopendir(int fd) { return dir_of(fdopendir(fd)); }
 enum { ENTRY_HEAD = offsetof(DarwinDirent, name) };
 static size_t entry_size(const DarwinDirent *e) { return (ENTRY_HEAD + e->namlen + 1u + 7) & ~7ul; }
 static int sh_readdir_r(Dir *w, DarwinDirent *entry, DarwinDirent **out) {
@@ -412,6 +407,24 @@ static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, 
   }
   errno = ENOENT;
   return -1;
+}
+// What @available asks, through the copy of compiler-rt in every app: whether this system is at least `version` of its platform.
+static int sh_availability_version_check(uint32_t n, const struct { uint32_t platform, version; } *wanted) {
+  char text[16];
+  size_t size = sizeof text;
+  unsigned v[3] = {0, 0, 0};
+  sysctlbyname("kern.osproductversion", text, &size, NULL, 0);
+  sscanf(text, "%u.%u.%u", v, v + 1, v + 2);
+  for (uint32_t i = 0; i < n; i++)
+    if (wanted[i].platform == 2) return wanted[i].version <= (v[0] << 16 | v[1] << 8 | v[2]);  // PLATFORM_IOS
+  return 0;
+}
+// compiler-rt's own functions, for apps linked without it.
+static int sh_isPlatformVersionAtLeast(uint32_t platform, uint32_t major, uint32_t minor, uint32_t patch) {
+  return sh_availability_version_check(1, (void *)(uint32_t[]){platform, major << 16 | minor << 8 | patch});
+}
+static int sh_isOSVersionAtLeast(int major, int minor, int patch) {
+  return sh_isPlatformVersionAtLeast(2, (uint32_t)major, (uint32_t)minor, (uint32_t)patch);
 }
 // KERN_PROC: whether a debugger is attached (P_TRACED, never set), when the process started, its parent.
 static struct timespec launched;
@@ -745,6 +758,8 @@ static int sh_isfinite(double x) { return isfinite(x) != 0; }
 // Apple's functions take any int, such as a character of an NSString; glibc's read a table of 384.
 #define CT(n) static int sh_##n(int c) { return c >= 0 && c < 128 && n(c); }
 CT(isalnum) CT(isalpha) CT(isblank) CT(iscntrl) CT(isdigit) CT(isgraph) CT(islower) CT(isprint) CT(ispunct) CT(isspace) CT(isupper) CT(isxdigit)
+static int sh_tolower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int sh_toupper(int c) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
 
 // Apple's ctype.h reads this table inline.
 static struct {
@@ -754,8 +769,8 @@ static struct {
 static void *current_rune_locale = &rune_locale;
 int apx_ascii_mask(int c, unsigned long mask) { return (int)(rune_locale.type[c] & mask); }
 static int sh_maskrune(int c, unsigned long mask) { return c >= 0 && c < 128 ? apx_ascii_mask(c, mask) : apx_wide_mask(c, mask); }
-static int sh_tolower(int c) { return c < 128 ? tolower(c) : apx_wide_lower(c); }
-static int sh_toupper(int c) { return c < 128 ? toupper(c) : apx_wide_upper(c); }
+static int lower_rune(int c) { return c >= 0 && c < 128 ? sh_tolower(c) : apx_wide_lower(c); }
+static int upper_rune(int c) { return c >= 0 && c < 128 ? sh_toupper(c) : apx_wide_upper(c); }
 
 // ---- Process ----
 static void sh_exit(int code) { apx_exit_handlers(); fflush(NULL); apx_exit(code, "the app called exit"); }
@@ -931,7 +946,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_isdigit", sh_isdigit), AS("_isgraph", sh_isgraph), AS("_islower", sh_islower), AS("_isprint", sh_isprint),
     AS("_ispunct", sh_ispunct), AS("_isspace", sh_isspace), AS("_isupper", sh_isupper), AS("_isxdigit", sh_isxdigit),
     AS("_isnumber", sh_isdigit), AS("_ishexnumber", sh_isxdigit), AS("_tolower", sh_tolower), AS("_toupper", sh_toupper),
-    AS("___tolower", sh_tolower), AS("___toupper", sh_toupper), AS("___maskrune", sh_maskrune), {"__DefaultRuneLocale", &rune_locale},
+    AS("___tolower", lower_rune), AS("___toupper", upper_rune), AS("___maskrune", sh_maskrune), {"__DefaultRuneLocale", &rune_locale},
     {"__CurrentRuneLocale", &current_rune_locale},
     // string
     X(memcpy) X(memmove) X(memset) X(memchr) X(memmem) X(memcmp) X(strcmp) X(strncmp) X(strcasecmp) X(strncasecmp)
@@ -947,9 +962,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_printf", apx_va_printf), AS("_fprintf", apx_va_fprintf), AS("_sprintf", apx_va_sprintf),
     AS("_snprintf", apx_va_snprintf), AS("_asprintf", apx_va_asprintf), AS("_sscanf", apx_va_sscanf),
     AS("_fscanf", apx_va_fscanf), AS("_dprintf", apx_va_dprintf), AS("_scanf", apx_va_scanf),
-    AS("_sprintf_l", apx_va_sprintf_l), AS("_fprintf_l", apx_va_fprintf_l),
-    AS("_vsnprintf_l", sh_snprintf_l), AS("_vsprintf_l", sh_sprintf_l), AS("_vfprintf_l", sh_fprintf_l), AS("_vasprintf_l", sh_asprintf_l),
-    AS("_vsscanf_l", sh_sscanf_l), AS("_vfscanf", sh_fscanf), AS("_vscanf", sh_scanf), AS("_vdprintf", sh_dprintf), AS("___sprintf_chk", apx_va_sprintf_chk),
+    AS("_vfscanf", sh_fscanf), AS("_vscanf", sh_scanf), AS("_vdprintf", sh_dprintf), AS("___sprintf_chk", apx_va_sprintf_chk),
     AS("___snprintf_chk", apx_va_snprintf_chk), AS("___fprintf_chk", apx_va_fprintf_chk), AS("___printf_chk", apx_va_printf_chk),
     AS("_vprintf", sh_printf), AS("_vfprintf", sh_fprintf), AS("_vsprintf", sh_sprintf), AS("_vsnprintf", sh_snprintf),
     AS("_vasprintf", sh_asprintf), AS("_vsscanf", sh_sscanf), AS("___vsnprintf_chk", sh_vsnprintf_chk),
@@ -965,7 +978,7 @@ const ApxSym apx_syms_libc[] = {
     X(getentropy) X(qsort) X(qsort_b) AS("_qsort_r", sh_qsort_r), X(bsearch) X(getenv) X(setenv) X(unsetenv) X(realpath)
     AS("_realpath$DARWIN_EXTSN", realpath), X(mkdtemp) X(mkstemp) X(div) X(ldiv) AS("_system", sh_system),
     // errno, files
-    AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
+    {"_sys_errlist", (void *)messages}, {"_sys_nerr", (void *)&message_count}, AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
     AS("_ioctl", apx_va_ioctl), X(close) X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
     X(chdir) X(isatty) AS("_gethostname", sh_gethostname), X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) X(dup) X(dup2) X(pipe)
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_fstatat", sh_fstatat), AS("_mkdir", sh_mkdir),
@@ -990,6 +1003,8 @@ const ApxSym apx_syms_libc[] = {
     {"_timezone", &timezone}, {"_daylight", &daylight}, {"_tzname", tzname},
     AS("_clock_gettime_nsec_np", sh_clock_gettime_nsec_np), X(mach_absolute_time) AS("_mach_continuous_time", mach_absolute_time),
     X(mach_timebase_info) X(mach_wait_until) {"_mach_task_self_", &mach_task_self_}, X(sysctl) X(sysctlbyname) X(sysctlnametomib)
+    AS("__availability_version_check", sh_availability_version_check), AS("___isPlatformVersionAtLeast", sh_isPlatformVersionAtLeast),
+    AS("___isOSVersionAtLeast", sh_isOSVersionAtLeast),
     AS("_uname", sh_uname),
     // threads, locks, atomics
     AS("_pthread_mutex_init", sh_mutex_init), AS("_pthread_mutex_destroy", sh_mutex_destroy), AS("_pthread_mutex_lock", sh_mutex_lock),
@@ -1004,7 +1019,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_pthread_rwlock_trywrlock", sh_rwlock_trywrlock), AS("_pthread_rwlock_unlock", sh_rwlock_unlock),
     AS("_pthread_once", sh_once), AS("_pthread_create", sh_pthread_create), AS("_pthread_join", sh_pthread_join), X(pthread_detach)
     X(pthread_equal) X(pthread_self) X(pthread_exit) AS("_pthread_main_np", apx_is_main_thread), AS("_pthread_setname_np", sh_pthread_setname),
-    AS("_pthread_getname_np", sh_pthread_getname), AS("_mach_thread_self", self_id),
+    AS("_pthread_getname_np", sh_pthread_getname), AS("_pthread_mach_thread_np", thread_id), AS("_mach_thread_self", self_id),
     X(pthread_get_stackaddr_np) X(pthread_get_stacksize_np) AS("_pthread_attr_getstacksize", sh_attr_getstacksize),
     AS("_pthread_attr_getdetachstate", sh_attr_getdetachstate),
     AS("_pthread_threadid_np", sh_threadid_np), AS("_pthread_attr_init", sh_attr_init), AS("_pthread_attr_destroy", sh_attr_ok),

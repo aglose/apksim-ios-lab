@@ -10,6 +10,7 @@ typedef struct { long __sig; char __opaque[192]; } pthread_rwlock_t;
 typedef struct { long __sig; char __opaque[8]; } pthread_mutexattr_t, pthread_condattr_t, pthread_once_t;
 typedef struct __apx_pthread *pthread_t;
 typedef unsigned long pthread_key_t;
+typedef uint32_t mach_port_t;
 #define PTHREAD_MUTEX_INITIALIZER {0x32AAABA7, {0}}
 #define PTHREAD_RECURSIVE_MUTEX_INITIALIZER {0x32AAABA2, {0}}
 #define PTHREAD_COND_INITIALIZER {0x3CB0B1BB, {0}}
@@ -39,7 +40,7 @@ void *pthread_getspecific(pthread_key_t);
 int pthread_getname_np(pthread_t, char *, size_t), pthread_attr_getstacksize(const pthread_attr_t *, size_t *), pthread_attr_getdetachstate(const pthread_attr_t *, int *), pthread_attr_setschedparam(pthread_attr_t *, const struct sched_param *), pthread_attr_getschedparam(const pthread_attr_t *, struct sched_param *), pthread_attr_setschedpolicy(pthread_attr_t *, int), pthread_attr_setinheritsched(pthread_attr_t *, int);
 int pthread_getschedparam(pthread_t, int *, struct sched_param *), pthread_setschedparam(pthread_t, int, const struct sched_param *), pthread_mutexattr_setprotocol(pthread_mutexattr_t *, int), pthread_condattr_init(pthread_condattr_t *), pthread_condattr_destroy(pthread_condattr_t *), pthread_kill(pthread_t, int), pthread_atfork(void (*)(void), void (*)(void), void (*)(void));
 int pthread_set_qos_class_self_np(unsigned, int), pthread_attr_set_qos_class_np(pthread_attr_t *, unsigned, int);
-unsigned pthread_mach_thread_np(pthread_t);
+mach_port_t pthread_mach_thread_np(pthread_t);
 size_t pthread_get_stacksize_np(pthread_t);
 void *pthread_get_stackaddr_np(pthread_t);
 __END_DECLS
