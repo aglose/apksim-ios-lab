@@ -91,6 +91,12 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 }
 @end
 
+// Private on iOS as well: apps look for them among the properties and set them with key-value coding. Nothing here
+// highlights today, so there is nothing to do for the second one.
+@interface UIDatePicker ()
+@property(nonatomic, strong) UIColor *textColor;
+@property(nonatomic) BOOL highlightsToday;
+@end
 @implementation UIDatePicker {
   NSDate *_date;
   NSTimeInterval _countDown;
@@ -105,6 +111,10 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
   CGSize _ownSize;  // the size it gave itself, which follows the style until the app sets another
 }
 @synthesize locale = _locale, calendar = _calendar, timeZone = _timeZone;
+- (void)setTextColor:(UIColor *)color {
+  _textColor = color;
+  [_wheels show:NO];
+}
 
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) {

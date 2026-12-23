@@ -4,14 +4,33 @@
 @implementation UISearchTextField
 @end
 
+// iOS's names for the parts, which are two levels down: apps go through them to change or remove one.
+@interface UISearchBarTextField : UISearchTextField
+@end
+@implementation UISearchBarTextField
+@end
+@interface UISearchBarBackground : UIView
+@end
+@implementation UISearchBarBackground
+@end
+@interface _UISearchBarSearchContainerView : UIView
+@end
+@implementation _UISearchBarSearchContainerView
+@end
+@interface UINavigationButton : UIButton
+@end
+@implementation UINavigationButton
+@end
+
 @interface UISearchBar () <UITextFieldDelegate>
 @end
 @implementation UISearchBar {
-  UISearchTextField *_field;
-  UIButton *_cancel, *_bookmark;
+  UISearchTextField *_searchField;
+  UIButton *_cancelButton, *_bookmark;
   UISegmentedControl *_scopes;
   UILabel *_promptLabel;
-  UIView *_backdrop;
+  UIView *_holder, *_backdrop, *_row;
+  NSString *_cancelButtonText;
   __weak id<ApxSearchBarOwner> _owner;
   UIView *_accessory;
 }
@@ -19,27 +38,31 @@
 
 - (void)_apxSetUp {
   _enabled = _translucent = YES;
-  _backdrop = [[UIView alloc] initWithFrame:self.bounds];
+  _holder = [[UIView alloc] initWithFrame:self.bounds];
+  [self addSubview:_holder];
+  _backdrop = [[UISearchBarBackground alloc] initWithFrame:self.bounds];
   _backdrop.userInteractionEnabled = NO;
-  [self addSubview:_backdrop];
-  _field = [[UISearchTextField alloc] initWithFrame:CGRectZero];
-  _field.font = [UIFont systemFontOfSize:17];
-  _field.backgroundColor = UIColor.tertiarySystemFillColor;
-  _field.layer.cornerRadius = 10;
-  _field.clipsToBounds = YES;
-  _field.returnKeyType = UIReturnKeySearch;
-  _field.clearButtonMode = UITextFieldViewModeWhileEditing;
-  _field.enablesReturnKeyAutomatically = YES;
+  [_holder addSubview:_backdrop];
+  _row = [[_UISearchBarSearchContainerView alloc] initWithFrame:self.bounds];
+  [_holder addSubview:_row];
+  _searchField = [[UISearchBarTextField alloc] initWithFrame:CGRectZero];
+  _searchField.font = [UIFont systemFontOfSize:17];
+  _searchField.backgroundColor = UIColor.tertiarySystemFillColor;
+  _searchField.layer.cornerRadius = 10;
+  _searchField.clipsToBounds = YES;
+  _searchField.returnKeyType = UIReturnKeySearch;
+  _searchField.clearButtonMode = UITextFieldViewModeWhileEditing;
+  _searchField.enablesReturnKeyAutomatically = YES;
   UIImageView *glass = [[UIImageView alloc] initWithImage:apx_glyph(ApxGlyphSearch, 17)];
   glass.tintColor = UIColor.secondaryLabelColor;
   glass.contentMode = UIViewContentModeCenter;
   glass.frame = CGRectMake(0, 0, 30, 30);
-  _field.leftView = glass;
-  _field.leftViewMode = UITextFieldViewModeAlways;
-  _field.placeholder = apx_kit_string(@"Search");
-  _field.delegate = self;
-  [_field addTarget:self action:@selector(_apxTextChanged) forControlEvents:UIControlEventEditingChanged];
-  [self addSubview:_field];
+  _searchField.leftView = glass;
+  _searchField.leftViewMode = UITextFieldViewModeAlways;
+  _searchField.placeholder = apx_kit_string(@"Search");
+  _searchField.delegate = self;
+  [_searchField addTarget:self action:@selector(_apxTextChanged) forControlEvents:UIControlEventEditingChanged];
+  [_row addSubview:_searchField];
 }
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) [self _apxSetUp];
@@ -60,20 +83,37 @@
 }
 - (id<ApxSearchBarOwner>)_apxOwner { return _owner; }
 - (void)set_apxOwner:(id<ApxSearchBarOwner>)owner { _owner = owner; }
-- (UISearchTextField *)searchTextField { return _field; }
+- (UISearchTextField *)searchTextField { return _searchField; }
+// Apps get at the parts with key-value coding. iOS 13 and later refuse the names that begin with a line.
+static void check_key(NSString *key) {
+  if ([@[ @"_searchField", @"_cancelButton", @"_cancelButtonText" ] containsObject:key]) apx_forbidden_key(@"UISearchBar", key);
+}
+- (id)valueForKey:(NSString *)key {
+  check_key(key);
+  return [super valueForKey:key];
+}
+- (void)setValue:(id)value forKey:(NSString *)key {
+  check_key(key);
+  [super setValue:value forKey:key];
+}
+- (void)_setCancelButtonText:(NSString *)text {
+  _cancelButtonText = [text copy];
+  [_cancelButton setTitle:text ?: apx_kit_string(@"Cancel") forState:UIControlStateNormal];
+  [self setNeedsLayout];
+}
 - (UIBarPosition)barPosition {
   id<UISearchBarDelegate> d = _delegate;
   return [d respondsToSelector:@selector(positionForBar:)] ? [d positionForBar:self] : UIBarPositionAny;
 }
-- (NSString *)text { return _field.text; }
+- (NSString *)text { return _searchField.text; }
 - (void)setText:(NSString *)text {
-  NSString *before = _field.text;
-  _field.text = text;
+  NSString *before = _searchField.text;
+  _searchField.text = text;
   // Setting it in code tells the delegate as well.
-  if (![before isEqualToString:_field.text ?: @""]) [self _apxTextChanged];
+  if (![before isEqualToString:_searchField.text ?: @""]) [self _apxTextChanged];
 }
-- (NSString *)placeholder { return _field.placeholder; }
-- (void)setPlaceholder:(NSString *)placeholder { _field.placeholder = placeholder; }
+- (NSString *)placeholder { return _searchField.placeholder; }
+- (void)setPlaceholder:(NSString *)placeholder { _searchField.placeholder = placeholder; }
 - (void)setPrompt:(NSString *)prompt {
   _prompt = [prompt copy];
   if (prompt.length && !_promptLabel) {
@@ -90,14 +130,14 @@
 - (void)setShowsCancelButton:(BOOL)shows animated:(BOOL)animated {
   if (shows == _showsCancelButton) return;
   _showsCancelButton = shows;
-  if (shows && !_cancel) {
-    _cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_cancel setTitle:apx_kit_string(@"Cancel") forState:UIControlStateNormal];
-    _cancel.titleLabel.font = [UIFont systemFontOfSize:17];
-    [_cancel addTarget:self action:@selector(_apxCancelTapped) forControlEvents:UIControlEventTouchUpInside];
+  if (shows && !_cancelButton) {
+    _cancelButton = [UINavigationButton buttonWithType:UIButtonTypeSystem];
+    [_cancelButton setTitle:_cancelButtonText ?: apx_kit_string(@"Cancel") forState:UIControlStateNormal];
+    _cancelButton.titleLabel.font = [UIFont systemFontOfSize:17];
+    [_cancelButton addTarget:self action:@selector(_apxCancelTapped) forControlEvents:UIControlEventTouchUpInside];
   }
-  if (shows) [self addSubview:_cancel];
-  else [_cancel removeFromSuperview];
+  if (shows) [_row addSubview:_cancelButton];
+  else [_cancelButton removeFromSuperview];
   [self setNeedsLayout];
   if (animated && self.window) [UIView animateWithDuration:0.25 animations:^{ [self layoutIfNeeded]; }];
 }
@@ -111,7 +151,7 @@
 }
 - (void)_apxRightButton {
   if (!_showsBookmarkButton && !_showsSearchResultsButton) {
-    _field.rightView = nil;
+    _searchField.rightView = nil;
     return;
   }
   _bookmark = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -121,8 +161,8 @@
   _bookmark.frame = CGRectMake(0, 0, 30, 30);
   _bookmark.accessibilityLabel = _showsBookmarkButton ? @"Bookmark" : @"Search results";
   [_bookmark addTarget:self action:@selector(_apxBookmarkTapped) forControlEvents:UIControlEventTouchUpInside];
-  _field.rightView = _bookmark;
-  _field.rightViewMode = UITextFieldViewModeUnlessEditing;
+  _searchField.rightView = _bookmark;
+  _searchField.rightViewMode = UITextFieldViewModeUnlessEditing;
 }
 - (void)setScopeButtonTitles:(NSArray<NSString *> *)titles {
   _scopeButtonTitles = [titles copy];
@@ -151,13 +191,13 @@
 }
 - (void)setEnabled:(BOOL)enabled {
   _enabled = enabled;
-  _field.enabled = enabled;
-  _cancel.enabled = enabled;
+  _searchField.enabled = enabled;
+  _cancelButton.enabled = enabled;
 }
 - (UIView *)inputAccessoryView { return _accessory; }
 - (void)setInputAccessoryView:(UIView *)view {
   _accessory = view;
-  _field.inputAccessoryView = view;
+  _searchField.inputAccessoryView = view;
 }
 - (void)setBarTintColor:(UIColor *)color {
   _barTintColor = color;
@@ -172,18 +212,18 @@
   [self setNeedsLayout];
 }
 - (void)setImage:(UIImage *)image forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state {
-  if (icon == UISearchBarIconSearch) ((UIImageView *)_field.leftView).image = image;
+  if (icon == UISearchBarIconSearch) ((UIImageView *)_searchField.leftView).image = image;
   else if (icon == UISearchBarIconBookmark || icon == UISearchBarIconResultsList)
     [_bookmark setImage:image forState:state];
   else apx_gap("-[UISearchBar setImage:forSearchBarIcon:state:]: the clear button's image");
 }
 - (void)setSearchFieldBackgroundImage:(UIImage *)image forState:(UIControlState)state {
   if (state == UIControlStateNormal)
-    _field.background = image, _field.backgroundColor = image ? nil : UIColor.tertiarySystemFillColor;
+    _searchField.background = image, _searchField.backgroundColor = image ? nil : UIColor.tertiarySystemFillColor;
 }
 #define FORWARD(type, get, set)              \
-  -(type)get { return _field.get; } \
-  -(void)set : (type)value { _field.get = value; }
+  -(type)get { return _searchField.get; } \
+  -(void)set : (type)value { _searchField.get = value; }
 FORWARD(UITextAutocapitalizationType, autocapitalizationType, setAutocapitalizationType)
 FORWARD(UITextAutocorrectionType, autocorrectionType, setAutocorrectionType)
 FORWARD(UITextSpellCheckingType, spellCheckingType, setSpellCheckingType)
@@ -193,15 +233,15 @@ FORWARD(UIReturnKeyType, returnKeyType, setReturnKeyType)
 FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
 
 - (BOOL)canBecomeFirstResponder { return _enabled; }
-- (BOOL)becomeFirstResponder { return [_field becomeFirstResponder]; }
-- (BOOL)resignFirstResponder { return [_field resignFirstResponder]; }
-- (BOOL)isFirstResponder { return _field.isFirstResponder; }
+- (BOOL)becomeFirstResponder { return [_searchField becomeFirstResponder]; }
+- (BOOL)resignFirstResponder { return [_searchField resignFirstResponder]; }
+- (BOOL)isFirstResponder { return _searchField.isFirstResponder; }
 
 // ---- What happens in it ----
 
 - (void)_apxTextChanged {
   id<UISearchBarDelegate> d = _delegate;
-  if ([d respondsToSelector:@selector(searchBar:textDidChange:)]) [d searchBar:self textDidChange:_field.text ?: @""];
+  if ([d respondsToSelector:@selector(searchBar:textDidChange:)]) [d searchBar:self textDidChange:_searchField.text ?: @""];
   [_owner _apxSearchBarChanged:self];
 }
 - (void)_apxCancelTapped {
@@ -250,7 +290,7 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
   id<UISearchBarDelegate> d = _delegate;
   // With a search controller the keyboard goes and the search stays on.
   if ([d respondsToSelector:@selector(searchBarSearchButtonClicked:)]) [d searchBarSearchButtonClicked:self];
-  if (_owner) [_field resignFirstResponder];
+  if (_owner) [_searchField resignFirstResponder];
   return NO;
 }
 
@@ -265,7 +305,7 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
 - (void)layoutSubviews {
   [super layoutSubviews];
   CGRect b = self.bounds;
-  _backdrop.frame = b;
+  _holder.frame = _backdrop.frame = _row.frame = b;
   BOOL plain = _searchBarStyle == UISearchBarStyleMinimal || [self.superview isKindOfClass:[UINavigationBar class]];
   UIColor *back = plain ? nil : (_barTintColor ?: UIColor.systemGroupedBackgroundColor);
   if (_backgroundImage) back = _backgroundImage.size.width > 1 ? [UIColor colorWithPatternImage:_backgroundImage] : nil;
@@ -281,11 +321,11 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
          right = b.size.width - safe.right - side;
   if (bar) row = MIN(row, 38);
   if (_showsCancelButton) {
-    double w = _cancel.intrinsicContentSize.width;
-    _cancel.frame = CGRectMake(right - w, top + (row - 36) / 2, w, 36);
+    double w = _cancelButton.intrinsicContentSize.width;
+    _cancelButton.frame = CGRectMake(right - w, top + (row - 36) / 2, w, 36);
     right -= w + 8;
   }
-  _field.frame = CGRectMake(left, top + (row - h) / 2, MAX(0, right - left), h);
+  _searchField.frame = CGRectMake(left, top + (row - h) / 2, MAX(0, right - left), h);
   _scopes.frame = CGRectMake(left, b.size.height - 38, b.size.width - safe.left - safe.right - 2 * side, 31);
 }
 @end

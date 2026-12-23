@@ -250,6 +250,14 @@ static void labels(void) {
   }];
   SAME(l.text, @"rich", "the text of an attributed text");
   CHECK(l.intrinsicContentSize.height > 30, "sized by its own font", "%g", l.intrinsicContentSize.height);
+  // The colour of the first word becomes the label's, and the rest, which has none, stays as it was.
+  NSMutableAttributedString *partly = [[NSMutableAttributedString alloc] initWithString:@"red then not"];
+  [partly addAttribute:NSForegroundColorAttributeName value:UIColor.redColor range:NSMakeRange(0, 3)];
+  l.textColor = UIColor.blueColor;
+  l.attributedText = partly;
+  SAME(l.textColor, UIColor.redColor, "the label's colour is its first character's");
+  SAME([l.attributedText attribute:NSForegroundColorAttributeName atIndex:5 effectiveRange:NULL], UIColor.blueColor,
+       "of a text that is partly red the rest keeps the label's colour");
 
   UIGraphicsBeginImageContextWithOptions(CGSizeMake(12, 7), NO, 2);
   UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
@@ -356,6 +364,12 @@ static void frames(UIWindow *w) {
   CHECK(!v.isAnimating && color(v, 2, 2) == 0x0000ffff, "until another image is set", "%x", color(v, 2, 2));
   [v removeFromSuperview];
 }
+#define REFUSED(object, key)                                                                     \
+  do {                                                                                            \
+    NSString *got_ = @"nothing";                                                                   \
+    @try { [object valueForKey:@key]; } @catch (NSException *e) { got_ = e.name; }                 \
+    SAME(got_, NSGenericException, key);                                                           \
+  } while (0)
 static void skins(UIWindow *w) {
   UISegmentedControl *s = [[UISegmentedControl alloc] initWithItems:@[ @"", @"", @"" ]];
   s.frame = CGRectMake(0, 0, 300, 30);
@@ -405,7 +419,70 @@ static void skins(UIWindow *w) {
   [bar layoutIfNeeded];
   CHECK(!behind.currentAttributedTitle.length, "its title moved out of sight", "%s",
         behind.currentAttributedTitle.string.UTF8String);
+  [right setTitlePositionAdjustment:UIOffsetMake(3, 5) forBarMetrics:UIBarMetricsDefault];
+  [right setBackgroundVerticalPositionAdjustment:-4 forBarMetrics:UIBarMetricsDefault];
+  [bar layoutIfNeeded];
+  UIButton *moved = [right valueForKey:@"view"];
+  CHECK(moved.titleEdgeInsets.top == 5 && moved.titleEdgeInsets.left == 3, "an item's title is moved", "%g",
+        moved.titleEdgeInsets.top);
+  CHECK([moved backgroundRectForBounds:CGRectMake(0, 0, 9, 9)].origin.y == -4, "and what is behind it", "it is not");
+  CHECK([right titlePositionAdjustmentForBarMetrics:UIBarMetricsDefault].vertical == 5 &&
+            [right backgroundVerticalPositionAdjustmentForBarMetrics:UIBarMetricsDefault] == -4,
+        "both can be read", "no");
+  [right setBackgroundImage:filled(UIColor.blueColor, 4) forState:UIControlStateNormal style:UIBarButtonItemStylePlain
+                 barMetrics:UIBarMetricsDefault];
+  [right setBackgroundImage:filled(UIColor.blackColor, 4) forState:UIControlStateNormal style:UIBarButtonItemStyleDone
+                 barMetrics:UIBarMetricsDefault];
+  [right setBackgroundVerticalPositionAdjustment:0 forBarMetrics:UIBarMetricsDefault];
+  [bar layoutIfNeeded];
+  r = [right valueForKey:@"view"];
+  f = [r convertRect:r.bounds toView:bar];
+  COLOR(bar, f.origin.x + 1, CGRectGetMinY(f) + 1, 0x0000ffff, "the background for its style goes before the other");
   [bar removeFromSuperview];
+
+  // iOS 5's images of a tab, which are not tinted.
+  UITabBarItem *tab = [[UITabBarItem alloc] initWithTitle:@"Tab" image:nil tag:0];
+  [tab setFinishedSelectedImage:filled(UIColor.greenColor, 20) withFinishedUnselectedImage:filled(UIColor.redColor, 20)];
+  UITabBar *tabs = [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, 320, 49)];
+  tabs.items = @[ tab ];
+  [w.rootViewController.view addSubview:tabs];
+  [tabs layoutIfNeeded];
+  COLOR(tabs, 160, 17, 0xff0000ff, "a tab's finished image");
+  tabs.selectedItem = tab;
+  [tabs layoutIfNeeded];
+  COLOR(tabs, 160, 17, 0x00ff00ff, "and the selected one");
+  UIView *button = [tab valueForKey:@"view"];
+  CHECK([button isKindOfClass:UIControl.class] && [button isDescendantOfView:tabs], "a tab's view", "none");
+  button.transform = CGAffineTransformMakeScale(0.5, 0.5);
+  button.hidden = YES;
+  [tabs setNeedsLayout];
+  [tabs layoutIfNeeded];
+  CHECK(button.hidden && button.transform.a == 0.5, "is left as the app made it", "it is not");
+  [tabs removeFromSuperview];
+
+  // Names of UIKit's own that apps ask for with key-value coding, and those that iOS 13 and later refuse.
+  UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+  field.placeholder = @"Name";
+  REFUSED(field, "_placeholderLabel");
+  UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
+  REFUSED(search, "_searchField");
+  REFUSED(search, "_cancelButton");
+  REFUSED(search, "_cancelButtonText");
+  SAME([search valueForKey:@"searchField"], search.searchTextField, "a search bar's field");
+  [search setValue:@"Enough" forKey:@"cancelButtonText"];
+  search.showsCancelButton = YES;
+  [search layoutIfNeeded];
+  SAME([[search valueForKey:@"cancelButton"] currentTitle], @"Enough", "and its button");
+  UITextView *text = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
+  UILabel *hint = [[UILabel alloc] init];
+  hint.text = @"Say something";
+  [text addSubview:hint];
+  [text setValue:hint forKey:@"_placeholderLabel"];
+  [text layoutIfNeeded];
+  CHECK(!hint.hidden && hint.frame.origin.y == 8, "a text view's placeholder", "at %g", hint.frame.origin.y);
+  text.text = @"Hello";
+  [text layoutIfNeeded];
+  CHECK(hint.hidden, "goes when there is text", "it is there");
 
   UIPageControl *d = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 0, 100, 26)];
   d.numberOfPages = 1;

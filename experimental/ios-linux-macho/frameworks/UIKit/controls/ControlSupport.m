@@ -7,6 +7,12 @@ double apx_ceil(double points) {
 }
 CGSize apx_ceil_size(CGSize size) { return CGSizeMake(apx_ceil(size.width), apx_ceil(size.height)); }
 
+// By this method and in these words, because apps have replaced it to let the exception go: then the value comes after all.
+void apx_forbidden_key(NSString *class_name, NSString *key) {
+  [NSException raise:NSGenericException
+              format:@"Access to %@'s %@ ivar is prohibited. This is an application bug", class_name, key];
+}
+
 BOOL apx_right_to_left(UIView *view) {
   return view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
 }

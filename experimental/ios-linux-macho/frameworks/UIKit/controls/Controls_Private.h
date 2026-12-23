@@ -34,6 +34,9 @@ UIImage *apx_glyph(ApxGlyph glyph, CGFloat size);
 // A word of the kit's own ("Cancel") in the app's language, or as it is when there is no translation (KitStrings.m).
 NSString *apx_kit_string(NSString *english);
 
+// What iOS 13 and later do when key-value coding asks a class for a private variable that they protect.
+void apx_forbidden_key(NSString *class_name, NSString *key);
+
 @interface UIView (ApxControls)
 // Sets the margins if it has the old ones, or none of its own: what an app has set stays.
 - (void)_apxChangeMargins:(NSDirectionalEdgeInsets)old to:(NSDirectionalEdgeInsets)margins;

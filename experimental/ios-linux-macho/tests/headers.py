@@ -19,6 +19,8 @@ SDK = HERE / "sdk" / "include"
 # Called by the Objective-C runtime or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
 KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "allowsWeakReference", "retainWeakReference", "forward::", "_cfTypeID",
          "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:", "_isTransitioning",
+         "_setTabBar:", "_setNavigationBar:", "view", "_clearButton", "_setCancelButtonText:", "image", "imageTintColor", "setImageTintColor:",
+         "textColor", "highlightsToday", "setHighlightsToday:", "statusBar", "statusBarWindow",
          "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:"}
 
 

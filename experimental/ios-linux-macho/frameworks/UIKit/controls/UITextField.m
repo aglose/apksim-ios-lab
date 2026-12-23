@@ -6,14 +6,30 @@ NSNotificationName const UITextFieldTextDidBeginEditingNotification = @"UITextFi
     UITextFieldTextDidChangeNotification = @"UITextFieldTextDidChangeNotification";
 NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingReasonKey";
 
+// What draws the placeholder is the field, by this label's font and colour. Apps get hold of it by its name to change them.
+@interface UITextFieldLabel : UILabel
+@property(nonatomic, weak) UITextField *field;
+@end
+@implementation UITextFieldLabel
+- (void)setTextColor:(UIColor *)color {
+  [super setTextColor:color];
+  [_field setNeedsDisplay];
+}
+- (void)setFont:(UIFont *)font {
+  [super setFont:font];
+  [_field setNeedsDisplay];
+}
+@end
+
 @implementation UITextField {
   NSMutableAttributedString *_storage;
   NSMutableDictionary *_attributes;  // defaultTextAttributes
   NSAttributedString *_placeholderRich;
+  UITextFieldLabel *_placeholderLabel;  // nil until there is a placeholder
   NSRange _sel;
   double _scroll;  // the text is shifted left by this to keep the caret in sight
   ApxTextLayout *_layout;
-  UIButton *_clear;
+  UIButton *_clearButton;
   BOOL _forced, _willClear;
 }
 @synthesize inputView = _inputView, inputAccessoryView = _inputAccessoryView, inputDelegate = _inputDelegate;
@@ -134,18 +150,30 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
 }
 - (NSString *)placeholder { return _placeholderRich.string; }
 - (void)setPlaceholder:(NSString *)placeholder {
-  _placeholderRich = placeholder ? [[NSAttributedString alloc] initWithString:placeholder] : nil;
-  [self _apxTextChanged];
+  self.attributedPlaceholder = placeholder ? [[NSAttributedString alloc] initWithString:placeholder] : nil;
 }
 - (NSAttributedString *)attributedPlaceholder { return _placeholderRich; }
 - (void)setAttributedPlaceholder:(NSAttributedString *)placeholder {
   _placeholderRich = [placeholder copy];
+  if (placeholder && !_placeholderLabel) {
+    _placeholderLabel = [[UITextFieldLabel alloc] initWithFrame:CGRectZero];
+    _placeholderLabel.font = self.font;
+    _placeholderLabel.textColor = UIColor.placeholderTextColor;
+    _placeholderLabel.field = self;
+  }
+  _placeholderLabel.text = placeholder.string;
   [self _apxTextChanged];
+}
+// By this name iOS 13 and later refuse it. The variable is there, and "placeholderLabel" finds it.
+- (id)valueForKey:(NSString *)key {
+  if ([key isEqualToString:@"_placeholderLabel"]) apx_forbidden_key(@"UITextField", key);
+  return [super valueForKey:key];
 }
 - (NSAttributedString *)_apxShownPlaceholder {
   if (!_placeholderRich.length) return nil;
   NSMutableDictionary *base = [[self _apxStyle] mutableCopy];
-  base[NSForegroundColorAttributeName] = UIColor.placeholderTextColor;
+  base[NSForegroundColorAttributeName] = _placeholderLabel.textColor;
+  base[NSFontAttributeName] = _placeholderLabel.font;
   NSMutableParagraphStyle *p = [base[NSParagraphStyleAttributeName] mutableCopy];
   p.lineBreakMode = NSLineBreakByTruncatingTail;
   base[NSParagraphStyleAttributeName] = p;
@@ -485,20 +513,22 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   } else {
     [_rightView removeFromSuperview];
   }
-  if (clear && !_clear) {
-    _clear = [UIButton buttonWithType:UIButtonTypeCustom];
-    [_clear setImage:apx_glyph(ApxGlyphClear, 17) forState:UIControlStateNormal];
-    _clear.tintColor = UIColor.systemGray3Color;
-    _clear.accessibilityLabel = apx_kit_string(@"Clear text");
-    [_clear addTarget:self action:@selector(_apxClear) forControlEvents:UIControlEventTouchUpInside];
-  }
   if (clear) {
-    _clear.frame = [self clearButtonRectForBounds:b];
-    if (_clear.superview != self) [self addSubview:_clear];
+    self._clearButton.frame = [self clearButtonRectForBounds:b];
+    if (_clearButton.superview != self) [self addSubview:_clearButton];
   } else {
-    [_clear removeFromSuperview];
+    [_clearButton removeFromSuperview];
   }
   [self setNeedsDisplay];
+}
+- (UIButton *)_clearButton {  // apps ask for it with key-value coding, also before it is shown, to give it a picture
+  if (_clearButton) return _clearButton;
+  _clearButton = [UIButton buttonWithType:UIButtonTypeCustom];
+  [_clearButton setImage:apx_glyph(ApxGlyphClear, 17) forState:UIControlStateNormal];
+  _clearButton.tintColor = UIColor.systemGray3Color;
+  _clearButton.accessibilityLabel = apx_kit_string(@"Clear text");
+  [_clearButton addTarget:self action:@selector(_apxClear) forControlEvents:UIControlEventTouchUpInside];
+  return _clearButton;
 }
 - (void)_apxClear {
   id<UITextFieldDelegate> d = _delegate;

@@ -8,6 +8,7 @@
 
 // What the views of a date picker need of it.
 @interface UIDatePicker (ApxParts)
+@property(nonatomic, readonly) UIColor *textColor;  // of the wheels, when the app has set one
 - (NSCalendar *)_apxCalendar;  // with the locale and time zone in effect
 - (NSLocale *)_apxLocale;
 - (NSString *)_apxText:(NSDate *)date template:(NSString *)template;

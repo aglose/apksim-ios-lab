@@ -3,6 +3,7 @@
 @implementation UIPageControl {
   NSMutableArray<UIImageView *> *_dots;
   NSMutableDictionary<NSNumber *, UIImage *> *_images;
+  UIImage *_pageImage, *_currentPageImage;  // only key-value coding sets these two: it was the way before iOS 14
 }
 - (BOOL)_apxActsOnTap { return YES; }
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -77,7 +78,8 @@ LOOK(BOOL, setHidesForSinglePage, _hidesForSinglePage)
       color = on ? UIColor.labelColor : UIColor.tertiaryLabelColor;
     d.hidden = hide;
     d.frame = CGRectMake(at, y - 4, 8, 8);
-    d.image = _images[@(i)] ?: _preferredIndicatorImage;
+    UIImage *own = on ? _currentPageImage : _pageImage;
+    d.image = own ?: _images[@(i)] ?: _preferredIndicatorImage;
     d.tintColor = color;
     d.backgroundColor = d.image ? nil : color;
     d.layer.cornerRadius = d.image ? 0 : 4;

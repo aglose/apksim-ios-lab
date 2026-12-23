@@ -41,6 +41,7 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
 @end
 
 @implementation UITextView {
+  UILabel *_placeholderLabel;  // only key-value coding sets it, as on iOS: it shows while there is no text
   NSTextContainer *_container;
   NSLayoutManager *_layoutManager;
   NSTextStorage *_storage;
@@ -290,6 +291,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   UIFont *font = _storage.length ? [self _apxAttributesAt:_storage.length - 1][NSFontAttributeName]
                                  : [self _apxFilled:_plain][NSFontAttributeName];
   _layoutManager._apxEmptyFont = font;
+  _placeholderLabel.hidden = _storage.length > 0;
   [self _apxLayoutInvalidated];
 }
 - (void)_apxStorageEdited:(NSTextStorageEditActions)mask range:(NSRange)range changeInLength:(NSInteger)delta {
@@ -367,6 +369,12 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (_editing && !CGSizeEqualToSize(b.size, _shownSize)) [self _apxReveal:_sel];
   _shownSize = b.size;
   [self _apxPlaceContent];
+  if (!_placeholderLabel) return;
+  double beside = _container.lineFragmentPadding, w = MAX(0, [self _apxTextWidth] - 2 * beside);
+  if (_placeholderLabel.superview != self) [self addSubview:_placeholderLabel];
+  _placeholderLabel.frame = CGRectMake(_textContainerInset.left + beside, _textContainerInset.top, w,
+                                       [_placeholderLabel sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)].height);
+  _placeholderLabel.hidden = _storage.length > 0;
 }
 - (void)_apxPlaceContent {
   // Drawn half a screen further than what shows, so that not every step of scrolling draws again.

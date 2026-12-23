@@ -196,6 +196,15 @@ static void post(NSString *name) {
 - (void)setStatusBarHidden:(BOOL)hidden withAnimation:(UIStatusBarAnimation)animation {
   _barHidden = hidden;
 }
+// Apps that ask for the bar with key-value coding, to colour it, have ended with this since iOS 13.
+static id no_status_bar(void) {
+  [NSException raise:NSInternalInconsistencyException
+              format:@"App called -statusBar or -statusBarWindow on UIApplication: this code must be changed as there's no "
+                     @"longer a status bar or status bar window. Use the statusBarManager object on the window scene instead."];
+  return nil;
+}
+- (UIView *)statusBar { return no_status_bar(); }
+- (UIView *)statusBarWindow { return no_status_bar(); }
 - (UIInterfaceOrientation)statusBarOrientation {
   return ApxOrientation;
 }
