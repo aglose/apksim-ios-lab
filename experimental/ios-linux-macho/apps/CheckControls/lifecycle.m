@@ -1,5 +1,5 @@
 // Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide,
-// children beside a container's own.
+// children beside a container's own, callbacks that change what is shown.
 #import "check.h"
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
@@ -717,6 +717,115 @@ static void byChildren(UIWindow *w) {
   take();
 }
 
+// A page that does something, once, when it hears what `at` names.
+@interface Eager : Page
+@property(nonatomic, strong) NSMutableDictionary<NSString *, void (^)(void)> *at;
+@end
+@implementation Eager
+- (void)say:(NSString *)what {
+  [super say:what];
+  void (^block)(void) = _at[what];
+  _at[what] = nil;
+  if (block) block();
+}
+@end
+static Eager *eager(NSString *name) {
+  Eager *p = [Eager named:name];
+  p.at = [NSMutableDictionary dictionary];
+  return p;
+}
+// Whether each page has heard of coming and going in turn, and the last of it is right for where its view is.
+static NSString *wrong(NSArray<Page *> *pages, Page *shown) {
+  for (Page *p in pages) {
+    NSString *last = @"-did", *head = [p.name stringByAppendingString:@"."];
+    for (NSString *entry in heard) {
+      NSString *what = [entry substringFromIndex:head.length];
+      if (![entry hasPrefix:head] || !([what hasPrefix:@"+"] || [what hasPrefix:@"-"])) continue;
+      BOOL ok = [what isEqual:@"+will"]   ? [last hasPrefix:@"-"]
+                : [what isEqual:@"-will"] ? [last hasPrefix:@"+"]
+                                          : [last isEqual:[[what substringToIndex:1] stringByAppendingString:@"will"]];
+      if (!ok) return [NSString stringWithFormat:@"%@ after %@%@", entry, head, last];
+      last = what;
+    }
+    UIView *v = p.viewIfLoaded;
+    BOOL there = v.window != nil;
+    if (there != (p == shown)) return [NSString stringWithFormat:@"%@ in the window: %d", p.name, there];
+    if (![last isEqual:there ? @"+did" : @"-did"]) return [NSString stringWithFormat:@"%@%@ was the last", head, last];
+    if (there && fabs([v convertPoint:v.bounds.origin toView:nil].x) > 1)
+      return [NSString stringWithFormat:@"%@ is beside the screen", p.name];
+  }
+  return nil;
+}
+#define SHOWS(vc, pages, name, ...) \
+  do { \
+    NSString *bad = wrong(pages, vc); \
+    CHECK(!bad, name, "%s: %s", [NSString stringWithFormat:__VA_ARGS__].UTF8String, \
+          [NSString stringWithFormat:@"%@ (%@)", bad, [heard componentsJoinedByString:@" "]].UTF8String); \
+  } while (0)
+
+// Selects another tab, or changes the list, while a switch is on.
+@interface TabMover : Mover <UITabBarControllerDelegate>
+@property(nonatomic, copy) void (^asked)(void);
+@end
+@implementation TabMover
+- (BOOL)tabBarController:(UITabBarController *)t shouldSelectViewController:(UIViewController *)vc {
+  if (_asked) _asked();
+  return YES;
+}
+- (id<UIViewControllerAnimatedTransitioning>)tabBarController:(UITabBarController *)t
+           animationControllerForTransitionFromViewController:(UIViewController *)from
+                                             toViewController:(UIViewController *)to {
+  return self;
+}
+@end
+static void tabsMeanwhile(UIWindow *w) {
+  // The page that comes, and the one that goes, at each of their callbacks; with an animator, too.
+  for (NSString *when in @[ @"C.load", @"C.+will", @"A.-will", @"A.-did", @"C.+did" ])
+    for (int how = 0; how < 4; how++) {
+      BOOL animated = how & 1, leaves = how & 2;
+      Eager *a = eager(@"A"), *b = eager(@"B"), *c = eager(@"C");
+      NSArray *all = @[ a, b, c ];
+      UITabBarController *t = [UITabBarController new];
+      TabMover *mover = [TabMover new];
+      t.delegate = mover;
+      t.viewControllers = all;
+      w.rootViewController = t;
+      until(^{ return [heard containsObject:@"A.+did"]; });
+      take();
+      [heard addObjectsFromArray:@[ @"A.+will", @"A.+did" ]];
+      ([when hasPrefix:@"A"] ? a : c).at[[when substringFromIndex:2]] = ^{
+        if (leaves) t.viewControllers = @[ b, a ];
+        t.selectedIndex = 0;
+      };
+      if (animated) [t tabBar:t.tabBar didSelectItem:c.tabBarItem];
+      else t.selectedIndex = 2;
+      Page *want = leaves ? b : a;
+      until(^{ return (BOOL)(want.viewIfLoaded.window && !c.viewIfLoaded.window && !t.transitionCoordinator); });
+      spin(0.05);
+      SHOWS(want, all, "another tab is selected in a callback", @"at %@, %d %d", when, animated, leaves);
+      CHECK(t.selectedIndex == 0 && t.tabBar.selectedItem == want.tabBarItem, "which the bar marks", "%lu %s",
+            (unsigned long)t.selectedIndex, t.tabBar.selectedItem.title.UTF8String);
+      CHECK((c.parentViewController == nil) == leaves && a.parentViewController == t, "and the list has its children",
+            "at %s, %d %d", when.UTF8String, animated, leaves);
+      take();
+    }
+  // The list has another order, or is shorter, when the delegate has answered.
+  Page *a = [Page named:@"A"], *b = [Page named:@"B"], *c = [Page named:@"C"];
+  UITabBarController *t = [UITabBarController new];
+  TabMover *mover = [TabMover new];
+  t.viewControllers = @[ a, b, c ];
+  t.delegate = mover;
+  w.rootViewController = t;
+  until(^{ return [heard containsObject:@"A.+did"]; });
+  mover.asked = ^{ t.viewControllers = @[ a, c ]; };
+  [t tabBar:t.tabBar didSelectItem:c.tabBarItem];
+  spin(0.3);
+  CHECK(t.selectedViewController == c && t.selectedIndex == 1, "the tab that was tapped", "%lu",
+        (unsigned long)t.selectedIndex);
+  SHOWS(c, (@[ a, c ]), "is shown", @"");
+  take();
+}
+
 void lifecycle(UIWindow *w) {
   byChildren(w);
   returning(w);
@@ -726,4 +835,5 @@ void lifecycle(UIWindow *w) {
   children(w);
   hidden(w);
   besides(w);
+  tabsMeanwhile(w);
 }

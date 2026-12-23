@@ -41,6 +41,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   NSUInteger _index;  // NSNotFound without tabs
   UIViewController *_shown;
   ApxTransition *_move;
+  BOOL _switching;
   UINavigationController *_more;
   ApxMoreList *_moreList;
   UIViewController *_emptiedRoot;
@@ -96,14 +97,17 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   [self setViewControllers:controllers animated:NO];
 }
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated {
+  // One that is on its way in or out gets there before it goes.
+  if (_move && !([controllers containsObject:_move.from] && [controllers containsObject:_move.to])) [_move finishNow];
   UIViewController *selected = _index < _tabs.count ? _tabs[_index] : nil;
   [self _apxTakeBack];
   for (UIViewController *vc in _tabs)
     if (![controllers containsObject:vc]) {
       [vc willMoveToParentViewController:nil];
+      if ([self _apxInSwitch] && (vc == _shown || vc->_managed)) continue;  // it leaves when that is over
       if (vc == _shown) {
-        [vc->_view removeFromSuperview];
         _shown = nil;
+        [vc->_view removeFromSuperview];
       }
       [vc _apxLeaveParent];
     }
@@ -235,29 +239,41 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (_view) [self _apxShowSelected:animator];
   apx_vc_status_bar_changed();
 }
+// While a switch begins or ends the app's code runs, which may select another tab or change the list. The switch goes
+// on nevertheless, and the layout that follows it sees to the rest.
+- (BOOL)_apxInSwitch { return _switching || _move._apxDone; }
 - (void)_apxShowSelected:(id<UIViewControllerAnimatedTransitioning>)animator {
-  UIViewController *to = [self _apxScreen], *from = _shown;
-  if (to == from) {
-    [_view setNeedsLayout];
-    return;
-  }
-  [_move finishNow];
-  from = _shown;
+  if ([self _apxInSwitch]) return;
+  _switching = YES;
+  [self _apxSwitch:animator];
+  _switching = NO;
+  [self _apxSwitched];
+}
+- (void)_apxSwitched {
+  for (UIViewController *vc in [_children copy])
+    if (vc != _shown && vc != _more && ![_tabs containsObject:vc]) [vc _apxLeaveParent];
+  [_view setNeedsLayout];
+}
+- (void)_apxSwitch:(id<UIViewControllerAnimatedTransitioning>)animator {
+  if (_shown != [self _apxScreen]) [_move finishNow];
+  UIViewController *to, *from = _shown;
+  do {  // a viewDidLoad may select another one, which is not on the screen then
+    to = [self _apxScreen];
+    if (to == from) return;
+    [to loadViewIfNeeded];
+  } while (to != [self _apxScreen]);
   _shown = to;
   BOOL seen = _appearance == ApxAppeared && from && from->_appearance == ApxAppeared && to;
   if (!seen) {
     [from.viewIfLoaded removeFromSuperview];
     if (to) {
-      [to loadViewIfNeeded];
       to->_view.frame = [self _apxFrameFor:to];
       [_content addSubview:to->_view];
     }
-    [_view setNeedsLayout];
     return;
   }
   // The new tab's controller hears first, unlike with a navigation controller.
   from->_managed = to->_managed = YES;
-  [to loadViewIfNeeded];
   apx_vc_begin(to, YES, animator != nil);
   apx_vc_begin(from, NO, animator != nil);
   to->_view.frame = [self _apxFrameFor:to];
@@ -268,7 +284,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     apx_vc_end(to);
     from->_managed = to->_managed = NO;
     self->_move = nil;
-    [self->_view setNeedsLayout];
+    [self _apxSwitched];
   };
   if (!animator) {
     [_content addSubview:to->_view];
@@ -316,6 +332,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
                                             toViewController:vc];
     if (more) at = _more.viewControllers.count > 1 && _lastRest < _tabs.count ? _lastRest : NSNotFound;
     else if (_index != NSNotFound && _index >= MOST - 1) _lastRest = _index;  // More opens where it was left
+    if (!more && (at = [_tabs indexOfObjectIdenticalTo:vc]) == NSNotFound) return;  // the delegate changed the list
     [self _apxSelect:at animator:animator];
   }
   if ([d respondsToSelector:@selector(tabBarController:didSelectViewController:)])
