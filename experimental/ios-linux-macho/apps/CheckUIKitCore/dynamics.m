@@ -160,6 +160,36 @@ static void pulling(void) {
   [room removeFromSuperview];
 }
 
+// Snapped, dragged away by the app, and snapped again, as cards that are thrown are: it starts where the app left it.
+static void again(void) {
+  UIView *room = box(stage, 0, 0, 0, 300, 400);
+  UIDynamicAnimator *a = [[UIDynamicAnimator alloc] initWithReferenceView:room];
+  __weak UIView *gone;
+  @autoreleasepool {
+    UIView *v = box(room, 1, 100, 100, 40, 40);
+    gone = v;
+    UIDynamicBehavior *both = [UIDynamicBehavior new];
+    UISnapBehavior *snap;
+    for (int i = 0; i < 4; i++) {
+      snap = [[UISnapBehavior alloc] initWithItem:v snapToPoint:CGPointMake(200, 300)];
+      UIGravityBehavior *g = [[UIGravityBehavior alloc] initWithItems:@[ v ]];
+      g.magnitude = 0;
+      [both addChildBehavior:snap];
+      if (!i) [a addBehavior:both];
+      CHECK([a itemsInRect:CGRectMake(0, 0, 150, 150)].count == 1, "it starts where it is", "%d", i);
+      CHECK(rests(a) && fabs(v.center.x - 200) < 0.2, "and snaps", "%d: %g", i, v.center.x);
+      if (i == 1) [a addBehavior:g];
+      [both removeChildBehavior:snap];
+      if (i == 1) [g removeItem:v], [a removeBehavior:g];
+      if (i == 2) [a removeAllBehaviors], [a addBehavior:both];
+      v.center = CGPointMake(20 + i, 20);
+    }
+    [v removeFromSuperview];
+  }
+  CHECK(!gone, "an item is not kept", "it is");
+  [room removeFromSuperview];
+}
+
 // Two items: a rope, a hinge, and glued.
 static void tied(void) {
   UIView *room = box(stage, 0, 0, 0, 300, 400);
@@ -238,6 +268,7 @@ static void bouncing(void) {
 void dynamics(void) {
   falling();
   pulling();
+  again();
   tied();
   bouncing();
 }

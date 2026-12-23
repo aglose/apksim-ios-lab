@@ -17,6 +17,7 @@
 @interface UIDynamicAnimator ()
 - (ApxItem *)_apxOf:(id<UIDynamicItem>)item;
 - (void)_apxWake;  // something changed: go on
+- (void)_apxLeft:(NSArray<id<UIDynamicItem>> *)items;  // by a behavior
 - (void)_apxFrame:(CADisplayLink *)link;
 - (CGRect)_apxBounds;
 - (void)_apxAfter:(dispatch_block_t)block;  // the frame
@@ -36,6 +37,20 @@
 - (void)_apxPush:(double)h;                       // forces of the next step
 - (void)_apxTie:(double)h;                        // rows of the next step
 @end
+
+static void flatten(NSArray<UIDynamicBehavior *> *some, NSMutableArray<UIDynamicBehavior *> *all) {
+  for (UIDynamicBehavior *b in some) {
+    [all addObject:b];
+    flatten(b->_children, all);
+  }
+}
+static NSArray<id<UIDynamicItem>> *apx_items(UIDynamicBehavior *b) {  // with those of its children
+  NSMutableArray<UIDynamicBehavior *> *all = [NSMutableArray array];
+  NSMutableArray<id<UIDynamicItem>> *items = [NSMutableArray array];
+  flatten(@[ b ], all);
+  for (UIDynamicBehavior *one in all) [items addObjectsFromArray:one->_all];
+  return items;
+}
 
 // The corners of a path's first part, curves in pieces.
 static NSArray<NSValue *> *apx_corners(UIBezierPath *path) {
@@ -158,7 +173,7 @@ static NSArray<NSValue *> *apx_corners(UIBezierPath *path) {
   if (![_children containsObject:b]) return;
   [b _apxMove:nil];
   [_children removeObject:b];
-  [_animator _apxWake];
+  [_animator _apxLeft:apx_items(b)];
 }
 - (void)_apxMove:(UIDynamicAnimator *)animator {
   if (animator == _animator) return;
@@ -172,8 +187,9 @@ static NSArray<NSValue *> *apx_corners(UIBezierPath *path) {
   [_animator _apxWake];
 }
 - (void)_apxRemove:(id<UIDynamicItem>)item {
+  if (!item) return;
   [_all removeObjectIdenticalTo:item];
-  [_animator _apxWake];
+  [_animator _apxLeft:@[ item ]];
 }
 - (void)_apxDescribe:(ApxItem *)item {
 }
@@ -726,16 +742,22 @@ typedef struct { __unsafe_unretained ApxItem *a, *b; ApxV2 away; double gap; } O
   if ([_behaviors indexOfObjectIdenticalTo:b] == NSNotFound) return;
   [b _apxMove:nil];
   [_behaviors removeObjectIdenticalTo:b];
-  [self _apxWake];
+  [self _apxLeft:apx_items(b)];
 }
 - (void)removeAllBehaviors {
   for (UIDynamicBehavior *b in self.behaviors) [self removeBehavior:b];
 }
-static void flatten(NSArray<UIDynamicBehavior *> *some, NSMutableArray<UIDynamicBehavior *> *all) {
-  for (UIDynamicBehavior *b in some) {
-    [all addObject:b];
-    flatten(b->_children, all);
+// Items that no behavior here has any more are the app's again at once: one that comes back begins where it is then.
+- (void)_apxLeft:(NSArray<id<UIDynamicItem>> *)items {
+  NSMutableArray<UIDynamicBehavior *> *all = [NSMutableArray array];
+  flatten(_behaviors, all);
+  for (id<UIDynamicItem> item in items) {
+    BOOL had = NO;
+    for (UIDynamicBehavior *b in all)
+      if ((had = [b->_all indexOfObjectIdenticalTo:item] != NSNotFound)) break;
+    if (!had) CFDictionaryRemoveValue(_known, (__bridge void *)item);
   }
+  [self _apxWake];
 }
 - (ApxItem *)_apxOf:(id<UIDynamicItem>)item {
   ApxItem *known = (__bridge id)CFDictionaryGetValue(_known, (__bridge void *)item);
