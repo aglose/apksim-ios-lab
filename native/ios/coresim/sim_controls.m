@@ -81,6 +81,30 @@ static const char *path_arg(const char *raw_line) {
   return p;
 }
 
+// The lines of a `viewtree` as one, with "; " between them, in place of [lines]. The control server joins a reply's lines
+// too, but drops the spaces after each line break, and those say which view a view is in.
+static char *join_lines(char *lines) {
+  size_t len = strlen(lines), breaks = 0;
+  while (len > 0 && lines[len - 1] == '\n') len--;
+  for (size_t i = 0; i < len; i++) {
+    if (lines[i] == '\n') breaks++;
+  }
+  char *joined = (char *)malloc(len + breaks + 1);
+  if (!joined) return lines;
+  char *out = joined;
+  for (size_t i = 0; i < len; i++) {
+    if (lines[i] == '\n') {
+      *out++ = ';';
+      *out++ = ' ';
+    } else {
+      *out++ = lines[i];
+    }
+  }
+  *out = '\0';
+  free(lines);
+  return joined;
+}
+
 // ---- Simulator & App Footprint Measurement ----
 
 static long pid_footprint_bytes(pid_t pid) {
@@ -812,7 +836,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "ok, %zu lines in %s", lines, path);
       return 0;
     }
-    *heap_reply = tree;
+    *heap_reply = join_lines(tree);
     return 0;
   }
 

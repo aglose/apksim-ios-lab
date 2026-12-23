@@ -74,7 +74,7 @@ static NSString *sim_handle_line(NSString *raw) {
   if (line.length == 0) return @"error: empty";
   if ([line isEqualToString:@"ping"]) return @"pong";
   if ([line isEqualToString:@"viewtree"]) {
-    // In lines, as `viewtree FILE` writes them: the control server joins those of a reply.
+    // In lines, as `viewtree FILE` writes them: sim_controls.m joins those of a reply.
     return apksim_shim_tree_viewtree_lines() ?: @"";
   }
   if ([line isEqualToString:@"activity"]) return sim_handle_activity();
