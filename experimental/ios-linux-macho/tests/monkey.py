@@ -15,7 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from apptest import OUT, App, Failure, end_apps_with_us  # noqa: E402
+from apptest import OUT, SLOW, App, Failure, end_apps_with_us  # noqa: E402
 
 TEXTS = ["Milk", "12,50", "1", "", "ä日本語😀", "a much longer text that has to wrap somewhere in the field, twice if it is narrow", "0x7f", "%@ %s"]
 # Chosen from, an entry of each; most often the first.
@@ -68,7 +68,7 @@ def run(ipa, seconds, seed):
             answer = app.raw(c)
             if "did not answer" in answer or "has ended" in answer:
                 raise Failure(f"{c}: {answer}")
-            if time.time() - began > 30:
+            if time.time() - began > 30 * SLOW:  # an app that tests itself is busy for a while
                 raise Failure(f"{c} took {time.time() - began:.0f} s")
             if c in ("home", "lock"):
                 app.raw("resume")

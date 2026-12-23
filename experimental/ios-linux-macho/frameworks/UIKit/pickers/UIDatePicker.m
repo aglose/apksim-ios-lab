@@ -80,11 +80,12 @@ static const double PILL = 34, GAP = 6, TIME_ROW = 46;
 }
 - (BOOL)accessibilityPerformEscape { return [self close:YES], YES; }
 - (void)close:(BOOL)animated {
-  if (!self.userInteractionEnabled) return;
+  BOOL first = self.userInteractionEnabled;
   self.userInteractionEnabled = NO;
   if (_closed) _closed();
   _closed = nil;
-  if (!animated) return [self removeFromSuperview];
+  if (!animated) return [self removeFromSuperview];  // now, also when it was fading: the picker may be going
+  if (!first) return;
   [UIView animateWithDuration:0.15
       animations:^{ self.alpha = 0; }
       completion:^(BOOL done) { [self removeFromSuperview]; }];

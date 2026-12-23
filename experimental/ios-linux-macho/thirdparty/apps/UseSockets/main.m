@@ -91,6 +91,7 @@ static const long LINE = 1;
     form.HTTPMethod = @"POST";
     form.HTTPBody = [@"thing=red+apple&count=3" dataUsingEncoding:NSUTF8StringEncoding];
     [[s dataTaskWithRequest:form completionHandler:^(NSData *answer, NSURLResponse *r2, NSError *e2) {
+      if (!answer) return [self say:e2.localizedDescription];
       NSDictionary *got = [NSJSONSerialization JSONObjectWithData:answer options:0 error:NULL][@"got"];
       [self say:[NSString stringWithFormat:@"%@ of %@", got[@"count"], got[@"thing"]]];
       [[s dataTaskWithURL:[NSURL URLWithString:@"/count" relativeToURL:base] completionHandler:^(NSData *numbers, NSURLResponse *r3, NSError *e3) {

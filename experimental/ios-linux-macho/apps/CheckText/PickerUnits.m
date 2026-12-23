@@ -94,4 +94,20 @@ void check_pickers(UIView *place) {
   d.preferredDatePickerStyle = UIDatePickerStyleWheels;
   NEAR(d.intrinsicContentSize.height, 216);
   CHECK(counter.count == 0);
+
+  // What a compact one has opened goes with it, also when it is just fading out.
+  for (int closing = 0; closing < 2; closing++) {
+    UIDatePicker *small = [[UIDatePicker alloc] init];
+    small.datePickerMode = UIDatePickerModeTime;
+    [place addSubview:small];
+    [small layoutIfNeeded];
+    UIWindow *window = place.window;
+    NSUInteger before = window.subviews.count;
+    UIControl *pill = (UIControl *)small.subviews.firstObject;
+    [pill sendActionsForControlEvents:UIControlEventTouchUpInside];
+    CHECK(window && window.subviews.count == before + 1);
+    if (closing) [pill sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [small removeFromSuperview];
+    CHECK(window.subviews.count == before);
+  }
 }
