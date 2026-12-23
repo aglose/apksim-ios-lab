@@ -2,6 +2,7 @@
 #import "Stream_Private.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <os/lock.h>
 #include <unistd.h>
 
 NSStreamPropertyKey const NSStreamDataWrittenToMemoryStreamKey = @"kCFStreamPropertyDataWritten";
@@ -37,10 +38,12 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   NSError *_error;
   __weak id<NSStreamDelegate> _delegate;  // an event that is on its way keeps the stream, but not whom it is for
   NSMutableDictionary *_properties;
+  os_unfair_lock _where;  // for what follows: the thread of a socket posts events while the app schedules the stream
   NSRunLoop *_loop;
-  NSMutableArray<NSString *> *_modes;
+  NSArray<NSString *> *_modes;
   dispatch_queue_t _queue;
   BOOL _posted;
+  NSUInteger _turn;  // another one with each change of where events go to: what was posted to the old place is void
 }
 - (void)open { APXGap(self, _cmd, "an abstract stream"); }
 - (void)close { _status = NSStreamStatusClosed; }
@@ -61,35 +64,52 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   [self _apxLook];
   return _error;
 }
-- (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
-  _loop = loop;
-  if (!_modes) _modes = [NSMutableArray array];
-  if (![_modes containsObject:mode]) [_modes addObject:mode];
+- (void)_apxMoved:(void (^)(void))change {
+  os_unfair_lock_lock(&_where);
+  change();
+  _posted = NO;
+  _turn++;
+  os_unfair_lock_unlock(&_where);
   if (_status != NSStreamStatusNotOpen) [self _apxWake];
 }
+- (void)scheduleInRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  [self _apxMoved:^{
+    self->_loop = loop;
+    if (![self->_modes containsObject:mode]) self->_modes = [self->_modes ?: @[] arrayByAddingObject:mode];
+  }];
+}
 - (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
-  [_modes removeObject:mode];
-  if (!_modes.count) _loop = nil;
+  [self _apxMoved:^{
+    NSMutableArray *others = [self->_modes mutableCopy];
+    [others removeObject:mode];
+    self->_modes = others;
+    if (!others.count) self->_loop = nil;
+  }];
 }
 - (NSStreamEvent)_apxPendingEvent { return NSStreamEventNone; }
 // The next event, on the scheduled run loop. One at a time: the next one waits for a read or a write.
 - (void)_apxWake {
-  if ((!_loop && !_queue) || !_delegate || _posted) return;
-  _posted = YES;
-  void (^tell)(void) = ^{
-    self->_posted = NO;
-    if (!self->_loop && !self->_queue) return;
-    NSStreamEvent e = [self _apxPendingEvent];
-    if (e != NSStreamEventNone) [self _apxPost:e];
-  };
-  if (_queue) dispatch_async(_queue, tell);
-  else [_loop performInModes:[_modes copy] block:tell];
+  if (!_delegate) return;
+  os_unfair_lock_lock(&_where);
+  if ((_loop || _queue) && !_posted) {
+    _posted = YES;
+    NSUInteger turn = _turn;
+    void (^tell)(void) = ^{ [self _apxTell:turn]; };
+    if (_queue) dispatch_async(_queue, tell);
+    else [_loop performInModes:_modes block:tell];
+  }
+  os_unfair_lock_unlock(&_where);
+}
+- (void)_apxTell:(NSUInteger)turn {
+  os_unfair_lock_lock(&_where);
+  BOOL valid = turn == _turn;
+  if (valid) _posted = NO;
+  os_unfair_lock_unlock(&_where);
+  NSStreamEvent e = valid ? [self _apxPendingEvent] : NSStreamEventNone;
+  if (e != NSStreamEventNone) [self _apxPost:e];
 }
 - (dispatch_queue_t)_apxQueue { return _queue; }
-- (void)_apxSetQueue:(dispatch_queue_t)queue {
-  _queue = queue;
-  if (queue && _status != NSStreamStatusNotOpen) [self _apxWake];
-}
+- (void)_apxSetQueue:(dispatch_queue_t)queue { [self _apxMoved:^{ self->_queue = queue; }]; }
 - (void)_apxPost:(NSStreamEvent)event {
   id<NSStreamDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(stream:handleEvent:)]) [d stream:self handleEvent:event];

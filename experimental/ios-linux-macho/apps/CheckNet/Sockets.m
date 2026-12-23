@@ -331,6 +331,57 @@ void CheckCFNetwork(void) {
   [_out close];
 }
 @end
+// Reads what comes, on the thread that scheduled it.
+@interface Reader : NSObject <NSStreamDelegate> {
+ @public
+  NSInputStream *_in;
+  NSThread *_mine;
+  NSInteger _got, _elsewhere;
+  BOOL _ended;
+}
+@end
+@implementation Reader
+- (void)stream:(NSStream *)s handleEvent:(NSStreamEvent)e {
+  uint8_t some[100];
+  _elsewhere += NSThread.currentThread != _mine;
+  if (e == NSStreamEventHasBytesAvailable) _got += [_in read:some maxLength:sizeof some];
+  if (e == NSStreamEventEndEncountered) _ended = YES;
+}
+@end
+// A stream that is taken from its run loop and put back while data arrives loses no event.
+static void reschedule(void) {
+  for (int round = 0; round < 100; round++) @autoreleasepool {
+    int two[2];
+    CFReadStreamRef in;
+    OK(!socketpair(AF_UNIX, SOCK_STREAM, 0, two));
+    CFStreamCreatePairWithSocket(NULL, two[0], &in, NULL);
+    Reader *r = [Reader new];
+    r->_mine = NSThread.currentThread;
+    r->_in = CFBridgingRelease(in);
+    r->_in.delegate = r;
+    [r->_in open];
+    int peer = two[1];
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      for (int i = 0; i < 300; i++) {
+        write(peer, "0123456789", 10);
+        if (i % 7 == 0) usleep(100);
+      }
+      close(peer);
+    });
+    NSRunLoop *loop = NSRunLoop.currentRunLoop;
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (!r->_ended && until.timeIntervalSinceNow > 0) {
+      [r->_in scheduleInRunLoop:loop forMode:NSDefaultRunLoopMode];
+      [loop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+      [r->_in removeFromRunLoop:loop forMode:NSDefaultRunLoopMode];
+    }
+    EQI(r->_got, 3000);
+    EQI(r->_elsewhere, 0);
+    [r->_in close];
+    close(two[0]);
+    if (!r->_ended) break;  // the others would wait as long
+  }
+}
 static NSMutableString *client_log;
 static void on_read(CFReadStreamRef s, CFStreamEventType type, void *info) {
   UInt8 buffer[2048];
@@ -426,4 +477,5 @@ void CheckSocketStreams(void) {
   CFRelease(in);
   CFRelease(out);
   close(two[0]);
+  reschedule();
 }
