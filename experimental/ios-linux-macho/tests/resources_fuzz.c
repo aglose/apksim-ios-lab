@@ -342,7 +342,8 @@ static uint8_t *reordered(const uint8_t *b, size_t *size) {
 
 // A picture of at most 1023 x 1023: what the largest cost is for "cost", and there would be one in every tenth file.
 static void keep_small(uint8_t *b, size_t n) {
-  if (is_png(b, n) && n >= 24) b[16] = b[17] = b[20] = b[21] = 0, b[18] &= 3, b[22] &= 3;
+  size_t at = is_png(b, n) ? ApxPngHeader(b, n) : 0;
+  if (at) b[at] = b[at + 1] = b[at + 4] = b[at + 5] = 0, b[at + 2] &= 3, b[at + 6] &= 3;
   else if (!is_png(b, n) && n >= 10) b[7] &= 3, b[9] &= 3;
 }
 

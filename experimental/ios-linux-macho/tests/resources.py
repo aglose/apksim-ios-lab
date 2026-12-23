@@ -248,6 +248,17 @@ def pictures():
                 0,
             )
         )
+    for kind, interlaced in ((2, False), (6, False), (6, True)):
+        rows = rgba(19, 13, kind == 6)
+        out.append(
+            (
+                f"png of an app, kind {kind}{' interlaced' * interlaced}",
+                mp.crushed(rows, kind, interlaced),
+                "19x13 loops -1 frames 1: 0",
+                mp.png_shows(rows),
+                0,
+            )
+        )
     frames = [
         dict(rows=rgba(14, 11), delay=100, dispose=2),
         dict(rows=rgba(5, 6, True), x=3, y=2, delay=20, blend=1),
@@ -393,6 +404,15 @@ def hostile():
         end,
         header=colours,
     )
+    own, rows = lambda n=4: chunk(b"CgBI", b"P\0 \6", n), chunk(b"IDAT", row[2:-4])  # noqa: E731
+    first = lambda *a: mp.SIGNATURE + own() + mp.ihdr(8, 8, *a)  # noqa: E731
+    for n in (0, 3, 5, 25, 70, 0x7FFFFFFF, many - 11, many - 7, many):
+        png(f"Xcode's chunk says {n} bytes", mp.ihdr(8, 8), rows, end, header=mp.SIGNATURE + own(n))
+    png("Xcode's chunk twice", mp.ihdr(8, 8), rows, end, header=mp.SIGNATURE + own() * 2)
+    png("Xcode's chunk after the header", own(), rows, end)
+    for depth, kind in ((1, 0), (8, 0), (4, 3), (8, 3), (8, 4), (16, 2), (16, 6), (8, 5)):
+        png(f"Xcode's chunk, depth {depth} kind {kind}", rows, end, header=first(depth, kind))
+    out += [(f"png of an app, {n} bytes of it", (first() + rows + end)[:n]) for n in range(8, len(first() + rows) + 12)]
     zeros = zlib.compress(bytes(4 << 20), 9)
     png("4 MB for 8 rows", chunk(b"IDAT", zeros), end)
     png(
@@ -640,6 +660,8 @@ def main():
             "gif, disposal": "110000",
             "png kind 2 depth 8": "0",
             "png kind 6 depth 8": "0",
+            "png of an app, kind 2": "1",
+            "png of an app, kind 6": "0",
             "apng": "00000",
             "gif, no end": "11",
         }

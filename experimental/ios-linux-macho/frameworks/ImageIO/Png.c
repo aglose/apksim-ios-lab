@@ -18,6 +18,12 @@ static uint32_t premultiplied(uint32_t c) {
 static const int CHANNELS[] = {1, 0, 3, 1, 2, 0, 4};
 static uint32_t colour(const ApxMovie *f, const uint8_t *row, size_t x) {
   int v[4], channels = CHANNELS[f->kind];
+  if (f->crushed) {
+    const uint8_t *p = row + x * channels;
+    uint32_t a = channels == 4 ? p[3] : 255, c = a << 24;
+    for (int i = 0; i < 3; i++) c |= (p[i] < a ? p[i] : a) << i * 8;
+    return c;
+  }
   for (int i = 0; i < channels; i++) {
     size_t at = x * channels + i;
     if (f->depth == 16) v[i] = (int)be16(row + at * 2);
@@ -86,12 +92,13 @@ static uint32_t over(uint32_t c, uint32_t under) {
 bool ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   static const int x0[] = {0, 4, 0, 2, 0, 1, 0, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1, 0}, dx[] = {8, 8, 4, 4, 2, 2, 1, 1},
                    dy[] = {8, 8, 8, 4, 4, 2, 2, 1};
+  if (m->crushed && (m->depth != 8 || (m->kind != 2 && m->kind != 6))) return false;  // a gap in runtime/gfx.c
   size_t bits = (size_t)CHANNELS[m->kind] * m->depth, step = (bits + 7) / 8, widest = (f->w * bits + 7) / 8 + 1;
   uint32_t *place = canvas + (size_t)f->y * m->width + f->x;
   for (int y = 0; y < f->h && !f->blend; y++) memset(place + (size_t)y * m->width, 0, (size_t)f->w * 4);
   uint8_t *rows = malloc(widest * 2);
   z_stream z = {0};
-  if (!rows || inflateInit(&z) != Z_OK) {
+  if (!rows || inflateInit2(&z, m->crushed ? -MAX_WBITS : MAX_WBITS) != Z_OK) {
     free(rows);
     return false;
   }
@@ -115,8 +122,17 @@ bool ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   return any;
 }
 
-static bool animated(const uint8_t *data, size_t length) {
-  for (size_t p = 33; p + 16 <= length;) {
+size_t ApxPngHeader(const uint8_t *data, size_t length) {
+  size_t at = 8;
+  if (length >= 20 && !memcmp(data + 12, "CgBI", 4)) {
+    if (be32(data + 8) > length - 20) return 0;
+    at = 20 + be32(data + 8);
+  }
+  return length >= at + 16 && !memcmp(data + at + 4, "IHDR", 4) ? at + 8 : 0;
+}
+
+static bool animated(const uint8_t *data, size_t length, size_t p) {
+  while (p + 16 <= length) {
     size_t n = be32(data + p);
     if (!memcmp(data + p + 4, "acTL", 4)) return n >= 8 && be32(data + p + 8) > 1;
     if (!memcmp(data + p + 4, "IDAT", 4) || n > length - p - 12) return false;
@@ -127,19 +143,21 @@ static bool animated(const uint8_t *data, size_t length) {
 
 void ApxPngScan(ApxMovie *m) {
   const uint8_t *data = m->data;
-  if (memcmp(data + 12, "IHDR", 4)) return;
-  uint32_t width = be32(data + 16), height = be32(data + 20);
-  m->depth = data[24], m->kind = data[25], m->interlaced = data[28] == 1;
+  size_t from = ApxPngHeader(data, m->length);
+  if (!from || m->length - from < 17) return;
+  uint32_t width = be32(data + from), height = be32(data + from + 4);
+  m->depth = data[from + 8], m->kind = data[from + 9], m->interlaced = data[from + 12] == 1, m->crushed = from > 16;
+  from += 17;
   for (int i = 0; i < 3; i++) m->key[i] = -1;
   if (!width || !height || width > INT32_MAX || height > INT32_MAX || m->kind > 6 || !CHANNELS[m->kind]) return;
   bool small = m->depth == 1 || m->depth == 2 || m->depth == 4;
   if (!(m->depth == 8 || (m->depth == 16 && m->kind != 3) || (small && (m->kind == 0 || m->kind == 3)))) return;
-  m->animated = animated(data, m->length);
+  m->animated = animated(data, m->length, from);
   m->width = (int)width, m->height = (int)height;
   // In an animation a picture before the first frame's place is for readers that do not know animations.
   ApxFrame f = {.w = m->width, .h = m->height, .clear = -1};
   bool wanted = !m->animated, started = false, clear = m->kind & 4;
-  for (size_t p = 33; m->length - p >= 8;) {
+  for (size_t p = from; m->length - p >= 8;) {
     size_t n = be32(data + p), left = m->length - p - 8;
     const uint8_t *name = data + p + 4, *body = data + p + 8;
     bool number = !memcmp(name, "fdAT", 4), picture = number || !memcmp(name, "IDAT", 4),

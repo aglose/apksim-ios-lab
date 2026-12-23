@@ -168,9 +168,11 @@ static void add_chunk(NSMutableData *d, const char *name, const void *body, uint
   [d appendBytes:&size length:4], [d appendBytes:name length:4];
   [d appendBytes:body length:n], [d appendBytes:&sum length:4];
 }
-// A PNG of one colour, not compressed, so that half of the file is half of the picture.
-static NSMutableData *png(uint32_t w, uint32_t h, int channels, const char *colour) {
+// A PNG of one colour, not compressed, so that half of the file is half of the picture. As Xcode puts one into an app, it
+// begins with a chunk of its own and its data has no zlib header; the colour is then premultiplied, blue first.
+static NSMutableData *png_of(bool xcode, uint32_t w, uint32_t h, int channels, const char *colour) {
   NSMutableData *d = [NSMutableData dataWithBytes:"\x89PNG\r\n\x1a\n" length:8], *raw = [NSMutableData data];
+  if (xcode) add_chunk(d, "CgBI", "P\0 \6", 4);
   uint32_t head[] = {htonl(w), htonl(h), htonl(8 << 24 | (channels == 4 ? 6 : 2) << 16), 0};
   add_chunk(d, "IHDR", head, 13);
   for (uint32_t i = 0; i < (colour ? w * h : 0); i++) {
@@ -180,9 +182,12 @@ static NSMutableData *png(uint32_t w, uint32_t h, int channels, const char *colo
   uLongf n = compressBound(raw.length);
   Bytef *packed = malloc(n);
   if (colour && compress2(packed, &n, raw.bytes, raw.length, 0) == Z_OK)
-    add_chunk(d, "IDAT", packed, (uint32_t)n), add_chunk(d, "IEND", "", 0);
+    add_chunk(d, "IDAT", packed + (xcode ? 2 : 0), (uint32_t)n - (xcode ? 6 : 0)), add_chunk(d, "IEND", "", 0);
   free(packed);
   return d;
+}
+static NSMutableData *png(uint32_t w, uint32_t h, int channels, const char *colour) {
+  return png_of(false, w, h, channels, colour);
 }
 static CGImageSourceRef source(NSData *d) CF_RETURNS_RETAINED {
   return CGImageSourceCreateWithData((__bridge CFDataRef)d, NULL);
@@ -233,6 +238,22 @@ static void what_files_say(void) {
     PIXEL(pixel(red, 3, 18), half ? 0 : 255, 0, 0, half ? 0 : 255, 0, "its lower half");
     CGImageRelease(red), CGImageRelease(green);
     CFRelease(a), CFRelease(b);
+  }
+  // The same of the pictures that Xcode puts into an app
+  for (int i = 0; i < 4; i++) {
+    int channels = i % 2 ? 4 : 3;
+    NSData *file = png_of(true, 20, 30, channels, "\x10\x20\x40\x80");
+    if (i > 1) file = [file subdataWithRange:NSMakeRange(0, file.length / 2)];
+    CGImageSourceRef app = source(file);
+    NSDictionary *want = @{
+      @"PixelWidth" : @20, @"PixelHeight" : @30, @"Depth" : @8, @"ColorModel" : @"RGB", @"HasAlpha" : @(channels == 4)
+    };
+    SAME(own(app, 0), want, "a PNG of an app");
+    SAME([CIImage imageWithData:file].properties, want, "Core Image's of it");
+    int a = channels == 4 ? 128 : 255, r = channels == 4 ? 128 : 64;
+    PIXEL(of(app, 0, 3, 3), r, r / 2, r / 4, a, 1, "its picture");
+    PIXEL(of(app, 0, 3, 28), i > 1 ? 0 : r, i > 1 ? 0 : r / 2, i > 1 ? 0 : r / 4, i > 1 ? 0 : a, 1, "its last rows");
+    CFRelease(app);
   }
   CGImageSourceRef in = source(gif(1, 1, 1, 0, 0)), larger = source(gif(2, 2, 1, 0, 0));
   SAME(own(in, 0)[@"HasAlpha"], @NO, "a full GIF");

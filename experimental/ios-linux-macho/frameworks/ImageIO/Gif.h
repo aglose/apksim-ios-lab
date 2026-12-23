@@ -30,6 +30,7 @@ typedef struct {
   // PNG: bits, 0 gray 2 RGB 3 palette 4 gray and alpha 6 RGBA, colours in the palette, the colour that is clear or -1
   int depth, kind, entries, key[3];
   bool interlaced;
+  bool crushed;      // PNG: as Xcode puts it into an app: no zlib header, blue first, premultiplied
   uint32_t *canvas;  // the picture as frame `at` leaves it
   int at, room;
   bool full, empty;  // whether the canvas after the last frame has no clear pixel, or nothing else
@@ -46,6 +47,10 @@ void ApxMovieGoOn(ApxMovie *movie, ApxMovie *before);
 // Frame i as width x height premultiplied ARGB, with clear pixels, or those of the frames before, where data is
 // missing. It costs least for one frame after the other. False when there is nothing to see or no memory for it.
 bool ApxMovieDraw(ApxMovie *movie, int i, uint32_t *pixels);
+
+// Where the header of a PNG has its body, whose first 8 bytes are there; 0 = nowhere. It is the first chunk, or in a file
+// of Xcode's the second, after one of its own.
+size_t ApxPngHeader(const uint8_t *data, size_t length);
 
 // Between Movie.c, Gif.c and Png.c. The last two return whether there was a pixel of the frame.
 void ApxGifScan(ApxMovie *movie);
