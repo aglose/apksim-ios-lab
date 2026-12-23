@@ -77,7 +77,7 @@ def run():
                                 ("throw-queue", 134, [RANGE, "HostCheck`throw_range"]),
                                 ("throw-cleanup", 134, ["uncaught exception of class 'Plain'", "HostCheck`-[Bomb dealloc]"]),
                                 ("throw-thread", 134, ["uncaught exception of class 'Plain'", "HostCheck`throw_plain"]),
-                                ("hang", 124, ["exit 124: --timeout 1 reached"])):
+                                ("hang", 124, ["the main thread is busy at:", "HostCheck`main", "exit 124: --timeout 1 reached with the main thread busy"])):
         rc, text = launch(*(["--timeout", "1"] if kind == "hang" else []), HOSTCHECK_CRASH=kind)
         check(kind, rc == status and all(w in text for w in wants), f"status {rc}, wanted {status} and {wants}\n{text}")
     for name, throws in (("DemoApp", 30), ("MultiScreenApp", 50)):

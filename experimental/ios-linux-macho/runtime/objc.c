@@ -1097,6 +1097,10 @@ static id objc_alloc(ObjcClass *c) {
   SELECTOR(s, "alloc");
   return ((id(*)(id, SEL))objc_msgSend)((id)c, s);
 }
+static id objc_allocWithZone(ObjcClass *c) {
+  SELECTOR(s, "allocWithZone:");
+  return c ? ((id(*)(id, SEL, void *))objc_msgSend)((id)c, s, NULL) : NULL;
+}
 static id objc_alloc_init(ObjcClass *c) {
   SELECTOR(s, "init");
   return ((id(*)(id, SEL))objc_msgSend)(objc_alloc(c), s);
@@ -1312,7 +1316,7 @@ RR(19) RR(20) RR(21) RR(22) RR(23) RR(24) RR(25) RR(26) RR(27) RR(28)
 const ApxSym apx_syms_objc[] = {
     // SYMBOLS-BEGIN
     X(objc_msgSend) X(objc_msgSendSuper) X(objc_msgSendSuper2)
-    X(objc_alloc) {"_objc_allocWithZone", (void *)objc_alloc}, X(objc_alloc_init) X(objc_opt_new) X(objc_opt_class)
+    X(objc_alloc) X(objc_allocWithZone) X(objc_alloc_init) X(objc_opt_new) X(objc_opt_class)
     X(objc_opt_self) X(objc_opt_respondsToSelector) X(objc_opt_isKindOfClass)
     X(objc_retain) X(objc_release) X(objc_autorelease) X(objc_retainAutorelease) X(objc_storeStrong)
     {"_objc_retainBlock", (void *)_Block_copy},
