@@ -64,6 +64,14 @@
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation { [self loaded:YES]; }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+  UILabel *why = [[UILabel alloc] initWithFrame:CGRectInset(web.bounds, 24, 24)];
+  why.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  why.numberOfLines = 0;
+  why.textAlignment = NSTextAlignmentCenter;
+  why.textColor = UIColor.secondaryLabelColor;
+  why.text = [NSString
+      stringWithFormat:@"Safari cannot open the page.\n\n%@\n\n%@", _url.absoluteString, error.localizedDescription];
+  [web addSubview:why];
   [self loaded:NO];
 }
 @end
