@@ -1055,7 +1055,8 @@ static int handle_command_locked(ApksimSimControls *c,
   if (strcmp(cmd, "device") == 0) {
     if (argc < 2) {
       snprintf(reply_buf, reply_cap, "%s", sim_pool_device_name(c->pool));
-    } else if (strcasecmp(rest_after_verb(raw_line, "device"), sim_pool_device_name(c->pool)) == 0) {
+    } else if (strcasecmp(rest_after_verb(raw_line, "device"), sim_pool_device_name(c->pool)) == 0 ||
+               strcasecmp(rest_after_verb(raw_line, "device"), sim_pool_requested_name(c->pool)) == 0) {
       snprintf(reply_buf, reply_cap, "ok");
     } else {
       snprintf(reply_buf, reply_cap, "error: this simulator is an %s: relaunch with --ios-device to use another",

@@ -1175,6 +1175,7 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 @property (class, readonly, copy) NSCharacterSet *newlineCharacterSet;
 @property (class, readonly, copy) NSCharacterSet *alphanumericCharacterSet;
 + (NSCharacterSet *)characterSetWithCharactersInString:(NSString *)aString;
+@property (readonly, copy) NSCharacterSet *invertedSet;
 @end
 
 @interface NSNumber : NSObject <NSCopying>

@@ -193,7 +193,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
-| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name only, and an error to any other (`--ios-device` chooses it) |
+| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name and to the name it was asked for (`iphone-se`), and an error to any other (`--ios-device` chooses it) |
 | `size WxH` | `ok` or `error: ...` | Display size in points, on `uikitmac`; `coresim` answers an error |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
@@ -223,7 +223,7 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 |---|---|---|---|
 | `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Backend selection: `auto` inspects Mach-O (`simulator` → `coresim`, unencrypted arm64 `device` on Apple Silicon → `uikitmac`) |
 | `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential `launchd_sim` daemons; `full` keeps all daemons; no-op for `uikitmac`) |
-| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`) |
+| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`). `coresim` takes the newest device type that has every word of the name (`iphone-pro`, `ipad-mini`), and warns when none has |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
 

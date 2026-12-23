@@ -91,6 +91,8 @@ bool sim_pool_offline(const ApksimSimPool *pool);
 const char *sim_pool_dir(const ApksimSimPool *pool);
 const char *sim_pool_udid(const ApksimSimPool *pool);
 const char *sim_pool_device_name(const ApksimSimPool *pool);
+/// The name the simulator was asked for, such as "iphone-se"; empty when none was, or no device type has it.
+const char *sim_pool_requested_name(const ApksimSimPool *pool);
 const char *sim_pool_runtime_name(const ApksimSimPool *pool);
 pid_t sim_pool_app_pid(const ApksimSimPool *pool);
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid);
