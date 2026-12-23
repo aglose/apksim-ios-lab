@@ -1,0 +1,76 @@
+#ifndef NSPARAGRAPHSTYLE_H
+#define NSPARAGRAPHSTYLE_H
+#import <UIKit/NSText.h>
+typedef NS_ENUM(NSInteger, NSLineBreakMode) {
+  NSLineBreakByWordWrapping = 0,
+  NSLineBreakByCharWrapping,
+  NSLineBreakByClipping,
+  NSLineBreakByTruncatingHead,
+  NSLineBreakByTruncatingTail,
+  NSLineBreakByTruncatingMiddle,
+};
+typedef NS_OPTIONS(NSUInteger, NSLineBreakStrategy) {
+  NSLineBreakStrategyNone = 0,
+  NSLineBreakStrategyPushOut = 1 << 0,
+  NSLineBreakStrategyHangulWordPriority = 1 << 1,
+  NSLineBreakStrategyStandard = 0xFFFF,
+};
+typedef NSString *NSTextTabOptionKey NS_TYPED_ENUM;
+UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName;
+
+@interface NSTextTab : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithTextAlignment:(NSTextAlignment)alignment
+                             location:(CGFloat)loc
+                              options:(NSDictionary<NSTextTabOptionKey, id> *)options;
+@property(readonly, nonatomic) NSTextAlignment alignment;
+@property(readonly, nonatomic) CGFloat location;
+@property(readonly, nonatomic) NSDictionary<NSTextTabOptionKey, id> *options;
+@end
+
+@interface NSParagraphStyle : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
+@property(class, readonly, copy, nonatomic) NSParagraphStyle *defaultParagraphStyle;
++ (NSWritingDirection)defaultWritingDirectionForLanguage:(NSString *)languageName;
+@property(readonly, nonatomic) CGFloat lineSpacing;
+@property(readonly, nonatomic) CGFloat paragraphSpacing;
+@property(readonly, nonatomic) NSTextAlignment alignment;
+@property(readonly, nonatomic) CGFloat headIndent;
+@property(readonly, nonatomic) CGFloat tailIndent;
+@property(readonly, nonatomic) CGFloat firstLineHeadIndent;
+@property(readonly, nonatomic) CGFloat minimumLineHeight;
+@property(readonly, nonatomic) CGFloat maximumLineHeight;
+@property(readonly, nonatomic) NSLineBreakMode lineBreakMode;
+@property(readonly, nonatomic) NSWritingDirection baseWritingDirection;
+@property(readonly, nonatomic) CGFloat lineHeightMultiple;
+@property(readonly, nonatomic) CGFloat paragraphSpacingBefore;
+@property(readonly, nonatomic) float hyphenationFactor;
+@property(readonly, nonatomic) BOOL usesDefaultHyphenation;
+@property(readonly, copy, nonatomic) NSArray<NSTextTab *> *tabStops;
+@property(readonly, nonatomic) CGFloat defaultTabInterval;
+@property(readonly, nonatomic) BOOL allowsDefaultTighteningForTruncation;
+@property(readonly, nonatomic) NSLineBreakStrategy lineBreakStrategy;
+@end
+
+@interface NSMutableParagraphStyle : NSParagraphStyle
+@property(nonatomic) CGFloat lineSpacing;
+@property(nonatomic) CGFloat paragraphSpacing;
+@property(nonatomic) NSTextAlignment alignment;
+@property(nonatomic) CGFloat firstLineHeadIndent;
+@property(nonatomic) CGFloat headIndent;
+@property(nonatomic) CGFloat tailIndent;
+@property(nonatomic) NSLineBreakMode lineBreakMode;
+@property(nonatomic) CGFloat minimumLineHeight;
+@property(nonatomic) CGFloat maximumLineHeight;
+@property(nonatomic) NSWritingDirection baseWritingDirection;
+@property(nonatomic) CGFloat lineHeightMultiple;
+@property(nonatomic) CGFloat paragraphSpacingBefore;
+@property(nonatomic) float hyphenationFactor;
+@property(nonatomic) BOOL usesDefaultHyphenation;
+@property(copy, nonatomic) NSArray<NSTextTab *> *tabStops;
+@property(nonatomic) CGFloat defaultTabInterval;
+@property(nonatomic) BOOL allowsDefaultTighteningForTruncation;
+@property(nonatomic) NSLineBreakStrategy lineBreakStrategy;
+- (void)addTabStop:(NSTextTab *)anObject;
+- (void)removeTabStop:(NSTextTab *)anObject;
+- (void)setParagraphStyle:(NSParagraphStyle *)obj;
+@end
+#endif

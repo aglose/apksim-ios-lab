@@ -1,0 +1,17 @@
+// The host's side of run loop observers (runtime/dispatch.c).
+#ifndef APX_LOOP_H
+#define APX_LOOP_H
+// fn runs on the main thread, outside any lock: 1 before the main loop waits for something to do, 0 after it woke.
+// Work it queues is done before the wait. NULL: none.
+void apx_loop_observe(void (*fn)(int waiting));
+unsigned apx_loop_main_blocks(void);  // how many blocks of GCD's main queue have run
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
+FOUNDATION_EXPORT NSRunLoop *APXRunLoopOfThread(NSThread *t);
+// source: a run that ends after one source ends after this block.
+FOUNDATION_EXPORT void APXRunLoopPerform(NSRunLoop *loop, NSArray<NSRunLoopMode> *modes, BOOL source, void (^block)(void));
+// For UIKit, on the main thread: a scroll view starts or stops following a finger or slowing down. Meanwhile the main loop is
+// in UITrackingRunLoopMode, where timers of the default mode wait, as on iOS.
+FOUNDATION_EXPORT void APXRunLoopTracking(BOOL on);
+#endif
+#endif
