@@ -1221,6 +1221,10 @@ const char *sim_controls_exit_reason(const ApksimSimControls *ctrl) {
   return ctrl ? ctrl->exit_reason : "quit command";
 }
 
+void sim_controls_stop_logcat(ApksimSimControls *ctrl) {
+  if (ctrl) logcat_stop(ctrl);
+}
+
 void sim_controls_destroy(ApksimSimControls *ctrl) {
   if (!ctrl) return;
   logcat_stop(ctrl);

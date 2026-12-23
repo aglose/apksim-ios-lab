@@ -408,12 +408,6 @@ int main(int argc, char **argv) {
     int end_status = g_end_status;
     pthread_mutex_unlock(&g_end_lock);
 
-    // Stop capture thread first (no more push_frame calls), then destroy server
-    // (which may invoke on_stream_active(false) on cap), then free cap.
-    sim_capture_stop(cap);
-    apksim_server_destroy(srv);
-    sim_capture_destroy(cap);
-
     int status = 0;
     char reason[256];
     if (end_status == 124) {
@@ -428,6 +422,19 @@ int main(int argc, char **argv) {
       snprintf(reason, sizeof(reason), "%s", sim_controls_exit_reason(ctrl));
     }
 
+    // Stop capture thread first (no more push_frame calls), then destroy server
+    // (which may invoke on_stream_active(false) on cap), then free cap.
+    sim_capture_stop(cap);
+    if (!apksim_server_destroy(srv)) {
+      // A command is still running, on ctrl, cap and pool: leave them to it.
+      sim_controls_stop_logcat(ctrl);
+      (void)sim_pool_terminate_app(pool, app_info.bundle_id);
+      apksim_remove_tree(work_dir);
+      fprintf(stderr, "[apksim] exit %d: %s\n", status, reason);
+      fflush(stderr);
+      _exit(status);
+    }
+    sim_capture_destroy(cap);
     sim_controls_destroy(ctrl);
     sim_a11y_destroy(a11y);
     sim_input_destroy(input);
