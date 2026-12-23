@@ -160,6 +160,48 @@ def check(app):
     app.tap(40, 162)
     app.settle()
 
+    # A pull to refresh that observes the table and its pan, a picture that grows with the pull, a footer that loads more.
+    app.tap_text("List")
+    top = app.wait_text("Row 0").rect[1]
+    app.cmd("swipe 400 700 400 1100 500")
+    app.wait_text("New 1")
+    app.settle()
+    app.wait_for("the list to be back in its place", lambda: app.wait_text("New 1").rect[1] == top)
+    line = app.wait_text("Row 0").rect[1] + (top - app.wait_text("Row 0").rect[1]) // 2
+    app.expect(any(not near(app.pixel(4, y), (255, 255, 255), 10) for y in range(line - 40, line + 60)), "the line begins at the edge")
+    for _ in range(2):
+        app.cmd("swipe 400 1500 400 300 200")
+    app.wait_for("more rows", lambda: any(n.text.startswith("More") for n in app.nodes()))
+    app.tap(80, 162)
+    app.wait_text("Guards")
+    logged("the list is gone")
+    app.tap_text("Banner")
+    logged("banner on page 2")  # by its timer
+    app.cmd("swipe 700 300 100 300 200")
+    app.cmd("swipe 700 300 100 300 200")
+    logged("banner on page 1")  # round the end
+    app.tap(400, 300)
+    app.wait_text("tapped banner 1")
+    app.tap_text("Send a code")
+    app.wait_text("3 s")
+    app.wait_text("Send a code")
+    app.tap(80, 162)
+    app.wait_text("Guards")
+    app.tap_text("Drawer")
+    app.wait_text("Page of News")
+    app.tap_text("Sport")
+    logged("moved to Sport, finished 1")
+    app.no_text("Page of News")
+    app.cmd("swipe 300 800 600 800 200")
+    app.settle()
+    app.expect(app.wait_text("Page of Sport").rect[0] == 520, "the velocity opens the drawer")
+    app.shot("drawer")
+    app.tap_text("Menu entry")
+    logged("menu closed")
+    app.expect(app.wait_text("Page of Sport").rect[0] == 40, "and it is closed again")
+    app.tap(80, 162)
+    app.wait_text("Guards")
+
     # Alerts with colours, pictures and a controller inside.
     app.tap_text("Alerts")
     logged("bounced Alerts")  # the tab's view, found through its item
