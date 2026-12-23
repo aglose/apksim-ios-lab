@@ -503,7 +503,7 @@ static CGSize size_of(UIView *v) {
   _reorder.frame = CGRectOffset(frame, kReorderWidth, 0);
   _reorder.userInteractionEnabled = YES;
   _reorder.isAccessibilityElement = YES;
-  _reorder.accessibilityLabel = @"Reorder";
+  _reorder.accessibilityLabel = apx_kit_string(@"Reorder");
   UILongPressGestureRecognizer *g = [[UILongPressGestureRecognizer alloc] initWithTarget:self
                                                                                   action:@selector(_apxDragged:)];
   g.minimumPressDuration = 0;

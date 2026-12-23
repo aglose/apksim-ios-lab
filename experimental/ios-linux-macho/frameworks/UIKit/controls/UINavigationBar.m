@@ -94,10 +94,6 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 @interface UINavigationBar () <ApxBar>
 @end
 
-// The title, the back button and the items are in a view of this name. Apps look for it to set its margins, which are how
-// far from the edges the buttons are: since iOS 11 a negative space no longer moves them.
-@interface _UINavigationBarContentView : UIView
-@end
 @implementation _UINavigationBarContentView
 - (void)layoutMarginsDidChange {
   [super layoutMarginsDidChange];
@@ -185,6 +181,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   [self setNeedsLayout];
 }
 - (BOOL)_hidesShadow { return _backdrop.hidesShadow; }
+- (UIView *)_backgroundView { return _backdrop; }  // apps ask for it by this name, to fade it or to give it a height
 - (UINavigationItem *)topItem { return _items.lastObject; }
 - (UINavigationItem *)backItem { return _items.count > 1 ? _items[_items.count - 2] : nil; }
 - (void)pushNavigationItem:(UINavigationItem *)item animated:(BOOL)animated {

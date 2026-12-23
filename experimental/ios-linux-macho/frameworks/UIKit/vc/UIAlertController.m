@@ -6,7 +6,7 @@
   // Private on iOS as well, but many apps set them with setValue:forKey:.
   UIColor *_titleTextColor, *_imageTintColor;
   UIImage *_image;
-  NSNumber *_titleTextAlignment;  // of the title, in the middle without one
+  NSTextAlignment _titleTextAlignment;
   BOOL _checked;
   __weak UIAlertController *_controller;
 }
@@ -39,6 +39,7 @@
   a->_style = style;
   a->_handler = [handler copy];
   a->_enabled = YES;
+  a->_titleTextAlignment = NSTextAlignmentCenter;
   return a;
 }
 - (id)copyWithZone:(NSZone *)zone {
@@ -72,6 +73,14 @@
   [_controller _apxActionChanged];
 }
 - (UIColor *)imageTintColor { return _imageTintColor; }
+- (void)setChecked:(BOOL)checked {
+  _checked = checked;
+  [_controller _apxActionChanged];
+}
+- (void)setTitleTextAlignment:(NSTextAlignment)alignment {
+  _titleTextAlignment = alignment;
+  [_controller _apxActionChanged];
+}
 @end
 
 // ---- The pieces ----
@@ -393,7 +402,6 @@ static UIView *panel(UIView *parent, double radius) {
     b.enabled = a.enabled;
     b.label = [[UILabel alloc] initWithFrame:CGRectZero];
     b.label.text = a.title;
-    b.label.textAlignment = NSTextAlignmentCenter;
     b.label.adjustsFontSizeToFitWidth = YES;
     b.label.minimumScaleFactor = 0.6;
     b.label.font = [UIFont systemFontOfSize:sheet ? 20 : 17
@@ -414,8 +422,7 @@ static UIView *panel(UIView *parent, double radius) {
                         : b.action->_titleTextColor                      ? b.action->_titleTextColor
                         : b.action.style == UIAlertActionStyleDestructive ? UIColor.systemRedColor
                                                                           : _view.tintColor;
-    if (b.action->_titleTextAlignment)
-      b.label.textAlignment = (NSTextAlignment)b.action->_titleTextAlignment.integerValue;
+    b.label.textAlignment = b.action->_titleTextAlignment;
     if (b.action->_image && !b.picture) [b addSubview:b.picture = [[UIImageView alloc] initWithFrame:CGRectZero]];
     UIImage *image = b.action->_image;  // coloured like the title, unless the app says that its colours are to stay
     if (image.renderingMode == UIImageRenderingModeAutomatic)

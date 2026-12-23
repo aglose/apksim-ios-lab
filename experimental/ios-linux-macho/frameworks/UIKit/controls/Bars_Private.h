@@ -46,6 +46,10 @@
 @property(nonatomic) BOOL hidesShadow;
 - (void)showAppearance:(UIBarAppearance *)appearance hairlineAtBottom:(BOOL)bottom;
 @end
+// The title, the back button and the items are in a view of this name. Apps look for it to set its margins, which are how
+// far from the edges the buttons are: since iOS 11 a negative space no longer moves them.
+@interface _UINavigationBarContentView : UIView
+@end
 UIFont *apx_title_font(void);
 // Places bar button items from an edge inwards; returns the room left. The first item is the outermost.
 double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *items, UIBarButtonItemAppearance *plain,

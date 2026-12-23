@@ -40,7 +40,6 @@ static const NSCalendarUnit PARTS = NSCalendarUnitEra | NSCalendarUnitYear | NSC
   UILabel *l = [[UILabel alloc] initWithFrame:CGRectZero];
   l.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
   l.userInteractionEnabled = NO;
-  l.textColor = _picker.textColor ?: UIColor.labelColor;
   [self addSubview:l];
   return l;
 }
@@ -155,6 +154,8 @@ static const NSCalendarUnit PARTS = NSCalendarUnitEra | NSCalendarUnitYear | NSC
     [self _apxTurn:'N' to:minutes % 60 animated:animated];
     _hours.text = [self _apxNameOf:NSCalendarUnitHour count:minutes / 60];
     _minutes.text = [self _apxNameOf:NSCalendarUnitMinute count:minutes % 60];
+    _hours.textColor = _minutes.textColor = p.textColor ?: UIColor.labelColor;
+    [_wheels _apxRefresh];  // the rows are in the same colour
     return;
   }
   NSCalendar *c = [p _apxCalendar];

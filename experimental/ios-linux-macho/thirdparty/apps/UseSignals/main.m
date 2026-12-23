@@ -162,7 +162,8 @@ static NSArray<NSString *> *kFruit(void) { return @[ @"Apple", @"Apricot", @"Ban
   [defaults subscribe:steps];
   [[steps skip:0] subscribe:defaults];
   RAC(kept, text) = [RACObserve(stepper, value) map:^id(NSNumber *n) { return [NSString stringWithFormat:@"%@ steps", n]; }];
-  [[NSNotificationCenter.defaultCenter rac_addObserverForName:NSUserDefaultsDidChangeNotification object:nil] subscribeNext:^(NSNotification *n) {
+  // The channel writes the defaults on a thread of its own, and that is where the notification comes.
+  [[[NSNotificationCenter.defaultCenter rac_addObserverForName:NSUserDefaultsDidChangeNotification object:nil] deliverOnMainThread] subscribeNext:^(NSNotification *n) {
     kept.text = [NSString stringWithFormat:@"%ld steps kept", (long)[NSUserDefaults.standardUserDefaults integerForKey:@"steps"]];
   }];
   RAC(all, text) = [RACSignal combineLatest:@[ RACObserve(self, level), [[on rac_newOnChannel] startWith:@NO], [[sizes rac_newSelectedSegmentIndexChannelWithNilValue:@0] startWith:@0] ]

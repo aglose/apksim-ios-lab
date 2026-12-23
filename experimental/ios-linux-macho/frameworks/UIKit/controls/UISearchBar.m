@@ -1,3 +1,4 @@
+#import "Bars_Private.h"
 #import "SearchBar_Private.h"
 #import "TextEditing_Private.h"
 
@@ -344,20 +345,21 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
   [super layoutSubviews];
   CGRect b = self.bounds;
   _holder.frame = _backdrop.frame = _row.frame = b;
-  BOOL plain = _searchBarStyle == UISearchBarStyleMinimal || [self.superview isKindOfClass:[UINavigationBar class]];
+  // In a navigation bar it has no background of its own, below the title or as the title.
+  BOOL below = [self.superview isKindOfClass:[UINavigationBar class]],
+       plain = below || [self.superview isKindOfClass:[_UINavigationBarContentView class]] ||
+               _searchBarStyle == UISearchBarStyleMinimal;
   UIColor *back = plain ? nil : (_barTintColor ?: UIColor.systemGroupedBackgroundColor);
   if (_backgroundImage) back = _backgroundImage.size.width > 1 ? [UIColor colorWithPatternImage:_backgroundImage] : nil;
   _backdrop.backgroundColor = back;
   UIEdgeInsets safe = self.safeAreaInsets;
   double scope = _showsScopeBar && _scopes ? 44 : 0, top = _prompt.length ? 19 : 0, side = 8;
-  // Below the title of a navigation bar it keeps to the top; as the title itself it is in the middle.
-  UINavigationBar *bar = [self.superview isKindOfClass:[UINavigationBar class]] ? (UINavigationBar *)self.superview : nil;
-  for (UINavigationItem *i in bar.items) if (i.titleView == self) bar = nil;
-  if (bar) side = apx_side_margin(b.size.width);
+  // Below the title it keeps to the top; as the title itself it is in the middle.
+  if (below) side = apx_side_margin(b.size.width);
   _promptLabel.frame = CGRectMake(8, 4, b.size.width - 16, top ? 15 : 0);
   double row = b.size.height - scope - top, h = MIN(36, row), left = safe.left + side,
          right = b.size.width - safe.right - side;
-  if (bar) row = MIN(row, 38);
+  if (below) row = MIN(row, 38);
   if (_showsCancelButton) {
     double w = _cancelButton.intrinsicContentSize.width;
     _cancelButton.frame = CGRectMake(right - w, top + (row - 36) / 2, w, 36);

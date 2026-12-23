@@ -20,18 +20,17 @@ OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
 LLVM = "/usr/lib/llvm-18/bin/"
 SDK = HERE / "sdk" / "include"
 # Called by the Objective-C runtime or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
-KNOWN = {".cxx_construct", ".cxx_destruct", "_isDeallocating", "_tryRetain", "allowsWeakReference", "retainWeakReference", "forward::", "_cfTypeID",
-         "attributedMessage", "setAttributedMessage:", "contentViewController", "setContentViewController:", "titleTextColor", "setTitleTextColor:",
-         "_isTransitioning", "_setTabBar:", "_setNavigationBar:", "view", "_clearButton", "_setCancelButtonText:", "image", "imageTintColor",
-         "setImageTintColor:", "textColor", "highlightsToday", "setHighlightsToday:", "statusBar", "statusBarWindow", "textInputTraits",
-         "accessoryView", "setAccessoryView:", "setAccessoryActionSegueTemplate:", "setAccessoryActionSegueTemplateStorage:",
-         "setSelectionSegueTemplate:", "encodedConstant", "setEncodedConstant:", "invokeUsingIMP:",
-         "allWindowsIncludingInternalWindows:onlyVisibleWindows:", "firstResponder", "_searchBarTextField", "_setWidth:", "setTabBar:",
-         "setNavigationBar:", "setOrientation:", "searchField", "cancelButton", "cancelButtonText", "setCancelButtonText:", "clearButton",
-         "placeholderLabel", "_setHidesShadow:", "_hidesShadow", "setImage:", "checked", "setChecked:", "titleTextAlignment",
-         "setTitleTextAlignment:", "keyCommandInput", "setKeyCommandInput:", "_alertController", "_isPreferred", "setTextColor:", "activityItems",
-         "setActivityItems:", "applicationActivities", "setApplicationActivities:", "allowFileAccessFromFileURLs", "setAllowFileAccessFromFileURLs:",
-         "developerExtrasEnabled", "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:"}
+KNOWN = {".cxx_destruct", "_cfTypeID", "attributedMessage", "setAttributedMessage:", "titleTextColor",
+         "setTitleTextColor:", "_isTransitioning", "_setTabBar:", "_setNavigationBar:", "_clearButton",
+         "_setCancelButtonText:", "imageTintColor", "setImageTintColor:", "highlightsToday", "setHighlightsToday:",
+         "statusBar", "statusBarWindow", "textInputTraits", "setAccessoryActionSegueTemplate:",
+         "setAccessoryActionSegueTemplateStorage:", "setSelectionSegueTemplate:", "encodedConstant",
+         "setEncodedConstant:", "invokeUsingIMP:", "allWindowsIncludingInternalWindows:onlyVisibleWindows:",
+         "firstResponder", "_searchBarTextField", "_setWidth:", "_setHidesShadow:", "_hidesShadow", "_backgroundView",
+         "setChecked:", "setTitleTextAlignment:", "keyCommandInput", "setKeyCommandInput:", "_alertController",
+         "_isPreferred", "activityItems", "setActivityItems:", "applicationActivities", "setApplicationActivities:",
+         "allowFileAccessFromFileURLs", "setAllowFileAccessFromFileURLs:", "developerExtrasEnabled",
+         "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:"}
 
 
 def headers():
