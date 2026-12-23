@@ -72,7 +72,7 @@ static NSInteger CompareEconomy(id a, id b, void *context) {
   self.tableView.tableHeaderView = header;
   [header release];
 
-  statusLabel_ = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 180, 30)];
+  statusLabel_ = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 140, 30)];
   statusLabel_.font = [UIFont systemFontOfSize:12];
   statusLabel_.textAlignment = NSTextAlignmentCenter;
   statusLabel_.backgroundColor = [UIColor clearColor];

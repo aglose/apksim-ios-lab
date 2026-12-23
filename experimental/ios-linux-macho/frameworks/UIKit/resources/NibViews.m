@@ -62,8 +62,10 @@ void apx_nib_decode_view(UIView *v, NSCoder *c) {
     if ([g isKindOfClass:[UILayoutGuide class]] && !g.owningView) [v addLayoutGuide:g];
   for (id g in [c decodeObjectForKey:@"UIGestureRecognizers"])
     if ([g isKindOfClass:[UIGestureRecognizer class]]) [v addGestureRecognizer:g];
-  for (NSLayoutConstraint *k in [c decodeObjectForKey:@"UIViewAutolayoutConstraints"])
-    if ([k isKindOfClass:[NSLayoutConstraint class]]) apx_nib_install(k, v);
+  NSArray *constraints = [c decodeObjectForKey:@"UIViewAutolayoutConstraints"];
+  NSSet *unwanted = [c isKindOfClass:[ApxNibDecoder class]] ? ((ApxNibDecoder *)c)->_unwanted : nil;
+  for (NSLayoutConstraint *k in constraints)
+    if ([k isKindOfClass:[NSLayoutConstraint class]] && ![unwanted containsObject:k]) apx_nib_install(k, v);
 }
 
 @implementation UIControl (ApxNib)
@@ -120,7 +122,7 @@ void apx_nib_decode_text_traits(NSObject<UITextInputTraits> *v, NSCoder *c) {
   NUMBER(keyboardAppearance, @"UIKeyboardAppearance");
   NUMBER(returnKeyType, @"UIReturnKeyType");
   FLAG(enablesReturnKeyAutomatically, @"UIEnablesReturnKeyAutomatically");
-  FLAG(secureTextEntry, @"UISecureTextEntry");
+  if ([c decodeBoolForKey:@"UISecureTextEntry"]) v.secureTextEntry = YES;
   NSString *kind = [c decodeObjectForKey:@"UITextContentType"];
   if (kind) v.textContentType = kind;
 }

@@ -19,6 +19,10 @@ def check(app):
     app.shot("trip")
     title, box = app.find("Oslo").rect, app.find("Map of Oslo").rect
     app.expect(box[1] > title[1], f"the embedded map is below the title: {title} {box}")
+    scale = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
+    app.expect(title[0] == 20 * scale, f"the title is 20 points inside the safe area: {title}")
+    hint = app.find("Pack light").rect
+    app.expect(hint[0] == 16 * scale, f"the hint is at the margin of a controller's view, 16 points: {hint}")
     app.tap_text("Forbidden")
     app.wait_text("No, thanks")
     app.tap_text("Card")
@@ -55,7 +59,6 @@ def check(app):
     app.shot("controls")
     rank = app.wait_text("Rank")
     app.expect(rank.id == "rank", f"the identifier of the badge: {rank}")
-    scale = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
     size = ((rank.rect[2] - rank.rect[0]) / scale, (rank.rect[3] - rank.rect[1]) / scale)
     app.expect(size == (120, 60), f"the badge's size: {size}")
     app.cmd("rotate left")

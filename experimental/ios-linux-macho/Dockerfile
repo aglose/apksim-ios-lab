@@ -28,7 +28,8 @@ RUN python3 build.py frameworks apps && python3 tests/host.py build
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 libsqlite3-0 ca-certificates tzdata fonts-inter fonts-dejavu-core \
+    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpcre2-16-0 libsqlite3-0 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
+    fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS dev

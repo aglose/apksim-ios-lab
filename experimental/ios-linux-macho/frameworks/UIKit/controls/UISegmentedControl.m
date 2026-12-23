@@ -67,7 +67,7 @@
       else if ([i isKindOfClass:[UIAction class]]) [self insertSegmentWithAction:i atIndex:_all.count animated:NO];
       else [self insertSegmentWithTitle:i atIndex:_all.count animated:NO];
     }
-    CGSize s = self.intrinsicContentSize;
+    CGSize s = [self sizeThatFits:CGSizeZero];
     self.frame = CGRectMake(0, 0, s.width, s.height);
   }
   return self;
@@ -264,7 +264,12 @@
   return CGSizeMake(fixed + (_apportionsSegmentWidthsByContent ? sum : widest * loose) + MAX(0, (double)_all.count - 1),
                     31);
 }
-- (CGSize)sizeThatFits:(CGSize)size { return self.intrinsicContentSize; }
+// Its frame has a point below what it aligns by.
+- (UIEdgeInsets)alignmentRectInsets { return UIEdgeInsetsMake(0, 0, 1, 0); }
+- (CGSize)sizeThatFits:(CGSize)size {
+  CGSize own = self.intrinsicContentSize;
+  return CGSizeMake(own.width, own.height + 1);
+}
 
 - (void)_apxFrames:(CGRect *)out {
   NSUInteger n = _all.count;

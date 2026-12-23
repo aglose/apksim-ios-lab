@@ -14,6 +14,7 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
   UIEdgeInsets _leavingInsets;
   double _collapsed;
   UIScreenEdgePanGestureRecognizer *_edgePan;
+  UIPercentDrivenInteractiveTransition *_edgePop;  // the pop under the finger
   id _gate;
 }
 - (BOOL)_apxBackVisible;
@@ -236,6 +237,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
                         toViewController:to];
   if (t.animator && [d respondsToSelector:@selector(navigationController:interactionControllerForAnimationController:)])
     t.interactor = [d navigationController:self interactionControllerForAnimationController:t.animator];
+  if (!t.animator) t.interactor = _edgePop;
 
   from->_managed = to->_managed = YES;
   from->_movingFromParent = ![_stack containsObject:from];
@@ -284,6 +286,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
       apx_vc_begin(to, NO, animated);
       apx_vc_begin(from, YES, animated);
       [b removeFromSuperview];
+      a.frame = end;
       apx_vc_end(to);
       apx_vc_end(from);
       self->_stack = [self->_shownStack mutableCopy];
@@ -499,12 +502,26 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [self loadViewIfNeeded];
   return _edgePan;
 }
-// The pop runs when the finger lifts, not under it.
 - (void)_apxEdgePan:(UIScreenEdgePanGestureRecognizer *)pan {
-  if (pan.state != UIGestureRecognizerStateEnded || _stack.count < 2) return;
-  double w = _view.bounds.size.width,
-         x = fabs([pan translationInView:_view].x) + fabs([pan velocityInView:_view].x) * 0.2;
-  if (x > w / 2) [self popViewControllerAnimated:YES];
+  double w = MAX(_view.bounds.size.width, 1), side = apx_right_to_left(_view) ? -1 : 1,
+         x = side * [pan translationInView:_view].x, v = side * [pan velocityInView:_view].x;
+  UIPercentDrivenInteractiveTransition *pop = _edgePop;
+  switch (pan.state) {
+    case UIGestureRecognizerStateBegan:
+      if (_stack.count < 2 || _move) return;
+      _edgePop = [[UIPercentDrivenInteractiveTransition alloc] init];
+      [self popViewControllerAnimated:YES];
+      [_view layoutIfNeeded];  // which starts it
+      break;
+    case UIGestureRecognizerStateChanged: [pop updateInteractiveTransition:x / w]; break;
+    case UIGestureRecognizerStateEnded:
+    case UIGestureRecognizerStateCancelled:
+      _edgePop = nil;
+      if (pan.state == UIGestureRecognizerStateEnded && x + v * 0.2 > w / 2) [pop finishInteractiveTransition];
+      else [pop cancelInteractiveTransition];
+      break;
+    default: break;
+  }
 }
 - (BOOL)_apxBack {
   if (_stack.count < 2) return [super _apxBack];
