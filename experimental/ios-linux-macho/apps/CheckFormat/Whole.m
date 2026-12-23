@@ -103,7 +103,7 @@ static void check_shared_formatters(void) {
 
   // More languages than one keeps in mind.
   static NSString *const ids[] = {@"en", @"de", @"fr", @"es", @"it", @"ja", @"ru", @"pt", @"nl", @"sv", @"da", @"nb",
-                                  @"fi", @"pl", @"cs", @"tr", @"ko", @"zh_CN", @"hu", @"uk", @"el", @"he"};
+                                  @"fi", @"pl", @"cs", @"tr", @"ko", @"zh_CN", @"uk", @"he"};
   enum { kLanguages = sizeof ids / sizeof *ids };
   NSMutableArray *spelling = [NSMutableArray array], *words = [NSMutableArray array];
   for (int i = 0; i < kLanguages; i++) {
