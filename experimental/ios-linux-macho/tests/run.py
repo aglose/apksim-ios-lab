@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Runs the apps' tests in the Linux iOS runner: on arm64 Linux, or through ./run-dev.sh --exec python3 tests/run.py.
+
+  tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, and the prebuilt fixtures
+
+Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
+does not list, or when the runner does not end with status 0. Build first: build.py host frameworks apps.
+"""
+import argparse
+import concurrent.futures
+import os
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+import traceback
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from apptest import App, Failure, HERE, OUT  # noqa: E402
+
+
+def load(path):
+    module = {"__file__": str(path), "__name__": "check"}
+    exec(compile(path.read_text(), str(path), "exec"), module)
+    return module
+
+
+def run(name, path, ipa):
+    start, app = time.time(), None
+    lines = []
+    try:
+        m = load(path)
+        app = App(ipa, name, m.get("ARGS", ()), env=m.get("ENV"))
+        m["check"](app)
+        if app.proc.poll() is None:
+            extra = app.gaps() - set(m.get("GAPS", ()))
+            app.quit()
+            if extra:
+                raise Failure("used what the runner does not implement: " + ", ".join(sorted(extra)))
+        ok = True
+    except Failure as e:
+        ok, _ = False, lines.append(str(e))
+        lines += [f"  at {f.filename.rsplit('/', 2)[-2]}/check.py:{f.lineno}" for f in traceback.extract_tb(e.__traceback__) if f.filename == str(path)][-1:]
+    except Exception:
+        ok = False
+        lines.append(traceback.format_exc())
+        if app:
+            lines.append(app.tail(20))
+    finally:
+        launched = getattr(app, "launch_seconds", 0) if app else 0
+        if app:
+            app.close()
+    return name, ok, time.time() - start, launched, "\n".join(lines), app.log if app else []
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("-j", type=int, default=int(os.environ.get("JOBS", max(1, (os.cpu_count() or 2) // 2))))
+    p.add_argument("-v", action="store_true", help="print each app's log")
+    p.add_argument("names", nargs="*")
+    a = p.parse_args()
+    tests = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "apps").glob("*/check.py"))}
+    tests.update({c.stem: (c, HERE / "fixtures" / (c.stem + ".ipa")) for c in sorted((HERE / "tests" / "fixtures").glob("*.py"))})
+    unknown = [n for n in a.names if n not in tests]
+    if unknown:
+        sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")
+    failed, lock = [], threading.Lock()
+
+    def one(name):
+        r = run(name, *tests[name])
+        with lock:
+            print(f"{'PASS' if r[1] else 'FAIL'} {name}  ({r[2]:.1f} s, launch {r[3]:.1f} s)", flush=True)
+            if not r[1]:
+                failed.append(name)
+                print("  " + r[4].replace("\n", "\n  "), flush=True)
+            if a.v:
+                print("  | " + "\n  | ".join(r[5]), flush=True)
+    with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
+        list(pool.map(one, a.names or tests))
+    print(f"{len(a.names or tests) - len(failed)} passed, {len(failed)} failed" + (": " + ", ".join(sorted(failed)) if failed else ""))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
