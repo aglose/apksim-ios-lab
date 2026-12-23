@@ -528,7 +528,8 @@ class Instance(snapshot.Worker):
         self.slot = None      # the data slot's folders (the slot and its .device), read from the launch's log
         self.baseline = None  # what they held once this launch's app had started (see reach)
 
-    def launch(self):
+    def launch(self, offline=False):
+        """A new launch; [offline]: with no network from the app's start on (`network online` gives it one)."""
         if STOPPING.is_set():  # the walk is being stopped: no instance is started again, no copy made again
             raise Gone({"detail": "the walk was stopped"})
         next_gen = self.generation + 1
@@ -558,7 +559,13 @@ class Instance(snapshot.Worker):
         self.last_settled = True
         self.parked = None
         self.signin_checked = False
-        self.start()
+        kept = getattr(self, "own_options", ())
+        if offline:
+            self.own_options = [*kept, "--no-network"]
+        try:
+            self.start()
+        finally:
+            self.own_options = kept
 
     def ensure(self):
         if self.file is None or self.proc is None or self.proc.poll() is not None:
@@ -950,18 +957,23 @@ class Instance(snapshot.Worker):
                 for f in changed:
                     self.ctx["relaunch_files"][f] = self.ctx["relaunch_files"].get(f, 0) + 1
 
-    def restart(self, start, relaunch, count_failures):
+    def restart(self, start, relaunch, count_failures, offline=False):
         """`restart`, at the deep link [start] when there is one. An iOS runner that cannot start its app again under its
         connections (uikitmac) says so: it is launched again instead, unless the instance was set up first (not
-        [relaunch], see fresh_start)."""
+        [relaunch], see fresh_start) by more than `network offline` ([offline]), which a launch can have too."""
         try:
             self.expect_ok("restart" + (f" {start}" if start else ""))
             return
         except ReplayFailed as e:
-            if not relaunch or "cannot relaunch the app" not in str(e):
+            if not (relaunch or offline) or "cannot relaunch the app" not in str(e):
                 raise
         self.quit()
-        self.launch()
+        try:
+            self.launch(offline)
+        except snapshot.Closed:
+            if self.proc is None:  # the walk is being stopped
+                raise
+            raise Gone(self.ended("restart"))  # the app ended as it started: what a `restart` would have shown
         self.fresh_at_root = False
         if count_failures:
             self.failures_base = 0
@@ -1005,13 +1017,14 @@ class Instance(snapshot.Worker):
                                     nav_values[(f, k)] = _CONFLICT
 
     def reach(self, path, extra=(), relaunch=True, patient=False, alt=None, waypoints=None, explore_fast=False, need_deps=False,
-              count_failures=False):
+              count_failures=False, offline=False):
         """Back to a screen: the default configuration, a fresh start (at the path's deep link), the path's steps.
         From the data the app had at its start: a launch whose app has written to its data since is replaced by a
         new one on an emptied slot (--fresh) first, or with --keep-data on a new copy of the prepared slot.
         [patient] waits longer for the start screen first; [alt] is the path's steps with text taps as coordinates,
         each tried when its step fails twice (Explorer.alt_paths). [count_failures]: the app's failed requests are read
-        first (failures_base: 0 for a launch made here), so the caller can tell those that failed while it reached."""
+        first (failures_base: 0 for a launch made here), so the caller can tell those that failed while it reached.
+        [offline]: the instance was sent `network offline` first, and without [relaunch] stays so (see restart)."""
         self.parked = None
         gen = getattr(self, "generation", 0)
         self.fresh_start() if relaunch else self.ensure()
@@ -1041,7 +1054,7 @@ class Instance(snapshot.Worker):
         else:
             self.fresh_at_root = False
             self.say(f"clock {CLOCK}")
-            self.restart(path.get("start"), relaunch, count_failures)
+            self.restart(path.get("start"), relaunch, count_failures, offline)
             self.signin_checked = False
             if self.ctx.get("autofill") and not self.no_signin:
                 self.say("autofill on")  # an app that signs in per start shows its form again
@@ -3405,7 +3418,7 @@ class Sweep:
         inst.cmds.append("network offline")
         inst.no_signin = True  # --autofill: a sign-in sent offline would only fail
         try:
-            inst.reach(screen["path"], relaunch=False)  # the path with no network, from a fresh start
+            inst.reach(screen["path"], relaunch=False, offline=True)  # the path with no network, from a fresh start
         finally:
             inst.no_signin = False
         up = self.spinner(inst)
