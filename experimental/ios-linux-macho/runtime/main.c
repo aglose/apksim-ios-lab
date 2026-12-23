@@ -158,13 +158,20 @@ static bool peek(uint64_t addr, void *out, size_t n) {
   return ok;
 }
 static void backtrace_from(uint64_t fp, int depth) {
-  uint64_t f[2];
+  uint64_t f[2], context = 0;
+  char s[512];
   for (; depth < 64 && fp && !(fp & 15) && peek(fp, f, sizeof f) && f[1]; depth++) {
-    char s[512];
+    // The frame of an asynchronous Swift function: the context of its call lies below, and who called it is not on the stack.
+    if (f[0] >> 60 == 1 && !context && !peek(fp - 8, &context, 8)) context = 0;
+    f[0] &= ~(1ull << 60);
     apx_symbolize((void *)(f[1] - 4), s, sizeof s);
     fprintf(stderr, "  #%d %s\n", depth, s);
     if (f[0] <= fp) break;
     fp = f[0];
+  }
+  for (int i = 0; i < 64 && context && !(context & 7) && peek(context, f, sizeof f) && f[1]; i++, context = f[0]) {
+    apx_symbolize((void *)f[1], s, sizeof s);
+    fprintf(stderr, "  %s %s\n", i ? "           " : "awaited by:", s);
   }
 }
 void apx_fail(int code, const char *fmt, ...) {
@@ -184,6 +191,20 @@ void apx_fail(int code, const char *fmt, ...) {
 void apx_exit(int code, const char *why) { finish(code, why ? why : "the app ended"); }
 static const char *_Atomic abort_message;
 void apx_crash_message(const char *why) { abort_message = why; }
+// What a library left for the crash report, as Swift's runtime does before it stops: {version, message, ...} in its own section.
+static bool crash_info(char *why, size_t cap) {
+  for (int i = 0; i < apx_image_count; i++) {
+    unsigned long size;
+    uint64_t *at = apx_image_section(apx_images[i], "__DATA", "__crash_info", &size), info[2];
+    size_t n = 0;
+    if (!at || size < sizeof info || !peek((uint64_t)at, info, sizeof info) || !info[1]) continue;
+    while (n + 1 < cap && peek(info[1] + n, why + n, 1) && why[n]) n++;
+    why[n] = 0;
+    while (n && why[n - 1] == '\n') why[--n] = 0;
+    if (n) return true;
+  }
+  return false;
+}
 static void on_crash(int sig, siginfo_t *info, void *context) {
   if (reporting) _exit(134);
   reporting = true;
@@ -193,6 +214,7 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
   apx_symbolize((void *)m->pc, at, sizeof at);
   bool overflow = sig == SIGSEGV && llabs((int64_t)((uint64_t)info->si_addr - m->sp)) < 65536 && (uint64_t)info->si_addr > 4096;
   if (sig == SIGABRT && abort_message) snprintf(why, sizeof why, "%s", abort_message);
+  else if ((sig == SIGTRAP || sig == SIGABRT || sig == SIGILL) && crash_info(why, sizeof why)) {}
   else snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
   fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
   char lr[512];
@@ -630,7 +652,7 @@ static void *first_frame_thread(void *arg) {
 // ---- Launch ----
 static const char usage[] =
     "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip\n"
-    "Runs an unencrypted arm64 iOS app written in Objective-C on Linux, without a Mac.\n"
+    "Runs an unencrypted arm64 iOS app written in Objective-C or Swift on Linux, without a Mac.\n"
     "  --control PORT|auto            TCP control channel (docs/internals/ios-protocol.md)\n"
     "  --control-bind ADDR            address to listen on (default 127.0.0.1)\n"
     "  --control-token-file FILE      ask for `auth TOKEN` first\n"
@@ -826,6 +848,8 @@ int main(int argc, char **argv) {
   if (!kit) { snprintf(path, sizeof path, "%s/ApksimKit.dylib", exe); kit = strdup(path); }
   snprintf(path, sizeof path, "%s/libc++.1.dylib", exe);
   apx_set_param("cxxLibrary", getenv("APKSIM_IOS_CXX") ? getenv("APKSIM_IOS_CXX") : path);
+  snprintf(path, sizeof path, "%s/swift/lib", exe);
+  apx_set_param("swiftLibraries", getenv("APKSIM_IOS_SWIFT") ? getenv("APKSIM_IOS_SWIFT") : path);
   snprintf(path, sizeof path, "%s/%s", bundle, exec);
   apx_argv = calloc(2, sizeof *apx_argv);
   apx_argv[0] = strdup(path);

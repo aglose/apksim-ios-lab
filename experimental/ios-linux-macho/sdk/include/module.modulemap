@@ -55,7 +55,7 @@ module ObjectiveC [system] {
 }
 module Dispatch [system] { header "dispatch/dispatch.h" export * }
 module os [system] {
-  module lock { header "os/lock.h" export * }
+  module lock { header "os/_lock.h" export * }  // the declarations are in Darwin, where Swift's libraries look for them
   module log { header "os/log.h" export * }
   module object { header "os/object.h" export * }
   module proc { header "os/proc.h" export * }
@@ -130,6 +130,7 @@ module Darwin [system] {
   module mach_mach_types { header "mach/mach_types.h" export * }
   module malloc_malloc { header "malloc/malloc.h" export * }
   module net_if { header "net/if.h" export * }
+  module os_lock { header "os/lock.h" export * }
   module net_if_dl { header "net/if_dl.h" export * }
   module netinet_in { header "netinet/in.h" export * }
   module netinet_tcp { header "netinet/tcp.h" export * }

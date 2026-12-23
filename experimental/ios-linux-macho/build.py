@@ -11,6 +11,8 @@ cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++
 apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
             NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
             Xcodes gave. Frameworks/<F>/: sources of an embedded framework, in alphabetical order, each linked with those before it.
+            Swift files (*.swift) are compiled with the libraries of swift/build.py, a module for the app and one for each framework.
+            SWIFTFLAGS: more options for them, -Onone for a debug build. <Name>-Bridging-Header.h: what they see of the app's C.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
             Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
 thirdparty  thirdparty/apps/<Name>/, apps that use well-known open-source libraries, which thirdparty/fetch.py fetches into
@@ -270,6 +272,20 @@ def build_app(folder):
             out += ["-I", i]
         return out + (third.flags if third else [])
 
+    swift_srcs = sorted(p for p in folder.rglob("*.swift") if "Resources" not in p.parts)
+    swift, done = {}, []
+    if swift_srcs:  # first, since it makes the header for the Objective-C files
+        made, compiler = OUT / "appswift" / name, load(HERE / "swift" / "build.py").Build()
+        parts = [*sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()), folder]
+        for part in parts:
+            own = [p for p in swift_srcs if part in p.parents and p not in done]
+            done += own
+            flags_file = part / "SWIFTFLAGS"
+            if own:
+                swift[part] = compiler.app(part.name, own, made, flags_file.read_text().split() if flags_file.exists() else [])
+        incs.append(str(made))
+        key += stamp(sorted(made.glob("*.h")))
+        cxx += ["-L", OUT / "swift" / "lib"]  # the object names what it needs
     objs = dict(zip(srcs, compile_all(srcs, OUT / "appobj" / name, flags, key)))
     stage = OUT / "appstage" / name / "Payload" / f"{name}.app"
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
@@ -300,8 +316,8 @@ def build_app(folder):
         for p in third.resources(lib):
             shutil.copytree(p, (embedded[-1].parent if framework else stage) / p.name)
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
-        embed(d.name, [objs.pop(p) for p in srcs if d in p.parents])
-    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *static, *embedded)
+        embed(d.name, [objs.pop(p) for p in srcs if d in p.parents] + [swift.pop(p) for p in [d] if p in swift])
+    link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *swift.values(), *static, *embedded)
     with (stage / "Info.plist").open("wb") as f:
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
     res = folder / "Resources"
@@ -338,6 +354,9 @@ def main():
         if a not in ("host", "frameworks", "cxx", "apps", "thirdparty") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
+        if folder.name not in args and not (OUT / "swift" / "lib" / "libswiftCore.dylib").exists() and any(folder.rglob("*.swift")):
+            print(f"build.py: left out {folder.name}, which is written in Swift: `swift/build.py` makes the libraries for it first", file=sys.stderr)
+            continue
         print(f"built {build_app(folder)}")
 
 

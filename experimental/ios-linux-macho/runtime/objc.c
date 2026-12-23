@@ -18,7 +18,7 @@ typedef struct {
   const void *weak_layout;
   void *properties;
 } ClassRO;
-enum { RO_META = 1, RO_ROOT = 2, RO_HAS_CXX = 4 };
+enum { RO_META = 1, RO_ROOT = 2, RO_HAS_CXX = 4, RO_SWIFT_INIT = 64 /* a function that completes the class follows the fields */ };
 typedef struct { uint32_t entsize_flags, count; } ListHeader;
 typedef struct { int32_t *offset; const char *name, *type; uint32_t alignment, size; } Ivar;
 typedef struct { const char *name, *attributes; } Property;
@@ -40,9 +40,10 @@ typedef struct Method { SEL name; const char *types; void *imp; } Method;
 typedef struct MethodList { struct MethodList *next; uint32_t count; Method m[]; } MethodList;
 typedef struct PtrList { struct PtrList *next; void *ptr; } PtrList;
 enum { RT_META = 1, RT_REALIZED = 2, RT_IMMORTAL = 4, RT_CUSTOM_RR = 8, RT_BLOCK = 16, RT_INITING = 32, RT_INITED = 64,
-       RT_DYNAMIC = 128 /* being made */, RT_MISSING = 256, RT_LOADED = 512, RT_HAS_CXX = 1024 };
+       RT_DYNAMIC = 128 /* being made */, RT_MISSING = 256, RT_LOADED = 512, RT_HAS_CXX = 1024,
+       RT_NATIVE = 2048 /* its objects are Swift's own: they count themselves and have no Header */ };
 typedef struct ClassRT {
-  const char *name;
+  const char *name;        // NULL until somebody asks, for a specialized generic class of Swift: class_getName
   ClassRO *ro;
   uint32_t flags;
   uint32_t instance_size;
@@ -60,7 +61,7 @@ typedef struct ClassRT {
 } ClassRT;
 
 typedef struct { _Atomic uint32_t rc; _Atomic uint32_t flags; uint64_t extra; } Header;  // 16 bytes before each object
-enum { OBJ_DEALLOCATING = 1, OBJ_WEAK = 2, OBJ_ASSOC = 4 };
+enum { OBJ_DEALLOCATING = 1, OBJ_WEAK = 2, OBJ_ASSOC = 4, OBJ_ALIGNED = 8 /* `extra` is the distance to its memory's start */ };
 #define HDR(o) ((Header *)(o) - 1)
 
 static struct { uint64_t mask, pad; struct { SEL sel; void *imp; } e[1]; } empty_cache;  // an ApxCache with no entry
@@ -181,6 +182,7 @@ static ClassRT *make_rt(ObjcClass *cls, const char *name, bool meta) {
 static bool is_meta(ObjcClass *c) { return c->rt && (c->rt->flags & RT_META); }
 
 static const char *const rr_names[] = {"retain", "release", "autorelease"};
+static const char *class_getName(ObjcClass *c);
 static bool is_rr(SEL sel) { return !strcmp(sel, rr_names[0]) || !strcmp(sel, rr_names[1]) || !strcmp(sel, rr_names[2]); }
 static bool own_rr(ObjcClass *cls) {
   for (int i = 0; i < 3; i++)
@@ -197,9 +199,28 @@ static void add_category(ObjcClass *cls, void *tagged) {
   push(&cls->rt->properties, list(!meta ? cat->properties : cprops ? cat->cproperties : NULL));
 }
 
+static void realize(ObjcClass *cls);
+// A Swift class whose layout depends on another module's types: Swift computes it, then calls _objc_realizeClassFromSwift.
+// Without our lock, since Swift takes its own, under which other threads call us.
+static void complete_swift_class(ObjcClass *cls) {
+  static __thread struct At { struct At *up; ObjcClass *cls; } *completing;  // by this thread; others wait in Swift
+  ClassRO *ro = cls->rt->ro;
+  if (!ro || !(ro->flags & RO_SWIFT_INIT) || (ro->flags & RO_META) || !(cls->data & 2)) return;
+  for (struct At *a = completing; a; a = a->up) if (a->cls == cls) return;
+  struct At here = {completing, cls};
+  completing = &here;
+  ((ObjcClass *(*)(ObjcClass *, void *))*(void **)(ro + 1))(cls, NULL);
+  completing = here.up;
+}
 // Reads the class's tables, moves its ivars past its superclass's real size, attaches waiting categories.
+static void realize_now(ObjcClass *cls);
 static void realize(ObjcClass *cls) {
   if (!cls || !cls->rt || (__atomic_load_n(&cls->rt->flags, __ATOMIC_ACQUIRE) & RT_REALIZED)) return;
+  if (cls->super) realize(cls->super);
+  complete_swift_class(cls);
+  realize_now(cls);
+}
+static void realize_now(ObjcClass *cls) {
   LOCK();
   ClassRT *rt = cls->rt;
   if (rt->flags & RT_REALIZED) { UNLOCK(); return; }
@@ -242,7 +263,7 @@ static void realize(ObjcClass *cls) {
   if (super && super->rt) {
     rt->next_sibling = super->rt->subclasses;
     super->rt->subclasses = cls;
-    rt->flags |= super->rt->flags & (RT_CUSTOM_RR | RT_IMMORTAL | RT_BLOCK | RT_HAS_CXX);
+    rt->flags |= super->rt->flags & (RT_CUSTOM_RR | RT_IMMORTAL | RT_BLOCK | RT_HAS_CXX | RT_NATIVE);
   }
   if (!meta) {
     SELECTOR(s_destruct, ".cxx_destruct");
@@ -251,6 +272,8 @@ static void realize(ObjcClass *cls) {
     rt->cxx_destruct = d ? d->imp : NULL;
     rt->cxx_construct = c ? c->imp : NULL;
     if (c) rt->flags |= RT_HAS_CXX;
+    SELECTOR(s_weak, "_setWeaklyReferenced");
+    if (own_method(cls, s_weak)) rt->flags |= RT_NATIVE | RT_CUSTOM_RR;
     if (super && own_rr(cls)) rt->flags |= RT_CUSTOM_RR;
   }
   if (meta) rt->flags |= RT_IMMORTAL;  // class objects
@@ -259,13 +282,51 @@ static void realize(ObjcClass *cls) {
   UNLOCK();
 }
 
+// A Swift class or protocol that is in a module and nothing else has a name such as _TtC6Module4Name (_TtP...4Name_) in the
+// image and is Module.Name to those who ask. Both find it. The names of nested, private and generic ones stay as they are.
+static const char *readable_name(const char *raw) {
+  if (!raw || strncmp(raw, "_Tt", 3) || (raw[3] != 'C' && raw[3] != 'P')) return raw;
+  const char *at = raw + 4, *part[2];
+  int length[2];
+  size_t left = strlen(at);
+  for (int i = 0; i < 2; i++) {
+    char *end;
+    if (*at < '1' || *at > '9') return raw;  // an operator, a substitution such as "s" for the module Swift, a nested type
+    unsigned long n = strtoul(at, &end, 10);
+    if (n > left - (size_t)(end - at)) return raw;
+    left -= (size_t)(end - at) + n;
+    part[i] = end;
+    length[i] = (int)n;
+    at = end + n;
+  }
+  if (strcmp(at, raw[3] == 'P' ? "_" : "")) return raw;
+  static Map known;
+  LOCK();
+  void **slot = map_slot(&known, raw, true);
+  char *name = *slot;
+  if (!name && asprintf(&name, "%.*s.%.*s", length[0], part[0], length[1], part[1]) >= 0) *slot = name;
+  UNLOCK();
+  return name ? name : raw;
+}
+// The entry for a name, or for the one in an image that it is short for; under the lock.
+static void **named_slot(Map *map, const char *name, char kind) {
+  void **slot = map_slot(map, name, false);
+  const char *dot = slot && *slot ? NULL : strchr(name, '.');
+  char *raw;
+  if (!dot || dot == name || !dot[1] || strchr(dot + 1, '.')) return slot;
+  if (asprintf(&raw, "_Tt%c%zu%.*s%zu%s%s", kind, (size_t)(dot - name), (int)(dot - name), name, strlen(dot + 1), dot + 1, kind == 'P' ? "_" : "") < 0) return slot;
+  slot = map_slot(map, raw, false);
+  free(raw);
+  return slot;
+}
+
 typedef int (*GetClassHook)(const char *name, ObjcClass **out);
 static int no_class(const char *name, ObjcClass **out) { (void)name; *out = NULL; return 0; }
 static GetClassHook get_class_hook = no_class;
 ObjcClass *objc_lookUpClass(const char *name) {
   if (!name) return NULL;
   LOCK();
-  void **slot = map_slot(&classes, name, false);
+  void **slot = named_slot(&classes, name, 'C');
   ObjcClass *c = slot ? *slot : NULL;
   UNLOCK();
   return c;
@@ -394,7 +455,7 @@ void apx_set_forward_handler(int (*h)(id, SEL, void *)) { forward_handler = h; }
 static const char *describe(id obj, char *buf, size_t cap, SEL sel) {
   ObjcClass *cls = *(ObjcClass **)obj;
   bool meta = is_meta(cls);
-  snprintf(buf, cap, "%c[%s %s]", meta ? '+' : '-', cls->rt->name, sel);
+  snprintf(buf, cap, "%c[%s %s]", meta ? '+' : '-', class_getName(cls), sel);
   return buf;
 }
 
@@ -444,7 +505,7 @@ void objc_registerClassPair(ObjcClass *cls) {
 }
 static void objc_disposeClassPair(ObjcClass *cls) {
   LOCK();
-  void **slot = map_slot(&classes, cls->rt->name, false);
+  void **slot = map_slot(&classes, class_getName(cls), false);
   if (slot && *slot == cls) *slot = NULL;
   UNLOCK();
 }
@@ -551,7 +612,20 @@ static ObjcClass *object_setClass(id o, ObjcClass *c) {
   realize(c);
   return atomic_exchange((_Atomic(ObjcClass *) *)o, c);
 }
-static const char *class_getName(ObjcClass *c) { return c && c->rt ? c->rt->name : "nil"; }
+typedef const char *(*ClassNamer)(ObjcClass *);
+static const char *no_name(ObjcClass *c) { (void)c; return NULL; }
+static ClassNamer class_namer = no_name;
+static void objc_setHook_lazyClassNamer(ClassNamer namer, ClassNamer *old) { *old = class_namer; class_namer = namer; }
+static const char *class_getName(ObjcClass *c) {
+  if (!c || !c->rt) return "nil";
+  const char *name = __atomic_load_n(&c->rt->name, __ATOMIC_ACQUIRE);
+  if (name) return name;
+  ObjcClass *cls = c->rt->nonmeta;
+  if (!(name = cls ? class_namer(cls) : NULL)) return "?";
+  __atomic_store_n(&cls->rt->name, name, __ATOMIC_RELEASE);
+  __atomic_store_n(&cls->isa->rt->name, name, __ATOMIC_RELEASE);
+  return name;
+}
 const char *object_getClassName(id o) { return class_getName(object_getClass(o)); }
 ObjcClass *class_getSuperclass(ObjcClass *c) { return c ? c->super : NULL; }
 static int class_isMetaClass(ObjcClass *c) { return c && is_meta(c); }
@@ -914,7 +988,7 @@ static Protocol *canonical(Protocol *p) {
 }
 static Protocol *objc_getProtocol(const char *name) {
   LOCK();
-  void **slot = name ? map_slot(&protocols, name, false) : NULL;
+  void **slot = name ? named_slot(&protocols, name, 'P') : NULL;
   Protocol *p = slot ? *slot : NULL;
   UNLOCK();
   return p;
@@ -964,7 +1038,7 @@ static Protocol **class_copyProtocolList(ObjcClass *cls, unsigned *count) {
   }
   return out;
 }
-static const char *protocol_getName(Protocol *p) { return p ? p->name : NULL; }
+static const char *protocol_getName(Protocol *p) { return p ? readable_name(p->name) : NULL; }
 typedef struct { SEL name; const char *types; } MethodDesc;
 static MethodDesc *protocol_copyMethodDescriptionList(Protocol *p, int required, int instance, unsigned *count) {
   if (count) *count = 0;
@@ -1104,7 +1178,7 @@ static void objc_enumerateClasses(const void *image, const char *prefix, Protoco
   ObjcClass **all = objc_copyClassList(&n);
   for (unsigned i = 0; i < n && !stop; i++) {
     ObjcClass *super = all[i];
-    if (all[i]->rt->image != img || (prefix && strncmp(all[i]->rt->name, prefix, strlen(prefix)))) continue;
+    if (all[i]->rt->image != img || (prefix && strncmp(class_getName(all[i]), prefix, strlen(prefix)))) continue;
     while (subclassing && super && super != subclassing) super = super->super;
     bool conforms = !conforming;
     for (ObjcClass *c = all[i]; c && !conforms; c = c->super) conforms = class_conformsToProtocol(c, conforming);
@@ -1128,7 +1202,17 @@ static ObjcClass **objc_copyClassList(unsigned *count) {
   return out;
 }
 
-static const char *class_getImageName(ObjcClass *cls) { return cls && cls->rt && cls->rt->image ? cls->rt->image->path : NULL; }
+typedef signed char (*ImageNamer)(ObjcClass *, const char **);  // Swift's, for a class made at run time from a generic one
+static signed char class_image(ObjcClass *cls, const char **out) {
+  *out = cls->rt && cls->rt->image ? cls->rt->image->path : NULL;
+  return *out != NULL;
+}
+static ImageNamer image_namer = class_image;
+static void objc_setHook_getImageName(ImageNamer namer, ImageNamer *old) { *old = image_namer; image_namer = namer; }
+static const char *class_getImageName(ObjcClass *cls) {
+  const char *name;
+  return cls && image_namer(cls, &name) ? name : NULL;
+}
 static const char **objc_copyImageNames(unsigned *count) {
   const char **out = calloc((size_t)apx_image_count + 1, sizeof *out);
   for (int i = 0; i < apx_image_count; i++) out[i] = apx_images[i]->path;
@@ -1142,17 +1226,20 @@ static const char **objc_copyClassNamesForImage(const char *path, unsigned *coun
   if (count) *count = (unsigned)n;
   if (!img) return NULL;
   const char **out = calloc(n + 1, sizeof *out);
-  for (size_t i = 0; i < n; i++) out[i] = ((ObjcClass **)img->classlist.addr)[i]->rt->name;
+  for (size_t i = 0; i < n; i++) out[i] = class_getName(((ObjcClass **)img->classlist.addr)[i]);
   return out;
 }
 
 // ---- Objects ----
+// Objects of Swift's own classes (RT_NATIVE) come from Swift's allocator and count themselves.
+static inline bool is_native(id o) { return (*(ObjcClass **)o)->rt->flags & RT_NATIVE; }
+static int asks_native(id o, SEL sel) { return ((int (*)(id, SEL))objc_msgSend)(o, sel) & 1; }
 id class_createInstance(ObjcClass *cls, size_t extra) {
   if (!cls) return NULL;
   realize(cls);
   size_t size = ((size_t)cls->rt->instance_size + 7) & ~7ul;
   Header *h = calloc(1, sizeof *h + size + extra);
-  if (!h) apx_fail(134, "out of memory allocating %s", cls->rt->name);
+  if (!h) apx_fail(134, "out of memory allocating %s", class_getName(cls));
   h->rc = 1;
   h->extra = size;
   id obj = h + 1;
@@ -1166,11 +1253,23 @@ id class_createInstance(ObjcClass *cls, size_t extra) {
   }
   return obj;
 }
+// An object of the size and alignment that the caller knows: Swift's box for a value (swift/build.py).
+id apx_object_create(ObjcClass *cls, size_t size, size_t alignment) {
+  realize(cls);
+  if (alignment < 16) alignment = 16;
+  uint8_t *memory = aligned_alloc(alignment, (alignment + size + alignment - 1) & ~(alignment - 1));
+  if (!memory) apx_fail(134, "out of memory allocating %s", class_getName(cls));
+  id o = memset(memory, 0, alignment + size) + alignment;
+  *HDR(o) = (Header){.rc = 1, .flags = OBJ_ALIGNED, .extra = alignment};
+  *(ObjcClass **)o = cls;
+  return o;
+}
 void *apx_extra_bytes(void *obj) { return (uint8_t *)obj + HDR(obj)->extra; }
 static void objc_copyWeak(id *dst, id *src);
 static id object_copy(id o, size_t extra) {  // bytes, with a retain for each strong ivar and a registration for each weak one
   if (!o) return NULL;
   ObjcClass *cls = *(ObjcClass **)o;
+  if (cls->rt->flags & RT_NATIVE) apx_fail(134, "object_copy of a Swift object (class %s) is not supported", class_getName(cls));
   size_t size = HDR(o)->extra;
   Header *h = calloc(1, sizeof *h + size + extra);
   if (!h) return NULL;
@@ -1210,7 +1309,9 @@ id _objc_rootRetain(id o) {
   return o;
 }
 int apx_try_retain(id o) {
-  if (obj_flags(o) & RT_IMMORTAL) return 1;
+  uint32_t f = obj_flags(o);
+  if (f & RT_IMMORTAL) return 1;
+  if (f & RT_NATIVE) { SELECTOR(s, "_tryRetain"); return asks_native(o, s); }
   if (atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING) return 0;
   uint32_t rc = atomic_load(&HDR(o)->rc);
   while (rc)
@@ -1262,7 +1363,8 @@ void apx_autorelease_thread_exit(void) { objc_autoreleasePoolPop((void *)1); fre
 // An object in its dealloc is gone before a pool empties. Subviews ask one for their superview then: Apple's getters return
 // it as it is, ours, which are compiled with ARC, retain and autorelease it for callers without ARC.
 id _objc_rootAutorelease(id o) {
-  if (o && !(obj_flags(o) & RT_IMMORTAL) && !(atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING)) pool_add(o);
+  uint32_t f = o ? obj_flags(o) : RT_IMMORTAL;
+  if (!(f & RT_IMMORTAL) && (f & RT_NATIVE || !(atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING))) pool_add(o);
   return o;
 }
 id objc_autorelease(id o) {
@@ -1328,8 +1430,10 @@ static void weak_unregister(id o, id *loc) {
 static id weak_register(id o, id *loc, bool or_nil) {  // weak_lock held; returns what to store
   if (!o) return NULL;
   if (obj_flags(o) & RT_IMMORTAL) return o;
-  Header *h = HDR(o);
-  if ((atomic_load(&h->flags) & OBJ_DEALLOCATING) || !atomic_load(&h->rc)) {
+  bool native = is_native(o), dying;
+  if (native) { SELECTOR(s, "allowsWeakReference"); dying = !asks_native(o, s); }
+  else dying = (atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING) || !atomic_load(&HDR(o)->rc);
+  if (dying) {
     if (or_nil) return NULL;
     apx_fail(134, "Cannot form weak reference to instance (%p) of class %s. It is possible that this object was over-released, or is in the process of deallocation.", o, class_getName(*(ObjcClass **)o));
   }
@@ -1338,7 +1442,8 @@ static id weak_register(id o, id *loc, bool or_nil) {  // weak_lock held; return
   WeakEntry *e = *p;
   if (e->n == e->cap) e->locs = realloc(e->locs, (e->cap = e->cap ? e->cap * 2 : 4) * sizeof *e->locs);
   e->locs[e->n++] = loc;
-  atomic_fetch_or(&h->flags, OBJ_WEAK);
+  if (native) { SELECTOR(s, "_setWeaklyReferenced"); ((void (*)(id, SEL))objc_msgSend)(o, s); }
+  else atomic_fetch_or(&HDR(o)->flags, OBJ_WEAK);
   return o;
 }
 static id store_weak(id *loc, id o, bool or_nil) {
@@ -1400,7 +1505,9 @@ static void objc_setAssociatedObject(id o, const void *key, id value, uintptr_t 
   } else if (value) {
     *p = malloc(sizeof **p);
     **p = (Assoc){NULL, o, key, value, policy};
-    if (!(obj_flags(o) & RT_IMMORTAL)) atomic_fetch_or(&HDR(o)->flags, OBJ_ASSOC);
+    uint32_t f = obj_flags(o);
+    if (f & RT_NATIVE) { SELECTOR(s, "_noteAssociatedObjects"); ((void (*)(id, SEL))objc_msgSend)(o, s); }
+    else if (!(f & RT_IMMORTAL)) atomic_fetch_or(&HDR(o)->flags, OBJ_ASSOC);
   }
   pthread_mutex_unlock(&assoc_lock);
   if (old && (old_policy & 1)) objc_release(old);
@@ -1433,7 +1540,7 @@ void *objc_destructInstance(id o) {
   if (!o) return NULL;
   for (ObjcClass *c = *(ObjcClass **)o; c; c = c->super)
     if (c->rt->cxx_destruct) ((void (*)(id, SEL))c->rt->cxx_destruct)(o, ".cxx_destruct");
-  uint32_t f = atomic_load(&HDR(o)->flags);
+  uint32_t f = is_native(o) ? OBJ_ASSOC | OBJ_WEAK : atomic_load(&HDR(o)->flags);
   if (f & OBJ_ASSOC) objc_removeAssociatedObjects(o);
   if (f & OBJ_WEAK) weak_clear(o);
   return o;
@@ -1441,8 +1548,9 @@ void *objc_destructInstance(id o) {
 id object_dispose(id o) {
   if (!o) return NULL;
   objc_destructInstance(o);
+  uint32_t f = atomic_load(&HDR(o)->flags);
   *(ObjcClass **)o = NULL;  // a later message fails with a clear report instead of running on freed memory
-  free(HDR(o));
+  free(f & OBJ_ALIGNED ? (uint8_t *)o - HDR(o)->extra : (uint8_t *)HDR(o));
   return NULL;
 }
 void _objc_rootDealloc(id o) { object_dispose(o); }
@@ -1553,7 +1661,36 @@ static id objc_opt_class(id o) {
   SELECTOR(s, "class");
   return ((id(*)(id, SEL))objc_msgSend)(o, s);
 }
-static id objc_opt_self(id o) { return o; }
+static id objc_opt_self(id o) {  // Swift asks this of a class to have it initialized
+  if (!o || !is_meta(*(ObjcClass **)o) || ((ObjcClass *)o)->rt->flags & RT_INITED) return o;
+  SELECTOR(s, "self");
+  return ((id(*)(id, SEL))objc_msgSend)(o, s);
+}
+// A class that Swift lays out at run time is referred to by a stub {1, function that makes the class}: the 1 where a class has
+// its isa. A reference in compiled code has bit 0 set too. Categories that name the stub wait here for the class.
+static bool is_stub(const void *cls) { return cls && (((uintptr_t)cls & 1) || (*(const uintptr_t *)cls >= 1 && *(const uintptr_t *)cls < 16)); }
+typedef struct Stub { struct Stub *next; void *stub; ObjcClass *cls; PtrList *categories; } Stub;
+static Stub *stubs;
+static Stub *stub_entry(void *stub) {
+  for (Stub *s = stubs; s; s = s->next) if (s->stub == stub) return s;
+  Stub *s = calloc(1, sizeof *s);
+  *s = (Stub){stubs, stub, NULL, NULL};
+  return stubs = s;
+}
+static ObjcClass *stub_class(void *tagged) {
+  ObjcClass **stub = (ObjcClass **)((uintptr_t)tagged & ~1ul);
+  ObjcClass *cls = ((ObjcClass *(*)(void *, void *))stub[1])(stub, NULL);
+  realize(cls);
+  return cls;
+}
+static ObjcClass *objc_loadClassref(ObjcClass **ref) {
+  ObjcClass *cls = __atomic_load_n(ref, __ATOMIC_ACQUIRE);
+  if (!((uintptr_t)cls & 1)) return cls;
+  cls = stub_class(cls);
+  __atomic_store_n(ref, cls, __ATOMIC_RELEASE);
+  return cls;
+}
+static int objc_isUniquelyReferenced(id o) { return o && !(obj_flags(o) & (RT_IMMORTAL | RT_CUSTOM_RR)) && atomic_load(&HDR(o)->rc) == 1; }
 static int objc_opt_respondsToSelector(id o, SEL sel) {
   SELECTOR(s, "respondsToSelector:");
   return o ? ((int (*)(id, SEL, SEL))objc_msgSend)(o, s, sel) & 1 : 0;
@@ -1652,12 +1789,14 @@ static int objc_sync_exit(id o) {
 static void add_class(ObjcClass *cls, ApxImage *img) {
   ClassRO *ro = (ClassRO *)(cls->data & ~7ul);
   ObjcClass *meta = cls->isa;
-  make_rt(cls, ro->name, false)->ro = ro;
+  const char *name = readable_name(ro->name);
+  make_rt(cls, name, false)->ro = ro;
   cls->rt->image = img;
-  ClassRT *mrt = make_rt(meta, ro->name, true);
+  ClassRT *mrt = make_rt(meta, name, true);
   mrt->ro = (ClassRO *)(meta->data & ~7ul);
   mrt->nonmeta = cls;
   mrt->image = img;
+  if (!ro->name) return;
   void **slot = map_slot(&classes, ro->name, true);
   if (*slot) {
     char line[400];
@@ -1675,13 +1814,31 @@ static ObjcClass *objc_readClassPair(ObjcClass *cls, const uint32_t *info) {
   (void)info;
   if (!cls || !cls->isa || (cls->super && !cls->super->rt)) return NULL;
   LOCK();
-  bool taken = objc_lookUpClass(((ClassRO *)(cls->data & ~7ul))->name) != NULL;
+  const char *name = ((ClassRO *)(cls->data & ~7ul))->name;
+  bool taken = name && objc_lookUpClass(name);
   if (!taken) {
     add_class(cls, NULL);
     realize(cls);
   }
   UNLOCK();
   return taken ? NULL : cls;
+}
+
+// Swift has laid the class out: it may be one of an image, or new and known elsewhere by its stub.
+static ObjcClass *_objc_realizeClassFromSwift(ObjcClass *cls, void *previously) {
+  if (!cls) return NULL;
+  if (cls->super) realize(cls->super);
+  LOCK();
+  if (!cls->rt) add_class(cls, NULL);
+  if (previously && previously != cls) {
+    Stub *s = stub_entry((void *)((uintptr_t)previously & ~1ul));
+    s->cls = cls;
+    for (PtrList *p = s->categories; p; p = p->next) { attach_category(cls, p->ptr); attach_category(cls->isa, p->ptr); }
+    s->categories = NULL;
+  }
+  realize_now(cls);
+  UNLOCK();
+  return cls;
 }
 
 void apx_objc_add_image(ApxImage *img) {
@@ -1728,8 +1885,15 @@ void apx_objc_add_image(ApxImage *img) {
   for (int k = 0; k < 2; k++) {
     Category **c = (Category **)cats[k].addr;
     for (size_t i = 0; i < cats[k].size / 8; i++) {
-      if (!c[i]->cls || !c[i]->cls->rt) continue;  // a category on a weakly linked class that is absent
       void *tagged = (uint8_t *)c[i] + (cprops ? CLASS_PROPERTIES : 0);
+      if (is_stub(c[i]->cls)) {
+        Stub *s = stub_entry((void *)((uintptr_t)c[i]->cls & ~1ul));
+        if (!s->cls) { append(&s->categories, tagged); continue; }
+        attach_category(s->cls, tagged);
+        attach_category(s->cls->isa, tagged);
+        continue;
+      }
+      if (!c[i]->cls || !c[i]->cls->rt) continue;  // a category on a weakly linked class that is absent
       attach_category(c[i]->cls, tagged);
       attach_category(c[i]->cls->isa, tagged);
     }
@@ -1759,7 +1923,7 @@ void apx_objc_run_loads(ApxImage *img) {
   SEL s = sel_registerName("load");
   for (size_t i = 0; i < img->nlcatlist.size / 8; i++) {
     ListHeader *l = list(c[i]->cmethods);
-    if (!l || !c[i]->cls || !c[i]->cls->rt) continue;
+    if (!l || !c[i]->cls || (uintptr_t)c[i]->cls & 1 || !c[i]->cls->rt) continue;
     ObjcClass tmp = {0};  // reads the list with add_methods
     ClassRT rt = {0};
     tmp.rt = &rt;
@@ -1839,6 +2003,8 @@ const ApxSym apx_syms_objc[] = {
     X(protocol_getMethodDescription) X(protocol_copyMethodDescriptionList) X(protocol_copyPropertyList)
     X(class_conformsToProtocol) X(class_addProtocol) X(class_copyProtocolList)
     X(objc_allocateClassPair) X(objc_registerClassPair) X(objc_disposeClassPair) X(objc_readClassPair)
+    X(_objc_realizeClassFromSwift) X(objc_loadClassref) X(objc_setHook_lazyClassNamer) X(objc_setHook_getImageName)
+    X(objc_isUniquelyReferenced)
     X(sel_registerName) {"_sel_getUid", (void *)sel_registerName}, X(sel_getName) X(sel_isEqual) X(sel_isMapped)
     X(objc_setAssociatedObject) X(objc_getAssociatedObject) X(objc_removeAssociatedObjects)
     X(imp_implementationWithBlock) X(imp_getBlock) X(imp_removeBlock)

@@ -39,7 +39,7 @@ jobs:
 
   arm64:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
@@ -69,7 +69,7 @@ jobs:
 
   emulated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3

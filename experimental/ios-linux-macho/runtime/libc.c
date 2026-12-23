@@ -412,14 +412,20 @@ static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, 
   return -1;
 }
 // What @available asks, through the copy of compiler-rt in every app: whether this system is at least `version` of its platform.
+static int os_system_version_get_current_version(uint32_t out[3]);
 static int sh_availability_version_check(uint32_t n, const struct { uint32_t platform, version; } *wanted) {
-  char text[16];
-  size_t size = sizeof text;
-  unsigned v[3] = {0, 0, 0};
-  sysctlbyname("kern.osproductversion", text, &size, NULL, 0);
-  sscanf(text, "%u.%u.%u", v, v + 1, v + 2);
+  uint32_t v[3];
+  os_system_version_get_current_version(v);
   for (uint32_t i = 0; i < n; i++)
     if (wanted[i].platform == 2) return wanted[i].version <= (v[0] << 16 | v[1] << 8 | v[2]);  // PLATFORM_IOS
+  return 0;
+}
+static int os_system_version_get_current_version(uint32_t out[3]) {
+  char text[16];
+  size_t size = sizeof text;
+  sysctlbyname("kern.osproductversion", text, &size, NULL, 0);
+  out[0] = out[1] = out[2] = 0;
+  sscanf(text, "%u.%u.%u", out, out + 1, out + 2);
   return 0;
 }
 // compiler-rt's own functions, for apps linked without it.
@@ -597,9 +603,42 @@ static int stack_of(pthread_t t, uint8_t **low, size_t *size) {
 }
 static void *pthread_get_stackaddr_np(pthread_t t) { uint8_t *low; size_t n; return stack_of(t, &low, &n) ? NULL : low + n; }  // its highest address
 static size_t pthread_get_stacksize_np(pthread_t t) { uint8_t *low; size_t n; return stack_of(t, &low, &n) ? 0 : n; }
+// Darwin gives keys 100 to 109 to Swift, whose support libraries in apps read them without a call: at 8 * key from the
+// thread's register. On Linux that place belongs to the program's own thread-locals, so these are put there: the first
+// variable of .tdata begins 16 bytes above the thread pointer. macho.c changes the register in Swift code.
+enum { SWIFT_KEYS = 100, SWIFT_KEYS_END = 110 };
+static __thread struct { uint8_t before[SWIFT_KEYS * 8 - 16]; void *v[SWIFT_KEYS_END - SWIFT_KEYS]; } reserved __attribute__((section(".tdata"), aligned(16))) = {{0}, {0}};
+static void (*swift_destroy[SWIFT_KEYS_END - SWIFT_KEYS])(void *);
+static pthread_key_t swift_key;  // set in a thread that has used one of them, whose end runs their destructors
+#define IS_SWIFT_KEY(k) ((k) >= SWIFT_KEYS && (k) < SWIFT_KEYS_END)
+bool apx_swift_keys_in_place(void) { return (uint8_t *)reserved.v - (uint8_t *)__builtin_thread_pointer() == SWIFT_KEYS * 8; }
+static void swift_keys_end(void *unused) {
+  (void)unused;
+  for (int i = 0; i < SWIFT_KEYS_END - SWIFT_KEYS; i++) {
+    void *v = reserved.v[i];
+    reserved.v[i] = NULL;
+    if (v && swift_destroy[i]) swift_destroy[i](v);
+  }
+}
+static void make_swift_key(void) { pthread_key_create(&swift_key, swift_keys_end); }
+static int pthread_key_init_np(int key, void (*destroy)(void *)) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  if (!IS_SWIFT_KEY(key)) return 22;  // EINVAL
+  pthread_once(&once, make_swift_key);
+  swift_destroy[key - SWIFT_KEYS] = destroy;
+  return 0;
+}
+static void *sh_getspecific(unsigned long key) { return IS_SWIFT_KEY(key) ? reserved.v[key - SWIFT_KEYS] : pthread_getspecific((pthread_key_t)key); }
+static int sh_setspecific(unsigned long key, const void *v) {
+  if (!IS_SWIFT_KEY(key)) return to_darwin(pthread_setspecific((pthread_key_t)key, v));
+  reserved.v[key - SWIFT_KEYS] = (void *)v;
+  if (v && swift_destroy[key - SWIFT_KEYS]) pthread_setspecific(swift_key, &reserved);
+  return 0;
+}
 static int sh_key_create(unsigned long *key, void (*destroy)(void *)) {
   pthread_key_t k;
-  int r = pthread_key_create(&k, destroy);
+  int r;
+  do r = pthread_key_create(&k, destroy); while (!r && IS_SWIFT_KEY(k));  // such a key is not used for anything else
   *key = k;
   return to_darwin(r);
 }
@@ -649,6 +688,17 @@ static void os_unfair_lock_assert_owner(_Atomic uint32_t *l) {
 }
 static void os_unfair_lock_assert_not_owner(_Atomic uint32_t *l) {
   if ((atomic_load(l) & ~WAITERS) == self_id()) apx_fail(134, "BUG IN CLIENT OF LIBPLATFORM: Assertion failed: Lock unexpectedly owned by current thread");
+}
+// The same, which its owner may lock again: the lock and how often it was.
+typedef struct { _Atomic uint32_t lock; uint32_t again; } RecursiveLock;
+static void os_unfair_recursive_lock_lock_with_options(RecursiveLock *l, uint32_t options) {
+  (void)options;
+  if ((atomic_load(&l->lock) & ~WAITERS) == self_id()) { l->again++; return; }
+  os_unfair_lock_lock(&l->lock);
+}
+static void os_unfair_recursive_lock_unlock(RecursiveLock *l) {
+  if (l->again && (atomic_load(&l->lock) & ~WAITERS) == self_id()) { l->again--; return; }
+  os_unfair_lock_unlock(&l->lock);
 }
 
 static int32_t OSAtomicAdd32(int32_t n, _Atomic int32_t *p) { return atomic_fetch_add(p, n) + n; }
@@ -1019,7 +1069,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_clock_gettime_nsec_np", sh_clock_gettime_nsec_np), X(mach_absolute_time) AS("_mach_continuous_time", mach_absolute_time),
     X(mach_timebase_info) X(mach_wait_until) {"_mach_task_self_", &mach_task_self_}, X(sysctl) X(sysctlbyname) X(sysctlnametomib)
     AS("__availability_version_check", sh_availability_version_check), AS("___isPlatformVersionAtLeast", sh_isPlatformVersionAtLeast),
-    AS("___isOSVersionAtLeast", sh_isOSVersionAtLeast),
+    AS("___isOSVersionAtLeast", sh_isOSVersionAtLeast), X(os_system_version_get_current_version)
     AS("_uname", sh_uname),
     // threads, locks, atomics
     AS("_pthread_mutex_init", sh_mutex_init), AS("_pthread_mutex_destroy", sh_mutex_destroy), AS("_pthread_mutex_lock", sh_mutex_lock),
@@ -1039,9 +1089,11 @@ const ApxSym apx_syms_libc[] = {
     AS("_pthread_attr_getdetachstate", sh_attr_getdetachstate),
     AS("_pthread_threadid_np", sh_threadid_np), AS("_pthread_attr_init", sh_attr_init), AS("_pthread_attr_destroy", sh_attr_ok),
     AS("_pthread_attr_setdetachstate", sh_attr_setdetachstate), AS("_pthread_attr_setstacksize", sh_attr_setstacksize),
-    AS("_pthread_key_create", sh_key_create), X(pthread_key_delete) X(pthread_setspecific) X(pthread_getspecific) X(sched_yield)
+    AS("_pthread_key_create", sh_key_create), X(pthread_key_delete) X(pthread_key_init_np) AS("_pthread_setspecific", sh_setspecific),
+    AS("_pthread_getspecific", sh_getspecific), X(sched_yield)
     X(os_unfair_lock_lock) X(os_unfair_lock_trylock) X(os_unfair_lock_unlock)
     AS("_os_unfair_lock_lock_with_options", os_unfair_lock_lock),
+    X(os_unfair_recursive_lock_lock_with_options) X(os_unfair_recursive_lock_unlock)
     X(os_unfair_lock_assert_owner) X(os_unfair_lock_assert_not_owner)
     AS("_OSSpinLockLock", lock_word), AS("_OSSpinLockTry", trylock_word), AS("_OSSpinLockUnlock", unlock_word),
     X(OSAtomicAdd32) X(OSAtomicIncrement32) X(OSAtomicDecrement32) X(OSAtomicAdd64) X(OSAtomicIncrement64) X(OSAtomicDecrement64)

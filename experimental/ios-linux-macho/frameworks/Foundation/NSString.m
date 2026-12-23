@@ -275,10 +275,14 @@ static const char *utf8_copy(const APXStr *v) {
   - (const char *)UTF8String { \
     APXStr v = APXStrOpen(self); \
     return v.w || L(self)->flags & MUTABLE ? utf8_copy(&v) : (const char *)v.a; \
-  }
+  } \
+  - (const char *)_fastCStringContents:(BOOL)nul { return L(self)->flags & WIDE_BIT ? NULL : L(self)->bytes ?: ""; } \
+  - (const unichar *)_fastCharacterContents { return L(self)->flags & WIDE_BIT ? L(self)->bytes : NULL; }
 static NSUInteger hash_of(id s) {
   APXStr v = APXStrOpen(s);
-  return hash_view(&v);
+  NSUInteger h = hash_view(&v);
+  APXStrClose(&v);
+  return h;
 }
 
 @implementation __NSCFConstantString
@@ -571,6 +575,10 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   return s;
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableString alloc] initWithString:self]; }
+// What the Swift library asks of any string: its bytes when they lie in memory as they are, and a string in a pointer.
+- (const char *)_fastCStringContents:(BOOL)nul { return NULL; }
+- (const unichar *)_fastCharacterContents { return NULL; }
++ (id)newTaggedNSStringWithASCIIBytes_:(const char *)s length_:(NSInteger)n { return nil; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (Class)classForCoder {
   return [self isKindOfClass:[NSMutableString class]] ? [NSMutableString class] : [NSString class];
@@ -1152,4 +1160,11 @@ BOOL APXIsWhitespace(uint32_t c, BOOL newlines) {
   if (c == ' ' || c == '\t') return YES;
   if (newlines && ((c >= 0xA && c <= 0xD) || c == 0x85 || c == 0x2028 || c == 0x2029)) return YES;
   return c >= 0xA0 && APXUnicodeCategory(c) == UC_Zs;
+}
+
+// Swift's strings answer -hash with these: the first for any string's characters, the second for bytes of ASCII.
+CFHashCode CFStringHashNSString(CFStringRef s) { return hash_of((id)s); }
+CFHashCode CFStringHashCString(const uint8_t *bytes, CFIndex n) {
+  APXStr v = {.a = bytes, .n = (NSUInteger)n};
+  return hash_view(&v);
 }

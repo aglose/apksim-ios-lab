@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Compares what the built Swift libraries export with the lists of Apple's libraries that the Swift project keeps.
+
+  swift/check_abi.py [-v] [LIBRARY...]     default: every built library that has a list; -v prints the accepted differences
+
+The lists are test/abi in the release: a baseline of macOS for arm64, whose libraries are compiled from the same sources as
+iOS's, and what was added or removed since. An app may import any of these names, so one that is missing fails the check,
+unless swift/abi-accepted.txt has it with the reason. An entry there that is no longer missing fails too.
+"""
+import importlib.util
+import pathlib
+import re
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+LISTS = {"swiftCore": "stdlib", "swift_Concurrency": "concurrency", "swift_StringProcessing": "string-processing",
+         "swiftSynchronization": "synchronization", "swiftObservation": "observation",
+         "swift_Builtin_float": "builtin_float", "swiftRegexBuilder": "regex-builder", "swiftDistributed": "distributed"}
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def expected(src, name):
+    folder = src / "test" / "abi"
+    names = set((folder / "Inputs/macOS/arm64" / name / "baseline").read_text().split())
+    changes = (folder / "macOS/arm64" / f"{name}.swift").read_text()
+    names |= set(re.findall(r"^Added: (\S+)", changes, re.M))
+    return names - set(re.findall(r"^Removed: (\S+)", changes, re.M))
+
+
+def accepted():
+    """{library: [(pattern, reason, its line)]}: `= LIBRARY`, `# reason` lines, then names or /regular expressions/."""
+    out, library, reason, fresh = {}, None, [], True
+    for number, line in enumerate((HERE / "abi-accepted.txt").read_text().splitlines(), 1):
+        line = line.strip()
+        if line.startswith("= "):
+            library, reason, fresh = line[2:], [], True
+        elif line.startswith("#"):
+            reason = [line[1:].strip()] if fresh else reason + [line[1:].strip()]
+            fresh = False
+        elif line:
+            fresh = True
+            pattern = line[1:-1] if len(line) > 2 and line[0] == line[-1] == "/" else re.escape(line)
+            out.setdefault(library, []).append((re.compile(pattern), " ".join(reason), number, line))
+    return out
+
+
+def main():
+    args = sys.argv[1:]
+    verbose = "-v" in args
+    build = load(HERE / "build.py", "swift_build")
+    src = build.fetch.fetch(build.OUT / "from", ["swift-src"])["swift-src"]
+    rules, bad = accepted(), 0
+    libraries = [a for a in args if a != "-v"] or [n for n in LISTS if (build.LIB / f"lib{n}.dylib").exists()]
+    if not libraries:
+        sys.exit("swift/check_abi.py: no library is built: swift/build.py")
+    for library in libraries:
+        want = expected(src, LISTS[library])
+        out = subprocess.run([build.b.tool("llvm-nm"), "-gjU", build.LIB / f"lib{library}.dylib"], stdout=subprocess.PIPE, text=True, check=True).stdout
+        missing = want - set(out.split())
+        used, known = set(), {}
+        for name in sorted(missing):
+            for rule in rules.get(library, []):
+                if rule[0].fullmatch(name):
+                    used.add(rule[2])
+                    known.setdefault(rule[1], []).append(name)
+                    break
+            else:
+                print(f"MISSING {library}: {name}")
+                bad += 1
+        for rule in rules.get(library, []):
+            if rule[2] not in used:
+                print(f"STALE   abi-accepted.txt:{rule[2]}: {rule[3]} is not missing")
+                bad += 1
+        print(f"{library}: {len(want) - len(missing)} of {len(want)} symbols, {sum(map(len, known.values()))} accepted as missing")
+        for reason, names in known.items() if verbose else ():
+            print(f"  {reason}\n    " + "\n    ".join(names))
+    sys.exit(bad and f"swift/check_abi.py: {bad} differences")
+
+
+if __name__ == "__main__":
+    main()
