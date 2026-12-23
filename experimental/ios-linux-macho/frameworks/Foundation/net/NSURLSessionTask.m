@@ -1205,7 +1205,8 @@ static NSString *originOf(NSURL *u) {
   *credential = with;
   return ok;
 }
-// The connection was verified already: a delegate can only refuse it.
+// The connection was verified already: a delegate can only refuse it, and to reject the protection space is to refuse
+// it, as there is no other to try.
 - (int)_apxGotCertificates:(const char *const *)pem count:(int)count {
   NSURL *url = _current.URL;
   NSMutableArray *chain = [NSMutableArray array];
@@ -1219,7 +1220,8 @@ static NSString *originOf(NSURL *u) {
   NSURLSessionAuthChallengeDisposition answer = NSURLSessionAuthChallengePerformDefaultHandling;
   NSURLCredential *credential = nil;
   if (![self _apxAnswer:c into:&answer credential:&credential]) return 1;
-  if (answer != NSURLSessionAuthChallengeCancelAuthenticationChallenge) return 0;
+  if (answer != NSURLSessionAuthChallengeCancelAuthenticationChallenge &&
+      answer != NSURLSessionAuthChallengeRejectProtectionSpace) return 0;
   _loadError = NSURLErrorCancelled;
   return 1;
 }

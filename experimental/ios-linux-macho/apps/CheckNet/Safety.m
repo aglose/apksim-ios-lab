@@ -145,3 +145,53 @@ void CheckCookies(void) {
   EQI(to(@"badexample.com"), 0);
   EQI(to(@"other.com"), 0);
 }
+
+// ---- A server that the app does not trust ----
+static NSURL *secure(NSString *path) {
+  return [NSURL URLWithString:[env("CHECKNET_TLS") stringByAppendingString:path]];
+}
+@interface Doorman : NSObject <NSURLSessionDelegate>
+@property int asked;
+@property NSURLSessionAuthChallengeDisposition answer;
+@property(strong) NSURLSessionTask *cancels;  // instead of an answer
+@end
+@implementation Doorman
+- (void)URLSession:(NSURLSession *)s didReceiveChallenge:(NSURLAuthenticationChallenge *)c
+    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
+  self.asked++;
+  if (self.cancels) [self.cancels cancel];
+  else done(self.answer, self.answer ? nil : [NSURLCredential credentialForTrust:c.protectionSpace.serverTrust]);
+}
+@end
+void CheckRefused(void) {
+  // Whatever the version of HTTP: the refused connection is gone, so the next request asks again and does not reach the
+  // server either.
+  NSDictionary *servers = @{@"/refused" : secure(@"/refused"), @"/two" : [NSURL URLWithString:env("CHECKNET_TWO")]};
+  for (NSString *count in servers) {
+    NSString *counter = [@"/count" stringByAppendingString:count];
+    Doorman *doorman = [Doorman new];
+    NSURLSession *s = with(doorman);
+    int before = get(fresh(), counter).text.intValue;
+    for (int i = 0; i < 3; i++) {
+      doorman.answer = NSURLSessionAuthChallengeCancelAuthenticationChallenge;
+      if (i == 2) doorman.answer = NSURLSessionAuthChallengeRejectProtectionSpace;
+      EQI(get(s, servers[count]).error.code, NSURLErrorCancelled);
+      EQI(doorman.asked, i + 1);
+    }
+    __block NSError *error = nil;
+    doorman.cancels = [s dataTaskWithURL:servers[count] completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+      error = e;
+    }];
+    [doorman.cancels resume];
+    OK(Wait(10, ^{ return (BOOL)(error != nil); }));
+    EQI(error.code, NSURLErrorCancelled);
+    doorman.cancels = nil;
+    EQI(get(fresh(), counter).text.intValue, before);
+    doorman.answer = NSURLSessionAuthChallengeUseCredential;
+    doorman.asked = 0;
+    EQI(get(s, servers[count]).data.length > 0, YES);
+    EQI(get(s, servers[count]).data.length > 0, YES);
+    EQI(doorman.asked, 1);  // one that was accepted stays open
+    EQI(get(fresh(), counter).text.intValue, before + 2);
+  }
+}

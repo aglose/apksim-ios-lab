@@ -7,6 +7,7 @@ import json
 import pathlib
 import select
 import socket
+import socketserver
 import ssl
 import subprocess
 import threading
@@ -169,8 +170,36 @@ class Quiet(http.server.ThreadingHTTPServer):
         pass
 
 
-def serve(context=None):
-    server = Quiet(("127.0.0.1", 0), Handler)
+class Two(socketserver.StreamRequestHandler):
+    """As much of HTTP/2 as it takes to answer every request with "two"; they are counted as /two"""
+
+    def frame(self, kind, flags, stream, body=b""):
+        self.wfile.write(len(body).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + body)
+
+    def handle(self):
+        if self.rfile.read(24) != b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n":
+            return
+        self.frame(4, 0, 0)  # SETTINGS
+        while len(head := self.rfile.read(9)) == 9:
+            body = self.rfile.read(int.from_bytes(head[:3], "big"))
+            kind, flags, stream = head[3], head[4], int.from_bytes(head[5:], "big")
+            if kind == 1:  # HEADERS of a GET
+                Handler.counts["/two"] = Handler.counts.get("/two", 0) + 1
+                self.frame(1, 4, stream, b"\x88")  # :status 200
+                self.frame(0, 1, stream, b"two")
+            elif kind in (4, 6) and not flags & 1:  # SETTINGS and PING want an answer
+                self.frame(kind, 1, 0, body if kind == 6 else b"")
+
+
+class QuietTwo(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, address):
+        pass
+
+
+def serve(context=None, kind=Quiet, handler=Handler):
+    server = kind(("127.0.0.1", 0), handler)
     if context:
         server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -194,13 +223,15 @@ def certificates(folder):
     openssl("x509", "-req", "-in", "good.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "good.pem", "-days", "30", "-extfile", "ext")
     openssl("req", "-x509", *key, "-keyout", "bad.key", "-out", "bad.pem", "-days", "30", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1")
 
-    def context(name):
+    def context(name, protocol=None):
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         c.load_cert_chain(folder / f"{name}.pem", folder / f"{name}.key")
+        if protocol:
+            c.set_alpn_protocols([protocol])
         return c
     (folder / "padded.pem").write_text((folder / "good.pem").read_text() + (folder / "bad.pem").read_text())
     (folder / "padded.key").write_text((folder / "good.key").read_text())
-    return folder / "ca.pem", context("good"), context("bad"), context("padded")
+    return folder / "ca.pem", context("good"), context("bad"), context("padded"), context("good", "h2")
 
 
 class Proxy(http.server.BaseHTTPRequestHandler):
