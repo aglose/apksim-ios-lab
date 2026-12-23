@@ -122,45 +122,82 @@ static Reach *reaches(size_t from, size_t to, float **weights) {
   }
   return all;
 }
-vImage_Error vImageScale_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags) {
+typedef enum { U8 = 1, U16 = 2, F32 = 4 } Kind;  // and its size
+static inline float get(const void *row, size_t i, Kind k) {
+  return k == U8 ? ((const uint8_t *)row)[i] : k == U16 ? ((const uint16_t *)row)[i] : ((const float *)row)[i];
+}
+static vImage_Error scale(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags, size_t channels, Kind kind) {
   if (flags & kvImageGetTempBufferSize) return 0;
   if (!src || !dest || !src->data || !dest->data) return kvImageNullPointerArgument;
-  size_t w = dest->width, h = dest->height, sh = src->height;
+  size_t w = dest->width, h = dest->height, sh = src->height, n = w * channels;
   if (!w || !h || !src->width || !sh) return kvImageInvalidParameter;
   float *wx = NULL, *wy = NULL;
   Reach *across = reaches(src->width, w, &wx), *down = reaches(sh, h, &wy);
-  float *rows = malloc(w * sh * 4 * sizeof *rows);
-  if (across && down && rows) {
+  float *rows = malloc(n * sh * sizeof *rows), *sum = malloc(n * sizeof *sum);
+  if (across && down && rows && sum) {
     for (size_t y = 0; y < sh; y++) {
-      const uint8_t *p = ROW(src, y);
-      float *q = rows + y * w * 4;
-      for (size_t x = 0; x < w; x++, q += 4) {
+      float *q = rows + y * n;
+      for (size_t x = 0; x < w; x++, q += channels) {
         float v[4] = {0, 0, 0, 0};
         for (int k = 0; k < across[x].count; k++) {
-          const uint8_t *one = p + 4 * clamp(across[x].first + k, (long)src->width - 1);
-          for (int c = 0; c < 4; c++) v[c] += across[x].weights[k] * one[c];
+          size_t one = channels * (size_t)clamp(across[x].first + k, (long)src->width - 1);
+          for (size_t c = 0; c < channels; c++) v[c] += across[x].weights[k] * get(ROW(src, y), one + c, kind);
         }
-        memcpy(q, v, sizeof v);
+        memcpy(q, v, channels * sizeof *v);
       }
     }
+    float top = kind == U8 ? 255 : 65535;
     for (size_t y = 0; y < h; y++) {
-      uint8_t *q = ROW(dest, y);
-      for (size_t x = 0; x < w * 4; x++) {
-        float v = 0;
-        for (int k = 0; k < down[y].count; k++)
-          v += down[y].weights[k] * rows[(size_t)clamp(down[y].first + k, (long)sh - 1) * w * 4 + x];
-        q[x] = (uint8_t)(v <= 0 ? 0 : v >= 255 ? 255 : v + 0.5f);
+      memset(sum, 0, n * sizeof *sum);
+      for (int k = 0; k < down[y].count; k++) {
+        const float *row = rows + (size_t)clamp(down[y].first + k, (long)sh - 1) * n, by = down[y].weights[k];
+        for (size_t x = 0; x < n; x++) sum[x] += by * row[x];
       }
+      void *q = ROW(dest, y);
+      if (kind == F32) memcpy(q, sum, n * sizeof *sum);
+      else
+        for (size_t x = 0; x < n; x++) {
+          float v = sum[x] <= 0 ? 0 : sum[x] >= top ? top : sum[x] + 0.5f;
+          if (kind == U8) ((uint8_t *)q)[x] = (uint8_t)v;
+          else ((uint16_t *)q)[x] = (uint16_t)v;
+        }
     }
   }
-  vImage_Error e = across && down && rows ? kvImageNoError : kvImageMemoryAllocationError;
+  vImage_Error e = across && down && rows && sum ? kvImageNoError : kvImageMemoryAllocationError;
   if (across) free(wx);
   if (down) free(wy);
   free(across);
   free(down);
   free(rows);
+  free(sum);
   return e;
 }
+#define SCALE(name, channels, kind)                                                                               \
+  vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, vImage_Flags flags) { \
+    return scale(src, dest, flags, channels, kind);                                                               \
+  }
+SCALE(vImageScale_ARGB8888, 4, U8)
+SCALE(vImageScale_ARGB16U, 4, U16)
+SCALE(vImageScale_ARGBFFFF, 4, F32)
+SCALE(vImageScale_Planar8, 1, U8)
+SCALE(vImageScale_Planar16U, 1, U16)
+SCALE(vImageScale_PlanarF, 1, F32)
+
+static vImage_Error three_of_four(const vImage_Buffer *src, const vImage_Buffer *dest, size_t from, size_t size) {
+  vImage_Error e = check(src, dest);
+  if (e) return e;
+  for (size_t y = 0; y < dest->height; y++) {
+    const uint8_t *p = ROW(src, y);
+    uint8_t *q = ROW(dest, y);
+    for (size_t x = 0; x < dest->width; x++) memmove(q + x * 3 * size, p + (x * 4 + from) * size, 3 * size);
+  }
+  return kvImageNoError;
+}
+vImage_Error vImageConvert_ARGB8888toRGB888(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) { return three_of_four(s, d, 1, 1); }
+vImage_Error vImageConvert_ARGB16UtoRGB16U(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) { return three_of_four(s, d, 1, 2); }
+vImage_Error vImageConvert_ARGBFFFFtoRGBFFF(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) { return three_of_four(s, d, 1, 4); }
+vImage_Error vImageConvert_RGBA8888toRGB888(const vImage_Buffer *s, const vImage_Buffer *d, vImage_Flags f) { return three_of_four(s, d, 0, 1); }
+
 #define EACH_PIXEL(...)                                             \
   vImage_Error e = check(src, dest);                                \
   if (e) return e;                                                  \

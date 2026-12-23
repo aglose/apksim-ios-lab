@@ -14,6 +14,7 @@ def row(app, text):
 
 
 def check(app):
+    app.tap_text("Check controllers")
     last = app.wait_for("the result", lambda: next((s for s in app.log if s.endswith(" failed")), None), 60)
     app.expect(last.endswith(" 0 failed"), last)
     width = app.pixels()[0]
@@ -130,6 +131,10 @@ def controls(app, width):
     app.tap_text("Choice 20")
     app.wait_text("chose Choice 20")
 
+    app.tap_text("Tabs")
+    app.wait_text("This is One")
+    more(app, width)
+
     app.tap_text("Name")
     app.type("abcdefg")
     app.wait_text("ABCDE")
@@ -138,7 +143,7 @@ def controls(app, width):
     app.settle()
 
     # The way back follows the finger: half shown while it is down, nothing done when it turns round.
-    y = 1000
+    y, gone = 1000, app.log.count("panel gone")
     app.cmd(f"touch down 4 {y}")
     for x in range(1, 9):
         app.cmd(f"touch move {4 + width * x // 20} {y}")
@@ -152,8 +157,53 @@ def controls(app, width):
     app.settle()
     app.expect(node(app, "name ABCDE").rect[0] < width // 8, "a cancelled way back")
     app.no_text("Row 1")
-    app.expect("panel gone" not in app.log, "it was never gone")
+    app.expect(app.log.count("panel gone") == gone, "a cancelled way back ended the screen")
     app.cmd(f"drag 4 {y} {width * 3 // 4} {y} 400")
     app.wait_text("Row 1")
     app.no_text("name ABCDE")
-    app.wait_for("the end of the panel", lambda: "panel gone" in app.log)
+    app.wait_for("the end of the panel", lambda: app.log.count("panel gone") > gone)
+
+
+def more(app, width):
+    """Seven tabs: the last three are in a list under More. The second one hides its bar on the way down."""
+    app.tap_text("Two")
+    app.wait_text("Line 1")
+    app.settle()
+    x, y = row(app, "Line 9")
+    app.cmd(f"drag {x} {y} {x} {y - 400} 400")
+    app.settle()
+    heads = [n for n in app.nodes() if n.text == "Two" and 0 <= n.rect[1] < 300]
+    app.expect(not heads, "the bar is still there after a swipe up")
+    app.cmd(f"drag {x} {y - 400} {x} {y} 400")
+    app.settle()
+    heads = [n for n in app.nodes() if n.text == "Two" and 0 <= n.rect[1] < 300]
+    app.expect(heads, "the bar did not come back after a swipe down")
+
+    app.no_text("Five")
+    app.tap_text("More")
+    app.wait_text("Seven")
+    app.shot("more")
+    app.tap_text("Five")
+    app.wait_text("This is Five")
+    app.settle()
+    app.tap_text("More")  # of the way back and the tab, whichever comes first
+    app.wait_text("Seven")
+    app.settle()
+    app.tap_text("Six")
+    app.wait_text("This is Six")
+    app.settle()
+    app.tap_text("Deeper")
+    app.wait_text("This is Six+")
+    app.settle()
+    app.shot("under-more")
+    app.tap_text("One")
+    app.wait_text("This is One")
+    app.tap_text("More")  # where it was left
+    app.wait_text("This is Six+")
+    app.settle()
+    app.tap_text("More")  # on already: back to the list
+    app.wait_text("Seven")
+    app.settle()
+    app.tap_text("Leave")
+    app.wait_text("chose Choice 20")
+    app.settle()

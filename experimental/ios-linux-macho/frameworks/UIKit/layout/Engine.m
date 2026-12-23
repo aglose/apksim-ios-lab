@@ -939,8 +939,9 @@ void apx_layout_did_add(UIView *view) {
 }
 - (UILayoutPriority)contentHuggingPriorityForAxis:(UILayoutConstraintAxis)axis {
   float p = apx_state(self)->hug[axis == UILayoutConstraintAxisVertical];
-  return p >= 0 ? p : UILayoutPriorityDefaultLow;
+  return p >= 0 ? p : [self _apxDefaultHugging:axis];
 }
+- (UILayoutPriority)_apxDefaultHugging:(UILayoutConstraintAxis)axis { return UILayoutPriorityDefaultLow; }
 - (void)setContentHuggingPriority:(UILayoutPriority)priority forAxis:(UILayoutConstraintAxis)axis {
   apx_state(self)->hug[axis == UILayoutConstraintAxisVertical] = priority;
   if (!apx_state(self)->translates) apx_invalidate_place(self);

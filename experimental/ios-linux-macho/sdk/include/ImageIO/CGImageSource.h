@@ -15,6 +15,7 @@ typedef enum CGImageSourceStatus : int32_t {
 CG_EXTERN const CFStringRef kCGImageSourceTypeIdentifierHint;
 CG_EXTERN const CFStringRef kCGImageSourceShouldCache;
 CG_EXTERN const CFStringRef kCGImageSourceShouldCacheImmediately;
+CG_EXTERN const CFStringRef kCGImageSourceDecodeRequest, kCGImageSourceDecodeToSDR, kCGImageSourceDecodeToHDR;
 CG_EXTERN const CFStringRef kCGImageSourceShouldAllowFloat;
 CG_EXTERN const CFStringRef kCGImageSourceCreateThumbnailFromImageIfAbsent;
 CG_EXTERN const CFStringRef kCGImageSourceCreateThumbnailFromImageAlways;

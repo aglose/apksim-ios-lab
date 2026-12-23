@@ -58,6 +58,7 @@
   return self;
 }
 - (CGSize)intrinsicContentSize { return CGSizeMake(94, 32); }
+- (UILayoutPriority)_apxDefaultHugging:(UILayoutConstraintAxis)axis { return UILayoutPriorityDefaultHigh; }
 - (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(94, 32); }
 - (void)setValue:(double)value {
   _value = MIN(_maximumValue, MAX(_minimumValue, value));

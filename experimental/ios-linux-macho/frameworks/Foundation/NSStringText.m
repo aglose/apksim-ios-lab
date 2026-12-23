@@ -505,11 +505,14 @@ double APXParseDouble(const APXStr *s, NSUInteger from, NSUInteger *used) {
 }
 
 // ---- Case ----
-// The languages with rules of their own: Turkish and Azeri have an i with a dot and one without, in Dutch ij is one letter.
+// The languages with rules of their own: Turkish and Azeri have an i with a dot and one without, in Dutch ij is one
+// letter.
 typedef enum { PLAIN, DOTTED, DUTCH } CaseRules;
 static CaseRules rules_of(NSLocale *l) {
   NSString *id = [l localeIdentifier];
-  NSString *language = [id length] >= 2 && ([id length] == 2 || !is_letter([id characterAtIndex:2])) ? [[id substringToIndex:2] lowercaseString] : nil;
+  NSString *language = [id length] >= 2 && ([id length] == 2 || !is_letter([id characterAtIndex:2]))
+                           ? [[id substringToIndex:2] lowercaseString]
+                           : nil;
   if ([language isEqualToString:@"tr"] || [language isEqualToString:@"az"]) return DOTTED;
   return [language isEqualToString:@"nl"] ? DUTCH : PLAIN;
 }
@@ -560,9 +563,14 @@ static NSString *capitalized(NSString *self, CaseRules rules) {
     if (is_letter(c)) {
       if (inside) append_lower(&b, &s, i, &k, rules);
       else if (c == 'i' && rules == DOTTED) APXBufChar(&b, 0x130);
-      else if ((c | 32) == 'i' && rules == DUTCH && i + 1 < s.n && (APXAt(&s, i + 1) | 32) == 'j') { APXBufChar(&b, 'I'); APXBufChar(&b, 'J'); k++; }
-      else if (c == 0xDF) { APXBufChar(&b, 'S'); APXBufChar(&b, 's'); }
-      else APXBufChar(&b, APXToUpper(c));
+      else if ((c | 32) == 'i' && rules == DUTCH && i + 1 < s.n && (APXAt(&s, i + 1) | 32) == 'j') {
+        APXBufChar(&b, 'I');
+        APXBufChar(&b, 'J');
+        k++;
+      } else if (c == 0xDF) {
+        APXBufChar(&b, 'S');
+        APXBufChar(&b, 's');
+      } else APXBufChar(&b, APXToUpper(c));
       inside = YES;
     } else {
       if (c != '\'' && c != 0x2019) inside = NO;

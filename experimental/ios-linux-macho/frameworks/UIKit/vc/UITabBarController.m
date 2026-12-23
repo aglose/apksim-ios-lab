@@ -21,7 +21,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section { return [_owner _apxRest].count; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path {
   UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"more"]
-                           ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"more"];
+                           ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                     reuseIdentifier:@"more"];
   UITabBarItem *item = [_owner _apxRest][path.row].tabBarItem;
   c.textLabel.text = item.title;
   c.imageView.image = item.image;
@@ -161,11 +162,12 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (stack.count > 1) [_more setViewControllers:@[ _moreList ] animated:NO];
   UINavigationController *nav = _emptied;
   _emptied = nil;
-  if (nav && stack.count > 1) [nav setViewControllers:[stack subarrayWithRange:NSMakeRange(1, stack.count - 1)] animated:NO];
+  if (nav && stack.count > 1)
+    [nav setViewControllers:[stack subarrayWithRange:NSMakeRange(1, stack.count - 1)] animated:NO];
   else if (nav && _emptiedRoot) [nav setViewControllers:@[ _emptiedRoot ] animated:NO];
   _emptiedRoot = nil;
   for (UIViewController *vc in _tabs)
-    if (!vc.parentViewController) {
+    if (vc.parentViewController != self) {
       [self addChildViewController:vc];
       [vc didMoveToParentViewController:self];
     }

@@ -72,7 +72,8 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
     UIView *header = [c decodeObjectForKey:@"UITableHeaderView"], *footer = [c decodeObjectForKey:@"UITableFooterView"];
     if (header) self.tableHeaderView = header;
     if (footer) self.tableFooterView = footer;
-    if ([c containsValueForKey:@"UIEstimatedRowHeight"]) _estimatedRowHeight = [c decodeDoubleForKey:@"UIEstimatedRowHeight"];
+    if ([c containsValueForKey:@"UIEstimatedRowHeight"])
+      _estimatedRowHeight = [c decodeDoubleForKey:@"UIEstimatedRowHeight"];
     if ([c containsValueForKey:@"UISeparatorInset"]) _separatorInset = [c decodeUIEdgeInsetsForKey:@"UISeparatorInset"];
     UIColor *lines = [c decodeObjectForKey:@"UISeparatorColor"];
     if (lines) self.separatorColor = lines;
@@ -525,7 +526,8 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
     _dressAll = NO;
     for (NSIndexPath *p in _cells) [self _apxDress:_cells[p] at:p];
     for (ApxTableSection *s in _sections) {
-      UITableViewHeaderFooterView *top = [self _apxHeaderView:s->headerView], *end = [self _apxHeaderView:s->footerView];
+      UITableViewHeaderFooterView *top = [self _apxHeaderView:s->headerView],
+                                  *end = [self _apxHeaderView:s->footerView];
       if (top) [self _apxDressHeader:top];
       if (end) [self _apxDressHeader:end];
     }

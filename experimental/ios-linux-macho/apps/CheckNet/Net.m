@@ -181,6 +181,10 @@ void CheckHTTP(void) {
   r = request(@"/echo", @"POST", nil);
   r.HTTPBodyStream = [NSInputStream inputStreamWithData:[@"streamed" dataUsingEncoding:NSUTF8StringEncoding]];
   EQ(get(s, r).json[@"body"], @"streamed");
+  EQI([s dataTaskWithRequest:r].countOfBytesExpectedToSend, NSURLSessionTransferSizeUnknown);
+  [r setValue:@"8" forHTTPHeaderField:@"Content-Length"];
+  EQI([s dataTaskWithRequest:r].countOfBytesExpectedToSend, 8);
+  EQI([s uploadTaskWithStreamedRequest:r].countOfBytesExpectedToSend, 8);
 
   // Downloads
   __block NSString *path = nil, *text = nil;

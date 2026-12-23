@@ -32,6 +32,9 @@
 - (CGSize)intrinsicContentSize {
   return CGSizeMake(UIViewNoIntrinsicMetric, _progressViewStyle == UIProgressViewStyleBar ? 2.5 : 4);
 }
+- (UILayoutPriority)_apxDefaultHugging:(UILayoutConstraintAxis)axis {
+  return axis == UILayoutConstraintAxisVertical ? UILayoutPriorityDefaultHigh : UILayoutPriorityDefaultLow;
+}
 - (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(size.width, self.intrinsicContentSize.height); }
 - (void)setProgress:(float)progress { [self setProgress:progress animated:NO]; }
 - (void)setProgress:(float)progress animated:(BOOL)animated {

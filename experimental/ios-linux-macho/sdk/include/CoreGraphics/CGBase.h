@@ -17,6 +17,9 @@ typedef double CGFloat;
 #endif
 #define CG_INLINE static inline
 #define CG_AVAILABLE_STARTING(...)
+#define cg_nullable _Nullable
+#define cg_nonnull _Nonnull
+#define cg_null_unspecified _Null_unspecified
 // Functions declared between these two follow the Create/Copy/Get naming rule, so ARC lets their results be cast to
 // object types without __bridge, as with Apple's audited headers.
 #define CG_BEGIN_AUDITED _Pragma("clang arc_cf_code_audited begin")

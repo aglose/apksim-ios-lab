@@ -48,6 +48,6 @@ void check_objects(void), check_strings(void), check_format(void), check_numbers
     check_data(void);
 void check_kvc(void), check_kvo(void), check_invocation(void), check_loop(void), check_threads(void),
     check_operations(void);
-void check_notifications(void), check_files(void), check_defaults(void), check_bundle(void), check_core(void),
+void check_notifications(void), check_files(void), check_defaults(void), check_bundle(void), check_core(void), check_values(void),
     check_errors(void);
 void check_again(void);
