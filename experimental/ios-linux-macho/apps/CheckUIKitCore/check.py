@@ -134,6 +134,8 @@ def check(app):
         pause()
         same("the next touch goes to the view behind", events(app, f"tap {px(100, y)}"),
              [f"under {name} began 50,100 taps=1", f"under {name} ended 50,100 taps=1"])
+    pause()
+    same("what has changed is laid out before the next touch", events(app, f"tap {px(100, 650)}"), ["asked 1, laid out 1"])
 
     # Gestures. Whether a recognizer's action or the cancelling of the view's touch comes first is not checked.
     screen(app, "gestures")

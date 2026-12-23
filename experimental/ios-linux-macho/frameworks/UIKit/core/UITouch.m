@@ -678,6 +678,8 @@ static UITouch *begin(const ApxFinger *f, double now) {
   return t;
 }
 void ApxTouchesSend(const ApxFinger *fingers, int count) {
+  // A finger comes long after what a timer has just changed is on the screen. A busy main thread may have both in one turn.
+  ApxCACommitPending();
   UIApplication *app = [UIApplication sharedApplication];
   BOOL ignoring = app.ignoringInteractionEvents;
   double now = ApxTouchNow();

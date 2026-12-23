@@ -29,6 +29,9 @@ void ApxCASetDirty(void) {
   if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
 }
+void ApxCACommitPending(void) {
+  if (__atomic_load_n(&gScheduled, __ATOMIC_SEQ_CST)) ApxCACommit();
+}
 void ApxCANeedsRender(void) { gNeedsRender = 1; }
 int ApxCANeedsRenderFlag(void) { return gNeedsRender ? 1 : gOnlyEndless ? 2 : 0; }
 void ApxCADidRender(void) { gNeedsRender = gOnlyEndless = 0; }

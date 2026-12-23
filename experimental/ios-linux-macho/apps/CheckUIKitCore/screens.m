@@ -39,6 +39,27 @@ static NSString *stateName(UIGestureRecognizerState s) {
 }
 @end
 
+// Is busy until the finger is to go, and only then has something to lay out.
+@interface Busy : UIView
+@end
+@implementation Busy {
+  BOOL _asked, _laid;
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    [NSThread sleepForTimeInterval:0.4];
+    self->_asked = YES;
+    self->_laid = NO;
+    [self setNeedsLayout];
+  });
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  _laid = YES;
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { event(@"asked %d, laid out %d", _asked, _laid); }
+@end
+
 // Recognizers of an app's own kind. This one takes two strokes, however long it is between them.
 @interface Strokes : UIGestureRecognizer {
   int _done;
@@ -210,6 +231,7 @@ static NSString *stateName(UIGestureRecognizerState s) {
     [self.view addSubview:v];
     y += 250;
   }
+  [self.view addSubview:[[Busy alloc] initWithFrame:CGRectMake(50, 600, 200, 100)]];
 }
 
 // ---- Gestures ----

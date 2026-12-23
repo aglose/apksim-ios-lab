@@ -138,6 +138,7 @@ void ApxCANeedsRender(void);
 int ApxCANeedsRenderFlag(void);
 void ApxCADidRender(void);
 void ApxCACommit(void);
+void ApxCACommitPending(void);  // if a commit is due at the end of this turn: now
 // Finite animations are running or about to.
 int ApxCABusy(void);
 // Root layers, bottom to top, whose trees are laid out and drawn; the hook prepares UIKit's layout before each pass.
