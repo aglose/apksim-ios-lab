@@ -113,7 +113,7 @@
   _shown = to;
   BOOL seen = _appearance == ApxAppeared && from && from->_appearance == ApxAppeared && to;
   if (!seen) {
-    [from->_view removeFromSuperview];
+    [from.viewIfLoaded removeFromSuperview];
     if (to) {
       [to loadViewIfNeeded];
       to->_view.frame = [self _apxFrameFor:to];
@@ -223,7 +223,7 @@
     CGRect f = [self _apxFrameFor:_shown];
     if (!CGRectEqualToRect(_shown->_view.frame, f)) _shown->_view.frame = f;
   }
-  [_shown->_view _apxInvalidateSafeArea];
+  [_shown.viewIfLoaded _apxInvalidateSafeArea];
   CGRect b = _view.bounds;
   double h = [self _apxBarHeight];
   // A pushed controller that hides the bar takes it along to the left.

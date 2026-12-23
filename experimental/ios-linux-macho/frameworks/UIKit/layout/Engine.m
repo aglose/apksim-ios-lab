@@ -814,7 +814,7 @@ void apx_layout_will_remove(UIView *view) {
   if (s->crossed || s->outside) {
     for (UIView *up = view.superview; up; up = up.superview) {
       ApxLayoutState *u = up._apxLayout;
-      if (!u->constraints.count) continue;
+      if (!u || !u->constraints.count) continue;
       for (NSLayoutConstraint *k in [u->constraints copy]) {
         UIView *a = k->_guide1 ? ((UILayoutGuide *)k->_rawFirst)->_owner : k->_rawFirst;
         UIView *b = k->_guide2 ? ((UILayoutGuide *)k->_rawSecond)->_owner : k->_rawSecond;

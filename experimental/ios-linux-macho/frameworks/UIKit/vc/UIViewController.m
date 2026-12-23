@@ -654,7 +654,7 @@ BOOL apx_vc_in_sheet(UIViewController *vc) {
 
 UIStatusBarStyle apx_vc_status_bar_style(UIWindow *window) {
   UIViewController *vc = window.rootViewController;
-  while (vc->_presented && (vc->_presented->_presentationController.shouldRemovePresentersView ||
+  while (vc && vc->_presented && (vc->_presented->_presentationController.shouldRemovePresentersView ||
                             vc->_presented.modalPresentationCapturesStatusBarAppearance))
     vc = vc->_presented;
   for (UIViewController *child; vc && (child = vc.childViewControllerForStatusBarStyle);) vc = child;
@@ -662,7 +662,8 @@ UIStatusBarStyle apx_vc_status_bar_style(UIWindow *window) {
 }
 int apx_vc_status_bar_hidden(UIWindow *window) {
   UIViewController *vc = window.rootViewController;
-  while (vc->_presented && vc->_presented->_presentationController.shouldRemovePresentersView) vc = vc->_presented;
+  while (vc && vc->_presented && vc->_presented->_presentationController.shouldRemovePresentersView)
+    vc = vc->_presented;
   for (UIViewController *child; vc && (child = vc.childViewControllerForStatusBarHidden);) vc = child;
   return vc.prefersStatusBarHidden;
 }
