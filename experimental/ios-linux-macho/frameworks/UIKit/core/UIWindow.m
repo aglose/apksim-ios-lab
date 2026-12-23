@@ -133,10 +133,12 @@ NSArray<UIWindow *> *apx_app_windows(void) {
 - (void)setHidden:(BOOL)hidden {
   if (hidden == self.hidden) return;
   if (hidden) {
-    [super setHidden:YES];
-    if (ApxKeyWindow == self) [self _apxGiveUpKey];
-    [ApxWindows removeObjectIdenticalTo:self];
-    ApxCASetDirty();
+    apx_vc_window_hides(self, ^{
+      [super setHidden:YES];
+      if (ApxKeyWindow == self) [self _apxGiveUpKey];
+      [ApxWindows removeObjectIdenticalTo:self];
+      ApxCASetDirty();
+    });
     post(UIWindowDidBecomeHiddenNotification, self);
     return;
   }
@@ -149,6 +151,7 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   [ApxWindows addObject:self];
   sortWindows();
   [self _apxLoadRoot];
+  apx_vc_window_shown(self);
   post(UIWindowDidBecomeVisibleNotification, self);
 }
 - (void)_apxGiveUpKey {
@@ -202,10 +205,12 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   UIView *oldView = old.viewIfLoaded;
   _rootController = controller;
   if (oldView.superview == self) [oldView removeFromSuperview];
+  else if (old) apx_vc_loses_place(old);
   // On a device the view is loaded when the window is shown.
   if (!self.hidden) [self _apxLoadRoot];
 }
 - (void)_apxLoadRoot {
+  if (_rootController && apx_vc_view_is_away(_rootController)) return;
   UIView *v = _rootController.view;
   if (!v || v.superview == self) return;
   v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

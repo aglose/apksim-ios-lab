@@ -32,6 +32,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   ApxPageScroller *_scroller;
   UIScrollView *_scroll;
   UIPageControl *_dots;
+  NSInteger _dot;  // the page they showed before a tap, which moves them on by itself
   UIViewController *_now, *_before, *_after, *_coming;
   BOOL _askedAround, _moving;
   double _gap;
@@ -90,6 +91,22 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   _askedAround = NO;
   _before = _after = nil;
   [_view setNeedsLayout];
+  [self _apxAskForDots];
+}
+- (BOOL)_apxHasDots {
+  id<UIPageViewControllerDataSource> d = _dataSource;
+  return _transitionStyle == UIPageViewControllerTransitionStyleScroll &&
+         _navigationOrientation == UIPageViewControllerNavigationOrientationHorizontal &&
+         [d respondsToSelector:@selector(presentationCountForPageViewController:)] &&
+         [d respondsToSelector:@selector(presentationIndexForPageViewController:)];
+}
+// The data source says how many dots there are and which one is on when the app sets the page. What the user does moves
+// them on without it.
+- (void)_apxAskForDots {
+  if (!_dots || ![self _apxHasDots]) return;
+  _dots.numberOfPages = [_dataSource presentationCountForPageViewController:self];
+  _dots.currentPage = [_dataSource presentationIndexForPageViewController:self];
+  _dot = _dots.currentPage;
 }
 
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers
@@ -102,17 +119,23 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
         format:@"The number of view controllers provided (%lu) doesn't match the number required (1) for the requested "
                @"transition",
                (unsigned long)controllers.count];
-  UIViewController *to = controllers[0], *from = _now;
   if (_coming) [self _apxSettled];
+  [self _apxGo:controllers[0] direction:direction animated:animated completion:completion];
+  [self _apxAskForDots];
+}
+- (void)_apxGo:(UIViewController *)to direction:(UIPageViewControllerNavigationDirection)direction
+      animated:(BOOL)animated completion:(void (^)(BOOL))completion {
+  UIViewController *from = _now;
+  _askedAround = NO;
+  _before = _after = nil;
   if (to == from) {
+    [_view setNeedsLayout];  // which asks for its neighbours again: how an app says that they have changed
     if (completion) completion(YES);
     return;
   }
   [self loadViewIfNeeded];
   [self addChildViewController:to];
   _now = to;
-  _askedAround = NO;
-  _before = _after = nil;
   BOOL seen = _appearance == ApxAppeared && from && _view.window;
   to.view.frame = [self _apxPlace:1];
   if (!seen) {
@@ -174,23 +197,21 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 }
 
 - (void)_apxLayoutContainer {
-  id<UIPageViewControllerDataSource> d = _dataSource;
   CGRect b = _view.bounds;
   BOOL vertical = _navigationOrientation == UIPageViewControllerNavigationOrientationVertical;
-  BOOL dots = _transitionStyle == UIPageViewControllerTransitionStyleScroll && !vertical &&
-              [d respondsToSelector:@selector(presentationCountForPageViewController:)] &&
-              [d respondsToSelector:@selector(presentationIndexForPageViewController:)];
   double below = 0;
-  if (dots) {
+  if ([self _apxHasDots]) {
     if (!_dots) {
       _dots = [[UIPageControl alloc] initWithFrame:CGRectZero];
       [_dots addTarget:self action:@selector(_apxDotsChanged) forControlEvents:UIControlEventValueChanged];
-      _dots.numberOfPages = [d presentationCountForPageViewController:self];
-      _dots.currentPage = [d presentationIndexForPageViewController:self];
+      [self _apxAskForDots];
       [_view addSubview:_dots];
     }
     below = 37 + _view.safeAreaInsets.bottom;
     _dots.frame = CGRectMake(0, b.size.height - below, b.size.width, 37);
+  } else {
+    [_dots removeFromSuperview];
+    _dots = nil;
   }
   if (_coming || _scroll.dragging) return;
   CGRect f = CGRectMake(-(vertical ? 0 : _gap / 2), -(vertical ? _gap / 2 : 0), b.size.width + (vertical ? 0 : _gap),
@@ -263,7 +284,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     [to didMoveToParentViewController:self];
     [self _apxLeave:from];
     _askedAround = NO;
-    if (_dots) _dots.currentPage += forward ? 1 : -1;
+    _dot = _dots.currentPage += forward ? 1 : -1;
   } else {
     [self _apxCancelComing];
   }
@@ -275,12 +296,15 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     [d pageViewController:self didFinishAnimating:YES previousViewControllers:@[ from ] transitionCompleted:moved];
 }
 - (void)_apxDotsChanged {
+  NSInteger step = _dots.currentPage - _dot;
+  _dots.currentPage = _dot;
+  if (_coming) [self _apxSettled];
   [self _apxAskAround];
-  NSInteger now = _dots.currentPage, was = [_dataSource presentationIndexForPageViewController:self];
-  UIViewController *to = now >= was ? _after : _before;
-  if (to) [self setViewControllers:@[ to ] direction:now < was animated:YES completion:nil];
+  UIViewController *to = step > 0 ? _after : step < 0 ? _before : nil;
+  if (!to) return;
+  _dot = _dots.currentPage += step > 0 ? 1 : -1;
+  [self _apxGo:to direction:step < 0 animated:YES completion:nil];
 }
-- (NSArray<UIViewController *> *)_apxVisibleChildren { return _now ? @[ _now ] : @[]; }
 - (UIViewController *)_apxTopChild { return _now; }
 - (void)_apxPrepareToAppear {
   if (_now && _now.view.superview != _scroll) [_scroll addSubview:_now.view];

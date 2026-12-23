@@ -882,20 +882,26 @@ void apx_layout_insets_changed(UIView *view) {
   if (s && s->insetsUsed) apx_invalidate_content(view);
 }
 
+NSArray<NSLayoutConstraint *> *apx_layout_reaching_into(UIView *view) {
+  ApxLayoutState *s = view._apxLayout;
+  if (!s || !(s->crossed || s->outside)) return nil;
+  NSMutableArray<NSLayoutConstraint *> *all = [NSMutableArray array];
+  for (UIView *up = view.superview; up; up = up.superview) {
+    ApxLayoutState *u = up._apxLayout;
+    if (!u || !u->constraints.count) continue;
+    for (NSLayoutConstraint *k in u->constraints) {
+      UIView *a = k->_guide1 ? ((UILayoutGuide *)k->_rawFirst)->_owner : k->_rawFirst;
+      UIView *b = k->_guide2 ? ((UILayoutGuide *)k->_rawSecond)->_owner : k->_rawSecond;
+      if ([a isDescendantOfView:view] || [b isDescendantOfView:view]) [all addObject:k];
+    }
+  }
+  return all;
+}
+
 void apx_layout_will_remove(UIView *view) {
   ApxLayoutState *s = view._apxLayout;
   if (!s) return;
-  if (s->crossed || s->outside) {
-    for (UIView *up = view.superview; up; up = up.superview) {
-      ApxLayoutState *u = up._apxLayout;
-      if (!u || !u->constraints.count) continue;
-      for (NSLayoutConstraint *k in [u->constraints copy]) {
-        UIView *a = k->_guide1 ? ((UILayoutGuide *)k->_rawFirst)->_owner : k->_rawFirst;
-        UIView *b = k->_guide2 ? ((UILayoutGuide *)k->_rawSecond)->_owner : k->_rawSecond;
-        if ([a isDescendantOfView:view] || [b isDescendantOfView:view]) k.active = NO;
-      }
-    }
-  }
+  for (NSLayoutConstraint *k in apx_layout_reaching_into(view)) k.active = NO;
   if (!s->translates) apx_invalidate_content(view.superview);
 }
 

@@ -40,6 +40,20 @@ UITabBarController *tabs(void);
 void split(UIWindow *window);
 UIViewController *splitDemo(void);
 
+// A controller that writes down what it hears, as "name.+will" and the like, and the log they share.
+extern NSMutableArray<NSString *> *heard;
+NSString *take(void);  // the log, joined, and emptied
+void spin(double seconds);
+BOOL until(BOOL (^done)(void));
+@interface Page : UIViewController
+@property(nonatomic, copy) NSString *name;
+@property(nonatomic) CGRect seen;  // the view's frame in the last viewDidAppear:
+@property(nonatomic, copy) void (^appeared)(Page *page);
++ (instancetype)named:(NSString *)name;
+- (void)say:(NSString *)what;
+@end
+void lifecycle(UIWindow *window);
+
 // A data source of arrays of strings and a delegate that writes down what it is told.
 @interface List : NSObject <UITableViewDataSource, UITableViewDelegate>
 @property(nonatomic, strong) NSMutableArray<NSMutableArray<NSString *> *> *sections;

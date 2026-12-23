@@ -86,6 +86,13 @@ UIViewController *apx_vc_root(UIViewController *vc);  // its topmost parent
   UIModalPresentationStyle _style;
   __weak UIViewController *_presentedVC;
   UIViewController *_presentingVC;
+  // While it keeps the presenter's view: where that one goes back to.
+  BOOL _keepsView;
+  __weak UIView *_place;
+  NSInteger _placeIndex;
+  CGRect _placeFrame;
+  CGSize _placeSize;  // of the superview, then
+  NSArray<NSLayoutConstraint *> *_placeConstraints;
 }
 - (void)_apxLayout;
 - (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting;

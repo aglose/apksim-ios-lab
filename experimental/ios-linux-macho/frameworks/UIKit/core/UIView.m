@@ -91,7 +91,7 @@ static void resizeAxis(double *origin, double *size, double before, double after
   }
   if (*size < 0) *size = 0;
 }
-static void autoresize(UIView *v, CGSize before, CGSize after) {
+void ApxAutoresize(UIView *v, CGSize before, CGSize after) {
   UIViewAutoresizing m = v->_autoresizing;
   if (!m || !v.translatesAutoresizingMaskIntoConstraints) return;
   CALayer *l = v->_layer;
@@ -120,7 +120,7 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
   CGSize now = v->_layer->_v.bounds.size;
   BOOL resized = boundsChanged && !CGSizeEqualToSize(old.size, now);
   if (resized && v->_resizesSubviews && v->_subviews.count) {
-    for (UIView *s in [v->_subviews copy]) autoresize(s, old.size, now);
+    for (UIView *s in [v->_subviews copy]) ApxAutoresize(s, old.size, now);
   }
   apx_layout_geometry_changed(v);
   UIView *up = v->_superview;

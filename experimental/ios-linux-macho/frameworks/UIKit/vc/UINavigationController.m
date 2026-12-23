@@ -203,7 +203,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (void)_apxSettleParents {
   for (UIViewController *vc in [_children copy])
     if (![_stack containsObject:vc] && vc != _shown) {
-      vc->_movingFromParent = NO;
+      vc->_movingFromParent = vc->_movingToParent = NO;  // it may never have got here: a push that was cancelled
       [vc removeFromParentViewController];
     }
 }
@@ -305,6 +305,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
       apx_vc_end(to);
     } else {
       // A cancelled pop puts the stack back.
+      from->_movingFromParent = NO;
       apx_vc_begin(to, NO, animated);
       apx_vc_begin(from, YES, animated);
       [b removeFromSuperview];
@@ -317,6 +318,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
       [self _apxSyncItems];
     }
     from->_managed = to->_managed = NO;
+    from->_movingFromParent = NO;  // also when it was put on the stack again while it left
     [self _apxStackShown:completed ? to : nil];
     [self->_view setNeedsLayout];
     if (completed && [d respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
@@ -337,7 +339,6 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   apx_vc_status_bar_changed();
 }
 
-- (NSArray<UIViewController *> *)_apxVisibleChildren { return _shown ? @[ _shown ] : @[]; }
 - (void)_apxPrepareToAppear {
   [self _apxFollowCompact];
   [self _apxStartPending];

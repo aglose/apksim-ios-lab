@@ -56,6 +56,13 @@ UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
 // What the controller's parent set for it with setOverrideTraitCollection:forChildViewController:, or nil.
 UITraitCollection *apx_vc_override_traits(UIViewController *vc);
 extern BOOL apx_vc_overrides_traits;  // some controller did so in this run
+// A window with controllers in it goes out of sight (hide does it), or has come back: they hear of it like the
+// controllers of a view that leaves the window. Those whose views come with the window hear of it from the views.
+void apx_vc_window_hides(UIWindow *window, void (^hide)(void));
+void apx_vc_window_shown(UIWindow *window);
+// A presentation keeps the controller's view, and puts it back into the window at its end.
+BOOL apx_vc_view_is_away(UIViewController *vc);
+void apx_vc_loses_place(UIViewController *vc);  // it does not: another root has taken the place
 // The `back` control command: dismisses the top presentation or pops the visible navigation stack. 1 if it did
 // something.
 int apx_vc_back(UIWindow *window);

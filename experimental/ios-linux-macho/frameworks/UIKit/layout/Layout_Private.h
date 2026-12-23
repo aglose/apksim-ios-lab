@@ -86,6 +86,7 @@ typedef NS_ENUM(NSInteger, ApxGuideKind) {
   NSLayoutAnchor *_minus1, *_minus2;
 }
 - (void)_apxInstallOn:(UIView *)common;
+- (UIView *)_apxCommon;
 @end
 
 @interface UIView (ApxLayoutInternal)
@@ -108,6 +109,8 @@ UIView *apx_content_host(UIView *view);         // the host whose engine places 
 void apx_invalidate_content(UIView *view);      // solve again what places view's subviews
 void apx_invalidate_place(UIView *view);        // solve again what places view
 double apx_pixel(double points);                // rounded to the screen's pixels
+// The active constraints between a view's hierarchy and what lies around it: they end when it leaves its superview.
+NSArray<NSLayoutConstraint *> *apx_layout_reaching_into(UIView *view);
 void apx_keyboard_guide_changed(void);
 CGFloat apx_keyboard_overlap(UIView *view);     // how much of the view's bottom the keyboard covers (vc/ or controls/)
 // About the engine's solution: a view's or a guide's place and size, or one of its attributes.

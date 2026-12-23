@@ -1,0 +1,630 @@
+// Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide,
+// children beside a container's own.
+#import "check.h"
+
+static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
+
+static void present(UIViewController *from, UIViewController *vc, UIModalPresentationStyle style, BOOL animated) {
+  __block BOOL done = NO;
+  vc.modalPresentationStyle = style;
+  [from presentViewController:vc animated:animated completion:^{ done = YES; }];
+  CHECK(until(^{ return done; }), "a presentation ends", "%s", vc.title.UTF8String);
+}
+static void dismiss(UIViewController *presenter, BOOL animated) {
+  __block BOOL done = NO;
+  [presenter dismissViewControllerAnimated:animated completion:^{ done = YES; }];
+  CHECK(until(^{ return done; }), "a dismissal ends", "%s", presenter.title.UTF8String);
+}
+static Page *root(UIWindow *w, NSString *name) {
+  Page *p = [Page named:name];
+  w.rootViewController = p;
+  NSString *there = [name stringByAppendingString:@".+did"];
+  until(^{ return [heard containsObject:there]; });
+  take();
+  return p;
+}
+static void turn(UIWindow *w, UIInterfaceOrientationMask to, BOOL wide) {
+  [w.windowScene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc]
+                                                          initWithInterfaceOrientations:to]
+                                         errorHandler:nil];
+  CHECK(until(^{ return (BOOL)((w.bounds.size.width > w.bounds.size.height) == wide); }), "the screen turns", "no");
+  spin(0.4);
+}
+
+// What covers all of a controller takes its view out of the window, and puts it back where it was.
+static void returning(UIWindow *w) {
+  Page *r = root(w, @"R"), *s = [Page named:@"S"], *full = [Page named:@"F"];
+  NSUInteger before = w.subviews.count;
+  present(r, s, UIModalPresentationPageSheet, NO);
+  UIView *room = s.view.superview;
+  NSUInteger at = [room.subviews indexOfObject:s.view];
+  CGRect frame = s.view.frame;
+  present(s, full, UIModalPresentationFullScreen, NO);
+  CHECK(!s.view.window && r.view.window, "a full screen takes the sheet away", "no");
+  dismiss(s, NO);
+  CHECK(s.view.superview == room && [room.subviews indexOfObject:s.view] == at, "a sheet is back in its container",
+        "it is in %s", s.view.superview.description.UTF8String);
+  FRAME(s.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "with its frame");
+  CHECK(CGRectGetMinY(frame) > 0, "which leaves room at the top", "%g", CGRectGetMinY(frame));
+
+  // A sheet has all of a screen on its side, and is a sheet again when that turns back.
+  present(s, full, UIModalPresentationFullScreen, NO);
+  turn(w, UIInterfaceOrientationMaskLandscapeRight, YES);
+  dismiss(s, NO);
+  FRAME(s.view, 0, 0, room.bounds.size.width, room.bounds.size.height, "back on a screen that has turned");
+  turn(w, UIInterfaceOrientationMaskPortrait, NO);
+  [w layoutIfNeeded];
+  FRAME(s.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "and turned back");
+
+  Page *upper = [Page named:@"U"];
+  present(s, upper, UIModalPresentationPageSheet, NO);
+  present(upper, full, UIModalPresentationFullScreen, NO);
+  dismiss(upper, NO);
+  CHECK(upper.view.superview != room && upper.view.superview != w && s.view.superview == room, "a sheet over a sheet",
+        "no");
+  FRAME(upper.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "has its frame back too");
+
+  // All at once: nothing of them stays.
+  take();
+  present(upper, full, UIModalPresentationFullScreen, NO);
+  dismiss(r, NO);
+  CHECK(!s.view.superview && !upper.view.superview && !full.view.superview && w.subviews.count == before,
+        "all gone together", "%lu views in the window", (unsigned long)w.subviews.count);
+  take();
+  present(r, s, UIModalPresentationPageSheet, NO);
+  SAME(take(), @"S.+will S.+did", "the sheet once more");
+  FRAME(s.view, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, "in its place");
+  dismiss(r, NO);
+
+  // In the context of a child that constraints hold in its place, between other views.
+  Page *c = [Page named:@"C"], *over = [Page named:@"O"];
+  UIView *under = [UIView new], *above = [UIView new];
+  UIView *box = [[UIView alloc] initWithFrame:CGRectMake(20, 60, 300, 400)];
+  box.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+  [r.view addSubview:box];
+  [r addChildViewController:c];
+  for (UIView *v in @[ under, c.view, above ]) [box addSubview:v];
+  c.view.translatesAutoresizingMaskIntoConstraints = NO;
+  NSLayoutConstraint *height = [c.view.heightAnchor constraintEqualToConstant:200];
+  height.priority = UILayoutPriorityDefaultHigh;
+  [NSLayoutConstraint activateConstraints:@[
+    [c.view.topAnchor constraintEqualToAnchor:box.topAnchor constant:30],
+    [c.view.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:10],
+    [c.view.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-10],
+    height,
+  ]];
+  [c didMoveToParentViewController:r];
+  c.definesPresentationContext = YES;
+  spin(0.1);
+  FRAME(c.view, 10, 30, 280, 200, "a child in a box");
+  take();
+  present(c, over, UIModalPresentationCurrentContext, NO);
+  CGRect covers = [over.view convertRect:over.view.bounds toView:box];
+  CHECK(!c.view.window && CGRectEqualToRect(covers, CGRectMake(10, 30, 280, 200)), "is covered by what it presents",
+        "%g %g %g %g", covers.origin.x, covers.origin.y, covers.size.width, covers.size.height);
+  dismiss(c, NO);
+  SAME(take(), @"O.load C.-will O.+will O.+did C.-did O.-will C.+will C.+did O.-did", "in its context only");
+  CHECK(c.view.superview == box && [box.subviews indexOfObject:c.view] == 1, "and is back between its neighbours",
+        "%lu", (unsigned long)[box.subviews indexOfObject:c.view]);
+  [w layoutIfNeeded];
+  FRAME(c.view, 10, 30, 280, 200, "where its constraints put it");
+  present(c, over, UIModalPresentationCurrentContext, NO);
+  box.frame = CGRectMake(20, 60, 340, 400);
+  dismiss(c, NO);
+  [w layoutIfNeeded];
+  FRAME(c.view, 10, 30, 320, 200, "also when the box has grown");
+  // A neighbour that it is as high as goes away meanwhile, and the constraint with it.
+  __weak UIView *banner;
+  @autoreleasepool {
+    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0, 350, 340, 50)];
+    banner = strip;
+    [box addSubview:strip];
+    [c.view.heightAnchor constraintEqualToAnchor:strip.heightAnchor].active = YES;
+    [w layoutIfNeeded];
+    FRAME(c.view, 10, 30, 320, 50, "as high as a banner");
+    present(c, over, UIModalPresentationCurrentContext, NO);
+    [strip removeFromSuperview];
+  }
+  CHECK(!banner, "the banner is gone", "it is not");
+  dismiss(c, NO);
+  [w layoutIfNeeded];
+  FRAME(c.view, 10, 30, 320, 200, "without the banner");
+
+  // A controller that has no parent, whose view the app put somewhere.
+  Page *loose = [Page named:@"L"];
+  loose.view.frame = CGRectMake(5, 240, 100, 50);
+  loose.view.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+  [box insertSubview:loose.view atIndex:0];
+  spin(0.1);
+  present(loose, full, UIModalPresentationFullScreen, NO);
+  box.frame = CGRectMake(20, 60, 300, 400);
+  dismiss(loose, NO);
+  CHECK(loose.view.superview == box && [box.subviews indexOfObject:loose.view] == 0, "a controller without a parent",
+        "it is in %s", loose.view.superview.description.UTF8String);
+  FRAME(loose.view, 5, 240, 60, 50, "has followed the box");
+
+  // Another root has the window: the old one stays away.
+  Page *late = [Page named:@"N"];
+  present(r, full, UIModalPresentationFullScreen, NO);
+  w.rootViewController = late;
+  dismiss(r, NO);
+  CHECK(!r.view.window && late.view.window == w, "a root that was replaced does not come back", "it does");
+  w.rootViewController = r;
+  present(r, full, UIModalPresentationFullScreen, NO);
+  w.rootViewController = late;
+  w.rootViewController = r;
+  dismiss(r, NO);
+  CHECK(r.view.superview == w && !late.view.window, "until it is the root again", "no");
+  take();
+}
+
+// Moves the views itself, as animators do; the interactor calls it off half way when asked to.
+@interface Mover : NSObject <UIViewControllerAnimatedTransitioning, UIViewControllerTransitioningDelegate,
+                             UINavigationControllerDelegate>
+@property(nonatomic) BOOL callsOff;
+@property(nonatomic, strong) UIPercentDrivenInteractiveTransition *finger;
+@end
+@implementation Mover
+- (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context { return 0.1; }
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
+  UIView *room = context.containerView, *from = [context viewForKey:UITransitionContextFromViewKey],
+         *to = [context viewForKey:UITransitionContextToViewKey];
+  if (from) [room addSubview:from];
+  if (to) [room addSubview:to];
+  to.alpha = 0;
+  [UIView animateWithDuration:0.1 animations:^{ to.alpha = 1; } completion:^(BOOL finished) {
+    to.alpha = 1;
+    [context completeTransition:!context.transitionWasCancelled];
+  }];
+}
+- (id<UIViewControllerInteractiveTransitioning>)start {
+  if (!_callsOff) return nil;
+  UIPercentDrivenInteractiveTransition *finger = _finger = [UIPercentDrivenInteractiveTransition new];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [finger updateInteractiveTransition:0.4];
+    [finger cancelInteractiveTransition];
+  });
+  return finger;
+}
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)vc
+                                                                  presentingController:(UIViewController *)presenter
+                                                                      sourceController:(UIViewController *)source {
+  return self;
+}
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)vc {
+  return self;
+}
+- (id<UIViewControllerInteractiveTransitioning>)interactionControllerForPresentation:(id)animator {
+  return [self start];
+}
+- (id<UIViewControllerInteractiveTransitioning>)interactionControllerForDismissal:(id)animator { return [self start]; }
+- (id<UIViewControllerAnimatedTransitioning>)navigationController:(UINavigationController *)n
+                                  animationControllerForOperation:(UINavigationControllerOperation)operation
+                                               fromViewController:(UIViewController *)from
+                                                 toViewController:(UIViewController *)to {
+  return self;
+}
+- (id<UIViewControllerInteractiveTransitioning>)navigationController:(UINavigationController *)n
+                         interactionControllerForAnimationController:(id)animator {
+  return [self start];
+}
+@end
+
+// Writes down with each callback what the controller says about where it comes from or goes to.
+@interface Flagged : Page
+@end
+@implementation Flagged
+- (void)say:(NSString *)what {
+  NSMutableString *flags = [NSMutableString string];
+  if (self.isMovingToParentViewController) [flags appendString:@"to"];
+  if (self.isMovingFromParentViewController) [flags appendString:@"from"];
+  if (self.isBeingPresented) [flags appendString:@"up"];
+  if (self.isBeingDismissed) [flags appendString:@"down"];
+  [super say:flags.length ? [NSString stringWithFormat:@"%@(%@)", what, flags] : what];
+}
+@end
+
+static void calledOff(UIWindow *w) {
+  Page *r = [Page named:@"R"];
+  Flagged *f = [Flagged named:@"F"];
+  (void)f.view;
+  Mover *mover = [Mover new];
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:r];
+  w.rootViewController = n;
+  until(^{ return [heard containsObject:@"R.+did"]; });
+  n.delegate = mover;
+  take();
+
+  // A push that is called off, then one that is not.
+  mover.callsOff = YES;
+  [n pushViewController:f animated:YES];
+  CHECK(until(^{ return [heard containsObject:@"R.+did"]; }), "a cancelled push ends", "%s", take().UTF8String);
+  spin(0.05);
+  CHECK(n.topViewController == r && !f.parentViewController, "with the old screen", "no");
+  CHECK(!f.isMovingToParentViewController, "a controller that was not pushed comes from nowhere", "it moves");
+  take();
+  mover.callsOff = NO;
+  [n pushViewController:f animated:YES];
+  until(^{ return [heard containsObject:@"F.didMove"]; });
+  SAME(take(), @"F.willMove R.-will F.+will(to) R.-did F.+did(to) F.didMove", "a push");
+
+  mover.callsOff = YES;
+  [n popViewControllerAnimated:YES];
+  CHECK(until(^{ return [heard containsObject:@"F.+did"]; }), "a cancelled pop ends", "%s", take().UTF8String);
+  spin(0.05);
+  SAME(take(), @"F.willLeave F.-will(from) R.+will R.-will F.+will R.-did F.+did", "a cancelled pop");
+  CHECK(n.topViewController == f && f.view.window && !f.isMovingFromParentViewController, "leaves the top where it is",
+        "it moves");
+  mover.callsOff = NO;
+  Page *cover = [Page named:@"M"];
+  present(n, cover, UIModalPresentationFullScreen, NO);
+  dismiss(n, NO);
+  SAME(take(), @"M.load F.-will M.+will M.+did F.-did M.-will F.+will F.+did M.-did", "a screen over it says so");
+  // On its way out, and put back before it is gone.
+  [n popViewControllerAnimated:YES];
+  [w layoutIfNeeded];
+  n.viewControllers = @[ r, f ];
+  until(^{ return [heard containsObject:@"F.+did"]; });
+  spin(0.05);
+  CHECK(n.topViewController == f && f.view.window && !f.isMovingFromParentViewController, "a pop that is taken back",
+        "it moves");
+  take();
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"F.didLeave"]; });
+  SAME(take(), @"F.willLeave F.-will(from) R.+will F.-did(from) R.+did F.didLeave", "a pop");
+  n.delegate = nil;
+
+  // Presentations: called off on the way up and on the way down. The presenter's view comes out of the animator's.
+  r = root(w, @"R");
+  UIView *beside = [UIView new];
+  beside.userInteractionEnabled = NO;
+  [w addSubview:beside];
+  f = [Flagged named:@"F"];
+  f.transitioningDelegate = mover;
+  f.modalPresentationStyle = UIModalPresentationFullScreen;
+  mover.callsOff = YES;
+  [r presentViewController:f animated:YES completion:nil];
+  UIPresentationController *before = f.presentationController;
+  CHECK(until(^{ return [heard containsObject:@"R.+did"]; }), "a cancelled presentation ends", "%s", take().UTF8String);
+  SAME(take(), @"F.load(up) R.-will F.+will(up) F.-will F.-did R.+will R.+did", "a cancelled presentation");
+  CHECK(!r.presentedViewController && !f.isBeingPresented && !before.containerView, "leaves nothing", "it does");
+  CHECK(r.view.superview == w && r.view.window == w && w.subviews.lastObject == beside, "the presenter's view is back",
+        "%s", w.subviews.description.UTF8String);
+  mover.callsOff = NO;
+  present(r, f, UIModalPresentationFullScreen, YES);
+  SAME(take(), @"R.-will F.+will(up) F.+did(up) R.-did", "a presentation");
+  mover.callsOff = YES;
+  [r dismissViewControllerAnimated:YES completion:nil];
+  CHECK(until(^{ return [heard containsObject:@"R.-did"]; }), "a cancelled dismissal ends", "%s", take().UTF8String);
+  SAME(take(), @"F.-will(down) R.+will F.+will F.+did R.-will R.-did", "a cancelled dismissal");
+  CHECK(r.presentedViewController == f && f.view.window && !r.view.window && !f.isBeingDismissed, "leaves it there",
+        "no");
+  mover.callsOff = NO;
+  dismiss(r, YES);
+  SAME(take(), @"F.-will(down) R.+will R.+did F.-did(down)", "a dismissal");
+  CHECK(r.view.superview == w && CGRectEqualToRect(r.view.frame, w.bounds) && w.subviews.lastObject == beside,
+        "the presenter's view is back from the animator's container", "it is in %s",
+        r.view.superview.description.UTF8String);
+  [beside removeFromSuperview];
+  // Of several that go together the top one is what the user sees leave.
+  Page *s = [Page named:@"S"];
+  f = [Flagged named:@"F"];
+  present(r, s, UIModalPresentationPageSheet, NO);
+  present(s, f, UIModalPresentationPageSheet, NO);
+  take();
+  dismiss(r, NO);
+  SAME(take(), @"F.-will(down) F.-did(down) S.-will S.-did", "a dismissal of two");
+}
+
+// A data source that counts how often it is asked.
+@interface Album : NSObject <UIPageViewControllerDataSource>
+@property(nonatomic, strong) NSArray<UIViewController *> *pages;
+@property(nonatomic) NSInteger index, count;
+@property(nonatomic) int asked;
+@end
+@implementation Album
+- (UIViewController *)at:(NSInteger)i { return i >= 0 && i < (NSInteger)_pages.count ? _pages[(NSUInteger)i] : nil; }
+- (UIViewController *)pageViewController:(UIPageViewController *)p
+      viewControllerBeforeViewController:(UIViewController *)vc {
+  return [self at:(NSInteger)[_pages indexOfObject:vc] - 1];
+}
+- (UIViewController *)pageViewController:(UIPageViewController *)p
+       viewControllerAfterViewController:(UIViewController *)vc {
+  _asked++;
+  return [self at:(NSInteger)[_pages indexOfObject:vc] + 1];
+}
+- (NSInteger)presentationCountForPageViewController:(UIPageViewController *)p { return _count; }
+- (NSInteger)presentationIndexForPageViewController:(UIPageViewController *)p { return _index; }
+@end
+static UIPageControl *dots_of(UIPageViewController *p) {
+  for (UIView *v in p.view.subviews)
+    if ([v isKindOfClass:[UIPageControl class]]) return (UIPageControl *)v;
+  return nil;
+}
+static void pages(UIWindow *w) {
+  Album *album = [Album new];
+  album.pages = @[ [UIViewController new], [UIViewController new], [UIViewController new], [UIViewController new] ];
+  album.count = 4;
+  UIPageViewController *p =
+      [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                      navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                    options:nil];
+  p.dataSource = album;
+  void (^set)(int) = ^(int i) {
+    [p setViewControllers:@[ album.pages[i] ] direction:UIPageViewControllerNavigationDirectionForward animated:NO
+               completion:nil];
+    spin(0.05);
+  };
+  set(0);
+  w.rootViewController = p;
+  until(^{ return (BOOL)(dots_of(p) != nil); });
+  spin(0.05);
+  UIPageControl *dots = dots_of(p);
+  CHECK(dots.numberOfPages == 4 && dots.currentPage == 0, "dots", "%ld of %ld", (long)dots.currentPage,
+        (long)dots.numberOfPages);
+  album.index = 2;
+  album.count = 5;
+  set(2);
+  CHECK(dots.numberOfPages == 5 && dots.currentPage == 2, "the data source says anew when the page is set",
+        "%ld of %ld", (long)dots.currentPage, (long)dots.numberOfPages);
+  int asked = album.asked;
+  set(2);
+  CHECK(album.asked > asked, "the same page again: its neighbours are asked for again", "no");
+
+  // An index that never changes says where it starts. A tap moves the control, which then tells the page controller.
+  album.index = 0;
+  album.count = 4;
+  set(0);
+  void (^tap)(int) = ^(int step) {
+    dots.currentPage += step;
+    [dots sendActionsForControlEvents:UIControlEventValueChanged];
+    UIViewController *now = p.viewControllers[0];
+    until(^{ return (BOOL)(p.childViewControllers.count == 1 && now.view.window); });
+    spin(0.05);
+  };
+  int steps[] = {1, 1, -1, 1, 1, -1, -1, -1}, want[] = {1, 2, 1, 2, 3, 2, 1, 0};
+  for (int i = 0; i < 8; i++) {
+    tap(steps[i]);
+    CHECK(p.viewControllers[0] == album.pages[want[i]] && dots.currentPage == want[i], "a tap beside the dot",
+          "step %d: page %lu, dot %ld", i, (unsigned long)[album.pages indexOfObject:p.viewControllers[0]],
+          (long)dots.currentPage);
+  }
+  album.count = 6;
+  set(3);
+  dots.currentPage = 3;
+  tap(1);
+  CHECK(p.viewControllers[0] == album.pages[3] && dots.currentPage == 0, "no page there: the dot stays", "%ld",
+        (long)dots.currentPage);
+  p.dataSource = nil;
+  [w layoutIfNeeded];
+  CHECK(!dots_of(p), "no data source, no dots", "they stay");
+}
+
+static void styles(UIWindow *w) {
+  Page *p = [Page named:@"P"];
+  p.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+  CHECK(!p.viewLoaded && p.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark,
+        "a style loads no view", "it does");
+  CHECK(style_of(p) == UIUserInterfaceStyleDark, "the view has it from the start", "%ld", (long)style_of(p));
+  UIView *other = [UIView new], *inner = [UIView new];
+  [other addSubview:inner];
+  p.view = other;
+  CHECK(inner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark, "and a view that is set", "no");
+  w.rootViewController = p;
+  until(^{ return [heard containsObject:@"P.+did"]; });
+  __block int told = 0;
+  [inner registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+                     withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { told++; }];
+  p.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+  CHECK(told == 1 && style_of(p) == UIUserInterfaceStyleLight, "back to the screen's", "%d %ld", told,
+        (long)style_of(p));
+  // One that is on the screen when a controller takes it.
+  UIView *shown = [UIView new];
+  [p.view addSubview:shown];
+  Page *q = [Page named:@"Q"];
+  q.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+  told = 0;
+  [shown registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+                     withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { told++; }];
+  q.view = shown;
+  CHECK(told == 1 && style_of(q) == UIUserInterfaceStyleDark, "a view on the screen that gets a controller", "%d",
+        told);
+  take();
+}
+
+// A child under a parent that is there already: it has appeared once the turn's layout is done.
+static void children(UIWindow *w) {
+  Page *r = root(w, @"R"), *k = [Page named:@"K"];
+  (void)k.view;
+  take();
+  void (^add)(void) = ^{
+    [r addChildViewController:k];
+    [r.view addSubview:k.view];
+    [k say:@"added"];
+    k.view.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+      [k.view.topAnchor constraintEqualToAnchor:r.view.topAnchor constant:100],
+      [k.view.leadingAnchor constraintEqualToAnchor:r.view.leadingAnchor constant:40],
+      [k.view.widthAnchor constraintEqualToConstant:200],
+      [k.view.heightAnchor constraintEqualToConstant:80],
+    ]];
+    [k didMoveToParentViewController:r];
+  };
+  void (^take_out)(void) = ^{
+    [k willMoveToParentViewController:nil];
+    [k.view removeFromSuperview];
+    [k removeFromParentViewController];
+  };
+  add();
+  until(^{ return [heard containsObject:@"K.+did"]; });
+  SAME(take(), @"K.willMove K.+will K.added K.didMove K.+did", "a child has appeared after the turn it is added in");
+  CHECK(CGRectEqualToRect(k.seen, CGRectMake(40, 100, 200, 80)), "in the place its constraints give it", "%g %g %g %g",
+        k.seen.origin.x, k.seen.origin.y, k.seen.size.width, k.seen.size.height);
+  take_out();
+  SAME(take(), @"K.willLeave K.-will K.-did K.didLeave", "it leaves at once");
+  add();
+  take_out();
+  spin(0.1);
+  SAME(take(), @"K.willMove K.+will K.added K.didMove K.willLeave K.-will K.-did K.didLeave",
+       "one that leaves in the same turn has not appeared");
+  add();
+  take_out();
+  add();
+  spin(0.1);
+  CHECK([take() hasSuffix:@"K.didLeave K.willMove K.+will K.added K.didMove K.+did"], "and is back in that turn", "no");
+
+  // Taken out of a parent that is itself on its way out.
+  Page *full = [Page named:@"F"];
+  full.modalPresentationStyle = UIModalPresentationFullScreen;
+  [r presentViewController:full animated:YES completion:nil];
+  [heard removeAllObjects];
+  take_out();
+  SAME(take(), @"K.willLeave K.-did K.didLeave", "a child leaves a parent that disappears");
+  until(^{ return [heard containsObject:@"R.-did"]; });
+  dismiss(r, NO);
+  take();
+}
+
+// Hiding a window is leaving the screen for all that it shows.
+static void hidden(UIWindow *w) {
+  UIWindow *second = [[UIWindow alloc] initWithFrame:w.bounds];
+  second.windowLevel = 10;
+  Page *r = [Page named:@"R"], *k = [Page named:@"K"];
+  [r addChildViewController:k];
+  [r.view addSubview:k.view];
+  [k didMoveToParentViewController:r];
+  take();
+  second.rootViewController = r;
+  void (^show)(BOOL) = ^(BOOL shown) {
+    second.hidden = !shown;
+    spin(0.1);
+  };
+  show(YES);
+  SAME(take(), @"R.+will K.+will K.+did R.+did", "a window that is shown");
+  second.hidden = NO;
+  second.hidden = YES;
+  SAME(take(), @"R.-will K.-will K.-did R.-did", "a window that is hidden");
+  spin(0.1);
+  second.hidden = YES;
+  SAME(take(), @"", "hidden again: nothing");
+  // What is done to it meanwhile is heard when it is shown.
+  Page *more = [Page named:@"M"];
+  [r addChildViewController:more];
+  [r.view addSubview:more.view];
+  [more didMoveToParentViewController:r];
+  spin(0.1);
+  SAME(take(), @"M.willMove M.load M.didMove", "a child in a hidden window waits");
+  second.hidden = NO;
+  SAME(take(), @"R.+will K.+will M.+will", "shown again");
+  until(^{ return [heard containsObject:@"R.+did"]; });
+  SAME(take(), @"K.+did M.+did R.+did", "and there");
+  second.hidden = YES;
+  second.hidden = NO;
+  second.hidden = YES;
+  spin(0.1);
+  SAME(take(), @"R.-will K.-will M.-will K.-did M.-did R.-did R.+will K.+will M.+will R.-will K.-will M.-will "
+               @"K.-did M.-did R.-did", "on and off in one turn");
+  show(YES);
+  take();
+
+  // A sheet is seen together with what is below it; a full screen alone.
+  Page *s = [Page named:@"S"], *full = [Page named:@"F"];
+  present(r, s, UIModalPresentationPageSheet, NO);
+  take();
+  show(NO);
+  SAME(take(), @"R.-will K.-will M.-will S.-will K.-did M.-did R.-did S.-did", "with a sheet");
+  show(YES);
+  SAME(take(), @"R.+will K.+will M.+will S.+will K.+did M.+did R.+did S.+did", "and back with it");
+  dismiss(r, NO);
+  present(r, full, UIModalPresentationFullScreen, NO);
+  take();
+  show(NO);
+  SAME(take(), @"F.-will F.-did", "with a full screen");
+  show(YES);
+  SAME(take(), @"F.+will F.+did", "and back with it");
+  CHECK(!r.view.window, "what it covers stays away", "it is back");
+  dismiss(r, NO);
+  SAME(take(), @"F.-will R.+will K.+will M.+will K.+did M.+did R.+did F.-did", "until the dismissal");
+  // In the context of a child.
+  k.definesPresentationContext = YES;
+  present(k, full, UIModalPresentationCurrentContext, NO);
+  take();
+  show(NO);
+  SAME(take(), @"R.-will M.-will F.-will M.-did R.-did F.-did", "with one in a child's place");
+  show(YES);
+  SAME(take(), @"R.+will M.+will F.+will M.+did R.+did F.+did", "and back with it");
+  dismiss(k, NO);
+  show(NO);
+  second.rootViewController = nil;
+  [w makeKeyAndVisible];
+  take();
+}
+
+// A child of the app's own in one of UIKit's containers, a player above the tabs, is seen when the container is. The
+// container has a page A in it.
+static void beside(UIWindow *w, UIViewController *container, NSString *kind) {
+  UIWindow *second = [[UIWindow alloc] initWithFrame:w.bounds];
+  second.windowLevel = 10;
+  void (^show)(BOOL) = ^(BOOL shown) {
+    second.hidden = !shown;
+    spin(0.1);
+  };
+  void (^hear)(NSString *, NSString *) = ^(NSString *want, NSString *what) {
+    NSString *got = take();
+    CHECK([got isEqual:want], "a child beside a container's own", "%s, %s: got %s, expected %s", kind.UTF8String,
+          what.UTF8String, got.UTF8String, want.UTF8String);
+  };
+  Page *x = [Page named:@"X"], *full = [Page named:@"F"];
+  x.view.frame = CGRectMake(0, 400, 320, 60);
+  (void)full.view;
+  second.rootViewController = container;
+  show(YES);
+  show(NO);
+  take();
+  [container addChildViewController:x];
+  [container.view addSubview:x.view];
+  [x didMoveToParentViewController:container];
+  spin(0.1);
+  hear(@"X.willMove X.didMove", @"added while the window is hidden");
+  show(YES);
+  hear(@"A.+will X.+will A.+did X.+did", @"the window is shown");
+  show(NO);
+  hear(@"A.-will X.-will A.-did X.-did", @"and hidden");
+  show(YES);
+  take();
+  present(container, full, UIModalPresentationFullScreen, NO);
+  hear(@"A.-will X.-will F.+will F.+did A.-did X.-did", @"a full screen covers it");
+  dismiss(container, NO);
+  hear(@"F.-will A.+will X.+will A.+did X.+did F.-did", @"and goes");
+  [x willMoveToParentViewController:nil];
+  [x.view removeFromSuperview];
+  [x removeFromParentViewController];
+  hear(@"X.willLeave X.-will X.-did X.didLeave", @"it is taken out");
+  show(NO);
+  second.rootViewController = nil;
+  [w makeKeyAndVisible];
+  take();
+}
+static void besides(UIWindow *w) {
+  UITabBarController *tabs = [UITabBarController new];
+  tabs.viewControllers = @[ [Page named:@"A"], [Page named:@"B"] ];
+  beside(w, tabs, @"tabs");
+  beside(w, [[UINavigationController alloc] initWithRootViewController:[Page named:@"A"]], @"a stack");
+  UIPageViewController *p =
+      [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                      navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                    options:nil];
+  [p setViewControllers:@[ [Page named:@"A"] ] direction:UIPageViewControllerNavigationDirectionForward animated:NO
+             completion:nil];
+  beside(w, p, @"pages");
+}
+
+void lifecycle(UIWindow *w) {
+  returning(w);
+  calledOff(w);
+  pages(w);
+  styles(w);
+  children(w);
+  hidden(w);
+  besides(w);
+}

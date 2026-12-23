@@ -1,13 +1,6 @@
 // Split views: one navigation controller on a phone, columns on an iPad (check.py runs the app as both).
 #import "check.h"
 
-static void spin(double seconds) {
-  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
-}
-static BOOL until(BOOL (^done)(void)) {
-  for (int i = 0; i < 400 && !done(); i++) spin(0.025);
-  return done();
-}
 static UIViewController *page(NSString *title) {
   UIViewController *vc = [[UIViewController alloc] init];
   vc.title = title;

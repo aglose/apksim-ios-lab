@@ -1,8 +1,5 @@
+#import "UIKitCore_Private.h"
 #import "VC_Private.h"
-
-@interface UIView (ApxTraits)
-- (void)_apxTraitsChanged:(UITraitCollection *)previous;
-@end
 
 NSNotificationName const UIViewControllerShowDetailTargetDidChangeNotification =
     @"UIViewControllerShowDetailTargetDidChangeNotification";
@@ -62,11 +59,30 @@ static BOOL left_to_app(UIViewController *vc) {
   return vc->_parent && !vc->_parent.shouldAutomaticallyForwardAppearanceMethods;
 }
 
+// On iOS a controller has appeared after the layout pass of the turn in which its view came to the window: constraints
+// and frames that are set right after addSubview: are in effect by then.
+static void end_after_layout(UIViewController *vc) {
+  [vc->_view.window setNeedsLayout];
+  BOOL (^waits)(void) = ^BOOL {
+    return vc->_appearance == ApxAppearing && !vc->_managed && vc->_view.window;
+  };
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!waits()) return;
+    [vc->_view.window layoutIfNeeded];
+    if (waits()) apx_vc_end(vc);
+  });
+}
+
 void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
   if (window) apx_apply_appearance(view);
   UIViewController *vc = view._apxViewController;
   if (!vc || vc->_managed || left_to_app(vc) || (window != nil) == (view.window != nil)) return;
   UIViewController *parent = vc->_parent;
+  // In the view of a controller that has not appeared yet, it appears when that one does: the presenter of a dismissal
+  // whose view is back already, the root of a window that is hidden.
+  if (window && parent && parent->_appearance == ApxDisappeared &&
+      (window.hidden || [view isDescendantOfView:parent->_view]))
+    return;
   apx_vc_begin(vc, window != nil, parent && parent->_appearance == ApxAppearing && parent->_appearAnimated);
 }
 
@@ -77,15 +93,35 @@ void apx_view_did_move_to_window(UIView *view) {
   if (vc->_managed || left_to_app(vc)) return;
   ApxAppearance want = view.window ? ApxAppearing : ApxDisappearing;
   if (vc->_appearance != want) return;
-  if (vc->_parent && vc->_parent->_appearance == want) return;  // ends with its parent
-  if (want == ApxDisappearing || view.superview != view.window) return apx_vc_end(vc);
-  // A window's root controller has appeared once the window was laid out.
-  [vc.view.window setNeedsLayout];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if (vc->_appearance != ApxAppearing || vc->_managed || !vc->_view.window) return;
-    [vc->_view.window layoutIfNeeded];
-    apx_vc_end(vc);
-  });
+  // It ends with its parent, unless it is taken out of one that is still there and may let go of it before its own end.
+  UIViewController *parent = vc->_parent;
+  if (parent && parent->_appearance == want && (want == ApxAppearing || !parent->_view.window)) return;
+  if (want == ApxDisappearing) apx_vc_end(vc);
+  else end_after_layout(vc);
+}
+
+// Those that no parent tells: the root controller and what is presented, also in the context of a child. A controller
+// whose view a presentation has taken away is not among them.
+static void add_shown(UIViewController *vc, UIWindow *window, NSMutableArray<UIViewController *> *all) {
+  if (!vc->_parent && vc->_view.window == window) [all addObject:vc];
+  for (UIViewController *child in vc->_children) add_shown(child, window, all);
+  if (vc->_presented) add_shown(vc->_presented, window, all);
+}
+void apx_vc_window_hides(UIWindow *window, void (^hide)(void)) {
+  NSMutableArray<UIViewController *> *all = [NSMutableArray array];
+  if (window.rootViewController) add_shown(window.rootViewController, window, all);
+  for (UIViewController *vc in all) apx_vc_begin(vc, NO, NO);
+  hide();
+  for (UIViewController *vc in all) apx_vc_end(vc);
+}
+void apx_vc_window_shown(UIWindow *window) {
+  NSMutableArray<UIViewController *> *all = [NSMutableArray array];
+  if (window.rootViewController) add_shown(window.rootViewController, window, all);
+  for (UIViewController *vc in all) {
+    if (vc->_appearance == ApxAppearing || vc->_appearance == ApxAppeared) continue;  // its view has just come
+    apx_vc_begin(vc, YES, NO);
+    end_after_layout(vc);
+  }
 }
 
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited) {
@@ -240,6 +276,7 @@ void apx_vc_status_bar_changed(void) {}
   _ownsView = view != nil;
   view._apxViewController = self;
   if (view) [view setNeedsLayout];
+  if (view.window && _overrideUserInterfaceStyle) [view _apxTraitsChanged:ApxMainTraits()];
 }
 - (void)loadViewIfNeeded {
   if (_view) return;
@@ -291,8 +328,10 @@ void apx_vc_status_bar_changed(void) {}
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {}
 - (void)setOverrideUserInterfaceStyle:(UIUserInterfaceStyle)style {
+  if (style == _overrideUserInterfaceStyle) return;
   _overrideUserInterfaceStyle = style;
-  self.view.overrideUserInterfaceStyle = style;
+  // Views take it from their controller, so a view that is not loaded yet has it from the start.
+  [_view _apxTraitsChanged:ApxMainTraits()];
 }
 - (UIUserInterfaceStyle)preferredUserInterfaceStyle { return UIUserInterfaceStyleUnspecified; }
 - (void)setOverrideTraitCollection:(UITraitCollection *)traits forChildViewController:(UIViewController *)child {
@@ -475,6 +514,8 @@ void apx_vc_status_bar_changed(void) {}
   [old->_children removeObjectIdenticalTo:self];
   [keep didMoveToParentViewController:nil];
 }
+// By their views, also in the containers of UIKit: apps give those children of their own beside the one they show, such
+// as a player above the tabs.
 - (NSArray<UIViewController *> *)_apxVisibleChildren {
   NSMutableArray *found = [NSMutableArray array];
   for (UIViewController *child in _children)

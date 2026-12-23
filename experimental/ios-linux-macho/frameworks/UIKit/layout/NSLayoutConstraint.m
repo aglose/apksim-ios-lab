@@ -175,14 +175,18 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
   return a;
 }
 
-- (void)setActive:(BOOL)active {
-  if (active == (_installedOn != nil)) return;
-  if (!active) return [self _apxUninstall];
+// The view that holds all of a constraint's items, nil when they are in different hierarchies.
+- (UIView *)_apxCommon {
   id first = _first, second = _second;
   UIView *a = owner_of(first), *b = second ? owner_of(second) : a;
   if (_minus1) b = common_ancestor(b, owner_of(_minus1->_item));
   if (_minus2) b = common_ancestor(b, owner_of(_minus2->_item));
-  UIView *common = common_ancestor(a, b);
+  return common_ancestor(a, b);
+}
+- (void)setActive:(BOOL)active {
+  if (active == (_installedOn != nil)) return;
+  if (!active) return [self _apxUninstall];
+  UIView *common = [self _apxCommon];
   if (!common)
     [NSException
          raise:NSGenericException
