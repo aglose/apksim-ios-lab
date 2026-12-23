@@ -571,7 +571,7 @@ static void leave_meanwhile(void) {
   Watcher *far = [Watcher new];
   l->then = ^{ @autoreleasepool { start = nil; } };
   [a addObserver:l forKeyPath:@"city" options:PRIOR context:NULL];
-  @autoreleasepool { [start addObserver:far forKeyPath:@"address.city" options:NSKeyValueObservingOptionOld context:NULL]; }
+  [start addObserver:far forKeyPath:@"address.city" options:NSKeyValueObservingOptionOld context:NULL];
   __weak Person *weak = start;
   a.city = @"Oslo";
   CHECK(weak == nil && [[far take] isEqual:@""]);

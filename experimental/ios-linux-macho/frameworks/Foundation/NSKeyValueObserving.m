@@ -56,6 +56,8 @@ static const char info_key;
 
 static BOOL notifying(Class c) { return !strncmp(class_getName(c), "NSKVONotifying_", 15); }
 BOOL APXIsObserved(id o) { return o && notifying(object_getClass(o)); }
+// Not retained: no autorelease pool may keep it, as it goes with its object and tells the observances that they are over.
+// With the lock held it stays usable, since its -dealloc waits for that.
 static NSKeyValueObservationInfo *info_of(id o) {
   return APXIsObserved(o) ? objc_getAssociatedObject(o, &info_key) : nil;
 }
@@ -67,7 +69,7 @@ static void detach(_APXObservance *w) {
     [info->_keys removeObjectIdenticalTo:n];
     if (info && ![info->_keys count] && ![info->_starts count] && n->_object != w->_object) {
       object_setClass(n->_object, class_getSuperclass(object_getClass(n->_object)));
-      objc_setAssociatedObject(n->_object, &info_key, nil, OBJC_ASSOCIATION_RETAIN);
+      objc_setAssociatedObject(n->_object, &info_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     n->_object = nil;
   }
@@ -234,7 +236,7 @@ static NSKeyValueObservationInfo *start_observing(id o, NSString *key) {
     info->_object = o;
     info->_keys = [[NSMutableArray alloc] init];
     info->_starts = [[NSMutableArray alloc] init];
-    objc_setAssociatedObject(o, &info_key, info, OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(o, &info_key, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);  // see info_of
     [info release];
   }
   return info;
@@ -283,15 +285,15 @@ static id at_indexes(id object, NSString *key, NSIndexSet *set) {
   return [[object valueForKey:key] objectsAtIndexes:set];
 }
 static void will(id self, NSString *key, NSKeyValueChange kind, NSIndexSet *indexes, NSSet *old_set, NSSet *new_set) {
-  NSKeyValueObservationInfo *info = info_of(self);
-  if (!info || !key) return;
+  if (!key || !APXIsObserved(self)) return;
   pthread_once(&changes_made, make_changes);
   Change *c = calloc(1, sizeof *c);
   c->object = [self retain];
   c->key = [key copy];
   c->wholes = [[NSMutableArray alloc] init];
   LOCK;
-  for (_APXObservedKey *n in info->_keys)
+  NSKeyValueObservationInfo *info = info_of(self);
+  for (_APXObservedKey *n in info ? info->_keys : nil)
     if ([n->_key isEqualToString:key] && [c->wholes indexOfObjectIdenticalTo:n->_whole] == NSNotFound)
       [c->wholes addObject:n->_whole];
   UNLOCK;
@@ -431,7 +433,7 @@ static BOOL remove_observer(id self, id observer, NSString *path, void *context,
     [info->_starts removeObjectAtIndex:i];
     if (![info->_starts count] && ![info->_keys count]) {
       object_setClass(self, class_getSuperclass(object_getClass(self)));
-      objc_setAssociatedObject(self, &info_key, nil, OBJC_ASSOCIATION_RETAIN);
+      objc_setAssociatedObject(self, &info_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     found = YES;
     break;
