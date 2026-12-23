@@ -114,11 +114,6 @@ typedef NS_OPTIONS(NSUInteger, CACornerMask) {
 + (id<CAAction>)defaultActionForKey:(NSString *)event;
 - (id<CAAction>)actionForKey:(NSString *)event;
 @property(copy) NSDictionary<NSString *, id<CAAction>> *actions;
-- (void)addAnimation:(CAAnimation *)anim forKey:(NSString *)key;
-- (void)removeAllAnimations;
-- (void)removeAnimationForKey:(NSString *)key;
-- (NSArray<NSString *> *)animationKeys;
-- (__kindof CAAnimation *)animationForKey:(NSString *)key;
 
 @property(copy) NSString *name;
 @property(weak) id<CALayerDelegate> delegate;
@@ -127,6 +122,13 @@ typedef NS_OPTIONS(NSUInteger, CACornerMask) {
 - (void)scrollPoint:(CGPoint)p;
 - (void)scrollRectToVisible:(CGRect)r;
 @property(readonly) CGRect visibleRect;
+@end
+@interface CALayer (Animations)
+- (void)addAnimation:(CAAnimation *)anim forKey:(NSString *)key;
+- (void)removeAllAnimations;
+- (void)removeAnimationForKey:(NSString *)key;
+- (NSArray<NSString *> *)animationKeys;
+- (__kindof CAAnimation *)animationForKey:(NSString *)key;
 @end
 
 @protocol CAAction
