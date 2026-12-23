@@ -392,10 +392,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UIView *title = item.titleView;
   if (title) {
     CGSize size = title.bounds.size;
-    if (!title.translatesAutoresizingMaskIntoConstraints || size.width <= 0) {
+    if ([title isKindOfClass:[UISearchBar class]]) {  // fills what the buttons leave
+      size = CGSizeMake(right - left, title.intrinsicContentSize.height);
+    } else if (!title.translatesAutoresizingMaskIntoConstraints || size.width <= 0) {
       CGSize fit = [title systemLayoutSizeFittingSize:UILayoutFittingCompressedSize], own = title.intrinsicContentSize;
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
-      if ([title isKindOfClass:[UISearchBar class]]) size.width = right - left;
     }
     size.width = MIN(size.width, MAX(0, right - left - 16)), size.height = MIN(size.height, row);
     double x = MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width));
