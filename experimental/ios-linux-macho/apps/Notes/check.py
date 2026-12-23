@@ -5,6 +5,8 @@ import re
 ARGS = ["--locale", "en_US", "--timezone", "America/New_York"]
 SAMPLES = ["Groceries", "Café ideas", "Call the plumber", "Zürich trip", "Books to read"]
 SCALE = 2
+# On iOS other apps and services are in the sheet too; Notes needs its Copy only, which works.
+GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
 
 
 def width(app):
