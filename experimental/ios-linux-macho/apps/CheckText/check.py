@@ -71,6 +71,35 @@ def composer(app):
     app.cmd("key ESCAPE")
 
 
+def docked(app):
+    """An accessory view of the controller, with a text view in it."""
+    app.tap_text("Dock")
+    app.wait_for("the dock", lambda: node(app, "dock"))
+    app.settle()
+    width, height = map(int, re.match(r"(\d+)x(\d+)", app.cmd("display")).groups())
+    rest, text = node(app, "dock").rect, node(app, "docked").rect
+    app.expect(rest[3] == height and rest[3] - text[3] > 16, f"down to the edge, its text above the home indicator: {rest}, {text}")
+    app.tap_node(node(app, "docked"))
+    app.settle()
+    up, text = node(app, "dock").rect, node(app, "docked").rect
+    app.expect(up[3] < height - 400 and up[3] - text[3] == 16, f"on the keyboard: {up}, {text}")
+    app.type("enough words to need a second line in here")
+    app.settle()
+    high = node(app, "dock").rect
+    app.expect(high[3] == up[3] and high[1] < up[1] - 36, f"grown upwards: {high}, was {up}")
+    app.shot("dock")
+    app.cmd("key ESCAPE")
+    app.settle()
+    low = node(app, "dock").rect
+    app.expect(low[3] == height, f"back at the edge: {low}")
+    app.tap_text("Present")
+    app.wait_text("Above")
+    app.settle()
+    app.expect(not node(app, "dock"), "the dock stays while something is presented")
+    app.tap_text("Fine")
+    app.wait_for("the dock to come back", lambda: node(app, "dock"))
+
+
 def links(app):
     app.tap_text("Links")
     app.shot("links")
@@ -230,6 +259,7 @@ def check(app):
     units(app)
     editor(app)
     composer(app)
+    docked(app)
     links(app)
     fruit(app)
     wheels(app)

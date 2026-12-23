@@ -23,7 +23,8 @@
 // updateConstraints where it is needed (children first), solves, and calls setNeedsLayout on the superviews of what
 // will move.
 void apx_layout_prepare(UIView *root);
-// An inputAccessoryView that is as high as its contents gets its new height before the next layout (TextEditing.m).
+// An inputAccessoryView that is as high as its contents gets its new height before the next layout; nil when a
+// controller was presented or dismissed (TextEditing.m).
 void apx_input_view_changed(UIView *view);
 void apx_input_views_layout(void);
 // The body of -[UIView layoutSubviews] itself (so [super layoutSubviews] places the constrained subviews): sets the
