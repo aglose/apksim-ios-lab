@@ -59,7 +59,16 @@ FOUNDATION_EXPORT UTType
     *const UTTypePlaylist, *const UTTypeM3UPlaylist, *const UTTypeZIP, *const UTTypeGZIP, *const UTTypeBZ2,
     *const UTTypeEPUB, *const UTTypeSpreadsheet, *const UTTypePresentation, *const UTTypeDatabase, *const UTTypeFont,
     *const UTTypeBookmark, *const UTTypeInternetLocation, *const UTTypeLog, *const UTType3DContent,
-    *const UTTypeUSDZ, *const UTTypeDiskImage;
+    *const UTTypeUSDZ, *const UTTypeDiskImage,
+    *const UTTypeAliasFile, *const UTTypeMountPoint, *const UTTypeURLBookmarkData, *const UTTypeCPlusPlusSource,
+    *const UTTypeObjectiveCPlusPlusSource, *const UTTypeCPlusPlusHeader, *const UTTypeAssemblyLanguageSource,
+    *const UTTypeMakefile, *const UTTypePerlScript, *const UTTypeRubyScript, *const UTTypePHPScript,
+    *const UTTypeAppleScript, *const UTTypeOSAScript, *const UTTypeOSAScriptBundle, *const UTTypeWebArchive,
+    *const UTTypeUSD, *const UTTypeRealityFile, *const UTTypeSceneKitScene, *const UTTypeARReferenceObject,
+    *const UTTypeAHAP, *const UTTypeAppleProtectedMPEG4Video, *const UTTypeAppleArchive, *const UTTypeInternetShortcut,
+    *const UTTypePKCS12, *const UTTypeX509Certificate, *const UTTypePluginBundle, *const UTTypeSpotlightImporter,
+    *const UTTypeQuickLookGenerator, *const UTTypeXPCService, *const UTTypeApplicationExtension,
+    *const UTTypeUnixExecutable, *const UTTypeEXE, *const UTTypeSystemPreferencesPane;
 @interface NSString (UTAdditions)
 - (NSString *)stringByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType;
 - (NSString *)stringByAppendingPathExtensionForType:(UTType *)contentType;

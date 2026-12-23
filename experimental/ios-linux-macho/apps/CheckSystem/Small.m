@@ -48,6 +48,11 @@ void check_types(void) {
   CHECK([own conformsToType:UTTypeJSON] && [own conformsToType:UTTypeText] && !own.isPublicType);
   SAME([UTType typeWithMIMEType:@"application/x-sketchy"], own);
   SAME([UTType exportedTypeWithIdentifier:@"dev.apksim.sketch"], own);
+  // Tags do not care for capitals, neither the app's nor those asked for.
+  SAME([UTType typeWithFilenameExtension:@"myBoard"].identifier, @"dev.apksim.board");
+  SAME([UTType typeWithFilenameExtension:@"MYBOARD"].identifier, @"dev.apksim.board");
+  SAME([UTType typeWithMIMEType:@"application/vnd.Board+Data"].identifier, @"dev.apksim.board");
+  SAME([UTType typeWithMIMEType:@"application/vnd.board+data"].preferredFilenameExtension, @"myBoard");
 
   NSString *made =
       CFBridgingRelease(UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, CFSTR("png"), NULL));
