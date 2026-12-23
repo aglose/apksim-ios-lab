@@ -127,6 +127,14 @@ static NSString *app_domain(void) {
 }
 static NSUserDefaults *standard;
 static NSMutableDictionary *registered, *arguments, *volatiles;
+static void add_system_values(void) {  // what the system's own settings put into the global domain
+  const char *loc = apx_param("locale");
+  NSString *locale = [NSString stringWithUTF8String:loc && *loc ? loc : "en_US"];
+  NSString *language = [locale stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
+  NSMutableDictionary *global = domain(NSGlobalDomain)->_values;
+  [global setObject:locale forKey:@"AppleLocale"];
+  [global setObject:@[language] forKey:@"AppleLanguages"];
+}
 + (void)initialize {
   if (self != [NSUserDefaults class]) return;
   domain(app_domain());
@@ -146,21 +154,23 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
     [arguments setObject:value forKey:[key substringFromIndex:1]];
     i++;
   }
-  // What the system's own settings put into the global domain.
-  const char *loc = apx_param("locale");
-  NSString *locale = [NSString stringWithUTF8String:loc && *loc ? loc : "en_US"];
-  NSString *language = [locale stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
-  NSMutableDictionary *global = domain(NSGlobalDomain)->_values;
-  [global setObject:locale forKey:@"AppleLocale"];
-  [global setObject:@[language] forKey:@"AppleLanguages"];
+  add_system_values();
 }
 + (NSUserDefaults *)standardUserDefaults {
   @synchronized(self) { if (!standard) standard = [[self alloc] init]; }
   return standard;
 }
-// The files may have been replaced: the next read is from them.
+// What was set and not saved yet is saved first. Then the values are read again, as the files may have been replaced; a
+// domain that could not be saved keeps those it has.
 + (void)resetStandardUserDefaults {
-  @synchronized(domains) { for (NSString *name in domains) [(_APXDomain *)[domains objectForKey:name] load]; }
+  @synchronized(domains) {
+    save_all();
+    for (NSString *name in domains) {
+      _APXDomain *d = [domains objectForKey:name];
+      if (!d->_dirty) [d load];
+    }
+    add_system_values();
+  }
 }
 - (id)init { return [self initWithSuiteName:nil]; }
 - (id)initWithSuiteName:(NSString *)suite {
@@ -256,8 +266,12 @@ static NSMutableDictionary *registered, *arguments, *volatiles;
 - (void)registerDefaults:(NSDictionary *)d {
   @synchronized(domains) { [registered addEntriesFromDictionary:d]; }
 }
-- (void)addSuiteNamed:(NSString *)name { if (![_suites containsObject:name]) [_suites addObject:name]; }
-- (void)removeSuiteNamed:(NSString *)name { [_suites removeObject:name]; }
+- (void)addSuiteNamed:(NSString *)name {
+  @synchronized(domains) { if (![_suites containsObject:name]) [_suites addObject:name]; }
+}
+- (void)removeSuiteNamed:(NSString *)name {
+  @synchronized(domains) { [_suites removeObject:name]; }
+}
 - (NSDictionary *)dictionaryRepresentation {
   @synchronized(domains) {
     NSMutableDictionary *d = [[registered mutableCopy] autorelease];

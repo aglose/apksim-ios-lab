@@ -221,6 +221,32 @@ void check_defaults(void) {
   [suite setObject:@"shared" forKey:@"in suite"];
   SAME([[[NSUserDefaults alloc] initWithSuiteName:@"group.check"] objectForKey:@"in suite"], @"shared");
   SAME([d objectForKey:@"in suite"], nil);
+  [d addSuiteNamed:@"group.check"];
+  SAME([d objectForKey:@"in suite"], @"shared");
+  dispatch_apply(4, dispatch_get_global_queue(0, 0), ^(size_t i) {
+    NSString *name = i ? F(@"group.check.%zu", i) : @"group.check";
+    for (int k = 0; k < 2000; k++) @autoreleasepool {
+      if (!i) SAME([d objectForKey:@"in suite"], @"shared");
+      else [d addSuiteNamed:name], [d removeSuiteNamed:name];
+    }
+  });
+  [d removeSuiteNamed:@"group.check"];
+  SAME([d objectForKey:@"in suite"], nil);
+  // A reset saves what was just set, and then reads the files again.
+  [d setObject:@"just set" forKey:@"fresh"];
+  [NSUserDefaults resetStandardUserDefaults];
+  d = NSUserDefaults.standardUserDefaults;
+  SAME([d stringForKey:@"fresh"], @"just set");
+  SAME([d stringForKey:@"AppleLocale"], NSLocale.currentLocale.localeIdentifier);
+  CHECK([d stringArrayForKey:@"AppleLanguages"].count > 0);
+  NSString *file = [NSHomeDirectory()
+      stringByAppendingPathComponent:F(@"Library/Preferences/%@.plist", NSBundle.mainBundle.bundleIdentifier)];
+  NSMutableDictionary *saved = [NSMutableDictionary dictionaryWithContentsOfFile:file];
+  SAME(saved[@"fresh"], @"just set");
+  saved[@"fresh"] = @"put there";
+  CHECK([saved writeToFile:file atomically:YES]);
+  [NSUserDefaults resetStandardUserDefaults];
+  SAME([NSUserDefaults.standardUserDefaults stringForKey:@"fresh"], @"put there");
   NSMutableArray *list = [NSMutableArray arrayWithObject:@1];
   [d setObject:list forKey:@"list"];
   [list addObject:@2];
