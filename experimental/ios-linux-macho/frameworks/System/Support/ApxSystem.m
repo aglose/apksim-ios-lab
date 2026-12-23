@@ -87,7 +87,7 @@ static NSArray *kServices(void) {
 static void save(void) {
   NSMutableDictionary *kept = [gAnswers mutableCopy];
   for (NSString *service in gAnswers)
-    if ([gAnswers[service] integerValue] == ApxPermissionThisTime) [kept removeObjectForKey:service];
+    if ([gAnswers[service] integerValue] == ApxPermissionThisTime) kept[service] = @0;  // not what "*" says
   ApxStoreWrite(@"permissions", kept);
 }
 static void applyParameter(void) {  // with the lock held
