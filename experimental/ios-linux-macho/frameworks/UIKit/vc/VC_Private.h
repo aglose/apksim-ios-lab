@@ -8,6 +8,7 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 @interface UIViewController () {
  @public
   UIView *_view;
+  BOOL _ownsView;  // the view's _apxViewController is this one
   __unsafe_unretained UIViewController *_parent;
   NSMutableArray<UIViewController *> *_children;
   UIViewController *_presented;
