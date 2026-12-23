@@ -242,6 +242,8 @@ void CheckPlist(void) {
   EQ(([NSPropertyListSerialization dataWithPropertyList:@[@1, @"a"] format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL]), bin);
   EQ(P(D(@"{ a = 1; b = (x, \"y z\"); /* c */ c = <0102>; }"), NULL),
      (@{@"a" : @"1", @"b" : @[@"x", @"y z"], @"c" : [NSData dataWithBytes:"\x01\x02" length:2]}));
+  EQ([@"\"Hello\" = \"Hallo\";\nBye = Ade;" propertyListFromStringsFileFormat], (@{@"Hello" : @"Hallo", @"Bye" : @"Ade"}));
+  EQ([@"(1, 2)" propertyList], (@[@"1", @"2"]));
   NSArray *odd = P(D(@"<plist><array><integer>0x1F</integer><real>nan</real></array></plist>"), NULL);
   EQ(odd[0], @31);
   NSMutableDictionary *m = [NSPropertyListSerialization propertyListWithData:D(@"<plist><dict><key>a</key><array/></dict></plist>")

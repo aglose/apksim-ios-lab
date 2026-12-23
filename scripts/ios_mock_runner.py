@@ -731,8 +731,7 @@ class MockIosRunner:
             if n["desc"] and n["desc"] != n["text"]:
                 attrs.append(f'desc="{_escape_node_val(n["desc"])}"')
             if n["resId"]:
-                key = "resId" if NATIVE_VERBS else "id"  # the protocol document's name; Nodes.java writes id=
-                attrs.append(f'{key}="{_escape_node_val(n["resId"])}"')
+                attrs.append(f'id="{_escape_node_val(n["resId"])}"')
             if n["role"]:
                 attrs.append(f'role="{_escape_node_val(n["role"])}"')
             if n["actions"]:

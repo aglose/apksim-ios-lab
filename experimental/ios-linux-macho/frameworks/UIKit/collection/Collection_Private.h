@@ -138,6 +138,7 @@
                                              at:(NSIndexPath *)path;
 - (void)_apxAreaScrolled:(NSInteger)section to:(CGPoint)offset;
 - (BOOL)_apxHasItem:(NSIndexPath *)path;
+- (BOOL)_apxEdits:(NSIndexPath *)path;  // the view is being edited, and the delegate lets this item be
 - (void)_apxStandardMovement:(BOOL)on;  // items move after a long press: of UICollectionViewController
 - (void)_apxSwipesNeeded:(BOOL)on;       // a list has swipe actions
 - (void)_apxRevealSwipe:(UICollectionViewListCell *)cell;

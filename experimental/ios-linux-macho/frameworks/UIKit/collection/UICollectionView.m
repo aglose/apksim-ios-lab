@@ -84,6 +84,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setDelegate:(id<UICollectionViewDelegate>)delegate {
   [super setDelegate:delegate];
   [self _apxMenuNeeded];
+  if ([delegate respondsToSelector:@selector(collectionView:shouldBeginMultipleSelectionInteractionAtIndexPath:)])
+    apx_gap("-[UICollectionView setDelegate:]: selecting many items with a two-finger drag");
 }
 - (id<UICollectionViewDelegate>)delegate { return (id)[super delegate]; }
 - (void)setAllowsSelection:(BOOL)on {
@@ -101,11 +103,19 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   for (UICollectionViewCell *c in self.visibleCells) [c setNeedsUpdateConfiguration];
 }
 
+- (BOOL)_apxEdits:(NSIndexPath *)path {
+  id<UICollectionViewDelegate> d = self.delegate;
+  return _editing && (![d respondsToSelector:@selector(collectionView:canEditItemAtIndexPath:)] ||
+                      [d collectionView:self canEditItemAtIndexPath:path]);
+}
+
 // ---- Data ----
 
 - (void)setDataSource:(id<UICollectionViewDataSource>)source {
   if (source == _dataSource) return;
   _dataSource = source;
+  if ([source respondsToSelector:@selector(indexTitlesForCollectionView:)])
+    apx_gap("-[UICollectionView setDataSource:]: index titles beside the scroll bar");
   [self reloadData];
 }
 - (void)_apxLoadCounts {

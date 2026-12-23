@@ -244,8 +244,8 @@ enum { MaxPending = 64 };
     if (trigger) {
       [_pending addObject:p];
       while (_pending.count > MaxPending) [self _apxForgetLatest];
-      [self _apxSave];
     }
+    [self _apxSave];
     os_unfair_lock_unlock(&_lock);
     ApxOnMain(^{
       if (trigger) [self _apxArm];

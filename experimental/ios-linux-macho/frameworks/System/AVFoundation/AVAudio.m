@@ -283,7 +283,7 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
 }
 - (void)pause {
   @synchronized(self) {
-    _at = self.currentTime;
+    _at = self._apxPlace;  // with the loops already played
     _playing = NO;
     ApxCancel(_end);
     _end = nil;

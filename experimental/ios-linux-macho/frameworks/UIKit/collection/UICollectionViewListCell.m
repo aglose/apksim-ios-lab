@@ -88,7 +88,7 @@ static const double kMargin = 16, kLow = 44;
 }
 - (void)_apxFill:(UICellConfigurationState *)state {
   struct ApxListPlace p = [self _apxPlace];
-  if (_ownFill || !p.inList) return;
+  if (_ownFill || !p.inList || !self.automaticallyUpdatesBackgroundConfiguration) return;
   UIBackgroundConfiguration *c = [self defaultBackgroundConfiguration];
   BOOL side = p.appearance >= UICollectionLayoutListAppearanceSidebar, chosen = self.selectedBackgroundView != nil;
   if (side) c.cornerRadius = 10;

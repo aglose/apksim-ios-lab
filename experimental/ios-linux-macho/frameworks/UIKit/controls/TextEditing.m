@@ -158,16 +158,21 @@ UIResponder *apx_accessory_owner(UIResponder *responder) { return inside(respond
 static UIView *find_accessory(UIResponder *responder) {
   if (inside(responder, shown_accessory)) return shown_accessory;
   for (UIResponder *r = responder; r; r = r.nextResponder) {
-    UIView *v = r.inputAccessoryView;
+    UIView *v = r.inputAccessoryView ?: r.inputAccessoryViewController.view;
     if (!v) continue;
     accessory_owner = r;
     return v;
   }
   return nil;
 }
+// Its constraints say how high it is, not its frame.
+static BOOL sizes_itself(UIView *view) {
+  return view.autoresizingMask & UIViewAutoresizingFlexibleHeight ||
+         ([view isKindOfClass:[UIInputView class]] && ((UIInputView *)view).allowsSelfSizing);
+}
 static double accessory_height(UIView *accessory, UIWindow *window, double keyboard) {
   CGRect screen = window ? window.bounds : UIScreen.mainScreen.bounds;
-  if (accessory != shown_accessory) accessory_fits = accessory.autoresizingMask & UIViewAutoresizingFlexibleHeight;
+  if (accessory != shown_accessory) accessory_fits = sizes_itself(accessory);
   double h = accessory.bounds.size.height;
   if (accessory_fits) {  // in its place first, for the part of it that is over the home indicator
     if (window) place(accessory, CGRectMake(0, CGRectGetMaxY(screen) - keyboard - h, screen.size.width, h), window);
@@ -193,7 +198,7 @@ static void update_keyboard(UIResponder *responder) {
     UIViewController *above = ((UIViewController *)responder).presentedViewController;
     if (above && !above.beingDismissed) from_here = nil;
   }
-  UIView *input = from_here.inputView, *accessory = find_accessory(from_here);
+  UIView *input = from_here.inputView ?: from_here.inputViewController.view, *accessory = find_accessory(from_here);
   BOOL wants = keys || input || accessory;
   double height = 0, extra = 0;
   if (wants) {
@@ -201,7 +206,7 @@ static void update_keyboard(UIResponder *responder) {
     height = keys ? (safe > 0 ? 336 : 260) : 0;
     if (screen.size.width > screen.size.height) height = MIN(height, 209);
     if (input) {
-      height = input.bounds.size.height;
+      height = [input isKindOfClass:[UIInputView class]] && ((UIInputView *)input).allowsSelfSizing ? 0 : input.bounds.size.height;
       if (height <= 0) height = [input systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height;
       if (height <= 0) height = 260;
       // These reach over the home indicator. Shown before, their height has that part already.

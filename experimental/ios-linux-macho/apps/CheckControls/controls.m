@@ -132,6 +132,22 @@ static void buttons(void) {
 - (void)textFieldDidEndEditing:(UITextField *)f reason:(UITextFieldDidEndEditingReason)r { [_log addObject:@"end"]; }
 @end
 
+// Shows its own keys, from a controller.
+@interface Keys : UIView
+@end
+@implementation Keys {
+  UIInputViewController *_keys;
+}
+- (BOOL)canBecomeFirstResponder { return YES; }
+- (UIInputViewController *)inputViewController {
+  if (!_keys) {
+    _keys = [[UIInputViewController alloc] init];
+    _keys.view.frame = CGRectMake(0, 0, 100, 180);
+  }
+  return _keys;
+}
+@end
+
 static void fields(UIWindow *w) {
   UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 100, 200, 34)];
   SAME(f.text, @"", "an empty field's text is not nil");
@@ -189,7 +205,30 @@ static void fields(UIWindow *w) {
   in.constraints.firstObject.constant = 60;
   [f reloadInputViews];
   CHECK(above.bounds.size.height == 60 && above.autoresizingMask != 0, "the accessory again, with more in it", "%g high", above.bounds.size.height);
+  // One that sizes itself, and a controller's in place of the keyboard.
+  UIInputView *bar = [[UIInputView alloc] initWithFrame:CGRectZero inputViewStyle:UIInputViewStyleKeyboard];
+  CHECK(bar.inputViewStyle == UIInputViewStyleKeyboard && bar.backgroundColor, "looks like the keyboard", "%d", (int)bar.inputViewStyle);
+  bar.allowsSelfSizing = YES;
+  UILabel *label = [[UILabel alloc] init];
+  label.text = @"Next";
+  label.translatesAutoresizingMaskIntoConstraints = NO;
+  [bar addSubview:label];
+  [NSLayoutConstraint activateConstraints:@[
+    [label.topAnchor constraintEqualToAnchor:bar.topAnchor constant:8], [label.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
+    [bar.bottomAnchor constraintEqualToAnchor:label.bottomAnchor constant:8], [label.heightAnchor constraintEqualToConstant:30],
+  ]];
+  f.inputAccessoryView = bar;
+  [f reloadInputViews];
+  CHECK(bar.window && bar.bounds.size.height == 46 && !above.window, "an accessory that sizes itself", "%g high", bar.bounds.size.height);
   [w endEditing:YES];
+  Keys *keys = [[Keys alloc] initWithFrame:CGRectMake(20, 150, 100, 30)];
+  [w.rootViewController.view addSubview:keys];
+  CHECK([keys becomeFirstResponder] && keys.inputViewController.view.window && keys.inputViewController.view.bounds.size.height == 180,
+        "a controller's view in place of the keyboard", "%g high", keys.inputViewController.view.bounds.size.height);
+  CHECK(!bar.window, "without the accessory of the field before", "still there");
+  [keys.inputViewController dismissKeyboard];
+  CHECK(!keys.isFirstResponder, "dismissKeyboard", "still first responder");
+  [keys removeFromSuperview];
   [other removeFromSuperview];
   [f removeFromSuperview];
 }

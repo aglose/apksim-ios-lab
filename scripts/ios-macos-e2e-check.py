@@ -516,7 +516,13 @@ def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool) -> bool:
         try:
             port = runner.wait_port(timeout=60.0)
         except NoControlPort as exc:
-            if strict:
+            try:
+                rc = runner.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                rc = None  # it runs and says nothing
+            # 137: macOS killed the app, whose ad-hoc signature this host does not accept. Any other status is an error of
+            # the launcher (2: unpacking, the Mach-O rewrite, signing, the shim) or a crash, and those are ours.
+            if strict or rc not in (None, 137):
                 raise
             print(f"UIKitForMac did not start on this host, NOT CHECKED (--strict-uikitmac fails here): {exc}", flush=True)
             return False
