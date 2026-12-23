@@ -361,7 +361,9 @@ static id from_nib(id nib) {
 }
 - (__kindof UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier {
   if (!identifier) return nil;
-  UITableViewCell *c = _pool[identifier].lastObject;
+  UITableViewCell *c = _reconfiguring ? _cells[_reconfiguring] : nil;
+  if ([c.reuseIdentifier isEqual:identifier]) return c;  // as it is, without prepareForReuse
+  c = _pool[identifier].lastObject;
   if (c) {
     [_pool[identifier] removeLastObject];
     [c prepareForReuse];
@@ -1181,15 +1183,11 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   for (NSIndexPath *p in paths) {
     UITableViewCell *c = _cells[p];
     if (!c || ![self _apxHas:p]) continue;
-    NSString *identifier = c.reuseIdentifier;
-    if (identifier) {  // next in line for dequeueReusableCell...
-      if (!_pool[identifier]) _pool[identifier] = [NSMutableArray array];
-      [_pool[identifier] addObject:c];
-    }
     _laying = YES;
+    _reconfiguring = p;
     UITableViewCell *now = [_dataSource tableView:self cellForRowAtIndexPath:p];
+    _reconfiguring = nil;
     _laying = NO;
-    if (identifier) [_pool[identifier] removeObjectIdenticalTo:c];
     if (now && now != c) {
       now.frame = c.frame;
       [_cells removeObjectForKey:p];

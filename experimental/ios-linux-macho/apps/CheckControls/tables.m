@@ -199,6 +199,54 @@ static void separators(UIWindow *w) {
   [t removeFromSuperview];
 }
 
+@interface Reused : UITableViewCell
+@property(nonatomic) int prepared;
+@end
+@implementation Reused
+- (void)prepareForReuse {
+  [super prepareForReuse];
+  _prepared++;
+}
+@end
+@interface ReusedList : List
+@property(nonatomic) BOOL byPath;
+@end
+@implementation ReusedList
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
+  UITableViewCell *c = _byPath ? [t dequeueReusableCellWithIdentifier:@"reused" forIndexPath:p]
+                               : [t dequeueReusableCellWithIdentifier:@"reused"];
+  c.textLabel.text = self.sections[p.section][p.row];
+  return c;
+}
+@end
+// A row that is configured again keeps its cell as it is; one that is reloaded gets a cell prepared for it.
+static void reconfiguring(UIWindow *w) {
+  for (int byPath = 0; byPath < 2; byPath++) {
+    ReusedList *l = [ReusedList list:@[ @[ @"a", @"b", @"c" ] ]];
+    l.byPath = byPath;
+    UITableView *t = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 600) style:UITableViewStylePlain];
+    [t registerClass:[Reused class] forCellReuseIdentifier:@"reused"];
+    t.dataSource = l;
+    [w.rootViewController.view addSubview:t];
+    [t layoutIfNeeded];
+    Reused *c = [t cellForRowAtIndexPath:PATH(0, 1)];
+    int before = c.prepared;
+    l.sections[0][1] = @"B";
+    [t reconfigureRowsAtIndexPaths:@[ PATH(0, 1) ]];
+    CHECK([t cellForRowAtIndexPath:PATH(0, 1)] == c, "reconfiguring a row keeps its cell", "another one");
+    SAME(text(t, 0, 1), @"B", "a reconfigured row");
+    CHECK(c.prepared == before, "which is not prepared for reuse", "%d times", c.prepared - before);
+    for (int i = 0; i < 2; i++) {
+      l.sections[0][1] = @"reloaded";
+      [t reloadRowsAtIndexPaths:@[ PATH(0, 1) ] withRowAnimation:UITableViewRowAnimationNone];
+      [t layoutIfNeeded];
+    }
+    SAME(text(t, 0, 1), @"reloaded", "a reloaded row");
+    CHECK(((Reused *)[t cellForRowAtIndexPath:PATH(0, 1)]).prepared > 0, "a cell used again for it is prepared", "no");
+    [t removeFromSuperview];
+  }
+}
+
 static void updates(UIWindow *w) {
   List *l = [List list:@[ @[ @"a", @"b", @"c", @"d" ], @[ @"x", @"y" ] ]];
   UITableView *t = table(w, l, UITableViewStylePlain, 320, 600);
@@ -249,6 +297,8 @@ static void updates(UIWindow *w) {
   }
   CHECK([why hasPrefix:@"Invalid update: invalid number of rows in section 1."], "and says why", "%s", why.UTF8String);
   [t removeFromSuperview];
+
+  reconfiguring(w);
 
   // An update right after reloadData, with the data already changed: no cell of the old rows is asked for.
   l = [[List alloc] init];

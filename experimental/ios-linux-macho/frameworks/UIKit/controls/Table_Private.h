@@ -60,6 +60,7 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
   UITableViewScrollPosition _scrollingAt;
   int _updateDepth;
   ApxListUpdates *_updates;
+  NSIndexPath *_reconfiguring;  // the row whose cell dequeueReusableCell... hands back
   // Editing (TableEditing.m)
   NSIndexPath *_swiped, *_moving, *_proposed, *_movingTo;
   UIPanGestureRecognizer *_swipe;
