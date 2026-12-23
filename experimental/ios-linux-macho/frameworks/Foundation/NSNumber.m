@@ -237,27 +237,20 @@ static int compare_numbers(Num a, Num b) {
   if (a.kind == 'Q') return a.u < b.u ? -1 : a.u > b.u;
   return a.i < b.i ? -1 : a.i > b.i;
 }
-static NSString *real_string(double d, int first, int last, BOOL single) {
+static NSString *real_string(double d, int digits) {
   if (isnan(d)) return @"nan";
   if (isinf(d)) return d < 0 ? @"-inf" : @"inf";
-  if (d == 0) return signbit(d) ? @"-0" : @"0";
   char s[40];
-  int p = first;
-  for (; p <= last; p++) {
-    snprintf(s, sizeof s, "%.*e", p - 1, d);
-    double back = strtod(s, NULL);
-    if (single ? (float)back == (float)d : back == d) break;
-  }
-  int e = atoi(strchr(s, 'e') + 1);
-  if (e >= -5 && e < 17) {
-    if (e == -5) return APXStringASCII(s, (NSUInteger)snprintf(s, sizeof s, "%.*g", p, d));
-    snprintf(s, sizeof s, "%.*f", MAX(p - 1 - e, 0), d);
-  } else {
-    snprintf(s, sizeof s, "%.*g", p, d);
-  }
-  return APXStringASCII(s, strlen(s));
+  return APXStringASCII(s, (NSUInteger)snprintf(s, sizeof s, "%.*g", digits, d));
 }
-NSString *APXDoubleString(double d) { return real_string(d, 15, 17, NO); }
+NSString *APXDoubleString(double d) {
+  char s[40];
+  for (int digits = 15; digits < 17; digits++) {
+    snprintf(s, sizeof s, "%.*g", digits, d);
+    if (strtod(s, NULL) == d) return real_string(d, digits);
+  }
+  return real_string(d, 17);
+}
 
 static __NSCFNumber *make_number(char type, long long i, double d) {
   static __NSCFSmallNumber *small[2][272];
@@ -407,7 +400,7 @@ SUBCLASS(UnsignedInteger, NSUInteger) SUBCLASS(Float, float) SUBCLASS(Double, do
 - (NSString *)descriptionWithLocale:(id)locale {
   Num r = read_number(self);
   char s[32];
-  if (r.kind == 'd') return *[self objCType] == 'f' ? real_string(r.d, 6, 9, YES) : APXDoubleString(r.d);
+  if (r.kind == 'd') return real_string(r.d, *[self objCType] == 'f' ? 7 : 16);
   int n = r.kind == 'Q' ? snprintf(s, sizeof s, "%llu", r.u) : snprintf(s, sizeof s, "%lld", r.i);
   return APXStringASCII(s, (NSUInteger)n);
 }

@@ -411,8 +411,6 @@ static NSArray *half(NSDictionary *d, BOOL values) {
     APXBufStr(&b, APXNestedDescription(k, locale, level + 1));
     APXBufAscii(&b, " = ", 3);
     id v = [self objectForKey:k];
-    if ([v isKindOfClass:[NSArray class]] || [v isKindOfClass:[NSDictionary class]] || [v isKindOfClass:[NSSet class]])
-      APXBufAscii(&b, "    ", 0);
     APXBufStr(&b, APXNestedDescription(v, locale, level + 1));
     APXBufAscii(&b, ";\n", 2);
   }
@@ -498,29 +496,18 @@ static NSArray *half(NSDictionary *d, BOOL values) {
 static BOOL plain(const APXStr *s) {
   for (NSUInteger i = 0; i < s->n; i++) {
     unichar c = APXAt(s, i);
-    if (!((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && c != '_' && c != '$' && c != '/' && c != ':' &&
-        c != '.') return NO;
+    if (!((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9')) return NO;
   }
   return s->n > 0;
 }
 NSString *APXNestedDescription(id o, id locale, NSUInteger level) {
-  if ([o isKindOfClass:[NSArray class]] || [o isKindOfClass:[NSDictionary class]]) {
-    NSString *s = [o descriptionWithLocale:locale indent:level];
-    return [s substringFromIndex:level * 4];  // the first line follows what is already on it
-  }
+  // With its own indentation, though it follows something on the line: "key =     {", as on iOS.
+  if ([o isKindOfClass:[NSArray class]] || [o isKindOfClass:[NSDictionary class]]) return [o descriptionWithLocale:locale indent:level];
   NSString *text = [o respondsToSelector:@selector(descriptionWithLocale:)] && locale ? [o descriptionWithLocale:locale]
                                                                                      : [o description];
-  if ([o isKindOfClass:[NSNumber class]]) {
-    APXStr n = APXStrOpen(text);
-    BOOL bare = plain(&n) && !strchr([text UTF8String], '.');
-    APXStrClose(&n);
-    if (bare) return text;
-  }
   APXStr s = APXStrOpen(text);
   if (plain(&s)) { APXStrClose(&s); return text; }
   APXBuf b = {0};
-  BOOL quoted = [o isKindOfClass:[NSString class]] || [o isKindOfClass:[NSNumber class]] || !([text hasPrefix:@"<"]);
-  if (!quoted && s.n) { APXStrClose(&s); return [NSString stringWithFormat:@"\"%@\"", text]; }
   APXBufAscii(&b, "\"", 1);
   for (NSUInteger i = 0; i < s.n; i++) {
     unichar c = APXAt(&s, i);

@@ -253,3 +253,51 @@ void CheckAttributed(void) {
   EQ(Raises(^{ [s addAttribute:@"k" value:@1 range:NSMakeRange(10, 99)]; }), NSRangeException);
   EQ(Raises(^{ (void)[[NSAttributedString alloc] initWithString:(NSString *_Nonnull)nil]; }), NSInvalidArgumentException);
 }
+
+void CheckScanner(void) {
+  NSScanner *s = [NSScanner scannerWithString:@"  42 apples, -7.5e2 pears; 0xFF end"];
+  int i = 0;
+  double d = 0;
+  unsigned x = 0;
+  NSString *t = nil;
+  OK([s scanInt:&i] && i == 42);
+  EQN(s.scanLocation, 4);
+  OK(![s scanInt:&i]);
+  OK([s scanUpToString:@"," intoString:&t]);
+  EQ(t, @"apples");
+  OK([s scanString:@"," intoString:NULL]);
+  OK([s scanDouble:&d] && d == -750);
+  OK(![s scanString:@"apples" intoString:&t]);
+  OK([s scanString:@"PEARS" intoString:&t]);  // case does not matter unless asked for
+  EQ(t, @"pears");
+  OK([s scanUpToCharactersFromSet:NSCharacterSet.decimalDigitCharacterSet intoString:&t]);
+  EQ(t, @"; ");
+  OK([s scanHexInt:&x] && x == 255);
+  OK(!s.atEnd);
+  OK([s scanCharactersFromSet:NSCharacterSet.letterCharacterSet intoString:&t] && s.atEnd);
+  EQ(t, @"end");
+
+  s = [NSScanner scannerWithString:@"99999999999999999999 -99999999999999999999 7 8"];
+  NSInteger n = 0;
+  OK([s scanInteger:&n] && n == NSIntegerMax);
+  OK([s scanInteger:&n] && n == NSIntegerMin);
+  OK([s scanInt:NULL] && [s scanInt:&i] && i == 8 && s.atEnd && ![s scanInt:&i]);
+  s = [NSScanner scannerWithString:@"a b"];
+  s.charactersToBeSkipped = nil;
+  s.caseSensitive = YES;
+  OK(![s scanString:@"A" intoString:NULL] && [s scanString:@"a" intoString:NULL] && ![s scanString:@"b" intoString:NULL]);
+  OK([s scanString:@" b" intoString:NULL]);
+  s = [NSScanner scannerWithString:@"3,25 .5 1. x"];
+  s.locale = Locale(@"de_DE");
+  OK([s scanDouble:&d] && d == 3.25);
+  s.locale = nil;
+  OK([s scanDouble:&d] && d == 0.5);
+  OK([s scanDouble:&d] && d == 1);
+  OK(![s scanDouble:&d]);
+  OK([s scanUpToString:@"nowhere" intoString:&t] && s.atEnd);
+  EQ(t, @"x");
+  NSDecimal dec;
+  OK([[NSScanner scannerWithString:@"12345678901234567890.12"] scanDecimal:&dec]);
+  EQ([NSDecimalNumber decimalNumberWithDecimal:dec].stringValue, @"12345678901234567890.12");
+  EQ(Raises(^{ s.scanLocation = 100; }), NSRangeException);
+}
