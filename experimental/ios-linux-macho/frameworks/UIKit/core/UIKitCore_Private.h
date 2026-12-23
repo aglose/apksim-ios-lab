@@ -83,7 +83,6 @@ extern UIInterfaceOrientation ApxOrientation;
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
 const char *ApxScreenDeviceName(void);
-BOOL ApxTraitsHasStyleOverride(void);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
 
@@ -202,5 +201,5 @@ NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of i
 char *ApxControlCommand(const char *raw, int argc, char **argv);
 char *ApxNodes(int tree, int all, int ids);
 char *ApxViewTree(void);
-char *ApxTapText(NSString *text);
+BOOL ApxFindText(NSString *text, CGPoint *at);  // device pixels to tap; scrolls it into view
 #endif
