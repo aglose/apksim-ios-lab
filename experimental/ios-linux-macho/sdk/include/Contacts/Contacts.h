@@ -23,12 +23,26 @@ typedef NS_ENUM(NSInteger, CNContactType) { CNContactTypePerson, CNContactTypeOr
 @end
 @interface NSString (Contacts) <CNKeyDescriptor>
 @end
-FOUNDATION_EXPORT NSString *const CNContactIdentifierKey, *const CNContactNamePrefixKey, *const CNContactGivenNameKey,
-    *const CNContactMiddleNameKey, *const CNContactFamilyNameKey, *const CNContactNameSuffixKey, *const CNContactNicknameKey,
-    *const CNContactOrganizationNameKey, *const CNContactDepartmentNameKey, *const CNContactJobTitleKey, *const CNContactBirthdayKey,
-    *const CNContactNoteKey, *const CNContactImageDataKey, *const CNContactThumbnailImageDataKey, *const CNContactImageDataAvailableKey,
-    *const CNContactTypeKey, *const CNContactPhoneNumbersKey, *const CNContactEmailAddressesKey, *const CNContactPostalAddressesKey,
-    *const CNContactUrlAddressesKey;
+FOUNDATION_EXPORT NSString *const CNContactIdentifierKey,
+    *const CNContactNamePrefixKey,
+        *const CNContactGivenNameKey,
+            *const CNContactMiddleNameKey,
+                *const CNContactFamilyNameKey,
+                    *const CNContactNameSuffixKey,
+                        *const CNContactNicknameKey,
+                            *const CNContactOrganizationNameKey,
+                                *const CNContactDepartmentNameKey,
+                                    *const CNContactJobTitleKey,
+                                        *const CNContactBirthdayKey,
+                                            *const CNContactNoteKey,
+                                                *const CNContactImageDataKey,
+                                                    *const CNContactThumbnailImageDataKey,
+                                                        *const CNContactImageDataAvailableKey,
+                                                            *const CNContactTypeKey,
+                                                                *const CNContactPhoneNumbersKey,
+                                                                    *const CNContactEmailAddressesKey,
+                                                                        *const CNContactPostalAddressesKey,
+                                                                            *const CNContactUrlAddressesKey;
 FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabelOther, *const CNLabelPhoneNumberiPhone,
     *const CNLabelPhoneNumberMobile, *const CNLabelPhoneNumberMain;
 @interface CNLabeledValue<ValueType> : NSObject <NSCopying>
@@ -59,8 +73,8 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 }
 @property (copy, nonatomic, readonly) NSString *identifier;
 @property (nonatomic, readonly) CNContactType contactType;
-@property (copy, nonatomic, readonly) NSString *namePrefix, *givenName, *middleName, *familyName, *nameSuffix, *nickname,
-    *organizationName, *departmentName, *jobTitle, *note;
+@property (copy, nonatomic, readonly) NSString *namePrefix, *givenName, *middleName, *familyName, *nameSuffix,
+    *nickname, *organizationName, *departmentName, *jobTitle, *note;
 @property (copy, nonatomic, readonly, nullable) NSData *imageData;
 @property (copy, nonatomic, readonly, nullable) NSData *thumbnailImageData;
 @property (nonatomic, readonly) BOOL imageDataAvailable;
@@ -76,8 +90,8 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 @end
 @interface CNMutableContact : CNContact
 @property (nonatomic) CNContactType contactType;
-@property (copy, nonatomic) NSString *namePrefix, *givenName, *middleName, *familyName, *nameSuffix, *nickname, *organizationName,
-    *departmentName, *jobTitle, *note;
+@property (copy, nonatomic) NSString *namePrefix, *givenName, *middleName, *familyName, *nameSuffix, *nickname,
+    *organizationName, *departmentName, *jobTitle, *note;
 @property (copy, nonatomic, nullable) NSData *imageData;
 @property (copy, nonatomic) NSArray<CNLabeledValue<CNPhoneNumber *> *> *phoneNumbers;
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
@@ -85,7 +99,10 @@ FOUNDATION_EXPORT NSString *const CNLabelHome, *const CNLabelWork, *const CNLabe
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
 @property (copy, nonatomic, nullable) NSDateComponents *birthday;
 @end
-typedef NS_ENUM(NSInteger, CNContactFormatterStyle) { CNContactFormatterStyleFullName, CNContactFormatterStylePhoneticFullName };
+typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
+  CNContactFormatterStyleFullName,
+  CNContactFormatterStylePhoneticFullName
+};
 @interface CNContactFormatter : NSFormatter
 + (id<CNKeyDescriptor>)descriptorForRequiredKeysForStyle:(CNContactFormatterStyle)style;
 + (nullable NSString *)stringFromContact:(CNContact *)contact style:(CNContactFormatterStyle)style;

@@ -39,7 +39,8 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
 
 // Fills the view of a controller that stands for a part of the system: a bar with a title and a button on the left, and
 // below it `content`, or a text in the middle.
-void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text, void (^press)(void));
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
+                    void (^press)(void));
 // Dismisses it if it is presented.
 void ApxDismiss(UIViewController *vc);
 

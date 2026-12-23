@@ -2,7 +2,8 @@
 #define APX_PHOTOS_H
 #import <CoreLocation/CoreLocation.h>
 #import <UIKit/UIKit.h>
-// A photo library with nothing in it: the permission is asked for as on a phone, then there are no assets, and changes fail.
+// A photo library with nothing in it: the permission is asked for as on a phone, then there are no assets, and changes
+// fail.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const PHPhotosErrorDomain;
 typedef NS_ENUM(NSInteger, PHPhotosError) {
@@ -27,7 +28,10 @@ typedef NS_ENUM(NSInteger, PHAssetMediaType) {
   PHAssetMediaTypeVideo = 2,
   PHAssetMediaTypeAudio = 3,
 };
-typedef NS_ENUM(NSInteger, PHAssetCollectionType) { PHAssetCollectionTypeAlbum = 1, PHAssetCollectionTypeSmartAlbum = 2 };
+typedef NS_ENUM(NSInteger, PHAssetCollectionType) {
+  PHAssetCollectionTypeAlbum = 1,
+  PHAssetCollectionTypeSmartAlbum = 2
+};
 typedef NS_ENUM(NSInteger, PHAssetCollectionSubtype) {
   PHAssetCollectionSubtypeAlbumRegular = 2,
   PHAssetCollectionSubtypeSmartAlbumGeneric = 200,
@@ -80,7 +84,8 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @property (nonatomic, readonly) NSTimeInterval duration;
 @property (nonatomic, readonly, getter=isFavorite) BOOL favorite;
 + (PHFetchResult<PHAsset *> *)fetchAssetsWithOptions:(nullable PHFetchOptions *)options;
-+ (PHFetchResult<PHAsset *> *)fetchAssetsWithMediaType:(PHAssetMediaType)mediaType options:(nullable PHFetchOptions *)options;
++ (PHFetchResult<PHAsset *> *)fetchAssetsWithMediaType:(PHAssetMediaType)mediaType
+                                               options:(nullable PHFetchOptions *)options;
 + (PHFetchResult<PHAsset *> *)fetchAssetsWithLocalIdentifiers:(NSArray<NSString *> *)identifiers
                                                        options:(nullable PHFetchOptions *)options;
 @end
@@ -95,7 +100,8 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
                                                               options:(nullable PHFetchOptions *)options;
 @end
 @interface PHAsset (Collections)
-+ (PHFetchResult<PHAsset *> *)fetchAssetsInAssetCollection:(PHAssetCollection *)collection options:(nullable PHFetchOptions *)options;
++ (PHFetchResult<PHAsset *> *)fetchAssetsInAssetCollection:(PHAssetCollection *)collection
+                                                   options:(nullable PHFetchOptions *)options;
 @end
 @interface PHObjectPlaceholder : PHObject
 @end
@@ -113,7 +119,8 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @interface PHPhotoLibrary : NSObject
 + (PHPhotoLibrary *)sharedPhotoLibrary;
 + (PHAuthorizationStatus)authorizationStatusForAccessLevel:(PHAccessLevel)accessLevel;
-+ (void)requestAuthorizationForAccessLevel:(PHAccessLevel)accessLevel handler:(void (^)(PHAuthorizationStatus status))handler;
++ (void)requestAuthorizationForAccessLevel:(PHAccessLevel)accessLevel
+                                   handler:(void (^)(PHAuthorizationStatus status))handler;
 + (PHAuthorizationStatus)authorizationStatus;
 + (void)requestAuthorization:(void (^)(PHAuthorizationStatus status))handler;
 - (void)performChanges:(dispatch_block_t)changeBlock
@@ -139,7 +146,8 @@ FOUNDATION_EXPORT NSString *const PHImageErrorKey, *const PHImageResultIsDegrade
                               targetSize:(CGSize)targetSize
                              contentMode:(PHImageContentMode)contentMode
                                  options:(nullable PHImageRequestOptions *)options
-                           resultHandler:(void (^)(UIImage *_Nullable result, NSDictionary *_Nullable info))resultHandler;
+                           resultHandler:
+                               (void (^)(UIImage *_Nullable result, NSDictionary *_Nullable info))resultHandler;
 - (void)cancelImageRequest:(PHImageRequestID)requestID;
 @end
 @interface PHCachingImageManager : PHImageManager

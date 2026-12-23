@@ -3,9 +3,14 @@
 #import <Foundation/Foundation.h>
 // A phone without a SIM card.
 NS_ASSUME_NONNULL_BEGIN
-FOUNDATION_EXPORT NSString *const CTRadioAccessTechnologyGPRS, *const CTRadioAccessTechnologyEdge, *const CTRadioAccessTechnologyWCDMA,
-    *const CTRadioAccessTechnologyHSDPA, *const CTRadioAccessTechnologyHSUPA, *const CTRadioAccessTechnologyCDMA1x,
-    *const CTRadioAccessTechnologyLTE, *const CTRadioAccessTechnologyNR, *const CTRadioAccessTechnologyNRNSA;
+FOUNDATION_EXPORT NSString *const CTRadioAccessTechnologyGPRS,
+    *const CTRadioAccessTechnologyEdge, *const CTRadioAccessTechnologyWCDMA,
+                                            *const CTRadioAccessTechnologyHSDPA,
+                                                *const CTRadioAccessTechnologyHSUPA,
+                                                    *const CTRadioAccessTechnologyCDMA1x,
+                                                        *const CTRadioAccessTechnologyLTE,
+                                                            *const CTRadioAccessTechnologyNR,
+                                                                *const CTRadioAccessTechnologyNRNSA;
 FOUNDATION_EXPORT NSNotificationName const CTServiceRadioAccessTechnologyDidChangeNotification;
 @interface CTCarrier : NSObject
 @property (nonatomic, readonly, nullable) NSString *carrierName;

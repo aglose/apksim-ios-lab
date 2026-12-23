@@ -2,13 +2,16 @@
 #import <CoreData/CoreData.h>
 #import "ApxSystem_Private.h"
 
-NSString *const NSSQLiteStoreType = @"SQLite", *const NSBinaryStoreType = @"Binary", *const NSInMemoryStoreType = @"InMemory";
+NSString *const NSSQLiteStoreType = @"SQLite", *const NSBinaryStoreType = @"Binary",
+                *const NSInMemoryStoreType = @"InMemory";
 NSString *const NSMigratePersistentStoresAutomaticallyOption = @"NSMigratePersistentStoresAutomaticallyOption",
          *const NSInferMappingModelAutomaticallyOption = @"NSInferMappingModelAutomaticallyOption";
 NSNotificationName const NSManagedObjectContextDidSaveNotification = @"NSManagingContextDidSaveChangesNotification",
                          NSManagedObjectContextWillSaveNotification = @"NSManagedObjectContextWillSaveNotification",
-                         NSManagedObjectContextObjectsDidChangeNotification = @"NSObjectsChangedInManagingContextNotification";
-NSString *const NSInsertedObjectsKey = @"inserted", *const NSUpdatedObjectsKey = @"updated", *const NSDeletedObjectsKey = @"deleted";
+                         NSManagedObjectContextObjectsDidChangeNotification =
+                             @"NSObjectsChangedInManagingContextNotification";
+NSString *const NSInsertedObjectsKey = @"inserted", *const NSUpdatedObjectsKey = @"updated",
+                *const NSDeletedObjectsKey = @"deleted";
 id NSErrorMergePolicy = @"error", NSMergeByPropertyObjectTrumpMergePolicy = @"mergeByPropertyObjectTrump",
    NSMergeByPropertyStoreTrumpMergePolicy = @"mergeByPropertyStoreTrump", NSOverwriteMergePolicy = @"overwrite",
    NSRollbackMergePolicy = @"rollback";
@@ -29,7 +32,8 @@ static BOOL refuse(NSError **error) {
   missing();
   return nil;
 }
-+ (NSManagedObject *)insertNewObjectForEntityForName:(NSString *)name inManagedObjectContext:(NSManagedObjectContext *)context {
++ (NSManagedObject *)insertNewObjectForEntityForName:(NSString *)name
+                              inManagedObjectContext:(NSManagedObjectContext *)context {
   missing();
   [NSException raise:NSInternalInconsistencyException
               format:@"+entityForName: could not locate an entity named '%@' in this model.", name];
@@ -144,12 +148,14 @@ static BOOL refuse(NSError **error) {
   return [[self alloc] initWithName:name managedObjectModel:model];
 }
 + (NSURL *)defaultDirectoryURL {
-  NSString *path = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+  NSString *path =
+      NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
   return [NSURL fileURLWithPath:path isDirectory:YES];
 }
 - (instancetype)initWithName:(NSString *)name {
   NSURL *url = [NSBundle.mainBundle URLForResource:name withExtension:@"momd"];
-  return [self initWithName:name managedObjectModel:url ? [[NSManagedObjectModel alloc] initWithContentsOfURL:url] : [NSManagedObjectModel new]];
+  return [self initWithName:name managedObjectModel:url ? [[NSManagedObjectModel alloc] initWithContentsOfURL:url]
+                                                        : [NSManagedObjectModel new]];
 }
 - (instancetype)initWithName:(NSString *)name managedObjectModel:(NSManagedObjectModel *)model {
   if ((self = [super init])) {
@@ -158,7 +164,8 @@ static BOOL refuse(NSError **error) {
     _persistentStoreCoordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
     _viewContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
     _viewContext.persistentStoreCoordinator = _persistentStoreCoordinator;
-    NSURL *url = [[NSPersistentContainer defaultDirectoryURL] URLByAppendingPathComponent:[name stringByAppendingString:@".sqlite"]];
+    NSURL *url = [[NSPersistentContainer defaultDirectoryURL]
+        URLByAppendingPathComponent:[name stringByAppendingString:@".sqlite"]];
     _persistentStoreDescriptions = @[ [NSPersistentStoreDescription persistentStoreDescriptionWithURL:url] ];
   }
   return self;
@@ -194,7 +201,8 @@ static BOOL refuse(NSError **error) {
 - (BOOL)performFetch:(NSError **)error { return refuse(error); }
 - (NSArray *)fetchedObjects { return nil; }
 - (id)objectAtIndexPath:(NSIndexPath *)path {
-  [NSException raise:NSInvalidArgumentException format:@"no object at index %ld in section at index %ld", (long)path.row, (long)path.section];
+  [NSException raise:NSInvalidArgumentException
+              format:@"no object at index %ld in section at index %ld", (long)path.row, (long)path.section];
   return nil;
 }
 - (NSIndexPath *)indexPathForObject:(id)object { return nil; }
