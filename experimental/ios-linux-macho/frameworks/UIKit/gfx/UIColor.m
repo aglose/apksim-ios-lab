@@ -3,6 +3,7 @@
 #import <UIKit/UIImage.h>
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
+#import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
 
@@ -83,8 +84,7 @@ typedef UIColor * (^Provider)(UITraitCollection *);
 + (UIColor *)colorWithDynamicProvider:(Provider)provider { return [[self alloc] initWithDynamicProvider:provider]; }
 + (UIColor *)colorNamed:(NSString *)name { return [self colorNamed:name inBundle:nil compatibleWithTraitCollection:nil]; }
 + (UIColor *)colorNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits {
-  apx_gap("+[UIColor colorNamed:]: asset catalogs (Assets.car)");
-  return nil;
+  return apx_catalog_color(name, bundle, traits);
 }
 
 // ---- Dynamic colours ----

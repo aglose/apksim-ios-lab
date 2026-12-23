@@ -4,6 +4,7 @@
 #import <UIKit/UITraitCollection.h>
 #import "CoreGraphics/CGPrivate.h"
 #import "ImageIO/ImageIO_Private.h"
+#import "Resources_Private.h"
 #include "apx.h"
 #include <math.h>
 
@@ -107,10 +108,12 @@ static NSString *variant(NSString *path) {
 
 + (UIImage *)imageNamed:(NSString *)name { return [self imageNamed:name inBundle:nil withConfiguration:nil]; }
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits {
-  return [self imageNamed:name inBundle:bundle withConfiguration:nil];
+  return apx_catalog_image(name, bundle, traits) ?: [self imageNamed:name inBundle:bundle withConfiguration:nil];
 }
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle withConfiguration:(UIImageConfiguration *)configuration {
   if (!name.length) return nil;
+  UIImage *compiled = apx_catalog_image(name, bundle, nil);
+  if (compiled) return compiled;
   NSString *folder = (bundle ?: [NSBundle mainBundle]).resourcePath;
   if (!folder) return nil;
   NSString *path = [folder stringByAppendingPathComponent:name];
@@ -124,11 +127,7 @@ static NSString *variant(NSString *path) {
   NSString *file = variant(path);
   UIImage *image = nil;
   if (file) image = [[UIImage alloc] initWithData:[NSData dataWithContentsOfFile:file] scale:scale_in_name(file)];
-  if (!image) {
-    if ([[NSFileManager defaultManager] fileExistsAtPath:[folder stringByAppendingPathComponent:@"Assets.car"]])
-      apx_gap([NSString stringWithFormat:@"+[UIImage imageNamed:]: \"%@\" is not a file, and Assets.car is not read", name].UTF8String);
-    return nil;
-  }
+  if (!image) return nil;
   @synchronized(cache) { cache[path] = image; }
   return image;
 }
