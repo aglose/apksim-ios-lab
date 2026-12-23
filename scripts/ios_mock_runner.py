@@ -1140,9 +1140,9 @@ class MockIosRunner:
 
             # Screenshots & UI hierarchy
             if verb == "shot":
-                rest = parts[1:]
-                if rest and rest[0] == "--display":
-                    rest = rest[1:]
+                rest = stripped.split(None, 1)[1:]
+                if rest and parts[1] == "--display":
+                    rest = rest[0].split(None, 1)[1:]
                 if not rest:
                     return "error: usage: shot [--display] FILE.png"
                 out_path = rest[0]

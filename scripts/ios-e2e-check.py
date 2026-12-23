@@ -212,8 +212,11 @@ def test_direct_runner(tmp, sim_zip):
             check(data == b"", "HTTP/CSRF guard closes silently with 0 bytes")
 
         # Drive commands via scripts/drive.py
-        shot_path = os.path.join(tmp, "shot.png")
-        vt_path = os.path.join(tmp, "viewtree.txt")
+        # An installed release keeps its state in a folder with a space (~/Library/Application Support/apksim).
+        out_dir = os.path.join(tmp, "Application Support")
+        os.makedirs(out_dir)
+        shot_path = os.path.join(out_dir, "shot.png")
+        vt_path = os.path.join(out_dir, "viewtree.txt")
         rc, out, err = run_drive(
             port,
             "ping",
@@ -240,7 +243,7 @@ def test_direct_runner(tmp, sim_zip):
             "logcat on",
             "network 3g",
             "settle",
-            f"shot {shot_path}",
+            f"shot --display {shot_path}",
         )
         check(rc == 0, f"drive.py exited 0 (stderr={err.strip()!r})")
         check("ping -> pong" in out, "drive.py ping -> pong")
@@ -263,7 +266,7 @@ def test_direct_runner(tmp, sim_zip):
         check((pw, ph) == (1206, 2622), f"shot PNG dimensions match iphone-16-pro ({pw}x{ph})")
 
         # Export-data / import-data round-trip + zip-slip rejection
-        export_zip = os.path.join(tmp, "exported-data.zip")
+        export_zip = os.path.join(out_dir, "exported-data.zip")
         r_exp = send_ctl(port, f"export-data {export_zip}")
         check(r_exp.startswith("ok ") and os.path.isfile(export_zip), f"export-data packed container ({r_exp})")
         with zipfile.ZipFile(export_zip) as zf:

@@ -2961,6 +2961,19 @@ static NSString *payload_after_verb(const char *raw_line, const char *verb) {
   return [NSString stringWithUTF8String:p] ?: @"";
 }
 
+// The path a command names: the rest of its line, as the state folder of an installed release has a space in it
+// (~/Library/Application Support/apksim). `shot` can have an option before it.
+static NSString *path_arg(const char *raw_line) {
+  const char *p = raw_line + strcspn(raw_line, " \t");
+  p += strspn(p, " \t");
+  size_t word = strcspn(p, " \t");
+  if ((word == 9 && strncmp(p, "--display", 9) == 0) || (word == 6 && strncmp(p, "--skin", 6) == 0)) {
+    p += word;
+    p += strspn(p, " \t");
+  }
+  return [NSString stringWithUTF8String:p] ?: @"";
+}
+
 // One coordinate, which may be followed by the comma of a "LAT,LNG" pair.
 static BOOL parse_coordinate(const char *text, double limit, double *out) {
   char *end = NULL;
@@ -3152,13 +3165,11 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "shot") == 0) {
-      if (argc < 2) {
+      NSString *path = path_arg(raw_line);
+      if (path.length == 0) {
         write_reply(@"error: shot FILE.png", reply_buf, reply_cap, heap_reply);
         return 0;
       }
-      // Accept optional `--display` / `--skin` flag before FILE.png.
-      const char *fileArg = argv[argc - 1];
-      NSString *path = [NSString stringWithUTF8String:fileArg];
       NSError *err = nil;
       if (apksim_shim_capture_shot(path, &err)) {
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);
@@ -3175,7 +3186,7 @@ int apksim_shim_controls_handle(void *ctx,
     }
 
     if (strcmp(verb, "viewtree") == 0) {
-      NSString *file = (argc >= 2) ? [NSString stringWithUTF8String:argv[1]] : nil;
+      NSString *file = (argc >= 2) ? path_arg(raw_line) : nil;
       write_reply(apksim_shim_tree_viewtree(file), reply_buf, reply_cap, heap_reply);
       return 0;
     }
@@ -3963,7 +3974,8 @@ int apksim_shim_controls_handle(void *ctx,
       }
       uint64_t bytes = 0;
       char errBuf[256] = {0};
-      if (apksim_pack_container(dataDir.fileSystemRepresentation, argv[1], &bytes, errBuf, sizeof(errBuf))) {
+      NSString *path = path_arg(raw_line);
+      if (apksim_pack_container(dataDir.fileSystemRepresentation, path.UTF8String, &bytes, errBuf, sizeof(errBuf))) {
         write_reply([NSString stringWithFormat:@"ok %llu", (unsigned long long)bytes],
                     reply_buf, reply_cap, heap_reply);
       } else {
@@ -3986,9 +3998,10 @@ int apksim_shim_controls_handle(void *ctx,
         return 0;
       }
       char errBuf[256] = {0};
+      NSString *path = path_arg(raw_line);
       // A SecItem write that read the plist before the import and saves after it would put the old records back.
       os_unfair_lock_lock(&gKcLock);
-      BOOL unpacked = apksim_unpack_container(argv[1], dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf));
+      BOOL unpacked = apksim_unpack_container(path.UTF8String, dataDir.fileSystemRepresentation, errBuf, sizeof(errBuf));
       os_unfair_lock_unlock(&gKcLock);
       if (unpacked) {
         write_reply(@"ok", reply_buf, reply_cap, heap_reply);

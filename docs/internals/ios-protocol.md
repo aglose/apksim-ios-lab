@@ -57,6 +57,8 @@ Remove `<STATE>/tmp/<PID>/` on clean exit.
 - **Line framing:**
   - UTF-8, `\n`-terminated (strip optional `\r`).
   - Commands are whitespace-delimited tokens (except payload commands like `type TEXT`, `tap-text TEXT`, `clipboard set TEXT`, `quit WHY...` which take the remainder of the line).
+  - A path is the remainder of its line too (`shot`, `viewtree`, `export-data`, `import-data`, `pick`, `camera image`,
+    `network ca`), as the state folder of an installed release has a space in it (`~/Library/Application Support/apksim`).
   - **Every command produces exactly one `\n`-terminated reply line**, in strict FIFO order on pipelined connections. Any internal `\r`/`\n` in a reply MUST be collapsed to `; ` (`Control.oneLine`).
   - Errors reply `error: <reason>` and keep the connection open.
   - A command line holds at most 256 KB (`APKSIM_MAX_LINE_LEN`). A longer one is dropped up to its newline and answered

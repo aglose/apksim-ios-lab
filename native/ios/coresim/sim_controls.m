@@ -70,6 +70,19 @@ static const char *rest_after_two(const char *raw_line, const char *w1, const ch
   return p;
 }
 
+// The path a command names: the rest of its line, as the state folder of an installed release has a space in it
+// (~/Library/Application Support/apksim). `shot` can have an option before it.
+static const char *path_arg(const char *raw_line) {
+  const char *p = raw_line + strcspn(raw_line, " \t");
+  p += strspn(p, " \t");
+  size_t word = strcspn(p, " \t");
+  if ((word == 9 && strncmp(p, "--display", 9) == 0) || (word == 6 && strncmp(p, "--skin", 6) == 0)) {
+    p += word;
+    p += strspn(p, " \t");
+  }
+  return p;
+}
+
 // ---- Simulator & App Footprint Measurement ----
 
 static long pid_footprint_bytes(pid_t pid) {
@@ -706,13 +719,8 @@ static int handle_command_locked(ApksimSimControls *c,
 
   // ---- Screenshots & UI hierarchy ----
   if (strcmp(cmd, "shot") == 0) {
-    const char *path = NULL;
-    if (argc >= 3 && (strcmp(argv[1], "--display") == 0 || strcmp(argv[1], "--skin") == 0)) {
-      path = argv[2];
-    } else if (argc >= 2) {
-      path = argv[1];
-    }
-    if (!path || !path[0]) {
+    const char *path = path_arg(raw_line);
+    if (!path[0]) {
       snprintf(reply_buf, reply_cap, "error: usage: shot [--display] FILE.png");
       return 0;
     }
@@ -754,10 +762,11 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     if (argc >= 2) {
-      FILE *f = fopen(argv[1], "wb");
+      const char *path = path_arg(raw_line);
+      FILE *f = fopen(path, "wb");
       if (!f) {
         free(tree);
-        snprintf(reply_buf, reply_cap, "error: cannot write %s: %s", argv[1], strerror(errno));
+        snprintf(reply_buf, reply_cap, "error: cannot write %s: %s", path, strerror(errno));
         return 0;
       }
       size_t len = strlen(tree);
@@ -768,7 +777,7 @@ static int handle_command_locked(ApksimSimControls *c,
         if (tree[i] == '\n') lines++;
       }
       free(tree);
-      snprintf(reply_buf, reply_cap, "ok, %zu lines in %s", lines, argv[1]);
+      snprintf(reply_buf, reply_cap, "ok, %zu lines in %s", lines, path);
       return 0;
     }
     *heap_reply = tree;
@@ -1134,7 +1143,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     if (strcmp(argv[1], "ca") == 0 && argc >= 3) {
       char err[256] = {0};
-      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", argv[2]);
+      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", rest_after_two(raw_line, "network", "ca"));
       if (!sim_pool_configure_network(c->pool, NULL, c->ca_cert_path, err, sizeof(err))) {
         snprintf(reply_buf, reply_cap, "error: %s", err);
       } else {
@@ -1169,7 +1178,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     uint64_t bytes = 0;
     char err[256] = {0};
-    if (!apksim_pack_container(container, argv[1], &bytes, err, sizeof(err))) {
+    if (!apksim_pack_container(container, path_arg(raw_line), &bytes, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
       snprintf(reply_buf, reply_cap, "ok %llu", (unsigned long long)bytes);
@@ -1189,7 +1198,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     (void)sim_pool_terminate_app(c->pool, c->app_info.bundle_id);
     char err[256] = {0};
-    bool unpacked = apksim_unpack_container(argv[1], container, err, sizeof(err));
+    bool unpacked = apksim_unpack_container(path_arg(raw_line), container, err, sizeof(err));
     char launch_err[256] = {0};
     bool launched = launch_app(c, NULL, launch_err, sizeof(launch_err));
     if (!unpacked) {
