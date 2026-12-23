@@ -5,6 +5,7 @@
 // Work it queues is done before the wait. NULL: none.
 void apx_loop_observe(void (*fn)(int waiting));
 unsigned apx_loop_main_blocks(void);  // how many blocks of GCD's main queue have run
+int apx_run_loop_pass(void);  // all that is ready now, without waiting; how many that were
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 FOUNDATION_EXPORT NSRunLoop *APXRunLoopOfThread(NSThread *t);
