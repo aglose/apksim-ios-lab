@@ -84,11 +84,11 @@ def check(app):
     app.cmd("swipe 400 1500 400 700 200")
     app.wait_for("the first load", lambda: events(0).count("more") == count + 1, 15)
     app.wait_for("row 23", lambda: top("Story 23") or app.cmd("swipe 400 1500 400 700 200") is None, 30)
-    app.wait_text("No more data", 30) if top("No more data") else None
-    app.wait_for("the end", lambda: top("No more data") or app.cmd("swipe 400 1500 400 500 200") is None, 30)
+    # The footer is there below the screen as well: a row is only there when it can be seen.
+    app.wait_for("the last row", lambda: top("Story 35") or app.cmd("swipe 400 1500 400 500 200") is None, 30)
+    app.wait_text("No more data")
     app.settle()
     app.shot("end")
-    app.expect(top("Story 35") is not None, "the last row")
     app.cmd("swipe 700 230 100 230 200")
     app.settle()
     app.tap_text("Nothing yet")

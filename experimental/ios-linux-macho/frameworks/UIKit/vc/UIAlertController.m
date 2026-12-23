@@ -10,6 +10,12 @@
   BOOL _checked;
   __weak UIAlertController *_controller;
 }
+// Inspectors such as FLEX look these up as properties.
+@property(nonatomic, strong) UIImage *image;
+@property(nonatomic, strong) UIColor *titleTextColor, *imageTintColor;
+@property(nonatomic, copy) NSString *keyCommandInput;
+@property(nonatomic, readonly, weak) UIAlertController *_alertController;
+@property(nonatomic, readonly) BOOL _isPreferred;
 @end
 @interface UIAlertController () {
  @public
@@ -17,6 +23,7 @@
   UIAlertAction *_chosen;
   void (^_choosing)(UIAlertAction *);
 }
+@property(nonatomic, strong) UIImage *image;  // private on iOS too
 - (UIAlertAction *)_apxCancelAction;
 - (void)_apxChoose:(UIAlertAction *)action;
 - (CGRect)_apxFrameIn:(UIView *)container;
@@ -41,6 +48,7 @@
   a->_image = _image;
   a->_titleTextAlignment = _titleTextAlignment;
   a->_checked = _checked;
+  a->_keyCommandInput = _keyCommandInput;
   return a;
 }
 - (void)setEnabled:(BOOL)enabled {
@@ -171,6 +179,10 @@ UIPresentationController *apx_alert_presentation(UIViewController *alert, UIView
   double _headHeight, _buttonsHeight;
 }
 @dynamic title;
+- (void)setImage:(UIImage *)image {
+  _image = image;
+  if (image) apx_gap("-[UIAlertController setImage:]: the picture is kept and not shown");
+}
 
 + (instancetype)alertControllerWithTitle:(NSString *)title
                                  message:(NSString *)message
