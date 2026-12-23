@@ -25,7 +25,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    # An Intel Mac: Xcode builds the same arm64 packages there, and GitHub had none of the arm64 Macs free for hours.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       TARGETS: ${{ inputs.targets || '15.0 17.0' }}
