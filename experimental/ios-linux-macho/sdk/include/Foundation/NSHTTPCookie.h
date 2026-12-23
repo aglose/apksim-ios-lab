@@ -3,6 +3,7 @@
 #include <Foundation/NSDate.h>
 #include <Foundation/NSDictionary.h>
 #include <Foundation/NSNotification.h>
+#include <Foundation/NSSortDescriptor.h>
 #include <Foundation/NSURL.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *NSHTTPCookiePropertyKey;
@@ -10,6 +11,9 @@ FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieName, NSHTTPCookieVa
     NSHTTPCookieVersion, NSHTTPCookieDomain, NSHTTPCookiePath, NSHTTPCookieSecure, NSHTTPCookieExpires,
     NSHTTPCookieComment, NSHTTPCookieCommentURL, NSHTTPCookieDiscard, NSHTTPCookieMaximumAge, NSHTTPCookiePort,
     NSHTTPCookieSameSitePolicy;
+typedef NSString *NSHTTPCookieStringPolicy;
+FOUNDATION_EXPORT NSHTTPCookieStringPolicy const NSHTTPCookieSameSiteLax, NSHTTPCookieSameSiteStrict;
+@class NSURLSessionTask;
 @interface NSHTTPCookie : NSObject
 - (nullable instancetype)initWithProperties:(NSDictionary<NSHTTPCookiePropertyKey, id> *)properties;
 + (nullable NSHTTPCookie *)cookieWithProperties:(NSDictionary<NSHTTPCookiePropertyKey, id> *)properties;
@@ -26,6 +30,10 @@ FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieName, NSHTTPCookieVa
 @property(readonly, copy) NSString *path;
 @property(readonly, getter=isSecure) BOOL secure;
 @property(readonly, getter=isHTTPOnly) BOOL HTTPOnly;
+@property(nullable, readonly, copy) NSString *comment;
+@property(nullable, readonly, copy) NSURL *commentURL;
+@property(nullable, readonly, copy) NSArray<NSNumber *> *portList;
+@property(nullable, readonly, copy) NSHTTPCookieStringPolicy sameSitePolicy;
 @end
 typedef NS_ENUM(NSUInteger, NSHTTPCookieAcceptPolicy) {
   NSHTTPCookieAcceptPolicyAlways,
@@ -43,6 +51,11 @@ typedef NS_ENUM(NSUInteger, NSHTTPCookieAcceptPolicy) {
              forURL:(nullable NSURL *)URL
     mainDocumentURL:(nullable NSURL *)mainDocumentURL;
 @property NSHTTPCookieAcceptPolicy cookieAcceptPolicy;
++ (NSHTTPCookieStorage *)sharedCookieStorageForGroupContainerIdentifier:(NSString *)identifier;
+- (NSArray<NSHTTPCookie *> *)sortedCookiesUsingDescriptors:(NSArray<NSSortDescriptor *> *)sortOrder;
+- (void)storeCookies:(NSArray<NSHTTPCookie *> *)cookies forTask:(NSURLSessionTask *)task;
+- (void)getCookiesForTask:(NSURLSessionTask *)task
+        completionHandler:(void (^)(NSArray<NSHTTPCookie *> *_Nullable cookies))completionHandler;
 @end
 FOUNDATION_EXPORT NSNotificationName const NSHTTPCookieManagerAcceptPolicyChangedNotification;
 FOUNDATION_EXPORT NSNotificationName const NSHTTPCookieManagerCookiesChangedNotification;

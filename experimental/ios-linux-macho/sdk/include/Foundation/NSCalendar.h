@@ -8,7 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NSString *NSCalendarIdentifier;
 FOUNDATION_EXPORT NSCalendarIdentifier const NSCalendarIdentifierGregorian, NSCalendarIdentifierBuddhist,
     NSCalendarIdentifierChinese, NSCalendarIdentifierHebrew, NSCalendarIdentifierISO8601, NSCalendarIdentifierIslamic,
-    NSCalendarIdentifierJapanese, NSCalendarIdentifierPersian;
+    NSCalendarIdentifierJapanese, NSCalendarIdentifierPersian, NSCalendarIdentifierCoptic,
+    NSCalendarIdentifierEthiopicAmeteMihret, NSCalendarIdentifierEthiopicAmeteAlem, NSCalendarIdentifierIndian,
+    NSCalendarIdentifierIslamicCivil, NSCalendarIdentifierRepublicOfChina, NSCalendarIdentifierIslamicTabular,
+    NSCalendarIdentifierIslamicUmmAlQura;
 #define NSGregorianCalendar NSCalendarIdentifierGregorian
 typedef NS_OPTIONS(NSUInteger, NSCalendarUnit) {
   NSCalendarUnitEra = 1UL << 1,
@@ -34,6 +37,11 @@ typedef NS_OPTIONS(NSUInteger, NSCalendarUnit) {
   NSMinuteCalendarUnit = NSCalendarUnitMinute,
   NSSecondCalendarUnit = NSCalendarUnitSecond,
   NSWeekdayCalendarUnit = NSCalendarUnitWeekday,
+  NSWeekCalendarUnit = 1UL << 8,
+  NSWeekdayOrdinalCalendarUnit = NSCalendarUnitWeekdayOrdinal,
+  NSEraCalendarUnit = NSCalendarUnitEra,
+  NSCalendarCalendarUnit = NSCalendarUnitCalendar,
+  NSTimeZoneCalendarUnit = NSCalendarUnitTimeZone,
 };
 typedef NS_OPTIONS(NSUInteger, NSCalendarOptions) {
   NSCalendarWrapComponents = (1UL << 0),
@@ -63,7 +71,8 @@ NS_ENUM(NSInteger) { NSDateComponentUndefined = NSIntegerMax, NSUndefinedDateCom
     *standaloneMonthSymbols, *shortStandaloneMonthSymbols, *veryShortStandaloneMonthSymbols;
 @property(readonly, copy) NSArray<NSString *> *weekdaySymbols, *shortWeekdaySymbols, *veryShortWeekdaySymbols,
     *standaloneWeekdaySymbols, *shortStandaloneWeekdaySymbols, *veryShortStandaloneWeekdaySymbols;
-@property(readonly, copy) NSArray<NSString *> *quarterSymbols, *shortQuarterSymbols;
+@property(readonly, copy) NSArray<NSString *> *quarterSymbols, *shortQuarterSymbols, *standaloneQuarterSymbols,
+    *shortStandaloneQuarterSymbols;
 @property(readonly, copy) NSString *AMSymbol, *PMSymbol;
 - (NSRange)minimumRangeOfUnit:(NSCalendarUnit)unit;
 - (NSRange)maximumRangeOfUnit:(NSCalendarUnit)unit;
@@ -87,6 +96,11 @@ NS_ENUM(NSInteger) { NSDateComponentUndefined = NSIntegerMax, NSUndefinedDateCom
          month:(nullable NSInteger *)monthValuePointer
            day:(nullable NSInteger *)dayValuePointer
       fromDate:(NSDate *)date;
+- (void)getEra:(nullable NSInteger *)eraValuePointer
+    yearForWeekOfYear:(nullable NSInteger *)yearValuePointer
+           weekOfYear:(nullable NSInteger *)weekValuePointer
+              weekday:(nullable NSInteger *)weekdayValuePointer
+             fromDate:(NSDate *)date;
 - (void)getHour:(nullable NSInteger *)hourValuePointer
          minute:(nullable NSInteger *)minuteValuePointer
          second:(nullable NSInteger *)secondValuePointer
@@ -101,6 +115,14 @@ NS_ENUM(NSInteger) { NSDateComponentUndefined = NSIntegerMax, NSUndefinedDateCom
                           minute:(NSInteger)minuteValue
                           second:(NSInteger)secondValue
                       nanosecond:(NSInteger)nanosecondValue;
+- (nullable NSDate *)dateWithEra:(NSInteger)eraValue
+               yearForWeekOfYear:(NSInteger)yearValue
+                      weekOfYear:(NSInteger)weekValue
+                         weekday:(NSInteger)weekdayValue
+                            hour:(NSInteger)hourValue
+                          minute:(NSInteger)minuteValue
+                          second:(NSInteger)secondValue
+                      nanosecond:(NSInteger)nanosecondValue;
 - (NSDate *)startOfDayForDate:(NSDate *)date;
 - (NSDateComponents *)componentsInTimeZone:(NSTimeZone *)timezone fromDate:(NSDate *)date;
 - (NSComparisonResult)compareDate:(NSDate *)date1 toDate:(NSDate *)date2 toUnitGranularity:(NSCalendarUnit)unit;
@@ -110,6 +132,13 @@ NS_ENUM(NSInteger) { NSDateComponentUndefined = NSIntegerMax, NSUndefinedDateCom
 - (BOOL)isDateInYesterday:(NSDate *)date;
 - (BOOL)isDateInTomorrow:(NSDate *)date;
 - (BOOL)isDateInWeekend:(NSDate *)date;
+- (BOOL)rangeOfWeekendStartDate:(NSDate *_Nullable *_Nullable)datep
+                       interval:(nullable NSTimeInterval *)tip
+                 containingDate:(NSDate *)date;
+- (BOOL)nextWeekendStartDate:(NSDate *_Nullable *_Nullable)datep
+                    interval:(nullable NSTimeInterval *)tip
+                     options:(NSCalendarOptions)options
+                   afterDate:(NSDate *)date;
 - (NSDateComponents *)components:(NSCalendarUnit)unitFlags
               fromDateComponents:(NSDateComponents *)startingDateComp
                 toDateComponents:(NSDateComponents *)resultDateComp
@@ -154,6 +183,8 @@ FOUNDATION_EXPORT NSNotificationName const NSCalendarDayChangedNotification;
     weekOfMonth, weekOfYear, yearForWeekOfYear;
 @property(getter=isLeapMonth) BOOL leapMonth;
 @property(nullable, readonly, copy) NSDate *date;
+- (NSInteger)week;
+- (void)setWeek:(NSInteger)v;
 - (void)setValue:(NSInteger)value forComponent:(NSCalendarUnit)unit;
 - (NSInteger)valueForComponent:(NSCalendarUnit)unit;
 @property(getter=isValidDate, readonly) BOOL validDate;

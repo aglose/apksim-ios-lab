@@ -75,6 +75,9 @@ void apx_run_loop_wake(void) {
   pthread_cond_signal(&main_cond);
   pthread_mutex_unlock(&main_lock);
 }
+// Run loop observers (frameworks/Foundation/ApxLoop.h): fn(1) before the main loop waits, fn(0) after.
+static void (*loop_observer)(int waiting);
+void apx_loop_observe(void (*fn)(int waiting)) { loop_observer = fn; }
 // Whether something is queued or a one-shot timer falls due within `horizon` seconds: `settle` waits for those.
 int apx_loop_pending(double horizon) {
   double limit = apx_now() + horizon;
@@ -89,6 +92,7 @@ static void run(apx_fn fn, void *ctx) {
   fn(ctx);
   objc_autoreleasePoolPop(pool);
 }
+static void observe(void *waiting) { if (loop_observer) loop_observer(waiting != NULL); }
 int apx_run_loop(double until, int once) {
   int handled = 0;
   pthread_mutex_lock(&main_lock);
@@ -130,8 +134,21 @@ int apx_run_loop(double until, int once) {
     if (handled != before) { if (apx_now() >= until) break; continue; }
     if (once && wakes != seen) break;
     if (apx_now() >= until) break;
+    if (loop_observer) {
+      unsigned woken = wakes;
+      uintptr_t newest = next_timer;
+      pthread_mutex_unlock(&main_lock);
+      run(observe, (void *)1);
+      pthread_mutex_lock(&main_lock);
+      if (items || woken != wakes || newest != next_timer) continue;  // it made something to do
+    }
     if (next == INFINITY) pthread_cond_wait(&main_cond, &main_lock);
     else { struct timespec ts = abs_time(next); pthread_cond_timedwait(&main_cond, &main_lock, &ts); }
+    if (loop_observer) {
+      pthread_mutex_unlock(&main_lock);
+      run(observe, NULL);
+      pthread_mutex_lock(&main_lock);
+    }
   }
   pthread_mutex_unlock(&main_lock);
   return handled;
