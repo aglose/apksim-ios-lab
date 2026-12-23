@@ -1,0 +1,300 @@
+// What the Swift sides of ObjectiveC, Dispatch, CoreGraphics, os, Foundation and UIKit do that needs no touch.
+import UIKit
+import UniformTypeIdentifiers
+import os
+
+@MainActor var passed = 0
+@MainActor var failed = 0
+@MainActor func expect<T: Equatable>(_ got: T, _ want: T, line: Int = #line) {
+  if got == want { passed += 1 } else { failed += 1; Swift.print("FAIL Assertions.swift:\(line): got \(got), not \(want)") }
+}
+
+final class AssertionsController: UIViewController {
+  private let label = UILabel()
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+    view.stack(label)
+    setvbuf(stdout, nil, _IOLBF, 0)  // check.py reads what is printed while the app runs
+    Task { @MainActor in
+      objects()
+      geometry()
+      observing()
+      errors()
+      values()
+      await queues()
+      await isolation()
+      await views()
+      label.text = "\(passed) passed, \(failed) failed"
+      Swift.print(label.text!)
+    }
+  }
+}
+
+// ---- ObjectiveC ----
+class Level: NSObject {
+  @objc dynamic var value = 0
+  var name = "level"
+  func doubled(_ by: Int) -> Int { value * 2 + by }  // through the class's own table of methods
+  func title() -> String { name + "!" }
+}
+final class SubLevel: Level { override func doubled(_ by: Int) -> Int { super.doubled(by) * 10 } }
+class Boxed<T>: NSObject {
+  @objc dynamic var value = 0
+  var item: T
+  init(_ item: T) { self.item = item }
+  func get() -> T { item }
+}
+@objc protocol Greeting { func greet(_ name: String) -> String; @objc optional func leave() -> String }
+final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { "Good day, \(name)" } }
+@inline(never) func hide<T>(_ x: T) -> T { x }
+
+@MainActor func objects() {
+  let selector = #selector(getter: UIView.isHidden)
+  expect("\(selector)", "isHidden")
+  expect(selector == Selector(("isHidden")), true)
+  expect(Set([Level(), Level()]).count, 2)
+  let greeting: any Greeting = Polite()
+  expect(greeting.greet("Ada"), "Good day, Ada")
+  expect(greeting.leave?(), nil)
+  expect((greeting as AnyObject).responds(to: #selector(Greeting.greet(_:))), true)
+  var stop: ObjCBool = false
+  (["a", "b", "c"] as NSArray).enumerateObjects { _, i, s in if i == 1 { s.pointee = true } }
+  stop = true
+  expect(stop.boolValue, true)
+  expect(NSStringFromClass(SubLevel.self), "CheckSwiftUIKit.SubLevel")
+  expect(NSClassFromString("CheckSwiftUIKit.SubLevel") == SubLevel.self, true)
+  autoreleasepool { expect((NSString("x") as String) + "y", "xy") }
+}
+
+/// The object is of another class while it is observed: Swift must find its own methods and fields all the same.
+@MainActor func observing() {
+  let level: Level = hide(SubLevel())
+  var seen: [Int] = []
+  let token = level.observe(\.value, options: [.old, .new]) { _, change in seen.append((change.oldValue ?? -1) * 100 + (change.newValue ?? -1)) }
+  level.value = 3
+  level.value = 4
+  expect(seen, [3, 304])
+  expect(level.doubled(1), 90)
+  expect(level.title(), "level!")
+  expect(type(of: level) == SubLevel.self, true)
+  expect("\(type(of: level))", "SubLevel")
+  expect(level is SubLevel, true)
+  token.invalidate()
+  level.value = 5
+  expect(seen.count, 2)
+  expect(level.doubled(0), 100)
+
+  let boxed = hide(Boxed("text"))
+  let other = boxed.observe(\.value) { _, _ in seen.append(-7) }
+  boxed.value = 1
+  expect(seen.last, -7)
+  expect(boxed.get(), "text")
+  boxed.item = "new"
+  expect(boxed.item, "new")
+  other.invalidate()
+
+  final class Pane: UIScrollView { var moves = 0; func note() { moves += 1 } }
+  let pane = hide(Pane(frame: CGRect(x: 0, y: 0, width: 10, height: 10)))
+  let offset = pane.observe(\.contentOffset, options: .new) { pane, change in pane.note(); expect(change.newValue?.y, 12) }
+  pane.contentOffset = CGPoint(x: 0, y: 12)
+  expect(pane.moves, 1)
+  offset.invalidate()
+}
+
+@MainActor func errors() {
+  enum Login: Error { case wrong, locked(minutes: Int) }
+  struct Shown: LocalizedError { var errorDescription: String? { "Shown to you" }; var recoverySuggestion: String? { "Try" } }
+  expect((Login.locked(minutes: 3) as Error).localizedDescription.hasPrefix("The operation couldn’t be completed. ("), true)
+  expect((Shown() as Error).localizedDescription, "Shown to you")
+  let bridged = Shown() as NSError
+  expect(bridged.localizedDescription, "Shown to you")
+  expect(bridged.localizedRecoverySuggestion, "Try")
+  expect((Login.wrong as NSError).localizedFailureReason, nil)
+  expect((Login.wrong as NSError).code, 1)  // cases with values are counted first
+  expect(bridged as Error is Shown, true)
+  do { _ = try Data(contentsOf: URL(fileURLWithPath: "/no/such")) } catch let e as CocoaError {
+    expect(e.code, .fileReadNoSuchFile)
+    expect(e.localizedDescription.isEmpty, false)
+  } catch { expect("\(error)", "a CocoaError") }
+  do { _ = try FileManager.default.contentsOfDirectory(atPath: "/no/such") } catch { expect((error as NSError).domain, NSCocoaErrorDomain) }
+  do { try hide { throw URLError(.timedOut) }() } catch { expect((error as? URLError)?.code, .timedOut) }
+  expect((POSIXError(.ENOENT) as NSError).domain, NSPOSIXErrorDomain)
+}
+
+// ---- CoreGraphics, UIKit's values ----
+@MainActor func geometry() {
+  let r = CGRect(x: 1, y: 2, width: 30, height: 40)
+  expect(r.insetBy(dx: 5, dy: 5), CGRect(x: 6, y: 7, width: 20, height: 30))
+  expect(r.maxX + CGFloat(2) * r.width / 3, 51)
+  expect("\(r)", "(1.0, 2.0, 30.0, 40.0)")
+  expect(r.applying(CGAffineTransform(translationX: 1, y: 1).scaledBy(x: 2, y: 2)).origin, CGPoint(x: 3, y: 5))
+  expect(CGFloat(0.1 + 0.2).rounded(.up), 1)
+  expect([CGPoint.zero, CGPoint(x: 1, y: 1)].contains(.zero), true)
+  expect(UIEdgeInsets(top: 1, left: 2, bottom: 3, right: 4) == UIEdgeInsets(top: 1, left: 2, bottom: 3, right: 4), true)
+  let (slice, rest) = r.divided(atDistance: 10, from: .minYEdge)
+  expect(slice.height + rest.height, 40)
+  let decoded = try? JSONDecoder().decode(CGRect.self, from: JSONEncoder().encode(r))
+  expect(decoded, r)
+  let path = CGMutablePath()
+  path.move(to: .zero)
+  path.addLine(to: CGPoint(x: 10, y: 20))
+  expect(path.boundingBox.size, CGSize(width: 10, height: 20))
+  let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+    UIColor.red.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+  }
+  expect(picture.size, CGSize(width: 8, height: 8))
+  expect(picture.pngData()?.isEmpty, false)
+}
+
+@MainActor func values() {
+  let text = NSMutableAttributedString(string: "Swift", attributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor.label])
+  text.addAttribute(.kern, value: 2, range: NSRange(location: 0, length: 2))
+  expect(text.attribute(.kern, at: 1, effectiveRange: nil) as? Int, 2)
+  let range = Range(NSRange(location: 1, length: 2), in: "a😀b")!
+  expect("a😀b"[range], "😀")
+  expect(UTType(filenameExtension: "png"), .png)
+  expect(UTType.png.conforms(to: .image), true)
+  expect(UTType.jpeg.preferredMIMEType, "image/jpeg")
+  let defaults = UserDefaults.standard
+  defaults.set(["a": [1, 2]], forKey: "nested")
+  expect(defaults.dictionary(forKey: "nested") as? [String: [Int]], ["a": [1, 2]])
+  expect(IndexPath(row: 2, section: 1).section, 1)
+  var rows = IndexSet([1, 2, 3, 7])
+  expect(rows.rangeView.map { $0.lowerBound * 10 + $0.count }, [13, 71])
+  rows.insert(integersIn: 5..<7)
+  expect(Array(rows), [1, 2, 3, 5, 6, 7])
+  expect(rows.rangeView(of: 2...5).map(\.count), [2, 1])
+  expect(rows.integerGreaterThan(3), 5)
+  expect(rows.contains(4), false)
+  expect((rows as NSIndexSet).count, 6)
+  let names = NSSet(array: ["b", "a", "c"]) as! Set<String>  // goes on as the NSSet that it is
+  expect(names.sorted(), ["a", "b", "c"])
+  let views = hide(NSSet(array: [UIView(), UIView()])) as! Set<UIView>
+  expect(views.first != nil, true)
+  expect(Array(views).count, 2)
+  expect(views.contains(views.first!), true)
+  let table = hide(NSDictionary(dictionary: ["k": 1, "l": 2])) as! [String: Int]
+  expect(table.values.sorted(), [1, 2])
+  expect(table.filter { $0.key == "l" }.first?.value, 2)
+  let info: [AnyHashable: Any] = Notification(name: .init("n"), object: nil, userInfo: ["k": CGSize(width: 1, height: 2)]).userInfo!
+  expect(info["k"] as? CGSize, CGSize(width: 1, height: 2))
+  let archived = try! NSKeyedArchiver.archivedData(withRootObject: ["x": UIColor.red] as NSDictionary, requiringSecureCoding: false)
+  expect(archived.isEmpty, false)
+  var content = UIListContentConfiguration.cell()
+  let same = content
+  content.text = "changed"  // a value: the copy keeps what it had
+  expect(same.text, nil)
+  expect(content == same, false)
+  let configuration = UIButton.Configuration.tinted()
+  var changed = configuration
+  changed.title = "T"
+  expect(configuration.title, nil)
+  expect(changed.title, "T")
+  let lock = OSAllocatedUnfairLock(initialState: 0)
+  DispatchQueue.concurrentPerform(iterations: 50) { _ in lock.withLock { $0 += 1 } }
+  expect(lock.withLock { $0 }, 50)
+}
+
+// ---- Dispatch ----
+@MainActor func queues() async {
+  let serial = DispatchQueue(label: "serial"), both = DispatchQueue(label: "both", qos: .utility, attributes: .concurrent)
+  expect(serial.label, "serial")
+  expect(serial.sync { 6 * 7 }, 42)
+  expect(both.sync(flags: .barrier) { "barrier" }, "barrier")
+  nonisolated(unsafe) var order: [Int] = []
+  for i in 0..<5 { serial.async { order.append(i) } }
+  serial.sync {}
+  expect(order, [0, 1, 2, 3, 4])
+  expect((DispatchQueue.main as Any) is DispatchQueue, true)
+  expect((serial as AnyObject) is DispatchObject, true)
+  await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+    DispatchQueue.main.async { expect(Thread.isMainThread, true); done.resume() }
+  }
+  let group = DispatchGroup()
+  nonisolated(unsafe) var sum = 0
+  for i in 1...10 { serial.async(group: group) { sum += i } }
+  await withCheckedContinuation { done in group.notify(queue: .main) { done.resume() } }
+  expect(sum, 55)
+  let cancelled = DispatchWorkItem { sum = -1 }
+  cancelled.cancel()
+  serial.async(execute: cancelled)
+  serial.sync {}
+  expect(sum, 55)
+  expect(cancelled.isCancelled, true)
+  let timer = DispatchSource.makeTimerSource(queue: .main)
+  nonisolated(unsafe) var ticks = 0
+  await withCheckedContinuation { done in
+    timer.schedule(deadline: .now() + .milliseconds(5), repeating: .milliseconds(5))
+    timer.setEventHandler { ticks += 1; if ticks == 3 { timer.cancel(); done.resume() } }
+    timer.resume()
+  }
+  expect(ticks, 3)
+  let start = DispatchTime.now()
+  await withCheckedContinuation { done in serial.asyncAfter(deadline: start + 0.03) { done.resume() } }
+  expect(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds >= 30_000_000, true)
+  let gate = DispatchSemaphore(value: 0)
+  expect(gate.wait(timeout: .now() + 0.01), .timedOut)
+  gate.signal()
+  expect(gate.wait(timeout: .now()), .success)
+  let key = DispatchSpecificKey<String>()
+  serial.setSpecific(key: key, value: "here")
+  expect(serial.sync { DispatchQueue.getSpecific(key: key) }, "here")
+  var data = DispatchData.empty
+  [UInt8]([1, 2, 3]).withUnsafeBytes { data.append($0) }
+  expect(Array(data), [1, 2, 3])
+}
+
+// ---- Actors ----
+@MainActor final class Model { var items: [Int] = [] ; nonisolated init() {} }
+actor Store { private var n = 0; func next() -> Int { n += 1; return n } }
+
+@MainActor func isolation() async {
+  let model = Model(), store = Store()
+  await Task.detached {
+    let n = await store.next()
+    let off = pthread_main_np() == 0
+    await MainActor.run { expect(off, true); expect(Thread.isMainThread, true); model.items.append(n) }
+  }.value
+  expect(model.items, [1])
+  let stream = AsyncStream<Int> { c in
+    DispatchQueue.global().async { for i in 0..<3 { c.yield(i) }; c.finish() }
+  }
+  var got: [Int] = []
+  for await i in stream { got.append(i) }
+  expect(got, [0, 1, 2])
+  let name = Notification.Name("CheckNote")
+  async let first = { () async -> String? in
+    for await note in NotificationCenter.default.notifications(named: name) { return note.userInfo?["v"] as? String }
+    return nil
+  }()
+  try? await Task.sleep(nanoseconds: 20_000_000)
+  NotificationCenter.default.post(name: name, object: nil, userInfo: ["v": "sent"])
+  let sent = await first
+  expect(sent, "sent")
+}
+
+// ---- Views ----
+@MainActor func views() async {
+  let view = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+  await withCheckedContinuation { done in
+    UIView.animate(withDuration: 0.05, animations: { view.alpha = 0.5 }, completion: { _ in done.resume() })
+  }
+  expect(view.alpha, 0.5)
+  expect(view.traitCollection.userInterfaceStyle == .dark, false)
+  let color = UIColor { $0.userInterfaceStyle == .dark ? .white : .black }
+  expect(color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)) == UIColor.white, true)
+  let control = UISegmentedControl(items: ["a", "b"])
+  var chosen = -1
+  control.addAction(UIAction { chosen = ($0.sender as! UISegmentedControl).selectedSegmentIndex }, for: .valueChanged)
+  control.selectedSegmentIndex = 1
+  control.sendActions(for: .valueChanged)
+  expect(chosen, 1)
+  let menu = UIMenu(title: "M", options: .displayInline, children: [UIAction(title: "x", state: .on) { _ in }, UIMenu(title: "Sub")])
+  expect(menu.children.map(\.title), ["x", "Sub"])
+  expect((menu.children[0] as? UIAction)?.state, .on)
+  let picker = UIDatePicker()
+  picker.date = Date(timeIntervalSince1970: 86_400)
+  expect(picker.date.timeIntervalSince1970, 86_400)
+}

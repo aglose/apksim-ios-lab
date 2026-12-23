@@ -38,7 +38,7 @@ final class ListController: UITableViewController {
     private enum Section { case main }
     private let client: FeedClient
     private var articles: [Article] = []
-    private var next: Int? = 1
+    private var nextPage: Int? = 1
     private var loading = false
     private var read = ReadList()
     private var query = ""
@@ -88,12 +88,12 @@ final class ListController: UITableViewController {
 
     @objc private func reload() {
         articles = []
-        next = 1
+        nextPage = 1
         loadMore()
     }
 
     private func loadMore() {
-        guard let page = next, !loading else { return }
+        guard let page = nextPage, !loading else { return }
         loading = true
         client.load(page: page) { [weak self] result in
             guard let self else { return }
@@ -102,7 +102,7 @@ final class ListController: UITableViewController {
             switch result {
             case .success(let page):
                 articles += page.articles
-                next = page.next
+                nextPage = page.next
                 update()
             case .failure(let error):
                 show(error)

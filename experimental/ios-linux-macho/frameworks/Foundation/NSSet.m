@@ -170,6 +170,12 @@ STORED
   free(items);
   return a;
 }
+// Below: old, and what Swift's Set calls to go through an NSSet.
+- (void)getObjects:(id __unsafe_unretained[])out { [self getObjects:out count:[self count]]; }
+- (void)getObjects:(id __unsafe_unretained[])out count:(NSUInteger)n {
+  NSUInteger i = 0;
+  if (n) for (id o in self) { out[i++] = o; if (i == n) break; }
+}
 - (id)anyObject { for (id o in self) return o; return nil; }
 - (BOOL)containsObject:(id)o { return [self member:o] != nil; }
 - (NSString *)description { return [self descriptionWithLocale:nil]; }

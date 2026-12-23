@@ -216,6 +216,8 @@ static void complete_swift_class(ObjcClass *cls) {
 static void realize_now(ObjcClass *cls);
 static void realize(ObjcClass *cls) {
   if (!cls || !cls->rt || (__atomic_load_n(&cls->rt->flags, __ATOMIC_ACQUIRE) & RT_REALIZED)) return;
+  const char *absent = apx_missing_at(cls->super);
+  if (absent) apx_fail(134, "the app used its class %s, whose superclass the Linux runner does not have (%s)", cls->rt->name, apx_swift_name(absent));
   if (cls->super) realize(cls->super);
   complete_swift_class(cls);
   realize_now(cls);
@@ -489,11 +491,36 @@ static void init_pair(ObjcClass *cls, ObjcClass *meta, ObjcClass *super, const c
   cls->rt->flags |= RT_DYNAMIC;
   meta->rt->flags |= RT_DYNAMIC;
 }
+// A class of Swift's goes on after what Objective-C knows of it: its methods, where its fields are, its type arguments; and some
+// words come before it. Swift code calls through an object's class, so a subclass that is made at run time (for key-value observing)
+// needs all that too. (swift/include/swift/ABI/Metadata.h: TargetClassMetadataObjCInterop)
+typedef struct {
+  ObjcClass objc;
+  uint32_t flags, instance_address_point, instance_size;
+  uint16_t instance_align, reserved;
+  uint32_t size, address_point;  // of all this, and where in it the class is
+  void *description;             // of the type. NULL: a class made by somebody else, whose superclass is the type
+} SwiftClass;
+static bool is_swift_class(ObjcClass *cls) {
+  const SwiftClass *swift = (const SwiftClass *)cls;
+  return cls && cls->data & 2 && !is_meta(cls) && swift->size >= sizeof *swift && swift->address_point <= swift->size - sizeof *swift;
+}
+static ObjcClass *allocate_class(ObjcClass *like, size_t extra) {
+  const SwiftClass *swift = (const SwiftClass *)like;
+  if (!is_swift_class(like)) return calloc(1, sizeof(ObjcClass) + extra);
+  uint8_t *all = calloc(1, swift->size + extra);
+  memcpy(all, (const uint8_t *)like - swift->address_point, swift->size);
+  SwiftClass *made = (SwiftClass *)(all + swift->address_point);
+  memset(&made->objc, 0, sizeof made->objc);
+  made->description = NULL;
+  return &made->objc;
+}
 ObjcClass *objc_allocateClassPair(ObjcClass *super, const char *name, size_t extra) {
   if (super) realize(super);
   if (!name || objc_lookUpClass(name)) return NULL;
-  ObjcClass *cls = calloc(1, sizeof *cls + extra), *meta = calloc(1, sizeof *meta);
+  ObjcClass *cls = allocate_class(super, extra), *meta = calloc(1, sizeof *meta);
   init_pair(cls, meta, super, strdup(name));
+  if (super) cls->data = super->data & 2;
   return cls;
 }
 void objc_registerClassPair(ObjcClass *cls) {
@@ -538,9 +565,10 @@ static ObjcClass *objc_duplicateClass(ObjcClass *from, const char *name, size_t 
   if (!from || !name) return NULL;
   LOCK();
   realize(from);
-  ObjcClass *cls = calloc(1, sizeof *cls + extra);
+  ObjcClass *cls = allocate_class(from, extra);
   cls->isa = from->isa;
   cls->super = from->super;
+  cls->data = from->data & 2;
   ClassRT *rt = make_rt(cls, strdup(name), false), *was = from->rt;
   *rt = *was;
   rt->name = strdup(name);
@@ -1290,7 +1318,8 @@ static id object_copy(id o, size_t extra) {  // bytes, with a retain for each st
 }
 static void *object_getIndexedIvars(id o) {
   if (!o) return NULL;
-  if (is_meta(*(ObjcClass **)o)) return (ObjcClass *)o + 1;  // objc_allocateClassPair's extra bytes
+  if (is_meta(*(ObjcClass **)o))  // objc_allocateClassPair's extra bytes
+    return is_swift_class(o) ? (uint8_t *)o - ((SwiftClass *)o)->address_point + ((SwiftClass *)o)->size : (uint8_t *)((ObjcClass *)o + 1);
   return (uint8_t *)o + class_getInstanceSize(*(ObjcClass **)o);
 }
 void apx_class_set_immortal(void *cls) {
@@ -1796,7 +1825,7 @@ static void add_class(ObjcClass *cls, ApxImage *img) {
   mrt->ro = (ClassRO *)(meta->data & ~7ul);
   mrt->nonmeta = cls;
   mrt->image = img;
-  if (!ro->name) return;
+  if (!ro->name || apx_missing_at(cls->super)) return;  // the latter is not found by name, as on a system without its superclass
   void **slot = map_slot(&classes, ro->name, true);
   if (*slot) {
     char line[400];
@@ -1886,6 +1915,7 @@ void apx_objc_add_image(ApxImage *img) {
     Category **c = (Category **)cats[k].addr;
     for (size_t i = 0; i < cats[k].size / 8; i++) {
       void *tagged = (uint8_t *)c[i] + (cprops ? CLASS_PROPERTIES : 0);
+      if (apx_missing_at(c[i]->cls)) continue;
       if (is_stub(c[i]->cls)) {
         Stub *s = stub_entry((void *)((uintptr_t)c[i]->cls & ~1ul));
         if (!s->cls) { append(&s->categories, tagged); continue; }
