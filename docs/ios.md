@@ -143,7 +143,8 @@ runtime, so existing tools work unchanged:
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
   `location`, `open`, `permission`, `biometrics`, `bluetooth`/`ble`, `push`, `pick`, `camera`, `sensor`,
   `health`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`, `logcat`, `network`, `shot`,
-  `settle`, `restart`, `stats`, `ping`, `quit`).
+  `settle`, `restart`, `stats`, `ping`, `quit`). What a backend cannot do answers `error: ...`: `rotate landscape` and
+  `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again).
 - **`apksim mcp --apps DIR`** launches `.ipa`, `.app.zip`, and unpacked `.app` bundles, passes safe
   `--ios-backend` / `--ios-profile` / `--ios-device` options, and drives `tap`, `type`, `swipe`, `nodes`,
   `screenshot`, and `device` controls including `biometrics`.
