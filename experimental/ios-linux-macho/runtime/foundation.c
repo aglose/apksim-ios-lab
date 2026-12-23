@@ -9,7 +9,7 @@
 #include "host.h"
 
 // Resolved by name, as all apx_ functions are; build.py reads them here.
-// SYMBOLS-BEGIN X(apx_set_mtime) X(apx_disk_space) X(apx_loop_observe)
+// SYMBOLS-BEGIN X(apx_set_mtime) X(apx_disk_space) X(apx_loop_observe) X(apx_loop_main_blocks)
 // SYMBOLS-END
 
 // Both return 0, or -1 with errno set.
