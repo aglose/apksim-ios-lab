@@ -7,10 +7,11 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
  @public
   NSMutableArray<UIViewController *> *_stack;
   NSArray<UIViewController *> *_shownStack;  // the stack when _shown was put on screen
+  NSArray<UIViewController *> *_comingStack;  // the one that _move brings
   UIViewController *_shown;
   UIView *_content;
   ApxTransition *_move;
-  BOOL _pending, _pendingAnimated, _barHidden, _toolbarHidden, _toldWill, _toldDid;
+  BOOL _pending, _pendingAnimated, _starting, _barHidden, _toolbarHidden, _toldWill, _toldDid;
   UIEdgeInsets _leavingInsets;
   double _collapsed;
   UIScreenEdgePanGestureRecognizer *_edgePan;
@@ -226,7 +227,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 }
 - (void)_apxSettleParents {
   for (UIViewController *vc in [_children copy])
-    if (![_stack containsObject:vc] && vc != _shown) [self _apxLeft:vc];
+    if (![_stack containsObject:vc] && vc != _shown && vc != _move.to) [self _apxLeft:vc];
 }
 
 - (void)_apxSyncItems {
@@ -235,19 +236,37 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   if (![_navigationBar.items isEqualToArray:items]) [_navigationBar setItems:items animated:NO];
 }
 
+// Both ends of a move run the app's code, which may change the stack again and ask for that move at once, as
+// -transitionCoordinator does. It has to wait until this one is on its way, or is over: the layout starts it then.
 - (void)_apxStartPending {
-  if (!_pending || !_view) return;
-  _pending = NO;
-  UIViewController *to = _stack.lastObject, *from = _shown;
-  if (_move && _move.to == to) {  // others were changed below the one that is on its way; its end takes care of them
+  if (!_pending || !_view || _starting || _move._apxDone) return;
+  _starting = YES;
+  [self _apxStart];
+  _starting = NO;
+  if (_pending) [_view setNeedsLayout];
+}
+- (void)_apxStart {
+  if (_move.to != _stack.lastObject) [_move finishNow];
+  if (_move) {  // others were changed below the one that is on its way; its end takes care of them
+    _pending = NO;
+    _comingStack = [_stack copy];
     [self _apxSyncItems];
     return;
   }
-  if (_move) [_move finishNow], from = _shown;
-  [to loadViewIfNeeded];
+  UIViewController *to, *from = _shown;
+  NSArray<UIViewController *> *stack;
+  BOOL animated = NO;
+  do {  // one that takes itself off the stack in its viewDidLoad is not shown
+    _pending = NO;
+    animated = animated || _pendingAnimated;
+    stack = [_stack copy];
+    to = stack.lastObject;
+    [to loadViewIfNeeded];
+  } while (to && ![_stack containsObject:to]);
   [self _apxSyncItems];
   if (to == from) {
-    [self _apxStackShown:nil];
+    _shownStack = stack;
+    [self _apxStackShown];
     [self.tabBarController _apxItemChanged];
     return;
   }
@@ -259,17 +278,19 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
       to->_view.frame = [self _apxFrameFor:to];
       [_content addSubview:to->_view];
     }
-    [self _apxStackShown:nil];
+    _shownStack = stack;
+    [self _apxStackShown];
     [self.tabBarController _apxItemChanged];
     return;
   }
 
-  BOOL animated = _pendingAnimated && _appearance == ApxAppeared && _view.window != nil && to != nil;
+  animated = animated && _appearance == ApxAppeared && _view.window != nil;
   UINavigationControllerOperation op =
       [_shownStack containsObject:to] ? UINavigationControllerOperationPop : UINavigationControllerOperationPush;
   _leavingInsets = from->_view.safeAreaInsets;
   ApxTransition *t = [[ApxTransition alloc] init];
   _move = t;
+  _comingStack = stack;
   t.from = from, t.to = to;
   t.fromView = from->_view, t.toView = to->_view;
   t.container = _content;
@@ -317,44 +338,48 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     };
   }
   t.finished = ^(BOOL completed) {
-    self->_move = nil;
+    UIViewController *goes = completed ? from : to, *stays = completed ? to : from;
+    NSArray<UIViewController *> *came = self->_comingStack;
+    self->_comingStack = nil;  // or it would keep them when they leave without another move
     if (completed) {
       self->_shown = to;
+      self->_shownStack = came;
       if (b.superview != self->_content) [self->_content addSubview:b];
       b.transform = CGAffineTransformIdentity;
       b.frame = [self _apxFrameFor:to];
       [a removeFromSuperview];
       a.transform = CGAffineTransformIdentity;
       a.frame = b.frame;
-      apx_vc_end(from);
-      apx_vc_end(to);
     } else {
       // A cancelled pop puts the stack back.
+      self->_stack = [self->_shownStack mutableCopy];
+      for (UIViewController *vc in self->_shownStack)
+        if (vc->_parent != self) [self _apxAddChild:vc];
+      [self _apxSyncItems];
       from->_movingFromParent = NO;
       apx_vc_begin(to, NO, animated);
       apx_vc_begin(from, YES, animated);
       [b removeFromSuperview];
       a.frame = end;
-      apx_vc_end(to);
-      apx_vc_end(from);
-      self->_stack = [self->_shownStack mutableCopy];
-      for (UIViewController *vc in self->_stack)
-        if (vc->_parent != self) [self _apxAddChild:vc];
-      [self _apxSyncItems];
     }
+    apx_vc_end(goes);
+    // From here on another move can start: the viewDidAppear: of the one that stays is a usual place to go on from.
     from->_managed = to->_managed = NO;
     from->_movingFromParent = NO;  // also when it was put on the stack again while it left
-    [self _apxStackShown:completed ? to : nil];
+    self->_move = nil;
+    apx_vc_end(stays);
+    [self _apxStackShown];
     [self->_view setNeedsLayout];
     if (completed && [d respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
       [d navigationController:self didShowViewController:to animated:animated];
   };
   [t run];
 }
-- (void)_apxStackShown:(UIViewController *)shown {
-  _shownStack = [_stack copy];
-  for (UIViewController *vc in _stack)
-    if (vc->_movingToParent) {
+// Those that came with what is shown have arrived, and those that are off the stack leave. What has been pushed since is
+// still to come.
+- (void)_apxStackShown {
+  for (UIViewController *vc in _shownStack)
+    if (vc->_movingToParent && [_stack containsObject:vc]) {
       vc->_movingToParent = NO;
       [vc didMoveToParentViewController:self];
     }
@@ -378,7 +403,8 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (UIViewController *)_apxTopChild { return _stack.lastObject; }
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator {
   if (_pending && _appearance == ApxAppeared) [self _apxStartPending];
-  return _move ?: [super transitionCoordinator];
+  // While a move ends it takes nothing any more, and those who find no coordinator go on at once.
+  return _move && !_move._apxDone ? _move : [super transitionCoordinator];
 }
 
 // ---- Layout ----

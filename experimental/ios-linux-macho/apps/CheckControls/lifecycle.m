@@ -1,6 +1,7 @@
 // Views that come back after a presentation, flags of what was called off, pages and their dots, windows that hide,
-// children beside a container's own.
+// children beside a container's own, callbacks that change what is shown.
 #import "check.h"
+#import <objc/runtime.h>
 
 static UIUserInterfaceStyle style_of(UIViewController *vc) { return vc.view.traitCollection.userInterfaceStyle; }
 
@@ -162,6 +163,7 @@ static void returning(UIWindow *w) {
 @interface Mover : NSObject <UIViewControllerAnimatedTransitioning, UIViewControllerTransitioningDelegate,
                              UINavigationControllerDelegate>
 @property(nonatomic) BOOL callsOff;
+@property(nonatomic) UINavigationControllerOperation operation;  // what it was last asked for
 @property(nonatomic, strong) UIPercentDrivenInteractiveTransition *finger;
 @end
 @implementation Mover
@@ -202,6 +204,7 @@ static void returning(UIWindow *w) {
                                   animationControllerForOperation:(UINavigationControllerOperation)operation
                                                fromViewController:(UIViewController *)from
                                                  toViewController:(UIViewController *)to {
+  _operation = operation;
   return self;
 }
 - (id<UIViewControllerInteractiveTransitioning>)navigationController:(UINavigationController *)n
@@ -264,7 +267,7 @@ static void calledOff(UIWindow *w) {
   [n popViewControllerAnimated:YES];
   [w layoutIfNeeded];
   n.viewControllers = @[ r, f ];
-  until(^{ return [heard containsObject:@"F.+did"]; });
+  until(^{ return [heard containsObject:@"F.didMove"]; });
   spin(0.05);
   CHECK(n.topViewController == f && f.view.window && !f.isMovingFromParentViewController, "a pop that is taken back",
         "it moves");
@@ -717,6 +720,385 @@ static void byChildren(UIWindow *w) {
   take();
 }
 
+// A page that does something, once, when it hears what `at` names.
+@interface Eager : Page
+@property(nonatomic, strong) NSMutableDictionary<NSString *, void (^)(void)> *at;
+@end
+@implementation Eager
+- (void)say:(NSString *)what {
+  [super say:what];
+  void (^block)(void) = _at[what];
+  _at[what] = nil;
+  if (block) block();
+}
+@end
+static Eager *eager(NSString *name) {
+  Eager *p = [Eager named:name];
+  p.at = [NSMutableDictionary dictionary];
+  return p;
+}
+// Whether each page has heard of coming and going in turn, and the last of it is right for where its view is.
+static NSString *wrong(NSArray<Page *> *pages, Page *shown) {
+  for (Page *p in pages) {
+    NSString *last = @"-did", *head = [p.name stringByAppendingString:@"."];
+    for (NSString *entry in heard) {
+      NSString *what = [entry substringFromIndex:head.length];
+      if (![entry hasPrefix:head] || !([what hasPrefix:@"+"] || [what hasPrefix:@"-"])) continue;
+      BOOL ok = [what isEqual:@"+will"]   ? [last hasPrefix:@"-"]
+                : [what isEqual:@"-will"] ? [last hasPrefix:@"+"]
+                                          : [last isEqual:[[what substringToIndex:1] stringByAppendingString:@"will"]];
+      if (!ok) return [NSString stringWithFormat:@"%@ after %@%@", entry, head, last];
+      last = what;
+    }
+    UIView *v = p.viewIfLoaded;
+    BOOL there = v.window != nil;
+    if (there != (p == shown)) return [NSString stringWithFormat:@"%@ in the window: %d", p.name, there];
+    if (![last isEqual:there ? @"+did" : @"-did"]) return [NSString stringWithFormat:@"%@%@ was the last", head, last];
+    if (there && fabs([v convertPoint:v.bounds.origin toView:nil].x) > 1)
+      return [NSString stringWithFormat:@"%@ is beside the screen", p.name];
+  }
+  return nil;
+}
+#define SHOWS(vc, pages, name, ...) \
+  do { \
+    NSString *bad = wrong(pages, vc); \
+    CHECK(!bad, name, "%s: %s", [NSString stringWithFormat:__VA_ARGS__].UTF8String, \
+          [NSString stringWithFormat:@"%@ (%@)", bad, [heard componentsJoinedByString:@" "]].UTF8String); \
+  } while (0)
+
+// What many apps have to go on after a move: with its coordinator, or at once when there is none.
+static void afterMove(UIViewController *container, void (^then)(void)) {
+  id<UIViewControllerTransitionCoordinator> c = container.transitionCoordinator;
+  if (c) [c animateAlongsideTransition:nil completion:^(id context) { then(); }];
+  else then();
+}
+
+// Selects another tab, or changes the list, while a switch is on.
+@interface TabMover : Mover <UITabBarControllerDelegate>
+@property(nonatomic, copy) void (^asked)(void);
+@end
+@implementation TabMover
+- (BOOL)tabBarController:(UITabBarController *)t shouldSelectViewController:(UIViewController *)vc {
+  if (_asked) _asked();
+  return YES;
+}
+- (id<UIViewControllerAnimatedTransitioning>)tabBarController:(UITabBarController *)t
+           animationControllerForTransitionFromViewController:(UIViewController *)from
+                                             toViewController:(UIViewController *)to {
+  return self;
+}
+@end
+static void tabsMeanwhile(UIWindow *w) {
+  // The page that comes, and the one that goes, at each of their callbacks; with an animator, too.
+  for (NSString *when in @[ @"C.load", @"C.+will", @"A.-will", @"A.-did", @"C.+did" ])
+    for (int how = 0; how < 4; how++) {
+      BOOL animated = how & 1, leaves = how & 2;
+      Eager *a = eager(@"A"), *b = eager(@"B"), *c = eager(@"C");
+      NSArray *all = @[ a, b, c ];
+      UITabBarController *t = [UITabBarController new];
+      TabMover *mover = [TabMover new];
+      t.delegate = mover;
+      t.viewControllers = all;
+      w.rootViewController = t;
+      until(^{ return [heard containsObject:@"A.+did"]; });
+      take();
+      [heard addObjectsFromArray:@[ @"A.+will", @"A.+did" ]];
+      ([when hasPrefix:@"A"] ? a : c).at[[when substringFromIndex:2]] = ^{
+        if (leaves) t.viewControllers = @[ b, a ];
+        t.selectedIndex = 0;
+      };
+      if (animated) [t tabBar:t.tabBar didSelectItem:c.tabBarItem];
+      else t.selectedIndex = 2;
+      Page *want = leaves ? b : a;
+      until(^{ return (BOOL)(want.viewIfLoaded.window && !c.viewIfLoaded.window && !t.transitionCoordinator); });
+      spin(0.05);
+      SHOWS(want, all, "another tab is selected in a callback", @"at %@, %d %d", when, animated, leaves);
+      CHECK(t.selectedIndex == 0 && t.tabBar.selectedItem == want.tabBarItem, "which the bar marks", "%lu %s",
+            (unsigned long)t.selectedIndex, t.tabBar.selectedItem.title.UTF8String);
+      CHECK((c.parentViewController == nil) == leaves && a.parentViewController == t, "and the list has its children",
+            "at %s, %d %d", when.UTF8String, animated, leaves);
+      take();
+    }
+  // The list has another order, or is shorter, when the delegate has answered.
+  Page *a = [Page named:@"A"], *b = [Page named:@"B"], *c = [Page named:@"C"];
+  UITabBarController *t = [UITabBarController new];
+  TabMover *mover = [TabMover new];
+  t.viewControllers = @[ a, b, c ];
+  t.delegate = mover;
+  w.rootViewController = t;
+  until(^{ return [heard containsObject:@"A.+did"]; });
+  mover.asked = ^{ t.viewControllers = @[ a, c ]; };
+  [t tabBar:t.tabBar didSelectItem:c.tabBarItem];
+  spin(0.3);
+  CHECK(t.selectedViewController == c && t.selectedIndex == 1, "the tab that was tapped", "%lu",
+        (unsigned long)t.selectedIndex);
+  SHOWS(c, (@[ a, c ]), "is shown", @"");
+  take();
+
+  // One that is taken off the list and put back in the same callback stays.
+  mover.asked = nil;
+  Eager *d = eager(@"D");
+  NSArray *three = @[ a, c, d ];
+  t.viewControllers = three;
+  __block int went = 0;
+  d.at[@"+will"] = ^{
+    t.viewControllers = @[ a, c ];
+    t.viewControllers = three;
+    t.selectedIndex = 2;
+  };
+  // Its coordinator is of no use to those who ask when the switch is over.
+  d.at[@"+did"] = ^{ afterMove(t, ^{ went++; }); };
+  [t tabBar:t.tabBar didSelectItem:d.tabBarItem];
+  spin(0.4);
+  CHECK(d.parentViewController == t && d.view.window && t.selectedIndex == 2, "a tab that is put back", "%lu",
+        (unsigned long)t.selectedIndex);
+  CHECK(went == 1, "what waits for a switch that is over", "ran %d times", went);
+
+  // The results of a search are a child of the controller they cover, and no tab.
+  Page *results = [Page named:@"S"];
+  UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:results];
+  t.delegate = nil;
+  t.navigationItem.searchController = search;
+  w.rootViewController = [[UINavigationController alloc] initWithRootViewController:t];
+  spin(0.1);
+  search.active = YES;
+  search.showsSearchResultsController = YES;
+  spin(0.1);
+  CHECK(results.parentViewController == t && results.view.window, "a search over tabs has its results there", "no");
+  t.selectedIndex = 0;
+  t.viewControllers = @[ a, c ];
+  spin(0.1);
+  CHECK(results.parentViewController == t && !d.parentViewController, "which stay when the tabs change", "%s",
+        t.childViewControllers.description.UTF8String);
+  search.active = NO;
+  spin(0.1);
+  CHECK(!results.parentViewController && !results.view.window, "and go with the search", "they do not");
+  take();
+}
+
+// The stack changes at a callback, and the move is asked for at once: helpers with a completion read the coordinator.
+static void stackMeanwhile(UIWindow *w) {
+  for (NSString *when in @[ @"B.load", @"A.-will", @"B.+will", @"A.-did", @"B.+did" ])
+    for (int how = 0; how < 4; how++) {
+      BOOL animated = how & 1, replaces = how & 2;
+      Eager *a = eager(@"A"), *b = eager(@"B");
+      Page *x = [Page named:@"X"];
+      UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+      w.rootViewController = n;
+      until(^{ return [heard containsObject:@"A.+did"]; });
+      take();
+      [heard addObjectsFromArray:@[ @"A.+will", @"A.+did" ]];
+      ([when hasPrefix:@"A"] ? a : b).at[[when substringFromIndex:2]] = ^{
+        if (replaces) [n setViewControllers:@[ a, x ] animated:animated];
+        else [n popViewControllerAnimated:animated];
+        (void)n.transitionCoordinator;
+        [n.view layoutIfNeeded];
+      };
+      [n pushViewController:b animated:animated];
+      Page *want = replaces ? x : a;
+      until(^{ return (BOOL)(want.viewIfLoaded.window && !b.parentViewController && !n.transitionCoordinator); });
+      spin(0.05);
+      SHOWS(want, (@[ a, b, x ]), "the stack changes in a callback", @"at %@, %d %d", when, animated, replaces);
+      CHECK(n.topViewController == want && !b.parentViewController && !n.transitionCoordinator, "and nothing is left",
+            "at %s, %d %d: %s", when.UTF8String, animated, replaces, n.viewControllers.description.UTF8String);
+      CHECK(![when isEqual:@"B.load"] || ![heard containsObject:@"B.+will"],
+            "one that takes itself off the stack in its viewDidLoad does not appear", "it does");
+      take();
+    }
+
+  // One that has been pushed while another was on its way leaves the stack before its turn comes.
+  Mover *mover = [Mover new];
+  Eager *a = eager(@"A"), *b = eager(@"B");
+  Page *c = [Page named:@"C"];
+  UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
+  void (^start)(NSArray *) = ^(NSArray *stack) {
+    n.viewControllers = stack;
+    spin(0.15);
+    take();
+    for (Page *p in stack) [heard addObjectsFromArray:@[ [p.name stringByAppendingString:@".+will"],
+                                                         [p.name stringByAppendingString:@".+did"] ]];
+  };
+  w.rootViewController = n;
+  start(@[ a ]);
+  __weak Eager *weak = b;
+  b.at[@"+did"] = ^{ n.viewControllers = @[ a, weak ]; };
+  [n pushViewController:b animated:YES];
+  [w layoutIfNeeded];
+  [n pushViewController:c animated:YES];
+  spin(0.6);
+  CHECK(!c.viewLoaded && !c.parentViewController, "one that is off the stack again is not shown", "%s",
+        [heard componentsJoinedByString:@" "].UTF8String);
+  SHOWS(b, (@[ a, b, c ]), "the one below it is", @"");
+
+  // What is pushed from a viewDidAppear: is still to come: it is pushed, not popped to, and arrives when it is there.
+  n.delegate = mover;
+  start(@[ a ]);
+  __block BOOL coming = NO;
+  Eager *d = eager(@"D");
+  d.at[@"+will"] = ^{ coming = d.isMovingToParentViewController; };
+  b.at[@"+did"] = ^{ [n pushViewController:d animated:YES]; };
+  [n pushViewController:b animated:YES];
+  until(^{ return [heard containsObject:@"D.didMove"]; });
+  CHECK(mover.operation == UINavigationControllerOperationPush && coming, "a push from viewDidAppear:", "%ld %d",
+        (long)mover.operation, coming);
+  SAME([[heard subarrayWithRange:NSMakeRange(heard.count - 2, 2)] componentsJoinedByString:@" "], @"D.+did D.didMove",
+       "which arrives when it is there");
+
+  // A pop that is called off has put the stack back when its controllers hear of it.
+  start(@[ a, b ]);
+  mover.callsOff = YES;
+  b.at[@"+did"] = ^{
+    mover.callsOff = NO;
+    [n pushViewController:c animated:NO];
+  };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"C.+did"]; });
+  CHECK([n.viewControllers isEqual:(@[ a, b, c ])] && c.view.window, "a push after a pop that was called off", "%s",
+        n.viewControllers.description.UTF8String);
+
+  // Those who ask for the coordinator when a move is over do not get that of this move, which takes nothing any more.
+  start(@[ a, b ]);
+  __block int went = 0;
+  mover.callsOff = YES;
+  b.at[@"+will"] = ^{ afterMove(n, ^{ went++; }); };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"A.-did"]; });
+  spin(0.05);
+  CHECK(went == 1, "what goes with a page that comes back", "ran %d times", went);
+  mover.callsOff = NO;
+  n.delegate = nil;
+  start(@[ a, b ]);
+  went = 0;
+  b.at[@"-did"] = ^{
+    [n pushViewController:c animated:YES];
+    afterMove(n, ^{ went++; });
+  };
+  [n popViewControllerAnimated:YES];
+  until(^{ return [heard containsObject:@"C.+did"]; });
+  spin(0.05);
+  CHECK(went == 1 && n.topViewController == c && c.view.window, "a push from viewDidDisappear: with a completion",
+        "ran %d times", went);
+
+  // One that is popped while the stack is covered is let go of, though no move takes it away.
+  __weak Page *gone;
+  start(@[ a ]);
+  @autoreleasepool {
+    Page *e = gone = [Page named:@"E"];
+    [n pushViewController:e animated:YES];
+    until(^{ return [heard containsObject:@"E.didMove"]; });
+    spin(0.05);
+  }
+  @autoreleasepool {
+    present(n, [Page named:@"M"], UIModalPresentationFullScreen, NO);
+    [n popViewControllerAnimated:NO];
+    dismiss(n, NO);
+    spin(0.1);
+  }
+  CHECK(!gone && a.view.window, "a page that is popped out of sight is freed", "it is not");
+  take();
+}
+
+// Pages, with a finger on them: the scroll view says so, and is moved by hand.
+@interface Held : UIScrollView
+@end
+static BOOL holding;
+@implementation Held
+- (BOOL)isDragging { return holding; }
+@end
+@interface Book : Album <UIPageViewControllerDelegate>
+@property(nonatomic, copy) void (^will)(void);
+@property(nonatomic) int turns, done, undone;
+@end
+@implementation Book
+- (NSInteger)presentationCountForPageViewController:(UIPageViewController *)p { return 0; }
+- (void)pageViewController:(UIPageViewController *)p willTransitionToViewControllers:(NSArray *)to {
+  _turns++;
+  if (_will) _will();
+}
+- (void)pageViewController:(UIPageViewController *)p didFinishAnimating:(BOOL)finished
+    previousViewControllers:(NSArray *)before transitionCompleted:(BOOL)completed {
+  if (completed) _done++;
+  else _undone++;
+}
+@end
+static void pagesMeanwhile(UIWindow *w) {
+  for (NSString *when in @[ @"will", @"A.-will", @"B.load", @"B.+will", @"A.-did", @"B.+did" ])
+    for (int how = 0; how < 4; how++) {
+      BOOL animated = how & 1, finger = how & 2;
+      if (!finger && [when isEqual:@"will"]) continue;  // the delegate hears only of what the user does
+      Eager *a = eager(@"A"), *b = eager(@"B"), *c = eager(@"C");
+      Book *book = [Book new];
+      book.pages = @[ a, b, c ];
+      UIPageViewController *p =
+          [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                          navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                        options:nil];
+      p.dataSource = book;
+      p.delegate = book;
+      void (^set)(Page *, BOOL) = ^(Page *page, BOOL moves) {
+        [p setViewControllers:@[ page ] direction:UIPageViewControllerNavigationDirectionForward animated:moves
+                   completion:nil];
+      };
+      set(a, NO);
+      w.rootViewController = p;
+      until(^{ return [heard containsObject:@"A.+did"]; });
+      spin(0.05);
+      take();
+      [heard addObjectsFromArray:@[ @"A.+will", @"A.+did" ]];
+      __block BOOL says = NO;
+      void (^back)(void) = ^{
+        set(a, animated);
+        says = p.viewControllers[0] == a;
+      };
+      if (![when isEqual:@"will"]) ([when hasPrefix:@"A"] ? a : b).at[[when substringFromIndex:2]] = back;
+      else book.will = back;
+      if (finger) {
+        UIScrollView *s = (UIScrollView *)a.view.superview;
+        object_setClass(s, [Held class]);
+        double wide = s.bounds.size.width;
+        holding = YES;
+        for (int i = 1; i <= 8; i++) [s setContentOffset:CGPointMake(s.contentOffset.x + wide / 10, 0)];
+        holding = NO;
+        [s.delegate scrollViewDidEndDragging:s willDecelerate:NO];
+      } else {
+        set(b, YES);
+      }
+      until(^{ return (BOOL)(a.view.window && !b.parentViewController); });
+      spin(0.05);
+      SHOWS(a, (@[ a, b, c ]), "another page is set in a callback", @"at %@, %d %d", when, animated, finger);
+      CHECK(says && p.viewControllers[0] == a && p.childViewControllers.count == 1 && !b.parentViewController,
+            "and is the one there", "at %s, %d %d: %s", when.UTF8String, animated, finger,
+            p.childViewControllers.description.UTF8String);
+      if ([when isEqual:@"will"])
+        CHECK(book.turns == 1 && book.done == 0 && book.undone == 1 && !b.viewLoaded,
+              "a move that is forbidden does not begin", "%d %d %d", book.turns, book.done, book.undone);
+      take();
+    }
+
+  // Another one is set before a page has arrived.
+  Page *a = [Page named:@"A"], *b = [Page named:@"B"];
+  UIPageViewController *p =
+      [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+                                      navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                                                    options:nil];
+  void (^set)(Page *) = ^(Page *page) {
+    [p setViewControllers:@[ page ] direction:UIPageViewControllerNavigationDirectionForward animated:YES
+               completion:^(BOOL finished) { [page say:@"set"]; }];
+  };
+  set(a);
+  w.rootViewController = p;
+  until(^{ return [heard containsObject:@"A.+did"]; });
+  take();
+  set(b);
+  spin(0.1);
+  set(a);
+  CHECK(a.view.window && a.parentViewController == p, "the way back begins at once", "no");
+  until(^{ return [heard containsObject:@"A.set"]; });
+  SAME(take(), @"B.willMove B.load A.-will B.+will A.-did B.+did B.didMove A.willLeave A.didLeave B.set "
+               @"A.willMove B.-will A.+will B.-did A.+did A.didMove B.willLeave B.didLeave A.set",
+       "a page that is on its way gets there first");
+}
+
 void lifecycle(UIWindow *w) {
   byChildren(w);
   returning(w);
@@ -726,4 +1108,7 @@ void lifecycle(UIWindow *w) {
   children(w);
   hidden(w);
   besides(w);
+  tabsMeanwhile(w);
+  stackMeanwhile(w);
+  pagesMeanwhile(w);
 }

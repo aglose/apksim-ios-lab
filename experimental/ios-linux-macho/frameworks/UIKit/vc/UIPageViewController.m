@@ -34,7 +34,11 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   UIPageControl *_dots;
   NSInteger _dot;  // the page they showed before a tap, which moves them on by itself
   UIViewController *_now, *_before, *_after, *_coming;
-  BOOL _askedAround, _moving;
+  ApxTransition *_move;
+  BOOL _askedAround;
+  int _changing;
+  UIViewController *_next;  // the page that was set while _changing, and what sets it
+  void (^_later)(void);
   double _gap;
 }
 - (instancetype)initWithTransitionStyle:(UIPageViewControllerTransitionStyle)style
@@ -85,7 +89,10 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   [self loadViewIfNeeded];
   return @[ _scroll.panGestureRecognizer ];
 }
-- (NSArray<UIViewController *> *)viewControllers { return _now ? @[ _now ] : @[]; }
+- (NSArray<UIViewController *> *)viewControllers {
+  UIViewController *vc = _next ?: _now;
+  return vc ? @[ vc ] : @[];
+}
 - (void)setDataSource:(id<UIPageViewControllerDataSource>)source {
   _dataSource = source;
   _askedAround = NO;
@@ -119,9 +126,34 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
         format:@"The number of view controllers provided (%lu) doesn't match the number required (1) for the requested "
                @"transition",
                (unsigned long)controllers.count];
+  [self _apxSet:controllers[0] direction:direction animated:animated completion:completion];
+}
+// Between _changing++ and _apxChanged pages hear that they come and go. If the app sets another one right then, that
+// waits until this change is done.
+- (void)_apxChanged {
+  if (--_changing || !_later) return;
+  void (^later)(void) = _later;
+  _later = nil, _next = nil;
+  later();
+}
+- (void)_apxSet:(UIViewController *)to direction:(UIPageViewControllerNavigationDirection)direction
+       animated:(BOOL)animated completion:(void (^)(BOOL))completion {
+  if (_changing) {
+    void (^before)(void) = _later, (^later)(void) = ^{
+      if (before) before();
+      [self _apxSet:to direction:direction animated:animated completion:completion];
+    };
+    _next = to;
+    _later = later;
+    return;
+  }
+  _changing++;
   if (_coming) [self _apxSettled];
-  [self _apxGo:controllers[0] direction:direction animated:animated completion:completion];
+  [self _apxGo:to direction:direction animated:animated completion:completion];
+  // Under a finger the page is alone until that lets go: the layout, which asks for its neighbours, waits too.
+  if (_scroll.dragging) [self _apxCentre];
   [self _apxAskForDots];
+  [self _apxChanged];
 }
 - (void)_apxGo:(UIViewController *)to direction:(UIPageViewControllerNavigationDirection)direction
       animated:(BOOL)animated completion:(void (^)(BOOL))completion {
@@ -133,6 +165,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     if (completion) completion(YES);
     return;
   }
+  [_move finishNow];
   [self loadViewIfNeeded];
   [self addChildViewController:to];
   _now = to;
@@ -150,10 +183,9 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   apx_vc_begin(from, NO, animated);
   apx_vc_begin(to, YES, animated);
   BOOL forward = direction == UIPageViewControllerNavigationDirectionForward;
-  _moving = YES;
   UIView *a = from.view, *b = to.view;
   [_scroll addSubview:b];
-  ApxTransition *t = [[ApxTransition alloc] init];
+  ApxTransition *t = _move = [[ApxTransition alloc] init];
   t.from = from, t.to = to, t.fromView = a, t.toView = b;
   t.container = _scroll;
   t.animates = animated;
@@ -164,7 +196,8 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     a.frame = [self _apxPlace:forward ? 0 : 2];
   };
   t.finished = ^(BOOL done) {
-    self->_moving = NO;
+    self->_changing++;
+    self->_move = nil;
     [a removeFromSuperview];
     apx_vc_end(from);
     apx_vc_end(to);
@@ -173,6 +206,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     [self _apxLeave:from];
     [self->_view setNeedsLayout];
     if (completion) completion(YES);
+    [self _apxChanged];
   };
   [t run];
 }
@@ -228,9 +262,9 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   _scroll.contentSize = vertical ? CGSizeMake(page.width, one * 3) : CGSizeMake(one * 3, page.height);
   double start = _before ? 0 : -one, end = _after ? 0 : -one;
   _scroll.contentInset = vertical ? UIEdgeInsetsMake(start, 0, end, 0) : UIEdgeInsetsMake(0, start, 0, end);
-  _scroll.contentOffset = vertical ? CGPointMake(0, one) : CGPointMake(one, 0);
+  [_scroll setContentOffset:vertical ? CGPointMake(0, one) : CGPointMake(one, 0) animated:NO];  // which also stops it
   _scroll.scrollEnabled = _dataSource != nil;
-  if (_now && !_moving) {
+  if (_now && !_move) {
     if (_now.view.superview != _scroll) [_scroll addSubview:_now.view];
     _now.view.frame = [self _apxPlace:1];
   }
@@ -239,24 +273,32 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 // ---- Under the finger ----
 
 - (void)_apxScrolledTo:(double)pages {
-  if (_moving || fabs(pages) < 0.001) return;
+  if (_move || fabs(pages) < 0.001) return;
   UIViewController *to = pages > 0 ? _after : _before;
   if (!to || to == _coming) return;
-  if (_coming) [self _apxCancelComing];
+  if (_coming) {
+    [self _apxCancelComing];
+    if (to != (pages > 0 ? _after : _before)) return;  // a page was set
+  }
   _coming = to;
   id<UIPageViewControllerDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(pageViewController:willTransitionToViewControllers:)])
     [d pageViewController:self willTransitionToViewControllers:@[ to ]];
+  if (_coming != to) return;  // the app has set a page, perhaps the same one again to forbid the move
+  _changing++;
   [self addChildViewController:to];
   _now->_managed = to->_managed = YES;
   apx_vc_begin(_now, NO, YES);
   apx_vc_begin(to, YES, YES);
   to.view.frame = [self _apxPlace:pages > 0 ? 2 : 0];
   [_scroll addSubview:to.view];
+  [self _apxChanged];
 }
 - (void)_apxCancelComing {
   UIViewController *to = _coming;
   _coming = nil;
+  if (to->_parent != self) return;  // only the delegate has heard of it, and does not want it
+  _changing++;
   apx_vc_begin(to, NO, YES);
   apx_vc_begin(_now, YES, YES);
   [to.view removeFromSuperview];
@@ -265,14 +307,20 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   _now->_managed = to->_managed = NO;
   [to willMoveToParentViewController:nil];
   [to removeFromParentViewController];
+  [self _apxChanged];
 }
 - (void)_apxSettled {
   UIViewController *to = _coming, *from = _now;
-  if (!to) return;
+  if (!to) {  // the finger went on after a page was set
+    [self _apxAskAround];
+    [self _apxCentre];
+    return;
+  }
+  _changing++;
   BOOL vertical = _navigationOrientation == UIPageViewControllerNavigationOrientationVertical;
   double at = vertical ? _scroll.contentOffset.y / MAX(1, _scroll.bounds.size.height)
                        : _scroll.contentOffset.x / MAX(1, _scroll.bounds.size.width);
-  BOOL moved = fabs(at - 1) > 0.5;
+  BOOL moved = to->_parent == self && fabs(at - 1) > 0.5;
   if (moved) {
     _coming = nil;
     _now = to;
@@ -294,16 +342,20 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   if ([d respondsToSelector:@selector(pageViewController:
                                       didFinishAnimating:previousViewControllers:transitionCompleted:)])
     [d pageViewController:self didFinishAnimating:YES previousViewControllers:@[ from ] transitionCompleted:moved];
+  [self _apxChanged];
 }
 - (void)_apxDotsChanged {
   NSInteger step = _dots.currentPage - _dot;
   _dots.currentPage = _dot;
+  _changing++;
   if (_coming) [self _apxSettled];
   [self _apxAskAround];
   UIViewController *to = step > 0 ? _after : step < 0 ? _before : nil;
-  if (!to) return;
-  _dot = _dots.currentPage += step > 0 ? 1 : -1;
-  [self _apxGo:to direction:step < 0 animated:YES completion:nil];
+  if (to) {
+    _dot = _dots.currentPage += step > 0 ? 1 : -1;
+    [self _apxGo:to direction:step < 0 animated:YES completion:nil];
+  }
+  [self _apxChanged];
 }
 - (UIViewController *)_apxTopChild { return _now; }
 - (void)_apxPrepareToAppear {
