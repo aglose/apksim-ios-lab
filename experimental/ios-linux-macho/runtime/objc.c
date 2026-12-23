@@ -59,7 +59,7 @@ typedef struct { _Atomic uint32_t rc; _Atomic uint32_t flags; uint64_t extra; } 
 enum { OBJ_DEALLOCATING = 1, OBJ_WEAK = 2, OBJ_ASSOC = 4 };
 #define HDR(o) ((Header *)(o) - 1)
 
-static struct { ApxCache c; struct { SEL sel; void *imp; } e[1]; } empty_cache;
+static struct { uint64_t mask, pad; struct { SEL sel; void *imp; } e[1]; } empty_cache;  // an ApxCache with no entry
 ObjcClass _NSConcreteStackBlock, _NSConcreteGlobalBlock, _NSConcreteMallocBlock;
 static ObjcClass block_metas[3];
 static pthread_mutex_t rt_lock;  // recursive
