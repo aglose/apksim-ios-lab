@@ -107,8 +107,8 @@
         NSBlockOperation *slow = [NSBlockOperation new];
         __weak NSBlockOperation *weak = slow;
         [slow addExecutionBlock:^{
+          if (weak.isCancelled) atomic_fetch_add(&late, 1);  // one may begin while the others are being cancelled, but not after
           while (!weak.isCancelled) usleep(500);
-          atomic_fetch_add(&late, 1);
         }];
         [serial addOperation:slow];
       }
