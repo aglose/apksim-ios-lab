@@ -4,15 +4,36 @@
 static unsigned long next_sequence;
 
 static NSString *attribute_name(NSLayoutAttribute a) {
-  static NSString *const names[] = {@"notAnAttribute", @"left", @"right", @"top", @"bottom", @"leading", @"trailing", @"width",
-      @"height", @"centerX", @"centerY", @"lastBaseline", @"firstBaseline", @"leftMargin", @"rightMargin", @"topMargin",
-      @"bottomMargin", @"leadingMargin", @"trailingMargin", @"centerXWithinMargins", @"centerYWithinMargins"};
+  static NSString *const names[] = {@"notAnAttribute",
+                                    @"left",
+                                    @"right",
+                                    @"top",
+                                    @"bottom",
+                                    @"leading",
+                                    @"trailing",
+                                    @"width",
+                                    @"height",
+                                    @"centerX",
+                                    @"centerY",
+                                    @"lastBaseline",
+                                    @"firstBaseline",
+                                    @"leftMargin",
+                                    @"rightMargin",
+                                    @"topMargin",
+                                    @"bottomMargin",
+                                    @"leadingMargin",
+                                    @"trailingMargin",
+                                    @"centerXWithinMargins",
+                                    @"centerYWithinMargins"};
   return a >= 0 && a <= 20 ? names[a] : @"?";
 }
 
 static int attribute_axis(NSLayoutAttribute a) {
   switch (a) {
-    case NSLayoutAttributeTop: case NSLayoutAttributeBottom: case NSLayoutAttributeHeight: case NSLayoutAttributeCenterY:
+    case NSLayoutAttributeTop:
+    case NSLayoutAttributeBottom:
+    case NSLayoutAttributeHeight:
+    case NSLayoutAttributeCenterY:
     case NSLayoutAttributeLastBaseline: case NSLayoutAttributeFirstBaseline: case NSLayoutAttributeTopMargin:
     case NSLayoutAttributeBottomMargin: case NSLayoutAttributeCenterYWithinMargins:
       return 1;
@@ -50,9 +71,11 @@ static NSString *item_name(id item) {
 @implementation NSLayoutConstraint
 
 + (void)_apxFail:(NSString *)why {
-  [NSException raise:NSInvalidArgumentException
-              format:@"*** +[NSLayoutConstraint constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:]: %@",
-                     why];
+  [NSException
+       raise:NSInvalidArgumentException
+      format:
+          @"*** +[NSLayoutConstraint constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:]: %@",
+          why];
 }
 
 + (instancetype)constraintWithItem:(id)view1 attribute:(NSLayoutAttribute)attr1 relatedBy:(NSLayoutRelation)relation
@@ -66,8 +89,9 @@ static NSString *item_name(id item) {
   if (!view2 || multiplier == 0) attr2 = NSLayoutAttributeNotAnAttribute;
   if (attr2 == NSLayoutAttributeNotAnAttribute) {
     if (!attribute_size(attr1))
-      [self _apxFail:@"Invalid pairing of layout attributes: a constraint cannot be made that sets a location equal to a "
-                     @"constant. Location attributes must be specified in pairs."];
+      [self
+          _apxFail:@"Invalid pairing of layout attributes: a constraint cannot be made that sets a location equal to a "
+                   @"constant. Location attributes must be specified in pairs."];
     view2 = nil;
   } else if (attribute_size(attr1) != attribute_size(attr2) ||
              (!attribute_size(attr1) && attribute_axis(attr1) != attribute_axis(attr2))) {
@@ -114,7 +138,9 @@ static NSString *item_name(id item) {
 
 - (void)setConstant:(CGFloat)constant {
   if (constant == _constant) return;
-  if (isnan(constant)) [NSException raise:NSInternalInconsistencyException format:@"Constant is not finite!  That's illegal.  constant:%f", constant];
+  if (isnan(constant))
+    [NSException raise:NSInternalInconsistencyException
+                format:@"Constant is not finite!  That's illegal.  constant:%f", constant];
   _constant = constant;
   [self _apxInvalidate];
 }
@@ -158,10 +184,11 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
   if (_minus2) b = common_ancestor(b, owner_of(_minus2->_item));
   UIView *common = common_ancestor(a, b);
   if (!common)
-    [NSException raise:NSGenericException
-                format:@"Unable to activate constraint with anchors %@ and %@ because they have no common ancestor.  Does "
-                       @"the constraint or its anchors reference items in different view hierarchies?  That's illegal.",
-                       self.firstAnchor, self.secondAnchor];
+    [NSException
+         raise:NSGenericException
+        format:@"Unable to activate constraint with anchors %@ and %@ because they have no common ancestor.  Does "
+               @"the constraint or its anchors reference items in different view hierarchies?  That's illegal.",
+               self.firstAnchor, self.secondAnchor];
   [self _apxInstallOn:common];
 }
 
@@ -243,11 +270,11 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
 
 @implementation NSLayoutAnchor
 + (instancetype)_apxAnchorWithItem:(id)item attribute:(NSLayoutAttribute)attribute {
-  if (self == [NSLayoutAnchor class]) {
-    self = attribute_size(attribute) ? [NSLayoutDimension class]
+  Class kind = self;
+  if (kind == [NSLayoutAnchor class])
+    kind = attribute_size(attribute) ? [NSLayoutDimension class]
            : attribute_axis(attribute) ? [NSLayoutYAxisAnchor class] : [NSLayoutXAxisAnchor class];
-  }
-  NSLayoutAnchor *a = [[self alloc] init];
+  NSLayoutAnchor *a = [[kind alloc] init];
   a->_item = item;
   a->_attribute = attribute;
   return a;
@@ -270,11 +297,14 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
   return @[];
 }
 - (NSString *)description {
-  return [NSString stringWithFormat:@"<%@:%p \"%@.%@\">", [self class], self, item_name(_item), attribute_name(_attribute)];
+  return [NSString
+      stringWithFormat:@"<%@:%p \"%@.%@\">", [self class], self, item_name(_item), attribute_name(_attribute)];
 }
 
 - (NSLayoutConstraint *)_apx:(NSLayoutRelation)relation to:(NSLayoutAnchor *)anchor times:(CGFloat)m plus:(CGFloat)c {
-  if (!anchor) [NSException raise:NSInvalidArgumentException format:@"*** -[%@ constraintEqualToAnchor:]: anchor is nil", [self class]];
+  if (!anchor)
+    [NSException raise:NSInvalidArgumentException
+                format:@"*** -[%@ constraintEqualToAnchor:]: anchor is nil", [self class]];
   NSLayoutConstraint *k = [NSLayoutConstraint constraintWithItem:_item attribute:_attribute relatedBy:relation
                                                           toItem:anchor->_item attribute:anchor->_attribute
                                                       multiplier:m constant:c];
@@ -283,8 +313,12 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
   return k;
 }
 - (NSLayoutConstraint *)constraintEqualToAnchor:(NSLayoutAnchor *)a { return [self _apx:0 to:a times:1 plus:0]; }
-- (NSLayoutConstraint *)constraintGreaterThanOrEqualToAnchor:(NSLayoutAnchor *)a { return [self _apx:1 to:a times:1 plus:0]; }
-- (NSLayoutConstraint *)constraintLessThanOrEqualToAnchor:(NSLayoutAnchor *)a { return [self _apx:-1 to:a times:1 plus:0]; }
+- (NSLayoutConstraint *)constraintGreaterThanOrEqualToAnchor:(NSLayoutAnchor *)a {
+  return [self _apx:1 to:a times:1 plus:0];
+}
+- (NSLayoutConstraint *)constraintLessThanOrEqualToAnchor:(NSLayoutAnchor *)a {
+  return [self _apx:-1 to:a times:1 plus:0];
+}
 - (NSLayoutConstraint *)constraintEqualToAnchor:(NSLayoutAnchor *)a constant:(CGFloat)c {
   return [self _apx:0 to:a times:1 plus:c];
 }
@@ -313,10 +347,12 @@ static const CGFloat kSystemSpacing = 8;
 - (NSLayoutConstraint *)constraintEqualToSystemSpacingAfterAnchor:(NSLayoutXAxisAnchor *)a multiplier:(CGFloat)m {
   return [self _apx:0 to:a times:1 plus:m * kSystemSpacing];
 }
-- (NSLayoutConstraint *)constraintGreaterThanOrEqualToSystemSpacingAfterAnchor:(NSLayoutXAxisAnchor *)a multiplier:(CGFloat)m {
+- (NSLayoutConstraint *)constraintGreaterThanOrEqualToSystemSpacingAfterAnchor:(NSLayoutXAxisAnchor *)a
+                                                                    multiplier:(CGFloat)m {
   return [self _apx:1 to:a times:1 plus:m * kSystemSpacing];
 }
-- (NSLayoutConstraint *)constraintLessThanOrEqualToSystemSpacingAfterAnchor:(NSLayoutXAxisAnchor *)a multiplier:(CGFloat)m {
+- (NSLayoutConstraint *)constraintLessThanOrEqualToSystemSpacingAfterAnchor:(NSLayoutXAxisAnchor *)a
+                                                                 multiplier:(CGFloat)m {
   return [self _apx:-1 to:a times:1 plus:m * kSystemSpacing];
 }
 @end
@@ -326,10 +362,12 @@ static const CGFloat kSystemSpacing = 8;
 - (NSLayoutConstraint *)constraintEqualToSystemSpacingBelowAnchor:(NSLayoutYAxisAnchor *)a multiplier:(CGFloat)m {
   return [self _apx:0 to:a times:1 plus:m * kSystemSpacing];
 }
-- (NSLayoutConstraint *)constraintGreaterThanOrEqualToSystemSpacingBelowAnchor:(NSLayoutYAxisAnchor *)a multiplier:(CGFloat)m {
+- (NSLayoutConstraint *)constraintGreaterThanOrEqualToSystemSpacingBelowAnchor:(NSLayoutYAxisAnchor *)a
+                                                                    multiplier:(CGFloat)m {
   return [self _apx:1 to:a times:1 plus:m * kSystemSpacing];
 }
-- (NSLayoutConstraint *)constraintLessThanOrEqualToSystemSpacingBelowAnchor:(NSLayoutYAxisAnchor *)a multiplier:(CGFloat)m {
+- (NSLayoutConstraint *)constraintLessThanOrEqualToSystemSpacingBelowAnchor:(NSLayoutYAxisAnchor *)a
+                                                                 multiplier:(CGFloat)m {
   return [self _apx:-1 to:a times:1 plus:m * kSystemSpacing];
 }
 @end
@@ -352,7 +390,8 @@ static const CGFloat kSystemSpacing = 8;
   // One side is a distance: the attributes do not pair up as an ordinary constraint, so build it from its parts.
   NSLayoutConstraint *k = [[NSLayoutConstraint alloc] init];
   k->_first = _item, k->_second = anchor->_item;
-  k->_guide1 = [_item isKindOfClass:[UILayoutGuide class]], k->_guide2 = [anchor->_item isKindOfClass:[UILayoutGuide class]];
+  k->_guide1 = [_item isKindOfClass:[UILayoutGuide class]],
+  k -> _guide2 = [anchor->_item isKindOfClass:[UILayoutGuide class]];
   k->_attribute1 = _attribute, k->_attribute2 = anchor->_attribute;
   k->_relation = relation, k->_multiplier = m, k->_constant = c;
   k->_minus1 = _minus, k->_minus2 = anchor->_minus;
@@ -373,10 +412,14 @@ static const CGFloat kSystemSpacing = 8;
 - (NSLayoutConstraint *)constraintEqualToAnchor:(NSLayoutDimension *)a multiplier:(CGFloat)m constant:(CGFloat)c {
   return [self _apx:0 to:a times:m plus:c];
 }
-- (NSLayoutConstraint *)constraintGreaterThanOrEqualToAnchor:(NSLayoutDimension *)a multiplier:(CGFloat)m constant:(CGFloat)c {
+- (NSLayoutConstraint *)constraintGreaterThanOrEqualToAnchor:(NSLayoutDimension *)a
+                                                  multiplier:(CGFloat)m
+                                                    constant:(CGFloat)c {
   return [self _apx:1 to:a times:m plus:c];
 }
-- (NSLayoutConstraint *)constraintLessThanOrEqualToAnchor:(NSLayoutDimension *)a multiplier:(CGFloat)m constant:(CGFloat)c {
+- (NSLayoutConstraint *)constraintLessThanOrEqualToAnchor:(NSLayoutDimension *)a
+                                               multiplier:(CGFloat)m
+                                                 constant:(CGFloat)c {
   return [self _apx:-1 to:a times:m plus:c];
 }
 @end
@@ -436,8 +479,8 @@ static const CGFloat kSystemSpacing = 8;
   return @[];
 }
 - (BOOL)hasAmbiguousLayout { return NO; }
-#define ANCHOR(name, attribute, type) \
-  - (type *)name { return [type _apxAnchorWithItem:self attribute:attribute]; }
+#define ANCHOR(name, which, type) \
+  - (type *)name { return [type _apxAnchorWithItem:self attribute:which]; }
 ANCHOR(leadingAnchor, NSLayoutAttributeLeading, NSLayoutXAxisAnchor)
 ANCHOR(trailingAnchor, NSLayoutAttributeTrailing, NSLayoutXAxisAnchor)
 ANCHOR(leftAnchor, NSLayoutAttributeLeft, NSLayoutXAxisAnchor)

@@ -1,9 +1,9 @@
 // Auto Layout's own types: the per-view state, the engine of a host view, constraint internals.
 //
-// A host is a view whose size is given from outside: the root of a hierarchy, or a view that translates its autoresizing
-// mask. Each host has its own engine, which places the constrained views below it down to the next hosts, so that a change
-// in a table cell solves a few constraints instead of the window's. A constraint that reaches through a host from outside
-// (state->crossed) merges that host into the outer engine.
+// A host is a view whose size is given from outside: the root of a hierarchy, or a view that translates its
+// autoresizing mask. Each host has its own engine, which places the constrained views below it down to the next hosts,
+// so that a change in a table cell solves a few constraints instead of the window's. A constraint that reaches through
+// a host from outside (state->crossed) merges that host into the outer engine.
 #import "UIKitBridge_Private.h"
 
 @class ApxEngine;
@@ -84,11 +84,12 @@ typedef NS_ENUM(NSInteger, ApxGuideKind) {
   NSArray<ApxLayoutState *> *_crossed;
   NSLayoutAnchor *_minus1, *_minus2;
 }
+- (void)_apxInstallOn:(UIView *)common;
 @end
 
 @interface UIView (ApxLayoutInternal)
-// Views whose height depends on the width they get (multi-line labels, unscrollable text views) answer YES, and the size
-// for a width; their intrinsicContentSize is the size without a width limit.
+// Views whose height depends on the width they get (multi-line labels, unscrollable text views) answer YES, and the
+// size for a width; their intrinsicContentSize is the size without a width limit.
 - (BOOL)_apxSizeDependsOnWidth;
 - (CGSize)_apxSizeForWidth:(CGFloat)width;
 // Distances of the first baseline from the top and of the last one from the bottom.

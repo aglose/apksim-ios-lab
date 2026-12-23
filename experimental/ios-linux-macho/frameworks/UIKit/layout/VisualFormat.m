@@ -8,7 +8,8 @@ NSDictionary<NSString *, id> *_NSDictionaryOfVariableBindings(NSString *names, i
   va_start(args, first);
   id value = first;
   for (NSString *name in [names componentsSeparatedByString:@","]) {
-    if (!value) [NSException raise:NSInvalidArgumentException format:@"NSDictionaryOfVariableBindings: '%@' is nil", name];
+    if (!value)
+      [NSException raise:NSInvalidArgumentException format:@"NSDictionaryOfVariableBindings: '%@' is nil", name];
     d[[name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]] = value;
     value = va_arg(args, id);
   }
@@ -35,7 +36,8 @@ static const Predicate kGap = {NSLayoutRelationEqual, 0, nil, 1, UILayoutPriorit
 @implementation ApxVisualFormat
 - (void)fail:(NSString *)why {
   NSString *pad = [@"" stringByPaddingToLength:at withString:@" " startingAtIndex:0];
-  [NSException raise:NSInvalidArgumentException format:@"Unable to parse constraint format: \n%@ \n%@ \n%@^", why, text, pad];
+  [NSException raise:NSInvalidArgumentException
+              format:@"Unable to parse constraint format: \n%@ \n%@ \n%@^", why, text, pad];
 }
 - (unichar)peek { return at < text.length ? [text characterAtIndex:at] : 0; }
 - (BOOL)take:(unichar)c {
@@ -47,7 +49,8 @@ static const Predicate kGap = {NSLayoutRelationEqual, 0, nil, 1, UILayoutPriorit
   if (![self take:c]) [self fail:[NSString stringWithFormat:@"Expected a '%C' here", c]];
 }
 static BOOL name_char(unichar c, BOOL first) {
-  return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c > 127 || (!first && ((c >= '0' && c <= '9') || c == '.'));
+  return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c > 127 ||
+         (!first && ((c >= '0' && c <= '9') || c == '.'));
 }
 - (NSString *)name {
   NSUInteger start = at;
@@ -80,7 +83,8 @@ static BOOL name_char(unichar c, BOOL first) {
     return 0;
   }
   at = start;
-  [self fail:[NSString stringWithFormat:@"%@ is not a key in the metrics dictionary%@. ", name, view ? @" or the views dictionary" : @""]];
+  [self fail:[NSString stringWithFormat:@"%@ is not a key in the metrics dictionary%@. ", name,
+                                        view ? @" or the views dictionary" : @""]];
   return 0;
 }
 - (Predicate)predicateWithViews:(BOOL)allow {
@@ -89,7 +93,9 @@ static BOOL name_char(unichar c, BOOL first) {
   if (c == '=' || c == '<' || c == '>') {
     at++;
     [self expect:'='];
-    p.relation = c == '=' ? NSLayoutRelationEqual : c == '<' ? NSLayoutRelationLessThanOrEqual : NSLayoutRelationGreaterThanOrEqual;
+    p.relation = c == '='   ? NSLayoutRelationEqual
+                 : c == '<' ? NSLayoutRelationLessThanOrEqual
+                            : NSLayoutRelationGreaterThanOrEqual;
   }
   p.constant = [self valueOrView:allow ? &p.view : NULL];
   if (p.view) {
@@ -103,7 +109,8 @@ static BOOL name_char(unichar c, BOOL first) {
 }
 // The superview "|" stands for: that of a view next to it.
 - (UIView *)superviewOf:(id)view {
-  UIView *up = [view isKindOfClass:[UILayoutGuide class]] ? [(UILayoutGuide *)view owningView] : [(UIView *)view superview];
+  UIView *up =
+      [view isKindOfClass:[UILayoutGuide class]] ? [(UILayoutGuide *)view owningView] : [(UIView *)view superview];
   if (!up) [self fail:@"Unable to interpret '|' character, because the related view doesn't have a superview"];
   return up;
 }
@@ -123,8 +130,12 @@ static BOOL name_char(unichar c, BOOL first) {
   NSLayoutFormatOptions direction = options & NSLayoutFormatDirectionMask;
   BOOL natural = direction == NSLayoutFormatDirectionLeadingToTrailing;
   BOOL reversed = !vertical && direction == NSLayoutFormatDirectionRightToLeft;
-  NSLayoutAttribute start = vertical ? NSLayoutAttributeTop : natural ? NSLayoutAttributeLeading : NSLayoutAttributeLeft;
-  NSLayoutAttribute end = vertical ? NSLayoutAttributeBottom : natural ? NSLayoutAttributeTrailing : NSLayoutAttributeRight;
+  NSLayoutAttribute start = vertical  ? NSLayoutAttributeTop
+                            : natural ? NSLayoutAttributeLeading
+                                      : NSLayoutAttributeLeft;
+  NSLayoutAttribute end = vertical  ? NSLayoutAttributeBottom
+                          : natural ? NSLayoutAttributeTrailing
+                                    : NSLayoutAttributeRight;
   NSLayoutAttribute start_margin = vertical ? NSLayoutAttributeTopMargin
                                    : natural ? NSLayoutAttributeLeadingMargin : NSLayoutAttributeLeftMargin;
   NSLayoutAttribute end_margin = vertical ? NSLayoutAttributeBottomMargin
@@ -180,8 +191,13 @@ static BOOL name_char(unichar c, BOOL first) {
       if ([f take:'(']) {
         do {
           Predicate p = [f predicateWithViews:YES];
-          NSLayoutConstraint *k = [NSLayoutConstraint constraintWithItem:view attribute:size relatedBy:p.relation toItem:p.view
-              attribute:p.view ? size : NSLayoutAttributeNotAnAttribute multiplier:p.multiplier constant:p.constant];
+          NSLayoutConstraint *k = [NSLayoutConstraint constraintWithItem:view
+                                                               attribute:size
+                                                               relatedBy:p.relation
+                                                                  toItem:p.view
+                                                               attribute:p.view ? size : NSLayoutAttributeNotAnAttribute
+                                                              multiplier:p.multiplier
+                                                                constant:p.constant];
           k.priority = p.priority;
           [out addObject:k];
         } while ([f take:',']);
@@ -193,18 +209,27 @@ static BOOL name_char(unichar c, BOOL first) {
     if (!previous && !from_super) {
       if (connected) [f fail:@"Expected a view"];
     } else {
-      // The later item's start edge is the earlier one's end edge plus the gap. A standard gap is the superview's margin,
-      // or 8 points between siblings.
+      // The later item's start edge is the earlier one's end edge plus the gap. A standard gap is the superview's
+      // margin, or 8 points between siblings.
       id first = previous ?: [f superviewOf:view], second = view ?: [f superviewOf:previous];
       NSLayoutAttribute from = previous ? end : standard ? start_margin : start;
       NSLayoutAttribute to = view ? start : standard ? end_margin : end;
       if (standard && previous && view) gaps[0].constant = 8;
       for (int i = 0; i < count; i++) {
-        NSLayoutConstraint *k = reversed
-            ? [NSLayoutConstraint constraintWithItem:first attribute:from relatedBy:gaps[i].relation toItem:second attribute:to
-                                          multiplier:1 constant:gaps[i].constant]
-            : [NSLayoutConstraint constraintWithItem:second attribute:to relatedBy:gaps[i].relation toItem:first attribute:from
-                                          multiplier:1 constant:gaps[i].constant];
+        NSLayoutConstraint *k = reversed ? [NSLayoutConstraint constraintWithItem:first
+                                                                        attribute:from
+                                                                        relatedBy:gaps[i].relation
+                                                                           toItem:second
+                                                                        attribute:to
+                                                                       multiplier:1
+                                                                         constant:gaps[i].constant]
+                                         : [NSLayoutConstraint constraintWithItem:second
+                                                                        attribute:to
+                                                                        relatedBy:gaps[i].relation
+                                                                           toItem:first
+                                                                        attribute:from
+                                                                       multiplier:1
+                                                                         constant:gaps[i].constant];
         k.priority = gaps[i].priority;
         [out addObject:k];
       }
@@ -216,13 +241,17 @@ static BOOL name_char(unichar c, BOOL first) {
   if (f->at < f->text.length) [f fail:@"Unexpected characters after the end of the format"];
 
   for (NSLayoutAttribute a = NSLayoutAttributeLeft; a <= NSLayoutAttributeFirstBaseline; a++) {
-    if (!(options & NSLayoutFormatAlignmentMask & (1UL << a)) || a == NSLayoutAttributeWidth || a == NSLayoutAttributeHeight) continue;
+    if (!(options & NSLayoutFormatAlignmentMask & (1UL << a)) || a == NSLayoutAttributeWidth ||
+        a == NSLayoutAttributeHeight)
+      continue;
     BOOL horizontal = a == NSLayoutAttributeLeft || a == NSLayoutAttributeRight || a == NSLayoutAttributeLeading ||
                       a == NSLayoutAttributeTrailing || a == NSLayoutAttributeCenterX;
     if (horizontal != vertical)
-      [NSException raise:NSInvalidArgumentException
-                  format:@"Unable to parse constraint format: \nOptions mask required views to be aligned on a horizontal/"
-                         @"vertical edge, which is not allowed for layout in that direction. \n%@", format];
+      [NSException
+           raise:NSInvalidArgumentException
+          format:@"Unable to parse constraint format: \nOptions mask required views to be aligned on a horizontal/"
+                 @"vertical edge, which is not allowed for layout in that direction. \n%@",
+                 format];
     for (NSUInteger i = 1; i < chain.count; i++)
       [out addObject:[NSLayoutConstraint constraintWithItem:chain[i - 1] attribute:a relatedBy:NSLayoutRelationEqual
                                                      toItem:chain[i] attribute:a multiplier:1 constant:0]];

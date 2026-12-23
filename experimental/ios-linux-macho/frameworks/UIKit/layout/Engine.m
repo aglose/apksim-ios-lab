@@ -1,5 +1,5 @@
-// From constraints to frames: collects the constraints a host is responsible for, hands them to the solver, and sets the
-// frames of the views when their superviews lay out.
+// From constraints to frames: collects the constraints a host is responsible for, hands them to the solver, and sets
+// the frames of the views when their superviews lay out.
 #import "Layout_Private.h"
 #import "solver.h"
 #import "apx.h"
@@ -11,7 +11,8 @@ const CGSize UILayoutFittingCompressedSize = {0, 0}, UILayoutFittingExpandedSize
 @implementation ApxLayoutState
 - (void)dealloc {
   // The view is going away: what it installed is no longer active, whoever else holds on to the constraints.
-  for (NSLayoutConstraint *c in constraints) c->_installedOn = nil, c->_rawFirst = c->_rawSecond = nil, c->_crossed = nil;
+  for (NSLayoutConstraint *c in constraints)
+    c->_installedOn = nil, c->_rawFirst = c->_rawSecond = nil, c->_crossed = nil;
   for (UILayoutGuide *g in guides) g->_owner = nil;
   margins->_owner = readable->_owner = safe->_owner = content->_owner = frame->_owner = keyboard->_owner = nil;
 }
@@ -25,8 +26,10 @@ static unsigned next_solution, next_build;
 static IMP base_update_constraints;
 
 static BOOL overrides_update(UIView *view) {
-  if (!base_update_constraints) base_update_constraints = class_getMethodImplementation([UIView class], @selector(updateConstraints));
-  if (class_getMethodImplementation(object_getClass(view), @selector(updateConstraints)) != base_update_constraints) return YES;
+  if (!base_update_constraints)
+    base_update_constraints = class_getMethodImplementation([UIView class], @selector(updateConstraints));
+  if (class_getMethodImplementation(object_getClass(view), @selector(updateConstraints)) != base_update_constraints)
+    return YES;
   UIViewController *vc = view._apxViewController;
   return vc && class_getMethodImplementation(object_getClass(vc), @selector(updateViewConstraints)) !=
                    class_getMethodImplementation([UIViewController class], @selector(updateViewConstraints));
@@ -163,7 +166,10 @@ static int item_for(Build *b, id obj, BOOL guide) {
 
 static int axis_of(NSLayoutAttribute a) {
   switch (a) {
-    case NSLayoutAttributeTop: case NSLayoutAttributeBottom: case NSLayoutAttributeHeight: case NSLayoutAttributeCenterY:
+    case NSLayoutAttributeTop:
+    case NSLayoutAttributeBottom:
+    case NSLayoutAttributeHeight:
+    case NSLayoutAttributeCenterY:
     case NSLayoutAttributeLastBaseline: case NSLayoutAttributeFirstBaseline: case NSLayoutAttributeTopMargin:
     case NSLayoutAttributeBottomMargin: case NSLayoutAttributeCenterYWithinMargins:
       return 1;
@@ -359,7 +365,8 @@ static void item_variables(Build *b, int index, int axis, LSolver *s) {
     case ApxGuideKeyboard:
       apx_state(view)->keyboardUsed = YES;
       if (axis) {
-        double h = MAX(apx_keyboard_overlap(view), ((UIKeyboardLayoutGuide *)g).usesBottomSafeArea ? view.safeAreaInsets.bottom : 0);
+        double h = MAX(apx_keyboard_overlap(view),
+                       ((UIKeyboardLayoutGuide *)g).usesBottomSafeArea ? view.safeAreaInsets.bottom : 0);
         // top = bottom - h: position is the parent's bottom, expressed with an own variable
         it->v[pos] = ls_var(s, 0);
         it->c[size] = h;
@@ -377,8 +384,8 @@ static void item_variables(Build *b, int index, int axis, LSolver *s) {
   it->c[size] = p->c[size] - before - after;
 }
 
-// A view that translates its autoresizing mask but takes part, because others are constrained to it: its frame follows its
-// superview's size as the mask says.
+// A view that translates its autoresizing mask but takes part, because others are constrained to it: its frame follows
+// its superview's size as the mask says.
 static void autoresizing(Build *b, int index, int axis, LSolver *s) {
   Item *it = &b->items[index];
   UIView *view = it->obj;
@@ -393,12 +400,14 @@ static void autoresizing(Build *b, int index, int axis, LSolver *s) {
   if (axis) {
     origin = f.origin.y + a.top - (scroll ? 0 : up.bounds.origin.y), extent = f.size.height - a.top - a.bottom;
     total = up.bounds.size.height, base = b->items[it->parent].guide ? 0 : up.alignmentRectInsets.top;
-    before = (mask & UIViewAutoresizingFlexibleTopMargin) != 0, after = (mask & UIViewAutoresizingFlexibleBottomMargin) != 0;
+    before = (mask & UIViewAutoresizingFlexibleTopMargin) != 0,
+    after = (mask & UIViewAutoresizingFlexibleBottomMargin) != 0;
     flexible = (mask & UIViewAutoresizingFlexibleHeight) != 0;
   } else {
     origin = f.origin.x + a.left - (scroll ? 0 : up.bounds.origin.x), extent = f.size.width - a.left - a.right;
     total = up.bounds.size.width, base = up.alignmentRectInsets.left;
-    before = (mask & UIViewAutoresizingFlexibleLeftMargin) != 0, after = (mask & UIViewAutoresizingFlexibleRightMargin) != 0;
+    before = (mask & UIViewAutoresizingFlexibleLeftMargin) != 0,
+    after = (mask & UIViewAutoresizingFlexibleRightMargin) != 0;
     flexible = (mask & UIViewAutoresizingFlexibleWidth) != 0;
   }
   int parts = before + flexible + after;
@@ -519,8 +528,10 @@ static void explain(Build *b, int axes, int broken) {
         @"\t\t(2) find the code that added the unwanted constraint or constraints and fix it. \n"
         @"(%@\n)\n\nWill attempt to recover by breaking constraint \n%@\n\n"
         @"Make a symbolic breakpoint at UIViewAlertForUnsatisfiableConstraints to catch this in the debugger.\n"
-        @"The methods in the UIConstraintBasedLayoutDebugging category on UIView listed in <UIKitCore/UIView.h> may also be "
-        @"helpful.", list, b->rel[broken].k);
+        @"The methods in the UIConstraintBasedLayoutDebugging category on UIView listed in <UIKitCore/UIView.h> may "
+        @"also be "
+        @"helpful.",
+        list, b->rel[broken].k);
 }
 
 static CGSize intrinsic_size(UIView *view, ApxLayoutState *s) {
@@ -531,8 +542,8 @@ static CGSize intrinsic_size(UIView *view, ApxLayoutState *s) {
   return s->intrinsic;
 }
 
-// Heights of the views whose text wraps at the widths found. YES when a width should be solved again: the longest line of
-// the wrapped text is shorter than the room it had.
+// Heights of the views whose text wraps at the widths found. YES when a width should be solved again: the longest line
+// of the wrapped text is shorter than the room it had.
 static BOOL wrap_text(Build *b) {
   BOOL again = NO;
   for (int i = 0; i < b->n; i++) {
@@ -654,7 +665,8 @@ static void solve_engine(ApxEngine *e) {
     if (!hs->translates) {  // a root sized by its constraints
       UIEdgeInsets a = host.alignmentRectInsets;
       CGRect f = host.bounds;
-      CGSize z = CGSizeMake(apx_pixel(value(&b, 0, 2) + a.left + a.right), apx_pixel(value(&b, 0, 3) + a.top + a.bottom));
+      CGSize z =
+          CGSizeMake(apx_pixel(value(&b, 0, 2) + a.left + a.right), apx_pixel(value(&b, 0, 3) + a.top + a.bottom));
       if (!CGSizeEqualToSize(z, f.size)) {
         f.size = z;
         UIView *saved = applying;
@@ -696,7 +708,8 @@ static void solve_engine(ApxEngine *e) {
       }
       UIView *view = it->obj, *up = view.superview;
       CGPoint center;
-      if (up != laying_out && !placed_at(view, target_frame(view, apx_state(view), up, host), &center)) [up setNeedsLayout];
+      if (up != laying_out && !placed_at(view, target_frame(view, apx_state(view), up, host), &center))
+        [up setNeedsLayout];
     }
     build_end(&b);
     if (!again && !e->dirty) break;
@@ -834,9 +847,11 @@ void apx_layout_did_add(UIView *view) {
   for (int i = 0; i < 2; i++) {
     UIView *v = guide_of(items[i]) ? ((UILayoutGuide *)items[i])->_owner : items[i];
     if (items[i] && ![v isDescendantOfView:self])
-      [NSException raise:NSGenericException
-                  format:@"Unable to install constraint on view.  Does the constraint reference something from outside the "
-                         @"subtree of the view?  That's illegal. constraint:%@ view:%@", constraint, self];
+      [NSException
+           raise:NSGenericException
+          format:@"Unable to install constraint on view.  Does the constraint reference something from outside the "
+                 @"subtree of the view?  That's illegal. constraint:%@ view:%@",
+                 constraint, self];
   }
   [constraint _apxInstallOn:self];
 }
@@ -880,7 +895,8 @@ void apx_layout_did_add(UIView *view) {
 - (CGRect)alignmentRectForFrame:(CGRect)frame { return UIEdgeInsetsInsetRect(frame, self.alignmentRectInsets); }
 - (CGRect)frameForAlignmentRect:(CGRect)r {
   UIEdgeInsets i = self.alignmentRectInsets;
-  return CGRectMake(r.origin.x - i.left, r.origin.y - i.top, r.size.width + i.left + i.right, r.size.height + i.top + i.bottom);
+  return CGRectMake(r.origin.x - i.left, r.origin.y - i.top, r.size.width + i.left + i.right,
+                    r.size.height + i.top + i.bottom);
 }
 - (UIView *)viewForFirstBaselineLayout { return self.viewForBaselineLayout; }
 - (UIView *)viewForLastBaselineLayout { return self.viewForBaselineLayout; }
@@ -975,8 +991,8 @@ SYSTEM_GUIDE(contentLayoutGuide, content, ApxGuideContent)
 SYSTEM_GUIDE(frameLayoutGuide, frame, ApxGuideFrame)
 @end
 
-#define ANCHOR(name, attribute, type) \
-  - (type *)name { return [type _apxAnchorWithItem:self attribute:attribute]; }
+#define ANCHOR(name, which, type) \
+  - (type *)name { return [type _apxAnchorWithItem:self attribute:which]; }
 @implementation UIView (UIViewLayoutConstraintCreation)
 ANCHOR(leadingAnchor, NSLayoutAttributeLeading, NSLayoutXAxisAnchor)
 ANCHOR(trailingAnchor, NSLayoutAttributeTrailing, NSLayoutXAxisAnchor)
@@ -998,7 +1014,8 @@ ANCHOR(heightAnchor, NSLayoutAttributeHeight, NSLayoutDimension)
   NSMutableArray *found = [NSMutableArray array];
   for (UIView *v = self; v; v = v.superview)
     for (NSLayoutConstraint *k in apx_state(v)->constraints)
-      if ((k->_rawFirst == self && axis_of(k->_attribute1) == axis) || (k->_rawSecond == self && axis_of(k->_attribute2) == axis))
+      if ((k->_rawFirst == self && axis_of(k->_attribute1) == axis) ||
+          (k->_rawSecond == self && axis_of(k->_attribute2) == axis))
         [found addObject:k];
   return found;
 }
