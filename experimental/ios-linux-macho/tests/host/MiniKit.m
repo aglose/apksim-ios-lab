@@ -1,4 +1,4 @@
-// The least a kit must define for the host to start: a root class, constant strings, blocks and protocols.
+// The least a kit must define for the host to start: a root class, constant strings, blocks and protocols; and exceptions.
 // tests/host.py uses it to test the runtime without Foundation.
 // APX_NO_ARC
 #include <Block.h>
@@ -47,5 +47,11 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; } @end
 - (const char *)UTF8String { return s; }
 - (unsigned long)length { return n; }
 - (id)description { return self; }
+@end
+__attribute__((objc_exception)) @interface NSException : NSObject { id name, reason; } @end
+@implementation NSException
++ (id)exceptionWithName:(id)n reason:(id)r { NSException *e = [[self new] autorelease]; e->name = n; e->reason = r; return e; }
+- (id)name { return name; }
+- (id)reason { return reason; }
 @end
 __asm__(".globl ___CFConstantStringClassReference\n.set ___CFConstantStringClassReference, _OBJC_CLASS_$_MiniString\n");

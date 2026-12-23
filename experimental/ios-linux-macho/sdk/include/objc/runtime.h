@@ -49,6 +49,7 @@ id imp_getBlock(IMP);
 BOOL imp_removeBlock(IMP);
 int objc_sync_enter(id), objc_sync_exit(id);
 void objc_enumerationMutation(id);
+void objc_setEnumerationMutationHandler(void (*)(id));
 void *objc_autoreleasePoolPush(void);
 void objc_autoreleasePoolPop(void *);
 __END_DECLS
