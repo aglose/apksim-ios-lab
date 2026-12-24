@@ -37,7 +37,7 @@ typedef NS_OPTIONS(NSUInteger, PKMerchantCapability) {
 };
 typedef NS_ENUM(NSInteger, PKPaymentSummaryItemType) { PKPaymentSummaryItemTypeFinal, PKPaymentSummaryItemTypePending };
 typedef NS_ENUM(NSInteger, PKPaymentAuthorizationStatus) { PKPaymentAuthorizationStatusSuccess, PKPaymentAuthorizationStatusFailure };
-typedef NS_ENUM(NSInteger, PKPaymentButtonType) { PKPaymentButtonTypePlain, PKPaymentButtonTypeBuy };
+typedef NS_ENUM(NSInteger, PKPaymentButtonType) { PKPaymentButtonTypePlain, PKPaymentButtonTypeBuy, PKPaymentButtonTypeSetUp, PKPaymentButtonTypeInStore, PKPaymentButtonTypeDonate };
 typedef NS_ENUM(NSInteger, PKPaymentButtonStyle) { PKPaymentButtonStyleWhite, PKPaymentButtonStyleWhiteOutline, PKPaymentButtonStyleBlack, PKPaymentButtonStyleAutomatic };
 
 @interface PKPaymentSummaryItem : NSObject
