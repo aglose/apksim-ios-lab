@@ -182,7 +182,7 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
 - Still missing are the WebKit overlay, asynchronous properties of
-  AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations, focus and drag and drop.
+  AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations.
 
 ## System frameworks on Linux
 
@@ -205,13 +205,14 @@ The Objective-C checks need no Swift libraries.
   order and the reversed arguments needed by a macOS Core Data test. The runner applies bulk replacements together,
   allowing swaps. The macOS test did not reliably swap existing members.
   A single in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
-  A stale revision fails the write. The runner supports adding fields with defaults and renaming attributes.
+  Contexts and containers that save different objects do not disturb each other. Two saves of one object are a
+  conflict for the merge policy. The runner supports adding fields with defaults and renaming attributes.
   Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
   Merge their returned IDs into existing contexts explicitly. Enable persistent history before opening the store
   to fetch change IDs by author, date or token. The history and store commit together. Query generations pin an
   in-process snapshot. CheckCoreData covers history, inferred migration, fetched properties and projections.
   CheckCoreData and CheckLedger read the saved file again in a new process. CheckLedger also writes on a private queue.
-  Apple's stores, remote change notifications, model inheritance, transformables and custom migration are unsupported.
+  Constraints, validation, inheritance and transformables work. Apple's stores and custom migration are unsupported.
   Attribute and relationship descriptions default to optional,
   as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
 - **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
@@ -232,6 +233,12 @@ The Objective-C checks need no Swift libraries.
   accepts up to 64 KiB per block and retains the previous window for matches. CheckCompression decodes macOS
   samples and tests short buffers. CheckCompressionSwift round-trips multi-block messages with small filters.
   Encoded bytes can differ across implementations. LZFSE and LZBITMAP report gaps.
+- **Files.** `UIDocumentPickerViewController` shows the folder `Files` in the app's container (`--data`), which stands for
+  the phone's file providers: put files there for an app to open, and find there what it exports. A copy that the app
+  asks for goes to `tmp/<bundle identifier>-Inbox`. `UIDocument` and `NSFileWrapper` read and write files and packages
+  in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
+- **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
+  A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
