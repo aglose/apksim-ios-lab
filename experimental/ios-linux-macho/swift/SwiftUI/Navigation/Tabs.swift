@@ -65,8 +65,6 @@ extension ForEach: _ApxManyTabs where Content: View {
   }
 }
 
-enum _ApxBadgeKey: _ViewTraitKey { static var defaultValue: _ApxBadge? { nil } }
-struct _ApxBadge { let text: Text }
 /// Text alone, for a tab that is a view of the app's own with a `tabItem` in its body: only its tree knows then.
 enum _ApxTabItemKey: PreferenceKey {
   static var defaultValue: [AnyView] { [] }
@@ -79,11 +77,6 @@ struct _ApxTabItemModifier: ViewModifier {
 }
 extension View {
   nonisolated public func tabItem<V: View>(@ViewBuilder _ label: () -> V) -> some View { modifier(_ApxTabItemModifier(label: AnyView(label()))) }
-  /// A tab shows it in the bar, a row of a list on its trailing side.
-  nonisolated public func badge(_ count: Int) -> some View { _trait(_ApxBadgeKey.self, count == 0 ? nil : _ApxBadge(text: Text(verbatim: "\(count)"))) }
-  nonisolated public func badge(_ label: Text?) -> some View { _trait(_ApxBadgeKey.self, label.map(_ApxBadge.init)) }
-  nonisolated public func badge(_ key: LocalizedStringKey?) -> some View { badge(key.map { Text($0) }) }
-  @_disfavoredOverload nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some View { badge(label.map { Text($0) }) }
 }
 
 // MARK: TabView

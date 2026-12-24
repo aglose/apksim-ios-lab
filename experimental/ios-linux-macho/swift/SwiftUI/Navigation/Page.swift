@@ -184,31 +184,6 @@ public struct PresentationMode {
   var end: () -> Void = {}
   public mutating func dismiss() { isPresented = false; end() }
 }
-public struct OpenURLAction {                                                    // LAYOUT: guess
-  public struct Result {
-    enum Kind { case handled, discarded, system(URL?) }
-    let kind: Kind
-    public static let handled = Result(kind: .handled), discarded = Result(kind: .discarded), systemAction = Result(kind: .system(nil))
-    public static func systemAction(_ url: URL) -> Result { Result(kind: .system(url)) }
-  }
-  let open: (URL) -> Result
-  public init(handler: @escaping (URL) -> Result) { open = handler }
-  public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
-  public func callAsFunction(_ url: URL, completion: @escaping (_ accepted: Bool) -> Void) {
-    switch open(url).kind {
-    case .handled: completion(true)
-    case .discarded: completion(false)
-    case .system(let other): UIApplication.shared.open(other ?? url, options: [:], completionHandler: completion)
-    }
-  }
-}
-extension EnvironmentValues {
-  private enum Opens {}
-  public var openURL: OpenURLAction {
-    get { self[_ApxKey(Opens.self, OpenURLAction(handler: { _ in .systemAction }))] }
-    set { self[_ApxKey(Opens.self, OpenURLAction(handler: { _ in .systemAction }))] = newValue }
-  }
-}
 public struct DismissAction { var end: () -> Void; public func callAsFunction() { end() } }
 extension EnvironmentValues {
   private enum Presented {}

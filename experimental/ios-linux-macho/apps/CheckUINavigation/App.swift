@@ -366,7 +366,7 @@ struct BarsScreen: View {
                 Text("said \(said)")
                 TextField("Write", text: $text).focused($isTyping).textFieldStyle(.roundedBorder)
                 Button("Bar \(isHidden ? "on" : "off")") { isHidden.toggle() }
-                NavigationLink("On") { Text("second").toolbar(.hidden, for: .navigationBar) }
+                NavigationLink("On") { VStack { Text("second"); CloseButton() }.toolbar(.hidden, for: .navigationBar) }
             }
             .padding()
             .navigationTitle("Bars")

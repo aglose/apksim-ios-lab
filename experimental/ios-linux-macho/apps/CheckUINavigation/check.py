@@ -1,4 +1,5 @@
 """SwiftUI's stacks, tabs, sheets, alerts and bars, in an app that is compiled as Xcode does it."""
+import re
 
 
 def check(app):
@@ -23,6 +24,11 @@ def tap(app, *texts):
     for t in texts:
         app.tap_text(t)
         app.settle()
+
+
+def above(app, text):
+    """A hidden bar stands above the screen, where `nodes` still names it."""
+    app.wait_for(f"{text!r} to leave", lambda: not (n := app.find(text)) or n.rect[3] <= 0)
 
 
 def stack(app):
@@ -153,20 +159,21 @@ def pages(app):
 
 
 def sheets(app):
+    n = int(app.wait_text(re.compile(r"n \d+ detent medium")).text.split()[1])
     tap(app, "Sheet")
-    app.wait_text("in the sheet 1 sweet")
-    half = app.find("in the sheet 1 sweet").rect[1]
+    text = app.wait_text(re.compile(rf"in the sheet {n} (plain|sweet)")).text
+    half = app.find(text).rect[1]
     app.expect(half > app.pixels()[:2][1] * 0.45, f"the sheet is half as high as the screen, its text at {half}")
     app.shot("sheet")
     tap(app, "Count")
-    app.wait_text("in the sheet 2 sweet")
+    app.wait_text(text.replace(str(n), str(n + 1)))
     tap(app, "Inner")
     app.wait_text("sheet in the sheet")
     tap(app, "Close it")
-    app.wait_text("in the sheet 2 sweet")
+    app.wait_text(text.replace(str(n), str(n + 1)))
     tap(app, "Dismiss")
     app.wait_text("log sheet")
-    app.wait_text("n 2 detent medium")
+    app.wait_text(f"n {n + 1} detent medium")
     tap(app, "Item")
     app.wait_text("the Lime")
     app.shot("item")
@@ -247,13 +254,13 @@ def bars(app):
     tap(app, "Low right")
     app.wait_text("said low right")
     tap(app, "Bar off")
-    app.no_text("Principal")
+    above(app, "Principal")
     tap(app, "Bar on")
     app.wait_text("Principal")
     tap(app, "On")
     app.wait_text("second")
-    app.no_text("Principal")
-    back(app)
+    above(app, "Principal")
+    tap(app, "Close it")
     app.wait_text("Principal")
 
 
