@@ -249,3 +249,25 @@ public struct TagValueTraitKey<V: Hashable>: _ViewTraitKey {
   @frozen public enum Value { case untagged, tagged(V) }
   public static var defaultValue: Value { .untagged }
 }
+/// A tag, and unless told not to one of its optional too, so that `selection: Binding<Int?>` finds `tag(11)`. Xcode 16 writes the two
+/// traits into the app itself, Xcode 26 this (LayoutProbe).
+@frozen public struct _TagTraitWritingModifier<Tag: Hashable>: ViewModifier {
+  public typealias Body = Never
+  public let value: Tag
+  public let includeOptional: Bool
+  @inlinable public init(value: Tag, includeOptional: Bool) { self.value = value; self.includeOptional = includeOptional }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxEachNode<Self, _ApxTagWrapper<Tag>>.make(m, c, old, cx, new: { _ApxTagWrapper($0, $1) }, tune: { w, m in w.value = m.value; w.optional = m.includeOptional; w.sizeChanged() })
+  }
+}
+final class _ApxTagWrapper<Tag: Hashable>: _ApxWrapper {
+  var value: Tag?, optional = true
+  override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? {
+    if k == TagValueTraitKey<Tag>.self, let value { return (TagValueTraitKey<Tag>.Value.tagged(value) as! K.Value) }
+    if k == TagValueTraitKey<Tag?>.self, optional, let value { return (TagValueTraitKey<Tag?>.Value.tagged(value) as! K.Value) }
+    return super.trait(k)
+  }
+}
+extension View {
+  nonisolated public func tag<V: Hashable>(_ tag: V, includeOptional: Bool = true) -> some View { modifier(_TagTraitWritingModifier(value: tag, includeOptional: includeOptional)) }
+}

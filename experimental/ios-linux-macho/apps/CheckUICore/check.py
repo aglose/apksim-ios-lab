@@ -51,6 +51,8 @@ def objects(app):
     app.tap_text("tick")
     app.wait_text("clock 1 ticks 1")
     app.wait_text("watched 1")
+    app.tap_text("late 0")
+    app.wait_text("late 1")
     app.tap_text("watched 1")
     app.wait_text("clock 1 ticks 11")
     app.tap_text("turn 0")

@@ -12,7 +12,6 @@ import UniformTypeIdentifiers
 // MARK: Structure
 
 extension View {
-    nonisolated public func tag<V: Hashable>(_ tag: V, includeOptional: Bool = true) -> some View { modifier(_TagTraitWritingModifier(value: tag, includeOptional: includeOptional)) }
     nonisolated public func overlayPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View { _apxGap("View.overlayPreferenceValue"); return self }
     nonisolated public func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View { _apxGap("View.backgroundPreferenceValue"); return self }
     nonisolated public func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { _apxGap("View.anchorPreference"); return self }
@@ -518,3 +517,9 @@ extension AnyTransition {
     public static func modifier<E: ViewModifier>(active: E, identity: E) -> AnyTransition { AnyTransition(_apx: _ApxToken("modifier", active, identity)) }
     public func animation(_ animation: Animation?) -> AnyTransition { AnyTransition(_apx: _ApxToken("animation", self, animation as Any)) }
 }
+
+// MARK: Previews, which nothing shows here
+
+public enum PreviewLayout { case device, sizeThatFits, fixed(width: CGFloat, height: CGFloat) }
+extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -> some View { self } }
+extension GraphicsContext { public struct ResolvedSymbol { public var size: CGSize { .zero } } }

@@ -9,7 +9,23 @@ final class _ApxObserver: _ApxComparable {
   let object: AnyObject, subscription: AnyObject
   init<O: ObservableObject>(_ o: O, _ n: _ApxNode) {
     object = o
-    subscription = _apxSubscribe(o) { [weak n] in n?.invalidate() }
+    let again = Again()
+    subscription = _apxSubscribe(o) { [weak n] in
+      n?.invalidate()
+      if !_apxIsMain() { again.look { n?.invalidate() } }
+    }
+  }
+  /// From another thread the main one may run the body before the change that was told of is made, and nothing tells of it afterwards:
+  /// then the body is run again a little later, and once more for a thread that was held up.
+  private final class Again: @unchecked Sendable {
+    private var isAsked = false
+    func look(_ f: @escaping () -> Void) {
+      _apxLock.lock(); defer { _apxLock.unlock() }
+      if isAsked { return }
+      isAsked = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { _apxLock.lock(); self.isAsked = false; _apxLock.unlock(); f() }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: f)
+    }
   }
   static func same(_ a: _ApxObserver, _ b: _ApxObserver) -> Bool { a === b }
   /// The one in the slot, if it is for this object.

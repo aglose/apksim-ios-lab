@@ -282,6 +282,16 @@ func variadic() {
   let w = _ApxTestWindow(V())
   expect(w.texts, ["more", "0.0-", "first"])
   w.tap("0.0-"); w.tap("more"); expect(w.texts, ["more", "1.0-", "0.1-", "first"])
+  let tags = _VariadicView.Tree(Tags()) {
+    Text(verbatim: "both").tag(11); Text(verbatim: "one").tag(12, includeOptional: false); Text(verbatim: "none")
+    // As Xcode 16 writes `tag(13)` into an app.
+    Text(verbatim: "two")._trait(TagValueTraitKey<Int>.self, .tagged(13))._trait(TagValueTraitKey<Int?>.self, .tagged(13))
+  }
+  expect(_ApxTestWindow(tags).texts, ["11 11 ", "12 - ", "- - ", "13 13 "])
+}
+struct Tags: _VariadicView_MultiViewRoot {
+  func said<V>(_ v: TagValueTraitKey<V>.Value) -> String { if case .tagged(let t) = v { "\((t as? Int) ?? 0) " } else { "- " } }
+  func body(children: _VariadicView.Children) -> some View { ForEach(children) { Text(verbatim: said($0[TagValueTraitKey<Int>.self]) + said($0[TagValueTraitKey<Int?>.self])) } }
 }
 
 // MARK: Preferences, traits
