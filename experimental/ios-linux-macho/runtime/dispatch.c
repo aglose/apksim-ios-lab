@@ -1499,6 +1499,9 @@ void apx_dispatch_init(void) {
   }
 }
 
+// Swift's inlined DispatchQueue code puts back the voucher of the caller; there are none here.
+static void *voucher_adopt(void *voucher) { return NULL; }
+
 #define AS(name, fn) {name, (void *)fn}
 const ApxSym apx_syms_dispatch[] = {
     // SYMBOLS-BEGIN
@@ -1531,6 +1534,7 @@ const ApxSym apx_syms_dispatch[] = {
     X(dispatch_data_create) X(dispatch_data_get_size) X(dispatch_data_create_concat) X(dispatch_data_create_subrange)
     X(dispatch_data_create_map) X(dispatch_data_apply) X(dispatch_data_copy_region)
     X(dispatch_resume) X(dispatch_suspend) X(dispatch_activate) AS("_dispatch_retain", objc_retain), AS("_dispatch_release", objc_release),
+    AS("_os_retain", objc_retain), AS("_os_release", objc_release), X(voucher_adopt)
     X(dispatch_set_context) X(dispatch_get_context) X(dispatch_set_finalizer_f) X(dispatch_queue_get_qos_class) X(qos_class_self)
     X(qos_class_main) X(dispatch_get_current_queue) AS("_dispatch_main", apx_run_loop_forever),
     X(dispatch_block_create) X(dispatch_block_create_with_qos_class) X(dispatch_block_cancel) X(dispatch_block_testcancel)
