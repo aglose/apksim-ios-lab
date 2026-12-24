@@ -157,17 +157,30 @@ static bool peek(uint64_t addr, void *out, size_t n) {
   close(p[1]);
   return ok;
 }
+// The first 64 frames, and after them the outermost 32: they say what began a recursion that ran out of stack.
 static void backtrace_from(uint64_t fp, int depth) {
+  enum { SHOWN = 64, OUTER = 32 };
+  static uint64_t outer[OUTER];  // one report at a time, and there may be little stack
   uint64_t f[2], context = 0;
   char s[512];
-  for (; depth < 64 && fp && !(fp & 15) && peek(fp, f, sizeof f) && f[1]; depth++) {
+  for (; depth < 1000000 && fp && !(fp & 15) && peek(fp, f, sizeof f) && f[1]; depth++) {
     // The frame of an asynchronous Swift function: the context of its call lies below, and who called it is not on the stack.
     if (f[0] >> 60 == 1 && !context && !peek(fp - 8, &context, 8)) context = 0;
     f[0] &= ~(1ull << 60);
-    apx_symbolize((void *)(f[1] - 4), s, sizeof s);
-    fprintf(stderr, "  #%d %s\n", depth, s);
-    if (f[0] <= fp) break;
+    if (depth < SHOWN) {
+      apx_symbolize((void *)(f[1] - 4), s, sizeof s);
+      fprintf(stderr, "  #%d %s\n", depth, s);
+    } else {
+      outer[depth % OUTER] = f[1];
+    }
+    if (f[0] <= fp) { depth++; break; }
     fp = f[0];
+  }
+  int first = depth - OUTER > SHOWN ? depth - OUTER : SHOWN;
+  if (first > SHOWN && depth > SHOWN) fprintf(stderr, "  ... %d more\n", first - SHOWN);
+  for (int i = first; i < depth; i++) {
+    apx_symbolize((void *)(outer[i % OUTER] - 4), s, sizeof s);
+    fprintf(stderr, "  #%d %s\n", i, s);
   }
   for (int i = 0; i < 64 && context && !(context & 7) && peek(context, f, sizeof f) && f[1]; i++, context = f[0]) {
     apx_symbolize((void *)f[1], s, sizeof s);

@@ -340,6 +340,8 @@ static void *throw_often(void *n) {
 @end
 static void throw_twice(void) { Bomb *b = [Bomb new]; throw_range(); (void)[b class]; }
 static int refuse(id self, SEL sel, ApxCallFrame *f) { throw_range(); return 1; }
+static __attribute__((noinline)) int deeper(volatile int *n) { volatile int m = *n + 1; return m > 0 ? deeper(&m) + m : 0; }
+static __attribute__((noinline)) void begin_deep(void) { volatile int n = 0; n = deeper(&n); }
 static void run_throw(void *ctx) { throw_range(); }
 extern int cxx_quiet(int n);
 extern void cxx_through(void (*fn)(void), int *closed);
@@ -475,6 +477,7 @@ int main(int argc, char **argv) {
   CHECK(argc == 1 && strstr(argv[0], "HostCheck"));
   const char *crash = getenv("HOSTCHECK_CRASH");
   if (crash && !strcmp(crash, "null")) { *(volatile int *)16 = 1; }
+  if (crash && !strcmp(crash, "deep")) begin_deep();
   if (crash && !strcmp(crash, "selector")) { CHECK(((long (*)(id, SEL))objc_msgSend)([Doc new], sel_registerName("neverHeardOf")) == 0); done(); }
   if (crash && !strcmp(crash, "assert")) __assert_rtn("main", "HostCheck.m", 1, "0 == 1");
   if (crash && !strcmp(crash, "sync")) dispatch_sync(dispatch_get_main_queue(), ^{});

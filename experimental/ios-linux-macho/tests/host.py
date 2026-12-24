@@ -179,6 +179,7 @@ def run():
         rc, text = launch(app=DIR / f"{name}.app", HOSTCHECK_CRASH=kind)
         check(f"{name}: {kind}", rc == 134 and wants in text, f"status {rc}, wanted 134 and {wants}\n{text}")
     for kind, status, wants in (("null", 134, ["native crash: Segmentation fault in HostCheck`main", "#1"]),
+                                ("deep", 134, ["native crash: stack overflow", "HostCheck`deeper", " more\n", "HostCheck`begin_deep"]),
                                 ("selector", 0, ["gap: -[Doc neverHeardOf]", "known gaps in this run"]),
                                 ("assert", 134, ["Assertion failed: (0 == 1), function main, file HostCheck.m, line 1."]),
                                 ("sync", 134, ["dispatch_sync called on queue"]),
