@@ -4,7 +4,8 @@ Only Xcode can build these: SwiftUI's interface comes with it. `.github/workflow
 (started by hand, or by a push that changes this folder) and keeps the unsigned `.ipa` files as the artifact `swift-fixtures`. Put them into
 `build/swift-fixtures/`, and `python3 tests/run.py Counter-ios15` runs one, without a name all of them. On a Mac:
 `python3 build.py --targets 15.0 17.0 [NAME...]`. An app is built once for each deployment target that it can have, as the compiler
-calls other functions of the system's libraries for each.
+calls other functions of the system's libraries for each. Counter and Layouts are built in Debug too (`Counter-ios15-debug.ipa`): such a
+build calls much that an optimized one has inside.
 
 | App | From iOS | What it needs |
 |---|---|---|
@@ -19,6 +20,15 @@ calls other functions of the system's libraries for each.
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |
 | Notebook | 17 | SwiftData: `@Model`, `@Query`, `#Predicate`, a relationship |
+| LayoutProbe | 15 | nothing on the screen but "done": it prints what is said below |
+
+**LayoutProbe** finds out how large the value types of SwiftUI, Combine, Foundation and UIKit are to an app, and where their fields
+are. An app is compiled with that knowledge (`@frozen` types), so our libraries need the same. It is our own code, it runs on our
+runner, and it prints `MemoryLayout` of a type, the bytes of values that it makes itself with telling numbers (`padding(.leading, 11)`),
+and which words of a value are references. Each line about a frozen type comes from the compiler and does not depend on the library that
+is there at run time: run it with two different ones, and what differs is not frozen. Output: standard output and `Documents/layouts.txt`.
+Names that an Xcode does not know are taken out by `build.py`, a line at a time; it says which. A step at which the app ends is left
+out at the next start, so start it until the last line is `done`.
 
 `check.py` drives an app as those of `apps/` do; `server.py` is the small server that the network apps are pointed at with a link.
 SwiftCheck's `Checks.swift` needs no UIKit and compiles with swift.org's compiler on Linux too, which shows whether a check is right.
