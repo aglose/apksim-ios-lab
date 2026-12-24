@@ -152,7 +152,7 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
 - Parts that need a module which is not there yet are left out of the libraries: `APKSIM_COMBINE` is set when Combine is built, and
   `APKSIM_ATTRIBUTED_STRING` when Foundation's entry in `modules.py` says that it `provides` it.
 - Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
-  AVFoundation, `CLLocationUpdate`, and in UIKit the content unavailable view, corner configurations, focus and drag and drop.
+  AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations, focus and drag and drop.
 
 ## Work on it
 ```bash

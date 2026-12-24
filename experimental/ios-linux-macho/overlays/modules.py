@@ -39,6 +39,7 @@ MODULES = {
     "CoreData": {"sources": files(OLD + "CoreData/", "CocoaError.swift NSManagedObjectContext.swift CoreData.mm"), "concurrency": True},
     "Contacts": {"sources": files(OLD, "Contacts/CNError.swift")},
     "UniformTypeIdentifiers": {},
+    "DeveloperToolsSupport": {},
     "UIKit": {"sources": files(OLD + "UIKit/", "UIKit.swift UIKit_FoundationExtensions.swift.gyb DesignatedInitializers.mm"), "concurrency": True},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
