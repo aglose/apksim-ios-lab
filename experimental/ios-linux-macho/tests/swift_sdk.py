@@ -36,7 +36,8 @@ def check(swift, name, text=None):
     flags = ["-parse-as-library"] if re.search(r"^@main\b", source, re.M) else []
     r = subprocess.run([str(c) for c in (
         swift.tools / "bin" / "swift-frontend", "-frontend", "-typecheck", "-module-name", "Check", "-target", b.TARGET, "-enable-objc-interop",
-        "-swift-version", "5", *swift.where(), "-I", b.MODULES, "-I", swift.shims, "-diagnostic-style", "llvm", *flags, file)], capture_output=True, text=True)
+        "-swift-version", "5", *swift.where(), "-I", b.MODULES, "-I", b.OUT / "client", "-I", swift.shims,
+        "-diagnostic-style", "llvm", *flags, file)], capture_output=True, text=True)
     lines = enumerate(source.splitlines(), 1)
     expected = {i: m[1] for i, line in lines if (m := re.search(r"// error: (.+)$", line))}
     bad, warnings = [], []
