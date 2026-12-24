@@ -85,18 +85,20 @@ static uint64_t str_hash(const char *s) {
   for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ULL;
   return h ^ (h >> 29);
 }
+static void **map_slot(Map *m, const char *key, bool add);
+static void map_resize(Map *m, size_t cap) {
+  Map old = *m;
+  m->cap = cap;
+  m->k = calloc(m->cap, sizeof *m->k);
+  m->v = calloc(m->cap, sizeof *m->v);
+  m->n = 0;
+  for (size_t i = 0; i < old.cap; i++)
+    if (old.k[i]) *map_slot(m, old.k[i], true) = old.v[i];
+  free(old.k);
+  free(old.v);
+}
 static void **map_slot(Map *m, const char *key, bool add) {
-  if (add && (m->n + 1) * 4 > m->cap * 3) {
-    Map old = *m;
-    m->cap = old.cap ? old.cap * 2 : 1024;
-    m->k = calloc(m->cap, sizeof *m->k);
-    m->v = calloc(m->cap, sizeof *m->v);
-    m->n = 0;
-    for (size_t i = 0; i < old.cap; i++)
-      if (old.k[i]) *map_slot(m, old.k[i], true) = old.v[i];
-    free(old.k);
-    free(old.v);
-  }
+  if (add && (m->n + 1) * 4 > m->cap * 3) map_resize(m, m->cap ? m->cap * 2 : 1024);
   if (!m->cap) return NULL;
   size_t i = str_hash(key) & (m->cap - 1);
   while (m->k[i]) {
@@ -113,12 +115,8 @@ static Map selectors, classes, protocols, missing_classes;
 static SEL sel_intern(const char *name, bool copy) {
   if (!name) return NULL;
   LOCK();
-  void **slot = map_slot(&selectors, name, false);
-  if (!slot) {
-    if (copy) name = strdup(name);
-    slot = map_slot(&selectors, name, true);
-    *slot = (void *)name;
-  }
+  void **slot = map_slot(&selectors, name, true);
+  if (!*slot) *slot = (void *)(selectors.k[slot - selectors.v] = copy ? strdup(name) : name);
   SEL s = *slot;
   UNLOCK();
   return s;
@@ -1889,6 +1887,11 @@ static ObjcClass *_objc_realizeClassFromSwift(ObjcClass *cls, void *previously) 
 void apx_objc_add_image(ApxImage *img) {
   LOCK();
   SEL *sels = (SEL *)img->selrefs.addr;
+  if (!selectors.cap) {  // the frameworks: they have most of the names, and to grow is to hash them all again
+    size_t cap = 1024;
+    while (cap * 3 < img->selrefs.size / 8 * 5) cap *= 2;
+    map_resize(&selectors, cap);
+  }
   for (size_t i = 0; i < img->selrefs.size / 8; i++) sels[i] = sel_intern(sels[i], false);
   ObjcClass **cl = (ObjcClass **)img->classlist.addr;
   size_t classes_n = img->classlist.size / 8;

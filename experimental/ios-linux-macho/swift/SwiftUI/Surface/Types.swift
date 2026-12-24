@@ -69,14 +69,15 @@ public class AnyLocationBase { init() {} }
 /// The class that apps name for what a binding refers to.
 public class AnyLocation<Value>: AnyLocationBase {}
 extension State where Value: ExpressibleByNilLiteral {  }
-@frozen @propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {  // LAYOUT: probed
-    @frozen @propertyWrapper public struct Binding {  // LAYOUT: probed
-        @usableFromInline var _binding: SwiftUI.Binding<Value>
+/// Not @frozen: what LayoutProbe from Xcode calls to make one is given the place to put it, which only a type without a fixed layout is.
+@propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
+    @propertyWrapper public struct Binding {
+        var _binding: SwiftUI.Binding<Value>
         public var wrappedValue: Value { get { _binding.wrappedValue } nonmutating set { _binding.wrappedValue = newValue } }
         public var projectedValue: AccessibilityFocusState<Value>.Binding { self }
     }
-    @usableFromInline var _value: Value
-    @usableFromInline var _location: AnyLocation<Value>?
+    var _value: Value
+    var _location: AnyLocation<Value>?
     public var wrappedValue: Value { get { _value } nonmutating set { _apxGap("AccessibilityFocusState.wrappedValue =") } }
     public var projectedValue: AccessibilityFocusState<Value>.Binding { _apxGap("AccessibilityFocusState.projectedValue"); return AccessibilityFocusState<Value>.Binding(_binding: .constant(_value)) }
     public init() where Value == Bool { _value = false }

@@ -778,19 +778,21 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   if (img->base == MAP_FAILED) BAD("cannot reserve %llu bytes for %s", (unsigned long long)img->vm_size, real);
   img->slide = (intptr_t)img->base - (intptr_t)lo;
   img->text = img->base;
+  uint64_t copied = 0;  // from here on __TEXT is not the file's
   for (int i = 0; i < l.nseg; i++) {
     Segment *s = &l.seg[i];
     if (!s->filesize || !strncmp(s->segname, "__PAGEZERO", 16)) continue;
     uint8_t *to = img->base + (s->vmaddr - lo);
     uint64_t at = (uint64_t)(l.file - file) + s->fileoff, page = (uint64_t)sysconf(_SC_PAGESIZE), mapped = 0;
-    // Foundation's Swift library is 48 MB, most of it data for the languages of the world: only what is read comes into memory.
-    // Other files may be replaced while they are in use, and are copied.
-    if (!strncmp(img->name, "libswift", 8) && s->filesize > 1 << 20 && !(at % page) && !((uintptr_t)to % page)) {
+    // Ours are mapped: Foundation's Swift library is 48 MB, most of it data for the languages of the world, and only what is read comes
+    // into memory. Their code needs no copy, and nobody has to tell the processor about it. Other files may be replaced while they are
+    // in use, and are copied.
+    if (!is_app && s->filesize > 1 << 20 && !(at % page) && !((uintptr_t)to % page)) {
       mapped = s->filesize / page * page;
       if (mmap(to, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)at) == MAP_FAILED) BAD("cannot map %s", path);
     }
     memcpy(to + mapped, l.file + s->fileoff + mapped, s->filesize - mapped);
-    if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; }
+    if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; copied = mapped; }
   }
   close(fd);
   if (trie.size) { img->exports = file_range(&l, trie.off, trie.size); img->exports_size = trie.size; }
@@ -870,7 +872,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
     for (size_t i = 0; i < img->tlv.size / sizeof *d; i++) { d[i].thunk = (void *)apx_tlv_get; d[i].key = (uint64_t)index; }
   }
   if (img->text_size) {
-    __builtin___clear_cache((char *)img->text, (char *)img->text + img->text_size);
+    __builtin___clear_cache((char *)img->text + copied, (char *)img->text + img->text_size);
     if (mprotect(img->text, img->text_size, PROT_READ | PROT_EXEC)) BAD("cannot make %s's code executable (is this container's seccomp or SELinux policy forbidding it?)", img->name);
   }
   apx_images[apx_image_count++] = img;
