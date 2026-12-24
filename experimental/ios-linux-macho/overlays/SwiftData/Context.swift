@@ -7,6 +7,9 @@ public struct FetchDescriptor<T: PersistentModel> {
     public var fetchLimit: Int?
     public var fetchOffset: Int?
     public var includePendingChanges = true
+    // Both are about how much is read at a time. Here all of a store is in memory.
+    public var propertiesToFetch: [PartialKeyPath<T>] = []
+    public var relationshipKeyPathsForPrefetching: [PartialKeyPath<T>] = []
     public init(predicate: Predicate<T>? = nil, sortBy: [SortDescriptor<T>] = []) {
         self.predicate = predicate
         self.sortBy = sortBy
@@ -116,17 +119,13 @@ public class ModelContext {
         owner.row.links[property.name] = next
         for id in Set(old).symmetricDifference(Set(next)) {
             guard let target = lookup(id) else { continue }
-            let fields = type(of: target).schemaMetadata
-            let explicit = (property.metadata as? Schema.Relationship)?.inverseKeyPath
-            guard let inverse = fields.first(where: {
-                $0.keypath == explicit || ($0.metadata as? Schema.Relationship)?.inverseKeyPath == property.keypath
-            }) else { continue }
+            guard let inverse = store.inverse(of: property, in: owner.row.id.entityName) else { continue }
             let sourceID = owner.row.id
             let other = target.storage
             var back = other.row.links[inverse.name] ?? []
             back.removeAll { $0 == sourceID }
             if next.contains(id) {
-                if !(type(of: inverse.keypath).valueType is any RelationshipCollection.Type) {
+                if !inverse.isMany {
                     for prior in back {
                         lookup(prior)?.storage.row.links[property.name]?.removeAll { $0 == id }
                         changed(prior)
@@ -145,7 +144,8 @@ public class ModelContext {
         guard model.modelContext === self else { invalid("deleting a model outside its context") }
         remove(model)
         // Nullify references from survivors, even for an implicit relationship without metadata.
-        for id in Set(snapshot.keys).union(objects.keys).subtracting(deleted) {
+        let ids = store.hasRelationships ? Set(snapshot.keys).union(objects.keys).subtracting(deleted) : []
+        for id in ids {
             let links = objects[id]?.storage.row.links ?? snapshot[id]?.links ?? [:]
             for (field, values) in links where !deleted.isDisjoint(with: values) {
                 guard let model = lookup(id) else { continue }
@@ -184,13 +184,13 @@ public class ModelContext {
 
     public func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws -> [T] {
         guard store.types[String(describing: T.self)] == T.self else { throw StoreError.invalidSchema }
-        if !hasChanges && revision != store.snapshot().0 { rollback() }
+        refresh()
         if !descriptor.includePendingChanges && hasChanges {
             let reader = ModelContext(container)
             return try reader.fetch(descriptor).compactMap { lookup($0.persistentModelID) as? T }
         }
         var result = Set(snapshot.keys).union(objects.keys).subtracting(deleted)
-            .filter { $0.entityName == String(describing: T.self) }.compactMap { lookup($0) as? T }
+            .filter { $0.entityName == String(describing: T.self) }.sorted(by: PersistentIdentifier.inOrder).compactMap { lookup($0) as? T }
         if let predicate = descriptor.predicate { result = try result.filter { try predicate.evaluate($0) } }
         if !descriptor.sortBy.isEmpty { result.sort(using: descriptor.sortBy) }
         return Array(result.dropFirst(max(0, descriptor.fetchOffset ?? 0)).prefix(max(0, descriptor.fetchLimit ?? Int.max)))
@@ -201,6 +201,19 @@ public class ModelContext {
     }
     public func fetchIdentifiers<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws -> [PersistentIdentifier] {
         try fetch(descriptor).map { $0.persistentModelID }
+    }
+
+    public func delete<T: PersistentModel>(model: T.Type, where predicate: Predicate<T>? = nil, includeSubclasses: Bool = true) throws {
+        for object in try fetch(FetchDescriptor<T>(predicate: predicate)) where !object.isDeleted { delete(object) }
+    }
+    public func enumerate<T: PersistentModel>(_ fetch: FetchDescriptor<T>, batchSize: Int = 5000, allowEscapingMutations: Bool = false,
+                                              block: (T) throws -> Void) throws {
+        for object in try self.fetch(fetch) { try block(object) }
+    }
+
+    public func processPendingChanges() {}  // each change tells the other end at once
+    public var undoManager: UndoManager? {
+        didSet { if undoManager != nil { unavailable("a context does not register its changes with the undo manager") } }
     }
 
     public func save() throws {
@@ -220,24 +233,29 @@ public class ModelContext {
                 }
             }
         }
+        let known = Set(snapshot.keys)
+        let (latest, replaced) = try store.commit(edits, deleting: deleted, basedOn: snapshot)
+        let saved = Set(dirty.subtracting(deleted).map { replaced[$0] ?? $0 }), gone = deleted.intersection(known)
         let changes: [AnyHashable: Any] = [
-            NotificationKey.insertedIdentifiers.rawValue: dirty.subtracting(deleted).subtracting(snapshot.keys),
-            NotificationKey.updatedIdentifiers.rawValue: dirty.subtracting(deleted).intersection(snapshot.keys),
-            NotificationKey.deletedIdentifiers.rawValue: deleted.intersection(snapshot.keys)
+            NotificationKey.insertedIdentifiers.rawValue: saved.subtracting(known).subtracting(replaced.values),
+            NotificationKey.updatedIdentifiers.rawValue: saved.intersection(known).union(replaced.values),
+            NotificationKey.deletedIdentifiers.rawValue: gone
         ]
-        let latest = try store.commit(edits, deleting: deleted, basedOn: snapshot)
-        apply(latest)
+        apply(latest, replaced: replaced)
         NotificationCenter.default.post(name: Self.didSave, object: self, userInfo: changes)
     }
 
     // Refresh already registered objects in place, including rows that another context
     // changed or removed while our own edits were pending.
-    private func apply(_ latest: (Int, [PersistentIdentifier: Row])) {
+    private func apply(_ latest: (Int, [PersistentIdentifier: Row]), replaced: [PersistentIdentifier: PersistentIdentifier] = [:]) {
         (revision, snapshot) = latest
+        // A new model that repeated a unique value was saved into the one that had it, and stands for that from now on.
+        for (id, kept) in replaced where objects[kept] == nil {
+            objects[kept] = objects.removeValue(forKey: id)
+        }
         for (id, object) in objects {
             if let row = snapshot[id] {
-                object.storage.row = row
-                object.storage.encodingErrors.removeAll()
+                object.storage.replace(row)
             } else {
                 object.storage.context = nil
                 objects.removeValue(forKey: id)
@@ -245,6 +263,24 @@ public class ModelContext {
         }
         dirty.removeAll()
         deleted.removeAll()
+    }
+
+    // Takes in what others saved, but for the rows that are changed here: those stay on what they were read as, so that a
+    // conflict is still found when they are saved.
+    private func refresh() {
+        let (latest, rows) = store.snapshot()
+        guard latest != revision else { return }
+        guard hasChanges else { return rollback() }
+        let edited = dirty.union(deleted)
+        var next = rows
+        for id in edited { next[id] = snapshot[id] }
+        (revision, snapshot) = (latest, next)
+        for (id, object) in objects where !edited.contains(id) {
+            if let row = next[id] { object.storage.replace(row) } else {
+                object.storage.context = nil
+                objects.removeValue(forKey: id)
+            }
+        }
     }
 
     public func rollback() {

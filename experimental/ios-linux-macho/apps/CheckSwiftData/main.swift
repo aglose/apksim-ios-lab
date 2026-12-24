@@ -71,11 +71,15 @@ reader.delete(fruits[0])
 try reader.save()
 let count = try reader.fetchCount(ordered)
 precondition(count == 1)
-do { try stale.save(); fatalError("stale write succeeded") } catch {}
+// A new model gets in the way of nobody. The same model changed through another container does.
+try stale.save()
+let pear = try reader.fetch(pinned)[0]
+pear.title = "Pears, ripe"
 a.title = "Would clobber a newer store"
+try reader.save()
 do { try context.save(); fatalError("disk conflict ignored") } catch {}
 let last = try ModelContext(ModelContainer(for: Entry.self, configurations: config)).fetch(ordered)
-precondition(last.map(\.title) == ["Pears"])
+precondition(last.map(\.title) == ["Pears, ripe", "stale"])
 // A different writer replacing the file must not be mistaken for a fresh store.
 let foreign = Data("unrecognized format".utf8)
 try foreign.write(to: url)
@@ -148,3 +152,5 @@ func checkSharedStore() throws {
 
 try MainActor.assumeIsolated { try checkSharedStore() }
 print("SwiftData shared store checks passed")
+try checkStores()
+print("SwiftData store checks passed")
