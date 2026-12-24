@@ -108,6 +108,7 @@ UITraitCollection *ApxSwapTraits(UITraitCollection *t);
   __weak UIWindowScene *_scene;
   UIWindowLevel _level;
   __weak UIResponder *_firstResponder;
+  NSUndoManager *_undo;
   NSUInteger _order;  // among windows of one level
   BOOL _screenSized, _handingOver;
 }
