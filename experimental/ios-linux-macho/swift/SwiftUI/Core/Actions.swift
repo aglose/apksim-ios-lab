@@ -33,6 +33,7 @@ public final class _ApxAppearanceNode: _ApxNode {
   /// For all below a node: a page that another one covers, and comes back from under it.
   public static func show(_ shown: Bool, below n: _ApxNode) {
     for c in n.children { show(shown, below: c) }
+    for t in n.shownTrees { if let r = t.root { show(shown, below: r) } }
     (n as? _ApxAppearanceNode)?.isShown = shown
     (n as? _ApxTaskNode)?.isShown = shown
   }

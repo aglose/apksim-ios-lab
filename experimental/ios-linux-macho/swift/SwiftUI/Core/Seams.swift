@@ -30,16 +30,6 @@ public func _apxActions(_ n: _ApxNode) -> [_ApxAction] { if let a = n as? _ApxAc
 
 // MARK: Lists/ reads rows without making all of them: `_ApxRowSource`, beside ForEach in Structure.swift
 
-// MARK: Navigation/ gives; `navigationTitle`, `toolbar`, `sheet`, `tabItem` are preferences that the nearest container reads after layout
-public struct _ApxPresentation {
-  public enum Kind { case sheet, cover, popover, alert, dialog }
-  public var kind: Kind, owner: _ApxNode, item: AnyHashable?, content: (_ApxHost) -> Void, dismissed: () -> Void
-}
-public enum _ApxPresentations: PreferenceKey {
-  public static var defaultValue: [_ApxPresentation] { [] }
-  public static func reduce(value: inout [_ApxPresentation], nextValue: () -> [_ApxPresentation]) { value += nextValue() }
-}
-
 // MARK: App/ and Navigation/: the other trees that an app writes. As with views, the default goes on with `body` (App/Scene.swift)
 open class _ApxPartNode {
   public final var context: _ApxContext, children: [_ApxPartNode] = []
