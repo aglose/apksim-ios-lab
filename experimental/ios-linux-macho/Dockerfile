@@ -61,7 +61,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 FROM runtime AS dev
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 openssl gcc libc6-dev zlib1g-dev libcairo2-dev libfreetype-dev libcurl4-openssl-dev libjpeg-dev libpng-dev libpcre2-dev \
+    python3 openssl gcc libssl-dev libc6-dev zlib1g-dev libcairo2-dev libfreetype-dev libcurl4-openssl-dev libjpeg-dev libpng-dev libpcre2-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM dev AS host
