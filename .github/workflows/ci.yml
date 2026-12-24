@@ -913,11 +913,12 @@ jobs:
         env:
           ANCHOR_INPUT: ${{ inputs.startup_anchor }}
         run: |
+          # From the repository that publishes the releases, by name: a fork or a copy of it has none of its own.
           ANCHOR="${ANCHOR_INPUT:-$(python3 -c 'import json; print(json.load(open("scripts/startup-gate.json"))["anchor"])')}"
           V="${ANCHOR#v}"
           D="$RUNNER_TEMP/anchor"
           mkdir -p "$D" "$RUNNER_TEMP/inst"
-          gh release download "$ANCHOR" -R "$GITHUB_REPOSITORY" -D "$D" \
+          gh release download "$ANCHOR" -R aglose/apksim -D "$D" \
             -p "apksim-$V-macos-arm64.tar.gz" -p "apksim-testapp-$V.apk" -p SHA256SUMS
           (cd "$D" && shasum -a 256 -c SHA256SUMS)
           tar -xzf "$D/apksim-$V-macos-arm64.tar.gz" -C "$RUNNER_TEMP/inst"
@@ -979,7 +980,7 @@ jobs:
           V="${MEM_ANCHOR#v}"
           D="$RUNNER_TEMP/mem-anchor"
           mkdir -p "$D"
-          gh release download "$MEM_ANCHOR" -R "$GITHUB_REPOSITORY" -D "$D" \
+          gh release download "$MEM_ANCHOR" -R aglose/apksim -D "$D" \
             -p "apksim-$V-macos-arm64.tar.gz" -p "apksim-testapp-$V.apk" -p SHA256SUMS
           (cd "$D" && shasum -a 256 -c SHA256SUMS)
           tar -xzf "$D/apksim-$V-macos-arm64.tar.gz" -C "$D"
