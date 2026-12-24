@@ -13,9 +13,6 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension Observable {
-    public static var focusedValueKey: WritableKeyPath<FocusedValues, Self?> { _apxStop("Observable.focusedValueKey") }
-}
 extension FetchRequest {
     public init(entity: NSEntityDescription, sortDescriptors: [NSSortDescriptor], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(entity, sortDescriptors, predicate:)") }
 }

@@ -1,0 +1,136 @@
+// Link and ShareLink.
+#if canImport(UIKit)
+import CoreGraphics
+import CoreTransferable
+import Foundation
+import UIKit
+import UniformTypeIdentifiers
+
+public struct Link<Label: View>: View {
+  let destination: URL, label: Label
+  @Environment(\.openURL) private var openURL
+  nonisolated public init(destination: URL, @ViewBuilder label: () -> Label) { self.destination = destination; self.label = label() }
+  public var body: some View { Button { openURL(destination) } label: { label } }
+}
+extension Link where Label == Text {
+  nonisolated public init(_ titleKey: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(titleKey) } }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, destination: URL) { self.init(destination: destination) { Text(title) } }
+}
+
+// MARK: ShareLink
+
+/// What a share sheet shows of an item. UIKit's sheet makes its own preview: only the title goes there.
+public struct SharePreview<Image, Icon> { let title: Text, image: Image?, icon: Icon? }
+extension SharePreview where Image: Transferable, Icon: Transferable {
+  nonisolated public init(_ titleKey: LocalizedStringKey, image: Image, icon: Icon) { title = Text(titleKey); self.image = image; self.icon = icon }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: Image, icon: Icon) { self.title = Text(title); self.image = image; self.icon = icon }
+}
+extension SharePreview where Icon == Never {
+  nonisolated public init(_ titleKey: LocalizedStringKey, image: Image) { title = Text(titleKey); self.image = image; icon = nil }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: Image) { self.title = Text(title); self.image = image; icon = nil }
+}
+extension SharePreview where Image == Never {
+  nonisolated public init(_ titleKey: LocalizedStringKey, icon: Icon) { title = Text(titleKey); image = nil; self.icon = icon }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, icon: Icon) { self.title = Text(title); image = nil; self.icon = icon }
+}
+extension SharePreview where Image == Never, Icon == Never {
+  nonisolated public init(_ titleKey: LocalizedStringKey) { title = Text(titleKey); image = nil; icon = nil }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S) { self.title = Text(title); image = nil; icon = nil }
+}
+
+public struct ShareLink<Data: RandomAccessCollection, PreviewImage, PreviewIcon, Label: View>: View {
+  /// Loads what the items give to others.
+  let load: () async -> [Any], subject: Text?, message: Text?, label: Label
+  nonisolated init(_ l: @escaping () async -> [Any], _ s: Text?, _ m: Text?, _ label: Label) { load = l; subject = s; message = m; self.label = label }
+  public var body: some View { _ApxShareButton(load: load, subject: subject, message: message, label: label) }
+}
+struct _ApxShareButton<L: View>: View {
+  let load: () async -> [Any], subject: Text?, message: Text?, label: L
+  var body: some View { _ApxWithNode { n in Button { [weak n] in share(n) } label: { label } } }
+  private func share(_ n: _ApxNode?) {
+    guard let n else { return }
+    let e = n.context.environment
+    let subject = subject?.string(e), message = message?.string(e)
+    Task { @MainActor in
+      var items = await load()
+      if items.isEmpty { return }
+      if let message { items.insert(message, at: 0) }
+      guard n.isAlive, var top = n.context.host.controller as? UIViewController else { return }
+      while let p = top.presentedViewController { top = p }
+      let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+      if let subject { sheet.setValue(subject, forKey: "subject") }
+      top.present(sheet, animated: true)
+    }
+  }
+}
+/// Gives the content its node, for what is not in the environment.
+struct _ApxWithNode<C: View>: View {
+  typealias Body = Never
+  let content: (_ApxNode) -> C
+  init(@ViewBuilder _ c: @escaping (_ApxNode) -> C) { content = c }
+  static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = old as? _ApxGivenNode ?? _ApxGivenNode(cx)
+    n.context = cx; n.only(v.content(n), cx); return n
+  }
+}
+final class _ApxGivenNode: _ApxNode {}
+
+/// The compiler does not know that the items of a type's representation are of the type.
+func _apxTransferParts<T: Transferable>(of t: T.Type) -> [_ApxTransferPart<T>] { T.transferRepresentation._apxParts() as Any as? [_ApxTransferPart<T>] ?? [] }
+/// As UIKit's sheet takes it: a URL, a string or a picture as such, anything else as a file of its first type that can be written.
+private func shared<T: Transferable>(_ v: T) async -> Any? {
+  switch v {
+  case let u as URL: return u
+  case let s as String: return s
+  case let a as AttributedString: return String(a.characters)
+  default: break
+  }
+  for p in _apxTransferParts(of: T.self) {
+    guard let export = p.export, p.isOffered(v), let data = try? await export(v) else { continue }
+    if p.type.conforms(to: .image), let i = UIImage(data: data) { return i }
+    if p.type.conforms(to: .text), let s = String(data: data, encoding: .utf8) { return s }
+    let name = p.suggestedName?(v) ?? "Item", ext = p.type.preferredFilenameExtension
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(ext == nil || name.hasSuffix("." + ext!) ? name : name + "." + ext!)
+    if (try? data.write(to: file)) != nil { return file }
+  }
+  _apxGap("ShareLink: a \(T.self) that gives nothing to others"); return nil
+}
+private func loader<C: Collection>(_ c: C) -> () async -> [Any] where C.Element: Transferable { { var all: [Any] = []; for v in c { if let x = await shared(v) { all.append(x) } }; return all } }
+
+extension ShareLink where Data.Element: Transferable {
+  nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> SharePreview<PreviewImage, PreviewIcon>, @ViewBuilder label: () -> Label) { self.init(loader(items), subject, message, label()) }
+}
+extension ShareLink {
+  nonisolated public init<I: Transferable>(item: I, subject: Text? = nil, message: Text? = nil, preview: SharePreview<PreviewImage, PreviewIcon>, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<I> {
+    self.init(loader(CollectionOfOne(item)), subject ?? preview.title, message, label())
+  }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data.Element == URL {
+  nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { self.init(loader(items), subject, message, label()) }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data.Element == String {
+  nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { self.init(loader(items), subject, message, label()) }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never {
+  nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<URL> { self.init(loader(CollectionOfOne(item)), subject, message, label()) }
+  nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<String> { self.init(loader(CollectionOfOne(item)), subject, message, label()) }
+}
+/// The arrow, with "Share..." where nothing else is said.
+public struct DefaultShareLinkLabel: View {
+  let title: Text?
+  public var body: some View { SwiftUI.Label { title ?? Text("Share\u{2026}") } icon: { Image(systemName: "square.and.arrow.up") } }
+}
+extension ShareLink where Label == DefaultShareLinkLabel {
+  nonisolated public init<I: Transferable>(item: I, subject: Text? = nil, message: Text? = nil, preview: SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(item: item, subject: subject, message: message, preview: preview) { DefaultShareLinkLabel(title: nil) } }
+  nonisolated public init<I: Transferable>(_ titleKey: LocalizedStringKey, item: I, subject: Text? = nil, message: Text? = nil, preview: SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(item: item, subject: subject, message: message, preview: preview) { DefaultShareLinkLabel(title: Text(titleKey)) } }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol, I: Transferable>(_ title: S, item: I, subject: Text? = nil, message: Text? = nil, preview: SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(item: item, subject: subject, message: message, preview: preview) { DefaultShareLinkLabel(title: Text(title)) } }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Label == DefaultShareLinkLabel {
+  nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: nil) } }
+  nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: nil) } }
+  nonisolated public init(_ titleKey: LocalizedStringKey, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(titleKey)) } }
+  nonisolated public init(_ titleKey: LocalizedStringKey, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(titleKey)) } }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(title)) } }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(title)) } }
+}
+#endif

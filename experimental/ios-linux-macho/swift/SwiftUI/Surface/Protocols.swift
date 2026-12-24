@@ -37,10 +37,6 @@ extension PreferenceKey where Value: Equatable {
 extension PreferenceKey where Value: ExpressibleByNilLiteral {
 }
 
-public protocol FocusedValueKey {
-    associatedtype Value
-}
-
 // MARK: Animation
 
 extension Animatable where AnimatableData == EmptyAnimatableData {
@@ -146,60 +142,10 @@ public protocol VisualEffect: Sendable, Animatable {}
 
 // MARK: Styles. A style of an app has a body; the built-in ones say which they are, and the control asks.
 
-public protocol ToggleStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = ToggleStyleConfiguration
-}
-public protocol LabelStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = LabelStyleConfiguration
-}
-public protocol ProgressViewStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = ProgressViewStyleConfiguration
-}
-public protocol GaugeStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = GaugeStyleConfiguration
-}
-public protocol MenuStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = MenuStyleConfiguration
-}
-public protocol GroupBoxStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = GroupBoxStyleConfiguration
-}
-public protocol ControlGroupStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = ControlGroupStyleConfiguration
-}
-public protocol DisclosureGroupStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = DisclosureGroupStyleConfiguration
-}
-public protocol LabeledContentStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = LabeledContentStyleConfiguration
-}
 public protocol FormStyle {
     associatedtype Body: View
     @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
     typealias Configuration = FormStyleConfiguration
-}
-public protocol DatePickerStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = DatePickerStyleConfiguration
 }
 public protocol NavigationSplitViewStyle {
     associatedtype Body: View
@@ -208,16 +154,10 @@ public protocol NavigationSplitViewStyle {
 }
 public protocol ArrangementViewStyle {}
 public protocol ListStyle {}
-public protocol PickerStyle {}
-public protocol TextFieldStyle {}
-public protocol TextEditorStyle {}
 public protocol TabViewStyle {}
 public protocol IndexViewStyle {}
 public protocol NavigationViewStyle {}
 public protocol NavigationTransition {}
-public protocol TextSelectability {
-    static var allowsSelection: Bool { get }
-}
 public protocol HoverEffectContent {}
 public protocol CustomHoverEffect {
     associatedtype Body: CustomHoverEffect

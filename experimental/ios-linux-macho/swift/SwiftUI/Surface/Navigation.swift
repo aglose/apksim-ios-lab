@@ -26,10 +26,6 @@ extension SpacerSizing {
 extension DismissAction {
     public func callAsFunction() { _apxGap("DismissAction.callAsFunction") }
 }
-extension OpenURLAction {
-    public func callAsFunction(_ uRL: URL, completion: @escaping (Bool) -> Void) { _apxGap("OpenURLAction.callAsFunction") }
-    public func callAsFunction(_ uRL: URL) { _apxGap("OpenURLAction.callAsFunction") }
-}
 extension ToolbarSpacer {
     public init(_ spacerSizing: SpacerSizing, placement: ToolbarItemPlacement = .automatic) { self.sizing = spacerSizing; self.placement = placement }
 }

@@ -86,20 +86,46 @@ public struct ButtonStyleConfiguration {
 
 /// How the built-in styles look.
 struct _ApxButtonLook: Equatable { var isPlain = false, hasPlate = false, isProminent = false }
+/// UNDOCUMENTED: the room around a label and the corners of its plate; they are those of UIButton.Configuration.
+struct _ApxButtonMetrics { var x: CGFloat = 12, y: CGFloat = 7, corner = _ApxPlate.Corner.radius(8), font: Font?, fills = false }
 struct _ApxLookButton: View {
   let configuration: PrimitiveButtonStyleConfiguration, look: _ApxButtonLook
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.tintStyle) private var tint
+#if canImport(UIKit)
+  @Environment(\.controlSize) private var size
+  @Environment(\._buttonBorderShape) private var shape
+  @Environment(\.buttonSizing) private var sizing
+  private var metrics: _ApxButtonMetrics {
+    var m = _ApxButtonMetrics(fills: sizing == .flexible)
+    switch size {
+    case .mini, .small: m = _ApxButtonMetrics(x: 10, y: 5, corner: .radius(6), font: .subheadline, fills: m.fills)
+    case .large, .extraLarge: m = _ApxButtonMetrics(x: 20, y: 14, corner: .radius(12), font: nil, fills: m.fills)
+    default: break
+    }
+    switch shape.kind {
+    case .automatic, .rounded(nil): break
+    case .rounded(let r?): m.corner = .radius(r)
+    case .capsule: m.corner = .capsule
+    case .circle: m.corner = .circle; m.x = m.y
+    }
+    return m
+  }
+#else
+  private var metrics: _ApxButtonMetrics { _ApxButtonMetrics() }
+#endif
   var body: some View {
     let own = configuration.role?.kind == .destructive ? AnyShapeStyle(Color.red) : tint
-    let color = isEnabled ? own : AnyShapeStyle(Color.gray.opacity(0.6))
+    let color = isEnabled ? own : AnyShapeStyle(Color.gray.opacity(0.6)), m = metrics
     _ApxPress(action: configuration.action) { _ in
       if look.isPlain { configuration.label }
       else if !look.hasPlate { configuration.label.foregroundStyle(color) }
       else {
         configuration.label.foregroundStyle(look.isProminent ? AnyShapeStyle(Color.white) : color)
-          .padding(.horizontal, 12).padding(.vertical, 7)
-          .modifier(_ApxPlate(style: color, opacity: look.isProminent ? 1 : 0.15, radius: 8))
+          .transformEnvironment(\.font) { if $0 == nil { $0 = m.font } }
+          .frame(maxWidth: m.fills ? .infinity : nil)
+          .padding(.horizontal, m.x).padding(.vertical, m.y)
+          .modifier(_ApxPlate(style: color, opacity: look.isProminent ? 1 : 0.15, corner: m.corner))
       }
     }
   }
@@ -177,13 +203,25 @@ final class _ApxStyledButtonNode: _ApxNode, _ApxActionNode {
   }
   var action: _ApxAction {
     let c = configuration!
-    return _ApxAction(title: _apxTitle(self), isDestructive: c.role?.kind == .destructive, isCancel: c.role?.kind == .cancel, isEnabled: context.environment.isEnabled, run: c.action)
+    return _ApxAction(title: _apxTitle(self), image: _apxPicture(self), isDestructive: c.role?.kind == .destructive, isCancel: c.role?.kind == .cancel, isEnabled: context.environment.isEnabled, run: c.action)
   }
 }
 /// The texts below a node, as one title.
 func _apxTitle(_ n: _ApxNode) -> String {
   if let t = n as? _ApxTextNode { return t.text?.string(t.context.environment) ?? "" }
+  if let w = n as? _ApxWrapper { return _apxTitle(w.inside) }
+  if n is _ApxLabel, let t = n.parent as? _ApxTextNode { return _apxTitle(t) }        // an element is the text's label
   return n.children.map(_apxTitle).filter { !$0.isEmpty }.joined(separator: " ")
+}
+
+/// The first image below a node.
+func _apxPicture(_ n: _ApxNode) -> AnyObject? {
+#if canImport(UIKit)
+  if let i = n as? _ApxImageNode { return i.ui.image }
+  if let w = n as? _ApxWrapper { return _apxPicture(w.inside) }
+  for c in n.children { if let i = _apxPicture(c) { return i } }
+#endif
+  return nil
 }
 
 /// The part that takes the touch.
@@ -195,8 +233,16 @@ struct _ApxPress<L: View>: View {
     let n = old as? _ApxControl ?? _ApxControl(cx)
     n.context = cx; n.press = v.action
     n.enable(cx.environment.isEnabled)
-    n.show = { [unowned n] in n.label(_apxTracking(n) { v.label(n.isPressed) }, n.context.inside) }
+    n.show = { [unowned n] in
+      n.label(_apxTracking(n) { v.label(n.isPressed) }, n.context.inside)
+#if canImport(UIKit)
+      n.repeatPress(n.isPressed && n.context.environment.buttonRepeatBehavior == .enabled)
+#endif
+    }
     n.show()
+#if canImport(UIKit)
+    n.takeShortcut(cx.environment)
+#endif
     return n
   }
 }
@@ -204,18 +250,33 @@ struct _ApxPress<L: View>: View {
 /// A plain plate behind a button's label.
 struct _ApxPlate: ViewModifier {
   typealias Body = Never
-  let style: AnyShapeStyle, opacity: Double, radius: CGFloat
+  enum Corner: Equatable { case radius(CGFloat), capsule, circle }
+  let style: AnyShapeStyle, opacity: Double, corner: Corner
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxPlateWrapper>.make(m, c, old, cx, new: { _ApxPlateWrapper($0, $1) }, tune: { w, m in w.show(m) })
   }
 }
 final class _ApxPlateWrapper: _ApxWrapper {
   private let plate = _ApxView()
+  private var corner = _ApxPlate.Corner.radius(0)
   override var view: _ApxView? { plate }
   func show(_ m: _ApxPlate) {
 #if canImport(UIKit)
     plate.backgroundColor = _ApxFill.opacity(m.opacity, m.style.box.fill(context.environment, 0)).uiColor
-    plate.layer.cornerRadius = m.radius
 #endif
+    if corner != m.corner { corner = m.corner; sizeChanged() }
+  }
+  override func measure(_ p: ProposedViewSize) -> CGSize {
+    let s = super.measure(p), d = max(s.width, s.height)
+    return corner == .circle ? CGSize(width: d, height: d) : s
+  }
+  override func arrange(_ r: CGRect) {
+#if canImport(UIKit)
+    if case .radius(let v) = corner { plate.layer.cornerRadius = min(v, r.height / 2) } else { plate.layer.cornerRadius = min(r.width, r.height) / 2 }
+#endif
+    if corner != .circle { return super.arrange(r) }
+    let s = inside.size(asked)
+    setFrame(plate, r)
+    inside.place(CGRect(x: (r.width - s.width) / 2, y: (r.height - s.height) / 2, width: s.width, height: s.height), asked)
   }
 }
