@@ -155,6 +155,8 @@ extension TextSelectability where Self == EnabledTextSelectability { @_alwaysEmi
 extension TextSelectability where Self == DisabledTextSelectability { @_alwaysEmitIntoClient public static var disabled: DisabledTextSelectability { DisabledTextSelectability() } }
 
 extension EnvironmentValues {
+  private enum Selectable: EnvironmentKey { static var defaultValue: Bool { false } }
+  var textSelectable: Bool { get { self[Selectable.self] } set { self[Selectable.self] = newValue } }
   private enum Border {}
   private enum Content {}
   private enum Keyboard {}
@@ -185,7 +187,7 @@ extension View {
   nonisolated public func submitLabel(_ submitLabel: SubmitLabel) -> some View { environment(\.returnKey, submitLabel.key) }
   nonisolated public func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View { modifier(_ApxSubmitModifier(triggers: triggers, action: action)) }
   nonisolated public func submitScope(_ isBlocking: Bool = true) -> some View { transformEnvironment(\.submits) { if isBlocking { $0 = nil } } }
-  nonisolated public func textSelection<S: TextSelectability>(_ selectability: S) -> some View { if S.allowsSelection { _apxGap("View.textSelection: a Text cannot be selected") }; return self }
+  nonisolated public func textSelection<S: TextSelectability>(_ selectability: S) -> some View { modifier(_ApxCopyModifier()).environment(\.textSelectable, S.allowsSelection) }
 }
 
 // MARK: onSubmit

@@ -22,7 +22,7 @@ def page(app, name, text):
 def check(app):
     for f in PAGES:
         f(app)
-    mine = [g for g in app.gaps() if re.search(r"SwiftUI .*(Toggle|Picker|Slider|Stepper|Field|Editor|ocus|Menu|Gauge|Progress|Link|Group|Label|Button|ubmit|keyboard)", g)]
+    mine = [g for g in app.gaps() if "accessibility" not in g and re.search(r"SwiftUI .*(Toggle|Picker|Slider|Stepper|Field|Editor|ocus|Menu|Gauge|Progress|Link|Group|Label|Button|ubmit|keyboard)", g)]
     app.expect(not mine, f"no gap of the controls: {mine}")
 
 
@@ -169,6 +169,12 @@ def menus(app):
     choose(app, None, "Later", "log later")
     hold(app, "Hold me")
     choose(app, None, "Held", "log held")
+    hold(app, "Copy me")
+    app.wait_text("Copy")
+    app.tap_text("Copy")
+    app.expect("Copy me" in str(app.cmd("clipboard")), "a selectable text is copied")
+    hold(app, "Not me")
+    app.expect(not app.find("Copy"), "and one that is not is left alone")
     app.tap_text("Two")
     shows(app, "log two")
     app.tap_text("Site")

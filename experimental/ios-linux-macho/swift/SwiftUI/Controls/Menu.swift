@@ -174,11 +174,14 @@ final class _ApxOpensNode: _ApxNode {
 /// Asks for the menu when the finger has been down long enough.
 final class _ApxMenuInteraction: NSObject, UIContextMenuInteractionDelegate {
   private let tree: () -> _ApxMenuTree?
+  /// Where the finger is, in the view that has the interaction.
+  private(set) var at = CGPoint.zero
   var preview: (() -> UIViewController?)?
   private(set) lazy var interaction = UIContextMenuInteraction(delegate: self)
   init(_ t: @escaping () -> _ApxMenuTree?) { tree = t }
   func remove() { interaction.view?.removeInteraction(interaction) }
   func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
+    at = p
     guard let t = tree() else { return nil }
     let m = t.menu
     if m.children.isEmpty { return nil }                                         // documented: an empty menu turns it off
@@ -212,6 +215,34 @@ final class _ApxContextMenuWrapper: _ApxWrapper {
     super.init(e, cx)
     let i = _ApxMenuInteraction { [weak self] in guard let self, self.isAlive, self.context.environment.isEnabled else { return nil }; self.open = self.tree(); return self.open }
     interaction = i; area.addInteraction(i.interaction)
+  }
+}
+/// `textSelection`: a long press on a text offers to copy all of it, as on an iPhone, where a Text cannot be selected in part.
+struct _ApxCopyModifier: ViewModifier {
+  typealias Body = Never
+  static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxEachNode<Self, _ApxCopyWrapper>.make(m, c, old, cx, new: { _ApxCopyWrapper($0, $1) }, tune: { _, _ in })
+  }
+}
+final class _ApxCopyWrapper: _ApxWrapper {
+  private var interaction: _ApxMenuInteraction?, open: _ApxMenuTree?
+  private let area = UIView()
+  override var view: _ApxView? { area }
+  override init(_ e: _ApxNode, _ cx: _ApxContext) {
+    super.init(e, cx)
+    let i = _ApxMenuInteraction { [weak self] in
+      guard let self, self.isAlive, let i = self.interaction, let t = self.text(self.inside, i.at) else { return nil }
+      let words = _apxTitle(t)
+      self.open = words.isEmpty ? nil : _ApxMenuTree({ [_ApxAction(title: "Copy") { UIPasteboard.general.string = words }] }, self)
+      return self.open
+    }
+    interaction = i; area.addInteraction(i.interaction)
+  }
+  private func text(_ n: _ApxNode, _ p: CGPoint) -> _ApxNode? {
+    if let l = n as? _ApxLabel { return n.context.environment.textSelectable && l.ui.isDescendant(of: area) && l.ui.convert(l.ui.bounds, to: area).contains(p) ? n : nil }
+    if let w = n as? _ApxWrapper { return text(w.inside, p) }
+    for c in n.children { if let t = text(c, p) { return t } }
+    return nil
   }
 }
 extension View {

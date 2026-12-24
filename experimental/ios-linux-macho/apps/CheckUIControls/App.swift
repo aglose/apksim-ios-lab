@@ -160,6 +160,7 @@ struct Menus: View {
       }
       Menu { Button("Later") { log = "later" } } label: { Label("Primary", systemImage: "star") } primaryAction: { log = "primary" }
       Text("Hold me").padding(20).contextMenu { Button("Held") { log = "held" } }
+      VStack { Text("Copy me"); Text("Not me").textSelection(.disabled) }.textSelection(.enabled)
       Button("Show extra") { extra = true }
       Text("log \(log) sort \(sort) bold \(String(bold))")
       ControlGroup { Button("One") { log = "one" }; Button("Two") { log = "two" } }
