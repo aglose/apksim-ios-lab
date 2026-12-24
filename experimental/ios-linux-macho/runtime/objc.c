@@ -18,7 +18,8 @@ typedef struct {
   const void *weak_layout;
   void *properties;
 } ClassRO;
-enum { RO_META = 1, RO_ROOT = 2, RO_HAS_CXX = 4, RO_SWIFT_INIT = 64 /* a function that completes the class follows the fields */ };
+enum { RO_META = 1, RO_ROOT = 2, RO_HAS_CXX = 4, RO_SWIFT_INIT = 64 /* a function that completes the class follows the fields */,
+       RO_NO_ASSOC = 1024 };
 typedef struct { uint32_t entsize_flags, count; } ListHeader;
 typedef struct { int32_t *offset; const char *name, *type; uint32_t alignment, size; } Ivar;
 typedef struct { const char *name, *attributes; } Property;
@@ -41,7 +42,8 @@ typedef struct MethodList { struct MethodList *next; uint32_t count; Method m[];
 typedef struct PtrList { struct PtrList *next; void *ptr; } PtrList;
 enum { RT_META = 1, RT_REALIZED = 2, RT_IMMORTAL = 4, RT_CUSTOM_RR = 8, RT_BLOCK = 16, RT_INITING = 32, RT_INITED = 64,
        RT_DYNAMIC = 128 /* being made */, RT_MISSING = 256, RT_LOADED = 512, RT_HAS_CXX = 1024,
-       RT_NATIVE = 2048 /* its objects are Swift's own: they count themselves and have no Header */ };
+       RT_NATIVE = 2048 /* its objects are Swift's own: they count themselves and have no Header */,
+       RT_NO_ASSOC = 4096 /* an actor's class, or one below it: nothing can be associated with its objects */ };
 typedef struct ClassRT {
   const char *name;        // NULL until somebody asks, for a specialized generic class of Swift: class_getName
   ClassRO *ro;
@@ -230,6 +232,7 @@ static void realize_now(ObjcClass *cls) {
   ClassRO *ro = rt->ro;
   bool meta = rt->flags & RT_META;
   if (ro) {
+    if (ro->flags & RO_NO_ASSOC) rt->flags |= RT_NO_ASSOC;
     uint32_t size = ro->instance_size;
     ListHeader *ivars = ro->ivars;
     if (cls->super && cls->super->rt && !meta) {
@@ -265,7 +268,7 @@ static void realize_now(ObjcClass *cls) {
   if (super && super->rt) {
     rt->next_sibling = super->rt->subclasses;
     super->rt->subclasses = cls;
-    rt->flags |= super->rt->flags & (RT_CUSTOM_RR | RT_IMMORTAL | RT_BLOCK | RT_HAS_CXX | RT_NATIVE);
+    rt->flags |= super->rt->flags & (RT_CUSTOM_RR | RT_IMMORTAL | RT_BLOCK | RT_HAS_CXX | RT_NATIVE | RT_NO_ASSOC);
   }
   if (!meta) {
     SELECTOR(s_destruct, ".cxx_destruct");
@@ -555,7 +558,7 @@ static ObjcClass *class_setSuperclass(ObjcClass *cls, ObjcClass *super) {
   adopt(cls, super);
   adopt(cls->isa, super->isa);
   if (super->rt->flags & RT_CUSTOM_RR) set_custom_rr(cls);
-  cls->rt->flags |= super->rt->flags & RT_HAS_CXX;
+  cls->rt->flags |= super->rt->flags & (RT_HAS_CXX | RT_NO_ASSOC);
   flush_caches(cls);
   flush_caches(cls->isa);
   UNLOCK();
@@ -1520,6 +1523,8 @@ static Assoc *assoc_table[WEAK_BUCKETS];
 static pthread_mutex_t assoc_lock = PTHREAD_MUTEX_INITIALIZER;
 static void objc_setAssociatedObject(id o, const void *key, id value, uintptr_t policy) {
   if (!o) return;
+  if (value && obj_flags(o) & RT_NO_ASSOC)
+    apx_fail(134, "objc_setAssociatedObject called on instance (%p) of class %s which does not allow associated objects", o, class_getName(object_getClass(o)));
   if (value && (policy & 0xff) == 3) { SELECTOR(s_copy, "copy"); value = ((id(*)(id, SEL))objc_msgSend)(value, s_copy); }
   else if (value && (policy & 0xff) == 1) objc_retain(value);
   id old = NULL;

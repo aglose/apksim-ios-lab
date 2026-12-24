@@ -110,6 +110,19 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
 
 /// The values that stand for UIKit's objects, as Objective-C code gives and takes them.
 @MainActor func bridged() {
+  expect([Int64(INT32_MIN), INT64_MIN, INT64_MAX, Int64(UINT32_MAX)], [Int64(Int32.min), .min, .max, Int64(UInt32.max)])
+  expect(SIZE_MAX, .max)
+  expect((NSDictionary() as Any as? [String: Any])?.count, 0)
+  expect((NSDictionary() as! [String: Int]).count, 0)
+  let empties = try? JSONSerialization.jsonObject(with: Data(#"{"a":{},"b":[]}"#.utf8)) as? [String: Any]
+  expect((empties?["a"] as? [String: Any])?.isEmpty, true)
+  expect((empties?["b"] as? [Any])?.isEmpty, true)
+  for set in [CharacterSet(charactersIn: "abc").inverted, .illegalCharacters, .letters] { expect(CharacterSet(bitmapRepresentation: set.bitmapRepresentation) == set, true) }
+  class Payload: NSData, @unchecked Sendable {
+    init?(text: String) { super.init(base64Encoded: text, options: []) }
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+  }
+  expect(Payload(text: "\n\n!") == nil, true)
   var snapshot = NSDiffableDataSourceSnapshot<String, Int>()
   snapshot.appendSections(["one", "two"])
   snapshot.appendItems([1, 2], toSection: "one")

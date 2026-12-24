@@ -150,13 +150,15 @@ def commands(path, root):
     text = re.sub(r"\\\n\s*//\s*(?:RUN:)?", " ", source)
     runs = [r.strip() for r in re.findall(r"RUN:(.*)", text)]
     need, not_for = (" ".join(re.findall(rf"(?:{k}): *(.*)", source)) for k in ("REQUIRES", "UNSUPPORTED|XFAIL"))
-    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|synchronization_backdeploy|remote_mirror|leak-checker|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
+    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|synchronization_backdeploy|remote_mirror|leak-checker|swift_task_debug_log|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
                  need) and "OS=ios" not in need:
         raise Other("is for another system: " + need)
     if re.search(r"\*|OS=ios\b|CPU=arm64\b|objc_interop|device_run|executable_test", not_for):
         raise Other("is not for iOS: " + not_for)
     if not any("%target-run" in r for r in runs):
         raise Other("runs nothing")
+    if re.search(r"CHECK\S*: stderr>>>", source):
+        raise Other("reads what a second process says")  # here each test runs in the app itself
     out = []
     for line in (c.strip() for r in runs for c in r.split("&&")):
         env, crash, check = {}, False, None
