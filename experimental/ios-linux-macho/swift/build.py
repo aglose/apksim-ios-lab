@@ -444,11 +444,15 @@ def main(wanted):
     for name in LIBRARIES:
         if name in wanted:
             getattr(build, name)()
-    for name in overlays.config.MODULES:
-        if name in wanted:
+    for name, options in overlays.config.MODULES.items():
+        if name in wanted and not options.get("swiftui"):
             made.library(name)
     if "SwiftUI" in wanted:
         load(HERE / "SwiftUI" / "build.py", "swiftui_build").library(build)
+    # Some framework overlays extend the public SwiftUI protocols.
+    for name, options in overlays.config.MODULES.items():
+        if name in wanted and options.get("swiftui"):
+            made.library(name)
     build.missing()
 
 

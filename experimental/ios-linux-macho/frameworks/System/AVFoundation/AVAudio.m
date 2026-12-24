@@ -65,7 +65,9 @@ K(NSNotificationName, AVAudioSessionRouteChangeNotification)
   return self;
 }
 @end
-@implementation AVAudioSession
+@implementation AVAudioSession {
+  BOOL _active;
+}
 + (AVAudioSession *)sharedInstance {
   static AVAudioSession *shared;
   static dispatch_once_t once;
@@ -131,6 +133,15 @@ K(NSNotificationName, AVAudioSessionRouteChangeNotification)
 - (BOOL)setActive:(BOOL)active error:(NSError **)error { return [self setActive:active withOptions:0 error:error]; }
 - (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)error {
   if (error) *error = nil;
+  @synchronized (self) {
+    if (_active == active) return YES;
+    _active = active;
+    // Preserve transition order across callers. Deliver outside the lock on the main queue.
+    NSString *name = active ? @"apksim.AVAudioSession.active" : @"apksim.AVAudioSession.inactive";
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [NSNotificationCenter.defaultCenter postNotificationName:name object:self];
+    });
+  }
   return YES;
 }
 - (BOOL)overrideOutputAudioPort:(AVAudioSessionPortOverride)port error:(NSError **)error {

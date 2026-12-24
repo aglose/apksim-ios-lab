@@ -169,6 +169,15 @@ int apx_regex_group_number(const ApxRegex *r, const uint16_t *name, size_t n);  
 // 2 * (groups + 1) offsets into s, SIZE_MAX for a group that took no part. 1 matched, 0 none, -1 gave up (backtracking).
 int apx_regex_match(const ApxRegex *r, const uint16_t *s, size_t len, size_t from, size_t to, size_t at, int options, size_t *ranges);
 
+// ---- Compression. A step advances the cursors and returns -1 on error, 0 for more, 1 at the end. ----
+void *apx_codec_new(int encode, int brotli);
+int apx_codec_process(void *state, const uint8_t **src, size_t *src_size, uint8_t **dst, size_t *dst_size, int final);
+void apx_codec_free(void *state);
+void *apx_lz4_new(int encode);
+int apx_lz4_process(void *state, const uint8_t **src, size_t *src_size, uint8_t **dst, size_t *dst_size, int final);
+void apx_lz4_free(void *state);
+size_t apx_lz4_raw(int encode, uint8_t *dst, size_t cap, const uint8_t *src, size_t n);
+
 // ---- Runtime extras (runtime/objc.c), beyond <objc/runtime.h> ----
 // Extra bytes after the ivars of an instance made with class_createInstance(cls, extra).
 void *apx_extra_bytes(void *obj);

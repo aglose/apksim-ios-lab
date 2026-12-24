@@ -18,6 +18,183 @@ typedef NS_ENUM(NSInteger, AVAudioQuality) {
   AVAudioQualityMax = 0x7F,
 };
 
+// ---- PCM formats and the engine ----
+typedef UInt32 AVAudioFrameCount, AVAudioChannelCount;
+typedef SInt64 AVAudioFramePosition;
+typedef NSUInteger AVAudioNodeBus;
+typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
+  AVAudioOtherFormat, AVAudioPCMFormatFloat32, AVAudioPCMFormatFloat64, AVAudioPCMFormatInt16, AVAudioPCMFormatInt32,
+};
+@interface AVAudioFormat : NSObject
+- (nullable instancetype)initStandardFormatWithSampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels;
+- (nullable instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate
+                                    channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved;
+- (nullable instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)description;
+- (nullable instancetype)initWithSettings:(NSDictionary<NSString *, id> *)settings;
+@property (readonly) AVAudioCommonFormat commonFormat;
+@property (readonly, getter=isStandard) BOOL standard;
+@property (readonly, getter=isInterleaved) BOOL interleaved;
+@property (readonly) AVAudioChannelCount channelCount;
+@property (readonly) double sampleRate;
+@property (readonly) const AudioStreamBasicDescription *streamDescription;
+@property (readonly) NSDictionary<NSString *, id> *settings;
+@end
+
+@interface AVAudioBuffer : NSObject <NSCopying, NSMutableCopying>
+@property (readonly) AVAudioFormat *format;
+@property (readonly) const AudioBufferList *audioBufferList;
+@property (readonly) AudioBufferList *mutableAudioBufferList;
+@end
+@interface AVAudioPCMBuffer : AVAudioBuffer
+- (nullable instancetype)initWithPCMFormat:(AVAudioFormat *)format frameCapacity:(AVAudioFrameCount)capacity;
+@property (readonly) AVAudioFrameCount frameCapacity;
+@property AVAudioFrameCount frameLength;
+@property (readonly) NSInteger stride;
+@property (readonly) float * _Nonnull const * _Nullable floatChannelData;
+@property (readonly) int16_t * _Nonnull const * _Nullable int16ChannelData;
+@property (readonly) int32_t * _Nonnull const * _Nullable int32ChannelData;
+@end
+@interface AVAudioConverter : NSObject
+- (nullable instancetype)initFromFormat:(AVAudioFormat *)fromFormat toFormat:(AVAudioFormat *)toFormat;
+@property (readonly) AVAudioFormat *inputFormat, *outputFormat;
+- (BOOL)convertToBuffer:(AVAudioPCMBuffer *)outputBuffer fromBuffer:(const AVAudioPCMBuffer *)inputBuffer error:(NSError **)error;
+- (void)reset;
+@end
+
+@interface AVAudioTime : NSObject
++ (instancetype)timeWithHostTime:(uint64_t)hostTime;
++ (instancetype)timeWithSampleTime:(AVAudioFramePosition)sampleTime atRate:(double)sampleRate;
++ (instancetype)timeWithHostTime:(uint64_t)hostTime sampleTime:(AVAudioFramePosition)sampleTime atRate:(double)sampleRate;
++ (uint64_t)hostTimeForSeconds:(NSTimeInterval)seconds;
++ (NSTimeInterval)secondsForHostTime:(uint64_t)hostTime;
+- (instancetype)initWithHostTime:(uint64_t)hostTime;
+- (instancetype)initWithSampleTime:(AVAudioFramePosition)sampleTime atRate:(double)sampleRate;
+- (instancetype)initWithHostTime:(uint64_t)hostTime sampleTime:(AVAudioFramePosition)sampleTime atRate:(double)sampleRate;
+@property (readonly, getter=isHostTimeValid) BOOL hostTimeValid;
+@property (readonly, getter=isSampleTimeValid) BOOL sampleTimeValid;
+@property (readonly) uint64_t hostTime;
+@property (readonly) AVAudioFramePosition sampleTime;
+@property (readonly) double sampleRate;
+@property (readonly) AudioTimeStamp audioTimeStamp;
+@end
+
+@class AVAudioEngine;
+@interface AVAudioNode : NSObject
+@property (readonly, weak, nullable) AVAudioEngine *engine;
+@property (readonly) NSUInteger numberOfInputs, numberOfOutputs;
+@property (readonly, nullable) AVAudioTime *lastRenderTime;
+- (AVAudioFormat *)inputFormatForBus:(AVAudioNodeBus)bus;
+- (AVAudioFormat *)outputFormatForBus:(AVAudioNodeBus)bus;
+- (void)reset;
+@end
+@interface AVAudioMixerNode : AVAudioNode
+@property float outputVolume;
+@property (readonly) AVAudioNodeBus nextAvailableInputBus;
+@end
+@interface AVAudioIONode : AVAudioNode
+@end
+@interface AVAudioOutputNode : AVAudioIONode
+@end
+@interface AVAudioInputNode : AVAudioIONode
+@end
+
+typedef OSStatus (^AVAudioSourceNodeRenderBlock)(BOOL *isSilence, const AudioTimeStamp *timestamp,
+                                                 AVAudioFrameCount frameCount, AudioBufferList *outputData);
+typedef OSStatus (^AVAudioSinkNodeReceiverBlock)(const AudioTimeStamp *timestamp, AVAudioFrameCount frameCount,
+                                                 const AudioBufferList *inputData);
+@interface AVAudioSourceNode : AVAudioNode
+- (instancetype)initWithRenderBlock:(AVAudioSourceNodeRenderBlock)block;
+- (instancetype)initWithFormat:(AVAudioFormat *)format renderBlock:(AVAudioSourceNodeRenderBlock)block;
+@property float volume, pan;
+@end
+@interface AVAudioSinkNode : AVAudioNode
+- (instancetype)initWithReceiverBlock:(AVAudioSinkNodeReceiverBlock)block;
+@end
+@interface AVAudioUnit : AVAudioNode
+@property (readonly) AudioComponentDescription audioComponentDescription;
+@end
+@interface AVAudioUnitEffect : AVAudioUnit
+@property BOOL bypass;
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)description;
+@end
+@interface AVAudioUnitTimeEffect : AVAudioUnit
+@property BOOL bypass;
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)description;
+@end
+@interface AVAudioUnitTimePitch : AVAudioUnitTimeEffect
+@property float pitch, rate, overlap;
+@end
+typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
+  AVAudioUnitEQFilterTypeParametric, AVAudioUnitEQFilterTypeLowPass, AVAudioUnitEQFilterTypeHighPass,
+  AVAudioUnitEQFilterTypeResonantLowPass, AVAudioUnitEQFilterTypeResonantHighPass, AVAudioUnitEQFilterTypeBandPass,
+  AVAudioUnitEQFilterTypeBandStop, AVAudioUnitEQFilterTypeLowShelf, AVAudioUnitEQFilterTypeHighShelf,
+  AVAudioUnitEQFilterTypeResonantLowShelf, AVAudioUnitEQFilterTypeResonantHighShelf,
+};
+@interface AVAudioUnitEQFilterParameters : NSObject
+@property AVAudioUnitEQFilterType filterType;
+@property float bandwidth, frequency, gain;
+@property BOOL bypass;
+@end
+@interface AVAudioUnitEQ : AVAudioUnitEffect
+- (instancetype)initWithNumberOfBands:(NSUInteger)numberOfBands;
+@property (readonly) NSArray<AVAudioUnitEQFilterParameters *> *bands;
+@property float globalGain;
+@end
+@interface AVAudioFile : NSObject
+- (nullable instancetype)initForReading:(NSURL *)fileURL error:(NSError **)error;
+- (nullable instancetype)initForReading:(NSURL *)fileURL commonFormat:(AVAudioCommonFormat)format
+                            interleaved:(BOOL)interleaved error:(NSError **)error;
+- (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings error:(NSError **)error;
+- (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings
+                           commonFormat:(AVAudioCommonFormat)format interleaved:(BOOL)interleaved error:(NSError **)error;
+@end
+
+@interface AVAudioEngine : NSObject
+@property (readonly) AVAudioMixerNode *mainMixerNode;
+@property (readonly) AVAudioOutputNode *outputNode;
+@property (readonly) AVAudioInputNode *inputNode;
+@property (readonly, getter=isRunning) BOOL running;
+@property (readonly, copy) NSSet<AVAudioNode *> *attachedNodes;
+- (void)attachNode:(AVAudioNode *)node;
+- (void)detachNode:(AVAudioNode *)node;
+- (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 format:(nullable AVAudioFormat *)format;
+- (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 fromBus:(AVAudioNodeBus)bus1
+          toBus:(AVAudioNodeBus)bus2 format:(nullable AVAudioFormat *)format;
+- (void)disconnectNodeInput:(AVAudioNode *)node;
+- (void)disconnectNodeOutput:(AVAudioNode *)node;
+- (void)prepare;
+- (BOOL)startAndReturnError:(NSError **)error;
+- (void)pause;
+- (void)stop;
+- (void)reset;
+@end
+
+typedef NS_OPTIONS(NSUInteger, AVAudioPlayerNodeBufferOptions) {
+  AVAudioPlayerNodeBufferLoops = 1, AVAudioPlayerNodeBufferInterrupts = 2, AVAudioPlayerNodeBufferInterruptsAtLoop = 4,
+};
+typedef NS_ENUM(NSInteger, AVAudioPlayerNodeCompletionCallbackType) {
+  AVAudioPlayerNodeCompletionDataConsumed, AVAudioPlayerNodeCompletionDataRendered, AVAudioPlayerNodeCompletionDataPlayedBack,
+};
+typedef void (^AVAudioNodeCompletionHandler)(void);
+typedef void (^AVAudioPlayerNodeCompletionHandler)(AVAudioPlayerNodeCompletionCallbackType callbackType);
+@interface AVAudioPlayerNode : AVAudioNode
+@property (readonly, getter=isPlaying) BOOL playing;
+@property float volume, pan;
+- (void)play;
+- (void)playAtTime:(nullable AVAudioTime *)when;
+- (void)pause;
+- (void)stop;
+- (void)prepareWithFrameCount:(AVAudioFrameCount)frameCount;
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer completionHandler:(nullable AVAudioNodeCompletionHandler)completionHandler;
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(nullable AVAudioTime *)when
+               options:(AVAudioPlayerNodeBufferOptions)options completionHandler:(nullable AVAudioNodeCompletionHandler)completionHandler;
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
+     completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(nullable AVAudioTime *)when
+               options:(AVAudioPlayerNodeBufferOptions)options completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
+     completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
+@end
+
 // ---- Session ----
 typedef NSString *AVAudioSessionCategory NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Category);
 FOUNDATION_EXPORT AVAudioSessionCategory const AVAudioSessionCategoryAmbient, AVAudioSessionCategorySoloAmbient,
@@ -118,6 +295,19 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 @property (readonly) NSTimeInterval outputLatency;
 @property (readonly) NSTimeInterval IOBufferDuration;
 @property (readonly) NSTimeInterval preferredIOBufferDuration;
+@end
+
+typedef NS_ENUM(NSInteger, AVAudioApplicationRecordPermission) {
+  AVAudioApplicationRecordPermissionUndetermined = 'undt',
+  AVAudioApplicationRecordPermissionDenied = 'deny',
+  AVAudioApplicationRecordPermissionGranted = 'grnt',
+} NS_SWIFT_NAME(AVAudioApplication.recordPermission);
+@interface AVAudioApplication : NSObject
+@property (class, readonly, strong) AVAudioApplication *sharedInstance NS_SWIFT_NAME(shared);
+@property (readonly) AVAudioApplicationRecordPermission recordPermission;
++ (void)requestRecordPermissionWithCompletionHandler:(void (^)(BOOL granted))response;
+@property (readonly, getter=isInputMuted) BOOL inputMuted;
+- (BOOL)setInputMuted:(BOOL)muted error:(NSError **)error;
 @end
 
 // ---- Player: silent, in real time ----

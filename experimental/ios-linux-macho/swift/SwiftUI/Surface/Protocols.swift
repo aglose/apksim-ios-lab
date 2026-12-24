@@ -325,6 +325,11 @@ public protocol ControlWidgetConfiguration {
     @MainActor(unsafe) var body: Body { get }
 }
 extension Never: ControlWidgetConfiguration {}
+public protocol ControlWidgetTemplate {
+    associatedtype Body: ControlWidgetTemplate
+    @MainActor(unsafe) var body: Body { get }
+}
+extension Never: ControlWidgetTemplate {}
 
 // MARK: UIKit in SwiftUI
 

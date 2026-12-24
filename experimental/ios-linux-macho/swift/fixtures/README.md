@@ -1,9 +1,9 @@
 # Test apps in Swift and SwiftUI
 
-Only Xcode can build these: SwiftUI's interface comes with it. `.github/workflows/ios-swift-fixtures.yml` does so on a Mac
+Xcode builds the device binaries. The Linux toolchain also builds a subset for local checks. `.github/workflows/ios-swift-fixtures.yml` does so on a Mac
 (started by hand, or by a push that changes this folder) and keeps the unsigned `.ipa` files as the artifact `swift-fixtures`. Put them into
 `build/swift-fixtures/`, and `python3 tests/run.py Counter-ios15` runs one, without a name all of them. On a Mac:
-`python3 build.py --targets 15.0 17.0 [NAME...]`. An app is built once for each deployment target that it can have, as the compiler
+`python3 build.py [NAME...] --targets 15.0 17.0`. An app is built once for each deployment target that it can have, as the compiler
 calls other functions of the system's libraries for each. Counter and Layouts are built in Debug too (`Counter-ios15-debug.ipa`): such a
 build calls much that an optimized one has inside.
 
@@ -21,6 +21,16 @@ such app has been run here: whether the program finds its library and SwiftUI th
 | Feed | 15 | UIKit: scenes, a table with a diffable data source, search, alerts, `URLSession`, `Codable`, user defaults |
 | Classic | 15 | `ObservableObject`, `@Published`, Combine, `NavigationView`, `Form`, sheet, alert, `LazyVGrid`, `@AppStorage`, `@FocusState` |
 | Quotes | 15 | an actor, a task group, `AsyncStream`, `@MainActor`, `.task`, `.searchable`, Combine's `debounce` |
+| CheckLedger | 15 | Programmatic Core Data model, background writer, typed fetch, Combine, deletion and disk relaunch |
+| CheckSwiftDataModel | 17 | Xcode-generated `@Model`, inverse relationship, predicate, sorting, cascade deletion and disk relaunch |
+| CheckCryptoKit | 15 | Digest, HMAC, HKDF, authenticated encryption and signing vectors |
+| CheckNW | 15 | Path monitor and a two-way TCP loopback exchange |
+| CheckCompressionSwift | 15 | ZLIB, LZ4, LZMA and Brotli filters with small buffers |
+| CheckDeviceAudio | 15 | PCM conversion, buffer layout, graph connections, haptic and payment availability |
+| CheckStore | 15 | Price and verification key paths, discount copying, empty products, entitlements and subscription status, unsupported sync |
+| CheckActivities | 17 | Intent parameters, timeline values and unavailable system services |
+| CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
+| CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |

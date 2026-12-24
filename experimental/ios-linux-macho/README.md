@@ -123,11 +123,12 @@ Objective-C, and the unit of the clock that timers use.
   marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
   and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
   Of the fixtures from Xcode 16.4 and 26.3, HelloUI and Counter pass. Lists, forms, navigation, tabs, sheets, most controls, drawn shapes, gestures
-  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger and Notebook need Core Data
-  classes and SwiftData, which are not there. **No published SwiftUI app shows its interface yet**: of twelve open apps, unmodified, one (in
-  UIKit) shows its first screen, two stay up with an empty window, eight end with 134 and one was not run; `swift/SwiftUI/DESIGN.md`,
-  section 8, has each. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was never tried
-  (`swift/fixtures/README.md`).
+  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger reaches a frame with gaps in
+  `@FetchRequest` and navigation. Notebook still needs `_SwiftData_SwiftUI` for its scene container and `@Query`.
+  CheckLedger and CheckSwiftDataModel exercise their storage paths independently of the views. **No published SwiftUI app shows its interface
+  yet**: of twelve open apps, unmodified, one (in UIKit) shows its first screen, two stay up with an empty window, eight end with 134 and one was
+  not run; `swift/SwiftUI/DESIGN.md`, section 8, has each. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
+  never tried (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -180,8 +181,79 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
+- Still missing are the WebKit overlay, asynchronous properties of
   AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations, focus and drag and drop.
+
+## System frameworks on Linux
+
+`python3 swift/wanted/coverage.py [--missing]` compares the import lists of twelve apps against the libraries in this build.
+A name can bind even when the device has no such service. The checks below exercise behavior, including errors and gaps.
+To check the ABI, copy the unsigned apps built by `swift/fixtures/build.py` into `build/swift-fixtures` and use
+`python3 tests/run.py CheckLedger-ios17 CheckSwiftDataModel-ios17 CheckCryptoKit-ios17 CheckNW-ios17`.
+The Objective-C checks need no Swift libraries.
+
+- **[Core Data](frameworks/System/CoreData/README.md)** supports a model made in code or the basic entity, attribute and relationship records in a compiled
+  `.mom` or `.momd`. CheckCoreData's Inventory model and its compiled copy are in the app. Each context has its own
+  objects, faults and pending changes. A child saves into its parent. Contexts can merge changes from other saves.
+  For `@FetchRequest`, observe `NSManagedObjectContextObjectsDidChangeNotification` on the context and refetch.
+  Values send Combine's `objectWillChange` before mutation. Context notifications coalesce until save, merge,
+  `processPendingChanges` or the next turn on the context queue. A merge delivers changes before returning.
+  A child sees no transient state from its parent. Its saves transfer only edited transient values, including
+  explicit clears. Those values stay out of store snapshots. Fetches filter and sort in
+  memory, including those of a sectioned fetched results controller. There is no disk cache for results.
+  To-many setters maintain inverses for sets and ordered sets. Indexed replacements accept the documented KVC
+  order and the reversed arguments needed by a macOS Core Data test. The runner applies bulk replacements together,
+  allowing swaps. The macOS test did not reliably swap existing members.
+  A single in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
+  A stale revision fails the write. The runner supports adding fields with defaults and renaming attributes.
+  Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
+  Merge their returned IDs into existing contexts explicitly. Enable persistent history before opening the store
+  to fetch change IDs by author, date or token. The history and store commit together. Query generations pin an
+  in-process snapshot. CheckCoreData covers history, inferred migration, fetched properties and projections.
+  CheckCoreData and CheckLedger read the saved file again in a new process. CheckLedger also writes on a private queue.
+  Apple's stores, remote change notifications, model inheritance, transformables and custom migration are unsupported.
+  Attribute and relationship descriptions default to optional,
+  as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
+- **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
+  store. `ModelContext._apxModelsDidChange` signals pending edits. CheckSwiftData tests disk storage and conflicts.
+  CheckSwiftDataModel uses Xcode's macros to check predicates, sorting, optional arrays, inverse relationships,
+  cascade deletion and relaunch.
+- **CryptoKit** uses OpenSSL 3 in the host (`libssl-dev` to build). CheckCryptoKit covers incremental hashes, HMAC,
+  HKDF, AES-GCM, ChaChaPoly, Ed25519 and P-256 signing and verification, including rejected signatures and altered
+  tags. Only raw signing keys and a subset of encodings are supported. P-384 and P-521 only export imported private
+  keys as X9.63. There is no Secure Enclave or key agreement. This is a test process with no key isolation.
+- **Network** has path monitoring, TCP connections, listeners and connected UDP. CheckNW sends data both ways
+  on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
+  The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
+  an idle connection is up to the caller. TLS fails without falling back to plaintext. Bonjour, protocol framers and UDP listeners cannot run.
+- **Compression** supports raw DEFLATE for COMPRESSION_ZLIB, Brotli, XZ for COMPRESSION_LZMA and framed
+  LZ4 through both C streams and Swift filters. Raw LZ4 is buffer-only. Linux builds need zlib1g-dev,
+  libbrotli-dev, liblzma-dev and liblz4-dev. The XZ decoder allows 128 MiB of working memory. Framed LZ4
+  accepts up to 64 KiB per block and retains the previous window for matches. CheckCompression decodes macOS
+  samples and tests short buffers. CheckCompressionSwift round-trips multi-block messages with small filters.
+  Encoded bytes can differ across implementations. LZFSE and LZBITMAP report gaps.
+- **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
+  and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
+  A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
+  A price style carries its currency and locale. There is no signature validation or receipt generation.
+- **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
+  running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
+  CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
+  regions. There is no widget host to render their content or execute the controls.
+- **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
+  schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
+  as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
+  without a recorder. The archive format is local. The runner tracks consumed intervals without validating
+  log and name pairs. It does not support metadata messages or Instruments.
+  **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
+  system media picker, remote control service or payment authorization. Now Playing state is local to the app.
+- **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
+  audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
+  time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
+  is local. EQ defaults and limits are estimates. There is no device I/O, rendering, explicit start time, effects
+  processing or file decoding. CheckAudioMessages targets iOS 27 using the local compiler. Activating or
+  deactivating a session sends one typed message per transition on the main queue. That timing is a runner
+  choice. There are no system interruptions.
 
 ## Work on it
 ```bash
