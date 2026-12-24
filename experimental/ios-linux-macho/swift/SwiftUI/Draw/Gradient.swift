@@ -148,7 +148,7 @@ extension EnvironmentValues {
 
 // MARK: Styles made of others
 
-@frozen public struct _OpacityShapeStyle<Style: ShapeStyle>: ShapeStyle {        // LAYOUT: guess
+@frozen public struct _OpacityShapeStyle<Style: ShapeStyle>: ShapeStyle {        // LAYOUT: probed
   public var style: Style
   public var opacity: Float
   @inlinable public init(style: Style, opacity: Float) { self.style = style; self.opacity = opacity }

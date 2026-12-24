@@ -1,6 +1,7 @@
 # Test apps in Swift and SwiftUI
 
-Xcode builds the device binaries. The Linux toolchain also builds a subset for local checks. `.github/workflows/ios-swift-fixtures.yml` does so on a Mac
+Xcode builds the device binaries. The Linux toolchain builds them too, for local checks, but for Notebook and CheckSwiftDataModel, whose `@Model`
+is a macro that only Xcode has. All of them, from Xcode 16.4, 26.3 and 27.2, pass in the runner. `.github/workflows/ios-swift-fixtures.yml` runs Xcode on a Mac
 (started by hand, or by a push that changes this folder) and keeps the unsigned `.ipa` files as the artifact `swift-fixtures`. Put them into
 `build/swift-fixtures/`, and `python3 tests/run.py Counter-ios15` runs one, without a name all of them. On a Mac:
 `python3 build.py [NAME...] --targets 15.0 17.0`. An app is built once for each deployment target that it can have, as the compiler
@@ -45,7 +46,7 @@ and which words of a value are references. Each line about a frozen type comes f
 is there at run time: run it with two different ones, and what differs is not frozen. Output: standard output and `Documents/layouts.txt`.
 Names that an Xcode does not know are taken out by `build.py`, a line at a time; it says which. A step at which the app ends is left
 out at the next start, so it is started until the last line is `done`: `../../tests/layouts.py run IPA OUT` does that and leaves out what
-our libraries do not have, and `../../tests/layouts.py diff XCODE OURS` compares the one from Xcode with the one built here.
+our libraries do not have (`DocumentGroup` and others: a line `skipped` says which), and `../../tests/layouts.py diff XCODE OURS` compares the one from Xcode with the one built here.
 
 `check.py` drives an app as those of `apps/` do; `server.py` is the small server that the network apps are pointed at with a link.
 SwiftCheck's `Checks.swift` needs no UIKit and compiles with swift.org's compiler on Linux too, which shows whether a check is right.

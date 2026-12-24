@@ -263,7 +263,7 @@ extension Anchor.Source {
 }
 
 /// `anchorPreference`: the value is made when it is read, from where the view is then.
-@frozen public struct _AnchorWritingModifier<AnchorValue, Key: PreferenceKey>: ViewModifier {    // LAYOUT: guess
+@frozen public struct _AnchorWritingModifier<AnchorValue, Key: PreferenceKey>: ViewModifier {    // LAYOUT: probed
   public typealias Body = Never
   public var anchor: Anchor<AnchorValue>.Source
   public var transform: (Anchor<AnchorValue>) -> Key.Value

@@ -122,13 +122,12 @@ Objective-C, and the unit of the clock that timers use.
   `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
   marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
   and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
-  Of the fixtures from Xcode 16.4 and 26.3, HelloUI and Counter pass. Lists, forms, navigation, tabs, sheets, most controls, drawn shapes, gestures
-  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger and Notebook need them for their
-  screens; their data side is checked by `apps/CheckUIData`, which shows the same in plain stacks: `@AppStorage`, `@SceneStorage`, `@FetchRequest`,
-  `@SectionedFetchRequest` and `@Query` with changes from other contexts, threads and `UserDefaults`, and after a relaunch.
-  CheckLedger and CheckSwiftDataModel exercise their storage paths independently of the views. **No published SwiftUI app shows its interface
-  yet**: of twelve open apps, unmodified, one (in UIKit) shows its first screen, two stay up with an empty window, eight end with 134 and one was
-  not run; `swift/SwiftUI/DESIGN.md`, section 8, has each. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
+  **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
+  Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
+  gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
+  check each area. Of twelve published apps, unmodified, four show their interface, three in
+  SwiftUI and one in UIKit; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision. Pictures are
+  not a phone's to the pixel. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
   never tried (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and

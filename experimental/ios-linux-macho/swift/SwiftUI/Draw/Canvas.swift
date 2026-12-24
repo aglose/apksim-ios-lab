@@ -88,7 +88,7 @@ final class _ApxCanvasWorld {
   }
 }
 
-@frozen public struct GraphicsContext {                                          // LAYOUT: guess
+@frozen public struct GraphicsContext {                                          // LAYOUT: probed
   @usableFromInline var _apx: _ApxGraphics
   init(_ c: CGContext, _ w: _ApxCanvasWorld, _ b: CGRect) { _apx = _ApxGraphics(c, w, b) }
   private mutating func own() -> _ApxGraphics { if !isKnownUniquelyReferenced(&_apx) { _apx = _ApxGraphics(_apx) }; return _apx }
