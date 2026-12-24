@@ -29,6 +29,28 @@ void ApxCASetDirty(void) {
   if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
 }
+// SwiftUI's updates: `f` runs at the beginning of the next commit, so that what it changes is in it, a touch that comes first finds
+// it done, and `settle` waits for it. Main thread. What a commit's layout adds is for the commit after it.
+typedef struct Before { struct Before *next; apx_fn f; void *context; } Before;
+static Before *gBefore, **gBeforeEnd = &gBefore;
+void ApxCABeforeCommit(apx_fn f, void *context) {
+  Before *b = malloc(sizeof *b);
+  *b = (Before){.f = f, .context = context};
+  *gBeforeEnd = b;
+  gBeforeEnd = &b->next;
+  ApxCASetDirty();
+}
+static void runBefore(void) {
+  Before *list = gBefore;
+  gBefore = NULL;
+  gBeforeEnd = &gBefore;
+  while (list) {
+    Before *b = list;
+    list = b->next;
+    b->f(b->context);
+    free(b);
+  }
+}
 void ApxCACommitPending(void) {
   if (__atomic_load_n(&gScheduled, __ATOMIC_SEQ_CST)) ApxCACommit();
 }
@@ -79,6 +101,7 @@ static void meet(CALayer *l) {
 
 void ApxCACommit(void) {
   if (gCommitting) return;
+  if (gBefore) runBefore();
   gCommitting = 1;
   NSArray<CALayer *> *roots = ApxCARoots ? ApxCARoots() : nil;
   // Drawing may ask for layout and layout for drawing; what is left after a few rounds waits for the next turn.

@@ -1,0 +1,214 @@
+// The tree of nodes: what every other file is written against, with Host.swift and View.swift. DESIGN.md, section 4.
+// Nothing in Core/ imports UIKit but PlatformUIKit.swift; `_ApxView` is a UIView, or a record in the native tests.
+// Everything public of ours is called _Apx.../_apx...: a plain name would hide one of the app's own.
+import Foundation
+
+/// A place in the tree. Class and position are the identity of the view that made it; what it holds lives as long as it does.
+open class _ApxNode {
+  public internal(set) final weak var parent: _ApxNode?
+  /// The wrapper that a modifier put around this element, if any: changes of size and views go up through it.
+  final weak var wrapper: _ApxWrapper?
+  final var above: _ApxNode? { wrapper ?? parent }
+  public final var children: [_ApxNode] = [] { didSet { childrenChanged(from: oldValue) } }
+  public final var context: _ApxContext
+  /// State, subscriptions, tasks, coordinators: by slot (the offset of a dynamic property, or a number of the node's own below 0).
+  public final var slots: [Int: AnyObject] = [:]
+  /// False from `end` on. What comes late, from another thread or a timer, asks before it touches the host.
+  public private(set) final var isAlive = true
+  final var isWaiting = false                       // in the host's queue
+  final var isNew = false                           // while it gets its first value: nothing above has asked it for a size yet
+  final var given: [_ApxView] = []                  // what the host put into `view`
+  private final var wasPlaced = false
+
+  public init(_ cx: _ApxContext) { context = cx }
+
+  private final func childrenChanged(from old: [_ApxNode]) {
+    for c in children { c.parent = self }
+    if old.isEmpty { return }
+    if old.count == 1 && children.count == 1 {
+      if old[0] !== children[0] { old[0].parent = nil; old[0].end() }
+      return
+    }
+    let now = Set(children.map(ObjectIdentifier.init))
+    for c in old where c.parent === self && !now.contains(ObjectIdentifier(c)) { c.parent = nil; c.end() }
+  }
+
+  // MARK: Structure
+
+  /// What a container lays out. A node that is only structure (a body, a tuple, a branch, an environment) gives its children's.
+  open var elements: [_ApxNode] { children.count == 1 ? children[0].elements : children.flatMap(\.elements) }
+  /// The view that the node itself puts on the screen, or nil.
+  open var view: _ApxView? { nil }
+  /// Runs again what depends on state: called by the host for a node that asked with `invalidate`.
+  open func update() {}
+  /// The state that this node shows has changed. From any thread: the host brings it to the main one.
+  public final func invalidate(_ t: Transaction? = nil) {
+    let t = t ?? Transaction.current
+    if _apxIsMain() { if isAlive { context.host.enqueue(self, t) }; return }
+    _apxOnMain { [weak self] in if let self, self.isAlive { self.context.host.enqueue(self, t) } }
+  }
+  /// The place is gone: disappears, cancels, dismantles. Overrides call super, which goes on with the children.
+  open func end() {
+    if !isAlive { return }
+    isAlive = false; isWaiting = false
+    if view != nil { context.host.ended(self) }
+    for c in children { c.end() }
+    slots = [:]
+  }
+
+  // MARK: Layout. Sizes are kept by proposal until something below changes.
+
+  private final var sizes: [ProposedViewSize: CGSize] = [:]
+  private final var placed: CGRect?
+  /// The proposal that the node's size in `arrange` was the answer to.
+  public private(set) final var asked = ProposedViewSize.unspecified
+  public final func size(_ p: ProposedViewSize) -> CGSize {
+    if let s = sizes[p] { return s }
+    let s = measure(p); sizes[p] = s; return s
+  }
+  /// What a node answers to a proposal. Never called twice for the same one unless something changed.
+  open func measure(_ p: ProposedViewSize) -> CGSize { alone?.size(p) ?? .zero }
+  /// `r` is in the coordinates of the nearest view above. Does nothing when neither `r` nor anything below has changed.
+  public final func place(_ r: CGRect, _ p: ProposedViewSize? = nil) {
+    let p = p ?? ProposedViewSize(r.size)
+    if placed == r && asked == p { return }
+    placed = r; asked = p; arrange(r)
+  }
+  open func arrange(_ r: CGRect) { alone?.place(r, asked) }
+  /// The one element of a node that is only structure.
+  var alone: _ApxNode? { let e = elements; return e.count == 1 && e[0] !== self ? e[0] : nil }
+  /// Where the node was placed last, in the coordinates of the nearest view above.
+  public final var frame: CGRect? { placed }
+  /// A guide of this node in a size of its own, where something set one; nil: the guide's default.
+  open func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { alone?.guide(k, d) }
+  /// The answer of `measure` can have changed: this node and all above forget theirs.
+  public final func sizeChanged() {
+    if isNew { return }
+    var n: _ApxNode? = self
+    while let x = n { x.sizes.removeAll(keepingCapacity: true); x.placed = nil; x.dropped(); n = x.above }
+    context.host.needsLayout = true; context.host.schedule()
+  }
+  /// Something below changed its size or its elements: forget what was derived from them.
+  func dropped() {}
+  /// A view came, went or moved in the order: the nearest view above gets its subviews again.
+  public final func viewsChanged() {
+    var n = above
+    while let x = n, x.view == nil { n = x.above }
+    context.host.viewsChanged(n)
+  }
+  /// Gives a view of this node its frame: the first one without animation, as it has not been anywhere before.
+  public final func setFrame(_ v: _ApxView, _ r: CGRect) {
+    if wasPlaced { if v.frame != r { v.frame = r } } else { wasPlaced = true; context.host.platform.still { v.frame = r } }
+  }
+  /// What is drawn inside this node, in order (a ZStack sorts by zIndex here).
+  open var drawn: [_ApxNode] { children }
+  /// The views that go into the view above.
+  public final func collect(_ out: inout [_ApxView]) { if let v = view { out.append(v) } else { for c in drawn { c.collect(&out) } } }
+
+  // MARK: Values that go up
+
+  /// nil where nothing below sets one.
+  open func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
+    var r: K.Value?
+    for c in children { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
+    return r
+  }
+  /// A trait of an element, for the container that it stands in. A structure with one element answers for that one.
+  open func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { alone?.trait(k) }
+}
+
+/// Goes down by value. Two contexts are the same when their environments are the same object (see `_ApxEnvironmentNode`).
+public struct _ApxContext {
+  public var environment: EnvironmentValues
+  /// Unsafe, as nodes end while their host is being freed. Afterwards none of them is alive, and only such a node may ask for it.
+  public unowned(unsafe) var host: _ApxHost
+  /// Set by a container with many rows for what stands directly in it: a ForEach then makes a row when it is asked for one (`_ApxRowSource`).
+  public var rowsOnDemand = false
+  public init(environment: EnvironmentValues, host: _ApxHost) { self.environment = environment; self.host = host }
+  func same(_ o: _ApxContext) -> Bool { environment.head === o.environment.head && host === o.host && rowsOnDemand == o.rowsOnDemand }
+  /// For the content of a container, which makes all its views.
+  var inside: _ApxContext { var c = self; c.rowsOnDemand = false; return c }
+}
+
+/// Structure whose children are made anew or kept one by one: tuples, branches, ForEach, Group.
+public class _ApxListNode: _ApxNode {
+  public func set(_ c: [_ApxNode]) {
+    if c.count == children.count, zip(c, children).allSatisfy({ $0 === $1 }) { return }
+    children = c; sizeChanged(); viewsChanged()
+  }
+}
+
+extension _ApxNode {
+  /// Gives the node its only child: makes it, or brings the one that is there to a new value.
+  func only<V: View>(_ v: V, _ cx: _ApxContext) {
+    let was = children.first, k = V._apxNode(v, was, cx)
+    if k !== was { children = [k]; sizeChanged(); k.viewsChanged() }
+  }
+}
+
+/// A node with a UIView of its own: a label, a control, an app's view.
+open class _ApxLeaf<V: _ApxView>: _ApxNode {
+  public final let ui: V
+  public init(_ v: V, _ cx: _ApxContext) { ui = v; super.init(cx) }
+  open override var elements: [_ApxNode] { [self] }
+  open override var view: _ApxView? { ui }
+  open override func arrange(_ r: CGRect) { setFrame(ui, r) }
+  /// Traits of what is inside are for the inside.
+  open override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { nil }
+}
+
+/// A modifier of several views is one of each: `Group { a; b }.padding()` pads a and b. So a modifier that sizes, draws or marks
+/// its content is a wrapper around each element, made by an `_ApxEachNode`. It is an element itself, and may have a view.
+open class _ApxWrapper: _ApxNode {
+  public final let inside: _ApxNode
+  public init(_ e: _ApxNode, _ cx: _ApxContext) {
+    inside = e; super.init(cx); e.wrapper = self
+    if view != nil { cx.host.viewsChanged(self) }
+  }
+  open override var elements: [_ApxNode] { [self] }
+  open override var drawn: [_ApxNode] { [inside] }
+  open override func measure(_ p: ProposedViewSize) -> CGSize { inside.size(p) }
+  open override func arrange(_ r: CGRect) {
+    if let v = view { setFrame(v, r); inside.place(CGRect(origin: .zero, size: r.size), asked) } else { inside.place(r, asked) }
+  }
+  open override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { inside.guide(k, d) }
+  open override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { inside.trait(k) }
+}
+
+public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
+  var modifier: M
+  private var made: [ObjectIdentifier: W] = [:], list: [W]?
+  private let new: (_ApxNode, _ApxContext) -> W, tune: (W, M) -> Void
+
+  init(_ m: M, _ cx: _ApxContext, _ n: @escaping (_ApxNode, _ApxContext) -> W, _ t: @escaping (W, M) -> Void) {
+    modifier = m; new = n; tune = t; super.init(cx)
+  }
+  override func dropped() { list = nil }
+  public override var elements: [_ApxNode] {
+    if let list { return list }
+    var next: [ObjectIdentifier: W] = [:]
+    let l = children.flatMap(\.elements).map { e -> W in
+      let id = ObjectIdentifier(e)
+      if let w = made[id], w.inside === e { next[id] = w; return w }
+      let w = new(e, context.inside); w.parent = self
+      w.isNew = true; tune(w, modifier); w.isNew = false
+      next[id] = w; return w
+    }
+    for (id, w) in made where next[id] !== w { w.end() }
+    made = next; list = l; return l
+  }
+  public override func end() { if isAlive { for w in made.values { w.end() } }; super.end() }
+  public override var drawn: [_ApxNode] { elements }
+
+  /// `new` makes the wrapper, `tune` gives it a value: a first, a changed one, or the same one in another environment.
+  /// It calls `sizeChanged` itself if the size depends on it.
+  public static func make<C: View>(_ m: M, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext, new: @escaping (_ApxNode, _ApxContext) -> W,
+                                   tune: @escaping (W, M) -> Void) -> _ApxNode {
+    let n = old as? _ApxEachNode<M, W> ?? _ApxEachNode(m, cx, new, tune)
+    let changed = !n.context.same(cx) || !_apxSame(n.modifier, m)
+    n.context = cx; n.modifier = m
+    n.only(c, cx)
+    if changed { for w in n.made.values { w.context = cx.inside; tune(w, m) } }
+    return n
+  }
+}
