@@ -114,6 +114,7 @@ class Build:
                 sys.exit(f"swift/build.py: {name} is not as expected: {old!r} is there {text.count(old)} times")
             changed[name] = text.replace(old, new)
         roots = [{"name": str(self.src / n), "type": "file", "external-contents": str(self.write(GEN / "patched" / n, t))} for n, t in changed.items()]
+        self.patched = {r["name"]: r["external-contents"] for r in roots}
         self.vfs = self.write(GEN / "vfs.yaml", json.dumps({"version": 0, "use-external-names": False, "roots": roots}))
 
     def write(self, path, text):
@@ -145,7 +146,7 @@ class Build:
 
     def sha(self, path):
         if path not in self.seen:
-            p = pathlib.Path(path)
+            p = pathlib.Path(self.patched.get(path, path))  # the compiler names the file that it asked for
             self.seen[path] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else ""
         return self.seen[path]
 

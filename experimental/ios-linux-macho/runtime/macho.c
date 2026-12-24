@@ -222,9 +222,8 @@ static void *constant_named(const char *name) {
 // The app starts all the same and says at once what it lacks, since most apps link more than they come to use:
 //   a function: the thunk that any missing function gets (thunks.c), which ends the app if it would have to return something;
 //   what the runtime takes 0 for, as of a weak name on an older system: descriptors of requirements, whose default is then
-//     used, of types and protocols, whose conformances are then not there, and of properties, whose key paths then ask the
-//     app's own code;
-//   other data (metadata, witness tables): an address of its own that cannot be read. The crash report names what was there.
+//     used, of types, whose conformances are then not there, and of properties, whose key paths then ask the app's own code;
+//   other data (metadata, witness tables, protocols): an address of its own that cannot be read. The crash report names what was there.
 // All but functions are gaps from the start, one for each library.
 enum { NO_MEMORY_NAMES = 8192, NO_MEMORY_STEP = 8192 };
 static uint8_t *no_memory;
@@ -283,16 +282,26 @@ static void note_missing(ApxImage *img, int ordinal, const char *symbol, bool da
   l->names[l->count++] = name;
 }
 static void say_missing(ApxImage *img) {
+  enum { IN_GAP = 12 };  // the log has all
   for (Lacks *l = lacks, *next; l; l = next) {
-    char *line;
+    char *all, *few;
     size_t size;
-    FILE *f = open_memstream(&line, &size);
-    if (l->data) fprintf(f, "%s in Swift, for %s: ", l->library, img->name);
+    FILE *f = open_memstream(&all, &size), *g = open_memstream(&few, &size);
+    if (l->data) fprintf(f, "%s refers to types of %s that are not here, and ends when it uses one: ", img->name, l->library);
     else fprintf(f, "%s refers to functions of %s that are not here, and ends if it calls one that returns something: ", img->name, l->library);
-    for (int i = 0; i < l->count; i++) { fprintf(f, "%s%s", i ? "; " : "", l->names[i]); free(l->names[i]); }
+    fprintf(g, "%s in Swift, for %s: ", l->library, img->name);
+    for (int i = 0; i < l->count; i++) {
+      fprintf(f, "%s%s", i ? "; " : "", l->names[i]);
+      if (i < IN_GAP) fprintf(g, "%s%s", i ? "; " : "", l->names[i]);
+      free(l->names[i]);
+    }
+    if (l->count > IN_GAP) fprintf(g, " and %d more", l->count - IN_GAP);
     fclose(f);
-    if (l->data) apx_gap(line); else apx_log(line);
-    free(line);
+    fclose(g);
+    if (!l->data || l->count > IN_GAP) apx_log(all);
+    if (l->data) apx_gap(few);
+    free(all);
+    free(few);
     free(l->names);
     free(l->library);
     next = l->next;
@@ -308,7 +317,7 @@ static void *missing_swift(ApxImage *img, int ordinal, const char *name, bool we
   if (function) { if (!weak) note_missing(img, ordinal, name, false); return apx_thunk_missing(strdup(name)); }
   if (!strncmp(name, "__swift_FORCE_LOAD_$_", 21)) return NULL;
   note_missing(img, ordinal, name, true);
-  return ENDS_IN(name, "Tq", "Tl", "Tn", "Tb", "Mn", "Mp", "MV") ? NULL : unreadable(name);
+  return ENDS_IN(name, "Tq", "Tl", "Tn", "Tb", "Mn", "MV") ? NULL : unreadable(name);
 }
 
 static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
