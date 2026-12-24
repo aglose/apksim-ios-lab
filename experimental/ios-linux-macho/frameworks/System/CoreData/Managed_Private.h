@@ -6,7 +6,9 @@
 BOOL ApxDataError(NSError **error, NSInteger code, NSString *message);
 @interface NSPersistentStore (ApxData)
 - (NSDictionary *)_apxRows;
-- (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old error:(NSError **)error;
+- (NSArray *)_apxHistory;
+- (BOOL)_apxPrune:(NSArray *)records replacing:(NSArray *)previous error:(NSError **)error;
+- (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old context:(NSManagedObjectContext *)context error:(NSError **)error;
 @end
 @interface NSManagedObjectContext (ApxData)
 - (NSManagedObjectModel *)_apxModel;
@@ -32,3 +34,8 @@ BOOL ApxDataError(NSError **error, NSInteger code, NSString *message);
 @end
 void ApxRegisterEntity(NSEntityDescription *entity);
 id ApxStoredValue(NSAttributeDescription *attribute, id value);
+
+NSDictionary *ApxTransaction(NSDictionary *old, NSDictionary *rows, int64_t revision, NSManagedObjectContext *context);
+BOOL ApxValidHistory(NSArray *history, int64_t revision);
+NSPersistentHistoryResult *ApxExecuteHistory(NSManagedObjectContext *context, NSPersistentHistoryChangeRequest *request, NSError **error);
+NSArray *ApxDictionaries(NSFetchRequest *request, NSArray *objects, NSError **error);

@@ -55,6 +55,11 @@ static NSPersistentContainer *ledger(BOOL migrate) {
   e.managedObjectClassName = NSStringFromClass(Entry.class);
   e.properties = @[attribute(@"title", NSStringAttributeType, nil), attribute(@"cents", NSInteger64AttributeType, @0),
                    attribute(@"date", NSDateAttributeType, [NSDate dateWithTimeIntervalSince1970:0])];
+  NSFetchedPropertyDescription *higher = [NSFetchedPropertyDescription new];
+  higher.name = @"higher";
+  higher.fetchRequest = [NSFetchRequest fetchRequestWithEntityName:@"Entry"];
+  higher.fetchRequest.predicate = [NSPredicate predicateWithFormat:@"cents > $FETCH_SOURCE.cents"];
+  e.properties = [e.properties arrayByAddingObject:higher];
   if (migrate) e.properties = [e.properties arrayByAddingObject:attribute(@"category", NSStringAttributeType, @"other")];
   NSManagedObjectModel *model = [NSManagedObjectModel new];
   model.entities = @[e];
@@ -209,6 +214,78 @@ static int batches(NSPersistentContainer *container) {
   return 0;
 }
 
+static int projections(NSManagedObjectContext *ctx) {
+  NSFetchRequest *request = [NSFetchRequest fetchRequestWithEntityName:@"Entry"];
+  request.resultType = NSDictionaryResultType;
+  NSExpressionDescription *total = [NSExpressionDescription new];
+  total.name = @"total";
+  total.expression = [NSExpression expressionForFunction:@"sum:" arguments:@[[NSExpression expressionForKeyPath:@"cents"]]];
+  total.expressionResultType = NSInteger64AttributeType;
+  request.propertiesToFetch = @[total];
+  NSArray *result = [ctx executeFetchRequest:request error:NULL];
+  CHECK(result.count == 1 && [result.firstObject[@"total"] longLongValue] == 4999999660LL);
+  request.resultType = NSManagedObjectResultType;
+  request.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"cents" ascending:YES]];
+  Entry *bread = [ctx executeFetchRequest:request error:NULL].firstObject;
+  NSArray *higher = [bread valueForKey:@"higher"];
+  CHECK(higher.count == 1 && [[higher.firstObject title] isEqual:@"Sale"]);
+  NSConstraintConflict *conflict = [[NSConstraintConflict alloc] initWithConstraint:@[@"title"] databaseObject:bread
+      databaseSnapshot:nil conflictingObjects:@[bread] conflictingSnapshots:@[@{@"title":@"Bread"}]];
+  CHECK([conflict.constraintValues[@"title"] isEqual:@"Bread"]);
+  return 0;
+}
+
+static int history(NSManagedObjectContext *ctx, BOOL relaunched) {
+  NSPersistentHistoryChangeRequest *all = [NSPersistentHistoryChangeRequest fetchHistoryAfterToken:nil];
+  NSPersistentHistoryResult *result = [ctx executeRequest:[all copy] error:NULL];
+  NSArray *records = result.result;
+  CHECK(records.count >= 5);
+  NSPersistentHistoryTransaction *first = records.firstObject, *last = records.lastObject;
+  CHECK([first.author isEqual:@"test-writer"] && first.changes.count == 2);
+  CHECK(first.changes.firstObject.changeType == NSPersistentHistoryChangeTypeInsert);
+  CHECK(last.changes.firstObject.changeType == NSPersistentHistoryChangeTypeDelete);
+  CHECK([last.objectIDNotification.userInfo[NSDeletedObjectIDsKey] containsObject:last.changes.firstObject.changedObjectID]);
+  NSData *data = [NSKeyedArchiver archivedDataWithRootObject:first.token requiringSecureCoding:YES error:NULL];
+  NSPersistentHistoryToken *token = [NSKeyedUnarchiver unarchivedObjectOfClass:NSPersistentHistoryToken.class fromData:data error:NULL];
+  CHECK(token && [token isEqual:first.token]);
+  NSPersistentHistoryChangeRequest *after = [NSPersistentHistoryChangeRequest fetchHistoryAfterToken:token];
+  after.resultType = NSPersistentHistoryResultTypeCount;
+  result = [ctx executeRequest:after error:NULL];
+  CHECK([result.result unsignedIntegerValue] == records.count - 1);
+  NSFetchRequest *select = NSPersistentHistoryTransaction.fetchRequest;
+  select.predicate = [NSPredicate predicateWithFormat:@"author == %@", @"test-writer"];
+  NSPersistentHistoryChangeRequest *filtered = [NSPersistentHistoryChangeRequest fetchHistoryWithFetchRequest:select];
+  result = [ctx executeRequest:filtered error:NULL];
+  CHECK([result.result count] > 0 && [result.result count] < records.count);
+  NSFetchRequest *edits = NSPersistentHistoryChange.fetchRequest;
+  edits.predicate = [NSPredicate predicateWithFormat:@"transaction.author == %@", @"test-writer"];
+  result = [ctx executeRequest:[NSPersistentHistoryChangeRequest fetchHistoryWithFetchRequest:edits] error:NULL];
+  NSPersistentHistoryChange *change = [result.result firstObject];
+  CHECK([change.transaction.token isEqual:first.token] && [result.result count] >= 2);
+  if (relaunched) {
+    NSPersistentHistoryChangeRequest *remove = [NSPersistentHistoryChangeRequest deleteHistoryBeforeTransaction:last];
+    result = [ctx executeRequest:remove error:NULL];
+    CHECK([result.result boolValue]);
+    result = [ctx executeRequest:all error:NULL];
+    CHECK([result.result count] == 1 && [[[result.result firstObject] token] isEqual:last.token]);
+  }
+  return 0;
+}
+
+static int explicitMigration(NSPersistentContainer *container) {
+  NSPersistentContainer *copy = ledger(YES);
+  NSURL *target = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+  copy.persistentStoreDescriptions.firstObject.URL = target;
+  NSMigrationManager *manager = [[NSMigrationManager alloc] initWithSourceModel:container.managedObjectModel destinationModel:copy.managedObjectModel];
+  NSMappingModel *mapping = [NSMappingModel inferredMappingModelForSourceModel:manager.sourceModel destinationModel:manager.destinationModel error:NULL];
+  CHECK(mapping && [manager migrateStoreFromURL:container.persistentStoreDescriptions.firstObject.URL type:NSSQLiteStoreType options:nil
+             withMappingModel:mapping toDestinationURL:target destinationType:NSSQLiteStoreType destinationOptions:nil error:NULL]);
+  CHECK(manager.migrationProgress == 1 && load(copy));
+  NSArray *objects = [copy.viewContext executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Entry"] error:NULL];
+  CHECK(objects.count == 2 && [[objects.firstObject valueForKey:@"category"] isEqual:@"other"]);
+  return 0;
+}
+
 int main(void) {
   @autoreleasepool {
     CHECK(inventory() == 0);
@@ -227,11 +304,16 @@ int main(void) {
       CHECK([sale.date timeIntervalSince1970] == 1000);
       CHECK([[sale valueForKey:@"category"] isEqual:@"other"]);
       CHECK([[(Entry *)entries.lastObject title] isEqual:@"Bread"]);
+      CHECK(projections(ctx) == 0 && history(ctx, YES) == 0);
       puts("reloaded");
       return 0;
     }
 
+    ctx.transactionAuthor = @"test-writer";
     CHECK(batches(container) == 0);
+    NSManagedObjectContext *reader = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
+    reader.persistentStoreCoordinator = container.persistentStoreCoordinator;
+    CHECK([reader setQueryGenerationFromToken:NSQueryGenerationToken.currentQueryGenerationToken error:NULL]);
     NSFetchedResultsController *results = [[NSFetchedResultsController alloc] initWithFetchRequest:fetch
         managedObjectContext:ctx sectionNameKeyPath:nil cacheName:nil];
     Observer *observer = [Observer new];
@@ -255,6 +337,8 @@ int main(void) {
     CHECK(observer.changes == before + 1);
     CHECK([ctx save:NULL] && !ctx.hasChanges && !sale.objectID.isTemporaryID);
     CHECK(observer.changes && results.fetchedObjects.count == 2 && results.sections.firstObject.numberOfObjects == 2);
+    CHECK([reader countForFetchRequest:fetch error:NULL] == 0);
+    CHECK([reader setQueryGenerationFromToken:nil error:NULL] && [reader countForFetchRequest:fetch error:NULL] == 2);
     CHECK([results objectAtIndexPath:[results indexPathForObject:sale]] == sale);
     NSManagedObjectContext *writer = [container newBackgroundContext];
     NSManagedObjectID *rentID = rent.objectID;
@@ -328,6 +412,7 @@ int main(void) {
     CHECK([ctx save:NULL] && rent.cents == -80000 && [rent.title isEqual:@"Monthly rent"]);
     [ctx deleteObject:rent];
     CHECK([ctx save:NULL] && results.fetchedObjects.count == 2);
+    CHECK(projections(ctx) == 0 && history(ctx, NO) == 0 && explicitMigration(container) == 0);
     puts("created");
     return 0;
   }

@@ -95,6 +95,27 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
 - (NSPersistentStoreResult *)_apxBatch:(NSPersistentStoreRequest *)request error:(NSError **)error;
 @end
 
+@interface NSQueryGenerationToken ()
+@property (readonly) NSString *_apxIdentifier;
+@property (readonly) NSDictionary *_apxRows;
+@end
+@implementation NSQueryGenerationToken
++ (NSQueryGenerationToken *)currentQueryGenerationToken {
+  static NSQueryGenerationToken *current;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ current = [NSQueryGenerationToken new]; });
+  return current;
+}
+- (instancetype)initApxStore:(NSPersistentStore *)store {
+  if ((self = [super init])) {
+    __apxIdentifier = store.identifier;
+    __apxRows = store._apxRows;
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+
 @implementation NSManagedObjectContext {
   dispatch_queue_t _queue;
   NSMutableDictionary<NSString *, NSManagedObject *> *_objects;
@@ -137,8 +158,18 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
 - (NSPersistentStore *)_apxStore {
   return _parentContext ? _parentContext._apxStore : _persistentStoreCoordinator.persistentStores.firstObject;
 }
+- (BOOL)setQueryGenerationFromToken:(NSQueryGenerationToken *)generation error:(NSError **)error {
+  if (generation && (_parentContext || !self._apxStore))
+    return ApxDataError(error, NSCoreDataError, @"A generation needs a root context with a loaded store.");
+  if (generation == NSQueryGenerationToken.currentQueryGenerationToken)
+    generation = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
+  if (generation && ![generation._apxIdentifier isEqual:self._apxStore.identifier])
+    return ApxDataError(error, NSCoreDataError, @"The generation belongs to a different store.");
+  _queryGenerationToken = generation;
+  return YES;
+}
 - (NSDictionary *)_apxSource {
-  if (!_parentContext) return self._apxStore._apxRows;
+  if (!_parentContext) return _queryGenerationToken._apxRows ?: self._apxStore._apxRows;
   __block NSDictionary *snapshot;
   [_parentContext performBlockAndWait:^{ snapshot = self->_parentContext._apxSnapshot; }];
   return snapshot;
@@ -317,18 +348,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   NSArray *result = [matches subarrayWithRange:NSMakeRange(start, count)];
   if (request.resultType == NSCountResultType) return @[@(count)];
   if (request.resultType == NSManagedObjectIDResultType) return [result valueForKey:@"objectID"];
-  if (request.resultType == NSDictionaryResultType) {
-    NSMutableArray *dicts = [NSMutableArray array];
-    for (NSManagedObject *o in result) {
-      NSMutableDictionary *values = [NSMutableDictionary dictionary];
-      for (id p in request.propertiesToFetch ?: entity.attributesByName.allKeys) {
-        NSString *key = [p isKindOfClass:NSString.class] ? p : [p name];
-        values[key] = [o valueForKey:key];
-      }
-      [dicts addObject:[values copy]];
-    }
-    return dicts;
-  }
+  if (request.resultType == NSDictionaryResultType) return ApxDictionaries(request, result, error);
   return result;
 }
 - (NSUInteger)countForFetchRequest:(NSFetchRequest *)request error:(NSError **)error {
@@ -390,6 +410,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   if (!child) [self processPendingChanges];
 }
 - (NSPersistentStoreResult *)executeRequest:(NSPersistentStoreRequest *)request error:(NSError **)error {
+  if ([request isKindOfClass:NSPersistentHistoryChangeRequest.class]) return ApxExecuteHistory(self, (id)request, error);
   return [self _apxBatch:request error:error];
 }
 + (void)mergeChangesFromRemoteContextSave:(NSDictionary *)changes intoContexts:(NSArray *)contexts {
@@ -399,7 +420,11 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
     for (id oid in changes[field])
       if ([oid isKindOfClass:NSManagedObjectID.class]) [keys addObject:[oid _apxKey]];
   for (NSManagedObjectContext *context in contexts)
-    [context performBlockAndWait:^{ [context _apxApply:context._apxSource keys:keys childEdits:nil]; }];
+    [context performBlockAndWait:^{
+      if (context.queryGenerationToken)
+        [context setQueryGenerationFromToken:NSQueryGenerationToken.currentQueryGenerationToken error:NULL];
+      [context _apxApply:context._apxSource keys:keys childEdits:nil];
+    }];
 }
 - (void)_apxSaved:(NSNotification *)note {
   NSManagedObjectContext *source = note.object;
@@ -411,6 +436,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   NSMutableSet *keys = [NSMutableSet set];
   for (NSString *field in @[NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey])
     for (NSManagedObjectID *oid in note.userInfo[field]) [keys addObject:oid._apxKey];
+  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
   [self _apxApply:self._apxSource keys:keys childEdits:nil];
 }
 - (void)refreshObject:(NSManagedObject *)o mergeChanges:(BOOL)flag {
@@ -474,7 +500,8 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
       [self->_parentContext _apxApply:rows keys:keys childEdits:childEdits];
     }];
     if (stale) return ApxDataError(error, NSCoreDataError, @"The parent context changed during save.");
-  } else if (keys.count && ![self._apxStore _apxCommit:rows replacing:old error:error]) return NO;
+  } else if (keys.count && ![self._apxStore _apxCommit:rows replacing:old context:self error:error]) return NO;
+  if (_queryGenerationToken && keys.count) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
   for (NSManagedObject *o in affected) {
     NSDictionary *values = rows[o.objectID._apxKey][@"values"];
     if (!values) [self _apxDetach:o];

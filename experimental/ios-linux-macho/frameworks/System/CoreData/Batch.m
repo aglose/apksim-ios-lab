@@ -209,7 +209,7 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
       [ids addObject:oid];
     }
   }
-  if (ids.count && ![store _apxCommit:rows replacing:old error:error]) return nil;
+  if (ids.count && ![store _apxCommit:rows replacing:old context:self error:error]) return nil;
   id value = type == 0 ? @YES : type == 1 ? [ids copy] : @(ids.count);
   if (insert) return [[NSBatchInsertResult alloc] _initApxResult:value type:type];
   if (update) return [[NSBatchUpdateResult alloc] _initApxResult:value type:type];

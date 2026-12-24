@@ -114,7 +114,7 @@ typedef NS_OPTIONS(NSUInteger, NSFetchRequestResultType) {
   NSManagedObjectResultType = 0, NSManagedObjectIDResultType = 1, NSDictionaryResultType = 2, NSCountResultType = 4,
 };
 typedef NS_ENUM(NSUInteger, NSPersistentStoreRequestType) {
-  NSFetchRequestType = 1, NSSaveRequestType, NSBatchUpdateRequestType, NSBatchDeleteRequestType, NSBatchInsertRequestType
+  NSFetchRequestType = 1, NSSaveRequestType, NSBatchUpdateRequestType, NSBatchDeleteRequestType, NSBatchInsertRequestType, NSPersistentHistoryRequestType = 8
 };
 @interface NSPersistentStoreRequest : NSObject <NSCopying>
 @property (nullable, copy) NSArray<NSPersistentStore *> *affectedStores;
@@ -187,6 +187,100 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url;
 @property (readonly, copy) NSDictionary<NSString *, NSEntityDescription *> *entitiesByName;
 @end
+@interface NSExpressionDescription : NSPropertyDescription
+@property (nullable, strong) NSExpression *expression;
+@property NSAttributeType expressionResultType;
+@end
+@interface NSFetchedPropertyDescription : NSPropertyDescription
+@property (nullable, strong) NSFetchRequest *fetchRequest;
+@end
+@interface NSConstraintConflict : NSObject
+- (instancetype)initWithConstraint:(NSArray<NSString *> *)constraint databaseObject:(nullable NSManagedObject *)object
+                 databaseSnapshot:(nullable NSDictionary *)snapshot conflictingObjects:(NSArray<NSManagedObject *> *)objects
+             conflictingSnapshots:(NSArray<NSDictionary *> *)snapshots;
+@property (readonly, copy) NSArray<NSString *> *constraint;
+@property (readonly, copy) NSDictionary<NSString *, id> *constraintValues;
+@property (readonly, nullable) NSManagedObject *databaseObject;
+@property (readonly, nullable, copy) NSDictionary *databaseSnapshot;
+@property (readonly, copy) NSArray<NSManagedObject *> *conflictingObjects;
+@property (readonly, copy) NSArray<NSDictionary *> *conflictingSnapshots;
+@end
+@interface NSQueryGenerationToken : NSObject <NSCopying>
+@property (class, readonly, strong) NSQueryGenerationToken *currentQueryGenerationToken NS_SWIFT_NAME(current);
+@end
+@interface NSPersistentHistoryToken : NSObject <NSCopying, NSSecureCoding>
+@end
+typedef NS_ENUM(NSInteger, NSPersistentHistoryResultType) {
+  NSPersistentHistoryResultTypeStatusOnly, NSPersistentHistoryResultTypeObjectIDs, NSPersistentHistoryResultTypeCount,
+  NSPersistentHistoryResultTypeTransactionsOnly, NSPersistentHistoryResultTypeChangesOnly, NSPersistentHistoryResultTypeTransactionsAndChanges
+};
+typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
+  NSPersistentHistoryChangeTypeInsert, NSPersistentHistoryChangeTypeUpdate, NSPersistentHistoryChangeTypeDelete
+};
+@class NSPersistentHistoryTransaction;
+@interface NSPersistentHistoryChange : NSObject <NSFetchRequestResult>
++ (NSFetchRequest *)fetchRequest;
+@property (readonly) int64_t changeID;
+@property (readonly) NSPersistentHistoryChangeType changeType;
+@property (readonly) NSManagedObjectID *changedObjectID;
+@property (readonly, weak, nullable) NSPersistentHistoryTransaction *transaction;
+@property (readonly, nullable, copy) NSSet<NSPropertyDescription *> *updatedProperties;
+@property (readonly, nullable, copy) NSDictionary *tombstone;
+@end
+@interface NSPersistentHistoryTransaction : NSObject <NSFetchRequestResult>
++ (NSFetchRequest *)fetchRequest;
+- (NSNotification *)objectIDNotification;
+@property (readonly, nullable, copy) NSString *author, *contextName;
+@property (readonly, copy) NSString *storeID, *bundleID, *processID;
+@property (readonly) int64_t transactionNumber;
+@property (readonly) NSDate *timestamp;
+@property (readonly) NSPersistentHistoryToken *token;
+@property (readonly, nullable, copy) NSArray<NSPersistentHistoryChange *> *changes;
+@end
+@interface NSPersistentHistoryChangeRequest : NSPersistentStoreRequest
++ (instancetype)fetchHistoryAfterToken:(nullable NSPersistentHistoryToken *)token NS_SWIFT_NAME(fetchHistory(after:));
++ (instancetype)fetchHistoryAfterTransaction:(nullable NSPersistentHistoryTransaction *)transaction NS_SWIFT_NAME(fetchHistory(after:));
++ (instancetype)fetchHistoryAfterDate:(NSDate *)date NS_SWIFT_NAME(fetchHistory(after:));
++ (instancetype)fetchHistoryWithFetchRequest:(NSFetchRequest *)fetchRequest NS_SWIFT_NAME(fetchHistory(withFetch:));
++ (instancetype)deleteHistoryBeforeToken:(nullable NSPersistentHistoryToken *)token NS_SWIFT_NAME(deleteHistory(before:));
++ (instancetype)deleteHistoryBeforeTransaction:(nullable NSPersistentHistoryTransaction *)transaction NS_SWIFT_NAME(deleteHistory(before:));
++ (instancetype)deleteHistoryBeforeDate:(NSDate *)date NS_SWIFT_NAME(deleteHistory(before:));
+@property (readonly, nullable) NSPersistentHistoryToken *token;
+@property (nullable, strong) NSFetchRequest *fetchRequest;
+@property NSPersistentHistoryResultType resultType;
+@end
+@interface NSPersistentHistoryResult : NSPersistentStoreResult
+@property (readonly, nullable) id result;
+@property (readonly) NSPersistentHistoryResultType resultType;
+@end
+@interface NSMappingModel : NSObject
++ (nullable instancetype)inferredMappingModelForSourceModel:(NSManagedObjectModel *)source
+    destinationModel:(NSManagedObjectModel *)destination error:(NSError **)error;
+@end
+@interface NSMigrationManager : NSObject
+- (instancetype)initWithSourceModel:(NSManagedObjectModel *)sourceModel destinationModel:(NSManagedObjectModel *)destinationModel;
+@property (readonly) NSManagedObjectModel *sourceModel, *destinationModel;
+@property (readonly) NSMappingModel *mappingModel;
+@property (readonly) float migrationProgress;
+@property (nullable, copy) NSDictionary *userInfo;
+- (void)reset;
+- (void)cancelMigrationWithError:(NSError *)error;
+- (BOOL)migrateStoreFromURL:(NSURL *)sourceURL type:(NSString *)sourceType options:(nullable NSDictionary *)sourceOptions
+           withMappingModel:(NSMappingModel *)mappingModel toDestinationURL:(NSURL *)destinationURL
+            destinationType:(NSString *)destinationType destinationOptions:(nullable NSDictionary *)destinationOptions error:(NSError **)error;
+@end
+@class NSEntityMapping;
+@interface NSEntityMigrationPolicy : NSObject
+- (BOOL)beginEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
+- (BOOL)createDestinationInstancesForSourceInstance:(NSManagedObject *)object entityMapping:(NSEntityMapping *)mapping
+                                           manager:(NSMigrationManager *)manager error:(NSError **)error;
+- (BOOL)endInstanceCreationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
+- (BOOL)createRelationshipsForDestinationInstance:(NSManagedObject *)object entityMapping:(NSEntityMapping *)mapping
+                                         manager:(NSMigrationManager *)manager error:(NSError **)error;
+- (BOOL)endRelationshipCreationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
+- (BOOL)performCustomValidationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
+- (BOOL)endEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
+@end
 @interface NSPersistentStore : NSObject
 @property (readonly) NSString *type;
 @property (readonly, nullable) NSURL *URL;
@@ -217,6 +311,9 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
     *mergeByPropertyObjectTrumpMergePolicy, *overwriteMergePolicy, *rollbackMergePolicy;
 @end
 @interface NSManagedObjectContext : NSObject
+@property (nullable, copy) NSString *transactionAuthor;
+@property (readonly, nullable, nonatomic) NSQueryGenerationToken *queryGenerationToken;
+- (BOOL)setQueryGenerationFromToken:(nullable NSQueryGenerationToken *)generation error:(NSError **)error;
 - (nullable __kindof NSPersistentStoreResult *)executeRequest:(NSPersistentStoreRequest *)request error:(NSError **)error;
 + (void)mergeChangesFromRemoteContextSave:(NSDictionary *)changeNotificationData
                             intoContexts:(NSArray<NSManagedObjectContext *> *)contexts;

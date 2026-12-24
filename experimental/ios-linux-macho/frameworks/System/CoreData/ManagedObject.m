@@ -236,6 +236,15 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
     self._apxValues = self._apxCommitted;
     [self awakeFromFetch];
   }
+  NSPropertyDescription *property = _entity.propertiesByName[key];
+  if ([property isKindOfClass:NSFetchedPropertyDescription.class]) {
+    NSFetchRequest *request = [[(NSFetchedPropertyDescription *)property fetchRequest] copy];
+    if (!request || !self.managedObjectContext) return nil;
+    request.predicate = [request.predicate predicateWithSubstitutionVariables:@{@"FETCH_SOURCE":self, @"FETCHED_PROPERTY":property}];
+    NSArray *result = [self.managedObjectContext executeFetchRequest:request error:NULL];
+    if (!result) apx_gap("Core Data: failed to evaluate fetched property");
+    return result;
+  }
   id v = self._apxValues[key];
   NSRelationshipDescription *r = _entity.relationshipsByName[key];
   if (r) {
@@ -289,6 +298,8 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
 }
 - (void)setValue:(id)value forKey:(NSString *)key {
   if (!_entity.propertiesByName[key]) { [super setValue:value forKey:key]; return; }
+  if ([_entity.propertiesByName[key] isKindOfClass:NSFetchedPropertyDescription.class])
+    [NSException raise:NSInvalidArgumentException format:@"Fetched property %@ is read only.", key];
   id old = [self primitiveValueForKey:key];
   if (old == value || [old isEqual:value]) return;
   [self _apxWillChange];
