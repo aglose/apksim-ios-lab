@@ -98,10 +98,11 @@ struct Colors: View {
   }
 }
 
-/// These are not here yet, and an app must not have to find out by itself.
+/// The first is not here yet, and an app must not have to find out by itself. The others were not.
 struct Unread: View {
   var body: some View {
     VStack { Button("large") {}.environment(\.controlSize, .large); Text("last") }
+      .environment(\.symbolColorRenderingMode, .gradient)
       .symbolRenderingMode(.multicolor).buttonBorderShape(.capsule).listRowSpacing(4).contentTransition(.opacity).menuIndicator(.hidden).textContentType(.name)
   }
 }

@@ -27,12 +27,10 @@ extension CustomHoverEffect where Self == HighlightHoverEffect {
     public static var highlight: HighlightHoverEffect { _apxGap("CustomHoverEffect.highlight"); return HighlightHoverEffect() }
 }
 private enum _ApxKey_accessibilityReduceMotion: EnvironmentKey { static var defaultValue: Bool { false } }
-private enum _ApxKey_navigationIndicatorVisibility: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum _ApxKey_tabViewBottomAccessoryPlacement: EnvironmentKey { static var defaultValue: TabViewBottomAccessoryPlacement? { nil } }
 private enum _ApxKey_symbolColorRenderingMode: EnvironmentKey { static var defaultValue: SymbolColorRenderingMode? { nil } }
 extension EnvironmentValues {
     public internal(set) var accessibilityReduceMotion: Bool { get { self[_ApxKey_accessibilityReduceMotion.self] } set { self[_ApxKey_accessibilityReduceMotion.self] = newValue } }
-    public var navigationIndicatorVisibility: Visibility { get { self[_ApxKey_navigationIndicatorVisibility.self] } set { _apxUnread("navigationIndicatorVisibility", newValue, _ApxKey_navigationIndicatorVisibility.defaultValue); self[_ApxKey_navigationIndicatorVisibility.self] = newValue } }
     public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { self[_ApxKey_tabViewBottomAccessoryPlacement.self] } set { self[_ApxKey_tabViewBottomAccessoryPlacement.self] = newValue } }
     public var symbolColorRenderingMode: SymbolColorRenderingMode? { get { self[_ApxKey_symbolColorRenderingMode.self] } set { _apxUnread("symbolColorRenderingMode", newValue, _ApxKey_symbolColorRenderingMode.defaultValue); self[_ApxKey_symbolColorRenderingMode.self] = newValue } }
 }

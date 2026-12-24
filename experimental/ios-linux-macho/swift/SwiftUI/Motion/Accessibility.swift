@@ -91,14 +91,14 @@ final class _ApxSaysView: _ApxBox {
     set {}
   }
   override var accessibilityLabel: String? {
-    get { says.label ?? (m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : nil) }
+    get { says.label ?? (m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : isAccessibilityElement ? content?.accessibilityLabel : nil) }
     set {}
   }
   override var accessibilityValue: String? { get { says.value }  set {} }
   override var accessibilityHint: String? { get { says.hint } set {} }
   override var accessibilityTraits: UIAccessibilityTraits {
     get {
-      var t = says.label != nil || m.children != nil || !m.adds.isEmpty ? content?.accessibilityTraits.rawValue ?? 0 : 0
+      var t = says.label != nil || says.value != nil || m.children != nil || !m.adds.isEmpty ? content?.accessibilityTraits.rawValue ?? 0 : 0
       if let c = content as? UIControl, c.isEnabled == false { t |= UIAccessibilityTraits.notEnabled.rawValue }
       t = (t | m.adds.bits) & ~m.removes.bits & ~AccessibilityTraits.own
       if m.adjust != nil { t |= UIAccessibilityTraits.adjustable.rawValue }

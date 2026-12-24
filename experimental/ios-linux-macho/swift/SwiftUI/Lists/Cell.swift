@@ -53,7 +53,7 @@ final class _ApxCellNode: _ApxWrapper {
     badge = trait(_ApxBadgeKey.self) ?? nil
     setMark(picks ? (isSelected ? .on : .off) : isEditing && canDelete ? .delete : nil)
     setHandle(isEditing && canMove)
-    setArrow(link != nil)
+    setArrow(link != nil && link!.context.environment.navigationIndicatorVisibility != .hidden)
     setBadge(e)
     setBackground()
     ui.isAccessibilityElement = false
@@ -201,6 +201,13 @@ func _apxInRow(_ e: _ApxNode, _ s: _ApxSlot, _ isIt: (_ApxNode) -> Bool) -> [_Ap
     return ((n as? _ApxWrapper).map { [$0.inside] } ?? []).flatMap(below) + n.children.flatMap(below)
   }
   return below(e)
+}
+private enum Indicator {}
+extension EnvironmentValues {
+  public var navigationIndicatorVisibility: Visibility { get { self[_ApxKey(Indicator.self, .automatic)] } set { self[_ApxKey(Indicator.self, .automatic)] = newValue } }
+}
+extension View {
+  nonisolated public func navigationLinkIndicatorVisibility(_ visibility: Visibility) -> some View { environment(\.navigationIndicatorVisibility, visibility) }
 }
 func _apxRowLinks(_ e: _ApxNode, _ s: _ApxSlot) -> [_ApxRowLink] { _apxInRow(e, s) { $0 is _ApxRowLink } as! [_ApxRowLink] }
 extension EnvironmentValues { private enum NoLines {}; var listRowSeparatorIsHidden: Bool { get { self[_ApxKey(NoLines.self, false)] } set { self[_ApxKey(NoLines.self, false)] = newValue } } }
