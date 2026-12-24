@@ -185,6 +185,7 @@ def check_archive_parsing(tmp):
     info_intel = ios_archive.inspect_archive(dev_ipa, host_os="darwin", host_arch="x86_64")
     assert info_intel["recommendedBackend"] == "uikitmac" and info_intel["hostSupported"] is False, info_intel
     info_linux = ios_archive.inspect_archive(dev_ipa, host_os="linux", host_arch="x86_64")
+    assert "experimental runner" in info_linux["hostNote"], info_linux
     assert info_linux["recommendedBackend"] == "uikitmac" and info_linux["hostSupported"] is False, info_linux
 
     # 4. FairPlay-encrypted device arm64 .ipa
@@ -393,6 +394,7 @@ def check_launcher_routing(fixtures, tmp):
                            capture_output=True, text=True, env=env, cwd=tmp)
         assert r.returncode == 2, r
         assert "macOS" in r.stderr and "apksim compat" in r.stderr and "apksim beam" in r.stderr, r.stderr
+        assert "Unencrypted arm64 device builds" in r.stderr and "Objective-C" not in r.stderr, r.stderr
 
     # 2. With APKSIM_IOS_RUNNER override: verify all flags & env vars forwarded cleanly
     mock_runner = tmp / "mock_ios_runner.py"

@@ -196,8 +196,9 @@ bundles on Apple Silicon Macs:
     - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
       `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
 
-## Objective-C apps on Linux (`experimental/ios-linux-macho`)
-Its README has use, layout and tests; this is what a session changing something near it needs to know.
+## iOS apps on Linux (`experimental/ios-linux-macho`)
+It runs unencrypted arm64 device builds in Objective-C or Swift, with UIKit or SwiftUI. Its README has use, layout and tests,
+`swift/SwiftUI/DESIGN.md` how SwiftUI is made and what of it is missing; this is what a session changing something near it needs to know.
 - It speaks `ios-protocol.md` through the same `native/ios/common/ios_protocol.c` as the Mac runners (`backend=linux`), so
   a change there needs `ios_protocol_test.c`, and on Linux `tests/host.py` and `tests/control.py`.
 - `APKSIM_IOS_RUNNER=.../apksim-ios-linux` puts it behind the launcher, `serve`, `mcp.py` and `crawl.py`;
@@ -209,6 +210,10 @@ Its README has use, layout and tests; this is what a session changing something 
 - Everything missing goes through `apx_gap()`; a test app fails on any gap its `check.py` does not list. Do not stub a
   method silently.
 - Private methods of public classes start with `_apx`: an app's subclass or category with the same selector replaces them.
+- Checks, all in `tests/`: `host.py` and `control.py` (the host), `run.py` (every app), `monkey.py` (random input), `loader.py` and
+  `resources.py` (damaged files), `headers.py` and `swift_sdk.py` (the headers), `layouts.py` (SwiftUI's layouts against an app from
+  Xcode). `.github/workflows/ios-linux-macho.yml` runs the first six, and `headers.py` as part of the image;
+  `ios-swift-fixtures.yml` has Xcode build the apps of `swift/fixtures/`.
 
 ## Standalone network proxy (`dev.apksim.net.StandaloneProxy`)
 Unlike `dev.apksim.net.Net` (static per-JVM state for Android instances), each `StandaloneProxy` owns isolated

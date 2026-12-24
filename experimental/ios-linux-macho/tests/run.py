@@ -3,7 +3,7 @@
 
   tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, the prebuilt fixtures, and those of thirdparty/ that are built
 
-The apps of swift/fixtures/ are run as build.py makes them (those without SwiftUI), and as Xcode does when their .ipa files are in
+The apps of swift/fixtures/ are run as build.py makes them (those without a macro of Xcode's), and as Xcode does when their .ipa files are in
 build/swift-fixtures/ (the artifact of .github/workflows/ios-swift-fixtures.yml): Counter-ios15 is Counter built for iOS 15 and later.
 
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py

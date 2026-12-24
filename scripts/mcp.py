@@ -1255,7 +1255,7 @@ def main():
             err(rid, -32603, "internal error")
 
 
-INSTRUCTIONS = ("Drives Android (.apk) and iOS (.ipa/.app/.app.zip on macOS) apps. launch an app, then tap/type/key/swipe: each action answers with the "
+INSTRUCTIONS = ("Drives Android (.apk) and iOS (.ipa/.app/.app.zip on macOS, or with APKSIM_IOS_RUNNER on Linux) apps. launch an app, then tap/type/key/swipe: each action answers with the "
                 "nodes that changed (+ added, - removed, ~ changed; e3 refs stay the same while a node is on screen), so "
                 "call nodes or screenshot only when you need the whole screen. record save keeps a .apkrec for replay. "
                 "Use until to wait for a selector, read for matching nodes, and steps for a sequence of inputs. "

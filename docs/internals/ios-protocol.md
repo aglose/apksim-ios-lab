@@ -232,13 +232,13 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:
-- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux: `experimental/ios-linux-macho`'s `apksim-ios-linux`, which runs Objective-C apps, or `scripts/ios_mock_runner.py`).
+- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux: `experimental/ios-linux-macho`'s `apksim-ios-linux`, which runs unencrypted arm64 device builds in Objective-C or Swift, or `scripts/ios_mock_runner.py`).
 - Else on **macOS (`Darwin`)**:
   - `coresim` → `exec "$ROOT/work/runtime/apksim-ios-coresim" <args...> <TARGET>`
   - `uikitmac` → `exec "$ROOT/work/runtime/apksim-ios-uikitmac" <args...> <TARGET>`
   - If the binary is missing, exit `2` telling the user to run `scripts/build-native.sh`.
 - Else on **Linux** (and `APKSIM_IOS_RUNNER` unset):
-  - Exit `2` with an actionable message explaining that iOS app execution requires macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds), while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
+  - Exit `2` with an actionable message explaining that iOS apps run on macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds) or, as unencrypted arm64 builds, with `APKSIM_IOS_RUNNER` on arm64 Linux, while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
 
 Arguments passed to the runner include `--state "$STATE"`, any parsed `--ios-*` flags, and any applicable common launch flags (`--control`, `--control-bind`, `--control-token-file`, `--headless`, `--window`, `--fresh`, `--data-slots`, `--device`, `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`, `--no-network`, `--timeout`, `--shot`, `--exit-after-first-frame`), followed by the resolved bundle path `<TARGET>`.
 

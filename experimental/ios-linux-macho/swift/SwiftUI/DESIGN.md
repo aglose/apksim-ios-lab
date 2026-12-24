@@ -82,7 +82,7 @@ Xcode's probe on it, where a line that changes is not fixed in Xcode; and look i
 `AsyncImage` and `AccessibilityFocusState` were frozen here by mistake, and crashed.
 Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
 
-### 3.5 Loader (`runtime/macho.c`, `runtime/swift_side.c`)
+### 3.5 Loader (`runtime/macho.c`)
 1. A missing name of an app that ends in `Tq`, `Tl`, `Tn`, `Tb`, `Mn` or `MV` is bound to NULL and logged as a gap: NULL runs, a stub address ends in "contains out-of-bounds
    requirement descriptor". The runtime's source says the same (`Metadata.cpp`, `initializeResilientWitnessTable`). When a type's name leads to a missing descriptor the runtime ends and names
    whatever symbol is near; the loader remembers for which name each such pointer is 0 (`apx_absent_at`), and the report says that name.
@@ -206,7 +206,7 @@ kernel without the runner.
 | **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
-| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges` |
+| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
 LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
@@ -242,7 +242,7 @@ against `client/` prove behaviour, **not** compatibility with Xcode's builds: Co
 - pictures identical to a phone's: spacing, control sizes, glass, symbols and fonts differ. Tests that read text and order are the aim;
 - widgets, Live Activities and App Intents running by themselves: their names bind, nothing calls them;
 - an app that overrides `_makeView` itself: the override is never called, its body or a gap is shown;
-- Metal shaders, maps with streets and web pages in SwiftUI: gaps;
+- Metal shaders, maps with streets and web pages beyond their text: gaps;
 - behaviour that depends on the SDK an app was built with: not modelled; the version is in the app's header if it is needed;
 - App Store builds (encrypted), simulator builds.
 
