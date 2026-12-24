@@ -1,8 +1,6 @@
 # What swift/check_swiftui.py does not find in SwiftUI, of the names in swiftui-names.txt: the reason, then the names. It only gets shorter.
-
 # The descriptor of a property that Apple's module has in an extension of another module; its getter and setter are there
 _$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvpMV
-
 # Names that only the test apps built with Xcode import (fixtures/, of which LayoutProbe names all that it can). They belong to types that
 # are not here at all. A name of a function that is here with another signature does not go in here: the function is to be put right.
 _$s7SwiftUI10TabSectionVMn
@@ -22,7 +20,6 @@ _$s7SwiftUI12MeshGradientVMa
 _$s7SwiftUI12MeshGradientVMn
 _$s7SwiftUI12MoveKeyframeVMn
 _$s7SwiftUI12MoveKeyframeVyACyxGxcfC
-_$s7SwiftUI12OutlineGroupVMn
 _$s7SwiftUI12RenameActionVMa
 _$s7SwiftUI12RenameActionVMn
 _$s7SwiftUI12RenameButtonVMn
@@ -49,16 +46,12 @@ _$s7SwiftUI14DialogSeverityVMa
 _$s7SwiftUI14DialogSeverityVMn
 _$s7SwiftUI14LinearKeyframeVMn
 _$s7SwiftUI14LinearKeyframeV_8duration11timingCurveACyxGx_SdAA04UnitG0VtcfC
-_$s7SwiftUI14ScrollPositionVMa
-_$s7SwiftUI14ScrollPositionVMn
 _$s7SwiftUI14ShaderFunctionVMa
 _$s7SwiftUI14ShaderFunctionVMn
 _$s7SwiftUI14SpringKeyframeVMn
 _$s7SwiftUI14SpringKeyframeV_8duration6spring13startVelocityACyxGx_SdSgAA0C0VxSgtcfC
 _$s7SwiftUI14_GestureInputsVMa
 _$s7SwiftUI14_GestureInputsVMn
-_$s7SwiftUI15BadgeProminenceVMa
-_$s7SwiftUI15BadgeProminenceVMn
 _$s7SwiftUI15GraphicsContextV12ResolvedTextVMa
 _$s7SwiftUI15GraphicsContextV12ResolvedTextVMn
 _$s7SwiftUI15GraphicsContextV13ResolvedImageVMa
@@ -106,8 +99,6 @@ _$s7SwiftUI20SectionConfigurationVMa
 _$s7SwiftUI20SectionConfigurationVMn
 _$s7SwiftUI21BlurReplaceTransitionVMa
 _$s7SwiftUI21BlurReplaceTransitionVMn
-_$s7SwiftUI21SearchScopeActivationVMa
-_$s7SwiftUI21SearchScopeActivationVMn
 _$s7SwiftUI21SpringLoadingBehaviorVMa
 _$s7SwiftUI21SpringLoadingBehaviorVMn
 _$s7SwiftUI22FormPresentationSizingVMa
@@ -138,7 +129,6 @@ _$s7SwiftUI29FileDocumentReadConfigurationVMa
 _$s7SwiftUI29ScrollTransitionConfigurationV11interactiveACvgZ
 _$s7SwiftUI29ScrollTransitionConfigurationVMa
 _$s7SwiftUI29ScrollTransitionConfigurationVMn
-_$s7SwiftUI4ListVAAs5NeverORszrlE_8children10rowContentACyAeA12OutlineGroupVyqd__7Element_2IDQYd__qd_0_qd_0_AA010DisclosureI0Vyqd_0_AA0H16SubgroupChildrenVGGGqd___s7KeyPathCyAJQyd__qd__SgGqd_0_AVctcARRs_SkRd__AA4ViewRd_0_s12IdentifiableAVRQr0_lufC
 _$s7SwiftUI4TextV6LayoutVMa
 _$s7SwiftUI4TextV6LayoutVMn
 _$s7SwiftUI4TextV8ModifierOMn
