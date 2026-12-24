@@ -233,7 +233,8 @@ func threads() {
     DispatchQueue.global().async(group: group) { for _ in 0 ..< 500 { lock.lock(); b.wrappedValue += 1; m.n += 1; lock.unlock() } }
   }
   while group.wait(timeout: .now()) != .success { w!.turn() }
-  w!.turn(); expect(w!.texts, ["n2000m2000"])
+  // An object tells of a change before it makes it: a body that ran in between runs again a little later (Objects.swift, Again).
+  wait(w!, "the last write of each") { w!.texts == ["n2000m2000"] }
   w!.host.end(); w = nil
   b.wrappedValue = 1; expect(b.wrappedValue, 1, "a binding outlives its view")
   expect(_apxGaps.filter { $0.contains("each time") }.count, 1)
