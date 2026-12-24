@@ -265,6 +265,10 @@ DEFAULTS = {
     ("coordinateSpace", None): None, ("in", "Gradient.ColorSpace"): ".perceptual", ("completionCriteria", "AnimationCompletionCriteria"): ".logicallyComplete",
     ("withAnimation", "_", "Animation?"): ".default", ("specifier", "String"): None, ("limitBehavior", None): None, ("isPresented", "Binding<Bool>?"): "nil",
 }
+# In Surface/Types.swift a field is called otherwise than the label of what goes there; and what a field has that nothing goes to.
+SYNONYMS = {"in": "bounds", "displayedComponents": "components", "pinnedViews": "pinned", "minimumValueLabel": "minimum", "maximumValueLabel": "maximum", "dismissButton": "button"}
+USUAL = {"onEditingChanged": "{ _ in }", "onCommit": "{}", "action": "{}", "axis": ".horizontal", "axes": ".vertical", "alignment": ".center", "placement": ".automatic",
+         "pinned": "[]", "components": "[.hourAndMinute, .date]"}
 # Two names for the same call, of which the old one gives way: `system(size:weight:design:)` without optionals, `background(_:alignment:)`.
 SECOND = {"init(_: UIColor)", "system(size: CGFloat, weight: Font.Weight, design: Font.Design)", "background(_: V, alignment: Alignment)", "overlay(_: V, alignment: Alignment)", "onLongPressGesture"}
 MUTATING = {"Path": r"(?!applying)", "GraphicsContext": r"translateBy|scaleBy|rotate|concatenate|addFilter|clip", "NavigationPath": "", "PresentationMode": "",
@@ -276,6 +280,7 @@ OPAQUE = {"PreferenceKey": "View", "DynamicViewContent": "DynamicViewContent", "
           "ToolbarContentBuilder": "ToolbarContent"}
 # The environment's defaults: those of the documentation, or of a view in a window without any modifier.
 ENVIRONMENT = {
+    "managedObjectContext": "NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)",  # one without a store, as documented
     "_buttonBorderShape": "ButtonBorderShape(_apx: _ApxToken(\"automatic\"))", "accessibilityReduceMotion": "false", "colorScheme": ".light", "contentTransition": "ContentTransition(_apx: _ApxToken(\"identity\"))", "controlSize": ".regular",
     "displayScale": "2", "dynamicTypeSize": ".large", "imageScale": ".medium", "isEnabled": "true", "isPresented": "false", "isSearching": "false",
     "layoutDirection": ".leftToRight", "lineLimit": "nil", "lineSpacing": "0", "locale": "Locale.current", "menuIndicatorVisibility": ".automatic",
@@ -642,6 +647,29 @@ class Maker:
         t = self.types.get(tuple(owner.split(".")))
         return AREAS[t.area] if t else "Data"
 
+    def fits(self, name, kind, p, sure):
+        """What puts parameter `p` into a field of this name and type; `sure`: when the names say so as well."""
+        label, inner, _, plain, _, _ = p
+        inner, base = tick(inner), kind.rstrip("?")
+        base = self.same.get(base, base)
+        same = name in (label, inner, SYNONYMS.get(label))
+        number = "BinaryFloatingPoint" in " ".join(self.where.get(re.sub(r"\W|Binding|ClosedRange|Stride", "", plain), ()))
+        if plain.rstrip("?") == base and (kind.endswith("?") or not plain.endswith("?")):
+            return inner if same or not sure and (label == "_" or "Binding" in kind) else None
+        if re.fullmatch(r"\(\) -> " + re.escape(base), plain):
+            return f"{inner}()" if same or not sure else None
+        if plain == f"({base})?" and same and base == "() -> Void":
+            return f"{inner} ?? {{}}"
+        if base == "Text" and label == "_" and name in ("label", "title", "text") and (plain == "LocalizedStringKey" or "StringProtocol" in self.where.get(plain, ())):
+            return f"Text({inner})"
+        if base == "Image" and label in ("systemImage", "image") and plain == "String":
+            return f"Image({'systemName: ' if label == 'systemImage' else ''}{inner})"
+        if not number or not same:
+            return None
+        g = re.sub(r"\W|Binding|ClosedRange|Stride", "", plain)
+        return {("Double", g): f"Double({inner})", ("Double", f"{g}.Stride"): f"Double({inner})", ("ClosedRange<Double>", f"ClosedRange<{g}>"): f"Double({inner}.lowerBound)...Double({inner}.upperBound)",
+                ("Binding<Double>", f"Binding<{g}>"): f"Binding(get: {{ Double({inner}.wrappedValue) }}, set: {{ {inner}.wrappedValue = {g}($0) }})"}.get((base, plain))
+
     def init_body(self, owner, ps):
         """Keeps what it is given in the fields of the type, where it is clear which is which."""
         t = self.types.get(tuple(owner.split(".")))
@@ -650,32 +678,25 @@ class Maker:
             return stop
         if t.tokened:
             return f'self.init(_apx: _ApxToken("{owner}", {", ".join(tick(p[1]) for p in ps)}))' if ps else f'self.init(_apx: _ApxToken("automatic"))'
-        out, free = [], list(ps)
-        for name, kind, default in t.fields:
-            kind = self.same.get(kind, kind)
-            base = kind.rstrip("?")
-            base = self.same.get(base, base)
-            found = None
-            for p in free:
-                label, inner, _, plain, _, _ = p
-                same = label == name or inner == name
-                if plain.rstrip("?") == base and (same or label == "_" or kind.count("Binding")):
-                    found = tick(inner)
-                elif re.fullmatch(r"\(\) -> " + re.escape(base), plain) and (same or label in ("content", "label")):
-                    found = f"{inner}()"
-                elif base == "Text" and (plain in ("LocalizedStringKey",) or "StringProtocol" in self.where.get(plain, ())) and label == "_":
-                    found = f"Text({inner})"
-                elif base == "Image" and label in ("systemImage", "image") and plain == "String":
-                    found = f"Image({'systemName: ' if label == 'systemImage' else ''}{inner})"
-                if found:
-                    free.remove(p)
-                    break
+        free, given = list(ps), {}
+        fields = [(name, kind, default) for name, kind, default in t.fields]
+        for sure in (True, False):
+            for name, kind, _ in fields:
+                for p in free if name not in given else ():
+                    if found := self.fits(name, self.same.get(kind, kind), p, sure):
+                        given[name] = found
+                        free.remove(p)
+                        break
+        ranges = {"ClosedRange<Date>": ("lowerBound", "upperBound"), "PartialRangeFrom<Date>": ("lowerBound", None), "PartialRangeThrough<Date>": (None, "upperBound")}
+        for p in [p for p in free if p[3] in ranges and {"from", "to"} <= {f[0] for f in fields}]:
+            given.update({f: f"{tick(p[1])}.{bound}" for f, bound in zip(("from", "to"), ranges[p[3]]) if bound})
+            free.remove(p)
+        out = []
+        for name, kind, default in fields:
+            found = given.get(name)
             if found is None and default is None:
-                if base in ("EmptyView",):
-                    found = "EmptyView()"
-                elif kind.endswith("?"):
-                    found = "nil"
-                else:
+                found = "EmptyView()" if self.same.get(kind, kind).rstrip("?") == "EmptyView" else "nil" if kind.endswith("?") else USUAL.get(name)
+                if found is None:
                     return stop
             if found is not None:
                 out.append(f"self.{name} = {found}")

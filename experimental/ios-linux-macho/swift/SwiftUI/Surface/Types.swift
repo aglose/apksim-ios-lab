@@ -1078,3 +1078,72 @@ public struct UIHostingConfiguration<Content: View, Background: View>: UIContent
     public func updated(for state: UIConfigurationState) -> UIHostingConfiguration<Content, Background> { self }
 }
 public enum Log {}
+
+// MARK: Initializers that keep what they are given where the names alone do not say how
+
+extension ScrollView {
+    nonisolated public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { self.content = content(); _apx = _ApxScrollView(axes, showsIndicators) }
+}
+extension ColorPicker {
+    nonisolated public init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { _apx = _ApxColorPicker(selection, supportsOpacity, label()) }
+}
+extension ColorPicker where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) { _apx = _ApxColorPicker(selection, supportsOpacity, Text(titleKey)) }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, selection: Binding<Color>, supportsOpacity: Bool = true) { _apx = _ApxColorPicker(selection, supportsOpacity, Text(title)) }
+}
+extension LabeledContent where Label == Text, Content == Text {
+    nonisolated public init<S: StringProtocol>(_ titleKey: LocalizedStringKey, value: S) { label = Text(titleKey); content = Text(value) }
+    @_disfavoredOverload nonisolated public init<S1: StringProtocol, S2: StringProtocol>(_ title: S1, value: S2) { label = Text(title); content = Text(value) }
+}
+extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
+    nonisolated public init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) { label = SwiftUI.Label(title, systemImage: name); self.description = description; actions = EmptyView() }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage name: String, description: Text? = nil) { label = SwiftUI.Label(title, systemImage: name); self.description = description; actions = EmptyView() }
+    nonisolated public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data == CollectionOfOne<URL> {
+    nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data == CollectionOfOne<String> {
+    nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
+}
+extension ToolbarItem where ID == () {
+    nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { id = (); self.placement = placement; self.content = content() }
+}
+extension ToolbarItemGroup {
+    nonisolated public init<C: View, L: View>(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> C, @ViewBuilder label: () -> L) where Content == LabeledToolbarItemGroupContent<C, L> {
+        self.placement = placement; self.content = LabeledToolbarItemGroupContent(content: content(), label: label())
+    }
+}
+extension LimitedAvailabilityToolbarContent { public init<T: ToolbarContent>(erasing content: T) { storage = Storage(content) } }
+extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
+    nonisolated public init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.value = value; self.role = role; self.content = content(); label = DefaultTabLabel() }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) {
+        self.value = value; self.content = content(); label = DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))
+    }
+}
+extension TabView {
+    nonisolated public init<C: TabContent>(selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C>, C.TabValue == SelectionValue {
+        self.selection = selection; self.content = TabContentBuilder<SelectionValue>.Content(content: content())
+    }
+}
+extension Alert {
+    public init(title: Text, message: Text? = nil, dismissButton: Button? = nil) { self.title = title; self.message = message; buttons = [dismissButton ?? .default(Text("OK"))] }
+    public init(title: Text, message: Text? = nil, primaryButton: Button, secondaryButton: Button) { self.title = title; self.message = message; buttons = [primaryButton, secondaryButton] }
+}
+extension Alert.Button {
+    public static func `default`(_ label: Text, action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: nil, label: label, action: action ?? {}) }
+    public static func cancel(_ label: Text, action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: .cancel, label: label, action: action ?? {}) }
+    public static func cancel(_ action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: .cancel, label: nil, action: action ?? {}) }
+    public static func destructive(_ label: Text, action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: .destructive, label: label, action: action ?? {}) }
+}
+extension TimelineView where Content: View {
+    nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (Context) -> Content) { self.schedule = schedule; self.content = content }
+}
+extension Stepper {
+    nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) {
+        self.label = label(); self.onEditingChanged = onEditingChanged
+        onIncrement = { value.wrappedValue = min(bounds.upperBound, value.wrappedValue.advanced(by: step)) }
+        onDecrement = { value.wrappedValue = max(bounds.lowerBound, value.wrappedValue.advanced(by: 0 - step)) }
+    }
+}
