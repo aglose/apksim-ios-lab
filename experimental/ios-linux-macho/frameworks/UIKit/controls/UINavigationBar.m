@@ -459,7 +459,8 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     [self _apxStyle:_largeLabel text:item.title font:[UIFont systemFontOfSize:34 weight:UIFontWeightBold]
          attributes:@[ _largeTitleTextAttributes ?: @{}, look.largeTitleTextAttributes ?: @{} ]];
     double top = CGRectGetMaxY(area);
-    _largeClip.frame = CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top));
+    // A navigation controller's bar is taller than row and title where a search field stands under them.
+    _largeClip.frame = CGRectMake(0, top, b.size.width, _large >= 0 ? _large : MAX(0, b.size.height - top));
     _largeLabel.frame =
         CGRectMake(safe.left + side, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 2 * side, 41);
     _largeClip.hidden = full <= 0 || large < 26 || !item.title.length;
