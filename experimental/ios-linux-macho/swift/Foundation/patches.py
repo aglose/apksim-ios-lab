@@ -16,6 +16,9 @@ PATCHES = {
                             "      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n    if d.count == 0 {\n      result = [:]\n      return\n    }\n"),
                            ("      result = native\n      return true\n    }\n",
                             "      result = native\n      return true\n    }\n    if x.count == 0 {\n      result = [:]\n      return true\n    }\n")],
+    # A range may begin or end within a character, as between a letter and its accent, and keeps its numbers.
+    "NSRange.swift": [("      let lowerBound = String.Index(start, within: string),\n      let upperBound = String.Index(end, within: string)\n    else { return nil }\n\n    self = lowerBound..<upperBound",
+                       "      start <= end\n    else { return nil }\n\n    self = start..<end")],
     # The compiler's optimizer fails on what copy(with:) becomes with this in it.
     "URLComponents_ObjC.swift": [("    init(components: URLComponents) {", "    @inline(never) init(components: URLComponents) {")],
     # There is a header DarwinPrivate here, but without that lock.
@@ -34,7 +37,7 @@ PATCHES = {
                             "        NSLocale.components(fromLocaleIdentifier: string)")],
     # No data protection and no sandbox: files are opened, mapped and written as elsewhere.
     "Data+Reading.swift": [("fcntl(fd, F_GETPROTECTIONCLASS)", "Int32(-1)"), ("fileSystemInfo.f_flags & UInt32(MNT_LOCAL) != 0", "false"), ("(fileSystemInfo.f_flags & UInt32(MNT_REMOVABLE) == 0)", "false")],
-    "Data+Writing.swift": [("#if FOUNDATION_FRAMEWORK\n    // Use file protection on this platform", "#if false"), ("#if FOUNDATION_FRAMEWORK\n    if _foundation_sandbox_check", "#if false\n    if _foundation_sandbox_check")],
+    "Data+Writing.swift": [("#if FOUNDATION_FRAMEWORK\n    // Use file protection on this platform", "#if false"), ("#if FOUNDATION_FRAMEWORK\n    if _foundation_sandbox_check", "#if false\n    if _foundation_sandbox_check"), ("            #if os(Linux)\n            // Linux returns -1", "            #if true\n            // Linux returns -1")],
     "NSPredicateConversion.swift": [("NSKeyPathExpression(operand: self, andKeyPath: NSExpression._newKeyPathExpression(for: keyPath))", "NSExpression._apxKeyPath(keyPath, of: self)")],
     "Data.swift": [("#if !FOUNDATION_FRAMEWORK\n    static func allocate(", "#if true\n    static func allocate("), ("== ERR_SUCCESS else", "== KERN_SUCCESS else")],
     # A URL is this module's own whichever object stands for it, so none is made of parts for CFURL.

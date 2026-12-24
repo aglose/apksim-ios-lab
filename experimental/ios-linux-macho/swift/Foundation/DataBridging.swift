@@ -33,7 +33,8 @@ internal final class __NSSwiftData: NSData {
     }
     override var length: Int { range.count }
     override var bytes: UnsafeRawPointer { backing?.bytes.map { $0 + range.lowerBound } ?? UnsafeRawPointer(bitPattern: 0xBAD0)! }
-    override func copy(with zone: NSZone? = nil) -> Any { self }
+    // Bytes that whoever made the storage keeps are read only as long as that lives.
+    override func copy(with zone: NSZone? = nil) -> Any { backing?._copyWillRetain ?? true ? self : NSData(bytes: bytes, length: length) }
     override func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableData(bytes: bytes, length: length) }
     override var classForCoder: AnyClass { NSData.self }
 }

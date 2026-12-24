@@ -486,7 +486,7 @@ static BOOL isPlist(Class c) {
     return nil;
   }
   id raw = _objects[uid], known = _done[@(uid)];
-  if (!uid || [raw isEqual:@"$null"]) return nil;
+  if (!uid) return nil;
   if (known) {
     if ([_underWay containsIndex:uid]) {
       [self _apxFail:@"*** -[NSKeyedUnarchiver decodeObjectForKey:]: the value for key (%@) contains itself", key];

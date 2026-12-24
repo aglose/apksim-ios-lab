@@ -51,7 +51,10 @@ static void (^free_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { free(
 }
 - (NSUInteger)length { return _length; }
 - (const void *)bytes { return _bytes; }
-- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+- (id)copyWithZone:(NSZone *)zone {
+  // Bytes that whoever made this keeps are read only as long as this lives.
+  return _done || _bytes == apx_extra_bytes(self) ? [self retain] : (id)make(_bytes, _length);
+}
 @end
 @implementation _NSPlaceholderData
 + (void)load { apx_class_set_immortal(self); }

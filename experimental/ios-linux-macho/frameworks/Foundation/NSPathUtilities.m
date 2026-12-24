@@ -168,6 +168,13 @@ NSArray<NSString *> *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory d
                                                          BOOL expand) {
   static const struct { NSSearchPathDirectory dir; const char *path;
   } known[] = {{NSApplicationDirectory, "Applications"},
+               {NSDemoApplicationDirectory, "Applications/Demos"},
+               {NSDeveloperApplicationDirectory, "Developer/Applications"},
+               {NSAdminApplicationDirectory, "Applications/Utilities"},
+               {NSAllApplicationsDirectory, "Applications"},
+               {NSDeveloperDirectory, "Developer"},
+               {NSCoreServiceDirectory, "Library/CoreServices"},
+               {NSPrinterDescriptionDirectory, "Library/Printers/PPDs"},
                {NSLibraryDirectory, "Library"},
                {NSUserDirectory, "Users"},
                {NSDocumentationDirectory, "Library/Documentation"},
@@ -183,8 +190,8 @@ NSArray<NSString *> *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory d
                {NSPicturesDirectory, "Pictures"},
                {NSSharedPublicDirectory, "Public"},
                {NSPreferencePanesDirectory, "Library/PreferencePanes"},
-               {NSAllLibrariesDirectory, "Library"},
-               {NSTrashDirectory, ".Trash"}};
+               {NSAllLibrariesDirectory, "Library"}};  // the trash is the Mac's alone
+  if (dir == NSCoreServiceDirectory) mask &= NSSystemDomainMask;  // is nowhere else
   for (NSUInteger i = 0; i < sizeof known / sizeof *known; i++) {
     if (known[i].dir != dir) continue;
     NSString *p = [NSString stringWithUTF8String:known[i].path];

@@ -1,0 +1,28 @@
+# Tests of swift-foundation that do not pass here, or files that cannot be built, and why. One that passes has to go from this list.
+AttributedStringCOWTests the file is about what the module has for itself (when storage is shared)
+BufferViewTests the file is about what the module has for itself (BufferView)
+BuiltInUnicodeScalarSetTests the file is about what the module has for itself (BuiltInUnicodeScalarSet)
+BinaryInteger+FormatStyleTests the file is about what the module has for itself (digits of numbers given as words)
+GregorianCalendarTests the file is about what the module has for itself (_CalendarGregorian)
+LockedStateTests the file is about what the module has for itself (LockedState)
+URLTemplate_ExpressionTests the file is about what the module has for itself (URL.Template.Expression)
+URLTemplate_PercentEncodingTests the file is about what the module has for itself
+URLTemplate_ValueTests the file is about what the module has for itself
+DurationExtensionTests the file is about what the module has for itself
+FormatterCacheTests the file is about what the module has for itself
+ICUPatternGeneratorTests the file is about what the module has for itself
+NumberFormatStyleICUSkeletonTests the file is about what the module has for itself (skeletons for ICU)
+GegorianCalendarInternationalizationTests the file is about what the module has for itself (_CalendarGregorian against ICU's)
+StringTests/StringTests.testAppendingPathExtension of the module's own function, which keeps a slash at the end; NSString's stands in for it
+StringTests/StringTests.testDeletingPathExtenstion of the module's own function, which keeps a slash at the end; NSString's stands in for it
+StringTests/StringTests.testPathComponents of the module's own function, "//" has two parts there; NSString's stands in for it
+StringTests/StringTests.init_contentsOf_usedEncoding there are no tables for NeXTSTEP's encoding and ISO 2022-JP: a gap says so
+CalendarTests/CalendarTests.test_isRepeatedDayProperty the open ICU does not know repeated days (swift-foundation-icu issue 62)
+CalendarTests/CalendarTests.test_isRepeatedDay_nextDate_YMD_strict the same
+CalendarTests/CalendarTests.test_isRepeatedDay_nextDate_MD_strict the same
+CalendarTests/CalendarTests.test_isRepeatedDay_nextDate_D_strict the same
+CalendarTests/CalendarTests.test_isRepeatedDay_nextDate_strict the same
+LocaleTests/LocalePropertiesTests.keywordOverrides needs Apple's ICU: "FoundationPreview Disabled Tests" of the authors, too
+LocaleTests/LocaleTests.identifierTypesFromICUIdentifier the same
+LocaleTests/LocaleTests.identifierTypesFromBCP47Identifier the same
+LocaleTests/LocaleTests.identifierTypesFromSpecialIdentifier the same

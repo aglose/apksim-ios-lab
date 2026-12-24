@@ -333,7 +333,6 @@ NSError *APXPosixError(int err, NSString *path, BOOL writing) {
     case ENOENT: code = writing ? NSFileNoSuchFileError : NSFileReadNoSuchFileError; break;
     case EACCES: case EPERM: code = writing ? NSFileWriteNoPermissionError : NSFileReadNoPermissionError; break;
     case ENAMETOOLONG:
-    case EINVAL:
       code = writing ? NSFileWriteInvalidFileNameError : NSFileReadInvalidFileNameError;
       break;
     case EEXIST: code = NSFileWriteFileExistsError; break;
