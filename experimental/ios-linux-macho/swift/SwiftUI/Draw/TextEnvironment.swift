@@ -168,7 +168,7 @@ extension View {
 final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// Goes into the paragraph style of the text that is set next.
   var lineSpacing: CGFloat = 0
-  var leastLines = 0, line: CGFloat = 0, shown: [String]?
+  var leastLines = 0, line: CGFloat = 0, shown: [String]?, isRich = false
   var spoken: String? { didSet { if spoken != oldValue { accessibilityLabel = spoken } } }
   /// A style that is more than one color, over all of the text.
   var painted: _ApxFill? { didSet { if painted != nil || oldValue != nil { setNeedsDisplay() } } }

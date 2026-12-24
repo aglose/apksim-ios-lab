@@ -181,19 +181,19 @@ func scrolling() {
   expect(w.texts, ["top 46", "a", "6 i0"])
 }
 
-private struct Thousand: View {
+private struct ThousandPlaced: View {
   @State var rows = Array(0 ..< 1000)
   @State var changed = 0
   var body: some View { VStack(spacing: 0) { Button { changed += 1 } label: { word("change") }; ForEach(rows, id: \.self) { Numbered(n: $0, mark: $0 == 500 ? changed : 0) } } }
 }
-nonisolated(unsafe) private var bodies = 0
-private struct Numbered: View { let n: Int, mark: Int; var body: some View { let _ = bodies += 1; HStack(spacing: 1) { word("\(n)"); word("\(mark)") } } }
+nonisolated(unsafe) private var numbered = 0
+private struct Numbered: View { let n: Int, mark: Int; var body: some View { let _ = numbered += 1; HStack(spacing: 1) { word("\(n)"); word("\(mark)") } } }
 /// One of a thousand rows changes: only that one is made, measured and drawn again.
 func thousand() {
-  let w = _ApxTestWindow(Thousand())
-  expect(bodies, 1000); bodies = 0
+  let w = _ApxTestWindow(ThousandPlaced())
+  expect(numbered, 1000); numbered = 0
   let t = Date(); w.tap("change")
-  expect(bodies, 1); expect(measured <= 3, true, "one text, by three proposals"); expect(framesSet, 0); expect(synced, 0)
+  expect(numbered, 1); expect(measured <= 3, true, "one text, by three proposals"); expect(framesSet, 0); expect(synced, 0)
   expect(Date().timeIntervalSince(t) < 0.5, true, "\(Date().timeIntervalSince(t)) s")
 }
 

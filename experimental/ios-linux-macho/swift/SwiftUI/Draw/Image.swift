@@ -167,6 +167,12 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
     let own = plain?.size ?? .zero
     return image?.box.look.isResizable == true ? CGSize(width: p.width ?? own.width, height: p.height ?? own.height) : own
   }
+  /// A symbol stands on the line of a text beside it; what is made larger, or is no symbol, on its lower edge.
+  override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
+    guard case .vertical(let id) = k, id == VerticalAlignment.FirstBaseline.self || id == VerticalAlignment.LastBaseline.self,
+      let image, image.isSymbol, !image.box.look.isResizable, let plain else { return nil }
+    return d.height - plain.baselineOffsetFromBottom
+  }
   override func arrange(_ r: CGRect) {
     super.arrange(r)
     // A symbol is an outline: drawn as large as it is shown.

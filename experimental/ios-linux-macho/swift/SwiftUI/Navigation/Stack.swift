@@ -65,6 +65,8 @@ final class _ApxStack {
       i.navigation = _ApxStackRef(self); i.detail = nil; i.columnChosen = nil; i.linksAreRows = false; i.isInBar = false
       tune(&i)
       outer = e.head; inner = i
+      // The back button, which is the kit's, too.
+      if controller.navigationBar.tintColor != e.tintColorNow { controller.navigationBar.tintColor = e.tintColorNow }
     }
     root.show(v, inner!)
   }

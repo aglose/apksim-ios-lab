@@ -16,6 +16,7 @@ static int gScheduled, gCommitting, gNeedsRender;
 static int gOnlyEndless;  // a spinner or a caret moved: worth a frame, but the screen counts as settled
 static int gEndless;      // more than 0: what changes now is a frame of something that never ends
 static int gWaited;       // of the changes that the next commit takes in, one was not
+static int gTouched;      // since the last commit something was changed: updates that came to nothing leave the picture as it is
 static ApxTimer *gTimer;
 static NSMutableArray<CADisplayLink *> *gLinks;
 
@@ -26,6 +27,7 @@ static void runCommit(void *unused) {
   }
 }
 static void changed(void) {
+  __atomic_store_n(&gTouched, 1, __ATOMIC_SEQ_CST);
   if (gEndless && apx_is_main_thread()) {
     gOnlyEndless = 1;
   } else {
@@ -36,11 +38,14 @@ static void changed(void) {
 // SwiftUI's animations that repeat for ever, and its clocks: `settle` does not wait for what is changed between 1 and -1, nor for the
 // commit that takes in nothing else. Main thread.
 void ApxCAEndless(int by) { gEndless += by; }
-void ApxCASetDirty(void) {
-  changed();
+static void schedule(void) {
   // Another thread that makes a tree of layers comes here as well.
   if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
+}
+void ApxCASetDirty(void) {
+  changed();
+  schedule();
 }
 // SwiftUI's updates: `f` runs at the beginning of the next commit, so that what it changes is in it, a touch that comes first finds
 // it done, and `settle` waits for it. Main thread. What a commit's layout adds is for the commit after it.
@@ -51,7 +56,8 @@ void ApxCABeforeCommit(apx_fn f, void *context) {
   *b = (Before){.f = f, .context = context};
   *gBeforeEnd = b;
   gBeforeEnd = &b->next;
-  ApxCASetDirty();
+  if (!gEndless) __atomic_store_n(&gWaited, 1, __ATOMIC_SEQ_CST);
+  schedule();
 }
 static void runBefore(void) {
   Before *list = gBefore;
@@ -139,13 +145,20 @@ void ApxCACommit(void) {
   ApxAnimationsCommit(apx_now());
   ApxTransactionFlushImplicit();
   updateTimer();
-  if (endless) gOnlyEndless = 1;
-  else gNeedsRender = 1;
+  if (__atomic_exchange_n(&gTouched, 0, __ATOMIC_SEQ_CST)) {
+    if (endless) gOnlyEndless = 1;
+    else gNeedsRender = 1;
+  }
   gEndless -= endless;
   gCommitting = 0;
   if (ApxCADidCommit) ApxCADidCommit();
 }
 int ApxCABusy(void) {
+  // An update of SwiftUI's waits, and nothing else: only when it is done is it known whether it changes the picture. It may ask for one more.
+  for (int i = 0; i < 4 && gScheduled && gWaited && !gTouched && !gCommitting; i++) {
+    ApxCACommit();
+    if (gNeedsRender) return 1;
+  }
   if ((gScheduled && gWaited) || movement() == 2) return 1;
   for (CADisplayLink *l in gLinks) {
     if (l->_apxFinite && [l _apxRuns]) return 1;

@@ -1,6 +1,6 @@
 #import "check.h"
 
-static const double kNone = UIViewNoIntrinsicMetric;
+#define kNone UIViewNoIntrinsicMetric
 
 static void pin(UIView *v, UILayoutGuide *g) {
   [NSLayoutConstraint activateConstraints:@[

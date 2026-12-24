@@ -6,10 +6,9 @@ import MapKit
 import PhotosUI
 import StoreKit
 import SwiftUI
-#if canImport(QuickLook)
 import QuickLook
-#else
-import _QuickLook_SwiftUI  // built on Linux, where the framework itself has no headers
+#if canImport(_QuickLook_SwiftUI)
+import _QuickLook_SwiftUI  // the compiler does so by itself for a framework in Swift, which QuickLook is not in the SDK of the runner
 #endif
 
 struct AddIntent: AppIntent {

@@ -1,6 +1,6 @@
 #import "check.h"
 
-static const double kNone = UIViewNoIntrinsicMetric;
+#define kNone UIViewNoIntrinsicMetric
 
 static void edges(void) {
   UIView *r = root(300, 400);

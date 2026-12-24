@@ -190,7 +190,7 @@ extension _ApxLabel {
     label.line = runs.map(\.look.uiFont.lineHeight).max() ?? 0
     // UILabel measures and draws a plain string in one font faster than runs.
     if runs.count == 1, label.lineSpacing == 0, let r = runs.first, r.isPlain {
-      ui.attributedText = nil
+      if label.isRich { ui.attributedText = nil; label.isRich = false }
       ui.font = r.look.uiFont; ui.textColor = label.painted == nil ? r.look.fill.uiColor : .black; ui.text = r.string
       label.follow(nil, isSelectable: context.environment.isTextSelectable)
     } else {
@@ -201,7 +201,7 @@ extension _ApxLabel {
         p.lineSpacing = label.lineSpacing; p.alignment = ui.textAlignment; p.lineBreakMode = ui.lineBreakMode
         all.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: all.length))
       }
-      ui.attributedText = all
+      ui.attributedText = all; label.isRich = true
       let e = context.environment
       label.follow(runs.contains { $0.look.link != nil } ? { e.openURL($0) } : nil, isSelectable: e.isTextSelectable)
     }

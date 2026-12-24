@@ -150,48 +150,50 @@ extension _ApxNode {
 
 // MARK: fill, stroke
 
+/// A shape over the ones that it was made after: `Circle().fill(.red).stroke(.black)`. In an app as Xcode builds it an alignment follows the
+/// background, as in what `background(_:)` gives.
+@usableFromInline typealias _ApxLayered<S: Shape, Style: ShapeStyle, Background: View> = ModifiedContent<_ShapeView<S, Style>, _BackgroundModifier<Background>>
+private func _apxLayered<S: Shape, F: ShapeStyle, B: View>(_ v: _ApxLayered<S, F, B>, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+  B.self == EmptyView.self ? _ShapeView<S, F>._apxNode(v.content, old, cx) : _ApxLayered<S, F, B>._apxNode(v, old, cx)
+}
 @frozen public struct FillShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView {  // LAYOUT: guess
   public typealias Body = Never
-  public var shape: Content
-  public var style: Style
-  public var fillStyle: FillStyle
-  public var background: Background
-  public init(shape: Content, style: Style, fillStyle: FillStyle, background: Background) { self.shape = shape; self.style = style; self.fillStyle = fillStyle; self.background = background }
-  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _apxLayered(_ShapeView(shape: v.shape, style: v.style, fillStyle: v.fillStyle), v.background, old, cx) }
+  @usableFromInline var _view: _ApxLayered<Content, Style, Background>
+  public var shape: Content { get { _view.content.shape } set { _view.content.shape = newValue } }
+  public var style: Style { get { _view.content.style } set { _view.content.style = newValue } }
+  public var fillStyle: FillStyle { get { _view.content.fillStyle } set { _view.content.fillStyle = newValue } }
+  public var background: Background { get { _view.modifier.background } set { _view.modifier.background = newValue } }
+  public init(shape: Content, style: Style, fillStyle: FillStyle, background: Background) {
+    _view = _ApxLayered(content: _ShapeView(shape: shape, style: style, fillStyle: fillStyle), modifier: _BackgroundModifier(background: background))
+  }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _apxLayered(v._view, old, cx) }
 }
-@frozen public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView {  // LAYOUT: guess
+@frozen public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView {  // LAYOUT: probed (Layouts as Xcode builds it)
+  public typealias Body = Never
+  @usableFromInline var _view: _ApxLayered<_StrokedShape<Content>, Style, Background>
+  public var shape: Content { get { _view.content.shape.shape } set { _view.content.shape.shape = newValue } }
+  public var style: Style { get { _view.content.style } set { _view.content.style = newValue } }
+  public var strokeStyle: StrokeStyle { get { _view.content.shape.style } set { _view.content.shape.style = newValue } }
+  public var isAntialiased: Bool { get { _view.content.fillStyle.isAntialiased } set { _view.content.fillStyle.isAntialiased = newValue } }
+  public var background: Background { get { _view.modifier.background } set { _view.modifier.background = newValue } }
+  public init(shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background) {
+    _view = _ApxLayered(content: _ShapeView(shape: _StrokedShape(shape: shape, style: strokeStyle), style: style, fillStyle: FillStyle(antialiased: isAntialiased)), modifier: _BackgroundModifier(background: background))
+  }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _apxLayered(v._view, old, cx) }
+}
+@frozen public struct StrokeBorderShapeView<Content: InsettableShape, Style: ShapeStyle, Background: View>: ShapeView {  // LAYOUT: probed (Classic as Xcode builds it)
   public typealias Body = Never
   public var shape: Content
-  public var style: Style
-  public var strokeStyle: StrokeStyle
-  public var isAntialiased: Bool
-  public var background: Background
+  @usableFromInline var _view: _ApxLayered<_StrokedShape<Content.InsetShape>, Style, Background>
+  public var style: Style { get { _view.content.style } set { _view.content.style = newValue } }
+  public var strokeStyle: StrokeStyle { get { _view.content.shape.style } set { _view.content.shape = _StrokedShape(shape: shape.inset(by: newValue.lineWidth / 2), style: newValue) } }
+  public var isAntialiased: Bool { get { _view.content.fillStyle.isAntialiased } set { _view.content.fillStyle.isAntialiased = newValue } }
+  public var background: Background { get { _view.modifier.background } set { _view.modifier.background = newValue } }
   public init(shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background) {
-    self.shape = shape; self.style = style; self.strokeStyle = strokeStyle; self.isAntialiased = isAntialiased; self.background = background
+    self.shape = shape
+    _view = _ApxLayered(content: _ShapeView(shape: _StrokedShape(shape: shape.inset(by: strokeStyle.lineWidth / 2), style: strokeStyle), style: style, fillStyle: FillStyle(antialiased: isAntialiased)), modifier: _BackgroundModifier(background: background))
   }
-  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _apxLayered(_ShapeView(shape: _StrokedShape(shape: v.shape, style: v.strokeStyle), style: v.style, fillStyle: FillStyle(antialiased: v.isAntialiased)), v.background, old, cx)
-  }
-}
-@frozen public struct StrokeBorderShapeView<Content: InsettableShape, Style: ShapeStyle, Background: View>: ShapeView {  // LAYOUT: guess
-  public typealias Body = Never
-  public var shape: Content
-  public var style: Style
-  public var strokeStyle: StrokeStyle
-  public var isAntialiased: Bool
-  public var background: Background
-  public init(shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background) {
-    self.shape = shape; self.style = style; self.strokeStyle = strokeStyle; self.isAntialiased = isAntialiased; self.background = background
-  }
-  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _apxLayered(_ShapeView(shape: _StrokedShape(shape: v.shape.inset(by: v.strokeStyle.lineWidth / 2), style: v.strokeStyle), style: v.style, fillStyle: FillStyle(antialiased: v.isAntialiased)), v.background, old, cx)
-  }
-}
-/// A shape over the ones that it was made after: `Circle().fill(.red).stroke(.black)`.
-private func _apxLayered<S: View, B: View>(_ s: S, _ b: B, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-  if B.self == EmptyView.self { return S._apxNode(s, old, cx) }
-  let v = s.modifier(_BackgroundModifier(background: b))
-  return type(of: v)._apxNode(v, old, cx)
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _apxLayered(v._view, old, cx) }
 }
 
 extension Shape {

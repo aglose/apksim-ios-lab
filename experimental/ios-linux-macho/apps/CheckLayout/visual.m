@@ -1,6 +1,6 @@
 #import "check.h"
 
-static const double kNone = UIViewNoIntrinsicMetric;
+#define kNone UIViewNoIntrinsicMetric
 
 static NSArray<NSLayoutConstraint *> *add(UIView *r, NSString *format, NSLayoutFormatOptions options,
                                           NSDictionary *metrics, NSDictionary *views) {
