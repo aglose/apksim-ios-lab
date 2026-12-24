@@ -73,13 +73,6 @@ public struct Section<Parent, Content, Footer> {
     var header: Parent, content: Content, footer: Footer, isExpanded: Binding<Bool>?
 }
 extension Section: View where Parent: View, Content: View, Footer: View { public typealias Body = Never }
-@frozen public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {  // LAYOUT: guess
-    public typealias Body = Never
-    public var content: Content
-    public var publisher: PublisherType
-    public var action: (PublisherType.Output) -> Void
-    @inlinable public init(content: Content, publisher: PublisherType, action: @escaping (PublisherType.Output) -> Void) { self.content = content; self.publisher = publisher; self.action = action }
-}
 public struct PlaceholderContentView<Value>: View { public typealias Body = Never }
 public struct LimitedAvailabilityConfiguration {}
 

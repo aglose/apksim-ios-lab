@@ -1,5 +1,6 @@
 // The kernel of SwiftUI, natively: compiled as an app is, against the module without our requirements, and run on a screen of letters
 // (swift/SwiftUI/Core/PlatformTest.swift). Every test is a function; what is expected was worked out by hand.
+import Combine
 import Foundation
 import Observation
 import SwiftUI
@@ -249,6 +250,31 @@ func actions() {
   expect(_apxGaps.contains("SwiftUI an update that changes state each time"), true, "it says so")
   x.host.end()
 }
+struct Receives: View {
+  let subject: PassthroughSubject<Int, Never>, held: CurrentValueSubject<String, Never>
+  @State var sum = 0
+  @State var name = "-"
+  @State var n = 0
+  @State var just: [Int] = []
+  var body: some View {
+    VStack(spacing: 0) {
+      Text(verbatim: "sum\(sum)").onReceive(subject) { expect(Thread.isMainThread, true); sum += $0 * (n + 1) }
+      Text(verbatim: name).onReceive(held) { name = $0 }
+      Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }.onReceive(Just(n / 2)) { just.append($0) }
+      if n < 3 { Text(verbatim: "here\(just)").onReceive(subject) { _ in log.append("here") } }
+    }
+  }
+}
+func receiving() {
+  let s = PassthroughSubject<Int, Never>(), h = CurrentValueSubject<String, Never>("held")
+  let w = _ApxTestWindow(Receives(subject: s, held: h)); _ = said()
+  expect(w.texts, ["sum0", "held", "n0", "here[0]"])
+  s.send(1); w.turn(); expect(w.texts[0], "sum1"); expect(said(), ["here"])
+  w.tap("n0"); s.send(1); h.send("sent"); w.turn(); expect(w.texts, ["sum3", "sent", "n1", "here[0]"], "the action of the last body")
+  w.tap("n1"); expect(w.texts[3], "here[0, 1]", "a publisher that is another one"); w.tap("n2"); _ = said(); s.send(1); w.turn(); expect(said(), [], "a view that is gone"); expect(w.texts, ["sum7", "sent", "n3"])
+  Thread.detachNewThread { s.send(10) }
+  wait(w, "a value of another thread") { w.texts[0] == "sum47" }
+}
 struct Tasks: View {
   @State var id = 0
   @State var shown = true
@@ -443,7 +469,7 @@ func texts() {
     let all: [(String, () -> Void)] = [
       ("state and identity", stateAndIdentity), ("bindings", bindings), ("nested properties", nestedProperties), ("observable objects", observableObjects),
       ("observation", observation), ("observation in closures", observationInClosures),
-      ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
+      ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
     ]
     let only = CommandLine.arguments.dropFirst()

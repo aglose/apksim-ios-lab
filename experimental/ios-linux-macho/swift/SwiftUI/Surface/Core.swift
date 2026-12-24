@@ -189,9 +189,6 @@ extension LimitedAvailabilityWidget {
 extension Log {
     public static var runtimeIssuesLog: OSLog { _apxStop("Log.runtimeIssuesLog") }
 }
-extension View {
-    public func onReceive<T>(_ value: T, perform: @escaping (T.Output) -> Void) -> some View where T: Publisher, T.Failure == Never { _apxGap("View.onReceive"); return self }
-}
 extension Scene {
     public func commands<T>(@CommandsBuilder content: () -> T) -> some Scene where T: Commands { _apxGap("Scene.commands"); return self }
 }
