@@ -11,6 +11,8 @@ EVERYWHERE = [("_NSFileCompressionTypeIsSafeForMapping(pathFileSystemRep)", "tru
               ("internal import QuarantinePrivate\n", ""), ("internal import containermanager\n", ""), ("internal import ReflectionInternal\n", ""), ("#if canImport(ReflectionInternal)", "#if true")]
 # {file: [(text, replacement)]}; each text is there once, or as often as a third number says.
 PATCHES = {
+    # The compiler's optimizer fails on what copy(with:) becomes with this in it.
+    "URLComponents_ObjC.swift": [("    init(components: URLComponents) {", "    @inline(never) init(components: URLComponents) {")],
     # There is a header DarwinPrivate here, but without that lock.
     "Publishers+Locking.swift": [("#if canImport(DarwinPrivate)", "#if false")],
     "String+Bridging.swift": [("extension String: CVarArg {}", "")],
@@ -49,7 +51,7 @@ WITHOUT = {
     "URL_ObjC.swift": ["extension NSURL {", "extension CFURLPathStyle {", "extension _NSSwiftURL {\n\n    override var _originalString"],
     "URLComponents_ObjC.swift": ["extension NSURLComponents {", "@objc extension NSURLComponents {"] + ["extension NSURLQueryItem {"],
     "Calendar_ObjC.swift": ["class func _newCalendarWithIdentifier("],
-    "NSError.swift": ["public struct CocoaError :", "public extension CocoaError {", *4 * ["extension CocoaError {"], *3 * ["extension CocoaError.Code {"], "public protocol LocalizedError :", "public extension LocalizedError {", "public protocol CustomNSError :", "public extension CustomNSError {", "extension CustomNSError\n", "public extension Error where Self : CustomNSError {", "public extension Error where Self: CustomNSError, Self: RawRepresentable,", "public extension Error {",
+    "NSError.swift": ["public struct CocoaError :", "public extension CocoaError {", *4 * ["extension CocoaError {"], *3 * ["extension CocoaError.Code {"], "public protocol LocalizedError :", "public extension LocalizedError {", "public protocol CustomNSError :", "public extension CustomNSError {", "public extension Error where Self : CustomNSError {", "public extension Error where Self: CustomNSError, Self: RawRepresentable,", "public extension Error {",
                       "public protocol _ErrorCodeProtocol :", "extension _ErrorCodeProtocol {", "public struct POSIXError :",
                       "extension POSIXErrorCode : _ErrorCodeProtocol {", "extension POSIXError {"],
     "String+Bridging.swift": ["extension String {", "extension String : _ObjectiveCBridgeable {", "private extension NSObject {", "extension Substring : _ObjectiveCBridgeable {"],

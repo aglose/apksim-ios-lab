@@ -129,9 +129,9 @@ def flags(b):
 def build(b):
     swift = home(b)
     hidden = [*icu(b), collections(b)]
-    # Unlike the libraries below it, this one may use _Concurrency and regular expressions without saying so in each file.
-    obj = b.swift("Foundation", "swiftFoundation", sources(b), flags(b), stdlib=False, implicit=True)
+    obj = b.swift("Foundation", "swiftFoundation", sources(b), flags(b), stdlib=False, plain=True)
+    shims = b.part("swift-foundation") / "Sources" / "_FoundationCShims"
     native = ["-target", swift.TARGET, "-O2", "-g0", "-fblocks", "-fobjc-arc", "-isysroot", swift.b.SDK.parent, "-isystem", swift.b.SDK,
-              "-I", OURS / "private", "-Wall", "-Wno-unguarded-availability", "-Wno-objc-protocol-method-implementation"]
-    b.link("swiftFoundation", [obj, *b.native("Foundation", [OURS / "Support.m"], (), native), *hidden], ["swiftCore"],
+              "-I", OURS / "private", "-I", shims / "include", "-Wall", "-Wno-unguarded-availability", "-Wno-objc-protocol-method-implementation", "-Wno-objc-designated-initializers"]
+    b.link("swiftFoundation", [obj, *b.native("Foundation", [OURS / "Support.m", *sorted(shims.glob("*.c"))], (), native), *hidden], ["swiftCore"],
            options=["-unexported_symbol", "_$s19CollectionsInternal*"])

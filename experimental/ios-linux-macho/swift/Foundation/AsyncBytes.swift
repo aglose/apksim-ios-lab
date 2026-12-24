@@ -176,7 +176,7 @@ extension URLSession {
 
 /// The bytes of a file descriptor. Reading waits on a queue of its own, not on a thread of Swift's tasks.
 private let files = DispatchQueue(label: "com.apple.foundation.AsyncBytes", attributes: .concurrent)
-private func read(_ descriptor: Int32, _ buffer: UnsafeMutableRawBufferPointer) async throws -> Int {
+private func readSome(_ descriptor: Int32, _ buffer: UnsafeMutableRawBufferPointer) async throws -> Int {
     nonisolated(unsafe) let buffer = buffer
     return try await withCheckedThrowingContinuation { done in
         files.async {
@@ -203,7 +203,7 @@ extension FileHandle {
         }
         public func makeAsyncIterator() -> Iterator {
             nonisolated(unsafe) let handle = handle
-            return Iterator(_AsyncBytesBuffer(capacity: 16384) { try await read(handle.fileDescriptor, $0) })
+            return Iterator(_AsyncBytesBuffer(capacity: 16384) { try await readSome(handle.fileDescriptor, $0) })
         }
     }
     public var bytes: AsyncBytes { AsyncBytes(handle: self) }
@@ -235,7 +235,7 @@ extension URL {
             let source = Source(), url = url
             return Iterator(_AsyncBytesBuffer(capacity: 16384) { buffer in
                 try await source.open(url)
-                if let handle = source.handle { return try await read(handle.fileDescriptor, buffer) }
+                if let handle = source.handle { return try await readSome(handle.fileDescriptor, buffer) }
                 return try await source.bytes!.read(buffer)
             })
         }

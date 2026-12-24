@@ -25,7 +25,9 @@ def own(library):
 
 
 def built(build, library):
-    return build.LIB / (f"{library}.dylib" if own(library).exists() else f"lib{library}.dylib")
+    """Of ours, a framework that has an Objective-C side is a library beside that (libswiftFoundation), one that has none is itself (Combine)."""
+    names = (f"{library}.dylib", f"libswift{library}.dylib") if own(library).exists() else (f"lib{library}.dylib",)
+    return next((build.LIB / n for n in names if (build.LIB / n).exists()), build.LIB / names[0])
 
 
 def load(path, name):

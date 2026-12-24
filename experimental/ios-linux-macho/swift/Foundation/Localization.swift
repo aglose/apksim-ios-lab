@@ -101,7 +101,7 @@ extension String {
             @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
             public mutating func appendInterpolation(_ resource: LocalizedStringResource) { append("%@", .resource(resource)) }
             public mutating func appendInterpolation<Subject>(_ subject: Subject, formatter: Formatter? = nil) where Subject: ReferenceConvertible {
-                append("%@", .string(formatter?.string(for: subject) ?? "\(subject)"))
+                append("%@", .string(text(of: subject, formatter)))
             }
             public mutating func appendInterpolation<Subject>(_ subject: Subject, formatter: Formatter? = nil) where Subject: NSObject {
                 append("%@", .string(formatter?.string(for: subject) ?? subject.description))
@@ -313,3 +313,6 @@ extension AttributedString {
     @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
     public func inflected() -> AttributedString { self }
 }
+
+/// Apart from the generic function that has the value: the compiler fails when it makes an object of a ReferenceConvertible there.
+private func text(of value: Any, _ formatter: Formatter?) -> String { formatter?.string(for: value) ?? String(describing: value) }

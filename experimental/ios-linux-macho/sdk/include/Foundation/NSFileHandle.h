@@ -18,11 +18,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable instancetype)fileHandleForReadingFromURL:(NSURL *)url error:(NSError **)error;
 + (nullable instancetype)fileHandleForWritingToURL:(NSURL *)url error:(NSError **)error;
 + (nullable instancetype)fileHandleForUpdatingURL:(NSURL *)url error:(NSError **)error;
-- (nullable NSData *)readDataToEndOfFileAndReturnError:(NSError **)error;
-- (nullable NSData *)readDataUpToLength:(NSUInteger)length error:(NSError **)error;
-- (BOOL)writeData:(NSData *)data error:(NSError **)error;
-- (BOOL)getOffset:(nullable unsigned long long *)offsetInFile error:(NSError **)error;
-- (BOOL)seekToEndReturningOffset:(nullable unsigned long long *)offsetInFile error:(NSError **)error;
+- (nullable NSData *)readDataToEndOfFileAndReturnError:(NSError **)error NS_REFINED_FOR_SWIFT;
+- (nullable NSData *)readDataUpToLength:(NSUInteger)length error:(NSError **)error NS_REFINED_FOR_SWIFT;
+- (BOOL)writeData:(NSData *)data error:(NSError **)error NS_REFINED_FOR_SWIFT;
+- (BOOL)getOffset:(nullable unsigned long long *)offsetInFile error:(NSError **)error NS_REFINED_FOR_SWIFT;
+- (BOOL)seekToEndReturningOffset:(nullable unsigned long long *)offsetInFile error:(NSError **)error NS_REFINED_FOR_SWIFT;
 - (BOOL)seekToOffset:(unsigned long long)offset error:(NSError **)error;
 - (BOOL)truncateAtOffset:(unsigned long long)offset error:(NSError **)error;
 - (BOOL)synchronizeAndReturnError:(NSError **)error;

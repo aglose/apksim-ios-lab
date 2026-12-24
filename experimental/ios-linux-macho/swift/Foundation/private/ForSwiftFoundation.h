@@ -18,7 +18,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nullable, readonly, copy) NSString *_lastPathComponent;
 - (CFURLRef)_cfurl;
 @property(nullable, readonly, copy) NSString *_parameterString;
-- (BOOL)isFileReferenceURL;
 @end
 
 @interface _NSURLComponentsBridge : NSURLComponents

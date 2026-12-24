@@ -4,7 +4,7 @@
 
 @_silgen_name("swift_getTypeByMangledNameInContext")
 private func typeByName(_ name: UnsafeRawPointer, _ length: Int, _ context: UnsafeRawPointer?, _ arguments: UnsafeRawPointer?) -> Any.Type?
-@_silgen_name("swift_getGenericMetadata")
+@_silgen_name("_apx_genericMetadata")  // under its own name the compiler has it already, with another type
 private func instance(_ request: Int, _ arguments: UnsafeRawPointer, _ descriptor: UnsafeRawPointer) -> (Any.Type, Int)
 @_silgen_name("swift_conformsToProtocol")
 private func conformance(_ type: Any.Type, _ protocolDescriptor: UnsafeRawPointer) -> UnsafeRawPointer?

@@ -121,8 +121,8 @@ static id setting(CFDictionaryRef prefs, NSString *key, Class kind) {
   id v = ((__bridge NSDictionary *)prefs)[key];
   return [v isKindOfClass:kind] ? v : nil;
 }
-#define COPY(type, class, name, key) \
-  type __CFLocalePrefs##name(CFDictionaryRef p) { return CFBridgingRetain(setting(p, key, [class class])); }
+#define COPY(type, kind, name, key) \
+  type __CFLocalePrefs##name(CFDictionaryRef p) { return CFBridgingRetain(setting(p, key, [kind class])); }
 COPY(CFArrayRef, NSArray, CopyAppleLanguages, @"AppleLanguages")
 COPY(CFStringRef, NSString, CopyAppleLocale, @"AppleLocale")
 COPY(CFStringRef, NSString, CopyAppleCollationOrder, @"AppleCollationOrder")
@@ -186,21 +186,14 @@ NSCalendarIdentifier const NSCalendarIdentifierBangla = @"bangla", NSCalendarIde
 // This Foundation's week is its weekOfYear.
 void __NSDateComponentsSetWeek(NSObject *o, NSInteger week) {
   NSDateComponents *c = (id)o;
- 
   if (c.weekOfYear == NSDateComponentUndefined) c.weekOfYear = week;
 }
-NSInteger __NSDateComponentsWeek(NSObject *o) {
-  NSDateComponents *c = (id)o;
-  return NSDateComponentUndefined; }
+NSInteger __NSDateComponentsWeek(NSObject *o) { return NSDateComponentUndefined; }
 @interface NSDateComponents ()
 - (BOOL)_apxLeapMonthIsSet;
 @end
-BOOL __NSDateComponentsIsLeapMonthSet(NSObject *o) {
-  NSDateComponents *c = (id)o;
-  return c._apxLeapMonthIsSet; }
-BOOL __NSDateComponentsIsRepeatedDaySet(NSObject *o) {
-  NSDateComponents *c = (id)o;
-  return c.isRepeatedDay; }
+BOOL __NSDateComponentsIsLeapMonthSet(NSObject *o) { return ((NSDateComponents *)o)._apxLeapMonthIsSet; }
+BOOL __NSDateComponentsIsRepeatedDaySet(NSObject *o) { return ((NSDateComponents *)o).isRepeatedDay; }
 
 // ---- Attributes ----
 NSAttributedStringKey const _apxReferentConcept = @"NSReferentConcept", _apxAgreeWithConcept = @"NSAgreeWithConcept",
@@ -315,3 +308,19 @@ int fgetattrlist(int fd, void *list, void *buffer, size_t size, u_int32_t option
 }
 + (BOOL)_apxIsPlural:(id)format { return [NSStringFromClass([format class]) isEqualToString:@"__NSLocalizedString"]; }
 @end
+
+// ---- For Reflection.swift ----
+typedef struct { const void *metadata; size_t state; } MetadataResponse;
+extern __attribute__((swiftcall)) MetadataResponse swift_getGenericMetadata(size_t request, const void *arguments, const void *descriptor);
+__attribute__((swiftcall)) MetadataResponse _apx_genericMetadata(size_t request, const void *arguments, const void *descriptor) {
+  return swift_getGenericMetadata(request, arguments, descriptor);
+}
+
+// ---- For CharacterSet ----
+#define SET(part) CFCharacterSetRef _CFURLComponentsGetURL##part##AllowedCharacterSet(void) { \
+  static CFCharacterSetRef set; \
+  static dispatch_once_t once; \
+  dispatch_once(&once, ^{ set = CFBridgingRetain(NSCharacterSet.URL##part##AllowedCharacterSet); }); \
+  return set; \
+}
+SET(User) SET(Password) SET(Host) SET(Path) SET(Query) SET(Fragment)
