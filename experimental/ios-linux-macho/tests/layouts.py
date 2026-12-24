@@ -6,7 +6,8 @@
                                                          about a type is a layout of ours that is wrong
 
 Run both with the same libraries. What is resilient both ask the library for; the rest each has from its compiler. Bytes that no field has
-are left out where the probe could tell; -v shows the values that differ too, of which some are what the library left in unused bytes.
+are left out where the probe could tell. Values of the same size whose bytes differ are named, and shown with -v: most have what the
+library left in unused bytes, but where one of ours has the number that went in and Xcode's an address, a field is somewhere else.
 A step at which the probe ends is left out by itself; a function that ends before its first step is skipped with one byte sequence, `ret`,
 in a copy of the app: the types it names are missing from our libraries, and are listed.
 """
@@ -86,7 +87,8 @@ def read(path):
 
 
 def diff(theirs, ours, verbose):
-    a, b, same, wrong, differ = read(theirs), read(ours), 0, 0, 0
+    others = 0
+    a, b, same, wrong, differ = read(theirs), read(ours), 0, 0, []
     for k, x in a.items():
         what, y = k.split(" ", 1), b.get(k)
         if y is None or x == y:
@@ -95,12 +97,16 @@ def diff(theirs, ours, verbose):
             wrong += 1
             print(f"{k}\n   xcode {x}\n   ours  {y}")
         elif what[0] == "value" and not y.startswith("0:"):  # that is a stand-in of ours, whose type only the library knows
-            if x.split(":")[0] != y.split(":")[0] or verbose:
-                differ += 1
+            size = x.split(":")[0] != y.split(":")[0]
+            others += size
+            if not size:
+                differ.append(what[1])
+            if size or verbose:
                 print(f"{k}\n   xcode {x}\n   ours  {y}")
     alone = {s: len({k for k in m if k.startswith("type ")} - set(n)) for s, m, n in (("Xcode's", a, b), ("ours", b, a))}
-    print(f"{same} the same; {wrong} types with another layout; {differ} values of another size: a library of another Xcode may give them another type; "
+    print(f"{same} the same; {wrong} types with another layout; {others} values of another size: a library of another Xcode may give them another type; "
           f"types that only one names: {alone}")
+    print(f"{len(differ)} values with other bytes, to be looked at with -v: " + "; ".join(differ))
     return 1 if wrong else 0
 
 

@@ -8,7 +8,9 @@ status is 1 then. LayoutProbe names more of the interface than any one Xcode has
 at a time, and named. The Xcode project is written anew each time (`--project-only` ends there, on any system).
 
 Nothing of Apple's may be in the packages: one with a library beside the app (Xcode puts Swift's into apps for older systems) is
-refused.
+refused. That is why the Debug builds do not have the layout that Xcode 16 and later gives them by itself: all of the app's code in
+NAME.debug.dylib, and a program that starts it, which has a piece of Xcode inside. `--debug-dylib` builds those of DEBUG that way too, as
+DIR/NAME-ios15-debug-dylib.ipa: for the Mac that they are built on, not to be passed on.
 """
 import argparse
 import hashlib
@@ -135,8 +137,8 @@ def drop(folder, log):
     return gone
 
 
-def pack(app, ipa):
-    foreign = [str(p.relative_to(app)) for p in app.rglob("*") if p.suffix in (".dylib", ".framework", ".swiftinterface", ".tbd")]
+def pack(app, ipa, own=()):
+    foreign = [str(p.relative_to(app)) for p in app.rglob("*") if p.suffix in (".dylib", ".framework", ".swiftinterface", ".tbd") and p.name not in own]
     if foreign:
         raise RuntimeError(f"{app.name} brings libraries: {', '.join(foreign)}")
     with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED) as z:
@@ -145,7 +147,7 @@ def pack(app, ipa):
                 z.write(p, pathlib.Path("Payload") / app.name / p.relative_to(app))
 
 
-def build(xcodeproj, name, configuration, target, out, label):
+def build(xcodeproj, name, configuration, target, out, label, *settings):
     """Runs Xcode and returns the app's folder; the probe is built again without what did not compile, until it does."""
     work, probe = out / "work" / label, copied(xcodeproj.parent) if name == PROBE else None
     strip = ["DEPLOYMENT_POSTPROCESSING=YES", "STRIP_INSTALLED_PRODUCT=YES"] if configuration == "Release" else []
@@ -153,7 +155,7 @@ def build(xcodeproj, name, configuration, target, out, label):
         shutil.rmtree(work, ignore_errors=True)
         r = subprocess.run(["xcodebuild", "-project", xcodeproj, "-target", name, "-configuration", configuration, "-sdk", "iphoneos",
                             "ARCHS=arm64", f"IPHONEOS_DEPLOYMENT_TARGET={target}", f"SYMROOT={work}/products", f"OBJROOT={work}/objects",
-                            "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", *strip, "build"],
+                            "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", *strip, *settings, "build"],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         (out / f"{label}.log").write_text(r.stdout)
         if not r.returncode:
@@ -171,6 +173,7 @@ def main():
     p.add_argument("apps", nargs="*", metavar="NAME", help=", ".join(APPS))
     p.add_argument("--targets", nargs="+", default=["15.0", "17.0"], help="deployment targets (default: 15.0 17.0)")
     p.add_argument("--out", type=pathlib.Path, default=HERE / "build")
+    p.add_argument("--debug-dylib", action="store_true", help="the Debug builds in Xcode's own layout as well: they are not to be passed on")
     p.add_argument("--project-only", action="store_true")
     a = p.parse_args()
     unknown = set(a.apps) - set(APPS)
@@ -186,12 +189,13 @@ def main():
         for name in a.apps or APPS:
             if float(target) < APPS[name]:
                 continue
-            for configuration in ("Release", "Debug") if name in DEBUG else ("Release",):
-                label = f"{name}-ios{target.removesuffix('.0')}" + ("-debug" if configuration == "Debug" else "")
+            for kind in ("", "-debug", *(["-debug-dylib"] if a.debug_dylib else [])) if name in DEBUG else ("",):
+                configuration, split = "Debug" if kind else "Release", kind == "-debug-dylib"
+                label = f"{name}-ios{target.removesuffix('.0')}{kind}"
                 try:
-                    built = build(xcodeproj, name, configuration, target, a.out, label)
+                    built = build(xcodeproj, name, configuration, target, a.out, label, *(["ENABLE_DEBUG_DYLIB=YES"] if split else []))
                     info = plistlib.loads((built / "Info.plist").read_bytes())
-                    pack(built, a.out / f"{label}.ipa")
+                    pack(built, a.out / f"{label}.ipa", (f"{name}.debug.dylib", "__preview.dylib") if split else ())
                     print(f"{label}: {(a.out / f'{label}.ipa').stat().st_size >> 10} KB, SDK {info.get('DTSDKName')}, Xcode {info.get('DTXcode')}", flush=True)
                 except (RuntimeError, OSError) as e:
                     failed.append(label)

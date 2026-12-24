@@ -114,7 +114,12 @@ extension State where Value: ExpressibleByNilLiteral {  }
     @usableFromInline var _reset: (Value, inout Transaction) -> Void
     public var wrappedValue: Value { _state.wrappedValue }
     public var projectedValue: GestureState<Value> { self }
-    public init(wrappedValue: Value) { _state = State(wrappedValue: wrappedValue); _reset = { _, _ in } }
+    public init(wrappedValue: Value) { self.init(wrappedValue: wrappedValue, reset: { _, _ in }) }
+    public init(wrappedValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: wrappedValue, reset: { _, t in t = resetTransaction }) }
+    public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { _state = State(wrappedValue: wrappedValue); _reset = reset }
+    public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
+    public init(initialValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: initialValue, resetTransaction: resetTransaction) }
+    public init(initialValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: initialValue, reset: reset) }
 }
 @propertyWrapper public struct FocusedValue<Value>: DynamicProperty {
     public enum Content { case keyPath(KeyPath<FocusedValues, Value?>), value(Value?) }
@@ -171,6 +176,26 @@ extension AppStorage {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { _apx = _ApxStored(key, wrappedValue, store) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { _apx = _ApxStored(key, wrappedValue, store) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { _apx = _ApxStored(key, wrappedValue, store) }
+}
+extension AppStorage where Value: ExpressibleByNilLiteral {
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { _apx = _ApxStored(key, nil, store) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { _apx = _ApxStored(key, nil, store) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { _apx = _ApxStored(key, nil, store) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { _apx = _ApxStored(key, nil, store) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == URL? { _apx = _ApxStored(key, nil, store) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? { _apx = _ApxStored(key, nil, store) }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == String { _apx = _ApxStored(key, nil, store) }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { _apx = _ApxStored(key, nil, store) }
+}
+extension SceneStorage where Value: ExpressibleByNilLiteral {
+    public init(_ key: String) where Value == Bool? { self.init(key, nil) }
+    public init(_ key: String) where Value == Int? { self.init(key, nil) }
+    public init(_ key: String) where Value == Double? { self.init(key, nil) }
+    public init(_ key: String) where Value == String? { self.init(key, nil) }
+    public init(_ key: String) where Value == URL? { self.init(key, nil) }
+    public init(_ key: String) where Value == Data? { self.init(key, nil) }
+    public init<R: RawRepresentable>(_ key: String) where Value == R?, R.RawValue == String { self.init(key, nil) }
+    public init<R: RawRepresentable>(_ key: String) where Value == R?, R.RawValue == Int { self.init(key, nil) }
 }
 extension SceneStorage {
     public init(wrappedValue: Value, _ key: String) where Value == Bool { self.init(key, wrappedValue) }
@@ -414,8 +439,8 @@ public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewMo
 @frozen public struct _MaskEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var mask: Mask; @inlinable public init(mask: Mask) { self.mask = mask } }  // LAYOUT: probed
 @frozen public struct _MaskAlignmentEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var alignment: Alignment; public var mask: Mask; @inlinable public init(alignment: Alignment, @ViewBuilder mask: () -> Mask) { self.alignment = alignment; self.mask = mask() } }  // LAYOUT: probed
 @frozen public struct _ContentShapeModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; @inlinable public init(shape: ContentShape, eoFill: Bool = false) { self.shape = shape; self.eoFill = eoFill } }  // LAYOUT: probed
-@frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var kind: ContentShapeKinds; public var shape: ContentShape; public var eoFill: Bool }  // LAYOUT: guess
-@frozen public struct ContentShapeKinds: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = ContentShapeKinds(rawValue: 1), dragPreview = ContentShapeKinds(rawValue: 2), contextMenuPreview = ContentShapeKinds(rawValue: 4), hoverEffect = ContentShapeKinds(rawValue: 8), accessibility = ContentShapeKinds(rawValue: 16) }
+@frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; public var kind: ContentShapeKinds }  // LAYOUT: guess. Probed is that `kind` is the last; which of the others is the first an empty shape does not tell.
+public struct ContentShapeKinds: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = ContentShapeKinds(rawValue: 1), dragPreview = ContentShapeKinds(rawValue: 2), contextMenuPreview = ContentShapeKinds(rawValue: 4), hoverEffect = ContentShapeKinds(rawValue: 8), accessibility = ContentShapeKinds(rawValue: 16) }
 @frozen public struct _OpacityEffect: ViewModifier { public typealias Body = Never; public var opacity: Double; @inlinable public init(opacity: Double) { self.opacity = opacity } }  // LAYOUT: probed
 @frozen public struct _ScaleEffect: ViewModifier { public typealias Body = Never; public var scale: CGSize; public var anchor: UnitPoint; @inlinable public init(scale: CGSize, anchor: UnitPoint = .center) { self.scale = scale; self.anchor = anchor } }  // LAYOUT: probed
 @frozen public struct _RotationEffect: ViewModifier { public typealias Body = Never; public var angle: Angle; public var anchor: UnitPoint; @inlinable public init(angle: Angle, anchor: UnitPoint = .center) { self.angle = angle; self.anchor = anchor } }  // LAYOUT: probed
@@ -667,7 +692,7 @@ public struct SearchPresentationToolbarBehavior: _ApxTokened { public var _apx: 
 public struct DismissAction { var end: () -> Void }
 public struct DismissSearchAction { var end: () -> Void }
 public struct RefreshAction { var run: () async -> Void; public func callAsFunction() async { await run() } }
-public struct OpenURLAction { @frozen public struct Result { @usableFromInline var kind: Int; @usableFromInline var _apx: _ApxResult? = nil; public static let handled = Result(kind: 0), discarded = Result(kind: 1), systemAction = Result(kind: 2) }; var open: (URL) -> Result; public init(handler: @escaping (URL) -> Result) { open = handler } }  // LAYOUT: guess
+public struct OpenURLAction { public struct Result { var kind: Int; var _apx: _ApxResult? = nil; public static let handled = Result(kind: 0), discarded = Result(kind: 1), systemAction = Result(kind: 2) }; var open: (URL) -> Result; public init(handler: @escaping (URL) -> Result) { open = handler } }  // LAYOUT: guess
 @usableFromInline final class _ApxResult { let url: URL; init(_ u: URL) { url = u } }
 
 // MARK: Motion, gestures, accessibility (7)
@@ -686,6 +711,9 @@ public struct AnimationCompletionCriteria: _ApxTokened { public var _apx: _ApxTo
     @inlinable public mutating func scale(by rhs: Double) { first.scale(by: rhs); second.scale(by: rhs) }
     @inlinable public var magnitudeSquared: Double { first.magnitudeSquared + second.magnitudeSquared }
 }
+extension Double: Animatable { public typealias AnimatableData = Double }
+extension Float: Animatable { public typealias AnimatableData = Float }
+extension CGFloat: Animatable { public typealias AnimatableData = CGFloat }
 extension Double: VectorArithmetic { public mutating func scale(by rhs: Double) { self *= rhs }; public var magnitudeSquared: Double { self * self } }
 extension Float: VectorArithmetic { public mutating func scale(by rhs: Double) { self *= Float(rhs) }; public var magnitudeSquared: Double { Double(self * self) } }
 extension CGFloat: VectorArithmetic { public mutating func scale(by rhs: Double) { self = CGFloat(native * rhs) }; public var magnitudeSquared: Double { native * native } }
@@ -721,7 +749,7 @@ public struct MagnificationGesture: Gesture { public typealias Value = CGFloat; 
 public struct MagnifyGesture: Gesture { public typealias Body = Never; public struct Value: Equatable { public var time: Date; public var magnification: CGFloat; public var velocity: CGFloat; public var startAnchor: UnitPoint; public var startLocation: CGPoint; public static func == (a: Value, b: Value) -> Bool { a.time == b.time && a.magnification == b.magnification && a.velocity == b.velocity } }; public var minimumScaleDelta: CGFloat; public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta } }
 public struct RotationGesture: Gesture { public typealias Value = Angle; public typealias Body = Never; public var minimumAngleDelta: Angle; public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
 public struct RotateGesture: Gesture { public typealias Body = Never; public struct Value: Equatable { public var time: Date; public var rotation: Angle; public var velocity: Angle; public var startAnchor: UnitPoint; public var startLocation: CGPoint; public static func == (a: Value, b: Value) -> Bool { a.time == b.time && a.rotation == b.rotation && a.velocity == b.velocity } }; public var minimumAngleDelta: Angle; public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
-public struct SpatialTapGesture: Gesture { public typealias Body = Never; public struct Value: Equatable { public var location: CGPoint; public static func == (a: Value, b: Value) -> Bool { a.location.equalTo(b.location) } }; public var count: Int; public var coordinateSpace: CoordinateSpace }
+public struct SpatialTapGesture: Gesture { public typealias Body = Never; public struct Value: Equatable { public var location: CGPoint; public static func == (a: Value, b: Value) -> Bool { a.location.equalTo(b.location) } }; public var count: Int; public var coordinateSpace: CoordinateSpace; @_disfavoredOverload public init(count: Int = 1, coordinateSpace: CoordinateSpace = .local) { self.count = count; self.coordinateSpace = coordinateSpace } }
 @frozen public struct AnyGesture<Value>: Gesture { public typealias Body = Never; @usableFromInline final class Storage { let gesture: Any; init(_ g: Any) { gesture = g } }; @usableFromInline var storage: Storage; public init<T: Gesture>(_ gesture: T) where Value == T.Value { storage = Storage(gesture) } }  // LAYOUT: probed
 public struct _EndedGesture<Content: Gesture>: Gesture { public typealias Value = Content.Value; public typealias Body = Never; var content: Content, action: (Value) -> Void }
 public struct _ChangedGesture<Content: Gesture>: Gesture where Content.Value: Equatable { public typealias Value = Content.Value; public typealias Body = Never; var content: Content, action: (Value) -> Void }

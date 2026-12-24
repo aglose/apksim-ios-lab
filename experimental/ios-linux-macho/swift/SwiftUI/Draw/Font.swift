@@ -38,6 +38,7 @@ import UIKit
   public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font { Font(.system(size, weight, design)) }
   @_disfavoredOverload public static func system(size: CGFloat, weight: Weight = .regular, design: Design = .default) -> Font { Font(.system(size, weight, design)) }
   public static func custom(_ name: String, size: CGFloat) -> Font { Font(.custom(name, size)) }
+  public static func custom(_ name: String, size: CGFloat, relativeTo textStyle: TextStyle) -> Font { Font(.custom(name, size)) }  // the size of text is always `large` here
   public static func custom(_ name: String, fixedSize: CGFloat) -> Font { Font(.custom(name, fixedSize)) }
   public static let largeTitle = system(.largeTitle)
   public static let title = system(.title)

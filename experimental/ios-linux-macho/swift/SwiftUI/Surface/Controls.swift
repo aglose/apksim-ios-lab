@@ -160,6 +160,8 @@ extension TextField where Label == Text {
     public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis) { self.text = text; self.prompt = prompt; self.label = Text(title); self.axis = axis }
     public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.text = text; self.prompt = prompt; self.label = Text(title) }
     @_disfavoredOverload public init<T>(_ title: T, text: Binding<String>, prompt: Text? = nil) where T: StringProtocol { self.text = text; self.prompt = prompt; self.label = Text(title) }
+    public init<F>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F: ParseableFormatStyle, F.FormatOutput == String { _apxStop("TextField.init(value:format:)") }
+    public init<F>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil) where F: ParseableFormatStyle, F.FormatOutput == String { _apxStop("TextField.init(value:format:)") }
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput?>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
 }

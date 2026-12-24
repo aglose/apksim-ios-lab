@@ -217,9 +217,9 @@ extension View {
     nonisolated public func luminanceToAlpha() -> some View { _apxGap("View.luminanceToAlpha"); return self }
     nonisolated public func projectionEffect(_ transform: ProjectionTransform) -> some View { _apxGap("View.projectionEffect"); return self }
     nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { _apxGap("View.transformEffect"); return self }
-    nonisolated public func contentShape<S: Shape>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View { modifier(_ContentShapeKindModifier(kind: kind, shape: shape, eoFill: eoFill)) }
+    nonisolated public func contentShape<S: Shape>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View { modifier(_ContentShapeKindModifier(shape: shape, eoFill: eoFill, kind: kind)) }
     nonisolated public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(\.symbolRenderingMode, mode) }
-    nonisolated public func allowsTightening(_ flag: Bool) -> some View { _apxGap("View.allowsTightening"); return self }
+    nonisolated public func allowsTightening(_ flag: Bool) -> some View { environment(\.allowsTightening, flag) }
     nonisolated public func kerning(_ kerning: CGFloat) -> some View { _apxGap("View.kerning"); return self }
     nonisolated public func tracking(_ tracking: CGFloat) -> some View { _apxGap("View.tracking"); return self }
     nonisolated public func baselineOffset(_ baselineOffset: CGFloat) -> some View { _apxGap("View.baselineOffset"); return self }
@@ -263,14 +263,20 @@ public struct DefaultFocusEvaluationPriority { let isUser: Bool; public static l
 extension Stepper {
     nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) { self.init(value: value, in: bounds, step: step, onEditingChanged: { _ in }, label: label) }
 }
-extension Slider {
-    @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
+// The order of the arguments that apps name; where a condition stands, on the extension or on the function, is part of the name.
+extension Slider where ValueLabel == EmptyView {
+    nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, in: bounds, label: label, onEditingChanged: onEditingChanged)
+    }
+    nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, in: bounds, step: step, label: label, onEditingChanged: onEditingChanged)
     }
-    nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
+}
+extension Slider {
+    @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
         self.value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }); self.bounds = Double(bounds.lowerBound)...Double(bounds.upperBound); self.label = label(); self.onEditingChanged = onEditingChanged
     }
-    nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
+    @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
         self.init(value: value, in: bounds, label: label, onEditingChanged: onEditingChanged); self.step = Double(step)
     }
     nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint {
@@ -292,9 +298,9 @@ extension Menu {
     nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.content = content(); self.label = label() }
     nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { self.content = content(); self.label = label(); self.primaryAction = primaryAction }
 }
-extension Menu where Label == Text {
-    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(titleKey) } }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(title) } }
+extension Menu {
+    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) where Label == Text { self.init(content: content) { Text(titleKey) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) where Label == Text { self.init(content: content) { Text(title) } }
 }
 extension Menu where Label == SwiftUI.Label<Text, Image> {
     nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(titleKey, systemImage: systemImage) } }
@@ -394,6 +400,7 @@ extension List where SelectionValue == Never {
     nonisolated public init<RowContent: View>(_ data: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> RowContent) where Content == ForEach<Range<Int>, Int, RowContent> { self.content = ForEach(data, content: rowContent) }
 }
 extension List {
+    nonisolated public init(selection: Binding<Set<SelectionValue>>?, @ViewBuilder content: () -> Content) { self.selection = selection; self.content = content() }
     nonisolated public init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, selection: Binding<SelectionValue?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data.Element: Identifiable { one = selection; self.content = ForEach(data, content: rowContent) }
     nonisolated public init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, selection: Binding<Set<SelectionValue>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data.Element: Identifiable { self.selection = selection; self.content = ForEach(data, content: rowContent) }
 }
@@ -477,15 +484,18 @@ public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; 
 public enum Prominence: Hashable, Sendable { case standard, increased }
 extension NavigationLink {
     nonisolated public init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.destination = destination(); self.label = label() }
+    nonisolated public init(destination: Destination, isActive: Binding<Bool>, @ViewBuilder label: () -> Label) { self.isActive = isActive; self.destination = destination; self.label = label() }
     nonisolated public init(isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.isActive = isActive; self.destination = destination(); self.label = label() }
 }
 extension NavigationLink where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder destination: () -> Destination) { self.destination = destination(); label = Text(titleKey) }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder destination: () -> Destination) { self.destination = destination(); label = Text(title) }
 }
-extension NavigationLink where Label == Text, Destination == Never {
-    nonisolated public init<P: Hashable>(_ titleKey: LocalizedStringKey, value: P?) { self.init(value: value) { Text(titleKey) } }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol, P: Hashable>(_ title: S, value: P?) { self.init(value: value) { Text(title) } }
+extension NavigationLink where Destination == Never {
+    nonisolated public init<P: Hashable>(_ titleKey: LocalizedStringKey, value: P?) where Label == Text { self.init(value: value) { Text(titleKey) } }
+    nonisolated public init<P: Hashable & Codable>(_ titleKey: LocalizedStringKey, value: P?) where Label == Text { self.init(value: value) { Text(titleKey) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol, P: Hashable>(_ title: S, value: P?) where Label == Text { self.init(value: value) { Text(title) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol, P: Hashable & Codable>(_ title: S, value: P?) where Label == Text { self.init(value: value) { Text(title) } }
 }
 extension NavigationView { nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() } }
 extension NavigationSplitView {
@@ -523,8 +533,8 @@ extension View {
     nonisolated public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, perform action: @escaping () -> Void, onPressingChanged: ((Bool) -> Void)? = nil) -> some View {
         onLongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance, pressing: onPressingChanged, perform: action)
     }
-    nonisolated public func phaseAnimator<P: Equatable, C: View>(_ phases: some Sequence<P>, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> C, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
-    nonisolated public func phaseAnimator<P: Equatable, T: Equatable, C: View>(_ phases: some Sequence<P>, trigger: T, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> C, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
+    nonisolated public func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
+    nonisolated public func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
     nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { _apxGap("View.accessibilityRemoveTraits"); return self }
     nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
     nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }

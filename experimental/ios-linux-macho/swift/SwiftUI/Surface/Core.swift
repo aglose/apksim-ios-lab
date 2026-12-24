@@ -60,6 +60,7 @@ private enum _ApxKey_controlSize: EnvironmentKey { static var defaultValue: Cont
 private enum _ApxKey_isPresented: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_isSearching: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_dismissSearch: EnvironmentKey { static var defaultValue: DismissSearchAction { DismissSearchAction(end: {}) } }
+private enum _ApxKey_allowsTightening: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_listRowSpacing: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
 private enum _ApxKey_textContentType: EnvironmentKey { static var defaultValue: String? { nil } }
 private enum _ApxKey_presentationMode: EnvironmentKey { static var defaultValue: Binding<PresentationMode> { .constant(PresentationMode(isPresented: false)) } }
@@ -82,6 +83,7 @@ extension EnvironmentValues {
     public internal(set) var isPresented: Bool { get { self[_ApxKey_isPresented.self] } set { self[_ApxKey_isPresented.self] = newValue } }
     public internal(set) var isSearching: Bool { get { self[_ApxKey_isSearching.self] } set { self[_ApxKey_isSearching.self] = newValue } }
     public internal(set) var dismissSearch: DismissSearchAction { get { self[_ApxKey_dismissSearch.self] } set { self[_ApxKey_dismissSearch.self] = newValue } }
+    public var allowsTightening: Bool { get { self[_ApxKey_allowsTightening.self] } set { _apxUnread("allowsTightening", newValue, false); self[_ApxKey_allowsTightening.self] = newValue } }
     public var listRowSpacing: CGFloat? { get { self[_ApxKey_listRowSpacing.self] } set { _apxUnread("listRowSpacing", newValue, _ApxKey_listRowSpacing.defaultValue); self[_ApxKey_listRowSpacing.self] = newValue } }
     public var textContentType: String? { get { self[_ApxKey_textContentType.self] } set { _apxUnread("textContentType", newValue, _ApxKey_textContentType.defaultValue); self[_ApxKey_textContentType.self] = newValue } }
     public internal(set) var presentationMode: Binding<PresentationMode> { get { self[_ApxKey_presentationMode.self] } set { self[_ApxKey_presentationMode.self] = newValue } }

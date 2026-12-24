@@ -40,6 +40,10 @@ import UIKit
     type("FocusState<Int?>.Binding", FocusState<Int?>.Binding.self)
     type("AccessibilityFocusState<Bool>", AccessibilityFocusState<Bool>.self)
     type("AccessibilityFocusState<Bool>.Binding", AccessibilityFocusState<Bool>.Binding.self)
+    type("LazyState<Bool>", LazyState<Bool>.self)  // from the SDK of iOS 27 on; no Xcode has answered yet
+    type("LazyState<Int>", LazyState<Int>.self)
+    type("LazyState<String>", LazyState<String>.self)
+    type("LazyState<[Int]>", LazyState<[Int]>.self)
     type("GestureState<Bool>", GestureState<Bool>.self)
     type("GestureState<Int>", GestureState<Int>.self)
     type("GestureState<CGSize>", GestureState<CGSize>.self)

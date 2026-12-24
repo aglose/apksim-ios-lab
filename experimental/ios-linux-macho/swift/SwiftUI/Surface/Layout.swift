@@ -49,4 +49,5 @@ extension View {
 }
 extension Anchor.Source where Value == CGRect {
     public static var bounds: Anchor<CGRect>.Source { _apxStop("Anchor.Source.bounds") }
+    public static func rect(_ r: CGRect) -> Anchor<CGRect>.Source { _apxStop("Anchor.Source.rect") }
 }
