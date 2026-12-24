@@ -56,3 +56,9 @@ final class Scanner: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureMetadataO
   source.apply(snapshot, animatingDifferences: true)
   _ = snapshot as NSDiffableDataSourceSnapshotReference
 }
+
+/// The limits of C, which are macros.
+func limits() -> [Any] {
+  let whole: (UInt32, Int32, Int64, UInt64, UInt) = (UINT32_MAX, INT32_MIN, INT64_MIN, UINT64_MAX, SIZE_MAX)
+  return [whole, INTPTR_MAX, UINT8_MAX, INT16_MIN, INT_MAX, LONG_MAX, CHAR_BIT, RAND_MAX, PATH_MAX, DBL_MAX, FLT_EPSILON, DBL_DIG, M_PI]
+}

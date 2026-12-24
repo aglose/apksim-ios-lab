@@ -114,6 +114,7 @@ module Darwin [system] {
   module setjmp { header "setjmp.h" export * }
   module signal { header "signal.h" export * }
   module stdio { header "stdio.h" export * }
+  module stdint { header "stdint.h" export * }
   module stdlib { header "stdlib.h" export * }
   module string { header "string.h" export * }
   module strings { header "strings.h" export * }
