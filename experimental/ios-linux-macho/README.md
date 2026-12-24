@@ -120,7 +120,11 @@ Objective-C, and the unit of the clock that timers use.
   `swift/surface.py write` makes these from the names (`Types.swift`, `Protocols.swift` and `Documented.swift` there are by hand), and
   `swift/surface.py prune` takes out what is declared elsewhere: what gets implemented goes into another folder, and prune does the rest.
   `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
-  marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does.
+  marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
+  and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
+  Of the fixtures from Xcode 16.4 and 26.3, HelloUI and Counter pass. Lists, forms, navigation, tabs, sheets, most controls, drawn shapes, gestures
+  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger and Notebook need Core Data
+  classes and SwiftData, which are not there.
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -137,7 +141,7 @@ Objective-C, and the unit of the clock that timers use.
   an app at start would say it sooner, but would also stop those that need the library for one screen only.
 - **Work on it.** `python3 build.py` builds everything in the order needed; `python3 swift/build.py [LIBRARY...]` only Swift's libraries
   (`UIKit` and the others of `overlays/modules.py` are names too), and the end of it is an error when one of them imports what neither they nor
-  the frameworks have. The apps of `swift/fixtures/` that need no SwiftUI, Combine or Core Data are built with those of `apps/`. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
+  the frameworks have. The apps of `swift/fixtures/` whose views are all there (`UI_READY` in `build.py`) or that need no SwiftUI, Combine or Core Data are built with those of `apps/`; others, such as LayoutProbe, by name. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
   (`toolchain/`) and the sources (`swift-src/`, `string-processing/`) already. A test app's `.swift` files need no more than being there;
   `build.py --help` has the files that change how.
 

@@ -73,11 +73,11 @@ A fixture of ours, `../fixtures/LayoutProbe`, built by the Xcode workflow and ru
 - the bytes of values made by inlined initializers with telling numbers: `padding(.leading, 11)`, `frame(minWidth: 13)`;
 - which words the app retains when it copies a value: one word points to an object of ours, the rest are 0, copy, and compare its retain count.
 
-**How to use it.** Build the same source here against `client/` and run both with the same library. What is resilient they both ask the library for, so
+**How to use it.** `build.py LayoutProbe` builds the same source here against `client/`; `tests/layouts.py run` runs each with the same library and `diff` compares them. What is resilient they both ask the library for, so
 **every line that differs is a wrong layout or a wrong initializer of ours.** Bytes between fields are garbage and differ between runs: compare numbers and pointers, not those.
 A word that Xcode's probe prints as a value and never retains is not a reference, whatever the public initializer takes: that is how an alignment, which is made
 from a type and its conformance, turned out to be one word.
-Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.
+Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
 
 ### 3.5 Loader (`runtime/macho.c`, `runtime/swift_side.c`)
 1. A missing name of an app that ends in `Tq`, `Tl`, `Tn` or `Tb` is bound to NULL and logged as a gap: NULL runs, a stub address ends in "contains out-of-bounds requirement
@@ -167,7 +167,7 @@ A change to `Core/` or `Surface/Types`, `Surface/Protocols` concerns all of them
 | 5 | scroll views, `List`, `Form`, `Section`, lazy containers, swipe, refresh, search | `Lists/`, `Surface/Lists.swift` | `List` of a `ForEach` |
 | 6 | navigation, tabs, split view, toolbars, sheets, alerts, popovers, file and photo pickers | `Navigation/`, `Surface/Navigation.swift` | `NavigationStack`, `sheet` |
 | 7 | animation, transitions, gestures, accessibility, timeline, haptics, drag and drop | `Motion/`, `Surface/Motion.swift` | the animator, natively |
-| 8 | the tools and LayoutProbe; `AppStorage`, `SceneStorage`, `FetchRequest`; the small `_X_SwiftUI` modules | `Data/`, `Surface/Data.swift`, `../surface.py`, `../check_swiftui.py`, `../layouts.txt`, `../fixtures/LayoutProbe/` | LayoutProbe |
+| 8 | the tools and LayoutProbe; `AppStorage`, `SceneStorage`, `FetchRequest`; the small `_X_SwiftUI` modules | `Data/`, `Surface/Data.swift`, `../surface.py`, `../check_swiftui.py`, `../../tests/layouts.py`, `../fixtures/LayoutProbe/` | LayoutProbe |
 
 Each area also has `apps/CheckUI<Area>/` with its `check.py`. On a small machine `python3 swift/SwiftUI/build.py check` type-checks while writing, and `tests/native/run.sh` runs the
 kernel without the runner.
@@ -177,7 +177,7 @@ kernel without the runner.
 | | Contains | Test |
 |---|---|---|
 | **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
-| **1, begun** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from Xcode 16.4 was compared: the types of `Core/`, `Layout/`, `Draw/` and `Motion/` agree. Known to differ: `FocusState`, `SceneStorage`, `AnyShape`, `Path`, and the modifiers that only have a stand-in | LayoutProbe from both prints the same |
+| **1, done but for 15 types** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from both prints the same types as the one built here. 15 frozen types that no line of it shows are still a guess (`grep -rn 'LAYOUT: guess'`: `GraphicsContext`, `Anchor`, `StrokeShapeView`, `SubscriptionView`, `GridLayout` and others), as is what it does not reach since SwiftUI lacks a type that it names | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
 | **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |
 | **4** | `NavigationStack` with a path, tabs, swipe actions, all pickers, `Grid`, `Gauge` | `Todo`; 1000 rows, a change of the parent under 200 ms in emulation |

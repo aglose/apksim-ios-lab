@@ -338,8 +338,8 @@ def build_app(folder):
             done += own
             flags_file = part / "SWIFTFLAGS"
             if own:
-                flags = flags_file.read_text().split() if flags_file.exists() else []
-                swift[part] = compile_fixture(compiler, folder, own, made, flags) if folder.parent.name == "fixtures" else compiler.app(part.name, own, made, flags)
+                extra = flags_file.read_text().split() if flags_file.exists() else []
+                swift[part] = compile_fixture(compiler, folder, own, made, extra) if folder.parent.name == "fixtures" else compiler.app(part.name, own, made, extra)
         incs.append(str(made))
         key += stamp(sorted(made.glob("*.h")))
         cxx += ["-L", OUT / "swift" / "lib", "-F", OUT / "swift" / "frameworks", "-F", made]  # the object names what it needs

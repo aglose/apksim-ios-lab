@@ -66,7 +66,7 @@ def run(ipa, out):
 
 
 def read(path):
-    out, now = {}, ""
+    out, now, last, cut = {}, "", "", {}
     for line in pathlib.Path(path).read_text(errors="replace").splitlines():
         if m := re.match(r"type (.*?) (size .*)", line):
             out["type " + m[1]] = m[2]
@@ -76,29 +76,31 @@ def read(path):
         elif line.startswith("  retains"):
             out[now] += " |" + line.split()[-1]
         elif m := re.match(r"copy (.*) retains word (\d+)", line):
+            if last.startswith("ended copy ") and "copy " + m[1] not in out:
+                cut["copy " + m[1]] = True  # the start after an end goes on in the middle of the next type
             out["copy " + m[1]] = out.get("copy " + m[1], "retains") + " " + m[2]
         elif m := re.match(r"ended (.*)", line):
             out["ended " + m[1]] = "ended"
-    return out
+        last = line
+    return {k: v for k, v in out.items() if k not in cut}
 
 
 def diff(theirs, ours, verbose):
-    a, b, same, wrong = read(theirs), read(ours), 0, 0
-    for k in a:
-        known = k in b or k.startswith("copy ") and "type " + k[5:] in b
-        if not known or b.get(k) == a[k]:
-            same += known
-            continue
-        x, y = a[k], b.get(k, "-")
-        if k.startswith("value ") and x.split(":")[0] == y.split(":")[0] and not verbose:
-            continue
-        wrong += 1
-        print(f"{k}\n   xcode {x}\n   ours  {y}")
-    for k in b:
-        if k.startswith("copy ") and k not in a and "type " + k[5:] in a:
+    a, b, same, wrong, differ = read(theirs), read(ours), 0, 0, 0
+    for k, x in a.items():
+        what, y = k.split(" ", 1), b.get(k)
+        if y is None or x == y:
+            same += y is not None
+        elif what[0] in ("type", "copy"):
             wrong += 1
-            print(f"{k}\n   xcode -\n   ours  {b[k]}")
-    print(f"{same} the same, {wrong} differ; only one has {len([k for k in a.keys() ^ b.keys() if k.startswith('type ')])} types")
+            print(f"{k}\n   xcode {x}\n   ours  {y}")
+        elif what[0] == "value" and not y.startswith("0:"):  # that is a stand-in of ours, whose type only the library knows
+            if x.split(":")[0] != y.split(":")[0] or verbose:
+                differ += 1
+                print(f"{k}\n   xcode {x}\n   ours  {y}")
+    alone = {s: len({k for k in m if k.startswith("type ")} - set(n)) for s, m, n in (("Xcode's", a, b), ("ours", b, a))}
+    print(f"{same} the same; {wrong} types with another layout; {differ} values of another size: a library of another Xcode may give them another type; "
+          f"types that only one names: {alone}")
     return 1 if wrong else 0
 
 

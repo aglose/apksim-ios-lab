@@ -10,7 +10,7 @@ It fails when
   - a type is @frozen though apps ask for its metadata with a function, or the other way round: the sources say `@frozen`, the names tell
     what apps know (3.3.1 of the design);
   - a frozen type holds an Objective-C object: apps copy such a value with swift_retain.
-It counts the layouts that are still guesses. What LayoutProbe prints is compared by its own check (fixtures/LayoutProbe/check.py), and that
+It counts the layouts that are still guesses. What LayoutProbe prints is compared by ../tests/layouts.py, and that
 no app names a requirement of ours by the build (SwiftUI/build.py, check_app)."""
 import argparse
 import pathlib
