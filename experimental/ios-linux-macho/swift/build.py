@@ -365,6 +365,7 @@ class Build:
         """Ours, from Apple's documentation. The names that an app is linked with are those of Combine.framework."""
         obj = self.swift("Combine", "swiftCombine", sorted((HERE / "Combine").glob("*.swift")), stdlib=False)
         self.link("swiftCombine", [obj], ["swiftCore", "swift_Concurrency"], cxx=False, framework="Combine")
+        (LIB / "libswiftCombine.dylib").unlink(missing_ok=True)  # its name in builds before it was a framework: the runner would load both
         self.stub("Combine", b.nm(LIB / "Combine.dylib", "--defined-only", "--extern-only"))
         self.write(LIB / "libswiftCombine.tbd", (STUBS / "Combine.framework/Combine.tbd").read_text())
 
