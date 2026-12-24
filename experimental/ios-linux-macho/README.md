@@ -103,6 +103,13 @@ Objective-C, and the unit of the clock that timers use.
   frameworks is in their overlays, most of it from the Swift project: `DispatchQueue`, `RunLoop` and `OperationQueue` as schedulers, the
   publishers of notifications, timers, transfers and observed properties, the coders. `tests/combine.py` runs the checks of
   `apps/CheckCombine` on Linux itself in seconds (`--thread`: with the thread sanitizer); the app has those of the overlays too.
+- **SwiftUI** is ours too (`swift/SwiftUI`), from Apple's documentation, and is loaded only for apps that link it. `swift/swiftui-names.txt`
+  has the names that apps import. What is not implemented yet has a declaration in `swift/SwiftUI/Surface`: a type keeps what it is given,
+  a function says `gap: SwiftUI NAME` and leaves the view as it is or, where it has to give a value, ends the app with that message.
+  `swift/surface.py write` makes these from the names (`Types.swift`, `Protocols.swift` and `Documented.swift` there are by hand), and
+  `swift/surface.py prune` takes out what is declared elsewhere: what gets implemented goes into another folder, and prune does the rest.
+  `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
+  marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does.
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace

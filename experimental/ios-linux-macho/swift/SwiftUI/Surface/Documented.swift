@@ -73,6 +73,8 @@ extension Shape {
     nonisolated public func stroke<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1) -> some View { stroke(content, style: StrokeStyle(lineWidth: lineWidth)) }
     nonisolated public func stroke(style: StrokeStyle) -> some Shape { _StrokedShape(shape: self, style: style) }
     nonisolated public func stroke(lineWidth: CGFloat = 1) -> some Shape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
+    nonisolated public func stroke<S: ShapeStyle>(_ content: S, style: StrokeStyle, antialiased: Bool) -> some View { stroke(style: style).fill(content, style: FillStyle(antialiased: antialiased)) }
+    nonisolated public func stroke<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1, antialiased: Bool) -> some View { stroke(content, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
     nonisolated public func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> some Shape { _TrimmedShape(shape: self, startFraction: startFraction, endFraction: endFraction) }
     nonisolated public func size(_ size: CGSize) -> some Shape { _SizedShape(shape: self, size: size) }
     nonisolated public func size(width: CGFloat, height: CGFloat) -> some Shape { _SizedShape(shape: self, size: CGSize(width: width, height: height)) }
@@ -166,7 +168,31 @@ extension Path {
     public var currentPoint: CGPoint? { isEmpty ? nil : cgPath.currentPoint }
     public func contains(_ p: CGPoint, eoFill: Bool = false) -> Bool { cgPath.contains(p, using: eoFill ? .evenOdd : .winding) }
 }
+extension Material { public static var ultraThick: Material { Material(_apx: _ApxToken("ultraThick")) } }
+extension ShapeStyle where Self == Material {
+    @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThin }
+    @_alwaysEmitIntoClient public static var thinMaterial: Material { .thin }
+    @_alwaysEmitIntoClient public static var regularMaterial: Material { .regular }
+    @_alwaysEmitIntoClient public static var thickMaterial: Material { .thick }
+    @_alwaysEmitIntoClient public static var ultraThickMaterial: Material { .ultraThick }
+}
+extension Color { public var gradient: AnyGradient { _apxGap("Color.gradient, of one color for now"); return AnyGradient(Gradient(colors: [self, self])) } }
+extension ProjectionTransform {
+    public init(_ m: CGAffineTransform) { self.init(); m11 = m.a; m12 = m.b; m21 = m.c; m22 = m.d; m31 = m.tx; m32 = m.ty }
+    public var isIdentity: Bool { m11 == 1 && m12 == 0 && m13 == 0 && m21 == 0 && m22 == 1 && m23 == 0 && m31 == 0 && m32 == 0 && m33 == 1 }
+    public var isAffine: Bool { m13 == 0 && m23 == 0 && m33 == 1 }
+}
+extension Image {
+    public init(decorative name: String, bundle: Bundle? = nil) { self.init(name, bundle: bundle) }
+}
+extension ShapeStyle {
+    @_alwaysEmitIntoClient public func blendMode(_ mode: BlendMode) -> some ShapeStyle { _apxGap("ShapeStyle.blendMode"); return self }
+}
 extension View {
+    nonisolated public func overlay<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { modifier(_OverlayStyleModifier(style: style, ignoresSafeAreaEdges: edges)) }
+    nonisolated public func overlay<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View { overlay(shape.fill(style, style: fillStyle)) }
+    nonisolated public func background<S: Shape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View { background(BackgroundStyle(), in: shape, fillStyle: fillStyle) }
+    nonisolated public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
     nonisolated public func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View { clipShape(RoundedRectangle(cornerRadius: radius, style: .circular), style: FillStyle(antialiased: antialiased)) }
     nonisolated public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1) -> some View { overlay(Rectangle().strokeBorder(content, lineWidth: width)) }
     nonisolated public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View { modifier(_ScaleEffect(scale: scale, anchor: anchor)) }
@@ -235,6 +261,7 @@ extension View {
     nonisolated public func labeledContentStyle<S: LabeledContentStyle>(_ style: S) -> some View { _apxGap("View.labeledContentStyle"); return self }
     nonisolated public func buttonBorderShape(_ shape: ButtonBorderShape) -> some View { environment(\._buttonBorderShape, shape) }
     nonisolated public func defaultFocus<V: Hashable>(_ binding: FocusState<V>.Binding, _ value: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View { _apxGap("View.defaultFocus"); return self }
+    nonisolated public func focusable(_ isFocusable: Bool = true) -> some View { focusable(isFocusable, interactions: .automatic) }
     nonisolated public func submitScope(_ isBlocking: Bool = true) -> some View { _apxGap("View.submitScope"); return self }
     nonisolated public func contextMenu<M: View, P: View>(@ViewBuilder menuItems: () -> M, @ViewBuilder preview: () -> P) -> some View { _apxGap("View.contextMenu(preview:)"); return self }
 }
@@ -305,6 +332,35 @@ extension ProgressView where Label == Text, CurrentValueLabel == EmptyView {
 extension ProgressView {
     nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label) where CurrentValueLabel == EmptyView { fraction = value.map { Double($0 / total) }; self.label = label() }
     nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) { fraction = value.map { Double($0 / total) }; self.label = label(); self.currentValueLabel = currentValueLabel() }
+}
+extension Picker {
+    nonisolated public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.selection = selection; self.content = content(); self.label = label() }
+}
+extension DatePicker {
+    nonisolated public init(selection: Binding<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) { self.selection = selection; components = displayedComponents; self.label = label() }
+    nonisolated public init(selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) { self.selection = selection; from = range.lowerBound; components = displayedComponents; self.label = label() }
+}
+extension DatePicker where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date]) { self.init(selection: selection, displayedComponents: displayedComponents) { Text(titleKey) } }
+    nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, in range: ClosedRange<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date]) { self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(titleKey) } }
+    nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<Date>, in range: PartialRangeFrom<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date]) { self.init(selection: selection, in: range, displayedComponents: displayedComponents) { Text(titleKey) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date]) { self.init(selection: selection, displayedComponents: displayedComponents) { Text(title) } }
+}
+extension SecureField {
+    nonisolated public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: () -> Label) { self.text = text; self.prompt = prompt; self.label = label() }
+}
+extension SecureField where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) { self.init(text: text) { Text(titleKey) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, text: Binding<String>) { self.init(text: text) { Text(title) } }
+}
+extension AsyncImage {
+    nonisolated public init(url: URL?, scale: CGFloat = 1) where Content == Image { self.init(url: url, scale: scale) { $0.image ?? Image(uiImage: UIImage()) } }
+    nonisolated public init<I: View, P: View>(url: URL?, scale: CGFloat = 1, @ViewBuilder content: @escaping (Image) -> I, @ViewBuilder placeholder: @escaping () -> P) where Content == _ConditionalContent<I, P> {
+        self.init(url: url, scale: scale) { if let image = $0.image { content(image) } else { placeholder() } }
+    }
+}
+extension Gauge where CurrentValueLabel == EmptyView, BoundsLabel == EmptyView, MarkedValueLabels == EmptyView {
+    nonisolated public init<V: BinaryFloatingPoint>(value: V, @ViewBuilder label: () -> Label) { self.init(value: value, in: 0...1, label: label) }
 }
 extension KeyEquivalent {
     public static let pageUp = KeyEquivalent("\u{F72C}"), pageDown = KeyEquivalent("\u{F72D}"), clear = KeyEquivalent("\u{F739}")
@@ -482,7 +538,7 @@ extension View {
 /// The springs by how long they seem to last and how much they bounce, with what the documentation of `Spring` says of the two and the others:
 /// the response is the duration, the damping is 1 - bounce, or 1 / (1 + bounce) where it is negative.
 extension Animation {
-    public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { spring(response: duration, dampingFraction: bounce < 0 ? 1 / (1 + bounce) : 1 - bounce, blendDuration: blendDuration) }
+    @_disfavoredOverload public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { spring(response: duration, dampingFraction: bounce < 0 ? 1 / (1 + bounce) : 1 - bounce, blendDuration: blendDuration) }
     public static var spring: Animation { spring(duration: 0.5, bounce: 0) }
     public static var interactiveSpring: Animation { interactiveSpring() }
     public static func smooth(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration: duration, bounce: extraBounce) }
@@ -495,6 +551,8 @@ extension Animation {
     public static func timingCurve(_ p1x: Double, _ p1y: Double, _ p2x: Double, _ p2y: Double, duration: Double = 0.35) -> Animation { _apxGap("Animation.timingCurve"); return easeInOut(duration: duration) }
     public func repeatCount(_ repeatCount: Int, autoreverses: Bool = true) -> Animation { _apxGap("Animation.repeatCount"); return self }
 }
+extension SpatialTapGesture { public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { self.count = count; self.coordinateSpace = coordinateSpace.coordinateSpace } }
+extension TimelineSchedule where Self == PeriodicTimelineSchedule { @_alwaysEmitIntoClient public static func periodic(from startDate: Date, by interval: TimeInterval) -> PeriodicTimelineSchedule { PeriodicTimelineSchedule(from: startDate, by: interval) } }
 extension Gesture {
     public func updating<S>(_ state: GestureState<S>, body: @escaping (Value, inout S, inout Transaction) -> Void) -> GestureStateGesture<Self, S> { GestureStateGesture(base: self, state: state, body: body) }
     public func simultaneously<G: Gesture>(with other: G) -> SimultaneousGesture<Self, G> { SimultaneousGesture(self, other) }

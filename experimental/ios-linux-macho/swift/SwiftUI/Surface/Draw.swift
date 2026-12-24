@@ -115,7 +115,7 @@ extension View {
     public func background<T>(_ value: T, ignoresSafeAreaEdges: Edge.Set = .all) -> some View where T: ShapeStyle { _apxGap("View.background"); return self }
     public func background<T, U>(_ value: T, in: U, fillStyle: FillStyle = FillStyle()) -> some View where T: ShapeStyle, U: InsettableShape { _apxGap("View.background"); return self }
     public func background<T, U>(_ value: T, in: U, fillStyle: FillStyle = FillStyle()) -> some View where T: ShapeStyle, U: Shape { _apxGap("View.background"); return self }
-    public func background<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.background"); return self }
+    @_disfavoredOverload public func background<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.background"); return self }
     public func fontWeight(_ weight: Font.Weight?) -> some View { _apxGap("View.fontWeight"); return self }
     public func unredacted() -> some View { _apxGap("View.unredacted"); return self }
     public func glassEffect<T>(_ glass: Glass, in: T) -> some View where T: Shape { _apxGap("View.glassEffect"); return self }
@@ -139,7 +139,7 @@ extension View {
     public func clipped(antialiased: Bool = false) -> some View { _apxGap("View.clipped"); return self }
     public func opacity(_ value: Double) -> some View { _apxGap("View.opacity"); return self }
     public func overlay<T>(alignment: Alignment = .center, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.overlay"); return self }
-    public func overlay<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.overlay"); return self }
+    @_disfavoredOverload public func overlay<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.overlay"); return self }
     public func clipShape<T>(_ value: T, style: FillStyle = FillStyle()) -> some View where T: Shape { _apxGap("View.clipShape"); return self }
     public func lineLimit(_ count: Int, reservesSpace: Bool) -> some View { _apxGap("View.lineLimit"); return self }
     public func lineLimit(_ count: Int?) -> some View { _apxGap("View.lineLimit"); return self }
@@ -183,17 +183,6 @@ extension Material {
     public static var thick: Material { Material(_apx: _ApxToken("thick")) }
     public static var regular: Material { Material(_apx: _ApxToken("regular")) }
     public static var ultraThin: Material { Material(_apx: _ApxToken("ultraThin")) }
-}
-extension Text.Scale {
-    public static var `default`: Text.Scale { Text.Scale(_apx: _ApxToken("default")) }
-    public static var secondary: Text.Scale { Text.Scale(_apx: _ApxToken("secondary")) }
-}
-extension Text.LineStyle.Pattern {
-    public static var solid: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("solid")) }
-    public static var dot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dot")) }
-    public static var dash: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dash")) }
-    public static var dashDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDot")) }
-    public static var dashDotDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDotDot")) }
 }
 extension Shape where Self == Rectangle {
     @_alwaysEmitIntoClient public static var rect: Rectangle { Rectangle() }

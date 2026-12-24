@@ -31,9 +31,9 @@ extension PasteButton {
 }
 #endif
 extension SecureField where Label == Text {
-    public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.text = text; self.prompt = prompt; self.label = Text(title) }
-    public init(_ title: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void = {}) { self.text = text; self.prompt = nil; self.label = Text(title); self.onCommit = onCommit }
-    @_disfavoredOverload public init<T>(_ title: T, text: Binding<String>, onCommit: @escaping () -> Void = {}) where T: StringProtocol { self.text = text; self.prompt = nil; self.label = Text(title); self.onCommit = onCommit }
+    public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text?) { self.text = text; self.prompt = prompt; self.label = Text(title) }
+    public init(_ title: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) { self.text = text; self.prompt = nil; self.label = Text(title); self.onCommit = onCommit }
+    @_disfavoredOverload public init<T>(_ title: T, text: Binding<String>, onCommit: @escaping () -> Void) where T: StringProtocol { self.text = text; self.prompt = nil; self.label = Text(title); self.onCommit = onCommit }
 }
 extension SubmitLabel {
     public static var go: SubmitLabel { SubmitLabel(_apx: _ApxToken("go")) }
@@ -56,7 +56,7 @@ extension ControlGroup {
 }
 extension ProgressView {
     public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) { self.fraction = nil; self.label = label(); self.currentValueLabel = currentValueLabel(); _apxGap("ProgressView.init(timerInterval, countsDown:)") }
-    public init<T>(value: T?, total: T) where Label == EmptyView, CurrentValueLabel == EmptyView, T: BinaryFloatingPoint { self.fraction = nil; self.label = nil; self.currentValueLabel = nil; _apxGap("ProgressView.init(value, total:)") }
+    public init<T>(value: T?, total: T = 1.0) where Label == EmptyView, CurrentValueLabel == EmptyView, T: BinaryFloatingPoint { self.fraction = nil; self.label = nil; self.currentValueLabel = nil; _apxGap("ProgressView.init(value, total:)") }
 }
 extension ProgressView where CurrentValueLabel == EmptyView {
     public init() where Label == EmptyView { self.fraction = nil; self.label = nil; self.currentValueLabel = nil }
