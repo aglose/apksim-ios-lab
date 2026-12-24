@@ -337,7 +337,20 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   NSArray *answer = [self executeFetchRequest:copy error:error];
   return answer ? [answer.firstObject unsignedIntegerValue] : NSNotFound;
 }
-- (void)_apxApply:(NSDictionary *)rows keys:(NSSet *)keys fromChild:(BOOL)child {
+// A child cannot read the parent's transient state. Pass only the transient
+// edits up the queue boundary and combine them with the parent's live values.
+static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored, NSDictionary *edits) {
+  NSMutableDictionary *live = [stored mutableCopy];
+  NSDictionary *previous = object.fault ? object._apxCommitted : object._apxValues;
+  for (NSPropertyDescription *p in object.entity.properties) {
+    if (!p.transient) continue;
+    id value = edits[p.name] ?: previous[p.name];
+    live[p.name] = value == NSNull.null ? nil : value;
+  }
+  return [live copy];
+}
+- (void)_apxApply:(NSDictionary *)rows keys:(NSSet *)keys childEdits:(NSDictionary *)edits {
+  BOOL child = edits != nil;
   NSMutableSet *inserted = [NSMutableSet set], *updated = [NSMutableSet set], *deleted = [NSMutableSet set];
   for (NSString *key in keys) {
     NSManagedObject *o = _objects[key];
@@ -360,19 +373,21 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
       if (child) {
         [_inserted addObject:o];
         o.fault = NO;
-        o._apxValues = record[@"values"];
+        o._apxValues = parentValues(o, record[@"values"], edits[key]);
         o._apxCommitted = nil;
       }
     } else {
       [o _apxWillChange];
       if (!child) o._apxCommitted = record[@"values"];
       else if (![_inserted containsObject:o]) [_updated addObject:o];
-      o._apxValues = record[@"values"];
+      o._apxValues = child ? parentValues(o, record[@"values"], edits[key]) : record[@"values"];
       o.fault = NO;
       [updated addObject:o];
     }
   }
   if (inserted.count || updated.count || deleted.count) [self _apxNotify:changes(inserted, updated, deleted)];
+  // Explicit merges finish delivering the change set on the destination queue.
+  if (!child) [self processPendingChanges];
 }
 - (NSPersistentStoreResult *)executeRequest:(NSPersistentStoreRequest *)request error:(NSError **)error {
   return [self _apxBatch:request error:error];
@@ -384,7 +399,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
     for (id oid in changes[field])
       if ([oid isKindOfClass:NSManagedObjectID.class]) [keys addObject:[oid _apxKey]];
   for (NSManagedObjectContext *context in contexts)
-    [context performBlockAndWait:^{ [context _apxApply:context._apxSource keys:keys fromChild:NO]; }];
+    [context performBlockAndWait:^{ [context _apxApply:context._apxSource keys:keys childEdits:nil]; }];
 }
 - (void)_apxSaved:(NSNotification *)note {
   NSManagedObjectContext *source = note.object;
@@ -396,7 +411,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   NSMutableSet *keys = [NSMutableSet set];
   for (NSString *field in @[NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey])
     for (NSManagedObjectID *oid in note.userInfo[field]) [keys addObject:oid._apxKey];
-  [self _apxApply:self._apxSource keys:keys fromChild:NO];
+  [self _apxApply:self._apxSource keys:keys childEdits:nil];
 }
 - (void)refreshObject:(NSManagedObject *)o mergeChanges:(BOOL)flag {
   NSDictionary *stored = self._apxSource[o.objectID._apxKey][@"values"];
@@ -418,6 +433,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   NSDictionary *old = self._apxSource;
   NSMutableDictionary *rows = [old mutableCopy];
   NSMutableSet *keys = [NSMutableSet set];
+  NSMutableDictionary *childEdits = _parentContext ? [NSMutableDictionary dictionary] : nil;
   for (NSManagedObject *o in affected) {
     NSString *key = o.objectID._apxKey;
     [keys addObject:key];
@@ -438,6 +454,13 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
       values = merge(base, values, stored, type);
     }
     if (values && !valid(o, values, error)) return NO;
+    if (childEdits && values) {
+      for (NSPropertyDescription *p in o.entity.properties) {
+        if (!p.transient || same(o._apxValues[p.name], o._apxCommitted[p.name])) continue;
+        if (!childEdits[key]) childEdits[key] = [NSMutableDictionary dictionary];
+        childEdits[key][p.name] = o._apxValues[p.name] ?: NSNull.null;
+      }
+    }
     rows[key] = values ? @{@"entity":o.entity.name, @"values":values} : nil;
   }
   if (_parentContext) {
@@ -448,7 +471,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
       for (NSString *key in keys) if (!same(current[key], old[key])) { stale = YES; return; }
       // An updated or deleted row may never have been registered in the parent.
       for (NSString *key in keys) if (old[key]) [self->_parentContext _apxObject:key row:old[key]];
-      [self->_parentContext _apxApply:rows keys:keys fromChild:YES];
+      [self->_parentContext _apxApply:rows keys:keys childEdits:childEdits];
     }];
     if (stale) return ApxDataError(error, NSCoreDataError, @"The parent context changed during save.");
   } else if (keys.count && ![self._apxStore _apxCommit:rows replacing:old error:error]) return NO;

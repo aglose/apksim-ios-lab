@@ -52,6 +52,7 @@ public class ModelContext {
         autosaveEnabled = true
         (revision, snapshot) = store.snapshot()
     }
+    func hasSnapshot(_ id: PersistentIdentifier) -> Bool { snapshot[id] != nil }
     public var hasChanges: Bool { !dirty.isEmpty || !deleted.isEmpty }
     public var insertedModelsArray: [any PersistentModel] {
         dirty.compactMap { snapshot[$0] == nil && !deleted.contains($0) ? objects[$0] : nil }

@@ -193,9 +193,14 @@ The Objective-C checks need no Swift libraries.
   `.mom` or `.momd`. CheckCoreData's Inventory model and its compiled copy are in the app. Each context has its own
   objects, faults and pending changes. A child saves into its parent. Contexts can merge changes from other saves.
   For `@FetchRequest`, observe `NSManagedObjectContextObjectsDidChangeNotification` on the context and refetch.
-  Values send Combine's `objectWillChange` before mutation. Context notifications coalesce until save,
-  `processPendingChanges` or the next turn on the context queue. Fetches filter and sort in
+  Values send Combine's `objectWillChange` before mutation. Context notifications coalesce until save, merge,
+  `processPendingChanges` or the next turn on the context queue. A merge delivers changes before returning.
+  A child sees no transient state from its parent. Its saves transfer only edited transient values, including
+  explicit clears. Those values stay out of store snapshots. Fetches filter and sort in
   memory, including those of a sectioned fetched results controller. There is no disk cache for results.
+  To-many setters maintain inverses for sets and ordered sets. Indexed replacements accept the documented KVC
+  order and the reversed arguments needed by a macOS Core Data test. The runner applies bulk replacements together,
+  allowing swaps. The macOS test did not reliably swap existing members.
   A single in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
   A stale revision fails the write. The runner supports adding fields with defaults and renaming attributes.
   Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
@@ -203,10 +208,11 @@ The Objective-C checks need no Swift libraries.
   inheritance, transformables, persistent history or custom migration. CheckCoreData and CheckLedger read the saved
   file again in a new process. CheckLedger also writes on a private queue. A request for history or remote change
   notifications logs a gap and leaves the store usable. Attribute and relationship descriptions default to optional,
-  as observed in a small macOS client. The ordering of change notifications has not been checked on a device.
+  as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
 - **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
   store. `ModelContext._apxModelsDidChange` signals pending edits. CheckSwiftData tests disk storage and conflicts.
-  CheckSwiftDataModel checks a predicate, sorting, inverse relationships and cascade deletion and relaunch with Xcode's macros.
+  CheckSwiftDataModel uses Xcode's macros to check predicates, sorting, optional arrays, inverse relationships,
+  cascade deletion and relaunch.
 - **CryptoKit** uses OpenSSL 3 in the host (`libssl-dev` to build). CheckCryptoKit covers incremental hashes, HMAC,
   HKDF, AES-GCM, ChaChaPoly, Ed25519 and P-256 signing and verification, including rejected signatures and altered
   tags. Only raw signing keys and a subset of encodings are supported. P-384 and P-521 only export imported private

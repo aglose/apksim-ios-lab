@@ -29,17 +29,69 @@ static void changeMembers(NSManagedObject *o, SEL sel, id value) {
   BOOL adding = [name hasPrefix:@"add"];
   NSString *prefix = adding ? @"add" : @"remove";
   for (NSRelationshipDescription *r in o.entity.relationshipsByName.allValues) {
-    if (!r.toMany || r.ordered) continue;
+    if (!r.toMany) continue;
     BOOL single = [name isEqual:accessor(prefix, r.name, @"Object")];
     if (!single && ![name isEqual:accessor(prefix, r.name, @"")]) continue;
-    NSMutableSet *changed = [[o valueForKey:r.name] mutableCopy];
-    NSSet *items = single ? [NSSet setWithObject:value] : value;
-    if (adding) [changed unionSet:items]; else [changed minusSet:items];
+    id changed = [[o valueForKey:r.name] mutableCopy];
+    for (id item in single ? @[value] : value) {
+      if (adding) [changed addObject:item]; else [changed removeObject:item];
+    }
     [o setValue:changed forKey:r.name];
     return;
   }
   [o doesNotRecognizeSelector:sel];
 }
+// Keep the scalar index and object arguments in the order of the public
+// indexed KVC selectors. Bulk replacement may swap two existing members.
+typedef NS_ENUM(int, IndexedEdit) { InsertOne, RemoveOne, ReplaceOne, InsertMany, RemoveMany, ReplaceMany };
+static NSString *indexedName(NSString *key, IndexedEdit edit) {
+  switch (edit) {
+    case InsertOne: return accessor(@"insertObject:in", key, @"AtIndex");
+    case RemoveOne: return accessor(@"removeObjectFrom", key, @"AtIndex");
+    case ReplaceOne: return accessor(@"replaceObjectIn", key, @"AtIndex:withObject");
+    case InsertMany: return accessor(@"insert", key, @":atIndexes");
+    case RemoveMany: return accessor(@"remove", key, @"AtIndexes");
+    case ReplaceMany: {
+      NSString *stem = [[key substringToIndex:1].uppercaseString stringByAppendingString:[key substringFromIndex:1]];
+      return [NSString stringWithFormat:@"replace%@AtIndexes:with%@:", stem, stem];
+    }
+  }
+}
+static void indexedEdit(NSManagedObject *o, SEL sel, IndexedEdit edit, NSUInteger index, NSIndexSet *indexes, id value) {
+  NSString *name = NSStringFromSelector(sel);
+  for (NSRelationshipDescription *r in o.entity.relationshipsByName.allValues) {
+    if (!r.ordered || ![name isEqual:indexedName(r.name, edit)]) continue;
+    NSMutableOrderedSet *next = [[o valueForKey:r.name] mutableCopy];
+    switch (edit) {
+      case InsertOne: [next insertObject:value atIndex:index]; break;
+      case RemoveOne: [next removeObjectAtIndex:index]; break;
+      case ReplaceOne: [next replaceObjectAtIndex:index withObject:value]; break;
+      case InsertMany: [next insertObjects:value atIndexes:indexes]; break;
+      case RemoveMany: [next removeObjectsAtIndexes:indexes]; break;
+      case ReplaceMany: {
+        NSMutableArray *items = [next.array mutableCopy];
+        [items replaceObjectsAtIndexes:indexes withObjects:value];
+        next = [NSMutableOrderedSet orderedSetWithArray:items];
+        break;
+      }
+    }
+    [o setValue:next forKey:r.name];
+    return;
+  }
+  [o doesNotRecognizeSelector:sel];
+}
+static void insertOne(NSManagedObject *o, SEL s, id v, NSUInteger i) { indexedEdit(o, s, InsertOne, i, nil, v); }
+static void removeOne(NSManagedObject *o, SEL s, NSUInteger i) { indexedEdit(o, s, RemoveOne, i, nil, nil); }
+static void replaceOne(NSManagedObject *o, SEL s, NSUInteger i, id v) { indexedEdit(o, s, ReplaceOne, i, nil, v); }
+static void insertMany(NSManagedObject *o, SEL s, NSArray *a, NSIndexSet *i) { indexedEdit(o, s, InsertMany, 0, i, a); }
+static void removeMany(NSManagedObject *o, SEL s, NSIndexSet *i) { indexedEdit(o, s, RemoveMany, 0, i, nil); }
+static void replaceMany(NSManagedObject *o, SEL s, id first, id second) {
+  // The public KVC convention takes indexes first. Our macOS Core Data
+  // client also needed to pass them second for the generated method.
+  if ([second isKindOfClass:NSIndexSet.class]) indexedEdit(o, s, ReplaceMany, 0, second, first);
+  else indexedEdit(o, s, ReplaceMany, 0, first, second);
+}
+
 static void setObject(NSManagedObject *o, SEL sel, id v) {
   NSString *name = NSStringFromSelector(sel);
   for (NSString *key in o.entity.propertiesByName)
@@ -69,7 +121,18 @@ static void installAccessors(Class cls, NSEntityDescription *entity) {
   for (NSString *key in entity.propertiesByName) {
     if (!key.length) continue;
     NSRelationshipDescription *r = entity.relationshipsByName[key];
-    if (r.toMany && !r.ordered) {
+    if (r.toMany && r.ordered) {
+      static const struct { IndexedEdit edit; IMP imp; const char *encoding; } methods[] = {
+        {InsertOne, (IMP)insertOne, "v@:@Q"}, {RemoveOne, (IMP)removeOne, "v@:Q"},
+        {ReplaceOne, (IMP)replaceOne, "v@:Q@"}, {InsertMany, (IMP)insertMany, "v@:@@"},
+        {RemoveMany, (IMP)removeMany, "v@:@"}, {ReplaceMany, (IMP)replaceMany, "v@:@@"}
+      };
+      for (size_t i = 0; i < sizeof methods / sizeof *methods; i++) {
+        SEL sel = NSSelectorFromString(indexedName(key, methods[i].edit));
+        if (!class_getInstanceMethod(cls, sel)) class_addMethod(cls, sel, methods[i].imp, methods[i].encoding);
+      }
+    }
+    if (r.toMany) {
       for (NSString *prefix in @[@"add", @"remove"]) for (NSString *suffix in @[@"Object", @""]) {
         SEL sel = NSSelectorFromString(accessor(prefix, key, suffix));
         if (!class_getInstanceMethod(cls, sel)) class_addMethod(cls, sel, (IMP)changeMembers, "v@:@");

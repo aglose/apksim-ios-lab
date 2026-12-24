@@ -14,11 +14,20 @@
 
 @interface InventoryGroup : NSManagedObject
 @property (nonatomic, strong) NSSet *items;
+@property (nonatomic, strong) NSOrderedSet *featured;
 @end
 @implementation InventoryGroup
-@dynamic items;
+@dynamic items, featured;
 @end
 @interface InventoryGroup (GeneratedAccessors)
+- (void)insertObject:(NSManagedObject *)item inFeaturedAtIndex:(NSUInteger)index;
+- (void)removeObjectFromFeaturedAtIndex:(NSUInteger)index;
+- (void)replaceObjectInFeaturedAtIndex:(NSUInteger)index withObject:(NSManagedObject *)item;
+- (void)insertFeatured:(NSArray *)items atIndexes:(NSIndexSet *)indexes;
+- (void)removeFeaturedAtIndexes:(NSIndexSet *)indexes;
+- (void)replaceFeaturedAtIndexes:(NSIndexSet *)indexes withFeatured:(NSArray *)items;
+- (void)addFeaturedObject:(NSManagedObject *)item;
+- (void)removeFeatured:(NSOrderedSet *)items;
 - (void)addItemsObject:(NSManagedObject *)item;
 - (void)removeItemsObject:(NSManagedObject *)item;
 - (void)addItems:(NSSet *)items;
@@ -68,6 +77,21 @@ static int inventory(void) {
   NSManagedObjectContext *ctx = inventory.viewContext;
   NSManagedObject *item = [NSEntityDescription insertNewObjectForEntityForName:@"Item" inManagedObjectContext:ctx];
   InventoryGroup *group = [NSEntityDescription insertNewObjectForEntityForName:@"Group" inManagedObjectContext:ctx];
+  CHECK(group.entity.relationshipsByName[@"featured"].ordered);
+  NSManagedObject *other = [NSEntityDescription insertNewObjectForEntityForName:@"Item" inManagedObjectContext:ctx];
+  [other setValue:@"second" forKey:@"title"];
+  [group addFeaturedObject:other];
+  [group insertObject:item inFeaturedAtIndex:0];
+  CHECK(([group.featured.array isEqual:@[item, other]]) && [item valueForKey:@"featuredIn"] == group);
+  [group removeObjectFromFeaturedAtIndex:1];
+  CHECK(![other valueForKey:@"featuredIn"]);
+  [group replaceObjectInFeaturedAtIndex:0 withObject:other];
+  CHECK(![item valueForKey:@"featuredIn"] && group.featured.firstObject == other);
+  [group removeFeatured:[NSOrderedSet orderedSetWithObject:other]];
+  NSIndexSet *both = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 2)];
+  [group insertFeatured:@[item, other] atIndexes:both];
+  [group replaceFeaturedAtIndexes:both withFeatured:@[other, item]];
+  CHECK(([group.featured.array isEqual:@[other, item]]));
   CHECK([[item valueForKey:@"quantity"] isEqual:@3]);
   [item setValue:@"not a quantity" forKey:@"quantity"];
   NSError *error = nil;
@@ -92,6 +116,20 @@ static int inventory(void) {
   CHECK([[item valueForKey:@"draft"] isEqual:@"unsaved draft"]);
   [item setValue:@7 forKey:@"quantity"];
   CHECK([ctx save:NULL] && [[item valueForKey:@"draft"] isEqual:@"unsaved draft"]);
+  NSManagedObjectContext *child = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
+  child.parentContext = ctx;
+  NSManagedObject *copy = [child existingObjectWithID:item.objectID error:NULL];
+  CHECK(copy && ![copy valueForKey:@"draft"]);
+  [copy setValue:@8 forKey:@"quantity"];
+  CHECK([child save:NULL] && [[item valueForKey:@"quantity"] isEqual:@8]);
+  CHECK([[item valueForKey:@"draft"] isEqual:@"unsaved draft"]);
+  [copy setValue:@"child draft" forKey:@"draft"];
+  CHECK([child save:NULL] && [[item valueForKey:@"draft"] isEqual:@"child draft"]);
+  [copy setValue:nil forKey:@"draft"];
+  CHECK([child save:NULL] && ![item valueForKey:@"draft"]);
+  [copy setValue:@"local" forKey:@"draft"];
+  [copy setValue:@7 forKey:@"quantity"];
+  CHECK([child save:NULL] && [ctx save:NULL] && [[item valueForKey:@"draft"] isEqual:@"local"]);
   NSManagedObjectID *oid = group.objectID;
   [ctx reset];
   group = [ctx existingObjectWithID:oid error:NULL];
@@ -99,6 +137,18 @@ static int inventory(void) {
   CHECK([[group valueForKey:@"items"] count] == 1);
   CHECK(!group.fault);
   item = group.items.anyObject;
+  CHECK(group.featured.count == 2 && group.featured.lastObject == item);
+  other = group.featured.firstObject;
+  CHECK([[other valueForKey:@"title"] isEqual:@"second"]);
+  [group removeFeaturedAtIndexes:both];
+  [group addFeaturedObject:other];
+  // Both the documented KVC argument order above and the one accepted by the macOS client.
+  [group replaceFeaturedAtIndexes:(id)@[item] withFeatured:(id)[NSIndexSet indexSetWithIndex:0]];
+  CHECK(group.featured.firstObject == item && ![other valueForKey:@"featuredIn"]);
+  [group removeObjectFromFeaturedAtIndex:0];
+  CHECK(!group.featured.count && ![item valueForKey:@"featuredIn"] && ![other valueForKey:@"featuredIn"]);
+  [ctx deleteObject:other];
+  CHECK([ctx save:NULL]);
   CHECK(![item valueForKey:@"draft"] && [[item valueForKey:@"quantity"] isEqual:@7]);
   [ctx deleteObject:group];
   CHECK(ctx.deletedObjects.count == 2);
@@ -125,7 +175,12 @@ static int batches(NSPersistentContainer *container) {
   update.resultType = NSUpdatedObjectsCountResultType;
   NSBatchUpdateResult *updated = [ctx executeRequest:update error:NULL];
   CHECK([updated.result isEqual:@2] && pending.cents == 0 && one.cents == 1);
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  __block NSUInteger changes = 0;
+  id listener = [center addObserverForName:NSManagedObjectContextObjectsDidChangeNotification object:ctx queue:nil
+                                usingBlock:^(NSNotification *note) { changes++; }];
   [NSManagedObjectContext mergeChangesFromRemoteContextSave:@{NSUpdatedObjectsKey:ids} intoContexts:@[ctx]];
+  CHECK(changes == 1);
   CHECK(one.cents == 42 && pending.isInserted);
   update.predicate = [NSPredicate predicateWithFormat:@"title == %@", @"One"];
   update.propertiesToUpdate = @{@"cents":@15};
@@ -143,6 +198,8 @@ static int batches(NSPersistentContainer *container) {
   NSBatchDeleteResult *deleted = [ctx executeRequest:remove error:NULL];
   CHECK([deleted.result isEqual:@[one.objectID]] && one.managedObjectContext == ctx);
   [NSManagedObjectContext mergeChangesFromRemoteContextSave:@{NSDeletedObjectsKey:deleted.result} intoContexts:@[ctx]];
+  CHECK(changes == 2);
+  [center removeObserver:listener];
   CHECK(!one.managedObjectContext && pending.managedObjectContext == ctx);
   NSBatchDeleteRequest *last = [[NSBatchDeleteRequest alloc] initWithObjectIDs:@[ids.lastObject]];
   CHECK([[[ctx executeRequest:last error:NULL] result] isEqual:@YES]);
@@ -199,6 +256,24 @@ int main(void) {
     CHECK([ctx save:NULL] && !ctx.hasChanges && !sale.objectID.isTemporaryID);
     CHECK(observer.changes && results.fetchedObjects.count == 2 && results.sections.firstObject.numberOfObjects == 2);
     CHECK([results objectAtIndexPath:[results indexPathForObject:sale]] == sale);
+    NSManagedObjectContext *writer = [container newBackgroundContext];
+    NSManagedObjectID *rentID = rent.objectID;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    __block NSNotification *savedNote;
+    id observerToken = [center addObserverForName:NSManagedObjectContextDidSaveNotification object:writer queue:nil
+                                      usingBlock:^(NSNotification *note) { savedNote = note; }];
+    [writer performBlockAndWait:^{
+      Entry *entry = [writer existingObjectWithID:rentID error:NULL];
+      entry.title = @"Temporary";
+      [writer save:NULL];
+    }];
+    [center removeObserver:observerToken];
+    CHECK(savedNote);
+    before = observer.changes;
+    [ctx mergeChangesFromContextDidSaveNotification:savedNote];
+    CHECK(observer.changes == before + 1 && [rent.title isEqual:@"Temporary"]);
+    rent.title = @"Rent";
+    CHECK([ctx save:NULL]);
     NSPersistentContainer *stale = ledger(NO);
     CHECK(load(stale));
     NSManagedObjectContext *mergeTarget = [container newBackgroundContext];

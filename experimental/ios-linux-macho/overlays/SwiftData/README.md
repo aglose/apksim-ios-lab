@@ -24,7 +24,10 @@ Two edits of one row conflict, even on separate fields. Another container writin
 conflict on the next save, checked before replacing the file atomically. The runner does not coordinate
 independent writers in different processes.
 
-The schema starts from the supplied root types and follows required, optional and array relationships recursively.
+The schema follows relationships recursively from the root types, including arrays and optional arrays.
+An unset optional array is nil on a new model until its first save. Once saved, a model without links returns
+an empty array for that relationship. Clearing a populated array removes inverse links. This matches a macOS
+test with a shelf and books. Only arrays are implemented for to-many relationships.
 The Xcode check supplies each end alone, then both for the disk store and its relaunch. The subset here assumes
 a single configuration and Codable attributes. There is no migration plan, custom backing store, CloudKit, group container, undo manager or
 transformable property implementation. A duplicate unique value reports a gap and fails the save. There is no

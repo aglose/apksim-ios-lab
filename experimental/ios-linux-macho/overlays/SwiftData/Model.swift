@@ -177,14 +177,24 @@ final class ObjectData<Model: PersistentModel>: BackingData {
     }
     func getValue<Value: RelationshipCollection, OtherModel>(forKey key: KeyPath<Model, Value>) -> Value
         where OtherModel == Value.PersistentElement {
-        guard let models = storage.related(property(key).name) as? [OtherModel], let value = models as? Value else {
+        let name = property(key).name
+        // An unset optional collection stays nil until the first save. Once
+        // materialized, the absence of links reads as an empty collection.
+        if storage.pending[name] == nil, storage.row.links[name] == nil,
+           storage.context?.hasSnapshot(storage.row.id) != true,
+           let empty = Optional<[OtherModel]>.none as Any as? Value {
+            return empty
+        }
+        guard let models = storage.related(name) as? [OtherModel], let value = models as? Value else {
             invalid("relationship collection \(Value.self)")
         }
         return value
     }
     func setValue<Value: RelationshipCollection, OtherModel>(forKey key: KeyPath<Model, Value>, to value: Value)
         where OtherModel == Value.PersistentElement {
-        guard let models = value as? [OtherModel] else { invalid("relationship collection \(Value.self)") }
-        storage.relate(property(key), models)
+        guard let models = value as? [OtherModel]? else { invalid("relationship collection \(Value.self)") }
+        let field = property(key)
+        if models == nil, storage.pending[field.name] == nil, storage.row.links[field.name] == nil { return }
+        storage.relate(field, models ?? [])
     }
 }

@@ -98,6 +98,7 @@ static NSArray *readModel(NSData *data) {
         property = a;
       } else if ([kind isEqual:@"NSRelationshipDescription"]) {
         NSRelationshipDescription *r = [NSRelationshipDescription new];
+        r.ordered = [p[@"NSIsOrdered"] boolValue];
         r.minCount = [p[@"NSMinCount"] unsignedIntegerValue];
         r.maxCount = [p[@"NSMaxCount"] unsignedIntegerValue];
         r.deleteRule = [p[@"NSDeleteRule"] unsignedIntegerValue];

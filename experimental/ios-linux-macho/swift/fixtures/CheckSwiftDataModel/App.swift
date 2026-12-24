@@ -22,9 +22,46 @@ final class Tag {
     init(_ name: String) { self.name = name }
 }
 
+@Model
+final class Shelf {
+    @Relationship(deleteRule: .cascade, inverse: \Book.shelf) var books: [Book]?
+    init() {}
+}
+
+@Model
+final class Book {
+    var shelf: Shelf?
+    var title: String
+    init(_ title: String) { self.title = title }
+}
+
 @main
 struct CheckSwiftDataModel {
+    static func optionalCollection() throws {
+        let store = try ModelContainer(for: Shelf.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let writer = ModelContext(store)
+        let shelf = Shelf()
+        precondition(shelf.books == nil)
+        writer.insert(shelf)
+        precondition(shelf.books == nil)
+        try writer.save()
+        precondition(shelf.books?.isEmpty == true)
+        shelf.books = [Book("A"), Book("B")]
+        try writer.save()
+        let reader = ModelContext(store)
+        let shelves = try reader.fetch(FetchDescriptor<Shelf>())
+        let copy = shelves[0]
+        let books = copy.books!
+        precondition(books.count == 2 && books.allSatisfy { $0.shelf === copy })
+        copy.books = nil
+        precondition(copy.books?.isEmpty == true && books.allSatisfy { $0.shelf == nil })
+        try reader.save()
+        let reread = try ModelContext(store).fetch(FetchDescriptor<Shelf>())
+        precondition(reread[0].books?.isEmpty == true)
+    }
+
     static func main() throws {
+        try optionalCollection()
         let memory = try ModelContainer(for: Note.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         // Discover Note in the opposite direction as well, through Tag's optional inverse.
         let byTag = try ModelContainer(for: Tag.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))

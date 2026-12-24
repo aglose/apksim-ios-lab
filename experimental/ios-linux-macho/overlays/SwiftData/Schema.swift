@@ -72,6 +72,7 @@ public final class Schema {
                 let value = Swift.type(of: property.keypath).valueType
                 if let target = value as? any PersistentModel.Type { discover(target) }
                 if let wrapper = value as? RelationshipTarget.Type { discover(wrapper.target) }
+                if let collection = value as? any RelationshipCollection.Type { discover(collection.elementModel) }
             }
         }
         for type in types { discover(type) }
@@ -101,12 +102,17 @@ extension Array: RelationshipCollection where Element: PersistentModel {
     public typealias PersistentElement = Element
 }
 
+extension Optional: RelationshipCollection where Wrapped: Sequence, Wrapped.Element: PersistentModel {
+    public typealias PersistentElement = Wrapped.Element
+}
+
+private extension RelationshipCollection {
+    static var elementModel: any PersistentModel.Type { PersistentElement.self }
+}
+
 private protocol RelationshipTarget {
     static var target: any PersistentModel.Type { get }
 }
 extension Optional: RelationshipTarget where Wrapped: PersistentModel {
     static var target: any PersistentModel.Type { Wrapped.self }
-}
-extension Array: RelationshipTarget where Element: PersistentModel {
-    static var target: any PersistentModel.Type { Element.self }
 }
