@@ -69,6 +69,8 @@ PKPaymentNetwork const PKPaymentNetworkVPay = @"VPay";
 }
 @end
 
+@implementation PKPayment
+@end
 @implementation PKPaymentAuthorizationResult
 - (instancetype)initWithStatus:(PKPaymentAuthorizationStatus)status errors:(NSArray *)errors {
   if ((self = [super init])) {
