@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the Swift standard libraries for arm64 iOS from the open-source release, with Apple's ABI.
 
-  swift/build.py [LIBRARY...]      default: all, in the order of LIBRARIES below
+  swift/build.py [LIBRARY...]      default: all, in the order of LIBRARIES below, then the overlays (../overlays/modules.py)
 
 Into build/swift/: lib/libswiftCore.dylib and the others, which the runner loads in place of iOS's /usr/lib/swift, and
 modules/*.swiftmodule, which Swift code is compiled against. swift/fetch.py gets the compiler and the sources, or takes
@@ -36,6 +36,7 @@ fetch = load(HERE / "fetch.py", "swift_fetch")
 foundation = load(HERE / "foundation.py", "swift_foundation")
 OUT = b.OUT / "swift"
 LIB, MODULES, GEN = OUT / "lib", OUT / "modules", OUT / "gen"
+STUBS = OUT / "frameworks"  # <Name>.framework/<Name>.tbd: a framework's Swift names, for an app that is linked with it as Xcode does
 MIN_IOS = "15.0"
 TARGET = f"arm64-apple-ios{MIN_IOS}"
 
@@ -97,7 +98,7 @@ class Build:
         b.load(b.CXX / "fetch.py").fetch(b.CXX_SRC)
         for d in (LIB, MODULES, GEN, OUT / "keys"):
             d.mkdir(parents=True, exist_ok=True)
-        self.seen, self.gen_dir, self.digest_of, self.load = {}, GEN, digest, load
+        self.seen = {}
         self.generate()
 
     def part(self, name):
@@ -181,15 +182,15 @@ class Build:
                 *[f"-D{d}" for d in DEFINES], f"-D{name}_EXPORTS", f"-DSWIFT_TARGET_LIBRARY_NAME={'swiftRuntimeCore' if name == 'swiftCore' else name}",
                 *[x for i in inc for x in ("-I", i)]]
 
-    def native(self, name, sources, extra=()):
-        """The C, C++ and Objective-C part of a library."""
+    def native(self, name, sources, extra=(), flags=None):
+        """The C, C++ and Objective-C part of a library; `flags`: in place of those for the project's own code."""
         cxx = ["-std=c++17", "-fno-rtti", "-fno-exceptions", "-funwind-tables", "-fvisibility-inlines-hidden"]
         folder = OUT / "obj" / name
         folder.mkdir(parents=True, exist_ok=True)
 
         def one(src):
             obj = folder / f"{src.parent.name}-{src.name}.o"  # there are two Errors.cpp
-            cmd = [self.tools / "bin" / "clang", *([] if src.suffix in (".c", ".m") else [*b.cxx_flags("c++17"), *cxx]), *self.c_flags(name), *extra,
+            cmd = [self.tools / "bin" / "clang", *([] if src.suffix in (".c", ".m") else [*b.cxx_flags("c++17"), *cxx]), *(flags or self.c_flags(name)), *extra,
                    *(["-fobjc-arc"] if "ARC" in src.name else []), "-c", src, "-o", obj]
             step, key, rules = f"{name}-{obj.stem}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
             if not self.fresh(step, key, obj):
@@ -199,15 +200,18 @@ class Build:
         with concurrent.futures.ThreadPoolExecutor(b.JOBS) as pool:
             return list(pool.map(one, sources))
 
-    def where(self):
-        """The SDK and the compiler's own files, without the modules for Linux that the toolchain has beside them."""
+    def resources(self):
+        """The compiler's own files, without the modules for Linux that the toolchain has beside them. overlays/build.py adds API notes."""
         own = OUT / "resource"
-        own.mkdir(exist_ok=True)
+        (own / "apinotes").mkdir(parents=True, exist_ok=True)
         for name, to in (("clang", self.tools / "lib/swift/clang"), ("shims", self.shims / "swift" / "shims")):
             if not (own / name).is_symlink() or (own / name).resolve() != to.resolve():
                 (own / name).unlink(missing_ok=True)
                 (own / name).symlink_to(to)
-        return ["-sdk", b.SDK.parent, "-Isystem", b.SDK, "-resource-dir", own, "-plugin-path", self.tools / "lib/swift/host/plugins",
+        return own
+
+    def where(self):
+        return ["-sdk", b.SDK.parent, "-Isystem", b.SDK, "-resource-dir", self.resources(), "-plugin-path", self.tools / "lib/swift/host/plugins",
                 "-module-cache-path", OUT / "cache"]
 
     def available(self):
@@ -222,7 +226,7 @@ class Build:
                     out += ["-define-availability", f"StdlibDeploymentTarget {m[1]}:iOS " + ".".join(map(str, min([int(n) for n in m[2].split(".")], target)))]
         return out
 
-    def swift_command(self, module, link_name, flags=(), evolution=True, stdlib=True, single=False):
+    def swift_command(self, module, link_name, flags=(), evolution=True, stdlib=True, single=False, implicit=False):
         """What compiles one module, but for the names of its files."""
         obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
         # Not the driver: it wants a standard library for the target to be there first.
@@ -230,7 +234,7 @@ class Build:
                 *(["-parse-as-library"] if single else []),  # one file would be a program, whose globals main() sets
                 "-module-link-name", link_name, "-swift-version", "5", "-enable-objc-interop", "-library-level", "api",
                 *(["-enable-library-evolution"] if evolution else []), "-enforce-exclusivity=checked", "-suppress-warnings",
-                "-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import",
+                *([] if implicit else ["-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import"]),
                 "-disable-autolinking-runtime-compatibility-dynamic-replacements", "-runtime-compatibility-version", "none",
                 "-disable-autolinking-runtime-compatibility-concurrency", "-enable-lexical-lifetimes=false", "-enable-ossa-modules",
                 *[x for f in FEATURES for x in ("-enable-experimental-feature", f)], *self.available(), *[x for d in SWIFT_DEFINES for x in ("-D", d)],
@@ -239,10 +243,10 @@ class Build:
                 "-Xcc", "-DSWIFT_STDLIB_HAS_ENVIRON", *(["-nostdimport"] if stdlib else []), *flags,
                 "-emit-module-path", out, "-o", obj]
 
-    def swift(self, module, link_name, sources, flags=(), evolution=True, stdlib=True):
+    def swift(self, module, link_name, sources, flags=(), evolution=True, stdlib=True, implicit=False):
         """One module of Swift code: its object file; its .swiftmodule goes to MODULES."""
         obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
-        cmd = self.swift_command(module, link_name, flags, evolution, stdlib, len(sources) == 1)
+        cmd = self.swift_command(module, link_name, flags, evolution, stdlib, len(sources) == 1, implicit)
         key = digest(fetch.TAG, *cmd, *sources)
         if not self.fresh(module, key, obj, out):
             obj.parent.mkdir(parents=True, exist_ok=True)
@@ -252,12 +256,14 @@ class Build:
             self.done(module, key, rules, [out])
         return obj
 
-    def link(self, name, objects, needs=(), cxx=True):
+    def link(self, name, objects, needs=(), cxx=True, framework=None, options=()):
+        """`framework`: the one that this is, for a framework that has no side but Swift's. Apps know it by that name."""
         out = LIB / f"lib{name}.dylib"
+        path = f"/System/Library/Frameworks/{framework}.framework/{framework}" if framework else f"/usr/lib/swift/lib{name}.dylib"
         libraries = [LIB / f"lib{n}.dylib" for n in needs] + ([b.OUT / "libc++.1.dylib"] if cxx else [])
         cmd = [b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", MIN_IOS, "17.0", "-dylib", "-fixup_chains", "-undefined",
-               "dynamic_lookup", "-install_name", f"/usr/lib/swift/lib{name}.dylib", "-dead_strip", "--ignore-auto-link-option=-lobjc",
-               "--ignore-auto-link-option=-lc++", "-o", out, *objects,
+               "dynamic_lookup", "-install_name", path, "-dead_strip", "--ignore-auto-link-option=-lobjc",
+               "--ignore-auto-link-option=-lc++", "-L", LIB, *options, "-o", out, *objects,
                *libraries]
         step, key = f"link-{name}", digest(*cmd)
         if self.fresh(step, key, out):
@@ -265,6 +271,13 @@ class Build:
         self.run(*cmd)
         self.done(step, key, [*objects, *libraries], [out, *objects])
         print(f"built {out} ({out.stat().st_size >> 10} kB)")
+
+    def stub(self, framework, names, folder=STUBS):
+        """What the linker takes for a framework of the system with these names in it."""
+        quoted = ", ".join(f"'{n}'" for n in sorted(names))
+        where = f"/System/Library/Frameworks/{framework}.framework/{framework}"
+        self.write(folder / f"{framework}.framework" / f"{framework}.tbd", "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\n"
+                   f"install-name:    '{where}'\nexports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
 
     # ---- The libraries ----
     def listed(self, cmake, pattern):
@@ -357,11 +370,11 @@ class Build:
                          ["-parse-stdlib", "-strict-memory-safety", "-enable-experimental-feature", "AllowUnsafeAttribute"], stdlib=False)
         self.link("swiftDistributed", [obj, *self.native("swiftDistributed", [folder / "DistributedActor.cpp"])], ["swiftCore", "swift_Concurrency"])
 
-    def icu(self):
-        foundation.icu(self)
-
-    def foundation(self):
-        foundation.build(self)
+    def combine(self):
+        """Ours, from Apple's documentation. The names that an app is linked with are those of Combine.framework."""
+        obj = self.swift("Combine", "swiftCombine", sorted((HERE / "Combine").glob("*.swift")), stdlib=False)
+        self.link("swiftCombine", [obj], ["swiftCore", "swift_Concurrency"], cxx=False, framework="Combine")
+        self.stub("Combine", b.nm(LIB / "libswiftCombine.dylib", "--defined-only", "--extern-only"))
 
     # ---- Apps (build.py) ----
     def app(self, module, sources, out, flags=()):
@@ -388,19 +401,41 @@ class Build:
         return obj
 
 
-LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed", "foundation"]
+    def missing(self):
+        """What the libraries import and neither they nor the runner have, when the runner's own names are there (build.py frameworks)."""
+        if not (names := OUT.parent / "sdk.tbd").exists():
+            return
+        libraries = [*LIB.glob("*.dylib"), OUT.parent / "libc++.1.dylib"]
+        step, key = "missing", "1"
+        if self.fresh(step, key):
+            return
+        have = set(re.findall(r"'([^']+)'", names.read_text())).union(*(b.nm(p, "--defined-only", "--extern-only") for p in libraries))
+        lacking = {p.name: sorted(n for n in b.nm(p, "--undefined-only") - have if not n.startswith("_apx_")) for p in sorted(LIB.glob("*.dylib"))}
+        if any(lacking.values()):
+            sys.exit("swift/build.py: nothing defines what these libraries import:\n" + "\n".join(f"{n}: {' '.join(v)}" for n, v in lacking.items() if v))
+        self.done(step, key, [names, *libraries])
 
 
-def main():
-    wanted = sys.argv[1:] or LIBRARIES
+LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observation", "float", "regexbuilder", "distributed", "combine"]
+
+
+def main(wanted):
+    overlays = load(TOP / "overlays" / "build.py", "swift_overlays")
+    names = [*LIBRARIES, *overlays.config.MODULES]
+    wanted = wanted or names
     for w in wanted:
-        if w not in LIBRARIES and w != "icu":
-            sys.exit(f"swift/build.py: no library {w}; there are: {' '.join(LIBRARIES)}")
+        if w not in names:
+            sys.exit(f"swift/build.py: no library {w}; there are: {' '.join(names)}")
     build = Build()
-    for name in ["icu", *LIBRARIES]:
+    made = overlays.Overlays(build)  # before the first library is compiled, as it completes the compiler's files
+    for name in LIBRARIES:
         if name in wanted:
             getattr(build, name)()
+    for name in overlays.config.MODULES:
+        if name in wanted:
+            made.library(name)
+    build.missing()
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

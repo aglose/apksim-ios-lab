@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetches the parts of the open-source Swift project that the overlays are built from. They are not kept in this repository.
 
-  overlays/fetch.py DEST      unpacks what overlays/build.py needs (4 MB) into DEST/<version>, unless it is there already
+  overlays/fetch.py DEST      unpacks what overlays/build.py needs of older releases (3 MB) into DEST/<version>, unless it is there already
 
 Swift had the sources of Apple's overlays (what `import UIKit` adds to the Objective-C framework) until 5.4, the last ones of all
 frameworks in 5.2, and the notes that give Objective-C methods their Swift names until 4.0. All are under the Apache License 2.0 with
@@ -24,10 +24,6 @@ RELEASES = {
     "5.2.5": (["stdlib/public/Darwin/*/*"], "cc8c6a19d3f572d73e54da3d6b0d7b5b74ef0d19fed4b42bb74e11151608e7de"),
     "5.4.3": (["stdlib/public/Darwin/*/*", "stdlib/public/SwiftShims/*"],
               "2a364fc1ce895c90c3e86037509140c9fd92cd160538639b4036e09ecb86fce6"),
-    "6.2.4": (["apinotes/*.apinotes", "stdlib/public/Platform/*", "stdlib/public/Concurrency/*", "stdlib/public/Concurrency/*/*",
-               "stdlib/public/SwiftShims/swift/shims/*", "stdlib/private/OSLog/*.swift", "utils/gyb.py", "utils/gyb_*.py",
-               "utils/SwiftIntTypes.py", "utils/SwiftFloatingPointTypes.py", "utils/availability-macros.def"],
-              "4c77de94a35d79c8dd88b43fd4677d64ba947d8bb4701fc9175d66a3358e0856"),
 }
 
 

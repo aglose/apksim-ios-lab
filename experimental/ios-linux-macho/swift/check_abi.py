@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Compares what the built Swift libraries export with the lists of Apple's libraries that the Swift project keeps.
+"""Compares what the built Swift libraries export with the lists of Apple's libraries that the Swift project keeps, and Combine with ours.
 
   swift/check_abi.py [-v] [LIBRARY...]     default: every built library that has a list; -v prints the accepted differences
 
 The lists are test/abi in the release: a baseline of macOS for arm64, whose libraries are compiled from the same sources as
 iOS's, and what was added or removed since. An app may import any of these names, so one that is missing fails the check,
-unless swift/abi-accepted.txt has it with the reason. An entry there that is no longer missing fails too.
+unless swift/abi-accepted.txt has it with the reason. An entry there that is no longer missing fails too. A module written here has
+its list beside its sources: swift/<Module>/names.txt says where that is from.
 """
 import importlib.util
 import pathlib
@@ -19,6 +20,10 @@ LISTS = {"swiftCore": "stdlib", "swift_Concurrency": "concurrency", "swift_Strin
          "swift_Builtin_float": "builtin_float", "swiftRegexBuilder": "regex-builder", "swiftDistributed": "distributed"}
 
 
+def own(library):
+    return HERE / library.removeprefix("swift") / "names.txt"
+
+
 def load(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -28,7 +33,9 @@ def load(path, name):
 
 
 def expected(src, name):
-    folder = src / "test" / "abi"
+    if own(name).exists():
+        return {line for line in own(name).read_text().split("\n") if line and not line.startswith("#")}
+    folder, name = src / "test" / "abi", LISTS[name]
     names = set((folder / "Inputs/macOS/arm64" / name / "baseline").read_text().split())
     changes = (folder / "macOS/arm64" / f"{name}.swift").read_text()
     names |= set(re.findall(r"^Added: (\S+)", changes, re.M))
@@ -58,11 +65,11 @@ def main():
     build = load(HERE / "build.py", "swift_build")
     src = build.fetch.fetch(build.OUT / "from", ["swift-src"])["swift-src"]
     rules, bad = accepted(), 0
-    libraries = [a for a in args if a != "-v"] or [n for n in LISTS if (build.LIB / f"lib{n}.dylib").exists()]
+    libraries = [a for a in args if a != "-v"] or [n for n in [*LISTS, *(f"swift{p.parent.name}" for p in sorted(HERE.glob("*/names.txt")))] if (build.LIB / f"lib{n}.dylib").exists()]
     if not libraries:
         sys.exit("swift/check_abi.py: no library is built: swift/build.py")
     for library in libraries:
-        want = expected(src, LISTS[library])
+        want = expected(src, library)
         out = subprocess.run([build.b.tool("llvm-nm"), "-gjU", build.LIB / f"lib{library}.dylib"], stdout=subprocess.PIPE, text=True, check=True).stdout
         missing = want - set(out.split())
         used, known = set(), {}

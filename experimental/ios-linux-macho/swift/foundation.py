@@ -12,7 +12,6 @@ its own (CollectionsInternal), linked in as well.
 """
 import pathlib
 import re
-import struct  # noqa: F401
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -24,12 +23,17 @@ ICU_DEFINES = ["U_ATTRIBUTE_DEPRECATED=", "U_SHOW_CPLUSPLUS_API=1", "U_SHOW_INTE
                'ICU_DATA_DIR="/usr/share/icu/"', "USE_PACKAGE_DATA=1", "APPLE_ICU_CHANGES=1", "U_TIMEZONE=timezone", "U_STATIC_IMPLEMENTATION"]
 
 
+def home(b):
+    """swift/build.py, whose Build `b` is."""
+    return sys.modules[type(b).__module__]
+
+
 def icu(b):
     """ICU's objects. Its data are 200 MB of numbers in C, which the assembler takes as bytes instead."""
     folder = b.part("foundation-icu") / "icuSources"
-    data = b.gen_dir / "icu" / "icudata.bin"
+    data = home(b).GEN / "icu" / "icudata.bin"
     chunks = [folder / "common" / f"icu_packaged_main_data.{n}.inc.h" for n in range(4)]
-    key = b.digest_of(*(f"{c.name} {c.stat().st_size}" for c in chunks), "2")
+    key = home(b).digest(*(f"{c.name} {c.stat().st_size}" for c in chunks), "2")
     if not b.fresh("icu-data", key, data):
         data.parent.mkdir(parents=True, exist_ok=True)
         with data.open("wb") as out:
@@ -38,7 +42,7 @@ def icu(b):
                 body = text[text.index("DATA_CHUNK_"):]
                 out.write(bytes.fromhex("".join(re.findall(r"0x([0-9A-Fa-f]{2})\b", body))))
         b.done("icu-data", key)
-    asm = b.write(b.gen_dir / "icu" / "icudata.S", ".section __TEXT,__const\n.globl _icudt74_dat\n.private_extern _icudt74_dat\n.p2align 4\n"
+    asm = b.write(home(b).GEN / "icu" / "icudata.S", ".section __TEXT,__const\n.globl _icudt74_dat\n.private_extern _icudt74_dat\n.p2align 4\n"
                   f'_icudt74_dat:\n.incbin "{data}"\n')
     skip = {"icu_packaged_data.cpp"}
     sources = [p for d in ("common", "i18n", "io") for p in sorted((folder / d).glob("*.cpp")) if p.name not in skip]
@@ -78,9 +82,9 @@ def without(text, start, file):
 
 def sources(b):
     """The files of the module: swift-foundation's, those of the old overlay, and ours. What patches.py changes are copies."""
-    patches = b.load(OURS / "patches.py", "foundation_patches")
+    patches = home(b).load(OURS / "patches.py", "foundation_patches")
     folder, files, used = b.part("swift-foundation") / "Sources", [], set()
-    old = b.load(TOP / "overlays" / "fetch.py", "overlays_fetch").fetch(b.gen_dir.parent / "from" / "overlays", ("5.4.3",)) / "5.4.3" / "stdlib/public/Darwin/Foundation"
+    old = home(b).load(TOP / "overlays" / "fetch.py", "overlays_fetch").fetch(home(b).OUT / "from" / "overlays", ("5.4.3",)) / "5.4.3" / "stdlib/public/Darwin/Foundation"
     given = [p for d in ("FoundationEssentials", "FoundationInternationalization") for p in sorted((folder / d).rglob("*.swift")) if p.stem not in patches.NOT_USED]
     for p in given + [old / f"{n}.swift" for n in patches.OLD] + [old / "NSValue.swift.gyb"]:
         release = text = (b.gyb(p) if p.suffix == ".gyb" else p).read_text()
@@ -96,17 +100,17 @@ def sources(b):
         for start in patches.WITHOUT.get(name, []):
             text = without(text, start, name)
         if p.parent == old:
-            text = re.sub(r"^import _Swift(\w+OverlayShims)$", r"internal import _Apx\1", text, flags=re.M)
+            text = re.sub(r"^(?:@_implementationOnly )?import _Swift(\w+OverlayShims)$", r"internal import _Apx\1", text, flags=re.M)
         used.add(name)
-        files.append(p if text == release and p.suffix == ".swift" else b.write(b.gen_dir / "Foundation" / name, text))
+        files.append(p if text == release and p.suffix == ".swift" else b.write(home(b).GEN / "Foundation" / name, text))
     if missing := {*patches.PATCHES, *patches.WITHOUT} - used:
         sys.exit(f"swift/foundation.py: no file {missing}")
-    return files + sorted(OURS.glob("*.swift")) + sorted((TOP / "overlays" / "Foundation").glob("*.swift"))
+    return files + sorted(OURS.glob("*.swift"))
 
 
 def old_shims(b):
     """The headers of the old overlay's own, as modules."""
-    old, out = b.gen_dir.parent / "from" / "overlays" / "5.4.3/stdlib/public/SwiftShims", b.gen_dir / "FoundationShims"
+    old, out = home(b).OUT / "from" / "overlays" / "5.4.3/stdlib/public/SwiftShims", home(b).GEN / "FoundationShims"
     for h in old.glob("*.h"):
         b.write(out / h.name, h.read_text())
     b.write(out / "module.modulemap", "".join(f'module _Apx{n}OverlayShims [system] {{ header "{n}OverlayShims.h" }}\n'
@@ -114,12 +118,20 @@ def old_shims(b):
     return out
 
 
-def command(b):
-    """The compiler's command, without its files, and those."""
+def flags(b):
     icu, shims = b.part("foundation-icu") / "icuSources" / "include", b.part("swift-foundation") / "Sources" / "_FoundationCShims" / "include"
-    flags = ["-D", "FOUNDATION_FRAMEWORK", "-package-name", "Foundation", "-I", old_shims(b), "-import-underlying-module", "-I", icu, "-I", shims, "-I", OURS / "private",
-             "-define-availability", "FoundationPreview 6.0.2:iOS 15.0", "-define-availability", "FoundationPreview 6.1:iOS 15.0",
-             "-define-availability", "FoundationPreview 6.2:iOS 15.0", "-define-availability", "FoundationPreview:iOS 15.0", "-disable-availability-checking",
-             *(x for f in FEATURES for x in ("-enable-experimental-feature", f)), "-enable-upcoming-feature", "InferSendableFromCaptures", "-enable-bare-slash-regex"]
-    cmd = b.swift_command("Foundation", "swiftFoundation", flags, stdlib=False)
-    return [c for c in cmd if c not in ("-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import")], sources(b)
+    versions = [x for v in ("6.0.2", "6.1", "6.2", "") for x in ("-define-availability", f"FoundationPreview {v}".strip() + ":iOS 15.0")]
+    return ["-D", "FOUNDATION_FRAMEWORK", "-package-name", "Foundation", "-I", old_shims(b), "-import-underlying-module", "-I", icu, "-I", shims, "-I", OURS / "private",
+            *versions, "-disable-availability-checking", *(x for f in FEATURES for x in ("-enable-experimental-feature", f)),
+            "-enable-upcoming-feature", "InferSendableFromCaptures", "-enable-bare-slash-regex"]
+
+
+def build(b):
+    swift = home(b)
+    hidden = [*icu(b), collections(b)]
+    # Unlike the libraries below it, this one may use _Concurrency and regular expressions without saying so in each file.
+    obj = b.swift("Foundation", "swiftFoundation", sources(b), flags(b), stdlib=False, implicit=True)
+    native = ["-target", swift.TARGET, "-O2", "-g0", "-fblocks", "-fobjc-arc", "-isysroot", swift.b.SDK.parent, "-isystem", swift.b.SDK,
+              "-I", OURS / "private", "-Wall", "-Wno-unguarded-availability", "-Wno-objc-protocol-method-implementation"]
+    b.link("swiftFoundation", [obj, *b.native("Foundation", [OURS / "Support.m"], (), native), *hidden], ["swiftCore"],
+           options=["-unexported_symbol", "_$s19CollectionsInternal*"])

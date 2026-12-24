@@ -11,6 +11,8 @@ EVERYWHERE = [("_NSFileCompressionTypeIsSafeForMapping(pathFileSystemRep)", "tru
               ("internal import QuarantinePrivate\n", ""), ("internal import containermanager\n", ""), ("internal import ReflectionInternal\n", ""), ("#if canImport(ReflectionInternal)", "#if true")]
 # {file: [(text, replacement)]}; each text is there once, or as often as a third number says.
 PATCHES = {
+    # There is a header DarwinPrivate here, but without that lock.
+    "Publishers+Locking.swift": [("#if canImport(DarwinPrivate)", "#if false")],
     "String+Bridging.swift": [("extension String: CVarArg {}", "")],
     # The classes that hand these to Objective-C code hold what the superclass's own methods read, too.
     "URL_ObjC.swift": [("        self.hasPath = self.isDecomposable && (!url._parseInfo.path.isEmpty || self.hasNetLocation)\n        super.init()",
@@ -65,4 +67,5 @@ WITHOUT = {
 OLD = """Boxing CharacterSet CheckClass DispatchData+DataProtocol FileManager Foundation IndexSet Measurement Notification NSArray NSCoder NSData+DataProtocol
 NSDate NSDictionary NSError NSExpression NSFastEnumeration NSGeometry NSIndexSet NSItemProvider NSNumber NSObject NSOrderedCollectionDifference NSPredicate
 NSRange NSSet NSSortDescriptor NSString NSStringAPI NSTextCheckingResult NSUndoManager NSURL PersonNameComponents Progress
-ReferenceConvertible Scanner String URLCache URLRequest URLSession""".split()
+ReferenceConvertible Scanner String URLCache URLRequest URLSession CombineTypealiases Publishers+KeyValueObserving Publishers+Locking
+Publishers+NotificationCenter Publishers+Timer Publishers+URLSession Schedulers+OperationQueue Schedulers+RunLoop""".split()

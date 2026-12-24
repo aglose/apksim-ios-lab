@@ -252,7 +252,8 @@ class App:
 
     def expect(self, ok, what):
         if not ok:
-            self.keep("failed")
+            if not self.exits:
+                self.keep("failed")
             raise Failure(what)
 
     # ---- Pixels ----

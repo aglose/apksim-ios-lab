@@ -25,6 +25,10 @@ class Server:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                self.do_GET()
+
             def log_message(self, *a):
                 pass
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
