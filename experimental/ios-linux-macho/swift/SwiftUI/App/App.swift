@@ -30,12 +30,12 @@ class _ApxAppRunner {
 
   func show(in window: UIWindow) {
     guard let part = windows.first else { _apxGap("an app without a WindowGroup"); return }
-    let c = _ApxWindowController(rootView: part.content(), environment: environment)
+    let c = _ApxWindowController(rootView: part.content(), environment: part.context.environment)
     controllers.append(c)
     window.rootViewController = c
     window.makeKeyAndVisible()
   }
-  func contentChanged() { if let part = windows.first { for c in controllers { c.show(part.content(), environment) } } }
+  func contentChanged() { if let part = windows.first { for c in controllers { c.show(part.content(), part.context.environment) } } }
   func open(_ url: URL) { for c in controllers { c.host?.visit { ($0 as? _ApxEventNode)?.open?(url) } } }
   func `continue`(_ a: NSUserActivity) { for c in controllers { c.host?.visit { if let n = $0 as? _ApxEventNode, n.activity == a.activityType { n.go?(a) } } } }
 }
