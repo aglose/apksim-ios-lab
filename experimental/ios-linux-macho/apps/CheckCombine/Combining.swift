@@ -56,6 +56,21 @@ func combining() {
   few.subscription?.request(.max(1))
   c.send(3)
   expect(few.said(), "(3, 0)")
+  // What the subscriber sends from inside is in the next tuple, and makes none itself, or this would not end.
+  let state = CurrentValueSubject<Int, Never>(0), nudge = PassthroughSubject<Int, Never>()
+  var told: [String] = []
+  let nudging = state.combineLatest(nudge).sink { told.append("\($0)"); if told.count < 50 { nudge.send($0.1 + 1) } }
+  nudge.send(1)
+  expect(told.joined(separator: " "), "(0, 1)")
+  state.send(5)
+  expect(told.joined(separator: " "), "(0, 1) (5, 2)")
+  nudging.cancel()
+  // What comes because the subscriber asks from inside is an answer.
+  let asking = stream(1).combineLatest(stream(1, 2, 3)).probe(.none)
+  asking.onValue = { _ in asking.subscription?.request(.max(1)) }
+  asking.subscription?.request(.max(1))
+  expect(asking.said(), "subscribed (1, 1) (1, 2) (1, 3) finished")
+  expect(stream(1).combineLatest(stream(1, 2, 3)).probe(.max(1), more: .max(1)).said(), "subscribed (1, 1) (1, 2) (1, 3) finished")
 
   // Zip, as in the documentation
   let f = Ints(), g = PassthroughSubject<String, Trouble>()

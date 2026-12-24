@@ -533,6 +533,8 @@ extension Publisher where Output: Publisher, Output.Failure == Never {
 /// Has a place for each publisher and makes a tuple of them.
 private class Joining<Downstream: Subscriber>: Junction<Downstream> {
   private var asked = Subscribers.Demand.none
+  /// Publishers are being asked for more: what they say meanwhile answers that.
+  final var requests = 0
   final override func due(_ index: Int) -> Subscribers.Demand { asked }
 
   final func join<P: Publisher>(_ index: Int, _ publisher: P) where P.Failure == Downstream.Failure {
@@ -557,9 +559,13 @@ private class Joining<Downstream: Subscriber>: Junction<Downstream> {
 
   final override func asked(_ demand: Subscribers.Demand) {
     asked += demand
+    requests += 1
     let all = sources.subscriptions
     unlock()
     for subscription in all { subscription.request(demand) }
+    lock()
+    requests -= 1
+    unlock()
   }
 }
 private final class LatestJoining<Downstream: Subscriber>: Joining<Downstream> {
@@ -574,6 +580,10 @@ private final class LatestJoining<Downstream: Subscriber>: Joining<Downstream> {
   override func take(_ index: Int, _ value: Any) {
     if values[index] == nil { missing -= 1 }
     values[index] = .some(value)
+    // What the subscriber sends while it is told a tuple is in the next one and makes none itself: Apple's loses a last value that comes
+    // while the subscriber is busy (forums.swift.org/t/39226), and apps send to one of the publishers from the sink, which would not end.
+    // UNDOCUMENTED. Here only for the same thread: a value of another one is told when the subscriber is done.
+    if isInside, requests == 0 { return }
     if missing == 0, demand > 0 { push(make(values)) }
   }
   override func finished(_ index: Int) { if sources.active == 0 { push(completion: .finished) } }

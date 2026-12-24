@@ -229,7 +229,7 @@ class Hub<Downstream: Subscriber>: Pipe<Downstream.Input, Downstream.Failure>, C
   private let mutex = Lock()
   private var downstream: Downstream?
   private var events = Queue<Event>()
-  private var owner: UInt = 0, depth = 0, isStarted = false
+  private var owner: UInt = 0, depth = 0, isStarted = false, isTelling = false
   /// How many more values the subscriber takes. push(_:) counts down.
   final var demand = Subscribers.Demand.none
   let name: String
@@ -243,6 +243,8 @@ class Hub<Downstream: Subscriber>: Pipe<Downstream.Input, Downstream.Failure>, C
 
   final func lock() { mutex.lock() }
   final func unlock() { mutex.unlock() }
+  /// With the lock held: is the subscriber being told a value by this very thread? What comes now comes from inside it.
+  final var isInside: Bool { isTelling && owner == currentThread }
   /// With the lock held: is anybody listening?
   final var isOpen: Bool { downstream != nil }
 
@@ -289,9 +291,12 @@ class Hub<Downstream: Subscriber>: Pipe<Downstream.Input, Downstream.Failure>, C
     while let downstream, let event = events.popFirst() {
       switch event {
       case .value(let value):
+        let wasTelling = isTelling
+        isTelling = true
         mutex.unlock()
         let more = downstream.receive(value)
         mutex.lock()
+        isTelling = wasTelling
         if more > 0, isOpen {
           demand += more
           asked(more)
