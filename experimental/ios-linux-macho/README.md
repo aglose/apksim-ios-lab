@@ -123,8 +123,9 @@ Objective-C, and the unit of the clock that timers use.
   marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
   and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
   Of the fixtures from Xcode 16.4 and 26.3, HelloUI and Counter pass. Lists, forms, navigation, tabs, sheets, most controls, drawn shapes, gestures
-  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger reaches a frame with gaps in
-  `@FetchRequest` and navigation. Notebook still needs `_SwiftData_SwiftUI` for its scene container and `@Query`.
+  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger and Notebook need them for their
+  screens; their data side is checked by `apps/CheckUIData`, which shows the same in plain stacks: `@AppStorage`, `@SceneStorage`, `@FetchRequest`,
+  `@SectionedFetchRequest` and `@Query` with changes from other contexts, threads and `UserDefaults`, and after a relaunch.
   CheckLedger and CheckSwiftDataModel exercise their storage paths independently of the views. **No published SwiftUI app shows its interface
   yet**: of twelve open apps, unmodified, one (in UIKit) shows its first screen, two stay up with an empty window, eight end with 134 and one was
   not run; `swift/SwiftUI/DESIGN.md`, section 8, has each. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
@@ -195,7 +196,7 @@ The Objective-C checks need no Swift libraries.
 - **[Core Data](frameworks/System/CoreData/README.md)** supports a model made in code or the basic entity, attribute and relationship records in a compiled
   `.mom` or `.momd`. CheckCoreData's Inventory model and its compiled copy are in the app. Each context has its own
   objects, faults and pending changes. A child saves into its parent. Contexts can merge changes from other saves.
-  For `@FetchRequest`, observe `NSManagedObjectContextObjectsDidChangeNotification` on the context and refetch.
+  `@FetchRequest` observes `NSManagedObjectContextObjectsDidChangeNotification` on the context and fetches again.
   Values send Combine's `objectWillChange` before mutation. Context notifications coalesce until save, merge,
   `processPendingChanges` or the next turn on the context queue. A merge delivers changes before returning.
   A child sees no transient state from its parent. Its saves transfer only edited transient values, including
@@ -247,6 +248,8 @@ The Objective-C checks need no Swift libraries.
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
   A price style carries its currency and locale. There is no signature validation or receipt generation.
+- **[The modules between SwiftUI and another framework](overlays/SwiftUIBridges.md)** (`_SwiftData_SwiftUI` and eight more) come with the two
+  imports, as in Xcode. CheckUIData covers SwiftData's and the fixture CheckUIBridges the others.
 - **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
   running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
   CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island

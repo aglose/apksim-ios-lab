@@ -68,7 +68,6 @@ private enum _ApxKey_contentTransition: EnvironmentKey { static var defaultValue
 private enum _ApxKey__buttonBorderShape: EnvironmentKey { static var defaultValue: ButtonBorderShape { ButtonBorderShape(_apx: _ApxToken("automatic")) } }
 private enum _ApxKey_listSectionSpacing: EnvironmentKey { static var defaultValue: ListSectionSpacing? { nil } }
 private enum _ApxKey_symbolRenderingMode: EnvironmentKey { static var defaultValue: SymbolRenderingMode? { nil } }
-private enum _ApxKey_managedObjectContext: EnvironmentKey { static var defaultValue: NSManagedObjectContext { NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType) } }
 private enum _ApxKey_menuIndicatorVisibility: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum _ApxKey_accessibilityReduceMotion: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_defaultMinListHeaderHeight: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
@@ -91,7 +90,6 @@ extension EnvironmentValues {
     public var _buttonBorderShape: ButtonBorderShape { get { self[_ApxKey__buttonBorderShape.self] } set { _apxUnread("_buttonBorderShape", newValue, _ApxKey__buttonBorderShape.defaultValue); self[_ApxKey__buttonBorderShape.self] = newValue } }
     public var listSectionSpacing: ListSectionSpacing? { get { self[_ApxKey_listSectionSpacing.self] } set { _apxUnread("listSectionSpacing", newValue, _ApxKey_listSectionSpacing.defaultValue); self[_ApxKey_listSectionSpacing.self] = newValue } }
     public var symbolRenderingMode: SymbolRenderingMode? { get { self[_ApxKey_symbolRenderingMode.self] } set { _apxUnread("symbolRenderingMode", newValue, _ApxKey_symbolRenderingMode.defaultValue); self[_ApxKey_symbolRenderingMode.self] = newValue } }
-    public var managedObjectContext: NSManagedObjectContext { get { self[_ApxKey_managedObjectContext.self] } set { self[_ApxKey_managedObjectContext.self] = newValue } }
     public var menuIndicatorVisibility: Visibility { get { self[_ApxKey_menuIndicatorVisibility.self] } set { _apxUnread("menuIndicatorVisibility", newValue, _ApxKey_menuIndicatorVisibility.defaultValue); self[_ApxKey_menuIndicatorVisibility.self] = newValue } }
     public internal(set) var accessibilityReduceMotion: Bool { get { self[_ApxKey_accessibilityReduceMotion.self] } set { self[_ApxKey_accessibilityReduceMotion.self] = newValue } }
     public var defaultMinListHeaderHeight: CGFloat? { get { self[_ApxKey_defaultMinListHeaderHeight.self] } set { _apxUnread("defaultMinListHeaderHeight", newValue, _ApxKey_defaultMinListHeaderHeight.defaultValue); self[_ApxKey_defaultMinListHeaderHeight.self] = newValue } }

@@ -76,6 +76,8 @@ typedef NS_ENUM(NSInteger, PKPaymentButtonStyle) { PKPaymentButtonStyleWhite, PK
 @property(nonatomic, strong, nullable) PKRecurringPaymentRequest *recurringPaymentRequest;
 @end
 
+@interface PKPayment : NSObject  // what somebody authorized: nobody can here
+@end
 @interface PKPaymentAuthorizationResult : NSObject
 @property(nonatomic) PKPaymentAuthorizationStatus status;
 @property(nonatomic, copy, nullable) NSArray<NSError *> *errors;

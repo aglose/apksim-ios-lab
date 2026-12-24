@@ -280,6 +280,7 @@ static NSError *cannotOpen(void) {
 
 @implementation AVPlayerViewController {
   UIView *_overlay;
+  UIButton *_close;
 }
 - (instancetype)initWithNibName:(NSString *)name bundle:(NSBundle *)bundle {
   if ((self = [super initWithNibName:nil bundle:nil])) {
@@ -312,6 +313,11 @@ static NSError *cannotOpen(void) {
   close.frame = CGRectMake(16, 60, 30, 30);
   [close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:close];
+  _close = close;
+}
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  _close.hidden = self.parentViewController || !self.presentingViewController;  // embedded there is nothing to close
 }
 - (void)close {
   [_player pause];

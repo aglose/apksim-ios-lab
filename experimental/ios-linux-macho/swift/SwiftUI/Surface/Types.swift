@@ -148,80 +148,6 @@ public struct FocusedValues { var values: [ObjectIdentifier: Any] = [:] }
 }
 @usableFromInline final class _ApxTransaction { var animation: Animation?, disablesAnimations = false, isContinuous = false; init() {} }
 
-// MARK: Data (8)
-
-@frozen @propertyWrapper public struct AppStorage<Value>: DynamicProperty {  // LAYOUT: probed
-    @usableFromInline var _apx: _ApxStored<Value>
-    public var wrappedValue: Value { get { _apxGap("AppStorage.wrappedValue"); return _apx.now } nonmutating set { _apxGap("AppStorage.wrappedValue ="); _apx.now = newValue } }
-    public var projectedValue: Binding<Value> { Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 }) }
-}
-@frozen @propertyWrapper public struct SceneStorage<Value>: DynamicProperty {
-    // LAYOUT: probed. Two words of which the second is a reference, twice, the value, and two references; which of them is what is ours.
-    @usableFromInline var _key: String
-    @usableFromInline var _domain = ""
-    @usableFromInline var _value: Value
-    @usableFromInline var _apx: _ApxStored<Value>?
-    @usableFromInline var _more: AnyLocation<Value>?
-    init(_ key: String, _ value: Value) { _key = key; _value = value; _apx = _ApxStored(key, value) }
-    public var wrappedValue: Value { get { _apxGap("SceneStorage.wrappedValue"); return _apx?.now ?? _value } nonmutating set { _apxGap("SceneStorage.wrappedValue ="); _apx?.now = newValue } }
-    public var projectedValue: Binding<Value> { Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 }) }
-}
-@usableFromInline final class _ApxStored<Value> { let key: String, first: Value, store: UserDefaults?; var now: Value; init(_ key: String, _ first: Value, _ store: UserDefaults? = nil) { self.key = key; self.first = first; self.store = store; now = first } }
-extension AppStorage {
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { _apx = _ApxStored(key, wrappedValue, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { _apx = _ApxStored(key, wrappedValue, store) }
-}
-extension AppStorage where Value: ExpressibleByNilLiteral {
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { _apx = _ApxStored(key, nil, store) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { _apx = _ApxStored(key, nil, store) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { _apx = _ApxStored(key, nil, store) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { _apx = _ApxStored(key, nil, store) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == URL? { _apx = _ApxStored(key, nil, store) }
-    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? { _apx = _ApxStored(key, nil, store) }
-    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == String { _apx = _ApxStored(key, nil, store) }
-    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { _apx = _ApxStored(key, nil, store) }
-}
-extension SceneStorage where Value: ExpressibleByNilLiteral {
-    public init(_ key: String) where Value == Bool? { self.init(key, nil) }
-    public init(_ key: String) where Value == Int? { self.init(key, nil) }
-    public init(_ key: String) where Value == Double? { self.init(key, nil) }
-    public init(_ key: String) where Value == String? { self.init(key, nil) }
-    public init(_ key: String) where Value == URL? { self.init(key, nil) }
-    public init(_ key: String) where Value == Data? { self.init(key, nil) }
-    public init<R: RawRepresentable>(_ key: String) where Value == R?, R.RawValue == String { self.init(key, nil) }
-    public init<R: RawRepresentable>(_ key: String) where Value == R?, R.RawValue == Int { self.init(key, nil) }
-}
-extension SceneStorage {
-    public init(wrappedValue: Value, _ key: String) where Value == Bool { self.init(key, wrappedValue) }
-    public init(wrappedValue: Value, _ key: String) where Value == Int { self.init(key, wrappedValue) }
-    public init(wrappedValue: Value, _ key: String) where Value == Double { self.init(key, wrappedValue) }
-    public init(wrappedValue: Value, _ key: String) where Value == String { self.init(key, wrappedValue) }
-}
-@propertyWrapper public struct FetchRequest<Result: NSFetchRequestResult>: DynamicProperty {
-    var request: NSFetchRequest<Result>?, animation: Animation?
-    public init(fetchRequest: NSFetchRequest<Result>, animation: Animation? = nil) { request = fetchRequest; self.animation = animation }
-    public var wrappedValue: FetchedResults<Result> { _apxGap("FetchRequest.wrappedValue"); return FetchedResults() }
-    public var projectedValue: Binding<Configuration> { _apxStop("FetchRequest.projectedValue") }
-    public struct Configuration { public var nsSortDescriptors: [NSSortDescriptor]; public var nsPredicate: NSPredicate? }
-}
-public struct FetchedResults<Result: NSFetchRequestResult>: RandomAccessCollection {
-    var results: [Result] = []
-    public var startIndex: Int { 0 }
-    public var endIndex: Int { results.count }
-    public subscript(position: Int) -> Result { results[position] }
-}
-@propertyWrapper public struct SectionedFetchRequest<SectionIdentifier: Hashable, Result: NSFetchRequestResult>: DynamicProperty {
-    public init(fetchRequest: NSFetchRequest<Result>, sectionIdentifier: KeyPath<Result, SectionIdentifier>, animation: Animation? = nil) {}
-    public var wrappedValue: SectionedFetchResults<SectionIdentifier, Result> { _apxGap("SectionedFetchRequest.wrappedValue"); return SectionedFetchResults() }
-}
-public struct SectionedFetchResults<SectionIdentifier: Hashable, Result: NSFetchRequestResult> {}
-
 // MARK: Modifiers
 
 @frozen public struct _AnchorWritingModifier<AnchorValue, Key: PreferenceKey>: ViewModifier { public typealias Body = Never; public var anchor: Anchor<AnchorValue>.Source; public var transform: (Anchor<AnchorValue>) -> Key.Value; @inlinable public init(anchor: Anchor<AnchorValue>.Source, transform: @escaping (Anchor<AnchorValue>) -> Key.Value) { self.anchor = anchor; self.transform = transform } }  // LAYOUT: guess
@@ -439,7 +365,7 @@ public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewMo
 @frozen public struct _MaskEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var mask: Mask; @inlinable public init(mask: Mask) { self.mask = mask } }  // LAYOUT: probed
 @frozen public struct _MaskAlignmentEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var alignment: Alignment; public var mask: Mask; @inlinable public init(alignment: Alignment, @ViewBuilder mask: () -> Mask) { self.alignment = alignment; self.mask = mask() } }  // LAYOUT: probed
 @frozen public struct _ContentShapeModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; @inlinable public init(shape: ContentShape, eoFill: Bool = false) { self.shape = shape; self.eoFill = eoFill } }  // LAYOUT: probed
-@frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; public var kind: ContentShapeKinds }  // LAYOUT: guess. Probed is that `kind` is the last; which of the others is the first an empty shape does not tell.
+@frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; public var kind: ContentShapeKinds }  // LAYOUT: probed
 public struct ContentShapeKinds: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = ContentShapeKinds(rawValue: 1), dragPreview = ContentShapeKinds(rawValue: 2), contextMenuPreview = ContentShapeKinds(rawValue: 4), hoverEffect = ContentShapeKinds(rawValue: 8), accessibility = ContentShapeKinds(rawValue: 16) }
 @frozen public struct _OpacityEffect: ViewModifier { public typealias Body = Never; public var opacity: Double; @inlinable public init(opacity: Double) { self.opacity = opacity } }  // LAYOUT: probed
 @frozen public struct _ScaleEffect: ViewModifier { public typealias Body = Never; public var scale: CGSize; public var anchor: UnitPoint; @inlinable public init(scale: CGSize, anchor: UnitPoint = .center) { self.scale = scale; self.anchor = anchor } }  // LAYOUT: probed
@@ -496,7 +422,7 @@ public struct DatePickerStyleConfiguration { public struct Label: View { public 
 public struct DisclosureGroupStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; public let content: Content; @Binding public var isExpanded: Bool }
 public struct EditButton: View { public typealias Body = Never; public init() {} }
 public struct PasteButton: View { public typealias Body = Never }
-@frozen public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: View { public typealias Body = Never; var label: Label; var description: Description; var actions: Actions; public init(@ViewBuilder label: () -> Label, @ViewBuilder description: () -> Description = { EmptyView() }, @ViewBuilder actions: () -> Actions = { EmptyView() }) { self.label = label(); self.description = description(); self.actions = actions() } }  // LAYOUT: guess
+@frozen public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: View { public typealias Body = Never; var label: Label; var description: Description; var actions: Actions; public init(@ViewBuilder label: () -> Label, @ViewBuilder description: () -> Description = { EmptyView() }, @ViewBuilder actions: () -> Actions = { EmptyView() }) { self.label = label(); self.description = description(); self.actions = actions() } }  // LAYOUT: probed
 public struct SearchUnavailableContent { public struct Label: View { public typealias Body = Never; var text: String? }; public struct Description: View { public typealias Body = Never; var text: String? }; public struct Actions: View { public typealias Body = Never } }
 public struct DatePickerComponents: OptionSet { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let hourAndMinute = DatePickerComponents(rawValue: 1), date = DatePickerComponents(rawValue: 2) }
 public enum EditMode: Hashable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
