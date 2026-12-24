@@ -1,15 +1,16 @@
 # iOS apps on Linux
 
-Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift with UIKit in an ordinary Linux container: no Mac,
+Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift, with UIKit or SwiftUI, in an ordinary Linux container: no Mac,
 no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
 channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
-**What it does not run:** App Store builds (encrypted) and simulator builds (x86_64 or `iphonesimulator`). Each is refused at start with a
-sentence that says so and what to use instead: the `uikitmac` and `coresim` backends on a Mac (docs/ios.md). An app that needs a Swift
-library which is not there yet starts, and ends with the name of the first thing of it that it uses ("Swift" below). OpenGL ES, Metal, WebKit pages, maps and video are not there
-either; see "Gaps".
+**What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
+`iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
+with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
+that it uses ("Swift" below). OpenGL ES, Metal, web sockets and video are not there either, a web view shows only the text of a page and a
+map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
-It is an experiment in the lab repository. UIKit here is written from its public behaviour, so a passing test says that
+It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
 the app's own logic works with it, not that a screen is pixel for pixel what a phone shows.
 
 ## Use
@@ -145,7 +146,7 @@ Objective-C, and the unit of the clock that timers use.
   an app at start would say it sooner, but would also stop those that need the library for one screen only.
 - **Work on it.** `python3 build.py` builds everything in the order needed; `python3 swift/build.py [LIBRARY...]` only Swift's libraries
   (`UIKit` and the others of `overlays/modules.py` are names too), and the end of it is an error when one of them imports what neither they nor
-  the frameworks have. The apps of `swift/fixtures/` whose views are all there (`UI_READY` in `build.py`) or that need no SwiftUI, Combine or Core Data are built with those of `apps/`; others, such as LayoutProbe, by name. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
+  the frameworks have. The apps of `swift/fixtures/` whose views are all there (`UI_READY` in `build.py`) or that need no SwiftUI, SwiftData or Core Data are built with those of `apps/`; others, such as LayoutProbe, by name. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
   (`toolchain/`) and the sources (`swift-src/`, `string-processing/`) already. A test app's `.swift` files need no more than being there;
   `build.py --help` has the files that change how.
 
@@ -204,7 +205,7 @@ The Objective-C checks need no Swift libraries.
   To-many setters maintain inverses for sets and ordered sets. Indexed replacements accept the documented KVC
   order and the reversed arguments needed by a macOS Core Data test. The runner applies bulk replacements together,
   allowing swaps. The macOS test did not reliably swap existing members.
-  A single in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
+  An in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
   Contexts and containers that save different objects do not disturb each other. Two saves of one object are a
   conflict for the merge policy. The runner supports adding fields with defaults and renaming attributes.
   Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
@@ -282,6 +283,8 @@ python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run    
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
+python3 swift/check_swiftui.py        # the names that apps import of SwiftUI; tests/layouts.py compares its layouts with Xcode's
+SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on Linux itself, without the runner
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,
                                       # and each header compiles alone
 ```

@@ -103,7 +103,7 @@ Save the moments before a bug in an <code>.apkrec</code> file. Inspect taps, log
 - [Record HTTP traffic](https://apksim.dev/latest/network/) to HAR, replay it offline or simulate latency and packet loss.
 - [Crawl an APK](https://apksim.dev/latest/crawl/) to map screens, compare builds and find regressions.
 - Script [BLE peripherals, Health Connect data and multi-device scenes](https://apksim.dev/latest/agents-ble-scenes/) or embed [shared display surfaces](https://apksim.dev/latest/shared-surfaces/) in a Mac app.
-- Run [iOS apps on macOS](docs/ios.md) (`.app`, `.app.zip`, and unencrypted `arm64` `.ipa` bundles via diet headless CoreSimulator or Apple Silicon UIKitForMac) with the same control port, `apksim compat`, `apksim serve`/`beam`, network proxy, and `apksim mcp` workflows.
+- Run [iOS apps on macOS](docs/ios.md) (`.app`, `.app.zip`, and unencrypted `arm64` `.ipa` bundles via diet headless CoreSimulator or Apple Silicon UIKitForMac) with the same control port, `apksim compat`, `apksim serve`/`beam`, network proxy, and `apksim mcp` workflows. An experimental runner takes unencrypted `arm64` builds [on Linux](docs/ios.md#ios-apps-on-linux-experimental).
 
 See the [full feature list](https://apksim.dev/latest/features/) and [configuration reference](https://apksim.dev/latest/configuration-reference/).
 
@@ -158,7 +158,7 @@ Use a real device for release verification. Check the [compatibility guide](http
 - Each app has [one process](https://apksim.dev/latest/limitations/#one-process-per-app). Activities, services and receivers share statics and native libraries even when declared with `android:process`. Providers declared in a separate process are skipped.
 - Native libraries must match the host ABI. On Apple Silicon, use `arm64-v8a` and generally 16 KB page alignment.
 - Split APKs can run from a `.apks`, `.xapk` or `.apkm` archive or a folder of APKs. Isolated splits and on-demand delivery are unsupported.
-- iOS app execution ([docs/ios.md](docs/ios.md)) needs macOS for most apps (Xcode Simulator runtime for `iphonesimulator` builds; Apple Silicon macOS for unencrypted `arm64` `.ipa` builds). FairPlay-encrypted App Store `.ipa` files are unsupported. Linux hosts can inspect iOS bundles with `apksim compat` and serve them to Mac visitors via `apksim beam`. An experimental runner executes unencrypted Objective-C/UIKit builds in a Linux container.
+- iOS app execution ([docs/ios.md](docs/ios.md)) needs macOS for most apps (Xcode Simulator runtime for `iphonesimulator` builds; Apple Silicon macOS for unencrypted `arm64` `.ipa` builds). FairPlay-encrypted App Store `.ipa` files are unsupported. Linux hosts can inspect iOS bundles with `apksim compat` and serve them to Mac visitors via `apksim beam`. An experimental runner executes unencrypted `arm64` device builds in Objective-C or Swift, with UIKit or SwiftUI, in a Linux container; it has no Metal or OpenGL ES, and its pictures are not a phone's to the pixel.
 
 ## Contributing
 

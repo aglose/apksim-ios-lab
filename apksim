@@ -1058,9 +1058,9 @@ if [[ -n "$IOS_TARGET" ]]; then
   fi
   if [[ "$OS" != Darwin ]]; then
     cat >&2 <<EOF
-[apksim] iOS apps (.ipa, .app, .app.zip) cannot execute natively on $OS.
+[apksim] iOS apps (.ipa, .app, .app.zip) need a Mac, or a runner named in APKSIM_IOS_RUNNER on $OS.
 [apksim]   - Run locally on macOS (CoreSimulator for simulator builds; Apple Silicon macOS for unencrypted arm64 .ipa).
-[apksim]   - Objective-C apps on arm64 Linux: APKSIM_IOS_RUNNER=.../apksim-ios-linux (experimental/ios-linux-macho/README.md).
+[apksim]   - Unencrypted arm64 device builds on arm64 Linux (experimental): APKSIM_IOS_RUNNER=.../apksim-ios-linux (experimental/ios-linux-macho/README.md).
 [apksim]   - Inspect compatibility on Linux: apksim compat "$IOS_TARGET"
 [apksim]   - Stream from Linux to a Mac browser: run 'apksim serve' here and 'apksim beam' on macOS.
 EOF

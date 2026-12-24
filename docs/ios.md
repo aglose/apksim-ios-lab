@@ -11,8 +11,8 @@ apksim compat MyApp.ipa
 ```
 
 iOS apps run on macOS. On Linux, `apksim compat` inspects iOS bundles, `apksim serve` can catalog and upload iOS
-builds so macOS visitors run them locally via `apksim beam`, and an experimental runner executes one kind of app:
-unencrypted `arm64` builds written in Objective-C with UIKit ([below](#objective-c-apps-on-linux-experimental)).
+builds so macOS visitors run them locally via `apksim beam`, and an experimental runner executes
+unencrypted `arm64` device builds, in Objective-C or Swift, with UIKit or SwiftUI ([below](#ios-apps-on-linux-experimental)).
 
 ## Two macOS backends
 
@@ -110,7 +110,8 @@ apksim serve --apps ./builds --allow-beam
   controls (`adb shell`, 3-button Android navigation bar) and showing iOS controls (Home, Face ID / Touch ID
   match/nomatch, Dark/Light appearance, Rotate, Deep Link, Locale, Location, Network conditions, Share, and
   Compare).
-- **Linux server → Mac Beam flow:** A Linux `apksim serve` host (such as a CI preview server or Cloud Run) can
+- **Linux server → Mac Beam flow:** A Linux `apksim serve` host (such as a CI preview server or Cloud Run) without the
+  [Linux runner](#ios-apps-on-linux-experimental) can
   still catalog, upload, and share iOS builds. Its API marks iOS entries with `"serverSupported": false` and
   `"beamSupported": true`, and the browser guides Mac visitors to launch the build locally with `apksim beam`
   (**"Run on this Mac"**).
@@ -160,11 +161,12 @@ runtime, so existing tools work unchanged:
   `drive.py`, `ctl.py`, `mcp.py`, and `apksim serve` stack against synthetic `.ipa` / `.app.zip` / `.app`
   fixtures (`scripts/ios-e2e-check.py` and `scripts/ios-compat-check.py`).
 
-## Objective-C apps on Linux (experimental)
+## iOS apps on Linux (experimental)
 
 `experimental/ios-linux-macho` runs an unencrypted `arm64` `.ipa` in an ordinary Linux container, without a Mac, a
 virtual machine or anything of Apple's: it loads the app's own machine code and gives it an Objective-C runtime,
-Foundation, UIKit and smaller frameworks written for apksim. It is made for CI. The control protocol is the same, so
+Foundation, UIKit, SwiftUI and smaller frameworks written for apksim, and Swift's own libraries. On an x86_64 machine the
+image runs under QEMU, several times slower. It is made for CI. The control protocol is the same, so
 every tool here works with it:
 
 ```bash
@@ -178,10 +180,16 @@ apksim serve --apps ./builds
 ```
 
 - **Swift:** the language's own libraries (`libswiftCore`, concurrency, regular expressions and so on) are there, compiled from
-  the open-source release that Apple's come from, and so is Swift's side of UIKit, Dispatch, os and others. An app that needs a
-  Swift library or framework which is not there starts, and ends with exit 134 and the name of the first thing of it that it uses.
-- **Refused at start, with the reason:** encrypted App Store builds, simulator builds.
-- **Not there:** OpenGL ES, Metal, WebKit pages, maps, video. The first use of anything missing is logged as
+  the open-source release that Apple's come from, and so are Foundation, Combine and Swift's side of UIKit, Dispatch, os and others.
+  An app that needs a Swift library or framework which is not there starts, and ends with exit 134 and the name of the first
+  thing of it that it uses.
+- **SwiftUI** is written from Apple's documentation. The test apps that Xcode 16.4, 26.3 and 27.2 build for iOS 15 and 17 pass their
+  checks. Of twelve published apps seven show their interface and were used on a few pages. Not there are `DocumentGroup` and
+  modifiers such as `focusScope`, `copyable`, `glassEffectID` and `writingToolsBehavior`; the
+  [design](../experimental/ios-linux-macho/swift/SwiftUI/DESIGN.md#8-how-far-it-is) has the list and what became of each app.
+- **Refused at start, with the reason:** encrypted App Store builds, simulator builds, apps built with the C++ library of iOS 6.
+- **Not there:** OpenGL ES, Metal (the one Flutter app tried ended for want of it), web sockets, video. A web view shows only the text of a page, a map
+  only what the app puts on it. Widgets, Live Activities and Siri never run. The first use of anything missing is logged as
   `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
   the app.
 - UIKit is imitated from its documented behaviour, and the font is Inter, not San Francisco: compare screenshots with
@@ -191,11 +199,11 @@ Its [README](../experimental/ios-linux-macho/README.md) has the options, exit st
 
 ## Limitations
 
-- **macOS for most apps:** neither CoreSimulator nor UIKitForMac runs on Linux, and the Linux runner above takes
-  Objective-C apps, and Swift apps as far as their frameworks' Swift sides are there. Linux hosts can also run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam`
+- **macOS for most apps:** neither CoreSimulator nor UIKitForMac runs on Linux, and the Linux runner above is
+  an experiment that lacks what is named there. Linux hosts can also run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam`
   clients, and run protocol tests against `scripts/ios_mock_runner.py`.
 - **No FairPlay-encrypted App Store `.ipa` files:** Binaries with `LC_ENCRYPTION_INFO(_64)` `cryptid != 0`
-  cannot be decrypted or re-signed and are rejected by `apksim compat` and both runners.
+  cannot be decrypted or re-signed and are rejected by `apksim compat` and every runner.
 - **UIKitForMac scope:** Requires Apple Silicon (`arm64`) macOS and an unencrypted `arm64` `iphoneos` binary.
   Apps relying on restricted Apple entitlements (push notifications, iCloud/CloudKit, App Groups tied to a
   provisioning profile, or hardware-only frameworks such as ARKit/CarPlay) may fail or degrade after
