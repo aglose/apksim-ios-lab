@@ -21,7 +21,7 @@ extension Scene {
       n.children = [Body._apxPart(_apxTracking(n.slots) { s.body }, n.children.first, n.context)]
     }
     n.run()
-    n.changed = { [unowned n] in n.run(); n.context.host.updated?() }
+    n.changed = { [unowned n] in n.run() }
     return n
   }
 }

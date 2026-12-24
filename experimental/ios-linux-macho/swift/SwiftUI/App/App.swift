@@ -1,6 +1,7 @@
 // App: how one starts. The delegate of UIKit is ours, and hands on to the app's own (`UIApplicationDelegateAdaptor`) what it answers to.
 #if canImport(UIKit)
 import CoreGraphics
+import Combine
 import Foundation
 import UIKit
 
@@ -54,6 +55,7 @@ final class _ApxAppTree<A: App>: _ApxAppRunner {
     super.init()
     root = _ApxPartNode(_ApxContext(environment: environment, host: host))
     root.changed = { [unowned self] in self.run() }
+    host.updated = { [unowned self] in self.contentChanged() }   // after each turn: only state of the app or of a scene makes one
     environment.scenePhase = phase
     run()
   }
@@ -62,9 +64,8 @@ final class _ApxAppTree<A: App>: _ApxAppRunner {
     root.context.environment = environment; root.slots.context.environment = environment
     _apxAttachProperties(of: &a, root.slots)
     scene = A.Body._apxPart(_apxTracking(root.slots) { a.body }, scene, root.context)
-    contentChanged()
   }
-  override func environmentChanged() { run() }
+  override func environmentChanged() { run(); contentChanged() }
   override var windows: [_ApxWindowPart] { scene.map(_apxWindows) ?? [] }
 }
 private func _apxWindows(_ n: _ApxPartNode) -> [_ApxWindowPart] { if let w = n as? _ApxWindowPart { return [w] }; return n.children.flatMap(_apxWindows) }
