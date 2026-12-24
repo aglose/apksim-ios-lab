@@ -61,5 +61,8 @@ int apx_codec_process(void *state, const uint8_t **src, size_t *src_size, uint8_
   *dst_size = s->avail_out;
   s->next_in = NULL;
   s->next_out = NULL;
+  // liblzma flags a second consecutive call without progress. The caller
+  // may still supply another chunk unless it has finalized the stream.
+  if (!final && !*src_size && rc == LZMA_BUF_ERROR) return 0;
   return rc == LZMA_STREAM_END ? 1 : rc == LZMA_OK ? 0 : -1;
 }

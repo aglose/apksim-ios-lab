@@ -83,6 +83,19 @@ static void formats(void) {
 
 int main(void) {
   formats();
+  // Waiting for input is valid, including repeated calls on a decoder.
+  for (int op = COMPRESSION_STREAM_ENCODE; op <= COMPRESSION_STREAM_DECODE; op++) {
+    compression_stream s = {0};
+    assert(compression_stream_init(&s, op, COMPRESSION_LZMA) == COMPRESSION_STATUS_OK);
+    uint8_t src = 0, dst[64];
+    s.src_ptr = &src;
+    for (int i = 0; i < 4; i++) {
+      s.dst_ptr = dst;
+      s.dst_size = sizeof dst;
+      assert(compression_stream_process(&s, 0) == COMPRESSION_STATUS_OK);
+    }
+    assert(compression_stream_destroy(&s) == COMPRESSION_STATUS_OK);
+  }
   assert(COMPRESSION_LZ4 == 0x100 && COMPRESSION_LZ4_RAW == 0x101 && COMPRESSION_ZLIB == 0x205);
   assert(COMPRESSION_LZMA == 0x306 && COMPRESSION_LZFSE == 0x801);
   assert(COMPRESSION_STREAM_ENCODE == 0 && COMPRESSION_STREAM_DECODE == 1 && COMPRESSION_STREAM_FINALIZE == 1);
