@@ -28,6 +28,7 @@
 #import <UIKit/UIPageControl.h>
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
+#import <UIKit/UIColorWell.h>
 #import <UIKit/UIBarCommon.h>
 #import <UIKit/UIBarItem.h>
 #import <UIKit/UIBarAppearance.h>

@@ -22,9 +22,6 @@ extension LazyVStack {
 extension ListItemTint {
     public static var monochrome: ListItemTint { ListItemTint(_apx: _ApxToken("monochrome")) }
 }
-extension DisclosureGroup where Label == Text {
-    @_disfavoredOverload public init<T>(_ title: T, @ViewBuilder content: @escaping () -> Content) where T: StringProtocol { self.isExpanded = nil; self.label = Text(title); self.content = content }
-}
 extension ScrollViewProxy {
     public func scrollTo<T>(_ value: T, anchor: UnitPoint? = nil) where T: Hashable { _apxGap("ScrollViewProxy.scrollTo") }
 }

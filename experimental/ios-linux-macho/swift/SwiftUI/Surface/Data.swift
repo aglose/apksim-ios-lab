@@ -13,9 +13,6 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension Observable {
-    public static var focusedValueKey: WritableKeyPath<FocusedValues, Self?> { _apxStop("Observable.focusedValueKey") }
-}
 extension FetchRequest where Result: NSManagedObject {
 }
 extension FetchedResults where Result: NSManagedObject {

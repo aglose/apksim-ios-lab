@@ -82,20 +82,6 @@ public class AnyLocationBase { init() {} }
 /// The class that apps name for what a binding refers to.
 public class AnyLocation<Value>: AnyLocationBase {}
 extension State where Value: ExpressibleByNilLiteral {  }
-@frozen @propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {  // LAYOUT: probed
-    @frozen @propertyWrapper public struct Binding {  // LAYOUT: probed
-        @usableFromInline var _binding: SwiftUI.Binding<Value>
-        public var wrappedValue: Value { get { _binding.wrappedValue } nonmutating set { _binding.wrappedValue = newValue } }
-        public var projectedValue: FocusState<Value>.Binding { self }
-    }
-    @usableFromInline var _value: Value
-    @usableFromInline var _location: AnyLocation<Value>?
-    @usableFromInline var _none: Value                                           // when nothing has the focus
-    public var wrappedValue: Value { get { _value } nonmutating set { _apxGap("FocusState.wrappedValue =") } }
-    public var projectedValue: FocusState<Value>.Binding { _apxGap("FocusState.projectedValue"); return FocusState<Value>.Binding(_binding: .constant(_value)) }
-    public init() where Value == Bool { _value = false; _none = false }
-    public init<T: Hashable>() where Value == T? { _value = nil; _none = nil }
-}
 @frozen @propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {  // LAYOUT: probed
     @frozen @propertyWrapper public struct Binding {  // LAYOUT: probed
         @usableFromInline var _binding: SwiftUI.Binding<Value>
@@ -121,19 +107,6 @@ extension State where Value: ExpressibleByNilLiteral {  }
     public init(initialValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: initialValue, resetTransaction: resetTransaction) }
     public init(initialValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: initialValue, reset: reset) }
 }
-@propertyWrapper public struct FocusedValue<Value>: DynamicProperty {
-    public enum Content { case keyPath(KeyPath<FocusedValues, Value?>), value(Value?) }
-    public internal(set) var content: Content
-    public init(_ keyPath: KeyPath<FocusedValues, Value?>) { content = .keyPath(keyPath) }
-    public var wrappedValue: Value? { if case .value(let v) = content { return v }; _apxGap("FocusedValue.wrappedValue"); return nil }
-}
-@propertyWrapper public struct FocusedBinding<Value>: DynamicProperty {
-    var content: FocusedValue<Binding<Value>>
-    public init(_ keyPath: KeyPath<FocusedValues, Binding<Value>?>) { content = FocusedValue(keyPath) }
-    public var wrappedValue: Value? { get { content.wrappedValue?.wrappedValue } nonmutating set { if let v = newValue { content.wrappedValue?.wrappedValue = v } } }
-    public var projectedValue: Binding<Value?> { Binding(get: { self.wrappedValue }, set: { self.wrappedValue = $0 }) }
-}
-public struct FocusedValues { var values: [ObjectIdentifier: Any] = [:] }
 @frozen @propertyWrapper public struct Namespace: DynamicProperty {  // LAYOUT: probed
     @frozen public struct ID: Hashable { @usableFromInline var id: Int }
     @usableFromInline var id: Int
@@ -341,92 +314,16 @@ public struct GlassEffectTransition: _ApxTokened { public var _apx: _ApxToken; p
 
 // MARK: Controls (4)
 
-public struct ButtonBorderShape: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ButtonRepeatBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ButtonSizing: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct Toggle<Label: View>: View { public typealias Body = Never; var isOn: Binding<Bool>, label: Label }
-public struct ToggleStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; @Binding public var isOn: Bool }
-public struct LabelStyleConfiguration { public struct Title: View { public typealias Body = Never; var _apx: AnyView }; public struct Icon: View { public typealias Body = Never; var _apx: AnyView }; public let title: Title; public let icon: Icon }
-public struct TextField<Label: View>: View { public typealias Body = Never; var text: Binding<String>, prompt: Text?, label: Label, axis: Axis = .horizontal, onEditingChanged: (Bool) -> Void = { _ in }, onCommit: () -> Void = {} }
-public struct SecureField<Label: View>: View { public typealias Body = Never; var text: Binding<String>, prompt: Text?, label: Label, onCommit: () -> Void = {} }
-public struct TextEditor: View { public typealias Body = Never; var text: Binding<String>; nonisolated public init(text: Binding<String>) { self.text = text } }
-public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<SelectionValue>, label: Label, content: Content }
-public struct DatePicker<Label: View>: View { public typealias Body = Never; var selection: Binding<Date>, from: Date?, to: Date?, components: DatePickerComponents, label: Label }
-@frozen public struct ColorPicker<Label: View>: View { public typealias Body = Never; @usableFromInline var _apx: _ApxColorPicker<Label> }  // LAYOUT: probed
-@usableFromInline final class _ApxColorPicker<Label> { let selection: Binding<Color>, supportsOpacity: Bool, label: Label; init(_ s: Binding<Color>, _ o: Bool, _ l: Label) { selection = s; supportsOpacity = o; label = l } }
-public struct Slider<Label: View, ValueLabel: View>: View { public typealias Body = Never; var value: Binding<Double>, bounds: ClosedRange<Double>, step: Double?, label: Label?, minimum: ValueLabel?, maximum: ValueLabel?, onEditingChanged: (Bool) -> Void }
-public struct Menu<Label: View, Content: View>: View { public typealias Body = Never; var label: Label, content: Content, primaryAction: (() -> Void)? }
-public struct Link<Label: View>: View { public typealias Body = Never; var label: Label, destination: URL }
-public struct ShareLink<Data: RandomAccessCollection, PreviewImage, PreviewIcon, Label: View>: View { public typealias Body = Never; var items: Data, subject: Text?, message: Text?, label: Label }
-public struct SharePreview<Image, Icon> { var title: Text, image: Image?, icon: Icon? }
-public struct ProgressView<Label: View, CurrentValueLabel: View>: View { public typealias Body = Never; var fraction: Double?, label: Label?, currentValueLabel: CurrentValueLabel? }
-public struct ProgressViewStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct CurrentValueLabel: View { public typealias Body = Never; var _apx: AnyView }; public let fractionCompleted: Double?; public var label: Label?; public var currentValueLabel: CurrentValueLabel? }
-public struct Gauge<Label: View, CurrentValueLabel: View, BoundsLabel: View, MarkedValueLabels: View>: View { public typealias Body = Never; var value: Double, label: Label, currentValueLabel: CurrentValueLabel?, minimum: BoundsLabel?, maximum: BoundsLabel?, marked: MarkedValueLabels? }
-public struct GaugeStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct CurrentValueLabel: View { public typealias Body = Never; var _apx: AnyView }; public struct MinimumValueLabel: View { public typealias Body = Never; var _apx: AnyView }; public struct MaximumValueLabel: View { public typealias Body = Never; var _apx: AnyView }; public var value: Double; public var label: Label; public var currentValueLabel: CurrentValueLabel?; public var minimumValueLabel: MinimumValueLabel?; public var maximumValueLabel: MaximumValueLabel? }
-public struct GroupBox<Label: View, Content: View>: View { public typealias Body = Never; var label: Label?, content: Content }
-public struct GroupBoxStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; public let content: Content }
-public struct ControlGroup<Content: View>: View { public typealias Body = Never; var content: Content }
-public struct ControlGroupStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let content: Content; public let label: Label }
-public struct MenuStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct Content: View { public typealias Body = Never; var _apx: AnyView } }
-public struct LabeledContent<Label, Content> { var label: Label, content: Content }
-extension LabeledContent: View where Label: View, Content: View { public typealias Body = Never }
-public struct LabeledContentStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; public let content: Content }
 public struct FormStyleConfiguration { public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let content: Content }
-public struct DatePickerStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; @Binding public var selection: Date; public var displayedComponents: DatePickerComponents }
-public struct DisclosureGroupStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; public let content: Content; @Binding public var isExpanded: Bool }
-public struct EditButton: View { public typealias Body = Never; public init() {} }
-public struct PasteButton: View { public typealias Body = Never }
 @frozen public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: View { public typealias Body = Never; var label: Label; var description: Description; var actions: Actions; public init(@ViewBuilder label: () -> Label, @ViewBuilder description: () -> Description = { EmptyView() }, @ViewBuilder actions: () -> Actions = { EmptyView() }) { self.label = label(); self.description = description(); self.actions = actions() } }  // LAYOUT: probed
 public struct SearchUnavailableContent { public struct Label: View { public typealias Body = Never; var text: String? }; public struct Description: View { public typealias Body = Never; var text: String? }; public struct Actions: View { public typealias Body = Never } }
-public struct DatePickerComponents: OptionSet { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let hourAndMinute = DatePickerComponents(rawValue: 1), date = DatePickerComponents(rawValue: 2) }
-public enum EditMode: Hashable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
-public struct SubmitLabel: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct SubmitTriggers: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let text = SubmitTriggers(rawValue: 1), search = SubmitTriggers(rawValue: 2) }
-public struct TextInputAutocapitalization: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct KeyEquivalent: Hashable, ExpressibleByExtendedGraphemeClusterLiteral { public var character: Character; public init(_ character: Character) { self.character = character }; public init(extendedGraphemeClusterLiteral l: Character) { character = l }; public static let upArrow = KeyEquivalent("\u{F700}"), downArrow = KeyEquivalent("\u{F701}"), leftArrow = KeyEquivalent("\u{F702}"), rightArrow = KeyEquivalent("\u{F703}"), escape = KeyEquivalent("\u{1B}"), delete = KeyEquivalent("\u{8}"), tab = KeyEquivalent("\t"), space = KeyEquivalent(" "), `return` = KeyEquivalent("\r") }
-public struct KeyboardShortcut: Hashable { public var key: KeyEquivalent; public var modifiers: EventModifiers; public init(_ key: KeyEquivalent, modifiers: EventModifiers = .command) { self.key = key; self.modifiers = modifiers }; public static let defaultAction = KeyboardShortcut(.return, modifiers: []), cancelAction = KeyboardShortcut(.escape, modifiers: []); public static func == (a: KeyboardShortcut, b: KeyboardShortcut) -> Bool { a.key == b.key && a.modifiers == b.modifiers }; public func hash(into h: inout Hasher) { h.combine(key); h.combine(modifiers.rawValue) } }
-public struct FocusInteractions: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let activate = FocusInteractions(rawValue: 1), edit = FocusInteractions(rawValue: 2), automatic: FocusInteractions = [.activate, .edit] }
-public struct EnabledTextSelectability: TextSelectability { public init() {}; public static var allowsSelection: Bool { true } }
-public struct DisabledTextSelectability: TextSelectability { public init() {}; public static var allowsSelection: Bool { false } }
-public struct MenuOrder: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 
 // MARK: Styles that come with it
 
 public struct _ApxStyled: View { public typealias Body = Never; let style: String }
-public struct GlassButtonStyle: PrimitiveButtonStyle { public init() {} }
-public struct GlassProminentButtonStyle: PrimitiveButtonStyle { public init() {} }
-public struct DefaultToggleStyle: ToggleStyle { public init() {} }
-public struct SwitchToggleStyle: ToggleStyle { var tint: Color?; public init() {} }
-public struct ButtonToggleStyle: ToggleStyle { public init() {} }
-public struct DefaultLabelStyle: LabelStyle { public init() {} }
-public struct IconOnlyLabelStyle: LabelStyle { public init() {} }
-public struct TitleOnlyLabelStyle: LabelStyle { public init() {} }
-public struct TitleAndIconLabelStyle: LabelStyle { public init() {} }
-public struct DefaultProgressViewStyle: ProgressViewStyle { public init() {} }
-public struct LinearProgressViewStyle: ProgressViewStyle { var tint: Color?; public init() {} }
-public struct CircularProgressViewStyle: ProgressViewStyle { var tint: Color?; public init() {} }
-public struct DefaultGaugeStyle: GaugeStyle { public init() {} }
-public struct LinearCapacityGaugeStyle: GaugeStyle { public init() {} }
-public struct AccessoryLinearGaugeStyle: GaugeStyle { public init() {} }
-public struct AccessoryCircularGaugeStyle: GaugeStyle { public init() {} }
-public struct AccessoryCircularCapacityGaugeStyle: GaugeStyle { public init() {} }
-public struct DefaultMenuStyle: MenuStyle { public init() {} }
-public struct BorderlessButtonMenuStyle: MenuStyle { public init() {} }
-public struct ButtonMenuStyle: MenuStyle { public init() {} }
-public struct DefaultGroupBoxStyle: GroupBoxStyle { public init() {} }
-public struct AutomaticControlGroupStyle: ControlGroupStyle { public init() {} }
-public struct NavigationControlGroupStyle: ControlGroupStyle { public init() {} }
-public struct CompactMenuControlGroupStyle: ControlGroupStyle { public init() {} }
-public struct PaletteControlGroupStyle: ControlGroupStyle { public init() {} }
 public struct AutomaticFormStyle: FormStyle { public init() {} }
 public struct GroupedFormStyle: FormStyle { public init() {} }
 public struct ColumnsFormStyle: FormStyle { public init() {} }
-public struct DefaultDatePickerStyle: DatePickerStyle { public init() {} }
-public struct CompactDatePickerStyle: DatePickerStyle { public init() {} }
-public struct GraphicalDatePickerStyle: DatePickerStyle { public init() {} }
-public struct WheelDatePickerStyle: DatePickerStyle { public init() {} }
-public struct AutomaticLabeledContentStyle: LabeledContentStyle { public init() {} }
-public struct AutomaticDisclosureGroupStyle: DisclosureGroupStyle { public init() {} }
 extension PrimitiveButtonStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension ToggleStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension LabelStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
@@ -446,16 +343,6 @@ public struct GroupedListStyle: ListStyle { public init() {} }
 public struct InsetListStyle: ListStyle { public init() {} }
 public struct InsetGroupedListStyle: ListStyle { public init() {} }
 public struct SidebarListStyle: ListStyle { public init() {} }
-public struct DefaultPickerStyle: PickerStyle { public init() {} }
-public struct InlinePickerStyle: PickerStyle { public init() {} }
-public struct MenuPickerStyle: PickerStyle { public init() {} }
-public struct SegmentedPickerStyle: PickerStyle { public init() {} }
-public struct WheelPickerStyle: PickerStyle { public init() {} }
-public struct PalettePickerStyle: PickerStyle { public init() {} }
-public struct NavigationLinkPickerStyle: PickerStyle { public init() {} }
-public struct DefaultTextFieldStyle: TextFieldStyle { public init() {} }
-public struct PlainTextFieldStyle: TextFieldStyle { public init() {} }
-public struct RoundedBorderTextFieldStyle: TextFieldStyle { public init() {} }
 public struct DefaultTabViewStyle: TabViewStyle { public init() {} }
 public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var indexDisplayMode: IndexDisplayMode; public init(indexDisplayMode: IndexDisplayMode = .automatic) { self.indexDisplayMode = indexDisplayMode } }
 public struct VerticalPageTabViewStyle: TabViewStyle { public init() {} }
@@ -502,7 +389,6 @@ public struct LazyVGrid<Content: View>: View { public typealias Body = Never; va
 public struct LazyHGrid<Content: View>: View { public typealias Body = Never; var rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
 public struct List<SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<Set<SelectionValue>>?, one: Binding<SelectionValue?>?, content: Content }
 public struct Form<Content: View>: View { public typealias Body = Never; var content: Content }
-public struct DisclosureGroup<Label: View, Content: View>: View { public typealias Body = Never; var isExpanded: Binding<Bool>?, label: Label, content: () -> Content }
 public struct OutlineSubgroupChildren: View { public typealias Body = Never }
 public struct ListItemTint: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ListSectionSpacing: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
@@ -572,7 +458,6 @@ public struct SearchPresentationToolbarBehavior: _ApxTokened { public var _apx: 
 public struct DismissAction { var end: () -> Void }
 public struct DismissSearchAction { var end: () -> Void }
 public struct RefreshAction { var run: () async -> Void; public func callAsFunction() async { await run() } }
-public struct OpenURLAction { public struct Result { var kind: Int; var _apx: _ApxResult? = nil; public static let handled = Result(kind: 0), discarded = Result(kind: 1), systemAction = Result(kind: 2) }; var open: (URL) -> Result; public init(handler: @escaping (URL) -> Result) { open = handler } }  // LAYOUT: guess
 @usableFromInline final class _ApxResult { let url: URL; init(_ u: URL) { url = u } }
 
 // MARK: Motion, gestures, accessibility (7)
@@ -686,39 +571,11 @@ public enum Log {}
 extension ScrollView {
     nonisolated public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { self.content = content(); _apx = _ApxScrollView(axes, showsIndicators) }
 }
-extension ColorPicker {
-    nonisolated public init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { _apx = _ApxColorPicker(selection, supportsOpacity, label()) }
-}
-extension ColorPicker where Label == Text {
-    nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) { _apx = _ApxColorPicker(selection, supportsOpacity, Text(titleKey)) }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, selection: Binding<Color>, supportsOpacity: Bool = true) { _apx = _ApxColorPicker(selection, supportsOpacity, Text(title)) }
-}
-extension LabeledContent where Label == Text, Content == Text {
-    nonisolated public init<S: StringProtocol>(_ titleKey: LocalizedStringKey, value: S) { label = Text(titleKey); content = Text(value) }
-    @_disfavoredOverload nonisolated public init<S1: StringProtocol, S2: StringProtocol>(_ title: S1, value: S2) { label = Text(title); content = Text(value) }
-}
 extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
     nonisolated public init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) { label = SwiftUI.Label(title, systemImage: name); self.description = description; actions = EmptyView() }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage name: String, description: Text? = nil) { label = SwiftUI.Label(title, systemImage: name); self.description = description; actions = EmptyView() }
     nonisolated public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
-}
-extension ShareLink where PreviewImage == Never, PreviewIcon == Never {
-    nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<URL> { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
-    nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<String> { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
-}
-/// The arrow, with "Share..." where nothing else is said.
-public struct DefaultShareLinkLabel: View {
-    let title: Text?
-    public var body: some View { SwiftUI.Label { title ?? Text("Share\u{2026}") } icon: { Image(systemName: "square.and.arrow.up") } }
-}
-extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Label == DefaultShareLinkLabel {
-    nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: nil) } }
-    nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: nil) } }
-    nonisolated public init(_ titleKey: LocalizedStringKey, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(titleKey)) } }
-    nonisolated public init(_ titleKey: LocalizedStringKey, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(titleKey)) } }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(title)) } }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(title)) } }
 }
 extension ToolbarItem where ID == () {
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { id = (); self.placement = placement; self.content = content() }

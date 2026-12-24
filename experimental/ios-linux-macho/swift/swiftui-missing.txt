@@ -1,8 +1,6 @@
 # What swift/check_swiftui.py does not find in SwiftUI, of the names in swiftui-names.txt: the reason, then the names. It only gets shorter.
-
 # The descriptor of a property that Apple's module has in an extension of another module; its getter and setter are there
 _$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvpMV
-
 # Names that only the test apps built with Xcode import (fixtures/, of which LayoutProbe names all that it can). They belong to types that
 # are not here at all. A name of a function that is here with another signature does not go in here: the function is to be put right.
 _$s7SwiftUI10TabSectionVMn
@@ -23,9 +21,6 @@ _$s7SwiftUI12MeshGradientVMn
 _$s7SwiftUI12MoveKeyframeVMn
 _$s7SwiftUI12MoveKeyframeVyACyxGxcfC
 _$s7SwiftUI12OutlineGroupVMn
-_$s7SwiftUI12RenameActionVMa
-_$s7SwiftUI12RenameActionVMn
-_$s7SwiftUI12RenameButtonVMn
 _$s7SwiftUI12TabPlacementVMa
 _$s7SwiftUI12TabPlacementVMn
 _$s7SwiftUI12VisualEffectPAAE7opacityyQrSdF
@@ -40,10 +35,6 @@ _$s7SwiftUI13PreviewDeviceVMa
 _$s7SwiftUI13PreviewDeviceVMn
 _$s7SwiftUI13ShaderLibraryVMa
 _$s7SwiftUI13ShaderLibraryVMn
-_$s7SwiftUI13TextSelectionV7IndicesOMa
-_$s7SwiftUI13TextSelectionV7IndicesOMn
-_$s7SwiftUI13TextSelectionVMa
-_$s7SwiftUI13TextSelectionVMn
 _$s7SwiftUI14AnimationStateVMn
 _$s7SwiftUI14DialogSeverityVMa
 _$s7SwiftUI14DialogSeverityVMn
@@ -63,7 +54,6 @@ _$s7SwiftUI15GraphicsContextV12ResolvedTextVMa
 _$s7SwiftUI15GraphicsContextV12ResolvedTextVMn
 _$s7SwiftUI15GraphicsContextV13ResolvedImageVMa
 _$s7SwiftUI15GraphicsContextV13ResolvedImageVMn
-_$s7SwiftUI15MultiDatePickerVMn
 _$s7SwiftUI15SidebarCommandsVMa
 _$s7SwiftUI15SidebarCommandsVMn
 _$s7SwiftUI15ToolbarCommandsVMa
@@ -128,8 +118,6 @@ _$s7SwiftUI24FittedPresentationSizingVMa
 _$s7SwiftUI24FittedPresentationSizingVMn
 _$s7SwiftUI25AccessibilityTechnologiesVMa
 _$s7SwiftUI25AccessibilityTechnologiesVMn
-_$s7SwiftUI25MenuActionDismissBehaviorVMa
-_$s7SwiftUI25MenuActionDismissBehaviorVMn
 _$s7SwiftUI28AccessibilityTextContentTypeVMa
 _$s7SwiftUI28AccessibilityTextContentTypeVMn
 _$s7SwiftUI29AccessibilityCustomContentKeyVMa
