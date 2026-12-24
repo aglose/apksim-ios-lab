@@ -200,7 +200,8 @@ def main():
             check(what, rc == 1 and "damaged" in text, text)
 
         # A library with nothing but re-exports and one import: `names` is the table of names, and starts with its name.
-        def library(exports, names=b"\0"):
+        # `binds`: the older table of imports, a list of instructions, instead of that.
+        def library(exports, names=b"\0", binds=None):
             nodes, trie = {}, b""
             for _ in range(3):  # until the offsets fit
                 trie = b"\0" + bytes([len(exports)]) + b"".join(k + b"\0" + bytes([nodes.get(k, 0)]) for k in exports)
@@ -209,13 +210,18 @@ def main():
                     node = b"\x08\0" + other + b"\0" if other else b"\0\x10"  # another name's, or something at 16
                     trie += bytes([len(node)]) + node + b"\0"
             fixups = struct.pack("<7I", 0, 28, 32, 36, 1, 1, 0) + struct.pack("<2I", 0, 0xfe) + names
+            if binds is not None:
+                fixups = binds
             fixups += b"\0" * (-len(fixups) % 8)
             cmds = b""
             for name, at, size in ((b"__TEXT", 0, 0x4000), (b"__LINKEDIT", 0x4000, len(fixups + trie))):
                 cmds += struct.pack("<2I16s4Q4I", 0x19, 72, name, at, 0x4000, at, size, 5, 5, 0, 0)
-            cmds += struct.pack("<4I", 0x80000034, 16, 0x4000, len(fixups))
-            cmds += struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
-            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 4, len(cmds), 0, 0)
+            if binds is None:
+                cmds += struct.pack("<4I", 0x80000034, 16, 0x4000, len(fixups))
+                cmds += struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
+            else:
+                cmds += struct.pack("<12I", 0x80000022, 48, 0, 0, 0x4000, len(binds), 0, 0, 0, 0, 0x4000 + len(fixups), len(trie))
+            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 3 if binds is not None else 4, len(cmds), 0, 0)
             p = t / "library"
             p.write_bytes((header + cmds).ljust(0x4000, b"\0") + fixups + trie)
             return run("macho", 1, 1, p)
@@ -228,6 +234,9 @@ def main():
         for name, gap in ((b"_kThing\0", "constant kThing"), (b"_\0kThing\0", ""), (b"\0kThing\0", ""), (b"\0", "")):
             rc, text = library({b"_main": b""}, name)
             check(f"an import called {name}", rc == 0 and text.endswith(f"gap: {gap}".strip()), text)
+        for what, binds, good in (("a name", b"\x11\x41_kThing\0\x70\x80\x40\x90", True), ("no name", b"\x11\x70\x80\x40\x90", False)):
+            rc, text = library({b"_main": b""}, binds=binds)
+            check(f"an import with {what}", rc == (0 if good else 1) and (good or "damaged dyld info" in text), text)
         jobs = os.cpu_count() or 2
         fixtures = []
         for f in ("DemoApp", "MultiScreenApp"):
