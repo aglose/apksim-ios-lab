@@ -28,6 +28,8 @@ public final class _ApxHost {
   public var bounds: () -> CGRect
   /// The whole of the container: how far a view may go that ignores the safe area. nil: there is none, `bounds` is all.
   public var outside: (() -> CGRect)?
+  /// As `bounds`, and what the keyboard covers of it. nil: there is none.
+  public var withoutKeyboard: (() -> CGRect)?
   /// Another tree's node in which this one stands (a page in its stack): it is told what may have changed there.
   public weak var owner: _ApxNode?
   /// Runs after each update of the screen: a container that sizes itself by its content, or reads preferences, listens here.

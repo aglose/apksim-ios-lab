@@ -19,6 +19,8 @@ class _ApxFocusLink {
   final func take(_ f: _ApxFocusable) { if field == nil || !field!.isAlive { field = f; came() }; outer?.take(f) }
   final func drop(_ f: _ApxFocusable) { if field === f { field = nil }; outer?.drop(f) }
   final func changed(_ has: Bool) { focusChanged(has); outer?.changed(has) }
+  /// How often an app has asked for the focus where this link shows it.
+  var requests: Int { outer?.requests ?? 0 }
   func came() {}
   func focusChanged(_ has: Bool) {}
 }
@@ -71,6 +73,7 @@ final class _ApxFocusLinkNode<L: _ApxFocusLink>: _ApxNode {
 final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
   private var value: V
   let none: V
+  private(set) var requests = 0
   private weak var owner: _ApxNode?
   private var links: [Weak] = []
   private struct Weak { weak var link: _ApxValueLink<V>? }
@@ -78,6 +81,7 @@ final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
   override func get() -> V { value }
   /// The app wants the focus there. The field may come with the same change of the screen: so once that is right.
   override func set(_ v: V, _ t: Transaction) {
+    if v != none { requests += 1 }
     if value == v { return }
     value = v
     owner?.invalidate(t); applyLater()
@@ -104,6 +108,7 @@ final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
 final class _ApxValueLink<V: Hashable>: _ApxFocusLink {
   var value: V?
   weak var box: _ApxFocusBox<V>?
+  override var requests: Int { super.requests + (box.flatMap { $0.get() == value ? $0.requests : 0 } ?? 0) }
   override func came() { box?.came(self) }
   override func focusChanged(_ has: Bool) { if let value { box?.moved(value, has) } }
 }

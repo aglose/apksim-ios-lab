@@ -75,6 +75,19 @@ extension View {
 
 // MARK: The node
 
+extension _ApxNode {
+  /// For an element: the id of the row in the nearest ForEach around it.
+  func rowID(below top: _ApxNode? = nil) -> AnyHashable? {
+    var x = self
+    while true {
+      if let w = x as? _ApxWrapper { x = w.inside; continue }
+      guard let p = x.parent, p !== top else { return nil }
+      if let r = p as? _ApxRowSource, let i = p.children.firstIndex(where: { $0 === x }) { return r.rowID(i) }
+      x = p
+    }
+  }
+}
+
 /// One choice; the id is its place.
 struct _ApxOption: Identifiable {
   let id: Int, node: _ApxNode, title: String, image: UIImage?, isEnabled: Bool
@@ -96,13 +109,7 @@ final class _ApxPickerNode<V: Hashable>: _ApxNode, _ApxActionNode {
   /// The tag of an option; without one, the id of its row in a ForEach.
   private func value(_ n: _ApxNode) -> V? {
     if case .tagged(let v)? = n.trait(TagValueTraitKey<V>.self) { return v }
-    var x = n
-    while true {
-      if let w = x as? _ApxWrapper { x = w.inside; continue }
-      guard let p = x.parent, p !== holder else { return nil }
-      if let r = p as? _ApxRowSource, let i = p.children.firstIndex(where: { $0 === x }) { return r.rowID(i).base as? V }
-      x = p
-    }
+    return n.rowID(below: holder)?.base as? V
   }
   private func all() -> [(option: _ApxOption, value: V)] {
     holder.elements.compactMap { n in value(n).map { (n, $0) } }.enumerated().map { i, o in

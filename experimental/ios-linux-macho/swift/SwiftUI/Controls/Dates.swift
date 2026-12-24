@@ -89,6 +89,8 @@ final class _ApxDatesNode: _ApxValueNode<UIDatePicker> {
     if ui.minimumDate != c.minimumDate { ui.minimumDate = c.minimumDate }
     if ui.maximumDate != c.maximumDate { ui.maximumDate = c.maximumDate }
     if let l = e.ownLocale, ui.locale != l { ui.locale = l; sizeChanged() }
+    if let c = e.ownCalendar, ui.calendar != c { ui.calendar = c; sizeChanged() }
+    if let z = e.ownZone, ui.timeZone != z { ui.timeZone = z; sizeChanged() }
     ui.tintColor = e.tintColorNow; ui.isEnabled = e.isEnabled
     sync()
   }
@@ -111,7 +113,7 @@ public struct MultiDatePicker<Label: View>: View {
   nonisolated public init(selection: Binding<Set<DateComponents>>, in bounds: Range<Date>, @ViewBuilder label: () -> Label) { self.init(selection, bounds.lowerBound, bounds.upperBound.addingTimeInterval(-1), label()) }
   nonisolated public init(selection: Binding<Set<DateComponents>>, in bounds: PartialRangeFrom<Date>, @ViewBuilder label: () -> Label) { self.init(selection, bounds.lowerBound, nil, label()) }
   nonisolated public init(selection: Binding<Set<DateComponents>>, in bounds: PartialRangeUpTo<Date>, @ViewBuilder label: () -> Label) { self.init(selection, nil, bounds.upperBound.addingTimeInterval(-1), label()) }
-  private var calendar: Calendar { Calendar.current }
+  @Environment(\.fullCalendar) private var calendar
   /// The weeks of the month; nil: a day of another one.
   private var weeks: [[Int?]] {
     let c = calendar, first = c.date(from: c.dateComponents([.year, .month], from: month))!

@@ -63,12 +63,16 @@ final class _ApxRowReader {
   private(set) var isChanged = true
   /// Headers and footers have no rows: a container that does not know sections takes them as rows.
   func read(_ content: [_ApxNode]) {
+    names = [:]; pending = []
     sections = []; isIn = false; nextSources = [:]; nextViews = [:]; isChanged = false
     for n in content { read(n, []) }
     if nextViews.count != views.count { isChanged = true }
     sources = nextSources; views = nextViews; nextSources = [:]; nextViews = [:]
   }
   private var isIn = false
+  /// Names that stand around several rows, or around the wrappers of one: each belongs to the first row inside.
+  private var names: [AnyHashable: _ApxSlot] = [:], pending: [AnyHashable] = []
+  private func first(_ s: _ApxSlot?) { if let s, !pending.isEmpty { for n in pending where names[n] == nil { names[n] = s }; pending = [] } }
   private var last: _ApxRowSection {
     if !isIn { sections.append(_ApxRowSection(nil, [])); isIn = true }
     return sections[sections.count - 1]
@@ -80,8 +84,11 @@ final class _ApxRowReader {
     nextViews[id] = s; return s
   }
   private func read(_ n: _ApxNode, _ w: [_ApxRowWrapper]) {
+    let around = pending.count
+    defer { if pending.count > around { pending.removeSubrange(around...) } }
     var top = n                                                // a chain of nodes with one child each belongs to the row that it ends in
     while true {
+      if let i = top as? _ApxNamed { pending.append(i.name) }
       if let s = top as? _ApxSectionNode { return section(s, w) }
       if let s = top as? _ApxRowSource { return rows(s, w) }
       if let e = top as? _ApxRowWrapper { for c in top.children { read(c, [e] + w) }; return }
@@ -89,14 +96,15 @@ final class _ApxRowReader {
       top = top.children[0]
     }
     if top.children.isEmpty || (top.elements.count == 1 && top.elements[0] === top) {
-      if !n.elements.isEmpty { last.rows.append(slot(n, w)) }
+      if !n.elements.isEmpty { let s = slot(n, w); first(s); last.rows.append(s) }
     } else { for c in top.children { read(c, w) } }
   }
   private func section(_ s: _ApxSectionNode, _ w: [_ApxRowWrapper]) {
     let made = _ApxRowSection(s, w)
     sections.append(made); isIn = true
+    made.header = plain(s.children[0], w); first(made.header.first)
     if s.showsRows { read(s.children[1], w) }
-    made.header = plain(s.children[0], w); made.footer = plain(s.children[2], w)
+    made.footer = plain(s.children[2], w)
     isIn = false
   }
   private func plain(_ n: _ApxNode, _ w: [_ApxRowWrapper]) -> [_ApxSlot] { n.elements.isEmpty ? [] : [slot(n, w)] }
@@ -118,7 +126,7 @@ final class _ApxRowReader {
     nextSources[id] = Known(version: s.rowsVersion, wraps: wraps, slots: slots)
     // The first row tells what the rows are: a section each, more rows, or a row.
     if !open.contains(id), let first = slots.first, isStructure(first.make()) { open.insert(id) }
-    if open.contains(id) { for r in slots { read(r.make(), w) } } else { last.rows.append(contentsOf: slots) }
+    if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); last.rows.append(contentsOf: slots) }
   }
   private func isStructure(_ n: _ApxNode) -> Bool {
     if n is _ApxSectionNode || n is _ApxRowSource { return true }
@@ -137,7 +145,7 @@ final class _ApxRowReader {
         if r.isMade, _apxNamed(r.node!, id) { return r }
       }
     }
-    return nil
+    return names[id]
   }
 }
 /// Is this node, or one in it that is no other container's, called so?

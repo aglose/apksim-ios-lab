@@ -87,8 +87,6 @@ extension State where Value: ExpressibleByNilLiteral {  }
 
 // MARK: Modifiers
 
-public struct _OverlayPreferenceModifier {}
-
 // MARK: Layout (2)
 
 public struct _SizeFittingRoot: _VariadicView_ViewRoot { public typealias Body = Never; var axes: Axis.Set = [] }
@@ -123,8 +121,6 @@ public enum DynamicTypeSize: Hashable, Comparable, CaseIterable, Sendable {
     case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
 }
-public enum ColorSchemeContrast: Hashable, CaseIterable, Sendable { case standard, increased }
-public enum LegibilityWeight: Hashable, Sendable { case regular, bold }
 public enum ControlSize: Hashable, CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
 @frozen public struct ProjectionTransform { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; @inlinable public init() {} }  // LAYOUT: probed
 @frozen public struct EventModifiers: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let capsLock = EventModifiers(rawValue: 1), shift = EventModifiers(rawValue: 2), control = EventModifiers(rawValue: 4), option = EventModifiers(rawValue: 8), command = EventModifiers(rawValue: 16), numericPad = EventModifiers(rawValue: 32), all = EventModifiers(rawValue: 63) }
@@ -145,8 +141,6 @@ public struct SymbolColorRenderingMode: _ApxTokened { public var _apx: _ApxToken
 /// Until Draw/ has their outlines.
 extension Shape { public func path(in rect: CGRect) -> Path { _apxGap("the outline of \(Self.self)"); return Path() } }
 extension InsettableShape where InsetShape == Self { public func inset(by amount: CGFloat) -> Self { _apxGap("\(Self.self).inset(by:)"); return self } }
-public struct _DiscreteSymbolEffectModifier<Value: Equatable>: ViewModifier { public typealias Body = Never }
-public struct _IndefiniteSymbolEffectModifier: ViewModifier { public typealias Body = Never }
 public struct GlassEffectTransition: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 
 // MARK: Controls (4)
@@ -185,7 +179,6 @@ extension Optional: Commands where Wrapped: Commands {}
 
 @usableFromInline final class _ApxAnimation { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
 @usableFromInline final class _ApxTransition { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
-@frozen public struct _AnimationView<Content: View & Equatable>: View { public typealias Body = Never; public var content: Content; public var animation: Animation?; @inlinable public init(content: Content, animation: Animation?) { self.content = content; self.animation = animation } }  // LAYOUT: guess
 
 // MARK: App, scenes, bridges (1)
 
@@ -198,10 +191,6 @@ public struct CommandGroupPlacement: _ApxTokened { public var _apx: _ApxToken; p
 @frozen public struct LimitedAvailabilityWidget: Widget { public typealias Body = EmptyWidgetConfiguration; @usableFromInline final class Storage {}; @usableFromInline var storage: Storage; public init() { storage = Storage() }; public var body: EmptyWidgetConfiguration { EmptyWidgetConfiguration() } }  // LAYOUT: guess
 public struct TupleWidget<T>: Widget { public typealias Body = EmptyWidgetConfiguration; var value: T?; public init() { value = nil }; public init(_ value: T) { self.value = value }; public var body: EmptyWidgetConfiguration { EmptyWidgetConfiguration() } }
 public struct _ControlWidgetAdaptor<C: ControlWidget>: Widget { public typealias Body = EmptyWidgetConfiguration; public init() {}; public init(_ content: C) {}; public var body: EmptyWidgetConfiguration { EmptyWidgetConfiguration() } }
-public struct UIHostingConfiguration<Content: View, Background: View>: UIContentConfiguration {
-    var content: Content, background: Background, insets: [(Edge.Set, CGFloat)] = []
-    public func updated(for state: UIConfigurationState) -> UIHostingConfiguration<Content, Background> { self }
-}
 public enum Log {}
 
 // MARK: Initializers that keep what they are given where the names alone do not say how

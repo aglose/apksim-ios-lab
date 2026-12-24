@@ -159,7 +159,7 @@ extension EnvironmentValues {
     for (k, v) in own.reversed() { e.enter(k, v) }
     e.navigation = nil; e.detail = nil; e.columnChosen = nil; e.linksAreRows = false; e.isInBar = false
     e.tint = here.tint; e.openURL = here.openURL; e.layoutDirection = here.layoutDirection
-    if let l = here.ownLocale { e.locale = l }
+    e.takeTimes(from: here)
     return e
   }
 }

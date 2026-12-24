@@ -163,16 +163,20 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   }
   /// A List goes to the edges of the screen also beside the safe area.
   var reachesSides: Bool { false }
+  /// What the keyboard covers of it beyond the safe area.
+  private var covered: CGFloat = 0
   /// Where the frame touches the safe area's edge, the view goes on to the edge of the screen: its content scrolls under the bars.
   private func whole(_ r: CGRect) -> CGRect {
+    covered = 0
     guard let c = context.host.container else { return r }
-    let safe = context.host.bounds(), all = CGRect(origin: .zero, size: c.frame.size)
+    let safe = context.host.bounds(), plain = context.host.withoutKeyboard?() ?? safe, all = CGRect(origin: .zero, size: c.frame.size)
     var o = CGPoint.zero, n = above
     while let x = n { if x is _ApxScrollNode { return r }; if x.view != nil, let f = x.frame { o.x += f.origin.x; o.y += f.origin.y }; n = x.above }
     var out = r.offsetBy(dx: o.x, dy: o.y)
     if axes.contains(.vertical) {
       if abs(out.minY - safe.minY) < 0.5 { out.size.height += out.minY - all.minY; out.origin.y = all.minY }
-      if abs(out.maxY - safe.maxY) < 0.5 { out.size.height += all.maxY - out.maxY }
+      // Under the keyboard too, and then it scrolls as far as that is high.
+      if abs(out.maxY - safe.maxY) < 0.5 { out.size.height += all.maxY - out.maxY; covered = plain.maxY - safe.maxY } else if abs(out.maxY - plain.maxY) < 0.5 { out.size.height += all.maxY - out.maxY }
     }
     if axes.contains(.horizontal) || reachesSides {
       if abs(out.minX - safe.minX) < 0.5 { out.size.width += out.minX - all.minX; out.origin.x = all.minX }
@@ -184,13 +188,15 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     let m = context.environment.scrollMargins, rtl = context.environment.layoutDirection == .rightToLeft
     let was = ui.contentSize, atEnd = isPlaced && isAtEnd
     setFrame(ui, whole(r))
-    ui.setMargins(m, mirrored: rtl)
+    var room = m
+    room.content.bottom += covered; room.indicators.bottom += covered
+    ui.setMargins(room, mirrored: rtl)
     guard let c = alone else { return }
     let p = ask(r.width, r.height), z = c.size(p), anchor = context.environment.scrollAnchors.small
-    let room = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
+    let free = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
     var at = CGPoint.zero, all = z
-    if !axes.contains(.horizontal) || z.width < room.width && (axes.contains(.vertical) || anchor != nil) { at.x = (room.width - z.width) * (anchor?.x ?? 0.5); all.width = room.width }
-    if !axes.contains(.vertical) || z.height < room.height && (axes.contains(.horizontal) || anchor != nil) { at.y = (room.height - z.height) * (anchor?.y ?? 0.5); all.height = room.height }
+    if !axes.contains(.horizontal) || z.width < free.width && (axes.contains(.vertical) || anchor != nil) { at.x = (free.width - z.width) * (anchor?.x ?? 0.5); all.width = free.width }
+    if !axes.contains(.vertical) || z.height < free.height && (axes.contains(.horizontal) || anchor != nil) { at.y = (free.height - z.height) * (anchor?.y ?? 0.5); all.height = free.height }
     ui.setContentSize(all)
     c.place(CGRect(origin: at, size: z), p)
     if !isPlaced {

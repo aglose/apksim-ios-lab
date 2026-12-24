@@ -244,6 +244,8 @@ struct _ApxFieldState {
     return all
   }
 }
+/// The field that has the keyboard, or had it last.
+nonisolated(unsafe) weak var _apxFieldInUse: _ApxFieldNode?
 protocol _ApxFieldNode: _ApxFocusable { var editor: _ApxFieldState { get set }; var link: _ApxFocusLink? { get set }; func setUp() }
 extension _ApxFieldNode {
   /// The user moved the cursor: `text` and `r` are what the control has.
@@ -252,12 +254,31 @@ extension _ApxFieldNode {
     let new = TextSelection(range: r)
     if b.wrappedValue != new { b.wrappedValue = new }
   }
-  func began() { link?.changed(true); editor.editing(true) }
-  func finished() { link?.changed(false); editor.editing(false) }
-  /// Return: the actions run while the field still has the focus, as they ask which one has it. If none of them moves it, the keyboard goes.
+  func began() {
+    _apxFieldInUse = self
+    link?.changed(true); editor.editing(true)
+    context.host.after(.presentation) { [weak self] in if let self, self.isAlive, self.responder.isFirstResponder { self.comeIntoSight() } }
+  }
+  /// UNDOCUMENTED: with the least move, and a little room below it.
+  func comeIntoSight() {
+    var n = above
+    while let x = n {
+      if let s = x as? _ApxScrollNode {
+        let at = s.origin(of: self), z = frame?.size ?? .zero
+        s.go(.rect(CGRect(x: at.x, y: at.y, width: z.width, height: z.height + 8)), nil, Transaction()); return
+      }
+      n = x.above
+    }
+  }
+  func finished() { if _apxFieldInUse === self { _apxFieldInUse = nil }; link?.changed(false); editor.editing(false) }
+  /// Return: the actions run while the field still has the focus, as they ask which one has it. If none of them moves it, or asks for this one again,
+  /// the keyboard goes.
   func submit() {
+    let asked = link?.requests
     editor.commit(); context.environment.submits?.run(.text)
-    context.host.after(.presentation) { [weak self] in if let self, self.isAlive, self.responder.isFirstResponder { self.responder.resignFirstResponder() } }
+    context.host.after(.presentation) { [weak self] in
+      if let self, self.isAlive, self.responder.isFirstResponder, self.link?.requests == asked { self.responder.resignFirstResponder() }
+    }
   }
 }
 /// The traits of both. UITextField and UITextView declare them each for itself.
@@ -345,6 +366,7 @@ class _ApxTallFieldNode: _ApxLeaf<_ApxTextArea>, _ApxFieldNode {
     super.init(_ApxTextArea(frame: .zero), cx)
     ui.node = self; ui.delegate = ui
     ui.backgroundColor = .clear; ui.textContainerInset = .zero; ui.textContainer.lineFragmentPadding = 0; ui.isScrollEnabled = false
+    ui.contentInsetAdjustmentBehavior = .never                  // the layout keeps it out of the bars, also while a page is on its way in
   }
   override var drawn: [_ApxNode] { [] }
   func setUp() {
@@ -353,11 +375,20 @@ class _ApxTallFieldNode: _ApxLeaf<_ApxTextArea>, _ApxFieldNode {
     if ui.font != l.uiFont { ui.font = l.uiFont; sizeChanged() }
     ui.textColor = l.fill.uiColor; ui.tintColor = e.tintColorNow; ui.textAlignment = alignment(e)
     ui.isEditable = e.isEnabled
+    let border = !(self is _ApxEditorNode) && e.hasFieldBorder
+    if border != hasBorder {
+      hasBorder = border
+      ui.textContainerInset = border ? UIEdgeInsets(top: 7, left: 7, bottom: 7, right: 7) : .zero
+      ui.layer.cornerRadius = border ? 6 : 0; ui.layer.borderWidth = border ? 0.5 : 0
+      sizeChanged()
+    }
+    if border { ui.backgroundColor = .systemBackground; ui.layer.borderColor = UIColor.separator.resolvedColor(with: e.traits).cgColor } else { ui.backgroundColor = .clear }
     ui.hint.attributedText = editor.placeholder(e)
     ui.accessibilityLabel = editor.title.isEmpty ? nil : editor.title
     sync()
     if ui.window != nil { arrived() }
   }
+  private var hasBorder = false
   func arrived() { link?.take(self) }
   func sync() {
     let s = editor.source.get()
@@ -373,10 +404,11 @@ class _ApxTallFieldNode: _ApxLeaf<_ApxTextArea>, _ApxFieldNode {
   }
   override func end() { link?.drop(self); ui.node = nil; super.end() }
   override func measure(_ p: ProposedViewSize) -> CGSize {
-    let w = min(p.width ?? 1e5, 1e5), line = ui.font?.lineHeight ?? 20
-    let s = ui.text.isEmpty ? ui.hint.sizeThatFits(CGSize(width: w, height: 1e5)) : ui.sizeThatFits(CGSize(width: w, height: 1e5))
-    let most = context.environment.lineLimit.map { ceil(line * CGFloat(max(1, $0))) } ?? .infinity
-    return CGSize(width: p.width ?? max(s.width, 10), height: min(max(ceil(s.height), ceil(line)), most))
+    let w = min(p.width ?? 1e5, 1e5), line = ui.font?.lineHeight ?? 20, i = ui.textContainerInset, e = context.environment
+    var s = ui.sizeThatFits(CGSize(width: w, height: 1e5))
+    if ui.text.isEmpty { s = ui.hint.sizeThatFits(CGSize(width: max(0, w - i.left - i.right), height: 1e5)); s.width += i.left + i.right; s.height += i.top + i.bottom }
+    func lines(_ n: Int) -> CGFloat { ceil(line * CGFloat(max(1, n))) + i.top + i.bottom }
+    return CGSize(width: p.width ?? max(s.width, 10), height: min(max(ceil(s.height), lines(e.leastLines)), e.lineLimit.map(lines) ?? .infinity))
   }
   override func arrange(_ r: CGRect) {
     super.arrange(r)

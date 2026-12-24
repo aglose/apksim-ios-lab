@@ -96,6 +96,10 @@ private enum FamilyKey: EnvironmentKey {
 }
 extension EnvironmentValues {
     public var widgetFamily: WidgetFamily { self[FamilyKey.self] }
+    // What a view sees that no widget holds.
+    public var showsWidgetContainerBackground: Bool { true }
+    public var showsWidgetLabel: Bool { false }
+    public var widgetContentMargins: EdgeInsets { EdgeInsets() }
 }
 extension ContainerBackgroundPlacement {
     // Some Xcode clients import this getter from WidgetKit, others from SwiftUI.

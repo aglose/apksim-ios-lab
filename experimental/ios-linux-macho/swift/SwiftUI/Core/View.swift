@@ -100,7 +100,12 @@ extension ViewModifier {
   nonisolated public static func _makeViewList(modifier: _GraphValue<Self>, inputs: _ViewListInputs, body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs) -> _ViewListOutputs { _apxNotRun("_makeViewList") }
   nonisolated public static func _viewListCount(inputs: _ViewListCountInputs, body: (_ViewListCountInputs) -> Int?) -> Int? { nil }
   nonisolated public static func _apxNode<C: View>(_ m: Self, _ content: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    if Body.self == Never.self { _apxGap("a modifier without a body, \(Self.self)"); return C._apxNode(content, old, cx) }
+    if Body.self == Never.self {
+#if canImport(UIKit)
+      if let e = m as? any GeometryEffect { return _ApxEffect.node(of: e, content, old, cx) }
+#endif
+      _apxGap("a modifier without a body, \(Self.self)"); return C._apxNode(content, old, cx)
+    }
     let c = _ViewModifier_Content<Self>(content)
     if let n = old as? _ApxModifierNode<Self> { n.take(m, c, cx); return n }
     let n = _ApxModifierNode(m, c, cx); n.update(); return n

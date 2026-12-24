@@ -45,6 +45,35 @@ class _ApxEffect: _ApxWrapper {
   }
 }
 
+/// An app's own effect: what a view draws goes through a transform that depends on its size.
+public protocol GeometryEffect: Animatable, ViewModifier where Body == Never {
+  func effectValue(size: CGSize) -> ProjectionTransform
+}
+extension GeometryEffect {
+  /// UNDOCUMENTED here: GeometryProxy says where the layout has a view, so what `ignoredByLayout` keeps from it is not seen anyway.
+  public func ignoredByLayout() -> _IgnoredByLayoutEffect<Self> { _IgnoredByLayoutEffect(self) }
+}
+@frozen public struct _IgnoredByLayoutEffect<Base: GeometryEffect>: GeometryEffect {   // LAYOUT: guess
+  public var base: Base
+  @inlinable public init(_ base: Base) { self.base = base }
+  public func effectValue(size: CGSize) -> ProjectionTransform { base.effectValue(size: size) }
+  public var animatableData: Base.AnimatableData { get { base.animatableData } set { base.animatableData = newValue } }
+}
+extension _IgnoredByLayoutEffect: Equatable where Base: Equatable {}
+extension ProjectionTransform {
+  var layerTransform: CATransform3D { CATransform3D(m11: m11, m12: m12, m13: 0, m14: m13, m21: m21, m22: m22, m23: 0, m24: m23, m31: 0, m32: 0, m33: 1, m34: 0, m41: m31, m42: m32, m43: 0, m44: m33) }
+}
+extension _ApxEffect {
+  /// An app's effect has no other way in than the default of `ViewModifier._apxNode`: it knows no requirement of ours.
+  static func node<E: GeometryEffect, C: View>(of m: E, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    make(m, c, old, cx) { w, m in
+      w.ui.turn(around: .topLeading)
+      w.sized = { [unowned w] r in w.ui.layer.transform = m.effectValue(size: r.size).layerTransform }
+      if let f = w.frame { w.sized!(CGRect(origin: .zero, size: f.size)) }
+    }
+  }
+}
+
 @frozen public struct _OpacityEffect: ViewModifier {                             // LAYOUT: probed
   public typealias Body = Never
   public var opacity: Double

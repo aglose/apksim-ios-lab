@@ -18,6 +18,4 @@ _$s7SwiftUI4TextV6LayoutVMn
 _$s7SwiftUI4TextV8ModifierOMn
 _$s7SwiftUI4TextV9LayoutKeyVMa
 _$s7SwiftUI4TextV9LayoutKeyVMn
-_$s7SwiftUI5ImageV12DynamicRangeVMa
-_$s7SwiftUI5ImageV12DynamicRangeVMn
 # Xcode 27.2's probe asks whether two anchors are equal. To be added with the anchors themselves, which are stand-ins.

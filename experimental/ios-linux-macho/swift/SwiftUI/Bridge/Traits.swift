@@ -23,6 +23,7 @@ extension EnvironmentValues {
     horizontalSizeClass = UserInterfaceSizeClass(t.horizontalSizeClass)
     verticalSizeClass = UserInterfaceSizeClass(t.verticalSizeClass)
     if t.displayScale > 0 { displayScale = t.displayScale }
+    colorSchemeContrast = ColorSchemeContrast(t.accessibilityContrast) ?? .standard
     self[_ApxKey(TypeSize.self, .large)] = DynamicTypeSize(t.preferredContentSizeCategory) ?? .large
   }
 }
