@@ -120,18 +120,21 @@ public final class _ApxTaskNode: _ApxNode {
     return n
   }
 }
-public struct _TaskModifier: ViewModifier {
+@frozen public struct _TaskModifier: ViewModifier {
   public typealias Body = Never
-  let priority: TaskPriority, action: @Sendable () async -> Void
-  nonisolated public init(priority: TaskPriority, action: @escaping @Sendable () async -> Void) { self.priority = priority; self.action = action }
+  @usableFromInline let action: @Sendable () async -> Void
+  @usableFromInline let priority: TaskPriority
+  @inlinable nonisolated public init(priority: TaskPriority, action: @escaping @Sendable () async -> Void) { self.priority = priority; self.action = action }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxTaskNode.make(0, c, old, cx) { Task(priority: m.priority, operation: m.action) }
   }
 }
-public struct _TaskValueModifier<Value: Equatable>: ViewModifier {
+@frozen public struct _TaskValueModifier<Value: Equatable>: ViewModifier {
   public typealias Body = Never
-  let value: Value, priority: TaskPriority, action: @Sendable () async -> Void
-  nonisolated public init(value: Value, priority: TaskPriority, action: @escaping @Sendable () async -> Void) { self.value = value; self.priority = priority; self.action = action }
+  @usableFromInline let action: @Sendable () async -> Void
+  @usableFromInline let priority: TaskPriority
+  @usableFromInline let value: Value
+  @inlinable nonisolated public init(value: Value, priority: TaskPriority, action: @escaping @Sendable () async -> Void) { self.value = value; self.priority = priority; self.action = action }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxTaskNode.make(m.value, c, old, cx) { Task(priority: m.priority, operation: m.action) }
   }
