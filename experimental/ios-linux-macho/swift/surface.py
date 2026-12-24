@@ -263,8 +263,9 @@ DEFAULTS = {
     ("options", "GraphicsContext.GradientOptions"): "GraphicsContext.GradientOptions()", ("options", "GraphicsContext.FilterOptions"): "GraphicsContext.FilterOptions()",
     ("lineWidth", "CGFloat"): "1", ("impact", "weight", "SensoryFeedback.Weight"): ".medium", ("impact", "intensity", "Double"): "1", ("isTargeted", "(Bool) -> Void"): "{ _ in }",
     ("removeLast", "_", "Int"): "1", ("transform", "CGAffineTransform"): "CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)", ("condition", None): None,
-    ("pinnedViews", "PinnedScrollableViews"): "PinnedScrollableViews()", ("children", "AccessibilityChildBehavior"): ".ignore", ("options", "SymbolEffectOptions"): ".default",
-    ("total", "V"): "1.0", ("countsDown", "Bool"): "true", ("showsHours", "Bool"): "true", ("pauseTime", "Date?"): "nil", ("dynamicTypeSize", None): None,
+    ("SecureField.init", "prompt", "Text?"): None, ("SecureField.init", "onCommit", "() -> Void"): None, ("pinnedViews", "PinnedScrollableViews"): "PinnedScrollableViews()",
+    ("children", "AccessibilityChildBehavior"): ".ignore", ("options", "SymbolEffectOptions"): ".default",
+    ("total", "V"): "1.0", ("total", "T"): "1.0", ("countsDown", "Bool"): "true", ("showsHours", "Bool"): "true", ("pauseTime", "Date?"): "nil", ("dynamicTypeSize", None): None,
     ("coordinateSpace", None): None, ("in", "Gradient.ColorSpace"): ".perceptual", ("completionCriteria", "AnimationCompletionCriteria"): ".logicallyComplete",
     ("withAnimation", "_", "Animation?"): ".default", ("specifier", "String"): None, ("limitBehavior", None): None, ("isPresented", "Binding<Bool>?"): "nil",
 }
@@ -273,7 +274,7 @@ SYNONYMS = {"in": "bounds", "displayedComponents": "components", "pinnedViews": 
 USUAL = {"onEditingChanged": "{ _ in }", "onCommit": "{}", "action": "{}", "axis": ".horizontal", "axes": ".vertical", "alignment": ".center", "placement": ".automatic",
          "pinned": "[]", "components": "[.hourAndMinute, .date]"}
 # Two names for the same call, of which the old one gives way: `system(size:weight:design:)` without optionals, `background(_:alignment:)`.
-SECOND = {"init(_: UIColor)", "system(size: CGFloat, weight: Font.Weight, design: Font.Design)", "background(_: V, alignment: Alignment)", "overlay(_: V, alignment: Alignment)", "onLongPressGesture"}
+SECOND = {"init(_: UIColor)", "system(size: CGFloat, weight: Font.Weight, design: Font.Design)", "background(_: T, alignment: Alignment)", "overlay(_: T, alignment: Alignment)", "onLongPressGesture"}
 MUTATING = {"Path": r"(?!applying)", "GraphicsContext": r"translateBy|scaleBy|rotate|concatenate|addFilter|clip", "NavigationPath": "", "PresentationMode": "",
             "LocalizedStringKey.StringInterpolation": "", "MutableCollection": "", "RangeReplaceableCollection": ""}
 KEEPS = {"State", "LazyState", "Binding", "FocusState", "FocusState.Binding", "AppStorage", "SceneStorage", "FetchedResults", "AccessibilityFocusState",
