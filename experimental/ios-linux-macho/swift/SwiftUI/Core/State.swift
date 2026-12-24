@@ -89,9 +89,10 @@ extension State where Value: ExpressibleByNilLiteral { @inlinable public init() 
 
 /// State whose first value is made when the view is first attached, not each time that the parent makes the view: what `@State` is in apps
 /// built with the SDK of iOS 27. They hold it themselves, so its fields are a part of the interface: `Storage`, whose metadata and first
-/// case they ask the library for, and a second one, a Swift object that they retain. LAYOUT: found with programs of our own: of the
-/// declarations that make sense only this one makes an app import the names that those apps import, and a third field does not survive a
-/// copy that such an app makes.
+/// case they ask the library for, and a second one, a Swift object that they retain. That is from the names they import: of the declarations
+/// that make sense, compiled here in programs of our own, only this one gives an app the same. LayoutProbe asks for it, but no Xcode 27 has
+/// built that yet.
+// LAYOUT: guess
 @frozen @propertyWrapper public struct LazyState<Value>: DynamicProperty {
   public enum Storage { case value(Value), make(() -> Value) }
   @usableFromInline var storage: Storage
