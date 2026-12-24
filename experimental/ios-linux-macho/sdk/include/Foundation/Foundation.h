@@ -57,7 +57,9 @@
 #include <Foundation/NSError.h>
 #include <Foundation/NSException.h>
 #include <Foundation/NSFileHandle.h>
+#include <Foundation/NSFileCoordinator.h>
 #include <Foundation/NSFileManager.h>
+#include <Foundation/NSFilePresenter.h>
 #include <Foundation/NSFormatter.h>
 #include <Foundation/NSHashTable.h>
 #include <Foundation/NSHTTPCookie.h>
@@ -119,6 +121,7 @@
 #include <Foundation/NSURLResponse.h>
 #include <Foundation/NSURLSession.h>
 #include <Foundation/NSUserActivity.h>
+#include <Foundation/NSUbiquitousKeyValueStore.h>
 #include <Foundation/NSUserDefaults.h>
 #include <Foundation/NSUUID.h>
 #include <Foundation/NSValue.h>

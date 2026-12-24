@@ -27,4 +27,10 @@ func checkStrings() throws {
   if #available(iOS 16, *) { let resource = LocalizedStringResource("res", defaultValue: "R \(2)", table: "T"); expect(resource.key, "res"); expect(resource.table, "T"); expect(String(localized: resource), "R 2") }
   expect(String(AttributedString(localized: "**b** \(1)").characters), "b 1"); expect(String.localizedStringWithFormat("%d", 5), "5")
   expect(String.localizedName(of: .utf8).isEmpty, false)
+  for (n, want) in [(1, "One file here"), (3, "3 files here")] {  // the forms of a .stringsdict
+    expect(String.localizedStringWithFormat(NSLocalizedString("%lld files", comment: ""), n), want); expect(String(format: NSLocalizedString("%lld files", comment: ""), n), want)
+    expect(String(localized: "\(n) files"), want); expect(String(AttributedString(localized: "\(n) files").characters), want)
+  }
+  expect(String(localized: "moved \("a") to \("b")"), "b has a")
+  if let german = Bundle.main.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)) { expect(String(localized: "moved \("a") to \("b")", bundle: german), "a nach b") } else { fail("no de.lproj") }
 }

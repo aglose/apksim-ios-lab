@@ -22,7 +22,8 @@ python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'qui
 ```
 `--control-bind 0.0.0.0` lets everyone who reaches the port drive the app, so publish it to `127.0.0.1` as here, or use
 `--control-token-file`. `apksim-ios-linux --help` lists the options, docs/internals/ios-protocol.md the commands. Files
-named in commands (`shot`) are on the runner's side.
+named in commands (`shot`) are on the runner's side. What follows `--` after the app are the arguments of the app itself, as in a scheme
+of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 
 | Exit status | Meaning |
 |---|---|
@@ -107,8 +108,8 @@ Objective-C, and the unit of the clock that timers use.
   compiled as its authors do it for Apple's framework (`FOUNDATION_FRAMEWORK`), so that a `Date` is an `NSDate` to Objective-C; the old
   overlay of 5.4 for what that leaves out (`OLD`, `WITHOUT` and `PATCHES` in `swift/Foundation/patches.py` say who gives what); and
   `swift/Foundation/*.swift`, ours, written from the documentation, for what neither has: Markdown, `LocalizedStringResource`, sequences of
-  notifications and bytes, `URLSession`'s asynchronous methods. ICU 74 with its data (32 MB) and swift-collections are inside,
-  hidden. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
+  notifications and bytes, `URLSession`'s asynchronous methods, reading URLs. ICU 74 with its data (32 MB) and swift-collections are inside,
+  hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
   `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
   `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
   1,175 pass, 13 fail and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about what the

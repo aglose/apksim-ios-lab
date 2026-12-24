@@ -50,4 +50,4 @@ void check_kvc(void), check_kvo(void), check_invocation(void), check_loop(void),
     check_operations(void);
 void check_notifications(void), check_files(void), check_defaults(void), check_bundle(void), check_core(void), check_values(void),
     check_errors(void);
-void check_again(void);
+void check_again(void), check_coordination(void);
