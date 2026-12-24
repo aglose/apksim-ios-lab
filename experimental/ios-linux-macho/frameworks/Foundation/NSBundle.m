@@ -273,6 +273,8 @@ static NSString *framework_folder(NSString *executable) {
   NSString *p = [folder stringByAppendingPathComponent:name];
   return access([p fileSystemRepresentation], F_OK) ? nil : p;
 }
+- (NSString *)builtInPlugInsPath { return [_inner stringByAppendingPathComponent:@"PlugIns"]; }
+- (NSURL *)builtInPlugInsURL { return [NSURL fileURLWithPath:[self builtInPlugInsPath] isDirectory:YES]; }
 - (NSString *)privateFrameworksPath { return [_inner stringByAppendingPathComponent:@"Frameworks"]; }
 - (NSURL *)privateFrameworksURL { return [NSURL fileURLWithPath:[self privateFrameworksPath] isDirectory:YES]; }
 - (NSURL *)appStoreReceiptURL {

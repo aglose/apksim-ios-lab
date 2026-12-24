@@ -441,6 +441,7 @@ static BOOL isPlist(Class c) {
     return Nil;
   }
   Class cls = [self classForClassName:name] ?: [[self class] classForClassName:name] ?: NSClassFromString(name);
+  if (!cls && [name isEqual:@"NSDecimalNumberPlaceholder"]) cls = [NSDecimalNumber class];  // as models of momc call it
   NSArray *names = info[@"$classes"], *hints = info[@"$classhints"];
   if (!cls && [_delegate respondsToSelector:@selector(unarchiver:cannotDecodeObjectOfClassName:originalClasses:)])
     cls = [_delegate unarchiver:self cannotDecodeObjectOfClassName:name originalClasses:[names isKindOfClass:[NSArray class]] ? names : @[name]];

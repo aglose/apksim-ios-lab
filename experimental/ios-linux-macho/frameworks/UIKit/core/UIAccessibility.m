@@ -52,6 +52,7 @@ NAME(UIAccessibilityAssistiveTechnologyKey);
 NAME(UIAccessibilityNotificationVoiceOverIdentifier);
 NAME(UIAccessibilityNotificationSwitchControlIdentifier);
 NAME(UIAccessibilitySpeechAttributePitch);
+NAME(UIAccessibilitySpeechAttributeSpellOut);
 NAME(UIAccessibilitySpeechAttributeLanguage);
 NAME(UIAccessibilitySpeechAttributePunctuation);
 NAME(UIAccessibilitySpeechAttributeQueueAnnouncement);
