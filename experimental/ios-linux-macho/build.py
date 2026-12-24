@@ -269,7 +269,7 @@ def app_info(folder):
     return info
 
 
-UI_READY = {"HelloUI", "Counter"}  # the fixtures in SwiftUI whose views are all there
+UI_READY = {"HelloUI", "Counter", "CheckWidgets"}  # the fixtures in SwiftUI whose views are all there
 
 
 def fixtures(named=()):

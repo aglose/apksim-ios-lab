@@ -3,9 +3,9 @@ import Intents
 import ActivityKit
 import AppIntents
 
-@_silgen_name("apx_gap") private func gap(_ what: UnsafePointer<CChar>)
+@_silgen_name("apx_gap") func gap(_ what: UnsafePointer<CChar>)
 
-public enum WidgetFamily: Hashable {
+public enum WidgetFamily: Int, Hashable {
     case systemSmall, systemMedium, systemLarge, systemExtraLarge, systemExtraLargePortrait
     case accessoryCircular, accessoryCorner, accessoryRectangular, accessoryInline
 }
