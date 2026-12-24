@@ -95,11 +95,6 @@ extension Text {
     @_disfavoredOverload public func accessibilityLabel<T>(_ title: T) -> Text where T: StringProtocol { _apxGap("Text.accessibilityLabel"); return self }
 }
 extension View {
-    public func background<T>(alignment: Alignment = .center, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.background"); return self }
-    public func background<T>(_ value: T, ignoresSafeAreaEdges: Edge.Set = .all) -> some View where T: ShapeStyle { _apxGap("View.background"); return self }
-    public func background<T, U>(_ value: T, in: U, fillStyle: FillStyle = FillStyle()) -> some View where T: ShapeStyle, U: InsettableShape { _apxGap("View.background"); return self }
-    public func background<T, U>(_ value: T, in: U, fillStyle: FillStyle = FillStyle()) -> some View where T: ShapeStyle, U: Shape { _apxGap("View.background"); return self }
-    @_disfavoredOverload public func background<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.background"); return self }
     public func fontWeight(_ weight: Font.Weight?) -> some View { _apxGap("View.fontWeight"); return self }
     public func unredacted() -> some View { _apxGap("View.unredacted"); return self }
     public func glassEffect<T>(_ glass: Glass, in: T) -> some View where T: Shape { _apxGap("View.glassEffect"); return self }
@@ -120,8 +115,6 @@ extension View {
     public func italic(_ isOn: Bool = true) -> some View { _apxGap("View.italic"); return self }
     public func clipped(antialiased: Bool = false) -> some View { _apxGap("View.clipped"); return self }
     public func opacity(_ value: Double) -> some View { _apxGap("View.opacity"); return self }
-    public func overlay<T>(alignment: Alignment = .center, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.overlay"); return self }
-    @_disfavoredOverload public func overlay<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.overlay"); return self }
     public func clipShape<T>(_ value: T, style: FillStyle = FillStyle()) -> some View where T: Shape { _apxGap("View.clipShape"); return self }
     public func lineLimit(_ count: Int, reservesSpace: Bool) -> some View { _apxGap("View.lineLimit"); return self }
 }

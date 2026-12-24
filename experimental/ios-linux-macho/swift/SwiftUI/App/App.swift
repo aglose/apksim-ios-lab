@@ -22,9 +22,10 @@ class _ApxAppRunner {
   nonisolated(unsafe) static var shared: _ApxAppRunner!
   /// `scenePhase` and what else a scene gives to its views.
   var environment = EnvironmentValues()
-  var phase = ScenePhase.background { didSet { if phase != oldValue { environment.scenePhase = phase; environmentChanged() } } }
+  private let current = _ApxScenePhase(.background)
+  var phase: ScenePhase { get { current.now } set { if newValue != current.now { current.now = newValue } } }
+  init() { environment.phase = current }
   private(set) var controllers: [_ApxWindowController] = []
-  func environmentChanged() {}
   /// The window group that a new window shows.
   var windows: [_ApxWindowPart] { [] }
 
@@ -56,7 +57,6 @@ final class _ApxAppTree<A: App>: _ApxAppRunner {
     root = _ApxPartNode(_ApxContext(environment: environment, host: host))
     root.changed = { [unowned self] in self.run() }
     host.updated = { [unowned self] in self.contentChanged() }   // after each turn: only state of the app or of a scene makes one
-    environment.scenePhase = phase
     run()
   }
   private func run() {
@@ -64,7 +64,6 @@ final class _ApxAppTree<A: App>: _ApxAppRunner {
     root.context.environment = environment; root.slots.context.environment = environment
     scene = A.Body._apxPart(_apxTracking(root.slots) { _apxAttachProperties(of: &a, root.slots); return a.body }, scene, root.context)
   }
-  override func environmentChanged() { run(); contentChanged() }
   override var windows: [_ApxWindowPart] { scene.map(_apxWindows) ?? [] }
 }
 private func _apxWindows(_ n: _ApxPartNode) -> [_ApxWindowPart] { if let w = n as? _ApxWindowPart { return [w] }; return n.children.flatMap(_apxWindows) }

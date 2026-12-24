@@ -87,10 +87,6 @@ extension Never: Gesture {
 
 // MARK: Layout
 
-public protocol CoordinateSpaceProtocol {
-    var coordinateSpace: CoordinateSpace { get }
-}
-
 public protocol ContainerValueKey {
     associatedtype Value
     static var defaultValue: Value { get }

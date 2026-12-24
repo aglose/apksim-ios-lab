@@ -249,6 +249,7 @@ public protocol _ViewTraitKey { associatedtype Value; static var defaultValue: V
 /// UNDOCUMENTED: of the same trait set twice the outer one counts.
 final class _ApxTraitWrapper<Trait: _ViewTraitKey>: _ApxWrapper {
   var value: Trait.Value?
+  override var isSpacer: Bool { inside.isSpacer }
   override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { k == Trait.self ? value as! K.Value? : super.trait(k) }
 }
 extension View {

@@ -6,6 +6,10 @@ import Foundation
 import UIKit
 
 public typealias _ApxView = UIView
+extension UIView {
+  /// Where the zero of its own coordinates is in those of the view above: a scroll view moves it.
+  var zero: CGPoint { let b = bounds, f = transform.isIdentity ? frame.origin : CGPoint(x: center.x - b.width / 2, y: center.y - b.height / 2); return CGPoint(x: f.x - b.origin.x, y: f.y - b.origin.y) }
+}
 
 // The runner's own functions, which are C: nothing but pointers, so Swift's calling convention is the same.
 @_silgen_name("ApxCABeforeCommit") private func beforeCommit(_ f: @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?)
@@ -30,12 +34,14 @@ final class _ApxUIKit: _ApxHostPlatform {
     for s in old where !keep.contains(ObjectIdentifier(s)) && s.superview === v { s.removeFromSuperview() }
     // Views that the app put into a hosting view itself stay, in front of ours. A view that is in its place is not touched:
     // to be put in again would end its touches and animations.
+    var there = v.subviews
     for (i, w) in new.enumerated() {
-      let there = v.subviews
       if i < there.count && there[i] === w { continue }
-      v.insertSubview(w, at: numericCast(i))
+      if i >= there.count && w.superview !== v { v.addSubview(w); there.append(w); continue }
+      v.insertSubview(w, at: numericCast(i)); there = v.subviews
     }
   }
+  func inWindow(_ v: UIView, _ r: CGRect) -> CGRect { v.window == nil ? r : v.convert(r, to: nil) }
   func animate(_ a: Animation, _ body: () -> Void) {
     withoutActuallyEscaping(body) { b in
       UIView.animate(withDuration: a.duration, delay: a.delay, options: a.options, animations: { b() }, completion: nil)
@@ -69,6 +75,12 @@ final class _ApxLabel: _ApxLeaf<UILabel> {
     let most: CGFloat = 1e5, s = ui.sizeThatFits(CGSize(width: min(p.width ?? most, most), height: min(p.height ?? most, most)))
     if p.width ?? most >= most && p.height ?? most >= most { whole = s }
     return CGSize(width: min(s.width, p.width ?? most), height: s.height)
+  }
+  /// The lines of a text stand by its font; a view that has none stands on its lower edge.
+  override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
+    guard case .vertical(let id) = k, let f = ui.font else { return nil }
+    if id == VerticalAlignment.FirstBaseline.self { return f.ascender }
+    return id == VerticalAlignment.LastBaseline.self ? d.height + f.descender : nil
   }
 }
 /// Takes the touches of all that is in it.

@@ -136,7 +136,7 @@ noted there. Not watched: `transformEnvironment` closures and the methods of an 
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
 What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
 
-**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource` (Lists), `_ApxPresentation` (Navigation),
+**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists), `_ApxPresentation` (Navigation),
 `_apxPart` for scenes, toolbars, commands and tabs, `_apxGesture`. Those that nothing uses yet will change when something does.
 
 ## 5. What each part becomes
@@ -147,6 +147,10 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
 - **Stacks:** by priority, then least flexible first (answers to 0 and infinity), each an equal share of the rest. Spacing 8 until measured. `position`, `offset`, grids, `ViewThatFits`, `safeAreaInset`, `GeometryReader` are layouts. Right to left mirrors in `arrange`.
 - **Text:** a list of runs that resolves with the environment into an `NSAttributedString` in a `UILabel`. Keys (`%@`, `%lld`) through `NSBundle`, plurals from `.stringsdict`. **Symbols:** none of Apple's; the runner's 187 drawings, else a box with a letter and a gap.
 - **Drawing:** shapes are `CAShapeLayer`, clips masks, `Canvas` a `drawRect:`; opacity, transforms and shadows one view with that property. Glass and materials: a translucent fill. Blur, blend modes, `visualEffect`: gaps.
+- **Layout:** `below` of a node is its children and the wrappers it made for their elements; what goes through a whole tree (appearance, preferences) goes over it. A node that sets `absorbs`
+  while it is arranged may make content then, and nothing around it is measured again for that (`GeometryReader`). `frameInWindow` is where a node is, also in a scroll view and in a row's own
+  tree. A scroll view conforms to `_ApxScroller` and calls `scrollMoved()`, for `containerRelativeFrame`, `onGeometryChange` and what else asked for a place outside. A node that takes from
+  the safe area is a `_ApxSafeAreaSource`. Stacks and grids give on the guides that views in them set (`_ApxMergesGuides`); an app's own layout does not.
 - **Lists:** `List` and `Form` are a `UITableView`, whose cells hold a host made on first sight and kept by id. Lazy stacks make rows around what is visible. `ScrollView` is a `UIScrollView`.
 - **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller whose root is a child of the stack's node, so that the environment flows. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
 - **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once.

@@ -6,6 +6,8 @@ open class _ApxView {
   public init() {}
   public var frame = CGRect.zero { didSet { if frame != oldValue { framesSet += 1 } } }
   public var subviews: [_ApxView] = [], text = "", isEnabled = true, press: (() -> Void)?
+  var scrolled = CGPoint.zero
+  var zero: CGPoint { CGPoint(x: frame.origin.x - scrolled.x, y: frame.origin.y - scrolled.y) }
 }
 final class _ApxLabel: _ApxLeaf<_ApxView> {
   init(_ cx: _ApxContext) { super.init(_ApxView(), cx) }
@@ -32,16 +34,20 @@ public final class _ApxTestWindow: _ApxHostPlatform {
   let v = _ApxView()
   public var host: _ApxHost!
   public var size = CGSize(width: 40, height: 100) { didSet { host.boundsChanged() } }
+  /// What of the screen is not safe: as with UIKit's hosting view the tree stands inside of it.
+  public var insets = EdgeInsets() { didSet { host.boundsChanged() } }
   private var next: (() -> Void)?
   public private(set) var log: [String] = [], animations: [Double] = []
   public init<V: View>(_ root: V, _ env: EnvironmentValues = EnvironmentValues()) {
     v.frame.size = size
-    host = _ApxHost(v, self, bounds: { [unowned self] in CGRect(origin: .zero, size: size) })
+    host = _ApxHost(v, self, bounds: { [unowned self] in CGRect(x: insets.leading, y: insets.top, width: size.width - insets.leading - insets.trailing, height: size.height - insets.top - insets.bottom) })
+    host.outside = { [unowned self] in CGRect(origin: .zero, size: size) }
     host.set(root, env); turn()
   }
   public func schedule(_ f: @escaping () -> Void) { next = f }
   public var isBusy: Bool { next != nil }
   public func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView]) { synced += 1; v.subviews = new }
+  public func inWindow(_ v: _ApxView, _ r: CGRect) -> CGRect { r }
   public func animate(_ a: Animation, _ body: () -> Void) { animations.append(a.duration); body() }
   public func still(_ body: () -> Void) { body() }
   /// The main loop until nothing is left, or `limit` turns.
@@ -75,6 +81,31 @@ public final class _ApxTestWindow: _ApxHostPlatform {
     b.press!(); turn()
   }
   public func set<V: View>(_ r: V, _ env: EnvironmentValues = EnvironmentValues()) { host.set(r, env); turn() }
+}
+
+/// A scroll view for the tests, as Lists/ has one of UIKit's.
+public struct _ApxTestScroll<Content: View>: View {
+  public typealias Body = Never
+  let height: CGFloat, content: Content
+  public init(height: CGFloat, @ViewBuilder content: () -> Content) { self.height = height; self.content = content() }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = old as? _ApxTestScroller ?? _ApxTestScroller(v.height, cx)
+    n.context = cx; n.only(VStack(spacing: 0) { v.content }, cx.inside); return n
+  }
+}
+public final class _ApxTestScroller: _ApxLeaf<_ApxView>, _ApxScroller {
+  nonisolated(unsafe) public static weak var last: _ApxTestScroller?
+  let height: CGFloat
+  init(_ h: CGFloat, _ cx: _ApxContext) { height = h; super.init(_ApxView(), cx); Self.last = self }
+  public func scroll(to y: CGFloat) { ui.scrolled.y = y; scrollMoved() }
+  public var scrollAxes: Axis.Set { .vertical }
+  public var containerSize: CGSize { CGSize(width: frame?.width ?? 0, height: height) }
+  public override func measure(_ p: ProposedViewSize) -> CGSize { CGSize(width: p.width ?? 10, height: height) }
+  public override func arrange(_ r: CGRect) {
+    super.arrange(r)
+    let p = ProposedViewSize(width: r.width, height: nil)
+    if let c = children.first { c.place(CGRect(origin: .zero, size: c.size(p)), p) }
+  }
 }
 
 func _apxIsMain() -> Bool { Thread.isMainThread }

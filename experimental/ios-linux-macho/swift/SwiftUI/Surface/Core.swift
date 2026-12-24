@@ -146,12 +146,6 @@ extension UIHostingConfiguration {
 extension UIHostingConfiguration where Background == EmptyView {
     public init(@ViewBuilder content: () -> Content) { self.content = content(); self.background = EmptyView() }
 }
-extension CoordinateSpaceProtocol where Self == LocalCoordinateSpace {
-    public static var local: LocalCoordinateSpace { _apxGap("CoordinateSpaceProtocol.local"); return LocalCoordinateSpace() }
-}
-extension CoordinateSpaceProtocol where Self == GlobalCoordinateSpace {
-    public static var global: GlobalCoordinateSpace { _apxGap("CoordinateSpaceProtocol.global"); return GlobalCoordinateSpace() }
-}
 extension LimitedAvailabilityWidget {
     public init<T>(_ value: T) where T: Widget { _apxStop("LimitedAvailabilityWidget.init") }
 }

@@ -32,9 +32,20 @@ public final class _ApxAppearanceNode: _ApxNode {
   public override func end() { if isAlive { isShown = false }; super.end() }
   /// For all below a node: a page that another one covers, and comes back from under it.
   public static func show(_ shown: Bool, below n: _ApxNode) {
-    for c in n.children { show(shown, below: c) }
+    for c in n.below { show(shown, below: c) }
     (n as? _ApxAppearanceNode)?.isShown = shown
     (n as? _ApxTaskNode)?.isShown = shown
+  }
+  /// For an element of a container that shows only some: what is below it, and the structure and modifiers between it and the container.
+  static func show(_ shown: Bool, around e: _ApxNode, upTo container: _ApxNode) {
+    show(shown, below: e)
+    var n: _ApxNode? = e
+    while let x = n, x !== container {
+      // A structure of several elements appears with the others.
+      if x !== e && x.children.count > 1 && !(x is _ApxWrapper) { return }
+      (x as? _ApxAppearanceNode)?.isShown = shown; (x as? _ApxTaskNode)?.isShown = shown
+      n = x.above
+    }
   }
 }
 extension View {

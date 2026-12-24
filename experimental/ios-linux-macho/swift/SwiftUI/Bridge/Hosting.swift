@@ -17,6 +17,7 @@ open class _UIHostingView<Content: View>: UIView {
     _rootView = rootView
     super.init(frame: .zero)
     host = _ApxHost(self, _ApxUIKit.shared, bounds: { [unowned self] in self.content })
+    host.outside = { [unowned self] in self.keepsToSafeArea ? self.bounds : self.content }
   }
   public required init?(coder: NSCoder) { fatalError("a _UIHostingView has no view to show when it comes out of a nib") }
   var rootView: Content { get { _rootView } set { _rootView = newValue; if shown != nil { show() } } }
@@ -46,13 +47,6 @@ open class _UIHostingView<Content: View>: UIView {
   }
   open override func sizeThatFits(_ size: CGSize) -> CGSize { start(); return host.sizeThatFits(ProposedViewSize(size)) }
   open override var intrinsicContentSize: CGSize { start(); return host.sizeThatFits(.unspecified) }
-}
-@frozen public struct SafeAreaRegions: OptionSet, Sendable {
-  public let rawValue: UInt
-  @inlinable public init(rawValue: UInt) { self.rawValue = rawValue }
-  public static let all = SafeAreaRegions(rawValue: .max)
-  public static let container = SafeAreaRegions(rawValue: 1)
-  public static let keyboard = SafeAreaRegions(rawValue: 2)
 }
 public struct UIHostingControllerSizingOptions: OptionSet, Sendable {
   public let rawValue: Int

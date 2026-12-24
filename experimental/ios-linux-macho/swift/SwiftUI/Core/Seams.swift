@@ -29,6 +29,22 @@ public protocol _ApxActionNode: _ApxNode { var action: _ApxAction { get } }
 public func _apxActions(_ n: _ApxNode) -> [_ApxAction] { if let a = n as? _ApxActionNode { return [a.action] }; return n.children.flatMap(_apxActions) }
 
 // MARK: Lists/ reads rows without making all of them: `_ApxRowSource`, beside ForEach in Structure.swift
+/// The node of a scroll view, for what is inside of it. It calls `scrollMoved()` when it has moved, or its container changed its size.
+public protocol _ApxScroller: _ApxNode {
+  var scrollAxes: Axis.Set { get }
+  /// The room for content without what covers it: `containerRelativeFrame`.
+  var containerSize: CGSize { get }
+}
+extension _ApxNode {
+  /// The scroll view that this node is in, within its host.
+  public final var scroller: (any _ApxScroller)? {
+    var n = above
+    while let x = n { if let s = x as? any _ApxScroller { return s }; n = x.above }
+    return nil
+  }
+  /// What asked for places in the window, or for the size of the container, looks again.
+  public final func scrollMoved() { context.host.windowMoved() }
+}
 
 // MARK: Navigation/ gives; `navigationTitle`, `toolbar`, `sheet`, `tabItem` are preferences that the nearest container reads after layout
 public struct _ApxPresentation {
