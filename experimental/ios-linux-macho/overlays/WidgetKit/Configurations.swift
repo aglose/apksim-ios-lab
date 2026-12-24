@@ -91,6 +91,22 @@ extension WidgetConfiguration {
     public func contentMarginsDisabled() -> some WidgetConfiguration { _contentMarginsDisabled() }
 }
 
+@available(iOS 16, *)
+public struct WidgetRenderingMode: Hashable, Sendable, CustomStringConvertible {
+    public let description: String
+    public static let fullColor = Self(description: "fullColor"), accented = Self(description: "accented"), vibrant = Self(description: "vibrant")
+}
+private enum ModeKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+@available(iOS 16, *)
+extension EnvironmentValues {
+    public var widgetRenderingMode: WidgetRenderingMode {
+        get { self[ModeKey.self].map(WidgetRenderingMode.init(description:)) ?? .fullColor }
+        set { self[ModeKey.self] = newValue.description }
+    }
+}
+
 private enum FamilyKey: EnvironmentKey {
     static let defaultValue = WidgetFamily.systemMedium
 }
