@@ -65,6 +65,27 @@ func combining() {
   state.send(5)
   expect(told.joined(separator: " "), "(0, 1) (5, 2)")
   nudging.cancel()
+  // It is not lost: whichever publisher says something next, that tuple has the newest of all.
+  let text = CurrentValueSubject<String, Never>("a"), limit = CurrentValueSubject<Int, Never>(3), ends = PassthroughSubject<Int, Never>()
+  told = []
+  let clamp = text.combineLatest(limit, ends) { "\($0) \($1) \($2)" }.sink { told.append($0); if text.value.count > 3 { text.send(String(text.value.prefix(3))); limit.send(4) } }
+  ends.send(0); text.send("abcdef")
+  expect(told, ["a 3 0", "abcdef 3 0"], "what was sent once from inside makes no tuple")
+  ends.send(1)
+  expect(told.last, "abc 4 1")
+  text.send("wxyz")
+  expect(told.last, "wxyz 4 1")
+  limit.send(5)
+  expect(told.last, "wxy 5 1", "the newest of the text, and of the limit")
+  // Also when nothing comes any more: then it is told before the end.
+  text.send("12345")
+  for subject in [limit, CurrentValueSubject(0)] { subject.send(completion: .finished) }
+  ends.send(completion: .finished)
+  expect(told.last, "12345 5 1")
+  text.send(completion: .finished)
+  expect(told.last, "123 4 1")
+  expect(told.count, 7)
+  clamp.cancel()
   // What comes because the subscriber asks from inside is an answer.
   let asking = stream(1).combineLatest(stream(1, 2, 3)).probe(.none)
   asking.onValue = { _ in asking.subscription?.request(.max(1)) }
