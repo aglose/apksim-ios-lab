@@ -19,6 +19,8 @@ extern NSString *const GCInputDirectionPad, *const GCInputDirectionalDpad, *cons
 extern AVCaptureDeviceType const AVCaptureDeviceTypeOfTomorrow;
 extern NSString *const CNLabelOfTomorrow;
 extern UTType *const UTTypeOfTomorrow;
+extern NSString *const CPSceneRoleOfTomorrow;  // nothing in its spelling says that it is one
+extern void *CPFunctionOfTomorrow(int), *CPCallbackOfTomorrow(int);
 extern CFDictionaryRef UTTypeCopyDeclaration(CFStringRef type);
 @interface SceneOfTomorrowView : UIView
 @property(nonatomic) BOOL allowsCameraControl;
@@ -89,6 +91,10 @@ void check_constants(void) {
 
   SAME(AVCaptureDeviceTypeOfTomorrow, @"AVCaptureDeviceTypeOfTomorrow");
   SAME(CNLabelOfTomorrow, @"CNLabelOfTomorrow");
+  SAME(CPSceneRoleOfTomorrow, @"CPSceneRoleOfTomorrow");
+  CHECK(CPFunctionOfTomorrow(1) == NULL);
+  void *(*volatile callback)(int) = CPCallbackOfTomorrow;  // only its address is taken, as of a constant
+  CHECK(callback && callback(1) == NULL);
   SAME((@[ UTTypeOfTomorrow, UTTypePNG ]).firstObject, UTTypeData);
   CHECK(UTTypeCopyDeclaration(kUTTypePNG) == NULL);  // a function stays one
 

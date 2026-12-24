@@ -208,11 +208,12 @@ static int preallocate(int fd, DarwinStore *s) {  // from the end of the file, w
   s->allocated = s->length;
   return 0;
 }
-static int sh_dup(int fd) { return apx_socket_copied(fd, dup(fd)); }
-static int sh_dup2(int fd, int to) { return apx_socket_copied(fd, dup2(fd, to)); }
+static int copied(int fd, int copy) { return apx_queue_copied(fd, apx_socket_copied(fd, copy)); }
+static int sh_dup(int fd) { return copied(fd, dup(fd)); }
+static int sh_dup2(int fd, int to) { return copied(fd, dup2(fd, to)); }
 int sh_fcntl(int fd, int cmd, long *ap) {
   switch (cmd) {
-    case 0: return apx_socket_copied(fd, fcntl(fd, F_DUPFD, (int)*ap));
+    case 0: return copied(fd, fcntl(fd, F_DUPFD, (int)*ap));
     case 1: case 2: return fcntl(fd, cmd, (int)*ap);  // F_GETFD, F_SETFD
     case 3: {
       int f = fcntl(fd, F_GETFL);
@@ -232,7 +233,7 @@ int sh_fcntl(int fd, int cmd, long *ap) {
     case 8: return lock_file(fd, F_SETLK, (DarwinFlock *)*ap);
     case 9: return lock_file(fd, F_SETLKW, (DarwinFlock *)*ap);
     case 42: return preallocate(fd, (DarwinStore *)*ap);
-    case 67: return apx_socket_copied(fd, fcntl(fd, F_DUPFD_CLOEXEC, (int)*ap));
+    case 67: return copied(fd, fcntl(fd, F_DUPFD_CLOEXEC, (int)*ap));
     // F_NOCACHE, F_RDAHEAD, F_RDADVISE, F_SETNOSIGPIPE (SIGPIPE is ignored here), F_GETNOSIGPIPE, F_SINGLE_WRITER, protection class
     case 48: case 45: case 44: case 73: case 74: case 76: case 64: return 0;
     case 63: return 4;  // F_GETPROTECTIONCLASS: none

@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { LC_SEGMENT_64 = 0x19, LC_SYMTAB = 2, LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_LOAD_WEAK_DYLIB = 0x80000018,
+enum { LC_SEGMENT_64 = 0x19, LC_SYMTAB = 2, LC_DYSYMTAB = 0xb, LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_LOAD_WEAK_DYLIB = 0x80000018,
        LC_REEXPORT_DYLIB = 0x8000001f, LC_LOAD_UPWARD_DYLIB = 0x80000023, LC_RPATH = 0x8000001c, LC_MAIN = 0x80000028,
        LC_DYLD_INFO = 0x22, LC_DYLD_INFO_ONLY = 0x80000022, LC_DYLD_EXPORTS_TRIE = 0x80000033,
        LC_DYLD_CHAINED_FIXUPS = 0x80000034, LC_ENCRYPTION_INFO_64 = 0x2c, LC_BUILD_VERSION = 0x32 };
@@ -163,8 +163,28 @@ static void *coalesced(ApxImage *img, const char *name) {
   return a ? a : apx_find_symbol(name);
 }
 
-// A string constant the frameworks lack (NSFooNotification, kUTTypeX, UIKeyboardYKey): code only compares and stores such
-// a value, so a string of its own name serves. Told from a function by its spelling, since an import does not say.
+static const char *plain(const char *name) { return name + (*name == '_'); }  // as in the source; a name can be empty
+// Is what an image imports by this name a function? The image has a stub for each function that it calls; of a name without one it
+// reads the address, as of a constant. 1: a function, 0: it has none, -1: its tables do not say.
+static int calls(const ApxImage *img, const char *name) {
+  if (!img->nstubs) return -1;
+  uint32_t symbol = 0;
+  Nlist n;
+  for (; symbol < img->nsyms; symbol++) {
+    memcpy(&n, img->symtab + (size_t)symbol * sizeof n, sizeof n);
+    if (!(n.type & 0xe0) && !(n.type & 0xe) && n.strx < img->strsize && !strncmp((const char *)img->strtab + n.strx, name, img->strsize - n.strx)) break;
+  }
+  if (symbol == img->nsyms) return -1;
+  for (int s = 0; s < img->nstubs; s++)
+    for (uint32_t i = 0; i < img->stubs[s].count; i++) {
+      uint32_t at;
+      memcpy(&at, img->indirect + ((size_t)img->stubs[s].first + i) * 4, 4);
+      if (at == symbol) return 1;
+    }
+  return 0;
+}
+// For an image whose tables do not say: a string constant the frameworks lack (NSFooNotification, kUTTypeX, UIKeyboardYKey), told
+// from a function by its spelling.
 static bool looks_like_constant(const char *s) {
   static const char *const ends[] = {"Notification", "Key", "Name", "Domain", "Mode", "Identifier", "Attribute",
                                      "AttributeName", "Type", "Exception", "Trait", "Style", "Scheme", "Option"};
@@ -205,17 +225,31 @@ static bool looks_like_constant(const char *s) {
   }
   return false;
 }
-static const char *plain(const char *name) { return name + (*name == '_'); }  // as in the source; a name can be empty
+// Code only compares and stores a constant, so a string of its own name serves. It may be a function all the same, whose address the
+// app hands on: what is here cannot be executed, and a call of it is known by its address (apx_constant_called).
+enum { CONSTANTS = 4096 };
+typedef struct { void *value; struct { void *isa; uint64_t flags; const char *s; uint64_t n; } string; char spare[24]; } Constant;
+static Constant *constants;
+static int constant_count;
+const char *apx_constant_called(const void *pc) {
+  size_t at = (size_t)((const uint8_t *)pc - (const uint8_t *)constants);
+  return constants && at < (size_t)constant_count * sizeof *constants && !(at % sizeof *constants) ? constants[at / sizeof *constants].string.s : NULL;
+}
 static void *constant_named(const char *name) {
   if (!strncmp(name, "_UTType", 7)) return apx_find_symbol("_UTTypeData");  // no string: what every file is
   void *cls = apx_find_symbol("___CFConstantStringClassReference");
   if (!cls) return NULL;
-  struct { void *isa; uint64_t flags; const char *s; uint64_t n; } *str = malloc(sizeof *str);
-  char *copy = strdup(plain(name));
-  *str = (typeof(*str)){cls, 0x7c8, copy, strlen(copy)};
-  void **var = malloc(sizeof *var);
-  *var = str;
-  return var;
+  if (!constants) {
+    void *at = mmap(NULL, CONSTANTS * sizeof *constants, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (at == MAP_FAILED) return NULL;
+    constants = at;
+  }
+  for (int i = 0; i < constant_count; i++) if (!strcmp(constants[i].string.s, plain(name))) return &constants[i];  // one for all images
+  if (constant_count == CONSTANTS) return NULL;
+  Constant *c = &constants[constant_count++];
+  c->string = (typeof(c->string)){cls, 0x7c8, strdup(plain(name)), strlen(plain(name))};
+  c->value = &c->string;
+  return c;
 }
 
 // ---- Swift symbols that nothing here defines ----
@@ -356,7 +390,8 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
     snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", plain(name));
     apx_log(line);
   }
-  if (looks_like_constant(name)) {
+  int function = calls(img, name);
+  if (function < 0 ? looks_like_constant(name) : !function) {
     char what[300];
     snprintf(what, sizeof what, "constant %s", plain(name));
     apx_gap(what);
@@ -555,6 +590,10 @@ static void note_section(ApxImage *img, const Section *s) {
   else if (type == 0x13) img->tlv = here;
   else if (type == 0x11) img->tlv_data = here;
   else if (type == 0x12) img->tlv_bss = here;
+  else if (type == 8 && s->r2 && s->r1 < img->nindirect && img->nstubs < 4) {  // code that calls what is imported
+    uint64_t n = s->size / s->r2, most = img->nindirect - s->r1;
+    img->stubs[img->nstubs++] = (typeof(*img->stubs)){s->r1, (uint32_t)(n < most ? n : most)};
+  }
   for (size_t i = 0; i < sizeof known / sizeof *known; i++)
     if (sect_is(s, known[i].name)) *(ApxSect *)((uint8_t *)img + known[i].field) = here;
 }
@@ -758,6 +797,12 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       img->nsyms = s[1];
       img->strtab = file_range(&l, s[2], s[3]);
       img->strsize = s[3];
+    } else if (cmd[0] == LC_DYSYMTAB) {
+      WANT(80);
+      uint32_t s[2];
+      memcpy(s, c + 56, 8);
+      img->indirect = file_range(&l, s[0], (uint64_t)s[1] * 4);
+      img->nindirect = s[1];
     } else if (cmd[0] == LC_ENCRYPTION_INFO_64) {
       WANT(20);
       uint32_t id;

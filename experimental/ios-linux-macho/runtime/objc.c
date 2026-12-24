@@ -338,9 +338,60 @@ static void objc_setHook_getClass(GetClassHook hook, GetClassHook *old) {
   *old = get_class_hook;
   get_class_hook = hook;
 }
+// Swift's hook ends the app for a class with a superclass that is not here, where a name should just not be found. The descriptors of
+// classes, as docs/ABI/TypeMetadata.rst of Swift has them, say what the superclass is.
+static const void *relative(const uint8_t *at) {
+  int32_t offset;
+  memcpy(&offset, at, 4);
+  return offset ? at + offset : NULL;
+}
+static bool ancestor_missing(const uint8_t *descriptor, int depth) {
+  uint32_t flags;
+  memcpy(&flags, descriptor, 4);
+  const char *super = (flags & 31) == 16 && depth < 64 ? relative(descriptor + 20) : NULL;
+  if (!super) return false;
+  char name[256];
+  int length;
+  if (*super == 1) return ancestor_missing(relative((const uint8_t *)super + 1), depth + 1);
+  if (*super == 2) {
+    const uint8_t *next;
+    memcpy(&next, relative((const uint8_t *)super + 1), sizeof next);
+    return !next || ancestor_missing(next, depth + 1);
+  }
+  if (sscanf(super, "So%d", &length) != 1 || length < 1 || length >= (int)sizeof name) return false;
+  memcpy(name, super + strcspn(super, "0123456789") + strspn(super + 2, "0123456789"), (size_t)length);
+  name[length] = 0;
+  return !objc_lookUpClass(name);
+}
+static bool swift_ancestor_missing(const char *mangled) {
+  size_t n = strlen(mangled);
+  for (int i = 0; i < apx_image_count; i++) {
+    unsigned long size = 0;
+    const uint8_t *types = apx_images[i]->is_app ? apx_image_section(apx_images[i], "__TEXT", "__swift5_types", &size) : NULL;
+    for (const uint8_t *at = types; types && at + 4 <= types + size; at += 4) {
+      int32_t offset;
+      memcpy(&offset, at, 4);
+      if (offset & 3) continue;  // not a type of this image
+      const uint8_t *descriptor = at + offset;
+      if ((*descriptor & 31) != 16) continue;
+      char last[300];
+      int k = snprintf(last, sizeof last, "%zu%s", strlen(relative(descriptor + 8)), (const char *)relative(descriptor + 8));
+      if (k > 0 && (size_t)k < sizeof last && (size_t)k <= n && !strcmp(mangled + n - k, last) && ancestor_missing(descriptor, 0)) return true;
+    }
+  }
+  return false;
+}
 static ObjcClass *objc_getClass(const char *name) {  // lets a hook make the class
   ObjcClass *c = objc_lookUpClass(name);
-  return c || !name || get_class_hook(name, &c) ? c : NULL;
+  if (c || !name || get_class_hook == no_class) return c;
+  const char *dot = strchr(name, '.');
+  char *raw = NULL;
+  if (dot && dot != name && dot[1] && !strchr(dot + 1, '.') &&
+      asprintf(&raw, "_TtC%zu%.*s%zu%s", (size_t)(dot - name), (int)(dot - name), name, strlen(dot + 1), dot + 1) >= 0) name = raw;
+  if (!strncmp(name, "_TtC", 4) && swift_ancestor_missing(name)) c = NULL;
+  else if (!get_class_hook(name, &c)) c = NULL;
+  free(raw);
+  return c;
 }
 static ObjcClass *objc_getMetaClass(const char *name) {
   ObjcClass *c = objc_getClass(name);

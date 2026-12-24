@@ -42,6 +42,10 @@ typedef struct ApxImage {
   uint64_t text_size;
   const uint8_t *symtab, *strtab;  // in the file mapping, for backtraces
   uint32_t nsyms, strsize;
+  const uint8_t *indirect;    // which symbol each stub stands for
+  uint32_t nindirect;
+  struct { uint32_t first, count; } stubs[4];
+  int nstubs;
   struct ApxImage *deps[256];
   const char *dep_names[256]; // as the image spells them; for messages
   int ndeps, gnu_cxx;         // gnu_cxx: libstdc++ is dependency number..., 0: not needed
@@ -126,6 +130,7 @@ void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObjec
 void apx_watch_again(void);    // a socket was asked to connect or to listen, so its sources wait for it now
 
 // ---- Sockets (sockets.c) ----
+int apx_queue_copied(int fd, int copy);  // kqueue.c, likewise
 int apx_socket_copied(int fd, int copy);  // after a dup of fd: the limit of its datagrams goes for the copy too, which it returns
 
 // ---- Thunks (thunks.c): executable stubs that carry one pointer ----
@@ -133,6 +138,7 @@ void *apx_thunk_block(void *block);        // an IMP that calls the block with (
 void *apx_thunk_block_get(void *imp);      // the block of such an IMP, or NULL
 void *apx_thunk_block_take(void *imp);     // the same, and the IMP must not be called again
 void *apx_thunk_missing(const char *name);  // a function that logs name as a gap and returns 0
+void apx_missing_called(const char *name);  // what such a function does
 
 // ---- The system that apps are told they are on ----
 #define APX_IOS_VERSION "17.0"
@@ -140,6 +146,7 @@ enum { APX_IOS_MAJOR = 17 };
 
 // ---- What an app in Swift lacks (macho.c) ----
 const char *apx_absent_at(const void *slot);  // the Swift symbol for which this pointer of an app is 0, or NULL
+const char *apx_constant_called(const void *pc);  // the name of a missing constant that is called as a function, or NULL
 const char *apx_missing_at(const void *address);  // the symbol that has this address for want of a real one, or NULL
 char *apx_swift_name(const char *symbol);         // as it is in the source, malloc'd
 

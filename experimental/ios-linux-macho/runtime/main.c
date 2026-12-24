@@ -214,6 +214,14 @@ static void name_absent(char *why, size_t cap) {
   snprintf(why, cap, "the app used %s, which the Linux runner does not have", what ? what + 5 : said);
 }
 static void on_crash(int sig, siginfo_t *info, void *context) {
+  mcontext_t *at_call = &((ucontext_t *)context)->uc_mcontext;
+  const char *called = sig == SIGSEGV || sig == SIGBUS ? apx_constant_called((void *)at_call->pc) : NULL;
+  if (called) {  // as any other function that is missing (thunks.c): it does nothing and gives 0
+    apx_missing_called(called);
+    at_call->regs[0] = at_call->regs[1] = 0;
+    at_call->pc = at_call->regs[30];
+    return;
+  }
   if (reporting) _exit(134);
   reporting = true;
   const ucontext_t *u = context;

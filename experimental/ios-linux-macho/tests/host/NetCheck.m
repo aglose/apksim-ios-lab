@@ -373,8 +373,15 @@ static void events(void) {
   });
   CHECK(kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].filter == EVFILT_USER && got[0].ident == 9 && got[0].fflags == 5);
   CHECK(kevent(kq, NULL, 0, got, 4, &none) == 0);
+  int copy = fcntl(kq, F_DUPFD_CLOEXEC, 3), third = dup(copy);  // of the same queue, as tokio wakes its own
+  EV_SET(&e, 9, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+  CHECK(!kevent(copy, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].ident == 9);
   close(kq);
   CHECK(kevent(kq, NULL, 0, got, 4, &none) == -1 && errno == EBADF);
+  CHECK(!kevent(copy, &e, 1, NULL, 0, NULL) && kevent(third, NULL, 0, got, 4, &soon) == 1 && got[0].ident == 9);
+  close(copy);
+  close(third);
+  CHECK(kevent(third, NULL, 0, got, 4, &none) == -1 && errno == EBADF);
 
   struct termios t = {.c_lflag = ECHO | ICANON, .c_oflag = OPOST};
   int file = open("/dev/null", O_RDWR);

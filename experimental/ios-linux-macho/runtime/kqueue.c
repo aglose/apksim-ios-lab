@@ -27,8 +27,9 @@ typedef struct Note {
   bool off, ready, always;  // disabled; triggered; a file, which epoll does not take and which can always be read
   struct Note *next;
 } Note;
-typedef struct Queue { int fd; Note *notes; struct Queue *next; } Queue;
-static Queue *queues;
+typedef struct Queue { int fd, numbers; Note *notes; } Queue;  // fd: the number that is in use now
+typedef struct Number { int fd; Queue *q; struct Number *next; } Number;  // a queue has several after dup
+static Number *numbers;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void forget(Note **at) {
@@ -38,22 +39,43 @@ static void forget(Note **at) {
   free(n);
 }
 static bool is_open(int fd) { struct stat s; return !fstat(fd, &s); }
+static Queue *queue_of(int fd) {
+  Number *n = numbers;
+  while (n && n->fd != fd) n = n->next;
+  return n ? n->q : NULL;
+}
 // A closed queue is noticed when its number comes back.
+static void number(int fd, Queue *q) {
+  Number *n = numbers;
+  while (n && n->fd != fd) n = n->next;
+  if (!n) {
+    if (!q) return;
+    n = calloc(1, sizeof *n);
+    *n = (Number){.fd = fd, .next = numbers};
+    numbers = n;
+  }
+  Queue *was = n->q;
+  if (q) q->numbers++;
+  n->q = q;
+  if (!was || --was->numbers) return;
+  while (was->notes) forget(&was->notes);
+  free(was);
+}
 static int sh_kqueue(void) {
   int fd = epoll_create1(EPOLL_CLOEXEC);
   if (fd < 0) return -1;
+  Queue *q = calloc(1, sizeof *q);
   pthread_mutex_lock(&lock);
-  Queue *q = queues;
-  while (q && q->fd != fd) q = q->next;
-  if (!q) {
-    q = calloc(1, sizeof *q);
-    q->next = queues;
-    queues = q;
-  }
-  while (q->notes) forget(&q->notes);
-  q->fd = fd;
+  number(fd, q);
   pthread_mutex_unlock(&lock);
   return fd;
+}
+int apx_queue_copied(int fd, int copy) {
+  if (copy < 0 || copy == fd) return copy;
+  pthread_mutex_lock(&lock);
+  if (numbers) number(copy, queue_of(fd));
+  pthread_mutex_unlock(&lock);
+  return copy;
 }
 
 static Note **find(Queue *q, uintptr_t ident, int filter) {
@@ -206,10 +228,10 @@ static int sh_kevent(int kq, const Kevent *changes, int nchanges, Kevent *events
   struct timespec start, now;
   clock_gettime(CLOCK_MONOTONIC, &start);
   pthread_mutex_lock(&lock);
-  Queue *q = queues;
-  while (q && q->fd != kq) q = q->next;
+  Queue *q = queue_of(kq);
   int out = 0;
-  if (!q) out = -1, errno = EBADF;
+  if (q) q->fd = kq;
+  else out = -1, errno = EBADF;
   for (int i = 0; q && i < nchanges; i++) {
     Kevent c = changes[i];  // `events` may be the same memory
     int error = change(q, &c);
@@ -242,6 +264,12 @@ static int sh_kevent(int kq, const Kevent *changes, int nchanges, Kevent *events
     int n = epoll_wait(kq, got, nevents < 32 ? (nevents + 1) / 2 : 64, ms);
     if (n <= 0) return n;
     pthread_mutex_lock(&lock);
+    if (queue_of(kq) != q) {  // closed meanwhile, and its number is in use again
+      pthread_mutex_unlock(&lock);
+      errno = EBADF;
+      return -1;
+    }
+    q->fd = kq;
     for (int i = 0; i < n; i++) {
       int fd = (int)(uint32_t)got[i].data.u64;
       if (got[i].data.u64 >> 32) {

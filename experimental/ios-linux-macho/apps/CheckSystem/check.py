@@ -17,6 +17,10 @@ GAPS = {
     "constant AVCaptureDeviceTypeOfTomorrow",  # Constants.m: what the loader makes of a name that nothing defines
     "constant CNLabelOfTomorrow",
     "constant UTTypeOfTomorrow",
+    "constant CPSceneRoleOfTomorrow",
+    "function CPFunctionOfTomorrow",
+    "constant CPCallbackOfTomorrow",
+    "function CPCallbackOfTomorrow",
     "function UTTypeCopyDeclaration",
     "class SceneOfTomorrowView",
     "-[SceneOfTomorrowView setAllowsCameraControl:]",

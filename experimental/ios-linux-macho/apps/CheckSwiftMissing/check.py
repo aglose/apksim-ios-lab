@@ -12,7 +12,7 @@ GAPS = [
 def check(app):
     text = "\n".join(app.log)
     app.expect("started 3" in text and "DONE" in text, text)
-    app.expect("shines" not in text and "class nil" in text, text)
+    app.expect("shines" not in text and "class nil" in text and "classes nil nil" in text and "greeting mine true" in text, text)
     app.expect("Later" not in text, "a weakly linked framework is nothing to report:\n" + text)
     for use, status, wants in [
         ("nothing", 0, ["gap: function Needed.makeNothing(", "went on", "DONE"]),
