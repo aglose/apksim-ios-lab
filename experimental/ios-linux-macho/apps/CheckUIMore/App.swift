@@ -23,6 +23,13 @@ struct Pages: View {
       case "Effects": Effects()
       case "Keys": Keys()
       case "Phases": Phases()
+      case "Rows": EditedRows()
+      case "Offered": Offered()
+      case "Menus": SelectionMenus()
+      case "Title": TitleMenu()
+      case "Sets": Sets()
+      case "Suggest": Suggest()
+      case "Split": Columns()
       default: Text("page \(page)")
       }
     }

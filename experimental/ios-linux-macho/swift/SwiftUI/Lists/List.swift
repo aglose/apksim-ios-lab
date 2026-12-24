@@ -20,18 +20,18 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
     }
     if let selection {
       let now = selection.wrappedValue
-      return _ApxListChoice(isMany: true, has: { e, s in value(e, s).map(now.contains) ?? false }, can: { value($0, $1) != nil }) { e, s in
+      return _ApxListChoice(isMany: true, type: ObjectIdentifier(SelectionValue.self), all: { Array(now) }, value: { value($0, $1) }, has: { e, s in value(e, s).map(now.contains) ?? false }, can: { value($0, $1) != nil }) { e, s in
         guard let v = value(e, s) else { return }
         if selection.wrappedValue.contains(v) { selection.wrappedValue.remove(v) } else { selection.wrappedValue.insert(v) }
       }
     }
     guard let one else { return nil }
     let now = one.wrappedValue
-    return _ApxListChoice(isMany: false, has: { e, s in now != nil && value(e, s) == now }, can: { value($0, $1) != nil }) { e, s in if let v = value(e, s) { one.wrappedValue = v } }
+    return _ApxListChoice(isMany: false, type: ObjectIdentifier(SelectionValue.self), all: { now.map { [$0] } ?? [] }, value: { value($0, $1) }, has: { e, s in now != nil && value(e, s) == now }, can: { value($0, $1) != nil }) { e, s in if let v = value(e, s) { one.wrappedValue = v } }
   }
 }
 /// What can be selected, without its type.
-struct _ApxListChoice { let isMany: Bool, has: (_ApxNode, _ApxSlot) -> Bool, can: (_ApxNode, _ApxSlot) -> Bool, tap: (_ApxNode, _ApxSlot) -> Void }
+struct _ApxListChoice { let isMany: Bool, type: ObjectIdentifier, all: () -> [AnyHashable], value: (_ApxNode, _ApxSlot) -> AnyHashable?, has: (_ApxNode, _ApxSlot) -> Bool, can: (_ApxNode, _ApxSlot) -> Bool, tap: (_ApxNode, _ApxSlot) -> Void }
 
 extension List {
   nonisolated public init(selection: Binding<Set<SelectionValue>>?, @ViewBuilder content: () -> Content) { self.selection = selection; self.content = content() }
@@ -46,7 +46,8 @@ extension List where SelectionValue == Never {
   nonisolated public init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data.Element: Identifiable { content = ForEach(data, content: rowContent) }
   nonisolated public init<Data: RandomAccessCollection, ID: Hashable, RowContent: View>(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, ID, RowContent> { content = ForEach(data, id: id, content: rowContent) }
   nonisolated public init<RowContent: View>(_ data: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> RowContent) where Content == ForEach<Range<Int>, Int, RowContent> { content = ForEach(data, content: rowContent) }
-  nonisolated public init<Data: MutableCollection & RandomAccessCollection, RowContent: View>(_ data: Binding<Data>, @ViewBuilder rowContent: @escaping (Binding<Data.Element>) -> RowContent)
+  /// A binding to a collection is one itself, and the first of these inits takes it.
+  @_disfavoredOverload nonisolated public init<Data: MutableCollection & RandomAccessCollection, RowContent: View>(_ data: Binding<Data>, @ViewBuilder rowContent: @escaping (Binding<Data.Element>) -> RowContent)
     where Content == ForEach<LazyMapSequence<Data.Indices, (Data.Index, Data.Element.ID)>, Data.Element.ID, RowContent>, Data.Element: Identifiable, Data.Index: Hashable { content = ForEach(data, content: rowContent) }
 }
 

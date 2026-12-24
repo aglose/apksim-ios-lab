@@ -239,15 +239,32 @@ extension View {
   /// A phone on its side has a small height, which this UIKit shows the same way.
   nonisolated public func presentationCompactAdaptation(horizontal h: PresentationAdaptation, vertical v: PresentationAdaptation) -> some View { _apxSheet { $0.narrow = h } }
 }
+private enum _ApxInspectorWidth: PreferenceKey { static var defaultValue: CGFloat? { nil }; static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = value ?? nextValue() } }
+extension View {
+  /// The user cannot make it wider or narrower here, so that only the ideal width counts.
+  nonisolated public func inspectorColumnWidth(_ width: CGFloat) -> some View { preference(key: _ApxInspectorWidth.self, value: width) }
+  nonisolated public func inspectorColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { preference(key: _ApxInspectorWidth.self, value: ideal) }
+}
+/// UNDOCUMENTED: where less than an iPhone's width would be left for the content, as in the last of three columns, the inspector lies over it.
+private struct _ApxBeside: Layout {
+  let width: CGFloat
+  func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { p.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 480)) }
+  func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let side = subviews.count > 1 ? min(width, r.width) : 0, room = r.width - side >= 200 ? r.width - side : r.width
+    subviews.first?.place(at: r.origin, proposal: ProposedViewSize(width: room, height: r.height))
+    if subviews.count > 1 { subviews[1].place(at: CGPoint(x: r.maxX - side, y: r.minY), proposal: ProposedViewSize(width: side, height: r.height)) }
+  }
+}
 /// UNDOCUMENTED: 270 points at the side of a wide window; a sheet in a narrow one, as documented.
 struct _ApxInspector<V: View>: ViewModifier {
   let isPresented: Binding<Bool>, inspector: V
   @Environment(\.horizontalSizeClass) private var width
+  @State private var own: CGFloat?
   func body(content: Content) -> some View {
     let isWide = width == .regular, v = inspector
-    HStack(spacing: 0) {
+    _ApxBeside(width: own ?? 270) {
       content.frame(maxWidth: .infinity, maxHeight: .infinity)
-      if isWide && isPresented.wrappedValue { v.frame(width: 270).frame(maxHeight: .infinity) }
+      if isWide && isPresented.wrappedValue { v.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(uiColor: .systemBackground)).onPreferenceChange(_ApxInspectorWidth.self) { own = $0 } }
     }
     .sheet(isPresented: Binding(get: { !isWide && isPresented.wrappedValue }, set: { isPresented.wrappedValue = $0 })) { v }
   }

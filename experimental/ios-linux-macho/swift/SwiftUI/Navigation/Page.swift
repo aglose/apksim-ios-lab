@@ -56,7 +56,7 @@ final class _ApxPageBars {
     had = true
     let e = root.context.environment, item = c.navigationItem
     let t = look.hidesTitle == true ? nil : look.title?.string(e)
-    if t != title || item.title != t { title = t; item.title = t }
+    if t != title || item.title != t { title = t; item.title = t; (item.titleView as? _ApxTitleMenu)?.show(t ?? "") }
     if item.prompt != look.subtitle?.string(e) { _apxGap("navigationSubtitle, shown above the title"); item.prompt = look.subtitle?.string(e) }
     // UNDOCUMENTED: a page without a title has no room for a large one.
     let mode: UINavigationItem.LargeTitleDisplayMode = look.display == "inline" || t == nil || t == "" ? .never : look.display == "large" || look.display == "inlineLarge" ? .always : .automatic

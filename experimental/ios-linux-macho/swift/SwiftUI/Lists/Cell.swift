@@ -167,10 +167,18 @@ final class _ApxCellNode: _ApxWrapper {
     guard let c = rows?.list.choice, c.can(self, slot), trait(IsSelectionEnabledTraitKey.self) ?? true else { return false }
     return !c.isMany || isEditing
   }
-  var canTap: Bool { canPick || !isEditing && (link?.leads ?? false || !buttons.isEmpty) }
+  /// Of a `contextMenu(forSelectionType:)` around the list, if it is for the kind of values that the list has.
+  private var selectionMenu: _ApxSelectionMenu? { rows?.list.context.environment.selectionMenu.flatMap { $0.type == rows?.list.choice?.type ? $0 : nil } }
+  private var value: AnyHashable? { rows?.list.choice?.value(self, slot) }
+  func menu() -> _ApxMenuTree? {
+    guard let m = selectionMenu, let own = value, let c = rows?.list.choice else { return nil }
+    return _ApxMenuTree(m.menu(isSelected ? c.all() : [own]), self)
+  }
+  var canTap: Bool { canPick || !isEditing && (selectionMenu?.primary != nil && value != nil || link?.leads ?? false || !buttons.isEmpty) }
   func tapped() {
     if canPick { rows?.list.choice?.tap(self, slot); if !isEditing { context.environment.columnChosen?() } }
     if isEditing { return }
+    if let m = selectionMenu, let p = m.primary, let own = value { p([own]); return }
     if let link, link.leads { link.follow() }
     for b in buttons { b.action.run() }
   }
@@ -221,7 +229,10 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     let g = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
     g.delegate = self; g.maximumNumberOfTouches = 1
     addGestureRecognizer(g)
+    let m = _ApxMenuInteraction { [weak self] in self?.open = self?.node?.menu(); return self?.open }
+    menu = m; addInteraction(m.interaction)
   }
+  private var menu: _ApxMenuInteraction?, open: _ApxMenuTree?
   required init?(coder: NSCoder) { fatalError("made in code only") }
 
   // A touch that no control in the row takes comes up to here.
