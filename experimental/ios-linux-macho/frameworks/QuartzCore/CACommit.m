@@ -14,6 +14,8 @@ int ApxCAUnmet;
 
 static int gScheduled, gCommitting, gNeedsRender;
 static int gOnlyEndless;  // a spinner or a caret moved: worth a frame, but the screen counts as settled
+static int gEndless;      // more than 0: what changes now is a frame of something that never ends
+static int gWaited;       // of the changes that the next commit takes in, one was not
 static ApxTimer *gTimer;
 static NSMutableArray<CADisplayLink *> *gLinks;
 
@@ -23,8 +25,19 @@ static void runCommit(void *unused) {
     ApxCACommit();
   }
 }
+static void changed(void) {
+  if (gEndless && apx_is_main_thread()) {
+    gOnlyEndless = 1;
+  } else {
+    gNeedsRender = 1;
+    __atomic_store_n(&gWaited, 1, __ATOMIC_SEQ_CST);
+  }
+}
+// SwiftUI's animations that repeat for ever, and its clocks: `settle` does not wait for what is changed between 1 and -1, nor for the
+// commit that takes in nothing else. Main thread.
+void ApxCAEndless(int by) { gEndless += by; }
 void ApxCASetDirty(void) {
-  gNeedsRender = 1;
+  changed();
   // Another thread that makes a tree of layers comes here as well.
   if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
@@ -54,7 +67,7 @@ static void runBefore(void) {
 void ApxCACommitPending(void) {
   if (__atomic_load_n(&gScheduled, __ATOMIC_SEQ_CST)) ApxCACommit();
 }
-void ApxCANeedsRender(void) { gNeedsRender = 1; }
+void ApxCANeedsRender(void) { changed(); }
 int ApxCANeedsRenderFlag(void) { return gNeedsRender ? 1 : gOnlyEndless ? 2 : 0; }
 void ApxCADidRender(void) { gNeedsRender = gOnlyEndless = 0; }
 
@@ -101,6 +114,8 @@ static void meet(CALayer *l) {
 
 void ApxCACommit(void) {
   if (gCommitting) return;
+  int endless = !__atomic_exchange_n(&gWaited, 0, __ATOMIC_SEQ_CST);
+  gEndless += endless;
   if (gBefore) runBefore();
   gCommitting = 1;
   NSArray<CALayer *> *roots = ApxCARoots ? ApxCARoots() : nil;
@@ -124,12 +139,14 @@ void ApxCACommit(void) {
   ApxAnimationsCommit(apx_now());
   ApxTransactionFlushImplicit();
   updateTimer();
-  gNeedsRender = 1;
+  if (endless) gOnlyEndless = 1;
+  else gNeedsRender = 1;
+  gEndless -= endless;
   gCommitting = 0;
   if (ApxCADidCommit) ApxCADidCommit();
 }
 int ApxCABusy(void) {
-  if (gScheduled || movement() == 2) return 1;
+  if ((gScheduled && gWaited) || movement() == 2) return 1;
   for (CADisplayLink *l in gLinks) {
     if (l->_apxFinite && [l _apxRuns]) return 1;
   }
