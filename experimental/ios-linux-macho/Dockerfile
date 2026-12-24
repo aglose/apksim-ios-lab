@@ -87,6 +87,7 @@ COPY experimental/ios-linux-macho/fixtures/ /opt/apksim-ios-linux/fixtures/
 COPY experimental/ios-linux-macho/tests/ /opt/apksim-ios-linux/tests/
 COPY experimental/ios-linux-macho/apps/ /opt/apksim-ios-linux/apps/
 COPY experimental/ios-linux-macho/thirdparty/ /opt/apksim-ios-linux/thirdparty/
+COPY experimental/ios-linux-macho/swift/fixtures/ /opt/apksim-ios-linux/swift/fixtures/
 COPY --from=thirdparty /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
 COPY --from=macho /src/experimental/ios-linux-macho/build/host-check/ /opt/apksim-ios-linux/host-check/
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux
