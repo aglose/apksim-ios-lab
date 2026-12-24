@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension DatePicker {
     public init(selection: Binding<Date>, in: ClosedRange<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) { self.selection = selection; self.from = `in`.lowerBound; self.to = `in`.upperBound; self.components = displayedComponents; self.label = label() }
@@ -25,11 +19,9 @@ extension DatePicker {
 extension DatePicker where Label == Text {
     @_disfavoredOverload public init<T>(_ title: T, selection: Binding<Date>, in: PartialRangeThrough<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date]) where T: StringProtocol { self.selection = selection; self.from = nil; self.to = `in`.upperBound; self.components = displayedComponents; self.label = Text(title) }
 }
-#if canImport(CoreTransferable)
 extension PasteButton {
     public init<T>(payloadType: T.Type, onPaste: @escaping ([T]) -> Void) where T: Transferable { _apxGap("PasteButton.init(payloadType, onPaste:)") }
 }
-#endif
 extension SecureField where Label == Text {
     public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text?) { self.text = text; self.prompt = prompt; self.label = Text(title) }
     public init(_ title: LocalizedStringKey, text: Binding<String>, onCommit: @escaping () -> Void) { self.text = text; self.prompt = nil; self.label = Text(title); self.onCommit = onCommit }
@@ -153,11 +145,9 @@ extension MenuOrder {
     public static var automatic: MenuOrder { MenuOrder(_apx: _ApxToken("automatic")) }
     public static var priority: MenuOrder { MenuOrder(_apx: _ApxToken("priority")) }
 }
-#if canImport(CoreTransferable)
 extension ShareLink {
     public init<T>(item: T, subject: Text? = nil, message: Text? = nil, preview: SharePreview<PreviewImage, PreviewIcon>, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<T>, T: Transferable { _apxStop("ShareLink.init") }
 }
-#endif
 extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data.Element == URL {
     public init(items: Data, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { self.items = items; self.subject = subject; self.message = message; self.label = label() }
 }
@@ -173,12 +163,10 @@ extension TextField where Label == Text {
     public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.text = text; self.prompt = prompt; self.label = Text(title) }
     @_disfavoredOverload public init<T>(_ title: T, text: Binding<String>, prompt: Text? = nil) where T: StringProtocol { self.text = text; self.prompt = prompt; self.label = Text(title) }
 }
-#if APKSIM_ATTRIBUTED_STRING
 extension TextField where Label == Text {
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput?>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
 }
-#endif
 extension PageTabViewStyle.IndexDisplayMode {
     public static var automatic: PageTabViewStyle.IndexDisplayMode { PageTabViewStyle.IndexDisplayMode(_apx: _ApxToken("automatic")) }
     public static var always: PageTabViewStyle.IndexDisplayMode { PageTabViewStyle.IndexDisplayMode(_apx: _ApxToken("always")) }

@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension ImageRenderer {
     public var uiImage: UIImage? { _apxGap("ImageRenderer.uiImage"); return nil }
@@ -53,11 +47,9 @@ extension GraphicsContext.Shading {
     public static func linearGradient(_ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint, options: GraphicsContext.GradientOptions = GraphicsContext.GradientOptions()) -> GraphicsContext.Shading { _apxStop("GraphicsContext.Shading.linearGradient") }
     public static func color(_ color: Color) -> GraphicsContext.Shading { _apxStop("GraphicsContext.Shading.color") }
 }
-#if canImport(Symbols)
 extension ContentTransition {
     public static func symbolEffect<T>(_ value: T, options: SymbolEffectOptions = .default) -> ContentTransition where T: ContentTransitionSymbolEffect, T: SymbolEffect { ContentTransition(_apx: _ApxToken("symbolEffect", value, options)) }
 }
-#endif
 extension ContentTransition {
     public static var opacity: ContentTransition { ContentTransition(_apx: _ApxToken("opacity")) }
     public static var identity: ContentTransition { ContentTransition(_apx: _ApxToken("identity")) }
@@ -104,12 +96,6 @@ extension Text {
     public init(timerInterval: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { _apxStop("Text.init") }
     @_disfavoredOverload public func accessibilityLabel<T>(_ title: T) -> Text where T: StringProtocol { _apxGap("Text.accessibilityLabel"); return self }
 }
-#if APKSIM_ATTRIBUTED_STRING
-extension Text {
-    public init<T>(_ formatInput: T.FormatInput, format: T) where T: FormatStyle, T.FormatInput: Equatable, T.FormatOutput == String { _apxStop("Text.init") }
-    public init(_ attributedString: AttributedString) { _apxStop("Text.init") }
-}
-#endif
 extension View {
     public func background<T>(alignment: Alignment = .center, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.background"); return self }
     public func background<T>(_ value: T, ignoresSafeAreaEdges: Edge.Set = .all) -> some View where T: ShapeStyle { _apxGap("View.background"); return self }
@@ -149,11 +135,6 @@ extension Color {
     public func mix(with: Color, by: Double, in: Gradient.ColorSpace = .perceptual) -> Color { _apxGap("Color.mix"); return self }
     public func resolve(in: EnvironmentValues) -> Color.Resolved { _apxStop("Color.resolve") }
 }
-#if canImport(DeveloperToolsSupport)
-extension Color {
-    public init(_ colorResource: ColorResource) { _apxStop("Color.init") }
-}
-#endif
 extension Glass {
     public func interactive(_ isOn: Bool) -> Glass { Glass(_apx: _ApxToken("interactive", self, isOn)) }
     public func tint(_ color: Color?) -> Glass { Glass(_apx: _ApxToken("tint", self, color)) }
@@ -168,11 +149,6 @@ extension Image {
     public init(size: CGSize, label: Text?, opaque: Bool, colorMode: ColorRenderingMode, renderer: @escaping (inout GraphicsContext) -> Void) { _apxStop("Image.init") }
     public func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: Image.ResizingMode = .stretch) -> Image { _apxGap("Image.resizable"); return self }
 }
-#if canImport(DeveloperToolsSupport)
-extension Image {
-    public init(_ imageResource: ImageResource) { _apxStop("Image.init") }
-}
-#endif
 extension Gradient.ColorSpace {
     public static var perceptual: Gradient.ColorSpace { Gradient.ColorSpace(_apx: _ApxToken("perceptual")) }
     public static var device: Gradient.ColorSpace { Gradient.ColorSpace(_apx: _ApxToken("device")) }

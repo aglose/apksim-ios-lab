@@ -68,13 +68,11 @@ func buttons() -> [UIButton] {
   filled.baseForegroundColor = .white
   filled.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 24, bottom: 12, trailing: 24)
   filled.background.strokeWidth = 1
-#if APKSIM_ATTRIBUTED_STRING
   filled.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
     var outgoing = incoming
     outgoing.font = UIFont.boldSystemFont(ofSize: 17)
     return outgoing
   }
-#endif
   let first = UIButton(configuration: filled, primaryAction: UIAction { _ in print("tapped") })
   first.configurationUpdateHandler = { button in
     button.configuration?.showsActivityIndicator = button.state.contains(.disabled)

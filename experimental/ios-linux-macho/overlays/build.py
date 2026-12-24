@@ -111,17 +111,13 @@ class Overlays:
         code += [p for p in ours if p.suffix in (".m", ".c", ".mm")]
         return files, code
 
-    def features(self):
-        """What is compiled only with what is not here yet: AttributedString of Foundation (its entry in modules.py says so)."""
-        return [f"-D{f}" for m in config.MODULES.values() for f in m.get("provides", [])]
-
     def flags(self, name):
         module = config.MODULES[name]
         out = ["-swift-version", "5", "-O", "-wmo", "-enable-library-evolution", "-autolink-force-load",
                "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                "-disable-autolinking-runtime-compatibility-concurrency",
                "-disable-objc-attr-requires-foundation-module", "-I", self.shims, "-disable-implicit-string-processing-module-import",
-               "-suppress-warnings", *self.features()]
+               "-suppress-warnings"]
         if not module.get("concurrency"):
             out += ["-disable-implicit-concurrency-module-import"]
         return out + module.get("flags", [])

@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension LazyHStack {
     public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = PinnedScrollableViews(), @ViewBuilder content: () -> Content) { self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }

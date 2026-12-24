@@ -1,8 +1,6 @@
 // Views of an ObservableObject: @StateObject, @ObservedObject, @EnvironmentObject.
 import Foundation
-#if canImport(Combine)
 import Combine
-#endif
 
 /// The subscription of a node to an object. `objectWillChange` is sent before the change, so the body runs later in the turn.
 final class _ApxObserver: _ApxComparable {
@@ -99,6 +97,4 @@ nonisolated(unsafe) private var _apxStateObjectIsKept = false
   }
 }
 
-#if canImport(Combine)
 func _apxSubscribe<O: ObservableObject>(_ o: O, _ f: @escaping () -> Void) -> AnyObject { o.objectWillChange.sink { _ in f() } }
-#endif

@@ -1,8 +1,6 @@
 // The environment: a chain of entries, newest first. Whatever changes it has a node, so that an unchanged modifier hands down the
 // same object and all below is skipped.
-#if canImport(Combine)
 import Combine
-#endif
 import Foundation
 import Observation
 

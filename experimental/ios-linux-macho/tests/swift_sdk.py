@@ -36,7 +36,7 @@ def check(swift, name, text=None):
     flags = ["-parse-as-library"] if re.search(r"^@main\b", source, re.M) else []
     r = subprocess.run([str(c) for c in (
         swift.tools / "bin" / "swift-frontend", "-frontend", "-typecheck", "-module-name", "Check", "-target", b.TARGET, "-enable-objc-interop",
-        "-swift-version", "5", *swift.where(), "-I", b.MODULES, "-I", swift.shims, "-diagnostic-style", "llvm", *swift.features, *flags, file)], capture_output=True, text=True)
+        "-swift-version", "5", *swift.where(), "-I", b.MODULES, "-I", swift.shims, "-diagnostic-style", "llvm", *flags, file)], capture_output=True, text=True)
     lines = enumerate(source.splitlines(), 1)
     expected = {i: m[1] for i, line in lines if (m := re.search(r"// error: (.+)$", line))}
     bad, warnings = [], []
@@ -71,7 +71,6 @@ def main():
         modules, files = [n for n in modules if n in only], [n for n in files if n in only]
     swift = b.Build()
     made = overlays.Overlays(swift)
-    swift.features = made.features()
     for n in overlays.config.MODULES:
         made.library(n)
     failed = without_nullability(swift, umbrellas) if not only else []

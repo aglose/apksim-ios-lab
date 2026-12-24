@@ -176,7 +176,7 @@ kernel without the runner.
 
 | | Contains | Test |
 |---|---|---|
-| **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `swift/SwiftUI/tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
+| **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
 | **1, begun** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from Xcode 16.4 was compared: the types of `Core/`, `Layout/`, `Draw/` and `Motion/` agree. Known to differ: `FocusState`, `SceneStorage`, `AnyShape`, `Path`, and the modifiers that only have a stand-in | LayoutProbe from both prints the same |
 | **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
 | **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |

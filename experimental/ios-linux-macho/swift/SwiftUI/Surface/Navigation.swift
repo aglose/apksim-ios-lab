@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension ToolbarRole {
     public static var navigationStack: ToolbarRole { ToolbarRole(_apx: _ApxToken("navigationStack")) }

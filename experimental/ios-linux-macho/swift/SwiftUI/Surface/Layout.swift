@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension ViewThatFits {
     public init(in: Axis.Set = [.horizontal, .vertical], @ViewBuilder content: () -> Content) { self.axes = .vertical; self.content = content(); _apxGap("ViewThatFits.init(in:)") }

@@ -173,8 +173,6 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Parts that need a module which is not there are left out of the libraries: `APKSIM_COMBINE` is set when Combine is built, and
-  `APKSIM_ATTRIBUTED_STRING` when Foundation is, whose entry in `modules.py` says that it `provides` it.
 - Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
   AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations, focus and drag and drop.
 

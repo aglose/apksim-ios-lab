@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension TimelineView where Content: View {
 }
@@ -106,11 +100,9 @@ extension View {
     public func animation<T>(_ animation: Animation?, @ViewBuilder body: (PlaceholderContentView<Self>) -> T) -> some View where T: View { _apxGap("View.animation"); return self }
     public func animation<T>(_ animation: Animation?, value: T) -> some View where T: Equatable { _apxGap("View.animation"); return self }
 }
-#if canImport(CoreTransferable)
 extension View {
     public func dropDestination<T>(for: T.Type, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View where T: Transferable { _apxGap("View.dropDestination"); return self }
 }
-#endif
 extension SensoryFeedback.Flexibility {
     public static var rigid: SensoryFeedback.Flexibility { SensoryFeedback.Flexibility(_apx: _ApxToken("rigid")) }
     public static var solid: SensoryFeedback.Flexibility { SensoryFeedback.Flexibility(_apx: _ApxToken("solid")) }

@@ -9,15 +9,9 @@ import Observation
 import UIKit
 import UniformTypeIdentifiers
 import os
-#if canImport(CoreTransferable)
 import CoreTransferable
-#endif
-#if canImport(DeveloperToolsSupport)
 import DeveloperToolsSupport
-#endif
-#if canImport(Symbols)
 import Symbols
-#endif
 
 extension Observable {
     public static var focusedValueKey: WritableKeyPath<FocusedValues, Self?> { _apxStop("Observable.focusedValueKey") }
@@ -28,20 +22,16 @@ extension FetchRequest {
 extension FetchRequest where Result: NSManagedObject {
     public init(sortDescriptors: [NSSortDescriptor], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(sortDescriptors, predicate:)") }
 }
-#if APKSIM_ATTRIBUTED_STRING
 extension FetchRequest where Result: NSManagedObject {
     public init(sortDescriptors: [SortDescriptor<Result>], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(sortDescriptors, predicate:)") }
 }
-#endif
 extension FetchedResults {
     public var nsPredicate: NSPredicate? { get { _apxGap("FetchedResults.nsPredicate"); return nil } nonmutating set { _apxGap("FetchedResults.nsPredicate =") } }
     public var nsSortDescriptors: [NSSortDescriptor] { get { _apxStop("FetchedResults.nsSortDescriptors") } nonmutating set { _apxGap("FetchedResults.nsSortDescriptors =") } }
 }
-#if APKSIM_ATTRIBUTED_STRING
 extension FetchedResults where Result: NSManagedObject {
     public var sortDescriptors: [SortDescriptor<Result>] { get { _apxStop("FetchedResults.sortDescriptors") } nonmutating set { _apxGap("FetchedResults.sortDescriptors =") } }
 }
-#endif
 extension UIColor {
     public convenience init(_ color: Color) { _apxGap("UIColor.init"); self.init() }
 }

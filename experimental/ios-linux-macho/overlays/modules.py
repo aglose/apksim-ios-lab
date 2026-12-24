@@ -19,8 +19,8 @@ MODULES = {
     "CoreFoundation": {"sources": files(MID, "CoreFoundation/CoreFoundation.swift")},
     "CoreGraphics": {"sources": files(MID + "CoreGraphics/", "CoreGraphics.swift Private.swift CGFloat.swift.gyb")},
     "os": {"sources": files(OLD + "os/", "os_log.swift os_signpost.swift format.m os_trace_blob.c") + files("6.2.4/stdlib/private/OSLog/", OSLOG)},
-    # Of more than the old overlay: swift/foundation.py. It has AttributedString, which some of the ones below add to.
-    "Foundation": {"made by": "foundation", "provides": ["APKSIM_ATTRIBUTED_STRING"]},
+    # Of more than the old overlay: swift/foundation.py.
+    "Foundation": {"made by": "foundation"},
     "CoreAudio": {"sources": files(OLD, "CoreAudio/CoreAudio.swift")},
     "CoreMedia": {"sources": files(OLD + "CoreMedia/", "CMTime.swift CMTimeRange.swift")},
     "QuartzCore": {"sources": files(OLD, "QuartzCore/NSValue.swift.gyb")},
@@ -30,6 +30,8 @@ MODULES = {
     "Contacts": {"sources": files(OLD, "Contacts/CNError.swift")},
     "UniformTypeIdentifiers": {},
     "DeveloperToolsSupport": {},
+    "Symbols": {},
+    "CoreTransferable": {"concurrency": True},
     "UIKit": {"sources": files(OLD + "UIKit/", "UIKit.swift UIKit_FoundationExtensions.swift.gyb DesignatedInitializers.mm"), "concurrency": True},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},

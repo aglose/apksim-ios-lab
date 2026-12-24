@@ -1,5 +1,4 @@
 // UIKit's attributes for AttributedString, with the names of the keys that NSAttributedString has for them. Foundation finds the scope by its symbol.
-#if APKSIM_ATTRIBUTED_STRING
 @_exported import UIKit
 import Foundation
 
@@ -119,4 +118,3 @@ extension AttributeScopes.UIKitAttributes {
     public static var name: String { NSAttributedString.Key.expansion.rawValue }
   }
 }
-#endif

@@ -1,5 +1,4 @@
-// What needs AttributedString and AttributeContainer, which the stand-in for the Foundation overlay does not have.
-#if APKSIM_ATTRIBUTED_STRING
+// What takes AttributedString and AttributeContainer.
 @_exported import UIKit
 import Foundation
 
@@ -37,4 +36,3 @@ extension UIButton.Configuration {
     set { storage.own().subtitleTextAttributesTransformer = newValue?.object }
   }
 }
-#endif

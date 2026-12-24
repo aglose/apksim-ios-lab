@@ -79,7 +79,7 @@ import UIKit
   func string(_ e: EnvironmentValues) -> String { runs(e, _ApxTextLook(e)).map(\.string).joined() }
 }
 struct _ApxTextLook {
-  var font: Font.Look, fill: _ApxFill, underline = false, strikethrough = false, lineColor: Color? = nil, kerning: CGFloat = 0, baseline: CGFloat = 0
+  var font: Font.Look, fill: _ApxFill, background: _ApxFill? = nil, underline = false, strikethrough = false, lineColor: Color? = nil, kerning: CGFloat = 0, baseline: CGFloat = 0
   init(_ e: EnvironmentValues) { font = (e.font ?? .body).look; fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0) }
 }
 struct _ApxTextRun { var string: String, look: _ApxTextLook }
@@ -133,12 +133,13 @@ extension _ApxLabel {
     changed()
   }
 }
-extension _ApxTextLook { var isPlain: Bool { !underline && !strikethrough && kerning == 0 && baseline == 0 } }
+extension _ApxTextLook { var isPlain: Bool { !underline && !strikethrough && kerning == 0 && baseline == 0 && background == nil } }
 extension _ApxTextRun {
   var attributed: NSAttributedString {
     let s = NSMutableAttributedString(string: string), all = NSRange(location: 0, length: s.length)
     s.addAttribute(.font, value: look.font.uiFont, range: all)
     s.addAttribute(.foregroundColor, value: look.fill.uiColor, range: all)
+    if let b = look.background { s.addAttribute(.backgroundColor, value: b.uiColor, range: all) }
     let line = look.lineColor.map { $0.box.kind.fill(EnvironmentValues()).uiColor }
     if look.underline {
       s.addAttribute(.underlineStyle, value: NSNumber(value: 1), range: all)
