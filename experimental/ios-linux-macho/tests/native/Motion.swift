@@ -25,6 +25,7 @@ func curves() {
   let wd = w * (1 - 0.49).squareRoot(), t = 0.15
   near(b.value(target: 1.0, time: t), 1 - exp(-0.7 * w * t) * (cos(wd * t) + 0.7 * w / wd * sin(wd * t)))
   near(b.velocity(target: 1.0, time: t), (b.value(target: 1.0, time: t + 1e-5) - b.value(target: 1.0, time: t - 1e-5)) / 2e-5, 0.01)
+  expect(Animation.interactiveSpring() == Animation.interactiveSpring(response: 0.15), true)
   let pair = AnimatablePair(1.0, 2.0) + AnimatablePair(3.0, 4.0)
   expect(pair, AnimatablePair(4, 6)); near(pair.magnitudeSquared, 52)
 }
@@ -78,7 +79,7 @@ func completion() {
 }
 
 private struct Shown: View, Animatable { var n: Double; var animatableData: Double { get { n } set { n = newValue } }; var body: some View { Text(verbatim: "n \(Int(n.rounded()))") } }
-private struct Pad: ViewModifier, Animatable { var n: Double; var animatableData: Double { get { n } set { n = newValue } }; func body(content: Content) -> some View { VStack(spacing: 0) { content; Text(verbatim: "m \(Int(n.rounded()))") } } }
+private struct Pad: AnimatableModifier { var n: Double; var animatableData: Double { get { n } set { n = newValue } }; func body(content: Content) -> some View { VStack(spacing: 0) { content; Text(verbatim: "m \(Int(n.rounded()))") } } }
 private struct Values: View {
   @State var n = 0.0
   @State var m = 0.0

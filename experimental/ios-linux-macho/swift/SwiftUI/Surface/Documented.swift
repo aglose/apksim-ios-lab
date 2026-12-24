@@ -523,13 +523,6 @@ extension IndexViewStyle where Self == PageIndexViewStyle { @_alwaysEmitIntoClie
 
 extension View {
     nonisolated public func contentTransition(_ transition: ContentTransition) -> some View { environment(\.contentTransition, transition) }
-    nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { _apxGap("View.accessibilityRemoveTraits"); return self }
-    nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
-    nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
-    nonisolated public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View { _apxGap("View.accessibilityAdjustableAction"); return self }
-    nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> some View { _apxGap("View.accessibilitySortPriority"); return self }
-    nonisolated public func accessibilityInputLabels(_ inputLabels: [LocalizedStringKey]) -> some View { _apxGap("View.accessibilityInputLabels"); return self }
-    nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> some View { _apxGap("View.accessibilityHeading"); return self }
 }
 
 // MARK: Previews, which nothing shows here

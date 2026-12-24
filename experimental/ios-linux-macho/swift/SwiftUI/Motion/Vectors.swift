@@ -85,3 +85,5 @@ extension EdgeInsets: Animatable {
     set { top = newValue.first; leading = newValue.second.first; bottom = newValue.second.second.first; trailing = newValue.second.second.second }
   }
 }
+/// Of before `ViewModifier & Animatable`, which is the same.
+@MainActor @preconcurrency public protocol AnimatableModifier: Animatable, ViewModifier {}
