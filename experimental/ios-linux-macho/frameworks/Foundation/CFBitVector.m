@@ -14,11 +14,7 @@ static __APXBitVector *V(CFBitVectorRef v) { return (__APXBitVector *)v; }
 - (CFTypeID)_cfTypeID { return CFBitVectorGetTypeID(); }
 - (void)dealloc { free(_bits); [super dealloc]; }
 - (BOOL)isEqual:(id)o { return o == self || ([o isKindOfClass:[__APXBitVector class]] && V((CFBitVectorRef)o)->_n == _n && (!_n || !memcmp(V((CFBitVectorRef)o)->_bits, _bits, (size_t)_n))); }
-- (NSUInteger)hash {
-  NSUInteger h = (NSUInteger)_n;
-  for (CFIndex i = 0; i < _n && i < 128; i++) h = h * 31 + _bits[i];
-  return h;
-}
+- (NSUInteger)hash { return (NSUInteger)_n; }
 @end
 static CFIndex end(CFBitVectorRef v, CFRange r) {
   if (r.location < 0 || r.length < 0 || r.location > V(v)->_n - r.length)

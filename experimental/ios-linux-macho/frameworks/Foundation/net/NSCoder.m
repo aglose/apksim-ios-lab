@@ -96,15 +96,25 @@ static BOOL among(id o, NSSet<Class> *classes) {
   [self _apxUnexpected:wrong forKey:k allowed:all];
   return nil;
 }
-- (id)_apxTop:(id)value error:(NSError **)error {
-  if (self.error) APXSetError(error, self.error);
-  return self.error ? nil : value;
+// Whatever the policy for failures is, these give an error and raise nothing.
+- (id)_apxTop:(id(NS_NOESCAPE ^)(void))decode error:(NSError **)error {
+  id value = nil;
+  NSError *failed;
+  @try {
+    value = decode();
+    failed = self.error;
+  } @catch (NSException *e) {
+    if (![e.name isEqual:NSInvalidUnarchiveOperationException] && ![e.name isEqual:NSInvalidArchiveOperationException]) @throw;
+    failed = APXCocoaError(NSCoderReadCorruptError, e.reason);
+  }
+  if (failed) APXSetError(error, failed);
+  return failed ? nil : value;
 }
-- (id)decodeTopLevelObjectAndReturnError:(NSError **)e { return [self _apxTop:[self decodeObject] error:e]; }
-- (id)decodeTopLevelObjectForKey:(NSString *)k error:(NSError **)e { return [self _apxTop:[self decodeObjectForKey:k] error:e]; }
-- (id)decodeTopLevelObjectOfClass:(Class)c forKey:(NSString *)k error:(NSError **)e { return [self _apxTop:[self decodeObjectOfClass:c forKey:k] error:e]; }
+- (id)decodeTopLevelObjectAndReturnError:(NSError **)e { return [self _apxTop:^{ return [self decodeObject]; } error:e]; }
+- (id)decodeTopLevelObjectForKey:(NSString *)k error:(NSError **)e { return [self _apxTop:^{ return [self decodeObjectForKey:k]; } error:e]; }
+- (id)decodeTopLevelObjectOfClass:(Class)c forKey:(NSString *)k error:(NSError **)e { return [self _apxTop:^{ return [self decodeObjectOfClass:c forKey:k]; } error:e]; }
 - (id)decodeTopLevelObjectOfClasses:(NSSet<Class> *)c forKey:(NSString *)k error:(NSError **)e {
-  return [self _apxTop:[self decodeObjectOfClasses:c forKey:k] error:e];
+  return [self _apxTop:^{ return [self decodeObjectOfClasses:c forKey:k]; } error:e];
 }
 - (id)decodePropertyListForKey:(NSString *)k {
   return [self decodeObjectOfClasses:[NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class], [NSArray class],

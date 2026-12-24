@@ -303,7 +303,7 @@ class Script:
                     source = str(self.work / "t" / "main.swift")
                     self.template(self.path, pathlib.Path(source))
                 self.compile([*words_of(inner), source, "-o", "%t-simple/a.out", "-module-name", "main"])
-                self.start(c, ["%t-simple/a.out", *args * (1 + ("stdlib" in head))])  # StdlibUnicodeUnittest takes its folder from the second
+                self.start(c, ["%t-simple/a.out", *args])
             elif head == "%target-run":
                 self.start(c, args)
             else:
@@ -423,6 +423,8 @@ class Script:
 
     def start(self, c, args):
         args = [self.expand(a) for a in args if not a.startswith("%import-")]
+        if "import StdlibUnicodeUnittest" in self.source and len(args) > 1:
+            args.insert(1, args[1])  # it takes its files from the second on
         app, limit = self.work / "main.app", 60 * float(os.environ.get("APKSIM_TEST_SLOW", "1"))
         shutil.rmtree(app, ignore_errors=True)
         app.mkdir()
