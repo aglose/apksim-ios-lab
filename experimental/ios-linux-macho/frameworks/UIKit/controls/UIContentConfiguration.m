@@ -281,6 +281,17 @@ static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColo
   if (most.height > 0) k = MIN(k, most.height / s.height);
   return CGSizeMake(s.width * k, s.height * k);
 }
+// What the longest text needs for each of its lines not to be broken.
+- (double)_apxTextWidth {
+  UIListContentConfiguration *c = _configuration;
+  NSDirectionalEdgeInsets m = c.directionalLayoutMargins, own = self.directionalLayoutMargins;
+  if (c.axesPreservingSuperviewLayoutMargins & UIAxisHorizontal) m.leading = MAX(m.leading, own.leading), m.trailing = MAX(m.trailing, own.trailing);
+  double text = 0;
+  for (UILabel *l in @[_first ?: NSNull.null, _second ?: NSNull.null])
+    if ((id)l != NSNull.null && !l.hidden) text = MAX(text, [l sizeThatFits:CGSizeMake(1e6, 0)].width);
+  double picture = c.image ? MAX([self _apxPictureSize].width, c.imageProperties.reservedLayoutSize.width) + c.imageToTextPadding : 0;
+  return apx_ceil(m.leading + picture + text + m.trailing);
+}
 // Places everything for a width and answers the height. The sides follow the cell's layout margins where those are
 // larger, unless the configuration says that they are not to.
 - (double)_apxPlace:(double)width height:(double)height move:(BOOL)move {

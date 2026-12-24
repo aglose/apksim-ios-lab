@@ -2,12 +2,17 @@
 #import "UIKitCore_Private.h"
 #include <math.h>
 
+@interface UIListContentView (ApxWidth)
+- (double)_apxTextWidth;
+@end
 CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL fitsWidth, BOOL fitsHeight) {
   UIView *v = configured && !apx_has_constraints(content) ? configured : content;
   if (!v || (!fitsWidth && !fitsHeight)) return size;
   CGSize fit;
   if ([v isKindOfClass:[UIListContentView class]]) {
-    if (fitsWidth) return CGSizeMake(size.width, [v sizeThatFits:size].height);  // text fills what it is given
+    // Text fills what it is given. GUESS: an estimate that is too narrow for it grows, as a published app's headers want.
+    if (fitsWidth) size.width = MAX(size.width, [(UIListContentView *)v _apxTextWidth]);
+    if (fitsWidth) return CGSizeMake(size.width, [v sizeThatFits:size].height);
     fit = [v sizeThatFits:size];
   } else if (apx_has_constraints(v)) {
     fit = [v systemLayoutSizeFittingSize:size
