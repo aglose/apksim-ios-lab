@@ -274,6 +274,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
+  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
   [self _apxNotify:@{NSDeletedObjectsKey:gone}];
 }
 - (void)rollback {
@@ -456,7 +457,10 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   [self processPendingChanges];
   NSSet *inserted = self.insertedObjects, *updated = self.updatedObjects, *deleted = self.deletedObjects;
   NSSet *affected = [[inserted setByAddingObjectsFromSet:updated] setByAddingObjectsFromSet:deleted];
-  NSDictionary *old = self._apxSource;
+  // Pins constrain reads. A root save must preserve unrelated changes made
+  // since then (including batch writes), and compare touched rows against
+  // their committed values below. The store checks for races during commit.
+  NSDictionary *old = _parentContext ? self._apxSource : self._apxStore._apxRows;
   NSMutableDictionary *rows = [old mutableCopy];
   NSMutableSet *keys = [NSMutableSet set];
   NSMutableDictionary *childEdits = _parentContext ? [NSMutableDictionary dictionary] : nil;
@@ -501,7 +505,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
     }];
     if (stale) return ApxDataError(error, NSCoreDataError, @"The parent context changed during save.");
   } else if (keys.count && ![self._apxStore _apxCommit:rows replacing:old context:self error:error]) return NO;
-  if (_queryGenerationToken && keys.count) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
+  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
   for (NSManagedObject *o in affected) {
     NSDictionary *values = rows[o.objectID._apxKey][@"values"];
     if (!values) [self _apxDetach:o];

@@ -272,12 +272,72 @@ static int history(NSManagedObjectContext *ctx, BOOL relaunched) {
   return 0;
 }
 
+static int generationsAndRemovedEntity(void) {
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+  NSPersistentContainer *source = ledger(NO);
+  source.persistentStoreDescriptions.firstObject.URL = url;
+  [source.persistentStoreDescriptions.firstObject setOption:@YES forKey:NSPersistentHistoryTrackingKey];
+  CHECK(load(source));
+  NSManagedObjectContext *ctx = source.viewContext;
+  NSFetchRequest *all = [NSFetchRequest fetchRequestWithEntityName:@"Entry"];
+  Entry *first = [[Entry alloc] initWithContext:ctx];
+  first.title = @"Original";
+  CHECK([ctx save:NULL]);
+  NSURL *original = first.objectID.URIRepresentation;
+  CHECK([ctx setQueryGenerationFromToken:NSQueryGenerationToken.currentQueryGenerationToken error:NULL]);
+  CHECK([ctx countForFetchRequest:all error:NULL] == 1);
+  NSBatchInsertRequest *batch = [[NSBatchInsertRequest alloc] initWithEntityName:@"Entry" objects:@[@{@"title":@"Batch"}]];
+  CHECK([ctx executeRequest:batch error:NULL] && [ctx countForFetchRequest:all error:NULL] == 1);
+  CHECK([ctx save:NULL] && [ctx countForFetchRequest:all error:NULL] == 2);
+  CHECK([ctx executeRequest:batch error:NULL]);
+  Entry *local = [[Entry alloc] initWithContext:ctx];
+  local.title = @"Local";
+  CHECK([ctx save:NULL] && [ctx countForFetchRequest:all error:NULL] == 4);
+  NSBatchUpdateRequest *edit = [NSBatchUpdateRequest batchUpdateRequestWithEntityName:@"Entry"];
+  edit.propertiesToUpdate = @{@"cents":@99};
+  CHECK([ctx executeRequest:edit error:NULL]);
+  first.cents = 10;
+  NSError *error = nil;
+  CHECK(![ctx save:&error] && error && ctx.hasChanges);
+  [ctx reset];
+  CHECK(ctx.queryGenerationToken && !ctx.hasChanges);
+  Entry *fresh = [ctx executeFetchRequest:all error:NULL].firstObject;
+  CHECK(fresh.cents == 99);
+  NSBatchDeleteRequest *remove = [[NSBatchDeleteRequest alloc] initWithFetchRequest:all];
+  CHECK([ctx executeRequest:remove error:NULL]);
+  [ctx reset];
+  CHECK([ctx countForFetchRequest:all error:NULL] == 0);
+
+  // The last row went away before the entity was removed from the model.
+  NSManagedObjectModel *model = [NSManagedObjectModel new];
+  NSEntityDescription *replacement = [NSEntityDescription new];
+  replacement.name = @"Replacement";
+  model.entities = @[replacement];
+  NSPersistentContainer *next = [NSPersistentContainer persistentContainerWithName:@"New" managedObjectModel:model];
+  next.persistentStoreDescriptions.firstObject.URL = url;
+  [next.persistentStoreDescriptions.firstObject setOption:@YES forKey:NSPersistentHistoryTrackingKey];
+  CHECK(load(next));
+  NSPersistentHistoryChangeRequest *history = [NSPersistentHistoryChangeRequest fetchHistoryAfterToken:nil];
+  NSArray *transactions = [[next.viewContext executeRequest:history error:NULL] result];
+  CHECK(transactions.count == 6);
+  NSPersistentHistoryTransaction *insert = transactions.firstObject, *update = transactions[4], *deletion = transactions.lastObject;
+  CHECK([insert.changes.firstObject.changedObjectID.URIRepresentation isEqual:original]);
+  CHECK([[update.changes.firstObject.updatedProperties.anyObject name] isEqual:@"cents"]);
+  CHECK(deletion.changes.count == 4 && [deletion.changes.firstObject.changedObjectID.entity.name isEqual:@"Entry"]);
+  return 0;
+}
+
 static int explicitMigration(NSPersistentContainer *container) {
   NSPersistentContainer *copy = ledger(YES);
   NSURL *target = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
   copy.persistentStoreDescriptions.firstObject.URL = target;
   NSMigrationManager *manager = [[NSMigrationManager alloc] initWithSourceModel:container.managedObjectModel destinationModel:copy.managedObjectModel];
   NSMappingModel *mapping = [NSMappingModel inferredMappingModelForSourceModel:manager.sourceModel destinationModel:manager.destinationModel error:NULL];
+  NSError *cancel = [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil], *error = nil;
+  [manager cancelMigrationWithError:cancel];
+  CHECK(![manager migrateStoreFromURL:container.persistentStoreDescriptions.firstObject.URL type:NSSQLiteStoreType options:nil
+             withMappingModel:mapping toDestinationURL:target destinationType:NSSQLiteStoreType destinationOptions:nil error:&error]);
+  CHECK(error == cancel && ![NSFileManager.defaultManager fileExistsAtPath:target.path]);
   CHECK(mapping && [manager migrateStoreFromURL:container.persistentStoreDescriptions.firstObject.URL type:NSSQLiteStoreType options:nil
              withMappingModel:mapping toDestinationURL:target destinationType:NSSQLiteStoreType destinationOptions:nil error:NULL]);
   CHECK(manager.migrationProgress == 1 && load(copy));
@@ -309,6 +369,7 @@ int main(void) {
       return 0;
     }
 
+    CHECK(generationsAndRemovedEntity() == 0);
     ctx.transactionAuthor = @"test-writer";
     CHECK(batches(container) == 0);
     NSManagedObjectContext *reader = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];

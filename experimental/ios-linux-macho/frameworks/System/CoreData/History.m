@@ -96,7 +96,11 @@ BOOL ApxValidHistory(NSArray *history, int64_t revision) {
       NSMutableSet *fields = [NSMutableSet set];
       for (NSString *name in record[@"fields"]) {
         NSPropertyDescription *p = oid.entity.propertiesByName[name];
-        if (p) [fields addObject:p];
+        if (!p) {
+          p = [NSPropertyDescription new];
+          p.name = name;
+        }
+        [fields addObject:p];
       }
       _updatedProperties = [fields copy];
     }
@@ -134,7 +138,13 @@ static void addIDs(NSMutableDictionary *info, NSArray *changes) {
         oid._apxKey = item[@"id"];
         oid.persistentStore = store;
         oid.entity = model.entitiesByName[item[@"entity"]];
-        if (!oid.entity) { apx_gap("Core Data: historical entity no longer exists"); return nil; }
+        if (!oid.entity) {
+          // Automatic migration can drop an empty entity. Its past IDs still
+          // need the original name for URI representation and filtering.
+          NSEntityDescription *historical = [NSEntityDescription new];
+          historical.name = item[@"entity"];
+          oid.entity = historical;
+        }
         int64_t number = (int64_t)(((uint64_t)_transactionNumber << 32) | (changes.count + 1));
         [changes addObject:[[NSPersistentHistoryChange alloc] initApxRecord:item id:oid number:number transaction:self]];
       }
@@ -243,10 +253,6 @@ NSPersistentHistoryResult *ApxExecuteHistory(NSManagedObjectContext *context, NS
     if (order != NSOrderedDescending) continue;
     NSPersistentHistoryTransaction *transaction = [[NSPersistentHistoryTransaction alloc]
         initApxRecord:entry store:store model:context._apxModel includeChanges:type != NSPersistentHistoryResultTypeTransactionsOnly];
-    if (!transaction) {
-      ApxDataError(error, NSCoreDataError, @"History includes an unknown entity.");
-      return nil;
-    }
     if (byChange) [items addObjectsFromArray:[transaction _apxDetachChanges]];
     else [items addObject:transaction];
   }

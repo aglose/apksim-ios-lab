@@ -388,6 +388,13 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
            withMappingModel:(NSMappingModel *)mapping toDestinationURL:(NSURL *)destinationURL
             destinationType:(NSString *)destinationType destinationOptions:(NSDictionary *)destinationOptions error:(NSError **)error {
   _migrationProgress = 0;
+  @synchronized (self) {
+    if (_cancelled) {
+      if (error) *error = _cancelled;
+      _cancelled = nil;
+      return NO;
+    }
+  }
   NSFileManager *files = NSFileManager.defaultManager;
   if (!sourceURL.isFileURL || !destinationURL.isFileURL || ![sourceType isEqual:NSSQLiteStoreType] ||
       ![destinationType isEqual:NSSQLiteStoreType] || ![files attributesOfItemAtPath:sourceURL.path error:NULL].fileSize ||
@@ -411,7 +418,7 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
   NSPersistentStore *copy = [output addPersistentStoreWithType:destinationType configuration:nil URL:temp options:destinationOptions error:error];
   BOOL ok = copy && [copy _apxCommit:rows replacing:copy._apxRows context:nil error:error];
   @synchronized (self) {
-    if (_cancelled) { if (error) *error = _cancelled; ok = NO; }
+    if (_cancelled) { if (error) *error = _cancelled; _cancelled = nil; ok = NO; }
   }
   if (ok) ok = [files moveItemAtURL:temp toURL:destinationURL error:error];
   if (!ok) [files removeItemAtURL:temp error:NULL];
