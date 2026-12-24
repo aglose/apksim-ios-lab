@@ -67,29 +67,8 @@ extension GridRow {
 // MARK: Drawing
 
 extension Shape {
-    nonisolated public func fill<S: ShapeStyle>(_ content: S, style: FillStyle = FillStyle()) -> some View { _ShapeView(shape: self, style: content, fillStyle: style) }
-    nonisolated public func fill(style: FillStyle = FillStyle()) -> some View { _ShapeView(shape: self, style: ForegroundStyle(), fillStyle: style) }
-    nonisolated public func stroke<S: ShapeStyle>(_ content: S, style: StrokeStyle) -> some View { stroke(style: style).fill(content) }
-    nonisolated public func stroke<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1) -> some View { stroke(content, style: StrokeStyle(lineWidth: lineWidth)) }
-    nonisolated public func stroke(style: StrokeStyle) -> some Shape { _StrokedShape(shape: self, style: style) }
-    nonisolated public func stroke(lineWidth: CGFloat = 1) -> some Shape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
     nonisolated public func stroke<S: ShapeStyle>(_ content: S, style: StrokeStyle, antialiased: Bool) -> some View { stroke(style: style).fill(content, style: FillStyle(antialiased: antialiased)) }
     nonisolated public func stroke<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1, antialiased: Bool) -> some View { stroke(content, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
-    nonisolated public func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> some Shape { _TrimmedShape(shape: self, startFraction: startFraction, endFraction: endFraction) }
-    nonisolated public func size(_ size: CGSize) -> some Shape { _SizedShape(shape: self, size: size) }
-    nonisolated public func size(width: CGFloat, height: CGFloat) -> some Shape { _SizedShape(shape: self, size: CGSize(width: width, height: height)) }
-    nonisolated public func rotation(_ angle: Angle, anchor: UnitPoint = .center) -> some Shape { _apxGap("Shape.rotation"); return self }
-    nonisolated public func scale(_ scale: CGFloat, anchor: UnitPoint = .center) -> some Shape { _apxGap("Shape.scale"); return self }
-    nonisolated public func scale(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some Shape { _apxGap("Shape.scale"); return self }
-    nonisolated public func offset(_ offset: CGSize) -> some Shape { _apxGap("Shape.offset"); return self }
-    nonisolated public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some Shape { _apxGap("Shape.offset"); return self }
-    nonisolated public func transform(_ transform: CGAffineTransform) -> some Shape { _apxGap("Shape.transform"); return self }
-}
-extension InsettableShape {
-    nonisolated public func strokeBorder<S: ShapeStyle>(_ content: S, style: StrokeStyle, antialiased: Bool = true) -> some View { inset(by: style.lineWidth / 2).stroke(style: style).fill(content, style: FillStyle(antialiased: antialiased)) }
-    nonisolated public func strokeBorder<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1, antialiased: Bool = true) -> some View { strokeBorder(content, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
-    nonisolated public func strokeBorder(style: StrokeStyle, antialiased: Bool = true) -> some View { strokeBorder(ForegroundStyle(), style: style, antialiased: antialiased) }
-    nonisolated public func strokeBorder(lineWidth: CGFloat = 1, antialiased: Bool = true) -> some View { strokeBorder(ForegroundStyle(), lineWidth: lineWidth, antialiased: antialiased) }
 }
 extension Shape where Self == RoundedRectangle {
     @_alwaysEmitIntoClient public static func rect(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerSize: cornerSize, style: style) }
@@ -101,46 +80,25 @@ extension Shape where Self == UnevenRoundedRectangle {
     }
 }
 extension Shape where Self == Capsule { @_alwaysEmitIntoClient public static func capsule(style: RoundedCornerStyle) -> Capsule { Capsule(style: style) } }
-extension LinearGradient {
-    nonisolated public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint) }
-    nonisolated public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(stops: stops), startPoint: startPoint, endPoint: endPoint) }
-}
 extension ShapeStyle where Self == LinearGradient {
     @_alwaysEmitIntoClient public static func linearGradient(_ gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) -> LinearGradient { LinearGradient(gradient: gradient, startPoint: startPoint, endPoint: endPoint) }
     @_alwaysEmitIntoClient public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> LinearGradient { LinearGradient(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint) }
     @_alwaysEmitIntoClient public static func linearGradient(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) -> LinearGradient { LinearGradient(gradient: Gradient(stops: stops), startPoint: startPoint, endPoint: endPoint) }
-}
-extension RadialGradient {
-    nonisolated public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius) }
-    nonisolated public init(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(stops: stops), center: center, startRadius: startRadius, endRadius: endRadius) }
 }
 extension ShapeStyle where Self == RadialGradient {
     @_alwaysEmitIntoClient public static func radialGradient(_ gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> RadialGradient { RadialGradient(gradient: gradient, center: center, startRadius: startRadius, endRadius: endRadius) }
     @_alwaysEmitIntoClient public static func radialGradient(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> RadialGradient { RadialGradient(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius) }
     @_alwaysEmitIntoClient public static func radialGradient(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> RadialGradient { RadialGradient(gradient: Gradient(stops: stops), center: center, startRadius: startRadius, endRadius: endRadius) }
 }
-extension AngularGradient {
-    nonisolated public init(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(colors: colors), center: center, startAngle: startAngle, endAngle: endAngle) }
-    nonisolated public init(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(stops: stops), center: center, startAngle: startAngle, endAngle: endAngle) }
-}
 extension ShapeStyle where Self == AngularGradient {
     @_alwaysEmitIntoClient public static func angularGradient(_ gradient: Gradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) -> AngularGradient { AngularGradient(gradient: gradient, center: center, startAngle: startAngle, endAngle: endAngle) }
     @_alwaysEmitIntoClient public static func angularGradient(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> AngularGradient { AngularGradient(gradient: Gradient(colors: colors), center: center, startAngle: startAngle, endAngle: endAngle) }
     @_alwaysEmitIntoClient public static func angularGradient(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> AngularGradient { AngularGradient(gradient: Gradient(stops: stops), center: center, startAngle: startAngle, endAngle: endAngle) }
 }
-extension AngularGradient {
-    nonisolated public init(gradient: Gradient, center: UnitPoint, angle: Angle = .zero) { self.init(gradient: gradient, center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
-    nonisolated public init(colors: [Color], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(colors: colors), center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
-    nonisolated public init(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(stops: stops), center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
-}
 extension ShapeStyle where Self == AngularGradient {
     @_alwaysEmitIntoClient public static func conicGradient(_ gradient: Gradient, center: UnitPoint, angle: Angle = .zero) -> AngularGradient { AngularGradient(gradient: gradient, center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
     @_alwaysEmitIntoClient public static func conicGradient(colors: [Color], center: UnitPoint, angle: Angle = .zero) -> AngularGradient { AngularGradient(gradient: Gradient(colors: colors), center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
     @_alwaysEmitIntoClient public static func conicGradient(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) -> AngularGradient { AngularGradient(gradient: Gradient(stops: stops), center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
-}
-extension EllipticalGradient {
-    nonisolated public init(colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.init(gradient: Gradient(colors: colors), center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
-    nonisolated public init(stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.init(gradient: Gradient(stops: stops), center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
 }
 extension ShapeStyle where Self == EllipticalGradient {
     @_alwaysEmitIntoClient public static func ellipticalGradient(_ gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) -> EllipticalGradient { EllipticalGradient(gradient: gradient, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
@@ -149,97 +107,13 @@ extension ShapeStyle where Self == EllipticalGradient {
 }
 extension Path {
     /// Clockwise as on a screen whose y goes up, which is how the documentation of UIKit and that of this one differ.
-    public mutating func addArc(center: CGPoint, radius: CGFloat, startAngle: Angle, endAngle: Angle, clockwise: Bool, transform: CGAffineTransform = .identity) {
-        let to = _apxOwn(); to.addArc(center: center, radius: radius, startAngle: CGFloat(startAngle.radians), endAngle: CGFloat(endAngle.radians), clockwise: clockwise, transform: transform)
-    }
-    public mutating func addRelativeArc(center: CGPoint, radius: CGFloat, startAngle: Angle, delta: Angle, transform: CGAffineTransform = .identity) {
-        let to = _apxOwn(); to.addRelativeArc(center: center, radius: radius, startAngle: CGFloat(startAngle.radians), delta: CGFloat(delta.radians), transform: transform)
-    }
-    public mutating func addQuadCurve(to p: CGPoint, control cp: CGPoint) { _apxOwn().addQuadCurve(to: p, control: cp) }
-    public mutating func addRoundedRect(in rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .circular, transform: CGAffineTransform = .identity) {
-        _apxOwn().addRoundedRect(in: rect, cornerWidth: min(cornerSize.width, rect.width / 2), cornerHeight: min(cornerSize.height, rect.height / 2), transform: transform)
-    }
-    public mutating func addRects(_ rects: [CGRect], transform: CGAffineTransform = .identity) { _apxOwn().addRects(rects, transform: transform) }
-    public mutating func addPath(_ path: Path, transform: CGAffineTransform = .identity) { _apxOwn().addPath(path.cgPath, transform: transform) }
-    public init(_ rect: CGRect) { self.init(CGPath(rect: rect, transform: nil)) }
-    public init(roundedRect rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .circular) { self.init(); addRoundedRect(in: rect, cornerSize: cornerSize, style: style) }
-    public var isEmpty: Bool { cgPath.isEmpty }
-    public var boundingRect: CGRect { cgPath.boundingBoxOfPath }
-    public var currentPoint: CGPoint? { isEmpty ? nil : cgPath.currentPoint }
-    public func contains(_ p: CGPoint, eoFill: Bool = false) -> Bool { cgPath.contains(p, using: eoFill ? .evenOdd : .winding) }
 }
-extension Material { public static var ultraThick: Material { Material(_apx: _ApxToken("ultraThick")) } }
-extension ShapeStyle where Self == Material {
-    @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThin }
-    @_alwaysEmitIntoClient public static var thinMaterial: Material { .thin }
-    @_alwaysEmitIntoClient public static var regularMaterial: Material { .regular }
-    @_alwaysEmitIntoClient public static var thickMaterial: Material { .thick }
-    @_alwaysEmitIntoClient public static var ultraThickMaterial: Material { .ultraThick }
-}
-extension Color { public var gradient: AnyGradient { _apxGap("Color.gradient, of one color for now"); return AnyGradient(Gradient(colors: [self, self])) } }
 extension ProjectionTransform {
     public init(_ m: CGAffineTransform) { self.init(); m11 = m.a; m12 = m.b; m21 = m.c; m22 = m.d; m31 = m.tx; m32 = m.ty }
     public var isIdentity: Bool { m11 == 1 && m12 == 0 && m13 == 0 && m21 == 0 && m22 == 1 && m23 == 0 && m31 == 0 && m32 == 0 && m33 == 1 }
     public var isAffine: Bool { m13 == 0 && m23 == 0 && m33 == 1 }
 }
-extension Image {
-    public init(decorative name: String, bundle: Bundle? = nil) { self.init(name, bundle: bundle) }
-}
-extension ShapeStyle {
-    @_alwaysEmitIntoClient public func blendMode(_ mode: BlendMode) -> some ShapeStyle { _apxGap("ShapeStyle.blendMode"); return self }
-}
 extension View {
-    nonisolated public func overlay<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { modifier(_OverlayStyleModifier(style: style, ignoresSafeAreaEdges: edges)) }
-    nonisolated public func overlay<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View { overlay(shape.fill(style, style: fillStyle)) }
-    nonisolated public func background<S: Shape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View { background(BackgroundStyle(), in: shape, fillStyle: fillStyle) }
-    nonisolated public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
-    nonisolated public func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View { clipShape(RoundedRectangle(cornerRadius: radius, style: .circular), style: FillStyle(antialiased: antialiased)) }
-    nonisolated public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1) -> some View { overlay(Rectangle().strokeBorder(content, lineWidth: width)) }
-    nonisolated public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View { modifier(_ScaleEffect(scale: scale, anchor: anchor)) }
-    nonisolated public func scaleEffect(_ s: CGFloat, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: s, height: s), anchor: anchor) }
-    nonisolated public func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: x, height: y), anchor: anchor) }
-    nonisolated public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some View { modifier(_RotationEffect(angle: angle, anchor: anchor)) }
-    nonisolated public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View {
-        modifier(_Rotation3DEffect(angle: angle, axis: axis, anchor: anchor, anchorZ: anchorZ, perspective: perspective))
-    }
-    nonisolated public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View { modifier(_ShadowEffect(color: color, radius: radius, offset: CGSize(width: x, height: y))) }
-    nonisolated public func blur(radius: CGFloat, opaque: Bool = false) -> some View { modifier(_BlurEffect(radius: radius, isOpaque: opaque)) }
-    nonisolated public func saturation(_ amount: Double) -> some View { modifier(_SaturationEffect(amount: amount)) }
-    nonisolated public func blendMode(_ blendMode: BlendMode) -> some View { modifier(_BlendModeEffect(blendMode: blendMode)) }
-    nonisolated public func compositingGroup() -> some View { modifier(_CompositingGroupEffect()) }
-    nonisolated public func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { modifier(_CompositingGroupEffect()) }
-    nonisolated public func brightness(_ amount: Double) -> some View { _apxGap("View.brightness"); return self }
-    nonisolated public func contrast(_ amount: Double) -> some View { _apxGap("View.contrast"); return self }
-    nonisolated public func grayscale(_ amount: Double) -> some View { _apxGap("View.grayscale"); return self }
-    nonisolated public func hueRotation(_ angle: Angle) -> some View { _apxGap("View.hueRotation"); return self }
-    nonisolated public func colorInvert() -> some View { _apxGap("View.colorInvert"); return self }
-    nonisolated public func colorMultiply(_ color: Color) -> some View { _apxGap("View.colorMultiply"); return self }
-    nonisolated public func luminanceToAlpha() -> some View { _apxGap("View.luminanceToAlpha"); return self }
-    nonisolated public func projectionEffect(_ transform: ProjectionTransform) -> some View { _apxGap("View.projectionEffect"); return self }
-    nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { _apxGap("View.transformEffect"); return self }
-    nonisolated public func contentShape<S: Shape>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View { modifier(_ContentShapeKindModifier(shape: shape, eoFill: eoFill, kind: kind)) }
-    nonisolated public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(\.symbolRenderingMode, mode) }
-    nonisolated public func allowsTightening(_ flag: Bool) -> some View { environment(\.allowsTightening, flag) }
-    nonisolated public func kerning(_ kerning: CGFloat) -> some View { _apxGap("View.kerning"); return self }
-    nonisolated public func tracking(_ tracking: CGFloat) -> some View { _apxGap("View.tracking"); return self }
-    nonisolated public func baselineOffset(_ baselineOffset: CGFloat) -> some View { _apxGap("View.baselineOffset"); return self }
-    nonisolated public func underline(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View { _apxGap("View.underline"); return self }
-    nonisolated public func strikethrough(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View { _apxGap("View.strikethrough"); return self }
-    nonisolated public func fontDesign(_ design: Font.Design?) -> some View { _apxGap("View.fontDesign"); return self }
-    nonisolated public func fontWidth(_ width: Font.Width?) -> some View { _apxGap("View.fontWidth"); return self }
-    nonisolated public func monospaced(_ isActive: Bool = true) -> some View { _apxGap("View.monospaced"); return self }
-    nonisolated public func lineLimit(_ limit: ClosedRange<Int>) -> some View { _apxGap("View.lineLimit(ClosedRange)"); return lineLimit(limit.upperBound) }
-    nonisolated public func lineLimit(_ limit: PartialRangeFrom<Int>) -> some View { _apxGap("View.lineLimit(PartialRangeFrom)"); return self }
-    nonisolated public func lineLimit(_ limit: PartialRangeThrough<Int>) -> some View { lineLimit(limit.upperBound) }
-    nonisolated public func privacySensitive(_ sensitive: Bool = true) -> some View { self }
-    nonisolated public func redacted(reason: RedactionReasons) -> some View { _apxGap("View.redacted"); return self }
-    nonisolated public func flipsForRightToLeftLayoutDirection(_ enabled: Bool) -> some View { _apxGap("View.flipsForRightToLeftLayoutDirection"); return self }
-    nonisolated public func backgroundStyle<S: ShapeStyle>(_ style: S) -> some View { _apxGap("View.backgroundStyle"); return self }
-}
-extension Canvas where Symbols == EmptyView {
-    nonisolated public init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) {
-        self.symbols = EmptyView(); self.renderer = renderer; self.isOpaque = opaque; self.colorMode = colorMode; self.rendersAsynchronously = rendersAsynchronously
-    }
 }
 
 // MARK: Controls
@@ -355,12 +229,6 @@ extension SecureField {
 extension SecureField where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) { self.init(text: text) { Text(titleKey) } }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, text: Binding<String>) { self.init(text: text) { Text(title) } }
-}
-extension AsyncImage {
-    nonisolated public init(url: URL?, scale: CGFloat = 1) where Content == Image { self.init(url: url, scale: scale) { $0.image ?? Image(uiImage: UIImage()) } }
-    nonisolated public init<I: View, P: View>(url: URL?, scale: CGFloat = 1, @ViewBuilder content: @escaping (Image) -> I, @ViewBuilder placeholder: @escaping () -> P) where Content == _ConditionalContent<I, P> {
-        self.init(url: url, scale: scale) { if let image = $0.image { content(image) } else { placeholder() } }
-    }
 }
 extension Gauge where CurrentValueLabel == EmptyView, BoundsLabel == EmptyView, MarkedValueLabels == EmptyView {
     nonisolated public init<V: BinaryFloatingPoint>(value: V, @ViewBuilder label: () -> Label) { self.init(value: value, in: 0...1, label: label) }
@@ -479,8 +347,6 @@ extension ToolbarContentBuilder {
 }
 /// Several toolbar items. What reads a toolbar goes through the tuple.
 struct _ApxToolbarTuple<T>: ToolbarContent { typealias Body = Never; var content: T }
-/// What a view shows in place of content that is private or not there yet.
-public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let placeholder = RedactionReasons(rawValue: 1), privacy = RedactionReasons(rawValue: 2), invalidated = RedactionReasons(rawValue: 4) }
 public enum Prominence: Hashable, Sendable { case standard, increased }
 extension NavigationLink {
     nonisolated public init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.destination = destination(); self.label = label() }
@@ -526,7 +392,6 @@ extension IndexViewStyle where Self == PageIndexViewStyle { @_alwaysEmitIntoClie
 extension View {
     nonisolated public func animation(_ animation: Animation?) -> some View { _apxGap("View.animation without a value"); return self }
     nonisolated public func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View { modifier(_TransactionModifier(transform: transform)) }
-    nonisolated public func contentTransition(_ transition: ContentTransition) -> some View { environment(\.contentTransition, transition) }
     nonisolated public func geometryGroup() -> some View { _apxGap("View.geometryGroup"); return self }
     nonisolated public func onHover(perform action: @escaping (Bool) -> Void) -> some View { modifier(_HoverRegionModifier(action)) }
     nonisolated public func onDrop(of supportedContentTypes: [UTType], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider]) -> Bool) -> some View { _apxGap("View.onDrop"); return self }
@@ -588,4 +453,3 @@ extension AnyTransition {
 
 public enum PreviewLayout { case device, sizeThatFits, fixed(width: CGFloat, height: CGFloat) }
 extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -> some View { self } }
-extension GraphicsContext { public struct ResolvedSymbol { public var size: CGSize { .zero } } }

@@ -95,7 +95,6 @@ extension View {
     public func buttonSizing(_ buttonSizing: ButtonSizing) -> some View { _apxGap("View.buttonSizing"); return self }
     public func keyboardType(_ type: UIKeyboardType) -> some View { _apxGap("View.keyboardType"); return self }
     public func labelsHidden() -> some View { _apxGap("View.labelsHidden"); return self }
-    public func textSelection<T>(_ value: T) -> some View where T: TextSelectability { _apxGap("View.textSelection"); return self }
     public func textFieldStyle<T>(_ value: T) -> some View where T: TextFieldStyle { _apxGap("View.textFieldStyle"); return self }
     public func datePickerStyle<T>(_ value: T) -> some View where T: DatePickerStyle { _apxGap("View.datePickerStyle"); return self }
     public func keyboardShortcut(_ keyEquivalent: KeyEquivalent, modifiers: EventModifiers = .command) -> some View { _apxGap("View.keyboardShortcut"); return self }

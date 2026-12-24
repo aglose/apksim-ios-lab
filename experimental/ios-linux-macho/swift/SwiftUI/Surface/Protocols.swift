@@ -116,33 +116,7 @@ extension ScrollTargetBehavior {
 
 /// Works from what a style of the app has, `resolve(in:)`. DESIGN.md, 7.3.
 
-/// A shape style can be a view: a gradient, a material, a color.
-extension ShapeStyle where Self: View, Body == _ShapeView<Rectangle, Self> {
-    public var body: _ShapeView<Rectangle, Self> { _ShapeView(shape: Rectangle(), style: self) }
-}
 
-public protocol Shape: Animatable, View {
-    func path(in rect: CGRect) -> Path
-    static var role: ShapeRole { get }
-    var layoutDirectionBehavior: LayoutDirectionBehavior { get }
-    func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize
-}
-
-extension Shape {
-    public static var role: ShapeRole { .fill }
-    public var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
-    public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { CGSize(width: proposal.width ?? 10, height: proposal.height ?? 10) }
-    public var body: _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle()) }
-    public static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs { _apxHidden("Shape._makeView") }
-    public static func _makeViewList(view: _GraphValue<Self>, inputs: _ViewListInputs) -> _ViewListOutputs { _apxHidden("Shape._makeViewList") }
-}
-
-public protocol InsettableShape: Shape {
-    associatedtype InsetShape: InsettableShape
-    func inset(by amount: CGFloat) -> InsetShape
-}
-
-public protocol VisualEffect: Sendable, Animatable {}
 
 // MARK: Styles. A style of an app has a body; the built-in ones say which they are, and the control asks.
 

@@ -60,14 +60,11 @@ private enum _ApxKey_controlSize: EnvironmentKey { static var defaultValue: Cont
 private enum _ApxKey_isPresented: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_isSearching: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_dismissSearch: EnvironmentKey { static var defaultValue: DismissSearchAction { DismissSearchAction(end: {}) } }
-private enum _ApxKey_allowsTightening: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_listRowSpacing: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
 private enum _ApxKey_textContentType: EnvironmentKey { static var defaultValue: String? { nil } }
 private enum _ApxKey_presentationMode: EnvironmentKey { static var defaultValue: Binding<PresentationMode> { .constant(PresentationMode(isPresented: false)) } }
-private enum _ApxKey_contentTransition: EnvironmentKey { static var defaultValue: ContentTransition { ContentTransition(_apx: _ApxToken("identity")) } }
 private enum _ApxKey__buttonBorderShape: EnvironmentKey { static var defaultValue: ButtonBorderShape { ButtonBorderShape(_apx: _ApxToken("automatic")) } }
 private enum _ApxKey_listSectionSpacing: EnvironmentKey { static var defaultValue: ListSectionSpacing? { nil } }
-private enum _ApxKey_symbolRenderingMode: EnvironmentKey { static var defaultValue: SymbolRenderingMode? { nil } }
 private enum _ApxKey_managedObjectContext: EnvironmentKey { static var defaultValue: NSManagedObjectContext { NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType) } }
 private enum _ApxKey_menuIndicatorVisibility: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum _ApxKey_accessibilityReduceMotion: EnvironmentKey { static var defaultValue: Bool { false } }
@@ -83,14 +80,11 @@ extension EnvironmentValues {
     public internal(set) var isPresented: Bool { get { self[_ApxKey_isPresented.self] } set { self[_ApxKey_isPresented.self] = newValue } }
     public internal(set) var isSearching: Bool { get { self[_ApxKey_isSearching.self] } set { self[_ApxKey_isSearching.self] = newValue } }
     public internal(set) var dismissSearch: DismissSearchAction { get { self[_ApxKey_dismissSearch.self] } set { self[_ApxKey_dismissSearch.self] = newValue } }
-    public var allowsTightening: Bool { get { self[_ApxKey_allowsTightening.self] } set { _apxUnread("allowsTightening", newValue, false); self[_ApxKey_allowsTightening.self] = newValue } }
     public var listRowSpacing: CGFloat? { get { self[_ApxKey_listRowSpacing.self] } set { _apxUnread("listRowSpacing", newValue, _ApxKey_listRowSpacing.defaultValue); self[_ApxKey_listRowSpacing.self] = newValue } }
     public var textContentType: String? { get { self[_ApxKey_textContentType.self] } set { _apxUnread("textContentType", newValue, _ApxKey_textContentType.defaultValue); self[_ApxKey_textContentType.self] = newValue } }
     public internal(set) var presentationMode: Binding<PresentationMode> { get { self[_ApxKey_presentationMode.self] } set { self[_ApxKey_presentationMode.self] = newValue } }
-    public var contentTransition: ContentTransition { get { self[_ApxKey_contentTransition.self] } set { _apxUnread("contentTransition", newValue, _ApxKey_contentTransition.defaultValue); self[_ApxKey_contentTransition.self] = newValue } }
     public var _buttonBorderShape: ButtonBorderShape { get { self[_ApxKey__buttonBorderShape.self] } set { _apxUnread("_buttonBorderShape", newValue, _ApxKey__buttonBorderShape.defaultValue); self[_ApxKey__buttonBorderShape.self] = newValue } }
     public var listSectionSpacing: ListSectionSpacing? { get { self[_ApxKey_listSectionSpacing.self] } set { _apxUnread("listSectionSpacing", newValue, _ApxKey_listSectionSpacing.defaultValue); self[_ApxKey_listSectionSpacing.self] = newValue } }
-    public var symbolRenderingMode: SymbolRenderingMode? { get { self[_ApxKey_symbolRenderingMode.self] } set { _apxUnread("symbolRenderingMode", newValue, _ApxKey_symbolRenderingMode.defaultValue); self[_ApxKey_symbolRenderingMode.self] = newValue } }
     public var managedObjectContext: NSManagedObjectContext { get { self[_ApxKey_managedObjectContext.self] } set { self[_ApxKey_managedObjectContext.self] = newValue } }
     public var menuIndicatorVisibility: Visibility { get { self[_ApxKey_menuIndicatorVisibility.self] } set { _apxUnread("menuIndicatorVisibility", newValue, _ApxKey_menuIndicatorVisibility.defaultValue); self[_ApxKey_menuIndicatorVisibility.self] = newValue } }
     public internal(set) var accessibilityReduceMotion: Bool { get { self[_ApxKey_accessibilityReduceMotion.self] } set { self[_ApxKey_accessibilityReduceMotion.self] = newValue } }
@@ -189,15 +183,4 @@ extension Bindable where Value: AnyObject {
 }
 extension FormStyle where Self == GroupedFormStyle {
     public static var grouped: GroupedFormStyle { _apxGap("FormStyle.grouped"); return GroupedFormStyle() }
-}
-extension Text.Scale {
-    public static var `default`: Text.Scale { Text.Scale(_apx: _ApxToken("default")) }
-    public static var secondary: Text.Scale { Text.Scale(_apx: _ApxToken("secondary")) }
-}
-extension Text.LineStyle.Pattern {
-    public static var solid: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("solid")) }
-    public static var dot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dot")) }
-    public static var dash: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dash")) }
-    public static var dashDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDot")) }
-    public static var dashDotDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDotDot")) }
 }
