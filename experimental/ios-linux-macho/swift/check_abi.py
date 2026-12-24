@@ -6,7 +6,7 @@
 The lists are test/abi in the release: a baseline of macOS for arm64, whose libraries are compiled from the same sources as
 iOS's, and what was added or removed since. An app may import any of these names, so one that is missing fails the check,
 unless swift/abi-accepted.txt has it with the reason. An entry there that is no longer missing fails too. A module written here has
-its list beside its sources: swift/<Module>/names.txt says where that is from.
+its list beside its sources: swift/<Module>/names.txt says where that is from, and around.txt what other libraries have for it.
 """
 import importlib.util
 import pathlib
@@ -22,6 +22,17 @@ LISTS = {"swiftCore": "stdlib", "swift_Concurrency": "concurrency", "swift_Strin
 
 def own(library):
     return HERE / library / "names.txt"
+
+
+def around():
+    """{library: names} of the around.txt files, where `= LIBRARY` is before its names."""
+    out, library = {}, None
+    for line in (x for p in sorted(HERE.glob("*/around.txt")) for x in p.read_text().split("\n")):
+        if line.startswith("= "):
+            library = line[2:]
+        elif line and not line.startswith("#"):
+            out.setdefault(library, set()).add(line)
+    return out
 
 
 def built(build, library):
@@ -41,6 +52,8 @@ def load(path, name):
 def expected(src, name):
     if own(name).exists():
         return {line for line in own(name).read_text().split("\n") if line and not line.startswith("#")}
+    if name not in LISTS:
+        return around()[name]
     folder, name = src / "test" / "abi", LISTS[name]
     names = set((folder / "Inputs/macOS/arm64" / name / "baseline").read_text().split())
     changes = (folder / "macOS/arm64" / f"{name}.swift").read_text()
@@ -71,7 +84,8 @@ def main():
     build = load(HERE / "build.py", "swift_build")
     src = build.fetch.fetch(build.OUT / "from", ["swift-src"])["swift-src"]
     rules, bad = accepted(), 0
-    libraries = [a for a in args if a != "-v"] or [n for n in [*LISTS, *(p.parent.name for p in sorted(HERE.glob("*/names.txt")))] if built(build, n).exists()]
+    libraries = [a for a in args if a != "-v"] or [n for n in [*LISTS, *(p.parent.name for p in sorted(HERE.glob("*/names.txt"))), *around()]
+                                                    if built(build, n).exists()]
     if not libraries:
         sys.exit("swift/check_abi.py: no library is built: swift/build.py")
     for library in libraries:
