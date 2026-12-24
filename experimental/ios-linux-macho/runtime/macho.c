@@ -515,7 +515,7 @@ static void bind_opcodes(Load *l, const uint8_t *p, const uint8_t *end, bool laz
       case 0xc0: count = uleb(&p, end); skip = uleb(&p, end); break;
       default: BAD("%s: unknown bind opcode %#x", l->path, op);
     }
-    if (count > l->img->vm_size / 8) BAD("%s: damaged dyld info", l->path);
+    if (count > l->img->vm_size / 8 || (count && !name)) BAD("%s: damaged dyld info", l->path);
     for (; count; count--, off += 8 + skip) {
       uint64_t *slot = info_slot(l, seg, off);
       if (addr) *slot = (uint64_t)addr + (uint64_t)addend;
