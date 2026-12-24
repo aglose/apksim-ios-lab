@@ -207,7 +207,7 @@ os_log_t _NSOSLog(void) {
   dispatch_once(&once, ^{ log = os_log_create("com.apple.foundation", "general"); });
   return log;
 }
-NSIndexPath *_NSIndexPathCreateFromIndexes(NSUInteger first, NSUInteger second) {
+id _NSIndexPathCreateFromIndexes(NSUInteger first, NSUInteger second) {
   return [[NSIndexPath alloc] initWithIndexes:(NSUInteger[]){first, second} length:2];
 }
 NSString *const NSFileAttributeStringEncoding = @"com.apple.TextEncoding", *const NSUserStringVariantErrorKey = @"NSUserStringVariant";

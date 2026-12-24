@@ -11,6 +11,11 @@ EVERYWHERE = [("_NSFileCompressionTypeIsSafeForMapping(pathFileSystemRep)", "tru
               ("internal import QuarantinePrivate\n", ""), ("internal import containermanager\n", ""), ("internal import ReflectionInternal\n", ""), ("#if canImport(ReflectionInternal)", "#if true")]
 # {file: [(text, replacement)]}; each text is there once, or as often as a third number says.
 PATCHES = {
+    # Newer core libraries give no buffer for nothing.
+    "NSDictionary.swift": [("      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n",
+                            "      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n    if d.count == 0 {\n      result = [:]\n      return\n    }\n"),
+                           ("      result = native\n      return true\n    }\n",
+                            "      result = native\n      return true\n    }\n    if x.count == 0 {\n      result = [:]\n      return true\n    }\n")],
     # The compiler's optimizer fails on what copy(with:) becomes with this in it.
     "URLComponents_ObjC.swift": [("    init(components: URLComponents) {", "    @inline(never) init(components: URLComponents) {")],
     # There is a header DarwinPrivate here, but without that lock.

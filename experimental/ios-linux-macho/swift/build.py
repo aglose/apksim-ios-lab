@@ -247,13 +247,15 @@ class Build:
                 "-Xcc", "-DSWIFT_STDLIB_HAS_ENVIRON", *(["-nostdimport"] if stdlib else []), *flags,
                 "-emit-module-path", out, "-o", obj]
 
-    def swift(self, module, link_name, sources, flags=(), evolution=True, stdlib=True, plain=False):
-        """One module of Swift code: its object file; its .swiftmodule goes to MODULES."""
-        obj, out = OUT / "obj" / f"{module}.o", MODULES / f"{module}.swiftmodule"
+    def swift(self, module, link_name, sources, flags=(), evolution=True, stdlib=True, plain=False, folder=MODULES):
+        """One module of Swift code: its object file; its .swiftmodule goes to `folder`."""
+        obj, out = OUT / "obj" / f"{module}.o", folder / f"{module}.swiftmodule"
         cmd = self.swift_command(module, link_name, flags, evolution, stdlib, len(sources) == 1, plain)
+        cmd[cmd.index("-emit-module-path") + 1] = out
         key = digest(fetch.TAG, *cmd, *sources)
         if not self.fresh(module, key, obj, out):
-            obj.parent.mkdir(parents=True, exist_ok=True)
+            for f in (obj, out):
+                f.parent.mkdir(parents=True, exist_ok=True)
             print(f"compiling {module}", flush=True)
             listed, rules = self.write(OUT / "obj" / f"{module}.files", "".join(f'"{s}"\n' if " " in str(s) else f"{s}\n" for s in sources)), obj.with_suffix(".d")
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules, f"@{listed}")
@@ -400,12 +402,14 @@ class Build:
         for f in ("_Concurrency", "_StringProcessing"):
             if not (MODULES / f"{f}.swiftmodule").exists():
                 cmd[2:2] = ["-disable-implicit-concurrency-module-import" if f == "_Concurrency" else "-disable-implicit-string-processing-module-import"]
+        # The compiler for Linux writes FoundationEssentials.PredicateExpressions for #Predicate, where Xcode's writes Foundation's.
+        if (OUT / "macros" / "FoundationEssentials.swiftmodule").exists() and any(re.search(r"#(Predicate|Expression)\b", s.read_text()) for s in sources):
+            cmd[2:2] = ["-import-module", "FoundationEssentials", "-I", OUT / "macros"]
         step, key, rules = f"app-{out.name}-{module}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
         if not self.fresh(step, key, obj, header):
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
             self.done(step, key, rules, [out / f"{module}.swiftmodule"])
         return obj
-
 
     def missing(self):
         """What the libraries import and neither they nor the runner have, when the runner's own names are there (build.py frameworks)."""

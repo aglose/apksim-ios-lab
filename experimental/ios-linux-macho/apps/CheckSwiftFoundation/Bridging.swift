@@ -25,6 +25,7 @@ func checkBridging() throws {
   expect(NSURL(string: "http://example.com/x")! as URL == URL(string: "http://example.com/x")!); expect(url.query, "b")
   expect(url.isEqual(NSURL(string: "http://example.com/a?b#c")))
   let id = UUID(); expect((id as NSUUID).uuidString, id.uuidString); expect(NSUUID(uuidString: id.uuidString)! as UUID, id)
+  expect(NSDictionary() as? [String: Any] != nil); expect((NSDictionary() as! [NSAttributedString.Key: Any]).isEmpty); expect(NSArray() as? [Int], []); expect(NSSet() as? Set<Int>, [])
   let path = IndexPath(indexes: [1, 3]); expect((path as NSIndexPath).length, 2); expect((path as NSIndexPath) as IndexPath, path)
   expect((IndexSet([1, 2, 5]) as NSIndexSet).count, 3); expect(NSIndexSet(index: 4) as IndexSet, [4])
   expect((CharacterSet(charactersIn: "ab") as NSCharacterSet).characterIsMember(97))

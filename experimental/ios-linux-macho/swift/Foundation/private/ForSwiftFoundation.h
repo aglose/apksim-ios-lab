@@ -111,7 +111,7 @@ KEY(_apxListItemDelimiter) NS_SWIFT_NAME(listItemDelimiter);
 
 // ---- Functions ----
 FOUNDATION_EXPORT os_log_t _NSOSLog(void);
-FOUNDATION_EXPORT NSIndexPath *_NSIndexPathCreateFromIndexes(NSUInteger first, NSUInteger second) NS_RETURNS_RETAINED;
+FOUNDATION_EXPORT id _NSIndexPathCreateFromIndexes(NSUInteger first, NSUInteger second) NS_RETURNS_RETAINED;  // as IndexPath it would be made with itself
 FOUNDATION_EXPORT BOOL __NSURLSupportDeprecatedParameterComponent(void);
 static inline BOOL _foundation_swift_url_feature_enabled(void) { return YES; }
 static inline BOOL _foundation_swift_nsurl_feature_enabled(void) { return YES; }

@@ -18,7 +18,7 @@ func checkStrings() throws {
   expect("e\u{301}".precomposedStringWithCanonicalMapping.unicodeScalars.count, 1)
   var words: [String] = []; "One two, three.".enumerateSubstrings(in: "One two, three.".startIndex..., options: .byWords) { w, _, _, _ in words.append(w!) }; expect(words, ["One", "two", "three"]); var lines: [String] = []; "a\nb".enumerateLines { l, _ in lines.append(l) }; expect(lines, ["a", "b"])
   expect(try NSRegularExpression(pattern: "(\\w)(\\d)").matches(in: "a1 b2", range: NSRange(location: 0, length: 5)).map { $0.range(at: 2).location }, [1, 4])
-  expect("a-b".firstMatch(of: /(\w)-(\w)/)?.output.2, "b")
+  if #available(iOS 16, *) { expect("a-b".firstMatch(of: #/(\w)-(\w)/#)?.output.2, "b") }
 
   expect(String(localized: "plain"), "plain"); expect(String(localized: "greeting", defaultValue: "Hi \("Ada")"), "Hi Ada")
   expect(String(localized: "\(3) of \("x")"), "3 of x"); expect(NSLocalizedString("k", value: "v", comment: ""), "v")

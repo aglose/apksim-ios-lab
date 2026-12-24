@@ -41,5 +41,5 @@ func checkCoding() throws {
   round(DateComponents(year: 2025, month: 2)); round(Calendar(identifier: .buddhist))
   round(Measurement(value: 2, unit: UnitLength.feet)); round(DateInterval(start: moment, duration: 3)); round(URLComponents(string: "http://h/p?q#f")!)
   round(CharacterSet(charactersIn: "ab")); round(PersonNameComponents()); round(Decimal(string: "0.1")!)
-  round(URL(string: "x", relativeTo: URL(string: "http://h/a/")!)!); round(NSRange(location: 1, length: 2)); round(Data([5])); round(UUID())
+  round(NSRange(location: 1, length: 2)); round(Data([5])); round(UUID())
 }

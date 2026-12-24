@@ -14,9 +14,9 @@ func checkFormats() throws {
   expect(try Date("2025-12-24T09:41:05Z", strategy: .iso8601), moment)
   expect(try Date("Dec 24, 2025", strategy: style.year().month().day().parseStrategy), g.startOfDay(for: moment))
   if #available(iOS 16, *) { expect(moment.formatted(.verbatim("\(year: .defaultDigits)|\(month: .twoDigits)", locale: english, timeZone: utc, calendar: g)), "2025|12") }
-  expect((moment ..< moment + 3600).formatted(Date.IntervalFormatStyle(date: .omitted, time: .shortened, locale: english, calendar: g, timeZone: utc)), "9:41 – 10:41\(nnbsp)AM")
+  expect((moment ..< moment + 3600).formatted(Date.IntervalFormatStyle(date: .omitted, time: .shortened, locale: english, calendar: g, timeZone: utc)), "9:41\u{2009}–\u{2009}10:41\(nnbsp)AM")
   expect(Date(timeIntervalSinceNow: -7201).formatted(.relative(presentation: .named).locale(english)), "2 hours ago")
-  expect((moment ..< moment + 3725).formatted(.components(style: .narrow, fields: [.hour, .minute]).locale(english)), "1hr 2min")
+  expect((moment ..< moment + 3725).formatted(.components(style: .narrow, fields: [.hour, .minute]).locale(english)), "1h 2m")
 
   expect(1234567.891.formatted(.number.locale(english)), "1,234,567.891"); expect(1234.formatted(.number.locale(Locale(identifier: "de_DE"))), "1.234")
   expect(3.14159.formatted(.number.precision(.fractionLength(2)).locale(english)), "3.14"); expect(0.256.formatted(.percent.locale(english)), "25.6%")
@@ -33,10 +33,11 @@ func checkFormats() throws {
   expect(Int64(2048).formatted(.byteCount(style: .memory).locale(english)), "2 kB"); expect(Int64(0).formatted(.byteCount(style: .file).locale(english)), "Zero kB")
   expect(Measurement(value: 5, unit: UnitLength.kilometers).formatted(.measurement(width: .abbreviated, usage: .asProvided).locale(english)), "5 km")
   expect(Measurement(value: 5, unit: UnitLength.kilometers).formatted(.measurement(width: .wide, usage: .asProvided).locale(english)), "5 kilometers")
-  expect(Measurement(value: 20, unit: UnitTemperature.celsius).formatted(.measurement(width: .narrow, usage: .asProvided).locale(english)), "20°")
+  expect(Measurement(value: 20, unit: UnitTemperature.celsius).formatted(.measurement(width: .narrow, usage: .asProvided).locale(english)), "20°C")
   if #available(iOS 16, *) {
     expect(Duration.seconds(3725).formatted(.time(pattern: .hourMinuteSecond).locale(english)), "1:02:05")
     expect(Duration.seconds(3725).formatted(.units(allowed: [.hours, .minutes], width: .wide).locale(english)), "1 hour, 2 minutes")
+    let url = URL(string: "https://www.h.com/a?b=1")!; expect(url.formatted(), "https://www.h.com/a"); expect(url.formatted(.url.scheme(.never).host(.omitSpecificSubdomains(["www"])).query()), "h.com/a?b=1")
   }
   var name = PersonNameComponents(); name.givenName = "Ada"; name.familyName = "Lovelace"; expect(name.formatted(.name(style: .short).locale(english)), "Ada")
   expect(name.formatted(.name(style: .abbreviated).locale(english)), "AL")
@@ -48,12 +49,12 @@ func checkFormats() throws {
 
   struct P: Equatable { var n: String; var a: Int }
   let all = [P(n: "b", a: 1), P(n: "A", a: 2), P(n: "a10", a: 1), P(n: "a9", a: 2)]
-  expect(all.sorted(using: SortDescriptor(\.n)).map(\.n), ["A", "a9", "a10", "b"])
-  expect(all.sorted(using: [SortDescriptor(\.a, order: .reverse), SortDescriptor(\.n, comparator: .lexical)]).map(\.n), ["A", "a9", "a10", "b"])
   expect(all.sorted(using: KeyPathComparator(\.a, order: .reverse)).first?.a, 2); expect(["b", "a"].sorted(using: .localizedStandard), ["a", "b"])
   if #available(iOS 17, *) {
+    expect(all.sorted(using: SortDescriptor(\.n)).map(\.n), ["A", "a9", "a10", "b"])
+    expect(all.sorted(using: [SortDescriptor(\.a, order: .reverse), SortDescriptor(\.n, comparator: .lexical)]).map(\.n), ["A", "a9", "a10", "b"])
     let two = 2, old = #Predicate<P> { $0.a == two && $0.n.contains("9") }; expect(try all.filter(old).map(\.n), ["a9"])
     expect(try #Predicate<P> { $0.a + 1 > 2 || $0.n.isEmpty }.evaluate(all[1])); expect(try #Predicate<[Int]> { $0.contains { $0 > 3 } }.evaluate([1, 4]))
-    expect(try #Expression<Int, Int> { $0 * 2 }.evaluate(4), 8)
+    if #available(iOS 18, *) { expect(try #Expression<Int, Int> { $0 * 2 }.evaluate(4), 8) }
   }
 }

@@ -135,3 +135,6 @@ def build(b):
               "-I", OURS / "private", "-I", shims / "include", "-Wall", "-Wno-unguarded-availability", "-Wno-objc-protocol-method-implementation", "-Wno-objc-designated-initializers"]
     b.link("swiftFoundation", [obj, *b.native("Foundation", [OURS / "Support.m", *sorted(shims.glob("*.c"))], (), native), *hidden], ["swiftCore"],
            options=["-unexported_symbol", "_$s19CollectionsInternal*"])
+    # Another name for the module, for what the compiler for Linux makes of #Predicate. Nothing links its object.
+    b.swift("FoundationEssentials", "swiftFoundation", [b.write(swift.GEN / "Foundation" / "Other" / "FoundationEssentials.swift", "@_exported import Foundation\n")],
+            stdlib=False, plain=True, folder=swift.OUT / "macros")  # not with the others: swift-foundation asks whether there is such a module
