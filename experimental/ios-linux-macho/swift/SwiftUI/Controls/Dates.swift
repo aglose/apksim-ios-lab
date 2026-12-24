@@ -172,8 +172,9 @@ extension MultiDatePicker where Label == Text {
 
 // MARK: ColorPicker
 
-@frozen public struct ColorPicker<Label: View>: View {                             // LAYOUT: probed
-  @usableFromInline var _apx: _ApxColorPicker<Label>
+/// Not frozen: apps take the value from its initializer by address.
+public struct ColorPicker<Label: View>: View {
+  var _apx: _ApxColorPicker<Label>
   nonisolated public init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) {
     _apx = _ApxColorPicker(selection, supportsOpacity, label())
   }

@@ -95,7 +95,7 @@ static const double kHeight = 60, kPull = 110;
 - (void)endRefreshing {
   if (!_refreshing) return;
   _refreshing = NO;
-  _fired = NO;
+  if (![self _apxScrollView].dragging) _fired = NO;  // one pull refreshes once, however long the finger stays
   [_spinner stopAnimating];
   if (![self _apxLetGo]) self.alpha = 0;
 }

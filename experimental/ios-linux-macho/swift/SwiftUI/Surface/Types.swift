@@ -69,10 +69,6 @@ func _apxStop(_ what: String) -> Never {
 // MARK: Structure (1)
 
 extension ForEach: TabContent where Content: TabContent { public typealias TabValue = Content.TabValue; public typealias _IdentifiedView = EmptyView; public var _identifiedView: EmptyView { EmptyView() } }
-public struct Section<Parent, Content, Footer> {
-    var header: Parent, content: Content, footer: Footer, isExpanded: Binding<Bool>?
-}
-extension Section: View where Parent: View, Content: View, Footer: View { public typealias Body = Never }
 public struct PlaceholderContentView<Value>: View { public typealias Body = Never }
 public struct LimitedAvailabilityConfiguration {}
 
@@ -144,7 +140,6 @@ public struct ReservedRegion {
     public static let zero = Angle()
     @inlinable public static func < (a: Angle, b: Angle) -> Bool { a.radians < b.radians }
 }
-@frozen public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 public enum LayoutDirectionBehavior: Hashable, Sendable {
     case fixed, mirrors(in: LayoutDirection)
     public static var mirrors: LayoutDirectionBehavior { .mirrors(in: .rightToLeft) }
@@ -184,16 +179,9 @@ public struct GlassEffectTransition: _ApxTokened { public var _apx: _ApxToken; p
 
 // MARK: Controls (4)
 
-public struct FormStyleConfiguration { public struct Content: View { public typealias Body = Never; var _apx: AnyView }; public let content: Content }
-@frozen public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: View { public typealias Body = Never; var label: Label; var description: Description; var actions: Actions; public init(@ViewBuilder label: () -> Label, @ViewBuilder description: () -> Description = { EmptyView() }, @ViewBuilder actions: () -> Actions = { EmptyView() }) { self.label = label(); self.description = description(); self.actions = actions() } }  // LAYOUT: probed
-public struct SearchUnavailableContent { public struct Label: View { public typealias Body = Never; var text: String? }; public struct Description: View { public typealias Body = Never; var text: String? }; public struct Actions: View { public typealias Body = Never } }
-
 // MARK: Styles that come with it
 
 public struct _ApxStyled: View { public typealias Body = Never; let style: String }
-public struct AutomaticFormStyle: FormStyle { public init() {} }
-public struct GroupedFormStyle: FormStyle { public init() {} }
-public struct ColumnsFormStyle: FormStyle { public init() {} }
 extension PrimitiveButtonStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension ToggleStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension LabelStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
@@ -207,12 +195,6 @@ extension DatePickerStyle where Body == _ApxStyled { public func makeBody(config
 extension LabeledContentStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension DisclosureGroupStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension NavigationSplitViewStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
-public struct DefaultListStyle: ListStyle { public init() {} }
-public struct PlainListStyle: ListStyle { public init() {} }
-public struct GroupedListStyle: ListStyle { public init() {} }
-public struct InsetListStyle: ListStyle { public init() {} }
-public struct InsetGroupedListStyle: ListStyle { public init() {} }
-public struct SidebarListStyle: ListStyle { public init() {} }
 public struct DefaultTabViewStyle: TabViewStyle { public init() {} }
 public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var indexDisplayMode: IndexDisplayMode; public init(indexDisplayMode: IndexDisplayMode = .automatic) { self.indexDisplayMode = indexDisplayMode } }
 public struct VerticalPageTabViewStyle: TabViewStyle { public init() {} }
@@ -232,45 +214,6 @@ public struct HighlightHoverEffect: CustomHoverEffect { public typealias Body = 
 
 // MARK: Lists and scrolling (5)
 
-@frozen public struct ScrollView<Content: View>: View { public var content: Content; @usableFromInline var _apx: _ApxScrollView; public typealias Body = Never }  // LAYOUT: probed
-@usableFromInline final class _ApxScrollView { let axes: Axis.Set, showsIndicators: Bool; init(_ a: Axis.Set, _ s: Bool) { axes = a; showsIndicators = s } }
-@frozen public struct ScrollViewReader<Content: View>: View { public typealias Body = Never; public var content: (ScrollViewProxy) -> Content; @inlinable public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }  // LAYOUT: probed
-public struct ScrollViewProxy { var go: (AnyHashable, UnitPoint?) -> Void }
-public struct ScrollGeometry: Equatable { public var contentOffset: CGPoint; public var contentSize: CGSize; public var contentInsets: EdgeInsets; public var containerSize: CGSize; public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) { self.contentOffset = contentOffset; self.contentSize = contentSize; self.contentInsets = contentInsets; self.containerSize = containerSize }; public static func == (a: ScrollGeometry, b: ScrollGeometry) -> Bool { a.contentOffset.equalTo(b.contentOffset) && a.contentSize.equalTo(b.contentSize) && a.contentInsets == b.contentInsets && a.containerSize.equalTo(b.containerSize) } }
-@frozen public enum ScrollPhase: Equatable { case idle, tracking, interacting, decelerating, animating; public var isScrolling: Bool { self != .idle } }
-public struct ScrollPhaseChangeContext { public var geometry: ScrollGeometry; public var velocity: CGVector? }
-public struct ScrollTarget { public var rect: CGRect; public var anchor: UnitPoint? }
-public struct ScrollTargetBehaviorContext { public var originalTarget: ScrollTarget; public var velocity: CGVector; public var contentSize: CGSize; public var containerSize: CGSize; public var axes: Axis.Set }
-public struct ScrollTargetBehaviorProperties { public init() {} }
-public struct ScrollTargetBehaviorPropertiesContext {}
-public struct _ScrollTargetBehaviorEnvironmentContext {}
-public struct PagingScrollTargetBehavior: ScrollTargetBehavior { public init() {}; public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) { _apxGap("PagingScrollTargetBehavior") } }
-public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var limitBehavior: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { self.limitBehavior = limitBehavior }; public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) { _apxGap("ViewAlignedScrollTargetBehavior") } }
-public struct ScrollBounceBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ScrollDismissesKeyboardMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ScrollIndicatorVisibility: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ScrollEdgeEffectStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ContentMarginPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct PinnedScrollableViews: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let sectionHeaders = PinnedScrollableViews(rawValue: 1), sectionFooters = PinnedScrollableViews(rawValue: 2) }
-public struct GridItem { public enum Size { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size; public var spacing: CGFloat?; public var alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { self.size = size; self.spacing = spacing; self.alignment = alignment } }
-public struct LazyVStack<Content: View>: View { public typealias Body = Never; var alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyHStack<Content: View>: View { public typealias Body = Never; var alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyVGrid<Content: View>: View { public typealias Body = Never; var columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyHGrid<Content: View>: View { public typealias Body = Never; var rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct List<SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<Set<SelectionValue>>?, one: Binding<SelectionValue?>?, content: Content }
-public struct Form<Content: View>: View { public typealias Body = Never; var content: Content }
-public struct OutlineSubgroupChildren: View { public typealias Body = Never }
-public struct ListItemTint: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ListSectionSpacing: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ListRowBackgroundTraitKey: _ViewTraitKey { public static var defaultValue: AnyView? { nil } }
-public struct ListRowInsetsTraitKey: _ViewTraitKey { public static var defaultValue: EdgeInsets? { nil } }
-public struct ListItemTintTraitKey: _ViewTraitKey { public static var defaultValue: ListItemTint? { nil } }
-public struct ListSectionSpacingTraitKey: _ViewTraitKey { public static var defaultValue: ListSectionSpacing? { nil } }
-public struct IsMoveDisabledTraitKey: _ViewTraitKey { public static var defaultValue: Bool { false } }
-public struct IsDeleteDisabledTraitKey: _ViewTraitKey { public static var defaultValue: Bool { false } }
-public struct IsSelectionEnabledTraitKey: _ViewTraitKey { public static var defaultValue: Bool { true } }
-public struct OnDeleteTraitKey: _ViewTraitKey { public static var defaultValue: ((IndexSet) -> Void)? { nil } }
-public struct OnMoveTraitKey: _ViewTraitKey { public static var defaultValue: ((IndexSet, Int) -> Void)? { nil } }
 public struct TransitionTraitKey: _ViewTraitKey { public static var defaultValue: AnyTransition { AnyTransition(_apx: _ApxToken("opacity")) } }
 public struct PreferredColorSchemeKey: PreferenceKey { public static var defaultValue: ColorScheme? { nil }; public static func reduce(value: inout ColorScheme?, nextValue: () -> ColorScheme?) { value = value ?? nextValue() } }
 
@@ -323,11 +266,7 @@ public struct PresentationBackgroundInteraction: _ApxTokened { public var _apx: 
 public struct PresentationMode { public var isPresented: Bool; var end: () -> Void = {} }
 public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }
 public struct ContainerBackgroundPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct SearchFieldPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx }; public struct NavigationBarDrawerDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } } }
-public struct SearchPresentationToolbarBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct DismissAction { var end: () -> Void }
-public struct DismissSearchAction { var end: () -> Void }
-public struct RefreshAction { var run: () async -> Void; public func callAsFunction() async { await run() } }
 @usableFromInline final class _ApxResult { let url: URL; init(_ u: URL) { url = u } }
 
 // MARK: Motion, gestures, accessibility (7)
@@ -438,15 +377,6 @@ public enum Log {}
 
 // MARK: Initializers that keep what they are given where the names alone do not say how
 
-extension ScrollView {
-    nonisolated public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { self.content = content(); _apx = _ApxScrollView(axes, showsIndicators) }
-}
-extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
-    nonisolated public init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) { label = SwiftUI.Label(title, systemImage: name); self.description = description; actions = EmptyView() }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage name: String, description: Text? = nil) { label = SwiftUI.Label(title, systemImage: name); self.description = description; actions = EmptyView() }
-    nonisolated public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
-}
 extension ToolbarItem where ID == () {
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { id = (); self.placement = placement; self.content = content() }
 }
@@ -467,10 +397,6 @@ extension TabView {
         self.selection = selection; self.content = TabContentBuilder<SelectionValue>.Content(content: content())
     }
 }
-extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
-    public static var search: Self { Self(label: { Label(text: nil) }, description: { Description(text: nil) }, actions: { Actions() }) }
-    public static func search(text: String) -> Self { Self(label: { Label(text: text) }, description: { Description(text: text) }, actions: { Actions() }) }
-}
 extension Alert {
     public init(title: Text, message: Text? = nil, dismissButton: Button? = nil) { self.title = title; self.message = message; buttons = [dismissButton ?? .default(Text("OK"))] }
     public init(title: Text, message: Text? = nil, primaryButton: Button, secondaryButton: Button) { self.title = title; self.message = message; buttons = [primaryButton, secondaryButton] }
@@ -483,13 +409,6 @@ extension Alert.Button {
 }
 extension TimelineView where Content: View {
     nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (Context) -> Content) { self.schedule = schedule; self.content = content }
-}
-extension Section {
-    public static func create(isExpanded: Binding<Bool>?, content: Content, header: Parent, footer: Footer) -> Section { Section(header: header, content: content, footer: footer, isExpanded: isExpanded) }
-}
-extension Section where Parent == Text, Content: View, Footer == EmptyView {
-    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(header: Text(titleKey), content: content(), footer: EmptyView(), isExpanded: nil) }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) { self.init(header: Text(title), content: content(), footer: EmptyView(), isExpanded: nil) }
 }
 extension Gesture {
     public func onEnded(_ action: @escaping (Value) -> Void) -> _EndedGesture<Self> { _EndedGesture(content: self, action: action) }

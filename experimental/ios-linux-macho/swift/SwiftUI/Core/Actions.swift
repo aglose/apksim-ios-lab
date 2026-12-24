@@ -31,7 +31,8 @@ public final class _ApxAppearanceNode: _ApxNode {
   private var hasAppeared = false
   public override func end() { if isAlive { isShown = false }; super.end() }
   /// For all below a node: a page that another one covers, and comes back from under it.
-  public static func show(_ shown: Bool, below n: _ApxNode) {
+  public static func show(_ shown: Bool, below n: _ApxNode) {   // rows out of sight (`isHidden`) stay so
+    if n.isHidden && shown { return }
     for c in n.below { show(shown, below: c) }
     (n as? _ApxAppearanceNode)?.isShown = shown
     (n as? _ApxTaskNode)?.isShown = shown

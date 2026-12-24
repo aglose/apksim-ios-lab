@@ -56,7 +56,7 @@ class _ApxStyledControlNode<C>: _ApxNode {
   // The same object for the same environment, so that an unchanged label is skipped.
   private var from: _ApxEnvironmentEntry?, made: EnvironmentValues?, wasRow = false
   private func inner(_ s: _ApxStyling<C>?) -> EnvironmentValues {
-    let row = context.rowsOnDemand
+    let row = context.rowsOnDemand && context.environment.listLook != nil
     if let made, from === context.environment.head, wasRow == row { return made }
     var e = context.environment
     if let s { e[styling: C.self] = s.outer }

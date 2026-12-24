@@ -32,7 +32,7 @@ open class _UIHostingView<Content: View>: UIView {
     e.take(traitCollection)
     shownEnvironment = e; return e
   }
-  func show() { host.set(_rootView, environment) }
+  func show() { host.set(_ApxEditRoot(content: _rootView), environment) }
   private func start() { if shown == nil && host.root == nil { show() } }
   open override func layoutSubviews() {
     super.layoutSubviews()

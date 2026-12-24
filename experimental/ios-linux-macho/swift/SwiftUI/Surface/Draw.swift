@@ -23,9 +23,6 @@ extension SymbolColorRenderingMode {
     public static var flat: SymbolColorRenderingMode { SymbolColorRenderingMode(_apx: _ApxToken("flat")) }
 }
 extension View {
-    public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { _apxGap("View.onScrollPhaseChange"); return self }
-    public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { _apxGap("View.onScrollPhaseChange"); return self }
     public func invalidatableContent(_ isOn: Bool) -> some View { _apxGap("View.invalidatableContent"); return self }
     public func glassEffectTransition(_ glassEffectTransition: GlassEffectTransition) -> some View { _apxGap("View.glassEffectTransition"); return self }
-    public func onScrollGeometryChange<T>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View where T: Equatable { _apxGap("View.onScrollGeometryChange"); return self }
 }

@@ -28,30 +28,6 @@ extension PageIndexViewStyle.BackgroundDisplayMode {
     public static var interactive: PageIndexViewStyle.BackgroundDisplayMode { PageIndexViewStyle.BackgroundDisplayMode(_apx: _ApxToken("interactive")) }
     public static var never: PageIndexViewStyle.BackgroundDisplayMode { PageIndexViewStyle.BackgroundDisplayMode(_apx: _ApxToken("never")) }
 }
-extension FormStyle where Self == AutomaticFormStyle {
-    @_alwaysEmitIntoClient public static var automatic: AutomaticFormStyle { AutomaticFormStyle() }
-}
-extension FormStyle where Self == ColumnsFormStyle {
-    @_alwaysEmitIntoClient public static var columns: ColumnsFormStyle { ColumnsFormStyle() }
-}
-extension ListStyle where Self == DefaultListStyle {
-    @_alwaysEmitIntoClient public static var automatic: DefaultListStyle { DefaultListStyle() }
-}
-extension ListStyle where Self == PlainListStyle {
-    @_alwaysEmitIntoClient public static var plain: PlainListStyle { PlainListStyle() }
-}
-extension ListStyle where Self == GroupedListStyle {
-    @_alwaysEmitIntoClient public static var grouped: GroupedListStyle { GroupedListStyle() }
-}
-extension ListStyle where Self == InsetListStyle {
-    @_alwaysEmitIntoClient public static var inset: InsetListStyle { InsetListStyle() }
-}
-extension ListStyle where Self == InsetGroupedListStyle {
-    @_alwaysEmitIntoClient public static var insetGrouped: InsetGroupedListStyle { InsetGroupedListStyle() }
-}
-extension ListStyle where Self == SidebarListStyle {
-    @_alwaysEmitIntoClient public static var sidebar: SidebarListStyle { SidebarListStyle() }
-}
 extension TabViewStyle where Self == DefaultTabViewStyle {
     @_alwaysEmitIntoClient public static var automatic: DefaultTabViewStyle { DefaultTabViewStyle() }
 }

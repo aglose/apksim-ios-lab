@@ -16,7 +16,6 @@ extension View {
     nonisolated public func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { _apxGap("View.handlesExternalEvents"); return self }
 }
 extension DynamicViewContent {
-    nonisolated public func onDelete(perform action: ((IndexSet) -> Void)?) -> some DynamicViewContent { _apxGap("DynamicViewContent.onDelete"); return self }
     nonisolated public func onInsert(of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void) -> some DynamicViewContent { _apxGap("DynamicViewContent.onInsert"); return self }
 }
 extension Group where Content: View {
@@ -25,11 +24,6 @@ extension Group where Content: View {
 
 // MARK: Layout
 
-extension LazyHGrid {
-    nonisolated public init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = .init(), @ViewBuilder content: () -> Content) {
-        self.rows = rows; self.alignment = alignment; self.spacing = spacing; pinned = pinnedViews; self.content = content()
-    }
-}
 // MARK: Drawing
 
 extension Shape {
@@ -99,56 +93,8 @@ extension Gauge where CurrentValueLabel == EmptyView, BoundsLabel == EmptyView, 
 // MARK: Lists and scrolling
 
 extension View {
-    nonisolated public func listRowInsets(_ insets: EdgeInsets?) -> some View { _apxGap("View.listRowInsets"); return self }
-    nonisolated public func listRowSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View { _apxGap("View.listRowSeparatorTint"); return self }
-    nonisolated public func listSectionSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View { _apxGap("View.listSectionSeparator"); return self }
-    nonisolated public func listItemTint(_ tint: Color?) -> some View { _apxGap("View.listItemTint"); return self }
-    nonisolated public func listRowSpacing(_ spacing: CGFloat?) -> some View { environment(\.listRowSpacing, spacing) }
-    nonisolated public func listSectionSpacing(_ spacing: CGFloat) -> some View { _apxGap("View.listSectionSpacing"); return self }
-    nonisolated public func listSectionSpacing(_ spacing: ListSectionSpacing) -> some View { _apxGap("View.listSectionSpacing"); return self }
-    nonisolated public func deleteDisabled(_ isDisabled: Bool) -> some View { _apxGap("View.deleteDisabled"); return self }
-    nonisolated public func moveDisabled(_ isDisabled: Bool) -> some View { _apxGap("View.moveDisabled"); return self }
-    nonisolated public func headerProminence(_ prominence: Prominence) -> some View { _apxGap("View.headerProminence"); return self }
-    nonisolated public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View { searchable(text: text, placement: placement, prompt: Text(prompt)) }
-    @_disfavoredOverload nonisolated public func searchable<S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View { searchable(text: text, placement: placement, prompt: Text(prompt)) }
-    nonisolated public func searchSuggestions<S: View>(@ViewBuilder _ suggestions: () -> S) -> some View { _apxGap("View.searchSuggestions"); return self }
-    nonisolated public func searchCompletion(_ completion: String) -> some View { _apxGap("View.searchCompletion"); return self }
-    nonisolated public func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, @ViewBuilder scopes: () -> S) -> some View { _apxGap("View.searchScopes"); return self }
-    nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { _apxGap("View.defaultScrollAnchor"); return self }
-    nonisolated public func scrollClipDisabled(_ disabled: Bool = true) -> some View { _apxGap("View.scrollClipDisabled"); return self }
-    nonisolated public func scrollIndicatorsFlash(onAppear: Bool) -> some View { _apxGap("View.scrollIndicatorsFlash"); return self }
-    nonisolated public func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: ContentMarginPlacement = .automatic) -> some View { _apxGap("View.contentMargins"); return self }
-    nonisolated public func contentMargins(_ length: CGFloat, for placement: ContentMarginPlacement = .automatic) -> some View { contentMargins(.all, length, for: placement) }
     nonisolated public func indexViewStyle<S: IndexViewStyle>(_ style: S) -> some View { _apxGap("View.indexViewStyle"); return self }
 }
-extension List where SelectionValue == Never {
-    nonisolated public init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data.Element: Identifiable { self.content = ForEach(data, content: rowContent) }
-    nonisolated public init<Data: RandomAccessCollection, ID: Hashable, RowContent: View>(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, ID, RowContent> { self.content = ForEach(data, id: id, content: rowContent) }
-    nonisolated public init<RowContent: View>(_ data: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> RowContent) where Content == ForEach<Range<Int>, Int, RowContent> { self.content = ForEach(data, content: rowContent) }
-}
-extension List {
-    nonisolated public init(selection: Binding<Set<SelectionValue>>?, @ViewBuilder content: () -> Content) { self.selection = selection; self.content = content() }
-    nonisolated public init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, selection: Binding<SelectionValue?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data.Element: Identifiable { one = selection; self.content = ForEach(data, content: rowContent) }
-    nonisolated public init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, selection: Binding<Set<SelectionValue>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == ForEach<Data, Data.Element.ID, RowContent>, Data.Element: Identifiable { self.selection = selection; self.content = ForEach(data, content: rowContent) }
-}
-extension Section where Parent: View, Content: View, Footer: View {
-    nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer) { self.init(header: header(), content: content(), footer: footer(), isExpanded: nil) }
-}
-extension Section where Parent: View, Content: View, Footer == EmptyView {
-    nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(header: header(), content: content(), footer: EmptyView(), isExpanded: nil) }
-    nonisolated public init(header: Parent, @ViewBuilder content: () -> Content) { self.init(header: header, content: content(), footer: EmptyView(), isExpanded: nil) }
-}
-extension Section where Parent: View, Content: View, Footer: View {
-    nonisolated public init(header: Parent, footer: Footer, @ViewBuilder content: () -> Content) { self.init(header: header, content: content(), footer: footer, isExpanded: nil) }
-}
-extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior {
-    @_alwaysEmitIntoClient public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { ViewAlignedScrollTargetBehavior(limitBehavior: limitBehavior) }
-}
-extension ListItemTint {
-    public static func fixed(_ tint: Color) -> ListItemTint { ListItemTint(_apx: _ApxToken("fixed", tint)) }
-    public static func preferred(_ tint: Color) -> ListItemTint { ListItemTint(_apx: _ApxToken("preferred", tint)) }
-}
-extension ListSectionSpacing { public static func custom(_ spacing: CGFloat) -> ListSectionSpacing { ListSectionSpacing(_apx: _ApxToken("custom", spacing)) } }
 
 // MARK: Navigation and presentation
 
@@ -168,10 +114,6 @@ extension View {
     nonisolated public func navigationSplitViewColumnWidth(_ width: CGFloat) -> some View { _apxGap("View.navigationSplitViewColumnWidth"); return self }
     nonisolated public func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { _apxGap("View.navigationSplitViewColumnWidth"); return self }
     @_disfavoredOverload nonisolated public func toolbar<C: View>(@ViewBuilder content: () -> C) -> some View { toolbar { ToolbarItemGroup { content() } } }
-    nonisolated public func badge(_ count: Int) -> some View { _apxGap("View.badge"); return self }
-    nonisolated public func badge(_ label: Text?) -> some View { _apxGap("View.badge"); return self }
-    nonisolated public func badge(_ key: LocalizedStringKey?) -> some View { _apxGap("View.badge"); return self }
-    @_disfavoredOverload nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some View { _apxGap("View.badge"); return self }
     nonisolated public func alert<E: LocalizedError, A: View>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: () -> A) -> some View { alert(error?.errorDescription ?? "", isPresented: isPresented, actions: actions) }
     nonisolated public func alert<E: LocalizedError, A: View, M: View>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: (E) -> A, @ViewBuilder message: (E) -> M) -> some View {
         alert(Text(verbatim: error?.errorDescription ?? ""), isPresented: isPresented, presenting: error, actions: actions, message: message)
@@ -198,7 +140,6 @@ extension ToolbarContentBuilder {
 }
 /// Several toolbar items. What reads a toolbar goes through the tuple.
 struct _ApxToolbarTuple<T>: ToolbarContent { typealias Body = Never; var content: T }
-public enum Prominence: Hashable, Sendable { case standard, increased }
 extension NavigationLink {
     nonisolated public init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.destination = destination(); self.label = label() }
     nonisolated public init(destination: Destination, isActive: Binding<Bool>, @ViewBuilder label: () -> Label) { self.isActive = isActive; self.destination = destination; self.label = label() }
