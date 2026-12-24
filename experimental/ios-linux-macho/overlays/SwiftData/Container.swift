@@ -138,6 +138,7 @@ final class ModelStore {
     private var rows: Rows = [:]
     private var stamp: Stamp?  // of the file that `rows` came from
     private var revision = 0
+    weak var main: ModelContext?  // of the container that has one; used on the main thread
     private let lock = NSLock()
     private static let diskLock = NSRecursiveLock()  // a migration opens stores of its own
     private static let format = "apksim.swiftdata.1"
@@ -394,18 +395,24 @@ final class ModelStore {
         }
     }
 
-    // A row that others changed too. Members that both sides gave to one collection are all kept: the other end of each says
-    // the same. Anything else that differs is a conflict.
-    private func merge(_ edit: Row, original: Row, current: Row) throws -> Row {
-        guard edit.attributes == original.attributes || current.attributes == original.attributes else { throw StoreError.conflict }
+    // A row that others changed too: each property has the value of the side that changed it. Members that both sides gave to one
+    // collection are all kept: the other end of each says the same. A property that both changed is a conflict, unless `mine` wins.
+    private func merge(_ edit: Row, original: Row, current: Row, winning: Bool) throws -> Row {
         var result = edit
-        if current.attributes != original.attributes { result.attributes = current.attributes }
+        for name in Set(edit.attributes.keys).union(current.attributes.keys) {
+            let was = original.attributes[name], mine = edit.attributes[name], theirs = current.attributes[name]
+            if theirs == was || theirs == mine { continue }
+            if mine == was { result.attributes[name] = theirs } else if !winning { throw StoreError.conflict }
+        }
         for property in types[edit.id.entityName]?.schemaMetadata ?? [] {
             let name = property.name
             let was = original.links[name] ?? [], mine = edit.links[name] ?? [], theirs = current.links[name] ?? []
-            if theirs == was { continue }
+            if theirs == was || theirs == mine { continue }
             if mine == was { result.links[name] = theirs; continue }
-            guard isMany(property) else { throw StoreError.conflict }
+            guard isMany(property) else {
+                guard winning else { throw StoreError.conflict }
+                continue
+            }
             result.links[name] = theirs.filter { !was.contains($0) || mine.contains($0) } + mine.filter { !was.contains($0) && !theirs.contains($0) }
         }
         return result
@@ -432,8 +439,9 @@ final class ModelStore {
         }
     }
 
-    // Also tells which new models were saved as others.
-    func commit(_ edits: [PersistentIdentifier: Row], deleting: Set<PersistentIdentifier>, basedOn original: [PersistentIdentifier: Row])
+    // Also tells which new models were saved as others. With `winning` there is no conflict with another context: what is changed or
+    // deleted here stands, and what is deleted there stays deleted.
+    func commit(_ edits: [PersistentIdentifier: Row], deleting: Set<PersistentIdentifier>, basedOn original: [PersistentIdentifier: Row], winning: Bool)
         throws -> ((Int, [PersistentIdentifier: Row]), [PersistentIdentifier: PersistentIdentifier]) {
         lock.lock()
         Self.diskLock.lock()
@@ -444,13 +452,25 @@ final class ModelStore {
         // Replacing an old snapshot wholesale would erase another context's inserts.
         var next = rows
         for id in deleting {
-            guard rows[id]?.attributes == original[id]?.attributes || rows[id] == nil else { throw StoreError.conflict }
+            guard winning || rows[id]?.attributes == original[id]?.attributes || rows[id] == nil else { throw StoreError.conflict }
             next[id] = nil
         }
         for (id, row) in edits {
             guard let was = original[id] else { next[id] = row; continue }
-            guard let current = rows[id] else { throw StoreError.conflict }
-            next[id] = current == was ? row : try merge(row, original: was, current: current)
+            guard let current = rows[id] else {
+                guard winning else { throw StoreError.conflict }
+                continue
+            }
+            next[id] = current == was ? row : try merge(row, original: was, current: current, winning: winning)
+        }
+        // Where a link to one won over another's, the model that lost it does not list this one any more.
+        for (id, row) in edits where winning && rows[id] != nil {
+            for (name, links) in rows[id]!.links {
+                guard let inverse = inverses[id.entityName]?[name] else { continue }
+                for other in links where next[id]?.links[name]?.contains(other) != true && row.links[name] != nil {
+                    next[other]?.links[inverse.name]?.removeAll { $0 == id }
+                }
+            }
         }
         // Others may have deleted what a changed row refers to, or added to what is deleted here.
         for (id, row) in next {
