@@ -239,6 +239,10 @@ The Objective-C checks need no Swift libraries.
   in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
+- **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
+  size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
+  answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
+  with a gap. CheckMediaBuffers covers them. There are no IOSurfaces and no texture caches.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.

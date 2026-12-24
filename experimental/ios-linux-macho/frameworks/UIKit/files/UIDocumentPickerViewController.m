@@ -99,11 +99,14 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
 - (void)tableView:(UITableView *)table didDeselectRowAtIndexPath:(NSIndexPath *)path { [self _apxUpdate]; }
 @end
 
+@interface UIDocumentPickerViewController ()
+- (instancetype)_apxInitTypes:(NSArray<UTType *> *)types exported:(NSArray<NSURL *> *)urls mode:(UIDocumentPickerMode)mode __attribute__((objc_method_family(init)));
+@end
 @implementation UIDocumentPickerViewController {
   NSArray<UTType *> *_types;
   BOOL _copies, _said;
 }
-- (instancetype)init_apxTypes:(NSArray<UTType *> *)types exported:(NSArray<NSURL *> *)urls mode:(UIDocumentPickerMode)mode {
+- (instancetype)_apxInitTypes:(NSArray<UTType *> *)types exported:(NSArray<NSURL *> *)urls mode:(UIDocumentPickerMode)mode {
   if ((self = [super initWithNibName:nil bundle:nil])) {
     _types = [types copy];
     __apxExported = [urls copy];
@@ -116,11 +119,11 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
   return self;
 }
 - (instancetype)initForOpeningContentTypes:(NSArray<UTType *> *)types asCopy:(BOOL)asCopy {
-  return [self init_apxTypes:types exported:nil mode:asCopy ? UIDocumentPickerModeImport : UIDocumentPickerModeOpen];
+  return [self _apxInitTypes:types exported:nil mode:asCopy ? UIDocumentPickerModeImport : UIDocumentPickerModeOpen];
 }
 - (instancetype)initForOpeningContentTypes:(NSArray<UTType *> *)types { return [self initForOpeningContentTypes:types asCopy:NO]; }
 - (instancetype)initForExportingURLs:(NSArray<NSURL *> *)urls asCopy:(BOOL)asCopy {
-  return [self init_apxTypes:nil exported:urls mode:asCopy ? UIDocumentPickerModeExportToService : UIDocumentPickerModeMoveToService];
+  return [self _apxInitTypes:nil exported:urls mode:asCopy ? UIDocumentPickerModeExportToService : UIDocumentPickerModeMoveToService];
 }
 - (instancetype)initForExportingURLs:(NSArray<NSURL *> *)urls { return [self initForExportingURLs:urls asCopy:NO]; }
 - (instancetype)initWithDocumentTypes:(NSArray<NSString *> *)names inMode:(UIDocumentPickerMode)mode {
@@ -131,13 +134,13 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
     UTType *type = [UTType typeWithIdentifier:name];
     if (type) [types addObject:type];
   }
-  return [self init_apxTypes:types exported:nil mode:mode];
+  return [self _apxInitTypes:types exported:nil mode:mode];
 }
 - (instancetype)initWithURL:(NSURL *)url inMode:(UIDocumentPickerMode)mode { return [self initWithURLs:@[ url ] inMode:mode]; }
 - (instancetype)initWithURLs:(NSArray<NSURL *> *)urls inMode:(UIDocumentPickerMode)mode {
   if (mode != UIDocumentPickerModeExportToService && mode != UIDocumentPickerModeMoveToService)
     [NSException raise:NSInvalidArgumentException format:@"UIDocumentPickerViewController: this mode needs document types, not a URL"];
-  return [self init_apxTypes:nil exported:urls mode:mode];
+  return [self _apxInitTypes:nil exported:urls mode:mode];
 }
 - (instancetype)initWithCoder:(NSCoder *)coder { return [super initWithCoder:coder]; }
 

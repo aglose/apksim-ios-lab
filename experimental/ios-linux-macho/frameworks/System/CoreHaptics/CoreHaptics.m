@@ -136,13 +136,16 @@ static NSError *unavailable(void) {
 }
 @end
 
+@interface CHHapticPattern ()
+- (instancetype)_apxInitEvents:(NSArray *)events parameters:(NSArray *)parameters curves:(NSArray *)curves __attribute__((objc_method_family(init)));
+@end
 // There is no player: a pattern is what it was made of.
 @implementation CHHapticPattern {
   NSArray<CHHapticEvent *> *_events;
   NSArray<CHHapticDynamicParameter *> *_parameters;
   NSArray<CHHapticParameterCurve *> *_curves;
 }
-- (instancetype)init_apxEvents:(NSArray *)events parameters:(NSArray *)parameters curves:(NSArray *)curves {
+- (instancetype)_apxInitEvents:(NSArray *)events parameters:(NSArray *)parameters curves:(NSArray *)curves {
   if ((self = [super init])) {
     _events = [events copy];
     _parameters = [parameters copy];
@@ -155,10 +158,10 @@ static NSError *unavailable(void) {
   return self;
 }
 - (instancetype)initWithEvents:(NSArray *)events parameters:(NSArray *)parameters error:(NSError **)error {
-  return [self init_apxEvents:events parameters:parameters curves:@[]];
+  return [self _apxInitEvents:events parameters:parameters curves:@[]];
 }
 - (instancetype)initWithEvents:(NSArray *)events parameterCurves:(NSArray *)curves error:(NSError **)error {
-  return [self init_apxEvents:events parameters:@[] curves:curves];
+  return [self _apxInitEvents:events parameters:@[] curves:curves];
 }
 static BOOL isKind(id value, Class kind) { return !value || [value isKindOfClass:kind]; }
 - (instancetype)initWithDictionary:(NSDictionary *)dictionary error:(NSError **)error {
@@ -190,7 +193,7 @@ static BOOL isKind(id value, Class kind) { return !value || [value isKindOfClass
       [curves addObject:[[CHHapticParameterCurve alloc] initWithParameterID:curve[CHHapticPatternKeyParameterID] controlPoints:points relativeTime:time]];
     }
   }
-  if (ok) return [self init_apxEvents:events parameters:parameters curves:curves];
+  if (ok) return [self _apxInitEvents:events parameters:parameters curves:curves];
   if (error) *error = [NSError errorWithDomain:CoreHapticsErrorDomain code:CHHapticErrorCodeInvalidPatternDictionary
                                       userInfo:@{NSLocalizedDescriptionKey:@"The dictionary does not describe a pattern."}];
   return nil;

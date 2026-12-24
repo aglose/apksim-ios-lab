@@ -50,6 +50,7 @@ module UIKit [system] {
 }
 module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers/UniformTypeIdentifiers.h" export * module * { export * } }
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
+module VideoToolbox [system] { umbrella header "VideoToolbox/VideoToolbox.h" export * module * { export * } }
 module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }
 module ObjectiveC [system] {
   module api { header "objc/objc-api.h" export * }

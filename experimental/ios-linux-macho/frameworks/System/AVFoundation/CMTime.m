@@ -175,5 +175,3 @@ Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b) {
 }
 @end
 
-const CFStringRef kCVPixelBufferPixelFormatTypeKey = CFSTR("PixelFormatType"), kCVPixelBufferWidthKey = CFSTR("Width"),
-                  kCVPixelBufferHeightKey = CFSTR("Height");
