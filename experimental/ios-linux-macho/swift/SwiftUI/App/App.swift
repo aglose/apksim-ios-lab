@@ -1,6 +1,7 @@
 // App: how one starts. The delegate of UIKit is ours, and hands on to the app's own (`UIApplicationDelegateAdaptor`) what it answers to.
 #if canImport(UIKit)
 import CoreGraphics
+import Combine
 import Foundation
 import UIKit
 

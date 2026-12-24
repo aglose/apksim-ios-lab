@@ -166,8 +166,8 @@ def split(text, by=","):
 
 class Type:
     """A type as the source declares it. params: [(name, constraint)], fields: [(name, type, default)]."""
-    def __init__(self, kind, params, area):
-        self.kind, self.params, self.area, self.fields, self.tokened = kind, params, area, [], False
+    def __init__(self, kind, params, area, home):
+        self.kind, self.params, self.area, self.home, self.fields, self.tokened = kind, params, area, home, [], False
 
 
 AREAS = {1: "Core", 2: "Layout", 3: "Draw", 4: "Controls", 5: "Lists", 6: "Navigation", 7: "Motion", 8: "Data"}
@@ -190,7 +190,7 @@ def source_types():
                     base = tuple(name.split("."))
                     if u.body and where == ():
                         walk(*u.body, base, area)
-                    if base in out and re.search(r": .*_ApxTokened", u.head):
+                    if base in out and out[base].home == p and re.search(r": .*_ApxTokened", u.head):
                         out[base].tokened = True
                     continue
                 if kind in ("struct", "class", "enum", "protocol"):
@@ -205,12 +205,12 @@ def source_types():
                                 break
                         params = [tuple((x + ":").split(":", 2)[:2]) for x in split(after[1:i])]
                         params = [(n.strip(), c.strip()) for n, c in params]
-                    t = out.setdefault(here, Type(kind, params, area))
+                    t = out.setdefault(here, Type(kind, params, area, p))
                     t.area = area if t.area == 1 else t.area
-                    t.tokened |= "_ApxTokened" in after
+                    t.tokened |= t.home == p and ("_ApxTokened" in after or "init(_apx t: _ApxToken)" in u.text)
                     if u.body:
                         walk(*u.body, here, area)
-                elif where and re.search(r"\b(var|let) ", u.head) and "static" not in u.head and where in out and not (u.body and "=" not in u.head) and "@" not in u.head.replace("@usableFromInline", ""):
+                elif where and out.get(where) and out[where].home == p and re.search(r"\b(var|let) ", u.head) and "static" not in u.head and where in out and not (u.body and "=" not in u.head) and "@" not in u.head.replace("@usableFromInline", ""):
                     decl = re.split(r"\b(?:var|let) ", re.sub(r"\s+", " ", u.text.rstrip("; ")), maxsplit=1)[1]
                     for f in split(decl):
                         m = re.match(r"`?(\w+)`?\s*(?::\s*([^=]+?))?\s*(?:=\s*(.+))?$", f)
@@ -288,6 +288,93 @@ ENVIRONMENT = {
     "dismiss": "DismissAction(end: { _apxGap(\"dismiss, with nothing to dismiss\") })", "dismissSearch": "DismissSearchAction(end: {})",
     "openURL": "OpenURLAction(handler: { _ in .systemAction })", "presentationMode": ".constant(PresentationMode(isPresented: false))",
 }
+# Static values that the documentation lists for the types that are only a word here. No app was seen to import some of them; Xcode's module
+# has them all, so an app that is compiled here may use them.
+WORDS = """
+SymbolRenderingMode: monochrome multicolor hierarchical palette
+SymbolColorRenderingMode: flat gradient
+SymbolVariants: none circle square rectangle fill slash
+ContentTransition: identity opacity interpolate
+Text.Scale: default secondary
+Text.LineStyle.Pattern: solid dot dash dashDot dashDotDot
+Gradient.ColorSpace: device perceptual
+Glass: regular clear identity
+GlassEffectTransition: identity matchedGeometry materialize
+SubmitLabel: done go send join route search return next continue
+TextInputAutocapitalization: never words sentences characters
+MenuOrder: automatic priority fixed
+ButtonBorderShape: automatic capsule roundedRectangle circle
+ButtonRepeatBehavior: automatic enabled disabled
+ButtonSizing: automatic fitted flexible
+PresentationDetent: medium large
+PresentationAdaptation: automatic none popover sheet fullScreenCover
+PresentationContentInteraction: automatic resizes scrolls
+PresentationBackgroundInteraction: automatic enabled disabled
+SearchFieldPlacement: automatic toolbar toolbarPrincipal sidebar navigationBarDrawer
+SearchFieldPlacement.NavigationBarDrawerDisplayMode: automatic always
+SearchPresentationToolbarBehavior: automatic avoidHidingContent
+ScrollBounceBehavior: automatic always basedOnSize
+ScrollDismissesKeyboardMode: automatic immediately interactively never
+ScrollIndicatorVisibility: automatic visible hidden never
+ScrollEdgeEffectStyle: automatic hard soft
+ContentMarginPlacement: automatic scrollContent scrollIndicators
+ViewAlignedScrollTargetBehavior.LimitBehavior: automatic always alwaysByFew alwaysByOne never
+ListSectionSpacing: default compact
+ListItemTint: monochrome
+NavigationSplitViewVisibility: automatic all doubleColumn detailOnly
+TabRole: search
+TabBarMinimizeBehavior: automatic onScrollDown onScrollUp never
+SpacerSizing: flexible fixed
+PageTabViewStyle.IndexDisplayMode: automatic always never
+PageIndexViewStyle.BackgroundDisplayMode: automatic always interactive never
+ToolbarItemPlacement: automatic principal navigation status primaryAction secondaryAction confirmationAction cancellationAction destructiveAction navigationBarLeading navigationBarTrailing topBarLeading topBarTrailing bottomBar keyboard
+ToolbarPlacement: automatic navigationBar bottomBar tabBar
+ToolbarRole: automatic navigationStack browser editor
+ToolbarTitleDisplayMode: automatic inline large inlineLarge
+ToolbarDefaultItemKind: title sidebarToggle
+ContainerBackgroundPlacement: navigation navigationSplitView tabView widget
+AnimationCompletionCriteria: logicallyComplete removed
+AnyTransition: identity opacity slide scale
+SensoryFeedback: success warning error selection increase decrease start stop alignment levelChange pathComplete impact
+SensoryFeedback.Weight: light medium heavy
+SensoryFeedback.Flexibility: rigid solid soft
+AccessibilityActionKind: default escape magicTap
+AccessibilityChildBehavior: ignore contain combine
+CommandGroupPlacement: appInfo appSettings systemServices appVisibility appTermination newItem saveItem importExport printItem undoRedo pasteboard textEditing textFormatting toolbar sidebar windowSize windowArrangement help windowList singleWindowList
+"""
+# `.sidebar` for SidebarListStyle(): the programs that use one have its body in them.
+SHORT = """
+ToggleStyle: automatic=DefaultToggleStyle switch=SwitchToggleStyle button=ButtonToggleStyle
+PrimitiveButtonStyle: glass=GlassButtonStyle glassProminent=GlassProminentButtonStyle
+LabelStyle: automatic=DefaultLabelStyle iconOnly=IconOnlyLabelStyle titleOnly=TitleOnlyLabelStyle titleAndIcon=TitleAndIconLabelStyle
+ProgressViewStyle: automatic=DefaultProgressViewStyle linear=LinearProgressViewStyle circular=CircularProgressViewStyle
+GaugeStyle: automatic=DefaultGaugeStyle linearCapacity=LinearCapacityGaugeStyle accessoryLinear=AccessoryLinearGaugeStyle accessoryCircular=AccessoryCircularGaugeStyle accessoryCircularCapacity=AccessoryCircularCapacityGaugeStyle
+MenuStyle: automatic=DefaultMenuStyle borderlessButton=BorderlessButtonMenuStyle button=ButtonMenuStyle
+GroupBoxStyle: automatic=DefaultGroupBoxStyle
+ControlGroupStyle: automatic=AutomaticControlGroupStyle navigation=NavigationControlGroupStyle compactMenu=CompactMenuControlGroupStyle palette=PaletteControlGroupStyle
+FormStyle: automatic=AutomaticFormStyle grouped=GroupedFormStyle columns=ColumnsFormStyle
+DatePickerStyle: automatic=DefaultDatePickerStyle compact=CompactDatePickerStyle graphical=GraphicalDatePickerStyle wheel=WheelDatePickerStyle
+LabeledContentStyle: automatic=AutomaticLabeledContentStyle
+DisclosureGroupStyle: automatic=AutomaticDisclosureGroupStyle
+ListStyle: automatic=DefaultListStyle plain=PlainListStyle grouped=GroupedListStyle inset=InsetListStyle insetGrouped=InsetGroupedListStyle sidebar=SidebarListStyle
+PickerStyle: automatic=DefaultPickerStyle inline=InlinePickerStyle menu=MenuPickerStyle segmented=SegmentedPickerStyle wheel=WheelPickerStyle palette=PalettePickerStyle navigationLink=NavigationLinkPickerStyle
+TextFieldStyle: automatic=DefaultTextFieldStyle plain=PlainTextFieldStyle roundedBorder=RoundedBorderTextFieldStyle
+TabViewStyle: automatic=DefaultTabViewStyle page=PageTabViewStyle sidebarAdaptable=SidebarAdaptableTabViewStyle tabBarOnly=TabBarOnlyTabViewStyle
+IndexViewStyle: page=PageIndexViewStyle
+NavigationViewStyle: automatic=DefaultNavigationViewStyle stack=StackNavigationViewStyle columns=ColumnNavigationViewStyle
+NavigationSplitViewStyle: automatic=AutomaticNavigationSplitViewStyle balanced=BalancedNavigationSplitViewStyle prominentDetail=ProminentDetailNavigationSplitViewStyle
+NavigationTransition: automatic=AutomaticNavigationTransition
+TextSelectability: enabled=EnabledTextSelectability disabled=DisabledTextSelectability
+ScrollTargetBehavior: paging=PagingScrollTargetBehavior viewAligned=ViewAlignedScrollTargetBehavior
+Shape: rect=Rectangle capsule=Capsule circle=Circle ellipse=Ellipse containerRelative=ContainerRelativeShape
+TimelineSchedule: everyMinute=EveryMinuteTimelineSchedule animation=AnimationTimelineSchedule
+"""
+
+
+def table(text):
+    return [(line.split(": ", 1)[0], line.split(": ", 1)[1].split()) for line in text.strip().split("\n")]
+
+
 # Which owner a modifier of `View` belongs to; the first that matches.
 MODIFIERS = [
     ("Core", r"modifier|environment|environmentObject|transformEnvironment|preference|transformPreference|onPreferenceChange|anchorPreference|onAppear|onDisappear|onChange|onReceive|task|id|tag|_trait|equatable|"
@@ -573,6 +660,9 @@ class Maker:
             bare = bare.get("Type").children[0]
         word = "static " if static else ""
         ident = n.get("Identifier") or n.get("InfixOperator") or n.get("PrefixOperator")
+        kind = getattr(self.types.get(self.owner), "kind", None)
+        if kind and n.get("InfixOperator") and ident.text == "==" or kind == "enum" and "rawValue" in [x.text for x in ([ident] if n.kind == "Variable" else n.get("LabelList").children if n.get("LabelList") else [])]:
+            return  # the compiler makes it
         if n.get("PrivateDeclName"):
             raise Left("a private name")
         owner = ".".join(self.owner) if self.owner else ""
@@ -597,8 +687,8 @@ class Maker:
                 out.append((label, name, t + ("..." if variadic else ""), plain, default, self.closure_builder(plain)))
             return out
 
-        def written(ps):
-            return ", ".join(builder + (f"{l} {tick(p)}" if l != p else l) + f": {t}" + (f" = {d}" if d is not None else "") for l, p, t, _, d, builder in ps)
+        def written(ps):  # a parameter of a subscript has a label only if it is written twice
+            return ", ".join(builder + (f"{l} {tick(p)}" if l != p or n.kind == "Subscript" else l) + f": {t}" + (f" = {d}" if d is not None else "") for l, p, t, _, d, builder in ps)
 
         needs = " && ".join(sorted(self.needs))
         key = (self.area(owner, ident.text if ident else "init"), needs, owner, clause)
@@ -635,6 +725,21 @@ class Maker:
             changes = "" if static or owner not in MUTATING or not re.match(MUTATING[owner], function) else "mutating "
             text = f"{second}public {word}{changes}func {function if operator else tick(function)}{generics}({written(ps)}){effects}{'' if back == 'Void' else ' -> ' + back}{more}"
             group[("func", text)] = (symbol, self.func_body(owner, function, static, ps, back))
+
+    def add_documented(self):
+        """What the tables have and no name does: WORDS and SHORT."""
+        for owner, words in table(WORDS):
+            t = self.types.get(tuple(owner.split(".")))
+            group = self.members.setdefault((self.area(owner, ""), "", owner, ""), {}) if t and t.tokened else {}
+            for w in words if t and t.tokened else ():
+                if not any(k[0] == "var" and k[2] == w for k in group):
+                    group[("func", f"public static var {tick(w)}: {owner}")] = ("", f'{owner}(_apx: _ApxToken("{w}"))')
+        for protocol, pairs in table(SHORT):
+            for w, name in (p.split("=") for p in pairs):
+                if (name,) in self.types and self.types[(name,)].home.parent == SURFACE:
+                    group = self.members.setdefault((self.area(name, ""), "", protocol, f" where Self == {name}"), {})
+                    if not any(k[0] == "var" and k[2] == w for k in group):
+                        group[("func", f"@_alwaysEmitIntoClient public static var {tick(w)}: {name}")] = ("", f"{name}()")
 
     # -- bodies --
     def area(self, owner, member):
@@ -674,7 +779,7 @@ class Maker:
         """Keeps what it is given in the fields of the type, where it is clear which is which."""
         t = self.types.get(tuple(owner.split(".")))
         stop = f'_apxStop("{owner}.init")'
-        if not t or t.kind not in ("struct",):
+        if not t or t.kind != "struct" or t.home.parent != SURFACE:  # another's type is another's to fill
             return stop
         if t.tokened:
             return f'self.init(_apx: _ApxToken("{owner}", {", ".join(tick(p[1]) for p in ps)}))' if ps else f'self.init(_apx: _ApxToken("automatic"))'
@@ -709,9 +814,7 @@ class Maker:
         what = f"{owner + '.' if owner else ''}{function}"
         t = self.types.get(tuple(owner.split("."))) if owner else None
         given = "".join(f", {tick(p[1])}" for p in ps)
-        if function == "==" and t:
-            return f'_apxStop("{what}")'
-        if back == owner and t and (t.tokened or owner in ("Color", "Font", "Animation", "AnyTransition")):
+        if back == owner and t and t.tokened:
             return f'{owner}(_apx: _ApxToken("{function}"{given if static else ", self" + given}))'
         gap = f'_apxGap("{what}")'
         if back == "Void":
@@ -736,7 +839,7 @@ class Maker:
         setter = any(a in ("Setter", "ModifyAccessor") for a, _ in accessors)
         if owner == "EnvironmentValues":
             return None
-        if static and o and t == owner and (o.tokened or owner in ("Color", "Font", "Animation", "AnyTransition", "AccessibilityTraits")):
+        if static and o and t == owner and (o.tokened or owner == "AccessibilityTraits"):
             return f'{owner}(_apx: _ApxToken("{name}"))'
         zero = ("nil" if t.endswith("?") else {"Bool": "false", "CGFloat": "0", "Double": "0", "Int": "0"}.get(t) or (f"{t}()" if (tuple(t.split("."))) in self.types and static and not self.types[tuple(t.split("."))].fields else None))
         get = f'_apxGap("{what}"); return {zero}' if zero else f'_apxStop("{what}")'
@@ -774,6 +877,7 @@ def write():
             maker.add(s, parsed[s])
         except Left as e:
             maker.left[s] = str(e)
+    maker.add_documented()
     lines = {}
     for (area, needs, owner, clause), group in maker.members.items():
         out = lines.setdefault(area, [])
@@ -830,8 +934,10 @@ def names(demand):
 ERROR = re.compile(r"^(/.*?):(\d+):(\d+): (error|note): (.*)$", re.M)
 
 
-def complaints(extra=(), client=False):
-    """What the compiler says of all of SwiftUI/: [(file, line, column, message, notes)]."""
+def complaints(extra=(), client=False, bodies=True):
+    """What the compiler says of all of SwiftUI/: [(file, line, column, message, notes)]. With their bodies, some that use what is there
+    twice make it give up before it has said the rest."""
+    extra = [*extra, *([] if bodies else ["-experimental-skip-all-function-bodies"])]
     b, build, ours = builder()
     files = [*swift_files(), *sorted(SURFACE.glob("*.swift"))]
     said = subprocess.run([str(c) for c in [*ours.command(build, b, client), "-diagnostic-style", "llvm", "-typecheck", *extra, *files]], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
@@ -929,9 +1035,10 @@ def prune(extra=(), say=print):
         p.write_text(tidy(without(text, spans)))
         gone += len(spans)
     say(f"{gone} properties that are declared elsewhere")
-    for _ in range(20):
+    whole = False
+    for _ in range(30):
         cut = collections.defaultdict(set)
-        for f, line, column, message, notes in complaints(extra):
+        for f, line, column, message, notes in [*complaints(extra, bodies=False), *(complaints(extra) if whole else [])]:
             if AGAIN.search(message):
                 all_of_them = [(f, line, column, message), *notes]
             else:
@@ -943,7 +1050,10 @@ def prune(extra=(), say=print):
                 at = min(here, key=lambda at: at[0].name in ("Types.swift", "Protocols.swift"))
                 cut[at[0]].add(at[1:3])
         if not cut:
-            break
+            if whole:
+                break
+            whole = True  # now with them
+            continue
         n = 0
         for p, places in cut.items():
             text = p.read_text()

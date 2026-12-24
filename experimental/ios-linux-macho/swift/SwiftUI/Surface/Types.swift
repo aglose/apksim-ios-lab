@@ -47,19 +47,6 @@ func _apxStop(_ what: String) -> Never {
 
 // MARK: Builders
 
-@resultBuilder @frozen public struct ViewBuilder {
-    @_alwaysEmitIntoClient public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
-    @_alwaysEmitIntoClient public static func buildBlock() -> EmptyView { EmptyView() }
-    @_alwaysEmitIntoClient public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
-    @_alwaysEmitIntoClient public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<(repeat each Content)> { TupleView((repeat each content)) }
-    @_alwaysEmitIntoClient public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
-    @_alwaysEmitIntoClient public static func buildEither<T: View, F: View>(first: T) -> _ConditionalContent<T, F> { _ConditionalContent(storage: .trueContent(first)) }
-    @_alwaysEmitIntoClient public static func buildEither<T: View, F: View>(second: F) -> _ConditionalContent<T, F> { _ConditionalContent(storage: .falseContent(second)) }
-    @_alwaysEmitIntoClient public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
-}
-@resultBuilder @frozen public struct SceneBuilder {
-    @_alwaysEmitIntoClient public static func buildExpression<Content: Scene>(_ content: Content) -> Content { content }
-}
 @resultBuilder @frozen public struct ToolbarContentBuilder {
     @_alwaysEmitIntoClient public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
 }
@@ -80,50 +67,11 @@ func _apxStop(_ what: String) -> Never {
 
 // MARK: Structure (1)
 
-extension Never: View {}
-@frozen public struct EmptyView: View { public typealias Body = Never; @inlinable public init() {} }
-@frozen public struct TupleView<T>: View { public typealias Body = Never; public var value: T }  // LAYOUT: guess
-@frozen public struct _ConditionalContent<TrueContent, FalseContent> {  // LAYOUT: guess
-    @frozen public enum Storage { case trueContent(TrueContent), falseContent(FalseContent) }
-    public let storage: Storage
-}
-extension _ConditionalContent: View where TrueContent: View, FalseContent: View { public typealias Body = Never }
-extension Optional: View where Wrapped: View { public typealias Body = Never }
-@frozen public struct ModifiedContent<Content, Modifier> {  // LAYOUT: guess
-    public typealias Body = Never
-    public var content: Content
-    public var modifier: Modifier
-    @inlinable public init(content: Content, modifier: Modifier) { self.content = content; self.modifier = modifier }
-}
-extension ModifiedContent: View where Content: View, Modifier: ViewModifier {}
-extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier {}
-extension ModifiedContent: Equatable where Content: Equatable, Modifier: Equatable {}
-@frozen public struct EmptyModifier: ViewModifier { public typealias Body = Never; public static let identity = EmptyModifier(); @inlinable public init() {} }
-@frozen public struct Group<Content> { public typealias Body = Never; @usableFromInline var content: Content }  // LAYOUT: guess
-extension Group: View where Content: View {
-    @inlinable public init(@ViewBuilder content: () -> Content) { self.content = content() }
-}
-public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
-    public var data: Data
-    public var content: (Data.Element) -> Content
-    var _apxID: ((Data.Element) -> ID)
-}
-extension ForEach: View where Content: View { public typealias Body = Never }
-extension ForEach: DynamicViewContent where Content: View {}
 extension ForEach: TabContent where Content: TabContent { public typealias TabValue = Content.TabValue; public typealias _IdentifiedView = EmptyView; public var _identifiedView: EmptyView { EmptyView() } }
 public struct Section<Parent, Content, Footer> {
     var header: Parent, content: Content, footer: Footer, isExpanded: Binding<Bool>?
 }
 extension Section: View where Parent: View, Content: View, Footer: View { public typealias Body = Never }
-@frozen public struct AnyView: View {  // LAYOUT: guess
-    public typealias Body = Never
-    @usableFromInline final class Storage { let view: any View; init(_ v: any View) { view = v } }
-    @usableFromInline var storage: Storage
-    public init<V: View>(_ view: V) { storage = Storage(view) }
-    public init<V: View>(erasing view: V) { storage = Storage(view) }
-}
-@frozen public struct IDView<Content: View, ID: Hashable>: View { public typealias Body = Never; @usableFromInline var content: Content; @usableFromInline var id: ID }  // LAYOUT: guess
-@frozen public struct EquatableView<Content: View & Equatable>: View { public var content: Content; @inlinable public init(content: Content) { self.content = content }; public var body: Content { content } }  // LAYOUT: guess
 @frozen public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {  // LAYOUT: guess
     public typealias Body = Never
     public var content: Content
@@ -131,15 +79,6 @@ extension Section: View where Parent: View, Content: View, Footer: View { public
     public var action: (PublisherType.Output) -> Void
     @inlinable public init(content: Content, publisher: PublisherType, action: @escaping (PublisherType.Output) -> Void) { self.content = content; self.publisher = publisher; self.action = action }
 }
-@frozen public enum _VariadicView {
-    @frozen public struct Tree<Root, Content> {  // LAYOUT: guess
-        public var root: Root
-        public var content: Content
-        @inlinable public init(root: Root, content: Content) { self.root = root; self.content = content }
-        @inlinable public init(_ root: Root, @ViewBuilder content: () -> Content) { self.root = root; self.content = content() }
-    }
-}
-extension _VariadicView.Tree: View where Root: _VariadicView_ViewRoot, Content: View { public typealias Body = Never }
 public struct PlaceholderContentView<Value>: View { public typealias Body = Never }
 public struct LimitedAvailabilityConfiguration {}
 
@@ -148,69 +87,7 @@ public struct LimitedAvailabilityConfiguration {}
 public class AnyLocationBase { init() {} }
 /// The class that apps name for what a binding refers to.
 public class AnyLocation<Value>: AnyLocationBase {}
-@frozen @propertyWrapper public struct State<Value>: DynamicProperty {  // LAYOUT: guess
-    @usableFromInline var _value: Value
-    @usableFromInline var _location: AnyLocation<Value>?
-}
-extension State where Value: ExpressibleByNilLiteral { @inlinable public init() { self.init(wrappedValue: nil) } }
-@propertyWrapper public struct LazyState<Value>: DynamicProperty {
-    public enum Storage { case make(() -> Value), value(State<Value>) }
-    var storage: Storage
-}
-@frozen @propertyWrapper @dynamicMemberLookup public struct Binding<Value>: DynamicProperty {  // LAYOUT: guess
-    public var transaction: Transaction
-    @usableFromInline var location: AnyLocation<Value>
-    @usableFromInline var _value: Value
-}
-extension Binding: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
-extension Binding: Sequence where Value: MutableCollection {
-    public typealias Element = Binding<Value.Element>
-    public typealias Iterator = IndexingIterator<Binding<Value>>
-    public typealias SubSequence = Slice<Binding<Value>>
-}
-extension Binding: Collection where Value: MutableCollection {
-    public typealias Index = Value.Index
-    public typealias Indices = Value.Indices
-    public var indices: Value.Indices { wrappedValue.indices }
-    public func index(after i: Value.Index) -> Value.Index { wrappedValue.index(after: i) }
-}
-extension Binding: BidirectionalCollection where Value: BidirectionalCollection, Value: MutableCollection {
-    public func index(before i: Value.Index) -> Value.Index { wrappedValue.index(before: i) }
-}
-extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
-@frozen @propertyWrapper public struct StateObject<ObjectType: ObservableObject>: DynamicProperty {  // LAYOUT: guess
-    @frozen @usableFromInline enum Storage { case initially(() -> ObjectType), object(ObservedObject<ObjectType>) }
-    @usableFromInline var storage: Storage
-}
-@frozen @propertyWrapper public struct ObservedObject<ObjectType: ObservableObject>: DynamicProperty {  // LAYOUT: guess
-    @frozen @dynamicMemberLookup public struct Wrapper { let root: ObjectType }  // LAYOUT: guess
-    @usableFromInline var _seed = 0
-    public var wrappedValue: ObjectType
-    public init(wrappedValue: ObjectType) { self.wrappedValue = wrappedValue }
-    public init(initialValue: ObjectType) { self.wrappedValue = initialValue }
-}
-@frozen @propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty {  // LAYOUT: guess
-    @frozen @dynamicMemberLookup public struct Wrapper { let root: ObjectType }  // LAYOUT: guess
-    @usableFromInline var _store: ObjectType?
-    @usableFromInline var _seed = 0
-    @inlinable public var wrappedValue: ObjectType {
-        guard let store = _store else { error() }
-        return store
-    }
-}
-@frozen @propertyWrapper public struct Environment<Value>: DynamicProperty {  // LAYOUT: guess
-    @frozen @usableFromInline enum Content { case keyPath(KeyPath<EnvironmentValues, Value>), value(Value) }
-    @usableFromInline var content: Content
-    @inlinable public init(_ keyPath: KeyPath<EnvironmentValues, Value>) { content = .keyPath(keyPath) }
-    /// Inlined into apps, as the imports of real ones show: so the value has to be in the property itself when `body` runs.
-    @inlinable public var wrappedValue: Value {
-        switch content {
-        case .value(let value): return value
-        case .keyPath(let keyPath): return EnvironmentValues()[keyPath: keyPath]
-        }
-    }
-}
-@propertyWrapper @dynamicMemberLookup public struct Bindable<Value> { public var wrappedValue: Value; public var projectedValue: Bindable<Value> { self } }
+extension State where Value: ExpressibleByNilLiteral {  }
 @frozen @propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {  // LAYOUT: guess
     @frozen @propertyWrapper public struct Binding {  // LAYOUT: guess
         @usableFromInline var _binding: SwiftUI.Binding<Value>
@@ -269,15 +146,7 @@ public struct FocusedValues { var values: [ObjectIdentifier: Any] = [:] }
     public init(wrappedValue: Value, relativeTo textStyle: Font.TextStyle) { value = wrappedValue; style = textStyle }
     public var wrappedValue: Value { value }  // the size of text that a user has set is always `large` here
 }
-@frozen public struct Transaction { @usableFromInline var _apx: _ApxTransaction?; @inlinable public init() { _apx = nil } }  // LAYOUT: guess
 @usableFromInline final class _ApxTransaction { var animation: Animation?, disablesAnimations = false, isContinuous = false; init() {} }
-@propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty {
-    public init(_ delegateType: DelegateType.Type = DelegateType.self) { _apxGap("UIApplicationDelegateAdaptor") }
-    public var wrappedValue: DelegateType {
-        guard let d = UIApplication.shared.delegate as? DelegateType else { _apxStop("UIApplicationDelegateAdaptor.wrappedValue") }
-        return d
-    }
-}
 
 // MARK: Data (8)
 
@@ -329,40 +198,15 @@ public struct SectionedFetchResults<SectionIdentifier: Hashable, Result: NSFetch
 
 // MARK: Modifiers
 
-@frozen public struct _EnvironmentKeyWritingModifier<Value>: ViewModifier {  // LAYOUT: guess
-    public typealias Body = Never
-    public var keyPath: WritableKeyPath<EnvironmentValues, Value>
-    public var value: Value
-    @inlinable public init(keyPath: WritableKeyPath<EnvironmentValues, Value>, value: Value) { self.keyPath = keyPath; self.value = value }
-}
-@frozen public struct _EnvironmentKeyTransformModifier<Value>: ViewModifier {  // LAYOUT: guess
-    public typealias Body = Never
-    public var keyPath: WritableKeyPath<EnvironmentValues, Value>
-    public var transform: (inout Value) -> Void
-    @inlinable public init(keyPath: WritableKeyPath<EnvironmentValues, Value>, transform: @escaping (inout Value) -> Void) { self.keyPath = keyPath; self.transform = transform }
-}
-@frozen public struct _PreferenceWritingModifier<Key: PreferenceKey>: ViewModifier { public typealias Body = Never; public var value: Key.Value; @inlinable public init(key: Key.Type = Key.self, value: Key.Value) { self.value = value } }  // LAYOUT: guess
-@frozen public struct _PreferenceTransformModifier<Key: PreferenceKey>: ViewModifier { public typealias Body = Never; public var transform: (inout Key.Value) -> Void; @inlinable public init(key: Key.Type = Key.self, transform: @escaping (inout Key.Value) -> Void) { self.transform = transform } }  // LAYOUT: guess
-@frozen public struct _PreferenceActionModifier<Key: PreferenceKey>: ViewModifier where Key.Value: Equatable { public typealias Body = Never; public var action: (Key.Value) -> Void; @inlinable public init(action: @escaping (Key.Value) -> Void) { self.action = action } }  // LAYOUT: guess
 @frozen public struct _AnchorWritingModifier<AnchorValue, Key: PreferenceKey>: ViewModifier { public typealias Body = Never; public var anchor: Anchor<AnchorValue>.Source; public var transform: (Anchor<AnchorValue>) -> Key.Value; @inlinable public init(anchor: Anchor<AnchorValue>.Source, transform: @escaping (Anchor<AnchorValue>) -> Key.Value) { self.anchor = anchor; self.transform = transform } }  // LAYOUT: guess
 public struct _OverlayPreferenceModifier {}
-@frozen public struct _TraitWritingModifier<Trait: _ViewTraitKey>: ViewModifier { public typealias Body = Never; public let value: Trait.Value; @inlinable public init(value: Trait.Value) { self.value = value } }  // LAYOUT: guess
 @frozen public struct _TagTraitWritingModifier<Tag: Hashable>: ViewModifier { public typealias Body = Never; public let value: Tag; public let includeOptional: Bool; @inlinable public init(value: Tag, includeOptional: Bool) { self.value = value; self.includeOptional = includeOptional } }  // LAYOUT: guess
 @frozen public struct _AlignmentWritingModifier: ViewModifier { public typealias Body = Never; @usableFromInline let key: Int; @usableFromInline let computeValue: (ViewDimensions) -> CGFloat }  // LAYOUT: guess
-@frozen public struct _AppearanceActionModifier: ViewModifier { public typealias Body = Never; public var appear: (() -> Void)?; public var disappear: (() -> Void)?; @inlinable public init(appear: (() -> Void)? = nil, disappear: (() -> Void)? = nil) { self.appear = appear; self.disappear = disappear } }  // LAYOUT: guess
-@frozen public struct _ValueActionModifier<Value: Equatable>: ViewModifier { public typealias Body = Never; public var value: Value; public var action: (Value) -> Void; @inlinable public init(value: Value, action: @escaping (Value) -> Void) { self.value = value; self.action = action } }  // LAYOUT: guess
-public struct _TaskModifier: ViewModifier { public typealias Body = Never; var priority: TaskPriority, action: @Sendable () async -> Void }
-public struct _TaskModifier2: ViewModifier { public typealias Body = Never; var name: String?, priority: TaskPriority, action: () async -> Void }
-public struct _TaskValueModifier<Value: Equatable>: ViewModifier { public typealias Body = Never; var value: Value, priority: TaskPriority, action: @Sendable () async -> Void }
-public struct _TaskValueModifier2<Value: Equatable>: ViewModifier { public typealias Body = Never; var value: Value, name: String?, priority: TaskPriority, action: () async -> Void }
 public struct _GeometryActionModifier<Value: Equatable>: ViewModifier { public typealias Body = Never; public var value: (GeometryProxy) -> Value; public var action: (Value) -> Void }
 @frozen public struct _CoordinateSpaceModifier<Name: Hashable>: ViewModifier { public typealias Body = Never; public var name: Name; @inlinable public init(name: Name) { self.name = name } }  // LAYOUT: guess
 
 // MARK: Layout (2)
 
-@frozen public struct _PaddingLayout: ViewModifier { public typealias Body = Never; public var edges: Edge.Set; public var insets: EdgeInsets?; @inlinable public init(edges: Edge.Set = .all, insets: EdgeInsets?) { self.edges = edges; self.insets = insets } }  // LAYOUT: guess
-@frozen public struct _FrameLayout: ViewModifier { public typealias Body = Never; @usableFromInline let width: CGFloat?; @usableFromInline let height: CGFloat?; @usableFromInline let alignment: Alignment }  // LAYOUT: guess
-@frozen public struct _FlexFrameLayout: ViewModifier { public typealias Body = Never; @usableFromInline let minWidth: CGFloat?; @usableFromInline let idealWidth: CGFloat?; @usableFromInline let maxWidth: CGFloat?; @usableFromInline let minHeight: CGFloat?; @usableFromInline let idealHeight: CGFloat?; @usableFromInline let maxHeight: CGFloat?; @usableFromInline let alignment: Alignment }  // LAYOUT: guess
 @frozen public struct _FixedSizeLayout: ViewModifier { public typealias Body = Never; @usableFromInline var horizontal: Bool; @usableFromInline var vertical: Bool; @inlinable public init(horizontal: Bool = true, vertical: Bool = true) { self.horizontal = horizontal; self.vertical = vertical } }  // LAYOUT: guess
 @frozen public struct _AspectRatioLayout: ViewModifier { public typealias Body = Never; public var aspectRatio: CGFloat?; public var contentMode: ContentMode; @inlinable public init(aspectRatio: CGFloat?, contentMode: ContentMode) { self.aspectRatio = aspectRatio; self.contentMode = contentMode } }  // LAYOUT: guess
 @frozen public struct _PositionLayout: ViewModifier { public typealias Body = Never; public var position: CGPoint; @inlinable public init(position: CGPoint) { self.position = position } }  // LAYOUT: guess
@@ -372,17 +216,7 @@ public struct _GeometryActionModifier<Value: Equatable>: ViewModifier { public t
 @frozen public struct _GridAlignmentModifier: ViewModifier { public typealias Body = Never; @usableFromInline var alignment: HorizontalAlignment }  // LAYOUT: guess
 public struct _InsetViewModifier<Inset: View>: ViewModifier { public typealias Body = Never; var content: Inset, edge: Edge, alignment: Alignment, spacing: CGFloat? }
 public struct SafeAreaPaddingModifier: ViewModifier { public typealias Body = Never; var edges: Edge.Set, insets: EdgeInsets? }
-@frozen public struct VStack<Content: View>: View { public typealias Body = Never; @usableFromInline var _tree: _VariadicView.Tree<_VStackLayout, Content> }  // LAYOUT: guess
-@frozen public struct HStack<Content: View>: View { public typealias Body = Never; @usableFromInline var _tree: _VariadicView.Tree<_HStackLayout, Content> }  // LAYOUT: guess
-@frozen public struct ZStack<Content: View>: View { public typealias Body = Never; @usableFromInline var _tree: _VariadicView.Tree<_ZStackLayout, Content> }  // LAYOUT: guess
-@frozen public struct _VStackLayout: _VariadicView_ViewRoot { public typealias Body = Never; public var alignment: HorizontalAlignment; public var spacing: CGFloat?; @inlinable public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing } }  // LAYOUT: guess
-@frozen public struct _HStackLayout: _VariadicView_ViewRoot { public typealias Body = Never; public var alignment: VerticalAlignment; public var spacing: CGFloat?; @inlinable public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing } }  // LAYOUT: guess
-@frozen public struct _ZStackLayout: _VariadicView_ViewRoot { public typealias Body = Never; public var alignment: Alignment; @inlinable public init(alignment: Alignment = .center) { self.alignment = alignment } }  // LAYOUT: guess
-@frozen public struct _LayoutRoot<L: Layout>: _VariadicView_ViewRoot { public typealias Body = Never; @usableFromInline var layout: L; @inlinable init(_ layout: L) { self.layout = layout } }  // LAYOUT: guess
 public struct _SizeFittingRoot: _VariadicView_ViewRoot { public typealias Body = Never; var axes: Axis.Set = [] }
-@frozen public struct VStackLayout { public var alignment: HorizontalAlignment; public var spacing: CGFloat?; @inlinable public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing } }  // LAYOUT: guess
-@frozen public struct HStackLayout { public var alignment: VerticalAlignment; public var spacing: CGFloat?; @inlinable public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing } }  // LAYOUT: guess
-@frozen public struct ZStackLayout { public var alignment: Alignment; @inlinable public init(alignment: Alignment = .center) { self.alignment = alignment } }  // LAYOUT: guess
 @frozen public struct GridLayout { public var alignment: Alignment; public var horizontalSpacing: CGFloat?; public var verticalSpacing: CGFloat?; @inlinable public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil) { self.alignment = alignment; self.horizontalSpacing = horizontalSpacing; self.verticalSpacing = verticalSpacing } }  // LAYOUT: guess
 /// Until Layout/ has them.
 public protocol _ApxLayoutToCome: Layout {}
@@ -403,10 +237,6 @@ public struct ViewThatFits<Content: View>: View { public typealias Body = Never;
 public struct GeometryProxy { var _apx: _ApxGeometry }
 /// Asked by a `GeometryProxy`: who makes one knows where it is.
 open class _ApxGeometry { public init() {}; open var size: CGSize { .zero }; open var safeAreaInsets: EdgeInsets { EdgeInsets() }; open func frame(in space: CoordinateSpace) -> CGRect { CGRect(origin: .zero, size: size) } }
-public struct LayoutProperties { public var stackOrientation: Axis?; public init() {} }
-public struct ViewSpacing { public init() {}; public static let zero = ViewSpacing() }
-public struct ViewDimensions { public internal(set) var width: CGFloat; public internal(set) var height: CGFloat; var guides: [String: CGFloat] = [:] }
-@frozen public struct Spacer: View { public typealias Body = Never; public var minLength: CGFloat?; @inlinable public init(minLength: CGFloat? = nil) { self.minLength = minLength } }  // LAYOUT: guess
 public struct Divider: View { public typealias Body = Never }
 public struct ArrangementView<Primary: View, Secondary: View>: View { public typealias Body = Never; var primary: Primary, secondary: Secondary }
 public struct SplitArrangementViewStyle: ArrangementViewStyle { public init() {} }
@@ -417,42 +247,6 @@ public struct ReservedRegion {
 
 // MARK: Geometry
 
-@frozen public enum Edge: Int8, CaseIterable, Hashable, Sendable {
-    case top, leading, bottom, trailing
-    @frozen public struct Set: OptionSet, Sendable {
-        public typealias Element = Edge.Set
-        public let rawValue: Int8
-        @inlinable public init(rawValue: Int8) { self.rawValue = rawValue }
-        public static let top = Set(rawValue: 1), leading = Set(rawValue: 2), bottom = Set(rawValue: 4), trailing = Set(rawValue: 8)
-        public static let all: Set = [.top, .leading, .bottom, .trailing], horizontal: Set = [.leading, .trailing], vertical: Set = [.top, .bottom]
-        public init(_ e: Edge) { self.init(rawValue: 1 << e.rawValue) }
-    }
-}
-@frozen public enum HorizontalEdge: Int8, CaseIterable, Codable, Hashable, Sendable {
-    case leading, trailing
-    @frozen public struct Set: OptionSet { public let rawValue: Int8; @inlinable public init(rawValue: Int8) { self.rawValue = rawValue }; public static let leading = Set(rawValue: 1), trailing = Set(rawValue: 2), all: Set = [.leading, .trailing]; public init(_ e: HorizontalEdge) { self.init(rawValue: 1 << e.rawValue) } }
-}
-@frozen public enum VerticalEdge: Int8, CaseIterable, Codable, Hashable, Sendable {
-    case top, bottom
-    @frozen public struct Set: OptionSet { public let rawValue: Int8; @inlinable public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Set(rawValue: 1), bottom = Set(rawValue: 2), all: Set = [.top, .bottom]; public init(_ e: VerticalEdge) { self.init(rawValue: 1 << e.rawValue) } }
-}
-@frozen public enum Axis: Int8, CaseIterable, Hashable, Sendable {
-    case horizontal, vertical
-    @frozen public struct Set: OptionSet, Sendable { public let rawValue: Int8; @inlinable public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Set(rawValue: 1), vertical = Set(rawValue: 2) }
-}
-@frozen public struct EdgeInsets: Equatable, Sendable {  // LAYOUT: guess
-    public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
-    @inlinable public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) { self.top = top; self.leading = leading; self.bottom = bottom; self.trailing = trailing }
-    @inlinable public init() { self.init(top: 0, leading: 0, bottom: 0, trailing: 0) }
-    @usableFromInline init(_all: CGFloat) { self.init(top: _all, leading: _all, bottom: _all, trailing: _all) }
-}
-@frozen public struct UnitPoint: Hashable, Sendable {  // LAYOUT: guess
-    public var x: CGFloat, y: CGFloat
-    @inlinable public init(x: CGFloat, y: CGFloat) { self.x = x; self.y = y }
-    @inlinable public init() { self.init(x: 0, y: 0) }
-    public static let zero = UnitPoint(), center = UnitPoint(x: 0.5, y: 0.5), leading = UnitPoint(x: 0, y: 0.5), trailing = UnitPoint(x: 1, y: 0.5), top = UnitPoint(x: 0.5, y: 0), bottom = UnitPoint(x: 0.5, y: 1)
-    public static let topLeading = UnitPoint(x: 0, y: 0), topTrailing = UnitPoint(x: 1, y: 0), bottomLeading = UnitPoint(x: 0, y: 1), bottomTrailing = UnitPoint(x: 1, y: 1)
-}
 @frozen public struct Angle: Hashable, Comparable, Animatable, Sendable {  // LAYOUT: guess
     public var radians: Double
     @inlinable public var degrees: Double { get { radians * 180 / .pi } set { radians = newValue * .pi / 180 } }
@@ -464,30 +258,9 @@ public struct ReservedRegion {
     public static let zero = Angle()
     @inlinable public static func < (a: Angle, b: Angle) -> Bool { a.radians < b.radians }
 }
-@frozen public struct HorizontalAlignment: Hashable {  // LAYOUT: guess
-    @usableFromInline let key: Int
-    init(key: Int) { self.key = key }
-    public init(_ id: AlignmentID.Type) { key = unsafeBitCast(ObjectIdentifier(id), to: Int.self) }
-    public static let leading = HorizontalAlignment(key: 1), center = HorizontalAlignment(key: 2), trailing = HorizontalAlignment(key: 3), listRowSeparatorLeading = HorizontalAlignment(key: 4), listRowSeparatorTrailing = HorizontalAlignment(key: 5)
-}
-@frozen public struct VerticalAlignment: Hashable {  // LAYOUT: guess
-    @usableFromInline let key: Int
-    init(key: Int) { self.key = key }
-    public init(_ id: AlignmentID.Type) { key = unsafeBitCast(ObjectIdentifier(id), to: Int.self) }
-    public static let top = VerticalAlignment(key: 11), center = VerticalAlignment(key: 12), bottom = VerticalAlignment(key: 13), firstTextBaseline = VerticalAlignment(key: 14), lastTextBaseline = VerticalAlignment(key: 15)
-}
-@frozen public struct Alignment: Equatable {  // LAYOUT: guess
-    public var horizontal: HorizontalAlignment, vertical: VerticalAlignment
-    @inlinable public init(horizontal: HorizontalAlignment, vertical: VerticalAlignment) { self.horizontal = horizontal; self.vertical = vertical }
-    public static let center = Alignment(horizontal: .center, vertical: .center), leading = Alignment(horizontal: .leading, vertical: .center), trailing = Alignment(horizontal: .trailing, vertical: .center)
-    public static let top = Alignment(horizontal: .center, vertical: .top), bottom = Alignment(horizontal: .center, vertical: .bottom), topLeading = Alignment(horizontal: .leading, vertical: .top), topTrailing = Alignment(horizontal: .trailing, vertical: .top)
-    public static let bottomLeading = Alignment(horizontal: .leading, vertical: .bottom), bottomTrailing = Alignment(horizontal: .trailing, vertical: .bottom)
-    public static let centerFirstTextBaseline = Alignment(horizontal: .center, vertical: .firstTextBaseline), leadingFirstTextBaseline = Alignment(horizontal: .leading, vertical: .firstTextBaseline), trailingFirstTextBaseline = Alignment(horizontal: .trailing, vertical: .firstTextBaseline)
-}
 @frozen public enum TextAlignment: Hashable, CaseIterable, Sendable { case leading, center, trailing }
 @frozen public enum ContentMode: Hashable, CaseIterable, Sendable { case fit, fill }
 @frozen public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
-public enum LayoutDirection: Hashable, CaseIterable, Sendable { case leftToRight, rightToLeft }
 public enum LayoutDirectionBehavior: Hashable, Sendable {
     case fixed, mirrors(in: LayoutDirection)
     public static var mirrors: LayoutDirectionBehavior { .mirrors(in: .rightToLeft) }
@@ -501,13 +274,11 @@ public enum ColorScheme: Hashable, CaseIterable, Sendable { case light, dark }
 public enum ColorSchemeContrast: Hashable, CaseIterable, Sendable { case standard, increased }
 public enum LegibilityWeight: Hashable, Sendable { case regular, bold }
 public enum ControlSize: Hashable, CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
-public enum ScenePhase: Hashable, Comparable, Sendable { case background, inactive, active }
 public enum CoordinateSpace: Hashable { case global, local, named(AnyHashable) }
 public struct GlobalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .global } }
 public struct LocalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .local } }
 public struct NamedCoordinateSpace: CoordinateSpaceProtocol, Equatable { var name: AnyHashable; public var coordinateSpace: CoordinateSpace { .named(name) } }
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace { public static func named(_ name: some Hashable) -> NamedCoordinateSpace { NamedCoordinateSpace(name: AnyHashable(name)) } }
-@frozen public struct SafeAreaRegions: OptionSet, Sendable { public let rawValue: UInt; @inlinable public init(rawValue: UInt) { self.rawValue = rawValue }; public static let container = SafeAreaRegions(rawValue: 1), keyboard = SafeAreaRegions(rawValue: 2), all = SafeAreaRegions(rawValue: .max) }
 @frozen public struct ProjectionTransform { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; @inlinable public init() {} }  // LAYOUT: guess
 @frozen public struct Anchor<Value> { @frozen public struct Source { @usableFromInline var _apx: _ApxAnchor<Value> }; @usableFromInline var _apx: _ApxAnchor<Value> }  // LAYOUT: guess
 open class _ApxAnchor<Value> { init() {} }
@@ -515,53 +286,9 @@ open class _ApxAnchor<Value> { init() {} }
 
 // MARK: Text and pictures (3)
 
-@frozen public struct Text: View, Equatable {  // LAYOUT: guess
-    public typealias Body = Never
-    @frozen @usableFromInline enum Storage { case verbatim(String), anyText(_ApxText) }
-    @usableFromInline var storage: Storage
-    @usableFromInline var modifiers: [_ApxText] = []
-    public init(verbatim content: String) { storage = .verbatim(content) }
-    public static func == (a: Text, b: Text) -> Bool { if case .verbatim(let x) = a.storage, case .verbatim(let y) = b.storage, a.modifiers.isEmpty, b.modifiers.isEmpty { return x == y }; return false }
-    public enum Case: Hashable { case uppercase, lowercase }
-    public enum TruncationMode: Hashable { case head, tail, middle }
-    public struct DateStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-    public struct LineStyle: Hashable { public struct Pattern: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var pattern: Pattern?, color: Color?; public init(pattern: Pattern = .init(_apx: _ApxToken("solid")), color: Color? = nil) { self.pattern = pattern; self.color = color }; public static let single = LineStyle() }
-    public struct Scale: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-}
 /// What a `Text` that is not a plain string holds, and each of its modifiers.
 open class _ApxText { init() {} }
-@frozen public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation {  // LAYOUT: guess
-    var key: String
-    var hasFormatting = false
-    var arguments: [Argument] = []
-    @usableFromInline struct Argument: Equatable { var value: Any; @usableFromInline static func == (a: Argument, b: Argument) -> Bool { (a.value as? AnyHashable).map { x in (b.value as? AnyHashable).map { x == $0 } ?? false } ?? false } }
-    public init(_ value: String) { key = value }
-    public init(stringLiteral value: String) { key = value }
-    public init(stringInterpolation: StringInterpolation) { key = stringInterpolation.key; arguments = stringInterpolation.arguments; hasFormatting = true }
-    public struct StringInterpolation: StringInterpolationProtocol { var key = "", arguments: [Argument] = []; public init(literalCapacity: Int, interpolationCount: Int) {} }
-}
-@frozen public struct Image: View, Equatable {  // LAYOUT: guess
-    public typealias Body = Never
-    @usableFromInline var provider: _ApxImage
-    public static func == (a: Image, b: Image) -> Bool { a.provider === b.provider }
-    public enum ResizingMode: Hashable { case tile, stretch }
-    public enum Interpolation: Hashable { case none, low, medium, high }
-    public enum Scale: Hashable { case small, medium, large }
-    public enum TemplateRenderingMode: Hashable { case template, original }
-    @frozen public enum Orientation: UInt8, CaseIterable, Hashable { case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored }
-}
 open class _ApxImage { init() {} }
-@frozen public struct Font: Hashable {  // LAYOUT: guess
-    @usableFromInline var provider: _ApxFont
-    init(_apx t: _ApxToken) { provider = _ApxFont(t) }
-    public static func == (a: Font, b: Font) -> Bool { a.provider === b.provider || a.provider.token == b.provider.token }
-    public func hash(into h: inout Hasher) { h.combine(provider.token) }
-    public enum TextStyle: Hashable, CaseIterable, Sendable { case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2 }
-    public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
-    @frozen public struct Weight: Hashable, Sendable { @usableFromInline var value: Double; init(_ v: Double) { value = v }; public static let ultraLight = Weight(-0.8), thin = Weight(-0.6), light = Weight(-0.4), regular = Weight(0), medium = Weight(0.23), semibold = Weight(0.3), bold = Weight(0.4), heavy = Weight(0.56), black = Weight(0.62) }  // LAYOUT: guess
-    public enum Leading: Hashable, Sendable { case standard, tight, loose }
-    public struct Width: Hashable, Sendable { public var value: CGFloat; public init(_ value: CGFloat) { self.value = value }; public static let compressed = Width(-0.2), condensed = Width(-0.1), standard = Width(0), expanded = Width(0.2) }
-}
 /// What a font was asked for: `Font.title.weight(.bold)` is "weight" of (.bold, title's).
 @usableFromInline final class _ApxFont { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
 public struct SymbolRenderingMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
@@ -574,15 +301,6 @@ public struct ContentTransition: _ApxTokened { public var _apx: _ApxToken; publi
 
 // MARK: Colors, styles, shapes (3)
 
-@frozen public struct Color: View, Hashable, ShapeStyle {  // LAYOUT: guess
-    public typealias Body = Never
-    @usableFromInline var provider: _ApxColor
-    init(_apx t: _ApxToken) { provider = _ApxColor(t) }
-    public static func == (a: Color, b: Color) -> Bool { a.provider === b.provider || a.provider.token == b.provider.token }
-    public func hash(into h: inout Hasher) { h.combine(provider.token) }
-    public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
-    @frozen public struct Resolved: Hashable { public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float; public init(colorSpace: RGBColorSpace = .sRGBLinear, red: Float, green: Float, blue: Float, opacity: Float = 1) { linearRed = red; linearGreen = green; linearBlue = blue; self.opacity = opacity } }  // LAYOUT: guess
-}
 extension Color.Resolved: ShapeStyle { public typealias Resolved = Never }
 /// What a color was asked for. A Swift object, as apps copy a `Color` with swift_retain; Draw/ makes the `UIColor` from it.
 @usableFromInline final class _ApxColor { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
@@ -598,11 +316,7 @@ extension Color.Resolved: ShapeStyle { public typealias Resolved = Never }
 @frozen public struct AngularGradient: ShapeStyle, View { public typealias Body = _ShapeView<Rectangle, AngularGradient>; var gradient: Gradient; var center: UnitPoint; var startAngle: Angle; var endAngle: Angle; public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) { self.gradient = gradient; self.center = center; self.startAngle = startAngle; self.endAngle = endAngle } }  // LAYOUT: guess
 @frozen public struct EllipticalGradient: ShapeStyle, View { public typealias Body = _ShapeView<Rectangle, EllipticalGradient>; var gradient: Gradient; var center: UnitPoint; var startRadiusFraction: CGFloat; var endRadiusFraction: CGFloat; public init(gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.gradient = gradient; self.center = center; self.startRadiusFraction = startRadiusFraction; self.endRadiusFraction = endRadiusFraction } }  // LAYOUT: guess
 @frozen public struct AnyGradient: ShapeStyle, Hashable { var gradient: Gradient; public init(_ gradient: Gradient) { self.gradient = gradient } }  // LAYOUT: guess
-@frozen public struct AnyShapeStyle: ShapeStyle { @usableFromInline final class Storage { let style: any ShapeStyle; init(_ s: any ShapeStyle) { style = s } }; @usableFromInline var storage: Storage; public init<S: ShapeStyle>(_ style: S) { storage = Storage(style) } }  // LAYOUT: guess
-@frozen public struct HierarchicalShapeStyle: ShapeStyle { @usableFromInline var id: UInt32; init(id: UInt32) { self.id = id }; public static let primary = HierarchicalShapeStyle(id: 0), secondary = HierarchicalShapeStyle(id: 1), tertiary = HierarchicalShapeStyle(id: 2), quaternary = HierarchicalShapeStyle(id: 3), quinary = HierarchicalShapeStyle(id: 4) }  // LAYOUT: guess
-@frozen public struct ForegroundStyle: ShapeStyle { @inlinable public init() {} }
 @frozen public struct BackgroundStyle: ShapeStyle { @inlinable public init() {} }
-public struct TintShapeStyle: ShapeStyle { public init() {} }
 public struct SelectionShapeStyle: ShapeStyle { public init() {} }
 public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
 public struct Material: ShapeStyle, _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
@@ -642,11 +356,11 @@ public struct AnyShape: Shape { var shape: any Shape; public init<S: Shape>(_ sh
 /// Until Draw/ has their outlines.
 extension Shape { public func path(in rect: CGRect) -> Path { _apxGap("the outline of \(Self.self)"); return Path() } }
 extension InsettableShape where InsetShape == Self { public func inset(by amount: CGFloat) -> Self { _apxGap("\(Self.self).inset(by:)"); return self } }
-extension Circle { @inlinable public func inset(by amount: CGFloat) -> Circle._Inset { _Inset(amount: amount) } }
-extension Ellipse { @inlinable public func inset(by amount: CGFloat) -> Ellipse._Inset { _Inset(amount: amount) } }
-extension Rectangle { @inlinable public func inset(by amount: CGFloat) -> Rectangle._Inset { _Inset(amount: amount) } }
+extension Circle { public func inset(by amount: CGFloat) -> Circle._Inset { _Inset(amount: amount) } }
+extension Ellipse { public func inset(by amount: CGFloat) -> Ellipse._Inset { _Inset(amount: amount) } }
+extension Rectangle { public func inset(by amount: CGFloat) -> Rectangle._Inset { _Inset(amount: amount) } }
 extension Capsule { public func inset(by amount: CGFloat) -> Capsule._Inset { _Inset(amount: amount) } }
-extension ContainerRelativeShape { @inlinable public func inset(by amount: CGFloat) -> ContainerRelativeShape._Inset { _Inset(amount: amount) } }
+extension ContainerRelativeShape { public func inset(by amount: CGFloat) -> ContainerRelativeShape._Inset { _Inset(amount: amount) } }
 extension RoundedRectangle { public func inset(by amount: CGFloat) -> RoundedRectangle._Inset { _Inset(base: self, amount: amount) } }
 extension UnevenRoundedRectangle { public func inset(by amount: CGFloat) -> UnevenRoundedRectangle._Inset { _Inset(base: self, amount: amount) } }
 @frozen public struct OffsetShape<Content: Shape>: Shape { public var shape: Content; public var offset: CGSize; @inlinable public init(shape: Content, offset: CGSize) { self.shape = shape; self.offset = offset } }  // LAYOUT: guess
@@ -688,9 +402,6 @@ public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewMo
 @frozen public struct _ContentShapeModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; @inlinable public init(shape: ContentShape, eoFill: Bool = false) { self.shape = shape; self.eoFill = eoFill } }  // LAYOUT: guess
 @frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var kind: ContentShapeKinds; public var shape: ContentShape; public var eoFill: Bool }  // LAYOUT: guess
 @frozen public struct ContentShapeKinds: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = ContentShapeKinds(rawValue: 1), dragPreview = ContentShapeKinds(rawValue: 2), contextMenuPreview = ContentShapeKinds(rawValue: 4), hoverEffect = ContentShapeKinds(rawValue: 8), accessibility = ContentShapeKinds(rawValue: 16) }
-@frozen public struct _ForegroundStyleModifier<Style: ShapeStyle>: ViewModifier { public typealias Body = Never; public var style: Style; @inlinable public init(style: Style) { self.style = style } }  // LAYOUT: guess
-@frozen public struct _ForegroundStyleModifier2<S1: ShapeStyle, S2: ShapeStyle>: ViewModifier { public typealias Body = Never; public var primary: S1; public var secondary: S2; @inlinable public init(primary: S1, secondary: S2) { self.primary = primary; self.secondary = secondary } }  // LAYOUT: guess
-@frozen public struct _ForegroundStyleModifier3<S1: ShapeStyle, S2: ShapeStyle, S3: ShapeStyle>: ViewModifier { public typealias Body = Never; public var primary: S1; public var secondary: S2; public var tertiary: S3; @inlinable public init(primary: S1, secondary: S2, tertiary: S3) { self.primary = primary; self.secondary = secondary; self.tertiary = tertiary } }  // LAYOUT: guess
 @frozen public struct _OpacityEffect: ViewModifier { public typealias Body = Never; public var opacity: Double; @inlinable public init(opacity: Double) { self.opacity = opacity } }  // LAYOUT: guess
 @frozen public struct _ScaleEffect: ViewModifier { public typealias Body = Never; public var scale: CGSize; public var anchor: UnitPoint; @inlinable public init(scale: CGSize, anchor: UnitPoint = .center) { self.scale = scale; self.anchor = anchor } }  // LAYOUT: guess
 @frozen public struct _RotationEffect: ViewModifier { public typealias Body = Never; public var angle: Angle; public var anchor: UnitPoint; @inlinable public init(angle: Angle, anchor: UnitPoint = .center) { self.angle = angle; self.anchor = anchor } }  // LAYOUT: guess
@@ -711,17 +422,11 @@ public struct GlassEffectTransition: _ApxTokened { public var _apx: _ApxToken; p
 
 // MARK: Controls (4)
 
-public struct Button<Label: View>: View { public typealias Body = Never; var role: ButtonRole?, action: () -> Void, label: Label }
-public struct ButtonRole: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct DefaultButtonLabel: View { public typealias Body = Never }
 public struct ButtonBorderShape: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ButtonRepeatBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ButtonSizing: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ButtonStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public let role: ButtonRole?; public let label: Label; public let isPressed: Bool }
-public struct PrimitiveButtonStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public let role: ButtonRole?; public let label: Label; let action: () -> Void; public func trigger() { action() } }
 public struct Toggle<Label: View>: View { public typealias Body = Never; var isOn: Binding<Bool>, label: Label }
 public struct ToggleStyleConfiguration { public struct Label: View { public typealias Body = Never; var _apx: AnyView }; public let label: Label; @Binding public var isOn: Bool }
-@frozen public struct Label<Title: View, Icon: View>: View { public typealias Body = Never; var title: Title; var icon: Icon; public init(@ViewBuilder title: () -> Title, @ViewBuilder icon: () -> Icon) { self.title = title(); self.icon = icon() } }  // LAYOUT: guess
 public struct LabelStyleConfiguration { public struct Title: View { public typealias Body = Never; var _apx: AnyView }; public struct Icon: View { public typealias Body = Never; var _apx: AnyView }; public let title: Title; public let icon: Icon }
 public struct TextField<Label: View>: View { public typealias Body = Never; var text: Binding<String>, prompt: Text?, label: Label, axis: Axis = .horizontal, onEditingChanged: (Bool) -> Void = { _ in }, onCommit: () -> Void = {} }
 public struct SecureField<Label: View>: View { public typealias Body = Never; var text: Binding<String>, prompt: Text?, label: Label, onCommit: () -> Void = {} }
@@ -730,7 +435,6 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
 public struct DatePicker<Label: View>: View { public typealias Body = Never; var selection: Binding<Date>, from: Date?, to: Date?, components: DatePickerComponents, label: Label }
 @frozen public struct ColorPicker<Label: View>: View { public typealias Body = Never; @usableFromInline var _apx: _ApxColorPicker<Label> }  // LAYOUT: guess
 @usableFromInline final class _ApxColorPicker<Label> { let selection: Binding<Color>, supportsOpacity: Bool, label: Label; init(_ s: Binding<Color>, _ o: Bool, _ l: Label) { selection = s; supportsOpacity = o; label = l } }
-public struct Stepper<Label: View>: View { public typealias Body = Never; var label: Label, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: (Bool) -> Void }
 public struct Slider<Label: View, ValueLabel: View>: View { public typealias Body = Never; var value: Binding<Double>, bounds: ClosedRange<Double>, step: Double?, label: Label?, minimum: ValueLabel?, maximum: ValueLabel?, onEditingChanged: (Bool) -> Void }
 public struct Menu<Label: View, Content: View>: View { public typealias Body = Never; var label: Label, content: Content, primaryAction: (() -> Void)? }
 public struct Link<Label: View>: View { public typealias Body = Never; var label: Label, destination: URL }
@@ -770,11 +474,6 @@ public struct MenuOrder: _ApxTokened { public var _apx: _ApxToken; public init(_
 // MARK: Styles that come with it
 
 public struct _ApxStyled: View { public typealias Body = Never; let style: String }
-public struct DefaultButtonStyle: PrimitiveButtonStyle { public init() {} }
-public struct PlainButtonStyle: PrimitiveButtonStyle { public init() {} }
-public struct BorderlessButtonStyle: PrimitiveButtonStyle { public init() {} }
-public struct BorderedButtonStyle: PrimitiveButtonStyle { public init() {} }
-public struct BorderedProminentButtonStyle: PrimitiveButtonStyle { public init() {} }
 public struct GlassButtonStyle: PrimitiveButtonStyle { public init() {} }
 public struct GlassProminentButtonStyle: PrimitiveButtonStyle { public init() {} }
 public struct DefaultToggleStyle: ToggleStyle { public init() {} }
@@ -839,11 +538,11 @@ public struct DefaultTextFieldStyle: TextFieldStyle { public init() {} }
 public struct PlainTextFieldStyle: TextFieldStyle { public init() {} }
 public struct RoundedBorderTextFieldStyle: TextFieldStyle { public init() {} }
 public struct DefaultTabViewStyle: TabViewStyle { public init() {} }
-public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var indexDisplayMode: IndexDisplayMode; public init(indexDisplayMode: IndexDisplayMode = IndexDisplayMode(_apx: _ApxToken("automatic"))) { self.indexDisplayMode = indexDisplayMode } }
+public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var indexDisplayMode: IndexDisplayMode; public init(indexDisplayMode: IndexDisplayMode = .automatic) { self.indexDisplayMode = indexDisplayMode } }
 public struct VerticalPageTabViewStyle: TabViewStyle { public init() {} }
 public struct SidebarAdaptableTabViewStyle: TabViewStyle { public init() {} }
 public struct TabBarOnlyTabViewStyle: TabViewStyle { public init() {} }
-public struct PageIndexViewStyle: IndexViewStyle { public struct BackgroundDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; public init(backgroundDisplayMode: BackgroundDisplayMode = BackgroundDisplayMode(_apx: _ApxToken("automatic"))) {} }
+public struct PageIndexViewStyle: IndexViewStyle { public struct BackgroundDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; public init(backgroundDisplayMode: BackgroundDisplayMode = .automatic) {} }
 public struct DefaultNavigationViewStyle: NavigationViewStyle { public init() {} }
 public struct StackNavigationViewStyle: NavigationViewStyle { public init() {} }
 public struct ColumnNavigationViewStyle: NavigationViewStyle { public init() {} }
@@ -888,7 +587,6 @@ public struct DisclosureGroup<Label: View, Content: View>: View { public typeali
 public struct OutlineSubgroupChildren: View { public typealias Body = Never }
 public struct ListItemTint: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ListSectionSpacing: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct TagValueTraitKey<V: Hashable>: _ViewTraitKey { public enum Value { case untagged, tagged(V) }; public static var defaultValue: Value { .untagged } }
 public struct ListRowBackgroundTraitKey: _ViewTraitKey { public static var defaultValue: AnyView? { nil } }
 public struct ListRowInsetsTraitKey: _ViewTraitKey { public static var defaultValue: EdgeInsets? { nil } }
 public struct ListItemTintTraitKey: _ViewTraitKey { public static var defaultValue: ListItemTint? { nil } }
@@ -898,8 +596,6 @@ public struct IsDeleteDisabledTraitKey: _ViewTraitKey { public static var defaul
 public struct IsSelectionEnabledTraitKey: _ViewTraitKey { public static var defaultValue: Bool { true } }
 public struct OnDeleteTraitKey: _ViewTraitKey { public static var defaultValue: ((IndexSet) -> Void)? { nil } }
 public struct OnMoveTraitKey: _ViewTraitKey { public static var defaultValue: ((IndexSet, Int) -> Void)? { nil } }
-public struct LayoutPriorityTraitKey: _ViewTraitKey { public static var defaultValue: Double { 0 } }
-public struct ZIndexTraitKey: _ViewTraitKey { public static var defaultValue: Double { 0 } }
 public struct TransitionTraitKey: _ViewTraitKey { public static var defaultValue: AnyTransition { AnyTransition(_apx: _ApxToken("opacity")) } }
 public struct PreferredColorSchemeKey: PreferenceKey { public static var defaultValue: ColorScheme? { nil }; public static func reduce(value: inout ColorScheme?, nextValue: () -> ColorScheme?) { value = value ?? nextValue() } }
 
@@ -962,17 +658,10 @@ public struct OpenURLAction { @frozen public struct Result { @usableFromInline v
 
 // MARK: Motion, gestures, accessibility (7)
 
-@frozen public struct Animation: Hashable {  // LAYOUT: guess
-    @usableFromInline var box: _ApxAnimation
-    init(_apx t: _ApxToken) { box = _ApxAnimation(t) }
-    public static func == (a: Animation, b: Animation) -> Bool { a.box === b.box || a.box.token == b.box.token }
-    public func hash(into h: inout Hasher) { h.combine(box.token) }
-}
 @usableFromInline final class _ApxAnimation { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
 @frozen public struct AnyTransition { @usableFromInline var box: _ApxTransition; init(_apx t: _ApxToken) { box = _ApxTransition(t) } }  // LAYOUT: guess
 @usableFromInline final class _ApxTransition { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
 public struct AnimationCompletionCriteria: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-@frozen public struct EmptyAnimatableData: VectorArithmetic { @inlinable public init() {}; @inlinable public static var zero: EmptyAnimatableData { .init() }; @inlinable public static func += (a: inout EmptyAnimatableData, b: EmptyAnimatableData) {}; @inlinable public static func -= (a: inout EmptyAnimatableData, b: EmptyAnimatableData) {}; @inlinable public static func + (a: EmptyAnimatableData, b: EmptyAnimatableData) -> EmptyAnimatableData { .zero }; @inlinable public static func - (a: EmptyAnimatableData, b: EmptyAnimatableData) -> EmptyAnimatableData { .zero }; @inlinable public mutating func scale(by rhs: Double) {}; @inlinable public var magnitudeSquared: Double { 0 } }
 @frozen public struct AnimatablePair<First: VectorArithmetic, Second: VectorArithmetic>: VectorArithmetic {  // LAYOUT: guess
     public var first: First
     public var second: Second
@@ -1053,7 +742,6 @@ public struct DropProposal { public let operation: DropOperation; public init(op
 
 // MARK: App, scenes, bridges (1)
 
-public struct WindowGroup<Content: View>: Scene { public typealias Body = Never; var content: () -> Content }
 public struct CommandGroup<Content: View>: Commands { public typealias Body = Never; var content: Content }
 public struct CommandMenu<Content: View>: Commands { public typealias Body = Never; var content: Content }
 public struct EmptyCommands: Commands { public typealias Body = Never; public init() {} }
@@ -1063,16 +751,8 @@ public struct CommandGroupPlacement: _ApxTokened { public var _apx: _ApxToken; p
 @frozen public struct LimitedAvailabilityWidget: Widget { public typealias Body = EmptyWidgetConfiguration; @usableFromInline final class Storage {}; @usableFromInline var storage: Storage; public init() { storage = Storage() }; public var body: EmptyWidgetConfiguration { EmptyWidgetConfiguration() } }  // LAYOUT: guess
 public struct TupleWidget<T>: Widget { public typealias Body = EmptyWidgetConfiguration; var value: T?; public init() { value = nil }; public init(_ value: T) { self.value = value }; public var body: EmptyWidgetConfiguration { EmptyWidgetConfiguration() } }
 public struct _ControlWidgetAdaptor<C: ControlWidget>: Widget { public typealias Body = EmptyWidgetConfiguration; public init() {}; public init(_ content: C) {}; public var body: EmptyWidgetConfiguration { EmptyWidgetConfiguration() } }
-public struct UIViewRepresentableContext<Representable: UIViewRepresentable> { public let coordinator: Representable.Coordinator; public internal(set) var transaction: Transaction; public internal(set) var environment: EnvironmentValues }
-public struct UIViewControllerRepresentableContext<Representable: UIViewControllerRepresentable> { public let coordinator: Representable.Coordinator; public internal(set) var transaction: Transaction; public internal(set) var environment: EnvironmentValues }
 public struct UIGestureRecognizerRepresentableContext<Representable: UIGestureRecognizerRepresentable> { public let coordinator: Representable.Coordinator; public let converter: UIGestureRecognizerRepresentableCoordinateSpaceConverter }
 public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter {}
-open class UIHostingController<Content: View>: UIViewController {
-    open var rootView: Content
-    public init(rootView: Content) { self.rootView = rootView; super.init(nibName: nil, bundle: nil); _apxGap("UIHostingController") }
-    public init?(coder: NSCoder, rootView: Content) { self.rootView = rootView; super.init(coder: coder); _apxGap("UIHostingController") }
-    public required dynamic init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
 public struct UIHostingConfiguration<Content: View, Background: View>: UIContentConfiguration {
     var content: Content, background: Background, insets: [(Edge.Set, CGFloat)] = []
     public func updated(for state: UIConfigurationState) -> UIHostingConfiguration<Content, Background> { self }
@@ -1123,9 +803,29 @@ extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
     }
 }
 extension TabView {
-    nonisolated public init<C: TabContent>(selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C>, C.TabValue == SelectionValue {
+    nonisolated public init<C: TabContent>(selection: Binding<SelectionValue>, content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C> {
         self.selection = selection; self.content = TabContentBuilder<SelectionValue>.Content(content: content())
     }
+}
+extension Text.DateStyle {
+    public static let time = Text.DateStyle(_apx: _ApxToken("time")), date = Text.DateStyle(_apx: _ApxToken("date")), relative = Text.DateStyle(_apx: _ApxToken("relative"))
+    public static let offset = Text.DateStyle(_apx: _ApxToken("offset")), timer = Text.DateStyle(_apx: _ApxToken("timer"))
+}
+extension Text {
+    public init(_ image: Image) { _apxGap("Text(Image)"); self.init(verbatim: "") }
+    /// UNDOCUMENTED: what is relative to now does not go on by itself here.
+    public init(_ date: Date, style: DateStyle) {
+        let f = DateFormatter()
+        f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none
+        if style == .date || style == .time { self.init(verbatim: f.string(from: date)); return }
+        _apxGap("Text(Date, style: \(style))")
+        let s = Int(abs(date.timeIntervalSinceNow)), two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
+        self.init(verbatim: s >= 3600 ? "\(s / 3600):\(two(s / 60 % 60)):\(two(s % 60))" : "\(s / 60):\(two(s % 60))")
+    }
+}
+extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
+    public static var search: Self { Self(label: { Label(text: nil) }, description: { Description(text: nil) }, actions: { Actions() }) }
+    public static func search(text: String) -> Self { Self(label: { Label(text: text) }, description: { Description(text: text) }, actions: { Actions() }) }
 }
 extension Alert {
     public init(title: Text, message: Text? = nil, dismissButton: Button? = nil) { self.title = title; self.message = message; buttons = [dismissButton ?? .default(Text("OK"))] }
@@ -1140,10 +840,69 @@ extension Alert.Button {
 extension TimelineView where Content: View {
     nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (Context) -> Content) { self.schedule = schedule; self.content = content }
 }
-extension Stepper {
-    nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) {
-        self.label = label(); self.onEditingChanged = onEditingChanged
-        onIncrement = { value.wrappedValue = min(bounds.upperBound, value.wrappedValue.advanced(by: step)) }
-        onDecrement = { value.wrappedValue = max(bounds.lowerBound, value.wrappedValue.advanced(by: 0 - step)) }
+extension Section {
+    public static func create(isExpanded: Binding<Bool>?, content: Content, header: Parent, footer: Footer) -> Section { Section(header: header, content: content, footer: footer, isExpanded: isExpanded) }
+}
+extension Section where Parent == Text, Content: View, Footer == EmptyView {
+    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(header: Text(titleKey), content: content(), footer: EmptyView(), isExpanded: nil) }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) { self.init(header: Text(title), content: content(), footer: EmptyView(), isExpanded: nil) }
+}
+extension Gesture {
+    public func onEnded(_ action: @escaping (Value) -> Void) -> _EndedGesture<Self> { _EndedGesture(content: self, action: action) }
+}
+extension Gesture where Value: Equatable {
+    public func onChanged(_ action: @escaping (Value) -> Void) -> _ChangedGesture<Self> { _ChangedGesture(content: self, action: action) }
+}
+extension DragGesture {
+    public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol) { self.init(minimumDistance: minimumDistance, coordinateSpace: coordinateSpace.coordinateSpace) }
+}
+extension AnyLayout { nonisolated public init<L: Layout>(_ layout: L) { storage = Storage(layout) } }
+extension AnyTransition { public init<T: Transition>(_ transition: T) { self.init(_apx: _ApxToken("transition", transition)) } }
+extension AsyncImage {
+    nonisolated public init(url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) { _apx = _ApxAsyncImage(url, scale, content) }
+}
+extension Color { public init(cgColor: CGColor) { self.init(uiColor: UIColor(cgColor: cgColor)) } }
+extension Image {
+    public init(_ cgImage: CGImage, scale: CGFloat, orientation: Image.Orientation = .up, label: Text) { self.init(decorative: cgImage, scale: scale, orientation: orientation) }
+    public init(decorative cgImage: CGImage, scale: CGFloat, orientation: Image.Orientation = .up) {
+        let all: [Image.Orientation: UIImage.Orientation] = [.up: .up, .down: .down, .left: .left, .right: .right, .upMirrored: .upMirrored, .downMirrored: .downMirrored, .leftMirrored: .leftMirrored, .rightMirrored: .rightMirrored]
+        self.init(uiImage: UIImage(cgImage: cgImage, scale: scale, orientation: all[orientation] ?? .up))
     }
+    public init(systemName: String, variableValue: Double?) { _apxGap("Image(systemName:variableValue:)"); self.init(systemName: systemName) }
+}
+#if APKSIM_ATTRIBUTED_STRING
+extension Text {
+    public init<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(verbatim: format.format(input)) }
+}
+#endif
+extension Path {
+    public init(ellipseIn rect: CGRect) { self.init(CGPath(ellipseIn: rect, transform: nil)) }
+    /// UNDOCUMENTED: both styles of corner are arcs here.
+    public init(roundedRect rect: CGRect, cornerRadius: CGFloat, style: RoundedCornerStyle = .circular) {
+        self.init(CGPath(roundedRect: rect, cornerWidth: min(cornerRadius, rect.width / 2), cornerHeight: min(cornerRadius, rect.height / 2), transform: nil))
+    }
+}
+
+// MARK: Inside types that are elsewhere
+
+extension Text {
+    public enum Case: Hashable { case uppercase, lowercase }
+    public enum TruncationMode: Hashable { case head, tail, middle }
+    public struct DateStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+    public struct LineStyle: Hashable { public struct Pattern: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var pattern: Pattern?, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { self.pattern = pattern; self.color = color }; public static let single = LineStyle() }
+    public struct Scale: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+}
+extension Image {
+    public enum ResizingMode: Hashable { case tile, stretch }
+    public enum Interpolation: Hashable { case none, low, medium, high }
+    public enum Scale: Hashable { case small, medium, large }
+    public enum TemplateRenderingMode: Hashable { case template, original }
+    @frozen public enum Orientation: UInt8, CaseIterable, Hashable { case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored }
+}
+extension Font {
+    public enum Leading: Hashable, Sendable { case standard, tight, loose }
+    public struct Width: Hashable, Sendable { public var value: CGFloat; public init(_ value: CGFloat) { self.value = value }; public static let compressed = Width(-0.2), condensed = Width(-0.1), standard = Width(0), expanded = Width(0.2) }
+}
+extension Color {
+    @frozen public struct Resolved: Hashable { public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float; public init(colorSpace: RGBColorSpace = .sRGBLinear, red: Float, green: Float, blue: Float, opacity: Float = 1) { linearRed = red; linearGreen = green; linearBlue = blue; self.opacity = opacity } }  // LAYOUT: guess
 }

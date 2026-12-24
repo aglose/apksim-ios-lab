@@ -141,7 +141,7 @@ public struct _TaskValueModifier<Value: Equatable>: ViewModifier {
   public typealias Body = Never
   let name: String, priority: TaskPriority, start: () -> Task<Void, Never>
   @available(iOS 18, *)
-  public init(name: String, executorPreference: (any TaskExecutor)?, priority: TaskPriority, action: __owned @escaping @isolated(any) @Sendable () async -> Void) {
+  public init(name: String, executorPreference: (any TaskExecutor)?, priority: TaskPriority, action: __owned @escaping @isolated(any) () async -> Void) {
     self.name = name; self.priority = priority
     start = { _apxTask(name, executorPreference, priority, action) }
   }
@@ -151,13 +151,13 @@ public struct _TaskValueModifier<Value: Equatable>: ViewModifier {
   public typealias Body = Never
   let id: ID, start: () -> Task<Void, Never>
   @available(iOS 18, *)
-  public init(id: ID, name: String, executorPreference: (any TaskExecutor)?, priority: TaskPriority, action: __owned @escaping @isolated(any) @Sendable () async -> Void) {
+  public init(id: ID, name: String, executorPreference: (any TaskExecutor)?, priority: TaskPriority, action: __owned @escaping @isolated(any) () async -> Void) {
     self.id = id
     start = { _apxTask(name, executorPreference, priority, action) }
   }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxTaskNode.make(m.id, c, old, cx, m.start) }
 }
-@available(iOS 18, *) private func _apxTask(_ name: String, _ on: (any TaskExecutor)?, _ p: TaskPriority, _ f: @escaping @isolated(any) @Sendable () async -> Void) -> Task<Void, Never> {
+@available(iOS 18, *) private func _apxTask(_ name: String, _ on: (any TaskExecutor)?, _ p: TaskPriority, _ f: @escaping @isolated(any) () async -> Void) -> Task<Void, Never> {
   Task(executorPreference: on, priority: p) { await f() }
 }
 extension View {
