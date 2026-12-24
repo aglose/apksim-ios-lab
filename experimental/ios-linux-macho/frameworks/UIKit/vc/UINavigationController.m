@@ -14,6 +14,7 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
   BOOL _pending, _pendingAnimated, _starting, _barHidden, _toolbarHidden, _toldWill, _toldDid;
   UIEdgeInsets _leavingInsets;
   double _collapsed;
+  BOOL _scrollIsUnder;  // the bar covers the scroll view that puts the large title away, whose inset is its answer to that
   UIScreenEdgePanGestureRecognizer *_edgePan;
   UIPercentDrivenInteractiveTransition *_edgePop;  // the pop under the finger
   id _gate;
@@ -430,7 +431,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 // ---- Layout ----
 
 - (double)_apxStatusHeight { return apx_vc_in_sheet(self) ? 0 : _view.safeAreaInsets.top; }
-- (double)_apxCollapsed { return _collapsed; }
+- (double)_apxCollapsed { return _scrollIsUnder ? _collapsed : 0; }
 - (UISearchBar *)_apxSearchBar { return _stack.lastObject.navigationItem.searchController.searchBar; }
 - (double)_apxPaletteHeight {
   UISearchBar *search = [self _apxSearchBar];
@@ -448,12 +449,17 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _navigationBar._apxSearching = [self _apxSearching];
   return [self _apxStatusHeight] + [_navigationBar _apxRowHeight] + [_navigationBar _apxLargeTitleHeight] + [self _apxPaletteHeight];
 }
+// What of the top a controller has to keep free: less when its large title is away, except of a scroll view under the bar, whose inset
+// stays as it is while it scrolls.
+- (double)_apxCoveredFor:(UIViewController *)vc {
+  return [self _apxBarBottom] - (vc == _shown && !_move && !_scrollIsUnder ? _collapsed : 0);
+}
 - (double)_apxToolsHeight { return _toolbarHidden ? 0 : 44; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
   CGRect b = _content.bounds;
   UIRectEdge edges = vc.edgesForExtendedLayout;
   BOOL opaque = !vc.extendedLayoutIncludesOpaqueBars;
-  double top = !_barHidden && (!(edges & UIRectEdgeTop) || (!_navigationBar.translucent && opaque)) ? [self _apxBarBottom] : 0;
+  double top = !_barHidden && (!(edges & UIRectEdgeTop) || (!_navigationBar.translucent && opaque)) ? [self _apxCoveredFor:vc] : 0;
   double bottom = !_toolbarHidden && (!(edges & UIRectEdgeBottom) || (!self.toolbar.translucent && opaque))
                       ? _view.safeAreaInsets.bottom + 44 : 0;
   return CGRectMake(0, top, b.size.width, MAX(0, b.size.height - top - bottom));
@@ -462,7 +468,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   if (_move && child == _move.from) return _leavingInsets;
   CGRect f = [self _apxFrameFor:child];
   i.left = _content.safeAreaInsets.left, i.right = _content.safeAreaInsets.right;  // also while it slides in
-  if (!_barHidden) i.top = MAX(0, [self _apxBarBottom] - f.origin.y);
+  if (!_barHidden) i.top = MAX(0, [self _apxCoveredFor:child] - f.origin.y);
   if (!_toolbarHidden)
     i.bottom = MAX(0, _view.safeAreaInsets.bottom + 44 - (_view.bounds.size.height - CGRectGetMaxY(f)));
   return i;
@@ -475,6 +481,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   UIScrollView *scroll = _shown ? apx_vc_content_scroll(_stack.lastObject) : nil;
   double moved = scroll && !_move ? scroll.contentOffset.y + scroll.adjustedContentInset.top : 0;
   _collapsed = MAX(0, MIN(full, moved));
+  _scrollIsUnder = scroll.adjustedContentInset.top > scroll.contentInset.top;
   double large = full > 0 ? MAX(0, full - moved) : 0;
   [_navigationBar _apxSetScrolled:moved > full + 0.5 large:large];
   double height = [_navigationBar _apxRowHeight] + large + palette;
@@ -520,7 +527,12 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [self _apxLayoutBars];
 }
 - (void)_apxScrolled:(UIScrollView *)scroll {
-  if (!_move && !_pending && _view.window) [self _apxLayoutBars];
+  if (_move || _pending || !_view.window) return;
+  double covered = [self _apxCoveredFor:_shown];
+  [self _apxLayoutBars];
+  if (!_shown || _barHidden || covered == [self _apxCoveredFor:_shown]) return;
+  apx_vc_place(_shown, [self _apxFrameFor:_shown]);
+  [_shown->_view _apxInvalidateSafeArea];
 }
 - (void)_apxItemChanged { [_view setNeedsLayout]; }
 
