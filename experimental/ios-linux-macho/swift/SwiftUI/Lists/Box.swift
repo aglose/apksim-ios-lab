@@ -17,9 +17,12 @@ final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
   /// A drag may begin on a button; a slider keeps its own.
   override func touchesShouldCancel(in v: UIView) -> Bool { !(v is UISlider) }
 
-  func show(vertical: Bool, horizontal: Bool) { showsVerticalScrollIndicator = vertical; showsHorizontalScrollIndicator = horizontal }
+  func show(vertical: Bool, horizontal: Bool) {
+    if showsVerticalScrollIndicator != vertical { showsVerticalScrollIndicator = vertical }
+    if showsHorizontalScrollIndicator != horizontal { showsHorizontalScrollIndicator = horizontal }
+  }
   var canScroll: Bool { get { isScrollEnabled } set { if isScrollEnabled != newValue { isScrollEnabled = newValue } } }
-  var isClipped: Bool { get { clipsToBounds } set { clipsToBounds = newValue } }
+  var isClipped: Bool { get { clipsToBounds } set { if clipsToBounds != newValue { clipsToBounds = newValue } } }
   func bounces(vertical: Bool, horizontal: Bool) {
     if alwaysBounceVertical != vertical { alwaysBounceVertical = vertical }
     if alwaysBounceHorizontal != horizontal { alwaysBounceHorizontal = horizontal }

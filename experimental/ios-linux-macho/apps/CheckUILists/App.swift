@@ -214,8 +214,13 @@ struct Search: View {
 }
 struct Refresh: View {
   @State private var n = 0
+  @State private var isAway = false
   var body: some View {
-    List { Text("loaded \(n)") }.refreshable { try? await Task.sleep(nanoseconds: 300_000_000); n += 1 }
+    if isAway { Text("loading") }
+    else {
+      // The second time the list goes while the finger still pulls it.
+      List { Text("loaded \(n)") }.refreshable { isAway = n > 0; try? await Task.sleep(nanoseconds: 300_000_000); isAway = false; n += 1 }
+    }
   }
 }
 struct Person: Identifiable { let id: Int; let name: String, age: Int }

@@ -81,9 +81,9 @@ final class _ApxSearchNode: _ApxNode {
 
   override init(_ cx: _ApxContext) {
     super.init(cx)
-    driver.typed = { [unowned self] t in if self.text?.wrappedValue != t { self.text?.wrappedValue = t }; self.extrasChanged() }
-    driver.activated = { [unowned self] on in self.activate(on) }
-    driver.scoped = { [unowned self] i in if i < self.scopes.count { self.scoping?.scope?.set(self.scopes[i].value) } }
+    driver.typed = { [weak self] t in guard let self else { return }; if self.text?.wrappedValue != t { self.text?.wrappedValue = t }; self.extrasChanged() }
+    driver.activated = { [weak self] on in self?.activate(on) }
+    driver.scoped = { [weak self] i in if let self, i < self.scopes.count { self.scoping?.scope?.set(self.scopes[i].value) } }
   }
   func show<C: View>(_ c: C, _ t: Binding<String>, _ p: Binding<Bool>?, _ place: SearchFieldPlacement, _ prompt_: String?, _ cx: _ApxContext) {
     context = cx; text = t; isPresented = p; placement = place; prompt = prompt_ ?? "Search"
@@ -138,11 +138,12 @@ final class _ApxSearchNode: _ApxNode {
     }
   }
   private func sync() {
-    item?.hidesSearchBarWhenScrolling = !placement.isAlways
+    if let item, item.hidesSearchBarWhenScrolling == placement.isAlways { item.hidesSearchBarWhenScrolling = !placement.isAlways }
     let b = bar ?? driver.controller.searchBar
     if b.placeholder != prompt { b.placeholder = prompt }
     if let t = text?.wrappedValue, b.text ?? "" != t { driver.isSetting = true; b.text = t; driver.isSetting = false }
-    driver.controller.hidesNavigationBarDuringPresentation = !extras.contains { $0.avoids }
+    let hides = !extras.contains { $0.avoids }
+    if driver.controller.hidesNavigationBarDuringPresentation != hides { driver.controller.hidesNavigationBarDuringPresentation = hides }
     let want = isPresented?.wrappedValue ?? extras.first { $0.focus != nil }?.focus?.wrappedValue
     if let want, want != wanted { wanted = want; if want != isActive { if want { driver.present() } else { driver.dismiss() } } }
     sync(scopes: b)

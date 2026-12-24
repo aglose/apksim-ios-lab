@@ -92,10 +92,14 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox> {
   private var isPlaced = false, isShifting = false
   init(_ cx: _ApxContext) {
     super.init(_ApxScrollBox(), cx)
-    ui.moved = { [unowned self] in self.moved() }
-    ui.changed = { [unowned self] p in self.change(p) }
-    ui.target = { [unowned self] to, v in self.velocity = CGVector(dx: v.x * 1000, dy: v.y * 1000); return self.hooks.reduce(to) { $1.target(self, $0, velocity: v) } }
-    ui.rested = { [unowned self] in if self.wanted != nil { self.settle(animated: false) } }
+    // The view can outlive the node: a pull to refresh takes the list away under the finger.
+    ui.moved = { [weak self] in self?.moved() }
+    ui.changed = { [weak self] p in self?.change(p) }
+    ui.target = { [weak self] to, v in
+      guard let self else { return to }
+      self.velocity = CGVector(dx: v.x * 1000, dy: v.y * 1000); return self.hooks.reduce(to) { $1.target(self, $0, velocity: v) }
+    }
+    ui.rested = { [weak self] in if let self, self.wanted != nil { self.settle(animated: false) } }
   }
   /// Several views stand along the axis. UNDOCUMENTED: a horizontal one puts them side by side.
   func take<C: View>(_ c: C, axes: Axis.Set, indicators: Bool, _ cx: _ApxContext) {
@@ -140,7 +144,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox> {
   }
   func enter(_ n: _ApxScrolled) { rows.removeAll { $0.node == nil }; rows.append(_ApxWeakScrolled(node: n)) }
   func leave(_ n: _ApxScrolled) { rows.removeAll { $0.node == nil || $0.node === n } }
-  override func end() { if isAlive { for h in hooks { h.left() } }; super.end() }
+  override func end() { if isAlive { for h in hooks { h.left() }; ui.setRefresh(nil) }; super.end() }
 
   // MARK: Layout
 

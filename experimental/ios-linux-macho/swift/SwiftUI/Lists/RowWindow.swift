@@ -211,10 +211,12 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
   override func arrange(_ r: CGRect) {
     findScroll()
     let w = line.across(r.size), see = visible()
+    if w <= 0 { return }                                       // not on the screen yet
     if total == nil || width != w || see.lowerBound < made.lowerBound || see.upperBound > made.upperBound { pass(w) }
     let now = size
     put(r)
-    if line.along(now) != line.along(r.size) { sizeChanged() }
+    // Two sums of the same heights need not be the same number.
+    if abs(line.along(now) - line.along(r.size)) > 0.01 { sizeChanged() }
   }
   private func put(_ r: CGRect) {
     let l = line, top = visible().lowerBound

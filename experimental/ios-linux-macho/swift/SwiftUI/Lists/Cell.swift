@@ -63,8 +63,8 @@ final class _ApxCellNode: _ApxWrapper {
     isNew = false
   }
   private func paint() {
-    plate.backgroundColor = isPressed || isSelected && !(isEditing && rows?.list.choice?.isMany == true) ? .systemGray4 : isSelected ? .systemGray5
-      : background != nil ? .clear : look.isGrouped ? .secondarySystemGroupedBackground : rows?.list.context.environment.scrollBackground == .hidden && !look.isGrouped ? .clear : .systemBackground
+    plate.paint(isPressed || isSelected && !(isEditing && rows?.list.choice?.isMany == true) ? .systemGray4 : isSelected ? .systemGray5
+      : background != nil ? .clear : look.isGrouped ? .secondarySystemGroupedBackground : rows?.list.context.environment.scrollBackground == .hidden && !look.isGrouped ? .clear : .systemBackground)
     let radius = isAlone || isFirst || isLast ? look.radius : 0
     ui.layer.cornerRadius = radius
     ui.layer.maskedCorners = isAlone || isFirst && isLast ? [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
@@ -73,7 +73,7 @@ final class _ApxCellNode: _ApxWrapper {
     let own = isLast && whole.bottom != nil ? whole.bottom : s.bottom
     line.isHidden = own == .hidden || isAlone || isLast && look.isGrouped && own != .visible || context.environment.listRowSeparatorIsHidden
     let tint = (isLast ? whole.bottomTint : nil) ?? s.bottomTint
-    line.backgroundColor = tint.map { $0.box.kind.fill(context.environment).uiColor } ?? .separator
+    line.paint(tint.map { $0.box.kind.fill(context.environment).uiColor } ?? .separator)
     if s.top == .visible && isFirst { _apxGap("a separator above the first row of a list") }
   }
   private func setBackground() {
@@ -206,7 +206,7 @@ func _apxRowLinks(_ e: _ApxNode, _ s: _ApxSlot) -> [_ApxRowLink] { _apxInRow(e, 
 extension EnvironmentValues { private enum NoLines {}; var listRowSeparatorIsHidden: Bool { get { self[_ApxKey(NoLines.self, false)] } set { self[_ApxKey(NoLines.self, false)] = newValue } } }
 
 final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
-  unowned(unsafe) var node: _ApxCellNode!
+  weak var node: _ApxCellNode?             // which can go while a finger is on the view
   private(set) var actions: _ApxSwipeView?
   private var from: CGFloat = 0, start = CGFloat(0)
   init() {
@@ -219,28 +219,30 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
 
   // A touch that no control in the row takes comes up to here.
   override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) {
-    if node.shift != 0 { return }
+    guard let node, node.shift == 0 else { return }
     if node.canTap { node.isPressed = true } else { super.touchesBegan(t, with: e) }
   }
   override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+    guard let node else { return }
     if node.shift != 0 { close(); return }
     guard node.isPressed else { super.touchesEnded(t, with: e); return }
     node.isPressed = false
     if let p = t.first?.location(in: self), bounds.insetBy(dx: -20, dy: -20).contains(p) { node.tapped() }
   }
-  override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { node.isPressed = false; super.touchesCancelled(t, with: e) }
-  @objc func marked() { node.marked() }
+  override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { node?.isPressed = false; super.touchesCancelled(t, with: e) }
+  @objc func marked() { node?.marked() }
   @objc func moved(_ g: UILongPressGestureRecognizer) {
     let y = g.location(in: superview).y
     if g.state == .began { start = y }
-    node.move(y - start, g.state)
+    node?.move(y - start, g.state)
   }
 
   // MARK: Swiping, as a table view does it
 
-  private var way: CGFloat { (actions?.isLeading ?? false) != (node.context.environment.layoutDirection == .rightToLeft) ? 1 : -1 }
+  private var way: CGFloat { (actions?.isLeading ?? false) != (node?.context.environment.layoutDirection == .rightToLeft) ? 1 : -1 }
   override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
     guard let p = g as? UIPanGestureRecognizer, p.view === self, p is UIPanGestureRecognizer else { return super.gestureRecognizerShouldBegin(g) }
+    guard let node else { return false }
     let d = p.translation(in: self)
     if abs(d.x) <= abs(d.y) || node.isLifted { return false }
     if actions != nil && node.shift != 0 { return true }
@@ -248,7 +250,7 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     return prepare(leading: (d.x > 0) != (node.context.environment.layoutDirection == .rightToLeft))
   }
   private func prepare(leading: Bool) -> Bool {
-    guard let a = _ApxSwipeView(node, leading: leading) else { return false }
+    guard let node, let a = _ApxSwipeView(node, leading: leading) else { return false }
     actions?.removeFromSuperview()
     addSubview(a); actions = a
     a.lay(bounds.width, bounds.height, 0)
@@ -259,17 +261,17 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     slide(to: way * actions!.wanted)
   }
   private func slide(to x: CGFloat, then: (() -> Void)? = nil) {
-    UIView.animate(withDuration: 0.25, animations: { self.node.shift = x }, completion: { _ in then?() })
+    UIView.animate(withDuration: 0.25, animations: { self.node?.shift = x }, completion: { _ in then?() })
   }
   func close(animated: Bool = true) {
-    node.opens(false)
+    node?.opens(false)
     guard let a = actions else { return }
     actions = nil
-    if !animated { node.shift = 0; a.removeFromSuperview(); return }
-    UIView.animate(withDuration: 0.25, animations: { self.node.shift = 0; a.lay(self.bounds.width, self.bounds.height, 0) }, completion: { _ in a.removeFromSuperview() })
+    if !animated { node?.shift = 0; a.removeFromSuperview(); return }
+    UIView.animate(withDuration: 0.25, animations: { self.node?.shift = 0; a.lay(self.bounds.width, self.bounds.height, 0) }, completion: { _ in a.removeFromSuperview() })
   }
   @objc private func swiped(_ g: UIPanGestureRecognizer) {
-    guard let a = actions else { return }
+    guard let node, let a = actions else { return }
     let w = bounds.width
     switch g.state {
     case .began: from = node.shift

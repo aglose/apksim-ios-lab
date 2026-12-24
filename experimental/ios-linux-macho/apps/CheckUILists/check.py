@@ -189,6 +189,10 @@ def search(app):
 def refresh(app):
     drag(app, app.wait_text("loaded 0"), 0, 700, 600)
     app.wait_text("loaded 1")
+    drag(app, app.find("loaded 1"), 0, 700, 1500)
+    app.wait_text("loaded 2")
+    app.settle()
+    app.expect(app.find("loaded 2"), "one pull refreshed more than once")
 
 
 def nothing(app):

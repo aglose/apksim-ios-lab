@@ -167,7 +167,7 @@ final class _ApxListViewNode: _ApxScrollNode {
     if children.isEmpty { children = [n]; sizeChanged(); n.viewsChanged() }
     if !_apxSame(was, n.look) { n.sizeChanged() }
     setUp(true)
-    ui.backgroundColor = e.scrollBackground == .hidden ? nil : l.isGrouped ? .systemGroupedBackground : .systemBackground
+    ui.paint(e.scrollBackground == .hidden ? nil : l.isGrouped ? .systemGroupedBackground : .systemBackground)
     n.dress()
   }
   override func tune(_ e: inout EnvironmentValues) {
@@ -272,6 +272,7 @@ final class _ApxListRows: _ApxRowsNode {
   }
 }
 
+extension UIView { func paint(_ c: UIColor?) { if backgroundColor != c { backgroundColor = c } } }   // the same one again would be a change of the screen
 /// A header or footer.
 final class _ApxListEdge: _ApxWrapper {
   private let ui = _ApxView()
@@ -288,7 +289,7 @@ final class _ApxListEdge: _ApxWrapper {
     let i = insets, rtl = context.environment.layoutDirection == .rightToLeft, p = ProposedViewSize(width: max(0, r.width - i.leading - i.trailing), height: nil), z = inside.size(p)
     inside.place(CGRect(x: rtl ? r.width - i.leading - z.width : i.leading, y: isHeader ? r.height - i.bottom - z.height : i.top, width: z.width, height: z.height), p)
     // One that stays in sight has rows going by behind it.
-    ui.backgroundColor = isHeader && !look.isGrouped && context.environment.scrollBackground != .hidden ? .systemBackground : nil
+    ui.paint(isHeader && !look.isGrouped && context.environment.scrollBackground != .hidden ? .systemBackground : nil)
   }
 }
 
