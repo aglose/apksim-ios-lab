@@ -18,6 +18,7 @@ if #available(iOS 99, *) { print("shines", shine(Glow(radius: 1))) }
 print("class", NSClassFromString("CheckSwiftMissing.OwnStation") as Any)
 print("classes", NSClassFromString("CheckSwiftMissing.OwnFarStation") as Any, NSClassFromString("CheckSwiftMissing.Nobody") as Any)
 print("greeting", (NSClassFromString("CheckSwiftMissing.Mine") as? BaseController.Type)?.init().greeting ?? "none", NSClassFromString("_TtC17CheckSwiftMissing4Mine") == Mine.self)
+print("in a type", [SceneOfTomorrow?].self)  // a class of Objective-C, asked for by its name alone
 switch ProcessInfo.processInfo.environment["USE"] ?? "" {
 case "nothing": makeNothing { _ in }; print("went on")
 case "static": Center.prepare(limit: 3)

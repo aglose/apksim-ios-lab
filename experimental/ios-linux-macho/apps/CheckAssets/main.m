@@ -123,16 +123,24 @@ static NSString *rgba(UIColor *color) {
 }
 @end
 
+@interface ShelfWindow : UIWindow
+@end
+@implementation ShelfWindow
+@end
 @interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
 @implementation SceneDelegate
+- (UIWindow *)window {  // how a scene gets a window of a class of its own
+  return _window = _window ?: [ShelfWindow new];
+}
 - (void)scene:(UIScene *)scene
     willConnectToSession:(UISceneSession *)session
                  options:(UISceneConnectionOptions *)options {
   // The storyboard of the manifest has made the window.
   if (![self.window.rootViewController isKindOfClass:[ShelfViewController class]])
     NSLog(@"FAIL: no window from the storyboard");
+  if (![self.window isKindOfClass:[ShelfWindow class]] || !self.window.windowScene) NSLog(@"FAIL: not the delegate's own window");
 }
 @end
 

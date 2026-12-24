@@ -368,6 +368,64 @@ const char *apx_absent_at(const void *slot) {
   return NULL;
 }
 
+// ---- Types that Swift's runtime cannot make ----
+// An app asks for a type by its mangled name, and reads what it gets without looking. Without a word here it ends at address -8.
+// Names contain pointers to descriptors: docs/ABI/Mangling.rst of Swift, "Symbolic references".
+static void say_descriptor(FILE *f, const uint8_t *d, int depth) {
+  uint32_t flags;
+  int32_t parent, name;
+  memcpy(&flags, d, 4);
+  memcpy(&parent, d + 4, 4);
+  memcpy(&name, d + 8, 4);
+  int kind = flags & 31;
+  if (parent && kind && depth < 16) {
+    const uint8_t *up = d + 4 + (parent & ~1);
+    if (parent & 1) memcpy(&up, (const void *)up, sizeof up);
+    if (up) { say_descriptor(f, up, depth + 1); if (kind != 2) fputc('.', f); }
+  }
+  if (!kind || kind == 3 || kind >= 16) fputs((const char *)d + 8 + name, f);
+}
+static char *say_mangled(const char *s, size_t length) {
+  char *out;
+  size_t size;
+  FILE *f = open_memstream(&out, &size);
+  for (const char *at = s, *end = s + length; at < end; at++) {
+    if (*at >= 0x18 && *at < 0x20) { at += 8; fputs("{?}", f); continue; }
+    if (*at < 1 || *at > 0x17) { fputc(*at, f); continue; }
+    int32_t offset;
+    memcpy(&offset, at + 1, 4);
+    const uint8_t *to = (const uint8_t *)at + 1 + offset;
+    const char *absent = NULL;
+    if (*at == 2) { absent = apx_absent_at(to); memcpy(&to, (const void *)to, sizeof to); }
+    char *name = absent ? apx_swift_name(absent) : NULL;
+    fputc('{', f);
+    if (name) fputs(name, f);
+    else if (*at <= 2 && to && !apx_missing_at(to)) say_descriptor(f, to, 0);
+    else fputc('?', f);
+    fputc('}', f);
+    free(name);
+    at += 4;
+  }
+  fclose(f);
+  return out;
+}
+static const void *(*type_by_name)(const char *, size_t, const void *, const void *const *);
+static const void *(*type_by_name_in_state)(size_t, const char *, size_t, const void *, const void *const *);
+static const void *made(const void *type, const char *name, size_t length) {
+  if (type) return type;
+  char what[1000], *said = say_mangled(name, length);
+  snprintf(what, sizeof what, "Swift cannot make the type %s", said);
+  free(said);
+  apx_gap(what);
+  return NULL;
+}
+static const void *say_type_by_name(const char *name, size_t length, const void *context, const void *const *arguments) {
+  return made(type_by_name(name, length, context, arguments), name, length);
+}
+static const void *say_type_by_name_in_state(size_t state, const char *name, size_t length, const void *context, const void *const *arguments) {
+  return made(type_by_name_in_state(state, name, length, context, arguments), name, length);
+}
+
 static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   void *a = NULL;
   if (ordinal > 0 && ordinal <= img->ndeps && img->deps[ordinal - 1]) a = apx_image_export(img->deps[ordinal - 1], name);
@@ -377,6 +435,15 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!a) a = apx_image_export(img, name);  // not in the list yet
   if (!a && ordinal > 0 && ordinal == img->gnu_cxx)
     BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, plain(name));
+  if (a && img->is_app && (!strcmp(name, "_swift_getTypeByMangledNameInContext") || !strcmp(name, "_swift_getTypeByMangledNameInContext2"))) {
+    type_by_name = (typeof(type_by_name))a;
+    return (void *)say_type_by_name;
+  }
+  if (a && img->is_app && (!strcmp(name, "_swift_getTypeByMangledNameInContextInMetadataState") || !strcmp(name, "_swift_getTypeByMangledNameInContextInMetadataState2"))) {
+    type_by_name_in_state = (typeof(type_by_name_in_state))a;
+    return (void *)say_type_by_name_in_state;
+  }
+  if (a && !img->is_app && !strcmp(name, "_objc_getClass") && !strcmp(img->name, "libswiftCore.dylib")) return (void *)apx_class_in_type;
   if (a) return a;
   if (img->is_app && is_swift(name)) return missing_swift(img, ordinal, name, weak);
   if (weak) return NULL;

@@ -684,6 +684,11 @@ void *apx_class_symbol(const char *name, bool meta) {
   return meta ? c->isa : c;
 }
 
+ObjcClass *apx_class_in_type(const char *name) {
+  ObjcClass *c = objc_getClass(name);
+  return c || !name || !strncmp(name, "_Tt", 3) ? c : apx_class_symbol(name, false);
+}
+
 // ---- Class queries ----
 ObjcClass *object_getClass(id o) { return o ? *(ObjcClass **)o : NULL; }
 static int object_isClass(id o) { return o && is_meta(*(ObjcClass **)o); }

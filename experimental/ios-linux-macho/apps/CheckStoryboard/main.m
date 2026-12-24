@@ -152,11 +152,17 @@ static NSString *letter(NSIndexPath *path) {
 }
 @end
 
+@interface OwnWindow : UIWindow
+@end
+@implementation OwnWindow
+@end
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
 @implementation AppDelegate
+- (UIWindow *)window { return _window = _window ?: [OwnWindow new]; }  // how an app gets a window of a class of its own
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+  if (![self.window isKindOfClass:[OwnWindow class]]) NSLog(@"FAIL: not the delegate's own window");
   UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;  // made from the storyboard already
   if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4)
     NSLog(@"FAIL: no storyboard");

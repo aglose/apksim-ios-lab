@@ -126,6 +126,8 @@ void ApxAppResignActive(void);
 void ApxAppWillTerminate(void);
 int ApxAppOpenURL(NSURL *url, BOOL inApp);
 UIApplicationState ApxAppState(void);
+// The window for a storyboard: the one that the delegate's getter makes, for a delegate that wants one of a class of its own, else a new one.
+UIWindow *ApxDelegateWindow(id delegate, UIWindowScene *scene);
 void ApxKeep(id object);  // for as long as the process runs
 // Scenes (UIScene.m). An app without a scene manifest has one all the same, without a delegate.
 extern UIWindowScene *ApxScene;

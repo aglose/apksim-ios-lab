@@ -485,10 +485,7 @@ static void loadStoryboard(NSString *name) {
   if (!name.length) return;
   UIViewController *root = [[UIStoryboard storyboardWithName:name bundle:nil] instantiateInitialViewController];
   if (!root) return;
-  UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-  id<UIApplicationDelegate> d = gApp.delegate;
-  if ([d respondsToSelector:@selector(setWindow:)]) d.window = w;
-  else ApxKeep(w);
+  UIWindow *w = ApxDelegateWindow(gApp.delegate, nil);
   w.rootViewController = root;
   [w makeKeyAndVisible];
 }

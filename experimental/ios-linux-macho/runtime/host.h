@@ -85,6 +85,9 @@ void apx_objc_add_image(ApxImage *img);   // registers classes, categories, prot
 void apx_objc_run_loads(ApxImage *img);   // +load
 SEL sel_registerName(const char *name);
 ObjcClass *objc_lookUpClass(const char *name);
+// A class of Objective-C that is part of a type's name in Swift: a stand-in if it is not here, since Swift makes no such type without it,
+// and what needs one, as the continuation of a call with a completion handler, ends without a word.
+ObjcClass *apx_class_in_type(const char *name);
 void *apx_class_symbol(const char *name, bool meta);  // a class the frameworks lack: a stand-in that logs its use
 id objc_retain(id obj);
 void objc_release(id obj);
