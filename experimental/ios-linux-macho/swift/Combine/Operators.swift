@@ -41,7 +41,7 @@ extension Publishers {
     public let upstream: Upstream
     public init(upstream: Upstream) { self.upstream = upstream }
     public func receive<S>(subscriber: S) where Failure == S.Failure, S: Subscriber, Upstream.Output == S.Input {
-      upstream.subscribe(Filtering<S, Output, Never>(subscriber, "SetFailureType", convert: { switch $0 {} }) { .emit($0) })
+      upstream.subscribe(Filtering<S, Output, Never>(subscriber, "SetFailureType", convert: absurd) { .emit($0) })
     }
     public func setFailureType<E>(to failure: E.Type) -> Publishers.SetFailureType<Upstream, E> where E: Error { .init(upstream: upstream) }
   }
@@ -842,3 +842,6 @@ extension Publisher {
   public func replaceEmpty(with output: Output) -> Publishers.ReplaceEmpty<Self> { .init(upstream: self, output: output) }
   public func replaceError(with output: Output) -> Publishers.ReplaceError<Self> { .init(upstream: self, output: output) }
 }
+
+/// The error that somebody without errors has.
+private func absurd<E>(_ never: Never) -> E {}

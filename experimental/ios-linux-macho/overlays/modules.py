@@ -14,7 +14,8 @@ MODULES = {
     "Darwin": {"sources": files(NEW, "Platform.swift TiocConstants.swift POSIXError.swift MachError.swift tgmath.swift.gyb Darwin.swift.gyb"),
                "flags": ["-DSWIFT_ENABLE_REFLECTION"]},
     "ObjectiveC": {"sources": files(MID, "ObjectiveC/ObjectiveC.swift")},
-    "Dispatch": {"sources": files(MID + "Dispatch/", "Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift")},
+    "Dispatch": {"sources": files(MID + "Dispatch/", """Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift
+        Schedulers+DispatchQueue.swift""")},
     "CoreFoundation": {"sources": files(MID, "CoreFoundation/CoreFoundation.swift")},
     "CoreGraphics": {"sources": files(MID + "CoreGraphics/", "CoreGraphics.swift Private.swift CGFloat.swift.gyb")},
     "os": {"sources": files(OLD + "os/", "os_log.swift os_signpost.swift format.m os_trace_blob.c") + files("6.2.4/stdlib/private/OSLog/", OSLOG)},

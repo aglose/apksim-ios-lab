@@ -97,6 +97,12 @@ Objective-C, and the unit of the clock that timers use.
   `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 475 pass, 8 fail for reasons
   that `tests/swift_suite.txt` gives, 208 do not compile here, nearly all for want of Foundation's and Dispatch's Swift side, and the
   others need another system or tools of the compiler.
+- **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
+  in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
+  Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
+  frameworks is in their overlays, most of it from the Swift project: `DispatchQueue`, `RunLoop` and `OperationQueue` as schedulers, the
+  publishers of notifications, timers, transfers and observed properties, the coders. `tests/combine.py` runs the checks of
+  `apps/CheckCombine` on Linux itself in seconds (`--thread`: with the thread sanitizer); the app has those of the overlays too.
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -139,8 +145,8 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
 - A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
   where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
-- `_Concurrency` and `Foundation` are stand-ins for type-checking, without code. When `APKSIM_SWIFT_CORE` has the real ones, or Combine,
-  they are used, and the parts of the overlays that need them are compiled too (`APKSIM_ATTRIBUTED_STRING`, `APKSIM_COMBINE`).
+- `_Concurrency` and `Foundation` are stand-ins for type-checking, without code. When `APKSIM_SWIFT_CORE` has the real ones,
+  they are used, and the parts of the overlays that need them are compiled too (`APKSIM_ATTRIBUTED_STRING`).
 - Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
   AVFoundation, `CLLocationUpdate`, and in UIKit the content unavailable view, corner configurations, focus and drag and drop.
 

@@ -21,7 +21,11 @@ LISTS = {"swiftCore": "stdlib", "swift_Concurrency": "concurrency", "swift_Strin
 
 
 def own(library):
-    return HERE / library.removeprefix("swift") / "names.txt"
+    return HERE / library / "names.txt"
+
+
+def built(build, library):
+    return build.LIB / (f"{library}.dylib" if own(library).exists() else f"lib{library}.dylib")
 
 
 def load(path, name):
@@ -65,12 +69,12 @@ def main():
     build = load(HERE / "build.py", "swift_build")
     src = build.fetch.fetch(build.OUT / "from", ["swift-src"])["swift-src"]
     rules, bad = accepted(), 0
-    libraries = [a for a in args if a != "-v"] or [n for n in [*LISTS, *(f"swift{p.parent.name}" for p in sorted(HERE.glob("*/names.txt")))] if (build.LIB / f"lib{n}.dylib").exists()]
+    libraries = [a for a in args if a != "-v"] or [n for n in [*LISTS, *(p.parent.name for p in sorted(HERE.glob("*/names.txt")))] if built(build, n).exists()]
     if not libraries:
         sys.exit("swift/check_abi.py: no library is built: swift/build.py")
     for library in libraries:
         want = expected(src, library)
-        out = subprocess.run([build.b.tool("llvm-nm"), "-gjU", build.LIB / f"lib{library}.dylib"], stdout=subprocess.PIPE, text=True, check=True).stdout
+        out = subprocess.run([build.b.tool("llvm-nm"), "-gjU", built(build, library)], stdout=subprocess.PIPE, text=True, check=True).stdout
         missing = want - set(out.split())
         used, known = set(), {}
         for name in sorted(missing):

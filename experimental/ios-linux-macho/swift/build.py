@@ -257,8 +257,9 @@ class Build:
         return obj
 
     def link(self, name, objects, needs=(), cxx=True, framework=None, options=()):
-        """`framework`: the one that this is, for a framework that has no side but Swift's. Apps know it by that name."""
-        out = LIB / f"lib{name}.dylib"
+        """`framework`: the one that this is, for a framework that has no side but Swift's: <framework>.dylib, which the runner loads for it.
+        For the linker there is a lib<name>.tbd too, since the compiler asks for a library."""
+        out = LIB / (f"{framework}.dylib" if framework else f"lib{name}.dylib")
         path = f"/System/Library/Frameworks/{framework}.framework/{framework}" if framework else f"/usr/lib/swift/lib{name}.dylib"
         libraries = [LIB / f"lib{n}.dylib" for n in needs] + ([b.OUT / "libc++.1.dylib"] if cxx else [])
         cmd = [b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", MIN_IOS, "17.0", "-dylib", "-fixup_chains", "-undefined",
@@ -374,7 +375,8 @@ class Build:
         """Ours, from Apple's documentation. The names that an app is linked with are those of Combine.framework."""
         obj = self.swift("Combine", "swiftCombine", sorted((HERE / "Combine").glob("*.swift")), stdlib=False)
         self.link("swiftCombine", [obj], ["swiftCore", "swift_Concurrency"], cxx=False, framework="Combine")
-        self.stub("Combine", b.nm(LIB / "libswiftCombine.dylib", "--defined-only", "--extern-only"))
+        self.stub("Combine", b.nm(LIB / "Combine.dylib", "--defined-only", "--extern-only"))
+        self.write(LIB / "libswiftCombine.tbd", (STUBS / "Combine.framework/Combine.tbd").read_text())
 
     # ---- Apps (build.py) ----
     def app(self, module, sources, out, flags=()):
