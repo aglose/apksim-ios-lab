@@ -66,6 +66,7 @@ extension FocusedValues {
     value("FocusState<Bool>()") { bytes(FocusState<Bool>()) }
     value("FocusState<Int?>()") { bytes(FocusState<Int?>()) }
     value("AccessibilityFocusState<Bool>()") { bytes(AccessibilityFocusState<Bool>()) }
+    value("LazyState(wrappedValue: 11)") { bytes(LazyState(wrappedValue: 11)) }
     value("GestureState(wrappedValue: 11.0)") { bytes(GestureState(wrappedValue: 11.0)) }
     value("GestureState(initialValue: UInt8(0xA1))") { bytes(GestureState(initialValue: UInt8(0xA1))) }
     value("GestureState(wrappedValue: 11.0, resetTransaction: Transaction())") { bytes(GestureState(wrappedValue: 11.0, resetTransaction: Transaction())) }
@@ -534,6 +535,7 @@ extension FocusedValues {
     value("empty.contentShape(Rectangle())") { bytes(empty.contentShape(Rectangle())) }
     value("empty.contentShape(Rectangle(), eoFill: true)") { bytes(empty.contentShape(Rectangle(), eoFill: true)) }
     value("empty.contentShape(.interaction, Rectangle())") { bytes(empty.contentShape(.interaction, Rectangle())) }
+    value("empty.contentShape(.interaction, RoundedRectangle(cornerRadius: 11), eoFill: true)") { bytes(empty.contentShape(.interaction, RoundedRectangle(cornerRadius: 11), eoFill: true)) }
     value("empty.allowsHitTesting(false)") { bytes(empty.allowsHitTesting(false)) }
     value("empty.animation(.default, value: 11)") { bytes(empty.animation(.default, value: 11)) }
     value("empty.animation(nil, value: UInt8(0xA1))") { bytes(empty.animation(nil, value: UInt8(0xA1))) }

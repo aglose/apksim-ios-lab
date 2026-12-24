@@ -105,7 +105,6 @@ extension View {
     public func glassEffect<T>(_ glass: Glass, in: T) -> some View where T: Shape { _apxGap("View.glassEffect"); return self }
     public func contentShape<T>(_ value: T, eoFill: Bool = false) -> some View where T: Shape { _apxGap("View.contentShape"); return self }
     public func symbolVariant(_ symbolVariants: SymbolVariants) -> some View { _apxGap("View.symbolVariant"); return self }
-    public func truncationMode(_ truncationMode: Text.TruncationMode) -> some View { _apxGap("View.truncationMode"); return self }
     public func dynamicTypeSize<T>(_ value: T) -> some View where T: RangeExpression, T.Bound == DynamicTypeSize { _apxGap("View.dynamicTypeSize"); return self }
     public func monospacedDigit() -> some View { _apxGap("View.monospacedDigit"); return self }
     public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { _apxGap("View.onScrollPhaseChange"); return self }
@@ -113,7 +112,6 @@ extension View {
     public func invalidatableContent(_ isOn: Bool) -> some View { _apxGap("View.invalidatableContent"); return self }
     public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View { _apxGap("View.preferredColorScheme"); return self }
     public func glassEffectTransition(_ glassEffectTransition: GlassEffectTransition) -> some View { _apxGap("View.glassEffectTransition"); return self }
-    public func multilineTextAlignment(_ textAlignment: TextAlignment) -> some View { _apxGap("View.multilineTextAlignment"); return self }
     public func onScrollGeometryChange<T>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View where T: Equatable { _apxGap("View.onScrollGeometryChange"); return self }
     public func bold(_ isOn: Bool = true) -> some View { _apxGap("View.bold"); return self }
     public func mask<T>(alignment: Alignment = .center, @ViewBuilder _ content: () -> T) -> some View where T: View { _apxGap("View.mask"); return self }
@@ -126,7 +124,6 @@ extension View {
     @_disfavoredOverload public func overlay<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.overlay"); return self }
     public func clipShape<T>(_ value: T, style: FillStyle = FillStyle()) -> some View where T: Shape { _apxGap("View.clipShape"); return self }
     public func lineLimit(_ count: Int, reservesSpace: Bool) -> some View { _apxGap("View.lineLimit"); return self }
-    public func lineLimit(_ count: Int?) -> some View { _apxGap("View.lineLimit"); return self }
 }
 extension Color {
     public var cgColor: CGColor? { _apxGap("Color.cgColor"); return nil }

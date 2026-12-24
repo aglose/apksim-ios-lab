@@ -1,5 +1,6 @@
 // The kernel of SwiftUI, natively: compiled as an app is, against the module without our requirements, and run on a screen of letters
 // (swift/SwiftUI/Core/PlatformTest.swift). Every test is a function; what is expected was worked out by hand.
+import Combine
 import Foundation
 import Observation
 import SwiftUI
@@ -103,6 +104,8 @@ func nestedProperties() {
   expect(w.texts, ["0-1", "lazy1", "other0", "around0"])
   w.tap("0-1"); w.tap("lazy1"); w.tap("around0"); w.tap("other0")
   expect(w.texts, ["1-1", "lazy11", "other1", "around1"]); expect(made, 1, "the first value of a LazyState is made once")
+  // Apps copy and free it field by field, with offsets that they read from the library: one field less, and they take word 0 for an object.
+  expect(Mirror(reflecting: LazyState(wrappedValue: 1)).children.map { "\(type(of: $0.value))" }, ["Storage", "Optional<_ApxLocation<Int>>"])
 }
 
 // MARK: Objects
@@ -154,6 +157,66 @@ func observation() {
   w.tap("+2"); expect(w.texts, ["37", "+3"]); expect(said(), ["body"])
 }
 
+/// What a closure of the app reads that runs after the body: rows, labels of a style.
+@Observable final class Item: Identifiable { let id: Int; var title: String; init(_ i: Int, _ t: String) { id = i; title = t } }
+@Observable final class Shelf { var items = [Item(0, "milk"), Item(1, "eggs")]; var only = "" ; var shown: [Item] { items.filter { only.isEmpty || $0.title.contains(only) } } }
+struct Named: ButtonStyle { let item: Item; func makeBody(configuration: Configuration) -> some View { VStack(spacing: 0) { configuration.label; Text(verbatim: "for \(item.title)") } } }
+struct Counted: DynamicProperty { let item: Item; var length = 0; mutating func update() { length = item.title.count } }
+struct Renames: View { @Bindable var item: Item; var body: some View { Text(verbatim: "renames \($item.title.wrappedValue)") } }
+struct Shelves: View {
+  let shelf: Shelf
+  @State private var items: [Item]
+  var length: Counted
+  init(_ s: Shelf) { shelf = s; items = s.items; length = Counted(item: s.items[0]) }
+  var body: some View {
+    let _ = log.append("body")
+    VStack(spacing: 0) {
+      ForEach(items) { item in Text(verbatim: item.title) }
+      ForEach(items.indices, id: \.self) { i in Editor(v: .constant(i)); Text(verbatim: "\(i)\(items[i].title)") }
+      ForEach(shelf.shown) { Text(verbatim: "shown \($0.title)") }
+      Button("b") {}.buttonStyle(Named(item: items[1]))
+      Renames(item: items[1])
+    }
+  }
+}
+struct Length: View { var length: Counted; var body: some View { Text(verbatim: "length \(length.length)") } }
+func observationInClosures() {
+  let s = Shelf()
+  let w = _ApxTestWindow(Shelves(s)); _ = said()
+  expect(w.texts, ["milk", "eggs", "+0", "0milk", "+1", "1eggs", "shown milk", "shown eggs", "b", "for eggs", "renames eggs"])
+  s.items[0].title = "bread"; w.turn()
+  expect(w.texts, ["bread", "eggs", "+0", "0bread", "+1", "1eggs", "shown bread", "shown eggs", "b", "for eggs", "renames eggs"])
+  s.items[1].title = "rice"; w.turn()
+  expect(w.texts, ["bread", "rice", "+0", "0bread", "+1", "1rice", "shown bread", "shown rice", "b", "for rice", "renames rice"])
+  _ = said(); s.items[1].title = "ricE"; w.turn(); expect(said(), [], "a row makes the rows run again, not the body")
+  s.only = "b"; w.turn(); expect(Array(w.texts[6...]), ["shown bread", "b", "for ricE", "renames ricE"])
+  let l = _ApxTestWindow(Length(length: Counted(item: s.items[0]))); expect(l.texts, ["length 5"])
+  s.items[0].title = "tea"; l.turn(); expect(l.texts, ["length 3"], "what a property of the app's own reads in update()")
+}
+@Observable final class Slow { var list = Array(repeating: 0, count: 600); var still = 1; init() {} }
+/// A thread is told before it writes: a body that runs in between must not be the last one.
+func observationFromThreads() {
+  struct V: View { let m: Slow; var body: some View { Text(verbatim: "list \(m.list.count)") } }
+  let m = Slow(), w = _ApxTestWindow(V(m: m)), group = DispatchGroup()
+  DispatchQueue.global().async(group: group) { func slow(_ l: inout [Int]) { Thread.sleep(forTimeInterval: 0.1); l.append(1) }; slow(&m.list) }
+  while group.wait(timeout: .now()) != .success { w.turn(); usleep(1000) }
+  w.turn(); expect(w.texts, ["list 601"])
+  DispatchQueue.global().async(group: group) { for _ in 0 ..< 3000 { m.list.append(1) } }
+  while group.wait(timeout: .now()) != .success { w.turn() }
+  w.turn(); expect(w.texts, ["list 3601"], "the last of many")
+}
+/// A body that runs again and again must not leave more and more behind with the objects that it reads and that do not change.
+func observationMemory() {
+  struct V: View { let m: Slow; @State var n = 0; let got: (Binding<Int>) -> Void; var body: some View { let _ = got($n); Text(verbatim: "\(n % 2)\(m.still)\(m.list.isEmpty)") } }
+  func resident() -> Int { let f = try! String(contentsOfFile: "/proc/self/statm", encoding: .utf8); return Int(f.split(separator: " ")[1])! * 4 }
+  nonisolated(unsafe) var b: Binding<Int>!
+  let m = Slow(), w = _ApxTestWindow(V(m: m) { b = $0 })
+  func run(_ n: Int) { for _ in 0 ..< n { b.wrappedValue += 1; w.turn() } }
+  run(2000); let before = resident()
+  run(20000); let more = resident() - before
+  expect(more < 3000, true, "kB more after 20000 bodies: \(more)")
+}
+
 // MARK: Actions
 
 struct Lives: View {
@@ -188,6 +251,31 @@ func actions() {
   let x = _ApxTestWindow(Never10())
   expect(_apxGaps.contains("SwiftUI an update that changes state each time"), true, "it says so")
   x.host.end()
+}
+struct Receives: View {
+  let subject: PassthroughSubject<Int, Never>, held: CurrentValueSubject<String, Never>
+  @State var sum = 0
+  @State var name = "-"
+  @State var n = 0
+  @State var just: [Int] = []
+  var body: some View {
+    VStack(spacing: 0) {
+      Text(verbatim: "sum\(sum)").onReceive(subject) { expect(Thread.isMainThread, true); sum += $0 * (n + 1) }
+      Text(verbatim: name).onReceive(held) { name = $0 }
+      Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }.onReceive(Just(n / 2)) { just.append($0) }
+      if n < 3 { Text(verbatim: "here\(just)").onReceive(subject) { _ in log.append("here") } }
+    }
+  }
+}
+func receiving() {
+  let s = PassthroughSubject<Int, Never>(), h = CurrentValueSubject<String, Never>("held")
+  let w = _ApxTestWindow(Receives(subject: s, held: h)); _ = said()
+  expect(w.texts, ["sum0", "held", "n0", "here[0]"])
+  s.send(1); w.turn(); expect(w.texts[0], "sum1"); expect(said(), ["here"])
+  w.tap("n0"); s.send(1); h.send("sent"); w.turn(); expect(w.texts, ["sum3", "sent", "n1", "here[0]"], "the action of the last body")
+  w.tap("n1"); expect(w.texts[3], "here[0, 1]", "a publisher that is another one"); w.tap("n2"); _ = said(); s.send(1); w.turn(); expect(said(), [], "a view that is gone"); expect(w.texts, ["sum7", "sent", "n3"])
+  Thread.detachNewThread { s.send(10) }
+  wait(w, "a value of another thread") { w.texts[0] == "sum47" }
 }
 struct Tasks: View {
   @State var id = 0
@@ -369,6 +457,14 @@ func buttons() {
   w.tap("off"); w.tap("n 311"); expect(w.texts[0], "n 312")
 }
 func texts() {
+  func screen(_ v: some View, _ change: (inout EnvironmentValues) -> Void = { _ in }) -> [String] { var e = EnvironmentValues(); change(&e); return _ApxTestWindow(v, e).screen }
+  let long = Text(verbatim: String(repeating: "x", count: 90))
+  expect(screen(VStack(spacing: 0) { long.lineLimit(1); Text(verbatim: "below") }).last, "below at 17.5,50", "two lines in the middle of 100")
+  expect(screen(VStack(spacing: 0) { long.environment(\.lineLimit, 2); Text(verbatim: "below") }).last, "below at 17.5,50.5")
+  expect(screen(VStack(spacing: 0) { long; Text(verbatim: "below") }).last, "below at 17.5,51")
+  expect(_ApxTestWindow(Text("Up \(1)").textCase(.uppercase)).texts, ["UP 1"])
+  expect(_ApxTestWindow(VStack { Text("\(1234567) \(1234.5, specifier: "%.1f")"); Text("\(1234.5, specifier: "%.1f")").environment(\.locale, Locale(identifier: "de_DE")) }.environment(\.locale, Locale(identifier: "en_US"))).texts,
+         ["1,234,567 1,234.5", "1.234,5"], "numbers as the locale has them")
   func s(_ t: Text) -> String { _ApxTestWindow(t).texts.joined(separator: "|") }
   let n = 3, d = 2.5, name = "A%B"
   expect(s(Text("plain 100%")), "plain 100%")
@@ -382,7 +478,8 @@ func texts() {
   static func main() {
     let all: [(String, () -> Void)] = [
       ("state and identity", stateAndIdentity), ("bindings", bindings), ("nested properties", nestedProperties), ("observable objects", observableObjects),
-      ("observation", observation), ("actions", actions), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
+      ("observation", observation), ("observation in closures", observationInClosures),
+      ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
     ]
     let only = CommandLine.arguments.dropFirst()

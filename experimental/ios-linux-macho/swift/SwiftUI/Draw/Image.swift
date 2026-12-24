@@ -36,7 +36,7 @@ final class _ApxImageNode: _ApxLeaf<UIImageView> {
     case .system(let n):
       // As large as the text that it stands beside.
       let f = _ApxTextLook(context.environment).font.uiFont
-      i = UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(font: f)); what = "the symbol \(n)"
+      i = UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(font: f, scale: context.environment.imageScale.symbolScale)); what = "the symbol \(n)"
     }
     if i == nil { _apxGap(what) }
     ui.image = i

@@ -80,11 +80,12 @@ from a type and its conformance, turned out to be one word.
 Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
 
 ### 3.5 Loader (`runtime/macho.c`, `runtime/swift_side.c`)
-1. A missing name of an app that ends in `Tq`, `Tl`, `Tn` or `Tb` is bound to NULL and logged as a gap: NULL runs, a stub address ends in "contains out-of-bounds requirement
-   descriptor". The runtime's source says the same (`Metadata.cpp`, `initializeResilientWitnessTable`).
+1. A missing name of an app that ends in `Tq`, `Tl`, `Tn`, `Tb`, `Mn` or `MV` is bound to NULL and logged as a gap: NULL runs, a stub address ends in "contains out-of-bounds
+   requirement descriptor". The runtime's source says the same (`Metadata.cpp`, `initializeResilientWitnessTable`). When a type's name leads to a missing descriptor the runtime ends and names
+   whatever symbol is near; the loader remembers for which name each such pointer is 0 (`apx_absent_at`), and the report says that name.
 2. `SwiftUI.framework/SwiftUI` and `SwiftUICore.framework/SwiftUICore` are one file, `build/swift/lib/SwiftUI.dylib`, loaded only for images that link either. Objective-C apps
    must not load it: check their start time before and after.
-3. Other missing data (`Mn`, `N`, `Mc`, `QOMQ`) refuses the app at the start, with the name. The surface has to be complete instead.
+3. Other missing data (`N`, `Mc`, `QOMQ`) is an address that cannot be read: the app starts, and ends by the name when it uses it.
 
 ### 3.6 Compiler
 `command` in `build.py`: `-enable-library-evolution`, `-O -wmo`, target `arm64-apple-ios15.0`, `-no-serialize-debugging-options` so that no path of the machine gets into the module. In the module that defines `CGFloat`, write
@@ -127,6 +128,14 @@ Counted as such are actions and animations with an end; an animation that repeat
 an enum whose first case is the closure that makes the object. When it is attached it gets another closure, which returns the object of the box; so no other case is ever needed.
 A subscription to `objectWillChange` belongs to the box, and ends with the node.
 
+**`@Observable`** (`_ApxRun` in `Core/Reflection.swift`): each time that code of the app runs for a node - a body, the closures of a `ForEach`, a button's label or style, the rows
+that a container asks for later, `update()` of an app's own property - it runs in a watch, and the watch before it ends. A watch belongs to one node; a change from another thread is only
+noted there. Not watched: `transformEnvironment` closures and the methods of an app's own `Layout`.
+
+**The environment that Xcode writes.** `.lineLimit(1)`, `.tint(.red)` and the like are inlined into the app as `environment(\.lineLimit, 1)`, so a key is as much of the interface as the
+modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
+What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
+
 **`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource` (Lists), `_ApxPresentation` (Navigation),
 `_apxPart` for scenes, toolbars, commands and tabs, `_apxGesture`. Those that nothing uses yet will change when something does.
 
@@ -153,6 +162,8 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
 - `../check_swiftui.py`, in every build, fails when a wanted name is not exported (`../swiftui-missing.txt` may only shrink), a type is frozen against 3.3.1, or a frozen type holds an
   Objective-C class. `check_app` in `build.py` fails for an app that imports a requirement of ours.
 - When a fixture exists from both, its imports built here and by Xcode are compared: each difference is a wrong annotation of ours.
+- `../swiftui-names.txt` has what published apps import and what our fixtures built by Xcode do. LayoutProbe names all that it can, so a signature that is not Apple's shows there before an app
+  needs it. A name may only be in `../swiftui-missing.txt` when its type is not here at all.
 
 ## 7. Eight areas
 
@@ -177,11 +188,26 @@ kernel without the runner.
 | | Contains | Test |
 |---|---|---|
 | **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
-| **1, done but for 15 types** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from both prints the same types as the one built here. 15 frozen types that no line of it shows are still a guess (`grep -rn 'LAYOUT: guess'`: `GraphicsContext`, `Anchor`, `StrokeShapeView`, `SubscriptionView`, `GridLayout` and others), as is what it does not reach since SwiftUI lacks a type that it names | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
+| **1, done but for a few types** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from both prints the same types as the one built here. Some 15 frozen types that no line of it shows are still a guess (`grep -rn 'LAYOUT: guess'`: `GraphicsContext`, `Anchor`, `StrokeShapeView`, `GridLayout` and others), as is what it does not reach since SwiftUI lacks a type that it names | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
 | **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |
 | **4** | `NavigationStack` with a path, tabs, swipe actions, all pickers, `Grid`, `Gauge` | `Todo`; 1000 rows, a change of the parent under 200 ms in emulation |
 | **5** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | |
+
+**Published apps: none of those in SwiftUI shows its interface yet.** Twelve open ones, unmodified, each run for 40 s in a container without a network, under emulation (December 2026):
+
+| App | What happens |
+|---|---|
+| OpenJoystickDriver (SwiftUI, SDK of iOS 27) | starts and stays up; the window is empty, as `NavigationStack` and `Form` are declared only |
+| Agora | starts and stays up; nothing to read on the screen |
+| VLC | starts and shows its empty library, in UIKit |
+| iGo, WizardChat, AltStore | end when they use a type that is not here: `WidgetCenter`, `WebAuthenticationSession`, `NWEndpoint.Port` |
+| Kiwix, Clip | end after Core Data, which is not here, was used |
+| klit (Flutter) | its engine ends the app without Metal |
+| Bluejay, Delta | end in a trap of their own code; why is not known |
+| RetroArch | not known: it did not fit into the 600 MB that the container has for files |
+
+So what stands above about names and layouts is proved by our own fixtures from Xcode and by these starts, not by an app that is usable.
 
 A milestone is done when its command passes from a clean build, and `tests/run.py DemoApp Notes Reader` still passes with a start no slower than before. Apps compiled here
 against `client/` prove behaviour, **not** compatibility with Xcode's builds: Counter compiled here ran while the one from Xcode crashed in its first stack.

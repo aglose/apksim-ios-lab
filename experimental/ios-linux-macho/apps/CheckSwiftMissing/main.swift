@@ -16,6 +16,7 @@ case "nothing": makeNothing { _ in }; print("went on")
 case "static": Center.prepare(limit: 3)
 case "number": print("number", makeNumber())
 case "type": print("type", Reading.self)
+case "name": print("name", [Reading].self)  // by its mangled name, which points at the type's descriptor
 case "value": print("value", Own().read().value)
 case "class": print("class", OwnStation().report())
 case "protocol": print("protocol", (Plain() as Any) is any Sensor)

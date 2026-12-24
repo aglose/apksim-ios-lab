@@ -70,8 +70,7 @@ public final class _ApxBodyNode<V: View>: _ApxNode {
   }
   public override func update() {
     var v = value
-    _apxAttachProperties(of: &v, self)
-    only(_apxTracking(self) { v.body }, context)
+    only(_apxTracking(self) { _apxAttachProperties(of: &v, self); return v.body }, context)
   }
 }
 func _apxMake<V: View>(_ t: V.Type, _ at: UnsafeRawPointer, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
@@ -130,8 +129,7 @@ final class _ApxModifierNode<M: ViewModifier>: _ApxNode {
   }
   override func update() {
     var m = value
-    _apxAttachProperties(of: &m, self)
-    only(_apxTracking(self) { m.body(content: content) }, context)
+    only(_apxTracking(self) { _apxAttachProperties(of: &m, self); return m.body(content: content) }, context)
   }
 }
 

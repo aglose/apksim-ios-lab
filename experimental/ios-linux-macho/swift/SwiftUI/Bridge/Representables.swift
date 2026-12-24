@@ -123,7 +123,7 @@ enum _ApxControllerBridge<R: UIViewControllerRepresentable>: _ApxBridge {
 }
 
 final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
-  private var value: B.Value, attached: B.Value, made: B.Made?, coordinator: B.Coordinator?, transaction = Transaction()
+  private var value: B.Value, attached: B.Value, made: B.Made?, coordinator: B.Coordinator?, transaction = Transaction(), scheme: ColorScheme?
   init(_ v: B.Value, _ cx: _ApxContext) { value = v; attached = v; super.init(cx) }
   static func make(_: B.Type, _ v: B.Value, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     if let n = old as? _ApxRepresentableNode<B> {
@@ -134,16 +134,19 @@ final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
     n.update(); return n
   }
   override func update() {
-    attached = value
-    _apxAttachProperties(of: &attached, self)
-    let v = attached, e = context.environment
+    let e = context.environment
     transaction = Transaction.current
     _apxTracking(self) {
+      attached = value
+      _apxAttachProperties(of: &attached, self)
+      let v = attached
       if made == nil {
         let c = B.coordinator(v)
         coordinator = c; made = B.make(v, c, transaction, e)
         B.enter(made!, self)
       }
+      // A scheme of the app's for the views below goes with the view, as its colors are UIKit's.
+      if e.ownScheme != scheme { scheme = e.ownScheme; B.view(made!).overrideUserInterfaceStyle = scheme.map { $0 == .dark ? .dark : .light } ?? .unspecified }
       B.update(v, made!, coordinator!, transaction, e)
     }
     sizeChanged()

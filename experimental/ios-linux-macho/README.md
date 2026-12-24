@@ -124,7 +124,10 @@ Objective-C, and the unit of the clock that timers use.
   and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
   Of the fixtures from Xcode 16.4 and 26.3, HelloUI and Counter pass. Lists, forms, navigation, tabs, sheets, most controls, drawn shapes, gestures
   and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger and Notebook need Core Data
-  classes and SwiftData, which are not there.
+  classes and SwiftData, which are not there. **No published SwiftUI app shows its interface yet**: of twelve open apps, unmodified, one (in
+  UIKit) shows its first screen, two stay up with an empty window, eight end with 134 and one was not run; `swift/SwiftUI/DESIGN.md`,
+  section 8, has each. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was never tried
+  (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace

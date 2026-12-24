@@ -1,4 +1,5 @@
 // What runs when a view comes and goes and when a value changes. All of it after the screen is right (`_ApxHost.after`).
+import Combine
 import Foundation
 
 // MARK: onAppear, onDisappear
@@ -94,6 +95,52 @@ extension View {
   @available(iOS 17, *)
   nonisolated public func onChange<V: Equatable>(of value: V, initial: Bool = false, _ action: @escaping () -> Void) -> some View {
     modifier(_ApxChangeModifier(value: value, initial: initial, action: { _, _ in action() }))
+  }
+}
+
+// MARK: onReceive
+
+/// What `onReceive` makes, in the app itself: Xcode inlines it.
+@frozen public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {  // LAYOUT: guess
+  public typealias Body = Never
+  public var content: Content
+  public var publisher: PublisherType
+  public var action: (PublisherType.Output) -> Void
+  @inlinable nonisolated public init(content: Content, publisher: PublisherType, action: @escaping (PublisherType.Output) -> Void) {
+    self.content = content; self.publisher = publisher; self.action = action
+  }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let was = old as? _ApxReceiveNode<PublisherType>, n = was ?? _ApxReceiveNode(v.publisher, cx)
+    let other = was == nil || !_apxSame(n.publisher, v.publisher)
+    n.context = cx; n.publisher = v.publisher; n.action = v.action
+    n.only(v.content, cx)
+    if other { n.subscribe() }
+    return n
+  }
+}
+/// Subscribed for as long as the view is there, also while a page covers it. UNDOCUMENTED: it subscribes when the screen is right, as a publisher
+/// with a value sends it at once; anew when the parent gives another publisher, which one that is made in a body mostly is. The action is
+/// the one of the last body. What another thread sends goes to the main one.
+final class _ApxReceiveNode<P: Publisher>: _ApxNode where P.Failure == Never {
+  var publisher: P, action: (P.Output) -> Void = { _ in }
+  private var subscription: AnyCancellable?, number = 0
+  init(_ p: P, _ cx: _ApxContext) { publisher = p; super.init(cx) }
+  func subscribe() {
+    number += 1
+    let mine = number
+    context.host.after(.appear) { [weak self] in
+      guard let self, self.isAlive, self.number == mine else { return }
+      self.subscription = self.publisher.sink { [weak self] v in
+        if _apxIsMain() { self?.got(v, mine) } else { _apxOnMain { self?.got(v, mine) } }
+      }
+    }
+  }
+  private func got(_ v: P.Output, _ n: Int) { if isAlive && n == number { action(v) } }
+  override func end() { subscription = nil; super.end() }
+}
+extension View {
+  @inlinable nonisolated public func onReceive<P: Publisher>(_ publisher: P, perform action: @escaping (P.Output) -> Void) -> some View where P.Failure == Never {
+    SubscriptionView(content: self, publisher: publisher, action: action)
   }
 }
 

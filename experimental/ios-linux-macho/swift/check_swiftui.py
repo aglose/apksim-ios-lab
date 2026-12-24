@@ -20,14 +20,14 @@ import sys
 
 import surface
 
-MISSING = surface.HERE / "swiftui-missing.txt"
+MISSING = surface.MISSING
 # No app imports the metadata of these, and yet apps make or keep values of them: so they know the size.
 FROZEN_BY_USE = set("""Alignment Angle AnyTransition Animation Axis Axis.Set Edge Edge.Set EventModifiers FillStyle Font.Weight GestureMask Gradient
 HorizontalAlignment HorizontalEdge MatchedGeometryProperties ProposedViewSize SafeAreaRegions StrokeStyle TextAlignment ContentMode UnitPoint
 VerticalAlignment VerticalEdge VerticalEdge.Set Visibility""".split())
 # Apps ask for its metadata although it is frozen: a field is of a type of another library that is not (TaskPriority), so no compiler knows
-# the size. They do write its fields themselves, and our build of an app that uses it imports the same.
-FROZEN_AND_ASKED = {"_TaskModifier"}
+# the size (TaskPriority, and BlendMode of this one). They do write its fields themselves, and our build of an app that uses it imports the same.
+FROZEN_AND_ASKED = {"_TaskModifier", "_BlendModeEffect"}
 # Objective-C classes, and what CoreGraphics and CoreText make: neither is a Swift object.
 OBJECTIVE_C = re.compile(r"\b(?:UI(?!Int\b|Int\d)[A-Z]\w+|NS[A-Z]\w+|CA[A-Z]\w+|CG(?:Color|Path|MutablePath|Image|Context|Gradient|Font|ColorSpace)|CTFont|CFString|AnyObject|Bundle|UserDefaults)\b")
 VALUES = {"UIEdgeInsets", "UIRectEdge", "NSRange", "UIUserInterfaceSizeClass", "UILayoutPriority", "NSDirectionalEdgeInsets"}

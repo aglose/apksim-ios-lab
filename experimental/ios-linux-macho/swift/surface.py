@@ -5,7 +5,7 @@
                      else in SwiftUI/ declares, with a body that says "gap" (or keeps what it was given). Run once for each growth of the
                      list; it replaces those files, so what is implemented has to be elsewhere by then.
   surface.py prune   takes out of Surface/ what SwiftUI/'s other folders declare by now. To be run after a merge.
-  surface.py names [DEMAND]   makes swiftui-names.txt from a demand list (demand.py writes them): only names, none of the apps'.
+  surface.py names [DEMAND]   adds to swiftui-names.txt those of a demand list (demand.py writes them): only names, none of the apps'.
 
 A name says all of a declaration but the names of generic parameters, default values, attributes such as @ViewBuilder and `mutating`; those
 are in tables here, from the documentation. By hand are the types, Surface/Types.swift, the protocols, Surface/Protocols.swift, and what
@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BY_HAND = ("Types.swift", "Protocols.swift", "Documented.swift")
 FOLDER, SURFACE, NAMES = HERE / "SwiftUI", HERE / "SwiftUI" / "Surface", HERE / "swiftui-names.txt"
+MISSING = HERE / "swiftui-missing.txt"
 
 
 # ---- Swift source, as far as it is needed: where declarations begin and end ----
@@ -872,7 +873,8 @@ IMPORTS = "Combine CoreData CoreGraphics CoreTransferable DeveloperToolsSupport 
 def write():
     types = source_types()
     maker = Maker(types)
-    symbols = NAMES.read_text().split()
+    missing = {line.split()[0] for line in MISSING.read_text().split("\n") if line and not line.startswith("#")}
+    symbols = [s for s in NAMES.read_text().split() if s not in missing]  # their types are not here
     parsed = trees(symbols)
     for s in symbols:
         try:
@@ -924,7 +926,7 @@ def write():
 def names(demand):
     """swiftui-names.txt: the list, without the names of the apps it is from."""
     rows = [line.split("\t") for line in Path(demand).read_text().split("\n")[1:] if line]
-    NAMES.write_text("\n".join(sorted(r[3] for r in rows)) + "\n")
+    NAMES.write_text("\n".join(sorted({*NAMES.read_text().split(), *(r[3] for r in rows)})) + "\n")
 
 
 # ---- With the compiler ----

@@ -139,6 +139,7 @@ void *apx_thunk_missing(const char *name);  // a function that logs name as a ga
 enum { APX_IOS_MAJOR = 17 };
 
 // ---- What an app in Swift lacks (macho.c) ----
+const char *apx_absent_at(const void *slot);  // the Swift symbol for which this pointer of an app is 0, or NULL
 const char *apx_missing_at(const void *address);  // the symbol that has this address for want of a real one, or NULL
 char *apx_swift_name(const char *symbol);         // as it is in the source, malloc'd
 

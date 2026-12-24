@@ -76,7 +76,7 @@ import UIKit
     }
   }
   /// The characters alone, for a title of a bar, an alert, a menu.
-  func string(_ e: EnvironmentValues) -> String { runs(e, _ApxTextLook(e)).map(\.string).joined() }
+  func string(_ e: EnvironmentValues) -> String { shown(e).map(\.string).joined() }
 }
 struct _ApxTextLook {
   var font: Font.Look, fill: _ApxFill, background: _ApxFill? = nil, underline = false, strikethrough = false, lineColor: Color? = nil, kerning: CGFloat = 0, baseline: CGFloat = 0
@@ -108,7 +108,8 @@ extension Text: View {
     let n = old as? _ApxTextNode ?? _ApxTextNode(cx)
     if n === old, n.context.same(cx), n.text == v { return n }
     n.context = cx; n.text = v
-    n.label.show(v.runs(cx.environment, _ApxTextLook(cx.environment)))
+    n.label.setUp(cx.environment)
+    n.label.show(v.shown(cx.environment))
     return n
   }
 }
@@ -122,12 +123,18 @@ final class _ApxTextNode: _ApxNode {
 extension _ApxLabel {
   func show(_ runs: [_ApxTextRun]) {
     // UILabel measures and draws a plain string in one font faster than runs.
-    if runs.count == 1, let r = runs.first, r.look.isPlain {
+    let spacing = (ui as! _ApxTextLabel).lineSpacing
+    if runs.count == 1, spacing == 0, let r = runs.first, r.look.isPlain {
       ui.attributedText = nil
       ui.font = r.look.font.uiFont; ui.textColor = r.look.fill.uiColor; ui.text = r.string
     } else {
       let all = NSMutableAttributedString()
       for r in runs { all.append(r.attributed) }
+      if spacing != 0 {
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = spacing; p.alignment = ui.textAlignment; p.lineBreakMode = ui.lineBreakMode
+        all.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: all.length))
+      }
       ui.attributedText = all
     }
     changed()

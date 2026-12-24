@@ -87,28 +87,30 @@ final class _ApxConstantLocation<V>: _ApxLocation<V> {
 }
 extension State where Value: ExpressibleByNilLiteral { @inlinable public init() { self.init(wrappedValue: nil) } }
 
-/// State whose first value is made when the view is first attached, not each time that the parent makes the view.
-@propertyWrapper public struct LazyState<Value>: DynamicProperty {
-  public enum Storage { case value(Value), make(() -> Value), location(_ApxLocation<Value>) }
-  var storage: Storage
-  public init(wrappedValue: @autoclosure @escaping () -> Value) { storage = .make(wrappedValue) }
+/// State whose first value is made when the view is first attached, not each time that the parent makes the view: what `@State` is in apps
+/// built with the SDK of iOS 27. They hold it themselves, so its fields are a part of the interface: `Storage`, whose metadata and first
+/// case they ask the library for, and a second one, a Swift object that they retain. That is from the names they import: of the declarations
+/// that make sense, compiled here in programs of our own, only this one gives an app the same. LayoutProbe asks for it, but no Xcode 27 has
+/// built that yet.
+// LAYOUT: guess
+@frozen @propertyWrapper public struct LazyState<Value>: DynamicProperty {
+  public enum Storage { case value(Value), make(() -> Value) }
+  @usableFromInline var storage: Storage
+  @usableFromInline var _location: _ApxLocation<Value>?
+  public init(wrappedValue: @autoclosure @escaping () -> Value) { storage = .make(wrappedValue); _location = nil }
+  @_alwaysEmitIntoClient public init(initialValue value: Value) { storage = .value(value); _location = nil }
+  private var first: Value { switch storage { case .value(let v): return v; case .make(let f): return f() } }
   public var wrappedValue: Value {
-    get {
-      switch storage {
-      case .value(let v): return v
-      case .make(let f): return f()
-      case .location(let l): return l.get()
-      }
-    }
-    nonmutating set { if case .location(let l) = storage { l.set(newValue, Transaction.current) } }
+    get { _location?.get() ?? first }
+    nonmutating set { _location?.set(newValue, Transaction.current) }            // before it is in a view: nothing, as with State
   }
   public var projectedValue: Binding<Value> {
-    if case .location(let l) = storage { return Binding(location: l, value: l.get()) }
-    return .constant(wrappedValue)
+    let v = wrappedValue
+    return Binding(location: _location ?? _ApxConstantLocation(v), value: v)
   }
   public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) {
-    let b = o.slots[slot] as? _ApxStateBox<Value> ?? _ApxStateBox(wrappedValue, o)
-    o.slots[slot] = b; storage = .location(b)
+    let b = o.slots[slot] as? _ApxStateBox<Value> ?? _ApxStateBox(first, o)
+    o.slots[slot] = b; _location = b
   }
 }
 
@@ -186,6 +188,11 @@ extension Binding: RandomAccessCollection where Value: MutableCollection, Value:
   var object: Value
   public var wrappedValue: Value { get { object } set { object = newValue } }
   public var projectedValue: Bindable<Value> { self }
+  init(object: Value) { self.object = object }
+  /// For the compiler: a view with a `@Bindable var book: Book` is made with a Book because its wrapper has an initializer from any value. The
+  /// one that is then called is in the extension.
+  @available(*, unavailable, message: "The wrapped value must be an object that conforms to Observable")
+  public init(wrappedValue: Value) { fatalError() }
 }
 @available(iOS 17, *) extension Bindable where Value: AnyObject {
   public subscript<Subject>(dynamicMember keyPath: ReferenceWritableKeyPath<Value, Subject>) -> Binding<Subject> {

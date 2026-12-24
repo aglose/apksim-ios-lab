@@ -21,6 +21,9 @@ public struct Stepper<Label: View>: View {
   nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) {
     self.init(value: value, in: bounds, step: step, label: label, onEditingChanged: onEditingChanged)
   }
+  nonisolated public init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) {
+    self.init(value: value, step: step, label: label, onEditingChanged: onEditingChanged)
+  }
   public var body: some View { HStack(spacing: 8) { label; Spacer(minLength: 0); _ApxStepperView(up: up, down: down, editing: editing) } }
 }
 extension Stepper where Label == Text {

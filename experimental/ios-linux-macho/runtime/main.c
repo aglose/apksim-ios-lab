@@ -205,6 +205,14 @@ static bool crash_info(char *why, size_t cap) {
   }
   return false;
 }
+// Swift ends when it reads the name of a type whose descriptor is not here, and says where the pointer is and what symbol is near.
+static void name_absent(char *why, size_t cap) {
+  const char *at = strstr(why, "pointer at 0x");
+  const char *name = at && strstr(at, "missing weak symbol") ? apx_absent_at((void *)strtoull(at + 11, NULL, 16)) : NULL;
+  if (!name) return;
+  char *said = apx_swift_name(name), *what = strstr(said, " for ");  // "nominal type descriptor for X"
+  snprintf(why, cap, "the app used %s, which the Linux runner does not have", what ? what + 5 : said);
+}
 static void on_crash(int sig, siginfo_t *info, void *context) {
   if (reporting) _exit(134);
   reporting = true;
@@ -216,7 +224,7 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
   if (sig == SIGABRT && abort_message) snprintf(why, sizeof why, "%s", abort_message);
   else if (sig == SIGSEGV && apx_missing_at(info->si_addr))
     snprintf(why, sizeof why, "the app used %s, which the Linux runner does not have, in %s", apx_swift_name(apx_missing_at(info->si_addr)), at);
-  else if ((sig == SIGTRAP || sig == SIGABRT || sig == SIGILL) && crash_info(why, sizeof why)) {}
+  else if ((sig == SIGTRAP || sig == SIGABRT || sig == SIGILL) && crash_info(why, sizeof why)) name_absent(why, sizeof why);
   else snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
   fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
   char lr[512];

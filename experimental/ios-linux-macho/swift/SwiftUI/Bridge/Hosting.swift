@@ -28,7 +28,7 @@ open class _UIHostingView<Content: View>: UIView {
   private var environment: EnvironmentValues {
     if let shownEnvironment { return shownEnvironment }     // the same object, so that what is the same is skipped
     var e = given
-    for f in _apxTraits { f(&e, traitCollection) }
+    e.take(traitCollection)
     shownEnvironment = e; return e
   }
   func show() { host.set(_rootView, environment) }
@@ -47,11 +47,6 @@ open class _UIHostingView<Content: View>: UIView {
   open override func sizeThatFits(_ size: CGSize) -> CGSize { start(); return host.sizeThatFits(ProposedViewSize(size)) }
   open override var intrinsicContentSize: CGSize { start(); return host.sizeThatFits(.unspecified) }
 }
-/// How the traits of UIKit become the environment's values: each owner of one adds a line.
-nonisolated(unsafe) var _apxTraits: [(inout EnvironmentValues, UITraitCollection) -> Void] = [
-  { $0.layoutDirection = $1.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight },
-]
-
 @frozen public struct SafeAreaRegions: OptionSet, Sendable {
   public let rawValue: UInt
   @inlinable public init(rawValue: UInt) { self.rawValue = rawValue }
