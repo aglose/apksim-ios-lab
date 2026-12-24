@@ -5,7 +5,7 @@ import Foundation
 import CoreGraphics
 #endif
 
-/// One line of views. Room is given by priority, and among equals to the least flexible first, each an equal share of the rest.
+/// One line of views. Room is given by priority, and among equals to the least flexible first, each an equal share of the rest. Spacers get what is left.
 private struct Line {
   let vertical: Bool, spacing: CGFloat?, subviews: LayoutSubviews
   func main(_ s: CGSize) -> CGFloat { vertical ? s.height : s.width }
@@ -26,7 +26,7 @@ private struct Line {
     if n == 1 { return [ask(all, p)] }
     var out = Array(repeating: p, count: n), rest = all - gaps.reduce(0, +)
     let s = Array(subviews), least = s.map { main($0.sizeThatFits(ask(0, p))) }
-    let flexible = zip(s, least).map { main($0.sizeThatFits(ask(.infinity, p))) - $1 }, priority = s.map(\.priority)
+    let flexible = zip(s, least).map { main($0.sizeThatFits(ask(.infinity, p))) - $1 }, priority = s.map { $0.node.isSpacer ? -.infinity : $0.priority }
     var held = least.reduce(0, +)                              // what those of a lower priority need at least
     for level in Set(priority).sorted(by: >) {
       let group = (0 ..< n).filter { priority[$0] == level }.sorted { (flexible[$0], $0) < (flexible[$1], $1) }

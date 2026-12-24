@@ -83,6 +83,7 @@ final class _ApxSearchNode: _ApxNode {
     super.init(cx)
     driver.typed = { [weak self] t in guard let self else { return }; if self.text?.wrappedValue != t { self.text?.wrappedValue = t }; self.extrasChanged() }
     driver.activated = { [weak self] on in self?.activate(on) }
+    driver.submitted = { [weak self] in self?.context.environment.submits?.run(.search) }
     driver.scoped = { [weak self] i in if let self, i < self.scopes.count { self.scoping?.scope?.set(self.scopes[i].value) } }
   }
   func show<C: View>(_ c: C, _ t: Binding<String>, _ p: Binding<Bool>?, _ place: SearchFieldPlacement, _ prompt_: String?, _ cx: _ApxContext) {
@@ -214,7 +215,7 @@ protocol _ApxAnyTagged: _ApxNode { var anyTag: AnyHashable? { get } }
 extension _ApxTagWrapper: _ApxAnyTagged { var anyTag: AnyHashable? { value.map { AnyHashable($0) } } }
 
 private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearchControllerDelegate, UISearchBarDelegate {
-  var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, isSetting = false
+  var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, submitted: () -> Void = {}, isSetting = false
   weak var bar: UISearchBar?
   lazy var controller: UISearchController = {
     let c = UISearchController(searchResultsController: nil)
@@ -230,7 +231,7 @@ private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearc
   func searchBarTextDidBeginEditing(_ b: UISearchBar) { if b === bar { b.setShowsCancelButton(true, animated: true); activated(true) } }
   func searchBar(_ b: UISearchBar, textDidChange t: String) { if b === bar && !isSetting { typed(t) } }
   func searchBarCancelButtonClicked(_ b: UISearchBar) { if b === bar { b.text = ""; b.setShowsCancelButton(false, animated: true); b.resignFirstResponder(); activated(false) } }
-  func searchBarSearchButtonClicked(_ b: UISearchBar) { b.resignFirstResponder() }
+  func searchBarSearchButtonClicked(_ b: UISearchBar) { b.resignFirstResponder(); submitted() }
   func searchBar(_ b: UISearchBar, selectedScopeButtonIndexDidChange i: Int) { scoped(i) }
 }
 

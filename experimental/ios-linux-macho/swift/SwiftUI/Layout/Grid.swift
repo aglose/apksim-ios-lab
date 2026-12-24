@@ -4,16 +4,15 @@ import Foundation
 import CoreGraphics
 #endif
 
-public struct Grid<Content: View>: View {
+@frozen public struct Grid<Content: View>: View {                                // LAYOUT: probed
   public typealias Body = Never
-  var alignment: Alignment, horizontalSpacing: CGFloat?, verticalSpacing: CGFloat?, content: Content
-  nonisolated public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
-    self.alignment = alignment; self.horizontalSpacing = horizontalSpacing; self.verticalSpacing = verticalSpacing; self.content = content()
+  @usableFromInline var _tree: _VariadicView.Tree<GridLayout, Content>
+  @inlinable nonisolated public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
+    _tree = .init(root: GridLayout(alignment: alignment, horizontalSpacing: horizontalSpacing, verticalSpacing: verticalSpacing), content: content())
   }
-  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxLayoutNode.make(GridLayout(alignment: v.alignment, horizontalSpacing: v.horizontalSpacing, verticalSpacing: v.verticalSpacing), v.content, old, cx)
-  }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxLayoutNode.make(v._tree.root, v._tree.content, old, cx) }
 }
+extension GridLayout: _VariadicView_Root {}
 
 /// Its views are the cells of one row. Outside of a Grid it is only a group.
 public struct GridRow<Content: View>: View {

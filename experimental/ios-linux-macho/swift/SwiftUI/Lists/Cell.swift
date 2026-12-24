@@ -169,7 +169,7 @@ final class _ApxCellNode: _ApxWrapper {
   }
   var canTap: Bool { canPick || !isEditing && (link?.leads ?? false || !buttons.isEmpty) }
   func tapped() {
-    if canPick { rows?.list.choice?.tap(self, slot) }
+    if canPick { rows?.list.choice?.tap(self, slot); if !isEditing { context.environment.columnChosen?() } }
     if isEditing { return }
     if let link, link.leads { link.follow() }
     for b in buttons { b.action.run() }

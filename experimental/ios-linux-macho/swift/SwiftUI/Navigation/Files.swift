@@ -42,12 +42,13 @@ extension View {
 
 // MARK: Behind the page, and around it
 
-public struct ContainerBackgroundPlacement: Sendable, Hashable {
-  let name: String
-  public static var navigation: ContainerBackgroundPlacement { ContainerBackgroundPlacement(name: "navigation") }
-  public static var navigationSplitView: ContainerBackgroundPlacement { ContainerBackgroundPlacement(name: "navigationSplitView") }
-  public static var tabView: ContainerBackgroundPlacement { ContainerBackgroundPlacement(name: "tabView") }
-  public static var widget: ContainerBackgroundPlacement { ContainerBackgroundPlacement(name: "widget") }
+public struct ContainerBackgroundPlacement: _ApxTokened {                         // WidgetKit and StoreKit have more of them
+  public var _apx: _ApxToken
+  public init(_apx: _ApxToken) { self._apx = _apx }
+  public static var navigation: ContainerBackgroundPlacement { ContainerBackgroundPlacement(_apx: _ApxToken("navigation")) }
+  public static var navigationSplitView: ContainerBackgroundPlacement { ContainerBackgroundPlacement(_apx: _ApxToken("navigationSplitView")) }
+  public static var tabView: ContainerBackgroundPlacement { ContainerBackgroundPlacement(_apx: _ApxToken("tabView")) }
+  public static var widget: ContainerBackgroundPlacement { ContainerBackgroundPlacement(_apx: _ApxToken("widget")) }
 }
 extension View {
   /// In an app that of a widget is not there.

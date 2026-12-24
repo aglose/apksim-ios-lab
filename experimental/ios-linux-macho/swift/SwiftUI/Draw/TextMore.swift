@@ -55,7 +55,7 @@ extension View {
 extension _ApxNode {
   /// The contents of `v` are about to be others: in an animation the old ones fade into them. Their time is that of the default animation.
   final func content(of v: UIView) {
-    guard Transaction.current.animation != nil, !Transaction.current.disablesAnimations, context.environment.contentTransition != .identity, v.window != nil else { return }
+    guard nodeTransaction.animation != nil, context.environment.contentTransition != .identity, v.window != nil else { return }
     let t = CATransition()
     t.type = .fade; t.duration = 0.35
     v.layer.add(t, forKey: "apx.content")

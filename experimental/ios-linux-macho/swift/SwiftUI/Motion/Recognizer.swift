@@ -51,6 +51,7 @@ protocol _ApxAnyMachine: AnyObject {
 extension _ApxMachine: _ApxAnyMachine {}
 
 final class _ApxRecognizer: UIGestureRecognizer {
+  weak var node: _ApxNode?
   var machine: (any _ApxAnyMachine)?, rank = _ApxRank.normal
   private var fingers: [_ApxFinger] = [], timer: OpaquePointer?, says: [() -> Void] = [], isAllowed = false, asked = false, endsLater = false
   init() { super.init(target: nil, action: nil); addTarget(self, action: #selector(allowed)) }
@@ -90,7 +91,9 @@ final class _ApxRecognizer: UIGestureRecognizer {
     switch s {
     case .local: return view?.convert(p, from: nil) ?? p
     case .global: return p
-    default: _apxGap("a gesture in a named coordinate space"); return view?.convert(p, from: nil) ?? p
+    case .named(let n):                                // UNDOCUMENTED: a space that is not there is the window, as for a GeometryProxy
+      guard let o = node?.originInWindow(of: n) else { return p }
+      return CGPoint(x: p.x - o.x, y: p.y - o.y)
     }
   }
   private func take(_ touches: Set<UITouch>, isNew: Bool = false, isUp: Bool = false) {
@@ -146,7 +149,7 @@ final class _ApxGestureWrapper: _ApxWrapper {
     if m !== r.machine {
       m.link { [weak r] t, f in r?.say(t, f) }
       if r.state != .possible { r.isEnabled = false }
-      r.machine = m
+      r.machine = m; r.node = self
     }
     r.rank = rank; r.cancelsTouchesInView = rank != .simultaneous; r.delaysTouchesEnded = rank != .simultaneous
     r.isEnabled = mask.contains(.gesture) && context.environment.isEnabled

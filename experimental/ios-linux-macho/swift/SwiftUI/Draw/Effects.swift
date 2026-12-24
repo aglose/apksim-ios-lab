@@ -263,7 +263,7 @@ final class _ApxClip<S: Shape>: _ApxEffect {
     if let target, _apxSame(target, s) { redraw(); return }
     target = s
     if let was, S.AnimatableData.self != EmptyAnimatableData.self, was.animatableData != s.animatableData {
-      animate(0, to: s, from: was, .current) { [unowned self] in shown = $0; redraw() }
+      animate(0, to: s, from: was) { [unowned self] in shown = $0; redraw() }
     } else { shown = s; redraw() }
     ui.limit = { [unowned self] p in path?.contains(p, using: style.isEOFilled ? .evenOdd : .winding) ?? true }
   }

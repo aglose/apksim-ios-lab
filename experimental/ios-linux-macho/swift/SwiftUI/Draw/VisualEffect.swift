@@ -43,14 +43,15 @@ extension VisualEffect {
 }
 extension _ApxEffect {
   /// All steps in this one view, whose size is `size`.
-  func show<E: VisualEffect>(_ e: E, _ size: CGSize) {
+  func show<E: VisualEffect>(_ e: E, _ size: CGSize) { show(steps: E._apxPart(e), size) }
+  func show(steps: [_ApxVisualStep], _ size: CGSize) {
     var t = CATransform3DIdentity, alpha = 1.0, filters: [Any] = []
     let center = CGPoint(x: size.width / 2, y: size.height / 2)
     func around(_ a: UnitPoint, _ m: CATransform3D) -> CATransform3D {
       let x = a.x * size.width - center.x, y = a.y * size.height - center.y
       return CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-x, -y, 0), m), CATransform3DMakeTranslation(x, y, 0))
     }
-    for s in E._apxPart(e) {
+    for s in steps {
       switch s {
       case .opacity(let o): alpha *= max(0, min(1, o))
       case .offset(let o): t = CATransform3DConcat(t, CATransform3DMakeTranslation(o.width, o.height, 0))

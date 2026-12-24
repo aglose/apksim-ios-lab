@@ -45,7 +45,7 @@ final class _ApxShapeNode<S: Shape, F: ShapeStyle>: _ApxLeaf<_ApxShapeUIView> {
     else { ui.behind = nil; ui.fill = fill; ui.changed() }
     if sameShape && !turned { return }
     if let was, !first, S.AnimatableData.self != EmptyAnimatableData.self, was.animatableData != s.animatableData {
-      animate(0, to: s, from: was, .current) { [unowned self] in shown = $0; redraw() }
+      animate(0, to: s, from: was) { [unowned self] in shown = $0; redraw() }
     } else { shown = s }
     sizeChanged()
   }
@@ -130,18 +130,18 @@ struct _ApxNumbers: VectorArithmetic, Animatable {
 private final class _ApxShown { var v: [Double], color: UIColor?; init(_ v: [Double]) { self.v = v } }
 extension _ApxNode {
   /// To new numbers, from those that are shown now: by the animation of the change that is going on, if it has one. A first value is there at once.
-  final func fade(_ key: Int, to new: [Double], _ apply: @escaping ([Double]) -> Void) {
+  final func fade(_ key: Int, to new: [Double], _ t: Transaction? = nil, _ apply: @escaping ([Double]) -> Void) {
     let slot = -100 - key
     guard let s = slots[slot] as? _ApxShown else { slots[slot] = _ApxShown(new); apply(new); return }
     if s.v == new { apply(new); return }
-    animate(100 + key, to: _ApxNumbers(new), from: _ApxNumbers(s.v), .current) { s.v = $0.v; apply($0.v) }
+    animate(100 + key, to: _ApxNumbers(new), from: _ApxNumbers(s.v), t) { s.v = $0.v; apply($0.v) }
   }
   /// The same for a color. One that follows dark mode is given as it is when it does not move.
   final func fade(_ key: Int, to new: _ApxFill, traits t: UITraitCollection, _ apply: @escaping (UIColor) -> Void) {
     let slot = -100 - key, to = new.uiColor, end = to.resolvedColor(with: t).rgba
     guard let s = slots[slot] as? _ApxShown else { slots[slot] = _ApxShown(end); apply(to); return }
     if s.v == end { apply(to); return }
-    animate(100 + key, to: _ApxNumbers(end), from: _ApxNumbers(s.v), .current) { n in
+    animate(100 + key, to: _ApxNumbers(end), from: _ApxNumbers(s.v)) { n in
       s.v = n.v
       apply(n.v == end ? to : UIColor(red: CGFloat(n.v[0]), green: CGFloat(n.v[1]), blue: CGFloat(n.v[2]), alpha: CGFloat(n.v[3])))
     }
