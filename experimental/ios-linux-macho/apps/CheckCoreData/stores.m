@@ -236,7 +236,207 @@ static void snapshots(void) {
   EXPECT([[differences.difference.insertions.firstObject object] isEqual:cid.objectID]);
 }
 
+// ---- What a model and a store can say ----
+static NSPersistentContainer *uniqueStore(NSManagedObjectContext **first) {
+  NSManagedObjectModel *model = people();
+  model.entities.firstObject.uniquenessConstraints = @[@[@"name"]];
+  NSPersistentContainer *c = openStore(model, newURL(), NULL);
+  *first = c.viewContext;
+  NSManagedObject *ann = add(*first, @"Person", @"Ann");
+  [ann setValue:@30 forKey:@"age"];
+  [ann setValue:@"Oslo" forKey:@"city"];
+  EXPECT([*first save:NULL]);
+  return c;
+}
+static NSManagedObject *only(NSManagedObjectContext *ctx) {
+  NSArray *all = [ctx executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Person"] error:NULL];
+  EXPECT(all.count == 1);
+  return all.firstObject;
+}
+static void constraints(void) {
+  NSManagedObjectContext *ctx;
+  NSPersistentContainer *c = uniqueStore(&ctx);
+  NSManagedObject *twin = add(ctx, @"Person", @"Ann");
+  [twin setValue:@31 forKey:@"age"];
+  NSError *error;
+  EXPECT(![ctx save:&error] && error.code == NSManagedObjectConstraintMergeError);
+  NSConstraintConflict *conflict = [error.userInfo[NSPersistentStoreSaveConflictsErrorKey] firstObject];
+  EXPECT([conflict.constraint isEqual:@[@"name"]] && conflict.conflictingObjects.firstObject == twin && conflict.databaseObject);
+  ctx.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy;
+  EXPECT([ctx save:&error]);
+  EXPECT([[only(ctx) valueForKey:@"age"] isEqual:@31]);
+
+  ctx.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy;
+  [add(ctx, @"Person", @"Ann") setValue:@32 forKey:@"age"];
+  EXPECT([ctx save:&error] && [[only(ctx) valueForKey:@"age"] isEqual:@31]);
+  // Two new ones, and one that is changed into another.
+  ctx.mergePolicy = NSErrorMergePolicy;
+  NSManagedObject *a = add(ctx, @"Person", @"Bob"), *b = add(ctx, @"Person", @"Bob");
+  EXPECT(![ctx save:&error] && error.code == NSManagedObjectConstraintMergeError);
+  [b setValue:@"Cid" forKey:@"name"];
+  EXPECT([ctx save:&error]);
+  [b setValue:@"Bob" forKey:@"name"];
+  EXPECT(![ctx save:&error]);
+  [ctx deleteObject:a];
+  EXPECT([ctx save:&error] && count(ctx, @"Person") == 2);
+  // Any number may have no value.
+  c = nil;
+  NSManagedObjectModel *model = people();
+  model.entities.firstObject.uniquenessConstraints = @[@[@"city"]];
+  c = openStore(model, newURL(), NULL);
+  add(c.viewContext, @"Person", @"Ann");
+  add(c.viewContext, @"Person", @"Bob");
+  EXPECT([c.viewContext save:NULL] && count(c.viewContext, @"Person") == 2);
+  // A batch.
+  NSBatchInsertRequest *insert = [[NSBatchInsertRequest alloc] initWithEntityName:@"Person"
+      objects:@[@{@"name":@"Dan", @"city":@"Oslo"}, @{@"name":@"Eve", @"city":@"Oslo"}]];
+  EXPECT(![c.viewContext executeRequest:insert error:&error] && error);
+  c.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy;
+  EXPECT([c.viewContext executeRequest:insert error:&error] && count(c.viewContext, @"Person") == 3);
+}
+
+static NSManagedObjectModel *shapes(void) {
+  NSEntityDescription *shape = entityNamed(@"Shape", @[column(@"name", NSStringAttributeType, nil)]);
+  NSEntityDescription *circle = entityNamed(@"Circle", @[column(@"radius", NSDoubleAttributeType, @1)]);
+  shape.abstract = YES;
+  shape.subentities = @[circle];
+  return modelWith(@[shape, circle]);
+}
+static void inheritance(void) {
+  NSPersistentContainer *c = openStore(shapes(), newURL(), NULL);
+  NSManagedObjectContext *ctx = c.viewContext;
+  NSManagedObject *o = add(ctx, @"Circle", @"unit");
+  EXPECT([o.entity isKindOfEntity:c.managedObjectModel.entitiesByName[@"Shape"]] && o.entity.superentity.isAbstract);
+  EXPECT([ctx save:NULL] && count(ctx, @"Shape") == 1);
+  NSFetchRequest *exact = [NSFetchRequest fetchRequestWithEntityName:@"Shape"];
+  exact.includesSubentities = NO;
+  EXPECT([ctx countForFetchRequest:exact error:NULL] == 0);
+  exact.includesSubentities = YES;
+  EXPECT([[[ctx executeFetchRequest:exact error:NULL].firstObject valueForKey:@"radius"] isEqual:@1]);
+}
+
+static void validation(void) {
+  NSManagedObjectModel *model = people();
+  NSPropertyDescription *age = model.entities.firstObject.propertiesByName[@"age"];
+  [age setValidationPredicates:@[[NSPredicate predicateWithFormat:@"SELF >= 0"], [NSPredicate predicateWithFormat:@"SELF <= 150"]]
+        withValidationWarnings:@[@(NSValidationNumberTooSmallError), @(NSValidationNumberTooLargeError)]];
+  NSManagedObjectContext *ctx = openStore(model, newURL(), NULL).viewContext;
+  NSManagedObject *old = add(ctx, @"Person", @"Old");
+  [old setValue:@200 forKey:@"age"];
+  NSError *error;
+  EXPECT(![ctx save:&error] && error.code == NSValidationNumberTooLargeError);
+  EXPECT([error.userInfo[NSValidationKeyErrorKey] isEqual:@"age"] && error.userInfo[NSValidationObjectErrorKey] == old);
+  [add(ctx, @"Person", @"Young") setValue:@-1 forKey:@"age"];
+  EXPECT(![ctx save:&error] && error.code == NSValidationMultipleErrorsError && [error.userInfo[NSDetailedErrorsKey] count] == 2);
+  [ctx rollback];
+  EXPECT(!ctx.hasChanges && [ctx save:NULL]);
+}
+
+static void transformed(void) {
+  NSAttributeDescription *tags = column(@"tags", NSTransformableAttributeType, nil);
+  NSManagedObjectModel *model = modelWith(@[entityNamed(@"Item", @[column(@"name", NSStringAttributeType, nil), tags])]);
+  NSURL *url = newURL();
+  @autoreleasepool {
+    NSManagedObjectContext *ctx = openStore(model, url, NULL).viewContext;
+    [add(ctx, @"Item", @"one") setValue:@{@"color":@"red", @"sizes":@[@1, @2]} forKey:@"tags"];
+    EXPECT([ctx save:NULL]);
+  }
+  NSManagedObjectContext *ctx = openStore(model, url, NULL).viewContext;
+  NSManagedObject *item = [ctx executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Item"] error:NULL].firstObject;
+  EXPECT([[item valueForKey:@"tags"] isEqual:(@{@"color":@"red", @"sizes":@[@1, @2]})]);
+}
+
+static void grouping(void) {
+  NSManagedObjectContext *ctx = openStore(people(), newURL(), NULL).viewContext;
+  int i = 0;
+  for (NSString *city in @[@"Oslo", @"Rome", @"Oslo", @"Oslo", @"Paris"]) {
+    NSManagedObject *o = add(ctx, @"Person", @"P");
+    [o setValue:city forKey:@"city"];
+    [o setValue:@(++i) forKey:@"age"];
+  }
+  EXPECT([ctx save:NULL]);
+  NSExpressionDescription *sum = [NSExpressionDescription new];
+  sum.name = @"total";
+  sum.expression = [NSExpression expressionForFunction:@"sum:" arguments:@[[NSExpression expressionForKeyPath:@"age"]]];
+  sum.expressionResultType = NSInteger64AttributeType;
+  NSFetchRequest *fetch = [NSFetchRequest fetchRequestWithEntityName:@"Person"];
+  fetch.resultType = NSDictionaryResultType;
+  fetch.propertiesToFetch = @[(id)@"city", sum];
+  fetch.propertiesToGroupBy = @[@"city"];
+  fetch.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"city" ascending:YES]];
+  EXPECT(([[ctx executeFetchRequest:fetch error:NULL] isEqual:@[@{@"city":@"Oslo", @"total":@8}, @{@"city":@"Paris", @"total":@5}, @{@"city":@"Rome", @"total":@2}]]));
+  fetch.havingPredicate = [NSPredicate predicateWithFormat:@"total > 4"];
+  EXPECT([ctx executeFetchRequest:fetch error:NULL].count == 2);
+  fetch.havingPredicate = nil;
+  fetch.propertiesToGroupBy = nil;
+  fetch.propertiesToFetch = @[@"city"];
+  EXPECT([ctx executeFetchRequest:fetch error:NULL].count == 5);
+  fetch.returnsDistinctResults = YES;
+  EXPECT([ctx executeFetchRequest:fetch error:NULL].count == 3);
+}
+
+static void migrations(void) {
+  NSURL *url = newURL();
+  @autoreleasepool {
+    NSManagedObjectContext *ctx = openStore(people(), url, NULL).viewContext;
+    [add(ctx, @"Person", @"Ann") setValue:@30 forKey:@"age"];
+    EXPECT([ctx save:NULL]);
+  }
+  // `city` gone, `age` under a new name, one new property with a default and one that is optional.
+  NSAttributeDescription *years = column(@"years", NSInteger64AttributeType, @0), *rank = column(@"rank", NSInteger64AttributeType, @7);
+  years.renamingIdentifier = @"age";
+  rank.optional = NO;
+  NSManagedObjectModel *next = modelWith(@[entityNamed(@"Person", @[column(@"name", NSStringAttributeType, @"?"), years, rank,
+                                                                   column(@"note", NSStringAttributeType, nil)])]);
+  NSError *error;
+  NSManagedObject *ann = only(openStore(next, url, &error).viewContext);
+  EXPECT(!error && [[ann valueForKey:@"years"] isEqual:@30] && [[ann valueForKey:@"rank"] isEqual:@7] && ![ann valueForKey:@"note"]);
+}
+
+static void files(void) {
+  NSURL *url = newURL();
+  NSPersistentContainer *c = openStore(people(), url, NULL);
+  NSManagedObjectContext *ctx = c.viewContext;
+  NSManagedObject *ann = add(ctx, @"Person", @"Ann");
+  EXPECT([ctx save:NULL]);
+  NSURL *uri = ann.objectID.URIRepresentation;
+  NSManagedObjectID *found = [c.persistentStoreCoordinator managedObjectIDForURIRepresentation:uri];
+  EXPECT([found isEqual:ann.objectID] && [ctx existingObjectWithID:found error:NULL] == ann);
+  EXPECT(![c.persistentStoreCoordinator managedObjectIDForURIRepresentation:[NSURL URLWithString:@"x-coredata://other/Person/p1"]]);
+  NSPersistentStore *store = c.persistentStoreCoordinator.persistentStores.firstObject;
+  EXPECT([[NSPersistentStoreCoordinator metadataForPersistentStoreOfType:NSSQLiteStoreType URL:url options:nil error:NULL][NSStoreUUIDKey] isEqual:store.identifier]);
+  EXPECT([c.persistentStoreCoordinator removePersistentStore:store error:NULL] && !c.persistentStoreCoordinator.persistentStores.count);
+  NSError *error;
+  EXPECT(![ctx save:&error] || !ctx.hasChanges);
+  EXPECT([c.persistentStoreCoordinator destroyPersistentStoreAtURL:url withType:NSSQLiteStoreType options:nil error:NULL]);
+  EXPECT(count(openStore(people(), url, NULL).viewContext, @"Person") == 0);
+
+  // Another coordinator's save is told to a store that asks for it.
+  NSURL *shared = newURL();
+  NSPersistentContainer *listening = [NSPersistentContainer persistentContainerWithName:@"Stores" managedObjectModel:people()];
+  NSPersistentStoreDescription *d = [NSPersistentStoreDescription persistentStoreDescriptionWithURL:shared];
+  [d setOption:@YES forKey:NSPersistentStoreRemoteChangeNotificationPostOptionKey];
+  listening.persistentStoreDescriptions = @[d];
+  [listening loadPersistentStoresWithCompletionHandler:^(NSPersistentStoreDescription *x, NSError *e) { EXPECT(!e); }];
+  dispatch_semaphore_t told = dispatch_semaphore_create(0);
+  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSPersistentStoreRemoteChangeNotification
+      object:listening.persistentStoreCoordinator queue:nil usingBlock:^(NSNotification *n) { dispatch_semaphore_signal(told); }];
+  NSPersistentContainer *writer = openStore(people(), shared, NULL);
+  add(writer.viewContext, @"Person", @"Ann");
+  EXPECT([writer.viewContext save:NULL]);
+  EXPECT(dispatch_semaphore_wait(told, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+  EXPECT(count(listening.viewContext, @"Person") == 1);
+  [NSNotificationCenter.defaultCenter removeObserver:token];
+}
+
 int stores(void) {
+  constraints();
+  inheritance();
+  validation();
+  transformed();
+  grouping();
+  migrations();
+  files();
   parallelSaves();
   mergeUnderEdits();
   twoCoordinators();

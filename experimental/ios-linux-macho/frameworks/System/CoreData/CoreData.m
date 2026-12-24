@@ -551,7 +551,7 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
 }
 - (BOOL)destroyPersistentStoreAtURL:(NSURL *)url withType:(NSString *)type options:(NSDictionary *)options error:(NSError **)error {
   if (![type isEqual:NSSQLiteStoreType]) return YES;
-  // As documented, the file stays and is empty of data.
+  // GUESS: a phone may leave an empty file. Adding a store at the URL starts anew either way.
   NSFileManager *files = NSFileManager.defaultManager;
   if (![files fileExistsAtPath:url.path]) return YES;
   for (NSString *suffix in @[@"-wal", @"-shm", @"-journal"]) [files removeItemAtPath:[url.path stringByAppendingString:suffix] error:NULL];
