@@ -258,16 +258,16 @@ final class _ApxListRows: _ApxRowsNode {
       moving!.by = by
       let other = to != m.to
       moving!.to = to
-      if other { UIView.animate(withDuration: 0.2) { self.placeAgain() } } else { placeAgain() }
+      if other { UIView.animate(withDuration: 0.2) { self.putAgain() } } else { putAgain() }
     case .ended:
       guard let m = moving else { return }
       moving = nil; c.isLifted = false
       let from = m.slot.index
       if m.to != from, m.to != from + 1, let f = c.trait(OnMoveTraitKey.self) ?? nil { withAnimation { f(IndexSet(integer: from), m.to) } }
-      UIView.animate(withDuration: 0.2) { self.placeAgain() }
+      UIView.animate(withDuration: 0.2) { self.putAgain() }
     default:
       moving = nil; c.isLifted = false
-      UIView.animate(withDuration: 0.2) { self.placeAgain() }
+      UIView.animate(withDuration: 0.2) { self.putAgain() }
     }
   }
 }

@@ -2,15 +2,7 @@
 // A requirement of ours stands behind `#if !APX_CLIENT` and has exactly ONE default, in the extension of the protocol itself.
 import Foundation
 
-// MARK: Motion/ gives, everybody uses
-extension _ApxNode {
-  /// From where the value is on the screen now to `new`, by the animation of `t`, else at once. `apply` runs on each frame, sets the
-  /// value and calls `sizeChanged` or draws. One run for a (node, key); ends with the node. `settle` waits for all that are not endless.
-  /// Until Motion/ writes it: at once.
-  public final func animate<V: Animatable>(_ key: Int, to new: V, from old: V, _ t: Transaction, apply: @escaping (V) -> Void) { apply(new) }
-  /// Removal: `gone` takes the views away. A node whose transition is an identity calls it at once.
-  public final func leave(_ t: Transaction, gone: @escaping () -> Void) { gone() }
-}
+// MARK: Motion/ gives, everybody uses: `_ApxNode.animate(_:to:from:apply:)` in Motion/Animator.swift for a value that a node draws or lays out by
 
 // MARK: Draw/ gives `_ApxFill`, what a style is at a place, beside its painting (Draw/Paint.swift)
 
@@ -55,10 +47,4 @@ open class _ApxPartNode {
 private final class _ApxPartState: _ApxNode {
   var changed: (() -> Void)?
   override func update() { changed?() }
-}
-
-// MARK: Motion/: gestures
-public final class _ApxGesture<Value> {
-  public var recognizers: [AnyObject] = [], changed: (Value, inout Transaction) -> Void = { _, _ in }, ended: (Value) -> Void = { _ in }, reset: () -> Void = {}
-  public init() {}
 }

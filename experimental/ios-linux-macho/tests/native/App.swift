@@ -445,7 +445,7 @@ struct Buttons: View {
       Button("off", role: .destructive) { withAnimation(.linear(duration: 2)) { off.toggle() } }
       Button("s") { n += 10 }.buttonStyle(Pressed()).environment(\.accent, "=")
       Button("t") { n += 100 }.buttonStyle(Trigger())
-      Button("p") { n = 0 }.buttonStyle(.borderedProminent).foregroundStyle(.red)
+      Button("p") { n = 0 }.buttonStyle(.borderedProminent).foregroundStyle(.red).padding(.leading, off ? 4 : 0)
     }
   }
 }
@@ -453,8 +453,8 @@ func buttons() {
   let w = _ApxTestWindow(Buttons())
   expect(w.texts, ["n 0", "off", "=", "s", "t", "twice", "p"])
   w.tap("n 0"); w.tap("s"); w.tap("t"); w.tap("twice"); expect(w.texts[0], "n 311")
-  w.tap("off"); expect(w.animations, [2]); w.tap("n 311"); expect(w.texts[0], "n 311", "disabled")
-  w.tap("off"); w.tap("n 311"); expect(w.texts[0], "n 312")
+  w.tap("off"); w.wait(1.9); expect(w.isMoving, true, "for 2 s"); w.wait(0.2); expect(w.isMoving, false); w.tap("n 311"); expect(w.texts[0], "n 311", "disabled")
+  w.tap("off"); w.tap("n 311"); expect(w.texts[0], "n 312"); w.close()
 }
 func texts() {
   func screen(_ v: some View, _ change: (inout EnvironmentValues) -> Void = { _ in }) -> [String] { var e = EnvironmentValues(); change(&e); return _ApxTestWindow(v, e).screen }
@@ -530,6 +530,8 @@ func lazyPlaces() {
       ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
       ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces),
+      ("curves", curves), ("animation", animation), ("completion", completion), ("animated values", animatedValues), ("transitions", transitions), ("matched", matched),
+      ("phases", phases), ("keyframes", keyframes),
     ] + layoutTests
     let only = CommandLine.arguments.dropFirst()
     for (name, f) in all where only.isEmpty || only.contains(name) {

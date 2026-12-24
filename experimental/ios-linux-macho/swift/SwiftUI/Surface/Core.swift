@@ -13,10 +13,6 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension Transition {
-    public func combined<T>(with: T) -> some Transition where T: Transition { _apxGap("Transition.combined"); return self }
-    public func animation(_ animation: Animation?) -> some Transition { _apxGap("Transition.animation"); return self }
-}
 extension CommandMenu {
     @_disfavoredOverload public init<T>(_ title: T, @ViewBuilder content: () -> Content) where T: StringProtocol { self.content = content(); _apxGap("CommandMenu.init(title:)") }
 }
@@ -26,20 +22,6 @@ extension CommandGroup {
 extension PreferenceKey where Self.Value: Equatable {
 }
 extension EnvironmentKey where Self.Value: Equatable {
-}
-extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
-    public func accessibilityHint(_ title: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityHint"); return self }
-    @_disfavoredOverload public func accessibilityHint<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityHint"); return self }
-    @_disfavoredOverload public func accessibilityLabel<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityLabel"); return self }
-    public func accessibilityValue(_ title: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityValue"); return self }
-    @_disfavoredOverload public func accessibilityValue<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityValue"); return self }
-    public func accessibilityAction(named: LocalizedStringKey, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    public func accessibilityAction(named: Text, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    @_disfavoredOverload public func accessibilityAction<T>(named: T, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    public func accessibilityAction(_ accessibilityActionKind: AccessibilityActionKind, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    public func accessibilityAddTraits(_ accessibilityTraits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAddTraits"); return self }
-    public func accessibilityIdentifier(_ name: String) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityIdentifier"); return self }
-    public func accessibilityInputLabels(_ value: [LocalizedStringKey]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityInputLabels"); return self }
 }
 extension CustomHoverEffect where Self == HighlightHoverEffect {
     public static var highlight: HighlightHoverEffect { _apxGap("CustomHoverEffect.highlight"); return HighlightHoverEffect() }

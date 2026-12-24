@@ -232,7 +232,7 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     }
     arranged(r)
   }
-  func placeAgain() { if let r = frame, total != nil { put(r) } }
+  func putAgain() { if let r = frame, total != nil { put(r) } }
   /// A line that is being moved, or makes room for one.
   func aside(_ s: _ApxSlot) -> CGFloat { 0 }
   func scrolled() {

@@ -342,41 +342,6 @@ struct _ApxFlip: ViewModifier {
   @Environment(\.layoutDirection) private var direction
   func body(content: Content) -> some View { content.scaleEffect(x: isOn && direction == .rightToLeft ? -1 : 1, y: 1) }
 }
-@frozen public struct _ContentShapeModifier<ContentShape: Shape>: ViewModifier { // LAYOUT: probed
-  public typealias Body = Never
-  public var shape: ContentShape
-  public var eoFill: Bool
-  @inlinable public init(shape: ContentShape, eoFill: Bool = false) { self.shape = shape; self.eoFill = eoFill }
-  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEffect.make(m, c, old, cx) { w, m in
-      w.ui.isTouched = true
-      w.ui.limit = { [unowned w] p in m.shape.drawn(in: w.ui.bounds, at: w).path.cg.contains(p, using: m.eoFill ? .evenOdd : .winding) }
-    }
-  }
-}
-@frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier {  // LAYOUT: probed
-  public typealias Body = Never
-  public var shape: ContentShape
-  public var eoFill: Bool
-  public var kind: ContentShapeKinds
-  init(shape: ContentShape, eoFill: Bool, kind: ContentShapeKinds) { self.shape = shape; self.eoFill = eoFill; self.kind = kind }
-  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    // The others say how something looks that is not there: a lifted preview, a pointer.
-    if !m.kind.subtracting([.interaction, .hoverEffect]).isEmpty { _apxGap("contentShape(_:_:) for a preview or accessibility") }
-    if !m.kind.contains(.interaction) { return C._apxNode(c, old, cx) }
-    return _ContentShapeModifier._apxNode(_ContentShapeModifier(shape: m.shape, eoFill: m.eoFill), c, old, cx)
-  }
-}
-public struct ContentShapeKinds: OptionSet, Sendable {
-  public let rawValue: Int
-  public init(rawValue: Int) { self.rawValue = rawValue }
-  public static let interaction = ContentShapeKinds(rawValue: 1)
-  public static let dragPreview = ContentShapeKinds(rawValue: 2)
-  public static let contextMenuPreview = ContentShapeKinds(rawValue: 4)
-  public static let hoverEffect = ContentShapeKinds(rawValue: 8)
-  public static let accessibility = ContentShapeKinds(rawValue: 16)
-}
-
 extension View {
   @inlinable nonisolated public func opacity(_ opacity: Double) -> some View { modifier(_OpacityEffect(opacity: opacity)) }
   @inlinable nonisolated public func hidden() -> some View { modifier(_HiddenModifier()) }
@@ -412,7 +377,5 @@ extension View {
   @inlinable nonisolated public func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View { clipShape(RoundedRectangle(cornerRadius: radius), style: FillStyle(antialiased: antialiased)) }
   @inlinable nonisolated public func mask<Mask: View>(_ mask: Mask) -> some View { modifier(_MaskEffect(mask: mask)) }
   @inlinable nonisolated public func mask<Mask: View>(alignment: Alignment = .center, @ViewBuilder _ mask: () -> Mask) -> some View { modifier(_MaskAlignmentEffect(alignment: alignment, mask: mask)) }
-  @inlinable nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View { modifier(_ContentShapeModifier(shape: shape, eoFill: eoFill)) }
-  nonisolated public func contentShape<S: Shape>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View { modifier(_ContentShapeKindModifier(shape: shape, eoFill: eoFill, kind: kind)) }
 }
 #endif

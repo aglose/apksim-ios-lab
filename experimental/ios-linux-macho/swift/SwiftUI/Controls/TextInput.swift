@@ -155,8 +155,6 @@ extension TextSelectability where Self == EnabledTextSelectability { @_alwaysEmi
 extension TextSelectability where Self == DisabledTextSelectability { @_alwaysEmitIntoClient public static var disabled: DisabledTextSelectability { DisabledTextSelectability() } }
 
 extension EnvironmentValues {
-  private enum Selectable: EnvironmentKey { static var defaultValue: Bool { false } }
-  var textSelectable: Bool { get { self[Selectable.self] } set { self[Selectable.self] = newValue } }
   private enum Border {}
   private enum Content {}
   private enum Keyboard {}
@@ -187,7 +185,6 @@ extension View {
   nonisolated public func submitLabel(_ submitLabel: SubmitLabel) -> some View { environment(\.returnKey, submitLabel.key) }
   nonisolated public func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View { modifier(_ApxSubmitModifier(triggers: triggers, action: action)) }
   nonisolated public func submitScope(_ isBlocking: Bool = true) -> some View { transformEnvironment(\.submits) { if isBlocking { $0 = nil } } }
-  nonisolated public func textSelection<S: TextSelectability>(_ selectability: S) -> some View { modifier(_ApxCopyModifier()).environment(\.textSelectable, S.allowsSelection) }
 }
 
 // MARK: onSubmit
@@ -243,7 +240,7 @@ struct _ApxFieldState {
     var e = e
     e.foregroundStyles = [AnyShapeStyle(Color(uiColor: .placeholderText))]
     let all = NSMutableAttributedString()
-    for r in (prompt ?? Text(verbatim: title)).shown(e) { all.append(r.attributed) }
+    for r in (prompt ?? Text(verbatim: title)).shown(e) { all.append(r.attributed(e)) }
     return all
   }
 }
@@ -286,7 +283,7 @@ final class _ApxLineFieldNode: _ApxLeaf<_ApxTextInput>, _ApxFieldNode {
     let e = context.environment, t = traits(e), l = _ApxTextLook(e)
     ui.keyboardType = t.0; ui.autocapitalizationType = t.1; ui.autocorrectionType = t.2; ui.returnKeyType = t.3; ui.textContentType = t.4 ?? UITextContentType(rawValue: "")
     if ui.isSecureTextEntry != editor.isSecure { ui.isSecureTextEntry = editor.isSecure }
-    if ui.font != l.font.uiFont { ui.font = l.font.uiFont; sizeChanged() }
+    if ui.font != l.uiFont { ui.font = l.uiFont; sizeChanged() }
     ui.textColor = l.fill.uiColor; ui.tintColor = e.tintColorNow; ui.textAlignment = alignment(e)
     let border: UITextField.BorderStyle = e.hasFieldBorder ? .roundedRect : .none
     if ui.borderStyle != border { ui.borderStyle = border; sizeChanged() }
@@ -353,7 +350,7 @@ class _ApxTallFieldNode: _ApxLeaf<_ApxTextArea>, _ApxFieldNode {
   func setUp() {
     let e = context.environment, t = traits(e), l = _ApxTextLook(e)
     ui.keyboardType = t.0; ui.autocapitalizationType = t.1; ui.autocorrectionType = t.2; ui.returnKeyType = t.3; ui.textContentType = t.4 ?? UITextContentType(rawValue: "")
-    if ui.font != l.font.uiFont { ui.font = l.font.uiFont; sizeChanged() }
+    if ui.font != l.uiFont { ui.font = l.uiFont; sizeChanged() }
     ui.textColor = l.fill.uiColor; ui.tintColor = e.tintColorNow; ui.textAlignment = alignment(e)
     ui.isEditable = e.isEnabled
     ui.hint.attributedText = editor.placeholder(e)

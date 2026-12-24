@@ -42,33 +42,50 @@ final class _ApxUIKit: _ApxHostPlatform {
     }
   }
   func inWindow(_ v: UIView, _ r: CGRect) -> CGRect { v.window == nil ? r : v.convert(r, to: nil) }
-  func animate(_ a: Animation, _ body: () -> Void) {
-    withoutActuallyEscaping(body) { b in
-      UIView.animate(withDuration: a.duration, delay: a.delay, options: a.options, animations: { b() }, completion: nil)
-    }
-  }
   func still(_ body: () -> Void) { withoutActuallyEscaping(body) { b in UIView.performWithoutAnimation { b() } } }
 }
-extension Animation {
-  var options: UIView.AnimationOptions {
-    var o: UIView.AnimationOptions
-    switch curve {
-    case .linear: o = .curveLinear
-    case .easeIn: o = .curveEaseIn
-    case .easeOut: o = .curveEaseOut
-    case .easeInOut: o = []
-    }
-    o.insert(.allowUserInteraction); o.insert(.beginFromCurrentState)
-    if repeats { o.insert(.repeat) }
-    if reverses { o.insert(.autoreverse) }
-    return o
+/// The kit's display link, which runs on the runner's clock: a frame of ours is in the picture that is made for it.
+/// `settle` does not wait for what `f` changes: a frame of something that has no end.
+func _apxEndlessly(_ f: () -> Void) { changeEndlessly(1); f(); changeEndlessly(-1) }
+@_silgen_name("ApxCAEndless") private func changeEndlessly(_ by: Int32)
+private final class Frames: NSObject {
+  static let shared = Frames()
+  private var link: CADisplayLink?, finite = false
+  func run(_ on: Bool, _ finite: Bool) {
+    guard on else { link?.invalidate(); link = nil; return }
+    if link == nil { link = CADisplayLink(target: self, selector: #selector(frame)); link!.add(to: .main, forMode: .common); self.finite = false }
+    // `settle` waits for a link that says of itself that it comes to an end.
+    if finite != self.finite { self.finite = finite; link!.setValue(finite, forKey: "apxFinite") }
+  }
+  @objc private func frame(_ l: CADisplayLink) { if finite { _ApxAnimator.shared.tick(l.timestamp) } else { _apxEndlessly { _ApxAnimator.shared.tick(l.timestamp) } } }
+}
+/// One call, in `s` seconds, unless what is returned is let go before.
+func _apxTimer(_ s: Double, _ f: @escaping () -> Void) -> AnyObject { Alarm(s, f) }
+private final class Alarm {
+  private var timer: Timer?
+  init(_ s: Double, _ f: @escaping () -> Void) { timer = Timer(timeInterval: s, repeats: false) { _ in f() }; RunLoop.main.add(timer!, forMode: .common) }
+  deinit { timer?.invalidate() }
+}
+func _apxFrames(_ on: Bool, _ finite: Bool) { Frames.shared.run(on, finite) }
+
+/// Not seen itself, and no obstacle for a touch: what is in it takes those that hit it, also outside of its bounds.
+class _ApxBox: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if isHidden || alpha < 0.01 || !isUserInteractionEnabled { return nil }
+    for v in subviews.reversed() { if let h = v.hitTest(convert(point, to: v), with: event) { return h } }
+    return nil
+  }
+  func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) {
+    let a = CGPoint(x: (anchor.x - 0.5) * r.width * CGFloat(1 - s), y: (anchor.y - 0.5) * r.height * CGFloat(1 - s))
+    bounds.size = r.size; center = CGPoint(x: r.midX + a.x, y: r.midY + a.y); alpha = CGFloat(o)
+    transform = s == 1 ? .identity : CGAffineTransform(scaleX: CGFloat(s), y: CGFloat(s))
   }
 }
-
 final class _ApxLabel: _ApxLeaf<UILabel> {
   init(_ cx: _ApxContext) { super.init(_ApxTextLabel(), cx) }
   /// In one line, once it has been asked: most of what a stack proposes is wider.
   private var whole: CGSize?
+  override var sizeIsFixed: Bool { true }
   func changed() { whole = nil; sizeChanged() }
   override func measure(_ p: ProposedViewSize) -> CGSize {
     if let whole, (p.width ?? .infinity) >= whole.width, (p.height ?? .infinity) >= whole.height { return whole }

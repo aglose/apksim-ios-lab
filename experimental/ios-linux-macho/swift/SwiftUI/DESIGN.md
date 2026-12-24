@@ -117,7 +117,7 @@ Rules inside it, each with the reason found on the way:
 5. **A modifier of several views is one of each** (`Group { a; b }.padding()`): a wrapper around each element. Changes go up through `above`, that is through the wrapper if there is one.
 6. **Views are given to the nearest view above** (`drawn`, `collect`), only where they changed.
 
-**One turn:** bodies, outermost first → layout → views (both in `UIView.animate` if the transaction has an animation) → actions in order (`onDisappear`, `onAppear`, `onChange`, preferences, `task`, presentations). What they write is another round,
+**One turn:** bodies, outermost first → layout → views (what the transaction animates starts from what is on the screen) → actions in order (`onDisappear`, `onAppear`, `onChange`, preferences, `task`, presentations). What they write is another round,
 at most 10, then a gap line and the next turn.
 
 **When a turn runs.** A change calls `enqueue`; from another thread it goes to the main one. The runner calls `ApxCABeforeCommit` ahead of each commit of the layers
@@ -136,8 +136,8 @@ noted there. Not watched: `transformEnvironment` closures and the methods of an 
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
 What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
 
-**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
-`_apxPart` for scenes, toolbars, commands and tabs, `_apxGesture`. Those that nothing uses yet will change when something does.
+**`Core/Seams.swift`:** `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
+`_apxPart` for scenes, toolbars, commands and tabs. Those that nothing uses yet will change when something does.
 
 ## 5. What each part becomes
 
@@ -156,7 +156,11 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
 - **Lists:** `List` and `Form` are a `UITableView`, whose cells hold a host made on first sight and kept by id. Lazy stacks make rows around what is visible. `ScrollView` is a `UIScrollView`.
 - **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller with a tree of its own, which the container's node names in `trees` and gives its environment at every update. What a page says of its bars, title and sheet goes up as preferences, which its controller reads after each update. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
 - **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once. A style is a value in the environment that gets the parts of the control (`Controls/Styling.swift`). Menus and pickers read their choices from nodes that are never shown.
-- **Motion:** `UIView.animate` for frames, opacity, colours; a display link for what only Swift can interpolate (`Animatable`). Transitions are an effect at 0 and 1; a removed node leaves the screen at the end. Gestures are recognizers on the element's view.
+- **Motion:** one animator for all (`Motion/Animator.swift`), ticked by a display link ahead of each frame; `UIView.animate` is not used, since only we know `CustomAnimation`, merging springs and completions. A node calls
+  `animate(key, to:, from:, apply:)` for a value of its own; frames, `Animatable` modifiers, layouts and views do so in Core. A run holds the new value and what of each change is still missing, so overlapping changes add up without a jump.
+  A layout decides on the goal at once (`goal`), what moves is the frame shown (`framed(_:)`). A node that is taken out stays with its parent as a ghost until its transition is over. `settle` waits for all but endless ones.
+  Gestures are machines fed with fingers (`Motion/Gestures.swift`), which know nothing of the kit; one recognizer for each modifier runs one and leaves the choice between several to the kit, with scroll views and controls (`Motion/Recognizer.swift`).
+  A tentative word (a long press that is not over yet, `onPressingChanged`) is said at once, the others when the kit lets the recognizer begin. Accessibility goes to a view around the content (`Motion/Accessibility.swift`). Drag and drop is ours, within the app only.
 - **Hosting:** `UIHostingController` is a generic class that apps subclass. A representable is a leaf whose view the app makes; the coordinator lives in the node; `dismantleUIView` runs in `end()`.
 - **Combine** is its own module from the documentation. **Observation** is the open one, built already.
 
@@ -196,7 +200,7 @@ kernel without the runner.
 | **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
 | **1, done but for a few types** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from both prints the same types as the one built here. Some 15 frozen types that no line of it shows are still a guess (`grep -rn 'LAYOUT: guess'`: `GraphicsContext`, `Anchor`, `StrokeShapeView`, `GridLayout` and others), as is what it does not reach since SwiftUI lacks a type that it names | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
-| **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |
+| **3** | shapes, styles, gestures, animation, transitions, `Canvas`. Of these gestures, animation and transitions are done | `Layouts`, `Feed`; `CheckUIMotion`, `tests/native/run.sh` |
 | **4** | `NavigationStack` with a path, tabs, swipe actions, all pickers, `Grid`, `Gauge` | `Todo`; 1000 rows, a change of the parent under 200 ms in emulation |
 | **5** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | |
 

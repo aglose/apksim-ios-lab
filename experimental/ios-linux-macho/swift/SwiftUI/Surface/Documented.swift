@@ -12,7 +12,6 @@ import UniformTypeIdentifiers
 // MARK: Structure
 
 extension View {
-    nonisolated public func userActivity(_ activityType: String, isActive: Bool = true, _ update: @escaping (NSUserActivity) -> Void) -> some View { _apxGap("View.userActivity"); return self }
     nonisolated public func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { _apxGap("View.handlesExternalEvents"); return self }
 }
 extension DynamicViewContent {
@@ -98,66 +97,6 @@ extension TabViewStyle where Self == PageTabViewStyle { @_alwaysEmitIntoClient p
 extension IndexViewStyle where Self == PageIndexViewStyle { @_alwaysEmitIntoClient public static func page(backgroundDisplayMode: PageIndexViewStyle.BackgroundDisplayMode) -> PageIndexViewStyle { PageIndexViewStyle(backgroundDisplayMode: backgroundDisplayMode) } }
 
 // MARK: Motion, gestures, accessibility
-
-extension View {
-    nonisolated public func animation(_ animation: Animation?) -> some View { _apxGap("View.animation without a value"); return self }
-    nonisolated public func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View { modifier(_TransactionModifier(transform: transform)) }
-    nonisolated public func geometryGroup() -> some View { _apxGap("View.geometryGroup"); return self }
-    nonisolated public func onHover(perform action: @escaping (Bool) -> Void) -> some View { modifier(_HoverRegionModifier(action)) }
-    nonisolated public func onDrop(of supportedContentTypes: [UTType], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider]) -> Bool) -> some View { _apxGap("View.onDrop"); return self }
-    nonisolated public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, perform action: @escaping () -> Void, onPressingChanged: ((Bool) -> Void)? = nil) -> some View {
-        onLongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance, pressing: onPressingChanged, perform: action)
-    }
-    nonisolated public func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
-    nonisolated public func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
-    nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { _apxGap("View.accessibilityRemoveTraits"); return self }
-    nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
-    nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
-    nonisolated public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View { _apxGap("View.accessibilityAdjustableAction"); return self }
-    nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> some View { _apxGap("View.accessibilitySortPriority"); return self }
-    nonisolated public func accessibilityInputLabels(_ inputLabels: [LocalizedStringKey]) -> some View { _apxGap("View.accessibilityInputLabels"); return self }
-    nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> some View { _apxGap("View.accessibilityHeading"); return self }
-}
-/// The springs by how long they seem to last and how much they bounce, with what the documentation of `Spring` says of the two and the others:
-/// the response is the duration, the damping is 1 - bounce, or 1 / (1 + bounce) where it is negative.
-extension Animation {
-    @_disfavoredOverload public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { spring(response: duration, dampingFraction: bounce < 0 ? 1 / (1 + bounce) : 1 - bounce, blendDuration: blendDuration) }
-    public static var spring: Animation { spring(duration: 0.5, bounce: 0) }
-    public static var interactiveSpring: Animation { interactiveSpring() }
-    public static func smooth(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration: duration, bounce: extraBounce) }
-    public static var smooth: Animation { smooth() }
-    public static func snappy(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration: duration, bounce: 0.15 + extraBounce) }
-    public static var snappy: Animation { snappy() }
-    public static func bouncy(duration: Double = 0.5, extraBounce: Double = 0) -> Animation { spring(duration: duration, bounce: 0.3 + extraBounce) }
-    public static var bouncy: Animation { bouncy() }
-    public static func interpolatingSpring(mass: Double = 1, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation { spring(response: 2 * .pi / (stiffness / mass).squareRoot(), dampingFraction: damping / (2 * (stiffness * mass).squareRoot())) }
-    public static func timingCurve(_ p1x: Double, _ p1y: Double, _ p2x: Double, _ p2y: Double, duration: Double = 0.35) -> Animation { _apxGap("Animation.timingCurve"); return easeInOut(duration: duration) }
-    public func repeatCount(_ repeatCount: Int, autoreverses: Bool = true) -> Animation { _apxGap("Animation.repeatCount"); return self }
-}
-extension SpatialTapGesture { public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { self.count = count; self.coordinateSpace = coordinateSpace.coordinateSpace } }
-extension TimelineSchedule where Self == PeriodicTimelineSchedule { @_alwaysEmitIntoClient public static func periodic(from startDate: Date, by interval: TimeInterval) -> PeriodicTimelineSchedule { PeriodicTimelineSchedule(from: startDate, by: interval) } }
-extension Gesture {
-    public func updating<S>(_ state: GestureState<S>, body: @escaping (Value, inout S, inout Transaction) -> Void) -> GestureStateGesture<Self, S> { GestureStateGesture(base: self, state: state, body: body) }
-    public func simultaneously<G: Gesture>(with other: G) -> SimultaneousGesture<Self, G> { SimultaneousGesture(self, other) }
-    public func sequenced<G: Gesture>(before other: G) -> SequenceGesture<Self, G> { SequenceGesture(self, other) }
-    public func exclusively<G: Gesture>(before other: G) -> ExclusiveGesture<Self, G> { ExclusiveGesture(self, other) }
-    public func map<T>(_ body: @escaping (Value) -> T) -> _MapGesture<Self, T> { _MapGesture(content: self, map: body) }
-}
-public enum AccessibilityAdjustmentDirection: Hashable, Sendable { case increment, decrement }
-public enum AccessibilityHeadingLevel: UInt { case unspecified, h1, h2, h3, h4, h5, h6 }
-extension SensoryFeedback {
-    public static func impact(weight: Weight = .medium, intensity: Double = 1) -> SensoryFeedback { SensoryFeedback(_apx: _ApxToken("impact", weight, intensity)) }
-    public static func impact(flexibility: Flexibility, intensity: Double = 1) -> SensoryFeedback { SensoryFeedback(_apx: _ApxToken("impact", flexibility, intensity)) }
-}
-extension AnyTransition {
-    public static func move(edge: Edge) -> AnyTransition { AnyTransition(_apx: _ApxToken("move", edge)) }
-    public static func push(from edge: Edge) -> AnyTransition { AnyTransition(_apx: _ApxToken("push", edge)) }
-    public static func offset(_ offset: CGSize) -> AnyTransition { AnyTransition(_apx: _ApxToken("offset", offset.width, offset.height)) }
-    public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> AnyTransition { AnyTransition(_apx: _ApxToken("offset", x, y)) }
-    public static func asymmetric(insertion: AnyTransition, removal: AnyTransition) -> AnyTransition { AnyTransition(_apx: _ApxToken("asymmetric", insertion, removal)) }
-    public static func modifier<E: ViewModifier>(active: E, identity: E) -> AnyTransition { AnyTransition(_apx: _ApxToken("modifier", active, identity)) }
-    public func animation(_ animation: Animation?) -> AnyTransition { AnyTransition(_apx: _ApxToken("animation", self, animation as Any)) }
-}
 
 // MARK: Previews, which nothing shows here
 

@@ -80,12 +80,21 @@ static BOOL has(UIView *v, Class recognizer) {
   }
   return NO;
 }
+@interface UIGestureRecognizer (ApxSwiftUI)
+- (BOOL)_apxIsTap;  // SwiftUI's one kind for all gestures says it
+@end
+static BOOL hasSwiftUITap(UIView *v) {
+  for (UIGestureRecognizer *g in v->_gestureRecognizers) {
+    if (g.enabled && [g respondsToSelector:@selector(_apxIsTap)] && [g _apxIsTap]) return YES;
+  }
+  return NO;
+}
 static BOOL clickable(UIView *v) {
   if (!v.userInteractionEnabled) return NO;
   if ([v isKindOfClass:[UIControl class]]) return ((UIControl *)v).enabled;
   if ([v isKindOfClass:[UITableViewCell class]] || [v isKindOfClass:[UICollectionViewCell class]]) return YES;
   if (v.accessibilityTraits & (UIAccessibilityTraitButton | UIAccessibilityTraitLink)) return YES;
-  return has(v, [UITapGestureRecognizer class]);
+  return has(v, [UITapGestureRecognizer class]) || hasSwiftUITap(v);
 }
 static BOOL longClickable(UIView *v) {
   return v.userInteractionEnabled && has(v, [UILongPressGestureRecognizer class]);

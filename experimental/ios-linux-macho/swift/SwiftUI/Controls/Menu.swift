@@ -217,34 +217,6 @@ final class _ApxContextMenuWrapper: _ApxWrapper {
     interaction = i; area.addInteraction(i.interaction)
   }
 }
-/// `textSelection`: a long press on a text offers to copy all of it, as on an iPhone, where a Text cannot be selected in part.
-struct _ApxCopyModifier: ViewModifier {
-  typealias Body = Never
-  static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<Self, _ApxCopyWrapper>.make(m, c, old, cx, new: { _ApxCopyWrapper($0, $1) }, tune: { _, _ in })
-  }
-}
-final class _ApxCopyWrapper: _ApxWrapper {
-  private var interaction: _ApxMenuInteraction?, open: _ApxMenuTree?
-  private let area = UIView()
-  override var view: _ApxView? { area }
-  override init(_ e: _ApxNode, _ cx: _ApxContext) {
-    super.init(e, cx)
-    let i = _ApxMenuInteraction { [weak self] in
-      guard let self, self.isAlive, let i = self.interaction, let t = self.text(self.inside, i.at) else { return nil }
-      let words = _apxTitle(t)
-      self.open = words.isEmpty ? nil : _ApxMenuTree({ [_ApxAction(title: "Copy") { UIPasteboard.general.string = words }] }, self)
-      return self.open
-    }
-    interaction = i; area.addInteraction(i.interaction)
-  }
-  private func text(_ n: _ApxNode, _ p: CGPoint) -> _ApxNode? {
-    if let l = n as? _ApxLabel { return n.context.environment.textSelectable && l.ui.isDescendant(of: area) && l.ui.convert(l.ui.bounds, to: area).contains(p) ? n : nil }
-    if let w = n as? _ApxWrapper { return text(w.inside, p) }
-    for c in n.children { if let t = text(c, p) { return t } }
-    return nil
-  }
-}
 extension View {
   nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some View { modifier(_ApxContextMenuModifier<M, EmptyView>(items: menuItems(), preview: nil)) }
   nonisolated public func contextMenu<M: View, P: View>(@ViewBuilder menuItems: () -> M, @ViewBuilder preview: () -> P) -> some View { modifier(_ApxContextMenuModifier(items: menuItems(), preview: preview())) }

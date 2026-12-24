@@ -23,7 +23,7 @@ public struct GridRow<Content: View>: View {
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let was = old as? _ApxGridRowNode, n = was ?? _ApxGridRowNode(cx)
     n.context = cx
-    if n.row.alignment != v.alignment { n.row = _ApxGridRow(v.alignment); n.children.first.map { ($0 as? _ApxEachNode<_ApxGridRow, _ApxTraitWrapper<_ApxGridRowKey>>)?.modifier = n.row } }
+    if n.row.alignment != v.alignment { n.row = _ApxGridRow(v.alignment) }
     n.only(v.content.modifier(_ApxGridRowModifier(row: n.row)), cx); return n
   }
 }

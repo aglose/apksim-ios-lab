@@ -46,41 +46,6 @@ extension Animatable where AnimatableData == EmptyAnimatableData {
 extension Animatable where Self: VectorArithmetic {
 }
 
-public protocol Transition {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func body(content: Content, phase: TransitionPhase) -> Body
-    static var properties: TransitionProperties { get }
-    typealias Content = PlaceholderContentView<Self>
-}
-
-extension Transition {
-    public static var properties: TransitionProperties { TransitionProperties() }
-}
-
-public protocol Gesture {
-    associatedtype Value
-    associatedtype Body: Gesture
-    @MainActor(unsafe) var body: Body { get }
-    #if !APX_CLIENT
-    static func _apxGesture(_ g: Self, _ owner: _ApxNode, _ slot: Int) -> _ApxGesture<Value>
-    #endif
-}
-
-extension Gesture where Body == Never {
-    public var body: Never { fatalError("\(Self.self) has no body") }
-}
-
-extension Gesture {
-    public static func _apxGesture(_ g: Self, _ owner: _ApxNode, _ slot: Int) -> _ApxGesture<Value> {
-        if Body.self == Never.self { _apxGap("the gesture \(Self.self)"); return _ApxGesture() }
-        return (Body._apxGesture(g.body, owner, slot) as? _ApxGesture<Value>) ?? _ApxGesture()
-    }
-}
-
-extension Never: Gesture {
-    public typealias Value = Never
-}
-
 // MARK: Layout
 
 public protocol ContainerValueKey {
@@ -105,32 +70,6 @@ public protocol CustomHoverEffect {
     associatedtype Body: CustomHoverEffect
 }
 extension Never: CustomHoverEffect {}
-public protocol KeyframeTrackContent<Value> {
-    associatedtype Value: Animatable
-}
-public protocol Keyframes<Value> {
-    associatedtype Value
-}
-
-public protocol TimelineSchedule {
-    associatedtype Entries: Sequence where Entries.Element == Date
-    typealias Mode = TimelineScheduleMode
-    func entries(from startDate: Date, mode: Mode) -> Entries
-}
-
-public protocol DropDelegate {
-    func validateDrop(info: DropInfo) -> Bool
-    func performDrop(info: DropInfo) -> Bool
-    func dropEntered(info: DropInfo)
-    func dropUpdated(info: DropInfo) -> DropProposal?
-    func dropExited(info: DropInfo)
-}
-extension DropDelegate {
-    public func validateDrop(info: DropInfo) -> Bool { true }
-    public func dropEntered(info: DropInfo) {}
-    public func dropUpdated(info: DropInfo) -> DropProposal? { nil }
-    public func dropExited(info: DropInfo) {}
-}
 
 // MARK: Apps, scenes, bars
 
@@ -182,22 +121,3 @@ extension Never: ControlWidgetTemplate {}
 
 // MARK: UIKit in SwiftUI
 
-public protocol UIGestureRecognizerRepresentable {
-    associatedtype UIGestureRecognizerType: UIGestureRecognizer
-    associatedtype Coordinator = Void
-    typealias Context = UIGestureRecognizerRepresentableContext<Self>
-    typealias CoordinateSpaceConverter = UIGestureRecognizerRepresentableCoordinateSpaceConverter
-    @MainActor(unsafe) func makeUIGestureRecognizer(context: Context) -> UIGestureRecognizerType
-    @MainActor(unsafe) func handleUIGestureRecognizerAction(_ recognizer: UIGestureRecognizerType, context: Context)
-    @MainActor(unsafe) func updateUIGestureRecognizer(_ recognizer: UIGestureRecognizerType, context: Context)
-    @MainActor(unsafe) func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator
-}
-
-extension UIGestureRecognizerRepresentable where Coordinator == Void {
-    public func makeCoordinator(converter: CoordinateSpaceConverter) {}
-}
-
-extension UIGestureRecognizerRepresentable {
-    public func handleUIGestureRecognizerAction(_ recognizer: UIGestureRecognizerType, context: Context) {}
-    public func updateUIGestureRecognizer(_ recognizer: UIGestureRecognizerType, context: Context) {}
-}

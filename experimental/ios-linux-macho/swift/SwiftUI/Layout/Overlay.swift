@@ -70,7 +70,7 @@ extension _ApxFill {
     switch self {
     case .color, .native: return true
     case .opacity(_, let f): return f.isOneColor
-    case .gradient, .material, .image: return false
+    default: return false
     }
   }
 }
