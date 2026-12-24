@@ -150,7 +150,7 @@ def commands(path, root):
     text = re.sub(r"\\\n\s*//\s*(?:RUN:)?", " ", source)
     runs = [r.strip() for r in re.findall(r"RUN:(.*)", text)]
     need, not_for = (" ".join(re.findall(rf"(?:{k}): *(.*)", source)) for k in ("REQUIRES", "UNSUPPORTED|XFAIL"))
-    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|foundation|synchronization_backdeploy|remote_mirror|leak-checker|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
+    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|synchronization_backdeploy|remote_mirror|leak-checker|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
                  need) and "OS=ios" not in need:
         raise Other("is for another system: " + need)
     if re.search(r"\*|OS=ios\b|CPU=arm64\b|objc_interop|device_run|executable_test", not_for):
@@ -220,16 +220,14 @@ public func spawnChild(_ args: [String]) -> (pid: pid_t, stdinFD: CInt, stdoutFD
 public func posixWaitpid(_ pid: pid_t) -> ProcessTerminationStatus { fatalError("no child processes") }
 """)
         objects = {}
-        for name in ("SwiftPrivate", "SwiftPrivateThreadExtras", "SwiftPrivateLibcExtras", "StdlibUnittest", "StdlibCollectionUnittest", "StdlibUnicodeUnittest"):
+        for name in ("SwiftPrivate", "SwiftPrivateThreadExtras", "SwiftPrivateLibcExtras", "StdlibUnittest", "StdlibCollectionUnittest", "StdlibUnicodeUnittest", "StdlibUnittestFoundationExtras"):
             folder = private / name
             sources = [{own.name: own, alone.name: alone}.get(p.name, p) for p in sorted(folder.glob("*.swift"))]
-            if name.startswith("Stdlib"):  # as on systems without Foundation, whose Swift side is not one of the libraries under test
-                sources = [self.build.write(out / name / p.name, p.read_text().replace("#if _runtime(_ObjC)", "#if false")) for p in sources]
             sources += [self.build.gyb(p) for p in sorted(folder.glob("*.gyb"))]
             sources += [extra] if name != "SwiftPrivate" and not (swift.MODULES / "Darwin.swiftmodule").exists() else []
             objects[name] = [self.build.app(name, sources, out, [*self.flags, "-O", *(["-parse-stdlib"] if name == "SwiftPrivate" else []), "-parse-as-library", "-disable-access-control", "-enable-experimental-feature",
                                                                "Lifetimes", "-D", "SWIFT_ENABLE_REFLECTION", "-D", "SWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY", "-disable-objc-attr-requires-foundation-module"])]
-            objects[name] += self.build.native(f"suite-{name}", list(folder.glob("*.cpp")))
+            objects[name] += self.build.native(f"suite-{name}", [*folder.glob("*.cpp"), *folder.glob("*.mm")])
         return objects
 
     def run(self, path, root):
@@ -410,7 +408,7 @@ class Script:
         if only or want and not library and not args.count("-o"):
             return
         used = [m for m in re.findall(r"^\s*(?:@testable )?(?:internal |private )?import (\w+)", text, re.M) if m in self.suite.unittest]
-        order = list(self.suite.unittest)  # each uses the ones before it, but the last two not each other
+        order = list(self.suite.unittest)  # each uses the ones before it, but the last three not each other
         unittest = [o for n in order if used and (order.index(n) < 4 or n in used) for o in self.suite.unittest[n]]
         kind = ["-dylib", "-install_name", f"@rpath/{out.name}"] if library else ["-e", "_main"]
         rc, said = b.run([b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "26.0", "26.0", "-ObjC", "-fixup_chains", *kind, "-rpath", "@executable_path", "-o", out,
