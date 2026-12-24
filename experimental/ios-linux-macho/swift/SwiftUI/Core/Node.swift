@@ -16,6 +16,8 @@ open class _ApxNode {
   /// False from `end` on. What comes late, from another thread or a timer, asks before it touches the host.
   public private(set) final var isAlive = true
   final var isWaiting = false                       // in the host's queue
+  /// A row that a container keeps, out of sight: what is below it does not appear with the page it is on.
+  final var isHidden = false
   final var isNew = false                           // while it gets its first value: nothing above has asked it for a size yet
   final var given: [_ApxView] = []                  // what the host put into `view`
   private final var wasPlaced = false
@@ -25,6 +27,7 @@ open class _ApxNode {
   private final func childrenChanged(from old: [_ApxNode]) {
     for c in children { c.parent = self }
     if old.isEmpty { return }
+    if children.count == old.count + 1 && zip(old, children).allSatisfy({ $0 === $1 }) { return }       // one more at the end: a row was made
     if old.count == 1 && children.count == 1 {
       if old[0] !== children[0] { old[0].parent = nil; old[0].end() }
       return
@@ -175,7 +178,10 @@ open class _ApxWrapper: _ApxNode {
   open override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { inside.trait(k) }
 }
 
-public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
+/// Such a node to a container that makes its rows one by one: it asks for the wrapper of an element, and never for `elements`.
+protocol _ApxRowWrapper: _ApxNode { func wrap(_ e: _ApxNode) -> _ApxNode }
+
+public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode, _ApxRowWrapper, _ApxWrappers {
   var modifier: M
   private var made: [ObjectIdentifier: W] = [:], list: [W]?
   private let new: (_ApxNode, _ApxContext) -> W, tune: (W, M) -> Void
@@ -183,17 +189,22 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
   init(_ m: M, _ cx: _ApxContext, _ n: @escaping (_ApxNode, _ApxContext) -> W, _ t: @escaping (W, M) -> Void) {
     modifier = m; new = n; tune = t; super.init(cx)
   }
-  override func dropped() { list = nil }
+  override func dropped() {
+    list = nil
+    if context.rowsOnDemand { for (id, w) in made where !w.inside.isAlive { w.end(); made[id] = nil } }
+  }
+  private func wrapper(_ e: _ApxNode) -> W {
+    if let w = made[ObjectIdentifier(e)], w.inside === e { return w }
+    let w = new(e, context.inside); w.parent = self
+    w.isNew = true; tune(w, modifier); w.isNew = false
+    return w
+  }
+  var wrappers: [_ApxNode] { Array(made.values) }
+  func wrap(_ e: _ApxNode) -> _ApxNode { let w = wrapper(e); made[ObjectIdentifier(e)] = w; return w }
   public override var elements: [_ApxNode] {
     if let list { return list }
     var next: [ObjectIdentifier: W] = [:]
-    let l = children.flatMap(\.elements).map { e -> W in
-      let id = ObjectIdentifier(e)
-      if let w = made[id], w.inside === e { next[id] = w; return w }
-      let w = new(e, context.inside); w.parent = self
-      w.isNew = true; tune(w, modifier); w.isNew = false
-      next[id] = w; return w
-    }
+    let l = children.flatMap(\.elements).map { e -> W in let w = wrapper(e); next[ObjectIdentifier(e)] = w; return w }
     for (id, w) in made where next[id] !== w { w.end() }
     made = next; list = l; return l
   }
