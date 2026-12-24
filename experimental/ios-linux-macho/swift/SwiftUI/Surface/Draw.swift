@@ -184,17 +184,6 @@ extension Material {
     public static var regular: Material { Material(_apx: _ApxToken("regular")) }
     public static var ultraThin: Material { Material(_apx: _ApxToken("ultraThin")) }
 }
-extension Text.Scale {
-    public static var `default`: Text.Scale { Text.Scale(_apx: _ApxToken("default")) }
-    public static var secondary: Text.Scale { Text.Scale(_apx: _ApxToken("secondary")) }
-}
-extension Text.LineStyle.Pattern {
-    public static var solid: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("solid")) }
-    public static var dot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dot")) }
-    public static var dash: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dash")) }
-    public static var dashDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDot")) }
-    public static var dashDotDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDotDot")) }
-}
 extension Shape where Self == Rectangle {
     @_alwaysEmitIntoClient public static var rect: Rectangle { Rectangle() }
 }
