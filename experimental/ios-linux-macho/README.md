@@ -94,8 +94,8 @@ Objective-C, and the unit of the clock that timers use.
   directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
   programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
   the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
-  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 475 pass, 8 fail for reasons
-  that `tests/swift_suite.txt` gives, 208 do not compile here, nearly all for want of Foundation's and Dispatch's Swift side, and the
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 612 pass, 8 fail for reasons
+  that `tests/swift_suite.txt` gives, 52 do not compile here (most need the project's own helper modules or a compiler for development), and the
   others need another system or tools of the compiler.
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
