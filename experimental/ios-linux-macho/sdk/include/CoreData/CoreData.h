@@ -485,6 +485,7 @@ FOUNDATION_EXPORT id NSErrorMergePolicy, NSMergeByPropertyObjectTrumpMergePolicy
 @property (nonatomic, copy) NSString *type;
 @property (nonatomic, copy, nullable) NSURL *URL;
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSObject *> *options;
+@property (nonatomic, copy, nullable) NSString *configuration;
 @property (nonatomic) BOOL shouldAddStoreAsynchronously;
 @property (nonatomic) BOOL shouldMigrateStoreAutomatically;
 @property (nonatomic) BOOL shouldInferMappingModelAutomatically;

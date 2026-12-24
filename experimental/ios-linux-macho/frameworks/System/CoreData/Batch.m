@@ -226,7 +226,6 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
 
 @implementation NSManagedObjectContext (ApxBatch)
 - (NSPersistentStoreResult *)_apxBatch:(NSPersistentStoreRequest *)request error:(NSError **)error {
-  NSPersistentStore *store = self.persistentStoreCoordinator.persistentStores.firstObject;
   NSBatchInsertRequest *insert = [request isKindOfClass:NSBatchInsertRequest.class] ? (id)request : nil;
   NSBatchUpdateRequest *update = [request isKindOfClass:NSBatchUpdateRequest.class] ? (id)request : nil;
   NSBatchDeleteRequest *remove = [request isKindOfClass:NSBatchDeleteRequest.class] ? (id)request : nil;
@@ -234,7 +233,13 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
   NSString *name = insert.entityName ?: update.entityName ?: fetch.entity.name ?: fetch.entityName;
   NSEntityDescription *entity = name ? self._apxModel.entitiesByName[name] : nil;
   NSEntityDescription *specified = insert.entity ?: update.entity ?: fetch.entity;
+  NSPersistentStore *store = nil;
+  for (NSPersistentStore *s in request.affectedStores ?: self.persistentStoreCoordinator.persistentStores)
+    if (!store && [self.persistentStoreCoordinator.persistentStores containsObject:s] && [s _apxTakes:entity]) store = s;
   NSUInteger type = insert ? insert.resultType : update ? update.resultType : remove.resultType;
+  if (!insert && self.persistentStoreCoordinator.persistentStores.count > 1 && !request.affectedStores)
+    for (NSPersistentStore *s in self.persistentStoreCoordinator.persistentStores)
+      if (s != store && [s _apxTakes:entity]) apx_gap("Core Data: a batch request for an entity of several stores (the first is changed)");
   if (!store || !entity || (specified && entity != specified) || (request.affectedStores && ![request.affectedStores containsObject:store]) ||
       (insert && !insert.objectsToInsert && !insert.dictionaryHandler && !insert.managedObjectHandler) || (update && !update.propertiesToUpdate.count) || type > 2) {
     ApxDataError(error, NSCoreDataError, @"Invalid batch request, entity or store.");
@@ -302,6 +307,7 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
         selection.includesSubentities = update.includesSubentities;
       }
       selection.resultType = NSManagedObjectIDResultType;
+      selection.affectedStores = @[store];
       __block NSArray *matches;
       __block NSError *failure;
       [reader performBlockAndWait:^{ matches = [reader executeFetchRequest:selection error:&failure]; }];

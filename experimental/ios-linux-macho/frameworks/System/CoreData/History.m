@@ -227,14 +227,18 @@ static void addIDs(NSMutableDictionary *info, NSArray *changes) {
 @end
 
 NSPersistentHistoryResult *ApxExecuteHistory(NSManagedObjectContext *context, NSPersistentHistoryChangeRequest *request, NSError **error) {
-  NSPersistentStore *store = context.persistentStoreCoordinator.persistentStores.firstObject;
+  NSPersistentStore *store = nil;
+  for (NSPersistentStore *s in request.affectedStores ?: context.persistentStoreCoordinator.persistentStores) {
+    if (!s._apxHistory || (request.token && ![request.token._apxStoreID isEqual:s.identifier])) continue;
+    if (store) apx_gap("Core Data: the history of several stores at once (that of the first is given)");
+    else store = s;
+  }
   NSArray *history = store._apxHistory;
   NSFetchRequest *fetch = request.fetchRequest;
   BOOL deleting = request._apxDelete;
   BOOL byChange = [fetch.entityName isEqual:@"Change"];
   NSPersistentHistoryResultType type = request.resultType;
-  if (!history || (request.affectedStores && ![request.affectedStores containsObject:store]) ||
-      (request.token && ![request.token._apxStoreID isEqual:store.identifier])) {
+  if (!history || ![context.persistentStoreCoordinator.persistentStores containsObject:store]) {
     ApxDataError(error, NSCoreDataError, @"A history request needs a matching store with history tracking enabled.");
     return nil;
   }

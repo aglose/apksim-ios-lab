@@ -6,12 +6,21 @@
 BOOL ApxDataError(NSError **error, NSInteger code, NSString *message);
 @interface NSPersistentStore (ApxData)
 - (NSDictionary *)_apxRows;
+- (BOOL)_apxTakes:(NSEntityDescription *)entity;  // is it in the store's configuration?
 - (NSArray *)_apxHistory;
 - (BOOL)_apxPeek:(NSURL *)url error:(NSError **)error;
 - (BOOL)_apxPrune:(NSArray *)records replacing:(NSArray *)previous error:(NSError **)error;
 // `moved` says that the store went on since `old` was read: build the change again on what is there now.
 - (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old context:(NSManagedObjectContext *)context
              moved:(BOOL *)moved error:(NSError **)error;
+@end
+// The stores of a coordinator, taken as one. The first two are what a single store has.
+@interface NSPersistentStoreCoordinator (ApxData)
+- (NSDictionary *)_apxRows;
+- (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old context:(NSManagedObjectContext *)context
+             moved:(BOOL *)moved error:(NSError **)error;
+- (NSString *)_apxIdentifier;
+- (NSPersistentStore *)_apxStoreOf:(NSString *)key entity:(NSEntityDescription *)entity;  // where an object is, or will be
 @end
 typedef NS_ENUM(int, ApxChange) { ApxInserted, ApxUpdated, ApxDeleted };
 @interface NSManagedObjectContext (ApxData)

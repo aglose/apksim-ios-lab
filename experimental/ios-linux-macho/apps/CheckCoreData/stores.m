@@ -429,7 +429,83 @@ static void files(void) {
   [NSNotificationCenter.defaultCenter removeObserver:token];
 }
 
+// A store for each configuration, as an app has that keeps some objects apart.
+static void configurations(void) {
+  NSManagedObjectModel *(^model)(void) = ^{
+    NSRelationshipDescription *pets = [NSRelationshipDescription new], *owner = [NSRelationshipDescription new];
+    NSEntityDescription *person = entityNamed(@"Person", @[column(@"name", NSStringAttributeType, @"?"), pets]);
+    NSEntityDescription *pet = entityNamed(@"Pet", @[column(@"name", NSStringAttributeType, @"?"), owner]);
+    pets.name = @"pets";
+    owner.name = @"owner";
+    pets.destinationEntity = pet;
+    owner.destinationEntity = person;
+    pets.inverseRelationship = owner;
+    owner.inverseRelationship = pets;
+    owner.maxCount = 1;
+    pets.optional = NO;
+    person.properties = @[person.properties[0], pets];
+    pet.properties = @[pet.properties[0], owner];
+    NSEntityDescription *score = entityNamed(@"Score", @[column(@"name", NSStringAttributeType, @"?")]);
+    NSEntityDescription *note = entityNamed(@"Note", @[column(@"name", NSStringAttributeType, @"?")]);
+    NSManagedObjectModel *m = modelWith(@[person, pet, score, note]);
+    [m setEntities:@[person, pet, note] forConfiguration:@"Cloud"];
+    [m setEntities:@[score, note] forConfiguration:@"Local"];
+    return m;
+  };
+  NSURL *cloud = newURL(), *local = newURL();
+  NSPersistentContainer *(^both)(NSManagedObjectModel *) = ^(NSManagedObjectModel *m) {
+    NSPersistentContainer *c = [NSPersistentContainer persistentContainerWithName:@"Stores" managedObjectModel:m];
+    NSPersistentStoreDescription *a = [NSPersistentStoreDescription persistentStoreDescriptionWithURL:cloud];
+    NSPersistentStoreDescription *b = [NSPersistentStoreDescription persistentStoreDescriptionWithURL:local];
+    a.configuration = @"Cloud";
+    b.configuration = @"Local";
+    c.persistentStoreDescriptions = @[a, b];
+    __block int loaded = 0;
+    [c loadPersistentStoresWithCompletionHandler:^(NSPersistentStoreDescription *d, NSError *e) { if (!e) loaded++; else NSLog(@"%@", e); }];
+    EXPECT(loaded == 2);
+    return c;
+  };
+  NSPersistentContainer *c = both(model());
+  NSPersistentStoreCoordinator *psc = c.persistentStoreCoordinator;
+  NSPersistentStore *first = [psc persistentStoreForURL:cloud], *second = [psc persistentStoreForURL:local];
+  EXPECT([first.configurationName isEqual:@"Cloud"] && [second.configurationName isEqual:@"Local"] && psc.persistentStores.count == 2);
+  NSManagedObjectContext *ctx = c.viewContext;
+  // Without pets, though they are not optional: the least count is zero.
+  NSManagedObject *ann = add(ctx, @"Person", @"Ann"), *score = add(ctx, @"Score", @"high");
+  NSManagedObject *here = add(ctx, @"Note", @"here"), *there = add(ctx, @"Note", @"there");
+  [ctx assignObject:there toPersistentStore:second];
+  NSError *error;
+  BOOL saved = [ctx save:&error];
+  if (!saved) NSLog(@"%@", error);
+  EXPECT(saved);
+  EXPECT(ann.objectID.persistentStore == first && score.objectID.persistentStore == second);
+  EXPECT(here.objectID.persistentStore == first && there.objectID.persistentStore == second);
+  EXPECT([[psc managedObjectIDForURIRepresentation:score.objectID.URIRepresentation] isEqual:score.objectID]);
+  @try { [ctx assignObject:score toPersistentStore:first]; EXPECT(!"an entity in the wrong store"); } @catch (NSException *e) {}
+  [add(ctx, @"Pet", @"Rex") setValue:ann forKey:@"owner"];
+  [score setValue:@"higher" forKey:@"name"];
+  [ctx deleteObject:here];
+  EXPECT([ctx save:NULL] && count(ctx, @"Note") == 1 && count(ctx, @"Score") == 1);
+  NSFetchRequest *notes = [NSFetchRequest fetchRequestWithEntityName:@"Note"];
+  notes.affectedStores = @[first];
+  EXPECT([ctx countForFetchRequest:notes error:NULL] == 0);
+  notes.affectedStores = @[second];
+  EXPECT([ctx countForFetchRequest:notes error:NULL] == 1);
+  NSBatchInsertRequest *insert = [[NSBatchInsertRequest alloc] initWithEntityName:@"Score" objects:@[@{@"name":@"low"}, @{@"name":@"lower"}]];
+  EXPECT([ctx executeRequest:insert error:NULL] && count(ctx, @"Score") == 3);
+  EXPECT(![psc addPersistentStoreWithType:NSSQLiteStoreType configuration:nil URL:local options:nil error:&error] && error);
+
+  c = both(model());
+  ctx = c.viewContext;
+  NSManagedObject *again = [ctx executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Person"] error:NULL].firstObject;
+  EXPECT([[[again valueForKey:@"pets"] valueForKey:@"name"] isEqual:[NSSet setWithObject:@"Rex"]] && count(ctx, @"Score") == 3);
+  psc = c.persistentStoreCoordinator;
+  EXPECT([psc removePersistentStore:[psc persistentStoreForURL:local] error:NULL] && psc.persistentStores.count == 1);
+  EXPECT(count([c newBackgroundContext], @"Score") == 0 && count([c newBackgroundContext], @"Person") == 1);
+}
+
 int stores(void) {
+  configurations();
   constraints();
   inheritance();
   validation();

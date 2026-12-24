@@ -28,6 +28,17 @@ when a root context saves. Without a merge policy the save fails with
 the other. Rows inserted by one batch update the row that they clash with if the
 context has an object trump policy.
 
+## Several stores
+
+A coordinator can have stores for configurations of its model, as
+`NSPersistentStoreDescription.configuration` names them. A new object goes to
+the first store whose configuration has its entity, or to the one it was
+assigned to; fetches read all stores, or the `affectedStores` of the request.
+Each store is written on its own, so a save that fails in the second one leaves
+the first one saved. A batch request changes the first store that has the
+entity, and a history request reads the first store with a history; both report
+a gap when there is a choice.
+
 ## History and snapshots
 
 Enable `NSPersistentHistoryTrackingKey` before opening the store. Root saves
@@ -39,8 +50,7 @@ one. Tokens support secure coding and carry the store identity. A transaction's
 object ID notification can be passed to the context merge API. A change fetched
 on its own carries transaction metadata without the sibling changes.
 
-The implementation uses one store per coordinator. It does not watch other
-processes, emit remote notifications or preserve deleted values as tombstones.
+The implementation does not watch other processes, emit remote notifications or preserve deleted values as tombstones.
 A disabled store rejects history requests.
 
 If automatic migration removes an empty entity, its old object IDs still carry

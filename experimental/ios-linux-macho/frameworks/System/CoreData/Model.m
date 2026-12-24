@@ -153,8 +153,8 @@ static void leftOver(NSArray *objects, NSDictionary *record, NSSet *known, NSStr
     apx_gap([NSString stringWithFormat:@"Core Data: %@ of %@ in a compiled model", key, owner].UTF8String);
   }
 }
-// GUESS: no compiled model of ours has constraints, so neither the key nor the form is confirmed. Taken are lists of lists of
-// attribute names, or of attributes; anything else is a gap.
+// GUESS: no compiled model of ours has constraints. The key is what the gaps of other models named; taken are lists of lists of names
+// of attributes, or of attributes; anything else is a gap.
 static NSArray *constraints(NSArray *objects, id list, NSString *owner) {
   NSMutableArray *all = [NSMutableArray array];
   NSArray *groups = [list isKindOfClass:NSDictionary.class] ? list[@"NS.objects"] : nil;
@@ -185,16 +185,37 @@ static NSDictionary *userInfo(NSArray *objects, id uid) {
   }
   return info;
 }
-static NSArray *readModel(NSData *data) {
+// GUESS: no compiled model of ours has configurations either. Taken is a dictionary of lists of entities, or of their names.
+static NSDictionary *configurations(NSArray *objects, id record, NSDictionary *entities) {
+  if (!record) return @{};
+  NSArray *names = [record isKindOfClass:NSDictionary.class] ? record[@"NS.keys"] : nil, *lists = names ? record[@"NS.objects"] : nil;
+  NSMutableDictionary *all = [NSMutableDictionary dictionary];
+  for (NSUInteger i = 0; i < names.count && i < lists.count; i++) {
+    NSString *name = ref(objects, names[i]);
+    NSDictionary *list = ref(objects, lists[i]);
+    NSArray *members = [list isKindOfClass:NSDictionary.class] ? list[@"NS.objects"] : nil;
+    NSMutableArray *found = [NSMutableArray array];
+    for (id member in members) {
+      id value = ref(objects, member);
+      if ([value isKindOfClass:NSDictionary.class]) value = ref(objects, value[@"NSEntityName"]);
+      if ([value isKindOfClass:NSString.class] && entities[value]) [found addObject:entities[value]];
+    }
+    if ([name isKindOfClass:NSString.class] && members && found.count == members.count) all[name] = found;
+  }
+  if (!names || all.count != names.count) apx_gap("Core Data: configurations in a compiled model");
+  return all;
+}
+static NSArray *readModel(NSData *data, NSDictionary **named) {
   NSDictionary *archive = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
   NSArray *objects = archive[@"$objects"];
   NSDictionary *root = ref(objects, archive[@"$top"][@"root"]);
   NSArray *records = ref(objects, root[@"NSEntities"])[@"NS.objects"];
-  NSSet *rootKeys = [NSSet setWithArray:@[@"NSEntities", @"CDMCompilerToolVersion", @"CDMCompilerXcodeVersion", @"NSVersionIdentifiers", @"$class"]];
+  NSSet *rootKeys = [NSSet setWithArray:@[@"NSEntities", @"CDMCompilerToolVersion", @"CDMCompilerXcodeVersion", @"NSVersionIdentifiers", @"NSConfigurations", @"$class"]];
   leftOver(objects, root, rootKeys, @"the model");
+  // Fetch indexes make a store faster, not different.
   NSSet *entityKeys = [NSSet setWithArray:@[@"NSEntityName", @"$class", @"NSClassNameForEntity", @"NSUserInfo", @"NSSubentities",
       @"NSVersionHashModifier", @"NSProperties", @"NSRenamingIdentifier", @"NSManagedObjectModel", @"NSSuperentity",
-      @"NSUniquenessConstraints", @"NSIsAbstract", @"_P"]];
+      @"NSFetchIndexDescriptions", @"NSUniqueTuples", @"NSUniquenessConstraints", @"NSIsAbstract", @"_P"]];
   NSSet *propertyKeys = [NSSet setWithArray:@[@"_P", @"NSDestinationEntity", @"NSEntity", @"NSDeleteRule", @"$class", @"NSInverseRelationship",
       @"_NSInverseRelationshipName", @"NSIsOptional", @"NSMaxCount", @"NSPropertyName", @"NSRenamingIdentifier", @"NSMinCount",
       @"_NSDestinationEntityName", @"NSIsOrdered", @"NSFlagsKey", @"NSAttributeType", @"NSDefaultValue", @"NSValueTransformerName",
@@ -213,7 +234,7 @@ static NSArray *readModel(NSData *data) {
     entity.managedObjectClassName = ref(objects, info[@"NSClassNameForEntity"]) ?: @"NSManagedObject";
     entity.renamingIdentifier = ref(objects, info[@"NSRenamingIdentifier"]);
     entity.userInfo = userInfo(objects, info[@"NSUserInfo"]);
-    entity.uniquenessConstraints = constraints(objects, ref(objects, info[@"NSUniquenessConstraints"]), entity.name);
+    entity.uniquenessConstraints = constraints(objects, ref(objects, info[@"NSUniqueTuples"] ?: info[@"NSUniquenessConstraints"]), entity.name);
     entities[entity.name] = entity;
     NSMutableArray *properties = [NSMutableArray array];
     for (__APXArchiverUID *uid in ref(objects, info[@"NSProperties"])[@"NS.objects"]) {
@@ -234,7 +255,8 @@ static NSArray *readModel(NSData *data) {
           NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:one format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
           NSSet *classes = [NSSet setWithArray:@[NSDate.class, NSUUID.class, NSURL.class, NSDecimalNumber.class, NSData.class]];
           value = bytes ? [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:bytes error:NULL] : nil;
-          if (!value) apx_gap([NSString stringWithFormat:@"Core Data: default value of %@.%@ in a compiled model", entity.name, name].UTF8String);
+          if (!value) apx_gap([NSString stringWithFormat:@"Core Data: default value of %@.%@ in a compiled model (%@)", entity.name, name,
+                                  ref(objects, ref(objects, p[@"NSDefaultValue"])[@"$class"])[@"$classname"]].UTF8String);
         }
         a.defaultValue = value;
         property = a;
@@ -259,6 +281,10 @@ static NSArray *readModel(NSData *data) {
       [properties addObject:property];
     }
     entity.properties = properties;
+    for (NSArray *names in entity.uniquenessConstraints)
+      for (NSString *name in names)
+        if (!entity.attributesByName[name] && !entity.relationshipsByName[name] && !super)
+          apx_gap([NSString stringWithFormat:@"Core Data: uniqueness constraints of %@ in a compiled model (%@)", entity.name, name].UTF8String);
   }
   for (NSString *name in supers) {
     NSEntityDescription *super = entities[supers[name]];
@@ -273,19 +299,19 @@ static NSArray *readModel(NSData *data) {
     NSString *inverse = ref(objects, p[@"_NSInverseRelationshipName"]);
     if (inverse) r.inverseRelationship = r.destinationEntity.relationshipsByName[inverse];
   }
+  *named = configurations(objects, ref(objects, root[@"NSConfigurations"]), entities);
   return entities.count ? entities.allValues : nil;
 }
 
 @interface NSManagedObjectModel (ApxCompatible)
-- (NSDictionary *)_apxSchema;
+- (NSDictionary *)_apxSchema:(NSString *)configuration;
 @end
 @implementation NSManagedObjectModel {
   NSMutableDictionary<NSString *, NSArray *> *_byConfiguration;
   NSMutableDictionary<NSString *, NSFetchRequest *> *_templates;
 }
 - (BOOL)isConfiguration:(NSString *)configuration compatibleWithStoreMetadata:(NSDictionary *)metadata {
-  if (configuration) apx_gap("Core Data: multiple stores and named configurations");
-  return [self._apxSchema isEqual:metadata[@"apxSchema"]];
+  return [[self _apxSchema:configuration] isEqual:metadata[@"apxSchema"]];
 }
 - (instancetype)init {
   if ((self = [super init])) {
@@ -302,6 +328,9 @@ static NSArray *readModel(NSData *data) {
   if (!models.count) return nil;
   NSManagedObjectModel *model = [self new];
   model.entities = entities;
+  for (NSManagedObjectModel *m in models)
+    for (NSString *name in m->_byConfiguration)
+      model->_byConfiguration[name] = [model->_byConfiguration[name] ?: @[] arrayByAddingObjectsFromArray:m->_byConfiguration[name]];
   return model;
 }
 - (NSArray *)configurations { return _byConfiguration.allKeys; }
@@ -331,18 +360,15 @@ static NSArray *readModel(NSData *data) {
   _entitiesByName = [byName copy];
 }
 + (NSManagedObjectModel *)mergedModelFromBundles:(NSArray *)bundles {
-  NSMutableArray *entities = [NSMutableArray array];
+  NSMutableArray *models = [NSMutableArray array];
   for (NSBundle *bundle in bundles ?: @[NSBundle.mainBundle])
     for (NSString *ext in @[@"momd", @"mom"])
       for (NSURL *url in [bundle URLsForResourcesWithExtension:ext subdirectory:nil]) {
         NSManagedObjectModel *m = [[self alloc] initWithContentsOfURL:url];
         if (!m) return nil;
-        [entities addObjectsFromArray:m.entities];
+        [models addObject:m];
       }
-  if (!entities.count) return nil;
-  NSManagedObjectModel *model = [self new];
-  model.entities = entities;
-  return model;
+  return [self modelByMergingModels:models];
 }
 - (instancetype)initWithContentsOfURL:(NSURL *)url {
   if (!(self = [self init])) return nil;
@@ -360,9 +386,11 @@ static NSArray *readModel(NSData *data) {
       }
     }
     NSData *data = [NSData dataWithContentsOfURL:url];
-    NSArray *entities = data ? readModel(data) : nil;
+    NSDictionary *named;
+    NSArray *entities = data ? readModel(data, &named) : nil;
     if (entities) {
       self.entities = entities;
+      [_byConfiguration addEntriesFromDictionary:named];
       return self;
     }
   } @catch (NSException *e) { /* invalid model */ }

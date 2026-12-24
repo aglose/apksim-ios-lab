@@ -476,7 +476,8 @@ static NSError *invalid(NSManagedObject *o, NSString *key, id value, NSInteger c
   NSRelationshipDescription *r = _entity.relationshipsByName[key];
   NSError *problem = nil;
   NSUInteger count = r.toMany ? [v count] : v != nil;
-  if (!count && !p.optional) problem = invalid(self, key, v, NSValidationMissingMandatoryPropertyError, @"a value is required.");
+  // GUESS: an empty to-many relationship that is not optional is as good as its least count, as published apps save such objects.
+  if (!count && !p.optional && !(r.toMany && !r.minCount)) problem = invalid(self, key, v, NSValidationMissingMandatoryPropertyError, @"a value is required.");
   else if (r && count && count < r.minCount)
     problem = invalid(self, key, v, NSValidationRelationshipLacksMinimumCountError, @"too few objects.");
   else if (r && r.maxCount && count > r.maxCount)

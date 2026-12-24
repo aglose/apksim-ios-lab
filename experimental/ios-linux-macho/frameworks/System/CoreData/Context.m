@@ -212,10 +212,10 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   dispatch_once(&once, ^{ current = [NSQueryGenerationToken new]; });
   return current;
 }
-- (instancetype)initApxStore:(NSPersistentStore *)store {
+- (instancetype)initApxStores:(NSPersistentStoreCoordinator *)stores {
   if ((self = [super init])) {
-    __apxIdentifier = store.identifier;
-    __apxRows = store._apxRows;
+    __apxIdentifier = stores._apxIdentifier;
+    __apxRows = stores._apxRows;
   }
   return self;
 }
@@ -247,12 +247,17 @@ NSManagedObjectContext *ApxCurrentContext(void) {
 }
 - (void)detectConflictsForObject:(NSManagedObject *)object { apx_gap("Core Data: detectConflictsForObject:"); }
 - (void)assignObject:(id)object toPersistentStore:(NSPersistentStore *)store {
-  if (store != self._apxStore) [NSException raise:NSInvalidArgumentException format:@"The store isn't one of this context's."];
+  if (![self._apxStores.persistentStores containsObject:store])
+    [NSException raise:NSInvalidArgumentException format:@"The store isn't one of this context's."];
+  NSManagedObject *o = object;
+  if (![store _apxTakes:o.entity])
+    [NSException raise:NSInvalidArgumentException format:@"Can't assign an object to a store that does not contain the object's entity."];
+  if (o.objectID.temporaryID) o.objectID.persistentStore = store;
 }
 - (BOOL)obtainPermanentIDsForObjects:(NSArray<NSManagedObject *> *)objects error:(NSError **)error {
-  if (!self._apxStore) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
+  if (!self._apxStores) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
   for (NSManagedObject *o in objects) {
-    o.objectID.persistentStore = self._apxStore;
+    [self _apxPlace:o];
     o.objectID.temporaryID = NO;
   }
   return YES;
@@ -289,21 +294,25 @@ NSManagedObjectContext *ApxCurrentContext(void) {
 - (NSManagedObjectModel *)_apxModel {
   return _parentContext ? _parentContext._apxModel : _persistentStoreCoordinator.managedObjectModel;
 }
-- (NSPersistentStore *)_apxStore {
-  return _parentContext ? _parentContext._apxStore : _persistentStoreCoordinator.persistentStores.firstObject;
+- (NSPersistentStoreCoordinator *)_apxStores {  // nil without a store
+  if (_parentContext) return _parentContext._apxStores;
+  return _persistentStoreCoordinator.persistentStores.count ? _persistentStoreCoordinator : nil;
+}
+- (void)_apxPlace:(NSManagedObject *)o {
+  if (![self._apxStores.persistentStores containsObject:o.objectID.persistentStore]) o.objectID.persistentStore = [self._apxStores _apxStoreOf:o.objectID._apxKey entity:o.entity];
 }
 - (BOOL)setQueryGenerationFromToken:(NSQueryGenerationToken *)generation error:(NSError **)error {
-  if (generation && (_parentContext || !self._apxStore))
+  if (generation && (_parentContext || !self._apxStores))
     return ApxDataError(error, NSCoreDataError, @"A generation needs a root context with a loaded store.");
   if (generation == NSQueryGenerationToken.currentQueryGenerationToken)
-    generation = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
-  if (generation && ![generation._apxIdentifier isEqual:self._apxStore.identifier])
+    generation = [[NSQueryGenerationToken alloc] initApxStores:self._apxStores];
+  if (generation && ![generation._apxIdentifier isEqual:self._apxStores._apxIdentifier])
     return ApxDataError(error, NSCoreDataError, @"The generation belongs to a different store.");
   _queryGenerationToken = generation;
   return YES;
 }
 - (NSDictionary *)_apxSource {
-  if (!_parentContext) return _queryGenerationToken._apxRows ?: self._apxStore._apxRows;
+  if (!_parentContext) return _queryGenerationToken._apxRows ?: self._apxStores._apxRows;
   __block NSDictionary *snapshot;
   [_parentContext performBlockAndWait:^{ snapshot = self->_parentContext._apxSnapshot; }];
   return snapshot;
@@ -434,7 +443,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
-  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
+  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStores:self._apxStores];
   [self _apxNotify:@{NSDeletedObjectsKey:gone}];
 }
 - (void)rollback {
@@ -457,7 +466,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     o.managedObjectContext = self;
     o.objectID._apxKey = key;
     o.objectID.temporaryID = NO;
-    o.objectID.persistentStore = self._apxStore;
+    [self _apxPlace:o];
     o._apxCommitted = record[@"values"];
     o.fault = YES;
     _objects[key] = o;
@@ -500,7 +509,10 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   NSMutableArray *kept = [NSMutableArray array];  // their own values, null for a fault
   BOOL needs = request.predicate || request.sortDescriptors.count || request.resultType == NSDictionaryResultType;
   NSMutableArray *keys = [NSMutableArray array];
-  for (NSString *key in rows) if ([names containsObject:rows[key][@"entity"]]) [keys addObject:key];
+  for (NSString *key in rows)
+    if ([names containsObject:rows[key][@"entity"]] &&
+        (!request.affectedStores || [request.affectedStores containsObject:[self._apxStores _apxStoreOf:key entity:self._apxModel.entitiesByName[rows[key][@"entity"]]]]))
+      [keys addObject:key];
   // Without an order of its own a request gives the objects in the order they were made, the same in every run.
   [keys sortUsingSelector:@selector(compare:)];
   for (NSString *key in keys) {
@@ -658,7 +670,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   NSMutableSet *keys = [NSMutableSet set];
   for (NSString *field in @[NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey])
     for (NSManagedObjectID *oid in note.userInfo[field]) [keys addObject:oid._apxKey];
-  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
+  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStores:self._apxStores];
   [self _apxApply:self._apxSource keys:keys childEdits:nil];
 }
 - (void)refreshObject:(NSManagedObject *)o mergeChanges:(BOOL)flag {
@@ -751,7 +763,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   }
 }
 - (BOOL)save:(NSError **)error {
-  if (!self._apxStore) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
+  if (!self._apxStores) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextWillSaveNotification object:self];
   // What an object changes in willSave is saved too, and those objects are asked as well.
   NSMutableSet *told = [NSMutableSet set];
@@ -769,7 +781,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
     // Pins constrain reads. A root save must preserve unrelated changes made
     // since then (including batch writes), and compare touched rows against
     // their committed values below. The store checks for races during commit.
-    NSDictionary *old = _parentContext ? self._apxSource : self._apxStore._apxRows;
+    NSDictionary *old = _parentContext ? self._apxSource : self._apxStores._apxRows;
     if (!_parentContext && ![self _apxSettleDuplicates:old error:error]) return NO;
     inserted = self.insertedObjects; updated = self.updatedObjects; deleted = self.deletedObjects;
     affected = [[inserted setByAddingObjectsFromSet:updated] setByAddingObjectsFromSet:deleted];
@@ -816,10 +828,10 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
         [self->_parentContext _apxApply:rows keys:keys childEdits:childEdits];
       }];
       if (!stale) break;
-    } else if (!keys.count || [self._apxStore _apxCommit:rows replacing:old context:self moved:&moved error:error]) break;
+    } else if (!keys.count || [self._apxStores _apxCommit:rows replacing:old context:self moved:&moved error:error]) break;
     else if (!moved) return NO;
   }
-  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
+  if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStores:self._apxStores];
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
@@ -828,7 +840,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
     NSDictionary *values = rows[o.objectID._apxKey][@"values"];
     if (!values) { [self _apxDetach:o]; continue; }
     o.objectID.temporaryID = NO;
-    o.objectID.persistentStore = self._apxStore;
+    [self _apxPlace:o];
     // Transient values belong to the registered object. Keep them in its
     // rollback image but never include them in a store or parent snapshot.
     NSDictionary *live = withTransients(o, values);
