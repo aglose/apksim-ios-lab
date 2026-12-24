@@ -25,6 +25,11 @@ extension Group where Content: View {
 
 // MARK: Layout
 
+extension LazyHGrid {
+    nonisolated public init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = .init(), @ViewBuilder content: () -> Content) {
+        self.rows = rows; self.alignment = alignment; self.spacing = spacing; pinned = pinnedViews; self.content = content()
+    }
+}
 // MARK: Drawing
 
 extension Shape {
@@ -550,8 +555,3 @@ extension AnyTransition {
 public enum PreviewLayout { case device, sizeThatFits, fixed(width: CGFloat, height: CGFloat) }
 extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -> some View { self } }
 extension GraphicsContext { public struct ResolvedSymbol { public var size: CGSize { .zero } } }
-extension LazyHGrid {
-    nonisolated public init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = .init(), @ViewBuilder content: () -> Content) {
-        self.rows = rows; self.alignment = alignment; self.spacing = spacing; pinned = pinnedViews; self.content = content()
-    }
-}

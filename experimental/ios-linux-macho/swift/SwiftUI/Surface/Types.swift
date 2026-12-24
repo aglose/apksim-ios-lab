@@ -568,6 +568,12 @@ public struct ScrollDismissesKeyboardMode: _ApxTokened { public var _apx: _ApxTo
 public struct ScrollIndicatorVisibility: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ScrollEdgeEffectStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ContentMarginPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+public struct PinnedScrollableViews: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let sectionHeaders = PinnedScrollableViews(rawValue: 1), sectionFooters = PinnedScrollableViews(rawValue: 2) }
+public struct GridItem { public enum Size { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size; public var spacing: CGFloat?; public var alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { self.size = size; self.spacing = spacing; self.alignment = alignment } }
+public struct LazyVStack<Content: View>: View { public typealias Body = Never; var alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
+public struct LazyHStack<Content: View>: View { public typealias Body = Never; var alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
+public struct LazyVGrid<Content: View>: View { public typealias Body = Never; var columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
+public struct LazyHGrid<Content: View>: View { public typealias Body = Never; var rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
 public struct List<SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<Set<SelectionValue>>?, one: Binding<SelectionValue?>?, content: Content }
 public struct Form<Content: View>: View { public typealias Body = Never; var content: Content }
 public struct DisclosureGroup<Label: View, Content: View>: View { public typealias Body = Never; var isExpanded: Binding<Bool>?, label: Label, content: () -> Content }
@@ -900,9 +906,3 @@ extension Font {
 extension Color {
     @frozen public struct Resolved: Hashable { public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float; public init(colorSpace: RGBColorSpace = .sRGBLinear, red: Float, green: Float, blue: Float, opacity: Float = 1) { linearRed = red; linearGreen = green; linearBlue = blue; self.opacity = opacity } }  // LAYOUT: probed
 }
-public struct PinnedScrollableViews: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let sectionHeaders = PinnedScrollableViews(rawValue: 1), sectionFooters = PinnedScrollableViews(rawValue: 2) }
-public struct GridItem { public enum Size { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size; public var spacing: CGFloat?; public var alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { self.size = size; self.spacing = spacing; self.alignment = alignment } }
-public struct LazyVStack<Content: View>: View { public typealias Body = Never; var alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyHStack<Content: View>: View { public typealias Body = Never; var alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyVGrid<Content: View>: View { public typealias Body = Never; var columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyHGrid<Content: View>: View { public typealias Body = Never; var rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
