@@ -1,6 +1,7 @@
 // The runner's UIKit as the kernel's world.
 #if canImport(UIKit)
 import CoreGraphics
+import Darwin
 import Foundation
 import UIKit
 
@@ -10,12 +11,11 @@ public typealias _ApxView = UIView
 @_silgen_name("ApxCABeforeCommit") private func beforeCommit(_ f: @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?)
 @_silgen_name("apx_main_async") private func mainAsync(_ f: @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?)
 @_silgen_name("apx_gap") private func gap(_ what: UnsafePointer<CChar>)
-@_silgen_name("pthread_main_np") private func isMain() -> Int32
 
 private final class Work { let run: () -> Void; init(_ f: @escaping () -> Void) { run = f } }
 private func call(_ p: UnsafeMutableRawPointer?) { Unmanaged<Work>.fromOpaque(p!).takeRetainedValue().run() }
 
-func _apxIsMain() -> Bool { isMain() != 0 }
+func _apxIsMain() -> Bool { pthread_main_np() != 0 }
 func _apxOnMain(_ f: @escaping () -> Void) { mainAsync(call, Unmanaged.passRetained(Work(f)).toOpaque()) }
 func _apxGapSink(_ s: String) { gap(s) }
 

@@ -16,7 +16,7 @@ apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<N
             Swift files (*.swift) are compiled with the libraries of swift/build.py, a module for the app and one for each framework.
             SWIFTFLAGS: more options for them, -Onone for a debug build. <Name>-Bridging-Header.h: what they see of the app's C.
             LDFLAGS with `-framework UIKit`: Swift's side of UIKit is linked as Xcode does it, from the framework.
-            Those of swift/fixtures/, which Xcode builds, are built here too if SwiftUI is not in them.
+            Those of swift/fixtures/, which Xcode builds, are built here too as far as our SwiftUI goes (UI_READY), and by name.
             Absent/<Framework>/: Swift code of a framework that the app is linked with and that is not there when it runs.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
             Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
@@ -269,11 +269,14 @@ def app_info(folder):
     return info
 
 
-def fixtures():
-    """The folders of swift/fixtures that need nothing beyond what is built here."""
+UI_READY = {"HelloUI", "Counter"}  # the fixtures in SwiftUI whose views are all there
+
+
+def fixtures(named=()):
+    """The folders of swift/fixtures that need nothing beyond what is built here, and those that are named."""
     more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData|Combine)\b", re.M)
     folders = [p for p in sorted((HERE / "swift" / "fixtures").glob("*")) if (p / "App.swift").exists()]
-    return {p.name: p for p in folders if not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
+    return {p.name: p for p in folders if p.name in UI_READY or p.name in named or not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
 
 
 def build_app(folder):
@@ -379,7 +382,7 @@ def main():
     if "swift" in args:
         load(HERE / "swift" / "build.py").main([])
     known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
-    known.update(fixtures())
+    known.update(fixtures(args))
     third = {p.name: p for p in sorted((HERE / "thirdparty" / "apps").glob("*")) if (p / "Info.plist").exists()}
     chosen = [p for n, p in [*known.items(), *third.items()] if n in args or ("thirdparty" if n in third else "apps") in args]
     known.update(third)

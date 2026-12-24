@@ -75,8 +75,8 @@ public struct UIViewControllerRepresentableContext<Representable: UIViewControll
 // MARK: Nodes
 
 let _apxFamilyList: [(any View.Type) -> _ApxFamilies.Make?] = [
-  { ($0 as? any UIViewRepresentable.Type).map(viewFamily) },
-  { ($0 as? any UIViewControllerRepresentable.Type).map(controllerFamily) },
+  { if let t = $0 as? any UIViewRepresentable.Type { return viewFamily(t) }; return nil },
+  { if let t = $0 as? any UIViewControllerRepresentable.Type { return controllerFamily(t) }; return nil },
 ]
 private func viewFamily<R: UIViewRepresentable>(_: R.Type) -> _ApxFamilies.Make { { v, old, cx in _ApxRepresentableNode.make(_ApxViewBridge<R>.self, v as! R, old, cx) } }
 private func controllerFamily<R: UIViewControllerRepresentable>(_: R.Type) -> _ApxFamilies.Make { { v, old, cx in _ApxRepresentableNode.make(_ApxControllerBridge<R>.self, v as! R, old, cx) } }
