@@ -1,4 +1,5 @@
 """What the other checks of SwiftUI leave out: each page is opened by its name."""
+import time
 
 
 def page(app, name):
@@ -16,7 +17,14 @@ def check(app):
     scopes(app)
     effects(app)
     keys(app)
+    rows(app)
+    offered(app)
+    menus(app)
+    title(app)
+    sets(app)
+    suggestions(app)
     phases(app)
+    split(app)
 
 
 def said(app, line):
@@ -193,7 +201,8 @@ def effects(app):
 def keys(app):
     page(app, "Keys")
     for line in ("pixel right, undo there", "weight none, contrast standard, dim false", "plain false, voice false, shapes false, prominence standard",
-                 "calendar true, zone true", "zone 7,200", "02:00", "1 year, 1 month", "-3 months"):
+                 "calendar true, zone true", "zone 7,200", "02:00", "1 year, 1 month", "-3 months",
+                 "widget in color", "widget accented", "2 items", "1 box left", "3 boxes left"):
         app.wait_text(line)
 
 
@@ -206,3 +215,108 @@ def phases(app):
     said(app, "phase active")
     phases = [s.strip()[6:] for s in app.log if s.startswith("phase ")]
     app.expect(phases == ["inactive", "background", "inactive", "active"], f"each phase is seen: {phases}")
+
+
+def press(app, n):
+    """A long press."""
+    x, y = (n.rect[0] + n.rect[2]) // 2, (n.rect[1] + n.rect[3]) // 2
+    app.cmd(f"touch down {x} {y}")
+    time.sleep(1.2)
+    app.cmd(f"touch up {x} {y}")
+    app.settle()
+
+
+def rows(app):
+    page(app, "Rows")
+    app.tap_text("row 1")
+    app.wait_text("first row 1!")
+    app.tap_text("edit")
+    app.settle()
+    app.tap_node(next(n for n in app.nodes() if n.desc == "Remove"))
+    app.settle()
+    app.tap_text("Delete")
+    app.wait_text("all 2 3 4")
+    app.settle()
+    first, last = [n.rect for n in app.nodes() if n.desc == "Reorder"][::2]
+    x, y = (first[0] + first[2]) // 2, (first[1] + first[3]) // 2
+    app.cmd(f"touch down {x} {y}")
+    for k in range(1, 9):
+        app.cmd(f"touch move {x} {y + (last[3] - y) * k // 8}")
+        time.sleep(0.05)
+    app.cmd(f"touch up {x} {last[3]}")
+    app.wait_text("all 3 4 2")
+
+
+def offered(app):
+    page(app, "Offered")
+    app.wait_text("offered 1")
+    app.tap_text("more")
+    app.wait_text("offered 2")
+    app.settle()
+    runs = app.log.count("offered body")
+    app.expect(runs <= 6, f"a value that is the same tells nobody: {runs} bodies")
+
+
+def menus(app):
+    page(app, "Menus")
+    app.tap_text("row c")
+    app.wait_text("done open c")
+    press(app, app.wait_text("row c"))
+    app.tap_text("Mark")
+    app.wait_text("done mark c")
+    app.tap_text("choose two")
+    app.settle()
+    press(app, app.wait_text("row a"))
+    app.tap_text("Mark")
+    app.wait_text("done mark ab")
+
+
+def title(app):
+    page(app, "Title")
+    app.wait_text("one")
+    app.tap_text("Plan")
+    app.tap_text("Rename")
+    app.wait_text("page of Other")
+    app.settle()
+    app.shot("title")
+    app.wait_text("Other")
+
+
+def sets(app):
+    page(app, "Sets")
+    app.wait_text("sets")
+    app.shot("sets")
+    w, h, ch, all_rows = app.pixels()
+    scale, below, x = w / 393, app.wait_text("sets").rect[1], w / 2
+
+    def there(shape, dx, dy):
+        """Is the shape red at this place, from its middle?"""
+        y = below - (3 - shape) * 120 * scale - 70 * scale + dy * scale
+        r, g, b = all_rows[int(y)][int(x + dx * scale) * ch:int(x + dx * scale) * ch + 3]
+        return r > 200 and g < 100
+    for shape, inside, outside in ((0, [(-40, 0), (0, 40)], [(0, 0), (-20, 20)]), (1, [(0, 0), (20, 0)], [(-40, 0), (40, 0)]),
+                                   (2, [(-40, 40), (40, -40), (-40, -40)], [(40, 40)]), (3, [(40, 40), (-40, 40), (40, -40)], [(-40, -40)])):
+        app.expect(all(there(shape, *p) for p in inside) and not any(there(shape, *p) for p in outside), f"shape {shape}")
+
+
+def suggestions(app):
+    page(app, "Suggest")
+    app.tap_text("Search")
+    app.tap_text("Apple")
+    app.wait_text("text apple")
+
+
+def split(app):
+    app.relaunch("--device", "iPad")
+    page(app, "Split")
+    app.tap_text("inspect")
+    app.wait_text("inspected")
+    app.settle()
+    app.shot("split")
+    detail = app.wait_text("the detail").rect
+    app.expect(detail[2] > detail[0], f"three columns leave no room beside the inspector, but the content keeps its width: {detail}")
+    app.tap_text("fewer")
+    app.settle()
+    app.shot("split-two")
+    detail, own = app.wait_text("the detail").rect, app.wait_text("inspected").rect
+    app.expect(detail[2] <= own[0], f"side by side: {detail}, {own}")

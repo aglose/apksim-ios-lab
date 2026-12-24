@@ -45,7 +45,9 @@ public struct TupleTableColumnContent<RowValue: Identifiable, Sort: SortComparat
   public var _apxCell: (RowValue) -> AnyView { first }
 }
 @resultBuilder public struct TableColumnBuilder<RowValue: Identifiable, Sort: SortComparator> {
-  public static func buildExpression<C: TableColumnContent>(_ column: C) -> C where C.TableRowValue == RowValue { column }
+  public static func buildExpression<C: TableColumnContent>(_ column: C) -> C where C.TableRowValue == RowValue, C.TableColumnSortComparator == Sort { column }
+  /// A column that nobody can sort by, in a table with an order.
+  @_disfavoredOverload public static func buildExpression<C: TableColumnContent>(_ column: C) -> C where C.TableRowValue == RowValue, C.TableColumnSortComparator == Never { column }
   public static func buildBlock<C: TableColumnContent>(_ column: C) -> C where C.TableRowValue == RowValue { column }
   public static func buildBlock<C: TableColumnContent, each D: TableColumnContent>(_ c: C, _ d: repeat each D) -> TupleTableColumnContent<RowValue, Sort, (C, repeat each D)> where C.TableRowValue == RowValue {
     TupleTableColumnContent(value: (c, repeat each d), first: c._apxCell)

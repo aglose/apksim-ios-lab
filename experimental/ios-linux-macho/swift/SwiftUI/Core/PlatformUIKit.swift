@@ -22,6 +22,8 @@ private func call(_ p: UnsafeMutableRawPointer?) { Unmanaged<Work>.fromOpaque(p!
 func _apxIsMain() -> Bool { pthread_main_np() != 0 }
 func _apxOnMain(_ f: @escaping () -> Void) { mainAsync(call, Unmanaged.passRetained(Work(f)).toOpaque()) }
 func _apxGapSink(_ s: String) { gap(s) }
+/// A line of the runner's log.
+func _apxNote(_ s: String) { fputs("[apksim] \(s)\n", stderr) }
 
 final class _ApxUIKit: _ApxHostPlatform {
   static let shared = _ApxUIKit()

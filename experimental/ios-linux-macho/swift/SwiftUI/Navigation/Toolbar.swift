@@ -69,6 +69,23 @@ public struct ToolbarItemGroup<Content: View>: ToolbarContent {
 }
 /// Where there is room for the content a phone shows it, and never the label.
 public struct LabeledToolbarItemGroupContent<Content: View, Label: View>: View { let content: Content, label: Label; public var body: some View { content } }
+/// The title of the page, which opens the menu. Without content: that of `toolbarTitleMenu`, of the document, of which there is none here.
+public struct ToolbarTitleMenu<Content: View>: CustomizableToolbarContent {
+  public typealias Body = Never
+  let content: Content
+  nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
+  nonisolated public init() where Content == EmptyView { content = EmptyView() }
+  public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { _ApxBarPart.make(ToolbarItemPlacement(_apx: _ApxToken("titleMenu")), AnyView(s.content), old, cx) }
+}
+final class _ApxTitleMenu: UIButton {
+  func show(_ title: String) {
+    let t = NSMutableAttributedString(string: title + " ", attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.label])
+    t.append(NSAttributedString(attachment: NSTextAttachment(image: UIImage(systemName: "chevron.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))!.withTintColor(.secondaryLabel))))
+    setAttributedTitle(t, for: .normal)
+    accessibilityLabel = title
+    sizeToFit()
+  }
+}
 public struct ToolbarSpacer: CustomizableToolbarContent {
   public typealias Body = Never
   let sizing: SpacerSizing, placement: ToolbarItemPlacement
@@ -148,8 +165,21 @@ extension ToolbarContentBuilder {
   public static func buildBlock<C0: ToolbarContent, C1: ToolbarContent, C2: ToolbarContent, C3: ToolbarContent, C4: ToolbarContent, C5: ToolbarContent, C6: ToolbarContent, C7: ToolbarContent, C8: ToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8) -> some ToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5, c6, c7, c8)) }
   public static func buildBlock<C0: ToolbarContent, C1: ToolbarContent, C2: ToolbarContent, C3: ToolbarContent, C4: ToolbarContent, C5: ToolbarContent, C6: ToolbarContent, C7: ToolbarContent, C8: ToolbarContent, C9: ToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9) -> some ToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5, c6, c7, c8, c9)) }
 }
+extension ToolbarContentBuilder {
+  /// Of items that all have a name: what `toolbar(id:)` takes.
+  public static func buildBlock<C: CustomizableToolbarContent>(_ content: C) -> some CustomizableToolbarContent { content }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent>(_ c0: C0, _ c1: C1) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent, C4: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent, C4: CustomizableToolbarContent, C5: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent, C4: CustomizableToolbarContent, C5: CustomizableToolbarContent, C6: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5, c6)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent, C4: CustomizableToolbarContent, C5: CustomizableToolbarContent, C6: CustomizableToolbarContent, C7: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5, c6, c7)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent, C4: CustomizableToolbarContent, C5: CustomizableToolbarContent, C6: CustomizableToolbarContent, C7: CustomizableToolbarContent, C8: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5, c6, c7, c8)) }
+  public static func buildBlock<C0: CustomizableToolbarContent, C1: CustomizableToolbarContent, C2: CustomizableToolbarContent, C3: CustomizableToolbarContent, C4: CustomizableToolbarContent, C5: CustomizableToolbarContent, C6: CustomizableToolbarContent, C7: CustomizableToolbarContent, C8: CustomizableToolbarContent, C9: CustomizableToolbarContent>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9) -> some CustomizableToolbarContent { _ApxToolbarTuple(content: (c0, c1, c2, c3, c4, c5, c6, c7, c8, c9)) }
+}
 /// Several toolbar items, as one of more than one parameter gives them.
-struct _ApxToolbarTuple<T>: ToolbarContent {
+struct _ApxToolbarTuple<T>: CustomizableToolbarContent {
   typealias Body = Never
   let content: T
   static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { _apxToolbarParts(s.content, old, cx) }
@@ -191,6 +221,7 @@ extension View {
   nonisolated public func toolbar<C: ToolbarContent>(@ToolbarContentBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: content())) }
   @_disfavoredOverload nonisolated public func toolbar<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: ToolbarItemGroup { content() })) }
   nonisolated public func toolbar<C: CustomizableToolbarContent>(id: String, @ToolbarContentBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: content())) }
+  nonisolated public func toolbarTitleMenu<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: ToolbarTitleMenu(content: content))) }
   nonisolated public func navigationBarItems<L: View, T: View>(leading: L, trailing: T) -> some View {
     modifier(_ApxToolbarModifier(content: _ApxToolbarTuple(content: (ToolbarItem(placement: .navigationBarLeading) { leading }, ToolbarItem(placement: .navigationBarTrailing) { trailing }))))
   }
@@ -267,7 +298,7 @@ final class _ApxBarView: _UIHostingView<AnyView> {
 
 /// Puts the items of a page where a phone has them.
 func _apxShow(_ all: [_ApxBarEntry], in c: UIViewController, _ e: EnvironmentValues) {
-  var leading: [UIBarButtonItem] = [], trailing: [UIBarButtonItem] = [], bottom: [_ApxBarEntry] = [], keyboard: [_ApxBarEntry] = [], more: [_ApxBarEntry] = [], title: UIView?
+  var leading: [UIBarButtonItem] = [], trailing: [UIBarButtonItem] = [], bottom: [_ApxBarEntry] = [], keyboard: [_ApxBarEntry] = [], more: [_ApxBarEntry] = [], title: UIView?, titleMenu: _ApxBarEntry?
   if let back = (c.navigationController as? _ApxNavigationController)?.back, c.navigationController?.viewControllers.first === c {
     let b = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { _ in back() })
     b.accessibilityLabel = "Back"; leading.append(b)
@@ -276,15 +307,20 @@ func _apxShow(_ all: [_ApxBarEntry], in c: UIViewController, _ e: EnvironmentVal
     switch i.placement {
     case "cancellationAction", "navigation", "navigationBarLeading", "topBarLeading": leading.append(i.item)
     case "principal", "title", "largeTitle": title = i.view
+    case "titleMenu": titleMenu = titleMenu ?? i
     case "bottomBar", "status": bottom.append(i)
     case "keyboard": keyboard.append(i)
     case "secondaryAction": more.append(i)
     default: trailing.append(i.item)                     // UNDOCUMENTED: what is automatic is on the trailing side
     }
   }
+  func menu(_ of: [_ApxBarEntry]) -> UIMenu { UIMenu(title: "", children: [UIDeferredMenuElement.uncached { done in done(of.flatMap { e in e.view.host.root.map { _apxActions($0) } ?? [] }.map(_apxMenuElement)) }]) }
+  if let titleMenu, title == nil {
+    let b = c.navigationItem.titleView as? _ApxTitleMenu ?? _ApxTitleMenu(type: .custom)
+    b.menu = menu([titleMenu]); b.showsMenuAsPrimaryAction = true; b.show(c.navigationItem.title ?? ""); title = b
+  }
   if !more.isEmpty {
-    let m = UIDeferredMenuElement.uncached { done in done(more.flatMap { e in e.view.host.root.map { _apxActions($0) } ?? [] }.map(_apxMenuElement)) }
-    trailing.append(UIBarButtonItem(title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: UIMenu(title: "", children: [m])))
+    trailing.append(UIBarButtonItem(title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: menu(more)))
   }
   let item = c.navigationItem
   item.leftItemsSupplementBackButton = true
@@ -392,6 +428,8 @@ extension ToolbarItemPlacement {
   public static var automatic: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("automatic")) }
   public static var bottomBar: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("bottomBar")) }
   public static var principal: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("principal")) }
+  public static var title: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("title")) }
+  public static var largeTitle: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("largeTitle")) }
   public static var navigation: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("navigation")) }
   public static var status: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("status")) }
 }

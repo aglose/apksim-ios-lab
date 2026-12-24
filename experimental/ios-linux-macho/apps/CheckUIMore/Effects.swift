@@ -1,5 +1,6 @@
 // Effects of the app's own, symbols that move, layers made from preferences, and the values of the environment.
 import SwiftUI
+import WidgetKit
 
 struct Shake: GeometryEffect {
   var turns: CGFloat
@@ -30,6 +31,16 @@ struct Effects: View {
   }
 }
 
+@available(iOS 16, *)
+struct Rendering: View {
+  @Environment(\.widgetRenderingMode) private var mode
+  struct Inside: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    var body: some View { Text(mode == .accented ? "widget accented" : "wrong") }
+  }
+  var body: some View { VStack { Text(mode == .fullColor ? "widget in color" : "wrong"); Inside().environment(\.widgetRenderingMode, .accented) } }
+}
+
 struct Keys: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.timeZone) private var zone
@@ -51,6 +62,8 @@ struct Keys: View {
       Text("weight \(weight == nil ? "none" : "some"), contrast \(contrast == .standard ? "standard" : "more"), dim \(String(dim))")
       Text("plain \(String(plain)), voice \(String(voice)), shapes \(String(shapes)), prominence \(prominence == .standard ? "standard" : "more")")
       Text("calendar \(String(calendar == .current)), zone \(String(zone == .current))")
+      if #available(iOS 16, *) { Rendering() }
+      HStack { Text("^[\(2) item](inflect: true)"); Text("^[\(1) box](inflect: true) left"); Text("^[\(3) box](inflect: true) left") }
       Zone().environment(\.timeZone, TimeZone(secondsFromGMT: 7200)!)
       Text(Self.moment, style: .time).environment(\.timeZone, TimeZone(secondsFromGMT: 7200)!).environment(\.locale, Locale(identifier: "de_DE"))
       Text(Date(timeIntervalSinceNow: 400 * 86400 + 60), style: .relative)

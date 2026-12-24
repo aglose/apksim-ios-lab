@@ -66,6 +66,26 @@ public struct WindowGroup<Content: View>: Scene {
     return n
   }
 }
+/// A window that shows a value. The first one of an app has none, or the one that the app gives for it.
+public struct PresentedWindowContent<Data: Codable & Hashable, Content: View>: View {
+  @State private var data: Data?
+  let first: (() -> Data)?, content: (Binding<Data?>) -> Content
+  init(_ f: (() -> Data)?, _ c: @escaping (Binding<Data?>) -> Content) { first = f; content = c; _data = State(initialValue: f?()) }
+  public var body: some View { content($data) }
+}
+extension WindowGroup {
+  nonisolated private init<D: Codable & Hashable, C: View>(_ id: String?, _ title: Text?, _ first: (() -> D)?, _ c: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(id: id, title: title, lazyContent: { PresentedWindowContent(first, c) }) }
+  nonisolated public init<D: Codable & Hashable, C: View>(id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(id, nil, nil, content) }
+  nonisolated public init<D: Codable & Hashable, C: View>(for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(nil, nil, nil, content) }
+  nonisolated public init<D: Codable & Hashable, C: View>(_ titleKey: LocalizedStringKey, id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(id, Text(titleKey), nil, content) }
+  nonisolated public init<D: Codable & Hashable, C: View>(_ titleKey: LocalizedStringKey, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(nil, Text(titleKey), nil, content) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol, D: Codable & Hashable, C: View>(_ title: S, id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(id, Text(title), nil, content) }
+  nonisolated private init<D: Codable & Hashable, C: View>(_ id: String?, _ title: Text?, _ first: @escaping () -> D, given c: @escaping (Binding<D>) -> C) where Content == PresentedWindowContent<D, C> {
+    self.init(id, title, first) { b in c(Binding(get: { b.wrappedValue ?? first() }, set: { b.wrappedValue = $0 })) }
+  }
+  nonisolated public init<D: Codable & Hashable, C: View>(id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D) where Content == PresentedWindowContent<D, C> { self.init(id, nil, defaultValue, given: content) }
+  nonisolated public init<D: Codable & Hashable, C: View>(for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D) where Content == PresentedWindowContent<D, C> { self.init(nil, nil, defaultValue, given: content) }
+}
 /// Calls the closure in a view's body: what it reads makes it run again.
 struct _ApxWindowRoot<Content: View>: View { let content: () -> Content; var body: some View { content() } }
 final class _ApxWindowPart: _ApxPartNode { var content: () -> AnyView = { AnyView(EmptyView()) } }

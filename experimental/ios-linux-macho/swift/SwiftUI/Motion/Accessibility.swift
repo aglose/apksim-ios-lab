@@ -48,9 +48,9 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
   public typealias Body = Never
   var label: Text?, value: Text?, hint: Text?, identifier: String?, isHidden: Bool?, adds = AccessibilityTraits(), removes = AccessibilityTraits()
   var actions: [(kind: AccessibilityActionKind, run: () -> Void)] = [], adjust: ((AccessibilityAdjustmentDirection) -> Void)?
-  var inputs: [Text]?, children: AccessibilityChildBehavior?
+  var inputs: [Text]?, children: AccessibilityChildBehavior?, more: [(_ApxNode) -> [_ApxAction]] = []
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<Self, _ApxSaysWrapper>.make(m, c, old, cx, new: { _ApxSaysWrapper($0, $1) }, tune: { w, m in w.ui.say(m, w.context.environment) })
+    _ApxEachNode<Self, _ApxSaysWrapper>.make(m, c, old, cx, new: { _ApxSaysWrapper($0, $1) }, tune: { w, m in w.ui.say(m, w) })
   }
 }
 final class _ApxSaysWrapper: _ApxWrapper {
@@ -59,7 +59,8 @@ final class _ApxSaysWrapper: _ApxWrapper {
 }
 final class _ApxSaysView: _ApxBox {
   private var m = AccessibilityAttachmentModifier(), says: (label: String?, value: String?, hint: String?) = (nil, nil, nil)
-  func say(_ n: AccessibilityAttachmentModifier, _ e: EnvironmentValues) {
+  func say(_ n: AccessibilityAttachmentModifier, _ w: _ApxNode) {
+    let e = w.context.environment
     m = n
     says = (n.label?.string(e), n.value?.string(e), n.hint?.string(e))
     accessibilityIdentifier = n.identifier
@@ -69,7 +70,7 @@ final class _ApxSaysView: _ApxBox {
     accessibilityCustomActions = n.actions.compactMap { a in
       guard let t = a.kind.name else { return nil }
       return UIAccessibilityCustomAction(name: t.string(e)) { _ in a.run(); return true }
-    }
+    } + n.more.flatMap { $0(w) }.map { a in UIAccessibilityCustomAction(name: a.title) { _ in a.run(); return true } }
   }
   /// The one view in it that is an element by itself, a control or a text: what it is, this is too.
   private var content: UIView? {
@@ -190,6 +191,8 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
   nonisolated public func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.removes.formUnion(traits); $0.adds.remove(traits) } }
 }
 extension View {
+  /// The buttons in the content, as actions with a name.
+  nonisolated public func accessibilityActions<C: View>(@ViewBuilder _ content: () -> C) -> some View { let c = content(); return also(self) { $0.more.append { _ApxMenuTree.actions(c, $0) } } }
   nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { also(self) { $0.children = children } }
   /// UNDOCUMENTED: the children in one element. Their elements are still there for a reader of the tree.
   nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityElement(children:) with views"); return self }

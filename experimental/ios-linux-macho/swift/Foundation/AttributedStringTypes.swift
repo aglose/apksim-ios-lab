@@ -27,9 +27,9 @@ public enum InflectionRule: Hashable, Codable, Sendable {
     case explicit(Morphology)
 
     public init(morphology: Morphology) { self = .explicit(morphology) }
-    /// No language's words are inflected here; see the gap in Localization.swift.
-    public static func canInflect(language: String) -> Bool { false }
-    public static var canInflectPreferredLocalization: Bool { false }
+    /// English, and of that the number alone: Inflection.swift.
+    public static func canInflect(language: String) -> Bool { language == "en" || language.hasPrefix("en-") }
+    public static var canInflectPreferredLocalization: Bool { canInflect(language: Bundle.main.preferredLocalizations.first ?? "en") }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()

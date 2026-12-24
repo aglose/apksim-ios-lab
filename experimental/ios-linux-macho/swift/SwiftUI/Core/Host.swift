@@ -184,8 +184,10 @@ public final class _ApxHost {
     if isFlushing { return }
     isFlushing = true; scheduled = true; _apxHoldActions()
     defer { isFlushing = false; _apxLetActions() }
-    for _ in 0 ..< 10 {
+    var again = Set<String>()
+    for round in 0 ..< 10 {
       rounds += 1
+      if round == 9 { for w in waiting { again.insert(String(String(describing: type(of: w.node)).prefix { $0 != "<" })) }; if needsLayout { again.insert("layout") }; if !stale.isEmpty || rootIsStale { again.insert("views") }; if !following.isEmpty { again.insert("following") } }
       let changed = !waiting.isEmpty || !following.isEmpty || needsLayout || rootIsStale || !stale.isEmpty || looks
       looks = false
       var t = coming
@@ -203,10 +205,12 @@ public final class _ApxHost {
       if changed { for w in watchers.values.sorted(by: { $0.number < $1.number }) { w.look() } }
       let now = actions.enumerated().sorted { ($0.element.phase.rawValue, $0.offset) < ($1.element.phase.rawValue, $1.offset) }
       actions = []
+      if round == 9 { for a in now { again.insert("\(a.element.phase)") } }
       for a in now { a.element.run() }
       if waiting.isEmpty && following.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
     }
     _apxGap("an update that changes state each time")
+    if !_apxSaidLoop.contains(again) { _apxSaidLoop.insert(again); _apxNote("SwiftUI: what goes round in it: \(again.sorted().joined(separator: ", "))") }
     scheduled = false; schedule(); updated?()
   }
 }
@@ -239,6 +243,7 @@ struct _ApxRootLayout: Layout {
   }
 }
 
+nonisolated(unsafe) private var _apxSaidLoop: Set<Set<String>> = []
 nonisolated(unsafe) private var said: Set<String> = []
 /// Something that is not there: never silent, but said once.
 public func _apxGap(_ what: String) {
