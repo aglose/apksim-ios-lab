@@ -260,7 +260,7 @@ class Build:
             print(f"compiling {module}", flush=True)
             listed, rules = self.write(OUT / "obj" / f"{module}.files", "".join(f'"{s}"\n' if " " in str(s) else f"{s}\n" for s in sources)), obj.with_suffix(".d")
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules, f"@{listed}")
-            self.done(module, key, rules, [out])
+            self.done(module, key, rules, [obj, out])  # the compiler's rules name the object too: its old digest is not to be the link's
         return obj
 
     def link(self, name, objects, needs=(), cxx=True, framework=None, options=()):
@@ -410,7 +410,7 @@ class Build:
         step, key, rules = f"app-{out.name}-{module}", digest(fetch.TAG, *cmd), obj.with_suffix(".d")
         if not self.fresh(step, key, obj, header):
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
-            self.done(step, key, rules, [out / f"{module}.swiftmodule"])
+            self.done(step, key, rules, [obj, out / f"{module}.swiftmodule"])
             load(HERE / "SwiftUI" / "build.py", "swiftui_build").check_app(sys.modules[__name__], obj)
         return obj
 
