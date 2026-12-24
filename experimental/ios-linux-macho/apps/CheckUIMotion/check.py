@@ -49,6 +49,17 @@ def moves(app):
     app.settle()
     app.wait_text("key 30")
     app.wait_text("ticks")
+    app.tap_text("show")  # the page goes while the guest is still on its way out
+    app.settle()
+    x, y = middle(app, "show")
+    a, b = middle(app, "Fingers")
+    app.cmd(f"tap {x} {y}")
+    app.cmd(f"tap {a} {b}")
+    app.settle()
+    app.wait_text("nothing")
+    app.no_text("guest", 1)
+    app.tap_text("Moves")
+    app.wait_text("widen")
 
 
 def taps(app):

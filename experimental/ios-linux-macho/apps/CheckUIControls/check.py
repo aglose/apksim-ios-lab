@@ -3,6 +3,9 @@ import re
 import time
 
 
+GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
+
+
 def shows(app, part):
     """In a text that says more."""
     return app.wait_text(re.compile(re.escape(part)))
@@ -184,6 +187,12 @@ def menus(app):
     shows(app, "log pasted words")
     app.tap_text("Rename")
     shows(app, "log renamed")
+    app.tap_text("Share it")  # it has a subject, which the sheet takes by its key
+    app.wait_text("shared words")
+    app.settle()
+    app.tap_text("Close")
+    app.settle()
+    app.no_text("shared words", 1)
 
 
 def styles(app):

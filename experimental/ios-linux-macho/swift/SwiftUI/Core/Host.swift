@@ -153,7 +153,7 @@ public final class _ApxHost {
       root?.place(bounds())
       runWaiting()
     }
-    for g in ghosts { if !g.transit.owner.isAlive { g.end() } else if let t = g.leaves { g.leaves = nil; during(t, g.place) } else { still(g.place) } }
+    for g in ghosts { if g.transit.owner?.isAlive != true { g.end() } else if let t = g.leaves { g.leaves = nil; during(t, g.place) } else { still(g.place) } }
     matches.settle()
     while rootIsStale || !stale.isEmpty {              // collecting can make wrappers, whose views are filled next
       let nodes = stale, all = rootIsStale
