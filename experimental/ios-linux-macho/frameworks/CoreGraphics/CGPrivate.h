@@ -43,6 +43,8 @@ void ApxCGContextShowText(CGContextRef c, struct ApxFont *font, CGFloat size, co
 void ApxCGContextGetTextMode(CGContextRef c, bool *fill, bool *stroke);
 // Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
 void ApxBlurA8(cairo_surface_t *surface, double sigma);
+// The same of an ARGB32 surface.
+void ApxBlurColors(cairo_surface_t *surface, double sigma);
 // CoreAnimation's and UIBezierPath's rounded rectangle, radii clamped to half the size.
 void ApxCairoAddRoundedRect(cairo_t *cr, CGRect rect, CGFloat radius);
 #ifdef __cplusplus

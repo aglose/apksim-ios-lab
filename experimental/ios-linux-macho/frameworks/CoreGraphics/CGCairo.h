@@ -95,6 +95,9 @@ extern void cairo_surface_destroy(cairo_surface_t *), cairo_surface_flush(cairo_
     cairo_surface_finish(cairo_surface_t *);
 extern void cairo_surface_mark_dirty(cairo_surface_t *),
     cairo_surface_mark_dirty_rectangle(cairo_surface_t *, int, int, int, int);
+enum { CAIRO_STATUS_SUCCESS };
+enum { CAIRO_SURFACE_TYPE_IMAGE };
+extern int cairo_pattern_get_surface(cairo_pattern_t *, cairo_surface_t **);
 extern int cairo_surface_status(cairo_surface_t *), cairo_surface_get_type(cairo_surface_t *);
 extern void cairo_surface_set_device_offset(cairo_surface_t *, double, double);
 extern void cairo_surface_get_device_offset(cairo_surface_t *, double *, double *);
