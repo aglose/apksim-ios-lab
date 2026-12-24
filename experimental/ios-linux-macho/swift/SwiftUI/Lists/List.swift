@@ -356,11 +356,6 @@ extension View { public func formStyle<S: FormStyle>(_ style: S) -> some View { 
 
 // MARK: Edit mode
 
-public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
-extension EnvironmentValues {
-  private enum Edit {}
-  public var editMode: Binding<EditMode>? { get { self[_ApxKey(Edit.self, nil as Binding<EditMode>?)] } set { self[_ApxKey(Edit.self, nil as Binding<EditMode>?)] = newValue } }
-}
 /// Around the content of a hosting view: the edit mode that an EditButton and the lists there share, where nothing around it has one.
 struct _ApxEditRoot<Content: View>: View {
   typealias Body = Never
@@ -389,15 +384,6 @@ private final class _ApxEditNode<Content: View>: _ApxNode {
   }
 }
 private final class _ApxEditBox { var value = EditMode.inactive, changed: (Transaction) -> Void = { _ in }; func set(_ v: EditMode, _ t: Transaction) { if v != value { value = v; changed(t) } } }
-
-public struct EditButton: View {
-  @Environment(\.editMode) private var mode
-  public init() {}
-  public var body: some View {
-    let isOn = mode?.wrappedValue.isEditing ?? false
-    Button(action: { withAnimation { mode?.wrappedValue = isOn ? .inactive : .active } }) { if isOn { Text("Done").fontWeight(.semibold) } else { Text("Edit") } }
-  }
-}
 
 extension MutableCollection {
   /// The elements at `source` go before the one that is at `destination` now.
