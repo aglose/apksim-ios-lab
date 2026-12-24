@@ -165,6 +165,7 @@ void check_invocation(void) {
   NSString *_hidden;
   int plain;
   BOOL _isOpen;
+  NSRange _edges;
 }
 @property(copy) NSString *name;
 @property NSInteger age;
@@ -333,6 +334,8 @@ void check_kvc(void) {
   [p setValue:[NSValue valueWithRange:NSMakeRange(1, 2)] forKey:@"span"];
   RANGE(p.span, 1, 2);
   RANGE([[p valueForKey:@"span"] rangeValue], 1, 2);
+  CHECK(!strcmp([[p valueForKey:@"span"] objCType], @encode(NSRange)));
+  CHECK(!strcmp([[p valueForKey:@"edges"] objCType], @encode(NSRange)));
   [p setValue:@1.5 forKey:@"weight"];
   SAME([p valueForKey:@"weight"], @1.5);
   SAME([p valueForKey:@"nick"], @"nick");

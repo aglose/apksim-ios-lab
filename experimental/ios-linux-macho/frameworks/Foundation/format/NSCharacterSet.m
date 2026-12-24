@@ -152,9 +152,12 @@ NAMED(newlineCharacterSet, newline)
     for (uint32_t c = 0; c <= 0x10000; c++) {
       BOOL now = c < size * 8 && (p[at + (c >> 3)] >> (c & 7) & 1);
       if (now == inside) continue;
-      if (n == cap) e = realloc(e, (cap *= 2) * sizeof(uint32_t));
-      e[n++] = (plane << 16) + c;
       inside = now;
+      uint32_t edge = (plane << 16) + c;
+      if (edge >= UC_END) continue;
+      if (n && e[n - 1] == edge) { n--; continue; }  // the plane before went on up to its end
+      if (n == cap) e = realloc(e, (cap *= 2) * sizeof(uint32_t));
+      e[n++] = edge;
     }
     at += size;
   }

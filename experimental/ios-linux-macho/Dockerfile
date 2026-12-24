@@ -20,23 +20,27 @@ COPY experimental/ios-linux-macho/sdk/include/mach/ sdk/include/mach/
 COPY experimental/ios-linux-macho/sdk/include/mach-o/ sdk/include/mach-o/
 RUN python3 build.py cxx
 
-# Swift's libraries for the apps written in it, and its compiler for the test apps. The toolchain and the sources of the same
-# release (3.6 GB, checked by SHA-256) are a layer that only fetch.py changes; compiling takes some ten minutes.
+# Swift's libraries for the apps written in it, with Swift's sides of the frameworks (overlays/), and its compiler for the test apps.
+# The toolchain, the sources of the same release and what is still used of older ones (3.6 GB, checked by SHA-256) are a layer that only
+# the two fetch.py change; compiling takes some ten minutes.
 FROM tools AS swift
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libuuid1 zlib1g libstdc++6 && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/swift/fetch.py swift/
-RUN python3 swift/fetch.py build/swift/from
+COPY experimental/ios-linux-macho/overlays/fetch.py overlays/
+RUN python3 swift/fetch.py build/swift/from && python3 overlays/fetch.py build/swift/from/overlays
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/ build/cxx-src/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib build/
 COPY experimental/ios-linux-macho/build.py ./
 COPY experimental/ios-linux-macho/cxx/ cxx/
 COPY experimental/ios-linux-macho/sdk/ sdk/
 COPY experimental/ios-linux-macho/swift/ swift/
+COPY experimental/ios-linux-macho/overlays/ overlays/
 RUN python3 swift/build.py && python3 swift/check_abi.py
 
+# `swift` again: nothing is compiled, but now that the frameworks are there it is an error if one of the libraries needs what they lack.
 FROM swift AS macho
 COPY experimental/ios-linux-macho/ ./
-RUN python3 build.py frameworks apps && python3 tests/headers.py && python3 tests/host.py build
+RUN python3 build.py frameworks swift apps && python3 tests/headers.py && python3 tests/host.py build
 
 # Apps that use open-source libraries, whose sources (checked by SHA-256) are a layer that only fetch.py changes.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS libraries
@@ -83,6 +87,7 @@ COPY experimental/ios-linux-macho/fixtures/ /opt/apksim-ios-linux/fixtures/
 COPY experimental/ios-linux-macho/tests/ /opt/apksim-ios-linux/tests/
 COPY experimental/ios-linux-macho/apps/ /opt/apksim-ios-linux/apps/
 COPY experimental/ios-linux-macho/thirdparty/ /opt/apksim-ios-linux/thirdparty/
+COPY experimental/ios-linux-macho/swift/fixtures/ /opt/apksim-ios-linux/swift/fixtures/
 COPY --from=thirdparty /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
 COPY --from=macho /src/experimental/ios-linux-macho/build/host-check/ /opt/apksim-ios-linux/host-check/
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux

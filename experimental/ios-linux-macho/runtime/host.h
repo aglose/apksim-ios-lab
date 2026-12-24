@@ -134,6 +134,14 @@ void *apx_thunk_block_get(void *imp);      // the block of such an IMP, or NULL
 void *apx_thunk_block_take(void *imp);     // the same, and the IMP must not be called again
 void *apx_thunk_missing(const char *name);  // a function that logs name as a gap and returns 0
 
+// ---- The system that apps are told they are on ----
+#define APX_IOS_VERSION "17.0"
+enum { APX_IOS_MAJOR = 17 };
+
+// ---- What an app in Swift lacks (macho.c) ----
+const char *apx_missing_at(const void *address);  // the symbol that has this address for want of a real one, or NULL
+char *apx_swift_name(const char *symbol);         // as it is in the source, malloc'd
+
 // ---- Gaps, crashes (main.c) ----
 char *apx_gaps_text(void);  // malloc'd, one per line
 void apx_install_crash_handler(void);

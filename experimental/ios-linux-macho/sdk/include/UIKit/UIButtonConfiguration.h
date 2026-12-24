@@ -4,6 +4,7 @@
 #import <UIKit/UIColor.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/NSParagraphStyle.h>
+@protocol UIConfigurationState;
 NS_ASSUME_NONNULL_BEGIN
 @class UIButton, UIView, UIVisualEffect;
 typedef NS_ENUM(NSInteger, UIButtonConfigurationSize) {
@@ -27,6 +28,7 @@ NS_REFINED_FOR_SWIFT
 + (instancetype)listGroupedCellConfiguration;
 + (instancetype)listPlainHeaderFooterConfiguration;
 + (instancetype)listGroupedHeaderFooterConfiguration;
+- (instancetype)updatedConfigurationForState:(id<UIConfigurationState>)state;
 @property(nonatomic, strong, nullable) UIView *customView;
 @property (nonatomic) CGFloat cornerRadius;
 @property (nonatomic) NSDirectionalEdgeInsets backgroundInsets;

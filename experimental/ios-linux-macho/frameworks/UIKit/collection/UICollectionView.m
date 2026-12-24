@@ -114,12 +114,13 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setDataSource:(id<UICollectionViewDataSource>)source {
   if (source == _dataSource) return;
   _dataSource = source;
-  if ([source respondsToSelector:@selector(indexTitlesForCollectionView:)])
-    apx_gap("-[UICollectionView setDataSource:]: index titles beside the scroll bar");
   [self reloadData];
 }
 - (void)_apxLoadCounts {
   if (_counts) return;
+  // Swift's diffable data source always has the method, and has nothing to say unless the app overrides it.
+  if ([_dataSource respondsToSelector:@selector(indexTitlesForCollectionView:)] && [_dataSource indexTitlesForCollectionView:self].count)
+    apx_gap("UICollectionView: index titles beside the scroll bar");
   id<UICollectionViewDataSource> d = _dataSource;
   if (!d) {
     _counts = @[];

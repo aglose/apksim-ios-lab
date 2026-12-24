@@ -2,7 +2,6 @@
 // the smaller libraries: regular expressions and their builder, distributed actors, and <float.h>'s names.
 import Darwin
 import Distributed
-import _Builtin_float  // which an SDK with the Darwin overlay imports by itself
 import RegexBuilder
 
 nonisolated(unsafe) var passed = 0, failed = 0

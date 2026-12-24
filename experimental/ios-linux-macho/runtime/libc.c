@@ -385,7 +385,7 @@ static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, 
   (void)new; (void)newlen;
   static const struct { const char *name, *value; } strings[] = {
       {"hw.machine", "iPhone15,2"}, {"hw.model", "D73AP"}, {"kern.ostype", "Darwin"}, {"kern.osrelease", "23.0.0"},
-      {"kern.osversion", "21A329"}, {"kern.osproductversion", "17.0"},
+      {"kern.osversion", "21A329"}, {"kern.osproductversion", APX_IOS_VERSION},
       {"kern.version", "Darwin Kernel Version 23.0.0 (apksim)"}, {"hw.targettype", "D73"}, {"kern.hostname", "iPhone"}};
   for (size_t i = 0; i < sizeof strings / sizeof *strings; i++)
     if (!strcmp(name, strings[i].name)) return sysctl_out(strings[i].value, strlen(strings[i].value) + 1, old, oldlen);
@@ -888,9 +888,9 @@ static int sh_dlclose(void *h) { (void)h; return 0; }
 
 // ---- os_log: the compiler packs the arguments into a buffer: {flags, count}, then {kind, size, bytes} each ----
 typedef struct OsLog { void *isa; const char *subsystem, *category; struct OsLog *next; } OsLog;
-static OsLog os_log_default;
+static OsLog os_log_default, os_log_disabled;
 static void *os_log_create(const char *subsystem, const char *category) {
-  extern ObjcClass *apx_os_object_class(void);
+  extern ObjcClass *apx_os_log_class(void);
   static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
   static OsLog *all;  // the same log for the same names, and it is never freed, as on iOS
   if (!subsystem) subsystem = "";
@@ -899,7 +899,7 @@ static void *os_log_create(const char *subsystem, const char *category) {
   OsLog *l = all;
   while (l && (strcmp(l->subsystem, subsystem) || strcmp(l->category, category))) l = l->next;
   if (!l) {
-    l = (OsLog *)class_createInstance(apx_os_object_class(), sizeof *l - sizeof(void *));
+    l = (OsLog *)class_createInstance(apx_os_log_class(), sizeof *l - sizeof(void *));
     l->subsystem = strdup(subsystem);
     l->category = strdup(category);
     l->next = all;
@@ -908,9 +908,10 @@ static void *os_log_create(const char *subsystem, const char *category) {
   pthread_mutex_unlock(&lock);
   return l;
 }
-static int os_log_type_enabled(void *log, uint8_t type) { (void)log; (void)type; return 1; }
+static int os_log_type_enabled(void *log, uint8_t type) { (void)type; return log && log != &os_log_disabled; }
 static void os_log_impl(void *dso, OsLog *log, uint8_t type, const char *fmt, const uint8_t *buf, uint32_t size) {
   (void)dso; (void)type;
+  if (!log || log == &os_log_disabled) return;
   char line[4096];
   size_t n = 0;
   const uint8_t *p = buf + 2, *end = buf + size;
@@ -1123,14 +1124,14 @@ const ApxSym apx_syms_libc[] = {
     AS("_fabsl", fabs), AS("_sqrtl", sqrt), AS("_floorl", floor), AS("_ceill", ceil), AS("_roundl", round), AS("_powl", pow),
     AS("_fmodl", fmod), AS("_fminl", fmin), AS("_fmaxl", fmax), AS("_logl", log), AS("_expl", exp), AS("_strtold", strtod),
     // os_log
-    {"__os_log_default", &os_log_default}, X(os_log_create) X(os_log_type_enabled) AS("__os_log_impl", os_log_impl),
+    {"__os_log_default", &os_log_default}, {"__os_log_disabled", &os_log_disabled}, X(os_log_create) X(os_log_type_enabled) AS("__os_log_impl", os_log_impl),
     AS("__os_log_debug_impl", os_log_impl), AS("__os_log_error_impl", os_log_impl), AS("__os_log_fault_impl", os_log_impl),
     AS("__os_log_info_impl", os_log_impl),
     // SYMBOLS-END
     {NULL, NULL}};
 void apx_libc_init(void) {
-  extern ObjcClass *apx_os_object_class(void);
+  extern ObjcClass *apx_os_log_class(void);
   extern void apx_system_init(void);
-  os_log_default.isa = apx_os_object_class();
+  os_log_default.isa = os_log_disabled.isa = apx_os_log_class();
   apx_system_init();
 }

@@ -5,7 +5,9 @@
 #include <CoreGraphics/CGBase.h>
 #include <TargetConditionals.h>
 #include <limits.h>
+#ifndef __swift__  // Swift has a module for these, and would take them for Foundation's own as well
 #include <float.h>
+#endif
 #include <objc/NSObjCRuntime.h>
 #include <objc/runtime.h>
 #include <stdarg.h>

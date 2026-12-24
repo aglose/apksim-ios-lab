@@ -4,7 +4,17 @@
 #include <assert.h>
 #include <ctype.h>
 #include <errno.h>
+#ifndef __swift__  // Swift has a module for these, and would take them for Foundation's own as well
 #include <float.h>
+#else  // but for these
+#define FLT_DIG __FLT_DIG__
+#define DBL_DIG __DBL_DIG__
+#define DECIMAL_DIG __DECIMAL_DIG__
+#define FLT_MIN_10_EXP __FLT_MIN_10_EXP__
+#define DBL_MIN_10_EXP __DBL_MIN_10_EXP__
+#define FLT_MAX_10_EXP __FLT_MAX_10_EXP__
+#define DBL_MAX_10_EXP __DBL_MAX_10_EXP__
+#endif
 #include <limits.h>
 #include <math.h>
 #include <stdarg.h>

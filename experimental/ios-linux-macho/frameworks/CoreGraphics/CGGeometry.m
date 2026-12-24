@@ -28,6 +28,12 @@ CGRect CGRectStandardize(CGRect r) {
   return CGRectMake(CGRectGetMinX(r), CGRectGetMinY(r), fabs(r.size.width), fabs(r.size.height));
 }
 
+// The header has these inline; Swift calls them as functions.
+bool point_equal(CGPoint a, CGPoint b) __asm__("_CGPointEqualToPoint");
+bool point_equal(CGPoint a, CGPoint b) { return CGPointEqualToPoint(a, b); }
+bool size_equal(CGSize a, CGSize b) __asm__("_CGSizeEqualToSize");
+bool size_equal(CGSize a, CGSize b) { return CGSizeEqualToSize(a, b); }
+
 bool CGRectEqualToRect(CGRect a, CGRect b) {
   if (CGRectIsNull(a) || CGRectIsNull(b)) return CGRectIsNull(a) && CGRectIsNull(b);
   a = CGRectStandardize(a);

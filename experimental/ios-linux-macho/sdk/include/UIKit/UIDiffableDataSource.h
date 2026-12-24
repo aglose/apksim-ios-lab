@@ -4,7 +4,7 @@
 NS_ASSUME_NONNULL_BEGIN
 @class UICollectionView, UICollectionViewCell, UICollectionReusableView;
 @protocol UICollectionViewDataSource;
-NS_REFINED_FOR_SWIFT
+NS_SWIFT_NAME(NSDiffableDataSourceSnapshotReference)  // without type arguments in Swift: overlays/modules.py
 @interface NSDiffableDataSourceSnapshot<SectionIdentifierType, ItemIdentifierType> : NSObject <NSCopying>
 @property (nonatomic, readonly) NSInteger numberOfItems;
 @property (nonatomic, readonly) NSInteger numberOfSections;

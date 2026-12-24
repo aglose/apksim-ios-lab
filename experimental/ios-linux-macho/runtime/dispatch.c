@@ -232,7 +232,7 @@ void apx_run_loop_forever(void) { for (;;) apx_run_loop(INFINITY, 0); }
 // ---- Objects ----
 typedef struct { void *isa; void *impl; } Object;
 typedef struct { atomic_int refs; void (*destroy)(void *); } Counted;
-static ObjcClass *cls_queue, *cls_static, *cls_group, *cls_sem, *cls_source, *cls_other;
+static ObjcClass *cls_queue, *cls_static, *cls_group, *cls_sem, *cls_source, *cls_attr, *cls_other, *cls_log;
 static void *counted(size_t n, void (*destroy)(void *)) {
   Counted *c = calloc(1, n);
   c->refs = 1;
@@ -251,6 +251,7 @@ static Object *object(ObjcClass *cls, void *impl) {
 }
 static void object_dealloc(Object *o, SEL sel) { (void)sel; drop(o->impl); object_dispose(o); }
 #define IMPL(type, o) ((type *)((Object *)(o))->impl)
+ObjcClass *apx_os_log_class(void) { return cls_log; }
 ObjcClass *apx_os_object_class(void) { return cls_other; }  // of static objects and of such that stay, so nothing counts them
 
 // ---- Queues ----
@@ -336,14 +337,14 @@ static Object *dispatch_queue_create_with_target(const char *label, const Attr *
 static Attr *attr_copy(const Attr *from) {  // kept for good, as Apple's are
   Attr *a = calloc(1, sizeof *a);
   if (from) *a = *from;
-  a->isa = cls_static;
+  a->isa = cls_attr;
   return a;
 }
 static Attr *dispatch_queue_attr_make_with_qos_class(const Attr *from, unsigned qos, int rel) {
   static Attr made[2][2][64][16];  // by kind and class: apps make them over and over
   if (qos > 0x3f || rel > 0 || rel < -15) return (Attr *)from;
   Attr *a = &made[from && from->concurrent][from && from->inactive][qos][-rel];
-  *a = (Attr){.isa = cls_static, .concurrent = from && from->concurrent, .inactive = from && from->inactive, .qos = (uint8_t)qos, .relative = (int8_t)rel};
+  *a = (Attr){.isa = cls_attr, .concurrent = from && from->concurrent, .inactive = from && from->inactive, .qos = (uint8_t)qos, .relative = (int8_t)rel};
   return a;
 }
 static Attr *dispatch_queue_attr_make_initially_inactive(const Attr *from) { Attr *a = attr_copy(from); a->inactive = true; return a; }
@@ -1446,16 +1447,32 @@ void apx_dispatch_early_init(void) {
 void apx_dispatch_init(void) {
   ObjcClass *root = objc_lookUpClass("NSObject");
   if (!root) apx_fail(1, "the frameworks define no NSObject");
-  ObjcClass **classes[] = {&cls_queue, &cls_static, &cls_group, &cls_sem, &cls_source, &cls_other};
-  const char *names[] = {"OS_dispatch_queue", "OS_dispatch_queue_static", "OS_dispatch_group", "OS_dispatch_semaphore", "OS_dispatch_source", "OS_object"};
-  for (int i = 0; i < 6; i++) {
-    *classes[i] = objc_allocateClassPair(root, names[i], 0);
-    void *dealloc = !i ? (void *)queue_dealloc : i == 4 ? (void *)source_dealloc : (void *)object_dealloc;
-    if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), dealloc, "v16@0:8");
-    objc_registerClassPair(*classes[i]);
+  // As documented, each of them descends from OS_object, and a queue is a dispatch object. Swift refers to the classes by name
+  // (DispatchQueue is OS_dispatch_queue) and asks an object for its class in a cast.
+  enum { IMMORTAL = 1 };
+  static ObjcClass *cls_object, *cls_dispatch;
+  static const struct { ObjcClass **cls, **super; const char *symbol; void *dealloc; int flags; } classes[] = {
+      // SYMBOLS-BEGIN
+      {&cls_object, NULL, "_OBJC_CLASS_$_OS_object", NULL, 0}, {&cls_dispatch, &cls_object, "_OBJC_CLASS_$_OS_dispatch_object", NULL, 0},
+      {&cls_queue, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_queue", (void *)queue_dealloc, 0},
+      {&cls_group, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_group", (void *)object_dealloc, 0},
+      {&cls_sem, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_semaphore", (void *)object_dealloc, 0},
+      {&cls_source, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_source", (void *)source_dealloc, 0},
+      {&cls_attr, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_queue_attr", NULL, IMMORTAL},
+      {&cls_log, &cls_object, "_OBJC_CLASS_$_OS_os_log", NULL, IMMORTAL},
+      // SYMBOLS-END
+      {&cls_static, &cls_queue, "_OBJC_CLASS_$_OS_dispatch_queue_static", NULL, IMMORTAL},
+      {&cls_other, &cls_object, "_OBJC_CLASS_$_OS_static_object", NULL, IMMORTAL}};
+  for (size_t i = 0; i < sizeof classes / sizeof *classes; i++) {
+    ObjcClass *c = *classes[i].cls = objc_allocateClassPair(classes[i].super ? *classes[i].super : root, classes[i].symbol + 14, 0);
+    if (classes[i].dealloc) class_addMethod(c, sel_registerName("dealloc"), classes[i].dealloc, "v16@0:8");
+    objc_registerClassPair(c);
+    if (classes[i].flags) apx_class_set_immortal(c);
   }
   ObjcClass *data = objc_lookUpClass("NSData"), *empty;  // the tests' small kit has none
   for (int i = 0; i < 2; i++) {
+    // SYMBOLS-BEGIN: "_OBJC_CLASS_$_OS_dispatch_data" and, of the frameworks, "_OBJC_CLASS_$_OS_dispatch_io"
+    // SYMBOLS-END
     ObjcClass *c = objc_allocateClassPair(data ? data : root, i ? "OS_dispatch_data_empty" : "OS_dispatch_data", 0);
     if (i) empty = c; else cls_data = c;
     if (!i) class_addMethod(c, sel_registerName("dealloc"), (void *)object_dealloc, "v16@0:8");
@@ -1466,13 +1483,11 @@ void apx_dispatch_init(void) {
   }
   apx_class_set_immortal(empty);
   data_empty.isa = empty;
-  apx_class_set_immortal(cls_static);
-  apx_class_set_immortal(cls_other);
   apx_main_queue.isa = cls_static;
   apx_main_queue.impl = queue_new("com.apple.main-thread", false);
   apx_main_queue.impl->main = true;
   apx_main_queue.impl->qos = 0x21;
-  queue_attr_concurrent.isa = cls_static;
+  queue_attr_concurrent.isa = cls_attr;
   for (int i = 0; i < GLOBAL_QUEUES; i++) {
     char label[64];
     snprintf(label, sizeof label, "com.apple.root.%s-qos", globals[i].name);

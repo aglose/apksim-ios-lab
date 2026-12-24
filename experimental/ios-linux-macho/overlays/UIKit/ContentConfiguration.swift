@@ -44,12 +44,14 @@ func object(of configuration: UIContentConfiguration?) -> __UIContentConfigurati
   switch configuration {
   case nil: return nil
   case let list as UIListContentConfiguration: return list.storage.object
+  case let none as UIContentUnavailableConfiguration: return none.storage.object
   case let other?: return ConfigurationObject(other)
   }
 }
 func swiftValue(of configuration: __UIContentConfiguration?) -> UIContentConfiguration? {
   switch configuration {
   case let list as __UIListContentConfiguration: return UIListContentConfiguration(copying: list)
+  case let none as __UIContentUnavailableConfiguration: return UIContentUnavailableConfiguration(copying: none)
   case let other as ConfigurationObject: return other.value
   default: return nil
   }
@@ -89,7 +91,9 @@ public struct UIBackgroundConfiguration: Hashable {
   public static func listHeader() -> UIBackgroundConfiguration { UIBackgroundConfiguration(.listPlainHeaderFooter()) }
   public static func listFooter() -> UIBackgroundConfiguration { UIBackgroundConfiguration(.listPlainHeaderFooter()) }
 
-  public func updated(for state: UIConfigurationState) -> UIBackgroundConfiguration { self }
+  @MainActor @preconcurrency public func updated(for state: UIConfigurationState) -> UIBackgroundConfiguration {
+    UIBackgroundConfiguration(storage.object.updatedConfiguration(for: object(of: state)))
+  }
 
   public var customView: UIView? {
     get { storage.object.customView }

@@ -18,7 +18,7 @@ typedef struct os_log_s *os_log_t;
 #define APX_OS_LOG_GLOBAL(object) ((os_log_t)(void *)&(object))
 #endif
 #define OS_LOG_DEFAULT APX_OS_LOG_GLOBAL(_os_log_default)
-#define OS_LOG_DISABLED ((os_log_t _Nonnull)0)
+#define OS_LOG_DISABLED APX_OS_LOG_GLOBAL(_os_log_disabled)
 typedef enum : uint8_t {
   OS_LOG_TYPE_DEFAULT = 0x00,
   OS_LOG_TYPE_INFO = 0x01,
@@ -45,7 +45,7 @@ typedef enum : uint8_t {
 #define os_log_fault(log, ...) os_log_with_type(log, OS_LOG_TYPE_FAULT, __VA_ARGS__)
 __BEGIN_DECLS
 extern int __dso_handle;
-extern struct { char apx_opaque[64]; } _os_log_default;
+extern struct { char apx_opaque[64]; } _os_log_default, _os_log_disabled;
 #ifdef __OBJC__
 __attribute__((ns_returns_retained))
 #endif

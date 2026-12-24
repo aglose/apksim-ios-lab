@@ -18,7 +18,8 @@ typedef struct {
   const void *weak_layout;
   void *properties;
 } ClassRO;
-enum { RO_META = 1, RO_ROOT = 2, RO_HAS_CXX = 4, RO_SWIFT_INIT = 64 /* a function that completes the class follows the fields */ };
+enum { RO_META = 1, RO_ROOT = 2, RO_HAS_CXX = 4, RO_SWIFT_INIT = 64 /* a function that completes the class follows the fields */,
+       RO_NO_ASSOC = 1024 };
 typedef struct { uint32_t entsize_flags, count; } ListHeader;
 typedef struct { int32_t *offset; const char *name, *type; uint32_t alignment, size; } Ivar;
 typedef struct { const char *name, *attributes; } Property;
@@ -41,7 +42,8 @@ typedef struct MethodList { struct MethodList *next; uint32_t count; Method m[];
 typedef struct PtrList { struct PtrList *next; void *ptr; } PtrList;
 enum { RT_META = 1, RT_REALIZED = 2, RT_IMMORTAL = 4, RT_CUSTOM_RR = 8, RT_BLOCK = 16, RT_INITING = 32, RT_INITED = 64,
        RT_DYNAMIC = 128 /* being made */, RT_MISSING = 256, RT_LOADED = 512, RT_HAS_CXX = 1024,
-       RT_NATIVE = 2048 /* its objects are Swift's own: they count themselves and have no Header */ };
+       RT_NATIVE = 2048 /* its objects are Swift's own: they count themselves and have no Header */,
+       RT_NO_ASSOC = 4096 /* an actor's class, or one below it: nothing can be associated with its objects */ };
 typedef struct ClassRT {
   const char *name;        // NULL until somebody asks, for a specialized generic class of Swift: class_getName
   ClassRO *ro;
@@ -216,6 +218,8 @@ static void complete_swift_class(ObjcClass *cls) {
 static void realize_now(ObjcClass *cls);
 static void realize(ObjcClass *cls) {
   if (!cls || !cls->rt || (__atomic_load_n(&cls->rt->flags, __ATOMIC_ACQUIRE) & RT_REALIZED)) return;
+  const char *absent = apx_missing_at(cls->super);
+  if (absent) apx_fail(134, "the app used its class %s, whose superclass the Linux runner does not have (%s)", cls->rt->name, apx_swift_name(absent));
   if (cls->super) realize(cls->super);
   complete_swift_class(cls);
   realize_now(cls);
@@ -228,6 +232,7 @@ static void realize_now(ObjcClass *cls) {
   ClassRO *ro = rt->ro;
   bool meta = rt->flags & RT_META;
   if (ro) {
+    if (ro->flags & RO_NO_ASSOC) rt->flags |= RT_NO_ASSOC;
     uint32_t size = ro->instance_size;
     ListHeader *ivars = ro->ivars;
     if (cls->super && cls->super->rt && !meta) {
@@ -263,7 +268,7 @@ static void realize_now(ObjcClass *cls) {
   if (super && super->rt) {
     rt->next_sibling = super->rt->subclasses;
     super->rt->subclasses = cls;
-    rt->flags |= super->rt->flags & (RT_CUSTOM_RR | RT_IMMORTAL | RT_BLOCK | RT_HAS_CXX | RT_NATIVE);
+    rt->flags |= super->rt->flags & (RT_CUSTOM_RR | RT_IMMORTAL | RT_BLOCK | RT_HAS_CXX | RT_NATIVE | RT_NO_ASSOC);
   }
   if (!meta) {
     SELECTOR(s_destruct, ".cxx_destruct");
@@ -489,11 +494,36 @@ static void init_pair(ObjcClass *cls, ObjcClass *meta, ObjcClass *super, const c
   cls->rt->flags |= RT_DYNAMIC;
   meta->rt->flags |= RT_DYNAMIC;
 }
+// A class of Swift's goes on after what Objective-C knows of it: its methods, where its fields are, its type arguments; and some
+// words come before it. Swift code calls through an object's class, so a subclass that is made at run time (for key-value observing)
+// needs all that too. (swift/include/swift/ABI/Metadata.h: TargetClassMetadataObjCInterop)
+typedef struct {
+  ObjcClass objc;
+  uint32_t flags, instance_address_point, instance_size;
+  uint16_t instance_align, reserved;
+  uint32_t size, address_point;  // of all this, and where in it the class is
+  void *description;             // of the type. NULL: a class made by somebody else, whose superclass is the type
+} SwiftClass;
+static bool is_swift_class(ObjcClass *cls) {
+  const SwiftClass *swift = (const SwiftClass *)cls;
+  return cls && cls->data & 2 && !is_meta(cls) && swift->size >= sizeof *swift && swift->address_point <= swift->size - sizeof *swift;
+}
+static ObjcClass *allocate_class(ObjcClass *like, size_t extra) {
+  const SwiftClass *swift = (const SwiftClass *)like;
+  if (!is_swift_class(like)) return calloc(1, sizeof(ObjcClass) + extra);
+  uint8_t *all = calloc(1, swift->size + extra);
+  memcpy(all, (const uint8_t *)like - swift->address_point, swift->size);
+  SwiftClass *made = (SwiftClass *)(all + swift->address_point);
+  memset(&made->objc, 0, sizeof made->objc);
+  made->description = NULL;
+  return &made->objc;
+}
 ObjcClass *objc_allocateClassPair(ObjcClass *super, const char *name, size_t extra) {
   if (super) realize(super);
   if (!name || objc_lookUpClass(name)) return NULL;
-  ObjcClass *cls = calloc(1, sizeof *cls + extra), *meta = calloc(1, sizeof *meta);
+  ObjcClass *cls = allocate_class(super, extra), *meta = calloc(1, sizeof *meta);
   init_pair(cls, meta, super, strdup(name));
+  if (super) cls->data = super->data & 2;
   return cls;
 }
 void objc_registerClassPair(ObjcClass *cls) {
@@ -528,7 +558,7 @@ static ObjcClass *class_setSuperclass(ObjcClass *cls, ObjcClass *super) {
   adopt(cls, super);
   adopt(cls->isa, super->isa);
   if (super->rt->flags & RT_CUSTOM_RR) set_custom_rr(cls);
-  cls->rt->flags |= super->rt->flags & RT_HAS_CXX;
+  cls->rt->flags |= super->rt->flags & (RT_HAS_CXX | RT_NO_ASSOC);
   flush_caches(cls);
   flush_caches(cls->isa);
   UNLOCK();
@@ -538,9 +568,10 @@ static ObjcClass *objc_duplicateClass(ObjcClass *from, const char *name, size_t 
   if (!from || !name) return NULL;
   LOCK();
   realize(from);
-  ObjcClass *cls = calloc(1, sizeof *cls + extra);
+  ObjcClass *cls = allocate_class(from, extra);
   cls->isa = from->isa;
   cls->super = from->super;
+  cls->data = from->data & 2;
   ClassRT *rt = make_rt(cls, strdup(name), false), *was = from->rt;
   *rt = *was;
   rt->name = strdup(name);
@@ -1290,7 +1321,8 @@ static id object_copy(id o, size_t extra) {  // bytes, with a retain for each st
 }
 static void *object_getIndexedIvars(id o) {
   if (!o) return NULL;
-  if (is_meta(*(ObjcClass **)o)) return (ObjcClass *)o + 1;  // objc_allocateClassPair's extra bytes
+  if (is_meta(*(ObjcClass **)o))  // objc_allocateClassPair's extra bytes
+    return is_swift_class(o) ? (uint8_t *)o - ((SwiftClass *)o)->address_point + ((SwiftClass *)o)->size : (uint8_t *)((ObjcClass *)o + 1);
   return (uint8_t *)o + class_getInstanceSize(*(ObjcClass **)o);
 }
 void apx_class_set_immortal(void *cls) {
@@ -1490,6 +1522,8 @@ static Assoc *assoc_table[WEAK_BUCKETS];
 static pthread_mutex_t assoc_lock = PTHREAD_MUTEX_INITIALIZER;
 static void objc_setAssociatedObject(id o, const void *key, id value, uintptr_t policy) {
   if (!o) return;
+  if (value && obj_flags(o) & RT_NO_ASSOC)
+    apx_fail(134, "objc_setAssociatedObject called on instance (%p) of class %s which does not allow associated objects", o, class_getName(object_getClass(o)));
   if (value && (policy & 0xff) == 3) { SELECTOR(s_copy, "copy"); value = ((id(*)(id, SEL))objc_msgSend)(value, s_copy); }
   else if (value && (policy & 0xff) == 1) objc_retain(value);
   id old = NULL;
@@ -1789,6 +1823,9 @@ static int objc_sync_exit(id o) {
 static void add_class(ObjcClass *cls, ApxImage *img) {
   ClassRO *ro = (ClassRO *)(cls->data & ~7ul);
   ObjcClass *meta = cls->isa;
+  // An app for iOS 12.1 and older marks its Swift classes by the bit of the Swift that such a system knew. One of today's Swift says
+  // so by a 0 in its own flags, and gets the bit that the libraries look for (ClassFlags::IsSwiftPreStableABI).
+  if ((cls->data & 3) == 1 && !(((SwiftClass *)cls)->flags & 1)) cls->data ^= 3;
   const char *name = readable_name(ro->name);
   make_rt(cls, name, false)->ro = ro;
   cls->rt->image = img;
@@ -1796,7 +1833,7 @@ static void add_class(ObjcClass *cls, ApxImage *img) {
   mrt->ro = (ClassRO *)(meta->data & ~7ul);
   mrt->nonmeta = cls;
   mrt->image = img;
-  if (!ro->name) return;
+  if (!ro->name || apx_missing_at(cls->super)) return;  // the latter is not found by name, as on a system without its superclass
   void **slot = map_slot(&classes, ro->name, true);
   if (*slot) {
     char line[400];
@@ -1810,6 +1847,14 @@ static void add_class(ObjcClass *cls, ApxImage *img) {
 
 // Registers a class that is laid out as the compiler does it. ARCLite, which is in every app for iOS 8 and older, takes a
 // system without this function for an old one and replaces methods of it, such as -[NSManagedObject init], which is NSObject's.
+// The categories that waited for a class: `at` is its stub, or the class itself where Swift registers it when it is first used.
+static Stub *attach_waiting(ObjcClass *cls, void *at) {
+  Stub *s = stub_entry(at);
+  for (PtrList *p = s->categories; p; p = p->next) { attach_category(cls, p->ptr); attach_category(cls->isa, p->ptr); }
+  s->categories = NULL;
+  return s;
+}
+
 static ObjcClass *objc_readClassPair(ObjcClass *cls, const uint32_t *info) {
   (void)info;
   if (!cls || !cls->isa || (cls->super && !cls->super->rt)) return NULL;
@@ -1818,6 +1863,7 @@ static ObjcClass *objc_readClassPair(ObjcClass *cls, const uint32_t *info) {
   bool taken = name && objc_lookUpClass(name);
   if (!taken) {
     add_class(cls, NULL);
+    attach_waiting(cls, cls);
     realize(cls);
   }
   UNLOCK();
@@ -1829,13 +1875,11 @@ static ObjcClass *_objc_realizeClassFromSwift(ObjcClass *cls, void *previously) 
   if (!cls) return NULL;
   if (cls->super) realize(cls->super);
   LOCK();
-  if (!cls->rt) add_class(cls, NULL);
-  if (previously && previously != cls) {
-    Stub *s = stub_entry((void *)((uintptr_t)previously & ~1ul));
-    s->cls = cls;
-    for (PtrList *p = s->categories; p; p = p->next) { attach_category(cls, p->ptr); attach_category(cls->isa, p->ptr); }
-    s->categories = NULL;
+  if (!cls->rt) {
+    add_class(cls, NULL);
+    attach_waiting(cls, cls);
   }
+  if (previously && previously != cls) attach_waiting(cls, (void *)((uintptr_t)previously & ~1ul))->cls = cls;
   realize_now(cls);
   UNLOCK();
   return cls;
@@ -1886,6 +1930,7 @@ void apx_objc_add_image(ApxImage *img) {
     Category **c = (Category **)cats[k].addr;
     for (size_t i = 0; i < cats[k].size / 8; i++) {
       void *tagged = (uint8_t *)c[i] + (cprops ? CLASS_PROPERTIES : 0);
+      if (apx_missing_at(c[i]->cls)) continue;
       if (is_stub(c[i]->cls)) {
         Stub *s = stub_entry((void *)((uintptr_t)c[i]->cls & ~1ul));
         if (!s->cls) { append(&s->categories, tagged); continue; }
@@ -1893,7 +1938,8 @@ void apx_objc_add_image(ApxImage *img) {
         attach_category(s->cls->isa, tagged);
         continue;
       }
-      if (!c[i]->cls || !c[i]->cls->rt) continue;  // a category on a weakly linked class that is absent
+      if (!c[i]->cls) continue;  // on a weakly linked class that is absent
+      if (!c[i]->cls->rt) { append(&stub_entry(c[i]->cls)->categories, tagged); continue; }
       attach_category(c[i]->cls, tagged);
       attach_category(c[i]->cls->isa, tagged);
     }
