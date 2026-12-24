@@ -214,6 +214,14 @@ static void name_absent(char *why, size_t cap) {
   snprintf(why, cap, "the app used %s, which the Linux runner does not have", what ? what + 5 : said);
 }
 static void on_crash(int sig, siginfo_t *info, void *context) {
+  mcontext_t *at_call = &((ucontext_t *)context)->uc_mcontext;
+  const char *called = sig == SIGSEGV || sig == SIGBUS ? apx_constant_called((void *)at_call->pc) : NULL;
+  if (called) {  // as any other function that is missing (thunks.c): it does nothing and gives 0
+    apx_missing_called(called);
+    at_call->regs[0] = at_call->regs[1] = 0;
+    at_call->pc = at_call->regs[30];
+    return;
+  }
   if (reporting) _exit(134);
   reporting = true;
   const ucontext_t *u = context;
@@ -465,12 +473,13 @@ static char *first_shot(char *raw, int argc, char **argv) {  // --shot: all of r
   return shoot(raw);
 }
 static double probe_horizon;
+static const char probe_queued[] = "work is queued on the main thread";
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
   if (!have_ui) return strdup("the app has no window yet");
   if (ui.needs_render() == 1) { draw(); if (streaming) push(); return strdup("the screen is still changing"); }
   if (ui.busy()) return strdup("animations running");
-  return strdup(apx_loop_pending(probe_horizon) ? "work is queued on the main thread" : "");
+  return strdup(apx_loop_pending(probe_horizon) ? probe_queued : "");
 }
 static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   if (max_ms < 50) max_ms = 5000;
@@ -478,14 +487,18 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   if (quiet_ms < 20) quiet_ms = 200;
   if (quiet_ms > max_ms) quiet_ms = max_ms;
   probe_horizon = horizon_ms / 1000.0;
-  double start = apx_now(), quiet = -1;
+  // Work that comes again and again and never changes the picture (an app's clock that ticks as often as `quiet_ms`) ends the wait too.
+  double start = apx_now(), quiet = -1, still = -1;
   char *busy = NULL;
   for (;;) {
     char *r = on_main(probe, "", 0, NULL, 30);
     double now = apx_now();
+    bool queued = !strcmp(r, probe_queued);
+    if (*r && !queued) still = -1;
+    else if (still < 0) still = now;
     if (*r) { quiet = -1; free(busy); busy = r; }
     else { free(r); if (quiet < 0) quiet = now; }
-    if (quiet >= 0 && now - quiet >= quiet_ms / 1000.0) { free(busy); return strdup("settled"); }
+    if (quiet >= 0 && (now - quiet >= quiet_ms / 1000.0 || now - still >= 5 * quiet_ms / 1000.0)) { free(busy); return strdup("settled"); }
     if (now - start >= max_ms / 1000.0) { r = say("error: not settled within %d ms: %s", max_ms, busy ? busy : "it was quiet for too short a time"); free(busy); return r; }
     usleep(10000);
   }

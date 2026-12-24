@@ -274,6 +274,17 @@ void ApxSceneImplicit(void) {
   ApxScene = [[UIWindowScene alloc] initWithSession:newSession(c) connectionOptions:nil];
   ApxScene->_state = UISceneActivationStateForegroundInactive;
 }
+UIWindow *ApxDelegateWindow(id delegate, UIWindowScene *scene) {
+  UIWindow *w = [delegate respondsToSelector:@selector(window)] ? [delegate window] : nil;
+  if (w) {
+    if (scene) w.windowScene = scene;
+    return w;
+  }
+  w = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+  if ([delegate respondsToSelector:@selector(setWindow:)]) [delegate setWindow:w];
+  else ApxKeep(w);
+  return w;
+}
 void ApxSceneConnect(NSDictionary *manifest, NSURL *url, NSUserActivity *activity) {
   gManifest = YES;
   UIApplication *app = [UIApplication sharedApplication];
@@ -300,10 +311,7 @@ void ApxSceneConnect(NSDictionary *manifest, NSURL *url, NSUserActivity *activit
   id<UIWindowSceneDelegate> delegate = c.delegateClass ? [[c.delegateClass alloc] init] : nil;
   scene.delegate = delegate;
   if (c.storyboard) {
-    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
-    w.rootViewController = [c.storyboard instantiateInitialViewController];
-    if ([delegate respondsToSelector:@selector(setWindow:)]) delegate.window = w;
-    else ApxKeep(w);
+    ApxDelegateWindow(delegate, scene).rootViewController = [c.storyboard instantiateInitialViewController];
   }
   scene->_state = UISceneActivationStateForegroundInactive;
   if ([delegate respondsToSelector:@selector(scene:willConnectToSession:options:)]) {

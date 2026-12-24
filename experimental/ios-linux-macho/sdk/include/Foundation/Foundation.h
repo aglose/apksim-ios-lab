@@ -58,7 +58,9 @@
 #include <Foundation/NSException.h>
 #include <Foundation/NSFileHandle.h>
 #include <Foundation/NSFileCoordinator.h>
+#include <Foundation/NSExtension.h>
 #include <Foundation/NSFileManager.h>
+#include <Foundation/NSFileWrapper.h>
 #include <Foundation/NSFilePresenter.h>
 #include <Foundation/NSFormatter.h>
 #include <Foundation/NSHashTable.h>
@@ -127,6 +129,7 @@
 #include <Foundation/NSValue.h>
 #include <Foundation/NSValueTransformer.h>
 #include <Foundation/NSXMLParser.h>
+#include <Foundation/NSXPCConnection.h>
 #include <Foundation/NSZone.h>
 #endif
 #endif

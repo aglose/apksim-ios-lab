@@ -1,7 +1,7 @@
 """Keys, numbers and Markdown in a Text, and the environment's values that a text, a symbol and a button look at."""
-GAPS = {"SwiftUI a link in a Text: it is drawn, a tap on it does nothing"} | {
+GAPS = {
     f"SwiftUI the environment's {k}: nothing here looks at it"
-    for k in ("controlSize", "symbolRenderingMode", "_buttonBorderShape", "listRowSpacing", "contentTransition", "menuIndicatorVisibility", "textContentType")}
+    for k in ("symbolColorRenderingMode",)}
 
 
 def check(app):

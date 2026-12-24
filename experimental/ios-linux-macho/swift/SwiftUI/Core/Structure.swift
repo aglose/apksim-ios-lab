@@ -138,6 +138,7 @@ extension ForEach where Content: View {
 extension ForEach: View where Content: View {
   public typealias Body = Never
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    if let late = v.data as? any _ApxLateElements { return AnyView._apxNode(late._apxShown, old, cx) }
     let n = old as? _ApxForEachNode<Data, ID, Content> ?? _ApxForEachNode(v, cx)
     n.take(v, cx); return n
   }
@@ -146,7 +147,7 @@ extension ForEach: DynamicViewContent where Content: View {}
 
 /// Makes all rows, or in a container that asks for them (`rowsOnDemand`) those that it has asked for.
 /// UNDOCUMENTED: of two elements with the same id only the first is shown, and a gap says so.
-final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: _ApxListNode, _ApxRowSource {
+final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: _ApxListNode, _ApxRowSource, _ApxNamedRows {
   private var value: ForEach<Data, ID, Content>, all: [(id: ID, at: Data.Index)] = [], made: [ID: _ApxNode] = [:]
   /// What the content of rows that were asked for later has read; that of the others is watched together, as `_apxTracking` does it.
   private var later: [ID: _ApxRun] = [:]
@@ -157,6 +158,7 @@ final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content:
   /// Runs the content of all rows again. A row that gets the same value is skipped below. The app's closures run first and the nodes are
   /// made then, so that what the bodies of the rows read is theirs alone.
   override func update() {
+    rowsVersion += 1
     let rows = _apxTracking(self, contents)
     var next: [ID: _ApxNode] = [:]
     let nodes = rows.map { r in let n = Content._apxNode(r.content, made[r.id], context); next[r.id] = n; return n }
@@ -174,6 +176,7 @@ final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content:
     }
     return all.filter { !context.rowsOnDemand || made[$0.id] != nil }.map { ($0.id, v.content(v.data[$0.at])) }
   }
+  private(set) var rowsVersion = 0
   var rowCount: Int { all.count }
   func rowID(_ i: Int) -> AnyHashable { AnyHashable(all[i].id) }
   func row(_ i: Int) -> _ApxNode {
@@ -182,6 +185,8 @@ final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content:
     let run = _ApxRun(self), n = Content._apxNode(run.read { value.content(value.data[r.at]) }, nil, context)
     later[r.id] = run; made[r.id] = n; children.append(n); return n
   }
+  func made(_ id: AnyHashable) -> _ApxNode? { (id.base as? ID).flatMap { made[$0] } }
+  func name(of row: _ApxNode) -> AnyHashable? { made.first { $0.value === row }.map { AnyHashable($0.key) } }
   func forget(_ i: Int) { later[all[i].id] = nil; if let n = made.removeValue(forKey: all[i].id) { children.removeAll { $0 === n } } }
 }
 
@@ -189,6 +194,8 @@ final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content:
 /// elements is one row each.
 public protocol _ApxRowSource: _ApxNode {
   var rowCount: Int { get }
+  /// Another number whenever the rows may be others.
+  var rowsVersion: Int { get }
   func rowID(_ i: Int) -> AnyHashable
   /// Makes it, or finds the one made before.
   func row(_ i: Int) -> _ApxNode
@@ -249,6 +256,7 @@ public protocol _ViewTraitKey { associatedtype Value; static var defaultValue: V
 /// UNDOCUMENTED: of the same trait set twice the outer one counts.
 final class _ApxTraitWrapper<Trait: _ViewTraitKey>: _ApxWrapper {
   var value: Trait.Value?
+  override var isSpacer: Bool { inside.isSpacer }
   override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { k == Trait.self ? value as! K.Value? : super.trait(k) }
 }
 extension View {

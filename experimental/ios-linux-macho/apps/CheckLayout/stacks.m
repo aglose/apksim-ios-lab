@@ -1,6 +1,6 @@
 #import "check.h"
 
-static const double kNone = UIViewNoIntrinsicMetric;
+#define kNone UIViewNoIntrinsicMetric
 
 static UIStackView *stack(UILayoutConstraintAxis axis, double spacing, NSArray<UIView *> *views) {
   UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:views];

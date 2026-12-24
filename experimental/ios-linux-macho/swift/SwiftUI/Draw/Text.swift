@@ -7,15 +7,18 @@ import UIKit
 
 @frozen public struct Text: Equatable {                                          // LAYOUT: probed
   @usableFromInline @frozen enum Storage { case verbatim(String), other(_ApxTextStorage) }
-  @usableFromInline enum Change: Equatable { case font(Font?), weight(Font.Weight?), style(AnyShapeStyle), bold(Bool), italic(Bool), underline(Bool, Color?), strikethrough(Bool, Color?), kerning(CGFloat), baseline(CGFloat), monospacedDigits
+  @usableFromInline enum Change: Equatable { case font(Font?), weight(Font.Weight?), style(AnyShapeStyle), bold(Bool), italic(Bool), underline(LineStyle?), strikethrough(LineStyle?), kerning(CGFloat), baseline(CGFloat), monospacedDigits
+    case design(Font.Design?), width(Font.Width?), monospaced(Bool), scale(CGFloat)
     @usableFromInline static func == (a: Change, b: Change) -> Bool {
       switch (a, b) {
       case (.font(let x), .font(let y)): return x == y
       case (.weight(let x), .weight(let y)): return x == y
       case (.style(let x), .style(let y)): return AnyShapeStyle.same(x, y)
-      case (.bold(let x), .bold(let y)), (.italic(let x), .italic(let y)): return x == y
-      case (.underline(let x, let c), .underline(let y, let d)), (.strikethrough(let x, let c), .strikethrough(let y, let d)): return x == y && c == d
-      case (.kerning(let x), .kerning(let y)), (.baseline(let x), .baseline(let y)): return x == y
+      case (.bold(let x), .bold(let y)), (.italic(let x), .italic(let y)), (.monospaced(let x), .monospaced(let y)): return x == y
+      case (.underline(let x), .underline(let y)), (.strikethrough(let x), .strikethrough(let y)): return x == y
+      case (.design(let x), .design(let y)): return x == y
+      case (.width(let x), .width(let y)): return x == y
+      case (.kerning(let x), .kerning(let y)), (.baseline(let x), .baseline(let y)), (.scale(let x), .scale(let y)): return x == y
       case (.monospacedDigits, .monospacedDigits): return true
       default: return false
       }
@@ -46,28 +49,44 @@ import UIKit
   public func bold(_ isActive: Bool) -> Text { with(.bold(isActive)) }
   public func italic() -> Text { with(.italic(true)) }
   public func italic(_ isActive: Bool) -> Text { with(.italic(isActive)) }
-  public func underline(_ isActive: Bool = true, color: Color? = nil) -> Text { with(.underline(isActive, color)) }
-  public func strikethrough(_ isActive: Bool = true, color: Color? = nil) -> Text { with(.strikethrough(isActive, color)) }
+  @_disfavoredOverload public func underline(_ isActive: Bool = true, color: Color? = nil) -> Text { with(.underline(isActive ? LineStyle(color: color) : nil)) }
+  @_disfavoredOverload public func strikethrough(_ isActive: Bool = true, color: Color? = nil) -> Text { with(.strikethrough(isActive ? LineStyle(color: color) : nil)) }
+  public func underline(_ isActive: Bool = true, pattern: LineStyle.Pattern = .solid, color: Color? = nil) -> Text { with(.underline(isActive ? LineStyle(pattern: pattern, color: color) : nil)) }
+  public func strikethrough(_ isActive: Bool = true, pattern: LineStyle.Pattern = .solid, color: Color? = nil) -> Text { with(.strikethrough(isActive ? LineStyle(pattern: pattern, color: color) : nil)) }
+  public func fontDesign(_ design: Font.Design?) -> Text { with(.design(design)) }
+  public func fontWidth(_ width: Font.Width?) -> Text { with(.width(width)) }
+  public func monospaced(_ isActive: Bool = true) -> Text { with(.monospaced(isActive)) }
   public func kerning(_ kerning: CGFloat) -> Text { with(.kerning(kerning)) }
   public func tracking(_ tracking: CGFloat) -> Text { with(.kerning(tracking)) }
   public func baselineOffset(_ baselineOffset: CGFloat) -> Text { with(.baseline(baselineOffset)) }
   public func monospacedDigit() -> Text { with(.monospacedDigits) }
+  public struct Scale: Hashable, Sendable {
+    let factor: CGFloat
+    public static let `default` = Scale(factor: 1)
+    /// UNDOCUMENTED: how much smaller.
+    public static let secondary = Scale(factor: 0.8)
+  }
+  public func textScale(_ scale: Scale, isEnabled: Bool = true) -> Text { isEnabled ? with(.scale(scale.factor)) : self }
 
   func runs(_ e: EnvironmentValues, _ outer: _ApxTextLook) -> [_ApxTextRun] {
     var l = outer
-    // The change nearest to the text counts: `Text(..).font(a).font(b)` is in a.
+    // The change nearest to the text counts: `Text(..).font(a).font(b)` is in a. What says more about the font holds for whichever that is.
     for c in changes.reversed() {
       switch c {
-      case .font(let f): if let f { l.font = f.look } else { l.font = Font.body.look }
-      case .weight(let w): if let w { l.font.weight = w }
+      case .font(let f): if let f { l.font = f.look }
+      case .weight(let w): if let w { l.more.weight = w }
       case .style(let s): l.fill = s.box.fill(e, 0)
-      case .bold(let b): l.font.weight = b ? .bold : .regular
-      case .italic(let i): l.font.italic = i
-      case .underline(let u, let c): l.underline = u; l.lineColor = c
-      case .strikethrough(let s, let c): l.strikethrough = s; l.lineColor = c
+      case .bold(let b): l.more.weight = b ? .bold : .regular
+      case .italic(let i): l.more.italic = i
+      case .underline(let u): l.underline = u
+      case .strikethrough(let s): l.strikethrough = s
       case .kerning(let k): l.kerning = k
       case .baseline(let b): l.baseline = b
-      case .monospacedDigits: l.font.monospacedDigits = true
+      case .monospacedDigits: l.more.monospacedDigits = true
+      case .design(let d): if let d { l.more.design = d }
+      case .width(let w): if let w { l.more.width = w }
+      case .monospaced(let m): l.more.monospaced = m
+      case .scale(let s): l.more.scale = s
       }
     }
     switch storage {
@@ -78,27 +97,58 @@ import UIKit
   /// The characters alone, for a title of a bar, an alert, a menu.
   func string(_ e: EnvironmentValues) -> String { shown(e).map(\.string).joined() }
 }
-struct _ApxTextLook {
-  var font: Font.Look, fill: _ApxFill, background: _ApxFill? = nil, underline = false, strikethrough = false, lineColor: Color? = nil, kerning: CGFloat = 0, baseline: CGFloat = 0
-  init(_ e: EnvironmentValues) { font = (e.font ?? .body).look; fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0) }
+/// What is said about a font from outside of it.
+struct _ApxFontChanges: Equatable {
+  var weight: Font.Weight?, italic: Bool?, design: Font.Design?, width: Font.Width?, monospaced: Bool?, monospacedDigits = false, scale: CGFloat = 1
 }
-struct _ApxTextRun { var string: String, look: _ApxTextLook }
+struct _ApxTextLook {
+  var font: Font.Look, more: _ApxFontChanges, fill: _ApxFill, background: _ApxFill? = nil, underline: Text.LineStyle?, strikethrough: Text.LineStyle?
+  var kerning: CGFloat, baseline: CGFloat, link: URL? = nil
+  init(_ e: EnvironmentValues) {
+    let t = e.textLook
+    font = (e.font ?? .body).look; more = t.font; fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0)
+    underline = t.underline ?? nil; strikethrough = t.strikethrough ?? nil; kerning = t.kerning; baseline = t.baseline
+#if canImport(UIKit)
+    size = e.dynamicTypeSize
+#endif
+  }
+  /// The font with all that was said about it.
+  var whole: Font.Look {
+    var f = font
+    if let w = more.weight { f.weight = w }
+    if let i = more.italic { f.italic = i }
+    if let d = more.design { f.design = d }
+    if let w = more.width { f.width = w }
+    if let m = more.monospaced { f.monospaced = m }
+    if more.monospacedDigits { f.monospacedDigits = true }
+    return f
+  }
+#if canImport(UIKit)
+  var size: DynamicTypeSize
+  var uiFont: UIFont { let f = whole.uiFont(size); return more.scale == 1 ? f : f.withSize(f.pointSize * more.scale) }
+#endif
+}
+struct _ApxTextRun { var string: String, look: _ApxTextLook, image: Image? = nil, spoken: String? = nil }
 
 /// Everything but a plain string.
 @usableFromInline class _ApxTextStorage {
   func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [] }
   func isSame(_ o: _ApxTextStorage) -> Bool { false }
+  /// When it reads differently though nothing changed but the time.
+  var next: Date? { nil }
 }
 final class _ApxPairStorage: _ApxTextStorage {
   let a: Text, b: Text
   init(_ a: Text, _ b: Text) { self.a = a; self.b = b }
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { a.runs(e, l) + b.runs(e, l) }
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxPairStorage).map { $0.a == a && $0.b == b } ?? false }
+  override var next: Date? { [a.next, b.next].compactMap { $0 }.min() }
 }
 final class _ApxKeyStorage: _ApxTextStorage {
   let key: LocalizedStringKey, table: String?, bundle: Bundle?
   init(_ k: LocalizedStringKey, _ t: String?, _ b: Bundle?) { key = k; table = t; bundle = b }
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { key.runs(table, bundle, e, l) }
+  override var next: Date? { key.arguments.compactMap { if case .text(let t) = $0 { return t.next }; return nil }.min() }
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxKeyStorage).map { $0.key == key && $0.table == table && $0.bundle == bundle } ?? false }
 }
 
@@ -107,60 +157,107 @@ extension Text: View {
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxTextNode ?? _ApxTextNode(cx)
     if n === old, n.context.same(cx), n.text == v { return n }
-    n.context = cx; n.text = v
-    n.label.setUp(cx.environment)
-    n.label.show(v.shown(cx.environment))
+    n.context = cx; n.text = v; n.show()
     return n
   }
 }
 final class _ApxTextNode: _ApxNode {
   var text: Text?
   let label: _ApxLabel
+  private var timer: Timer?
   override init(_ cx: _ApxContext) { label = _ApxLabel(cx); super.init(cx); children = [label] }
+  func show() {
+    guard let text else { return }
+    label.context = context
+    label.setUp(context.environment)
+    label.show(text.shown(context.environment))
+    timer?.invalidate(); timer = nil
+    guard let d = text.next else { return }
+    timer = Timer.scheduledTimer(withTimeInterval: max(0.01, d.timeIntervalSinceNow), repeats: false) { [weak self] _ in if let self, self.isAlive { self.show() } }
+  }
+  override func end() { timer?.invalidate(); timer = nil; super.end() }
 }
+extension Text { var next: Date? { if case .other(let s) = storage { return s.next }; return nil } }
 
 #if canImport(UIKit)
 extension _ApxLabel {
   func show(_ runs: [_ApxTextRun]) {
+    let label = ui as! _ApxTextLabel
+    if runs.map(\.string) != label.shown { if label.shown != nil { content(of: ui) }; label.shown = runs.map(\.string) }
+    label.spoken = runs.contains { $0.spoken != nil } ? runs.map { $0.spoken ?? $0.string }.joined() : nil
+    // A gradient for all of it is painted through the letters.
+    label.painted = runs.allSatisfy { $0.look.fill.solid == nil } ? runs.first?.look.fill : nil
+    label.line = runs.map(\.look.uiFont.lineHeight).max() ?? 0
     // UILabel measures and draws a plain string in one font faster than runs.
-    let spacing = (ui as! _ApxTextLabel).lineSpacing
-    if runs.count == 1, spacing == 0, let r = runs.first, r.look.isPlain {
-      ui.attributedText = nil
-      ui.font = r.look.font.uiFont; ui.textColor = r.look.fill.uiColor; ui.text = r.string
+    if runs.count == 1, label.lineSpacing == 0, let r = runs.first, r.isPlain {
+      if label.isRich { ui.attributedText = nil; label.isRich = false }
+      ui.font = r.look.uiFont; ui.textColor = label.painted == nil ? r.look.fill.uiColor : .black; ui.text = r.string
+      label.follow(nil, isSelectable: context.environment.isTextSelectable)
     } else {
       let all = NSMutableAttributedString()
-      for r in runs { all.append(r.attributed) }
-      if spacing != 0 {
+      for r in runs { all.append(r.attributed(context.environment, painted: label.painted != nil)) }
+      if label.lineSpacing != 0 {
         let p = NSMutableParagraphStyle()
-        p.lineSpacing = spacing; p.alignment = ui.textAlignment; p.lineBreakMode = ui.lineBreakMode
+        p.lineSpacing = label.lineSpacing; p.alignment = ui.textAlignment; p.lineBreakMode = ui.lineBreakMode
         all.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: all.length))
       }
-      ui.attributedText = all
+      ui.attributedText = all; label.isRich = true
+      let e = context.environment
+      label.follow(runs.contains { $0.look.link != nil } ? { e.openURL($0) } : nil, isSelectable: e.isTextSelectable)
     }
     changed()
   }
 }
-extension _ApxTextLook { var isPlain: Bool { !underline && !strikethrough && kerning == 0 && baseline == 0 && background == nil } }
+extension NSAttributedString.Key { static let apxLink = NSAttributedString.Key("apx.link") }
+extension Text.LineStyle {
+  var native: NSNumber {
+    let p: NSUnderlineStyle = switch pattern?.kind { case .dot: .patternDot; case .dash: .patternDash; case .dashDot: .patternDashDot; case .dashDotDot: .patternDashDotDot; case .solid, nil: [] }
+    return NSNumber(value: NSUnderlineStyle.single.rawValue | p.rawValue)
+  }
+}
 extension _ApxTextRun {
-  var attributed: NSAttributedString {
-    let s = NSMutableAttributedString(string: string), all = NSRange(location: 0, length: s.length)
-    s.addAttribute(.font, value: look.font.uiFont, range: all)
-    s.addAttribute(.foregroundColor, value: look.fill.uiColor, range: all)
+  var isPlain: Bool { look.underline == nil && look.strikethrough == nil && look.kerning == 0 && look.baseline == 0 && look.background == nil && look.link == nil && image == nil }
+  func attributed(_ e: EnvironmentValues, painted: Bool = false) -> NSAttributedString {
+    let font = look.uiFont, color = painted ? UIColor.black : look.fill.uiColor
+    let s: NSMutableAttributedString
+    if let image {
+      var e = e
+      if image.isSymbol { e.font = Font(font) }
+      let a = NSTextAttachment()
+      if let i = image.picture(e) {
+        a.image = i.isTinted ? i.withTintColor(color, renderingMode: .alwaysOriginal) : i
+        // A symbol stands on the line as its letters do; a picture has its lower edge there.
+        a.bounds = CGRect(x: 0, y: -(i.baselineOffsetFromBottom ?? 0), width: i.size.width, height: i.size.height)
+      }
+      s = NSMutableAttributedString(attributedString: NSAttributedString(attachment: a))
+    } else { s = NSMutableAttributedString(string: string) }
+    let all = NSRange(location: 0, length: s.length)
+    s.addAttribute(.font, value: font, range: all)
+    s.addAttribute(.foregroundColor, value: color, range: all)
     if let b = look.background { s.addAttribute(.backgroundColor, value: b.uiColor, range: all) }
-    let line = look.lineColor.map { $0.box.kind.fill(EnvironmentValues()).uiColor }
-    if look.underline {
-      s.addAttribute(.underlineStyle, value: NSNumber(value: 1), range: all)
-      if let line { s.addAttribute(.underlineColor, value: line, range: all) }
+    if let u = look.underline {
+      s.addAttribute(.underlineStyle, value: u.native, range: all)
+      if let c = u.color { s.addAttribute(.underlineColor, value: c.box.kind.fill(e).uiColor, range: all) }
     }
-    if look.strikethrough {
-      s.addAttribute(.strikethroughStyle, value: NSNumber(value: 1), range: all)
-      if let line { s.addAttribute(.strikethroughColor, value: line, range: all) }
+    if let l = look.strikethrough {
+      s.addAttribute(.strikethroughStyle, value: l.native, range: all)
+      if let c = l.color { s.addAttribute(.strikethroughColor, value: c.box.kind.fill(e).uiColor, range: all) }
     }
     if look.kerning != 0 { s.addAttribute(.kern, value: NSNumber(value: Double(look.kerning)), range: all) }
     if look.baseline != 0 { s.addAttribute(.baselineOffset, value: NSNumber(value: Double(look.baseline)), range: all) }
+    if let l = look.link { s.addAttribute(.apxLink, value: l as NSURL, range: all) }
     return s
   }
 }
+/// An image among the letters.
+final class _ApxImageStorage: _ApxTextStorage {
+  let image: Image
+  init(_ i: Image) { image = i }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxImageStorage)?.image == image }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [_ApxTextRun(string: "", look: l, image: image)] }
+}
+extension Text { public init(_ image: Image) { self.init(_apx: _ApxImageStorage(image)) } }
+extension LocalizedStringKey.StringInterpolation { public mutating func appendInterpolation(_ image: Image) { appendInterpolation(Text(image)) } }
 #else
 extension _ApxLabel { func show(_ runs: [_ApxTextRun]) { show(runs.map(\.string).joined()) } }
 #endif

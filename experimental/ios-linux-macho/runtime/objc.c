@@ -85,18 +85,20 @@ static uint64_t str_hash(const char *s) {
   for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ULL;
   return h ^ (h >> 29);
 }
+static void **map_slot(Map *m, const char *key, bool add);
+static void map_resize(Map *m, size_t cap) {
+  Map old = *m;
+  m->cap = cap;
+  m->k = calloc(m->cap, sizeof *m->k);
+  m->v = calloc(m->cap, sizeof *m->v);
+  m->n = 0;
+  for (size_t i = 0; i < old.cap; i++)
+    if (old.k[i]) *map_slot(m, old.k[i], true) = old.v[i];
+  free(old.k);
+  free(old.v);
+}
 static void **map_slot(Map *m, const char *key, bool add) {
-  if (add && (m->n + 1) * 4 > m->cap * 3) {
-    Map old = *m;
-    m->cap = old.cap ? old.cap * 2 : 1024;
-    m->k = calloc(m->cap, sizeof *m->k);
-    m->v = calloc(m->cap, sizeof *m->v);
-    m->n = 0;
-    for (size_t i = 0; i < old.cap; i++)
-      if (old.k[i]) *map_slot(m, old.k[i], true) = old.v[i];
-    free(old.k);
-    free(old.v);
-  }
+  if (add && (m->n + 1) * 4 > m->cap * 3) map_resize(m, m->cap ? m->cap * 2 : 1024);
   if (!m->cap) return NULL;
   size_t i = str_hash(key) & (m->cap - 1);
   while (m->k[i]) {
@@ -113,12 +115,8 @@ static Map selectors, classes, protocols, missing_classes;
 static SEL sel_intern(const char *name, bool copy) {
   if (!name) return NULL;
   LOCK();
-  void **slot = map_slot(&selectors, name, false);
-  if (!slot) {
-    if (copy) name = strdup(name);
-    slot = map_slot(&selectors, name, true);
-    *slot = (void *)name;
-  }
+  void **slot = map_slot(&selectors, name, true);
+  if (!*slot) *slot = (void *)(selectors.k[slot - selectors.v] = copy ? strdup(name) : name);
   SEL s = *slot;
   UNLOCK();
   return s;
@@ -340,9 +338,60 @@ static void objc_setHook_getClass(GetClassHook hook, GetClassHook *old) {
   *old = get_class_hook;
   get_class_hook = hook;
 }
+// Swift's hook ends the app for a class with a superclass that is not here, where a name should just not be found. The descriptors of
+// classes, as docs/ABI/TypeMetadata.rst of Swift has them, say what the superclass is.
+static const void *relative(const uint8_t *at) {
+  int32_t offset;
+  memcpy(&offset, at, 4);
+  return offset ? at + offset : NULL;
+}
+static bool ancestor_missing(const uint8_t *descriptor, int depth) {
+  uint32_t flags;
+  memcpy(&flags, descriptor, 4);
+  const char *super = (flags & 31) == 16 && depth < 64 ? relative(descriptor + 20) : NULL;
+  if (!super) return false;
+  char name[256];
+  int length;
+  if (*super == 1) return ancestor_missing(relative((const uint8_t *)super + 1), depth + 1);
+  if (*super == 2) {
+    const uint8_t *next;
+    memcpy(&next, relative((const uint8_t *)super + 1), sizeof next);
+    return !next || ancestor_missing(next, depth + 1);
+  }
+  if (sscanf(super, "So%d", &length) != 1 || length < 1 || length >= (int)sizeof name) return false;
+  memcpy(name, super + strcspn(super, "0123456789") + strspn(super + 2, "0123456789"), (size_t)length);
+  name[length] = 0;
+  return !objc_lookUpClass(name);
+}
+static bool swift_ancestor_missing(const char *mangled) {
+  size_t n = strlen(mangled);
+  for (int i = 0; i < apx_image_count; i++) {
+    unsigned long size = 0;
+    const uint8_t *types = apx_images[i]->is_app ? apx_image_section(apx_images[i], "__TEXT", "__swift5_types", &size) : NULL;
+    for (const uint8_t *at = types; types && at + 4 <= types + size; at += 4) {
+      int32_t offset;
+      memcpy(&offset, at, 4);
+      if (offset & 3) continue;  // not a type of this image
+      const uint8_t *descriptor = at + offset;
+      if ((*descriptor & 31) != 16) continue;
+      char last[300];
+      int k = snprintf(last, sizeof last, "%zu%s", strlen(relative(descriptor + 8)), (const char *)relative(descriptor + 8));
+      if (k > 0 && (size_t)k < sizeof last && (size_t)k <= n && !strcmp(mangled + n - k, last) && ancestor_missing(descriptor, 0)) return true;
+    }
+  }
+  return false;
+}
 static ObjcClass *objc_getClass(const char *name) {  // lets a hook make the class
   ObjcClass *c = objc_lookUpClass(name);
-  return c || !name || get_class_hook(name, &c) ? c : NULL;
+  if (c || !name || get_class_hook == no_class) return c;
+  const char *dot = strchr(name, '.');
+  char *raw = NULL;
+  if (dot && dot != name && dot[1] && !strchr(dot + 1, '.') &&
+      asprintf(&raw, "_TtC%zu%.*s%zu%s", (size_t)(dot - name), (int)(dot - name), name, strlen(dot + 1), dot + 1) >= 0) name = raw;
+  if (!strncmp(name, "_TtC", 4) && swift_ancestor_missing(name)) c = NULL;
+  else if (!get_class_hook(name, &c)) c = NULL;
+  free(raw);
+  return c;
 }
 static ObjcClass *objc_getMetaClass(const char *name) {
   ObjcClass *c = objc_getClass(name);
@@ -633,6 +682,11 @@ void *apx_class_symbol(const char *name, bool meta) {
     c = *slot;
   }
   return meta ? c->isa : c;
+}
+
+ObjcClass *apx_class_in_type(const char *name) {
+  ObjcClass *c = objc_getClass(name);
+  return c || !name || !strncmp(name, "_Tt", 3) ? c : apx_class_symbol(name, false);
 }
 
 // ---- Class queries ----
@@ -1889,6 +1943,11 @@ static ObjcClass *_objc_realizeClassFromSwift(ObjcClass *cls, void *previously) 
 void apx_objc_add_image(ApxImage *img) {
   LOCK();
   SEL *sels = (SEL *)img->selrefs.addr;
+  if (!selectors.cap) {  // the frameworks: they have most of the names, and to grow is to hash them all again
+    size_t cap = 1024;
+    while (cap * 3 < img->selrefs.size / 8 * 5) cap *= 2;
+    map_resize(&selectors, cap);
+  }
   for (size_t i = 0; i < img->selrefs.size / 8; i++) sels[i] = sel_intern(sels[i], false);
   ObjcClass **cl = (ObjcClass **)img->classlist.addr;
   size_t classes_n = img->classlist.size / 8;

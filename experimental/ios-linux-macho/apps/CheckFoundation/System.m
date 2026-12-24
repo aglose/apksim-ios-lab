@@ -259,6 +259,20 @@ static id archived(id o) {
   u.requiresSecureCoding = NO;
   return [u decodeObjectForKey:NSKeyedArchiveRootObjectKey] ?: e;
 }
+@interface ByHand : NSObject <NSCoding>
+@end
+@implementation ByHand
+- (instancetype)initWithCoder:(NSCoder *)c { return [self init]; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  uint8_t mantissa[16] = {1250 & 255, 1250 >> 8};
+  [c encodeInt:-2 forKey:@"NS.exponent"];
+  [c encodeInt:1 forKey:@"NS.length"];
+  [c encodeBool:YES forKey:@"NS.negative"];
+  [c encodeBool:NO forKey:@"NS.compact"];
+  [c encodeInt:NS_LittleEndian forKey:@"NS.mantissa.bo"];
+  [c encodeObject:[NSData dataWithBytes:mantissa length:16] forKey:@"NS.mantissa"];
+}
+@end
 static void check_archives(void) {
   NSError *error = [NSError errorWithDomain:@"d" code:3 userInfo:@{NSLocalizedDescriptionKey : @"what"}];
   for (id o in @[
@@ -272,6 +286,12 @@ static void check_archives(void) {
   [a[0] appendString:@"y"];
   [a addObject:@1];
   SAME(a, (@[ @"xy", @1 ]));
+  // -12.50 as other writers of keyed archives have it: the class's keys are archived by hand.
+  NSKeyedArchiver *by = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+  [by setClassName:@"NSDecimalNumberPlaceholder" forClass:ByHand.class];
+  [by encodeObject:[ByHand new] forKey:NSKeyedArchiveRootObjectKey];
+  NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingFromData:by.encodedData error:NULL];
+  SAME([u decodeObjectOfClass:NSDecimalNumber.class forKey:NSKeyedArchiveRootObjectKey], [NSDecimalNumber decimalNumberWithString:@"-12.5"]);
 }
 void check_defaults(void) {
   check_archives();

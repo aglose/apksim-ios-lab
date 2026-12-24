@@ -53,6 +53,24 @@ typedef struct { int n; float f; } Mixed;
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)s { return [real methodSignatureForSelector:s]; }
 - (void)forwardInvocation:(NSInvocation *)i { [i invokeWithTarget:real]; }
 @end
+@protocol Pinging
+- (void)pingWithReply:(void (^)(NSString *))reply;
+@end
+// Without other processes a connection is invalid, and says so to those who call through it.
+static void check_connection(void) {
+  NSXPCConnection *c = [[NSXPCConnection alloc] initWithListenerEndpoint:NSXPCListener.anonymousListener.endpoint];
+  c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(Pinging)];
+  dispatch_semaphore_t failed = dispatch_semaphore_create(0), over = dispatch_semaphore_create(0);
+  __block NSInteger code = 0;
+  c.invalidationHandler = ^{ dispatch_semaphore_signal(over); };
+  [c resume];
+  id<Pinging> far = [c remoteObjectProxyWithErrorHandler:^(NSError *e) { code = e.code; dispatch_semaphore_signal(failed); }];
+  CHECK([(id)far conformsToProtocol:@protocol(Pinging)] && [(id)far respondsToSelector:@selector(pingWithReply:)]);
+  [far pingWithReply:^(NSString *s) { CHECK(!"a reply from nobody"); }];
+  CHECK(!dispatch_semaphore_wait(failed, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)));
+  INT(code, NSXPCConnectionInvalid);
+  CHECK(!dispatch_semaphore_wait(over, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)));
+}
 static NSInvocation *invocation(id target, SEL s) {
   NSInvocation *i = [NSInvocation invocationWithMethodSignature:[target methodSignatureForSelector:s]];
   i.selector = s;
@@ -60,6 +78,7 @@ static NSInvocation *invocation(id target, SEL s) {
   return i;
 }
 void check_invocation(void) {
+  check_connection();
   Callee *c = [Callee new];
   NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes:"d@:i@{Pair=dd}"];
   INT(sig.numberOfArguments, 5);

@@ -77,6 +77,9 @@ A fixture of ours, `../fixtures/LayoutProbe`, built by the Xcode workflow and ru
 **every line that differs is a wrong layout or a wrong initializer of ours.** Bytes between fields are garbage and differ between runs: compare numbers and pointers, not those.
 A word that Xcode's probe prints as a value and never retains is not a reference, whatever the public initializer takes: that is how an alignment, which is made
 from a type and its conformance, turned out to be one word.
+**Which types are frozen at all** the diff cannot say, since a type that Xcode asks the library for is always ours. Two ways did: build SwiftUI once with three more fields in every `@frozen` type and run
+Xcode's probe on it, where a line that changes is not fixed in Xcode; and look in our own probe at a call that makes the value: one that is handed the place to put it (`x8`) has a type without a fixed layout.
+`AsyncImage` and `AccessibilityFocusState` were frozen here by mistake, and crashed.
 Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
 
 ### 3.5 Loader (`runtime/macho.c`, `runtime/swift_side.c`)
@@ -117,7 +120,7 @@ Rules inside it, each with the reason found on the way:
 5. **A modifier of several views is one of each** (`Group { a; b }.padding()`): a wrapper around each element. Changes go up through `above`, that is through the wrapper if there is one.
 6. **Views are given to the nearest view above** (`drawn`, `collect`), only where they changed.
 
-**One turn:** bodies, outermost first → layout → views (both in `UIView.animate` if the transaction has an animation) → actions in order (`onDisappear`, `onAppear`, `onChange`, preferences, `task`, presentations). What they write is another round,
+**One turn:** bodies, outermost first → layout → views (what the transaction animates starts from what is on the screen) → actions in order (`onDisappear`, `onAppear`, `onChange`, preferences, `task`, presentations). What they write is another round,
 at most 10, then a gap line and the next turn.
 
 **When a turn runs.** A change calls `enqueue`; from another thread it goes to the main one. The runner calls `ApxCABeforeCommit` ahead of each commit of the layers
@@ -136,8 +139,8 @@ noted there. Not watched: `transformEnvironment` closures and the methods of an 
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
 What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
 
-**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource` (Lists), `_ApxPresentation` (Navigation),
-`_apxPart` for scenes, toolbars, commands and tabs, `_apxGesture`. Those that nothing uses yet will change when something does.
+**`Core/Seams.swift`:** `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
+`_apxPart` for scenes, toolbars, commands and tabs. Those that nothing uses yet will change when something does.
 
 ## 5. What each part becomes
 
@@ -146,11 +149,22 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
 - **App, scenes:** `App.main()` makes the app, attaches its properties, finds the first `WindowGroup`, calls `UIApplicationMain` with our delegate, which forwards to the `UIApplicationDelegateAdaptor`'s. The scene's callbacks give `scenePhase`, `onOpenURL`, user activities. `Settings`, `Commands`, widgets: bind, do nothing.
 - **Stacks:** by priority, then least flexible first (answers to 0 and infinity), each an equal share of the rest. Spacing 8 until measured. `position`, `offset`, grids, `ViewThatFits`, `safeAreaInset`, `GeometryReader` are layouts. Right to left mirrors in `arrange`.
 - **Text:** a list of runs that resolves with the environment into an `NSAttributedString` in a `UILabel`. Keys (`%@`, `%lld`) through `NSBundle`, plurals from `.stringsdict`. **Symbols:** none of Apple's; the runner's 187 drawings, else a box with a letter and a gap.
-- **Drawing:** shapes are `CAShapeLayer`, clips masks, `Canvas` a `drawRect:`; opacity, transforms and shadows one view with that property. Glass and materials: a translucent fill. Blur, blend modes, `visualEffect`: gaps.
+- **Layout:** `below` of a node is its children and the wrappers it made for their elements; what goes through a whole tree (appearance, preferences) goes over it. A node that sets `absorbs`
+  while it is arranged may make content then, and nothing around it is measured again for that (`GeometryReader`). `frameInWindow` is where a node is, also in a scroll view and in a row's own
+  tree. A scroll view conforms to `_ApxScroller` and calls `scrollMoved()`, for `containerRelativeFrame`, `onGeometryChange` and what else asked for a place outside. A node that takes from
+  the safe area is a `_ApxSafeAreaSource`. Stacks and grids give on the guides that views in them set (`_ApxMergesGuides`); an app's own layout does not.
+- **Drawing:** a shape is a `CAShapeLayer`, or painted by a view in it where its style is more than one color (`Paint.swift`); clips are corner radii or masks, `Canvas` a `drawRect:`; opacity, transforms and shadows one view
+  with that property (`Effects.swift`). Blur, color effects, blend modes and what a material does with what is behind are `filters`, `compositingFilter` and `backgroundFilters` of a layer, in a form of our own that the
+  renderer knows ("Effects" in `frameworks/QuartzCore/CARenderer.m`). Glass is a material with an edge. `visualEffect` and `scrollTransition` ask for the
+  place of their view after each layout and scroll (`PlacedEffect.swift`).
 - **Lists:** `List` and `Form` are a `UITableView`, whose cells hold a host made on first sight and kept by id. Lazy stacks make rows around what is visible. `ScrollView` is a `UIScrollView`.
-- **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller whose root is a child of the stack's node, so that the environment flows. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
-- **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once.
-- **Motion:** `UIView.animate` for frames, opacity, colours; a display link for what only Swift can interpolate (`Animatable`). Transitions are an effect at 0 and 1; a removed node leaves the screen at the end. Gestures are recognizers on the element's view.
+- **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller with a tree of its own, which the container's node names in `trees` and gives its environment at every update. What a page says of its bars, title and sheet goes up as preferences, which its controller reads after each update. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
+- **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once. A style is a value in the environment that gets the parts of the control (`Controls/Styling.swift`). Menus and pickers read their choices from nodes that are never shown.
+- **Motion:** one animator for all (`Motion/Animator.swift`), ticked by a display link ahead of each frame; `UIView.animate` is not used, since only we know `CustomAnimation`, merging springs and completions. A node calls
+  `animate(key, to:, from:, apply:)` for a value of its own; frames, `Animatable` modifiers, layouts and views do so in Core. A run holds the new value and what of each change is still missing, so overlapping changes add up without a jump.
+  A layout decides on the goal at once (`goal`), what moves is the frame shown (`framed(_:)`). A node that is taken out stays with its parent as a ghost until its transition is over. `settle` waits for all but endless ones.
+  Gestures are machines fed with fingers (`Motion/Gestures.swift`), which know nothing of the kit; one recognizer for each modifier runs one and leaves the choice between several to the kit, with scroll views and controls (`Motion/Recognizer.swift`).
+  A tentative word (a long press that is not over yet, `onPressingChanged`) is said at once, the others when the kit lets the recognizer begin. Accessibility goes to a view around the content (`Motion/Accessibility.swift`). Drag and drop is ours, within the app only.
 - **Hosting:** `UIHostingController` is a generic class that apps subclass. A representable is a leaf whose view the app makes; the coordinator lives in the node; `dismantleUIView` runs in `end()`.
 - **Combine** is its own module from the documentation. **Observation** is the open one, built already.
 
@@ -187,27 +201,32 @@ kernel without the runner.
 
 | | Contains | Test |
 |---|---|---|
-| **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
-| **1, done but for a few types** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from both prints the same types as the one built here. Some 15 frozen types that no line of it shows are still a guess (`grep -rn 'LAYOUT: guess'`: `GraphicsContext`, `Anchor`, `StrokeShapeView`, `GridLayout` and others), as is what it does not reach since SwiftUI lacks a type that it names | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
-| **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
-| **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |
-| **4** | `NavigationStack` with a path, tabs, swipe actions, all pickers, `Grid`, `Gauge` | `Todo`; 1000 rows, a change of the parent under 200 ms in emulation |
-| **5** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | |
+| **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
+| **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
+| **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
+| **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
+| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges` |
+| **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
-**Published apps: none of those in SwiftUI shows its interface yet.** Twelve open ones, unmodified, each run for 40 s in a container without a network, under emulation (December 2026):
+LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `Text.Layout`, `ToolbarTitleMenu`, `ConcentricRectangle`, `TabPlacement`,
+`PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
+
+**Published apps**, twelve open ones, unmodified, each run for 40 s in a container without a network, under emulation (December 2026):
 
 | App | What happens |
 |---|---|
-| OpenJoystickDriver (SwiftUI, SDK of iOS 27) | starts and stays up; the window is empty, as `NavigationStack` and `Form` are declared only |
-| Agora | starts and stays up; nothing to read on the screen |
-| VLC | starts and shows its empty library, in UIKit |
-| iGo, WizardChat, AltStore | end when they use a type that is not here: `WidgetCenter`, `WebAuthenticationSession`, `NWEndpoint.Port` |
-| Kiwix, Clip | end after Core Data, which is not here, was used |
+| OpenJoystickDriver (SwiftUI, SDK of iOS 27) | shows its first screen, a form with a button and a field; one symbol has no drawing |
+| iGo (SwiftUI) | shows its home with chips, bar and tabs, and says that its server is not found |
+| WizardChat (SwiftUI) | shows its login with the menu of servers, and says that it cannot reach one |
+| VLC (UIKit) | shows its empty library and a sheet |
+| AltStore (UIKit, SwiftUI, Core Data) | stays up with an alert of its own: saving fails, as an empty to-many relationship that is not optional is refused, then a second store |
+| Agora | stays up; it is a web page, and there is no web view |
+| Kiwix, Bluejay, Delta | end in a crash of their own code; why is not known |
+| Clip | ends: a message of its own goes to an `NSNull`; why is not known |
 | klit (Flutter) | its engine ends the app without Metal |
-| Bluejay, Delta | end in a trap of their own code; why is not known |
 | RetroArch | not known: it did not fit into the 600 MB that the container has for files |
 
-So what stands above about names and layouts is proved by our own fixtures from Xcode and by these starts, not by an app that is usable.
+Nobody has gone through these apps beyond the first screen.
 
 A milestone is done when its command passes from a clean build, and `tests/run.py DemoApp Notes Reader` still passes with a start no slower than before. Apps compiled here
 against `client/` prove behaviour, **not** compatibility with Xcode's builds: Counter compiled here ran while the one from Xcode crashed in its first stack.
@@ -217,7 +236,7 @@ against `client/` prove behaviour, **not** compatibility with Xcode's builds: Co
 - pictures identical to a phone's: spacing, control sizes, glass, symbols and fonts differ. Tests that read text and order are the aim;
 - widgets, Live Activities and App Intents running by themselves: their names bind, nothing calls them;
 - an app that overrides `_makeView` itself: the override is never called, its body or a gap is shown;
-- `ImageRenderer`, `blur`, blend modes, symbol effects, Metal shaders, maps and web views in SwiftUI: gaps at first;
+- Metal shaders, maps with streets and web pages in SwiftUI: gaps;
 - behaviour that depends on the SDK an app was built with: not modelled; the version is in the app's header if it is needed;
 - App Store builds (encrypted), simulator builds.
 

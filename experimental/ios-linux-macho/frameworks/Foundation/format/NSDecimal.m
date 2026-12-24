@@ -491,7 +491,22 @@ static id<NSDecimalNumberBehaviors> default_behavior;
                     : [locale isKindOfClass:[NSDictionary class]] ? locale[@"NSDecimalSeparator"] : nil;
   return [self initWithDecimal:decimal_from_string(string, point ?: @".")];
 }
+// Archives of iOS have the fields that Swift's open-source Foundation writes too.
 - (instancetype)initWithCoder:(NSCoder *)coder {
+  if ([coder containsValueForKey:@"NS.mantissa"]) {
+    NSDecimal d = {0};
+    NSData *mantissa = [coder decodeObjectOfClass:[NSData class] forKey:@"NS.mantissa"];
+    d._exponent = [coder decodeIntForKey:@"NS.exponent"];
+    d._length = MIN(MAX([coder decodeIntForKey:@"NS.length"], 0), 8);
+    d._isNegative = [coder decodeBoolForKey:@"NS.negative"];
+    for (NSUInteger i = 0; i < 8 && 2 * i + 1 < mantissa.length; i++) {
+      const uint8_t *b = (const uint8_t *)mantissa.bytes + 2 * i;
+      BOOL big = [coder decodeIntForKey:@"NS.mantissa.bo"] == NS_BigEndian;
+      d._mantissa[i] = big ? b[0] << 8 | b[1] : b[1] << 8 | b[0];
+    }
+    NSDecimalCompact(&d);
+    return [self initWithDecimal:d];
+  }
   return [self initWithString:[coder decodeObjectOfClass:[NSString class] forKey:@"APXDecimal"]];
 }
 - (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:NSDecimalString(&_d, nil) forKey:@"APXDecimal"]; }

@@ -3,6 +3,7 @@
 #include <Security/SecAccessControl.h>
 #include <Security/SecBase.h>
 #include <Security/SecCertificate.h>
+#include <Security/SecIdentity.h>
 #include <Security/SecItem.h>
 #include <Security/SecKey.h>
 #include <Security/SecPolicy.h>

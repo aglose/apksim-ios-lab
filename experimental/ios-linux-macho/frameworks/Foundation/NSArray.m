@@ -40,8 +40,8 @@ extern const char empty_class[] __asm__("_OBJC_CLASS_$___NSArray0");
 static struct { const void *isa; } placeholder = {placeholder_class};
 @interface __NSArray0 : NSArray
 @end
-static struct { const void *isa; } empty = {empty_class};
-const id __NSArray0__ = (id)&empty;  // what clang refers to for @[]
+const struct APXEmptyArray { const void *isa; } __NSArray0__struct = {empty_class};  // what clang refers to for @[], from iOS 16 on
+const id __NSArray0__ = (id)&__NSArray0__struct;                                     // and before
 
 // The storage classes start alike: count, items.
 typedef struct { const void *isa; NSUInteger count; id __unsafe_unretained *items; } Layout;
@@ -65,7 +65,7 @@ static void __attribute__((noreturn, cold)) out_of_bounds(id self, SEL cmd, NSUI
            (unsigned long)(r).location, (unsigned long)(r).length, (long)(n) - 1)
 
 static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
-  if (!n) return (NSArray *)&empty;
+  if (!n) return (NSArray *)&__NSArray0__struct;
   __NSArrayI *a = class_createInstance(n == 1 ? [__NSSingleObjectArrayI class] : [__NSArrayI class], n * sizeof(id));
   a->_items = apx_extra_bytes(a);
   for (; a->_count < n; a->_count++) {
@@ -81,7 +81,7 @@ static NSArray *make(const id __unsafe_unretained *objects, NSUInteger n) {
 
 @implementation __NSPlaceholderArray
 + (void)load { apx_class_set_immortal(self); }
-- (id)init { return (id)&empty; }
+- (id)init { return (id)&__NSArray0__struct; }
 - (id)initWithObjects:(const id __unsafe_unretained[])objects count:(NSUInteger)n { return (id)make(objects, n); }
 - (NSUInteger)count { return 0; }
 @end
@@ -288,7 +288,7 @@ static void merge_sort(id __unsafe_unretained *a, id __unsafe_unretained *t, NSU
 }
 static NSArray *sorted(NSArray *a, Order order) {
   NSUInteger n = [a count];
-  if (!n) return (NSArray *)&empty;
+  if (!n) return (NSArray *)&__NSArray0__struct;
   id __unsafe_unretained *items = malloc(n * 2 * sizeof(id));
   [a getObjects:items range:NSMakeRange(0, n)];
   merge_sort(items, items + n, n, order);

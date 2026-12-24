@@ -15,7 +15,34 @@ typedef NS_ENUM(NSInteger, SKErrorCode) {
   SKErrorCloudServiceNetworkConnectionFailed,
   SKErrorCloudServiceRevoked,
 };
+// Metadata supplied by the store. The runner does not vend products or offers.
+typedef NS_ENUM(NSUInteger, SKProductPeriodUnit) {
+  SKProductPeriodUnitDay, SKProductPeriodUnitWeek, SKProductPeriodUnitMonth, SKProductPeriodUnitYear
+} NS_SWIFT_NAME(SKProduct.PeriodUnit);
+typedef NS_ENUM(NSUInteger, SKProductDiscountType) {
+  SKProductDiscountTypeIntroductory, SKProductDiscountTypeSubscription
+} NS_SWIFT_NAME(SKProductDiscount.Type);
+typedef NS_ENUM(NSUInteger, SKProductDiscountPaymentMode) {
+  SKProductDiscountPaymentModePayAsYouGo, SKProductDiscountPaymentModePayUpFront, SKProductDiscountPaymentModeFreeTrial
+} NS_SWIFT_NAME(SKProductDiscount.PaymentMode);
+@interface SKProductSubscriptionPeriod : NSObject
+@property (nonatomic, readonly) NSUInteger numberOfUnits;
+@property (nonatomic, readonly) SKProductPeriodUnit unit;
+@end
+@interface SKProductDiscount : NSObject
+@property (nonatomic, readonly, nullable) NSString *identifier;
+@property (nonatomic, readonly) SKProductDiscountType type;
+@property (nonatomic, readonly) NSDecimalNumber *price;
+@property (nonatomic, readonly) NSLocale *priceLocale;
+@property (nonatomic, readonly) SKProductDiscountPaymentMode paymentMode;
+@property (nonatomic, readonly) NSUInteger numberOfPeriods;
+@property (nonatomic, readonly) SKProductSubscriptionPeriod *subscriptionPeriod;
+@end
 @interface SKProduct : NSObject
+@property (nonatomic, readonly, nullable) SKProductSubscriptionPeriod *subscriptionPeriod;
+@property (nonatomic, readonly, nullable) NSString *subscriptionGroupIdentifier;
+@property (nonatomic, readonly, nullable) SKProductDiscount *introductoryPrice;
+@property (nonatomic, readonly) NSArray<SKProductDiscount *> *discounts;
 @property (nonatomic, readonly) NSString *localizedDescription;
 @property (nonatomic, readonly) NSString *localizedTitle;
 @property (nonatomic, readonly) NSDecimalNumber *price;
@@ -48,13 +75,22 @@ typedef NS_ENUM(NSInteger, SKErrorCode) {
 @interface SKReceiptRefreshRequest : SKRequest
 - (instancetype)initWithReceiptProperties:(nullable NSDictionary<NSString *, id> *)properties;
 @end
+@interface SKPaymentDiscount : NSObject <NSCopying>
+- (instancetype)initWithIdentifier:(NSString *)identifier keyIdentifier:(NSString *)keyIdentifier
+                             nonce:(NSUUID *)nonce signature:(NSString *)signature timestamp:(NSNumber *)timestamp;
+@property (nonatomic, copy, readonly) NSString *identifier, *keyIdentifier, *signature;
+@property (nonatomic, copy, readonly) NSUUID *nonce;
+@property (nonatomic, copy, readonly) NSNumber *timestamp;
+@end
 @interface SKPayment : NSObject <NSCopying, NSMutableCopying>
+@property (nonatomic, copy, readonly, nullable) SKPaymentDiscount *paymentDiscount;
 + (instancetype)paymentWithProduct:(SKProduct *)product;
 @property (nonatomic, copy, readonly) NSString *productIdentifier;
 @property (nonatomic, copy, readonly, nullable) NSString *applicationUsername;
 @property (nonatomic, readonly) NSInteger quantity;
 @end
 @interface SKMutablePayment : SKPayment
+@property (nonatomic, copy, nullable) SKPaymentDiscount *paymentDiscount;
 @property (nonatomic, copy) NSString *productIdentifier;
 @property (nonatomic, copy, nullable) NSString *applicationUsername;
 @property (nonatomic) NSInteger quantity;

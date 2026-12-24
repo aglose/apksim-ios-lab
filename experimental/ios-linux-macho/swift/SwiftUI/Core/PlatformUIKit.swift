@@ -6,6 +6,10 @@ import Foundation
 import UIKit
 
 public typealias _ApxView = UIView
+extension UIView {
+  /// Where the zero of its own coordinates is in those of the view above: a scroll view moves it.
+  var zero: CGPoint { let b = bounds, f = transform.isIdentity ? frame.origin : CGPoint(x: center.x - b.width / 2, y: center.y - b.height / 2); return CGPoint(x: f.x - b.origin.x, y: f.y - b.origin.y) }
+}
 
 // The runner's own functions, which are C: nothing but pointers, so Swift's calling convention is the same.
 @_silgen_name("ApxCABeforeCommit") private func beforeCommit(_ f: @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?)
@@ -30,45 +34,70 @@ final class _ApxUIKit: _ApxHostPlatform {
     for s in old where !keep.contains(ObjectIdentifier(s)) && s.superview === v { s.removeFromSuperview() }
     // Views that the app put into a hosting view itself stay, in front of ours. A view that is in its place is not touched:
     // to be put in again would end its touches and animations.
+    var there = v.subviews
     for (i, w) in new.enumerated() {
-      let there = v.subviews
       if i < there.count && there[i] === w { continue }
-      v.insertSubview(w, at: numericCast(i))
+      if i >= there.count && w.superview !== v { v.addSubview(w); there.append(w); continue }
+      v.insertSubview(w, at: numericCast(i)); there = v.subviews
     }
   }
-  func animate(_ a: Animation, _ body: () -> Void) {
-    withoutActuallyEscaping(body) { b in
-      UIView.animate(withDuration: a.duration, delay: a.delay, options: a.options, animations: { b() }, completion: nil)
-    }
-  }
+  func inWindow(_ v: UIView, _ r: CGRect) -> CGRect { v.window == nil ? r : v.convert(r, to: nil) }
   func still(_ body: () -> Void) { withoutActuallyEscaping(body) { b in UIView.performWithoutAnimation { b() } } }
 }
-extension Animation {
-  var options: UIView.AnimationOptions {
-    var o: UIView.AnimationOptions
-    switch curve {
-    case .linear: o = .curveLinear
-    case .easeIn: o = .curveEaseIn
-    case .easeOut: o = .curveEaseOut
-    case .easeInOut: o = []
-    }
-    o.insert(.allowUserInteraction); o.insert(.beginFromCurrentState)
-    if repeats { o.insert(.repeat) }
-    if reverses { o.insert(.autoreverse) }
-    return o
+/// The kit's display link, which runs on the runner's clock: a frame of ours is in the picture that is made for it.
+/// `settle` does not wait for what `f` changes: a frame of something that has no end.
+func _apxEndlessly(_ f: () -> Void) { changeEndlessly(1); f(); changeEndlessly(-1) }
+@_silgen_name("ApxCAEndless") private func changeEndlessly(_ by: Int32)
+private final class Frames: NSObject {
+  static let shared = Frames()
+  private var link: CADisplayLink?, finite = false
+  func run(_ on: Bool, _ finite: Bool) {
+    guard on else { link?.invalidate(); link = nil; return }
+    if link == nil { link = CADisplayLink(target: self, selector: #selector(frame)); link!.add(to: .main, forMode: .common); self.finite = false }
+    // `settle` waits for a link that says of itself that it comes to an end.
+    if finite != self.finite { self.finite = finite; link!.setValue(finite, forKey: "apxFinite") }
+  }
+  @objc private func frame(_ l: CADisplayLink) { if finite { _ApxAnimator.shared.tick(l.timestamp) } else { _apxEndlessly { _ApxAnimator.shared.tick(l.timestamp) } } }
+}
+/// One call, in `s` seconds, unless what is returned is let go before.
+func _apxTimer(_ s: Double, _ f: @escaping () -> Void) -> AnyObject { Alarm(s, f) }
+private final class Alarm {
+  private var timer: Timer?
+  init(_ s: Double, _ f: @escaping () -> Void) { timer = Timer(timeInterval: s, repeats: false) { _ in f() }; RunLoop.main.add(timer!, forMode: .common) }
+  deinit { timer?.invalidate() }
+}
+func _apxFrames(_ on: Bool, _ finite: Bool) { Frames.shared.run(on, finite) }
+
+/// Not seen itself, and no obstacle for a touch: what is in it takes those that hit it, also outside of its bounds.
+class _ApxBox: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if isHidden || alpha < 0.01 || !isUserInteractionEnabled { return nil }
+    for v in subviews.reversed() { if let h = v.hitTest(convert(point, to: v), with: event) { return h } }
+    return nil
+  }
+  func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) {
+    let a = CGPoint(x: (anchor.x - 0.5) * r.width * CGFloat(1 - s), y: (anchor.y - 0.5) * r.height * CGFloat(1 - s))
+    bounds.size = r.size; center = CGPoint(x: r.midX + a.x, y: r.midY + a.y); alpha = CGFloat(o)
+    transform = s == 1 ? .identity : CGAffineTransform(scaleX: CGFloat(s), y: CGFloat(s))
   }
 }
-
 final class _ApxLabel: _ApxLeaf<UILabel> {
   init(_ cx: _ApxContext) { super.init(_ApxTextLabel(), cx) }
   /// In one line, once it has been asked: most of what a stack proposes is wider.
   private var whole: CGSize?
+  override var sizeIsFixed: Bool { true }
   func changed() { whole = nil; sizeChanged() }
   override func measure(_ p: ProposedViewSize) -> CGSize {
     if let whole, (p.width ?? .infinity) >= whole.width, (p.height ?? .infinity) >= whole.height { return whole }
     let most: CGFloat = 1e5, s = ui.sizeThatFits(CGSize(width: min(p.width ?? most, most), height: min(p.height ?? most, most)))
     if p.width ?? most >= most && p.height ?? most >= most { whole = s }
     return CGSize(width: min(s.width, p.width ?? most), height: s.height)
+  }
+  /// The lines of a text stand by its font; a view that has none stands on its lower edge.
+  override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
+    guard case .vertical(let id) = k, let f = ui.font else { return nil }
+    if id == VerticalAlignment.FirstBaseline.self { return f.ascender }
+    return id == VerticalAlignment.LastBaseline.self ? d.height + f.descender : nil
   }
 }
 /// Takes the touches of all that is in it.

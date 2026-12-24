@@ -5,7 +5,7 @@ import Foundation
 import CoreGraphics
 #endif
 
-/// One line of views. Room is given by priority, and among equals to the least flexible first, each an equal share of the rest.
+/// One line of views. Room is given by priority, and among equals to the least flexible first, each an equal share of the rest. Spacers get what is left.
 private struct Line {
   let vertical: Bool, spacing: CGFloat?, subviews: LayoutSubviews
   func main(_ s: CGSize) -> CGFloat { vertical ? s.height : s.width }
@@ -15,7 +15,7 @@ private struct Line {
     subviews.indices.map { i in
       if i == subviews.startIndex { return 0 }
       if let spacing { return spacing }
-      if subviews[i].node is _ApxSpacerNode || subviews[i - 1].node is _ApxSpacerNode { return 0 }
+      if subviews[i].node.isSpacer || subviews[i - 1].node.isSpacer { return 0 }
       return subviews[i - 1].spacing.distance(to: subviews[i].spacing, along: vertical ? .vertical : .horizontal)
     }
   }
@@ -26,7 +26,7 @@ private struct Line {
     if n == 1 { return [ask(all, p)] }
     var out = Array(repeating: p, count: n), rest = all - gaps.reduce(0, +)
     let s = Array(subviews), least = s.map { main($0.sizeThatFits(ask(0, p))) }
-    let flexible = zip(s, least).map { main($0.sizeThatFits(ask(.infinity, p))) - $1 }, priority = s.map(\.priority)
+    let flexible = zip(s, least).map { main($0.sizeThatFits(ask(.infinity, p))) - $1 }, priority = s.map { $0.node.isSpacer ? -.infinity : $0.priority }
     var held = least.reduce(0, +)                              // what those of a lower priority need at least
     for level in Set(priority).sorted(by: >) {
       let group = (0 ..< n).filter { priority[$0] == level }.sorted { (flexible[$0], $0) < (flexible[$1], $1) }
@@ -57,7 +57,7 @@ private struct Line {
   }
 }
 
-@frozen public struct VStackLayout: Layout {
+@frozen public struct VStackLayout: Layout, _ApxMergesGuides {
   public var alignment: HorizontalAlignment
   public var spacing: CGFloat?
   @inlinable public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing }
@@ -65,7 +65,7 @@ private struct Line {
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { Line(vertical: true, spacing: spacing, subviews: subviews).arrange(proposal) { $0[alignment] }.size }
   public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { Line(vertical: true, spacing: spacing, subviews: subviews).place(in: bounds, proposal) { $0[alignment] } }
 }
-@frozen public struct HStackLayout: Layout {
+@frozen public struct HStackLayout: Layout, _ApxMergesGuides {
   public var alignment: VerticalAlignment
   public var spacing: CGFloat?
   @inlinable public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing }
@@ -73,7 +73,7 @@ private struct Line {
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { Line(vertical: false, spacing: spacing, subviews: subviews).arrange(proposal) { $0[alignment] }.size }
   public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { Line(vertical: false, spacing: spacing, subviews: subviews).place(in: bounds, proposal) { $0[alignment] } }
 }
-@frozen public struct ZStackLayout: Layout {
+@frozen public struct ZStackLayout: Layout, _ApxMergesGuides {
   public var alignment: Alignment
   @inlinable public init(alignment: Alignment = .center) { self.alignment = alignment }
   private func extent(_ p: ProposedViewSize, _ s: Subviews) -> (left: CGFloat, right: CGFloat, up: CGFloat, down: CGFloat, all: [ViewDimensions]) {
@@ -147,20 +147,16 @@ private struct Line {
   }
 }
 final class _ApxSpacerNode: _ApxNode {
+  override var isSpacer: Bool { true }
   var length: CGFloat?
   override var elements: [_ApxNode] { [self] }
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let least = length ?? 8                                    // UNDOCUMENTED: the default is "the system's spacing"
     func along(_ v: CGFloat?) -> CGFloat { max(least, v ?? least) }
-    switch axis {
+    switch stackAxis {
     case .horizontal: return CGSize(width: along(p.width), height: 0)
     case .vertical: return CGSize(width: 0, height: along(p.height))
     case nil: return CGSize(width: along(p.width), height: along(p.height))
     }
-  }
-  private var axis: Axis? {
-    var n = above
-    while let x = n { if let s = x as? _ApxOriented { return s.orientation }; n = x.above }
-    return nil
   }
 }

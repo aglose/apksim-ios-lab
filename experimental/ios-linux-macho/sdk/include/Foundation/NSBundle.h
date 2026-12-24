@@ -24,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nullable, readonly, copy) NSURL *resourceURL;
 @property(nullable, readonly, copy) NSURL *executableURL;
 @property(nullable, readonly, copy) NSURL *privateFrameworksURL;
+@property(nullable, readonly, copy) NSURL *builtInPlugInsURL;
+@property(nullable, readonly, copy) NSString *builtInPlugInsPath;
 @property(nullable, readonly, copy) NSURL *appStoreReceiptURL;
 @property(readonly, copy) NSString *bundlePath;
 @property(nullable, readonly, copy) NSString *resourcePath;

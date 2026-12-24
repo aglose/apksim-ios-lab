@@ -44,7 +44,12 @@ NSString *const SKStorefrontCountryCodeDidChangeNotification = @"SKStorefrontCou
                     @"SKCloudServiceCapabilitiesDidChangeNotification";
 NSString *const SKANErrorDomain = @"SKANErrorDomain";
 
+@implementation SKProductSubscriptionPeriod
+@end
+@implementation SKProductDiscount
+@end
 @implementation SKProduct
+- (NSArray *)discounts { return @[]; }
 @end
 @implementation SKRequest {
   id _answer;
@@ -95,7 +100,24 @@ NSString *const SKANErrorDomain = @"SKANErrorDomain";
 }
 @end
 
+// Opaque input for a purchase request. Nothing here verifies a signature or grants a discount.
+@implementation SKPaymentDiscount
+- (instancetype)initWithIdentifier:(NSString *)identifier keyIdentifier:(NSString *)keyIdentifier
+                             nonce:(NSUUID *)nonce signature:(NSString *)signature timestamp:(NSNumber *)timestamp {
+  if ((self = [super init])) {
+    _identifier = [identifier copy];
+    _keyIdentifier = [keyIdentifier copy];
+    _nonce = [nonce copy];
+    _signature = [signature copy];
+    _timestamp = [timestamp copy];
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }  // immutable
+@end
+
 @interface SKPayment ()
+@property (nonatomic, copy, readwrite, nullable) SKPaymentDiscount *paymentDiscount;
 @property (nonatomic, copy, readwrite) NSString *productIdentifier;
 @property (nonatomic, copy, readwrite) NSString *applicationUsername;
 @property (nonatomic, readwrite) NSInteger quantity;
@@ -115,13 +137,14 @@ NSString *const SKANErrorDomain = @"SKANErrorDomain";
   p.productIdentifier = _productIdentifier;
   p.applicationUsername = _applicationUsername;
   p.quantity = _quantity;
+  p.paymentDiscount = _paymentDiscount;
   return p;
 }
 - (id)copyWithZone:(NSZone *)zone { return [self _apxAs:[SKPayment class]]; }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxAs:[SKMutablePayment class]]; }
 @end
 @implementation SKMutablePayment
-@dynamic productIdentifier, applicationUsername, quantity;
+@dynamic productIdentifier, applicationUsername, quantity, paymentDiscount;
 @end
 @interface SKPaymentTransaction ()
 @property (nonatomic, readwrite) SKPayment *payment;

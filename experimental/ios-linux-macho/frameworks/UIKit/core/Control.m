@@ -230,9 +230,9 @@ static const char *rest(const char *raw, int words) {  // what follows the first
   while (*raw == ' ') raw++;
   for (int i = 0; i < words; i++) {
     while (*raw && *raw != ' ') raw++;
-    while (*raw == ' ') raw++;
+    while (*raw == ' ' && i + 1 < words) raw++;
   }
-  return raw;
+  return *raw ? raw + 1 : raw;
 }
 static char *cmdClipboard(const char *raw, int argc, char **argv) {
   UIPasteboard *board = [UIPasteboard generalPasteboard];

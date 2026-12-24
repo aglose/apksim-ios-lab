@@ -162,6 +162,18 @@ void check_compositional(void) {
     RECT(at(v, 0, 5), 160, 100, 160, 40);
     done(v);
   }
+  // A list's text in an estimate that is too narrow for it stays on one line.
+  Source *words = [Source counts:@[ @2 ]];
+  words.dress = ^(UICollectionViewCell *c, NSIndexPath *p) {
+    UIListContentConfiguration *text = [UIListContentConfiguration cellConfiguration];
+    text.text = p.item ? @"i" : @"New & Updated";
+    c.contentConfiguration = text;
+  };
+  v = show([NSCollectionLayoutSection sectionWithGroup:across(WIDE(1), ABOUT(40), @[ item(ABOUT(75), ABOUT(40)) ])], words);
+  UICollectionViewCell *wordy = [v cellForItemAtIndexPath:P(0, 0)];
+  CHECK(wordy.frame.size.width > 120 && wordy.frame.size.height < 60);
+  REAL([v cellForItemAtIndexPath:P(0, 1)].frame.size.width, 75);
+  done(v);
   // Tags: widths of 60, 110 and 160 in lines, 10 apart: 60 and 110 make 180, and 160 does not fit; then 160 and 60,
   // 230; then 110 and 160, 280.
   Source *tags = [Source counts:@[ @6 ]];

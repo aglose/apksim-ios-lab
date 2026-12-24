@@ -116,13 +116,21 @@ struct _ApxLayoutView<L: Layout, C: View>: View {
   static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxLayoutNode.make(v.layout, v.content, old, cx) }
 }
 
+/// A layout whose guides are those of what is in it, where that has any: `Text("a").alignmentGuide(.mine) {}` in a VStack in an HStack(alignment: .mine).
+/// UNDOCUMENTED: of several the mean; the first baseline of all, and the last. An app's own layout has no guide but those it gives.
+protocol _ApxMergesGuides { var mergesGuides: Bool { get } }
+extension _ApxMergesGuides { var mergesGuides: Bool { true } }
+
 /// Every container, ours and the app's: one node around the public protocol.
 protocol _ApxOriented: _ApxNode { var orientation: Axis? { get } }
 public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
-  var orientation: Axis? { L.layoutProperties.stackOrientation }
+  var orientation: Axis? { (goal as? AnyLayout)?.orientation ?? L.layoutProperties.stackOrientation }
+  /// `goal` on its way there.
   var layout: L
+  private var goal: L
   private var cache: L.Cache?, seen: [_ApxNode]?, cacheIsOld = false
-  init(_ l: L, _ cx: _ApxContext) { layout = l; super.init(cx) }
+  init(_ l: L, _ cx: _ApxContext) { layout = l; goal = l; super.init(cx) }
+  private func show(_ l: L) { layout = l; cache = nil; sizeChanged() }
   public override var elements: [_ApxNode] { [self] }
   /// Traits are for the container that a view stands in, not for the one around that.
   public override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { nil }
@@ -132,7 +140,9 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     return e.enumerated().sorted { ($0.element.trait(ZIndexTraitKey.self) ?? 0, $0.offset) < ($1.element.trait(ZIndexTraitKey.self) ?? 0, $1.offset) }.map(\.element)
   }
   private var elementsInside: [_ApxNode] { if let seen { return seen }; let e = children.flatMap(\.elements); seen = e; return e }
-  override func dropped() { seen = nil; cacheIsOld = true }
+  override func dropped() { seen = nil; cacheIsOld = true; if !guides.isEmpty { guides = [:] } }
+  private struct GuideKey: Hashable { let guide: ObjectIdentifier, isVertical: Bool, width: CGFloat, height: CGFloat }
+  private var guides: [GuideKey: CGFloat?] = [:]               // a stack of a thousand rows asks each of them several times
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
     let s = LayoutSubviews(elementsInside[...], context.environment.layoutDirection, in: b)
     if cache == nil { cache = layout.makeCache(subviews: s) } else if cacheIsOld { layout.updateCache(&cache!, subviews: s) }
@@ -144,17 +154,48 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     with(in: r) { layout.placeSubviews(in: r, proposal: asked, subviews: $0, cache: &$1) }
   }
   public override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
-    let r = CGRect(origin: .zero, size: d.size), p = ProposedViewSize(d.size)
+    let key: GuideKey
     switch k {
-    case .horizontal(let id): return with { layout.explicitAlignment(of: HorizontalAlignment(id), in: r, proposal: p, subviews: $0, cache: &$1) }
-    case .vertical(let id): return with { layout.explicitAlignment(of: VerticalAlignment(id), in: r, proposal: p, subviews: $0, cache: &$1) }
+    case .horizontal(let id): key = GuideKey(guide: ObjectIdentifier(id), isVertical: false, width: d.width, height: d.height)
+    case .vertical(let id): key = GuideKey(guide: ObjectIdentifier(id), isVertical: true, width: d.width, height: d.height)
     }
+    if let known = guides[key] { return known }
+    let g = findGuide(k, d)
+    guides[key] = .some(g); return g
+  }
+  private func findGuide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
+    let r = CGRect(origin: .zero, size: d.size), p = ProposedViewSize(d.size)
+    let own: CGFloat? = with { s, c in
+      switch k {
+      case .horizontal(let id): return layout.explicitAlignment(of: HorizontalAlignment(id), in: r, proposal: p, subviews: s, cache: &c)
+      case .vertical(let id): return layout.explicitAlignment(of: VerticalAlignment(id), in: r, proposal: p, subviews: s, cache: &c)
+      }
+    }
+    if own != nil || (layout as? any _ApxMergesGuides)?.mergesGuides != true { return own }
+    if !elementsInside.contains(where: { $0.guide(k, ViewDimensions(node: $0, size: d.size)) != nil }) { return nil }
+    let probes = elementsInside.map { _ApxProbe($0, context) }, s = LayoutSubviews((probes as [_ApxNode])[...], context.environment.layoutDirection, in: r)
+    var c = layout.makeCache(subviews: s), all: [CGFloat] = []
+    layout.placeSubviews(in: r, proposal: p, subviews: s, cache: &c)
+    for n in probes {
+      guard let at = n.frame, let g = n.real.guide(k, ViewDimensions(node: n.real, size: at.size)) else { continue }
+      if case .horizontal = k { all.append(at.origin.x + g) } else { all.append(at.origin.y + g) }
+    }
+    if all.isEmpty { return nil }
+    if case .vertical(let id) = k {
+      if id == VerticalAlignment.FirstBaseline.self { return all.min() }
+      if id == VerticalAlignment.LastBaseline.self { return all.max() }
+    }
+    return all.reduce(0, +) / CGFloat(all.count)
   }
   static func make<C: View>(_ l: L, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxLayoutNode<L> ?? _ApxLayoutNode(l, cx)
     let turned = n.context.environment.layoutDirection != cx.environment.layoutDirection
     n.context = cx
-    if turned || !_apxSame(n.layout, l) { n.layout = l; n.cache = nil; n.sizeChanged() }
+    if turned || !_apxSame(n.goal, l) {
+      let was = n.goal
+      n.goal = l
+      if !_apxAnimate(n, _ApxRunKey.layout, from: was, to: l, { [unowned n] l in n.show(l) }) { n.show(l) }
+    }
     n.only(c, cx.inside); return n
   }
 }
@@ -199,4 +240,56 @@ private final class _ApxProbe: _ApxNode {
   override func measure(_ p: ProposedViewSize) -> CGSize { real.size(p) }
   override func arrange(_ r: CGRect) {}
   override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { real.trait(k) }
+  override var isSpacer: Bool { real.isSpacer }
+  override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { real.guide(k, d) }
 }
+
+// MARK: AnyLayout
+
+/// A layout whose kind can change while the views in it stay the same ones.
+@frozen public struct AnyLayout: Layout {                                       // LAYOUT: probed
+  public struct Cache { var of: Any }
+  @usableFromInline class Storage {
+    var orientation: Axis? { nil }
+    var merges: Bool { false }
+    func isSame(_ o: Storage) -> Bool { false }
+    func makeCache(_ s: LayoutSubviews) -> Any { fatalError() }
+    func updateCache(_ c: inout Any, _ s: LayoutSubviews) {}
+    func spacing(_ s: LayoutSubviews, _ c: inout Any) -> ViewSpacing { ViewSpacing() }
+    func size(_ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) -> CGSize { .zero }
+    func place(_ b: CGRect, _ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) {}
+    func guide(_ g: HorizontalAlignment, _ b: CGRect, _ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) -> CGFloat? { nil }
+    func guide(_ g: VerticalAlignment, _ b: CGRect, _ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) -> CGFloat? { nil }
+  }
+  final class Of<L: Layout>: Storage {
+    let layout: L
+    init(_ l: L) { layout = l }
+    override var orientation: Axis? { L.layoutProperties.stackOrientation }
+    override var merges: Bool { (layout as? any _ApxMergesGuides)?.mergesGuides ?? false }
+    override func isSame(_ o: Storage) -> Bool { (o as? Of<L>).map { _apxSame($0.layout, layout) } ?? false }
+    private func with<R>(_ c: inout Any, _ s: LayoutSubviews, _ f: (inout L.Cache) -> R) -> R {
+      var mine = c as? L.Cache ?? layout.makeCache(subviews: s)
+      defer { c = mine }
+      return f(&mine)
+    }
+    override func makeCache(_ s: LayoutSubviews) -> Any { layout.makeCache(subviews: s) }
+    override func updateCache(_ c: inout Any, _ s: LayoutSubviews) { with(&c, s) { layout.updateCache(&$0, subviews: s) } }
+    override func spacing(_ s: LayoutSubviews, _ c: inout Any) -> ViewSpacing { with(&c, s) { layout.spacing(subviews: s, cache: &$0) } }
+    override func size(_ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) -> CGSize { with(&c, s) { layout.sizeThatFits(proposal: p, subviews: s, cache: &$0) } }
+    override func place(_ b: CGRect, _ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) { with(&c, s) { layout.placeSubviews(in: b, proposal: p, subviews: s, cache: &$0) } }
+    override func guide(_ g: HorizontalAlignment, _ b: CGRect, _ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) -> CGFloat? { with(&c, s) { layout.explicitAlignment(of: g, in: b, proposal: p, subviews: s, cache: &$0) } }
+    override func guide(_ g: VerticalAlignment, _ b: CGRect, _ p: ProposedViewSize, _ s: LayoutSubviews, _ c: inout Any) -> CGFloat? { with(&c, s) { layout.explicitAlignment(of: g, in: b, proposal: p, subviews: s, cache: &$0) } }
+  }
+  @usableFromInline var storage: Storage
+  nonisolated public init<L: Layout>(_ layout: L) { storage = (layout as? AnyLayout)?.storage ?? Of(layout) }
+  var orientation: Axis? { storage.orientation }
+  public func makeCache(subviews: Subviews) -> Cache { Cache(of: storage.makeCache(subviews)) }
+  public func updateCache(_ cache: inout Cache, subviews: Subviews) { storage.updateCache(&cache.of, subviews) }
+  public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { storage.spacing(subviews, &cache.of) }
+  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize { storage.size(proposal, subviews, &cache.of) }
+  public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) { storage.place(bounds, proposal, subviews, &cache.of) }
+  public func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { storage.guide(guide, bounds, proposal, subviews, &cache.of) }
+  public func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { storage.guide(guide, bounds, proposal, subviews, &cache.of) }
+}
+extension AnyLayout: _ApxComparable { static func same(_ a: AnyLayout, _ b: AnyLayout) -> Bool { a.storage === b.storage || a.storage.isSame(b.storage) } }
+extension AnyLayout: _ApxMergesGuides { var mergesGuides: Bool { storage.merges } }

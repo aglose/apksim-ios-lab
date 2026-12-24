@@ -7,7 +7,8 @@ public protocol _ApxHostPlatform: AnyObject {
   func schedule(_ update: @escaping () -> Void)
   /// `old` is what the last call gave; views in `v` that are not of ours stay, in front.
   func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView])
-  func animate(_ a: Animation, _ body: () -> Void)
+  /// From the coordinates of a container to those of its window.
+  func inWindow(_ v: _ApxView, _ r: CGRect) -> CGRect
   /// Without an animation that is going on around it.
   func still(_ body: () -> Void)
 }
@@ -25,13 +26,20 @@ public final class _ApxHost {
   public private(set) var root: _ApxNode?
   /// Where the root goes in the container: without the safe area.
   public var bounds: () -> CGRect
+  /// The whole of the container: how far a view may go that ignores the safe area. nil: there is none, `bounds` is all.
+  public var outside: (() -> CGRect)?
   /// Another tree's node in which this one stands (a page in its stack): it is told what may have changed there.
   public weak var owner: _ApxNode?
   /// Runs after each update of the screen: a container that sizes itself by its content, or reads preferences, listens here.
   public var updated: (() -> Void)?
   public internal(set) var needsLayout = false
   public private(set) var isFlushing = false, rounds = 0
-  private var scheduled = false, animation: Animation?, given: [_ApxView] = []
+  /// What is on its way out of the screen.
+  var ghosts: [_ApxGhost] = []
+  let matches = _ApxMatches()
+  private(set) var given: [_ApxView] = []
+  private var following: [(Transaction, () -> Void)] = []
+  private var scheduled = false, coming: Transaction?, groups: [_ApxAnimationGroup] = []
   private var waiting: [(node: _ApxNode, depth: Int, number: Int)] = [], number = 0, sorted = true
   private var stale: [ObjectIdentifier: _ApxNode] = [:], rootIsStale = false
   private var actions: [(phase: _ApxPhase, run: () -> Void)] = []
@@ -41,26 +49,55 @@ public final class _ApxHost {
 
   /// A new root value, as `UIHostingController.rootView` gets one. State below survives where types agree.
   public func set<V: View>(_ v: V, _ env: EnvironmentValues) {
-    let was = root
+    let was = root, t = Transaction.current
+    if was != nil { expect(t); transaction = t }
+    defer { transaction = Transaction() }
     let new = _ApxRoot._apxNode(_ApxRoot(content: v), was, _ApxContext(environment: env, host: self))
     if new !== was { root = new; was?.end(); viewsChanged(nil); needsLayout = true }
     schedule()
   }
   /// Ends the tree, while the container goes on: its views disappear and its tasks are cancelled.
-  public func end() { root?.end(); root = nil; viewsChanged(nil); flush() }
+  public func end() { for g in ghosts { g.end() }; root?.end(); root = nil; viewsChanged(nil); flush() }
   deinit {
     scheduled = true                                 // nothing below may ask for a turn any more
+    for g in ghosts { g.end() }
     root?.end()
     let left = actions
     if !left.isEmpty { _apxOnMain { for a in left where a.phase == .disappear { a.run() } } }
   }
   /// The container has another size or safe area.
-  public func boundsChanged() { root?.sizeChanged(); needsLayout = true; schedule() }
+  public func boundsChanged() { root?.forgetPlaces(); root?.sizeChanged(); for l in lazies.values { l.look() }; needsLayout = true; schedule() }
   /// The size that the root wants for a proposal, brought up to date first.
-  public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { runWaiting(); return root?.size(p) ?? .zero }
+  public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { during(coming, runWaiting); return root?.size(p) ?? .zero }
+
+  /// The transaction of the change that is being taken in; what `_ApxNode.transaction` starts from.
+  private(set) var transaction = Transaction()
+  /// Counts the changes: what a modifier found out of this one does not count for the next.
+  private(set) var change = 0
+  /// How many modifiers there are that may animate a change of their own.
+  var scopes = 0
+  var mayAnimate: Bool { transaction.animation != nil || scopes > 0 }
+  /// Of the changes that come in one turn the last one that is animated says how.
+  private func expect(_ t: Transaction) {
+    if coming == nil || (!t.disablesAnimations && t.animation != nil) { coming = t }
+    for g in t.groups where !groups.contains(where: { $0 === g }) { g.hold(); groups.append(g) }
+  }
+  private func during(_ t: Transaction?, _ f: () -> Void) {
+    let was = transaction
+    transaction = t ?? Transaction(); defer { transaction = was }
+    withTransaction(transaction, f)
+  }
+
+  /// After the layout of this change, and with its transaction: the second half of an insertion or removal.
+  func follow(_ t: Transaction, _ f: @escaping () -> Void) { for g in t.groups { g.hold() }; following.append((t, f)); schedule() }
+  func still<R>(_ f: () -> R) -> R {
+    let was = transaction
+    transaction = Transaction(); defer { transaction = was }
+    return withTransaction(transaction, f)
+  }
 
   public func enqueue(_ n: _ApxNode, _ t: Transaction) {
-    if !t.disablesAnimations, let a = t.animation { animation = a }
+    expect(t)
     if n.isWaiting { return }
     n.isWaiting = true
     var depth = 0, p = n.parent
@@ -76,6 +113,14 @@ public final class _ApxHost {
   func viewsChanged(_ n: _ApxNode?) { if let n { if n.isAlive { stale[ObjectIdentifier(n)] = n } } else { rootIsStale = true }; schedule() }
   func watch(_ w: _ApxWatcher) { watchers[ObjectIdentifier(w)] = w }
   func unwatch(_ w: _ApxWatcher) { watchers[ObjectIdentifier(w)] = nil }
+
+  /// What looks at the size of a scroll view.
+  var lazies: [ObjectIdentifier: any _ApxLazy] = [:]
+  func windowMoved() {
+    if isFlushing { return }                         // the layout that moved it looks at it anyway
+    for l in lazies.values { l.look() }
+    schedule(looking: true)
+  }
 
   private var looks = false
   /// `looking`: nothing on the screen changed, but a value that a watcher may be waiting for.
@@ -94,9 +139,9 @@ public final class _ApxHost {
       if n.isWaiting { n.isWaiting = false; n.update() }
     }
   }
-  /// Every node, the outer ones first.
+  /// Every node, the outer ones first, and those of the trees that stand in them.
   public func visit(_ f: (_ApxNode) -> Void) {
-    func go(_ n: _ApxNode) { f(n); for c in n.children { go(c) } }
+    func go(_ n: _ApxNode) { f(n); for c in n.below { go(c) }; for t in n.trees { t.visit(f) } }
     if let root { go(root) }
   }
   private func layoutAndViews() {
@@ -106,6 +151,8 @@ public final class _ApxHost {
       root?.place(bounds())
       runWaiting()
     }
+    for g in ghosts { if !g.transit.owner.isAlive { g.end() } else if let t = g.leaves { g.leaves = nil; during(t, g.place) } else { still(g.place) } }
+    matches.settle()
     while rootIsStale || !stale.isEmpty {              // collecting can make wrappers, whose views are filled next
       let nodes = stale, all = rootIsStale
       stale = [:]; rootIsStale = false
@@ -113,28 +160,49 @@ public final class _ApxHost {
         guard n.isAlive, let v = n.view else { continue }
         var new: [_ApxView] = []
         for c in n.drawn { c.collect(&new) }
+        haunt(n, &new)
         platform.setSubviews(v, from: n.given, to: new); n.given = new
       }
-      if all, let container { var new: [_ApxView] = []; root?.collect(&new); platform.setSubviews(container, from: given, to: new); given = new }
+      if all, let container { var new: [_ApxView] = []; root?.collect(&new); haunt(nil, &new); platform.setSubviews(container, from: given, to: new); given = new }
+    }
+  }
+
+  /// The views of what leaves, among those that stay: after the one that they came after.
+  private func haunt(_ n: _ApxNode?, _ v: inout [_ApxView]) {
+    for g in ghosts where g.isOutermost ? n == nil : n != nil && g.container === n {
+      var old: [_ApxView] = []
+      g.transit.node.collect(&old)
+      let at = g.before.map { b in v.firstIndex { $0 === b }.map { $0 + 1 } ?? v.count } ?? 0
+      v.insert(contentsOf: old, at: at)
     }
   }
 
   /// One turn. Actions that write state make another round, at most 10; what is left then waits for the next turn.
   public func flush() {
     if isFlushing { return }
-    isFlushing = true; scheduled = true
-    defer { isFlushing = false }
+    isFlushing = true; scheduled = true; _apxHoldActions()
+    defer { isFlushing = false; _apxLetActions() }
     for _ in 0 ..< 10 {
       rounds += 1
-      let changed = !waiting.isEmpty || needsLayout || rootIsStale || !stale.isEmpty || looks
+      let changed = !waiting.isEmpty || !following.isEmpty || needsLayout || rootIsStale || !stale.isEmpty || looks
       looks = false
-      runWaiting()
-      if let a = animation { animation = nil; platform.animate(a, layoutAndViews) } else { layoutAndViews() }
+      var t = coming
+      var waited = groups
+      coming = nil; groups = []
+      let late = following
+      following = []
+      for (l, f) in late {
+        during(l, f); for g in l.groups { waited.append(g) }
+        if t?.animation == nil { t = l }                 // what it changed is laid out below
+      }
+      during(t) { runWaiting(); layoutAndViews() }
+      change += 1
+      for g in waited { g.close() }
       if changed { for w in watchers.values.sorted(by: { $0.number < $1.number }) { w.look() } }
       let now = actions.enumerated().sorted { ($0.element.phase.rawValue, $0.offset) < ($1.element.phase.rawValue, $1.offset) }
       actions = []
       for a in now { a.element.run() }
-      if waiting.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
+      if waiting.isEmpty && following.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
     }
     _apxGap("an update that changes state each time")
     scheduled = false; schedule(); updated?()
@@ -148,6 +216,9 @@ class _ApxWatcher {
   init() { Self.last += 1; number = Self.last }
   func look() {}
 }
+
+/// What depends on the size of a container, and is asked to look when they change.
+protocol _ApxLazy: AnyObject { func look() }
 
 /// The root of a tree: one element in the middle of the space, several one below the other.
 struct _ApxRoot<Content: View>: View {

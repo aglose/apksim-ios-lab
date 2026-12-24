@@ -13,105 +13,31 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension TabContent {
-    public func badge(_ count: Int) -> some TabContent { _apxGap("TabContent.badge"); return self }
-}
-extension Transition {
-    public func combined<T>(with: T) -> some Transition where T: Transition { _apxGap("Transition.combined"); return self }
-    public func animation(_ animation: Animation?) -> some Transition { _apxGap("Transition.animation"); return self }
-}
 extension CommandMenu {
     @_disfavoredOverload public init<T>(_ title: T, @ViewBuilder content: () -> Content) where T: StringProtocol { self.content = content(); _apxGap("CommandMenu.init(title:)") }
 }
 extension CommandGroup {
     public init(replacing: CommandGroupPlacement, @ViewBuilder addition: () -> Content) { self.content = addition(); _apxGap("CommandGroup.init(replacing:)") }
 }
-extension FocusedValue {
-    public init(_ type: Value.Type) where Value: AnyObject, Value: Observable { _apxStop("FocusedValue.init") }
-}
-extension FocusedValues {
-    public subscript<T>(_ type: T.Type) -> T.Value? where T: FocusedValueKey { get { _apxGap("FocusedValues[T.Type]"); return nil } set { _apxGap("FocusedValues[T.Type] =") } }
-}
 extension PreferenceKey where Self.Value: Equatable {
 }
 extension EnvironmentKey where Self.Value: Equatable {
 }
-extension ToolbarContent {
-    public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { _apxGap("ToolbarContent.sharedBackgroundVisibility"); return self }
-}
-extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
-    public func accessibilityHint(_ title: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityHint"); return self }
-    @_disfavoredOverload public func accessibilityHint<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityHint"); return self }
-    @_disfavoredOverload public func accessibilityLabel<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityLabel"); return self }
-    public func accessibilityValue(_ title: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityValue"); return self }
-    @_disfavoredOverload public func accessibilityValue<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityValue"); return self }
-    public func accessibilityAction(named: LocalizedStringKey, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    public func accessibilityAction(named: Text, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    @_disfavoredOverload public func accessibilityAction<T>(named: T, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    public func accessibilityAction(_ accessibilityActionKind: AccessibilityActionKind, _ action: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAction"); return self }
-    public func accessibilityAddTraits(_ accessibilityTraits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityAddTraits"); return self }
-    public func accessibilityIdentifier(_ name: String) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityIdentifier"); return self }
-    public func accessibilityInputLabels(_ value: [LocalizedStringKey]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityInputLabels"); return self }
-}
 extension CustomHoverEffect where Self == HighlightHoverEffect {
     public static var highlight: HighlightHoverEffect { _apxGap("CustomHoverEffect.highlight"); return HighlightHoverEffect() }
 }
-private enum _ApxKey_controlSize: EnvironmentKey { static var defaultValue: ControlSize { .regular } }
-private enum _ApxKey_isPresented: EnvironmentKey { static var defaultValue: Bool { false } }
-private enum _ApxKey_isSearching: EnvironmentKey { static var defaultValue: Bool { false } }
-private enum _ApxKey_dismissSearch: EnvironmentKey { static var defaultValue: DismissSearchAction { DismissSearchAction(end: {}) } }
-private enum _ApxKey_allowsTightening: EnvironmentKey { static var defaultValue: Bool { false } }
-private enum _ApxKey_listRowSpacing: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
-private enum _ApxKey_textContentType: EnvironmentKey { static var defaultValue: String? { nil } }
-private enum _ApxKey_presentationMode: EnvironmentKey { static var defaultValue: Binding<PresentationMode> { .constant(PresentationMode(isPresented: false)) } }
-private enum _ApxKey_contentTransition: EnvironmentKey { static var defaultValue: ContentTransition { ContentTransition(_apx: _ApxToken("identity")) } }
-private enum _ApxKey__buttonBorderShape: EnvironmentKey { static var defaultValue: ButtonBorderShape { ButtonBorderShape(_apx: _ApxToken("automatic")) } }
-private enum _ApxKey_listSectionSpacing: EnvironmentKey { static var defaultValue: ListSectionSpacing? { nil } }
-private enum _ApxKey_symbolRenderingMode: EnvironmentKey { static var defaultValue: SymbolRenderingMode? { nil } }
-private enum _ApxKey_managedObjectContext: EnvironmentKey { static var defaultValue: NSManagedObjectContext { NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType) } }
-private enum _ApxKey_menuIndicatorVisibility: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum _ApxKey_accessibilityReduceMotion: EnvironmentKey { static var defaultValue: Bool { false } }
-private enum _ApxKey_defaultMinListHeaderHeight: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
-private enum _ApxKey_navigationIndicatorVisibility: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum _ApxKey_tabViewBottomAccessoryPlacement: EnvironmentKey { static var defaultValue: TabViewBottomAccessoryPlacement? { nil } }
-private enum _ApxKey_dismiss: EnvironmentKey { static var defaultValue: DismissAction { DismissAction(end: { _apxGap("dismiss, with nothing to dismiss") }) } }
-private enum _ApxKey_openURL: EnvironmentKey { static var defaultValue: OpenURLAction { OpenURLAction(handler: { _ in .systemAction }) } }
-private enum _ApxKey_editMode: EnvironmentKey { static var defaultValue: Binding<EditMode>? { nil } }
 private enum _ApxKey_symbolColorRenderingMode: EnvironmentKey { static var defaultValue: SymbolColorRenderingMode? { nil } }
 extension EnvironmentValues {
-    public var controlSize: ControlSize { get { self[_ApxKey_controlSize.self] } set { _apxUnread("controlSize", newValue, _ApxKey_controlSize.defaultValue); self[_ApxKey_controlSize.self] = newValue } }
-    public internal(set) var isPresented: Bool { get { self[_ApxKey_isPresented.self] } set { self[_ApxKey_isPresented.self] = newValue } }
-    public internal(set) var isSearching: Bool { get { self[_ApxKey_isSearching.self] } set { self[_ApxKey_isSearching.self] = newValue } }
-    public internal(set) var dismissSearch: DismissSearchAction { get { self[_ApxKey_dismissSearch.self] } set { self[_ApxKey_dismissSearch.self] = newValue } }
-    public var allowsTightening: Bool { get { self[_ApxKey_allowsTightening.self] } set { _apxUnread("allowsTightening", newValue, false); self[_ApxKey_allowsTightening.self] = newValue } }
-    public var listRowSpacing: CGFloat? { get { self[_ApxKey_listRowSpacing.self] } set { _apxUnread("listRowSpacing", newValue, _ApxKey_listRowSpacing.defaultValue); self[_ApxKey_listRowSpacing.self] = newValue } }
-    public var textContentType: String? { get { self[_ApxKey_textContentType.self] } set { _apxUnread("textContentType", newValue, _ApxKey_textContentType.defaultValue); self[_ApxKey_textContentType.self] = newValue } }
-    public internal(set) var presentationMode: Binding<PresentationMode> { get { self[_ApxKey_presentationMode.self] } set { self[_ApxKey_presentationMode.self] = newValue } }
-    public var contentTransition: ContentTransition { get { self[_ApxKey_contentTransition.self] } set { _apxUnread("contentTransition", newValue, _ApxKey_contentTransition.defaultValue); self[_ApxKey_contentTransition.self] = newValue } }
-    public var _buttonBorderShape: ButtonBorderShape { get { self[_ApxKey__buttonBorderShape.self] } set { _apxUnread("_buttonBorderShape", newValue, _ApxKey__buttonBorderShape.defaultValue); self[_ApxKey__buttonBorderShape.self] = newValue } }
-    public var listSectionSpacing: ListSectionSpacing? { get { self[_ApxKey_listSectionSpacing.self] } set { _apxUnread("listSectionSpacing", newValue, _ApxKey_listSectionSpacing.defaultValue); self[_ApxKey_listSectionSpacing.self] = newValue } }
-    public var symbolRenderingMode: SymbolRenderingMode? { get { self[_ApxKey_symbolRenderingMode.self] } set { _apxUnread("symbolRenderingMode", newValue, _ApxKey_symbolRenderingMode.defaultValue); self[_ApxKey_symbolRenderingMode.self] = newValue } }
-    public var managedObjectContext: NSManagedObjectContext { get { self[_ApxKey_managedObjectContext.self] } set { self[_ApxKey_managedObjectContext.self] = newValue } }
-    public var menuIndicatorVisibility: Visibility { get { self[_ApxKey_menuIndicatorVisibility.self] } set { _apxUnread("menuIndicatorVisibility", newValue, _ApxKey_menuIndicatorVisibility.defaultValue); self[_ApxKey_menuIndicatorVisibility.self] = newValue } }
     public internal(set) var accessibilityReduceMotion: Bool { get { self[_ApxKey_accessibilityReduceMotion.self] } set { self[_ApxKey_accessibilityReduceMotion.self] = newValue } }
-    public var defaultMinListHeaderHeight: CGFloat? { get { self[_ApxKey_defaultMinListHeaderHeight.self] } set { _apxUnread("defaultMinListHeaderHeight", newValue, _ApxKey_defaultMinListHeaderHeight.defaultValue); self[_ApxKey_defaultMinListHeaderHeight.self] = newValue } }
-    public var navigationIndicatorVisibility: Visibility { get { self[_ApxKey_navigationIndicatorVisibility.self] } set { _apxUnread("navigationIndicatorVisibility", newValue, _ApxKey_navigationIndicatorVisibility.defaultValue); self[_ApxKey_navigationIndicatorVisibility.self] = newValue } }
     public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { self[_ApxKey_tabViewBottomAccessoryPlacement.self] } set { self[_ApxKey_tabViewBottomAccessoryPlacement.self] = newValue } }
-    public internal(set) var dismiss: DismissAction { get { self[_ApxKey_dismiss.self] } set { self[_ApxKey_dismiss.self] = newValue } }
-    public var openURL: OpenURLAction { get { self[_ApxKey_openURL.self] } set { self[_ApxKey_openURL.self] = newValue } }
-    public var editMode: Binding<EditMode>? { get { self[_ApxKey_editMode.self] } set { _apxUnread("editMode", newValue, _ApxKey_editMode.defaultValue); self[_ApxKey_editMode.self] = newValue } }
     public var symbolColorRenderingMode: SymbolColorRenderingMode? { get { self[_ApxKey_symbolColorRenderingMode.self] } set { _apxUnread("symbolColorRenderingMode", newValue, _ApxKey_symbolColorRenderingMode.defaultValue); self[_ApxKey_symbolColorRenderingMode.self] = newValue } }
-}
-extension DynamicViewContent {
-    public func onMove(perform: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { _apxGap("DynamicViewContent.onMove"); return self }
 }
 extension WidgetBundleBuilder {
     public static func buildBlock<T>(_ value: T) -> some Widget where T: Widget { _apxGap("WidgetBundleBuilder.buildBlock"); return value }
 }
 extension _ConditionalContent where TrueContent: View, FalseContent: View {
-}
-extension NavigationTransition where Self == ZoomNavigationTransition {
-    public static func zoom<T>(sourceID: T, in: Namespace.ID) -> ZoomNavigationTransition where T: Hashable { _apxStop("NavigationTransition.zoom") }
 }
 extension CommandGroupPlacement {
     public static var appSettings: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("appSettings")) }
@@ -135,24 +61,12 @@ extension CommandGroupPlacement {
     public static var windowList: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("windowList")) }
     public static var singleWindowList: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("singleWindowList")) }
 }
-extension ToolbarContentBuilder {
-    public static func buildBlock<T>(_ value: T) -> some ToolbarContent where T: ToolbarContent { _apxGap("ToolbarContentBuilder.buildBlock"); return value }
-    public static func buildEither<T, U>(first: T) -> _ConditionalContent<T, U> where T: ToolbarContent, U: ToolbarContent { _apxStop("ToolbarContentBuilder.buildEither") }
-    public static func buildEither<T, U>(second: U) -> _ConditionalContent<T, U> where T: ToolbarContent, U: ToolbarContent { _apxStop("ToolbarContentBuilder.buildEither") }
-    public static func buildIf<T>(_ value: T?) -> T? where T: ToolbarContent { _apxGap("ToolbarContentBuilder.buildIf"); return nil }
-}
 extension UIHostingConfiguration {
     public func makeContentView() -> UIView & UIContentView { _apxStop("UIHostingConfiguration.makeContentView") }
     public func margins(_ edges: Edge.Set, _ length: CGFloat) -> UIHostingConfiguration<Content, Background> { _apxGap("UIHostingConfiguration.margins"); return self }
 }
 extension UIHostingConfiguration where Background == EmptyView {
     public init(@ViewBuilder content: () -> Content) { self.content = content(); self.background = EmptyView() }
-}
-extension CoordinateSpaceProtocol where Self == LocalCoordinateSpace {
-    public static var local: LocalCoordinateSpace { _apxGap("CoordinateSpaceProtocol.local"); return LocalCoordinateSpace() }
-}
-extension CoordinateSpaceProtocol where Self == GlobalCoordinateSpace {
-    public static var global: GlobalCoordinateSpace { _apxGap("CoordinateSpaceProtocol.global"); return GlobalCoordinateSpace() }
 }
 extension LimitedAvailabilityWidget {
     public init<T>(_ value: T) where T: Widget { _apxStop("LimitedAvailabilityWidget.init") }
@@ -177,27 +91,7 @@ extension Gesture where Self.Value: Equatable {
 }
 extension Section where Parent == Text, Content: View, Footer == EmptyView {
 }
-extension Section where Parent == EmptyView, Content: View, Footer == EmptyView {
-    public init(@ViewBuilder content: () -> Content) { self.header = EmptyView(); self.content = content(); self.footer = EmptyView(); self.isExpanded = nil }
-}
-extension Section where Parent == EmptyView, Content: View, Footer: View {
-    public init(footer: Footer, @ViewBuilder content: () -> Content) { self.header = EmptyView(); self.content = content(); self.footer = footer; self.isExpanded = nil }
-}
 extension Bindable where Value: AnyObject, Value: Observable {
 }
 extension Bindable where Value: AnyObject {
-}
-extension FormStyle where Self == GroupedFormStyle {
-    public static var grouped: GroupedFormStyle { _apxGap("FormStyle.grouped"); return GroupedFormStyle() }
-}
-extension Text.Scale {
-    public static var `default`: Text.Scale { Text.Scale(_apx: _ApxToken("default")) }
-    public static var secondary: Text.Scale { Text.Scale(_apx: _ApxToken("secondary")) }
-}
-extension Text.LineStyle.Pattern {
-    public static var solid: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("solid")) }
-    public static var dot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dot")) }
-    public static var dash: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dash")) }
-    public static var dashDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDot")) }
-    public static var dashDotDot: Text.LineStyle.Pattern { Text.LineStyle.Pattern(_apx: _ApxToken("dashDotDot")) }
 }

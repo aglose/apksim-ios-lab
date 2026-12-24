@@ -19,6 +19,7 @@ extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var
 
 /// Keys that some view has written: a reader of another one need not look through the tree.
 nonisolated(unsafe) private var written: Set<ObjectIdentifier> = []
+func _apxWritten<K: PreferenceKey>(_: K.Type) { written.insert(ObjectIdentifier(K.self)) }
 
 final class _ApxPreferenceNode<K: PreferenceKey>: _ApxNode {
   var value: K.Value
@@ -31,6 +32,10 @@ final class _ApxPreferenceNode<K: PreferenceKey>: _ApxNode {
   public var value: Key.Value
   @inlinable public init(key: Key.Type = Key.self, value: Key.Value) { self.value = value }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+#if canImport(UIKit)
+    // `preferredColorScheme` in an app is this and nothing more.
+    if Key.self == PreferredColorSchemeKey.self { return _ApxPreferredScheme._apxNode(_ApxPreferredScheme(scheme: m.value as! ColorScheme?), c, old, cx) }
+#endif
     let n = old as? _ApxPreferenceNode<Key> ?? _ApxPreferenceNode(m.value, cx)
     n.context = cx
     if !Key._preferenceValuesEqual(n.value, m.value) { cx.host.schedule(looking: true) }
@@ -63,11 +68,13 @@ final class _ApxPreferenceReader<K: PreferenceKey>: _ApxWatcher {
   unowned let node: _ApxNode
   var changed: (K.Value) -> Void
   private var last: K.Value?
+  /// The nodes whose values it reads; else all below its node.
+  var source: (() -> [_ApxNode])?
   init(_ n: _ApxNode, _ f: @escaping (K.Value) -> Void) { node = n; changed = f; super.init() }
-  var value: K.Value { written.contains(ObjectIdentifier(K.self)) ? _ApxPreferenceReader.below(node) ?? K.defaultValue : K.defaultValue }
-  private static func below(_ n: _ApxNode) -> K.Value? {
+  var value: K.Value { written.contains(ObjectIdentifier(K.self)) ? _ApxPreferenceReader.below(source?() ?? node.below) ?? K.defaultValue : K.defaultValue }
+  private static func below(_ n: [_ApxNode]) -> K.Value? {
     var r: K.Value?
-    for c in n.children { if let v = c.preference(K.self) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
+    for c in n { if let v = c.preference(K.self) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
     return r
   }
   override func look() {

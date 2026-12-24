@@ -3,6 +3,7 @@
 import Foundation
 #if canImport(UIKit)
 import CoreGraphics
+import CoreText
 import UIKit
 #endif
 
@@ -10,6 +11,20 @@ import UIKit
 extension Text {
   public enum Case: Hashable { case uppercase, lowercase }
   public enum TruncationMode: Hashable { case head, tail, middle }
+  public struct LineStyle: Hashable, Sendable {
+    public struct Pattern: Hashable, Sendable {
+      enum Kind { case solid, dot, dash, dashDot, dashDotDot }
+      let kind: Kind
+      public static let solid = Pattern(kind: .solid)
+      public static let dot = Pattern(kind: .dot)
+      public static let dash = Pattern(kind: .dash)
+      public static let dashDot = Pattern(kind: .dashDot)
+      public static let dashDotDot = Pattern(kind: .dashDotDot)
+    }
+    var pattern: Pattern?, color: Color?
+    public init(pattern: Pattern = .solid, color: Color? = nil) { self.pattern = pattern; self.color = color }
+    public static let single = LineStyle()
+  }
 }
 extension Image { public enum Scale: Hashable { case small, medium, large } }
 public enum ColorScheme: Hashable, CaseIterable, Sendable { case light, dark }
@@ -26,6 +41,20 @@ extension EnvironmentValues {
   private enum Accent {}
   private enum Scheme {}
   private enum OwnScheme {}
+  private enum Least {}
+  private enum More {}
+  private enum Tight {}
+  private enum Reasons {}
+  private enum Private {}
+  /// Lines that a text has room for at least.
+  var leastLines: Int { get { self[_ApxKey(Least.self, 0)] } set { self[_ApxKey(Least.self, 0)] = newValue } }
+  /// `bold()`, `underline()` and the like on a view that is not a Text.
+  var textLook: _ApxTextChanges { get { self[_ApxKey(More.self, _ApxTextChanges())] } set { self[_ApxKey(More.self, _ApxTextChanges())] = newValue } }
+  public var allowsTightening: Bool { get { self[_ApxKey(Tight.self, false)] } set { self[_ApxKey(Tight.self, false)] = newValue } }
+  public var redactionReasons: RedactionReasons { get { self[_ApxKey(Reasons.self, [])] } set { self[_ApxKey(Reasons.self, [])] = newValue } }
+  var isPrivate: Bool { get { self[_ApxKey(Private.self, false)] } set { self[_ApxKey(Private.self, false)] = newValue } }
+  /// Whether what is shown here is only blocks.
+  var isCovered: Bool { redactionReasons.contains(.placeholder) || isPrivate && redactionReasons.contains(.privacy) }
   public var lineLimit: Int? { get { self[_ApxKey(Limit.self, nil)] } set { self[_ApxKey(Limit.self, nil)] = newValue } }
   public var multilineTextAlignment: TextAlignment { get { self[_ApxKey(Alignment.self, .leading)] } set { self[_ApxKey(Alignment.self, .leading)] = newValue } }
   public var truncationMode: Text.TruncationMode { get { self[_ApxKey(Truncation.self, .tail)] } set { self[_ApxKey(Truncation.self, .tail)] = newValue } }
@@ -54,7 +83,41 @@ extension EnvironmentValues {
 /// there, and that has to be said.
 func _apxUnread<V>(_ name: String, _ new: V, _ standard: V) { if !_apxSame(new, standard) { _apxGap("the environment's \(name): nothing here looks at it") } }
 
+struct _ApxTextChanges: Equatable {
+  var font = _ApxFontChanges(), underline: Text.LineStyle??, strikethrough: Text.LineStyle??, kerning: CGFloat = 0, baseline: CGFloat = 0
+}
+/// Why something is shown as blocks. Text and images look at it. `privacy` hides what is marked with `privacySensitive()`.
+public struct RedactionReasons: OptionSet, Sendable {
+  public let rawValue: Int
+  public init(rawValue: Int) { self.rawValue = rawValue }
+  public static let placeholder = RedactionReasons(rawValue: 1)
+  public static let privacy = RedactionReasons(rawValue: 2)
+  public static let invalidated = RedactionReasons(rawValue: 4)
+}
 extension View {
+  nonisolated private func text(_ f: @escaping (inout _ApxTextChanges) -> Void) -> some View { transformEnvironment(\.textLook, transform: f) }
+  nonisolated public func bold(_ isActive: Bool = true) -> some View { text { $0.font.weight = isActive ? .bold : nil } }
+  nonisolated public func italic(_ isActive: Bool = true) -> some View { text { $0.font.italic = isActive } }
+  nonisolated public func fontWeight(_ weight: Font.Weight?) -> some View { text { $0.font.weight = weight } }
+  nonisolated public func fontWidth(_ width: Font.Width?) -> some View { text { $0.font.width = width } }
+  nonisolated public func fontDesign(_ design: Font.Design?) -> some View { text { $0.font.design = design } }
+  nonisolated public func monospaced(_ isActive: Bool = true) -> some View { text { $0.font.monospaced = isActive } }
+  nonisolated public func monospacedDigit() -> some View { text { $0.font.monospacedDigits = true } }
+  nonisolated public func textScale(_ scale: Text.Scale, isEnabled: Bool = true) -> some View { text { if isEnabled { $0.font.scale = scale.factor } } }
+  nonisolated public func kerning(_ kerning: CGFloat) -> some View { text { $0.kerning = kerning } }
+  nonisolated public func tracking(_ tracking: CGFloat) -> some View { text { $0.kerning = tracking } }
+  nonisolated public func baselineOffset(_ baselineOffset: CGFloat) -> some View { text { $0.baseline = baselineOffset } }
+  nonisolated public func underline(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View { text { $0.underline = .some(isActive ? Text.LineStyle(pattern: pattern, color: color) : nil) } }
+  nonisolated public func strikethrough(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View { text { $0.strikethrough = .some(isActive ? Text.LineStyle(pattern: pattern, color: color) : nil) } }
+  nonisolated public func allowsTightening(_ flag: Bool) -> some View { environment(\.allowsTightening, flag) }
+  nonisolated private func lines(_ least: Int, _ most: Int?) -> some View { environment(\.lineLimit, most).environment(\.leastLines, least) }
+  nonisolated public func lineLimit(_ limit: ClosedRange<Int>) -> some View { lines(limit.lowerBound, limit.upperBound) }
+  nonisolated public func lineLimit(_ limit: PartialRangeFrom<Int>) -> some View { lines(limit.lowerBound, nil) }
+  nonisolated public func lineLimit(_ limit: PartialRangeThrough<Int>) -> some View { lines(0, limit.upperBound) }
+  nonisolated public func lineLimit(_ limit: Int, reservesSpace: Bool) -> some View { lines(reservesSpace ? limit : 0, limit) }
+  nonisolated public func redacted(reason: RedactionReasons) -> some View { transformEnvironment(\.redactionReasons) { $0.formUnion(reason) } }
+  nonisolated public func unredacted() -> some View { environment(\.redactionReasons, []) }
+  nonisolated public func privacySensitive(_ sensitive: Bool = true) -> some View { environment(\.isPrivate, sensitive) }
   @inlinable nonisolated public func lineLimit(_ number: Int?) -> some View { environment(\.lineLimit, number) }
   @inlinable nonisolated public func multilineTextAlignment(_ alignment: TextAlignment) -> some View { environment(\.multilineTextAlignment, alignment) }
   @inlinable nonisolated public func truncationMode(_ mode: Text.TruncationMode) -> some View { environment(\.truncationMode, mode) }
@@ -86,12 +149,90 @@ extension _ApxLabel {
     ui.textAlignment = switch e.multilineTextAlignment { case .center: .center; case .leading: rtl ? .right : .left; case .trailing: rtl ? .left : .right }
     ui.adjustsFontSizeToFitWidth = e.minimumScaleFactor < 1
     ui.minimumScaleFactor = e.minimumScaleFactor
-    (ui as! _ApxTextLabel).lineSpacing = e.lineSpacing
+    ui.allowsDefaultTighteningForTruncation = e.allowsTightening
+    let l = ui as! _ApxTextLabel
+    l.lineSpacing = e.lineSpacing; l.leastLines = e.leastLines; l.isCovered = e.isCovered
   }
 }
-final class _ApxTextLabel: UILabel {
+extension View {
+  @inlinable nonisolated public func dynamicTypeSize(_ size: DynamicTypeSize) -> some View { environment(\.dynamicTypeSize, size) }
+  /// The nearest one of the range to what the user chose.
+  nonisolated public func dynamicTypeSize<T: RangeExpression>(_ range: T) -> some View where T.Bound == DynamicTypeSize {
+    transformEnvironment(\.dynamicTypeSize) { s in
+      if range.contains(s) { return }
+      let all = DynamicTypeSize.allCases.filter { range.contains($0) }
+      if let first = all.first, let last = all.last { s = s < first ? first : last }
+    }
+  }
+}
+final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// Goes into the paragraph style of the text that is set next.
   var lineSpacing: CGFloat = 0
+  var leastLines = 0, line: CGFloat = 0, shown: [String]?, isRich = false
+  var spoken: String? { didSet { if spoken != oldValue { accessibilityLabel = spoken } } }
+  /// A style that is more than one color, over all of the text.
+  var painted: _ApxFill? { didSet { if painted != nil || oldValue != nil { setNeedsDisplay() } } }
+  /// Blocks in place of lines.
+  var isCovered = false { didSet { if isCovered != oldValue { setNeedsDisplay() } } }
+  private var open: ((URL) -> Void)?, tap: UITapGestureRecognizer?
+
+  override func sizeThatFits(_ z: CGSize) -> CGSize {
+    var s = super.sizeThatFits(z)
+    if leastLines > 0 { s.height = max(s.height, CGFloat(leastLines) * line + CGFloat(leastLines - 1) * lineSpacing) }
+    return s
+  }
+  override func drawText(in r: CGRect) {
+    guard let c = UIGraphicsGetCurrentContext(), isCovered || painted != nil else { super.drawText(in: at(r)); return }
+    if isCovered {
+      let lines = max(1, Int((bounds.height / max(1, line + lineSpacing)).rounded())), h = bounds.height / CGFloat(lines)
+      UIColor.apxPlaceholder.setFill()
+      for i in 0 ..< lines {
+        let w = lines > 1 && i == lines - 1 ? bounds.width * 0.6 : bounds.width
+        UIBezierPath(roundedRect: CGRect(x: 0, y: CGFloat(i) * h + h * 0.15, width: w, height: h * 0.7), cornerRadius: 3).fill()
+      }
+      return
+    }
+    c.beginTransparencyLayer(auxiliaryInfo: nil)
+    super.drawText(in: at(r))
+    c.setBlendMode(.sourceIn)
+    c.beginTransparencyLayer(auxiliaryInfo: nil)
+    c.setBlendMode(.normal)
+    painted!.paint(CGPath(rect: bounds, transform: nil), nil, FillStyle(), in: c, box: bounds, traitCollection)
+    c.endTransparencyLayer()
+    c.endTransparencyLayer()
+  }
+  /// A text with more room than it has lines begins at the top.
+  private func at(_ r: CGRect) -> CGRect {
+    if leastLines == 0 { return r }
+    return CGRect(x: r.minX, y: r.minY, width: r.width, height: min(r.height, super.sizeThatFits(CGSize(width: r.width, height: 1e5)).height))
+  }
+
+  private var copying: _ApxCopying?
+  func follow(_ f: ((URL) -> Void)?, isSelectable: Bool) {
+    if isSelectable != (copying != nil) { copying?.end(); copying = isSelectable ? _ApxCopying(self) : nil }
+    open = f; isUserInteractionEnabled = f != nil || isSelectable
+    if f != nil, tap == nil { let t = UITapGestureRecognizer(target: self, action: #selector(tapped)); t.delegate = self; addGestureRecognizer(t); tap = t }
+  }
+  @objc private func tapped(_ t: UITapGestureRecognizer) { if let u = link(at: t.location(in: self)) { open?(u) } }
+  /// Only a link takes a touch: what the text stands in gets the others.
+  override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { super.point(inside: p, with: e) && (open == nil || copying != nil || link(at: p) != nil) }
+  private func link(at p: CGPoint) -> URL? {
+    guard let text = attributedText, text.length > 0, bounds.width > 0 else { return nil }
+    let frame = CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(text), CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: bounds.width + 0.5, height: 1e5), transform: nil), nil)
+    let lines = CTFrameGetLines(frame) as! [CTLine]
+    if lines.isEmpty { return nil }
+    let i = Int(p.y / (bounds.height / CGFloat(lines.count)))
+    guard lines.indices.contains(i) else { return nil }
+    let w = CGFloat(CTLineGetTypographicBounds(lines[i], nil, nil, nil)), x = p.x - (textAlignment == .center ? (bounds.width - w) / 2 : textAlignment == .right ? bounds.width - w : 0)
+    if x < 0 || x > w { return nil }
+    let n = CTLineGetStringIndexForPosition(lines[i], CGPoint(x: x, y: 0))
+    // The index is that of the nearest gap between two letters.
+    for k in [n, n - 1] where k >= 0 && k < text.length {
+      let from = CTLineGetOffsetForStringIndex(lines[i], k, nil), to = CTLineGetOffsetForStringIndex(lines[i], k + 1, nil)
+      if x >= min(from, to) - 0.5, x <= max(from, to) + 0.5, let u = text.attribute(.apxLink, at: k, effectiveRange: nil) as? URL { return u }
+    }
+    return nil
+  }
 }
 extension Image.Scale { var symbolScale: UIImage.SymbolScale { switch self { case .small: .small; case .medium: .medium; case .large: .large } } }
 extension _ApxFill {

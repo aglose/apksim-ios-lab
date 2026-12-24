@@ -108,6 +108,8 @@ static const Symbol symbols[] = {
     {"line.3.horizontal.decrease", 24, "M 3 6 L 21 6 M 6 12 L 18 12 M 9.5 18 L 14.5 18 s", 0},
     {"list.bullet", 26,
      "M 8.5 6 L 23.5 6 M 8.5 12 L 23.5 12 M 8.5 18 L 23.5 18 s O 3.6 6 1.4 f O 3.6 12 1.4 f O 3.6 18 1.4 f", 0},
+    {"checklist", 26,
+     "M 11 6 L 23.5 6 M 11 12 L 23.5 12 M 11 18 L 23.5 18 M 2.5 6 L 4.3 8 L 7.5 4 M 2.5 12 L 4.3 14 L 7.5 10 s O 5 18 1.6 s", 0},
     {"list.dash", 26,
      "M 8.5 6 L 23.5 6 M 8.5 12 L 23.5 12 M 8.5 18 L 23.5 18 M 2.5 6 L 4 6 M 2.5 12 L 4 12 M 2.5 18 L 4 18 s", 0},
     {"ellipsis", 24, "O 5 12 1.9 f O 12 12 1.9 f O 19 12 1.9 f", 0},

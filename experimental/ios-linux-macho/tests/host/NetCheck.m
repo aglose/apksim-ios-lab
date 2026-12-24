@@ -13,10 +13,12 @@
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/event.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <termios.h>
 
 static int listener(struct sockaddr_in *at) {
   int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
@@ -328,6 +330,67 @@ static void small_things(void) {
   CHECK(getopt(3, args, "f:") == 'f' && !strcmp(optarg, "file"));
 }
 
+static void events(void) {
+  int kq = kqueue(), p[2];
+  struct kevent e, got[4];
+  struct timespec none = {0, 0}, soon = {1, 0};
+  CHECK(kq >= 0 && !pipe(p));
+  EV_SET(&e, p[0], EVFILT_READ, EV_ADD, 0, 0, (void *)7);
+  CHECK(kevent(kq, &e, 1, NULL, 0, NULL) == 0 && kevent(kq, NULL, 0, got, 4, &none) == 0);
+  CHECK(write(p[1], "abc", 3) == 3 && kevent(kq, NULL, 0, got, 4, &soon) == 1);
+  CHECK(got[0].ident == (uintptr_t)p[0] && got[0].filter == EVFILT_READ && got[0].data == 3 && got[0].udata == (void *)7 && !(got[0].flags & EV_EOF));
+  CHECK(kevent(kq, NULL, 0, got, 4, &soon) == 1);  // it still can be read
+  close(p[1]);
+  CHECK(kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].flags & EV_EOF);
+  EV_SET(&e, p[0], EVFILT_READ, EV_DELETE, 0, 0, NULL);
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL) && kevent(kq, &e, 1, NULL, 0, NULL) == -1 && errno == ENOENT);
+  CHECK(kevent(kq, &e, 1, got, 4, NULL) == 1 && got[0].flags & EV_ERROR && got[0].data == ENOENT);
+  close(p[0]);
+
+  int s[2];
+  CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, s));
+  struct kevent both[2];
+  EV_SET(&both[0], s[0], EVFILT_READ, EV_ADD, 0, 0, NULL);
+  EV_SET(&both[1], s[0], EVFILT_WRITE, EV_ADD | EV_ONESHOT, 0, 0, NULL);
+  CHECK(kevent(kq, both, 2, got, 4, &soon) == 1 && got[0].filter == EVFILT_WRITE && got[0].data > 0);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == 0);
+  CHECK(write(s[1], "x", 1) == 1 && kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].filter == EVFILT_READ);
+  close(s[0]);
+  close(s[1]);
+
+  EV_SET(&e, 1, EVFILT_TIMER, EV_ADD, 0, 20, NULL);
+  double from = now_ms();
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].filter == EVFILT_TIMER && got[0].data >= 1 && now_ms() - from > 15);
+  CHECK(kevent(kq, NULL, 0, got, 4, &soon) == 1);
+  EV_SET(&e, 1, EVFILT_TIMER, EV_DELETE, 0, 0, NULL);
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL));
+  EV_SET(&e, 9, EVFILT_USER, EV_ADD | EV_CLEAR, NOTE_FFCOPY | 5, 0, NULL);
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &none) == 0);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_MSEC), q, ^{
+    struct kevent t;
+    EV_SET(&t, 9, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+    kevent(kq, &t, 1, NULL, 0, NULL);
+  });
+  CHECK(kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].filter == EVFILT_USER && got[0].ident == 9 && got[0].fflags == 5);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == 0);
+  int copy = fcntl(kq, F_DUPFD_CLOEXEC, 3), third = dup(copy);  // of the same queue, as tokio wakes its own
+  EV_SET(&e, 9, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+  CHECK(!kevent(copy, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].ident == 9);
+  close(kq);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == -1 && errno == EBADF);
+  CHECK(!kevent(copy, &e, 1, NULL, 0, NULL) && kevent(third, NULL, 0, got, 4, &soon) == 1 && got[0].ident == 9);
+  close(copy);
+  close(third);
+  CHECK(kevent(third, NULL, 0, got, 4, &none) == -1 && errno == EBADF);
+
+  struct termios t = {.c_lflag = ECHO | ICANON, .c_oflag = OPOST};
+  int file = open("/dev/null", O_RDWR);
+  CHECK(tcgetattr(file, &t) == -1 && errno == ENOTTY);
+  close(file);
+  cfmakeraw(&t);
+  CHECK(!t.c_lflag && !t.c_oflag && (t.c_cflag & CSIZE) == CS8 && t.c_cc[VMIN] == 1);
+}
+
 int main(void) {
   q = dispatch_queue_create("net.check", DISPATCH_QUEUE_SERIAL);
   sockets();
@@ -338,5 +401,6 @@ int main(void) {
   data();
   libraries();
   small_things();
+  events();
   done();
 }

@@ -105,13 +105,13 @@ static NSAttributedString *filled(NSAttributedString *text, NSAttributedStringKe
   _rich = [m copy];
 }
 - (void)setFont:(UIFont *)font {
-  if (font == _font) return;
+  if (font == _font || [font isEqual:_font]) return;
   _font = font;
   [self _apxSetAttribute:NSFontAttributeName value:self.font];
   [self _apxChanged];
 }
 - (void)setTextColor:(UIColor *)color {
-  if (color == _textColor) return;
+  if (color == _textColor || [color isEqual:_textColor]) return;
   _textColor = color;
   [self _apxSetAttribute:NSForegroundColorAttributeName value:self.textColor];
   _shown = nil, _drawn = nil;

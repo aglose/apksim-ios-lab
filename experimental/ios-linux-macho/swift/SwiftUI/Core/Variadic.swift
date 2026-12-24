@@ -37,6 +37,7 @@ public enum _VariadicView {
 public struct _VariadicView_Children: View, RandomAccessCollection {
   public typealias Body = Never
   let nodes: [_ApxNode]
+  var root: _ApxNode?                    // of all of the content, which may have sections
   public struct Element: View, Identifiable {
     public typealias Body = Never
     let node: _ApxNode
@@ -74,7 +75,7 @@ final class _ApxVariadicNode<R: _VariadicView_ViewRoot>: _ApxNode {
   private var isMaking = false
   override func update() {
     isMaking = true; defer { isMaking = false }
-    let children = _VariadicView.Children(nodes: holder.elements)
+    let children = _VariadicView.Children(nodes: holder.elements, root: holder)
     only(_apxTracking(self) { root.body(children: children) }, context)
   }
   override func end() { holder.end(); super.end() }

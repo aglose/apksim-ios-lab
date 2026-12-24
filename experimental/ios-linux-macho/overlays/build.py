@@ -120,6 +120,8 @@ class Overlays:
                "-suppress-warnings"]
         if not module.get("concurrency"):
             out += ["-disable-implicit-concurrency-module-import"]
+        if module.get("swiftui"):
+            out += ["-I", self.b.OUT / "client", "-disable-cross-import-overlays"]
         return out + module.get("flags", [])
 
     def library(self, name):
@@ -131,6 +133,8 @@ class Overlays:
             self.compile(name, build, b, link_name)
         listed = b.b.nm(b.LIB / f"lib{link_name}.dylib", "--defined-only", "--extern-only")
         build.write(self.symbols / f"{name}.txt", "\n".join(sorted(listed)) + "\n")
+        if between := config.MODULES[name].get("between"):
+            build.write(b.MODULES / f"{between[0]}.swiftcrossimport" / f"{between[1]}.swiftoverlay", f"%YAML 1.2\n---\nversion: 1\nmodules:\n  - name: {name}\n")
         build.stub(name, listed)
 
     def compile(self, name, build, b, link_name):
@@ -145,7 +149,8 @@ class Overlays:
         if not build.fresh(link_name, key, obj, module):
             print(f"compiling {name}", flush=True)
             build.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
-            build.done(link_name, key, rules, [module])
+            # The dependency file also names the object. Do not let the link step reuse its old digest.
+            build.done(link_name, key, rules, [module, obj])
         headers = [x for d in sorted({self.source(s).parent for s in config.MODULES[name].get("sources", [])}) for x in ("-I", d)]
         native = ["-target", b.TARGET, "-O2", "-g0", "-fblocks", "-fobjc-arc", "-isysroot", b.b.SDK.parent, "-isystem", b.b.SDK, "-w", "-I", self.shims]
         objects = [obj, *build.native(link_name, code, headers, native)]

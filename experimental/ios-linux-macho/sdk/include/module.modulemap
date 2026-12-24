@@ -27,6 +27,7 @@ module CoreVideo [system] { umbrella header "CoreVideo/CoreVideo.h" export * mod
 module EventKit [system] { umbrella header "EventKit/EventKit.h" export * module * { export * } }
 module Foundation [system] { umbrella header "Foundation/Foundation.h" export * module * { export * } }
 module ImageIO [system] { umbrella header "ImageIO/ImageIO.h" export * module * { export * } }
+module Intents [system] { umbrella header "Intents/Intents.h" export * module * { export * } }
 module LocalAuthentication [system] { umbrella header "LocalAuthentication/LocalAuthentication.h" export * module * { export * } }
 module MapKit [system] { umbrella header "MapKit/MapKit.h" export * module * { export * } }
 module MessageUI [system] { umbrella header "MessageUI/MessageUI.h" export * module * { export * } }
@@ -36,6 +37,7 @@ module AssetsLibrary [system] { umbrella header "AssetsLibrary/AssetsLibrary.h" 
 module Photos [system] { umbrella header "Photos/Photos.h" export * module * { export * } }
 module PhotosUI [system] { umbrella header "PhotosUI/PhotosUI.h" export * module * { export * } }
 module QuartzCore [system] { umbrella header "QuartzCore/QuartzCore.h" export * module * { export * } }
+module QuickLook [system] { umbrella header "QuickLook/QuickLook.h" export * module * { export * } }
 module SafariServices [system] { umbrella header "SafariServices/SafariServices.h" export * module * { export * } }
 module Security [system] { umbrella header "Security/Security.h" export * module * { export * } }
 module StoreKit [system] { umbrella header "StoreKit/StoreKit.h" export * module * { export * } }
@@ -48,6 +50,7 @@ module UIKit [system] {
 }
 module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers/UniformTypeIdentifiers.h" export * module * { export * } }
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
+module VideoToolbox [system] { umbrella header "VideoToolbox/VideoToolbox.h" export * module * { export * } }
 module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }
 module ObjectiveC [system] {
   module api { header "objc/objc-api.h" export * }
@@ -173,3 +176,12 @@ module Darwin [system] {
   module sys_xattr { header "sys/xattr.h" export * }
   export *
 }
+module _ApxCrypto [system] { header "CryptoKit/Bridge.h" export * }
+module Compression [system] { header "compression.h" export * }
+module BackgroundTasks [system] { umbrella header "BackgroundTasks/BackgroundTasks.h" export * module * { export * } }
+module CoreSpotlight [system] { umbrella header "CoreSpotlight/CoreSpotlight.h" export * module * { export * } }
+module OSLog [system] { umbrella header "OSLog/OSLog.h" export * module * { export * } }
+module MediaPlayer [system] { umbrella header "MediaPlayer/MediaPlayer.h" export * module * { export * } }
+module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export * module * { export * } }
+module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
+module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }

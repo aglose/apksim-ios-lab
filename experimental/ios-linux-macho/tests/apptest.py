@@ -209,11 +209,15 @@ class App:
 
     def find(self, text):
         """The first node whose text or label is `text` (a string, or a compiled pattern)."""
-        for n in self.nodes():
+        nodes = self.nodes()
+        for n in nodes:
             for t in (n.text, n.desc):
                 if t and (text.search(t) if hasattr(text, "search") else t == text):
                     return n
-        return None
+        if hasattr(text, "search"):
+            return None
+        # A control's value stands behind its label, `Sounds (1)`, and `tap-text` finds it by the label alone.
+        return next((n for n in nodes if n.desc and n.desc.startswith(text + " (") and n.desc.endswith(")")), None)
 
     def wait_for(self, what, f, seconds=10):
         end = time.time() + seconds * SLOW

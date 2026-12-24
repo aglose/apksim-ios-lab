@@ -395,7 +395,7 @@ class Build:
         obj, header = out / f"{module}.swift.o", out / f"{module}-Swift.h"
         optimize = [] if any(str(f).startswith("-O") for f in flags) else ["-O"]
         cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", f"arm64-apple-ios{first}", *optimize, "-wmo", "-module-name", module,
-               "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES, "-I", OUT / "client", "-I", out,
+               "-swift-version", "5", "-enable-objc-interop", "-enable-cross-import-overlays", *self.where(), "-I", MODULES, "-I", OUT / "client", "-I", out,
                "-I", self.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                "-disable-autolinking-runtime-compatibility-concurrency",
                "-Xcc", "-fmodules-validate-system-headers", *[x for h in bridge for x in ("-import-objc-header", h)],
@@ -444,11 +444,15 @@ def main(wanted):
     for name in LIBRARIES:
         if name in wanted:
             getattr(build, name)()
-    for name in overlays.config.MODULES:
-        if name in wanted:
+    for name, options in overlays.config.MODULES.items():
+        if name in wanted and not options.get("swiftui"):
             made.library(name)
     if "SwiftUI" in wanted:
         load(HERE / "SwiftUI" / "build.py", "swiftui_build").library(build)
+    # Some framework overlays extend the public SwiftUI protocols.
+    for name, options in overlays.config.MODULES.items():
+        if name in wanted and options.get("swiftui"):
+            made.library(name)
     build.missing()
 
 

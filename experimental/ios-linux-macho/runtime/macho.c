@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { LC_SEGMENT_64 = 0x19, LC_SYMTAB = 2, LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_LOAD_WEAK_DYLIB = 0x80000018,
+enum { LC_SEGMENT_64 = 0x19, LC_SYMTAB = 2, LC_DYSYMTAB = 0xb, LC_LOAD_DYLIB = 0xc, LC_ID_DYLIB = 0xd, LC_LOAD_WEAK_DYLIB = 0x80000018,
        LC_REEXPORT_DYLIB = 0x8000001f, LC_LOAD_UPWARD_DYLIB = 0x80000023, LC_RPATH = 0x8000001c, LC_MAIN = 0x80000028,
        LC_DYLD_INFO = 0x22, LC_DYLD_INFO_ONLY = 0x80000022, LC_DYLD_EXPORTS_TRIE = 0x80000033,
        LC_DYLD_CHAINED_FIXUPS = 0x80000034, LC_ENCRYPTION_INFO_64 = 0x2c, LC_BUILD_VERSION = 0x32 };
@@ -122,7 +122,7 @@ static void *host_symbol(const char *name) {
     const ApxSym *const tables[] = {apx_syms_objc};  // tests/loader_fuzz.c has no more of the host
 #else
     const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx,
-                                    apx_syms_sockets, apx_syms_libs};
+                                    apx_syms_sockets, apx_syms_kqueue, apx_syms_terminal, apx_syms_libs};
 #endif
     enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;
@@ -163,8 +163,28 @@ static void *coalesced(ApxImage *img, const char *name) {
   return a ? a : apx_find_symbol(name);
 }
 
-// A string constant the frameworks lack (NSFooNotification, kUTTypeX, UIKeyboardYKey): code only compares and stores such
-// a value, so a string of its own name serves. Told from a function by its spelling, since an import does not say.
+static const char *plain(const char *name) { return name + (*name == '_'); }  // as in the source; a name can be empty
+// Is what an image imports by this name a function? The image has a stub for each function that it calls; of a name without one it
+// reads the address, as of a constant. 1: a function, 0: it has none, -1: its tables do not say.
+static int calls(const ApxImage *img, const char *name) {
+  if (!img->nstubs) return -1;
+  uint32_t symbol = 0;
+  Nlist n;
+  for (; symbol < img->nsyms; symbol++) {
+    memcpy(&n, img->symtab + (size_t)symbol * sizeof n, sizeof n);
+    if (!(n.type & 0xe0) && !(n.type & 0xe) && n.strx < img->strsize && !strncmp((const char *)img->strtab + n.strx, name, img->strsize - n.strx)) break;
+  }
+  if (symbol == img->nsyms) return -1;
+  for (int s = 0; s < img->nstubs; s++)
+    for (uint32_t i = 0; i < img->stubs[s].count; i++) {
+      uint32_t at;
+      memcpy(&at, img->indirect + ((size_t)img->stubs[s].first + i) * 4, 4);
+      if (at == symbol) return 1;
+    }
+  return 0;
+}
+// For an image whose tables do not say: a string constant the frameworks lack (NSFooNotification, kUTTypeX, UIKeyboardYKey), told
+// from a function by its spelling.
 static bool looks_like_constant(const char *s) {
   static const char *const ends[] = {"Notification", "Key", "Name", "Domain", "Mode", "Identifier", "Attribute",
                                      "AttributeName", "Type", "Exception", "Trait", "Style", "Scheme", "Option"};
@@ -205,17 +225,31 @@ static bool looks_like_constant(const char *s) {
   }
   return false;
 }
-static const char *plain(const char *name) { return name + (*name == '_'); }  // as in the source; a name can be empty
+// Code only compares and stores a constant, so a string of its own name serves. It may be a function all the same, whose address the
+// app hands on: what is here cannot be executed, and a call of it is known by its address (apx_constant_called).
+enum { CONSTANTS = 4096 };
+typedef struct { void *value; struct { void *isa; uint64_t flags; const char *s; uint64_t n; } string; char spare[24]; } Constant;
+static Constant *constants;
+static int constant_count;
+const char *apx_constant_called(const void *pc) {
+  size_t at = (size_t)((const uint8_t *)pc - (const uint8_t *)constants);
+  return constants && at < (size_t)constant_count * sizeof *constants && !(at % sizeof *constants) ? constants[at / sizeof *constants].string.s : NULL;
+}
 static void *constant_named(const char *name) {
   if (!strncmp(name, "_UTType", 7)) return apx_find_symbol("_UTTypeData");  // no string: what every file is
   void *cls = apx_find_symbol("___CFConstantStringClassReference");
   if (!cls) return NULL;
-  struct { void *isa; uint64_t flags; const char *s; uint64_t n; } *str = malloc(sizeof *str);
-  char *copy = strdup(plain(name));
-  *str = (typeof(*str)){cls, 0x7c8, copy, strlen(copy)};
-  void **var = malloc(sizeof *var);
-  *var = str;
-  return var;
+  if (!constants) {
+    void *at = mmap(NULL, CONSTANTS * sizeof *constants, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (at == MAP_FAILED) return NULL;
+    constants = at;
+  }
+  for (int i = 0; i < constant_count; i++) if (!strcmp(constants[i].string.s, plain(name))) return &constants[i];  // one for all images
+  if (constant_count == CONSTANTS) return NULL;
+  Constant *c = &constants[constant_count++];
+  c->string = (typeof(c->string)){cls, 0x7c8, strdup(plain(name)), strlen(plain(name))};
+  c->value = &c->string;
+  return c;
 }
 
 // ---- Swift symbols that nothing here defines ----
@@ -334,6 +368,64 @@ const char *apx_absent_at(const void *slot) {
   return NULL;
 }
 
+// ---- Types that Swift's runtime cannot make ----
+// An app asks for a type by its mangled name, and reads what it gets without looking. Without a word here it ends at address -8.
+// Names contain pointers to descriptors: docs/ABI/Mangling.rst of Swift, "Symbolic references".
+static void say_descriptor(FILE *f, const uint8_t *d, int depth) {
+  uint32_t flags;
+  int32_t parent, name;
+  memcpy(&flags, d, 4);
+  memcpy(&parent, d + 4, 4);
+  memcpy(&name, d + 8, 4);
+  int kind = flags & 31;
+  if (parent && kind && depth < 16) {
+    const uint8_t *up = d + 4 + (parent & ~1);
+    if (parent & 1) memcpy(&up, (const void *)up, sizeof up);
+    if (up) { say_descriptor(f, up, depth + 1); if (kind != 2) fputc('.', f); }
+  }
+  if (!kind || kind == 3 || kind >= 16) fputs((const char *)d + 8 + name, f);
+}
+static char *say_mangled(const char *s, size_t length) {
+  char *out;
+  size_t size;
+  FILE *f = open_memstream(&out, &size);
+  for (const char *at = s, *end = s + length; at < end; at++) {
+    if (*at >= 0x18 && *at < 0x20) { at += 8; fputs("{?}", f); continue; }
+    if (*at < 1 || *at > 0x17) { fputc(*at, f); continue; }
+    int32_t offset;
+    memcpy(&offset, at + 1, 4);
+    const uint8_t *to = (const uint8_t *)at + 1 + offset;
+    const char *absent = NULL;
+    if (*at == 2) { absent = apx_absent_at(to); memcpy(&to, (const void *)to, sizeof to); }
+    char *name = absent ? apx_swift_name(absent) : NULL;
+    fputc('{', f);
+    if (name) fputs(name, f);
+    else if (*at <= 2 && to && !apx_missing_at(to)) say_descriptor(f, to, 0);
+    else fputc('?', f);
+    fputc('}', f);
+    free(name);
+    at += 4;
+  }
+  fclose(f);
+  return out;
+}
+static const void *(*type_by_name)(const char *, size_t, const void *, const void *const *);
+static const void *(*type_by_name_in_state)(size_t, const char *, size_t, const void *, const void *const *);
+static const void *made(const void *type, const char *name, size_t length) {
+  if (type) return type;
+  char what[1000], *said = say_mangled(name, length);
+  snprintf(what, sizeof what, "Swift cannot make the type %s", said);
+  free(said);
+  apx_gap(what);
+  return NULL;
+}
+static const void *say_type_by_name(const char *name, size_t length, const void *context, const void *const *arguments) {
+  return made(type_by_name(name, length, context, arguments), name, length);
+}
+static const void *say_type_by_name_in_state(size_t state, const char *name, size_t length, const void *context, const void *const *arguments) {
+  return made(type_by_name_in_state(state, name, length, context, arguments), name, length);
+}
+
 static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   void *a = NULL;
   if (ordinal > 0 && ordinal <= img->ndeps && img->deps[ordinal - 1]) a = apx_image_export(img->deps[ordinal - 1], name);
@@ -343,6 +435,15 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!a) a = apx_image_export(img, name);  // not in the list yet
   if (!a && ordinal > 0 && ordinal == img->gnu_cxx)
     BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, plain(name));
+  if (a && img->is_app && (!strcmp(name, "_swift_getTypeByMangledNameInContext") || !strcmp(name, "_swift_getTypeByMangledNameInContext2"))) {
+    type_by_name = (typeof(type_by_name))a;
+    return (void *)say_type_by_name;
+  }
+  if (a && img->is_app && (!strcmp(name, "_swift_getTypeByMangledNameInContextInMetadataState") || !strcmp(name, "_swift_getTypeByMangledNameInContextInMetadataState2"))) {
+    type_by_name_in_state = (typeof(type_by_name_in_state))a;
+    return (void *)say_type_by_name_in_state;
+  }
+  if (a && !img->is_app && !strcmp(name, "_objc_getClass") && !strcmp(img->name, "libswiftCore.dylib")) return (void *)apx_class_in_type;
   if (a) return a;
   if (img->is_app && is_swift(name)) return missing_swift(img, ordinal, name, weak);
   if (weak) return NULL;
@@ -356,7 +457,8 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
     snprintf(line, sizeof line, "the frameworks use %s, which nothing defines", plain(name));
     apx_log(line);
   }
-  if (looks_like_constant(name)) {
+  int function = calls(img, name);
+  if (function < 0 ? looks_like_constant(name) : !function) {
     char what[300];
     snprintf(what, sizeof what, "constant %s", plain(name));
     apx_gap(what);
@@ -555,6 +657,10 @@ static void note_section(ApxImage *img, const Section *s) {
   else if (type == 0x13) img->tlv = here;
   else if (type == 0x11) img->tlv_data = here;
   else if (type == 0x12) img->tlv_bss = here;
+  else if (type == 8 && s->r2 && s->r1 < img->nindirect && img->nstubs < 4) {  // code that calls what is imported
+    uint64_t n = s->size / s->r2, most = img->nindirect - s->r1;
+    img->stubs[img->nstubs++] = (typeof(*img->stubs)){s->r1, (uint32_t)(n < most ? n : most)};
+  }
   for (size_t i = 0; i < sizeof known / sizeof *known; i++)
     if (sect_is(s, known[i].name)) *(ApxSect *)((uint8_t *)img + known[i].field) = here;
 }
@@ -758,6 +864,12 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       img->nsyms = s[1];
       img->strtab = file_range(&l, s[2], s[3]);
       img->strsize = s[3];
+    } else if (cmd[0] == LC_DYSYMTAB) {
+      WANT(80);
+      uint32_t s[2];
+      memcpy(s, c + 56, 8);
+      img->indirect = file_range(&l, s[0], (uint64_t)s[1] * 4);
+      img->nindirect = s[1];
     } else if (cmd[0] == LC_ENCRYPTION_INFO_64) {
       WANT(20);
       uint32_t id;
@@ -778,19 +890,21 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   if (img->base == MAP_FAILED) BAD("cannot reserve %llu bytes for %s", (unsigned long long)img->vm_size, real);
   img->slide = (intptr_t)img->base - (intptr_t)lo;
   img->text = img->base;
+  uint64_t copied = 0;  // from here on __TEXT is not the file's
   for (int i = 0; i < l.nseg; i++) {
     Segment *s = &l.seg[i];
     if (!s->filesize || !strncmp(s->segname, "__PAGEZERO", 16)) continue;
     uint8_t *to = img->base + (s->vmaddr - lo);
     uint64_t at = (uint64_t)(l.file - file) + s->fileoff, page = (uint64_t)sysconf(_SC_PAGESIZE), mapped = 0;
-    // Foundation's Swift library is 48 MB, most of it data for the languages of the world: only what is read comes into memory.
-    // Other files may be replaced while they are in use, and are copied.
-    if (!strncmp(img->name, "libswift", 8) && s->filesize > 1 << 20 && !(at % page) && !((uintptr_t)to % page)) {
+    // Ours are mapped: Foundation's Swift library is 48 MB, most of it data for the languages of the world, and only what is read comes
+    // into memory. Their code needs no copy, and nobody has to tell the processor about it. Other files may be replaced while they are
+    // in use, and are copied.
+    if (!is_app && s->filesize > 1 << 20 && !(at % page) && !((uintptr_t)to % page)) {
       mapped = s->filesize / page * page;
       if (mmap(to, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)at) == MAP_FAILED) BAD("cannot map %s", path);
     }
     memcpy(to + mapped, l.file + s->fileoff + mapped, s->filesize - mapped);
-    if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; }
+    if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; copied = mapped; }
   }
   close(fd);
   if (trie.size) { img->exports = file_range(&l, trie.off, trie.size); img->exports_size = trie.size; }
@@ -870,7 +984,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
     for (size_t i = 0; i < img->tlv.size / sizeof *d; i++) { d[i].thunk = (void *)apx_tlv_get; d[i].key = (uint64_t)index; }
   }
   if (img->text_size) {
-    __builtin___clear_cache((char *)img->text, (char *)img->text + img->text_size);
+    __builtin___clear_cache((char *)img->text + copied, (char *)img->text + img->text_size);
     if (mprotect(img->text, img->text_size, PROT_READ | PROT_EXEC)) BAD("cannot make %s's code executable (is this container's seccomp or SELinux policy forbidding it?)", img->name);
   }
   apx_images[apx_image_count++] = img;

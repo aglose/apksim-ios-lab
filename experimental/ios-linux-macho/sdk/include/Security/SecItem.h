@@ -21,7 +21,10 @@ extern const CFStringRef kSecAttrAccessible, kSecAttrAccessControl, kSecAttrAcce
 extern const CFStringRef kSecAttrAccessibleWhenUnlocked, kSecAttrAccessibleAfterFirstUnlock, kSecAttrAccessibleAlways,
     kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
     kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecAttrAccessibleAlwaysThisDeviceOnly;
-extern const CFStringRef kSecAttrProtocolFTP, kSecAttrProtocolFTPS, kSecAttrProtocolHTTP, kSecAttrProtocolHTTPS,
+extern const CFStringRef kSecAttrProtocolFTP, kSecAttrProtocolFTPAccount, kSecAttrProtocolFTPProxy, kSecAttrProtocolIRC, kSecAttrProtocolIRCS,
+    kSecAttrProtocolNNTP, kSecAttrProtocolNNTPS, kSecAttrProtocolAppleTalk, kSecAttrProtocolAFP, kSecAttrProtocolIPP, kSecAttrProtocolRTSP,
+    kSecAttrProtocolRTSPProxy, kSecAttrProtocolDAAP, kSecAttrProtocolEPPC,
+    kSecAttrProtocolFTPS, kSecAttrProtocolHTTP, kSecAttrProtocolHTTPS,
     kSecAttrProtocolHTTPProxy, kSecAttrProtocolHTTPSProxy, kSecAttrProtocolIMAP, kSecAttrProtocolIMAPS,
     kSecAttrProtocolLDAP, kSecAttrProtocolLDAPS, kSecAttrProtocolPOP3, kSecAttrProtocolPOP3S, kSecAttrProtocolSMB,
     kSecAttrProtocolSMTP, kSecAttrProtocolSOCKS, kSecAttrProtocolSSH, kSecAttrProtocolTelnet, kSecAttrProtocolTelnetS;

@@ -1,7 +1,7 @@
 // What the layout answers about itself: what is ambiguous, and which constraints decide a place.
 #import "check.h"
 
-static const double kNone = UIViewNoIntrinsicMetric;
+#define kNone UIViewNoIntrinsicMetric
 enum { H = UILayoutConstraintAxisHorizontal, V = UILayoutConstraintAxisVertical };
 
 static NSLayoutConstraint *on(NSLayoutConstraint *k, NSString *name) {

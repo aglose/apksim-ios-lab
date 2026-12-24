@@ -17,9 +17,10 @@ open class _UIHostingView<Content: View>: UIView {
     _rootView = rootView
     super.init(frame: .zero)
     host = _ApxHost(self, _ApxUIKit.shared, bounds: { [unowned self] in self.content })
+    host.outside = { [unowned self] in self.keepsToSafeArea ? self.bounds : self.content }
   }
   public required init?(coder: NSCoder) { fatalError("a _UIHostingView has no view to show when it comes out of a nib") }
-  var rootView: Content { get { _rootView } set { _rootView = newValue; if shown != nil { show() } } }
+  var rootView: Content { get { _rootView } set { _rootView = newValue; if shown != nil || host.root != nil { show() } } }
 
   private var content: CGRect {
     let b = bounds, i = keepsToSafeArea ? safeAreaInsets : .zero
@@ -31,7 +32,9 @@ open class _UIHostingView<Content: View>: UIView {
     e.take(traitCollection)
     shownEnvironment = e; return e
   }
-  func show() { host.set(_rootView, environment) }
+  func show() { host.set(_ApxEditRoot(content: _rootView), environment) }
+  /// Makes the tree before the view is on the screen.
+  func make() { start() }
   private func start() { if shown == nil && host.root == nil { show() } }
   open override func layoutSubviews() {
     super.layoutSubviews()
@@ -47,13 +50,6 @@ open class _UIHostingView<Content: View>: UIView {
   open override func sizeThatFits(_ size: CGSize) -> CGSize { start(); return host.sizeThatFits(ProposedViewSize(size)) }
   open override var intrinsicContentSize: CGSize { start(); return host.sizeThatFits(.unspecified) }
 }
-@frozen public struct SafeAreaRegions: OptionSet, Sendable {
-  public let rawValue: UInt
-  @inlinable public init(rawValue: UInt) { self.rawValue = rawValue }
-  public static let all = SafeAreaRegions(rawValue: .max)
-  public static let container = SafeAreaRegions(rawValue: 1)
-  public static let keyboard = SafeAreaRegions(rawValue: 2)
-}
 public struct UIHostingControllerSizingOptions: OptionSet, Sendable {
   public let rawValue: Int
   public init(rawValue: Int) { self.rawValue = rawValue }
@@ -64,7 +60,9 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable {
 open class UIHostingController<Content: View>: UIViewController {
   private var root: Content
   private var content: _UIHostingView<Content>? { viewIfLoaded as? _UIHostingView<Content> }
+  var page: _UIHostingView<Content>? { loadViewIfNeeded(); return content }
   var host: _ApxHost? { content?.host }
+  let bars = _ApxPageBars()
   /// See `_UIHostingView.given`.
   var given = EnvironmentValues() { didSet { content?.given = given } }
 
@@ -79,16 +77,19 @@ open class UIHostingController<Content: View>: UIViewController {
     v.backgroundColor = .systemBackground
     v.host.controller = self
     v.keepsToSafeArea = safeAreaRegions.contains(.container)
-    v.host.updated = { [weak self] in self?.updated() }
+    v.host.updated = { [weak self] in self?.pageUpdated() }
     view = v
   }
   final public var safeAreaRegions: SafeAreaRegions = .all { didSet { content?.keepsToSafeArea = safeAreaRegions.contains(.container) } }
-  public var sizingOptions: UIHostingControllerSizingOptions = [] { didSet { updated() } }
-  private func updated() {
+  public var sizingOptions: UIHostingControllerSizingOptions = [] { didSet { pageUpdated() } }
+  /// After each update of the screen.
+  func pageUpdated() {
     guard let v = content else { return }
+    bars.read(v.host, self)
     if sizingOptions.contains(.preferredContentSize) { let s = v.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } }
     if sizingOptions.contains(.intrinsicContentSize) { v.invalidateIntrinsicContentSize() }
   }
+  open override var prefersStatusBarHidden: Bool { bars.look.hidesStatusBar ?? super.prefersStatusBarHidden }
   public func sizeThatFits(in size: CGSize) -> CGSize { loadViewIfNeeded(); return content?.sizeThatFits(size) ?? .zero }
   @available(*, deprecated) public func _render(seconds: Double) { content?.layoutIfNeeded() }
 }

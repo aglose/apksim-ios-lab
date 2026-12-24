@@ -1,5 +1,6 @@
 // Scenes: WindowGroup, and the state that a scene can have. An app's scene goes on with its body, as a view does.
 import Foundation
+import Observation
 
 @MainActor @preconcurrency public protocol Scene {
   associatedtype Body: Scene
@@ -70,11 +71,22 @@ struct _ApxWindowRoot<Content: View>: View { let content: () -> Content; var bod
 final class _ApxWindowPart: _ApxPartNode { var content: () -> AnyView = { AnyView(EmptyView()) } }
 
 public enum ScenePhase: Comparable, Sendable { case background, inactive, active }
+/// The phase of the running app: an object, so that its change concerns the bodies that have read it and not every view.
+final class _ApxScenePhase: Observable {
+  private let registrar = ObservationRegistrar()
+  private var value: ScenePhase
+  var now: ScenePhase {
+    get { registrar.access(self, keyPath: \.now); return value }
+    set { registrar.withMutation(of: self, keyPath: \.now) { value = newValue } }
+  }
+  init(_ p: ScenePhase) { value = p }
+}
 extension EnvironmentValues {
   private enum Phase {}
+  var phase: _ApxScenePhase? { get { entry(ObjectIdentifier(Phase.self)) as? _ApxScenePhase } set { if let newValue { enter(ObjectIdentifier(Phase.self), newValue) } } }
   public var scenePhase: ScenePhase {
-    get { self[_ApxKey(Phase.self, .background)] }
-    set { self[_ApxKey(Phase.self, .background)] = newValue }
+    get { phase?.now ?? .background }
+    set { if phase?.now != newValue { phase = _ApxScenePhase(newValue) } }
   }
 }
 
